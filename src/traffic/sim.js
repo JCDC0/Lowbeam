@@ -36,12 +36,16 @@ import { TOLLS } from '../world/layout.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean
+ *   barrier?: boolean, flattened?: boolean,
+ *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
+ *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
  * were last seen) or false (patrol like traffic); `true` is read as 'chase'. A roadblock unit is
- * `parked`. `leave` sends a unit home: it goes once it is out of sight.
+ * `parked`. `leave` sends a unit home: it goes once it is out of sight. A unit spawned in a
+ * station's bay drives out to `exit` before it takes the lanes, and one with `home` drives there
+ * and is put away on arrival (its car returns to that station's stock, B5).
  */
 
 const SCAN = 90;
@@ -109,6 +113,14 @@ const BLIND_TIME = 1;
 const OFFROAD_TIME = 5;
 /** A unit that has gone home leaves once it is this far from the player. */
 const LEAVE_RANGE = 150;
+/** A unit driving out of a station's bay goes this fast on the forecourt, and joins the road this close to it. */
+const EXIT_SPEED = 7;
+const EXIT_GRIP = 3;
+const EXIT_JOIN = 5;
+/** A car going home is put away this close to the station bay it was sent to. */
+const HOME_REACH = 15;
+/** A unit sent out from a station is on the scene, and no longer kept alive by its call, this close. */
+const DEPLOY_DONE = 300;
 /** A car against a wall: the part of its speed into the wall it bounces back with, the part along the wall it loses, and how much an end hit spins it. */
 const WALL_BOUNCE = 0.2;
 const WALL_SCRAPE = 0.35;
@@ -196,6 +208,8 @@ export class TrafficSim {
     this.civilWrecks = 0;
     /** @type {string[]} */
     this.destroyed = [];
+    /** The stations cars were put away at since the last `takeEvents`, for their stock. @type {any[]} */
+    this.putAway = [];
     /** @type {{ lane: Lane, s: number }[]} the lanes at the player, refreshed each step while units chase. */
     this.goals = [];
     /** @type {{ lane: Lane, s: number }[]} */
@@ -482,6 +496,55 @@ export class TrafficSim {
   }
 
   /**
+   * The lane spot to drive to from a point just off the road, like a station car bay: out along
+   * the nose (which faces the street) until the road's lanes are found, the nearest sample first.
+   * @param {number} x @param {number} y @param {number} z @param {number} yaw
+   * @returns {{ x: number, y: number, z: number, lane: Lane, s: number } | null}
+   */
+  roadOut(x, y, z, yaw) {
+    for (let step = 0; step <= 64; step += 4) {
+      const px = x + Math.sin(yaw) * step;
+      const pz = z + Math.cos(yaw) * step;
+      let exit = null;
+      let bd = Infinity;
+      for (const c of this.net.lanesAt(px, pz, y + 0.5, 32)) {
+        const q = this.net.sample(c.lane, c.s, this._q);
+        const d = Math.hypot(q.x - x, q.z - z);
+        if (d < bd) {
+          bd = d;
+          exit = { x: q.x, y: q.y, z: q.z, lane: c.lane, s: c.s };
+        }
+      }
+      if (exit) return exit;
+    }
+    return null;
+  }
+
+  /**
+   * Spawns a police unit standing in one of a station's car bays (`lotBays`), to drive out to the
+   * road and on to the player like any other unit. Null when no lane runs near the bay.
+   * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number }} bay
+   * @returns {Agent | null}
+   */
+  spawnUnitFrom(kindId, bay) {
+    const exit = this.roadOut(bay.x, bay.y, bay.z, bay.yaw);
+    if (!exit) return null;
+    const kind = UNIT_BY_ID.get(kindId) || UNIT_BY_ID.get('police');
+    const factor = this.rng.range(kind.speed[0], kind.speed[1]);
+    const a = /** @type {Agent} */ ({
+      id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane: exit.lane, s: exit.s, speed: 0, factor,
+      x: bay.x, y: bay.y, z: bay.z, yaw: bay.yaw, vx: 0, vz: 0, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
+      changeDuration: 0, changeTimer: 0, changeStartX: 0, changeStartZ: 0, changePrevEx: 0, changePrevEz: 0,
+      mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: 0, inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
+      brake: 0, fade: 1, pursuit: false, exit, deploying: true,
+    });
+    this.agents.push(a);
+    return a;
+  }
+
+  /**
    * Parks a roadblock unit at a spot planned by `planRoadblock`, across the road.
    * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number }} spot @param {Lane} lane @param {number} s
    * @returns {Agent}
@@ -580,11 +643,15 @@ export class TrafficSim {
 
   /** What happened to the units and the traffic since the last call, for the police. */
   takeEvents() {
-    const out = { lost: this.lost, policeHit: this.policeHit, civilWrecks: this.civilWrecks, destroyed: this.destroyed };
+    const out = {
+      lost: this.lost, policeHit: this.policeHit, civilWrecks: this.civilWrecks,
+      destroyed: this.destroyed, putAway: this.putAway,
+    };
     this.lost = 0;
     this.policeHit = 0;
     this.civilWrecks = 0;
     this.destroyed = [];
+    this.putAway = [];
     return out;
   }
 
@@ -682,6 +749,8 @@ export class TrafficSim {
       if (a.mode === 'wreck') this.stepWreck(a, dt);
       else if (a.mode === 'knocked') this.stepKnocked(a, dt);
       else if (a.mode === 'parked') this.stepParked(a);
+      else if (a.exit) this.stepExit(a, dt);
+      else if (a.home) this.stepHome(a, dt, player);
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt);
       else this.stepDrive(a, dt, player);
@@ -696,7 +765,12 @@ export class TrafficSim {
     const keep = [];
     for (const a of this.agents) {
       const far = Math.hypot(a.x - player.x, a.z - player.z);
-      const gone = a.fade <= 0 || far > KEEP || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25) || (a.leave && far > LEAVE_RANGE);
+      if (a.deploying && far < DEPLOY_DONE) a.deploying = false;
+      // A car still answering a call, or on its way home to a station, is kept until it gets there.
+      const answering = a.deploying || a.home;
+      const gone = a.fade <= 0 || (!answering && far > KEEP)
+        || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
+        || (!a.home && a.leave && far > LEAVE_RANGE);
       if (!gone) keep.push(a);
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
     }
@@ -1352,6 +1426,60 @@ export class TrafficSim {
     this.moveTo(a, at.lane, at.s, false);
     a.routeLane = null;
     return true;
+  }
+
+  /**
+   * A unit driving out of a station's bay: out to the road at `exit`, then onto the lane there
+   * (a turn onto it) and on with whatever it was called for.
+   * @param {Agent} a @param {number} dt
+   */
+  stepExit(a, dt) {
+    const e = /** @type {NonNullable<Agent['exit']>} */ (a.exit);
+    const dx = e.x - a.x;
+    const dz = e.z - a.z;
+    const d = Math.hypot(dx, dz);
+    const diff = wrapAngle(Math.atan2(dx, dz) - a.yaw);
+    const maxTurn = (EXIT_GRIP / Math.max(1, a.speed)) * dt;
+    const turn = clamp(diff, -maxTurn, maxTurn);
+    a.yaw += turn;
+    a.yawRate = dt > 0 ? turn / dt : 0;
+    const v0 = d < EXIT_JOIN * 2 ? 2 : EXIT_SPEED;
+    const acc = clamp((v0 - a.speed) * 2, -6, a.kind.accel);
+    a.brake = acc < -1.2 ? 1 : 0;
+    a.speed = Math.max(0, a.speed + acc * dt);
+    a.vx = Math.sin(a.yaw) * a.speed;
+    a.vz = Math.cos(a.yaw) * a.speed;
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+    if (d < EXIT_JOIN) {
+      a.exit = null;
+      a.routeLane = null;
+      this.moveTo(a, e.lane, e.s, true);
+    }
+  }
+
+  /**
+   * A car on its way home: it drives to the station bay it was sent to and is put away there,
+   * its car going back to that station's stock.
+   * @param {Agent} a @param {number} dt @param {{ x: number, z: number, speed: number }} player
+   */
+  stepHome(a, dt, player) {
+    const h = /** @type {NonNullable<Agent['home']>} */ (a.home);
+    const d = Math.hypot(a.x - h.x, a.z - h.z);
+    if (d < HOME_REACH) {
+      this.putAway.push(h);
+      a.home = null;
+      a.fade = 0;
+      return;
+    }
+    if (!h.goals) {
+      const e = this.roadOut(h.x, h.y, h.z, h.yaw);
+      h.goals = e ? [{ lane: e.lane, s: e.s }] : [];
+    }
+    a.routeTimer = (a.routeTimer ?? 0) - dt;
+    if (a.routeTimer <= 0 || a.routeLane !== a.lane) this.planRoute(a, h.goals, d);
+    this.stepDrive(a, dt, player);
   }
 
   /** A roadblock unit: parked, lights on, waiting. @param {Agent} a */

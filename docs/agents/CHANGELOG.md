@@ -88,6 +88,38 @@ reviewer, and CCC (Claude Code CLI) builds Claude's files.
 - `tasks/C10-hero-cars.md`: the review of Argon's first Hikari (a clear step up on the lofted one; five
   faults sent back) and a `signal` material the converter keeps unlit. `ROADMAP.md`: the split, and
   the B6 code trial that decides whether Hermes comes back on Argon.
+## 0.10.70 (2026-10-10)
+
+B5 part 1: the police stations dispatch the cars (back end).
+
+- `src/police/stations.js` (new, pure): `StationBoard`, the police lots as a stock of cars. Each station
+  (`LOTS` with `kind: 'police'`) holds twelve cars at the HQ and six at a district station, hands out the
+  bays of its forecourt (`lotBays`, 0.10.24) and puts one car back on its roster a minute up to its
+  capacity. A call goes to the nearest station with stock; a station out of stock passes to the next
+  nearest; occupied bays are skipped and with none free the call waits `CALL_WAIT` (1 s) and is tried
+  again. `homeFor` names the bay a returning car is put away at and `stow` returns it to stock.
+- `src/traffic/sim.js`: `spawnUnitFrom` stands a unit in a station bay and `stepExit` drives it out along
+  the bay's nose to the road and onto the lane there (a turn onto it), so backup reaches the player by
+  the shortest route from a real place. A unit with `home` drives back there (`stepHome`), is put away on
+  arrival and reports it in `takeEvents().putAway`. A car answering a call is kept until it reaches the
+  scene (300 m) instead of being culled at `KEEP`.
+- `src/drive.js`: every pursuit call is dispatched from the nearest station (the unit appears in a free
+  bay with its lights on and drives out), the calls wait for a bay and retry each second, and a unit that
+  goes home drives back to the nearest station and returns its car to that station's stock. Patrols and
+  tails are ambient and never touch a station's stock.
+- Tests: `tests/stations.test.mjs` (8: the nearest station, the stock rules, the bay wait, the put-away)
+  and `tests/island/police-dispatch.test.mjs` (2, in the island-police group: a car from GINZA POLICE
+  reached a player 295 m away in 20.4 s, and a released car was put away and stocked). 513 pass.
+
+Guide changes:
+- Police paragraph: a pursuit's backup cars come from the police stations (B5 part 1): the nearest
+  station with stock answers the call, the car appears in one of its forecourt bays (`lotBays`) and
+  drives out to the road and on to the player; a station out of stock passes to the next nearest, a call
+  with no free bay waits a second; stock is twelve at the HQ, six at a district station, one car back a
+  minute while idle; a unit that goes home drives back to the nearest station and is put away there, its
+  car returning to stock. Patrols and tails are ambient and take no stock.
+- Key files: add `src/police/stations.js` (`StationBoard`: the stations' stock and bays, dispatch,
+  put-away) to the police row.
 
 ## 0.10.51 (2026-10-09)
 

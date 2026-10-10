@@ -27,9 +27,11 @@ import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { PoliceDirector, SIGHT_RANGE } from './police/director.js';
+import { StationBoard, CALL_WAIT } from './police/stations.js';
 import { planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
+import { lotBays } from './world/lots.js';
 import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
@@ -138,8 +140,15 @@ export class Drive {
     /** How many helicopters the police have sent after the player. */
     this.helisUp = 0;
     // The police (police/director.js): the director decides, the Drive tells it what is true and
-    // carries out its orders, the sim drives the units.
+    // carries out its orders, the sim drives the units. A call for a car goes to the nearest
+    // station (police/stations.js, B5): the unit appears in one of its bays and drives out.
     this.police = new PoliceDirector();
+    this.stations = new StationBoard(policeLots.map((p) => ({
+      ref: p.lot.id, x: p.cx, z: p.cz, name: p.lot.sign ?? p.lot.name, model: p.lot.model, bays: lotBays(p),
+    })));
+    /** Calls for units waiting on a free bay at their station, one per backup car. @type {{ kind: string, mode: 'chase' | 'search', ref: string }[]} */
+    this.calls = [];
+    this.callWait = 0;
     /** What the director said this frame (its view is the HUD's). @type {import('./police/director.js').PoliceOrders | null} */
     this.policeOrders = null;
     /** The detection bar and the units that see the player, from the last orders. @type {{ level: number, watchers: number[] } | null} */
@@ -291,14 +300,33 @@ export class Drive {
     this.tollKmh = null;
     this.policeOrders = orders;
 
-    // The units: send the backup, then tell every unit what to do.
+    // The units: a call in a pursuit goes to the nearest station and a car appears in one of its
+    // bays, lights on, driving out to the road and on to the player; a call with no free bay waits
+    // a second and is tried again. Patrols spawn among the traffic as they always have.
+    this.stations.update(dt);
+    for (const st of happened.putAway) this.stations.stow(st.ref);
+    this.callWait -= dt;
+    if (this.calls.length && this.callWait <= 0) {
+      const call = this.calls[0];
+      const got = this.stations.dispatch({ x: s.x, z: s.z }, call.ref);
+      if (got) {
+        this.calls.shift();
+        this.callWait = 0;
+        const a = this.traffic.spawnUnitFrom(call.kind, got.bay);
+        if (a) {
+          a.pursuit = call.mode;
+          this.police.unitSpawned();
+          this.police.pursuit?.involve();
+        }
+      } else {
+        this.callWait = CALL_WAIT;
+      }
+    }
     for (const kind of orders.spawn) {
-      const a = this.police.active
-        ? this.traffic.spawnUnit(s, kind, 150, 420, 900)
-        : this.traffic.spawnUnit(s, kind, 120, 380);
-      if (a && this.police.active) {
-        this.police.unitSpawned();
-        this.police.pursuit?.involve();
+      if (this.police.active) {
+        this.calls.push({ kind, mode: orders.chase === 'search' ? 'search' : 'chase', ref: '' });
+      } else {
+        this.traffic.spawnUnit(s, kind, 120, 380);
       }
     }
     if (orders.release) {
@@ -306,6 +334,12 @@ export class Drive {
       this.blockUnits = [];
       for (const a of this.blockBarriers) a.fade = 0;
       this.blockBarriers = [];
+    }
+    // A unit that goes home drives back to the nearest station and is put away there, its car
+    // returning to that station's stock.
+    for (const a of this.traffic.units()) {
+      if (!a.leave || a.home || a.mode === 'wreck') continue;
+      a.home = this.stations.homeFor(a.x, a.z);
     }
     this.traffic.search = orders.search;
     if (this.police.active) this.traffic.command(orders.chase === 'search' ? 'search' : 'chase');
