@@ -218,7 +218,8 @@ about 900 junctions paved as one patch each, the patch following each road's hei
 an arm as far as the road it crosses stays under it, two junctions close together stopping half the
 way to each other (0.12.51; `junctions.js`); a zebra crossing on every arm with a sidewalk and a stop
 line across its incoming lanes, about a meter ahead of where the traffic waits, both set back clear of
-a crossing road at a slant (`markings.js`), about 10,700 buildings in eleven kinds (towers to
+a crossing road at a slant and left out where a zebra would reach another road's carriageway outside
+the junction's pavement (`markings.js`), about 10,700 buildings in eleven kinds (towers to
 houses, shophouses, walk-ups, townhouses, machiya, coin parking, warehouses), merged per 320 m cell.
 About 1,000 vending machines on the town's sidewalks (`vending.js`), one to three together facing the
 road, their fronts lit (a red, a blue, a white and a green design), each cluster throwing a small

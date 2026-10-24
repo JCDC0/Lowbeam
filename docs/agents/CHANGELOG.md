@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.12.55 (2026-10-24)
+
+R-03: a zebra crossing belongs to one road, lies square across it just outside its junction, and stays
+off every other road's lanes. Six crossings on the island did not, two of them under the Kurogane Line
+in Ginza, where the deck's dori junctions with `ginza-b8` and `ginza-a19` stand 12 m apart and each
+crossing reached over the other's carriageway, the two crossing each other at about 30 degrees (Jc's
+screenshot, 2026-10-10).
+
+- `src/world/markings.js`: `placeMarkings` now leaves a zebra (and its stop line) out where its
+  rectangle reaches another road's carriageway by more than 0.1 m outside its own junction's paved
+  patch. It applies to every junction, not a list: a bounding box of every road that meets a junction
+  picks the roads near the paint, each road near it is tested against the rectangle as a strip of its
+  own half width, and only where that strip reaches the paint is the grid of the rectangle checked
+  against the junction's patch (`junctionPatch`, `patchHeight`). The rule is what the new test states.
+- The island had 4018 zebras and 4003 stop lines; it has 4012 and 3999. The six dropped are
+  `kogyo-a275` at (2453.5, -1291.5) 4.0 m into `kogyo-b270`; `shin-a62` at (-878.8, 1178.1) 1.8 m into
+  `shin-b32`; `ginza-b8` at (117.2, 1226.5) 2.6 m into `ginza-a19`; `shin-b27` at (-1574.8, 917.8)
+  2.8 m into `shin-a54`; `ginza-a19` at (123.3, 1224.8) 0.2 m into `ginza-b8`; `kitaw-a150` at
+  (-115.2, 312.2) 0.2 m into `kitaw-b144`. No zebra was added or moved; the two crossings of dori
+  just west and east of the Ginza pair and ginza-b8's own south crossing stay, and the ramps
+  (`c3-ramp-*`) never had paint, since a ramp is not a junction arm.
+- `tests/island/zebra-angles.test.mjs` (new, imported by `tests/island-roads.test.mjs`): every zebra on
+  the island lies within 5 degrees of its road's tangent, and no zebra's rectangle reaches another
+  road's carriageway by more than 0.1 m outside its own junction's patch. The second test failed on the
+  six above before the fix and passes after it; the first failed on eight roads (up to 18.6 degrees)
+  when the yaw was taken at the junction's center instead of at the paint.
+- `node tools/seamaudit.mjs` 108 seam faults (overlap 32, walk 59, step 11, hole 6) and
+  `node tools/propaudit.mjs` 0 shapes where cars drive, both unchanged before and after; the audits do
+  not read `markings.js`. `placeMarkings` takes about 0.3 s, up from 0.2 s.
+
 ## 0.12.52 (2026-10-24)
 
 B5 part 2: a low pursuit waits out one minute with a single car held on the player, then the nearest
