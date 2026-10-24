@@ -13,7 +13,7 @@ overseer tests every branch before it reaches `main` (see "Working in your workt
 | Main developer | CCC, Claude Code CLI (Opus 5.5, auto mode); before 2026-10-14 one Claude did both roles | 0.9.0 to 0.9.19, 0.9.70 to 0.9.99, 0.10.0 to 0.10.49 (used); now 0.11.0 to 0.11.49 | Builds what the overseer briefs, anywhere in the repo: the game logic, the world, rendering, the UI, fitting assets in, the audits and the tools; the second tester (tests and looks at its own work before it reports) |
 | Patchwork | agy, Antigravity CLI: Gemini 4 Argon as the lead with Gemini 3.8 Flash subagents (Jc, 2026-10-17) | 0.9.20 to 0.9.47 (used); now 0.9.48 to 0.9.49, then 0.11.50 to 0.11.99 | Small bug fixes and patches by ticket: each ticket names the bug, the files it may touch and the test that proves it, one commit; no standing ownership of any part of the repo. Its first job under Argon is a trial, B6's pure module, graded against a holdout test; the scope widens only if it clears it |
 | Backend, police | Hermes Agent, DeepSeek V4.1 Flash (Jc, 2026-10-17) | 0.12.0 to 0.12.49 (his 0.10.70 stays where it is) | B5 on branch `hermes/b5`, one part a commit, the overseer's review after each part. Owns B5's files only (below); one trial part before any more |
-| Tickets | OpenCode, on OpenCode Go (Jc picks the model and it is written here: not chosen yet) | 0.12.50 to 0.12.99 | Bounded tickets, each with its files and the test that proves it, one commit; the first is the GPS turn cost (X-03); no standing ownership of any part of the repo |
+| Tickets | OpenCode, on OpenCode Go, DeepSeek V4.1 Flash (since 2026-10-24 run as MachineRoom lanes `opencode` to `opencode6` by the overseer, one worktree each; for LowBeam only `opencode`, `opencode2` and `opencode3` from now on) | 0.12.50 to 0.12.99 | Bounded tickets, each with its files and the test that proves it, one commit; the first is the GPS turn cost (X-03); no standing ownership of any part of the repo |
 | Outsourced | The Gemini app, Gemini 4 Argon in Task mode (Jc runs it) | none: CCC commits what it makes | 3D models built in code, textures, sourcing with license checks, self-contained code trials; files through `G:\My Drive\Lowbeam\` (`to-gemini`, `from-gemini`) |
 | Off | The Assets seat (Flash with the Blender MCP, 0.9.50 to 0.9.69 and 0.10.50 to 0.10.69, used to 0.10.51) | none | Blender models scripted by Flash; ended with 0.10.51 |
 
@@ -119,10 +119,13 @@ agent's files into another's commit, and an uncommitted edit had broken the suit
 |---|---|---|---|
 | Overseer | `C:\GitHub\Lowbeam` | `main`: merges and docs only | 8040 |
 | Jc, to play | `C:\GitHub\Lowbeam-play` | detached on `main` (the hooks move it) | 8041 |
-| CCC | `C:\GitHub\Lowbeam-ccc` | detached on `main`, idle (its work is on `wip/ccc-junctions`) | 8042 |
-| agy | `C:\GitHub\Lowbeam-agy` | `agy/b6-earn` | 8043 |
-| Hermes | `C:\GitHub\Lowbeam-hermes` | detached on `main`, idle (its work is on `wip/hermes-b5-part2`) | 8044 |
-| OpenCode | `C:\GitHub\Lowbeam-opencode` | `opencode/gps-turns` | 8045 |
+| CCC (lane opencode2 on 2026-10-24) | `C:\GitHub\Lowbeam-ccc` | `machineroom/queue-20261024-211924` (merged as 0.12.51) | 8042 |
+| agy (lane opencode4 on 2026-10-24) | `C:\GitHub\Lowbeam-agy` | `machineroom/queue-20261024-211936` (merged as 0.12.53); `agy/b6-earn` kept for the B6 trial | 8043 |
+| Hermes (lane opencode3 on 2026-10-24) | `C:\GitHub\Lowbeam-hermes` | `machineroom/queue-20261024-211928` (merged as 0.12.52) | 8044 |
+| OpenCode (lane opencode) | `C:\GitHub\Lowbeam-opencode` | `machineroom/queue-20261024-211932` (merged as 0.12.50) | 8045 |
+| OpenCode lane 5 | `C:\GitHub\Lowbeam-oc5` | `machineroom/queue-20261024-211940` (merged as 0.12.54) | 8046 |
+| OpenCode lane 6 | `C:\GitHub\Lowbeam-oc6` | `machineroom/queue-20261024-211944` (merged as 0.12.55) | 8047 |
+| Overseer review | `C:\GitHub\Lowbeam-review` | a junction the overseer points at the scratch tree it reviews (`review` in `.claude/launch.json`) | 8048 |
 
 A new task after a merge gets a new branch from `main` in the same folder: `git switch -c
 <agent>/<topic> main`.
