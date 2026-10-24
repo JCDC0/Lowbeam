@@ -482,7 +482,7 @@ Gothic One for banners, M PLUS 1p for Japanese.
 - Nothing has been checked at real frame rates on a gaming desktop yet.
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`
   section 12), done by hand once, not on every commit: no workflows until then.
-- The steepest streets climb 12.6 % over 10 m (Minatomachi and Shinmachi, just off the Sotokan
-  ring); the Route 18 ramps climb at 6.5 %.
+- Town streets are capped at 10 % over 10 m (W-01, 0.12.53: the worst is 9.80 %); the Route 18
+  ramps climb at 6.5 %.
 - The Kurogane Line joins only Route 1's inner carriageway (the outer one would need ramps flying
   over the loop) and has no ramps down to the city streets yet. City greenery waits for G4.

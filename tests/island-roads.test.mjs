@@ -10,3 +10,4 @@ import './island/signals.test.mjs';
 import './island/seamaudit.test.mjs';
 import './island/junction-patch.test.mjs';
 import './island/zebra-angles.test.mjs';
+import './island/street-grade.test.mjs';

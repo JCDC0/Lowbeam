@@ -30,6 +30,27 @@ screenshot, 2026-10-10).
   `node tools/propaudit.mjs` 0 shapes where cars drive, both unchanged before and after; the audits do
   not read `markings.js`. `placeMarkings` takes about 0.3 s, up from 0.2 s.
 
+## 0.12.53 (2026-10-24)
+
+W-01: the town streets are capped at 10 % over 10 m, down from 12.64 % on the worst street.
+
+- `world/roads.js`: after the junction correction a town street's profile goes through a grade
+  cap that keeps every step at or below a 9.8 % grade, moving samples on a sidewalk or skirt as
+  needed while every sample on another road's carriageway stays at that road's height. Two
+  junctions close together share the climb instead of stepping between their heights.
+- Measured on the island: the worst 10 m grade falls from 12.64 % (minato-b88 at s=30 m,
+  (1291, 395)) to 9.80 % (kogyo-a286 at s=142 m, (2410, -248); minato-b74 also reaches 9.80 %).
+  The other four worst before were minato-b88 at s=32 m (1290, 397) 12.64 %, s=28 m (1291, 393)
+  12.59 %, s=34 m (1289, 399) 12.59 %, and minato-a96 at s=12 m (402, 322) 12.53 %; after, the
+  five worst are kogyo-a286 at s=142 to 148 m and minato-b74 at s=18 m, all at 9.80 %.
+- `tests/island/street-grade.test.mjs` (new, imported by `tests/island-roads.test.mjs`): every
+  street is sampled every 2 m and must stay at or below 10 % over 10 m; the failure names the
+  worst road, s, (x, z) and grade.
+- `tests/island/world.test.mjs`: the old 20 % street allowance becomes 10 % over 12 m, where the
+  island's worst is now 9.80 %.
+- Gates unchanged: `node tools/seamaudit.mjs` 108 faults (32 overlap, 59 walk, 11 step, 6 hole)
+  and `node tools/propaudit.mjs` 0.
+
 ## 0.12.52 (2026-10-24)
 
 B5 part 2: a low pursuit waits out one minute with a single car held on the player, then the nearest

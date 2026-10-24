@@ -21,6 +21,8 @@ const CELL = 16;
 const OFF = WORLD_HALF + 100;
 const W = Math.ceil((OFF * 2) / CELL);
 const JUNCTION_BLEND = 50;
+/** A town street's grade cap, a little under the 10 % limit so sampling stays clear of it. */
+const STREET_GRADE = 0.098;
 /** A widening (`RoadDef.widen`) holds its full width this far each way and eases in over `taper` m. */
 export const WIDEN = { flat: 18, taper: 60 };
 
@@ -297,6 +299,8 @@ export class RoadNetwork {
     const n = p.n;
     const delta = new Float32Array(n);
     const fixed = new Uint8Array(n);
+    /** Samples on another road's carriageway: a street may not move these, only its edges. */
+    const hard = new Uint8Array(n);
     const hit = /** @type {RoadHit} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
     let any = false;
     for (let i = 0; i < n; i++) {
@@ -304,6 +308,7 @@ export class RoadNetwork {
         if (hit.road.def.cls === 'ramp') continue;
         delta[i] = hit.road.heightAt(hit.s) - r.h[i];
         fixed[i] = 1;
+        if (hit.edge <= -hit.road.walk) hard[i] = 1;
         any = true;
       }
     }
@@ -317,6 +322,7 @@ export class RoadNetwork {
           if (Math.hypot(p.x[i] - pt.x, p.z[i] - pt.z) < 14) {
             delta[i] = targetH - r.h[i];
             fixed[i] = 1;
+            hard[i] = 1;
             any = true;
           }
         }
@@ -334,6 +340,7 @@ export class RoadNetwork {
         const hitC = carriage.path.nearest(p.x[i], p.z[i]);
         delta[i] = carriage.heightAt(hitC.s) - r.h[i];
         fixed[i] = 1;
+        hard[i] = 1;
         any = true;
       }
     }
@@ -392,6 +399,44 @@ export class RoadNetwork {
       } else out[i] = wl > 0 ? wl * delta[il[i]] : wr > 0 ? wr * delta[ir[i]] : 0;
     }
     for (let i = 0; i < n; i++) r.h[i] += out[i];
+    if (r.def.cls === 'street') this.capStreetGrade(r, hard);
+  }
+
+  /**
+   * Keeps a town street at or below 10 % between its carriageway anchors (W-01), with a little
+   * margin under the cap for sampling. Anchors on another road's carriageway stay exact;
+   * samples on its sidewalk or skirt may move, so two junctions close together share the climb
+   * instead of stepping between their heights.
+   * @param {Road} r @param {Uint8Array} hard
+   */
+  capStreetGrade(r, hard) {
+    const p = r.path;
+    const n = p.n;
+    const dh = STREET_GRADE * p.step;
+    for (let pass = 0; pass < 8; pass++) {
+      let moved = false;
+      for (let i = 1; i < n; i++) {
+        const d = r.h[i] - r.h[i - 1];
+        if (d > dh) {
+          if (!hard[i]) { r.h[i] = r.h[i - 1] + dh; moved = true; }
+          else if (!hard[i - 1]) { r.h[i - 1] = r.h[i] - dh; moved = true; }
+        } else if (d < -dh) {
+          if (!hard[i]) { r.h[i] = r.h[i - 1] - dh; moved = true; }
+          else if (!hard[i - 1]) { r.h[i - 1] = r.h[i] + dh; moved = true; }
+        }
+      }
+      for (let i = n - 2; i >= 0; i--) {
+        const d = r.h[i] - r.h[i + 1];
+        if (d > dh) {
+          if (!hard[i]) { r.h[i] = r.h[i + 1] + dh; moved = true; }
+          else if (!hard[i + 1]) { r.h[i + 1] = r.h[i] - dh; moved = true; }
+        } else if (d < -dh) {
+          if (!hard[i]) { r.h[i] = r.h[i + 1] - dh; moved = true; }
+          else if (!hard[i + 1]) { r.h[i + 1] = r.h[i] + dh; moved = true; }
+        }
+      }
+      if (!moved) break;
+    }
   }
 
   /**
