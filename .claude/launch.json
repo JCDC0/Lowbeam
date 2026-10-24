@@ -18,6 +18,16 @@
         "8041"
       ],
       "port": 8041
+    },
+    {
+      "name": "review",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "--preserve-symlinks-main",
+        "C:/GitHub/Lowbeam-review/tools/devserver.mjs",
+        "8048"
+      ],
+      "port": 8048
     }
   ]
 }
