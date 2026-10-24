@@ -12,22 +12,20 @@ const world = scattered();
 const circles = [...world.circles, ...signalCircles(placeSignals(net, g), g)];
 const col = new Colliders(circles.slice(), world.boxes);
 
-const CLIP_EXCEPTIONS = new Set([
-  '66:ginza-b0:f0->dori:f0', '66:ginza-b0:f0->dori:r0',
-  '67:dori:f0->ginza-b1:r0', '67:dori:f1->ginza-b1:r0', '67:dori:r0->ginza-b1:r0', '67:ginza-b1:r0->dori:r0',
-  '75:ginza-b10:f0->dori:f0', '75:ginza-b10:f0->dori:r0',
-]);
+/** Turns that clip a static shape: none since the portal legs left the Ginza cross streets (0.10.48). */
+const CLIP_EXCEPTIONS = new Set([]);
 
+/**
+ * Turns whose corner leaves the carriageway (T-04): where a side street meets an avenue with no
+ * sidewalk at a slant, the patch paves the corner but the ground does not count it as road. 18 at
+ * 0.10.46, up to 0.53 m out; 4 since a turn's ends keep clear of where its lanes' lines meet and the
+ * stops of a slanted crossing stand clear of the other road (0.11.0, `turnEnds`, `crossClear`), up
+ * to 0.21 m.
+ */
 const ROAD_EXCEPTIONS = new Set([
-  '1:shin-b46:f0->r18:r0', '1:shin-a57:f0->r18:f0',
-  '4:r18:r0->kitaw-b142:f0', '4:r18:r0->kitaw-b142:r0', '4:kitaw-a148:f0->r18:f0', '4:kitaw-a148:r0->r18:f0',
-  '6:r18:r0->kitaw-a147:f0',
-  '12:west:r0->shin-a57:r0',
-  '13:kitaw-b132:f0->west:f0', '13:kitaw-b132:r0->west:f0',
+  '1:shin-b46:f0->r18:r0',
   '15:nishi-b331:f0->west:f0',
-  '16:west:r0->nishi-a348:r0',
-  '17:west:r0->nishi-a346:r0', '17:nishi-a346:f0->west:f0', '17:nishi-a346:r0->west:f0',
-  '20:minato-b91:f0->east:f0', '20:minato-b91:r0->east:f0',
+  '17:west:r0->nishi-a346:r0',
   '22:east:r0->minato-a103:f0',
 ]);
 

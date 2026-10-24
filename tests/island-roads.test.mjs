@@ -7,3 +7,4 @@ import './island/route.test.mjs';
 import './island/kurogane-line.test.mjs';
 import './island/signals.test.mjs';
 import './island/seamaudit.test.mjs';
+import './island/junction-patch.test.mjs';

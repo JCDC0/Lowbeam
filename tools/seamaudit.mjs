@@ -12,14 +12,15 @@
  *   share an edge on purpose and are left out;
  * - `hole`: inside a junction's stretch, where a sidewalk was dropped, a spot that no patch, no
  *   carriageway and no sidewalk covers;
- * - `step`: a junction's patch is laid flat at its highest road's height, so on a slope it stands
- *   above an arm where it meets it (or the arm above it): the height between them at the patch's edge.
+ * - `step`: a junction's patch stands above an arm where it meets it, or the arm above it: the height
+ *   between them just inside the patch's edge. Before 0.11.0 the patch was laid flat at its highest
+ *   road's height, so on a slope every arm stepped; now it follows its roads (`junctionPatch`).
  *
  * `node tools/seamaudit.mjs [n]` prints the counts and the worst places; `auditSeams` is pure and
  * `tests/island/seamaudit.test.mjs` runs it on the shared island.
  */
 
-import { junctionOutline } from '../src/world/junctions.js';
+import { junctionOutline, junctionPatch, patchHeight } from '../src/world/junctions.js';
 
 const CELL = 16;
 /** Two surfaces closer in height than this are at the same level (m). */
@@ -80,7 +81,7 @@ export function auditSeams(ground) {
   const related = (/** @type {Road} */ a, /** @type {Road} */ b) =>
     slipOf(a) === b.id || slipOf(b) === a.id || (slipOf(a) && slipOf(a) === slipOf(b)) || a.def.twin === b.id || b.def.twin === a.id;
 
-  const patches = ground.junctions.map((j) => ({ j, o: junctionOutline(j) })).filter((p) => p.o);
+  const patches = ground.junctions.map((j) => ({ j, o: junctionOutline(j), patch: junctionPatch(j) })).filter((p) => p.o && p.patch);
   /** @type {Map<string, typeof patches>} */
   const patchGrid = new Map();
   for (const p of patches) {
@@ -96,8 +97,9 @@ export function auditSeams(ground) {
   /** How far (x, z) lies outside the nearest patch at its level: 0 inside one, Infinity near none. */
   const patchGap = (x, z, y, level = LEVEL) => {
     let gap = Infinity;
-    for (const { o } of patchGrid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) || []) {
-      if (Math.abs(o.y - y) > level) continue;
+    for (const { o, patch } of patchGrid.get(`${Math.floor(x / CELL)},${Math.floor(z / CELL)}`) || []) {
+      const py = patchHeight(patch, x, z);
+      if (Math.abs((py ?? o.y) - y) > level) continue;
       let inside = false;
       const pts = o.pts;
       for (let i = 0, k = pts.length - 1; i < pts.length; k = i++) {
@@ -152,12 +154,12 @@ export function auditSeams(ground) {
   const open = new Map();
   /** @type {Seam[]} */
   const out = [];
-  for (const { j, o } of patches) {
+  for (const { j, o, patch } of patches) {
     for (const arm of j.arms) {
       const road = arm.road;
-      const s = road.path.wrapS(arm.s + arm.dir * (j.r + 2.5));
+      const s = road.path.wrapS(arm.s + arm.dir * (arm.reach - 0.2));
       const q = road.path.sample(s);
-      const step = o.y - (road.heightAt(s) + 0.012 * road.priority);
+      const step = (patchHeight(patch, q.x, q.z) ?? o.y) - (road.heightAt(s) + 0.012 * road.priority);
       if (Math.abs(step) > STEP) out.push({ kind: 'step', road: road.id, other: `junction (${j.x.toFixed(0)}, ${j.z.toFixed(0)})`, s0: s, s1: s, x: q.x, z: q.z, y: o.y, depth: Math.abs(step) });
     }
   }

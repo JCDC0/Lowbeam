@@ -17,7 +17,8 @@ const LIFTED = 0.5;
 
 /**
  * @typedef {import('./roads.js').Road} Road
- * @typedef {{ road: Road, s: number, dir: 1 | -1 }} Arm  a road leaving the junction: from s, in direction dir
+ * @typedef {{ road: Road, s: number, dir: 1 | -1, reach: number }} Arm  a road leaving the junction: from s,
+ *   in direction dir; `reach` how far along it the junction's patch runs (`armReach`)
  * @typedef {{ x: number, z: number, arms: Arm[], r: number, kind: 'cross' | 'tee' }} Junction
  *   `r` is the radius of the paved patch: the widest crossing road's half width plus a little
  */
@@ -97,7 +98,38 @@ export function findJunctions(roads) {
       }
     }
   }
-  return merge(points);
+  return shareRoads(merge(points));
+}
+
+/**
+ * Two junctions on the same road share it: an arm's patch runs at most half the way to the next
+ * junction it leads to (and never under the junction's own radius), so two close crossings' patches,
+ * sidewalk gaps and markings do not run into each other.
+ * @param {Junction[]} junctions
+ */
+function shareRoads(junctions) {
+  /** @type {Map<Road, { j: Junction, s: number }[]>} */
+  const byRoad = new Map();
+  for (const j of junctions) {
+    for (const arm of j.arms) {
+      const list = byRoad.get(arm.road) || [];
+      if (!list.some((e) => e.j === j)) list.push({ j, s: arm.s });
+      byRoad.set(arm.road, list);
+    }
+  }
+  for (const j of junctions) {
+    for (const arm of j.arms) {
+      const p = arm.road.path;
+      for (const o of byRoad.get(arm.road) || []) {
+        if (o.j === j) continue;
+        let ds = (o.s - arm.s) * arm.dir;
+        if (p.closed) ds = ((ds % p.length) + p.length) % p.length;
+        if (ds <= 0) continue;
+        arm.reach = Math.min(arm.reach, Math.max(j.r + 2.5, ds / 2));
+      }
+    }
+  }
+  return junctions;
 }
 
 /** Segment intersection, with the fraction along each. */
@@ -151,13 +183,50 @@ function merge(points) {
       const hw = road.hwAt(s);
       r = Math.max(r, hw);
       const len = road.path.length;
-      if (road.path.closed || s > 6) arms.push({ road, s, dir: -1 });
-      if (road.path.closed || s < len - 6) arms.push({ road, s, dir: 1 });
+      if (road.path.closed || s > 6) arms.push({ road, s, dir: -1, reach: 0 });
+      if (road.path.closed || s < len - 6) arms.push({ road, s, dir: 1, reach: 0 });
       void s0;
     }
-    out.push({ x, z, arms, r: r + 1.5, kind: group.some((p) => p.tee) && arms.length < 4 ? 'tee' : 'cross' });
+    const j = { x, z, arms, r: r + 1.5, kind: /** @type {'tee' | 'cross'} */ (group.some((p) => p.tee) && arms.length < 4 ? 'tee' : 'cross') };
+    for (const arm of arms) arm.reach = armReach(j, arm);
+    out.push(j);
   }
   return out;
+}
+
+/** How far a slanted crossing's patch may run along an arm (m). */
+const REACH_MAX = 20;
+
+/**
+ * How far along an arm the junction's patch runs, and the arm's sidewalks stay dropped: 2.5 m past
+ * the junction's radius, or past where both of the arm's edges (sidewalks included) are clear of
+ * every other road of the junction, whichever is further. Where a street crosses another at a slant
+ * the other's carriageway stays under the arm well past the radius, and the arm's sidewalks were
+ * drawn across it (R-01, 147 at 0.10.46).
+ * @param {Junction} j @param {Arm} arm
+ */
+function armReach(j, arm) {
+  const road = arm.road;
+  const p = road.path;
+  const others = [...new Set(j.arms.map((a) => a.road))].filter((r) => r !== road);
+  const q = { x: 0, z: 0, tx: 0, tz: 1 };
+  const hit = { s: 0, d: 0, x: 0, z: 0, i: 0 };
+  const covered = (x, z) => others.some((o) => {
+    const at = j.arms.find((a) => a.road === o);
+    const lo = Math.floor(((at ? at.s : 0) - REACH_MAX - 20) / o.path.step);
+    const h = o.path.nearest(x, z, hit, lo, lo + Math.ceil((2 * REACH_MAX + 40) / o.path.step));
+    return Math.abs(h.d) < o.hwAt(h.s) + o.walk;
+  });
+  let clear = 0;
+  for (let t = 0; t <= REACH_MAX; t += 0.5) {
+    const s = arm.s + arm.dir * t;
+    if (!p.closed && (s < 0 || s > p.length)) break;
+    p.sample(p.wrapS(s), q);
+    const w = road.hwAt(p.wrapS(s)) + road.walk;
+    if (covered(q.x + q.tz * w, q.z - q.tx * w) || covered(q.x - q.tz * w, q.z + q.tx * w)) clear = t + 0.5;
+    else if (t > j.r + 2) break;
+  }
+  return Math.max(j.r, clear) + 2.5;
 }
 
 /**
@@ -171,7 +240,7 @@ export function junctionSpans(junctions) {
   const out = new Map();
   for (const j of junctions) {
     for (const arm of j.arms) {
-      const reach = j.r + 2.5;
+      const reach = arm.reach;
       const span = arm.dir > 0 ? [arm.s - 1, arm.s + reach] : [arm.s - reach, arm.s + 1];
       if (!out.has(arm.road)) out.set(arm.road, []);
       out.get(arm.road).push(span);
@@ -182,29 +251,212 @@ export function junctionSpans(junctions) {
 
 /**
  * The paved patch of a junction: a polygon through the edges (sidewalks included) of every road
- * leaving it, 2.5 m past its radius, sorted round the center, and the height it is laid at (a
- * little above the highest road there, so lane paint and curbs stop at it). Null with fewer than
- * three corners. The road builder paves it and the seam audit (`tools/seamaudit.mjs`) checks it.
+ * leaving it, 2.5 m past its radius, round the center, and the height its center is laid at (a
+ * little above the highest road there, so lane paint and curbs stop at it). Where two arms leave
+ * more than half a turn apart (the outside of a bend, two roads meeting end to end at an angle) a
+ * chord between their ends would cut inside the bend and leave its outer corner bare (R-01's holes),
+ * so the polygon runs out to where their outer edges meet. Null with fewer than three corners. The
+ * road builder paves it (`junctionPatch`) and the seam audit (`tools/seamaudit.mjs`) checks it.
  * @param {Junction} j
  * @returns {{ pts: [number, number][], y: number } | null}
  */
 export function junctionOutline(j) {
-  /** @type {{ a: number, p: [number, number] }[]} */
-  const pts = [];
+  /** @type {{ a: number, tx: number, tz: number, v: { a: number, p: [number, number] }[], reach: number }[]} */
+  const arms = [];
   let y = -Infinity;
   for (const arm of j.arms) {
     const road = arm.road;
-    const s = road.path.wrapS(arm.s + arm.dir * (j.r + 2.5));
+    const s = road.path.wrapS(arm.s + arm.dir * arm.reach);
     const q = road.path.sample(s);
     const w = road.hwAt(s) + road.walk;
     y = Math.max(y, road.heightAt(road.path.wrapS(arm.s)) + 0.012 * road.priority);
+    const v = [];
     for (const k of [-1, 1]) {
       const x = q.x + q.tz * w * k;
       const z = q.z - q.tx * w * k;
-      pts.push({ a: Math.atan2(x - j.x, z - j.z), p: [x, z] });
+      v.push({ a: Math.atan2(x - j.x, z - j.z), p: /** @type {[number, number]} */ ([x, z]) });
+    }
+    const a = Math.atan2(q.x - j.x, q.z - j.z);
+    // Each end's two corners in turn round the center, starting from the side nearer the arm before.
+    v.sort((m, n) => wrap(m.a - a) - wrap(n.a - a));
+    arms.push({ a, tx: q.tx * arm.dir, tz: q.tz * arm.dir, v, reach: arm.reach });
+  }
+  if (arms.length * 2 < 3) return null;
+  arms.sort((m, n) => m.a - n.a);
+  /** @type {[number, number][]} */
+  const pts = [];
+  arms.forEach((arm, i) => {
+    pts.push(arm.v[0].p, arm.v[1].p);
+    const next = arms[(i + 1) % arms.length];
+    const gap = arms.length === 1 ? Math.PI * 2 : (next.a - arm.a + Math.PI * 2) % (Math.PI * 2) || Math.PI * 2;
+    if (gap < Math.PI + 0.09) return;
+    const corner = meet(arm.v[1].p, arm.tx, arm.tz, next.v[0].p, next.tx, next.tz);
+    if (corner && Math.hypot(corner[0] - j.x, corner[1] - j.z) < Math.max(arm.reach, next.reach) * 2.5) pts.push(corner);
+  });
+  return { pts, y: y + 0.006 };
+}
+
+/** An angle wrapped into (-PI, PI]. @param {number} a */
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * Where the line through `p` along (tx, tz) meets the line through `q` along (ux, uz); null when
+ * they are near parallel. @param {[number, number]} p @param {[number, number]} q
+ */
+function meet(p, tx, tz, q, ux, uz) {
+  const den = tx * uz - tz * ux;
+  if (Math.abs(den) < 0.05) return null;
+  const k = ((q[0] - p[0]) * uz - (q[1] - p[1]) * ux) / den;
+  return /** @type {[number, number]} */ ([p[0] + tx * k, p[1] + tz * k]);
+}
+
+/** How far a patch is laid above the highest road under it (m), so lane paint and curbs stop at it. */
+const PATCH_LIFT = 0.006;
+/**
+ * A patch is cut finer until no road under it shows through by more than PATCH_UNDER, nor does it
+ * stand more than PATCH_OVER over a road (m): where two roads cross on a slope the highest surface
+ * has a crease no coarse grid follows, and a patch a few centimeters proud there is not seen.
+ */
+const PATCH_UNDER = 0.01;
+const PATCH_OVER = 0.08;
+const PATCH_MAX_CUTS = 4;
+
+/**
+ * The height of the road surface under (x, z) inside a junction: the highest of its roads whose
+ * carriageway or sidewalk reaches there (with their small priority lift), or -Infinity off all of them.
+ * With `walks` false only the carriageways count.
+ * @param {Junction} j @param {number} x @param {number} z @param {boolean} [walks]
+ */
+export function junctionSurface(j, x, z, walks = true) {
+  let best = -Infinity;
+  for (const arm of j.arms) {
+    const r = arm.road;
+    const p = r.path;
+    const reach = j.r + 14;
+    const h = p.nearest(x, z, undefined, Math.floor((arm.s - reach) / p.step), Math.ceil((arm.s + reach) / p.step));
+    if (Math.abs(h.d) > r.hwAt(h.s) + (walks ? r.walk + 0.5 : 0)) continue;
+    best = Math.max(best, r.heightAt(h.s) + 0.012 * r.priority);
+  }
+  return best;
+}
+
+/**
+ * The paved patch of a junction as triangles that follow its roads: the outline (`junctionOutline`)
+ * fanned from the center, each fan triangle cut into a grid of `cuts` per side, every point laid
+ * `PATCH_LIFT` over the highest road under it. A junction on level ground stays one fan; on a
+ * slope the fan is cut finer until it fits its roads (`PATCH_UNDER`, `PATCH_OVER`), so it neither stands over
+ * an arm where it meets it nor lets a crossing road show through it (a flat patch at the highest
+ * road's height did both: 393 steps at 0.10.46).
+ * @param {Junction} j
+ * @returns {{ tris: number[][][], y: number, cuts: number } | null} each triangle three [x, y, z]
+ */
+export function junctionPatch(j) {
+  if (!patchMemo.has(j)) patchMemo.set(j, makePatch(j));
+  return /** @type {ReturnType<typeof makePatch>} */ (patchMemo.get(j));
+}
+
+/** Patches made so far: the road builder, the markings and the seam audit all ask. @type {WeakMap<Junction, any>} */
+const patchMemo = new WeakMap();
+
+/** @param {Junction} j @returns {{ tris: number[][][], y: number, cuts: number } | null} */
+function makePatch(j) {
+  const o = junctionOutline(j);
+  if (!o) return null;
+  const center = o.y - PATCH_LIFT;
+  /** @type {Map<string, number>} */
+  const memo = new Map();
+  const yAt = (x, z) => {
+    const k = `${x.toFixed(3)},${z.toFixed(3)}`;
+    let y = memo.get(k);
+    if (y === undefined) {
+      y = junctionSurface(j, x, z);
+      if (y === -Infinity) y = center;
+      memo.set(k, (y += PATCH_LIFT));
+    }
+    return y;
+  };
+  const build = (cuts) => {
+    const tris = [];
+    const pts = o.pts;
+    for (let k = 0; k < pts.length; k++) {
+      const [ax, az] = pts[k];
+      const [bx, bz] = pts[(k + 1) % pts.length];
+      const P = [];
+      for (let u = 0; u <= cuts; u++) {
+        P.push([]);
+        for (let v = 0; v <= cuts - u; v++) {
+          const x = j.x + ((ax - j.x) * u + (bx - j.x) * v) / cuts;
+          const z = j.z + ((az - j.z) * u + (bz - j.z) * v) / cuts;
+          P[u].push([x, u + v === 0 ? o.y : yAt(x, z), z]);
+        }
+      }
+      for (let u = 0; u < cuts; u++) {
+        for (let v = 0; v < cuts - u; v++) {
+          tris.push([P[u][v], P[u + 1][v], P[u][v + 1]]);
+          if (v + 1 < cuts - u) tris.push([P[u + 1][v], P[u + 1][v + 1], P[u][v + 1]]);
+        }
+      }
+    }
+    return tris;
+  };
+  for (let cuts = 1; ; cuts++) {
+    const tris = build(cuts);
+    if (cuts >= PATCH_MAX_CUTS || fits(j, tris)) return { tris, y: o.y, cuts };
+  }
+}
+
+/**
+ * Whether every triangle of a patch fits the carriageways under its middle and its edges' middles (a
+ * sidewalk's outer edge, where the surface ends, no straight patch edge can follow).
+ */
+function fits(j, tris) {
+  for (const [a, b, c] of tris) {
+    for (const [wa, wb] of FIT_AT) {
+      const wc = 1 - wa - wb;
+      const x = a[0] * wa + b[0] * wb + c[0] * wc;
+      const z = a[2] * wa + b[2] * wb + c[2] * wc;
+      const s = junctionSurface(j, x, z, false);
+      if (s === -Infinity) continue;
+      const off = a[1] * wa + b[1] * wb + c[1] * wc - s - PATCH_LIFT;
+      if (off < -PATCH_UNDER || off > PATCH_OVER) return false;
     }
   }
-  if (pts.length < 3) return null;
-  pts.sort((p, q) => p.a - q.a);
-  return { pts: pts.map((p) => p.p), y: y + 0.006 };
+  return true;
+}
+
+/** Where `fits` looks in a triangle, as weights of two of its corners: the middle and along each edge. */
+const FIT_AT = [[1 / 3, 1 / 3], [0.5, 0.5], [0.5, 0], [0, 0.5], [0.25, 0.75], [0.75, 0.25], [0.25, 0], [0.75, 0], [0, 0.25], [0, 0.75]];
+
+/**
+ * The height of a junction's patch at (x, z), or null outside it.
+ * @param {{ tris: number[][][] }} patch @param {number} x @param {number} z
+ */
+export function patchHeight(patch, x, z) {
+  for (const [a, b, c] of patch.tris) {
+    const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+    if (Math.abs(d) < 1e-9) continue;
+    const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+    const l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+    const l3 = 1 - l1 - l2;
+    if (l1 >= -1e-6 && l2 >= -1e-6 && l3 >= -1e-6) return l1 * a[1] + l2 * b[1] + l3 * c[1];
+  }
+  return null;
+}
+
+/** The sine below which a crossing counts as this slanted, so a near-parallel meeting stays finite. */
+const CLEAR_SIN = 0.35;
+/** The most a slant adds to a crossing's clearance (m): a street meeting a ring almost along it (R-04) would wait far back. */
+const CLEAR_SLANT = 8;
+
+/**
+ * How far along a road from where it crosses another its carriageway is clear of the other's: the
+ * other's half width at a right angle, more at a slant (the other road stays under this one's near
+ * edge further out). The traffic stops this far back plus a margin (`net.js`) and the zebra lies
+ * just past it (`markings.js`), so at a slanted crossing neither stands in the other road.
+ * @param {number} hwOther the crossed road's half width @param {number} hwSelf this road's
+ * @param {number} sin the sine of the angle between the two roads
+ */
+export function crossClear(hwOther, hwSelf, sin) {
+  const s = Math.max(Math.abs(sin), CLEAR_SIN);
+  return Math.min((hwOther + hwSelf * Math.sqrt(1 - s * s)) / s, hwOther + CLEAR_SLANT);
 }

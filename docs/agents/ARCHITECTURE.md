@@ -214,8 +214,11 @@ the fork of the ramps. Traffic, racers and police use it, and a reset on any dec
 deck; vehicles over 12 m (the semi) never plan a turn onto its ramps or spawn on them, since a 16 m rigid
 box sweeps past the edge of their quarter circle (0.9.43). Minato Toll moved to x -160 to make room for its south-west junction. Kuro Pass
 (6.4 km, to 254 m). Kurogane City: frame roads plus about 400 generated streets in nine districts,
-about 900 junctions paved as one patch each (a zebra crossing on every arm with a sidewalk and a stop
-line across its incoming lanes, about a meter ahead of where the traffic waits; `markings.js`), about 10,700 buildings in eleven kinds (towers to
+about 900 junctions paved as one patch each, the patch following each road's height and running along
+an arm as far as the road it crosses stays under it, two junctions close together stopping half the
+way to each other (0.12.51; `junctions.js`); a zebra crossing on every arm with a sidewalk and a stop
+line across its incoming lanes, about a meter ahead of where the traffic waits, both set back clear of
+a crossing road at a slant (`markings.js`), about 10,700 buildings in eleven kinds (towers to
 houses, shophouses, walk-ups, townhouses, machiya, coin parking, warehouses), merged per 320 m cell.
 About 1,000 vending machines on the town's sidewalks (`vending.js`), one to three together facing the
 road, their fronts lit (a red, a blue, a white and a green design), each cluster throwing a small

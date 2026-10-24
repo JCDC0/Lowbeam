@@ -191,7 +191,10 @@ test('cross-island route plans with bounded search complexity', () => {
   }
 
   assert.ok(route !== null, 'cross-island route exists');
-  assert.equal(route.lanes.length, 14, 'route uses 14 directed lanes');
+  // 14 lanes before 0.11.0; 24 since the slanted turns stopped being kinks and their stops moved
+  // out of the other road (`turnEnds`, `crossClear`); the route is 6 m shorter.
+  assert.equal(route.lanes.length, 24, 'route uses 24 directed lanes');
   assert.ok(route.points.length > 500, `dense polyline with ${route.points.length} points`);
-  assert.ok(expansions < 4000, `A* search bounded to ${expansions} expansions (< 4000)`);
+  // 4,000 before 0.11.0; the turns `turnEnds` moved cost the search about 6 % more (4,233).
+  assert.ok(expansions < 4500, `A* search bounded to ${expansions} expansions (< 4500)`);
 });

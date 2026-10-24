@@ -11,6 +11,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
+import { crossClear } from '../world/junctions.js';
 
 /** @typedef {import('../world/roads.js').Road} Road */
 /**
@@ -261,7 +262,8 @@ export class TrafficNet {
         const nearEnd = hit.s < JOIN || other.path.length - hit.s < JOIN;
         if (!nearEnd && other.def.cls !== 'ramp') {
           const throughLanes = this.byRoad.get(other.id) || [];
-          const stopS = Math.max(0, lane.length - (other.hw + 3.5));
+          const ot = other.path.sample(hit.s);
+          const stopS = Math.max(0, lane.length - (crossClear(other.hw, road.hw, pEnd.tx * ot.tz - pEnd.tz * ot.tx) + 3.5));
           if (!lane.stops.some((st) => st.yield && Math.abs(st.s - stopS) < 5)) {
             lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s } });
           }
@@ -428,7 +430,9 @@ export class TrafficNet {
       for (const { road, ps, axis, crossRoad, cps } of arms) {
         for (const lane of this.byRoad.get(road.id) || []) {
           const s = this.laneS(lane, ps);
-          const stopS = s - (crossRoad.hw + 3.5);
+          const ct = crossRoad.path.sample(cps);
+          const rt = road.path.sample(ps);
+          const stopS = s - (crossClear(crossRoad.hw, road.hw, rt.tx * ct.tz - rt.tz * ct.tx) + 3.5);
           if (!lane.stops.some((st) => st.node === node && Math.abs(st.s - stopS) < 15)) {
             lane.stops.push({ s: stopS, node, axis });
           }
@@ -440,7 +444,8 @@ export class TrafficNet {
             const dot = _a.tx * _s.tx + _a.tz * _s.tz;
             if (Math.abs(dot) > 0.85) continue;
             if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 15)) {
-              lane.mids.push({ lane: other, at: s - 2, toS: so + 3, kind: 'turn', weight: 0.14 });
+              const { at, toS } = this.turnEnds(lane, s - 2, other, so + 3, stopS);
+              lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: 0.14 });
             }
           }
         }
@@ -449,7 +454,34 @@ export class TrafficNet {
 
     for (const lane of this.lanes) lane.stops.sort((a, b) => a.s - b.s);
   }
+
+  /**
+   * Where a turn leaves its lane and lands on the other: 2 m before the crossing and 3 m past it.
+   * Where a street meets an avenue at a slant the two lanes' lines meet well away from the crossing,
+   * and the start or the landing can fall on the wrong side of that point: the curve was a kink that
+   * cut the corner off the road (T-04, 18 turns at 0.10.46). Such a turn's ends are moved back and on
+   * until each is TURN_CLEAR from the point; every other turn keeps its ends. Never before the lane's
+   * stop line.
+   * @param {Lane} lane @param {number} at @param {Lane} other @param {number} toS @param {number} stopS
+   */
+  turnEnds(lane, at, other, toS, stopS) {
+    const a = this.sample(lane, at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const b = this.sample(other, toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const cross = b.tx * a.tz - b.tz * a.tx;
+    if (Math.abs(cross) < 0.05) return { at, toS };
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const t = (dz * b.tx - dx * b.tz) / cross;
+    const u = (a.tz * dx - a.tx * dz) / cross;
+    if (t > 0 && u > 0) return { at, toS };
+    const leave = Math.max(stopS + 0.5, at - Math.max(0, TURN_CLEAR - t));
+    const land = toS + Math.max(0, TURN_CLEAR - u);
+    return { at: leave, toS: other.closed ? land : Math.min(other.length, land) };
+  }
 }
+
+/** Meters a turn's ends keep from the point where its two lanes' lines meet (`turnEnds`). */
+const TURN_CLEAR = 3;
 
 /** Meters a turn costs on top of its length, so a route does not zigzag for nothing. */
 const TURN_COST = 8;

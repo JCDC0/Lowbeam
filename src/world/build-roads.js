@@ -19,7 +19,7 @@ import { asphaltTexture, concreteTexture, gravelTexture, laneAsphaltTexture, sho
 import { SKIRT, SINK } from './roads.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
-import { junctionOutline } from './junctions.js';
+import { junctionPatch } from './junctions.js';
 
 export const TILE = 12;
 const CHUNK_ROWS = 90;
@@ -178,23 +178,27 @@ function ribbon(road, r0, r1, shared, inJunction) {
 }
 
 /**
- * One paved patch per junction: a polygon through the edges (sidewalks included) of every road
- * leaving it, a little higher than the highest of them, so lane paint and curbs stop at it.
+ * One paved patch per junction (`junctionPatch`: the outline through the edges of every road leaving
+ * it, following the roads' heights a little above the highest of them, so lane paint and curbs stop at
+ * it), merged per MERGE_CELL like the ribbons so a far cell's patches are culled with its roads.
  * @param {import('./junctions.js').Junction[]} junctions
+ * @returns {Map<string, { b: MeshBuilder, x: number, z: number, n: number }>}
  */
 function buildJunctions(junctions) {
-  const b = new MeshBuilder();
+  /** @type {Map<string, { b: MeshBuilder, x: number, z: number, n: number }>} */
+  const cells = new Map();
   for (const j of junctions) {
-    const outline = junctionOutline(j);
-    if (!outline) continue;
-    const { pts, y } = outline;
-    for (let k = 0; k < pts.length; k++) {
-      const p0 = pts[k];
-      const p1 = pts[(k + 1) % pts.length];
-      b.tri('asphalt', [j.x, y, j.z], [p1[0], y, p1[1]], [p0[0], y, p0[1]], [j.x / TILE, j.z / TILE], [p1[0] / TILE, p1[1] / TILE], [p0[0] / TILE, p0[1] / TILE]);
-    }
+    const patch = junctionPatch(j);
+    if (!patch) continue;
+    const key = `${Math.floor(j.x / MERGE_CELL)},${Math.floor(j.z / MERGE_CELL)}`;
+    let cell = cells.get(key);
+    if (!cell) cells.set(key, (cell = { b: new MeshBuilder(), x: 0, z: 0, n: 0 }));
+    cell.x += j.x;
+    cell.z += j.z;
+    cell.n++;
+    for (const [a, p1, p0] of patch.tris) cell.b.tri('asphalt', a, p0, p1, [a[0] / TILE, a[2] / TILE], [p0[0] / TILE, p0[2] / TILE], [p1[0] / TILE, p1[2] / TILE]);
   }
-  return b;
+  return cells;
 }
 
 /**
@@ -419,11 +423,13 @@ export function buildRoads(ground, grid) {
     group.add(goreMesh);
   }
 
-  const junctionData = buildJunctions(ground.junctions).geometry(['asphalt']);
-  if (junctionData.geometry.attributes.position && junctionData.geometry.attributes.position.count > 0) {
-    const mesh = new THREE.Mesh(bakeGeometry(junctionData.geometry, grid, { wrap: 0.6 }), [mats.asphalt]);
-    mesh.name = 'junctions';
+  for (const [key, cell] of buildJunctions(ground.junctions)) {
+    const data = cell.b.geometry(['asphalt']);
+    if (!data.geometry.attributes.position || !data.geometry.attributes.position.count) continue;
+    const mesh = new THREE.Mesh(bakeGeometry(data.geometry, grid, { wrap: 0.6 }), [mats.asphalt]);
+    mesh.name = `junctions-${key}`;
     group.add(mesh);
+    chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n });
   }
 
   const paint = buildMarkings(placeMarkings(ground.junctions));

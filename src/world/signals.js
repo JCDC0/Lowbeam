@@ -111,12 +111,13 @@ export function placeSignals(net, ground) {
       net.sample(lane, stop.s, o);
       const ds = (node.x - o.x) * o.tx + (node.z - o.z) * o.tz;
       if (ds < 3 || ds > 40) continue;
-      const y = o.y;
       // Past the crossing's far edge along the lane itself, so a ring road's curve is followed; a
       // street that ends at the crossing carries on straight from its end.
       const along = 2 * ds - 3.5 + SIGNAL.past;
       const fs = lane.closed ? stop.s + along : Math.min(stop.s + along, lane.length);
       net.sample(lane, fs, o);
+      // The road's height where the head hangs, not at the stop line: on a slope they differ.
+      const y = o.y;
       const extra = stop.s + along - fs;
       const lx = o.tz;
       const lz = -o.tx;

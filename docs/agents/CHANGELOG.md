@@ -40,6 +40,23 @@ police station sends a quarter of the heat's pool from its bays.
   3 cars from the named station at 0:00.00, 0:01.47 and 0:02.97, so 2.97 s from the first to the
   last after the 60 s wait.
 
+## 0.12.51 (2026-10-24)
+
+CCC's junction rework (parked unfinished at 0.10.96) is finished: every junction patch now runs as far along an arm as the road it crosses stays under it, follows its roads' heights, and its turns, stops and zebras keep clear of a slanted crossing. The seam audit falls from 658 faults to 108.
+
+- `world/junctions.js`: an arm's patch runs past the junction's radius as far as the crossed road's sidewalk stays under the arm (`armReach`); two junctions on one road share the stretch between them, each patch stopping half the way to the next (`shareRoads`); the patch is cut finer on a slope until no carriageway under it shows through by more than a centimeter nor the patch stands more than 8 cm over it (`junctionPatch`, `PATCH_UNDER`, `PATCH_OVER`), and its outline runs out to where two arms' outer edges meet (`meet`) so the outside of a bend is paved too. `crossClear` gives how far along a road its edge is clear of a crossing road: the other's half width at a right angle, more at a slant, capped 8 m past its edge.
+- `world/build-roads.js`: the patches are merged per 320 m cell like the ribbons, so a far cell's patches are culled with its roads.
+- `world/markings.js`: a zebra and its stop line lie on the patch's own height, stand clear of the crossed road at a slant (`crossClear`), are left out where they would not fit on the arm between two close junctions, and two junctions never paint a zebra on one spot.
+- `world/signals.js`: a signal's height is taken where the head hangs, not at the stop line, so on a slope it hangs at the right height over its crossing.
+- `traffic/net.js`: a stop line before a slanted crossing stands clear of the crossed road (`crossClear`), and a turn's two ends keep 3 m from where its lane and the lane it turns onto meet (`turnEnds`, `TURN_CLEAR`); a start is never moved before its own stop line, nor a landing past its lane's end.
+- `tests/island/junction-patch.test.mjs` (new, imported by `tests/island-roads.test.mjs`): the rework's rules as properties over the island, each one seen to fail when the function it guards is broken. 215 arms have a crossed road under them at the old patch end and 204 run further (11 are bounded by a nearer junction); 7,181 junction turns start and land on their own side of the meeting point, 2,813 of them at the 3 m clearance; the slanted kogyo crossing near (2423, -1293) is one patch that holds both carriageways to the 12.6 m clearance, over their own height.
+- Seam audit (`node tools/seamaudit.mjs`): 108 faults { overlap 32, walk 59, step 11, hole 6 }, from 658 on main { overlap 61, walk 147, hole 57, step 393 }. R-01's kogyo crossing is gone (its sidewalk no longer crosses the other carriageway and the two carriageways no longer lie over each other past the patch), and the patch follows its roads, so steps fall from 393 to 11. What is left of R-01: 59 walk and 32 overlap faults, mostly a street meeting `sotokan`, `r18` or `west` at a shallow angle where the 20 m reach cap stops the patch short of the far edge; 6 holes and 11 steps.
+- R-04: the jogs are the streets' own paths bending to the ring, which this rework does not touch (`citygen.js`); what it does is keep a street's patch, stop line and zebra on the street's own approach and out of the ring at a slant, and keep two junctions close on the ring from paving or painting the same stretch twice. The ring's map jogs remain.
+- T-04: the 18 turns that left the carriageway fall to 4 (`tests/island/traffic-turns.test.mjs`, `ROAD_EXCEPTIONS`: shin-b46 to r18, nishi-b331 to west, west to nishi-a346, east to minato-a103, up to 0.21 m out), and the 8 turns that clipped a static shape are gone (its `CLIP_EXCEPTIONS` is empty). The four left cut a corner where the ground does not count the paved patch as road.
+- Placement audit 0 findings. `node tools/clipbench.mjs`: 0 clips, 0 off the carriageway, 0 stalls, 0 world-caused wrecks of 34,330 samples (main: 34,359, the same zeros).
+- The lane net's clearance and turn ends cost the GPS route from Ginza to Dori four more turns: 24 directed lanes instead of 14 for a route 6 m shorter, and 4,233 A* expansions instead of under 4,000. The route's missing turn cost is X-03, a separate ticket.
+
+
 ## 0.10.96 (2026-10-24)
 
 CCC's and Hermes's unfinished work is parked: what each left uncommitted on 2026-10-17 is committed as
