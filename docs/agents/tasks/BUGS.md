@@ -15,6 +15,7 @@ Rules:
 
 | ID | Bug | Where | Owner | State |
 |---|---|---|---|---|
+| W-01 | The steepest streets climbed 12.6 % over 10 m (minato-b88 off the Sotokan ring): a town street's profile is capped at 9.8 % (`capStreetGrade` in `roads.js`; 10 % is the Road Structure Ordinance's limit for a 40 km/h road), the worst now 9.80 %; `tests/island/street-grade.test.mjs` holds it. Seam audit 108, placement 0, clipbench all zeros, unchanged | 0.12.53 |
 | X-03 | The GPS route had no turn cost and staircased through side streets: `routeTo` charges 8 m a turn or exit (`GPS_TURN_COST`, as the traffic router's `TURN_COST`); the Ginza to police HQ route goes from 24 lanes and 33 turns to 11 lanes and 9 turns, and 21 m shorter. Open question left: why the zero-cost search had missed the shorter route | 0.12.50 |
 | R-03 | Zebra crossings at odd angles across turning lanes under the Kurogane Line: six zebras on the island (two at the Ginza pair under the deck, where the dori junctions with ginza-b8 and ginza-a19 stand 12 m apart) reached over another road's carriageway outside their junction; now left out, every zebra checked square to its road and off other roads (`tests/island/zebra-angles.test.mjs`) | 0.12.55 |
 | H-01 | Pursuit HUD half built: the reinforcement timer, the "seen" fade-in rule and the helicopter fuel pump had no data. B5 part 2 (finished by OpenCode from Hermes's parked work) feeds `resupply`, `seen` and `heliFuel` through `pursuitView()` | 0.12.52 |
@@ -27,7 +28,6 @@ Rules:
 | H-02 | HUD changes take too long to land: the sketches were misread more than once | `ui/pursuit.js`, `ui/hud.js` | Claude | process: a mock page of the HUD is checked against Jc's drawing before every commit (gate 5) |
 | T-04 | Junction turns the strict turn test names as exceptions: 14 that clip a static shape at 7 junctions (Ginza and Dori, Kitae, Hama, Nishi) and 18 that leave the carriageway at 10 junctions (side streets meeting `r18`, `west` and `east`) | `traffic/net.js` (`buildTurn`), `world/junctions.js` (the patch) | Claude | 0.12.51: the 8 clipping turns are gone (`CLIP_EXCEPTIONS` empty) and the 18 that left the carriageway are 4 (shin-b46 to r18, nishi-b331 to west, west to nishi-a346, east to minato-a103, up to 0.21 m), corners where the ground does not count the paved patch as road |
 | T-03 | Stakeout cars would glow: `stepParked` lights the tail lamps and the headlamp flares show | `traffic/sim.js`, `traffic/render.js` | CCC | waits on B5 part 3 |
-| W-01 | The steepest streets climb 12.6 % over 10 m (Minatomachi, Shinmachi, off the Sotokan ring) | `world/layout.js`, `roads.js` | Claude | open |
 | X-02 | Nothing has been checked at real frame rates on a gaming desktop | all | Jc, then Claude | needs Jc: F3 numbers on 8041 |
 
 ## Clear
