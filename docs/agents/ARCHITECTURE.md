@@ -187,7 +187,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html` | Dev viewers |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html` | Dev viewers |
 | `tools/sim.mjs`, `mapcheck.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, renders, the music track list |
 
 ## Current state (0.12.55)
@@ -402,12 +402,13 @@ HUD (`ui/pursuit.js`) is Most Wanted's after Jc's sketches (and like Need for Sp
 groups. At the top of the screen: while the police resupply, a red timer bar that closes toward the middle,
 the clock under it (`resupply`, seconds and hundredths) and REINFORCEMENTS ARRIVING, which fade out when
 the clock reaches 0 as the reinforcements are added; and always, a centered row of icons for the units on
-the scene by kind (cruiser, unmarked, interceptor, Rhino) and the helicopters, each over its count in the
-Japanese face (a plain 0, never 00): an icon fades in, and the row re-centers, the first time a unit of
-its kind is in the player's sight, its count pops when units are added, it glitches when one is
-destroyed, rests at 0 and fades out when the kind is gone and the row closes up, and a helicopter low on
-fuel gets a yellow pump that turns red as it retreats (`seen`, `heliFuel`, `lostKinds`, `risenKinds`,
-`iconStep`; `tasks/C7-pursuit-hud-v2.md`). At the bottom center, in Michroma, the board: the heat
+the scene by kind (cruiser, unmarked, interceptor, Rhino) and the helicopters, each over its count in
+Teko, the tall condensed race face, with a thin white line above the digits (a plain 0, never 00): an
+icon fades in, and the row re-centers, the first time a unit of its kind is in the player's sight, its
+count pops when units are added, it glitches when one is destroyed, rests at 0 and fades out when the
+kind is gone and the row closes up, and a helicopter low on fuel gets a yellow pump that turns red as
+it retreats (`seen`, `heliFuel`, `lostKinds`, `risenKinds`, `iconStep`; `tasks/C7-pursuit-hud-v2.md`).
+At the bottom center, in Michroma, the board: the heat
 marks, the bounty counting up and the time on one line; the units on the scene, assigned (the pursuit's
 pool, a dash until the director keeps it) and destroyed, each a number over an icon; and along its bottom
 the evade and busted meter split from the middle (a blue COOLDOWN bar while they search), or the result

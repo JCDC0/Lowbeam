@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam pursuit HUD: the unit counts (0.12.54)</title>
+<link rel="stylesheet" href="../assets/fonts/fonts.css">
+<link rel="stylesheet" href="../style.css">
+<style>
+  /* The game's pursuit HUD is an overlay on a full-screen drive; here it is a fixed 1280 by 720 stage. */
+  html, body { width: 1280px; height: 720px; margin: 0; overflow: hidden; background: #05070b; }
+  body { position: relative; background: radial-gradient(ellipse at 50% 30%, #101720 0, #05070b 62%); }
+  #review {
+    position: absolute;
+    left: 24px;
+    top: 22px;
+    width: 300px;
+    padding: 14px 16px 12px;
+    background: rgba(8, 11, 18, 0.92);
+    border: 1px solid rgba(255, 180, 60, 0.35);
+    border-top: 2px solid var(--amber);
+    color: var(--ink);
+    font: 12px/1.5 var(--font-mono);
+    z-index: 20;
+    pointer-events: auto;
+  }
+  #review .kicker { font: 10px var(--font-display); letter-spacing: 0.2em; color: var(--amber); }
+  #review h1 { margin: 6px 0 4px; font: 16px var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; }
+  #review p { margin: 6px 0; }
+  #review .target { color: #fff; }
+  #review .target b { color: var(--amber); font-weight: 400; }
+  #state { margin-top: 10px; font: 11px var(--font-display); letter-spacing: 0.1em; color: var(--cyan); }
+  #note { min-height: 34px; margin: 3px 0 8px; color: var(--ink-dim); }
+  #steps { display: flex; flex-direction: column; gap: 4px; }
+  #steps button {
+    padding: 5px 8px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--ink);
+    font: 11px/1.2 var(--font-mono);
+    text-align: left;
+    cursor: pointer;
+  }
+  #steps button:hover { border-color: rgba(255, 180, 60, 0.55); }
+  #steps button.on { border-color: var(--amber); background: rgba(255, 180, 60, 0.16); color: #fff; }
+  #review .hint { margin-top: 9px; color: var(--ink-dim); font-size: 11px; }
+  #review .before { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, 0.12); color: var(--ink-dim); font-size: 11px; }
+</style>
+</head>
+<body>
+<div id="review">
+  <div class="kicker">PURSUIT HUD / UNIT COUNTS / 0.12.54</div>
+  <h1>The count row</h1>
+  <p class="target"><b>The target:</b> make the counts sleek, tall, condensed numerals in the spirit of
+    Need for Speed Unbound, with a small, thin white digital line above each number.</p>
+  <div id="state">STEP 1</div>
+  <p id="note"></p>
+  <div id="steps"></div>
+  <div class="hint">Click a step, or press the left and right arrows, or 1 to 5.</div>
+  <div class="before">Before this change: M PLUS 1p bold at 26px, no line. Now: Teko 500 at 38px, a 1px
+    white line with a 2px gap at its right end and a 4px tick at its left, on the count's own
+    ::before.</div>
+</div>
+<script type="module">
+import { pursuitHud } from '../src/ui/pursuit.js';
+
+const COUNTS = { police: 1, 'police-fast': 3, 'police-int': 12, 'police-heavy': 0 };
+const ALL_SEEN = ['police', 'police-fast', 'police-int', 'police-heavy', 'heli'];
+const base = {
+  state: 'pursuit',
+  heat: 3,
+  evade: 0.42,
+  cooldown: 0,
+  bust: 0,
+  units: 18,
+  heli: true,
+  helis: 2,
+  bounty: 76500,
+  time: 168,
+  disabled: 1,
+  assigned: 34,
+  byKind: { ...COUNTS },
+  seen: ALL_SEEN,
+  resupply: null,
+  heliFuel: null,
+};
+
+const STEPS = [
+  {
+    name: 'Five kinds',
+    note: 'Every kind at once: cruiser 1, unmarked 3, interceptor 12, Rhino 0, helicopters 2. The Rhino at 0 is dimmed and keeps its line.',
+    view: { ...base },
+  },
+  {
+    name: 'Count pops up',
+    note: 'Reinforcements are added under the icons: the unmarked count rises from 3 to 7 and pops in amber before it settles.',
+    view: { ...base, units: 22, byKind: { ...COUNTS, 'police-fast': 7 }, reinforcements: true },
+  },
+  {
+    name: 'Unit destroyed',
+    note: 'A unit is destroyed: the interceptor count drops from 12 to 11 and its icon glitches, red and cyan, while the DESTROYED tally rises.',
+    view: { ...base, units: 21, disabled: 2, byKind: { ...COUNTS, 'police-fast': 7, 'police-int': 11 } },
+  },
+  {
+    name: 'Chopper low',
+    note: 'A helicopter is low on fuel: the yellow pump pops up beside its count.',
+    view: { ...base, units: 17, disabled: 2, byKind: { ...COUNTS, 'police-int': 11 }, heliFuel: 'low' },
+  },
+  {
+    name: 'Chopper leaving',
+    note: 'The helicopter breaks off to refuel: the pump turns red as it retreats.',
+    view: { ...base, units: 16, disabled: 2, byKind: { ...COUNTS, 'police-int': 11 }, helis: 1, heliFuel: 'leaving' },
+  },
+];
+
+const hud = pursuitHud(document.body);
+// Warm the Rhino's cell with units first: a kind that has never had one is not in the row, so the
+// five-kind state could not show the Rhino resting at 0 and dimmed.
+hud.el.style.visibility = 'hidden';
+hud.update({ ...base, units: 20, byKind: { ...COUNTS, 'police-heavy': 2 } }, 0.02);
+
+const stateEl = document.getElementById('state');
+const noteEl = document.getElementById('note');
+const stepsEl = document.getElementById('steps');
+let shown = -1;
+
+function show(i) {
+  shown = (i + STEPS.length) % STEPS.length;
+  const step = STEPS[shown];
+  hud.update(step.view, 0);
+  stateEl.textContent = `STEP ${shown + 1} OF ${STEPS.length}: ${step.name.toUpperCase()}`;
+  noteEl.textContent = step.note;
+  [...stepsEl.children].forEach((b, j) => b.classList.toggle('on', j === shown));
+}
+
+STEPS.forEach((step, i) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = `${i + 1}. ${step.name}`;
+  b.addEventListener('click', () => show(i));
+  stepsEl.appendChild(b);
+});
+
+addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    show(shown + 1);
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    show(shown - 1);
+  } else if (/^[1-5]$/.test(e.key)) {
+    show(Number(e.key) - 1);
+  }
+});
+
+await document.fonts.ready;
+const first = Math.min(STEPS.length, Math.max(1, Math.floor(Number(new URLSearchParams(location.search).get('step')) || 1))) - 1;
+show(first);
+hud.el.style.visibility = '';
+
+window.__hud = { hud, show, STEPS };
+</script>
+</body>
+</html>

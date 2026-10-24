@@ -30,6 +30,30 @@ screenshot, 2026-10-10).
   `node tools/propaudit.mjs` 0 shapes where cars drive, both unchanged before and after; the audits do
   not read `markings.js`. `placeMarkings` takes about 0.3 s, up from 0.2 s.
 
+## 0.12.54 (2026-10-24)
+
+The pursuit HUD's unit counts are sleek, tall numerals in Teko under a thin white digital line, with a
+mock page to judge them against.
+
+- `style.css`: `.ph-kind em` is Teko 500 at 38px with 0.8 line-height (was M PLUS 1p bold at 26px),
+  still `tabular-nums` and a plain 0, never 00. A 1px white line on the count's own `::before` sits 5px
+  above the digits, as wide as them, with a 4px tick at its left end and a 2px gap at its right; it
+  fades, dims and glitches with its cell. The cell gap grows from 3px to 10px to seat the line.
+- Numbers: a two-digit count is at most 33.5px across ("88"; "12" is 25.4px) against the 48px icon
+  above it, so a count never widens its cell. Measured in a 1280 by 720 viewport, the 550.4px row box
+  is centered at 640.0, and the cruiser cell is 48px with a count of 1 and the interceptor cell is
+  48px with a count of 12.
+- `tools/hud.html` (new): the gate 5 mock page (H-02). It loads the bundled fonts and `style.css`,
+  mounts `pursuitHud(document.body)` on a 1280 by 720 dark stage, and steps through five scripted
+  views with buttons or the arrow keys: all five kinds at 1, 3, 12, 0 and 2 (the Rhino dimmed at 0), a
+  count popping up, a unit destroyed with its icon glitching, the helicopter low on fuel, and the
+  helicopter leaving with the pump red. A panel beside the HUD states the target.
+- `src/ui/pursuit.js`, `docs/agents/ARCHITECTURE.md`: the notes that said the counts are in the
+  Japanese face now name the race face and its line; the clock stays in the Japanese face.
+
+Why: Jc asked for Need for Speed Unbound's tall, condensed HUD numerals with a small, thin white
+digital line over each number, instead of a count that reads like default Arial.
+
 ## 0.12.53 (2026-10-24)
 
 W-01: the town streets are capped at 10 % over 10 m, down from 12.64 % on the worst street.

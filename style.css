@@ -1236,9 +1236,10 @@ html, body {
 #pursuit-hud .ph-ico .wreck { opacity: 0.55; }
 #pursuit-hud .ph-ico .x { fill: none; stroke: var(--amber); stroke-width: 2.6; stroke-linecap: round; }
 /*
- * The units on the scene by kind, over the panel (Jc's sketches): an icon over its count in the
- * Japanese face. An icon is hidden until a unit of its kind has been in sight, fades in, keeps its
- * slot showing 0 when its units are gone, and glitches when one of them is destroyed.
+ * The units on the scene by kind, over the panel (Jc's sketches): an icon over its count in the tall
+ * condensed race face, with a thin white digital line above the digits. An icon is hidden until a unit
+ * of its kind has been in sight, fades in, keeps its slot showing 0 when its units are gone, and
+ * glitches when one of them is destroyed.
  */
 #pursuit-hud .ph-kinds {
   display: flex;
@@ -1253,7 +1254,7 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 10px;
   max-width: 0;
   margin: 0;
   overflow: hidden;
@@ -1273,14 +1274,33 @@ html, body {
 #pursuit-hud .ph-kind svg .r { fill: #ff2b3d; }
 #pursuit-hud .ph-kind svg .b { fill: #2b7fff; }
 #pursuit-hud .ph-heli-count svg { width: 42px; height: 24px; fill: none; stroke: #dfe5ee; stroke-width: 1.4; }
+/* Teko at 38px: a two-digit count is about 33px across, inside the 48px icon above it, so a count
+   never widens its cell and the row stays centered. The line is the count's own ::before, so it fades,
+   dims and glitches with the cell. */
 #pursuit-hud .ph-kind em {
-  font-family: var(--font-jp);
+  position: relative;
+  display: block;
+  padding-top: 5px;
+  font-family: var(--font-race);
   font-style: normal;
-  font-weight: 700;
-  font-size: 26px;
-  line-height: 1;
+  font-weight: 500;
+  font-size: 38px;
+  line-height: 0.8;
+  letter-spacing: 0.02em;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+#pursuit-hud .ph-kind em::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background-image: linear-gradient(#fff, #fff), linear-gradient(#fff, #fff);
+  background-repeat: no-repeat;
+  background-position: 0 0, 0 0;
+  background-size: 1px 4px, calc(100% - 2px) 1px;
 }
 #pursuit-hud .ph-heli-count { position: relative; }
 #pursuit-hud .ph-heli-count.in { padding: 0 18px; }

@@ -15,8 +15,9 @@
  * number over an icon instead of a word; and along the bottom the evade and busted meter, split from
  * the middle (green to the left as the police lose sight, red to the right as they box the player in), a
  * blue cooldown bar while they search. Before a pursuit, while a patrol watches, only the detection bar
- * shows. At the end the result card, then nothing. Words are in Michroma (`--font-display`); the unit
- * counts and the clock are in the Japanese face (`--font-jp`) and never zero-padded (0, not 00).
+ * shows. At the end the result card, then nothing. Words are in Michroma (`--font-display`); the clock
+ * is in the Japanese face (`--font-jp`) and the unit counts are in the tall condensed race face
+ * (`--font-race`), each count under a thin white digital line and never zero-padded (0, not 00).
  *
  * The icon row is a centered row that grows and shrinks: each icon fades in, and the row re-centers, the
  * first time a unit of its kind is in the player's sight (`seen`); it shows its live count, which pops
