@@ -9,7 +9,7 @@
 /** @typedef {import('../traffic/net.js').TrafficNet} TrafficNet */
 /** @typedef {import('../traffic/net.js').Lane} Lane */
 /** @typedef {import('../traffic/net.js').Link} Link */
-/** @typedef {{ points: [number, number][], length: number, lanes: Lane[] }} Route */
+/** @typedef {{ points: [number, number][], length: number, lanes: Lane[], turns: number }} Route */
 
 /**
  * Binary min-heap for A* priority queue.
@@ -253,13 +253,22 @@ export function snapToLane(net, pt, yaw) {
 }
 
 /**
- * Computes an A* route from `from` to `to` along traffic lanes and links.
+ * Meters a turn costs on a GPS route on top of its length, so a route does not zigzag for nothing.
+ * The same value as `TURN_COST` in `src/traffic/net.js`, which is not exported.
+ */
+export const GPS_TURN_COST = 8;
+
+/**
+ * Computes an A* route from `from` to `to` along traffic lanes and links. A link of kind `'turn'`
+ * or `'exit'` costs `turnCost` meters more than its length; a lane flowing on into the next (kind
+ * `'end'`) costs nothing. `turnCost: 0` is the plain shortest path.
  * @param {TrafficNet} net
  * @param {{ x: number, z: number, yaw?: number } | number[]} from
  * @param {{ x: number, z: number } | number[]} to
- * @returns {{ points: [number, number][], length: number, lanes: Lane[] } | null}
+ * @param {{ turnCost?: number }} [opts]
+ * @returns {{ points: [number, number][], length: number, lanes: Lane[], turns: number } | null}
  */
-export function routeTo(net, from, to) {
+export function routeTo(net, from, to, { turnCost = GPS_TURN_COST } = {}) {
   if (!net || !net.lanes || net.lanes.length === 0) return null;
   const fromYaw = Array.isArray(from) ? undefined : from.yaw;
   const start = snapToLane(net, from, fromYaw);
@@ -284,7 +293,7 @@ export function routeTo(net, from, to) {
 
   sampleLane(net, start.lane, start.s, sampleBuf);
   const startH = Math.hypot(sampleBuf.x - targetX, sampleBuf.z - targetZ);
-  open.push({ lane: start.lane, s: start.s, g: 0, f: startH, prev: null, exitS: start.s });
+  open.push({ lane: start.lane, s: start.s, g: 0, f: startH, prev: null, exitS: start.s, turns: 0 });
   bestCost.set(nodeKey(start.lane, start.s), 0);
 
   if (start.lane.index > 0 && net.byRoad) {
@@ -292,7 +301,7 @@ export function routeTo(net, from, to) {
       ? net.lane(start.lane.road.id, start.lane.dir, 0)
       : net.byRoad.get(start.lane.road.id)?.find((l) => l.dir === start.lane.dir && l.index === 0);
     if (l0 && l0 !== start.lane) {
-      open.push({ lane: l0, s: start.s, g: 0, f: startH, prev: null, exitS: start.s });
+      open.push({ lane: l0, s: start.s, g: 0, f: startH, prev: null, exitS: start.s, turns: 0 });
       bestCost.set(nodeKey(l0, start.s), 0);
     }
   }
@@ -322,7 +331,14 @@ export function routeTo(net, from, to) {
         distAlong = target.s - curr.s;
       }
       if (canReach) {
-        foundGoal = { lane: curr.lane, s: curr.s, exitS: target.s, g: curr.g + distAlong, prev: curr.prev };
+        foundGoal = {
+          lane: curr.lane,
+          s: curr.s,
+          exitS: target.s,
+          g: curr.g + distAlong,
+          prev: curr.prev,
+          turns: curr.turns,
+        };
         break;
       }
     }
@@ -345,7 +361,8 @@ export function routeTo(net, from, to) {
       }
       if (!canTake) continue;
 
-      const nextG = curr.g + distAlong;
+      const isTurn = lk.kind === 'turn' || lk.kind === 'exit';
+      const nextG = curr.g + distAlong + (isTurn ? turnCost : 0);
       const nextLane = lk.lane;
       const nextS = lk.toS;
       const k = nodeKey(nextLane, nextS);
@@ -364,6 +381,7 @@ export function routeTo(net, from, to) {
           g: nextG,
           f: nextG + h,
           prev: { lane: curr.lane, s: curr.s, exitS: lk.at, prev: curr.prev },
+          turns: curr.turns + (isTurn ? 1 : 0),
         });
       }
     }
@@ -384,6 +402,7 @@ export function routeTo(net, from, to) {
             g: curr.g,
             f: curr.g + h,
             prev: { lane: curr.lane, s: curr.s, exitS: curr.s, prev: curr.prev },
+            turns: curr.turns,
           });
         }
       }
@@ -457,6 +476,7 @@ export function routeTo(net, from, to) {
     points,
     length: totalLength,
     lanes: usedLanes,
+    turns: foundGoal.turns,
   };
 }
 

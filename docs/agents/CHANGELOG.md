@@ -86,6 +86,36 @@ CCC's junction rework (parked unfinished at 0.10.96) is finished: every junction
 - Placement audit 0 findings. `node tools/clipbench.mjs`: 0 clips, 0 off the carriageway, 0 stalls, 0 world-caused wrecks of 34,330 samples (main: 34,359, the same zeros).
 - The lane net's clearance and turn ends cost the GPS route from Ginza to Dori four more turns: 24 directed lanes instead of 14 for a route 6 m shorter, and 4,233 A* expansions instead of under 4,000. The route's missing turn cost is X-03, a separate ticket.
 
+## 0.12.50 (2026-10-24)
+
+The GPS route pays 8 m for every turn, as the traffic router does, so it stops staircasing through
+side streets to save a few meters.
+
+- `src/ui/route.js`: `GPS_TURN_COST` (8 m, the same as `TURN_COST` in `src/traffic/net.js`, which is
+  not exported) and `routeTo(net, from, to, { turnCost })`. A link of kind `'turn'` or `'exit'` costs
+  that much more than the distance driven to it; a lane flowing on into the next (`'end'`) costs
+  nothing; the returned route reports `turns`. The A* heuristic is still the straight-line distance,
+  which stays admissible, and `turnCost: 0` reproduces the old route exactly. `RouteTracker` and
+  everything else keep the default.
+- On the shared island, lanes, `turns`, length in meters and A* expansions at `turnCost` 0 and at the
+  default:
+
+| Pair | 0: lanes | 0: turns | 0: length | 0: expansions | default: lanes | default: turns | default: length | default: expansions |
+|---|---|---|---|---|---|---|---|---|
+| G1 to the police HQ | 24 | 33 | 6,093.03 | 4,242 | 11 | 9 | 6,072.05 | 4,187 |
+| G2 to Kitamachi police station | 16 | 21 | 4,885.28 | 1,897 | 8 | 5 | 4,888.17 | 1,936 |
+| G3 to Kuro Pass police station | 17 | 23 | 9,048.04 | 2,846 | 9 | 8 | 9,037.53 | 2,859 |
+
+- The G1 to the police HQ route (`tests/island/route.test.mjs`, the Ginza to Dori one the overseer
+  replayed) goes from 24 lanes and 6,093.03 m to 11 lanes and 6,072.05 m, back toward a straight
+  route. Its bounded search test keeps the 4,500 expansion bound (4,187 measured) and its lane pin
+  goes from 24 to 11.
+- `tests/island/route-turns.test.mjs` (new, imported by `tests/island-roads.test.mjs`): two hand-made
+  nets (a staircase of four `'turn'` links against a 100 m straight lane, and an `'end'` lane against
+  a one-turn 97 m shortcut) check the lane lists and `turns` at `turnCost` 0 and at the default; the
+  shared island checks the three pairs' old lane ids at `turnCost` 0, `turns` at most the old count
+  and length at most 1.02 times the old length.
+
 
 ## 0.10.96 (2026-10-24)
 
