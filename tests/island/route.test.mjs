@@ -193,7 +193,7 @@ test('cross-island route plans with bounded search complexity', () => {
   assert.ok(route !== null, 'cross-island route exists');
   // 14 lanes before 0.11.0; 24 with the junction rework and no turn cost, a staircase through
   // Minato's side streets measured 6,093 m. 11 since the GPS charges 8 m a turn (0.12.50): 6,072 m,
-  // 21 m shorter than that staircase (the zero-cost A* settles on the first cost it finds).
+  // 21 m shorter than that staircase; why the zero-cost search did not find it is still open.
   assert.equal(route.lanes.length, 11, 'route uses 11 directed lanes');
   assert.ok(route.points.length > 500, `dense polyline with ${route.points.length} points`);
   // 4,000 before 0.11.0; the turns `turnEnds` moved cost the search about 6 % more (4,233).

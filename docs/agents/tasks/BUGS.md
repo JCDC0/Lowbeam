@@ -15,6 +15,7 @@ Rules:
 
 | ID | Bug | Where | Owner | State |
 |---|---|---|---|---|
+| X-03 | The GPS route had no turn cost and staircased through side streets: `routeTo` charges 8 m a turn or exit (`GPS_TURN_COST`, as the traffic router's `TURN_COST`); the Ginza to police HQ route goes from 24 lanes and 33 turns to 11 lanes and 9 turns, and 21 m shorter. Open question left: why the zero-cost search had missed the shorter route | 0.12.50 |
 | R-03 | Zebra crossings at odd angles across turning lanes under the Kurogane Line: six zebras on the island (two at the Ginza pair under the deck, where the dori junctions with ginza-b8 and ginza-a19 stand 12 m apart) reached over another road's carriageway outside their junction; now left out, every zebra checked square to its road and off other roads (`tests/island/zebra-angles.test.mjs`) | 0.12.55 |
 | H-01 | Pursuit HUD half built: the reinforcement timer, the "seen" fade-in rule and the helicopter fuel pump had no data. B5 part 2 (finished by OpenCode from Hermes's parked work) feeds `resupply`, `seen` and `heliFuel` through `pursuitView()` | 0.12.52 |
 | R-01 | Roads clip through each other at some merges and junctions instead of joining cleanly (seams, overlaps, z-fighting) | `world/roads.js`, `junctions.js`, `merge.js`, `build-roads` | Claude | 0.12.51 (the junction rework): seam audit 658 to 108, the kogyo crossing cleared; left: 59 walk and 32 overlap faults, mostly streets meeting `sotokan`, `r18` or `west` at a shallow angle where the 20 m reach cap stops the patch short, 6 holes, 11 steps |
@@ -28,7 +29,6 @@ Rules:
 | T-03 | Stakeout cars would glow: `stepParked` lights the tail lamps and the headlamp flares show | `traffic/sim.js`, `traffic/render.js` | CCC | waits on B5 part 3 |
 | W-01 | The steepest streets climb 12.6 % over 10 m (Minatomachi, Shinmachi, off the Sotokan ring) | `world/layout.js`, `roads.js` | Claude | open |
 | X-02 | Nothing has been checked at real frame rates on a gaming desktop | all | Jc, then Claude | needs Jc: F3 numbers on 8041 |
-| X-03 | The GPS route has no turn cost (the traffic router charges 8 m a turn, `TURN_COST` in `net.js`; `routeTo` charges none), so on a street grid it staircases where a straight route is a few meters longer: CCC's 0.11.0 junction rework moved the Ginza to Dori test route from 14 lanes to 24 for 6 m of 6,099 | `ui/route.js`, `tests/island/route.test.mjs` | OpenCode | ticket out (2026-10-17) |
 
 ## Clear
 

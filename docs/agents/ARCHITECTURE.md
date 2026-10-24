@@ -192,7 +192,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 
 ## Current state (0.12.55)
 
-556 tests pass; the type check is clean. By area:
+560 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
