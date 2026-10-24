@@ -75,7 +75,7 @@ folders are back on `main`, and each is an incomplete task for whoever picks it 
 
 | Branch | From | What it holds | State on 2026-10-24 |
 |---|---|---|---|
-| `wip/ccc-junctions` (763390d) | `ccc/junctions`, on `main` 0.10.95 | CCC's 0.11.0 junction rework: `junctions.js` (+284 lines), `build-roads.js`, `markings.js`, `signals.js`, the lane net in `traffic/net.js`, `tools/seamaudit.mjs` and three island tests; 9 files, +383 -73 | `npm test` 526 of 526 and `npm run check` clean; no changelog entry, no new test of its own, the seam audit's numbers not yet recorded; R-01, R-04 and T-04 are what it aims at |
+| `wip/ccc-junctions` (763390d) | `ccc/junctions`, on `main` 0.10.95 | CCC's 0.11.0 junction rework: `junctions.js` (+284 lines), `build-roads.js`, `markings.js`, `signals.js`, the lane net in `traffic/net.js`, `tools/seamaudit.mjs` and three island tests; 9 files, +383 -73 | Finished by OpenCode (lane opencode2): its own test, the seam numbers and the changelog; merged as 0.12.51 on 2026-10-24 |
 | `wip/hermes-b5-part2` (895bdae) | `hermes/b5` (0.10.70, part 1), 35 commits behind `main` | B5 part 2, the one-minute resupply: `src/police/director.js` (+61 -13) and a new `tests/police-resupply.test.mjs` | Rebased by the overseer and finished by OpenCode (lane opencode3): merged as 0.12.52 on 2026-10-24, with part 1 |
 
 Finished and cancelled briefs are in `archive/`. Two still matter as references: the pursuit view
