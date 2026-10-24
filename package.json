@@ -1,6 +1,6 @@
 {
   "name": "lowbeam",
-  "version": "0.12.52",
+  "version": "0.12.55",
   "private": true,
   "description": "A PS1-style night driving game: cars, an expressway, a city, a mountain pass and a forest at night.",
   "type": "module",
