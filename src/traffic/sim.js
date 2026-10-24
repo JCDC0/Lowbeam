@@ -223,7 +223,8 @@ export class TrafficSim {
     this.spawnTimer = 0;
     /** @type {Map<Lane, Agent[]>} */
     this.byLane = new Map();
-    const weights = net.lanes.map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7));
+    // A null net makes a sim with no traffic, for testing orders alone.
+    const weights = (net?.lanes ?? []).map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7));
     this.laneWeights = weights;
     this.weightSum = weights.reduce((a, b) => a + b, 0);
     /**
@@ -234,7 +235,7 @@ export class TrafficSim {
      */
     this.pieces = new Map();
     const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
-    net.lanes.forEach((lane, i) => {
+    (net?.lanes ?? []).forEach((lane, i) => {
       const w = (weights[i] / Math.max(1, lane.length)) * PIECE;
       for (let s0 = 0; s0 < lane.length; s0 += PIECE) {
         net.sample(lane, Math.min(lane.length, s0 + PIECE / 2), q);
@@ -616,10 +617,11 @@ export class TrafficSim {
 
   /**
    * Sets every unit to chase, search or patrol. Parked units stay parked unless `unpark`. With
-   * `keep`, units past that many go home (`leave`).
-   * @param {false | 'chase' | 'search'} mode @param {{ keep?: number, unpark?: boolean }} [opts]
+   * `keep`, units past that many go home (`leave`). With `recruit` false, units that were not in
+   * the chase stay on patrol: the resupply holds one car on the player and pulls no patrol in.
+   * @param {false | 'chase' | 'search'} mode @param {{ keep?: number, recruit?: boolean, unpark?: boolean }} [opts]
    */
-  command(mode, { keep = Infinity, unpark = false } = {}) {
+  command(mode, { keep = Infinity, recruit = true, unpark = false } = {}) {
     let n = 0;
     for (const a of this.agents) {
       if (!isUnit(a.kind) || a.mode === 'wreck') continue;
@@ -629,7 +631,10 @@ export class TrafficSim {
         a.free = true;
       }
       if (a.leave) continue;
+      // While the resupply holds the chase, patrols and tails stay out of it entirely.
+      if (mode && !recruit && !a.pursuit) continue;
       if (++n > keep) {
+        if (mode && !a.pursuit) continue;
         a.leave = true;
         a.pursuit = false;
         continue;

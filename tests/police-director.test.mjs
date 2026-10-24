@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PoliceDirector, REPORT_TIME, unitSees, BUST_RANGE } from '../src/police/director.js';
+import { PoliceDirector, REPORT_TIME, RESUPPLY_TIME, unitSees, BUST_RANGE } from '../src/police/director.js';
 import { HEAT_STEP } from '../src/police/heat.js';
 import { roster } from '../src/police/units.js';
 import { FLAT_TIME } from '../src/police/roadblock.js';
@@ -253,7 +253,7 @@ test('failed spawns leave the pool alone', () => {
   assert.equal(dir.assigned, 10, 'failed spawns leave assigned pool alone');
 });
 
-test('reinforcements fire once per low point', () => {
+test('the resupply clock fires once per low point, and the cars come once at 0:00', () => {
   const dir = new PoliceDirector();
   speedPast(dir);
   assert.ok(dir.active);
@@ -261,23 +261,18 @@ test('reinforcements fire once per low point', () => {
   dir.assigned = 4;
   const units = [{ x: 0, z: -30 }, { x: 0, z: -50 }];
   const o1 = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units));
-  const reinfEvents1 = o1.events.filter((e) => e.type === 'reinforcements');
-  assert.equal(reinfEvents1.length, 1, 'reinforcements fire at low point');
-  assert.equal(reinfEvents1[0].count, 3, 'heat 1 gains 25% of 10 = 3 units');
-  assert.equal(dir.assigned, 7, 'pool gained 3 units (4 + 3 = 7)');
+  assert.equal(events([o1], 'resupply').length, 1, 'the clock starts at the low point');
+  assert.equal(events([o1], 'reinforcements').length, 0, 'and no car comes at once');
+  assert.equal(o1.keep, 1, 'one car is held on the player');
 
   dir.assigned = 4;
   const o2 = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units));
-  const reinfEvents2 = o2.events.filter((e) => e.type === 'reinforcements');
-  assert.equal(reinfEvents2.length, 0, 'reinforcements do not fire repeatedly during the same low point');
+  assert.equal(events([o2], 'resupply').length, 0, 'the clock does not start again while it runs');
 
-  units.push({ x: 0, z: -70 });
-  dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units));
-
-  const units2 = [{ x: 0, z: -30 }];
-  dir.assigned = 3;
-  const o3 = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units2));
-  const reinfEvents3 = o3.events.filter((e) => e.type === 'reinforcements');
-  assert.equal(reinfEvents3.length, 1, 'reinforcements fire again for the new low point after recovery');
-  assert.equal(dir.assigned, 6, 'pool gained 3 units for the new low point');
+  const rest = run(dir, RESUPPLY_TIME, () => world({ x: 0, z: 0, speed: 30 }, units));
+  const sent = events(rest, 'reinforcements');
+  assert.equal(sent.length, 1, 'at 0:00 the cars are dispatched, once');
+  assert.equal(sent[0].count, 3, 'heat 1 gains 25% of 10 = 3 units');
+  assert.equal(dir.assigned, 7, 'the pool gained those 3 units (4 + 3 = 7)');
+  assert.equal(dir.resupply, 0, 'and the clock is done');
 });

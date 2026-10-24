@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.12.52 (2026-10-24)
+
+B5 part 2: a low pursuit waits out one minute with a single car held on the player, then the nearest
+police station sends a quarter of the heat's pool from its bays.
+
+- `src/police/director.js`: a low point (2 or fewer units on the scene, pool under 5, the chase not
+  already evading) now emits the `resupply` event and starts `RESUPPLY_TIME` (60 s) instead of
+  adding cars at once. While it runs the orders say `keep: 1` and `recruit: false`, the pursuit
+  stays open even when the held car is far behind, and no car spawns. At 0:00 the director fires
+  `reinforcements` with `count` and the station's name in `station`, adds that many to the pool,
+  and sends the batch one car every `BACKUP_EVERY` (1.5 s) through `spawn`, with the station's
+  `ref` in the new `station` order field. `resupplyLanding` counts the batch in through
+  `unitSpawned()`, and no new clock starts until the whole batch has landed. `end()` stops the
+  clock, clears `seenKinds` and keeps the pool.
+- The director's view (and so `pursuitView()` in `src/drive.js`) carries the three C7 fields:
+  `resupply` (seconds left, null whenever no clock runs, null the frame the cars are dispatched),
+  `seen` (the kind ids `police`, `police-fast`, `police-int`, `police-heavy` and `'heli'` that have
+  been in the player's sight at any moment of the pursuit, reset when it ends) and `heliFuel`
+  (`'low'` under 15 s of fuel, `'leaving'` once a helicopter breaks off, null otherwise). On an
+  emptied road the view is still built with 0 units, so the HUD's clock and bar stay up.
+- `src/police/heli.js`: `fuelWarning(helis)`, the pure rule behind `heliFuel`.
+- `src/traffic/sim.js`: `command(mode, { keep, recruit })`; `recruit: false` leaves patrols and
+  racer tails out of the chase, and `keep` recalls only units already in it. A null net makes a sim
+  for order tests. `src/drive.js`: the sight angles for `seen` from the camera rig, the helicopter
+  sights and fuel warning, `pickStation` for the batch, `orders.station` as the calls' station, and
+  `keep`/`recruit` in the traffic command.
+- Tests: `tests/police-resupply.test.mjs` has 15, the 8 target tests plus the named station's batch
+  at 1.5 s apart, the recruit order in the sim, `heliFuel` in the view, the empty-road view, a seen
+  kind that stays marked after it leaves the camera, a bust in the middle of the clock, and the
+  kinds in view at the low point. `tests/police-director.test.mjs`'s low-point test now waits the
+  minute and checks the batch once.
+- Numbers from a scripted heat 1 chase (two cruisers on the scene, a helicopter in view and low on
+  fuel): the low point prints
+  `{ state: 'pursuit', heat: 1, units: 2, assigned: 4, resupply: 60, seen: ['police', 'heli'], heliFuel: 'low', keep: 1, recruit: false }`;
+  the dispatch frame prints
+  `{ state: 'pursuit', heat: 1, units: 2, assigned: 7, resupply: null, seen: ['police', 'heli'], heliFuel: null, keep: null, recruit: true }`
+  (the order's `keep` is Infinity, printed as null, so the chase is open again). A full resupply is
+  3 cars from the named station at 0:00.00, 0:01.47 and 0:02.97, so 2.97 s from the first to the
+  last after the 60 s wait.
+
 ## 0.10.96 (2026-10-24)
 
 CCC's and Hermes's unfinished work is parked: what each left uncommitted on 2026-10-17 is committed as
@@ -88,6 +128,7 @@ reviewer, and CCC (Claude Code CLI) builds Claude's files.
 - `tasks/C10-hero-cars.md`: the review of Argon's first Hikari (a clear step up on the lofted one; five
   faults sent back) and a `signal` material the converter keeps unlit. `ROADMAP.md`: the split, and
   the B6 code trial that decides whether Hermes comes back on Argon.
+
 ## 0.10.70 (2026-10-10)
 
 B5 part 1: the police stations dispatch the cars (back end).

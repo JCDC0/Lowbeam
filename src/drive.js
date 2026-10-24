@@ -36,7 +36,7 @@ import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
-import { Heli, Skyline, helipadOf, nearestStation } from './police/heli.js';
+import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView } from './police/heli-view.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
@@ -211,7 +211,9 @@ export class Drive {
 
   /**
    * The pursuit as the HUD shows it (A13 contract), null while there is none. The helicopter
-   * alone is not a pursuit.
+   * alone is not a pursuit. The director's view carries the B5 fields the HUD reads: `resupply`
+   * (seconds left on the 60 s clock, null otherwise), `seen` (the kinds once in sight) and
+   * `heliFuel` ('low' or 'leaving', null otherwise).
    * @returns {any}
    */
   pursuitView() {
@@ -272,18 +274,32 @@ export class Drive {
     const weather = this.world.weather ?? 0;
     const sightScale = weatherLook(weather).fogFar / FOG_DRY.far;
     const sightRange = SIGHT_RANGE * sightScale;
+    // C7's sight: a unit or a helicopter counts as seen inside the camera's view. The chase and
+    // car cameras look along the rig's yaw, the others along the car's own.
+    const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
+    /** Angle of (x, z) from the view direction. @param {number} x @param {number} z */
+    const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck').map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < sightRange && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
-      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, clear, kind: a.kind.id, vx: a.vx, vz: a.vz };
+      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
+    const helisUp = this.helis.filter((h, i) => i < this.helisUp);
+    const cover = this.world.rain?.cover;
+    const heliSights = helisUp.map((h) => ({
+      d: Math.hypot(h.x - s.x, h.z - s.z),
+      off: offOf(h.x, h.z),
+      covered: !!cover && cover.at(h.x, h.z) > h.y,
+    }));
 
     const orders = this.police.update(dt, {
       player: s, units,
       limit: road?.def.limit ?? 100,
       patrols: this.traffic.patrolTarget,
-      heliSees: this.helis.some((h, i) => i < this.helisUp && h.spot.sees),
+      heliSees: helisUp.some((h) => h.spot.sees),
+      heliSights,
+      heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
       duel: !!this.duel,
       hitPolice: happened.policeHit * 250,
@@ -291,6 +307,10 @@ export class Drive {
       destroyed: happened.destroyed,
       hiding: this.inHidingSpot(s),
       money: this.money,
+      pickStation: (p) => {
+        const st = this.stations.pick(p);
+        return st ? { ref: st.ref, name: st.name } : null;
+      },
       planBlock: (level) => {
         const at = this.trafficNet.locate(s.x, s.z, s.yaw, s.y + 0.5);
         return at ? planRoadblock({ lane: at.lane, s: at.s, sample: (l, x, o) => this.trafficNet.sample(l, x, o) }, level) : null;
@@ -324,7 +344,7 @@ export class Drive {
     }
     for (const kind of orders.spawn) {
       if (this.police.active) {
-        this.calls.push({ kind, mode: orders.chase === 'search' ? 'search' : 'chase', ref: '' });
+        this.calls.push({ kind, mode: orders.chase === 'search' ? 'search' : 'chase', ref: orders.station });
       } else {
         this.traffic.spawnUnit(s, kind, 120, 380);
       }
@@ -342,7 +362,7 @@ export class Drive {
       a.home = this.stations.homeFor(a.x, a.z);
     }
     this.traffic.search = orders.search;
-    if (this.police.active) this.traffic.command(orders.chase === 'search' ? 'search' : 'chase');
+    if (this.police.active) this.traffic.command(orders.chase === 'search' ? 'search' : 'chase', { keep: orders.keep, recruit: orders.recruit });
     this.traffic.heat = this.police.active ? this.police.level : 0;
 
     // The roadblock: park its units, lay the strip; send them after the player when it comes down.

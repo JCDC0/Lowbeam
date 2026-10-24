@@ -31,6 +31,22 @@ export const HELI = {
 };
 
 /**
+ * The HUD's fuel warning for the helicopters of a pursuit (C7): `'leaving'` once any of them has
+ * broken off to refuel, `'low'` while any has under `HELI.fuelBreak` seconds of fuel left, null
+ * otherwise. A helicopter on its way home to refuel is the more urgent of the two.
+ * @param {{ fuel: number, refueling: boolean }[]} helis
+ * @returns {'low' | 'leaving' | null}
+ */
+export function fuelWarning(helis) {
+  let low = false;
+  for (const h of helis) {
+    if (h.refueling) return 'leaving';
+    if (h.fuel < HELI.fuelBreak) low = true;
+  }
+  return low ? 'low' : null;
+}
+
+/**
  * Where each helicopter of a pursuit holds station on the target, by slot: `behind` meters back along
  * its heading (negative is ahead), `side` meters to its right. The first sits behind as before, the
  * others ahead on the left and wide on the right, so three searchlights cover different streets.

@@ -41,30 +41,40 @@ const BLOCK_PAST = 45;
 const BLOCK_GONE = 600;
 
 /**
- * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number }} UnitSight
- *   every live unit: its distance to the player, whether nothing stands between them, its velocity
+ * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean }} UnitSight
+ *   every live unit: its distance to the player, whether nothing stands between them, its velocity,
+ *   `off` its angle from the camera's view direction (for `seen`), `pursuit` whether it is in the chase
  * @typedef {{
  *   player: { x: number, z: number, speed: number, vx?: number, vz?: number },
  *   units: UnitSight[],
  *   limit?: number, patrols?: number,
- *   heliSees?: boolean,
+ *   heliSees?: boolean, heliSights?: { d: number, off: number, covered: boolean }[],
+ *   heliFuel?: 'low' | 'leaving' | null,
  *   toll?: number | null, duel?: boolean, hitPolice?: number, wrecked?: number, destroyed?: string[],
  *   hiding?: boolean, money?: number,
  *   planBlock?: (heat: number) => any,
+ *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
  *   weather?: number,
  * }} PoliceWorld
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
  *   every unit destroyed this frame (each pays its bounty, counts as taken out and adds a little
- *   heat), `planBlock` plans a roadblock on the player's route (or null).
+ *   heat), `planBlock` plans a roadblock on the player's route (or null), `heliSights` are the
+ *   helicopters as the player may see them (distance, view angle, under a roof), `heliFuel` is
+ *   `fuelWarning` of the pursuit's helicopters and `pickStation` picks the station a resupply
+ *   batch leaves from (the Drive's `StationBoard`).
  * @typedef {{
- *   spawn: string[], chase: 'chase' | 'search' | 'patrol', search: { x: number, z: number, r: number } | null,
+ *   spawn: string[], station: string, chase: 'chase' | 'search' | 'patrol',
+ *   search: { x: number, z: number, r: number } | null,
  *   heli: boolean, helis: number, roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
  *   tires: { grip: number, top: number, left: number, active: boolean },
  *   money: number, report: any, events: { type: string, [k: string]: any }[], view: any,
- *   detect: { level: number, watchers: number[] },
+ *   detect: { level: number, watchers: number[] }, keep: number, recruit: boolean,
  * }} PoliceOrders
- *   `detect` is the detection bar before a pursuit (0 to 1) and the units that see the player now.
+ *   `detect` is the detection bar before a pursuit (0 to 1) and the units that see the player now;
+ *   `keep` is how many units may stay in the chase (the rest are recalled) and `recruit` whether
+ *   units outside the chase may be pulled into it; `station` is the ref of the station the cars of
+ *   this frame's `spawn` leave from (the station a resupply batch was called from at 0:00).
  */
 
 /**
@@ -94,6 +104,24 @@ export const NEAR_MISS = { range: 3.8, speed: 22 };
 
 /** Assigned units pool by heat level, from Most Wanted. */
 export const ASSIGNED_BY_HEAT = [0, 10, 20, 35, 50, 60];
+/** The minute the resupply takes once the pool runs low (B5): the clock of the pursuit HUD. */
+export const RESUPPLY_TIME = 60;
+/** A unit of a kind within this far of the player, clear of obstructions, counts as seen (C7). */
+export const SEEN_RANGE = 120;
+/** The helicopter counts as seen this far out (C7). */
+export const HELI_SEEN_RANGE = 400;
+/** A thing is in the view within this angle of the camera's direction (C7). */
+export const VIEW_HALF = (70 * Math.PI) / 180;
+
+/**
+ * Whether one thing is in the player's sight this frame: near enough, visible (a clear line for a
+ * unit, no roof over a helicopter) and inside the camera's view.
+ * @param {number} d distance to the player @param {number} off angle from the view direction
+ * @param {boolean} visible @param {number} range
+ */
+export function inSight(d, off, visible, range) {
+  return visible && d < range && Math.abs(off) <= VIEW_HALF;
+}
 
 export class PoliceDirector {
   /** @param {{ rand?: () => number }} [opts] */
@@ -108,7 +136,24 @@ export class PoliceDirector {
     /** The assigned units pool for the pursuit. */
     this.assigned = 0;
     this.assignedHeat = 0;
-    this.reinforcedLow = false;
+    /** Seconds left on the resupply clock (B5), 0 while no clock runs. */
+    this.resupply = 0;
+    /** Cars of the resupply batch the station sent at 0:00. */
+    this.resupplyDue = 0;
+    /** Cars of that batch still to leave the station, one every `BACKUP_EVERY`. */
+    this.resupplyPending = 0;
+    /** Cars of that batch still to arrive before a new clock may start. */
+    this.resupplyLanding = 0;
+    /** Seconds until the next car of the batch leaves the station. */
+    this.resupplyTimer = 0;
+    /** The kinds of the batch's cars, in the order they leave. @type {string[]} */
+    this.resupplyKinds = [];
+    /** The station the batch left from. */
+    this.resupplyStation = '';
+    /** Whether a low point may start a resupply clock. */
+    this.resupplyArmed = true;
+    /** The kinds in the player's sight this pursuit (C7's `seen`). @type {Set<string>} */
+    this.seenKinds = new Set();
     /** @type {any} the standing roadblock. */
     this.roadblock = null;
     /** @type {any} its spike strip. */
@@ -145,9 +190,9 @@ export class PoliceDirector {
     const p = w.player;
     /** @type {PoliceOrders} */
     const out = {
-      spawn: [], chase: 'patrol', search: null, heli: false, helis: 0, roadblock: null, spikes: null,
+      spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, roadblock: null, spikes: null,
       clearRoadblock: false, release: false, tires: spikePenalty(0), money: 0, report: null, events: [], view: null,
-      detect: { level: 0, watchers: [] },
+      detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true,
     };
     const mode = !this.active ? 'patrol' : /** @type {Pursuit} */ (this.pursuit).pstate === 'cooldown' ? 'search' : 'chase';
     const weather = w.weather ?? 0;
@@ -172,7 +217,7 @@ export class PoliceDirector {
     if (this.pursuit && !this.active) {
       this.reportAge += dt;
       const rv = this.pursuit.reportView();
-      out.view = rv ? { ...rv, assigned: this.assigned } : null;
+      out.view = this.viewOf(rv, w);
       if (this.reportAge >= REPORT_TIME) {
         this.pursuit = null;
         out.view = null;
@@ -215,30 +260,47 @@ export class PoliceDirector {
         out.events.push({ type: 'destroyed', kind: id, name: kind?.name ?? 'UNIT', bounty });
       }
       const events = pursuit.update(dt, {
-        speed: p.speed, seen, close: nearest < BUST_RANGE, units: w.units.length, heli,
+        // While the resupply clock runs the police keep the chase open: the held car is still on
+        // the player even when it has fallen far behind.
+        speed: p.speed, seen: seen || this.resupply > 0, close: nearest < BUST_RANGE, units: w.units.length, heli,
         hiding: !!w.hiding, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
       });
       const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });
-      if (this.heat.level > before) {
-        out.events.push({ type: 'heat', level: this.heat.level });
-        const newLevel = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
-        if (newLevel > this.assignedHeat) {
-          this.assigned += (ASSIGNED_BY_HEAT[newLevel] - ASSIGNED_BY_HEAT[this.assignedHeat]);
-          this.assignedHeat = newLevel;
-        }
+      if (this.heat.level > before) out.events.push({ type: 'heat', level: this.heat.level });
+      for (const u of w.units) {
+        // A unit with no view angle cannot be said to be in the camera's view (the Drive passes one).
+        if (!Number.isFinite(u.off)) continue;
+        if (inSight(u.d, /** @type {number} */ (u.off), !!u.clear, SEEN_RANGE)) this.seenKinds.add(u.kind || 'police');
+      }
+      for (const h of w.heliSights || []) {
+        if (!Number.isFinite(h.off)) continue;
+        if (inSight(h.d, h.off, !h.covered, HELI_SEEN_RANGE)) this.seenKinds.add('heli');
       }
       const onScene = w.units.length;
-      if (onScene <= 2 && this.assigned < 5) {
-        if (!this.reinforcedLow) {
-          this.reinforcedLow = true;
-          const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
-          const count = Math.round(ASSIGNED_BY_HEAT[level] * 0.25);
-          this.assigned += count;
-          out.events.push({ type: 'reinforcements', count });
-        }
-      } else if (onScene > 2) {
-        this.reinforcedLow = false;
+      // B5's resupply: a low point starts the clock's minute instead of adding cars at once. While
+      // it runs one car is held on the player (the pool never counts the last one out) and no
+      // patrol is pulled in; at 0:00 the sending station dispatches 25 % of the heat's pool.
+      if (this.resupply > 0) {
+        this.resupply = Math.max(0, this.resupply - dt);
+        // A chase that ends on the same frame is not reinforced; the end card and the pool stand.
+        if (this.resupply <= 0 && pursuit.pstate === 'pursuit') this.dispatchResupply(w, out);
+      } else if (this.resupplyArmed && this.resupplyLanding <= 0 && onScene <= 2 && this.assigned < 5 && pursuit.pstate === 'pursuit') {
+        this.resupply = RESUPPLY_TIME;
+        this.resupplyArmed = false;
+        out.events.push({ type: 'resupply' });
+      }
+      this.stepResupply(dt, w, out);
+      if (this.resupply > 0) {
+        out.keep = 1;
+        out.recruit = false;
+      }
+      // A heat level adds its bigger pool, but not while a station's batch is still landing: those
+      // cars are already in the pool, and the next low point is judged before it grows.
+      const newLevel = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
+      if (newLevel > this.assignedHeat && this.resupplyLanding <= 0) {
+        this.assigned += (ASSIGNED_BY_HEAT[newLevel] - ASSIGNED_BY_HEAT[this.assignedHeat]);
+        this.assignedHeat = newLevel;
       }
       out.events.push(...events);
       for (const e of events) {
@@ -258,14 +320,14 @@ export class PoliceDirector {
         out.helis = helis;
         this.stepRoadblock(dt, w, out);
         const pv = pursuit.view();
-        out.view = pv ? { ...pv, assigned: this.assigned } : null;
+        out.view = this.viewOf(pv, w);
       } else {
         const rv = /** @type {Pursuit} */ (this.pursuit).reportView();
-        out.view = rv ? { ...rv, assigned: this.assigned } : null;
+        out.view = this.viewOf(rv, w);
       }
     }
     this.stepTires(dt, p, out);
-    out.spawn = this.backup(dt, w, this.active ? roster(Math.max(1, this.heat.level)).length : w.patrols ?? 2);
+    out.spawn.push(...this.backup(dt, w, this.active ? roster(Math.max(1, this.heat.level)).length : w.patrols ?? 2));
     return out;
   }
 
@@ -275,16 +337,27 @@ export class PoliceDirector {
     const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
     this.assigned = ASSIGNED_BY_HEAT[level] ?? 10;
     this.assignedHeat = level;
-    this.reinforcedLow = false;
     this.pursuit = new Pursuit();
     this.pursuit.setHeat(this.heat.level, false);
     this.reportAge = 0;
     this.backupTimer = 0;
     this.blockTimer = BLOCK_EVERY / 2;
+    this.resupply = 0;
+    this.resupplyDue = 0;
+    this.resupplyPending = 0;
+    this.resupplyLanding = 0;
+    this.resupplyTimer = 0;
+    this.resupplyKinds = [];
+    this.resupplyStation = '';
+    this.resupplyArmed = true;
+    this.seenKinds.clear();
     out.events.push({ type: 'start', heat: this.heat.level });
   }
 
-  /** The pursuit is over: the units go home, the roadblock comes down. @param {PoliceOrders} out */
+  /**
+   * The pursuit is over: the units go home, the roadblock comes down, the clock stops and the
+   * pool keeps what it had. @param {PoliceOrders} out
+   */
   end(out) {
     const pursuit = /** @type {Pursuit} */ (this.pursuit);
     out.report = pursuit.result();
@@ -293,39 +366,133 @@ export class PoliceDirector {
     out.heli = false;
     this.reportAge = 0;
     this.heat.calm = 0;
-    this.assigned = 0;
-    this.assignedHeat = 0;
-    this.reinforcedLow = false;
+    this.resupply = 0;
+    this.resupplyDue = 0;
+    this.resupplyPending = 0;
+    this.resupplyLanding = 0;
+    this.resupplyTimer = 0;
+    this.resupplyKinds = [];
+    this.resupplyStation = '';
+    this.resupplyArmed = true;
+    this.seenKinds.clear();
     if (this.roadblock) out.clearRoadblock = true;
     this.roadblock = null;
     this.spikes = null;
   }
 
   /**
-   * Which units to send out now: what the roster for the heat wants (or the patrols when there
-   * is no pursuit), minus what is already out, one at a time.
-   * @param {number} dt @param {PoliceWorld} w @param {number} want
-   * @returns {string[]}
+   * The view the HUD reads: the pursuit's own, plus the pool, the resupply clock, the kinds the
+   * player has had in sight and the helicopters' fuel warning (C7). On an emptied road the pursuit
+   * has no view of its own, but the clock keeps running, so a zero-unit view is made for it.
+   * @param {any} view @param {PoliceWorld} w
    */
-  backup(dt, w, want) {
-    this.backupTimer -= dt;
-    if (w.units.length >= want || this.backupTimer > 0) return [];
-    this.backupTimer = this.active ? BACKUP_EVERY : 0;
-    if (!this.active) return ['police'];
-    if (this.assigned <= 0) return [];
+  viewOf(view, w) {
+    const p = this.pursuit;
+    let base = view;
+    if (!base) {
+      if (!(this.resupply > 0 && p)) return null;
+      base = {
+        state: p.pstate, heat: this.heat.level, evade: p.evade, cooldown: p.cooldown, bust: p.bust,
+        units: 0, heli: p.heli, bounty: Math.round(p.bounty), time: p.time, infractions: p.infractions,
+        cost: Math.round(p.cost), disabled: p.disabled, involved: p.involved, hiding: p.hiding,
+        chatter: null, report: null,
+      };
+    }
+    return {
+      ...base,
+      assigned: this.assigned,
+      resupply: this.resupply > 0 ? this.resupply : null,
+      seen: [...this.seenKinds],
+      heliFuel: w.heliFuel ?? null,
+    };
+  }
+
+  /**
+   * The roster for the heat minus the kinds already out, the last one left first, as backup has
+   * always chosen them.
+   * @param {PoliceWorld} w
+   */
+  rosterLeft(w) {
     const left = roster(Math.max(1, this.heat.level));
     for (const u of w.units) {
       const i = left.indexOf(u.kind || 'police');
       if (i >= 0) left.splice(i, 1);
     }
-    return [left.length ? left[left.length - 1] : 'police'];
+    return left;
+  }
+
+  /** The kind of the next unit to send. @param {PoliceWorld} w */
+  nextKind(w) {
+    const left = this.rosterLeft(w);
+    return left.length ? left[left.length - 1] : 'police';
   }
 
   /**
-   * Records that a dispatched backup unit spawned in the world, decrementing the assigned pool.
+   * 0:00: the station the Drive names sends 25 % of the heat's pool, one car every `BACKUP_EVERY`
+   * from its bays. The pool gains that many and the batch's arrivals gate the next clock.
+   * @param {PoliceWorld} w @param {PoliceOrders} out
+   */
+  dispatchResupply(w, out) {
+    const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
+    const count = Math.round(ASSIGNED_BY_HEAT[level] * 0.25);
+    const station = w.pickStation ? w.pickStation(w.player) : null;
+    this.resupplyStation = station?.ref ?? '';
+    this.resupplyDue = count;
+    this.resupplyPending = count;
+    this.resupplyLanding = count;
+    this.resupplyTimer = 0;
+    const left = this.rosterLeft(w);
+    const spare = roster(level);
+    this.resupplyKinds = [];
+    for (let i = 0; i < count; i++) this.resupplyKinds.push(left.length ? left.pop() : spare[spare.length - 1]);
+    this.assigned += count;
+    out.events.push({ type: 'reinforcements', count, station: station?.name });
+  }
+
+  /**
+   * The cars of a resupply batch leave the station one every `BACKUP_EVERY`: the first at 0:00,
+   * the rest in the seconds that follow.
+   * @param {number} dt @param {PoliceWorld} w @param {PoliceOrders} out
+   */
+  stepResupply(dt, w, out) {
+    if (!this.active || this.resupplyPending <= 0) return;
+    this.resupplyTimer -= dt;
+    while (this.resupplyTimer <= 0 && this.resupplyPending > 0) {
+      out.spawn.push(this.resupplyKinds.shift() ?? this.nextKind(w));
+      this.resupplyPending--;
+      this.resupplyTimer += BACKUP_EVERY;
+    }
+    if (this.resupplyStation) out.station = this.resupplyStation;
+  }
+
+  /**
+   * Which units to send out now: what the roster for the heat wants (or the patrols when there
+   * is no pursuit), minus what is already out, one at a time. Nothing is sent while the resupply
+   * clock runs: the road stays empty until the station sends its batch.
+   * @param {number} dt @param {PoliceWorld} w @param {number} want
+   * @returns {string[]}
+   */
+  backup(dt, w, want) {
+    this.backupTimer -= dt;
+    if (this.resupply > 0) return [];
+    if (w.units.length >= want || this.backupTimer > 0) return [];
+    this.backupTimer = this.active ? BACKUP_EVERY : 0;
+    if (!this.active) return ['police'];
+    if (this.assigned <= 0) return [];
+    return [this.nextKind(w)];
+  }
+
+  /**
+   * Records that a dispatched unit spawned in the world, decrementing the assigned pool and, while
+   * a resupply batch is coming, its landing count. The clock may start again only after the whole
+   * batch has been on the scene.
    */
   unitSpawned() {
     if (this.active && this.assigned > 0) this.assigned--;
+    if (this.resupplyLanding > 0) {
+      this.resupplyLanding--;
+      if (this.resupplyLanding <= 0) this.resupplyArmed = true;
+    }
   }
 
   /**

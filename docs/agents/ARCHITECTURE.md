@@ -367,9 +367,16 @@ flames (`traffic/damage-fx.js`), its bar and siren dead, its kind's bounty paid 
 (¥5,000 to ¥20,000), counted as taken out, a little heat added, and a COP TAKEN OUT toast. The
 director maintains an assigned pool for the pursuit (10 at heat 1, 20 at 2, 35 at 3, 50 at 4, 60 at 5,
 raised as heat climbs; 0.9.25), decremented only when a dispatched unit actually spawns (0.9.27; failed
-spawns leave the pool alone). Destroyed units are permanently gone from the pool. When on-scene units fall to 2 or fewer with the pool
-under 5, reinforcements add 25 % of the heat's baseline pool with a REINFORCEMENTS banner. `pursuitView()`
-in `drive.js` reports `assigned` and `byKind` (`police`, `police-fast`, `police-int`, `police-heavy`) to the HUD.
+spawns leave the pool alone). Destroyed units are permanently gone from the pool. When on-scene
+units fall to 2 or fewer with the pool under 5 while the player is in sight, a 60 s resupply clock
+starts (`RESUPPLY_TIME`): one car is held on the player (`keep`), no patrol is pulled into the chase
+(`recruit`), and the road stays empty until 0:00, when the nearest station sends 25 % of the heat's
+baseline pool, one car every 1.5 s from its bays, with a `reinforcements` event carrying the count
+and the station's name. The pool rises by that count. No new clock starts until the whole batch has
+landed, and a chase that ends stops the clock without refilling the pool. `pursuitView()` in
+`drive.js` reports `assigned`, `byKind`, the clock's `resupply` seconds (null otherwise), the kinds
+and `'heli'` once `seen` in the camera's view, and `heliFuel` ('low' under 15 s of fuel, 'leaving'
+once a helicopter breaks off to refuel) to the HUD.
 Helicopters (`helisFor`): one at heat 3 from the
 HQ's roof, two at 4, three at 5, the backup two flying in from over the west and east hills and leaving
 the same way (`sky`); each holds its own station on the player (`HELI_SLOTS`: behind, ahead on the
@@ -402,7 +409,9 @@ pool, a dash until the director keeps it) and destroyed, each a number over an i
 the evade and busted meter split from the middle (a blue COOLDOWN bar while they search), or the result
 card with the fine or the bounty at the end. Before a pursuit only the detection bar shows. The board
 never fades or pulses, and the HUD shows only on the drive screen. `seen`, `resupply` and `heliFuel`
-come from B5; until then an icon counts as seen while its kind has units, and there is no clock or pump. Events (a pursuit, a heat level,
+come from the director's view: an icon stays in once its kind has been in sight, the clock and bar
+run with the seconds left and close when the cars are dispatched, and a helicopter under 15 s of fuel
+wears a yellow pump that turns red when it breaks off to refuel. Events (a pursuit, a heat level,
 a roadblock, a unit taken out, escaped, busted, a blown engine, a duel) are banners (`bannerer` in
 `ui/menus.js`) that slam in, hold and leave, ruled by tone; a unit taken out also flashes the
 screen white, jolts the camera and plays `audio.takedown()`. The markers
