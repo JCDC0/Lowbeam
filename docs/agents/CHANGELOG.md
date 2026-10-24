@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.96 (2026-10-24)
+
+CCC's and Hermes's unfinished work is parked: what each left uncommitted on 2026-10-17 is committed as
+it stood on `wip/ccc-junctions` and `wip/hermes-b5-part2`, both folders are back on `main`, and the
+task board lists both as incomplete tasks (`tasks/README.md`, Parked work). The junction rework passes
+all 526 tests; the resupply fails one of its own.
+
 ## 0.10.95 (2026-10-17)
 
 Hermes's prompt syncs his branch before he reads: his folder's guide is 33 commits old until the

@@ -59,13 +59,24 @@ always holds the highest version merged (a branch numbered below it leaves it al
 | [C9-music-player.md](C9-music-player.md) | Claude | done (0.10.30): the player, the player's own folders and songs; gamepad focus and a loudness measure at import later | A music player in Settings: folders and their moods, lock, shuffle, vocals, previous, next, pause, and songs and folders the player adds |
 | [C10-hero-cars.md](C10-hero-cars.md) | Claude (Jc runs Argon in the Gemini app) | a trial: Argon's first Hikari is in (2026-10-14), a revision round out; CCC builds the pipeline | The player's five cars on better bodies: Cosmo's free cars for the Hayate, Rampart and Vespera, Gemini 4 Argon for the Tsurugi and Hikari, through a mesh-body path in CarModel that keeps the cockpit, wheels, camera, lamps and exhaust |
 | [C6-fill-the-map.md](C6-fill-the-map.md) | Claude (and Gemini for the model variants) | step 1 done (0.10.18: the lot search and ten police stations; 0.10.20: eighteen stakeout spots); gas stations, garages and hideouts next | More buildings outside the city, a police station in every district, many more hideouts, garages and gas stations |
-| [B5-police-dispatch.md](B5-police-dispatch.md) | Hermes (DeepSeek), with Claude's stakeout spots and HUD | part 1 committed on `hermes/b5` (0.10.70), part 2 under way; the overseer reviews after part 2 | Stations dispatch the police, a one-minute resupply with one car left on the player, hidden undercover cars, and a heat system for the street racers up to heat 5 and three helicopters |
+| [B5-police-dispatch.md](B5-police-dispatch.md) | Hermes (DeepSeek), with Claude's stakeout spots and HUD | orphaned (2026-10-24): part 1 committed on `hermes/b5` (0.10.70), part 2 unfinished on `wip/hermes-b5-part2` (see Parked work) | Stations dispatch the police, a one-minute resupply with one car left on the player, hidden undercover cars, and a heat system for the street racers up to heat 5 and three helicopters |
 | [B6-nitrous-earned.md](B6-nitrous-earned.md) | agy (Argon 4), with Claude's HUD | the pure module first, as agy's trial (2026-10-17); the Drive's wiring after the bug-bash | Nitrous that fills while you drive: high speed, the oncoming lane and near misses, drafting, hitting and taking out police |
 | [B4-civilian-world-collisions.md](B4-civilian-world-collisions.md) | Backend (Gemini) | done (0.9.34 to 0.9.37) | Civilians that turn along real curves, collide with the world and stay on the road, measured by `tools/clipbench.mjs` |
 | [C4-kurogane-ramps.md](C4-kurogane-ramps.md) | Claude (and the backend for the links) | planned | The Kurogane Line's ramps down to downtown: slips off a deck, parapets, portals, streets, links |
 | [C2-pursuit-overhaul.md](C2-pursuit-overhaul.md) | Claude | done (0.9.18 to 0.9.79) | Most Wanted's pursuit: one car physics for all, destructible police with a kill count, the detection bar and provoking, police chasing racers, up to three helicopters, a bottom-center pursuit HUD, banners with flair, a bigger minimap with the heat, and the audio expansion (pass-bys, horns, panic) |
 | [G7-police-station.md](G7-police-station.md) | Assets & Backend | done (0.10.50, 0.10.51; backend wiring 0.9.29, barrier fixes 0.9.32) | A district police station with a roof pad, and the roadblock barrier |
 | [G6-civilian-cars.md](G6-civilian-cars.md) | Assets, or outside models (Claude) | mostly done with outside CC0 models (0.10.38, 0.10.39, 0.10.43: twelve of the fourteen; of the new ones the garbage truck, ambulance, kei van, executive sedan and coupe, with a fire engine, a limousine and a four-wheel drive); the kei truck and tanker (no CC0 source), the crossover and the delivery van (the panel van stands in) are left | The fourteen traffic kinds remade, and seven new ones (kei van, executive sedan, coupe, crossover, delivery van, garbage truck, ambulance) |
+
+## Parked work (2026-10-24)
+
+CCC and Hermes stopped on 2026-10-17 with work left uncommitted in their folders. Jc chose to treat it
+as orphaned: each is committed as it stood on a `wip/` branch (not for `main` as it stands), both
+folders are back on `main`, and each is an incomplete task for whoever picks it up next.
+
+| Branch | From | What it holds | State on 2026-10-24 |
+|---|---|---|---|
+| `wip/ccc-junctions` (763390d) | `ccc/junctions`, on `main` 0.10.95 | CCC's 0.11.0 junction rework: `junctions.js` (+284 lines), `build-roads.js`, `markings.js`, `signals.js`, the lane net in `traffic/net.js`, `tools/seamaudit.mjs` and three island tests; 9 files, +383 -73 | `npm test` 526 of 526 and `npm run check` clean; no changelog entry, no new test of its own, the seam audit's numbers not yet recorded; R-01, R-04 and T-04 are what it aims at |
+| `wip/hermes-b5-part2` (895bdae) | `hermes/b5` (0.10.70, part 1), 35 commits behind `main` | B5 part 2, the one-minute resupply: `src/police/director.js` (+61 -13) and a new `tests/police-resupply.test.mjs` | `npm test` 512 of 514: `reinforcements fire once per low point` fails; type check clean; needs a rebase on `main` first |
 
 Finished and cancelled briefs are in `archive/`. Two still matter as references: the pursuit view
 contract (`archive/A13-pursuit-hud.md`) and the Most Wanted design for the police
@@ -108,9 +119,9 @@ agent's files into another's commit, and an uncommitted edit had broken the suit
 |---|---|---|---|
 | Overseer | `C:\GitHub\Lowbeam` | `main`: merges and docs only | 8040 |
 | Jc, to play | `C:\GitHub\Lowbeam-play` | detached on `main` (the hooks move it) | 8041 |
-| CCC | `C:\GitHub\Lowbeam-ccc` | `ccc/junctions` | 8042 |
+| CCC | `C:\GitHub\Lowbeam-ccc` | detached on `main`, idle (its work is on `wip/ccc-junctions`) | 8042 |
 | agy | `C:\GitHub\Lowbeam-agy` | `agy/b6-earn` | 8043 |
-| Hermes | `C:\GitHub\Lowbeam-hermes` | `hermes/b5` | 8044 |
+| Hermes | `C:\GitHub\Lowbeam-hermes` | detached on `main`, idle (its work is on `wip/hermes-b5-part2`) | 8044 |
 | OpenCode | `C:\GitHub\Lowbeam-opencode` | `opencode/gps-turns` | 8045 |
 
 A new task after a merge gets a new branch from `main` in the same folder: `git switch -c
