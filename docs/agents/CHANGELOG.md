@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.56 (2026-11-14)
+
+The guides now describe MachineRoom lanes and Reviews.
+
+- `docs/agents/ARCHITECTURE.md`: the opening, the commit, version and worktree rules, and the ports
+  describe MachineRoom lanes, task branches, Jc's Reviews and the merge that fast-forwards `main`.
+  The guide names no overseer, no fixed seat and no fixed version range.
+- `docs/agents/tasks/README.md`: the seat, ownership and version range tables and "Working in your
+  worktree" are replaced by the MachineRoom rules. The open tasks stay.
+- `docs/agents/OVERSEER.md`: a line at the top says the role ended on 2026-11-14 and the file is kept
+  as history.
+- `package.json`, `package-lock.json`: version 0.12.56.
+
 ## 0.12.55 (2026-10-24)
 
 R-03: a zebra crossing belongs to one road, lies square across it just outside its junction, and stays

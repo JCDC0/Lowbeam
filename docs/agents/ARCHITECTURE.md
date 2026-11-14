@@ -1,14 +1,13 @@
 # Lowbeam: agent guide
 
 The canonical guide for every agent working in this repo. `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`
-only point here. Who owns what and the open tasks are in `docs/agents/tasks/README.md`; read it
-before you touch a file. The design plan, with the reasoning behind every system, is `docs/DESIGN.md`.
-Since 2026-10-14 an overseer (Claude in the desktop app) briefs the workers, tests their branches and
-is the only one who merges to `main` (`docs/agents/OVERSEER.md`); since 2026-10-17 every agent works in
-its own git worktree on its own branch (`tasks/README.md`, "Working in your worktree"). CCC is the
-main developer on the whole repo; agy, Hermes and OpenCode work from tickets and briefs, only in the
-files each names. The history, version by version, is `docs/agents/CHANGELOG.md`. This file says what
-is true now.
+only point here. The open tasks are in `docs/agents/tasks/README.md`; read it before you touch a
+file. The design plan, with the reasoning behind every system, is `docs/DESIGN.md`. Since 2026-11-14
+Lowbeam runs through MachineRoom: each task is a lane in its own worktree under `.worktrees/`, on a
+task branch MachineRoom makes from the project's current branch. Jc reviews each branch in MachineRoom
+and merges it to `main` through Reviews, which fast-forwards `main`. There is no overseer, no fixed
+seat per agent and no fixed version range (`tasks/README.md`). The history, version by version, is
+`docs/agents/CHANGELOG.md`. This file says what is true now.
 
 ## What this is
 
@@ -46,16 +45,18 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
 
 ## Conventions
 
-- Commit message: version prefix, a sentence, a body. `0.9.3: Add the spike strip model`. End with a
-  Co-Authored-By trailer naming the agent. Use only your own version range (tasks/README.md) and add
-  your changelog entry in version order (the changelog stays sorted by version, newest first). Do not
-  edit `package.json`, `package-lock.json` or the version and the test count in `## Current state`:
-  the overseer sets them when it merges your branch (`package.json` holds the highest version merged).
-- Work only in your own worktree and branch (`tasks/README.md`, "Working in your worktree"). `main`,
-  the folder `C:\GitHub\Lowbeam`, is the overseer's: never edit, commit, test or run a server there.
-  Stage your files by name, never `git add -A`, and commit with your paths named: `git add <new
-  files>`, then `git commit -m "..." -- <your files>`. Before you report, `git rebase main` so your
-  branch is `main` plus your commits; the overseer tests it and fast-forwards `main`.
+- Commit message: version prefix, a sentence, a body, and a Co-Authored-By trailer naming the agent.
+  `0.9.3: Add the spike strip model`. Each task names its version. Set that version in `package.json`,
+  `package-lock.json` and the version and test count in `## Current state`, add your changelog entry
+  in version order (the changelog stays sorted by version, newest first), and update this guide when
+  behaviour changes, all in your branch.
+- Work and test in your lane's worktree (`.worktrees/LANE` inside this repo) on the task branch
+  MachineRoom made (`tasks/README.md`, "Working in your worktree"). Keep `main` checked out and clean.
+  Stage your files by name, never `git add -A`, and commit with your paths named: `git add <files>`,
+  then `git commit -m "..." -- <files>`. A lane may commit its own work; MachineRoom keeps those
+  commits. Run `npm test` and `npm run check` once before each commit; MachineRoom also runs both after
+  the task. When `main` has moved, prepare the branch against `main` and run the checks again before it
+  is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
   physics,gauges,thermal,exhaust,nitrous,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
@@ -83,21 +84,16 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
 
 Tests prove the rules; the game is verified by looking at it.
 
-- `npm start` (port 8040, `main` only; in a worktree `node tools/devserver.mjs <your port>`, below),
-  open the page, and drive it through
+- `npm start` (port 8040, `main` only; in a worktree `node tools/devserver.mjs PORT` on a free port,
+  below), open the page, and drive it through
   `window.__lowbeam`: `await enterWorld()`, `setState('drive' | 'free' | 'settings' | 'controls' |
   'garage')`, `drive` (the Drive: `start(spec, paint)`, `rig.mode` 0 chase to 4 cockpit, `gauges`,
   `traffic`, `pursuitView()`), `simulate(seconds, { throttle, brake, steer })` (runs the fixed-step
   loop with no frames), `shot(name)` (writes `tools/shots/<name>.png`), `world`, `input`.
-- Ports. 8040 is `main`, the merged and tested game, the overseer's. Each agent runs the dev server of
-  its own worktree on its own port (CCC 8042, agy 8043, Hermes 8044, OpenCode 8045: `node
-  tools/devserver.mjs <port>` from the worktree); `tools/shots/` is per worktree. 8041 is Jc's, kept
-  for when Jc asks to play without being interrupted: the worktree `C:\GitHub\Lowbeam-play`, detached on
-  the latest commit of `main` (`post-commit` and `post-merge` hooks in `.git/hooks` move it; the hooks
-  are not versioned, so if they are missing, `git -C C:/GitHub/Lowbeam-play checkout --detach main`). Claude starts it on
-  request with the `play` configuration of `.claude/launch.json` (or `node
-  C:/GitHub/Lowbeam-play/tools/devserver.mjs 8041`). No agent tests on 8041, starts or stops it, or edits
-  that folder.
+- Ports. 8040 serves `main` with `npm start`. 8041 is Jc's play worktree, `.worktrees/play`. To check
+  a change by eye, run `node tools/devserver.mjs PORT` from your lane's worktree on a free port that is
+  not 8040 or 8041, and stop it after. `tools/shots/` is per worktree. Do not test on 8041, start or
+  stop it, or edit that folder.
 - Screenshots at 1280 by 720. A hidden browser pane renders a 1 by 1 canvas and runs no animation
   frames: set the viewport size, and step menus by hand (`input.poll()`, `screen.update(input)`,
   `input.endFrame()`) when the loop is not running. Add `?v=N` to the URL to defeat caching.
@@ -190,7 +186,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html` | Dev viewers |
 | `tools/sim.mjs`, `mapcheck.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, renders, the music track list |
 
-## Current state (0.12.55)
+## Current state (0.12.56)
 
 561 tests pass; the type check is clean. By area:
 

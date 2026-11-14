@@ -1,5 +1,7 @@
 # The overseer
 
+The overseer role ended on 2026-11-14, when Lowbeam moved to MachineRoom. This file is kept as history.
+
 Since 2026-10-14 Lowbeam's work is split. Jc makes the design choices. The overseer turns them into
 the game's plan, with its own opinion, and directs the workers. The workers build. This file is for
 the overseer: what the role does, how it decides, how it reviews. The workers' guide stays

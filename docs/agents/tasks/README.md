@@ -1,41 +1,20 @@
 # Tasks and ownership
 
-Read this and `docs/agents/ARCHITECTURE.md` before touching a file. CCC owns the repo; every other
-agent works only in the files its ticket or brief names. If your task needs a change outside your
-files, do not make it: say so in your report. Everyone works in a worktree of their own and the
-overseer tests every branch before it reaches `main` (see "Working in your worktree" below).
+Read this and `docs/agents/ARCHITECTURE.md` before touching a file. Since 2026-11-14 Lowbeam runs
+through MachineRoom. Each task is a lane with its own worktree, `.worktrees/LANE` inside this repo,
+and a task branch MachineRoom makes from the project's current branch. Jc reviews each branch in
+MachineRoom and merges it to `main` through Reviews, which fast-forwards `main`. There is no overseer,
+no fixed seat per agent and no fixed version range.
 
-## The team
+A task names its files and its version. Work only in the files the task names. If a task needs a
+change outside those files, do not make it: say so in your report.
 
-| Role | Agent | Version range | What it does |
-|---|---|---|---|
-| Overseer | Claude in the desktop app (since 2026-10-14; `../OVERSEER.md`) | 0.10.90 to 0.10.99 | The orchestrator and the first tester: Jc's design partner, turns Jc's choices into briefs with an opinion, writes the prompts Jc pastes, and tests every worker's branch itself (the tests it touches, the gate or bench it should move, the game in the browser pane) before the next prompt; merges the branches that pass into `main` (the only agent that does) and bumps `package.json`; keeps the roadmap and the briefs; builds no features |
-| Main developer | CCC, Claude Code CLI (Opus 5.5, auto mode); before 2026-10-14 one Claude did both roles | 0.9.0 to 0.9.19, 0.9.70 to 0.9.99, 0.10.0 to 0.10.49 (used); now 0.11.0 to 0.11.49 | Builds what the overseer briefs, anywhere in the repo: the game logic, the world, rendering, the UI, fitting assets in, the audits and the tools; the second tester (tests and looks at its own work before it reports) |
-| Patchwork | agy, Antigravity CLI: Gemini 4 Argon as the lead with Gemini 3.8 Flash subagents (Jc, 2026-10-17) | 0.9.20 to 0.9.47 (used); now 0.9.48 to 0.9.49, then 0.11.50 to 0.11.99 | Small bug fixes and patches by ticket: each ticket names the bug, the files it may touch and the test that proves it, one commit; no standing ownership of any part of the repo. Its first job under Argon is a trial, B6's pure module, graded against a holdout test; the scope widens only if it clears it |
-| Backend, police | Hermes Agent, DeepSeek V4.1 Flash (Jc, 2026-10-17) | 0.12.0 to 0.12.49 (his 0.10.70 stays where it is) | B5 on branch `hermes/b5`, one part a commit, the overseer's review after each part. Owns B5's files only (below); one trial part before any more |
-| Tickets | OpenCode, on OpenCode Go, DeepSeek V4.1 Flash (since 2026-10-24 run as MachineRoom lanes `opencode` to `opencode6` by the overseer, one worktree each; for LowBeam only `opencode`, `opencode2` and `opencode3` from now on) | 0.12.50 to 0.12.99 | Bounded tickets, each with its files and the test that proves it, one commit; the first is the GPS turn cost (X-03); no standing ownership of any part of the repo |
-| Outsourced | The Gemini app, Gemini 4 Argon in Task mode (Jc runs it) | none: CCC commits what it makes | 3D models built in code, textures, sourcing with license checks, self-contained code trials; files through `G:\My Drive\Lowbeam\` (`to-gemini`, `from-gemini`) |
-| Off | The Assets seat (Flash with the Blender MCP, 0.9.50 to 0.9.69 and 0.10.50 to 0.10.69, used to 0.10.51) | none | Blender models scripted by Flash; ended with 0.10.51 |
+Each task sets its version in `package.json`, `package-lock.json` and the version and test count in
+the guide's `## Current state`, adds its changelog entry in version order, and updates the guide when
+behaviour changes, all in its branch.
 
-Ask the overseer for a new range when yours runs out.
-
-## Who owns which files
-
-| Owner | Files |
-|---|---|
-| CCC | Everything: `src/`, `tests/`, `tools/`, `assets/`, `style.css`, `index.html`, `package.json` dependencies |
-| agy, OpenCode | Only the files the current ticket names, for that ticket's commit (agy's B6 trial: `src/vehicles/nitrous-earn.js` and `tests/nitrous-earn.test.mjs`) |
-| Hermes | B5's files: `src/police/` (`director.js`, `units.js`, `stations.js`, `heli.js`), the dispatch and parked-unit parts of `src/traffic/sim.js`, the police orders and `pursuitView()` in `src/drive.js`, and their tests (`tests/police-*.test.mjs`, `tests/stations.test.mjs`, `tests/island/police-*.test.mjs`). Never `src/ui/` (Claude's HUD) or the world |
-| Overseer | `docs/` (the guide, the briefs, the boards, the roadmap, the prompts); every other agent also writes the guide's lines and the changelog entry for its own commits |
-
-Jc set these seats on 2026-10-14: before then the backend (`drive.js`, `core`, `police`, `race`, the
-traffic sim and net, physics, specs, audio and `tests/`) was agy's, and the old briefs still say
-"Backend" for that work; read it as CCC's unless the overseer has cut a ticket for agy.
-
-The changelog entry is everyone's: add it in the same commit as your work, in version order, with
-your own range. `package.json`, `package-lock.json` and the version and test count in the guide's
-`## Current state` are the overseer's: it sets them when it merges your branch, so `package.json`
-always holds the highest version merged (a branch numbered below it leaves it alone).
+The old seat and folder tables (CCC, agy, Hermes and OpenCode, fixed version ranges and fixed
+worktree folders) are history and are removed.
 
 ## Open tasks
 
@@ -111,45 +90,23 @@ Nobody sets this up before Jc says the game is done. It is not a task for any ag
 
 ## Working in your worktree
 
-Since 2026-10-17 nobody shares a working tree: every agent has a folder, a branch and a port of its
-own, and `main` is the overseer's. (One tree and one index for several agents had already put one
-agent's files into another's commit, and an uncommitted edit had broken the suite for everyone else.)
+MachineRoom gives each task a lane and a task branch made from the project's current branch. Do not
+create the branch by hand. Work, test and commit only in the lane's worktree, `.worktrees/LANE` inside
+this repo.
 
-| Who | Folder | Branch now | Port |
-|---|---|---|---|
-| Overseer | `C:\GitHub\Lowbeam` | `main`: merges and docs only | 8040 |
-| Jc, to play | `C:\GitHub\Lowbeam-play` | detached on `main` (the hooks move it) | 8041 |
-| CCC (lane opencode2 on 2026-10-24) | `C:\GitHub\Lowbeam-ccc` | `machineroom/queue-20261024-211924` (merged as 0.12.51) | 8042 |
-| agy (lane opencode4 on 2026-10-24) | `C:\GitHub\Lowbeam-agy` | `machineroom/queue-20261024-211936` (merged as 0.12.53); `agy/b6-earn` kept for the B6 trial | 8043 |
-| Hermes (lane opencode3 on 2026-10-24) | `C:\GitHub\Lowbeam-hermes` | `machineroom/queue-20261024-211928` (merged as 0.12.52) | 8044 |
-| OpenCode (lane opencode) | `C:\GitHub\Lowbeam-opencode` | `machineroom/queue-20261024-211932` (merged as 0.12.50) | 8045 |
-| OpenCode lane 5 | `C:\GitHub\Lowbeam-oc5` | `machineroom/queue-20261024-211940` (merged as 0.12.54) | 8046 |
-| OpenCode lane 6 | `C:\GitHub\Lowbeam-oc6` | `machineroom/queue-20261024-211944` (merged as 0.12.55) | 8047 |
-| Overseer review | `C:\GitHub\Lowbeam-review` | a junction the overseer points at the scratch tree it reviews (`review` in `.claude/launch.json`) | 8048 |
-
-A new task after a merge gets a new branch from `main` in the same folder: `git switch -c
-<agent>/<topic> main`.
-
-- Work, test, commit and run your server only in your own folder. Never open, edit or run anything in
-  another agent's folder or in `C:\GitHub\Lowbeam`. The reference images (`concepts/`, git-ignored)
-  exist only in `C:\GitHub\Lowbeam\concepts\`: read them from there if you must.
-- `node_modules` in the new folders is a link to `main`'s: do not run `npm install`, ask the overseer
-  if a dependency is missing.
-- Before starting: `git status`, `git log --oneline -5` and `git log --oneline HEAD..main` (what `main`
-  has that you lack). If `main` moved, commit your work (or `git stash`) and `git rebase main`. Never
-  merge `main` into your branch: the history stays a straight line.
-- If `git rebase main` conflicts anywhere but `docs/agents/CHANGELOG.md`, run `git rebase --abort`
-  and report. In the changelog keep both sides' entries, newest version first, delete the markers,
-  `git add docs/agents/CHANGELOG.md` and `git rebase --continue`.
-- Stage your files by name, never `git add -A`, and commit with your paths named (`git commit -m "..."
-  -- <your files>`). Commit each part as soon as it is green.
-- `npm test` and `npm run check` before every commit; look at the result in the browser on your port
-  (Verification in the guide).
-- Report at the end of each part, or of the commit when the prompt gives you a list: `git rebase
-  main`, `npm test` and `npm run check` once more, then say the branch, the head hash, what changed,
-  test counts, the numbers you measured, the screenshots (the file names in your `tools/shots/`),
-  anything you could not do and anything you need from another owner. Then stop and wait: the
-  overseer tests that hash in a scratch tree and fast-forwards `main`. Work done after the reported
-  hash goes in the next report; never rewrite a commit you have reported.
+- Keep `main` checked out and clean. Do not work in the main checkout or in another lane's worktree.
+- Port 8040 serves `main` with `npm start`. 8041 is Jc's play worktree, `.worktrees/play`. To check a
+  change by eye, run `node tools/devserver.mjs PORT` from the lane's worktree on a free port that is
+  not 8040 or 8041, and stop it after. `tools/shots/` is per worktree.
+- Stage your files by name, never `git add -A`, and commit with your paths named: `git add <files>`,
+  then `git commit -m "..." -- <files>`. A lane may commit its own work; MachineRoom keeps those
+  commits.
+- Commit message: version prefix, a sentence, a body, and a Co-Authored-By trailer naming the agent.
+- Run `npm test` and `npm run check` once before each commit. MachineRoom also runs both after the
+  task.
+- When `main` has moved, prepare the branch against `main` and run the checks again before it is
+  merged.
+- Report at the end of the task: the branch, the head hash, what changed, the test counts, the
+  numbers you measured and anything you could not do. Then stop.
 - Never `git push`, `git reset --hard`, `git branch -D`, `git stash drop` or `git worktree remove`,
   and never delete a file you did not create. If something looks broken, stop and report.
