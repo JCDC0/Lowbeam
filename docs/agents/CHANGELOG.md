@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.13.4 (2026-12-23)
+
+P1-5: split the old island's map files and add the Kuroshio Coast greybox.
+
+- Part 1 (no change to the old game): moved `COAST`, `ISLANDS` (supporting more than one landmass),
+  grid constants (`COAST_HALF`, `COAST_CELL`, `COAST_OFF` derived from map size) and
+  `polygonDistance` from `src/world/island.js` into `src/world/coast.js`; moved `baseHeight` and its
+  private helpers from `src/world/heightfield.js` into `src/world/terrain-shape.js`. Both original
+  files re-export their moved symbols. Verified with `npm test` (565 pass) and `node tools/mapcheck.mjs`
+  (identical 86167-byte output).
+- Part 2 (`src/world/kuroshio/{coast,terrain-shape,layout}.js`): 8 km Kuroshio Coast greybox (`WORLD_HALF`
+  4000) with mainland coast plus Hoshi Island (`ISLANDS`), three long non-closed corridors (`c1-f`/`c1-r`
+  expressway 9.2 km elevated through the port city with SW/NE turnarounds, `tani` valley 5.8 km, `kuro`
+  touge pass 10.1 km to 319 m with 10 hairpins of 12.2 to 14.4 m radius), five rungs (`ohashi` bridge
+  with 15 m arch lift, `umi` low causeway, `yama`, `dam` past the reservoir, `mori`), port city frame
+  roads, nine gravel shortcuts (`shortcut: true`, `surface: 'gravel'`), five jump `bumps`, minimal
+  `STATIONS` (2), `TOLLS` (1), `LOTS` (3: HQ, garage, hideout), and `RALLY`.
+- `tools/kuroshio-hook.mjs` (`registerHooks` swapping `/src/world/{layout,coast,terrain-shape}.js`),
+  `tools/kuroshio.html` (import map override with `<base href="/">`), and `--map=kuroshio` support in
+  `tools/mapcheck.mjs` and `tools/seamaudit.mjs`.
+- `tests/kuroshio.test.mjs` (new, 12 tests; 577 total): non-closed main roads, zero dead ends,
+  2-edge-connectivity, dry/decked roads over water, grades within limits outside bumps, 10 hairpins,
+  9 gravel shortcuts, 5 jumps, 77.4 % open ocean view within 250 m on `c1-f`, and zone routing.
+  `node tools/seamaudit.mjs --map=kuroshio` reports 23 seam faults (0 walk, 0 hole, 1 step, 22 overlap).
+- Browser driving and screenshots in `tools/kuroshio.html` are left for Claude because this session has
+  no browser.
+
 ## 0.13.0 (2026-12-23)
 
 P1-1: native resolution with the PS1 look kept, and 256 px asphalt.
