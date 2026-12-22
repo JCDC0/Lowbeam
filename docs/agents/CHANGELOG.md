@@ -29,6 +29,17 @@ P2-3: wire gadget weapons (`Arsenal`, `WeaponEffects`, `WeaponsHud`) and `Nitrou
 - `tests/weapons-bridge.test.mjs` (new, 9 tests) and `tests/controls.test.mjs` (+1 test for `weapon1`/`weapon2`).
 - Checks: `npm test` (662 pass, 0 fail), `npm run check` (clean), `node tools/chasebench.mjs` (`c1-f 33ms` H3/H5 and `sotokan 25ms` H3/H5 matched or improved over baseline; `c1-r 50ms` varied across identical runs because `chasebench.mjs` calls `Dispatcher` without a fixed seed).
 
+## 0.13.12 (2026-12-23)
+
+P4-1: The city at street level (`tasks/P4-1-streets.md`).
+
+- Fronts: four 256 px facades (`wall`, `wallBand`, `wallTile`, `wallFlat`) with their own lit windows, a 4.2 m ground floor (shop, shutter, garage door or lobby) on town blocks, towers and apartments, parapets and a rooftop fitting over 9 m, a second small sign and lantern pairs on some shophouses.
+- Ground: paved sidewalks with a tactile strip, softer terrain mottling, old asphalt under the city, concrete beside decks and bridges.
+- Green: `world/greenery.js` and `build-greenery.js`: street trees, planters, hedges, pots, grass tufts, pampas and bamboo; only trunks and planters are solid.
+- `tests/island/greenery.test.mjs` (new). 658 tests pass, the type check is clean, `propaudit` 0 findings.
+- After a look in the game: the tiles of `wallTile` are smaller and fainter (they read as stone blocks), and a konbini shows
+  shelves behind its glass instead of a blank panel.
+
 ## 0.13.9 (2026-12-23)
 
 P3-1: Replace `buildWater` with the faceted PS1 ocean and distant coast outlines on both maps.

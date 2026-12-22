@@ -10,14 +10,17 @@ import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { terrainTexture } from '../render/textures.js';
 import { fbm } from '../core/rng.js';
-import { WATER_LEVEL } from './layout.js';
+import { WATER_LEVEL, cityStyle } from './layout.js';
+import { TERRAIN } from './ground.js';
 
 /** Cells per chunk side. */
 const CHUNK = 32;
 /** Meters per repeat of the detail texture. */
-const DETAIL = 10;
+const DETAIL = 6;
 
 const SURFACE_COLORS = [0x34431f, 0x5a4a34, 0x5a5955, 0x8a7d5e, 0x6e6d6a].map((h) => new THREE.Color(h));
+/** The open ground between a city's buildings. */
+const OLD_ASPHALT = new THREE.Color(0x6a6a68);
 
 /**
  * @param {import('./ground.js').Ground} ground
@@ -64,7 +67,8 @@ export function buildTerrain(ground, grid) {
           nrm[k * 3 + 1] = 1 / l;
           nrm[k * 3 + 2] = -gz / l;
           const surf = ground.surface[gj * n + gi];
-          col.copy(SURFACE_COLORS[surf]);
+          const paved = (surf === TERRAIN.grass || surf === TERRAIN.dirt) && cityStyle(x, z) !== null;
+          col.copy(paved ? OLD_ASPHALT : SURFACE_COLORS[surf]);
           const v = 0.82 + 0.3 * fbm(x * 0.02, z * 0.02, 91, 3);
           const slope = Math.min(1, Math.hypot(gx, gz));
           col.multiplyScalar(v * (1 - 0.25 * slope));

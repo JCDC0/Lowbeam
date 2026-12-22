@@ -23,6 +23,7 @@ import { buildGuideSigns } from './build-guide-signs.js';
 import { buildLamps, buildTown } from './props.js';
 import { LampGlow } from './build-lamp-glow.js';
 import { buildTrees } from './build-trees.js';
+import { buildGreenery } from './build-greenery.js';
 import { buildLots, loadModels } from './build-lots.js';
 import { HELI_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
@@ -96,6 +97,9 @@ export class World {
     const trees = buildTrees(w.scatter.trees);
     w.treeChunks = trees.chunks;
     w.add(trees.group);
+    const greenery = buildGreenery(w.scatter.greenery);
+    w.treeChunks.push(...greenery.chunks);
+    w.add(greenery.group);
     w.buildMs = performance.now() - t0;
     return w;
   }
@@ -133,7 +137,7 @@ export class World {
     this.stakeouts = [];
     /** @type {LightGrid} */
     this.grid = null;
-    /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number }[]} */
+    /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[]} */
     this.treeChunks = [];
     /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */
     this.groundChunks = [];
@@ -233,7 +237,7 @@ export class World {
     this.sky.position.copy(p);
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
-    for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < TREE_DRAW;
+    for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (c.far ?? TREE_DRAW);
     for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < GROUND_DRAW;
     if (focus) {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);

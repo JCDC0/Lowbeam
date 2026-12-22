@@ -10,6 +10,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopTexture, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
+import { cityStyle } from './layout.js';
 
 /** @typedef {import('./scatter.js').Lamp} Lamp */
 /** @typedef {import('./scatter.js').Building} Building */
@@ -80,9 +81,15 @@ export function buildTown(buildings, grid) {
     cell.n++;
     addBuilding(cell.b, bd);
   }
-  const win = windowTextures();
+  const front = (/** @type {import('../render/textures.js').Front} */ kind) => {
+    const t = windowTextures(kind);
+    return psxLambert({ map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, vertexColors: true, baked: true });
+  };
   const mats = {
-    wall: psxLambert({ map: win.map, emissiveMap: win.emissive, emissive: 0xffffff, vertexColors: true, baked: true }),
+    wall: front('wall'),
+    wallBand: front('wallBand'),
+    wallTile: front('wallTile'),
+    wallFlat: front('wallFlat'),
     roof: psxLambert({ vertexColors: true, baked: true }),
     metal: psxLambert({ map: metalTexture(), vertexColors: true, baked: true }),
     shutter: psxLambert({ map: shutterTexture(), vertexColors: true, baked: true }),
@@ -114,9 +121,12 @@ export function buildTown(buildings, grid) {
  * Four walls of a box footprint with one material, the texture running round.
  * @param {MeshBuilder} b @param {string} key @param {number} hw @param {number} hd @param {number} h
  * @param {(len: number, h: number) => number[]} uv
+ * @param {number} [front0] height the front wall (+Z) starts at, over a ground floor
  */
-function walls(b, key, hw, hd, h, uv) {
-  b.quad(key, [-hw, 0, hd], [hw, 0, hd], [hw, h, hd], [-hw, h, hd], uv(hw * 2, h));
+function walls(b, key, hw, hd, h, uv, front0 = 0) {
+  const f = uv(hw * 2, h);
+  f[1] += front0 / FACADE;
+  b.quad(key, [-hw, front0, hd], [hw, front0, hd], [hw, h, hd], [-hw, h, hd], f);
   b.quad(key, [hw, 0, -hd], [-hw, 0, -hd], [-hw, h, -hd], [hw, h, -hd], uv(hw * 2, h));
   b.quad(key, [hw, 0, hd], [hw, 0, -hd], [hw, h, -hd], [hw, h, hd], uv(hd * 2, h));
   b.quad(key, [-hw, 0, -hd], [-hw, 0, hd], [-hw, h, hd], [-hw, h, -hd], uv(hd * 2, h));
@@ -141,43 +151,161 @@ function addBuilding(b, bd) {
   b.pop();
 }
 
+/** Height of a town building's ground floor, meters. */
+const GROUND_FLOOR = 4.2;
+/** Weights of a shop front, a shutter, a garage door and a lobby. */
+const GROUND_DOWNTOWN = [35, 25, 10, 30];
+const GROUND_ELSEWHERE = [45, 30, 15, 10];
+const TILE_LO = new THREE.Color(0xb5a48e);
+const TILE_HI = new THREE.Color(0x8d9a94);
+const _tile = new THREE.Color();
+
+/** A tile color for one building. @param {ReturnType<typeof makeRng>} rng */
+const tileTint = (rng) => _tile.lerpColors(TILE_LO, TILE_HI, rng.next());
+
+/**
+ * The ground floor of a front that faces the road, in adjacent quads on the wall's own plane.
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {number} hw @param {number} z @param {boolean} downtown
+ */
+function groundFloor(b, rng, hw, z, downtown) {
+  const weights = downtown ? GROUND_DOWNTOWN : GROUND_ELSEWHERE;
+  let r = rng.next() * 100;
+  const pick = weights.findIndex((w) => (r -= w) < 0);
+  /** @param {string} key @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number[]} [uv] */
+  const face = (key, x0, x1, y0, y1, uv) => b.quad(key, [x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], uv);
+  const top = GROUND_FLOOR;
+  if (pick === 0) {
+    b.setColor(rng.pick(SHOP_TINTS));
+    face('shopfront', -hw, hw, 0, 3.4, [0, 0, (hw * 2) / 4, 1]);
+    b.setColor(rng.pick(AWNING_TINTS));
+    face('roof', -hw, hw, 3.4, top);
+  } else if (pick === 1) {
+    b.setColor(0xb4b8bc);
+    face('shutter', -hw, hw, 0, 3.4, [0, 0, Math.max(1, Math.round(hw / 1.5)), 1]);
+    b.setColor(0x6a6c70);
+    face('roof', -hw, hw, 3.4, top);
+  } else if (pick === 2) {
+    const dw = Math.min(2.6, hw - 0.5);
+    b.setColor(0x8a8880);
+    face('roof', -hw, -dw, 0, top);
+    face('roof', dw, hw, 0, top);
+    face('roof', -dw, dw, 3.3, top);
+    b.setColor(0x80848a);
+    face('shutter', -dw, dw, 0, 3.3, [0, 0, 1, 1]);
+  } else {
+    b.setColor(0x1c2733);
+    face('roof', -hw, -1.2, 0, 3.4);
+    face('roof', 1.2, hw, 0, 3.4);
+    b.setColor(0xffe6b0);
+    face('band', -1.2, 1.2, 0, 2.9);
+    b.setColor(0x1c2733);
+    face('roof', -1.2, 1.2, 2.9, 3.4);
+    b.setColor(0x9a978e);
+    face('roof', -hw, hw, 3.4, top);
+  }
+}
+
+/**
+ * The top of a flat roof over 9 m: a low parapet and one of a water tank, a lift house, two air
+ * units or (one in eight) a billboard toward the road. At most 50 triangles.
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {number} hw @param {number} hd @param {number} y
+ */
+function rooftop(b, rng, hw, hd, y) {
+  const p = y + 0.6;
+  b.setColor(0x8c8a82);
+  b.quad('roof', [-hw, y, hd], [hw, y, hd], [hw, p, hd], [-hw, p, hd]);
+  b.quad('roof', [hw, y, -hd], [-hw, y, -hd], [-hw, p, -hd], [hw, p, -hd]);
+  b.quad('roof', [hw, y, hd], [hw, y, -hd], [hw, p, -hd], [hw, p, hd]);
+  b.quad('roof', [-hw, y, -hd], [-hw, y, hd], [-hw, p, hd], [-hw, p, -hd]);
+  const i = 0.2;
+  b.quad('roof', [hw - i, y, hd - i], [-hw + i, y, hd - i], [-hw + i, p, hd - i], [hw - i, p, hd - i]);
+  b.quad('roof', [-hw + i, y, -hd + i], [hw - i, y, -hd + i], [hw - i, p, -hd + i], [-hw + i, p, -hd + i]);
+  b.quad('roof', [hw - i, y, -hd + i], [hw - i, y, hd - i], [hw - i, p, hd - i], [hw - i, p, -hd + i]);
+  b.quad('roof', [-hw + i, y, hd - i], [-hw + i, y, -hd + i], [-hw + i, p, -hd + i], [-hw + i, p, hd - i]);
+  const x = -hw * 0.45;
+  const z = -hd * 0.3;
+  if (rng.chance(1 / 8)) {
+    const k = Math.min(1, (hw - 0.4) / 2);
+    const w = 1.8 * k;
+    const bz = hd - 0.8;
+    const n = rng.int(0, 4);
+    b.setColor(0x55585c);
+    for (const sx of [-w * 0.8, w * 0.8]) b.box('roof', sx, y + 0.75, bz - 0.15, 0.18, 1.5, 0.18, { top: false });
+    b.setColor(0xffffff);
+    const top = y + 1.5 + 3.6 * k;
+    b.quad('sign', [-w, y + 1.5, bz], [w, y + 1.5, bz], [w, top, bz], [-w, top, bz], [n / 8, 0, (n + 4) / 8, 1]);
+    b.setColor(0x3a3d42);
+    b.quad('roof', [w, y + 1.5, bz - 0.05], [-w, y + 1.5, bz - 0.05], [-w, top, bz - 0.05], [w, top, bz - 0.05]);
+    return;
+  }
+  const kind = rng.int(0, 2);
+  if (kind === 0) {
+    b.setColor(0x55585c);
+    for (const sx of [-0.7, 0.7]) b.box('roof', x + sx, y + 0.6, z, 0.14, 1.2, 1.4, { top: false });
+    b.setColor(0x9aa0a4);
+    b.cylinder('roof', x, y + 2.1, z, 1.1, 1.8, 6, 'y', { caps: true });
+  } else if (kind === 1) {
+    b.setColor(0xb4b0a6);
+    b.box('roof', x, y + 1.3, z, 2.6, 2.6, 2.4);
+    b.setColor(0x4a3a2e);
+    b.quad('roof', [x - 0.45, y, z + 1.22], [x + 0.45, y, z + 1.22], [x + 0.45, y + 2.0, z + 1.22], [x - 0.45, y + 2.0, z + 1.22]);
+  } else {
+    for (const sx of [x, -x]) {
+      b.setColor(0xc4c6c2);
+      b.box('roof', sx, y + 0.45, z, 1.4, 0.9, 1.1);
+      b.setColor(0x2a2c30);
+      for (let k = 0; k < 6; k++) {
+        const a0 = (k / 6) * Math.PI * 2;
+        const a1 = ((k + 1) / 6) * Math.PI * 2;
+        b.tri('roof', [sx, y + 0.92, z], [sx + Math.cos(a1) * 0.42, y + 0.92, z + Math.sin(a1) * 0.42], [sx + Math.cos(a0) * 0.42, y + 0.92, z + Math.sin(a0) * 0.42]);
+      }
+    }
+  }
+}
+
 /**
  * Offices, apartment blocks and towers.
  * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
  */
 function office(b, rng, bd, hw, hd) {
   const h = Math.max(2, Math.round(bd.h / 3)) * 3 + 0.4;
-  b.setColor(rng.pick(WALL_TINTS));
+  const style = cityStyle(bd.x, bd.z);
+  const tower = bd.kind === 'tower';
+  const half = bd.seed % 2 === 0;
+  const front = tower ? 'wallBand' : bd.kind === 'apartment' ? 'wallFlat'
+    : half && style === 'downtown' ? 'wallBand' : half && style === 'midtown' ? 'wallTile' : 'wall';
+  const tint = () => (front === 'wallTile' ? tileTint(rng) : rng.pick(WALL_TINTS));
+  b.setColor(tint());
   const u0 = rng.int(0, 7) / 8;
   const v0 = rng.int(0, 7) / 8;
   /** @param {number} len @param {number} hh */
   const uv = (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE];
-  const tower = bd.kind === 'tower';
   // A tower steps in for its top fifth and carries a mast with a red aviation lamp.
   const base = tower ? Math.round((h * 0.8) / 3) * 3 + 0.4 : h;
-  walls(b, 'wall', hw, hd, base, uv);
+  const floor0 = style ? Math.min(GROUND_FLOOR, base) : 0;
+  walls(b, front, hw, hd, base, uv, floor0);
+  if (floor0) groundFloor(b, rng, hw, hd, style === 'downtown');
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, base, -hd], [-hw, base, -hd], [-hw, base, hd], [hw, base, hd]);
   if (tower) {
     const k = 0.72;
     const top = h - base;
     b.push(0, base, 0);
-    b.setColor(rng.pick(WALL_TINTS));
-    walls(b, 'wall', hw * k, hd * k, top, uv);
+    b.setColor(tint());
+    walls(b, front, hw * k, hd * k, top, uv);
     b.setColor(0x3e4044);
     b.quad('roof', [hw * k, top, -hd * k], [-hw * k, top, -hd * k], [-hw * k, top, hd * k], [hw * k, top, hd * k]);
+    rooftop(b, rng, hw * k, hd * k, top);
+    b.setColor(0x3e4044);
     b.box('roof', 0, top + 4, 0, 0.5, 8, 0.5);
     b.setColor(0xff2a1a);
     b.box('band', 0, top + 8.2, 0, 0.6, 0.5, 0.6);
     b.pop();
   } else {
-    b.setColor(0x55585c);
-    for (let i = rng.int(0, 3); i > 0; i--) {
-      b.box('roof', rng.range(-hw + 1.5, hw - 1.5), h + 0.5, rng.range(-hd + 1.5, hd - 1.5), rng.range(1.2, 2.4), 1, rng.range(1, 2));
-    }
+    if (h > 9) rooftop(b, rng, hw, hd, h);
     if (bd.kind === 'apartment') {
       b.setColor(0xcfcac0);
-      for (let y = 3; y < h - 1; y += 3) b.box('roof', 0, y - 0.1, hd + 0.55, bd.w - 0.6, 0.18, 1.1);
+      for (let y = 6; y < h - 1; y += 3) b.box('roof', 0, y - 0.1, hd + 0.55, bd.w - 0.6, 0.18, 1.1);
     }
   }
   if (bd.sign >= 0) sign(b, rng, bd, hw, hd, h);
@@ -261,7 +389,7 @@ function konbiniBox(b, bd, hw, hd) {
   b.quad('roof', [hw, h, -hd], [-hw, h, -hd], [-hw, h, hd], [hw, h, hd]);
   const z = hd + 0.02;
   b.setColor(0xffffff);
-  b.quad('shop', [-hw * 0.86, 0.35, z], [hw * 0.86, 0.35, z], [hw * 0.86, 2.9, z], [-hw * 0.86, 2.9, z]);
+  b.quad('shopfront', [-hw * 0.86, 0.35, z], [hw * 0.86, 0.35, z], [hw * 0.86, 2.9, z], [-hw * 0.86, 2.9, z], [0, 0, (hw * 1.72) / 4, 1]);
   for (const [c, y0, y1] of [[0x1aa04a, 3.0, 3.3], [0xf4f4f4, 3.3, 3.55], [0x2a6ad8, 3.55, 3.85]]) {
     b.setColor(c);
     b.quad('band', [-hw, y0, z], [hw, y0, z], [hw, y1, z], [-hw, y1, z]);
@@ -298,12 +426,23 @@ const CAR_TINTS = [0xe8e8e6, 0x1a1c20, 0x9aa0a6, 0xb01e1e, 0x1d3f8a, 0xd8d0b8, 0
  */
 function shophouse(b, rng, bd, hw, hd) {
   const h = Math.max(6, Math.round(bd.h / 3) * 3) + 0.4;
-  b.setColor(rng.pick(WALL_TINTS));
+  b.setColor(tileTint(rng));
   const u0 = rng.int(0, 7) / 8;
   const v0 = rng.int(0, 7) / 8;
-  walls(b, 'wall', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE]);
+  walls(b, 'wallTile', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE]);
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, h, -hd], [-hw, h, -hd], [-hw, h, hd], [hw, h, hd]);
+  if (bd.seed % 3 === 1 && h > 8) {
+    const n = (bd.sign + 3) % 8;
+    const sx = bd.seed % 2 ? hw - 0.5 : -hw + 0.5;
+    b.setColor(0xffffff);
+    b.quad('sign', [sx + 0.03, 4.3, hd + 0.75], [sx + 0.03, 4.3, hd + 0.15], [sx + 0.03, 6.7, hd + 0.15], [sx + 0.03, 6.7, hd + 0.75], [n / 8, 0, (n + 1) / 8, 1]);
+    b.quad('sign', [sx - 0.03, 4.3, hd + 0.15], [sx - 0.03, 4.3, hd + 0.75], [sx - 0.03, 6.7, hd + 0.75], [sx - 0.03, 6.7, hd + 0.15], [n / 8, 0, (n + 1) / 8, 1]);
+  }
+  if (bd.seed % 4 === 2) {
+    b.setColor(0xd8402a);
+    for (const sx of [-0.8, 0.8]) b.box('band', sx, 1.9, hd + 0.25, 0.3, 0.45, 0.3);
+  }
   const z = hd + 0.02;
   b.setColor(rng.pick(SHOP_TINTS));
   b.quad('shopfront', [-hw + 0.35, 0.1, z], [hw - 0.35, 0.1, z], [hw - 0.35, 2.75, z], [-hw + 0.35, 2.75, z], [0, 0, (bd.w - 0.7) / 4, 1]);
@@ -320,10 +459,7 @@ function shophouse(b, rng, bd, hw, hd) {
   }
   b.setColor(0xd8d8d0);
   for (let y = 4.6; y < h - 1.5; y += 3) if (rng.chance(0.6)) b.box('roof', rng.range(-hw + 0.8, hw - 0.8), y, hd + 0.22, 0.8, 0.55, 0.4);
-  if (rng.chance(0.5)) {
-    b.setColor(0x9aa0a4);
-    b.cylinder('roof', rng.range(-hw + 1.2, hw - 1.2), h + 1.1, rng.range(-hd + 1.5, 0), 0.9, 1.6, 8, 'y', { caps: true });
-  }
+  if (h > 9) rooftop(b, rng, hw, hd, h);
 }
 
 /**
@@ -336,10 +472,11 @@ function walkup(b, rng, bd, hw, hd) {
   const h = floors * 3 + 0.5;
   const cd = 1.5;
   const tint = rng.pick(HOUSE_TINTS);
-  b.setColor(tint);
+  b.setColor(tileTint(rng));
   const u0 = rng.int(0, 7) / 8;
   b.push(0, 0, -cd / 2);
-  walls(b, 'wall', hw, hd - cd / 2, h, (len, hh) => [u0, 0, u0 + len / FACADE, hh / FACADE]);
+  walls(b, 'wallTile', hw, hd - cd / 2, h, (len, hh) => [u0, 0, u0 + len / FACADE, hh / FACADE]);
+  if (h > 9) rooftop(b, rng, hw, hd - cd / 2, h);
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, h, -hd + cd / 2], [-hw, h, -hd + cd / 2], [-hw, h, hd - cd / 2], [hw, h, hd - cd / 2]);
   b.pop();

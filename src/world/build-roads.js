@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
-import { asphaltTexture, concreteTexture, drawAsphaltBase, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { asphaltTexture, concreteTexture, drawAsphaltBase, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { SKIRT, SINK } from './roads.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
@@ -148,29 +148,38 @@ function ribbon(road, r0, r1, shared, inJunction) {
       uv[k * 2] = (d + hw) / (2 * hw);
       uv[k * 2 + 1] = s / TILE;
     }
+    if (walk) {
+      // Sidewalk vertices are in meters about the tile's middle, 4 m a unit, so the tactile strip
+      // runs down it and never onto the curb face.
+      for (const [c, side, w] of [[1, 1, wL], [2, -1, wL], [8, 1, wR], [9, -1, wR]]) uv[(r * nc + c) * 2] = 0.5 + (side * w) / 8;
+    }
   }
   const surf = [];
   const skirt = [];
   const side = [];
+  const deck = [];
   const lane0 = walk ? 3 : 1;
   const lane1 = walk ? 7 : 5;
   for (let r = 0; r < rows - 1; r++) {
+    // Beside a deck or a bridge there is no dirt: that strip is concrete.
+    const edge = road.liftAt((r0 + r) * p.step) > 0.5 ? deck : skirt;
     for (let c = 0; c < nc - 1; c++) {
       const a = r * nc + c;
       const b = a + 1;
       const d = a + nc;
       const e = d + 1;
-      const list = c === 0 || c === nc - 2 ? skirt : c >= lane0 && c < lane1 ? surf : side;
+      const list = c === 0 || c === nc - 2 ? edge : c >= lane0 && c < lane1 ? surf : side;
       list.push(a, e, b, a, d, e);
     }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.setIndex([...surf, ...skirt, ...side]);
+  geo.setIndex([...surf, ...skirt, ...side, ...deck]);
   geo.addGroup(0, surf.length, 0);
   geo.addGroup(surf.length, skirt.length, 1);
   if (side.length) geo.addGroup(surf.length + skirt.length, side.length, 2);
+  if (deck.length) geo.addGroup(surf.length + skirt.length + side.length, deck.length, 3);
   geo.computeVertexNormals();
   return geo;
 }
@@ -377,7 +386,7 @@ export function buildRoads(ground, grid) {
   group.userData.chunks = chunks;
   const shared = sharedEdges(ground.roads);
   const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide });
-  const walkMat = psxLambert({ map: concreteTexture(), baked: true, color: 0xb8b6b0, wet: true });
+  const walkMat = psxLambert({ map: sidewalkTexture(), baked: true, color: 0xb8b6b0, wet: true });
   /** @type {Map<string, { geos: THREE.BufferGeometry[], mats: THREE.Material[], x: number, z: number, n: number }>} */
   const buckets = new Map();
   for (const road of ground.roads.roads) {
@@ -390,7 +399,7 @@ export function buildRoads(ground, grid) {
       const mid = ((r0 + r1) >> 1) % p.n;
       const key = `${Math.floor(p.x[mid] / MERGE_CELL)},${Math.floor(p.z[mid] / MERGE_CELL)},${surface.uuid}`;
       let bucket = buckets.get(key);
-      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: [surface, shoulder, walkMat], x: 0, z: 0, n: 0 }));
+      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: [surface, shoulder, walkMat, concrete], x: 0, z: 0, n: 0 }));
       bucket.geos.push(geo);
       bucket.x += p.x[mid];
       bucket.z += p.z[mid];
@@ -398,7 +407,7 @@ export function buildRoads(ground, grid) {
     }
   }
   for (const [key, bucket] of buckets) {
-    const geo = bakeGeometry(mergeGroups(bucket.geos, 3), grid, { wrap: 0.6 });
+    const geo = bakeGeometry(mergeGroups(bucket.geos, 4), grid, { wrap: 0.6 });
     for (const g of bucket.geos) g.dispose();
     const mesh = new THREE.Mesh(geo, bucket.mats);
     mesh.name = `roads-${key.split(',').slice(0, 2).join(',')}`;
