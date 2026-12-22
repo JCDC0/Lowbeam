@@ -14,7 +14,9 @@
  */
 
 import { makeRng } from '../core/rng.js';
-import { CITY, SEED, WATER_LEVEL, WORLD_HALF, cityStyle } from './layout.js';
+import * as layout from './layout.js';
+import { inPolygon } from './citygen.js';
+import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
 
@@ -22,6 +24,7 @@ import { SKIRT } from './roads.js';
 /** @typedef {import('./scatter.js').BakeLight} BakeLight */
 /** @typedef {import('./scatter.js').Box} Box */
 
+const { CITY, SEED, WATER_LEVEL, WORLD_HALF, cityStyle } = layout;
 const MASK_CELL = 2;
 const MASK_OFF = WORLD_HALF + 50;
 const MASK_N = Math.ceil((MASK_OFF * 2) / MASK_CELL);
@@ -97,6 +100,15 @@ const STYLES = {
       { kind: 'garage', w: [14, 22], d: [12, 16], h: [5, 6.5], weight: 0.28 },
       { kind: 'factory', w: [30, 50], d: [24, 36], h: [10, 15], weight: 0.14, roof: 'saw' },
       { kind: 'block', w: [10, 14], d: [10, 12], h: [6, 10], weight: 0.08 },
+    ],
+  },
+  hamlet: {
+    back: 0,
+    skip: 0.3,
+    types: [
+      { kind: 'house', w: [8, 11], d: [8, 10], h: [5.5, 7.5], weight: 0.65, roof: 'pitched' },
+      { kind: 'machiya', w: [6, 9], d: [10, 14], h: [6.5, 8], weight: 0.25 },
+      { kind: 'shop', w: [6, 9], d: [9, 12], h: [6, 9], weight: 0.1 },
     ],
   },
   country: {
@@ -244,7 +256,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
         const lz = -q.tx * side;
         const edge = road.hwAt(s) + road.walk + SKIRT + SETBACK + MASK_CELL;
         const style = cityStyle(q.x + lx * (edge + 10), q.z + lz * (edge + 10)) ?? (country ? 'country' : null);
-        if (!style) {
+        // A hamlet's houses are counted out below.
+        if (!style || (style === 'country' && hamletAt(q.x, q.z))) {
           s += 20;
           continue;
         }
@@ -281,7 +294,81 @@ export function placeBuildings(ground, lights, boxes, signColors) {
       }
     }
   }
+  placeHamlets(ground, fits, (b, ax, az) => {
+    add(b);
+    light(b, ax, az, lights, signColors);
+  });
+
+  // Parking under the expressway where it crosses the city, between the two rows of piers.
+  const hull = /** @type {any} */ (layout).CITY_HULL;
+  for (const road of hull ? ground.roads.roads : []) {
+    if (!road.def.median || road.def.twin) continue;
+    const p = road.path;
+    for (let s = 30; s < p.length - 30; s += 60) {
+      if (road.liftAt(s - 15) < 4 || road.liftAt(s + 15) < 4) continue;
+      const q = p.sample(s);
+      const off = road.hwAt(s) + road.def.median / 2;
+      const x = q.x - q.tz * off;
+      const z = q.z + q.tx * off;
+      if (!inPolygon(hull, x, z)) continue;
+      const yaw = Math.atan2(-q.tz, q.tx);
+      let lo = Infinity;
+      let hi = -Infinity;
+      let open = true;
+      for (let u = -15; u <= 15 && open; u += 3) {
+        for (let v = -6; v <= 6 && open; v += 3) {
+          const px = x + q.tx * u + q.tz * v;
+          const pz = z + q.tz * u - q.tx * v;
+          const h = ground.hf.at(px, pz);
+          lo = Math.min(lo, h);
+          hi = Math.max(hi, h);
+          open = !ground.roads.carriageway(px, pz, 2, h) && !ground.flats.some((pad) => padDistance(pad, px, pz) < 2);
+        }
+      }
+      if (!open || hi - lo > 0.6 || lo < WATER_LEVEL + 0.6) continue;
+      const lot = /** @type {Building} */ ({ x, z, y: lo - 0.3, yaw, w: 30, d: 12, h: 0.2, kind: 'parking', roof: 'flat', seed: 0, sign: -1, cars: [] });
+      add(lot);
+      // The sign's pole ends under the deck, so it does not stop a car up there.
+      Object.assign(boxes[boxes.length - 1], { y0: lot.y, y1: lot.y + 5 });
+      light(lot, 0, 0, lights, signColors);
+    }
+  }
   return out;
+
+  /**
+   * Each hamlet's count of houses on shuffled plots along the roads inside its circle.
+   * @param {import('./ground.js').Ground} ground @param {(b: Building) => boolean} fits
+   * @param {(b: Building, ax: number, az: number) => void} put
+   */
+  function placeHamlets(ground, fits, put) {
+    const rng = makeRng(SEED ^ 0x4a37);
+    const rules = STYLES.hamlet;
+    for (const hamlet of HAMLETS) {
+      const plots = [];
+      for (const road of ground.roads.roads) {
+        const cls = road.def.cls || 'street';
+        if (cls === 'expressway' || cls === 'ramp') continue;
+        for (let s = 8; s < road.path.length - 8; s += 13) {
+          const q = road.path.sample(s);
+          if (road.liftAt(s) > 0.5 || Math.hypot(q.x - hamlet.at[0], q.z - hamlet.at[1]) >= hamlet.r) continue;
+          for (const side of [1, -1]) plots.push({ road, s, x: q.x, z: q.z, ax: q.tz * side, az: -q.tx * side, key: rng.next() });
+        }
+      }
+      plots.sort((a, b) => a.key - b.key);
+      let count = 0;
+      for (const at of plots) {
+        if (count >= hamlet.houses) break;
+        const type = pickType(rng, rules.types, false);
+        const w = rng.range(type.w[0], type.w[1]);
+        const d = rng.range(type.d[0], type.d[1]);
+        const off = at.road.hwAt(at.s) + at.road.walk + SKIRT + SETBACK + MASK_CELL + d / 2;
+        const b = makeBuilding(rng, type, at.x + at.ax * off, at.z + at.az * off, Math.atan2(-at.ax, -at.az), w, d, heightFor(rng, type, 0));
+        if (!fits(b)) continue;
+        put(b, at.ax, at.az);
+        count++;
+      }
+    }
+  }
 }
 
 /** @param {ReturnType<typeof makeRng>} rng @param {LotType[]} types @param {boolean} konbiniOk */

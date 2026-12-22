@@ -195,9 +195,14 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kuroshio.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.14.1)
+## Current state (0.14.2)
 
-670 tests pass; the type check is clean. By area:
+674 tests pass; the type check is clean. By area:
+
+**Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
+the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have
+their exact house counts, poles and one vending machine each; rice plots, terraces, tea rows and wind fans come from
+the field landmarks (`world/fields.js` pure, `world/build-fields.js`). The old island has none of these.
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, dithered depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto

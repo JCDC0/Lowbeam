@@ -24,6 +24,7 @@ import { buildLamps, buildTown } from './props.js';
 import { LampGlow } from './build-lamp-glow.js';
 import { buildTrees } from './build-trees.js';
 import { buildGreenery } from './build-greenery.js';
+import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
 import { HELI_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
@@ -100,6 +101,9 @@ export class World {
     const greenery = buildGreenery(w.scatter.greenery);
     w.treeChunks.push(...greenery.chunks);
     w.add(greenery.group);
+    const fields = buildFields(w.scatter.fields, w.ground, w.grid);
+    w.treeChunks.push(...fields.chunks);
+    w.add(fields.group);
     w.buildMs = performance.now() - t0;
     return w;
   }

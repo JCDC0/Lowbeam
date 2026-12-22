@@ -9,6 +9,8 @@
 
 import { makeRng } from '../core/rng.js';
 import { cityStyle, SEED } from './layout.js';
+import { hamletAt } from './fields.js';
+import { SKIRT } from './roads.js';
 
 /** Meters: the pole's height and foot radius, the spacing, the longest span a wire makes. */
 export const POLE = { h: 11.5, r: 0.18, every: 30, maxSpan: 48, arm: 10.4, phone: 6.6 };
@@ -55,8 +57,11 @@ export function placePoles(ground, circles) {
   const wired = new Set(['residential', 'port', 'industrial']);
 
   for (const road of ground.roads.roads) {
-    if (road.def.cls !== 'street' || !road.walk || road.lifted) continue;
     const p = road.path;
+    const town = road.def.cls === 'street' && road.walk && !road.lifted;
+    const cls = road.def.cls;
+    const rural = cls !== 'expressway' && cls !== 'ramp' && p.x.some((x, i) => hamletAt(x, p.z[i]));
+    if (!town && !rural) continue;
     const side = rng.next() < 0.5 ? 1 : -1;
     const junctions = ground.junctionSpans.get(road) || [];
     let last = -1;
@@ -68,15 +73,16 @@ export function placePoles(ground, circles) {
         if (ps < 2 || ps > p.length - 2) continue;
         if (junctions.some(([a, b]) => ps > a - 4 && ps < b + 4)) continue;
         p.sample(ps, q);
-        if (!wired.has(/** @type {string} */ (cityStyle(q.x, q.z)))) break;
+        const hamlet = hamletAt(q.x, q.z);
+        if (hamlet ? road.liftAt(ps) > 0.3 : !town || !wired.has(/** @type {string} */ (cityStyle(q.x, q.z)))) break;
         const lx = q.tz * side;
         const lz = -q.tx * side;
-        const off = road.hwAt(ps) + road.walk - 0.3;
+        const off = road.hwAt(ps) + (road.walk ? road.walk - 0.3 : SKIRT + 0.6);
         const x = q.x + lx * off;
         const z = q.z + lz * off;
         if (taken(x, z, 1.8)) continue;
         if (ground.roads.query(x, z, hit, 0) && hit.road !== road) continue;
-        const y = road.heightAt(ps) + 0.16;
+        const y = road.walk ? road.heightAt(ps) + 0.16 : ground.at(x, z).h;
         if (ground.roads.carriageway(x, z, POLE.r + 0.3, y)) continue;
         if (last >= 0 && ps - lastS < POLE.maxSpan) spans.push([last, poles.length]);
         last = poles.length;

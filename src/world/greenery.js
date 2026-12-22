@@ -9,6 +9,7 @@ import { makeRng } from '../core/rng.js';
 import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
+import { hamletAt } from './fields.js';
 
 /**
  * Standing on (x, y, z), turned by `yaw`; `s` scales it, `len` stretches a hedge along its local X.
@@ -27,10 +28,10 @@ const CELL = 20;
 /**
  * @param {import('./ground.js').Ground} ground
  * @param {{ circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[],
- *   buildings: import('./scatter.js').Building[] }} placed the trunks and planters are added to `circles` and `boxes`
+ *   buildings: import('./scatter.js').Building[], covers?: (x: number, z: number) => boolean }} placed the trunks and planters are added to `circles` and `boxes`
  * @returns {Plant[]}
  */
-export function placeGreenery(ground, { circles, boxes, buildings }) {
+export function placeGreenery(ground, { circles, boxes, buildings, covers = () => false }) {
   const rng = makeRng(SEED ^ 0x9ee7);
   /** @type {Plant[]} */
   const out = [];
@@ -110,7 +111,7 @@ export function placeGreenery(ground, { circles, boxes, buildings }) {
       const reach = (road.hwAt(at) + off) * side;
       const x = q.x + q.tz * reach;
       const z = q.z - q.tx * reach;
-      if (cityStyle(x, z) !== null) return null;
+      if (cityStyle(x, z) !== null || covers(x, z)) return null;
       const y = ground.at(x, z).h;
       if (y < WATER_LEVEL + 0.4 || ground.roads.carriageway(x, z, clear, y) || nearPad(x, z) || taken(x, z, clear)) return null;
       return { x, y, z };
@@ -146,7 +147,7 @@ export function placeGreenery(ground, { circles, boxes, buildings }) {
     const open = (/** @type {{ x: number, z: number }} */ w, /** @type {number} */ y, /** @type {number} */ r) =>
       !ground.roads.carriageway(w.x, w.z, r, y) && !nearPad(w.x, w.z);
     if (b.kind === 'house') {
-      if (b.seed % 2 || street >= MAX_STREET || cityStyle(b.x, b.z) !== 'residential') continue;
+      if (b.seed % 2 || street >= MAX_STREET || (cityStyle(b.x, b.z) !== 'residential' && !hamletAt(b.x, b.z))) continue;
       const len = b.w - 2.5;
       // The gate is at one end.
       const u = (b.seed % 4 ? 1 : -1) * 1.25;

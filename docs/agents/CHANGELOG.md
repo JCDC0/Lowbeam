@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.2 (2026-12-23)
+
+Kuroshio's city and valley are filled (`tasks/P3-2-places.md`). The old island's scatter counts are unchanged.
+
+- `kuroshio/design.mjs`, `layout.js`: `walk: 3` on CHUO-DORI and MINATO-DORI; `CITY_HULL`, which `cityStyle` builds as midtown.
+- `buildings.js`: 30 by 12 m parking patches under the viaduct every 60 m; hamlet houses, machiya and shophouses.
+- `poles.js`, `vending.js`, `greenery.js`: hamlet poles, one machine each, hedges.
+- `fields.js` (new, pure), `build-fields.js` (new): rice plots and dikes, rice, tea rows and wind fans; trees and
+  verge planting keep out.
+- `tests/fields.test.mjs` (new, 3 tests).
+
 ## 0.14.1 (2026-12-23)
 
 The bounty is at risk until it is banked at a hideout, as in Need for Speed Rivals.
