@@ -296,7 +296,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="render">
             <span class="ac-rlabel">RENDER HEIGHT</span>
             <span class="ac-pill click" data-act="toggle-render" id="set-render-val">NATIVE</span>
-            <span class="hints-inline">TARGET: NATIVE / 1080 / 720 LINES</span>
+            <span class="hints-inline" id="set-render-hint">NATIVE / 1080 / 720 LINES</span>
           </div>
           <div class="ac-row click" data-row="cluster">
             <span class="ac-rlabel">SPEEDOMETER</span>
@@ -374,6 +374,7 @@ export function settingsScreen(ui, stage = null) {
   const rows = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.ac-row')]);
   const transEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-trans-val'));
   const renderEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-render-val'));
+  const renderHint = /** @type {HTMLElement} */ (s.el.querySelector('#set-render-hint'));
   const clusterEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-cluster-val'));
   const weatherEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-weather-val'));
   const timeEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-time-val'));
@@ -480,7 +481,8 @@ export function settingsScreen(ui, stage = null) {
 
     const curChoice = currentRenderChoice();
     const nativeLines = renderLines('native', window.innerHeight, window.devicePixelRatio || 1);
-    renderEl.textContent = curChoice === 'native' ? `NATIVE (${nativeLines})` : `${curChoice} LINES`;
+    renderEl.textContent = curChoice === 'native' ? 'NATIVE' : `${curChoice} LINES`;
+    renderHint.textContent = `NATIVE (${nativeLines}) / 1080 / 720 LINES`;
     renderEl.classList.toggle('cyan', curChoice !== 'native');
     renderEl.classList.toggle('on', curChoice === 'native');
 
