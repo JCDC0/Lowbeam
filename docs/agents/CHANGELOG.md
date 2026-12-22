@@ -90,6 +90,43 @@ Round 2 (`docs/agents/tasks/P1-2-police-pressure.md`):
   heat 3 side-street cooldown escape; updated the two old assertions affected by the rear bumper
   slot (`police-units.test.mjs` `< 6` to `< 8`, `police-driving.test.mjs` baseline yaw rate).
 
+Round 3 (`docs/agents/tasks/P1-2-police-pressure.md`):
+- `src/traffic/sim.js`:
+  - Police do not wreck police: chasing-unit-to-chasing-unit hits keep push and spin but take
+    10 % HP (`POLICE_HIT_SCALE`) and never enter `knocked` under 12 m/s closing
+    (`POLICE_KNOCK_SPEED`); hits against wrecks take 35 % HP (`WRECK_HIT_SCALE`).
+  - Holding speed: `closingTop` passes straight-line distance to `closingSpeed` so slow kinds
+    within 60 m hold `player.speed + 3 m/s` up to 1.25x (heat 3) or 1.35x (heats 4 and 5).
+  - Arriving: units closing faster than 8 m/s (`ARRIVE_CLOSING`) on their slot decelerate at up
+    to 6 m/s2 (`ARRIVE_DECEL`) to match slot speed on arrival instead of braking late; from 60 m
+    out (`FAN_OUT_RANGE`), lookahead tightens and linked same-direction segments carry `pAcross`
+    so arrivals fan out before reaching the pack.
+  - Round wrecks: `avoidAcross` looks 3 s ahead (`WRECK_LOOK_TIME`) for wrecks and burnt units
+    using projected oriented half-width and candidate edge offsets on the side nearer the slot;
+    `stepChase` skips braking for wrecks whenever `wreckBypassSide` finds room on either side.
+  - Bends: `bendSpeed` uses 10.5 m/s2 dry grip (`CHASE_BEND_GRIP`, 7.875 m/s2 in a storm) for
+    chasing units (keeping `8 / speed` yaw-rate cap and 8 m/s2 for searching units), and
+    `takeEvents()` reports `bendTicks` and `bendSlow`.
+  - Swarm slots: adds two outer row slots at `-9 m, +-4.1 m` beside taken bumpers (used on
+    carriageways with `hw >= 5.0`), moves the 3-abreast rows to start at `-18 m` stepping by 9 m
+    with explicit `tier` fields, and runs multi-pass promotion in `assignSlots` so a freed slot
+    nearer the player is filled by the unit behind it immediately.
+  - Fixes three `stepChase` bottlenecks that kept units outside 50 m: restricts the legacy
+    `toward > 0.85` player-bumper IDM check to unslotted units, replaces the inflated
+    `1 - (v/v0)^4` police-following headway term with direct `POLICE_GAP + speed * POLICE_HEADWAY`
+    braking, and guards the duplicate `excessTurn` brake check with `!onRoadAim`.
+- `src/police/director.js`: exports `HOLD_RANGE` (60 m), `HOLD_BONUS` (3 m/s), `HOLD_CAP_H3`
+  (1.25) and `holdingSpeed(baseTop, heat, playerSpeed)`, integrated into `closingSpeed`.
+- `src/police/dispatch.js`: adds `FAST_EXPRESSWAY_SPEED` (40 m/s) and `BEHIND_FAST_MAX` (110 m);
+  on one-way expressways above 40 m/s, half the joins rotate from `ahead` and `behind` joins
+  spawn at 80 to 110 m. Adds a `hitWorld` guard to `spawnClear` and calls `spawnClear` from
+  `pickAhead`.
+- `tools/chasebench.mjs`: prints `bend=X.X%` (share of chasing ticks limited below player speed by
+  a bend) on each summary line.
+- `tests/island/police-pressure.test.mjs`: updates the two Round 2 assertions superseded by Round
+  3 (`closingSpeed` within 60 m and expressway `1 in 3` tested at 33 m/s) and adds 7 tests for
+  Rules 1 to 7 (584 total tests pass, type check clean).
+
 ## 0.13.0 (2026-12-23)
 
 P1-1: native resolution with the PS1 look kept, and 256 px asphalt.

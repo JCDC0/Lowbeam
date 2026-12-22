@@ -107,6 +107,8 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
   let sumLost = 0;
   let sumDestroyed = 0;
   let sumWallDestroyed = 0;
+  let sumBendTicks = 0;
+  let sumBendSlow = 0;
   /** @type {number[]} */
   const simTimes = [];
   /** @type {any[]} */
@@ -164,6 +166,8 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     sumLost += happened.lost || 0;
     sumDestroyed += (happened.destroyed || []).length;
     sumWallDestroyed += happened.wallDestroyed || 0;
+    sumBendTicks += happened.bendTicks || 0;
+    sumBendSlow += happened.bendSlow || 0;
     dispatcher.step(DT, player, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: player.yaw, weather: WEATHER });
     for (const a of sim.agents) {
       if (!isUnit(a.kind) || beforeIds.has(a.id)) continue;
@@ -252,6 +256,8 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     lost: sumLost,
     destroyed: sumDestroyed,
     wallDestroyed: sumWallDestroyed,
+    bendTicks: sumBendTicks,
+    bendSlow: sumBendSlow,
     simTimes,
   };
 }
@@ -294,13 +300,16 @@ for (const route of ROUTES) {
     const lost = runs.reduce((a, r) => a + r.lost, 0);
     const dest = runs.reduce((a, r) => a + r.destroyed, 0);
     const wall = runs.reduce((a, r) => a + r.wallDestroyed, 0);
+    const bendTicks = runs.reduce((a, r) => a + r.bendTicks, 0);
+    const bendSlow = runs.reduce((a, r) => a + r.bendSlow, 0);
+    const bendPct = bendTicks ? (bendSlow / bendTicks) * 100 : 0;
     console.log(
       `${route.id.padEnd(7)}  ${String(route.speed).padStart(3)}ms  ${String(heat).padStart(4)}  ${firstStr.padStart(7)}  `
       + `${avg50.toFixed(2).padStart(6)}  ${avg150.toFixed(2).padStart(7)}  ${(share50.toFixed(1) + '%').padStart(6)}  `
       + `${avgScene.toFixed(2).padStart(6)}  ${`${seen}/${total}`.padStart(7)}  ${String(wall).padStart(4)}  ${String(esc).padStart(3)}  `
       + `${p50.toFixed(3).padStart(8)}  ${p99.toFixed(3).padStart(8)}`
     );
-    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} ahd=${mSum.ahead} | rec=${rec} lost=${lost} dest=${dest} | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
+    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} ahd=${mSum.ahead} | rec=${rec} lost=${lost} dest=${dest} | bend=${bendPct.toFixed(1)}% | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
   }
 }
 console.log(`Total bench time: ${((performance.now() - tRuns) / 1000).toFixed(2)} s`);

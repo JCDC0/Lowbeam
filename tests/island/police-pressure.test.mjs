@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { island, trafficNet } from '../island.mjs';
-import { TrafficSim, RECYCLE_RANGE, RECYCLE_TIME, SWARM_SLOTS, SLOT_RANGE, RAM_DURATION, RAM_EVERY_MIN, RAM_EVERY_MAX, POLICE_GAP, POLICE_HEADWAY } from '../../src/traffic/sim.js';
-import { PoliceDirector, ROSTER_RANGE, VIEW_HALF, CLOSING_NEAR, CLOSING_FAR, CLOSING_BONUS_H3, CLOSING_BONUS_H4, CLOSING_CAP, backupInterval, closingSpeed } from '../../src/police/director.js';
+import { TrafficSim, RECYCLE_RANGE, RECYCLE_TIME, SWARM_SLOTS, SLOT_RANGE, RAM_DURATION, RAM_EVERY_MIN, RAM_EVERY_MAX, POLICE_GAP, POLICE_HEADWAY, POLICE_HIT_SCALE, POLICE_KNOCK_SPEED, WRECK_HIT_SCALE, ARRIVE_CLOSING, ARRIVE_DECEL, FAN_OUT_RANGE, WRECK_LOOK_TIME, CHASE_BEND_GRIP } from '../../src/traffic/sim.js';
+import { PoliceDirector, ROSTER_RANGE, VIEW_HALF, CLOSING_NEAR, CLOSING_FAR, CLOSING_BONUS_H3, CLOSING_BONUS_H4, CLOSING_CAP, HOLD_RANGE, HOLD_BONUS, HOLD_CAP_H3, backupInterval, closingSpeed, holdingSpeed } from '../../src/police/director.js';
 import { StationBoard } from '../../src/police/stations.js';
-import { Dispatcher, STATION_RANGE, SPAWN_MIN, BEHIND_MIN, BEHIND_MAX, SIDE_MIN, SIDE_MAX, AHEAD_MIN, canSpawnAt } from '../../src/police/dispatch.js';
-import { roster, UNIT_BY_ID } from '../../src/police/units.js';
+import { Dispatcher, STATION_RANGE, SPAWN_MIN, BEHIND_MIN, BEHIND_MAX, BEHIND_FAST_MAX, FAST_EXPRESSWAY_SPEED, SIDE_MIN, SIDE_MAX, AHEAD_MIN, canSpawnAt } from '../../src/police/dispatch.js';
+import { roster, UNIT_BY_ID, unitDamage } from '../../src/police/units.js';
 import { lotBays } from '../../src/world/lots.js';
 import { weatherLook } from '../../src/render/weather.js';
 import { wrapAngle } from '../../src/core/mathx.js';
@@ -192,7 +192,7 @@ test('closing speed replaces the 15% rule across heat, distance and 1.35x cap', 
   const baseTop = UNIT_BY_ID.get('police').top / 3.6;
 
   assert.equal(closingSpeed(baseTop, 2, 50, 120), baseTop, 'no boost below heat 3');
-  assert.equal(closingSpeed(baseTop, 3, 50, 30), baseTop, 'normal top at 30 m behind');
+  assert.equal(closingSpeed(baseTop, 3, 50, 30), 50 + HOLD_BONUS, 'holding speed applies within 60 m at heat 3');
   assert.equal(closingSpeed(baseTop, 3, 50, 60), 50 + CLOSING_BONUS_H3, 'player + 12 m/s at heat 3 beyond 60 m');
   assert.equal(closingSpeed(baseTop, 3, 50, 45), baseTop + ((50 + CLOSING_BONUS_H3) - baseTop) * 0.5, 'blends linearly between 30 and 60 m');
   assert.equal(closingSpeed(baseTop, 4, 50, 80), 50 + CLOSING_BONUS_H4, 'player + 20 m/s at heat 4');
@@ -243,14 +243,14 @@ test('behind join allows 80 m out of view at closing speed, and rejects 80 to 11
   assert.ok(Math.abs(unit.speed - 70) < 1e-3, `starts at closing speed 70 m/s (got ${unit.speed.toFixed(2)})`);
 });
 
-test('expressway joins ahead out of sight or past fog at 60 to 75% player speed, about 1 in 3', () => {
+test('expressway joins ahead out of sight or past fog at 60 to 75% player speed, about 1 in 3 below 40 m/s', () => {
   const sim = new TrafficSim(net, { seed: 29, target: 0, rivals: 0, patrols: 0 });
   sim.clear = () => true;
   const stBoard = board();
   const police = new PoliceDirector();
   const disp = new Dispatcher({ police, stations: stBoard, traffic: sim, clear: () => true });
   const lane = net.lane('c1-r', 1, 1);
-  const player = playerOn(lane, 2000, 50);
+  const player = playerOn(lane, 2000, 33);
   const sight = disp.sightOpts({ weather: 0, viewYaw: player.yaw });
 
   const twoWay = net.lane('sotokan', 1, 0);
@@ -262,7 +262,7 @@ test('expressway joins ahead out of sight or past fog at 60 to 75% player speed,
   const fq = net.sample(fogSpot.lane, fogSpot.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
   const fd = Math.hypot(fq.x - player.x, fq.z - player.z);
   assert.ok(fd >= weatherLook(0).fogFar && fd >= AHEAD_MIN, `clear-line ahead spot (${fd.toFixed(1)} m) is beyond fog`);
-  assert.ok(fogSpot.speed >= 50 * 0.6 && fogSpot.speed <= 50 * 0.75 + 1e-6, `ahead speed ${fogSpot.speed.toFixed(2)} m/s in 60-75%`);
+  assert.ok(fogSpot.speed >= 33 * 0.6 && fogSpot.speed <= 33 * 0.75 + 1e-6, `ahead speed ${fogSpot.speed.toFixed(2)} m/s in 60-75%`);
 
   let aheadCount = 0;
   const total = 15;
@@ -535,4 +535,289 @@ test('at heat 3 a player who breaks every clear line and stops in a hideout esca
   }
   assert.ok(escaped, 'player escapes at heat 3 while hidden');
   assert.ok(recycled >= 1, `far units recycled during search (${recycled})`);
+});
+
+test('chasing police hitting chasing police take 10% damage without knocking under 12 m/s, and wrecks cost 35%', () => {
+  const sim = new TrafficSim(net, { seed: 41, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const a = sim.spawnUnitOn('police', { lane, s: 500, speed: 30 });
+  const b = sim.spawnUnitOn('police', { lane, s: 504, speed: 20 });
+  a.pursuit = 'chase';
+  b.pursuit = 'chase';
+  a.free = true;
+  b.free = true;
+  a.x = 0.25; a.y = 0; a.z = 100; a.yaw = 0; a.vx = 0; a.vz = 30; a.speed = 30;
+  b.x = 0; b.y = 0; b.z = 103.8; b.yaw = 0; b.vx = 0; b.vz = 20; b.speed = 20;
+  const hp0 = a.kind.hp;
+  const vxA0 = a.vx;
+  const vzA0 = a.vz;
+  const yrA0 = a.yawRate;
+  sim.collideAgents();
+  const lossA = hp0 - (a.hp ?? hp0);
+  const lossB = hp0 - (b.hp ?? hp0);
+  assert.ok(lossA > 0 && lossB > 0, 'both chasing units lose reduced hit points');
+  assert.ok(Math.abs(lossA - lossB) < 1e-6, 'equal mass chasing units take equal damage');
+  assert.ok(lossA < unitDamage(10, a.kind.mass, a.kind.mass) * POLICE_HIT_SCALE * 1.15, `police hit scaled to 10% (${lossA.toFixed(3)})`);
+  assert.ok(a.vx !== vxA0 || a.vz !== vzA0 || a.yawRate !== yrA0, 'push and spin are kept');
+  assert.notEqual(a.mode, 'knocked', 'never knocked under 12 m/s closing');
+  assert.notEqual(b.mode, 'knocked', 'never knocked under 12 m/s closing');
+  assert.equal(POLICE_HIT_SCALE, 0.1);
+  assert.equal(POLICE_KNOCK_SPEED, 12);
+  assert.equal(WRECK_HIT_SCALE, 0.35);
+
+  const wSim = new TrafficSim(net, { seed: 42, target: 0, rivals: 0, patrols: 0 });
+  const c = wSim.spawnUnitOn('police', { lane, s: 500, speed: 30 });
+  const w = wSim.spawnUnitOn('police', { lane, s: 504, speed: 0 });
+  c.pursuit = 'chase';
+  c.free = true;
+  c.x = 0; c.y = 0; c.z = 100; c.yaw = 0; c.vx = 0; c.vz = 30; c.speed = 30;
+  w.mode = 'wreck';
+  w.destroyed = true;
+  w.pursuit = false;
+  w.x = 0; w.y = 0; w.z = 103.8; w.yaw = 0; w.vx = 0; w.vz = 0; w.speed = 0;
+  wSim.collideAgents();
+  const cLoss = c.kind.hp - (c.hp ?? c.kind.hp);
+  assert.ok(cLoss > 0, 'unit hitting fresh wreck takes damage');
+  const expectedFull = unitDamage(30, w.kind.mass, c.kind.mass);
+  assert.ok(cLoss < expectedFull * 0.45 && cLoss > expectedFull * 0.25, `wreck hit costs ~35% (${cLoss.toFixed(2)} vs ${(expectedFull * 0.35).toFixed(2)})`);
+});
+
+test('holding speed keeps slow kinds near the player within 60 m up to 1.25x at heat 3 and 1.35x at heat 4+', () => {
+  const rhinoBase = UNIT_BY_ID.get('police-heavy').top / 3.6;
+  assert.equal(HOLD_RANGE, 60);
+  assert.equal(HOLD_BONUS, 3);
+  assert.equal(HOLD_CAP_H3, 1.25);
+  assert.equal(holdingSpeed(rhinoBase, 2, 50), rhinoBase, 'no hold boost below heat 3');
+  assert.equal(holdingSpeed(rhinoBase, 3, 50), 53, 'Rhino holds player + 3 at 50 m/s');
+  assert.ok(Math.abs(holdingSpeed(rhinoBase, 3, 80) - rhinoBase * 1.25) < 1e-6, 'heat 3 capped at 1.25x');
+  assert.ok(Math.abs(holdingSpeed(rhinoBase, 4, 80) - rhinoBase * 1.35) < 1e-6, 'heat 4 capped at 1.35x');
+  assert.ok(Math.abs(closingSpeed(rhinoBase, 3, 50, 0, 55) - 53) < 1e-6, 'applies within 60 m straight-line distance');
+  assert.equal(closingSpeed(rhinoBase, 3, 50, 0, 65), rhinoBase, 'does not apply beyond 60 m ahead/side');
+
+  const sim = new TrafficSim(net, { seed: 43, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const u = sim.spawnUnitOn('police-heavy', { lane, s: 1000, speed: 48 });
+  u.pursuit = 'chase';
+  const player = { x: u.x + Math.sin(u.yaw) * 20, y: u.y, z: u.z + Math.cos(u.yaw) * 20, yaw: u.yaw, speed: 50 };
+  sim.heat = 3;
+  assert.ok(Math.abs(sim.closingTop(u, player) - 53) < 1e-6, 'sim Rhino holds 53 m/s within 60 m');
+  sim.heat = 5;
+  assert.ok(Math.abs(sim.closingTop(u, { ...player, speed: 80 }) - rhinoBase * 1.35) < 1e-6, 'player beyond cap still pulls away');
+});
+
+test('arriving units closing faster than 8 m/s brake at up to 6 m/s2 and fan out from 60 m', () => {
+  assert.equal(ARRIVE_CLOSING, 8);
+  assert.equal(ARRIVE_DECEL, 6);
+  assert.equal(FAN_OUT_RANGE, 60);
+  const sim = new TrafficSim(net, { seed: 44, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const player = playerOn(lane, 1200, 50);
+  const fx = Math.sin(player.yaw);
+  const fz = Math.cos(player.yaw);
+  const lx = Math.cos(player.yaw);
+  const lz = -Math.sin(player.yaw);
+  const u = sim.spawnUnitOn('police-int', { lane, s: 1165, speed: 70 });
+  u.x = player.x - fx * 35;
+  u.z = player.z - fz * 35;
+  u.yaw = player.yaw;
+  u.vx = fx * 70;
+  u.vz = fz * 70;
+  u.pursuit = 'chase';
+  u.free = true;
+  u.slotId = 0;
+  sim.heat = 5;
+  const speedBefore = u.speed;
+  sim.stepChase(u, DT, player);
+  const decel = (speedBefore - u.speed) / DT;
+  assert.ok(decel > 1 && decel <= ARRIVE_DECEL + 0.25, `arrival decel stays at or below 6 m/s2 (got ${decel.toFixed(2)})`);
+
+  const fSim = new TrafficSim(net, { seed: 45, target: 0, rivals: 0, patrols: 0 });
+  const fPlayer = playerOn(lane, 1400, 50);
+  const fFx = Math.sin(fPlayer.yaw);
+  const fFz = Math.cos(fPlayer.yaw);
+  const fanU = fSim.spawnUnitOn('police', { lane, s: 1348, speed: 50 });
+  fanU.x = fPlayer.x - fFx * 52;
+  fanU.z = fPlayer.z - fFz * 52;
+  fanU.yaw = fPlayer.yaw;
+  fanU.vx = fFx * 50;
+  fanU.vz = fFz * 50;
+  fanU.pursuit = 'chase';
+  fanU.free = true;
+  fanU.slotId = 6;
+  fSim.heat = 5;
+  const yaw0 = fanU.yaw;
+  for (let i = 0; i < 12; i++) {
+    fPlayer.x += fPlayer.vx * DT;
+    fPlayer.z += fPlayer.vz * DT;
+    fSim.stepChase(fanU, DT, fPlayer);
+  }
+  const latTowardLeft = (fanU.x - fPlayer.x) * lx + (fanU.z - fPlayer.z) * lz;
+  assert.ok(Math.abs(wrapAngle(fanU.yaw - yaw0)) > 0.005 || latTowardLeft > 0.1, 'unit fans out toward its outer slot from 60 m');
+});
+
+test('chasing units steer round wrecks looking 3 s ahead toward their slot and brake only when boxed in', () => {
+  assert.equal(WRECK_LOOK_TIME, 3);
+  const sim = new TrafficSim(net, { seed: 46, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const qU = net.sample(lane, 1000, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const qW = net.sample(lane, 1120, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const u = sim.spawnUnitOn('police', { lane, s: 1000, speed: 50 });
+  u.pursuit = 'chase';
+  u.free = true;
+  u.slotId = 0;
+  const w = sim.spawnUnitOn('police', { lane, s: 1120, speed: 0 });
+  w.mode = 'wreck';
+  w.destroyed = true;
+  w.pursuit = false;
+  w.x = qW.x; w.y = qW.y; w.z = qW.z; w.yaw = u.yaw;
+  const unitPs = lane.dir > 0 ? 1000 : lane.road.path.length - 1000;
+  const limit = lane.road.hwAt(unitPs) - u.kind.width / 2 - 0.6;
+  const leftSide = sim.avoidAcross(u, lane.road, unitPs, lane.dir, 1.5, limit);
+  const rightSide = sim.avoidAcross(u, lane.road, unitPs, lane.dir, -1.5, limit);
+  assert.ok(leftSide > 1.0, `prefers left bypass when slot is left (${leftSide.toFixed(2)})`);
+  assert.ok(rightSide < -1.0, `prefers right bypass when slot is right (${rightSide.toFixed(2)})`);
+  const player = playerOn(lane, 1040, 50);
+  sim.heat = 5;
+  const vBefore = u.speed;
+  sim.stepChase(u, DT, player);
+  assert.ok(u.speed >= vBefore - 0.2, `does not brake for wreck with open bypass (${vBefore.toFixed(2)} -> ${u.speed.toFixed(2)})`);
+
+  const narrow = net.lane('higashi', 1, 0);
+  const nSim = new TrafficSim(net, { seed: 47, target: 0, rivals: 0, patrols: 0 });
+  const nQ = net.sample(narrow, 400, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const nPs = narrow.dir > 0 ? 400 : narrow.road.path.length - 400;
+  const nWPs = narrow.road.path.wrapS(nPs + narrow.dir * 18);
+  const nQ2 = narrow.road.path.sample(nWPs, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const rTx = nQ2.tx * narrow.dir;
+  const rTz = nQ2.tz * narrow.dir;
+  const lx = rTz;
+  const lz = -rTx;
+  const nU = nSim.spawnUnitOn('police', { lane: narrow, s: 400, speed: 30 });
+  nU.pursuit = 'chase';
+  nU.free = true;
+  const roadHw = narrow.road.hwAt(nWPs);
+  for (const off of [-roadHw * 0.55, 0, roadHw * 0.55]) {
+    const nW = nSim.spawnUnitOn('police', { lane: narrow, s: 418, speed: 0 });
+    nW.mode = 'wreck';
+    nW.destroyed = true;
+    nW.x = nQ2.x + lx * off; nW.y = nQ2.y; nW.z = nQ2.z + lz * off;
+    nW.yaw = Math.atan2(rTx, rTz) + Math.PI / 2;
+  }
+  const nWMain = nSim.agents.find((a) => a.mode === 'wreck' && Math.hypot(a.x - nQ2.x, a.z - nQ2.z) < 0.5);
+  const open = nSim.wreckBypassSide(nU, nWMain, narrow.road, nPs, narrow.dir, nQ.tx, nQ.tz);
+  assert.equal(open.length, 0, 'wrecks blocking the full width leave no open side');
+  const nPlayer = playerOn(narrow, 440, 30);
+  nSim.heat = 5;
+  nU.x = nQ2.x - rTx * 18;
+  nU.z = nQ2.z - rTz * 18;
+  nU.yaw = Math.atan2(rTx, rTz);
+  nU.vx = rTx * 30;
+  nU.vz = rTz * 30;
+  const nv0 = nU.speed;
+  nSim.stepChase(nU, DT, nPlayer);
+  assert.ok(nU.speed < nv0, `brakes when neither side has room (${nv0.toFixed(2)} -> ${nU.speed.toFixed(2)})`);
+});
+
+test('bendSpeed uses 10.5 m/s2 dry and 7.9 m/s2 in storm for chasing units and reports bendSlow', () => {
+  assert.equal(CHASE_BEND_GRIP, 10.5);
+  assert.ok(Math.abs(CHASE_BEND_GRIP * 0.75 - 7.875) < 1e-9);
+  const sim = new TrafficSim(net, { seed: 48, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-r', 1, 1);
+  let bestS = 200;
+  let bestTurn = 0;
+  for (let s = 200; s < lane.length - 200; s += 40) {
+    const q0 = net.sample(lane, s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const q1 = net.sample(lane, s + 90, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const turn = Math.abs(wrapAngle(Math.atan2(q1.tx, q1.tz) - Math.atan2(q0.tx, q0.tz)));
+    if (turn > bestTurn) {
+      bestTurn = turn;
+      bestS = s;
+    }
+  }
+  const ps = lane.dir > 0 ? bestS : lane.road.path.length - bestS;
+  const vOld = sim.bendSpeed(lane.road, ps, lane.dir, 65, 8);
+  const vStorm = sim.bendSpeed(lane.road, ps, lane.dir, 65, CHASE_BEND_GRIP * 0.75);
+  const vDry = sim.bendSpeed(lane.road, ps, lane.dir, 65, CHASE_BEND_GRIP);
+  assert.ok(vDry > vStorm, `dry bend speed (${vDry.toFixed(1)}) beats storm (${vStorm.toFixed(1)})`);
+  assert.ok(vDry > vOld, `10.5 grip bend speed (${vDry.toFixed(1)}) beats old 8 grip (${vOld.toFixed(1)})`);
+  const u = sim.spawnUnitOn('police-int', { lane, s: bestS, speed: 65 });
+  u.pursuit = 'chase';
+  u.free = true;
+  sim.heat = 5;
+  sim.weather = 0;
+  const player = playerOn(lane, bestS + 90, 90);
+  sim.stepChase(u, DT, player);
+  const ev = sim.takeEvents();
+  assert.ok(ev.bendTicks >= 1 && ev.bendSlow >= 1, 'records bendTicks and bendSlow when bend caps unit below player');
+});
+
+test('on an expressway above 40 m/s half the joins come from ahead and behind joins start at 80 to 110 m', () => {
+  assert.equal(FAST_EXPRESSWAY_SPEED, 40);
+  assert.equal(BEHIND_FAST_MAX, 110);
+  const sim = new TrafficSim(net, { seed: 49, target: 0, rivals: 0, patrols: 0 });
+  sim.clear = () => true;
+  const stBoard = board();
+  const police = new PoliceDirector();
+  const disp = new Dispatcher({ police, stations: stBoard, traffic: sim, clear: () => true });
+  const lane = net.lane('c1-r', 1, 1);
+  const player = playerOn(lane, 2000, 50);
+  const sight = disp.sightOpts({ weather: 0, viewYaw: player.yaw });
+
+  let aheadCount = 0;
+  const total = 16;
+  for (let i = 0; i < total; i++) {
+    const s = disp.pickNearSpot(player, sight);
+    assert.ok(s);
+    if (s.mode === 'ahead') aheadCount++;
+    if (s.mode === 'behind') {
+      const q = net.sample(s.lane, s.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+      const d = Math.hypot(q.x - player.x, q.z - player.z);
+      assert.ok(d >= BEHIND_MIN && d <= BEHIND_FAST_MAX, `fast expressway behind join (${d.toFixed(1)} m) in [80, 110]`);
+    }
+  }
+  assert.equal(aheadCount, total / 2, `half the joins come from ahead (${aheadCount}/${total})`);
+});
+
+test('outer row slots sit at 9 m beside taken bumpers and nearer freed slots fill within 1 s', () => {
+  assert.equal(SWARM_SLOTS[6].along, -9);
+  assert.equal(SWARM_SLOTS[7].along, -9);
+  assert.ok(SWARM_SLOTS[6].across > 3 && SWARM_SLOTS[7].across < -3, 'outer row slots ride beside the bumpers');
+  assert.equal(SWARM_SLOTS[8].along, -18);
+
+  const sim = new TrafficSim(net, { seed: 50, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const player = playerOn(lane, 1200, 30);
+  const fx = Math.sin(player.yaw);
+  const fz = Math.cos(player.yaw);
+  const lx = Math.cos(player.yaw);
+  const lz = -Math.sin(player.yaw);
+  const make = (along, across) => {
+    const u = sim.spawnUnitOn('police', { lane, s: 1200 + along, speed: 30 });
+    u.x = player.x + fx * along + lx * across;
+    u.z = player.z + fz * along + lz * across;
+    u.yaw = player.yaw;
+    u.pursuit = 'chase';
+    return u;
+  };
+  const b0 = make(-6.8, 1.5);
+  const b1 = make(-6.8, -1.5);
+  const d0 = make(0, 2.8);
+  const d1 = make(0, -2.8);
+  const w0 = make(-9, 4.1);
+  const w1 = make(-9, -4.1);
+  const r0 = make(-18, 0);
+  sim.heat = 3;
+  sim.assignSlots(player);
+  assert.ok([0, 1].includes(b0.slotId) && [0, 1].includes(b1.slotId), 'bumper slots taken first');
+  assert.ok([2, 3].includes(d0.slotId) && [2, 3].includes(d1.slotId), 'door slots taken next');
+  assert.ok([6, 7].includes(w0.slotId) && [6, 7].includes(w1.slotId), 'outer 9 m slots fill once bumpers and doors are taken');
+  assert.ok(r0.slotId >= 8, 'next unit takes row 1 at 18 m');
+
+  sim.agents = sim.agents.filter((a) => a !== b0);
+  for (let i = 0; i < 30; i++) {
+    sim.time += DT;
+    sim.assignSlots(player);
+  }
+  const tookBumper = sim.agents.some((a) => a.slotId === b0.slotId);
+  assert.ok(tookBumper, 'freed bumper slot is taken by the unit behind it within 1 s');
 });

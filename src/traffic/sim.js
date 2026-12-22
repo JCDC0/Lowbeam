@@ -139,6 +139,18 @@ const RAM_REACH = 1.5;
 /** Close following rule between two chasing police units in `stepChase`. */
 export const POLICE_GAP = 3.0;
 export const POLICE_HEADWAY = 0.25;
+/** Hit-point multipliers for chasing police hitting chasing police or wrecks. */
+export const POLICE_HIT_SCALE = 0.1;
+export const POLICE_KNOCK_SPEED = 12;
+export const WRECK_HIT_SCALE = 0.35;
+/** Arrival braking and lateral fan-out thresholds for chasing units approaching their slot. */
+export const ARRIVE_CLOSING = 8;
+export const ARRIVE_DECEL = 6;
+export const FAN_OUT_RANGE = 60;
+/** Forward look time for chasing units steering around wrecks, seconds. */
+export const WRECK_LOOK_TIME = 3;
+/** Dry-road lateral grip (m/s2) used by `bendSpeed` for chasing police units. */
+export const CHASE_BEND_GRIP = 10.5;
 /** Meters beyond which a unit on the same or linked road aims along the road instead of the chord. */
 const ROAD_AIM_MIN = 20;
 /** Lookahead seconds along the road path in `stepChase`. */
@@ -159,23 +171,26 @@ export const RAM_EVERY_MIN = 4;
 export const RAM_EVERY_MAX = 6;
 /**
  * Swarm slots in the player's heading frame (`along` positive ahead, `across` positive left):
- * two rear bumper, one beside each door, two in front (only units already ahead), then rows
- * behind at 9 m steps, three abreast.
- * @typedef {{ id: number, along: number, across: number, role: 'bumper' | 'door' | 'front' | 'row', front: boolean }} SwarmSlot
+ * two rear bumper, one beside each door, two in front (only units already ahead), two outer row
+ * slots at 9 m behind beside the bumpers (used on wide carriageways), then rows behind from 18 m
+ * at 9 m steps, three abreast.
+ * @typedef {{ id: number, along: number, across: number, role: 'bumper' | 'door' | 'front' | 'row', front: boolean, tier: number, wide?: boolean }} SwarmSlot
  * @type {SwarmSlot[]}
  */
 export const SWARM_SLOTS = [
-  { id: 0, along: -6.8, across: 1.5, role: 'bumper', front: false },
-  { id: 1, along: -6.8, across: -1.5, role: 'bumper', front: false },
-  { id: 2, along: 0, across: 2.8, role: 'door', front: false },
-  { id: 3, along: 0, across: -2.8, role: 'door', front: false },
-  { id: 4, along: 8.0, across: 2.0, role: 'front', front: true },
-  { id: 5, along: 8.0, across: -2.0, role: 'front', front: true },
+  { id: 0, along: -6.8, across: 1.5, role: 'bumper', front: false, tier: 0 },
+  { id: 1, along: -6.8, across: -1.5, role: 'bumper', front: false, tier: 0 },
+  { id: 2, along: 0, across: 2.8, role: 'door', front: false, tier: 1 },
+  { id: 3, along: 0, across: -2.8, role: 'door', front: false, tier: 1 },
+  { id: 4, along: 8.0, across: 2.0, role: 'front', front: true, tier: 0 },
+  { id: 5, along: 8.0, across: -2.0, role: 'front', front: true, tier: 0 },
+  { id: 6, along: -9.0, across: 4.1, role: 'row', front: false, tier: 2, wide: true },
+  { id: 7, along: -9.0, across: -4.1, role: 'row', front: false, tier: 2, wide: true },
 ];
-for (let row = 0; row < 6; row++) {
-  const along = -6.8 - (row + 1) * 9;
+for (let row = 0; row < 5; row++) {
+  const along = -18.0 - row * 9;
   for (const across of [2.9, 0, -2.9]) {
-    SWARM_SLOTS.push({ id: SWARM_SLOTS.length, along, across, role: 'row', front: false });
+    SWARM_SLOTS.push({ id: SWARM_SLOTS.length, along, across, role: 'row', front: false, tier: 3 + row });
   }
 }
 
@@ -254,6 +269,8 @@ export class TrafficSim {
     this.lost = 0;
     this.recycled = 0;
     this.wallDestroyed = 0;
+    this.bendTicks = 0;
+    this.bendSlow = 0;
     this.policeHit = 0;
     this.civilWrecks = 0;
     /** @type {string[]} */
@@ -731,12 +748,16 @@ export class TrafficSim {
   /** What happened to the units and the traffic since the last call, for the police. */
   takeEvents() {
     const out = {
-      lost: this.lost, recycled: this.recycled, wallDestroyed: this.wallDestroyed, policeHit: this.policeHit, civilWrecks: this.civilWrecks,
+      lost: this.lost, recycled: this.recycled, wallDestroyed: this.wallDestroyed,
+      bendTicks: this.bendTicks, bendSlow: this.bendSlow,
+      policeHit: this.policeHit, civilWrecks: this.civilWrecks,
       destroyed: this.destroyed, putAway: this.putAway,
     };
     this.lost = 0;
     this.recycled = 0;
     this.wallDestroyed = 0;
+    this.bendTicks = 0;
+    this.bendSlow = 0;
     this.policeHit = 0;
     this.civilWrecks = 0;
     this.destroyed = [];
@@ -1080,7 +1101,12 @@ export class TrafficSim {
     if (a.pursuit || a.quarry) v0 = this.pursuitSpeed(a, player);
     if (a.chasedBy != null) v0 *= TAIL.flee;
     if (this.time < a.capUntil) v0 = Math.min(v0, a.cap);
-    v0 = Math.min(v0, this.curveSpeed(a));
+    const vCurve = this.curveSpeed(a);
+    if (isUnit(a.kind) && a.pursuit && a.pursuit !== 'search') {
+      this.bendTicks++;
+      if (vCurve < player.speed && v0 >= player.speed) this.bendSlow++;
+    }
+    v0 = Math.min(v0, vCurve);
     const fast = rival || !!a.pursuit;
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
     let acc = idm(a.speed, v0, effAccel, lead.gap, a.speed - lead.v, fast, isCiv ? this.weather : 0);
@@ -1343,6 +1369,8 @@ export class TrafficSim {
 
     /** @param {Agent} a */
     const alongOf = (a) => (a.x - ref.x) * fwdX + (a.z - ref.z) * fwdZ;
+    const roadHw = pAt ? pAt.lane.road.hwAt(pAt.lane.dir > 0 ? pAt.s : pAt.lane.road.path.length - pAt.s) : Infinity;
+    const allowWide = roadHw >= 5.0;
     const slotPos = SWARM_SLOTS.map((s) => this.slotWorld(s, ref, pAt, 1.9));
     /** @param {Agent} u @param {Set<number>} taken */
     const bestSlotFor = (u, taken, maxTier = Infinity) => {
@@ -1354,7 +1382,8 @@ export class TrafficSim {
         if (taken.has(si)) continue;
         const slot = SWARM_SLOTS[si];
         if (slot.front && !uAhead) continue;
-        const tier = slot.front ? 0 : (slot.role === 'bumper' ? 0 : (slot.role === 'door' ? 1 : 2 + Math.floor((slot.id - 6) / 3)));
+        if (slot.wide && !allowWide) continue;
+        const tier = slot.tier;
         if (tier > bestTier || tier > maxTier) continue;
         const d = Math.hypot(u.x - slotPos[si].x, u.z - slotPos[si].z);
         if (tier < bestTier || d < bestD) {
@@ -1366,7 +1395,7 @@ export class TrafficSim {
       return bestSi;
     };
     /** @param {SwarmSlot} slot */
-    const rankOf = (slot) => (slot.front || slot.role === 'bumper') ? 0 : (slot.role === 'door' ? 1 : 2 + Math.floor((slot.id - 6) / 3));
+    const rankOf = (slot) => slot.tier;
 
     /** @type {Set<number>} */
     const used = new Set();
@@ -1375,7 +1404,7 @@ export class TrafficSim {
     for (const a of eligible) {
       if (a.slotId == null) continue;
       const slot = SWARM_SLOTS[a.slotId];
-      if (!slot || used.has(slot.id) || (slot.front && alongOf(a) < -3)) {
+      if (!slot || used.has(slot.id) || (slot.front && alongOf(a) < -3) || (slot.wide && !allowWide)) {
         a.slotId = null;
       } else {
         used.add(slot.id);
@@ -1391,20 +1420,30 @@ export class TrafficSim {
       }
     }
 
+    for (let pass = 0; pass < 4; pass++) {
+      let promoted = false;
+      for (const a of eligible) {
+        if (a.slotId == null || a.id === this.ramUnitId) continue;
+        const curSlot = SWARM_SLOTS[a.slotId];
+        const curRank = rankOf(curSlot);
+        if (curRank > 0) {
+          const upSi = bestSlotFor(a, used, curRank - 1);
+          if (upSi >= 0) {
+            used.delete(curSlot.id);
+            a.slotId = upSi;
+            used.add(upSi);
+            promoted = true;
+          }
+        }
+      }
+      if (!promoted) break;
+    }
+
     for (const a of eligible) {
       if (a.slotId == null || a.id === this.ramUnitId) continue;
       const curSlot = SWARM_SLOTS[a.slotId];
       const curRank = rankOf(curSlot);
       const curD = Math.hypot(a.x - slotPos[curSlot.id].x, a.z - slotPos[curSlot.id].z);
-      if (curRank > 0) {
-        const upSi = bestSlotFor(a, used, curRank - 1);
-        if (upSi >= 0) {
-          used.delete(curSlot.id);
-          a.slotId = upSi;
-          used.add(upSi);
-          continue;
-        }
-      }
       const uAhead = alongOf(a) > 0;
       let bestSi = -1;
       let bestD = curD - SLOT_FREE_SWAP;
@@ -1412,6 +1451,7 @@ export class TrafficSim {
         if (used.has(si)) continue;
         const cand = SWARM_SLOTS[si];
         if (cand.front && !uAhead) continue;
+        if (cand.wide && !allowWide) continue;
         if (rankOf(cand) !== curRank) continue;
         const d = Math.hypot(a.x - slotPos[si].x, a.z - slotPos[si].z);
         if (d < bestD) {
@@ -1480,8 +1520,70 @@ export class TrafficSim {
   }
 
   /**
+   * Projected half-width of `o` perpendicular to unit direction `(tx, tz)`.
+   * @param {Agent} o @param {number} tx @param {number} tz
+   */
+  projectedHalfWidth(o, tx, tz) {
+    if (o.mode === 'parked') return Math.max(o.kind.width, o.kind.length) * 0.5;
+    if (o.mode === 'wreck') {
+      const fx = Math.sin(o.yaw);
+      const fz = Math.cos(o.yaw);
+      const cos = Math.abs(fx * tx + fz * tz);
+      const sin = Math.abs(fx * tz - fz * tx);
+      return (cos * o.kind.width + sin * o.kind.length) * 0.5;
+    }
+    return o.kind.width * 0.5;
+  }
+
+  /**
+   * True when `a` has room to pass a wreck `o` on either side along `road` without hitting the
+   * carriageway edge, a static shape or another stopped obstacle beside it.
+   * @param {Agent} a @param {Agent} o @param {import('../world/roads.js').Road} road
+   * @param {number} unitPs @param {1 | -1} dir @param {number} tx @param {number} tz
+   */
+  wreckBypassSide(a, o, road, unitPs, dir, tx, tz) {
+    const p = road.path;
+    const dx = o.x - a.x;
+    const dz = o.z - a.z;
+    const dAlong = dx * tx + dz * tz;
+    const oPs = p.wrapS(unitPs + dir * Math.max(0, dAlong));
+    const q = p.sample(oPs, this._q);
+    const rTx = q.tx * dir;
+    const rTz = q.tz * dir;
+    const lx = rTz;
+    const lz = -rTx;
+    const halfW = a.kind.width * 0.5;
+    const limit = Math.max(0, road.hwAt(oPs) - halfW - EDGE_MARGIN);
+    const oLat = (o.x - q.x) * lx + (o.z - q.z) * lz;
+    const oHalfW = this.projectedHalfWidth(o, rTx, rTz);
+    const need = halfW + oHalfW + 0.25;
+    const sides = [oLat + need, oLat - need];
+    /** @type {number[]} */
+    const open = [];
+    for (const off of sides) {
+      if (Math.abs(off) > limit) continue;
+      if (this.hitWorld && this.hitWorld(q.x + lx * off, q.z + lz * off, halfW + 0.1, a.y)) continue;
+      let blocked = false;
+      for (const b of this.agents) {
+        if (b === a || b === o || (b.mode !== 'wreck' && b.mode !== 'parked' && !b.barrier)) continue;
+        if (Math.abs(b.y - o.y) > 2.5) continue;
+        const bAlong = (b.x - q.x) * rTx + (b.z - q.z) * rTz;
+        if (Math.abs(bAlong) > 8) continue;
+        const bLat = (b.x - q.x) * lx + (b.z - q.z) * lz;
+        if (Math.abs(off - bLat) < halfW + this.projectedHalfWidth(b, rTx, rTz) + 0.15) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) open.push(off);
+    }
+    return open;
+  }
+
+  /**
    * Picks the nearest lateral offset on `road` to `want` that clears static shapes ahead (toll
-   * booth islands, gore barriers) and slower obstacles or wrecks in the unit's corridor.
+   * booth islands, gore barriers) and slower obstacles or wrecks (looking `WRECK_LOOK_TIME` s
+   * ahead for wrecks and burnt units).
    * @param {Agent} a @param {import('../world/roads.js').Road} road @param {number} unitPs
    * @param {1 | -1} dir @param {number} want @param {number} limit
    */
@@ -1489,6 +1591,7 @@ export class TrafficSim {
     const p = road.path;
     const halfW = a.kind.width / 2;
     const look = clamp(a.speed * 1.8, 35, 90);
+    const wreckLook = Math.max(look, a.speed * WRECK_LOOK_TIME);
     const nearToll = road.widen.length > 0 && road.hwAt(p.wrapS(unitPs + dir * 48)) > road.hw + 0.2;
     const probes = nearToll ? TOLL_PROBES : AVOID_PROBES;
     const probeR = halfW + (nearToll ? 0.35 : 0.15);
@@ -1511,22 +1614,23 @@ export class TrafficSim {
     const tz0 = q0.tz * dir;
     const lx0 = tz0;
     const lz0 = -tx0;
-    /** @type {{ lat: number, d: number, hw: number, urgent: number }[]} */
+    /** @type {{ lat: number, d: number, hw: number, urgent: number, wreck: boolean }[]} */
     const blocks = [];
     for (const o of this.agents) {
       if (o === a || o.mode === 'parked') continue;
-      if (Math.abs(o.x - a.x) > look + 10 || Math.abs(o.z - a.z) > look + 10 || Math.abs(o.y - a.y) > 2.5) continue;
+      const stopped = o.mode === 'wreck' || !!o.barrier;
+      const maxD = stopped ? wreckLook : look;
+      if (Math.abs(o.x - a.x) > maxD + 10 || Math.abs(o.z - a.z) > maxD + 10 || Math.abs(o.y - a.y) > 2.5) continue;
       const dx = o.x - q0.x;
       const dz = o.z - q0.z;
       const dAlong = dx * tx0 + dz * tz0;
-      if (dAlong < 2 || dAlong > look) continue;
-      const stopped = o.mode === 'wreck' || o.barrier;
+      if (dAlong < 2 || dAlong > maxD) continue;
       const oSpeed = stopped ? 0 : Math.max(0, (o.vx ?? 0) * tx0 + (o.vz ?? 0) * tz0);
       const chasingPol = isUnit(o.kind) && !!o.pursuit && o.pursuit !== 'search' && o.mode === 'drive';
       if (!stopped && oSpeed >= a.speed - (chasingPol ? 3 : 2)) continue;
-      const oReach = o.kind.width / 2;
+      const oReach = stopped ? this.projectedHalfWidth(o, tx0, tz0) : o.kind.width / 2;
       const lat = dx * lx0 + dz * lz0;
-      blocks.push({ lat, d: dAlong, hw: halfW + oReach + (chasingPol ? 0.1 : 0.4), urgent: stopped ? 2 : 1 });
+      blocks.push({ lat, d: dAlong, hw: halfW + oReach + (chasingPol ? 0.1 : 0.4), urgent: stopped ? 2 : 1, wreck: o.mode === 'wreck' });
     }
     /** @param {number} off */
     const score = (off) => {
@@ -1561,6 +1665,13 @@ export class TrafficSim {
       if (lane.dir === dir) cands.push(clamp(lane.offset * scale, -candLimit, candLimit));
     }
     for (const off of [0, 1.8, -1.8, 3.2, -3.2, limit, -limit]) cands.push(clamp(off, -limit, limit));
+    for (const b of blocks) {
+      if (!b.wreck) continue;
+      const lCand = b.lat + b.hw + 0.1;
+      const rCand = b.lat - b.hw - 0.1;
+      if (Math.abs(lCand) <= limit) cands.push(lCand);
+      if (Math.abs(rCand) <= limit) cands.push(rCand);
+    }
     cands.sort((p1, p2) => Math.abs(p1 - want) - Math.abs(p2 - want));
     let bestOff = want;
     let bestScore = wantScore;
@@ -1703,7 +1814,8 @@ export class TrafficSim {
         const road = uAt.lane.road;
         const dir = uAt.lane.dir;
         unitPs = dir > 0 ? uAt.s : road.path.length - uAt.s;
-        const look = clamp(a.speed * ROAD_LOOKAHEAD, 8, 45);
+        let look = clamp(a.speed * ROAD_LOOKAHEAD, 8, 45);
+        if (slot && realDist <= FAN_OUT_RANGE) look = Math.min(look, Math.max(10, realDist * 0.6));
         const aimPs = road.path.wrapS(unitPs + dir * look);
         const q = road.path.sample(aimPs, this._q);
         const dirTx = q.tx * dir;
@@ -1718,6 +1830,18 @@ export class TrafficSim {
           const pLeftZ = -qp.tx * dir;
           const pAcross = (est.x - qp.x) * pLeftX + (est.z - qp.z) * pLeftZ;
           across = pAcross + slotAcross;
+        } else if (slot && !sameRoad && uAt.lane.dir === pAt.lane.dir) {
+          const pRoad = pAt.lane.road;
+          const pPs = pAt.lane.dir > 0 ? pAt.s : pRoad.path.length - pAt.s;
+          const qp = pRoad.path.sample(pPs, this._r);
+          const pTx = qp.tx * pAt.lane.dir;
+          const pTz = qp.tz * pAt.lane.dir;
+          if (pTx * dirTx + pTz * dirTz > 0.5) {
+            const pLeftX = pTz;
+            const pLeftZ = -pTx;
+            const pAcross = (est.x - qp.x) * pLeftX + (est.z - qp.z) * pLeftZ;
+            across = pAcross + slotAcross;
+          }
         }
         const hw = road.hwAt(aimPs);
         const limit = Math.max(0, hw - a.kind.width / 2 - EDGE_MARGIN);
@@ -1747,7 +1871,7 @@ export class TrafficSim {
     a.yawRate = dt > 0 ? turn / dt : 0;
     a.yaw += turn;
 
-    const scanDist = Math.max(90, a.speed * 3);
+    const scanDist = Math.max(90, a.speed * WRECK_LOOK_TIME);
     const halfWidth = a.kind.width / 2 + 0.35;
     const sinYaw = Math.sin(a.yaw);
     const cosYaw = Math.cos(a.yaw);
@@ -1773,8 +1897,14 @@ export class TrafficSim {
         }
         continue;
       }
-      const oWidth = o.mode === 'parked' ? Math.max(o.kind.width, o.kind.length) : o.kind.width;
+      const oWidth = o.mode === 'parked'
+        ? Math.max(o.kind.width, o.kind.length)
+        : (o.mode === 'wreck' ? this.projectedHalfWidth(o, sinYaw, cosYaw) * 2 : o.kind.width);
       if (Math.abs(dLat) > halfWidth + oWidth / 2) continue;
+      if (o.mode === 'wreck' && uAt) {
+        const openSides = this.wreckBypassSide(a, o, uAt.lane.road, unitPs, uAt.lane.dir, sinYaw, cosYaw);
+        if (openSides.length > 0) continue;
+      }
       const oLength = o.mode === 'parked' ? Math.max(o.kind.width, o.kind.length) : o.kind.length;
       const gap = dAlong - a.kind.length / 2 - oLength / 2;
       if (gap < nearestObsGap) {
@@ -1788,7 +1918,10 @@ export class TrafficSim {
     const topSpeed = this.closingTop(a, player);
     let v0 = (pathClear && isBehind) ? topSpeed : (a.kind.top ? this.pursuitSpeed(a, player) : a.lane.limit * a.kind.speed[1] * (0.7 + 0.12 * this.heat));
 
-    const vBend = uAt ? this.bendSpeed(uAt.lane.road, unitPs, uAt.lane.dir, a.speed, latGrip) : Infinity;
+    const bendGrip = CHASE_BEND_GRIP * (1 - 0.25 * wet);
+    const vBend = uAt ? this.bendSpeed(uAt.lane.road, unitPs, uAt.lane.dir, a.speed, bendGrip) : Infinity;
+    this.bendTicks++;
+    if (vBend < player.speed && v0 >= player.speed) this.bendSlow++;
     v0 = Math.min(v0, vBend);
 
     const excessTurn = Math.abs(diff) - maxTurn;
@@ -1802,12 +1935,24 @@ export class TrafficSim {
     const pFwdZ = Math.cos(pYaw);
     const unitAlong = (a.x - player.x) * pFwdX + (a.z - player.z) * pFwdZ;
     const aligned = Math.cos(wrapAngle(pYaw - a.yaw)) > 0.3;
+    const alongToSlot = slotAlong - unitAlong;
+    const unitAlongSpeed = a.speed * Math.cos(wrapAngle(pYaw - a.yaw));
+    const slotClosing = unitAlongSpeed - player.speed;
+    let arriving = false;
+    if (slot && aligned && alongToSlot > 0 && slotClosing > ARRIVE_CLOSING) {
+      const startDist = (slotClosing * slotClosing) / (2 * ARRIVE_DECEL);
+      if (alongToSlot <= startDist) {
+        const vArrive = player.speed + Math.sqrt(2 * ARRIVE_DECEL * alongToSlot);
+        v0 = Math.min(v0, vArrive);
+        arriving = true;
+      }
+    }
     if (slot && slot.front && aligned && unitAlong > slotAlong + 12) {
       const waitBlend = clamp((unitAlong - slotAlong - 6) / 24, 0, 1);
       v0 = Math.min(v0, Math.max(0, player.speed * (1 - 0.32 * waitBlend)));
     } else if (ramming) {
       v0 = Math.min(topSpeed, Math.max(v0, player.speed + 6));
-    } else if (slot && aligned && realDist <= 40 && player.speed > 2) {
+    } else if (!arriving && slot && aligned && realDist <= 40 && player.speed > 2) {
       const alongErr = slotAlong - unitAlong;
       const matchDelta = clamp(alongErr * 0.8, -8, 12);
       v0 = Math.min(v0, Math.max(0, player.speed + matchDelta));
@@ -1826,6 +1971,10 @@ export class TrafficSim {
     }
 
     let acc = idm(a.speed, v0, a.kind.accel * 1.6, Infinity, 0, true);
+    if (arriving) {
+      const aNeed = (slotClosing * slotClosing) / (2 * Math.max(0.5, alongToSlot));
+      acc = Math.min(acc, -Math.min(ARRIVE_DECEL, aNeed));
+    }
     if (a.speed > vBend) acc = Math.min(acc, -clamp((a.speed - vBend) * 3, 1.5, 9.0));
 
     const targetBuffer = 3.5;
@@ -1849,20 +1998,30 @@ export class TrafficSim {
 
     if (nearestPolGap < Infinity) {
       const closing = a.speed - nearestPolSpeed;
-      const wanted = POLICE_GAP + Math.max(0, a.speed * POLICE_HEADWAY) + (closing > 0 ? (closing * closing) / 14 : 0);
-      const polAcc = a.kind.accel * 1.6 * (1 - Math.pow(a.speed / Math.max(v0, 0.1), 4) - (wanted / Math.max(nearestPolGap, 0.2)) ** 2);
-      acc = Math.min(acc, polAcc);
-      if (nearestPolGap <= POLICE_GAP) acc = Math.min(acc, -9.0);
+      const wanted = POLICE_GAP + Math.max(0, a.speed * POLICE_HEADWAY);
+      if (nearestPolGap <= POLICE_GAP) {
+        acc = Math.min(acc, -9.0);
+      } else {
+        const stopRoom = Math.max(0.5, nearestPolGap - POLICE_GAP);
+        const aStop = closing > 0 ? (closing * closing) / (2 * stopRoom) : 0;
+        if (nearestPolGap < wanted) {
+          const deficit = wanted - nearestPolGap;
+          acc = Math.min(acc, -Math.min(9.0, Math.max(deficit * 1.2, aStop)));
+        } else if (closing > 0 && aStop > 1.0) {
+          const brakeToWanted = (closing * closing) / (2 * Math.max(0.5, nearestPolGap - wanted));
+          if (brakeToWanted > 1.5) acc = Math.min(acc, -Math.min(9.0, brakeToWanted));
+        }
+      }
     }
 
-    if (excessTurn > 0 && a.speed > 8 / Math.max(0.1, Math.abs(diff) / 0.8)) {
+    if (!onRoadAim && excessTurn > 0 && a.speed > 8 / Math.max(0.1, Math.abs(diff) / 0.8)) {
       const vCorner = 8 / Math.max(0.1, Math.abs(diff) / 0.8);
       const neededBrake = (a.speed - vCorner) * 3;
       acc = Math.min(acc, -clamp(neededBrake, 1.5, 8.0));
     }
 
     const toward = (sinYaw * (player.x - a.x) + cosYaw * (player.z - a.z)) / Math.max(realDist, 1e-3);
-    if (toward > 0.85 && !ramming && (!slot || slot.role === 'bumper' || slot.role === 'row')) {
+    if (toward > 0.85 && !ramming && !slot) {
       const pAlong = (player.vx ?? 0) * sinYaw + (player.vz ?? 0) * cosYaw;
       const gap = realDist - a.kind.length / 2 - PLAYER_HALF + (this.heat >= 2 ? RAM_REACH : 0);
       acc = Math.min(acc, idm(a.speed, v0, a.kind.accel * 1.6, Math.max(0.2, gap), a.speed - pAlong, true));
@@ -1891,10 +2050,11 @@ export class TrafficSim {
   closingTop(a, player) {
     const baseTop = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a));
     if (this.heat >= 3 && a.pursuit && a.pursuit !== 'search') {
+      const dist = Math.hypot(player.x - a.x, player.z - a.z);
       const behind = player.yaw !== undefined
         ? (player.x - a.x) * Math.sin(player.yaw) + (player.z - a.z) * Math.cos(player.yaw)
-        : Math.hypot(player.x - a.x, player.z - a.z);
-      const top = closingSpeed(baseTop, this.heat, player.speed, behind);
+        : dist;
+      const top = closingSpeed(baseTop, this.heat, player.speed, behind, dist);
       a.catchup = top > baseTop + 1e-6;
       return top;
     }
@@ -2127,7 +2287,8 @@ export class TrafficSim {
     const grip = (isUnit(a.kind) || rival) ? baseGrip * wetFactor : baseGrip;
     if (isUnit(a.kind) && a.pursuit && lane.road?.path) {
       const ps = lane.dir > 0 ? a.s : lane.road.path.length - a.s;
-      return this.bendSpeed(lane.road, ps, lane.dir, a.speed, 8 * wetFactor);
+      const gripForBend = a.pursuit === 'search' ? 8 * wetFactor : CHASE_BEND_GRIP * wetFactor;
+      return this.bendSpeed(lane.road, ps, lane.dir, a.speed, gripForBend);
     }
     const q0 = this.net.sample(lane, a.s, this._q);
     const t0x = q0.tx;
@@ -2739,8 +2900,9 @@ export class TrafficSim {
    * are gone; short of that, in a pursuit it is only shoved and drives on free from where it was
    * pushed to, and a parked one stays put.
    * @param {Agent} a @param {number} hit closing speed, m/s @param {number} other mass of what hit it
+   * @param {{ scale?: number, noKnock?: boolean }} [opts]
    */
-  knock(a, hit, other) {
+  knock(a, hit, other, opts = undefined) {
     if (a.mode === 'wreck') return;
     if (hit < 3) return;
     if (a.mode === 'parked' && hit <= 6) return;
@@ -2755,7 +2917,8 @@ export class TrafficSim {
       return;
     }
     const unit = isUnit(a.kind);
-    if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass)) : hit > CIVIL_WRECK_HIT) {
+    const scale = opts?.scale ?? 1;
+    if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass) * scale) : hit > CIVIL_WRECK_HIT) {
       if (unit) {
         this.destroy(a);
         return;
@@ -2779,6 +2942,7 @@ export class TrafficSim {
       if (a.mode === 'drive') a.free = true;
       return;
     }
+    if (opts?.noKnock) return;
     if (a.mode !== 'knocked') a.knockAge = 0;
     a.mode = 'knocked';
     a.ex = a.ez = 0;
@@ -2944,8 +3108,13 @@ export class TrafficSim {
             this.applyBody(a, A);
             this.applyBody(o, B);
             if (hit >= 3 && it === 0) {
-              this.knock(a, hit, o.kind.mass);
-              this.knock(o, hit, a.kind.mass);
+              const aChasing = isUnit(a.kind) && !!a.pursuit && a.pursuit !== 'search' && a.mode !== 'wreck';
+              const oChasing = isUnit(o.kind) && !!o.pursuit && o.pursuit !== 'search' && o.mode !== 'wreck';
+              const bothChasing = aChasing && oChasing;
+              const aScale = bothChasing ? POLICE_HIT_SCALE : (isUnit(a.kind) && o.mode === 'wreck' ? WRECK_HIT_SCALE : 1);
+              const oScale = bothChasing ? POLICE_HIT_SCALE : (isUnit(o.kind) && a.mode === 'wreck' ? WRECK_HIT_SCALE : 1);
+              this.knock(a, hit, o.kind.mass, { scale: aScale, noKnock: bothChasing && hit < POLICE_KNOCK_SPEED });
+              this.knock(o, hit, a.kind.mass, { scale: oScale, noKnock: bothChasing && hit < POLICE_KNOCK_SPEED });
             }
           }
         }
