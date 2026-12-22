@@ -1,14 +1,16 @@
 // Numbers for the map layout: every road's length, height range, steepest grade and how far
 // the terrain had to be cut or filled to carry it, plus the places roads cross.
-//   node tools/mapcheck.mjs [roadId ...]
-import { ROADS, STATIONS, TOLLS, WORLD_HALF } from '../src/world/layout.js';
-import { RoadNetwork } from '../src/world/roads.js';
-import { baseHeight } from '../src/world/heightfield.js';
+//   node tools/mapcheck.mjs [--map=kuroshio] [roadId ...]
+const kuroshio = process.argv.includes('--map=kuroshio');
+if (kuroshio) await import('./kuroshio-hook.mjs');
+const { ROADS, STATIONS, TOLLS, WORLD_HALF } = await import('../src/world/layout.js');
+const { RoadNetwork } = await import('../src/world/roads.js');
+const { baseHeight } = await import('../src/world/heightfield.js');
 
 const t0 = performance.now();
 const net = new RoadNetwork(ROADS);
 console.log(`${ROADS.length} roads, network built in ${(performance.now() - t0).toFixed(0)} ms, world ${WORLD_HALF * 2} m`);
-const only = process.argv.slice(2);
+const only = process.argv.slice(2).filter((a) => !a.startsWith('--map='));
 
 let total = 0;
 for (const r of net.roads) {
@@ -99,14 +101,16 @@ for (const r of net.roads) {
     }
   }
 }
-for (const [aId, sA, bId, sB] of [
-  ['r18', 0, 'k-ns9', 0],
-  ['west', net.byId.get('west').path.length, 'k-ew3', 0],
-  ['east', 0, 'k-ew3', net.byId.get('k-ew3').path.length],
-  ['harbor', 0, 'k-ns9', net.byId.get('k-ns9').path.length],
-]) {
-  const a = net.byId.get(aId), b = net.byId.get(bId);
-  const lip = Math.abs(a.heightAt(sA) - b.heightAt(sB));
-  maxLip = Math.max(maxLip, lip);
+if (!kuroshio) {
+  for (const [aId, sA, bId, sB] of [
+    ['r18', 0, 'k-ns9', 0],
+    ['west', net.byId.get('west').path.length, 'k-ew3', 0],
+    ['east', 0, 'k-ew3', net.byId.get('k-ew3').path.length],
+    ['harbor', 0, 'k-ns9', net.byId.get('k-ns9').path.length],
+  ]) {
+    const a = net.byId.get(aId), b = net.byId.get(bId);
+    const lip = Math.abs(a.heightAt(sA) - b.heightAt(sB));
+    maxLip = Math.max(maxLip, lip);
+  }
 }
 console.log(`joins: max lip ${(maxLip * 100).toFixed(1)} cm, max grade break ${(maxGrade * 100).toFixed(1)}%`);
