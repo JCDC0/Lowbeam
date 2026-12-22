@@ -186,7 +186,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html` | Dev viewers |
 | `tools/sim.mjs`, `mapcheck.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, renders, the music track list |
 
-## Current state (0.12.56)
+## Current state (0.12.57)
 
 561 tests pass; the type check is clean. By area:
 
@@ -476,7 +476,8 @@ Gothic One for banners, M PLUS 1p for Japanese.
 - The map is thin outside the city: 10 police stations, 5 hideouts, 5 garages, 4 gas stations; the plan
   to fill it is `tasks/C6-fill-the-map.md`.
 - RWD cars spin on gravel at full throttle and full lock (intended; judge with hands on the keys).
-- Nothing has been checked at real frame rates on a gaming desktop yet.
+- Frame times are known from one desktop only (an RTX 4060, 2026-12-23, downtown at night: 7.5 ms at 1080
+  lines, 6.1 ms at 360).
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`
   section 12), done by hand once, not on every commit: no workflows until then.
 - Town streets are capped at 10 % over 10 m (W-01, 0.12.53: the worst is 9.80 %); the Route 18

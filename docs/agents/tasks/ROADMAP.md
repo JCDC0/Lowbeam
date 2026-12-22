@@ -6,6 +6,15 @@ first, then the features already planned, then the new main objectives (races, a
 upgrades), then shipping. Each line points to the brief that holds the detail; the brief wins where
 they differ. `ARCHITECTURE.md` says what is true now, `BUGS.md` is the live bug list.
 
+## The overhaul (Jc, 2026-12-23; this comes first)
+
+| Phase | What |
+|---|---|
+| 1 | Hectic chases and a sharp picture: native resolution, police on the player within seconds, helicopters that drop police cars, the new map in rough form (the P1 briefs) |
+| 2 | Weapons in the line of Need for Speed Rivals, gadgets and not guns: two slots from EMP, shockwave and stun mine, nitrous as the turbo, charged by near misses, drafting and takedowns (B6); police with their own at higher heat; the bounty at risk until it is banked at a hideout |
+| 3 | The new map finished in place of Kurogane island: ocean, places, buildings and traffic (the old one stays in git) |
+| 4 | Art: the player's five cars, more building fronts, rooftops, shrines and shopping streets, street trees, hedges, grass and bamboo |
+
 ## Where things stand (2026-10-14)
 
 - Last commits: 0.10.38 to 0.10.44 (Claude): outside CC0 models for twenty of the twenty-two traffic

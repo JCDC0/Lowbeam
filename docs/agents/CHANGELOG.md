@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.57 (2026-12-23)
+
+The briefs for phase 1 of the overhaul.
+
+- `docs/agents/tasks/P1-1-resolution.md` to `P1-5-new-map-greybox.md`: native resolution, police pressure, the
+  helicopter drop, its cargo helicopter model and the new map's rough version, with what was measured
+  on 0.12.56.
+- `docs/agents/tasks/README.md` and `ROADMAP.md`: the phases, the lanes and their order.
+- `package.json`, `package-lock.json`: version 0.12.57.
+
 ## 0.12.56 (2026-11-14)
 
 The guides now describe MachineRoom lanes and Reviews.

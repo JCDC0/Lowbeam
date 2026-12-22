@@ -16,6 +16,23 @@ behaviour changes, all in its branch.
 The old seat and folder tables (CCC, agy, Hermes and OpenCode, fixed version ranges and fixed
 worktree folders) are history and are removed.
 
+## The overhaul, phase 1 (2026-12-23)
+
+Jc's new direction comes before the bug board and the older briefs: hectic chases in the line of Need for
+Speed Rivals, weapons, a new map, better cars, buildings and foliage, the PS1 look and Japan kept. The
+phases are in [ROADMAP.md](ROADMAP.md). Phase 1 is five briefs on three lanes:
+
+| Lane | First | Then |
+|---|---|---|
+| AGY 1 (Gemini Helium High) | [P1-2](P1-2-police-pressure.md), 0.13.1: police on you within seconds | [P1-3](P1-3-heli-drop.md), 0.13.3: helicopters that drop police cars |
+| AGY 2 (Gemini Helium High) | [P1-1](P1-1-resolution.md), 0.13.0: native resolution, the PS1 look kept | [P1-5](P1-5-new-map-greybox.md), 0.13.4: the new map, rough version |
+| Model maker (Claude Opus 5.6 High) | [P1-4](P1-4-cargo-heli-model.md), 0.13.2: the cargo helicopter | stops; the player's cars are phase 4 |
+
+- Claude (Opus 5.6 High) keeps these briefs, reviews each branch and plays it before it goes to Jc.
+- The lanes share no source file. If yours needs one another brief names, stop and report.
+- Every task changes `package.json`, `package-lock.json`, `CHANGELOG.md` and the guide's current state. When
+  `main` has moved, keep both changelog entries in version order and the higher version number.
+
 ## Open tasks
 
 | Brief | Owner | Status | What |
