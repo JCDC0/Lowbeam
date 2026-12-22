@@ -1,16 +1,18 @@
 import '../tools/kuroshio-hook.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL } = await import('../src/world/layout.js');
+const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL, LANDMARK_MODELS } = await import('../src/world/layout.js');
 const { inland } = await import('../src/world/island.js');
-const { RoadNetwork } = await import('../src/world/roads.js');
+const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
 const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { placeHighway } = await import('../src/world/highway.js');
 const { EnvMap } = await import('../src/audio/env.js');
 const { auditSeams, byKind } = await import('../tools/seamaudit.mjs');
+const { auditProps } = await import('../tools/propaudit.mjs');
 
 const t0 = performance.now();
 const g = new Ground();
@@ -313,4 +315,49 @@ test('seam audit has no step faults and matches design count', () => {
   console.log(`kuroshio seams: ${seams.length}`, kinds);
   assert.equal(kinds.step || 0, 0, 'unexpected step seam faults');
   assert.ok(seams.length <= 70, `expected around 63 seam faults, got ${seams.length}`);
+});
+
+test('every landmark is placed, its trees cleared and its colliders off every lane', () => {
+  const models = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [
+    model, JSON.parse(readFileSync(new URL(`../assets/models/${model}.json`, import.meta.url), 'utf8')),
+  ]));
+  const bare = scatterWorld(g);
+  const full = scatterWorld(g, { models });
+  assert.equal(full.landmarks.length, LANDMARK_MODELS.length);
+  assert.ok(full.boxes.length > bare.boxes.length + 20, 'the landmarks bring their colliders');
+  assert.ok(full.lights.length > bare.lights.length + 10, 'the landmarks bring their lights');
+  for (const l of full.landmarks) {
+    assert.ok(Number.isFinite(l.y) && Number.isFinite(l.yaw), `${l.model} has a height and a heading`);
+    for (const t of full.trees) assert.ok(Math.hypot(t.x - l.x, t.z - l.z) > l.clear, `a tree stands in ${l.model}`);
+  }
+  assert.deepEqual(auditProps(g, net, full).map((f) => `${f.kind} ${f.shape} in ${f.where} at ${f.x.toFixed(1)}, ${f.z.toFixed(1)}`), []);
+});
+
+test('a slip road and the deck it leaves have no wall between them, and keep their outer walls', () => {
+  const w = scatterWorld(g);
+  const deck = (id) => w.bridges.find((b) => b.road.id === id && b.open.flat().some(Boolean));
+  for (const id of ['ic-city-fx', 'ic-city-fn', 'ic-city-rx', 'ic-city-rn']) {
+    const b = deck(id);
+    assert.ok(b, `${id} opens to its carriageway`);
+    assert.ok(b.open[1].some(Boolean) && b.open[1].some((o) => !o), `${id} has its inner wall only past the nose`);
+    assert.ok(!b.open[0].some(Boolean), `${id} keeps its outer wall`);
+  }
+  for (const id of ['c1-f', 'c1-r']) assert.ok(deck(id).open[0].some((o) => !o), `${id} keeps its wall away from the ramps`);
+});
+
+test('the bridge towers and the road torii leave the road clear', () => {
+  const box = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
+  /** Lowest point over the road's middle `half` meters, above `floor`. */
+  const inside = (m, half, y0, y1) => {
+    const p = m.position;
+    let n = 0;
+    for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i]) < half && p[i + 1] > y0 && p[i + 1] < y1) n++;
+    return n;
+  };
+  const ohashi = byId('ohashi');
+  for (const l of LANDMARK_MODELS.filter((d) => d.model === 'kuro_bridge_tower')) {
+    const deck = ohashi.heightAt(ohashi.path.nearest(l.x, l.z).s) - WATER_LEVEL;
+    assert.equal(inside(box(l.model), ohashi.hw + SKIRT + 1, deck - 1.25, deck + 6.5), 0, `the tower stands in the deck at ${deck.toFixed(1)} m`);
+  }
+  assert.equal(inside(box('kuro_torii_road'), byId('tani').hw + 1, -0.1, 6), 0, 'the torii clears 6 m');
 });

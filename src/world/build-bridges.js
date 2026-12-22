@@ -7,7 +7,8 @@
  *
  * A dual carriageway on a viaduct (a road with a `median`, Route 1) is one deck: the forward
  * carriageway's slab runs on under the median to the far edge of the reverse one, the median is
- * decked over, and neither carriageway has a parapet or a slab face on its median side.
+ * decked over, and neither carriageway has a parapet or a slab face on its median side. Where a slip
+ * road runs along a deck there is no parapet between the two (`Bridge.open`, from the scatter).
  */
 
 import * as THREE from 'three';
@@ -42,8 +43,8 @@ export function buildBridges(bridges, ground, grid) {
   for (const br of bridges) {
     const road = br.road;
     const p = road.path;
-    const hw = road.hw;
-    const edge = hw + SKIRT;
+    // hwAt, not hw: a slip road's deck tapers in from nothing beside its carriageway.
+    const width = (i) => road.hwAt(i * p.step);
     const lift = 0.012 * road.priority;
     const top = (i) => road.h[i] + lift;
     const at = (i, d, y) => [p.x[i] + p.tz[i] * d, y, p.z[i] - p.tx[i] * d];
@@ -55,29 +56,31 @@ export function buildBridges(bridges, ground, grid) {
       const uB = (j * p.step) / 4;
       const median = road.def.median || 0;
       const twin = median && road.def.id.endsWith('-f');
-      const far = -(hw + median + hw + SKIRT);
+      const far = (k) => -(width(k) + median + width(k) + SKIRT);
       for (const side of [1, -1]) {
         if (side < 0 && median) {
           if (!twin) continue;
-          const lowI = Math.max(groundAt(i, far) - 0.15, top(i) - SINK - SLAB);
-          const lowJ = Math.max(groundAt(j, far) - 0.15, top(j) - SINK - SLAB);
-          b.quad('c', at(j, far, lowJ), at(i, far, lowI), at(i, far, top(i) - SINK), at(j, far, top(j) - SINK), [uA, 0, uB, 1]);
-          b.quad('c', at(i, -hw, top(i) - 0.02), at(j, -hw, top(j) - 0.02), at(j, -hw - median, top(j) - 0.02), at(i, -hw - median, top(i) - 0.02), [uA, 0, uB, 0.8]);
+          const lowI = Math.max(groundAt(i, far(i)) - 0.15, top(i) - SINK - SLAB);
+          const lowJ = Math.max(groundAt(j, far(j)) - 0.15, top(j) - SINK - SLAB);
+          b.quad('c', at(j, far(j), lowJ), at(i, far(i), lowI), at(i, far(i), top(i) - SINK), at(j, far(j), top(j) - SINK), [uA, 0, uB, 1]);
+          b.quad('c', at(i, -width(i), top(i) - 0.02), at(j, -width(j), top(j) - 0.02), at(j, -width(j) - median, top(j) - 0.02), at(i, -width(i) - median, top(i) - 0.02), [uA, 0, uB, 0.8]);
           continue;
         }
-        const dEdge = side * edge;
-        const lowI = Math.max(groundAt(i, dEdge) - 0.15, top(i) - SINK - SLAB);
-        const lowJ = Math.max(groundAt(j, dEdge) - 0.15, top(j) - SINK - SLAB);
-        b.quad('c', at(i, dEdge, lowI), at(j, dEdge, lowJ), at(j, dEdge, top(j) - SINK), at(i, dEdge, top(i) - SINK), [uA, 0, uB, 1]);
-        const dOut = side * (hw + 0.05);
-        const dIn = side * (hw + 0.05 - PARAPET_THICK);
-        b.quad('c', at(i, dOut, top(i)), at(j, dOut, top(j)), at(j, dOut, top(j) + PARAPET_HEIGHT), at(i, dOut, top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
-        b.quad('c', at(i, dIn, top(i)), at(j, dIn, top(j)), at(j, dIn, top(j) + PARAPET_HEIGHT), at(i, dIn, top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
-        b.quad('c', at(i, dIn, top(i) + PARAPET_HEIGHT), at(j, dIn, top(j) + PARAPET_HEIGHT), at(j, dOut, top(j) + PARAPET_HEIGHT), at(i, dOut, top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.2]);
+        const dEdge = (k) => side * (width(k) + SKIRT);
+        const lowI = Math.max(groundAt(i, dEdge(i)) - 0.15, top(i) - SINK - SLAB);
+        const lowJ = Math.max(groundAt(j, dEdge(j)) - 0.15, top(j) - SINK - SLAB);
+        b.quad('c', at(i, dEdge(i), lowI), at(j, dEdge(j), lowJ), at(j, dEdge(j), top(j) - SINK), at(i, dEdge(i), top(i) - SINK), [uA, 0, uB, 1]);
+        if (br.open[side > 0 ? 0 : 1][i - br.i0]) continue;
+        const dOut = (k) => side * (width(k) + 0.05);
+        const dIn = (k) => side * (width(k) + 0.05 - PARAPET_THICK);
+        b.quad('c', at(i, dOut(i), top(i)), at(j, dOut(j), top(j)), at(j, dOut(j), top(j) + PARAPET_HEIGHT), at(i, dOut(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
+        b.quad('c', at(i, dIn(i), top(i)), at(j, dIn(j), top(j)), at(j, dIn(j), top(j) + PARAPET_HEIGHT), at(i, dIn(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
+        b.quad('c', at(i, dIn(i), top(i) + PARAPET_HEIGHT), at(j, dIn(j), top(j) + PARAPET_HEIGHT), at(j, dOut(j), top(j) + PARAPET_HEIGHT), at(i, dOut(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.2]);
       }
       if (elevated && (!median || twin)) {
-        const d0 = twin ? far : -edge;
-        b.quad('u', at(i, d0, top(i) - SINK - SLAB), at(j, d0, top(j) - SINK - SLAB), at(j, edge, top(j) - SINK - SLAB), at(i, edge, top(i) - SINK - SLAB), [uA, 0, uB, 1]);
+        const d0 = (k) => (twin ? far(k) : -(width(k) + SKIRT));
+        const d1 = (k) => width(k) + SKIRT;
+        b.quad('u', at(i, d0(i), top(i) - SINK - SLAB), at(j, d0(j), top(j) - SINK - SLAB), at(j, d1(j), top(j) - SINK - SLAB), at(i, d1(i), top(i) - SINK - SLAB), [uA, 0, uB, 1]);
       }
     }
     for (const pier of br.piers) {
@@ -96,7 +99,7 @@ export function buildBridges(bridges, ground, grid) {
       }
       b.cylinder('c', pier.x, pier.bottom + height / 2 - 0.2, pier.z, 0.75, height + 0.4, 8, 'y', { caps: false });
       b.push(pier.x, 0, pier.z, pier.yaw);
-      b.box('c', 0, pier.top - SLAB - SINK - 0.3, 0, hw * 1.35, 0.6, 1.5);
+      b.box('c', 0, pier.top - SLAB - SINK - 0.3, 0, road.hw * 1.35, 0.6, 1.5);
       b.pop();
     }
   }

@@ -65,6 +65,11 @@ export function placeHighway(ground, boxes, circles, lights) {
     return false;
   };
 
+  // A road's last segment runs up to half its length past the road's end: at a T junction that is into
+  // the road it meets, so there it is left out.
+  const intoCross = (road, s, x, z, y, tx, tz) => !road.path.closed && s + SEGMENT > road.path.length
+    && ground.roads.carriageway(x + (tx * SEGMENT) / 2, z + (tz * SEGMENT) / 2, 0.3, y, road, 2);
+
   /** @type {Plaza[]} */
   const plazas = TOLLS.map((toll) => {
     const roadId = toll.road ? `${toll.road}-f` : 'c1-f';
@@ -127,7 +132,7 @@ export function placeHighway(ground, boxes, circles, lights) {
       const half = median + fwd.hwAt(mid);
       const mx = q.x - q.tz * half;
       const mz = q.z + q.tx * half;
-      if (!inPlaza(mx, mz, PLAZA.reach)) {
+      if (!inPlaza(mx, mz, PLAZA.reach) && !intoCross(fwd, s, mx, mz, y, q.tx, q.tz)) {
         barrier.push({ x: mx, z: mz, y, yaw, len: SEGMENT, chunk });
         boxes.push({ x: mx, z: mz, hx: BARRIER.halfBase, hz: SEGMENT / 2, yaw, y0: y - 0.4, y1: y + BARRIER.height });
       }
@@ -139,7 +144,7 @@ export function placeHighway(ground, boxes, circles, lights) {
       const rz = q.z + lz * edge;
       // On a viaduct the deck's parapet takes the rail's place.
       const onDeck = fwd.lifted && fwd.liftAt(mid) > 1.2;
-      railSegment(rails, boxes, ground, hit, rx, rz, y, yaw, chunk, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid));
+      railSegment(rails, boxes, ground, hit, rx, rz, y, yaw, chunk, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz));
       const rp = rev.path.nearest(mx - q.tz * (median + rev.hw), mz + q.tx * (median + rev.hw));
       rev.path.sample(rp.s, q);
       const rEdge = rev.hwAt(rp.s) + RAIL.offset;

@@ -443,6 +443,9 @@ function crossable(def) {
 const inLoop = polygonMask(pathPolygon(loopCenter));
 const inSoto = polygonMask(pathPolygon(new Path(SOTOKAN_POINTS, { closed: true, step: 4 })));
 const inNaikan = (x, z, m) => ((x - NAIKAN.x) / (NAIKAN.rx + m)) ** 2 + ((z - NAIKAN.z) / (NAIKAN.rz + m)) ** 2 < 1;
+/** Landmark models that stand on no lot (`landmarks.js`): this island has none. @type {import('./landmarks.js').LandmarkDef[]} */
+export const LANDMARK_MODELS = [];
+
 /**
  * Landmark lots, modeled in Blender (tools/blender/, assets/models/): the police headquarters on
  * Hanazaki Cape, the tuning garages, the old warehouses where a car can hide. Each is a flat paved

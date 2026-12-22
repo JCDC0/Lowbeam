@@ -7,12 +7,14 @@
  * of those bands at a height where the game's collision would meet a car on it (`sameLevel` in
  * `collision.js`). The 0.10.36 lesson: never ask only the nearest road, and never ignore the height.
  *
- * `node tools/propaudit.mjs` prints the count by kind and the worst cases; `auditProps` is pure and
+ * `node tools/propaudit.mjs [n] [--map=kuroshio]` prints the count by kind and the worst cases; `auditProps` is pure and
  * the test in `tests/island/propaudit.test.mjs` runs it on the shared island.
  */
 
-import { buildTurn } from '../src/traffic/net.js';
-import { placeSignals, signalCircles } from '../src/world/signals.js';
+// The map must be chosen before any world module loads, or the two maps mix.
+if (process.argv.includes('--map=kuroshio')) await import('./kuroshio-hook.mjs');
+const { buildTurn } = await import('../src/traffic/net.js');
+const { placeSignals, signalCircles } = await import('../src/world/signals.js');
 
 /** The same give as `sameLevel` in `collision.js`: a car meets a shape from 1.2 m below it to 0.3 m above. */
 const BELOW = 1.2;
@@ -155,6 +157,7 @@ function namer(w, signals) {
   for (const r of w.highway.rails) put('rail', r.x, r.z);
   for (const g of w.highway.gantries) put('gantry', g.x, g.z);
   for (const s of signals) put('signal pole', s.px, s.pz);
+  for (const l of w.landmarks || []) put(l.model, l.x, l.z);
   for (const b of w.bridges) for (const p of b.piers) for (const l of p.legs || []) put('portal leg', l.x, l.z);
   return (/** @type {number} */ x, /** @type {number} */ z) => {
     for (const p of w.highway.plazas) if (Math.hypot(p.toll.x - x, p.toll.z - z) < 40) return 'toll plaza';
@@ -232,19 +235,23 @@ export function byKind(list) {
 }
 
 if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href) {
+  const args = process.argv.slice(2);
+  const { readFileSync } = await import('node:fs');
+  const { LANDMARK_MODELS } = await import('../src/world/layout.js');
   const { Ground } = await import('../src/world/ground.js');
   const { TrafficNet } = await import('../src/traffic/net.js');
   const { scatterWorld } = await import('../src/world/scatter.js');
   const t0 = performance.now();
   const g = new Ground();
   const net = new TrafficNet(g.roads);
-  const w = scatterWorld(g);
+  const models = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [model, JSON.parse(readFileSync(new URL(`../assets/models/${model}.json`, import.meta.url), 'utf8'))]));
+  const w = scatterWorld(g, { models });
   const t1 = performance.now();
   const list = auditProps(g, net, w);
   const t2 = performance.now();
   console.log(`island ${((t1 - t0) / 1000).toFixed(1)} s, audit ${((t2 - t1) / 1000).toFixed(1)} s; ${w.circles.length} circles, ${w.boxes.length} boxes`);
   console.log(`${list.length} shapes where cars drive`, byKind(list));
-  const limit = Number(process.argv[2]) || 40;
+  const limit = Number(args.find((a) => !a.startsWith('--'))) || 40;
   for (const f of list.slice(0, limit)) {
     console.log(`${f.kind.padEnd(18)} (${f.x.toFixed(1)}, ${f.y.toFixed(1)}, ${f.z.toFixed(1)}) ${f.depth.toFixed(2)} m into ${f.where}; ${f.shape}`);
   }

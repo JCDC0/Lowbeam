@@ -1,0 +1,35 @@
+/**
+ * Where Kuroshio Coast's landmark models stand (`tools/blender/kuroshio_landmarks.py` makes them): the
+ * places of `LANDMARKS` in `design.mjs`, with a model and a heading for each. Pure data;
+ * `src/world/landmarks.js` finds the heights.
+ */
+
+import { LANDMARKS } from './design.mjs';
+
+/** @param {string} id @returns {[number, number]} */
+const at = (id) => /** @type {[number, number]} */ (/** @type {{ at: number[] }} */ (LANDMARKS.find((l) => l.id === id)).at);
+
+const [lightX, lightZ] = at('lighthouse');
+const [rockX, rockZ] = at('torii-rock');
+const [westX, westZ] = at('bridge-tower-w');
+const [eastX, eastZ] = at('bridge-tower-e');
+
+/** @type {import('../landmarks.js').LandmarkDef[]} */
+export const LANDMARK_MODELS = [
+  // Its gate faces the end of the cape road, 40 m west.
+  { model: 'kuro_lighthouse', x: lightX, z: lightZ, yaw: -1.35, y: 'ground', clear: 24 },
+  { model: 'kuro_bridge_tower', x: westX, z: westZ, yaw: 'road', road: 'ohashi', y: 'water', clear: 14 },
+  { model: 'kuro_bridge_tower', x: eastX, z: eastZ, yaw: 'road', road: 'ohashi', y: 'water', clear: 14 },
+  // Square to the line from HAMA beach and the expressway.
+  { model: 'kuro_torii_sea', x: rockX, z: rockZ, yaw: -2.72, y: 'ground', clear: 60 },
+  { model: 'kuro_torii_road', x: 430, z: -775, yaw: 'road', road: 'tani', y: 'road', clear: 12 },
+  // Three cranes along the pier's seaward edge, the stacks on the flat behind them.
+  ...[-3000, -2930, -2860].map((x) => ({ model: 'kuro_crane', x, z: 3442, yaw: 0, y: /** @type {const} */ ('ground'), clear: 40 })),
+  ...[-3000, -2976, -2952, -2928, -2904].flatMap((x, i) => [3285, 3312].map((z, k) => ({
+    model: 'kuro_containers', x, z, yaw: (i + k) % 2 ? Math.PI : 0, y: /** @type {const} */ ('ground'), clear: 20,
+  }))),
+  // Moored off the beach at GYOKO, bows along the shore.
+  { model: 'kuro_squid_boat', x: 2492, z: -1152, yaw: 0.12, y: 'water', clear: 12 },
+  { model: 'kuro_squid_boat', x: 2498, z: -1106, yaw: -0.06, y: 'water', clear: 12 },
+  { model: 'kuro_squid_boat', x: 2489, z: -1060, yaw: 3.0, y: 'water', clear: 12 },
+];

@@ -1,0 +1,44 @@
+/**
+ * Landmark models that stand on no lot: a map lists them as `LANDMARK_MODELS` in its layout (the old
+ * island lists none) and this finds the height and heading of each. Pure.
+ */
+
+import { WATER_LEVEL } from './layout.js';
+
+/**
+ * @typedef {{ model: string, x: number, z: number, yaw: number | 'road', y: 'ground' | 'water' | 'road', road?: string, clear: number }} LandmarkDef
+ *   `yaw` turns the model's +z front, or 'road' lays its z along `road`, whose middle it then stands on;
+ *   `clear` is the radius no tree grows in
+ * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number }} Landmark
+ */
+
+/**
+ * @param {import('./ground.js').Ground} ground @param {LandmarkDef[]} defs
+ * @returns {Landmark[]}
+ */
+export function placeLandmarks(ground, defs) {
+  return defs.map((d) => {
+    let { x, z } = d;
+    let yaw = typeof d.yaw === 'number' ? d.yaw : 0;
+    let y = d.y === 'water' ? WATER_LEVEL : 0;
+    if (d.road) {
+      const road = ground.roads.byId.get(d.road);
+      const { s } = road.path.nearest(x, z);
+      const q = road.path.sample(s);
+      x = q.x;
+      z = q.z;
+      if (d.yaw === 'road') yaw = Math.atan2(q.tx, q.tz);
+      if (d.y === 'road') y = road.heightAt(s);
+    }
+    if (d.y === 'ground') y = ground.at(x, z).h;
+    return { model: d.model, x, y, z, yaw, clear: d.clear };
+  });
+}
+
+/**
+ * True where a landmark keeps the trees away. @param {Landmark[]} list
+ * @param {number} x @param {number} z @param {number} margin
+ */
+export function nearLandmark(list, x, z, margin) {
+  return list.some((l) => Math.hypot(l.x - x, l.z - z) < l.clear + margin);
+}

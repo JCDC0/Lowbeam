@@ -522,8 +522,9 @@ export class RoadNetwork {
    * only within 4 m of height `y`; a road on the ground always counts.
    * @param {number} x @param {number} z @param {number} margin @param {number} [y]
    * @param {Road} [skip] a road not to count (a deck asking about the ground under it)
+   * @param {number} [level] count only roads whose surface is within this of `y`, on the ground or not
    */
-  carriageway(x, z, margin, y = -Infinity, skip) {
+  carriageway(x, z, margin, y = -Infinity, skip, level = Infinity) {
     const best = this._best;
     const bestI = this._bestI;
     const touched = this._touched;
@@ -560,6 +561,7 @@ export class RoadNetwork {
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       if (ad > r.hwAt(h.s) + margin) continue;
       if (r.lifted && r.liftAt(h.s) > ELEVATED && Math.abs(r.heightAt(h.s) - y) > 4) continue;
+      if (level < Infinity && Math.abs(r.heightAt(h.s) - y) > level) continue;
       on = true;
     }
     return on;
