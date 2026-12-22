@@ -100,10 +100,10 @@ test('planDrop returns a valid spot facing back toward the player', () => {
   const lane = makeLane({ tx: 1, tz: 0, heightAt: () => 5 });
   const spot = planDrop(makePlanCtx(lane, { speed: 30 }));
   assert.ok(spot);
-  assert.equal(spot.dist, 300);
-  assert.equal(spot.s, 300);
+  assert.equal(spot.dist, 380);
+  assert.equal(spot.s, 380);
   assert.equal(spot.lane, lane);
-  assert.ok(Math.abs(spot.x - 300) < 1e-6);
+  assert.ok(Math.abs(spot.x - 380) < 1e-6);
   assert.ok(Math.abs(spot.y - 5) < 1e-6);
   assert.ok(Math.abs(spot.z) < 1e-6);
   assert.ok(Math.abs(spot.tx - 1) < 1e-6);
@@ -116,10 +116,10 @@ test('planDrop rejects covered spots', () => {
   const lane = makeLane();
   const spot = planDrop(makePlanCtx(lane, {
     speed: 30,
-    covered: (_x, z) => z === 300,
+    covered: (_x, z) => z === 380,
   }));
   assert.ok(spot);
-  assert.equal(spot.dist, 320);
+  assert.equal(spot.dist, 400);
   assert.equal(planDrop(makePlanCtx(lane, { speed: 30, covered: () => true })), null);
 });
 
@@ -130,58 +130,58 @@ test('planDrop enforces skyline at most y + 15', () => {
     skyline: { at: () => 25 },
   }));
   assert.ok(exact);
-  assert.equal(exact.dist, 300);
+  assert.equal(exact.dist, 380);
 
   const tooHigh = planDrop(makePlanCtx(lane, {
     speed: 30,
-    skyline: { at: (_x, z) => (Math.abs(z - 300) < 1 ? 25.01 : 10) },
+    skyline: { at: (_x, z) => (Math.abs(z - 380) < 1 ? 25.01 : 10) },
   }));
   assert.ok(tooHigh);
-  assert.equal(tooHigh.dist, 320);
+  assert.equal(tooHigh.dist, 400);
 });
 
 test('planDrop enforces grade under 6 percent over 24 m', () => {
   const okLane = makeLane({
-    heightAt: (s) => (s >= 288 && s <= 312 ? ((s - 288) / 24) * 1.43 : 0),
+    heightAt: (s) => (s >= 368 && s <= 392 ? ((s - 368) / 24) * 1.43 : 0),
   });
-  assert.equal(planDrop(makePlanCtx(okLane, { speed: 30 }))?.dist, 300);
+  assert.equal(planDrop(makePlanCtx(okLane, { speed: 30 }))?.dist, 380);
 
   const steepLane = makeLane({
-    heightAt: (s) => (s >= 288 && s <= 312 ? ((s - 288) / 24) * 1.44 : s > 312 ? 1.44 : 0),
+    heightAt: (s) => (s >= 368 && s <= 392 ? ((s - 368) / 24) * 1.44 : s > 392 ? 1.44 : 0),
   });
   const spot = planDrop(makePlanCtx(steepLane, { speed: 30 }));
   assert.ok(spot);
-  assert.equal(spot.dist, 320);
+  assert.equal(spot.dist, 400);
 });
 
 test('planDrop enforces heading turn under 5 degrees over 24 m including +-PI wrap', () => {
   const deg = Math.PI / 180;
   const wrapOk = makeLane({
-    headingAt: (s) => (s <= 288 ? 178 * deg : s >= 312 ? -178 * deg : Math.PI),
+    headingAt: (s) => (s <= 368 ? 178 * deg : s >= 392 ? -178 * deg : Math.PI),
   });
-  assert.equal(planDrop(makePlanCtx(wrapOk, { speed: 30 }))?.dist, 300);
+  assert.equal(planDrop(makePlanCtx(wrapOk, { speed: 30 }))?.dist, 380);
 
   const turnBad = makeLane({
-    headingAt: (s) => (s <= 288 ? 0 : s >= 312 ? 5 * deg : 2.5 * deg),
+    headingAt: (s) => (s <= 368 ? 0 : s >= 392 ? 5 * deg : 2.5 * deg),
   });
   const spot = planDrop(makePlanCtx(turnBad, { speed: 30 }));
   assert.ok(spot);
-  assert.equal(spot.dist, 320);
+  assert.equal(spot.dist, 400);
 });
 
 test('planDrop rejects bad and blocked spots independently', () => {
   const lane = makeLane();
   const afterBad = planDrop(makePlanCtx(lane, {
     speed: 30,
-    bad: (_x, z) => Math.abs(z - 300) < 1,
+    bad: (_x, z) => Math.abs(z - 380) < 1,
   }));
-  assert.equal(afterBad?.dist, 320);
+  assert.equal(afterBad?.dist, 400);
 
   const afterBlocked = planDrop(makePlanCtx(lane, {
     speed: 30,
-    blocked: (l, s) => l === lane && Math.abs(s - 300) < 1,
+    blocked: (l, s) => l === lane && Math.abs(s - 380) < 1,
   }));
-  assert.equal(afterBlocked?.dist, 320);
+  assert.equal(afterBlocked?.dist, 400);
 });
 
 test('planDrop tries lead distance then alternating +20, -20 offsets within min..max', () => {
@@ -191,10 +191,10 @@ test('planDrop tries lead distance then alternating +20, -20 offsets within min.
     speed: 30,
     blocked: (_l, s) => { midTried.push(s); return true; },
   })), null);
-  assert.deepEqual(midTried, [
-    300, 320, 280, 340, 260, 360, 240, 380, 220, 400, 200,
-    420, 440, 460, 480, 500, 520, 540,
-  ]);
+  const expectedMid = [];
+  for (let d = 380; d <= 840; d += 20) expectedMid.push(d);
+  expectedMid.push(CARRIER.max);
+  assert.deepEqual(midTried, expectedMid);
 
   const lowTried = [];
   assert.equal(planDrop(makePlanCtx(lane, {
@@ -203,7 +203,7 @@ test('planDrop tries lead distance then alternating +20, -20 offsets within min.
   })), null);
   assert.equal(lowTried[0], CARRIER.min);
   assert.equal(lowTried[1], 220);
-  assert.equal(lowTried[lowTried.length - 1], 540);
+  assert.equal(lowTried[lowTried.length - 1], CARRIER.max);
   assert.ok(lowTried.every((d) => d >= CARRIER.min && d <= CARRIER.max));
 
   const highTried = [];
@@ -211,10 +211,9 @@ test('planDrop tries lead distance then alternating +20, -20 offsets within min.
     speed: 90,
     blocked: (_l, s) => { highTried.push(s); return true; },
   })), null);
-  assert.equal(highTried[0], CARRIER.max);
-  assert.equal(highTried[1], 530);
-  assert.equal(highTried[highTried.length - 1], 210);
-  assert.ok(highTried.every((d) => d >= CARRIER.min && d <= CARRIER.max));
+  assert.deepEqual(highTried, []);
+
+  assert.equal(planDrop(makePlanCtx(lane, { speed: 0 }))?.dist, CARRIER.min);
 });
 
 test('planDrop walks onto next lane, stops on null, wraps closed lanes, and checks boundary heading', () => {
@@ -225,8 +224,8 @@ test('planDrop walks onto next lane, stops on null, wraps closed lanes, and chec
   const spot = planDrop(makePlanCtx(a, { speed: 30, next }));
   assert.ok(spot);
   assert.equal(spot.lane, b);
-  assert.equal(spot.s, 120);
-  assert.equal(spot.z, 300);
+  assert.equal(spot.s, 200);
+  assert.equal(spot.z, 380);
 
   assert.equal(planDrop(makePlanCtx(a, { speed: 30, next: () => null })), null);
 
@@ -234,16 +233,64 @@ test('planDrop walks onto next lane, stops on null, wraps closed lanes, and chec
   const wrapped = planDrop(makePlanCtx(loop, { speed: 30, s: 100 }));
   assert.ok(wrapped);
   assert.equal(wrapped.lane, loop);
-  assert.equal(wrapped.s, 160);
+  assert.equal(wrapped.s, 0);
 
-  const joinA = makeLane({ length: 305, z0: 0, headingAt: () => 0 });
-  const joinB = makeLane({ length: 400, z0: 305, headingAt: () => 8 * deg });
+  const joinA = makeLane({ length: 385, z0: 0, headingAt: () => 0 });
+  const joinB = makeLane({ length: 400, z0: 385, headingAt: () => 8 * deg });
   const bend = planDrop(makePlanCtx(joinA, {
     speed: 30,
     next: (l) => (l === joinA ? joinB : null),
   }));
   assert.ok(bend);
-  assert.notEqual(bend.dist, 300);
+  assert.notEqual(bend.dist, 380);
+});
+
+test('planDrop gives at least 4 s of margin at drop for 25, 50 and 70 m/s and refuses 80 m/s', (tctx) => {
+  assert.equal(CARRIER.lead, 12);
+  assert.equal(CARRIER.max, 850);
+  assert.equal(CARRIER.margin, 4.5);
+  assert.equal(CARRIER.expected, 7.6);
+
+  const lane = makeLane({ length: 2000 });
+  for (const speed of [25, 50, 70]) {
+    const spot = planDrop(makePlanCtx(lane, { speed }));
+    assert.ok(spot, `expected spot at speed ${speed}`);
+    const player = { x: 0, z: 0 };
+    const skyline = makeSkyline();
+    const c = new Carrier();
+    c.order(spot, player, FOG_FAR, 'cruiser');
+
+    let t = 0;
+    let dropped = null;
+    while (t < 20 && !dropped) {
+      player.z += speed * DT;
+      const evs = c.update(DT, { player, fogFar: FOG_FAR, skyline });
+      t += DT;
+      for (const e of evs) if (e.type === 'dropped') dropped = e;
+    }
+    assert.ok(dropped, `dropped at speed ${speed}`);
+    const leadSec = (dropped.z - player.z) / speed;
+    tctx.diagnostic(`speed=${speed} m/s dist=${spot.dist} m dropTime=${t.toFixed(2)} s playerZ=${player.z.toFixed(1)} m leadSec=${leadSec.toFixed(2)} s`);
+    assert.ok(leadSec >= 4, `speed ${speed} left only ${leadSec.toFixed(2)} s`);
+  }
+
+  assert.equal(planDrop(makePlanCtx(lane, { speed: 80 })), null);
+
+  const maxSpot = makeStraightSpot(CARRIER.max, 80, 0);
+  const player80 = { x: 0, z: 0 };
+  const c80 = new Carrier();
+  c80.order(maxSpot, player80, FOG_FAR, 'cruiser');
+  let t80 = 0;
+  let dropped80 = null;
+  while (t80 < 20 && !dropped80) {
+    player80.z += 80 * DT;
+    const evs = c80.update(DT, { player: player80, fogFar: FOG_FAR, skyline: makeSkyline() });
+    t80 += DT;
+    for (const e of evs) if (e.type === 'dropped') dropped80 = e;
+  }
+  assert.ok(dropped80);
+  const lead80 = (dropped80.z - player80.z) / 80;
+  tctx.diagnostic(`speed=80 m/s clampedDist=${CARRIER.max} m dropTime=${t80.toFixed(2)} s playerZ=${player80.z.toFixed(1)} m leadSec=${lead80.toFixed(2)} s`);
 });
 
 test('order to dropped finishes in 12 s or less at 25, 50 and 70 m/s with player driving toward it', (tctx) => {
