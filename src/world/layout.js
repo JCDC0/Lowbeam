@@ -445,6 +445,11 @@ const inSoto = polygonMask(pathPolygon(new Path(SOTOKAN_POINTS, { closed: true, 
 const inNaikan = (x, z, m) => ((x - NAIKAN.x) / (NAIKAN.rx + m)) ** 2 + ((z - NAIKAN.z) / (NAIKAN.rz + m)) ** 2 < 1;
 /** Landmark models that stand on no lot (`landmarks.js`): this island has none. @type {import('./landmarks.js').LandmarkDef[]} */
 export const LANDMARK_MODELS = [];
+/**
+ * A map's harbors (`kuroshio/harbors.js`): this island has none.
+ * @type {((ground: import('./ground.js').Ground, circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[], lights: import('./scatter.js').BakeLight[]) => import('./kuroshio/harbors.js').Harbors) | null}
+ */
+export const placeHarbors = null;
 
 /**
  * Landmark lots, modeled in Blender (tools/blender/, assets/models/): the police headquarters on

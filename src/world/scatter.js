@@ -7,7 +7,7 @@
 import { addContents, lotContents } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, placeHarbors } from './layout.js';
 import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -136,16 +136,18 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
-  const landmarks = placeLandmarks(ground, LANDMARK_MODELS);
+  const harbors = placeHarbors ? placeHarbors(ground, circles, boxes, lights) : null;
+  const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) if (models[l.model]) addContents(l, models[l.model], boxes, lights);
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !fields.covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m));
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z);
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m));
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
-  const greenery = placeGreenery(ground, { circles, boxes, buildings, covers: fields.covers });
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, lights, circles, boxes };
+  const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */

@@ -27,6 +27,7 @@ import { buildGreenery } from './build-greenery.js';
 import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
 import { LandmarkView } from './build-landmarks.js';
+import { buildHarbors } from './build-harbors.js';
 import { HELI_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
@@ -94,6 +95,7 @@ export class World {
     w.add(town);
     w.groundChunks.push(...town.userData.chunks);
     w.add(buildLots(w.ground.lots, models));
+    if (w.scatter.harbors) w.add(buildHarbors(w.scatter.harbors, w.grid));
     if (w.scatter.landmarks.length) {
       w.landmarks = new LandmarkView(w.scatter.landmarks, models);
       w.add(w.landmarks.group);
