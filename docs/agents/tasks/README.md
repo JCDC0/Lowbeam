@@ -24,11 +24,14 @@ phases are in [ROADMAP.md](ROADMAP.md). Phase 1 is five briefs on three lanes:
 
 | Lane | First | Then |
 |---|---|---|
-| AGY 1 (Gemini Helium High) | [P1-2](P1-2-police-pressure.md), 0.13.1: police on you within seconds | [P1-3](P1-3-heli-drop.md), 0.13.3: helicopters that drop police cars |
-| AGY 2 (Gemini Helium High) | [P1-1](P1-1-resolution.md), 0.13.0: native resolution, the PS1 look kept | [P1-5](P1-5-new-map-greybox.md), 0.13.4: the new map, rough version |
-| Model maker (Claude Opus 5.6 High) | [P1-4](P1-4-cargo-heli-model.md), 0.13.2: the cargo helicopter | stops; the player's cars are phase 4 |
+| AGY 1 (Gemini Helium XHigh) | [P1-2](P1-2-police-pressure.md), 0.13.1: police on you within seconds | [P1-3](P1-3-heli-drop.md), 0.13.3: helicopters that drop police cars |
+| AGY 2 (Gemini Helium XHigh) | [P1-1](P1-1-resolution.md), 0.13.0: native resolution, the PS1 look kept | [P1-5](P1-5-new-map-greybox.md), 0.13.4: the new map, rough version |
+| Designer and model maker (Claude Opus 5.6 High) | [P1-4](P1-4-cargo-heli-model.md), 0.13.2: the cargo helicopter | stops; the player's cars are phase 4 |
 
 - Claude (Opus 5.6 High) keeps these briefs, reviews each branch and plays it before it goes to Jc.
+- Claude designs, agy builds (Jc, 2026-12-23). A brief for an agy lane carries the finished design: layouts,
+  coordinates, shapes, rules and numbers, made by the orchestrator or the Opus lane. Agy lanes run at XHigh;
+  one that has to design runs Gemini Neon XHigh instead.
 - The lanes share no source file. If yours needs one another brief names, stop and report.
 - Every task changes `package.json`, `package-lock.json`, `CHANGELOG.md` and the guide's current state. When
   `main` has moved, keep both changelog entries in version order and the higher version number.
