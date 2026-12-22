@@ -61,7 +61,7 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
   physics,gauges,thermal,exhaust,nitrous,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
-  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,dispatch,sight,lights}.js`,
+  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`. Tests import only pure modules (and the canvas painters with a mock context).
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
@@ -128,20 +128,22 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/drive.js` | The drive: fixed-step loop, collisions, cameras, refuel, tow, reset, area names, tolls, duel, rally; feeds the police director and carries out its orders |
 | `src/core/input.js` | Keyboard and gamepad, menu actions, `drive(dt)` with keyboard ramps, key bindings (`KEYS`, `rebind`, `keyLabel`, `setBindings`, saved under `keys`) |
 | `src/core/store.js` | localStorage wrapper (`lowbeam.v1`): car, paints, money, settings, bests |
-| `src/render/stage.js` | Renderer, low-line target (`RENDER_HEIGHTS` 240 to 1080, default 480), dither and 15-bit post pass, `shot()` |
-| `src/render/psx.js` | Material factory: vertex snapping, light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`) |
+| `src/render/stage.js` | Renderer, render target (`RENDER_CHOICES` native, 1080, 720, floor 720, default native; linear upscale when target and canvas differ), cell-scaled dither and 15-bit post pass, `shot()` |
+| `src/render/resolution.js` | Pure render height rules (`MIN_LINES` 720, `PSX_LINES` 480, `RENDER_CHOICES`, `DEFAULT_CHOICE`, `renderLines`, `psxCell`, `savedChoice`) |
+| `src/render/psx.js` | Material factory: vertex snapping, light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`), target pixel height (`uLines`) |
 | `src/render/tail-lamps.js`, `light-trails.js` | When the player's car and the racers run their tail lamps (`tailLampsOn`: dusk to dawn, and rain) and how bright a light trail is by speed (`trailGlow`, `TRAIL`); the trails themselves, camera-facing ribbons through each lamp's recent positions (`LightTrails`, one draw call an owner) |
 | `src/render/weather.js`, `rain.js` | The weather as numbers (`weatherLook`: wet, fog, streaks) and the rain, streaks moved in the vertex shader |
 | `src/world/build-lamp-glow.js` | The glow round every street lamp's head within 190 m (one instanced flare mesh, off by day, a halo in rain) |
 | `src/world/rain-cover.js` | Where it does not rain: the roof over any point (a deck, a canopy) and the grid of it round the camera the rain shader reads |
 | `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 12 lights per cell |
 | `src/render/fonts.js` | `FONT` (display, seg7, seg14, mono, impact, jp, tech, race) and `loadFonts`, awaited before any canvas is drawn |
-| `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise |
+| `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
 | `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
 | `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
 | `src/world/layout.js` | Authored data: roads, viaducts, the city frame, ramps, stations, tolls, lots (`LOTS`, `LOT_ROADS`, `LOT_MARGIN`), the nine `DISTRICTS`, zones, rally, `AREA_JP` |
 | `src/world/roads.js`, `spline.js`, `ground.js` | Road profiles (smoothing, grade clamp, lifts, junction blending), the arc-length path, `Ground.at(x, z, y)` |
-| `src/world/heightfield.js`, `island.js` | Terrain and the coast |
+| `src/world/heightfield.js`, `terrain-shape.js`, `island.js`, `coast.js` | Terrain heightfield, natural shape, signed inland distance and land polygons (`COAST`, `ISLANDS`) |
+| `src/world/kuroshio/{layout,coast,terrain-shape}.js` | Kuroshio Coast 8 km greybox map (loaded through `tools/kuroshio.html` or `tools/kuroshio-hook.mjs`) |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
 | `src/world/scatter.js` | Pure placement: lamps, trees, buildings, station furniture, lights, colliders |
@@ -185,10 +187,10 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html` | Dev viewers |
-| `tools/sim.mjs`, `mapcheck.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, renders, the music track list |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `kuroshio.html` | Dev viewers and the Kuroshio Coast greybox page |
+| `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.13.1)
+## Current state (0.13.4)
 
 584 tests pass; the type check is clean. By area:
 

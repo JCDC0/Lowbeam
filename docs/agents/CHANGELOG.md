@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.13.4 (2026-12-23)
+
+P1-5: split the old island's map files and add the Kuroshio Coast greybox.
+
+- Part 1 (no change to the old game): moved `COAST`, `ISLANDS` (supporting more than one landmass),
+  grid constants (`COAST_HALF`, `COAST_CELL`, `COAST_OFF` derived from map size) and
+  `polygonDistance` from `src/world/island.js` into `src/world/coast.js`; moved `baseHeight` and its
+  private helpers from `src/world/heightfield.js` into `src/world/terrain-shape.js`. Both original
+  files re-export their moved symbols. Verified with `npm test` (565 pass) and `node tools/mapcheck.mjs`
+  (identical 86167-byte output).
+- Part 2 (`src/world/kuroshio/{coast,terrain-shape,layout}.js`): 8 km Kuroshio Coast greybox (`WORLD_HALF`
+  4000) with mainland coast plus Hoshi Island (`ISLANDS`), three long non-closed corridors (`c1-f`/`c1-r`
+  expressway 9.2 km elevated through the port city with SW/NE turnarounds, `tani` valley 5.8 km, `kuro`
+  touge pass 10.1 km to 319 m with 10 hairpins of 12.2 to 14.4 m radius), five rungs (`ohashi` bridge
+  with 15 m arch lift, `umi` low causeway, `yama`, `dam` past the reservoir, `mori`), port city frame
+  roads, nine gravel shortcuts (`shortcut: true`, `surface: 'gravel'`), five jump `bumps`, minimal
+  `STATIONS` (2), `TOLLS` (1), `LOTS` (3: HQ, garage, hideout), and `RALLY`.
+- `tools/kuroshio-hook.mjs` (`registerHooks` swapping `/src/world/{layout,coast,terrain-shape}.js`),
+  `tools/kuroshio.html` (import map override with `<base href="/">`), and `--map=kuroshio` support in
+  `tools/mapcheck.mjs` and `tools/seamaudit.mjs`.
+- `tests/kuroshio.test.mjs` (new, 12 tests; 577 total): non-closed main roads, zero dead ends,
+  2-edge-connectivity, dry/decked roads over water, grades within limits outside bumps, 10 hairpins,
+  9 gravel shortcuts, 5 jumps, 77.4 % open ocean view within 250 m on `c1-f`, and zone routing.
+  `node tools/seamaudit.mjs --map=kuroshio` reports 23 seam faults (0 walk, 0 hole, 1 step, 22 overlap).
+- Browser driving and screenshots in `tools/kuroshio.html` are left for Claude because this session has
+  no browser.
+
 ## 0.13.1 (2026-12-23)
 
 P1-2: police pressure rules, `Dispatcher` extraction, lost-call fix and `tools/chasebench.mjs`.
@@ -99,6 +126,38 @@ Round 3 (`docs/agents/tasks/P1-2-police-pressure.md`):
 - `tests/island/police-pressure.test.mjs`: updates the two Round 2 assertions superseded by Round
   3 (`closingSpeed` within 60 m and expressway `1 in 3` tested at 33 m/s) and adds 7 tests for
   Rules 1 to 7 (584 total tests pass, type check clean).
+
+## 0.13.0 (2026-12-23)
+
+P1-1: native resolution with the PS1 look kept, and 256 px asphalt.
+
+- `src/render/resolution.js` (new, pure): `MIN_LINES` 720, `PSX_LINES` 480, `RENDER_CHOICES`
+  `['native', 1080, 720]`, `DEFAULT_CHOICE` `'native'`, `renderLines`, `psxCell` and `savedChoice`
+  (old saved heights 240 to 600 and invalid values fall back to `'native'`).
+- `src/render/stage.js`: the canvas backing store matches the window in device pixels
+  (`innerWidth * devicePixelRatio`, `updateStyle` false). The render target uses `renderLines` at the
+  canvas aspect, switches to linear filtering when target and canvas sizes differ (nearest when equal),
+  divides `uSnap` by `psxCell`, passes `uCell` so the 4x4 dither runs per PS1 cell (`floor(vUv * uRes / uCell)`),
+  and writes the target's real height to `psxUniforms.uLines`.
+- `src/render/psx.js`: added shared uniform `uLines` (default `PSX_LINES`).
+- `src/traffic/damage-fx.js`, `src/vehicles/exhaust-fx.js`: smoke, fire and exhaust point sizes read
+  `uLines` instead of `uSnap.y`, with their pixel caps scaled by `uLines / 480` so puffs stay the same
+  size on screen.
+- `src/main.js`: `stage.configure` validates the saved `renderHeight` with `savedChoice`.
+- `src/ui/menus.js`: the RENDER HEIGHT row and help copy now show `NATIVE (<lines>)`, `1080 LINES` or
+  `720 LINES`; all four step sites and `sync` share `currentRenderChoice` and `stepRenderHeight`.
+- `src/render/textures.js`: added `drawAsphaltBase` (shared `#55565b` base, 1 px grain at about half
+  the old contrast, faint wrapped patches and long hairline cracks, drawn via `ImageData`) and
+  `plainAsphaltTexture` (256 by 256, wrapped both ways, no markings). Redrew `asphaltTexture` and
+  `laneAsphaltTexture` at 256 by 384 with the same UV layout (lines, dashes and tire bands at exact 4x
+  positions and widths) and the existing filtering kept.
+- `src/world/build-roads.js`: `goreTexture` (256 by 256) and `laneAddTexture` (128 by 256) now draw
+  over `drawAsphaltBase`, and junction patches use `plainAsphaltTexture` so road seams match without
+  stray lane paint across intersections.
+- `tests/resolution.test.mjs` (new): covers `renderLines`, `savedChoice` and `psxCell` (4 tests; 565 total).
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.0 and guide notes.
+- Browser verification (1920 by 1080 before/after screenshots, wire readability and RTX 4060 frame time)
+  is left for Claude because this session has no browser.
 
 ## 0.12.57 (2026-12-23)
 
@@ -283,7 +342,6 @@ side streets to save a few meters.
   a one-turn 97 m shortcut) check the lane lists and `turns` at `turnCost` 0 and at the default; the
   shared island checks the three pairs' old lane ids at `turnCost` 0, `turns` at most the old count
   and length at most 1.02 times the old length.
-
 
 ## 0.10.96 (2026-10-24)
 

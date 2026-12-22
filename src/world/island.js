@@ -6,47 +6,17 @@
  */
 
 import { fbm } from '../core/rng.js';
+import { COAST, ISLANDS, COAST_CELL, COAST_OFF, polygonDistance } from './coast.js';
 
-/**
- * The island's coast, clockwise from the north-west: everything outside it is sea. The bay
- * cuts into the south between the two southern headlands. island.js adds a little noise so the
- * shore is not made of straight lines, and heightfield.js drops the land into the water along it:
- * cliffs under the western mountains, a low shelf everywhere else.
- */
-export const COAST = [
-  [-2780, -2780], [-1900, -2900], [-900, -2860], [100, -2840], [900, -2640], [1500, -2700], [2050, -2840],
-  [2560, -2760], [2860, -2420], [2820, -1800], [2700, -1100], [2780, -300], [2840, 500], [2760, 1300],
-  [2700, 1900], [2760, 2500], [2620, 2880], [2330, 2860], [2240, 2560], [2050, 2470], [-2050, 2470],
-  [-2240, 2560], [-2330, 2860], [-2620, 2880], [-2800, 2300], [-2860, 1400], [-2790, 400], [-2880, -700],
-  [-2850, -1800],
-];
+export { COAST, ISLANDS, polygonDistance };
 
-const CELL = 24;
-/** The grid covers the 6 km map and 200 m of sea round it. */
-const OFF = 3200;
-const N = Math.ceil((OFF * 2) / CELL) + 1;
-
-/** Signed distance to the coast polygon: positive inside (on land), negative at sea. @param {number} x @param {number} z */
-export function polygonDistance(x, z) {
-  let best = Infinity;
-  let inside = false;
-  for (let i = 0, j = COAST.length - 1; i < COAST.length; j = i++) {
-    const [ax, az] = COAST[j];
-    const [bx, bz] = COAST[i];
-    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) inside = !inside;
-    const sx = bx - ax;
-    const sz = bz - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz)));
-    best = Math.min(best, Math.hypot(x - (ax + sx * t), z - (az + sz * t)));
-  }
-  return inside ? best : -best;
-}
+const N = Math.ceil((COAST_OFF * 2) / COAST_CELL) + 1;
 
 const grid = new Float32Array(N * N);
 for (let j = 0; j < N; j++) {
   for (let i = 0; i < N; i++) {
-    const x = -OFF + i * CELL;
-    const z = -OFF + j * CELL;
+    const x = -COAST_OFF + i * COAST_CELL;
+    const z = -COAST_OFF + j * COAST_CELL;
     grid[j * N + i] = polygonDistance(x, z) + 45 * fbm(x * 0.004, z * 0.004, 91, 3);
   }
 }
@@ -56,8 +26,8 @@ for (let j = 0; j < N; j++) {
  * @param {number} x @param {number} z
  */
 export function inland(x, z) {
-  let fx = (x + OFF) / CELL;
-  let fz = (z + OFF) / CELL;
+  let fx = (x + COAST_OFF) / COAST_CELL;
+  let fz = (z + COAST_OFF) / COAST_CELL;
   fx = Math.min(Math.max(fx, 0), N - 1.001);
   fz = Math.min(Math.max(fz, 0), N - 1.001);
   const i = Math.floor(fx);

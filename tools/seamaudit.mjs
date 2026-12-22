@@ -234,6 +234,8 @@ export function byKind(list) {
 }
 
 if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href) {
+  const args = process.argv.slice(2);
+  if (args.includes('--map=kuroshio')) await import('./kuroshio-hook.mjs');
   const { Ground } = await import('../src/world/ground.js');
   const t0 = performance.now();
   const g = new Ground();
@@ -242,7 +244,7 @@ if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`
   const t2 = performance.now();
   console.log(`island ${((t1 - t0) / 1000).toFixed(1)} s, audit ${((t2 - t1) / 1000).toFixed(1)} s`);
   console.log(`${list.length} seam faults`, byKind(list));
-  const limit = Number(process.argv[2]) || 40;
+  const limit = Number(args.find((a) => !a.startsWith('--map='))) || 40;
   for (const f of list.slice(0, limit)) {
     console.log(`${f.kind.padEnd(8)} ${f.road} s ${f.s0.toFixed(0)}-${f.s1.toFixed(0)} on ${f.other} at (${f.x.toFixed(1)}, ${f.y.toFixed(1)}, ${f.z.toFixed(1)}), ${f.depth.toFixed(2)} m`);
   }

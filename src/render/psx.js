@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import { PSX_LINES } from './resolution.js';
 
 /** Headlight beams the world shader takes from moving cars. */
 export const BEAMS = 16;
@@ -14,6 +15,7 @@ export const BEAMS = 16;
 /** Shared uniforms. stage.js writes the snap grid size when the render target resizes. */
 export const psxUniforms = {
   uSnap: { value: new THREE.Vector2(320, 240) },
+  uLines: { value: PSX_LINES },
   uSnapOn: { value: 1 },
   /** Baked light around the player, linear rgb. */
   uLocalColor: { value: new THREE.Color(0, 0, 0) },

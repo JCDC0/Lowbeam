@@ -5,7 +5,8 @@
  */
 
 import * as THREE from 'three';
-import { createStage, DEFAULT_LINES } from './render/stage.js';
+import { createStage } from './render/stage.js';
+import { DEFAULT_CHOICE, savedChoice } from './render/resolution.js';
 import { Input } from './core/input.js';
 import { Garage } from './ui/garage.js';
 import { BODIES, loadHeroModel } from './vehicles/models.js';
@@ -37,7 +38,7 @@ const version = await fetch('package.json')
 await document.fonts.load('16px "Lowbeam Display"').catch(() => {});
 
 const stage = createStage(canvas);
-stage.configure({ lines: store.get('renderHeight', DEFAULT_LINES) });
+stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)) });
 const input = new Input();
 // Browsers keep audio suspended until a key or click; the first one starts it.
 for (const type of ['keydown', 'pointerdown']) {
