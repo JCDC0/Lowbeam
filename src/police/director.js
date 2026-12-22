@@ -16,6 +16,7 @@ import { roster, UNIT_BY_ID, helisFor } from './units.js';
 import { planSpikes, shouldSetRoadblock, tooNearBlock, hitSpikes, spikePenalty } from './roadblock.js';
 import { Pursuit } from '../race/pursuit.js';
 import { weatherLook, FOG_DRY, FOG_STORM } from '../render/weather.js';
+import { DropSchedule } from './carrier.js';
 
 /** A unit with a clear line sees the player this far while chasing, meters. */
 export const SIGHT_RANGE = 150;
@@ -95,6 +96,44 @@ const BLOCK_PAST = 45;
 const BLOCK_GONE = 600;
 
 /**
+ * Seconds between player takedowns that share one banner, cooldown before another white flash, and
+ * flash strength fraction after the first flash in a combo.
+ */
+export const TAKEDOWN_COMBO_TIME = 2.5;
+export const TAKEDOWN_FLASH_COOLDOWN = 1.2;
+export const TAKEDOWN_FLASH_REPEAT = 0.6;
+
+/**
+ * Combines player takedowns occurring within `TAKEDOWN_COMBO_TIME` seconds into one banner and
+ * throttles the white flash to at most once every `TAKEDOWN_FLASH_COOLDOWN` seconds at
+ * `TAKEDOWN_FLASH_REPEAT` strength after the first. Pure.
+ * @param {{ count: number, bounty: number, lastAt: number, flashAt: number }} state
+ * @param {number} bounty @param {string} name @param {number} now
+ */
+export function takedownBanner(state, bounty, name, now) {
+  const inCombo = state.count > 0 && now - state.lastAt <= TAKEDOWN_COMBO_TIME;
+  const count = inCombo ? state.count + 1 : 1;
+  const total = inCombo ? state.bounty + bounty : bounty;
+  const flash = state.flashAt === -Infinity || now - state.flashAt >= TAKEDOWN_FLASH_COOLDOWN;
+  const strength = flash ? (inCombo ? TAKEDOWN_FLASH_REPEAT : 1) : 0;
+  const next = { count, bounty: total, lastAt: now, flashAt: flash ? now : state.flashAt };
+  const yen = `¥${Math.round(total || 0).toLocaleString('en-US')}`;
+  let head = 'COP TAKEN OUT';
+  let sub = `+${yen}   ${String(name || '').toUpperCase()}`;
+  if (count === 2) {
+    head = 'DOUBLE TAKEDOWN';
+    sub = `+${yen}`;
+  } else if (count === 3) {
+    head = 'TRIPLE TAKEDOWN';
+    sub = `+${yen}`;
+  } else if (count >= 4) {
+    head = `COPS TAKEN OUT x${count}`;
+    sub = `+${yen}`;
+  }
+  return { head, sub, count, bounty: total, flash, strength, state: next };
+}
+
+/**
  * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean, leave?: boolean, parked?: boolean }} UnitSight
  *   every live unit: its distance to the player, whether nothing stands between them, its velocity,
  *   `off` its angle from the camera's view direction (for `seen`), `pursuit` whether it is in the chase
@@ -108,7 +147,7 @@ const BLOCK_GONE = 600;
  *   hiding?: boolean, money?: number,
  *   planBlock?: (heat: number) => any,
  *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
- *   weather?: number,
+ *   weather?: number, rally?: boolean, carrierBusy?: boolean,
  * }} PoliceWorld
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
@@ -120,7 +159,8 @@ const BLOCK_GONE = 600;
  * @typedef {{
  *   spawn: string[], station: string, chase: 'chase' | 'search' | 'patrol',
  *   search: { x: number, z: number, r: number } | null,
- *   heli: boolean, helis: number, roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
+ *   heli: boolean, helis: number, airDrop: boolean, airDropKind: string,
+ *   roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
  *   tires: { grip: number, top: number, left: number, active: boolean },
  *   money: number, report: any, events: { type: string, [k: string]: any }[], view: any,
  *   detect: { level: number, watchers: number[] }, keep: number, recruit: boolean,
@@ -218,6 +258,8 @@ export class PoliceDirector {
     this.blockReached = false;
     /** Seconds since the tires were spiked, 0 while they are whole. */
     this.flatTime = 0;
+    this.dropSchedule = new DropSchedule();
+    this.dropTurn = 0;
   }
 
   /** The pursuit is running (not ended, not just a report on screen). */
@@ -245,7 +287,8 @@ export class PoliceDirector {
     const p = w.player;
     /** @type {PoliceOrders} */
     const out = {
-      spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, roadblock: null, spikes: null,
+      spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropKind: '',
+      roadblock: null, spikes: null,
       clearRoadblock: false, release: false, tires: spikePenalty(0), money: 0, report: null, events: [], view: null,
       detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true,
     };
@@ -374,6 +417,23 @@ export class PoliceDirector {
         out.heli = heli;
         out.helis = helis;
         this.stepRoadblock(dt, w, out);
+        const dropChasing = (pursuit.pstate === 'pursuit' || pursuit.pstate === 'evading') && this.assigned > 0;
+        const dropLevel = Math.max(1, this.heat.level);
+        if (this.dropSchedule.update(dt, {
+          heat: dropLevel,
+          chasing: dropChasing,
+          resupply: this.resupply > 0,
+          rally: !!w.rally,
+          busy: !!w.carrierBusy,
+        }) && this.assigned > 0) {
+          out.airDrop = true;
+          if (dropLevel >= 4) {
+            out.airDropKind = this.dropTurn % 2 === 0 ? 'police-int' : 'police-heavy';
+            this.dropTurn++;
+          } else {
+            out.airDropKind = 'police';
+          }
+        }
         const pv = pursuit.view();
         out.view = this.viewOf(pv, w);
       } else {
@@ -407,6 +467,8 @@ export class PoliceDirector {
     this.resupplyStation = '';
     this.resupplyArmed = true;
     this.seenKinds.clear();
+    this.dropSchedule.reset();
+    this.dropTurn = 0;
     out.events.push({ type: 'start', heat: this.heat.level });
   }
 
@@ -432,6 +494,8 @@ export class PoliceDirector {
     this.resupplyStation = '';
     this.resupplyArmed = true;
     this.seenKinds.clear();
+    this.dropSchedule.reset();
+    this.dropTurn = 0;
     if (this.roadblock) out.clearRoadblock = true;
     this.roadblock = null;
     this.spikes = null;

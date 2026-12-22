@@ -61,7 +61,7 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
   physics,gauges,thermal,exhaust,nitrous,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
-  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch}.js`,
+  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`. Tests import only pure modules (and the canvas painters with a mock context).
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
@@ -172,8 +172,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
+| `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
 | `src/police/director.js` | `PoliceDirector`: the whole pursuit from the first notice to the report, as orders the Drive carries out |
-| `src/police/dispatch.js` | `Dispatcher`: routes calls to stations within 350 m by road or resupply batches, otherwise joins near the player out of sight (behind from 80 m out of view at closing speed from heat 3, side road or ramp ahead, oncoming on two-way roads, or ahead on one-way expressways occluded or past fog at 60 to 75 % speed) with spatial spawn clearance; keeps failed calls |
+| `src/police/dispatch.js` | `Dispatcher` and shared drop helpers (`straightNext`, `onDropRoute`, `createDropPlanner`): routes calls to stations within 350 m by road or resupply batches, otherwise joins near the player out of sight (behind from 80 m out of view at closing speed from heat 3, side road or ramp ahead, oncoming on two-way roads, or ahead on one-way expressways occluded or past fog at 60 to 75 % speed) with spatial spawn clearance; keeps failed calls |
 | `src/police/units.js`, `heat.js`, `roadblock.js`, `sight.js`, `lights.js`, `pursuit-view.js` | Unit kinds and the roster per heat, attention and heat, roadblocks, spike strips and barriers, line of sight, the light bar's flash pattern, the strip and barriers on the road |
 | `src/audio/*` | Engine synthesis (worklet), effects, ambience, pass-by, the engines of the cars around (`traffic-voices.js`), sirens and the rotor (`siren.js`), the recorded soundtrack and its moods |
 | `src/audio/catalog.js`, `library.js`, `library-rules.js` | The music the game can play: `assets/music/tracks.json` and the player's own folders and songs (IndexedDB, `library.js`) put together with the saved music settings (`catalog.js`: `loadCatalog`, `setOption`, `setLock`, `setFolderEnabled`, `toggleFolderMood`, `setTrackVocal`, `addFiles`, `removeUserFolder`, `onCatalogChange`); the pure rules (audio file names, titles, ids, grouping a pick into folders, saving and applying the settings) are `library-rules.js` |
@@ -190,9 +191,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `kuroshio.html` | Dev viewers and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.13.4)
+## Current state (0.13.5)
 
-584 tests pass; the type check is clean. By area:
+625 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -367,9 +368,17 @@ or a wall: the square of the closing speed times its share of the crash (`unitDa
 shrugs off what hurts a cruiser and a pillar is worst. Below half hit points a free unit wobbles slightly on its
 aim (0.15 rad, 0.6 Hz sine, phase by id), its top speed falls smoothly from 100 % to 85 % between 50 % and 25 % HP,
 then smoothly to limp speed (70 %) below 25 % with no step; at zero it is destroyed: a dark burnt wreck in
-flames (`traffic/damage-fx.js`), its bar and siren dead, its kind's bounty paid into the pursuit
-(¥5,000 to ¥20,000), counted as taken out, a little heat added, and a COP TAKEN OUT toast. The
-director maintains an assigned pool for the pursuit (10 at heat 1, 20 at 2, 35 at 3, 50 at 4, 60 at 5,
+flames (`traffic/damage-fx.js`), its bar and siren dead. Since 0.13.5, only a unit destroyed within
+4 s of contact with the player's car (2 m/s closing or more either way) or within 4 s of being hit
+by a car the player knocked or a unit that touched the player in the 3 s before counts as a player
+takedown (`destroyed`): its kind's bounty is paid into the pursuit (¥5,000 to ¥20,000), it is
+counted as taken out, heat and an infraction are added, and it is removed from the pool permanently.
+Any other wreck is reported separately as `selfWrecks`: it still burns on the road, pays no bounty,
+adds no heat or infraction, plays no flash, banner or takedown sound, and returns its slot to
+`assigned` (`unitRecycled()`). Player takedowns within 2.5 s of each other share one banner
+(`takedownBanner` in `director.js`): `COP TAKEN OUT`, `DOUBLE TAKEDOWN`, `TRIPLE TAKEDOWN`, then
+`COPS TAKEN OUT xN` with the summed bounty; the white flash fires at most once every 1.2 s at 60 %
+strength after the first in a combo. The director maintains an assigned pool for the pursuit (10 at heat 1, 20 at 2, 35 at 3, 50 at 4, 60 at 5,
 raised as heat climbs; 0.9.25), decremented only when a dispatched unit actually spawns (0.9.27; failed
 spawns leave the pool alone). Destroyed units are permanently gone from the pool. Since 0.13.1 (P1-2),
 `roster` sizes are 3, 6, 8, 11 and 14 for heats 1 to 5, backup interval falls from 1.5 s at heat 1 to
@@ -419,6 +428,21 @@ landed, and a chase that ends stops the clock without refilling the pool. `pursu
 `drive.js` reports `assigned`, `byKind`, the clock's `resupply` seconds (null otherwise), the kinds
 and `'heli'` once `seen` in the camera's view, and `heliFuel` ('low' under 15 s of fuel, 'leaving'
 once a helicopter breaks off to refuel) to the HUD.
+Since 0.13.5, a cargo carrier helicopter (`police/carrier.js`, `carrier-view.js`, `CARRIER_MODELS`)
+drops reinforcements ahead of the player during active pursuits (`pursuit` or `evading`) from heat
+3 when `assigned > 0`, never during a resupply minute, a rally or the first 15 s (`DropSchedule` in
+`director.js`: `'police'` at heat 3, alternating `'police-int'` and `'police-heavy'` at heat 4 and
+5). `createDropPlanner` in `dispatch.js` plans a flat, straight, uncovered spot (rejecting decks with
+`lift > 2`, junction patches, 60 m around toll plazas, ramps, agents within 20 m on the lane and
+roadblocks within 150 m) using `straightNext`, while `onDropRoute` keeps the spot valid within
+900 m ahead across sibling lanes. Until release the slung car exists only in `CarrierView` (no
+`'slung'` mode). On order, `AIR DROP INBOUND` shows in tone `'bad'`; on release, civilians within
+6 m (and past 60 m from the player) fade out, `spawnDropped` places a chasing unit facing the
+player with a 0.35 s, 0.12 m landing bounce (`landY`), `unitSpawned()` takes it from the pool,
+`damageFx.dust` puffs 14 dust particles, and `audio.impact(9)` plays within 120 m scaled by
+distance. On abort the car stays in the pool; when a pursuit ends an inbound carrier leaves with its
+car while a lowering one finishes. `rotorSound` includes the carrier when nearer, and
+`policeMarkers` shows it as a helicopter without a searchlight.
 Helicopters (`helisFor`): one at heat 3 from the
 HQ's roof, two at 4, three at 5, the backup two flying in from over the west and east hills and leaving
 the same way (`sky`); each holds its own station on the player (`HELI_SLOTS`: behind, ahead on the

@@ -10,6 +10,8 @@ import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed } from './director.js
 import { UNIT_BY_ID } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
+import { TOLLS } from '../world/layout.js';
+import { junctionPatch, patchHeight } from '../world/junctions.js';
 
 /** A station answers a regular call when its road to the player is this short, meters. */
 export const STATION_RANGE = 350;
@@ -559,4 +561,165 @@ export class Dispatcher {
       }
     }
   }
+}
+
+const STRAIGHT_DOT = 0.85;
+const DROP_ROUTE_MAX = 900;
+const DROP_PLAZA_RANGE = 60;
+const DROP_AGENT_RANGE = 20;
+const DROP_BLOCK_RANGE = 150;
+const DROP_DECK_LIFT = 2;
+const DROP_LOCATE_REACH = 6;
+
+/**
+ * Returns the end link continuing straight on from `lane`, or null when none aligns or it merges
+ * mid-way onto another lane.
+ * @param {import('../traffic/net.js').Lane} lane
+ * @param {import('../traffic/net.js').TrafficNet} net
+ */
+export function straightNext(lane, net) {
+  if (!lane || lane.closed || !lane.ends.length) return null;
+  const endQ = net.sample(lane, lane.length, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  let best = null;
+  let bestDot = STRAIGHT_DOT;
+  for (const e of lane.ends) {
+    if (e.kind !== 'end' || (e.toS ?? 0) > 5) continue;
+    const nextQ = net.sample(e.lane, e.toS ?? 0, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const dot = endQ.tx * nextQ.tx + endQ.tz * nextQ.tz;
+    if (dot > bestDot) {
+      bestDot = dot;
+      best = e.lane;
+    }
+  }
+  return best;
+}
+
+/**
+ * True when `spot` is still ahead on the player's route within 900 m and not yet passed.
+ * Matches sibling lanes on the same road and direction so lane changes keep the drop alive.
+ * @param {import('./carrier.js').DropSpot} spot
+ * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+ * @param {import('../traffic/net.js').TrafficNet} net
+ */
+export function onDropRoute(spot, player, net) {
+  if (!spot || !spot.lane) return false;
+  const py = (player.y ?? -Infinity) + 0.5;
+  const at = (player.yaw !== undefined ? net.locate(player.x, player.z, player.yaw, py, DROP_LOCATE_REACH) : null)
+    || net.lanesAt(player.x, player.z, py, DROP_LOCATE_REACH)[0]
+    || null;
+  if (!at) return false;
+  let cur = at.lane;
+  let pos = at.s;
+  let total = 0;
+  for (let hops = 0; cur && hops < 64; hops++) {
+    if (cur.road.id === spot.lane.road.id && cur.dir === spot.lane.dir) {
+      let ds = spot.s - pos;
+      if (cur.closed && ds < 0) ds += cur.length;
+      return ds >= 0 && total + ds <= DROP_ROUTE_MAX;
+    }
+    if (cur.closed) return false;
+    total += cur.length - pos;
+    if (total > DROP_ROUTE_MAX) return false;
+    cur = straightNext(cur, net);
+    pos = 0;
+  }
+  return false;
+}
+
+/**
+ * Builds a reusable `planDrop` context factory for a world: rejects cover and decks (`lift > 2`),
+ * junction patches, toll plazas (60 m), ramps, lane agents (20 m) and standing roadblocks (150 m).
+ * @param {{
+ *   ground: import('../world/ground.js').Ground,
+ *   net: import('../traffic/net.js').TrafficNet,
+ *   traffic: import('../traffic/sim.js').TrafficSim,
+ *   police: import('./director.js').PoliceDirector,
+ *   skyline: import('./carrier.js').SkylineLike,
+ *   covered?: (x: number, z: number, y: number) => boolean,
+ * }} deps
+ */
+export function createDropPlanner({ ground, net, traffic, police, skyline, covered }) {
+  const junctions = ground.junctions.map((j) => ({
+    j,
+    x: j.x,
+    z: j.z,
+    r: Math.max(...j.arms.map((a) => a.reach), j.r) * 2.6 + 2,
+    /** @type {ReturnType<typeof junctionPatch> | undefined} */
+    patch: undefined,
+  }));
+  /** @type {import('../world/roads.js').RoadHit} */
+  const deckHit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0, lift: 0 };
+  /** @type {import('../world/roads.js').RoadHit} */
+  const rampHit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0, lift: 0 };
+  const sampleBuf = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+
+  /** @param {number} x @param {number} z @param {number} y */
+  const isCovered = (x, z, y) => {
+    if (covered && covered(x, z, y)) return true;
+    return ground.roads.query(x, z, deckHit, 0, -Infinity, Infinity) && (deckHit.lift || 0) > DROP_DECK_LIFT;
+  };
+
+  /** @param {number} x @param {number} z */
+  const bad = (x, z) => {
+    for (const t of TOLLS) {
+      if (Math.hypot(x - t.x, z - t.z) <= DROP_PLAZA_RANGE) return true;
+    }
+    if (ground.roads.query(x, z, rampHit, 0, -Infinity, Infinity) && rampHit.road.def.cls === 'ramp') {
+      return true;
+    }
+    for (const e of junctions) {
+      if (Math.hypot(x - e.x, z - e.z) > e.r) continue;
+      if (e.patch === undefined) e.patch = junctionPatch(e.j);
+      if (e.patch && patchHeight(e.patch, x, z) !== null) return true;
+    }
+    return false;
+  };
+
+  /** @param {import('../traffic/net.js').Lane} lane @param {number} s */
+  const blocked = (lane, s) => {
+    if (lane.cls === 'ramp') return true;
+    const q = net.sample(lane, s, sampleBuf);
+    if (police.roadblock && Math.hypot(q.x - police.roadblock.x, q.z - police.roadblock.z) <= DROP_BLOCK_RANGE) {
+      return true;
+    }
+    for (const o of traffic.agents) {
+      if (o.fade <= 0) continue;
+      if (o.lane === lane) {
+        let ds = Math.abs(o.s - s);
+        if (lane.closed) ds = Math.min(ds, lane.length - ds);
+        if (ds <= DROP_AGENT_RANGE) return true;
+      }
+      if (Math.abs((o.y ?? q.y) - q.y) > 3) continue;
+      const dx = o.x - q.x;
+      const dz = o.z - q.z;
+      const dAlong = Math.abs(dx * q.tx + dz * q.tz);
+      if (dAlong > DROP_AGENT_RANGE) continue;
+      const dLat = Math.abs(dx * q.tz - dz * q.tx);
+      if (dLat <= lane.width / 2 + o.kind.width / 2 + 0.5) return true;
+    }
+    return false;
+  };
+
+  /**
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @returns {import('./carrier.js').PlanDropContext | null}
+   */
+  return (player) => {
+    const py = (player.y ?? -Infinity) + 0.5;
+    const at = player.yaw !== undefined
+      ? net.locate(player.x, player.z, player.yaw, py)
+      : (net.lanesAt(player.x, player.z, py)[0] ?? null);
+    if (!at) return null;
+    return {
+      lane: at.lane,
+      s: at.s,
+      speed: player.speed ?? 0,
+      sample: (l, s, out) => net.sample(l, s, out),
+      next: (l) => straightNext(l, net),
+      covered: isCovered,
+      skyline,
+      bad,
+      blocked,
+    };
+  };
 }

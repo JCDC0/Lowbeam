@@ -26,9 +26,9 @@ import { Cluster } from './ui/cluster.js';
 import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
-import { PoliceDirector, SIGHT_RANGE } from './police/director.js';
+import { PoliceDirector, SIGHT_RANGE, takedownBanner } from './police/director.js';
 import { StationBoard } from './police/stations.js';
-import { Dispatcher } from './police/dispatch.js';
+import { Dispatcher, createDropPlanner, onDropRoute } from './police/dispatch.js';
 import { planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
@@ -38,11 +38,43 @@ import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
 import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
-import { HeliView } from './police/heli-view.js';
+import { HeliView, meshOf } from './police/heli-view.js';
+import { Carrier, planDrop } from './police/carrier.js';
+import { CarrierView } from './police/carrier-view.js';
+import { KIND_MODELS, UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
 /** How close to the rally start the car has to be stopped to begin a run. */
 const RALLY_NEAR = 15;
+/** Distance within which civilians are faded away under a helicopter drop (m). */
+const DROP_CLEAR_CIVIL = 6;
+/** Never fade a civilian this close to the player (m). */
+const DROP_KEEP_CIVIL_PLAYER = 60;
+/** Distance within which a dropped car's landing thud is heard (m). */
+const DROP_SOUND_RANGE = 120;
+
+/**
+ * Builds a police car mesh for the carrier sling from `models`, tinting its paint material with
+ * the kind's first paint color.
+ * @param {Record<string, import('./world/lots.js').ModelData>} models
+ * @param {string} kindId
+ */
+function carrierCarMesh(models, kindId) {
+  const name = KIND_MODELS[kindId];
+  const data = name ? models[name] : null;
+  if (!data) return null;
+  const mesh = meshOf(data);
+  const paint = UNIT_BY_ID.get(kindId)?.paint?.[0];
+  if (paint !== undefined && Array.isArray(mesh.material)) {
+    mesh.material = mesh.material.map((mat, i) => {
+      if (data.materials[i]?.name === 'paint' && 'color' in mat) {
+        /** @type {any} */ (mat).color.setHex(paint);
+      }
+      return mat;
+    });
+  }
+  return mesh;
+}
 
 /** Formats a run time as m:ss.mmm, the way a stage board shows it. */
 function fmtTime(t) {
@@ -72,7 +104,7 @@ export class Drive {
    */
   /**
    * @param {{ world: any, stage: any, input: any, hud: any, toast: (text: string, seconds?: number) => void,
-   *   banner?: import('./ui/menus.js').Banner, flash?: () => void }} o
+   *   banner?: import('./ui/menus.js').Banner, flash?: (strength?: number) => void }} o
    */
   constructor({ world, stage, input, hud, toast, banner, flash }) {
     this.world = world;
@@ -140,6 +172,13 @@ export class Drive {
     this.heliViews = this.helis.map(() => new HeliView(world.models || {}));
     /** How many helicopters the police have sent after the player. */
     this.helisUp = 0;
+    this.carrier = new Carrier();
+    this.carrierView = new CarrierView(world.models || {}, (kindId) => carrierCarMesh(world.models || {}, kindId));
+    if (this.carrierView.ok) world.add(this.carrierView.group);
+    /** Takedown combo banner and flash throttle state. */
+    this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
+    /** @type {ReturnType<typeof createDropPlanner> | null} */
+    this.dropPlanner = null;
     // The police (police/director.js): the director decides, the Drive tells it what is true and
     // carries out its orders, the sim drives the units. A call for a car goes to the nearest
     // station (police/stations.js, B5): the unit appears in one of its bays and drives out.
@@ -195,6 +234,14 @@ export class Drive {
         stations: stationPads,
         solid: this.solid,
       };
+      this.dropPlanner = createDropPlanner({
+        ground: world.ground,
+        net: this.trafficNet,
+        traffic: this.traffic,
+        police: this.police,
+        skyline: this.heliWorld.skyline,
+        covered: this.heliWorld.covered,
+      });
     } else this.helis = [];
   }
 
@@ -250,6 +297,9 @@ export class Drive {
     for (const h of this.helis) {
       if (h.state === 'parked') continue;
       out.push({ kind: 'heli', x: h.x, z: h.z, yaw: h.yaw, search: h.spot.on ? { x: h.spot.x, z: h.spot.z, r: h.spot.r } : undefined });
+    }
+    if (this.carrier.state !== 'gone') {
+      out.push({ kind: 'heli', x: this.carrier.x, z: this.carrier.z, yaw: this.carrier.yaw });
     }
     const pursuit = this.police.pursuit;
     const searching = this.police.active && pursuit?.pstate === 'cooldown';
@@ -315,19 +365,30 @@ export class Drive {
         return at ? planRoadblock({ lane: at.lane, s: at.s, sample: (l, x, o) => this.trafficNet.sample(l, x, o) }, level) : null;
       },
       weather,
+      rally: !!this.rally,
+      carrierBusy: this.carrier.state !== 'gone',
     });
     this.tollKmh = null;
     this.policeOrders = orders;
 
-    // The units: a call in a pursuit goes to the nearest station and a car appears in one of its
-    // bays, lights on, driving out to the road and on to the player; a call with no free bay waits
-    // a second and is tried again. Patrols spawn among the traffic as they always have.
+    for (let i = 0; i < happened.selfWrecks.length; i++) this.police.unitRecycled();
     this.dispatcher.step(dt, s, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: yaw, weather });
+    if (orders.airDrop) {
+      const ctx = this.dropPlanner && this.carrierView.ok ? this.dropPlanner(s) : null;
+      const spot = ctx ? planDrop(ctx) : null;
+      if (!spot) {
+        this.police.dropSchedule.failed();
+      } else {
+        this.carrier.order(spot, s, weatherLook(weather).fogFar, orders.airDropKind || 'police');
+        this.banner('AIR DROP INBOUND', { sub: '', tone: 'bad' });
+      }
+    }
     if (orders.release) {
       this.traffic.command(false, { keep: this.traffic.patrolTarget, unpark: true });
       this.blockUnits = [];
       for (const a of this.blockBarriers) a.fade = 0;
       this.blockBarriers = [];
+      if (this.carrier.state === 'inbound') this.carrier.enterOutbound(this.heliWorld?.skyline);
     }
     // A unit that goes home drives back to the nearest station and is put away there, its car
     // returning to that station's stock.
@@ -404,11 +465,18 @@ export class Drive {
         h = c;
       }
     }
+    if (this.carrier.state !== 'gone') {
+      const dc = Math.hypot(this.carrier.x - s.x, this.carrier.y - s.y, this.carrier.z - s.z);
+      if (dc < best) {
+        best = dc;
+        h = this.carrier;
+      }
+    }
     if (!h) {
       this.heliDist = Infinity;
       return { rate: 0, gain: 0 };
     }
-    const d = Math.hypot(h.x - s.x, h.y - s.y, h.z - s.z);
+    const d = best;
     const closing = Number.isFinite(this.heliDist) && dt > 0 ? (this.heliDist - d) / dt : 0;
     this.heliDist = d;
     return rotorSound(d, closing);
@@ -416,6 +484,15 @@ export class Drive {
 
   /** The banner for what the police just did, and the hit of a unit taken out. @param {{ type: string, [k: string]: any }} e */
   policeEvent(e) {
+    if (e.type === 'destroyed') {
+      const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
+      this.takedownState = td.state;
+      this.banner(td.head, { sub: td.sub, tone: 'police', seconds: 2.4 });
+      if (td.flash) this.flash(td.strength);
+      this.rig.bump(12);
+      audio.takedown();
+      return;
+    }
     const yen = (n) => `¥${Math.round(n || 0).toLocaleString('en-US')}`;
     /** @type {Record<string, [string, { sub?: string, tone?: import('./ui/menus.js').BannerTone, seconds?: number }]>} */
     const banners = {
@@ -426,7 +503,6 @@ export class Drive {
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A PUMP', tone: 'bad' }],
-      destroyed: ['COP TAKEN OUT', { sub: `+${yen(e.bounty)}   ${String(e.name || '').toUpperCase()}`, tone: 'police', seconds: 2.4 }],
       escaped: ['ESCAPED', { sub: `BOUNTY ${yen(e.bounty)}`, tone: 'good', seconds: 3 }],
       busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}`, tone: 'bad', seconds: 3 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
@@ -434,12 +510,6 @@ export class Drive {
     };
     const b = banners[e.type];
     if (b) this.banner(b[0], b[1]);
-    if (e.type === 'destroyed') {
-      // Most Wanted's takedown: a white flash, a jolt and a crunch.
-      this.flash();
-      this.rig.bump(12);
-      audio.takedown();
-    }
   }
 
   /**
@@ -507,6 +577,10 @@ export class Drive {
     this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
     this.dispatcher.reset();
+    this.carrier.state = 'gone';
+    this.carrier.car.attached = false;
+    this.carrierView.update(this.carrier, 0);
+    this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;
@@ -972,6 +1046,43 @@ export class Drive {
       }
       this.heliViews[i].update(h);
     }
+    const carrierEvents = this.carrier.update(dt, {
+      player: s,
+      fogFar: weatherLook(this.world.weather ?? 0).fogFar,
+      skyline: this.heliWorld?.skyline,
+      onRoute: (spot) => onDropRoute(spot, s, this.trafficNet),
+      replan: () => {
+        const ctx = this.dropPlanner ? this.dropPlanner(s) : null;
+        return ctx ? planDrop(ctx) : null;
+      },
+    });
+    for (const ev of carrierEvents) {
+      if (ev.type === 'dropped') {
+        for (const a of this.traffic.agents) {
+          if (isUnit(a.kind) || this.traffic.isRival(a) || a.barrier || a.mode === 'parked') continue;
+          if (Math.hypot(a.x - ev.x, a.z - ev.z) > DROP_CLEAR_CIVIL) continue;
+          if (Math.hypot(a.x - s.x, a.z - s.z) <= DROP_KEEP_CIVIL_PLAYER) continue;
+          a.fade = 0;
+        }
+        const dropped = this.traffic.spawnDropped(ev.kind, {
+          ...ev,
+          lane: this.carrier.spot?.lane,
+          s: this.carrier.spot?.s,
+        });
+        if (dropped) {
+          if (!this.police.active) {
+            dropped.pursuit = false;
+            dropped.leave = true;
+          }
+          this.police.unitSpawned();
+          if (this.police.active) this.police.pursuit?.involve();
+        }
+        this.damageFx.dust(ev.x, dropped ? dropped.y : ev.y, ev.z, 14);
+        const dist = Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z);
+        if (dist <= DROP_SOUND_RANGE) audio.impact(9 * (1 - dist / DROP_SOUND_RANGE));
+      }
+    }
+    this.carrierView.update(this.carrier, dt);
     const gate = this.tolls.step({ x: x0, z: z0 }, s, s.speed * 3.6, this.time);
     if (gate) {
       const paid = Math.min(this.money, gate.fee);

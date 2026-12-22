@@ -188,7 +188,7 @@ export class TrafficRenderer {
       if (!m || m.n >= m.max) continue;
       const i = m.n++;
       _q.setFromAxisAngle(UP, a.yaw);
-      _p.set(a.x, a.y, a.z);
+      _p.set(a.x, a.y + (a.landY || 0), a.z);
       const f = a.fade < 1 ? Math.max(0.01, a.fade) : 1;
       _s.set(f, f, f);
       _m.compose(_p, _q, _s);

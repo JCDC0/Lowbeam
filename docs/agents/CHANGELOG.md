@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.13.5 (2026-12-23)
+
+Player-only takedown attribution with combo banners, and cargo carrier helicopter air drops wired in.
+
+- Job 1 (only player takedowns count):
+  - `src/traffic/sim.js`: tracks `playerHitAt` on hits of 2 m/s or more (`PLAYER_CREDIT_MIN_HIT`),
+    `playerKnocked` on non-unit cars knocked or wrecked by the player (cleared on return to `drive`),
+    and `chainHitAt` on hits from a player-knocked car or a unit that touched the player within the
+    previous 3 s (`CHAIN_CREDIT_WINDOW`). Destroying a unit within 4 s (`TAKEDOWN_CREDIT_WINDOW`) of
+    either goes to `destroyed`; any other unit wreck goes to `selfWrecks` (still burning on the road
+    and still counted in `lost` and `wallDestroyed`). `collideAgents` also skips already-faded agents.
+  - `src/police/director.js`: adds pure `takedownBanner(state, bounty, name, now)` with 2.5 s combo
+    window (`COP TAKEN OUT`, `DOUBLE TAKEDOWN`, `TRIPLE TAKEDOWN`, `COPS TAKEN OUT xN`), summed bounty,
+    and white flash throttled to once per 1.2 s at 60 % strength after the first flash in a combo.
+  - `src/ui/menus.js`, `style.css`: `flasher(ui)` accepts an optional `strength` scaling `--flash`.
+  - `src/drive.js`: `stepPolice` passes only `happened.destroyed` to `police.update`, returns
+    `happened.selfWrecks` to `assigned` via `unitRecycled()`, and routes `'destroyed'` events through
+    `takedownBanner`.
+  - `tests/island/police-takedown.test.mjs` (new, 4 tests in `tests/island-police.test.mjs`).
+- Job 2 (helicopter drop wired in):
+  - `src/world/world.js`: loads `CARRIER_MODELS` with the other models.
+  - `src/police/director.js`: steps a `DropSchedule` while the pursuit is active (`chasing` is
+    `'pursuit'` or `'evading'` and `assigned > 0`), resets on pursuit begin and end, and sets
+    `airDrop: true` with `airDropKind` `'police'` at heat 3 and alternating `'police-int'` and
+    `'police-heavy'` at heat 4 and 5.
+  - `src/police/dispatch.js`: adds shared pure `straightNext`, `onDropRoute` (within 900 m ahead
+    across sibling lanes) and `createDropPlanner` (cover and decks with `lift > 2`, junction patches,
+    60 m around toll plazas, ramps, agents within 20 m on the lane and standing roadblocks within
+    150 m).
+  - `src/traffic/sim.js`, `src/traffic/render.js`: adds `spawnDropped(kindId, at)` (no `'slung'`
+    mode; `mode: 'drive'`, `free: true`, `pursuit: 'chase'`, `speed: 0`, ground height, 0.35 s
+    `landTime` dipping 0.12 m via `landY` without driving, then head-on chase straight toward the
+    player across grades until within `CHASE_RANGE`).
+  - `src/traffic/damage-fx.js`: adds public `dust(x, y, z, n)` reusing the `tireSmoke` puff pool.
+  - `src/drive.js`: owns `Carrier` and `CarrierView` (with `carrierCarMesh` using `KIND_MODELS` and
+    the kind's first paint), orders drops with banner `AIR DROP INBOUND` (sub `''`, tone `'bad'`),
+    clears civilians within 6 m (never within 60 m of the player), spawns dropped units, calls
+    `unitSpawned()`, emits 14 dust puffs, plays `audio.impact(9)` scaled by distance within 120 m,
+    sends inbound carriers outbound on pursuit end while lowering carriers finish, includes the
+    carrier in `rotorSound` and `policeMarkers` (without a searchlight).
+  - `tools/chasebench.mjs`: runs `DropSchedule`, `planDrop`, `Carrier` (no view), `spawnDropped`,
+    `selfWrecks` recycling, and prints `drop/m` and `self`.
+  - `tests/island/heli-drop.test.mjs` (new, 4 tests in `tests/island-police.test.mjs`): 200 planned
+    drops across the island, drop spawning/landing/chase, schedule guards and alternation, and
+    `onDropRoute`.
+
 ## 0.13.4 (2026-12-23)
 
 P1-5: split the old island's map files and add the Kuroshio Coast greybox.

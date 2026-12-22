@@ -41,7 +41,8 @@ import { TOLLS } from '../world/layout.js';
  *   barrier?: boolean, flattened?: boolean,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
- *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number
+ *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number,
+ *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -59,6 +60,15 @@ const KEEP = 620;
 /** Chasing or searching units beyond this straight-line distance for `RECYCLE_TIME` s out of view return to the pool. */
 export const RECYCLE_RANGE = 450;
 export const RECYCLE_TIME = 4;
+/** Minimum closing speed (m/s) that counts as player contact for takedown credit. */
+export const PLAYER_CREDIT_MIN_HIT = 2;
+/** Seconds a player-touched unit passes takedown credit to another unit it hits. */
+export const CHAIN_CREDIT_WINDOW = 3;
+/** Seconds after player or chained contact during which destroying a unit counts as the player's. */
+export const TAKEDOWN_CREDIT_WINDOW = 4;
+/** Landing dip duration (s) and depth (m) for a unit dropped by the carrier helicopter. */
+export const LAND_TIME = 0.35;
+export const LAND_DIP = 0.12;
 const WRECK_TIME = 24;
 /** A civilian or racer hit harder than this (closing speed, m/s) is wrecked; a lighter hit knocks it. */
 const CIVIL_WRECK_HIT = 18;
@@ -275,6 +285,8 @@ export class TrafficSim {
     this.civilWrecks = 0;
     /** @type {string[]} */
     this.destroyed = [];
+    /** @type {string[]} */
+    this.selfWrecks = [];
     /** The stations cars were put away at since the last `takeEvents`, for their stock. @type {any[]} */
     this.putAway = [];
     /** @type {{ lane: Lane, s: number }[]} the lanes at the player, refreshed each step while units chase. */
@@ -596,6 +608,35 @@ export class TrafficSim {
   }
 
   /**
+   * Spawns a chasing police unit at a helicopter drop spot with a short landing bounce during
+   * which it does not drive.
+   * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number, lane?: Lane, s?: number }} at
+   * @returns {Agent | null}
+   */
+  spawnDropped(kindId, at) {
+    const kind = UNIT_BY_ID.get(kindId) || UNIT_BY_ID.get('police');
+    const y = this.groundAt ? this.groundAt(at.x, at.z, at.y) : at.y;
+    const loc = (at.lane && at.s !== undefined ? { lane: at.lane, s: at.s } : null)
+      || this.net.locate(at.x, at.z, at.yaw, y + 0.5, 6)
+      || this.net.lanesAt(at.x, at.z, y + 0.5, 6)[0]
+      || (this.net.lanes[0] ? { lane: this.net.lanes[0], s: 0 } : null);
+    if (!loc) return null;
+    const factor = this.rng.range(kind.speed[0], kind.speed[1]);
+    const a = /** @type {Agent} */ ({
+      id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane: loc.lane, s: loc.s, speed: 0, factor,
+      x: at.x, y, z: at.z, yaw: at.yaw, vx: 0, vz: 0, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
+      changeDuration: 0, changeTimer: 0, changeStartX: 0, changeStartZ: 0, changePrevEx: 0, changePrevEz: 0,
+      mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
+      brake: 1, fade: 1, pursuit: 'chase', free: true, landTime: LAND_TIME, landY: 0, dropped: true,
+    });
+    this.choose(a);
+    this.agents.push(a);
+    return a;
+  }
+
+  /**
    * The lane spot to drive to from a point just off the road, like a station car bay: out along
    * the nose (which faces the street) until the road's lanes are found, the nearest sample first.
    * @param {number} x @param {number} y @param {number} z @param {number} yaw
@@ -751,7 +792,7 @@ export class TrafficSim {
       lost: this.lost, recycled: this.recycled, wallDestroyed: this.wallDestroyed,
       bendTicks: this.bendTicks, bendSlow: this.bendSlow,
       policeHit: this.policeHit, civilWrecks: this.civilWrecks,
-      destroyed: this.destroyed, putAway: this.putAway,
+      destroyed: this.destroyed, selfWrecks: this.selfWrecks, putAway: this.putAway,
     };
     this.lost = 0;
     this.recycled = 0;
@@ -761,6 +802,7 @@ export class TrafficSim {
     this.policeHit = 0;
     this.civilWrecks = 0;
     this.destroyed = [];
+    this.selfWrecks = [];
     this.putAway = [];
     return out;
   }
@@ -860,6 +902,17 @@ export class TrafficSim {
     if (searching && this.search) this.searchGoals = this.net.lanesAt(this.search.x, this.search.z, -Infinity, 60);
     for (const a of this.agents) {
       a.age += dt;
+      if (a.landTime && a.landTime > 0) {
+        a.landTime = Math.max(0, a.landTime - dt);
+        const u = 1 - a.landTime / LAND_TIME;
+        a.landY = -LAND_DIP * Math.sin(u * Math.PI);
+        a.speed = 0;
+        a.vx = 0;
+        a.vz = 0;
+        a.yawRate = 0;
+        continue;
+      }
+      if (a.landY) a.landY = 0;
       if (this.rallyRoad && a.lane.road.id === this.rallyRoad && a.mode === 'drive') {
         // The stage belongs to the player during a run, so anything still on it fades out.
         a.fade -= dt * 2;
@@ -1797,12 +1850,13 @@ export class TrafficSim {
       }
     }
     let unitPs = 0;
+    let aimDir = /** @type {1 | -1} */ (uAt ? uAt.lane.dir : 1);
     let onRoadAim = false;
     if (uAt && pAt && realDist > ROAD_AIM_MIN && this.linkedLane(uAt.lane, pAt.lane)) {
       const sameRoad = uAt.lane.road.id === pAt.lane.road.id;
       const oppositeTwoWay = sameRoad && !uAt.lane.oneway && uAt.lane.dir !== pAt.lane.dir;
       let pastStopped = false;
-      if (sameRoad && (player.speed ?? 0) <= 2 && uAt.lane.dir === pAt.lane.dir) {
+      if (!a.dropped && sameRoad && (player.speed ?? 0) <= 2 && uAt.lane.dir === pAt.lane.dir) {
         let ds = pAt.s - uAt.s;
         if (uAt.lane.closed) {
           if (ds > uAt.lane.length / 2) ds -= uAt.lane.length;
@@ -1814,12 +1868,15 @@ export class TrafficSim {
         const road = uAt.lane.road;
         const dir = uAt.lane.dir;
         unitPs = dir > 0 ? uAt.s : road.path.length - uAt.s;
+        const uq = road.path.sample(unitPs, this._q);
+        const headOn = !!a.dropped && ((player.x - a.x) * uq.tx * dir + (player.z - a.z) * uq.tz * dir < 0);
+        aimDir = /** @type {1 | -1} */ (headOn ? -dir : dir);
         let look = clamp(a.speed * ROAD_LOOKAHEAD, 8, 45);
         if (slot && realDist <= FAN_OUT_RANGE) look = Math.min(look, Math.max(10, realDist * 0.6));
-        const aimPs = road.path.wrapS(unitPs + dir * look);
+        const aimPs = road.path.wrapS(unitPs + aimDir * look);
         const q = road.path.sample(aimPs, this._q);
-        const dirTx = q.tx * dir;
-        const dirTz = q.tz * dir;
+        const dirTx = q.tx * aimDir;
+        const dirTz = q.tz * aimDir;
         const leftX = dirTz;
         const leftZ = -dirTx;
         let across = slotAcross;
@@ -1829,7 +1886,7 @@ export class TrafficSim {
           const pLeftX = qp.tz * dir;
           const pLeftZ = -qp.tx * dir;
           const pAcross = (est.x - qp.x) * pLeftX + (est.z - qp.z) * pLeftZ;
-          across = pAcross + slotAcross;
+          across = (headOn ? -pAcross : pAcross) + slotAcross;
         } else if (slot && !sameRoad && uAt.lane.dir === pAt.lane.dir) {
           const pRoad = pAt.lane.road;
           const pPs = pAt.lane.dir > 0 ? pAt.s : pRoad.path.length - pAt.s;
@@ -1847,7 +1904,7 @@ export class TrafficSim {
         const limit = Math.max(0, hw - a.kind.width / 2 - EDGE_MARGIN);
         let clamped = clamp(across, -limit, limit);
         if (realDist > ROAD_AIM_MIN) {
-          clamped = this.avoidAcross(a, road, unitPs, dir, clamped, limit);
+          clamped = this.avoidAcross(a, road, unitPs, aimDir, clamped, limit);
         }
         tx = q.x + leftX * clamped;
         tz = q.z + leftZ * clamped;
@@ -1919,7 +1976,7 @@ export class TrafficSim {
     let v0 = (pathClear && isBehind) ? topSpeed : (a.kind.top ? this.pursuitSpeed(a, player) : a.lane.limit * a.kind.speed[1] * (0.7 + 0.12 * this.heat));
 
     const bendGrip = CHASE_BEND_GRIP * (1 - 0.25 * wet);
-    const vBend = uAt ? this.bendSpeed(uAt.lane.road, unitPs, uAt.lane.dir, a.speed, bendGrip) : Infinity;
+    const vBend = uAt ? this.bendSpeed(uAt.lane.road, unitPs, aimDir, a.speed, bendGrip) : Infinity;
     this.bendTicks++;
     if (vBend < player.speed && v0 >= player.speed) this.bendSlow++;
     v0 = Math.min(v0, vBend);
@@ -2086,7 +2143,8 @@ export class TrafficSim {
     const search = a.pursuit === 'search';
     const d = Math.hypot(player.x - a.x, player.z - a.z);
     const level = player.y === undefined || Math.abs(a.y - player.y) < 3;
-    if (!search && d < CHASE_RANGE && level) {
+    if (a.dropped && d < CHASE_RANGE) a.dropped = false;
+    if (!search && (d < CHASE_RANGE || a.dropped) && (level || a.dropped)) {
       const clear = !this.clear || this.clear(a, player);
       a.blind = clear ? 0 : (a.blind || 0) + dt;
       if (clear || (a.free && a.blind < BLIND_TIME)) {
@@ -2095,6 +2153,7 @@ export class TrafficSim {
         this.stepChase(a, dt, player);
         return;
       }
+      if (a.dropped) a.dropped = false;
     }
     if (a.free && !this.rejoin(a)) {
       // Off every road (it followed the player through a car park): keep after them a while.
@@ -2900,7 +2959,7 @@ export class TrafficSim {
    * are gone; short of that, in a pursuit it is only shoved and drives on free from where it was
    * pushed to, and a parked one stays put.
    * @param {Agent} a @param {number} hit closing speed, m/s @param {number} other mass of what hit it
-   * @param {{ scale?: number, noKnock?: boolean }} [opts]
+   * @param {{ scale?: number, noKnock?: boolean, fromPlayer?: boolean }} [opts]
    */
   knock(a, hit, other, opts = undefined) {
     if (a.mode === 'wreck') return;
@@ -2929,6 +2988,7 @@ export class TrafficSim {
       a.free = false;
       a.ex = a.ez = 0;
       a.changeDuration = 0;
+      if (opts?.fromPlayer) a.playerKnocked = true;
       return;
     }
     if (a.mode === 'parked') {
@@ -2936,6 +2996,7 @@ export class TrafficSim {
       a.knockAge = 0;
       a.ex = a.ez = 0;
       a.changeDuration = 0;
+      if (!unit && opts?.fromPlayer) a.playerKnocked = true;
       return;
     }
     if (unit && a.pursuit) {
@@ -2947,6 +3008,7 @@ export class TrafficSim {
     a.mode = 'knocked';
     a.ex = a.ez = 0;
     a.changeDuration = 0;
+    if (!unit && opts?.fromPlayer) a.playerKnocked = true;
   }
 
   /**
@@ -2960,8 +3022,30 @@ export class TrafficSim {
   }
 
   /**
-   * A unit with no hit points left: it is a wreck, its bar and siren die with it, it is lost to the
-   * pursuit and reported by kind for the bounty. It burns where it stops (`damage-fx.js`).
+   * Whether hitting `a` transfers player takedown credit: a civilian or racer knocked by the
+   * player, or a unit that touched the player within `CHAIN_CREDIT_WINDOW` seconds.
+   * @param {Agent} o
+   */
+  creditsPlayer(o) {
+    if (isUnit(o.kind)) return o.playerHitAt !== undefined && this.time - o.playerHitAt <= CHAIN_CREDIT_WINDOW;
+    return !!o.playerKnocked && (o.mode === 'knocked' || o.mode === 'wreck');
+  }
+
+  /**
+   * Whether destroying unit `a` now belongs to the player (within `TAKEDOWN_CREDIT_WINDOW` s
+   * of direct player contact or chained contact).
+   * @param {Agent} a
+   */
+  isPlayerTakedown(a) {
+    const direct = a.playerHitAt !== undefined && this.time - a.playerHitAt <= TAKEDOWN_CREDIT_WINDOW;
+    const chained = a.chainHitAt !== undefined && this.time - a.chainHitAt <= TAKEDOWN_CREDIT_WINDOW;
+    return direct || chained;
+  }
+
+  /**
+   * A unit with no hit points left: it is a wreck and its bar and siren die with it. It burns
+   * where it stops (`damage-fx.js`); only takedowns within the credit window pay the player and
+   * count as lost, while self wrecks go into `selfWrecks` so their slot returns to the pool.
    * @param {Agent} a
    */
   destroy(a) {
@@ -2976,7 +3060,8 @@ export class TrafficSim {
     a.ex = a.ez = 0;
     a.changeDuration = 0;
     this.lost++;
-    this.destroyed.push(a.kind.id);
+    if (this.isPlayerTakedown(a)) this.destroyed.push(a.kind.id);
+    else this.selfWrecks.push(a.kind.id);
   }
 
   /**
@@ -3029,6 +3114,7 @@ export class TrafficSim {
         this.net.sample(at.lane, at.s, q);
         if (q.tx * fx + q.tz * fz > 0.8) {
           a.mode = 'drive';
+          a.playerKnocked = false;
           a.signal = 0;
           a.signalTimer = 0;
           a.signalTarget = null;
@@ -3053,8 +3139,10 @@ export class TrafficSim {
     for (let it = 0; it < 2; it++) {
       for (let i = 0; i < n; i++) {
         const a = this.agents[i];
+        if (a.fade <= 0) continue;
         for (let j = i + 1; j < n; j++) {
           const o = this.agents[j];
+          if (o.fade <= 0) continue;
           if (Math.abs(o.x - a.x) > 12 || Math.abs(o.z - a.z) > 12 || Math.abs(o.y - a.y) > 2.5) continue;
           if (a.mode === 'parked' && o.mode === 'parked') continue;
 
@@ -3067,7 +3155,10 @@ export class TrafficSim {
             if (hit <= 0) continue;
             if (hit <= 6) {
               this.applyBody(o, B);
-              if (hit >= 3 && it === 0) this.knock(o, hit, a.kind.mass);
+              if (hit >= 3 && it === 0) {
+                if (hit >= PLAYER_CREDIT_MIN_HIT && this.creditsPlayer(a)) o.chainHitAt = this.time;
+                this.knock(o, hit, a.kind.mass);
+              }
             } else {
               const Areal = this.bodyOfAgent(a);
               const Breal = this.bodyOfAgent(o);
@@ -3075,6 +3166,12 @@ export class TrafficSim {
               this.applyBody(a, Areal);
               this.applyBody(o, Breal);
               if (it === 0) {
+                const aCredit = this.creditsPlayer(o);
+                const oCredit = this.creditsPlayer(a);
+                if (hit >= PLAYER_CREDIT_MIN_HIT) {
+                  if (aCredit) a.chainHitAt = this.time;
+                  if (oCredit) o.chainHitAt = this.time;
+                }
                 this.knock(a, hit, o.kind.mass);
                 this.knock(o, hit, a.kind.mass);
               }
@@ -3088,7 +3185,10 @@ export class TrafficSim {
             if (hit <= 0) continue;
             if (hit <= 6) {
               this.applyBody(a, A);
-              if (hit >= 3 && it === 0) this.knock(a, hit, o.kind.mass);
+              if (hit >= 3 && it === 0) {
+                if (hit >= PLAYER_CREDIT_MIN_HIT && this.creditsPlayer(o)) a.chainHitAt = this.time;
+                this.knock(a, hit, o.kind.mass);
+              }
             } else {
               const Areal = this.bodyOfAgent(a);
               const Breal = this.bodyOfAgent(o);
@@ -3096,6 +3196,12 @@ export class TrafficSim {
               this.applyBody(a, Areal);
               this.applyBody(o, Breal);
               if (it === 0) {
+                const aCredit = this.creditsPlayer(o);
+                const oCredit = this.creditsPlayer(a);
+                if (hit >= PLAYER_CREDIT_MIN_HIT) {
+                  if (aCredit) a.chainHitAt = this.time;
+                  if (oCredit) o.chainHitAt = this.time;
+                }
                 this.knock(a, hit, o.kind.mass);
                 this.knock(o, hit, a.kind.mass);
               }
@@ -3107,6 +3213,12 @@ export class TrafficSim {
             if (hit <= 0) continue;
             this.applyBody(a, A);
             this.applyBody(o, B);
+            if (it === 0 && hit >= PLAYER_CREDIT_MIN_HIT) {
+              const aCredit = this.creditsPlayer(o);
+              const oCredit = this.creditsPlayer(a);
+              if (aCredit) a.chainHitAt = this.time;
+              if (oCredit) o.chainHitAt = this.time;
+            }
             if (hit >= 3 && it === 0) {
               const aChasing = isUnit(a.kind) && !!a.pursuit && a.pursuit !== 'search' && a.mode !== 'wreck';
               const oChasing = isUnit(o.kind) && !!o.pursuit && o.pursuit !== 'search' && o.mode !== 'wreck';
@@ -3229,7 +3341,8 @@ export class TrafficSim {
           collideCars(me, bodyReal);
           this.applyBody(a, bodyReal);
           if (isUnit(a.kind)) this.policeHit += hit;
-          this.knock(a, hit, spec.mass);
+          if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
+          this.knock(a, hit, spec.mass, { fromPlayer: true });
         }
       } else {
         const body = this.bodyOfAgent(a);
@@ -3238,7 +3351,11 @@ export class TrafficSim {
         hardest = Math.max(hardest, hit);
         this.applyBody(a, body);
         if (isUnit(a.kind)) this.policeHit += hit;
-        this.knock(a, hit, spec.mass);
+        if (hit >= PLAYER_CREDIT_MIN_HIT) {
+          a.playerHitAt = this.time;
+          if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
+        }
+        this.knock(a, hit, spec.mass, { fromPlayer: true });
       }
     }
     return hardest;

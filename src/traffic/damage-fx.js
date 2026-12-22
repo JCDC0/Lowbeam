@@ -152,6 +152,8 @@ class Puffs {
 const GREY = [0.32, 0.32, 0.34];
 const TIRE_WHITE = [0.62, 0.62, 0.64];
 const TIRE_GREY = [0.4, 0.4, 0.42];
+const DUST_LIGHT = [0.68, 0.65, 0.58];
+const DUST_DARK = [0.38, 0.36, 0.32];
 const DARK = [0.06, 0.06, 0.07];
 const FLAME_HOT = [1.0, 0.78, 0.32];
 const FLAME_RED = [0.85, 0.16, 0.04];
@@ -171,6 +173,16 @@ export class DamageFx {
     this.owed = new Map();
     /** Each car's yaw last frame, for its turn rate, and its tire smoke owed. @type {Map<number | string, { yaw: number, owed: number }>} */
     this.tires = new Map();
+  }
+
+  /**
+   * Emits a burst of ground dust puffs around `(x, y, z)`.
+   * @param {number} x @param {number} y @param {number} z @param {number} [n]
+   */
+  dust(x, y, z, n = 14) {
+    for (let i = 0; i < n; i++) {
+      this.tireSmoke.emit(x, y + 0.35, z, 1.4, 0.9, 3.6, 0.9, 0.42, DUST_LIGHT, DUST_DARK, 2.8);
+    }
   }
 
   /**

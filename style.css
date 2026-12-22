@@ -393,7 +393,7 @@ html, body {
 }
 .flash.go { animation: flash-go 0.28s ease-out both; }
 @keyframes flash-go {
-  from { opacity: 0.85; }
+  from { opacity: var(--flash, 0.85); }
   to { opacity: 0; }
 }
 

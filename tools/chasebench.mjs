@@ -15,7 +15,10 @@ import { TrafficSim } from '../src/traffic/sim.js';
 import { isUnit } from '../src/traffic/kinds.js';
 import { PoliceDirector, SIGHT_RANGE, inSight } from '../src/police/director.js';
 import { StationBoard } from '../src/police/stations.js';
-import { Dispatcher } from '../src/police/dispatch.js';
+import { Dispatcher, createDropPlanner, onDropRoute } from '../src/police/dispatch.js';
+import { Carrier, planDrop } from '../src/police/carrier.js';
+import { Skyline } from '../src/police/heli.js';
+import { WORLD_HALF } from '../src/world/layout.js';
 import { clearLine } from '../src/police/sight.js';
 import { planRoadblock } from '../src/police/roadblock.js';
 import { weatherLook, FOG_DRY } from '../src/render/weather.js';
@@ -48,9 +51,9 @@ function pct(sorted, p) {
 
 /**
  * Runs one 60 s pursuit on a route, heat and seed.
- * @param {{ ground: Ground, net: TrafficNet, colliders: Colliders, policeLots: any[], route: { id: string, speed: number, index: number }, heat: number, seed: number }} opts
+ * @param {{ ground: Ground, net: TrafficNet, colliders: Colliders, policeLots: any[], skyline: Skyline, route: { id: string, speed: number, index: number }, heat: number, seed: number }} opts
  */
-function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
+function runCase({ ground, net, colliders, policeLots, skyline, route, heat, seed }) {
   const lane = net.lane(route.id, 1, route.index);
   if (!lane) throw new Error(`Missing lane for route ${route.id}`);
   const terrain = ground.hf;
@@ -71,6 +74,16 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
   const rng = makeRng(seed + 100);
   const police = new PoliceDirector({ rand: () => rng.next() });
   const dispatcher = new Dispatcher({ police, stations, traffic: sim });
+  const deck = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
+  const dropPlanner = createDropPlanner({
+    ground,
+    net,
+    traffic: sim,
+    police,
+    skyline,
+    covered: (x, z, y) => ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5,
+  });
+  const carrier = new Carrier();
 
   let arc = ((seed - 1) * lane.length) / SEEDS.length;
   const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
@@ -106,7 +119,9 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
   let sumRecycled = 0;
   let sumLost = 0;
   let sumDestroyed = 0;
+  let sumSelfWrecks = 0;
   let sumWallDestroyed = 0;
+  let sumDrops = 0;
   let sumBendTicks = 0;
   let sumBendSlow = 0;
   /** @type {number[]} */
@@ -133,6 +148,29 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     sim.update(DT, player, WEATHER);
     simTimes.push(performance.now() - t0);
 
+    const carrierEvents = carrier.update(DT, {
+      player,
+      fogFar,
+      skyline,
+      onRoute: (spot) => onDropRoute(spot, player, net),
+      replan: () => {
+        const ctx = dropPlanner(player);
+        return ctx ? planDrop(ctx) : null;
+      },
+    });
+    for (const ev of carrierEvents) {
+      if (ev.type === 'dropped') {
+        const dropped = sim.spawnDropped(ev.kind, { ...ev, lane: carrier.spot?.lane, s: carrier.spot?.s });
+        if (dropped && !police.active) {
+          dropped.pursuit = false;
+          dropped.leave = true;
+        }
+        police.unitSpawned();
+        if (dropped && police.active) police.pursuit?.involve();
+        sumDrops++;
+      }
+    }
+
     const happened = sim.takeEvents();
     const units = sim.units().filter((a) => a.mode !== 'wreck').map((a) => {
       const d = Math.hypot(a.x - player.x, a.z - player.z);
@@ -157,6 +195,7 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
         return at ? planRoadblock({ lane: at.lane, s: at.s, sample: (l, x, o) => net.sample(l, x, o) }, level) : null;
       },
       weather: WEATHER,
+      carrierBusy: carrier.state !== 'gone',
     });
 
     if (orders.events.some((e) => e.type === 'escaped')) escaped = true;
@@ -165,10 +204,18 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     sumRecycled += happened.recycled || 0;
     sumLost += happened.lost || 0;
     sumDestroyed += (happened.destroyed || []).length;
+    sumSelfWrecks += (happened.selfWrecks || []).length;
     sumWallDestroyed += happened.wallDestroyed || 0;
     sumBendTicks += happened.bendTicks || 0;
     sumBendSlow += happened.bendSlow || 0;
+    for (let i = 0; i < (happened.selfWrecks?.length || 0); i++) police.unitRecycled();
     dispatcher.step(DT, player, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: player.yaw, weather: WEATHER });
+    if (orders.airDrop) {
+      const ctx = dropPlanner(player);
+      const spot = ctx ? planDrop(ctx) : null;
+      if (!spot) police.dropSchedule.failed();
+      else carrier.order(spot, player, fogFar, orders.airDropKind || 'police');
+    }
     for (const a of sim.agents) {
       if (!isUnit(a.kind) || beforeIds.has(a.id)) continue;
       totalSpawns++;
@@ -185,6 +232,7 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
       blockUnits = [];
       for (const a of blockBarriers) a.fade = 0;
       blockBarriers = [];
+      if (carrier.state === 'inbound') carrier.enterOutbound(skyline);
     }
     for (const a of sim.units()) {
       if (!a.leave || a.home || a.mode === 'wreck') continue;
@@ -255,7 +303,9 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     recycled: sumRecycled,
     lost: sumLost,
     destroyed: sumDestroyed,
+    selfWrecks: sumSelfWrecks,
     wallDestroyed: sumWallDestroyed,
+    drops: sumDrops,
     bendTicks: sumBendTicks,
     bendSlow: sumBendSlow,
     simTimes,
@@ -268,16 +318,17 @@ const net = new TrafficNet(ground.roads);
 const scatter = scatterWorld(ground);
 const colliders = new Colliders(scatter.circles, scatter.boxes);
 const policeLots = ground.lots.filter((p) => p.lot.kind === 'police');
+const skyline = new Skyline((x, z) => ground.hf.at(x, z), scatter.buildings, WORLD_HALF);
 const buildMs = performance.now() - tBuild;
 
 console.log(`Built world in ${(buildMs / 1000).toFixed(2)} s | ${DURATION} s per run | seeds ${SEEDS.join(',')} | dt ${(DT * 1000).toFixed(1)} ms`);
-console.log('route    speed  heat  first50   avg50   avg150  time50   scene  seen/sp  wall  esc  simP50ms  simP99ms');
-console.log('-------  -----  ----  -------  ------  -------  ------  ------  -------  ----  ---  --------  --------');
+console.log('route    speed  heat  first50   avg50   avg150  time50   scene  seen/sp  wall  esc  drop/m  simP50ms  simP99ms');
+console.log('-------  -----  ----  -------  ------  -------  ------  ------  -------  ----  ---  ------  --------  --------');
 
 const tRuns = performance.now();
 for (const route of ROUTES) {
   for (const heat of HEATS) {
-    const runs = SEEDS.map((seed) => runCase({ ground, net, colliders, policeLots, route, heat, seed }));
+    const runs = SEEDS.map((seed) => runCase({ ground, net, colliders, policeLots, skyline, route, heat, seed }));
     const hitFirst = runs.filter((r) => Number.isFinite(r.first50));
     const firstStr = hitFirst.length
       ? `${(hitFirst.reduce((a, r) => a + r.first50, 0) / hitFirst.length).toFixed(1)}s${hitFirst.length < SEEDS.length ? `(${hitFirst.length}/${SEEDS.length})` : ''}`
@@ -299,7 +350,9 @@ for (const route of ROUTES) {
     const rec = runs.reduce((a, r) => a + r.recycled, 0);
     const lost = runs.reduce((a, r) => a + r.lost, 0);
     const dest = runs.reduce((a, r) => a + r.destroyed, 0);
+    const self = runs.reduce((a, r) => a + r.selfWrecks, 0);
     const wall = runs.reduce((a, r) => a + r.wallDestroyed, 0);
+    const dropsPerMin = runs.reduce((a, r) => a + r.drops / (DURATION / 60), 0) / runs.length;
     const bendTicks = runs.reduce((a, r) => a + r.bendTicks, 0);
     const bendSlow = runs.reduce((a, r) => a + r.bendSlow, 0);
     const bendPct = bendTicks ? (bendSlow / bendTicks) * 100 : 0;
@@ -307,9 +360,9 @@ for (const route of ROUTES) {
       `${route.id.padEnd(7)}  ${String(route.speed).padStart(3)}ms  ${String(heat).padStart(4)}  ${firstStr.padStart(7)}  `
       + `${avg50.toFixed(2).padStart(6)}  ${avg150.toFixed(2).padStart(7)}  ${(share50.toFixed(1) + '%').padStart(6)}  `
       + `${avgScene.toFixed(2).padStart(6)}  ${`${seen}/${total}`.padStart(7)}  ${String(wall).padStart(4)}  ${String(esc).padStart(3)}  `
-      + `${p50.toFixed(3).padStart(8)}  ${p99.toFixed(3).padStart(8)}`
+      + `${dropsPerMin.toFixed(2).padStart(6)}  ${p50.toFixed(3).padStart(8)}  ${p99.toFixed(3).padStart(8)}`
     );
-    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} ahd=${mSum.ahead} | rec=${rec} lost=${lost} dest=${dest} | bend=${bendPct.toFixed(1)}% | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
+    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} ahd=${mSum.ahead} | rec=${rec} lost=${lost} dest=${dest} self=${self} | bend=${bendPct.toFixed(1)}% | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
   }
 }
 console.log(`Total bench time: ${((performance.now() - tRuns) / 1000).toFixed(2)} s`);

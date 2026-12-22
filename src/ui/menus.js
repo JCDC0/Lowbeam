@@ -118,13 +118,14 @@ export function bannerer(ui) {
 /**
  * A white flash over the whole screen, for a hit that matters (a unit taken out).
  * @param {HTMLElement} ui
- * @returns {() => void}
+ * @returns {(strength?: number) => void}
  */
 export function flasher(ui) {
   const el = document.createElement('div');
   el.className = 'flash';
   ui.appendChild(el);
-  return () => {
+  return (strength = 1) => {
+    el.style.setProperty('--flash', String(0.85 * strength));
     el.classList.remove('go');
     void el.offsetWidth;
     el.classList.add('go');
