@@ -1,0 +1,477 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Arsenal, MAX_BARS, POLICE_WEAPONS, START_BARS, WEAPONS } from '../src/weapons/arsenal.js';
+
+function makePlayer(over = {}) {
+  return { x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, ...over };
+}
+
+function makeCar(id, over = {}) {
+  return {
+    id,
+    x: 0,
+    z: 30,
+    vx: 0,
+    vz: 0,
+    yaw: 0,
+    mass: 1500,
+    unit: true,
+    racer: false,
+    kind: 'police',
+    slot: null,
+    clear: true,
+    ...over,
+  };
+}
+
+function makeScene(over = {}) {
+  return {
+    player: makePlayer(),
+    fire: /** @type {[boolean, boolean]} */ ([false, false]),
+    cars: [],
+    helis: [],
+    heat: 5,
+    chase: 'pursuit',
+    chaseTime: 20,
+    rally: false,
+    ...over,
+  };
+}
+
+function stepFor(arsenal, duration, dt, sceneFn) {
+  const n = Math.round(duration / dt);
+  const all = [];
+  let view = null;
+  for (let i = 0; i < n; i++) {
+    const t = i * dt;
+    const res = arsenal.step(dt, sceneFn(i, t));
+    for (const e of res.effects) all.push({ t: t + dt, ...e });
+    view = res.view;
+  }
+  return { effects: all, view };
+}
+
+function near(a, b, tol = 1e-6, msg = '') {
+  assert.ok(Math.abs(a - b) <= tol, `${msg} expected ${b}, got ${a}`);
+}
+
+test('defaults, slot validation, charge cap and reset', () => {
+  const a = new Arsenal();
+  assert.deepEqual(a.slots, ['emp', 'shockwave']);
+  assert.equal(a.bars, START_BARS);
+  assert.equal(START_BARS, 1);
+  assert.equal(MAX_BARS, 3);
+
+  assert.throws(() => new Arsenal({ slots: ['emp', 'emp'] }));
+  assert.throws(() => a.setSlots('mine', 'mine'));
+  assert.throws(() => a.setSlots(/** @type {any} */ ('laser'), 'emp'));
+
+  a.setSlots('mine', 'emp');
+  assert.deepEqual(a.slots, ['mine', 'emp']);
+
+  a.earn(1.5);
+  near(a.bars, 2.5);
+  a.earn(-5);
+  near(a.bars, 2.5);
+  a.earn(10);
+  near(a.bars, 3);
+
+  const res = a.step(1 / 60, makeScene({ fire: [true, false] }));
+  assert.equal(res.view.mines.length, 1);
+  near(res.view.bars, 2.5);
+
+  a.reset();
+  const after = a.step(1 / 60, makeScene());
+  near(after.view.bars, 1);
+  assert.equal(after.view.mines.length, 0);
+  assert.equal(after.view.slots[0].rest, 0);
+  assert.equal(after.view.slots[1].rest, 0);
+  assert.equal(after.view.slots[0].lock, null);
+  assert.equal(after.view.stalled, false);
+});
+
+test('two slots fire independently and share the charge pool safely', () => {
+  const a = new Arsenal({ slots: ['emp', 'shockwave'] });
+  a.earn(1);
+  const unit = makeCar(1, { z: 20 });
+  const r0 = a.step(1 / 60, makeScene({ fire: [true, false], cars: [unit] }));
+  assert.equal(r0.view.slots[0].lock?.id, 1);
+  assert.equal(r0.view.slots[1].ready, true);
+
+  const r1 = a.step(1 / 60, makeScene({ fire: [false, true], cars: [unit] }));
+  assert.ok(r1.effects.some((e) => e.type === 'push' && e.id === 1));
+  near(r1.view.bars, 1);
+  assert.equal(r1.view.slots[0].lock?.id, 1);
+  near(r1.view.slots[1].rest, WEAPONS.shockwave.rest);
+
+  a.reset();
+  const s0 = a.step(1 / 60, makeScene({ fire: [true, false], cars: [unit] }));
+  assert.equal(s0.view.slots[0].lock?.id, 1);
+  const s1 = a.step(1 / 60, makeScene({ fire: [false, true], cars: [unit] }));
+  near(s1.view.bars, 0);
+  const run = stepFor(a, 1.0, 1 / 60, () => makeScene({ cars: [unit] }));
+  assert.equal(run.effects.filter((e) => e.type === 'stall').length, 0);
+  near(run.view.bars, 0);
+});
+
+test('player EMP range, cone, clear line, nearest pick and fail rest', () => {
+  const a = new Arsenal({ slots: ['emp', 'mine'] });
+  const rad185 = (18.5 * Math.PI) / 180;
+  const bad = [
+    makeCar(1, { z: 90.5 }),
+    makeCar(2, { x: Math.sin(rad185) * 40, z: Math.cos(rad185) * 40 }),
+    makeCar(3, { z: 30, clear: false }),
+    makeCar(4, { z: 20, unit: false, racer: true }),
+    makeCar(5, { z: 15, unit: false, racer: false }),
+  ];
+  const miss = a.step(1 / 60, makeScene({ fire: [true, false], cars: bad }));
+  assert.equal(miss.view.slots[0].lock, null);
+  near(miss.view.bars, 1);
+  near(miss.view.slots[0].rest, WEAPONS.emp.failRest);
+
+  const restCheck = a.step(0.5, makeScene({ fire: [true, false], cars: [makeCar(9, { z: 30 })] }));
+  assert.equal(restCheck.view.slots[0].lock, null);
+  assert.equal(restCheck.view.slots[0].ready, false);
+
+  a.step(0.2, makeScene({ cars: [makeCar(9, { z: 30 })] }));
+  const far = makeCar(10, { z: 90 });
+  const nearCar = makeCar(11, { x: Math.sin((17.5 * Math.PI) / 180) * 50, z: Math.cos((17.5 * Math.PI) / 180) * 50 });
+  const lockStart = a.step(1 / 60, makeScene({ fire: [true, false], cars: [far, nearCar] }));
+  assert.equal(lockStart.view.slots[0].lock?.id, 11);
+  near(lockStart.view.bars, 1);
+
+  a.reset();
+  const rotatedPlayer = makePlayer({ yaw: Math.PI / 2 });
+  const eastTarget = makeCar(20, { x: 89.5, z: 0 });
+  const rotLock = a.step(1 / 60, makeScene({ player: rotatedPlayer, fire: [true, false], cars: [eastTarget] }));
+  assert.equal(rotLock.view.slots[0].lock?.id, 20);
+});
+
+test('player EMP lock time, grace period, auto fire and helicopter targeting', () => {
+  const dt = 1 / 60;
+  const a = new Arsenal({ slots: ['emp', 'mine'] });
+  const unit = makeCar(1, { z: 50 });
+
+  const start = a.step(dt, makeScene({ fire: [true, false], cars: [unit] }));
+  assert.equal(start.view.slots[0].lock?.id, 1);
+  assert.ok(start.view.slots[0].lock.progress > 0);
+  near(start.view.bars, 1);
+
+  const mid = stepFor(a, 0.35, dt, () => makeScene({ cars: [{ ...unit, clear: false }] }));
+  assert.equal(mid.view.slots[0].lock?.id, 1);
+
+  const finish = stepFor(a, 0.6, dt, () => makeScene({ cars: [unit] }));
+  const stall = finish.effects.find((e) => e.type === 'stall');
+  const dmg = finish.effects.find((e) => e.type === 'damage');
+  assert.ok(stall && stall.id === 1 && stall.time === 3.5);
+  assert.ok(dmg && dmg.id === 1 && dmg.damage === 30);
+  near(finish.view.bars, 0);
+  assert.equal(finish.view.slots[0].lock, null);
+
+  a.reset();
+  a.step(dt, makeScene({ fire: [true, false], cars: [unit] }));
+  const broke = stepFor(a, 0.4, dt, () => makeScene({ cars: [{ ...unit, clear: false }] }));
+  assert.equal(broke.view.slots[0].lock, null);
+  near(broke.view.bars, 1);
+  assert.ok(broke.view.slots[0].rest > 0.5 && broke.view.slots[0].rest <= 0.6);
+
+  a.reset();
+  const heli = { id: 'h1', x: 0, z: 115, clear: true };
+  const lowHeat = a.step(dt, makeScene({ heat: 2, fire: [true, false], helis: [heli] }));
+  assert.equal(lowHeat.view.slots[0].lock, null);
+
+  a.reset();
+  a.step(dt, makeScene({ heat: 3, fire: [true, false], helis: [heli] }));
+  const heliRun = stepFor(a, 0.95, dt, () => makeScene({ heat: 3, helis: [heli] }));
+  const blind = heliRun.effects.find((e) => e.type === 'heliBlind');
+  assert.ok(blind && blind.id === 'h1' && blind.time === 6);
+  near(heliRun.view.bars, 0);
+
+  a.reset();
+  a.step(dt, makeScene({ fire: [true, false], cars: [unit] }));
+  const gone = a.step(dt, makeScene({ cars: [] }));
+  assert.equal(gone.view.slots[0].lock, null);
+  near(gone.view.bars, 1);
+  near(gone.view.slots[0].rest, WEAPONS.emp.failRest);
+});
+
+test('shockwave push falloff, mass clamping, lean spin, civilians and radius', () => {
+  const a = new Arsenal({ slots: ['emp', 'shockwave'] });
+  const cars = [
+    makeCar('near', { x: 0, z: 0, yaw: 0.2, mass: 1500 }),
+    makeCar('mid', { x: 0, z: 11, yaw: -0.2, mass: 1500 }),
+    makeCar('edge', { x: 0, z: 22, yaw: 0.1, mass: 1500 }),
+    makeCar('out', { x: 0, z: 22.1, mass: 1500 }),
+    makeCar('light', { x: 0, z: 11, mass: 500 }),
+    makeCar('heavy', { x: 0, z: 11, mass: 4000 }),
+    makeCar('civ', { x: 0, z: 11, unit: false, racer: false, mass: 1500 }),
+    makeCar('racer', { x: 0, z: 11, unit: false, racer: true, mass: 1500 }),
+  ];
+
+  const res = a.step(1 / 60, makeScene({ fire: [false, true], cars }));
+  near(res.view.bars, 0);
+  near(res.view.slots[1].rest, WEAPONS.shockwave.rest);
+
+  const byId = new Map(res.effects.filter((e) => e.type === 'push').map((e) => [e.id, e]));
+  assert.equal(byId.has('out'), false);
+
+  near(byId.get('near').dvz, 14, 1e-6, 'near push');
+  near(byId.get('near').damage, 45, 1e-6, 'near damage');
+  near(byId.get('near').spin, 2.5, 1e-6, 'near spin left');
+
+  near(byId.get('mid').dvz, 9, 1e-6, 'mid push');
+  near(byId.get('mid').damage, 27.5, 1e-6, 'mid damage');
+  assert.ok(byId.get('mid').spin < 0, 'negative lean spins negative');
+
+  near(byId.get('edge').dvz, 4, 1e-6, 'edge push');
+  near(byId.get('edge').damage, 10, 1e-6, 'edge damage');
+
+  near(byId.get('light').dvz, 9 * 1.4, 1e-6, 'light mass clamped to 1.4');
+  near(byId.get('heavy').dvz, 9 * 0.5, 1e-6, 'heavy mass clamped to 0.5');
+
+  near(byId.get('civ').dvz, 9 * 0.4, 1e-6, 'civilian gets 40% push');
+  assert.equal(byId.get('civ').damage, 0, 'civilian takes no damage');
+
+  near(byId.get('racer').dvz, 9, 1e-6, 'racer gets full push');
+  near(byId.get('racer').damage, 27.5, 1e-6, 'racer takes full damage');
+});
+
+test('player stun mine placement, arming, cap, life, trigger and splash', () => {
+  const dt = 1 / 60;
+  const a = new Arsenal({ slots: ['mine', 'shockwave'] });
+  a.earn(2);
+
+  const drop = a.step(dt, makeScene({ fire: [true, false], player: makePlayer({ x: 10, z: 20, yaw: Math.PI / 2 }) }));
+  assert.equal(drop.view.mines.length, 1);
+  near(drop.view.mines[0].x, 6);
+  near(drop.view.mines[0].z, 20);
+  assert.equal(drop.view.mines[0].armed, false);
+  assert.equal(drop.view.mines[0].by, 'player');
+  near(drop.view.bars, 2.5);
+  near(drop.view.slots[0].rest, WEAPONS.mine.rest);
+
+  const preArm = stepFor(a, 0.5, dt, () => makeScene({
+    cars: [makeCar('u', { x: 6, z: 20 })],
+  }));
+  assert.equal(preArm.effects.filter((e) => e.type === 'slow').length, 0);
+  assert.equal(preArm.view.mines[0].armed, false);
+
+  const armed = a.step(0.15, makeScene({
+    player: makePlayer({ x: 6, z: 20 }),
+    cars: [makeCar('civ', { x: 6, z: 20, unit: false, racer: false })],
+  }));
+  assert.equal(armed.effects.filter((e) => e.type === 'slow').length, 0);
+  assert.equal(armed.view.mines.length, 1);
+  assert.equal(armed.view.mines[0].armed, true);
+
+  const boom = a.step(dt, makeScene({
+    cars: [
+      makeCar('hit', { x: 8.5, z: 20 }),
+      makeCar('splash', { x: 12, z: 20, unit: false, racer: true }),
+      makeCar('civ', { x: 7, z: 20, unit: false, racer: false }),
+      makeCar('far', { x: 12.2, z: 20 }),
+    ],
+  }));
+  const slow = boom.effects.find((e) => e.type === 'slow');
+  assert.ok(slow && slow.id === 'hit' && slow.keep === 0.35 && slow.spin === 4 && slow.damage === 35);
+  const splashes = boom.effects.filter((e) => e.type === 'damage');
+  assert.equal(splashes.length, 1);
+  assert.equal(splashes[0].id, 'splash');
+  assert.equal(splashes[0].damage, 15);
+  assert.equal(boom.view.mines.length, 0);
+
+  a.reset();
+  a.earn(2);
+  for (let i = 0; i < 5; i++) {
+    a.step(0.5, makeScene({ fire: [true, false], player: makePlayer({ x: i * 10, z: 0 }) }));
+  }
+  assert.equal(a.step(dt, makeScene()).view.mines.length, 4);
+  const xs = a.step(dt, makeScene()).view.mines.map((m) => m.x);
+  assert.deepEqual(xs, [10, 20, 30, 40]);
+
+  const expired = stepFor(a, 25, 0.5, () => makeScene());
+  assert.equal(expired.view.mines.length, 0);
+});
+
+test('police EMP heat, cone, threat, shockwave break, stall, peace and cooldown', () => {
+  const dt = 1 / 60;
+  const unmarked = (over = {}) => makeCar('u1', { kind: 'police-fast', x: 0, z: -40, yaw: 0, ...over });
+
+  const a = new Arsenal();
+  assert.equal(a.step(dt, makeScene({ heat: 2, cars: [unmarked()] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, chaseTime: 9.9, cars: [unmarked()] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, chase: 'cooldown', cars: [unmarked()] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, rally: true, cars: [unmarked()] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [makeCar('c1', { kind: 'police', x: 0, z: -40 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [unmarked({ z: 40, yaw: Math.PI })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [unmarked({ z: -61 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [unmarked({ z: -40, clear: false })] })).view.threat, null);
+  const rad15 = (15 * Math.PI) / 180;
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [unmarked({ x: Math.sin(rad15) * 40, z: -Math.cos(rad15) * 40 })] })).view.threat, null);
+
+  const u1 = unmarked({ id: 'u1' });
+  const u2 = unmarked({ id: 'u2', z: -50 });
+  const first = a.step(dt, makeScene({ heat: 3, cars: [u1, u2] }));
+  assert.ok(first.view.threat);
+  assert.equal(first.view.threat.kind, 'emp');
+  assert.equal(first.view.threat.from, 'u1');
+  assert.ok(first.view.threat.progress > 0);
+
+  const grace = stepFor(a, 0.25, dt, () => makeScene({ heat: 3, cars: [{ ...u1, clear: false }, u2] }));
+  assert.equal(grace.view.threat?.from, 'u1');
+
+  const brokeBySw = a.step(dt, makeScene({ heat: 3, fire: [false, true], cars: [u1, u2] }));
+  assert.equal(brokeBySw.view.threat, null);
+
+  a.reset();
+  a.step(dt, makeScene({ heat: 3, fire: [true, false], cars: [makeCar('t', { z: 30 }), u1] }));
+  const hit = stepFor(a, 1.8, dt, () => makeScene({ heat: 3, cars: [makeCar('t', { z: 30 }), u1] }));
+  const pStall = hit.effects.find((e) => e.type === 'playerStall');
+  assert.ok(pStall && pStall.time === 1.6);
+  assert.equal(hit.view.stalled, true);
+  assert.equal(hit.view.slots[0].lock, null);
+  assert.equal(hit.view.slots[0].ready, false);
+  assert.equal(hit.view.slots[1].ready, false);
+  assert.equal(hit.effects.some((e) => e.type === 'playerSlow' || e.type === 'playerPush'), false);
+
+  const blocked = a.step(dt, makeScene({ heat: 3, fire: [false, true], cars: [makeCar('t', { z: 30 })] }));
+  assert.equal(blocked.effects.filter((e) => e.type === 'push').length, 0);
+
+  const afterStall = stepFor(a, 1.7, dt, () => makeScene({ heat: 3, cars: [u1] }));
+  assert.equal(afterStall.view.stalled, false);
+  assert.equal(afterStall.view.threat, null);
+
+  const cdRun = stepFor(a, 12.1, 0.1, () => makeScene({ heat: 3, cars: [u1] }));
+  assert.equal(cdRun.view.threat, null);
+  const relock = a.step(0.3, makeScene({ heat: 3, cars: [u1] }));
+  assert.equal(relock.view.threat?.kind, 'emp');
+});
+
+test('police stun mines obey heat, slot, 45 m or 1.2 s rule, cap, cooldown and peace', () => {
+  const dt = 1 / 60;
+  const a = new Arsenal();
+  const frontUnit = (id, z, over = {}) => makeCar(id, { slot: 'front', x: 0, z, yaw: 0, ...over });
+
+  assert.equal(a.step(dt, makeScene({ heat: 3, cars: [frontUnit('f1', 70)] })).view.mines.length, 0);
+  assert.equal(a.step(dt, makeScene({ heat: 4, cars: [frontUnit('f1', 70, { slot: 'row' })] })).view.mines.length, 0);
+  assert.equal(a.step(dt, makeScene({ heat: 4, cars: [frontUnit('f1', 48)] })).view.mines.length, 0);
+  assert.equal(
+    a.step(dt, makeScene({ heat: 4, player: makePlayer({ speed: 50 }), cars: [frontUnit('f1', 63)] })).view.mines.length,
+    0,
+  );
+
+  const dropped1 = a.step(dt, makeScene({ heat: 4, player: makePlayer({ speed: 50 }), cars: [frontUnit('f1', 64)] }));
+  assert.equal(dropped1.view.mines.length, 1);
+  assert.equal(dropped1.view.mines[0].by, 'police');
+  near(dropped1.view.mines[0].z, 60);
+
+  const tooSoon = stepFor(a, 8.8, 0.1, () => makeScene({ heat: 4, cars: [frontUnit('f2', 80)] }));
+  assert.equal(tooSoon.view.mines.length, 1);
+
+  const dropped2 = a.step(0.3, makeScene({ heat: 4, cars: [frontUnit('f2', 80)] }));
+  assert.equal(dropped2.view.mines.length, 2);
+
+  const capped = stepFor(a, 10, 0.5, () => makeScene({ heat: 4, cars: [frontUnit('f3', 100)] }));
+  assert.equal(capped.view.mines.length, 2);
+
+  const paused = a.step(dt, makeScene({ heat: 4, chase: 'cooldown', player: makePlayer({ x: 0, z: 60 }) }));
+  assert.equal(paused.effects.filter((e) => e.type === 'playerSlow').length, 0);
+  assert.equal(paused.view.mines.length, 2);
+
+  const rallyPaused = a.step(dt, makeScene({ heat: 4, rally: true, player: makePlayer({ x: 0, z: 60 }) }));
+  assert.equal(rallyPaused.effects.filter((e) => e.type === 'playerSlow').length, 0);
+  assert.equal(rallyPaused.view.mines.length, 2);
+
+  const ended = a.step(dt, makeScene({ heat: 4, chase: null, player: makePlayer({ x: 0, z: 60 }) }));
+  assert.equal(ended.view.mines.length, 0);
+
+  a.reset();
+  a.step(dt, makeScene({ heat: 4, player: makePlayer({ speed: 0 }), cars: [frontUnit('f1', 50)] }));
+  const hit = a.step(0.6, makeScene({ heat: 5, player: makePlayer({ x: 0, z: 46 }), cars: [makeCar('u', { kind: 'police-fast', z: 10 })] }));
+  const slow = hit.effects.find((e) => e.type === 'playerSlow');
+  assert.ok(slow && slow.keep === 0.5 && slow.spin === 0.6);
+  assert.equal(hit.view.threat, null);
+
+  const peace = stepFor(a, 4.9, 0.1, () => makeScene({ heat: 5, player: makePlayer({ x: 0, z: 46 }), cars: [makeCar('u', { kind: 'police-fast', z: 10 })] }));
+  assert.equal(peace.view.threat, null);
+
+  const resume = a.step(0.2, makeScene({ heat: 5, player: makePlayer({ x: 0, z: 46 }), cars: [makeCar('u', { kind: 'police-fast', z: 10 })] }));
+  assert.equal(resume.view.threat?.kind, 'emp');
+});
+
+test('police Rhino shockwave requires heat 5, side or bumper slot, 0.7 s charge, 12 m and 16 s cd', () => {
+  const dt = 1 / 60;
+  const a = new Arsenal();
+  const rhino = (over = {}) => makeCar('r1', { kind: 'police-heavy', slot: 'door', x: -6, z: 0, yaw: 0, ...over });
+
+  assert.equal(a.step(dt, makeScene({ heat: 4, cars: [rhino()] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ slot: 'front' })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ slot: 'row' })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ kind: 'police' })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ x: -13 })] })).view.threat, null);
+
+  const charge = a.step(dt, makeScene({ heat: 5, cars: [rhino()] }));
+  assert.equal(charge.view.threat?.kind, 'shockwave');
+  assert.equal(charge.view.threat?.from, 'r1');
+
+  const blast = stepFor(a, 0.7, dt, () => makeScene({ heat: 5, cars: [rhino()] }));
+  const push = blast.effects.find((e) => e.type === 'playerPush');
+  assert.ok(push);
+  near(push.dvx, 6, 1e-6);
+  near(push.dvz, 0, 1e-6);
+  assert.equal(blast.view.threat, null);
+
+  const noRepeat = stepFor(a, 15.8, 0.1, () => makeScene({ heat: 5, cars: [rhino({ slot: 'bumper' })] }));
+  assert.equal(noRepeat.view.threat, null);
+  const again = a.step(0.3, makeScene({ heat: 5, cars: [rhino({ slot: 'bumper' })] }));
+  assert.equal(again.view.threat?.kind, 'shockwave');
+
+  a.reset();
+  a.step(dt, makeScene({ heat: 5, cars: [rhino()] }));
+  const dodged = stepFor(a, 0.75, dt, () => makeScene({
+    heat: 5,
+    player: makePlayer({ x: 20, z: 0 }),
+    cars: [rhino(), makeCar('u', { kind: 'police-fast', x: 20, z: -30 })],
+  }));
+  assert.equal(dodged.effects.filter((e) => e.type === 'playerPush').length, 0);
+  assert.equal(dodged.view.threat?.kind, 'emp');
+});
+
+test('1/30 and 1/120 steps agree within one step and share deterministic output', () => {
+  function runScenario(dt) {
+    const a = new Arsenal({ slots: ['emp', 'mine'], rand: () => 0.25 });
+    a.earn(2);
+    const target = makeCar('c1', { x: 0, z: 40 });
+    const unmarked = makeCar('u1', { kind: 'police-fast', x: 0, z: -40 });
+    const rhino = makeCar('r1', { kind: 'police-heavy', slot: 'door', x: -8, z: 0 });
+    const times = {};
+    const total = 4.0;
+    const steps = Math.round(total / dt);
+    for (let i = 0; i < steps; i++) {
+      const t = i * dt;
+      const fire = /** @type {[boolean, boolean]} */ ([i === 0, i === 0]);
+      const res = a.step(dt, makeScene({
+        heat: 5,
+        chaseTime: 15,
+        fire,
+        cars: [target, unmarked, rhino],
+      }));
+      for (const e of res.effects) {
+        if (!times[e.type]) times[e.type] = t + dt;
+      }
+      if (!times.mineArmed && res.view.mines[0]?.armed) times.mineArmed = t + dt;
+    }
+    return times;
+  }
+
+  const t30 = runScenario(1 / 30);
+  const t120 = runScenario(1 / 120);
+  const tol = 1 / 30 + 1e-9;
+
+  for (const key of ['stall', 'mineArmed', 'playerPush', 'playerStall']) {
+    assert.ok(key in t30 && key in t120, `missing ${key}`);
+    assert.ok(Math.abs(t30[key] - t120[key]) <= tol, `${key}: 1/30=${t30[key]} vs 1/120=${t120[key]}`);
+  }
+
+  assert.deepEqual(runScenario(1 / 60), runScenario(1 / 60));
+});

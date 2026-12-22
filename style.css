@@ -1588,3 +1588,273 @@ html, body {
 .mp-note.warn { color: #ff8a70; }
 .mp-empty { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); padding: 8px; }
 @media (max-width: 840px) { .ac-side { display: none; } }
+
+/* weapons */
+#weapons-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 15;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  text-shadow: 0 1px 0 #000;
+}
+#weapons-hud .wh-layer {
+  position: absolute;
+  inset: 0;
+}
+#weapons-hud .wh-cluster {
+  position: absolute;
+  right: 318px;
+  bottom: 26px;
+  width: 156px;
+}
+#weapons-hud .wh-tiles {
+  display: flex;
+  gap: 8px;
+}
+#weapons-hud .wh-tile {
+  position: relative;
+  width: 74px;
+  height: 62px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding-top: 6px;
+  background: rgba(8, 12, 20, 0.62);
+  border-top: 2px solid #5fe0ff;
+  color: #5fe0ff;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+  overflow: hidden;
+}
+#weapons-hud:not(.no-fx) .wh-tile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px);
+}
+#weapons-hud .wh-tile[data-state='low'] {
+  opacity: 0.35;
+  border-top-color: #7d8590;
+  color: #b7c0cc;
+}
+#weapons-hud .wh-tile[data-state='resting'] {
+  border-top-color: #7d8590;
+  color: #9ba5b3;
+}
+#weapons-hud .wh-tile[data-state='locking'].blink-off {
+  border-top-color: transparent;
+}
+#weapons-hud .wh-tile.fired {
+  transform: translateY(-4px);
+}
+#weapons-hud .wh-flash {
+  position: absolute;
+  inset: 0;
+  background: #ffffff;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+#weapons-hud .wh-tile.fired .wh-flash {
+  opacity: 1;
+}
+#weapons-hud .wh-veil {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 0;
+  background: rgba(4, 6, 12, 0.72);
+  pointer-events: none;
+  z-index: 3;
+}
+#weapons-hud .wh-key {
+  position: absolute;
+  left: 11px;
+  top: 4px;
+  min-width: 14px;
+  padding: 0 3px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 12px;
+  text-align: center;
+  color: var(--ink);
+  background: rgba(8, 12, 20, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  z-index: 2;
+}
+#weapons-hud .wh-icon {
+  position: relative;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#weapons-hud .wh-icon svg {
+  width: 30px;
+  height: 30px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+#weapons-hud .wh-name {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+#weapons-hud .wh-lock-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: transparent;
+  z-index: 2;
+}
+#weapons-hud .wh-lock-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #5fe0ff;
+}
+#weapons-hud .wh-reason {
+  height: 13px;
+  margin-top: 3px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 13px;
+  letter-spacing: 0.18em;
+  color: #ffb347;
+  visibility: hidden;
+}
+#weapons-hud .wh-reason.on {
+  visibility: visible;
+}
+#weapons-hud .wh-bars {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+#weapons-hud .wh-bar {
+  position: relative;
+  width: 48px;
+  height: 6px;
+  background: rgba(8, 12, 20, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%);
+  overflow: hidden;
+}
+#weapons-hud .wh-bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #ffb347;
+}
+#weapons-hud .wh-bar.full i {
+  background: #5fe0ff;
+}
+#weapons-hud .wh-bar.pulse {
+  animation: wh-bar-pulse 0.2s ease-out;
+}
+@keyframes wh-bar-pulse {
+  0% { transform: scaleY(1.8); filter: brightness(1.9); }
+  100% { transform: scaleY(1); filter: brightness(1); }
+}
+#weapons-hud .wh-reticle {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 90px;
+  height: 90px;
+  transform: translate(-50%, -50%);
+  color: #5fe0ff;
+  pointer-events: none;
+}
+#weapons-hud .wh-reticle.locked {
+  color: #ff4a3a;
+}
+#weapons-hud .wh-reticle .c {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-color: currentColor;
+  border-style: solid;
+}
+#weapons-hud .wh-reticle .tl { left: 0; top: 0; border-width: 2px 0 0 2px; }
+#weapons-hud .wh-reticle .tr { right: 0; top: 0; border-width: 2px 2px 0 0; }
+#weapons-hud .wh-reticle .bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+#weapons-hud .wh-reticle .br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+#weapons-hud .wh-reticle-tag {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  font-family: var(--font-display);
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #ff4a3a;
+  white-space: nowrap;
+}
+#weapons-hud .wh-threat {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#weapons-hud .wh-tb {
+  position: absolute;
+  top: 26%;
+  height: 48%;
+  width: 18px;
+  border-color: #ff4a3a;
+  border-style: solid;
+}
+#weapons-hud .wh-tb-l {
+  left: 16px;
+  border-width: 3px 0 3px 3px;
+}
+#weapons-hud .wh-tb-r {
+  right: 16px;
+  border-width: 3px 3px 3px 0;
+}
+#weapons-hud .wh-threat-label {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: 15px;
+  letter-spacing: 0.22em;
+  color: #ff4a3a;
+  white-space: nowrap;
+}
+#weapons-hud .wh-down {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-display);
+  font-size: 26px;
+  letter-spacing: 0.24em;
+  color: #ff4a3a;
+  text-shadow: 0 2px 0 #000;
+  white-space: nowrap;
+}
