@@ -18,10 +18,12 @@ export const CARRIER = {
   hang: 8,
   touch: 0.5,
   lowerTime: 2.5,
-  lead: 10,
+  lead: 12,
   min: 200,
-  max: 550,
+  max: 850,
   step: 20,
+  margin: 4.5,
+  expected: 7.6,
   climb: 8,
   turnAway: 0.6,
   outFor: 12,
@@ -126,12 +128,24 @@ function walkForward(lane, s, dist, next) {
 }
 
 /**
+ * Checks that `dist` leaves at least `CARRIER.margin` seconds of driving ahead at `speed`
+ * after the expected order-to-drop time.
+ * @param {number} dist
+ * @param {number} speed
+ * @returns {boolean}
+ */
+function hasMargin(dist, speed) {
+  return (dist - speed * CARRIER.expected) / Math.max(speed, 1) >= CARRIER.margin;
+}
+
+/**
  * Evaluates a single candidate distance ahead of `(ctx.lane, ctx.s)`.
  * @param {PlanDropContext} ctx
  * @param {number} dist
  * @returns {DropSpot | null}
  */
 function trySpot(ctx, dist) {
+  if (!hasMargin(dist, ctx.speed)) return null;
   const before = walkForward(ctx.lane, ctx.s, dist - SAMPLE_HALF_SPAN, ctx.next);
   if (!before) return null;
   const here = walkForward(before.lane, before.s, SAMPLE_HALF_SPAN, ctx.next);
@@ -192,17 +206,23 @@ export function planDrop(ctx) {
   const want = clamp(ctx.speed * CARRIER.lead, CARRIER.min, CARRIER.max);
   const first = trySpot(ctx, want);
   if (first) return first;
+  let triedMax = want === CARRIER.max;
   for (let off = CARRIER.step; want + off <= CARRIER.max || want - off >= CARRIER.min; off += CARRIER.step) {
     const plus = want + off;
     if (plus <= CARRIER.max) {
       const spot = trySpot(ctx, plus);
       if (spot) return spot;
+      if (plus === CARRIER.max) triedMax = true;
     }
     const minus = want - off;
     if (minus >= CARRIER.min) {
       const spot = trySpot(ctx, minus);
       if (spot) return spot;
     }
+  }
+  if (!triedMax) {
+    const spot = trySpot(ctx, CARRIER.max);
+    if (spot) return spot;
   }
   return null;
 }
