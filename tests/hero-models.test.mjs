@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { carById } from '../src/vehicles/specs.js';
 
 /** The player cars with a body made to order (C10), by car id; `?hero=<car>:<model>` draws them. */
-const HEROES = { hikari: 'hikari_300zr' };
+const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx' };
 
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
