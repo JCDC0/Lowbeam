@@ -1,0 +1,475 @@
+/**
+ * Pure bridge connecting game state, TrafficSim, Arsenal and NitrousEarn.
+ * No three.js, no DOM, no clock and no randomness.
+ */
+
+import { clamp } from '../core/mathx.js';
+import { isUnit } from '../police/units.js';
+import { SWARM_SLOTS } from '../traffic/sim.js';
+import { EARN } from '../vehicles/nitrous-earn.js';
+import { MAX_BARS, WEAPONS } from './arsenal.js';
+
+/** Range within which agents are passed to Arsenal each frame, meters. */
+export const ARSENAL_RANGE = 130;
+/** Maximum side-to-side clearance for an oncoming near miss, meters. */
+export const NEAR_MISS_SIDE = 2;
+/** Minimum closing speed for an oncoming near miss, m/s. */
+export const NEAR_MISS_CLOSING = 30;
+/** Cooldown before the same agent can grant another near miss, seconds. */
+export const NEAR_MISS_COOLDOWN = 3;
+/** Vertical separation above which agents are treated as on a different deck, meters. */
+const SAME_LEVEL_Y = 2.5;
+/** Default dimensions when a test passes minimal car or agent objects. */
+const DEFAULT_WIDTH = 1.8;
+const DEFAULT_LENGTH = 4.5;
+
+/** @typedef {import('./arsenal.js').WeaponId} WeaponId */
+/** @typedef {[WeaponId, WeaponId]} WeaponPair */
+
+/** The three weapon slot pairs exposed in the pause menu. @type {readonly WeaponPair[]} */
+export const WEAPON_PAIRS = Object.freeze([
+  /** @type {WeaponPair} */ (['emp', 'shockwave']),
+  /** @type {WeaponPair} */ (['emp', 'mine']),
+  /** @type {WeaponPair} */ (['shockwave', 'mine']),
+]);
+
+/** Display names for each weapon id inside pair labels. @type {Record<WeaponId, string>} */
+const PAIR_NAMES = {
+  emp: 'EMP',
+  shockwave: 'SHOCKWAVE',
+  mine: 'MINE',
+};
+
+/**
+ * Validates saved weapon slots from storage, falling back to `['emp', 'shockwave']`.
+ * @param {any} raw
+ * @returns {WeaponPair}
+ */
+export function savedSlots(raw) {
+  if (
+    Array.isArray(raw) &&
+    raw.length === 2 &&
+    raw[0] !== raw[1] &&
+    Object.prototype.hasOwnProperty.call(WEAPONS, raw[0]) &&
+    Object.prototype.hasOwnProperty.call(WEAPONS, raw[1])
+  ) {
+    return [raw[0], raw[1]];
+  }
+  return ['emp', 'shockwave'];
+}
+
+/**
+ * Returns the index in `WEAPON_PAIRS` matching `slots` in either order, or 0 if not listed.
+ * @param {readonly [WeaponId, WeaponId]} slots
+ * @returns {number}
+ */
+export function pairIndex(slots) {
+  const [a, b] = savedSlots(slots);
+  const idx = WEAPON_PAIRS.findIndex((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+  return idx >= 0 ? idx : 0;
+}
+
+/**
+ * Returns the formatted label for a weapon pair (for example `EMP + SHOCKWAVE`).
+ * @param {readonly [WeaponId, WeaponId]} slots
+ * @returns {string}
+ */
+export function pairLabel(slots) {
+  const pair = WEAPON_PAIRS[pairIndex(slots)];
+  return `${PAIR_NAMES[pair[0]]} + ${PAIR_NAMES[pair[1]]}`;
+}
+
+/**
+ * Steps to the next (or previous) pair in `WEAPON_PAIRS`.
+ * @param {readonly [WeaponId, WeaponId]} slots
+ * @param {number} [dir]
+ * @returns {WeaponPair}
+ */
+export function nextWeaponPair(slots, dir = 1) {
+  const n = WEAPON_PAIRS.length;
+  const idx = (pairIndex(slots) + (dir < 0 ? -1 : 1) + n) % n;
+  return [WEAPON_PAIRS[idx][0], WEAPON_PAIRS[idx][1]];
+}
+
+/**
+ * Returns the Arsenal swarm slot role for a traffic agent.
+ * @param {{ slotId?: number | null }} agent
+ * @returns {import('./arsenal.js').SwarmSlot}
+ */
+export function slotRoleOf(agent) {
+  if (agent.slotId == null) return null;
+  const s = SWARM_SLOTS[agent.slotId];
+  return s ? s.role : null;
+}
+
+/**
+ * True when an agent can participate in weapon interactions.
+ * @param {any} a
+ */
+function activeAgent(a) {
+  return !!a && (a.fade ?? 1) > 0 && !a.barrier && a.mode !== 'wreck' && !a.destroyed;
+}
+
+/**
+ * Builds the `ArsenalScene` for the current frame from game state.
+ * @param {{
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number },
+ *   agents?: any[],
+ *   helis?: any[],
+ *   fire?: [boolean, boolean] | readonly boolean[],
+ *   heat?: number,
+ *   chase?: string | boolean | null,
+ *   chaseTime?: number,
+ *   rally?: boolean,
+ *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
+ * }} state
+ * @returns {import('./arsenal.js').ArsenalScene}
+ */
+export function buildScene(state) {
+  const p = state.player;
+  const px = p.x;
+  const py = p.y ?? 0;
+  const pz = p.z;
+  const pPoint = { x: px, y: py, z: pz };
+  const clearFn = state.clear || null;
+  /** @type {import('./arsenal.js').CarEntry[]} */
+  const cars = [];
+  for (const a of state.agents || []) {
+    if (!activeAgent(a)) continue;
+    if (Math.hypot(a.x - px, a.z - pz) > ARSENAL_RANGE) continue;
+    const ay = a.y ?? 0;
+    const clear = clearFn ? !!clearFn({ x: a.x, y: ay, z: a.z }, pPoint) : true;
+    const kindId = a.kind?.id ?? '';
+    cars.push({
+      id: a.id,
+      x: a.x,
+      z: a.z,
+      vx: a.vx ?? 0,
+      vz: a.vz ?? 0,
+      yaw: a.yaw ?? 0,
+      mass: a.kind?.mass ?? 1500,
+      unit: !!a.kind && isUnit(a.kind),
+      racer: kindId.startsWith('rv-'),
+      kind: kindId,
+      slot: slotRoleOf(a),
+      clear,
+    });
+  }
+
+  /** @type {import('./arsenal.js').HeliEntry[]} */
+  const helis = [];
+  const rawHelis = state.helis || [];
+  for (let i = 0; i < rawHelis.length; i++) {
+    const h = rawHelis[i];
+    if (!h || h.state === 'parked') continue;
+    const hy = h.y ?? 0;
+    const clear = clearFn ? !!clearFn({ x: h.x, y: hy, z: h.z }, pPoint) : true;
+    helis.push({
+      id: h.id ?? i,
+      x: h.x,
+      z: h.z,
+      clear,
+    });
+  }
+
+  return {
+    player: {
+      x: px,
+      z: pz,
+      yaw: p.yaw,
+      vx: p.vx ?? 0,
+      vz: p.vz ?? 0,
+      speed: p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0),
+    },
+    fire: [!!state.fire?.[0], !!state.fire?.[1]],
+    cars,
+    helis,
+    heat: state.heat ?? 0,
+    chase: state.chase ?? null,
+    chaseTime: state.chaseTime ?? 0,
+    rally: !!state.rally,
+  };
+}
+
+/**
+ * Finds the lane directly beneath the player on the road under `(px, py, pz)` and returns whether
+ * the car faces against it on a two-way road.
+ * @param {import('../traffic/net.js').TrafficNet} net
+ * @param {number} px @param {number} py @param {number} pz @param {number} fx @param {number} fz
+ */
+function oncomingOnNet(net, px, py, pz, fx, fz) {
+  const candidates = net.lanesAt(px, pz, py + 0.5, 0);
+  if (!candidates.length) return false;
+  const out = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  let bestLane = null;
+  let bestTx = 0;
+  let bestTz = 0;
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    net.sample(c.lane, c.s, out);
+    const d = Math.hypot(out.x - px, out.z - pz);
+    if (d < bestDist) {
+      bestDist = d;
+      bestLane = c.lane;
+      bestTx = out.tx;
+      bestTz = out.tz;
+    }
+  }
+  if (!bestLane || bestLane.oneway) return false;
+  return bestTx * fx + bestTz * fz < -1e-9;
+}
+
+/**
+ * Builds the `NitrousEarn` scene for the current frame from game state.
+ * @param {{
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, n2o?: number, n2oOn?: boolean },
+ *   playerWidth?: number,
+ *   playerLength?: number,
+ *   agents?: any[],
+ *   net?: import('../traffic/net.js').TrafficNet | null,
+ *   lane?: { oneway: boolean, tx: number, tz: number } | null,
+ *   hits?: number[],
+ *   takedowns?: number,
+ *   time?: number,
+ *   nearMissLog?: Map<number | string, number> | null,
+ * }} state
+ * @returns {import('../vehicles/nitrous-earn.js').Scene}
+ */
+export function earnScene(state) {
+  const p = state.player;
+  const px = p.x;
+  const py = p.y ?? 0;
+  const pz = p.z;
+  const fx = Math.sin(p.yaw);
+  const fz = Math.cos(p.yaw);
+  const lx = Math.cos(p.yaw);
+  const lz = -Math.sin(p.yaw);
+  const speed = p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0);
+  const pvx = p.vx ?? fx * speed;
+  const pvz = p.vz ?? fz * speed;
+  const pWidth = state.playerWidth ?? DEFAULT_WIDTH;
+  const pLength = state.playerLength ?? DEFAULT_LENGTH;
+
+  let oncoming = false;
+  if (state.lane !== undefined) {
+    oncoming = !!state.lane && !state.lane.oneway && state.lane.tx * fx + state.lane.tz * fz < -1e-9;
+  } else if (state.net) {
+    oncoming = oncomingOnNet(state.net, px, p.y ?? -Infinity, pz, fx, fz);
+  }
+
+  const now = state.time ?? 0;
+  const log = state.nearMissLog || null;
+  if (log) {
+    for (const [id, at] of log) {
+      if (now < at || now - at >= NEAR_MISS_COOLDOWN) log.delete(id);
+    }
+  }
+
+  let nearMisses = 0;
+  /** @type {import('../vehicles/nitrous-earn.js').DraftTarget | null} */
+  let draft = null;
+  let bestDraftGap = Infinity;
+
+  for (const a of state.agents || []) {
+    if (!activeAgent(a) || a.mode === 'parked') continue;
+    if (Math.abs((a.y ?? 0) - py) > SAME_LEVEL_Y) continue;
+    const dx = a.x - px;
+    const dz = a.z - pz;
+    const along = dx * fx + dz * fz;
+    const lat = dx * lx + dz * lz;
+    const aSin = Math.sin(a.yaw ?? 0);
+    const aCos = Math.cos(a.yaw ?? 0);
+    const dot = fx * aSin + fz * aCos;
+    const aSpeed = a.speed ?? Math.hypot(a.vx ?? 0, a.vz ?? 0);
+    const avx = a.vx ?? aSin * aSpeed;
+    const avz = a.vz ?? aCos * aSpeed;
+    const aWidth = a.kind?.width ?? DEFAULT_WIDTH;
+    const aLength = a.kind?.length ?? DEFAULT_LENGTH;
+
+    if (a.mode === 'drive' && dot < -1e-9) {
+      const halfLen = (pLength + aLength) * 0.5;
+      const sideGap = Math.abs(lat) - (pWidth + aWidth) * 0.5;
+      const closing = (pvx - avx) * fx + (pvz - avz) * fz;
+      if (Math.abs(along) <= halfLen && sideGap <= NEAR_MISS_SIDE && closing > NEAR_MISS_CLOSING) {
+        const last = log ? log.get(a.id) : undefined;
+        if (last === undefined || now < last || now - last >= NEAR_MISS_COOLDOWN) {
+          nearMisses++;
+          if (log) log.set(a.id, now);
+        }
+      }
+    } else if (a.mode === 'drive' && dot > 0 && along > 0 && Math.abs(lat) < EARN.draftOffset) {
+      const gap = along - (pLength + aLength) * 0.5;
+      if (gap >= 0 && gap < bestDraftGap) {
+        bestDraftGap = gap;
+        draft = { gap, offset: lat, speed: aSpeed };
+      }
+    }
+  }
+
+  return {
+    fill: clamp(p.n2o ?? 0, 0, 1),
+    burning: !!p.n2oOn,
+    speed,
+    oncoming,
+    nearMisses,
+    draft,
+    hits: state.hits ? state.hits.filter((h) => Number.isFinite(h) && h > 0) : [],
+    takedowns: Math.max(0, state.takedowns ?? 0),
+  };
+}
+
+/**
+ * Sends a `NitrousEarn` result to the car's bottle (never while burning) and to Arsenal charge.
+ * @param {import('../vehicles/nitrous-earn.js').EarnResult} res
+ * @param {{ n2o: number, n2oOn?: boolean }} playerState
+ * @param {import('./arsenal.js').Arsenal} arsenal
+ */
+export function applyEarn(res, playerState, arsenal) {
+  if (!playerState.n2oOn && res.amount > 0) {
+    playerState.n2o = clamp((playerState.n2o ?? 0) + res.amount, 0, 1);
+  }
+  if (res.charge > 0) arsenal.earn(res.charge);
+}
+
+/**
+ * Applies `playerPush` or `playerSlow` to the player's vehicle state without leaving NaN.
+ * @param {{ vx: number, vz: number, yawRate: number, speed: number }} playerState
+ * @param {{ type: 'playerPush', dvx: number, dvz: number } | { type: 'playerSlow', keep: number, spin: number }} effect
+ */
+export function applyPlayerMotion(playerState, effect) {
+  if (!playerState || !effect) return;
+  const vx0 = Number.isFinite(playerState.vx) ? playerState.vx : 0;
+  const vz0 = Number.isFinite(playerState.vz) ? playerState.vz : 0;
+  const yr0 = Number.isFinite(playerState.yawRate) ? playerState.yawRate : 0;
+  let vx = vx0;
+  let vz = vz0;
+  let yr = yr0;
+  if (effect.type === 'playerPush') {
+    const dvx = Number.isFinite(effect.dvx) ? effect.dvx : 0;
+    const dvz = Number.isFinite(effect.dvz) ? effect.dvz : 0;
+    vx = vx0 + dvx;
+    vz = vz0 + dvz;
+  } else if (effect.type === 'playerSlow') {
+    const keep = Number.isFinite(effect.keep) ? clamp(effect.keep, 0, 1e6) : 1;
+    const spin = Number.isFinite(effect.spin) ? effect.spin : 0;
+    vx = vx0 * keep;
+    vz = vz0 * keep;
+    yr = yr0 + spin;
+  }
+  playerState.vx = Number.isFinite(vx) ? vx : vx0;
+  playerState.vz = Number.isFinite(vz) ? vz : vz0;
+  playerState.yawRate = Number.isFinite(yr) ? yr : yr0;
+  const sp = Math.hypot(playerState.vx, playerState.vz);
+  playerState.speed = Number.isFinite(sp) ? sp : 0;
+}
+
+/**
+ * Transitions a traffic agent into knocked mode while keeping its pursuit flag intact.
+ * @param {any} a
+ */
+function knockAgent(a) {
+  a.mode = 'knocked';
+  a.knockAge = 0;
+  a.weaponKnocked = true;
+  a.curve = null;
+  a.changeFromLane = null;
+  a.ex = 0;
+  a.ez = 0;
+  a.changeDuration = 0;
+}
+
+/**
+ * Applies player-credited weapon damage to a police unit through `sim.hurt()`.
+ * @param {import('../traffic/sim.js').TrafficSim} sim
+ * @param {any} a
+ * @param {number} damage
+ */
+function damageUnit(sim, a, damage) {
+  if (!damage || damage <= 0 || !a.kind || !isUnit(a.kind) || a.destroyed) return;
+  a.playerHitAt = sim.time;
+  if (sim.hurt(a, damage)) sim.destroy(a);
+}
+
+/**
+ * Sets `bars` on an Arsenal instance for testing, clamped to `[0, MAX_BARS]`.
+ * @param {import('./arsenal.js').Arsenal} arsenal
+ * @param {number} bars
+ */
+export function setBars(arsenal, bars) {
+  arsenal.bars = clamp(Number.isFinite(bars) ? bars : 0, 0, MAX_BARS);
+  return arsenal.bars;
+}
+
+/**
+ * Applies all Arsenal effects from one step onto `sim`, `playerState` and `helis`.
+ * Returns any `fx` entries for the renderer and audio layers.
+ * @param {readonly import('./arsenal.js').ArsenalEffect[]} effects
+ * @param {import('../traffic/sim.js').TrafficSim} sim
+ * @param {any} playerState
+ * @param {any[]} [helis]
+ * @returns {{ fx: Extract<import('./arsenal.js').ArsenalEffect, { type: 'fx' }>[] }}
+ */
+export function applyEffects(effects, sim, playerState, helis = []) {
+  /** @type {Extract<import('./arsenal.js').ArsenalEffect, { type: 'fx' }>[]} */
+  const fx = [];
+  if (!effects || !effects.length) return { fx };
+
+  /** @type {Map<number | string, any>} */
+  const byId = new Map();
+  for (const a of sim.agents) byId.set(a.id, a);
+
+  for (const e of effects) {
+    if (e.type === 'fx') {
+      fx.push(e);
+      continue;
+    }
+    if (e.type === 'playerStall') {
+      if (playerState) playerState.stallTime = Math.max(playerState.stallTime ?? 0, e.time);
+      continue;
+    }
+    if (e.type === 'playerPush' || e.type === 'playerSlow') {
+      applyPlayerMotion(playerState, e);
+      continue;
+    }
+    if (e.type === 'heliBlind') {
+      for (let i = 0; i < helis.length; i++) {
+        const h = helis[i];
+        if (!h) continue;
+        if ((h.id ?? i) === e.id) {
+          h.blindTime = Math.max(h.blindTime ?? 0, e.time);
+          if (h.spot) h.spot.sees = false;
+          break;
+        }
+      }
+      continue;
+    }
+    const a = byId.get(e.id);
+    if (!a || a.mode === 'wreck' || a.destroyed) continue;
+    if (e.type === 'stall') {
+      if (a.vx === 0 && a.vz === 0 && a.speed > 0) {
+        a.vx = Math.sin(a.yaw) * a.speed;
+        a.vz = Math.cos(a.yaw) * a.speed;
+      }
+      a.stallTime = Math.max(a.stallTime ?? 0, e.time);
+      a.brake = 0;
+    } else if (e.type === 'push') {
+      a.vx += e.dvx;
+      a.vz += e.dvz;
+      a.yawRate += e.spin;
+      a.speed = Math.max(0, a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw));
+      knockAgent(a);
+      if (e.damage > 0) damageUnit(sim, a, e.damage);
+    } else if (e.type === 'slow') {
+      a.vx *= e.keep;
+      a.vz *= e.keep;
+      a.speed *= e.keep;
+      a.yawRate += e.spin;
+      knockAgent(a);
+      if (e.damage > 0) damageUnit(sim, a, e.damage);
+    } else if (e.type === 'damage') {
+      damageUnit(sim, a, e.damage);
+    }
+  }
+
+  return { fx };
+}

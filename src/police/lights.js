@@ -26,6 +26,6 @@ export function barFlash(t, id) {
 
 /**
  * Whether a unit's bar is running: chasing, searching, parked in a roadblock, or after a racer.
- * @param {{ pursuit?: any, mode?: string, quarry?: any }} a
+ * @param {{ pursuit?: any, mode?: string, quarry?: any, stallTime?: number }} a
  */
-export const barOn = (a) => !!a.pursuit || a.mode === 'parked' || !!a.quarry;
+export const barOn = (a) => !(a.stallTime > 0) && (!!a.pursuit || a.mode === 'parked' || !!a.quarry);

@@ -194,6 +194,8 @@ export class Heli {
     this.spot = { x: pad.x, y: pad.y, z: pad.z, on: false, sees: false, r: HELI.spotR };
     /** Seconds since the light was last on the target. */
     this.lost = 0;
+    /** Seconds left while blinded by an EMP. */
+    this.blindTime = 0;
     this.time = 0;
   }
 
@@ -228,6 +230,7 @@ export class Heli {
   /** @param {number} dt @param {HeliWorld} w */
   update(dt, w) {
     this.time += dt;
+    if (this.blindTime > 0) this.blindTime = Math.max(0, this.blindTime - dt);
     /** @type {{ type: string }[]} */
     const events = [];
     if (this.state === 'chase') {
@@ -432,7 +435,7 @@ export class Heli {
     const clear = !!t && (!w.solid || (clearLine(sp, t, w.solid) && clearLine({ x: this.x, y: this.y, z: this.z }, t, w.solid)));
     const weather = clamp(w.weather ?? 0, 0, 1);
     const lightRange = HELI.lightRange * (1 - 0.3 * weather);
-    sp.sees = !!t && this.state === 'chase' && range < lightRange && Math.hypot(sp.x - t.x, sp.z - t.z) < sp.r * 1.2 && !(w.covered && w.covered(t.x, t.z, t.y)) && clear;
+    sp.sees = this.blindTime <= 0 && !!t && this.state === 'chase' && range < lightRange && Math.hypot(sp.x - t.x, sp.z - t.z) < sp.r * 1.2 && !(w.covered && w.covered(t.x, t.z, t.y)) && clear;
     this.lost = sp.sees ? 0 : this.lost + dt;
   }
 }

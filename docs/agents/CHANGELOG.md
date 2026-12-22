@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.14.0 (2026-12-23)
+
+P2-3: wire gadget weapons (`Arsenal`, `WeaponEffects`, `WeaponsHud`) and `NitrousEarn` into the game.
+
+- `docs/agents/tasks/P2-3-weapons-wiring.md`: design and readings chosen for the wiring task.
+- `src/weapons/bridge.js` (new pure module): `buildScene`, `earnScene`, `applyEarn`, `applyPlayerMotion`, `applyEffects`, `setBars`, `slotRoleOf`, `WEAPON_PAIRS`, `savedSlots`, `pairIndex`, `pairLabel` and `nextWeaponPair`.
+- `src/core/input.js`: adds rebindable actions `weapon1` (`KeyZ`, pad `12`, `WEAPON 1`) and `weapon2` (`KeyX`, pad `13`, `WEAPON 2`) to `KEYS`, `CONTROL_ACTIONS`, `ACTION_LABELS`, `PAD_LABELS` and `PAD` while leaving pad `12`/`13` as menu `up`/`down` in menus.
+- `src/ui/menus.js`: adds a `WEAPONS` row in `pauseScreen` stepping through `EMP + SHOCKWAVE`, `EMP + MINE` and `SHOCKWAVE + MINE` (saved under `weapons` in `store`) and adds `Z / X weapons` to the pause menu key help.
+- `src/audio/audio.js`: saves the crackle noise buffer, allows `noiseBurst` to take a buffer, and adds `weapon(kind, at)` (`emp` 0.25 s falling saw 1400 to 90 Hz with crackle, `shockwave` 0.5 s low thump 70 to 30 Hz with noise burst, `mineDrop` 0.06 s click, `mine` 0.3 s crack), `weaponTick(progress, at)` and `threatTick(freq, at)` routed through the effects channel.
+- `src/traffic/sim.js`: records individual closing speeds (`>= PLAYER_CREDIT_MIN_HIT`) of player hits on live police units in `playerHits` (returned and cleared by `takeEvents()`); adds `stallTime` coasting (`stepStalled`: no throttle, no brake, half turn rate, rejoining once clear); adds `weaponKnocked` so weapon-pushed or slowed pursuing units return to the chase once settled without altering non-weapon chase behavior.
+- `src/police/lights.js`, `src/audio/siren.js`: turn off light bar (`barOn`) and siren (`sirenVoices`) while a unit has `stallTime > 0`.
+- `src/police/heli.js`: adds `blindTime`, ticked in `update()`, keeping `spot.sees` false for the duration.
+- `src/drive.js`: owns `Arsenal`, `NitrousEarn`, `WeaponEffects`, near-miss log, lock/threat tick timers and ground-height mine views; steps weapons after traffic and `collideWithPlayer`, forwards effects and camera bumps to `WeaponEffects` and `rig.bump`, applies `playerStall` (throttle scaled to 0.4, nitrous off, steering and brakes untouched), updates `NitrousEarn` using player-only `playerHits` and `destroyed.length`, projects locked target midpoints for the reticle (hidden behind the camera), resets weapons on `start` and bust, and binds `fx: fxOn('net')` so `SCREEN FX` `net` off disables stall flicker.
+- `src/main.js`: mounts `WeaponsHud` once on `hud.el` (shown only on `drive`, hidden in the cockpit), refreshes equipped slots from the pause menu `WEAPONS` row, and exposes `window.__lowbeam.weapons` (`{ arsenal, fire(slot), charge(bars) }`).
+- `style.css`: the two weapon tiles stand one over the other between the pursuit board and the speedometer; side by side they covered the board.
+- `tests/weapons-bridge.test.mjs` (new, 9 tests) and `tests/controls.test.mjs` (+1 test for `weapon1`/`weapon2`).
+- Checks: `npm test` (662 pass, 0 fail), `npm run check` (clean), `node tools/chasebench.mjs` (`c1-f 33ms` H3/H5 and `sotokan 25ms` H3/H5 matched or improved over baseline; `c1-r 50ms` varied across identical runs because `chasebench.mjs` calls `Dispatcher` without a fixed seed).
+
 ## 0.13.9 (2026-12-23)
 
 P3-1: Replace `buildWater` with the faceted PS1 ocean and distant coast outlines on both maps.
