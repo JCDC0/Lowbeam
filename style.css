@@ -1605,13 +1605,14 @@ html, body {
 }
 #weapons-hud .wh-cluster {
   position: absolute;
-  right: 318px;
+  right: 312px;
   bottom: 26px;
-  width: 156px;
+  width: 74px;
 }
 #weapons-hud .wh-tiles {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 6px;
 }
 #weapons-hud .wh-tile {
   position: relative;
@@ -1732,6 +1733,8 @@ html, body {
   background: #5fe0ff;
 }
 #weapons-hud .wh-reason {
+  margin-inline: -20px;
+  white-space: nowrap;
   height: 13px;
   margin-top: 3px;
   text-align: center;
@@ -1747,12 +1750,12 @@ html, body {
 }
 #weapons-hud .wh-bars {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   margin-top: 2px;
 }
 #weapons-hud .wh-bar {
   position: relative;
-  width: 48px;
+  width: 22px;
   height: 6px;
   background: rgba(8, 12, 20, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.18);
