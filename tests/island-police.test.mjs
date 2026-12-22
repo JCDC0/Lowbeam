@@ -10,6 +10,7 @@ import './island/police-damage.test.mjs';
 import './island/police-detect.test.mjs';
 import './island/police-driving.test.mjs';
 import './island/police-dispatch.test.mjs';
+import './island/police-pressure.test.mjs';
 import './island/rally-traffic.test.mjs';
 import './island/traffic-refill.test.mjs';
 import './island/traffic-knock.test.mjs';

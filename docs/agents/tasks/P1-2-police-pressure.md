@@ -96,3 +96,39 @@ B5's resupply minute stays as it is: the road empties, one car is held, the stat
 - If a target cannot be met without breaking a rule above, stop there and report the numbers. Do not widen
   a rule to pass the bench.
 - `npm test` and `npm run check` pass.
+
+## Round 2 (Claude, 2026-12-23)
+
+Round 1 is committed. Diagnosis confirmed: units chase in single file, cut bends into the barriers,
+and close too slowly. The rules change as below while the targets above stay.
+
+1. **Swarm slots.** Each chasing unit within 150 m holds a slot relative to the player, assigned by
+   nearness and kept until the unit is lost or swaps for a much closer one: two on the rear bumper
+   left and right, one beside each door, two in front (only units that are already ahead), then rows
+   behind at 9 m steps, three abreast. A slot is an along and across offset in the frame of the
+   player's heading, the across offset clamped to stay on the carriageway. Units aim for their slot,
+   not all for one point. From heat 4 the door and bumper slots push in and ram for about 1.5 s
+   every 4 to 6 s, never all at once.
+2. **Police follow police closely.** In `stepChase`, another chasing unit ahead is followed at 3 m
+   plus 0.25 s of headway, and only when it overlaps the unit's own path across the road; civilians,
+   wrecks, parked units and barriers keep the present careful rule.
+3. **Follow the road, not the chord.** When the unit and the player are on the same road (or linked
+   carriageway pieces) and more than 20 m apart, aim along the road: the point on the road's path a
+   lookahead of about 0.8 s ahead of the unit, plus its slot's across offset. The straight aim stays
+   for the last 20 m, off-road, and when they are on different roads with a clear line. Brake for the
+   bend ahead with the speed the bend's radius allows. Self-destructions against walls must fall to
+   nearly nothing, printed in the bench as a column.
+4. **Closing speed.** Replaces the 15 % rule: farther than 60 m behind, a unit may go up to the
+   player's speed plus 12 m/s at heat 3 and plus 20 m/s at heat 4 and 5, never above 1.35 times its
+   kind's top speed; it blends back to normal between 60 and 30 m. A unit joining behind starts at
+   that speed. It may join from 80 m behind when that spot is outside the view.
+5. **Joining ahead on one-way roads.** On an expressway a unit may also join ahead on the player's
+   own carriageway where there is no clear line (past a bend, a crest or a deck) or beyond the fog,
+   driving at 60 to 75 % of the player's speed so the player runs into it, then takes a front slot.
+   Aim for one join in three from ahead.
+
+Escaping must stay possible: the hideout test stays, and add one where a player at heat 3 with a
+car faster than every unit breaks the clear line through side streets and reaches cooldown. Units
+must not jitter or oscillate around their slots: add a test that a unit behind a player at a
+constant 30 m/s settles, its across speed under 1 m/s after 6 s. Add tests for each rule. Keep the
+version 0.13.1 and extend its changelog entry and the guide.

@@ -62,10 +62,10 @@ export function roster(heat) {
   const h = Math.max(1, Math.min(5, Math.round(heat)));
   switch (h) {
     case 1: return ['police', 'police', 'police'];
-    case 2: return ['police', 'police', 'police', 'police', 'police'];
-    case 3: return ['police', 'police', 'police', 'police-fast', 'police-fast'];
-    case 4: return ['police', 'police', 'police', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy'];
-    default: return ['police', 'police', 'police', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-int', 'police-int'];
+    case 2: return ['police', 'police', 'police', 'police', 'police', 'police'];
+    case 3: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast'];
+    case 4: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy'];
+    default: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy', 'police-int', 'police-int', 'police-int'];
   }
 }
 

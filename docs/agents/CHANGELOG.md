@@ -27,6 +27,69 @@ P1-5: split the old island's map files and add the Kuroshio Coast greybox.
 - Browser driving and screenshots in `tools/kuroshio.html` are left for Claude because this session has
   no browser.
 
+## 0.13.1 (2026-12-23)
+
+P1-2: police pressure rules, `Dispatcher` extraction, lost-call fix and `tools/chasebench.mjs`.
+
+- `src/police/dispatch.js` (new): pure `Dispatcher` extracted from `Drive.stepPolice` and shared with
+  the bench. Fixes the lost-call bug (keeps a call queued and restores station stock via `stow` when
+  `spawnUnitFrom` returns null). Adds `canSpawnAt`, `STATION_RANGE` (350 m), `SPAWN_MIN` (120 m) and
+  the rotating near-player join modes (`behind` 120 to 200 m at `player.speed + 5..10 m/s` capped at
+  kind top speed, `side` 150 to 350 m on a different road ahead at lane limit, `oncoming` ahead on a
+  two-way road's opposite lane at lane limit). Resupply batches still leave from their named station.
+- `src/police/units.js`: `roster` sizes raised to 3, 6, 8, 11 and 14 for heats 1 to 5, keeping each
+  heat's mix of kinds.
+- `src/police/director.js`: `ROSTER_RANGE` (450 m) for counting active pursuit units toward the
+  roster (excluding parked roadblock units and units going home), `backupInterval` falling linearly
+  from 1.5 s at heat 1 to 0.6 s at heat 5 (resupply batches stay at 1.5 s), opening pair of two units
+  on pursuit start, and `unitRecycled()` returning far recycled slots to `assigned`.
+- `src/traffic/sim.js`: `spawnUnitOn`, `RECYCLE_RANGE` (450 m) and `RECYCLE_TIME` (4 s) recycling
+  out-of-view chasing or searching units via `recycled` (not `lost`), while parked roadblock units,
+  deploying resupply cars and cars going home keep their own rules. `catchupBoost` allows chasing
+  units from heat 3 past 80 m behind to exceed top speed by 15 % until within 40 m.
+- `src/drive.js`: uses `Dispatcher` in `stepPolice` and resets it in `start`, passing `leave`,
+  `parked`, `recycled`, `viewYaw` and `weather`.
+- `tools/chasebench.mjs` (new): Node pursuit pressure bench across `c1-r` (50 m/s), `c1-f` (33 m/s)
+  and `sotokan` (25 m/s) at heats 3 and 5, seeds 1 to 3, 60 s each. Baseline saved to
+  `tools/shots/chasebench-baseline.txt`.
+- `tests/island/police-pressure.test.mjs` (new, imported by `tests/island-police.test.mjs`): 9 tests
+  covering roster sizes, backup intervals, `canSpawnAt`, the 350 m station rule, all three join modes
+  and starting speeds, 450 m / 4 s recycling, failed bay spawn retention, the opening pair, heat 3
+  catch-up hysteresis, and escaping from a hideout at heat 3 while far units recycle.
+- `tests/police-director.test.mjs`: updated `assigned pool falls as units go out, destroyed units do
+  not come back` to expect the opening pair of 2 units on pursuit start.
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.1 and 577 tests.
+
+Round 2 (`docs/agents/tasks/P1-2-police-pressure.md`):
+- `src/police/director.js`: exports `CLOSING_NEAR` (30 m), `CLOSING_FAR` (60 m), `CLOSING_BONUS_H3`
+  (12 m/s), `CLOSING_BONUS_H4` (20 m/s), `CLOSING_CAP` (1.35) and `closingSpeed(baseTop, heat,
+  playerSpeed, behind)`, replacing the 15 % catch-up rule.
+- `src/police/dispatch.js`: `BEHIND_MIN` lowered to 80 m (requiring spots closer than 120 m to be
+  outside `VIEW_HALF`); behind joins from heat 3 start at `closingSpeed` capped at 1.35 times kind
+  top speed; `spawnClear` checks all live agents spatially (including free-chasing units) for
+  braking clearance ahead and behind so fast spawns avoid wrecks and slow cars. Adds `pickAhead`
+  (`AHEAD_MIN` 120 m, `AHEAD_MAX` 450 m) on one-way expressways where occluded or beyond fog at
+  60 to 75 % of player speed, rotating so about one join in three comes from ahead.
+- `src/traffic/sim.js`: adds `SWARM_SLOTS` (`SLOT_RANGE` 150 m: two rear bumper, two door, two
+  front for units already ahead, then rows behind at 9 m steps three abreast), `assignSlots` using
+  delayed player history (tier-first nearness with hysteresis, carriageway clamping) and staggered
+  heat-4+ door/bumper ramming (1.5 s every 4 to 6 s, never all at once). In `stepChase`: chasing
+  police follow overlapping chasing police at `POLICE_GAP` (3 m) plus `POLICE_HEADWAY` (0.25 s)
+  while civilians, wrecks, parked units and barriers keep the careful rule; beyond 20 m on the same
+  or linked road units aim along the road path (~0.8 s lookahead) plus clamped slot offset,
+  avoiding static shapes (including toll plaza islands) and slower cars/wrecks via `avoidAcross`;
+  `bendSpeed` brakes ahead of bends by radius in both `stepChase` and `curveSpeed` (when
+  `lane.road?.path` exists); `closingTop` replaces `catchupBoost`; `leader` extends scan distance
+  for pursuing units; `spawnUnitOn` honors optional `spot.cap`; `wallDestroyed` counts wall
+  self-destructions separately in `takeEvents`.
+- `tools/chasebench.mjs`: adds the `wall` column (wall self-destructions) and `ahd` join count.
+- `tests/island/police-pressure.test.mjs`, `tests/island/police-units.test.mjs`,
+  `tests/island/police-driving.test.mjs`: replaced the 15 % catch-up test with closing speed,
+  added tests for 80 m behind joins, expressway ahead joins, swarm slots/ramming, close police
+  following, road-following/bend braking, 30 m/s settling (< 1 m/s across speed after 6 s), and
+  heat 3 side-street cooldown escape; updated the two old assertions affected by the rear bumper
+  slot (`police-units.test.mjs` `< 6` to `< 8`, `police-driving.test.mjs` baseline yaw rate).
+
 ## 0.13.0 (2026-12-23)
 
 P1-1: native resolution with the PS1 look kept, and 256 px asphalt.
@@ -242,7 +305,6 @@ side streets to save a few meters.
   a one-turn 97 m shortcut) check the lane lists and `turns` at `turnCost` 0 and at the default; the
   shared island checks the three pairs' old lane ids at `turnCost` 0, `turns` at most the old count
   and length at most 1.02 times the old length.
-
 
 ## 0.10.96 (2026-10-24)
 
