@@ -55,7 +55,7 @@ function flameGeometry(blue = false) {
 }
 
 const SMOKE_VERT = /* glsl */ `
-uniform vec2 uSnap;
+uniform float uLines;
 attribute float aSize;
 attribute float aAlpha;
 varying float vAlpha;
@@ -63,7 +63,7 @@ void main() {
   vAlpha = aAlpha;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = min(64.0, aSize * projectionMatrix[1][1] * uSnap.y * 0.5 / max(-mv.z, 0.1));
+  gl_PointSize = min(64.0 * uLines / 480.0, aSize * projectionMatrix[1][1] * uLines * 0.5 / max(-mv.z, 0.1));
 }
 `;
 
@@ -131,7 +131,7 @@ export class ExhaustFx {
     this.smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(this.smokeSize, 1));
     this.smokeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.smokeAlpha, 1));
     this.smokeMat = new THREE.ShaderMaterial({
-      uniforms: { uSnap: psxUniforms.uSnap, uColor: { value: new THREE.Color(0.2, 0.2, 0.22) } },
+      uniforms: { uLines: psxUniforms.uLines, uColor: { value: new THREE.Color(0.2, 0.2, 0.22) } },
       vertexShader: SMOKE_VERT,
       fragmentShader: SMOKE_FRAG,
       transparent: true,

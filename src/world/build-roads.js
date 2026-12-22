@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
-import { asphaltTexture, concreteTexture, gravelTexture, laneAsphaltTexture, shoulderTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { asphaltTexture, concreteTexture, drawAsphaltBase, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { SKIRT, SINK } from './roads.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
@@ -29,33 +29,31 @@ const CURB = 0.16;
 const MERGE_CELL = 256;
 
 function goreTexture() {
-  const c = makeCanvas(64, 64);
+  const c = makeCanvas(256, 256);
   const g = c.getContext('2d');
-  g.fillStyle = '#4e5056';
-  g.fillRect(0, 0, 64, 64);
+  drawAsphaltBase(g, 256, 256, 23, { patches: true, cracks: false, wrapX: false, wrapY: true });
   g.strokeStyle = '#f0eee6';
-  g.lineWidth = 4;
+  g.lineWidth = 16;
   g.beginPath();
-  for (let y = -32; y < 96; y += 16) {
-    g.moveTo(4, y);
-    g.lineTo(32, y + 16);
-    g.lineTo(60, y);
+  for (let y = -128; y < 384; y += 64) {
+    g.moveTo(16, y);
+    g.lineTo(128, y + 64);
+    g.lineTo(240, y);
   }
   g.stroke();
   g.fillStyle = '#f0eee6';
-  g.fillRect(0, 0, 4, 64);
-  g.fillRect(60, 0, 4, 64);
+  g.fillRect(0, 0, 16, 256);
+  g.fillRect(240, 0, 16, 256);
   return canvasTexture(c, { repeat: true, mips: true });
 }
 
 /** The thick dashed line between a carriageway and the lane a slip road adds beside it. */
 function laneAddTexture() {
-  const c = makeCanvas(32, 64);
+  const c = makeCanvas(128, 256);
   const g = c.getContext('2d');
-  g.fillStyle = '#4e5056';
-  g.fillRect(0, 0, 32, 64);
+  drawAsphaltBase(g, 128, 256, 29, { patches: false, cracks: false, wrapX: false, wrapY: true });
   g.fillStyle = '#e8e4d8';
-  g.fillRect(12, 0, 8, 32);
+  g.fillRect(48, 0, 32, 128);
   return canvasTexture(c, { repeat: true, mips: true });
 }
 
@@ -423,10 +421,11 @@ export function buildRoads(ground, grid) {
     group.add(goreMesh);
   }
 
+  const junctionMat = psxLambert({ map: plainAsphaltTexture(), baked: true, wet: true });
   for (const [key, cell] of buildJunctions(ground.junctions)) {
     const data = cell.b.geometry(['asphalt']);
     if (!data.geometry.attributes.position || !data.geometry.attributes.position.count) continue;
-    const mesh = new THREE.Mesh(bakeGeometry(data.geometry, grid, { wrap: 0.6 }), [mats.asphalt]);
+    const mesh = new THREE.Mesh(bakeGeometry(data.geometry, grid, { wrap: 0.6 }), [junctionMat]);
     mesh.name = `junctions-${key}`;
     group.add(mesh);
     chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n });

@@ -201,24 +201,117 @@ export function noiseCanvas(key, size, base, specks, density, seed) {
 export { cached as cachedTexture };
 
 /**
- * Asphalt, 64 px across the road and 96 px along it. u spans the road edge to edge, one
+ * Draws the shared stylized asphalt base onto a canvas context: flat #55565b fill, low-contrast
+ * 1 px aggregate specks (about half the contrast of the old 64 px noise), optional faint patches
+ * and long hairline cracks wrapped across the tile edges.
+ * @param {CanvasRenderingContext2D} g
+ * @param {number} w
+ * @param {number} h
+ * @param {number} seed
+ * @param {{ patches?: boolean, cracks?: boolean, wrapX?: boolean, wrapY?: boolean }} [opts]
+ */
+export function drawAsphaltBase(g, w, h, seed, { patches = true, cracks = true, wrapX = false, wrapY = true } = {}) {
+  const rng = makeRng(seed);
+  const img = g.createImageData(w, h);
+  const data = img.data;
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 85;
+    data[i + 1] = 86;
+    data[i + 2] = 91;
+    data[i + 3] = 255;
+  }
+  const specks = [[90, 91, 95], [80, 81, 86], [96, 95, 98], [75, 76, 81]];
+  const n = Math.round(w * h * 0.48);
+  for (let i = 0; i < n; i++) {
+    const [r, gg, b] = rng.pick(specks);
+    const k = rng.range(0.94, 1.06);
+    const px = rng.int(0, w - 1);
+    const py = rng.int(0, h - 1);
+    const o = (py * w + px) * 4;
+    data[o] = Math.min(255, r * k) | 0;
+    data[o + 1] = Math.min(255, gg * k) | 0;
+    data[o + 2] = Math.min(255, b * k) | 0;
+  }
+  g.putImageData(img, 0, 0);
+
+  const offsets = [];
+  for (const ox of wrapX ? [-w, 0, w] : [0]) {
+    for (const oy of wrapY ? [-h, 0, h] : [0]) offsets.push([ox, oy]);
+  }
+
+  if (patches) {
+    const count = Math.max(2, Math.round((w * h) / 28000));
+    for (let i = 0; i < count; i++) {
+      const pw = rng.int(Math.round(w * 0.14), Math.round(w * 0.34));
+      const ph = rng.int(Math.round(h * 0.12), Math.round(h * 0.28));
+      const px = rng.int(wrapX ? 0 : 12, Math.max(12, w - (wrapX ? 1 : pw + 12)));
+      const py = rng.int(0, h - 1);
+      g.fillStyle = rng.chance(0.55) ? 'rgba(66,67,72,0.18)' : 'rgba(104,105,110,0.12)';
+      for (const [ox, oy] of offsets) {
+        g.fillRect(px + ox, py + oy, pw, ph);
+      }
+    }
+  }
+
+  if (cracks) {
+    const count = Math.max(2, Math.round(w / 110));
+    g.strokeStyle = 'rgba(36,37,42,0.34)';
+    g.lineWidth = 1;
+    for (let i = 0; i < count; i++) {
+      let x = rng.range(wrapX ? 0 : 20, wrapX ? w : w - 20);
+      let y = rng.range(0, h);
+      const pts = [[x, y]];
+      const steps = rng.int(8, 14);
+      const stepY = rng.range(h * 0.05, h * 0.1);
+      const drift = rng.range(-3.5, 3.5);
+      for (let s = 0; s < steps; s++) {
+        x += drift + rng.range(-4, 4);
+        y += stepY;
+        if (!wrapX) x = Math.max(18, Math.min(w - 18, x));
+        pts.push([x, y]);
+      }
+      for (const [ox, oy] of offsets) {
+        g.beginPath();
+        g.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+        for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0] + ox, pts[k][1] + oy);
+        g.stroke();
+      }
+    }
+  }
+}
+
+/**
+ * Plain tileable asphalt with no painted markings, used for junction patches so they match
+ * the road ribbons in color, grain and wear.
+ */
+export function plainAsphaltTexture() {
+  return cached('asphalt-plain', () => {
+    const t = makeCanvas(256, 256);
+    const g = t.getContext('2d');
+    drawAsphaltBase(g, 256, 256, 17, { wrapX: true, wrapY: true });
+    return canvasTexture(t, { repeat: true, mips: true });
+  });
+}
+
+/**
+ * Asphalt, 256 px across the road and 384 px along it. u spans the road edge to edge, one
  * tile is TILE meters long. Center line dashes and solid edge lines are painted in.
  */
 export function asphaltTexture() {
   return cached('asphalt', () => {
-    const c = noiseCanvas('asphalt', 64, '#55565b', [[92, 92, 96], [78, 78, 83], [104, 102, 100], [70, 70, 74]], 0.5, 11);
-    const t = makeCanvas(64, 96);
+    const W = 256;
+    const H = 384;
+    const t = makeCanvas(W, H);
     const g = t.getContext('2d');
-    g.drawImage(c, 0, 0);
-    g.drawImage(c, 0, 64);
+    drawAsphaltBase(g, W, H, 11);
     g.fillStyle = 'rgba(0,0,0,0.18)';
-    g.fillRect(14, 0, 8, 96);
-    g.fillRect(42, 0, 8, 96);
+    g.fillRect(56, 0, 32, H);
+    g.fillRect(168, 0, 32, H);
     g.fillStyle = '#d8d6cc';
-    g.fillRect(2, 0, 2, 96);
-    g.fillRect(60, 0, 2, 96);
+    g.fillRect(8, 0, 8, H);
+    g.fillRect(240, 0, 8, H);
     g.fillStyle = '#e8e4d8';
-    g.fillRect(31, 8, 2, 40);
+    g.fillRect(124, 32, 8, 160);
     return canvasTexture(t, { repeat: true, mips: true });
   });
 }
@@ -230,23 +323,24 @@ export function asphaltTexture() {
  */
 export function laneAsphaltTexture(lanes) {
   return cached(`asphalt-lanes-${lanes}`, () => {
-    const c = noiseCanvas('asphalt', 64, '#55565b', [[92, 92, 96], [78, 78, 83], [104, 102, 100], [70, 70, 74]], 0.5, 11);
-    const t = makeCanvas(64, 96);
+    const W = 256;
+    const H = 384;
+    const t = makeCanvas(W, H);
     const g = t.getContext('2d');
-    g.drawImage(c, 0, 0);
-    g.drawImage(c, 0, 64);
-    const lane = 64 / Math.max(1, lanes || 2);
+    drawAsphaltBase(g, W, H, 11);
+    const count = Math.max(1, lanes || 2);
+    const lane = W / count;
     g.fillStyle = 'rgba(0,0,0,0.18)';
-    for (let i = 0; i < Math.max(1, lanes || 2); i++) {
+    for (let i = 0; i < count; i++) {
       const mid = lane * (i + 0.5);
-      g.fillRect(mid - 9, 0, 5, 96);
-      g.fillRect(mid + 4, 0, 5, 96);
+      g.fillRect(mid - 36, 0, 20, H);
+      g.fillRect(mid + 16, 0, 20, H);
     }
     g.fillStyle = '#d8d6cc';
-    g.fillRect(2, 0, 2, 96);
-    g.fillRect(60, 0, 2, 96);
+    g.fillRect(8, 0, 8, H);
+    g.fillRect(240, 0, 8, H);
     g.fillStyle = '#e8e4d8';
-    for (let i = 1; i < lanes; i++) g.fillRect(Math.round(lane * i) - 1, 8, 2, 40);
+    for (let i = 1; i < lanes; i++) g.fillRect(Math.round(lane * i) - 4, 32, 8, 160);
     return canvasTexture(t, { repeat: true, mips: true });
   });
 }
