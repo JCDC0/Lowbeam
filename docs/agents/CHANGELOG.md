@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.13.8 (2026-12-23)
+
+P1-5 design: replace the Kuroshio Coast placeholder with the finished design built from `src/world/kuroshio/design.mjs`.
+
+- `src/world/kuroshio/coast.js`: exports `COAST`, `ISLANDS` (Hoshi Island and Torii Rock), `COAST_HALF`, `COAST_CELL`, `COAST_OFF` and `polygonDistance` from `design.mjs`.
+- `src/world/kuroshio/terrain-shape.js`: builds `baseHeight` from `TERRAIN.shapes` (skipping out-of-range shapes and sea samples), `TERRAIN.shore` with the cape cliff transition, and inverse-distance-weighted road benches over a 50 m cell hash of `EXPRESSWAY`, `ROADS` and `SHORTCUTS`.
+- `src/world/kuroshio/layout.js`: builds the 148-road network (dual expressway carriageways trimmed to `minato` and `kuro` with 24 m entry stubs `c1-start-f` and `c1-start-r`, 15 main roads, 71 city streets across five districts keeping clear of lots and ramp tips, 32 interchange ramps across 7 diamonds and the `ic-city` 10 m drop interchange, 26 gravel shortcuts), `TOLLS` with plaza widening, `LOTS` (11), `STATIONS` (4), `ZONES` (11), `AREA_JP`, `LOT_ROADS`, `LOT_MARGIN` (14), `HAMLETS`, `LANDMARKS`, `cityStyle` and `RALLY` computed from `design.mjs`.
+- Engine fixes for Kuroshio without changing Kurogane behavior:
+  - `src/ui/minimap.js`: imports `ISLANDS` from `../world/island.js` and draws offshore islands after `COAST`; guards `this.flag` when `RALLY.road` is missing.
+  - `src/ui/map.js`: adds `water: { coast: COAST, islands: ISLANDS, lakes: LAKES }` in `mapDataOf(world)` and cuts/strokes both `water.coast` and `water.islands` in `buildCache()`.
+  - `src/drive.js`: guards empty `stations` in `start()` and `tow()`, and falls back in `areaName()` to `ZONES` mountain name / `KUROSHIO COAST` when Kurogane keys are not present in `AREA_JP`.
+  - `src/world/build-highway.js`: looks up toll plaza kanji in `AREA_JP` when not found in `KANJI` (`KUROSHIO TOLL` shows `黒潮`).
+  - `src/main.js` and `tools/kuroshio.html`: adds `?at=<road id>,<s in meters>` spawn override in `enterWorld()` (placing on the road deck when lifted, snapping the camera rig and repopulating traffic), and drops `(greybox)` from the page title.
+- `tests/kuroshio.test.mjs`: updated to all 17 main road IDs, coastline checks, `EnvMap` check, 11 hairpins, 26 gravel shortcuts, 5 jumps, 62.0 % ocean view along `c1-f`, zone routing without streets, grade cap allowing up to two `SAKAMACHI` streets to 12.5 %, non-street dead-end check, 2-edge-connectivity via `c1-start-f`, and seam audit (63 faults: 57 overlap, 5 walk, 1 hole, 0 step).
+- Checks: `npm test` (618 pass, 0 fail), `npm run check` (clean), `node tools/kuroshio-design-check.mjs` (`the design holds`), `node tools/mapcheck.mjs --map=kuroshio` (148 roads, 141.6 km, max lip 5.0 cm, max grade break 2.9 %), `node tools/seamaudit.mjs --map=kuroshio` (ground 3.4 s, audit 0.3 s, 63 faults). Pre-existing: `node tools/mapcheck.mjs` on Kurogane throws on removed road `k-ew3` at line 108.
+
 ## 0.13.4 (2026-12-23)
 
 P1-5: split the old island's map files and add the Kuroshio Coast greybox.

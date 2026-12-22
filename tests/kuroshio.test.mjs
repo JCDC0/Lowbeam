@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 
 const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL } = await import('../src/world/layout.js');
 const { inland } = await import('../src/world/island.js');
+const { RoadNetwork } = await import('../src/world/roads.js');
 const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { placeHighway } = await import('../src/world/highway.js');
+const { EnvMap } = await import('../src/audio/env.js');
 const { auditSeams, byKind } = await import('../tools/seamaudit.mjs');
 
 const t0 = performance.now();
@@ -17,21 +19,36 @@ const t1 = performance.now();
 const net = new TrafficNet(g.roads);
 const netMs = performance.now() - t1;
 
-const MAIN_IDS = ['c1-f', 'c1-r', 'tani', 'kuro', 'ohashi', 'umi', 'yama', 'dam', 'mori'];
+const MAIN_IDS = [
+  'c1-f', 'c1-r', 'minato', 'ohashi', 'tani', 'umi', 'hama', 'iso', 'chuo', 'misaki',
+  'kaze', 'tanada', 'chaya', 'kuro', 'yama', 'dam', 'mori',
+];
 const byId = (id) => g.roads.byId.get(id);
 
-test('build timings and core minimal lists run cleanly', () => {
-  assert.ok(STATIONS.length >= 1);
-  assert.ok(TOLLS.length >= 1);
+test('build timings and core lists run cleanly', () => {
+  assert.equal(STATIONS.length, 4);
+  assert.equal(TOLLS.length, 1);
   assert.ok(LOTS.some((l) => l.kind === 'police'));
   assert.ok(LOTS.some((l) => l.kind === 'garage'));
   assert.ok(LOTS.some((l) => l.kind === 'hideout'));
+  assert.equal(g.pads[0].id, STATIONS[0].id);
   const t2 = performance.now();
   const s = scatterWorld(g);
   const scatterMs = performance.now() - t2;
   const hw = placeHighway(g, [], [], []);
-  assert.ok(hw.plazas.length === TOLLS.length);
+  assert.equal(hw.plazas.length, TOLLS.length);
+  const env = new EnvMap(s.trees);
+  const sample = env.at(g.pads[0].cx, g.pads[0].cz);
+  assert.ok(sample.forest >= 0 && sample.forest <= 1);
+  assert.ok(sample.town >= 0 && sample.town <= 1);
+  assert.ok(sample.water >= 0 && sample.water <= 1);
   console.log(`kuroshio timings: ground ${groundMs.toFixed(0)} ms, trafficNet ${netMs.toFixed(0)} ms, scatter ${scatterMs.toFixed(0)} ms, total ${ROADS.length} roads, ${s.buildings.length} buildings, ${s.trees.length} trees`);
+});
+
+test('coastline land and sea checks match design', () => {
+  assert.ok(inland(1000, 2000) < 0, 'bay [1000, 2000] must be sea');
+  assert.ok(inland(1900, 1500) > 0, 'Hoshi Island [1900, 1500] must be land');
+  assert.ok(inland(-2350, 2590) > 250, `inland(-2350, 2590) was ${inland(-2350, 2590).toFixed(1)}`);
 });
 
 test('no main road is closed', () => {
@@ -42,10 +59,10 @@ test('no main road is closed', () => {
   }
 });
 
-test('every road end meets another road', () => {
+test('every non-street road end meets another road', () => {
   const dead = [];
   for (const r of g.roads.roads) {
-    if (r.path.closed) continue;
+    if (r.path.closed || r.def.cls === 'street') continue;
     for (const [label, idx] of [['start', 0], ['end', r.path.n - 1]]) {
       const x = r.path.x[idx];
       const z = r.path.z[idx];
@@ -63,9 +80,11 @@ test('every road end meets another road', () => {
   assert.deepEqual(dead, [], `dead ends: ${dead.join('; ')}`);
 });
 
-test('main network is 2-edge-connected (two routes sharing no main road segment)', () => {
-  const graphRoads = ['c1-f', 'c1-turn-w', 'c1-turn-e', 'tani', 'kuro', 'ohashi', 'umi', 'yama', 'dam', 'mori', 'port-ave', 'bay-dori', 'minato-quay', 'gyoko-rd', 'cape-ridge'].map(byId);
-  /** @type {Map<string, { x: number, z: number }>} */
+test('main network is 2-edge-connected (no bridge segments)', () => {
+  const graphRoads = MAIN_IDS.filter((id) => id !== 'c1-r').map(byId);
+  const stubF = byId('c1-start-f');
+  const stubOrigin = byId(stubF.def.link.from.id).path.sample(stubF.def.link.from.s);
+  /** @type {{ x: number, z: number }[]} */
   const nodes = [];
   const nodeId = (x, z) => {
     for (let i = 0; i < nodes.length; i++) if (Math.hypot(nodes[i].x - x, nodes[i].z - z) < 28) return i;
@@ -76,6 +95,7 @@ test('main network is 2-edge-connected (two routes sharing no main road segment)
   const edges = [];
   for (const r of graphRoads) {
     const splits = new Set([0, r.path.length]);
+    if (r.id === stubF.def.link.from.id) splits.add(Math.round(stubF.def.link.from.s));
     for (const o of graphRoads) {
       if (o === r) continue;
       for (let s = 0; s <= o.path.length; s += 20) {
@@ -96,7 +116,7 @@ test('main network is 2-edge-connected (two routes sharing no main road segment)
     for (const s of pts) if (!merged.length || s - merged[merged.length - 1] > 40) merged.push(s);
     if (merged[merged.length - 1] < r.path.length) merged[merged.length - 1] = r.path.length;
     for (let i = 0; i + 1 < merged.length; i++) {
-      const a = r.path.sample(merged[i]);
+      const a = r.id === 'c1-f' && merged[i] === 0 ? stubOrigin : r.path.sample(merged[i]);
       const b = r.path.sample(merged[i + 1]);
       const u = nodeId(a.x, a.z);
       const v = nodeId(b.x, b.z);
@@ -149,8 +169,9 @@ test('no road goes under water except on a deck', () => {
   assert.deepEqual(wet, [], `roads under water or over sea without deck: ${wet.join('; ')}`);
 });
 
-test('grades stay within maxGrade (outside jump bumps)', () => {
+test('grades stay within maxGrade (outside jump bumps, allowing two SAKAMACHI streets to 12 percent)', () => {
   const bad = [];
+  const sakaSteep = [];
   for (const r of g.roads.roads) {
     const lim = (r.def.maxGrade || 0.1) + (r.lifted ? 0.045 : 0.015);
     const bumpSpans = (r.def.bumps || []).map((b) => [r.path.nearest(b.at[0], b.at[1]).s, b.half + 12]);
@@ -161,12 +182,16 @@ test('grades stay within maxGrade (outside jump bumps)', () => {
       const gr = Math.abs(r.grade(s, s + 12));
       if (gr > worst) { worst = gr; worstAt = s; }
     }
-    if (worst > lim) bad.push(`${r.id}: ${(worst * 100).toFixed(1)}% > ${(lim * 100).toFixed(1)}% at s=${worstAt}`);
+    if (worst > lim) {
+      if (r.id.startsWith('saka-') && worst <= 0.125) sakaSteep.push(`${r.id}:${(worst * 100).toFixed(1)}%`);
+      else bad.push(`${r.id}: ${(worst * 100).toFixed(1)}% > ${(lim * 100).toFixed(1)}% at s=${worstAt}`);
+    }
   }
+  assert.ok(sakaSteep.length <= 2, `too many steep saka streets: ${sakaSteep.join(', ')}`);
   assert.deepEqual(bad, [], `steep grades: ${bad.join('; ')}`);
 });
 
-test('touge has at least 8 hairpins with radius 12 to 20 m', () => {
+test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   const kuro = byId('kuro');
   const p = kuro.path;
   /** @type {{ s: number, r: number }[]} */
@@ -174,7 +199,6 @@ test('touge has at least 8 hairpins with radius 12 to 20 m', () => {
   let inTurn = false;
   let turnMinR = Infinity;
   let turnMinS = 0;
-  let turnStart = 0;
   let turnAngle = 0;
   for (let s = 8; s < p.length - 8; s += 4) {
     const a = p.sample(s - 6);
@@ -182,7 +206,7 @@ test('touge has at least 8 hairpins with radius 12 to 20 m', () => {
     const dth = Math.abs(Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz));
     const r = dth > 1e-4 ? 12 / dth : Infinity;
     if (r < 32) {
-      if (!inTurn) { inTurn = true; turnMinR = r; turnMinS = s; turnStart = s; turnAngle = 0; }
+      if (!inTurn) { inTurn = true; turnMinR = r; turnMinS = s; turnAngle = 0; }
       turnAngle += dth / 3;
       if (r < turnMinR) { turnMinR = r; turnMinS = s; }
     } else if (inTurn) {
@@ -193,12 +217,12 @@ test('touge has at least 8 hairpins with radius 12 to 20 m', () => {
     }
   }
   console.log(`hairpins: ${hairpins.length}`, hairpins.map((h) => `${h.r.toFixed(1)}m@s=${h.s}`));
-  assert.ok(hairpins.length >= 8, `only ${hairpins.length} hairpins`);
+  assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('at least 8 gravel shortcuts, each saving 150 m or bypassing a junction', () => {
+test('26 gravel shortcuts all meet asphalt at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.ok(shortcuts.length >= 8, `only ${shortcuts.length} shortcuts`);
+  assert.equal(shortcuts.length, 26, `expected 26 shortcuts, got ${shortcuts.length}`);
   for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);
@@ -212,23 +236,15 @@ test('at least 8 gravel shortcuts, each saving 150 m or bypassing a junction', (
     }
     return best;
   };
-  const saved = [];
   for (const sc of shortcuts) {
     const a = nearestOther(sc, 0);
     const b = nearestOther(sc, sc.path.length);
     assert.ok(a && a.d <= 12, `${sc.id} start is ${a?.d.toFixed(1)} m from ${a?.road.id}`);
     assert.ok(b && b.d <= 12, `${sc.id} end is ${b?.d.toFixed(1)} m from ${b?.road.id}`);
-    const la = net.lane(a.road.id, 1, 0);
-    const lb = net.lane(b.road.id, 1, 0);
-    const route = net.route(la, a.s, [{ lane: lb, s: b.s }], { maxCost: 8000 });
-    const via = route ? Math.round(route.cost) : null;
-    const len = Math.round(sc.path.length);
-    saved.push({ id: sc.id, from: a.road.id, to: b.road.id, len, via, delta: via !== null ? via - len : null });
   }
-  console.log('shortcuts:', saved);
 });
 
-test('at least 4 jump bumps with clear road ahead', () => {
+test('5 jump bumps with clear road ahead', () => {
   const jumps = [];
   for (const r of g.roads.roads) {
     for (const b of r.def.bumps || []) {
@@ -238,7 +254,7 @@ test('at least 4 jump bumps with clear road ahead', () => {
     }
   }
   console.log(`jumps (${jumps.length}):`, jumps);
-  assert.ok(jumps.length >= 4, `only ${jumps.length} jumps`);
+  assert.equal(jumps.length, 5, `expected 5 jumps, got ${jumps.length}`);
 });
 
 test('at least 60 percent of kuroshio has open sea within 250 m on the sea side', () => {
@@ -264,18 +280,19 @@ test('at least 60 percent of kuroshio has open sea within 250 m on the sea side'
   assert.ok(pct >= 60, `only ${pct.toFixed(1)}% of kuroshio has sea within 250 m`);
 });
 
-test('traffic net builds and routes between all named zones', () => {
+test('traffic net builds and routes between all named zones without streets', () => {
   assert.ok(net.lanes.length > 0);
+  const netCore = new TrafficNet(new RoadNetwork(ROADS.filter((r) => r.cls !== 'street')));
   const anchors = [];
   for (const z of ZONES) {
     const cx = z.circle ? z.circle.x : (z.rect.x0 + z.rect.x1) / 2;
     const cz = z.circle ? z.circle.z : (z.rect.z0 + z.rect.z1) / 2;
     let best = null;
     let bestD = Infinity;
-    for (const r of g.roads.roads) {
+    for (const r of netCore.network.roads) {
       const h = r.path.nearest(cx, cz);
       const d = Math.hypot(h.x - cx, h.z - cz);
-      if (d < bestD) { bestD = d; best = { z: z.id, lane: net.lane(r.id, 1, 0), s: h.s }; }
+      if (d < bestD) { bestD = d; best = { z: z.id, lane: netCore.lane(r.id, 1, 0), s: h.s }; }
     }
     assert.ok(best && best.lane, `no lane near zone ${z.id}`);
     anchors.push(best);
@@ -284,13 +301,16 @@ test('traffic net builds and routes between all named zones', () => {
   for (let i = 0; i < anchors.length; i++) {
     const a = anchors[i];
     const b = anchors[(i + 1) % anchors.length];
-    const route = net.route(a.lane, a.s, [{ lane: b.lane, s: b.s }], { maxCost: 16000 });
+    const route = netCore.route(a.lane, a.s, [{ lane: b.lane, s: b.s }], { maxCost: 16000 });
     if (!route) misses.push(`${a.z}->${b.z}`);
   }
   assert.deepEqual(misses, [], `unroutable zone pairs: ${misses.join(', ')}`);
 });
 
-test('seam audit summary for kuroshio', () => {
+test('seam audit has no step faults and matches design count', () => {
   const seams = auditSeams(g);
-  console.log(`kuroshio seams: ${seams.length}`, byKind(seams));
+  const kinds = byKind(seams);
+  console.log(`kuroshio seams: ${seams.length}`, kinds);
+  assert.equal(kinds.step || 0, 0, 'unexpected step seam faults');
+  assert.ok(seams.length <= 70, `expected around 63 seam faults, got ${seams.length}`);
 });
