@@ -18,6 +18,23 @@ void main() {
 }
 `;
 
+export const SKY_HORIZON_GLSL = /* glsl */ `
+vec3 skyHorizon(vec3 d) {
+  float dLen = length(d.xz);
+  vec2 toward = dLen > 1.0e-4 ? d.xz / dLen : vec2(0.0, 1.0);
+  float sLen = length(uSunDir.xz);
+  vec2 sunward = sLen > 1.0e-4 ? uSunDir.xz / sLen : vec2(0.0, 1.0);
+  float side = pow(max(clamp(0.5 + 0.5 * dot(toward, sunward), 0.0, 1.0), 1.0e-5), 1.6);
+  vec3 c = mix(uHorizonC, uHorizon, side);
+  vec3 flatDir = vec3(toward.x, 0.0, toward.y);
+  float south = max(0.0, flatDir.z);
+  c = mix(c, uGlow, south * 0.45 * max(0.0, 1.0 - abs(flatDir.x) * 0.6) * uCity);
+  float sd = max(dot(flatDir, uSunDir), 0.0);
+  c += uSunCol * (pow(max(sd, 1.0e-5), 6.0) * 0.22 + pow(max(sd, 1.0e-5), 48.0) * 0.55) * uSunGlow;
+  return c;
+}
+`;
+
 const DOME_FRAG = /* glsl */ `
 uniform vec3 uZenith;
 uniform vec3 uMid;
@@ -36,6 +53,8 @@ uniform float uCity;
 uniform float uCloud;
 uniform float uTime;
 varying vec3 vDir;
+
+${SKY_HORIZON_GLSL}
 
 float hash(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -66,14 +85,21 @@ vec3 gradient(vec3 hz, vec3 md, vec3 zn, float y) {
 void main() {
   vec3 d = normalize(vDir);
   float y = d.y;
-  vec2 toward = normalize(d.xz + vec2(1.0e-5));
-  vec2 sunward = normalize(uSunDir.xz + vec2(1.0e-5));
-  float side = pow(clamp(0.5 + 0.5 * dot(toward, sunward), 0.0, 1.0), 1.6);
-  vec3 c = mix(gradient(uHorizonC, uMidC, uZenithC, y), gradient(uHorizon, uMid, uZenith, y), side);
-  float south = max(0.0, d.z) * max(0.0, 1.0 - abs(y) * 6.0);
-  c = mix(c, uGlow, south * 0.45 * max(0.0, 1.0 - abs(d.x) * 0.6) * uCity);
-  float sd = max(dot(d, uSunDir), 0.0);
-  c += uSunCol * (pow(sd, 6.0) * 0.22 + pow(sd, 48.0) * 0.55) * uSunGlow;
+  vec3 c;
+  if (y < 0.0) {
+    c = skyHorizon(d);
+  } else {
+    float dLen = length(d.xz);
+    vec2 toward = dLen > 1.0e-4 ? d.xz / dLen : vec2(0.0, 1.0);
+    float sLen = length(uSunDir.xz);
+    vec2 sunward = sLen > 1.0e-4 ? uSunDir.xz / sLen : vec2(0.0, 1.0);
+    float side = pow(max(clamp(0.5 + 0.5 * dot(toward, sunward), 0.0, 1.0), 1.0e-5), 1.6);
+    c = mix(gradient(uHorizonC, uMidC, uZenithC, y), gradient(uHorizon, uMid, uZenith, y), side);
+    float south = max(0.0, d.z) * max(0.0, 1.0 - abs(y) * 6.0);
+    c = mix(c, uGlow, south * 0.45 * max(0.0, 1.0 - abs(d.x) * 0.6) * uCity);
+    float sd = max(dot(d, uSunDir), 0.0);
+    c += uSunCol * (pow(max(sd, 1.0e-5), 6.0) * 0.22 + pow(max(sd, 1.0e-5), 48.0) * 0.55) * uSunGlow;
+  }
   if (y > 0.0 && uCloud > 0.01) {
     vec2 p = d.xz / (y + 0.2) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
     float n = fbm(p);
