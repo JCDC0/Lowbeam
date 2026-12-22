@@ -5,7 +5,8 @@
  * Supports pan (drag / WASD / arrows), zoom (wheel / +/-), and recenter (Home).
  */
 
-import { LAKE, RALLY, WORLD_HALF, ZONES } from '../world/layout.js';
+import { LAKE, LAKES, RALLY, WORLD_HALF, ZONES } from '../world/layout.js';
+import { COAST, ISLANDS } from '../world/island.js';
 import { clamp } from '../core/mathx.js';
 import { FONT as FACES } from '../render/fonts.js';
 import { drawRoads } from './minimap.js';
@@ -87,6 +88,7 @@ export function mapDataOf(world) {
     roads,
     pois,
     zones,
+    water: { coast: COAST, islands: ISLANDS, lakes: LAKES },
   };
 }
 
@@ -252,28 +254,36 @@ export class MapScreen {
     const toCache = (x, z) => [x + half, z + half];
 
     const water = this.data.water;
-    if (water?.coast && water.coast.length > 2) {
+    const land = [
+      ...(water?.coast && water.coast.length > 2 ? [water.coast] : []),
+      ...(water?.islands || []).filter((p) => p && p.length > 2),
+    ];
+    if (land.length) {
       cg.fillStyle = 'rgba(10, 24, 44, 0.85)';
       cg.beginPath();
       cg.rect(0, 0, size, size);
-      for (let i = 0; i < water.coast.length; i++) {
-        const [cx, cz] = toCache(water.coast[i][0], water.coast[i][1]);
-        if (i === 0) cg.moveTo(cx, cz);
-        else cg.lineTo(cx, cz);
+      for (const poly of land) {
+        for (let i = 0; i < poly.length; i++) {
+          const [cx, cz] = toCache(poly[i][0], poly[i][1]);
+          if (i === 0) cg.moveTo(cx, cz);
+          else cg.lineTo(cx, cz);
+        }
+        cg.closePath();
       }
-      cg.closePath();
       cg.fill('evenodd');
 
       cg.strokeStyle = 'rgba(42, 168, 216, 0.6)';
       cg.lineWidth = 4;
-      cg.beginPath();
-      for (let i = 0; i < water.coast.length; i++) {
-        const [cx, cz] = toCache(water.coast[i][0], water.coast[i][1]);
-        if (i === 0) cg.moveTo(cx, cz);
-        else cg.lineTo(cx, cz);
+      for (const poly of land) {
+        cg.beginPath();
+        for (let i = 0; i < poly.length; i++) {
+          const [cx, cz] = toCache(poly[i][0], poly[i][1]);
+          if (i === 0) cg.moveTo(cx, cz);
+          else cg.lineTo(cx, cz);
+        }
+        cg.closePath();
+        cg.stroke();
       }
-      cg.closePath();
-      cg.stroke();
     } else if (water?.sea) {
       cg.fillStyle = 'rgba(10, 24, 44, 0.85)';
       const s = water.sea;

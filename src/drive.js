@@ -10,7 +10,7 @@ import { Colliders } from './world/collision.js';
 import { CameraRig, VIEW_NAMES } from './render/cameras.js';
 import { Minimap } from './ui/minimap.js';
 import { store } from './core/store.js';
-import { ECONOMY, WATER_LEVEL } from './world/layout.js';
+import { AREA_JP, ECONOMY, WATER_LEVEL, ZONES } from './world/layout.js';
 import { zoneAt } from './world/zones.js';
 import { TollMeter } from './world/toll.js';
 import { TrafficNet } from './traffic/net.js';
@@ -574,7 +574,7 @@ export class Drive {
     audio.setCar(spec);
     if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, spec, store.get('clusterStyle', 'car'));
     else this.cluster.setSpec(spec, store.get('clusterStyle', 'car'));
-    this.toPump(this.world.scatter.stations[0]);
+    if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
     this.dispatcher.reset();
     this.carrier.state = 'gone';
@@ -815,6 +815,7 @@ export class Drive {
   /** Tow to the nearest station's pump for a fee. A blown engine is rebuilt on the way, as far as the money goes. */
   tow() {
     const s = this.car.state;
+    if (!this.world.scatter.stations.length) return;
     let best = this.world.scatter.stations[0];
     let bd = Infinity;
     for (const st of this.world.scatter.stations) {
@@ -866,7 +867,9 @@ export class Drive {
     const zone = zoneAt(x, z);
     if (zone) return zone.name;
     if (g.road) return g.road.name;
-    return y > 150 ? 'KURO MOUNTAINS' : 'KUROGANE OUTSKIRTS';
+    return y > 150
+      ? (AREA_JP['KURO MOUNTAINS'] ? 'KURO MOUNTAINS' : (ZONES.find((z) => z.kind === 'mountain')?.name || 'MOUNTAINS'))
+      : (AREA_JP['KUROGANE OUTSKIRTS'] ? 'KUROGANE OUTSKIRTS' : (AREA_JP['KUROSHIO COAST'] ? 'KUROSHIO COAST' : 'OUTSKIRTS'));
   }
 
   /**

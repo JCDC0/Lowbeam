@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam weapons preview</title>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+<style>
+  #info {
+    position: fixed;
+    left: 10px;
+    top: 8px;
+    padding: 8px 10px;
+    background: rgba(8, 12, 20, 0.72);
+    border-left: 2px solid var(--cyan);
+    color: var(--ink);
+    font: 11px/1.45 var(--font-mono);
+    white-space: pre;
+    z-index: 20;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body class="hud-net">
+<canvas id="view"></canvas>
+<div id="ui"></div>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxBasic, psxLambert, psxPhong } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { plainAsphaltTexture } from '/src/render/textures.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { loadModels } from '/src/world/build-lots.js';
+import { CarModel } from '/src/vehicles/models.js';
+import { carById } from '/src/vehicles/specs.js';
+import { buildKindGeometry } from '/src/traffic/bodies.js';
+import { KIND_BY_ID } from '/src/traffic/kinds.js';
+import { WeaponEffects } from '/src/weapons/effects.js';
+import { WeaponsHud } from '/src/ui/weapons-hud.js';
+
+function ensureBake(geo) {
+  if (!geo.attributes.bake) {
+    geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
+  }
+  return geo;
+}
+
+await loadFonts();
+
+const canvas = document.getElementById('view');
+const ui = document.getElementById('ui');
+const infoEl = document.getElementById('info');
+
+const stage = createStage(canvas);
+stage.configure({ lines: 'native' });
+const { scene, camera } = stage;
+
+scene.background = new THREE.Color(0x060a16);
+scene.fog = new THREE.Fog(0x060a16, 80, 260);
+scene.add(new THREE.HemisphereLight(0x4c5d8a, 0x161922, 1.4));
+const moon = new THREE.DirectionalLight(0x9ab0de, 0.9);
+moon.position.set(-25, 50, -35);
+scene.add(moon);
+
+const groundGeo = ensureBake(new THREE.PlaneGeometry(320, 320));
+const ground = new THREE.Mesh(groundGeo, psxLambert({ color: 0x1b201c, baked: true }));
+ground.rotation.x = -Math.PI / 2;
+ground.position.set(0, -0.04, 30);
+scene.add(ground);
+
+const asphalt = plainAsphaltTexture();
+asphalt.repeat.set(1, 22);
+const roadGeo = ensureBake(new THREE.PlaneGeometry(11.4, 220));
+const road = new THREE.Mesh(roadGeo, psxLambert({ color: 0xffffff, map: asphalt, baked: true }));
+road.rotation.x = -Math.PI / 2;
+road.position.set(0, 0, 40);
+scene.add(road);
+
+for (const x of [-5.2, 5.2]) {
+  const edge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 220), psxBasic({ color: 0xd8d8d0 }));
+  edge.rotation.x = -Math.PI / 2;
+  edge.position.set(x, 0.01, 40);
+  scene.add(edge);
+}
+const dashGeo = new THREE.PlaneGeometry(0.14, 4);
+const dashMat = psxBasic({ color: 0xe0b030 });
+for (let z = -60; z <= 140; z += 10) {
+  const dash = new THREE.Mesh(dashGeo, dashMat);
+  dash.rotation.x = -Math.PI / 2;
+  dash.position.set(0, 0.01, z);
+  scene.add(dash);
+}
+
+const poleGeo = ensureBake(new THREE.BoxGeometry(0.22, 7.2, 0.22));
+const armGeo = ensureBake(new THREE.BoxGeometry(2.1, 0.14, 0.14));
+const headGeo = new THREE.BoxGeometry(0.55, 0.12, 0.26);
+const poleMat = psxLambert({ color: 0x4b515c, baked: true });
+const lampHeadMat = psxBasic({ color: 0xffd79e, lit: true });
+const lights = [];
+for (let z = -36; z <= 90; z += 18) {
+  for (const side of [-1, 1]) {
+    const px = side * 6.4;
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.set(px, 3.6, z);
+    scene.add(pole);
+    const arm = new THREE.Mesh(armGeo, poleMat);
+    arm.position.set(px - side * 1.0, 7.1, z);
+    scene.add(arm);
+    const head = new THREE.Mesh(headGeo, lampHeadMat);
+    head.position.set(px - side * 1.9, 6.98, z);
+    scene.add(head);
+    lights.push({ x: px - side * 1.9, y: 6.8, z, c: [1.0, 0.82, 0.56], range: 26, spot: 1 });
+  }
+}
+lights.push({ x: 0, y: 3.5, z: 0, c: [0.55, 0.62, 0.78], range: 16, spot: 0 });
+lights.push({ x: 1.8, y: 3.5, z: 25, c: [0.55, 0.62, 0.78], range: 18, spot: 0 });
+installPools(lights, 160);
+
+const models = await loadModels(['police_cruiser_full', 'police_rhino_full']);
+
+const hayate = new CarModel(carById('hayate'), 0, { light: 'baked' });
+hayate.group.position.set(0, 0, 0);
+hayate.group.rotation.y = 0;
+hayate.setLamps(true);
+scene.add(hayate.group);
+
+const policeMat = psxPhong({ vertexColors: true, baked: true, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
+const cruiserGeo = ensureBake(buildKindGeometry(KIND_BY_ID.get('police'), models));
+const cruiser = new THREE.Mesh(cruiserGeo, policeMat);
+cruiser.position.set(0, 0, 25);
+scene.add(cruiser);
+
+const rhinoGeo = ensureBake(buildKindGeometry(KIND_BY_ID.get('police-heavy'), models));
+const rhino = new THREE.Mesh(rhinoGeo, policeMat);
+rhino.position.set(3.6, 0, 25);
+scene.add(rhino);
+
+const mines = [
+  { x: -1.9, y: 0, z: 9.5, armed: true, by: 'player' },
+  { x: 2.3, y: 0, z: 13.5, armed: true, by: 'police' },
+  { x: -0.4, y: 0, z: 18.0, armed: false, by: 'police' },
+];
+
+const effects = new WeaponEffects(scene);
+const weaponsHud = new WeaponsHud(ui);
+
+const cruiserTarget = { x: 0, y: 0, z: 25 };
+const cruiserHit = { x: 0, y: 0.85, z: 22.65 };
+const rhinoTarget = { x: 3.6, y: 0, z: 25 };
+const playerTarget = { x: 0, y: 0, z: 0 };
+const playerNose = { x: 0, y: 0.65, z: 1.92 };
+const projVec = new THREE.Vector3();
+
+function projectCruiser() {
+  projVec.set(0, 0.9, 25).project(camera);
+  if (projVec.z < -1 || projVec.z > 1) return { x: null, y: null };
+  return {
+    x: (projVec.x * 0.5 + 0.5) * window.innerWidth,
+    y: (-projVec.y * 0.5 + 0.5) * window.innerHeight,
+  };
+}
+
+const HUD_STATES = [
+  'ready',
+  'low',
+  'resting',
+  'locking',
+  'fired',
+  'full',
+  'stalled',
+  'stalledNoFx',
+];
+const THREAT_STATES = [null, 'emp', 'shockwave'];
+
+let hudIndex = 0;
+let threatIndex = 0;
+let currentHud = 'ready';
+let customHud = null;
+let lastPlayed = 'emp';
+let lastBump = 0;
+let frozenTime = null;
+let yaw = 0.28;
+let pitch = 0.24;
+let dist = 16.5;
+const target = new THREE.Vector3(0.8, 0.8, 12.5);
+
+function buildHudView(name) {
+  const threatKind = THREAT_STATES[threatIndex];
+  const threat = threatKind ? { kind: threatKind, progress: threatKind === 'emp' ? 0.65 : 0.8, from: 1 } : null;
+  const p = projectCruiser();
+  switch (name) {
+    case 'low':
+      return {
+        bars: 0.4,
+        slots: [
+          { id: 'emp', ready: false, rest: 0, lock: null },
+          { id: 'shockwave', ready: false, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+      };
+    case 'resting':
+      return {
+        bars: 1.4,
+        slots: [
+          { id: 'emp', ready: false, rest: 0.35, lock: null },
+          { id: 'shockwave', ready: false, rest: 0.9, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+      };
+    case 'locking':
+      return {
+        bars: 1.5,
+        slots: [
+          { id: 'emp', ready: false, rest: 0, lock: { id: 1, progress: 0.62 } },
+          { id: 'shockwave', ready: true, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+        reticle: { x: p.x, y: p.y, progress: 0.62, kind: 'emp' },
+      };
+    case 'fired':
+      return {
+        bars: 1.0,
+        slots: [
+          { id: 'emp', ready: true, rest: 0, lock: null },
+          { id: 'shockwave', ready: true, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+        fired: [true, false],
+        reticle: { x: p.x, y: p.y, progress: 1, locked: true },
+      };
+    case 'full':
+      return {
+        bars: 3.0,
+        slots: [
+          { id: 'mine', ready: true, rest: 0, lock: null },
+          { id: 'shockwave', ready: true, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+        reason: 'takedown',
+      };
+    case 'stalled':
+      return {
+        bars: 1.2,
+        slots: [
+          { id: 'emp', ready: false, rest: 0, lock: null },
+          { id: 'shockwave', ready: false, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: true,
+        fx: true,
+      };
+    case 'stalledNoFx':
+      return {
+        bars: 1.2,
+        slots: [
+          { id: 'emp', ready: false, rest: 0, lock: null },
+          { id: 'shockwave', ready: false, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: true,
+        fx: false,
+      };
+    case 'threatEmp':
+      threatIndex = 1;
+      return buildHudView('ready');
+    case 'threatShock':
+      threatIndex = 2;
+      return buildHudView('ready');
+    case 'hidden':
+      return null;
+    default:
+      return {
+        bars: 2.35,
+        slots: [
+          { id: 'emp', ready: true, rest: 0, lock: null },
+          { id: 'shockwave', ready: true, rest: 0, lock: null },
+        ],
+        threat,
+        mines,
+        stalled: false,
+        reason: 'oncoming',
+      };
+  }
+}
+
+function triggerKind(kind) {
+  let bump = 0;
+  if (kind === 'emp') {
+    bump = effects.fx('emp', playerNose.x, playerNose.y, playerNose.z, { to: cruiserHit, target: cruiserTarget, by: 'player', stallTime: 3.5 });
+  } else if (kind === 'shockwave') {
+    bump = effects.fx('shockwave', 0, 0, 0, { by: 'player' });
+  } else if (kind === 'shockwaveCharge') {
+    bump = effects.fx('shockwaveCharge', rhinoTarget.x, 0, rhinoTarget.z, { by: 'police' });
+  } else if (kind === 'shockwavePolice' || kind === 'rhinoShockwave') {
+    bump = effects.fx('shockwave', rhinoTarget.x, 0, rhinoTarget.z, { by: 'police' });
+  } else if (kind === 'mine') {
+    bump = effects.fx('mine', mines[0].x, 0, mines[0].z, { by: 'player', target: cruiserTarget });
+  } else if (kind === 'minePolice') {
+    bump = effects.fx('mine', mines[1].x, 0, mines[1].z, { by: 'police', target: playerTarget });
+  } else if (kind === 'stall') {
+    bump = effects.fx('stall', playerTarget.x, 0, playerTarget.z, { by: 'police', time: 3.5 });
+  } else if (kind === 'all') {
+    effects.fx('emp', playerNose.x, playerNose.y, playerNose.z, { to: cruiserHit, target: cruiserTarget, by: 'player', stallTime: 3.5 });
+    bump = effects.fx('shockwave', 0, 0, 0, { by: 'player' });
+    effects.fx('shockwaveCharge', rhinoTarget.x, 0, rhinoTarget.z, { by: 'police' });
+    effects.fx('mine', mines[0].x, 0, mines[0].z, { by: 'player', target: cruiserTarget });
+    effects.fx('mine', mines[1].x, 0, mines[1].z, { by: 'police', target: playerTarget });
+    effects.fx('stall', playerTarget.x, 0, playerTarget.z, { by: 'police', time: 3.5 });
+  }
+  return bump;
+}
+
+function play(kind, keepClock = false) {
+  lastPlayed = kind;
+  if (!keepClock) frozenTime = null;
+  effects.clear();
+  if (kind === 'clear') {
+    lastBump = 0;
+  } else {
+    lastBump = triggerKind(kind);
+  }
+  updateInfo();
+  return lastBump;
+}
+
+function setHud(state) {
+  if (typeof state === 'string') {
+    customHud = null;
+    currentHud = state;
+    const idx = HUD_STATES.indexOf(state);
+    if (idx >= 0) hudIndex = idx;
+    if (state === 'resting') {
+      weaponsHud.update({ bars: 1.4, slots: [{ id: 'emp', ready: false, rest: 0.6, lock: null }, { id: 'shockwave', ready: false, rest: 1.5, lock: null }], threat: null, mines, stalled: false }, 0);
+      weaponsHud.update(buildHudView(state), 0.1);
+      updateInfo();
+      return;
+    }
+    weaponsHud.update(buildHudView(state), 0);
+  } else {
+    customHud = state;
+    currentHud = 'custom';
+    weaponsHud.update(state, 0);
+  }
+  updateInfo();
+}
+
+function setTime(t) {
+  if (t == null) {
+    frozenTime = null;
+    updateInfo();
+    return { kind: lastPlayed, t: null, calls: effects.drawCalls() };
+  }
+  const targetT = Math.max(0, Number(t) || 0);
+  frozenTime = targetT;
+  effects.clear();
+  effects._clock = 0;
+  triggerKind(lastPlayed || 'all');
+  const step = 1 / 60;
+  let elapsed = 0;
+  while (elapsed + step < targetT) {
+    effects.update(step, camera, mines);
+    elapsed += step;
+  }
+  const rem = targetT - elapsed;
+  if (rem > 0) effects.update(rem, camera, mines);
+  effects._frame = 0;
+  effects.update(0, camera, mines);
+  placeCamera();
+  stage.render(scene, camera);
+  updateInfo();
+  return { kind: lastPlayed, t: targetT, calls: effects.drawCalls() };
+}
+
+function placeCamera() {
+  camera.position.set(
+    target.x - Math.sin(yaw) * Math.cos(pitch) * dist,
+    target.y + Math.sin(pitch) * dist,
+    target.z - Math.cos(yaw) * Math.cos(pitch) * dist,
+  );
+  camera.lookAt(target);
+}
+
+function updateInfo() {
+  const threatLabel = THREAT_STATES[threatIndex] || 'off';
+  infoEl.textContent = [
+    '1 emp  2 shockwave  3 charge  4 rhino-sw  5 mine  6 police-mine  7 stall  0 all',
+    'H hud state  T threat  drag orbit  wheel zoom',
+    `fx: ${lastPlayed}   bump: ${lastBump}   calls: ${effects.drawCalls()} / 6   time: ${frozenTime === null ? 'live' : frozenTime.toFixed(2) + 's'}`,
+    `hud: ${currentHud}   threat: ${threatLabel}`,
+  ].join('\n');
+}
+
+setHud('ready');
+play('emp');
+
+let prevTs = performance.now();
+function loop(ts) {
+  const dt = Math.min(0.05, Math.max(0, (ts - prevTs) / 1000));
+  prevTs = ts;
+  placeCamera();
+  if (frozenTime === null) {
+    effects.update(dt, camera, mines);
+    if (customHud) {
+      weaponsHud.update(customHud, dt);
+    } else if (currentHud === 'locking' || currentHud === 'fired' || currentHud === 'stalled' || THREAT_STATES[threatIndex]) {
+      weaponsHud.update(buildHudView(currentHud), dt);
+    } else {
+      weaponsHud.update(buildHudView(currentHud), 0);
+    }
+  } else {
+    effects.update(0, camera, mines);
+  }
+  stage.render(scene, camera);
+  updateInfo();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+let drag = null;
+addEventListener('pointerdown', (e) => {
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('pointerup', () => {
+  drag = null;
+});
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  yaw -= (e.clientX - drag[0]) * 0.008;
+  pitch = Math.max(0.05, Math.min(1.35, pitch + (e.clientY - drag[1]) * 0.008));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('wheel', (e) => {
+  dist = Math.max(5, Math.min(60, dist + e.deltaY * 0.02));
+});
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === '1') play('emp');
+  else if (k === '2') play('shockwave');
+  else if (k === '3') play('shockwaveCharge');
+  else if (k === '4') play('shockwavePolice');
+  else if (k === '5') play('mine');
+  else if (k === '6') play('minePolice');
+  else if (k === '7') play('stall');
+  else if (k === '0') play('all');
+  else if (k === 'h') {
+    hudIndex = (hudIndex + 1) % HUD_STATES.length;
+    setHud(HUD_STATES[hudIndex]);
+  } else if (k === 't') {
+    threatIndex = (threatIndex + 1) % THREAT_STATES.length;
+    setHud(customHud ? customHud : currentHud);
+  }
+});
+
+window.__weapons = {
+  stage,
+  effects,
+  weaponsHud,
+  play,
+  hud: setHud,
+  time: setTime,
+  calls: () => effects.drawCalls(),
+  view(y, p, d) {
+    yaw = y;
+    pitch = p;
+    if (d) dist = d;
+    placeCamera();
+    stage.render(scene, camera);
+  },
+  shot(name) {
+    placeCamera();
+    stage.render(scene, camera);
+    return stage.shot(name);
+  },
+};
+</script>
+</body>
+</html>

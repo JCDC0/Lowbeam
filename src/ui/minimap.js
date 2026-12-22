@@ -12,6 +12,7 @@
  */
 
 import { RALLY, COAST, LAKES } from '../world/layout.js';
+import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
 import { radarFrame, sightOf } from './radar.js';
@@ -69,8 +70,8 @@ export class Minimap {
     }));
     this.lots = (ground.lots ?? []).map((p) => ({ x: p.cx, z: p.cz, kind: p.lot.kind }));
     const ss1 = ground.roads.byId.get(RALLY.road);
-    const start = ss1.path.sample(RALLY.startS);
-    this.flag = { x: start.x, z: start.z };
+    const start = ss1 ? ss1.path.sample(RALLY.startS) : null;
+    this.flag = start ? { x: start.x, z: start.z } : null;
     this.scale = 0.55;
     this.time = 0;
     const lb = () => /** @type {any} */ (globalThis).window?.__lowbeam;
@@ -110,6 +111,13 @@ export class Minimap {
     COAST.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
     g.closePath();
     g.fill();
+    for (const poly of ISLANDS) {
+      if (poly.length < 3) continue;
+      g.beginPath();
+      poly.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
+      g.closePath();
+      g.fill();
+    }
     g.fillStyle = 'rgba(30, 92, 128, 0.9)';
     for (const lake of LAKES) {
       g.beginPath();
@@ -162,7 +170,7 @@ export class Minimap {
       drawPoiIcon(g, lot.kind, 0, 0);
       g.restore();
     }
-    {
+    if (this.flag) {
       const [sx, sy] = toScreen(this.flag.x, this.flag.z);
       if (Math.hypot(sx - R, sy - R) <= R + 12) {
         g.save();

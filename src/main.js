@@ -143,6 +143,21 @@ async function enterWorld() {
   world.setWeather(LEVELS[currentWeather()]);
   applyTime(world, currentTime());
   drive.start(garage.spec, garage.model.paintIndex);
+  const atParam = new URLSearchParams(location.search).get('at');
+  if (atParam) {
+    const [rawId, rawS] = atParam.split(',');
+    const road = world.ground.roads.byId.get(rawId.trim());
+    const sVal = rawS === undefined || rawS.trim() === '' ? 0 : Number(rawS);
+    if (road && Number.isFinite(sVal)) {
+      const sClamped = Math.max(0, Math.min(road.path.length, sVal));
+      const q = road.path.sample(sClamped);
+      drive.car.place(q.x, q.z, Math.atan2(q.tx, q.tz), drive.ground, road.heightAt(sClamped) + 0.5);
+      drive.rig.snap();
+      drive.traffic.agents.length = 0;
+      drive.traffic.populate(drive.car.state);
+      drive.areaTimer = 0;
+    }
+  }
   setState('drive');
 }
 

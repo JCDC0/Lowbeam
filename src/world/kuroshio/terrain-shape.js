@@ -1,165 +1,127 @@
 /**
- * The natural shape of Kuroshio Coast before any road is cut. Pure.
+ * The natural shape of Kuroshio Coast before any road is carved: landform shapes from
+ * `design.mjs`, coastal transition against `inland`, and weighted road benches sampled from
+ * every road and shortcut's `elev` profile. Pure.
  */
 
+import { lerp, smoothstep } from '../../core/mathx.js';
 import { fbm } from '../../core/rng.js';
-import { smoothstep, lerp } from '../../core/mathx.js';
-import { CITY, LAKES, PASS_PROFILE, DAM_PROFILE, YAMA_PROFILE, MORI_PROFILE, CAUSEWAY_PATH, BRIDGE_PATH } from './layout.js';
 import { inland } from '../island.js';
+import { Path } from '../spline.js';
+import { EXPRESSWAY, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
+
+const BENCH_CELL = 50;
+const BENCH_STRIDE = 4096;
 
 /**
- * Distance outside a rounded rectangle (0 inside it).
- * @param {number} x @param {number} z @param {number} cx @param {number} cz
- * @param {number} hx @param {number} hz @param {number} r
+ * Linearly interpolated height of `elev` knots at arc length `s`.
+ * @param {number[][]} elev @param {number} s
  */
-function outside(x, z, cx, cz, hx, hz, r) {
-  const qx = Math.abs(x - cx) - (hx - r);
-  const qz = Math.abs(z - cz) - (hz - r);
-  return Math.max(0, Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r);
-}
-
-/** @param {number[][]} pts @param {number} pad */
-function makeBox(pts, pad) {
-  return pts.reduce(
-    (b, p) => ({ x0: Math.min(b.x0, p[0] - pad), x1: Math.max(b.x1, p[0] + pad), z0: Math.min(b.z0, p[1] - pad), z1: Math.max(b.z1, p[1] + pad) }),
-    { x0: Infinity, x1: -Infinity, z0: Infinity, z1: -Infinity }
-  );
+function elevAt(elev, s) {
+  let i = 0;
+  while (i + 2 < elev.length && s > elev[i + 1][0]) i++;
+  const [a, b] = [elev[i], elev[i + 1]];
+  return lerp(a[1], b[1], Math.max(0, Math.min(1, (s - a[0]) / (b[0] - a[0]))));
 }
 
 /**
- * Minimum distance from (x, z) to a polyline of [x, z, h] samples and interpolated height.
- * @param {number[][]} pts @param {{ x0: number, x1: number, z0: number, z1: number }} box
- * @param {number} x @param {number} z @param {{ h: number, d: number }} out
+ * Shortest distance from (x, z) to a polyline and its interpolated third coordinate.
+ * @param {number[][]} pts @param {number} x @param {number} z
  */
-function polylineLedge(pts, box, x, z, out) {
-  if (x < box.x0 || x > box.x1 || z < box.z0 || z > box.z1) {
-    out.d = Infinity;
-    return out;
-  }
-  let best = Infinity;
+function chain(pts, x, z) {
+  let d = Infinity;
+  let v = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const sx = b[0] - a[0];
-    const sz = b[1] - a[1];
-    const l2 = sx * sx + sz * sz || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * sx + (z - a[1]) * sz) / l2));
-    const d = Math.hypot(x - (a[0] + sx * t), z - (a[1] + sz * t));
-    if (d < best) {
-      best = d;
-      out.h = a[2] + (b[2] - a[2]) * t;
+    const [ax, az, ah = 0] = pts[i];
+    const [bx, bz, bh = 0] = pts[i + 1];
+    const sx = bx - ax;
+    const sz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz)));
+    const e = Math.hypot(x - ax - sx * t, z - az - sz * t);
+    if (e < d) {
+      d = e;
+      v = ah + (bh - ah) * t;
     }
   }
-  out.d = best;
-  return out;
+  return { d, v };
 }
-
-/** @param {number[][]} pts @param {number} x @param {number} z */
-function polylineDist2d(pts, x, z) {
-  let best = Infinity;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[i + 1];
-    const sx = b[0] - a[0];
-    const sz = b[1] - a[1];
-    const l2 = sx * sx + sz * sz || 1;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * sx + (z - a[1]) * sz) / l2));
-    best = Math.min(best, Math.hypot(x - (a[0] + sx * t), z - (a[1] + sz * t)));
-  }
-  return best;
-}
-
-const PASS_BOX = makeBox(PASS_PROFILE, 260);
-const DAM_BOX = makeBox(DAM_PROFILE, 240);
-const YAMA_BOX = makeBox(YAMA_PROFILE, 240);
-const MORI_BOX = makeBox(MORI_PROFILE, 240);
-const ledge = { h: 0, d: 0 };
 
 /**
- * Signed distance inland (NW) from the NE-SW coastal axis.
+ * Spatial hash of road bench samples: flat triples [x, z, h] per 50 m cell.
+ * @returns {Map<number, number[]>}
  */
-function inlandFromAxis(x, z) {
-  return -((x - 100) * 0.69 + (z - 1200) * 0.72);
+function buildBenchCells() {
+  const { every } = TERRAIN.bench;
+  /** @type {Map<number, number[]>} */
+  const map = new Map();
+  for (const road of [EXPRESSWAY, ...ROADS, ...SHORTCUTS]) {
+    const path = new Path(road.points, { step: 2 });
+    const n = Math.ceil(path.length / every);
+    for (let i = 0; i <= n; i++) {
+      const s = Math.min(path.length, (i * path.length) / n);
+      const q = path.sample(s);
+      const key = Math.floor(q.x / BENCH_CELL) * BENCH_STRIDE + Math.floor(q.z / BENCH_CELL);
+      let list = map.get(key);
+      if (!list) map.set(key, (list = []));
+      list.push(q.x, q.z, elevAt(road.elev, s));
+    }
+  }
+  return map;
 }
 
+const benchCells = buildBenchCells();
+const benchReach = Math.ceil(TERRAIN.bench.radius / BENCH_CELL);
+const benchRadiusSq = TERRAIN.bench.radius * TERRAIN.bench.radius;
+
 /**
- * Kuroshio Coast: low coastal strip along the SE shore, flat port city in the SW, valley floor
- * through the rice plain and cedar forest, mountain massif behind the pass rising past 320 m,
- * reservoir basin at [-900, -1500] draining into the valley, and Hoshi Island offshore.
+ * Natural height at (x, z) before the road carve: `TERRAIN` shapes on land, shore slope to
+ * the seabed, and inverse-distance-weighted road benches.
  * @param {number} x @param {number} z
  */
 export function baseHeight(x, z) {
-  const axis = inlandFromAxis(x, z);
-  const wx = x + 90 * fbm(x * 0.001, z * 0.001, 17, 2);
-  const wz = z + 90 * fbm(x * 0.001 + 4.1, z * 0.001, 19, 2);
-
-  let h = 6 + 4.5 * fbm(x * 0.0022, z * 0.0022, 31, 3);
-
-  const valley = 1 - smoothstep(420, 1200, Math.abs(inlandFromAxis(wx, wz) - 1050));
-  h += (1 - valley) * smoothstep(700, 2300, axis) * (60 + 210 * (0.5 + 0.5 * fbm(x * 0.0015, z * 0.0015, 23, 4)));
-
-  const ridgeMask = smoothstep(1850, 3200, axis);
-  const ridges = 0.5 + 0.5 * fbm(x * 0.0014, z * 0.0014, 29, 4);
-  h += Math.pow(ridgeMask, 1.35) * (80 + 240 * ridges) + ridgeMask * 12 * fbm(x * 0.015, z * 0.015, 43, 2);
-
-  const summitDist = Math.hypot(x - -1700, z - -1950);
-  h = lerp(h, 320, (1 - smoothstep(180, 900, summitDist)) * 0.85);
-
-  const dForest = outside(wx, wz, 1100, -1350, 900, 620, 320);
-  const forest = 1 - smoothstep(0, 300, dForest);
-  h = lerp(h, 12 + 10 * fbm(x * 0.003, z * 0.003, 37, 3), forest * 0.78);
-
-  const dRice = outside(wx, wz, -650, 450, 780, 780, 300);
-  const rice = 1 - smoothstep(0, 260, dRice);
-  h = lerp(h, 10 + 3 * fbm(x * 0.004, z * 0.004, 41, 2), rice * 0.88);
-
-  const dFish = Math.hypot(x - 1900, z - -950);
-  h = lerp(h, 6.0, 1 - smoothstep(220, 540, dFish));
-
-  const cd = outside(x, z, (CITY.x0 + CITY.x1) / 2, (CITY.z0 + CITY.z1) / 2, (CITY.x1 - CITY.x0) / 2, (CITY.z1 - CITY.z0) / 2, 120);
-  h = lerp(h, 7.0, 1 - smoothstep(0, 280, cd));
-
-  const dl = polylineLedge(DAM_PROFILE, DAM_BOX, x, z, ledge);
-  if (dl.d < 340) h = lerp(dl.h, h, smoothstep(32, 340, dl.d));
-
-  const yl = polylineLedge(YAMA_PROFILE, YAMA_BOX, x, z, ledge);
-  if (yl.d < 340) h = lerp(yl.h, h, smoothstep(32, 340, yl.d));
-
-  const ml = polylineLedge(MORI_PROFILE, MORI_BOX, x, z, ledge);
-  if (ml.d < 340) h = lerp(ml.h, h, smoothstep(32, 340, ml.d));
-
-  const pl = polylineLedge(PASS_PROFILE, PASS_BOX, x, z, ledge);
-  if (pl.d < 300) h = lerp(pl.h, h, smoothstep(26, 300, pl.d));
-
-  const hoshiD = Math.hypot(x - 1650, z - 1450);
-  if (hoshiD < 600) {
-    const islandH = 3.8 + 14 * (1 - smoothstep(60, 420, hoshiD));
-    h = lerp(h, islandH, 1 - smoothstep(380, 560, hoshiD));
-  }
-
+  let h = TERRAIN.base;
   const shore = inland(x, z);
-  const shelf = lerp(180, 340, smoothstep(-1600, -2400, x));
-  if (shore < shelf) {
-    const low = shore > 0 ? 2.8 + shore * 0.022 : lerp(2.8, -14, smoothstep(0, 140, -shore));
-    h = lerp(low, h, smoothstep(0, shelf, shore));
-  }
-
-  if (shore < 20) {
-    const dc = polylineDist2d(CAUSEWAY_PATH, x, z);
-    if (dc < 90) h = lerp(-1.4, h, smoothstep(18, 90, dc));
-    const db = polylineDist2d(BRIDGE_PATH, x, z);
-    if (db < 110) h = lerp(-4.5, h, smoothstep(24, 110, db));
-  }
-
-  for (const lake of LAKES) {
-    const ld = Math.hypot(x - lake.x, z - lake.z);
-    if (ld < lake.r + 360) {
-      const basin = ld < lake.r
-        ? -4.5 + 3.2 * smoothstep(0, lake.r, ld)
-        : 6.5 + 8.0 * smoothstep(lake.r, lake.r + 360, ld);
-      h = lerp(basin, h, smoothstep(lake.r + 120, lake.r + 360, ld));
+  if (shore > 0) {
+    const shapes = TERRAIN.shapes;
+    for (let i = 0; i < shapes.length; i++) {
+      const s = shapes[i];
+      const c = s.points ? chain(s.points, x, z) : { d: Math.hypot(x - s.x, z - s.z), v: s.height };
+      if (c.d > s.core + s.fall) continue;
+      let top = s.kind === 'ridge' ? c.v : s.height;
+      if (s.noise) top += s.noise[0] * fbm(x / s.noise[1], z / s.noise[1], 11 + i, 3);
+      if ((s.kind === 'ridge' || s.kind === 'peak') && top < h) continue;
+      h = lerp(h, top, 1 - smoothstep(s.core, s.core + s.fall, c.d));
     }
   }
-
+  const sh = TERRAIN.shore;
+  if (shore <= 0) {
+    h = lerp(sh.beachHeight, sh.seabed, smoothstep(0, sh.seabedAt, -shore));
+  } else {
+    const cliff = Math.hypot(x - sh.capeCliff.x, z - sh.capeCliff.z) < sh.capeCliff.r;
+    h = lerp(sh.beachHeight, h, smoothstep(0, cliff ? sh.capeCliff.rise : sh.rise, shore));
+  }
+  const bench = TERRAIN.bench;
+  const cx = Math.floor(x / BENCH_CELL);
+  const cz = Math.floor(z / BENCH_CELL);
+  let sw = 0;
+  let shSum = 0;
+  let best = Infinity;
+  for (let i = -benchReach; i <= benchReach; i++) {
+    for (let j = -benchReach; j <= benchReach; j++) {
+      const list = benchCells.get((cx + i) * BENCH_STRIDE + (cz + j));
+      if (!list) continue;
+      for (let k = 0; k < list.length; k += 3) {
+        const dx = list[k] - x;
+        const dz = list[k + 1] - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > benchRadiusSq) continue;
+        const w = 1 / ((d2 + 25) * (d2 + 25));
+        sw += w;
+        shSum += w * list[k + 2];
+        if (d2 < best) best = d2;
+      }
+    }
+  }
+  if (sw) h = lerp(shSum / sw, h, smoothstep(bench.core, bench.core + bench.fall, Math.sqrt(best)));
   return h;
 }
