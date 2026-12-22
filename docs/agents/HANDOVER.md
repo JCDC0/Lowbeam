@@ -1,62 +1,70 @@
 # Handover: the overhaul, night of 2026-12-23
 
-Written by Claude (orchestrator) for Jc and for the next session. The plan is in `tasks/ROADMAP.md`, the briefs
-are `tasks/P1-*`, `P2-*` and `P3-*`. `main` is untouched at 0.12.56; everything is on `overhaul/phase1`,
-pushed to GitHub, for Jc's review.
+Written by Claude (orchestrator) for Jc and for the next session. The plan is in `tasks/ROADMAP.md`, the designs are
+`tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`, pushed to GitHub.
 
-## What is on overhaul/phase1
+## Play it
+
+From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
+
+| What | Address |
+|---|---|
+| The game with everything below | `http://localhost:8052/` |
+| The new player cars | the same with `?hero=hayate:hayate_rs4&hero=rampart:rampart_440&hero=vespera:vespera_gt&hero=tsurugi:tsurugi_gtx&hero=hikari:hikari_300zr` |
+| The new map, Kuroshio Coast | `http://localhost:8052/tools/kuroshio.html` (`?at=c1-f,3400` starts elsewhere) |
+| The weapon effects alone | `http://localhost:8052/tools/weapons.html` |
+
+Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
+
+## What is in
 
 | Piece | State |
 |---|---|
-| Native resolution, never under 720, PS1 look kept; new asphalt (0.13.0) | done, seen in the game |
-| Police join near the player, surround, follow bends, stop wrecking each other (0.13.1) | done, benched, seen |
-| Cargo helicopter drops from heat 3 (0.13.2, 0.13.3, 0.13.5) | done, seen; it waits until the player can see the drop |
-| Only the player's takedowns count, combined banners (0.13.5) | done, tested; the banner not yet seen |
-| Kuroshio Coast, the new map (0.13.4, 0.13.8) | drivable at `/tools/kuroshio.html` (`?at=c1-f,3400`); the live game still loads the old island |
-| Nitrous and weapon charge, weapon rules, weapon effects and HUD (0.13.6, 0.13.7) | built, seen in `/tools/weapons.html`; the wiring is the lane below |
-| Player cars: Tsurugi (0.13.10), Hayate (0.13.11) | behind `?hero=tsurugi:tsurugi_gtx` and `?hero=hayate:hayate_rs4` |
-
-## Lanes still open when this was written (19:59 UTC, 2026-12-22)
-
-| Lane | Branch, worktree | Job |
-|---|---|---|
-| AGY 1 | `overhaul/p2-weapons`, `.worktrees/agy1` | wire the weapons in (keys Z and X), version 0.14.0; design in `tasks/P2-3-weapons-wiring.md` once written |
-| AGY 2 | `overhaul/p3-ocean`, `.worktrees/agy2` | the ocean, `tasks/P3-1-ocean.md`, version 0.13.9 |
-| Opus | `overhaul/p4-tsurugi`, `.worktrees/model` | the Rampart 440 body, then the Vespera and the Hikari |
-
-If one of these worktrees has uncommitted files, that is the lane's unfinished work: read it, run the checks,
-then commit or redo it.
-
-## Next, in order
-
-1. Review and merge the three lanes. Look at the ocean by day, dusk, night and storm on both maps, and fire every
-   weapon in the game.
-2. Play a whole chase by hand. Every number so far comes from an autopilot or the bench (`tools/chasebench.mjs`).
-3. Phase 2's last part: the bounty at risk until banked at a hideout. Not designed yet.
-4. Phase 3: buildings, landmarks and hamlets on Kuroshio, fill the ground under the viaduct, the dirt verge beside
-   the city ramps, two streets at 12 %, then replace the old island.
-5. Phase 4: the other cars, building fronts, street trees, sidewalks and ground that are still blocky up close.
+| Native resolution, never under 720 lines (0.13.0) | seen in the game |
+| Police join near the player, surround, follow bends (0.13.1) | benched, seen |
+| Cargo helicopters drop police cars ahead from heat 3 (0.13.5) | seen; they wait until the player can see the drop |
+| Only the player's takedowns pay (0.13.5) | tested |
+| EMP, shockwave, stun mine; the police fire back from heat 4 (0.14.0) | each fired in a chase on Route 1 |
+| The bounty is at risk until banked at a hideout, up to x3 (0.14.1) | escape, banking and bust seen |
+| The ocean (0.13.9) | seen by day, night and storm |
+| Building fronts, sidewalks, street trees, roadside grass (0.13.12) | seen by day, dusk and night |
+| Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | seen; behind `?hero=` |
+| Kuroshio Coast: roads, traffic, police, landmarks | drivable on its own page; the live game still loads the old island |
 
 ## Jc's calls
 
-- Merge `overhaul/phase1` into `main`, or play it first.
+- Merge `overhaul/phase1` into `main`.
 - Make the new car bodies the default.
-- B5's rule that stations send every car: they now send only those within 350 m by road, and the resupply.
-- Replace the old island with Kuroshio at the end of phase 3.
+- Swap the old island for Kuroshio Coast, once its places are filled.
+- The fine: a bust still takes that pursuit's bounty plus 30,000 yen from the wallet (the rule from before) and now also
+  the bounty at risk. An autopilot chase at heat 5 ended in a fine of 135,598 yen. It may be too harsh.
+- Stations now send only the cars within 350 m by road and the resupply (before: every car).
+
+## Not checked
+
+- Nobody has played it by hand: chases were driven by an autopilot. Weapon strength, charge speed and the difficulty at
+  heats 4 and 5 need a real driver.
+- The sounds of the weapons have not been listened to.
+- A gamepad (weapons on D-pad up and down).
+
+## Next
+
+1. Play, then tune the weapons and the heat.
+2. Finish Kuroshio (`tasks/P3-2-places.md`): a quay and paving at the container port and GYOKO harbor, cables on the bridge
+   towers, the two SAKAMACHI streets at 12 %; duel roads, stakeouts and gantry text for the new map; then the swap.
+3. Pursuit breakers, stingers for escaped and busted.
 
 ## Known misses
 
-- At 180 km/h and heat 5 the bench averages about 1.4 to 2.2 police within 50 m; the target was 2.5. On the slower
-  routes it is 3 to 4; the target was 4.
-- Off the expressway the new map has a choice every 500 to 1,100 m, not every 600.
-- `node tools/mapcheck.mjs` without `--map=kuroshio` stops on a road that no longer exists (`k-ew3`); that
-  was so before this work.
+- At 180 km/h and heat 5 the bench averages 1.4 to 2.3 police within 50 m; the target was 2.5. On the slower routes it is 2.6 to
+  3.4; the target was 4.
+- `node tools/mapcheck.mjs` without `--map=kuroshio` stops on a road that no longer exists (`k-ew3`), from before this work.
 
 ## How the lanes run
 
-- Claude designs, agy builds, at XHigh (`gemini-helium-xhigh`). Prompts name every file, number and look.
-- `agy --print` runs unattended with a list of exact commands allowed for the session
-  (`--settings '{"permissions":{"allow":["command(npm test)", ...]}}'`). The strings must match exactly. It
-  never gets git, and never `--dangerously-skip-permissions`.
+- Claude designs; agy builds at XHigh (`gemini-helium-xhigh`), or Sonnet 5.6 when agy has no credits (it ran out at 20:03 UTC
+  on 2026-12-22). Prompts name every file, number and look.
+- `agy --print` runs unattended with a list of exact commands allowed for the session (`--settings`). It never gets git, and
+  never `--dangerously-skip-permissions`.
 - Blender 4.3 works without its window: `blender --background --factory-startup --python <script>`.
 - Every push is scanned first: the repository is public.
