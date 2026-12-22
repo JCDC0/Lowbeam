@@ -156,6 +156,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/build-*.js` | Meshes: terrain, ocean, roads, bridges, trees |
 | `src/world/markings.js` | Zebra crossings and stop lines at the town's junctions |
 | `src/world/vending.js`, `build-vending.js` | The street vending machines |
+| `src/world/greenery.js`, `build-greenery.js` | Street trees, planters, hedges, pots, grass tufts, pampas and bamboo: pure placement, and one instanced draw call a kind a chunk |
 | `src/world/poles.js`, `build-poles.js` | Utility poles and their overhead wires on the back streets |
 | `src/world/guide-signs.js`, `build-guide-signs.js` | The blue direction signs before the avenue crossings |
 | `src/world/collision.js` | Circles and oriented boxes in a grid; the car as three circles |
@@ -192,9 +193,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `kuroshio.html` | Dev viewers and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.13.9)
+## Current state (0.13.12)
 
-648 tests pass; the type check is clean. By area:
+658 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, dithered depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -318,6 +319,17 @@ and maintain 140 m clearance on spawn (0.9.23). The Hikari is among the racers (
 model's own lenses, the unmarked car's in its grille): the Mazuma RX-Coupe, Hoshi Kei-S,
 Kagero Hot-GT, Kagero Lancer-X, Halden Drifter, Tsurugi Wedge, Kenro Hardtop, Hoshi Beat and Kagero
 RS-Wide, Vespera Zero, Kenro Sakura S and Kagero Aristo VIP racers (all eleven of G5) and all four police units, and twenty civilian kinds with outside CC0 models converted by `tools/import-glb.mjs` (`assets/models/SOURCES.md`): Kenney's Car Kit for the sedan, hatchback, taxi, SUV, minivan, pickup, box truck and garbage truck, rgsdev's Free Low Poly Vehicles Pack for the panel van, bus, semi, ambulance, fire engine and limousine, KayKit's City Builder Bits for the wagon, the kei car (its boxy hatchback) and the executive sedan, Cosmo's Low Poly Cars for the kei van, the four-wheel drive and the coupe; the kei truck and tanker keep their boxy bodies.
+
+**Street level (0.13.12).** Four facade textures (`windowTextures(kind)`): `wall` blocks, `wallBand`
+ribbon windows for towers and half the downtown offices, `wallTile` shophouses, walk-ups and half the
+midtown offices, `wallFlat` apartments. Town blocks, towers and apartments have a 4.2 m ground floor on
+their road face (shop front, shutter, garage door or lobby), and flat roofs over 9 m a parapet and a
+water tank, lift house, air units or billboard. Sidewalks are pavers with a tactile strip
+(`sidewalkTexture`), the city's open ground is old asphalt, and the strip beside a deck is concrete.
+Greenery (`placeGreenery`, both maps, placed last): zelkova or ginkgo every 16 m on the downtown and
+midtown arterials with planters between downtown, hedges before every other residential house, pots by
+one shop door in three, and grass, pampas and bamboo beside country roads; only trunks and planters
+are solid; tufts and pots go past 90 m.
 
 **Time of day.** Night (the default), dusk, dawn, day or a cycle (`render/daylight.js`; Settings,
 saved as `time`; `__lowbeam.time('day' | 18.5 | 'cycle')`). A cycle runs from 17:36 and a day takes 24

@@ -12,6 +12,7 @@ import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
 import { placeHighway } from './highway.js';
 import { placeVending } from './vending.js';
+import { placeGreenery } from './greenery.js';
 import { placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { SKIRT, ELEVATED } from './roads.js';
@@ -138,7 +139,8 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const trees = placeForest(ground, buildings, circles, clearOfRoads);
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, lights, circles, boxes };
+  const greenery = placeGreenery(ground, { circles, boxes, buildings });
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */

@@ -373,6 +373,41 @@ export function concreteTexture() {
   });
 }
 
+/**
+ * Sidewalk paving, one 4 m tile: 30 cm pavers in three close greys with darker joints, a yellow
+ * tactile strip along the middle and faint stains. u runs across the sidewalk; the road ribbons
+ * lay v at 12 m a unit, so it repeats three times.
+ */
+export function sidewalkTexture() {
+  return cached('sidewalk', () => {
+    const c = makeCanvas(128, 128);
+    const g = c.getContext('2d');
+    g.fillStyle = '#74736f';
+    g.fillRect(0, 0, 128, 128);
+    const rng = makeRng(13);
+    const at = (/** @type {number} */ i) => Math.round((i * 128) / 13);
+    for (let j = 0; j < 13; j++) {
+      for (let i = 0; i < 13; i++) {
+        g.fillStyle = rng.pick(['#8c8b86', '#898883', '#908f89']);
+        g.fillRect(at(i) + 1, at(j) + 1, at(i + 1) - at(i) - 1, at(j + 1) - at(j) - 1);
+      }
+    }
+    g.fillStyle = '#b8a03c';
+    g.fillRect(59, 0, 10, 128);
+    g.fillStyle = '#9c862c';
+    for (let y = 1; y < 128; y += 4) for (let x = 60; x < 68; x += 3) g.fillRect(x, y, 2, 2);
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = 'rgba(50,46,40,0.07)';
+      g.beginPath();
+      g.arc(rng.int(8, 120), rng.int(8, 120), rng.int(3, 8), 0, Math.PI * 2);
+      g.fill();
+    }
+    const t = canvasTexture(c, { repeat: true, mips: true });
+    t.repeat.set(1, 3);
+    return t;
+  });
+}
+
 /** Corrugated sheet metal for warehouses and sheds: vertical ribs, a little rust and grime. */
 export function metalTexture() {
   return cached('metal', () => {
@@ -420,54 +455,192 @@ export function shoulderTexture() {
   return cached('shoulder', () => canvasTexture(noiseCanvas('shoulder', 32, '#57503f', [[90, 82, 66], [70, 62, 50], [110, 104, 92]], 0.6, 14), { repeat: true, mips: true }));
 }
 
-/** Light gray speckle that modulates the terrain vertex colors. */
+/**
+ * Light grey that modulates the terrain vertex colors: soft mottling at two scales and a fine
+ * grain, tileable, so green ground reads as grass and grey as packed earth.
+ */
 export function terrainTexture() {
-  return cached('terrain', () => canvasTexture(noiseCanvas('terrain', 64, '#e4e4e4', [[255, 255, 255], [180, 180, 180], [205, 205, 205], [150, 150, 150]], 0.7, 15), { repeat: true, mips: true }));
+  return cached('terrain', () => {
+    const S = 128;
+    const c = makeCanvas(S, S);
+    const g = c.getContext('2d');
+    const rng = makeRng(15);
+    /** Smooth tileable value noise on a grid of `n` cells across the texture. @param {number} n */
+    const layer = (n) => {
+      const v = Array.from({ length: n * n }, () => rng.next() - 0.5);
+      const k = n / S;
+      const ease = (/** @type {number} */ t) => t * t * (3 - 2 * t);
+      return (/** @type {number} */ x, /** @type {number} */ y) => {
+        const i = Math.floor(x * k);
+        const j = Math.floor(y * k);
+        const fx = ease(x * k - i);
+        const fy = ease(y * k - j);
+        const q = (/** @type {number} */ a, /** @type {number} */ b) => v[((j + b) % n) * n + ((i + a) % n)];
+        return (q(0, 0) * (1 - fx) + q(1, 0) * fx) * (1 - fy) + (q(0, 1) * (1 - fx) + q(1, 1) * fx) * fy;
+      };
+    };
+    const broad = layer(8);
+    const fine = layer(32);
+    const img = g.createImageData(S, S);
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const l = 208 + broad(x, y) * 44 + fine(x, y) * 36 + (rng.next() - 0.5) * 30;
+        const o = (y * S + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = l;
+        img.data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    return canvasTexture(c, { repeat: true, mips: true });
+  });
+}
+
+/** Pixels of one bay (3 m) and one floor on a 256 px facade. */
+const BAY = 32;
+const WARM = ['#ffcf7a', '#ffd99a', '#ffbe5c', '#f0e0b0'];
+const COOL = ['#bcd6ff', '#9ec2ff', '#d8e8ff'];
+/** Share of windows lit at night, by front. */
+const LIT = { wall: 0.38, wallBand: 0.22, wallTile: 0.45, wallFlat: 0.45 };
+
+/** @typedef {'wall' | 'wallBand' | 'wallTile' | 'wallFlat'} Front */
+/** @typedef {[number, number, number, number]} Pane x, y, width, height on the canvas */
+
+/**
+ * Draws one bay of a front with its top left at (x, y) and returns its glass, floor line at
+ * y + 32 and the sill a third of the floor above it.
+ * @param {CanvasRenderingContext2D} g @param {Front} kind @param {number} x @param {number} y
+ * @param {number} i @param {number} j @param {ReturnType<typeof makeRng>} rng
+ * @returns {Pane[]}
+ */
+function drawBay(g, kind, x, y, i, j, rng) {
+  /** @param {string} c @param {number} px @param {number} py @param {number} w @param {number} h */
+  const rect = (c, px, py, w, h) => {
+    g.fillStyle = c;
+    g.fillRect(x + px, y + py, w, h);
+  };
+  /** @param {Pane} p */
+  const glass = ([px, py, w, h]) => {
+    g.fillStyle = '#1c2733';
+    g.fillRect(px, py, w, h);
+    if (rng.chance(0.25)) {
+      g.strokeStyle = '#4a5c70';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(px + 1, py + h - 1);
+      g.lineTo(px + w - 1, py + 1);
+      g.stroke();
+    }
+  };
+  /** @type {Pane[]} */
+  let panes;
+  if (kind === 'wallBand') {
+    rect('#c9c6bc', 0, 0, 32, 32);
+    if (j === 7) {
+      rect('#4a4c50', 0, 6, 32, 18);
+      for (let k = 8; k < 24; k += 4) rect('#2e3034', 0, k, 32, 2);
+      return [];
+    }
+    panes = [[x, y + 5, 32, 16]];
+    panes.forEach(glass);
+    rect('#8d918f', 0, 5, 1, 16);
+    rect('#8d918f', 16, 5, 1, 16);
+    rect('#a5a298', 0, 21, 32, 1);
+  } else if (kind === 'wallTile') {
+    rect('#f0eee8', 0, 0, 32, 32);
+    for (let k = 0; k < 32; k += 2) rect('#e6e3dc', 0, k, 32, 1);
+    for (let k = 0; k < 14; k++) rect('#dedad1', rng.int(0, 15) * 2, rng.int(0, 15) * 2, 2, 1);
+    panes = [[x + 3, y + 3, 9, 20], [x + 23, y + 8, 6, 13]];
+    for (const [px, py, w, h] of panes) rect('#8a877f', px - x - 1, py - y - 1, w + 2, h + 2);
+    panes.forEach(glass);
+    if ((i + j) % 2) {
+      rect('#5a5a56', 13, 12, 9, 1);
+      rect(rng.pick(['#d8d4cc', '#7a92b0', '#b0686a']), 14, 13, 3, 7);
+      rect(rng.pick(['#e8e4d8', '#6a8a6a']), 18, 13, 3, 5);
+    } else rect('#77756f', 17, 0, 2, 32);
+  } else if (kind === 'wallFlat') {
+    rect('#d6d2c8', 0, 0, 32, 32);
+    if (i % 4 === 3) {
+      rect('#8f8c84', 9, 0, 14, 32);
+      panes = [[x + 12, y + 4, 8, 22]];
+      panes.forEach(glass);
+    } else {
+      panes = [[x + 4, y + 5, 12, 25], [x + 17, y + 5, 11, 25]];
+      rect('#8d918f', 3, 4, 26, 27);
+      panes.forEach(glass);
+      rect('#b4b0a6', 0, 20, 32, 2);
+      for (let k = 2; k < 32; k += 3) rect('#b4b0a6', k, 22, 1, 8);
+      rect('#e8e5dc', 0, 30, 32, 2);
+    }
+    rect('#f0ede4', 0, 0, 2, 32);
+  } else {
+    rect('#c9c5bb', 0, 0, 32, 32);
+    panes = [[x + 7, y + 6, 8, 14], [x + 17, y + 6, 8, 14]];
+    rect('#b9b6ac', 6, 5, 20, 16);
+    panes.forEach(glass);
+    rect('#a8a49a', 5, 21, 22, 2);
+    if (rng.chance(0.2)) {
+      rect('#d8d8d0', 10, 23, 11, 7);
+      rect('#55585c', 12, 24, 5, 5);
+    }
+    rect('#a8a49a', 0, 30, 32, 2);
+  }
+  return panes;
 }
 
 /**
- * Building facades: 8 by 8 bays of 3 m. `map` is the wall with dark panes, `emissive`
- * holds the windows that are lit tonight.
+ * Building facades: 8 by 8 bays of 3 m for one kind of front. `map` is the wall with dark glass,
+ * `emissive` holds the windows that are lit tonight. Both are drawn in one pass so they line up.
+ * @param {Front} [kind]
  */
-export function windowTextures() {
-  const key = 'windows';
-  const map = cached(`${key}-map`, () => {
-    const c = makeCanvas(128, 128);
+export function windowTextures(kind = 'wall') {
+  const key = `facade-${kind}`;
+  let map = cache.get(`${key}-map`);
+  let emissive = cache.get(`${key}-emissive`);
+  if (!map || !emissive) {
+    const c = makeCanvas(256, 256);
     const g = c.getContext('2d');
-    g.fillStyle = '#c9c5bb';
-    g.fillRect(0, 0, 128, 128);
+    const e = makeCanvas(256, 256);
+    const ge = e.getContext('2d');
+    ge.fillStyle = '#000';
+    ge.fillRect(0, 0, 256, 256);
     const rng = makeRng(21);
+    const night = makeRng(22);
     for (let j = 0; j < 8; j++) {
+      let run = 0;
+      let tint = '';
       for (let i = 0; i < 8; i++) {
-        g.fillStyle = rng.chance(0.5) ? '#20252c' : '#2b3038';
-        g.fillRect(i * 16 + 3, j * 16 + 4, 10, 8);
-        g.fillStyle = '#a8a49a';
-        g.fillRect(i * 16, j * 16 + 14, 16, 2);
-      }
-    }
-    return canvasTexture(c, { repeat: true, mips: true });
-  });
-  const emissive = cached(`${key}-emissive`, () => {
-    const c = makeCanvas(128, 128);
-    const g = c.getContext('2d');
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, 128, 128);
-    const rng = makeRng(22);
-    const warm = ['#ffcf7a', '#ffd99a', '#ffbe5c', '#f0e0b0'];
-    const cool = ['#bcd6ff', '#9ec2ff', '#d8e8ff'];
-    for (let j = 0; j < 8; j++) {
-      for (let i = 0; i < 8; i++) {
-        if (!rng.chance(0.34)) continue;
-        g.fillStyle = rng.chance(0.75) ? rng.pick(warm) : rng.pick(cool);
-        g.fillRect(i * 16 + 3, j * 16 + 4, 10, 8);
-        if (rng.chance(0.4)) {
-          g.fillStyle = 'rgba(0,0,0,0.55)';
-          g.fillRect(i * 16 + 3 + rng.int(0, 6), j * 16 + 4, 4, 8);
+        const panes = drawBay(g, kind, i * BAY, j * BAY, i, j, rng);
+        const stair = kind === 'wallFlat' && i % 4 === 3;
+        let lit;
+        if (kind === 'wallBand') {
+          if (run === 0 && night.chance(0.07)) {
+            run = night.int(2, 6);
+            tint = night.chance(0.75) ? night.pick(WARM) : night.pick(COOL);
+          }
+          lit = run > 0;
+          if (run > 0) run--;
+        } else {
+          lit = stair || night.chance(LIT[kind]);
+          tint = night.chance(0.75) && !stair ? night.pick(WARM) : night.pick(COOL);
+        }
+        if (!lit || !panes.length) continue;
+        ge.fillStyle = tint;
+        for (const p of panes) ge.fillRect(...p);
+        if (!stair && night.chance(1 / 12)) {
+          for (const [px, py, w, h] of panes) {
+            ge.fillStyle = 'rgba(0,0,0,0.7)';
+            ge.fillRect(px, py, w, h / 2);
+            g.fillStyle = '#8f8a7c';
+            g.fillRect(px, py, w, h / 2);
+          }
         }
       }
     }
-    return canvasTexture(c, { repeat: true, mips: true });
-  });
+    map = canvasTexture(c, { repeat: true, mips: true });
+    emissive = canvasTexture(e, { repeat: true, mips: true });
+    cache.set(`${key}-map`, map);
+    cache.set(`${key}-emissive`, emissive);
+  }
   return { map, emissive };
 }
 

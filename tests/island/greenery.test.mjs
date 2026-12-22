@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { island, scattered } from '../island.mjs';
+import { MAX_STREET, MAX_TUFTS } from '../../src/world/greenery.js';
+
+test('planting grows in town and in the country, within its limits and off every carriageway', () => {
+  const ground = island();
+  const plants = scattered().greenery;
+  const n = {};
+  for (const p of plants) n[p.kind] = (n[p.kind] || 0) + 1;
+  for (const kind of ['zelkova', 'ginkgo', 'planter', 'hedge', 'pot', 'tuft', 'pampas', 'bamboo']) assert.ok(n[kind] > 0, `no ${kind}`);
+  assert.ok((n.zelkova + n.ginkgo + n.planter + n.hedge) <= MAX_STREET);
+  assert.ok(n.tuft <= MAX_TUFTS);
+  const bad = plants.filter((p) => ground.roads.carriageway(p.x, p.z, 0.1, p.y));
+  assert.equal(bad.length, 0, JSON.stringify(bad.slice(0, 5)));
+});
