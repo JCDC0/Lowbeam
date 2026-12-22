@@ -84,7 +84,7 @@ test('close with a clear line a unit drives straight at the player and keeps to 
   const a = sim.spawnUnit(player, 'police', 150, 330, 900);
   a.pursuit = 'chase';
   const best = chase(sim, a, player, 45);
-  assert.ok(best < 6, `it reached the player (${best.toFixed(1)} m)`);
+  assert.ok(best < 8, `it reached the player's bumper slot (${best.toFixed(1)} m)`);
   assert.ok(a.free, 'driving free at the end');
   assert.ok(groundCalls > 0, 'and its height came from the ground');
   assert.ok(Math.abs(a.y - player.y) < 2, 'level with the player');

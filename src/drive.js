@@ -27,7 +27,8 @@ import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { PoliceDirector, SIGHT_RANGE } from './police/director.js';
-import { StationBoard, CALL_WAIT } from './police/stations.js';
+import { StationBoard } from './police/stations.js';
+import { Dispatcher } from './police/dispatch.js';
 import { planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
@@ -146,9 +147,7 @@ export class Drive {
     this.stations = new StationBoard(policeLots.map((p) => ({
       ref: p.lot.id, x: p.cx, z: p.cz, name: p.lot.sign ?? p.lot.name, model: p.lot.model, bays: lotBays(p),
     })));
-    /** Calls for units waiting on a free bay at their station, one per backup car. @type {{ kind: string, mode: 'chase' | 'search', ref: string }[]} */
-    this.calls = [];
-    this.callWait = 0;
+    this.dispatcher = new Dispatcher({ police: this.police, stations: this.stations, traffic: this.traffic });
     /** What the director said this frame (its view is the HUD's). @type {import('./police/director.js').PoliceOrders | null} */
     this.policeOrders = null;
     /** The detection bar and the units that see the player, from the last orders. @type {{ level: number, watchers: number[] } | null} */
@@ -282,7 +281,7 @@ export class Drive {
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck').map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < sightRange && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
-      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz };
+      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
     const helisUp = this.helis.filter((h, i) => i < this.helisUp);
@@ -323,32 +322,7 @@ export class Drive {
     // The units: a call in a pursuit goes to the nearest station and a car appears in one of its
     // bays, lights on, driving out to the road and on to the player; a call with no free bay waits
     // a second and is tried again. Patrols spawn among the traffic as they always have.
-    this.stations.update(dt);
-    for (const st of happened.putAway) this.stations.stow(st.ref);
-    this.callWait -= dt;
-    if (this.calls.length && this.callWait <= 0) {
-      const call = this.calls[0];
-      const got = this.stations.dispatch({ x: s.x, z: s.z }, call.ref);
-      if (got) {
-        this.calls.shift();
-        this.callWait = 0;
-        const a = this.traffic.spawnUnitFrom(call.kind, got.bay);
-        if (a) {
-          a.pursuit = call.mode;
-          this.police.unitSpawned();
-          this.police.pursuit?.involve();
-        }
-      } else {
-        this.callWait = CALL_WAIT;
-      }
-    }
-    for (const kind of orders.spawn) {
-      if (this.police.active) {
-        this.calls.push({ kind, mode: orders.chase === 'search' ? 'search' : 'chase', ref: orders.station });
-      } else {
-        this.traffic.spawnUnit(s, kind, 120, 380);
-      }
-    }
+    this.dispatcher.step(dt, s, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: yaw, weather });
     if (orders.release) {
       this.traffic.command(false, { keep: this.traffic.patrolTarget, unpark: true });
       this.blockUnits = [];
@@ -532,6 +506,7 @@ export class Drive {
     else this.cluster.setSpec(spec, store.get('clusterStyle', 'car'));
     this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
+    this.dispatcher.reset();
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;

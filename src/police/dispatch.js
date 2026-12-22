@@ -1,0 +1,548 @@
+/**
+ * Dispatches police units for the Drive and the chase bench: holds pending calls, routes nearby
+ * calls and resupply batches through `StationBoard`, otherwise joins cars on lanes around the
+ * player in turn (behind, side road or ramp ahead, oncoming) out of sight and at speed. Keeps calls
+ * whose spawn failed instead of losing them or their station stock. Pure, no three.js, no DOM.
+ */
+
+import { CALL_WAIT } from './stations.js';
+import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed } from './director.js';
+import { UNIT_BY_ID } from './units.js';
+import { weatherLook } from '../render/weather.js';
+import { wrapAngle } from '../core/mathx.js';
+
+/** A station answers a regular call when its road to the player is this short, meters. */
+export const STATION_RANGE = 350;
+/** Minimum straight-line distance from the player for any police spawn, meters. */
+export const SPAWN_MIN = 120;
+/** Straight-line distances for near-player lane joins, meters. */
+export const BEHIND_MIN = 80;
+export const BEHIND_MAX = 200;
+export const SIDE_MIN = 150;
+export const SIDE_MAX = 350;
+export const ONCOMING_MIN = 150;
+export const ONCOMING_MAX = 450;
+export const AHEAD_MIN = 120;
+export const AHEAD_MAX = 450;
+/** Grid cell size matching `TrafficSim.pieces`. */
+const PIECE_CELL = 160;
+/** Turn order for near-player joins. @type {readonly ('behind' | 'side' | 'oncoming')[]} */
+export const SPAWN_MODES = ['behind', 'side', 'oncoming'];
+
+/**
+ * @typedef {{ kind: string, mode: 'chase' | 'search', ref: string }} PoliceCall
+ * @typedef {{
+ *   lane: import('../traffic/net.js').Lane,
+ *   s: number,
+ *   speed: number,
+ *   cap?: number,
+ *   mode: 'behind' | 'side' | 'oncoming' | 'ahead',
+ * }} NearSpot
+ * @typedef {{
+ *   putAway?: { ref: string }[],
+ *   recycled?: number,
+ *   viewYaw?: number,
+ *   weather?: number,
+ * }} DispatchOpts
+ */
+
+/**
+ * Whether a unit may spawn at `spot`: never closer than `minDist`, and either outside the view
+ * angle (`VIEW_HALF`), occluded (`clear` returns false), or beyond the fog (`fogFar`).
+ * @param {{ x: number, y?: number, z: number }} spot
+ * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+ * @param {{ fogFar?: number, clear?: ((a: any, b: any) => boolean) | null, minDist?: number, viewYaw?: number }} [opts]
+ */
+export function canSpawnAt(spot, player, { fogFar, clear, minDist = SPAWN_MIN, viewYaw } = {}) {
+  const d = Math.hypot(spot.x - player.x, spot.z - player.z);
+  if (d < minDist) return false;
+  if (fogFar !== undefined && d >= fogFar) return true;
+  const yaw = viewYaw ?? player.yaw;
+  if (yaw !== undefined) {
+    const off = wrapAngle(Math.atan2(spot.x - player.x, spot.z - player.z) - yaw);
+    if (Math.abs(off) > VIEW_HALF) return true;
+  }
+  if (clear && !clear(spot, player)) return true;
+  return false;
+}
+
+export class Dispatcher {
+  /**
+   * @param {{
+   *   police: import('./director.js').PoliceDirector,
+   *   stations: import('./stations.js').StationBoard,
+   *   traffic: import('../traffic/sim.js').TrafficSim,
+   *   clear?: ((a: any, b: any) => boolean) | null,
+   *   rand?: () => number,
+   * }} deps
+   */
+  constructor({ police, stations, traffic, clear = null, rand = null }) {
+    this.police = police;
+    this.stations = stations;
+    this.traffic = traffic;
+    this.clear = clear;
+    this.rand = rand || (() => traffic.rng.next());
+    /** Calls waiting for a free bay or a spawnable lane. @type {PoliceCall[]} */
+    this.calls = [];
+    this.callWait = 0;
+    /** Index into `SPAWN_MODES` for the next near-player join. */
+    this.turn = 0;
+    /** Last successful spawn mode (`'station'`, `'behind'`, `'side'`, `'oncoming'`, `'ahead'`). @type {string | null} */
+    this.lastMode = null;
+    this._q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  }
+
+  /** Clears queued calls, the retry timer and the join turn. */
+  reset() {
+    this.calls.length = 0;
+    this.callWait = 0;
+    this.turn = 0;
+    this.lastMode = null;
+  }
+
+  /**
+   * @param {{ viewYaw?: number, weather?: number }} [opts]
+   */
+  sightOpts(opts = {}) {
+    return {
+      fogFar: weatherLook(opts.weather ?? this.traffic.weather ?? 0).fogFar,
+      clear: this.clear ?? this.traffic.clear,
+      minDist: SPAWN_MIN,
+      viewYaw: opts.viewYaw,
+    };
+  }
+
+  /**
+   * Picks a station with stock, a free bay out of view, and a lane route of at most `STATION_RANGE`
+   * meters to the player.
+   * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   */
+  findStation(player, sight) {
+    const net = this.traffic.net;
+    const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
+    if (!goals.length) return null;
+    for (const st of this.stations.near(player)) {
+      if (Math.hypot(st.x - player.x, st.z - player.z) > STATION_RANGE) break;
+      for (let i = 0; i < st.bays.length; i++) {
+        if (st.busy[i] > 0) continue;
+        const bay = st.bays[i];
+        if (!canSpawnAt(bay, player, sight)) continue;
+        const exit = this.traffic.roadOut(bay.x, bay.y, bay.z, bay.yaw);
+        if (!exit) continue;
+        const route = net.route(exit.lane, exit.s, goals, { maxCost: STATION_RANGE, uturn: 45 });
+        if (route && route.cost <= STATION_RANGE) return st;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Collects lane pieces around `player` within `[min, max]` straight-line distance.
+   * @param {{ x: number, z: number }} player @param {number} min @param {number} max
+   */
+  piecesInRing(player, min, max) {
+    const out = [];
+    const c0 = Math.floor((player.x - max) / PIECE_CELL);
+    const c1 = Math.floor((player.x + max) / PIECE_CELL);
+    const r0 = Math.floor((player.z - max) / PIECE_CELL);
+    const r1 = Math.floor((player.z + max) / PIECE_CELL);
+    for (let cx = c0; cx <= c1; cx++) {
+      for (let cz = r0; cz <= r1; cz++) {
+        const list = this.traffic.pieces.get(this.traffic.pieceKey(cx, cz));
+        if (!list) continue;
+        for (const p of list) {
+          const d = Math.hypot(p.x - player.x, p.z - player.z);
+          if (d >= min - 20 && d <= max + 20) out.push({ p, d });
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * True when spawning at `(lane, s)` travelling at `speed` leaves enough room ahead and behind
+   * against all live agents (including free-chasing units whose lane index may lag) so the unit
+   * does not spawn into a wreck, parked unit or slower car.
+   * @param {import('../traffic/net.js').Lane} lane @param {number} s @param {number} speed
+   */
+  spawnClear(lane, s, speed) {
+    const net = this.traffic.net;
+    const q = net.sample(lane, s, this._q);
+    for (const o of this.traffic.agents) {
+      if (Math.abs((o.y ?? q.y) - q.y) > 3) continue;
+      const dx = o.x - q.x;
+      const dz = o.z - q.z;
+      const dAlong = dx * q.tx + dz * q.tz;
+      if (dAlong < -45 || dAlong > 160) continue;
+      const dLat = Math.abs(dx * q.tz - dz * q.tx);
+      const parkedOrWreck = o.mode === 'wreck' || o.mode === 'parked' || o.barrier;
+      const reach = (o.mode === 'parked' ? Math.max(o.kind.width, o.kind.length) : o.kind.width) / 2;
+      if (dLat >= lane.width / 2 + reach + 0.8) continue;
+      if (dAlong <= 0) {
+        const oSpeed = parkedOrWreck ? 0 : Math.max(0, (o.vx ?? 0) * q.tx + (o.vz ?? 0) * q.tz);
+        const closingBehind = Math.max(0, oSpeed - speed);
+        const needBack = Math.max(18, (closingBehind * closingBehind) / 14 + 12);
+        if (-dAlong < needBack) return false;
+      } else if (parkedOrWreck) {
+        const needWreck = Math.min(130, Math.max(40, (speed * speed) / 18 + 20));
+        if (dAlong < needWreck) return false;
+      } else {
+        const oSpeed = Math.max(0, (o.vx ?? Math.sin(o.yaw) * o.speed) * q.tx + (o.vz ?? Math.cos(o.yaw) * o.speed) * q.tz);
+        const closing = Math.max(0, speed - oSpeed);
+        const need = Math.min(120, Math.max(20, (closing * closing) / 14 + 14));
+        if (dAlong < need) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Picks a lane spot behind the player (80 to 200 m back) out of sight; spots inside `SPAWN_MIN`
+   * must be outside the view angle.
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @param {import('../traffic/net.js').Lane | null} playerLane
+   * @param {number} playerS
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @returns {NearSpot | null}
+   */
+  pickBehind(player, playerLane, playerS, sight) {
+    const net = this.traffic.net;
+    const yaw = player.yaw ?? 0;
+    const viewYaw = sight.viewYaw ?? yaw;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const speed = (player.speed ?? 0) + 5 + this.rand() * 5;
+    const clearSpeed = this.police.level >= 3
+      ? Math.min(75, (player.speed ?? 0) + (this.police.level >= 4 ? 20 : 12))
+      : speed;
+    const behindSight = { ...sight, minDist: BEHIND_MIN };
+    /** @param {{ x: number, y?: number, z: number }} q @param {number} d */
+    const behindVisible = (q, d) => {
+      if (!canSpawnAt(q, player, behindSight)) return false;
+      if (d < SPAWN_MIN) {
+        const off = wrapAngle(Math.atan2(q.x - player.x, q.z - player.z) - viewYaw);
+        if (Math.abs(off) <= VIEW_HALF) return false;
+      }
+      return true;
+    };
+    if (playerLane) {
+      const siblings = (net.byRoad.get(playerLane.road.id) || []).filter((l) => l.dir === playerLane.dir);
+      for (let t = 0; t < 18; t++) {
+        const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
+        if (this.traffic.rallyRoad && lane.road.id === this.traffic.rallyRoad) continue;
+        const back = BEHIND_MIN + this.rand() * (BEHIND_MAX - BEHIND_MIN);
+        let s = playerS - back;
+        if (lane.closed) s = ((s % lane.length) + lane.length) % lane.length;
+        else if (s < 0) continue;
+        const q = net.sample(lane, s, this._q);
+        const d = Math.hypot(q.x - player.x, q.z - player.z);
+        if (d < BEHIND_MIN || d > BEHIND_MAX) continue;
+        if (this.traffic.crowded(lane, s, 20)) continue;
+        if (!this.spawnClear(lane, s, clearSpeed)) continue;
+        if (!behindVisible(q, d)) continue;
+        return { lane, s, speed, mode: 'behind' };
+      }
+    }
+    const ring = this.piecesInRing(player, BEHIND_MIN, BEHIND_MAX)
+      .filter(({ p }) => (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
+    for (let t = 0; t < Math.min(16, ring.length); t++) {
+      const { p } = ring[Math.floor(this.rand() * ring.length)];
+      if (this.traffic.rallyRoad && p.lane.road.id === this.traffic.rallyRoad) continue;
+      const s = Math.min(p.lane.length, p.s0 + this.rand() * 40);
+      const q = net.sample(p.lane, s, this._q);
+      const d = Math.hypot(q.x - player.x, q.z - player.z);
+      if (d < BEHIND_MIN || d > BEHIND_MAX) continue;
+      if (q.tx * fwdX + q.tz * fwdZ < 0.2) continue;
+      if (this.traffic.crowded(p.lane, s, 20)) continue;
+      if (!this.spawnClear(p.lane, s, clearSpeed)) continue;
+      if (!behindVisible(q, d)) continue;
+      return { lane: p.lane, s, speed, mode: 'behind' };
+    }
+    return null;
+  }
+
+  /**
+   * Picks a lane spot on a side road or ramp ahead of the player (150 to 350 m on) out of sight,
+   * starting at the lane's speed.
+   * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   * @param {import('../traffic/net.js').Lane | null} playerLane
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @returns {NearSpot | null}
+   */
+  pickSide(player, playerLane, sight) {
+    const net = this.traffic.net;
+    const yaw = player.yaw ?? 0;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const ownId = playerLane?.road.id ?? '';
+    const twinId = playerLane?.road.def.twin ?? '';
+    const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
+    const all = this.piecesInRing(player, SIDE_MIN, SIDE_MAX)
+      .filter(({ p }) => p.lane.road.id !== ownId && p.lane.road.id !== twinId
+        && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ > 0);
+    if (!all.length) return null;
+    const ramps = all.filter(({ p }) => p.lane.cls === 'ramp');
+    const pools = ramps.length ? [ramps, all] : [all];
+    for (const pool of pools) {
+      const tries = Math.min(16, pool.length);
+      for (let t = 0; t < tries; t++) {
+        const { p } = pool[Math.floor(this.rand() * pool.length)];
+        if (this.traffic.rallyRoad && p.lane.road.id === this.traffic.rallyRoad) continue;
+        const s = Math.min(p.lane.length, p.s0 + this.rand() * 40);
+        const q = net.sample(p.lane, s, this._q);
+        const d = Math.hypot(q.x - player.x, q.z - player.z);
+        if (d < SIDE_MIN || d > SIDE_MAX) continue;
+        if (this.traffic.crowded(p.lane, s, 20)) continue;
+        if (!canSpawnAt(q, player, sight)) continue;
+        if (goals.length && !net.route(p.lane, s, goals, { maxCost: 600, uturn: 45 })) continue;
+        return { lane: p.lane, s, speed: p.lane.limit, mode: 'side' };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Picks a lane spot on the oncoming side of the player's road (or its twin carriageway) ahead of
+   * the player and out of sight, starting at the lane's speed.
+   * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   * @param {import('../traffic/net.js').Lane | null} playerLane
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @returns {NearSpot | null}
+   */
+  pickOncoming(player, playerLane, sight) {
+    if (!playerLane || playerLane.oneway) return null;
+    const net = this.traffic.net;
+    const yaw = player.yaw ?? 0;
+    const fwdX = Math.sin(yaw);
+    const fwdZ = Math.cos(yaw);
+    const isOncoming = (l) => l.road.id === playerLane.road.id && l.dir === -playerLane.dir;
+    const pool = this.piecesInRing(player, ONCOMING_MIN, ONCOMING_MAX)
+      .filter(({ p }) => isOncoming(p.lane) && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ > 0);
+    if (!pool.length) return null;
+    const tries = Math.min(20, pool.length);
+    for (let t = 0; t < tries; t++) {
+      const { p } = pool[Math.floor(this.rand() * pool.length)];
+      if (this.traffic.rallyRoad && p.lane.road.id === this.traffic.rallyRoad) continue;
+      const s = Math.min(p.lane.length, p.s0 + this.rand() * 40);
+      const q = net.sample(p.lane, s, this._q);
+      const d = Math.hypot(q.x - player.x, q.z - player.z);
+      if (d < ONCOMING_MIN || d > ONCOMING_MAX) continue;
+      if (this.traffic.crowded(p.lane, s, 20)) continue;
+      if (!canSpawnAt(q, player, sight)) continue;
+      return { lane: p.lane, s, speed: p.lane.limit, mode: 'oncoming' };
+    }
+    return null;
+  }
+
+  /**
+   * Picks a lane spot ahead on a one-way expressway carriageway where the player has no clear line
+   * or beyond the fog, starting at 60 to 75 % of the player's speed.
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @param {import('../traffic/net.js').Lane | null} playerLane
+   * @param {number} playerS
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @returns {NearSpot | null}
+   */
+  pickAhead(player, playerLane, playerS, sight) {
+    if (!playerLane || !playerLane.oneway || playerLane.cls !== 'expressway') return null;
+    const net = this.traffic.net;
+    const siblings = (net.byRoad.get(playerLane.road.id) || []).filter((l) => l.dir === playerLane.dir);
+    if (!siblings.length) return null;
+    const fogFar = sight.fogFar ?? Infinity;
+    const maxDist = Math.max(AHEAD_MAX, fogFar + 30);
+    const maxArc = playerLane.closed ? Math.min(540, playerLane.length * 0.45) : Math.min(540, playerLane.length - playerS);
+    /** @type {{ lane: import('../traffic/net.js').Lane, s: number, d: number, occluded: boolean }[]} */
+    const occluded = [];
+    /** @type {{ lane: import('../traffic/net.js').Lane, s: number, d: number, occluded: boolean }[]} */
+    const beyond = [];
+    const startOff = this.rand() * 20;
+    for (let ahead = AHEAD_MIN + startOff; ahead <= maxArc; ahead += 20) {
+      const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
+      if (this.traffic.rallyRoad && lane.road.id === this.traffic.rallyRoad) continue;
+      let s = playerS + ahead;
+      if (lane.closed) s = ((s % lane.length) + lane.length) % lane.length;
+      else if (s >= lane.length) continue;
+      const q = net.sample(lane, s, this._q);
+      const d = Math.hypot(q.x - player.x, q.z - player.z);
+      if (d < AHEAD_MIN || d > maxDist) continue;
+      if (this.traffic.crowded(lane, s, 20)) continue;
+      if (!canSpawnAt(q, player, sight)) continue;
+      const hit = { lane, s, d, occluded: d < fogFar };
+      if (hit.occluded) occluded.push(hit);
+      else if (d <= AHEAD_MAX || !beyond.length) beyond.push(hit);
+    }
+    const pool = occluded.length ? occluded : beyond;
+    if (!pool.length) return null;
+    const chosen = occluded.length
+      ? pool[Math.floor(this.rand() * Math.min(pool.length, 4))]
+      : pool[0];
+    const speed = (player.speed ?? 0) * (0.6 + this.rand() * 0.15);
+    return { lane: chosen.lane, s: chosen.s, speed, mode: 'ahead' };
+  }
+
+  /**
+   * Picks a near-player join spot rotating through `SPAWN_MODES` (`behind`, `side`, `oncoming`),
+   * or on one-way expressways rotating so roughly one join in three comes from `ahead`.
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @param {'behind' | 'side' | 'oncoming' | 'ahead'} [forceMode]
+   * @returns {NearSpot | null}
+   */
+  pickNearSpot(player, sight, forceMode) {
+    const net = this.traffic.net;
+    const py = (player.y ?? -Infinity) + 0.5;
+    const at = (player.yaw !== undefined ? net.locate(player.x, player.z, player.yaw, py, 40) : null)
+      || net.lanesAt(player.x, player.z, py, 40)[0]
+      || null;
+    const playerLane = at?.lane ?? null;
+    const playerS = at?.s ?? 0;
+    const expressway = !!playerLane && playerLane.oneway && playerLane.cls === 'expressway';
+    /** @type {('behind' | 'side' | 'oncoming' | 'ahead')[]} */
+    let modes;
+    if (forceMode) {
+      modes = [forceMode];
+    } else if (expressway) {
+      const slot = this.turn % 3;
+      modes = slot === 0 ? ['behind', 'ahead', 'side'] : slot === 1 ? ['side', 'behind', 'ahead'] : ['ahead', 'behind', 'side'];
+    } else {
+      modes = [
+        SPAWN_MODES[this.turn % SPAWN_MODES.length],
+        SPAWN_MODES[(this.turn + 1) % SPAWN_MODES.length],
+        SPAWN_MODES[(this.turn + 2) % SPAWN_MODES.length],
+      ];
+    }
+    for (const mode of modes) {
+      let spot = null;
+      if (mode === 'behind') spot = this.pickBehind(player, playerLane, playerS, sight);
+      else if (mode === 'side') spot = this.pickSide(player, playerLane, sight);
+      else if (mode === 'ahead') spot = this.pickAhead(player, playerLane, playerS, sight);
+      else spot = this.pickOncoming(player, playerLane, sight);
+      if (spot) {
+        if (!forceMode) {
+          this.turn = expressway ? (this.turn + 1) % 3 : (SPAWN_MODES.indexOf(/** @type {'behind' | 'side' | 'oncoming'} */ (mode)) + 1) % SPAWN_MODES.length;
+        }
+        return spot;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Attempts to spawn one call: resupply batches always come from their station; regular calls
+   * come from a station within `STATION_RANGE` meters by road, otherwise join near the player.
+   * @param {PoliceCall} call
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   */
+  dispatchCall(call, player, sight) {
+    const fromStation = call.ref ? this.stations.station(call.ref) : this.findStation(player, sight);
+    if (call.ref) {
+      const target = fromStation && fromStation.stock > 0 ? fromStation : this.stations.near(player)[0];
+      if (!target) return false;
+      const freeIndex = target.busy.findIndex((b, i) => b <= 0 && canSpawnAt(target.bays[i], player, sight));
+      if (freeIndex < 0) return false;
+      const got = this.stations.dispatch({ x: player.x, z: player.z }, target.ref);
+      if (!got) return false;
+      const a = this.traffic.spawnUnitFrom(call.kind, got.bay);
+      if (!a) {
+        this.stations.stow(got.station.ref);
+        return false;
+      }
+      a.pursuit = call.mode;
+      this.police.unitSpawned();
+      this.police.pursuit?.involve();
+      this.lastMode = 'station';
+      return true;
+    }
+    if (fromStation) {
+      const got = this.stations.dispatch({ x: player.x, z: player.z }, fromStation.ref);
+      if (got) {
+        if (!canSpawnAt(got.bay, player, sight)) {
+          this.stations.stow(got.station.ref);
+        } else {
+          const a = this.traffic.spawnUnitFrom(call.kind, got.bay);
+          if (a) {
+            a.pursuit = call.mode;
+            this.police.unitSpawned();
+            this.police.pursuit?.involve();
+            this.lastMode = 'station';
+            return true;
+          }
+          this.stations.stow(got.station.ref);
+          return false;
+        }
+      }
+    }
+    const spot = this.pickNearSpot(player, sight);
+    if (!spot) return false;
+    let spawnSpot = spot;
+    if (spot.mode === 'behind' && this.police.level >= 3) {
+      const baseTop = (UNIT_BY_ID.get(call.kind)?.top ?? 160) / 3.6;
+      spawnSpot = {
+        ...spot,
+        speed: closingSpeed(baseTop, this.police.level, player.speed ?? 0, CLOSING_FAR),
+        cap: baseTop * CLOSING_CAP,
+      };
+    }
+    const a = this.traffic.spawnUnitOn(call.kind, spawnSpot);
+    if (!a) return false;
+    a.pursuit = call.mode;
+    this.police.unitSpawned();
+    this.police.pursuit?.involve();
+    this.lastMode = spot.mode;
+    return true;
+  }
+
+  /**
+   * One frame of police dispatch: updates station stock and bays, stows returning cars, returns
+   * recycled far units to the pool, retries pending calls, and spawns units ordered by the
+   * director (opening pairs join at once on the same frame).
+   * @param {number} dt
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
+   * @param {import('./director.js').PoliceOrders} orders
+   * @param {DispatchOpts} [opts]
+   */
+  step(dt, player, orders, opts = {}) {
+    const putAway = opts.putAway ?? [];
+    const recycled = opts.recycled ?? 0;
+    const sight = this.sightOpts(opts);
+    this.stations.update(dt);
+    for (const st of putAway) this.stations.stow(st.ref);
+    for (let i = 0; i < recycled; i++) this.police.unitRecycled();
+    this.callWait -= dt;
+    if (this.calls.length && this.callWait <= 0) {
+      if (this.dispatchCall(this.calls[0], player, sight)) {
+        this.calls.shift();
+        this.callWait = 0;
+      } else {
+        this.callWait = CALL_WAIT;
+      }
+    }
+    for (const kind of orders.spawn) {
+      if (this.police.active) {
+        const call = {
+          kind,
+          mode: /** @type {'chase' | 'search'} */ (orders.chase === 'search' ? 'search' : 'chase'),
+          ref: orders.station,
+        };
+        if (orders.station || this.calls.length) {
+          this.calls.push(call);
+          if (this.calls.length === 1 && this.callWait <= 0) {
+            if (this.dispatchCall(this.calls[0], player, sight)) {
+              this.calls.shift();
+              this.callWait = 0;
+            } else {
+              this.callWait = CALL_WAIT;
+            }
+          }
+        } else if (!this.dispatchCall(call, player, sight)) {
+          this.calls.push(call);
+          this.callWait = CALL_WAIT;
+        }
+      } else {
+        this.traffic.spawnUnit(player, kind, 120, 380);
+      }
+    }
+  }
+}
