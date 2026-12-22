@@ -14,6 +14,8 @@ import { Hud } from './ui/hud.js';
 import { bannerer, controlsScreen, flasher, loadingScreen, mainMenuScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
 import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
+import { WeaponsHud } from './ui/weapons-hud.js';
+import { savedSlots, setBars } from './weapons/bridge.js';
 import { statsOverlay } from './ui/stats.js';
 import { RouteTracker } from './ui/route.js';
 import { routeHud } from './ui/route-hud.js';
@@ -60,6 +62,7 @@ for (const pair of new URLSearchParams(location.search).getAll('hero')) {
 }
 const garage = new Garage(ui);
 const hud = new Hud(ui);
+const weaponsHud = new WeaponsHud(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
 const pursuit = pursuitHud(ui);
@@ -280,6 +283,7 @@ function step(now) {
   } else if (state === 'pause') {
     const pick = pause.update(input);
     if (pick === 'resume') setState('drive');
+    else if (pick === 'weapons') drive?.setWeapons(savedSlots(store.get('weapons', null)));
     else if (pick === 'settings') {
       prevSettingsState = 'pause';
       setState('settings');
@@ -311,6 +315,7 @@ function step(now) {
   const driving = state === 'drive';
   stage.setSpeedFx(driving && drive?.car ? speedFx(drive.car.state.speed * 3.6) : { vignette: 0, blur: 0 });
   pursuit.update(pursuitMock ?? (driving ? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null) : null), dt, driving ? drive?.detect ?? null : null);
+  weaponsHud.update(driving ? (drive?.weaponsHudView(state) ?? null) : null, dt);
   input.endFrame();
 }
 
@@ -438,5 +443,18 @@ window.__lowbeam = {
   },
   getRoute() {
     return tracker.getRouteInfo();
+  },
+  weapons: {
+    get arsenal() {
+      return drive?.arsenal ?? null;
+    },
+    /** Queues a press of weapon slot 0 or 1 for the next drive step. @param {number} slot */
+    fire(slot) {
+      return drive ? drive.fireWeapon(slot) : false;
+    },
+    /** Sets the arsenal charge bars (0 to 3) for testing. @param {number} bars */
+    charge(bars) {
+      return drive ? setBars(drive.arsenal, bars) : 0;
+    },
   },
 };

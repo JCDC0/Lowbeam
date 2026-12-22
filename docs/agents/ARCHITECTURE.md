@@ -60,10 +60,10 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
-  physics,gauges,thermal,exhaust,nitrous,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
+  physics,gauges,thermal,exhaust,nitrous,nitrous-earn,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
   soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
-  `src/ui/pursuit.js`. Tests import only pure modules (and the canvas painters with a mock context).
+  `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
   `tests/island.mjs` (`island()`, `trafficNet()`, `scattered()`, built on first use), never builds
   its own, and must not change it. Such a file lives in `tests/island/` and is imported by one of the
@@ -160,7 +160,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/collision.js` | Circles and oriented boxes in a grid; the car as three circles |
 | `src/world/world.js` | `World.create(step)` builds the scene in stages; `update(camera, focus)` |
 | `src/vehicles/specs.js` | The five cars: bars, mass, engine, gears, tires, fuel, paints, `dash.hud` |
-| `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, limp mode, the nitrous bottle |
+| `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, limp mode, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); a player car's body def with `model` draws a converted model in its place (`HERO_MODELS`, `loadHeroModel`, `meshBody`; the dev switch `?hero=hikari:hikari_300zr`), the loft's stations still shaping the cockpit, cameras and lamps |
 | `src/vehicles/cockpit.js`, `dash.js`, `instruments.js`, `screens.js` | The cockpit interior and each car's instruments; the canvas painters shared with the HUD |
@@ -182,18 +182,19 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/ui/hud.js`, `cluster.js`, `cluster-styles.js` | The drive HUD and the speedometer styles |
 | `src/ui/menus.js`, `garage.js` | Title, main menu, settings, controls, pause, loading, toasts; the garage |
 | `src/ui/minimap.js`, `radar.js`, `map.js`, `route.js`, `route-hud.js` | Minimap, Tab map, GPS route; `radar.js` is the minimap's frame (`radarFrame`: world point and heading to the canvas, ahead is up) and what sight to draw for a police marker (`sightOf`) |
-| `src/ui/pursuit.js`, `stats.js`, `screen-fx.js` | Pursuit HUD, F3 stats, the screen effects and their toggles |
+| `src/weapons/arsenal.js`, `look.js`, `bridge.js`, `effects.js` | Gadget weapons (EMP, shockwave, stun mine) and police heat 3 to 5 countermeasures: pure rules (`Arsenal`), visual curves/timings (`look.js`), pure state-to-scene/effect bridge (`bridge.js`, `WEAPON_PAIRS`, `applyPlayerMotion`), and pooled PS1 effects (`WeaponEffects`, at most 5 draw calls) |
+| `src/ui/pursuit.js`, `weapons-hud.js`, `stats.js`, `screen-fx.js` | Pursuit HUD, weapons HUD (`WeaponsHud`: two slanted tiles, shared charge bars, earn reason word, lock reticle, threat brackets and stall overlay), F3 stats, the screen effects and their toggles |
 | `tools/blender/` | Model scripts: `kit.py` (helpers and exporter), `police_hq.py`, `police_station.py`, `police_barrier.py`, `garage.py`, `hideout.py`, `heli.py` |
 | `assets/models/` | Exported models (JSON); `SOURCES.md` lists the outside ones (origin, author, license) |
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `kuroshio.html` | Dev viewers and the Kuroshio Coast greybox page |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kuroshio.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.13.8)
+## Current state (0.14.0)
 
-618 tests pass; the type check is clean. By area:
+662 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -487,6 +488,8 @@ car, Rhino, interceptor). Light bars flash
 red (left) and blue (right) in Most Wanted's quad pattern and the four nearest light the road, the
 walls and the player's car; the three nearest are heard (wail, yelp up close, hi-lo in a roadblock,
 with Doppler; a unit taken out winds its siren down over 1.8 s); the nearest helicopter's rotor thumps by distance; a pursuit is the intense music mood.
+
+**Weapons.** Two equipped gadget slots (default `EMP` and `SHOCKWAVE`, saved in the store as `weapons`), cycled through `EMP + SHOCKWAVE`, `EMP + MINE` and `SHOCKWAVE + MINE` from the pause menu's `WEAPONS` row. Pure rules live in `src/weapons/arsenal.js` (`Arsenal`), visual curves and HUD helpers in `src/weapons/look.js`, and the pure game bridge in `src/weapons/bridge.js` (`buildScene`, `earnScene`, `applyEarn`, `applyEffects`, `applyPlayerMotion`). Driving feeds `NitrousEarn` (`src/vehicles/nitrous-earn.js`): bottle fill and burning from `state.n2o`/`state.n2oOn`, oncoming driving on two-way roads only (lane tangent against car heading over 90 degrees), oncoming near misses within 2 m side to side at over 30 m/s closing (once per agent per 3 s), drafting from the nearest same-direction agent ahead in line, and the player's own unit hits (`TrafficSim.playerHits`) and takedowns (`destroyed.length`); `amount` refills the bottle when not burning and `charge` fills the shared 3-bar weapon meter (starting at 1). Actions `weapon1` (`KeyZ`, pad 12) and `weapon2` (`KeyX`, pad 13) fire on the press only and appear in `CONTROLS` as `WEAPON 1` and `WEAPON 2` (pad 12/13 stay menu up/down in menus); the pause menu key help lists `Z / X weapons`. Player weapons work in or out of a chase (agents within 130 m, swarm slot roles from `SWARM_SLOTS`); police weapons (heat 3 unmarked EMP, heat 4 front-slot stun mines, heat 5 Rhino shockwave) run only in a chase. Effects: `stall` coasts units (no throttle, no brake, half turn rate) with `barOn` and `sirenVoices` off; `push` and `slow` knock units (returning chasing units to `drive` once settled); `damage` routes through `sim.hurt()` with `playerHitAt = sim.time` so kills pay the player; `heliBlind` masks `Heli.spot.sees`; `playerStall` scales throttle to 0.4 and cuts nitrous without touching steering or brakes; `playerPush` and `playerSlow` run through `applyPlayerMotion` with finite clamping so they never leave `NaN`. `WeaponEffects` renders pooled bolts, arcs, shockwaves, mines and sparks on `world.root` (at most 5 draw calls, returning camera bumps to `rig.bump`); `WeaponsHud` renders in the HUD layer on the `drive` screen only (hidden in the cockpit), displays the player's bound keys via `keyLabel`, projects the locked target's midpoint for the reticle (hiding behind the camera) and skips stall flicker when `SCREEN FX` `net` is off. Weapon audio in `src/audio/audio.js` routes through `effects` (EMP falling saw 1400 to 90 Hz with crackle, shockwave 70 to 30 Hz thump with noise burst, mine drop click, mine crack, 6 to 14 Hz lock ticks, and alternating 880/660 Hz police lock warnings). `arsenal.reset()` runs at drive start and after a bust. `window.__lowbeam.weapons` exposes `{ arsenal, fire(slot), charge(bars) }`.
 
 **Audio.** Synthesized engines per layout (flat-four, V8, V12, straight-six) in an AudioWorklet, tire
 and gravel noise, impacts, ambience, the pass-by whoosh scaled by relative speed, the engines of the four nearest

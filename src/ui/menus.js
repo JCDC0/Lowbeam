@@ -10,6 +10,7 @@ import { applyTime, currentTime, currentWeather, saveTime, saveWeather } from '.
 import { nextTime } from '../render/daylight.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
+import { nextWeaponPair, pairLabel, savedSlots } from '../weapons/bridge.js';
 
 /**
  * @param {HTMLElement} ui
@@ -1065,6 +1066,7 @@ export function controlsScreen(ui, initialInput = null) {
 
 const PAUSE_OPTIONS = /** @type {const} */ ([
   ['resume', 'RESUME'],
+  ['weapons', 'WEAPONS'],
   ['settings', 'SETTINGS'],
   ['controls', 'CONTROLS'],
   ['garage', 'GARAGE'],
@@ -1080,19 +1082,34 @@ export function pauseScreen(ui) {
   const s = screen(
     ui,
     'pause',
-    `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
-     <div class="keys">W S throttle and brake, A D steer, Space handbrake<br>Q/E or Shift/Ctrl manual shift (N R 1..7), C camera, Tab map, R reset, F refuel & repair</div></div>`
+    `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => (
+      id === 'weapons'
+        ? `<div class="opt click" data-id="${id}">${label} &nbsp; <span id="pause-weapons-val"></span></div>`
+        : `<div class="opt click" data-id="${id}">${label}</div>`
+    )).join('')}
+     <div class="keys">W S throttle and brake, A D steer, Space handbrake<br>Q/E or Shift/Ctrl manual shift (N R 1..7), C camera, Tab map, R reset, F refuel & repair, Z / X weapons</div></div>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
+  const weaponsVal = /** @type {HTMLElement} */ (s.el.querySelector('#pause-weapons-val'));
+  const WEAPONS_IDX = PAUSE_OPTIONS.findIndex(([id]) => id === 'weapons');
   let sel = 0;
   /** @type {string | null} */
   let clicked = null;
   const mark = () => opts.forEach((o, i) => o.classList.toggle('sel', i === sel));
+  const syncWeapons = () => {
+    weaponsVal.textContent = pairLabel(savedSlots(store.get('weapons', null)));
+  };
+  const stepWeapons = (dir = 1) => {
+    const next = nextWeaponPair(savedSlots(store.get('weapons', null)), dir);
+    store.set('weapons', next);
+    syncWeapons();
+  };
   s.el.addEventListener('click', (e) => {
     const t = /** @type {HTMLElement} */ (e.target).closest('.opt');
     if (t) clicked = /** @type {HTMLElement} */ (t).dataset.id;
   });
   mark();
+  syncWeapons();
   return {
     ...s,
     /** @param {boolean} on */
@@ -1100,17 +1117,19 @@ export function pauseScreen(ui) {
       if (on) {
         sel = 0;
         mark();
+        syncWeapons();
       }
       s.show(on);
     },
     /**
      * @param {import('../core/input.js').Input} input
-     * @returns {'resume' | 'settings' | 'controls' | 'garage' | 'menu' | 'title' | null}
+     * @returns {'resume' | 'weapons' | 'settings' | 'controls' | 'garage' | 'menu' | 'title' | null}
      */
     update(input) {
       if (clicked) {
         const c = clicked;
         clicked = null;
+        if (c === 'weapons') stepWeapons(1);
         audio.ui('select');
         return /** @type {any} */ (c);
       }
@@ -1128,9 +1147,21 @@ export function pauseScreen(ui) {
         audio.ui('move');
         mark();
       }
+      if (sel === WEAPONS_IDX && input.pressed('left')) {
+        stepWeapons(-1);
+        audio.ui('move');
+        return 'weapons';
+      }
+      if (sel === WEAPONS_IDX && input.pressed('right')) {
+        stepWeapons(1);
+        audio.ui('move');
+        return 'weapons';
+      }
       if (input.pressed('confirm')) {
+        const id = PAUSE_OPTIONS[sel][0];
+        if (id === 'weapons') stepWeapons(1);
         audio.ui('select');
-        return PAUSE_OPTIONS[sel][0];
+        return id;
       }
       return null;
     },

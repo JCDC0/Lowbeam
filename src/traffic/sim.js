@@ -41,8 +41,8 @@ import { TOLLS } from '../world/layout.js';
  *   barrier?: boolean, flattened?: boolean,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
- *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number,
- *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean
+ *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
+ *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -282,6 +282,8 @@ export class TrafficSim {
     this.bendTicks = 0;
     this.bendSlow = 0;
     this.policeHit = 0;
+    /** @type {number[]} */
+    this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
     this.destroyed = [];
@@ -791,7 +793,7 @@ export class TrafficSim {
     const out = {
       lost: this.lost, recycled: this.recycled, wallDestroyed: this.wallDestroyed,
       bendTicks: this.bendTicks, bendSlow: this.bendSlow,
-      policeHit: this.policeHit, civilWrecks: this.civilWrecks,
+      policeHit: this.policeHit, playerHits: this.playerHits, civilWrecks: this.civilWrecks,
       destroyed: this.destroyed, selfWrecks: this.selfWrecks, putAway: this.putAway,
     };
     this.lost = 0;
@@ -800,6 +802,7 @@ export class TrafficSim {
     this.bendTicks = 0;
     this.bendSlow = 0;
     this.policeHit = 0;
+    this.playerHits = [];
     this.civilWrecks = 0;
     this.destroyed = [];
     this.selfWrecks = [];
@@ -918,9 +921,11 @@ export class TrafficSim {
         a.fade -= dt * 2;
         continue;
       }
+      if (a.stallTime && a.stallTime > 0) a.stallTime = Math.max(0, a.stallTime - dt);
       if (a.mode === 'wreck') this.stepWreck(a, dt);
       else if (a.mode === 'knocked') this.stepKnocked(a, dt);
       else if (a.mode === 'parked') this.stepParked(a);
+      else if (a.stallTime && a.stallTime > 0) this.stepStalled(a, dt, player);
       else if (a.exit) this.stepExit(a, dt);
       else if (a.home) this.stepHome(a, dt, player);
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
@@ -2335,6 +2340,41 @@ export class TrafficSim {
     a.brake = 1;
   }
 
+  /**
+   * An EMP-stalled unit coasts with no throttle, no brake and half its turn rate until `stallTime` expires.
+   * @param {Agent} a @param {number} dt @param {{ x: number, z: number, speed: number }} player
+   */
+  stepStalled(a, dt, player) {
+    a.brake = 0;
+    const drag = 0.35 + 0.0005 * a.speed * a.speed;
+    a.speed = Math.max(0, a.speed - drag * dt);
+    let aimYaw = a.yaw;
+    if (a.pursuit === 'chase') {
+      aimYaw = Math.atan2(player.x - a.x, player.z - a.z);
+    } else if (a.quarry) {
+      aimYaw = Math.atan2(a.quarry.x - a.x, a.quarry.z - a.z);
+    } else if (a.lane) {
+      const q = this.net.sample(a.lane, a.s, this._q);
+      aimYaw = Math.atan2(q.tx, q.tz);
+    }
+    const wet = clamp(this.weather || 0, 0, 1);
+    const latGrip = 8 * (1 - 0.25 * wet);
+    const maxTurn = 0.5 * (latGrip / Math.max(1, a.speed)) * dt;
+    const turn = clamp(wrapAngle(aimYaw - a.yaw), -maxTurn, maxTurn);
+    a.yawRate = dt > 0 ? turn / dt : 0;
+    a.yaw += turn;
+    a.vx = Math.sin(a.yaw) * a.speed;
+    a.vz = Math.cos(a.yaw) * a.speed;
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+    if (a.lane) {
+      const q = this.net.sample(a.lane, a.s, this._q);
+      a.s = clamp(a.s + (a.vx * q.tx + a.vz * q.tz) * dt, 0, a.lane.length);
+    }
+    if (a.stallTime <= 0 && !a.free) this.rejoin(a);
+  }
+
   /** A slower speed for a tight bend ahead on this lane. @param {Agent} a */
   curveSpeed(a) {
     const lane = a.lane;
@@ -3115,6 +3155,7 @@ export class TrafficSim {
         if (q.tx * fx + q.tz * fz > 0.8) {
           a.mode = 'drive';
           a.playerKnocked = false;
+          a.weaponKnocked = false;
           a.signal = 0;
           a.signalTimer = 0;
           a.signalTarget = null;
@@ -3122,6 +3163,18 @@ export class TrafficSim {
           this.moveTo(a, at.lane, at.s, false);
           return;
         }
+      }
+      if (a.weaponKnocked && isUnit(a.kind) && a.pursuit && !a.destroyed) {
+        a.mode = 'drive';
+        a.free = true;
+        a.weaponKnocked = false;
+        a.signal = 0;
+        a.signalTimer = 0;
+        a.signalTarget = null;
+        a.speed = Math.max(0, vF);
+        a.vx = fx * a.speed;
+        a.vz = fz * a.speed;
+        return;
       }
     }
     if (a.knockAge > KNOCK.stranded) {
@@ -3340,7 +3393,10 @@ export class TrafficSim {
           const bodyReal = this.bodyOfAgent(a);
           collideCars(me, bodyReal);
           this.applyBody(a, bodyReal);
-          if (isUnit(a.kind)) this.policeHit += hit;
+          if (isUnit(a.kind)) {
+            this.policeHit += hit;
+            if (!a.destroyed) this.playerHits.push(hit);
+          }
           if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
           this.knock(a, hit, spec.mass, { fromPlayer: true });
         }
@@ -3350,7 +3406,10 @@ export class TrafficSim {
         if (hit <= 0) continue;
         hardest = Math.max(hardest, hit);
         this.applyBody(a, body);
-        if (isUnit(a.kind)) this.policeHit += hit;
+        if (isUnit(a.kind)) {
+          this.policeHit += hit;
+          if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT) this.playerHits.push(hit);
+        }
         if (hit >= PLAYER_CREDIT_MIN_HIT) {
           a.playerHitAt = this.time;
           if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;

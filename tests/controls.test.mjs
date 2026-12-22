@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { KEYS, CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, keyLabel, rebind } from '../src/core/input.js';
+import { KEYS, PAD, CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, keyLabel, rebind } from '../src/core/input.js';
 
 test('keyLabel formats keyboard event codes into readable labels', () => {
   assert.equal(keyLabel('KeyW'), 'W');
@@ -37,6 +37,9 @@ test('CONTROL_ACTIONS contains all configurable driving and menu actions', () =>
     'handbrake',
     'shiftUp',
     'shiftDown',
+    'nitrous',
+    'weapon1',
+    'weapon2',
     'camera',
     'reset',
     'interact',
@@ -105,4 +108,22 @@ test('reset to defaults restores the original KEYS mapping', () => {
   }
   assert.deepEqual(restored.throttle, KEYS.throttle);
   assert.equal(restored.throttle[0], 'KeyW');
+});
+
+test('weapon1 and weapon2 default to Z/X, share pad 12/13 with menu up/down, and are rebindable', () => {
+  assert.deepEqual(KEYS.weapon1, ['KeyZ', '']);
+  assert.deepEqual(KEYS.weapon2, ['KeyX', '']);
+  assert.equal(ACTION_LABELS.weapon1, 'WEAPON 1');
+  assert.equal(ACTION_LABELS.weapon2, 'WEAPON 2');
+  assert.deepEqual(PAD.weapon1, [12]);
+  assert.deepEqual(PAD.weapon2, [13]);
+  assert.deepEqual(PAD.up, [12]);
+  assert.deepEqual(PAD.down, [13]);
+  assert.equal(keyLabel(KEYS.weapon1[0]), 'Z');
+  assert.equal(keyLabel(KEYS.weapon2[0]), 'X');
+
+  const rebound = rebind(KEYS, 'weapon1', 0, 'KeyU');
+  assert.equal(rebound.weapon1[0], 'KeyU');
+  assert.equal(keyLabel(rebound.weapon1[0]), 'U');
+  assert.equal(KEYS.weapon1[0], 'KeyZ');
 });

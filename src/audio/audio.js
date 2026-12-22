@@ -142,6 +142,8 @@ export class AudioSystem {
     /** @type {any} */
     this.white = null;
     /** @type {any} */
+    this.crackle = null;
+    /** @type {any} */
     this.analyser = null;
     /** @type {any} */
     this.scratch = null;
@@ -304,6 +306,7 @@ export class AudioSystem {
     const pink = noiseBuffer(c, 4, 'pink');
     const crackle = noiseBuffer(c, 3, 'crackle');
     this.white = white;
+    this.crackle = crackle;
     /** @param {AudioBuffer} buf */
     const loop = (buf) => {
       const s = c.createBufferSource();
@@ -819,13 +822,13 @@ export class AudioSystem {
   }
 
   /**
-   * A burst of noise through a band-pass with an exponential decay.
-   * @param {number} t @param {{ f: number, q: number, dur: number, gain: number, dest?: AudioNode, type?: BiquadFilterType }} o
+   * A burst of noise through a filter with an exponential decay.
+   * @param {number} t @param {{ f: number, q: number, dur: number, gain: number, dest?: AudioNode, type?: BiquadFilterType, buf?: AudioBuffer }} o
    */
-  noiseBurst(t, { f, q, dur, gain, dest = this.bus.view, type = 'bandpass' }) {
+  noiseBurst(t, { f, q, dur, gain, dest = this.bus.view, type = 'bandpass', buf }) {
     const c = this.ctx;
     const src = c.createBufferSource();
-    src.buffer = this.white;
+    src.buffer = buf || this.white;
     const filt = c.createBiquadFilter();
     filt.type = type;
     filt.frequency.value = f;
@@ -928,6 +931,39 @@ export class AudioSystem {
       this.blip(t, { f: 740, dur: 0.05, gain: 0.3 });
       this.blip(t + 0.05, { f: 494, dur: 0.1, gain: 0.3 });
     } else this.blip(t, { f: 160, f2: 110, dur: 0.18, gain: 0.4 });
+  }
+
+  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine'} kind @param {number} [at] */
+  weapon(kind, at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    if (kind === 'emp') {
+      this.blip(t, { f: 1400, f2: 90, dur: 0.25, gain: 0.45, type: 'sawtooth', dest: this.bus.view });
+      this.noiseBurst(t, { f: 2800, q: 1.2, dur: 0.25, gain: 0.42, dest: this.bus.view, buf: this.crackle });
+    } else if (kind === 'shockwave') {
+      this.blip(t, { f: 70, f2: 30, dur: 0.5, gain: 0.9, type: 'sine', dest: this.bus.view });
+      this.noiseBurst(t, { f: 380, q: 0.7, dur: 0.45, gain: 0.65, dest: this.bus.view, type: 'lowpass' });
+    } else if (kind === 'mineDrop') {
+      this.noiseBurst(t, { f: 1800, q: 1.5, dur: 0.06, gain: 0.45, dest: this.bus.modeFx });
+    } else if (kind === 'mine') {
+      this.noiseBurst(t, { f: 1600, q: 1.1, dur: 0.3, gain: 0.72, dest: this.bus.view, type: 'bandpass' });
+      this.noiseBurst(t, { f: 3200, q: 0.9, dur: 0.22, gain: 0.35, dest: this.bus.view, buf: this.crackle });
+    }
+  }
+
+  /** Short lock-on tick for the player's EMP lock. @param {number} progress @param {number} [at] */
+  weaponTick(progress, at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    const p = clamp(progress, 0, 1);
+    this.blip(t, { f: 1200 + 400 * p, dur: 0.025, gain: 0.22, type: 'square', dest: this.bus.ui });
+  }
+
+  /** Alternating 880/660 Hz warning tone for a police EMP lock. @param {number} freq @param {number} [at] */
+  threatTick(freq, at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    this.blip(t, { f: freq, dur: 0.06, gain: 0.28, type: 'square', dest: this.bus.ui });
   }
 
   /** Countdown tones for the rally start. @param {'count' | 'go'} kind @param {number} [at] */
