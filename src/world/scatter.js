@@ -10,6 +10,7 @@ import { CITY, SEED } from './layout.js';
 import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
+import { placeFields } from './fields.js';
 import { placeHighway } from './highway.js';
 import { placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
@@ -136,11 +137,12 @@ export function scatterWorld(ground, { models = {} } = {}) {
   lights.push(...lot.lights);
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
-  const trees = placeForest(ground, buildings, circles, clearOfRoads);
+  const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !fields.covers(x, z) && clearOfRoads(g, x, z, m));
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
-  const greenery = placeGreenery(ground, { circles, boxes, buildings });
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, lights, circles, boxes };
+  const greenery = placeGreenery(ground, { circles, boxes, buildings, covers: fields.covers });
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */

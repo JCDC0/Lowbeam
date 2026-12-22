@@ -9,6 +9,8 @@
 import { makeRng } from '../core/rng.js';
 import { cityStyle, SEED } from './layout.js';
 import { padDistance } from './ground.js';
+import { HAMLETS } from './fields.js';
+import { SKIRT } from './roads.js';
 
 /** A machine's size, meters, and how many front designs there are. */
 export const VENDING = { w: 0.95, d: 0.78, h: 1.83, designs: 4 };
@@ -102,6 +104,30 @@ export function placeVending(ground, circles, boxes, lights = []) {
         lights.push({ x: cx, y: y + GLOW.y, z: cz, c: [...GLOW.c], range: GLOW.range });
       }
       s += rng.range(gap[0], gap[1]);
+    }
+  }
+  // One machine in each hamlet, on the verge of the first road that has room for it.
+  for (const hamlet of HAMLETS) {
+    let done = false;
+    for (const road of ground.roads.roads) {
+      const cls = road.def.cls;
+      if (done || cls === 'expressway' || cls === 'ramp') continue;
+      const p = road.path;
+      for (let s = 10; s < p.length - 10 && !done; s += 7) {
+        p.sample(s, q);
+        if (Math.hypot(q.x - hamlet.at[0], q.z - hamlet.at[1]) > hamlet.r * 0.6 || road.liftAt(s) > 0.3) continue;
+        const off = road.hwAt(s) + road.walk + SKIRT + VENDING.d / 2;
+        const x = q.x + q.tz * off;
+        const z = q.z - q.tx * off;
+        const y = ground.at(x, z).h;
+        if (nearPost(x, z) || nearJunction(x, z) || nearPad(x, z) || ground.roads.carriageway(x, z, 0.8, y)) continue;
+        const yaw = Math.atan2(-q.tz, q.tx);
+        out.push({ x, y, z, yaw, design: Math.floor(rng.next() * VENDING.designs) });
+        boxes.push({ x, z, hx: VENDING.w / 2, hz: VENDING.d / 2, yaw, y0: y - 0.2, y1: y + VENDING.h });
+        const g = off - VENDING.d / 2 - GLOW.ahead;
+        lights.push({ x: q.x + q.tz * g, y: y + GLOW.y, z: q.z - q.tx * g, c: [...GLOW.c], range: GLOW.range });
+        done = true;
+      }
     }
   }
   return out;

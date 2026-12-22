@@ -27,6 +27,7 @@ export const TOWN = CITY;
 export const PLAZA_ISLAND = 1.3;
 export const LOT_MARGIN = 14;
 export const HAMLETS = D.HAMLETS;
+export const CITY_HULL = D.CITY_HULL;
 export const LANDMARKS = D.LANDMARKS;
 export const STATIONS = D.STATIONS;
 export const LOTS = D.LOTS;
@@ -336,7 +337,8 @@ export const ROADS = [
 export const LOT_ROADS = ROADS.map((r) => r.id);
 
 /**
- * Building style at (x, z) from the first district polygon that contains the point, or null.
+ * Building style at (x, z): the first district polygon that contains the point, else midtown inside
+ * the city hull, else null.
  * @param {number} x @param {number} z
  * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | null}
  */
@@ -346,6 +348,7 @@ export function cityStyle(x, z) {
       return /** @type {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial'} */ (d.style);
     }
   }
+  if (inPolygon(D.CITY_HULL, x, z) && inland(x, z) > 40) return 'midtown';
   return null;
 }
 

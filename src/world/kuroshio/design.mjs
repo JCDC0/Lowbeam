@@ -86,7 +86,7 @@ export const INTERCHANGES = [
 /** Every main road except the expressway, in build order (highest priority wins at a crossing). */
 export const ROADS = [
   {
-    id: 'minato', name: 'MINATO-DORI', jp: '港通り', cls: 'arterial', surface: 'asphalt',
+    id: 'minato', name: 'MINATO-DORI', jp: '港通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     hw: 6.4, lanes: 4, limit: 60, priority: 2.83, smooth: 50, maxGrade: 0.08, lines: 'lanes',
     points: [
       [-2590, 1230], [-2850, 1400], [-3110, 1690], [-3260, 2010], [-3345, 2400], [-3330, 2740],
@@ -179,7 +179,7 @@ export const ROADS = [
     ],
   },
   {
-    id: 'chuo', name: 'CHUO-DORI', jp: '中央通り', cls: 'arterial', surface: 'asphalt',
+    id: 'chuo', name: 'CHUO-DORI', jp: '中央通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     hw: 6.4, lanes: 4, limit: 60, priority: 2.75, smooth: 50, maxGrade: 0.06, lines: 'lanes',
     points: [
       [-3260, 2010], [-2980, 1990], [-2470, 1990], [-2060, 1880], [-1770, 1700], [-1500, 1590],
@@ -580,6 +580,9 @@ export const DISTRICTS = [
   { id: 'gyoson', name: 'GYOKO FISHING TOWN', jp: '漁港町', style: 'residential', center: [1760, -1090], angle: 0.2, spacing: [92, 70], bend: 10, breaks: 0.35, hw: 3.4, walk: 0.9,
     polygon: [[1470, -1200], [1720, -1250], [1880, -1225], [1950, -1080], [1860, -930], [1640, -880], [1460, -1040]] },
 ];
+/** The city between and round its districts: built up as midtown, inland only. */
+export const CITY_HULL = [[-3340, 1940], [-2980, 1920], [-2490, 1920], [-2090, 1815], [-1805, 1640], [-1520, 1520], [-1480, 1700], [-1480, 2200], [-2200, 2800], [-2600, 3110], [-3340, 3110]];
+
 /** Hamlets: houses along the road only, no streets of their own. `r` is how far houses stand. */
 export const HAMLETS = [
   { id: 'inaho', name: 'INAHO HAMLET', jp: '稲穂', at: [-480, 300], r: 170, houses: 22 },
