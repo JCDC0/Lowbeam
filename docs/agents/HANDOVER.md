@@ -29,13 +29,13 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 | The ocean (0.13.9) | seen by day, night and storm |
 | Building fronts, sidewalks, street trees, roadside grass (0.13.12) | seen by day, dusk and night |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | seen; behind `?hero=` |
-| Kuroshio Coast: roads, traffic, police, landmarks | drivable on its own page; the live game still loads the old island |
+| Kuroshio Coast (0.13.8, 0.14.2, 0.14.3): city, hamlets, rice and tea fields, lighthouse, bridge towers, torii, cranes, boats | seen; all four city ramps and a heat 4 to 5 chase on `c1-f` and `tani` driven by autopilot; no solid shape in any lane. On its own page: the live game still loads the old island |
 
 ## Jc's calls
 
 - Merge `overhaul/phase1` into `main`.
 - Make the new car bodies the default.
-- Swap the old island for Kuroshio Coast, once its places are filled.
+- Swap the old island for Kuroshio Coast. It now has its city, fields and landmarks; what is still missing is under Next.
 - The fine: a bust still takes that pursuit's bounty plus 30,000 yen from the wallet (the rule from before) and now also
   the bounty at risk. An autopilot chase at heat 5 ended in a fine of 135,598 yen. It may be too harsh.
 - Stations now send only the cars within 350 m by road and the resupply (before: every car).
@@ -50,8 +50,8 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 ## Next
 
 1. Play, then tune the weapons and the heat.
-2. Finish Kuroshio (`tasks/P3-2-places.md`): a quay and paving at the container port and GYOKO harbor, cables on the bridge
-   towers, the two SAKAMACHI streets at 12 %; duel roads, stakeouts and gantry text for the new map; then the swap.
+2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 65 road seam faults (`tools/seamaudit.mjs`, the test allows 70); duel roads,
+   stakeouts and gantry text for the new map; then the swap.
 3. Pursuit breakers, stingers for escaped and busted.
 
 ## Known misses
