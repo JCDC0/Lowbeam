@@ -31,6 +31,7 @@ Prologue (`docs/DESIGN.md`).
 | Type-check (the lint step) | `npm run check` (`tsc`, JSDoc types, no emit) |
 | Car tuning bench | `npm run sim` (`node tools/sim.mjs`) |
 | Civilian clipping bench | `node tools/clipbench.mjs` (2 minutes: civilians inside static shapes, and off the carriageway) |
+| Police pursuit bench | `node tools/chasebench.mjs` (25 s: `c1-r`, `c1-f`, `sotokan` at heats 3 and 5, seeds 1 to 3) |
 | Placement audit | `node tools/propaudit.mjs [n]` (gate 2: every solid shape against every lane and turn curve at the car's height; 6 s with the island) |
 | Road seam audit | `node tools/seamaudit.mjs [n]` (gate 3: sidewalks across carriageways, carriageways over each other, holes and steps at junction patches; 3 s with the island) |
 | World-build bench | `npm run bench` (`node tools/buildbench.mjs`) |
@@ -60,7 +61,7 @@ range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, 
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
   physics,gauges,thermal,exhaust,nitrous,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
-  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights}.js`,
+  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,dispatch,sight,lights}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`. Tests import only pure modules (and the canvas painters with a mock context).
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
@@ -170,6 +171,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/director.js` | `PoliceDirector`: the whole pursuit from the first notice to the report, as orders the Drive carries out |
+| `src/police/dispatch.js` | `Dispatcher`: routes calls to stations within 350 m by road or resupply batches, otherwise joins near the player in turn (behind, side road or ramp ahead, oncoming on two-way roads) out of sight and at speed; keeps failed calls |
 | `src/police/units.js`, `heat.js`, `roadblock.js`, `sight.js`, `lights.js`, `pursuit-view.js` | Unit kinds and the roster per heat, attention and heat, roadblocks, spike strips and barriers, line of sight, the light bar's flash pattern, the strip and barriers on the road |
 | `src/audio/*` | Engine synthesis (worklet), effects, ambience, pass-by, the engines of the cars around (`traffic-voices.js`), sirens and the rotor (`siren.js`), the recorded soundtrack and its moods |
 | `src/audio/catalog.js`, `library.js`, `library-rules.js` | The music the game can play: `assets/music/tracks.json` and the player's own folders and songs (IndexedDB, `library.js`) put together with the saved music settings (`catalog.js`: `loadCatalog`, `setOption`, `setLock`, `setFolderEnabled`, `toggleFolderMood`, `setTrackVocal`, `addFiles`, `removeUserFolder`, `onCatalogChange`); the pure rules (audio file names, titles, ids, grouping a pick into folders, saving and applying the settings) are `library-rules.js` |
@@ -186,9 +188,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html` | Dev viewers |
 | `tools/sim.mjs`, `mapcheck.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, renders, the music track list |
 
-## Current state (0.12.57)
+## Current state (0.13.1)
 
-561 tests pass; the type check is clean. By area:
+570 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -367,7 +369,20 @@ flames (`traffic/damage-fx.js`), its bar and siren dead, its kind's bounty paid 
 (¥5,000 to ¥20,000), counted as taken out, a little heat added, and a COP TAKEN OUT toast. The
 director maintains an assigned pool for the pursuit (10 at heat 1, 20 at 2, 35 at 3, 50 at 4, 60 at 5,
 raised as heat climbs; 0.9.25), decremented only when a dispatched unit actually spawns (0.9.27; failed
-spawns leave the pool alone). Destroyed units are permanently gone from the pool. When on-scene
+spawns leave the pool alone). Destroyed units are permanently gone from the pool. Since 0.13.1 (P1-2),
+`roster` sizes are 3, 6, 8, 11 and 14 for heats 1 to 5, backup interval falls from 1.5 s at heat 1 to
+0.6 s at heat 5 (resupply batches stay at 1.5 s), and a pursuit opens with two units at once. Only
+active non-parked units within 450 m straight line (`ROSTER_RANGE`) count toward the roster; chasing or
+searching units beyond 450 m for 4 s out of view are recycled back to `assigned` (not `lost`), while
+parked roadblock units, deploying resupply cars and cars going home keep their own rules. From heat 3,
+chasing units more than 80 m behind may exceed their kind's top speed by 15 % until within 40 m.
+`Dispatcher` (`src/police/dispatch.js`) dispatches from a station when its road to the player is 350 m
+or shorter (and always for resupply batches); otherwise it joins on a lane near the player, rotating
+through behind (120 to 200 m back, starting at player speed plus 5 to 10 m/s capped at kind top speed),
+side road or ramp ahead (150 to 350 m on, lane speed) and oncoming ahead on two-way roads (lane speed),
+taking no station stock. No unit spawns closer than 120 m or where the player can watch it (inside
+`VIEW_HALF`, clear line, within `fogFar`). A failed bay spawn keeps the call queued and restores station
+stock. When on-scene
 units fall to 2 or fewer with the pool under 5 while the player is in sight, a 60 s resupply clock
 starts (`RESUPPLY_TIME`): one car is held on the player (`keep`), no patrol is pulled into the chase
 (`recruit`), and the road stays empty until 0:00, when the nearest station sends 25 % of the heat's

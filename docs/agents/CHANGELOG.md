@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.13.1 (2026-12-23)
+
+P1-2: police pressure rules, `Dispatcher` extraction, lost-call fix and `tools/chasebench.mjs`.
+
+- `src/police/dispatch.js` (new): pure `Dispatcher` extracted from `Drive.stepPolice` and shared with
+  the bench. Fixes the lost-call bug (keeps a call queued and restores station stock via `stow` when
+  `spawnUnitFrom` returns null). Adds `canSpawnAt`, `STATION_RANGE` (350 m), `SPAWN_MIN` (120 m) and
+  the rotating near-player join modes (`behind` 120 to 200 m at `player.speed + 5..10 m/s` capped at
+  kind top speed, `side` 150 to 350 m on a different road ahead at lane limit, `oncoming` ahead on a
+  two-way road's opposite lane at lane limit). Resupply batches still leave from their named station.
+- `src/police/units.js`: `roster` sizes raised to 3, 6, 8, 11 and 14 for heats 1 to 5, keeping each
+  heat's mix of kinds.
+- `src/police/director.js`: `ROSTER_RANGE` (450 m) for counting active pursuit units toward the
+  roster (excluding parked roadblock units and units going home), `backupInterval` falling linearly
+  from 1.5 s at heat 1 to 0.6 s at heat 5 (resupply batches stay at 1.5 s), opening pair of two units
+  on pursuit start, and `unitRecycled()` returning far recycled slots to `assigned`.
+- `src/traffic/sim.js`: `spawnUnitOn`, `RECYCLE_RANGE` (450 m) and `RECYCLE_TIME` (4 s) recycling
+  out-of-view chasing or searching units via `recycled` (not `lost`), while parked roadblock units,
+  deploying resupply cars and cars going home keep their own rules. `catchupBoost` allows chasing
+  units from heat 3 past 80 m behind to exceed top speed by 15 % until within 40 m.
+- `src/drive.js`: uses `Dispatcher` in `stepPolice` and resets it in `start`, passing `leave`,
+  `parked`, `recycled`, `viewYaw` and `weather`.
+- `tools/chasebench.mjs` (new): Node pursuit pressure bench across `c1-r` (50 m/s), `c1-f` (33 m/s)
+  and `sotokan` (25 m/s) at heats 3 and 5, seeds 1 to 3, 60 s each. Baseline saved to
+  `tools/shots/chasebench-baseline.txt`.
+- `tests/island/police-pressure.test.mjs` (new, imported by `tests/island-police.test.mjs`): 9 tests
+  covering roster sizes, backup intervals, `canSpawnAt`, the 350 m station rule, all three join modes
+  and starting speeds, 450 m / 4 s recycling, failed bay spawn retention, the opening pair, heat 3
+  catch-up hysteresis, and escaping from a hideout at heat 3 while far units recycle.
+- `tests/police-director.test.mjs`: updated `assigned pool falls as units go out, destroyed units do
+  not come back` to expect the opening pair of 2 units on pursuit start.
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.1 and 570 tests.
+
 ## 0.12.57 (2026-12-23)
 
 The briefs for phase 1 of the overhaul.

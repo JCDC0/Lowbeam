@@ -29,8 +29,19 @@ export const AROUND_RANGE = 25;
 export const BUST_RANGE = 12;
 /** Seconds the end card stays before the police go back to patrol. */
 export const REPORT_TIME = 6;
-/** Seconds between two units joining the pursuit: backup arrives one car at a time. */
+/** Seconds between two units of a resupply batch leaving the station. */
 const BACKUP_EVERY = 1.5;
+/** Only units within this straight-line distance count toward the pursuit roster. */
+export const ROSTER_RANGE = 450;
+
+/**
+ * Seconds between backup calls during a pursuit: 1.5 s at heat 1 down to 0.6 s at heat 5.
+ * @param {number} heat
+ */
+export function backupInterval(heat) {
+  const h = Math.max(1, Math.min(5, Math.floor(heat)));
+  return 1.5 - ((h - 1) * (1.5 - 0.6)) / 4;
+}
 /** Seconds after a roadblock before the next one, and how long one may stand. */
 const BLOCK_EVERY = 35;
 const BLOCK_LIFE = 90;
@@ -41,7 +52,7 @@ const BLOCK_PAST = 45;
 const BLOCK_GONE = 600;
 
 /**
- * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean }} UnitSight
+ * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean, leave?: boolean, parked?: boolean }} UnitSight
  *   every live unit: its distance to the player, whether nothing stands between them, its velocity,
  *   `off` its angle from the camera's view direction (for `seen`), `pursuit` whether it is in the chase
  * @typedef {{
@@ -133,6 +144,7 @@ export class PoliceDirector {
     /** Seconds the end card has been up, while the ended pursuit is kept for it. */
     this.reportAge = 0;
     this.backupTimer = 0;
+    this.opening = 0;
     /** The assigned units pool for the pursuit. */
     this.assigned = 0;
     this.assignedHeat = 0;
@@ -341,6 +353,7 @@ export class PoliceDirector {
     this.pursuit.setHeat(this.heat.level, false);
     this.reportAge = 0;
     this.backupTimer = 0;
+    this.opening = 2;
     this.blockTimer = BLOCK_EVERY / 2;
     this.resupply = 0;
     this.resupplyDue = 0;
@@ -365,6 +378,7 @@ export class PoliceDirector {
     out.chase = 'patrol';
     out.heli = false;
     this.reportAge = 0;
+    this.opening = 0;
     this.heat.calm = 0;
     this.resupply = 0;
     this.resupplyDue = 0;
@@ -408,6 +422,20 @@ export class PoliceDirector {
   }
 
   /**
+   * Units currently counted toward the pursuit roster: within `ROSTER_RANGE`, not parked and not
+   * going home.
+   * @param {PoliceWorld} w
+   */
+  inChaseCount(w) {
+    let n = 0;
+    for (const u of w.units) {
+      if (u.leave || u.parked) continue;
+      if (u.d <= ROSTER_RANGE) n++;
+    }
+    return n;
+  }
+
+  /**
    * The roster for the heat minus the kinds already out, the last one left first, as backup has
    * always chosen them.
    * @param {PoliceWorld} w
@@ -415,6 +443,7 @@ export class PoliceDirector {
   rosterLeft(w) {
     const left = roster(Math.max(1, this.heat.level));
     for (const u of w.units) {
+      if (this.active && (u.leave || u.parked || u.d > ROSTER_RANGE)) continue;
       const i = left.indexOf(u.kind || 'police');
       if (i >= 0) left.splice(i, 1);
     }
@@ -425,6 +454,14 @@ export class PoliceDirector {
   nextKind(w) {
     const left = this.rosterLeft(w);
     return left.length ? left[left.length - 1] : 'police';
+  }
+
+  /** The kinds of the next `n` units to send. @param {PoliceWorld} w @param {number} n */
+  nextKinds(w, n) {
+    const left = this.rosterLeft(w);
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(left.length ? left.pop() : 'police');
+    return out;
   }
 
   /**
@@ -475,11 +512,30 @@ export class PoliceDirector {
   backup(dt, w, want) {
     this.backupTimer -= dt;
     if (this.resupply > 0) return [];
-    if (w.units.length >= want || this.backupTimer > 0) return [];
-    this.backupTimer = this.active ? BACKUP_EVERY : 0;
-    if (!this.active) return ['police'];
+    const count = this.active ? this.inChaseCount(w) : w.units.length;
+    if (count >= want) return [];
+    if (!this.active) {
+      if (this.backupTimer > 0) return [];
+      this.backupTimer = 0;
+      return ['police'];
+    }
     if (this.assigned <= 0) return [];
+    if (this.opening > 0) {
+      const n = Math.min(this.opening, want - count, this.assigned);
+      this.opening = 0;
+      this.backupTimer = backupInterval(this.heat.level);
+      return this.nextKinds(w, n);
+    }
+    if (this.backupTimer > 0) return [];
+    this.backupTimer = backupInterval(this.heat.level);
     return [this.nextKind(w)];
+  }
+
+  /**
+   * Returns a recycled far unit's slot back to the pool.
+   */
+  unitRecycled() {
+    if (this.active) this.assigned++;
   }
 
   /**

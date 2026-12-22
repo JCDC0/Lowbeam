@@ -219,11 +219,12 @@ test('assigned pool falls as units go out, destroyed units do not come back', ()
   const dir = new PoliceDirector();
   const oStart = dir.update(DT, world({ x: 0, z: 0, speed: 20 }, [{ x: 3, z: 0 }], { hitPolice: 3000 }));
   assert.ok(dir.active, 'pursuit starts');
-  assert.equal(oStart.spawn.length, 1, 'first backup unit dispatched');
+  assert.equal(oStart.spawn.length, 2, 'opening pair dispatched at once');
   dir.unitSpawned();
-  assert.equal(dir.assigned, 9, 'assigned pool falls from 10 to 9 when first unit goes out');
+  dir.unitSpawned();
+  assert.equal(dir.assigned, 8, 'assigned pool falls from 10 to 8 when the opening pair goes out');
 
-  const units = [{ x: 8, z: 0 }, { x: 0, z: -30 }];
+  const units = [{ x: 8, z: 0 }];
   let spawned = false;
   for (let t = 0; t < 1.6; t += DT) {
     const o = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units));
@@ -233,11 +234,11 @@ test('assigned pool falls as units go out, destroyed units do not come back', ()
       units.push({ x: 0, z: -60, kind: o.spawn[0] });
     }
   }
-  assert.ok(spawned, 'second backup unit went out');
-  assert.equal(dir.assigned, 8, 'assigned pool is now 8');
+  assert.ok(spawned, 'next backup unit went out');
+  assert.equal(dir.assigned, 7, 'assigned pool is now 7');
 
   const oDestroy = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, units, { destroyed: ['police'] }));
-  assert.equal(dir.assigned, 8, 'destroyed unit does not come back to the pool');
+  assert.equal(dir.assigned, 7, 'destroyed unit does not come back to the pool');
   assert.ok(oDestroy.events.some((e) => e.type === 'destroyed'), 'destroyed event emitted');
 });
 

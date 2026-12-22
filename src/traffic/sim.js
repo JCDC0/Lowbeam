@@ -15,6 +15,8 @@ import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
+import { VIEW_HALF } from '../police/director.js';
+import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 
 /** @typedef {import('./net.js').Lane} Lane */
@@ -38,7 +40,8 @@ import { TOLLS } from '../world/layout.js';
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
  *   barrier?: boolean, flattened?: boolean,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
- *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean
+ *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
+ *   farTime?: number, catchup?: boolean
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -53,6 +56,9 @@ const MIN_GAP = 2.2;
 const SPAWN_MIN = 190;
 const SPAWN_MAX = 460;
 const KEEP = 620;
+/** Chasing or searching units beyond this straight-line distance for `RECYCLE_TIME` s out of view return to the pool. */
+export const RECYCLE_RANGE = 450;
+export const RECYCLE_TIME = 4;
 const WRECK_TIME = 24;
 /** A civilian or racer hit harder than this (closing speed, m/s) is wrecked; a lighter hit knocks it. */
 const CIVIL_WRECK_HIT = 18;
@@ -204,6 +210,7 @@ export class TrafficSim {
      * civilians wrecked, and the kind of every unit destroyed (its hit points gone).
      */
     this.lost = 0;
+    this.recycled = 0;
     this.policeHit = 0;
     this.civilWrecks = 0;
     /** @type {string[]} */
@@ -497,6 +504,33 @@ export class TrafficSim {
   }
 
   /**
+   * Spawns a police unit of `kindId` directly on a chosen lane spot at `speed` m/s (capped at its
+   * kind's top speed).
+   * @param {string} kindId @param {{ lane: Lane, s: number, speed?: number }} spot
+   * @returns {Agent | null}
+   */
+  spawnUnitOn(kindId, spot) {
+    const { lane, s } = spot;
+    const kind = UNIT_BY_ID.get(kindId) || UNIT_BY_ID.get('police');
+    const q = this.net.sample(lane, s, this._q);
+    const factor = this.rng.range(kind.speed[0], kind.speed[1]);
+    const top = (kind.top ?? 160) / 3.6;
+    const speed = Math.min(top, Math.max(0, spot.speed ?? lane.limit));
+    const a = /** @type {Agent} */ ({
+      id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed, factor,
+      x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * speed, vz: q.tz * speed, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
+      changeDuration: 0, changeTimer: 0, changeStartX: 0, changeStartZ: 0, changePrevEx: 0, changePrevEz: 0,
+      mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
+      brake: 0, fade: 1, pursuit: false,
+    });
+    this.choose(a);
+    this.agents.push(a);
+    return a;
+  }
+
+  /**
    * The lane spot to drive to from a point just off the road, like a station car bay: out along
    * the nose (which faces the street) until the road's lanes are found, the nearest sample first.
    * @param {number} x @param {number} y @param {number} z @param {number} yaw
@@ -649,10 +683,11 @@ export class TrafficSim {
   /** What happened to the units and the traffic since the last call, for the police. */
   takeEvents() {
     const out = {
-      lost: this.lost, policeHit: this.policeHit, civilWrecks: this.civilWrecks,
+      lost: this.lost, recycled: this.recycled, policeHit: this.policeHit, civilWrecks: this.civilWrecks,
       destroyed: this.destroyed, putAway: this.putAway,
     };
     this.lost = 0;
+    this.recycled = 0;
     this.policeHit = 0;
     this.civilWrecks = 0;
     this.destroyed = [];
@@ -768,15 +803,32 @@ export class TrafficSim {
     // Remove what was left behind, what ended and what has been a wreck long enough. A chasing
     // unit left behind is lost to the pursuit.
     const keep = [];
+    const fogFar = weatherLook(this.weather).fogFar;
     for (const a of this.agents) {
       const far = Math.hypot(a.x - player.x, a.z - player.z);
       if (a.deploying && far < DEPLOY_DONE) a.deploying = false;
-      // A car still answering a call, or on its way home to a station, is kept until it gets there.
-      const answering = a.deploying || a.home;
-      const gone = a.fade <= 0 || (!answering && far > KEEP)
+      const recyclable = isUnit(a.kind) && !!a.pursuit && !a.home && !a.leave && a.mode !== 'parked' && a.mode !== 'wreck' && !a.deploying;
+      if (recyclable) {
+        if (far > RECYCLE_RANGE) {
+          let inView = false;
+          if (far < fogFar) {
+            const insideAngle = driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) <= VIEW_HALF;
+            if (insideAngle) inView = !this.clear || this.clear(a, player);
+          }
+          a.farTime = inView ? 0 : (a.farTime || 0) + dt;
+        } else {
+          a.farTime = 0;
+        }
+      } else {
+        a.farTime = 0;
+      }
+      const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
+      const answering = a.deploying || a.home || recyclable;
+      const gone = a.fade <= 0 || recycled || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE);
       if (!gone) keep.push(a);
+      else if (recycled) this.recycled++;
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
     }
     this.agents = keep;
@@ -1215,7 +1267,8 @@ export class TrafficSim {
 
     const pathClear = nearestObsGap > 70;
     const isBehind = (player.x - a.x) * sinYaw + (player.z - a.z) * cosYaw > 0;
-    const topSpeed = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(h);
+    const realDist = Math.hypot(player.x - a.x, player.z - a.z);
+    const topSpeed = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(h) * this.catchupBoost(a, realDist);
     let v0 = (pathClear && isBehind) ? topSpeed : (a.kind.top ? this.pursuitSpeed(a, player) : a.lane.limit * a.kind.speed[1] * (0.7 + 0.12 * this.heat));
 
     const excessTurn = Math.abs(diff) - maxTurn;
@@ -1224,7 +1277,6 @@ export class TrafficSim {
       v0 = Math.min(v0, vCorner);
     }
 
-    const realDist = Math.hypot(player.x - a.x, player.z - a.z);
     if (realDist <= 30) {
       const approach = Math.sqrt(2 * 3.5 * Math.max(0, realDist - 4.5));
       const matchMargin = this.heat >= 2 ? (realDist < CONTACT_RANGE ? 3 : 1.5) : (realDist < CONTACT_RANGE ? 0.5 : 0);
@@ -1283,15 +1335,30 @@ export class TrafficSim {
   }
 
   /**
+   * Top-speed boost while catching up from heat 3: 1.15x past 80 m behind, back to 1 once within 40 m.
+   * @param {Agent} a @param {number} dist
+   */
+  catchupBoost(a, dist) {
+    if (this.heat >= 3 && a.pursuit && a.pursuit !== 'search') {
+      if (dist > 80) a.catchup = true;
+      else if (dist < 40) a.catchup = false;
+    } else {
+      a.catchup = false;
+    }
+    return a.catchup ? 1.15 : 1;
+  }
+
+  /**
    * How fast a unit with its sirens on wants to go: chasing, faster than the player (more the
-   * further back it is), never past its kind's top speed; searching, a brisk patrol.
+   * further back it is), never past its kind's top speed (plus catch-up from heat 3); searching, a
+   * brisk patrol.
    * @param {Agent} a @param {{ x: number, z: number, speed: number }} player
    */
   pursuitSpeed(a, player) {
-    const top = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a));
+    const behind = Math.hypot(player.x - a.x, player.z - a.z);
+    const top = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a)) * this.catchupBoost(a, behind);
     const base = a.lane.limit * a.kind.speed[1];
     if (a.pursuit === 'search') return Math.min(top, base);
-    const behind = Math.hypot(player.x - a.x, player.z - a.z);
     const catchUp = player.speed * (1.1 + 0.05 * this.heat) + clamp(behind / 20, 0, 15);
     return Math.min(top, Math.max(base * (0.95 + 0.1 * this.heat), catchUp));
   }
