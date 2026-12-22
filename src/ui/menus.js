@@ -3,7 +3,7 @@ import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
 const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR' };
-import { RENDER_HEIGHTS, DEFAULT_LINES } from '../render/stage.js';
+import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { CLUSTER_STYLES } from './cluster-styles.js';
 import { LEVELS, nextWeather } from '../render/weather.js';
 import { applyTime, currentTime, currentWeather, saveTime, saveWeather } from './weather-setting.js';
@@ -264,7 +264,18 @@ export function settingsScreen(ui, stage = null) {
     music: 'SOUNDTRACK MUSIC',
     rain: 'RAIN AUDIO',
   };
-  const HEIGHTS = RENDER_HEIGHTS;
+  /** @returns {import('../render/resolution.js').RenderChoice} */
+  function currentRenderChoice() {
+    return savedChoice(store.get('renderHeight', DEFAULT_CHOICE));
+  }
+
+  /** @param {number} [dir] */
+  function stepRenderHeight(dir = 1) {
+    const cur = currentRenderChoice();
+    const idx = RENDER_CHOICES.indexOf(cur);
+    const next = RENDER_CHOICES[(idx + dir + RENDER_CHOICES.length) % RENDER_CHOICES.length];
+    setRenderHeight(next);
+  }
 
   const s = screen(
     ui,
@@ -284,8 +295,8 @@ export function settingsScreen(ui, stage = null) {
           </div>
           <div class="ac-row click" data-row="render">
             <span class="ac-rlabel">RENDER HEIGHT</span>
-            <span class="ac-pill click" data-act="toggle-render" id="set-render-val">240 LINES</span>
-            <span class="hints-inline">TARGET: 240 / 360 / 480 LINES</span>
+            <span class="ac-pill click" data-act="toggle-render" id="set-render-val">NATIVE</span>
+            <span class="hints-inline">TARGET: NATIVE / 1080 / 720 LINES</span>
           </div>
           <div class="ac-row click" data-row="cluster">
             <span class="ac-rlabel">SPEEDOMETER</span>
@@ -338,13 +349,13 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-panel ac-tabpane" data-pane="help" hidden>
           <div class="ac-info-header">CONFIGURATION HELP</div>
           <div class="ac-info-row"><span class="k">TRANSMISSION</span><span class="v">AUTO / MANUAL</span></div>
-          <div class="ac-info-row"><span class="k">DISPLAY TARGET</span><span class="v">240 TO 1080 LINES</span></div>
+          <div class="ac-info-row"><span class="k">DISPLAY TARGET</span><span class="v">NATIVE / 1080 / 720</span></div>
           <div class="ac-info-row"><span class="k">SPEEDOMETER</span><span class="v">PER CAR / 6 STYLES</span></div>
           <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">NET / VIGNETTE / BLUR</span></div>
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
-            <b>RENDER HEIGHT:</b> Target vertical scanlines. 240 is the authentic PS1 resolution; 480 (default) keeps the dither and 15-bit color with a clearer picture.<br><br>
+            <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
             <b>SPEEDOMETER:</b> HUD cluster style in outside views. PER CAR matches each vehicle's instruments; or lock to Classic, Racing, Twin, Sport, Digital or VFD.<br><br>
             <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in and streaks the air; a storm is the thickest. Looks only for now: the car grips the same.<br><br>
             <b>TIME OF DAY:</b> Night, dusk, dawn or day, or a cycle that runs from dusk through the night to the next day in 24 minutes. The lamps and the lit windows go out by day; rain brings the clouds.<br><br>
@@ -427,11 +438,13 @@ export function settingsScreen(ui, stage = null) {
     else m.pause();
   }
 
+  /** @param {import('../render/resolution.js').RenderChoice} h */
   function setRenderHeight(h) {
-    store.set('renderHeight', h);
+    const choice = savedChoice(h);
+    store.set('renderHeight', choice);
     const st = stage || window.__lowbeam?.stage;
-    if (typeof st?.setHeight === 'function') st.setHeight(h);
-    else if (typeof st?.configure === 'function') st.configure({ lines: h });
+    if (typeof st?.setHeight === 'function') st.setHeight(choice);
+    else if (typeof st?.configure === 'function') st.configure({ lines: choice });
     sync();
   }
 
@@ -465,10 +478,11 @@ export function settingsScreen(ui, stage = null) {
     transEl.classList.toggle('cyan', isManual);
     transEl.classList.toggle('on', !isManual);
 
-    const curH = store.get('renderHeight', DEFAULT_LINES);
-    renderEl.textContent = `${curH} LINES`;
-    renderEl.classList.toggle('cyan', curH > 240);
-    renderEl.classList.toggle('on', curH === 240);
+    const curChoice = currentRenderChoice();
+    const nativeLines = renderLines('native', window.innerHeight, window.devicePixelRatio || 1);
+    renderEl.textContent = curChoice === 'native' ? `NATIVE (${nativeLines})` : `${curChoice} LINES`;
+    renderEl.classList.toggle('cyan', curChoice !== 'native');
+    renderEl.classList.toggle('on', curChoice === 'native');
 
     const curCluster = store.get('clusterStyle', 'car');
     clusterEl.textContent = CLUSTER_LABELS[curCluster] ?? String(curCluster).toUpperCase();
@@ -606,9 +620,7 @@ export function settingsScreen(ui, stage = null) {
           audio.ui('select');
           sync();
         } else if (action === 'toggle-render') {
-          const curH = store.get('renderHeight', DEFAULT_LINES);
-          const nextH = HEIGHTS[(HEIGHTS.indexOf(curH) + 1) % HEIGHTS.length];
-          setRenderHeight(nextH);
+          stepRenderHeight(1);
           audio.ui('select');
         } else if (action === 'toggle-cluster') {
           const curC = store.get('clusterStyle', 'car');
@@ -667,10 +679,7 @@ export function settingsScreen(ui, stage = null) {
           audio.ui('select');
           sync();
         } else if (sel === 1) {
-          const curH = store.get('renderHeight', DEFAULT_LINES);
-          const idx = HEIGHTS.indexOf(curH);
-          const nextH = HEIGHTS[(idx + HEIGHTS.length - 1) % HEIGHTS.length];
-          setRenderHeight(nextH);
+          stepRenderHeight(-1);
           audio.ui('move');
         } else if (sel === 2) {
           const curC = store.get('clusterStyle', 'car');
@@ -707,10 +716,7 @@ export function settingsScreen(ui, stage = null) {
           audio.ui('select');
           sync();
         } else if (sel === 1) {
-          const curH = store.get('renderHeight', DEFAULT_LINES);
-          const idx = HEIGHTS.indexOf(curH);
-          const nextH = HEIGHTS[(idx + 1) % HEIGHTS.length];
-          setRenderHeight(nextH);
+          stepRenderHeight(1);
           audio.ui('move');
         } else if (sel === 2) {
           const curC = store.get('clusterStyle', 'car');
@@ -744,10 +750,7 @@ export function settingsScreen(ui, stage = null) {
           audio.ui('select');
           sync();
         } else if (sel === 1) {
-          const curH = store.get('renderHeight', DEFAULT_LINES);
-          const idx = HEIGHTS.indexOf(curH);
-          const nextH = HEIGHTS[(idx + 1) % HEIGHTS.length];
-          setRenderHeight(nextH);
+          stepRenderHeight(1);
           audio.ui('select');
         } else if (sel === 2) {
           const curC = store.get('clusterStyle', 'car');

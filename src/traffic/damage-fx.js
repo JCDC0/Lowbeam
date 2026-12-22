@@ -30,7 +30,7 @@ const PLAYER_HALF_TRACK = 0.76;
 const RANGE = 170;
 
 const VERT = /* glsl */ `
-uniform vec2 uSnap;
+uniform float uLines;
 attribute float aSize;
 attribute float aAlpha;
 attribute vec3 aColor;
@@ -41,7 +41,7 @@ void main() {
   vColor = aColor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = min(96.0, aSize * projectionMatrix[1][1] * uSnap.y * 0.5 / max(-mv.z, 0.1));
+  gl_PointSize = min(96.0 * uLines / 480.0, aSize * projectionMatrix[1][1] * uLines * 0.5 / max(-mv.z, 0.1));
 }
 `;
 
@@ -78,7 +78,7 @@ class Puffs {
     this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
     this.geo.setAttribute('aColor', new THREE.BufferAttribute(this.color, 3));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uSnap: psxUniforms.uSnap },
+      uniforms: { uLines: psxUniforms.uLines },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,

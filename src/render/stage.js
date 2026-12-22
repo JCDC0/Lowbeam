@@ -1,9 +1,12 @@
 /**
- * Renderer, low-resolution render target and the PSX post pass.
+ * Renderer, render target and the PSX post pass.
  *
- * The scene renders into a small target (240 lines by default). A full-screen pass
- * then upscales it with nearest filtering, converts to sRGB, applies a 4x4 ordered
- * dither and quantizes to 5 bits per channel, which is the PS1 framebuffer look.
+ * The scene renders at native device resolution (or a cap of 1080 or 720, never below 720).
+ * Vertex snapping and the 4x4 ordered dither step in PS1 cells (`psxCell`) so the look holds
+ * as line count rises, then the pass converts to sRGB and quantizes to 5 bits per channel.
+ *
+ * When the target and canvas differ in size the upscale filters linearly to avoid uneven
+ * nearest pixels; when they match it copies directly.
  *
  * At speed the same pass closes a vignette in from the corners (`uVig`) and smears the frame
  * outward from the center (`uBlur`, a zoom blur of six taps); both are 0 when off or slow, and
@@ -12,6 +15,7 @@
 
 import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
+import { DEFAULT_CHOICE, psxCell, renderLines, savedChoice } from './resolution.js';
 
 const POST_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -25,6 +29,7 @@ const POST_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
 uniform vec2 uRes;
+uniform float uCell;
 uniform float uPsx;
 uniform float uFade;
 uniform float uVig;
@@ -57,7 +62,7 @@ void main() {
     c *= 1.0 - uVig * 0.62 * smoothstep(0.32, 0.95, length(d));
   }
   if (uPsx > 0.5) {
-    vec2 px = floor(vUv * uRes);
+    vec2 px = floor(vUv * uRes / uCell);
     c += bayer4(px) / 31.0;
     c = floor(c * 31.0 + 0.5) / 31.0;
   }
@@ -65,11 +70,6 @@ void main() {
   gl_FragColor = vec4(c, 1.0);
 }
 `;
-
-/** Render heights the settings offer, in lines. */
-export const RENDER_HEIGHTS = [240, 360, 480, 600, 720, 1080];
-/** Default render height: 480 lines keeps the dither and the wobble but reads far better than 240. */
-export const DEFAULT_LINES = /** @type {number} */ (480);
 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -94,6 +94,7 @@ export function createStage(canvas) {
     uniforms: {
       tColor: { value: target.texture },
       uRes: { value: new THREE.Vector2(320, 240) },
+      uCell: { value: 2 },
       uPsx: { value: 1 },
       uFade: { value: 1 },
       uVig: { value: 0 },
@@ -108,27 +109,40 @@ export function createStage(canvas) {
   postScene.add(quad);
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  const settings = { lines: DEFAULT_LINES, psx: true };
+  /** @type {{ lines: import('./resolution.js').RenderChoice, psx: boolean }} */
+  const settings = { lines: DEFAULT_CHOICE, psx: true };
 
   function resize() {
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
-    renderer.setSize(w, h, false);
-    const lines = settings.lines > 0 ? settings.lines : h;
-    const th = Math.min(lines, h);
-    const tw = Math.max(1, Math.round((th * w) / h));
+    const cw = Math.max(1, Math.round(w * dpr));
+    const ch = Math.max(1, Math.round(h * dpr));
+    renderer.setSize(cw, ch, false);
+    const th = renderLines(settings.lines, h, dpr);
+    const tw = Math.max(1, Math.round((th * cw) / ch));
+    const filter = tw === cw && th === ch ? THREE.NearestFilter : THREE.LinearFilter;
+    if (target.texture.minFilter !== filter || target.texture.magFilter !== filter) {
+      target.texture.minFilter = filter;
+      target.texture.magFilter = filter;
+      target.texture.needsUpdate = true;
+    }
     target.setSize(tw, th);
+    const cell = psxCell(th);
     post.uniforms.uRes.value.set(tw, th);
-    psxUniforms.uSnap.value.set(tw, th);
-    camera.aspect = w / h;
+    post.uniforms.uCell.value = cell;
+    psxUniforms.uSnap.value.set(tw / cell, th / cell);
+    psxUniforms.uLines.value = th;
+    camera.aspect = cw / ch;
     camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
   resize();
 
-  /** @param {{ lines?: number, psx?: boolean }} s */
+  /** @param {{ lines?: import('./resolution.js').RenderChoice | number, psx?: boolean }} s */
   function configure(s) {
-    Object.assign(settings, s);
+    if (s.lines !== undefined) settings.lines = savedChoice(s.lines);
+    if (s.psx !== undefined) settings.psx = s.psx;
     post.uniforms.uPsx.value = settings.psx ? 1 : 0;
     psxUniforms.uSnapOn.value = settings.psx ? 1 : 0;
     resize();

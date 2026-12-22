@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.13.0 (2026-12-23)
+
+P1-1: native resolution with the PS1 look kept, and 256 px asphalt.
+
+- `src/render/resolution.js` (new, pure): `MIN_LINES` 720, `PSX_LINES` 480, `RENDER_CHOICES`
+  `['native', 1080, 720]`, `DEFAULT_CHOICE` `'native'`, `renderLines`, `psxCell` and `savedChoice`
+  (old saved heights 240 to 600 and invalid values fall back to `'native'`).
+- `src/render/stage.js`: the canvas backing store matches the window in device pixels
+  (`innerWidth * devicePixelRatio`, `updateStyle` false). The render target uses `renderLines` at the
+  canvas aspect, switches to linear filtering when target and canvas sizes differ (nearest when equal),
+  divides `uSnap` by `psxCell`, passes `uCell` so the 4x4 dither runs per PS1 cell (`floor(vUv * uRes / uCell)`),
+  and writes the target's real height to `psxUniforms.uLines`.
+- `src/render/psx.js`: added shared uniform `uLines` (default `PSX_LINES`).
+- `src/traffic/damage-fx.js`, `src/vehicles/exhaust-fx.js`: smoke, fire and exhaust point sizes read
+  `uLines` instead of `uSnap.y`, with their pixel caps scaled by `uLines / 480` so puffs stay the same
+  size on screen.
+- `src/main.js`: `stage.configure` validates the saved `renderHeight` with `savedChoice`.
+- `src/ui/menus.js`: the RENDER HEIGHT row and help copy now show `NATIVE (<lines>)`, `1080 LINES` or
+  `720 LINES`; all four step sites and `sync` share `currentRenderChoice` and `stepRenderHeight`.
+- `src/render/textures.js`: added `drawAsphaltBase` (shared `#55565b` base, 1 px grain at about half
+  the old contrast, faint wrapped patches and long hairline cracks, drawn via `ImageData`) and
+  `plainAsphaltTexture` (256 by 256, wrapped both ways, no markings). Redrew `asphaltTexture` and
+  `laneAsphaltTexture` at 256 by 384 with the same UV layout (lines, dashes and tire bands at exact 4x
+  positions and widths) and the existing filtering kept.
+- `src/world/build-roads.js`: `goreTexture` (256 by 256) and `laneAddTexture` (128 by 256) now draw
+  over `drawAsphaltBase`, and junction patches use `plainAsphaltTexture` so road seams match without
+  stray lane paint across intersections.
+- `tests/resolution.test.mjs` (new): covers `renderLines`, `savedChoice` and `psxCell` (4 tests; 565 total).
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.0 and guide notes.
+- Browser verification (1920 by 1080 before/after screenshots, wire readability and RTX 4060 frame time)
+  is left for Claude because this session has no browser.
+
 ## 0.12.57 (2026-12-23)
 
 The briefs for phase 1 of the overhaul.
