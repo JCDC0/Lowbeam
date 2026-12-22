@@ -172,6 +172,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
+| `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
 | `src/police/director.js` | `PoliceDirector`: the whole pursuit from the first notice to the report, as orders the Drive carries out |
@@ -193,9 +194,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kuroshio.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.14.0)
+## Current state (0.14.1)
 
-662 tests pass; the type check is clean. By area:
+670 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, dithered depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -458,7 +459,8 @@ roadblock of two or three units (Rhinos at 5) parks across the road 250 to 400 m
 with a spike strip in its gap (half of them at 4, all at 5; Gemini's model): a parked unit stays
 immovable against impacts up to 6 m/s closing speed, moving and knocking only when hit harder (0.9.22);
 spiked tires lose 38 % grip and 28 % top speed for 22 s or until a pump, garage or tow. Out of sight: evading, cooldown (hideouts
-and decks fill it three times faster), escaped with the bounty paid. Stopped with a unit within 12 m
+and decks fill it three times faster), escaped with the bounty carried, not paid (0.14.1, `race/bank.js`): it is at risk, each escape in a row pays more (x1 to x3), stopping
+at a hideout with no pursuit on pays it out and wipes the heat, and a bust loses it on top of the fine. Stopped with a unit within 12 m
 for 3 s: busted, the fine (bounty plus 30,000 yen, what the player has) taken and the car towed to the
 nearest police station. The end card shows for 6 s, then the units go home; `rapSheet` keeps the totals, units
 destroyed among them. The pursuit

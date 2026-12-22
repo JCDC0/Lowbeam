@@ -25,6 +25,7 @@ import { createGauges, stepGauges } from './vehicles/gauges.js';
 import { repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
+import { BountyBank } from './race/bank.js';
 import { Arsenal, POLICE_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, buildScene, earnScene, savedSlots } from './weapons/bridge.js';
@@ -130,6 +131,8 @@ export class Drive {
     this.car = null;
     this.acc = 0;
     this.money = store.get('money', ECONOMY.startMoney);
+    /** The bounty at risk until the player stops at a hideout (race/bank.js). */
+    this.bank = new BountyBank(store.get('atRisk', null));
     this.fueled = 0;
     this.repairTimer = 0;
     this.blowsSeen = 0;
@@ -473,16 +476,24 @@ export class Drive {
     // The tires, the money and the end of the pursuit.
     s.tireGrip = orders.tires.grip;
     s.tireTop = orders.tires.top;
-    for (const e of orders.events) this.policeEvent(e);
+    let lost = 0;
+    for (const e of orders.events) {
+      if (e.type === 'escaped') this.bank.escape(e.bounty);
+      else if (e.type === 'busted') lost = this.bank.take();
+      this.policeEvent(e, lost);
+    }
     // The units that have seen the player and the detection bar, for the marks and the HUD.
     this.detect = orders.detect;
     this.trafficView.watchers = new Set(this.police.active ? [] : orders.detect.watchers);
     this.trafficView.detect = orders.detect.level;
-    if (orders.money) {
+    if (orders.money < 0) {
       this.money = Math.max(0, this.money + orders.money);
       store.set('money', this.money);
     }
-    if (orders.report) this.endPursuit(orders.report);
+    if (orders.report) {
+      store.set('atRisk', this.bank.save());
+      this.endPursuit(orders.report);
+    }
     // The end card shows the fine or the bounty; what happened to the car waits until it is gone.
     if (this.afterReport && !orders.view) {
       this.toast(this.afterReport, 3);
@@ -519,8 +530,12 @@ export class Drive {
     return rotorSound(d, closing);
   }
 
-  /** The banner for what the police just did, and the hit of a unit taken out. @param {{ type: string, [k: string]: any }} e */
-  policeEvent(e) {
+  /**
+   * The banner for what the police just did, and the hit of a unit taken out.
+   * @param {{ type: string, [k: string]: any }} e
+   * @param {number} [lost] the yen at risk a bust just took
+   */
+  policeEvent(e, lost = 0) {
     if (e.type === 'destroyed') {
       const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
       this.takedownState = td.state;
@@ -540,8 +555,8 @@ export class Drive {
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A PUMP', tone: 'bad' }],
-      escaped: ['ESCAPED', { sub: `BOUNTY ${yen(e.bounty)}`, tone: 'good', seconds: 3 }],
-      busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}`, tone: 'bad', seconds: 3 }],
+      escaped: ['ESCAPED', { sub: `${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 3 }],
+      busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 3 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
       heliBack: ['CHOPPER BACK', { sub: 'REFUELED', tone: 'police' }],
     };
@@ -551,7 +566,7 @@ export class Drive {
 
   /**
    * The pursuit ended. Busted: the fine is already taken, the car is towed to the nearest police
-   * station, the tires and engine fixed. Escaped: the bounty is already paid. The HUD's end card says
+   * station, the tires and engine fixed. Escaped: the bounty is already in the bank. The HUD's end card says
    * which; the rap sheet grows either way.
    * @param {any} r the pursuit report
    */
@@ -1158,11 +1173,22 @@ export class Drive {
     return null;
   }
 
-  /** The garage lot the car is parked on, if stopped on one. */
-  nearGarage() {
+  /** Stopped at a hideout with no pursuit on: the bounty at risk is paid out and the police forget the heat. */
+  bankBounty() {
+    if (!this.bank.carried || this.police.active || !this.lotUnder('hideout')) return;
+    const yen = this.bank.take();
+    this.money += yen;
+    store.set('money', this.money);
+    store.set('atRisk', this.bank.save());
+    this.police.heat.wipe();
+    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}, HEAT CLEARED`, tone: 'good', seconds: 3 });
+  }
+
+  /** The landmark lot of a kind the car is on. @param {'garage' | 'hideout'} kind */
+  lotUnder(kind) {
     const s = this.car.state;
     for (const p of this.world.ground.lots) {
-      if (p.lot?.kind !== 'garage') continue;
+      if (p.lot?.kind !== kind) continue;
       const dx = s.x - p.cx;
       const dz = s.z - p.cz;
       const u = Math.abs(dx * p.ux + dz * p.uz);
@@ -1206,7 +1232,8 @@ export class Drive {
     let prompt = '';
     let refueling = false;
     const pump = s.speed < 0.6 ? this.nearPump() : null;
-    const garage = s.speed < 0.6 && !pump ? this.nearGarage() : null;
+    const garage = s.speed < 0.6 && !pump ? this.lotUnder('garage') : null;
+    if (s.speed < 3) this.bankBounty();
     const hurt = s.blown || s.damage > 0.02;
     const tankFull = s.fuel >= spec.fuel.tank - 0.05;
     if ((pump || garage) && this.police.flatTime > 0) {
@@ -1469,6 +1496,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
+    this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     this.hud.prompt(prompt, cockpit);
     this.stepDuel(dt);
     if (this.duelEndTimer > 0) this.duelEndTimer = Math.max(0, this.duelEndTimer - dt);

@@ -14,6 +14,7 @@ export class Hud {
     this.el.innerHTML = `
       <div class="area display"></div>
       <div class="money display"></div>
+      <div class="atrisk display"></div>
       <div class="prompt display"></div>
       <div class="duel">
         <div class="duelrow"><span class="duelname duelplayer">YOU</span><span class="duelbar duelplayergauge"><i></i></span></div>
@@ -35,6 +36,7 @@ export class Hud {
     const q = (s) => /** @type {HTMLElement} */ (this.el.querySelector(s));
     this.areaEl = q('.area');
     this.moneyEl = q('.money');
+    this.atRiskEl = q('.atrisk');
     this.promptEl = q('.prompt');
     this.duelEl = q('.duel');
     this.duelRivalNameEl = q('.duelrival');
@@ -86,6 +88,11 @@ export class Hud {
   /** @param {number} yen */
   money(yen) {
     this.text(this.moneyEl, 'money', `¥ ${Math.round(yen).toLocaleString('en-US')}`);
+  }
+
+  /** The bounty not banked yet, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */
+  atRisk(yen, multiplier) {
+    this.text(this.atRiskEl, 'atRisk', yen ? `AT RISK ¥ ${yen.toLocaleString('en-US')}, NEXT x${multiplier}` : '');
   }
 
   /**

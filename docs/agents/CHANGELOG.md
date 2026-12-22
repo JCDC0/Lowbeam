@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.14.1 (2026-12-23)
+
+The bounty is at risk until it is banked at a hideout, as in Need for Speed Rivals.
+
+- `src/race/bank.js` (new, pure): `BountyBank`. An escape carries its bounty instead of paying it; escapes in a row
+  without banking are worth x1, x1.5, x2, x2.5 and x3; saved under `atRisk`, so a reload keeps it.
+- `src/drive.js`: under 3 m/s on a hideout lot with no pursuit on, the bounty is paid and the heat wiped (BANKED). A bust loses
+  it and still takes the fine. `nearGarage` became `lotUnder(kind)`.
+- `src/ui/hud.js`, `style.css`: AT RISK and the next multiplier under the money.
+- `tests/bank.test.mjs` (new, 3 tests).
+
 ## 0.14.0 (2026-12-23)
 
 P2-3: wire gadget weapons (`Arsenal`, `WeaponEffects`, `WeaponsHud`) and `NitrousEarn` into the game.

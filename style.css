@@ -444,6 +444,16 @@ html, body {
   color: var(--amber);
   text-shadow: 0 2px 0 #000;
 }
+#hud .atrisk {
+  position: absolute;
+  right: 3vw;
+  top: calc(4vh + 1.8em);
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1vw, 14px);
+  letter-spacing: 0.12em;
+  color: #ff6a4a;
+  text-shadow: 0 2px 0 #000;
+}
 #hud .prompt {
   display: none;
   position: absolute;
