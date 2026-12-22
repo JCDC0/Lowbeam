@@ -139,7 +139,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/render/fonts.js` | `FONT` (display, seg7, seg14, mono, impact, jp, tech, race) and `loadFonts`, awaited before any canvas is drawn |
 | `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
 | `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
-| `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
+| `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun, exported `SKY_HORIZON_GLSL` shared with the ocean) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
 | `src/world/layout.js` | Authored data: roads, viaducts, the city frame, ramps, stations, tolls, lots (`LOTS`, `LOT_ROADS`, `LOT_MARGIN`), the nine `DISTRICTS`, zones, rally, `AREA_JP` |
 | `src/world/roads.js`, `spline.js`, `ground.js` | Road profiles (smoothing, grade clamp, lifts, junction blending), the arc-length path, `Ground.at(x, z, y)` |
 | `src/world/heightfield.js`, `terrain-shape.js`, `island.js`, `coast.js` | Terrain heightfield, natural shape, signed inland distance and land polygons (`COAST`, `ISLANDS`) |
@@ -152,7 +152,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/gas-station.js` | The Japanese gas stations |
 | `src/world/lots.js`, `build-lots.js` | Landmark lots and the Blender model loader; `lotBays(pad)`, the world position and yaw of each police car bay of a station (three) or the HQ (five) |
 | `src/world/stakeouts.js` | The undercover cars' eighteen waiting spots (`STAKEOUTS`, `placeStakeouts(ground)`, `world.stakeouts`), found by `tools/stakeoutsearch.mjs` |
-| `src/world/build-*.js` | Meshes: terrain, roads, bridges, trees |
+| `src/world/ocean.js`, `build-ocean.js` | Pure ocean constants, swell, depth bands, sea fog, foam timing and three-ring grid; WebGL builder for the ocean sheet and distant coast outline strips |
+| `src/world/build-*.js` | Meshes: terrain, ocean, roads, bridges, trees |
 | `src/world/markings.js` | Zebra crossings and stop lines at the town's junctions |
 | `src/world/vending.js`, `build-vending.js` | The street vending machines |
 | `src/world/poles.js`, `build-poles.js` | Utility poles and their overhead wires on the back streets |
@@ -191,11 +192,11 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `kuroshio.html` | Dev viewers and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.13.8)
+## Current state (0.13.9)
 
-618 tests pass; the type check is clean. By area:
+648 tests pass; the type check is clean. By area:
 
-**World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
+**World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, dithered depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
 Expressway's (each carriageway widening outward round the booth islands) and two 12 m viaducts (north-east, north-west). Before every exit a steel sign gantry
 (`gantries.js`, Shuto style): one about 500 m out with the distance, one where the exit lane opens

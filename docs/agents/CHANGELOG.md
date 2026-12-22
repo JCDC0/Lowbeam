@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.13.9 (2026-12-23)
+
+P3-1: Replace `buildWater` with the faceted PS1 ocean and distant coast outlines on both maps.
+
+- `src/render/sky.js`: export `SKY_HORIZON_GLSL` (`skyHorizon(vec3 d)`) with zero-length and `pow` guards, and use it in `DOME_FRAG` below `y = 0` so the dome beneath the horizon matches the far sea fog without a seam.
+- `src/world/ocean.js` (new, pure): shared constants and functions `swellDir`, `swellAt`, `depthBand`, `seaFog`, `foamDepth` and `oceanGrid` (three rings with shared vertices and `+Y` winding: 12 m cells to 336 m, 48 m cells to 1,392 m, flat outer ring to 4,000 m; 6,745 vertices, 13,248 triangles).
+- `src/world/build-ocean.js` (new): single-draw-call `ShaderMaterial` ocean using `psx.js` vertex snapping, `uDepth` (512 by 512 half-float `RGFormat` holding depth in R and `inland` in G, 20 m outside the map), 64 px periodic foam noise tiled at 11 m, faceted derivative normals with 4 steps of plus or minus 12 % from the key light, 4 by 4 Bayer dither over 1 m band edges in PS1 cells, lakes flat with foam off past 60 m inland, 6 Hz single-pixel glints inside 14 degrees of the key light azimuth from 40 to 900 m (off in rain), harbor and bridge lamp smears (1.5 m by 18 m at 35 % via a 32 m cell grid), rain dulling to 85 % and sparse 3 m 4 Hz 1-pixel ripples within 60 m, sea fog matching `skyHorizon`, and distant coast outline strips (one draw call per polygon in `[COAST, ...ISLANDS]`).
+- `src/world/build-terrain.js`: remove `buildWater` and unused `psxPhong` and `WORLD_HALF` imports; keep the wet sand band in `buildTerrain`.
+- `src/world/world.js`: build the ocean with `buildOcean`, step its clock in `stepSky`, update look/weather in `applySky` and follow the camera in 48 m steps in `update`.
+- `src/render/stage.js`: raise the camera far plane from 760 to 1,900 (keeping near at 0.25).
+- `tests/ocean.test.mjs` (new, 4 tests): swell zero mean, crest limits, shore calm and heading; depth band edges; sea fog and foam timing; grid triangle cap, unique vertices, upward winding, exact area and crack-free edges.
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.9 and 648 tests.
+- Checks: `npm run check` (clean), `node --test tests/ocean.test.mjs` (4 pass), `node --test tests/daylight.test.mjs` (11 pass), `node --test tests/kuroshio.test.mjs` (13 pass), `npm test` (648 pass, 0 fail). No browser in this session, so WebGL compile, road-paint depth flicker at 200 m, frame time and visual checks across day/dusk/night/storm are left for Claude.
+
 ## 0.13.8 (2026-12-23)
 
 P1-5 design: replace the Kuroshio Coast placeholder with the finished design built from `src/world/kuroshio/design.mjs`.

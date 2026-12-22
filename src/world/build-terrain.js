@@ -6,11 +6,11 @@
  */
 
 import * as THREE from 'three';
-import { psxLambert, psxPhong } from '../render/psx.js';
+import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { terrainTexture } from '../render/textures.js';
 import { fbm } from '../core/rng.js';
-import { WATER_LEVEL, WORLD_HALF } from './layout.js';
+import { WATER_LEVEL } from './layout.js';
 
 /** Cells per chunk side. */
 const CHUNK = 32;
@@ -101,20 +101,4 @@ export function buildTerrain(ground, grid) {
     }
   }
   return group;
-}
-
-/**
- * The water: one sheet at sea level under the whole island and past the map edge, so the sea is
- * everywhere the land drops below it and the lakes fill on their own. Cut into cells so the PSX
- * vertex snap never stretches one huge triangle across the view.
- */
-export function buildWater() {
-  const mat = psxPhong({ color: 0x07121e, specular: 0x141c2a, shininess: 120 });
-  const size = WORLD_HALF * 2 + 3000;
-  const geo = new THREE.PlaneGeometry(size, size, 60, 60);
-  geo.rotateX(-Math.PI / 2);
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(0, WATER_LEVEL + 0.02, 0);
-  mesh.name = 'water';
-  return mesh;
 }

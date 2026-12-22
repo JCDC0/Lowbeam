@@ -12,7 +12,8 @@ import { LightGrid, sampleLight } from '../render/bake.js';
 import { addBeamLight, psxUniforms } from '../render/psx.js';
 import { installPools } from '../render/pools.js';
 import { WORLD_HALF } from './layout.js';
-import { buildTerrain, buildWater } from './build-terrain.js';
+import { buildTerrain } from './build-terrain.js';
+import { buildOcean } from './build-ocean.js';
 import { buildRoads } from './build-roads.js';
 import { buildBridges } from './build-bridges.js';
 import { buildHighway } from './build-highway.js';
@@ -66,7 +67,9 @@ export class World {
     const terrain = buildTerrain(w.ground, w.grid);
     w.add(terrain);
     w.groundChunks.push(...terrain.userData.chunks);
-    w.add(buildWater());
+    w.ocean = buildOcean(w.ground, w.scatter, w.skyView, /** @type {THREE.Fog} */ (w.scene.fog));
+    w.ocean.setLook(w.look, w.weather);
+    w.add(w.ocean.group);
     await step('LAYING THE ROADS');
     const roads = buildRoads(w.ground, w.grid);
     w.add(roads);
@@ -137,6 +140,8 @@ export class World {
     this.buildMs = 0;
     /** @type {LampGlow | null} */
     this.lampGlow = null;
+    /** @type {ReturnType<typeof buildOcean> | null} */
+    this.ocean = null;
   }
 
   /** @param {THREE.Object3D} obj */
@@ -196,6 +201,7 @@ export class World {
     setSrgb(/** @type {THREE.Fog} */ (this.scene.fog).color, look.fog);
     psxUniforms.uLamp.value = look.lamp;
     psxUniforms.uWindows.value = look.windows;
+    this.ocean?.setLook(look, this.weather);
   }
 
   /**
@@ -204,6 +210,7 @@ export class World {
   stepSky(dt) {
     if (this.cycling) this.hour = advanceClock(this.hour, dt);
     this.applySky(dt);
+    this.ocean?.step(dt);
   }
 
   /**
@@ -224,6 +231,7 @@ export class World {
   update(camera, focus) {
     const p = camera.position;
     this.sky.position.copy(p);
+    this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
     for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < TREE_DRAW;
     for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < GROUND_DRAW;
