@@ -42,17 +42,25 @@ export function lotContents(lots, models) {
   for (const pad of lots) {
     const m = models[pad.lot.model];
     if (!m) continue;
-    const f = lotFrame(pad);
-    for (const c of m.colliders) {
-      const [x, z] = toWorld(f, c.x, c.z);
-      boxes.push({ x, z, hx: c.hx, hz: c.hz, yaw: f.yaw, y0: f.y + c.y0, y1: f.y + c.y1 });
-    }
-    for (const l of m.lights) {
-      const [x, z] = toWorld(f, l.x, l.z);
-      lights.push({ x, y: f.y + l.y, z, c: l.c, range: l.range, spot: l.spot || 0 });
-    }
+    addContents(lotFrame(pad), m, boxes, lights);
   }
   return { boxes, lights };
+}
+
+/**
+ * Adds the colliders and lights of a model standing at `f`, in world space.
+ * @param {{ x: number, y: number, z: number, yaw: number }} f @param {ModelData} m
+ * @param {import('./scatter.js').Box[]} boxes @param {import('./scatter.js').BakeLight[]} lights
+ */
+export function addContents(f, m, boxes, lights) {
+  for (const c of m.colliders) {
+    const [x, z] = toWorld(f, c.x, c.z);
+    boxes.push({ x, z, hx: c.hx, hz: c.hz, yaw: f.yaw, y0: f.y + c.y0, y1: f.y + c.y1 });
+  }
+  for (const l of m.lights) {
+    const [x, z] = toWorld(f, l.x, l.z);
+    lights.push({ x, y: f.y + l.y, z, c: l.c, range: l.range, spot: l.spot || 0 });
+  }
 }
 
 /**

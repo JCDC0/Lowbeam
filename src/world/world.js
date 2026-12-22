@@ -26,12 +26,13 @@ import { buildTrees } from './build-trees.js';
 import { buildGreenery } from './build-greenery.js';
 import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
+import { LandmarkView } from './build-landmarks.js';
 import { HELI_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
 import { KIND_MODELS } from '../traffic/kinds.js';
 import { loadFonts } from '../render/fonts.js';
-import { LOTS } from './layout.js';
+import { LANDMARK_MODELS, LOTS } from './layout.js';
 import { buildStations } from './gas-station.js';
 import { SkyView, setSrgb } from '../render/sky.js';
 import { CYCLE_START, HOURS, advanceClock, skyLook } from '../render/daylight.js';
@@ -57,7 +58,7 @@ export class World {
     await loadFonts();
     w.ground = new Ground();
     await step('PLACING LAMPS AND TREES');
-    const models = await loadModels([...LOTS.map((l) => l.model), ...HELI_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
+    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...HELI_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
     /** Every Blender model loaded for the world (the landmarks, the police helicopter, the spike strip). */
     w.models = models;
     w.scatter = scatterWorld(w.ground, { models });
@@ -93,6 +94,10 @@ export class World {
     w.add(town);
     w.groundChunks.push(...town.userData.chunks);
     w.add(buildLots(w.ground.lots, models));
+    if (w.scatter.landmarks.length) {
+      w.landmarks = new LandmarkView(w.scatter.landmarks, models);
+      w.add(w.landmarks.group);
+    }
     w.add(buildStations(w.scatter.stations, w.grid));
     await step('GROWING THE FOREST');
     const trees = buildTrees(w.scatter.trees);
@@ -148,6 +153,8 @@ export class World {
     this.buildMs = 0;
     /** @type {LampGlow | null} */
     this.lampGlow = null;
+    /** The map's own landmarks (a map that lists none has no view). @type {LandmarkView | null} */
+    this.landmarks = null;
     /** @type {ReturnType<typeof buildOcean> | null} */
     this.ocean = null;
   }
@@ -219,6 +226,7 @@ export class World {
     if (this.cycling) this.hour = advanceClock(this.hour, dt);
     this.applySky(dt);
     this.ocean?.step(dt);
+    this.landmarks?.step(dt);
   }
 
   /**
@@ -241,6 +249,7 @@ export class World {
     this.sky.position.copy(p);
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
+    this.landmarks?.update(p, this.look.lamp);
     for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (c.far ?? TREE_DRAW);
     for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < GROUND_DRAW;
     if (focus) {

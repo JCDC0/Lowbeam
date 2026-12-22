@@ -4,9 +4,10 @@
  * the light baker and the collision grid all read the same lists.
  */
 
-import { lotContents } from './lots.js';
+import { addContents, lotContents } from './lots.js';
+import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
-import { CITY, SEED } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED } from './layout.js';
 import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -135,14 +136,16 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
+  const landmarks = placeLandmarks(ground, LANDMARK_MODELS);
+  for (const l of landmarks) if (models[l.model]) addContents(l, models[l.model], boxes, lights);
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !fields.covers(x, z) && clearOfRoads(g, x, z, m));
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !fields.covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m));
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers: fields.covers });
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */
@@ -153,7 +156,9 @@ const WALL_SEGMENT = 6;
 /**
  * Overpasses and viaducts: for every stretch of a lifted road that is clear of the ground,
  * the wall segments along both edges and the piers under it, with colliders at the right
- * height so a car underneath never touches them.
+ * height so a car underneath never touches them. Where a slip road leaves or joins a deck, the two run
+ * side by side at one height and neither has a wall between them (`open`), until they are far enough
+ * apart for both walls to stand off both carriageways.
  *
  * Where a deck runs along a road on the ground (the Kurogane Line over Kurogane-dori) a pier would
  * stand in the traffic, so it is a portal frame instead: two `legs` on that road's sidewalks and a
@@ -161,7 +166,8 @@ const WALL_SEGMENT = 6;
  *
  * @typedef {{ x: number, z: number, top: number, bottom: number, yaw: number,
  *   legs?: { x: number, z: number, bottom: number }[], span?: number }} Pier
- * @typedef {{ road: import('./roads.js').Road, i0: number, i1: number, piers: Pier[] }} Bridge
+ * @typedef {{ road: import('./roads.js').Road, i0: number, i1: number, piers: Pier[], open: boolean[][] }} Bridge
+ *   `open` is, for the left side and then the right, whether each path step from `i0` has no wall
  * @param {Ground} ground @param {Circle[]} circles @param {Box[]} boxes
  * @returns {Bridge[]}
  */
@@ -177,7 +183,7 @@ function placeBridges(ground, circles, boxes) {
       const up = i < p.n && road.lift[i] > WALL_LIFT;
       if (up && start < 0) start = i;
       if (start >= 0 && !up) {
-        out.push({ road, i0: start, i1: i - 1, piers: [] });
+        out.push({ road, i0: start, i1: i - 1, piers: [], open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side)) });
         start = -1;
       }
     }
@@ -186,18 +192,35 @@ function placeBridges(ground, circles, boxes) {
     const { road } = b;
     const p = road.path;
     const q = { x: 0, z: 0, tx: 0, tz: 1 };
+    const a = { ...q };
+    const c = { ...q };
     for (let s = b.i0 * p.step; s < b.i1 * p.step; s += WALL_SEGMENT) {
       // The last segment stops at the deck's end instead of reaching past it into the next road.
       const half = Math.min(WALL_SEGMENT, b.i1 * p.step - s) / 2;
       const mid = s + half;
       p.sample(mid, q);
       const top = road.heightAt(mid);
-      const yaw = Math.atan2(q.tx, q.tz);
+      // On a tight bend a straight 6 m wall cuts the corner into the lane, so it is laid step by step.
+      p.sample(s, a);
+      p.sample(s + half * 2, c);
+      const bent = (Math.acos(Math.min(1, a.tx * c.tx + a.tz * c.tz)) * half) / 4 > WALL_BOW;
       for (const side of [1, -1]) {
         // A carriageway's median side is decked over to the other carriageway, with the barrier.
         if (side < 0 && road.def.median) continue;
-        const off = road.hw + 0.35;
-        boxes.push({ x: q.x + q.tz * off * side, z: q.z - q.tx * off * side, hx: 0.3, hz: half, yaw, y0: top - 0.3, y1: top + 1.0 });
+        const wall = (/** @type {number} */ at, /** @type {number} */ hz) => {
+          if (at !== mid) p.sample(at, q);
+          const off = road.hwAt(at) + WALL_OFF;
+          boxes.push({ x: q.x + q.tz * off * side, z: q.z - q.tx * off * side, hx: WALL_HALF, hz, yaw: Math.atan2(q.tx, q.tz), y0: top - 0.3, y1: top + 1.0 });
+        };
+        const steps = b.open[side > 0 ? 0 : 1];
+        const first = Math.round(s / p.step) - b.i0;
+        const count = Math.round((half * 2) / p.step);
+        if (!bent && !steps.slice(first, first + count).includes(true)) {
+          wall(mid, half);
+          continue;
+        }
+        for (let k = 0; k < count; k++) if (!steps[first + k]) wall(s + (k + 0.5) * p.step, p.step / 2);
+        p.sample(mid, q);
       }
     }
     const spots = [];
@@ -229,6 +252,30 @@ function placeBridges(ground, circles, boxes) {
     }
   }
   return out;
+}
+
+/** A deck's wall: how far its middle stands off the carriageway's edge, and half its thickness. */
+const WALL_OFF = 0.35;
+const WALL_HALF = 0.3;
+/** How far (m) a straight wall segment may bow off its curve before it is cut into steps; it stands 5 cm clear of the lane. */
+const WALL_BOW = 0.08;
+/** Two roads this close in height are one deck. */
+const SAME_DECK = 2;
+
+/**
+ * For each path step of a deck from `i0` to `i1`, whether its wall on `side` would stand in another
+ * road at the deck's own height: a slip road beside a carriageway, or the carriageway beside it.
+ * @param {Ground} ground @param {import('./roads.js').Road} road
+ * @param {number} i0 @param {number} i1 @param {number} side
+ */
+function openSteps(ground, road, i0, i1, side) {
+  const p = road.path;
+  const blocked = [];
+  for (let i = i0; i <= i1; i++) {
+    const off = (road.hwAt(i * p.step) + WALL_OFF) * side;
+    blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, WALL_HALF, road.h[i], road, SAME_DECK));
+  }
+  return blocked.slice(1).map((b, k) => b || blocked[k]);
 }
 
 /** Radius of a portal frame's legs. */

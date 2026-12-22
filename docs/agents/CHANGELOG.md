@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.14.3 (2026-12-23)
+
+The new map gets its landmarks, and its deck walls leave the lanes.
+
+- `tools/blender/kuroshio_landmarks.py`, `assets/models/kuro_*.json`: lighthouse, bridge tower, sea torii, road torii, gantry crane,
+  container stacks, squid boat. `src/world/kuroshio/landmarks.js` lists them, `src/world/landmarks.js` places them,
+  `src/world/build-landmarks.js` draws them, with lamps seen far past the fog and the lighthouse beam (8 s a turn, night only).
+- `src/world/scatter.js`, `build-bridges.js`, `highway.js`, `roads.js`: no parapet where a ramp runs beside the deck at its height,
+  walls follow a ramp's real width and its bends, and the last rail stops short of a crossing road. The old island
+  builds the same.
+- `tools/propaudit.mjs` takes `--map=kuroshio`: 228 shapes in lanes before, 0 now, and a test holds it.
+
 ## 0.14.2 (2026-12-23)
 
 Kuroshio's city and valley are filled (`tasks/P3-2-places.md`). The old island's scatter counts are unchanged.

@@ -11,6 +11,7 @@ import { slipMeta } from '../merge.js';
 import { inland } from '../island.js';
 
 export { COAST, ISLANDS } from './coast.js';
+export { LANDMARK_MODELS } from './landmarks.js';
 
 export const SEED = D.MAP.seed;
 export const WORLD_HALF = D.MAP.half;
