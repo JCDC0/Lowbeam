@@ -24,7 +24,8 @@ test("a step in the player's heading changes a unit's yaw rate by at most the gr
     player.z += player.vz * DT;
     sim.update(DT, player);
   }
-  assert.equal(a.yawRate, 0, 'unit tracks straight ahead initially');
+  const baseYawRate = a.yawRate;
+  assert.ok(Math.abs(baseYawRate) < 0.01, `unit tracks nearly straight ahead into its bumper slot (got ${baseYawRate.toFixed(4)})`);
 
   player.yaw = Math.PI / 4;
   player.vx = player.speed * Math.sin(player.yaw);
@@ -40,8 +41,8 @@ test("a step in the player's heading changes a unit's yaw rate by at most the gr
     assert.ok(Math.abs(a.yawRate) <= gripCap + 1e-4, `yaw rate ${a.yawRate.toFixed(3)} must not exceed grip cap ${gripCap.toFixed(3)}`);
 
     if (t < 0.15) {
-      assert.equal(a.yawRate, 0, `yaw rate must not change before 0.15 s (at t=${t.toFixed(3)})`);
-    } else if (Math.abs(a.yawRate) > 1e-4) {
+      assert.ok(Math.abs(a.yawRate - baseYawRate) < 0.002, `yaw rate must not react before 0.15 s (at t=${t.toFixed(3)}: ${a.yawRate.toFixed(4)} vs ${baseYawRate.toFixed(4)})`);
+    } else if (Math.abs(a.yawRate - baseYawRate) > 0.01) {
       reacted = true;
     }
   }

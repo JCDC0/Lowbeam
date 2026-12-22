@@ -99,13 +99,14 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
   let totalSpawns = 0;
   let escaped = false;
   /** @type {Record<string, number>} */
-  const modes = { station: 0, behind: 0, side: 0, oncoming: 0, other: 0 };
+  const modes = { station: 0, behind: 0, side: 0, oncoming: 0, ahead: 0, other: 0 };
   let sumFree50 = 0;
   let sumFree150 = 0;
   let sumLine150 = 0;
   let sumRecycled = 0;
   let sumLost = 0;
   let sumDestroyed = 0;
+  let sumWallDestroyed = 0;
   /** @type {number[]} */
   const simTimes = [];
   /** @type {any[]} */
@@ -162,6 +163,7 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     sumRecycled += happened.recycled || 0;
     sumLost += happened.lost || 0;
     sumDestroyed += (happened.destroyed || []).length;
+    sumWallDestroyed += happened.wallDestroyed || 0;
     dispatcher.step(DT, player, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: player.yaw, weather: WEATHER });
     for (const a of sim.agents) {
       if (!isUnit(a.kind) || beforeIds.has(a.id)) continue;
@@ -249,6 +251,7 @@ function runCase({ ground, net, colliders, policeLots, route, heat, seed }) {
     recycled: sumRecycled,
     lost: sumLost,
     destroyed: sumDestroyed,
+    wallDestroyed: sumWallDestroyed,
     simTimes,
   };
 }
@@ -262,8 +265,8 @@ const policeLots = ground.lots.filter((p) => p.lot.kind === 'police');
 const buildMs = performance.now() - tBuild;
 
 console.log(`Built world in ${(buildMs / 1000).toFixed(2)} s | ${DURATION} s per run | seeds ${SEEDS.join(',')} | dt ${(DT * 1000).toFixed(1)} ms`);
-console.log('route    speed  heat  first50   avg50   avg150  time50   scene  seen/sp  esc  simP50ms  simP99ms');
-console.log('-------  -----  ----  -------  ------  -------  ------  ------  -------  ---  --------  --------');
+console.log('route    speed  heat  first50   avg50   avg150  time50   scene  seen/sp  wall  esc  simP50ms  simP99ms');
+console.log('-------  -----  ----  -------  ------  -------  ------  ------  -------  ----  ---  --------  --------');
 
 const tRuns = performance.now();
 for (const route of ROUTES) {
@@ -283,20 +286,21 @@ for (const route of ROUTES) {
     const allTimes = runs.flatMap((r) => r.simTimes).sort((a, b) => a - b);
     const p50 = pct(allTimes, 0.5);
     const p99 = pct(allTimes, 0.99);
-    const mSum = { station: 0, behind: 0, side: 0, oncoming: 0, other: 0 };
+    const mSum = { station: 0, behind: 0, side: 0, oncoming: 0, ahead: 0, other: 0 };
     for (const r of runs) for (const k of Object.keys(mSum)) mSum[k] += r.modes[k] || 0;
     const free150 = runs.reduce((a, r) => a + r.free150, 0) / runs.length;
     const line150 = runs.reduce((a, r) => a + r.line150, 0) / runs.length;
     const rec = runs.reduce((a, r) => a + r.recycled, 0);
     const lost = runs.reduce((a, r) => a + r.lost, 0);
     const dest = runs.reduce((a, r) => a + r.destroyed, 0);
+    const wall = runs.reduce((a, r) => a + r.wallDestroyed, 0);
     console.log(
       `${route.id.padEnd(7)}  ${String(route.speed).padStart(3)}ms  ${String(heat).padStart(4)}  ${firstStr.padStart(7)}  `
       + `${avg50.toFixed(2).padStart(6)}  ${avg150.toFixed(2).padStart(7)}  ${(share50.toFixed(1) + '%').padStart(6)}  `
-      + `${avgScene.toFixed(2).padStart(6)}  ${`${seen}/${total}`.padStart(7)}  ${String(esc).padStart(3)}  `
+      + `${avgScene.toFixed(2).padStart(6)}  ${`${seen}/${total}`.padStart(7)}  ${String(wall).padStart(4)}  ${String(esc).padStart(3)}  `
       + `${p50.toFixed(3).padStart(8)}  ${p99.toFixed(3).padStart(8)}`
     );
-    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} | rec=${rec} lost=${lost} dest=${dest} | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
+    console.log(`         modes st=${mSum.station} beh=${mSum.behind} side=${mSum.side} onc=${mSum.oncoming} ahd=${mSum.ahead} | rec=${rec} lost=${lost} dest=${dest} | 150m free=${free150.toFixed(2)} lane=${line150.toFixed(2)}`);
   }
 }
 console.log(`Total bench time: ${((performance.now() - tRuns) / 1000).toFixed(2)} s`);

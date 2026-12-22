@@ -31,7 +31,37 @@ P1-2: police pressure rules, `Dispatcher` extraction, lost-call fix and `tools/c
   catch-up hysteresis, and escaping from a hideout at heat 3 while far units recycle.
 - `tests/police-director.test.mjs`: updated `assigned pool falls as units go out, destroyed units do
   not come back` to expect the opening pair of 2 units on pursuit start.
-- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.1 and 570 tests.
+- `package.json`, `package-lock.json`, `docs/agents/ARCHITECTURE.md`: version 0.13.1 and 577 tests.
+
+Round 2 (`docs/agents/tasks/P1-2-police-pressure.md`):
+- `src/police/director.js`: exports `CLOSING_NEAR` (30 m), `CLOSING_FAR` (60 m), `CLOSING_BONUS_H3`
+  (12 m/s), `CLOSING_BONUS_H4` (20 m/s), `CLOSING_CAP` (1.35) and `closingSpeed(baseTop, heat,
+  playerSpeed, behind)`, replacing the 15 % catch-up rule.
+- `src/police/dispatch.js`: `BEHIND_MIN` lowered to 80 m (requiring spots closer than 120 m to be
+  outside `VIEW_HALF`); behind joins from heat 3 start at `closingSpeed` capped at 1.35 times kind
+  top speed; `spawnClear` checks all live agents spatially (including free-chasing units) for
+  braking clearance ahead and behind so fast spawns avoid wrecks and slow cars. Adds `pickAhead`
+  (`AHEAD_MIN` 120 m, `AHEAD_MAX` 450 m) on one-way expressways where occluded or beyond fog at
+  60 to 75 % of player speed, rotating so about one join in three comes from ahead.
+- `src/traffic/sim.js`: adds `SWARM_SLOTS` (`SLOT_RANGE` 150 m: two rear bumper, two door, two
+  front for units already ahead, then rows behind at 9 m steps three abreast), `assignSlots` using
+  delayed player history (tier-first nearness with hysteresis, carriageway clamping) and staggered
+  heat-4+ door/bumper ramming (1.5 s every 4 to 6 s, never all at once). In `stepChase`: chasing
+  police follow overlapping chasing police at `POLICE_GAP` (3 m) plus `POLICE_HEADWAY` (0.25 s)
+  while civilians, wrecks, parked units and barriers keep the careful rule; beyond 20 m on the same
+  or linked road units aim along the road path (~0.8 s lookahead) plus clamped slot offset,
+  avoiding static shapes (including toll plaza islands) and slower cars/wrecks via `avoidAcross`;
+  `bendSpeed` brakes ahead of bends by radius in both `stepChase` and `curveSpeed` (when
+  `lane.road?.path` exists); `closingTop` replaces `catchupBoost`; `leader` extends scan distance
+  for pursuing units; `spawnUnitOn` honors optional `spot.cap`; `wallDestroyed` counts wall
+  self-destructions separately in `takeEvents`.
+- `tools/chasebench.mjs`: adds the `wall` column (wall self-destructions) and `ahd` join count.
+- `tests/island/police-pressure.test.mjs`, `tests/island/police-units.test.mjs`,
+  `tests/island/police-driving.test.mjs`: replaced the 15 % catch-up test with closing speed,
+  added tests for 80 m behind joins, expressway ahead joins, swarm slots/ramming, close police
+  following, road-following/bend braking, 30 m/s settling (< 1 m/s across speed after 6 s), and
+  heat 3 side-street cooldown escape; updated the two old assertions affected by the rear bumper
+  slot (`police-units.test.mjs` `< 6` to `< 8`, `police-driving.test.mjs` baseline yaw rate).
 
 ## 0.12.57 (2026-12-23)
 

@@ -33,6 +33,29 @@ export const REPORT_TIME = 6;
 const BACKUP_EVERY = 1.5;
 /** Only units within this straight-line distance count toward the pursuit roster. */
 export const ROSTER_RANGE = 450;
+/** Closing-speed catch-up window and bonuses for chasing units behind the player. */
+export const CLOSING_NEAR = 30;
+export const CLOSING_FAR = 60;
+export const CLOSING_BONUS_H3 = 12;
+export const CLOSING_BONUS_H4 = 20;
+export const CLOSING_CAP = 1.35;
+
+/**
+ * Maximum speed (m/s) for a chasing unit `behind` meters behind the player at `heat`: from heat 3,
+ * past 60 m behind it may go up to player speed plus 12 m/s (20 m/s from heat 4), capped at 1.35
+ * times `baseTop`, blending back to `baseTop` between 60 and 30 m.
+ * @param {number} baseTop
+ * @param {number} heat
+ * @param {number} playerSpeed
+ * @param {number} behind
+ */
+export function closingSpeed(baseTop, heat, playerSpeed, behind) {
+  if (heat < 3 || behind <= CLOSING_NEAR) return baseTop;
+  const extra = heat >= 4 ? CLOSING_BONUS_H4 : CLOSING_BONUS_H3;
+  const farTop = Math.min(baseTop * CLOSING_CAP, Math.max(baseTop, playerSpeed + extra));
+  const t = Math.min(1, Math.max(0, (behind - CLOSING_NEAR) / (CLOSING_FAR - CLOSING_NEAR)));
+  return baseTop + (farTop - baseTop) * t;
+}
 
 /**
  * Seconds between backup calls during a pursuit: 1.5 s at heat 1 down to 0.6 s at heat 5.
