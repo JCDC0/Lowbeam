@@ -61,6 +61,9 @@ Player-only takedown attribution with combo banners, and cargo carrier helicopte
   - `tests/island/heli-drop.test.mjs` (new, 4 tests in `tests/island-police.test.mjs`): 200 planned
     drops across the island, drop spawning/landing/chase, schedule guards and alternation, and
     `onDropRoute`.
+- `src/police/carrier.js`: the helicopter hangs over the spot with its car until the player is within the
+  lowering and 3.5 s more at their speed (160 to 420 m), so the drop is seen; before, it was over 600 m off,
+  behind the fog. After 15 s of waiting it flies off with the car. Its light is brighter.
 
 ## 0.13.4 (2026-12-23)
 

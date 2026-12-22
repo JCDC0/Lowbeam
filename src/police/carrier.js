@@ -18,6 +18,10 @@ export const CARRIER = {
   hang: 8,
   touch: 0.5,
   lowerTime: 2.5,
+  releaseLead: 3.5,
+  seenMin: 160,
+  seenMax: 420,
+  holdFor: 15,
   lead: 12,
   min: 200,
   max: 850,
@@ -80,7 +84,7 @@ const BOUNDARY_EPS = 1e-9;
  * @typedef {{ type: 'dropped', kind: any, x: number, y: number, z: number, yaw: number }
  *   | { type: 'aborted', kind: any }} CarrierEvent
  * @typedef {{
- *   player: { x: number, z: number },
+ *   player: { x: number, z: number, speed?: number },
  *   fogFar: number,
  *   skyline: SkylineLike,
  *   onRoute?: (spot: DropSpot) => boolean,
@@ -228,8 +232,18 @@ export function planDrop(ctx) {
 }
 
 /**
- * Pure flight state machine for a heavy carrier helicopter delivering a slung police car.
- * The hook sits at `(this.x, this.y, this.z)`.
+ * How near the player has to be before the car goes down, so that they see it happen: the lowering and
+ * `CARRIER.releaseLead` seconds more at their speed, within `CARRIER.seenMin` to `CARRIER.seenMax` meters.
+ * @param {number} [speed] the player's, m/s
+ */
+export function lowerRange(speed = 0) {
+  return Math.max(CARRIER.seenMin, Math.min(CARRIER.seenMax, speed * (CARRIER.lowerTime + CARRIER.releaseLead)));
+}
+
+/**
+ * Pure flight state machine for a heavy carrier helicopter delivering a slung police car. It hovers over
+ * the spot with the car hanging until the player is within `lowerRange`, so the drop is seen, and gives up
+ * after `CARRIER.holdFor` seconds. The hook sits at `(this.x, this.y, this.z)`.
  */
 export class Carrier {
   constructor() {
@@ -256,6 +270,8 @@ export class Carrier {
     this.outDirZ = 1;
     this.replanned = false;
     this.lowerTimer = 0;
+    /** Seconds it has hovered over the spot, waiting for the player to come within sight. */
+    this.holdTimer = 0;
     this.outTimer = 0;
     this.swingAngle = 0;
     this.swingVel = 0;
@@ -287,6 +303,7 @@ export class Carrier {
     this.rotorAngle = 0;
     this.rope = CARRIER.hang;
     this.state = 'inbound';
+    this.holdTimer = 0;
     this.replanned = false;
     this.lowerTimer = 0;
     this.outTimer = 0;
@@ -404,7 +421,7 @@ export class Carrier {
   /**
    * Executes one fixed-size flight integration substep. Returns true once the carrier is gone.
    * @param {number} dt
-   * @param {{ x: number, z: number }} player
+   * @param {{ x: number, z: number, speed?: number }} player
    * @param {number} fogFar
    * @param {SkylineLike | undefined} skyline
    * @param {CarrierEvent[]} events
@@ -456,11 +473,17 @@ export class Carrier {
       }
 
       if (newRem < ARRIVE_DIST && this.speed < ARRIVE_SPEED) {
-        this.state = 'lowering';
-        this.lowerTimer = 0;
         this.x = spot.x;
         this.z = spot.z;
         this.speed = 0;
+        this.holdTimer += dt;
+        if (Math.hypot(player.x - spot.x, player.z - spot.z) <= lowerRange(player.speed)) {
+          this.state = 'lowering';
+          this.lowerTimer = 0;
+        } else if (this.holdTimer >= CARRIER.holdFor) {
+          events.push({ type: 'aborted', kind: this.kind });
+          this.enterOutbound(skyline);
+        }
       }
     } else if (this.state === 'lowering' && this.spot) {
       const spot = this.spot;
