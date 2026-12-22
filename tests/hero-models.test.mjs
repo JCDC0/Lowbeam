@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { carById } from '../src/vehicles/specs.js';
 
 /** The player cars with a body made to order (C10), by car id; `?hero=<car>:<model>` draws them. */
-const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx' };
+const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx', hayate: 'hayate_rs4' };
 
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
@@ -35,7 +35,8 @@ test('every hero body has its parts, the size of its car and no wheels of its ow
     assert.ok(Math.abs(length - spec.length) < 0.12, `${name} is ${length.toFixed(2)} m long, the car ${spec.length}`);
     const width = Math.max(...paint.map((v) => v[0])) - Math.min(...paint.map((v) => v[0]));
     assert.ok(Math.abs(width - spec.width) < 0.08, `${name}'s body is ${width.toFixed(2)} m wide, the car ${spec.width}`);
-    const roof = Math.max(...paint.map((v) => v[1]));
+    // Ahead of the rear axle, so a painted wing taller than the roof is not taken for it.
+    const roof = Math.max(...paint.filter((v) => v[2] > spec.cgToFront - spec.wheelbase).map((v) => v[1]));
     assert.ok(roof > 1.15 && roof < 1.45, `${name}'s roof at ${roof.toFixed(2)} m`);
   }
 });
