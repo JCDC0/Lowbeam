@@ -14,9 +14,10 @@ import { WATER_LEVEL } from './layout.js';
 
 /**
  * @param {import('./ground.js').Ground} ground @param {LandmarkDef[]} defs
+ * @param {(x: number, z: number) => number | null} [floorAt] the top of a slab laid over the ground, if there is one
  * @returns {Landmark[]}
  */
-export function placeLandmarks(ground, defs) {
+export function placeLandmarks(ground, defs, floorAt = () => null) {
   return defs.map((d) => {
     let { x, z } = d;
     let yaw = typeof d.yaw === 'number' ? d.yaw : 0;
@@ -30,7 +31,7 @@ export function placeLandmarks(ground, defs) {
       if (d.yaw === 'road') yaw = Math.atan2(q.tx, q.tz);
       if (d.y === 'road') y = road.heightAt(s);
     }
-    if (d.y === 'ground') y = ground.at(x, z).h;
+    if (d.y === 'ground') y = floorAt(x, z) ?? ground.at(x, z).h;
     return { model: d.model, x, y, z, yaw, clear: d.clear };
   });
 }

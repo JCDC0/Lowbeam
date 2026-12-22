@@ -50,7 +50,8 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 ## Next
 
 1. Play, then tune the weapons and the heat.
-2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 65 road seam faults (`tools/seamaudit.mjs`, the test allows 70); duel roads,
+2. Finish Kuroshio: the container port stands 9 m over the water with no road to it (0.14.4);
+   the two SAKAMACHI streets at 12 %; 65 road seam faults (`tools/seamaudit.mjs`, the test allows 70); duel roads,
    stakeouts and gantry text for the new map; then the swap.
 3. Pursuit breakers, stingers for escaped and busted.
 

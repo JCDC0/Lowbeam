@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.4 (2026-12-23)
+
+- `src/world/kuroshio/harbors.js` (pure), `src/world/build-harbors.js`: the great bridge's main cables and hangers, the container
+  port's concrete apron with four floodlight masts, and at GYOKO a stone quay with bollards and a breakwater with a red
+  light. Apron and quay are closed off by solid edges; no road reaches them. The old island gives no such list.
+
 ## 0.14.3 (2026-12-23)
 
 The new map gets its landmarks, and its deck walls leave the lanes.

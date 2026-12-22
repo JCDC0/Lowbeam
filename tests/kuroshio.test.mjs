@@ -361,3 +361,23 @@ test('the bridge towers and the road torii leave the road clear', () => {
   }
   assert.equal(inside(box('kuro_torii_road'), byId('tani').hw + 1, -0.1, 6), 0, 'the torii clears 6 m');
 });
+
+test('the harbors: cables clear of the deck, the cranes on the apron, nothing growing on it', () => {
+  const w = scatterWorld(g);
+  const { harbors } = w;
+  const ohashi = byId('ohashi');
+  assert.ok(harbors.cables.length > 600 && harbors.cables.every(Number.isFinite));
+  for (let i = 0; i < harbors.cables.length; i += 3) {
+    const [x, y, z] = harbors.cables.slice(i, i + 3);
+    const h = ohashi.path.nearest(x, z);
+    assert.ok(Math.hypot(h.x - x, h.z - z) > ohashi.hw + 0.3, `a cable hangs over the road at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+    assert.ok(y > ohashi.heightAt(h.s) + 0.5, `a cable dips under the deck at ${x.toFixed(0)}, ${z.toFixed(0)}`);
+  }
+  const { apron } = harbors;
+  const on = w.landmarks.filter((l) => l.model === 'kuro_crane' || l.model === 'kuro_containers');
+  for (const l of on) assert.equal(l.y, apron.top, `${l.model} stands on the apron`);
+  for (let x = apron.x0; x <= apron.x1; x += 15) {
+    for (let z = apron.z0; z <= apron.z1; z += 10) assert.ok(g.at(x, z).h < apron.top, 'the ground stays under the apron');
+  }
+  assert.ok(!w.trees.some((t) => harbors.covers(t.x, t.z)), 'no tree stands on the apron or the quay');
+});
