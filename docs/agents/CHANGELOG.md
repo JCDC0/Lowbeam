@@ -10,6 +10,8 @@ The new map gets its landmarks, and its deck walls leave the lanes.
 - `src/world/scatter.js`, `build-bridges.js`, `highway.js`, `roads.js`: no parapet where a ramp runs beside the deck at its height,
   walls follow a ramp's real width and its bends, and the last rail stops short of a crossing road. The old island
   builds the same.
+- `src/police/heat.js`: a ram or a near miss starts a pursuit also when no unit had seen the player for 1.5 s; the bar used to
+  drain in the frame it filled.
 - `tools/propaudit.mjs` takes `--map=kuroshio`: 228 shapes in lanes before, 0 now, and a test holds it.
 
 ## 0.14.2 (2026-12-23)

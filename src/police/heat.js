@@ -101,7 +101,7 @@ export class Heat {
       this.trapHold = Math.min(1, this.trapHold + TRAP_ATTENTION);
     }
     if (e.hitPolice || e.provoke) this.attention = 1;
-    this.unseen = e.seen === false && !watched ? this.unseen + dt : 0;
+    this.unseen = e.seen === false && !watched && !e.hitPolice && !e.provoke ? this.unseen + dt : 0;
     if (!e.pursuit && this.unseen > UNSEEN_GRACE && this.attention > this.trapHold) {
       this.attention = Math.max(this.trapHold, this.attention - UNSEEN_DRAIN * dt);
     }

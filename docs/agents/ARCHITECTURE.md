@@ -198,7 +198,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 
 ## Current state (0.14.3)
 
-677 tests pass; the type check is clean. By area:
+678 tests pass; the type check is clean. By area:
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have

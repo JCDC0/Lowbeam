@@ -28,6 +28,12 @@ test('out of sight the bar does not drain below what a speed camera put on it', 
   assert.equal(h.update(DT, { trap: true, seen: false }), true, 'and a second trap starts a pursuit');
 });
 
+test('a ram starts a pursuit even when nobody has seen the player for a while', () => {
+  const h = new Heat();
+  for (let t = 0; t < 5; t += DT) h.update(DT, { seen: false });
+  assert.equal(h.update(DT, { hitPolice: true, seen: false }), true);
+});
+
 /** A unit standing at x 2.5 and a player passing it at `kmh`. */
 function pass(kmh, gap = 2.5) {
   const dir = new PoliceDirector({ rand: () => 0.3 });
