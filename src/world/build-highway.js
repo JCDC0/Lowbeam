@@ -12,7 +12,7 @@ import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, concreteTexture, makeCanvas } from '../render/textures.js';
 import { BARRIER, PLAZA_PARTS, RAIL } from './highway.js';
-import { PLAZA_ISLAND } from './layout.js';
+import { AREA_JP, PLAZA_ISLAND } from './layout.js';
 import { FONT } from '../render/fonts.js';
 import { buildGantries } from './build-gantries.js';
 
@@ -135,7 +135,7 @@ function plazaAtlas(pl) {
   const base = pl.toll.name.replace(/ TOLL$/, '');
   {
     const [x, y, w, h] = TILE.name;
-    const kanji = KANJI[base] || '';
+    const kanji = KANJI[base] || (AREA_JP[pl.toll.name] || '').replace(/料金所$/, '');
     g.fillStyle = '#3e4146';
     g.fillRect(x, y, w, h);
     g.fillStyle = '#eef0f2';
