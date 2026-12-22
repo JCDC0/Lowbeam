@@ -18,6 +18,8 @@ export const SPAWN_MIN = 120;
 /** Straight-line distances for near-player lane joins, meters. */
 export const BEHIND_MIN = 80;
 export const BEHIND_MAX = 200;
+export const BEHIND_FAST_MAX = 110;
+export const FAST_EXPRESSWAY_SPEED = 40;
 export const SIDE_MIN = 150;
 export const SIDE_MAX = 350;
 export const ONCOMING_MIN = 150;
@@ -169,6 +171,7 @@ export class Dispatcher {
   spawnClear(lane, s, speed) {
     const net = this.traffic.net;
     const q = net.sample(lane, s, this._q);
+    if (this.traffic.hitWorld && this.traffic.hitWorld(q.x, q.z, 1.1, q.y)) return false;
     for (const o of this.traffic.agents) {
       if (Math.abs((o.y ?? q.y) - q.y) > 3) continue;
       const dx = o.x - q.x;
@@ -217,6 +220,9 @@ export class Dispatcher {
       ? Math.min(75, (player.speed ?? 0) + (this.police.level >= 4 ? 20 : 12))
       : speed;
     const behindSight = { ...sight, minDist: BEHIND_MIN };
+    const fastExpressway = !!playerLane && playerLane.oneway && playerLane.cls === 'expressway'
+      && (player.speed ?? 0) > FAST_EXPRESSWAY_SPEED;
+    const behindMax = fastExpressway ? BEHIND_FAST_MAX : BEHIND_MAX;
     /** @param {{ x: number, y?: number, z: number }} q @param {number} d */
     const behindVisible = (q, d) => {
       if (!canSpawnAt(q, player, behindSight)) return false;
@@ -231,20 +237,20 @@ export class Dispatcher {
       for (let t = 0; t < 18; t++) {
         const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
         if (this.traffic.rallyRoad && lane.road.id === this.traffic.rallyRoad) continue;
-        const back = BEHIND_MIN + this.rand() * (BEHIND_MAX - BEHIND_MIN);
+        const back = BEHIND_MIN + this.rand() * (behindMax - BEHIND_MIN);
         let s = playerS - back;
         if (lane.closed) s = ((s % lane.length) + lane.length) % lane.length;
         else if (s < 0) continue;
         const q = net.sample(lane, s, this._q);
         const d = Math.hypot(q.x - player.x, q.z - player.z);
-        if (d < BEHIND_MIN || d > BEHIND_MAX) continue;
+        if (d < BEHIND_MIN || d > behindMax) continue;
         if (this.traffic.crowded(lane, s, 20)) continue;
         if (!this.spawnClear(lane, s, clearSpeed)) continue;
         if (!behindVisible(q, d)) continue;
         return { lane, s, speed, mode: 'behind' };
       }
     }
-    const ring = this.piecesInRing(player, BEHIND_MIN, BEHIND_MAX)
+    const ring = this.piecesInRing(player, BEHIND_MIN, behindMax)
       .filter(({ p }) => (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
     for (let t = 0; t < Math.min(16, ring.length); t++) {
       const { p } = ring[Math.floor(this.rand() * ring.length)];
@@ -252,7 +258,7 @@ export class Dispatcher {
       const s = Math.min(p.lane.length, p.s0 + this.rand() * 40);
       const q = net.sample(p.lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
-      if (d < BEHIND_MIN || d > BEHIND_MAX) continue;
+      if (d < BEHIND_MIN || d > behindMax) continue;
       if (q.tx * fwdX + q.tz * fwdZ < 0.2) continue;
       if (this.traffic.crowded(p.lane, s, 20)) continue;
       if (!this.spawnClear(p.lane, s, clearSpeed)) continue;
@@ -367,6 +373,7 @@ export class Dispatcher {
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < AHEAD_MIN || d > maxDist) continue;
       if (this.traffic.crowded(lane, s, 20)) continue;
+      if (!this.spawnClear(lane, s, (player.speed ?? 0) * 0.7)) continue;
       if (!canSpawnAt(q, player, sight)) continue;
       const hit = { lane, s, d, occluded: d < fogFar };
       if (hit.occluded) occluded.push(hit);
@@ -398,10 +405,13 @@ export class Dispatcher {
     const playerLane = at?.lane ?? null;
     const playerS = at?.s ?? 0;
     const expressway = !!playerLane && playerLane.oneway && playerLane.cls === 'expressway';
+    const fastExpressway = expressway && (player.speed ?? 0) > FAST_EXPRESSWAY_SPEED;
     /** @type {('behind' | 'side' | 'oncoming' | 'ahead')[]} */
     let modes;
     if (forceMode) {
       modes = [forceMode];
+    } else if (fastExpressway) {
+      modes = this.turn % 2 === 0 ? ['ahead', 'behind', 'side'] : ['behind', 'ahead', 'side'];
     } else if (expressway) {
       const slot = this.turn % 3;
       modes = slot === 0 ? ['behind', 'ahead', 'side'] : slot === 1 ? ['side', 'behind', 'ahead'] : ['ahead', 'behind', 'side'];
@@ -420,7 +430,11 @@ export class Dispatcher {
       else spot = this.pickOncoming(player, playerLane, sight);
       if (spot) {
         if (!forceMode) {
-          this.turn = expressway ? (this.turn + 1) % 3 : (SPAWN_MODES.indexOf(/** @type {'behind' | 'side' | 'oncoming'} */ (mode)) + 1) % SPAWN_MODES.length;
+          this.turn = fastExpressway
+            ? (this.turn + 1) % 2
+            : expressway
+              ? (this.turn + 1) % 3
+              : (SPAWN_MODES.indexOf(/** @type {'behind' | 'side' | 'oncoming'} */ (mode)) + 1) % SPAWN_MODES.length;
         }
         return spot;
       }

@@ -130,5 +130,39 @@ and close too slowly. The rules change as below while the targets above stay.
 Escaping must stay possible: the hideout test stays, and add one where a player at heat 3 with a
 car faster than every unit breaks the clear line through side streets and reaches cooldown. Units
 must not jitter or oscillate around their slots: add a test that a unit behind a player at a
-constant 30 m/s settles, its across speed under 1 m/s after 6 s. Add tests for each rule. Keep the
-version 0.13.1 and extend its changelog entry and the guide.
+constant 30 m/s settles, its across speed under 1 m/s after 6 s. Add tests for each rule. Keep the version 0.13.1 and extend its changelog entry and the guide.
+
+## Round 3 (Claude, 2026-12-23)
+
+Rounds 1 and 2 are committed. Why heat 5 still averages about 2 and not 4: units wreck each other
+after joining fast, and slow kinds fall away as soon as they come near.
+
+1. **Police do not wreck police.** A hit between two chasing units keeps its push and its spin but
+   takes 10 % of the usual hit points, and never makes either one `knocked` under 12 m/s closing.
+   A hit against a fresh wreck costs a unit 35 % of the usual.
+2. **Holding speed.** Within 60 m of the player a unit's top speed is at least the player's speed
+   plus 3 m/s, up to 1.25 times its kind's top speed (heat 3) or 1.35 times (heat 4 and 5), so a
+   Rhino or a cruiser that got there stays there. Beyond that cap the player still pulls away.
+3. **Arriving.** A unit closing faster than 8 m/s on its slot starts to slow so it meets the slot's
+   speed on arrival at no more than 6 m/s2, instead of braking late behind the others. Units aim
+   for the across position of their slot from 60 m out, so arrivals fan out before they reach the
+   pack.
+4. **Round wrecks.** Chasing units steer round wrecks and burnt units like round a slow car,
+   looking 3 s ahead, choosing the side nearer their slot; they brake for one only when neither
+   side has room.
+5. **Bends.** `bendSpeed` may use 10.5 m/s2 of grip for a chasing unit on a dry road (7.9 in a
+   storm), since the player's car holds 13. Print how often a unit is slower than the player because
+   of a bend.
+6. **Joining fast.** On an expressway with the player above 40 m/s, half the joins come from ahead
+   and the behind joins start at 80 to 110 m.
+7. **The slots fill.** Let two more units ride beside the outer rows: rows behind start at 9 m,
+   not 15.8 m, wherever the bumper slots are taken; a free slot nearer the player is taken by the
+   unit behind it within 1 s.
+
+Targets as before: heat 5 first contact 5 s, average 4 within 50 m, 80 % of the time; heat 3:
+10 s, 2, 60 %. The `c1-r` route at 50 m/s counts as met with an average of 2.5 at heat 5 and 1.5
+at heat 3 (that is 180 km/h on open road, and the player should gain something by speed).
+
+Tests for each rule, and keep the settling, hideout and side street tests. Version stays 0.13.1:
+extend its changelog entry and the guide. Change one thing at a time, bench after each, keep only
+what helps, and report the final table. Never weaken a rule or a test to reach a number.

@@ -190,7 +190,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 
 ## Current state (0.13.1)
 
-577 tests pass; the type check is clean. By area:
+584 tests pass; the type check is clean. By area:
 
 **World.** The island (`COAST`, `inland`), terrain falling into the sea, one water sheet. Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
@@ -378,21 +378,34 @@ going home keep their own rules. In Round 2, chasing units within 150 m hold `SW
 the player (two rear bumper, two door, two front for units already ahead, rows behind at 9 m steps
 three abreast), assigned tier-first by nearness with hysteresis, clamped laterally to the
 carriageway, with staggered heat-4+ door/bumper ramming (1.5 s every 4 to 6 s, never all at once).
+In Round 3, two outer row slots at `-9 m, +-4.1 m` ride beside taken bumpers on wide carriageways
+(`hw >= 5.0`) ahead of the 3-abreast rows starting at `-18 m` with explicit slot tiers and
+multi-pass promotion so nearer freed slots fill within 1 s.
 In `stepChase`, chasing police follow overlapping chasing police at 3 m plus 0.25 s of headway
-while civilians, wrecks, parked units and barriers keep the careful rule; beyond 20 m on the same
-or linked road, units aim along the road path (~0.8 s lookahead) plus clamped slot offset, steering
-around static shapes (toll plaza islands) and slower traffic or wrecks (`avoidAcross`), and brake
-for bends ahead by radius (`bendSpeed`, also used in `curveSpeed`). From heat 3, `closingSpeed`
-replaces the 15 % rule: past 60 m behind a unit may reach player speed plus 12 m/s at heat 3 and
-plus 20 m/s at heats 4 and 5, capped at 1.35 times its kind's top speed, blending back to normal
-between 60 and 30 m.
+directly (without IDM `1 - (v/v0)^4` inflation) and leave the legacy player-bumper IDM check to
+unslotted units, while civilians, parked units and barriers keep the careful rule; chasing-unit
+hits keep push and spin but take 10 % HP (`POLICE_HIT_SCALE`) without knocking under 12 m/s closing,
+and wreck hits cost 35 % HP (`WRECK_HIT_SCALE`). Beyond 20 m on the same or linked road, units aim
+along the road path (~0.8 s lookahead, tightened within 60 m for lateral fan-out) plus clamped slot
+offset, steering around static shapes (toll plaza islands), slower traffic, and wrecks or burnt
+units looking 3 s ahead (`WRECK_LOOK_TIME`) toward the side nearer their slot, braking for a wreck
+only when neither side has room (`wreckBypassSide`). Units closing faster than 8 m/s on their slot
+brake smoothly at up to 6 m/s2 (`ARRIVE_CLOSING`, `ARRIVE_DECEL`). `bendSpeed` uses 10.5 m/s2 dry
+grip (`CHASE_BEND_GRIP`, 7.875 m/s2 in a storm) for chasing units (yaw-rate cap stays 8 m/s2), and
+`takeEvents()` reports `bendTicks` and `bendSlow`. From heat 3, `closingSpeed` replaces the 15 %
+rule: past 60 m behind a unit may reach player speed plus 12 m/s at heat 3 and plus 20 m/s at heats
+4 and 5, capped at 1.35 times its kind's top speed, blending back between 60 and 30 m; within 60 m
+straight-line distance, `holdingSpeed` guarantees at least player speed plus 3 m/s up to 1.25x
+(heat 3) or 1.35x (heats 4 and 5).
 `Dispatcher` (`src/police/dispatch.js`) dispatches from a station when its road to the player is 350 m
 or shorter (and always for resupply batches); otherwise it joins on a lane near the player, rotating
-through behind (80 to 200 m back, spots under 120 m strictly outside `VIEW_HALF`, starting at
-closing speed from heat 3 or player speed plus 5 to 10 m/s below heat 3), side road or ramp ahead
-(150 to 350 m on, lane speed) and oncoming ahead on two-way roads (lane speed) or ahead on one-way
-expressways (120 to 450 m ahead where occluded or beyond fog, 60 to 75 % of player speed, about one
-join in three), taking no station stock and checking spatial braking clearance (`spawnClear`). No
+through behind (80 to 200 m back, or 80 to 110 m on one-way expressways above 40 m/s, spots under
+120 m strictly outside `VIEW_HALF`, starting at closing speed from heat 3 or player speed plus 5 to
+10 m/s below heat 3), side road or ramp ahead (150 to 350 m on, lane speed) and oncoming ahead on
+two-way roads (lane speed) or ahead on one-way expressways (120 to 450 m ahead where occluded or
+beyond fog, 60 to 75 % of player speed, about one join in three below 40 m/s and half above 40 m/s),
+taking no station stock and checking spatial braking and `hitWorld` clearance (`spawnClear`) for
+both `behind` and `ahead` joins. No
 unit spawns closer than 120 m ahead/side or where the player can watch it (inside `VIEW_HALF`, clear
 line, within `fogFar`). A failed bay spawn keeps the call queued and restores station stock. When on-scene
 units fall to 2 or fewer with the pool under 5 while the player is in sight, a 60 s resupply clock
