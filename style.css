@@ -1795,9 +1795,6 @@ html, body {
   color: var(--ink);
   white-space: nowrap;
 }
-#weapons-hud .wh-tile[data-weapon='shockwave'] .wh-name {
-  transform: scaleX(0.76);
-}
 #weapons-hud .wh-cost {
   position: absolute;
   right: 11px;
@@ -2066,3 +2063,16 @@ html, body {
     font-size: 20px;
   }
 }
+/*
+ * The board over the weapon bar: two lines, so it stays clear of the player's car. The three counts stand
+ * beside the meter, each before its icon.
+ */
+#pursuit-hud .ph-panel { grid-template-columns: 1fr auto; column-gap: 16px; row-gap: 5px; padding: 5px 12px 7px; }
+#pursuit-hud .ph-head, #pursuit-hud .ph-result { grid-column: 1 / -1; }
+#pursuit-hud .ph-meter { grid-column: 1; grid-row: 2; }
+#pursuit-hud .ph-stats { grid-column: 2; grid-row: 2; margin: 0; gap: 12px; }
+#pursuit-hud .ph-stats .ph-stat { flex-direction: row; gap: 4px; }
+#pursuit-hud .ph-stats .ph-stat em { font-size: 14px; }
+#pursuit-hud .ph-ico { height: 15px; }
+#pursuit-hud .ph-ico svg { width: 24px; height: 15px; }
+#pursuit-hud .ph-bounty b { font-size: 16px; }

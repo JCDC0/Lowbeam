@@ -48,7 +48,7 @@ import {
 
 const WEAPON_LABELS = {
   emp: 'EMP',
-  shockwave: 'SHOCKWAVE',
+  shockwave: 'SHOCK',
   mine: 'MINE',
 };
 

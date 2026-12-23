@@ -325,7 +325,7 @@ export function pursuitHud(parent) {
     }
     el.style.display = 'block';
     detectEl.style.display = 'none';
-    panel.style.display = 'block';
+    panel.style.display = 'grid';
     topEl.style.display = layout.isTerminal ? 'none' : 'block';
     panel.dataset.state = layout.state;
 
