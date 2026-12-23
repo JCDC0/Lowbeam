@@ -73,7 +73,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   the task. When `main` has moved, prepare the branch against `main` and run the checks again before it
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
-  `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
+  `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,upgrades,surfaces,
   physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,damage-samples,env,songs,
   soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners,debris,break-up}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
@@ -234,9 +234,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.26.3)
+## Current state (0.27.0)
 
-854 tests pass; the type check is clean. By area:
+864 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -244,6 +244,9 @@ under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns 
 crushes and takes one to three wheels off a car that is destroyed, hit at over 25 m/s or lies on its side or roof; `TrafficSim.takeBreakUps` hands them to `Drive.stepWreckage`, which throws the parts (`traffic/debris.js`, `debris-view.js`), spills oil and lights the fireball. The crushed look is a
 vertex shader (`CRUSH` in `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
+
+**Upgrades (0.27.0, `tasks/P14-1-garage-upgrades.md`).** `vehicles/upgrades.js`: five parts a car (`UPGRADES`), three levels, saved as `upgrades`. `tuned(spec, levels)` makes the spec the drive starts with; its `tune` (`wear`, `armor`, `bottle`, `charge`) is also on the vehicle state for `damage.js` and
+`nitrous.js`, and `Drive` scales the skill charge by it. Compare cars by `id`, not by `spec`. Racers and police keep the plain specs. The garage's TUNING page buys them (`Garage.tryBuy`).
 
 **Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 32 hiding spots (`hide_*`, eight models), 9 hideouts and 10 garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
 divides its cooldown by (`Pursuit.hide`): 4 in a bay, 2.5 under a deck or in a hideout's yard, times 1.6 with the engine off, and 1 in a bay the police saw the player drive into. The evade bar gets up to 3 of it. The cooldown is 14 s and 3 more a heat in the open. G (`Drive.stepKey`) stops the engine: no lights, no sound, the coolant falls three times faster, and a

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.27.0 (2026-12-24)
+
+- Upgrades in the garage (`tasks/P14-1-garage-upgrades.md`, built by Gemini Helium): the card has a TUNING page (T, or Y on a gamepad) with five parts a car, three levels each: ENGINE, TIRES, ARMOR, NITROUS and SKILLS, 10,000 to 90,000 yen a level, kept for every car (`src/vehicles/upgrades.js`).
+- The cars on the title screen and in the garage stood there with crushed roofs since 0.25.0: a dent that nobody had set yet began at 1.
+
 ## 0.26.3 (2026-12-24)
 
 Less memory, less garbage: the rare long frame (243 ms once in a drive) is the browser clearing up.

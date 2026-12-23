@@ -586,7 +586,8 @@ export class CarModel {
     this.def = BODIES[spec.id];
     this.paintIndex = paintIndex;
     /** How far the body is pushed in (damage.js), its half sizes, and 1 once it has burnt out. */
-    this.crush = { uDent: { value: new THREE.Vector4() }, uHalf: { value: new THREE.Vector3(spec.width / 2, 1.3, spec.length / 2) }, uBurnt: { value: 0 } };
+    // A new Vector4 has w 1, which is a roof all the way in.
+    this.crush = { uDent: { value: new THREE.Vector4(0, 0, 0, 0) }, uHalf: { value: new THREE.Vector3(spec.width / 2, 1.3, spec.length / 2) }, uBurnt: { value: 0 } };
     this.mats = makeMaterials(spec, spec.paints[paintIndex], this.def, light, this.crush);
 
     this.group = new THREE.Group();

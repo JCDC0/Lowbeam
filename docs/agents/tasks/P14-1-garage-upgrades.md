@@ -1,4 +1,4 @@
-# P14-1: Upgrades in the garage (0.28.0, Helium lane)
+# P14-1: Upgrades in the garage (0.27.0, Helium lane)
 
 Money buys repairs, fuel and fines today and nothing else. The garage gets a TUNING page: five parts a car, three levels each, bought with yen and kept. Read `docs/agents/ARCHITECTURE.md` first. The design is settled: build it, do not redesign it.
 

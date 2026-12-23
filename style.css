@@ -260,7 +260,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #garage .bars { margin: 0 0 16px; }
 #garage .bar {
   display: grid;
-  grid-template-columns: 128px 1fr;
+  grid-template-columns: 142px 1fr;
   align-items: center;
   margin: 7px 0;
 }

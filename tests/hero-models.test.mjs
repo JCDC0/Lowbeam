@@ -70,3 +70,8 @@ test('a hero body\'s wheel arches stand over the spec\'s axles', () => {
     }
   }
 });
+
+test('a new car starts with no dent: the garage and the title show it before any drive sets one', () => {
+  const src = readFileSync(new URL('../src/vehicles/models.js', import.meta.url), 'utf8');
+  assert.match(src, /uDent: \{ value: new THREE\.Vector4\(0, 0, 0, 0\) \}/);
+});
