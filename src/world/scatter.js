@@ -79,6 +79,19 @@ export function padYaw(pad) {
 }
 
 /**
+ * Position and travel direction of a lay-by's P sign post (at its far end, back from the road).
+ * Shared by `scatterWorld` (circle collider) and `build-laybys.js` (mesh).
+ * @param {Pad} pad
+ */
+export function laybyPostPos(pad) {
+  const p = pad.road.path.sample(pad.s);
+  const side = pad.vx * p.tz - pad.vz * p.tx >= 0 ? 1 : -1;
+  const dir = pad.road.def.oneway ? 1 : side;
+  const pt = padPoint(pad, dir * (pad.hw - 0.8), pad.hd - 0.6);
+  return { x: pt.x, y: pad.h, z: pt.z, dir };
+}
+
+/**
  * Furniture of one gas station in pad-local coordinates (u along the road, v away).
  * @param {Pad} pad
  */
@@ -135,6 +148,11 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const lamps = placeLamps(ground, lights, circles);
   const guides = placeGuideSigns(ground, circles);
   const poles = placePoles(ground, circles);
+  for (const pad of ground.aprons || []) {
+    if (!pad.layby) continue;
+    const post = laybyPostPos(pad);
+    circles.push({ x: post.x, z: post.z, r: 0.08, y0: post.y - 0.3, y1: post.y + 2.8 });
+  }
   const vending = placeVending(ground, circles, boxes, lights);
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
@@ -161,6 +179,11 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
   const breakers = placeBreakers(ground);
+  for (const b of breakers) {
+    const [fx, fz] = [Math.sin(b.yaw), Math.cos(b.yaw)];
+    lights.push({ x: b.x + fx * 1.5, y: b.y + 1.6, z: b.z + fz * 1.5, c: [1.5, 0.75, 0.14], range: 10, spot: 0 });
+    if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
+  }
   for (const b of fenceBoxes) boxes.push(b);
   return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, fences, breakers, lights, circles, boxes };
 }

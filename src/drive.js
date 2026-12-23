@@ -10,6 +10,7 @@ import { jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { CameraRig, VIEW_NAMES } from './render/cameras.js';
+import { setPoolLight } from './render/pools.js';
 import { Minimap } from './ui/minimap.js';
 import { store } from './core/store.js';
 import { KEYS, keyLabel } from './core/input.js';
@@ -38,6 +39,7 @@ import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { PoliceDirector, SIGHT_RANGE, takedownBanner } from './police/director.js';
+import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
 import { Dispatcher, createDropPlanner, onDropRoute } from './police/dispatch.js';
 import { planRoadblock } from './police/roadblock.js';
@@ -135,6 +137,11 @@ export class Drive {
     this.breakers = new Breakers(world.scatter.breakers || []);
     this.breakerProvoke = false;
     this.suppressTakedownBanner = false;
+    this.suppressStartBanner = false;
+    this.undercover = new Undercover(laybySpots(world.ground));
+    /** @type {Map<string, import('./traffic/sim.js').Agent>} */
+    this.undercoverAgents = new Map();
+    this.undercoverProvoke = false;
     this.minimap = new Minimap(hud.mapSlot, world.ground, undefined, undefined, undefined, () => this.breakers.list);
     this.rig = new CameraRig(stage.camera, store.get('cameraView', 'chase'));
     /** @type {Car | null} */
@@ -317,7 +324,7 @@ export class Drive {
   pursuitView() {
     const view = this.policeOrders ? this.policeOrders.view : null;
     if (!view) return null;
-    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && a.pursuit);
+    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && a.pursuit && !a.undercover);
     const byKind = {
       police: 0,
       'police-fast': 0,
@@ -357,12 +364,89 @@ export class Drive {
     const searching = this.police.active && pursuit?.pstate === 'cooldown';
     const units = this.traffic.units();
     for (const u of units) {
+      if (u.undercover) continue;
       const m = { kind: 'police', x: u.x, z: u.z, yaw: u.yaw, active: !!u.pursuit, sees: !!this.detect?.watchers.includes(u.id) };
       if (searching) m.cone = { r: 60, half: 0.61 };
       out.push(m);
     }
     if (out.length && searching && pursuit) out[0].last = { x: pursuit.last.x, z: pursuit.last.z, r: pursuit.last.r };
     return out;
+  }
+
+  /**
+   * Steps the undercover lay-by controller, spawns or removes waiting units, and launches
+   * triggered or rammed cars. Returns any banner to display after `stepPolice` runs.
+   * @param {number} dt @param {any} s
+   * @returns {{ text: string, sub: string, tone: import('./ui/menus.js').BannerTone } | null}
+   */
+  stepUndercover(dt, s) {
+    /** @type {string[]} */
+    const rammed = [];
+    for (const [id, agent] of this.undercoverAgents) {
+      if (!this.traffic.agents.includes(agent)) {
+        this.undercoverAgents.delete(id);
+        continue;
+      }
+      if (agent.undercover && agent.mode !== 'parked') rammed.push(id);
+    }
+    const road = this.world.ground.at(s.x, s.z, s.y).road;
+    const orders = this.undercover.step(dt, {
+      player: s,
+      limit: road?.def.limit ?? 100,
+      duel: !!this.duel,
+      pursuit: this.police.active,
+      clear: (spot, p) => Math.abs((p.y ?? spot.y) - spot.y) < 6 && clearLine(spot, { x: p.x, y: p.y ?? spot.y, z: p.z }, this.solid),
+      rammed,
+    });
+    /** @type {{ text: string, sub: string, tone: import('./ui/menus.js').BannerTone } | null} */
+    let banner = null;
+    for (const o of orders) {
+      if (o.type === 'spawn') {
+        const sp = o.spot;
+        const r = this.world.ground.roads.byId.get(sp.road);
+        const dir = r?.def.oneway ? 1 : sp.side;
+        const lane = this.trafficNet.lane(sp.road, dir, 0);
+        if (!lane) continue;
+        const agent = this.traffic.spawnUndercover(UNDERCOVER_KIND, sp, lane, this.trafficNet.laneS(lane, sp.s));
+        this.undercoverAgents.set(sp.id, agent);
+      } else if (o.type === 'despawn') {
+        const agent = this.undercoverAgents.get(o.spot.id);
+        if (agent?.undercover) {
+          const idx = this.traffic.agents.indexOf(agent);
+          if (idx >= 0) this.traffic.agents.splice(idx, 1);
+        }
+        this.undercoverAgents.delete(o.spot.id);
+      } else if (o.type === 'launch') {
+        const agent = this.undercoverAgents.get(o.spot.id);
+        this.undercoverAgents.delete(o.spot.id);
+        if (agent) this.traffic.launchUndercover(agent, !!o.rammed);
+        if (o.pursuit) {
+          this.police.unitSpawned();
+          this.police.pursuit?.involve();
+        } else if (o.startPursuit) {
+          this.undercoverProvoke = true;
+          if (o.banner) {
+            this.suppressStartBanner = true;
+            banner = o.banner;
+          }
+        }
+      }
+    }
+    return banner;
+  }
+
+  /** Removes parked undercover cars and chooses fresh lay-by spots. */
+  resetUndercover() {
+    for (const a of this.undercoverAgents.values()) {
+      if (a.undercover) {
+        const idx = this.traffic.agents.indexOf(a);
+        if (idx >= 0) this.traffic.agents.splice(idx, 1);
+      }
+    }
+    this.undercoverAgents.clear();
+    this.undercoverProvoke = false;
+    this.suppressStartBanner = false;
+    this.undercover.reset();
   }
 
   /**
@@ -381,7 +465,7 @@ export class Drive {
     const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
     /** Angle of (x, z) from the view direction. @param {number} x @param {number} z */
     const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
-    const units = this.traffic.units().filter((a) => a.mode !== 'wreck').map((a) => {
+    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < sightRange && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
       return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
@@ -404,7 +488,7 @@ export class Drive {
       heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
       duel: !!this.duel,
-      hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0),
+      hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.inHidingSpot(s),
@@ -423,6 +507,7 @@ export class Drive {
     });
     this.tollKmh = null;
     this.breakerProvoke = false;
+    this.undercoverProvoke = false;
     this.policeOrders = orders;
 
     for (let i = 0; i < happened.selfWrecks.length; i++) this.police.unitRecycled();
@@ -492,11 +577,13 @@ export class Drive {
     s.tireTop = orders.tires.top;
     let lost = 0;
     for (const e of orders.events) {
+      if (e.type === 'escaped' || e.type === 'busted') audio.stinger(e.type === 'escaped');
       if (e.type === 'escaped') this.bank.escape(e.bounty);
       else if (e.type === 'busted') lost = this.bank.take();
       this.policeEvent(e, lost);
     }
     this.suppressTakedownBanner = false;
+    this.suppressStartBanner = false;
     // The units that have seen the player and the detection bar, for the marks and the HUD.
     this.detect = orders.detect;
     this.trafficView.watchers = new Set(this.police.active ? [] : orders.detect.watchers);
@@ -551,6 +638,7 @@ export class Drive {
    * @param {number} [lost] the yen at risk a bust just took
    */
   policeEvent(e, lost = 0) {
+    if (e.type === 'start' && this.suppressStartBanner) return;
     if (e.type === 'destroyed') {
       const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
       this.takedownState = td.state;
@@ -581,7 +669,9 @@ export class Drive {
 
   /** Handles trigger rewards, patrol provocation, sound and landing banners for pursuit breakers. @param {import('./world/breakers.js').BreakerEvent} ev @param {any} s */
   breakerEvent(ev, s) {
+    if (ev.type === 'reset' && ev.breaker.light) setPoolLight(ev.breaker.light, true);
     if (ev.type === 'trigger') {
+      if (ev.breaker.light) setPoolLight(ev.breaker.light, false);
       jolt(s, -Math.sin(s.yaw) * TRIGGER_JOLT, -Math.cos(s.yaw) * TRIGGER_JOLT);
       this.bump(TRIGGER_JOLT);
       audio.breakerHit(ev.breaker.kind);
@@ -631,6 +721,7 @@ export class Drive {
       s.vx = s.vz = 0;
       if (st) this.placeOnRoadNear(st.cx, st.cz, s.yaw);
       this.resetWeapons();
+      this.resetUndercover();
       this.afterReport = `TOWED TO ${st ? st.lot.name : 'THE POLICE'}`;
     }
   }
@@ -1007,6 +1098,7 @@ export class Drive {
     this.carrierView.update(this.carrier, 0);
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
     this.resetWeapons();
+    this.resetUndercover();
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;
@@ -1255,6 +1347,7 @@ export class Drive {
     this.money = Math.max(0, this.money - fee);
     repairEngine(s);
     this.police.mendTires();
+    this.resetUndercover();
     store.set('money', this.money);
     this.toPump(best);
     this.toast(`TOWED TO ${best.pad.name}`, 3);
@@ -1562,7 +1655,9 @@ export class Drive {
       playerHandled: true,
     });
     for (const ev of breakerEvents) this.breakerEvent(ev, s);
+    const undercoverBanner = this.stepUndercover(dt, s);
     this.stepPolice(dt, s);
+    if (undercoverBanner) this.banner(undercoverBanner.text, { sub: undercoverBanner.sub, tone: undercoverBanner.tone });
     if (this.lastEvents && this.policeOrders?.report?.result !== 'busted') {
       const earn = this.nitrousEarn.step(dt, {
         ...earnScene({
@@ -1631,8 +1726,8 @@ export class Drive {
     const underRoof = this.world.rain?.cover ? this.world.rain.cover.at(camPos.x, camPos.z) > camPos.y : false;
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
-      mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents,
-      sirens: sirenVoices(this.traffic.units(), s, this.time), rotor: this.rotorSound(dt, s), pursuit: this.police.active,
+      mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
+      sirens: sirenVoices(this.traffic.units().filter((u) => !u.undercover), s, this.time), rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,
       weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
     });

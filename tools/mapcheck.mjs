@@ -104,11 +104,12 @@ for (const r of net.roads) {
 if (!kuroshio) {
   for (const [aId, sA, bId, sB] of [
     ['r18', 0, 'k-ns9', 0],
-    ['west', net.byId.get('west').path.length, 'k-ew3', 0],
-    ['east', 0, 'k-ew3', net.byId.get('k-ew3').path.length],
-    ['harbor', 0, 'k-ns9', net.byId.get('k-ns9').path.length],
+    ['west', net.byId.get('west')?.path.length, 'k-ew3', 0],
+    ['east', 0, 'k-ew3', net.byId.get('k-ew3')?.path.length],
+    ['harbor', 0, 'k-ns9', net.byId.get('k-ns9')?.path.length],
   ]) {
     const a = net.byId.get(aId), b = net.byId.get(bId);
+    if (!a || !b) continue;
     const lip = Math.abs(a.heightAt(sA) - b.heightAt(sB));
     maxLip = Math.max(maxLip, lip);
   }

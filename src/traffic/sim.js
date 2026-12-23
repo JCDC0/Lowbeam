@@ -41,7 +41,7 @@ import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean,
+ *   barrier?: boolean, flattened?: boolean, undercover?: boolean, pullout?: { yaw: number, dist: number } | null,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
@@ -188,6 +188,10 @@ const EDGE_MARGIN = 0.6;
 /** Distances ahead probed along a road path for static obstacle avoidance, meters. */
 const AVOID_PROBES = [4, 12, 22, 34, 48, 64];
 const TOLL_PROBES = [6, 16, 28, 42, 58, 76, 96];
+/** Straight run along a lay-by before merging onto the lane, lookahead and cap, meters. */
+const PULLOUT_STRAIGHT = 8;
+const PULLOUT_LOOK = 18;
+const PULLOUT_MAX = 45;
 /** Range within which chasing units hold swarm slots around the player, meters. */
 export const SLOT_RANGE = 150;
 /** Hysteresis distances (m) before switching to a free slot or swapping two assigned slots. */
@@ -778,6 +782,36 @@ export class TrafficSim {
   }
 
   /**
+   * Parks an undercover car dark in a lay-by, reusing `spawnParked`.
+   * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number }} spot @param {Lane} lane @param {number} s
+   * @returns {Agent}
+   */
+  spawnUndercover(kindId, spot, lane, s) {
+    const a = this.spawnParked(kindId, spot, lane, s);
+    a.undercover = true;
+    a.brake = 0;
+    a.stallTime = 1;
+    return a;
+  }
+
+  /**
+   * Brings a parked undercover unit into the pursuit: clears its dark state and starts a straight
+   * pull-out along the lay-by before normal `stepChase`.
+   * @param {Agent} a @param {boolean} [rammed]
+   */
+  launchUndercover(a, rammed = false) {
+    const yaw = a.yaw;
+    a.undercover = false;
+    a.stallTime = 0;
+    if (!a.destroyed) a.pursuit = 'chase';
+    if (!rammed && a.mode === 'parked') {
+      a.mode = 'drive';
+      a.free = true;
+      a.pullout = { yaw, dist: 0 };
+    }
+  }
+
+  /**
    * Sets every unit to chase, search or patrol. Parked units stay parked unless `unpark`. With
    * `keep`, units past that many go home (`leave`). With `recruit` false, units that were not in
    * the chase stay on patrol: the resupply holds one car on the player and pulls no patrol in.
@@ -788,6 +822,7 @@ export class TrafficSim {
     for (const a of this.agents) {
       if (!isUnit(a.kind) || a.mode === 'wreck') continue;
       if (a.mode === 'parked') {
+        if (a.undercover) continue;
         if (!unpark && mode) continue;
         a.mode = 'drive';
         a.free = true;
@@ -799,11 +834,13 @@ export class TrafficSim {
         if (mode && !a.pursuit) continue;
         a.leave = true;
         a.pursuit = false;
+        a.pullout = null;
         continue;
       }
       // A pursuit of the player comes first: any racer chase is dropped.
       if (mode && a.quarry) this.endTail(a);
       a.pursuit = mode;
+      if (!mode) a.pullout = null;
       if (!mode && a.free) this.rejoin(a);
     }
   }
@@ -984,7 +1021,7 @@ export class TrafficSim {
       const jammed = (a.still || 0) > JAM.after && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
-      const answering = a.deploying || a.home || recyclable;
+      const answering = a.deploying || a.home || recyclable || !!a.undercover;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
@@ -1022,6 +1059,7 @@ export class TrafficSim {
   sortLanes() {
     this.byLane.clear();
     for (const a of this.agents) {
+      if (a.undercover) continue;
       if (a.mode === 'wreck') {
         const at = this.net.locate(a.x, a.z, a.yaw, a.y + 0.5, 6);
         if (at) {
@@ -2258,6 +2296,10 @@ export class TrafficSim {
    */
   stepPursuit(a, dt, player, goals) {
     const search = a.pursuit === 'search';
+    if (!search && a.pullout) {
+      this.stepPullout(a, dt, player);
+      return;
+    }
     const d = Math.hypot(player.x - a.x, player.z - a.z);
     const level = player.y === undefined || Math.abs(a.y - player.y) < 3;
     if (a.dropped && d < CHASE_RANGE) a.dropped = false;
@@ -2443,13 +2485,71 @@ export class TrafficSim {
     this.stepDrive(a, dt, player);
   }
 
-  /** A roadblock unit: parked, lights on, waiting. @param {Agent} a */
+  /**
+   * Drives a launched undercover unit straight along its lay-by first, then smoothly merges onto
+   * its lane before handing over to `stepChase`, clearing the P sign and fence taper.
+   * @param {Agent} a @param {number} dt @param {{ x: number, z: number, speed: number }} player
+   */
+  stepPullout(a, dt, player) {
+    const p = /** @type {NonNullable<Agent['pullout']>} */ (a.pullout);
+    const topSpeed = this.closingTop(a, player);
+    const wet = clamp(this.weather || 0, 0, 1);
+    const latGrip = 8 * (1 - 0.25 * wet);
+    const road = a.lane.road;
+    const hit = road.path.nearest(a.x, a.z);
+    const offRoad = Math.hypot(a.x - hit.x, a.z - hit.z);
+    const hw = road.hwAt(hit.s);
+    const ls = this.net.laneS(a.lane, hit.s);
+    let aimYaw = p.yaw;
+    if (p.dist >= PULLOUT_STRAIGHT) {
+      let targetLane = a.lane;
+      let targetS = ls + PULLOUT_LOOK;
+      if (!targetLane.closed && targetS > targetLane.length) {
+        if (targetLane.ends.length) {
+          const over = targetS - targetLane.length;
+          const end = targetLane.ends[0];
+          targetLane = end.lane;
+          targetS = Math.min(targetLane.length, end.toS + over);
+        } else {
+          targetS = targetLane.length;
+        }
+      }
+      const q = this.net.sample(targetLane, targetS, this._q);
+      aimYaw = Math.atan2(q.x - a.x, q.z - a.z);
+    }
+    const diff = wrapAngle(aimYaw - a.yaw);
+    const maxTurn = (latGrip / Math.max(1, a.speed)) * dt;
+    const turn = clamp(diff, -maxTurn, maxTurn);
+    a.yawRate = dt > 0 ? turn / dt : 0;
+    a.yaw += turn;
+    let v0 = topSpeed;
+    const bendGrip = CHASE_BEND_GRIP * (1 - 0.25 * wet);
+    const vBend = this.bendSpeed(road, hit.s, a.lane.dir, a.speed, bendGrip);
+    v0 = Math.min(v0, vBend);
+    const acc = idm(a.speed, v0, a.kind.accel * 1.6, Infinity, 0, true);
+    a.brake = acc < -1.2 ? 1 : 0;
+    a.speed = Math.max(0, a.speed + clamp(acc, -11, a.kind.accel * 1.6) * dt);
+    a.vx = Math.sin(a.yaw) * a.speed;
+    a.vz = Math.cos(a.yaw) * a.speed;
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    p.dist += a.speed * dt;
+    if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+    a.s = clamp(ls, 0, a.lane.length);
+    if (p.dist >= PULLOUT_STRAIGHT && (offRoad <= Math.max(0, hw - 0.5) || p.dist > PULLOUT_MAX)) {
+      a.pullout = null;
+      a.routeLane = null;
+    }
+  }
+
+  /** A roadblock unit: parked, lights on (dark if undercover), waiting. @param {Agent} a */
   stepParked(a) {
     a.speed = 0;
     a.vx = 0;
     a.vz = 0;
     a.yawRate = 0;
-    a.brake = 1;
+    a.brake = a.undercover ? 0 : 1;
+    if (a.undercover) a.stallTime = 1;
   }
 
   /**
@@ -3131,6 +3231,7 @@ export class TrafficSim {
     if (a.mode === 'parked' && hit <= 6) return;
     a.curve = null;
     a.changeFromLane = null;
+    a.pullout = null;
     if (a.barrier) {
       a.mode = 'knocked';
       a.knockAge = 0;
@@ -3221,6 +3322,7 @@ export class TrafficSim {
     a.free = false;
     a.curve = null;
     a.changeFromLane = null;
+    a.pullout = null;
     a.ex = a.ez = 0;
     a.changeDuration = 0;
     // It goes up as it blows.

@@ -59,7 +59,8 @@ export const BREAKER_BOUNTY = 4000;
 const APRON_BY_ID = new Map((/** @type {any[]} */ (/** @type {any} */ (layout).APRONS || [])).map((a) => [a.id, a]));
 
 /** @typedef {keyof typeof BREAKER_KINDS} BreakerKind */
-/** @typedef {{ id: string, kind: BreakerKind, road: string, s: number, side: 1 | -1, x: number, y: number, z: number, yaw: number, reach: number, t: number | null }} Breaker */
+/** @typedef {{ id: string, kind: BreakerKind, road: string, s: number, side: 1 | -1, x: number, y: number, z: number, yaw: number, reach: number, t: number | null,
+ *   light?: import('./scatter.js').BakeLight }} Breaker `light` is a neon tower's glow on the road, out while it is down */
 /** @typedef {{ inPursuit: boolean, seenByPatrol: boolean, landed: boolean, hitAgents: Set<any>, brakedCivils: Set<any> }} FallState */
 /**
  * @typedef {{
