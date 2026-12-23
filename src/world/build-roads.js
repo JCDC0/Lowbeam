@@ -15,7 +15,8 @@ import * as THREE from 'three';
 import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
-import { asphaltTexture, concreteTexture, drawAsphaltBase, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { makeRng } from '../core/rng.js';
 import { SKIRT, SINK } from './roads.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
@@ -29,32 +30,50 @@ const CURB = 0.16;
 const MERGE_CELL = 256;
 
 function goreTexture() {
-  const c = makeCanvas(256, 256);
+  const W = 512;
+  const H = 768;
+  const c = makeCanvas(W, H);
   const g = c.getContext('2d');
-  drawAsphaltBase(g, 256, 256, 23, { patches: true, cracks: false, wrapX: false, wrapY: true });
-  g.strokeStyle = '#f0eee6';
-  g.lineWidth = 16;
-  g.beginPath();
-  for (let y = -128; y < 384; y += 64) {
-    g.moveTo(16, y);
-    g.lineTo(128, y + 64);
-    g.lineTo(240, y);
+  drawAsphaltBase(g, W, H, 23, { patches: true, cracks: false, wrapX: false, wrapY: true });
+  const pc = makeCanvas(W, H);
+  const pg = pc.getContext('2d');
+  pg.strokeStyle = '#c9c4b2';
+  pg.lineWidth = 32;
+  pg.beginPath();
+  for (let y = -256; y < 1024; y += 128) {
+    pg.moveTo(32, y);
+    pg.lineTo(256, y + 128);
+    pg.lineTo(480, y);
   }
-  g.stroke();
-  g.fillStyle = '#f0eee6';
-  g.fillRect(0, 0, 16, 256);
-  g.fillRect(240, 0, 16, 256);
-  return canvasTexture(c, { repeat: true, mips: true });
+  pg.stroke();
+  pg.fillStyle = '#c9c4b2';
+  pg.fillRect(0, 0, 32, H);
+  pg.fillRect(480, 0, 32, H);
+  const mask = makeCanvas(W, H);
+  const mg = mask.getContext('2d');
+  const img = mg.createImageData(W, H);
+  const rng = makeRng(24);
+  for (let i = 0; i < img.data.length; i += 4) {
+    if (rng.next() < 0.24) img.data[i + 3] = 255;
+  }
+  mg.putImageData(img, 0, 0);
+  pg.globalCompositeOperation = 'destination-out';
+  pg.drawImage(mask, 0, 0);
+  pg.globalCompositeOperation = 'source-over';
+  g.drawImage(pc, 0, 0);
+  drawDustEdges(g, W, H, 25);
+  return canvasTexture(c, { repeat: true, smooth: true });
 }
 
 /** The thick dashed line between a carriageway and the lane a slip road adds beside it. */
 function laneAddTexture() {
-  const c = makeCanvas(128, 256);
+  const W = 256;
+  const H = 512;
+  const c = makeCanvas(W, H);
   const g = c.getContext('2d');
-  drawAsphaltBase(g, 128, 256, 29, { patches: false, cracks: false, wrapX: false, wrapY: true });
-  g.fillStyle = '#e8e4d8';
-  g.fillRect(48, 0, 32, 128);
-  return canvasTexture(c, { repeat: true, mips: true });
+  drawAsphaltBase(g, W, H, 29, { patches: false, cracks: false, wrapX: false, wrapY: true });
+  drawWornPaint(g, 96, 0, 64, 256, 30);
+  return canvasTexture(c, { repeat: true, smooth: true });
 }
 
 /**
@@ -470,13 +489,36 @@ function buildMarkings(markings) {
 let _markingMats = null;
 function markingMats() {
   if (!_markingMats) {
-    const c = makeCanvas(16, 4);
-    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-    g.fillStyle = '#e4e2da';
-    g.fillRect(0, 0, 8, 4);
+    const rng = makeRng(83);
+    const zc = makeCanvas(64, 16);
+    const zg = /** @type {CanvasRenderingContext2D} */ (zc.getContext('2d'));
+    const zImg = zg.createImageData(64, 16);
+    for (let y = 0; y < 16; y++) {
+      const edge = 32 + (y % 2 === 0 ? rng.int(-1, 1) : 0);
+      for (let x = 0; x < edge; x++) {
+        const worn = rng.next() < 0.24;
+        const o = (y * 64 + x) * 4;
+        zImg.data[o] = worn ? 70 : 201;
+        zImg.data[o + 1] = worn ? 70 : 196;
+        zImg.data[o + 2] = worn ? 74 : 178;
+        zImg.data[o + 3] = 255;
+      }
+    }
+    zg.putImageData(zImg, 0, 0);
+    const sc = makeCanvas(64, 16);
+    const sg = /** @type {CanvasRenderingContext2D} */ (sc.getContext('2d'));
+    const sImg = sg.createImageData(64, 16);
+    for (let i = 0; i < sImg.data.length; i += 4) {
+      const worn = rng.next() < 0.24;
+      sImg.data[i] = worn ? 70 : 201;
+      sImg.data[i + 1] = worn ? 70 : 196;
+      sImg.data[i + 2] = worn ? 74 : 178;
+      sImg.data[i + 3] = 255;
+    }
+    sg.putImageData(sImg, 0, 0);
     _markingMats = {
-      zebra: psxLambert({ map: canvasTexture(c, { repeat: true }), baked: true, wet: true, alphaTest: 0.5, side: THREE.DoubleSide }),
-      stop: psxLambert({ color: 0xe4e2da, baked: true, wet: true, side: THREE.DoubleSide }),
+      zebra: psxLambert({ map: canvasTexture(zc, { repeat: true, smooth: true }), baked: true, wet: true, alphaTest: 0.5, side: THREE.DoubleSide }),
+      stop: psxLambert({ map: canvasTexture(sc, { repeat: true, smooth: true }), baked: true, wet: true, side: THREE.DoubleSide }),
     };
   }
   return _markingMats;
