@@ -124,7 +124,7 @@ export class TrafficRenderer {
     this.root.name = 'traffic';
     parent.add(this.root);
     this.time = 0;
-    this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
+    this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, gloss: 0.5, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
     /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
     this.meshes = new Map();
     for (const kind of ALL_KINDS) {
@@ -132,6 +132,8 @@ export class TrafficRenderer {
       const geo = buildKindGeometry(kind, models);
       const brake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       geo.setAttribute('aBrake', brake);
+      // A hand-made box body (the tanker) shines on its paint alone.
+      if (!geo.getAttribute('aGloss')) geo.setAttribute('aGloss', geo.getAttribute('aPaint'));
       const mesh = new THREE.InstancedMesh(geo, this.material, max);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
       mesh.frustumCulled = false;

@@ -111,7 +111,7 @@ function noiseBuffer(ctx, seconds, kind) {
 const SIREN_LEVEL = 0.16;
 const ROTOR_LEVEL = 0.9;
 /** Peak gain of a nearby car's engine, and of its tires on the road. */
-const TRAFFIC_LEVEL = 0.32;
+const TRAFFIC_LEVEL = 0.8;
 const TRAFFIC_TIRE_LEVEL = 0.2;
 /** Peak gain of a horn beside the player, and of a car's tires screeching to a stop. */
 const HORN_LEVEL = 0.25;
@@ -443,29 +443,21 @@ export class AudioSystem {
       osc2.start();
       return { osc, osc2, gain, pan, key: -1 };
     });
-    // The cars around the player (traffic-voices.js): an engine (its wave and the octave below it)
-    // through a low-pass that opens with the revs, and its tires on the road, panned together.
+    // The cars around the player (traffic-voices.js): an engine voice through a low-pass that opens
+    // with the revs, and its tires on the road, panned together.
     this.trafficSlots = Array.from({ length: TRAFFIC_VOICES }, () => {
-      const osc = c.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.value = 40;
-      const subOsc = c.createOscillator();
-      subOsc.type = 'square';
-      subOsc.frequency.value = 20;
-      const sub = g(0);
-      const tone = bq('lowpass', 800, 1.6);
+      const node = new AudioWorkletNode(c, 'lowbeam-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { voice: 'i4' } });
+      const tone = bq('lowpass', 800, 0.8);
       const gain = g(0);
       const pan = c.createStereoPanner ? c.createStereoPanner() : g(1);
-      osc.connect(tone);
-      subOsc.connect(sub).connect(tone);
+      node.connect(tone);
       tone.connect(gain).connect(pan);
       const tire = g(0);
       const tireFilter = bq('bandpass', 900, 0.7);
       loop(white).connect(tireFilter).connect(tire).connect(pan);
       pan.connect(bus.view);
-      osc.start();
-      subOsc.start();
-      return { osc, subOsc, sub, tone, gain, tire, tireFilter, pan, key: -1 };
+      const p = node.parameters;
+      return { node, engine: 'i4', rpm: p.get('rpm'), load: p.get('load'), tone, gain, tire, tireFilter, pan, key: -1 };
     });
     // The rotor: low noise chopped by the blade pass.
     {
@@ -716,12 +708,14 @@ export class AudioSystem {
       if (!slot) continue;
       used.add(slot);
       slot.key = v.key;
-      if (slot.osc.type !== v.wave) slot.osc.type = v.wave;
+      if (slot.engine !== v.engine) {
+        slot.engine = v.engine;
+        slot.node.port.postMessage(v.engine);
+      }
       // A new car starts at its own pitch; one already heard glides, so the Doppler drop is smooth.
       const lag = fresh ? 0.001 : 0.05;
-      glide(slot.osc.frequency, v.pitch, t, lag);
-      glide(slot.subOsc.frequency, v.pitch / 2, t, lag);
-      glide(slot.sub.gain, v.sub, t, 0.1);
+      glide(slot.rpm, v.rpm, t, lag);
+      glide(slot.load, v.load, t, 0.12);
       glide(slot.tone.frequency, v.cutoff, t, 0.08);
       glide(slot.gain.gain, v.gain * TRAFFIC_LEVEL, t, 0.08);
       glide(slot.tire.gain, v.tire * TRAFFIC_TIRE_LEVEL, t, 0.08);

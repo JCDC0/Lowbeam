@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { carById } from '../src/vehicles/specs.js';
 
-/** The player cars with a body made to order (C10), by car id; `?hero=<car>:<model>` draws them. */
+/** The player cars with a body made to order (C10), by car id; the sources of the rounded ones. */
 const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx', hayate: 'hayate_rs4', rampart: 'rampart_440', vespera: 'vespera_gt' };
 
-/** Every body as [car id, model, most triangles]: those, and the ones `tools/blender/smooth_car.py` rounded. */
-const BODIES = [...Object.entries(HEROES).map(([id, name]) => [id, name, 2000]), ['tsurugi', 'tsurugi_smooth', 12000]];
+/** Every body as [car id, model, most triangles]: those, and the rounded ones the game draws. */
+const BODIES = [...Object.entries(HEROES).map(([id, name]) => [id, name, 2000]), ...Object.entries(HEROES).map(([id, name]) => [id, `${name}_smooth`, 15000])];
 
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));

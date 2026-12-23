@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import { smoothNormals } from '../render/builder.js';
 import { BEAMS, psxBasic, psxLambert, psxUniforms } from '../render/psx.js';
 import { HELI, HELI_PARTS } from './heli.js';
 
@@ -17,8 +18,10 @@ export const HELI_MODELS = ['heli', 'heli_rotor', 'heli_tail'];
 export function meshOf(m) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(m.position, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
+  // A rounded car (`_smooth`) comes without normals or uvs.
+  if (m.normal.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
+  else smoothNormals(geo, 38);
+  if (m.uv.length) geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
   geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(m.position.length), 3));
   for (const gr of m.groups) geo.addGroup(gr.start, gr.count, gr.material);
   geo.computeBoundingSphere();

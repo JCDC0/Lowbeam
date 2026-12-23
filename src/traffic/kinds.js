@@ -99,46 +99,16 @@ export const ALL_KINDS = [...KINDS, ...RIVALS, ...UNIT_KINDS];
  * outside CC0 models converted with `tools/import-glb.mjs` (Kenney's Car Kit, `kenney_`; rgsdev's Free Low
  * Poly Vehicles Pack, `rgsdev_`; KayKit's City Builder Bits, `kaykit_`; Cosmo's Low Poly Cars, `cosmo_`;
  * listed in `assets/models/SOURCES.md`). The `_full` export carries its own wheels, which is all traffic needs
- * (its wheels do not turn).
+ * (its wheels do not turn). `_smooth` is the same model rounded by `tools/blender/smooth_car.py`.
  * @type {Record<string, string>}
  */
 export const KIND_MODELS = {
-  sedan: 'kenney_sedan',
-  hatch: 'kenney_hatch',
-  taxi: 'kenney_taxi',
-  suv: 'kenney_suv',
-  minivan: 'kenney_minivan',
-  pickup: 'kenney_pickup',
-  truck: 'kenney_boxtruck',
-  van: 'rgsdev_van',
-  bus: 'rgsdev_bus',
-  semi: 'rgsdev_semi',
-  ambulance: 'rgsdev_ambulance',
-  firetruck: 'rgsdev_firetruck',
-  garbage: 'kenney_garbage',
-  limo: 'rgsdev_limo',
-  wagon: 'kaykit_wagon',
-  kei: 'kaykit_hatch',
-  exec: 'kaykit_sedan',
-  keivan: 'cosmo_van',
-  offroad: 'cosmo_jeep',
-  coupe: 'cosmo_coupe',
-  'rv-rotary': 'rv_rotary_full',
-  'rv-kei': 'rv_kei_full',
-  'rv-hothatch': 'rv_hothatch_full',
-  'rv-boxer': 'rv_boxer_full',
-  'rv-v8drift': 'rv_v8drift_full',
-  'rv-wedge': 'rv_wedge_full',
-  'rv-hardtop': 'rv_hardtop_full',
-  'rv-roadster': 'rv_roadster_full',
-  'rv-wide': 'rv_wide_full',
-  'rv-hyper': 'rv_hyper_full',
-  'rv-sakura': 'rv_sakura_full',
-  'rv-vip': 'rv_vip_full',
-  police: 'police_cruiser_full',
-  'police-fast': 'police_unmarked_full',
-  'police-heavy': 'police_rhino_full',
-  'police-int': 'police_interceptor_full',
+  truck: 'kenney_boxtruck_smooth',
+  bus: 'rgsdev_bus_smooth',
+  semi: 'rgsdev_semi_smooth',
+  ambulance: 'rgsdev_ambulance_smooth',
+  firetruck: 'rgsdev_firetruck_smooth',
+  garbage: 'kenney_garbage_smooth',
 };
 for (const k of ALL_KINDS) if (KIND_MODELS[k.id]) k.blender = KIND_MODELS[k.id];
 for (const k of RIVALS) KIND_BY_ID.set(k.id, k);

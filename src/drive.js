@@ -49,7 +49,8 @@ import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/
 import { HeliView, meshOf } from './police/heli-view.js';
 import { Carrier, planDrop } from './police/carrier.js';
 import { CarrierView } from './police/carrier-view.js';
-import { KIND_MODELS, UNIT_BY_ID, isUnit } from './traffic/kinds.js';
+import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
+import { kindModel } from './traffic/bodies.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
 /** How close to the rally start the car has to be stopped to begin a run. */
@@ -68,8 +69,8 @@ const DROP_SOUND_RANGE = 120;
  * @param {string} kindId
  */
 function carrierCarMesh(models, kindId) {
-  const name = KIND_MODELS[kindId];
-  const data = name ? models[name] : null;
+  const kind = UNIT_BY_ID.get(kindId);
+  const data = kind && kindModel(kind, models);
   if (!data) return null;
   const mesh = meshOf(data);
   const paint = UNIT_BY_ID.get(kindId)?.paint?.[0];

@@ -36,7 +36,7 @@ import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, 
  * }} BodyDef
  * `axles` adds wheels at more z positions (trucks, buses); `accent` fixes the accent color of
  * a baked body (a cargo box) instead of near black. `model` draws the player's car with a model made in
- * its frame (`HERO_MODELS`, C10) in place of the lofted body; the stations still shape the cockpit,
+ * its frame (`HERO_BODIES`, C10) in place of the lofted body; the stations still shape the cockpit,
  * the cameras and the lamps.
  */
 
@@ -47,17 +47,30 @@ import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, 
  * named (`paint`, `glass`, `lamp`, `tail`, `trim`, `under`, `plate`; any other name its own color).
  */
 
-/** Hero bodies loaded so far, by model name (`loadHeroModel`). @type {Record<string, HeroModel>} */
+/** Hero bodies loaded so far, by model name (`loadHeroBodies`). @type {Record<string, HeroModel>} */
 export const HERO_MODELS = {};
 
-/**
- * Loads a hero body from `assets/models/<name>.json` into `HERO_MODELS`.
- * @param {string} name @returns {Promise<HeroModel>}
- */
-export async function loadHeroModel(name) {
-  if (!HERO_MODELS[name]) HERO_MODELS[name] = await fetch(`assets/models/${name}.json`).then((r) => r.json());
-  return HERO_MODELS[name];
+/** The body of each player car, rounded by `tools/blender/smooth_car.py`. @type {Record<string, string>} */
+export const HERO_BODIES = {
+  hayate: 'hayate_rs4_smooth', rampart: 'rampart_440_smooth', vespera: 'vespera_gt_smooth', tsurugi: 'tsurugi_gtx_smooth', hikari: 'hikari_300zr_smooth',
+};
+
+/** Loads the player cars' bodies; a car whose file does not come keeps its loft. */
+export async function loadHeroBodies() {
+  await Promise.all(Object.entries(HERO_BODIES).map(async ([id, name]) => {
+    try {
+      const res = await fetch(`assets/models/${name}.json`);
+      if (!res.ok) return;
+      HERO_MODELS[name] = await res.json();
+      BODIES[id].model = name;
+    } catch {
+      // The loft stands in.
+    }
+  }));
 }
+
+/** How much of its surroundings each part mirrors, beside the paint's 1 (`gloss` in `render/psx.js`). @type {Record<string, number>} */
+export const GLOSS = { paint: 1, accent: 0.8, glass: 1.4, chrome: 1.8, rim: 0.6 };
 
 /** Offsets from each axle where extra stations are inserted to cut the wheel arch. */
 const ARCH = [-0.46, -0.415, -0.38, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.38, 0.415, 0.46];
@@ -738,10 +751,12 @@ export class CarModel {
  * The body of a hero model, in place of the loft: its triangles by part into the kit's builder, the
  * exhaust tips at the body def's `exhaust` (the game's flames come out there, so the model has none),
  * the plates mapped for the plate texture, and the kit's nose and tail moved to the model's own. A part
- * the game has no material for keeps the model's color, unlit by the lamps.
- * @param {HeroModel} model @param {Kit} kit @param {Record<string, THREE.Material>} mats
+ * the game has no material for goes in as `own-<name>`; returns the colors of those.
+ * @param {HeroModel} model @param {Kit} kit @returns {Record<string, number>}
  */
-function meshBody(model, kit, mats) {
+function heroParts(model, kit) {
+  /** @type {Record<string, number>} */
+  const own = {};
   const b = kit.b;
   const p = model.position;
   let zMin = Infinity;
@@ -753,7 +768,7 @@ function meshBody(model, kit, mats) {
   for (const g of model.groups) {
     const m = model.materials[g.material];
     const key = m.name in BAKED ? m.name : `own-${m.name}`;
-    if (!mats[key]) mats[key] = psxLambert({ color: m.color, side: THREE.DoubleSide, local: true });
+    if (!(m.name in BAKED)) own[key] = m.color;
     const v = (k) => [p[k * 3], p[k * 3 + 1], p[k * 3 + 2]];
     // A plate is mapped across its own face, front and back apart, read the right way round from outside.
     const box = { 1: [Infinity, -Infinity, Infinity, -Infinity], [-1]: [Infinity, -Infinity, Infinity, -Infinity] };
@@ -781,7 +796,16 @@ function meshBody(model, kit, mats) {
   for (const e of kit.def.exhaust || []) b.cylinder('chrome', e[0], e[1], e[2] + 0.03, 0.045, 0.18, 6, 'z', { capKey: 'under' });
   kit.zMin = zMin;
   kit.zMax = zMax;
-  return b.mesh(mats, ORDER);
+  return own;
+}
+
+/**
+ * A player car's body from its model.
+ * @param {HeroModel} model @param {Kit} kit @param {Record<string, THREE.Material>} mats
+ */
+function meshBody(model, kit, mats) {
+  for (const [key, color] of Object.entries(heroParts(model, kit))) mats[key] ??= psxLambert({ color, side: THREE.DoubleSide, local: true });
+  return kit.b.mesh(mats, ORDER);
 }
 
 /**
@@ -859,6 +883,7 @@ export function vehicleGeometry(spec, def, { wheelSides = 12, accent } = {}) {
   const col = new Float32Array(n * 3);
   const paint = new Float32Array(n);
   const lamp = new Float32Array(n * 3);
+  const gloss = new Float32Array(n);
   for (const g of geometry.groups) {
     const look = BAKED[keys[g.materialIndex ?? 0]] || BAKED.trim;
     const key = keys[g.materialIndex ?? 0];
@@ -867,6 +892,7 @@ export function vehicleGeometry(spec, def, { wheelSides = 12, accent } = {}) {
     for (let i = g.start; i < g.start + g.count; i++) {
       col.set(c, i * 3);
       paint[i] = look.paint ?? 0;
+      gloss[i] = GLOSS[key] ?? 0;
       if (look.lamp) lamp.set(look.lamp, i * 3);
     }
   }
@@ -874,6 +900,7 @@ export function vehicleGeometry(spec, def, { wheelSides = 12, accent } = {}) {
   geometry.deleteAttribute('uv');
   geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
   geometry.setAttribute('aPaint', new THREE.BufferAttribute(paint, 1));
+  geometry.setAttribute('aGloss', new THREE.BufferAttribute(gloss, 1));
   geometry.setAttribute('lamp', new THREE.BufferAttribute(lamp, 3));
   return geometry;
 }

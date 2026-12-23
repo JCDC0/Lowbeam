@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VOICES, VOICE_OF, voiceOf, engineRpm, firing, trafficVoices, trafficGain, TRAFFIC_VOICES, TRAFFIC_RANGE } from '../src/audio/traffic-voices.js';
+import { VOICES as ENGINES } from '../src/audio/engine-dsp.js';
 import { dyingSiren, sirenVoices, DIE_TIME } from '../src/audio/siren.js';
 import { KINDS, RIVALS, UNIT_KINDS } from '../src/traffic/kinds.js';
 
@@ -10,6 +11,7 @@ const car = (id, kind, x, z, vx = 0, vz = 0, extra = {}) => ({ id, kind: { id: k
 test('every civilian kind has its own voice class, every racer and unit one too', () => {
   for (const k of KINDS) assert.ok(VOICES[VOICE_OF[k.id]], `${k.id} has a voice`);
   for (const k of [...RIVALS, ...UNIT_KINDS]) assert.ok(voiceOf(k.id), `${k.id} has a voice`);
+  for (const [id, v] of Object.entries(VOICES)) assert.equal(ENGINES[v.engine]?.cyl, v.cyl, `${id} plays an engine with its own cylinder count`);
   const classes = new Set(KINDS.map((k) => VOICE_OF[k.id]));
   assert.ok(classes.size >= 5, 'kei, sedan, van, diesel and bus at least');
 });
@@ -38,6 +40,9 @@ test('a car coming at the player sounds higher than the same car going away, and
   const coming = trafficVoices([car(1, 'sedan', 0, 20, 0, -25)], player)[0];
   const going = trafficVoices([car(1, 'sedan', 0, 20, 0, 25)], player)[0];
   assert.ok(coming.pitch > going.pitch * 1.1);
+  assert.ok(coming.rpm > going.rpm * 1.1, 'the engine voice follows');
+  const braking = trafficVoices([car(1, 'sedan', 0, 20, 0, 10, { brake: 1 })], player)[0];
+  assert.ok(braking.load < going.load, 'off the throttle on the brakes');
   const left = trafficVoices([car(2, 'sedan', 10, 0)], player)[0];
   const right = trafficVoices([car(3, 'sedan', -10, 0)], player)[0];
   assert.ok(left.pan < -0.5 && right.pan > 0.5, 'the car at +x (the left of a player facing +z) pans left');

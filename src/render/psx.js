@@ -213,7 +213,8 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   lamps by an instanced `aBrake` attribute (brake lights). `paint` limits the instance
  *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color. `gloss`
  *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1; a glossy panel is
- *   not snapped to the pixel grid either, so its highlights run smoothly.
+ *   not snapped to the pixel grid either, so its highlights run smoothly. With `paint` (the traffic) the
+ *   `aGloss` attribute scales it part by part.
  */
 export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0 } = {}) {
   mat.onBeforeCompile = (shader) => {
@@ -262,7 +263,11 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       for (const k of ['uEnvSky', 'uEnvHorizon', 'uEnvRoad']) shader.uniforms[k] = psxUniforms[k];
       shader.uniforms.uGloss = { value: gloss };
       fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\nuniform vec3 uEnvRoad;\nuniform float uGloss;\n' + fs;
-      extra += GLOSS_FRAGMENT;
+      extra += paint ? GLOSS_FRAGMENT.replaceAll('uGloss', '(uGloss * vGloss)') : GLOSS_FRAGMENT;
+      if (paint) {
+        vs = 'attribute float aGloss;\nvarying float vGloss;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = aGloss;');
+        fs = 'varying float vGloss;\n' + fs;
+      }
     }
     if (lit) {
       shader.uniforms.uLamp = psxUniforms.uLamp;

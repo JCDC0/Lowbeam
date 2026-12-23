@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { KINDS, KIND_MODELS, KIND_BY_ID } from '../src/traffic/kinds.js';
+import { FLEET } from '../src/vehicles/bodies/fleet.js';
 import { CIVILIAN_MODEL_BY_ID } from '../src/vehicles/bodies/civilians.js';
 
 test('every Blender body a traffic kind names exists, is lit and tinted, and has the size the kind collides with', () => {
@@ -25,6 +26,8 @@ test('every Blender body a traffic kind names exists, is lit and tinted, and has
 test('every civilian kind has collision dimensions matching its body model', () => {
   assert.equal(KINDS.length, 22, 'twenty-two civilian traffic kinds');
   for (const kind of KINDS) {
+    // The drawn cars have a test of their own (fleet.test.mjs).
+    if (FLEET[kind.id]) continue;
     if (kind.blender) {
       const model = JSON.parse(readFileSync(new URL(`../assets/models/${kind.blender}.json`, import.meta.url), 'utf8'));
       const names = model.materials.map((m) => m.name);

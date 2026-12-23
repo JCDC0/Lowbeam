@@ -32,6 +32,8 @@ class EngineProcessor extends AudioWorkletProcessor {
     super();
     const voice = (options.processorOptions && options.processorOptions.voice) || 'boxer';
     this.voice = new EngineVoice(sampleRate, voice);
+    // A traffic voice moves from car to car and takes on each one's engine.
+    this.port.onmessage = (e) => this.voice.setVoice(e.data);
     this.lastBov = 0;
     this.lastPop = 0;
     this.lastBlow = 0;

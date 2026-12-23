@@ -1,6 +1,6 @@
 /**
  * The engines of the cars around the player: which cars are heard, and what each one sounds
- * like. Pure; audio.js turns the result into oscillators and noise.
+ * like. Pure; audio.js plays each one on the player's own engine synthesis (engine-dsp.js) and noise.
  *
  * Every kind belongs to a voice class (`VOICE_OF`), and every class is an engine: cylinders, idle
  * and redline, a gearbox spread over its top speed. A car's revs come from its speed through that
@@ -20,25 +20,25 @@ export const TRAFFIC_RANGE = 110;
 /**
  * @typedef {{
  *   cyl: number, idle: number, redline: number, gears: number, top: number,
- *   wave: OscillatorType, sub: number, cutoff: number, gain: number, tire: number,
+ *   engine: string, cutoff: number, gain: number, tire: number,
  *   horn: [number, number]
  * }} VoiceClass
- * `top` is the speed in m/s the gearbox is spread over; `sub` the level of the octave below (the
- * body of a big engine); `cutoff` the low-pass over the voice at full revs; `tire` the road noise
+ * `top` is the speed in m/s the gearbox is spread over; `engine` the voice in engine-dsp.js; `cutoff`
+ * the low-pass over the voice at full revs (its silencer); `tire` the road noise
  * at speed; `horn` the two notes of its horn, Hz.
  */
 
 /** @type {Record<string, VoiceClass>} */
 export const VOICES = {
-  kei: { cyl: 3, idle: 950, redline: 7200, gears: 4, top: 36, wave: 'square', sub: 0.1, cutoff: 1500, gain: 0.5, tire: 0.35, horn: [560, 660] },
-  sedan: { cyl: 4, idle: 750, redline: 6200, gears: 5, top: 50, wave: 'sawtooth', sub: 0.25, cutoff: 1100, gain: 0.55, tire: 0.5, horn: [400, 500] },
-  six: { cyl: 6, idle: 700, redline: 5800, gears: 5, top: 52, wave: 'sawtooth', sub: 0.4, cutoff: 950, gain: 0.6, tire: 0.6, horn: [350, 440] },
-  van: { cyl: 4, idle: 800, redline: 4400, gears: 5, top: 42, wave: 'square', sub: 0.45, cutoff: 700, gain: 0.6, tire: 0.6, horn: [330, 415] },
-  diesel: { cyl: 6, idle: 600, redline: 2300, gears: 8, top: 30, wave: 'square', sub: 0.8, cutoff: 420, gain: 0.85, tire: 0.9, horn: [185, 233] },
-  bus: { cyl: 6, idle: 620, redline: 2200, gears: 6, top: 26, wave: 'square', sub: 0.7, cutoff: 380, gain: 0.8, tire: 0.8, horn: [220, 277] },
-  v8: { cyl: 8, idle: 750, redline: 6400, gears: 5, top: 70, wave: 'sawtooth', sub: 0.6, cutoff: 1300, gain: 0.8, tire: 0.6, horn: [370, 466] },
-  racer: { cyl: 6, idle: 950, redline: 8200, gears: 6, top: 80, wave: 'sawtooth', sub: 0.3, cutoff: 2200, gain: 0.9, tire: 0.55, horn: [440, 554] },
-  flat: { cyl: 4, idle: 900, redline: 7600, gears: 6, top: 70, wave: 'square', sub: 0.35, cutoff: 1700, gain: 0.85, tire: 0.55, horn: [440, 554] },
+  kei: { cyl: 3, idle: 950, redline: 7200, gears: 4, top: 36, engine: 'i3', cutoff: 2600, gain: 0.5, tire: 0.35, horn: [560, 660] },
+  sedan: { cyl: 4, idle: 750, redline: 6200, gears: 5, top: 50, engine: 'i4', cutoff: 1900, gain: 0.55, tire: 0.5, horn: [400, 500] },
+  six: { cyl: 6, idle: 700, redline: 5800, gears: 5, top: 52, engine: 'i6', cutoff: 1700, gain: 0.6, tire: 0.6, horn: [350, 440] },
+  van: { cyl: 4, idle: 800, redline: 4400, gears: 5, top: 42, engine: 'i4', cutoff: 1300, gain: 0.6, tire: 0.6, horn: [330, 415] },
+  diesel: { cyl: 6, idle: 600, redline: 2300, gears: 8, top: 30, engine: 'diesel', cutoff: 1500, gain: 0.85, tire: 0.9, horn: [185, 233] },
+  bus: { cyl: 6, idle: 620, redline: 2200, gears: 6, top: 26, engine: 'diesel', cutoff: 1200, gain: 0.8, tire: 0.8, horn: [220, 277] },
+  v8: { cyl: 8, idle: 750, redline: 6400, gears: 5, top: 70, engine: 'v8', cutoff: 3200, gain: 0.8, tire: 0.6, horn: [370, 466] },
+  racer: { cyl: 6, idle: 950, redline: 8200, gears: 6, top: 80, engine: 'i6tt', cutoff: 5200, gain: 0.9, tire: 0.55, horn: [440, 554] },
+  flat: { cyl: 4, idle: 900, redline: 7600, gears: 6, top: 70, engine: 'boxer', cutoff: 4400, gain: 0.85, tire: 0.55, horn: [440, 554] },
 };
 
 /** The voice class of each kind; street racers not named here are `racer`. @type {Record<string, string>} */
@@ -101,13 +101,13 @@ export function panOf(player, x, z) {
 }
 
 /**
- * @typedef {{ key: number, wave: OscillatorType, pitch: number, sub: number, cutoff: number, gain: number, tire: number, tireFilter: number, pan: number, wet?: number }} TrafficVoice
+ * @typedef {{ key: number, engine: string, pitch: number, rpm: number, load: number, cutoff: number, gain: number, tire: number, tireFilter: number, pan: number, wet?: number }} TrafficVoice
  */
 
 /**
  * The cars the player hears this frame, nearest first: wrecks are silent, as is a car on another
  * level of the road (a deck over a street).
- * @param {{ id: number, x: number, y: number, z: number, vx: number, vz: number, mode?: string, kind: { id: string }, barrier?: boolean }[]} agents
+ * @param {{ id: number, x: number, y: number, z: number, vx: number, vz: number, mode?: string, kind: { id: string }, barrier?: boolean, brake?: number, pursuit?: any }[]} agents
  * @param {{ x: number, y: number, z: number, vx: number, vz: number, yaw: number }} player
  * @param {number} [wet]
  * @returns {TrafficVoice[]}
@@ -134,13 +134,16 @@ export function trafficVoices(agents, player, wet = 0) {
     const left = Math.cos(player.yaw) * nx - Math.sin(player.yaw) * nz;
     const rev = (rpm - v.idle) / (v.redline - v.idle);
     const near = trafficGain(d);
+    const pitch = doppler(firing(v, rpm), closing);
+    const hard = a.pursuit || a.kind.id.startsWith('rv-');
     const wetHiss = near * Math.min(1, speed / 25) * wet * 0.4;
     const tireFilter = 900 + wet * 1500;
     return {
       key: a.id,
-      wave: v.wave,
-      pitch: doppler(firing(v, rpm), closing),
-      sub: v.sub,
+      engine: v.engine,
+      pitch,
+      rpm: (pitch * 120) / v.cyl,
+      load: (a.brake ?? 0) > 0.3 ? 0.04 : hard ? 0.95 : 0.45,
       cutoff: v.cutoff * (0.45 + 0.55 * rev),
       gain: near * v.gain * (0.35 + 0.65 * rev),
       tire: near * v.tire * Math.min(1, speed / 30) + wetHiss,
