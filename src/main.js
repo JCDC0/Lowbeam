@@ -23,6 +23,7 @@ import { World } from './world/world.js';
 import { Drive } from './drive.js';
 import { audio } from './audio/audio.js';
 import { store } from './core/store.js';
+import { ECONOMY } from './world/layout.js';
 import { applyNet, fxOn } from './ui/screen-fx.js';
 import { LEVELS } from './render/weather.js';
 import { HOURS, NIGHT_GRADE } from './render/daylight.js';
@@ -55,7 +56,16 @@ applyNet();
 const controls = controlsScreen(ui, input);
 const loading = loadingScreen(ui);
 await loadHeroBodies();
-const garage = new Garage(ui);
+/** @type {Drive | null} */
+let drive = null;
+const garage = new Garage(ui, {
+  getMoney: () => (drive ? drive.money : store.get('money', ECONOMY.startMoney)),
+  setMoney: (m) => {
+    if (drive) drive.money = m;
+    store.set('money', m);
+  },
+  hasDrive: () => !!drive,
+});
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
 const pause = pauseScreen(ui);
@@ -77,8 +87,6 @@ let prevControlsState = 'menu';
 
 /** @type {World | null} */
 let world = null;
-/** @type {Drive | null} */
-let drive = null;
 /** The traffic signals, made once the Drive has its traffic net. @type {SignalView | null} */
 let signals = null;
 /** @type {import('./ui/pursuit.js').PursuitView | null} */
@@ -140,7 +148,8 @@ async function enterWorld() {
   }
   applyWeather(world, currentWeather());
   applyTime(world, currentTime());
-  drive.start(garage.spec, garage.model.paintIndex);
+  drive.start(garage.tunedSpec(), garage.model.paintIndex);
+  garage.clearPendingNotice();
   const atParam = new URLSearchParams(location.search).get('at');
   if (atParam) {
     const [rawId, rawS] = atParam.split(',');
@@ -247,7 +256,9 @@ function step(now) {
   } else if (state === 'garage') {
     const ev = garage.update(dt, input);
     garageSound();
-    if (ev === 'back') setState('menu');
+    if (ev === 'bought') audio.ui('select');
+    else if (ev === 'refused') audio.ui('error');
+    else if (ev === 'back') setState('menu');
     else if (ev === 'drive') enterWorld();
     renderGarage();
   } else if (state === 'settings') {
