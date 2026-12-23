@@ -190,6 +190,14 @@ test('a car takes every garage at 60 km/h without touching a thing', () => {
   }
 });
 
+test('a car drives in at the left door of every hideout, round the island and out at the right one', () => {
+  for (const pad of HIDEOUTS) {
+    const end = drive(pad, throughHideout(pad), 6, true);
+    assert.equal(end.hit, 0, `${pad.id}: hit at ${end.hit.toFixed(1)} m/s`);
+    assert.equal(bayAt(g.lots, end.x, end.z), null, `${pad.id}: still inside`);
+  }
+});
+
 test('a car leaves the road at 50 km/h and stands in every hiding spot unhurt', () => {
   for (const pad of HIDES) {
     const end = drive(pad, intoHide(pad), 50 / 3.6, true);
