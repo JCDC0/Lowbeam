@@ -1,0 +1,648 @@
+/**
+ * The hunter helicopter's pursuit brain. Pure, no three.js, no DOM: cycles through
+ * `stalk` -> `pass` -> `run` -> `break`, flies low along the road only when the corridor is clear
+ * at -7, 0 and +7 m across now and 1.2 s ahead, drops lines of mines that always leave one lane
+ * free, circles slow targets at 30 m / 18 m/s / 14 m, and breaks off for 6 s when EMP-blinded.
+ *
+ * Frame matches heli.js: yaw 0 faces +Z, forward is (sin yaw, cos yaw), left is (cos yaw, -sin yaw).
+ */
+
+import { TAU, clamp, wrapAngle } from '../core/mathx.js';
+import { makeRng } from '../core/rng.js';
+import { walkForward } from './carrier.js';
+
+/** Exact flight, phase, corridor and mine-line parameters for the hunter helicopter. */
+export const HUNTER = {
+  minSpeed: 16,
+  stalkBehind: 26,
+  stalkSide: 14,
+  stalkHeight: 15,
+  weaveSpan: 8,
+  weavePeriod: 3.2,
+  stalkMin: 3,
+  stalkMax: 5,
+  stalkMinH5: 2,
+  stalkMaxH5: 3.5,
+  stalkArrive: 35,
+  locateReach: 12,
+  passSide: 9,
+  passHeight: 12,
+  passBonus: 26,
+  passLead: 1.6,
+  passMin: 55,
+  passMax: 80,
+  passPitchBias: 0.16,
+  runHeight: 9,
+  runBonus: 4,
+  runMinSpeed: 18,
+  mineEvery: 0.28,
+  minesByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 6, 5: 7 }),
+  freeHoldDist: 25,
+  edgeInset: 0.45,
+  breakRadius: 60,
+  breakMinByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 3.5, 5: 2.5 }),
+  breakProbe: 80,
+  climb: 18,
+  descend: 12,
+  vAccel: 36,
+  rollMax: 0.75,
+  pitchMax: 0.45,
+  rollGain: 0.055,
+  pitchGain: 0.04,
+  corridorOffsets: /** @type {readonly number[]} */ ([-7, 0, 7]),
+  corridorLook: 1.2,
+  corridorStep: 0.2,
+  groundPad: 2,
+  slowSpeed: 12,
+  orbitR: 30,
+  orbitV: 18,
+  orbitH: 14,
+  orbitMineEvery: 2.5,
+  orbitMineMin: 12,
+  orbitMineMax: 18,
+  empAbortTime: 6,
+  fallTime: 0.55,
+  armTime: 0.35,
+  mineLife: 11,
+};
+
+/** @typedef {'stalk' | 'pass' | 'run' | 'break'} HunterPhase */
+/**
+ * @typedef {{ freeIndex: number, freeSide: 1 | -1, lastS: number }} MineLaneEntry
+ * @typedef {{
+ *   phase: HunterPhase,
+ *   phaseTime: number,
+ *   stalkWait: number,
+ *   sideSign: 1 | -1,
+ *   breakSide: 1 | -1,
+ *   breakMin: number,
+ *   empCooldown: number,
+ *   minesLeft: number,
+ *   mineTimer: number,
+ *   mineAlt: number,
+ *   orbitTimer: number,
+ *   orbiting: boolean,
+ *   runCount: number,
+ *   runLane: any,
+ *   runS: number,
+ *   passLane: any,
+ *   passS: number,
+ *   mineLanes: Map<string, MineLaneEntry>,
+ *   rng: { next: () => number },
+ * }} HunterState
+ * @typedef {{
+ *   locate: (x: number, z: number, yaw: number, y?: number, reach?: number) => { lane: any, s: number } | null,
+ *   sample: (lane: any, s: number, out: any) => any,
+ *   next: (lane: any) => any,
+ *   siblings: (lane: any) => any[],
+ * }} HunterRoad
+ */
+
+const _buf = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
+const _buf2 = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
+const _cBuf = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
+const _cBuf2 = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
+
+/**
+ * Creates per-helicopter hunter state with deterministic randomness.
+ * @param {number} [slot]
+ * @param {(() => number) | null} [rand]
+ * @returns {HunterState}
+ */
+export function createHunterState(slot = 0, rand = null) {
+  const rng = rand ? { next: rand } : makeRng(4109 + slot * 97);
+  return {
+    phase: 'stalk',
+    phaseTime: 0,
+    stalkWait: 3.5,
+    sideSign: slot % 2 ? -1 : 1,
+    breakSide: slot % 2 ? -1 : 1,
+    breakMin: HUNTER.breakMinByHeat[3],
+    empCooldown: 0,
+    minesLeft: 0,
+    mineTimer: 0,
+    mineAlt: 0,
+    orbitTimer: HUNTER.orbitMineEvery,
+    orbiting: false,
+    runCount: 0,
+    runLane: null,
+    runS: 0,
+    passLane: null,
+    passS: 0,
+    mineLanes: new Map(),
+    rng,
+  };
+}
+
+/** @param {number} heat @param {{ next: () => number }} rng */
+function pickStalkWait(heat, rng) {
+  if (heat >= 5) return HUNTER.stalkMinH5 + rng.next() * (HUNTER.stalkMaxH5 - HUNTER.stalkMinH5);
+  return HUNTER.stalkMin + rng.next() * (HUNTER.stalkMax - HUNTER.stalkMin);
+}
+
+/** @param {number} heat */
+function minesForHeat(heat) {
+  const h = Math.max(3, Math.min(5, Math.floor(heat || 3)));
+  return HUNTER.minesByHeat[h];
+}
+
+/** @param {number} heat */
+function breakMinForHeat(heat) {
+  const h = Math.max(3, Math.min(5, Math.floor(heat || 3)));
+  return HUNTER.breakMinByHeat[h];
+}
+
+/** @param {number} a @param {number} b @param {any} lane */
+function arcDist(a, b, lane) {
+  const d = Math.abs(a - b);
+  if (lane?.closed && lane.length > 0) return Math.min(d, lane.length - d);
+  return d;
+}
+
+/**
+ * Picks a mine drop point on the player's side of the road that always keeps one lane free
+ * (or at least 1.5 m clear beside the mine on a one-lane road) and never swaps the free lane
+ * within `HUNTER.freeHoldDist` meters.
+ * @param {any[]} siblings
+ * @param {any} lane
+ * @param {number} s
+ * @param {(lane: any, s: number, out: any) => any} sample
+ * @param {Map<string, MineLaneEntry>} mineLanes
+ * @param {number} altIndex
+ * @param {number} [preferFree]
+ * @returns {{ x: number, y: number, z: number, lane: any, freeIndex: number, edgeOffset: number }}
+ */
+export function pickMineLane(siblings, lane, s, sample, mineLanes, altIndex, preferFree = 0) {
+  const list = (siblings && siblings.length ? [...siblings] : [lane]).sort((a, b) => (a.index ?? 0) - (b.index ?? 0));
+  const key = `${lane.road?.id ?? lane.id ?? 'r'}:${lane.dir ?? 1}`;
+  let entry = mineLanes.get(key);
+  if (!entry) {
+    entry = {
+      freeIndex: list.length >= 2 ? (list[Math.abs(preferFree) % list.length].index ?? 0) : -1,
+      freeSide: preferFree % 2 === 0 ? 1 : -1,
+      lastS: s,
+    };
+    mineLanes.set(key, entry);
+  } else if (arcDist(entry.lastS, s, lane) >= HUNTER.freeHoldDist) {
+    if (list.length >= 2) {
+      const valid = list.some((l) => (l.index ?? 0) === entry.freeIndex);
+      if (!valid) entry.freeIndex = list[Math.abs(preferFree) % list.length].index ?? 0;
+    } else {
+      entry.freeIndex = -1;
+    }
+  }
+  entry.lastS = s;
+
+  if (list.length >= 2) {
+    if (!list.some((l) => (l.index ?? 0) === entry.freeIndex)) {
+      entry.freeIndex = list[0].index ?? 0;
+    }
+    const eligible = list.filter((l) => (l.index ?? 0) !== entry.freeIndex);
+    const chosen = eligible[Math.abs(altIndex) % eligible.length] || eligible[0] || list[0];
+    const q = sample(chosen, s, _buf2) || _buf2;
+    return { x: q.x, y: q.y, z: q.z, lane: chosen, freeIndex: entry.freeIndex, edgeOffset: 0 };
+  }
+
+  const single = list[0];
+  const q = sample(single, s, _buf2) || _buf2;
+  const width = single.width ?? 3.5;
+  const edgeOff = Math.max(0, width * 0.5 - HUNTER.edgeInset);
+  const leftOff = -entry.freeSide * edgeOff;
+  return {
+    x: q.x + q.tz * leftOff,
+    y: q.y,
+    z: q.z - q.tx * leftOff,
+    lane: single,
+    freeIndex: -1,
+    edgeOffset: leftOff,
+  };
+}
+
+/**
+ * True when the corridor around `(x, z, y)` is clear across `-7, 0, +7` m laterally now and
+ * `HUNTER.corridorLook` s ahead (sampled every 0.2 s), with `covered` false and clear of ground.
+ * @param {any} h
+ * @param {any} w
+ * @param {number} targetY
+ * @param {number} vx
+ * @param {number} vz
+ * @param {number} dirX
+ * @param {number} dirZ
+ * @param {any} [lane]
+ * @param {number} [s]
+ * @returns {boolean}
+ */
+export function corridorFree(h, w, targetY, vx, vz, dirX, dirZ, lane = null, s = 0) {
+  const road = w.road;
+  const dLen = Math.hypot(dirX, dirZ) || 1;
+  const ux = dirX / dLen;
+  const uz = dirZ / dLen;
+  const spd = Math.hypot(vx, vz);
+  const steps = Math.round(HUNTER.corridorLook / HUNTER.corridorStep);
+  const baseRoadY = road && lane ? (road.sample(lane, s, _cBuf)?.y ?? 0) : 0;
+
+  if (w.covered && w.covered(h.x, h.z, Math.min(h.y, targetY))) return false;
+  if (w.covered && w.covered(h.x, h.z, h.y)) return false;
+  if (w.groundAt && w.groundAt(h.x, h.z) > Math.min(h.y, targetY) - HUNTER.groundPad) return false;
+  {
+    const hlx = uz;
+    const hlz = -ux;
+    for (const off of HUNTER.corridorOffsets) {
+      const px = h.x + hlx * off;
+      const pz = h.z + hlz * off;
+      if (w.solid) {
+        if (w.solid(px, pz, h.y)) return false;
+      } else if (w.skyline && w.skyline.at(px, pz) > h.y + 0.5) {
+        return false;
+      }
+      if (w.groundAt && w.groundAt(px, pz) > h.y - HUNTER.groundPad) return false;
+    }
+  }
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i * HUNTER.corridorStep;
+    let cx = h.x + vx * t;
+    let cz = h.z + vz * t;
+    let tx = ux;
+    let tz = uz;
+    let py = targetY;
+
+    if (road && lane) {
+      const loc = walkForward(lane, s, spd * t, road.next);
+      if (!loc) return false;
+      const q = road.sample(loc.lane, loc.s, _cBuf2) || _cBuf2;
+      cx = q.x;
+      cz = q.z;
+      const tl = Math.hypot(q.tx, q.tz) || 1;
+      tx = q.tx / tl;
+      tz = q.tz / tl;
+      py = Math.max(targetY, q.y + (targetY - baseRoadY));
+    }
+
+    const lx = tz;
+    const lz = -tx;
+    const checkYs = h.y > py + 1 ? [py, h.y] : [py];
+    for (const cy of checkYs) {
+      if (w.covered && w.covered(cx, cz, cy)) return false;
+      for (const off of HUNTER.corridorOffsets) {
+        const px = cx + lx * off;
+        const pz = cz + lz * off;
+        if (w.solid) {
+          if (w.solid(px, pz, cy)) return false;
+        } else if (w.skyline && w.skyline.at(px, pz) > cy + 0.5) {
+          return false;
+        }
+        if (w.groundAt && w.groundAt(px, pz) > cy - HUNTER.groundPad) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Transitions the hunter into `break`, choosing the lower-skyline side for the wide turn back.
+ * @param {any} h @param {any} w @param {HunterState} hs @param {number} heat @param {number} lx @param {number} lz
+ */
+function enterBreak(h, w, hs, heat, lx, lz) {
+  const leftSky = w.skyline ? w.skyline.at(h.x + lx * HUNTER.breakProbe, h.z + lz * HUNTER.breakProbe) : 0;
+  const rightSky = w.skyline ? w.skyline.at(h.x - lx * HUNTER.breakProbe, h.z - lz * HUNTER.breakProbe) : 0;
+  if (leftSky !== rightSky) hs.breakSide = rightSky < leftSky ? -1 : 1;
+  else hs.breakSide = hs.sideSign;
+  hs.phase = 'break';
+  hs.phaseTime = 0;
+  hs.breakMin = breakMinForHeat(heat);
+  hs.minesLeft = 0;
+  hs.runLane = null;
+}
+
+/**
+ * Checks whether the player is currently on or within `HUNTER.locateReach` m of a road lane.
+ * @param {any} t @param {HunterRoad | undefined} road
+ */
+function locatePlayerRoad(t, road) {
+  if (!road) return null;
+  const sp = Math.hypot(t.vx, t.vz);
+  const yaw = sp > 1 ? Math.atan2(t.vx, t.vz) : (t.yaw ?? 0);
+  return road.locate(t.x, t.z, yaw, (t.y ?? 0) + 0.5, HUNTER.locateReach);
+}
+
+/**
+ * One substep of the hunter helicopter while in `'chase'`.
+ * Returns any events emitted (mine drops and run starts) via `events`.
+ * @param {any} h
+ * @param {number} dt
+ * @param {any} w
+ * @param {HunterState} hs
+ * @param {{ type: string, [k: string]: any }[]} events
+ * @param {(dt: number, w: any, gx: number, gy: number, gz: number, face: any, opts: any) => void} fly
+ * @param {number} clearHeight
+ * @param {number} maxSpeed
+ */
+export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
+  const t = w.target;
+  const heat = Math.max(3, Math.min(5, Math.floor(w.heat ?? 3)));
+  const sp = Math.hypot(t.vx, t.vz);
+  const fx = sp > 3 ? t.vx / sp : Math.sin(t.yaw ?? h.yaw);
+  const fz = sp > 3 ? t.vz / sp : Math.cos(t.yaw ?? h.yaw);
+  const lx = fz;
+  const lz = -fx;
+  const road = w.road;
+  const mineLanes = w.mineLanes || hs.mineLanes;
+
+  if (hs.empCooldown > 0) hs.empCooldown = Math.max(0, hs.empCooldown - dt);
+  if (h.blindTime > 0) {
+    hs.empCooldown = Math.max(hs.empCooldown, HUNTER.empAbortTime);
+    if (hs.phase !== 'break') enterBreak(h, w, hs, heat, lx, lz);
+  }
+
+  const baseFly = {
+    maxSpeed,
+    minSpeed: HUNTER.minSpeed,
+    vClimb: HUNTER.climb,
+    vDescend: HUNTER.descend,
+    vAccel: HUNTER.vAccel,
+    pitchMax: HUNTER.pitchMax,
+    rollMax: HUNTER.rollMax,
+    pitchGain: HUNTER.pitchGain,
+    rollGain: HUNTER.rollGain,
+    pitchBias: 0,
+    useLowFloor: false,
+  };
+
+  if (sp < HUNTER.slowSpeed) {
+    if (!hs.orbiting) {
+      hs.orbiting = true;
+      hs.orbitTimer = HUNTER.orbitMineEvery;
+      hs.phase = 'stalk';
+      hs.phaseTime = 0;
+      hs.minesLeft = 0;
+    }
+    const rx = h.x - t.x;
+    const rz = h.z - t.z;
+    const r = Math.hypot(rx, rz) || 1;
+    const ux = rx / r;
+    const uz = rz / r;
+    const dir = hs.sideSign;
+    const tx = -uz * dir;
+    const tz = ux * dir;
+    const vr = clamp((HUNTER.orbitR - r) * 0.9, -18, 18);
+    let wvx = tx * HUNTER.orbitV + ux * vr + t.vx;
+    let wvz = tz * HUNTER.orbitV + uz * vr + t.vz;
+    const ws = Math.hypot(wvx, wvz);
+    if (r > HUNTER.orbitR + 25) {
+      const gx = t.x + ux * HUNTER.orbitR;
+      const gz = t.z + uz * HUNTER.orbitR;
+      const gy = (t.y ?? w.groundAt(gx, gz)) + HUNTER.orbitH;
+      const ok = corridorFree(h, w, gy, h.vx, h.vz, h.vx, h.vz);
+      fly(dt, w, gx, ok ? gy : w.skyline.at(h.x, h.z) + clearHeight, gz, t, { ...baseFly, useLowFloor: ok });
+    } else {
+      if (ws > maxSpeed) {
+        wvx *= maxSpeed / ws;
+        wvz *= maxSpeed / ws;
+      }
+      const gy = (t.y ?? w.groundAt(h.x, h.z)) + HUNTER.orbitH;
+      const ok = corridorFree(h, w, gy, wvx, wvz, wvx, wvz);
+      fly(dt, w, h.x + wvx, ok ? gy : w.skyline.at(h.x, h.z) + clearHeight, h.z + wvz, t, {
+        ...baseFly,
+        vx: wvx,
+        vz: wvz,
+        useLowFloor: ok,
+      });
+    }
+
+    if (h.blindTime <= 0 && hs.empCooldown <= 0 && road) {
+      hs.orbitTimer -= dt;
+      if (hs.orbitTimer <= 0) {
+        hs.orbitTimer = HUNTER.orbitMineEvery;
+        const pRoad = locatePlayerRoad(t, road);
+        if (pRoad) {
+          const dist = HUNTER.orbitMineMin + hs.rng.next() * (HUNTER.orbitMineMax - HUNTER.orbitMineMin);
+          const mLoc = walkForward(pRoad.lane, pRoad.s, dist, road.next);
+          if (mLoc) {
+            const sibs = road.siblings(mLoc.lane);
+            const drop = pickMineLane(sibs, mLoc.lane, mLoc.s, road.sample, mineLanes, hs.mineAlt++, hs.runCount);
+            if (hs.runCount === 0) {
+              hs.runCount++;
+              events.push({ type: 'hunterRun' });
+            }
+            events.push({
+              type: 'hunterMine',
+              x: drop.x,
+              y: drop.y,
+              z: drop.z,
+              dropY: Math.max(h.y, drop.y + 1),
+              from: h.slot ?? 0,
+              fallTime: HUNTER.fallTime,
+              armTime: HUNTER.armTime,
+              life: HUNTER.mineLife,
+            });
+          }
+        }
+      }
+    }
+    return;
+  }
+
+  if (hs.orbiting) {
+    hs.orbiting = false;
+    hs.phase = 'stalk';
+    hs.phaseTime = 0;
+    hs.stalkWait = pickStalkWait(heat, hs.rng);
+  }
+
+  const pRoad = locatePlayerRoad(t, road);
+  const along = (h.x - t.x) * fx + (h.z - t.z) * fz;
+
+  if (hs.phase === 'stalk') {
+    const weave = (HUNTER.weaveSpan * 0.5) * Math.sin((TAU * h.time) / HUNTER.weavePeriod);
+    const gx = t.x - fx * HUNTER.stalkBehind + lx * (hs.sideSign * HUNTER.stalkSide + weave);
+    const gz = t.z - fz * HUNTER.stalkBehind + lz * (hs.sideSign * HUNTER.stalkSide + weave);
+    const gyRoad = (pRoad ? road.sample(pRoad.lane, pRoad.s, _buf).y : w.groundAt(gx, gz)) + HUNTER.stalkHeight;
+    const stalkOk = corridorFree(h, w, gyRoad, h.vx, h.vz, h.vx, h.vz) && corridorFree(h, w, gyRoad, t.vx, t.vz, fx, fz);
+    const arrived = Math.hypot(h.x - gx, h.z - gz) < HUNTER.stalkArrive;
+    if (arrived) hs.phaseTime += dt;
+
+    const wvx = t.vx + (gx - h.x) * 0.9;
+    const wvz = t.vz + (gz - h.z) * 0.9;
+    fly(dt, w, gx, stalkOk ? gyRoad : w.skyline.at(h.x, h.z) + clearHeight, gz, t, {
+      ...baseFly,
+      vx: wvx,
+      vz: wvz,
+      useLowFloor: stalkOk,
+    });
+
+    if (hs.phaseTime >= hs.stalkWait && hs.empCooldown <= 0 && h.blindTime <= 0 && pRoad && road) {
+      const passTarget = clamp(sp * HUNTER.passLead, HUNTER.passMin, HUNTER.passMax);
+      const aheadCheck = walkForward(pRoad.lane, pRoad.s, passTarget, road.next);
+      const runY = (aheadCheck ? road.sample(aheadCheck.lane, aheadCheck.s, _buf).y : gyRoad - HUNTER.stalkHeight) + HUNTER.runHeight;
+      if (aheadCheck && corridorFree(h, w, runY, fx * sp, fz * sp, fx, fz, pRoad.lane, pRoad.s)) {
+        hs.phase = 'pass';
+        hs.phaseTime = 0;
+        hs.passLane = pRoad.lane;
+        hs.passS = pRoad.s;
+      }
+    }
+    return;
+  }
+
+  if (hs.phase === 'pass') {
+    hs.phaseTime += dt;
+    if (!pRoad || !road) {
+      hs.phase = 'stalk';
+      hs.phaseTime = 0;
+      hs.stalkWait = pickStalkWait(heat, hs.rng);
+      return;
+    }
+    const passDist = clamp(sp * HUNTER.passLead, HUNTER.passMin, HUNTER.passMax);
+    const targetSpeed = Math.min(maxSpeed, Math.max(HUNTER.minSpeed, sp + HUNTER.passBonus));
+    const aheadLoc = walkForward(pRoad.lane, pRoad.s, Math.max(12, along + 35), road.next);
+    if (!aheadLoc) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      return;
+    }
+    const q = road.sample(aheadLoc.lane, aheadLoc.s, _buf) || _buf;
+    const tl = Math.hypot(q.tx, q.tz) || 1;
+    const rtx = q.tx / tl;
+    const rtz = q.tz / tl;
+    const rlx = rtz;
+    const rlz = -rtx;
+    const gx = q.x + rlx * (hs.sideSign * HUNTER.passSide);
+    const gz = q.z + rlz * (hs.sideSign * HUNTER.passSide);
+    const gy = q.y + HUNTER.passHeight;
+    const wvx = rtx * targetSpeed + rlx * clamp(((gx - h.x) * rlx + (gz - h.z) * rlz) * 1.4, -18, 18);
+    const wvz = rtz * targetSpeed + rlz * clamp(((gx - h.x) * rlx + (gz - h.z) * rlz) * 1.4, -18, 18);
+
+    const passOk = corridorFree(h, w, gy, wvx, wvz, rtx, rtz, aheadLoc.lane, aheadLoc.s);
+    if (!passOk) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      fly(dt, w, gx, w.skyline.at(h.x, h.z) + clearHeight, gz, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
+      return;
+    }
+
+    fly(dt, w, gx, gy, gz, null, {
+      ...baseFly,
+      vx: wvx,
+      vz: wvz,
+      pitchBias: HUNTER.passPitchBias,
+      useLowFloor: true,
+    });
+
+    if (along >= passDist) {
+      const startLoc = walkForward(pRoad.lane, pRoad.s, Math.max(passDist, along), road.next);
+      if (!startLoc) {
+        enterBreak(h, w, hs, heat, lx, lz);
+        return;
+      }
+      hs.phase = 'run';
+      hs.phaseTime = 0;
+      hs.runLane = startLoc.lane;
+      hs.runS = startLoc.s;
+      hs.minesLeft = minesForHeat(heat);
+      hs.mineTimer = 0;
+      hs.runCount++;
+      events.push({ type: 'hunterRun' });
+    }
+    return;
+  }
+
+  if (hs.phase === 'run') {
+    hs.phaseTime += dt;
+    if (!road || !hs.runLane) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      return;
+    }
+    const runSpeed = Math.min(maxSpeed, Math.max(HUNTER.runMinSpeed, sp + HUNTER.runBonus));
+    const adv = walkForward(hs.runLane, hs.runS, runSpeed * dt, road.next);
+    if (!adv) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      return;
+    }
+    hs.runLane = adv.lane;
+    hs.runS = adv.s;
+    const hereQ = road.sample(hs.runLane, hs.runS, _buf) || _buf;
+    const lookLoc = walkForward(hs.runLane, hs.runS, clamp(runSpeed * 0.45, 10, 28), road.next) || adv;
+    const lookQ = road.sample(lookLoc.lane, lookLoc.s, _buf2) || hereQ;
+    const tl = Math.hypot(hereQ.tx, hereQ.tz) || 1;
+    const rtx = hereQ.tx / tl;
+    const rtz = hereQ.tz / tl;
+    const rlx = rtz;
+    const rlz = -rtx;
+    const latOff = (h.x - hereQ.x) * rlx + (h.z - hereQ.z) * rlz;
+    const vLat = clamp(-latOff * 1.8, -16, 16);
+    const wvx = rtx * runSpeed + rlx * vLat;
+    const wvz = rtz * runSpeed + rlz * vLat;
+    const gy = hereQ.y + HUNTER.runHeight;
+
+    const runOk = corridorFree(h, w, gy, wvx, wvz, rtx, rtz, hs.runLane, hs.runS);
+    if (!runOk) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      fly(dt, w, lookQ.x, w.skyline.at(h.x, h.z) + clearHeight, lookQ.z, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
+      return;
+    }
+
+    fly(dt, w, lookQ.x, gy, lookQ.z, null, {
+      ...baseFly,
+      vx: wvx,
+      vz: wvz,
+      useLowFloor: true,
+    });
+
+    hs.mineTimer -= dt;
+    if (hs.minesLeft > 0 && hs.mineTimer <= 0) {
+      hs.minesLeft--;
+      hs.mineTimer += HUNTER.mineEvery;
+      const sibs = road.siblings(hs.runLane);
+      const drop = pickMineLane(sibs, hs.runLane, hs.runS, road.sample, mineLanes, hs.mineAlt++, hs.runCount);
+      events.push({
+        type: 'hunterMine',
+        x: drop.x,
+        y: drop.y,
+        z: drop.z,
+        dropY: Math.max(h.y, drop.y + 1),
+        from: h.slot ?? 0,
+        fallTime: HUNTER.fallTime,
+        armTime: HUNTER.armTime,
+        life: HUNTER.mineLife,
+      });
+    }
+    if (hs.minesLeft <= 0) {
+      enterBreak(h, w, hs, heat, lx, lz);
+    }
+    return;
+  }
+
+  hs.phaseTime += dt;
+  const lat = (h.x - t.x) * lx + (h.z - t.z) * lz;
+  const swingOut = along > -15 ? hs.breakSide * HUNTER.breakRadius : hs.breakSide * HUNTER.stalkSide;
+  const goalX = t.x - fx * HUNTER.stalkBehind + lx * swingOut;
+  const goalZ = t.z - fz * HUNTER.stalkBehind + lz * swingOut;
+  const goalY = Math.max(w.groundAt(goalX, goalZ) + 28, w.skyline.at(h.x, h.z) + clearHeight);
+  const curSpd = Math.max(HUNTER.minSpeed, Math.hypot(h.vx, h.vz));
+  let wantSpd;
+  if (along > -12) {
+    wantSpd = clamp(Math.max(20, sp - 28), HUNTER.minSpeed, maxSpeed);
+  } else {
+    wantSpd = clamp(sp + (along < -50 ? 22 : 4), HUNTER.minSpeed, maxSpeed);
+  }
+  const dx = goalX - h.x;
+  const dz = goalZ - h.z;
+  const dGoal = Math.hypot(dx, dz) || 1;
+  const wvx = (dx / dGoal) * wantSpd;
+  const wvz = (dz / dGoal) * wantSpd;
+  const radiusYawMax = Math.max(0.25, curSpd / HUNTER.breakRadius);
+
+  fly(dt, w, goalX, goalY, goalZ, t, {
+    ...baseFly,
+    vx: wvx,
+    vz: wvz,
+    yawRateMax: Math.min(1.6, radiusYawMax),
+    useLowFloor: false,
+  });
+
+  if (hs.phaseTime >= hs.breakMin && along < -10 && hs.empCooldown <= 0 && h.blindTime <= 0 && Math.abs(lat) < HUNTER.breakRadius + 40) {
+    hs.phase = 'stalk';
+    hs.phaseTime = 0;
+    hs.sideSign = hs.breakSide;
+    hs.stalkWait = pickStalkWait(heat, hs.rng);
+  }
+}

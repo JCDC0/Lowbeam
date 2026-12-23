@@ -13,22 +13,29 @@
 
 import { lotFrame, toWorld } from '../world/lots.js';
 import { clearLine } from './sight.js';
+import { createHunterState, stepHunter } from './hunter.js';
 
 /** Where the parts sit on the body, from tools/blender/heli.py. */
 export const HELI_PARTS = { mast: [0, 2.95, 0.15], tail: [0.3, 2.05, -6.15], light: [0, 0.3, 2.1] };
+/** Where the parts sit on the hunter model; matches HELI_PARTS until the hunter mesh lands. */
+export const HUNTER_PARTS = { mast: [0, 2.95, 0.15], tail: [0.3, 2.05, -6.15], light: [0, 0.3, 2.1] };
 /** The helipad on the police headquarters' roof, in the HQ model's frame (tools/blender/police_hq.py). */
 export const HELIPAD = { x: -26, y: 13.0, z: -24 };
 /**
- * How it flies. Speeds in m/s (75 is 270 km/h, so the fastest cars can outrun it on a straight),
- * heights in meters over whatever is below, times in seconds.
+ * How it flies. Speeds in m/s (100 is 360 km/h), heights in meters over whatever is below,
+ * times in seconds.
  */
 export const HELI = {
   spinUp: 5, spinDown: 8, climb: 7, descend: 3.5, hover: 22,
-  cruise: 55, clear: 28, maxSpeed: 75, accel: 9, vAccel: 5, vMax: 10, yawRate: 1.0, gain: 0.55,
+  cruise: 55, clear: 28, maxSpeed: 100, minSpeed: 16, accel: 16, vAccel: 5, vMax: 10, yawRate: 1.6, gain: 0.55,
   lead: 1.2, behind: 32, side: 14, lookahead: 2.5,
+  spotterWeaveW: 40, spotterWeaveL: 24, spotterWeaveT: 9,
+  spotterSlowSpeed: 12, spotterOrbitR: 38, spotterOrbitV: 20,
   lightRange: 190, spotR: 7, spotFollow: 2.2,
   fuel: 115, fuelBreak: 15, refuelTime: 40,
 };
+const SUBSTEP_HZ = 120;
+const TAU = Math.PI * 2;
 
 /**
  * The HUD's fuel warning for the helicopters of a pursuit (C7): `'leaving'` once any of them has
@@ -57,14 +64,18 @@ export const HELI_SLOTS = [
   { behind: 8, side: 48 },
 ];
 
-/** @typedef {{ x: number, y: number, z: number, vx: number, vz: number }} HeliTarget */
+/** @typedef {{ x: number, y: number, z: number, vx: number, vz: number, yaw?: number }} HeliTarget */
+/** @typedef {'hunter' | 'spotter'} HeliRole */
 /**
  * What the helicopter needs from the world each step.
  * @typedef {{ target: HeliTarget | null, skyline: Skyline, groundAt: (x: number, z: number) => number,
  *   covered?: (x: number, z: number, y: number) => boolean,
  *   stations?: { x: number, y: number, z: number, yaw: number }[],
  *   solid?: (x: number, z: number, y: number) => boolean,
- *   weather?: number }} HeliWorld
+ *   weather?: number,
+ *   heat?: number,
+ *   road?: import('./hunter.js').HunterRoad,
+ *   mineLanes?: Map<string, import('./hunter.js').MineLaneEntry> }} HeliWorld
  */
 
 /** The helipad on a police station in world space. @param {any} st */
@@ -163,15 +174,18 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 export class Heli {
   /**
    * @param {{ x: number, y: number, z: number, yaw: number }} pad
-   * @param {{ slot?: number, sky?: boolean, fuel?: number }} [opts] `slot` picks where it holds station
+   * @param {{ slot?: number, sky?: boolean, fuel?: number, role?: HeliRole, rand?: (() => number) | null }} [opts] `slot` picks where it holds station
    *   (`HELI_SLOTS`); a `sky` helicopter has no helipad: `pad` is a point in the sky it flies in from
    *   and back to, and it is put away there instead of landing.
    */
-  constructor(pad, { slot = 0, sky = false, fuel = HELI.fuel } = {}) {
+  constructor(pad, { slot = 0, sky = false, fuel = HELI.fuel, role = 'spotter', rand = null } = {}) {
     this.pad = pad;
     this.basePad = pad;
     this.slot = slot;
     this.sky = sky;
+    /** @type {HeliRole} */
+    this.role = role === 'hunter' ? 'hunter' : 'spotter';
+    this.hunter = this.role === 'hunter' ? createHunterState(slot, rand) : null;
     this.fuel = fuel;
     this.refuelTimer = 0;
     this.refueling = false;
@@ -203,6 +217,11 @@ export class Heli {
     return this.state === 'takeoff' || this.state === 'chase' || this.state === 'return' || this.state === 'landing';
   }
 
+  /** Readable hunter phase for the view, HUD and tests; null for a spotter. */
+  get phase() {
+    return this.hunter ? this.hunter.phase : null;
+  }
+
   /** Scrambles: spins up on the pad, or turns round if it was flying home. */
   launch() {
     if (this.refueling) return;
@@ -229,10 +248,26 @@ export class Heli {
 
   /** @param {number} dt @param {HeliWorld} w */
   update(dt, w) {
+    /** @type {{ type: string, [k: string]: any }[]} */
+    const events = [];
+    if (!(dt > 0)) {
+      this.light(0, w);
+      return events;
+    }
+    const n = Math.max(1, Math.ceil(dt * SUBSTEP_HZ - 1e-9));
+    const h = dt / n;
+    for (let i = 0; i < n; i++) this.stepSub(h, w, events);
+    return events;
+  }
+
+  /**
+   * @param {number} dt
+   * @param {HeliWorld} w
+   * @param {{ type: string, [k: string]: any }[]} events
+   */
+  stepSub(dt, w, events) {
     this.time += dt;
     if (this.blindTime > 0) this.blindTime = Math.max(0, this.blindTime - dt);
-    /** @type {{ type: string }[]} */
-    const events = [];
     if (this.state === 'chase') {
       this.fuel = Math.max(0, this.fuel - dt);
       if (this.fuel <= HELI.fuelBreak && !this.refueling) {
@@ -287,7 +322,13 @@ export class Heli {
         break;
       case 'takeoff':
         this.fly(dt, w, this.x, P.y + HELI.hover + 4, this.z, null);
-        if (this.y > P.y + HELI.hover) this.state = w.target ? 'chase' : 'return';
+        if (this.y > P.y + HELI.hover) {
+          this.state = w.target ? 'chase' : 'return';
+          if (this.state === 'chase' && Math.hypot(this.vx, this.vz) < HELI.minSpeed) {
+            this.vx = Math.sin(this.yaw) * HELI.minSpeed;
+            this.vz = Math.cos(this.yaw) * HELI.minSpeed;
+          }
+        }
         break;
       case 'chase': {
         const t = w.target;
@@ -295,13 +336,55 @@ export class Heli {
           this.state = 'return';
           break;
         }
+        if (this.role === 'hunter' && this.hunter) {
+          stepHunter(
+            this,
+            dt,
+            w,
+            this.hunter,
+            events,
+            (sdt, sw, gx, gy, gz, face, opts) => this.fly(sdt, sw, gx, gy, gz, face, opts),
+            HELI.clear,
+            HELI.maxSpeed,
+          );
+          break;
+        }
         const sp = Math.hypot(t.vx, t.vz);
+        if (sp < HELI.spotterSlowSpeed) {
+          const rx = this.x - t.x;
+          const rz = this.z - t.z;
+          const r = Math.hypot(rx, rz) || 1;
+          const ux = rx / r;
+          const uz = rz / r;
+          const dir = this.slot % 2 ? -1 : 1;
+          const tx = -uz * dir;
+          const tz = ux * dir;
+          const vr = clamp((HELI.spotterOrbitR - r) * 0.9, -18, 18);
+          const gy = w.groundAt(this.x, this.z) + HELI.cruise;
+          if (r > HELI.spotterOrbitR + 25) {
+            this.fly(dt, w, t.x + ux * HELI.spotterOrbitR, gy, t.z + uz * HELI.spotterOrbitR, t, { minSpeed: HELI.minSpeed });
+          } else {
+            this.fly(dt, w, this.x + tx * 20, gy, this.z + tz * 20, t, {
+              vx: tx * HELI.spotterOrbitV + ux * vr + t.vx,
+              vz: tz * HELI.spotterOrbitV + uz * vr + t.vz,
+              minSpeed: HELI.minSpeed,
+            });
+          }
+          break;
+        }
         const dx = sp > 3 ? t.vx / sp : Math.sin(this.yaw);
         const dz = sp > 3 ? t.vz / sp : Math.cos(this.yaw);
         const st = HELI_SLOTS[this.slot] || HELI_SLOTS[0];
-        const gx = t.x + t.vx * HELI.lead - dx * st.behind + dz * st.side;
-        const gz = t.z + t.vz * HELI.lead - dz * st.behind - dx * st.side;
-        this.fly(dt, w, gx, w.groundAt(gx, gz) + HELI.cruise, gz, t);
+        const theta = (TAU * this.time) / HELI.spotterWeaveT + this.slot * 2.1;
+        const weaveAcross = (HELI.spotterWeaveW * 0.5) * Math.sin(theta);
+        const weaveAlong = (HELI.spotterWeaveL * 0.5) * Math.sin(theta * 2);
+        const gx = t.x + t.vx * HELI.lead - dx * (st.behind - weaveAlong) + dz * (st.side + weaveAcross);
+        const gz = t.z + t.vz * HELI.lead - dz * (st.behind - weaveAlong) - dx * (st.side + weaveAcross);
+        this.fly(dt, w, gx, w.groundAt(gx, gz) + HELI.cruise, gz, t, {
+          vx: t.vx + (gx - this.x) * HELI.gain,
+          vz: t.vz + (gz - this.z) * HELI.gain,
+          minSpeed: HELI.minSpeed,
+        });
         break;
       }
       case 'return': {
@@ -349,29 +432,46 @@ export class Heli {
     this.rotorAngle = (this.rotorAngle + this.rotor * dt * Math.PI * 2 * 5.5) % (Math.PI * 2);
     this.tailAngle = (this.tailAngle + this.rotor * dt * Math.PI * 2 * 23) % (Math.PI * 2);
     this.light(dt, w);
-    return events;
   }
 
   /**
    * Flies toward (gx, gy, gz): a velocity toward it, eased in by the acceleration limits, never
-   * lower than the clearance over the skyline here and a little ahead. Faces the way it flies when
-   * moving, or `face` when hovering.
+   * lower than the clearance over the skyline here and a little ahead (unless `useLowFloor` lets
+   * the hunter fly a clear road corridor). Faces the way it flies when moving, or `face` when hovering.
    * @param {number} dt @param {HeliWorld} w @param {number} gx @param {number} gy @param {number} gz
    * @param {HeliTarget | null} face
+   * @param {{
+   *   vx?: number, vz?: number, maxSpeed?: number, minSpeed?: number,
+   *   vClimb?: number, vDescend?: number, vAccel?: number,
+   *   yawRateMax?: number, pitchMax?: number, rollMax?: number,
+   *   pitchGain?: number, rollGain?: number, pitchBias?: number,
+   *   useLowFloor?: boolean,
+   * }} [opts]
    */
-  fly(dt, w, gx, gy, gz, face) {
+  fly(dt, w, gx, gy, gz, face, opts = {}) {
     const aheadX = this.x + this.vx * HELI.lookahead;
     const aheadZ = this.z + this.vz * HELI.lookahead;
-    const floor = Math.max(w.skyline.at(this.x, this.z), w.skyline.at(aheadX, aheadZ), w.skyline.at(gx, gz)) + HELI.clear;
-    const ty = Math.max(gy, floor);
-    let wx = (gx - this.x) * HELI.gain;
-    let wz = (gz - this.z) * HELI.gain;
+    const skyHere = w.skyline.at(this.x, this.z);
+    const floor = Math.max(skyHere, w.skyline.at(aheadX, aheadZ), w.skyline.at(gx, gz)) + HELI.clear;
+    const ty = opts.useLowFloor ? Math.max(gy, w.groundAt(this.x, this.z) + 4) : Math.max(gy, floor);
+    const maxSpeed = opts.maxSpeed ?? HELI.maxSpeed;
+    const minSpeed = opts.minSpeed ?? 0;
+    let wx = opts.vx !== undefined ? opts.vx : (gx - this.x) * HELI.gain;
+    let wz = opts.vz !== undefined ? opts.vz : (gz - this.z) * HELI.gain;
     const ws = Math.hypot(wx, wz);
-    if (ws > HELI.maxSpeed) {
-      wx *= HELI.maxSpeed / ws;
-      wz *= HELI.maxSpeed / ws;
+    if (ws > maxSpeed) {
+      wx *= maxSpeed / ws;
+      wz *= maxSpeed / ws;
+    } else if (minSpeed > 0 && ws < minSpeed) {
+      const fx = ws > 1e-4 ? wx / ws : Math.sin(this.yaw);
+      const fz = ws > 1e-4 ? wz / ws : Math.cos(this.yaw);
+      wx = fx * minSpeed;
+      wz = fz * minSpeed;
     }
-    const wy = clamp((ty - this.y) * 0.8, -HELI.vMax, HELI.vMax);
+    const vClimb = opts.vClimb ?? HELI.vMax;
+    const vDescend = opts.vDescend ?? HELI.vMax;
+    const vAccel = opts.vAccel ?? HELI.vAccel;
+    const wy = clamp((ty - this.y) * 1.2, -vDescend, vClimb);
     let ax = (wx - this.vx) / Math.max(dt, 1e-3);
     let az = (wz - this.vz) / Math.max(dt, 1e-3);
     const a = Math.hypot(ax, az);
@@ -379,29 +479,61 @@ export class Heli {
       ax *= HELI.accel / a;
       az *= HELI.accel / a;
     }
-    const ay = clamp((wy - this.vy) / Math.max(dt, 1e-3), -HELI.vAccel, HELI.vAccel);
+    const ay = clamp((wy - this.vy) / Math.max(dt, 1e-3), -vAccel, vAccel);
     this.vx += ax * dt;
     this.vz += az * dt;
     this.vy += ay * dt;
+    if (minSpeed > 0) {
+      const sp = Math.hypot(this.vx, this.vz);
+      if (sp < minSpeed) {
+        const fx = sp > 1e-4 ? this.vx / sp : Math.sin(this.yaw);
+        const fz = sp > 1e-4 ? this.vz / sp : Math.cos(this.yaw);
+        this.vx = fx * minSpeed;
+        this.vz = fz * minSpeed;
+      }
+    }
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     this.y += this.vy * dt;
-    // Hard floor: never through a roof or a hillside, whatever the easing says.
-    const hard = w.skyline.at(this.x, this.z) + HELI.clear * 0.5;
-    if (this.y < hard) {
-      this.y = hard;
-      this.vy = Math.max(this.vy, 0);
+    const groundHere = w.groundAt(this.x, this.z);
+    if (opts.useLowFloor) {
+      const lowHard = groundHere + 4;
+      if (this.y < lowHard) {
+        this.y = lowHard;
+        this.vy = Math.max(this.vy, 0);
+      }
+      const hitNow = (w.solid && w.solid(this.x, this.z, this.y)) || (w.covered && w.covered(this.x, this.z, this.y));
+      if (hitNow) {
+        const skyHard = w.skyline.at(this.x, this.z) + HELI.clear * 0.5;
+        if (this.y < skyHard) {
+          this.y = skyHard;
+          this.vy = Math.max(this.vy, 0);
+        }
+      }
+    } else {
+      const blockedNow = w.solid
+        ? (w.solid(this.x, this.z, this.y) || (w.covered && w.covered(this.x, this.z, this.y)))
+        : this.y < w.skyline.at(this.x, this.z) + HELI.clear * 0.5;
+      const skyHard = Math.max(groundHere + 4, this.role === 'hunter' && !blockedNow ? groundHere + 4 : w.skyline.at(this.x, this.z) + HELI.clear * 0.5);
+      if (this.y < skyHard) {
+        this.y = skyHard;
+        this.vy = Math.max(this.vy, 0);
+      }
     }
     const speed = Math.hypot(this.vx, this.vz);
     const want = speed > 10 ? Math.atan2(this.vx, this.vz) : face ? Math.atan2(face.x - this.x, face.z - this.z) : this.yaw;
-    this.yaw = wrap(this.yaw + clamp(wrap(want - this.yaw), -HELI.yawRate * dt, HELI.yawRate * dt));
+    const yawRate = opts.yawRateMax ?? HELI.yawRate;
+    this.yaw = wrap(this.yaw + clamp(wrap(want - this.yaw), -yawRate * dt, yawRate * dt));
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     const along = ax * fx + az * fz;
     const across = ax * fz - az * fx;
     const fwd = this.vx * fx + this.vz * fz;
-    const pitch = clamp(along * 0.03 + fwd * 0.0035, -0.3, 0.35);
-    const roll = clamp(-across * 0.045, -0.5, 0.5);
+    const pitchMax = opts.pitchMax ?? 0.35;
+    const pitchMin = opts.pitchMax !== undefined ? -opts.pitchMax : -0.3;
+    const rollMax = opts.rollMax ?? 0.5;
+    const pitch = clamp(along * (opts.pitchGain ?? 0.03) + fwd * 0.0035 + (opts.pitchBias ?? 0), pitchMin, pitchMax);
+    const roll = clamp(-across * (opts.rollGain ?? 0.045), -rollMax, rollMax);
     const k = Math.min(1, dt * 2.5);
     this.pitch += (pitch - this.pitch) * k;
     this.roll += (roll - this.roll) * k;

@@ -22,7 +22,7 @@ import {
 
 /**
  * @typedef {{ x: number, y?: number, z: number }} VecLike
- * @typedef {{ x: number, y?: number, z: number, armed: boolean, by: 'player' | 'police' | 'racer' }} MineInput
+ * @typedef {{ x: number, y?: number, z: number, groundY?: number, armed: boolean, by: 'player' | 'police' | 'racer', heli?: boolean, falling?: boolean }} MineInput
  * @typedef {{
  *   by?: 'player' | 'police' | 'racer',
  *   to?: VecLike,
@@ -64,7 +64,7 @@ import {
 
 const RING_POOL = FX.pools.rings;
 const SPARK_POOL = FX.pools.sparks;
-const MINE_POOL = FX.pools.mines;
+const MINE_POOL = Math.max(FX.pools.mines, 32);
 const ARC_POOL = FX.pools.arcs;
 
 const FX_MAX_VERTS =
@@ -647,7 +647,7 @@ export class WeaponEffects {
         const isRacer = m.by === 'racer';
         const mineCol = isPolice ? C_MINE_POLICE : isRacer ? C_MINE_RACER : C_MINE_PLAYER;
         const flareCol = isPolice ? C_FLARE_POLICE : isRacer ? C_FLARE_RACER : C_FLARE_PLAYER;
-        const lampLit = mineLampOn(this._clock, !!m.armed);
+        const lampLit = mineLampOn(this._clock, !!m.armed || !!m.heli);
 
         _mat4.makeTranslation(mx, my, mz);
         this.mineBodyMesh.setMatrixAt(mineCount, _mat4);
@@ -678,7 +678,7 @@ export class WeaponEffects {
           const dz = mz - camZ;
           if (dx * dx + dz * dz <= warnR2) {
             const k = m.armed ? 0.95 : 0.45;
-            this._emitWarnCircle(mx, my + 0.05, mz, FX.mine.triggerRadius, mineCol.r * k, mineCol.g * k, mineCol.b * k);
+            this._emitWarnCircle(mx, (m.groundY ?? my) + 0.05, mz, FX.mine.triggerRadius, mineCol.r * k, mineCol.g * k, mineCol.b * k);
           }
         }
       }

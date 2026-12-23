@@ -9,10 +9,12 @@
 import * as THREE from 'three';
 import { smoothNormals } from '../render/builder.js';
 import { BEAMS, psxBasic, psxLambert, psxUniforms } from '../render/psx.js';
-import { HELI, HELI_PARTS } from './heli.js';
+import { HELI, HELI_PARTS, HUNTER_PARTS } from './heli.js';
 
 /** The three models World.create loads for it. */
 export const HELI_MODELS = ['heli', 'heli_rotor', 'heli_tail'];
+/** Optional hunter model names, falling back to `HELI_MODELS` until exported. */
+export const HUNTER_MODELS = ['heli_hunter', 'heli_hunter_rotor', 'heli_hunter_tail'];
 
 /** A mesh of a Blender model with the game's materials. @param {import('../world/lots.js').ModelData} m */
 export function meshOf(m) {
@@ -34,18 +36,24 @@ const _d = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 
 export class HeliView {
-  /** @param {Record<string, import('../world/lots.js').ModelData>} models */
-  constructor(models) {
+  /**
+   * @param {Record<string, import('../world/lots.js').ModelData>} models
+   * @param {import('./heli.js').HeliRole} [role]
+   */
+  constructor(models, role = 'spotter') {
     this.group = new THREE.Group();
     this.group.name = 'police-heli';
     this.group.rotation.order = 'YXZ';
-    this.ok = HELI_MODELS.every((k) => models[k]);
+    const useHunter = role === 'hunter' && HUNTER_MODELS.every((k) => models[k]);
+    const names = useHunter ? HUNTER_MODELS : HELI_MODELS;
+    this.parts = useHunter ? HUNTER_PARTS : HELI_PARTS;
+    this.ok = names.every((k) => models[k]);
     if (!this.ok) return;
-    this.body = meshOf(models.heli);
-    this.rotor = meshOf(models.heli_rotor);
-    this.tail = meshOf(models.heli_tail);
-    this.rotor.position.set(...HELI_PARTS.mast);
-    this.tail.position.set(...HELI_PARTS.tail);
+    this.body = meshOf(models[names[0]]);
+    this.rotor = meshOf(models[names[1]]);
+    this.tail = meshOf(models[names[2]]);
+    this.rotor.position.set(...this.parts.mast);
+    this.tail.position.set(...this.parts.tail);
     this.group.add(this.body, this.rotor, this.tail);
     // The shaft of light: bright at the lamp, fading to nothing well above the ground, so a camera
     // standing in the spot is not looking through a wall of it.
@@ -88,7 +96,7 @@ export class HeliView {
       this.slot = -1;
       return;
     }
-    _o.set(...HELI_PARTS.light);
+    _o.set(...this.parts.light);
     g.localToWorld(_o);
     _d.set(sp.x - _o.x, sp.y - _o.y, sp.z - _o.z);
     const len = _d.length();
