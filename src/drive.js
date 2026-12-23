@@ -9,6 +9,7 @@ import { Car } from './vehicles/car.js';
 import { jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
+import { holdRoad } from './vehicles/road-hold.js';
 import { CameraRig, VIEW_NAMES } from './render/cameras.js';
 import { setPoolLight } from './render/pools.js';
 import { Minimap } from './ui/minimap.js';
@@ -260,6 +261,8 @@ export class Drive {
     this.blockUnits = [];
     /** The roadblock's barriers. @type {any[]} */
     this.blockBarriers = [];
+    /** The speed and place on the road the car holds while the map is open, null while the player drives. @type {{ speed: number, left: number | null } | null} */
+    this.coasting = null;
     this.pursuitView3d = new PursuitView(world.models || {});
     world.add(this.pursuitView3d.group);
     // The units see through what the player can see through, and drive on the ground.
@@ -1408,6 +1411,26 @@ export class Drive {
   }
 
   /**
+   * One step of the drive with nobody at the wheel, for the map: no key counts and the car holds its road (`holdRoad`) at the speed it had
+   * when the coasting began.
+   * @param {number} dt
+   */
+  coast(dt) {
+    const { input } = this;
+    const s = this.car.state;
+    if (this.coasting === null) this.coasting = { speed: s.speed, left: null };
+    const spot = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+    const on = this.world.ground.roads.query(s.x, s.z, spot, 0, -Infinity, s.y + 1);
+    const hold = holdRoad(s, this.car.spec, on ? /** @type {any} */ (spot) : null, this.coasting, this.traffic.agents);
+    this.input = /** @type {any} */ ({ pressed: () => false, held: () => false, drive: () => hold, rumble: () => {}, bindings: input.bindings });
+    try {
+      this.update(dt);
+    } finally {
+      this.input = input;
+    }
+  }
+
+  /**
    * @param {number} dt
    * @returns {'pause' | null}
    */
@@ -1751,11 +1774,12 @@ export class Drive {
     return fxOn('lens') ? Math.max(0, this.rig.impact.lens) : 0;
   }
 
-  /** @param {boolean} [speedEffects] */
-  render(speedEffects = true) {
+  /** @param {boolean} [speedEffects] @param {number} [lift] how much brighter than the hour asks for, for the map */
+  render(speedEffects = true, lift = 1) {
     this.stage.camera.updateMatrixWorld();
     this.world.update(this.stage.camera, this.car.group.position);
-    this.stage.setGrade(this.world.look.grade);
+    const { grade } = this.world.look;
+    this.stage.setGrade(lift === 1 ? grade : { ...grade, exposure: grade.exposure * lift });
     const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
     this.stage.setSpeedFx(speedEffects && this.car
       ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask, lens: this.lens() }

@@ -807,3 +807,38 @@ export function snapCursor(sx, sy, view, pois, roads) {
     distPx: 0,
   };
 }
+
+/**
+ * The live map: the world itself from straight above, through so long a lens (`fov`) that it is flat as a map and the drawn roads lie on the
+ * real ones, hills included. `span` is the meters from top to bottom it opens with, about what the traffic lives in round the player; between
+ * `photoFrom` and `photoFull` it gives way to the photo. `speed` is how fast the world goes on.
+ */
+export const LIVE = { fov: 8, span: 520, photoFrom: 640, photoFull: 880, speed: 0.12, roads: 0.34, roadsNear: 0.18 };
+
+/** How much of the photo covers the live world at a zoom, 0 to 1. @param {number} zoom @param {number} viewportHeight */
+export function photoAlpha(zoom, viewportHeight) {
+  return easeInOut(clamp((viewportHeight / zoom - LIVE.photoFrom) / (LIVE.photoFull - LIVE.photoFrom), 0, 1));
+}
+
+/**
+ * The camera over (x, z) that shows the ground at height `y` at the map's own scale.
+ * @param {number} x @param {number} z @param {number} y @param {number} zoom px/m @param {number} viewportHeight px @param {number} [fov]
+ */
+export function livePose(x, z, y, zoom, viewportHeight, fov = LIVE.fov) {
+  const span = Math.min(LIVE.photoFull, viewportHeight / zoom);
+  const height = span / (2 * Math.tan((fov * Math.PI) / 360));
+  return {
+    pos: /** @type {[number, number, number]} */ ([x, y + height, z]),
+    quat: TOP_DOWN_QUAT,
+    fov,
+    near: Math.max(1, height - 500),
+    far: height + 500,
+    fogNear: height + 1000,
+    fogFar: height + 2000,
+  };
+}
+
+/** How fast the world goes on under the map, by the flight's progress: full in the car, slow above it. @param {number} u */
+export function worldSpeed(u) {
+  return lerp(1, LIVE.speed, easeInOut(clamp(u / FLIGHT_CAM_END, 0, 1)));
+}

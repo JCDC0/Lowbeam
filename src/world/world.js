@@ -25,7 +25,7 @@ import { buildPoles } from './build-poles.js';
 import { buildGuideSigns } from './build-guide-signs.js';
 import { buildLamps, buildTown } from './props.js';
 import { LampGlow } from './build-lamp-glow.js';
-import { buildTrees } from './build-trees.js';
+import { buildTrees, mapReach } from './build-trees.js';
 import { buildGreenery } from './build-greenery.js';
 import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
@@ -50,6 +50,8 @@ export const FOG = { color: 0x070a14, near: 30, far: 420 };
 /** Chunks whose center is farther than this from the camera are hidden: they are lost in the fog. */
 const TREE_DRAW = FOG.far + 180;
 const GROUND_DRAW = FOG.far + 200;
+/** From the middle of a piece of the world to its far corner, for the live map, which draws only what its camera sees. */
+const CHUNK_REACH = 240;
 
 export class World {
   /**
@@ -291,8 +293,9 @@ export class World {
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
-    for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (c.far ?? TREE_DRAW);
-    for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < GROUND_DRAW;
+    const reach = mapReach(camera);
+    for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? TREE_DRAW);
+    for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : GROUND_DRAW);
     if (focus) {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
       psxUniforms.uLocalColor.value.multiplyScalar(this.look.lamp);

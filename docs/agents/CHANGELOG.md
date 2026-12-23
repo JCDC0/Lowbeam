@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.21.0 (2026-12-23)
+
+The live map (Jc: "for the map to also just be the present world with translucent lines for the roads", with slow motion to see what the police are doing).
+
+- The map screen shows the world itself from above, at 12 % speed, under see-through road lines; police, racers and traffic go on moving. Far out it gives way to the photo as before.
+- The camera's lens is so long (8 degrees) that the lines lie on the real roads, on hills too.
+- The car holds its road while the map is open (`road-hold.js`), slows for bends and stops behind cars. The map follows it until the player pans.
+- About 14 ms a frame at 720 lines on an RTX 4060, against 8 while driving.
+
 ## 0.20.1 (2026-12-23)
 
 The expressway's city end (Jc: "Fix the city end"). Cars crossed their line into a full lane, stood at the end of the road inside the town's traffic with their speed

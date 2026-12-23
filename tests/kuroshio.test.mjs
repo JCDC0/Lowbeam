@@ -199,7 +199,7 @@ test('grades stay within maxGrade (outside jump bumps, allowing two SAKAMACHI st
   for (const r of g.roads.roads) {
     const lim = (r.def.maxGrade || 0.1) + (r.lifted ? 0.045 : 0.015);
     const bumpSpans = (r.def.bumps || []).map((b) => [r.path.nearest(b.at[0], b.at[1]).s, b.half + 12]);
-    let worst = 0;
+    let worst = -Infinity;
     let worstAt = 0;
     for (let s = 0; s < r.path.length - 12; s += 8) {
       if (bumpSpans.some(([c, h]) => Math.abs(s + 6 - c) < h)) continue;
@@ -497,6 +497,40 @@ test("no car waits past its line at the expressway's city end, nor leaves it int
   }
   assert.equal(hits, 0, `${hits} cars knocked`);
   assert.ok(through >= 5, `only ${through} cars came off the expressway`);
+});
+
+test('a car left to hold its road while the map is open stays on it and stops behind another', async () => {
+  const { holdRoad } = await import('../src/vehicles/road-hold.js');
+  const { createVehicleState, stepVehicle } = await import('../src/vehicles/physics.js');
+  const { CARS } = await import('../src/vehicles/specs.js');
+  const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+  const run = (spec, id, at, speed, seconds, others = []) => {
+    const road = g.roads.byId.get(id);
+    const p = { ...road.path.sample(at) };
+    const s = createVehicleState(spec);
+    Object.assign(s, { x: p.x + p.tz * 2, z: p.z - p.tx * 2, y: road.heightAt(at), yaw: Math.atan2(p.tx, p.tz), vx: p.tx * speed, vz: p.tz * speed, speed, gear: 4 });
+    let worst = -Infinity;
+    const keep = { speed, left: null };
+    for (let t = 0; t < seconds * 120; t++) {
+      const on = g.roads.query(s.x, s.z, hit, 0, -Infinity, s.y + 1);
+      stepVehicle(s, spec, holdRoad(s, spec, on ? hit : null, keep, others), (x, z, y) => g.at(x, z, y), 1 / 120);
+      const near = road.path.nearest(s.x, s.z);
+      worst = Math.max(worst, Math.hypot(s.x - near.x, s.z - near.z) - road.hwAt(near.s));
+    }
+    return { s, worst };
+  };
+  for (const spec of CARS) {
+    for (const [id, at, speed] of [['c1-r', 1500, 60], ['tani', 600, 38], ['kuro', 4000, 30], ['misaki', 1200, 35]]) {
+      const { worst } = run(spec, id, at, speed, 12);
+      assert.ok(worst < -0.5, `${spec.id} on ${id} came to ${worst.toFixed(1)} m past the edge`);
+    }
+  }
+  const road = g.roads.byId.get('tani');
+  const p = { ...road.path.sample(800) };
+  const wall = { x: p.x + p.tz * 2, z: p.z - p.tx * 2, vx: 0, vz: 0 };
+  const { s } = run(CARS[0], 'tani', 650, 35, 10, [wall]);
+  const gap = Math.hypot(s.x - wall.x, s.z - wall.z);
+  assert.ok(gap > 5 && gap < 40 && s.speed < 2, `stopped ${gap.toFixed(1)} m short at ${s.speed.toFixed(1)} m/s`);
 });
 
 const allModels = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [

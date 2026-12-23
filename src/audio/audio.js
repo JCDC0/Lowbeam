@@ -28,7 +28,7 @@ import { rainGains } from './rain.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
-/** @typedef {'title' | 'garage' | 'loading' | 'drive' | 'pause' | 'free'} Mode */
+/** @typedef {'title' | 'garage' | 'loading' | 'drive' | 'pause' | 'map' | 'free'} Mode */
 /** @typedef {{ volume: number, on: boolean }} ChannelSetting */
 /** @typedef {import('./passby.js').PassByEvent} PassByEvent */
 
@@ -51,6 +51,7 @@ const MODES = {
   loading: { engine: 0, fx: 0, amb: 0, music: 0.5, rain: 0 },
   drive: { engine: 1, fx: 1, amb: 1, music: 1, rain: 1 },
   pause: { engine: 0, fx: 0, amb: 0.2, music: 0.45, rain: 0.4 },
+  map: { engine: 0.18, fx: 0.35, amb: 0.4, music: 0.7, rain: 0.5 },
   free: { engine: 1, fx: 1, amb: 1, music: 1, rain: 1 },
 };
 

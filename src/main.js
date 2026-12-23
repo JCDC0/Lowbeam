@@ -105,7 +105,7 @@ function setState(next) {
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
   if (state === 'menu') menu.refresh(garage.spec);
-  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : (state === 'map' ? 'pause' : state)));
+  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
@@ -275,10 +275,12 @@ function step(now) {
       audio.ui('select');
       setState('map');
     } else {
+      drive.coasting = null;
       if (drive.update(dt) === 'pause') setState('pause');
       drive.render(state === 'drive');
     }
   } else if (state === 'map') {
+    map.stepWorld(dt);
     const ev = map.update(input, drive?.car, dt);
     if (ev === 'closing') {
       audio.ui('back');
@@ -290,7 +292,7 @@ function step(now) {
       replayDriveHits = map.takeDriveHits();
       setState('drive');
     } else {
-      if (drive) drive.render(false);
+      if (drive && !map.covered) drive.render(false, map.lift);
       map.render(drive?.car ?? null);
     }
   } else if (state === 'pause') {

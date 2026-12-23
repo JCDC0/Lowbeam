@@ -25,9 +25,12 @@ import {
   flightPose,
   formatDist,
   isClickMove,
+  LIVE,
   legendKinds,
+  livePose,
   metersPerPixelAt,
   panDelta,
+  photoAlpha,
   roadDrawClass,
   roadWidthPx,
   rotateByQuat,
@@ -35,6 +38,7 @@ import {
   snapCursor,
   startZoomFor,
   visibleCells,
+  worldSpeed,
   worldToScreen,
   zoomAt,
   zoomForHeight,
@@ -352,4 +356,29 @@ test('road cells bucket into 1 km tiles, cull cleanly, enforce 1.2 px min width,
 
   assert.equal(formatDist(420.4), '420 M');
   assert.equal(formatDist(1460), '1.5 KM');
+});
+
+test('the live map: the camera and the drawn map agree, hills hardly shift, and the photo takes over far out', () => {
+  const cam = { x: 400, z: -900 };
+  for (const zoom of [3, 720 / LIVE.span, 1]) {
+    const pose = livePose(cam.x, cam.z, 20, zoom, 720);
+    const view = { camX: cam.x, camZ: cam.z, zoom, width: 1280, height: 720 };
+    for (const [dx, dz] of [[0, 0], [100, 60], [-90, -110]]) {
+      const on = (y) => {
+        const p = projectToScreen({ x: cam.x + dx, y, z: cam.z + dz }, pose, 1280, 720, 1);
+        return [p.x, p.y];
+      };
+      const flat = worldToScreen(cam.x + dx, cam.z + dz, view);
+      const [x, y] = on(20);
+      const fx = Array.isArray(flat) ? flat[0] : flat.x;
+      const fy = Array.isArray(flat) ? flat[1] : flat.y;
+      assert.ok(Math.hypot(x - fx, y - fy) < 0.5, `zoom ${zoom}: ${x},${y} against ${fx},${fy}`);
+      const [hx, hy] = on(60);
+      assert.ok(Math.hypot(hx - x, hy - y) < 10 * zoom, `a 40 m hill shifts ${Math.hypot(hx - x, hy - y) / zoom} m`);
+    }
+  }
+  assert.equal(photoAlpha(720 / LIVE.span, 720), 0);
+  assert.equal(photoAlpha(MIN_ZOOM, 720), 1);
+  assert.equal(worldSpeed(0), 1);
+  near(worldSpeed(1), LIVE.speed, 1e-9);
 });

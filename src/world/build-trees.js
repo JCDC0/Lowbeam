@@ -586,10 +586,21 @@ export function createChunkLOD(cx, cz, near, farObj) {
     const half = TREE_CHUNK / 2;
     const dist = Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE;
     // Upright cards show nothing from above: the map screen's camera, looking down, keeps the real crowns farther out.
-    lod.setDistance(camera.matrixWorld.elements[9] > 0.8 ? dist - DOWN_REACH : dist);
+    const reach = mapReach(camera);
+    if (reach) lod.setDistance(dist - EDGE < reach ? 0 : TREE_DRAW);
+    else lod.setDistance(camera.matrixWorld.elements[9] > 0.8 ? dist - DOWN_REACH : dist);
   };
   lod.setDistance(FAR_SWITCH + 1);
   return lod;
+}
+
+/**
+ * How far from its middle the live map's camera sees, straight down through a long lens, in meters; 0 for any other camera.
+ * @param {any} camera
+ */
+export function mapReach(camera) {
+  if (camera.fov >= 30 || camera.matrixWorld.elements[9] < 0.99) return 0;
+  return camera.position.y * Math.tan((camera.fov * Math.PI) / 360) * Math.hypot(1, camera.aspect);
 }
 
 /**

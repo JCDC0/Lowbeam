@@ -74,7 +74,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
-  physics,gauges,thermal,exhaust,nitrous,nitrous-earn,dash}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
+  physics,gauges,thermal,exhaust,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
   soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
@@ -185,6 +185,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`) |
 | `src/vehicles/cockpit.js` | The cockpit interior: dash, closed binnacle, pillars, seats, steering wheel, and where its camera sits |
+| `src/vehicles/road-hold.js` | Keeps the car on its road while the map is open |
 | `src/vehicles/ride.js` | The body on its springs (heave, pitch, roll), for the player and the traffic |
 | `src/vehicles/exhaust.js`, `exhaust-fx.js` | Flames, sparks, smoke |
 | `src/traffic/net.js` | Every road as directed lanes, links, traffic lights; `lanesAt`, `locate` and `route` (Dijkstra over the lanes, U-turns included) |
@@ -220,9 +221,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.20.1)
+## Current state (0.21.0)
 
-756 tests pass; the type check is clean. By area:
+758 tests pass; the type check is clean. By area:
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -239,8 +240,11 @@ timber, farm fence or block wall, ending only in the sea or a building. A layout
 the layout. Tracks over 700 m have a dirt yard to turn and jump in (`fences.yards`). The open land is woods of about 430,000 trees, most 11 to 20 m tall
 (`forest.js`, `build-trees.js`), in stands of cedar, broadleaf and coast pine. City ground is paved only within `TOWN_REACH` of a street (`ground.pavedAt`), streets that ran past their last corner are cut back to it or
 led on to the next road (`cutLooseEnds`), and the container pier (`APRONS`) is reached by FUTO-DORI and open to drive on. The map screen (Tab)
-flies the camera from the car to 260 m straight above it and fades into the map: a photo of the world (`assets/map/kuroshio.jpg`, taken by `tools/mapbake.js`; bake it
-again after any change to the map) under the drawn roads, the mouse as the crosshair, snapping to places and roads.
+is the world itself (0.21.0): the camera flies from the car to straight above it and its lens lengthens to 8 degrees (`livePose`, `LIVE` in `ui/map-view.js`), so the see-through
+road lines lie on the real roads. The world goes on at 12 % speed (`MapScreen.stepWorld`, `Drive.coast`), the car holding its road and speed and braking for bends and cars ahead
+(`vehicles/road-hold.js`), so the flight back lands where the car is by then. Near enough, the markers are outlines round the real cars. Between 640 and 880 m from top to bottom it
+gives way to a photo of the world (`assets/map/kuroshio.jpg`, taken by `tools/mapbake.js`; bake it
+again after any change to the map) under the drawn roads, and the world is no longer drawn; the mouse is the crosshair, snapping to places and roads.
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have

@@ -17,6 +17,7 @@ import {
   GROUND_BRIGHTNESS,
   GROUND_IMAGE_SIZE,
   GROUND_TINT,
+  LIVE,
   MIN_ZOOM,
   MAX_ZOOM,
   OPEN_DURATION,
@@ -36,12 +37,15 @@ import {
   formatDist,
   isClickMove,
   legendKinds,
+  livePose,
   panDelta,
+  photoAlpha,
   roadWidthPx,
   screenToWorld,
   snapCursor,
   startZoomFor,
   visibleCells,
+  worldSpeed,
   worldToScreen,
   zoomAt,
   zoomForHeight,
@@ -339,6 +343,10 @@ export class MapScreen {
     /** @type {{ near: number, far: number } | null} */
     this.savedFog = null;
     this.savedCockpit = false;
+    /** The ground's height under the live map's camera. */
+    this.eyeY = 0;
+    /** @type {HTMLCanvasElement | null} */
+    this.roadLayer = null;
     /** @type {{ from: number, to: number, t: number, duration: number } | null} */
     this.autoZoom = null;
     /** @type {{ camX: number, camZ: number, zoom: number } | null} */
@@ -705,17 +713,9 @@ export class MapScreen {
     const fog = world?.scene?.fog;
     if (car && cam && fog && typeof rig.applyFlight === 'function') {
       this.flightCapable = true;
-      this.startPose = {
-        pos: [cam.position.x, cam.position.y, cam.position.z],
-        quat: [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w],
-        fov: cam.fov,
-        near: cam.near,
-        far: cam.far,
-        fogNear: fog.near,
-        fogFar: fog.far,
-      };
-      this.carPos = { x: car.state.x, y: car.state.y, z: car.state.z };
       this.savedFog = { near: fog.near, far: fog.far };
+      this.readDrive();
+      this.eyeY = car.state.y;
       this.savedCockpit = rig.view === 'cockpit';
       this.flightU = 0;
       this.mapAlpha = 0;
@@ -737,6 +737,72 @@ export class MapScreen {
       }
       this.zoom = startZoomFor(this.width, this.height);
     }
+  }
+
+  /** Where the drive's own camera and the car are now: the flight's near end. */
+  readDrive() {
+    const cam = this.driveRef.rig.camera;
+    const s = this.carRef.state;
+    this.startPose = {
+      pos: [cam.position.x, cam.position.y, cam.position.z],
+      quat: [cam.quaternion.x, cam.quaternion.y, cam.quaternion.z, cam.quaternion.w],
+      fov: cam.fov,
+      near: cam.near,
+      far: cam.far,
+      fogNear: this.savedFog?.near ?? 1,
+      fogFar: this.savedFog?.far ?? 1000,
+    };
+    this.carPos = { x: s.x, y: s.y, z: s.z };
+  }
+
+  /**
+   * Lets the world go on slowly under the map, the car holding its road. The drive steps with its own camera, so the flight back lands where
+   * the car is by then; the map follows the car until the player moves it.
+   * @param {number} dt
+   */
+  stepWorld(dt) {
+    if (!this.flightCapable || !this.carPos || typeof this.driveRef?.coast !== 'function') return;
+    const { x, z } = this.carPos;
+    this.driveRef.rig.applyFlight(null);
+    this.driveRef.coast(Math.min(dt, 0.1) * worldSpeed(this.flightU));
+    this.readDrive();
+    if (this.phase === 'open' && !this.hasMoved && !this.dragging) {
+      this.camX += this.carPos.x - x;
+      this.camZ += this.carPos.z - z;
+    }
+  }
+
+  /** Whether the photo hides the world whole, so that nobody has to draw it. */
+  get covered() {
+    return this.phase === 'open' && !!this.groundCanvas && (!this.flightCapable || photoAlpha(this.zoom, this.height) >= 1);
+  }
+
+  /** How much brighter the world is shown under the map: at night its streets are too dark to read from so high up. */
+  get lift() {
+    return 1 + 0.7 * this.mapAlpha * (this.worldRef?.look?.lamp ?? 0);
+  }
+
+  /** Puts the camera over the map's middle. @param {number} dt @param {number} [fov] */
+  applyLive(dt, fov = LIVE.fov) {
+    if (!this.flightCapable) return;
+    const y = this.worldRef?.ground?.at?.(this.camX, this.camZ, 1e4)?.h ?? this.eyeY;
+    this.eyeY = lerp(Math.max(0, y), this.eyeY, Math.exp(-4 * dt));
+    const pose = livePose(this.camX, this.camZ, this.eyeY, this.zoom, this.height, fov);
+    this.driveRef?.rig?.applyFlight?.(pose);
+    const fog = this.worldRef?.scene?.fog;
+    if (fog) {
+      fog.near = pose.fogNear;
+      fog.far = pose.fogFar;
+    }
+    this.carRef?.showCockpit?.(false);
+  }
+
+  /** The end of the flight, from straight above on: the lens lengthens while the picture keeps its size. @param {number} dt */
+  flightLens(dt) {
+    if (this.flightU <= FLIGHT_CAM_END) return;
+    const k = easeInOut((this.flightU - FLIGHT_CAM_END) / (1 - FLIGHT_CAM_END));
+    if (k < 1 && !this.closeFrom) this.eyeY = this.carPos?.y ?? this.eyeY;
+    this.applyLive(dt, 2 * Math.atan(Math.tan((TOP_FOV * Math.PI) / 360) * (Math.tan((LIVE.fov * Math.PI) / 360) / Math.tan((TOP_FOV * Math.PI) / 360)) ** k) * (180 / Math.PI));
   }
 
   /** Starts the reverse close transition from wherever the flight currently is. */
@@ -848,6 +914,7 @@ export class MapScreen {
         this.camX = this.carPos.x;
         this.camZ = this.carPos.z;
         this.zoom = zoomForHeight(Math.max(1, fp.heightAboveCar), fp.fov, this.height);
+        this.flightLens(dt);
       } else {
         this.mapAlpha = easeInOut(clamp((this.flightU - FLIGHT_MAP_START) / (1 - FLIGHT_MAP_START), 0, 1));
       }
@@ -857,7 +924,7 @@ export class MapScreen {
         if (this.flightCapable) {
           this.autoZoom = {
             from: this.zoom,
-            to: startZoomFor(this.width, this.height),
+            to: this.height / LIVE.span,
             t: 0,
             duration: ZOOM_OUT_DURATION,
           };
@@ -889,6 +956,7 @@ export class MapScreen {
           this.camZ = this.carPos.z;
           this.zoom = zoomForHeight(Math.max(1, fp.heightAboveCar), fp.fov, this.height);
         }
+        this.flightLens(dt);
       } else {
         this.mapAlpha = easeInOut(clamp((this.flightU - FLIGHT_MAP_START) / (1 - FLIGHT_MAP_START), 0, 1));
         if (this.flightU <= FLIGHT_MAP_START) this.flightU = 0;
@@ -1046,6 +1114,7 @@ export class MapScreen {
       this.toggleWaypointAt(cp.x, cp.y);
     }
 
+    this.applyLive(stepDt);
     return null;
   }
 
@@ -1081,7 +1150,11 @@ export class MapScreen {
     const view = this.view();
     const toScreen = (wx, wz) => [cx + (wx - this.camX) * z, cy + (wz - this.camZ) * z];
 
-    if (this.groundCanvas) {
+    const photo = this.flightCapable ? photoAlpha(z, h) : 1;
+    if (photo <= 0.001) {
+      // Nothing is painted over the world itself.
+    } else if (this.groundCanvas) {
+      g.globalAlpha = alpha * photo;
       g.fillStyle = '#07101c';
       g.fillRect(0, 0, w, h);
       const halfImg = GROUND_IMAGE_SIZE * 0.5;
@@ -1092,6 +1165,7 @@ export class MapScreen {
       g.fillRect(0, 0, w, h);
       this.renderVectorGround(g, cx, cy, z, dpr);
     }
+    g.globalAlpha = alpha;
 
     g.strokeStyle = 'rgba(255, 180, 60, 0.06)';
     g.lineWidth = 1;
@@ -1109,7 +1183,7 @@ export class MapScreen {
     }
     g.stroke();
 
-    this.renderRoads(g, view, cx, cy, z, dpr);
+    this.renderRoadLayer(g, view, cx, cy, z, dpr, alpha * lerp(lerp(LIVE.roads, LIVE.roadsNear, clamp((z - 1) / 1.5, 0, 1)), 1, photo));
 
     const routeInfo = this.getRoute ? this.getRoute() : null;
     const route = routeInfo?.route;
@@ -1222,6 +1296,9 @@ export class MapScreen {
       }
     }
 
+    // Near enough to see the cars themselves, a marker is only an outline round its car.
+    const seeCars = photo < 0.5 && z >= 1;
+    const carScale = Math.max(1.5, z * 0.7);
     const racers = (this.getRacers ? this.getRacers() : null) || [];
     for (const r of racers) {
       const [rx, ry] = toScreen(r.x, r.z);
@@ -1229,8 +1306,9 @@ export class MapScreen {
       g.save();
       g.translate(rx, ry);
       g.rotate(-r.yaw);
+      if (seeCars) g.scale(carScale, carScale);
       g.fillStyle = VIOLET;
-      g.strokeStyle = '#12081c';
+      g.strokeStyle = seeCars ? VIOLET : '#12081c';
       g.lineWidth = 1.4;
       g.beginPath();
       g.moveTo(0, 7.5);
@@ -1238,7 +1316,7 @@ export class MapScreen {
       g.lineTo(0, -2.5);
       g.lineTo(-5.5, -5.5);
       g.closePath();
-      g.fill();
+      if (!seeCars) g.fill();
       g.stroke();
       g.restore();
     }
@@ -1268,6 +1346,8 @@ export class MapScreen {
       g.save();
       g.translate(mx, my);
       g.rotate(-m.yaw);
+      const outline = seeCars && m.kind !== 'heli';
+      if (outline) g.scale(carScale, carScale);
 
       if (m.kind === 'heli') {
         g.fillStyle = '#5ad5ff';
@@ -1288,7 +1368,7 @@ export class MapScreen {
           ? (m.sees ? (sirenRed ? '#ffa62b' : '#7a5410') : '#9aa3b2')
           : (sirenRed ? '#ff2b3d' : '#2b7fff');
         g.fillStyle = colour;
-        g.strokeStyle = '#fff';
+        g.strokeStyle = outline ? colour : '#fff';
         g.lineWidth = 1.5;
         g.beginPath();
         g.moveTo(0, 8);
@@ -1296,7 +1376,7 @@ export class MapScreen {
         g.lineTo(0, -3);
         g.lineTo(-6, -6);
         g.closePath();
-        g.fill();
+        if (!outline) g.fill();
         g.stroke();
       }
       g.restore();
@@ -1334,16 +1414,17 @@ export class MapScreen {
 
       g.translate(px, py);
       g.rotate(-heading);
+      if (seeCars) g.scale(carScale, carScale);
       g.fillStyle = AMBER;
-      g.strokeStyle = '#000';
-      g.lineWidth = 2;
+      g.strokeStyle = seeCars ? AMBER : '#000';
+      g.lineWidth = seeCars ? 1.4 : 2;
       g.beginPath();
       g.moveTo(0, 10);
       g.lineTo(8, -8);
       g.lineTo(0, -4);
       g.lineTo(-8, -8);
       g.closePath();
-      g.fill();
+      if (!seeCars) g.fill();
       g.stroke();
       g.restore();
 
@@ -1357,7 +1438,7 @@ export class MapScreen {
     }
 
     this.renderFrame(g, w, h);
-    if (this.phase === 'open') this.renderCrosshair(g, w, h, cp, snap, car);
+    if (this.phase === 'open' && (this.hasMoved || this.cursorMode === 'mouse' || !this.flightCapable)) this.renderCrosshair(g, w, h, cp, snap, car);
     g.restore();
   }
 
@@ -1478,6 +1559,33 @@ export class MapScreen {
   }
 
   /**
+   * The roads drawn whole on a sheet of their own and laid over the world at `alpha`: strokes that cross would show twice otherwise.
+   * @param {CanvasRenderingContext2D} g @param {import('./map-view.js').MapView} view
+   * @param {number} cx @param {number} cy @param {number} z @param {number} dpr @param {number} alpha
+   */
+  renderRoadLayer(g, view, cx, cy, z, dpr, alpha) {
+    if (alpha > 0.99) {
+      this.renderRoads(g, view, cx, cy, z, dpr);
+      return;
+    }
+    if (!this.roadLayer) this.roadLayer = document.createElement('canvas');
+    const sheet = this.roadLayer;
+    if (sheet.width !== this.canvas.width || sheet.height !== this.canvas.height) {
+      sheet.width = this.canvas.width;
+      sheet.height = this.canvas.height;
+    }
+    const sg = /** @type {CanvasRenderingContext2D} */ (sheet.getContext('2d'));
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.clearRect(0, 0, sheet.width, sheet.height);
+    this.renderRoads(sg, view, cx, cy, z, dpr);
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = alpha;
+    g.drawImage(sheet, 0, 0);
+    g.restore();
+  }
+
+  /**
    * Draws road names along visible roads from `0.25 px/m` on, spacing labels to avoid overlap.
    * @param {CanvasRenderingContext2D} g
    * @param {import('./map-view.js').MapView} view
@@ -1571,6 +1679,11 @@ export class MapScreen {
     g.font = `9px ${FONT}`;
     g.textAlign = 'right';
     g.fillText(`SCALE ${(1 / this.zoom).toFixed(2)} M/PX`, w - 16, HEADER_H * 0.5);
+    if (this.flightCapable) {
+      g.textAlign = 'center';
+      g.fillStyle = INK;
+      g.fillText(`LIVE   TIME AT ${Math.round(LIVE.speed * 100)} %   THE CAR HOLDS ITS ROAD`, w * 0.5, HEADER_H * 0.5);
+    }
 
     if (this.legend.length) {
       const legX = 16;
