@@ -23,6 +23,7 @@ import { clamp, approach, lerp } from '../core/mathx.js';
 import { LIMP_RPM, healthScale, stepEngineHealth, thermalDerate, TEMP_START, EXH_START } from './thermal.js';
 import { createFx, stepExhaust } from './exhaust.js';
 import { stepNitrous } from './nitrous.js';
+import { BUMPS, createRide, rockRide, roughness, stepRide } from './ride.js';
 
 export const G = 9.81;
 export const DT = 1 / 120;
@@ -59,6 +60,8 @@ export function createVehicleState(spec) {
     fx: createFx(),
     air: false, contact: true, airTime: 0, landing: 0,
     pitch: 0, roll: 0,
+    // The body's turning in the air, the load on the wheels (1 at rest) and the ride on the springs (ride.js).
+    pitchRate: 0, rollRate: 0, press: 1, ride: createRide(),
     aLong: 0, aLat: 0,
     vLong: 0, vLat: 0, speed: 0,
     slipFront: 0, slipRear: 0, skid: 0, wheelspin: 0,
@@ -92,6 +95,9 @@ export function placeVehicle(s, spec, x, z, yaw, ground, y = -Infinity) {
   s.air = false;
   s.airTime = 0;
   s.aLong = s.aLat = 0;
+  s.pitchRate = s.rollRate = 0;
+  s.press = 1;
+  s.ride = createRide();
   // Placed on the ground unless a height is given, never on a deck above that height.
   s.y = y;
   s.y = groundAt(s, spec, ground).y;
@@ -138,6 +144,29 @@ function groundAt(s, spec, ground) {
   _gp.pitch = Math.atan2(hF - hR, spec.wheelbase);
   _gp.roll = Math.atan2(hL - hRt, spec.track);
   return _gp;
+}
+
+/** Change of speed (m/s) a hit lifts the player's car off the road at. */
+export const LIFT_HIT = 7;
+
+/**
+ * What a hit does to the car besides changing its speed: it rocks on its springs, and a hard one lifts it off its wheels
+ * and tips it. `dvx` and `dvz` are the change of its velocity in the hit.
+ * @param {ReturnType<typeof createVehicleState>} s @param {number} dvx @param {number} dvz
+ */
+export function jolt(s, dvx, dvz) {
+  const fx = Math.sin(s.yaw);
+  const fz = Math.cos(s.yaw);
+  const dF = dvx * fx + dvz * fz;
+  const dL = dvx * fz - dvz * fx;
+  const hit = Math.hypot(dF, dL);
+  if (hit < 0.8) return;
+  rockRide(s.ride, dF, dL);
+  if (hit < LIFT_HIT) return;
+  s.air = true;
+  s.vy = Math.max(s.vy, 0) + Math.min(3.6, 0.9 + (hit - LIFT_HIT) * 0.2);
+  s.pitchRate = clamp(dF * 0.05, -1.3, 1.3);
+  s.rollRate = clamp(-dL * 0.075, -1.5, 1.5);
 }
 
 /**
@@ -257,6 +286,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     } else {
       s.vy = follow;
       s.y = gp.y;
+      // Over a crest the wheels go light, in a dip they are pressed down: filtered, since the road is made of flat pieces.
+      s.press += (clamp(1 + need / G, 0.15, 1.8) - s.press) * (1 - Math.exp(-dt / 0.07));
     }
   } else {
     s.vy -= G * dt;
@@ -264,16 +295,34 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     if (s.y <= gp.y) {
       s.landing = Math.max(0, follow - s.vy);
       s.y = gp.y;
-      s.vy = follow;
-      s.air = false;
+      s.ride.vy -= Math.min(1.6, s.landing * 0.35);
+      // A hard landing throws the car up again, a little; a soft one stays down.
+      const bounce = s.landing > 2.4 ? s.landing * 0.2 : 0;
+      s.vy = follow + bounce;
+      s.air = bounce > 0;
+      s.press = 1;
     }
   }
   // Short hops keep the tires working: the suspension has some droop.
   s.contact = !s.air || s.y - gp.y < 0.12;
   s.airTime = s.air ? s.airTime + dt : 0;
+  if (s.air) s.press = 0;
   if (s.contact) {
-    s.pitch = gp.pitch;
-    s.roll = gp.roll;
+    // On the road the body follows it within a few hundredths of a second, and keeps that turning when it takes off.
+    const k = 1 - Math.exp(-dt / 0.045);
+    const dp = (gp.pitch - s.pitch) * k;
+    const dr = (gp.roll - s.roll) * k;
+    s.pitch += dp;
+    s.roll += dr;
+    if (!s.air) {
+      s.pitchRate = clamp(dp / dt, -0.7, 0.7);
+      s.rollRate = clamp(dr / dt, -0.5, 0.5);
+    }
+  } else {
+    // In the air it keeps turning, nose first by the engine in front.
+    s.pitchRate -= 0.22 * dt;
+    s.pitch = clamp(s.pitch + s.pitchRate * dt, -0.6, 0.6);
+    s.roll = clamp(s.roll + s.rollRate * dt, -0.7, 0.7);
   }
 
   // ── Gear selection ────────────────────────────────────────────────────────
@@ -391,8 +440,9 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const muF = spec.tire.mu * sfF.mu * (sfF.loose ? spec.tire.looseGrip : 1) * s.tireGrip;
   const hb = s.handbrake ? 0.5 : 1;
   const muR = spec.tire.mu * spec.tire.rearMu * sfR.mu * (sfR.loose ? spec.tire.looseGrip : 1) * s.tireGrip;
-  const capF = muF * (Nf + downF);
-  const capR = muR * (Nr + downR);
+  const press = s.contact ? Math.max(0.15, s.air ? 0.4 : s.press) : 0;
+  const capF = muF * (Nf * press + downF);
+  const capR = muR * (Nr * press + downR);
 
   let FxF = 0;
   let FxR = 0;
@@ -464,8 +514,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     const alphaR = Math.atan2(vLr, Math.max(Math.abs(vF), 1.5));
     const latCapF = Math.sqrt(Math.max(0, capF * capF - lateralUseF * lateralUseF));
     const latCapR = Math.sqrt(Math.max(0, capR * hb * (capR * hb) - lateralUseR * lateralUseR));
-    FyF = clamp(tireForce(alphaF, Nf + downF, muF, sfF), -latCapF, latCapF);
-    FyR = clamp(tireForce(alphaR, Nr + downR, muR * hb, sfR), -latCapR, latCapR);
+    FyF = clamp(tireForce(alphaF, Nf * press + downF, muF, sfF), -latCapF, latCapF);
+    FyR = clamp(tireForce(alphaR, Nr * press + downR, muR * hb, sfR), -latCapR, latCapR);
     s.slipFront = Math.abs(vLw);
     s.slipRear = Math.abs(vLr);
   } else {
@@ -535,6 +585,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // Filtered accelerations feed load transfer and body roll.
   s.aLong = lerp(s.aLong, s.contact ? aF + G * Math.sin(s.pitch) : 0, 0.15);
   s.aLat = lerp(s.aLat, s.contact ? aL : 0, 0.15);
+  const rough = sfF.loose || sfR.loose ? BUMPS.loose : BUMPS.smooth;
+  stepRide(s.ride, s.aLong, s.aLat, s.contact ? s.press : 0, s.contact ? roughness(s.x, s.z) * rough * clamp(sp / 18, 0, 1.4) : 0, dt);
   s.vLong = vF;
   s.vLat = vL;
   s.speed = sp;

@@ -18,8 +18,8 @@ export const TIMES = /** @type {const} */ (['night', 'dusk', 'dawn', 'day', 'cyc
 export const HOURS = { night: 23.2, dusk: 18.2, dawn: 5.8, day: 12.5 };
 
 /** Where a cycle begins, and how many real seconds a day of it takes. */
-export const CYCLE_START = 17.6;
-export const CYCLE_SECONDS = 24 * 60;
+export const CYCLE_START = 17.4;
+export const CYCLE_SECONDS = 60 * 60;
 
 /** Hours the clock advances per real second in a cycle. */
 export const CYCLE_RATE = 24 / CYCLE_SECONDS;
@@ -127,13 +127,13 @@ export function skyLook(hour, cloud = 0) {
   const alt = sunAltitude(h);
   const c = clamp01(cloud);
   const day = smooth(-0.14, 0.3, alt);
-  const twilight = Math.exp(-((alt / 0.21) ** 2)) * (1 - 0.5 * c);
+  const twilight = Math.exp(-((alt / 0.21) ** 2)) * (1 - 0.25 * c);
 
   /** @param {keyof typeof NIGHT} key */
   const cool = (key) => mix(/** @type {Rgb} */ (NIGHT[key]), /** @type {Rgb} */ (DAY[key]), day);
   /** @param {keyof typeof NIGHT} key */
   const pal = (key) => mix(cool(key), /** @type {Rgb} */ (TWILIGHT[key]), twilight * 0.85);
-  const grey = (/** @type {Rgb} */ col, /** @type {Rgb} */ g, k) => overcast(col, g, k * 0.8);
+  const grey = (/** @type {Rgb} */ col, /** @type {Rgb} */ g, k) => overcast(col, g, k * 0.8 * (1 - 0.6 * twilight));
   const zenith = grey(pal('zenith'), GREY_DAY.sky, c);
   const mid = grey(pal('mid'), GREY_DAY.sky, c);
   const horizon = grey(pal('horizon'), GREY_DAY.fog, c * 0.9);

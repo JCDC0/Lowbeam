@@ -102,6 +102,7 @@ uniform float uFade;
 uniform float uVig;
 uniform float uBlur;
 uniform float uCarMask;
+uniform float uLens;
 uniform float uExposure;
 uniform float uBloom;
 uniform float uSat;
@@ -134,22 +135,25 @@ vec3 toSRGB(vec3 c) {
 }
 
 void main() {
-  vec3 lin = texture2D(tColor, vUv).rgb;
+  // A hit bulges the picture like a fisheye: the middle comes nearer, the corners stay where they are.
+  vec2 q = vUv - 0.5;
+  vec2 at = 0.5 + q * (1.0 - uLens * (1.0 - dot(q, q) * 2.0));
+  vec3 lin = texture2D(tColor, at).rgb;
   if (uBlur > 0.001) {
-    vec2 dir = vUv - vec2(0.5, 0.45);
+    vec2 dir = at - vec2(0.5, 0.45);
     float b = uBlur * smoothstep(0.12, 0.38, length(dir));
     if (uCarMask > 0.5) {
-      vec2 e = (vUv - vec2(0.5, 0.33)) / vec2(0.16, 0.14);
+      vec2 e = (at - vec2(0.5, 0.33)) / vec2(0.16, 0.14);
       b *= smoothstep(1.0, 1.45, length(e));
     }
     if (b > 0.001) {
       vec3 acc = lin;
-      for (int i = 1; i < 8; i++) acc += texture2D(tColor, vUv - dir * (float(i) / 7.0) * b * 0.045).rgb;
+      for (int i = 1; i < 8; i++) acc += texture2D(tColor, at - dir * (float(i) / 7.0) * b * 0.045).rgb;
       lin = acc / 8.0;
     }
   }
   lin *= uExposure;
-  if (uBloom > 0.001) lin += texture2D(tBloom, vUv).rgb * uBloom;
+  if (uBloom > 0.001) lin += texture2D(tBloom, at).rgb * uBloom;
   lin = filmic(lin);
   float satL = dot(lin, LUMA);
   lin = max(vec3(0.0), mix(vec3(satL), lin, uSat));
@@ -249,6 +253,7 @@ export function createStage(canvas) {
       uVig: { value: 0 },
       uBlur: { value: 0 },
       uCarMask: { value: 0 },
+      uLens: { value: 0 },
       uExposure: { value: NIGHT_GRADE.exposure },
       uBloom: { value: bloomStrength },
       uSat: { value: NIGHT_GRADE.sat },
@@ -384,12 +389,14 @@ export function createStage(canvas) {
   /**
    * The speed effects for the next frames (`ui/screen-fx.js` decides them). `blur` runs 0 to 1
    * normally and up to 1.5 while nitrous is on; `carMask` keeps the car sharp in chase and car views.
-   * @param {{ vignette: number, blur: number, carMask?: boolean | number }} fx
+   * `lens` is the bulge of a hit (`render/impact.js`).
+   * @param {{ vignette: number, blur: number, carMask?: boolean | number, lens?: number }} fx
    */
   function setSpeedFx(fx) {
     post.uniforms.uVig.value = fx.vignette;
     post.uniforms.uBlur.value = fx.blur;
     post.uniforms.uCarMask.value = fx.carMask ? 1 : 0;
+    post.uniforms.uLens.value = fx.lens ?? 0;
   }
 
   return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade };

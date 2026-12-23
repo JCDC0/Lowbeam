@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
-import { DT } from './vehicles/physics.js';
+import { jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
 import { CameraRig, VIEW_NAMES } from './render/cameras.js';
 import { Minimap } from './ui/minimap.js';
@@ -1369,18 +1369,22 @@ export class Drive {
         this.rig.bump(impact);
         audio.impact(impact);
       }
+      if (s.landing > 2.4) this.rig.bump(s.landing * 0.8);
       this.acc -= DT;
       steps++;
     }
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
+    const { vx, vz } = s;
     const crash = this.traffic.collideWithPlayer(s, spec);
+    if (crash > 0) jolt(s, s.vx - vx, s.vz - vz);
     if (crash > 2.5) {
-      this.rig.bump(crash);
+      // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.
+      this.rig.bump(Math.max(Math.hypot(s.vx - vx, s.vz - vz), crash * 0.4));
       audio.impact(crash);
     }
     this.stepWeapons(dt, s);
-    this.trafficView.update(this.traffic.agents, this.car.state, this.time);
+    this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
     this.damageFx.update(dt, this.traffic.agents, this.car.state);
     const tailedRacer = !this.police.active ? (this.traffic.agents.find((a) => a.quarry)?.quarry ?? null) : null;
     if (this.heliWorld) this.heliWorld.weather = this.world.weather ?? 0;
@@ -1524,6 +1528,11 @@ export class Drive {
     return null;
   }
 
+  /** The fisheye bulge of the last hit. The rebound the other way would show past the picture's edge. */
+  lens() {
+    return fxOn('lens') ? Math.max(0, this.rig.impact.lens) : 0;
+  }
+
   /** @param {boolean} [speedEffects] */
   render(speedEffects = true) {
     this.stage.camera.updateMatrixWorld();
@@ -1531,7 +1540,7 @@ export class Drive {
     this.stage.setGrade(this.world.look.grade);
     const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
     this.stage.setSpeedFx(speedEffects && this.car
-      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask }
+      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask, lens: this.lens() }
       : { vignette: 0, blur: 0, carMask: false });
     this.stage.render(this.world.scene, this.stage.camera);
   }

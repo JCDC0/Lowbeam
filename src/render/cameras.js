@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { damp, wrapAngle, clamp } from '../core/mathx.js';
+import { Impact } from './impact.js';
 
 export const VIEWS = /** @type {const} */ (['chase', 'car', 'hood', 'bumper', 'cockpit']);
 export const VIEW_NAMES = { chase: 'CHASE CAM', car: 'CAR CAM', hood: 'HOOD CAM', bumper: 'BUMPER CAM', cockpit: 'COCKPIT' };
@@ -37,7 +38,7 @@ export class CameraRig {
     this.yaw = 0;
     this.pos = new THREE.Vector3();
     this.fov = 62;
-    this.shake = 0;
+    this.impact = new Impact();
     this.fresh = true;
   }
 
@@ -56,9 +57,9 @@ export class CameraRig {
     this.fresh = true;
   }
 
-  /** @param {number} amount meters per second of impact */
+  /** A hit: the camera shakes and the picture bulges by how hard it was. @param {number} amount m/s */
   bump(amount) {
-    this.shake = Math.min(0.6, this.shake + amount * 0.03);
+    this.impact.hit(amount);
   }
 
   /**
@@ -127,10 +128,12 @@ export class CameraRig {
       cam.lookAt(_look);
       fov += Math.min(8, s.speed * 0.08);
     }
-    if (this.shake > 0.001) {
-      cam.position.x += (Math.random() - 0.5) * this.shake * 0.3;
-      cam.position.y += (Math.random() - 0.5) * this.shake * 0.3;
-      this.shake = damp(this.shake, 0, 6, dt);
+    this.impact.step(dt);
+    if (this.impact.trauma > 0) {
+      const k = this.impact.shake();
+      cam.translateX(k.x);
+      cam.translateY(k.y);
+      cam.rotateZ(k.roll);
     }
     this.fov = this.fresh ? fov : damp(this.fov, fov, 4, dt);
     cam.fov = this.fov;

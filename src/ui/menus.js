@@ -2,12 +2,12 @@ import { audio, CHANNELS } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
-const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW' };
+const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS' };
+const TIME_LABELS = { cycle: 'SUNSET TO NIGHT', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { CLUSTER_STYLES } from './cluster-styles.js';
-import { LEVELS, nextWeather } from '../render/weather.js';
-import { applyTime, currentTime, currentWeather, saveTime, saveWeather } from './weather-setting.js';
-import { nextTime } from '../render/daylight.js';
+import { LEVELS } from '../render/weather.js';
+import { applyTime, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
 import { nextWeaponPair, pairLabel, savedSlots } from '../weapons/bridge.js';
@@ -359,8 +359,8 @@ export function settingsScreen(ui, stage = null) {
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
             <b>SPEEDOMETER:</b> HUD cluster style in outside views. PER CAR matches each vehicle's instruments; or lock to Classic, Racing, Twin, Sport, Digital or VFD.<br><br>
-            <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in and streaks the air; a storm is the thickest. Looks only for now: the car grips the same.<br><br>
-            <b>TIME OF DAY:</b> Night, dusk, dawn or day, or a cycle that runs from dusk through the night to the next day in 24 minutes. The lamps and the lit windows go out by day; rain brings the clouds.<br><br>
+            <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
+            <b>TIME OF DAY:</b> SUNSET TO NIGHT starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
             <b>MUSIC:</b> Each folder of songs plays for the moods you give it: the menus, a quiet drive, a race, the pass, a police chase. Lock one folder to hear only it, switch a folder off, add your own songs or a whole folder, and mark the songs with a singer to skip them with VOCALS OFF. Your songs stay in this browser.
           </div>
@@ -500,13 +500,13 @@ export function settingsScreen(ui, stage = null) {
 
     const curWeather = currentWeather();
     weatherEl.textContent = curWeather.toUpperCase();
-    weatherEl.classList.toggle('cyan', curWeather !== 'clear');
-    weatherEl.classList.toggle('on', curWeather === 'clear');
+    weatherEl.classList.toggle('cyan', curWeather !== 'rain');
+    weatherEl.classList.toggle('on', curWeather === 'rain');
 
     const curTime = currentTime();
-    timeEl.textContent = curTime.toUpperCase();
-    timeEl.classList.toggle('cyan', curTime !== 'night');
-    timeEl.classList.toggle('on', curTime === 'night');
+    timeEl.textContent = TIME_LABELS[curTime];
+    timeEl.classList.toggle('cyan', curTime !== 'cycle');
+    timeEl.classList.toggle('on', curTime === 'cycle');
 
     for (const f of SCREEN_FX) {
       const pill = /** @type {HTMLElement} */ (s.el.querySelector(`#set-fx-${f}`));
@@ -638,10 +638,10 @@ export function settingsScreen(ui, stage = null) {
           setClusterChoice(nextC);
           audio.ui('select');
         } else if (action === 'toggle-weather') {
-          setWeatherChoice(nextWeather(currentWeather()));
+          setWeatherChoice(nextWeather());
           audio.ui('select');
         } else if (action === 'toggle-time') {
-          setTimeChoice(nextTime(currentTime()));
+          setTimeChoice(nextTime());
           audio.ui('select');
         } else if (action === 'open-controls') {
           audio.ui('select');
@@ -698,10 +698,10 @@ export function settingsScreen(ui, stage = null) {
           setClusterChoice(nextC);
           audio.ui('move');
         } else if (sel === WEATHER_ROW) {
-          setWeatherChoice(nextWeather(currentWeather(), -1));
+          setWeatherChoice(nextWeather(-1));
           audio.ui('move');
         } else if (sel === TIME_ROW) {
-          setTimeChoice(nextTime(currentTime(), -1));
+          setTimeChoice(nextTime(-1));
           audio.ui('move');
         } else if (sel >= AUDIO_ROW && sel < AUDIO_ROW + CHANNELS.length) {
           const ch = CHANNELS[sel - AUDIO_ROW];
@@ -735,10 +735,10 @@ export function settingsScreen(ui, stage = null) {
           setClusterChoice(nextC);
           audio.ui('move');
         } else if (sel === WEATHER_ROW) {
-          setWeatherChoice(nextWeather(currentWeather()));
+          setWeatherChoice(nextWeather());
           audio.ui('move');
         } else if (sel === TIME_ROW) {
-          setTimeChoice(nextTime(currentTime()));
+          setTimeChoice(nextTime());
           audio.ui('move');
         } else if (sel >= AUDIO_ROW && sel < AUDIO_ROW + CHANNELS.length) {
           const ch = CHANNELS[sel - AUDIO_ROW];
@@ -769,10 +769,10 @@ export function settingsScreen(ui, stage = null) {
           setClusterChoice(nextC);
           audio.ui('select');
         } else if (sel === WEATHER_ROW) {
-          setWeatherChoice(nextWeather(currentWeather()));
+          setWeatherChoice(nextWeather());
           audio.ui('select');
         } else if (sel === TIME_ROW) {
-          setTimeChoice(nextTime(currentTime()));
+          setTimeChoice(nextTime());
           audio.ui('select');
         } else if (sel === FX_ROW) {
           setFx(SCREEN_FX[fxSel]);

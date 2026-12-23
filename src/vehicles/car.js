@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { CarModel } from './models.js';
 import { STEER_RATIO, buildCockpit } from './cockpit.js';
-import { createVehicleState, placeVehicle, stepVehicle, DT } from './physics.js';
+import { createVehicleState, jolt, placeVehicle, stepVehicle, DT } from './physics.js';
 import { ExhaustFx } from './exhaust-fx.js';
 import { LightTrails } from '../render/light-trails.js';
 import { trailGlow } from '../render/tail-lamps.js';
@@ -84,7 +84,12 @@ export class Car {
   step(input, ground, colliders) {
     this.save();
     stepVehicle(this.state, this.spec, input, ground, DT);
-    return colliders ? colliders.resolve(this.state, this.spec) : 0;
+    if (!colliders) return 0;
+    const s = this.state;
+    const { vx, vz } = s;
+    const hit = colliders.resolve(s, this.spec);
+    if (hit > 0) jolt(s, s.vx - vx, s.vz - vz);
+    return hit;
   }
 
   /**

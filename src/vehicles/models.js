@@ -635,8 +635,6 @@ export class CarModel {
     this.group.add(shadow);
     this.shadow = shadow;
 
-    this.leanRoll = 0;
-    this.leanPitch = 0;
     this.brake = 0;
     this.lampsOn = false;
     /** The middle of each tail lamp in the car's frame, its left (+x) first. */
@@ -719,12 +717,13 @@ export class CarModel {
     const p = pos || s;
     this.group.position.set(p.x, p.y, p.z);
     this.group.rotation.set(-s.pitch, p.yaw, s.roll);
-    this.leanRoll = damp(this.leanRoll, clamp(s.aLat * 0.011, -0.075, 0.075), 7, dt);
-    this.leanPitch = damp(this.leanPitch, clamp(-s.aLong * 0.007, -0.05, 0.05), 7, dt);
-    this.lean.rotation.set(this.leanPitch, 0, this.leanRoll);
+    this.lean.rotation.set(s.ride.pitch, 0, s.ride.roll);
+    this.lean.position.y = LEAN_Y + s.ride.y;
     for (const w of this.wheels) {
       w.spin.rotation.x = s.wheelAngle;
       if (w.front) w.pivot.rotation.y = s.steer;
+      // Off the ground the wheels hang out of their arches.
+      w.pivot.position.y = damp(w.pivot.position.y, this.spec.wheelRadius - (s.contact ? 0 : 0.07), 14, dt);
     }
     this.setBrake(s.braking ? 1 : 0);
     this.setLamps(tailLampsOn(psxUniforms.uLamp.value, psxUniforms.uWet.value));

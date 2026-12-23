@@ -14,6 +14,7 @@ import { KINDS, RIVALS, UNIT_KINDS, UNIT_BY_ID, isUnit, BARRIER_KIND } from './k
 import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
+import { ROLL_HIT, launch, stepHop } from './tumble.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { VIEW_HALF, closingSpeed } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
@@ -42,7 +43,8 @@ import { TOLLS } from '../world/layout.js';
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
- *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean
+ *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean,
+ *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -936,6 +938,7 @@ export class TrafficSim {
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt);
       else this.stepDrive(a, dt, player);
+      if (a.hop) stepHop(a, dt);
       if (this.hitWorld && (a.mode === 'wreck' || a.mode === 'knocked' || a.free || a.mode === 'drive')) this.collideWorld(a, dt);
     }
     this.collideAgents();
@@ -3027,6 +3030,16 @@ export class TrafficSim {
    * @param {{ scale?: number, noKnock?: boolean, fromPlayer?: boolean }} [opts]
    */
   knock(a, hit, other, opts = undefined) {
+    this.shove(a, hit, other, opts);
+    if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0);
+  }
+
+  /**
+   * What `knock` does to the car on the road, without the hop.
+   * @param {Agent} a @param {number} hit @param {number} other
+   * @param {{ scale?: number, noKnock?: boolean, fromPlayer?: boolean }} [opts]
+   */
+  shove(a, hit, other, opts = undefined) {
     if (a.mode === 'wreck') return;
     if (hit < 3) return;
     if (a.mode === 'parked' && hit <= 6) return;
@@ -3124,6 +3137,8 @@ export class TrafficSim {
     a.changeFromLane = null;
     a.ex = a.ez = 0;
     a.changeDuration = 0;
+    // It goes up as it blows.
+    launch(a, ROLL_HIT + 5, a.kind.mass * 2, (a.id % 5) - 2, 0);
     this.lost++;
     if (this.isPlayerTakedown(a)) this.destroyed.push(a.kind.id);
     else this.selfWrecks.push(a.kind.id);
@@ -3324,6 +3339,10 @@ export class TrafficSim {
   applyBody(a, b) {
     const oldX = a.x;
     const oldZ = a.z;
+    const dvx = b.vx - a.vx;
+    const dvz = b.vz - a.vz;
+    a.hitSide = dvx * Math.cos(a.yaw) - dvz * Math.sin(a.yaw);
+    a.hitAlong = dvx * Math.sin(a.yaw) + dvz * Math.cos(a.yaw);
     a.x = b.x;
     a.z = b.z;
     a.vx = b.vx;

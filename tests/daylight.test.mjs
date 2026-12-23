@@ -121,7 +121,7 @@ test('the weather brings the cloud: a few wisps when clear, a solid sky in rain'
   assert.equal(covers[3], 1);
 });
 
-test('the clock wraps, runs a day in 24 minutes and the settings cycle', () => {
+test('the clock wraps, runs a day in an hour and the settings cycle', () => {
   assert.equal(wrapHour(25), 1);
   assert.equal(wrapHour(-1), 23);
   assert.ok(Math.abs(CYCLE_RATE * CYCLE_SECONDS - 24) < 1e-9);

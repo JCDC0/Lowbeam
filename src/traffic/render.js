@@ -26,10 +26,20 @@ import { barFlash, barOn } from '../police/lights.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
 import { tailLampsOn, trailGlow } from '../render/tail-lamps.js';
+import { createMotion, stepMotion } from './motion.js';
+import { rolledOffset } from './tumble.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
 const _p = new THREE.Vector3();
+const _tilt = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _off = { x: 0, y: 0 };
+/**
+ * The share of the springs' travel a traffic car shows.
+ * shortcut: its wheels are one mesh with the body and tilt along, so more would sink them; raise it when they are drawn apart.
+ */
+const RIDE_SHARE = 0.45;
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -171,15 +181,21 @@ export class TrafficRenderer {
     this.root.add(this.trails.mesh);
     /** @type {{ a: import('./sim.js').Agent, d: number }[]} */
     this.racers = [];
+    /** How each car's body moves, and where that puts it. @type {Map<number, { motion: import('./motion.js').Motion, m: THREE.Matrix4, seen: number }>} */
+    this.bodies = new Map();
+    this.frame = 0;
   }
 
   /**
    * @param {import('./sim.js').Agent[]} agents
    * @param {{ x: number, z: number }} [focus] the player, for the flares and the beams
    * @param {number} [time] seconds, for the indicator blink
+   * @param {((x: number, z: number, y: number) => number) | null} [ground] the road's height, for the slope a car stands on
    */
-  update(agents, focus, time = 0) {
+  update(agents, focus, time = 0, ground = null) {
+    const dt = Math.max(0, Math.min(0.05, time - this.time));
     this.time = time;
+    this.frame++;
     this.focus = focus;
     for (const m of this.meshes.values()) m.n = 0;
     this.near.length = 0;
@@ -189,19 +205,35 @@ export class TrafficRenderer {
       const m = this.meshes.get(a.kind.id);
       if (!m || m.n >= m.max) continue;
       const i = m.n++;
+      let body = this.bodies.get(a.id);
+      if (!body) this.bodies.set(a.id, (body = { motion: createMotion(), m: new THREE.Matrix4(), seen: 0 }));
+      body.seen = this.frame;
+      const near = !focus || Math.hypot(a.x - focus.x, a.z - focus.z) < SHADOW_RANGE;
+      const mo = body.motion;
+      stepMotion(mo, a, near ? ground : null, dt);
+      const hop = a.hop;
+      _off.x = 0;
+      _off.y = 0;
+      if (hop) rolledOffset(hop.roll, a.kind.width, a.kind.height, _off);
       _q.setFromAxisAngle(UP, a.yaw);
-      _p.set(a.x, a.y + (a.landY || 0), a.z);
+      _p.set(a.x + _off.x * Math.cos(a.yaw), mo.y + (a.landY || 0) + _off.y + (hop ? hop.h : mo.ride.y * RIDE_SHARE), a.z - _off.x * Math.sin(a.yaw));
+      const share = hop ? 0 : RIDE_SHARE;
+      _e.set(-mo.pitch + mo.ride.pitch * share + (hop ? hop.pitch : 0), 0, mo.roll + mo.ride.roll * share + (hop ? hop.roll : 0));
+      _q.multiply(_tilt.setFromEuler(_e));
       const f = a.fade < 1 ? Math.max(0.01, a.fade) : 1;
       _s.set(f, f, f);
       _m.compose(_p, _q, _s);
       m.mesh.setMatrixAt(i, _m);
+      body.m.copy(_m);
       _c.set(a.paint);
       // A destroyed unit is burnt black; a badly hurt one is dulled by smoke and dents.
       if (a.destroyed) _c.multiplyScalar(0.16);
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
       m.brake.setX(i, a.brake);
-      if (shadows < MAX_SHADOWS && (!focus || Math.hypot(a.x - focus.x, a.z - focus.z) < SHADOW_RANGE)) {
+      if (shadows < MAX_SHADOWS && near) {
+        // The shadow lies on the slope, whatever the car does above it.
+        _q.setFromAxisAngle(UP, a.yaw).multiply(_tilt.setFromEuler(_e.set(-mo.pitch, 0, mo.roll)));
         _p.set(a.x, a.y + 0.04, a.z);
         _s.set((a.kind.width + 0.5) * f, 1, (a.kind.length + 0.7) * f);
         _m.compose(_p, _q, _s);
@@ -214,6 +246,7 @@ export class TrafficRenderer {
         if (d < TRAIL_RANGE && a.kind.id.startsWith('rv-') && a.fade >= 1) this.racers.push({ a, d });
       }
     }
+    for (const [id, b] of this.bodies) if (b.seen !== this.frame) this.bodies.delete(id);
     this.lamps();
     this.racerTrails();
     this.shadows.count = shadows;
@@ -257,7 +290,8 @@ export class TrafficRenderer {
       if (!m || f + FLARES_PER_CAR > MAX_FLARE_CARS * FLARES_PER_CAR) break;
       const c = Math.cos(a.yaw);
       const s = Math.sin(a.yaw);
-      const world = (p) => _p.set(a.x + p[0] * c + p[2] * s, a.y + p[1], a.z - p[0] * s + p[2] * c);
+      const placed = /** @type {THREE.Matrix4} */ (this.bodies.get(a.id)?.m);
+      const world = (p) => _p.set(p[0], p[1], p[2]).applyMatrix4(placed);
       const size = Math.min(2.2, 1.25 + a.kind.width * 0.2);
       // An indicator takes over the outer lamp on the side being signalled, at both ends
       // of the car, and blinks about 1.5 Hz with a phase per car.
@@ -325,7 +359,8 @@ export class TrafficRenderer {
     for (const { a } of this.near) {
       if (beams >= BEAMS) break;
       const m = this.meshes.get(a.kind.id);
-      if (!m) continue;
+      // A car on its side or its roof lights nothing.
+      if (!m || a.hop?.done) continue;
       const c = Math.cos(a.yaw);
       const s = Math.sin(a.yaw);
       const h = m.lamps.head;

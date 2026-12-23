@@ -191,7 +191,7 @@ export class World {
   }
 
   /**
-   * Starts the clock running from an hour; a day takes 24 minutes.
+   * Starts the clock running from an hour; it stops at night (`render/daylight.js`).
    * @param {number} [from]
    */
   startCycle(from = CYCLE_START) {
@@ -228,7 +228,10 @@ export class World {
    * Per frame: runs the clock and drifts the clouds. @param {number} dt
    */
   stepSky(dt) {
-    if (this.cycling) this.hour = advanceClock(this.hour, dt);
+    if (this.cycling) {
+      this.hour = advanceClock(this.hour, dt);
+      if (this.hour >= HOURS.night) this.cycling = false;
+    }
     this.applySky(dt);
     this.ocean?.step(dt);
     this.landmarks?.step(dt);

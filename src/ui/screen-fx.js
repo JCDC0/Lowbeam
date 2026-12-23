@@ -2,16 +2,16 @@
  * The screen effects over the drive, each a toggle in Settings (saved in the store): a fine
  * fishnet over the HUD panels (`net`), a vignette that closes in with speed (`vignette`), a radial
  * blur at speed (`blur`), the legacy PS1 pass (`psx`, off by default) and scene glow (`glow`, on
- * by default). The vignette, blur, glow and PS1 pass run in `render/stage.js`; the net is CSS on
+ * by default) and the fisheye bulge of a hit (`lens`, `render/impact.js`). The vignette, blur, glow and PS1 pass run in `render/stage.js`; the net is CSS on
  * the panels, switched by a class on the body.
  */
 
 import { store } from '../core/store.js';
 
-/** @typedef {'net' | 'vignette' | 'blur' | 'psx' | 'glow'} ScreenFx */
-export const SCREEN_FX = /** @type {ScreenFx[]} */ (['net', 'vignette', 'blur', 'psx', 'glow']);
-const KEYS = { net: 'fxNet', vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow' };
-const DEFAULTS = { net: true, vignette: true, blur: true, psx: false, glow: true };
+/** @typedef {'net' | 'vignette' | 'blur' | 'psx' | 'glow' | 'lens'} ScreenFx */
+export const SCREEN_FX = /** @type {ScreenFx[]} */ (['net', 'vignette', 'blur', 'psx', 'glow', 'lens']);
+const KEYS = { net: 'fxNet', vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow', lens: 'fxLens' };
+const DEFAULTS = { net: true, vignette: true, blur: true, psx: false, glow: true, lens: true };
 
 /** Speeds (km/h) where the vignette starts and is full. @type {[number, number]} */
 export const VIGNETTE_KMH = [120, 260];
