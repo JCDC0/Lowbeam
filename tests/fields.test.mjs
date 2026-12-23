@@ -62,6 +62,14 @@ test('the open country is wood: tall trees, thick by the roads, off them, and no
     });
     assert.equal(bad.length, 0, `${bad.length} trees in the view of ${v.id}`);
   }
+  for (const y of s.fences.yards) {
+    const inside = s.trees.filter((t) => {
+      const [dx, dz] = [t.x - y.x, t.z - y.z];
+      return Math.hypot((dx * Math.cos(y.yaw) - dz * Math.sin(y.yaw)) / y.a, (dx * Math.sin(y.yaw) + dz * Math.cos(y.yaw)) / y.b) < 1;
+    });
+    assert.equal(inside.length, 0, 'a tree in a yard');
+  }
+  assert.ok(s.fences.yards.length > 0);
   const col = new Set(s.circles.map((c) => `${c.x},${c.z}`));
   assert.ok(trees.every((t) => !ground.roads.query(t.x, t.z, hit, 10) || col.has(`${t.x},${t.z}`)), 'a trunk a car can reach is solid');
 });

@@ -57,6 +57,11 @@ const STEP = [5.3, 9, 14];
 /** Meters from a road's edge to the nearest trunk: a fence stands at 3 m (5 m by a gravel track) and the trees 2.5 m behind it. */
 const OFF_ROAD = 5.5;
 const OFF_TRACK = 7.5;
+/** Meters between a fence line and the nearest trunk, and between a dirt yard's edge and the wood. */
+const OFF_FENCE = 1.2;
+const YARD_EDGE = 3;
+/** Cells of the fence index, meters. */
+const FCELL = 8;
 /** Past this many meters from every road, yard and lot nothing drives on a map with fences, so a trunk needs no collider. */
 const SOLID = 12;
 /** The sea stays open from a vista this far; only trees under the eye stand in it. */
@@ -142,8 +147,9 @@ function roadDistance(ground) {
  * @param {{ x: number, z: number, w: number, d: number }[]} buildings
  * @param {{ x: number, z: number, r: number }[]} circles
  * @param {(ground: Ground, x: number, z: number, margin: number) => boolean} clear true off every field, landmark, road skirt and pad by `margin`
+ * @param {Pick<import('./fences.js').FenceResult, 'steps' | 'yards'>} fences the trees keep `OFF_FENCE` from the fences and out of the yards
  */
-export function placeForest(ground, buildings, circles, clear) {
+export function placeForest(ground, buildings, circles, clear, fences) {
   /** @type {Tree[]} */
   const out = [];
   const hf = ground.hf;
@@ -182,7 +188,29 @@ export function placeForest(ground, buildings, circles, clear) {
     const r = Math.hypot(dx, dz);
     return r < v.reach && top > v.eye && dx * v.fx + dz * v.fz > v.cos * r;
   });
-  const paved = (/** @type {number} */ x, /** @type {number} */ z) => ground.terrainSurface(x, z) === 'concrete' || !!(/** @type {any} */ (ground).pavedAt?.(x, z));
+  /** @type {Map<number, import('./fences.js').FenceStep[]>} */
+  const fgrid = new Map();
+  for (const f of fences.steps) {
+    for (let i = Math.floor((Math.min(f.ax, f.bx) - OFF_FENCE) / FCELL); i <= Math.floor((Math.max(f.ax, f.bx) + OFF_FENCE) / FCELL); i++) {
+      for (let j = Math.floor((Math.min(f.az, f.bz) - OFF_FENCE) / FCELL); j <= Math.floor((Math.max(f.az, f.bz) + OFF_FENCE) / FCELL); j++) {
+        const list = fgrid.get(i * 100003 + j);
+        if (list) list.push(f);
+        else fgrid.set(i * 100003 + j, [f]);
+      }
+    }
+  }
+  const nearFence = (/** @type {number} */ x, /** @type {number} */ z) =>
+    !!fgrid.get(Math.floor(x / FCELL) * 100003 + Math.floor(z / FCELL))?.some((f) => {
+      const ux = f.bx - f.ax;
+      const uz = f.bz - f.az;
+      const t = Math.min(1, Math.max(0, ((x - f.ax) * ux + (z - f.az) * uz) / (f.len * f.len)));
+      return Math.hypot(x - f.ax - ux * t, z - f.az - uz * t) < OFF_FENCE;
+    });
+  const inYard = (/** @type {number} */ x, /** @type {number} */ z) => fences.yards.some((y) => {
+    const [dx, dz, c, s] = [x - y.x, z - y.z, Math.cos(y.yaw), Math.sin(y.yaw)];
+    return Math.hypot((dx * c - dz * s) / (y.a + YARD_EDGE), (dx * s + dz * c) / (y.b + YARD_EDGE)) < 1;
+  });
+  const paved = (/** @type {number} */ x, /** @type {number} */ z) => ground.terrainSurface(x, z) === 'concrete' || ground.pavedAt(x, z);
   const hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
 
   /** The height of the ground at a spot where something may grow, or null. */
@@ -197,6 +225,7 @@ export function placeForest(ground, buildings, circles, clear) {
     if (!clear(ground, x, z, offRoad - 1.2)) return null;
     // `clear` knows a road's own width, `query` also where it widens for a toll plaza.
     if (d < 24 && ground.roads.query(x, z, hit, OFF_TRACK) && hit.edge < offRoad + (hit.road.surface === 'gravel' ? OFF_TRACK - OFF_ROAD : 0)) return null;
+    if (nearFence(x, z) || inYard(x, z)) return null;
     if (WAITING.some((s) => Math.hypot(s.x - x, s.z - z) < 7)) return null;
     return nearBuilding(x, z) ? null : h;
   };

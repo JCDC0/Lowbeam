@@ -19,6 +19,8 @@ import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 /** @typedef {{ c: V3, r: number, lo: number, hi: number }} Crown the middle of a crown, its reach, its foot and top */
 /** @typedef {{ geo: THREE.BufferGeometry, leafStart: number, bounds: TreeBounds, crown: Crown | null }} SpeciesParts `leafStart` is the first vertex that is not wood */
 
+/** A species shows one more of its shapes in a chunk for every so many trees there: each shape is a draw call. */
+const PER_SHAPE = 7;
 /** Side of a square tree chunk, meters. */
 export const TREE_CHUNK = 125;
 /** Far two-card cross switch distance and hysteresis return distance, meters. */
@@ -649,9 +651,12 @@ export function buildTreeChunks(name, trees) {
   for (const list of buckets.values()) {
     const x = (Math.floor(list[0].x / TREE_CHUNK) + 0.5) * TREE_CHUNK;
     const z = (Math.floor(list[0].z / TREE_CHUNK) + 0.5) * TREE_CHUNK;
+    const count = new Array(SPECIES_COUNT).fill(0);
+    for (const t of list) count[t.kind]++;
     let lo = Infinity;
     let hi = -Infinity;
     for (const t of list) {
+      t.variant %= Math.ceil(count[t.kind] / PER_SHAPE);
       lo = Math.min(lo, t.y);
       hi = Math.max(hi, t.y + 26);
     }
