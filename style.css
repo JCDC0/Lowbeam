@@ -2249,3 +2249,150 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #ui::after { bottom: 0; }
 #ui.shot::before, #ui.shot::after { height: 9vh; }
 #ui.shot #hud, #ui.shot #pursuit-hud, #ui.shot .route-hud { opacity: 0; }
+
+/* Blacklist ladder screen (src/ui/blacklist.js). */
+#blacklist {
+  background: radial-gradient(ellipse at 50% 50%, rgba(4, 6, 12, 0.48) 20%, rgba(2, 4, 8, 0.92) 100%);
+}
+#blacklist .bl-frame {
+  max-width: 980px;
+  margin: 0 auto;
+}
+#blacklist .bl-header {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 8px 20px;
+  margin-bottom: 12px;
+}
+#blacklist .bl-line {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+#blacklist .bl-totals {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+#blacklist .bl-stat {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--amber);
+}
+#blacklist .bl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+#blacklist .bl-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px 1fr auto;
+  align-items: center;
+  gap: 16px;
+  height: 58px;
+  flex: none;
+  padding: 0 22px 0 18px;
+  background: var(--panel);
+  border-left: 3px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.04);
+  transition: background 0.12s ease, border-color 0.12s ease;
+  cursor: pointer;
+}
+#blacklist .bl-row.sel {
+  background: rgba(20, 26, 38, 0.94);
+  border-left-color: var(--amber);
+  box-shadow: 0 0 14px rgba(255, 180, 60, 0.18), 0 0 0 1px rgba(255, 180, 60, 0.28);
+}
+#blacklist .bl-row.next {
+  border-left-color: var(--amber);
+}
+#blacklist .bl-rank {
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber);
+}
+#blacklist .bl-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+#blacklist .bl-name-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+#blacklist .bl-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: 0.1em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#blacklist .bl-jp {
+  font-family: var(--font-jp);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--amber);
+  white-space: nowrap;
+}
+#blacklist .bl-sub {
+  font-family: var(--font-display);
+  font-size: 10px;
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  color: rgba(233, 237, 242, 0.6);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#blacklist .bl-status {
+  font-family: var(--font-display);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+#blacklist .bl-row.next .bl-status {
+  color: var(--amber);
+}
+#blacklist .bl-row.beaten .bl-rank,
+#blacklist .bl-row.beaten .bl-info {
+  opacity: 0.55;
+}
+#blacklist .bl-row.beaten .bl-status {
+  color: #4ce07a;
+}
+#blacklist .bl-row.beaten::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 50%;
+  height: 1.5px;
+  background: rgba(255, 43, 61, 0.9);
+  box-shadow: 0 0 6px rgba(255, 43, 61, 0.45);
+  pointer-events: none;
+}
+#blacklist .bl-row.locked .bl-rank,
+#blacklist .bl-row.locked .bl-name {
+  color: rgba(233, 237, 242, 0.45);
+}
