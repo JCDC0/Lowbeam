@@ -3,7 +3,7 @@
  * landmarks (a map without them has none), and the hamlet circles. Pure.
  */
 
-import { makeRng } from '../core/rng.js';
+import { makeRng, valueNoise } from '../core/rng.js';
 import * as layout from './layout.js';
 
 /** Only Kuroshio names these; the old island's layout has neither. */
@@ -100,6 +100,12 @@ export function placeFields(ground, buildings, circles, clear) {
     const [W, D] = mark.size;
     const world = (/** @type {number} */ u, /** @type {number} */ v) => /** @type {[number, number]} */ ([mark.at[0] + u * c + v * s, mark.at[1] - u * s + v * c]);
 
+    /** The field's outline, round at the corners and ragged, so that no field ends in the box it was drawn with. */
+    const outline = (/** @type {number} */ u, /** @type {number} */ v) => {
+      const [x, z] = world(u, v);
+      return (u / (W / 2)) ** 4 + (v / (D / 2)) ** 4 < 1.25 - 0.85 * valueNoise(x * 0.011, z * 0.011, 57);
+    };
+
     if (plot) {
       const [pw, pd] = plot;
       const nu = Math.ceil(pw / 10);
@@ -110,17 +116,19 @@ export function placeFields(ground, buildings, circles, clear) {
         for (let v0 = -D / 2; v0 + pd <= D / 2; v0 += pd + DIKE.w) {
           let r = rng.next() * 100;
           const state = WEIGHTS.findIndex((w) => (r -= w) < 0);
+          if (!outline(u0 + pw / 2, v0 + pd / 2)) continue;
+          const open = Array.from({ length: nu * nv }, (_, k) => [-0.5, 0, 0.5].every((a) => [-0.5, 0, 0.5].every((b) => {
+            const [x, z] = world(u0 + ((k % nu) + 0.5 + a) * cw, v0 + (Math.floor(k / nu) + 0.5 + b) * cd);
+            return free(x, z, 0.25);
+          })));
+          const at = (/** @type {number} */ i, /** @type {number} */ j) => i >= 0 && j >= 0 && i < nu && j < nv && open[j * nu + i];
           for (let i = 0; i < nu; i++) {
             for (let j = 0; j < nv; j++) {
+              if (!at(i, j)) continue;
               const uc = u0 + (i + 0.5) * cw;
               const vc = v0 + (j + 0.5) * cd;
-              const ok = [-0.5, 0, 0.5].every((a) => [-0.5, 0, 0.5].every((b) => {
-                const [x, z] = world(uc + a * cw, vc + b * cd);
-                return free(x, z, 0.25);
-              }));
-              if (!ok) continue;
               const [x, z] = world(uc, vc);
-              cells.push({ x, z, yaw, w: cw, d: cd, state, edges: (i === 0 ? 1 : 0) | (i === nu - 1 ? 2 : 0) | (j === 0 ? 4 : 0) | (j === nv - 1 ? 8 : 0) });
+              cells.push({ x, z, yaw, w: cw, d: cd, state, edges: (at(i - 1, j) ? 0 : 1) | (at(i + 1, j) ? 0 : 2) | (at(i, j - 1) ? 0 : 4) | (at(i, j + 1) ? 0 : 8) });
               for (let a = 0; a < cw + MARK / 2; a += MARK / 2) {
                 for (let b = 0; b < cd + MARK / 2; b += MARK / 2) marks.add(key(...world(uc - cw / 2 + Math.min(a, cw), vc - cd / 2 + Math.min(b, cd))));
               }
@@ -151,7 +159,7 @@ export function placeFields(ground, buildings, circles, clear) {
     const inside = (/** @type {number} */ x, /** @type {number} */ z) => {
       const dx = x - mark.at[0];
       const dz = z - mark.at[1];
-      return Math.abs(dx * c - dz * s) < W / 2 && Math.abs(dx * s + dz * c) < D / 2;
+      return outline(dx * c - dz * s, dx * s + dz * c);
     };
     const along = (/** @type {number} */ x, /** @type {number} */ z) => {
       const gx = hf.at(x + 8, z) - hf.at(x - 8, z);
