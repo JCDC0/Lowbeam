@@ -82,7 +82,7 @@ function shot(req, res) {
   });
 }
 
-const FILE_EXT = new Set(['wav', 'json', 'txt', 'png']);
+const FILE_EXT = new Set(['jpg', 'wav', 'json', 'txt', 'png']);
 
 function capture(req, res) {
   let body = '';

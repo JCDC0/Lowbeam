@@ -952,9 +952,39 @@ export function shutterTexture() {
   });
 }
 
-/** Gravel and dirt for road skirts (64 px, smooth). */
+/** Gravel, dirt and dead leaves for road skirts (256 px), repeated three times over the road's own tile so a stone is a stone. */
 export function shoulderTexture() {
-  return cached('shoulder', () => canvasTexture(noiseCanvas('shoulder', 64, '#57503f', [[90, 82, 66], [70, 62, 50], [110, 104, 92]], 0.6, 14), { repeat: true, smooth: true }));
+  return cached('shoulder', () => {
+    const S = 256;
+    const t = makeCanvas(S, S);
+    const g = t.getContext('2d');
+    const rng = makeRng(14);
+    const broad = tileNoise(S, S, 5, 5, rng);
+    const fine = tileNoise(S, S, 32, 32, rng);
+    const stones = [[104, 98, 86], [86, 80, 68], [122, 116, 104], [74, 68, 56]];
+    const img = g.createImageData(S, S);
+    const { data } = img;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const dirt = Math.max(0, Math.min(1, 0.5 + broad(x, y) * 1.4));
+        const [r, gg, b] = rng.pick(stones);
+        const k = 0.94 + fine(x, y) * 0.2;
+        const o = (y * S + x) * 4;
+        data[o] = clampByte((r * (1 - dirt) + 82 * dirt) * k);
+        data[o + 1] = clampByte((gg * (1 - dirt) + 74 * dirt) * k);
+        data[o + 2] = clampByte((b * (1 - dirt) + 50 * dirt) * k);
+        data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = rng.pick(['#8a5a26', '#6b4a22', '#99702c', '#4c5528']);
+      g.fillRect(rng.range(4, S - 6), rng.range(4, S - 6), rng.range(1.5, 3.5), rng.range(1, 2.4));
+    }
+    const tex = canvasTexture(t, { repeat: true, smooth: true });
+    tex.repeat.set(3, 3);
+    return tex;
+  });
 }
 
 /**
