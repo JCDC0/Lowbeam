@@ -861,6 +861,72 @@ export class AudioSystem {
     this.noiseBurst(t + 0.03, { f: 3400, q: 12, dur: 0.55, gain: 0.25 });
   }
 
+  /**
+   * Pursuit breaker hit sound (0.5 s): wood knocks for logs, else a crack and metal groan.
+   * @param {string} kind @param {number} [at]
+   */
+  breakerHit(kind, at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    const c = this.ctx;
+    if (kind === 'logs') {
+      this.noiseBurst(t, { f: 480, q: 1.4, dur: 0.08, gain: 0.72, dest: this.bus.view });
+      for (const [off, f0, f1, g] of [[0, 190, 80, 0.75], [0.14, 150, 65, 0.58], [0.3, 120, 55, 0.42]]) {
+        this.blip(t + off, { f: f0, f2: f1, dur: 0.14, gain: g, type: 'triangle', dest: this.bus.view });
+      }
+      return;
+    }
+    this.noiseBurst(t, { f: 2400, q: 2.2, dur: 0.09, gain: 0.8, dest: this.bus.view });
+    this.noiseBurst(t + 0.04, { f: 1600, q: 1.2, dur: 0.36, gain: 0.25, dest: this.bus.view, buf: this.crackle });
+    const filt = c.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.Q.value = 4.5;
+    filt.frequency.setValueAtTime(460, t);
+    filt.frequency.exponentialRampToValueAtTime(260, t + 0.5);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.32, t + 0.04);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    filt.connect(env).connect(this.bus.view);
+    for (const [f0, f1] of [[175, 92], [233, 118]]) {
+      const o = c.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f1, t + 0.5);
+      o.connect(filt);
+      o.start(t);
+      o.stop(t + 0.55);
+    }
+  }
+
+  /**
+   * Pursuit breaker landing sound scaled by distance: dull wood knocks for logs, else a low crash with debris.
+   * @param {string} kind @param {number} [dist] @param {number} [at]
+   */
+  breakerLand(kind, dist = 0, at) {
+    if (!this.built || dist > 180) return;
+    const t = at ?? this.ctx.currentTime;
+    const att = (1 / (1 + Math.max(0, dist) / 18)) * (1 - Math.max(0, dist) / 180);
+    if (att < 0.02) return;
+    if (kind === 'logs') {
+      this.blip(t, { f: 110, f2: 34, dur: 0.35, gain: 0.95 * att, type: 'sine', dest: this.bus.view });
+      for (const [off, f0, f1, nf, g] of [
+        [0.02, 170, 72, 460, 0.72],
+        [0.09, 135, 60, 380, 0.6],
+        [0.17, 205, 90, 580, 0.45],
+        [0.27, 115, 52, 410, 0.38],
+      ]) {
+        this.blip(t + off, { f: f0, f2: f1, dur: 0.14, gain: g * att, type: 'triangle', dest: this.bus.view });
+        this.noiseBurst(t + off, { f: nf, q: 1.5, dur: 0.1, gain: 0.42 * g * att, dest: this.bus.view });
+      }
+      return;
+    }
+    this.blip(t, { f: 120, f2: 30, dur: 0.55, gain: 1.0 * att, type: 'sine', dest: this.bus.view });
+    this.noiseBurst(t, { f: 620, q: 0.7, dur: 0.48, gain: 0.9 * att, type: 'lowpass', dest: this.bus.view });
+    this.noiseBurst(t + 0.02, { f: 2200, q: 6, dur: 0.45, gain: 0.32 * att, dest: this.bus.view });
+    this.noiseBurst(t + 0.05, { f: 1800, q: 1.1, dur: 0.55, gain: 0.45 * att, dest: this.bus.view, buf: this.crackle });
+  }
+
   /** A crash. `speed` is the closing speed in m/s. @param {number} speed @param {number} [at] */
   impact(speed, at) {
     if (!this.built) return;

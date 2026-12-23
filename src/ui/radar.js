@@ -48,3 +48,27 @@ export function sightOf(m, fogScale) {
   if (m.cone) return m.cone;
   return { r: CHASE_SIGHT * fogScale, half: Math.PI };
 }
+
+/** Maximum range (m) and count of standing pursuit breakers shown on the minimap. */
+export const BREAKER_RADAR_RANGE = 900;
+export const BREAKER_RADAR_MAX = 3;
+
+/**
+ * Selects up to the three nearest standing breakers within `BREAKER_RADAR_RANGE` during a pursuit.
+ * @template {{ x: number, z: number, t: number | null }} T
+ * @param {readonly T[] | null | undefined} list
+ * @param {number} px @param {number} pz @param {boolean} pursuit
+ * @returns {T[]}
+ */
+export function radarBreakers(list, px, pz, pursuit) {
+  if (!pursuit || !list || !list.length) return [];
+  /** @type {{ b: T, d: number }[]} */
+  const found = [];
+  for (const b of list) {
+    if (b.t !== null) continue;
+    const d = Math.hypot(b.x - px, b.z - pz);
+    if (d <= BREAKER_RADAR_RANGE) found.push({ b, d });
+  }
+  found.sort((a, b) => a.d - b.d);
+  return found.slice(0, BREAKER_RADAR_MAX).map((entry) => entry.b);
+}

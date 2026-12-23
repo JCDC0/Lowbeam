@@ -20,6 +20,7 @@ import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js'
 import { VIEW_HALF, closingSpeed } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
+import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
 
 /** @typedef {import('./net.js').Lane} Lane */
 /** @typedef {import('./net.js').Link} Link */
@@ -266,6 +267,8 @@ export class TrafficSim {
      * @type {((x: number, z: number, r: number, y: number) => { nx: number, nz: number, depth: number, px: number, pz: number } | null) | null}
      */
     this.hitWorld = null;
+    /** @type {import('../world/breakers.js').Breakers | null} */
+    this.breakers = null;
     /**
      * Called when a car touching a static shape for more than a second brakes and waits.
      * @type {((a: Agent) => void) | null}
@@ -1191,12 +1194,15 @@ export class TrafficSim {
       if (vCurve < player.speed && v0 >= player.speed) this.bendSlow++;
     }
     v0 = Math.min(v0, vCurve);
+    const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
+    if (vBreak < v0) v0 = vBreak;
     if (!a.pursuit && a.end?.kind === 'turn') {
       v0 = Math.min(v0, Math.sqrt(TURN_SPEED ** 2 + 2 * TURN_BRAKE * Math.max(0, lane.length - a.s - 4)));
     }
     const fast = rival || !!a.pursuit;
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
     let acc = idm(a.speed, v0, effAccel, lead.gap, a.speed - lead.v, fast, isCiv ? this.weather : 0);
+    if (a.speed > vBreak) acc = Math.min(acc, -clamp((a.speed - vBreak) * 3, 2.0, 9.0));
     if (rival && lead.gap < Infinity && a.speed > lead.v) {
       const closing = a.speed - lead.v;
       const targetGap = Math.max(3.0, a.kind.length * 0.8);
@@ -2061,12 +2067,16 @@ export class TrafficSim {
       v0 = Math.min(v0, Math.max(0, Math.min(approach, 10)));
     }
 
+    const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
+    if (vBreak < v0) v0 = vBreak;
+
     let acc = idm(a.speed, v0, a.kind.accel * 1.6, Infinity, 0, true);
     if (arriving) {
       const aNeed = (slotClosing * slotClosing) / (2 * Math.max(0.5, alongToSlot));
       acc = Math.min(acc, -Math.min(ARRIVE_DECEL, aNeed));
     }
     if (a.speed > vBend) acc = Math.min(acc, -clamp((a.speed - vBend) * 3, 1.5, 9.0));
+    if (a.speed > vBreak) acc = Math.min(acc, -clamp((a.speed - vBreak) * 3, 2.0, 9.0));
 
     const targetBuffer = 3.5;
     if (nearestObsGap < Infinity) {
@@ -2132,6 +2142,30 @@ export class TrafficSim {
     a.x += a.vx * dt;
     a.z += a.vz * dt;
     if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+  }
+
+  /**
+   * Maximum speed (m/s) for a police unit approaching or inside a fallen breaker zone
+   * (`FALL.land <= t < FALL.gone`), braking down to `BLOCK_PASS_SPEED`.
+   * @param {Agent} a @param {number} scanDist
+   */
+  breakerSpeedCap(a, scanDist) {
+    if (!this.breakers || !isUnit(a.kind) || a.mode === 'wreck') return Infinity;
+    const fx = Math.sin(a.yaw);
+    const fz = Math.cos(a.yaw);
+    const halfW = a.kind.width * 0.5;
+    const halfL = a.kind.length * 0.5;
+    let best = Infinity;
+    for (const b of this.breakers.list) {
+      if (b.t === null || b.t < FALL.land || b.t >= FALL.gone) continue;
+      if (Math.abs((a.y ?? b.y) - b.y) > 4) continue;
+      const hit = rayToZone(b, a.x, a.z, fx, fz, halfW);
+      if (!hit || hit.exit < -halfL || hit.enter > scanDist) continue;
+      const dEnter = Math.max(0, hit.enter - halfL - 3.5);
+      const vCap = Math.sqrt(BLOCK_PASS_SPEED * BLOCK_PASS_SPEED + 2 * 3.5 * dEnter);
+      if (vCap < best) best = vCap;
+    }
+    return best;
   }
 
   /**

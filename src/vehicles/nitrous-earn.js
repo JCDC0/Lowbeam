@@ -3,7 +3,7 @@
  * Pure, no three.js, no DOM, no clock and no randomness.
  */
 
-/** @typedef {'speed' | 'oncoming' | 'draft' | 'hit' | 'takedown'} EarnKind */
+/** @typedef {'speed' | 'oncoming' | 'draft' | 'hit' | 'takedown' | 'air'} EarnKind */
 /** @typedef {{ kind: EarnKind, amount: number }} EarnReason */
 /** @typedef {{ gap: number, offset: number, speed: number }} DraftTarget */
 /**
@@ -16,6 +16,8 @@
  *   draft: DraftTarget | null,
  *   hits: number[],
  *   takedowns: number,
+ *   air?: boolean,
+ *   upright?: boolean,
  * }} Scene
  */
 /** @typedef {{ amount: number, charge: number, reasons: EarnReason[] }} EarnResult */
@@ -39,21 +41,27 @@ export const EARN = {
   hitRefSpeed: 8,
   hitCap: 0.15,
   takedownAmount: 0.3,
+  airMinTime: 0.6,
+  airPerHalfSec: 0.06,
+  airCap: 0.2,
 };
 
 export class NitrousEarn {
   constructor() {
     /** @type {number} */
     this._draftTime = 0;
+    /** @type {number} */
+    this._airTime = 0;
   }
 
-  /** Forgets the draft timer. */
+  /** Forgets the draft and air timers. */
   reset() {
     this._draftTime = 0;
+    this._airTime = 0;
   }
 
   /**
-   * Advances the draft timer and returns the nitrous earned this step.
+   * Advances the draft and air timers and returns the nitrous earned this step.
    * `charge` is the sum earned before the bottle cap; `amount` and `reasons` are capped to the room left.
    * @param {number} dt seconds
    * @param {Scene} scene
@@ -71,6 +79,14 @@ export class NitrousEarn {
     const timerBefore = this._draftTime;
     const timerAfter = drafting ? timerBefore + stepDt : 0;
     this._draftTime = timerAfter;
+
+    let landedAir = 0;
+    if (scene.air) {
+      this._airTime += stepDt;
+    } else if (this._airTime > 0) {
+      landedAir = this._airTime;
+      this._airTime = 0;
+    }
 
     if (scene.burning) {
       return { amount: 0, charge: 0, reasons: [] };
@@ -105,6 +121,12 @@ export class NitrousEarn {
 
     const takedownAmount = scene.takedowns > 0 ? scene.takedowns * EARN.takedownAmount : 0;
     if (takedownAmount > 0) reasons.push({ kind: 'takedown', amount: takedownAmount });
+
+    const airAmount =
+      landedAir >= EARN.airMinTime && scene.upright !== false
+        ? Math.min(EARN.airCap, (landedAir / 0.5) * EARN.airPerHalfSec)
+        : 0;
+    if (airAmount > 0) reasons.push({ kind: 'air', amount: airAmount });
 
     let charge = 0;
     for (const r of reasons) charge += r.amount;

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
 import { jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
+import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { CameraRig, VIEW_NAMES } from './render/cameras.js';
 import { Minimap } from './ui/minimap.js';
 import { store } from './core/store.js';
@@ -131,7 +132,10 @@ export class Drive {
     this.flash = flash || (() => {});
     this.colliders = new Colliders(world.scatter.circles, world.scatter.boxes);
     this.ground = world.ground.fn;
-    this.minimap = new Minimap(hud.mapSlot, world.ground);
+    this.breakers = new Breakers(world.scatter.breakers || []);
+    this.breakerProvoke = false;
+    this.suppressTakedownBanner = false;
+    this.minimap = new Minimap(hud.mapSlot, world.ground, undefined, undefined, undefined, () => this.breakers.list);
     this.rig = new CameraRig(stage.camera, store.get('cameraView', 'chase'));
     /** @type {Car | null} */
     this.car = null;
@@ -170,6 +174,7 @@ export class Drive {
     this.tolls = new TollMeter(world.scatter.highway.plazas, store.get('tollBest', {}));
     this.trafficNet = new TrafficNet(world.ground.roads);
     this.traffic = new TrafficSim(this.trafficNet);
+    this.traffic.breakers = this.breakers;
     this.trafficView = new TrafficRenderer(world.root, world.models);
     this.damageFx = new DamageFx(world.root);
     this.arsenal = new Arsenal();
@@ -399,7 +404,7 @@ export class Drive {
       heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
       duel: !!this.duel,
-      hitPolice: happened.policeHit * 250,
+      hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0),
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.inHidingSpot(s),
@@ -417,6 +422,7 @@ export class Drive {
       carrierBusy: this.carrier.state !== 'gone',
     });
     this.tollKmh = null;
+    this.breakerProvoke = false;
     this.policeOrders = orders;
 
     for (let i = 0; i < happened.selfWrecks.length; i++) this.police.unitRecycled();
@@ -490,6 +496,7 @@ export class Drive {
       else if (e.type === 'busted') lost = this.bank.take();
       this.policeEvent(e, lost);
     }
+    this.suppressTakedownBanner = false;
     // The units that have seen the player and the detection bar, for the marks and the HUD.
     this.detect = orders.detect;
     this.trafficView.watchers = new Set(this.police.active ? [] : orders.detect.watchers);
@@ -547,7 +554,7 @@ export class Drive {
     if (e.type === 'destroyed') {
       const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
       this.takedownState = td.state;
-      this.banner(td.head, { sub: td.sub, tone: 'police', seconds: 2.4 });
+      if (!this.suppressTakedownBanner) this.banner(td.head, { sub: td.sub, tone: 'police', seconds: 2.4 });
       if (td.flash) this.flash(td.strength);
       this.bump(12);
       audio.takedown();
@@ -570,6 +577,33 @@ export class Drive {
     };
     const b = banners[e.type];
     if (b) this.banner(b[0], b[1]);
+  }
+
+  /** Handles trigger rewards, patrol provocation, sound and landing banners for pursuit breakers. @param {import('./world/breakers.js').BreakerEvent} ev @param {any} s */
+  breakerEvent(ev, s) {
+    if (ev.type === 'trigger') {
+      jolt(s, -Math.sin(s.yaw) * TRIGGER_JOLT, -Math.cos(s.yaw) * TRIGGER_JOLT);
+      this.bump(TRIGGER_JOLT);
+      audio.breakerHit(ev.breaker.kind);
+      if (ev.inPursuit) {
+        if (this.police.pursuit) {
+          this.police.pursuit.bounty += BREAKER_BOUNTY;
+          this.police.pursuit.infractions.push('property');
+          this.police.pursuit.seenOnce.add('property');
+          this.police.heat.update(0, { pursuit: true, infractions: 1 });
+        }
+        this.arsenal.earn(1);
+      } else if (ev.seenByPatrol) {
+        this.breakerProvoke = true;
+      }
+    } else if (ev.type === 'land') {
+      const d = Math.hypot(ev.breaker.x - s.x, ev.breaker.y - s.y, ev.breaker.z - s.z);
+      audio.breakerLand(ev.breaker.kind, d);
+      if (ev.inPursuit) {
+        this.banner('PURSUIT BREAKER', { sub: ev.takenOut > 0 ? `${ev.takenOut} TAKEN OUT` : '', tone: 'good' });
+        if (ev.takenOut > 0) this.suppressTakedownBanner = true;
+      }
+    }
   }
 
   /**
@@ -1428,6 +1462,11 @@ export class Drive {
         this.bump(impact);
         audio.impact(impact);
       }
+      const bHit = this.breakers.collidePlayer(s, spec);
+      if (bHit > 2.5) {
+        this.bump(bHit);
+        audio.impact(bHit);
+      }
       if (s.landing > 2.4) this.bump(s.landing * 0.8);
       this.acc -= DT;
       steps++;
@@ -1514,19 +1553,32 @@ export class Drive {
     }
 
     // The police: what they notice, the units, and the pursuit state (A17).
+    const breakerEvents = this.breakers.step(dt, {
+      player: s,
+      spec,
+      sim: this.traffic,
+      pursuit: this.police.active,
+      clear: (a, b) => clearLine(a, b, this.solid),
+      playerHandled: true,
+    });
+    for (const ev of breakerEvents) this.breakerEvent(ev, s);
     this.stepPolice(dt, s);
     if (this.lastEvents && this.policeOrders?.report?.result !== 'busted') {
-      const earn = this.nitrousEarn.step(dt, earnScene({
-        player: s,
-        playerWidth: spec.width,
-        playerLength: spec.length,
-        agents: this.traffic.agents,
-        net: this.trafficNet,
-        hits: this.lastEvents.playerHits,
-        takedowns: this.lastEvents.destroyed.length,
-        time: this.traffic.time,
-        nearMissLog: this.nearMissLog,
-      }));
+      const earn = this.nitrousEarn.step(dt, {
+        ...earnScene({
+          player: s,
+          playerWidth: spec.width,
+          playerLength: spec.length,
+          agents: this.traffic.agents,
+          net: this.trafficNet,
+          hits: this.lastEvents.playerHits,
+          takedowns: this.lastEvents.destroyed.length,
+          time: this.traffic.time,
+          nearMissLog: this.nearMissLog,
+        }),
+        air: !!s.air,
+        upright: Math.abs(s.roll ?? 0) < 1.0 && Math.abs(s.pitch ?? 0) < 1.0,
+      });
       applyEarn(earn, s, this.arsenal);
       this.weaponReasons = earn.reasons;
       if (this.weaponView) {
@@ -1545,6 +1597,7 @@ export class Drive {
 
     car.pose(this.acc / DT, dt);
     this.rig.update(car, this.ground, dt);
+    this.world.breakers?.update(dt, this.stage.camera);
     this.updateWeaponEffects(dt);
     this.time += dt;
     stepGauges(this.gauges, spec, s, dt);
