@@ -1,6 +1,6 @@
 /**
  * Landmark lots and the models standing on them (the police headquarters, the garages, the
- * hideouts). Pure: where a model sits and faces, and its colliders and lights in world space, so
+ * hideouts, the hiding spots). Pure: where a model sits and faces, and its colliders and lights in world space, so
  * the scatter can add them before the light pools are built. The meshes are made in models.js.
  *
  * A model (assets/models/<name>.json, exported by tools/blender/kit.py) is authored with its front
@@ -10,8 +10,9 @@
 /**
  * @typedef {{ name: string, size: number[], materials: { name: string, color: number, tex: string, emissive: boolean }[],
  *   groups: { material: number, start: number, count: number }[], position: number[], normal: number[], uv: number[],
- *   colliders: { x: number, z: number, hx: number, hz: number, y0: number, y1: number }[],
- *   lights: { x: number, y: number, z: number, c: number[], range: number, spot: number }[] }} ModelData
+ *   colliders: { x: number, z: number, hx: number, hz: number, y0: number, y1: number, yaw?: number, sight?: number }[],
+ *   lights: { x: number, y: number, z: number, c: number[], range: number, spot: number, flicker?: boolean }[] }} ModelData
+ *   a collider with `sight` only hides a car from the police: its y1 lies under the ground, where no car meets it
  * @typedef {import('./ground.js').Pad & { lot: import('./layout.js').Lot }} LotPad
  */
 
@@ -55,11 +56,14 @@ export function lotContents(lots, models) {
 export function addContents(f, m, boxes, lights) {
   for (const c of m.colliders) {
     const [x, z] = toWorld(f, c.x, c.z);
-    boxes.push({ x, z, hx: c.hx, hz: c.hz, yaw: f.yaw, y0: f.y + c.y0, y1: f.y + c.y1 });
+    /** @type {import('./scatter.js').Box} */
+    const box = { x, z, hx: c.hx, hz: c.hz, yaw: f.yaw + (c.yaw || 0), y0: f.y + c.y0, y1: f.y + c.y1 };
+    if (c.sight !== undefined) box.sight = f.y + c.sight;
+    boxes.push(box);
   }
   for (const l of m.lights) {
     const [x, z] = toWorld(f, l.x, l.z);
-    lights.push({ x, y: f.y + l.y, z, c: l.c, range: l.range, spot: l.spot || 0 });
+    lights.push({ x, y: f.y + l.y, z, c: l.c, range: l.range, spot: l.spot || 0, ...(l.flicker && { flicker: true }) });
   }
 }
 
@@ -70,7 +74,7 @@ export function addContents(f, m, boxes, lights) {
  * `police_hq.py` (the five shutters of the motor pool at z -14, a car just outside each).
  * @type {Record<string, number[][]>}
  */
-const BAYS = {
+const POLICE_BAYS = {
   police_station: [[-11.6, 7.2], [-8.8, 7.2], [-6.0, 7.2]],
   police_hq: [26.4, 33.2, 40, 46.8, 53.6].map((x) => [x, -10.5]),
 };
@@ -84,8 +88,87 @@ const BAYS = {
  */
 export function lotBays(pad) {
   const f = lotFrame(pad);
-  return (BAYS[pad.lot.model] || []).map(([bx, bz]) => {
+  return (POLICE_BAYS[pad.lot.model] || []).map(([bx, bz]) => {
     const [x, z] = toWorld(f, bx, bz);
     return { x, y: f.y, z, yaw: f.yaw };
   });
+}
+
+/** A garage and a hideout are seen from this far along their road, meters. */
+export const LOT_SIGHT = 130;
+
+/**
+ * Whether a tree or a house at (x, z) would hide a garage or a hideout from a driver on its road: a wedge from the lot that narrows to the road's edge.
+ * @param {LotPad[]} lots @param {number} x @param {number} z
+ */
+export function hidesLot(lots, x, z) {
+  return lots.some((pad) => {
+    if (pad.lot.kind !== 'garage' && pad.lot.kind !== 'hideout') return false;
+    const dx = x - pad.cx;
+    const dz = z - pad.cz;
+    const u = Math.abs(dx * pad.ux + dz * pad.uz);
+    if (u > LOT_SIGHT) return false;
+    const v = dx * pad.vx + dz * pad.vz;
+    return v > -pad.hd - 6 && v < pad.hd * (1 - u / LOT_SIGHT) + 2;
+  });
+}
+
+/** A box of a model that begins this high over its ground is a roof: a car drives under it, and nothing sees it from above. */
+const ROOF_FROM = 2;
+
+/**
+ * The roofs of the lots, for the rain (`rain-cover.js`).
+ * @param {LotPad[]} lots @param {Record<string, ModelData>} models
+ * @returns {import('./rain-cover.js').Roof[]}
+ */
+export function lotRoofs(lots, models) {
+  return lots.flatMap((pad) => {
+    const f = lotFrame(pad);
+    return (models[pad.lot.model]?.colliders ?? []).filter((c) => c.y0 > ROOF_FROM).map((c) => {
+      const [x, z] = toWorld(f, c.x, c.z);
+      const yaw = f.yaw + (c.yaw || 0);
+      return { x, z, ax: Math.cos(yaw), az: -Math.sin(yaw), bx: Math.sin(yaw), bz: Math.cos(yaw), ha: c.hx, hb: c.hz, top: f.y + c.y1 };
+    });
+  });
+}
+
+/** A hiding spot's bay: all eight models of `tools/blender/hiding_spots.py` share one plan, turned 50 degrees off the road. */
+const HIDE_BAY = { x: 4.45, z: -2.14, hx: 2.5, hz: 3.3, out: (-40 * Math.PI) / 180 };
+
+/**
+ * The space inside each model where a car counts as in it, in the lot's own frame (x along the road the way its near lane goes, z
+ * toward the road): the middle, `out` the heading that leads out (0 faces the road), and the half sizes across that heading (hx) and
+ * along it (hz). A garage is open at both ends, along x either way.
+ * @type {Record<string, { x: number, z: number, hx: number, hz: number, out: number }>}
+ */
+export const BAYS = {
+  garage: { x: 0, z: 7, hx: 3.4, hz: 10, out: Math.PI / 2 },
+  hideout: { x: -4, z: -4.25, hx: 14, hz: 11.2, out: 0 },
+  hideout_barn: { x: -4, z: -4.25, hx: 14, hz: 11.2, out: 0 },
+  hide_containers: HIDE_BAY,
+  hide_carwash: HIDE_BAY,
+  hide_barn: HIDE_BAY,
+  hide_boatshed: HIDE_BAY,
+  hide_tarp: HIDE_BAY,
+  hide_carport: HIDE_BAY,
+  hide_timber: HIDE_BAY,
+  hide_petrol: HIDE_BAY,
+};
+
+/**
+ * The bay a car at (x, z) stands in, or null. `kind` is the lot's: 'garage', 'hideout' or 'hide'.
+ * @param {LotPad[]} lots @param {number} x @param {number} z
+ * @returns {{ pad: LotPad, lot: import('./layout.js').Lot, kind: string } | null}
+ */
+export function bayAt(lots, x, z) {
+  for (const pad of lots) {
+    const b = BAYS[pad.lot.model];
+    if (!b || Math.abs(x - pad.cx) > 40 || Math.abs(z - pad.cz) > 40) continue;
+    const f = lotFrame(pad);
+    const [bx, bz] = toWorld(f, b.x, b.z);
+    const yaw = f.yaw + b.out;
+    const [dx, dz] = [x - bx, z - bz];
+    if (Math.abs(dx * Math.cos(yaw) - dz * Math.sin(yaw)) <= b.hx && Math.abs(dx * Math.sin(yaw) + dz * Math.cos(yaw)) <= b.hz) return { pad, lot: pad.lot, kind: pad.lot.kind };
+  }
+  return null;
 }

@@ -3,11 +3,13 @@
  * and tools/blender/ for the scripts that build them). Each material becomes a PSX material: a
  * named texture from textures.js (window, metal, shutter, concrete, asphalt) or a sign painted
  * from the lot's name, lit by the light pools, or unlit when the model marks it emissive (lamps,
- * lit glass, signs).
+ * lit glass, signs). The colors go into the vertices, so a lot is one draw call a texture and not one a
+ * material, and what stands inside (materials named `in-`) is a mesh of its own, drawn only from near.
  */
 
 import { FONT, heavyText } from '../render/fonts.js';
 import * as THREE from 'three';
+import { setPoolLight } from '../render/pools.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { asphaltTexture, canvasTexture, concreteTexture, makeCanvas, metalTexture, shutterTexture, windowTextures } from '../render/textures.js';
 import { lotFrame } from './lots.js';
@@ -44,6 +46,22 @@ const SIGN_STYLE = {
 /** @param {string} text @param {string} kind */
 function signTexture(text, kind) {
   const [bg, ink, edge] = SIGN_STYLE[kind] || SIGN_STYLE.garage;
+  // A garage's name is read from 150 m: letters as tall as the board, squeezed to fit.
+  if (kind === 'garage') {
+    const c = makeCanvas(512, 128);
+    const g = c.getContext('2d');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 512, 128);
+    g.fillStyle = edge;
+    g.fillRect(0, 0, 512, 9);
+    g.fillRect(0, 119, 512, 9);
+    g.fillStyle = ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `92px ${FONT.display}`;
+    heavyText(g, text, 256, 68, 92, 484);
+    return canvasTexture(c);
+  }
   const c = makeCanvas(256, 64);
   const g = c.getContext('2d');
   g.fillStyle = bg;
@@ -66,56 +84,119 @@ function signTexture(text, kind) {
   return canvasTexture(c);
 }
 
-/**
- * @param {ModelData} m @param {{ kind: string, sign?: string, name: string }} lot
- * @returns {THREE.Material[]}
- */
-function materials(m, lot) {
-  const win = windowTextures();
-  return m.materials.map((mt) => {
-    const color = mt.color;
-    if (mt.tex.startsWith('sign:')) return psxBasic({ map: signTexture(lot.sign || lot.name, lot.kind) });
-    if (mt.emissive) return psxBasic({ color });
-    switch (mt.tex) {
-      case 'window': return psxLambert({ color, map: win.map, emissiveMap: win.emissive, emissive: 0xffffff, baked: true });
-      case 'metal': return psxLambert({ color, map: metalTexture(), baked: true });
-      case 'shutter': return psxLambert({ color, map: shutterTexture(), baked: true });
-      case 'concrete': return psxLambert({ color, map: concreteTexture(), baked: true });
-      case 'asphalt': return psxLambert({ color, map: asphaltTexture(), baked: true });
-      default: return psxLambert({ color, baked: true, side: THREE.DoubleSide });
-    }
-  });
+/** How far a lot's inside and a hiding spot are drawn, meters. */
+export const INTERIOR_DRAW = 160;
+export const HIDE_DRAW = 460;
+
+/** What a material is drawn with: its texture, 'glow' when unlit, 'plain' without one. @param {ModelData['materials'][number]} mt */
+const classOf = (mt) => (mt.name.endsWith('-weld') ? 'weld' : mt.tex.startsWith('sign:') ? 'sign' : mt.emissive ? 'glow' : mt.tex || 'plain');
+
+/** @param {string} kind */
+function makeMaterial(kind) {
+  const win = kind === 'window' ? windowTextures() : null;
+  switch (kind) {
+    case 'weld': return psxBasic({ color: 0xffffff });
+    case 'glow': return psxBasic({ vertexColors: true });
+    case 'window': return psxLambert({ vertexColors: true, map: win.map, emissiveMap: win.emissive, emissive: 0xffffff, baked: true });
+    case 'metal': return psxLambert({ vertexColors: true, map: metalTexture(), baked: true });
+    case 'shutter': return psxLambert({ vertexColors: true, map: shutterTexture(), baked: true });
+    case 'concrete': return psxLambert({ vertexColors: true, map: concreteTexture(), baked: true });
+    case 'asphalt': return psxLambert({ vertexColors: true, map: asphaltTexture(), baked: true });
+    default: return psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+  }
 }
 
 /**
- * The model of each lot, placed and turned to its road.
- * @param {import('./lots.js').LotPad[]} lots @param {Record<string, ModelData>} models
+ * The outside or the inside of a model as one geometry with a group a class, or null when it has none.
+ * @param {ModelData} m @param {boolean} inside
+ * @returns {{ geo: THREE.BufferGeometry, kinds: string[] } | null}
  */
-export function buildLots(lots, models) {
+function halfOf(m, inside) {
+  const groups = m.groups.filter((g) => m.materials[g.material].name.startsWith('in-') === inside);
+  if (!groups.length) return null;
+  const kinds = [...new Set(groups.map((g) => classOf(m.materials[g.material])))];
+  const count = groups.reduce((n, g) => n + g.count, 0);
+  const [position, normal, color] = [new Float32Array(count * 3), new Float32Array(count * 3), new Float32Array(count * 3)];
+  const uv = new Float32Array(count * 2);
+  const geo = new THREE.BufferGeometry();
+  const c = new THREE.Color();
+  let at = 0;
+  kinds.forEach((kind, k) => {
+    const start = at;
+    for (const g of groups) {
+      if (classOf(m.materials[g.material]) !== kind) continue;
+      position.set(m.position.slice(g.start * 3, (g.start + g.count) * 3), at * 3);
+      normal.set(m.normal.slice(g.start * 3, (g.start + g.count) * 3), at * 3);
+      uv.set(m.uv.slice(g.start * 2, (g.start + g.count) * 2), at * 2);
+      c.set(m.materials[g.material].color);
+      for (let i = 0; i < g.count; i++) c.toArray(color, (at + i) * 3);
+      at += g.count;
+    }
+    geo.addGroup(start, at - start, k);
+  });
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  geo.setAttribute('bake', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  geo.computeBoundingSphere();
+  return { geo, kinds };
+}
+
+/**
+ * The model of each lot, placed and turned to its road: a mesh for the outside and, where the model has one, a second for the inside.
+ * `userData.far` is how far each is drawn.
+ * @param {import('./lots.js').LotPad[]} lots @param {Record<string, ModelData>} models
+ * @param {import('./scatter.js').BakeLight[]} [lights] the world's, for the welders' that flicker
+ */
+export function buildLots(lots, models, lights = []) {
   const group = new THREE.Group();
   group.name = 'lots';
-  /** @type {Map<string, THREE.BufferGeometry>} */
-  const geos = new Map();
+  /** @type {Map<string, ReturnType<typeof halfOf>[]>} */
+  const halves = new Map();
+  /** @type {Map<string, THREE.Material>} */
+  const shared = new Map();
+  const welders = lights.filter((l) => l.flicker);
   for (const pad of lots) {
     const m = models[pad.lot.model];
     if (!m) continue;
-    let geo = geos.get(m.name);
-    if (!geo) {
-      geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.position, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2));
-      geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(m.position.length), 3));
-      for (const gr of m.groups) geo.addGroup(gr.start, gr.count, gr.material);
-      geo.computeBoundingSphere();
-      geos.set(m.name, geo);
-    }
-    const mesh = new THREE.Mesh(geo, materials(m, pad.lot));
-    const f = lotFrame(pad);
-    mesh.position.set(f.x, f.y, f.z);
-    mesh.rotation.y = f.yaw;
-    mesh.name = `lot-${pad.lot.id}`;
-    group.add(mesh);
+    if (!halves.has(m.name)) halves.set(m.name, [halfOf(m, false), halfOf(m, true)]);
+    /** @type {THREE.Material | null} */
+    let sign = null;
+    halves.get(m.name).forEach((half, inside) => {
+      if (!half) return;
+      const mats = half.kinds.map((kind) => {
+        if (kind === 'sign') return (sign ||= psxBasic({ map: signTexture(pad.lot.sign || pad.lot.name, pad.lot.kind) }));
+        if (!shared.has(kind)) shared.set(kind, makeMaterial(kind));
+        return shared.get(kind);
+      });
+      const mesh = new THREE.Mesh(half.geo, mats);
+      const f = lotFrame(pad);
+      mesh.position.set(f.x, f.y, f.z);
+      mesh.rotation.y = f.yaw;
+      mesh.name = `lot-${pad.lot.id}${inside ? '-inside' : ''}`;
+      mesh.userData.far = inside ? INTERIOR_DRAW : pad.lot.kind === 'hide' ? HIDE_DRAW : undefined;
+      const weld = /** @type {THREE.MeshBasicMaterial | undefined} */ (mats[half.kinds.indexOf('weld')]);
+      if (weld) flicker(mesh, weld, welders.find((l) => Math.hypot(l.x - f.x, l.z - f.z) < 20));
+      group.add(mesh);
+    });
   }
   return group;
+}
+
+/**
+ * Lets a welder's arc flicker whenever its mesh is drawn: bursts of a second or two, a pause between them.
+ * @param {THREE.Mesh} mesh @param {THREE.MeshBasicMaterial} weld @param {import('./scatter.js').BakeLight} [light]
+ */
+function flicker(mesh, weld, light) {
+  let lit = true;
+  mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
+    if (material !== weld) return;
+    const t = performance.now() / 1000;
+    const on = Math.sin(t * 1.3) > -0.2 && Math.sin(t * 47) + Math.sin(t * 31) > -0.7;
+    if (on === lit) return;
+    lit = on;
+    weld.color.set(on ? 0xe4f4ff : 0x3a2418);
+    if (light) setPoolLight(light, on);
+  };
 }

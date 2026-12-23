@@ -34,6 +34,9 @@ const TERRAIN_NAMES = ['grass', 'dirt', 'rock', 'sand', 'concrete'];
  * }} Pad
  */
 
+/** A hiding spot lies level with the road where the car leaves it, this far before the lot's middle, so that a hill leaves no step there. */
+const MOUTH = 4;
+
 /**
  * A forecourt beside a road. `u` runs along the road, `v` points away from it.
  * @param {RoadNetwork} net @param {any} st @returns {Pad}
@@ -58,7 +61,7 @@ export function makePad(net, st) {
     vz,
     hw: st.w / 2,
     hd,
-    h: road.heightAt(hit.s),
+    h: road.heightAt(hit.s - (st.kind === 'hide' ? MOUTH * sign : 0)),
     surface: 'concrete',
     road,
     s: hit.s,

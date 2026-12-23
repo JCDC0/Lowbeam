@@ -15,7 +15,7 @@ test('every landmark model exists and is a sane low-poly mesh', () => {
     assert.equal(m.position.length, m.normal.length, name);
     assert.equal(m.position.length / 3, m.uv.length / 2, name);
     const verts = m.position.length / 3;
-    assert.ok(verts % 3 === 0 && verts < 6000, `${name} has ${verts} vertices`);
+    assert.ok(verts % 3 === 0 && verts < 24000, `${name} has ${verts} vertices`);
     assert.equal(m.groups.reduce((a, gr) => a + gr.count, 0), verts, name);
     assert.ok(m.colliders.length > 3 && m.lights.length > 0, name);
   }

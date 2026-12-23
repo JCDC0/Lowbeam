@@ -95,9 +95,10 @@ for (const e of entries) {
   if (!e.m) continue;
   // A lot whose front faces +z, centered on the road: the model's own frame is the world's.
   const pad = { cx: e.cx, cz: 0, h: 0, vx: 0, vz: -1, lot: { id: e.name, model: e.name, kind: 'prop', name: e.name.toUpperCase() } };
-  const mesh = buildLots([pad], models).children[0];
-  if (SMOOTH) smoothNormals(mesh.geometry, SMOOTH);
-  group.add(mesh);
+  for (const mesh of [...buildLots([pad], models).children]) {
+    if (SMOOTH) smoothNormals(mesh.geometry, SMOOTH);
+    group.add(mesh);
+  }
   const { boxes, lights } = lotContents([pad], models);
   e.colliders = new THREE.Group();
   for (const b of boxes) {

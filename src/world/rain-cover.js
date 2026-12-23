@@ -1,6 +1,6 @@
 /**
- * Where it does not rain: under a bridge or a viaduct deck, a gas station's canopy and a toll plaza's
- * canopy. `placeCovers` finds, for any point, the height of the roof over it; `CoverGrid` keeps that
+ * Where it does not rain: under a bridge or a viaduct deck, a gas station's canopy, a toll plaza's
+ * canopy and a lot's roof (`lotRoofs` in lots.js). `placeCovers` finds, for any point, the height of the roof over it; `CoverGrid` keeps that
  * for the 64 m round the camera in a grid the rain shader reads (`render/rain.js`), so a streak under
  * a roof is not drawn. Pure: no three.
  */
