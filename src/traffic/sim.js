@@ -112,6 +112,8 @@ const YIELD_TIME = 3.5;
 /** A driver who has stood still grows bolder: this much less time for every second, down to the least a driver takes. */
 const YIELD_PATIENCE = 0.08;
 const YIELD_BOLD = 2.5;
+/** The places of every agent, for `collideAgents`: x, z. */
+let _at = new Float64Array(256);
 /** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m); a unit after a racer sooner, another takes its place. */
 const JAM = { after: 25, turning: 12, range: 35, chase: 6 };
 /** Rolling up to a clear give-way: as behind a car this far past the line (m) at this speed (m/s). */
@@ -1281,10 +1283,10 @@ export class TrafficSim {
       list.push(a);
 
       if ((a.mode === 'parked' || a.mode === 'wreck') && a.lane && a.lane.road) {
-        const siblings = (this.net.byRoad.get(a.lane.road.id) || []).filter((l) => l.dir === a.lane.dir);
+        const siblings = this.net.byRoad.get(a.lane.road.id) || [];
         const reach = (a.mode === 'parked' ? Math.max(a.kind.length, a.kind.width) : a.kind.width) / 2;
         for (const l of siblings) {
-          if (l === a.lane) continue;
+          if (l === a.lane || l.dir !== a.lane.dir) continue;
           const q = this.net.sample(l, a.s, this._q);
           const d = Math.hypot(q.x - a.x, q.z - a.z);
           if (d < l.width / 2 + reach * 0.7) {
@@ -2059,7 +2061,10 @@ export class TrafficSim {
     // The bend of the road itself is steered along with; the nose is only what the car stands off it.
     const went = a.steer && this.time - a.steer.time < dt * 1.5 ? a.steer.yaw : laneYaw;
     let nose = wrapAngle(a.yaw - went);
-    a.steer = { time: this.time, yaw: laneYaw };
+    if (a.steer) {
+      a.steer.time = this.time;
+      a.steer.yaw = laneYaw;
+    } else a.steer = { time: this.time, yaw: laneYaw };
     const look = Math.max(STEER.near, v * (keen ? STEER.keen : STEER.calm));
     const bearing = Math.atan2(aim - e, look);
     const most = Math.min(1 / STEER.radius, (keen || Math.abs(nose) > STEER.nose ? STEER.keenG : STEER.calmG) / Math.max(1, v * v));
@@ -4622,15 +4627,26 @@ export class TrafficSim {
    */
   collideAgents() {
     const n = this.agents.length;
+    // Where everyone is, in a flat array: reading it off two thousand pairs of agents a step made most of the game's garbage.
+    // The hits of this step move a car less than the margin; what is near is asked again below.
+    if (_at.length < n * 2) _at = new Float64Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const a = this.agents[i];
+      _at[i * 2] = a.fade <= 0 ? NaN : a.x;
+      _at[i * 2 + 1] = a.z;
+    }
     for (let it = 0; it < 2; it++) {
       for (let i = 0; i < n; i++) {
-        const a = this.agents[i];
-        if (a.fade <= 0) continue;
+        const ax = _at[i * 2];
+        const az = _at[i * 2 + 1];
         for (let j = i + 1; j < n; j++) {
+          if (!(Math.abs(_at[j * 2] - ax) < 24 && Math.abs(_at[j * 2 + 1] - az) < 24)) continue;
+          const a = this.agents[i];
           const o = this.agents[j];
-          if (o.fade <= 0) continue;
           if (Math.abs(o.x - a.x) > 12 || Math.abs(o.z - a.z) > 12 || Math.abs(o.y - a.y) > 2.5) continue;
           if (a.mode === 'parked' && o.mode === 'parked') continue;
+          // The first test of `collideCars`, before two bodies are made for it.
+          if (Math.hypot(a.x - o.x, a.z - o.z) > (a.kind.length + o.kind.length) / 2 + 1) continue;
 
           if (a.mode === 'parked') {
             const A = this.bodyOfAgent(a);

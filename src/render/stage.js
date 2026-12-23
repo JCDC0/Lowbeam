@@ -310,6 +310,8 @@ export function createStage(canvas) {
     camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
+  // The world's meshes live on the graphics card only (`leaveToCard` in world.js): after a lost context the page starts over.
+  canvas.addEventListener('webglcontextrestored', () => location.reload());
   resize();
 
   /** @param {{ lines?: import('./resolution.js').RenderChoice | number, psx?: boolean, glow?: boolean }} s */

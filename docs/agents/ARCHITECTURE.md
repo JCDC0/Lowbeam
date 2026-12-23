@@ -234,7 +234,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.26.2)
+## Current state (0.26.3)
 
 854 tests pass; the type check is clean. By area:
 
@@ -334,7 +334,7 @@ leads to (no place twice on a sign), never with a side street between the sign a
 About 120k instanced trees of nine species. Four Japanese gas stations (hanging dispensers, price
 pylon, kiosk, pit bay). Twenty landmark lots with Blender models (nine stations on Gemini's `police_station`: two storeys, a lit canopy with the red globe, a roof helipad and a mast; Kitamachi, on Route 18 in the north, and Toge on the pass, and one in each of Ginza, Shinmachi, Minatomachi, Higashimachi, Hamacho, Higashi Kogyo and Nishimachi; the port's Futo is served from Hamacho's, ten stations with the HQ). Eighteen stakeout spots for the undercover cars of B5 (`world/stakeouts.js`: eight lay-bys on the avenues and coast roads, four shoulders behind Route 1's rail, three corners by the toll plazas, two side street mouths in the city, the foot of Kuro Pass; each off every lane, with a clear line to the road it watches, 80 m from a station, 250 m from each other); nothing uses them until the backend's part 3. Lights are per-pixel pools in seven
 bands, street lamps as spot cones, each lamp within 190 m wearing a glow (a flare, `LampGlow`; off by
-day, bigger and brighter in rain); about 13,350 lights. World build about 6 to 8 s. A downtown view is
+day, bigger and brighter in rain); about 13,350 lights. The arrays of still meshes are dropped once uploaded (`leaveToCard` in `world.js`): never read a scenery geometry after the build. World build about 6 to 8 s. A downtown view is
 about 124 draw calls and 500k triangles.
 
 **Cars and driving.** Five cars with honest bars (`node tools/sim.mjs`):

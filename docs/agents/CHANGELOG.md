@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.3 (2026-12-24)
+
+Less memory, less garbage: the rare long frame (243 ms once in a drive) is the browser clearing up.
+
+- The arrays of the still scenery go once the graphics card has them (`leaveToCard` in `world.js`), and so do the records of 430,000 trees and 62,000 fence boxes once those are built: 627 MB after a drive over three roads, 966 before. After a lost graphics context the page starts over.
+- `TrafficSim.collideAgents` reads the cars' places from a flat array: 89 % less garbage from it. A run of seven races comes out number for number the same.
+
 ## 0.26.2 (2026-12-24)
 
 The bug list of 0.25.1, and how the HUD moves (Jc).

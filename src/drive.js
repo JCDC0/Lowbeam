@@ -218,6 +218,8 @@ export class Drive {
     this.gauges = null;
     this.time = 0;
     this.env = new EnvMap(world.scatter.trees);
+    // 430,000 small records that only the building of the world needed.
+    world.scatter.trees = [];
     this.tolls = new TollMeter(world.scatter.highway.plazas, store.get('tollBest', {}));
     this.trafficNet = new TrafficNet(world.ground.roads);
     this.traffic = new TrafficSim(this.trafficNet);

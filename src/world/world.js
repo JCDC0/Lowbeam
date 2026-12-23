@@ -61,6 +61,24 @@ const GROUND_DRAW = FOG.far + 200;
 /** From the middle of a piece of the world to its far corner, for the live map, which draws only what its camera sees. */
 const CHUNK_REACH = 240;
 
+/** Groups whose meshes never change once built. */
+const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending']);
+
+/** The arrays of a still mesh go once the graphics card has them: 370 MB on Kuroshio that nothing reads again. @this {any} */
+function dropArray() {
+  this.array = null;
+}
+
+/** @param {THREE.Object3D} group */
+function leaveToCard(group) {
+  group.traverse((/** @type {any} */ o) => {
+    const geo = o.geometry;
+    if (!geo || o.isInstancedMesh) return;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    for (const a of [...Object.values(geo.attributes), geo.index]) a?.onUpload?.(dropArray);
+  });
+}
+
 export class World {
   /**
    * @param {(label: string) => Promise<void>} [step]
@@ -99,6 +117,7 @@ export class World {
     const fences = buildFences(w.scatter.fences, w.grid);
     w.add(fences);
     w.groundChunks.push(...fences.userData.chunks);
+    w.scatter.fences = [];
     w.add(buildLaybys(w.ground, w.grid));
     w.breakers = new BreakerView(w.scatter.breakers, w.grid, w.ground);
     w.add(w.breakers.group);
@@ -136,6 +155,7 @@ export class World {
     const fields = buildFields(w.scatter.fields, w.ground, w.grid);
     w.treeChunks.push(...fields.chunks);
     w.add(fields.group);
+    for (const g of w.root.children) if (STILL.has(g.name)) leaveToCard(g);
     w.buildMs = performance.now() - t0;
     return w;
   }
