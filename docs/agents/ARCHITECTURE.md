@@ -374,7 +374,7 @@ up to 9 m/s² down to a leader's speed when unable to overtake, weave cleanly us
 and maintain 140 m clearance on spawn (0.9.23). The Hikari is among the racers (rv-hikari, 0.9.39). The six nearest racers within 260 m leave light trails from their tail lamps as the player's car does (0.10.40). Their bodies are under Car bodies above.
 
 **Trees and depth (0.17.0, `tasks/P6-3-trees-and-buildings.md`).** A tree is a trunk with limbs and a crown of leaf cards (`foliageAtlas`, alpha test, normals out of the
-crown, darker inside), three shapes a species; past about 100 m a cross of two cards. The still trees are placed once (`freeze`). Buildings carry piers,
+crown, darker inside), four shapes a species, most 11 to 20 m tall (0.18.0, `tasks/P7-3-forests.md`); past about 100 m a cross of two cards painted from the same shape. The still trees are placed once (`freeze`). Buildings carry piers,
 ledges, balconies, stairs, eaves and a set-back ground floor on the road side, at most 0.6 m out below 4.5 m.
 
 **Street level (0.13.12).** Four facade textures (`windowTextures(kind)`): `wall` blocks, `wallBand`

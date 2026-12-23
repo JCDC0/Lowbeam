@@ -23,6 +23,8 @@ import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 const PER_SHAPE = 7;
 /** Side of a square tree chunk, meters. */
 export const TREE_CHUNK = 125;
+/** How much farther the real trees stand for a camera that looks down, meters. */
+const DOWN_REACH = 150;
 /** Far two-card cross switch distance and hysteresis return distance, meters. */
 export const FAR_SWITCH = 170;
 export const NEAR_SWITCH = 150;
@@ -582,7 +584,9 @@ export function createChunkLOD(cx, cz, near, farObj) {
   lod.update = (camera) => {
     const p = camera.position;
     const half = TREE_CHUNK / 2;
-    lod.setDistance(Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE);
+    const dist = Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE;
+    // Upright cards show nothing from above: the map screen's camera, looking down, keeps the real crowns farther out.
+    lod.setDistance(camera.matrixWorld.elements[9] > 0.8 ? dist - DOWN_REACH : dist);
   };
   lod.setDistance(FAR_SWITCH + 1);
   return lod;
