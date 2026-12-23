@@ -157,6 +157,18 @@ export function mapDataOf(world) {
     }
   }
 
+  if (world?.scatter?.breakers) {
+    for (const b of world.scatter.breakers) {
+      pois.push({
+        kind: 'breaker',
+        name: 'PURSUIT BREAKER',
+        x: b.x,
+        z: b.z,
+        breaker: b,
+      });
+    }
+  }
+
   if (world?.ground?.roads?.byId) {
     const ss1 = world.ground.roads.byId.get(RALLY.road);
     if (ss1) {
@@ -1180,10 +1192,19 @@ export class MapScreen {
     const cp = this.cursorPoint();
     const snap = this.snapAt(cp.x, cp.y);
 
+    const pursuitOn = !!(this.driveRef?.police?.active ?? /** @type {any} */ (globalThis).window?.__lowbeam?.getHeat?.()?.pursuit);
     for (const poi of this.data.pois || []) {
+      if (poi.kind === 'breaker' && poi.breaker && poi.breaker.t !== null) continue;
       const [px, py] = toScreen(poi.x, poi.z);
       if (px < -40 || px > w + 40 || py < -40 || py > h + 40) continue;
-      drawPoiIcon(g, poi.kind, px, py, poi.brand);
+      if (poi.kind === 'breaker' && !pursuitOn) {
+        g.save();
+        g.globalAlpha *= 0.42;
+        drawPoiIcon(g, poi.kind, px, py, poi.brand);
+        g.restore();
+      } else {
+        drawPoiIcon(g, poi.kind, px, py, poi.brand);
+      }
       if (snap.kind === 'poi' && snap.poi === poi) {
         g.strokeStyle = CYAN;
         g.lineWidth = 2;
@@ -1191,7 +1212,7 @@ export class MapScreen {
         g.arc(px, py, 12, 0, Math.PI * 2);
         g.stroke();
       }
-      if (poi.name && (z >= 0.22 || poi.kind === 'start' || (snap.kind === 'poi' && snap.poi === poi))) {
+      if (poi.name && ((poi.kind !== 'breaker' && (z >= 0.22 || poi.kind === 'start')) || (snap.kind === 'poi' && snap.poi === poi))) {
         g.font = `9px ${FONT}`;
         g.textAlign = 'center';
         g.fillStyle = 'rgba(4, 6, 12, 0.85)';
@@ -1556,10 +1577,10 @@ export class MapScreen {
       const legY = HEADER_H + 8;
       const legH = 22 + this.legend.length * 18;
       g.fillStyle = 'rgba(6, 10, 18, 0.8)';
-      g.fillRect(legX, legY, 134, legH);
+      g.fillRect(legX, legY, 162, legH);
       g.strokeStyle = 'rgba(255, 180, 60, 0.35)';
       g.lineWidth = 1;
-      g.strokeRect(legX, legY, 134, legH);
+      g.strokeRect(legX, legY, 162, legH);
 
       g.fillStyle = AMBER;
       g.font = `bold 8px ${FONT}`;
@@ -1767,6 +1788,22 @@ export function mapScreen(ui, world = null, getMarkers, getRoute, setWaypoint, c
  * @param {string} [brand]
  */
 export function drawPoiIcon(g, kind, px, py, brand) {
+  if (kind === 'breaker') {
+    g.save();
+    g.translate(px, py);
+    g.fillStyle = '#ff2b3d';
+    g.strokeStyle = 'rgba(8, 10, 14, 0.95)';
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(0, -6.5);
+    g.lineTo(6.2, 5.2);
+    g.lineTo(-6.2, 5.2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+    return;
+  }
   if (kind === 'start') {
     g.fillStyle = '#fff';
     g.fillRect(px - 3, py - 9, 2, 17);

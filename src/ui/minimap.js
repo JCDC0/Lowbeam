@@ -15,7 +15,7 @@ import { RALLY, COAST, LAKES } from '../world/layout.js';
 import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
-import { radarFrame, sightOf } from './radar.js';
+import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 
 const SIZE = 220;
@@ -39,8 +39,9 @@ export class Minimap {
    * @param {() => Marker[]} [getMarkers]
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {() => HeatInfo | null} [getHeat]
+   * @param {() => readonly { x: number, z: number, t: number | null }[]} [getBreakers]
    */
-  constructor(parent, ground, getMarkers, getRoute, getHeat) {
+  constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers) {
     this.canvas = document.createElement('canvas');
     this.canvas.width = SIZE;
     this.canvas.height = SIZE;
@@ -78,6 +79,7 @@ export class Minimap {
     this.getMarkers = getMarkers ?? (() => lb()?.getMarkers?.() ?? []);
     this.getRoute = getRoute ?? (() => lb()?.getRoute?.() ?? null);
     this.getHeat = getHeat ?? (() => lb()?.getHeat?.() ?? null);
+    this.getBreakers = getBreakers ?? (() => lb()?.breakers?.list ?? []);
   }
 
   /**
@@ -289,6 +291,20 @@ export class Minimap {
       }
       g.restore();
     }
+    const breakers = radarBreakers(this.getBreakers(), x, z, !!heat.pursuit);
+    for (const br of breakers) {
+      const [bx, by] = toScreen(br.x, br.z);
+      const dist = Math.hypot(bx - R, by - R);
+      g.save();
+      if (dist <= R - 7) {
+        g.translate(bx, by);
+      } else {
+        const ang = Math.atan2(by - R, bx - R);
+        g.translate(R + Math.cos(ang) * (R - 7), R + Math.sin(ang) * (R - 7));
+      }
+      triangle(g, `rgb(${RED})`, 5.5);
+      g.restore();
+    }
     g.restore();
 
     // The player's arrow.
@@ -340,6 +356,20 @@ export class Minimap {
       this.flame.classList.toggle('hot', !!heat.pursuit);
     }
   }
+}
+
+/** A small upright red triangle marker for pursuit breakers. @param {CanvasRenderingContext2D} g @param {string} colour @param {number} size */
+function triangle(g, colour, size) {
+  g.fillStyle = colour;
+  g.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+  g.lineWidth = 1.2;
+  g.beginPath();
+  g.moveTo(0, -size);
+  g.lineTo(size * 0.92, size * 0.72);
+  g.lineTo(-size * 0.92, size * 0.72);
+  g.closePath();
+  g.fill();
+  g.stroke();
 }
 
 /** A small arrowhead pointing along +x. @param {CanvasRenderingContext2D} g @param {string} colour @param {number} size */

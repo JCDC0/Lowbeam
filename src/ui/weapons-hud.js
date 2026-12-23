@@ -234,11 +234,17 @@ export class WeaponsHud {
     const prevBars = this._prevBars;
     this._prevBars = bars;
 
-    const incoming = view.reasons
+    const hasAir = view.reasons
+      ? view.reasons.some((r) => !!r && (typeof r === 'string'
+        ? r.toLowerCase() === 'air'
+        : (r.kind || '').toLowerCase() === 'air' && (typeof r.amount !== 'number' || r.amount > 0)))
+      : typeof view.reason === 'string' && view.reason.toLowerCase() === 'air';
+    const picked = view.reasons
       ? pickEarnReason(view.reasons)
       : view.reason
         ? pickEarnReason([view.reason])
         : null;
+    const incoming = picked === 'TAKEDOWN' || picked === 'HIT' ? picked : (hasAir ? 'AIR' : picked);
     if (incoming) {
       this._reasonText = incoming;
       this._reasonTimer = HUD.reasonTime;

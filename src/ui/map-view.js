@@ -66,6 +66,7 @@ export const LEGEND_ORDER = [
   { kind: 'police', label: 'POLICE' },
   { kind: 'garage', label: 'GARAGE' },
   { kind: 'hideout', label: 'HIDEOUT' },
+  { kind: 'breaker', label: 'PURSUIT BREAKER' },
 ];
 
 /**

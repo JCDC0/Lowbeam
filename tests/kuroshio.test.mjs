@@ -19,6 +19,8 @@ registerHooks({
 
 const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL, LANDMARK_MODELS, cityStyle } = await import('../src/world/layout.js');
 const { Colliders } = await import('../src/world/collision.js');
+const { BREAKER_KINDS, inBreakerZone, placeBreakers } = await import('../src/world/breakers.js');
+const { padDistance } = await import('../src/world/ground.js');
 const { isFenced } = await import('../src/world/fences.js');
 const { inland } = await import('../src/world/island.js');
 const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
@@ -674,4 +676,56 @@ test('every gravel track mouth is open for a 2 m car and no fence crosses any ro
     }
   }
   assert.deepEqual(crossings, [], `fences crossing roads: ${crossings.slice(0, 10).join('; ')}`);
+});
+
+test('26 pursuit breakers are off every lane by 0.6 m, inside their lot, and cover the carriageway', () => {
+  const breakers = placeBreakers(g);
+  assert.equal(breakers.length, 26, `expected 26 breakers, got ${breakers.length}`);
+  const bad = [];
+  for (const b of breakers) {
+    const pad = g.aprons.find((p) => p.id === b.id);
+    assert.ok(pad, `missing apron pad for ${b.id}`);
+    const bs = BREAKER_KINDS[b.kind];
+    const rx = Math.cos(b.yaw);
+    const rz = -Math.sin(b.yaw);
+    const fx = Math.sin(b.yaw);
+    const fz = Math.cos(b.yaw);
+    for (const sx of [-1, 0, 1]) {
+      for (const sz of [-1, 0, 1]) {
+        const px = b.x + rx * sx * (bs.w / 2) + fx * sz * (bs.d / 2);
+        const pz = b.z + rz * sx * (bs.w / 2) + fz * sz * (bs.d / 2);
+        const pd = padDistance(pad, px, pz);
+        if (pd > 0.001) bad.push(`${b.id} corner outside lot by ${pd.toFixed(2)} m`);
+        for (const r of g.roads.roads) {
+          const h = r.path.nearest(px, pz);
+          if (Math.abs(r.heightAt(h.s) - b.y) > 4) continue;
+          const dist = Math.hypot(h.x - px, h.z - pz);
+          const clear = dist - r.hwAt(h.s);
+          if (clear < 0.6 - 1e-3) bad.push(`${b.id} only ${clear.toFixed(2)} m from ${r.id}`);
+        }
+      }
+    }
+    const p = pad.road.path.sample(b.s);
+    const hw = pad.road.hwAt(b.s);
+    const faceDist = (pad.cx - p.x) * pad.vx + (pad.cz - p.z) * pad.vz - pad.hd + 0.6;
+    const expectedReach = Math.min(16, faceDist + hw);
+    assert.ok(Math.abs(b.reach - expectedReach) < 1e-3, `${b.id} reach ${b.reach.toFixed(2)} != ${expectedReach.toFixed(2)}`);
+    if (faceDist + hw <= 16 + 1e-6) {
+      const farX = p.x - pad.vx * (hw - 0.05);
+      const farZ = p.z - pad.vz * (hw - 0.05);
+      const nearX = p.x + pad.vx * (hw - 0.05);
+      const nearZ = p.z + pad.vz * (hw - 0.05);
+      assert.ok(inBreakerZone(b, nearX, nearZ, b.y), `${b.id} zone misses near edge`);
+      assert.ok(inBreakerZone(b, farX, farZ, b.y), `${b.id} zone misses far edge`);
+    } else {
+      assert.equal(b.reach, 16, `${b.id} reach must cap at 16`);
+      const lanes = net.byRoad.get(pad.road.id) || [];
+      const out = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+      for (const lane of lanes) {
+        const q = net.sample(lane, lane.dir > 0 ? b.s : lane.length - b.s, out);
+        assert.ok(inBreakerZone(b, q.x, q.z, b.y), `${b.id} zone misses lane ${lane.dir}:${lane.index}`);
+      }
+    }
+  }
+  assert.deepEqual(bad, [], `breaker placement issues: ${bad.slice(0, 10).join('; ')}`);
 });
