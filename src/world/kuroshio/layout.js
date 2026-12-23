@@ -33,6 +33,11 @@ export const CITY_HULL = D.CITY_HULL;
 export const LANDMARKS = D.LANDMARKS;
 export const STATIONS = D.STATIONS;
 export const LOTS = D.LOTS;
+export const APRONS = D.APRONS;
+/** Fences keep the cars on the roads and the tracks (`fences.js`). */
+export const FENCED = true;
+/** City ground is paved this far from a street, meters; behind that it is open ground. */
+export const TOWN_REACH = 46;
 export const ZONES = D.ZONES;
 /** The words on the expressway's gantries; an exit is named after its interchange. */
 export const EXPRESSWAY_SIGNS = {
@@ -244,8 +249,18 @@ const STUBS = [
 
 const ramps = D.INTERCHANGES.flatMap((ic) => buildInterchange(ic, fwdPath, revPath, roadById));
 
+/** Meters a track runs on under the asphalt it meets, so that its mouth leaves no strip of ground between the two. */
+const MOUTH = 2.6;
+
+/** @param {number[]} end @param {number[]} next */
+const runOn = ([x, z], [nx, nz]) => {
+  const l = Math.hypot(x - nx, z - nz);
+  return [x + ((x - nx) / l) * MOUTH, z + ((z - nz) / l) * MOUTH];
+};
+
 const shortcuts = /** @type {RoadDef[]} */ (D.SHORTCUTS.map((s) => ({
   ...s,
+  points: [runOn(s.points[0], s.points[1]), ...s.points.slice(1, -1), runOn(s.points[s.points.length - 1], s.points[s.points.length - 2])],
   surface: /** @type {'gravel'} */ (s.surface),
   ...SHORTCUT_BASE,
 })));

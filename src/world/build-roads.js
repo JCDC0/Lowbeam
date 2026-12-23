@@ -108,8 +108,9 @@ function sharedEdges(roads) {
  * @param {import('./roads.js').Road} road @param {number} r0 @param {number} r1
  * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} shared
  * @param {number[][] | undefined} inJunction stretches of this road inside a junction
+ * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} gaps stretches with no sidewalk on one side
  */
-function ribbon(road, r0, r1, shared, inJunction) {
+function ribbon(road, r0, r1, shared, inJunction, gaps) {
   const p = road.path;
   const lift = 0.012 * road.priority;
   const rows = r1 - r0 + 1;
@@ -126,7 +127,9 @@ function ribbon(road, r0, r1, shared, inJunction) {
     const lx = p.tz[i];
     const lz = -p.tx[i];
     const h = road.h[i] + lift;
-    const hw = road.hwAt(s);
+    // A dirt track opens like a funnel where it leaves the asphalt.
+    const end = road.def.cls === 'forest' ? Math.max(0, 1 - Math.min(s, p.length - s) / FUNNEL) : 0;
+    const hw = road.hwAt(s) * (1 + 0.9 * end * end);
     let skirtL = SKIRT;
     let skirtR = SKIRT;
     let dropL = SINK - 0.02;
@@ -151,6 +154,11 @@ function ribbon(road, r0, r1, shared, inJunction) {
       skirtL = skirtR = 0;
       dropL = dropR = 0;
       wL = wR = 0;
+    }
+    for (const e of gaps || []) {
+      if (s < e.a || s > e.b) continue;
+      if (e.side > 0) wR = 0;
+      else wL = 0;
     }
     const cols = walk
       ? [-(hw + wL + skirtL), -(hw + wL), -hw, -hw, -hw / 2, 0, hw / 2, hw, hw, hw + wR, hw + wR + skirtR]
@@ -386,6 +394,36 @@ function mergeGroups(geos, groups) {
   return geo;
 }
 
+/** Meters over which a dirt track widens toward its mouth. */
+const FUNNEL = 11;
+
+/**
+ * Where an expressway or a ramp ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
+ * junction of `junctions.js`, and the curb ran on across the lanes.
+ * @param {import('./roads.js').RoadNetwork} net
+ */
+function walkGaps(net) {
+  /** @type {Map<import('./roads.js').Road, { side: 1 | -1, a: number, b: number }[]>} */
+  const out = new Map();
+  for (const road of net.roads) {
+    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp')) continue;
+    for (const s of [0, road.path.length]) {
+      const q = { ...road.path.sample(s) };
+      for (const other of net.roads) {
+        if (!other.walk) continue;
+        const h = other.path.nearest(q.x, q.z);
+        const d = Math.hypot(h.x - q.x, h.z - q.z);
+        if (d > other.hw + other.walk + 2) continue;
+        const at = other.path.sample(h.s);
+        const half = road.hwAt(s) + 1;
+        if (!out.has(other)) out.set(other, []);
+        out.get(other).push({ side: (q.x - at.x) * at.tz - (q.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
+      }
+    }
+  }
+  return out;
+}
+
 export function buildRoads(ground, grid) {
   const shoulder = psxLambert({ map: shoulderTexture(), baked: true, wet: true });
   const mats = {
@@ -404,6 +442,7 @@ export function buildRoads(ground, grid) {
   const chunks = [];
   group.userData.chunks = chunks;
   const shared = sharedEdges(ground.roads);
+  const gaps = walkGaps(ground.roads);
   const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide });
   const walkMat = psxLambert({ map: sidewalkTexture(), baked: true, color: 0xb8b6b0, wet: true });
   /** @type {Map<string, { geos: THREE.BufferGeometry[], mats: THREE.Material[], x: number, z: number, n: number }>} */
@@ -414,7 +453,7 @@ export function buildRoads(ground, grid) {
     const surface = surfaceOf(road);
     for (let r0 = 0; r0 < last; r0 += CHUNK_ROWS) {
       const r1 = Math.min(last, r0 + CHUNK_ROWS);
-      const geo = ribbon(road, r0, r1, shared.get(road), ground.junctionSpans.get(road));
+      const geo = ribbon(road, r0, r1, shared.get(road), ground.junctionSpans.get(road), gaps.get(road));
       const mid = ((r0 + r1) >> 1) % p.n;
       const key = `${Math.floor(p.x[mid] / MERGE_CELL)},${Math.floor(p.z[mid] / MERGE_CELL)},${surface.uuid}`;
       let bucket = buckets.get(key);

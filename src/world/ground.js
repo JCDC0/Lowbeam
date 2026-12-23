@@ -7,8 +7,14 @@
 import { findJunctions, junctionSpans } from './junctions.js';
 import { Heightfield, baseHeight } from './heightfield.js';
 import { ELEVATED, RoadNetwork, SINK } from './roads.js';
-import { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } from './layout.js';
+import * as layout from './layout.js';
 import { lerp, smoothstep } from '../core/mathx.js';
+import { valueNoise } from '../core/rng.js';
+
+const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
+/** Kuroshio's own: paved ground beside a road that is no lot, and how far from a street its city is paved. */
+const APRONS = /** @type {any} */ (layout).APRONS || [];
+const TOWN_REACH = /** @type {any} */ (layout).TOWN_REACH || 0;
 
 /** Terrain within this distance of a road edge is flattened to the road. Must exceed CELL * sqrt(2). */
 export const FLAT = 9.5;
@@ -78,12 +84,15 @@ export class Ground {
     /** Landmark lots (police headquarters, garages, hideouts): pads with a `lot` instead of a station. */
     this.lots = LOTS.map((lot) => Object.assign(makePad(this.roads, lot), { station: null, lot }));
     /** Everything the ground is flattened and paved for: forecourts and lots. */
-    this.flats = [...this.pads, ...this.lots];
+    this.aprons = APRONS.map((a) => Object.assign(makePad(this.roads, a), { station: null }));
+    this.flats = [...this.pads, ...this.lots, ...this.aprons];
     /** Where surface roads cross or meet at a T (junctions.js), and the stretches of road inside them. */
     this.junctions = findJunctions(this.roads.roads);
     this.junctionSpans = junctionSpans(this.junctions);
     this.hf = new Heightfield();
     this.surface = new Uint8Array(this.hf.n * this.hf.n);
+    /** Where the city's ground is old asphalt, per height cell. */
+    this.town = new Uint8Array(this.hf.n * this.hf.n);
     this.carve();
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -113,6 +122,7 @@ export class Ground {
         }
       }
     }
+    const built = this.streetReach();
     for (let j = 0; j < n; j++) {
       for (let i = 0; i < n; i++) {
         const x = hf.vx(i);
@@ -139,8 +149,10 @@ export class Ground {
         }
         h = lerp(h, target, w);
         // Town ground is paved: all of it in the dense districts, the front yards in the residential ones.
+        const zone = cityStyle(x, z);
+        const style = built && !built[j * n + i] && zone !== 'port' ? null : zone;
+        if (style) this.town[j * n + i] = 1;
         if (surf === TERRAIN.grass) {
-          const style = cityStyle(x, z);
           if (style && (style !== 'residential' || w > 0.55)) surf = TERRAIN.paved;
         }
         if (h < WATER_LEVEL + 0.6 && w < 0.5) surf = TERRAIN.sand;
@@ -158,6 +170,42 @@ export class Ground {
         if (gx * gx + gz * gz > 0.75) this.surface[k] = TERRAIN.rock;
       }
     }
+  }
+
+  /**
+   * The height cells within `TOWN_REACH` of a street or an avenue, its edge a little ragged, or null on a map that paves its whole
+   * city. Without it the city ends in the straight lines it was drawn with.
+   */
+  streetReach() {
+    if (!TOWN_REACH) return null;
+    const { hf } = this;
+    const { n } = hf;
+    const out = new Uint8Array(n * n);
+    for (const road of this.roads.roads) {
+      // A coast road through the city's outskirts has no sidewalk and no paved ground beside it.
+      if (road.def.cls !== 'street' && !(road.def.cls === 'arterial' && road.walk)) continue;
+      const p = road.path;
+      for (let k = 0; k < p.n; k += 5) {
+        const reach = TOWN_REACH + 12 * (valueNoise(p.x[k] * 0.03, p.z[k] * 0.03, 41) - 0.5);
+        const ci = (p.x[k] + hf.half) / hf.cell;
+        const cj = (p.z[k] + hf.half) / hf.cell;
+        const r = reach / hf.cell;
+        for (let j = Math.max(0, Math.ceil(cj - r)); j <= Math.min(n - 1, cj + r); j++) {
+          for (let i = Math.max(0, Math.ceil(ci - r)); i <= Math.min(n - 1, ci + r); i++) {
+            if ((i - ci) ** 2 + (j - cj) ** 2 <= r * r) out[j * n + i] = 1;
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Whether the ground at (x, z) is the city's old asphalt. @param {number} x @param {number} z */
+  pavedAt(x, z) {
+    const { hf } = this;
+    const i = Math.round((x + hf.half) / hf.cell);
+    const j = Math.round((z + hf.half) / hf.cell);
+    return i >= 0 && j >= 0 && i < hf.n && j < hf.n && this.town[j * hf.n + i] === 1;
   }
 
   /** @param {number} x @param {number} z */

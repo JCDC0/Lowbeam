@@ -4,11 +4,12 @@
  * ambience and the tree scatter all ask these.
  */
 
-import { CITY, LAKES, ZONES } from './layout.js';
+import * as layout from './layout.js';
 import { inland } from './island.js';
 import { smoothstep } from '../core/mathx.js';
 
-/** Corners of the Route 1 loop, close enough for an inside test. */
+const { CITY, LAKES, ZONES } = layout;
+/** Corners of the old island's Route 1 loop, close enough for an inside test. A map with open ends has no inside. */
 const LOOP_POLY = [
   [-1450, -200], [-300, -380], [1000, -290], [1850, 250], [1950, 800], [1900, 1400], [1750, 1800], [1350, 2060],
   [800, 2150], [0, 2170], [-800, 2150], [-1350, 2060], [-1700, 1800], [-1850, 1400], [-1900, 850], [-1800, 350], [-1650, 0],
@@ -16,6 +17,7 @@ const LOOP_POLY = [
 
 /** True when (x, z) is inside the expressway loop. @param {number} x @param {number} z */
 export function insideLoop(x, z) {
+  if (/** @type {any} */ (layout).FENCED) return false;
   let inside = false;
   for (let i = 0, j = LOOP_POLY.length - 1; i < LOOP_POLY.length; j = i++) {
     const [xi, zi] = LOOP_POLY[i];
