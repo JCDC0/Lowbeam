@@ -1190,11 +1190,11 @@ export class MapScreen {
     const racePts = race?.route?.points;
     if (racePts && racePts.length >= 2) {
       g.save();
-      g.globalAlpha *= 0.5;
+      g.globalAlpha *= 0.85;
       g.lineCap = 'round';
       g.lineJoin = 'round';
       g.strokeStyle = VIOLET;
-      g.lineWidth = 3;
+      g.lineWidth = 4;
       g.beginPath();
       for (let i = 0; i < racePts.length; i++) {
         const [rx, ry] = toScreen(racePts[i][0], racePts[i][1]);

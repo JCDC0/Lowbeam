@@ -197,6 +197,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
+| `src/race/street-race.js` | The races that break out near the player: when, where, the route, places |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
@@ -221,9 +222,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.21.0)
+## Current state (0.22.0)
 
-758 tests pass; the type check is clean. By area:
+763 tests pass; the type check is clean. By area:
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -353,6 +354,11 @@ vehicles rock and stay up. Hits bulge the picture and shake the camera by the sp
 
 **Undercover cars (0.20.0, `tasks/P9-1-undercover.md`), Kuroshio only.** Five of sixteen lay-bys (`LAYBYS`) hide an unmarked car, dark and on no map (`police/undercover.js`). A player who passes at 1.3 times
 the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
+
+**Street races (0.22.0, `tasks/P10-1-street-races.md`).** 25 s into a drive and then 50 to 110 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the
+player, on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a pursuit, a duel or a rally, and one that is 700 m away ends unseen.
+Racing cars go at 1.55 times the limit with a rubber band, swing into the oncoming lane to pass (`stepPass`, `Agent.side`), and take red lights and give-ways at 14 m/s when nothing is within 2.5 s. Patrols within 120 m
+take them up, two at most. The map screen shows the route and each car's place; `__lowbeam.races.start()` starts one. The player cannot enter one yet.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
 waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes

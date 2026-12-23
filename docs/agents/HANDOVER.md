@@ -4,13 +4,6 @@ Written by Claude (orchestrator) for Jc and for the next session. The plan is in
 `tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
 same branch.
 
-## In progress: street races (0.22.0)
-
-Brief: `tasks/P10-1-street-races.md`. A Helium xhigh lane was started on it on 2026-12-23 at 08:45 UTC in `.worktrees/agy1`, branch `overhaul/p10-races`. It does not commit: its work is left in that folder.
-Gemini's weekly quota was low (it resets at 11:01 UTC that day), so it may have stopped half way; then start it again on the same folder, or give the brief to a Sonnet lane.
-To finish: read the diff, run `npm run check` and `npm test`, `tools/clipbench.mjs` on Kuroshio (0 stalls), look at a race in the game (`__lowbeam.races.start()`) and on the map, commit on the branch, merge it into
-`overhaul/phase1`, then version 0.22.0, the changelog and ARCHITECTURE.
-
 ## Play it
 
 From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
@@ -38,6 +31,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 | One speedometer, hits that bulge and shake, cars that bounce and roll, the weapon bar, armed racers, leafy trees, deeper buildings, sunset to night in the rain (0.17.0) | seen; racers' weapons mostly by tests |
 | Closed fences, tall woods, the living map screen, the mended coast and city, the container pier (0.18.0) | seen; driven into fences at 160 km/h by script; nobody has played it by hand |
 | Pursuit breakers, yard jumps, air time (0.19.0) | rammed in four scripted chases: two took a police car; each fall seen |
+| Street races near the player, with patrols (0.22.0) | seen by script from the roadside; nobody has driven along with one |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |

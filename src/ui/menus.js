@@ -349,13 +349,8 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-notice">
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
-<<<<<<< HEAD
-            <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
+            <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> SUNSET TO NIGHT starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
-=======
-            <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in and streaks the air; a storm is the thickest. Looks only for now: the car grips the same.<br><br>
-            <b>TIME OF DAY:</b> Night, dusk, dawn or day, or a cycle that runs from dusk through the night to the next day in 24 minutes. The lamps and the lit windows go out by day; rain brings the clouds.<br><br>
->>>>>>> overhaul/p6-hud
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
             <b>MUSIC:</b> Each folder of songs plays for the moods you give it: the menus, a quiet drive, a race, the pass, a police chase. Lock one folder to hear only it, switch a folder off, add your own songs or a whole folder, and mark the songs with a singer to skip them with VOCALS OFF. Your songs stay in this browser.
           </div>

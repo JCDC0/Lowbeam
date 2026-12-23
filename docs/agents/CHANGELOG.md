@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.22.0 (2026-12-23)
+
+Street races (Jc). Designed by Claude, built by a Helium lane (P10-1).
+
+- `src/race/street-race.js` (new): three or four racers race near the player on every kind of main road, pass on two-way roads and draw patrols. A banner tells of one, the map shows its route and places.
+- Seen in the game: 25 races, 87 cars, 7 wrecks (the two traced: a patrol cut across the pack), a patrol on them for about 20 s a race. The junction and clipping benches are unchanged.
+- The settings' help showed the markers of an old merge and an outdated text beside the right one: gone, and `tests/merge-markers.test.mjs` watches for the next.
+
 ## 0.21.0 (2026-12-23)
 
 The live map (Jc: "for the map to also just be the present world with translucent lines for the roads", with slow motion to see what the police are doing).
