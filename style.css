@@ -530,6 +530,46 @@ html, body {
   text-shadow: 0 2px 0 #000;
   min-height: 24px;
 }
+#hud .race {
+  display: none;
+  position: absolute;
+  left: 3vw;
+  top: 24vh;
+  text-shadow: 0 2px 0 #000;
+}
+#hud .racepos {
+  font-family: var(--font-race);
+  font-weight: 700;
+  font-size: 34px;
+  line-height: 0.9;
+  color: #c9b2ea;
+}
+#hud .racepos b {
+  font-size: 84px;
+  color: #fff;
+}
+#hud .raceleft,
+#hud .racegap {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  color: #fff;
+}
+#hud .racegap {
+  color: #b98cff;
+}
+#hud .raceoff {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  letter-spacing: 0.1em;
+  color: #ff6a5e;
+}
+#hud .raceend {
+  font-family: var(--font-impact);
+  font-size: 24px;
+  letter-spacing: 0.08em;
+  color: #fff;
+}
 #hud .rally {
   display: none;
   position: absolute;

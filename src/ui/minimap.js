@@ -24,6 +24,7 @@ const LOT_ICON = 0.8;
 const RED = [255, 43, 61];
 const BLUE = [43, 127, 255];
 const AMBER = '#ffa62b';
+const VIOLET = '#b060ff';
 const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
 
 /**
@@ -40,8 +41,10 @@ export class Minimap {
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {() => HeatInfo | null} [getHeat]
    * @param {() => readonly { x: number, z: number, t: number | null }[]} [getBreakers]
+   * @param {() => readonly { x: number, z: number, yaw: number }[]} [getRacers] the cars the player races
    */
-  constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers) {
+  constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers, getRacers) {
+    this.getRacers = getRacers ?? (() => []);
     this.canvas = document.createElement('canvas');
     this.canvas.width = SIZE;
     this.canvas.height = SIZE;
@@ -138,7 +141,7 @@ export class Minimap {
     const routeInfo = this.getRoute ? this.getRoute() : null;
     const route = routeInfo?.route;
     if (route && route.points && route.points.length >= 2) {
-      g.strokeStyle = '#00e5ff';
+      g.strokeStyle = routeInfo.race ? VIOLET : '#00e5ff';
       g.lineWidth = 3.6 / s;
       g.lineCap = 'round';
       g.lineJoin = 'round';
@@ -181,6 +184,16 @@ export class Minimap {
         drawPoiIcon(g, 'start', 0, 0);
         g.restore();
       }
+    }
+
+    for (const r of this.getRacers()) {
+      const [rx, ry] = toScreen(r.x, r.z);
+      if (Math.hypot(rx - R, ry - R) > R - 6) continue;
+      g.save();
+      g.translate(rx, ry);
+      g.rotate(screenYaw(r.yaw));
+      chevron(g, VIOLET, 5);
+      g.restore();
     }
 
     // Police and helicopters (A13): sight first, under every marker.

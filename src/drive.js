@@ -39,7 +39,8 @@ import { Cluster } from './ui/cluster.js';
 import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
-import { StreetRaces } from './race/street-race.js';
+import { JOIN, StreetRaces } from './race/street-race.js';
+import { FinishView } from './race/finish-view.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
@@ -116,6 +117,9 @@ const DECK_RESET = 12;
 const PUMP_REACH = 3.6;
 const MAX_STEPS = 12;
 
+/** Whether a racer is in a street race now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
+const racesNow = (a) => !!a.race && !a.race.done;
+
 export class Drive {
   /**
    * @param {{ world: import('./world/world.js').World, stage: any, input: import('./core/input.js').Input,
@@ -144,7 +148,8 @@ export class Drive {
     /** @type {Map<string, import('./traffic/sim.js').Agent>} */
     this.undercoverAgents = new Map();
     this.undercoverProvoke = false;
-    this.minimap = new Minimap(hud.mapSlot, world.ground, undefined, undefined, undefined, () => this.breakers.list);
+    this.minimap = new Minimap(hud.mapSlot, world.ground, undefined, () => this.raceRoute() ?? /** @type {any} */ (globalThis).window?.__lowbeam?.getRoute?.() ?? null, undefined,
+      () => this.breakers.list, () => (this.races.joined ? this.races.active?.cars.filter((a) => a.mode !== 'wreck' && a.fade > 0) ?? [] : []));
     this.rig = new CameraRig(stage.camera, store.get('cameraView', 'chase'));
     /** @type {Car | null} */
     this.car = null;
@@ -185,6 +190,11 @@ export class Drive {
     this.traffic = new TrafficSim(this.trafficNet);
     this.traffic.breakers = this.breakers;
     this.races = new StreetRaces(this.trafficNet);
+    this.finishView = new FinishView();
+    world.add(this.finishView.group);
+    /** How the player's last street race ended, shown for `raceEndTimer` seconds. */
+    this.raceEnd = '';
+    this.raceEndTimer = 0;
     this.trafficView = new TrafficRenderer(world.root, world.models);
     this.damageFx = new DamageFx(world.root);
     this.arsenal = new Arsenal();
@@ -398,7 +408,7 @@ export class Drive {
     const orders = this.undercover.step(dt, {
       player: s,
       limit: road?.def.limit ?? 100,
-      duel: !!this.duel,
+      duel: !!this.duel || this.races.joined,
       pursuit: this.police.active,
       clear: (spot, p) => Math.abs((p.y ?? spot.y) - spot.y) < 6 && clearLine(spot, { x: p.x, y: p.y ?? spot.y, z: p.z }, this.solid),
       rammed,
@@ -492,7 +502,7 @@ export class Drive {
       heliSights,
       heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
-      duel: !!this.duel,
+      duel: !!this.duel || this.races.joined,
       hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
@@ -747,7 +757,7 @@ export class Drive {
     return {
       player: s,
       pursuit: this.police.active,
-      duel: !!this.duel,
+      duel: !!this.duel || this.races.joined,
       rally: !!this.rally,
       seen: (x, y, z) => {
         const dx = x - s.x;
@@ -772,6 +782,51 @@ export class Drive {
     const started = this.races.start(this.traffic, this.raceScene());
     this.announceRace(started);
     return started;
+  }
+
+  /** The race the player is in, as the minimap's route. */
+  raceRoute() {
+    const race = this.races.joined ? this.races.active : null;
+    return race ? { route: race.route, destination: race.route.finish, distance: race.player?.left, race: true } : null;
+  }
+
+  /** What became of the player in a street race: the place, the money, the banner. @param {number} dt */
+  stepRace(dt) {
+    this.raceEndTimer = Math.max(0, this.raceEndTimer - dt);
+    for (const e of this.races.takeNews()) {
+      this.raceEndTimer = 4;
+      if (e.type === 'out') {
+        this.raceEnd = `OUT OF THE RACE  ${e.reason}`;
+        continue;
+      }
+      if (e.prize) {
+        this.money += e.prize;
+        store.set('money', this.money);
+      }
+      const place = ['1ST', '2ND', '3RD'][e.place - 1] ?? `${e.place}TH`;
+      this.raceEnd = `${place} OF ${e.total}${e.prize ? `  +¥${e.prize.toLocaleString('en-US')}` : ''}`;
+      this.banner(e.place === 1 ? 'RACE WON' : `${place} PLACE`, { sub: e.prize ? `¥${e.prize.toLocaleString('en-US')}` : 'NO PRIZE', tone: e.place === 1 ? 'good' : 'amber' });
+      if (e.place === 1) audio.stinger(true);
+      else audio.beep('go');
+    }
+    this.finishView.show(this.races.joined ? this.races.active?.route ?? null : null);
+  }
+
+  /** What the HUD's race readout shows, or null. */
+  racePanel() {
+    if (this.raceEndTimer > 0) return { place: '', total: '', left: '', gap: '', off: '', end: this.raceEnd };
+    const race = this.races.active;
+    const me = race?.player;
+    if (!race || !me) return null;
+    const gap = Math.round(Math.abs(me.gap));
+    return {
+      place: String(me.place),
+      total: `/${race.count + 1}`,
+      left: me.left >= 1000 ? `${(me.left / 1000).toFixed(1)} KM TO GO` : `${Math.round(me.left / 10) * 10} M TO GO`,
+      gap: !me.gap ? '' : me.gap > 0 ? `${gap} M BEHIND` : `${gap} M AHEAD`,
+      off: me.off > 1 ? `BACK TO THE ROUTE  ${Math.max(0, Math.ceil(JOIN.off - me.off))}` : '',
+      end: '',
+    };
   }
 
   /** Clears the active street race and marks any remaining race cars done. */
@@ -1571,10 +1626,12 @@ export class Drive {
     }
     if (!s.engineOn && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
     else if (s.blown && !pump && !garage) prompt = `ENGINE BLOWN   LIMP TO A PUMP OR  R  TOW  ¥${(ECONOMY.towCost + repairCost(s)).toLocaleString('en-US')}`;
+    const canJoin = !this.duel && !this.rally && this.races.joinable(s);
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
-      if (rival) {
-        const offer = !this.duel && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
+      if (canJoin) prompt = `H  JOIN THE STREET RACE   ${this.races.active?.count} RACERS`;
+      else if (rival && !this.races.joined) {
+        const offer = !this.duel && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
         prompt = offer
           ? `H  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
           : `RIVAL  ${rival.agent.kind.name}   ${rival.ahead ? 'AHEAD' : 'BEHIND'} ${Math.round(rival.distance)} M`;
@@ -1589,9 +1646,12 @@ export class Drive {
     }
     // A duel with a street racer: the challenge key starts one, the pure Duel runs the
     // gauges and the HUD shows them. The rival agent races at its top speed while duelling.
-    if (input.pressed('challenge') && !this.duel) {
+    if (input.pressed('challenge') && canJoin && this.races.join(s)) {
+      this.banner('YOU ARE IN', { sub: `FIRST OF ${(this.races.active?.count ?? 0) + 1} TO THE FINISH`, tone: 'amber' });
+      audio.beep('go');
+    } else if (input.pressed('challenge') && !this.duel && !this.races.joined) {
       const near = this.traffic.nearestRival(s, 220);
-      if (near && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
+      if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
         this.startDuel(near.agent);
       } else {
         this.toast('NO RACER AHEAD TO CHALLENGE', 2);
@@ -1643,6 +1703,7 @@ export class Drive {
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
+    this.stepRace(dt);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     const { vx, vz } = s;
     const crash = this.traffic.collideWithPlayer(s, spec);
@@ -1796,6 +1857,7 @@ export class Drive {
     this.stepRally(dt);
     if (this.rallyEndTimer > 0) this.rallyEndTimer = Math.max(0, this.rallyEndTimer - dt);
     this.hud.rallyPanel(this.rallyPanel());
+    this.hud.racePanel(this.racePanel());
     audio.pump(refueling);
     const around = this.env.at(s.x, s.z);
     const sounds = this.traffic.takeSounds();

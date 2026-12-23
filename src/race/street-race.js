@@ -3,7 +3,7 @@
  * mountain roads. Pure: no three.js, no DOM.
  */
 
-import { wrapAngle } from '../core/mathx.js';
+import { clamp, wrapAngle } from '../core/mathx.js';
 import { RIVALS } from '../traffic/kinds.js';
 
 /** @typedef {import('../traffic/net.js').Lane} Lane */
@@ -28,7 +28,12 @@ import { RIVALS } from '../traffic/kinds.js';
  * @typedef {{
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
+ *   player: RacePlayer | null, waiting: number,
  * }} ActiveRace
+ * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
+ * The player in a race: the leg they are on, the meters left, the seconds off the route, the place, and the meters to the car
+ * ahead (or, in first place, to the one behind).
+ * @typedef {{ type: 'finish', place: number, total: number, prize: number } | { type: 'out', reason: string }} RaceNews
  */
 
 export const RACE = {
@@ -44,6 +49,14 @@ export const RACE = {
   time: 150,
   police: 0.6,
 };
+
+/**
+ * The player in a race: joins within `range` m of a racing car with `left` m or more to go, is out after `off` s away from the
+ * route or `late` s after the last racer is home, and is paid for a place by the kilometer. `boost` is how far the others ease off and push on to stay
+ * near: their pace changes by `pull` for each meter between them and the player. One that traffic has held up more than `lag` m behind comes back
+ * `back` m behind, unseen, and not again for `rest` s.
+ */
+export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.003, lag: 150, back: 65, rest: 5 };
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -268,6 +281,11 @@ function routePassesNear(route, x, z, maxDist) {
   return false;
 }
 
+/** Whether a car is still racing. @param {Agent} a */
+function racing(a) {
+  return !!a.race && !a.race.done && a.mode !== 'wreck' && a.fade > 0;
+}
+
 /**
  * Remaining distance (m) for a racer along its route.
  * @param {Agent} a
@@ -282,6 +300,32 @@ function remaining(a) {
     return Math.max(0, leg.toS - a.s) + leg.after;
   }
   return leg.len + leg.after;
+}
+
+/**
+ * Where the player is on a route, from leg `from` on: the leg and the meters left, or null when they are on none of its roads.
+ * @param {import('../traffic/net.js').TrafficNet} net @param {RaceRoute} route
+ * @param {{ x: number, z: number, yaw?: number }} p @param {number} [from]
+ * @returns {{ at: number, left: number } | null}
+ */
+export function progressOn(net, route, p, from = 0) {
+  let best = null;
+  for (let k = from; k < route.legs.length; k++) {
+    const leg = route.legs[k];
+    const { road } = leg.lane;
+    const near = road.path.nearest(p.x, p.z);
+    if (Math.hypot(p.x - near.x, p.z - near.z) > road.hwAt(near.s) + 8) continue;
+    const s = net.laneS(leg.lane, near.s);
+    if (s < leg.fromS - 40 || s > leg.toS + 40) continue;
+    if (k > from) {
+      // A later road of the route counts once the player drives along it, not where they only cross it.
+      const t = road.path.sample(near.s);
+      if ((t.tx * Math.sin(p.yaw ?? 0) + t.tz * Math.cos(p.yaw ?? 0)) * leg.lane.dir < 0.5) continue;
+    }
+    const left = Math.max(0, leg.toS - s) + leg.after;
+    if (!best || left < best.left) best = { at: k, left };
+  }
+  return best;
 }
 
 export class StreetRaces {
@@ -300,6 +344,8 @@ export class StreetRaces {
     /** @type {any} */
     this.pendingFallback = null;
     this.nextId = 1;
+    /** What happened to the player since `takeNews`. @type {RaceNews[]} */
+    this.news = [];
     /** @type {ActiveRace | null} */
     this._active = null;
     /** @type {Agent[]} */
@@ -329,12 +375,105 @@ export class StreetRaces {
 
   reset() {
     this._active = null;
+    this.news.length = 0;
     this.leaving.length = 0;
     this.timer = RACE.first;
     this.tryBudget = 0;
     this.tryCount = 0;
     this.wantNear = null;
     this.pendingFallback = null;
+  }
+
+  /** Whether the player is in the race that is on. */
+  get joined() {
+    return !!this._active?.player;
+  }
+
+  /** What happened to the player since the last call. */
+  takeNews() {
+    return this.news.splice(0);
+  }
+
+  /** Whether the player may join now: beside a racing car, on the route, with enough of it left. @param {RaceScene['player']} player */
+  joinable(player) {
+    const race = this._active;
+    if (!race || race.player) return false;
+    if (!race.cars.some((a) => racing(a) && Math.hypot(a.x - player.x, a.z - player.z) < JOIN.range)) return false;
+    const on = progressOn(this.net, race.route, player);
+    return !!on && on.left > JOIN.left;
+  }
+
+  /** Puts the player in the race. @param {RaceScene['player']} player */
+  join(player) {
+    if (!this.joinable(player)) return false;
+    const race = /** @type {ActiveRace} */ (this._active);
+    const on = /** @type {{ at: number, left: number }} */ (progressOn(this.net, race.route, player));
+    race.player = { ...on, off: 0, place: race.count + 1, gap: 0 };
+    race.placeTimer = 0;
+    return true;
+  }
+
+  /** Follows the player along the route, to the finish or out of the race. @param {number} dt @param {ActiveRace} race @param {RaceScene['player']} player */
+  stepPlayer(dt, race, player) {
+    const me = race.player;
+    if (!me) return;
+    const on = progressOn(this.net, race.route, player, me.at);
+    if (on) {
+      me.at = on.at;
+      me.left = on.left;
+      me.off = 0;
+    } else me.off += dt;
+    if (on && on.left <= 0) {
+      const place = race.finishOrder.length + 1;
+      const prize = Math.round(((JOIN.prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
+      this.news.push({ type: 'finish', place, total: race.count + 1, prize });
+      this.leave(race);
+      return;
+    }
+    if (!race.cars.some(racing) && race.finishOrder.length) race.waiting += dt;
+    const reason = me.off > JOIN.off ? 'OFF THE ROUTE' : race.waiting > JOIN.late || race.time > JOIN.time ? 'TOO LATE' : '';
+    if (reason) {
+      this.news.push({ type: 'out', reason });
+      this.leave(race);
+    }
+  }
+
+  /**
+   * Brings the cars that traffic holds up back near the player, from and to where nobody looks.
+   * @param {ActiveRace} race @param {Agent[]} running @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene
+   */
+  catchUp(race, running, sim, scene) {
+    const me = race.player;
+    if (!me) return;
+    const q = this._q;
+    let slot = 0;
+    for (const a of running) {
+      if (!a.race || remaining(a) - me.left < JOIN.lag || race.time < (a.race.rest ?? 0) || a.chasedBy != null) continue;
+      if (scene.seen && scene.seen(a.x, a.y, a.z)) continue;
+      const left = me.left + JOIN.back + 25 * slot;
+      const at = race.route.legs.findIndex((leg) => left >= leg.after && left < leg.after + leg.len);
+      if (at < 0) continue;
+      const { lane, toS, after } = race.route.legs[at];
+      const s = toS - (left - after);
+      if (sim.crowded(lane, s, 16, 16)) continue;
+      this.net.sample(lane, s, q);
+      if (Math.hypot(q.x - scene.player.x, q.z - scene.player.z) < 55 || (scene.seen && scene.seen(q.x, q.y, q.z))) continue;
+      const speed = clamp((scene.player.speed ?? 0) + 8, lane.limit, lane.limit * RACE.pace * JOIN.boost[1]);
+      Object.assign(a, {
+        lane, s, speed, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * speed, vz: q.tz * speed, ex: 0, ez: 0, still: 0,
+        mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, side: 0, passingId: null, returning: false, planWait: 0,
+      });
+      a.race.at = at;
+      a.race.rest = race.time + JOIN.rest;
+      sim.choose(a);
+      slot++;
+    }
+  }
+
+  /** The player is no longer in the race, and the others drive for themselves again. @param {ActiveRace} race */
+  leave(race) {
+    race.player = null;
+    for (const a of race.cars) if (a.race) a.race.boost = undefined;
   }
 
   /** @param {number} lo @param {number} hi */
@@ -497,6 +636,8 @@ export class StreetRaces {
       finishOrder: [],
       placeTimer: 0,
       patrolAsked: false,
+      player: null,
+      waiting: 0,
     };
     this._active = active;
     return active;
@@ -642,9 +783,21 @@ export class StreetRaces {
       const running = race.cars.filter((a) => sim.agents.includes(a) && a.mode !== 'wreck' && a.fade > 0 && a.race && !a.race.done);
       running.sort((p, q) => remaining(p) - remaining(q));
       const base = race.finishOrder.length;
+      const me = race.player;
+      const before = me ? running.filter((a) => remaining(a) < me.left).length : 0;
       running.forEach((a, idx) => {
-        if (a.race) a.race.place = base + idx + 1;
+        if (!a.race) return;
+        a.race.place = base + idx + 1 + (me && idx >= before ? 1 : 0);
+        if (!me) return;
+        const behind = remaining(a) - me.left;
+        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + behind * JOIN.pull, JOIN.boost[0], JOIN.boost[1]);
       });
+      if (me) {
+        me.place = base + before + 1;
+        const other = running[before ? before - 1 : 0];
+        me.gap = other ? me.left - remaining(other) : 0;
+        this.catchUp(race, running, sim, scene);
+      }
     }
 
     if (!race.patrolAsked && race.time >= PATROL_AFTER && !scene.pursuit) {
@@ -665,7 +818,8 @@ export class StreetRaces {
       }
     }
 
-    if (alive === 0 || race.time >= RACE.time || (present > 0 && allFar)) {
+    this.stepPlayer(dt, race, scene.player);
+    if (!race.player && (alive === 0 || race.time >= RACE.time || (present > 0 && allFar))) {
       for (const a of race.cars) {
         if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
         if (a.race && !a.race.done) {

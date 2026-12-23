@@ -49,7 +49,7 @@ import { RACE } from '../race/street-race.js';
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
  *   side?: number, passingId?: number | null, returning?: boolean, planWait?: number,
- *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number } | null
+ *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -121,6 +121,10 @@ const SIGNAL_MAX = 2.5;
 const SIGNAL_LEAD = 60;
 const RACE_YIELD_TIME = 2.5;
 const RACE_CROSS_SPEED = 14;
+/** Meters a second a racer behind the player crosses faster for each part of its boost over 1. */
+const RACE_CROSS_PUSH = 16;
+/** The clear time a racer asks of a crossing, less the longer it stands there (s). @param {Agent} a */
+const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
 const PASS_SLOW = 4;
 const PASS_SIDE_RATE = 4;
 const PASS_SKIP_SIDE = 2;
@@ -130,6 +134,9 @@ const PASS_TURN_DIST = 120;
 const PASS_JUNCTION_CLEAR = 80;
 const PASS_ONCOMING_TIME = 5;
 const PASS_LIST_MIN = 0.5;
+const PASS_GAIN = 8;
+/** A racer that falls behind the player dares more: a shorter gap, a longer bend, nearer a junction. @param {Agent} a */
+const daring = (a) => (a.race?.boost ?? 0) > 1.1;
 
 const CLASS_DENSITY = { expressway: 4.5, arterial: 1.6, street: 1, ramp: 0.35, mountain: 0.5, forest: 0.4 };
 
@@ -1274,8 +1281,8 @@ export class TrafficSim {
       if (light === 'red' || (light === 'yellow' && canStop)) {
         if (racing) {
           const clear = stop.yield
-            ? this.yieldClear(stop.yield, a, false, RACE_YIELD_TIME)
-            : this.nodeClear(stop.node, stop.axis, RACE_YIELD_TIME);
+            ? this.yieldClear(stop.yield, a, false, raceHold(a))
+            : this.nodeClear(stop.node, stop.axis, raceHold(a));
           if (!clear && d < gap) {
             gap = Math.max(YIELD_LINE, d);
             v = 0;
@@ -1292,7 +1299,7 @@ export class TrafficSim {
       // reach the junction. The network leaves this as data on the stop.
       if (!stop.yield) continue;
       if (racing) {
-        if (!this.yieldClear(stop.yield, a, false, RACE_YIELD_TIME) && d < gap) {
+        if (!this.yieldClear(stop.yield, a, false, raceHold(a)) && d < gap) {
           gap = Math.max(YIELD_LINE, d);
           v = 0;
         }
@@ -1321,7 +1328,7 @@ export class TrafficSim {
       const d = turn.at - a.s - half - (turn.yield.mouths ? TURN_BACK : 0);
       if (d > -1 && d < 60 && d < gap) {
         if (racing) {
-          if (!this.yieldClear(turn.yield, a, true, RACE_YIELD_TIME)) {
+          if (!this.yieldClear(turn.yield, a, true, raceHold(a))) {
             gap = Math.max(YIELD_LINE, d);
             v = 0;
           }
@@ -1361,6 +1368,8 @@ export class TrafficSim {
         if (o.mode === 'wreck') continue;
         // Two right turns that face each other pass before one another; both waiting, neither would ever go.
         if (turning && o.plan?.yield && o.speed < 1) continue;
+        // A racer (`holdTime`) does not wait for one that stands, who as a rule waits for the racer.
+        if (holdTime !== undefined && o.speed < 1) continue;
         let ds = this.net.laneS(lane, y.at) - this.sInLane(o, lane);
         if (lane.closed && ds < 0) ds += lane.length;
         if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
@@ -1403,7 +1412,7 @@ export class TrafficSim {
     for (const c of cross) {
       const targetS = this.net.laneS(c.lane, c.at);
       for (const o of this.byLane.get(c.lane) || []) {
-        if (o.mode === 'wreck') continue;
+        if (o.mode === 'wreck' || o.speed < 1) continue;
         let ds = targetS - this.sInLane(o, c.lane);
         if (c.lane.closed && ds < 0) ds += c.lane.length;
         if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
@@ -1476,7 +1485,7 @@ export class TrafficSim {
       const total = Math.max(2, a.race?.count || 2);
       const place = clamp(a.race?.place || 1, 1, total);
       const band = 0.94 + (1.1 - 0.94) * ((place - 1) / (total - 1));
-      v0 = lane.limit * RACE.pace * band;
+      v0 = lane.limit * RACE.pace * (a.race?.boost ?? band);
     }
     if (isCiv && this.weather > 0) v0 *= 1 - 0.12 * clamp(this.weather, 0, 1);
     if (this.time < (a.hurryUntil ?? 0)) v0 = Math.max(v0, a.hurry ?? v0);
@@ -1501,7 +1510,8 @@ export class TrafficSim {
         const light = lightState(stop.node, stop.axis, this.time);
         const canStop = d > (a.speed * a.speed) / (2 * 4.5);
         if (light === 'red' || (light === 'yellow' && canStop) || stop.yield) {
-          const vCross = Math.sqrt(RACE_CROSS_SPEED * RACE_CROSS_SPEED + 2 * 4.5 * Math.max(0, d - 4));
+          const cross = RACE_CROSS_SPEED + (stop.yield ? 0 : RACE_CROSS_PUSH * Math.max(0, (a.race?.boost ?? 1) - 1));
+          const vCross = Math.sqrt(cross * cross + 2 * 4.5 * Math.max(0, d - 4));
           if (vCross < v0) v0 = vCross;
         }
       }
@@ -1661,17 +1671,19 @@ export class TrafficSim {
 
   /** True when the stretch ahead has under 0.15 rad of turn over 120 m and no junction within 80 m. @param {Agent} a @param {Lane} lane */
   passStretchClear(a, lane) {
+    const junction = daring(a) ? 45 : PASS_JUNCTION_CLEAR;
+    const bend = daring(a) ? 0.4 : PASS_TURN_LIMIT;
     if (!lane.closed && lane.length - a.s < PASS_TURN_DIST) return false;
-    if (!lane.closed && lane.length - a.s <= PASS_JUNCTION_CLEAR) return false;
+    if (!lane.closed && lane.length - a.s <= junction) return false;
     for (const stop of lane.stops) {
       const d = stop.s - a.s;
-      if (d >= -5 && d <= PASS_JUNCTION_CLEAR) return false;
+      if (d >= -5 && d <= junction) return false;
     }
     for (const m of lane.mids) {
       const d = m.at - a.s;
-      if (d >= -5 && d <= PASS_JUNCTION_CLEAR) return false;
+      if (d >= -5 && d <= junction) return false;
     }
-    if (a.plan && a.plan.at - a.s <= PASS_JUNCTION_CLEAR) return false;
+    if (a.plan && a.plan.at - a.s <= junction) return false;
     const q0 = this.net.sample(lane, a.s, this._q);
     let prevYaw = Math.atan2(q0.tx, q0.tz);
     let turnSum = 0;
@@ -1679,7 +1691,7 @@ export class TrafficSim {
       const qi = this.net.sample(lane, lane.closed ? (a.s + d) % lane.length : a.s + d, this._r);
       const y = Math.atan2(qi.tx, qi.tz);
       turnSum += Math.abs(wrapAngle(y - prevYaw));
-      if (turnSum >= PASS_TURN_LIMIT) return false;
+      if (turnSum >= bend) return false;
       prevYaw = y;
     }
     return true;
@@ -1687,7 +1699,8 @@ export class TrafficSim {
 
   /** True when nothing in `oncoming` (or the player driving oncoming) meets `a` within 5 s. @param {Agent} a @param {Lane} lane @param {Lane} oncoming @param {number} wanted @param {{ x: number, z: number, vx?: number, vz?: number }} player */
   oncomingClear(a, lane, oncoming, wanted, player) {
-    const mySpeed = Math.max(a.speed, wanted);
+    // What it will do while it passes, not what it wants: from behind a wreck it starts at nothing.
+    const mySpeed = Math.max(a.speed, Math.min(wanted, a.speed + PASS_GAIN));
     for (const c of this.byLane.get(oncoming) || []) {
       if (c === a) continue;
       const dist = this.sInLane(c, lane) - a.s;
@@ -1696,7 +1709,7 @@ export class TrafficSim {
       if (dist <= 0) continue;
       const sameDir = c.lane && c.lane.dir === lane.dir;
       const closing = sameDir ? mySpeed - Math.max(0, c.speed) : mySpeed + Math.max(0, c.speed);
-      if (closing > 0.1 && dist / closing < PASS_ONCOMING_TIME) return false;
+      if (closing > 0.1 && dist / closing < (daring(a) ? 3.2 : PASS_ONCOMING_TIME)) return false;
     }
     if (player) {
       const q0 = this.net.sample(lane, a.s, this._q);
@@ -1740,7 +1753,7 @@ export class TrafficSim {
 
     if (a.passingId != null) {
       const passed = this.agents.find((o) => o.id === a.passingId);
-      if (!racing || !oncoming || !passed || passed.lane !== lane || passed.mode === 'wreck') {
+      if (!racing || !oncoming || !passed || passed.lane !== lane) {
         a.returning = true;
       } else if (!a.returning) {
         let ds = a.s - passed.s;
@@ -1760,17 +1773,17 @@ export class TrafficSim {
       let target = null;
       let bestDs = Math.max(45, a.speed * 2.5);
       for (const o of this.byLane.get(lane) || []) {
-        if (o === a || o.lane !== lane || o.mode === 'parked' || o.mode === 'wreck' || (o.side || 0) > PASS_SKIP_SIDE) continue;
+        if (o === a || o.lane !== lane || o.mode === 'parked' || (o.side || 0) > PASS_SKIP_SIDE) continue;
         let ds = o.s - a.s;
         if (lane.closed && ds < 0) ds += lane.length;
         const gap = ds - half - o.kind.length * 0.5;
-        if (gap > 0 && gap < bestDs) {
+        if (gap > -1.5 && gap < bestDs) {
           bestDs = gap;
           target = o;
         }
       }
       if (target && (wanted - target.speed >= PASS_SLOW || a.speed - target.speed >= PASS_SLOW)
-        && this.passStretchClear(a, lane) && this.oncomingClear(a, lane, oncoming, wanted, player)) {
+        && ((target.mode === 'wreck' && a.speed < 12) || this.passStretchClear(a, lane)) && this.oncomingClear(a, lane, oncoming, wanted, player)) {
         a.passingId = target.id;
         a.returning = false;
       }
@@ -3313,7 +3326,7 @@ export class TrafficSim {
 
     let want = -1;
     const duelLike = a.duel || !!(a.race && !a.race.done);
-    const wanted = duelLike ? lane.limit * (a.duel ? a.kind.speed[1] : RACE.pace) : lane.limit * a.factor;
+    const wanted = duelLike ? lane.limit * (a.duel ? a.kind.speed[1] : RACE.pace * (a.race?.boost ?? 1)) : lane.limit * a.factor;
 
     if (rival) {
       const minLeadGapToTurn = (a.speed - lead.v) * 0.8 + 2.0;

@@ -22,6 +22,13 @@ export class Hud {
         <div class="duelrow"><span class="duelname duelrival"></span><span class="duelbar duelrivalgauge"><i></i></span></div>
         <div class="duelend display"></div>
       </div>
+      <div class="race">
+        <div class="racepos"><b></b><span></span></div>
+        <div class="raceleft"></div>
+        <div class="racegap"></div>
+        <div class="raceoff"></div>
+        <div class="raceend"></div>
+      </div>
       <div class="rally">
         <div class="rallytime display"></div>
         <div class="rallysplit display"></div>
@@ -44,6 +51,8 @@ export class Hud {
     this.duelRivalBarEl = q('.duelrivalgauge i');
     this.duelCountEl = q('.duelcount');
     this.duelEndEl = q('.duelend');
+    this.raceEl = q('.race');
+    this.raceEls = { place: q('.racepos b'), total: q('.racepos span'), left: q('.raceleft'), gap: q('.racegap'), off: q('.raceoff'), end: q('.raceend') };
     this.rallyEl = q('.rally');
     this.rallyTimeEl = q('.rallytime');
     this.rallySplitEl = q('.rallysplit');
@@ -121,6 +130,16 @@ export class Hud {
     this.duelRivalBarEl.style.width = `${Math.max(0, Math.min(1, duel.rivalGauge)) * 100}%`;
     this.text(this.duelCountEl, 'duelcount', duel.count > 0 ? String(duel.count) : '');
     this.text(this.duelEndEl, 'duelend', duel.end);
+  }
+
+  /**
+   * The street race the player is in: place, meters to go, the gap, a warning off the route, or how it ended.
+   * @param {{ place: string, total: string, left: string, gap: string, off: string, end: string } | null} race
+   */
+  racePanel(race) {
+    this.raceEl.style.display = race ? 'block' : 'none';
+    if (!race) return;
+    for (const k of /** @type {('place' | 'total' | 'left' | 'gap' | 'off' | 'end')[]} */ (Object.keys(this.raceEls))) this.text(this.raceEls[k], `race${k}`, race[k]);
   }
 
   /**
