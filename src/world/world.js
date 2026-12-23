@@ -217,6 +217,9 @@ export class World {
     setSrgb(/** @type {THREE.Color} */ (this.scene.background), look.fog);
     setSrgb(/** @type {THREE.Fog} */ (this.scene.fog).color, look.fog);
     psxUniforms.uLamp.value = look.lamp;
+    setSrgb(psxUniforms.uEnvSky.value, look.mid);
+    setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+    setSrgb(psxUniforms.uEnvRoad.value, look.below);
     psxUniforms.uWindows.value = look.windows;
     this.ocean?.setLook(look, this.weather);
   }

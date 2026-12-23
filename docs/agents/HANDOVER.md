@@ -11,6 +11,7 @@ From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
 |---|---|
 | The game, on Kuroshio Coast (`?at=c1-f,3400` starts elsewhere) | `http://localhost:8052/` |
 | The new player cars | the same with `?hero=hayate:hayate_rs4&hero=rampart:rampart_440&hero=vespera:vespera_gt&hero=tsurugi:tsurugi_gtx&hero=hikari:hikari_300zr` |
+| The smoother sample car (0.15.1): pick the Tsurugi | `http://localhost:8052/?hero=tsurugi:tsurugi_smooth` |
 | The old island, Kurogane | `http://localhost:8052/tools/kurogane.html` |
 | The weapon effects alone | `http://localhost:8052/tools/weapons.html` |
 

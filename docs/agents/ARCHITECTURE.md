@@ -210,9 +210,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.15.0)
+## Current state (0.15.1)
 
-682 tests pass; the type check is clean. By area:
+683 tests pass; the type check is clean. By area:
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have
@@ -287,6 +287,14 @@ with a red glow on each (the traffic's flares), off on a clear day and bright on
 With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h (Jc's long exposure
 streaks, `render/light-trails.js`): a red ribbon from each lamp that lives 0.4 s, about 20 m at full
 speed, brighter while braking, thinned where it passes the chase camera.
+
+**The smoother cars (a sample, 0.15.1).** Jc asked for cars nearer Most Wanted (2005) than PS1, the world staying as it is. The Tsurugi is
+the sample, behind `?hero=tsurugi:tsurugi_smooth` until Jc approves it: `tools/blender/smooth_car.py <in> <out>` (Blender without its
+window) bevels and curves the paint and chrome of a model the game already has and moves the lines, lamps and plates with the new
+surface (1,864 to 10,148 triangles). A car with a model of its own (`def.model`) gets glossy materials (`gloss` in `psx.js`: the sky,
+the horizon, the road and the nearest lamp mirrored, no pixel snapping) and 32-sided wheels with a 256 px rim; the lofts, the traffic and
+the world do not. Its engine voice, `i6tt` in `engine-dsp.js`, is in for every Tsurugi: the firings run through two headers and a tail pipe
+(`pipes`, delay lines), a lopsided drive under load, and a blow-off that flutters; the other voices are unchanged.
 
 **Instruments.** Each car has its own cockpit instruments (`DASHES`): Hayate classic black dials with
 an aftermarket racing tach and boost gauge (`tuner` face), Rampart cream dials, Vespera yellow dials,

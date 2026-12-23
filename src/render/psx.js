@@ -33,6 +33,10 @@ export const psxUniforms = {
   /** How bright the world's lamps and the lit windows are, 1 at night to 0 by day (`render/daylight.js`). */
   uLamp: { value: 1 },
   uWindows: { value: 1 },
+  /** What glossy car paint mirrors (`gloss`): the sky overhead, the horizon and the road, linear rgb. */
+  uEnvSky: { value: new THREE.Color(0, 0, 0) },
+  uEnvHorizon: { value: new THREE.Color(0, 0, 0) },
+  uEnvRoad: { value: new THREE.Color(0, 0, 0) },
   /**
    * Moving lights (traffic/render.js, heli-view.js): headlight beams, police light bars, lit
    * indicators, the searchlight. Position and range, then direction and the cosine where the cone
@@ -173,6 +177,23 @@ vec3 poolLight(vec3 p, vec3 n) {
 `;
 const POOL_BANDS = 7;
 
+/**
+ * What a glossy panel mirrors, in place of an environment map: the road below, a bright horizon, the
+ * sky, and the nearest lamp as a highlight. More at a glancing angle, as lacquer does.
+ */
+const GLOSS_FRAGMENT = /* glsl */ `
+{
+  vec3 gv = normalize(vViewPosition);
+  vec3 gr = inverseTransformDirection(reflect(-gv, normal), viewMatrix);
+  vec3 env = mix(uEnvHorizon, uEnvSky, smoothstep(0.02, 0.55, gr.y));
+  env = mix(uEnvRoad, env, smoothstep(-0.07, 0.03, gr.y));
+  float fres = pow(1.0 - clamp(dot(gv, normal), 0.0, 1.0), 3.0);
+  float lampSpot = max(dot(reflect(-gv, normal), uLocalDir), 0.0);
+  totalEmissiveRadiance += env * uGloss * (0.16 + 0.84 * fres);
+  totalEmissiveRadiance += uLocalColor * uGloss * (pow(lampSpot, 24.0) * 0.5 + pow(lampSpot, 220.0) * 2.5);
+}
+`;
+
 const SNAP_VERTEX = /* glsl */ `
 #include <project_vertex>
 if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
@@ -185,19 +206,21 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean }} opts
+ * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
  *   lamps by an instanced `aBrake` attribute (brake lights). `paint` limits the instance
- *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color.
+ *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color. `gloss`
+ *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1; a glossy panel is
+ *   not snapped to the pixel grid either, so its highlights run smoothly.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0 } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnap = psxUniforms.uSnap;
     shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
     let vs = 'uniform vec2 uSnap;\nuniform float uSnapOn;\n' + shader.vertexShader;
-    vs = vs.replace('#include <project_vertex>', SNAP_VERTEX);
+    if (!gloss) vs = vs.replace('#include <project_vertex>', SNAP_VERTEX);
     let fs = shader.fragmentShader;
     let extra = '';
     if (baked) {
@@ -235,6 +258,12 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       fs = 'uniform vec3 uLocalColor;\nuniform vec3 uLocalDir;\n' + fs;
       extra += '\ntotalEmissiveRadiance += uLocalColor * diffuseColor.rgb * (0.3 + 0.7 * max(dot(normal, uLocalDir), 0.0));';
     }
+    if (gloss && local) {
+      for (const k of ['uEnvSky', 'uEnvHorizon', 'uEnvRoad']) shader.uniforms[k] = psxUniforms[k];
+      shader.uniforms.uGloss = { value: gloss };
+      fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\nuniform vec3 uEnvRoad;\nuniform float uGloss;\n' + fs;
+      extra += GLOSS_FRAGMENT;
+    }
     if (lit) {
       shader.uniforms.uLamp = psxUniforms.uLamp;
       if (!baked) fs = 'uniform float uLamp;\n' + fs;
@@ -249,7 +278,7 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
   return mat;
 }
 
@@ -264,11 +293,11 @@ export function psxLambert(params = {}) {
 
 /**
  * Phong material with the PSX patch, for car paint, glass and chrome.
- * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean }} params
+ * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number }} params
  */
 export function psxPhong(params = {}) {
-  const { baked, local, lamp, paint, ...rest } = params;
-  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint });
+  const { baked, local, lamp, paint, gloss, ...rest } = params;
+  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss });
 }
 
 /**

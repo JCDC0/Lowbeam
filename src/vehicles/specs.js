@@ -223,7 +223,7 @@ export const CARS = [
       launch: 3800,
       braking: 1000,
       cylinders: 6,
-      voice: 'i6',
+      voice: 'i6tt',
       inertia: 0.26,
       blowRpm: 11000,
       turbo: { boost: 1.4, spoolRpm: 2800, lag: 0.7 },

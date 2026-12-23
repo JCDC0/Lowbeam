@@ -6,6 +6,9 @@ import { carById } from '../src/vehicles/specs.js';
 /** The player cars with a body made to order (C10), by car id; `?hero=<car>:<model>` draws them. */
 const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx', hayate: 'hayate_rs4', rampart: 'rampart_440', vespera: 'vespera_gt' };
 
+/** Every body as [car id, model, most triangles]: those, and the ones `tools/blender/smooth_car.py` rounded. */
+const BODIES = [...Object.entries(HEROES).map(([id, name]) => [id, name, 2000]), ['tsurugi', 'tsurugi_smooth', 12000]];
+
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
 
@@ -21,14 +24,14 @@ function partVerts(model, part) {
 }
 
 test('every hero body has its parts, the size of its car and no wheels of its own', () => {
-  for (const [id, name] of Object.entries(HEROES)) {
+  for (const [id, name, most] of BODIES) {
     const spec = carById(id);
     const model = load(name);
     const names = model.materials.map((m) => m.name);
     for (const need of ['paint', 'glass', 'lamp', 'tail', 'trim', 'under', 'plate']) assert.ok(names.includes(need), `${name} has a ${need} part`);
     assert.ok(!names.includes('tire') && !names.includes('rim'), `${name} leaves its wheels to CarModel`);
     assert.equal(model.groups.reduce((n, g) => n + g.count, 0), model.position.length / 3, `${name}: the groups cover every vertex`);
-    assert.ok(model.position.length / 9 <= 2000, `${name} is ${model.position.length / 9} triangles`);
+    assert.ok(model.position.length / 9 <= most, `${name} is ${model.position.length / 9} triangles`);
     const paint = partVerts(model, 'paint');
     const zs = model.position.filter((_, i) => i % 3 === 2);
     const length = Math.max(...zs) - Math.min(...zs);
@@ -42,7 +45,7 @@ test('every hero body has its parts, the size of its car and no wheels of its ow
 });
 
 test('a hero body has its head lamps in the front quarter and its tail lamps in the back, on both sides', () => {
-  for (const [id, name] of Object.entries(HEROES)) {
+  for (const [id, name] of BODIES) {
     const spec = carById(id);
     const model = load(name);
     const quarter = spec.length / 4;
@@ -56,15 +59,14 @@ test('a hero body has its head lamps in the front quarter and its tail lamps in 
 });
 
 test('a hero body\'s wheel arches stand over the spec\'s axles', () => {
-  for (const [id, name] of Object.entries(HEROES)) {
+  for (const [id, name] of BODIES) {
     const spec = carById(id);
     const model = load(name);
     const body = ['paint', 'trim'].flatMap((p) => partVerts(model, p)).filter((v) => Math.abs(v[0]) > spec.track / 2 - 0.15);
-    const top = spec.wheelRadius * 2;
     for (const axle of [spec.cgToFront, spec.cgToFront - spec.wheelbase]) {
-      // Over the tire the body clears its top; a little past the tire's reach it comes down again.
+      // Every corner over the tire keeps its distance from the tread, measured from the hub.
       const over = body.filter((v) => Math.abs(v[2] - axle) < spec.wheelRadius * 0.6);
-      assert.ok(over.length && Math.min(...over.map((v) => v[1])) > top, `${name}: the body over the axle at z ${axle.toFixed(2)} sits on the wheel`);
+      assert.ok(over.length && Math.min(...over.map((v) => Math.hypot(v[1] - spec.wheelRadius, v[2] - axle))) > spec.wheelRadius + 0.015, `${name}: the body over the axle at z ${axle.toFixed(2)} sits on the wheel`);
     }
   }
 });

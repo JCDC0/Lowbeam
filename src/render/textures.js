@@ -75,13 +75,14 @@ export function glassTexture() {
  * Wheel face: black sidewall ring around a light rim with dark gaps between spokes.
  * The rim material color tints the light parts, so one texture serves gold, chrome and
  * dark rims. uv (0.5, 0.5) is the wheel center and radius 0.5 is the tire edge.
- * @param {'rally' | 'muscle' | 'exotic'} style
+ * @param {'rally' | 'muscle' | 'exotic'} style @param {number} [size] pixels a side; past 64 it is filtered smooth
  */
-export function rimTexture(style) {
-  return cached(`rim-${style}`, () => {
+export function rimTexture(style, size = 64) {
+  return cached(`rim-${style}-${size}`, () => {
     const S = 64;
-    const c = makeCanvas(S, S);
+    const c = makeCanvas(size, size);
     const g = c.getContext('2d');
+    g.scale(size / S, size / S);
     const m = S / 2;
     g.fillStyle = '#0c0c0c';
     g.fillRect(0, 0, S, S);
@@ -114,7 +115,9 @@ export function rimTexture(style) {
     g.beginPath();
     g.arc(m, m, rimR - 0.5, 0, Math.PI * 2);
     g.stroke();
-    return canvasTexture(c);
+    const t = canvasTexture(c, { mips: size > S });
+    if (size > S) t.magFilter = THREE.LinearFilter;
+    return t;
   });
 }
 

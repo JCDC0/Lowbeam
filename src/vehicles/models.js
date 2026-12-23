@@ -536,18 +536,20 @@ export class Kit {
 function makeMaterials(spec, paint, def, light) {
   const o = light === 'baked' ? { baked: true } : { local: true };
   const dbl = { side: THREE.DoubleSide };
+  /** A made body mirrors its surroundings; a lofted one keeps the plain PS1 look. @param {number} g */
+  const shine = (g) => (def.model && HERO_MODELS[def.model] ? { gloss: g } : {});
   return {
-    paint: psxPhong({ color: paint.color, specular: 0x3a3a3a, shininess: 36, ...dbl, ...o }),
-    accent: psxPhong({ color: paint.accent, specular: 0x2a2a2a, shininess: 30, ...dbl, ...o }),
-    glass: psxPhong({ map: glassTexture(), specular: 0x383838, shininess: 60, ...o }),
+    paint: psxPhong({ color: paint.color, specular: 0x3a3a3a, shininess: 36, ...shine(0.55), ...dbl, ...o }),
+    accent: psxPhong({ color: paint.accent, specular: 0x2a2a2a, shininess: 30, ...shine(0.4), ...dbl, ...o }),
+    glass: psxPhong({ map: glassTexture(), specular: 0x383838, shininess: 60, ...shine(0.8), ...o }),
     trim: psxLambert({ color: 0x1e1f22, ...dbl, ...o }),
     under: psxLambert({ color: 0x060606, ...dbl, ...o }),
-    chrome: psxPhong({ color: 0xb4b8be, specular: 0xffffff, shininess: 90, ...dbl, ...o }),
+    chrome: psxPhong({ color: 0xb4b8be, specular: 0xffffff, shininess: 90, ...shine(1), ...dbl, ...o }),
     lamp: psxBasic({ color: 0xfff1d0 }),
     tail: psxBasic({ color: TAIL_DIM.clone() }),
     plate: psxLambert({ map: plateTexture(def.plate, def.widePlate), ...o }),
     tire: psxLambert({ color: 0x151515, ...o }),
-    rim: psxPhong({ map: rimTexture(def.rim), color: def.rimColor === 'accent' ? paint.accent : def.rimColor, specular: 0x777777, shininess: 60, ...o }),
+    rim: psxPhong({ map: rimTexture(def.rim, def.model ? 256 : 64), ...shine(0.35), color: def.rimColor === 'accent' ? paint.accent : def.rimColor, specular: 0x777777, shininess: 60, ...o }),
   };
 }
 
@@ -591,7 +593,7 @@ export class CarModel {
     bodyRoot.add(this.body);
 
     const wb = new MeshBuilder();
-    buildWheel(wb, spec.wheelRadius, this.def.tireWidth);
+    buildWheel(wb, spec.wheelRadius, this.def.tireWidth, hero ? 32 : 16);
     const wheelGeo = smoothNormals(wb.geometry(['tire', 'rim']).geometry, 30);
     this.wheelGeo = wheelGeo;
     /** @type {{ pivot: THREE.Group, spin: THREE.Group, front: boolean }[]} */

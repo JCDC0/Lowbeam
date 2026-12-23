@@ -17,8 +17,14 @@
  *   cyl: number, pattern: number[], amps: number[], pipeHz: number, pipeQ: number,
  *   cutLow: number, cutHigh: number, body: number, noise: number, whistle: number,
  *   whine: number, pops: number, rough: number, width: number[], gain: number,
- *   popStyle?: 'crackle' | 'thump' | 'crack' | 'bark'
+ *   popStyle?: 'crackle' | 'thump' | 'crack' | 'bark',
+ *   pipes?: { banks: number[], tail: number, reflect: number, breath: number, growl: number }, flutter?: number
  * }} VoiceSpec
+ *
+ * `pipes` runs the pulses through real pipe lengths instead of a bare filter: the firings go in turn to
+ * one of the `banks` (a header each, the seconds a pressure wave takes there and back), then through the
+ * `tail` pipe, each throwing back `reflect` of the wave upside down. `breath` is the gas rushing out with
+ * each firing, `growl` how hard an open throttle overdrives it. `flutter` chops the blow-off, 0 to 1.
  */
 
 /** @type {Record<string, VoiceSpec>} */
@@ -79,6 +85,27 @@ export const VOICES = {
     rough: 0.008,
     width: [0.88, 0.38],
     gain: 0.95,
+  },
+  // The Tsurugi's twin-turbo straight-six: two headers of unlike length into one long pipe.
+  i6tt: {
+    cyl: 6,
+    pattern: Array.from({ length: 6 }, (_, i) => i / 6),
+    amps: [1, 0.9, 0.97, 0.93, 1, 0.91],
+    pipeHz: 135,
+    pipeQ: 1.6,
+    cutLow: 460,
+    cutHigh: 5200,
+    body: 0.8,
+    noise: 0.12,
+    whistle: 0.55,
+    whine: 0.12,
+    pops: 0.7,
+    popStyle: 'bark',
+    rough: 0.01,
+    width: [0.95, 0.5],
+    gain: 0.8,
+    pipes: { banks: [0.0052, 0.0061], tail: 0.0109, reflect: 0.46, breath: 0.6, growl: 2.6 },
+    flutter: 0.8,
   },
   // V12: twelve even firings, high and smooth, with a cam and gear whir.
   v12: {
@@ -210,6 +237,11 @@ export class EngineVoice {
   setVoice(name) {
     this.v = VOICES[name] || VOICES.boxer;
     this.name = name;
+    const pipes = this.v.pipes;
+    /** The headers, then the tail pipe: a delay line each and where it is. */
+    this.pipeLines = pipes ? [...pipes.banks, pipes.tail].map((s) => ({ buf: new Float64Array(Math.round(s * this.sr)), i: 0, lp: 0, in: 0 })) : [];
+    this.flutterPhase = 0;
+    this.offset = 0;
     this.jitter = new Float64Array(this.v.cyl).fill(1);
   }
 
@@ -271,6 +303,15 @@ export class EngineVoice {
     if (this.damage > 0.02) this.knock = Math.max(this.knock, this.damage * (0.4 + 0.6 * this.rand()));
   }
 
+  /** One sample through a pipe: the wave in, less what comes back dulled from its open end. */
+  pipeRun(line, x, reflect) {
+    line.lp += (line.buf[line.i] - line.lp) * 0.5;
+    const y = x - line.lp * reflect;
+    line.buf[line.i] = y;
+    line.i = (line.i + 1) % line.buf.length;
+    return y;
+  }
+
   /** Recomputes smoothed parameters and filter coefficients. */
   updateBlock() {
     const dt = BLOCK / this.sr;
@@ -322,7 +363,9 @@ export class EngineVoice {
         if (d < 0) d += 1;
         if (d < width) {
           const u = d / width;
-          e += v.amps[k] * this.jitter[k] * (1 - Math.exp(-u * 16)) * Math.exp(-u * 3.5);
+          const p = v.amps[k] * this.jitter[k] * (1 - Math.exp(-u * 16)) * Math.exp(-u * 3.5);
+          e += p;
+          if (v.pipes) this.pipeLines[k % v.pipes.banks.length].in += p;
         }
       }
       e /= PULSE_PEAK;
@@ -331,11 +374,31 @@ export class EngineVoice {
       let x = (e - this.hp) * drive;
 
       const white = this.rand() * 2 - 1;
+      if (v.pipes) {
+        const { banks, reflect, breath } = v.pipes;
+        const mean = this.hp / banks.length;
+        x = 0;
+        for (let b = 0; b < banks.length; b++) {
+          const line = this.pipeLines[b];
+          const p = line.in / PULSE_PEAK;
+          line.in = 0;
+          x += this.pipeRun(line, (p * (1 + white * breath * (0.35 + 0.65 * load)) - mean) * drive, reflect);
+        }
+        x = this.pipeRun(this.pipeLines[banks.length], x, reflect * 0.45);
+      }
       this.noiseLp += (white - this.noiseLp) * lerp(0.08, 0.3, load);
       x += this.noiseLp * v.noise * (0.12 + 0.88 * load) * (0.3 + 0.7 * Math.min(1, rpm / 4000)) * (1 + 1.6 * this.damage);
 
       let y = this.lp2.run(this.lp1.run(x));
       y += this.pipe.run(y) * v.body + this.pipe2.run(y) * v.body * 0.45;
+
+      if (v.pipes) {
+        // Lopsided on purpose: pushed one way harder than the other, it growls instead of buzzing.
+        const push = 1 + v.pipes.growl * load;
+        y = (Math.tanh(y * push + 0.3 * load) - Math.tanh(0.3 * load)) / Math.sqrt(push);
+        this.offset += (y - this.offset) * 0.002;
+        y -= this.offset;
+      }
 
       if (v.whistle) {
         const b = clamp(this.boost, 0, 1.3) / 1.3;
@@ -401,7 +464,13 @@ export class EngineVoice {
       }
       if (this.bov > 0.001) {
         this.bovLp += (white - this.bovLp) * 0.55;
-        y += (white - this.bovLp) * this.bov * 0.55;
+        let hiss = (white - this.bovLp) * this.bov * 0.55;
+        if (v.flutter) {
+          // The compressor stalling against a shut throttle: the air chops, slower as it runs out.
+          this.flutterPhase += (TAU * (13 + 17 * this.bov)) / sr;
+          hiss = (hiss * 0.6 + this.bovLp * this.bov * 0.8) * (1 - v.flutter * (0.5 + 0.5 * Math.sin(this.flutterPhase)));
+        }
+        y += hiss;
         this.bov *= 0.99992;
       }
 

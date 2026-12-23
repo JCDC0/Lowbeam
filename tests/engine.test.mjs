@@ -52,7 +52,7 @@ test('every car spec has an engine voice with the right cylinder count', () => {
 });
 
 test('the note is locked to the rpm: the spectrum sits on the cycle harmonics', () => {
-  for (const [voice, rpm] of [['boxer', 3200], ['v8', 2400], ['v12', 3600], ['i6', 3000]]) {
+  for (const [voice, rpm] of [['boxer', 3200], ['v8', 2400], ['v12', 3600], ['i6', 3000], ['i6tt', 3000]]) {
     const a = render(voice, { rpm, load: 0.8 });
     const ratio = lockRatio(a, rpm);
     assert.ok(ratio > 2.5, `${voice} at ${rpm} rpm: harmonics only ${ratio.toFixed(2)}x the gaps`);
@@ -138,6 +138,19 @@ test('the turbo whistle appears as a sharp tone under boost', () => {
   assert.ok(six > sixDry * 3, `straight-six whistle ${six.toFixed(4)} vs ${sixDry.toFixed(4)}`);
   const v8 = sharpest(render('v8', { rpm: 5000, load: 1, boost: 1.2 }));
   assert.ok(boosted > v8 * 3, `the V8 has no turbo, but its peak is ${v8.toFixed(4)}`);
+});
+
+test('the Tsurugi is deeper than the plain straight-six, no louder than its range, and centered', () => {
+  const low = (a) => [50, 75, 100, 125].reduce((s, f) => s + goertzel(a, f), 0);
+  const plain = render('i6', { rpm: 3000, load: 1, boost: 1.4 });
+  const deep = render('i6tt', { rpm: 3000, load: 1, boost: 1.4 });
+  assert.ok(low(deep) > low(plain) * 1.5, `low end ${low(deep).toFixed(4)} vs ${low(plain).toFixed(4)}`);
+  for (const rpm of [850, 3000, 5500, 7600]) {
+    const a = render('i6tt', { rpm, load: 1, boost: 1.4 });
+    const mean = a.reduce((s, x) => s + x, 0) / a.length;
+    assert.ok(Math.abs(mean) < 0.01, `${rpm} rpm sits off center by ${mean.toFixed(3)}`);
+    assert.ok(rms(a) < rms(render('i6', { rpm, load: 1, boost: 1.4 })) * 1.6, `${rpm} rpm is far louder than the other cars`);
+  }
 });
 
 test('blow-off hisses and pops crack, then both die away', () => {

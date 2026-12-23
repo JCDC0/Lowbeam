@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.1 (2026-12-23)
+
+A smoother Tsurugi and its new engine sound, as a sample for Jc before the other cars.
+
+- `tools/blender/smooth_car.py` rounds a car model the game already has; `tsurugi_smooth.json` is the first, seen with
+  `?hero=tsurugi:tsurugi_smooth`.
+- `src/render/psx.js`: `gloss`, reflections of the sky, the horizon, the road and the nearest lamp, with no pixel snapping.
+  Used by the player cars with a model of their own, with rounder wheels and a sharper rim (`models.js`, `textures.js`).
+- `src/audio/engine-dsp.js`: voices with `pipes` (headers and a tail pipe as delay lines) and `flutter`; `i6tt`, the
+  Tsurugi's. The Hikari keeps `i6`.
+- Tests: the new voice's depth, level and center; the tire gap of every hero body measured from the hub (1.5 cm or more).
+
 ## 0.15.0 (2026-12-23)
 
 The game drives on Kuroshio Coast.
