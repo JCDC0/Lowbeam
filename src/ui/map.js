@@ -1351,7 +1351,31 @@ export class MapScreen {
       if (!seeCars) g.fill();
       g.stroke();
       g.restore();
-      if (r.race && !r.race.done && r.race.place) {
+      if (r.chase?.role === 'racer') {
+        g.save();
+        g.translate(rx + 12, ry);
+        g.fillStyle = AMBER;
+        g.strokeStyle = 'rgba(4, 6, 12, 0.9)';
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(0, -6);
+        g.quadraticCurveTo(5, -1, 4.2, 3);
+        g.arc(0, 2.6, 4.2, 0.1, Math.PI - 0.1);
+        g.quadraticCurveTo(-5, -1, -2.5, -2.2);
+        g.quadraticCurveTo(-1.2, 0, 0, 0);
+        g.quadraticCurveTo(-0.8, -3, 0, -6);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.font = `bold 11px ${FONT}`;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(4, 6, 12, 0.9)';
+        g.fillText(String(r.chase.heat), 8, 1);
+        g.fillStyle = AMBER;
+        g.fillText(String(r.chase.heat), 7, 0);
+        g.restore();
+      } else if (r.race && !r.race.done && r.race.place) {
         g.save();
         g.font = `bold 11px ${FONT}`;
         g.textAlign = 'left';

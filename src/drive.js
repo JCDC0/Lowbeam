@@ -41,6 +41,7 @@ import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { JOIN, StreetRaces } from './race/street-race.js';
+import { WorldChases } from './race/world-chase.js';
 import { FinishView } from './race/finish-view.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
@@ -118,8 +119,8 @@ const DECK_RESET = 12;
 const PUMP_REACH = 3.6;
 const MAX_STEPS = 12;
 
-/** Whether a racer is in a street race now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
-const racesNow = (a) => !!a.race && !a.race.done;
+/** Whether a racer is in a street race or police chase now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
+const racesNow = (a) => (!!a.race && !a.race.done) || !!a.chase;
 
 export class Drive {
   /**
@@ -193,6 +194,8 @@ export class Drive {
     this.traffic = new TrafficSim(this.trafficNet);
     this.traffic.breakers = this.breakers;
     this.races = new StreetRaces(this.trafficNet);
+    this.chases = new WorldChases(this.trafficNet);
+    this.chaseProvoke = false;
     this.finishView = new FinishView();
     world.add(this.finishView.group);
     /** How the player's last street race ended, shown for `raceEndTimer` seconds. */
@@ -354,7 +357,7 @@ export class Drive {
   pursuitView() {
     const view = this.policeOrders ? this.policeOrders.view : null;
     if (!view) return null;
-    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && a.pursuit && !a.undercover);
+    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && a.pursuit && !a.undercover && !a.quarry);
     const byKind = {
       police: 0,
       'police-fast': 0,
@@ -395,8 +398,8 @@ export class Drive {
     const units = this.traffic.units();
     for (const u of units) {
       if (u.undercover) continue;
-      const m = { kind: 'police', x: u.x, z: u.z, yaw: u.yaw, active: !!u.pursuit, sees: !!this.detect?.watchers.includes(u.id) };
-      if (searching) m.cone = { r: 60, half: 0.61 };
+      const m = { kind: 'police', x: u.x, z: u.z, yaw: u.yaw, active: !!u.pursuit || !!u.quarry, sees: !!this.detect?.watchers.includes(u.id), chase: u.chase?.id ?? null };
+      if (searching && u.pursuit) m.cone = { r: 60, half: 0.61 };
       out.push(m);
     }
     if (out.length && searching && pursuit) out[0].last = { x: pursuit.last.x, z: pursuit.last.z, r: pursuit.last.r };
@@ -495,7 +498,7 @@ export class Drive {
     const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
     /** Angle of (x, z) from the view direction. @param {number} x @param {number} z */
     const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
-    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover).map((a) => {
+    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < sightRange && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
       return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
@@ -519,6 +522,7 @@ export class Drive {
       toll: this.tollKmh,
       duel: !!this.duel || this.races.joined,
       hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
+      provoke: this.chaseProvoke,
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.inHidingSpot(s),
@@ -538,6 +542,7 @@ export class Drive {
     this.tollKmh = null;
     this.breakerProvoke = false;
     this.undercoverProvoke = false;
+    this.chaseProvoke = false;
     this.policeOrders = orders;
 
     for (let i = 0; i < happened.selfWrecks.length; i++) this.police.unitRecycled();
@@ -596,8 +601,8 @@ export class Drive {
     this.pursuitView3d.step(dt, this.blockBarriers);
 
     // One helicopter goes up at heat 3, two at 4, three at 5; they go home when the pursuit ends.
-    // When no player pursuit is on, a police tail on a street racer may call one helicopter.
-    const tailedRacer = !this.police.active ? (this.traffic.agents.find((a) => a.quarry)?.quarry ?? null) : null;
+    // When no player pursuit is on, a heat-3+ world chase or a police tail on a street racer calls one helicopter.
+    const tailedRacer = !this.police.active ? this.tailedRacerTarget() : null;
     if (this.police.active) {
       this.setHelis(orders.helis);
     } else {
@@ -757,6 +762,7 @@ export class Drive {
       this.resetWeapons();
       this.resetUndercover();
       this.resetRaces();
+      this.resetChases();
       this.afterReport = `TOWED TO ${st ? st.lot.name : 'THE POLICE'}`;
     }
   }
@@ -853,6 +859,81 @@ export class Drive {
     this.races.reset();
     for (const a of this.traffic.agents) {
       if (a.race) a.race.done = true;
+    }
+  }
+
+  /** Builds the scene snapshot passed to `WorldChases`. */
+  chaseScene() {
+    const s = this.car.state;
+    const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
+    const fogFar = weatherLook(this.world.weather ?? 0).fogFar;
+    const road = this.world.ground.at(s.x, s.z, s.y).road;
+    return {
+      player: s,
+      pursuit: this.police.active,
+      duel: !!this.duel,
+      rally: !!this.rally,
+      joined: this.races.joined,
+      limit: road?.def.limit ?? 100,
+      fogFar,
+      viewYaw: yaw,
+      seen: (x, y, z) => {
+        const dx = x - s.x;
+        const dz = z - s.z;
+        if (Math.hypot(dx, dz) >= fogFar) return false;
+        if (Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw)) > VIEW_HALF) return false;
+        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid);
+      },
+    };
+  }
+
+  /** Target racer for the single helicopter when no player pursuit is active. */
+  tailedRacerTarget() {
+    const c = this.chases.active;
+    if (c && c.heat >= 3) {
+      const r = c.racers.find((a) => this.traffic.agents.includes(a) && a.mode !== 'wreck' && a.fade > 0);
+      if (r) return r;
+    }
+    return this.traffic.agents.find((a) => a.quarry && !a.chase)?.quarry ?? null;
+  }
+
+  /** Forces a world chase start now for checks. @param {number} [heat] */
+  startChase(heat) {
+    if (!this.car) return null;
+    return this.chases.start(this.traffic, this.chaseScene(), heat);
+  }
+
+  /** Handles announcements, rewards, end notices and provocation from `WorldChases`. */
+  stepChases() {
+    for (const e of this.chases.takeNews()) {
+      if (e.type === 'spotted') {
+        this.banner('POLICE CHASE', { sub: `HEAT ${e.heat}   ${e.units} UNITS   ${e.roadName}`, tone: 'amber' });
+      } else if (e.type === 'ended') {
+        if (e.dist <= 600 && (e.reason === 'busted' || e.reason === 'escaped')) {
+          this.toast(e.reason === 'busted' ? 'RACER BUSTED' : 'RACER ESCAPED', 3);
+        }
+      } else if (e.type === 'racerStopped') {
+        this.money += e.prize;
+        store.set('money', this.money);
+        this.banner('RACER STOPPED', { sub: `+¥${e.prize.toLocaleString('en-US')}`, tone: 'amber' });
+      } else if (e.type === 'provoked') {
+        this.chaseProvoke = true;
+      }
+    }
+  }
+
+  /** Clears the active world chase and releases any remaining chase agents. */
+  resetChases() {
+    this.chases.reset();
+    this.chaseProvoke = false;
+    this.traffic.chaseHit = 0;
+    this.traffic.chaseRam.clear();
+    for (const a of this.traffic.agents) {
+      if (a.chase) {
+        if (a.chase.role === 'unit') a.quarry = null;
+        if (a.race) a.race.done = true;
+        a.chase = null;
+      }
     }
   }
 
@@ -1242,6 +1323,7 @@ export class Drive {
     this.resetWeapons();
     this.resetUndercover();
     this.resetRaces();
+    this.resetChases();
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;
@@ -1492,6 +1574,7 @@ export class Drive {
     this.police.mendTires();
     this.resetUndercover();
     this.resetRaces();
+    this.resetChases();
     store.set('money', this.money);
     this.toPump(best);
     this.toast(`TOWED TO ${best.pad.name}`, 3);
@@ -1749,7 +1832,7 @@ export class Drive {
     this.stepWeapons(dt, s);
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
     this.damageFx.update(dt, this.traffic.agents, this.car.state);
-    const tailedRacer = !this.police.active ? (this.traffic.agents.find((a) => a.quarry)?.quarry ?? null) : null;
+    const tailedRacer = !this.police.active ? this.tailedRacerTarget() : null;
     if (this.heliWorld) {
       this.heliWorld.weather = this.world.weather ?? 0;
       this.heliWorld.heat = this.police.active ? Math.max(3, this.police.level) : 3;
@@ -1859,6 +1942,8 @@ export class Drive {
     });
     for (const ev of breakerEvents) this.breakerEvent(ev, s);
     const undercoverBanner = this.stepUndercover(dt, s);
+    this.chases.step(dt, this.traffic, this.chaseScene());
+    this.stepChases();
     this.stepPolice(dt, s);
     if (undercoverBanner) this.banner(undercoverBanner.text, { sub: undercoverBanner.sub, tone: undercoverBanner.tone });
     if (this.lastEvents && this.policeOrders?.report?.result !== 'busted') {
