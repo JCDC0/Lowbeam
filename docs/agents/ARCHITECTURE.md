@@ -204,6 +204,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/ui/hud-motion.js` | How the HUD lags, trembles and shakes with the car (pure) |
 | `src/race/finish-view.js` | The checkered line and banner at a race's finish |
 | `src/race/street-race.js` | The races that break out near the player: when, where, the route, places |
+| `src/race/world-chase.js` | The police after street racers, up to thirty cars at heat 5 (pure) |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
@@ -382,6 +383,12 @@ take them up, two at most. The map screen shows the route and each car's place; 
 The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
 length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about a third
 of the races, a middling one two thirds, a fast one four fifths (15 scripted races each).
+
+**Racers with the police behind them (0.24.0, `tasks/P12-2-racer-chases.md`).** 40 s into a drive and then 70 to 140 s after each other a chase starts out of sight, 260 to 520 m away (`WorldChases` in `race/world-chase.js`, pure; `Agent.chase`):
+one to three racers at a heat of their own, 1 to 5, with 3, 6, 11, 19 or 30 units (`CHASE.units`), one level up every 45 s, for 70 to 150 s. The first four units drive free round the racer, the rest follow as a column on the lanes (`stepColumn`), which costs little: 1.4 ms a step in all.
+A unit left 330 m behind goes unseen and another joins behind the racer, so the pack stays near its number (28.9 of 30 on average in the test); its units may outrun their own top speed (`closingTop`). Cars that wait at a line with the chase stuck behind go for the first gap (`pushedUntil`), and racers do not panic.
+They end busted, wrecked or escaped. Ramming a unit at 6 m/s or driving over the limit within 30 m of the pack for 6 s turns the last three units on the player; one that runs into a standing player is not the player's fault. Stopping the racer pays 4,000 yen times the heat. None starts in a pursuit, and they end if one begins near.
+`__lowbeam.chases.start(5)` starts one.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
 waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
@@ -651,7 +658,7 @@ routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blu
 places as round badges; the heat as a flame and "x N" at the top left and an amber rim arc filling
 with the progress to the next level; police cars as small chevrons flashing red and blue, grey on
 patrol and amber while watching, each with its sight as a red or blue cone fading with distance and a
-white ring when it sees the player; helicopters as a disc with a tail and the searchlight's glow), area names with their Japanese names, F3 stats. Screen effects (`ui/screen-fx.js`, each a toggle
+white ring when it sees the player; helicopters by kind, their rotors turning: a red hunter, a white spotter with its light's glow, a blue carrier with two rotors, `ui/heli-icon.js`), area names with their Japanese names, F3 stats. Screen effects (`ui/screen-fx.js`, each a toggle
 under SCREEN FX, on by default): a fishnet over the HUD panels, a vignette closing in from 120 km/h
 (full at 260) and a slight radial blur from 200 km/h (full at 300), the last two in the post pass.
 Two typefaces only (0.23.0): Michroma (`Lowbeam Display`, the Eurostile kind) for everything in Latin letters and digits, `.heavy` for bold, and M PLUS 1p for Japanese.
