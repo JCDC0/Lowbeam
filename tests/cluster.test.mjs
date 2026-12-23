@@ -1,10 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createGauges } from '../src/vehicles/gauges.js';
 import { blowRpmOf } from '../src/vehicles/thermal.js';
-import { drawCluster, maxRpmOf, tachAngle, TACH_END } from '../src/ui/cluster.js';
-import { LAMP_AMBER, MAIN, arcSpot, CLUSTER_W, CLUSTER_H } from '../src/ui/cluster-styles.js';
+import { VIEWS } from '../src/render/cameras.js';
+import * as clusterMod from '../src/ui/cluster.js';
+import {
+  CLUSTER_H,
+  CLUSTER_W,
+  Cluster,
+  LAMP_AMBER,
+  MAIN,
+  N2O_BAR,
+  TACH_END,
+  arcSpot,
+  drawCluster,
+  maxRpmOf,
+  paintNitrous,
+  tachAngle,
+  warningLamps,
+} from '../src/ui/cluster.js';
 
 /** Mock 2D canvas context for pure Node testing. */
 function createMockContext() {
@@ -12,7 +28,6 @@ function createMockContext() {
   const log = (fn) => (...args) => calls.push({ fn, args });
   return {
     calls,
-    /** A stroke remembers its color, so a lit warning symbol can be found. */
     stroke() {
       calls.push({ fn: 'stroke', args: [], style: this.strokeStyle });
     },
@@ -40,7 +55,39 @@ function createMockContext() {
     textAlign: '',
     textBaseline: '',
     font: '',
+    lineCap: '',
+    lineJoin: '',
   };
+}
+
+/** Runs `fn` with minimal DOM globals so `Cluster` can mount in Node. */
+function withMockDom(fn) {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const ctxs = [];
+  globalThis.window = /** @type {any} */ ({ devicePixelRatio: 1 });
+  globalThis.document = /** @type {any} */ ({
+    createElement(tag) {
+      if (tag === 'canvas') {
+        const ctx = createMockContext();
+        ctxs.push(ctx);
+        return { className: '', width: 0, height: 0, style: { display: '' }, getContext: () => ctx };
+      }
+      return { className: '', style: { display: '' }, appendChild() {} };
+    },
+  });
+  const parent = /** @type {any} */ ({
+    children: [],
+    appendChild(el) {
+      this.children.push(el);
+    },
+  });
+  try {
+    return fn(parent, ctxs);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+  }
 }
 
 test('the tach scale is the redline plus 1,000 rounded up, and never reaches the blow rpm', () => {
@@ -87,27 +134,22 @@ test('drawCluster renders both HUD and cockpit layouts for every car and gear 1.
     gs.gear = '7';
     gs.kmh = 120;
     gs.rpm = 9500;
-    gs.temp = 116; // should trigger HOT lamp
     gs.overrev = 0.5;
     gs.damage = 0.4;
     gs.blown = true;
 
-    // HUD mode: normal temp (90 C) displays TEMP
     gs.temp = 90;
     const ctxHudNorm = createMockContext();
     drawCluster(/** @type {*} */ (ctxHudNorm), gs, spec, 0.5, 400, 300, false);
     assert.ok(ctxHudNorm.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'TEMP'), 'HUD should display TEMP dial');
 
-    // HUD mode: hot temp (116 C) displays HOT lamp
     gs.temp = 116;
     const ctxHud = createMockContext();
     drawCluster(/** @type {*} */ (ctxHud), gs, spec, 0.5, 400, 300, false);
     assert.ok(ctxHud.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'HOT'), 'HUD should display HOT when temp >= 115');
-    // The HUD carries its warnings as symbols in the tach face: blown, the check-engine symbol lights amber.
     assert.ok(!ctxHud.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'CHECK ENGINE'), 'HUD warnings are symbols, not words');
     assert.ok(ctxHud.calls.some((c) => c.fn === 'stroke' && c.style === LAMP_AMBER), 'HUD lights the check-engine symbol when blown');
 
-    // Cockpit mode (400x300 and 420x300)
     for (const [w, h] of [[400, 300], [420, 300]]) {
       const ctxCockpit = createMockContext();
       drawCluster(/** @type {*} */ (ctxCockpit), gs, spec, 0.5, w, h, true);
@@ -119,24 +161,10 @@ test('drawCluster renders both HUD and cockpit layouts for every car and gear 1.
   }
 });
 
-test('CLUSTER_STYLES lists six styles and clusterStyleOf picks correctly', async () => {
-  const { CLUSTER_STYLES, clusterStyleOf } = await import('../src/ui/cluster-styles.js');
-  assert.deepEqual(CLUSTER_STYLES, ['classic', 'tuner', 'twin', 'sport', 'digital', 'vfd']);
-
-  const mockSpec = { dash: { hud: 'sport' } };
-  assert.equal(clusterStyleOf(/** @type {*} */ (mockSpec)), 'sport');
-  assert.equal(clusterStyleOf(/** @type {*} */ (mockSpec), 'twin'), 'twin');
-  assert.equal(clusterStyleOf(/** @type {*} */ (mockSpec), 'car'), 'sport');
-  assert.equal(clusterStyleOf(/** @type {*} */ ({})), 'classic');
-  assert.equal(clusterStyleOf(/** @type {*} */ ({ dash: {} })), 'classic');
-});
-
-test('warningLamps and shiftLightsLit evaluate correctly across gauge states', async () => {
-  const { warningLamps, shiftLightsLit } = await import('../src/ui/cluster-styles.js');
+test('warningLamps evaluates correctly across gauge states', () => {
   const spec = carById('hayate');
   const gs = createGauges(spec);
 
-  // Normal running state
   let lamps = warningLamps(gs, 0);
   assert.equal(lamps.find((l) => l.label === 'CHECK').on, false);
   assert.equal(lamps.find((l) => l.label === 'DMG').on, false);
@@ -144,7 +172,6 @@ test('warningLamps and shiftLightsLit evaluate correctly across gauge states', a
   assert.equal(lamps.find((l) => l.label === 'ENG OFF').on, false);
   assert.equal(lamps.find((l) => l.label === 'HOT').on, false);
 
-  // Damaged, blown, engine off, overrev, hot
   gs.damage = 0.5;
   gs.blown = true;
   gs.engineOn = false;
@@ -156,35 +183,103 @@ test('warningLamps and shiftLightsLit evaluate correctly across gauge states', a
   assert.equal(lamps.find((l) => l.label === 'REV').on, true);
   assert.equal(lamps.find((l) => l.label === 'ENG OFF').on, true);
   assert.equal(lamps.find((l) => l.label === 'HOT').on, true);
-
-  // Shift lights
-  gs.engineOn = true;
-  gs.rpm = spec.engine.shiftUp * 0.7;
-  assert.equal(shiftLightsLit(gs, spec, 5, 0), 0);
-  gs.rpm = spec.engine.shiftUp * 0.9;
-  assert.ok(shiftLightsLit(gs, spec, 5, 0) >= 2);
-  gs.rpm = spec.engine.shiftUp;
-  assert.equal(shiftLightsLit(gs, spec, 5, 0), 5);
-  gs.shift = true;
-  assert.equal(shiftLightsLit(gs, spec, 5, 0), 5);
 });
 
-test('drawStyled renders all styles without crashing', async () => {
-  const { drawStyled, CLUSTER_STYLES } = await import('../src/ui/cluster-styles.js');
-  for (const style of CLUSTER_STYLES) {
-    if (style === 'classic') continue;
-    for (const spec of CARS) {
-      const gs = createGauges(spec);
-      gs.kmh = 160;
-      gs.rpm = spec.engine.redline - 500;
-      gs.gear = '4';
-      const ctx = createMockContext();
-      drawStyled(/** @type {*} */ (ctx), style, gs, spec, 0.5);
-      assert.ok(ctx.calls.length > 0, `${style} for ${spec.id} drew canvas operations`);
-    }
+test('paintNitrous draws the bottle at the classic bar geometry', () => {
+  const spec = carById('hayate');
+  const gs = createGauges(spec);
+  gs.n2o = 0.5;
+  gs.n2oOn = true;
+  const ctx = createMockContext();
+  paintNitrous(/** @type {*} */ (ctx), gs, 0);
+  const bgRect = ctx.calls.find((c) => c.fn === 'fillRect');
+  assert.ok(bgRect);
+  assert.equal(bgRect.args[1], N2O_BAR.y0 - 2);
+  assert.equal(bgRect.args[3], N2O_BAR.y1 - N2O_BAR.y0 + 4);
+});
+
+test('only the classic cluster exists and no car spec carries a dash style', () => {
+  assert.equal('CLUSTER_STYLES' in clusterMod, false);
+  assert.equal('clusterStyleOf' in clusterMod, false);
+  assert.equal('drawStyled' in clusterMod, false);
+  assert.equal('shiftLightsLit' in clusterMod, false);
+  for (const spec of CARS) {
+    assert.equal('dash' in spec, false, `${spec.id} must not carry a dash HUD style`);
   }
 });
 
+test('an old save with clusterStyle vfd starts cleanly and Cluster renders classic without reading or writing it', async () => {
+  const prevStorage = globalThis.localStorage;
+  const writes = [];
+  const reads = [];
+  globalThis.localStorage = /** @type {any} */ ({
+    getItem(k) {
+      reads.push(k);
+      return k === 'lowbeam.v1' ? JSON.stringify({ clusterStyle: 'vfd', car: 2 }) : null;
+    },
+    setItem(k, v) {
+      writes.push([k, v]);
+    },
+  });
+  try {
+    const { store } = await import('../src/core/store.js');
+    assert.equal(store.get('car', 0), 2);
+    assert.equal(store.get('clusterStyle', null), 'vfd');
+    withMockDom((parent, ctxs) => {
+      for (const spec of CARS) {
+        const cluster = new Cluster(parent, spec);
+        const ctx = ctxs[ctxs.length - 1];
+        const gs = createGauges(spec);
+        gs.kmh = 142;
+        gs.gear = '3';
+        cluster.show(true);
+        cluster.draw(gs, 1 / 60);
+        const texts = ctx.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0]);
+        assert.ok(texts.includes('FUEL') && texts.includes('TEMP') && texts.includes('x1000 r/min'), `${spec.id} draws classic`);
+        assert.ok(texts.includes('142') && texts.includes('3'), `${spec.id} draws speed and gear`);
+      }
+    });
+    assert.equal(writes.length, 0, 'Cluster must never write clusterStyle or any save key');
+  } finally {
+    globalThis.localStorage = prevStorage;
+  }
+});
+
+test('the cluster is shown and drawn once per frame in all five views', () => {
+  assert.deepEqual([...VIEWS], ['chase', 'car', 'hood', 'bumper', 'cockpit']);
+  withMockDom((parent, ctxs) => {
+    const spec = carById('hayate');
+    const cluster = new Cluster(parent, spec);
+    const ctx = ctxs[0];
+    const gs = createGauges(spec);
+    for (const view of VIEWS) {
+      ctx.calls.length = 0;
+      cluster.show(true);
+      cluster.draw(gs, 1 / 60);
+      assert.equal(cluster.canvas.style.display, 'block', `cluster visible in ${view}`);
+      const clears = ctx.calls.filter((c) => c.fn === 'clearRect');
+      assert.equal(clears.length, 1, `cluster cleared and drawn once in ${view}`);
+      const texts = ctx.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0]);
+      assert.ok(texts.includes('x1000 r/min'), `classic tach drawn in ${view}`);
+    }
+  });
+  const driveSrc = readFileSync(new URL('../src/drive.js', import.meta.url), 'utf8');
+  assert.equal(driveSrc.includes('show(!cockpit)'), false, 'drive.js must not hide the cluster in cockpit');
+  assert.equal(driveSrc.includes('cockpit.update'), false, 'drive.js must not update removed cockpit instruments');
+  assert.equal(driveSrc.includes('clusterStyle'), false, 'drive.js must not read clusterStyle');
+  assert.ok(driveSrc.includes('this.cluster.show(true);'), 'drive.js shows the cluster');
+  assert.ok(driveSrc.includes('this.cluster.draw(this.gauges, dt);'), 'drive.js draws the cluster once per frame');
+  const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  assert.equal(mainSrc.includes('clusterStyle'), false, 'main.js must not read clusterStyle');
+  const menusSrc = readFileSync(new URL('../src/ui/menus.js', import.meta.url), 'utf8');
+  assert.equal(menusSrc.includes('data-row="cluster"'), false, 'menus.js removes the SPEEDOMETER row');
+  assert.equal(menusSrc.includes('SPEEDOMETER'), false, 'menus.js removes SPEEDOMETER help text');
+  assert.equal(menusSrc.includes('clusterStyle'), false, 'menus.js must not read or write clusterStyle');
+  assert.equal(menusSrc.includes('cluster-styles'), false, 'menus.js must not import cluster-styles.js');
+  const garageSrc = readFileSync(new URL('../src/ui/garage.js', import.meta.url), 'utf8');
+  assert.equal(garageSrc.includes('cluster-styles'), false, 'garage.js must not import cluster-styles.js');
+  assert.equal(garageSrc.includes('>CLUSTER<'), false, 'garage.js removes the CLUSTER row');
+});
 
 test('the cluster stands upright: the main dial at the bottom right, the small gauges climbing an arc round it', () => {
   assert.ok(CLUSTER_H > CLUSTER_W, 'taller than wide');

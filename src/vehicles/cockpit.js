@@ -1,23 +1,14 @@
 /**
- * The cockpit: a lofted interior with real modeled instruments. Every car has its own dash:
- * a hooded binnacle pod with round gauges (canvas faces, chrome bezels, depth cans and
- * needles that turn), and on some cars extra pods: a boost gauge on the dash top or a
- * three-gauge center stack. Readings come from `gauges.js` through `update`.
+ * The cockpit interior: dash, plain closed hooded binnacle, pillars, roof, mirror, seats and
+ * steering wheel turning with the steering. Speed and engine readouts live on the classic HUD
+ * cluster in every view, including the cockpit.
  *
- * Body space as in models.js: +Z forward, +X is the car's LEFT, y up. Gauge layouts are in
- * the plane of their pod: u to the driver's right, v up.
+ * Body space as in models.js: +Z forward, +X is the car's LEFT, y up.
  */
 
 import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert, psxPhong } from '../render/psx.js';
-import { canvasTexture, makeCanvas } from '../render/textures.js';
-import { DASHES, dialAngle, gaugeScale, needleAngle } from './dash.js';
-import { makeScreen } from './screens.js';
-import { FACES, paintDial, readingOf } from './instruments.js';
-import { FONT } from '../render/fonts.js';
-
-export { DASHES, gaugeScale, needleAngle };
 
 /** Steering wheel turns per radian of front wheel angle. */
 export const STEER_RATIO = 4.5;
@@ -29,14 +20,25 @@ export const STEER_RATIO = 4.5;
 export const COCKPIT_VIEW = { road: 5, forward: 0.25, headroom: 0.09, pitch: 0.17 };
 
 /**
- * The instruments are small and set back, as in a real car: the cluster binnacle stands on the dash
- * top `ahead` meters past the dash lip, under the windshield, everything in it scaled by `scale`,
- * its hood a short dark tunnel `tunnel` (pod units) deep so the dials sit in a recess and read as
- * moving needles more than numbers. The other pods (a boost gauge on the dash, a center stack)
- * shrink by `others`. The wheel's rim rises to `wheelGap` radians under the binnacle as the camera
- * sees it, so the wheel frames the cluster from below.
+ * The binnacle stands on the dash top `ahead` meters past the dash lip, under the windshield,
+ * scaled by `scale`, its hood a short dark tunnel `tunnel` (pod units) deep. The wheel's rim
+ * rises to `wheelGap` radians under the binnacle as the camera sees it, so the wheel frames it
+ * from below.
  */
-export const BINNACLE = { ahead: 0.12, scale: 0.58, tunnel: 0.15, others: 0.8, wheelGap: 0.085 };
+export const BINNACLE = { ahead: 0.12, scale: 0.58, tunnel: 0.15, wheelGap: 0.085 };
+
+/**
+ * Per-car binnacle housing dimensions (width and height in pod units), matching each car's
+ * original binnacle so the hood height and steering wheel framing stay unchanged.
+ * @type {Record<string, { w: number, h: number }>}
+ */
+const BINNACLES = {
+  hayate: { w: 0.34, h: 0.16 },
+  rampart: { w: 0.32, h: 0.16 },
+  vespera: { w: 0.38, h: 0.17 },
+  tsurugi: { w: 0.38, h: 0.16 },
+  hikari: { w: 0.4, h: 0.15 },
+};
 
 /**
  * Where the cockpit camera sits for a car, in body space (y is the height above the ground):
@@ -49,46 +51,9 @@ export function cockpitCamera(eye, cowlY, cowlZ, roofY) {
   const D = COCKPIT_VIEW.road;
   const z = eye.z + COCKPIT_VIEW.forward;
   const run = Math.max(0.3, cowlZ - z);
-  // The sight line over the cowl hits the ground at y * run / (y - cowlY) meters; solve for D.
   const want = (D * cowlY) / Math.max(0.5, D - run);
   const y = Math.min(roofY - COCKPIT_VIEW.headroom, Math.max(eye.y, want));
   return { x: eye.x, y, z, pitch: COCKPIT_VIEW.pitch, hit: (y * run) / Math.max(0.01, y - cowlY) };
-}
-
-/** @typedef {import('./dash.js').GaugeSpot} GaugeSpot */
-
-/**
- * A gauge face as a texture (`paintDial`); the faces with numerals get the larger canvas.
- * @param {import('./dash.js').GaugeType} type @param {import('./specs.js').CarSpec} spec @param {keyof typeof FACES} face
- */
-function drawFace(type, spec, face = 'classic') {
-  const S = FACES[face].numerals ? 192 : 128;
-  const c = makeCanvas(S, S);
-  paintDial(/** @type {CanvasRenderingContext2D} */ (c.getContext('2d')), S / 2, S / 2, S / 2, type, spec, face, true);
-  return canvasTexture(c);
-}
-
-/** A small text texture, redrawn on change (the gear readout, the racing tach's speed). */
-function textTexture(w, h, font = FONT.display, align = 'center') {
-  const c = makeCanvas(w, h);
-  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-  const tex = canvasTexture(c);
-  let last = '';
-  return {
-    tex,
-    set(text, color = '#ffb020') {
-      if (text === last) return;
-      last = text;
-      g.fillStyle = '#050607';
-      g.fillRect(0, 0, w, h);
-      g.fillStyle = color;
-      g.textAlign = /** @type {CanvasTextAlign} */ (align);
-      g.textBaseline = 'middle';
-      g.font = `bold ${Math.floor(h * 0.8)}px ${font}`;
-      g.fillText(text, align === 'right' ? w - 2 : w / 2, h / 2 + 1);
-      tex.needsUpdate = true;
-    },
-  };
 }
 
 /**
@@ -106,12 +71,12 @@ function podFrame(center, eye, scale = 1) {
 }
 
 /**
- * The pod shell in pod space: a backing plate, sides buried back into the dash, and a hood
- * arched over the top that reaches `hood` toward the driver. With `tunnel` the sides and a sill
- * also come forward that far, so the dials sit at the back of a recess.
- * @param {number} w @param {number} h @param {number} hood @param {boolean} [tunnel]
+ * The hooded binnacle shell in pod space: a plain dark face closing the back, sides buried into
+ * the dash, an arched hood over the top reaching `hood` toward the driver, and tunnel walls and
+ * sill forward to the same depth.
+ * @param {number} w @param {number} h @param {number} hood
  */
-function podShell(w, h, hood, tunnel = false) {
+function podShell(w, h, hood) {
   const b = new MeshBuilder();
   const hw = w / 2 + 0.02;
   const hh = h / 2 + 0.02;
@@ -120,61 +85,29 @@ function podShell(w, h, hood, tunnel = false) {
   b.quad('pod', [-hw, -hh, back], [hw, -hh, back], [hw, -hh, 0], [-hw, -hh, 0]);
   b.quad('pod', [hw, -hh, back], [hw, hh, back], [hw, hh, 0], [hw, -hh, 0]);
   b.quad('pod', [-hw, hh, back], [-hw, -hh, back], [-hw, -hh, 0], [-hw, hh, 0]);
-  if (hood) {
-    const steps = 10;
-    const arch = [];
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const a = Math.PI * (1 - t);
-      arch.push([Math.cos(a) * (hw + 0.012), hh - 0.03 + Math.sin(a) * 0.06]);
-    }
-    const front = hood;
-    for (let i = 0; i < steps; i++) {
-      const [x0, y0] = arch[i];
-      const [x1, y1] = arch[i + 1];
-      b.quad('pod', [x0, y0, back], [x1, y1, back], [x1, y1, front], [x0, y0, front]);
-      b.quad('pod', [x0, y0 - 0.012, front], [x1, y1 - 0.012, front], [x1, y1, front], [x0, y0, front]);
-    }
-    if (tunnel) {
-      const sx = hw + 0.012;
-      const top = hh - 0.03;
-      for (const s of [1, -1]) {
-        b.quad('pod', [s * sx, -hh, 0], [s * sx, -hh, front], [s * sx, top, front], [s * sx, top, 0]);
-        b.quad('pod', [s * sx, -hh, front], [s * (sx + 0.012), -hh, front], [s * (sx + 0.012), top, front], [s * sx, top, front]);
-      }
-      b.quad('pod', [-sx, -hh, 0], [sx, -hh, 0], [sx, -hh, front], [-sx, -hh, front]);
-      b.quad('pod', [-sx, -hh - 0.012, front], [sx, -hh - 0.012, front], [sx, -hh, front], [-sx, -hh, front]);
-    }
+  const steps = 10;
+  const arch = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const a = Math.PI * (1 - t);
+    arch.push([Math.cos(a) * (hw + 0.012), hh - 0.03 + Math.sin(a) * 0.06]);
   }
+  const front = hood;
+  for (let i = 0; i < steps; i++) {
+    const [x0, y0] = arch[i];
+    const [x1, y1] = arch[i + 1];
+    b.quad('pod', [x0, y0, back], [x1, y1, back], [x1, y1, front], [x0, y0, front]);
+    b.quad('pod', [x0, y0 - 0.012, front], [x1, y1 - 0.012, front], [x1, y1, front], [x0, y0, front]);
+  }
+  const sx = hw + 0.012;
+  const top = hh - 0.03;
+  for (const s of [1, -1]) {
+    b.quad('pod', [s * sx, -hh, 0], [s * sx, -hh, front], [s * sx, top, front], [s * sx, top, 0]);
+    b.quad('pod', [s * sx, -hh, front], [s * (sx + 0.012), -hh, front], [s * (sx + 0.012), top, front], [s * sx, top, front]);
+  }
+  b.quad('pod', [-sx, -hh, 0], [sx, -hh, 0], [sx, -hh, front], [-sx, -hh, front]);
+  b.quad('pod', [-sx, -hh - 0.012, front], [sx, -hh - 0.012, front], [sx, -hh, front], [-sx, -hh, front]);
   return b;
-}
-
-/**
- * One gauge in pod space: depth can, chrome bezel, face, needle (in its own group so it can
- * turn) and a hub cap.
- */
-function makeGauge(spot, spec, mats) {
-  const grp = new THREE.Group();
-  grp.position.set(spot.u, spot.v, 0.004);
-  const can = new THREE.Mesh(new THREE.CylinderGeometry(spot.r * 1.04, spot.r * 1.04, 0.035, 20, 1, true), mats.can);
-  can.rotation.x = Math.PI / 2;
-  can.position.z = -0.012;
-  const bezel = new THREE.Mesh(new THREE.TorusGeometry(spot.r * 1.04, Math.max(0.003, spot.r * 0.07), 4, 24), mats.bezel);
-  bezel.position.z = 0.004;
-  const faceMat = psxBasic({ map: drawFace(spot.type, spec, spot.face), color: 0xd8d8d8 });
-  const face = new THREE.Mesh(new THREE.CircleGeometry(spot.r, 24), faceMat);
-  const pivot = new THREE.Group();
-  pivot.position.z = 0.006;
-  const len = spot.r * 0.86;
-  const w = Math.max(0.0022, spot.r * 0.06);
-  const ng = new THREE.BufferGeometry();
-  ng.setAttribute('position', new THREE.Float32BufferAttribute([-w, -spot.r * 0.18, 0, w, -spot.r * 0.18, 0, w * 0.35, len, 0, -w, -spot.r * 0.18, 0, w * 0.35, len, 0, -w * 0.35, len, 0], 3));
-  const needle = new THREE.Mesh(ng, spot.face && spot.face !== 'classic' ? mats.needleRed : mats.needle);
-  pivot.add(needle);
-  const cap = new THREE.Mesh(new THREE.CircleGeometry(spot.r * 0.13, 10), mats.can);
-  cap.position.z = 0.009;
-  grp.add(can, bezel, face, pivot, cap);
-  return { grp, pivot, scale: gaugeScale(spot.type, spec), type: spot.type, face: spot.face, faceMat, value: gaugeScale(spot.type, spec).min };
 }
 
 /**
@@ -210,16 +143,13 @@ export function buildCockpit(model) {
     else b.quad(key, a, e, d, c);
   };
 
-  // Dash top from the windshield back to the lip, rounded over the lip, then the face.
   q('dash', [-halfIn, beltY, dashBack], [halfIn, beltY, dashBack], [halfIn, cowlY, cowlZ + 0.02], [-halfIn, cowlY, cowlZ + 0.02]);
   q('dash', [-halfIn, beltY - 0.03, dashBack - 0.04], [halfIn, beltY - 0.03, dashBack - 0.04], [halfIn, beltY, dashBack], [-halfIn, beltY, dashBack]);
   q('dash', [-halfIn, beltY - 0.4, dashBack - 0.02], [halfIn, beltY - 0.4, dashBack - 0.02], [halfIn, beltY - 0.03, dashBack - 0.04], [-halfIn, beltY - 0.03, dashBack - 0.04]);
   q('floor', [halfIn, floorY, cowlZ + 0.02], [-halfIn, floorY, cowlZ + 0.02], [-halfIn, cowlY, cowlZ + 0.02], [halfIn, cowlY, cowlZ + 0.02]);
   q('floor', [-halfIn, floorY, cowlZ + 0.02], [halfIn, floorY, cowlZ + 0.02], [halfIn, floorY, eye.z - 0.95], [-halfIn, floorY, eye.z - 0.95]);
-  // Center console and the trim strip across the dash face.
   b.box('dash', 0, beltY - 0.33, dashBack - 0.3, 0.26, 0.2, 0.64);
   b.box('trim', 0, beltY - 0.06, dashBack - 0.045, halfIn * 2 - 0.1, 0.012, 0.01);
-  // Vents either side of the cluster and in the middle.
   for (const x of [-dx * 1.75, dx * 0.12]) b.box('vent', x, beltY - 0.12, dashBack - 0.045, 0.12, 0.05, 0.012);
 
   const w3c = sc[8];
@@ -252,137 +182,35 @@ export function buildCockpit(model) {
     mirror: psxBasic({ color: 0x101622, ...dbl }),
     seat: psxLambert({ color: 0x24201e, ...dbl, ...o }),
     pod: psxLambert({ color: 0x18191d, ...dbl, ...o }),
-    can: psxBasic({ color: 0x050506, ...dbl }),
-    bezel: psxPhong({ color: 0x9a9ea6, specular: 0xffffff, shininess: 80, ...o }),
-    needle: psxBasic({ color: 0xff5a1e, ...dbl }),
-    needleRed: psxBasic({ color: 0xd01010, ...dbl }),
     rim: psxPhong({ color: 0x4a4a52, specular: 0x666666, shininess: 30, ...o }),
     marker: psxBasic({ color: 0xf2c51c }),
-    lampOff: psxBasic({ color: 0x1a0c08 }),
   };
   const shell = b.mesh(mats);
 
   const group = new THREE.Group();
   group.name = 'cockpit';
   group.add(shell);
-  /** @type {ReturnType<typeof makeGauge>[]} */
-  const gauges = [];
-  /** @type {THREE.Object3D[]} */
-  const pods = [];
-  const geos = [];
-  const extras = [];
-  let shiftLamp = null;
-  let gear = null;
-  /** The live speed in a racing tach's LCD window. */
-  let speedLcd = null;
-  let gearColor = '#ffb020';
-  let warn = null;
-  /** @type {ReturnType<typeof makeScreen> | null} */
-  let screen = null;
-  /** The cluster binnacle's center and half height, for the wheel. */
-  let binnacle = null;
-  /** The nitrous strip at the binnacle's right edge: its fill grows up from the bottom. */
-  let n2oFill = null;
-  for (const pod of DASHES[spec.id] || DASHES.hayate) {
-    let center;
-    let hood = 0;
-    let scale = BINNACLE.others;
-    if (pod.pod === 'cluster') {
-      // A small binnacle standing on the dash top under the windshield, its gauges in a recess.
-      scale = BINNACLE.scale;
-      const z = dashBack + BINNACLE.ahead;
-      const t = (z - dashBack) / Math.max(0.05, cowlZ + 0.02 - dashBack);
-      const top = beltY + (cowlY - beltY) * Math.min(1, t);
-      center = new THREE.Vector3(dx, top + ((pod.h + 0.04) / 2) * scale, z);
-      hood = BINNACLE.tunnel;
-      binnacle = { center, half: ((pod.h + 0.04) / 2) * scale };
-    } else if (pod.pod === 'top') {
-      center = new THREE.Vector3(dx * 0.35, beltY + 0.05, dashBack + 0.08);
-      hood = 0.03;
-    } else {
-      center = new THREE.Vector3(0, beltY - 0.13, dashBack - 0.07);
-    }
-    const frame = podFrame(center, eye, scale);
-    const pb = podShell(pod.w, pod.h, hood, pod.pod === 'cluster');
-    const pm = pb.mesh({ pod: mats.pod });
-    geos.push(pm.geometry);
-    frame.add(pm);
-    if (pod.pod === 'cluster') {
-      const len = pod.h * 0.7;
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(0.009, len + 0.004), psxBasic({ color: 0x06080c }));
-      back.position.set(pod.w / 2 - 0.008, 0, 0.005);
-      const fillGeo = new THREE.PlaneGeometry(0.006, len).translate(0, len / 2, 0);
-      n2oFill = new THREE.Mesh(fillGeo, psxBasic({ color: 0x2a7cff }));
-      n2oFill.position.set(pod.w / 2 - 0.008, -len / 2, 0.006);
-      frame.add(back, n2oFill);
-      extras.push(back.material, back.geometry, n2oFill.material, fillGeo);
-    }
-    if (pod.screen) {
-      // One display instead of dials: it draws the gear, the shift light and the warnings itself.
-      screen = makeScreen(pod.screen, spec, pod.w / pod.h);
-      const sm = psxBasic({ map: screen.tex });
-      const sq = new THREE.Mesh(new THREE.PlaneGeometry(pod.w, pod.h), sm);
-      sq.position.z = 0.004;
-      frame.add(sq);
-      extras.push(sm, screen.tex, sq.geometry);
-      frame.updateMatrixWorld(true);
-      group.add(frame);
-      pods.push(frame);
-      continue;
-    }
-    for (const spot of pod.gauges) {
-      const gg = makeGauge(spot, spec, mats);
-      frame.add(gg.grp);
-      gauges.push(gg);
-      geos.push(...gg.grp.children.map((c) => /** @type {THREE.Mesh} */ (c).geometry).filter(Boolean));
-      extras.push(gg.faceMat, /** @type {THREE.Material} */ (gg.faceMat).map);
-    }
-    if (pod.pod === 'cluster') {
-      const tach = pod.gauges.find((x) => x.type === 'tach') || pod.gauges[0];
-      gear = textTexture(32, 32);
-      const gm = psxBasic({ map: gear.tex });
-      const gq = new THREE.Mesh(new THREE.PlaneGeometry(tach.r * 0.42, tach.r * 0.42), gm);
-      gq.position.set(tach.u, tach.v - tach.r * 0.5, 0.011);
-      frame.add(gq);
-      extras.push(gm, gear.tex, gq.geometry);
-      if (tach.face === 'tuner') {
-        // The racing tach: the gear small and white under the hub, the speed in its LCD window.
-        gearColor = '#f4f8ff';
-        gq.scale.setScalar(0.62);
-        gq.position.set(tach.u - tach.r * 0.05, tach.v - tach.r * 0.3, 0.011);
-        speedLcd = textTexture(64, 32, FONT.seg7, 'right');
-        const sm = psxBasic({ map: speedLcd.tex });
-        const sq = new THREE.Mesh(new THREE.PlaneGeometry(tach.r * 0.62, tach.r * 0.31), sm);
-        sq.position.set(tach.u + tach.r * 0.45, tach.v - tach.r * 0.43, 0.011);
-        frame.add(sq);
-        extras.push(sm, speedLcd.tex, sq.geometry);
-      }
-      if (pod.shift) {
-        shiftLamp = new THREE.Mesh(new THREE.PlaneGeometry(tach.r * 0.9, 0.008), psxBasic({ color: 0x1a0c08 }));
-        shiftLamp.position.set(tach.u, tach.v + tach.r + 0.016, 0.004);
-        frame.add(shiftLamp);
-        extras.push(shiftLamp.material, shiftLamp.geometry);
-      }
-      warn = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.012), psxBasic({ color: 0x1a0c08 }));
-      warn.position.set(tach.u - tach.r * 0.55, tach.v - tach.r * 1.1, 0.004);
-      frame.add(warn);
-      extras.push(warn.material, warn.geometry);
-    }
-    frame.updateMatrixWorld(true);
-    group.add(frame);
-    pods.push(frame);
-  }
 
-  // Steering wheel: a rim with three spokes and a hub.
+  const pod = BINNACLES[spec.id] || BINNACLES.hayate;
+  const scale = BINNACLE.scale;
+  const z = dashBack + BINNACLE.ahead;
+  const t = (z - dashBack) / Math.max(0.05, cowlZ + 0.02 - dashBack);
+  const top = beltY + (cowlY - beltY) * Math.min(1, t);
+  const half = ((pod.h + 0.04) / 2) * scale;
+  const center = new THREE.Vector3(dx, top + half, z);
+  const binnacle = { center, half };
+  const frame = podFrame(center, eye, scale);
+  const podMesh = podShell(pod.w, pod.h, BINNACLE.tunnel).mesh({ pod: mats.pod });
+  frame.add(podMesh);
+  frame.updateMatrixWorld(true);
+  group.add(frame);
+
   const wheel = new THREE.Group();
-  // Its rim's top sits just under the binnacle as the camera sees it, so the wheel frames the
-  // cluster from below. The tilt brings the rim's top 0.18 sin 0.4 toward the driver and 0.18 cos 0.4
-  // above the hub.
+  // The rim's top sits just under the binnacle as the camera sees it; tilted -0.4 rad, the rim's
+  // top lies 0.18 sin 0.4 toward the driver and 0.18 cos 0.4 above the hub.
   const tilt = -0.4;
   const topZ = cam.z + 0.2;
-  const under = binnacle
-    ? Math.atan2(cam.y - (binnacle.center.y - binnacle.half), binnacle.center.z - cam.z) + BINNACLE.wheelGap
-    : 0.6;
+  const under = Math.atan2(cam.y - (binnacle.center.y - binnacle.half), binnacle.center.z - cam.z) + BINNACLE.wheelGap;
   const topY = cam.y - (topZ - cam.z) * Math.tan(under);
   wheel.position.set(dx, topY - 0.18 * Math.cos(tilt), topZ - 0.18 * Math.sin(tilt));
   wheel.rotation.x = tilt;
@@ -394,7 +222,6 @@ export function buildCockpit(model) {
   wb.box('s', -0.1, -0.01, 0, 0.16, 0.035, 0.02);
   wb.box('s', 0.1, -0.01, 0, 0.16, 0.035, 0.02);
   wb.box('s', 0, -0.01, -0.012, 0.1, 0.075, 0.035);
-  // The racing marker at twelve o'clock, so the wheel reads against the dark dash and shows its turn.
   wb.box('m', 0, 0.178, 0.006, 0.01, 0.022, 0.04);
   const spokes = wb.mesh({ s: mats.trim, m: mats.marker });
   spin.add(rim, spokes);
@@ -408,45 +235,8 @@ export function buildCockpit(model) {
     eye,
     /** The camera's place and pitch in body space (`cockpitCamera`). */
     camera: cam,
-    gauges,
-    /**
-     * Moves the needles and lamps from the gauge readings. Needles chase their target a
-     * little, like the real thing.
-     * @param {ReturnType<typeof import('./gauges.js').createGauges>} g @param {number} dt @param {number} time
-     */
-    update(g, dt, time) {
-      const oil = g.engineOn ? 1.2 + 4.6 * Math.min(1, g.rpm / spec.engine.redline) : 0;
-      for (const gg of gauges) {
-        const target =
-          gg.type === 'tach' ? g.rpm
-            : gg.type === 'speed' ? g.kmh
-              : gg.type === 'fuel' ? g.fuel / spec.fuel.tank
-                : gg.type === 'temp' ? g.temp
-                  : gg.type === 'boost' ? (g.engineOn ? g.boost ?? g.intake ?? 0 : 0)
-                    : gg.type === 'oil' ? oil
-                      : g.engineOn ? 13.9 + 0.3 * Math.sin(time * 0.7) : 12.2;
-        const rate = gg.type === 'tach' || gg.type === 'boost' ? 30 : 10;
-        gg.value += (target - gg.value) * Math.min(1, rate * dt);
-        gg.pivot.rotation.z = -dialAngle(gg.scale, gg.value, gg.face);
-      }
-      if (screen) {
-        screen.draw(readingOf(g, spec, time));
-      }
-      if (gear) gear.set(g.gear, g.blown ? '#ff3020' : gearColor);
-      if (n2oFill) {
-        n2oFill.visible = g.n2o > 0.001;
-        n2oFill.scale.y = Math.max(0.001, g.n2o);
-        /** @type {THREE.MeshBasicMaterial} */ (n2oFill.material).color.set(g.n2oOn ? 0x8fd8ff : 0x2a7cff);
-      }
-      if (speedLcd) speedLcd.set(String(Math.round(g.kmh)), '#f4f8ff');
-      if (shiftLamp) /** @type {THREE.MeshBasicMaterial} */ (shiftLamp.material).color.set(g.limiter && Math.floor(time * 12) % 2 ? 0x101010 : g.shift || g.limiter ? 0xff2a10 : 0x1a0c08);
-      if (warn) {
-        const on = g.blown ? Math.floor(time * 3) % 2 === 0 : g.damage > 0.3 || g.temp > 115 || !g.engineOn;
-        /** @type {THREE.MeshBasicMaterial} */ (warn.material).color.set(on ? 0xffa010 : 0x1a0c08);
-      }
-    },
     dispose() {
-      for (const x of [shell.geometry, rim.geometry, spokes.geometry, ...geos, ...Object.values(mats), ...extras]) x?.dispose();
+      for (const x of [shell.geometry, rim.geometry, spokes.geometry, podMesh.geometry, ...Object.values(mats)]) x?.dispose();
     },
   };
 }

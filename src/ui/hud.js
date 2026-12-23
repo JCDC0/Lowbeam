@@ -98,7 +98,7 @@ export class Hud {
   /**
    * @param {string} text empty to hide
    * @param {boolean} [cockpit] true while the camera is in the cockpit, where the prompt
-   *   moves up out of the way of the modeled gauges
+   *   moves up out of the way of the dash and steering wheel
    */
   prompt(text, cockpit) {
     this.text(this.promptEl, 'prompt', text);
