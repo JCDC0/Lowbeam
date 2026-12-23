@@ -1,15 +1,20 @@
 /**
- * Where the trees go. Nine species grouped into habitats (valley floor, lake edge,
- * slopes, high ridge), stands that follow a noise field so a hillside reads as one kind
- * of forest, dense groves on the valley floor, and black pines along the shore. The sea
- * round the island is the edge of the map (driving into it resets the car), so there is no
- * forest wall any more. Pure: no three.js.
+ * Where the trees go. All open ground is wood: a dense belt along every road, thinner behind it, thinnest where only
+ * the far hills show. What grows is told by the place: black pine along the shore, birch round the lake, bamboo
+ * by the hamlets, cedar plantations in rows on the hillsides with patches of autumn wood between them, and mixed autumn wood on
+ * the plains. Shrubs, ferns and saplings close the wood's edge. Pure: no three.js.
  */
 
-import { CITY, LAKES, WATER_LEVEL, WORLD_HALF, SEED } from './layout.js';
+import * as layout from './layout.js';
+import { VISTAS as KUROSHIO_VISTAS } from './kuroshio/design.mjs';
 import { inland } from './island.js';
-import { insideLoop, cityAmount, zoneAt } from './zones.js';
+import { HAMLETS } from './fields.js';
+import { zoneAt } from './zones.js';
+import { STAKEOUTS } from './stakeouts.js';
+import { padDistance } from './ground.js';
 import { makeRng, fbm, valueNoise } from '../core/rng.js';
+
+const { LAKES, WATER_LEVEL, WORLD_HALF, SEED } = layout;
 
 /** @typedef {{ x: number, y: number, z: number, s: number, kind: number, tint: number, hue: number }} Tree */
 /** @typedef {import('./ground.js').Ground} Ground */
@@ -17,24 +22,51 @@ import { makeRng, fbm, valueNoise } from '../core/rng.js';
 /** Species, in the order the mesh builder indexes them. */
 export const TREE = { spruce: 0, broadleaf: 1, sugi: 2, birch: 3, maple: 4, pine: 5, bamboo: 6, shrub: 7, snag: 8 };
 export const TREE_COUNT = 9;
+/** Height in meters of a tree of size 1 by species, then the street zelkova and ginkgo. */
+export const TREE_TALL = [17, 12.5, 20, 13, 12, 11.5, 11.5, 2, 13, 12, 12.6];
 /** Trunk collider radius in meters per species. 0 means the car drives through (shrubs). */
-export const TREE_RADIUS = [0.45, 0.5, 0.5, 0.3, 0.5, 0.5, 0.75, 0, 0.25];
+export const TREE_RADIUS = [0.35, 0.4, 0.42, 0.25, 0.35, 0.4, 0.9, 0, 0.35];
+/** Half the crown's width in meters at size 1, by species. */
+export const TREE_REACH = [4.2, 5.2, 3.6, 3.2, 5.2, 5.2, 3.8, 1.9, 3];
+
+/** Size range per species. */
+const SIZE = [[0.82, 1.17], [0.82, 1.2], [0.8, 1.2], [0.86, 1.15], [0.84, 1.2], [0.8, 1.2], [0.85, 1.15], [0.75, 1.35], [0.7, 1.05]];
+/** One tree in eight is young, this much of its full size. */
+const YOUNG = [0.35, 0.6];
+
+/** Weights per species: spruce, broadleaf, sugi, birch, maple, pine, bamboo, shrub, snag. */
+const HABITAT = {
+  plain: [0.05, 0.36, 0.08, 0.12, 0.24, 0.05, 0.03, 0.06, 0.01],
+  patch: [0.1, 0.42, 0.04, 0.12, 0.26, 0.03, 0, 0.03, 0],
+  cedars: [0.02, 0.03, 0.92, 0, 0, 0, 0, 0, 0.03],
+  high: [0.52, 0.04, 0.1, 0.16, 0.02, 0.06, 0, 0.02, 0.08],
+  shore: [0, 0.1, 0, 0.02, 0.02, 0.72, 0.02, 0.12, 0],
+  lake: [0.04, 0.12, 0, 0.54, 0.14, 0, 0.04, 0.12, 0],
+  hamlet: [0, 0.1, 0.04, 0, 0.1, 0, 0.72, 0.04, 0],
+};
+/** The kinds of a sapling at the wood's edge. */
+const SAPLINGS = [TREE.broadleaf, TREE.maple, TREE.birch, TREE.sugi];
 
 /** Within this many meters of the shore the trees are coastal: mostly black pine. */
-const SHORE = 150;
+const SHORE = 130;
+/** Edge of the dense belt and of the thinner wood behind it, meters from the nearest road's edge. */
+const BELT = 40;
+const BEHIND = 300;
+/** Meters between trees in the belt, behind it, and beyond. */
+const STEP = [5.3, 9, 14];
+/** Meters from a road's edge to the nearest trunk: a fence stands at 3 m (5 m by a gravel track) and the trees 2.5 m behind it. */
+const OFF_ROAD = 5.5;
+const OFF_TRACK = 7.5;
+/** Past this many meters from every road, yard and lot nothing drives on a map with fences, so a trunk needs no collider. */
+const SOLID = 12;
+/** The sea stays open from a vista this far; only trees under the eye stand in it. */
+const VISTA_CLEAR = 400;
 
-/** Habitat weights per species: spruce, broadleaf, sugi, birch, maple, pine, bamboo, shrub, snag. */
-const HABITAT = {
-  valley: [0.06, 0.3, 0.08, 0.16, 0.14, 0.1, 0.02, 0.13, 0.01],
-  wet: [0.0, 0.2, 0.0, 0.2, 0.05, 0.05, 0.25, 0.25, 0.0],
-  slope: [0.32, 0.06, 0.3, 0.06, 0.06, 0.1, 0.0, 0.06, 0.04],
-  high: [0.45, 0.0, 0.25, 0.0, 0.0, 0.15, 0.0, 0.07, 0.08],
-  shore: [0.04, 0.06, 0.02, 0.04, 0.0, 0.66, 0.02, 0.16, 0.0],
-  forest: [0.2, 0.2, 0.22, 0.08, 0.1, 0.1, 0.03, 0.06, 0.01],
-};
-
-/** Scale range per species. */
-const SIZE = [[0.8, 1.4], [0.8, 1.35], [0.9, 1.5], [0.8, 1.2], [0.8, 1.25], [0.85, 1.3], [0.85, 1.25], [0.7, 1.4], [0.8, 1.3]];
+/** Only Kuroshio has hamlets, vistas and fences; the old island, kept for the tests, has none and is open to cars everywhere. */
+const FENCED = HAMLETS.length > 0;
+const VISTAS = FENCED ? KUROSHIO_VISTAS : [];
+/** Where a police car waits beside the road, on the old island only. */
+const WAITING = FENCED ? [] : STAKEOUTS;
 
 /** @param {number[]} w @param {number} u in [0, 1) */
 function pickWeighted(w, u) {
@@ -48,51 +80,76 @@ function pickWeighted(w, u) {
   return w.length - 1;
 }
 
-/** @param {number} x @param {number} z @param {number} h */
-function habitat(x, z, h) {
-  for (const lake of LAKES) if (Math.hypot(x - lake.x, z - lake.z) < lake.r + 90) return HABITAT.wet;
-  if (insideLoop(x, z)) return HABITAT.valley;
-  const zone = zoneAt(x, z);
-  if (zone && zone.kind === 'forest') return HABITAT.forest;
-  return h > 110 ? HABITAT.high : HABITAT.slope;
+/** @param {number} x @param {number} z @param {number} h @param {number} slope */
+function habitat(x, z, h, slope) {
+  for (const lake of LAKES) if (Math.hypot(x - lake.x, z - lake.z) < lake.r + 110) return HABITAT.lake;
+  for (const v of HAMLETS) if (Math.hypot(x - v.at[0], z - v.at[1]) < v.r + 80 && valueNoise(x * 0.02, z * 0.02, 21) > 0.52) return HABITAT.hamlet;
+  if (inland(x, z) < SHORE) return HABITAT.shore;
+  if (h > 230) return HABITAT.high;
+  const cedarForest = zoneAt(x, z)?.id === 'forest';
+  if (!cedarForest && slope < 0.13 && h < 45) return HABITAT.plain;
+  return valueNoise(x * 0.0065, z * 0.0065, 63) < (cedarForest ? 0.78 : 0.6) ? HABITAT.cedars : HABITAT.patch;
 }
 
+/** Cells of the road distance grid, meters. */
+const DCELL = 8;
+
 /**
- * One species for this spot: usually the local stand's species, sometimes any in the habitat.
- * @param {ReturnType<typeof makeRng>} rng @param {number[]} weights @param {number} x @param {number} z
+ * Meters from every cell of a coarse grid to the edge of the nearest road, right to about 5 m: which belt a spot is in,
+ * without asking the roads at half a million spots.
+ * @param {Ground} ground
+ * @returns {(x: number, z: number) => number}
  */
-function pickSpecies(rng, weights, x, z) {
-  const stand = valueNoise(x * 0.014, z * 0.014, 63);
-  const dominant = pickWeighted(weights, Math.min(0.9999, stand));
-  return rng.chance(0.62) ? dominant : pickWeighted(weights, rng.next());
+function roadDistance(ground) {
+  const n = Math.ceil((WORLD_HALF * 2) / DCELL) + 1;
+  const d = new Float32Array(n * n).fill(1e6);
+  const put = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ v) => {
+    const i = Math.round((x + WORLD_HALF) / DCELL);
+    const j = Math.round((z + WORLD_HALF) / DCELL);
+    if (i >= 0 && j >= 0 && i < n && j < n && v < d[j * n + i]) d[j * n + i] = v;
+  };
+  for (const r of ground.roads.roads) for (let k = 0; k < r.path.n; k += 2) put(r.path.x[k], r.path.z[k], -r.hw - r.walk);
+  for (const p of ground.flats) {
+    for (let a = -p.hw; a <= p.hw; a += DCELL) for (let b = -p.hd; b <= p.hd; b += DCELL) put(p.cx + p.ux * a + p.vx * b, p.cz + p.uz * a + p.vz * b, 0);
+  }
+  const side = DCELL;
+  const diag = DCELL * Math.SQRT2;
+  for (const dir of [1, -1]) {
+    for (let jj = 0; jj < n; jj++) {
+      const j = dir > 0 ? jj : n - 1 - jj;
+      for (let ii = 0; ii < n; ii++) {
+        const i = dir > 0 ? ii : n - 1 - ii;
+        const k = j * n + i;
+        const back = i - dir >= 0 && i - dir < n;
+        const ahead = i + dir >= 0 && i + dir < n;
+        let v = d[k];
+        if (back) v = Math.min(v, d[k - dir] + side);
+        if (j - dir >= 0 && j - dir < n) {
+          v = Math.min(v, d[k - dir * n] + side);
+          if (back) v = Math.min(v, d[k - dir * n - dir] + diag);
+          if (ahead) v = Math.min(v, d[k - dir * n + dir] + diag);
+        }
+        d[k] = v;
+      }
+    }
+  }
+  return (x, z) => d[Math.round((z + WORLD_HALF) / DCELL) * n + Math.round((x + WORLD_HALF) / DCELL)];
 }
 
 /**
- * @param {ReturnType<typeof makeRng>} rng @param {number} kind @param {number} x @param {number} y
- * @param {number} z @param {number} [grow] size multiplier
- * @returns {Tree}
- */
-function makeTree(rng, kind, x, y, z, grow = 1) {
-  const [lo, hi] = SIZE[kind];
-  return { x, y, z, s: rng.range(lo, hi) * grow, kind, tint: rng.range(0.75, 1.15), hue: rng.next() };
-}
-
-/**
- * Everything planted on the island, in two passes: the open forest and the groves. Colliders
- * are appended to `circles`.
+ * Everything planted in the open country. Colliders are appended to `circles`.
  * @param {Ground} ground
  * @param {{ x: number, z: number, w: number, d: number }[]} buildings
  * @param {{ x: number, z: number, r: number }[]} circles
- * @param {(ground: Ground, x: number, z: number, margin: number) => boolean} clear
+ * @param {(ground: Ground, x: number, z: number, margin: number) => boolean} clear true off every field, landmark, road skirt and pad by `margin`
  */
 export function placeForest(ground, buildings, circles, clear) {
   /** @type {Tree[]} */
   const out = [];
-  const add = (t, collide = true, radius = TREE_RADIUS[t.kind]) => {
-    out.push(t);
-    if (collide && radius > 0) circles.push({ x: t.x, z: t.z, r: radius * Math.min(1.25, t.s) });
-  };
-  // Buildings in a coarse grid, so a tree only looks at the few that are near it.
+  const hf = ground.hf;
+  const dist = roadDistance(ground);
+  const rng = makeRng(SEED ^ 0x7ee5);
+
   const BCELL = 64;
   /** @type {Map<number, typeof buildings>} */
   const bgrid = new Map();
@@ -102,88 +159,93 @@ export function placeForest(ground, buildings, circles, clear) {
     if (list) list.push(b);
     else bgrid.set(key, [b]);
   }
-  const nearBuilding = (x, z) => {
+  const nearBuilding = (/** @type {number} */ x, /** @type {number} */ z) => {
     const cx = Math.floor(x / BCELL);
     const cz = Math.floor(z / BCELL);
     for (let j = cz - 1; j <= cz + 1; j++) {
       for (let i = cx - 1; i <= cx + 1; i++) {
         const list = bgrid.get(i * 100003 + j);
-        if (list) for (const b of list) if (Math.hypot(b.x - x, b.z - z) < Math.max(b.w, b.d)) return true;
+        if (list) for (const b of list) if (Math.hypot(b.x - x, b.z - z) < Math.max(b.w, b.d) * 0.6 + 4.5) return true;
       }
     }
     return false;
   };
-  const inTown = (x, z, m) => x > CITY.x0 - m && x < CITY.x1 + m && z > CITY.z0 - m && z < CITY.z1 + m;
+  const views = VISTAS.map((v) => {
+    const road = /** @type {import('./roads.js').Road} */ (ground.roads.byId.get(v.road) ?? ground.roads.byId.get(`${v.road}-f`));
+    const eye = road.heightAt(road.path.nearest(v.at[0], v.at[1]).s) + 1.2;
+    return { x: v.at[0], z: v.at[1], fx: Math.sin(v.yaw), fz: Math.cos(v.yaw), cos: Math.cos(v.half), reach: Math.min(v.reach, VISTA_CLEAR), eye };
+  });
+  /** True when a tree with its top at `top` would stand in the view of a vista. */
+  const blocksView = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ top) => views.some((v) => {
+    const dx = x - v.x;
+    const dz = z - v.z;
+    const r = Math.hypot(dx, dz);
+    return r < v.reach && top > v.eye && dx * v.fx + dz * v.fz > v.cos * r;
+  });
+  const paved = (/** @type {number} */ x, /** @type {number} */ z) => ground.terrainSurface(x, z) === 'concrete' || !!(/** @type {any} */ (ground).pavedAt?.(x, z));
+  const hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
 
-  const rng = makeRng(SEED ^ 0x7ee5);
-  const step = 9;
+  /** The height of the ground at a spot where something may grow, or null. */
+  const open = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ d, /** @type {number} */ offRoad) => {
+    if (d < offRoad - 7 || inland(x, z) < 14) return null;
+    const h = hf.at(x, z);
+    const surface = ground.terrainSurface(x, z);
+    if (h < WATER_LEVEL + 0.8 || surface === 'sand' || surface === 'dirt') return null;
+    if (surface === 'rock' && rng.chance(0.7)) return null;
+    if (paved(x, z) || (d < 60 && (paved(x + 4, z) || paved(x - 4, z) || paved(x, z + 4) || paved(x, z - 4)))) return null;
+    // The skirt past a road's edge is counted in by `clear`.
+    if (!clear(ground, x, z, offRoad - 1.2)) return null;
+    // `clear` knows a road's own width, `query` also where it widens for a toll plaza.
+    if (d < 24 && ground.roads.query(x, z, hit, OFF_TRACK) && hit.edge < offRoad + (hit.road.surface === 'gravel' ? OFF_TRACK - OFF_ROAD : 0)) return null;
+    if (WAITING.some((s) => Math.hypot(s.x - x, s.z - z) < 7)) return null;
+    return nearBuilding(x, z) ? null : h;
+  };
+  const plant = (/** @type {number} */ kind, /** @type {number} */ x, /** @type {number} */ h, /** @type {number} */ z, /** @type {number} */ d, grow = 1) => {
+    const [lo, hi] = SIZE[kind];
+    const s = rng.range(lo, hi) * grow;
+    if (blocksView(x, z, h + TREE_TALL[kind] * s)) return;
+    out.push({ x, y: h - 0.2, z, s, kind, tint: rng.range(0.8, 1.15), hue: rng.next() });
+    if (TREE_RADIUS[kind] && (!FENCED || (d < SOLID + 14 && nearDriven(x, z)))) circles.push({ x, z, r: TREE_RADIUS[kind] * s });
+  };
+  const nearDriven = (/** @type {number} */ x, /** @type {number} */ z) =>
+    ground.roads.query(x, z, hit, SOLID, -Infinity, Infinity) || ground.flats.some((p) => padDistance(p, x, z) < SOLID);
+
   const lim = WORLD_HALF - 15;
-  for (let gz = -lim; gz < lim; gz += step) {
-    for (let gx = -lim; gx < lim; gx += step) {
-      const x = gx + rng.range(-3.5, 3.5);
-      const z = gz + rng.range(-3.5, 3.5);
-      const dens = 0.5 + 0.5 * fbm(x * 0.006, z * 0.006, 77, 3);
-      // Inside the loop it is farmland and suburbs with a tree here and there; outside it is forest.
-      const want = Math.min(1, dens * (insideLoop(x, z) ? 0.22 : 1.25));
-      if (rng.next() > want) continue;
-      if (inTown(x, z, 15) || cityAmount(x, z) > 0.01) continue;
-      const g = ground.at(x, z);
-      if (g.road || g.pad || g.h < WATER_LEVEL + 0.8 || g.surface === 'concrete') continue;
-      if (!clear(ground, x, z, 3.5) || nearBuilding(x, z)) continue;
-      let kind = inland(x, z) < SHORE ? pickWeighted(HABITAT.shore, rng.next()) : pickSpecies(rng, habitat(x, z, g.h), x, z);
-      if (g.surface === 'rock') {
-        if (rng.chance(0.55)) continue;
-        if (rng.chance(0.3)) kind = TREE.snag;
+  STEP.forEach((step, belt) => {
+    for (let gz = -lim; gz < lim; gz += step) {
+      for (let gx = -lim; gx < lim; gx += step) {
+        const d = dist(gx, gz);
+        if (belt !== (d < BELT ? 0 : d < BEHIND ? 1 : 2) || inland(gx, gz) < 5) continue;
+        const e = 6;
+        const slope = Math.hypot(hf.at(gx + e, gz) - hf.at(gx - e, gz), hf.at(gx, gz + e) - hf.at(gx, gz - e)) / (2 * e);
+        const weights = habitat(gx, gz, hf.at(gx, gz), slope);
+        const jitter = weights === HABITAT.cedars ? 0.09 : 0.36;
+        const x = gx + rng.range(-jitter, jitter) * step;
+        const z = gz + rng.range(-jitter, jitter) * step;
+        // Single clearings, and a wood that is nowhere quite even.
+        if (fbm(x * 0.009, z * 0.009, 77, 2) > 0.68 || rng.chance(0.07)) continue;
+        const h = open(x, z, d, OFF_ROAD);
+        if (h === null) continue;
+        const stand = pickWeighted(weights, Math.min(0.9999, valueNoise(x * 0.03, z * 0.03, 64)));
+        let kind = rng.chance(0.45) ? stand : pickWeighted(weights, rng.next());
+        if (kind === TREE.shrub && belt) kind = TREE.broadleaf;
+        plant(kind, x, h, z, d, kind !== TREE.shrub && rng.chance(0.125) ? rng.range(YOUNG[0], YOUNG[1]) : 1);
       }
-      add(makeTree(rng, kind, x, g.h - 0.1, z));
+    }
+  });
+
+  const under = 3.6;
+  for (let gz = -lim; gz < lim; gz += under) {
+    for (let gx = -lim; gx < lim; gx += under) {
+      const d = dist(gx, gz);
+      if (d > BELT || rng.next() > (d < 15 ? 0.5 : 0.13)) continue;
+      const x = gx + rng.range(-1.5, 1.5);
+      const z = gz + rng.range(-1.5, 1.5);
+      const h = open(x, z, d, OFF_ROAD - 0.8);
+      if (h === null) continue;
+      if (rng.chance(0.13) && inland(x, z) > SHORE) plant(rng.pick(SAPLINGS), x, h, z, d, rng.range(0.22, 0.4));
+      else plant(TREE.shrub, x, h, z, d);
     }
   }
-
-  placeGroves(ground, add, clear, nearBuilding, inTown);
-
   return out;
-}
-
-
-/** Planted stands on the valley floor. */
-const GROVE_KINDS = [
-  [TREE.broadleaf, TREE.maple, TREE.birch],
-  [TREE.maple, TREE.maple, TREE.birch],
-  [TREE.birch, TREE.birch, TREE.broadleaf],
-  [TREE.bamboo, TREE.bamboo, TREE.shrub],
-  [TREE.sugi, TREE.sugi, TREE.spruce],
-  [TREE.pine, TREE.pine, TREE.shrub],
-];
-
-function placeGroves(ground, add, clear, nearBuilding, inTown) {
-  const gr = makeRng(SEED ^ 0x9a0e);
-  const groves = [];
-  for (let tries = 0; tries < 1200 && groves.length < 36; tries++) {
-    const x = gr.range(-1700, 1700);
-    const z = gr.range(-150, 1950);
-    const r = gr.range(34, 68);
-    if (!insideLoop(x, z) || inTown(x, z, r + 40)) continue;
-    if (groves.some((o) => Math.hypot(o.x - x, o.z - z) < o.r + r + 30)) continue;
-    let ok = true;
-    for (let a = 0; a < 8 && ok; a++) {
-      const px = x + Math.cos((a * Math.PI) / 4) * r * 0.8;
-      const pz = z + Math.sin((a * Math.PI) / 4) * r * 0.8;
-      if (!clear(ground, px, pz, 10)) ok = false;
-    }
-    if (ok && clear(ground, x, z, 10)) groves.push({ x, z, r, kinds: GROVE_KINDS[groves.length % GROVE_KINDS.length] });
-  }
-  for (const gv of groves) {
-    for (let gz = -gv.r; gz <= gv.r; gz += 4.6) {
-      for (let gx = -gv.r; gx <= gv.r; gx += 4.6) {
-        const x = gv.x + gx + gr.range(-1.6, 1.6);
-        const z = gv.z + gz + gr.range(-1.6, 1.6);
-        const d = Math.hypot(x - gv.x, z - gv.z) / gv.r;
-        if (d > 1 || gr.next() < d * d * 0.8) continue;
-        const g = ground.at(x, z);
-        if (g.road || g.pad || g.h < WATER_LEVEL + 0.8 || g.surface === 'concrete') continue;
-        if (!clear(ground, x, z, 5) || nearBuilding(x, z)) continue;
-        add(makeTree(gr, gr.pick(gv.kinds), x, g.h - 0.1, z, 1 + (1 - d) * 0.25));
-      }
-    }
-  }
 }

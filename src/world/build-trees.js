@@ -1,34 +1,38 @@
 /**
- * Tree meshes: nine forest species plus street zelkova and ginkgo, built from tapered trunks,
- * limbs and cutout leaf-clump cards whose normals point outward from the crown center and whose
- * vertex colors darken toward the middle and bottom (to 45 %). Each species has three seeded
- * shapes; chunks past 170 m switch to a two-card silhouette cross with 20 m of hysteresis.
+ * Tree meshes: nine forest species plus street zelkova and ginkgo, at their true size. A tree is a trunk and
+ * limbs in bark, a dark heart of leaves without holes, and round it large cutout leaf cards whose normals
+ * point out of the crown and whose vertex colors darken toward its middle and foot. Wood and leaves share one
+ * geometry and one material, so a species' shape is one draw call a chunk. Past about 100 m a chunk is one
+ * draw call in all: a cross of two cards a tree, each showing that very shape (`farTreeAtlas`).
  */
 
 import * as THREE from 'three';
-import { MeshBuilder } from '../render/builder.js';
 import { psxLambert } from '../render/psx.js';
-import { FAR_SIZE, FOLIAGE_TILES, farTreeAtlas, farUv, foliageAtlas, foliageUv } from '../render/foliage.js';
+import { FAR_SIZE, FOLIAGE_TILES, farTreeAtlas, foliageAtlas, foliageUv } from '../render/foliage.js';
 import { makeRng } from '../core/rng.js';
-import { TREE, TREE_COUNT } from './forest.js';
+import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 
 /** @typedef {import('./forest.js').Tree} Tree */
 /** @typedef {import('../render/foliage.js').FoliageTile} FoliageTile */
 /** @typedef {[number, number, number]} V3 */
 /** @typedef {{ minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number, halfW: number }} TreeBounds */
-/** @typedef {{ wood: THREE.BufferGeometry | null, leaf: THREE.BufferGeometry | null, bounds: TreeBounds, crownCenter: V3 | null, tile: FoliageTile | null }} SpeciesParts */
+/** @typedef {{ c: V3, r: number, lo: number, hi: number }} Crown the middle of a crown, its reach, its foot and top */
+/** @typedef {{ geo: THREE.BufferGeometry, leafStart: number, bounds: TreeBounds, crown: Crown | null }} SpeciesParts `leafStart` is the first vertex that is not wood */
 
 /** Side of a square tree chunk, meters. */
-export const TREE_CHUNK = 250;
+export const TREE_CHUNK = 125;
 /** Far two-card cross switch distance and hysteresis return distance, meters. */
 export const FAR_SWITCH = 170;
 export const NEAR_SWITCH = 150;
 /** Outer chunk visibility range matching world.js (`FOG.far + 180`). */
 export const TREE_DRAW = 600;
-/** Number of seeded shape variants per species. */
-export const TREE_VARIANTS = 3;
-/** Far-atlas indices for street trees placed by greenery.js. */
+/** Number of seeded shapes per species. */
+export const TREE_VARIANTS = 4;
+/** Species indices of the street trees placed by greenery.js, after the forest's. */
 export const STREET_SPECIES = { zelkova: 9, ginkgo: 10 };
+const SPECIES_COUNT = 11;
+/** Meters added to a chunk's distance, measured to its nearest edge: full trees to 100 m whichever chunk they stand in. */
+const EDGE = 70;
 
 const TILE_INDEX = Object.fromEntries(FOLIAGE_TILES.map((t, i) => [t, i]));
 const _col = new THREE.Color();
@@ -41,16 +45,9 @@ const _t = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _w = new THREE.Vector3();
 
-/** The cards of a tree's crown overlap by this much more than laid out. */
-const GROW = 1.55;
-/** Meters added to a chunk's distance, measured to its nearest edge: full trees to 100 m whichever chunk they stand in. */
-const EDGE = 70;
-
-/** Accumulates cutout leaf quads with explicit outward crown normals and depth darkening. */
+/** Collects triangles in one layout for wood and leaves: position, normal, color, place in the leaf atlas. */
 export class CardBuilder {
-  /** @param {number} [grow] how much larger than asked each card is, so that a crown closes */
-  constructor(grow = 1) {
-    this.grow = grow;
+  constructor() {
     /** @type {number[]} */
     this.pos = [];
     /** @type {number[]} */
@@ -61,82 +58,37 @@ export class CardBuilder {
     this.uv = [];
   }
 
+  /** @param {V3} p @param {V3} n a direction, any length @param {number} shade over the color in `_col` @param {number} u @param {number} v */
+  vert(p, n, shade, u, v) {
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    this.pos.push(p[0], p[1], p[2]);
+    this.nrm.push(n[0] / l, n[1] / l, n[2] / l);
+    this.col.push(_col.r * shade, _col.g * shade, _col.b * shade);
+    this.uv.push(u, v);
+  }
+
   /**
+   * A free card, as hedges and grass use it.
    * @param {number} cx @param {number} cy @param {number} cz
    * @param {number} w @param {number} h
    * @param {number} yaw @param {number} pitch @param {number} roll
    * @param {FoliageTile} tile @param {number} colorHex
    * @param {V3} crownCenter @param {number} crownRadius @param {number} crownBottom @param {number} crownTop
-   * @param {{ outward?: boolean, darken?: boolean, upOnly?: boolean }} [opts]
+   * @param {{ outward?: boolean, darken?: boolean }} [opts] without `outward` the normals point straight up
    */
   card(cx, cy, cz, w, h, yaw, pitch, roll, tile, colorHex, crownCenter, crownRadius, crownBottom, crownTop, opts = {}) {
-    const { outward = true, darken = true, upOnly = false } = opts;
-    const hw = w * 0.5 * this.grow;
-    const hh = h * 0.5 * this.grow;
+    const { outward = true, darken = true } = opts;
     const [u0, v0, u1, v1] = foliageUv(TILE_INDEX[tile]);
     _q.setFromEuler(_eul.set(pitch, yaw, roll, 'YXZ'));
     _col.set(colorHex);
-    // Greens are lifted so that a wood still shows at dusk.
-    if (this.grow > 1 && _col.g > _col.r) _col.multiplyScalar(1.7);
-    /** @type {[number, number, number, number, number][]} */
-    const local = [
-      [-hw, -hh, 0, u0, v0],
-      [hw, -hh, 0, u1, v0],
-      [hw, hh, 0, u1, v1],
-      [-hw, hh, 0, u0, v1],
-    ];
-    const verts = local.map(([lx, ly, lz, u, v]) => {
-      _v.set(lx, ly, lz).applyQuaternion(_q);
-      const wx = cx + _v.x;
-      const wy = cy + _v.y;
-      const wz = cz + _v.z;
-      let nx = 0;
-      let ny = 1;
-      let nz = 0;
-      if (upOnly) {
-        nx = 0;
-        ny = 1;
-        nz = 0;
-      } else if (outward) {
-        nx = wx - crownCenter[0];
-        ny = wy - crownCenter[1];
-        nz = wz - crownCenter[2];
-        const l = Math.hypot(nx, ny, nz);
-        if (l > 1e-4) {
-          nx /= l;
-          ny /= l;
-          nz /= l;
-        } else {
-          nx = 0;
-          ny = 1;
-          nz = 0;
-        }
-      }
-      let shade = 1;
-      if (darken) {
-        const dist = Math.hypot(wx - crownCenter[0], wy - crownCenter[1], wz - crownCenter[2]);
-        const radial = Math.min(1, dist / Math.max(0.1, crownRadius));
-        const height = Math.min(1, Math.max(0, (wy - crownBottom) / Math.max(0.1, crownTop - crownBottom)));
-        shade = 0.45 + 0.55 * (0.5 * radial + 0.5 * height);
-      }
-      return {
-        x: wx, y: wy, z: wz,
-        nx, ny, nz,
-        r: _col.r * shade, g: _col.g * shade, b: _col.b * shade,
-        u, v,
-      };
-    });
-    for (const idx of [0, 1, 2, 0, 2, 3]) {
-      const vt = verts[idx];
-      this.pos.push(vt.x, vt.y, vt.z);
-      this.nrm.push(vt.nx, vt.ny, vt.nz);
-      this.col.push(vt.r, vt.g, vt.b);
-      this.uv.push(vt.u, vt.v);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      _v.set((sx * w) / 2, (sy * h) / 2, 0).applyQuaternion(_q);
+      const p = /** @type {V3} */ ([cx + _v.x, cy + _v.y, cz + _v.z]);
+      const out = /** @type {V3} */ ([p[0] - crownCenter[0], p[1] - crownCenter[1], p[2] - crownCenter[2]]);
+      const radial = Math.min(1, Math.hypot(...out) / crownRadius);
+      const height = Math.min(1, Math.max(0, (p[1] - crownBottom) / (crownTop - crownBottom)));
+      this.vert(p, outward ? out : [0, 1, 0], darken ? 0.45 + 0.275 * (radial + height) : 1, sx < 0 ? u0 : u1, sy < 0 ? v0 : v1);
     }
-  }
-
-  isEmpty() {
-    return this.pos.length === 0;
   }
 
   geometry() {
@@ -151,705 +103,419 @@ export class CardBuilder {
 }
 
 /**
- * Adds a tapered open cylinder running straight from `p0` to `p1`.
- * @param {MeshBuilder} b @param {V3} p0 @param {V3} p1
+ * A piece of trunk or limb: a tapered open tube with round normals, the whole bark tile wrapped once round it.
+ * @param {CardBuilder} b @param {V3} p0 @param {V3} p1
  * @param {number} r0 @param {number} r1 @param {number} sides
- * @param {number} [c0] @param {number} [c1]
+ * @param {FoliageTile} tile @param {number} color @param {number} [foot] shade at the lower end
  */
-function tube(b, p0, p1, r0, r1, sides, c0, c1) {
-  _a.set(p0[0], p0[1], p0[2]);
-  _b.set(p1[0], p1[1], p1[2]);
-  _t.subVectors(_b, _a);
-  if (_t.lengthSq() < 1e-8) return;
-  _t.normalize();
-  if (Math.abs(_t.y) < 0.9) _u.set(0, 1, 0);
-  else _u.set(1, 0, 0);
+function tube(b, p0, p1, r0, r1, sides, tile, color, foot = 1) {
+  const [u0, v0, u1, v1] = foliageUv(TILE_INDEX[tile], 0.008);
+  _t.subVectors(_b.set(...p1), _a.set(...p0)).normalize();
+  _u.set(Math.abs(_t.y) < 0.9 ? 0 : 1, Math.abs(_t.y) < 0.9 ? 1 : 0, 0);
   _w.crossVectors(_t, _u).normalize();
   _u.crossVectors(_w, _t).normalize();
-  const part = b.part('wood');
-  const col0 = c0 !== undefined ? new THREE.Color(c0) : b.color.clone();
-  const col1 = c1 !== undefined ? new THREE.Color(c1) : col0;
-  /** @type {V3[]} */
-  const ring0 = [];
-  /** @type {V3[]} */
-  const ring1 = [];
+  _col.set(color);
+  const at = (/** @type {number} */ i, /** @type {V3} */ p, /** @type {number} */ r, /** @type {number} */ v, /** @type {number} */ shade) => {
+    const c = Math.cos((i / sides) * Math.PI * 2);
+    const s = Math.sin((i / sides) * Math.PI * 2);
+    const n = /** @type {V3} */ ([_u.x * c + _w.x * s, _u.y * c + _w.y * s, _u.z * c + _w.z * s]);
+    b.vert([p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r], n, shade, u0 + (u1 - u0) * (i / sides), v);
+  };
   for (let i = 0; i < sides; i++) {
-    const ang = (i / sides) * Math.PI * 2;
-    const cs = Math.cos(ang);
-    const sn = Math.sin(ang);
-    ring0.push([
-      p0[0] + (_u.x * cs + _w.x * sn) * r0,
-      p0[1] + (_u.y * cs + _w.y * sn) * r0,
-      p0[2] + (_u.z * cs + _w.z * sn) * r0,
-    ]);
-    ring1.push([
-      p1[0] + (_u.x * cs + _w.x * sn) * r1,
-      p1[1] + (_u.y * cs + _w.y * sn) * r1,
-      p1[2] + (_u.z * cs + _w.z * sn) * r1,
-    ]);
+    at(i, p0, r0, v0, foot);
+    at(i + 1, p1, r1, v1, 1);
+    at(i, p1, r1, v1, 1);
+    at(i, p0, r0, v0, foot);
+    at(i + 1, p0, r0, v0, foot);
+    at(i + 1, p1, r1, v1, 1);
   }
-  const pushVert = (/** @type {V3} */ p, /** @type {THREE.Color} */ c, /** @type {number} */ u, /** @type {number} */ v) => {
-    part.pos.push(p[0], p[1], p[2]);
-    part.col.push(c.r, c.g, c.b);
-    part.uv.push(u, v);
+}
+
+/** @param {Crown} crown @param {V3} p */
+function crownShade(crown, p) {
+  const radial = Math.min(1, Math.hypot(p[0] - crown.c[0], p[1] - crown.c[1], p[2] - crown.c[2]) / crown.r);
+  const height = Math.min(1, Math.max(0, (p[1] - crown.lo) / (crown.hi - crown.lo)));
+  return 0.55 + 0.42 * radial + 0.55 * height;
+}
+
+/**
+ * A mass of leaves with no hole in it, a squashed ball: what stops the eye behind the cards.
+ * @param {CardBuilder} b @param {ReturnType<typeof makeRng>} rng @param {V3} c @param {V3} r half sizes
+ * @param {number} sides @param {FoliageTile} tile @param {number} color @param {Crown} crown
+ */
+function heart(b, rng, c, r, sides, tile, color, crown) {
+  const [u0, v0, u1, v1] = foliageUv(TILE_INDEX[tile], 0.008);
+  _col.set(color);
+  const turn = rng.range(0, 6);
+  /** @type {V3[][]} */
+  const rings = [-0.5, 0.45].map((f) => Array.from({ length: sides }, (_, i) => {
+    const a = turn + ((i + (f > 0 ? 0.5 : 0)) / sides) * Math.PI * 2;
+    const k = Math.sqrt(1 - f * f) * rng.range(0.9, 1.12);
+    return [c[0] + Math.sin(a) * r[0] * k, c[1] + f * r[1], c[2] + Math.cos(a) * r[2] * k];
+  }));
+  const top = /** @type {V3} */ ([c[0], c[1] + r[1], c[2]]);
+  const foot = /** @type {V3} */ ([c[0], c[1] - r[1] * 0.9, c[2]]);
+  const at = (/** @type {V3} */ p, /** @type {number} */ u) => {
+    const v = Math.min(1, Math.max(0, (p[1] - foot[1]) / (top[1] - foot[1])));
+    b.vert(p, [(p[0] - c[0]) / r[0], (p[1] - c[1]) / r[1], (p[2] - c[2]) / r[2]], crownShade(crown, p) * 0.5, u0 + (u1 - u0) * u, v0 + (v1 - v0) * v);
   };
   for (let i = 0; i < sides; i++) {
     const j = (i + 1) % sides;
-    const u0 = i / sides;
-    const u1 = (i + 1) / sides;
-    pushVert(ring0[i], col0, u0, 0);
-    pushVert(ring1[i], col1, u0, 1);
-    pushVert(ring1[j], col1, u1, 1);
-    pushVert(ring0[i], col0, u0, 0);
-    pushVert(ring1[j], col1, u1, 1);
-    pushVert(ring0[j], col0, u1, 0);
+    const [a, a1] = [rings[0][i], rings[0][j]];
+    const [d, d1] = [rings[1][i], rings[1][j]];
+    at(foot, 0.5), at(a1, 1), at(a, 0);
+    at(a, 0), at(a1, 1), at(d, 0.5);
+    at(d, 0), at(a1, 0.5), at(d1, 1);
+    at(d, 0), at(d1, 1), at(top, 0.5);
   }
 }
 
 /**
- * Adds a tapering 3-sided tip segment (3 triangles) from `p0` to `p1` for bowing bamboo tops.
- * @param {MeshBuilder} b @param {V3} p0 @param {V3} p1 @param {number} r0 @param {number} c0 @param {number} c1
+ * A bough: cutout cards through one middle, so it shows a full round of leaves from every side.
+ * @param {CardBuilder} b @param {ReturnType<typeof makeRng>} rng @param {V3} c @param {number} r @param {number} flat height over width
+ * @param {FoliageTile} tile @param {number[]} colors @param {Crown} crown @param {number} [upright] how many of the cards stand; one more lies
  */
-function taperTip(b, p0, p1, r0, c0, c1) {
-  _a.set(p0[0], p0[1], p0[2]);
-  _b.set(p1[0], p1[1], p1[2]);
-  _t.subVectors(_b, _a).normalize();
-  if (Math.abs(_t.y) < 0.9) _u.set(0, 1, 0);
-  else _u.set(1, 0, 0);
-  _w.crossVectors(_t, _u).normalize();
-  _u.crossVectors(_w, _t).normalize();
-  const part = b.part('wood');
-  const col0 = new THREE.Color(c0);
-  const col1 = new THREE.Color(c1);
-  /** @type {V3[]} */
-  const ring = [];
-  for (let i = 0; i < 3; i++) {
-    const ang = (i / 3) * Math.PI * 2;
-    const cs = Math.cos(ang);
-    const sn = Math.sin(ang);
-    ring.push([
-      p0[0] + (_u.x * cs + _w.x * sn) * r0,
-      p0[1] + (_u.y * cs + _w.y * sn) * r0,
-      p0[2] + (_u.z * cs + _w.z * sn) * r0,
-    ]);
-  }
-  const pushVert = (/** @type {V3} */ p, /** @type {THREE.Color} */ c) => {
-    part.pos.push(p[0], p[1], p[2]);
-    part.col.push(c.r, c.g, c.b);
-    part.uv.push(0, 0);
-  };
-  for (let i = 0; i < 3; i++) {
-    const j = (i + 1) % 3;
-    pushVert(ring[i], col0);
-    pushVert(p1, col1);
-    pushVert(ring[j], col0);
-  }
-}
-
-/** @param {THREE.BufferGeometry | null} wood @param {THREE.BufferGeometry | null} leaf @returns {TreeBounds} */
-function measureBounds(wood, leaf) {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
-  for (const g of [wood, leaf]) {
-    if (!g) continue;
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i);
-      const y = p.getY(i);
-      const z = p.getZ(i);
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      if (z < minZ) minZ = z;
-      if (z > maxZ) maxZ = z;
+function bough(b, rng, c, r, flat, tile, colors, crown, upright = 2) {
+  const [u0, v0, u1, v1] = foliageUv(TILE_INDEX[tile]);
+  const turn = rng.range(0, Math.PI);
+  _col.set(rng.pick(colors));
+  for (let i = 0; i <= upright; i++) {
+    const lies = i === upright;
+    const yaw = turn + (i / upright) * Math.PI + rng.range(-0.2, 0.2);
+    _q.setFromEuler(_eul.set(lies ? -Math.PI / 2 + (rng.chance(0.5) ? 1 : -1) * rng.range(0.3, 0.6) : rng.range(-0.3, 0.3), yaw, lies ? 0 : rng.range(-0.25, 0.25), 'YXZ'));
+    const flip = rng.chance(0.5);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      _v.set(sx * r * 1.12, sy * r * 1.12 * (lies ? 1 : flat), 0).applyQuaternion(_q);
+      const p = /** @type {V3} */ ([c[0] + _v.x, c[1] + _v.y + (lies ? r * flat * 0.3 : 0), c[2] + _v.z]);
+      const n = /** @type {V3} */ ([0, 1, 2].map((k) => ((p[k] - c[k]) / r) * 0.45 + ((p[k] - crown.c[k]) / crown.r) * 0.9 + (k === 1 ? 0.2 : 0)));
+      const puff = lies ? 1 : 0.86 + 0.18 * sy;
+      b.vert(p, n, crownShade(crown, p) * puff, sx < 0 === flip ? u1 : u0, sy < 0 ? v0 : v1);
     }
   }
-  if (!Number.isFinite(minX)) return { minX: -1, maxX: 1, minY: 0, maxY: 1, minZ: -1, maxZ: 1, halfW: 1 };
-  const halfW = Math.max(Math.abs(minX), Math.abs(maxX), Math.abs(minZ), Math.abs(maxZ), 0.25);
-  return { minX, maxX, minY: Math.min(0, minY), maxY, minZ, maxZ, halfW };
-}
-
-/** @param {MeshBuilder} wood @param {CardBuilder} leaf @param {V3 | null} crownCenter @param {FoliageTile | null} tile @returns {SpeciesParts} */
-function finish(wood, leaf, crownCenter, tile) {
-  const wg = wood.isEmpty() ? null : wood.geometry().geometry;
-  const lg = leaf.isEmpty() ? null : leaf.geometry();
-  return { wood: wg, leaf: lg, bounds: measureBounds(wg, lg), crownCenter, tile };
 }
 
 /**
- * Builds one species shape variant (`0..2`).
- * @param {number} kind 0..8 matching TREE
- * @param {number} variant 0..2
+ * A needle tree's crown: whorls of hanging sprays round a dark cone.
+ * @param {CardBuilder} b @param {ReturnType<typeof makeRng>} rng
+ * @param {{ h: number, foot: number, r: number, whorls: number, sprays: number, droop: number, full: number, lean: V3, colors: number[] }} o `full` over 1 bellies the cone out
+ */
+function needleCrown(b, rng, o) {
+  const crown = { c: /** @type {V3} */ ([o.lean[0] * 0.6, o.foot + (o.h - o.foot) * 0.42, o.lean[2] * 0.6]), r: (o.h - o.foot) * 0.5, lo: o.foot - 1, hi: o.h };
+  const wide = (/** @type {number} */ f) => o.r * Math.pow(1 - f, 1 / o.full) * (0.72 + 0.28 * Math.min(1, f * 7));
+  const axis = (/** @type {number} */ y) => [o.lean[0] * (y / o.h), o.lean[2] * (y / o.h)];
+  const span = o.h - o.foot;
+  const [m0, n0, m1, n1] = foliageUv(TILE_INDEX.needles, 0.008);
+  _col.set(o.colors[0]);
+  const ring = [0.02, 0.4, 0.9].map((f) => ({ f, y: o.foot + f * span, r: wide(f) * 0.6 }));
+  for (let k = 0; k < 2; k++) {
+    for (let i = 0; i < 6; i++) {
+      const pts = [[k, i], [k, i + 1], [k + 1, i + 1], [k, i], [k + 1, i + 1], [k + 1, i]];
+      for (const [q, j] of pts) {
+        const a = (j / 6) * Math.PI * 2;
+        const [ax, az] = axis(ring[q].y);
+        const p = /** @type {V3} */ ([ax + Math.sin(a) * ring[q].r, ring[q].y, az + Math.cos(a) * ring[q].r]);
+        b.vert(p, [Math.sin(a), 0.3, Math.cos(a)], crownShade(crown, p) * 0.62, m0 + (m1 - m0) * (j / 6), n0 + (n1 - n0) * ring[q].f);
+      }
+    }
+  }
+  const [u0, v0, u1, v1] = foliageUv(TILE_INDEX.cedar);
+  for (let w = 0; w < o.whorls; w++) {
+    const f = Math.pow((w + 0.15) / o.whorls, 0.92);
+    const y = o.foot + f * span;
+    const r = wide(f) * rng.range(0.92, 1.1);
+    const n = w > o.whorls - 3 ? 3 : o.sprays;
+    const half = Math.max(0.55, r * Math.sin(Math.PI / n) * 1.45);
+    const top = Math.min(o.h + 0.5, y + (span / o.whorls) * 1.5 + 0.35);
+    const [ax, az] = axis(y);
+    for (let i = 0; i < n; i++) {
+      const a = w * 0.85 + ((i + rng.range(-0.16, 0.16)) / n) * Math.PI * 2;
+      const sn = Math.sin(a);
+      const cs = Math.cos(a);
+      const reach = r * rng.range(0.88, 1.12);
+      const low = y - r * o.droop * rng.range(0.8, 1.2);
+      const twist = (i % 2 ? 1 : -1) * rng.range(0.25, 0.5) * half;
+      _col.set(rng.pick(o.colors));
+      for (const [sx, sy] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) {
+        const out = sy ? reach * 0.1 : reach;
+        const wd = half * (sy ? 0.72 : 1) * sx;
+        const p = /** @type {V3} */ ([ax + sn * out + cs * wd, (sy ? top : low) + twist * sx, az + cs * out - sn * wd]);
+        b.vert(p, [p[0] - ax, 0.35 * r + (p[1] - y) * 0.5, p[2] - az], crownShade(crown, p), sx < 0 ? u0 : u1, sy ? v1 : v0);
+      }
+    }
+  }
+  return crown;
+}
+
+/** @param {CardBuilder} wood @param {CardBuilder} leaf @param {Crown | null} crown @returns {SpeciesParts} */
+function finish(wood, leaf, crown) {
+  const leafStart = wood.pos.length / 3;
+  for (const k of /** @type {const} */ (['pos', 'nrm', 'col', 'uv'])) for (const v of leaf[k]) wood[k].push(v);
+  const geo = wood.geometry();
+  geo.computeBoundingBox();
+  const { min, max } = /** @type {THREE.Box3} */ (geo.boundingBox);
+  return {
+    geo, leafStart, crown,
+    bounds: { minX: min.x, maxX: max.x, minY: min.y, maxY: max.y, minZ: min.z, maxZ: max.z, halfW: Math.max(-min.x, max.x, 0.25) },
+  };
+}
+
+/**
+ * A crown of boughs: `lobes` are their middles and sizes, each on a limb from `fork`.
+ * @param {CardBuilder} w @param {CardBuilder} l @param {ReturnType<typeof makeRng>} rng
+ * @param {{ fork: V3[], lobes: [number, number, number, number][], flat: number, tile: FoliageTile, colors: number[], bark: FoliageTile, wood: number, limb: number, heart: number, limbs: number }} o
+ */
+function leafCrown(w, l, rng, o) {
+  const xs = o.lobes.map((q) => q[0]);
+  const zs = o.lobes.map((q) => q[2]);
+  const mean = (/** @type {number[]} */ v) => v.reduce((a, b) => a + b, 0) / v.length;
+  const lo = Math.min(...o.lobes.map((q) => q[1] - q[3] * o.flat));
+  const hi = Math.max(...o.lobes.map((q) => q[1] + q[3] * o.flat));
+  const c = /** @type {V3} */ ([mean(xs), lo + (hi - lo) * 0.42, mean(zs)]);
+  const wide = Math.max(...o.lobes.map((q) => Math.hypot(q[0] - c[0], q[2] - c[2]) + q[3]));
+  const crown = { c, r: Math.max(wide, (hi - lo) * 0.58), lo, hi };
+  if (o.heart) heart(l, rng, [c[0], lo + (hi - lo) * 0.5, c[2]], [wide * o.heart, (hi - lo) * 0.5 * o.heart, wide * o.heart], 6, 'mass', o.colors[0], crown);
+  o.lobes.forEach(([x, y, z, r], i) => {
+    if (i < o.limbs) tube(w, o.fork[i % o.fork.length], [x * 0.92, y, z * 0.92], o.limb, o.limb * 0.35, 4, o.bark, o.wood);
+    bough(l, rng, [x, y, z], r, o.flat, o.tile, o.colors, crown);
+  });
+  return crown;
+}
+
+/** @param {ReturnType<typeof makeRng>} rng @param {number} n @param {number} y @param {number} out @param {number} r @param {number} turn @returns {[number, number, number, number][]} */
+const ringOf = (rng, n, y, out, r, turn) => Array.from({ length: n }, (_, i) => {
+  const a = turn + ((i + rng.range(-0.18, 0.18)) / n) * Math.PI * 2;
+  const d = out * rng.range(0.82, 1.14);
+  return [Math.sin(a) * d, y + rng.range(-0.55, 0.55), Math.cos(a) * d, r * rng.range(0.88, 1.12)];
+});
+
+const CEDARS = [0x7f9a5c, 0x90a866, 0x708c54];
+const SPRUCES = [0x6b9072, 0x7a9c7c, 0x5d8268];
+
+/**
+ * Builds one shape of a species at its true size.
+ * @param {number} kind 0 to 8 as in TREE, then STREET_SPECIES
+ * @param {number} variant 0 to TREE_VARIANTS - 1
  * @returns {SpeciesParts}
  */
-function buildForestSpecies(kind, variant) {
+function buildSpecies(kind, variant) {
   const rng = makeRng(1100 + kind * 313 + variant * 1009);
-  const w = new MeshBuilder();
-  const l = new CardBuilder(GROW);
+  const w = new CardBuilder();
+  const l = new CardBuilder();
+  const h = TREE_TALL[kind] * [1, 0.93, 1.06, 0.97][variant];
+  const lean = /** @type {V3} */ ([rng.range(-0.02, 0.02) * h, h, rng.range(-0.02, 0.02) * h]);
+  const turn = rng.range(0, 6);
 
-  if (kind === TREE.spruce) {
-    const h = rng.range(7.2, 8.2);
-    const leanX = rng.range(-0.18, 0.18);
-    const leanZ = rng.range(-0.18, 0.18);
-    tube(w, [0, 0, 0], [leanX * 0.5, h * 0.48, leanZ * 0.5], 0.21, 0.13, 5, 0x352418, 0x453020);
-    tube(w, [leanX * 0.5, h * 0.48, leanZ * 0.5], [leanX, h, leanZ], 0.13, 0.04, 5, 0x453020, 0x4f3826);
-    const tiers = 6;
-    const crownCenter = /** @type {V3} */ ([leanX * 0.5, h * 0.5, leanZ * 0.5]);
-    const greens = [0x1c3621, 0x224228, 0x2a4f30];
-    for (let t = 0; t < tiers; t++) {
-      const f = t / (tiers - 1);
-      const ty = 1.55 + f * (h - 2.05);
-      const r = (1 - f * 0.86) * 2.3;
-      const cw = (1 - f * 0.68) * 2.5;
-      const ch = (1 - f * 0.46) * 2.0;
-      const yawOff = t * 0.62 + rng.range(-0.15, 0.15);
-      const tx = leanX * (ty / h);
-      const tz = leanZ * (ty / h);
-      for (let i = 0; i < 5; i++) {
-        const a = yawOff + (i / 5) * Math.PI * 2 + rng.range(-0.12, 0.12);
-        const cx = tx + Math.sin(a) * r * 0.72;
-        const cz = tz + Math.cos(a) * r * 0.72;
-        const pitch = 0.68 - f * 0.26 + rng.range(-0.08, 0.08);
-        l.card(cx, ty, cz, cw, ch, a, pitch, rng.range(-0.18, 0.18), 'cedar', rng.pick(greens), crownCenter, 2.8, 1.0, h + 0.5);
-      }
-    }
-    return finish(w, l, crownCenter, 'cedar');
+  if (kind === TREE.sugi || kind === TREE.spruce) {
+    const sugi = kind === TREE.sugi;
+    const bare = sugi ? [0.3, 0.38, 0.2, 0.12][variant] : [0.07, 0.1, 0.05, 0.14][variant];
+    const r = sugi ? 0.36 : 0.27;
+    const mid = /** @type {V3} */ ([lean[0] * 0.45, h * 0.45, lean[2] * 0.45]);
+    tube(w, [0, 0, 0], mid, r, r * 0.66, 6, sugi ? 'barkSugi' : 'bark', sugi ? 0xb08468 : 0x8d7c6a, 0.7);
+    tube(w, mid, lean, r * 0.66, 0.05, 4, sugi ? 'barkSugi' : 'bark', sugi ? 0xa07860 : 0x857565);
+    const crown = needleCrown(l, rng, sugi
+      ? { h, foot: h * bare, r: [2.7, 2.4, 3, 3.1][variant], whorls: 9, sprays: 5, droop: 0.75, full: 1.9, lean, colors: CEDARS }
+      : { h, foot: h * bare, r: [3.4, 3, 3.7, 3.2][variant], whorls: 9, sprays: 5, droop: 0.5, full: 1.15, lean, colors: SPRUCES });
+    return finish(w, l, crown);
   }
 
-  if (kind === TREE.broadleaf) {
-    const k1x = rng.range(-0.22, 0.22);
-    const k1z = rng.range(-0.22, 0.22);
-    const k2x = k1x + rng.range(-0.18, 0.18);
-    const k2z = k1z + rng.range(-0.18, 0.18);
-    tube(w, [0, 0, 0], [k1x, 1.35, k1z], 0.25, 0.19, 6, 0x3b2a19, 0x4f3a24);
-    tube(w, [k1x, 1.35, k1z], [k2x, 2.65, k2z], 0.19, 0.12, 6, 0x4f3a24, 0x59422a);
-    const crownCenter = /** @type {V3} */ ([k2x, 3.65, k2z]);
-    const greens = [0x335224, 0x3d612a, 0x2a451f, 0x486d32];
-    const baseA = rng.range(0, Math.PI * 2);
-    /** @type {V3[]} */
-    const clumps = [];
-    for (let i = 0; i < 3; i++) {
-      const a = baseA + (i / 3) * Math.PI * 2 + rng.range(-0.25, 0.25);
-      const tip = /** @type {V3} */ ([k2x + Math.sin(a) * 1.18, rng.range(3.35, 3.75), k2z + Math.cos(a) * 1.18]);
-      tube(w, [k2x, 2.45, k2z], tip, 0.1, 0.045, 4, 0x4f3a24, 0x5e472d);
-      clumps.push([k2x + Math.sin(a) * 1.25, rng.range(3.45, 3.9), k2z + Math.cos(a) * 1.25]);
-    }
-    clumps.push([k2x, 4.55, k2z]);
-    clumps.forEach(([cx, cy, cz], idx) => {
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + idx * 0.7 + rng.range(-0.28, 0.28);
-        const rad = i === 0 ? 0.12 : rng.range(0.32, 0.56);
-        const px = cx + Math.sin(a) * rad;
-        const pz = cz + Math.cos(a) * rad;
-        const py = idx < 3 ? cy + rng.range(-0.18, 0.45) : cy + rng.range(-0.2, 0.35);
-        const pitch = idx < 3 && i % 2 === 0 ? rng.range(1.05, 1.32) : rng.range(-0.35, 0.55);
-        const cw = rng.range(1.75, 2.1);
-        const ch = rng.range(1.55, 1.9);
-        l.card(px, Math.max(2.95, py), pz, cw, ch, a, pitch, rng.range(-0.35, 0.35), 'broad', rng.pick(greens), crownCenter, 2.6, 2.2, 5.5);
-      }
-    });
-    return finish(w, l, crownCenter, 'broad');
-  }
-
-  if (kind === TREE.sugi) {
-    const h = rng.range(11.0, 12.2);
-    const lx = rng.range(-0.16, 0.16);
-    const lz = rng.range(-0.16, 0.16);
-    tube(w, [0, 0, 0], [lx * 0.45, h * 0.5, lz * 0.45], 0.28, 0.18, 5, 0x3d281a, 0x523724);
-    tube(w, [lx * 0.45, h * 0.5, lz * 0.45], [lx, h, lz], 0.18, 0.05, 5, 0x523724, 0x5d3e29);
-    const tiers = 7;
-    const crownCenter = /** @type {V3} */ ([lx * 0.5, h * 0.58, lz * 0.5]);
-    const greens = [0x17322a, 0x1e3f34, 0x244a3c];
-    for (let t = 0; t < tiers; t++) {
-      const f = t / (tiers - 1);
-      const ty = 2.75 + f * (h - 3.3);
-      const r = (1 - f * 0.84) * 2.0;
-      const cw = (1 - f * 0.66) * 2.2;
-      const ch = (1 - f * 0.44) * 2.05;
-      const yawOff = t * 0.55 + rng.range(-0.14, 0.14);
-      const tx = lx * (ty / h);
-      const tz = lz * (ty / h);
-      for (let i = 0; i < 5; i++) {
-        const a = yawOff + (i / 5) * Math.PI * 2 + rng.range(-0.12, 0.12);
-        const cx = tx + Math.sin(a) * r * 0.7;
-        const cz = tz + Math.cos(a) * r * 0.7;
-        const pitch = 0.74 - f * 0.26 + rng.range(-0.08, 0.08);
-        l.card(cx, ty, cz, cw, ch, a, pitch, rng.range(-0.15, 0.15), 'cedar', rng.pick(greens), crownCenter, 2.4, 2.0, h + 0.4);
-      }
-    }
-    return finish(w, l, crownCenter, 'cedar');
-  }
-
-  if (kind === TREE.birch) {
-    const h = rng.range(5.8, 6.6);
-    const kx = rng.range(-0.16, 0.16);
-    const kz = rng.range(-0.16, 0.16);
-    const tx = kx + rng.range(-0.18, 0.18);
-    const tz = kz + rng.range(-0.18, 0.18);
-    tube(w, [0, 0, 0], [kx, h * 0.45, kz], 0.13, 0.1, 5, 0xcac6ba, 0xdcd8cc);
-    tube(w, [kx, h * 0.45, kz], [tx, h * 0.88, tz], 0.1, 0.045, 5, 0xdcd8cc, 0xe4e0d5);
-    w.setColor(0x282622);
-    for (const [fy, ang] of [[0.14, 0.4], [0.29, 2.5], [0.46, 1.2], [0.64, 4.1]]) {
-      const mx = kx * Math.min(1, fy / 0.45);
-      const mz = kz * Math.min(1, fy / 0.45);
-      const r = 0.138 - fy * 0.065;
-      const sx = Math.sin(ang);
-      const sz = Math.cos(ang);
-      const px = sz * 0.07;
-      const pz = -sx * 0.07;
-      const y = h * fy;
-      w.quad('wood', [mx + sx * r + px, y - 0.05, mz + sz * r + pz], [mx + sx * r - px, y - 0.05, mz + sz * r - pz], [mx + sx * r - px, y + 0.06, mz + sz * r - pz], [mx + sx * r + px, y + 0.06, mz + sz * r + pz]);
-    }
-    const baseA = rng.range(0, Math.PI * 2);
-    for (let i = 0; i < 2; i++) {
-      const a = baseA + i * 2.8 + rng.range(-0.3, 0.3);
-      tube(w, [kx, h * 0.48, kz], [kx + Math.sin(a) * 0.85, h * (0.72 + i * 0.06), kz + Math.cos(a) * 0.85], 0.045, 0.02, 4, 0xd8d4c8, 0xc8c4b8);
-    }
-    const crownCenter = /** @type {V3} */ ([tx * 0.6, h * 0.72, tz * 0.6]);
-    const greens = [0x74a046, 0x84b050, 0x628c3a];
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2 + rng.range(-0.3, 0.3);
-      const f = i / 11;
-      const rad = rng.range(0.35, 1.05) * (1 - f * 0.35);
-      const cy = h * 0.56 + f * (h * 0.42);
-      const cw = rng.range(0.95, 1.32);
-      const ch = rng.range(0.92, 1.25);
-      l.card(tx * 0.6 + Math.sin(a) * rad, cy, tz * 0.6 + Math.cos(a) * rad, cw, ch, a, rng.range(-0.55, 0.55), rng.range(-0.4, 0.4), 'broad', rng.pick(greens), crownCenter, 1.85, h * 0.48, h + 0.5);
-    }
-    return finish(w, l, crownCenter, 'broad');
-  }
-
-  if (kind === TREE.maple) {
-    const mx = rng.range(-0.14, 0.14);
-    const mz = rng.range(-0.14, 0.14);
-    tube(w, [0, 0, 0], [mx, 1.05, mz], 0.25, 0.2, 6, 0x332417, 0x422f1e);
-    tube(w, [mx, 1.05, mz], [mx * 1.4, 2.05, mz * 1.4], 0.2, 0.14, 6, 0x422f1e, 0x4b3623);
-    const baseA = rng.range(0, Math.PI * 2);
-    for (let i = 0; i < 4; i++) {
-      const a = baseA + (i / 4) * Math.PI * 2 + rng.range(-0.28, 0.28);
-      tube(w, [mx, 1.35 + (i % 2) * 0.25, mz], [mx + Math.sin(a) * 1.45, 2.45 + (i % 2) * 0.35, mz + Math.cos(a) * 1.45], 0.1, 0.04, 4, 0x422f1e, 0x523b26);
-    }
-    const crownCenter = /** @type {V3} */ ([mx, 3.3, mz]);
-    const autumn = [0xc2341a, 0xd4521c, 0xa82616, 0xe07824];
-    const layers = [
-      { y: 2.55, n: 7, r: 1.35, cw: 1.78, ch: 1.5 },
-      { y: 3.45, n: 6, r: 1.02, cw: 1.65, ch: 1.4 },
-      { y: 4.35, n: 5, r: 0.62, cw: 1.42, ch: 1.25 },
-    ];
-    for (const layer of layers) {
-      for (let i = 0; i < layer.n; i++) {
-        const a = baseA + (i / layer.n) * Math.PI * 2 + layer.y * 0.6 + rng.range(-0.22, 0.22);
-        const rad = layer.r * rng.range(0.68, 1.06);
-        l.card(
-          mx + Math.sin(a) * rad,
-          layer.y + rng.range(-0.14, 0.14),
-          mz + Math.cos(a) * rad,
-          layer.cw,
-          layer.ch,
-          a,
-          rng.range(0.95, 1.38),
-          rng.range(-0.22, 0.22),
-          'maple',
-          rng.pick(autumn),
-          crownCenter,
-          2.6,
-          2.1,
-          4.9,
-        );
-      }
-    }
-    return finish(w, l, crownCenter, 'maple');
-  }
-
-  if (kind === TREE.pine) {
-    const p1 = /** @type {V3} */ ([rng.range(-0.55, -0.25), 1.9, rng.range(-0.2, 0.2)]);
-    const p2 = /** @type {V3} */ ([p1[0] + rng.range(0.55, 0.95), 3.7, p1[2] + rng.range(-0.25, 0.25)]);
-    const p3 = /** @type {V3} */ ([p2[0] + rng.range(-0.5, -0.2), 5.35, p2[2] + rng.range(-0.2, 0.2)]);
-    tube(w, [0, 0, 0], p1, 0.26, 0.2, 5, 0x362619, 0x453121);
-    tube(w, p1, p2, 0.2, 0.14, 5, 0x453121, 0x4e3725);
-    tube(w, p2, p3, 0.14, 0.08, 5, 0x4e3725, 0x573e29);
-    const padBases = [
-      { from: p1, tip: /** @type {V3} */ ([p1[0] - 1.25, 3.25, p1[2] + 0.55]) },
-      { from: p2, tip: /** @type {V3} */ ([p2[0] + 1.35, 4.25, p2[2] - 0.5]) },
-      { from: p2, tip: /** @type {V3} */ ([p2[0] - 0.55, 5.05, p2[2] - 1.15]) },
-      { from: p3, tip: /** @type {V3} */ ([p3[0] + 0.35, 5.95, p3[2] + 0.55]) },
-    ];
-    const crownCenter = /** @type {V3} */ ([0, 4.55, 0]);
-    const greens = [0x204026, 0x294e2e, 0x315a34];
-    for (const pad of padBases) {
-      tube(w, pad.from, pad.tip, 0.095, 0.04, 3, 0x453121, 0x543c27);
-      for (let i = 0; i < 4; i++) {
-        const a = (i / 4) * Math.PI * 2 + rng.range(-0.25, 0.25);
-        const rad = rng.range(0.32, 0.62);
-        l.card(
-          pad.tip[0] + Math.sin(a) * rad,
-          pad.tip[1] + rng.range(-0.08, 0.12),
-          pad.tip[2] + Math.cos(a) * rad,
-          rng.range(1.42, 1.72),
-          rng.range(1.28, 1.56),
-          a,
-          rng.range(1.22, 1.48),
-          rng.range(-0.15, 0.15),
-          'pine',
-          rng.pick(greens),
-          crownCenter,
-          2.6,
-          2.8,
-          6.4,
-        );
-      }
-    }
-    return finish(w, l, crownCenter, 'pine');
-  }
-
-  if (kind === TREE.bamboo) {
-    const crownCenter = /** @type {V3} */ ([0, 5.8, 0]);
-    const leafCols = [0x4c7a2e, 0x5b8a36, 0x3f6825];
-    const stalkCols = [0x7c9c44, 0x89a84d, 0x70903c];
+  if (kind === TREE.snag) {
+    const m = /** @type {V3} */ ([lean[0], h * 0.5, lean[2]]);
+    const top = /** @type {V3} */ ([lean[0] * 2.5, h, lean[2] * 2.5]);
+    tube(w, [0, 0, 0], m, 0.33, 0.22, 6, 'bark', 0xa39a8c, 0.7);
+    tube(w, m, top, 0.22, 0.06, 5, 'bark', 0xb0a798);
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + rng.range(-0.32, 0.32);
-      const d = i === 0 ? 0.08 : rng.range(0.28, 0.78);
-      const bx = Math.cos(a) * d;
-      const bz = Math.sin(a) * d;
-      const h = rng.range(6.2, 8.6);
-      const bow = rng.range(0.65, 1.25);
-      const mid = /** @type {V3} */ ([bx + Math.cos(a) * bow * 0.25, h * 0.56, bz + Math.sin(a) * bow * 0.25]);
-      const tip = /** @type {V3} */ ([bx + Math.cos(a) * bow, h, bz + Math.sin(a) * bow]);
-      const sc = rng.pick(stalkCols);
-      tube(w, [bx, 0, bz], mid, 0.062, 0.048, 3, sc, 0x455624);
-      taperTip(w, mid, tip, 0.048, 0x94b258, 0x628032);
-      for (let c = 0; c < 2; c++) {
-        const t = c === 0 ? 0.78 : 0.96;
-        const px = mid[0] + (tip[0] - mid[0]) * t;
-        const py = mid[1] + (tip[1] - mid[1]) * t;
-        const pz = mid[2] + (tip[2] - mid[2]) * t;
-        l.card(
-          px + rng.range(-0.22, 0.22),
-          py - rng.range(0.25, 0.58),
-          pz + rng.range(-0.22, 0.22),
-          rng.range(1.25, 1.62),
-          rng.range(1.5, 1.88),
-          a + rng.range(-0.8, 0.8),
-          rng.range(0.22, 0.58),
-          rng.range(-0.2, 0.2),
-          'bamboo',
-          rng.pick(leafCols),
-          crownCenter,
-          2.2,
-          3.8,
-          8.8,
-        );
-      }
+      const f = 0.36 + i * 0.085;
+      const a = turn + i * 2.4;
+      const len = (1.1 - f) * rng.range(2.4, 3.6);
+      const base = /** @type {V3} */ ([lean[0] * f * 2, h * f, lean[2] * f * 2]);
+      const elbow = /** @type {V3} */ ([base[0] + Math.sin(a) * len, base[1] + len * 0.3, base[2] + Math.cos(a) * len]);
+      tube(w, base, elbow, 0.09, 0.05, 3, 'bark', 0xa39a8c);
+      tube(w, elbow, [elbow[0] + Math.sin(a + 0.6) * len * 0.5, elbow[1] + len * 0.55, elbow[2] + Math.cos(a + 0.6) * len * 0.5], 0.05, 0.015, 3, 'bark', 0xa39a8c);
     }
-    return finish(w, l, crownCenter, 'bamboo');
+    return finish(w, l, null);
   }
 
   if (kind === TREE.shrub) {
-    const crownCenter = /** @type {V3} */ ([0, 0.5, 0]);
-    const greens = [0x2a4822, 0x34582a, 0x223b1c];
-    for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2 + rng.range(-0.3, 0.3);
-      const rad = i === 0 ? 0 : rng.range(0.3, 0.72);
-      l.card(
-        Math.sin(a) * rad,
-        i === 0 ? 0.72 : rng.range(0.45, 0.68),
-        Math.cos(a) * rad,
-        rng.range(1.0, 1.35),
-        rng.range(0.85, 1.15),
-        a,
-        i === 0 ? 0.85 : rng.range(-0.35, 0.65),
-        rng.range(-0.3, 0.3),
-        'broad',
-        rng.pick(greens),
-        crownCenter,
-        1.25,
-        0,
-        1.3,
-      );
+    const crown = /** @type {Crown} */ ({ c: [0, h * 0.35, 0], r: 1.7, lo: -0.4, hi: h });
+    if (variant < 2) {
+      heart(l, rng, [0, h * 0.4, 0], [1.05, h * 0.45, 1.05], 4, 'mass', 0x8c9850, crown);
+      for (const [x, y, z, r] of ringOf(rng, 3, h * 0.42, 0.7, 1.05, turn)) bough(l, rng, [x, Math.max(h * 0.4, y * 0.6 + h * 0.2), z], r, 0.8, 'broad', [0x8a944a, 0x7c8a48, 0x9a944c], crown, 1);
+      return finish(w, l, crown);
     }
-    return finish(w, l, crownCenter, 'broad');
+    const [u0, v0, u1, v1] = foliageUv(TILE_INDEX.fern);
+    for (let i = 0; i < 6; i++) {
+      const a = turn + (i / 6) * Math.PI * 2;
+      const [sn, cs] = [Math.sin(a), Math.cos(a)];
+      _col.set(rng.pick([0x9aa850, 0x8a9a4a, 0xa89a4c]));
+      const tip = h * rng.range(0.5, 0.75);
+      for (const [sx, sy] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) {
+        const p = /** @type {V3} */ ([sn * sy * 1.15 + cs * sx * 0.95, sy ? tip : -0.05, cs * sy * 1.15 - sn * sx * 0.95]);
+        l.vert(p, [p[0], 1.2, p[2]], sy ? 1 : 0.4, sx < 0 ? u0 : u1, sy ? v1 : v0);
+      }
+    }
+    return finish(w, l, crown);
   }
 
-  const m1 = /** @type {V3} */ ([rng.range(-0.14, 0.14), 2.5, rng.range(-0.14, 0.14)]);
-  const m2 = /** @type {V3} */ ([m1[0] + rng.range(-0.18, 0.18), 5.2, m1[2] + rng.range(-0.18, 0.18)]);
-  tube(w, [0, 0, 0], m1, 0.27, 0.15, 8, 0x3c342b, 0x4c4237);
-  tube(w, m1, m2, 0.15, 0.06, 5, 0x4c4237, 0x5c5042);
-  const limbs = [
-    { h: 0.36, a: 0.6, len: 1.4, up: 0.75 },
-    { h: 0.5, a: 2.3, len: 1.65, up: 0.85 },
-    { h: 0.64, a: 4.1, len: 1.3, up: 0.9 },
-    { h: 0.74, a: 5.5, len: 1.25, up: 0.78 },
-    { h: 0.86, a: 1.4, len: 1.0, up: 0.95 },
-  ];
-  for (const lb of limbs) {
-    const f = lb.h;
-    const base = /** @type {V3} */ ([m2[0] * f, 5.2 * f, m2[2] * f]);
-    const ang = lb.a + rng.range(-0.28, 0.28);
-    const tip = /** @type {V3} */ ([base[0] + Math.sin(ang) * lb.len, base[1] + lb.up, base[2] + Math.cos(ang) * lb.len]);
-    tube(w, base, tip, 0.065, 0.02, 3, 0x54473a, 0x625344);
+  if (kind === TREE.bamboo) {
+    const crown = /** @type {Crown} */ ({ c: [0, h * 0.62, 0], r: h * 0.42, lo: h * 0.12, hi: h });
+    for (let i = 0; i < 11; i++) {
+      const a = turn + i * 2.4;
+      const d = 0.3 + 1.5 * Math.sqrt(i / 11);
+      const [sn, cs] = [Math.sin(a), Math.cos(a)];
+      const top = h * rng.range(0.78, 1) - 0.8;
+      const bow = rng.range(0.7, 1.7);
+      const mid = /** @type {V3} */ ([sn * (d + bow * 0.2), top * 0.62, cs * (d + bow * 0.2)]);
+      const tip = /** @type {V3} */ ([sn * (d + bow), top, cs * (d + bow)]);
+      const green = rng.pick([0xa9bd5c, 0x9cb256, 0xb9bd62]);
+      tube(w, [sn * d, 0, cs * d], mid, 0.065, 0.05, 3, 'culm', green, 0.55);
+      tube(w, mid, tip, 0.05, 0.012, 3, 'culm', green);
+      if (i % 3 !== 1) bough(l, rng, [mid[0] * 1.25, top * rng.range(0.42, 0.66), mid[2] * 1.25], 1.45, 0.95, 'bamboo', [0x9cb04e, 0x8aa248], crown, 1);
+      bough(l, rng, [sn * (d + bow * 0.72), top * 0.88, cs * (d + bow * 0.72)], 1.55, 0.95, 'bamboo', [0xa8ba56, 0x96ac4c, 0xb8b858], crown, 1);
+    }
+    return finish(w, l, crown);
   }
-  return finish(w, l, null, null);
+
+  if (kind === TREE.pine) {
+    const side = turn;
+    const at = (/** @type {number} */ y, /** @type {number} */ d) => /** @type {V3} */ ([Math.sin(side) * d, h * y, Math.cos(side) * d]);
+    const bend = [0.9, 1.5, 0.5, -1.2][variant];
+    const p1 = at(0.3, bend);
+    const p2 = at(0.62, bend * 0.2);
+    const p3 = at(0.9, bend * 0.9);
+    tube(w, [0, 0, 0], p1, 0.34, 0.27, 6, 'barkPine', 0x9a8476, 0.7);
+    tube(w, p1, p2, 0.27, 0.19, 5, 'barkPine', 0xa58c78);
+    tube(w, p2, p3, 0.19, 0.08, 5, 'barkPine', 0xb09078);
+    /** @type {[number, number, number, number][]} */
+    const lobes = [];
+    /** @type {V3[]} */
+    const fork = [];
+    /** @type {[number, number, V3][]} */
+    const pads = [[0.47, 2.6, p1], [0.56, 2.7, p1], [0.67, 2.5, p2], [0.74, 2.3, p2], [0.82, 1.9, p2], [0.9, 1.5, p3], [0.95, 0.2, p3]];
+    pads.forEach(([y, d, from], i) => {
+      const a = side + 1 + i * 2.4;
+      const c = /** @type {V3} */ ([from[0] + Math.sin(a) * d, h * y, from[2] + Math.cos(a) * d]);
+      if (i < 5) tube(w, from, c, 0.13, 0.05, 4, 'barkPine', 0x9a8070);
+      for (const [x, py, z, r] of ringOf(rng, 3, c[1] + 0.2, 1.15, 1.35, a)) {
+        lobes.push([c[0] + x, py, c[2] + z, r]);
+        fork.push(from);
+      }
+    });
+    const crown = leafCrown(w, l, rng, { fork, lobes, flat: 0.62, tile: 'pine', colors: [0x7f9c58, 0x8faa62, 0x718c50], bark: 'barkPine', wood: 0x9a8070, limb: 0.1, heart: 0, limbs: 0 });
+    return finish(w, l, crown);
+  }
+
+  if (kind === TREE.birch) {
+    const knee = /** @type {V3} */ ([lean[0] * 1.5, h * 0.42, lean[2] * 1.5]);
+    const top = /** @type {V3} */ ([lean[0], h * 0.9, lean[2]]);
+    tube(w, [0, 0, 0], knee, 0.19, 0.13, 6, 'barkBirch', 0xe4ded0, 0.75);
+    tube(w, knee, top, 0.13, 0.04, 5, 'barkBirch', 0xece6da);
+    const lobes = [...ringOf(rng, 3, h * 0.42, 1.5, 1.35, turn), ...ringOf(rng, 3, h * 0.6, 1.45, 1.45, turn + 1), ...ringOf(rng, 2, h * 0.77, 0.85, 1.35, turn + 2), /** @type {[number, number, number, number]} */ ([lean[0], h * 0.91, lean[2], 1.1])];
+    const crown = leafCrown(w, l, rng, { fork: [[knee[0], h * 0.34, knee[2]], [knee[0], h * 0.44, knee[2]]], lobes, flat: 1, tile: 'broad', colors: [0xc8b050, 0xb8a848, 0xd0b858], bark: 'barkBirch', wood: 0xd8d2c4, limb: 0.055, heart: 0.5, limbs: 5 });
+    return finish(w, l, crown);
+  }
+
+  if (kind === STREET_SPECIES.zelkova || kind === STREET_SPECIES.ginkgo) {
+    const zelkova = kind === STREET_SPECIES.zelkova;
+    w.card(0, 0.03, 0, 1.2, 1.2, 0, -Math.PI / 2, 0, 'bark', 0x4a4640, [0, -1, 0], 1, 0, 1, { outward: false, darken: false });
+    if (zelkova) {
+      const fork = /** @type {V3} */ ([0, 3.4, 0]);
+      tube(w, [0, 0, 0], fork, 0.25, 0.2, 7, 'bark', 0x9a8c7c, 0.75);
+      const lobes = [...ringOf(rng, 5, h * 0.59, 1.5, 1.15, turn), ...ringOf(rng, 6, h * 0.7, 2.25, 1.3, turn + 0.4), ...ringOf(rng, 5, h * 0.82, 1.7, 1.35, turn), /** @type {[number, number, number, number]} */ ([0, h * 0.93, 0, 1.25])];
+      const crown = leafCrown(w, l, rng, { fork: [fork], lobes, flat: 0.95, tile: 'zelkova', colors: [0xa0903f, 0x8f8c44, 0xb0883c], bark: 'bark', wood: 0x8f8070, limb: 0.12, heart: 0.6, limbs: 5 });
+      return finish(w, l, crown);
+    }
+    tube(w, [0, 0, 0], [0, h * 0.5, 0], 0.23, 0.15, 6, 'bark', 0x9a8f80, 0.75);
+    tube(w, [0, h * 0.5, 0], [0, h * 0.93, 0], 0.15, 0.04, 4, 'bark', 0xa0958a);
+    const lobes = [...ringOf(rng, 4, h * 0.56, 1.35, 1.2, turn), ...ringOf(rng, 3, h * 0.66, 1.2, 1.3, turn + 0.7), ...ringOf(rng, 3, h * 0.8, 0.7, 1.1, turn), /** @type {[number, number, number, number]} */ ([0, h * 0.92, 0, 0.95])];
+    const crown = leafCrown(w, l, rng, { fork: [[0, h * 0.38, 0], [0, h * 0.42, 0]], lobes, flat: 1, tile: 'ginkgo', colors: [0xf0c030, 0xe4b028, 0xd8a424], bark: 'bark', wood: 0x8f8476, limb: 0.07, heart: 0.58, limbs: 4 });
+    return finish(w, l, crown);
+  }
+
+  const maple = kind === TREE.maple;
+  const fork = /** @type {V3} */ ([lean[0] * 2, h * (maple ? 0.22 : 0.28), lean[2] * 2]);
+  tube(w, [0, 0, 0], fork, maple ? 0.27 : 0.32, maple ? 0.2 : 0.24, 7, 'bark', maple ? 0x84766a : 0x948472, 0.7);
+  const s = h / 12.5;
+  /** @type {[number, number, number, number][]} */
+  let lobes;
+  if (maple) lobes = [...ringOf(rng, 7, h * 0.4, 3.1 * s, 1.5 * s, turn), ...ringOf(rng, 5, h * 0.58, 2.5 * s, 1.55 * s, turn + 0.5), ...ringOf(rng, 4, h * 0.74, 1.6 * s, 1.5 * s, turn + 1), ...ringOf(rng, 1, h * 0.88, 0.4 * s, 1.4 * s, turn)];
+  else if (variant === 1) lobes = [...ringOf(rng, 5, h * 0.38, 2 * s, 1.45 * s, turn), ...ringOf(rng, 5, h * 0.55, 2.3 * s, 1.5 * s, turn + 0.8), ...ringOf(rng, 4, h * 0.71, 1.7 * s, 1.5 * s, turn), ...ringOf(rng, 2, h * 0.87, 0.8 * s, 1.4 * s, turn)];
+  else lobes = [...ringOf(rng, 6, h * 0.44, 2.9 * s, 1.5 * s, turn), ...ringOf(rng, 6, h * 0.6, 3 * s, 1.55 * s, turn + 0.5), ...ringOf(rng, 4, h * 0.76, 1.9 * s, 1.6 * s, turn), ...ringOf(rng, 2, h * 0.88, 0.8 * s, 1.45 * s, turn)];
+  const crown = leafCrown(w, l, rng, {
+    fork: [fork], lobes, flat: maple ? 0.72 : 0.9, tile: maple ? 'maple' : 'broad',
+    colors: maple ? [0xd8693a, 0xc85a34, 0xe07c40] : [0xb0a452, 0xa09a4e, 0xbca04e],
+    bark: 'bark', wood: maple ? 0x7a6c60 : 0x8a7a68, limb: 0.13, heart: 0.62, limbs: 5,
+  });
+  return finish(w, l, crown);
 }
 
-/**
- * Builds street zelkova or street ginkgo shape variant (`0..2`).
- * @param {'zelkova' | 'ginkgo'} kind
- * @param {number} variant 0..2
- * @returns {SpeciesParts}
- */
-function buildStreetSpecies(kind, variant) {
-  const rng = makeRng((kind === 'zelkova' ? 4200 : 4700) + variant * 1009);
-  const w = new MeshBuilder();
-  const l = new CardBuilder(GROW);
-  w.setColor(0x34322e);
-  w.quad('wood', [-0.6, 0.02, 0.6], [0.6, 0.02, 0.6], [0.6, 0.02, -0.6], [-0.6, 0.02, -0.6]);
-
-  if (kind === 'zelkova') {
-    tube(w, [0, 0, 0], [0, 2.4, 0], 0.2, 0.16, 6, 0x3b2f24, 0x4f4031);
-    const crownCenter = /** @type {V3} */ ([0, 5.15, 0]);
-    const greens = [0x3b682c, 0x467635, 0x51823e];
-    const baseA = rng.range(0, Math.PI * 2);
-    for (let i = 0; i < 5; i++) {
-      const a = baseA + (i / 5) * Math.PI * 2 + rng.range(-0.18, 0.18);
-      const spread = rng.range(1.25, 1.58);
-      const tip = /** @type {V3} */ ([Math.sin(a) * spread, rng.range(4.8, 5.45), Math.cos(a) * spread]);
-      tube(w, [0, 2.35, 0], tip, 0.1, 0.045, 5, 0x4f4031, 0x5e4c3a);
-    }
-    for (let i = 0; i < 18; i++) {
-      const f = i / 17;
-      const tierY = 4.2 + f * 2.55;
-      const vaseR = 0.65 + Math.pow(f, 0.65) * 1.38;
-      const a = baseA + i * 2.39996 + rng.range(-0.22, 0.22);
-      const rad = i >= 14 ? rng.range(0.15, 0.85) : vaseR * rng.range(0.75, 1.05);
-      const pitch = i >= 14 ? rng.range(0.9, 1.3) : rng.range(-0.28, 0.52);
-      l.card(
-        Math.sin(a) * rad,
-        tierY + rng.range(-0.22, 0.22),
-        Math.cos(a) * rad,
-        rng.range(1.55, 1.98),
-        rng.range(1.38, 1.75),
-        a,
-        pitch,
-        rng.range(-0.28, 0.28),
-        'zelkova',
-        rng.pick(greens),
-        crownCenter,
-        2.6,
-        3.5,
-        7.4,
-      );
-    }
-    return finish(w, l, crownCenter, 'zelkova');
-  }
-
-  tube(w, [0, 0, 0], [0, 2.6, 0], 0.19, 0.14, 6, 0x443a30, 0x55493c);
-  tube(w, [0, 2.6, 0], [0, 6.2, 0], 0.14, 0.05, 6, 0x55493c, 0x625446);
-  const baseA = rng.range(0, Math.PI * 2);
-  for (let i = 0; i < 4; i++) {
-    const a = baseA + (i / 4) * Math.PI * 2 + rng.range(-0.2, 0.2);
-    const by = 2.85 + i * 0.62;
-    tube(w, [0, by, 0], [Math.sin(a) * 0.72, by + 0.55, Math.cos(a) * 0.72], 0.075, 0.03, 4, 0x55493c, 0x645648);
-  }
-  const crownCenter = /** @type {V3} */ ([0, 4.9, 0]);
-  const golds = [0xd8a81e, 0xcc9a18, 0xc19013, 0xb8860f];
-  for (let i = 0; i < 16; i++) {
-    const f = i / 15;
-    const cy = 2.85 + f * 4.15;
-    const coneR = (1 - f * 0.78) * 1.38;
-    const a = baseA + i * 2.39996 + rng.range(-0.2, 0.2);
-    const rad = coneR * rng.range(0.55, 0.95);
-    const cw = (1 - f * 0.42) * 1.65;
-    const ch = (1 - f * 0.34) * 1.55;
-    l.card(
-      Math.sin(a) * rad,
-      cy,
-      Math.cos(a) * rad,
-      cw,
-      ch,
-      a,
-      0.38 - f * 0.15 + rng.range(-0.18, 0.18),
-      rng.range(-0.25, 0.25),
-      'ginkgo',
-      rng.pick(golds),
-      crownCenter,
-      2.3,
-      2.3,
-      7.6,
-    );
-  }
-  return finish(w, l, crownCenter, 'ginkgo');
-}
-
-/** @type {Map<string, SpeciesParts>} */
+/** @type {Map<number, SpeciesParts>} */
 const partsCache = new Map();
 
 /**
- * Cached geometry parts for one forest species (`0..8`) and shape variant (`0..2`).
+ * One shape of a species, built on first use: 0 to 8 as in TREE, then STREET_SPECIES.
  * @param {number} kind @param {number} [variant]
  * @returns {SpeciesParts}
  */
-export function treeVariantParts(kind, variant = 0) {
-  const v = ((variant % TREE_VARIANTS) + TREE_VARIANTS) % TREE_VARIANTS;
-  const key = `f-${kind}-${v}`;
+export function treeParts(kind, variant = 0) {
+  const key = kind * TREE_VARIANTS + variant;
   let out = partsCache.get(key);
-  if (!out) {
-    out = buildForestSpecies(kind, v);
-    partsCache.set(key, out);
-  }
+  if (!out) partsCache.set(key, (out = buildSpecies(kind, variant)));
   return out;
 }
 
-/**
- * Cached geometry parts for a street species (`zelkova` or `ginkgo`) and shape variant (`0..2`).
- * @param {'zelkova' | 'ginkgo'} kind @param {number} [variant]
- * @returns {SpeciesParts}
- */
-export function streetTreeParts(kind, variant = 0) {
-  const v = ((variant % TREE_VARIANTS) + TREE_VARIANTS) % TREE_VARIANTS;
-  const key = `s-${kind}-${v}`;
-  let out = partsCache.get(key);
-  if (!out) {
-    out = buildStreetSpecies(kind, v);
-    partsCache.set(key, out);
+/** The size of a far card over the tree it shows: the picture keeps a margin in its tile. */
+const FAR_WIDE = FAR_SIZE.tileW / (FAR_SIZE.tileW - FAR_SIZE.pad * 2);
+const FAR_TALL = FAR_SIZE.tileH / (FAR_SIZE.tileH - FAR_SIZE.pad * 2);
+
+/** Two crossed cards, a meter each way from the middle and a meter tall, showing the far atlas's first tile. */
+export function farTreeGeometry() {
+  const b = new CardBuilder();
+  const u = FAR_SIZE.tileW / FAR_SIZE.w;
+  const v = FAR_SIZE.tileH / FAR_SIZE.h;
+  _col.setRGB(1, 1, 1);
+  for (const across of [true, false]) {
+    for (const [sx, sy] of [[-1, 0], [1, 0], [1, 1], [-1, 0], [1, 1], [-1, 1]]) {
+      b.vert(across ? [sx, sy, 0] : [0, sy, sx], across ? [sx, sy * 1.9 - 1, 0] : [0, sy * 1.9 - 1, sx], 1, sx < 0 ? 0 : u, sy ? 0 : v);
+    }
   }
-  return out;
-}
-
-/**
- * Combines wood and leaf BufferGeometries into one multi-group BufferGeometry (keeping leaf normals).
- * @param {THREE.BufferGeometry | null} wood @param {THREE.BufferGeometry | null} leaf
- */
-export function mergePartsGeometry(wood, leaf) {
-  const list = [wood, leaf].filter(Boolean);
-  let count = 0;
-  for (const g of list) count += g.attributes.position.count;
-  const pos = new Float32Array(count * 3);
-  const nrm = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
-  const uv = new Float32Array(count * 2);
-  const out = new THREE.BufferGeometry();
-  let o = 0;
-  list.forEach((g, gi) => {
-    const n = g.attributes.position.count;
-    pos.set(g.attributes.position.array, o * 3);
-    nrm.set(g.attributes.normal.array, o * 3);
-    col.set(g.attributes.color.array, o * 3);
-    uv.set(g.attributes.uv.array, o * 2);
-    out.addGroup(o, n, gi);
-    o += n;
-  });
-  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  out.computeBoundingSphere();
-  return out;
-}
-
-/** The nine species as combined geometries (variant 0), in the order of TREE. */
-export function treeGeometries() {
-  const out = [];
-  for (let k = 0; k < TREE_COUNT; k++) {
-    const parts = treeVariantParts(k, 0);
-    out.push(mergePartsGeometry(parts.wood, parts.leaf));
-  }
-  return out;
-}
-
-/**
- * Builds the 4-triangle two-card cross for a far tree silhouette whose painted region matches `bounds`.
- * @param {number} index far atlas tile index (0..10)
- * @param {TreeBounds} bounds
- */
-export function farCardGeometry(index, bounds) {
-  const { tile, pad } = FAR_SIZE;
-  const scale = tile / (tile - pad * 2);
-  const hw = bounds.halfW * scale;
-  const spanH = Math.max(0.1, bounds.maxY - bounds.minY);
-  const padY = spanH * (pad / (tile - pad * 2));
-  const y0 = bounds.minY - padY;
-  const y1 = bounds.maxY + padY;
-  const [u0, v0, u1, v1] = farUv(index);
-  const pos = new Float32Array([
-    -hw, y0, 0, hw, y0, 0, hw, y1, 0,
-    -hw, y0, 0, hw, y1, 0, -hw, y1, 0,
-    0, y0, -hw, 0, y0, hw, 0, y1, hw,
-    0, y0, -hw, 0, y1, hw, 0, y1, -hw,
-  ]);
-  const nrm = new Float32Array([
-    -0.6, 0.55, 0.58, 0.6, 0.55, 0.58, 0.6, 0.72, 0.35,
-    -0.6, 0.55, 0.58, 0.6, 0.72, 0.35, -0.6, 0.72, 0.35,
-    0.58, 0.55, -0.6, 0.58, 0.55, 0.6, 0.35, 0.72, 0.6,
-    0.58, 0.55, -0.6, 0.35, 0.72, 0.6, 0.35, 0.72, -0.6,
-  ]);
-  const uv = new Float32Array([
-    u0, v0, u1, v0, u1, v1,
-    u0, v0, u1, v1, u0, v1,
-    u0, v0, u1, v0, u1, v1,
-    u0, v0, u1, v1, u0, v1,
-  ]);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  geo.computeBoundingSphere();
-  return geo;
-}
-
-/** @type {THREE.BufferGeometry[]} */
-const farGeoCache = [];
-
-/**
- * Returns the cached far two-card cross geometry for species index `0..10`.
- * @param {number} index
- */
-export function farTreeGeometry(index) {
-  let g = farGeoCache[index];
-  if (!g) {
-    const parts = index === STREET_SPECIES.zelkova
-      ? streetTreeParts('zelkova', 0)
-      : index === STREET_SPECIES.ginkgo
-        ? streetTreeParts('ginkgo', 0)
-        : treeVariantParts(index, 0);
-    g = farCardGeometry(index, parts.bounds);
-    farGeoCache[index] = g;
-  }
+  const g = b.geometry();
+  g.deleteAttribute('color');
   return g;
 }
 
-/** @type {{ wood: THREE.Material, leaf: THREE.Material, far: THREE.Material } | null} */
+/** @type {{ wood: THREE.Material, leaf: THREE.Material, far: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
 let matCache = null;
 
-/** Shared cached materials for tree trunks, cutout leaf cards and far silhouette crosses. */
+/**
+ * The shared materials: `wood` in plain vertex colors (planters, pots, hedge cores), `leaf` for everything cut from the leaf
+ * atlas, lit by the headlights and lamps too, and `far` for the crosses, whose instances carry their tile in `aTile`.
+ */
 export function treeMaterials() {
   if (!matCache) {
-    /** @type {import('../render/foliage.js').FarTreeSpec[]} */
     const specs = [];
-    for (let k = 0; k < TREE_COUNT; k++) {
-      const p = treeVariantParts(k, 0);
-      specs.push({ index: k, tile: p.tile, wood: p.wood, leaf: p.leaf, bounds: p.bounds });
-    }
-    const z = streetTreeParts('zelkova', 0);
-    specs.push({ index: STREET_SPECIES.zelkova, tile: z.tile, wood: z.wood, leaf: z.leaf, bounds: z.bounds });
-    const gk = streetTreeParts('ginkgo', 0);
-    specs.push({ index: STREET_SPECIES.ginkgo, tile: gk.tile, wood: gk.wood, leaf: gk.leaf, bounds: gk.bounds });
-
+    for (let k = 0; k < SPECIES_COUNT; k++) for (let v = 0; v < TREE_VARIANTS; v++) specs.push(treeParts(k, v));
+    const far = psxLambert({ map: farTreeAtlas(specs), alphaTest: 0.42, side: THREE.DoubleSide, leaf: true });
+    const patch = far.onBeforeCompile;
+    far.onBeforeCompile = (shader, renderer) => {
+      patch.call(far, shader, renderer);
+      // A card is lit as the round crown it stands for: its normal leans toward the eye.
+      shader.vertexShader = `attribute vec2 aTile;\n${shader.vertexShader}`
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile;')
+        .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize(normalize(transformedNormal) + vec3(0.0, 0.0, 0.8));');
+    };
+    far.customProgramCacheKey = () => 'psx-leaf-far';
     matCache = {
       wood: psxLambert({ vertexColors: true }),
-      leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true, leaf: true }),
-      far: psxLambert({ map: farTreeAtlas(specs), alphaTest: 0.5, side: THREE.DoubleSide, leaf: true }),
+      leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, leaf: true, baked: true }),
+      far,
+      farGeo: farTreeGeometry(),
     };
   }
   return matCache;
 }
 
 /**
- * Deterministic shape index `0..2` picked purely from a tree's or plant's own numbers.
+ * Deterministic shape index picked purely from a tree's or plant's own numbers.
  * @param {{ x: number, z: number, hue?: number, yaw?: number }} t
  */
 export function treeVariant(t) {
@@ -857,19 +523,21 @@ export function treeVariant(t) {
   return Math.floor((s - Math.floor(s)) * TREE_VARIANTS);
 }
 
+/** The autumn by species: up to which `hue` a tree wears which tint. @type {Partial<Record<number, [number, number, number, number][]>>} */
+const AUTUMN = {
+  [TREE.maple]: [[0.36, 1, 1, 1], [0.6, 0.86, 0.5, 0.62], [0.82, 1.15, 1.5, 0.8], [1, 0.72, 1.5, 0.9]],
+  [TREE.broadleaf]: [[0.42, 0.66, 0.92, 0.8], [0.68, 0.9, 0.98, 0.72], [0.88, 1.2, 0.9, 0.55], [1, 1.1, 0.62, 0.5]],
+  [TREE.birch]: [[0.6, 1, 1, 1], [1, 0.82, 1, 0.85]],
+  [TREE.shrub]: [[0.6, 0.8, 0.95, 0.85], [1, 1.15, 0.92, 0.7]],
+};
+
 /**
- * Per-instance color: brightness from `tint`, and hue shifts for the species that have them.
+ * Per-instance color: brightness from `tint`, and the autumn of the species that turn.
  * @param {number} kind @param {number} tint @param {number} hue 0 to 1 @param {THREE.Color} out
  */
 export function treeTint(kind, tint, hue, out) {
-  if (kind === TREE.maple) {
-    if (hue < 0.4) out.setRGB(1, 1, 1);
-    else if (hue < 0.75) out.setRGB(1.05, 0.5, 0.45);
-    else out.setRGB(1.1, 1.2, 0.5);
-  } else if (kind === TREE.birch) out.setRGB(1, hue < 0.25 ? 1.1 : 1, hue < 0.25 ? 0.8 : 1);
-  else if (kind === TREE.broadleaf) out.setRGB(hue < 0.2 ? 1.2 : 1, hue < 0.2 ? 1.2 : 1, hue < 0.2 ? 0.7 : 1);
-  else out.setRGB(1, 1, 0.95);
-  return out.multiplyScalar(tint);
+  const row = AUTUMN[kind]?.find((r) => hue <= r[0]);
+  return (row ? out.setRGB(row[1], row[2], row[3]) : out.setRGB(1, 1, 1)).multiplyScalar(tint);
 }
 
 /**
@@ -877,34 +545,36 @@ export function treeTint(kind, tint, hue, out) {
  *   cx: number,
  *   cz: number,
  *   isFar: boolean,
- *   nearObj: THREE.Object3D,
+ *   nearObj: THREE.Object3D | null,
  *   farObj: THREE.Object3D,
  *   setDistance: (dist: number) => void,
  * }} ChunkLOD
  */
 
 /**
- * Creates a THREE.LOD that switches between full geometry and its two-card far cross at 170 m
- * with 20 m of hysteresis (`< 150 m` switches back near, `>= 600 m` hides both).
+ * Creates a THREE.LOD that switches between full geometry and its far stand-in at 170 m
+ * with 20 m of hysteresis (`< 150 m` switches back near, `>= 600 m` hides both). A `near` given as a function is
+ * built the first time it is seen: most of the map's trees never are.
  * @param {number} cx @param {number} cz
- * @param {THREE.Object3D} nearObj @param {THREE.Object3D} farObj
+ * @param {THREE.Object3D | (() => THREE.Object3D)} near @param {THREE.Object3D} farObj
  * @returns {ChunkLOD}
  */
-export function createChunkLOD(cx, cz, nearObj, farObj) {
+export function createChunkLOD(cx, cz, near, farObj) {
   const lod = /** @type {ChunkLOD} */ (new THREE.LOD());
   lod.cx = cx;
   lod.cz = cz;
   lod.isFar = false;
-  lod.nearObj = nearObj;
+  lod.nearObj = typeof near === 'function' ? null : near;
   lod.farObj = farObj;
   lod.frustumCulled = false;
-  lod.add(nearObj);
+  if (lod.nearObj) lod.add(lod.nearObj);
   lod.add(farObj);
   lod.setDistance = (dist) => {
     if (!lod.isFar && dist > FAR_SWITCH) lod.isFar = true;
     else if (lod.isFar && dist < NEAR_SWITCH) lod.isFar = false;
     const inRange = dist < TREE_DRAW;
-    lod.nearObj.visible = inRange && !lod.isFar;
+    if (inRange && !lod.isFar && !lod.nearObj) lod.add((lod.nearObj = /** @type {() => THREE.Object3D} */ (near)()));
+    if (lod.nearObj) lod.nearObj.visible = inRange && !lod.isFar;
     lod.farObj.visible = inRange && lod.isFar;
   };
   lod.update = (camera) => {
@@ -912,73 +582,8 @@ export function createChunkLOD(cx, cz, nearObj, farObj) {
     const half = TREE_CHUNK / 2;
     lod.setDistance(Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE);
   };
-  lod.setDistance(0);
+  lod.setDistance(FAR_SWITCH + 1);
   return lod;
-}
-
-/**
- * Helper shared by buildTrees and buildGreenery: builds one ChunkLOD holding the up-to-three
- * near shape variants (wood + leaf) and one far two-card cross InstancedMesh for all items.
- * @param {string} name
- * @param {number} cx @param {number} cz
- * @param {number} farIndex
- * @param {SpeciesParts[]} variants
- * @param {{ x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number, variant: number, color?: THREE.Color }[]} instances
- * @returns {{ lod: ChunkLOD, rep: THREE.InstancedMesh }}
- */
-export function buildChunkLOD(name, cx, cz, farIndex, variants, instances) {
-  const mats = treeMaterials();
-  const nearGroup = new THREE.Group();
-  nearGroup.name = `${name}-near`;
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const up = new THREE.Vector3(0, 1, 0);
-  const pos = new THREE.Vector3();
-  const scl = new THREE.Vector3();
-
-  /** @type {typeof instances[]} */
-  const byVariant = Array.from({ length: TREE_VARIANTS }, () => []);
-  for (const it of instances) byVariant[it.variant].push(it);
-
-  byVariant.forEach((vList, vi) => {
-    if (!vList.length) return;
-    const parts = variants[vi];
-    if (parts.wood) {
-      const mesh = new THREE.InstancedMesh(parts.wood, mats.wood, vList.length);
-      vList.forEach((it, i) => {
-        q.setFromAxisAngle(up, it.yaw);
-        mesh.setMatrixAt(i, m.compose(pos.set(it.x, it.y, it.z), q, scl.set(it.sx, it.sy, it.sz)));
-        if (it.color) mesh.setColorAt(i, it.color);
-      });
-      mesh.computeBoundingSphere();
-      mesh.name = `${name}-wood-${vi}`;
-      nearGroup.add(mesh);
-    }
-    if (parts.leaf) {
-      const mesh = new THREE.InstancedMesh(parts.leaf, mats.leaf, vList.length);
-      vList.forEach((it, i) => {
-        q.setFromAxisAngle(up, it.yaw);
-        mesh.setMatrixAt(i, m.compose(pos.set(it.x, it.y, it.z), q, scl.set(it.sx, it.sy, it.sz)));
-        if (it.color) mesh.setColorAt(i, it.color);
-      });
-      mesh.computeBoundingSphere();
-      mesh.name = `${name}-leaf-${vi}`;
-      nearGroup.add(mesh);
-    }
-  });
-
-  const farMesh = new THREE.InstancedMesh(farTreeGeometry(farIndex), mats.far, instances.length);
-  instances.forEach((it, i) => {
-    q.setFromAxisAngle(up, it.yaw);
-    farMesh.setMatrixAt(i, m.compose(pos.set(it.x, it.y, it.z), q, scl.set(it.sx, it.sy, it.sz)));
-    if (it.color) farMesh.setColorAt(i, it.color);
-  });
-  farMesh.computeBoundingSphere();
-  farMesh.name = `${name}-far`;
-
-  const lod = createChunkLOD(cx, cz, nearGroup, farMesh);
-  lod.name = name;
-  return { lod, rep: farMesh };
 }
 
 /**
@@ -991,49 +596,119 @@ export function freeze(group) {
   group.updateMatrixWorld = () => {};
 }
 
+/** @typedef {{ x: number, y: number, z: number, yaw: number, s: number, tall: number, kind: number, variant: number, r: number, g: number, b: number }} Standing a tree to draw; `tall` stretches its height over its size `s` */
+
 /**
- * Trees as instanced chunks with near leaf-card shapes and far two-card crosses.
- * @param {Tree[]} trees
- * @returns {{ group: THREE.Group, chunks: { mesh: THREE.Object3D, x: number, z: number }[] }}
+ * An instanced mesh of trees, its bounds taken from the chunk instead of from every instance.
+ * @param {THREE.BufferGeometry} geo @param {THREE.Material} mat @param {Standing[]} list
+ * @param {THREE.Sphere} sphere @param {(t: Standing) => [number, number, number]} size width, height and foot of the geometry's unit
  */
-export function buildTrees(trees) {
-  /** @type {Map<string, Tree[]>} */
+function treeMesh(geo, mat, list, sphere, size) {
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+  const m = mesh.instanceMatrix.array;
+  const c = new Float32Array(list.length * 3);
+  list.forEach((t, i) => {
+    const [wide, tall, foot] = size(t);
+    const o = i * 16;
+    m[o + 8] = Math.sin(t.yaw) * wide;
+    m[o] = m[o + 10] = Math.cos(t.yaw) * wide;
+    m[o + 2] = -m[o + 8];
+    m[o + 5] = tall;
+    m[o + 12] = t.x;
+    m[o + 13] = t.y + foot;
+    m[o + 14] = t.z;
+    c[i * 3] = t.r;
+    c[i * 3 + 1] = t.g;
+    c[i * 3 + 2] = t.b;
+  });
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(c, 3);
+  mesh.boundingSphere = sphere;
+  return mesh;
+}
+
+/**
+ * Draws standing trees in chunks: near, a mesh for each shape in the chunk; far, one mesh of crosses.
+ * @param {string} name
+ * @param {Standing[]} trees
+ * @returns {{ group: THREE.Group, chunks: { mesh: ChunkLOD, x: number, z: number }[] }}
+ */
+export function buildTreeChunks(name, trees) {
+  const mats = treeMaterials();
+  /** @type {Map<number, Standing[]>} */
   const buckets = new Map();
   for (const t of trees) {
-    const key = `${Math.floor(t.x / TREE_CHUNK)},${Math.floor(t.z / TREE_CHUNK)},${t.kind}`;
-    let list = buckets.get(key);
-    if (!list) buckets.set(key, (list = []));
-    list.push(t);
+    const key = Math.floor(t.x / TREE_CHUNK) * 4096 + Math.floor(t.z / TREE_CHUNK);
+    const list = buckets.get(key);
+    if (list) list.push(t);
+    else buckets.set(key, [t]);
   }
   const group = new THREE.Group();
-  group.name = 'trees';
-  /** @type {{ mesh: THREE.Object3D, x: number, z: number }[]} */
+  group.name = name;
+  /** @type {{ mesh: ChunkLOD, x: number, z: number }[]} */
   const chunks = [];
-  const variantSets = Array.from({ length: TREE_COUNT }, (_, k) =>
-    Array.from({ length: TREE_VARIANTS }, (__, v) => treeVariantParts(k, v)),
-  );
-  const rng = makeRng(9);
-  for (const [key, list] of buckets) {
-    const [cx, cz, kind] = key.split(',').map(Number);
-    const midX = (cx + 0.5) * TREE_CHUNK;
-    const midZ = (cz + 0.5) * TREE_CHUNK;
-    const instances = list.map((t) => ({
-      x: t.x,
-      y: t.y,
-      z: t.z,
-      yaw: rng.range(0, Math.PI * 2),
-      sx: t.s,
-      sy: t.s * rng.range(0.9, 1.15),
-      sz: t.s,
-      variant: treeVariant(t),
-      color: treeTint(kind, t.tint, t.hue, new THREE.Color()),
-    }));
-    const { lod } = buildChunkLOD(`trees-${kind}-${cx}-${cz}`, midX, midZ, kind, variantSets[kind], instances);
+  for (const list of buckets.values()) {
+    const x = (Math.floor(list[0].x / TREE_CHUNK) + 0.5) * TREE_CHUNK;
+    const z = (Math.floor(list[0].z / TREE_CHUNK) + 0.5) * TREE_CHUNK;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const t of list) {
+      lo = Math.min(lo, t.y);
+      hi = Math.max(hi, t.y + 26);
+    }
+    const sphere = new THREE.Sphere(new THREE.Vector3(x, (lo + hi) / 2, z), Math.hypot(TREE_CHUNK * 0.71 + 5, (hi - lo) / 2));
+    const near = () => {
+      const g = new THREE.Group();
+      g.name = `${name}-near`;
+      /** @type {Map<number, Standing[]>} */
+      const shapes = new Map();
+      for (const t of list) {
+        const k = t.kind * TREE_VARIANTS + t.variant;
+        const same = shapes.get(k);
+        if (same) same.push(t);
+        else shapes.set(k, [t]);
+      }
+      for (const [k, same] of shapes) {
+        const parts = treeParts(Math.floor(k / TREE_VARIANTS), k % TREE_VARIANTS);
+        g.add(treeMesh(parts.geo, mats.leaf, same, sphere, (t) => [t.s, t.s * t.tall, 0]));
+      }
+      return g;
+    };
+    const tiles = new Float32Array(list.length * 2);
+    list.forEach((t, i) => {
+      const k = t.kind * TREE_VARIANTS + t.variant;
+      tiles[i * 2] = ((k % FAR_SIZE.cols) * FAR_SIZE.tileW) / FAR_SIZE.w;
+      tiles[i * 2 + 1] = (Math.floor(k / FAR_SIZE.cols) * FAR_SIZE.tileH) / FAR_SIZE.h;
+    });
+    const farGeo = new THREE.BufferGeometry();
+    for (const a of ['position', 'normal', 'uv']) farGeo.setAttribute(a, mats.farGeo.getAttribute(a));
+    farGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tiles, 2));
+    const far = treeMesh(farGeo, mats.far, list, sphere, (t) => {
+      const { halfW, minY, maxY } = treeParts(t.kind, t.variant).bounds;
+      const tall = (maxY - minY) * FAR_TALL * t.s * t.tall;
+      return [halfW * FAR_WIDE * t.s, tall, minY * t.s * t.tall - (tall * FAR_SIZE.pad) / FAR_SIZE.tileH];
+    });
+    far.name = `${name}-far`;
+    const lod = createChunkLOD(x, z, near, far);
+    lod.name = name;
     group.add(lod);
-    chunks.push({ mesh: lod, x: midX, z: midZ });
+    chunks.push({ mesh: lod, x, z });
   }
-  freeze(group);
   return { group, chunks };
+}
+
+/**
+ * The forest.
+ * @param {Tree[]} trees
+ */
+export function buildTrees(trees) {
+  const rng = makeRng(9);
+  const tint = new THREE.Color();
+  const built = buildTreeChunks('trees', trees.map((t) => {
+    const { r, g, b } = treeTint(t.kind, t.tint, t.hue, tint);
+    return { x: t.x, y: t.y, z: t.z, yaw: rng.range(0, Math.PI * 2), s: t.s, tall: rng.range(0.94, 1.08), kind: t.kind, variant: treeVariant(t), r, g, b };
+  }));
+  freeze(built.group);
+  return built;
 }
 
 export { TREE_COUNT };

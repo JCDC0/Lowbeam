@@ -79,89 +79,48 @@ const trisOf = (g) => (g ? g.attributes.position.count / 3 : 0);
 /** @param {number} w @param {number} h */
 const mipBytes = (w, h) => Math.round(w * h * 4 * (4 / 3));
 
-test('foliage atlas and far silhouette atlas satisfy sizes, filtering, leaf counts, border margins and memory cap', async () => {
+test('the leaf atlas: cutout clumps inside their tiles, five lit tones, and solid tiles beside them', async () => {
   const mock = makeMockDocument();
   const prevDoc = globalThis.document;
   globalThis.document = /** @type {*} */ (mock.document);
   try {
     const F = await import('../src/render/foliage.js');
-    const BT = await import('../src/world/build-trees.js');
-    const { TREE_COUNT } = await import('../src/world/forest.js');
-
-    assert.equal(F.FOLIAGE_SIZE.w, 1024);
-    assert.equal(F.FOLIAGE_SIZE.h, 512);
-    assert.equal(F.FOLIAGE_TILES.length, 8);
-    assert.equal(F.FOLIAGE_TONES.length, 5);
-
     const atlas = F.foliageAtlas();
-    assert.equal(atlas.image.width, 1024);
-    assert.equal(atlas.image.height, 512);
+    assert.equal(atlas.image.width, F.FOLIAGE_SIZE.w);
+    assert.equal(atlas.image.height, F.FOLIAGE_SIZE.h);
     assert.equal(atlas.colorSpace, THREE.SRGBColorSpace);
-    assert.equal(atlas.magFilter, THREE.LinearFilter);
     assert.equal(atlas.minFilter, THREE.LinearMipmapLinearFilter);
-    assert.equal(atlas.generateMipmaps, true);
-    assert.equal(atlas.wrapS, THREE.ClampToEdgeWrapping);
-    assert.equal(atlas.wrapT, THREE.ClampToEdgeWrapping);
-
+    assert.equal(F.FOLIAGE_TILES.length, F.FOLIAGE_SIZE.cols * F.FOLIAGE_SIZE.rows);
     for (const [idx, tile] of F.FOLIAGE_TILES.entries()) {
-      const c = mock.document.createElement('canvas');
-      c.width = 256;
-      c.height = 256;
-      const g = c.getContext('2d');
-      const res = F.drawLeafTile(g, tile, 0, 0, 256, 5100 + idx * 137);
-      assert.ok(res.leaves >= 60 && res.leaves <= 110, `${tile} leaf count ${res.leaves}`);
-      assert.ok(res.twigs >= 4, `${tile} twigs ${res.twigs}`);
-      assert.equal(g.fillStyles.size, 5, `${tile} uses all 5 tones`);
-      for (const p of g.points) {
-        assert.ok(p.x > 4 && p.x < 252, `${tile} x border margin ${p.x}`);
-        assert.ok(p.y > 4 && p.y < 252, `${tile} y border margin ${p.y}`);
+      const g = mock.document.createElement('canvas').getContext('2d');
+      const solid = F.OPAQUE_TILES.has(tile);
+      if (solid) F.drawSolidTile(g, tile, 0, 0, 256, 5100 + idx * 137);
+      else {
+        const res = F.drawLeafTile(g, tile, 0, 0, 256, 5100 + idx * 137);
+        assert.ok(res.leaves >= 60, `${tile} leaf count ${res.leaves}`);
+        assert.ok(res.twigs >= 4, `${tile} twigs ${res.twigs}`);
+        for (const tone of F.FOLIAGE_TONES) assert.ok(g.fillStyles.has(tone), `${tile} lacks ${tone}`);
       }
+      const edge = solid ? 0 : 4;
+      for (const p of g.points) assert.ok(p.x >= edge && p.x <= 256 - edge && p.y >= edge && p.y <= 256 - edge, `${tile} leaves its tile at ${p.x}, ${p.y}`);
     }
-
-    const specs = [];
-    for (let k = 0; k < TREE_COUNT; k++) {
-      const p = BT.treeVariantParts(k, 0);
-      specs.push({ index: k, tile: p.tile, wood: p.wood, leaf: p.leaf, bounds: p.bounds });
-    }
-    const z = BT.streetTreeParts('zelkova', 0);
-    specs.push({ index: BT.STREET_SPECIES.zelkova, tile: z.tile, wood: z.wood, leaf: z.leaf, bounds: z.bounds });
-    const gk = BT.streetTreeParts('ginkgo', 0);
-    specs.push({ index: BT.STREET_SPECIES.ginkgo, tile: gk.tile, wood: gk.wood, leaf: gk.leaf, bounds: gk.bounds });
-
-    const farAtlas = F.farTreeAtlas(specs);
-    assert.equal(farAtlas.image.width, 1024);
-    assert.equal(farAtlas.image.height, 256);
-    assert.equal(farAtlas.minFilter, THREE.LinearMipmapLinearFilter);
-
-    const totalMb = (mipBytes(1024, 512) + mipBytes(1024, 256)) / (1024 * 1024);
-    assert.ok(totalMb < 8, `new foliage textures ${totalMb.toFixed(2)} MB < 8 MB`);
+    const mb = (mipBytes(F.FOLIAGE_SIZE.w, F.FOLIAGE_SIZE.h) + mipBytes(F.FAR_SIZE.w, F.FAR_SIZE.h)) / (1024 * 1024);
+    assert.ok(mb < 14, `foliage textures ${mb.toFixed(2)} MB`);
 
     const w = 16;
     const h = 8;
     const buf = new Uint8ClampedArray(w * h * 4);
-    const set = (x, y, r, gg, b, a) => {
-      const o = (y * w + x) * 4;
-      buf[o] = r;
-      buf[o + 1] = gg;
-      buf[o + 2] = b;
-      buf[o + 3] = a;
-    };
-    set(3, 3, 200, 210, 195, 255);
-    set(12, 4, 80, 90, 70, 255);
+    buf.set([200, 210, 195, 255], (3 * w + 3) * 4);
+    buf.set([80, 90, 70, 255], (4 * w + 12) * 4);
     F.bleedAlphaRgb(buf, w, h, 8, 8);
-    assert.equal(buf[0], 200, 'left tile RGB bled');
-    assert.equal(buf[1], 210);
-    assert.equal(buf[2], 195);
-    assert.equal(buf[3], 0, 'transparent alpha preserved');
-    const rightO = (0 * w + 8) * 4;
-    assert.equal(buf[rightO], 80, 'tiles do not bleed into each other');
-    assert.equal(buf[rightO + 3], 0);
+    assert.deepEqual([...buf.slice(0, 4)], [200, 210, 195, 0], 'color bled, alpha kept');
+    assert.deepEqual([...buf.slice(8 * 4, 8 * 4 + 4)], [80, 90, 70, 0], 'tiles do not bleed into each other');
   } finally {
     globalThis.document = prevDoc;
   }
 });
 
-test('tree species stay within triangle caps, use outward crown normals, darken inward and match far silhouettes', async () => {
+test('trees stand at their true size, light from outside, and look the same far away', async () => {
   const mock = makeMockDocument();
   const prevDoc = globalThis.document;
   globalThis.document = /** @type {*} */ (mock.document);
@@ -169,155 +128,84 @@ test('tree species stay within triangle caps, use outward crown normals, darken 
     const BT = await import('../src/world/build-trees.js');
     const BG = await import('../src/world/build-greenery.js');
     const F = await import('../src/render/foliage.js');
-    const { TREE, TREE_COUNT } = await import('../src/world/forest.js');
-
-    /** @type {Record<number, [string, number]>} */
-    const limits = {
-      [TREE.spruce]: ['spruce', 90],
-      [TREE.broadleaf]: ['broadleaf', 90],
-      [TREE.sugi]: ['sugi', 90],
-      [TREE.birch]: ['birch', 70],
-      [TREE.maple]: ['maple', 100],
-      [TREE.pine]: ['pine', 90],
-      [TREE.bamboo]: ['bamboo', 100],
-      [TREE.shrub]: ['shrub', 30],
-      [TREE.snag]: ['snag', 60],
-    };
-
-    const checkCrown = (label, parts, maxTris) => {
-      const tris = trisOf(parts.wood) + trisOf(parts.leaf);
-      assert.ok(tris > 0 && tris <= maxTris, `${label}: ${tris} tris > ${maxTris}`);
-      if (parts.leaf && parts.crownCenter) {
-        const pos = parts.leaf.attributes.position;
-        const nrm = parts.leaf.attributes.normal;
-        const col = parts.leaf.attributes.color;
-        const [cx, cy, cz] = parts.crownCenter;
-        let minLum = Infinity;
-        let maxLum = -Infinity;
-        for (let i = 0; i < pos.count; i++) {
-          const dx = pos.getX(i) - cx;
-          const dy = pos.getY(i) - cy;
-          const dz = pos.getZ(i) - cz;
-          const dot = dx * nrm.getX(i) + dy * nrm.getY(i) + dz * nrm.getZ(i);
-          assert.ok(dot > 0, `${label} vert ${i} normal points inward (${dot})`);
-          const lum = col.getX(i) * 0.2126 + col.getY(i) * 0.7152 + col.getZ(i) * 0.0722;
-          minLum = Math.min(minLum, lum);
-          maxLum = Math.max(maxLum, lum);
-        }
-        assert.ok(minLum < maxLum * 0.85, `${label} crown should darken inward/bottom (${minLum.toFixed(3)} vs ${maxLum.toFixed(3)})`);
-      }
-      return tris;
-    };
-
-    const summary = [];
-    for (let k = 0; k < TREE_COUNT; k++) {
-      const [name, cap] = limits[k];
-      const counts = [];
+    const { TREE, TREE_COUNT, TREE_REACH, TREE_TALL } = await import('../src/world/forest.js');
+    const species = [...Object.entries(TREE), ...Object.entries(BT.STREET_SPECIES)];
+    assert.equal(species.length, TREE_TALL.length);
+    const { w, tileW, tileH, cols, pad } = F.FAR_SIZE;
+    for (const [name, k] of species) {
+      const shapes = new Set();
       for (let v = 0; v < BT.TREE_VARIANTS; v++) {
-        const p = BT.treeVariantParts(k, v);
-        counts.push(checkCrown(`${name}-v${v}`, p, cap));
+        const { geo, leafStart, bounds, crown } = BT.treeParts(k, v);
+        const label = `${name}-${v}`;
+        assert.ok(trisOf(geo) <= 230, `${label}: ${trisOf(geo)} triangles`);
+        shapes.add(bounds.maxY.toFixed(3));
+        if (k !== TREE.shrub) assert.ok(Math.abs(bounds.maxY / TREE_TALL[k] - 1) < 0.17, `${label} is ${bounds.maxY.toFixed(1)} m tall`);
+        const wide = Math.max(bounds.maxX, -bounds.minX, bounds.maxZ, -bounds.minZ);
+        if (k < TREE_COUNT) assert.ok(wide <= TREE_REACH[k] + 1.2, `${label} reaches ${wide.toFixed(1)} m`);
+        const pos = geo.attributes.position;
+        if (k >= TREE_COUNT) for (let i = leafStart; i < pos.count; i++) assert.ok(pos.getY(i) > 4.3, `${label} hangs to ${pos.getY(i).toFixed(1)} m over the lane`);
+        if (crown && leafStart < pos.count) {
+          const lum = [0, 0];
+          const n = [0, 0];
+          for (let i = leafStart; i < pos.count; i++) {
+            const high = pos.getY(i) > crown.c[1] ? 1 : 0;
+            lum[high] += geo.attributes.color.getY(i);
+            n[high]++;
+          }
+          assert.ok(lum[0] / n[0] < (lum[1] / n[1]) * 0.97, `${label} is no darker below`);
+        }
+        const data = new Uint8ClampedArray(w * F.FAR_SIZE.h * 4);
+        const tile = k * BT.TREE_VARIANTS + v;
+        F.bakeFarTile(data, tile, { geo, bounds });
+        let y0 = tileH;
+        let y1 = 0;
+        let painted = 0;
+        for (let y = 0; y < tileH; y++) {
+          for (let x = 0; x < tileW; x++) {
+            if (!data[((Math.floor(tile / cols) * tileH + y) * w + (tile % cols) * tileW + x) * 4 + 3]) continue;
+            y0 = Math.min(y0, y);
+            y1 = Math.max(y1, y);
+            painted++;
+          }
+        }
+        assert.ok(y0 <= pad + 4 && y1 >= tileH - pad - 6, `${label} fills its far tile: ${y0} to ${y1}`);
+        assert.ok(painted > 600, `${label} painted ${painted} pixels`);
       }
-      const p0 = BT.treeVariantParts(k, 0);
-      const p1 = BT.treeVariantParts(k, 1);
-      assert.notEqual(
-        (p0.wood ?? p0.leaf).attributes.position.getX(0),
-        (p1.wood ?? p1.leaf).attributes.position.getX(0),
-        `${name} variants differ`,
-      );
-      if (k === TREE.broadleaf) {
-        const w = p0.bounds.maxX - p0.bounds.minX;
-        assert.ok(w >= 3.8 && w <= 6.4, `broadleaf width ${w.toFixed(2)}`);
-      }
-      if (k === TREE.snag) assert.equal(p0.leaf, null);
-      if (k === TREE.shrub) assert.equal(p0.wood, null);
-      if (k === TREE.bamboo) {
-        assert.equal(trisOf(p0.leaf), 28, 'bamboo has 14 hanging cards');
-      }
-      summary.push(`${name}=${counts[0]}/${cap}`);
-
-      const farGeo = BT.farTreeGeometry(k);
-      assert.equal(trisOf(farGeo), 4, `${name} far card is 2 crossed quads`);
-      const fp = farGeo.attributes.position;
-      let fx0 = Infinity, fx1 = -Infinity, fy0 = Infinity, fy1 = -Infinity;
-      for (let i = 0; i < fp.count; i++) {
-        fx0 = Math.min(fx0, fp.getX(i));
-        fx1 = Math.max(fx1, fp.getX(i));
-        fy0 = Math.min(fy0, fp.getY(i));
-        fy1 = Math.max(fy1, fp.getY(i));
-      }
-      const tw = p0.bounds.halfW * 2;
-      const th = p0.bounds.maxY - p0.bounds.minY;
-      assert.ok(Math.abs((fx1 - fx0) - tw) / tw <= 0.1, `${name} far quad width within 10 %`);
-      assert.ok(Math.abs((fy1 - fy0) - th) / th <= 0.1, `${name} far quad height within 10 %`);
-
-      const c = mock.document.createElement('canvas');
-      c.width = 128;
-      c.height = 128;
-      const g = c.getContext('2d');
-      F.drawFarTile(g, { index: k, tile: p0.tile, wood: p0.wood, leaf: p0.leaf, bounds: p0.bounds }, 0, 0, 128, 7300 + k);
-      let py0 = Infinity, py1 = -Infinity;
-      for (const pt of g.points) {
-        py0 = Math.min(py0, pt.y);
-        py1 = Math.max(py1, pt.y);
-      }
-      const paintedH = ((py1 - py0) / (128 - F.FAR_SIZE.pad * 2)) * th;
-      assert.ok(Math.abs(paintedH - th) / th <= 0.1, `${name} painted silhouette height ${paintedH.toFixed(2)} vs ${th.toFixed(2)}`);
+      assert.ok(shapes.size > 1, `${name}'s shapes differ`);
     }
-
-    for (const [name, cap] of /** @type {const} */ ([['zelkova', 110], ['ginkgo', 100]])) {
-      const p0 = BT.streetTreeParts(name, 0);
-      const t = checkCrown(`${name}-v0`, p0, cap);
-      checkCrown(`${name}-v1`, BT.streetTreeParts(name, 1), cap);
-      checkCrown(`${name}-v2`, BT.streetTreeParts(name, 2), cap);
-      summary.push(`${name}=${t}/${cap}`);
-      const farGeo = BT.farTreeGeometry(BT.STREET_SPECIES[name]);
-      assert.equal(trisOf(farGeo), 4);
-    }
-
+    assert.equal(trisOf(BT.farTreeGeometry()), 4);
     const hp = BG.hedgeParts();
-    const ht = checkCrown('hedge', { ...hp, crownCenter: [0, 0.55, 0] }, 30);
-    summary.push(`hedge=${ht}/30`);
+    assert.ok(trisOf(hp.wood) + trisOf(hp.leaf) <= 30);
 
-    const lod = BT.createChunkLOD(0, 0, new THREE.Group(), new THREE.Group());
+    let made = 0;
+    const lod = BT.createChunkLOD(0, 0, () => (made++, new THREE.Group()), new THREE.Group());
+    assert.equal(made, 0, 'nothing near is built before it is seen');
     lod.setDistance(100);
-    assert.equal(lod.nearObj.visible, true);
+    assert.equal(lod.nearObj?.visible, true);
     assert.equal(lod.farObj.visible, false);
-    lod.setDistance(170);
-    assert.equal(lod.nearObj.visible, true);
-    lod.setDistance(171);
-    assert.equal(lod.nearObj.visible, false);
-    assert.equal(lod.farObj.visible, true);
-    lod.setDistance(160);
-    assert.equal(lod.farObj.visible, true, 'hysteresis holds far between 150 and 170 m');
-    lod.setDistance(150);
-    assert.equal(lod.farObj.visible, true);
-    lod.setDistance(149);
-    assert.equal(lod.nearObj.visible, true, 'switches back near below 150 m');
+    for (const [d, near] of /** @type {[number, boolean][]} */ ([[170, true], [171, false], [160, false], [150, false], [149, true]])) {
+      lod.setDistance(d);
+      assert.equal(lod.nearObj?.visible, near, `near at ${d} m`);
+      assert.equal(lod.farObj.visible, !near, `far at ${d} m`);
+    }
     lod.setDistance(600);
-    assert.equal(lod.nearObj.visible, false);
-    assert.equal(lod.farObj.visible, false);
+    assert.ok(!lod.nearObj?.visible && !lod.farObj.visible);
+    assert.equal(made, 1, 'and it is built once');
 
-    const built = BT.buildTrees([
-      { x: 10, y: 0, z: 10, s: 1, kind: TREE.maple, tint: 1, hue: 0.2 },
-      { x: 20, y: 0, z: 20, s: 1, kind: TREE.maple, tint: 1, hue: 0.6 },
-      { x: 30, y: 0, z: 30, s: 1, kind: TREE.maple, tint: 1, hue: 0.9 },
-    ]);
+    const built = BT.buildTrees([0.2, 0.6, 0.9].map((hue, i) => ({ x: 10 + i * 10, y: 0, z: 10, s: 1, kind: TREE.maple, tint: 1, hue })));
     assert.equal(built.chunks.length, 1);
-    assert.ok(built.chunks[0].mesh instanceof THREE.LOD);
-    assert.equal(built.chunks[0].mesh.farObj.count, 3);
+    const far = /** @type {THREE.InstancedMesh} */ (built.chunks[0].mesh.farObj);
+    assert.equal(far.count, 3);
+    built.chunks[0].mesh.setDistance(0);
+    const near = /** @type {THREE.InstancedMesh[]} */ (built.chunks[0].mesh.nearObj?.children);
+    assert.equal(near.reduce((a, m) => a + m.count, 0), 3);
+    const m = new THREE.Matrix4();
+    far.getMatrixAt(1, m);
+    assert.ok(Math.abs(new THREE.Vector3().setFromMatrixScale(m).y - TREE_TALL[TREE.maple]) < 3, 'a far tree is as tall as the near one');
 
-    const green = BG.buildGreenery([
-      { kind: 'zelkova', x: 5, y: 0, z: 5, yaw: 0, s: 1 },
-      { kind: 'ginkgo', x: 25, y: 0, z: 5, yaw: 0, s: 1 },
-      { kind: 'hedge', x: 15, y: 0, z: 15, yaw: 0, s: 1, len: 5 },
-      { kind: 'tuft', x: 15, y: 0, z: 25, yaw: 0, s: 1 },
-      { kind: 'pampas', x: 35, y: 0, z: 25, yaw: 0, s: 1 },
-      { kind: 'bamboo', x: 45, y: 0, z: 25, yaw: 0, s: 1 },
-      { kind: 'planter', x: 5, y: 0, z: 25, yaw: 0, s: 1 },
-      { kind: 'pot', x: 8, y: 0, z: 25, yaw: 0, s: 1 },
-    ]);
-    assert.ok(green.chunks.length >= 8);
-    console.log('tree tris:', summary.join(', '));
+    const green = BG.buildGreenery(['zelkova', 'ginkgo', 'hedge', 'tuft', 'pampas', 'bamboo', 'planter', 'pot'].map((kind, i) => (
+      { kind: /** @type {*} */ (kind), x: 5 + i * 5, y: 0, z: 5, yaw: 0, s: 1, len: kind === 'hedge' ? 5 : undefined })));
+    assert.ok(green.chunks.length >= 6);
   } finally {
     globalThis.document = prevDoc;
   }

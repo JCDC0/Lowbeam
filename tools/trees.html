@@ -13,104 +13,66 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="info">rows: spruce broadleaf sugi / birch maple pine / bamboo shrub snag / zelkova ginkgo hedge (3 shapes + far card back row). drag to orbit, wheel to zoom</div>
+<div id="info">rows, back to front: bamboo shrub snag zelkova ginkgo / birch maple pine / spruce broadleaf sugi, four shapes each, their far cards 24 m behind. drag to orbit, wheel to zoom</div>
 <script type="module">
-// Dev tool: looks at every tree species (3 shape variants + far silhouette cross). window.__lowbeam.shot('name') saves a capture.
+// Dev tool: looks at every tree species: four shapes, and the cross of cards that stands for each far away. window.__lowbeam.shot('name') saves a capture.
 import * as THREE from 'three';
 import { createStage } from '/src/render/stage.js';
-import {
-  STREET_SPECIES,
-  TREE_VARIANTS,
-  farTreeGeometry,
-  streetTreeParts,
-  treeMaterials,
-  treeTint,
-  treeVariantParts,
-} from '/src/world/build-trees.js';
+import { FAR_SWITCH, STREET_SPECIES, TREE_VARIANTS, buildTreeChunks, treeMaterials, treeParts, treeTint } from '/src/world/build-trees.js';
 import { hedgeParts } from '/src/world/build-greenery.js';
-import { TREE_COUNT } from '/src/world/forest.js';
 
 const stage = createStage(document.getElementById('c'));
 stage.configure({ lines: 720, psx: false });
 const { scene, camera } = stage;
 scene.background = new THREE.Color(0x6b7f98);
-scene.add(new THREE.HemisphereLight(0xc2cfe0, 0x3b352c, 1.35));
+const hemi = new THREE.HemisphereLight(0xc2cfe0, 0x3b352c, 1.35);
+scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffe0b2, 1.5);
 sun.position.set(-28, 36, 42);
 scene.add(sun);
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 120), new THREE.MeshLambertMaterial({ color: 0x3c4d2e }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshLambertMaterial({ color: 0x3c4d2e }));
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
-const mats = treeMaterials();
-const col = new THREE.Color();
+/** Eleven species in two blocks, the shapes side by side: the full trees in front, what stands for them far away behind. */
+const near = [];
+const far = [];
 const tris = [];
-const farTris = [];
-
-function placeParts(parts, x, z, tintColor) {
-  if (parts.wood) {
-    const m = new THREE.InstancedMesh(parts.wood, mats.wood, 1);
-    m.setMatrixAt(0, new THREE.Matrix4().makeTranslation(x, 0, z));
-    if (tintColor) m.setColorAt(0, tintColor);
-    scene.add(m);
-  }
-  if (parts.leaf) {
-    const m = new THREE.InstancedMesh(parts.leaf, mats.leaf, 1);
-    m.setMatrixAt(0, new THREE.Matrix4().makeTranslation(x, 0, z));
-    if (tintColor) m.setColorAt(0, tintColor);
-    scene.add(m);
+const col = new THREE.Color();
+for (let k = 0; k <= STREET_SPECIES.ginkgo; k++) {
+  tris.push(Array.from({ length: TREE_VARIANTS }, (_, v) => treeParts(k, v).geo.attributes.position.count / 3));
+  for (let v = 0; v < TREE_VARIANTS; v++) {
+    const { r, g, b } = treeTint(k, 1, [0.2, 0.5, 0.75, 0.95][v], col);
+    const x = ((k % 4) - 1.5) * 46 + (v - 1.5) * 11;
+    const z = (Math.floor(k / 4) - 1) * -64;
+    const tree = { x, y: 0, z, yaw: 0, s: 1, tall: 1, kind: k, variant: v, r, g, b };
+    near.push(tree);
+    far.push({ ...tree, z: z - 24 });
   }
 }
-
-for (let k = 0; k < TREE_COUNT; k++) {
-  const row = Math.floor(k / 3);
-  const column = k % 3;
-  const bx = (column - 1) * 18;
-  const bz = (row - 1.5) * 14;
-  const p0 = treeVariantParts(k, 0);
-  const count = (p0.wood ? p0.wood.attributes.position.count / 3 : 0) + (p0.leaf ? p0.leaf.attributes.position.count / 3 : 0);
-  tris.push(count);
-  const fg = farTreeGeometry(k);
-  farTris.push(fg.attributes.position.count / 3);
-  for (let v = 0; v < TREE_VARIANTS; v++) {
-    const hue = k === 4 ? [0.1, 0.55, 0.9][v] : 0.5;
-    placeParts(treeVariantParts(k, v), bx + (v - 1) * 4.8, bz, treeTint(k, 1, hue, col.clone()));
+for (const [trees, dist] of [[near, 0], [far, FAR_SWITCH + 1]]) {
+  const { group, chunks } = buildTreeChunks('trees', trees);
+  scene.add(group);
+  for (const c of chunks) {
+    c.mesh.setDistance(dist);
+    c.mesh.update = () => {};
   }
-  const fm = new THREE.InstancedMesh(fg, mats.far, 1);
-  fm.setMatrixAt(0, new THREE.Matrix4().makeTranslation(bx, 0, bz - 5.2));
-  fm.setColorAt(0, treeTint(k, 1, 0.5, col.clone()));
-  scene.add(fm);
 }
-
-const streetRow = 1.5 * 14;
-[['zelkova', STREET_SPECIES.zelkova, -18], ['ginkgo', STREET_SPECIES.ginkgo, 0]].forEach(([name, idx, bx]) => {
-  const p0 = streetTreeParts(name, 0);
-  tris.push((p0.wood ? p0.wood.attributes.position.count / 3 : 0) + (p0.leaf ? p0.leaf.attributes.position.count / 3 : 0));
-  const fg = farTreeGeometry(idx);
-  farTris.push(fg.attributes.position.count / 3);
-  for (let v = 0; v < TREE_VARIANTS; v++) {
-    placeParts(streetTreeParts(name, v), bx + (v - 1) * 5.2, streetRow, null);
-  }
-  const fm = new THREE.InstancedMesh(fg, mats.far, 1);
-  fm.setMatrixAt(0, new THREE.Matrix4().makeTranslation(bx, 0, streetRow - 5.2));
-  scene.add(fm);
-});
-
 const hp = hedgeParts();
-tris.push(hp.wood.attributes.position.count / 3 + hp.leaf.attributes.position.count / 3);
-const hWood = new THREE.InstancedMesh(hp.wood, mats.wood, 1);
-const hLeaf = new THREE.InstancedMesh(hp.leaf, mats.leaf, 1);
-const hMat = new THREE.Matrix4().compose(new THREE.Vector3(18, 0, streetRow), new THREE.Quaternion(), new THREE.Vector3(4, 1, 1));
-hWood.setMatrixAt(0, hMat);
-hLeaf.setMatrixAt(0, hMat);
-scene.add(hWood, hLeaf);
+const hMat = new THREE.Matrix4().compose(new THREE.Vector3(70, 0, -60), new THREE.Quaternion(), new THREE.Vector3(4, 1, 1));
+for (const [geo, mat] of [[hp.wood, treeMaterials().wood], [hp.leaf, treeMaterials().leaf]]) {
+  const m = new THREE.InstancedMesh(geo, mat, 1);
+  m.setMatrixAt(0, hMat);
+  scene.add(m);
+}
 
+const at = new THREE.Vector3(0, 6, 0);
 let yaw = 0.0;
 let pitch = 0.42;
 let dist = 54;
 function frame() {
-  camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, 4 + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
-  camera.lookAt(0, 3, 0);
+  camera.position.set(at.x + Math.sin(yaw) * Math.cos(pitch) * dist, at.y + Math.sin(pitch) * dist, at.z + Math.cos(yaw) * Math.cos(pitch) * dist);
+  camera.lookAt(at);
   stage.render();
 }
 (function loop() { frame(); requestAnimationFrame(loop); })();
@@ -123,8 +85,8 @@ addEventListener('pointermove', (e) => {
   pitch = Math.max(-0.05, Math.min(1.4, pitch + (e.clientY - drag[1]) * 0.01));
   drag = [e.clientX, e.clientY];
 });
-addEventListener('wheel', (e) => (dist = Math.max(8, Math.min(140, dist + e.deltaY * 0.03))));
-window.__lowbeam = { stage, tris, farTris, view(y, p, d) { yaw = y; pitch = p; dist = d; frame(); }, shot: (name) => { frame(); return stage.shot(name); } };
+addEventListener('wheel', (e) => (dist = Math.max(8, Math.min(260, dist + e.deltaY * 0.03))));
+window.__lowbeam = { stage, tris, hemi, sun, scene, view(x, z, y, p, d) { at.set(x, 7, z); yaw = y; pitch = p; dist = d; frame(); }, shot: (name) => { frame(); return stage.shot(name); } };
 </script>
 </body>
 </html>
