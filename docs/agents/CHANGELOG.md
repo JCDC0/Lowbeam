@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.26.0 (2026-12-24)
+
+Sounds for damage (Jc). All synthesized, as before (`src/audio/damage-sounds.js`).
+
+- Fire roars and crackles, louder and from its side as the player nears; explosions have a crack, a body, a deep boom, falling debris and a rumble, and come late and dull from far off.
+- Tires burst with a bang and a hiss, one after the other over a strip. A flat slaps once a turn of the wheel, a bare rim grinds, and wrecks that slide on theirs are heard too. Lost wheels thud, panels clang.
+- The engine key: a click and a shudder as it stops, metal that ticks while it cools, the starter as it starts again. A dead engine steams.
+- Tires on oil squeal far less.
+- Each sound was rendered and measured (level, clipping, spectrum) and seen to start at the right moment in the game. Nobody has listened to them yet.
+
 ## 0.25.1 (2026-12-24)
 
 - The skill bar is a quarter wider with thicker lines and larger names, and never reaches into the minimap or the speedometer on a narrow window. All five skills fired in the game: each does what it should.

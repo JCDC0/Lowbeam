@@ -1,0 +1,297 @@
+/**
+ * What a breaking car sounds like: fire, explosions, bursting tires, a flat slapping round, a rim on the road, wheels and
+ * panels that hit the ground, the starter and an engine that ticks as it cools. The numbers at the top are pure; the
+ * `DamageSounds` below plays them on the graph of `AudioSystem` (audio.js), through the camera low-pass like the tires.
+ */
+
+import { clamp } from '../core/mathx.js';
+import { panOf } from './traffic-voices.js';
+
+/** How far each is heard, meters. */
+export const HEARD = { blast: 420, fire: 85, scrape: 120, part: 70 };
+/** Meters a second a blast's sound travels. */
+const SOUND = 343;
+/** Seconds between two parts heard landing, so a shower of them stays a clatter. */
+const PART_GAP = 0.045;
+const LEVEL = { roar: 1.7, crackle: 3.2, flap: 1.7, scrape: 1.25, grind: 0.12, steam: 0.1 };
+
+/** How bright a fire's roar is at rest, Hz. */
+const FIRE_TONE = 620;
+
+/** @typedef {{ x: number, y?: number, z: number, power?: number }} Source */
+/** @typedef {{ x: number, z: number, yaw: number }} Ear */
+
+/** Loudness by distance: whole within a few meters, nothing at `range`. @param {number} d @param {number} range @param {number} near m at which it is halved */
+export function fade(d, range, near) {
+  return d >= range ? 0 : (1 / (1 + d / near)) * (1 - d / range);
+}
+
+/**
+ * The fires as one voice: how loud, and from which side.
+ * @param {Source[]} fires @param {Ear} ear @returns {{ gain: number, pan: number }}
+ */
+export function fireHeard(fires, ear) {
+  let gain = 0;
+  let pan = 0;
+  for (const f of fires) {
+    const d = Math.hypot(f.x - ear.x, f.z - ear.z);
+    const g = fade(d, HEARD.fire, 9) * Math.min(1, f.power ?? 1);
+    gain += g;
+    // One's own fire is all round.
+    if (d > 3) pan += g * panOf(ear, f.x, f.z);
+  }
+  return { gain: Math.min(1.2, gain), pan: gain ? clamp(pan / gain, -1, 1) : 0 };
+}
+
+/**
+ * What the player's bad wheels do: the slap of a flat, once a turn (`rate` Hz), and the rims on the road.
+ * @param {{ tires: string[], speed: number, contact: boolean }} s @param {number} [radius] of a wheel
+ */
+export function wheelsHeard(s, radius = 0.33) {
+  const flat = s.tires.filter((t) => t === 'flat').length;
+  const gone = s.tires.filter((t) => t === 'gone').length;
+  if (!s.contact || (!flat && !gone)) return { flap: 0, rate: 1, scrape: 0 };
+  return {
+    flap: flat ? clamp(s.speed / 14, 0, 1) * (0.65 + 0.35 * Math.min(1, flat / 2)) : 0,
+    rate: clamp(s.speed / (2 * Math.PI * radius), 1, 26),
+    // A bare rim always grinds, a flat's only once it runs on it fast.
+    scrape: Math.min(1, clamp(s.speed / 22, 0, 1) * (0.7 * Math.min(1.4, gone)) + (flat ? 0.3 * clamp((s.speed - 15) / 25, 0, 1) : 0)),
+  };
+}
+
+/** The loudest wreck sliding on its rims. @param {{ x: number, z: number, speed: number }[]} wrecks @param {Ear} ear */
+export function wrecksHeard(wrecks, ear) {
+  let best = { gain: 0, pan: 0, speed: 0 };
+  for (const w of wrecks) {
+    const gain = fade(Math.hypot(w.x - ear.x, w.z - ear.z), HEARD.scrape, 12) * clamp(w.speed / 18, 0, 1);
+    if (gain > best.gain) best = { gain, pan: panOf(ear, w.x, w.z), speed: w.speed };
+  }
+  return best;
+}
+
+export class DamageSounds {
+  /**
+   * @param {import('./audio.js').AudioSystem} au
+   * @param {{ g: (v?: number) => GainNode, bq: (type: BiquadFilterType, f: number, q?: number) => BiquadFilterNode, loop: (b: AudioBuffer) => AudioBufferSourceNode, lfo: (type: OscillatorType, f: number, depth: number, to: AudioParam) => OscillatorNode, pink: AudioBuffer, white: AudioBuffer, crackle: AudioBuffer }} kit
+   */
+  constructor(au, { g, bq, loop, lfo, pink, white, crackle }) {
+    this.au = au;
+    this.pink = pink;
+    const c = au.ctx;
+    const pan = () => (c.createStereoPanner ? c.createStereoPanner() : g(1));
+    // Fire: a low roar that never burns evenly, and wood-like crackle over it.
+    const flutter = g(0.62);
+    lfo('sine', 2.3, 0.2, flutter.gain);
+    lfo('triangle', 5.9, 0.13, flutter.gain);
+    lfo('sine', 0.7, 0.12, flutter.gain);
+    this.fireTone = bq('lowpass', FIRE_TONE, 0.6);
+    this.roar = g(0);
+    this.crackle = g(0);
+    this.firePan = pan();
+    loop(pink).connect(this.fireTone).connect(flutter).connect(this.roar).connect(this.firePan);
+    loop(crackle).connect(bq('bandpass', 1900, 0.5)).connect(this.crackle).connect(this.firePan);
+    this.firePan.connect(au.bus.view);
+    // A flat: a saw opens the noise at once and lets it fall, so each turn is a slap.
+    const slap = g(0.42);
+    this.flapRate = lfo('sawtooth', 8, -0.42, slap.gain);
+    this.flap = g(0);
+    loop(pink).connect(bq('lowpass', 260, 1.1)).connect(slap);
+    // The rubber's own smack, which cuts through the engine.
+    loop(white).connect(bq('bandpass', 760, 1.4)).connect(g(0.5)).connect(slap);
+    slap.connect(this.flap).connect(au.bus.view);
+    this.rims = [0, 1].map(() => {
+      // Steel on asphalt: two hard bands of noise and a buzz under them.
+      const out = g(0);
+      const side = pan();
+      const low = bq('bandpass', 1750, 5);
+      const high = bq('bandpass', 3400, 7);
+      const src = loop(white);
+      src.connect(low).connect(out);
+      src.connect(high).connect(g(0.7)).connect(out);
+      loop(crackle).connect(bq('highpass', 2400, 0.7)).connect(g(0.5)).connect(out);
+      const buzz = c.createOscillator();
+      buzz.type = 'sawtooth';
+      buzz.frequency.value = 310;
+      buzz.start();
+      buzz.connect(bq('bandpass', 1250, 2)).connect(g(LEVEL.grind / LEVEL.scrape)).connect(out);
+      out.connect(side).connect(au.bus.view);
+      return { out, side, low, high, buzz };
+    });
+    this.steam = g(0);
+    loop(white).connect(bq('highpass', 4600, 0.6)).connect(this.steam).connect(au.bus.view);
+    /** What the wheels, the key and the engine were the last frame. @type {string[]} */
+    this.tires = ['ok', 'ok', 'ok', 'ok'];
+    this.ignition = true;
+    this.tickAt = 0;
+    this.partAt = -1;
+  }
+
+  /** @param {AudioParam} p @param {number} v @param {number} t @param {number} [tau] */
+  to(p, v, t, tau = 0.08) {
+    p.cancelScheduledValues(t);
+    p.setTargetAtTime(v, t, tau);
+  }
+
+  /**
+   * One drive frame.
+   * @param {any} s the vehicle state @param {Source[]} fires @param {{ x: number, z: number, speed: number }[]} wrecks sliding on their rims @param {number} t
+   */
+  update(s, fires, wrecks, t) {
+    const fire = fireHeard(fires, s);
+    this.to(this.roar.gain, fire.gain * LEVEL.roar, t, 0.15);
+    this.to(this.crackle.gain, fire.gain * LEVEL.crackle, t, 0.15);
+    // The wind tears at the fire of a car that moves.
+    this.to(this.fireTone.frequency, FIRE_TONE + Math.min(700, s.speed * 16), t, 0.2);
+    if ('pan' in this.firePan) this.to(this.firePan.pan, fire.pan * 0.8, t, 0.1);
+
+    const own = wheelsHeard(s);
+    this.to(this.flap.gain, own.flap * LEVEL.flap, t, 0.05);
+    this.to(this.flapRate.frequency, own.rate, t, 0.05);
+    const far = wrecksHeard(wrecks, s);
+    for (const [k, v] of [{ gain: own.scrape, pan: 0, speed: s.speed }, far].entries()) {
+      const r = this.rims[k];
+      this.to(r.out.gain, v.gain * LEVEL.scrape, t, 0.05);
+      if (v.gain <= 0) continue;
+      this.to(r.low.frequency, 1300 + v.speed * 16, t, 0.08);
+      this.to(r.high.frequency, 2700 + v.speed * 26, t, 0.08);
+      this.to(r.buzz.frequency, 190 + v.speed * 6, t, 0.08);
+      if ('pan' in r.side) this.to(r.side.pan, v.pan * 0.8, t, 0.08);
+    }
+
+    s.tires.forEach((/** @type {string} */ now, /** @type {number} */ i) => {
+      const was = this.tires[i];
+      if (now !== was && now !== 'ok') {
+        const pan = i % 2 ? 0.45 : -0.45;
+        if (now === 'gone') this.wheelOff(t, pan, was === 'ok');
+        // Over a strip the wheels go one after the other, the rear ones when they get there.
+        else this.burst(t + (i % 2) * 0.014 + (i > 1 ? 2.6 / Math.max(8, s.speed) : 0), pan);
+      }
+      this.tires[i] = now;
+    });
+
+    if (s.ignition !== this.ignition) {
+      this.ignition = s.ignition;
+      if (s.ignition) this.starter(t, s.starting);
+      else this.keyOff(t);
+      this.tickAt = t + 1;
+    }
+    // Hot metal ticks as it shrinks, slower as it cools.
+    const hot = s.ignition || s.blown || s.totaled ? 0 : clamp((s.temp - 81) / 24, 0, 1);
+    if (hot > 0 && t >= this.tickAt) {
+      this.au.blip(t, { f: 3100 + Math.random() * 1500, dur: 0.05, gain: 0.05 + 0.06 * hot, type: 'triangle', dest: this.au.bus.view });
+      this.tickAt = t + (0.25 + Math.random() * 1.1) / (0.35 + hot);
+    }
+    // A dead engine steams a while.
+    this.to(this.steam.gain, s.blown && !s.engineOn && !s.totaled ? LEVEL.steam * clamp(1 - (s.burn - 9) / 20, 0, 1) : 0, t, 0.3);
+  }
+
+  /** A gain and a side for one sound, gone by itself. @param {number} pan */
+  place(pan) {
+    const c = this.au.ctx;
+    const p = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
+    if ('pan' in p) p.pan.value = clamp(pan, -1, 1) * 0.85;
+    p.connect(this.au.bus.view);
+    return p;
+  }
+
+  /**
+   * A car going up: the crack, a body that rolls down, the pressure under it, debris raining and a long rumble. From afar it comes late and dull.
+   * @param {number} d meters away @param {number} pan @param {number} [size] 1 for a car, less for a backfiring engine @param {number} [at]
+   */
+  blast(d, pan, size = 1, at = this.au.ctx.currentTime) {
+    const k = fade(d, HEARD.blast, 55) * size;
+    if (k < 0.015) return;
+    const { au } = this;
+    const c = au.ctx;
+    const t = at + d / SOUND;
+    const dest = this.place(d < 4 ? 0 : pan);
+    const clear = 1 - clamp(d / 260, 0, 0.9);
+    if (clear > 0.3) au.noiseBurst(t, { f: 1500, q: 0.6, dur: 0.07, gain: 1.1 * k * clear, type: 'highpass', dest });
+    const body = c.createBufferSource();
+    body.buffer = au.white;
+    const low = c.createBiquadFilter();
+    low.type = 'lowpass';
+    low.Q.value = 0.8;
+    low.frequency.setValueAtTime(400 + 2600 * clear, t);
+    low.frequency.exponentialRampToValueAtTime(110, t + 0.85 * size + 0.1);
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(1.5 * k, t + 0.012);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + 1.15 * size + 0.15);
+    body.connect(low).connect(env).connect(dest);
+    body.start(t, Math.random() * 0.6);
+    body.stop(t + 1.4);
+    au.blip(t, { f: 88, f2: 24, dur: 1.1 * size + 0.1, gain: 1.5 * k, type: 'sine', dest });
+    if (size > 0.7) {
+      au.noiseBurst(t + 0.12, { f: 150, q: 0.7, dur: 2.4, gain: 1.6 * k, type: 'lowpass', dest, buf: this.pink });
+      au.noiseBurst(t + 0.2, { f: 2300, q: 0.6, dur: 1.3, gain: 0.9 * k * clear, dest, buf: au.crackle });
+    }
+  }
+
+  /** A tire bursts: the bang and the air that follows it. @param {number} t @param {number} pan */
+  burst(t, pan) {
+    const { au } = this;
+    const dest = this.place(pan);
+    au.noiseBurst(t, { f: 950, q: 0.6, dur: 0.075, gain: 1.7, dest });
+    au.blip(t, { f: 210, f2: 58, dur: 0.12, gain: 1.0, type: 'sine', dest });
+    au.noiseBurst(t + 0.03, { f: 3100, q: 0.8, dur: 0.6, gain: 0.32, type: 'highpass', dest });
+  }
+
+  /** A wheel comes off: the hub drops, the studs ring. @param {number} t @param {number} pan @param {boolean} full whether there was still air in it */
+  wheelOff(t, pan, full) {
+    if (full) this.burst(t, pan);
+    const { au } = this;
+    const dest = this.place(pan);
+    au.noiseBurst(t + 0.02, { f: 620, q: 0.8, dur: 0.16, gain: 1.0, type: 'lowpass', dest });
+    this.clang(t + 0.04, 410, 0.4, 0.6, dest);
+  }
+
+  /** Struck steel: partials that belong to no chord. @param {number} t @param {number} f @param {number} gain @param {number} dur @param {AudioNode} dest */
+  clang(t, f, gain, dur, dest) {
+    [[1, 1], [1.77, 0.7], [2.76, 0.5], [4.21, 0.3]].forEach(([m, a]) => this.au.blip(t, { f: f * m, dur: dur / Math.sqrt(m), gain: gain * a, type: 'triangle', dest }));
+  }
+
+  /** The starter: it whirs in jerks, then the engine catches. @param {number} t @param {number} time seconds it turns */
+  starter(t, time) {
+    if (!(time > 0)) return;
+    const { au } = this;
+    this.au.click(t, 0.9);
+    for (let k = 0, at = t + 0.05; at < t + time; k++, at += 0.088) {
+      au.blip(at, { f: 118 + k * 3, f2: 82, dur: 0.075, gain: 0.34, type: 'sawtooth', dest: au.bus.view });
+      au.noiseBurst(at, { f: 1500, q: 1.6, dur: 0.06, gain: 0.34, dest: au.bus.view });
+    }
+    au.noiseBurst(t + time, { f: 260, q: 0.8, dur: 0.22, gain: 0.8, type: 'lowpass', dest: au.bus.view });
+  }
+
+  /** The key turned back: a click, and the engine shakes once as it stops. @param {number} t */
+  keyOff(t) {
+    this.au.click(t, 1);
+    this.au.blip(t + 0.05, { f: 62, f2: 30, dur: 0.24, gain: 0.55, type: 'sine', dest: this.au.bus.view });
+  }
+
+  /**
+   * A part hits the road. @param {string} kind @param {number} hit m/s @param {number} d meters away @param {number} pan @param {number} [at]
+   */
+  part(kind, hit, d, pan, at = this.au.ctx.currentTime) {
+    const k = fade(d, HEARD.part, 12) * clamp(hit / 6, 0.15, 1);
+    if (k < 0.03 || at < this.partAt + PART_GAP) return;
+    this.partAt = at;
+    const { au } = this;
+    const dest = this.place(pan);
+    if (kind === 'wheel') {
+      // Rubber: a hollow thump, with a little of the rim.
+      au.blip(at, { f: 135, f2: 62, dur: 0.17, gain: 0.95 * k, type: 'sine', dest });
+      au.noiseBurst(at, { f: 480, q: 0.9, dur: 0.09, gain: 0.7 * k, type: 'lowpass', dest });
+      return;
+    }
+    const f = { bumper: 290, hood: 230, door: 260, mirror: 880, scrap: 640 }[kind] ?? 500;
+    this.clang(at, f * (0.9 + Math.random() * 0.2), 0.3 * k, 0.3, dest);
+    au.noiseBurst(at, { f: f * 5, q: 1.2, dur: 0.12, gain: 0.55 * k, dest });
+  }
+
+  /** Quiet at once: the drive starts anew. */
+  reset() {
+    this.tires = ['ok', 'ok', 'ok', 'ok'];
+    this.ignition = true;
+  }
+}

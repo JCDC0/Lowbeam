@@ -44,6 +44,7 @@ import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
 import { HudMotion } from './ui/hud-motion.js';
 import { audio } from './audio/audio.js';
+import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { JOIN, StreetRaces } from './race/street-race.js';
@@ -663,7 +664,6 @@ export class Drive {
       if (e.type === 'spiked') {
         spikeTires(s, this.car.spec, e.strip);
         this.bump(6);
-        audio.impact(9);
       }
       this.policeEvent(e, lost);
     }
@@ -1388,7 +1388,6 @@ export class Drive {
     if (!asked && !(this.keyReady && drive.throttle > 0.4)) return;
     s.ignition = true;
     s.starting = START_TIME;
-    audio.ui('select');
   }
 
   /** The car is done for: the fireball, the wheels, over it goes if the hit was hard enough. @param {any} s @param {number} hit m/s @param {number} side its change of speed to the left */
@@ -1397,6 +1396,7 @@ export class Drive {
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
     this.bump(20);
     audio.impact(24);
+    audio.blast(0, 0);
     this.flash(0.5);
     const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
     launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
@@ -1466,13 +1466,14 @@ export class Drive {
     }
     for (const b of this.traffic.takeBreakUps()) {
       const a = b.a;
+      const d = Math.hypot(a.x - s.x, a.z - s.z);
+      if (b.blast) audio.blast(d, panOf(s, a.x, a.z));
       if (!near(a)) continue;
       const c = { x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length, width: a.kind.width, color: a.paint };
       for (const wheel of b.wheels) this.throwPart({ kind: 'wheel', wheel }, c);
       for (const kind of b.panels) this.throwPart({ kind }, c);
       this.damageFx.glass(a.x, a.y + 1, a.z, a.vx * 0.5, a.vz * 0.5, 18, a.y);
       for (let k = 0; k < 3; k++) this.oil.drop(a.x + (Math.random() - 0.5) * 3, a.y, a.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 0.9);
-      const d = Math.hypot(a.x - s.x, a.z - s.z);
       if (b.blast) {
         this.damageFx.burst(a.x, a.y + 0.5, a.z);
         if (d < 90) this.bump(5 * (1 - d / 90));
@@ -1519,6 +1520,7 @@ export class Drive {
       for (const a of this.traffic.agents) if (a.wheels && !a.hop && near(a) && Math.hypot(a.vx, a.vz) > 5) this.damageFx.scrape(a.x, a.y, a.z, a.vx, a.vz);
     }
     this.debris.step(dt, this.traffic.groundAt, this.traffic.hitWorld);
+    for (const h of this.debris.takeHits()) audio.damage?.part(h.kind, h.hit, Math.hypot(h.x - s.x, h.z - s.z), panOf(s, h.x, h.z));
     this.debrisView.update(this.debris);
     this.oilView.update(this.oil);
   }
@@ -1533,6 +1535,7 @@ export class Drive {
       this.car.dispose();
     }
     this.car = new Car(spec, paint, this.damageFx.puffs);
+    audio.damage?.reset();
     this.oil.clear();
     this.debris.clear();
     this.oilRun.clear();
@@ -2024,6 +2027,7 @@ export class Drive {
       this.blowsSeen = s.blowCount;
       this.bump(9);
       this.damageFx.burst(s.x - Math.sin(s.yaw) * 2, s.y + 0.3, s.z - Math.cos(s.yaw) * 2);
+      audio.blast(2, 0, 0.5);
       this.banner('ENGINE ON FIRE', { sub: 'GET TO A GARAGE BEFORE IT DIES', tone: 'bad', seconds: 3 });
     }
     if (s.temp >= TEMP_RED + 3 && !this.hotWarned && !s.blown) {
@@ -2311,6 +2315,8 @@ export class Drive {
       sirens: sirenVoices(this.traffic.units().filter((u) => !u.undercover), s, this.time), rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,
       weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
+      fires: this.damageFx.fires,
+      wrecks: this.traffic.agents.filter((a) => a.wheels && !a.hop && a.mode === 'wreck').map((a) => ({ x: a.x, z: a.z, speed: Math.hypot(a.vx, a.vz) })),
     });
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active });
     return null;

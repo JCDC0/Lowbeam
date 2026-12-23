@@ -25,6 +25,7 @@ import { MusicPlayer } from './music.js';
 import { PassBy, passbyDuration, passbyGain } from './passby.js';
 import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.js';
 import { rainGains } from './rain.js';
+import { DamageSounds } from './damage-sounds.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
@@ -161,6 +162,8 @@ export class AudioSystem {
     this.lastN2o = false;
     this.pumping = false;
     this.music = null;
+    /** Fires, bursts and what else a breaking car does. @type {DamageSounds | null} */
+    this.damage = null;
     /** Watches the nearby traffic for cars going past the player. */
     this.passby = new PassBy();
     /** Called with each recorded track as it starts, for a "now playing" line. */
@@ -473,6 +476,8 @@ export class AudioSystem {
       this.rotor = { lfo: lfoOsc, level };
     }
 
+    this.damage = new DamageSounds(this, { g, bq, loop, lfo, pink, white, crackle });
+
     this.built = true;
     this.applyChannels(0);
     this.setMode(this.mode, 0);
@@ -568,7 +573,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: ReturnType<typeof import('./siren.js').sirenVoices>, rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: ReturnType<typeof import('./siren.js').sirenVoices>, rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[] }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -586,6 +591,7 @@ export class AudioSystem {
     this.trafficEngines(f.traffic ? trafficVoices(f.traffic, s, wet) : [], t);
     for (const h of f.horns || []) this.horn(h, s, t);
     for (const k of f.screeches || []) this.screech(k, s, t, wet);
+    this.damage?.update(s, f.fires || [], f.wrecks || [], t);
 
     const e = this.engine;
     const shifting = s.shiftTimer > 0;
@@ -633,7 +639,7 @@ export class AudioSystem {
     glide(fx.wind.filter.frequency, 450 + speed * 14, t);
     glide(fx.scrub.gain.gain, skidN * (loose ? 0.45 : 0.12), t);
     // A narrow band-pass keeps only a sliver of the noise power, so the gains are large.
-    const sq = loose ? 0 : Math.pow(skidN, 1.2) * 1.9 * (1 - 0.35 * wet);
+    const sq = loose ? 0 : Math.pow(skidN, 1.2) * 1.9 * (1 - 0.35 * wet) * (1 - 0.85 * (s.oil || 0));
     const sqTau = 0.04 + 0.04 * wet;
     glide(fx.squeal.gain.gain, sq, t, sqTau);
     glide(fx.squeal2.gain.gain, sq * 0.55, t, sqTau);
@@ -951,6 +957,11 @@ export class AudioSystem {
     this.noiseBurst(t, { f: 620, q: 0.7, dur: 0.48, gain: 0.9 * att, type: 'lowpass', dest: this.bus.view });
     this.noiseBurst(t + 0.02, { f: 2200, q: 6, dur: 0.45, gain: 0.32 * att, dest: this.bus.view });
     this.noiseBurst(t + 0.05, { f: 1800, q: 1.1, dur: 0.55, gain: 0.45 * att, dest: this.bus.view, buf: this.crackle });
+  }
+
+  /** A car blows up `d` meters away. @param {number} d @param {number} pan @param {number} [size] @param {number} [at] */
+  blast(d, pan, size, at) {
+    if (this.built) this.damage?.blast(d, pan, size, at);
   }
 
   /** A crash. `speed` is the closing speed in m/s. @param {number} speed @param {number} [at] */

@@ -216,7 +216,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/police/director.js` | `PoliceDirector`: the whole pursuit from the first notice to the report, as orders the Drive carries out |
 | `src/police/dispatch.js` | `Dispatcher` and shared drop helpers (`straightNext`, `onDropRoute`, `createDropPlanner`): routes calls to stations within 350 m by road or resupply batches, otherwise joins near the player out of sight (behind from 80 m out of view at closing speed from heat 3, side road or ramp ahead, oncoming on two-way roads, or ahead on one-way expressways occluded or past fog at 60 to 75 % speed) with spatial spawn clearance; keeps failed calls |
 | `src/police/units.js`, `heat.js`, `roadblock.js`, `sight.js`, `lights.js`, `pursuit-view.js` | Unit kinds and the roster per heat, attention and heat, roadblocks, spike strips and barriers, line of sight, the light bar's flash pattern, the strip and barriers on the road |
-| `src/audio/*` | Engine synthesis (worklet), effects, ambience, pass-by, the engines of the cars around (`traffic-voices.js`), sirens and the rotor (`siren.js`), the recorded soundtrack and its moods |
+| `src/audio/*` | Engine synthesis (worklet), effects, ambience, pass-by, the engines of the cars around (`traffic-voices.js`), sirens and the rotor (`siren.js`), fire, blasts, tires, rims, parts and the starter (`damage-sounds.js`), the recorded soundtrack and its moods |
 | `src/audio/catalog.js`, `library.js`, `library-rules.js` | The music the game can play: `assets/music/tracks.json` and the player's own folders and songs (IndexedDB, `library.js`) put together with the saved music settings (`catalog.js`: `loadCatalog`, `setOption`, `setLock`, `setFolderEnabled`, `toggleFolderMood`, `setTrackVocal`, `addFiles`, `removeUserFolder`, `onCatalogChange`); the pure rules (audio file names, titles, ids, grouping a pick into folders, saving and applying the settings) are `library-rules.js` |
 | `src/ui/music-panel.js` | The music player in Settings: now playing and the transport, shuffle, vocals, the folders (on, roles, lock, songs, delete) and adding songs or a folder |
 | `src/ui/hud.js`, `cluster.js` | The drive HUD and the one speedometer |
@@ -234,9 +234,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.25.1)
+## Current state (0.26.0)
 
-843 tests pass; the type check is clean. By area:
+847 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -653,7 +653,8 @@ song (`MusicPlayer.previous/skip/pause/resume/playId`, `state()`); the settings 
 that have a singer are saved under `music` in `localStorage`. The player adds songs or a whole folder with
 the browser's pickers; the files are copied into IndexedDB (`lowbeam.music`) and played from object URLs,
 never uploaded, so they stay in that browser (and are the player's own to license). A pause stays through
-the modes until resumed. Police sirens (three voices, a
+the modes until resumed. What breaks is heard since 0.26.0 (`damage-sounds.js`: pure rules `fireHeard`, `wheelsHeard`, `wrecksHeard`, and `DamageSounds`, which plays them; `AudioSystem.damage`): it watches the state's tires and key itself, the Drive gives it the fires, the sliding wrecks,
+`audio.blast` and the parts that strike the road (`Debris.takeHits`). Police sirens (three voices, a
 square and a saw through a band-pass, panned, muffled in the cockpit) and the helicopter's rotor
 (`siren.js`; `node tools/render-engines.mjs`, `node tools/render-sirens.mjs` write check WAVs). Rain audio
 (`rain.js`, 0.9.31): filtered pink noise bed following weather level, stationary car patter fading with speed,

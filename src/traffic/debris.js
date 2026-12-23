@@ -195,11 +195,19 @@ export class Debris {
     /** @type {DebrisItem[]} */
     this._list = [];
     this._seed = 0x2c1b3c6d;
+    /** Parts that struck the road since the last `takeHits`, for the ear. @type {{ kind: DebrisKind, x: number, z: number, hit: number }[]} */
+    this.hits = [];
   }
 
   /** @returns {DebrisItem[]} */
   get list() {
     return this._list;
+  }
+
+  takeHits() {
+    const out = this.hits;
+    this.hits = [];
+    return out;
   }
 
   _rand() {
@@ -473,6 +481,7 @@ export class Debris {
     if (it.y <= gy + sup) {
       it.y = gy + sup;
       if (it._vy < -0.75) {
+        this.hits.push({ kind: it.kind, x: it.x, z: it.z, hit: -it._vy });
         it._vy = -it._vy * DEBRIS.wheelBounceY;
         it._vx *= DEBRIS.wheelBounceXZ;
         it._vz *= DEBRIS.wheelBounceXZ;
@@ -538,6 +547,7 @@ export class Debris {
       it.y = gy + sup;
       if (!it._onGround && it._bounces < 2 && it._vy < -0.55) {
         it._bounces++;
+        this.hits.push({ kind: it.kind, x: it.x, z: it.z, hit: -it._vy });
         it._vy = -it._vy * DEBRIS.partBounceY;
         it._vx *= DEBRIS.partBounceXZ;
         it._vz *= DEBRIS.partBounceXZ;
