@@ -102,6 +102,22 @@ export const FX = {
     life: 0.3,
     sparks: 14,
   },
+  jammer: {
+    color: 0x59e08a,
+    startRadius: 1.5,
+    endRadius: 24,
+    life: 0.65,
+    bandStart: 1.6,
+    bandEnd: 0.35,
+    alphaStart: 0.72,
+    alphaEnd: 0,
+    wallHeight: 1.4,
+    wallRadiusFrac: 0.75,
+    wallAlphaScale: 0.4,
+    staticHz: 24,
+    flickerAlpha: 0.24,
+    duration: 9,
+  },
 };
 
 /** Visual timings and dimensions for the weapons HUD. */
@@ -205,6 +221,37 @@ export function shockwaveState(age, by = 'player') {
     alpha: lerp(cfg.alphaStart, cfg.alphaEnd, t),
     done: age + EPS >= cfg.life,
   };
+}
+
+/**
+ * Jammer green static ring geometry and opacity at `age` seconds.
+ * @param {number} age
+ */
+export function jammerWaveState(age) {
+  const cfg = FX.jammer;
+  const t = clamp(age / cfg.life, 0, 1);
+  const e = easeOutCubic(t);
+  const radius = lerp(cfg.startRadius, cfg.endRadius, e);
+  const staticEpoch = Math.floor((Math.max(0, age) + EPS) * cfg.staticHz);
+  const flicker = 0.7 + 0.3 * Math.abs(hashSigned(staticEpoch * 37 + 11));
+  return {
+    t,
+    radius,
+    wallRadius: radius * cfg.wallRadiusFrac,
+    band: lerp(cfg.bandStart, cfg.bandEnd, t),
+    alpha: lerp(cfg.alphaStart, cfg.alphaEnd, t) * flicker,
+    done: age + EPS >= cfg.life,
+  };
+}
+
+/**
+ * Faint pulsing green flicker opacity around the car while the jammer runs.
+ * @param {number} time seconds
+ * @returns {number}
+ */
+export function jammerFlickerAlpha(time) {
+  const epoch = Math.floor((Math.max(0, time) + EPS) * FX.jammer.staticHz);
+  return FX.jammer.flickerAlpha * (0.55 + 0.45 * Math.abs(hashSigned(epoch * 53 + 7)));
 }
 
 /**

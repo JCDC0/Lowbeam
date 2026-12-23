@@ -48,7 +48,7 @@ function makeRacer(id, over = {}) {
 function makeScene(over = {}) {
   return {
     player: makePlayer(),
-    fire: /** @type {[boolean, boolean, boolean]} */ ([false, false, false]),
+    fire: [false, false, false, false, false],
     cars: [],
     helis: [],
     heat: 5,
@@ -78,10 +78,10 @@ function near(a, b, tol = 1e-6, msg = '') {
   assert.ok(Math.abs(a - b) <= tol, `${msg} expected ${b}, got ${a}`);
 }
 
-test('defaults carry all three weapons, cap charge at 3 and reset cleanly', () => {
+test('defaults carry all five weapons, cap charge at 3 and reset cleanly', () => {
   const a = new Arsenal();
-  assert.deepEqual(a.slots, ['emp', 'shockwave', 'mine']);
-  assert.deepEqual(PLAYER_SLOTS, ['emp', 'shockwave', 'mine']);
+  assert.deepEqual(a.slots, ['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
+  assert.deepEqual(PLAYER_SLOTS, ['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
   assert.equal(a.bars, START_BARS);
   assert.equal(START_BARS, 1);
   assert.equal(MAX_BARS, 3);
@@ -93,8 +93,8 @@ test('defaults carry all three weapons, cap charge at 3 and reset cleanly', () =
   a.earn(10);
   near(a.bars, 3);
 
-  const res = a.step(1 / 60, makeScene({ fire: [false, false, true] }));
-  assert.equal(res.view.slots.length, 3);
+  const res = a.step(1 / 60, makeScene({ fire: [false, false, true, false, false] }));
+  assert.equal(res.view.slots.length, 5);
   assert.equal(res.view.mines.length, 1);
   near(res.view.bars, 2.5);
 
@@ -102,11 +102,12 @@ test('defaults carry all three weapons, cap charge at 3 and reset cleanly', () =
   const after = a.step(1 / 60, makeScene());
   near(after.view.bars, 1);
   assert.equal(after.view.mines.length, 0);
-  assert.equal(after.view.slots[0].rest, 0);
-  assert.equal(after.view.slots[1].rest, 0);
-  assert.equal(after.view.slots[2].rest, 0);
+  for (let i = 0; i < 5; i++) assert.equal(after.view.slots[i].rest, 0);
   assert.equal(after.view.slots[0].lock, null);
   assert.equal(after.view.stalled, false);
+  assert.equal(after.playerBoost, 0);
+  assert.equal(after.jam, 0);
+  assert.equal(after.view.jamming, 0);
 });
 
 test('all three slots fire independently and share the charge pool safely', () => {
@@ -705,4 +706,89 @@ test('1/30 and 1/120 steps agree within one step and share deterministic output'
   }
 
   assert.deepEqual(runScenario(1 / 60), runScenario(1 / 60));
+});
+
+test('turbo costs 1, lasts 2.6 s, eases in over 0.12 s and out over 0.5 s, and rests 2.0 s after', () => {
+  const a = new Arsenal();
+  const start = a.step(0.06, makeScene({ fire: [false, false, false, true, false] }));
+  near(start.view.bars, 0);
+  near(start.playerBoost, 0.5, 1e-6, 'halfway eased in at 0.06 s');
+  assert.equal(start.view.slots[3].ready, false);
+  near(start.view.slots[3].rest, 2.0);
+  assert.ok(start.effects.some((e) => e.type === 'fx' && e.kind === 'turbo' && e.by === 'player'));
+
+  const full = a.step(0.06, makeScene());
+  near(full.playerBoost, 1.0, 1e-6, 'full boost at 0.12 s');
+
+  const mid = a.step(1.98, makeScene());
+  near(mid.playerBoost, 1.0, 1e-6, 'still full boost at 2.10 s');
+
+  const outHalf = a.step(0.25, makeScene());
+  near(outHalf.playerBoost, 0.5, 1e-6, 'halfway eased out at 2.35 s');
+
+  const ended = a.step(0.25, makeScene());
+  near(ended.playerBoost, 0, 1e-6, 'boost over at 2.60 s');
+  near(ended.view.slots[3].rest, 2.0, 1e-6, '2.0 s rest begins after turbo finishes');
+
+  a.earn(1);
+  const resting = a.step(1.9, makeScene({ fire: [false, false, false, true, false] }));
+  assert.equal(resting.playerBoost, 0);
+  assert.equal(resting.view.slots[3].ready, false);
+
+  const ready = a.step(0.11, makeScene());
+  assert.equal(ready.view.slots[3].ready, true);
+  assert.equal(ready.view.slots[3].rest, 0);
+});
+
+test('jammer lasts 9 s, sets jam/jamming, breaks police locks, blocks new ones, blinds helis within 260 m, rests 4 s', () => {
+  const a = new Arsenal();
+  a.earn(1);
+  const unmarked = makeCar('u1', { kind: 'police-fast', x: 0, z: -40, yaw: 0 });
+  const heliNear = { id: 'h-near', x: 0, z: 260, clear: true };
+  const heliFar = { id: 'h-far', x: 0, z: 261, clear: true };
+  const heliLater = { id: 'h-later', x: 0, z: 180, clear: true };
+
+  const locked = a.step(0.1, makeScene({ heat: 5, cars: [unmarked], helis: [heliNear, heliFar] }));
+  assert.equal(locked.view.threat?.kind, 'emp');
+  assert.equal(locked.view.threat?.by, 'police');
+
+  const fire = a.step(0.5, makeScene({
+    heat: 5,
+    fire: [false, false, false, false, true],
+    cars: [unmarked],
+    helis: [heliNear, heliFar],
+  }));
+  near(fire.view.bars, 1);
+  assert.equal(fire.jam, 1);
+  near(fire.view.jamming, 8.5 / 9, 1e-6);
+  assert.equal(fire.view.threat, null, 'active police lock broken immediately');
+  assert.ok(fire.effects.some((e) => e.type === 'fx' && e.kind === 'jammer' && e.by === 'player'));
+  const blinds = fire.effects.filter((e) => e.type === 'heliBlind');
+  assert.equal(blinds.length, 1);
+  assert.equal(blinds[0].id, 'h-near');
+  near(blinds[0].time, 9, 1e-6);
+
+  const mid = a.step(4.0, makeScene({ heat: 5, cars: [unmarked], helis: [heliNear, heliFar, heliLater] }));
+  assert.equal(mid.jam, 1);
+  near(mid.view.jamming, 4.5 / 9, 1e-6);
+  assert.equal(mid.view.threat, null, 'new police locks blocked while jammed');
+  const midBlinds = mid.effects.filter((e) => e.type === 'heliBlind');
+  assert.equal(midBlinds.length, 1);
+  assert.equal(midBlinds[0].id, 'h-later');
+  near(midBlinds[0].time, 8.5, 1e-6);
+
+  const end = a.step(4.5, makeScene({ heat: 5, cars: [unmarked], helis: [heliNear] }));
+  assert.equal(end.jam, 0);
+  near(end.view.jamming, 0, 1e-6);
+  near(end.view.slots[4].rest, 4.0, 1e-6);
+
+  const resting = a.step(3.9, makeScene());
+  assert.equal(resting.view.slots[4].ready, false);
+  const ready = a.step(0.11, makeScene());
+  assert.equal(ready.view.slots[4].ready, true);
+
+  for (let i = 0; i < 30; i++) {
+    const rw = racerWeaponOf(i);
+    assert.ok(rw === 'emp' || rw === 'shockwave' || rw === 'mine', `racer must never draw ${rw}`);
+  }
 });

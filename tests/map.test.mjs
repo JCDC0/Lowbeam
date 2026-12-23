@@ -154,6 +154,38 @@ test('drawPoiIcon renders round badges: a police star, a garage wrench, a hideou
   const gToll = createMockContext();
   drawPoiIcon(gToll, 'toll', 100, 100);
   assert.ok(gToll.calls.some((c) => c.fn === 'fillRect'));
+
+  const gHide = createMockContext();
+  drawPoiIcon(gHide, 'hide', 100, 100);
+  assert.ok(gHide.calls.some((c) => c.fn === 'arc') && gHide.calls.some((c) => c.fn === 'lineTo'), 'hide draws a blue ring with a car roof');
+});
+
+test('minimapLots gates hiding spots to heat/pursuit and clamps nearest two plus garage/hideout in pursuit', async () => {
+  const { minimapLots } = await import('../src/ui/minimap.js');
+  const lots = [
+    { x: 0, z: 500, kind: 'hide' },
+    { x: 0, z: 900, kind: 'hide' },
+    { x: 0, z: 1400, kind: 'hide' },
+    { x: 400, z: 0, kind: 'garage' },
+    { x: 800, z: 0, kind: 'garage' },
+    { x: -600, z: 0, kind: 'hideout' },
+    { x: -900, z: 0, kind: 'hideout' },
+  ];
+  const toScreen = (wx, wz) => [110 + wx * 0.5, 110 + wz * 0.5];
+
+  assert.equal(minimapLots(lots, 0, 0, { pursuit: false, cooldown: false, heatLevel: 0 }, toScreen, 110).length, 0);
+
+  const heatOnly = minimapLots(lots, 0, 0, { pursuit: false, cooldown: false, heatLevel: 2 }, toScreen, 110);
+  assert.equal(heatOnly.filter((l) => l.kind === 'hide').length, 2);
+  assert.ok(heatOnly.every((l) => l.kind === 'hide' && l.edge && !l.pulse));
+
+  const cool = minimapLots(lots, 0, 0, { pursuit: true, cooldown: true, heatLevel: 3 }, toScreen, 110);
+  const hides = cool.filter((l) => l.kind === 'hide');
+  assert.equal(hides.length, 2);
+  assert.ok(hides.every((l) => l.edge && l.pulse && l.scale > 0.8));
+  assert.deepEqual(hides.map((l) => l.z), [500, 900]);
+  assert.deepEqual(cool.filter((l) => l.kind === 'garage').map((l) => l.x), [400]);
+  assert.deepEqual(cool.filter((l) => l.kind === 'hideout').map((l) => l.x), [-600]);
 });
 
 test('drawRoads draws lifted runs on top with dark outline', async () => {

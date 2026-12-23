@@ -14,8 +14,9 @@ export const MAX_BARS = 3;
 /** Charge bars the player starts a drive with. */
 export const START_BARS = 1;
 
-/** The three weapons the player always carries on slots 1, 2 and 3. */
-export const PLAYER_SLOTS = /** @type {readonly [WeaponId, WeaponId, WeaponId]} */ (['emp', 'shockwave', 'mine']);
+/** The five weapons the player always carries on slots 1 through 5. */
+export const PLAYER_SLOTS = /** @type {readonly WeaponId[]} */ (['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
+const PLAYER_SLOT_COUNT = PLAYER_SLOTS.length;
 
 /** Player weapon definitions and tuning numbers. */
 export const WEAPONS = {
@@ -67,6 +68,23 @@ export const WEAPONS = {
     damage: 35,
     splashDamage: 15,
     rest: 0.4,
+  },
+  turbo: {
+    id: /** @type {'turbo'} */ ('turbo'),
+    name: 'TURBO',
+    cost: 1,
+    duration: 2.6,
+    easeIn: 0.12,
+    easeOut: 0.5,
+    rest: 2.0,
+  },
+  jammer: {
+    id: /** @type {'jammer'} */ ('jammer'),
+    name: 'JAMMER',
+    cost: 1,
+    duration: 9,
+    rest: 4,
+    heliRange: 260,
   },
 };
 
@@ -122,7 +140,7 @@ export const HELI_MINE = {
 
 /** Street racer weapon definitions and rules. */
 export const RACER_WEAPONS = {
-  list: /** @type {readonly [WeaponId, WeaponId, WeaponId]} */ (['emp', 'shockwave', 'mine']),
+  list: /** @type {readonly [AiWeaponId, AiWeaponId, AiWeaponId]} */ (['emp', 'shockwave', 'mine']),
   hostileTime: 25,
   duelGrace: 3,
   ramSpeed: 4,
@@ -168,7 +186,8 @@ const EMP_COS = Math.cos(WEAPONS.emp.coneDeg * DEG);
 const POLICE_EMP_COS = Math.cos(POLICE_WEAPONS.emp.coneDeg * DEG);
 const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 
-/** @typedef {'emp' | 'shockwave' | 'mine'} WeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'jammer'} WeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
 /** @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number }} PlayerState */
@@ -195,7 +214,7 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 /**
  * @typedef {{
  *   player: PlayerState,
- *   fire: [boolean, boolean, boolean],
+ *   fire: readonly boolean[],
  *   cars: CarEntry[],
  *   helis: HeliEntry[],
  *   heat: number,
@@ -228,11 +247,14 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 /**
  * @typedef {{
  *   bars: number,
- *   slots: [SlotView, SlotView, SlotView],
+ *   slots: SlotView[],
  *   threat: ThreatView | null,
  *   charges: ChargeView[],
  *   mines: MineView[],
  *   stalled: boolean,
+ *   jamming: number,
+ *   playerBoost: number,
+ *   jam: number,
  * }} ArsenalView
  */
 /** @typedef {{ id: number | string, kind: 'car' | 'heli', time: number, out: number }} PlayerLock */
@@ -245,7 +267,7 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 /**
  * Returns the permanent weapon carried by a street racer with the given id.
  * @param {number | string} id
- * @returns {WeaponId}
+ * @returns {AiWeaponId}
  */
 export function racerWeaponOf(id) {
   let n = 0;
@@ -399,16 +421,20 @@ export class Arsenal {
   constructor({ rand = Math.random } = {}) {
     /** @type {() => number} */
     this.rand = rand;
-    /** @type {[WeaponId, WeaponId, WeaponId]} */
-    this.slots = ['emp', 'shockwave', 'mine'];
+    /** @type {WeaponId[]} */
+    this.slots = [...PLAYER_SLOTS];
     /** @type {number} */
     this.bars = START_BARS;
-    /** @type {[SlotState, SlotState, SlotState]} */
-    this._slotState = [
-      { rest: 0, lock: null },
-      { rest: 0, lock: null },
-      { rest: 0, lock: null },
-    ];
+    /** @type {SlotState[]} */
+    this._slotState = Array.from({ length: PLAYER_SLOT_COUNT }, () => ({ rest: 0, lock: null }));
+    /** @type {number} */
+    this._turboLeft = 0;
+    /** @type {number} */
+    this._turboElapsed = 0;
+    /** @type {number} */
+    this._jamLeft = 0;
+    /** @type {Set<number | string>} */
+    this._jammedHelis = new Set();
     /** @type {MineState[]} */
     this._playerMines = [];
     /** @type {MineState[]} */
@@ -455,11 +481,11 @@ export class Arsenal {
   /** Resets the arsenal for a new drive: 1 charge bar, no mines, nothing resting or active. */
   reset() {
     this.bars = START_BARS;
-    this._slotState = [
-      { rest: 0, lock: null },
-      { rest: 0, lock: null },
-      { rest: 0, lock: null },
-    ];
+    this._slotState = Array.from({ length: PLAYER_SLOT_COUNT }, () => ({ rest: 0, lock: null }));
+    this._turboLeft = 0;
+    this._turboElapsed = 0;
+    this._jamLeft = 0;
+    this._jammedHelis.clear();
     this._playerMines = [];
     this._policeMines = [];
     this._racerMines = [];
@@ -542,14 +568,14 @@ export class Arsenal {
    * Advances all player, police and racer weapons by `dt` seconds.
    * @param {number} dt
    * @param {ArsenalScene} scene
-   * @returns {{ effects: ArsenalEffect[], view: ArsenalView }}
+   * @returns {{ effects: ArsenalEffect[], view: ArsenalView, playerBoost: number, jam: number }}
    */
   step(dt, scene) {
     const stepDt = Math.max(0, dt);
     const player = scene.player;
     const cars = scene.cars || [];
     const helis = scene.helis || [];
-    const fire = scene.fire || [false, false, false];
+    const fire = scene.fire || [];
     const heat = scene.heat ?? 0;
     const chaseTime = scene.chaseTime ?? 0;
     const rally = !!scene.rally;
@@ -571,28 +597,81 @@ export class Arsenal {
     tickCooldowns(this._racerShockCd, stepDt);
     tickCooldowns(this._racerMineCd, stepDt);
     tickCooldowns(this._unitRacerEmpCd, stepDt);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < PLAYER_SLOT_COUNT; i++) {
+      const id = this.slots[i];
+      if ((id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS)) continue;
       this._slotState[i].rest = Math.max(0, this._slotState[i].rest - stepDt);
     }
 
     const playerShockwave = this._stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, effects);
+    const playerBoost = this._stepTurbo(stepDt);
+    const jam = this._stepJammer(stepDt, player, helis, effects);
 
-    if (playerShockwave) {
+    if (playerShockwave || jam > 0) {
       if (this._policeEmp) {
         this._policeEmp = null;
         this._empCd = POLICE_WEAPONS.emp.cooldown;
       }
-      if (this._racerEmp) {
+      if (jam > 0 && this._shockCharge) {
+        this._shockCharge = null;
+        this._shockCd = POLICE_WEAPONS.shockwave.cooldown;
+      }
+      if (playerShockwave && this._racerEmp) {
         this._racerEmpCd.set(this._racerEmp.id, RACER_WEAPONS.emp.cooldown);
         this._racerEmp = null;
       }
     }
 
     this._stepPlayerMines(stepDt, cars, effects);
-    this._stepPolice(stepDt, player, cars, heat, scene.chase, chaseTime, rally || inDuelGrace, playerShockwave, effects);
+    this._stepPolice(stepDt, player, cars, heat, scene.chase, chaseTime, rally || inDuelGrace, playerShockwave, jam > 0, effects);
     this._stepRacers(stepDt, player, cars, duel, rally || inDuelGrace, playerShockwave, clearPair, effects);
 
-    return { effects, view: this._buildView() };
+    const view = this._buildView(playerBoost, jam);
+    return { effects, view, playerBoost, jam };
+  }
+
+  /**
+   * Advances active turbo boost and returns the eased strength in [0, 1].
+   * @param {number} stepDt
+   * @returns {number}
+   */
+  _stepTurbo(stepDt) {
+    if (this._turboLeft <= EPS) return 0;
+    this._turboElapsed += stepDt;
+    this._turboLeft = Math.max(0, this._turboLeft - stepDt);
+    if (this._turboLeft <= EPS) {
+      this._turboLeft = 0;
+      this._turboElapsed = 0;
+      return 0;
+    }
+    const cfg = WEAPONS.turbo;
+    const inK = cfg.easeIn > 0 ? clamp(this._turboElapsed / cfg.easeIn, 0, 1) : 1;
+    const outK = cfg.easeOut > 0 ? clamp(this._turboLeft / cfg.easeOut, 0, 1) : 1;
+    return Math.min(inK, outK);
+  }
+
+  /**
+   * Advances active jammer, blinding helicopters inside 260 m once each and returning 1 while active.
+   * @param {number} stepDt @param {PlayerState} player @param {HeliEntry[]} helis @param {ArsenalEffect[]} effects
+   * @returns {number}
+   */
+  _stepJammer(stepDt, player, helis, effects) {
+    if (this._jamLeft <= EPS) return 0;
+    const range = WEAPONS.jammer.heliRange;
+    for (const h of helis) {
+      if (this._jammedHelis.has(h.id)) continue;
+      if (Math.hypot(h.x - player.x, h.z - player.z) <= range + EPS) {
+        this._jammedHelis.add(h.id);
+        effects.push({ type: 'heliBlind', id: h.id, time: this._jamLeft, by: 'player' });
+      }
+    }
+    this._jamLeft = Math.max(0, this._jamLeft - stepDt);
+    if (this._jamLeft <= EPS) {
+      this._jamLeft = 0;
+      this._jammedHelis.clear();
+      return 0;
+    }
+    return 1;
   }
 
   /**
@@ -605,7 +684,7 @@ export class Arsenal {
     let firedShockwave = false;
     const stalled = this._playerStall > EPS;
 
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < PLAYER_SLOT_COUNT; i++) {
       const id = this.slots[i];
       const w = WEAPONS[id];
       const st = this._slotState[i];
@@ -618,7 +697,8 @@ export class Arsenal {
         continue;
       }
 
-      if (!st.lock && fire[i] && st.rest <= EPS && this.bars + EPS >= w.cost) {
+      const active = (id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS);
+      if (!st.lock && !active && fire[i] && st.rest <= EPS && this.bars + EPS >= w.cost) {
         if (id === 'emp') {
           const target = this._pickEmpTarget(player, cars, helis, heat, duel);
           if (target) {
@@ -635,6 +715,18 @@ export class Arsenal {
           this._dropPlayerMine(player, effects);
           this.bars = Math.max(0, this.bars - WEAPONS.mine.cost);
           st.rest = WEAPONS.mine.rest;
+        } else if (id === 'turbo') {
+          this.bars = Math.max(0, this.bars - WEAPONS.turbo.cost);
+          this._turboLeft = WEAPONS.turbo.duration;
+          this._turboElapsed = 0;
+          st.rest = WEAPONS.turbo.rest;
+          effects.push({ type: 'fx', kind: 'turbo', x: player.x, z: player.z, by: 'player' });
+        } else if (id === 'jammer') {
+          this.bars = Math.max(0, this.bars - WEAPONS.jammer.cost);
+          this._jamLeft = WEAPONS.jammer.duration;
+          this._jammedHelis.clear();
+          st.rest = WEAPONS.jammer.rest;
+          effects.push({ type: 'fx', kind: 'jammer', x: player.x, z: player.z, by: 'player' });
         }
       }
 
@@ -859,9 +951,9 @@ export class Arsenal {
   /**
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
    * @param {number} heat @param {string | boolean | null} chase @param {number} chaseTime
-   * @param {boolean} suppressed @param {boolean} playerShockwave @param {ArsenalEffect[]} effects
+   * @param {boolean} suppressed @param {boolean} playerShockwave @param {boolean} jammed @param {ArsenalEffect[]} effects
    */
-  _stepPolice(stepDt, player, cars, heat, chase, chaseTime, suppressed, playerShockwave, effects) {
+  _stepPolice(stepDt, player, cars, heat, chase, chaseTime, suppressed, playerShockwave, jammed, effects) {
     const isCooldown = chase === 'cooldown';
     const chaseActive = isCooldown || chase === 'pursuit' || chase === 'evading' || chase === 'chase' || chase === true;
     if (!chaseActive) {
@@ -880,13 +972,15 @@ export class Arsenal {
     }
 
     this._stepPoliceMines(stepDt, player, effects);
-    this._stepPoliceEmp(stepDt, player, cars, effects);
-    this._stepPoliceShockwave(stepDt, player, cars, effects);
+    if (!jammed) {
+      this._stepPoliceEmp(stepDt, player, cars, effects);
+      this._stepPoliceShockwave(stepDt, player, cars, effects);
+    }
 
     const canStart = chaseTime + EPS >= POLICE_WEAPONS.startDelay && this._peace <= EPS;
     if (!canStart) return;
 
-    if (heat >= POLICE_WEAPONS.emp.minHeat && !this._hasIncomingAttack() && this._empCd <= EPS && !playerShockwave) {
+    if (!jammed && heat >= POLICE_WEAPONS.emp.minHeat && !this._hasIncomingAttack() && this._empCd <= EPS && !playerShockwave) {
       let bestDist = Infinity;
       /** @type {CarEntry | null} */
       let best = null;
@@ -938,7 +1032,7 @@ export class Arsenal {
       }
     }
 
-    if (heat >= POLICE_WEAPONS.shockwave.minHeat && !this._hasIncomingAttack() && this._shockCd <= EPS && this._peace <= EPS) {
+    if (!jammed && heat >= POLICE_WEAPONS.shockwave.minHeat && !this._hasIncomingAttack() && this._shockCd <= EPS && this._peace <= EPS) {
       const cfg = POLICE_WEAPONS.shockwave;
       let bestDist = Infinity;
       /** @type {CarEntry | null} */
@@ -1460,10 +1554,14 @@ export class Arsenal {
     }
   }
 
-  /** @returns {ArsenalView} */
-  _buildView() {
-    /** @type {[SlotView, SlotView, SlotView]} */
-    const slots = [this._slotView(0), this._slotView(1), this._slotView(2)];
+  /**
+   * @param {number} playerBoost
+   * @param {number} jam
+   * @returns {ArsenalView}
+   */
+  _buildView(playerBoost = 0, jam = 0) {
+    /** @type {SlotView[]} */
+    const slots = this.slots.map((_, i) => this._slotView(i));
 
     /** @type {ThreatView | null} */
     let threat = null;
@@ -1597,6 +1695,9 @@ export class Arsenal {
       charges,
       mines,
       stalled: this._playerStall > EPS,
+      jamming: this._jamLeft > EPS ? clamp(this._jamLeft / WEAPONS.jammer.duration, 0, 1) : 0,
+      playerBoost,
+      jam,
     };
   }
 
@@ -1611,7 +1712,8 @@ export class Arsenal {
     const lock = st.lock
       ? { id: st.lock.id, progress: clamp(st.lock.time / WEAPONS.emp.lockTime, 0, 1) }
       : null;
-    const ready = this._playerStall <= EPS && st.rest <= EPS && this.bars + EPS >= w.cost && !st.lock;
+    const active = (id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS);
+    const ready = this._playerStall <= EPS && !active && st.rest <= EPS && this.bars + EPS >= w.cost && !st.lock;
     return { id, ready, rest: st.rest, lock };
   }
 }

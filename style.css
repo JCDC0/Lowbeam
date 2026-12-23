@@ -346,7 +346,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   left: 50%;
   top: 14vh;
   --place: translateX(-50%);
-  padding: 8px 20px;
+  padding: 6px 14px;
   font-family: var(--font-display);
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
@@ -357,8 +357,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   max-width: 92vw;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: var(--panel);
-  border-left: 3px solid var(--amber);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   transition: opacity 0.3s;
 }
 .toast.show { animation: toast-in 0.18s ease-out; }
@@ -367,7 +366,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   to { transform: translateX(-50%) var(--bow, translateZ(0)) var(--move, translateZ(0)); clip-path: inset(0 0 0 0); }
 }
 
-/* Event banners (C2 part 6): slam in, hold, leave; never pulse. */
+/* Event banners: unboxed text between two thin fading rules; slam in, hold, leave. */
 .banner {
   --tone: var(--amber);
   --tone2: var(--amber);
@@ -387,16 +386,31 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 .banner[data-tone='bad'] { --tone: var(--red); --tone2: var(--red); }
 .banner[data-tone='cool'] { --tone: var(--cyan); --tone2: var(--cyan); }
 .banner b {
+  position: relative;
   display: block;
-  padding: 7px 40px;
+  padding: 7px 48px;
   font-weight: 400;
   font-size: 30px;
   letter-spacing: 0.18em;
   color: #fff;
-  text-shadow: 0 2px 0 #000;
-  background: linear-gradient(90deg, transparent, rgba(8, 11, 18, 0.88) 14%, rgba(8, 11, 18, 0.88) 86%, transparent);
-  border-top: 2px solid var(--tone);
-  border-bottom: 2px solid var(--tone2);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+}
+.banner b::before,
+.banner b::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
+.banner b::before {
+  top: 0;
+  background: linear-gradient(90deg, transparent, var(--tone) 22%, var(--tone) 78%, transparent);
+}
+.banner b::after {
+  bottom: 0;
+  background: linear-gradient(90deg, transparent, var(--tone2) 22%, var(--tone2) 78%, transparent);
 }
 .banner span {
   display: block;
@@ -404,7 +418,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 14px;
   letter-spacing: 0.15em;
   color: var(--tone);
-  text-shadow: 0 1px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 .banner.in { display: block; animation: banner-slam 0.2s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
 .banner.out { display: block; animation: banner-out 0.16s ease-in both; }
@@ -445,7 +459,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-family: var(--font-display);
   font-size: clamp(14px, 1.6vw, 22px);
   letter-spacing: 0.3em;
-  text-shadow: 0 2px 0 #000, 0 0 12px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   opacity: 0;
   display: flex;
   flex-direction: column;
@@ -477,7 +491,8 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--amber);
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+  transition: opacity 0.35s ease;
 }
 #hud .atrisk {
   position: absolute;
@@ -489,25 +504,30 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: #ff6a4a;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+  transition: opacity 0.35s ease;
+}
+#ui.in-pursuit #hud .money,
+#ui.in-pursuit #hud .atrisk {
+  opacity: 0;
 }
 #hud .prompt {
   display: none;
   position: absolute;
   left: 50%;
-  bottom: 26vh;
+  bottom: 100px;
   --place: translateX(-50%);
-  padding: 9px 20px;
+  padding: 4px 10px;
   font-size: 11px;
   letter-spacing: 0.18em;
   white-space: nowrap;
-  background: var(--panel);
-  border-left: 3px solid var(--amber);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-/* In the cockpit the dash and steering wheel own the lower half, so the prompt sits up top. */
-#hud .prompt.cockpit {
-  bottom: auto;
-  top: 12vh;
+#ui.ph-police-on #hud .prompt {
+  bottom: 192px;
+}
+#ui.ph-resupply-on #hud .prompt {
+  bottom: 230px;
 }
 #hud .duel {
   display: none;
@@ -529,7 +549,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 11px;
   letter-spacing: 0.16em;
   color: var(--amber);
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -537,9 +557,10 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 #hud .duelbar {
   flex: 1 1 auto;
-  height: 9px;
-  background: rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  height: 4px;
+  background: rgba(255, 255, 255, 0.22);
+  border: none;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #hud .duelbar i {
   display: block;
@@ -559,7 +580,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  text-shadow: 0 3px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-height: 44px;
 }
 #hud .duelend {
@@ -570,7 +591,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 14px;
   letter-spacing: 0.18em;
   color: #fff;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-height: 22px;
 }
 #hud .race {
@@ -578,7 +599,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   position: absolute;
   left: 3vw;
   top: 24vh;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .racepos {
   font-family: var(--font-display);
@@ -643,7 +664,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  text-shadow: 0 3px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .rallysplit {
   font-family: var(--font-display);
@@ -651,7 +672,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
   min-height: 20px;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .rallysplit.ahead {
   color: #7ddc7d;
@@ -668,7 +689,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #fff;
-  text-shadow: 0 3px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-height: 44px;
 }
 #hud .rallynotes {
@@ -681,7 +702,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 20px;
   letter-spacing: 0.1em;
   color: var(--amber);
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-width: 4em;
 }
 #hud .rallynote.second {
@@ -694,7 +715,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   letter-spacing: 0.16em;
   font-variant-numeric: tabular-nums;
   color: #ff6a5e;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-height: 20px;
 }
 #hud .rallyend {
@@ -705,7 +726,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 15px;
   letter-spacing: 0.12em;
   color: #fff;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-height: 24px;
 }
 #hud .mapslot {
@@ -718,33 +739,89 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   width: 220px;
   height: 220px;
 }
-/* The heat on the radar, as Most Wanted's: a flame and x N at the top left of the disc. */
 #hud .mm-heat {
   position: absolute;
-  left: -6px;
-  top: -14px;
+  left: -8px;
+  bottom: -18px;
   display: none;
-  align-items: center;
-  gap: 3px;
   font-family: var(--font-display);
   font-size: 13px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
-  color: #ffd9a0;
-  text-shadow: 0 1px 0 #000;
+  color: #ffa62b;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#hud .mm-heat.hot { color: #ffb43c; }
+.mm-status-wrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 220px;
+  height: 220px;
   pointer-events: none;
 }
-#hud .mm-heat svg {
-  width: 15px;
-  height: 19px;
-  fill: #ff8a1f;
-  filter: drop-shadow(0 1px 0 #000);
+.mm-status-wrap.standalone {
+  left: 2.5vw;
+  top: auto;
+  bottom: 3.5vh;
 }
-#hud .mm-heat.hot svg { fill: #ff5a1f; }
+.mm-status-svg {
+  position: absolute;
+  left: -30px;
+  top: -30px;
+  width: 280px;
+  height: 280px;
+  overflow: visible;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
+.mm-arc-track,
+.mm-arc-fill {
+  fill: none;
+  stroke-width: 5;
+  stroke-linecap: butt;
+}
+.mm-arc-fill.flash {
+  animation: mm-flash 0.35s ease-out;
+}
+@keyframes mm-flash {
+  0% { stroke: #ffffff; stroke-width: 8; }
+  100% { stroke-width: 5; }
+}
+.mm-cool-track,
+.mm-cool-fill {
+  fill: none;
+  stroke-linecap: butt;
+}
+.mm-cool-track { stroke: rgba(43, 127, 255, 0.22); }
+.mm-cool-fill { stroke: #2b7fff; }
+.mm-cool-group.breathing {
+  animation: mm-breathe 1.6s ease-in-out infinite;
+}
+@keyframes mm-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.75; }
+}
+.mm-label {
+  position: absolute;
+  font-family: var(--font-display);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+}
+.mm-label-ul { left: -8px; top: -24px; color: #ff2b3d; }
+.mm-label-ul[data-tone='amber'] { color: #ffa62b; }
+.mm-label-ul[data-tone='cooldown'],
+.mm-label-ul[data-tone='hidden'] { color: #389bff; }
+.mm-label-lr { right: -8px; bottom: -18px; color: #4ce07a; }
 .route-hud {
   position: absolute;
   left: 2.5vw;
-  bottom: calc(3.5vh - 22px);
+  bottom: calc(3.5vh - 20px);
   width: 220px;
   text-align: center;
   font-family: var(--font-display);
@@ -757,7 +834,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   color: var(--amber);
   display: none;
   pointer-events: none;
-  text-shadow: 0 0 6px rgba(255, 180, 60, 0.6);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   z-index: 10;
 }
 .route-hud.on {
@@ -765,7 +842,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 .route-hud.arrived {
   color: #00e5ff;
-  text-shadow: 0 0 8px rgba(0, 229, 255, 0.8);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .cluster {
   position: absolute;
@@ -777,6 +854,38 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   width: clamp(200px, 21vw, 300px);
   height: auto;
 }
+#hud .hud-status {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#hud .hud-status svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
+#hud .hs-track,
+#hud .hs-fill {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: butt;
+}
+#hud .hs-track { stroke: rgba(255, 255, 255, 0.18); }
+#hud .hs-fill.blink { animation: hs-blink 0.5s steps(2, start) infinite; }
+@keyframes hs-blink {
+  0% { opacity: 1; }
+  50% { opacity: 0.2; }
+}
+#hud .hs-pct,
+#hud .hs-engine {
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+}
+#hud .hs-tire[data-state='ok'] { fill: rgba(233, 237, 242, 0.65); stroke: none; }
+#hud .hs-tire[data-state='flat'] { fill: #ffb43c; stroke: none; }
+#hud .hs-tire[data-state='gone'] { fill: none; stroke: #ff3b2f; stroke-width: 1.4; }
 
 /* Pause */
 
@@ -1235,7 +1344,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   cursor: none;
 }
 
-/* Pursuit HUD (C2 part 5, after Most Wanted 2005): bottom center, Michroma, no fades or pulses. */
+/* Pursuit HUD without boxes: unit row above the skill arc, bounty/kills/time above the cluster. */
 #pursuit-hud {
   position: absolute;
   inset: 0;
@@ -1243,155 +1352,22 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   z-index: 15;
   font-family: var(--font-display);
   color: var(--ink);
-  text-shadow: 0 1px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-/* Jc's third sketch: the reinforcements' bar, the clock and the icons hang from the top of the screen. */
-#pursuit-hud .ph-top {
+#pursuit-hud .ph-police {
   position: absolute;
-  top: 2.2vh;
   left: 50%;
+  bottom: 106px;
   --place: translateX(-50%);
-  width: min(43vw, 820px);
-  min-width: 300px;
+  width: min(520px, 68vw);
+  text-align: center;
 }
-#pursuit-hud .ph-bottom {
-  position: absolute;
-  left: 50%;
-  bottom: 116px;
-  --place: translateX(-50%);
-  width: min(490px, 64vw);
-}
-#pursuit-hud .ph-label {
-  font-size: 9px;
-  letter-spacing: 0.22em;
-  color: var(--ink-dim);
-}
-#pursuit-hud .ph-track {
-  position: relative;
-  height: 10px;
-  background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  overflow: hidden;
-}
-#pursuit-hud .ph-detect {
-  display: none;
-  align-items: center;
-  gap: 10px;
-  margin: 0 auto;
-  width: 62%;
-  padding: 7px 12px;
-  background: var(--panel);
-  border-top: 2px solid var(--amber);
-}
-#pursuit-hud .ph-detect .ph-track { flex: 1; }
-#pursuit-hud .ph-detect-fill {
-  height: 100%;
-  width: 0;
-  background: linear-gradient(90deg, var(--amber-dim), var(--amber));
-}
-#pursuit-hud .ph-detect.hot { border-top-color: var(--red); }
-#pursuit-hud .ph-detect.hot .ph-detect-fill { background: linear-gradient(90deg, #8a1c14, var(--red)); }
-#pursuit-hud .ph-panel {
-  padding: 8px 14px 10px;
-  background: var(--panel);
-  border-top: 2px solid #2b7fff;
-  box-shadow: 0 -2px 0 rgba(255, 43, 61, 0.65) inset;
-}
-#pursuit-hud .ph-panel[data-state='cooldown'] { border-top-color: var(--cyan); box-shadow: none; }
-#pursuit-hud .ph-panel[data-state='escaped'] { border-top-color: #4ce07a; box-shadow: none; }
-#pursuit-hud .ph-panel[data-state='busted'] { border-top-color: var(--red); box-shadow: none; }
-#pursuit-hud .ph-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-#pursuit-hud .ph-heat { display: flex; align-items: center; gap: 4px; }
-#pursuit-hud .ph-heat .ph-label { margin-right: 6px; }
-#pursuit-hud .ph-heat i {
-  display: block;
-  width: 18px;
-  height: 8px;
-  transform: skewX(-20deg);
-  border: 1px solid rgba(255, 75, 58, 0.55);
-  background: rgba(255, 75, 58, 0.08);
-}
-#pursuit-hud .ph-heat i.on { background: var(--red); border-color: #ff9a8a; }
-#pursuit-hud .ph-time { font-size: 13px; letter-spacing: 0.1em; color: var(--ink-dim); font-variant-numeric: tabular-nums; min-width: 5.5ch; text-align: right; }
-#pursuit-hud .ph-bounty {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 8px;
-  margin: 0;
-}
-#pursuit-hud .ph-bounty b {
-  font-weight: 400;
-  font-size: 19px;
-  letter-spacing: 0.05em;
-  font-variant-numeric: tabular-nums;
-  min-width: 7ch;
-  color: var(--amber);
-}
-#pursuit-hud .ph-meter { display: flex; align-items: center; gap: 8px; }
-#pursuit-hud .ph-side { font-size: 9px; letter-spacing: 0.18em; }
-#pursuit-hud .ph-evade-label { color: #4ce07a; }
-#pursuit-hud .ph-busted-label { color: var(--red); }
-#pursuit-hud .ph-split { flex: 1; height: 12px; }
-#pursuit-hud .ph-evade,
-#pursuit-hud .ph-busted,
-#pursuit-hud .ph-cool {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0;
-}
-#pursuit-hud .ph-evade { right: 50%; background: linear-gradient(270deg, #1f7a3c, #4ce07a); }
-#pursuit-hud .ph-busted { left: 50%; background: linear-gradient(90deg, #8a1c14, var(--red)); }
-#pursuit-hud .ph-cool { left: 0; background: linear-gradient(90deg, #1b5b78, var(--cyan)); }
-#pursuit-hud .ph-mid {
-  position: absolute;
-  left: 50%;
-  top: -2px;
-  bottom: -2px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--ink);
-}
-#pursuit-hud .ph-meter.cooling .ph-mid { display: none; }
-#pursuit-hud .ph-meter.cooling .ph-evade-label { color: var(--cyan); }
-#pursuit-hud .ph-meter.cooling .ph-busted-label { visibility: hidden; }
-#pursuit-hud .ph-stats { margin-top: 8px; gap: 10px; }
-#pursuit-hud .ph-stat { display: flex; align-items: baseline; gap: 5px; }
-#pursuit-hud .ph-stat em { font-style: normal; font-size: 15px; color: var(--ink); }
-#pursuit-hud .ph-stat small { font-size: 8px; letter-spacing: 0.16em; color: var(--ink-dim); }
-#pursuit-hud .ph-kills em { color: var(--amber); }
-#pursuit-hud .ph-stats { justify-content: space-around; margin: 6px 0 8px; }
-#pursuit-hud .ph-stats .ph-stat { flex-direction: column; align-items: center; gap: 1px; }
-#pursuit-hud .ph-stats .ph-stat em { font-size: 20px; }
-#pursuit-hud .ph-ico { display: block; height: 21px; }
-#pursuit-hud .ph-ico svg { display: block; width: 34px; height: 21px; fill: #dfe5ee; stroke: none; filter: drop-shadow(0 1px 0 #000); }
-#pursuit-hud .ph-ico .r { fill: #ff2b3d; }
-#pursuit-hud .ph-ico .b { fill: #2b7fff; }
-#pursuit-hud .ph-ico .a { fill: var(--amber); }
-#pursuit-hud .ph-ico .ray { fill: none; stroke-width: 1.4; stroke-linecap: round; }
-#pursuit-hud .ph-ico .ray.b { stroke: #2b7fff; }
-#pursuit-hud .ph-ico .ray.r { stroke: #ff2b3d; }
-#pursuit-hud .ph-ico .wreck { opacity: 0.55; }
-#pursuit-hud .ph-ico .x { fill: none; stroke: var(--amber); stroke-width: 2.6; stroke-linecap: round; }
-/*
- * The units on the scene by kind, over the panel (Jc's sketches): an icon over its count in bold
- * Michroma (`.heavy`), with a thin white digital line above the digits. An icon is hidden until a unit
- * of its kind has been in sight, fades in, keeps its slot showing 0 when its units are gone, and
- * glitches when one of them is destroyed.
- */
 #pursuit-hud .ph-kinds {
   display: flex;
   justify-content: center;
-  margin-bottom: 6px;
-  text-shadow: 0 1px 0 #000;
+  margin-bottom: 0;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-/* An icon is closed (no width, no margin, clear) until it is in the row; it opens, then fades in, and
-   on its way out it fades, then closes, so the row stays centered as icons come and go. */
 #pursuit-hud .ph-kind {
   --rest: 1;
   display: flex;
@@ -1414,12 +1390,21 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   transform: none;
   transition: max-width 0.45s ease-out, margin 0.45s ease-out, padding 0.45s ease-out, opacity 0.6s ease-out 0.3s, transform 0.6s ease-out 0.3s;
 }
-#pursuit-hud .ph-kind svg { width: 48px; height: 24px; fill: #dfe5ee; filter: drop-shadow(0 1px 0 #000); }
+#pursuit-hud .ph-kind svg {
+  width: 48px;
+  height: 24px;
+  fill: #dfe5ee;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
 #pursuit-hud .ph-kind svg .r { fill: #ff2b3d; }
 #pursuit-hud .ph-kind svg .b { fill: #2b7fff; }
-#pursuit-hud .ph-heli-count svg { width: 42px; height: 24px; fill: none; stroke: #dfe5ee; stroke-width: 1.4; }
-/* Michroma .heavy at 24px on 720 lines (3.3333vh). The line is the count's own ::before, so it fades,
-   dims and glitches with the cell. */
+#pursuit-hud .ph-heli-count svg {
+  width: 42px;
+  height: 24px;
+  fill: none;
+  stroke: #dfe5ee;
+  stroke-width: 1.4;
+}
 #pursuit-hud .ph-kind em {
   position: relative;
   display: block;
@@ -1446,6 +1431,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   background-repeat: no-repeat;
   background-position: 0 0, 0 0;
   background-size: 1px 4px, calc(100% - 2px) 1px;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #pursuit-hud .ph-heli-count { position: relative; }
 #pursuit-hud .ph-heli-count.in { padding: 0 18px; }
@@ -1459,7 +1445,15 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   color: #ffd23a;
   transition: opacity 0.4s ease-out, color 0.35s ease-out;
 }
-#pursuit-hud .ph-fuel svg { display: block; width: 15px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; filter: none; }
+#pursuit-hud .ph-fuel svg {
+  display: block;
+  width: 15px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
 #pursuit-hud .ph-heli-count.fuel-low .ph-fuel,
 #pursuit-hud .ph-heli-count.fuel-out .ph-fuel { opacity: 1; }
 #pursuit-hud .ph-heli-count.fuel-out .ph-fuel { color: var(--red); }
@@ -1484,88 +1478,169 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   75% { opacity: 0.8; transform: translateX(-2px); clip-path: inset(-60% -60% 60% -60%); }
   100% { opacity: var(--rest); transform: none; filter: none; clip-path: inset(-60%); }
 }
-#pursuit-hud .ph-kills.bump em { animation: ph-bump 0.5s ease-out; }
-@keyframes ph-bump {
-  0% { transform: scale(1.55); color: #fff; }
-  100% { transform: none; }
-}
-/* The resupply header: a red bar that closes toward the middle as the clock runs down, the clock in seconds and hundredths, then the label. When the clock reaches 0 all three fade out. */
 #pursuit-hud .ph-resupply {
   display: none;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   text-align: center;
   transition: opacity 0.8s ease-out;
 }
 #pursuit-hud .ph-resupply.timed { display: block; }
 #pursuit-hud .ph-resupply.closing { opacity: 0; }
+#pursuit-hud .ph-rs-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: center;
+}
 #pursuit-hud .ph-rs-bar {
-  height: 16px;
-  border: 3px solid var(--red);
-  background: rgba(0, 0, 0, 0.55);
+  flex: 1;
+  max-width: 300px;
+  height: 3px;
+  background: rgba(255, 43, 61, 0.22);
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #pursuit-hud .ph-rs-bar i {
   display: block;
   height: 100%;
   width: 100%;
   margin: 0 auto;
-  background: linear-gradient(90deg, #8a1c14, var(--red) 50%, #8a1c14);
+  background: #ff2b3d;
   transition: width 0.12s linear;
 }
 #pursuit-hud .ph-resupply.closing .ph-rs-bar i { transition: width 0.6s ease-in; }
 #pursuit-hud .ph-rs-time {
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 26px;
-  line-height: 1.15;
+  font-size: 13px;
+  line-height: 1;
   letter-spacing: 0.04em;
-  min-width: 6.2ch;
+  min-width: 4.8ch;
+  text-align: right;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-#pursuit-hud .ph-rs-label { font-size: 11px; letter-spacing: 0.3em; color: var(--amber); }
-#pursuit-hud svg {
-  width: 20px;
-  height: 11px;
+#pursuit-hud .ph-rs-label {
+  margin-top: 3px;
+  font-size: 9px;
+  letter-spacing: 0.28em;
+  color: var(--amber);
+}
+.ph-right {
+  position: absolute;
+  right: 0;
+  bottom: 72%;
+  display: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  text-align: right;
+  pointer-events: none;
+  font-family: var(--font-display);
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+}
+.ph-right.standalone {
+  right: 1.5vw;
+  bottom: calc(2vh + clamp(200px, 21vw, 300px) * 0.96);
+}
+.ph-bounty-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ph-bounty-val {
+  font-size: 24px;
+  line-height: 1.05;
+  letter-spacing: 0.04em;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ph-bounty-lbl {
+  margin-top: 2px;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: rgba(255, 255, 255, 0.6);
+  white-space: nowrap;
+}
+.ph-kills {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ph-kills em {
+  font-style: normal;
+  font-size: 30px;
+  line-height: 1;
+  color: #ff2b3d;
+  font-variant-numeric: tabular-nums;
+}
+.ph-kills.bump em { animation: ph-bump 0.4s ease-out; }
+@keyframes ph-bump {
+  0% { transform: scale(1.55); color: #fff; }
+  100% { transform: none; }
+}
+.ph-hex {
+  display: block;
+  width: 40px;
+  height: 44px;
+}
+.ph-hex svg {
+  display: block;
+  width: 40px;
+  height: 44px;
+  overflow: visible;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
+}
+.ph-hex-rim,
+.ph-hex-burst {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.4;
+  stroke: #ff2b3d;
+  stroke-width: 3;
+  stroke-linejoin: miter;
+}
+.ph-hex-burst {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ph-hex-burst.go {
+  animation: ph-hex-burst 0.4s ease-out both;
+}
+@keyframes ph-hex-burst {
+  0% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.7); }
+}
+.ph-hex-car path,
+.ph-hex-car circle {
+  fill: #e9edf2;
+  stroke: none;
+}
+.ph-hex-car .x {
+  fill: none;
+  stroke: #ff2b3d;
+  stroke-width: 2.6;
   stroke-linecap: round;
-  stroke-linejoin: round;
+}
+.ph-time {
+  font-size: 18px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#pursuit-hud svg {
   align-self: center;
 }
 #pursuit-hud .ph-result {
-  display: none;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  top: 21vh;
 }
-#pursuit-hud .ph-result b { font-weight: 400; font-size: 22px; letter-spacing: 0.2em; }
-#pursuit-hud .ph-result span { font-size: 13px; letter-spacing: 0.1em; color: var(--amber); }
-#pursuit-hud .ph-panel[data-state='escaped'] .ph-result b { color: #4ce07a; }
-#pursuit-hud .ph-panel[data-state='busted'] .ph-result b { color: var(--red); }
 
-/* Screen FX (C3 part 4): the settings row's pills, and the fishnet over the HUD panels. */
+/* Screen FX settings pills. */
 .ac-pills { display: flex; gap: 6px; flex-wrap: wrap; }
 .ac-pill.off { opacity: 0.45; }
 .ac-pill.focus { outline: 1px solid var(--amber); outline-offset: 2px; }
-.hud-net #pursuit-hud .ph-panel,
-.hud-net .banner b,
-.hud-net .toast,
-.hud-net #hud .prompt { position: relative; }
-.hud-net #pursuit-hud .ph-panel::after,
-.hud-net .banner b::after,
-.hud-net .toast::after,
-.hud-net #hud .prompt::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px),
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px);
-}
 /* The settings and controls frames: the key hint bar flows after the body instead of sitting on
    the screen's bottom edge over the last rows, and the body scrolls when the screen is short. */
 .ac-frame .hints { position: static; margin-top: 10px; flex: none; }
@@ -1738,7 +1813,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 .mp-empty { font-family: var(--font-display); font-size: 8px; color: var(--ink-dim); padding: 8px; }
 @media (max-width: 840px) { .ac-side { display: none; } }
 
-/* weapons */
+/* Weapons HUD: shallow five-skill arc and three-segment charge curve without boxes. */
 #weapons-hud {
   position: absolute;
   inset: 0;
@@ -1746,7 +1821,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   z-index: 15;
   color: var(--ink);
   font-family: var(--font-display);
-  text-shadow: 0 1px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #weapons-hud .wh-layer {
   position: absolute;
@@ -1755,253 +1830,95 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #weapons-hud .wh-cluster {
   position: absolute;
   left: 50%;
-  bottom: 18px;
+  bottom: 2px;
   --place: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
 }
-#weapons-hud .wh-tiles {
-  display: flex;
-  flex-direction: row;
-  gap: 8px;
+#weapons-hud .wh-svg {
+  display: block;
+  width: min(532px, 92vw);
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
-#weapons-hud .wh-tile {
-  position: relative;
-  width: 76px;
-  height: 76px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  padding-top: 12px;
-  color: var(--amber);
-  clip-path: polygon(13.16% 0, 100% 0, 86.84% 100%, 0 100%);
-  overflow: hidden;
+#weapons-hud .wh-charge-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 2;
+  stroke-linecap: butt;
 }
-#weapons-hud .wh-frame {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  z-index: 0;
+#weapons-hud .wh-charge-fg {
+  fill: none;
+  stroke: #ffb347;
+  stroke-width: 2;
+  stroke-linecap: butt;
 }
-#weapons-hud .wh-frame-bg {
-  fill: rgba(8, 10, 14, 0.72);
-  stroke: rgba(255, 214, 140, 0.35);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-#weapons-hud .wh-tile[data-state='ready'] .wh-frame-bg {
-  stroke: var(--amber);
-}
-#weapons-hud .wh-tile[data-state='locking'] .wh-frame-bg {
+#weapons-hud .wh-bar.full .wh-charge-fg {
   stroke: #5fe0ff;
 }
-#weapons-hud .wh-tile[data-state='locking'] {
-  color: #5fe0ff;
+#weapons-hud .wh-bar.pulse .wh-charge-fg {
+  animation: wh-bar-pulse 0.2s ease-out;
 }
-#weapons-hud:not(.no-fx) .wh-tile::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px),
-    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px);
-  z-index: 1;
+@keyframes wh-bar-pulse {
+  0% { stroke-width: 5; filter: brightness(1.8); }
+  100% { stroke-width: 2; filter: brightness(1); }
 }
-#weapons-hud .wh-tile[data-state='low'] {
-  opacity: 0.35;
-  filter: grayscale(1);
+#weapons-hud .wh-seg-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.22);
+  stroke-width: 4;
+  stroke-linecap: butt;
 }
-#weapons-hud .wh-tile[data-state='resting'] {
-  color: #9ba5b3;
+#weapons-hud .wh-seg-fg {
+  fill: none;
+  stroke-width: 4;
+  stroke-linecap: butt;
 }
-#weapons-hud .wh-tile.fired {
-  transform: translateY(3px);
-}
-#weapons-hud .wh-flash {
-  position: absolute;
-  inset: 0;
-  background: #ffffff;
+#weapons-hud .wh-seg-glow {
+  fill: none;
+  stroke-width: 10;
+  stroke-linecap: butt;
   opacity: 0;
-  pointer-events: none;
-  z-index: 5;
 }
-#weapons-hud .wh-tile.fired .wh-flash {
-  opacity: 1;
-}
-#weapons-hud .wh-wipe {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 3;
-}
-#weapons-hud .wh-rest {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  font-family: var(--font-display);
-  font-size: 16px;
-  font-weight: 400;
-  -webkit-text-stroke: 0.045em currentColor;
-  paint-order: stroke fill;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  color: #fff;
-  text-shadow: 0 1px 2px #000;
-  pointer-events: none;
-  z-index: 4;
-}
-#weapons-hud .wh-key {
-  position: absolute;
-  left: 0;
-  top: 0;
-  min-width: 24px;
-  max-width: 60px;
-  height: 19px;
-  padding: 0 5px 0 11px;
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 400;
-  -webkit-text-stroke: 0.045em currentColor;
-  paint-order: stroke fill;
-  line-height: 19px;
-  text-align: center;
-  color: #080a0e;
-  background: #ffb43c;
-  text-shadow: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  clip-path: polygon(0 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
-  z-index: 4;
-}
-#weapons-hud .wh-icon {
-  position: relative;
-  z-index: 2;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#weapons-hud .wh-glyph {
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-#weapons-hud .wh-glyph svg {
-  width: 40px;
-  height: 40px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: square;
-  stroke-linejoin: miter;
-}
-#weapons-hud .wh-lock-ring {
+#weapons-hud .wh-lock-dot {
   display: none;
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 46px;
-  height: 46px;
-  transform: translate(-50%, -50%) rotate(-90deg);
-  pointer-events: none;
+  fill: #ffffff;
+  filter: drop-shadow(0 0 3px #ffffff);
 }
-#weapons-hud .wh-tile[data-state='locking'] .wh-lock-ring {
-  display: block;
-}
-#weapons-hud .wh-lock-ring circle {
-  fill: none;
-  stroke-width: 2.5;
-}
-#weapons-hud .wh-lock-ring .bg {
-  stroke: rgba(95, 224, 255, 0.25);
-}
-#weapons-hud .wh-lock-ring .fg {
-  stroke: #5fe0ff;
-}
-#weapons-hud .wh-name {
-  position: relative;
-  z-index: 2;
-  margin-top: 1px;
+#weapons-hud .wh-seg-label text {
   font-family: var(--font-display);
-  font-size: 9px;
-  line-height: 11px;
-  letter-spacing: 0;
-  color: var(--ink);
-  white-space: nowrap;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  fill: #ffffff;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-#weapons-hud .wh-cost {
-  position: absolute;
-  right: 11px;
-  bottom: 4px;
-  display: flex;
-  gap: 3px;
-  z-index: 2;
+#weapons-hud .wh-seg[data-state='low'] .wh-seg-label text,
+#weapons-hud .wh-seg[data-state='resting'] .wh-seg-label text {
+  fill: rgba(255, 255, 255, 0.55);
 }
-#weapons-hud .wh-cost i {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border: 1px solid rgba(255, 214, 140, 0.35);
-  background: transparent;
-}
-#weapons-hud .wh-cost i.on {
-  background: var(--amber);
-  border-color: var(--amber);
+#weapons-hud .wh-seg-label .wh-key {
+  font-size: 10px;
 }
 #weapons-hud .wh-reason {
+  position: absolute;
+  left: 50%;
+  bottom: 80px;
+  transform: translateX(-50%);
   white-space: nowrap;
   height: 12px;
   line-height: 12px;
   text-align: center;
   font-family: var(--font-display);
-  font-size: 8px;
-  letter-spacing: 0.14em;
+  font-size: 9px;
+  letter-spacing: 0.16em;
   color: #ffb347;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   visibility: hidden;
 }
 #weapons-hud .wh-reason.on {
   visibility: visible;
-}
-#weapons-hud .wh-bars {
-  display: flex;
-  gap: 4px;
-  width: 100%;
-  margin-bottom: 4px;
-}
-#weapons-hud .wh-bar {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  background: rgba(8, 12, 20, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  clip-path: polygon(2px 0, 100% 0, calc(100% - 2px) 100%, 0 100%);
-  overflow: hidden;
-}
-#weapons-hud .wh-bar i {
-  display: block;
-  height: 100%;
-  width: 0;
-  background: #ffb347;
-}
-#weapons-hud .wh-bar.full i {
-  background: #5fe0ff;
-}
-#weapons-hud .wh-bar.pulse {
-  animation: wh-bar-pulse 0.2s ease-out;
-}
-@keyframes wh-bar-pulse {
-  0% { transform: scaleY(1.8); filter: brightness(1.9); }
-  100% { transform: scaleY(1); filter: brightness(1); }
 }
 #weapons-hud .wh-tags {
   position: absolute;
@@ -2016,9 +1933,8 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   width: 26px;
   height: 26px;
   transform: translate(-50%, -100%);
-  border-radius: 50%;
-  background: rgba(8, 10, 14, 0.84);
   color: #3b8cff;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #weapons-hud .wh-tag[data-side='racer'] {
   color: #b060ff;
@@ -2085,6 +2001,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   transform: translate(-50%, -50%);
   color: #5fe0ff;
   pointer-events: none;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #weapons-hud .wh-reticle.locked {
   color: #ff4a3a;
@@ -2111,6 +2028,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   letter-spacing: 0.2em;
   color: #ff4a3a;
   white-space: nowrap;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #weapons-hud .wh-threat {
   display: none;
@@ -2125,6 +2043,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   width: 18px;
   border-color: #ff4a3a;
   border-style: solid;
+  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #weapons-hud .wh-threat.racer .wh-tb {
   border-color: #b060ff;
@@ -2147,6 +2066,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   letter-spacing: 0.22em;
   color: #ff4a3a;
   white-space: nowrap;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #weapons-hud .wh-threat.racer .wh-threat-label {
   color: #b060ff;
@@ -2161,62 +2081,6 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 26px;
   letter-spacing: 0.24em;
   color: #ff4a3a;
-  text-shadow: 0 2px 0 #000;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   white-space: nowrap;
 }
-@media (max-width: 999px) {
-  #pursuit-hud .ph-bottom {
-    bottom: 100px;
-  }
-  #weapons-hud .wh-tile {
-    width: 60px;
-    height: 60px;
-    padding-top: 9px;
-  }
-  #weapons-hud .wh-icon,
-  #weapons-hud .wh-glyph,
-  #weapons-hud .wh-glyph svg {
-    width: 32px;
-    height: 32px;
-  }
-  #weapons-hud .wh-lock-ring {
-    width: 38px;
-    height: 38px;
-  }
-  #weapons-hud .wh-key {
-    min-width: 19px;
-    height: 16px;
-    line-height: 16px;
-    font-size: 10px;
-    padding: 0 4px 0 9px;
-  }
-  #weapons-hud .wh-name {
-    font-size: 7px;
-    line-height: 9px;
-  }
-  #weapons-hud .wh-cost {
-    right: 9px;
-    bottom: 3px;
-    gap: 2px;
-  }
-  #weapons-hud .wh-cost i {
-    width: 4px;
-    height: 4px;
-  }
-  #weapons-hud .wh-rest {
-    font-size: 13px;
-  }
-}
-/*
- * The board over the weapon bar: two lines, so it stays clear of the player's car. The three counts stand
- * beside the meter, each before its icon.
- */
-#pursuit-hud .ph-panel { grid-template-columns: 1fr auto; column-gap: 16px; row-gap: 5px; padding: 5px 12px 7px; }
-#pursuit-hud .ph-head, #pursuit-hud .ph-result { grid-column: 1 / -1; }
-#pursuit-hud .ph-meter { grid-column: 1; grid-row: 2; }
-#pursuit-hud .ph-stats { grid-column: 2; grid-row: 2; margin: 0; gap: 12px; }
-#pursuit-hud .ph-stats .ph-stat { flex-direction: row; align-items: center; gap: 4px; }
-#pursuit-hud .ph-stats .ph-stat em { font-family: var(--font-display); font-weight: 400; font-size: 20px; line-height: 1; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
-#pursuit-hud .ph-ico { height: 15px; }
-#pursuit-hud .ph-ico svg { width: 24px; height: 15px; }
-#pursuit-hud .ph-bounty b { font-size: 16px; }

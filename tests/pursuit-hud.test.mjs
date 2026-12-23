@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutPursuit, clockText, lostKinds, risenKinds, iconStep, LEAVE_DELAY } from '../src/ui/pursuit.js';
+import {
+  layoutPursuit,
+  clockText,
+  pursuitClockText,
+  hiddenLabel,
+  detectColor,
+  statusRingGeometry,
+  statusRingState,
+  STATUS_RING,
+  COOLDOWN_TRANSITION,
+  lostKinds,
+  risenKinds,
+  iconStep,
+  LEAVE_DELAY,
+} from '../src/ui/pursuit.js';
 
 test('layoutPursuit returns null when view is null', () => {
   assert.equal(layoutPursuit(null), null);
@@ -28,8 +42,8 @@ test('layoutPursuit formats heat, pursuit state, evade bar and units', () => {
   assert.equal(res.showBust, false);
   assert.equal(res.units, 3);
   assert.equal(res.heli, false);
-  assert.equal(res.bountyText, '¥15,000');
-  assert.equal(res.timeText, '01:15');
+  assert.equal(res.bountyText, '¥ 15,000');
+  assert.equal(res.timeText, '01:15:00');
   assert.equal(res.isTerminal, false);
 });
 
@@ -53,7 +67,7 @@ test('layoutPursuit formats cooldown state with cooldown bar and helicopter', ()
   assert.equal(res.barType, 'cooldown');
   assert.equal(res.barFill, 0.65);
   assert.equal(res.heli, true);
-  assert.equal(res.timeText, '03:30');
+  assert.equal(res.timeText, '03:30:00');
 });
 
 test('layoutPursuit activates bust bar when bust > 0', () => {
@@ -113,7 +127,7 @@ test('layoutPursuit counts the scene, the units in sight, the units taken out an
   assert.equal(res.nearby, 3);
   assert.equal(res.destroyed, 2);
   assert.equal(res.helis, 2);
-  assert.equal(res.fineText, '¥82,000');
+  assert.equal(res.fineText, '¥ 82,000');
   assert.equal(res.isTerminal, true);
   assert.equal(layoutPursuit({ state: 'pursuit', heat: 3, evade: 0, cooldown: 0, bust: 0, units: 1, heli: true, bounty: 0, time: 0 }).helis, 1, 'an old view with only `heli` shows one');
 });
@@ -204,4 +218,72 @@ test('a helicopter that needs fuel is low, then leaving, and nothing otherwise',
   assert.equal(layoutPursuit({ ...base, heliFuel: 'low' }).fuel, 'low');
   assert.equal(layoutPursuit({ ...base, heliFuel: 'leaving' }).fuel, 'leaving');
   assert.equal(layoutPursuit({ ...base, heliFuel: 'full' }).fuel, null, 'an unknown state shows nothing');
+});
+
+test('pursuitClockText formats elapsed chase time as MM:SS:CC', () => {
+  assert.equal(pursuitClockText(0), '00:00:00');
+  assert.equal(pursuitClockText(5.07), '00:05:07');
+  assert.equal(pursuitClockText(75.9), '01:15:90');
+  assert.equal(pursuitClockText(601.234), '10:01:23');
+  assert.equal(pursuitClockText(-4), '00:00:00');
+});
+
+test('hiddenLabel formats cooldown and HIDDEN xN without trailing zero', () => {
+  assert.equal(hiddenLabel(1), 'COOLDOWN');
+  assert.equal(hiddenLabel(0.5), 'COOLDOWN');
+  assert.equal(hiddenLabel(2), 'HIDDEN x2');
+  assert.equal(hiddenLabel(1.5), 'HIDDEN x1.5');
+  assert.equal(hiddenLabel(2.34), 'HIDDEN x2.3');
+  assert.equal(hiddenLabel(3.0), 'HIDDEN x3');
+});
+
+test('statusRingGeometry builds two halves with 4-degree gaps top and bottom at radius 118', () => {
+  const g = statusRingGeometry();
+  assert.equal(STATUS_RING.radius, 118);
+  assert.equal(STATUS_RING.gapDeg, 4);
+  assert.equal(COOLDOWN_TRANSITION, 0.35);
+  assert.ok(g.leftD.includes('A 118 118 0 0 1'), 'left half sweeps clockwise from bottom to top');
+  assert.ok(g.rightD.includes('A 118 118 0 0 0'), 'right half sweeps counter-clockwise from bottom to top');
+});
+
+test('statusRingState handles detection ring, pursuit halves, cooldown blend and hiding', () => {
+  assert.equal(statusRingState(null, null, 0).visible, false);
+  assert.equal(statusRingState(null, { level: 0.005 }, 0).visible, false);
+
+  const detLow = statusRingState(null, { level: 0.4 }, 0);
+  assert.equal(detLow.visible, true);
+  assert.equal(detLow.mode, 'detect');
+  assert.equal(detLow.leftFill, 0.4);
+  assert.equal(detLow.rightFill, 0.4);
+  assert.equal(detLow.upperLeftText, '');
+  assert.equal(detectColor(0).color, 'rgb(255, 255, 255)');
+  assert.equal(detectColor(1).color, 'rgb(255, 166, 43)');
+
+  const detHot = statusRingState(null, { level: 0.7 }, 0);
+  assert.equal(detHot.upperLeftText, 'WATCHED');
+  assert.equal(detHot.upperLeftTone, 'amber');
+
+  const base = { state: 'pursuit', heat: 2, evade: 0.4, cooldown: 0, bust: 0.65, units: 2, heli: false, bounty: 5000, time: 12, disabled: 3 };
+  const chase = statusRingState(/** @type {any} */ (base), null, 0);
+  assert.equal(chase.mode, 'pursuit');
+  assert.equal(chase.leftFill, 0.65);
+  assert.equal(chase.rightFill, 0.4);
+  assert.equal(chase.upperLeftText, 'BUSTED');
+  assert.equal(chase.lowerRightText, 'ESCAPE');
+  assert.equal(chase.coolOpacity, 0);
+
+  const midCool = statusRingState(/** @type {any} */ ({ ...base, state: 'cooldown', cooldown: 0.5 }), null, 0.5);
+  assert.equal(midCool.mode, 'cooldown');
+  assert.equal(midCool.coolWidth, 7);
+  assert.equal(midCool.coolOpacity, 0.5);
+  assert.equal(midCool.coolFill, 0.5);
+  assert.equal(midCool.breathing, false);
+
+  const hideCool = statusRingState(/** @type {any} */ ({ ...base, state: 'cooldown', cooldown: 0.8, hide: { strength: 2.5 } }), null, 1);
+  assert.equal(hideCool.coolWidth, 9);
+  assert.equal(hideCool.breathing, true);
+  assert.equal(hideCool.upperLeftText, 'HIDDEN x2.5');
+  assert.equal(hideCool.upperLeftTone, 'hidden');
+  assert.equal(hideCool.lowerRightText, '');
+  assert.equal(layoutPursuit(/** @type {any} */ ({ ...base, state: 'cooldown', hide: { strength: 2.5 } })).hiding, true);
 });

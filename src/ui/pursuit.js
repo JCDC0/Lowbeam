@@ -1,30 +1,16 @@
 /**
- * The pursuit HUD, after Need for Speed: Most Wanted (2005), Jc's sketches and (as Jc drew it) Need for
- * Speed Unbound's. Two groups.
- *
- * At the top of the screen: while the police resupply, the reinforcements' timer bar, which closes toward
- * the middle as the clock runs down, the clock under it (seconds and hundredths) and REINFORCEMENTS
- * ARRIVING; and under those, always, the row of the units on the scene by kind (a cruiser, an unmarked
- * car, an interceptor, a Rhino, the helicopters), each icon over its count. When the clock reaches 0 the
- * bar, the clock and the label fade out and the cars are added under their symbols, leaving only the
- * active icons and their integers. A helicopter that needs fuel gets a yellow gas symbol beside it, which
- * turns red as it retreats.
- *
- * At the bottom center, the board: the heat as five marks, the bounty counting up and the pursuit's
- * time; the units on the scene, assigned (the pool reinforcements come from) and destroyed, each a
- * number over an icon instead of a word; and along the bottom the evade and busted meter, split from
- * the middle (green to the left as the police lose sight, red to the right as they box the player in), a
- * blue cooldown bar while they search. Before a pursuit, while a patrol watches, only the detection bar
- * shows. At the end the result card, then nothing. All text and unit counts are in Michroma
- * (`--font-display`), with the counts set `.heavy` in white under a thin white digital line and
- * never zero-padded (0, not 00).
- *
- * The icon row is a centered row that grows and shrinks: each icon fades in, and the row re-centers, the
- * first time a unit of its kind is in the player's sight (`seen`); it shows its live count, which pops
- * when reinforcements are added; when a unit of the kind is destroyed its icon plays a short fading
- * glitch and the DESTROYED tally rises; and when the kind has no units left the icon rests at 0 for a
- * moment, fades out and the row closes up over the space. The board never fades or pulses.
+ * The pursuit HUD without boxes:
+ * - Bottom left around the minimap: two status halves (red BUSTED on the left, green ESCAPE on
+ *   the right) with 4-degree top and bottom gaps, white-to-amber detection before a pursuit, and a
+ *   full blue cooldown ring (9 px, easing from 5 px over 0.35 s, breathing while hidden).
+ * - Right above the speedometer's small gauges: pursuit bounty counting up, kills with a bursting
+ *   red hexagon, and elapsed chase time as MM:SS:CC.
+ * - Bottom center above the skill arc: the unit kind row and counts, with a thin red resupply
+ *   line above it when reinforcements are pending. Nothing of the pursuit stays at the top.
+ * - End result (BUSTED / ESCAPED) as a thin-ruled banner like the other event banners.
  */
+
+import { clamp, lerp } from '../core/mathx.js';
 
 /**
  * @typedef {{
@@ -47,14 +33,8 @@
  *   seen?: string[],
  *   resupply?: number | null,
  *   heliFuel?: 'low' | 'leaving' | null,
+ *   hide?: { strength?: number } | null,
  * }} PursuitView
- * `units` are the units on the scene (in the pursuit), `nearby` those that see the player now,
- * `disabled` those taken out, `helis` the helicopters up, `byKind` the units on the scene by kind
- * id, `assigned` the units the pursuit still has to send (null until the director keeps the pool),
- * `reinforcements` true while reinforcements are arriving, `seen` the kind ids (and `'heli'`) the
- * player has had in sight in this pursuit (absent on an old view: a kind counts as seen while it has
- * units), `resupply` the seconds left before the next cars are dispatched (null when no clock runs),
- * `heliFuel` 'low' while a helicopter needs to refuel and 'leaving' once it breaks off to do it.
  *
  * @typedef {{
  *   kind: 'police' | 'heli',
@@ -65,13 +45,11 @@
  *   active?: boolean,
  *   sees?: boolean,
  * }} PoliceMarker
- * `active` is a unit in a pursuit (lights on); `sees` a unit that sees the player (a patrol filling
- * the detection bar, or a pursuing unit with the player in sight).
  */
 
-const yen = (n) => `¥${Math.round(n || 0).toLocaleString('en-US')}`;
+const yen = (n) => `¥ ${Math.round(n || 0).toLocaleString('en-US')}`;
 
-/** The unit kinds in the row over the panel, in the sketch's order. */
+/** The unit kinds in the row above the skills, in the sketch's order. */
 export const KIND_ROW = ['police', 'police-fast', 'police-int', 'police-heavy'];
 /** The seconds a resupply takes (B5: `RESUPPLY_TIME`), the full length of the reinforcements' bar. */
 export const RESUPPLY_SECONDS = 60;
@@ -79,6 +57,19 @@ export const RESUPPLY_SECONDS = 60;
 export const RESUPPLY_FADE = 0.9;
 /** Seconds an icon rests at 0 (the glitch plays out) before it fades out of the row. */
 export const LEAVE_DELAY = 0.9;
+/** Seconds the blue cooldown ring takes to ease in or out. */
+export const COOLDOWN_TRANSITION = 0.35;
+/** Geometry of the bottom-left status ring round the 220 px minimap (rim radius 110). */
+export const STATUS_RING = {
+  size: 280,
+  cx: 140,
+  cy: 140,
+  radius: 118,
+  gapDeg: 4,
+  width: 5,
+  coolWidth: 9,
+  watchThreshold: 0.66,
+};
 
 /**
  * One step of an icon's life in the row: it comes in when its kind has been seen and has units, stays
@@ -98,6 +89,162 @@ export function iconStep(state, seen, n, dt) {
 export function clockText(left) {
   const cs = Math.min(9999, Math.floor(Math.max(0, left) * 100 + 1e-6));
   return `${String(Math.floor(cs / 100)).padStart(2, '0')}:${String(cs % 100).padStart(2, '0')}`;
+}
+
+/**
+ * Formats the pursuit elapsed time as `MM:SS:CC` (minutes, seconds, hundredths).
+ * @param {number} seconds
+ * @returns {string}
+ */
+export function pursuitClockText(seconds) {
+  const cs = Math.max(0, Math.floor((seconds || 0) * 100 + 1e-6));
+  const m = Math.floor(cs / 6000);
+  const s = Math.floor((cs % 6000) / 100);
+  const c = cs % 100;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}:${String(c).padStart(2, '0')}`;
+}
+
+/**
+ * Formats the cooldown label, switching to `HIDDEN xN` (one decimal, no trailing zero) above 1.
+ * @param {number} [strength]
+ * @returns {string}
+ */
+export function hiddenLabel(strength = 1) {
+  if (!(strength > 1)) return 'COOLDOWN';
+  const n = Number(strength).toFixed(1).replace(/\.0$/, '');
+  return `HIDDEN x${n}`;
+}
+
+/**
+ * Interpolates the detection ring color from white (0) to amber (1).
+ * @param {number} level
+ * @returns {{ color: string, track: string }}
+ */
+export function detectColor(level) {
+  const t = clamp(level || 0, 0, 1);
+  const r = 255;
+  const g = Math.round(lerp(255, 166, t));
+  const b = Math.round(lerp(255, 43, t));
+  return {
+    color: `rgb(${r}, ${g}, ${b})`,
+    track: `rgba(${r}, ${g}, ${b}, 0.18)`,
+  };
+}
+
+/**
+ * Computes SVG path strings for the left (BUSTED) and right (ESCAPE) halves of the status ring,
+ * both starting at the bottom gap and sweeping upward to the top gap.
+ * @param {number} [radius]
+ * @param {number} [gapDeg]
+ * @param {number} [cx]
+ * @param {number} [cy]
+ */
+export function statusRingGeometry(
+  radius = STATUS_RING.radius,
+  gapDeg = STATUS_RING.gapDeg,
+  cx = STATUS_RING.cx,
+  cy = STATUS_RING.cy,
+) {
+  const halfGap = gapDeg * 0.5;
+  const polar = (deg) => {
+    const rad = (deg * Math.PI) / 180;
+    return [cx + Math.cos(rad) * radius, cy + Math.sin(rad) * radius];
+  };
+  const [lbx, lby] = polar(90 + halfGap);
+  const [ltx, lty] = polar(270 - halfGap);
+  const [rbx, rby] = polar(90 - halfGap);
+  const [rtx, rty] = polar(270 + halfGap);
+  return {
+    cx,
+    cy,
+    radius,
+    gapDeg,
+    leftD: `M ${lbx.toFixed(2)} ${lby.toFixed(2)} A ${radius} ${radius} 0 0 1 ${ltx.toFixed(2)} ${lty.toFixed(2)}`,
+    rightD: `M ${rbx.toFixed(2)} ${rby.toFixed(2)} A ${radius} ${radius} 0 0 0 ${rtx.toFixed(2)} ${rty.toFixed(2)}`,
+  };
+}
+
+/**
+ * Computes pure status ring fills, colors, transition width and labels around the minimap.
+ * @param {PursuitView | null} view
+ * @param {{ level?: number } | null} [detect]
+ * @param {number} [coolBlend] 0 (halves) to 1 (full blue cooldown ring)
+ */
+export function statusRingState(view, detect = null, coolBlend = 0) {
+  const blend = clamp(coolBlend || 0, 0, 1);
+  if (!view) {
+    const level = clamp(detect?.level || 0, 0, 1);
+    const visible = level > 0.01;
+    const dc = detectColor(level);
+    return {
+      visible,
+      mode: /** @type {'hidden' | 'detect' | 'pursuit' | 'cooldown'} */ (visible ? 'detect' : 'hidden'),
+      leftFill: level,
+      rightFill: level,
+      leftColor: dc.color,
+      leftTrack: dc.track,
+      rightColor: dc.color,
+      rightTrack: dc.track,
+      coolFill: 0,
+      coolWidth: STATUS_RING.width,
+      coolOpacity: 0,
+      breathing: false,
+      upperLeftText: level > STATUS_RING.watchThreshold ? 'WATCHED' : '',
+      upperLeftTone: /** @type {'amber' | 'busted' | 'cooldown' | 'hidden' | ''} */ (level > STATUS_RING.watchThreshold ? 'amber' : ''),
+      lowerRightText: '',
+      hideStrength: 1,
+    };
+  }
+
+  const state = view.state || 'pursuit';
+  const isCooldown = state === 'cooldown';
+  const isTerminal = state === 'busted' || state === 'escaped';
+  const bustFill = clamp(view.bust || 0, 0, 1);
+  const evadeFill = clamp(view.evade || 0, 0, 1);
+  const coolFill = clamp(view.cooldown || 0, 0, 1);
+  const hideStrength = Number(view.hide?.strength ?? 1);
+  const breathing = isCooldown && hideStrength > 1;
+  const coolActive = isCooldown || blend > 0.001;
+  const showCoolLabel = isCooldown || blend > 0.5;
+  const coolWidth = lerp(STATUS_RING.width, STATUS_RING.coolWidth, blend);
+  const coolOpacity = blend;
+
+  let upperLeftText = '';
+  /** @type {'amber' | 'busted' | 'cooldown' | 'hidden' | ''} */
+  let upperLeftTone = '';
+  let lowerRightText = '';
+
+  if (showCoolLabel && !isTerminal) {
+    upperLeftText = hiddenLabel(hideStrength);
+    upperLeftTone = breathing ? 'hidden' : 'cooldown';
+  } else if (isTerminal) {
+    upperLeftText = state === 'busted' ? 'BUSTED' : '';
+    upperLeftTone = state === 'busted' ? 'busted' : '';
+    lowerRightText = state === 'escaped' ? 'ESCAPE' : '';
+  } else {
+    upperLeftText = 'BUSTED';
+    upperLeftTone = 'busted';
+    lowerRightText = 'ESCAPE';
+  }
+
+  return {
+    visible: true,
+    mode: /** @type {'hidden' | 'detect' | 'pursuit' | 'cooldown'} */ (coolActive && isCooldown ? 'cooldown' : 'pursuit'),
+    leftFill: bustFill,
+    rightFill: evadeFill,
+    leftColor: '#ff2b3d',
+    leftTrack: 'rgba(255, 43, 61, 0.18)',
+    rightColor: '#4ce07a',
+    rightTrack: 'rgba(76, 224, 122, 0.18)',
+    coolFill,
+    coolWidth,
+    coolOpacity,
+    breathing,
+    upperLeftText,
+    upperLeftTone,
+    lowerRightText,
+    hideStrength,
+  };
 }
 
 /**
@@ -138,18 +285,14 @@ export function layoutPursuit(view) {
   const isCooldown = state === 'cooldown';
   const isTerminal = state === 'busted' || state === 'escaped';
 
-  // Primary bar fill (0..1)
   const barType = isCooldown ? 'cooldown' : 'evade';
-  const barFill = Math.max(0, Math.min(1, isCooldown ? view.cooldown : view.evade));
-
-  // Bust bar fill (0..1)
-  const bustFill = Math.max(0, Math.min(1, view.bust || 0));
+  const barFill = clamp(isCooldown ? view.cooldown : view.evade, 0, 1);
+  const bustFill = clamp(view.bust || 0, 0, 1);
   const showBust = bustFill > 0;
 
   const bountyText = yen(view.bounty);
-  const m = Math.floor((view.time || 0) / 60);
-  const s = Math.floor((view.time || 0) % 60);
-  const timeText = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  const timeText = pursuitClockText(view.time || 0);
+  const hideStrength = Number(view.hide?.strength ?? 1);
 
   return {
     state,
@@ -159,6 +302,7 @@ export function layoutPursuit(view) {
     barFill,
     bustFill,
     showBust,
+    isCooldown,
     units: view.units || 0,
     heli: !!view.heli,
     helis: Math.max(0, Math.min(3, view.helis ?? (view.heli ? 1 : 0))),
@@ -170,142 +314,238 @@ export function layoutPursuit(view) {
       return { kind, n, seen: view.seen ? view.seen.includes(kind) : n > 0 };
     }),
     heliSeen: view.seen ? view.seen.includes('heli') : (view.helis ?? (view.heli ? 1 : 0)) > 0,
-    resupply: typeof view.resupply === 'number' ? { left: view.resupply, fill: Math.max(0, Math.min(1, view.resupply / RESUPPLY_SECONDS)), text: clockText(view.resupply) } : null,
+    resupply: typeof view.resupply === 'number' ? { left: view.resupply, fill: clamp(view.resupply / RESUPPLY_SECONDS, 0, 1), text: clockText(view.resupply) } : null,
     fuel: view.heliFuel === 'low' || view.heliFuel === 'leaving' ? view.heliFuel : null,
     assignedText: view.assigned == null ? '--' : String(Math.max(0, Math.round(view.assigned))),
     reinforcements: !!view.reinforcements,
     bountyText,
     fineText: yen(view.report?.fine || 0),
     timeText,
+    hideStrength,
+    hiding: isCooldown && hideStrength > 1,
     isTerminal,
   };
 }
 
 const HELI_ICON = '<svg viewBox="0 0 24 14" aria-hidden="true"><path d="M2 2h20M12 2v3"/><path d="M6 7c0-1.5 2-2.5 6-2.5s6 1 6 3.5-2 3-6 3H8z"/><path d="M18 7.5h5M22 6v3M9 11.5v2M14 11.5v2M7 13.5h9"/></svg>';
-/** A gas pump: yellow beside a helicopter that needs fuel, red when it breaks off to refuel. */
 const FUEL_ICON = '<svg viewBox="0 0 16 18" aria-hidden="true"><path d="M2 17V3a1.5 1.5 0 0 1 1.5-1.5h6A1.5 1.5 0 0 1 11 3v14M1 17h11M4 4.5h5v4H4zM11 6l2.5 1.5v5a1.2 1.2 0 0 0 2.4 0V6L13.5 3.5"/></svg>';
-/** The four unit kinds as small side views: the bar on the roof is what tells them apart. */
 const KIND_ICONS = {
   police: '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M11 2.2h3v1.4h-3z"/><path class="r" d="M14 2.2h3v1.4h-3z"/><path d="M2 11V8l4-1 3-3.4h9l4 3.4 4 1v3z"/><circle cx="8" cy="11.4" r="2"/><circle cx="20" cy="11.4" r="2"/></svg>',
   'police-fast': '<svg viewBox="0 0 28 14" aria-hidden="true"><path d="M2 11V8l4-1 3-3.4h9l4 3.4 4 1v3z"/><path class="r" d="M23 8h2v1.2h-2z"/><circle cx="8" cy="11.4" r="2"/><circle cx="20" cy="11.4" r="2"/></svg>',
   'police-int': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M12 3.6h2.4v1.2H12z"/><path class="r" d="M14.4 3.6h2.4v1.2h-2.4z"/><path d="M1.5 11.2V9.4l5-1.6 4-3h7l5.5 3 3.5 1v2.4z"/><circle cx="7.5" cy="11.5" r="1.9"/><circle cx="21" cy="11.5" r="1.9"/></svg>',
   'police-heavy': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M10 0.8h3.5v1.4H10z"/><path class="r" d="M13.5 0.8H17v1.4h-3.5z"/><path d="M2 11.4V6.5l3-0.5 2-3.6h13l3 3.6 3 0.5v4.9z"/><circle cx="8" cy="11.6" r="2.2"/><circle cx="20" cy="11.6" r="2.2"/></svg>',
 };
-/** The board's three tallies are drawn, not spelled: a cop car with its bar flashing, a car with the drop-in arrow over it, a crashed car crossed out. */
-const TALLY_ICONS = {
-  scene: '<svg viewBox="0 0 32 20" aria-hidden="true"><path class="b" d="M12 3.2h4v2h-4z"/><path class="r" d="M16 3.2h4v2h-4z"/><path class="ray b" d="M10 3 7.5 0.8"/><path class="ray r" d="M22 3l2.5-2.2"/><path d="M3 17v-4l5-1.5 3.5-4.5h9l4 4.5 4.5 1.5v4z"/><circle cx="9.5" cy="17.4" r="2.3"/><circle cx="22.5" cy="17.4" r="2.3"/></svg>',
-  assigned: '<svg viewBox="0 0 32 20" aria-hidden="true"><path class="a" d="M11 0.6h10L16 6.4z"/><path d="M3 18v-3.4l5-1.3 3.5-3.7h9l4 3.7 4.5 1.3V18z"/><circle cx="9.5" cy="18" r="2" /><circle cx="22.5" cy="18" r="2"/></svg>',
-  destroyed: '<svg viewBox="0 0 32 20" aria-hidden="true"><g class="wreck"><path d="M3 17v-4l5-1.5 3.5-4.5h9l4 4.5 4.5 1.5v4z"/><circle cx="9.5" cy="17.4" r="2.3"/><circle cx="22.5" cy="17.4" r="2.3"/></g><path class="x" d="M9 2.5l14 12M23 2.5L9 14.5"/></svg>',
-};
+
+const HEX_POINTS = '20,2.37 37,12.19 37,31.81 20,41.63 3,31.81 3,12.19';
 
 /**
- * Mounts the pursuit HUD into `parent`.
+ * Mounts the pursuit HUD into `parent` (and attaches the status ring and right-side readout to
+ * `#hud .mapslot` and `#hud .cluster` when present so they share exact HUD inertia).
  * @param {HTMLElement} parent
  * @returns {{ update: (view: PursuitView | null, dt: number, detect?: { level: number } | null) => void, el: HTMLElement }}
  */
 export function pursuitHud(parent) {
+  const geom = statusRingGeometry();
   const el = document.createElement('div');
   el.id = 'pursuit-hud';
   el.style.display = 'none';
   el.innerHTML = `
-    <div class="ph-top bow-t">
+    <div class="ph-police bow-b">
       <div class="ph-resupply">
-        <div class="ph-rs-bar"><i></i></div>
-        <div class="ph-rs-time heavy"></div>
-        <div class="ph-rs-label">REINFORCEMENTS ARRIVING</div>
+        <div class="ph-rs-row">
+          <div class="ph-rs-bar"><i></i></div>
+          <span class="ph-rs-time heavy"></span>
+        </div>
+        <div class="ph-rs-label">REINFORCEMENTS</div>
       </div>
       <div class="ph-kinds">${KIND_ROW.map((k) => `<span class="ph-kind" data-kind="${k}">${KIND_ICONS[k]}<em class="heavy">0</em></span>`).join('')}<span class="ph-kind ph-heli-count">${HELI_ICON}<span class="ph-fuel">${FUEL_ICON}</span><em class="heavy">0</em></span></div>
     </div>
-    <div class="ph-bottom bow-b">
-      <div class="ph-detect">
-        <span class="ph-label">DETECTION</span>
-        <div class="ph-track"><div class="ph-detect-fill"></div></div>
-      </div>
-      <div class="ph-panel">
-        <div class="ph-row ph-head">
-          <div class="ph-heat"><span class="ph-label">HEAT</span>${'<i></i>'.repeat(5)}</div>
-          <div class="ph-bounty"><span class="ph-label">BOUNTY</span><b></b></div>
-          <div class="ph-time"></div>
-        </div>
-        <div class="ph-row ph-stats">
-          <span class="ph-stat" title="ON SCENE"><em class="ph-scene heavy"></em><span class="ph-ico" role="img" aria-label="ON SCENE">${TALLY_ICONS.scene}</span></span>
-          <span class="ph-stat" title="ASSIGNED"><em class="ph-assigned heavy"></em><span class="ph-ico" role="img" aria-label="ASSIGNED">${TALLY_ICONS.assigned}</span></span>
-          <span class="ph-stat ph-kills" title="DESTROYED"><em class="ph-out heavy"></em><span class="ph-ico" role="img" aria-label="DESTROYED">${TALLY_ICONS.destroyed}</span></span>
-        </div>
-        <div class="ph-meter">
-          <span class="ph-side ph-evade-label">EVADE</span>
-          <div class="ph-track ph-split">
-            <div class="ph-evade"></div><div class="ph-busted"></div><div class="ph-cool"></div><div class="ph-mid"></div>
-          </div>
-          <span class="ph-side ph-busted-label">BUSTED</span>
-        </div>
-        <div class="ph-result"><b></b><span></span></div>
-      </div>
-    </div>
+    <div class="ph-result banner bow-t"><b></b><span></span></div>
   `;
   parent.appendChild(el);
 
-  const q = (sel) => /** @type {HTMLElement} */ (el.querySelector(sel));
-  const topEl = q('.ph-top');
-  const detectEl = q('.ph-detect');
-  const detectFill = q('.ph-detect-fill');
-  const panel = q('.ph-panel');
-  const heatMarks = Array.from(el.querySelectorAll('.ph-heat i'));
-  const timeEl = q('.ph-time');
-  const bountyEl = q('.ph-bounty b');
-  const evadeEl = q('.ph-evade');
-  const bustedEl = q('.ph-busted');
-  const coolEl = q('.ph-cool');
-  const meterEl = q('.ph-meter');
-  const evadeLabel = q('.ph-evade-label');
-  const sceneEl = q('.ph-scene');
-  const assignedEl = q('.ph-assigned');
-  const outEl = q('.ph-out');
-  const kindsEl = q('.ph-kinds');
+  const ringWrap = document.createElement('div');
+  ringWrap.className = 'mm-status-wrap';
+  ringWrap.style.display = 'none';
+  ringWrap.innerHTML = `
+    <svg class="mm-status-svg" viewBox="0 0 ${STATUS_RING.size} ${STATUS_RING.size}" width="${STATUS_RING.size}" height="${STATUS_RING.size}" aria-hidden="true">
+      <path class="mm-arc-track mm-left-track" d="${geom.leftD}" />
+      <path class="mm-arc-fill mm-left-fill" d="${geom.leftD}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+      <path class="mm-arc-track mm-right-track" d="${geom.rightD}" />
+      <path class="mm-arc-fill mm-right-fill" d="${geom.rightD}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+      <g class="mm-cool-group">
+        <circle class="mm-cool-track" cx="${geom.cx}" cy="${geom.cy}" r="${geom.radius}" />
+        <circle class="mm-cool-fill" cx="${geom.cx}" cy="${geom.cy}" r="${geom.radius}" transform="rotate(-90 ${geom.cx} ${geom.cy})" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+      </g>
+    </svg>
+    <div class="mm-label mm-label-ul heavy"></div>
+    <div class="mm-label mm-label-lr heavy"></div>
+  `;
+  const mapSlot = typeof parent.querySelector === 'function' ? /** @type {HTMLElement | null} */ (parent.querySelector('.mapslot')) : null;
+  if (mapSlot) {
+    mapSlot.appendChild(ringWrap);
+  } else {
+    ringWrap.classList.add('standalone', 'bow-bl');
+    el.appendChild(ringWrap);
+  }
+
+  const rightEl = document.createElement('div');
+  rightEl.className = 'ph-right';
+  rightEl.style.display = 'none';
+  rightEl.innerHTML = `
+    <div class="ph-bounty-block">
+      <div class="ph-bounty-val heavy">¥ 0</div>
+      <div class="ph-bounty-lbl">PURSUIT BOUNTY</div>
+    </div>
+    <div class="ph-kills">
+      <em class="ph-out heavy">0</em>
+      <span class="ph-hex" aria-label="DESTROYED">
+        <svg viewBox="0 0 40 44" aria-hidden="true">
+          <polygon class="ph-hex-burst" points="${HEX_POINTS}" />
+          <polygon class="ph-hex-rim" points="${HEX_POINTS}" />
+          <g class="ph-hex-car" transform="translate(8.8, 15.2) scale(0.7)">
+            <path d="M3 17v-4l5-1.5 3.5-4.5h9l4 4.5 4.5 1.5v4z" />
+            <circle cx="9.5" cy="17.4" r="2.3" />
+            <circle cx="22.5" cy="17.4" r="2.3" />
+            <path class="x" d="M9 2.5l14 12M23 2.5L9 14.5" />
+          </g>
+        </svg>
+      </span>
+    </div>
+    <div class="ph-time">00:00:00</div>
+  `;
+  const clusterSlot = typeof parent.querySelector === 'function' ? /** @type {HTMLElement | null} */ (parent.querySelector('.cluster')) : null;
+  if (clusterSlot) {
+    clusterSlot.appendChild(rightEl);
+  } else {
+    rightEl.classList.add('standalone', 'bow-br');
+    el.appendChild(rightEl);
+  }
+
+  const q = (root, sel) => /** @type {HTMLElement} */ (root.querySelector(sel));
+  const policeEl = q(el, '.ph-police');
+  const bountyEl = q(rightEl, '.ph-bounty-val');
+  const timeEl = q(rightEl, '.ph-time');
+  const outEl = q(rightEl, '.ph-out');
+  const killsEl = q(rightEl, '.ph-kills');
+  const hexBurstEl = /** @type {SVGPolygonElement} */ (rightEl.querySelector('.ph-hex-burst'));
   const kindEls = KIND_ROW.map((k) => /** @type {HTMLElement} */ (el.querySelector(`.ph-kind[data-kind="${k}"]`)));
-  const heliCountEl = q('.ph-heli-count');
-  const fuelEl = q('.ph-fuel');
-  const resupplyEl = q('.ph-resupply');
-  const rsFill = q('.ph-rs-bar i');
-  const rsTime = q('.ph-rs-time');
-  const killsEl = q('.ph-kills');
+  const heliCountEl = q(el, '.ph-heli-count');
+  const fuelEl = q(el, '.ph-fuel');
+  const resupplyEl = q(el, '.ph-resupply');
+  const rsFill = q(el, '.ph-rs-bar i');
+  const rsTime = q(el, '.ph-rs-time');
+  const resultEl = q(el, '.ph-result');
+  const resultHead = q(el, '.ph-result b');
+  const resultLine = q(el, '.ph-result span');
+
+  const leftTrack = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-left-track'));
+  const leftFill = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-left-fill'));
+  const rightTrack = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-right-track'));
+  const rightFill = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-right-fill'));
+  const coolGroup = /** @type {SVGGElement} */ (ringWrap.querySelector('.mm-cool-group'));
+  const coolTrack = /** @type {SVGCircleElement} */ (ringWrap.querySelector('.mm-cool-track'));
+  const coolFill = /** @type {SVGCircleElement} */ (ringWrap.querySelector('.mm-cool-fill'));
+  const ulLabel = q(ringWrap, '.mm-label-ul');
+  const lrLabel = q(ringWrap, '.mm-label-lr');
+
   const cells = [...kindEls, heliCountEl];
   const CELL_IDS = [...KIND_ROW, 'heli'];
   for (const cell of cells) {
-    cell.addEventListener('animationend', (e) => {
+    cell.addEventListener?.('animationend', (e) => {
       if (e.target === cell) cell.classList.remove('glitch');
       else /** @type {HTMLElement} */ (e.target).classList.remove('pop');
     });
   }
-  killsEl.addEventListener('animationend', () => killsEl.classList.remove('bump'));
-  fuelEl.addEventListener('animationend', () => fuelEl.classList.remove('pop-in'));
-  const resultEl = q('.ph-result');
-  const resultHead = q('.ph-result b');
-  const resultLine = q('.ph-result span');
+  killsEl.addEventListener?.('animationend', () => killsEl.classList.remove('bump'));
+  hexBurstEl.addEventListener?.('animationend', () => hexBurstEl.classList.remove('go'));
+  fuelEl.addEventListener?.('animationend', () => fuelEl.classList.remove('pop-in'));
+  leftFill.addEventListener?.('animationend', () => leftFill.classList.remove('flash'));
+  rightFill.addEventListener?.('animationend', () => rightFill.classList.remove('flash'));
 
   let shownBounty = 0;
-  /** Where each icon is in its life in the row (see `iconStep`). */
   const icons = cells.map(() => ({ in: false, zero: 0 }));
   /** @type {ReturnType<typeof layoutPursuit>} */
   let prev = null;
-  /** Seconds left of the top group's fade-out after the clock ran out. */
   let rsFade = 0;
   let fuelWas = null;
+  let coolBlend = 0;
+  let prevLeftFill = 0;
+  let prevRightFill = 0;
+  let prevRingMode = 'hidden';
 
-  /** Plays a CSS animation again from the start. @param {HTMLElement} node @param {string} cls */
+  /** Plays a CSS animation again from the start. @param {Element} node @param {string} cls */
   const play = (node, cls) => {
     node.classList.remove(cls);
-    void node.offsetWidth;
+    void /** @type {HTMLElement} */ (node).offsetWidth;
     node.classList.add(cls);
   };
 
+  /** @param {boolean} on */
+  const setParentClass = (cls, on) => {
+    parent.classList?.toggle?.(cls, on);
+  };
+
   /**
-   * @param {PursuitView | null} view the pursuit, or null when there is none (or the screen is not the drive)
+   * @param {PursuitView | null} view the pursuit, or null when there is none
    * @param {number} dt
-   * @param {{ level: number } | null} [detect] the detection bar before a pursuit
+   * @param {{ level: number } | null} [detect] the detection ring before a pursuit
    */
   function update(view, dt, detect = null) {
+    const stepDt = dt > 0 ? dt : 0;
     const layout = layoutPursuit(view);
+
+    const targetCool = layout && layout.isCooldown ? 1 : 0;
+    if (stepDt > 0) {
+      const rate = stepDt / COOLDOWN_TRANSITION;
+      if (coolBlend < targetCool) coolBlend = Math.min(targetCool, coolBlend + rate);
+      else if (coolBlend > targetCool) coolBlend = Math.max(targetCool, coolBlend - rate);
+    } else {
+      coolBlend = targetCool;
+    }
+
+    const ring = statusRingState(view, detect, coolBlend);
+    ringWrap.style.display = ring.visible ? 'block' : 'none';
+    if (ring.visible) {
+      leftTrack.style.stroke = ring.leftTrack;
+      leftFill.style.stroke = ring.leftColor;
+      leftFill.setAttribute('stroke-dashoffset', (1 - ring.leftFill).toFixed(3));
+      rightTrack.style.stroke = ring.rightTrack;
+      rightFill.style.stroke = ring.rightColor;
+      rightFill.setAttribute('stroke-dashoffset', (1 - ring.rightFill).toFixed(3));
+
+      const halvesOp = (1 - ring.coolOpacity).toFixed(3);
+      leftTrack.style.opacity = halvesOp;
+      leftFill.style.opacity = halvesOp;
+      rightTrack.style.opacity = halvesOp;
+      rightFill.style.opacity = halvesOp;
+
+      coolGroup.style.display = ring.coolOpacity > 0.001 ? '' : 'none';
+      coolGroup.style.opacity = ring.coolOpacity.toFixed(3);
+      coolGroup.classList.toggle('breathing', ring.breathing);
+      coolTrack.setAttribute('stroke-width', ring.coolWidth.toFixed(2));
+      coolFill.setAttribute('stroke-width', ring.coolWidth.toFixed(2));
+      coolFill.setAttribute('stroke-dashoffset', (1 - ring.coolFill).toFixed(3));
+
+      if (prevRingMode === ring.mode || (prevRingMode === 'pursuit' && ring.mode === 'cooldown')) {
+        if (prevLeftFill < 0.999 && ring.leftFill >= 0.999) play(leftFill, 'flash');
+        if (prevRightFill < 0.999 && ring.rightFill >= 0.999) play(rightFill, 'flash');
+      }
+
+      ulLabel.textContent = ring.upperLeftText;
+      ulLabel.dataset.tone = ring.upperLeftTone;
+      ulLabel.style.display = ring.upperLeftText ? 'block' : 'none';
+      lrLabel.textContent = ring.lowerRightText;
+      lrLabel.style.display = ring.lowerRightText ? 'block' : 'none';
+    } else {
+      leftFill.classList.remove('flash');
+      rightFill.classList.remove('flash');
+      coolGroup.classList.remove('breathing');
+    }
+    prevLeftFill = ring.leftFill;
+    prevRightFill = ring.rightFill;
+    prevRingMode = ring.mode;
+
     if (!layout) {
       shownBounty = 0;
       prev = null;
@@ -314,45 +554,32 @@ export function pursuitHud(parent) {
       icons.forEach((_, i) => { icons[i] = { in: false, zero: 0 }; });
       for (const cell of cells) cell.classList.remove('in', 'none', 'glitch', 'fuel-low', 'fuel-out');
       resupplyEl.classList.remove('timed', 'closing');
-      const level = detect?.level || 0;
-      el.style.display = level > 0.01 ? 'block' : 'none';
-      topEl.style.display = 'none';
-      panel.style.display = 'none';
-      detectEl.style.display = level > 0.01 ? 'flex' : 'none';
-      detectFill.style.width = `${(level * 100).toFixed(1)}%`;
-      detectEl.classList.toggle('hot', level > 0.66);
+      el.style.display = 'none';
+      policeEl.style.display = 'none';
+      rightEl.style.display = 'none';
+      resultEl.style.display = 'none';
+      setParentClass('in-pursuit', false);
+      setParentClass('ph-police-on', false);
+      setParentClass('ph-resupply-on', false);
       return;
     }
+
     el.style.display = 'block';
-    detectEl.style.display = 'none';
-    panel.style.display = 'grid';
-    topEl.style.display = layout.isTerminal ? 'none' : 'block';
-    panel.dataset.state = layout.state;
+    const active = !layout.isTerminal;
+    setParentClass('in-pursuit', active);
+    policeEl.style.display = active ? 'block' : 'none';
+    rightEl.style.display = active ? 'flex' : 'none';
 
-    for (let i = 0; i < 5; i++) heatMarks[i].classList.toggle('on', i < layout.heat);
-    timeEl.textContent = layout.timeText;
-
-    // The bounty counts up to what it is worth now, fast enough to keep up with a destroyed Rhino.
     const target = view?.bounty || 0;
-    shownBounty = dt > 0 ? shownBounty + (target - shownBounty) * Math.min(1, dt * 5) : target;
+    shownBounty = stepDt > 0 ? shownBounty + (target - shownBounty) * Math.min(1, stepDt * 5) : target;
     if (Math.abs(target - shownBounty) < 1) shownBounty = target;
     bountyEl.textContent = yen(shownBounty);
-
-    const cooldown = layout.barType === 'cooldown';
-    meterEl.classList.toggle('cooling', cooldown);
-    evadeLabel.textContent = cooldown ? 'COOLDOWN' : 'EVADE';
-    // On the end card the meter has nothing left to say, and the panel stays short under the prompt.
-    meterEl.style.display = layout.isTerminal ? 'none' : 'flex';
-    evadeEl.style.width = cooldown ? '0' : `${(layout.barFill * 50).toFixed(1)}%`;
-    bustedEl.style.width = cooldown ? '0' : `${(layout.bustFill * 50).toFixed(1)}%`;
-    coolEl.style.width = cooldown ? `${(layout.barFill * 100).toFixed(1)}%` : '0';
-
-    sceneEl.textContent = String(layout.units);
-    assignedEl.textContent = layout.assignedText;
+    timeEl.textContent = layout.timeText;
     outEl.textContent = layout.destroyedText;
+
     const counts = [...layout.kinds.map((k) => ({ n: k.n, seen: k.seen })), { n: layout.helis, seen: layout.heliSeen }];
     counts.forEach(({ n, seen }, i) => {
-      icons[i] = iconStep(icons[i], seen, n, dt);
+      icons[i] = iconStep(icons[i], seen, n, stepDt);
       const cell = cells[i];
       /** @type {HTMLElement} */ (cell.querySelector('em')).textContent = String(n);
       cell.classList.toggle('in', icons[i].in);
@@ -360,36 +587,49 @@ export function pursuitHud(parent) {
     });
     for (const kind of lostKinds(prev, layout)) play(kindEls[KIND_ROW.indexOf(kind)], 'glitch');
     for (const id of risenKinds(prev, layout)) play(/** @type {HTMLElement} */ (cells[CELL_IDS.indexOf(id)].querySelector('em')), 'pop');
-    if (prev && layout.destroyed > prev.destroyed) play(killsEl, 'bump');
+    if (prev && layout.destroyed > prev.destroyed) {
+      play(killsEl, 'bump');
+      play(hexBurstEl, 'go');
+    }
 
-    // A helicopter low on fuel gets a yellow pump beside it; it turns red as the helicopter retreats.
     heliCountEl.classList.toggle('fuel-low', layout.fuel === 'low');
     heliCountEl.classList.toggle('fuel-out', layout.fuel === 'leaving');
     if (layout.fuel && !fuelWas) play(fuelEl, 'pop-in');
     fuelWas = layout.fuel;
 
-    // The clock closes the bar toward the middle; when it runs out the bar, the clock and the label
-    // fade away and only the icons and their counts stay.
     const clock = layout.resupply;
     if (clock) {
       rsFade = 0;
       rsFill.style.width = `${(clock.fill * 100).toFixed(1)}%`;
       rsTime.textContent = clock.text;
-    } else if (prev?.resupply && !layout.isTerminal) {
+    } else if (prev?.resupply && active) {
       rsFade = RESUPPLY_FADE;
       rsFill.style.width = '0';
       rsTime.textContent = clockText(0);
     } else if (rsFade > 0) {
-      rsFade = Math.max(0, rsFade - dt);
+      rsFade = Math.max(0, rsFade - stepDt);
     }
-    resupplyEl.classList.toggle('timed', !!clock || rsFade > 0);
+    const rsOn = !!clock || rsFade > 0;
+    resupplyEl.classList.toggle('timed', rsOn);
     resupplyEl.classList.toggle('closing', !clock && rsFade > 0);
+    setParentClass('ph-police-on', active && icons.some((ic) => ic.in));
+    setParentClass('ph-resupply-on', active && rsOn);
+
+    const wasTerminal = prev?.isTerminal ?? false;
     prev = layout;
 
-    resultEl.style.display = layout.isTerminal ? 'flex' : 'none';
+    resultEl.style.display = layout.isTerminal ? 'block' : 'none';
     if (layout.isTerminal) {
       resultHead.textContent = layout.stateText;
       resultLine.textContent = layout.state === 'busted' ? `FINE ${layout.fineText}` : `BOUNTY ${layout.bountyText}`;
+      resultEl.dataset.tone = layout.state === 'busted' ? 'bad' : 'good';
+      if (!wasTerminal) {
+        resultEl.classList.remove('in', 'out');
+        void resultEl.offsetWidth;
+        resultEl.classList.add('in');
+      }
+    } else {
+      resultEl.classList.remove('in', 'out');
     }
   }
 

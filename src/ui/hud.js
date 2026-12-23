@@ -3,7 +3,44 @@
  * gauge cluster draws into. DOM text only changes when its value does.
  */
 
+import { clamp } from '../core/mathx.js';
 import { AREA_JP } from '../world/layout.js';
+
+/**
+ * Pure car status readout for the speedometer's hull arc, tire icon and engine text.
+ * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead' } | null | undefined} state
+ */
+export function statusView(state) {
+  const hull = clamp(state?.hull ?? 1, 0, 1);
+  const rawTires = state?.tires || [];
+  /** @type {('ok' | 'flat' | 'gone')[]} */
+  const tires = [0, 1, 2, 3].map((i) => {
+    const t = rawTires[i];
+    return t === 'flat' || t === 'gone' ? t : 'ok';
+  });
+  const engine = state?.engine === 'off' || state?.engine === 'dead' ? state.engine : 'on';
+  const showHull = hull < 0.98;
+  const hullColor = hull > 0.6 ? '#ffffff' : hull >= 0.3 ? '#ffb43c' : '#ff3b2f';
+  const hullBlink = showHull && hull < 0.3;
+  const hullPctText = `${Math.round(hull * 100)}%`;
+  const showTires = tires.some((t) => t !== 'ok');
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : '';
+  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : '';
+  return {
+    hull,
+    showHull,
+    hullColor,
+    hullBlink,
+    hullPctText,
+    tires,
+    showTires,
+    engine,
+    engineText,
+    engineColor,
+  };
+}
+
+const HULL_ARC_D = 'M 172 396 A 106 106 0 0 1 172 184';
 
 export class Hud {
   /** @param {HTMLElement} ui */
@@ -62,6 +99,7 @@ export class Hud {
     this.rallyEndEl = q('.rallyend');
     this.mapSlot = q('.mapslot');
     this.clusterSlot = q('.cluster');
+    this._mountStatus();
     /** @type {Record<string, string>} */
     this.last = {};
     this.cockpit = false;
@@ -114,6 +152,90 @@ export class Hud {
       const val = zero ? 'translateZ(0)' : `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${roll.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
       for (const node of nodes) node.style.setProperty('--move', val);
     }
+  }
+
+  /** Mounts the car status SVG over the speedometer cluster (aligned to MAIN 172,290,100 in 300x400). */
+  _mountStatus() {
+    const svg = document.createElement('div');
+    svg.className = 'hud-status';
+    svg.innerHTML = `
+      <svg viewBox="0 0 300 400" aria-hidden="true">
+        <path class="hs-track" d="${HULL_ARC_D}" />
+        <path class="hs-fill" d="${HULL_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
+        <text class="hs-pct heavy" x="158" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
+        <g class="hs-tires" transform="translate(100, 386)">
+          <rect class="hs-tire" data-tire="0" x="0" y="0" width="4" height="8" rx="0.8" />
+          <rect class="hs-tire" data-tire="1" x="10" y="0" width="4" height="8" rx="0.8" />
+          <rect class="hs-tire" data-tire="2" x="0" y="12" width="4" height="8" rx="0.8" />
+          <rect class="hs-tire" data-tire="3" x="10" y="12" width="4" height="8" rx="0.8" />
+        </g>
+        <text class="hs-engine heavy" x="172" y="369" text-anchor="middle" dominant-baseline="middle" font-size="8.5"></text>
+      </svg>`;
+    this.clusterSlot.appendChild(svg);
+    this.statusEl = svg;
+    this.statusTrackEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-track'));
+    this.statusFillEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-fill'));
+    this.statusPctEl = /** @type {SVGTextElement | null} */ (svg.querySelector('.hs-pct'));
+    this.statusTiresEl = /** @type {SVGGElement | null} */ (svg.querySelector('.hs-tires'));
+    this.statusTireEls = svg.querySelectorAll ? Array.from(svg.querySelectorAll('.hs-tire')).map((n) => /** @type {SVGRectElement} */ (n)) : [];
+    this.statusEngineEl = /** @type {SVGTextElement | null} */ (svg.querySelector('.hs-engine'));
+    /** @type {Record<string, string>} */
+    this._lastStatus = {};
+    this.status(null);
+  }
+
+  /**
+   * Updates the car's hull arc, flat/gone tire diagram and engine status beside/inside the dial.
+   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead' } | null} state
+   */
+  status(state) {
+    const v = statusView(state);
+    const cache = (k, val, fn) => {
+      if (this._lastStatus[k] === val) return;
+      this._lastStatus[k] = val;
+      fn();
+    };
+    const showHullStr = v.showHull ? '1' : '0';
+    const offsetStr = (1 - v.hull).toFixed(3);
+    const blinkStr = v.hullBlink ? '1' : '0';
+    cache('showHull', showHullStr, () => {
+      if (this.statusTrackEl) this.statusTrackEl.style.display = v.showHull ? '' : 'none';
+      if (this.statusFillEl) this.statusFillEl.style.display = v.showHull ? '' : 'none';
+      if (this.statusPctEl) this.statusPctEl.style.display = v.showHull ? '' : 'none';
+    });
+    cache('hullOffset', offsetStr, () => {
+      this.statusFillEl?.setAttribute('stroke-dashoffset', offsetStr);
+    });
+    cache('hullColor', v.hullColor, () => {
+      if (this.statusFillEl) this.statusFillEl.style.stroke = v.hullColor;
+      if (this.statusPctEl) this.statusPctEl.style.fill = v.hullColor;
+    });
+    cache('hullBlink', blinkStr, () => {
+      this.statusFillEl?.classList?.toggle?.('blink', v.hullBlink);
+    });
+    cache('hullPct', v.hullPctText, () => {
+      if (this.statusPctEl) this.statusPctEl.textContent = v.hullPctText;
+    });
+    cache('showTires', v.showTires ? '1' : '0', () => {
+      if (this.statusTiresEl) this.statusTiresEl.style.display = v.showTires ? '' : 'none';
+    });
+    for (let i = 0; i < 4; i++) {
+      const t = v.tires[i];
+      cache(`tire${i}`, t, () => {
+        const rect = this.statusTireEls[i];
+        if (!rect) return;
+        rect.dataset.state = t;
+      });
+    }
+    cache('engineText', v.engineText, () => {
+      if (this.statusEngineEl) {
+        this.statusEngineEl.textContent = v.engineText;
+        this.statusEngineEl.style.display = v.engineText ? '' : 'none';
+      }
+    });
+    cache('engineColor', v.engineColor, () => {
+      if (this.statusEngineEl && v.engineColor) this.statusEngineEl.style.fill = v.engineColor;
+    });
   }
 
   /** @param {boolean} on */

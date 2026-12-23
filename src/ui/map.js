@@ -604,6 +604,9 @@ export class MapScreen {
     }
     this.roadLabels = buildRoadLabels(this.data.roads || [], AREA_JP);
     this.legend = legendKinds(this.data.pois || []);
+    if ((this.data.pois || []).some((p) => p?.kind === 'hide') && !this.legend.some((item) => item.kind === 'hide')) {
+      this.legend.push({ kind: 'hide', label: 'HIDING SPOT' });
+    }
     this.waterPaths = this.buildWaterPaths();
     this.previewKey = '';
   }
@@ -1957,6 +1960,38 @@ export function mapScreen(ui, world = null, getMarkers, getRoute, setWaypoint, c
  * @param {string} [brand]
  */
 export function drawPoiIcon(g, kind, px, py, brand) {
+  if (kind === 'hide') {
+    g.save();
+    g.translate(px, py);
+    g.beginPath();
+    g.arc(0, 0, 7.2, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(8, 16, 28, 0.78)';
+    g.fill();
+    g.lineWidth = 3.2;
+    g.strokeStyle = 'rgba(8, 10, 14, 0.92)';
+    g.stroke();
+    g.lineWidth = 2;
+    g.strokeStyle = '#389bff';
+    g.stroke();
+    g.strokeStyle = '#e9edf2';
+    g.lineWidth = 1.4;
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(-4.8, 2.2);
+    g.lineTo(-4.0, 0.2);
+    g.lineTo(-2.6, -2.5);
+    g.lineTo(2.6, -2.5);
+    g.lineTo(4.0, 0.2);
+    g.lineTo(4.8, 2.2);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(-3.6, 0.4);
+    g.lineTo(3.6, 0.4);
+    g.stroke();
+    g.restore();
+    return;
+  }
   if (kind === 'breaker') {
     g.save();
     g.translate(px, py);
