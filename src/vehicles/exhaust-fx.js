@@ -1,12 +1,12 @@
 /**
- * Flames, sparks and smoke at a car's tailpipes, drawn from the numbers in `exhaust.js`.
- * Flames are crossed additive fins parented to the body so they lean with it. Sparks and
- * smoke are pooled points in world space (`group`, which the caller adds to the scene root)
- * so they hang in the air behind a moving car.
+ * Exhaust and nitrous effects drawn from `s.fx` (`exhaust.js`) using the shared
+ * `Puffs` particle system (`render/puffs.js`), camera-facing shader ribbons for
+ * nitrous shock-diamond jets, bouncing velocity-aligned spark streaks, and one
+ * additive flash mesh for backfire balls and road glow under the bumper.
  */
 
 import * as THREE from 'three';
-import { patchPsx, psxUniforms } from '../render/psx.js';
+import { Puffs } from '../render/puffs.js';
 
 /**
  * Where each car's pipes end, in body space: x (local +X is the car's left), y, z.
@@ -21,66 +21,158 @@ const TIPS = {
 };
 
 const SPARKS = 64;
-const SMOKE = 40;
 const SPARK_RATE = 80;
-const SMOKE_RATE = 16;
+const SMOKE_HURT_RATE = 12;
+const SMOKE_FIRE_RATE = 14;
+const N2O_MIST_RATE = 26;
+const BACKFIRE_DURATION = 0.1;
+const N2O_BURST_TIME = 0.15;
+const RIBBON_SEGS = 10;
 
-/**
- * Two crossed fins pointing down -Z: hot yellow at the pipe, fading to black (invisible when added).
- * With `blue`, the nitrous flame: white-blue at the pipe, a long blue tongue.
- * @param {boolean} [blue]
- */
-function flameGeometry(blue = false) {
-  const pos = [];
-  const col = [];
-  const fin = (hot, len, w, vertical) => {
-    const a = vertical ? [0, -w, 0] : [-w, 0, 0];
-    const b = vertical ? [0, w, 0] : [w, 0, 0];
-    pos.push(...a, ...b, 0, 0, -len);
-    col.push(...hot, ...hot, 0, 0, 0);
-  };
-  for (const v of [false, true]) {
-    if (blue) {
-      fin([0.15, 0.4, 1], 1, 0.11, v);
-      fin([0.75, 0.9, 1], 0.5, 0.06, v);
-    } else {
-      fin([1, 0.55, 0.12], 1, 0.13, v);
-      fin([1, 0.95, 0.75], 0.55, 0.07, v);
-    }
+const N2O_VERT = /* glsl */ `
+attribute vec3 aCenter;
+attribute vec3 aDir;
+attribute vec2 aRibbon;
+attribute vec2 aStyle;
+varying vec2 vUv;
+varying float vLevel;
+varying float vPipe;
+
+void main() {
+  vUv = uv;
+  vLevel = aStyle.x;
+  vPipe = aStyle.y;
+  float halfW = aRibbon.y;
+  if (vLevel <= 0.005 || halfW <= 0.001) {
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    return;
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return g;
+  vec3 toCam = cameraPosition - aCenter;
+  float dist = length(toCam);
+  vec3 viewDir = dist > 1e-4 ? toCam / dist : vec3(0.0, 0.0, 1.0);
+  vec3 side = cross(aDir, viewDir);
+  float sLen = length(side);
+  if (sLen < 0.001) {
+    side = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+  } else {
+    side /= sLen;
+  }
+  vec3 wp = aCenter + side * (aRibbon.x * halfW);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const N2O_FRAG = /* glsl */ `
+uniform float uTime;
+uniform float uBurst;
+varying vec2 vUv;
+varying float vLevel;
+varying float vPipe;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+    u.y
+  );
 }
 
-const SMOKE_VERT = /* glsl */ `
-uniform float uLines;
-attribute float aSize;
+void main() {
+  if (vLevel <= 0.005) discard;
+  float u = vUv.x;
+  float y = vUv.y * 2.0 - 1.0;
+
+  float n = vnoise(vec2(u * 8.0 - uTime * 34.0 + vPipe * 2.7, y * 2.6 + vPipe));
+  float ragged = (n - 0.5) * 0.28 * smoothstep(0.05, 0.9, u);
+
+  float env = smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.62, 1.0, u));
+  float widthShape = mix(0.62, 0.26, pow(u, 0.72)) * (1.0 + 0.42 * uBurst * (1.0 - u * 0.65));
+  float ry = abs(y) / max(widthShape + ragged, 0.08);
+
+  // Three to four shock diamonds shivering in place along the jet.
+  float shiver = sin(uTime * 71.0 + vPipe) * 0.024 + sin(uTime * 119.0 + vPipe * 3.1) * 0.014;
+  float wave = 0.5 + 0.5 * cos((u * 3.55 + shiver) * 6.2831853);
+  float diamond = pow(wave, 4.0) * smoothstep(0.02, 0.14, u) * (1.0 - smoothstep(0.76, 0.99, u));
+  float pinch = mix(0.24, 0.52, diamond);
+  float knot = diamond * exp(-(ry * ry) / pinch);
+
+  float core = exp(-(y * y) / (0.045 * (1.0 - 0.45 * u) + 0.012)) * (1.0 - smoothstep(0.0, 0.74, u));
+  float sheath = exp(-(ry * ry) * 1.9) * env;
+  float tip = smoothstep(0.55, 0.95, u) * (1.0 - smoothstep(0.92, 1.0, u)) * exp(-(ry * ry) * 2.6);
+
+  vec3 cWhite = vec3(2.0, 2.05, 2.2);
+  vec3 cBlue = vec3(0.14, 0.54, 1.75);
+  vec3 cDiamond = vec3(0.75, 1.35, 2.2);
+  vec3 cViolet = vec3(0.68, 0.18, 1.35);
+
+  vec3 col = cBlue * sheath * (0.95 + 0.35 * uBurst);
+  col += cDiamond * knot * (1.45 + 0.45 * uBurst);
+  col += cViolet * tip * 0.95;
+  col += cWhite * core * (1.2 + 0.55 * uBurst);
+  col *= vLevel;
+  float lum = col.r + col.g + col.b;
+  if (lum < 0.01) discard;
+  gl_FragColor = vec4(col, 1.0);
+}
+`;
+
+const FLASH_VERT = /* glsl */ `
+attribute vec3 aCol;
 attribute float aAlpha;
+varying vec2 vUv;
+varying vec3 vCol;
 varying float vAlpha;
 void main() {
+  vUv = uv;
+  vCol = aCol;
   vAlpha = aAlpha;
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  gl_Position = projectionMatrix * mv;
-  gl_PointSize = min(64.0 * uLines / 480.0, aSize * projectionMatrix[1][1] * uLines * 0.5 / max(-mv.z, 0.1));
+  gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0);
 }
 `;
 
-const SMOKE_FRAG = /* glsl */ `
-uniform vec3 uColor;
+const FLASH_FRAG = /* glsl */ `
+varying vec2 vUv;
+varying vec3 vCol;
 varying float vAlpha;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = (1.0 - smoothstep(0.3, 1.0, d)) * vAlpha;
-  if (a < 0.01) discard;
-  gl_FragColor = vec4(uColor, a);
+  if (vAlpha <= 0.005) discard;
+  vec2 p = vUv * 2.0 - 1.0;
+  float d = dot(p, p);
+  if (d > 1.0) discard;
+  float g = pow(1.0 - d, 2.1) * vAlpha;
+  gl_FragColor = vec4(vCol * g, 1.0);
 }
 `;
+
+const _v = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _mid = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _right = new THREE.Vector3();
+const _up = new THREE.Vector3();
+const _back = new THREE.Vector3();
+
+const GREY_LIGHT = [0.52, 0.52, 0.55];
+const GREY_DARK = [0.32, 0.32, 0.35];
+const BLACK_HOT = [0.11, 0.09, 0.09];
+const BLACK_COOL = [0.05, 0.05, 0.06];
+const MIST_A = [0.62, 0.78, 1.0];
+const MIST_B = [0.36, 0.5, 0.78];
 
 export class ExhaustFx {
-  /** @param {import('./models.js').CarModel} model */
-  constructor(model) {
+  /**
+   * @param {import('./models.js').CarModel} model
+   * @param {Puffs | null} [puffs] optional shared Puffs pool (`DamageFx.puffs`)
+   */
+  constructor(model, puffs = null) {
     this.model = model;
     const own = /** @type {any} */ (model.def).exhaust;
     const tips = own || TIPS[model.spec.id] || [[0, 0.3, -model.spec.length / 2]];
@@ -88,61 +180,173 @@ export class ExhaustFx {
     this.group = new THREE.Group();
     this.group.name = 'exhaust-fx';
 
-    this.flameGeo = flameGeometry();
-    this.flameMat = patchPsx(new THREE.MeshBasicMaterial({
-      vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    }));
-    this.n2oGeo = flameGeometry(true);
-    const tipMesh = (geo) => this.tips.map((t) => {
-      const m = new THREE.Mesh(geo, this.flameMat);
-      m.position.copy(t);
-      m.visible = false;
-      m.frustumCulled = false;
-      model.bodyRoot.add(m);
-      return m;
-    });
-    this.flames = tipMesh(this.flameGeo);
-    this.n2oFlames = tipMesh(this.n2oGeo);
+    this.ownsPuffs = !puffs;
+    this.puffs = puffs || new Puffs(this.group);
 
-    this.sparkPos = new Float32Array(SPARKS * 3).fill(0);
-    this.sparkCol = new Float32Array(SPARKS * 3).fill(0);
+    this.nPipes = this.tips.length;
+    this.rearTipZ = this.tips.reduce((acc, t) => Math.min(acc, t.z), 0);
+    this.meanTipX = this.tips.reduce((acc, t) => acc + t.x, 0) / this.nPipes;
+
+    // Camera-facing shader ribbons for nitrous jets (one draw call for every pipe).
+    const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
+    const totalVerts = this.nPipes * vertsPerPipe;
+    this.n2oCenter = new Float32Array(totalVerts * 3);
+    this.n2oDir = new Float32Array(totalVerts * 3);
+    this.n2oRibbon = new Float32Array(totalVerts * 2);
+    this.n2oStyle = new Float32Array(totalVerts * 2);
+    const n2oUv = new Float32Array(totalVerts * 2);
+    const n2oIndex = [];
+    for (let p = 0; p < this.nPipes; p++) {
+      const base = p * vertsPerPipe;
+      for (let i = 0; i <= RIBBON_SEGS; i++) {
+        const u = i / RIBBON_SEGS;
+        const v0 = base + i * 2;
+        const v1 = v0 + 1;
+        n2oUv[v0 * 2] = u;
+        n2oUv[v0 * 2 + 1] = 0;
+        n2oUv[v1 * 2] = u;
+        n2oUv[v1 * 2 + 1] = 1;
+        this.n2oRibbon[v0 * 2] = -1;
+        this.n2oRibbon[v1 * 2] = 1;
+        this.n2oStyle[v0 * 2 + 1] = p;
+        this.n2oStyle[v1 * 2 + 1] = p;
+        if (i < RIBBON_SEGS) {
+          n2oIndex.push(v0, v1, v0 + 2, v0 + 2, v1, v1 + 2);
+        }
+      }
+    }
+    this.n2oGeo = new THREE.BufferGeometry();
+    this.n2oGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(totalVerts * 3), 3));
+    this.n2oGeo.setAttribute('uv', new THREE.BufferAttribute(n2oUv, 2));
+    this.n2oCenterAttr = new THREE.BufferAttribute(this.n2oCenter, 3).setUsage(THREE.DynamicDrawUsage);
+    this.n2oDirAttr = new THREE.BufferAttribute(this.n2oDir, 3).setUsage(THREE.DynamicDrawUsage);
+    this.n2oRibbonAttr = new THREE.BufferAttribute(this.n2oRibbon, 2).setUsage(THREE.DynamicDrawUsage);
+    this.n2oStyleAttr = new THREE.BufferAttribute(this.n2oStyle, 2).setUsage(THREE.DynamicDrawUsage);
+    this.n2oGeo.setAttribute('aCenter', this.n2oCenterAttr);
+    this.n2oGeo.setAttribute('aDir', this.n2oDirAttr);
+    this.n2oGeo.setAttribute('aRibbon', this.n2oRibbonAttr);
+    this.n2oGeo.setAttribute('aStyle', this.n2oStyleAttr);
+    this.n2oGeo.setIndex(n2oIndex);
+    this.n2oTimeUniform = { value: 0 };
+    this.n2oBurstUniform = { value: 0 };
+    this.n2oMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: this.n2oTimeUniform, uBurst: this.n2oBurstUniform },
+      vertexShader: N2O_VERT,
+      fragmentShader: N2O_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    this.n2oMesh = new THREE.Mesh(this.n2oGeo, this.n2oMat);
+    this.n2oMesh.frustumCulled = false;
+    this.n2oMesh.renderOrder = 6;
+    this.n2oMesh.visible = false;
+    this.n2oMesh.name = 'exhaust-n2o';
+    this.group.add(this.n2oMesh);
+
+    // One additive flash mesh: tip white-hot balls + backfire ground flash + nitrous ground glow.
+    this.flashQuads = this.nPipes + 2;
+    const fVerts = this.flashQuads * 4;
+    this.flashPos = new Float32Array(fVerts * 3).fill(-1000);
+    this.flashCol = new Float32Array(fVerts * 3);
+    this.flashAlpha = new Float32Array(fVerts);
+    const fUv = new Float32Array(fVerts * 2);
+    const fIdx = [];
+    for (let q = 0; q < this.flashQuads; q++) {
+      const b = q * 4;
+      fUv.set([0, 0, 1, 0, 0, 1, 1, 1], b * 2);
+      fIdx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+    }
+    this.flashGeo = new THREE.BufferGeometry();
+    this.flashPosAttr = new THREE.BufferAttribute(this.flashPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.flashColAttr = new THREE.BufferAttribute(this.flashCol, 3).setUsage(THREE.DynamicDrawUsage);
+    this.flashAlphaAttr = new THREE.BufferAttribute(this.flashAlpha, 1).setUsage(THREE.DynamicDrawUsage);
+    this.flashGeo.setAttribute('position', this.flashPosAttr);
+    this.flashGeo.setAttribute('uv', new THREE.BufferAttribute(fUv, 2));
+    this.flashGeo.setAttribute('aCol', this.flashColAttr);
+    this.flashGeo.setAttribute('aAlpha', this.flashAlphaAttr);
+    this.flashGeo.setIndex(fIdx);
+    this.flashMat = new THREE.ShaderMaterial({
+      vertexShader: FLASH_VERT,
+      fragmentShader: FLASH_FRAG,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+      fog: false,
+    });
+    this.flashMesh = new THREE.Mesh(this.flashGeo, this.flashMat);
+    this.flashMesh.frustumCulled = false;
+    this.flashMesh.renderOrder = 3;
+    this.flashMesh.visible = false;
+    this.flashMesh.name = 'exhaust-flashes';
+    this.flashMesh.onBeforeRender = (_r, _s, camera) => {
+      if (this._tipFlashAlpha <= 0.005) return;
+      _q.copy(camera.quaternion);
+      _right.set(1, 0, 0).applyQuaternion(_q);
+      _up.set(0, 1, 0).applyQuaternion(_q);
+      const sz = this._tipFlashSize;
+      for (let p = 0; p < this.nPipes; p++) {
+        const tp = this._worldTips[p];
+        this._writeQuad(p, tp.x, tp.y, tp.z, _right.x * sz, _right.y * sz, _right.z * sz, _up.x * sz, _up.y * sz, _up.z * sz, this._tipFlashCol, this._tipFlashAlpha);
+      }
+      this.flashPosAttr.needsUpdate = true;
+      this.flashColAttr.needsUpdate = true;
+      this.flashAlphaAttr.needsUpdate = true;
+    };
+    this.group.add(this.flashMesh);
+
+    // Spark streaks: LineSegments along velocity that bounce once on the ground.
+    this.sparkPos = new Float32Array(SPARKS * 2 * 3).fill(-1000);
+    this.sparkCol = new Float32Array(SPARKS * 2 * 3);
+    this.sparkAt = new Float32Array(SPARKS * 3);
     this.sparkVel = new Float32Array(SPARKS * 3);
     this.sparkLife = new Float32Array(SPARKS);
     this.sparkMax = new Float32Array(SPARKS).fill(1);
+    this.sparkGround = new Float32Array(SPARKS);
+    this.sparkBounced = new Uint8Array(SPARKS);
+    this.sparkNext = 0;
     this.sparkGeo = new THREE.BufferGeometry();
-    this.sparkGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
-    this.sparkGeo.setAttribute('color', new THREE.BufferAttribute(this.sparkCol, 3));
-    this.sparkMat = new THREE.PointsMaterial({
-      size: 2, sizeAttenuation: false, vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false,
-    });
-    this.sparks = new THREE.Points(this.sparkGeo, this.sparkMat);
-    this.sparks.frustumCulled = false;
-    this.group.add(this.sparks);
-
-    this.smokePos = new Float32Array(SMOKE * 3).fill(0);
-    this.smokeSize = new Float32Array(SMOKE);
-    this.smokeAlpha = new Float32Array(SMOKE);
-    this.smokeVel = new Float32Array(SMOKE * 3);
-    this.smokeAge = new Float32Array(SMOKE).fill(99);
-    this.smokeLife = new Float32Array(SMOKE).fill(1);
-    this.smokeBase = new Float32Array(SMOKE).fill(0);
-    this.smokeGeo = new THREE.BufferGeometry();
-    this.smokeGeo.setAttribute('position', new THREE.BufferAttribute(this.smokePos, 3));
-    this.smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(this.smokeSize, 1));
-    this.smokeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(this.smokeAlpha, 1));
-    this.smokeMat = new THREE.ShaderMaterial({
-      uniforms: { uLines: psxUniforms.uLines, uColor: { value: new THREE.Color(0.2, 0.2, 0.22) } },
-      vertexShader: SMOKE_VERT,
-      fragmentShader: SMOKE_FRAG,
+    this.sparkPosAttr = new THREE.BufferAttribute(this.sparkPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.sparkColAttr = new THREE.BufferAttribute(this.sparkCol, 3).setUsage(THREE.DynamicDrawUsage);
+    this.sparkGeo.setAttribute('position', this.sparkPosAttr);
+    this.sparkGeo.setAttribute('color', this.sparkColAttr);
+    this.sparkMat = new THREE.LineBasicMaterial({
+      vertexColors: true,
+      blending: THREE.AdditiveBlending,
       transparent: true,
       depthWrite: false,
+      fog: false,
     });
-    this.smoke = new THREE.Points(this.smokeGeo, this.smokeMat);
-    this.smoke.frustumCulled = false;
-    this.group.add(this.smoke);
+    this.sparks = new THREE.LineSegments(this.sparkGeo, this.sparkMat);
+    this.sparks.frustumCulled = false;
+    this.sparks.renderOrder = 6;
+    this.sparks.visible = false;
+    this.sparks.name = 'exhaust-sparks';
+    this.group.add(this.sparks);
 
+    this._worldTips = this.tips.map(() => new THREE.Vector3());
+    this._tipFlashAlpha = 0;
+    this._tipFlashSize = 0.2;
+    this._tipFlashCol = [2.0, 1.85, 1.3];
+
+    this.lastPops = 0;
+    this.backfireTimer = 0;
+    this.backfireStr = 0;
+    this.backfireCool = 0;
+    this.n2oTime = 0;
+    this.n2oWasOn = false;
+    this.n2oMistAcc = 0;
     this.sparkAcc = 0;
     this.smokeAcc = 0;
+    this.fireAcc = 0;
+    this.emberAcc = 0;
+    this.clock = 0;
     this.seed = 7;
   }
 
@@ -151,156 +355,402 @@ export class ExhaustFx {
     return this.seed / 4294967296;
   }
 
-  /**
-   * @param {ReturnType<typeof import('./physics.js').createVehicleState>} s
-   * @param {number} dt
-   */
-  update(s, dt) {
-    const fx = s.fx;
-    const group = this.model.group;
-    const lit = fx.flame > 0.03;
-    for (const m of this.flames) {
-      m.visible = lit;
-      if (lit) {
-        const flick = 0.75 + 0.5 * this.rand();
-        m.scale.set(0.6 + 0.6 * fx.flame, 0.6 + 0.6 * fx.flame, (0.35 + 1.15 * fx.flame) * flick);
-      }
+  /** @param {number} q */
+  _writeQuad(q, cx, cy, cz, rx, ry, rz, ux, uy, uz, col, alpha) {
+    const o = q * 12;
+    const pos = this.flashPos;
+    pos[o] = cx - rx - ux; pos[o + 1] = cy - ry - uy; pos[o + 2] = cz - rz - uz;
+    pos[o + 3] = cx + rx - ux; pos[o + 4] = cy + ry - uy; pos[o + 5] = cz + rz - uz;
+    pos[o + 6] = cx - rx + ux; pos[o + 7] = cy - ry + uy; pos[o + 8] = cz - rz + uz;
+    pos[o + 9] = cx + rx + ux; pos[o + 10] = cy + ry + uy; pos[o + 11] = cz + rz + uz;
+    const c = this.flashCol;
+    for (let k = 0; k < 4; k++) {
+      c[o + k * 3] = col[0];
+      c[o + k * 3 + 1] = col[1];
+      c[o + k * 3 + 2] = col[2];
+      this.flashAlpha[q * 4 + k] = alpha;
     }
-    const blue = fx.n2o > 0.03;
-    for (const m of this.n2oFlames) {
-      m.visible = blue;
-      if (blue) {
-        const flick = 0.85 + 0.3 * this.rand();
-        m.scale.set(0.7 + 0.3 * fx.n2o, 0.7 + 0.3 * fx.n2o, (0.4 + 1.6 * fx.n2o) * flick);
-      }
-    }
-    const wantSparks = fx.sparks > 0.01;
-    const wantSmoke = fx.smoke > 0.02;
-    if (wantSparks || wantSmoke) group.updateMatrixWorld(true);
-    const bx = -Math.sin(s.yaw);
-    const bz = -Math.cos(s.yaw);
+  }
 
-    if (wantSparks) {
-      this.sparkAcc += fx.sparks * SPARK_RATE * dt;
-      while (this.sparkAcc >= 1) {
-        this.sparkAcc -= 1;
-        this.emitSpark(s, bx, bz);
+  _clearQuad(q) {
+    const b = q * 4;
+    for (let k = 0; k < 4; k++) this.flashAlpha[b + k] = 0;
+  }
+
+  /** Updates cached world positions of every pipe tip and the world rearward vector. */
+  _syncTips() {
+    this.model.group.updateMatrixWorld(true);
+    for (let i = 0; i < this.nPipes; i++) {
+      this._worldTips[i].copy(this.tips[i]);
+      this.model.bodyRoot.localToWorld(this._worldTips[i]);
+    }
+    _dir.set(0, 0, -1).transformDirection(this.model.bodyRoot.matrixWorld).normalize();
+    _back.copy(_dir);
+  }
+
+  /**
+   * Emits a 0.1 s backfire burst from every pipe: ragged orange tongue (4 to 6 sprites
+   * covering 0.4 to 0.9 m), white-hot tip ball, ground flash and a grey smoke wisp.
+   * @param {any} s @param {number} strength @param {number} groundY
+   */
+  _triggerBackfire(s, strength, groundY) {
+    this.backfireTimer = BACKFIRE_DURATION;
+    this.backfireStr = Math.max(0.35, Math.min(1, strength));
+    this.backfireCool = 0.12;
+    const svx = s.vx ?? 0;
+    const svz = s.vz ?? 0;
+    const bx = _back.x;
+    const bz = _back.z;
+    const by = _back.y;
+    const len = 0.4 + 0.5 * this.backfireStr;
+    const count = 4 + Math.floor(this.rand() * 3);
+    for (let p = 0; p < this.nPipes; p++) {
+      const tp = this._worldTips[p];
+      for (let k = 0; k < count; k++) {
+        const u = k / Math.max(1, count - 1);
+        const d = 0.04 + u * len;
+        const w = (0.28 - 0.12 * u) * (0.85 + 0.35 * this.backfireStr);
+        const h = (0.34 - 0.1 * u) * (0.85 + 0.35 * this.backfireStr);
+        const kick = 3.2 + 3.8 * u + 2.0 * this.rand();
+        this.puffs.fire({
+          x: tp.x + bx * d,
+          y: tp.y + by * d - 0.06,
+          z: tp.z + bz * d,
+          vx: svx * 0.7 + bx * kick + (this.rand() - 0.5) * 0.7,
+          vy: by * kick * 0.35 + 0.35 + 0.6 * this.rand(),
+          vz: svz * 0.7 + bz * kick + (this.rand() - 0.5) * 0.7,
+          life: 0.09 + 0.06 * this.rand(),
+          w0: w,
+          w1: w * 0.45,
+          h0: h,
+          h1: h * 0.55,
+          alpha: (1.0 - 0.3 * u) * (0.8 + 0.25 * this.backfireStr),
+          tint: u < 0.3 ? [1.25, 1.08, 0.85] : [1.05, 0.72, 0.4],
+          groundY,
+        });
       }
-    } else this.sparkAcc = 0;
-    if (wantSmoke) {
-      this.smokeAcc += fx.smoke * SMOKE_RATE * dt;
+      this.puffs.smoke({
+        x: tp.x + bx * (len * 0.55),
+        y: tp.y + 0.04,
+        z: tp.z + bz * (len * 0.55),
+        vx: svx * 0.45 + bx * 1.4,
+        vy: 0.65 + 0.4 * this.rand(),
+        vz: svz * 0.45 + bz * 1.4,
+        life: 0.65 + 0.35 * this.rand(),
+        s0: 0.22,
+        s1: 0.95,
+        alpha: 0.24 + 0.16 * this.backfireStr,
+        c0: GREY_LIGHT,
+        c1: GREY_DARK,
+        groundY,
+        fire: 0.45,
+      });
+    }
+  }
+
+  /** @param {any} s @param {number} groundY */
+  _emitSpark(s, groundY) {
+    const i = this.sparkNext;
+    this.sparkNext = (this.sparkNext + 1) % SPARKS;
+    const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+    const i3 = i * 3;
+    const kick = 4 + 7 * this.rand();
+    this.sparkAt[i3] = tp.x;
+    this.sparkAt[i3 + 1] = tp.y;
+    this.sparkAt[i3 + 2] = tp.z;
+    this.sparkVel[i3] = (s.vx ?? 0) * 0.85 + _back.x * kick + (this.rand() - 0.5) * 3.2;
+    this.sparkVel[i3 + 1] = 0.6 + 2.6 * this.rand();
+    this.sparkVel[i3 + 2] = (s.vz ?? 0) * 0.85 + _back.z * kick + (this.rand() - 0.5) * 3.2;
+    this.sparkMax[i] = this.sparkLife[i] = 0.28 + 0.38 * this.rand();
+    this.sparkGround[i] = groundY;
+    this.sparkBounced[i] = 0;
+  }
+
+  /**
+   * @param {ReturnType<typeof import('./physics.js').createVehicleState> | any} s
+   * @param {number} dt
+   * @param {number} [groundY]
+   */
+  update(s, dt, groundY) {
+    const fx = s.fx || {};
+    const flame = fx.flame ?? 0;
+    const sparks = fx.sparks ?? 0;
+    const smoke = fx.smoke ?? 0;
+    const n2o = fx.n2o ?? 0;
+    const pops = fx.pops ?? 0;
+    const fire = fx.fire ?? 0;
+    const heat = fx.heat ?? 0;
+    const gY = groundY ?? s.y ?? 0;
+
+    this.clock += dt;
+    this.backfireTimer = Math.max(0, this.backfireTimer - dt);
+    this.backfireCool = Math.max(0, this.backfireCool - dt);
+
+    const popped = pops !== this.lastPops;
+    this.lastPops = pops;
+
+    const wantN2o = n2o > 0.03;
+    if (wantN2o && !this.n2oWasOn) this.n2oTime = 0;
+    if (wantN2o) this.n2oTime += dt;
+    else this.n2oTime = 0;
+    this.n2oWasOn = wantN2o;
+
+    const needTips = popped || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || this.backfireTimer > 0;
+    if (needTips) this._syncTips();
+
+    if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && fire < 0.25) {
+      this._triggerBackfire(s, Math.max(flame, fx.level ?? 0.7), gY);
+    }
+
+    // Continuous engine-fire flames licking out of every pipe and up the rear bumper.
+    if (fire > 0.02) {
+      const perPipe = Math.max(8, Math.round(18 * fire)) / Math.max(1, Math.sqrt(this.nPipes));
+      this.fireAcc += perPipe * this.nPipes * dt;
+      while (this.fireAcc >= 1) {
+        this.fireAcc -= 1;
+        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const kick = 2.2 + 3.2 * this.rand();
+        this.puffs.fire({
+          x: tp.x + _back.x * (0.05 + 0.25 * this.rand()),
+          y: tp.y - 0.05,
+          z: tp.z + _back.z * (0.05 + 0.25 * this.rand()),
+          vx: (s.vx ?? 0) * 0.55 + _back.x * kick + (this.rand() - 0.5) * 0.5,
+          vy: 1.5 + 1.8 * this.rand(),
+          vz: (s.vz ?? 0) * 0.55 + _back.z * kick + (this.rand() - 0.5) * 0.5,
+          life: 0.35 + 0.24 * this.rand(),
+          w0: 0.42 + 0.28 * fire,
+          w1: 0.18 + 0.12 * fire,
+          h0: 0.75 + 0.55 * fire,
+          h1: 0.36 + 0.25 * fire,
+          alpha: 0.92,
+          groundY: gY,
+        });
+      }
+      this.emberAcc += (8 + 8 * fire) * dt;
+      while (this.emberAcc >= 1) {
+        this.emberAcc -= 1;
+        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        this.puffs.ember({
+          x: tp.x,
+          y: tp.y + 0.1,
+          z: tp.z,
+          vx: (s.vx ?? 0) * 0.35 + _back.x * (1.2 + 2.0 * this.rand()),
+          vy: 2.2 + 2.4 * this.rand(),
+          vz: (s.vz ?? 0) * 0.35 + _back.z * (1.2 + 2.0 * this.rand()),
+          spread: 0.25,
+        });
+      }
+    } else {
+      this.fireAcc = 0;
+      this.emberAcc = 0;
+    }
+
+    // Smoke: 14 puffs/s dense black with `fire`, thinner grey for a hurt engine or hot load.
+    const smokeRate = fire > 0.05 ? SMOKE_FIRE_RATE * Math.max(0.55, fire) : Math.max(smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
+    if (smokeRate > 0.05) {
+      this.smokeAcc += smokeRate * dt;
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
-        this.emitSmoke(s, bx, bz, fx.smoke);
+        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const black = fire > 0.05;
+        const kick = black ? 1.0 + 1.4 * this.rand() : 0.7 + 1.5 * this.rand();
+        this.puffs.smoke({
+          x: tp.x + _back.x * 0.08,
+          y: tp.y + 0.06,
+          z: tp.z + _back.z * 0.08,
+          vx: (s.vx ?? 0) * 0.45 + _back.x * kick,
+          vy: black ? 1.5 + 1.2 * this.rand() : 0.55 + 0.5 * this.rand(),
+          vz: (s.vz ?? 0) * 0.45 + _back.z * kick,
+          life: black ? 2.0 + 0.9 * this.rand() : 1.2 + 0.8 * this.rand(),
+          s0: black ? 0.42 : 0.26,
+          s1: black ? 2.8 : 1.55,
+          alpha: black ? 0.78 + 0.14 * fire : 0.16 + 0.34 * Math.max(smoke, heat * 0.35),
+          c0: black ? BLACK_HOT : GREY_LIGHT,
+          c1: black ? BLACK_COOL : GREY_DARK,
+          spread: black ? 0.35 : 0.16,
+          groundY: gY,
+          fire: black ? 0.92 * fire : 0,
+        });
       }
-    } else this.smokeAcc = 0;
+    } else {
+      this.smokeAcc = 0;
+    }
 
+    // Nitrous ribbons (0.9 to 1.6 m, longer with speed, wider burst during first 0.15 s) + pale blue mist.
+    const burst = wantN2o && this.n2oTime < N2O_BURST_TIME ? 1 - this.n2oTime / N2O_BURST_TIME : 0;
+    if (wantN2o) {
+      const spd = Math.hypot(s.vx ?? 0, s.vz ?? 0);
+      const len = (0.9 + 0.7 * Math.min(1, spd / 80)) * (0.45 + 0.55 * n2o);
+      const baseHalfW = (0.14 + 0.06 * n2o) * (1 + 0.85 * burst);
+      const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
+      for (let p = 0; p < this.nPipes; p++) {
+        const tp = this._worldTips[p];
+        const base = p * vertsPerPipe;
+        for (let i = 0; i <= RIBBON_SEGS; i++) {
+          const u = i / RIBBON_SEGS;
+          const cx = tp.x + _back.x * (u * len);
+          const cy = tp.y + _back.y * (u * len);
+          const cz = tp.z + _back.z * (u * len);
+          const v0 = base + i * 2;
+          const v1 = v0 + 1;
+          const i3 = v0 * 3;
+          this.n2oCenter[i3] = cx; this.n2oCenter[i3 + 1] = cy; this.n2oCenter[i3 + 2] = cz;
+          this.n2oCenter[i3 + 3] = cx; this.n2oCenter[i3 + 4] = cy; this.n2oCenter[i3 + 5] = cz;
+          this.n2oDir[i3] = _back.x; this.n2oDir[i3 + 1] = _back.y; this.n2oDir[i3 + 2] = _back.z;
+          this.n2oDir[i3 + 3] = _back.x; this.n2oDir[i3 + 4] = _back.y; this.n2oDir[i3 + 5] = _back.z;
+          this.n2oRibbon[v0 * 2 + 1] = baseHalfW;
+          this.n2oRibbon[v1 * 2 + 1] = baseHalfW;
+          this.n2oStyle[v0 * 2] = n2o;
+          this.n2oStyle[v1 * 2] = n2o;
+        }
+      }
+      this.n2oCenterAttr.needsUpdate = true;
+      this.n2oDirAttr.needsUpdate = true;
+      this.n2oRibbonAttr.needsUpdate = true;
+      this.n2oStyleAttr.needsUpdate = true;
+      this.n2oTimeUniform.value = this.clock;
+      this.n2oBurstUniform.value = burst;
+      this.n2oMesh.visible = true;
+
+      this.n2oMistAcc += N2O_MIST_RATE * n2o * dt;
+      while (this.n2oMistAcc >= 1) {
+        this.n2oMistAcc -= 1;
+        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        this.puffs.smoke({
+          x: tp.x + _back.x * (len * 0.72),
+          y: tp.y + _back.y * (len * 0.72),
+          z: tp.z + _back.z * (len * 0.72),
+          vx: (s.vx ?? 0) * 0.4 + _back.x * (2.6 + 2.0 * this.rand()),
+          vy: 0.25 + 0.35 * this.rand(),
+          vz: (s.vz ?? 0) * 0.4 + _back.z * (2.6 + 2.0 * this.rand()),
+          life: 0.42 + 0.08 * this.rand(),
+          s0: 0.26,
+          s1: 1.35,
+          alpha: 0.24 * n2o,
+          c0: MIST_A,
+          c1: MIST_B,
+          spread: 0.14,
+          groundY: gY,
+        });
+      }
+    } else {
+      this.n2oMesh.visible = false;
+      this.n2oMistAcc = 0;
+    }
+
+    // Flashes: white-hot tip ball + orange ground flash (backfire/fire) + blue ground glow (nitrous).
+    const bfFade = this.backfireTimer > 0 ? this.backfireTimer / BACKFIRE_DURATION : 0;
+    const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), fire * 0.65, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
+    const orangeGround = Math.max(bfFade * 0.75, fire * 0.55);
+    const blueGround = wantN2o ? n2o * (0.55 + 0.35 * burst) : 0;
+    this._tipFlashAlpha = tipAmt;
+    if (tipAmt > 0.005 || orangeGround > 0.005 || blueGround > 0.005) {
+      if (tipAmt <= 0.005) {
+        for (let p = 0; p < this.nPipes; p++) this._clearQuad(p);
+      }
+      this._tipFlashSize = fire > 0.25 ? 0.22 : 0.17 + 0.07 * bfFade;
+      this._tipFlashCol = bfFade > 0.1 ? [2.1, 1.9, 1.35] : [1.8, 1.0, 0.35];
+      _v.set(this.meanTipX, 0, this.rearTipZ - 0.45);
+      this.model.bodyRoot.localToWorld(_v);
+      const qOrange = this.nPipes;
+      const qBlue = this.nPipes + 1;
+      const sideX = -_back.z;
+      const sideZ = _back.x;
+      if (orangeGround > 0.005) {
+        this._writeQuad(qOrange, _v.x, gY + 0.035, _v.z, sideX * 0.85, 0, sideZ * 0.85, _back.x * 1.1, 0, _back.z * 1.1, [1.45, 0.62, 0.16], orangeGround);
+      } else this._clearQuad(qOrange);
+      if (blueGround > 0.005) {
+        _mid.set(this.meanTipX, 0, this.rearTipZ - 0.9);
+        this.model.bodyRoot.localToWorld(_mid);
+        this._writeQuad(qBlue, _mid.x, gY + 0.032, _mid.z, sideX * 1.0, 0, sideZ * 1.0, _back.x * 1.6, 0, _back.z * 1.6, [0.22, 0.65, 1.85], blueGround);
+      } else this._clearQuad(qBlue);
+      this.flashPosAttr.needsUpdate = true;
+      this.flashColAttr.needsUpdate = true;
+      this.flashAlphaAttr.needsUpdate = true;
+      this.flashMesh.visible = true;
+    } else {
+      this.flashMesh.visible = false;
+    }
+
+    // Spark streaks with one ground bounce.
+    if (sparks > 0.01) {
+      this.sparkAcc += sparks * SPARK_RATE * dt;
+      while (this.sparkAcc >= 1) {
+        this.sparkAcc -= 1;
+        this._emitSpark(s, gY);
+      }
+    } else {
+      this.sparkAcc = 0;
+    }
     let sparksLive = false;
     for (let i = 0; i < SPARKS; i++) {
       if (this.sparkLife[i] <= 0) continue;
       this.sparkLife[i] -= dt;
       const i3 = i * 3;
+      const i6 = i * 6;
       if (this.sparkLife[i] <= 0) {
-        this.sparkPos[i3 + 1] = -1000;
-        this.sparkCol[i3] = this.sparkCol[i3 + 1] = this.sparkCol[i3 + 2] = 0;
+        this.sparkPos[i6 + 1] = this.sparkPos[i6 + 4] = -1000;
+        this.sparkCol[i6] = this.sparkCol[i6 + 1] = this.sparkCol[i6 + 2] = 0;
+        this.sparkCol[i6 + 3] = this.sparkCol[i6 + 4] = this.sparkCol[i6 + 5] = 0;
         continue;
       }
       sparksLive = true;
-      this.sparkVel[i3 + 1] -= 9.8 * 0.7 * dt;
-      this.sparkPos[i3] += this.sparkVel[i3] * dt;
-      this.sparkPos[i3 + 1] += this.sparkVel[i3 + 1] * dt;
-      this.sparkPos[i3 + 2] += this.sparkVel[i3 + 2] * dt;
-      const k = Math.max(0, this.sparkLife[i] / this.sparkMax[i]);
-      this.sparkCol[i3] = 1;
-      this.sparkCol[i3 + 1] = 0.35 + 0.5 * k;
-      this.sparkCol[i3 + 2] = 0.08 + 0.3 * k * k;
-      this.sparkCol[i3] *= 0.4 + 0.6 * k;
-      this.sparkCol[i3 + 1] *= 0.4 + 0.6 * k;
-      this.sparkCol[i3 + 2] *= 0.4 + 0.6 * k;
-    }
-    this.sparks.visible = sparksLive || wantSparks;
-    if (this.sparks.visible) {
-      this.sparkGeo.attributes.position.needsUpdate = true;
-      this.sparkGeo.attributes.color.needsUpdate = true;
-    }
-
-    let smokeLive = false;
-    for (let i = 0; i < SMOKE; i++) {
-      if (this.smokeAge[i] >= this.smokeLife[i]) continue;
-      this.smokeAge[i] += dt;
-      const i3 = i * 3;
-      const u = this.smokeAge[i] / this.smokeLife[i];
-      if (u >= 1) {
-        this.smokeAlpha[i] = 0;
-        this.smokePos[i3 + 1] = -1000;
-        continue;
+      this.sparkVel[i3 + 1] -= 9.81 * dt;
+      this.sparkAt[i3] += this.sparkVel[i3] * dt;
+      this.sparkAt[i3 + 1] += this.sparkVel[i3 + 1] * dt;
+      this.sparkAt[i3 + 2] += this.sparkVel[i3 + 2] * dt;
+      const floor = this.sparkGround[i] + 0.02;
+      if (this.sparkAt[i3 + 1] <= floor && this.sparkVel[i3 + 1] < 0) {
+        this.sparkAt[i3 + 1] = floor;
+        if (!this.sparkBounced[i]) {
+          this.sparkBounced[i] = 1;
+          this.sparkVel[i3 + 1] = -this.sparkVel[i3 + 1] * 0.45;
+          this.sparkVel[i3] *= 0.72;
+          this.sparkVel[i3 + 2] *= 0.72;
+        } else {
+          this.sparkVel[i3 + 1] = 0;
+          this.sparkVel[i3] *= 0.85;
+          this.sparkVel[i3 + 2] *= 0.85;
+        }
       }
-      smokeLive = true;
-      this.smokeVel[i3] *= 1 - 0.8 * dt;
-      this.smokeVel[i3 + 2] *= 1 - 0.8 * dt;
-      this.smokePos[i3] += this.smokeVel[i3] * dt;
-      this.smokePos[i3 + 1] += this.smokeVel[i3 + 1] * dt;
-      this.smokePos[i3 + 2] += this.smokeVel[i3 + 2] * dt;
-      this.smokeSize[i] = 0.3 + 1.7 * Math.sqrt(u);
-      this.smokeAlpha[i] = this.smokeBase[i] * Math.pow(1 - u, 1.3) * Math.min(1, u * 9);
+      const vx = this.sparkVel[i3];
+      const vy = this.sparkVel[i3 + 1];
+      const vz = this.sparkVel[i3 + 2];
+      const spd = Math.hypot(vx, vy, vz) || 1;
+      const streak = Math.max(0.15, Math.min(0.4, spd * 0.03));
+      const x = this.sparkAt[i3];
+      const y = this.sparkAt[i3 + 1];
+      const z = this.sparkAt[i3 + 2];
+      this.sparkPos[i6] = x;
+      this.sparkPos[i6 + 1] = y;
+      this.sparkPos[i6 + 2] = z;
+      this.sparkPos[i6 + 3] = x - (vx / spd) * streak;
+      this.sparkPos[i6 + 4] = y - (vy / spd) * streak;
+      this.sparkPos[i6 + 5] = z - (vz / spd) * streak;
+      const k = Math.max(0, this.sparkLife[i] / this.sparkMax[i]);
+      this.sparkCol[i6] = 1.6 * k;
+      this.sparkCol[i6 + 1] = (0.7 + 0.55 * k) * k;
+      this.sparkCol[i6 + 2] = (0.2 + 0.45 * k * k) * k;
+      this.sparkCol[i6 + 3] = 0.9 * k;
+      this.sparkCol[i6 + 4] = 0.22 * k * k;
+      this.sparkCol[i6 + 5] = 0.03 * k * k;
     }
-    this.smoke.visible = smokeLive || wantSmoke;
-    if (this.smoke.visible) {
-      this.smokeGeo.attributes.position.needsUpdate = true;
-      this.smokeGeo.attributes.aSize.needsUpdate = true;
-      this.smokeGeo.attributes.aAlpha.needsUpdate = true;
+    this.sparks.visible = sparksLive || sparks > 0.01;
+    if (sparksLive || sparks > 0.01) {
+      this.sparkPosAttr.needsUpdate = true;
+      this.sparkColAttr.needsUpdate = true;
     }
-  }
 
-  /** World position of a random pipe tip into `out`. @param {THREE.Vector3} out */
-  tipWorld(out) {
-    out.copy(this.tips[Math.floor(this.rand() * this.tips.length) % this.tips.length]);
-    return this.model.bodyRoot.localToWorld(out);
-  }
-
-  emitSpark(s, bx, bz) {
-    let i = 0;
-    while (i < SPARKS && this.sparkLife[i] > 0) i++;
-    if (i === SPARKS) return;
-    const p = this.tipWorld(new THREE.Vector3());
-    const i3 = i * 3;
-    const kick = 3 + 6 * this.rand();
-    this.sparkPos[i3] = p.x;
-    this.sparkPos[i3 + 1] = p.y;
-    this.sparkPos[i3 + 2] = p.z;
-    this.sparkVel[i3] = s.vx * 0.9 + bx * kick + (this.rand() - 0.5) * 3;
-    this.sparkVel[i3 + 1] = 0.5 + 2.5 * this.rand();
-    this.sparkVel[i3 + 2] = s.vz * 0.9 + bz * kick + (this.rand() - 0.5) * 3;
-    this.sparkMax[i] = this.sparkLife[i] = 0.25 + 0.35 * this.rand();
-  }
-
-  emitSmoke(s, bx, bz, amount) {
-    let i = 0;
-    while (i < SMOKE && this.smokeAge[i] < this.smokeLife[i]) i++;
-    if (i === SMOKE) return;
-    const p = this.tipWorld(new THREE.Vector3());
-    const i3 = i * 3;
-    this.smokePos[i3] = p.x;
-    this.smokePos[i3 + 1] = p.y;
-    this.smokePos[i3 + 2] = p.z;
-    const kick = 0.6 + 1.2 * this.rand();
-    this.smokeVel[i3] = s.vx * 0.5 + bx * kick + (this.rand() - 0.5) * 0.6;
-    this.smokeVel[i3 + 1] = 0.5 + 0.5 * this.rand();
-    this.smokeVel[i3 + 2] = s.vz * 0.5 + bz * kick + (this.rand() - 0.5) * 0.6;
-    this.smokeAge[i] = 0;
-    this.smokeLife[i] = 1.6 + 0.9 * this.rand();
-    this.smokeBase[i] = 0.3 + 0.4 * amount;
-    this.smokeSize[i] = 0.3;
+    if (this.ownsPuffs) this.puffs.step(dt);
   }
 
   dispose() {
-    this.model.bodyRoot.remove(...this.flames, ...this.n2oFlames);
-    this.flameGeo.dispose();
     this.n2oGeo.dispose();
-    this.flameMat.dispose();
+    this.n2oMat.dispose();
+    this.flashGeo.dispose();
+    this.flashMat.dispose();
     this.sparkGeo.dispose();
     this.sparkMat.dispose();
-    this.smokeGeo.dispose();
-    this.smokeMat.dispose();
+    if (this.ownsPuffs) this.puffs.dispose();
   }
 }
