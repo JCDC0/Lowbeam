@@ -596,7 +596,8 @@ export class WorldChases {
       .sort((a, b) => a.index - b.index);
     const colCount = Math.max(1, sameDir.length);
     const preferredCol = k % colCount;
-    const baseRow = Math.floor(k / colCount);
+    // The first ones line up behind the racer; one that takes a lost car's place comes in as near as it can unseen.
+    const baseRow = chase.time > SPAWN_WINDOW * 1.5 ? 1 : Math.floor(k / colCount);
     const rowStep = Math.max(11, Math.min(18, lead.speed * 0.35 + 4.7));
     const maxRow = Math.floor((620 - 14) / rowStep);
     /** @type {number[]} */

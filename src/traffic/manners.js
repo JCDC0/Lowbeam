@@ -24,8 +24,8 @@ export const HORN_GAP = 3;
 export const HORN_EVERY = 0.3;
 /** Only cars this close notice the player's manners, meters. */
 export const MANNERS_RANGE = 32;
-/** The pursuit panic: range around the player or a chasing unit, the crawl, the shy to the curb (m), how long, how often, and the chance of a honk. */
-export const PANIC = { range: 45, crawl: 2, shy: 1.4, time: 3.5, every: 7, honk: 0.5, screech: 9 };
+/** The pursuit panic: range around the player or a chasing unit, the crawl, the pace of one in an inner lane, the shy to the curb (m), how long, how often, and the chance of a honk. */
+export const PANIC = { range: 45, crawl: 4, flee: 1.3, shy: 1.4, time: 3.5, every: 7, honk: 0.5, screech: 9 };
 
 /**
  * @typedef {'undertake' | 'cut' | 'red' | 'scrape' | 'panic'} HornReason
@@ -33,7 +33,8 @@ export const PANIC = { range: 45, crawl: 2, shy: 1.4, time: 3.5, every: 7, honk:
  * @typedef {{ id: number, kind: string, x: number, z: number, speed: number }} Screech
  * @typedef {{
  *   id: number, kind: { id: string, lightBar?: boolean }, x: number, z: number, yaw: number, speed: number,
- *   mode: string, pursuit?: any, quarry?: any, chase?: any, cap: number, capUntil: number, shy?: number, shyUntil?: number, pushedUntil?: number
+ *   mode: string, pursuit?: any, quarry?: any, chase?: any, cap: number, capUntil: number, shy?: number, shyUntil?: number, pushedUntil?: number,
+ *   hurry?: number, hurryUntil?: number, lane?: { index: number, limit: number }
  * }} MannerAgent
  * @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number }} MannerPlayer
  */
@@ -109,10 +110,16 @@ export class Manners {
       if ((heat > 0 || byChase) && !a.kind.id.startsWith('rv-') && a.mode === 'drive' && !(time < (a.pushedUntil ?? 0)) && time - m.panicAt > PANIC.every) {
         if ((heat > 0 && far < PANIC.range) || byChase) {
           m.panicAt = time;
-          a.cap = PANIC.crawl;
-          a.capUntil = time + PANIC.time;
-          a.shy = PANIC.shy;
-          a.shyUntil = time + PANIC.time + 1.5;
+          if (a.lane && a.lane.index > 0) {
+            // In the inner lane it gets out of the way forward: every lane full of stopped cars would hold up the whole pursuit.
+            a.hurry = a.lane.limit * PANIC.flee;
+            a.hurryUntil = time + PANIC.time;
+          } else {
+            a.cap = PANIC.crawl;
+            a.capUntil = time + PANIC.time;
+            a.shy = PANIC.shy;
+            a.shyUntil = time + PANIC.time + 1.5;
+          }
           if (a.speed > PANIC.screech) this.screeches.push({ id: a.id, kind: a.kind.id, x: a.x, z: a.z, speed: a.speed });
           if (!reason && this.rng.next() < PANIC.honk) reason = 'panic';
         }

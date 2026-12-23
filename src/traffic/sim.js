@@ -131,13 +131,13 @@ const RACE_CROSS_PUSH = 16;
 const RACER = {
   // Meters per second on each kind of road when it matters: 290, 215, 190, 130 and 125 km/h.
   pace: { expressway: 80, arterial: 60, mountain: 53, ramp: 36, street: 36, forest: 35 },
-  cruise: 0.8, grip: 13, brake: 9,
+  cruise: 0.68, grip: 13, brake: 9,
 };
 /** How fast a racer means to go: by the road and its own car, not by the limit; flat out in a race, a duel or with the police behind. @param {Agent} a @param {Lane} lane */
 export const racerPace = (a, lane) => {
   const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
   const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
-  return (RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : RACER.cruise);
+  return (RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise);
 };
 /** The clear time a racer asks of a crossing, less the longer it stands there (s). @param {Agent} a */
 const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
@@ -3317,6 +3317,11 @@ export class TrafficSim {
     let v0 = Math.min(top, packSpeed + 12, vCurve, vBreak, this.cornerSpeed(a, TURN_GRIP_KEEN));
     if (fromBlocked) v0 = Math.min(v0, Math.max(4, lead.v));
     if (this.time < a.capUntil) v0 = Math.min(v0, a.cap);
+    // Held up by the traffic, not by its own column, it passes over the middle as the racer did.
+    if (!lead.sameChase || a.pass) {
+      const past = this.stepPass(a, lane, lead, v0, player);
+      if (past !== lead) lead = { ...past, sameChase: false, slow: false, parked: false };
+    }
 
     const effAccel = a.kind.accel * 1.6;
     const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : 10 + (a.speed - 20) * 0.35;
@@ -4363,8 +4368,7 @@ export class TrafficSim {
       return;
     }
     const unit = isUnit(a.kind);
-    // At the speeds of a chase the traffic would thin the pack out by itself; the player's own hits count in full.
-    const scale = opts?.scale ?? (unit && !opts?.fromPlayer && (a.pursuit || a.chase) ? 0.45 : 1);
+    const scale = opts?.scale ?? 1;
     if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass) * scale) : hit > CIVIL_WRECK_HIT) {
       if (unit) {
         this.destroy(a);
@@ -4645,8 +4649,11 @@ export class TrafficSim {
               const aChasing = isUnit(a.kind) && ((!!a.pursuit && a.pursuit !== 'search') || !!a.chase) && a.mode !== 'wreck';
               const oChasing = isUnit(o.kind) && ((!!o.pursuit && o.pursuit !== 'search') || !!o.chase) && o.mode !== 'wreck';
               const bothChasing = aChasing && oChasing;
-              const aScale = bothChasing ? POLICE_HIT_SCALE : (isUnit(a.kind) && o.mode === 'wreck' ? WRECK_HIT_SCALE : 1);
-              const oScale = bothChasing ? POLICE_HIT_SCALE : (isUnit(o.kind) && a.mode === 'wreck' ? WRECK_HIT_SCALE : 1);
+              // At the speeds of a chase the traffic would thin the pack out by itself, most of all the long column behind a racer.
+              const share = (/** @type {Agent} */ u, /** @type {Agent} */ by, /** @type {boolean} */ chasing) =>
+                (bothChasing ? POLICE_HIT_SCALE : !isUnit(u.kind) ? 1 : by.mode === 'wreck' ? WRECK_HIT_SCALE : chasing ? 0.45 : 1) * (u.chase ? 0.55 : 1);
+              const aScale = share(a, o, aChasing);
+              const oScale = share(o, a, oChasing);
               this.knock(a, hit, o.kind.mass, { scale: aScale, noKnock: bothChasing && hit < POLICE_KNOCK_SPEED });
               this.knock(o, hit, a.kind.mass, { scale: oScale, noKnock: bothChasing && hit < POLICE_KNOCK_SPEED });
             }

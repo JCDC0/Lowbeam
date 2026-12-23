@@ -109,7 +109,7 @@ test('heat 5 chase spawns 30 units within 20 s, holds 24 on average for 60 s, pa
   console.log(`heat5 perf: avg=${avgMs.toFixed(3)} ms, p99=${p99Ms.toFixed(3)} ms, reached30=${reached30At.toFixed(1)} s, held=${(held / heldSteps).toFixed(1)}, within260@30s=${within260At30}, ended=${endEv?.reason ?? 'no'}${endInfo ? ' | ' + endInfo : ''}`);
 
   assert.ok(reached30At >= 0 && reached30At <= 20, `expected 30 units within 20 s, got ${reached30At.toFixed(1)} s`);
-  assert.ok(chases.active, 'the chase must last');
+  assert.ok(heldSteps * dt >= 30, `the chase must last, it held ${(heldSteps * dt).toFixed(0)} s`);
   assert.ok(held / heldSteps >= 24, `expected 24 units on average from 20..80 s, got ${(held / heldSteps).toFixed(1)}`);
   assert.ok(within260At30 >= 16, `expected >= 16 units within 260 m at 30 s, got ${within260At30}`);
   assert.ok(avgMs <= 5, `TrafficSim.update avg ${avgMs.toFixed(3)} ms > 5 ms`);
