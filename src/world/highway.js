@@ -24,6 +24,9 @@ export const PLAZA = { half: 15.5, reach: 24, openRail: 52 };
 export const PLAZA_PARTS = { island: 11, cushion: 1.2, median: 13, mast: 18, mastH: 19, paint: [10, 46] };
 export const BARRIER = { halfBase: 0.31, halfTop: 0.12, height: 0.82 };
 export const RAIL = { offset: 0.9, low: 0.55, high: 0.86 };
+/** Minimum surviving guard-rail run between two gaps, and maximum unblocked gap to close, meters. */
+export const RAIL_MIN_RUN = 36;
+export const RAIL_MAX_GAP = 48;
 /** Lane width on Route 1 and the lanes in a carriageway. */
 const LANES = 3;
 /** Meters past the painted gore before the carriageway's rail starts again. */
@@ -32,7 +35,8 @@ const RAIL_GAP = 30;
 const RAMP_RAIL_END = 26;
 
 /**
- * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number }} Segment
+ * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, ends?: number, outDir?: 1 | -1 }} Segment
+ * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, want: boolean, blocked: boolean, outDir: 1 | -1 }} RailSlot
  * @typedef {{
  *   toll: typeof TOLLS[number], x: number, z: number, y: number, yaw: number,
  *   carriageway: number, laneWidth: number, lanes: { u: number, cash: boolean, sign: 'etc' | 'mixed' | 'cash' }[],
@@ -41,6 +45,88 @@ const RAMP_RAIL_END = 26;
  * @typedef {{ hw: number, pts: { x: number, y: number, z: number, lx: number, lz: number, s: number, w: number }[] }} PaintStrip
  *   `w` is the painted half width at that point, narrowing with the lane as the plaza's widening eases off
  */
+
+/**
+ * Cleans one continuous rail line: closes unblocked gaps shorter than `maxGap` between two runs,
+ * removes surviving runs shorter than `minRun`, and marks every free end (`1` at -Z, `2` at +Z).
+ * @param {RailSlot[]} slots
+ * @param {{ closed?: boolean, minRun?: number, maxGap?: number }} [opts]
+ * @returns {Segment[]}
+ */
+export function cleanRailTrack(slots, { closed = false, minRun = RAIL_MIN_RUN, maxGap = RAIL_MAX_GAP } = {}) {
+  const n = slots.length;
+  if (!n) return [];
+  const present = slots.map((s) => s.want && !s.blocked);
+  if (!present.some(Boolean)) return [];
+
+  /** @param {boolean} val */
+  const runsOf = (val) => {
+    /** @type {{ start: number, count: number, len: number, blocked: boolean }[]} */
+    const out = [];
+    if (closed && present.every((p) => p === val)) {
+      let len = 0;
+      let blocked = false;
+      for (let i = 0; i < n; i++) {
+        len += slots[i].len;
+        if (slots[i].blocked) blocked = true;
+      }
+      return [{ start: 0, count: n, len, blocked }];
+    }
+    let shift = 0;
+    if (closed) {
+      const flip = present.findIndex((p) => p !== val);
+      if (flip >= 0) shift = flip;
+    }
+    let runStart = -1;
+    let count = 0;
+    let len = 0;
+    let blocked = false;
+    for (let k = 0; k <= n; k++) {
+      const i = (shift + k) % n;
+      const match = k < n && present[i] === val;
+      if (match) {
+        if (runStart < 0) {
+          runStart = i;
+          count = 0;
+          len = 0;
+          blocked = false;
+        }
+        count++;
+        len += slots[i].len;
+        if (slots[i].blocked) blocked = true;
+      } else if (runStart >= 0) {
+        out.push({ start: runStart, count, len, blocked });
+        runStart = -1;
+      }
+    }
+    return out;
+  };
+
+  for (const gap of runsOf(false)) {
+    if (gap.blocked || gap.len >= maxGap) continue;
+    const end = (gap.start + gap.count - 1) % n;
+    const internal = closed || (gap.start > 0 && end < n - 1);
+    if (!internal) continue;
+    for (let k = 0; k < gap.count; k++) present[(gap.start + k) % n] = true;
+  }
+
+  for (const run of runsOf(true)) {
+    if (run.len >= minRun) continue;
+    for (let k = 0; k < run.count; k++) present[(run.start + k) % n] = false;
+  }
+
+  /** @type {Segment[]} */
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    if (!present[i]) continue;
+    const hasPrev = closed ? present[(i - 1 + n) % n] : i > 0 && present[i - 1];
+    const hasNext = closed ? present[(i + 1) % n] : i + 1 < n && present[i + 1];
+    const ends = (hasPrev ? 0 : 1) | (hasNext ? 0 : 2);
+    const s = slots[i];
+    out.push({ x: s.x, z: s.z, y: s.y, yaw: s.yaw, len: s.len, chunk: s.chunk, ends, outDir: s.outDir });
+  }
+  return out;
+}
 
 /**
  * @param {import('./ground.js').Ground} ground
@@ -111,6 +197,13 @@ export function placeHighway(ground, boxes, circles, lights) {
   /** @type {Segment[]} */
   const rails = [];
   const chunkOf = (s) => Math.floor(s / 180);
+  /** @param {RailSlot[]} slots @param {boolean} closed */
+  const commitTrack = (slots, closed) => {
+    for (const seg of cleanRailTrack(slots, { closed })) {
+      rails.push(seg);
+      boxes.push({ x: seg.x, z: seg.z, hx: 0.16, hz: seg.len / 2, yaw: seg.yaw, y0: seg.y - 0.4, y1: seg.y + RAIL.high });
+    }
+  };
 
   // The Kurogane Line (c3) needs its median barrier as much as Route 1: without it a car drove
   // onto the decked-over median and, where the ramps fork at its ends, fell through (0.9.81).
@@ -121,6 +214,10 @@ export function placeHighway(ground, boxes, circles, lights) {
     const median = /** @type {number} */ (fwd.def.median ?? 3.2) / 2;
     const p = fwd.path;
     const chunkBase = { c1: 0, c2: 5000, c3: 7000 }[exp];
+    /** @type {RailSlot[]} */
+    const fwdSlots = [];
+    /** @type {RailSlot[]} */
+    const revSlots = [];
 
     for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
       const mid = s + SEGMENT / 2;
@@ -144,14 +241,17 @@ export function placeHighway(ground, boxes, circles, lights) {
       const rz = q.z + lz * edge;
       // On a viaduct the deck's parapet takes the rail's place.
       const onDeck = fwd.lifted && fwd.liftAt(mid) > 1.2;
-      railSegment(rails, boxes, ground, hit, rx, rz, y, yaw, chunk, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz));
+      fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1));
       const rp = rev.path.nearest(mx - q.tz * (median + rev.hw), mz + q.tx * (median + rev.hw));
       rev.path.sample(rp.s, q);
       const rEdge = rev.hwAt(rp.s) + RAIL.offset;
       const ox = q.x + q.tz * rEdge;
       const oz = q.z - q.tx * rEdge;
-      railSegment(rails, boxes, ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s));
+      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1));
     }
+    commitTrack(fwdSlots, p.closed);
+    revSlots.reverse();
+    commitTrack(revSlots, rev.path.closed);
 
     // A deck that ends in the air, where its ramps fork, gets a nose: the barrier run to the very
     // end and on into the fork, so no car slips past its last segment and off the edge.
@@ -181,16 +281,16 @@ export function placeHighway(ground, boxes, circles, lights) {
     ruralRoadIndex++;
     const chunkBase = 20000 + ruralRoadIndex * 200;
 
-    for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
-      const mid = s + SEGMENT / 2;
-      p.sample(mid, q);
-      if (road.def.cls === 'arterial' && inTown(q.x, q.z)) continue;
-      if (road.lifted && road.liftAt(mid) > 1.2) continue;
-      const y = road.heightAt(mid);
-      const yaw = Math.atan2(q.tx, q.tz);
-      const chunk = chunkBase + chunkOf(mid);
-
-      for (const side of [1, -1]) {
+    for (const side of /** @type {(1 | -1)[]} */ ([1, -1])) {
+      /** @type {RailSlot[]} */
+      const slots = [];
+      for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
+        const mid = s + SEGMENT / 2;
+        p.sample(mid, q);
+        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2);
+        const y = road.heightAt(mid);
+        const yaw = Math.atan2(q.tx, q.tz);
+        const chunk = chunkBase + chunkOf(mid) + (side > 0 ? 0 : 100);
         const lx = q.tz * side;
         const lz = -q.tx * side;
         const rx = q.x + lx * edge;
@@ -198,10 +298,9 @@ export function placeHighway(ground, boxes, circles, lights) {
         const probeX = q.x + lx * (hw + 14);
         const probeZ = q.z + lz * (hw + 14);
         const gh = ground.hf.at(probeX, probeZ);
-        if (Math.abs(y - gh) > 1.5) {
-          railSegment(rails, boxes, ground, hit, rx, rz, y, yaw, chunk + (side > 0 ? 0 : 100), false);
-        }
+        slots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, Math.abs(y - gh) > 1.5, blocked, side));
       }
+      commitTrack(slots, p.closed);
     }
   }
 
@@ -214,15 +313,18 @@ export function placeHighway(ground, boxes, circles, lights) {
     const p = road.path;
     const chunkBase = 40000 + rampIndex++ * 200;
     const [s0, s1] = g.kind === 'exit' ? [0, p.length - RAMP_RAIL_END] : [RAMP_RAIL_END, p.length];
+    /** @type {RailSlot[]} */
+    const slots = [];
     for (let s = s0; s < s1 - SEGMENT / 2; s += SEGMENT) {
       const mid = s + SEGMENT / 2;
-      if (road.lifted && road.liftAt(mid) > 1.2) continue;
+      const onDeck = road.lifted && road.liftAt(mid) > 1.2;
       p.sample(mid, q);
       const edge = road.hwAt(mid) + RAIL.offset;
       const rx = q.x + q.tz * edge;
       const rz = q.z - q.tx * edge;
-      railSegment(rails, boxes, ground, hit, rx, rz, road.heightAt(mid), Math.atan2(q.tx, q.tz), chunkBase + chunkOf(mid), false, road);
+      slots.push(makeRailSlot(ground, hit, rx, rz, road.heightAt(mid), Math.atan2(q.tx, q.tz), chunkBase + chunkOf(mid), true, onDeck, 1, road));
     }
+    commitTrack(slots, false);
   }
 
   for (const pl of plazas) {
@@ -288,15 +390,27 @@ function paintStrip(road, cx, cz, hw) {
 }
 
 /**
- * A rail segment, unless something is in the way: a forecourt, or another road's surface
- * (an expressway's own skirt, or the skirt of the road the rail belongs to, is fine).
+ * Builds one rail slot, marking it blocked when a forecourt, another road, a plaza or a deck
+ * leaves the edge open (an expressway's own skirt, or the skirt of the road the rail belongs to, is fine).
+ * @param {import('./ground.js').Ground} ground @param {import('./roads.js').RoadHit} hit
+ * @param {number} x @param {number} z @param {number} y @param {number} yaw @param {number} chunk
+ * @param {boolean} want @param {boolean} open @param {1 | -1} outDir
  * @param {import('./roads.js').Road} [own]
+ * @returns {RailSlot}
  */
-function railSegment(rails, boxes, ground, hit, x, z, y, yaw, chunk, open, own) {
-  if (open) return;
-  for (const pad of ground.pads) if (padDistance(pad, x, z) < 7) return;
-  const nz = ground.roads.query(x, z, hit, SKIRT);
-  if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') return;
-  rails.push({ x, z, y, yaw, len: SEGMENT, chunk });
-  boxes.push({ x, z, hx: 0.16, hz: SEGMENT / 2, yaw, y0: y - 0.4, y1: y + RAIL.high });
+function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own) {
+  let blocked = open;
+  if (!blocked) {
+    for (const pad of ground.pads) {
+      if (padDistance(pad, x, z) < 7) {
+        blocked = true;
+        break;
+      }
+    }
+  }
+  if (!blocked) {
+    const nz = ground.roads.query(x, z, hit, SKIRT);
+    if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') blocked = true;
+  }
+  return { x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir };
 }

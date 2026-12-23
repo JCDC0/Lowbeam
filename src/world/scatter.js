@@ -17,6 +17,7 @@ import { placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
 import { placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
+import { placeFences } from './fences.js';
 import { SKIRT, ELEVATED } from './roads.js';
 
 /** @typedef {import('./ground.js').Ground} Ground */
@@ -48,7 +49,8 @@ import { SKIRT, ELEVATED } from './roads.js';
 /**
  * Oriented box. Local X is (cos yaw, -sin yaw), local Z is (sin yaw, cos yaw), the same
  * frame a car with that yaw has. For a pad, padYaw makes local X run along the road.
- * @typedef {{ x: number, z: number, hx: number, hz: number, yaw: number, y0?: number, y1?: number }} Box
+ * `sight`, when set, replaces `y1` in `Colliders.solidAt`.
+ * @typedef {{ x: number, z: number, hx: number, hz: number, yaw: number, y0?: number, y1?: number, sight?: number }} Box
  */
 
 export const LAMP_HEIGHT = 7.2;
@@ -136,18 +138,26 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
+  const solidBoxes = [...lot.boxes];
   const harbors = placeHarbors ? placeHarbors(ground, circles, boxes, lights) : null;
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
-  for (const l of landmarks) if (models[l.model]) addContents(l, models[l.model], boxes, lights);
+  for (const l of landmarks) {
+    if (!models[l.model]) continue;
+    const start = boxes.length;
+    addContents(l, models[l.model], boxes, lights);
+    for (let i = start; i < boxes.length; i++) solidBoxes.push(boxes[i]);
+  }
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
+  for (const b of buildings) if (b.kind !== 'parking') solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw });
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z);
   const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m));
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, lights, circles, boxes };
+  const fences = placeFences(ground, boxes, { solidBoxes, buildings });
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, fences, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */

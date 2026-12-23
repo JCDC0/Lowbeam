@@ -119,7 +119,7 @@ export class Colliders {
   /**
    * Whether a point is inside something solid enough to hide a car: a box at least SIGHT_SIZE
    * across both ways (a building, a kiosk, a landmark wall) whose height range holds y. Barriers,
-   * rails, posts and parked cars are seen past.
+   * rails, posts and parked cars are seen past. Reads `sight` instead of `y1` when present.
    * @param {number} x @param {number} z @param {number} y
    */
   solidAt(x, z, y) {
@@ -128,7 +128,8 @@ export class Colliders {
     for (const i of cell.b) {
       const b = this.boxes[i];
       if (b.hx < SIGHT_SIZE || b.hz < SIGHT_SIZE) continue;
-      if ((b.y0 !== undefined && y < b.y0) || (b.y1 !== undefined && y > b.y1)) continue;
+      const top = b.sight !== undefined ? b.sight : b.y1;
+      if ((b.y0 !== undefined && y < b.y0) || (top !== undefined && y > top)) continue;
       const c = Math.cos(b.yaw);
       const s = Math.sin(b.yaw);
       const dx = x - b.x;
