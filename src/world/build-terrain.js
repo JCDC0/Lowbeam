@@ -18,7 +18,7 @@ const CHUNK = 32;
 /** Meters per repeat of the detail texture. */
 const DETAIL = 6;
 
-const SURFACE_COLORS = [0x34431f, 0x5a4a34, 0x5a5955, 0x8a7d5e, 0x6e6d6a].map((h) => new THREE.Color(h));
+const SURFACE_COLORS = [0x5b5a32, 0x6e5c42, 0x5a5955, 0x8a7d5e, 0x6e6d6a].map((h) => new THREE.Color(h));
 /** The open ground between a city's buildings. */
 const OLD_ASPHALT = new THREE.Color(0x6a6a68);
 /** Autumn warmth blended into green vertex colors. */

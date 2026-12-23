@@ -44,7 +44,7 @@ const WRAPS = [
   ['ground.js', 'this.hf = new Heightfield();', 'this.hf = globalThis.__bt("heightfield", () => new Heightfield());'],
   ['ground.js', '    this.carve();\n', '    globalThis.__bt("carve", () => this.carve());\n'],
   ['scatter.js', 'const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);', 'const buildings = globalThis.__bt("buildings", () => placeBuildings(ground, lights, boxes, SIGN_COLORS));'],
-  ['scatter.js', 'const trees = placeForest(ground, buildings, circles, clearOfRoads);', 'const trees = globalThis.__bt("forest", () => placeForest(ground, buildings, circles, clearOfRoads));'],
+  ['scatter.js', 'const trees = placeForest(', 'const trees = __placeForest(', 'const __placeForest = (...a) => globalThis.__bt("forest", () => placeForest(...a));'],
 ];
 
 const hooks = `

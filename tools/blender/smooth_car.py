@@ -31,6 +31,9 @@ MERGE = 0.0009
 ON = 0.03
 # The least a line stands off the paint, so a curved panel never swallows it.
 PROUD = 0.006
+# A lens stands further off: it often wraps a corner, where the curved paint bulges most.
+LENS = {'tail', 'lamp', 'lens', 'signal'}
+LENS_PROUD = 0.02
 
 names = sys.argv[sys.argv.index('--') + 1:]
 LIGHT = '--light' in names
@@ -98,7 +101,7 @@ def rounded(bm):
     return out
 
 
-def follow(bm, old, new):
+def follow(bm, old, new, proud):
     """Keeps what lies on the paint on it: each corner goes to the same height over the new surface."""
     for _ in range(5):
         edges = [e for e in bm.edges if e.calc_length() > LONG and all(old.find_nearest(v.co, ON)[0] is not None for v in e.verts)]
@@ -113,7 +116,16 @@ def follow(bm, old, new):
         up = (v.co - at).dot(out)
         to, face, _, _ = new.find_nearest(at, 0.1)
         if to is not None:
-            v.co = to + face * (max(up, PROUD) if up > 0.002 else up) + (v.co - at - out * up)
+            v.co = to + face * (max(up, proud) if up > -0.004 else up) + (v.co - at - out * up)
+
+
+def clear_lenses(bm, lenses):
+    """Presses the paint in behind every lens, where the curve bulged through it."""
+    for v in bm.verts:
+        for tree in lenses:
+            at, out, _, _ = tree.find_nearest(v.co, 0.05)
+            if at is not None and (v.co - at).dot(out) > -0.012:
+                v.co -= out * ((v.co - at).dot(out) + 0.012)
 
 
 def smooth(name):
@@ -124,14 +136,21 @@ def smooth(name):
         if model['materials'][g['material']]['name'] == 'paint':
             old_paint = BVHTree.FromBMesh(part_mesh(model, g))
             new_paint = BVHTree.FromBMesh(rounded(part_mesh(model, g)))
+    lenses = []
+    for g in model['groups']:
+        if not LIGHT and model['materials'][g['material']]['name'] in LENS:
+            bm = part_mesh(model, g)
+            follow(bm, old_paint, new_paint, LENS_PROUD)
+            lenses.append(BVHTree.FromBMesh(bm))
     position, groups = [], []
     for g in model['groups']:
         part = model['materials'][g['material']]['name']
         bm = part_mesh(model, g)
         if part in ROUND:
             bm = rounded(bm)
+            clear_lenses(bm, lenses)
         elif not LIGHT:
-            follow(bm, old_paint, new_paint)
+            follow(bm, old_paint, new_paint, LENS_PROUD if part in LENS else PROUD)
         bmesh.ops.triangulate(bm, faces=bm.faces)
         start = len(position) // 3
         for f in bm.faces:

@@ -353,6 +353,8 @@ export function psxFlare(map, far) {
         float fade = 1.0 - smoothstep(uFar * 0.55, uFar, dist);
         vec4 mv = viewMatrix * vec4(center, 1.0);
         mv.xy += position.xy * size * (0.35 + 0.65 * facing) * (1.0 + dist * 0.012);
+        // Drawn a little nearer along its own rays, so the road does not cut the glow off in a straight line.
+        mv.xyz *= max(0.3, 1.0 - size * 1.2 / max(dist, 0.001));
         gl_Position = projectionMatrix * mv;
         if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
           vec2 grid = uSnap * 0.5;

@@ -54,7 +54,7 @@ function goreTexture() {
   const img = mg.createImageData(W, H);
   const rng = makeRng(24);
   for (let i = 0; i < img.data.length; i += 4) {
-    if (rng.next() < 0.24) img.data[i + 3] = 255;
+    if (rng.next() < 0.1) img.data[i + 3] = 255;
   }
   mg.putImageData(img, 0, 0);
   pg.globalCompositeOperation = 'destination-out';
@@ -496,11 +496,11 @@ function markingMats() {
     for (let y = 0; y < 16; y++) {
       const edge = 32 + (y % 2 === 0 ? rng.int(-1, 1) : 0);
       for (let x = 0; x < edge; x++) {
-        const worn = rng.next() < 0.24;
+        const worn = rng.next() < 0.1;
         const o = (y * 64 + x) * 4;
-        zImg.data[o] = worn ? 70 : 201;
-        zImg.data[o + 1] = worn ? 70 : 196;
-        zImg.data[o + 2] = worn ? 74 : 178;
+        zImg.data[o] = worn ? 92 : 201;
+        zImg.data[o + 1] = worn ? 92 : 196;
+        zImg.data[o + 2] = worn ? 96 : 178;
         zImg.data[o + 3] = 255;
       }
     }
@@ -509,10 +509,10 @@ function markingMats() {
     const sg = /** @type {CanvasRenderingContext2D} */ (sc.getContext('2d'));
     const sImg = sg.createImageData(64, 16);
     for (let i = 0; i < sImg.data.length; i += 4) {
-      const worn = rng.next() < 0.24;
-      sImg.data[i] = worn ? 70 : 201;
-      sImg.data[i + 1] = worn ? 70 : 196;
-      sImg.data[i + 2] = worn ? 74 : 178;
+      const worn = rng.next() < 0.1;
+      sImg.data[i] = worn ? 92 : 201;
+      sImg.data[i + 1] = worn ? 92 : 196;
+      sImg.data[i + 2] = worn ? 96 : 178;
       sImg.data[i + 3] = 255;
     }
     sg.putImageData(sImg, 0, 0);

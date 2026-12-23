@@ -210,13 +210,13 @@ test('drawAsphaltBase produces dark base with repairs and full-width tar snake, 
       sg += img.data[i + 1];
       sb += img.data[i + 2];
     }
-    assert.ok(Math.abs(sr / n - 70) < 3, `base R ${sr / n}`);
-    assert.ok(Math.abs(sg / n - 70) < 3, `base G ${sg / n}`);
-    assert.ok(Math.abs(sb / n - 74) < 3, `base B ${sb / n}`);
+    assert.ok(Math.abs(sr / n - 92) < 3, `base R ${sr / n}`);
+    assert.ok(Math.abs(sg / n - 92) < 3, `base G ${sg / n}`);
+    assert.ok(Math.abs(sb / n - 96) < 3, `base B ${sb / n}`);
 
     const repairs = g.calls.filter((x) => x.fn === 'strokeRect' && x.lineWidth === 3);
     assert.ok(repairs.length >= 2 && repairs.length <= 9, `repairs strokeRects=${repairs.length}`);
-    const tarStrokes = g.calls.filter((x) => x.fn === 'stroke' && x.style === 'rgba(38,38,42,0.75)');
+    const tarStrokes = g.calls.filter((x) => x.fn === 'stroke' && x.style === 'rgba(38,38,42,0.45)');
     assert.ok(tarStrokes.length >= 3, `tar snakes=${tarStrokes.length}`);
     const spansWidth = g.calls.some((x) => x.fn === 'moveTo' && x.args[0] === 0);
     assert.ok(spansWidth, 'one tar snake spans full width from x = 0');
@@ -240,8 +240,8 @@ test('drawAsphaltBase produces dark base with repairs and full-width tar snake, 
     }
     const eatenInner = 1 - painted / innerPixels;
     const eatenTotal = 1 - totalPainted / innerPixels;
-    assert.ok(eatenInner >= 0.2 && eatenInner <= 0.3, `worn paint inner eaten fraction=${eatenInner.toFixed(3)}`);
-    assert.ok(eatenTotal >= 0.2 && eatenTotal <= 0.3, `worn paint total eaten fraction=${eatenTotal.toFixed(3)}`);
+    assert.ok(eatenInner >= 0.05 && eatenInner <= 0.15, `worn paint inner eaten fraction=${eatenInner.toFixed(3)}`);
+    assert.ok(eatenTotal >= 0.05 && eatenTotal <= 0.15, `worn paint total eaten fraction=${eatenTotal.toFixed(3)}`);
   } finally {
     globalThis.document = prevDoc;
   }

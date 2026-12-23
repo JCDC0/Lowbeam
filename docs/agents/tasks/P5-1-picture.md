@@ -31,10 +31,11 @@ that 0.18 stays 0.18), saturation, split tone, contrast round 0.18, then sRGB. S
 
 | | exposure | bloom | sat | contrast | low | high |
 |---|---|---|---|---|---|---|
-| Day | 1.05 | 0.35 | 0.70 | 1.12 | 0x8a7650 | 0xffe6b0 |
-| Twilight | 1.0 | 0.55 | 0.82 | 1.10 | 0x6a5a58 | 0xffc27a |
-| Night | 1.1 | 0.60 | 0.86 | 1.06 | 0x5a6e78 | 0xffd296 |
+| Day | 1.3 | 0.35 | 0.76 | 1.12 | 0x8c8270 | 0xfff0cc |
+| Twilight | 1.75 | 0.50 | 0.90 | 1.06 | 0x7c7278 | 0xffdcac |
+| Night | 1.75 | 0.50 | 0.92 | 1.02 | 0x74828c | 0xffe6c0 |
 
+The table holds the numbers after seeing them in the game: contrast works in stops round 0.18, since a straight line crushed the night to black.
 Overcast pulls `sat` down by 0.1 and `high` halfway to white. The garage and title use the night's row.
 
 ## 4. Sky and light by day (`daylight.js`)

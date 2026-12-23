@@ -155,7 +155,8 @@ void main() {
   lin = max(vec3(0.0), mix(vec3(satL), lin, uSat));
   float toneT = clamp(dot(lin, LUMA) / 0.6, 0.0, 1.0);
   lin *= mix(uGradeLow, uGradeHigh, toneT);
-  lin = max(vec3(0.0), (lin - 0.18) * uContrast + 0.18);
+  // In stops round middle grey: a straight line would push a night's darks to black.
+  lin = 0.18 * pow(lin / 0.18, vec3(uContrast));
   vec3 c = toSRGB(lin);
   if (uVig > 0.001) {
     vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);

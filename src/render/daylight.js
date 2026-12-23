@@ -51,9 +51,9 @@ const TWILIGHT = {
 const GREY_DAY = { sky: hex(0x8e98a4), fog: hex(0x9aa4ae), cloud: hex(0xb0b8c2) };
 
 const GRADE = {
-  day: { exposure: 1.05, bloom: 0.35, sat: 0.7, contrast: 1.12, low: hex(0x8a7650), high: hex(0xffe6b0) },
-  twilight: { exposure: 1.0, bloom: 0.55, sat: 0.82, contrast: 1.1, low: hex(0x6a5a58), high: hex(0xffc27a) },
-  night: { exposure: 1.1, bloom: 0.6, sat: 0.86, contrast: 1.06, low: hex(0x5a6e78), high: hex(0xffd296) },
+  day: { exposure: 1.3, bloom: 0.35, sat: 0.76, contrast: 1.12, low: hex(0x8c8270), high: hex(0xfff0cc) },
+  twilight: { exposure: 1.75, bloom: 0.5, sat: 0.9, contrast: 1.06, low: hex(0x7c7278), high: hex(0xffdcac) },
+  night: { exposure: 1.75, bloom: 0.5, sat: 0.92, contrast: 1.02, low: hex(0x74828c), high: hex(0xffe6c0) },
 };
 
 const srgbToLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

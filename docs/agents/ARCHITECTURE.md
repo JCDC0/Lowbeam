@@ -11,8 +11,9 @@ seat per agent and no fixed version range (`tasks/README.md`). The history, vers
 
 ## What this is
 
-A PS1-style night driving game in the browser, in the line of Night-Runners Prologue, Tokyo Xtreme
-Racer and Need for Speed: Most Wanted (2005). The level is Kuroshio Coast (since 0.15.0), an 8 km
+A driving game in the browser. Since 2026-12-23 (Jc) it looks like Need for Speed: Most Wanted (2005) and plays like Need
+for Speed Rivals, in a Japan of its own; it began as a PS1-style night drive after Night-Runners Prologue and Tokyo Xtreme Racer,
+and that picture is still there as a toggle. The level is Kuroshio Coast (since 0.15.0), an 8 km
 coast: the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
 toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields with four hamlets, a fishing town, a dam, a
 mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
@@ -179,7 +180,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/vehicles/specs.js` | The five cars: bars, mass, engine, gears, tires, fuel, paints, `dash.hud` |
 | `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, limp mode, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
-| `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); a player car's body def with `model` draws a converted model in its place (`HERO_MODELS`, `loadHeroModel`, `meshBody`; the dev switch `?hero=hikari:hikari_300zr`), the loft's stations still shaping the cockpit, cameras and lamps |
+| `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`) |
 | `src/vehicles/cockpit.js`, `dash.js`, `instruments.js`, `screens.js` | The cockpit interior and each car's instruments; the canvas painters shared with the HUD |
 | `src/vehicles/exhaust.js`, `exhaust-fx.js` | Flames, sparks, smoke |
 | `src/traffic/net.js` | Every road as directed lanes, links, traffic lights; `lanesAt`, `locate` and `route` (Dijkstra over the lanes, U-turns included) |
@@ -210,9 +211,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.15.1)
+## Current state (0.16.0)
 
-683 tests pass; the type check is clean. By area:
+690 tests pass; the type check is clean. By area:
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have
@@ -281,20 +282,34 @@ bottle and wears it a little (4 % a bottle on a clean run). Its torque is not cu
 so held through a gear it drives the revs 600 to 1,400 rpm past the redline, over-revving and
 wearing the engine three to five times faster. A blue flame, a hiss, a bar beside every HUD
 speedometer and a strip on the cockpit binnacle; refilled at a pump (¥6,000 a bottle) once the tank
-is full. Argon's Hikari body (`hikari_300zr`, C10, 0.10.49) is in behind `?hero=hikari:hikari_300zr` for Jc's side by side, its headlights shining from its own pop-up lenses (`headSpots`); the loft stays the default until Jc chooses. Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
+is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
 car so the road shows from 5 m. The tail lamps run lit from dusk to dawn and in any rain (`tailLampsOn`),
 with a red glow on each (the traffic's flares), off on a clear day and bright on the brake at any hour.
 With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h (Jc's long exposure
 streaks, `render/light-trails.js`): a red ribbon from each lamp that lives 0.4 s, about 20 m at full
 speed, brighter while braking, thinned where it passes the chase camera.
 
-**The smoother cars (a sample, 0.15.1).** Jc asked for cars nearer Most Wanted (2005) than PS1, the world staying as it is. The Tsurugi is
-the sample, behind `?hero=tsurugi:tsurugi_smooth` until Jc approves it: `tools/blender/smooth_car.py <in> <out>` (Blender without its
-window) bevels and curves the paint and chrome of a model the game already has and moves the lines, lamps and plates with the new
-surface (1,864 to 10,148 triangles). A car with a model of its own (`def.model`) gets glossy materials (`gloss` in `psx.js`: the sky,
-the horizon, the road and the nearest lamp mirrored, no pixel snapping) and 32-sided wheels with a 256 px rim; the lofts, the traffic and
-the world do not. Its engine voice, `i6tt` in `engine-dsp.js`, is in for every Tsurugi: the firings run through two headers and a tail pipe
-(`pipes`, delay lines), a lopsided drive under load, and a blow-off that flutters; the other voices are unchanged.
+**Car bodies (0.16.0).** No car is lofted in the game any more. The five player cars draw `HERO_BODIES` (`vehicles/models.js`, loaded
+at boot by `loadHeroBodies`; a car whose file does not come keeps its loft): the models of C10 rounded by
+`tools/blender/smooth_car.py <name>...` (Blender without its window: bevels and curves the paint and chrome, moves the lines, lamps and
+plates with the new surface, writes `<name>_smooth.json` without normals), 5,800 to 14,600 triangles. The fourteen everyday cars, the
+cruiser, the Rhino and the twelve racers are drawn by `vehicles/bodies/fleet.js` from a line of numbers each (`FLEET`; pure, about
+4,000 to 4,700 triangles, 5 ms a car, no file to load): one shell with cut arches, pillars, lamps, grille, door lines and spoked
+wheels, plus fittings by name (`extra`: bar, livery, pushbar, wing, scoop, flares, rails, and so on). The interceptor and the unmarked car
+wear the Tsurugi's and the Hayate's bodies in police trim (`heroKind` in `traffic/bodies.js`), as do the player cars among the racers.
+`kindModel(kind, models)` picks between them. Trucks, bus, ambulance and fire engine keep their outside models (`KIND_MODELS`), their edges
+rounded with `--light`; the kei truck and the tanker are still boxes. Paint mirrors its surroundings (`gloss` in `psx.js`: the sky,
+the horizon, the road and the nearest lamp; in the traffic scaled part by part, `GLOSS`, `aGloss`).
+
+**Engines (0.16.0).** Every voice in `engine-dsp.js` runs its firings through modeled pipes (`pipes`: a delay line per header, then the
+tail pipe) and a lopsided drive under load; the turbo cars' blow-off flutters. The four nearest cars play on the same synthesis
+(`traffic-voices.js` names the `engine`: `i3`, `i4`, `diesel` and the player's own), one worklet node a slot, about 1 % of a core each.
+
+**The picture (0.16.0, `tasks/P5-1-picture.md`).** 4x multisampling, a five-level glow, a filmic curve and a color grade by the hour
+(`grade` in `skyLook`: washed amber by day, cool darks and warm lights at night), a speed blur from 120 km/h that leaves the car sharp
+and is half again as strong on nitrous. The PS1 pass (vertex snapping, dither, 15 bit) is the toggle PS1 PICTURE, off by
+default. Surfaces (`tasks/P5-2-surfaces.md`) are filtered smooth and worn: patched asphalt with tar seams and wheel paths, worn paint,
+stained concrete, soot under the sills, an autumn ground.
 
 **Instruments.** Each car has its own cockpit instruments (`DASHES`): Hayate classic black dials with
 an aftermarket racing tach and boost gauge (`tuner` face), Rampart cream dials, Vespera yellow dials,
@@ -343,12 +358,7 @@ toward the curb, screech if they were moving and maybe honk. The traffic refills
 Five street racers on
 Route 1 cruise at 200 to 260 km/h, look ahead up to 280 m (or 4 s of travel), apply emergency braking
 up to 9 m/s² down to a leader's speed when unable to overtake, weave cleanly using safe lookaheads,
-and maintain 140 m clearance on spawn (0.9.23). The Hikari is among the racers (rv-hikari, 0.9.39). The six nearest racers within 260 m leave light trails from their tail lamps as the player's car does (0.10.40). Kinds named in `KIND_MODELS`
-(`traffic/kinds.js`) are drawn with Gemini's Blender models once they load (`modelGeometry` in
-`traffic/bodies.js`: the paint tinted per car, lit head and tail lamps, the light bar flares on the
-model's own lenses, the unmarked car's in its grille): the Mazuma RX-Coupe, Hoshi Kei-S,
-Kagero Hot-GT, Kagero Lancer-X, Halden Drifter, Tsurugi Wedge, Kenro Hardtop, Hoshi Beat and Kagero
-RS-Wide, Vespera Zero, Kenro Sakura S and Kagero Aristo VIP racers (all eleven of G5) and all four police units, and twenty civilian kinds with outside CC0 models converted by `tools/import-glb.mjs` (`assets/models/SOURCES.md`): Kenney's Car Kit for the sedan, hatchback, taxi, SUV, minivan, pickup, box truck and garbage truck, rgsdev's Free Low Poly Vehicles Pack for the panel van, bus, semi, ambulance, fire engine and limousine, KayKit's City Builder Bits for the wagon, the kei car (its boxy hatchback) and the executive sedan, Cosmo's Low Poly Cars for the kei van, the four-wheel drive and the coupe; the kei truck and tanker keep their boxy bodies.
+and maintain 140 m clearance on spawn (0.9.23). The Hikari is among the racers (rv-hikari, 0.9.39). The six nearest racers within 260 m leave light trails from their tail lamps as the player's car does (0.10.40). Their bodies are under Car bodies above.
 
 **Street level (0.13.12).** Four facade textures (`windowTextures(kind)`): `wall` blocks, `wallBand`
 ribbon windows for towers and half the downtown offices, `wallTile` shophouses, walk-ups and half the

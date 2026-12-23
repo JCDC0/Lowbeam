@@ -150,12 +150,12 @@ test('the grade matches the design rows at noon, 18:00 and midnight and keeps lo
 
   const noon = skyLook(12, 0);
   close(noon.keyIntensity, 3.8, 1e-6);
-  close(noon.grade.exposure, 1.05);
+  close(noon.grade.exposure, 1.3);
   close(noon.grade.bloom, 0.35);
-  close(noon.grade.sat, 0.7);
+  close(noon.grade.sat, 0.76);
   close(noon.grade.contrast, 1.12);
-  closeRgb(noon.grade.low, hexNorm(0x8a7650));
-  closeRgb(noon.grade.high, hexNorm(0xffe6b0));
+  closeRgb(noon.grade.low, hexNorm(0x8c8270));
+  closeRgb(noon.grade.high, hexNorm(0xfff0cc));
 
   const midnight = skyLook(0, 0);
   close(midnight.grade.exposure, NIGHT_GRADE.exposure);
@@ -164,22 +164,22 @@ test('the grade matches the design rows at noon, 18:00 and midnight and keeps lo
   close(midnight.grade.contrast, NIGHT_GRADE.contrast);
   closeRgb(midnight.grade.low, NIGHT_GRADE.low);
   closeRgb(midnight.grade.high, NIGHT_GRADE.high);
-  close(midnight.grade.exposure, 1.1);
-  close(midnight.grade.bloom, 0.6);
-  close(midnight.grade.sat, 0.86);
-  close(midnight.grade.contrast, 1.06);
-  closeRgb(midnight.grade.low, hexNorm(0x5a6e78));
-  closeRgb(midnight.grade.high, hexNorm(0xffd296));
+  close(midnight.grade.exposure, 1.75);
+  close(midnight.grade.bloom, 0.5);
+  close(midnight.grade.sat, 0.92);
+  close(midnight.grade.contrast, 1.02);
+  closeRgb(midnight.grade.low, hexNorm(0x74828c));
+  closeRgb(midnight.grade.high, hexNorm(0xffe6c0));
 
   const dusk = skyLook(18, 0);
   const t = Math.max(0, Math.min(1, (0 - -0.14) / (0.3 - -0.14)));
   const dayW = t * t * (3 - 2 * t);
   const twW = 0.85;
   const expectNum = (n, d, tw) => (n + (d - n) * dayW) * (1 - twW) + tw * twW;
-  close(dusk.grade.exposure, expectNum(1.1, 1.05, 1.0));
-  close(dusk.grade.bloom, expectNum(0.6, 0.35, 0.55));
-  close(dusk.grade.sat, expectNum(0.86, 0.7, 0.82));
-  close(dusk.grade.contrast, expectNum(1.06, 1.12, 1.1));
+  close(dusk.grade.exposure, expectNum(1.75, 1.3, 1.75));
+  close(dusk.grade.bloom, expectNum(0.5, 0.35, 0.5));
+  close(dusk.grade.sat, expectNum(0.92, 0.76, 0.9));
+  close(dusk.grade.contrast, expectNum(1.02, 1.12, 1.06));
   const mixHex = (nh, dh, th) => {
     const ch = (h) => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
     const n = ch(nh);
@@ -190,8 +190,8 @@ test('the grade matches the design rows at noon, 18:00 and midnight and keeps lo
     const l = rec709(lin);
     return lin.map((v) => v / l);
   };
-  closeRgb(dusk.grade.low, mixHex(0x5a6e78, 0x8a7650, 0x6a5a58));
-  closeRgb(dusk.grade.high, mixHex(0xffd296, 0xffe6b0, 0xffc27a));
+  closeRgb(dusk.grade.low, mixHex(0x74828c, 0x8c8270, 0x7c7278));
+  closeRgb(dusk.grade.high, mixHex(0xffe6c0, 0xfff0cc, 0xffdcac));
 
   const noonOver = skyLook(12, 1);
   close(noonOver.grade.sat, noon.grade.sat - 0.1, 1e-6);

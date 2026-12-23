@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.16.0 (2026-12-23)
+
+The look of Most Wanted (2005): Jc's word on the sample car was to do all of them, and to aim the whole design there.
+
+- `src/vehicles/bodies/fleet.js` (new, pure): fourteen everyday cars, the cruiser, the Rhino and the twelve racers drawn from a line of
+  numbers each. The interceptor and the unmarked car use the Tsurugi's and the Hayate's bodies (`traffic/bodies.js`).
+- The five rounded player bodies are the game's own (`HERO_BODIES`); `?hero=` is gone. `smooth_car.py` takes several names and
+  `--light` for the trucks, keeps lenses clear of the curved paint and writes no normals.
+- `engine-dsp.js`: all voices through modeled pipes; new `i3`, `i4` and `diesel` for the traffic, which now plays on the same
+  synthesis instead of plain oscillators. The turbo whistle follows each voice's `whistle` (it had been on or off only).
+- `stage.js`, `daylight.js`, `screen-fx.js` (P5-1, built by agy): multisampling, glow, a grade by the hour, warm daylight, a blur that
+  spares the car; the PS1 pass is a toggle, off by default. The grade's first numbers were too dark and were set again by eye.
+- `textures.js`, `build-roads.js`, `build-highway.js`, `build-terrain.js`, `props.js` (P5-2, built by agy): smooth filtering
+  and worn surfaces. Lighter asphalt and less wear than the first draft.
+- Lamp flares are drawn a little nearer the camera, so the road no longer cuts them off in a straight line.
+- `npm run bench` works again (its wrap for the forest placer had gone stale).
+- Measured downtown at night at 900 lines on an RTX 4060: 5.7 ms a frame, 540,000 triangles, 260 draw calls.
+
 ## 0.15.1 (2026-12-23)
 
 A smoother Tsurugi and its new engine sound, as a sample for Jc before the other cars.

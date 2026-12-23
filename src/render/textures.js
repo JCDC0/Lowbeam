@@ -264,7 +264,7 @@ function tileOffsets(w, h, wrapX, wrapY) {
 }
 
 /**
- * Draws a worn off-white paint rectangle (`0xc9c4b2`): 20 to 30 % eaten away by grain
+ * Draws a worn off-white paint rectangle (`0xc9c4b2`): 5 to 15 % eaten away by grain
  * and cracks, with edges ragged by 1 px.
  * @param {CanvasRenderingContext2D} g
  * @param {number} x @param {number} y @param {number} w @param {number} h
@@ -294,8 +294,8 @@ export function drawWornPaint(g, x, y, w, h, seed, { ragged = true, color = 0xc9
     const x1 = Math.min(cw - 1, pad + w - 1 + rightOff);
     for (let px = x0; px <= x1; px++) {
       const wear = rng.next();
-      const hole = patch(px, py) > 0.24;
-      if (wear < 0.15 || hole) continue;
+      const hole = patch(px, py) > 0.37;
+      if (wear < 0.08 || hole) continue;
       const shade = 0.94 + rng.next() * 0.08;
       const o = (py * cw + px) * 4;
       data[o] = clampByte(r0 * shade);
@@ -341,9 +341,9 @@ export function drawDustEdges(g, w, h, edge = 25) {
 }
 
 /**
- * Draws the shared Most Wanted-inspired asphalt base: `0x46464a` fill, 1 px grain and soft
+ * Draws the shared Most Wanted-inspired asphalt base: `0x5c5c60` fill, 1 px grain and soft
  * 3 px blobs at 6 % contrast, broad 60 to 160 px mottling at 8 %, rectangular tar-outlined
- * repairs (15 % darker), and wandering tar snakes (`0x26262a` at 75 %, one across full width).
+ * repairs (9 % darker), and wandering tar snakes (`0x26262a` at 45 %, one across full width).
  * @param {CanvasRenderingContext2D} g
  * @param {number} w
  * @param {number} h
@@ -365,9 +365,9 @@ export function drawAsphaltBase(g, w, h, seed, { patches = true, cracks = true, 
       const f = (rng.next() - 0.5) * 0.12;
       const k = 1 + m + b + f;
       const o = row + x * 4;
-      data[o] = clampByte(70 * k);
-      data[o + 1] = clampByte(70 * k);
-      data[o + 2] = clampByte(74 * k);
+      data[o] = clampByte(92 * k);
+      data[o + 1] = clampByte(92 * k);
+      data[o + 2] = clampByte(96 * k);
       data[o + 3] = 255;
     }
   }
@@ -383,8 +383,8 @@ export function drawAsphaltBase(g, w, h, seed, { patches = true, cracks = true, 
       const ph = rng.int(Math.round(h * 0.08), Math.round(h * 0.2));
       const px = rng.int(margin, Math.max(margin, w - (wrapX ? 1 : pw + margin)));
       const py = rng.int(0, h - 1);
-      g.fillStyle = 'rgba(0,0,0,0.15)';
-      g.strokeStyle = 'rgba(38,38,42,0.75)';
+      g.fillStyle = 'rgba(0,0,0,0.09)';
+      g.strokeStyle = 'rgba(38,38,42,0.45)';
       g.lineWidth = 3;
       for (const [ox, oy] of offsets) {
         g.fillRect(px + ox, py + oy, pw, ph);
@@ -395,7 +395,7 @@ export function drawAsphaltBase(g, w, h, seed, { patches = true, cracks = true, 
 
   if (cracks) {
     const count = rng.int(3, 5);
-    g.strokeStyle = 'rgba(38,38,42,0.75)';
+    g.strokeStyle = 'rgba(38,38,42,0.45)';
     g.lineCap = 'round';
     g.lineJoin = 'round';
     for (let i = 0; i < count; i++) {

@@ -47,7 +47,7 @@ const FLARES_PER_CAR = 7;
 /** The mark over a unit that sees the player before a pursuit: amber, red once the bar is nearly full. */
 const WATCH = new THREE.Color(2.2, 1.3, 0.2);
 const WATCH_HOT = new THREE.Color(2.6, 0.35, 0.15);
-const HEAD = new THREE.Color(1.0, 0.92, 0.72);
+const HEAD = new THREE.Color(0.55, 0.5, 0.39);
 const TAIL = new THREE.Color(0.85, 0.06, 0.04);
 const TAIL_BRAKE = new THREE.Color(1.6, 0.12, 0.06);
 /** An indicator: amber, at the same brightness as a head lamp flare. */

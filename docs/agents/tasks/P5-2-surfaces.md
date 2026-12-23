@@ -17,12 +17,12 @@ uvs pulled in by half a pixel, so that no neighbor bleeds in.
 ## 2. Roads (u across, v along, tiles the same length in meters as now)
 
 512 px across, 768 along. One shared base, `drawAsphaltBase`, for ribbons, lanes and junctions, so they still match:
-- base 0x46464a, grain of two sizes (1 px and soft 3 px blobs) at 6 % contrast, broad mottling of 60 to 160 px at 8 %;
-- two or three rectangular repairs a tile, 15 % darker, each outlined by a tar line 3 px wide;
-- tar snakes: 3 to 5 wandering seal lines 3 to 4 px wide, 0x26262a at 75 %, one across the full width;
+- base 0x5c5c60 (0x46464a in the first draft came out near black under the grade), grain of two sizes (1 px and soft 3 px blobs) at 6 % contrast, broad mottling of 60 to 160 px at 8 %;
+- two or three rectangular repairs a tile, 9 % darker, each outlined by a tar line 3 px wide at 45 %;
+- tar snakes: 3 to 5 wandering seal lines 3 to 4 px wide, 0x26262a at 45 %, one across the full width;
 - in each lane two wheel paths 10 % darker with soft edges, an oil line down the middle 12 % darker, faint;
 - one pair of skid marks every other tile, 0x1c1c1e at 35 %, tapering;
-- paint: off-white 0xc9c4b2, worn: 20 to 30 % of it eaten away by grain and by cracks, edges ragged by 1 px;
+- paint: off-white 0xc9c4b2, worn: 5 to 15 % of it eaten away by grain and by cracks, edges ragged by 1 px;
 - toward both edges, 25 px of dust 0x6b6250 at 25 %.
 Junction patches: the same base with no wheel paths. Tiling must not show: no feature so strong that the eye finds it every tile.
 

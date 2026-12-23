@@ -10,8 +10,6 @@ From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
 | What | Address |
 |---|---|
 | The game, on Kuroshio Coast (`?at=c1-f,3400` starts elsewhere) | `http://localhost:8052/` |
-| The new player cars | the same with `?hero=hayate:hayate_rs4&hero=rampart:rampart_440&hero=vespera:vespera_gt&hero=tsurugi:tsurugi_gtx&hero=hikari:hikari_300zr` |
-| The smoother sample car (0.15.1): pick the Tsurugi | `http://localhost:8052/?hero=tsurugi:tsurugi_smooth` |
 | The old island, Kurogane | `http://localhost:8052/tools/kurogane.html` |
 | The weapon effects alone | `http://localhost:8052/tools/weapons.html` |
 
@@ -29,13 +27,12 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 | The bounty is at risk until banked at a hideout, up to x3 (0.14.1) | escape, banking and bust seen |
 | The ocean (0.13.9) | seen by day, night and storm |
 | Building fronts, sidewalks, street trees, roadside grass (0.13.12) | seen by day, dusk and night |
-| Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | seen; behind `?hero=` |
+| Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
 | Kuroshio Coast (0.13.8, 0.14.2, 0.14.3): city, hamlets, rice and tea fields, lighthouse, bridge towers, torii, cranes, boats | seen; all four city ramps and a heat 4 to 5 chase on `c1-f` and `tani` driven by autopilot; no solid shape in any lane. The game's map since 0.15.0 (Jc, 2026-12-23) |
 
 ## Jc's calls
 
 - Merge `overhaul/phase1` into `main`.
-- Make the new car bodies the default.
 - The fine: a bust still takes that pursuit's bounty plus 30,000 yen from the wallet (the rule from before) and now also
   the bounty at risk. An autopilot chase at heat 5 ended in a fine of 135,598 yen. It may be too harsh.
 - Stations now send only the cars within 350 m by road and the resupply (before: every car).
@@ -65,6 +62,8 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 
 - Claude designs; agy builds at XHigh (`gemini-helium-xhigh`), or Sonnet 5.6 when agy has no credits (it ran out at 20:03 UTC
   on 2026-12-22). Prompts name every file, number and look.
+- agy's allow list matches whole commands only: give a lane exactly `npm test`, `npm run check`, `npm run bench` and say so in its prompt
+  (anything else, `git log -5` even with `git log` allowed, ends the run).
 - `agy --print` runs unattended with a list of exact commands allowed for the session (`--settings`). It never gets git, and
   never `--dangerously-skip-permissions`.
 - Blender 4.3 works without its window: `blender --background --factory-startup --python <script>`.
