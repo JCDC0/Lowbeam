@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.15.0 (2026-12-23)
+
+The game drives on Kuroshio Coast.
+
+- `index.html`: the import map puts the new map in place of the old. `tools/kuroshio.html` became `tools/kurogane.html`, the old
+  island. Titles, the map screen and the help name the new coast.
+- Expressway signs (`EXPRESSWAY_SIGNS` in both layouts, `gantries.js`, `build-gantries.js`): the exits, directions and the road's
+  name are the map's own. The distance on the far signs was 0 m on a road that is not a loop.
+- Duels can start on both carriageways (`duel.js`).
+- Best rally times and ghosts are saved by stage (`rallyBest-kuroshio`): the old pass was another road. The old records stay in
+  storage, unread. Finishing a run no longer throws for a frame (`stepRally`).
+- `src/traffic/sim.js`: give-way was the wrong way round since 0.6.9 (cars held when the road was clear and went when it was
+  not) and never saw traffic from the far direction. Cars brake for the turn at a road's end, leave a give-way one at
+  a time, and racers off the expressway drive at the limit and are replaced. Hits over 6 m/s at the two ends of the
+  expressway in 12 minutes of traffic: 21 before the give-way fix, 11 after.
+- `tools/clipbench.mjs` and `chasebench.mjs` run on either map. On Kuroshio: 0 clips, 0 stalls, 0 off the road.
+- Tests: signs, racers at the road's end and give-way on Kuroshio. The racer test on Kurogane no longer counts a wreck flung
+  into a racer as the racer's crash.
+
 ## 0.14.4 (2026-12-23)
 
 - `src/world/kuroshio/harbors.js` (pure), `src/world/build-harbors.js`: the great bridge's main cables and hangers, the container

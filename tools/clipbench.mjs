@@ -3,7 +3,7 @@
  * often a civilian driving on its lane has any of its three body circles inside a static shape (a
  * pole, a signal, a barrier, a wall), and with which shape, on which road. Civilians in `drive`
  * mode are not checked against the world by the sim (`B4-civilian-world-collisions.md`), so this
- * is the measure of that. `node tools/clipbench.mjs` takes about 2 minutes.
+ * is the measure of that. `node tools/clipbench.mjs` takes about 2 minutes; with `--import ./tools/kuroshio-hook.mjs` before it, on the new map.
  */
 
 import { Ground } from '../src/world/ground.js';
@@ -45,7 +45,8 @@ const classify = (px, pz) => {
 const spots = [
   ['downtown', 'chuo', 600], ['dori', 'dori', 900], ['harbor', 'harbor', 1200], ['route1', 'c1-f', 5000],
   ['kuroganeline', 'c3-f', 1500], ['r18', 'r18', 1500], ['naikan', 'naikan', 3000],
-];
+  ['minato', 'minato', 2600], ['tani', 'tani', 2300], ['ohashi', 'ohashi', 1900], ['hama', 'hama', 900],
+].filter(([, id]) => g.roads.byId.has(id));
 const wall = new Map();
 const shapes = new Map();
 const example = new Map();

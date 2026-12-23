@@ -55,7 +55,7 @@ export class World {
   static async create(step = async () => {}) {
     const w = new World();
     const t0 = performance.now();
-    await step('SURVEYING KUROGANE');
+    await step('SURVEYING THE COAST');
     await loadFonts();
     w.ground = new Ground();
     await step('PLACING LAMPS AND TREES');

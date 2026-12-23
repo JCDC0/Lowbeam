@@ -91,9 +91,11 @@ const LANE_HOLD = 8;
 /** Clear gap a civilian needs ahead in the slow lane before drifting back into it. */
 const SLOW_LANE_GAP = 120;
 /** How far up the through road a car counts as approaching a give-way. */
-const YIELD_LOOK = 45;
+const YIELD_LOOK = 90;
+/** How far past the junction (m) a car still holds it: one that just turned in is in the way. */
+const YIELD_PAST = 7;
 /** How close a car has to be, in seconds, to hold a give-way. */
-const YIELD_TIME = 4.5;
+const YIELD_TIME = 3.5;
 /** How far short of the line a car waits when the junction is clear, so it can turn in. */
 const YIELD_LINE = 0.4;
 /** Seconds a civilian signals before it moves: the shortest and the longest a driver takes. */
@@ -114,6 +116,9 @@ const CHASE_STEER = 3.4;
 const ROUTE_EVERY = 0.6;
 /** A U-turn on a two-way road counts this many meters in a route. */
 const UTURN_COST = 45;
+/** The speed (m/s) a car turns off the end of its road at, and how hard (m/s2) it brakes for it. */
+const TURN_SPEED = 9;
+const TURN_BRAKE = 3.5;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
 /**
@@ -963,7 +968,8 @@ export class TrafficSim {
       const answering = a.deploying || a.home || recyclable;
       const gone = a.fade <= 0 || recycled || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
-        || (!a.home && a.leave && far > LEAVE_RANGE);
+        || (!a.home && a.leave && far > LEAVE_RANGE)
+        || (this.isRival(a) && !a.duel && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway');
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
@@ -1080,7 +1086,7 @@ export class TrafficSim {
       // A give-way at a T junction: hold while anything on the through road could
       // reach the junction. The network leaves this as data on the stop.
       if (stop.yield) {
-        if (!this.yieldClear(stop.yield)) continue;
+        if (this.yieldClear(stop.yield) && this.firstOut(a, lane, stop.s)) continue;
         // The line sits right at the end of the side road, so a car that is on top of
         // it has nothing left to give way to. Holding it there would creep it to a
         // standstill against the junction and never let it turn in.
@@ -1125,15 +1131,31 @@ export class TrafficSim {
     for (const lane of y.lanes) {
       for (const o of this.byLane.get(lane) || []) {
         if (o.mode === 'wreck') continue;
-        let ds = y.at - o.s;
+        let ds = this.net.laneS(lane, y.at) - o.s;
         if (lane.closed && ds < 0) ds += lane.length;
-        if (ds < -2 || ds > YIELD_LOOK) continue;
+        if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
         // Far enough away, or slow enough, that it clears before the side car arrives.
         const gap = ds - o.kind.length / 2;
         if (gap > 25 && o.speed < 4) continue;
         if (gap <= 0) return false;
         const tta = gap / Math.max(1, o.speed);
         if (tta < YIELD_TIME) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether `a` is the first of its road at a give-way: every lane turns into the same lane, so they go
+   * one at a time, the car furthest on first.
+   * @param {Agent} a @param {import('./net.js').Lane} lane @param {number} line
+   */
+  firstOut(a, lane, line) {
+    for (const other of this.net.byRoad.get(lane.road.id) || []) {
+      if (other === lane || other.dir !== lane.dir) continue;
+      for (const o of this.byLane.get(other) || []) {
+        if (o.mode !== 'drive' || o.s < line - 12) continue;
+        if (o.s > a.s || (o.s === a.s && o.id < a.id)) return false;
       }
     }
     return true;
@@ -1151,7 +1173,7 @@ export class TrafficSim {
     const isCiv = !rival && !isUnit(a.kind);
     // A racer in a duel stops cruising and goes for its top speed, and it will not drop
     // back to the slow lane while the duel is on.
-    let v0 = a.duel ? a.lane.limit * a.kind.speed[1] : a.lane.limit * a.factor * (rival ? 1.08 : 1.0);
+    let v0 = a.duel ? a.lane.limit * a.kind.speed[1] : a.lane.limit * (rival && lane.cls !== 'expressway' ? 1 : a.factor * (rival ? 1.08 : 1.0));
     if (isCiv && this.weather > 0) v0 *= 1 - 0.12 * clamp(this.weather, 0, 1);
     if (this.time < (a.hurryUntil ?? 0)) v0 = Math.max(v0, a.hurry ?? v0);
     // Sirens on: a unit drives as fast as the chase needs, up to its own top speed, whatever the
@@ -1165,6 +1187,9 @@ export class TrafficSim {
       if (vCurve < player.speed && v0 >= player.speed) this.bendSlow++;
     }
     v0 = Math.min(v0, vCurve);
+    if (!a.pursuit && a.end?.kind === 'turn') {
+      v0 = Math.min(v0, Math.sqrt(TURN_SPEED ** 2 + 2 * TURN_BRAKE * Math.max(0, lane.length - a.s - 4)));
+    }
     const fast = rival || !!a.pursuit;
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
     let acc = idm(a.speed, v0, effAccel, lead.gap, a.speed - lead.v, fast, isCiv ? this.weather : 0);
@@ -2417,7 +2442,7 @@ export class TrafficSim {
       a.ex = 0;
       a.ez = 0;
       if (sharp && dist > 2.5) {
-        a.cap = 9;
+        a.cap = TURN_SPEED;
         a.capUntil = this.time + 4;
       }
     } else {

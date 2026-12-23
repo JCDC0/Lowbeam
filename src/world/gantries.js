@@ -9,23 +9,10 @@
 
 import { SKIRT } from './roads.js';
 import { padDistance } from './ground.js';
-import { AREA_JP } from './layout.js';
+import { AREA_JP, EXPRESSWAY_SIGNS } from './layout.js';
 
-/**
- * Where an exit leads, by the road its ramp joins: the area's name under the road's. Roads not
- * listed show their own name only.
- * @type {Record<string, { jp: string, en: string }>}
- */
-const AREA_OF = {
-  r18: { jp: '北町', en: 'KITAMACHI' },
-  harbor: { jp: '黒鉄港', en: 'KUROGANE HARBOR' },
-  west: { jp: '西町', en: 'NISHIMACHI' },
-  east: { jp: '東工業地帯', en: 'HIGASHI KOGYO' },
-  c2: { jp: '湾岸', en: 'BAYSHORE' },
-  c3: { jp: '都心', en: 'DOWNTOWN' },
-};
-/** The loop's two carriageways: the forward one is the outer loop, the reverse the inner. */
-const LOOP = { 'c1-f': { jp: '外回り', en: 'OUTER LOOP' }, 'c1-r': { jp: '内回り', en: 'INNER LOOP' } };
+/** Where an exit leads and which way each carriageway goes: the map's own data. */
+const { areas: AREA_OF, ways: LOOP } = EXPRESSWAY_SIGNS;
 
 /** Meters before the nose to try for the far gantry, nearest the ideal first. */
 const FAR = [500, 450, 550, 400, 600, 350, 650, 300];
@@ -107,7 +94,7 @@ export function placeGantries(ground, inPlaza, circles) {
     const key = to.replace(/-[fr]$/, '');
     const name = dest.def.name;
     const jct = dest.def.cls === 'expressway';
-    const base = { jp: AREA_JP[name] || name, en: name, sub: AREA_OF[key] || null, jct };
+    const base = { jp: AREA_JP[name] || name, en: name, sub: AREA_OF[key] || AREA_OF[road.def.id.replace(/-[fr][nx]$/, '')] || null, jct };
     const nose = slip.nose;
     const open = slip.attach[0];
 
@@ -116,7 +103,7 @@ export function placeGantries(ground, inPlaza, circles) {
       for (const back of tries) {
         const g = fit(C, from - back);
         if (!g) continue;
-        const ahead = C.path.wrapS(nose - g.s + C.path.length) % C.path.length;
+        const ahead = (nose - g.s + C.path.length) % C.path.length;
         /** @type {ExitSign} */
         const exit = { ...base, distance: isNear ? null : Math.round(ahead / 100) * 100 };
         out.push({ x: g.x, z: g.z, y: g.y, yaw: g.yaw, hw: g.hw, median: g.median, outer: g.outer, inner: g.inner,

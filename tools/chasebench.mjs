@@ -34,6 +34,7 @@ const ROUTES = [
   { id: 'c1-r', speed: 50, index: 1 },
   { id: 'c1-f', speed: 33, index: 1 },
   { id: 'sotokan', speed: 25, index: 0 },
+  { id: 'tani', speed: 25, index: 0 },
 ];
 const HEATS = [3, 5];
 const SEEDS = [1, 2, 3];
@@ -326,7 +327,7 @@ console.log('route    speed  heat  first50   avg50   avg150  time50   scene  see
 console.log('-------  -----  ----  -------  ------  -------  ------  ------  -------  ----  ---  ------  --------  --------');
 
 const tRuns = performance.now();
-for (const route of ROUTES) {
+for (const route of ROUTES.filter((r) => ground.roads.byId.has(r.id))) {
   for (const heat of HEATS) {
     const runs = SEEDS.map((seed) => runCase({ ground, net, colliders, policeLots, skyline, route, heat, seed }));
     const hitFirst = runs.filter((r) => Number.isFinite(r.first50));

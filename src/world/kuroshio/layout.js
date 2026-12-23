@@ -34,6 +34,12 @@ export const LANDMARKS = D.LANDMARKS;
 export const STATIONS = D.STATIONS;
 export const LOTS = D.LOTS;
 export const ZONES = D.ZONES;
+/** The words on the expressway's gantries; an exit is named after its interchange. */
+export const EXPRESSWAY_SIGNS = {
+  line: D.EXPRESSWAY.jp,
+  ways: { 'c1-f': { jp: '黒潮岬 方面', en: 'FOR KUROSHIO CAPE' }, 'c1-r': { jp: '湊市 方面', en: 'FOR MINATO CITY' } },
+  areas: Object.fromEntries(D.INTERCHANGES.map((ic) => [ic.id, { jp: ic.jp, en: ic.name }])),
+};
 
 /**
  * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef

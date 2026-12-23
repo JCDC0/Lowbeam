@@ -199,7 +199,7 @@ export const CARS = [
     name: 'TSURUGI GT-X',
     maker: 'Tsurugi Heavy Industries',
     klass: 'GT',
-    blurb: 'Twin-turbo straight-six and seven gears. Calm at the toll gate, ruthless on the long straights of Route 1.',
+    blurb: 'Twin-turbo straight-six and seven gears. Calm at the toll gate, ruthless on the long straights of the expressway.',
     layout: 'Front engine, rear-wheel drive',
     engineLabel: '3.0 L twin-turbo straight-six',
     bars: { topSpeed: 10, handling: 7, accel: 8 },

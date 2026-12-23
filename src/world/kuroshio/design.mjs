@@ -664,4 +664,4 @@ export const VISTAS = [
 ];
 
 /** The time attack runs the pass from the last house of SAKAMACHI to the KAZE junction. */
-export const RALLY = { id: 'kuro', name: 'KUROSHIO PASS TIME ATTACK', road: 'kuro', start: [-2612.2, 1198.3], finish: [1636.7, -2714.4], checkpoints: 6 };
+export const RALLY = { id: 'kuroshio', name: 'KUROSHIO PASS TIME ATTACK', road: 'kuro', start: [-2612.2, 1198.3], finish: [1636.7, -2714.4], checkpoints: 6 };

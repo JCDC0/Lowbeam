@@ -22,7 +22,7 @@ export const RECOVER = 0.02;
 /** A gap this big decides the race on the spot. */
 export const WIN_GAP = 500;
 /** Roads a duel may be started on. */
-export const DUEL_ROADS = ['c1-f', 'c2-f'];
+export const DUEL_ROADS = ['c1-f', 'c1-r', 'c2-f'];
 /** How far ahead a rival may be and still be challenged. */
 export const CHALLENGE_RANGE = 60;
 
@@ -35,8 +35,8 @@ export function duelPrize(speedFactor) {
 }
 
 /**
- * Whether a rival can be challenged: ahead, within `CHALLENGE_RANGE`, on one of the two
- * expressways. A rival behind cannot be, because a duel starts from behind its dust.
+ * Whether a rival can be challenged: ahead, within `CHALLENGE_RANGE`, on an
+ * expressway. A rival behind cannot be, because a duel starts from behind its dust.
  * @param {{ distance: number, ahead: boolean, road: string } | null | undefined} target
  */
 export function canChallenge(target) {

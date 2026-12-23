@@ -8,6 +8,7 @@ const { inland } = await import('../src/world/island.js');
 const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
 const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
+const { TrafficSim } = await import('../src/traffic/sim.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { placeHighway } = await import('../src/world/highway.js');
 const { EnvMap } = await import('../src/audio/env.js');
@@ -380,4 +381,75 @@ test('the harbors: cables clear of the deck, the cranes on the apron, nothing gr
     for (let z = apron.z0; z <= apron.z1; z += 10) assert.ok(g.at(x, z).h < apron.top, 'the ground stays under the apron');
   }
   assert.ok(!w.trees.some((t) => harbors.covers(t.x, t.z)), 'no tree stands on the apron or the quay');
+});
+
+test('the gantries name the exits of this map, with the distance to them', () => {
+  const { gantries } = placeHighway(g, [], [], []);
+  assert.ok(gantries.length >= 20, `${gantries.length} gantries`);
+  for (const gt of gantries) {
+    assert.ok(gt.exit.sub, `${gt.ramp} has no place on its sign`);
+    if (gt.exit.distance !== null) assert.ok(gt.exit.distance >= 300 && gt.exit.distance <= 700, `${gt.ramp}: ${gt.exit.distance} m`);
+  }
+});
+
+test('racers slow down for the end of the expressway', () => {
+  for (const id of ['c1-f', 'c1-r']) {
+    const lane = net.lane(id, 1, 1);
+    const sim = new TrafficSim(net, { seed: 2, target: 0, rivals: 5 });
+    const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+    net.sample(lane, lane.length - 250, q);
+    const player = { x: q.x, z: q.z, speed: 0, yaw: 0 };
+    sim.populate(player);
+    let arrived = 0;
+    for (let t = 0; t < 60; t += 1 / 30) {
+      sim.update(1 / 30, player);
+      for (const a of sim.agents) {
+        if (a.mode !== 'drive' || a.lane.road.id !== id || a.lane.length - a.s > 3) continue;
+        arrived++;
+        assert.ok(a.speed < 14, `${a.kind.id} reaches the end of ${id} at ${Math.round(a.speed * 3.6)} km/h`);
+      }
+    }
+    assert.ok(arrived > 0, `no racer reached the end of ${id}`);
+  }
+});
+
+test('a car at a give-way waits for traffic from either side and goes when there is none', () => {
+  const side = net.lane('c1-r', 1, 0);
+  const stop = side.stops.find((st) => st.yield);
+  const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  /** Runs the junction with a car coming along `through`, or none; returns when each car was at the junction. */
+  const run = (through) => {
+    const sim = new TrafficSim(net, { seed: 1, target: 0, rivals: 0 });
+    net.sample(side, side.length, q);
+    const player = { x: q.x, z: q.z + 60, speed: 0, yaw: 0 };
+    sim.target = 1;
+    while (sim.countCivilians() < 1) sim.populate(player);
+    const put = (a, lane, s, speed) => {
+      net.sample(lane, s, q);
+      Object.assign(a, { lane, s, speed, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: 0, vz: 0, mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, plan: null });
+      sim.choose(a);
+      a.plan = null;
+      return a;
+    };
+    const a = put(sim.agents[0], side, stop.s - 25, 8);
+    sim.agents = [a];
+    const at = through ? net.laneS(through, stop.yield.at) : 0;
+    const b = through ? put({ ...a, id: a.id + 1 }, through, at - 60, 15) : null;
+    if (b) sim.agents.push(b);
+    sim.target = 0;
+    let left = Infinity;
+    let passed = b ? Infinity : 0;
+    for (let t = 0; t < 20; t += 1 / 30) {
+      sim.update(1 / 30, player);
+      if (left === Infinity && a.lane !== side) left = t;
+      if (b && passed === Infinity && (b.lane !== through || b.s > at)) passed = t;
+    }
+    return { left, passed };
+  };
+  for (const dir of [1, -1]) {
+    const { left, passed } = run(net.lane('minato', dir, 0));
+    assert.ok(passed < 20 && left > passed, `direction ${dir}: turned in at ${left.toFixed(1)} s, the other passed at ${passed.toFixed(1)} s`);
+    assert.ok(left < 20, `direction ${dir}: never went`);
+  }
+  assert.ok(run(null).left < 8, 'nothing coming, no waiting');
 });

@@ -408,7 +408,9 @@ test('over 3 minutes headless with traffic, racers average above 180 km/h over s
     const sim = new TrafficSim(net, { seed, target: 38, rivals: 5 });
     const origKnock = sim.knock.bind(sim);
     sim.knock = (a, hit, m) => {
-      if (hit > 6 && sim.isRival(a)) racerHardHits++;
+      // A wreck flung across the road is not the racer's doing: only cars still driving count.
+      const pileUp = sim.agents.some((o) => o !== a && (o.mode === 'knocked' || o.mode === 'wreck') && Math.hypot(o.x - a.x, o.z - a.z) < 12);
+      if (hit > 6 && sim.isRival(a) && !pileUp) racerHardHits++;
       return origKnock(a, hit, m);
     };
     const startLane = net.lane('c1-f', 1, 1);

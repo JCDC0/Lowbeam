@@ -91,6 +91,9 @@ function fmtTime(t) {
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(3)}`;
 }
 
+/** Where the best run and its ghost are saved: by stage, since another map is another road. */
+const RALLY_BEST = `rallyBest-${RALLY.id}`;
+const RALLY_GHOST = `rallyGhost-${RALLY.id}`;
 /** Key shown in prompts for the interact action. */
 const INTERACT_KEY = 'F';
 /** Seconds the interact key is held at a pump to repair the engine. */
@@ -1047,8 +1050,8 @@ export class Drive {
     const road = this.rallyRoad();
     if (!road) return;
     const carId = this.car.spec.id;
-    const best = store.get('rallyBest', {})[carId];
-    const ghost = store.get('rallyGhost', {})[carId];
+    const best = store.get(RALLY_BEST, {})[carId];
+    const ghost = store.get(RALLY_GHOST, {})[carId];
     this.rally = new Rally(carId, RALLY, /** @type {any} */ (road), { best: best ? best.time : null, bestSplits: best ? best.splits : null });
     this.rallyBestGhost = ghost || null;
     this.rallyEndTimer = 0;
@@ -1076,12 +1079,12 @@ export class Drive {
     }
     const carId = this.car.spec.id;
     if (out.record) {
-      const best = store.get('rallyBest', {});
+      const best = store.get(RALLY_BEST, {});
       best[carId] = { time: out.time, splits: out.splits.map((sp) => sp.at) };
-      store.set('rallyBest', best);
-      const ghosts = store.get('rallyGhost', {});
+      store.set(RALLY_BEST, best);
+      const ghosts = store.get(RALLY_GHOST, {});
       ghosts[carId] = rally.ghost;
-      store.set('rallyGhost', ghosts);
+      store.set(RALLY_GHOST, ghosts);
       this.rallyEnd = `NEW BEST  ${fmtTime(out.time)}  +¥${out.prize.toLocaleString('en-US')}`;
     } else {
       this.rallyEnd = `${fmtTime(out.time)}  ${out.medals[0] ? out.medals[0].toUpperCase() : ''}  +¥${out.prize.toLocaleString('en-US')}`;
@@ -1113,7 +1116,7 @@ export class Drive {
       else if (e.type === 'go') audio.beep('go');
       else if (e.type === 'end' || e.type === 'abort') this.endRally();
     }
-    if (onRoad) this.rally.lastS = p.s;
+    if (onRoad) rally.lastS = p.s;
   }
 
   /**

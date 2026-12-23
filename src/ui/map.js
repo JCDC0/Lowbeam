@@ -1,5 +1,5 @@
 /**
- * Full-screen tactical map overlay for the island of Kurogane.
+ * Full-screen tactical map overlay.
  * Pauses simulation, displays road network with hierarchy, gas stations, rally start,
  * zone names, player tracking arrow with heading and telemetry, scale bar, and north compass.
  * Supports pan (drag / WASD / arrows), zoom (wheel / +/-), and recenter (Home).
@@ -711,7 +711,7 @@ export class MapScreen {
     g.fillStyle = AMBER;
     g.font = `bold 13px ${FONT}`;
     g.textAlign = 'left';
-    g.fillText('// KUROGANE TACTICAL MAP // SATELLITE TELEMETRY', 24, 28);
+    g.fillText('// KUROSHIO TACTICAL MAP // SATELLITE TELEMETRY', 24, 28);
 
     const legX = 24;
     const legY = 56;

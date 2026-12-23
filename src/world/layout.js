@@ -618,6 +618,24 @@ for (const t of TOLLS) {
  * `Drive.areaName`), for a subtitle under the area name. A name missing here simply has none.
  * @type {Record<string, string>}
  */
+/**
+ * The words on the expressway's gantries: its name, which way each carriageway goes, and where an exit
+ * leads, by the road its ramp joins or by its interchange. An exit not listed shows its road only.
+ * @type {{ line: string, ways: Record<string, { jp: string, en: string }>, areas: Record<string, { jp: string, en: string }> }}
+ */
+export const EXPRESSWAY_SIGNS = {
+  line: '黒鉄高速',
+  ways: { 'c1-f': { jp: '外回り', en: 'OUTER LOOP' }, 'c1-r': { jp: '内回り', en: 'INNER LOOP' } },
+  areas: {
+    r18: { jp: '北町', en: 'KITAMACHI' },
+    harbor: { jp: '黒鉄港', en: 'KUROGANE HARBOR' },
+    west: { jp: '西町', en: 'NISHIMACHI' },
+    east: { jp: '東工業地帯', en: 'HIGASHI KOGYO' },
+    c2: { jp: '湾岸', en: 'BAYSHORE' },
+    c3: { jp: '都心', en: 'DOWNTOWN' },
+  },
+};
+
 export const AREA_JP = {
   'KUROGANE CITY': '黒鉄市',
   'KUROGANE HARBOR': '黒鉄港',

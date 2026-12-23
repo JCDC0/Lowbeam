@@ -12,8 +12,11 @@ seat per agent and no fixed version range (`tasks/README.md`). The history, vers
 ## What this is
 
 A PS1-style night driving game in the browser, in the line of Night-Runners Prologue, Tokyo Xtreme
-Racer and Need for Speed: Most Wanted (2005). The current level is Kurogane, a 6 km island: a city on
-a bay, Route 1 (an expressway loop with toll plazas and two viaducts) round it, the Bayshore Line, a
+Racer and Need for Speed: Most Wanted (2005). The level is Kuroshio Coast (since 0.15.0), an 8 km
+coast: the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
+toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields with four hamlets, a fishing town, a dam, a
+mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
+island, a city on a bay, Route 1 (an expressway loop with toll plazas and two viaducts) round it, the Bayshore Line, a
 mountain pass, a forest and a lake, four gas stations, twenty landmark lots (the police HQ and nine
 stations, five garages, five hideouts). Five cars: Hayate RS-4 (rally tuner), Rampart 440 (muscle), Vespera GT (exotic),
 Tsurugi GT-X (modern GT), Hikari 300ZR (1984 turbo coupe). Traffic, street racers with duels, a rally
@@ -43,6 +46,16 @@ No build step and no bundler: the browser loads `src/` through the import map in
 Three.js r185 is vendored in `vendor/`. `tools/devserver.mjs` serves with no-store caching, answers
 range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, git-ignored) and
 `POST /__file` (`{ name, ext, data }`, base64; wav, json, txt, png).
+
+## Two maps
+
+A map is three files: `layout.js`, `coast.js` and `terrain-shape.js`. The code imports the ones in `src/world/`, which are
+Kurogane; the import map in `index.html` puts `src/world/kuroshio/` in their place for the game, and
+`tools/kuroshio-hook.mjs` does it in Node (`node --import ./tools/kuroshio-hook.mjs <tool or test>`, or `--map=kuroshio`
+where a tool takes it). So most tests run on Kurogane, and `tests/kuroshio.test.mjs` and `tests/fields.test.mjs` on the map
+the player drives: a rule about roads or traffic needs a test there too. Anything that names a road belongs in the layout
+files, not in shared code. The descriptions of the world under Current state are Kurogane's unless they say otherwise;
+Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
 
 ## Conventions
 
@@ -143,7 +156,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/layout.js` | Authored data: roads, viaducts, the city frame, ramps, stations, tolls, lots (`LOTS`, `LOT_ROADS`, `LOT_MARGIN`), the nine `DISTRICTS`, zones, rally, `AREA_JP` |
 | `src/world/roads.js`, `spline.js`, `ground.js` | Road profiles (smoothing, grade clamp, lifts, junction blending), the arc-length path, `Ground.at(x, z, y)` |
 | `src/world/heightfield.js`, `terrain-shape.js`, `island.js`, `coast.js` | Terrain heightfield, natural shape, signed inland distance and land polygons (`COAST`, `ISLANDS`) |
-| `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 8 km map data and modules (loaded through `tools/kuroshio.html` or `tools/kuroshio-hook.mjs`) |
+| `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 8 km map data and modules (loaded through the import map in `index.html`, or by `tools/kuroshio-hook.mjs`) |
 | `src/world/landmarks.js`, `build-landmarks.js`, `kuroshio/landmarks.js` | Landmark models that stand on no lot (Kuroshio's lighthouse, bridge towers, torii, cranes, boats): placing, drawing, the lighthouse beam; the old island's list is empty |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
@@ -194,12 +207,12 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kuroshio.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.14.4)
+## Current state (0.15.0)
 
-679 tests pass; the type check is clean. By area:
+682 tests pass; the type check is clean. By area:
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have

@@ -12,6 +12,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { FONT } from '../render/fonts.js';
 import { GANTRY } from './gantries.js';
+import { EXPRESSWAY_SIGNS } from './layout.js';
 
 const SIGN_W = 512;
 const SIGN_H = 256;
@@ -177,7 +178,7 @@ function drawLoopSign(g, [x, y], loop) {
   g.fillText('1', cx, cy + 8);
   g.fillStyle = WHITE;
   g.textAlign = 'left';
-  fitText(g, '黒鉄高速', `bold 30px ${FONT.jp}`, x + 210, y + 62, SIGN_W - 240);
+  fitText(g, EXPRESSWAY_SIGNS.line, `bold 30px ${FONT.jp}`, x + 210, y + 62, SIGN_W - 240);
   fitText(g, loop.jp, `bold 62px ${FONT.jp}`, x + 210, y + 128, SIGN_W - 240);
   fitText(g, loop.en, `22px ${FONT.display}`, x + 212, y + 186, SIGN_W - 240);
 }
