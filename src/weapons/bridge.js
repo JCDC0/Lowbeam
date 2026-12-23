@@ -6,8 +6,9 @@
 import { clamp } from '../core/mathx.js';
 import { isUnit } from '../police/units.js';
 import { SWARM_SLOTS } from '../traffic/sim.js';
+import { launch } from '../traffic/tumble.js';
 import { EARN } from '../vehicles/nitrous-earn.js';
-import { MAX_BARS, WEAPONS } from './arsenal.js';
+import { MAX_BARS, POLICE_WEAPONS, RACER_WEAPONS, racerWeaponOf } from './arsenal.js';
 
 /** Range within which agents are passed to Arsenal each frame, meters. */
 export const ARSENAL_RANGE = 130;
@@ -22,74 +23,6 @@ const SAME_LEVEL_Y = 2.5;
 /** Default dimensions when a test passes minimal car or agent objects. */
 const DEFAULT_WIDTH = 1.8;
 const DEFAULT_LENGTH = 4.5;
-
-/** @typedef {import('./arsenal.js').WeaponId} WeaponId */
-/** @typedef {[WeaponId, WeaponId]} WeaponPair */
-
-/** The three weapon slot pairs exposed in the pause menu. @type {readonly WeaponPair[]} */
-export const WEAPON_PAIRS = Object.freeze([
-  /** @type {WeaponPair} */ (['emp', 'shockwave']),
-  /** @type {WeaponPair} */ (['emp', 'mine']),
-  /** @type {WeaponPair} */ (['shockwave', 'mine']),
-]);
-
-/** Display names for each weapon id inside pair labels. @type {Record<WeaponId, string>} */
-const PAIR_NAMES = {
-  emp: 'EMP',
-  shockwave: 'SHOCKWAVE',
-  mine: 'MINE',
-};
-
-/**
- * Validates saved weapon slots from storage, falling back to `['emp', 'shockwave']`.
- * @param {any} raw
- * @returns {WeaponPair}
- */
-export function savedSlots(raw) {
-  if (
-    Array.isArray(raw) &&
-    raw.length === 2 &&
-    raw[0] !== raw[1] &&
-    Object.prototype.hasOwnProperty.call(WEAPONS, raw[0]) &&
-    Object.prototype.hasOwnProperty.call(WEAPONS, raw[1])
-  ) {
-    return [raw[0], raw[1]];
-  }
-  return ['emp', 'shockwave'];
-}
-
-/**
- * Returns the index in `WEAPON_PAIRS` matching `slots` in either order, or 0 if not listed.
- * @param {readonly [WeaponId, WeaponId]} slots
- * @returns {number}
- */
-export function pairIndex(slots) {
-  const [a, b] = savedSlots(slots);
-  const idx = WEAPON_PAIRS.findIndex((p) => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
-  return idx >= 0 ? idx : 0;
-}
-
-/**
- * Returns the formatted label for a weapon pair (for example `EMP + SHOCKWAVE`).
- * @param {readonly [WeaponId, WeaponId]} slots
- * @returns {string}
- */
-export function pairLabel(slots) {
-  const pair = WEAPON_PAIRS[pairIndex(slots)];
-  return `${PAIR_NAMES[pair[0]]} + ${PAIR_NAMES[pair[1]]}`;
-}
-
-/**
- * Steps to the next (or previous) pair in `WEAPON_PAIRS`.
- * @param {readonly [WeaponId, WeaponId]} slots
- * @param {number} [dir]
- * @returns {WeaponPair}
- */
-export function nextWeaponPair(slots, dir = 1) {
-  const n = WEAPON_PAIRS.length;
-  const idx = (pairIndex(slots) + (dir < 0 ? -1 : 1) + n) % n;
-  return [WEAPON_PAIRS[idx][0], WEAPON_PAIRS[idx][1]];
-}
 
 /**
  * Returns the Arsenal swarm slot role for a traffic agent.
@@ -111,17 +44,28 @@ function activeAgent(a) {
 }
 
 /**
+ * True when an agent is a street racer.
+ * @param {any} a
+ */
+function isRacerAgent(a) {
+  return !!a?.kind?.id && a.kind.id.startsWith('rv-');
+}
+
+/**
  * Builds the `ArsenalScene` for the current frame from game state.
  * @param {{
  *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number },
  *   agents?: any[],
  *   helis?: any[],
- *   fire?: [boolean, boolean] | readonly boolean[],
+ *   fire?: [boolean, boolean, boolean] | readonly boolean[],
  *   heat?: number,
  *   chase?: string | boolean | null,
  *   chaseTime?: number,
  *   rally?: boolean,
+ *   duel?: number | string | null,
+ *   duelTime?: number,
  *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
+ *   clearPair?: ((aId: number | string, bId: number | string) => boolean) | null,
  * }} state
  * @returns {import('./arsenal.js').ArsenalScene}
  */
@@ -134,12 +78,17 @@ export function buildScene(state) {
   const clearFn = state.clear || null;
   /** @type {import('./arsenal.js').CarEntry[]} */
   const cars = [];
+  /** @type {Map<number | string, { x: number, y: number, z: number }>} */
+  const pts = new Map();
   for (const a of state.agents || []) {
     if (!activeAgent(a)) continue;
     if (Math.hypot(a.x - px, a.z - pz) > ARSENAL_RANGE) continue;
     const ay = a.y ?? 0;
-    const clear = clearFn ? !!clearFn({ x: a.x, y: ay, z: a.z }, pPoint) : true;
+    const pt = { x: a.x, y: ay, z: a.z };
+    pts.set(a.id, pt);
+    const clear = clearFn ? !!clearFn(pt, pPoint) : true;
     const kindId = a.kind?.id ?? '';
+    const quarry = a.quarry != null ? (typeof a.quarry === 'object' ? a.quarry.id : a.quarry) : null;
     cars.push({
       id: a.id,
       x: a.x,
@@ -153,6 +102,9 @@ export function buildScene(state) {
       kind: kindId,
       slot: slotRoleOf(a),
       clear,
+      hostile: Math.max(0, a.hostile ?? 0),
+      quarry,
+      chasedBy: a.chasedBy ?? null,
     });
   }
 
@@ -172,6 +124,16 @@ export function buildScene(state) {
     });
   }
 
+  const clearPair = state.clearPair
+    ? state.clearPair
+    : clearFn
+      ? (aId, bId) => {
+          const pa = pts.get(aId);
+          const pb = pts.get(bId);
+          return pa && pb ? !!clearFn(pa, pb) : true;
+        }
+      : null;
+
   return {
     player: {
       x: px,
@@ -181,14 +143,63 @@ export function buildScene(state) {
       vz: p.vz ?? 0,
       speed: p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0),
     },
-    fire: [!!state.fire?.[0], !!state.fire?.[1]],
+    fire: [!!state.fire?.[0], !!state.fire?.[1], !!state.fire?.[2]],
     cars,
     helis,
     heat: state.heat ?? 0,
     chase: state.chase ?? null,
     chaseTime: state.chaseTime ?? 0,
     rally: !!state.rally,
+    duel: state.duel ?? null,
+    duelTime: state.duelTime ?? 0,
+    clearPair,
   };
+}
+
+/**
+ * Returns the overhead armed-car tag description for a hostile police unit or street racer,
+ * or null if the car is not armed and hostile to the player.
+ * @param {any} agent
+ * @param {number} heat
+ * @param {number | string | null} duelId
+ * @param {import('./arsenal.js').ChargeView | null | undefined} charge
+ * @returns {{ weapon: import('./arsenal.js').WeaponId, side: 'police' | 'racer', progress: number, timeLeft: number } | null}
+ */
+export function armedTagInfo(agent, heat, duelId, charge) {
+  if (!activeAgent(agent)) return null;
+  if (agent.kind && isUnit(agent.kind)) {
+    const chasing = !!agent.pursuit && agent.pursuit !== 'search';
+    if (!chasing) return null;
+    if (charge && charge.by === 'police') {
+      return { weapon: charge.kind, side: 'police', progress: charge.progress, timeLeft: charge.timeLeft };
+    }
+    const slot = slotRoleOf(agent);
+    if (agent.kind.id === POLICE_WEAPONS.emp.kind && heat >= POLICE_WEAPONS.emp.minHeat) {
+      return { weapon: 'emp', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (slot === POLICE_WEAPONS.mine.slot && heat >= POLICE_WEAPONS.mine.minHeat) {
+      return { weapon: 'mine', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (
+      agent.kind.id === POLICE_WEAPONS.shockwave.kind &&
+      heat >= POLICE_WEAPONS.shockwave.minHeat &&
+      (slot === POLICE_WEAPONS.shockwave.slots[0] || slot === POLICE_WEAPONS.shockwave.slots[1])
+    ) {
+      return { weapon: 'shockwave', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    return null;
+  }
+  if (isRacerAgent(agent)) {
+    const hostile = (duelId != null && agent.id === duelId) || (agent.hostile ?? 0) > 0;
+    if (!hostile) return null;
+    return {
+      weapon: racerWeaponOf(agent.id),
+      side: 'racer',
+      progress: charge && charge.by === 'racer' ? charge.progress : 0,
+      timeLeft: charge && charge.by === 'racer' ? charge.timeLeft : 0,
+    };
+  }
+  return null;
 }
 
 /**
@@ -445,6 +456,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
     }
     const a = byId.get(e.id);
     if (!a || a.mode === 'wreck' || a.destroyed) continue;
+    const fromPlayer = e.by === undefined || e.by === 'player';
     if (e.type === 'stall') {
       if (a.vx === 0 && a.vz === 0 && a.speed > 0) {
         a.vx = Math.sin(a.yaw) * a.speed;
@@ -452,22 +464,31 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       }
       a.stallTime = Math.max(a.stallTime ?? 0, e.time);
       a.brake = 0;
+      if (fromPlayer && isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
     } else if (e.type === 'push') {
       a.vx += e.dvx;
       a.vz += e.dvz;
       a.yawRate += e.spin;
       a.speed = Math.max(0, a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw));
       knockAgent(a);
-      if (e.damage > 0) damageUnit(sim, a, e.damage);
+      // The wave gets under a car: it lifts it as a hit of twice the push would.
+      if (a.kind) launch(a, Math.hypot(e.dvx, e.dvz) * 2, a.kind.mass, e.dvx * Math.cos(a.yaw) - e.dvz * Math.sin(a.yaw), 0);
+      if (fromPlayer) {
+        if (isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+        if (e.damage > 0) damageUnit(sim, a, e.damage);
+      }
     } else if (e.type === 'slow') {
       a.vx *= e.keep;
       a.vz *= e.keep;
       a.speed *= e.keep;
       a.yawRate += e.spin;
       knockAgent(a);
-      if (e.damage > 0) damageUnit(sim, a, e.damage);
+      if (fromPlayer) {
+        if (isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+        if (e.damage > 0) damageUnit(sim, a, e.damage);
+      }
     } else if (e.type === 'damage') {
-      damageUnit(sim, a, e.damage);
+      if (fromPlayer && e.damage > 0) damageUnit(sim, a, e.damage);
     }
   }
 

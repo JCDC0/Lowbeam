@@ -17,8 +17,9 @@ export const KEYS = {
   shiftUp: ['ShiftLeft', 'KeyE'],
   shiftDown: ['ControlLeft', 'KeyQ'],
   nitrous: ['KeyN', 'ShiftRight'],
-  weapon1: ['KeyZ', ''],
-  weapon2: ['KeyX', ''],
+  weapon1: ['Digit1', 'KeyZ'],
+  weapon2: ['Digit2', 'KeyX'],
+  weapon3: ['Digit3', 'KeyV'],
   camera: ['KeyC', ''],
   reset: ['KeyR', ''],
   interact: ['KeyF', ''],
@@ -43,6 +44,7 @@ export const CONTROL_ACTIONS = /** @type {const} */ ([
   'nitrous',
   'weapon1',
   'weapon2',
+  'weapon3',
   'camera',
   'reset',
   'interact',
@@ -63,6 +65,7 @@ export const ACTION_LABELS = {
   nitrous: 'NITROUS',
   weapon1: 'WEAPON 1',
   weapon2: 'WEAPON 2',
+  weapon3: 'WEAPON 3',
   camera: 'CYCLE CAMERA',
   reset: 'RESET / TOW',
   interact: 'REFUEL & REPAIR',
@@ -75,14 +78,15 @@ export const ACTION_LABELS = {
 export const PAD_LABELS = {
   throttle: 'RIGHT TRIGGER [RT]',
   brake: 'LEFT TRIGGER [LT]',
-  left: 'LEFT STICK / D-PAD LEFT',
-  right: 'LEFT STICK / D-PAD RIGHT',
+  left: 'LEFT STICK',
+  right: 'LEFT STICK',
   handbrake: 'A / X BUTTON',
   shiftUp: 'RIGHT BUMPER [RB]',
   shiftDown: 'LEFT BUMPER [LB]',
   nitrous: 'L3 (LEFT STICK CLICK)',
   weapon1: 'D-PAD UP',
   weapon2: 'D-PAD DOWN',
+  weapon3: 'D-PAD RIGHT',
   camera: 'Y BUTTON',
   reset: 'BACK BUTTON',
   interact: 'HOLD B BUTTON',
@@ -113,6 +117,7 @@ export const PAD = {
   nitrous: [10],
   weapon1: [12],
   weapon2: [13],
+  weapon3: [15],
 };
 
 /**
@@ -246,6 +251,12 @@ export class Input {
   setBindings(map) {
     this.bindings = { ...map };
     store.set('keys', this.bindings);
+  }
+
+  /** Shakes the gamepad, where there is one that can. @param {number} k 0 to 1 */
+  rumble(k) {
+    const motor = /** @type {any} */ (this.pad)?.vibrationActuator;
+    if (k > 0 && motor?.playEffect) motor.playEffect('dual-rumble', { duration: 120 + 260 * k, strongMagnitude: k, weakMagnitude: Math.min(1, 0.3 + k) }).catch(() => {});
   }
 
   poll() {

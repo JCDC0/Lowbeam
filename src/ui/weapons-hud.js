@@ -1,6 +1,7 @@
 /**
- * Weapons HUD: two slanted weapon tiles, three shared charge bars, earn reason word,
- * screen-space lock reticle, police threat edge brackets and stalled overlay.
+ * Weapons HUD: bottom-center three-slot weapon bar (EMP, shockwave, stun mine),
+ * three shared charge bars, earn reason word, screen-space lock reticle,
+ * armed-car overhead tags, threat edge brackets and stalled overlay.
  * Created once and updated in place; writes DOM nodes only when values change.
  */
 
@@ -14,20 +15,34 @@ import {
   stallOpacity,
   threatBlinkHz,
   threatInsetPx,
+  threatLabel,
   tileCooldownFrac,
 } from '../weapons/look.js';
 
 /**
+ * @typedef {{
+ *   x: number,
+ *   y: number,
+ *   weapon: import('../weapons/arsenal.js').WeaponId,
+ *   side: 'police' | 'racer',
+ *   progress: number,
+ *   timeLeft: number,
+ *   alpha: number,
+ * }} ArmedTagView
+ */
+
+/**
  * @typedef {import('../weapons/arsenal.js').ArsenalView & {
- *   keys?: [string, string],
+ *   keys?: [string, string, string],
  *   cockpit?: boolean,
  *   screen?: string,
  *   visible?: boolean,
  *   fx?: boolean,
  *   reasons?: readonly (string | { kind?: string, amount?: number })[],
  *   reason?: string | null,
- *   fired?: [boolean, boolean],
+ *   fired?: [boolean, boolean, boolean],
  *   reticle?: { x: number | null, y: number | null, progress?: number, kind?: string, locked?: boolean } | null,
+ *   tags?: readonly ArmedTagView[],
  * }} WeaponsHudView
  */
 
@@ -43,7 +58,11 @@ const WEAPON_ICONS = {
   mine: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4.5 22.5h21l-2.3-5.2H6.8z"/><path d="M12 17.3v-2h6v2"/><path d="M15 11.8V6.2"/><path d="M9.6 13.2L6.4 9.2"/><path d="M20.4 13.2l3.2-4"/></svg>',
 };
 
-const DEFAULT_KEYS = /** @type {[string, string]} */ (['Q', 'E']);
+const DEFAULT_KEYS = /** @type {[string, string, string]} */ (['1', '2', '3']);
+const LOCK_RING_CIRC = 2 * Math.PI * 21;
+const TAG_RING_CIRC = 2 * Math.PI * 12;
+const SLOT_COUNT = 3;
+const TAG_POOL = HUD.tagMaxCount;
 
 /**
  * Mounts the weapons HUD overlay into `parent`.
@@ -56,6 +75,16 @@ export class WeaponsHud {
     this.el.style.display = 'none';
     this.el.innerHTML = `
       <div class="wh-layer">
+        <div class="wh-tags">
+          ${Array.from({ length: TAG_POOL }, (_, i) => `
+            <div class="wh-tag" data-tag="${i}">
+              <svg class="wh-tag-ring" viewBox="0 0 28 28" aria-hidden="true">
+                <circle class="bg" cx="14" cy="14" r="12" />
+                <circle class="fg" cx="14" cy="14" r="12" stroke-dasharray="${TAG_RING_CIRC.toFixed(3)}" stroke-dashoffset="${TAG_RING_CIRC.toFixed(3)}" />
+              </svg>
+              <div class="wh-tag-icon"></div>
+            </div>`).join('')}
+        </div>
         <div class="wh-threat">
           <div class="wh-tb wh-tb-l"></div>
           <div class="wh-tb wh-tb-r"></div>
@@ -66,20 +95,30 @@ export class WeaponsHud {
           <span class="wh-reticle-tag">LOCKED</span>
         </div>
         <div class="wh-cluster">
-          <div class="wh-tiles">
-            ${[0, 1].map((i) => `
-              <div class="wh-tile" data-slot="${i}">
-                <div class="wh-veil"></div>
-                <div class="wh-flash"></div>
-                <span class="wh-key"></span>
-                <div class="wh-icon"></div>
-                <div class="wh-name"></div>
-                <div class="wh-lock-bar"><i></i></div>
-              </div>`).join('')}
-          </div>
           <div class="wh-reason"></div>
           <div class="wh-bars">
             ${[0, 1, 2].map(() => '<div class="wh-bar"><i></i></div>').join('')}
+          </div>
+          <div class="wh-tiles">
+            ${[0, 1, 2].map((i) => `
+              <div class="wh-tile" data-slot="${i}">
+                <svg class="wh-frame" viewBox="0 0 76 76" preserveAspectRatio="none" aria-hidden="true">
+                  <polygon class="wh-frame-bg" points="10,0.5 75.5,0.5 66,75.5 0.5,75.5" />
+                </svg>
+                <div class="wh-wipe"></div>
+                <div class="wh-flash"></div>
+                <span class="wh-key"></span>
+                <div class="wh-icon">
+                  <svg class="wh-lock-ring" viewBox="0 0 48 48" aria-hidden="true">
+                    <circle class="bg" cx="24" cy="24" r="21" />
+                    <circle class="fg" cx="24" cy="24" r="21" stroke-dasharray="${LOCK_RING_CIRC.toFixed(3)}" stroke-dashoffset="${LOCK_RING_CIRC.toFixed(3)}" />
+                  </svg>
+                  <div class="wh-glyph"></div>
+                </div>
+                <div class="wh-rest"></div>
+                <div class="wh-name"></div>
+                <div class="wh-cost"><i></i><i></i></div>
+              </div>`).join('')}
           </div>
         </div>
       </div>
@@ -98,15 +137,26 @@ export class WeaponsHud {
     this.reticleTagEl = q('.wh-reticle-tag');
     this.reasonEl = q('.wh-reason');
 
-    this.slotEls = [0, 1].map((i) => {
+    this.slotEls = [0, 1, 2].map((i) => {
       const root = q(`.wh-tile[data-slot="${i}"]`);
       return {
         root,
-        veil: /** @type {HTMLElement} */ (root.querySelector('.wh-veil')),
+        wipe: /** @type {HTMLElement} */ (root.querySelector('.wh-wipe')),
         key: /** @type {HTMLElement} */ (root.querySelector('.wh-key')),
-        icon: /** @type {HTMLElement} */ (root.querySelector('.wh-icon')),
+        glyph: /** @type {HTMLElement} */ (root.querySelector('.wh-glyph')),
+        lockRing: /** @type {SVGCircleElement} */ (root.querySelector('.wh-lock-ring .fg')),
+        restText: /** @type {HTMLElement} */ (root.querySelector('.wh-rest')),
         name: /** @type {HTMLElement} */ (root.querySelector('.wh-name')),
-        lockFill: /** @type {HTMLElement} */ (root.querySelector('.wh-lock-bar i')),
+        pips: Array.from(root.querySelectorAll('.wh-cost i')).map((n) => /** @type {HTMLElement} */ (n)),
+      };
+    });
+
+    this.tagEls = Array.from(this.el.querySelectorAll('.wh-tag')).map((node) => {
+      const root = /** @type {HTMLElement} */ (node);
+      return {
+        root,
+        ring: /** @type {SVGCircleElement} */ (root.querySelector('.wh-tag-ring .fg')),
+        icon: /** @type {HTMLElement} */ (root.querySelector('.wh-tag-icon')),
       };
     });
 
@@ -116,6 +166,7 @@ export class WeaponsHud {
     }));
 
     this._slots = [
+      { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
       { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
       { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
     ];
@@ -153,7 +204,6 @@ export class WeaponsHud {
     const hidden =
       !view ||
       view.visible === false ||
-      view.cockpit === true ||
       (view.screen !== undefined && view.screen !== 'drive');
 
     this._set('display', hidden ? 'none' : 'block', () => {
@@ -197,12 +247,23 @@ export class WeaponsHud {
     const keys = view.keys || DEFAULT_KEYS;
     let empFired = false;
 
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < SLOT_COUNT; i++) {
       const sv = view.slots[i];
       const st = this._slots[i];
       const els = this.slotEls[i];
+      if (!sv) {
+        this._set(`s${i}vis`, false, () => {
+          els.root.style.display = 'none';
+        });
+        continue;
+      }
+      this._set(`s${i}vis`, true, () => {
+        els.root.style.display = '';
+      });
+
       const weapon = WEAPONS[sv.id];
       const cost = weapon ? weapon.cost : 1;
+      const pipCount = Math.round(cost * 2);
       const locking = sv.lock !== null && sv.lock !== undefined;
       const rest = Math.max(0, sv.rest || 0);
 
@@ -229,32 +290,43 @@ export class WeaponsHud {
       const resting = rest > 1e-6;
       const lowCharge = !locking && !resting && !sv.ready && bars + 1e-6 < cost;
       const state = locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
-      const blink = locking ? blinkOn(this._lockClock, HUD.lockBlinkHz) : true;
-      const veilPct = resting ? `${(tileCooldownFrac(rest, st.maxRest || rest) * 100).toFixed(1)}%` : '0%';
-      const lockPct = locking ? `${(Math.max(0, Math.min(1, sv.lock.progress)) * 100).toFixed(1)}%` : '0%';
+      const frac = resting ? tileCooldownFrac(rest, st.maxRest || rest) : 0;
+      const clearedDeg = ((1 - frac) * 360).toFixed(1);
+      const restLabel = resting && rest > 0.3 ? rest.toFixed(1) : '';
+      const lockFrac = locking ? Math.max(0, Math.min(1, sv.lock.progress)) : 0;
+      const lockOffset = (LOCK_RING_CIRC * (1 - lockFrac)).toFixed(2);
       const fired = st.flash > 0;
+      const keyText = keys[i] ?? DEFAULT_KEYS[i] ?? '';
 
       this._set(`s${i}id`, sv.id, () => {
-        els.icon.innerHTML = WEAPON_ICONS[sv.id] || '';
+        els.root.dataset.weapon = sv.id;
+        els.glyph.innerHTML = WEAPON_ICONS[sv.id] || '';
         els.name.textContent = WEAPON_LABELS[sv.id] || sv.id.toUpperCase();
+        for (let p = 0; p < els.pips.length; p++) {
+          els.pips[p].classList.toggle('on', p < pipCount);
+        }
       });
-      this._set(`s${i}key`, keys[i], () => {
-        els.key.textContent = keys[i];
+      this._set(`s${i}key`, keyText, () => {
+        els.key.textContent = keyText;
       });
       this._set(`s${i}state`, state, () => {
         els.root.dataset.state = state;
       });
-      this._set(`s${i}blink`, blink, () => {
-        els.root.classList.toggle('blink-off', !blink);
-      });
       this._set(`s${i}fired`, fired, () => {
         els.root.classList.toggle('fired', fired);
       });
-      this._set(`s${i}veil`, veilPct, () => {
-        els.veil.style.height = veilPct;
+      this._set(`s${i}wipe`, resting ? clearedDeg : 'off', () => {
+        if (resting) {
+          els.wipe.style.background = `conic-gradient(transparent 0deg, transparent ${clearedDeg}deg, rgba(4, 6, 12, 0.8) ${clearedDeg}deg, rgba(4, 6, 12, 0.8) 360deg)`;
+        } else {
+          els.wipe.style.background = 'none';
+        }
       });
-      this._set(`s${i}lock`, lockPct, () => {
-        els.lockFill.style.width = lockPct;
+      this._set(`s${i}rest`, restLabel, () => {
+        els.restText.textContent = restLabel;
+      });
+      this._set(`s${i}lock`, lockOffset, () => {
+        els.lockRing.style.strokeDashoffset = lockOffset;
       });
     }
 
@@ -305,16 +377,22 @@ export class WeaponsHud {
       this._paintReticle();
     }
 
+    this._paintTags(view.tags || null);
+
     const threat = view.threat;
     if (threat) {
       const hz = threatBlinkHz(threat.progress);
       this._threatPhase += stepDt * hz;
       const on = blinkOn(this._threatPhase, 1, 0.5);
       const inset = `${Math.round(16 + threatInsetPx(threat.progress))}px`;
-      const label = threat.kind === 'shockwave' ? 'SHOCKWAVE' : 'EMP LOCK';
+      const label = threatLabel(threat);
+      const isRacer = threat.by === 'racer';
       const alpha = on ? '1' : '0.12';
       this._set('threatShow', true, () => {
         this.threatEl.style.display = 'block';
+      });
+      this._set('threatRacer', isRacer, () => {
+        this.threatEl.classList.toggle('racer', isRacer);
       });
       this._set('threatText', label, () => {
         this.threatLabelEl.textContent = label;
@@ -349,6 +427,55 @@ export class WeaponsHud {
       });
       this._set('downShow', false, () => {
         this.downEl.style.display = 'none';
+      });
+    }
+  }
+
+  /** @param {readonly ArmedTagView[] | null} tags */
+  _paintTags(tags) {
+    const count = tags ? Math.min(TAG_POOL, tags.length) : 0;
+    for (let i = 0; i < TAG_POOL; i++) {
+      const te = this.tagEls[i];
+      if (i >= count || !tags) {
+        this._set(`t${i}show`, false, () => {
+          te.root.style.display = 'none';
+        });
+        continue;
+      }
+      const t = tags[i];
+      const charging = t.progress > 1e-4;
+      const blink = charging && t.timeLeft <= HUD.tagBlinkTail ? blinkOn(this._lockClock, HUD.tagBlinkHz) : true;
+      const offset = (TAG_RING_CIRC * (1 - Math.max(0, Math.min(1, t.progress)))).toFixed(2);
+      const lx = `${Math.round(t.x)}px`;
+      const ly = `${Math.round(t.y)}px`;
+      const op = Math.max(0, Math.min(1, t.alpha)).toFixed(2);
+
+      this._set(`t${i}show`, true, () => {
+        te.root.style.display = 'block';
+      });
+      this._set(`t${i}side`, t.side, () => {
+        te.root.dataset.side = t.side;
+      });
+      this._set(`t${i}w`, t.weapon, () => {
+        te.icon.innerHTML = WEAPON_ICONS[t.weapon] || '';
+      });
+      this._set(`t${i}x`, lx, () => {
+        te.root.style.left = lx;
+      });
+      this._set(`t${i}y`, ly, () => {
+        te.root.style.top = ly;
+      });
+      this._set(`t${i}op`, op, () => {
+        te.root.style.opacity = op;
+      });
+      this._set(`t${i}chg`, charging, () => {
+        te.root.classList.toggle('charging', charging);
+      });
+      this._set(`t${i}blink`, blink, () => {
+        te.root.classList.toggle('blink-off', !blink);
+      });
+      this._set(`t${i}ring`, offset, () => {
+        te.ring.style.strokeDashoffset = offset;
       });
     }
   }

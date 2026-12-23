@@ -15,6 +15,7 @@ import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
 import { ROLL_HIT, launch, stepHop } from './tumble.js';
+import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { VIEW_HALF, closingSpeed } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
@@ -44,7 +45,7 @@ import { TOLLS } from '../world/layout.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean,
- *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number
+ *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -3031,6 +3032,8 @@ export class TrafficSim {
    */
   knock(a, hit, other, opts = undefined) {
     this.shove(a, hit, other, opts);
+    // A racer rammed by the player fights back for a while (weapons/arsenal.js).
+    if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
     if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0);
   }
 

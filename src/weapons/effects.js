@@ -22,9 +22,9 @@ import {
 
 /**
  * @typedef {{ x: number, y?: number, z: number }} VecLike
- * @typedef {{ x: number, y?: number, z: number, armed: boolean, by: 'player' | 'police' }} MineInput
+ * @typedef {{ x: number, y?: number, z: number, armed: boolean, by: 'player' | 'police' | 'racer' }} MineInput
  * @typedef {{
- *   by?: 'player' | 'police',
+ *   by?: 'player' | 'police' | 'racer',
  *   to?: VecLike,
  *   target?: VecLike,
  *   follow?: VecLike,
@@ -34,7 +34,7 @@ import {
  * @typedef {{
  *   active: boolean,
  *   kind: 'shockwave' | 'charge' | 'dome',
- *   by: 'player' | 'police',
+ *   by: 'player' | 'police' | 'racer',
  *   x: number, y: number, z: number,
  *   age: number,
  *   follow: VecLike | null,
@@ -50,7 +50,7 @@ import {
  * @typedef {{
  *   active: boolean,
  *   mode: 'emp' | 'stall',
- *   by: 'player' | 'police',
+ *   by: 'player' | 'police' | 'racer',
  *   x: number, y: number, z: number,
  *   tx: number, ty: number, tz: number,
  *   cx: number, cy: number, cz: number,
@@ -128,15 +128,20 @@ const ARC_PTS_Y = new Float32Array(FX.arc.segments + 1);
 const ARC_PTS_Z = new Float32Array(FX.arc.segments + 1);
 
 const C_EMP = new THREE.Color(FX.emp.color);
+const C_EMP_RACER = new THREE.Color(FX.emp.racerColor);
 const C_CORE = new THREE.Color(FX.emp.coreColor);
 const C_SW_PLAYER = new THREE.Color(FX.shockwave.playerColor);
 const C_SW_POLICE = new THREE.Color(FX.shockwave.policeColor);
+const C_SW_RACER = new THREE.Color(FX.shockwave.racerColor);
 const C_CHARGE = new THREE.Color(FX.charge.color);
+const C_CHARGE_RACER = new THREE.Color(FX.charge.racerColor);
 const C_MINE_PLAYER = new THREE.Color(FX.mine.playerColor);
 const C_MINE_POLICE = new THREE.Color(FX.mine.policeColor);
+const C_MINE_RACER = new THREE.Color(FX.mine.racerColor);
 const C_LAMP_OFF = new THREE.Color(FX.mine.lampOffColor);
 const C_FLARE_PLAYER = new THREE.Color(C_MINE_PLAYER.r * 1.8, C_MINE_PLAYER.g * 1.8, C_MINE_PLAYER.b * 1.8);
 const C_FLARE_POLICE = new THREE.Color(C_MINE_POLICE.r * 1.8, C_MINE_POLICE.g * 1.8, C_MINE_POLICE.b * 1.8);
+const C_FLARE_RACER = new THREE.Color(C_MINE_RACER.r * 1.8, C_MINE_RACER.g * 1.8, C_MINE_RACER.b * 1.8);
 
 const _mat4 = new THREE.Matrix4();
 const _sparkGravity = 12;
@@ -366,12 +371,12 @@ export class WeaponEffects {
    * @returns {number}
    */
   fx(kind, x, y, z, opts = {}) {
-    const by = opts.by === 'police' ? 'police' : 'player';
+    const by = opts.by === 'police' ? 'police' : opts.by === 'racer' ? 'racer' : 'player';
     if (kind === 'emp') {
       const slot = this._takeArc();
       const to = opts.to;
       const target = opts.target || to;
-      const stallDefault = by === 'police' ? FX.emp.policeStallTime : FX.emp.playerStallTime;
+      const stallDefault = by === 'police' ? FX.emp.policeStallTime : by === 'racer' ? FX.emp.racerStallTime : FX.emp.playerStallTime;
       slot.active = true;
       slot.mode = 'emp';
       slot.by = by;
@@ -402,7 +407,7 @@ export class WeaponEffects {
       slot.z = z;
       slot.age = 0;
       slot.follow = opts.follow || null;
-      const col = by === 'police' ? C_SW_POLICE : C_SW_PLAYER;
+      const col = by === 'police' ? C_SW_POLICE : by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
       this._spawnSparks(
         FX.shockwave.sparks,
         x,
@@ -424,7 +429,7 @@ export class WeaponEffects {
       const slot = this._takeRing();
       slot.active = true;
       slot.kind = 'charge';
-      slot.by = 'police';
+      slot.by = by === 'racer' ? 'racer' : 'police';
       slot.x = x;
       slot.y = y;
       slot.z = z;
@@ -443,7 +448,7 @@ export class WeaponEffects {
       slot.z = z;
       slot.age = 0;
       slot.follow = null;
-      const col = by === 'police' ? C_MINE_POLICE : C_MINE_PLAYER;
+      const col = by === 'police' ? C_MINE_POLICE : by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
       this._spawnSparks(
         FX.dome.sparks,
         x,
@@ -547,20 +552,22 @@ export class WeaponEffects {
           r.active = false;
           continue;
         }
-        const col = r.by === 'police' ? C_SW_POLICE : C_SW_PLAYER;
+        const col = r.by === 'police' ? C_SW_POLICE : r.by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
         const inner = Math.max(0.08, st.radius - st.band);
         this._emitFlatRing(r.x, r.y + 0.08, r.z, inner, st.radius, col.r * st.alpha, col.g * st.alpha, col.b * st.alpha);
         const wa = st.alpha * FX.shockwave.wallAlphaScale;
         this._emitWallRing(r.x, r.y + 0.06, r.z, st.wallRadius, FX.shockwave.wallHeight, col.r * wa, col.g * wa, col.b * wa);
       } else if (r.kind === 'charge') {
-        const st = chargeState(r.age);
+        const side = r.by === 'racer' ? 'racer' : 'police';
+        const st = chargeState(r.age, side);
         if (st.done) {
           r.active = false;
           continue;
         }
         if (st.on) {
           const inner = Math.max(0.1, st.radius - FX.charge.band);
-          this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, C_CHARGE.r, C_CHARGE.g, C_CHARGE.b);
+          const col = side === 'racer' ? C_CHARGE_RACER : C_CHARGE;
+          this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, col.r, col.g, col.b);
         }
       } else {
         const st = mineDomeState(r.age);
@@ -568,7 +575,7 @@ export class WeaponEffects {
           r.active = false;
           continue;
         }
-        const col = r.by === 'police' ? C_MINE_POLICE : C_MINE_PLAYER;
+        const col = r.by === 'police' ? C_MINE_POLICE : r.by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
         this._emitDome(r.x, r.y + 0.05, r.z, st.radius, col.r * st.alpha, col.g * st.alpha, col.b * st.alpha);
       }
     }
@@ -596,7 +603,7 @@ export class WeaponEffects {
           continue;
         }
         if (arcsVisible) {
-          const col = a.mode === 'stall' && a.by === 'police' ? C_MINE_POLICE : C_EMP;
+          const col = a.by === 'racer' ? C_EMP_RACER : (a.mode === 'stall' && a.by === 'police' ? C_MINE_POLICE : C_EMP);
           this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(stallAge), col.r, col.g, col.b, camX, camY, camZ);
         }
       }
@@ -637,6 +644,9 @@ export class WeaponEffects {
         const my = m.y ?? 0;
         const mz = m.z;
         const isPolice = m.by === 'police';
+        const isRacer = m.by === 'racer';
+        const mineCol = isPolice ? C_MINE_POLICE : isRacer ? C_MINE_RACER : C_MINE_PLAYER;
+        const flareCol = isPolice ? C_FLARE_POLICE : isRacer ? C_FLARE_RACER : C_FLARE_PLAYER;
         const lampLit = mineLampOn(this._clock, !!m.armed);
 
         _mat4.makeTranslation(mx, my, mz);
@@ -646,7 +656,7 @@ export class WeaponEffects {
         this.mineLampMesh.setMatrixAt(mineCount, _mat4);
         this.mineLampMesh.setColorAt(
           mineCount,
-          lampLit ? (isPolice ? C_MINE_POLICE : C_MINE_PLAYER) : C_LAMP_OFF,
+          lampLit ? mineCol : C_LAMP_OFF,
         );
         mineCount++;
 
@@ -654,7 +664,7 @@ export class WeaponEffects {
           const fy = my + FX.mine.height + 0.06;
           _mat4.makeScale(FX.mine.flareSize, FX.mine.flareSize, FX.mine.flareSize).setPosition(mx, fy, mz);
           this.mineFlareMesh.setMatrixAt(flareCount, _mat4);
-          this.mineFlareMesh.setColorAt(flareCount, isPolice ? C_FLARE_POLICE : C_FLARE_PLAYER);
+          this.mineFlareMesh.setColorAt(flareCount, flareCol);
           let dx = camX - mx;
           let dy = camY - fy;
           let dz = camZ - mz;
@@ -663,12 +673,12 @@ export class WeaponEffects {
           flareCount++;
         }
 
-        if (isPolice) {
+        if (isPolice || isRacer) {
           const dx = mx - camX;
           const dz = mz - camZ;
           if (dx * dx + dz * dz <= warnR2) {
             const k = m.armed ? 0.95 : 0.45;
-            this._emitWarnCircle(mx, my + 0.05, mz, FX.mine.triggerRadius, C_MINE_POLICE.r * k, C_MINE_POLICE.g * k, C_MINE_POLICE.b * k);
+            this._emitWarnCircle(mx, my + 0.05, mz, FX.mine.triggerRadius, mineCol.r * k, mineCol.g * k, mineCol.b * k);
           }
         }
       }
@@ -946,10 +956,11 @@ export class WeaponEffects {
 
     const hwOuter = FX.emp.width * 0.5;
     const hwCore = hwOuter * FX.emp.coreWidthFrac;
+    const boltCol = a.by === 'racer' ? C_EMP_RACER : C_EMP;
     for (let i = 0; i < segs; i++) {
       const x0 = BOLT_PTS_X[i], y0 = BOLT_PTS_Y[i], z0 = BOLT_PTS_Z[i];
       const x1 = BOLT_PTS_X[i + 1], y1 = BOLT_PTS_Y[i + 1], z1 = BOLT_PTS_Z[i + 1];
-      this._emitRibbonSeg(x0, y0, z0, x1, y1, z1, hwOuter, camX, camY, camZ, C_EMP.r, C_EMP.g, C_EMP.b);
+      this._emitRibbonSeg(x0, y0, z0, x1, y1, z1, hwOuter, camX, camY, camZ, boltCol.r, boltCol.g, boltCol.b);
       this._emitRibbonSeg(x0, y0, z0, x1, y1, z1, hwCore, camX, camY, camZ, C_CORE.r, C_CORE.g, C_CORE.b);
     }
   }
