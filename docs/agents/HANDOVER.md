@@ -31,6 +31,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 | One speedometer, hits that bulge and shake, cars that bounce and roll, the weapon bar, armed racers, leafy trees, deeper buildings, sunset to night in the rain (0.17.0) | seen; racers' weapons mostly by tests |
 | Closed fences, tall woods, the living map screen, the mended coast and city, the container pier (0.18.0) | seen; driven into fences at 160 km/h by script; nobody has played it by hand |
 | Pursuit breakers, yard jumps, air time (0.19.0) | rammed in four scripted chases: two took a police car; each fall seen |
+| Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
 | Kuroshio Coast (0.13.8, 0.14.2, 0.14.3): city, hamlets, rice and tea fields, lighthouse, bridge towers, torii, cranes, boats | seen; all four city ramps and a heat 4 to 5 chase on `c1-f` and `tani` driven by autopilot; no solid shape in any lane. The game's map since 0.15.0 (Jc, 2026-12-23) |
 
@@ -47,20 +48,18 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
   heats 4 and 5 need a real driver.
 - The sounds of the weapons have not been listened to.
 - A gamepad (weapons on D-pad up, down and right; it rumbles on a hit).
-- How the new suspension, jumps and wet roads feel in the hands: rain is the default and takes a quarter of the grip.
+- How the new suspension, jumps and wet roads feel in the hands. The stingers have not been listened to.
 
 ## Next
 
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 59 road seam faults (`tools/seamaudit.mjs`, the test allows 70);
-   stakeouts (nothing uses them yet); two valley junctions (`dam` and `yama` on `tani`) where cars still collide now and then.
-3. Stingers for escaped and busted.
+   the expressway's end in Minato, where racers still run into the town's traffic.
 
 ## Known misses
 
 - At 180 km/h and heat 5 the bench averages 1.4 to 2.3 police within 50 m; the target was 2.5. On the slower routes it is 2.6 to
   3.4; the target was 4.
-- `node tools/mapcheck.mjs` without `--map=kuroshio` stops on a road that no longer exists (`k-ew3`), from before this work.
 
 ## How the lanes run
 

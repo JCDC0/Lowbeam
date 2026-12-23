@@ -193,3 +193,14 @@ test('parked undercover agent stays dark, silent, excluded from civilians, comma
   assert.equal(barOn(uc), true);
   assert.equal(sirenVoices(sim.units(), { x: 0, z: 100, vx: 0, vz: 0, yaw: 0 }, 0).length, 1);
 });
+
+test('it lets the player go by first, and comes out behind', () => {
+  const spot = { id: 'a', x: 0, y: 0, z: 0, yaw: 0, road: 'r', s: 500, side: /** @type {1} */ (1) };
+  const u = new Undercover([spot], () => 0);
+  const v = 40;
+  let at = null;
+  for (let z = -300; z < 200 && at === null; z += v / 60) {
+    if (u.step(1 / 60, { player: { x: 5, z, speed: v, vx: 0, vz: v }, limit: 60 }).some((o) => o.type === 'launch')) at = z;
+  }
+  assert.ok(at !== null && at >= 0 && at < 20, `it came out with the player at ${at}`);
+});

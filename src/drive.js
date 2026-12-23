@@ -1092,6 +1092,11 @@ export class Drive {
     else this.cluster.setSpec(spec);
     if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
+    // A chase does not outlive the drive it was in; the heat does.
+    const { heat } = this.police;
+    this.police = new PoliceDirector();
+    this.police.heat = heat;
+    this.policeOrders = null;
     this.dispatcher.reset();
     this.carrier.state = 'gone';
     this.carrier.car.attached = false;

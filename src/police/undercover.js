@@ -14,7 +14,7 @@ const REMOVE_MARGIN = 200;
 /**
  * @typedef {{ id: string, x: number, y: number, z: number, yaw: number, road: string, s: number, side: 1 | -1 }} LaybySpot
  * @typedef {{
- *   player: { x: number, y?: number, z: number, speed: number },
+ *   player: { x: number, y?: number, z: number, speed: number, vx?: number, vz?: number },
  *   limit?: number,
  *   duel?: boolean,
  *   pursuit?: boolean,
@@ -78,6 +78,14 @@ export function laybySpots(ground) {
  */
 function tooCloseOnRoad(a, b) {
   return a.road === b.road && Math.abs(a.s - b.s) < SAME_ROAD_GAP;
+}
+
+/**
+ * Whether the player is going away from a spot: the car comes out behind, never across the nose of the one it is after.
+ * @param {LaybySpot} spot @param {UndercoverScene['player']} p
+ */
+function hasPassed(spot, p) {
+  return (p.x - spot.x) * (p.vx ?? 0) + (p.z - spot.z) * (p.vz ?? 0) >= 0;
 }
 
 export class Undercover {
@@ -220,7 +228,7 @@ export class Undercover {
       }
 
       if (pursuit) {
-        if (d <= UNDERCOVER.watch && (!scene.clear || scene.clear(e.spot, p))) {
+        if (d <= UNDERCOVER.watch && hasPassed(e.spot, p) && (!scene.clear || scene.clear(e.spot, p))) {
           e.active = false;
           e.spawned = false;
           e.usedAt = this.time;
@@ -251,7 +259,7 @@ export class Undercover {
       if (e.triggered) {
         e.clockedKmh = Math.max(e.clockedKmh, speedKmh);
         e.reactTimer += stepDt;
-        if (e.reactTimer + 1e-9 >= UNDERCOVER.react) {
+        if (e.reactTimer + 1e-9 >= UNDERCOVER.react && hasPassed(e.spot, p)) {
           const clocked = Math.round(e.clockedKmh);
           e.active = false;
           e.spawned = false;

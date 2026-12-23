@@ -174,6 +174,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/vending.js`, `build-vending.js` | The street vending machines |
 | `src/world/greenery.js`, `build-greenery.js` | Street trees, planters, hedges, pots, grass tufts, pampas and bamboo: pure placement, and one instanced draw call a kind a chunk |
 | `src/world/fences.js`, `build-fences.js` | The closed fences round the drivable area, the dirt yards, and their meshes |
+| `src/police/undercover.js`, `src/world/build-laybys.js` | The undercover cars' rules, and the lay-bys they wait in |
 | `src/world/breakers.js`, `breaker-view.js` | Pursuit breakers: places, rules, and their bodies and falls |
 | `src/world/poles.js`, `build-poles.js` | Utility poles and their overhead wires on the back streets |
 | `src/world/guide-signs.js`, `build-guide-signs.js` | The blue direction signs before the avenue crossings |
@@ -219,9 +220,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.19.1)
+## Current state (0.20.0)
 
-743 tests pass; the type check is clean. By area:
+755 tests pass; the type check is clean. By area:
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -346,6 +347,12 @@ wheels go light over a crest and grip less (`state.press`), the car turns in the
 (`tumble.js`) is a car in the air: from a hit over 6 m/s it hops, a wreck hit over 12 m/s goes over and lies as it lands; heavy
 vehicles rock and stay up. Hits bulge the picture and shake the camera by the speed they take from the player (`impact.js`, `Drive.bump`), and rumble the pad.
 
+**Undercover cars (0.20.0, `tasks/P9-1-undercover.md`), Kuroshio only.** Five of sixteen lay-bys (`LAYBYS`) hide an unmarked car, dark and on no map (`police/undercover.js`). A player who passes at 1.3 times
+the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
+
+**Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
+waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), and a civilian stuck for 25 s is taken away out of sight.
+
 **Traffic.** About 38 civilians of twenty-two kinds (the ambulance, fire engine, garbage truck and limousine since 0.10.39, all rare; the executive sedan, kei van, four-wheel drive and coupe since 0.10.43) around the player with IDM following, lights,
 turns following cubic curves inside junction patches (0.9.34), exits, blinkers and lane holds; wrecks; a blob shadow on the road under each car within 160 m (one
 draw call, black at 90 % by day and 45 % by night); lamp flares and headlight beams; a blinking
@@ -408,8 +415,9 @@ a moon that cross the sky, a glow round the sun, the twilight's orange on the si
 is on (the west at dusk, the east at dawn, deep blue on the other) and the town's glow on the horizon at night. The world
 applies it each frame (`World.stepSky`).
 
-**Weather.** Rain (the default), storm or drizzle (`RAINS`), and clear only through the console (`render/weather.js`; Settings, saved as `weather`;
-`__lowbeam.weather('storm')`). The weather sets the cloud cover (a few wisps when clear, a solid grey
+**Weather.** Changing by default (0.20.0, `WeatherFront` in `render/weather.js`): a drive starts dry, and now and then clouds gather for 22 s and a shower of a random strength
+falls for one to three minutes, about a quarter of the time in all; the road dries over 80 s (`World.wet`, apart from the rain level `World.weather`: grip, the shine and the tires' hiss
+go by `wet`). Settings also holds it at clear, drizzle, rain or storm (`SKIES`, saved as `sky`; `__lowbeam.weather('storm')`). The weather sets the cloud cover (a few wisps when clear, a solid grey
 sky in rain: the stars and the moon go out, the sun dims, the sky and the fog turn grey). A level from 0 to 1 sets how wet the roads are (`uWet`: roads, lanes,
 shoulders, sidewalks, zebras and stop lines darken and every street lamp throws a bright, stretched
 reflection toward the viewer along the road), how far the fog closes in (420 m dry, 230 m in a storm),
@@ -616,11 +624,11 @@ Gothic One for banners, M PLUS 1p for Japanese.
 
 ## Open work and known issues
 
-- The neon tower glows but throws no light on the road.
+- Where the expressway ends in Minato, racers and cars still knock into each other now and then (`minato` at 1805).
 - Civilians driving on their lanes are checked against the static world and follow real turning curves (B4, 0.9.34 to 0.9.37): 0 clips and 0 off-carriageway samples across 34,111 samples in `tools/clipbench.mjs` (down from 15 clips and 10 off-carriageway before B4), and collision dimensions of all twenty-two civilian kinds match drawn models. Since T-01 (0.10.48) the bench also has 0 stalls and 0 world wrecks, and the placement audit 0 findings: the toll plazas widen their carriageways round the booth islands (`RoadDef.widen`), the Kurogane Line's portals keep their legs out of the Ginza cross streets, and a car leaves for an exit ramp 30 m before it lands on it.
 - The soundtrack is Jc's own folders now (14 tracks: Chase 3, Chill 6, LeisureRacing 5); the generator
   prompts and lyrics in `docs/music/flow-prompts.md` are for more. The music player in Settings is in
-  (0.10.30). Still to come: stingers for escaped and busted, and the vocal flags of the built-in tracks
+  (0.10.30). `audio.stinger` marks an escape and a bust (0.20.0). Still to come: the vocal flags of the built-in tracks
   (the Japanese ones read as instrumental until marked VOCAL in the player), `tasks/C8-soundtrack.md`,
   `tasks/C9-music-player.md`.
 - The map is thin outside the city: 10 police stations, 5 hideouts, 5 garages, 4 gas stations; the plan

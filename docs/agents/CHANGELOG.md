@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0 (2026-12-23)
+
+Jc: rain should come now and then, not all the time; and the open list. Designed by Claude; Helium built the undercover cars (P9-1).
+
+- Weather that changes by itself (`WeatherFront`), the default: dry, with showers at random; clouds come first and the road dries after. CLEAR is back in Settings.
+- `src/police/undercover.js`, `src/world/build-laybys.js` (new): unmarked cars waiting in 16 lay-bys. They let the player pass and come out behind.
+- Traffic gives way. Measured over eight busy places for 400 s each, before and after: cars knocked 94 and 44, waits over 45 s 120 and 16. The four valley junctions went from 66 to 3.
+- Brass for an escape and a bust. The neon towers and the breakers' lots light the road, and a fallen tower goes dark (`setPoolLight`).
+- A new drive ends the chase of the last one (the heat stays). `tools/mapcheck.mjs` runs on the old map again.
+
 ## 0.19.1 (2026-12-23)
 
 Pursuit breakers on the expressway, by Jc's choice.
