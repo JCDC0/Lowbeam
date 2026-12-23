@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.0 (2026-12-23)
+
+Pursuit breakers, from the roadmap, while Jc was away. Designed by Claude; Helium built the rules (P8-1), Opus the bodies (P8-2).
+
+- `src/world/breakers.js` (new): 26 breakers on lots beside the roads; ram one and it comes down on whoever follows. Units that arrive while it falls drive into it: with
+  the police braking at once, only a car on the player's bumper was caught.
+- `src/world/breaker-view.js` (new): a scaffold, a neon tower, a water tank and a log stack, their falls, dust, sparks and water; 650 to 1,600 triangles each.
+- A jump in the yard of each of the twelve long dirt tracks (about a second in the air at 108 km/h); air time earns nitrous and weapon charge.
+- The kei truck and the tanker have real bodies: no box is left in the traffic.
+- The map's overhead camera sees the woods: far trees are upright cards, which show nothing from above.
+
 ## 0.18.0 (2026-12-23)
 
 Jc's list after playing 0.17.0: taller trees, forests on the flat land, fences so that only the dirt tracks lead off the road, a living map screen with the
