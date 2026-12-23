@@ -158,7 +158,7 @@ test('buildScene populates duel, hostility, quarry/chasedBy, 3 fire entries, 130
     clear: (a) => a.x >= 0,
   });
 
-  assert.deepEqual(scene.fire, [true, false, true]);
+  assert.deepEqual(scene.fire, [true, false, true, false, false]);
   assert.equal(scene.duel, racer.id);
   assert.equal(scene.duelTime, 4.5);
   assert.equal(scene.cars.length, 3);

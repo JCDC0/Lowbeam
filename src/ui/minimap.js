@@ -30,9 +30,91 @@ const CHASE_RADAR_MAX = 14;
 const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
 
 /**
+ * Selects lot icons to draw on the minimap, gating hiding spots to heat/pursuit and clamping
+ * the nearest two hiding spots and (in a pursuit) nearest garage and hideout to the rim. Pure.
+ * @param {readonly { x: number, z: number, kind: string }[]} lots
+ * @param {number} px @param {number} pz
+ * @param {{ pursuit?: boolean, cooldown?: boolean, heatLevel?: number }} state
+ * @param {(wx: number, wz: number) => [number, number]} toScreen
+ * @param {number} [radius]
+ * @returns {{ x: number, z: number, sx: number, sy: number, kind: string, edge: boolean, pulse: boolean, scale: number }[]}
+ */
+export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
+  const pursuit = !!state?.pursuit;
+  const cooldown = !!state?.cooldown;
+  const heatLevel = state?.heatLevel ?? 0;
+  const showHide = pursuit || heatLevel > 0;
+  const edgeR = radius - 10;
+
+  /** @type {{ x: number, z: number, sx: number, sy: number, kind: string, edge: boolean, pulse: boolean, scale: number }[]} */
+  const out = [];
+  /** @type {{ lot: { x: number, z: number, kind: string }, sx: number, sy: number, wd: number, sd: number }[]} */
+  const hides = [];
+  /** @type {{ lot: { x: number, z: number, kind: string }, sx: number, sy: number, wd: number, sd: number } | null} */
+  let bestGarage = null;
+  /** @type {{ lot: { x: number, z: number, kind: string }, sx: number, sy: number, wd: number, sd: number } | null} */
+  let bestHideout = null;
+
+  for (const lot of lots || []) {
+    const [sx, sy] = toScreen(lot.x, lot.z);
+    const sd = Math.hypot(sx - radius, sy - radius);
+    const wd = Math.hypot(lot.x - px, lot.z - pz);
+    if (lot.kind === 'hide') {
+      if (!showHide) continue;
+      hides.push({ lot, sx, sy, wd, sd });
+      continue;
+    }
+    if (lot.kind === 'garage' && pursuit && (!bestGarage || wd < bestGarage.wd)) {
+      bestGarage = { lot, sx, sy, wd, sd };
+    } else if (lot.kind === 'hideout' && pursuit && (!bestHideout || wd < bestHideout.wd)) {
+      bestHideout = { lot, sx, sy, wd, sd };
+    }
+    if (sd <= radius + 12) {
+      out.push({ x: lot.x, z: lot.z, sx, sy, kind: lot.kind, edge: false, pulse: false, scale: LOT_ICON });
+    }
+  }
+
+  const clampPos = (sx, sy) => {
+    const ang = Math.atan2(sy - radius, sx - radius);
+    return [radius + Math.cos(ang) * edgeR, radius + Math.sin(ang) * edgeR];
+  };
+
+  if (showHide && hides.length) {
+    hides.sort((a, b) => a.wd - b.wd);
+    const keepEdge = new Set(hides.slice(0, 2));
+    for (const h of hides) {
+      const inRange = h.sd <= edgeR;
+      if (!inRange && !keepEdge.has(h)) continue;
+      const [dx, dy] = inRange ? [h.sx, h.sy] : clampPos(h.sx, h.sy);
+      out.push({
+        x: h.lot.x,
+        z: h.lot.z,
+        sx: dx,
+        sy: dy,
+        kind: 'hide',
+        edge: !inRange,
+        pulse: cooldown,
+        scale: cooldown ? LOT_ICON * 1.35 : LOT_ICON,
+      });
+    }
+  }
+
+  if (bestGarage && bestGarage.sd > edgeR) {
+    const [dx, dy] = clampPos(bestGarage.sx, bestGarage.sy);
+    out.push({ x: bestGarage.lot.x, z: bestGarage.lot.z, sx: dx, sy: dy, kind: 'garage', edge: true, pulse: false, scale: LOT_ICON });
+  }
+  if (bestHideout && bestHideout.sd > edgeR) {
+    const [dx, dy] = clampPos(bestHideout.sx, bestHideout.sy);
+    out.push({ x: bestHideout.lot.x, z: bestHideout.lot.z, sx: dx, sy: dy, kind: 'hideout', edge: true, pulse: false, scale: LOT_ICON });
+  }
+
+  return out;
+}
+
+/**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
  *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', chase?: number | null }} Marker
- * @typedef {{ level: number, value?: number, pursuit: boolean }} HeatInfo
+ * @typedef {{ level: number, value?: number, pursuit: boolean, cooldown?: boolean, state?: string }} HeatInfo
  */
 
 export class Minimap {
@@ -53,13 +135,11 @@ export class Minimap {
     this.canvas.className = 'minimap';
     parent.appendChild(this.canvas);
     this.flame = document.createElement('div');
-    this.flame.className = 'mm-heat';
-    this.flame.innerHTML =
-      '<svg viewBox="0 0 16 20" aria-hidden="true"><path d="M8 1c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-5 3-6 0 2 1 3 2 3 0-3-1-5 1-8z"/></svg><span></span>';
+    this.flame.className = 'mm-heat heavy';
+    if (this.flame.style) this.flame.style.display = 'none';
     parent.appendChild(this.flame);
-    /** @type {HTMLElement | null} */
-    this.flameText = this.flame.querySelector ? this.flame.querySelector('span') : null;
     this.shownLevel = -1;
+    this.shownHot = false;
     this.g = /** @type {CanvasRenderingContext2D} */ (this.canvas.getContext('2d'));
     this.roads = ground.roads.roads.map((r) => {
       const pts = [];
@@ -168,12 +248,22 @@ export class Minimap {
       drawPoiIcon(g, 'station', 0, 0, p.brand);
       g.restore();
     }
-    for (const lot of this.lots) {
-      const [sx, sy] = toScreen(lot.x, lot.z);
-      if (Math.hypot(sx - R, sy - R) > R + 12) continue;
+    const level = Math.floor(heat.level || 0);
+    const cooldown = !!(heat.cooldown ?? (heat.state === 'cooldown' || lowbeam()?.drive?.police?.pursuit?.pstate === 'cooldown'));
+    const lotIcons = minimapLots(this.lots, x, z, { pursuit: !!heat.pursuit, cooldown, heatLevel: level }, toScreen, R);
+    for (const lot of lotIcons) {
+      if (lot.edge) continue;
       g.save();
-      g.translate(sx, sy);
-      g.scale(LOT_ICON, LOT_ICON);
+      g.translate(lot.sx, lot.sy);
+      const pulseScale = lot.pulse ? lot.scale * (1 + 0.16 * Math.sin(this.time * 6)) : lot.scale;
+      if (lot.pulse) {
+        g.strokeStyle = `rgba(56, 155, 255, ${(0.35 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6))).toFixed(2)})`;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(0, 0, 8.5 + 1.5 * (0.5 + 0.5 * Math.sin(this.time * 6)), 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.scale(pulseScale, pulseScale);
       drawPoiIcon(g, lot.kind, 0, 0);
       g.restore();
     }
@@ -313,6 +403,22 @@ export class Minimap {
       triangle(g, `rgb(${RED})`, 5.5);
       g.restore();
     }
+    for (const lot of lotIcons) {
+      if (!lot.edge) continue;
+      g.save();
+      g.translate(lot.sx, lot.sy);
+      const pulseScale = lot.pulse ? lot.scale * (1 + 0.16 * Math.sin(this.time * 6)) : lot.scale;
+      if (lot.pulse) {
+        g.strokeStyle = `rgba(56, 155, 255, ${(0.35 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 6))).toFixed(2)})`;
+        g.lineWidth = 2;
+        g.beginPath();
+        g.arc(0, 0, 8.5 + 1.5 * (0.5 + 0.5 * Math.sin(this.time * 6)), 0, Math.PI * 2);
+        g.stroke();
+      }
+      g.scale(pulseScale, pulseScale);
+      drawPoiIcon(g, lot.kind, 0, 0);
+      g.restore();
+    }
     g.restore();
 
     // The player's arrow.
@@ -335,7 +441,6 @@ export class Minimap {
     g.beginPath();
     g.arc(R, R, R - 3, 0, Math.PI * 2);
     g.stroke();
-    const level = Math.floor(heat.level || 0);
     const value = heat.value ?? level;
     const progress = level >= 5 ? 1 : level > 0 ? Math.max(0, Math.min(1, value - Math.floor(value))) : 0;
     g.strokeStyle = 'rgba(255, 166, 43, 0.28)';
@@ -357,11 +462,13 @@ export class Minimap {
     g.textBaseline = 'middle';
     g.fillText('N', R + (-cc / nl) * (R - 13), R + (-d / nl) * (R - 13));
 
-    if (level !== this.shownLevel && this.flameText) {
+    const hot = !!heat.pursuit;
+    if (level !== this.shownLevel || hot !== this.shownHot) {
       this.shownLevel = level;
-      this.flame.style.display = level > 0 ? 'flex' : 'none';
-      this.flameText.textContent = `x${level}`;
-      this.flame.classList.toggle('hot', !!heat.pursuit);
+      this.shownHot = hot;
+      if (this.flame.style) this.flame.style.display = level > 0 ? 'block' : 'none';
+      this.flame.textContent = level > 0 ? `${level} HEAT` : '';
+      this.flame.classList?.toggle?.('hot', hot);
     }
   }
 }

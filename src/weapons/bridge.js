@@ -8,7 +8,7 @@ import { isUnit } from '../police/units.js';
 import { SWARM_SLOTS } from '../traffic/sim.js';
 import { launch } from '../traffic/tumble.js';
 import { EARN } from '../vehicles/nitrous-earn.js';
-import { MAX_BARS, POLICE_WEAPONS, RACER_WEAPONS, racerWeaponOf } from './arsenal.js';
+import { MAX_BARS, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, racerWeaponOf } from './arsenal.js';
 
 /** Range within which agents are passed to Arsenal each frame, meters. */
 export const ARSENAL_RANGE = 130;
@@ -57,7 +57,7 @@ function isRacerAgent(a) {
  *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number },
  *   agents?: any[],
  *   helis?: any[],
- *   fire?: [boolean, boolean, boolean] | readonly boolean[],
+ *   fire?: readonly boolean[],
  *   heat?: number,
  *   chase?: string | boolean | null,
  *   chaseTime?: number,
@@ -143,7 +143,7 @@ export function buildScene(state) {
       vz: p.vz ?? 0,
       speed: p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0),
     },
-    fire: [!!state.fire?.[0], !!state.fire?.[1], !!state.fire?.[2]],
+    fire: PLAYER_SLOTS.map((_, i) => !!state.fire?.[i]),
     cars,
     helis,
     heat: state.heat ?? 0,
@@ -163,7 +163,7 @@ export function buildScene(state) {
  * @param {number} heat
  * @param {number | string | null} duelId
  * @param {import('./arsenal.js').ChargeView | null | undefined} charge
- * @returns {{ weapon: import('./arsenal.js').WeaponId, side: 'police' | 'racer', progress: number, timeLeft: number } | null}
+ * @returns {{ weapon: import('./arsenal.js').AiWeaponId, side: 'police' | 'racer', progress: number, timeLeft: number } | null}
  */
 export function armedTagInfo(agent, heat, duelId, charge) {
   if (!activeAgent(agent)) return null;

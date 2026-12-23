@@ -13,6 +13,8 @@ import {
   empBoltActive,
   empBoltEpoch,
   hashSigned,
+  jammerFlickerAlpha,
+  jammerWaveState,
   mineDomeState,
   mineLampOn,
   pickEarnReason,
@@ -179,4 +181,17 @@ test('racer visual curves, threat labels, fire timings and armed tag alpha match
   near(armedTagAlpha(60), 0.5, 1e-6);
   near(armedTagAlpha(70), 0, 1e-6);
   near(armedTagAlpha(80), 0, 1e-6);
+});
+
+test('jammer static wave expands once and flicker stays faint green', () => {
+  const j0 = jammerWaveState(0);
+  near(j0.radius, FX.jammer.startRadius, 1e-6);
+  assert.equal(j0.done, false);
+  assert.ok(j0.alpha > 0 && j0.alpha <= FX.jammer.alphaStart);
+  const jEnd = jammerWaveState(FX.jammer.life);
+  near(jEnd.radius, FX.jammer.endRadius, 1e-6);
+  assert.equal(jEnd.done, true);
+  assert.equal(jEnd.alpha, 0);
+  const fa = jammerFlickerAlpha(0.25);
+  assert.ok(fa > 0 && fa <= FX.jammer.flickerAlpha);
 });

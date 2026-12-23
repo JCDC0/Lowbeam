@@ -13,6 +13,8 @@ import {
   empBoltActive,
   empBoltEpoch,
   hashSigned,
+  jammerFlickerAlpha,
+  jammerWaveState,
   mineDomeState,
   mineLampOn,
   shockwaveState,
@@ -33,7 +35,7 @@ import {
  * }} FxOptions
  * @typedef {{
  *   active: boolean,
- *   kind: 'shockwave' | 'charge' | 'dome',
+ *   kind: 'shockwave' | 'charge' | 'dome' | 'jammer',
  *   by: 'player' | 'police' | 'racer',
  *   x: number, y: number, z: number,
  *   age: number,
@@ -49,7 +51,7 @@ import {
  * }} SparkSlot
  * @typedef {{
  *   active: boolean,
- *   mode: 'emp' | 'stall',
+ *   mode: 'emp' | 'stall' | 'jam',
  *   by: 'player' | 'police' | 'racer',
  *   x: number, y: number, z: number,
  *   tx: number, ty: number, tz: number,
@@ -133,6 +135,7 @@ const C_CORE = new THREE.Color(FX.emp.coreColor);
 const C_SW_PLAYER = new THREE.Color(FX.shockwave.playerColor);
 const C_SW_POLICE = new THREE.Color(FX.shockwave.policeColor);
 const C_SW_RACER = new THREE.Color(FX.shockwave.racerColor);
+const C_JAMMER = new THREE.Color(FX.jammer.color);
 const C_CHARGE = new THREE.Color(FX.charge.color);
 const C_CHARGE_RACER = new THREE.Color(FX.charge.racerColor);
 const C_MINE_PLAYER = new THREE.Color(FX.mine.playerColor);
@@ -363,7 +366,7 @@ export class WeaponEffects {
 
   /**
    * Starts a pooled weapon effect and returns the requested camera bump (6 for shockwave, 0 otherwise).
-   * @param {'emp' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'stall'} kind
+   * @param {'emp' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'stall' | 'jammer'} kind
    * @param {number} x
    * @param {number} y
    * @param {number} z
@@ -485,6 +488,38 @@ export class WeaponEffects {
       return 0;
     }
 
+    if (kind === 'jammer') {
+      const slot = this._takeRing();
+      slot.active = true;
+      slot.kind = 'jammer';
+      slot.by = 'player';
+      slot.x = x;
+      slot.y = y;
+      slot.z = z;
+      slot.age = 0;
+      slot.follow = opts.follow || null;
+
+      const arcSlot = this._takeArc();
+      arcSlot.active = true;
+      arcSlot.mode = 'jam';
+      arcSlot.by = 'player';
+      arcSlot.x = x;
+      arcSlot.y = y;
+      arcSlot.z = z;
+      arcSlot.tx = x;
+      arcSlot.ty = y;
+      arcSlot.tz = z;
+      arcSlot.cx = x;
+      arcSlot.cy = y;
+      arcSlot.cz = z;
+      arcSlot.toRef = null;
+      arcSlot.follow = opts.follow || null;
+      arcSlot.age = 0;
+      arcSlot.stallTime = opts.time !== undefined ? Math.max(0, opts.time) : FX.jammer.duration;
+      arcSlot.seed = this._nextSeed();
+      return 0;
+    }
+
     if (kind === 'stall') {
       const slot = this._takeArc();
       slot.active = true;
@@ -569,6 +604,16 @@ export class WeaponEffects {
           const col = side === 'racer' ? C_CHARGE_RACER : C_CHARGE;
           this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, col.r, col.g, col.b);
         }
+      } else if (r.kind === 'jammer') {
+        const st = jammerWaveState(r.age);
+        if (st.done) {
+          r.active = false;
+          continue;
+        }
+        const inner = Math.max(0.08, st.radius - st.band);
+        this._emitStaticRing(r.x, r.y + 0.1, r.z, inner, st.radius, C_JAMMER.r * st.alpha, C_JAMMER.g * st.alpha, C_JAMMER.b * st.alpha, st.t);
+        const wa = st.alpha * FX.jammer.wallAlphaScale;
+        this._emitWallRing(r.x, r.y + 0.08, r.z, st.wallRadius, FX.jammer.wallHeight, C_JAMMER.r * wa, C_JAMMER.g * wa, C_JAMMER.b * wa);
       } else {
         const st = mineDomeState(r.age);
         if (st.done) {
@@ -596,6 +641,15 @@ export class WeaponEffects {
       }
       if (a.mode === 'emp' && empBoltActive(a.age)) {
         this._emitEmpBolt(a, camX, camY, camZ);
+      } else if (a.mode === 'jam') {
+        if (a.age >= a.stallTime) {
+          a.active = false;
+          continue;
+        }
+        const alpha = jammerFlickerAlpha(this._clock);
+        if (alpha > 1e-3 && arcsVisible) {
+          this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(a.age), C_JAMMER.r * alpha, C_JAMMER.g * alpha, C_JAMMER.b * alpha, camX, camY, camZ);
+        }
       } else {
         const stallAge = a.mode === 'emp' ? a.age - FX.emp.life : a.age;
         if (stallAge >= a.stallTime) {
@@ -830,6 +884,23 @@ export class WeaponEffects {
     col[o] = r; col[o + 1] = g; col[o + 2] = b;
     col[o + 3] = r; col[o + 4] = g; col[o + 5] = b;
     this._wireVert += 2;
+  }
+
+  _emitStaticRing(cx, cy, cz, rIn, rOut, r, g, b, t) {
+    const segs = FX.shockwave.segments;
+    const epoch = Math.floor(t * FX.jammer.staticHz);
+    for (let i = 0; i < segs; i++) {
+      const n = 0.55 + 0.45 * Math.abs(hashSigned(epoch * 73 + i * 19));
+      const c0 = RING_COS[i], s0 = RING_SIN[i];
+      const c1 = RING_COS[i + 1], s1 = RING_SIN[i + 1];
+      this._pushFxQuad(
+        cx + c0 * rIn, cy, cz + s0 * rIn,
+        cx + c0 * rOut, cy, cz + s0 * rOut,
+        cx + c1 * rOut, cy, cz + s1 * rOut,
+        cx + c1 * rIn, cy, cz + s1 * rIn,
+        r * n, g * n, b * n,
+      );
+    }
   }
 
   _emitFlatRing(cx, cy, cz, rIn, rOut, r, g, b) {

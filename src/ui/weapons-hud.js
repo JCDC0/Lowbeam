@@ -1,11 +1,12 @@
 /**
- * Weapons HUD: bottom-center three-slot weapon bar (EMP, shockwave, stun mine),
- * three shared charge bars, earn reason word, screen-space lock reticle,
- * armed-car overhead tags, threat edge brackets and stalled overlay.
+ * Weapons HUD: bottom-center shallow arc of five skill lines (EMP, shockwave, stun mine, turbo,
+ * jammer), one thin three-part shared charge curve above it, earn reason word, lock dot and
+ * screen-space reticle, armed-car overhead tags, threat edge brackets and stalled overlay.
  * Created once and updated in place; writes DOM nodes only when values change.
  */
 
-import { WEAPONS } from '../weapons/arsenal.js';
+import { clamp } from '../core/mathx.js';
+import { PLAYER_SLOTS, WEAPONS } from '../weapons/arsenal.js';
 import {
   HUD,
   blinkOn,
@@ -16,14 +17,13 @@ import {
   threatBlinkHz,
   threatInsetPx,
   threatLabel,
-  tileCooldownFrac,
 } from '../weapons/look.js';
 
 /**
  * @typedef {{
  *   x: number,
  *   y: number,
- *   weapon: import('../weapons/arsenal.js').WeaponId,
+ *   weapon: import('../weapons/arsenal.js').AiWeaponId,
  *   side: 'police' | 'racer',
  *   progress: number,
  *   timeLeft: number,
@@ -33,36 +33,184 @@ import {
 
 /**
  * @typedef {import('../weapons/arsenal.js').ArsenalView & {
- *   keys?: [string, string, string],
+ *   keys?: readonly string[],
  *   cockpit?: boolean,
  *   screen?: string,
  *   visible?: boolean,
  *   fx?: boolean,
  *   reasons?: readonly (string | { kind?: string, amount?: number })[],
  *   reason?: string | null,
- *   fired?: [boolean, boolean, boolean],
+ *   fired?: readonly boolean[],
  *   reticle?: { x: number | null, y: number | null, progress?: number, kind?: string, locked?: boolean } | null,
  *   tags?: readonly ArmedTagView[],
+ *   jamming?: number,
  * }} WeaponsHudView
  */
 
-const WEAPON_LABELS = {
+/**
+ * @typedef {{
+ *   index: number,
+ *   x0: number,
+ *   y0: number,
+ *   x1: number,
+ *   y1: number,
+ *   cx: number,
+ *   cy: number,
+ *   arcCx: number,
+ *   radius: number,
+ *   startAngle: number,
+ *   endAngle: number,
+ *   midAngle: number,
+ *   angleDeg: number,
+ *   length: number,
+ *   points: { x: number, y: number }[],
+ *   d: string,
+ * }} ArcSegment
+ */
+
+export const SKILL_LABELS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ ({
   emp: 'EMP',
   shockwave: 'SHOCK',
   mine: 'MINE',
+  turbo: 'TURBO',
+  jammer: 'JAMMER',
+});
+
+export const SKILL_COLORS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ ({
+  emp: '#38e1ff',
+  shockwave: '#b48cff',
+  mine: '#ffb43c',
+  turbo: '#ff6a3d',
+  jammer: '#59e08a',
+});
+
+export const SKILL_ARC = {
+  width: 500,
+  rise: 26,
+  gap: 10,
+  chargeOffset: 9,
+  chargeGap: 6,
+  maxLabelDeg: 6,
+  fireDrain: 0.18,
+  labelOffset: 17,
 };
 
-const WEAPON_ICONS = {
+const TAG_ICONS = {
   emp: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M9.6 7.5A9.5 9.5 0 0 1 24.4 13.5"/><path d="M20.4 22.5A9.5 9.5 0 0 1 5.6 16.5"/><path d="M16.5 7.5L11.2 15.8h4.5L13.5 22.5L18.8 14.2h-4.5z"/></svg>',
   shockwave: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="1.8" fill="currentColor" stroke="none"/><path d="M11 10.5a6.2 6.2 0 0 0 0 9"/><path d="M19 10.5a6.2 6.2 0 0 1 0 9"/><path d="M7.4 7a11 11 0 0 0 0 16"/><path d="M22.6 7a11 11 0 0 1 0 16"/></svg>',
   mine: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4.5 22.5h21l-2.3-5.2H6.8z"/><path d="M12 17.3v-2h6v2"/><path d="M15 11.8V6.2"/><path d="M9.6 13.2L6.4 9.2"/><path d="M20.4 13.2l3.2-4"/></svg>',
 };
 
-const DEFAULT_KEYS = /** @type {[string, string, string]} */ (['1', '2', '3']);
-const LOCK_RING_CIRC = 2 * Math.PI * 21;
+const DEFAULT_KEYS = PLAYER_SLOTS.map((_, i) => String(i + 1));
+const SLOT_COUNT = PLAYER_SLOTS.length;
 const TAG_RING_CIRC = 2 * Math.PI * 12;
-const SLOT_COUNT = 3;
 const TAG_POOL = HUD.tagMaxCount;
+
+/**
+ * Splits a shallow circular arc (`width` chord, `rise` center lift above ends) into `n`
+ * equal-length segments separated by `gap` px along the arc. Pure; safe in Node.
+ * @param {number} n
+ * @param {number} [width]
+ * @param {number} [rise]
+ * @param {number} [gap]
+ * @returns {ArcSegment[]}
+ */
+export function skillArc(n, width = SKILL_ARC.width, rise = SKILL_ARC.rise, gap = SKILL_ARC.gap) {
+  const count = Math.max(0, Math.floor(n));
+  if (count === 0) return [];
+  const halfW = width * 0.5;
+  const arcCx = halfW;
+  const samples = 8;
+  /** @type {ArcSegment[]} */
+  const out = [];
+
+  if (rise <= 1e-6) {
+    const segLen = (width - Math.max(0, count - 1) * gap) / count;
+    for (let i = 0; i < count; i++) {
+      const x0 = i * (segLen + gap);
+      const x1 = x0 + segLen;
+      const points = [];
+      for (let s = 0; s <= samples; s++) {
+        points.push({ x: x0 + ((x1 - x0) * s) / samples, y: 0 });
+      }
+      out.push({
+        index: i,
+        x0,
+        y0: 0,
+        x1,
+        y1: 0,
+        cx: (x0 + x1) * 0.5,
+        cy: 0,
+        arcCx,
+        radius: 0,
+        startAngle: 0,
+        endAngle: 0,
+        midAngle: 0,
+        angleDeg: 0,
+        length: segLen,
+        points,
+        d: `M ${x0.toFixed(2)} 0.00 L ${x1.toFixed(2)} 0.00`,
+      });
+    }
+    return out;
+  }
+
+  const radius = (halfW * halfW + rise * rise) / (2 * rise);
+  const halfAngle = Math.asin(clamp(halfW / radius, -1, 1));
+  const totalLen = 2 * radius * halfAngle;
+  const segLen = (totalLen - Math.max(0, count - 1) * gap) / count;
+  const dSeg = segLen / radius;
+  const dGap = gap / radius;
+  const pt = (a) => ({ x: arcCx + Math.sin(a) * radius, y: radius * (1 - Math.cos(a)) });
+
+  for (let i = 0; i < count; i++) {
+    const startAngle = -halfAngle + i * (dSeg + dGap);
+    const endAngle = startAngle + dSeg;
+    const midAngle = (startAngle + endAngle) * 0.5;
+    const p0 = pt(startAngle);
+    const p1 = pt(endAngle);
+    const pm = pt(midAngle);
+    const points = [];
+    for (let s = 0; s <= samples; s++) {
+      points.push(pt(startAngle + ((endAngle - startAngle) * s) / samples));
+    }
+    const angleDeg = clamp((midAngle * 180) / Math.PI, -SKILL_ARC.maxLabelDeg, SKILL_ARC.maxLabelDeg);
+    out.push({
+      index: i,
+      x0: p0.x,
+      y0: p0.y,
+      x1: p1.x,
+      y1: p1.y,
+      cx: pm.x,
+      cy: pm.y,
+      arcCx,
+      radius,
+      startAngle,
+      endAngle,
+      midAngle,
+      angleDeg,
+      length: segLen,
+      points,
+      d: `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} A ${radius.toFixed(2)} ${radius.toFixed(2)} 0 0 1 ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+    });
+  }
+  return out;
+}
+
+/**
+ * Interpolates a point along an `ArcSegment` for normalized progress `t` in [0, 1].
+ * @param {ArcSegment} seg
+ * @param {number} t
+ * @returns {{ x: number, y: number }}
+ */
+export function arcPoint(seg, t) {
+  const u = clamp(t, 0, 1);
+  if (seg.radius <= 1e-6) {
+    return { x: seg.x0 + (seg.x1 - seg.x0) * u, y: seg.y0 + (seg.y1 - seg.y0) * u };
+  }
+  const a = seg.startAngle + (seg.endAngle - seg.startAngle) * u;
+  return { x: seg.arcCx + Math.sin(a) * seg.radius, y: seg.radius * (1 - Math.cos(a)) };
+}
 
 /**
  * Mounts the weapons HUD overlay into `parent`.
@@ -70,6 +218,9 @@ const TAG_POOL = HUD.tagMaxCount;
 export class WeaponsHud {
   /** @param {HTMLElement} parent */
   constructor(parent) {
+    this.skillSegs = skillArc(SLOT_COUNT, SKILL_ARC.width, SKILL_ARC.rise, SKILL_ARC.gap);
+    this.chargeSegs = skillArc(3, SKILL_ARC.width, SKILL_ARC.rise, SKILL_ARC.chargeGap);
+
     this.el = document.createElement('div');
     this.el.id = 'weapons-hud';
     this.el.style.display = 'none';
@@ -96,30 +247,37 @@ export class WeaponsHud {
         </div>
         <div class="wh-cluster bow-b">
           <div class="wh-reason"></div>
-          <div class="wh-bars">
-            ${[0, 1, 2].map(() => '<div class="wh-bar"><i></i></div>').join('')}
-          </div>
-          <div class="wh-tiles">
-            ${[0, 1, 2].map((i) => `
-              <div class="wh-tile" data-slot="${i}">
-                <svg class="wh-frame" viewBox="0 0 76 76" preserveAspectRatio="none" aria-hidden="true">
-                  <polygon class="wh-frame-bg" points="10,0.5 75.5,0.5 66,75.5 0.5,75.5" />
-                </svg>
-                <div class="wh-wipe"></div>
-                <div class="wh-flash"></div>
-                <span class="wh-key"></span>
-                <div class="wh-icon">
-                  <svg class="wh-lock-ring" viewBox="0 0 48 48" aria-hidden="true">
-                    <circle class="bg" cx="24" cy="24" r="21" />
-                    <circle class="fg" cx="24" cy="24" r="21" stroke-dasharray="${LOCK_RING_CIRC.toFixed(3)}" stroke-dashoffset="${LOCK_RING_CIRC.toFixed(3)}" />
-                  </svg>
-                  <div class="wh-glyph"></div>
-                </div>
-                <div class="wh-rest"></div>
-                <div class="wh-name"></div>
-                <div class="wh-cost"><i></i><i></i></div>
-              </div>`).join('')}
-          </div>
+          <svg class="wh-svg" viewBox="-16 -24 532 82" width="532" height="82" aria-hidden="true">
+            <defs>
+              <filter id="wh-glow" x="-30%" y="-80%" width="160%" height="260%">
+                <feGaussianBlur stdDeviation="3.2" />
+              </filter>
+            </defs>
+            <g class="wh-bars" transform="translate(0, -${SKILL_ARC.chargeOffset})">
+              ${this.chargeSegs.map((seg, i) => `
+                <g class="wh-bar" data-bar="${i}">
+                  <path class="wh-charge-bg" d="${seg.d}" />
+                  <path class="wh-charge-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+                </g>`).join('')}
+            </g>
+            <g class="wh-skills">
+              ${this.skillSegs.map((seg, i) => {
+                const rad = (seg.angleDeg * Math.PI) / 180;
+                const lx = seg.cx - Math.sin(rad) * SKILL_ARC.labelOffset;
+                const ly = seg.cy + Math.cos(rad) * SKILL_ARC.labelOffset;
+                return `
+                  <g class="wh-seg" data-slot="${i}">
+                    <path class="wh-seg-glow" d="${seg.d}" filter="url(#wh-glow)" />
+                    <path class="wh-seg-bg" d="${seg.d}" />
+                    <path class="wh-seg-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
+                    <circle class="wh-lock-dot" cx="${seg.x0.toFixed(2)}" cy="${seg.y0.toFixed(2)}" r="4" />
+                    <g class="wh-seg-label" transform="translate(${lx.toFixed(2)}, ${ly.toFixed(2)}) rotate(${seg.angleDeg.toFixed(2)})">
+                      <text text-anchor="middle" dominant-baseline="middle"><tspan class="wh-key heavy"></tspan><tspan class="wh-name"></tspan></text>
+                    </g>
+                  </g>`;
+              }).join('')}
+            </g>
+          </svg>
         </div>
       </div>
       <div class="wh-down">SYSTEMS DOWN</div>
@@ -137,17 +295,15 @@ export class WeaponsHud {
     this.reticleTagEl = q('.wh-reticle-tag');
     this.reasonEl = q('.wh-reason');
 
-    this.slotEls = [0, 1, 2].map((i) => {
-      const root = q(`.wh-tile[data-slot="${i}"]`);
+    this.slotEls = Array.from(this.el.querySelectorAll('.wh-seg')).map((node) => {
+      const root = /** @type {SVGGElement} */ (node);
       return {
         root,
-        wipe: /** @type {HTMLElement} */ (root.querySelector('.wh-wipe')),
-        key: /** @type {HTMLElement} */ (root.querySelector('.wh-key')),
-        glyph: /** @type {HTMLElement} */ (root.querySelector('.wh-glyph')),
-        lockRing: /** @type {SVGCircleElement} */ (root.querySelector('.wh-lock-ring .fg')),
-        restText: /** @type {HTMLElement} */ (root.querySelector('.wh-rest')),
-        name: /** @type {HTMLElement} */ (root.querySelector('.wh-name')),
-        pips: Array.from(root.querySelectorAll('.wh-cost i')).map((n) => /** @type {HTMLElement} */ (n)),
+        glow: /** @type {SVGPathElement} */ (root.querySelector('.wh-seg-glow')),
+        fg: /** @type {SVGPathElement} */ (root.querySelector('.wh-seg-fg')),
+        dot: /** @type {SVGCircleElement} */ (root.querySelector('.wh-lock-dot')),
+        key: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-key')),
+        name: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-name')),
       };
     });
 
@@ -161,15 +317,11 @@ export class WeaponsHud {
     });
 
     this.barEls = Array.from(this.el.querySelectorAll('.wh-bar')).map((node) => ({
-      root: /** @type {HTMLElement} */ (node),
-      fill: /** @type {HTMLElement} */ (node.querySelector('i')),
+      root: /** @type {SVGGElement} */ (node),
+      fill: /** @type {SVGPathElement} */ (node.querySelector('.wh-charge-fg')),
     }));
 
-    this._slots = [
-      { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
-      { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
-      { prevRest: 0, maxRest: 0, wasLock: false, flash: 0 },
-    ];
+    this._slots = Array.from({ length: SLOT_COUNT }, () => ({ prevRest: 0, maxRest: 0, wasLock: false, flash: 0, wasJam: false }));
     this._prevBars = null;
     this._barFull = [false, false, false];
     this._barPulse = [0, 0, 0];
@@ -251,12 +403,14 @@ export class WeaponsHud {
     }
 
     const keys = view.keys || DEFAULT_KEYS;
+    const jamming = clamp(view.jamming ?? 0, 0, 1);
     let empFired = false;
 
     for (let i = 0; i < SLOT_COUNT; i++) {
-      const sv = view.slots[i];
+      const sv = view.slots?.[i];
       const st = this._slots[i];
       const els = this.slotEls[i];
+      const seg = this.skillSegs[i];
       if (!sv) {
         this._set(`s${i}vis`, false, () => {
           els.root.style.display = 'none';
@@ -269,22 +423,23 @@ export class WeaponsHud {
 
       const weapon = WEAPONS[sv.id];
       const cost = weapon ? weapon.cost : 1;
-      const pipCount = Math.round(cost * 2);
       const locking = sv.lock !== null && sv.lock !== undefined;
       const rest = Math.max(0, sv.rest || 0);
+      const isJam = sv.id === 'jammer' && jamming > 1e-4;
 
       if (rest > st.prevRest + 1e-4) {
         st.maxRest = rest;
-        if (st.prevRest <= 1e-4 && sv.id !== 'emp') st.flash = HUD.fireFlashTime;
+        if (st.prevRest <= 1e-4 && sv.id !== 'emp') st.flash = SKILL_ARC.fireDrain;
       }
+      if (isJam && !st.wasJam) st.flash = SKILL_ARC.fireDrain;
       if (rest <= 1e-6) st.maxRest = 0;
 
       if (st.wasLock && !locking && prevBars !== null && bars < prevBars - 1e-4) {
-        st.flash = HUD.fireFlashTime;
+        st.flash = SKILL_ARC.fireDrain;
         if (sv.id === 'emp') empFired = true;
       }
       if (view.fired?.[i]) {
-        st.flash = HUD.fireFlashTime;
+        st.flash = SKILL_ARC.fireDrain;
         if (sv.id === 'emp') empFired = true;
       } else if (st.flash > 0) {
         st.flash = Math.max(0, st.flash - stepDt);
@@ -292,25 +447,41 @@ export class WeaponsHud {
 
       st.prevRest = rest;
       st.wasLock = locking;
+      st.wasJam = isJam;
 
-      const resting = rest > 1e-6;
-      const lowCharge = !locking && !resting && !sv.ready && bars + 1e-6 < cost;
-      const state = locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
-      const frac = resting ? tileCooldownFrac(rest, st.maxRest || rest) : 0;
-      const clearedDeg = ((1 - frac) * 360).toFixed(1);
-      const restLabel = resting && rest > 0.3 ? rest.toFixed(1) : '';
-      const lockFrac = locking ? Math.max(0, Math.min(1, sv.lock.progress)) : 0;
-      const lockOffset = (LOCK_RING_CIRC * (1 - lockFrac)).toFixed(2);
       const fired = st.flash > 0;
+      const resting = !isJam && rest > 1e-6;
+      const lowCharge = !isJam && !locking && !resting && !sv.ready && bars + 1e-6 < cost;
+      const state = isJam ? 'active' : locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
+      const color = SKILL_COLORS[sv.id] || '#ffffff';
+
+      let fillFrac = 1;
+      if (fired) {
+        fillFrac = clamp(st.flash / SKILL_ARC.fireDrain, 0, 1);
+      } else if (isJam) {
+        fillFrac = jamming;
+      } else if (resting) {
+        fillFrac = clamp(1 - rest / (st.maxRest || rest), 0, 1);
+      } else if (lowCharge) {
+        fillFrac = clamp(bars / cost, 0, 1);
+      } else {
+        fillFrac = 1;
+      }
+
+      const showGlow = !fired && (state === 'ready' || state === 'locking');
+      const dashOffset = (1 - fillFrac).toFixed(3);
+      const stroke = fired ? '#ffffff' : color;
       const keyText = keys[i] ?? DEFAULT_KEYS[i] ?? '';
+      const labelName = SKILL_LABELS[sv.id] || sv.id.toUpperCase();
+      const lockFrac = locking ? clamp(sv.lock.progress, 0, 1) : 0;
+      const dotPt = arcPoint(seg, lockFrac);
+      const dotX = dotPt.x.toFixed(2);
+      const dotY = dotPt.y.toFixed(2);
 
       this._set(`s${i}id`, sv.id, () => {
         els.root.dataset.weapon = sv.id;
-        els.glyph.innerHTML = WEAPON_ICONS[sv.id] || '';
-        els.name.textContent = WEAPON_LABELS[sv.id] || sv.id.toUpperCase();
-        for (let p = 0; p < els.pips.length; p++) {
-          els.pips[p].classList.toggle('on', p < pipCount);
-        }
+        els.name.textContent = ` ${labelName}`;
+        els.glow.style.stroke = color;
       });
       this._set(`s${i}key`, keyText, () => {
         els.key.textContent = keyText;
@@ -321,19 +492,26 @@ export class WeaponsHud {
       this._set(`s${i}fired`, fired, () => {
         els.root.classList.toggle('fired', fired);
       });
-      this._set(`s${i}wipe`, resting ? clearedDeg : 'off', () => {
-        if (resting) {
-          els.wipe.style.background = `conic-gradient(transparent 0deg, transparent ${clearedDeg}deg, rgba(4, 6, 12, 0.8) ${clearedDeg}deg, rgba(4, 6, 12, 0.8) 360deg)`;
-        } else {
-          els.wipe.style.background = 'none';
-        }
+      this._set(`s${i}stroke`, stroke, () => {
+        els.fg.style.stroke = stroke;
       });
-      this._set(`s${i}rest`, restLabel, () => {
-        els.restText.textContent = restLabel;
+      this._set(`s${i}fill`, dashOffset, () => {
+        els.fg.setAttribute('stroke-dashoffset', dashOffset);
       });
-      this._set(`s${i}lock`, lockOffset, () => {
-        els.lockRing.style.strokeDashoffset = lockOffset;
+      this._set(`s${i}glow`, showGlow, () => {
+        els.glow.style.opacity = showGlow ? '0.45' : '0';
       });
+      this._set(`s${i}dotVis`, locking, () => {
+        els.dot.style.display = locking ? '' : 'none';
+      });
+      if (locking) {
+        this._set(`s${i}dotX`, dotX, () => {
+          els.dot.setAttribute('cx', dotX);
+        });
+        this._set(`s${i}dotY`, dotY, () => {
+          els.dot.setAttribute('cy', dotY);
+        });
+      }
     }
 
     const barStates = chargeBarStates(bars);
@@ -345,11 +523,11 @@ export class WeaponsHud {
         this._barPulse[i] = Math.max(0, this._barPulse[i] - stepDt);
       }
       this._barFull[i] = bs.full;
-      const fillPct = `${(bs.fill * 100).toFixed(1)}%`;
+      const offset = (1 - bs.fill).toFixed(3);
       const pulsing = this._barPulse[i] > 0;
       const be = this.barEls[i];
-      this._set(`b${i}fill`, fillPct, () => {
-        be.fill.style.width = fillPct;
+      this._set(`b${i}fill`, offset, () => {
+        be.fill.setAttribute('stroke-dashoffset', offset);
       });
       this._set(`b${i}full`, bs.full, () => {
         be.root.classList.toggle('full', bs.full);
@@ -451,10 +629,10 @@ export class WeaponsHud {
       const t = tags[i];
       const charging = t.progress > 1e-4;
       const blink = charging && t.timeLeft <= HUD.tagBlinkTail ? blinkOn(this._lockClock, HUD.tagBlinkHz) : true;
-      const offset = (TAG_RING_CIRC * (1 - Math.max(0, Math.min(1, t.progress)))).toFixed(2);
+      const offset = (TAG_RING_CIRC * (1 - clamp(t.progress, 0, 1))).toFixed(2);
       const lx = `${Math.round(t.x)}px`;
       const ly = `${Math.round(t.y)}px`;
-      const op = Math.max(0, Math.min(1, t.alpha)).toFixed(2);
+      const op = clamp(t.alpha, 0, 1).toFixed(2);
 
       this._set(`t${i}show`, true, () => {
         te.root.style.display = 'block';
@@ -463,7 +641,7 @@ export class WeaponsHud {
         te.root.dataset.side = t.side;
       });
       this._set(`t${i}w`, t.weapon, () => {
-        te.icon.innerHTML = WEAPON_ICONS[t.weapon] || '';
+        te.icon.innerHTML = TAG_ICONS[t.weapon] || '';
       });
       this._set(`t${i}x`, lx, () => {
         te.root.style.left = lx;

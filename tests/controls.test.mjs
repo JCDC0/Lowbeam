@@ -41,6 +41,9 @@ test('CONTROL_ACTIONS contains all configurable driving and menu actions', () =>
     'weapon1',
     'weapon2',
     'weapon3',
+    'weapon4',
+    'weapon5',
+    'engine',
     'camera',
     'reset',
     'interact',
@@ -138,6 +141,18 @@ test('weapon1, weapon2 and weapon3 default to 1/Z, 2/X, 3/V, map to D-pad up/dow
   assert.equal(rebound.weapon1[0], 'KeyU');
   assert.equal(keyLabel(rebound.weapon1[0]), 'U');
   assert.deepEqual(KEYS.weapon1, ['Digit1', 'KeyZ']);
+});
+
+test('weapon4, weapon5 and engine keys match the spec', () => {
+  assert.deepEqual(KEYS.weapon4, ['Digit4', 'KeyB']);
+  assert.deepEqual(KEYS.weapon5, ['Digit5', 'KeyT']);
+  assert.deepEqual(KEYS.engine, ['KeyG', '']);
+  assert.equal(ACTION_LABELS.weapon4, 'WEAPON 4');
+  assert.equal(ACTION_LABELS.weapon5, 'WEAPON 5');
+  assert.equal(ACTION_LABELS.engine, 'ENGINE ON / OFF');
+  assert.equal(PAD_LABELS.weapon4, '--');
+  assert.equal(PAD_LABELS.weapon5, '--');
+  assert.equal(PAD_LABELS.engine, '--');
 });
 
 test('old save with weapons key and missing weapon3 loads cleanly and D-pad right does not steer while driving', async () => {
