@@ -88,6 +88,14 @@ export function addBeamLight(x, y, z, color, dir) {
   if (n > 1e-6) dir.set(wx / n, wy / n, wz / n);
 }
 
+/** A soaked road mirrors the sky, the more the flatter it is looked at, so a wet evening is not a black road. */
+const WET_SKY = /* glsl */ `
+{
+  vec3 seen = normalize(cameraPosition - vPoolPos);
+  float flat_ = pow(1.0 - clamp(seen.y, 0.0, 1.0), 4.0);
+  totalEmissiveRadiance += mix(uEnvSky, uEnvHorizon, flat_) * uWet * step(0.9, vPoolN.y) * (0.05 + 0.42 * flat_);
+}`;
+
 /**
  * The pools in the fragment shader. A light with `spot` 1 is a street lamp head: it lights a
  * cone under it, full inside about 50 degrees from straight down and fading out by 66, with a
@@ -241,7 +249,11 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       fs = `varying vec3 vBake;\n#define POOL_BANDS ${POOL_BANDS.toFixed(1)}\n#define BEAMS ${BEAMS}\n${POOL_FRAGMENT}${fs}`;
       if (wet) extra += '\ndiffuseColor.rgb *= 1.0 - 0.4 * uWet;';
       extra += '\ntotalEmissiveRadiance += (uPoolsOn > 0.5 ? poolLight(vPoolPos, normalize(vPoolN)) : vBake) * diffuseColor.rgb;';
-      if (wet) extra += '\ntotalEmissiveRadiance += gWet;';
+      if (wet) {
+        for (const k of ['uEnvSky', 'uEnvHorizon']) shader.uniforms[k] = psxUniforms[k];
+        fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\n' + fs;
+        extra += '\ntotalEmissiveRadiance += gWet;' + WET_SKY;
+      }
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;

@@ -35,7 +35,7 @@ const smooth = (a, b, v) => {
 
 const NIGHT = {
   zenith: hex(0x020309), mid: hex(0x0a0f22), horizon: hex(0x1e2540), glow: hex(0x3a2a30), below: hex(0x07090f),
-  fog: hex(0x070a14), hemiSky: hex(0x4a5a82), hemiGround: hex(0x101012), hemi: 1.0,
+  fog: hex(0x070a14), hemiSky: hex(0x4a5a82), hemiGround: hex(0x181a20), hemi: 1.35,
   cloudLit: hex(0x3a4562), cloudDark: hex(0x0a0e1a),
 };
 const DAY = {
@@ -45,7 +45,7 @@ const DAY = {
 };
 const TWILIGHT = {
   zenith: hex(0x1a2252), mid: hex(0x5c4a7c), horizon: hex(0xf29a4a), glow: hex(0xffa850), below: hex(0x2a2630),
-  fog: hex(0x7a5c50), hemiSky: hex(0x8a74a0), hemiGround: hex(0x2c2420), hemi: 1.3,
+  fog: hex(0x7a5c50), hemiSky: hex(0x8a74a0), hemiGround: hex(0x5a4a42), hemi: 1.3,
   cloudLit: hex(0xffb48a), cloudDark: hex(0x6a4a62),
 };
 const GREY_DAY = { sky: hex(0x8e98a4), fog: hex(0x9aa4ae), cloud: hex(0xb0b8c2) };
@@ -145,7 +145,7 @@ export function skyLook(hour, cloud = 0) {
   const fog = grey(pal('fog'), GREY_DAY.fog, c);
   const hemiSky = grey(pal('hemiSky'), GREY_DAY.sky, c * 0.7);
   const hemiGround = pal('hemiGround');
-  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 0.15;
+  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 0.85;
 
   const sunDir = sunDirection(h);
   const moonDir = /** @type {Rgb} */ ([-sunDir[0], -sunDir[1], -sunDir[2]]);

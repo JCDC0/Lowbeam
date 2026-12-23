@@ -903,8 +903,8 @@ export class Drive {
     this.world.add(this.car.fx.group);
     this.gauges = createGauges(spec);
     audio.setCar(spec);
-    if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, spec, store.get('clusterStyle', 'car'));
-    else this.cluster.setSpec(spec, store.get('clusterStyle', 'car'));
+    if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, spec);
+    else this.cluster.setSpec(spec);
     if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
     this.dispatcher.reset();
@@ -1489,9 +1489,8 @@ export class Drive {
     this.time += dt;
     stepGauges(this.gauges, spec, s, dt);
     const cockpit = this.rig.view === 'cockpit';
-    this.cluster.show(!cockpit);
-    if (cockpit) car.cockpit.update(this.gauges, dt, this.time);
-    else this.cluster.draw(this.gauges, dt);
+    this.cluster.show(true);
+    this.cluster.draw(this.gauges, dt);
 
     this.areaTimer -= dt;
     if (this.areaTimer <= 0) {

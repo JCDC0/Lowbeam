@@ -467,7 +467,7 @@ html, body {
   background: var(--panel);
   border-left: 3px solid var(--amber);
 }
-/* In the cockpit the modeled gauges own the lower half, so the prompt sits up top. */
+/* In the cockpit the dash and steering wheel own the lower half, so the prompt sits up top. */
 #hud .prompt.cockpit {
   bottom: auto;
   top: 12vh;

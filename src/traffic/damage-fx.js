@@ -36,23 +36,33 @@ attribute float aAlpha;
 attribute vec3 aColor;
 varying float vAlpha;
 varying vec3 vColor;
+varying float vSeed;
 void main() {
+  vSeed = fract(float(gl_VertexID) * 0.618) * 6.283;
   vAlpha = aAlpha;
   vColor = aColor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = min(96.0 * uLines / 480.0, aSize * projectionMatrix[1][1] * uLines * 0.5 / max(-mv.z, 0.1));
+  gl_PointSize = min(170.0 * uLines / 480.0, aSize * 1.35 * projectionMatrix[1][1] * uLines * 0.5 / max(-mv.z, 0.1));
 }
 `;
 
 const FRAG = /* glsl */ `
+uniform float uLamp;
+uniform float uLit;
 varying float vAlpha;
 varying vec3 vColor;
+varying float vSeed;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = (1.0 - smoothstep(0.3, 1.0, d)) * vAlpha;
+  vec2 p = gl_PointCoord - 0.5;
+  float d = length(p) * 2.0;
+  // Billows: a few waves turned by the puff's own seed, so no two are the same disc.
+  vec2 q = mat2(cos(vSeed), sin(vSeed), -sin(vSeed), cos(vSeed)) * p * 7.0;
+  float n = 0.5 + 0.25 * (sin(q.x * 1.7 + 1.3 * sin(q.y * 1.9 + vSeed)) + sin(q.y * 2.3 + 1.6 * sin(q.x * 1.4)));
+  float a = (1.0 - smoothstep(0.0, 1.0, d + (n - 0.5) * 0.5)) * mix(0.55, 1.0, n) * vAlpha;
   if (a < 0.01) discard;
-  gl_FragColor = vec4(vColor, a);
+  // Smoke has no light of its own: at night it is as dark as the street.
+  gl_FragColor = vec4(vColor * mix(1.0, mix(1.0, 0.25, uLamp), uLit), a);
 }
 `;
 
@@ -78,7 +88,7 @@ class Puffs {
     this.geo.setAttribute('aAlpha', new THREE.BufferAttribute(this.alpha, 1));
     this.geo.setAttribute('aColor', new THREE.BufferAttribute(this.color, 3));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { uLines: psxUniforms.uLines },
+      uniforms: { uLines: psxUniforms.uLines, uLamp: psxUniforms.uLamp, uLit: { value: additive ? 0 : 1 } },
       vertexShader: VERT,
       fragmentShader: FRAG,
       transparent: true,

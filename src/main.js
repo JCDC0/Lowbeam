@@ -243,9 +243,6 @@ function step(now) {
     renderGarage();
   } else if (state === 'settings') {
     const ev = settings.update(input);
-    if (drive?.cluster && drive.car?.spec) {
-      drive.cluster.setSpec(drive.car.spec, store.get('clusterStyle', 'car'));
-    }
     if (ev === 'back') setState(prevSettingsState);
     else if (ev === 'controls') {
       prevControlsState = 'settings';

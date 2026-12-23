@@ -5,7 +5,6 @@ import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS' };
 const TIME_LABELS = { cycle: 'SUNSET TO NIGHT', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
-import { CLUSTER_STYLES } from './cluster-styles.js';
 import { LEVELS } from '../render/weather.js';
 import { applyTime, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { musicPanel } from './music-panel.js';
@@ -300,11 +299,6 @@ export function settingsScreen(ui, stage = null) {
             <span class="ac-pill click" data-act="toggle-render" id="set-render-val">NATIVE</span>
             <span class="hints-inline" id="set-render-hint">NATIVE / 1080 / 720 LINES</span>
           </div>
-          <div class="ac-row click" data-row="cluster">
-            <span class="ac-rlabel">SPEEDOMETER</span>
-            <span class="ac-pill click" data-act="toggle-cluster" id="set-cluster-val">PER CAR</span>
-            <span class="hints-inline">PER CAR / CLASSIC / RACING / TWIN / SPORT / DIGITAL / VFD</span>
-          </div>
           <div class="ac-row click" data-row="weather">
             <span class="ac-rlabel">WEATHER</span>
             <span class="ac-pill click" data-act="toggle-weather" id="set-weather-val">CLEAR</span>
@@ -352,15 +346,18 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-header">CONFIGURATION HELP</div>
           <div class="ac-info-row"><span class="k">TRANSMISSION</span><span class="v">AUTO / MANUAL</span></div>
           <div class="ac-info-row"><span class="k">DISPLAY TARGET</span><span class="v">NATIVE / 1080 / 720</span></div>
-          <div class="ac-info-row"><span class="k">SPEEDOMETER</span><span class="v">PER CAR / 6 STYLES</span></div>
           <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">NET / VIGNETTE / BLUR</span></div>
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
-            <b>SPEEDOMETER:</b> HUD cluster style in outside views. PER CAR matches each vehicle's instruments; or lock to Classic, Racing, Twin, Sport, Digital or VFD.<br><br>
+<<<<<<< HEAD
             <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> SUNSET TO NIGHT starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
+=======
+            <b>WEATHER:</b> Rain soaks the roads so the lamps shine in them, closes the fog in and streaks the air; a storm is the thickest. Looks only for now: the car grips the same.<br><br>
+            <b>TIME OF DAY:</b> Night, dusk, dawn or day, or a cycle that runs from dusk through the night to the next day in 24 minutes. The lamps and the lit windows go out by day; rain brings the clouds.<br><br>
+>>>>>>> overhaul/p6-hud
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
             <b>MUSIC:</b> Each folder of songs plays for the moods you give it: the menus, a quiet drive, a race, the pass, a police chase. Lock one folder to hear only it, switch a folder off, add your own songs or a whole folder, and mark the songs with a singer to skip them with VOCALS OFF. Your songs stay in this browser.
           </div>
@@ -377,11 +374,8 @@ export function settingsScreen(ui, stage = null) {
   const transEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-trans-val'));
   const renderEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-render-val'));
   const renderHint = /** @type {HTMLElement} */ (s.el.querySelector('#set-render-hint'));
-  const clusterEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-cluster-val'));
   const weatherEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-weather-val'));
   const timeEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-time-val'));
-  const CLUSTER_CHOICES = ['car', ...CLUSTER_STYLES];
-  const CLUSTER_LABELS = { car: 'PER CAR', classic: 'CLASSIC', tuner: 'RACING TACH', twin: 'TWIN DIAL', sport: 'SPORT TACH', digital: 'DIGITAL LCD', vfd: '1984 VFD' };
   let sel = 0;
   /** Which of the SCREEN FX row's three pills A and D point at. */
   let fxSel = 0;
@@ -456,15 +450,6 @@ export function settingsScreen(ui, stage = null) {
     sync();
   }
 
-  function setClusterChoice(style) {
-    store.set('clusterStyle', style);
-    const drive = window.__lowbeam?.drive;
-    if (drive?.cluster && drive.car?.spec) {
-      drive.cluster.setSpec(drive.car.spec, style);
-    }
-    sync();
-  }
-
   /** @param {import('../render/weather.js').Weather} w */
   function setWeatherChoice(w) {
     saveWeather(w);
@@ -492,11 +477,6 @@ export function settingsScreen(ui, stage = null) {
     renderHint.textContent = `NATIVE (${nativeLines}) / 1080 / 720 LINES`;
     renderEl.classList.toggle('cyan', curChoice !== 'native');
     renderEl.classList.toggle('on', curChoice === 'native');
-
-    const curCluster = store.get('clusterStyle', 'car');
-    clusterEl.textContent = CLUSTER_LABELS[curCluster] ?? String(curCluster).toUpperCase();
-    clusterEl.classList.toggle('cyan', curCluster !== 'car');
-    clusterEl.classList.toggle('on', curCluster === 'car');
 
     const curWeather = currentWeather();
     weatherEl.textContent = curWeather.toUpperCase();
@@ -560,10 +540,6 @@ export function settingsScreen(ui, stage = null) {
       }
       if (rowId === 'render') {
         clickedAction = 'toggle-render';
-        return;
-      }
-      if (rowId === 'cluster') {
-        clickedAction = 'toggle-cluster';
         return;
       }
       if (rowId === 'weather') {
@@ -632,11 +608,6 @@ export function settingsScreen(ui, stage = null) {
         } else if (action === 'toggle-render') {
           stepRenderHeight(1);
           audio.ui('select');
-        } else if (action === 'toggle-cluster') {
-          const curC = store.get('clusterStyle', 'car');
-          const nextC = CLUSTER_CHOICES[(CLUSTER_CHOICES.indexOf(curC) + 1) % CLUSTER_CHOICES.length];
-          setClusterChoice(nextC);
-          audio.ui('select');
         } else if (action === 'toggle-weather') {
           setWeatherChoice(nextWeather());
           audio.ui('select');
@@ -691,12 +662,6 @@ export function settingsScreen(ui, stage = null) {
         } else if (sel === 1) {
           stepRenderHeight(-1);
           audio.ui('move');
-        } else if (sel === 2) {
-          const curC = store.get('clusterStyle', 'car');
-          const idx = CLUSTER_CHOICES.indexOf(curC);
-          const nextC = CLUSTER_CHOICES[(idx + CLUSTER_CHOICES.length - 1) % CLUSTER_CHOICES.length];
-          setClusterChoice(nextC);
-          audio.ui('move');
         } else if (sel === WEATHER_ROW) {
           setWeatherChoice(nextWeather(-1));
           audio.ui('move');
@@ -728,12 +693,6 @@ export function settingsScreen(ui, stage = null) {
         } else if (sel === 1) {
           stepRenderHeight(1);
           audio.ui('move');
-        } else if (sel === 2) {
-          const curC = store.get('clusterStyle', 'car');
-          const idx = CLUSTER_CHOICES.indexOf(curC);
-          const nextC = CLUSTER_CHOICES[(idx + 1) % CLUSTER_CHOICES.length];
-          setClusterChoice(nextC);
-          audio.ui('move');
         } else if (sel === WEATHER_ROW) {
           setWeatherChoice(nextWeather());
           audio.ui('move');
@@ -761,12 +720,6 @@ export function settingsScreen(ui, stage = null) {
           sync();
         } else if (sel === 1) {
           stepRenderHeight(1);
-          audio.ui('select');
-        } else if (sel === 2) {
-          const curC = store.get('clusterStyle', 'car');
-          const idx = CLUSTER_CHOICES.indexOf(curC);
-          const nextC = CLUSTER_CHOICES[(idx + 1) % CLUSTER_CHOICES.length];
-          setClusterChoice(nextC);
           audio.ui('select');
         } else if (sel === WEATHER_ROW) {
           setWeatherChoice(nextWeather());
@@ -854,7 +807,7 @@ export function controlsScreen(ui, initialInput = null) {
           <div class="ac-notice" style="margin-top: 14px;">
             <b>KEY REBINDING:</b> Select a slot with <b>W/S</b> and <b>A/D</b> (or click), then press <b>Enter</b> to rebind. Press the new key, or <b>Esc</b> to cancel. If a key is already assigned, it will swap places automatically.<br><br>
             <b>MANUAL GEARS:</b> Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. Mind the tachometer: over-rev downshifts cause thermal damage.<br><br>
-            <b>COCKPIT VIEW:</b> Press <b>C</b> to cycle camera views. Cockpit features tachometer needle, digital speed, boost gauge, water temp, and sequential shift lamps.<br><br>
+            <b>COCKPIT VIEW:</b> Press <b>C</b> to cycle camera views. First-person interior view with steering wheel and the classic HUD gauge cluster.<br><br>
             <b>HIGHWAY DUELS:</b> Press <b>H</b> while tailing a rival on the expressway to challenge them to a street race.<br><br>
             <b>NITROUS:</b> Hold <b>N</b> at full throttle for a shot of torque. It heats the engine and wears it a little; held on the limiter it over-revs and hurts it. Shift up in time. Refill at any pump.
           </div>

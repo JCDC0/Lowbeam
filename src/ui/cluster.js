@@ -1,22 +1,17 @@
 /**
  * The arcade gauge cluster, drawn on an upright canvas in the bottom right: a big round
  * tachometer with a red zone, needle and shift lights, digital speed and gear in its lower gap,
- * the warning symbols across its face, and four small dials curving up its left side and over its
- * top (FUEL, TEMP, BOOST or VAC, EXH). This is the `classic` style; `Cluster` draws the others
- * from `cluster-styles.js` on the same canvas and arc.
+ * the warning symbols across its face, four small dials curving up its left side and over its
+ * top (FUEL, TEMP, BOOST or VAC, EXH), and the nitrous bar up the right edge.
  */
 
 import { BOOST_MIN, EXH_MAX, EXH_MIN, INTAKE_MIN, TEMP_MAX, TEMP_MIN, TEMP_RED } from '../vehicles/gauges.js';
 import { clamp } from '../core/mathx.js';
 import { FONT as FACES } from '../render/fonts.js';
-import { store } from '../core/store.js';
-import { CLUSTER_H, CLUSTER_W, MAIN, arcSpot, clusterStyleOf, dialLamps, drawStyled, paintNitrous, warningLamps } from './cluster-styles.js';
-import { paintDial } from '../vehicles/instruments.js';
-
-export { CLUSTER_STYLES, clusterStyleOf } from './cluster-styles.js';
 
 /** @typedef {import('../vehicles/gauges.js').Gauges} Gauges */
 /** @typedef {import('../vehicles/specs.js').CarSpec} CarSpec */
+/** @typedef {'engine' | 'wrench' | 'overrev' | 'battery' | 'temp' | 'fuel' | 'nitrous'} IconName */
 
 const FONT = FACES.display;
 const AMBER = '#ffb43c';
@@ -32,9 +27,190 @@ const SWEEP = Math.PI * 1.5;
 const T0 = (Math.PI * 5) / 6;
 const TSWEEP = (Math.PI * 4) / 3;
 
+/** The cluster canvas, upright. */
+export const CLUSTER_W = 300;
+export const CLUSTER_H = 400;
+/** Where the main dial sits, and its radius. */
+export const MAIN = { x: 172, y: 290, r: 100 };
+
+/** The colors of a lit warning symbol. */
+export const LAMP_AMBER = '#ffa020';
+export const LAMP_RED = '#ff3a2a';
+
+/** The nitrous bar's blue, and the brighter blue while it flows. */
+export const N2O_BLUE = '#2a7cff';
+export const N2O_FLOW = '#8fd8ff';
+/** Where the nitrous bar stands: up the right edge, beside the main dial. */
+export const N2O_BAR = { x: 282, y0: 200, y1: 372, w: 9 };
+
 const W = CLUSTER_W;
 const H = CLUSTER_H;
 const TACH = MAIN;
+
+/**
+ * A spot on the arc the small gauges follow round the main dial: `deg` measured on the canvas
+ * (180 is straight left, 270 straight up), `gap` from the main dial's rim to the small one's center.
+ * @param {number} deg @param {number} gap @param {{ x: number, y: number, r: number }} [main]
+ */
+export function arcSpot(deg, gap, main = MAIN) {
+  const a = (deg * Math.PI) / 180;
+  const d = main.r + gap;
+  return { x: main.x + Math.cos(a) * d, y: main.y + Math.sin(a) * d };
+}
+
+/**
+ * The warning and nitrous symbols, drawn as strokes so they read at any size.
+ * Centered on (x, y), `size` across.
+ * @param {CanvasRenderingContext2D} g @param {IconName} name @param {number} x @param {number} y
+ * @param {number} size @param {string} color @param {number} [glow] blur of the glow, 0 for none
+ */
+export function paintIcon(g, name, x, y, size, color, glow = 0) {
+  const u = size / 24;
+  const path = (pts, close = true) => {
+    g.beginPath();
+    pts.forEach(([a, b], i) => (i ? g.lineTo(x + a * u, y + b * u) : g.moveTo(x + a * u, y + b * u)));
+    if (close) g.closePath();
+    g.stroke();
+  };
+  g.strokeStyle = color;
+  g.fillStyle = color;
+  g.lineWidth = Math.max(1, 2 * u);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.shadowColor = color;
+  g.shadowBlur = glow;
+  if (name === 'engine') {
+    path([[-8, -2], [-6, -2], [-6, -5], [-3, -5], [-3, -8], [3, -8], [3, -5], [6, -5], [8, -3], [10, -3], [10, 4], [8, 4], [6, 7], [-3, 7], [-5, 4], [-8, 4]]);
+    path([[-11, -3], [-11, 5]], false);
+    path([[-11, 1], [-8, 1]], false);
+  } else if (name === 'wrench') {
+    g.lineWidth = Math.max(1, 3.2 * u);
+    path([[-8, 8], [2, -2]], false);
+    g.lineWidth = Math.max(1, 2.6 * u);
+    g.beginPath();
+    g.arc(x + 5 * u, y - 5 * u, 4.5 * u, -Math.PI / 4 + 0.8, -Math.PI / 4 - 0.8 + Math.PI * 2);
+    g.stroke();
+  } else if (name === 'overrev') {
+    g.beginPath();
+    g.arc(x, y + 5 * u, 11 * u, Math.PI * 1.05, Math.PI * 1.95);
+    g.stroke();
+    path([[-9, -1], [-7, 1]], false);
+    path([[9, -1], [7, 1]], false);
+    g.lineWidth = Math.max(1, 2.6 * u);
+    path([[0, 5], [8, -3]], false);
+    g.beginPath();
+    g.arc(x, y + 5 * u, 2.4 * u, 0, Math.PI * 2);
+    g.fill();
+  } else if (name === 'battery') {
+    g.strokeRect(x - 10 * u, y - 5 * u, 20 * u, 13 * u);
+    g.fillRect(x - 7 * u, y - 8 * u, 4 * u, 3 * u);
+    g.fillRect(x + 3 * u, y - 8 * u, 4 * u, 3 * u);
+    path([[-7, 1.5], [-3, 1.5]], false);
+    path([[3, 1.5], [7, 1.5]], false);
+    path([[5, -0.5], [5, 3.5]], false);
+  } else if (name === 'temp') {
+    g.lineWidth = Math.max(1, 2.6 * u);
+    path([[0, -10], [0, 3]], false);
+    g.beginPath();
+    g.arc(x, y + 5 * u, 3.4 * u, 0, Math.PI * 2);
+    g.fill();
+    g.lineWidth = Math.max(1, 1.8 * u);
+    path([[2, -7], [5, -7]], false);
+    path([[2, -3], [5, -3]], false);
+    path([[-11, 10], [-9, 8], [-7, 10], [-5, 8]], false);
+    path([[5, 8], [7, 10], [9, 8], [11, 10]], false);
+  } else if (name === 'fuel') {
+    g.strokeRect(x - 9 * u, y - 9 * u, 11 * u, 19 * u);
+    g.fillRect(x - 7 * u, y - 7 * u, 7 * u, 5 * u);
+    path([[2, -5], [6, -5], [8, -3], [8, 6], [6, 8]], false);
+  } else if (name === 'nitrous') {
+    path([[-4, -5], [-5, -3], [-5, 10], [5, 10], [5, -3], [4, -5], [2, -6], [-2, -6]]);
+    g.fillRect(x - 2 * u, y - 9 * u, 4 * u, 3 * u);
+    path([[0, -9], [0, -11], [6, -11]], false);
+    path([[-5, 2], [5, 2]], false);
+  }
+  g.shadowBlur = 0;
+  g.lineCap = 'butt';
+  g.lineJoin = 'miter';
+}
+
+/**
+ * The warning lamps, lit or not, in fixed order, each with its symbol.
+ * @param {Gauges} gs @param {number} t
+ * @returns {{ label: string, icon: IconName, on: boolean, red: boolean }[]}
+ */
+export function warningLamps(gs, t) {
+  const blink = Math.floor(t * 4) % 2 === 0;
+  const fast = Math.floor(t * 12) % 2 === 0;
+  return [
+    { label: 'CHECK', icon: 'engine', on: !!gs.blown && blink, red: false },
+    { label: 'DMG', icon: 'wrench', on: (gs.damage ?? 0) > 0.3, red: false },
+    { label: 'REV', icon: 'overrev', on: (gs.overrev ?? 0) > 0 && fast, red: true },
+    { label: 'ENG OFF', icon: 'battery', on: !gs.engineOn, red: true },
+    { label: 'HOT', icon: 'temp', on: (gs.temp ?? 84) >= 115, red: true },
+    { label: 'FUEL', icon: 'fuel', on: gs.tank > 0 && gs.fuel / gs.tank < 0.15, red: false },
+  ];
+}
+
+/**
+ * The warning symbols in fixed slots from x0 to x1 on y: lit ones in amber or red with a glow, the
+ * rest a faint outline in `off`, so nothing moves when one lights.
+ * @param {CanvasRenderingContext2D} g @param {number} x0 @param {number} x1 @param {number} y
+ * @param {number} size @param {ReturnType<typeof warningLamps>} lamps @param {string} off
+ */
+export function lampIcons(g, x0, x1, y, size, lamps, off) {
+  const step = (x1 - x0) / lamps.length;
+  lamps.forEach((l, i) => {
+    const x = x0 + step * (i + 0.5);
+    if (l.on) paintIcon(g, l.icon, x, y, size, l.red ? LAMP_RED : LAMP_AMBER, 9);
+    else paintIcon(g, l.icon, x, y, size, off, 0);
+  });
+  g.shadowBlur = 0;
+}
+
+/**
+ * The warning symbols inside the main dial, in a straight row across the face.
+ * @param {CanvasRenderingContext2D} g @param {number} cx @param {number} cy @param {number} r
+ * @param {ReturnType<typeof warningLamps>} lamps @param {string} off
+ * @param {{ y: number, span: number, size?: number }} place
+ */
+export function dialLamps(g, cx, cy, r, lamps, off, place) {
+  const size = r * (place.size ?? 0.14);
+  lampIcons(g, cx - r * place.span, cx + r * place.span, cy + r * place.y, size, lamps, off);
+}
+
+/**
+ * The nitrous bottle: a thin upright bar beside the main dial with the bottle symbol on top.
+ * It glows while it flows and blinks the symbol when the bottle is empty.
+ * @param {CanvasRenderingContext2D} g @param {Gauges} gs @param {number} t
+ */
+export function paintNitrous(g, gs, t) {
+  const { x, y0, y1, w } = N2O_BAR;
+  const level = Math.max(0, Math.min(1, gs.n2o ?? 1));
+  const flow = !!gs.n2oOn;
+  g.save();
+  g.fillStyle = 'rgba(0, 0, 0, 0.55)';
+  g.fillRect(x - w / 2 - 2, y0 - 2, w + 4, y1 - y0 + 4);
+  const top = y1 - (y1 - y0) * level;
+  g.fillStyle = flow ? N2O_FLOW : N2O_BLUE;
+  g.shadowColor = N2O_FLOW;
+  g.shadowBlur = flow ? 10 : 0;
+  g.fillRect(x - w / 2, top, w, y1 - top);
+  g.shadowBlur = 0;
+  g.strokeStyle = 'rgba(160, 200, 255, 0.5)';
+  g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) {
+    const y = y1 - ((y1 - y0) * i) / 4;
+    g.beginPath();
+    g.moveTo(x - w / 2, y);
+    g.lineTo(x + w / 2, y);
+    g.stroke();
+  }
+  const empty = level <= 0.001;
+  const lit = flow || (empty ? Math.floor(t * 3) % 2 === 0 : level > 0);
+  paintIcon(g, 'nitrous', x, y0 - 16, 20, empty ? (lit ? LAMP_AMBER : '#3a3a3a') : flow ? N2O_FLOW : N2O_BLUE, flow ? 8 : 0);
+  g.restore();
+}
 
 /**
  * End of the tach scale: the redline plus 1,000 rpm, rounded up to the next 1,000. The blow
@@ -291,7 +467,7 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
   }
   g.shadowBlur = 0;
 
-  if (!cockpit) dialLamps(g, cx, cy, R, warningLamps(gs, t), 'rgba(233, 237, 242, 0.18)', { row: true, y: -0.3, span: 0.4 });
+  if (!cockpit) dialLamps(g, cx, cy, R, warningLamps(gs, t), 'rgba(233, 237, 242, 0.18)', { y: -0.3, span: 0.4 });
   else if (blown) {
     g.fillStyle = flash ? RED : 'rgba(255, 59, 47, 0.2)';
     g.font = `bold 24px ${FONT}`;
@@ -370,8 +546,8 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
 }
 
 export class Cluster {
-  /** @param {HTMLElement} parent @param {CarSpec} spec @param {string | null} [override] */
-  constructor(parent, spec, override = null) {
+  /** @param {HTMLElement} parent @param {CarSpec} spec */
+  constructor(parent, spec) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'gauges';
     parent.appendChild(this.canvas);
@@ -380,41 +556,15 @@ export class Cluster {
     this.canvas.height = H * dpr;
     this.g = /** @type {CanvasRenderingContext2D} */ (this.canvas.getContext('2d'));
     this.g.scale(dpr, dpr);
-    this.setSpec(spec, override);
+    this.setSpec(spec);
     this.t = 0;
   }
 
-  /**
-   * The car, and optionally one style for every car (`CLUSTER_STYLES`, or 'car' or null for the
-   * car's own, `spec.dash.hud`).
-   * @param {CarSpec} spec @param {string | null} [override]
-   */
-  setSpec(spec, override = this.override ?? store.get('clusterStyle', 'car')) {
+  /** @param {CarSpec} spec */
+  setSpec(spec) {
     this.spec = spec;
-    this.override = override;
-    this.style = clusterStyleOf(spec, override);
     this.maxRpm = maxRpmOf(spec);
-    /** @type {Map<string, HTMLCanvasElement>} */
-    this.faces = new Map();
   }
-
-  /**
-   * Dial faces are painted once per car into an image at twice the size and drawn from there.
-   * @type {import('./cluster-styles.js').DialPainter}
-   */
-  dial = (g, cx, cy, m, type, spec, face) => {
-    const key = `${type}|${face}|${m}`;
-    let c = this.faces.get(key);
-    if (!c) {
-      c = document.createElement('canvas');
-      c.width = c.height = Math.ceil(m * 4);
-      const cg = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-      cg.scale(2, 2);
-      paintDial(cg, m, m, m, type, spec, face);
-      this.faces.set(key, c);
-    }
-    g.drawImage(c, cx - m, cy - m, m * 2, m * 2);
-  };
 
   /** @param {boolean} on */
   show(on) {
@@ -424,8 +574,7 @@ export class Cluster {
   /** @param {Gauges} gs @param {number} dt */
   draw(gs, dt) {
     this.t += dt;
-    if (this.style === 'classic') drawCluster(this.g, gs, this.spec, this.t, W, H, false);
-    else drawStyled(this.g, this.style, gs, this.spec, this.t, this.dial);
-    paintNitrous(this.g, gs, this.t, this.style);
+    drawCluster(this.g, gs, this.spec, this.t, W, H, false);
+    paintNitrous(this.g, gs, this.t);
   }
 }
