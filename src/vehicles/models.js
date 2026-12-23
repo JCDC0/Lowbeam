@@ -15,6 +15,7 @@ import { tailLampsOn } from '../render/tail-lamps.js';
 import { bakeGeometry } from '../render/bake.js';
 import { clamp, damp } from '../core/mathx.js';
 import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, stationCurve } from './loft.js';
+import { lensSpots } from '../traffic/wheels.js';
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
 /** @typedef {[number, number, number]} V3 */
@@ -652,7 +653,8 @@ export class CarModel {
     this.flares.frustumCulled = false;
     this.flares.renderOrder = 2;
     this.flares.visible = false;
-    this.group.add(this.flares);
+    // On the body, so the glow leans and dives with the lens it belongs to.
+    this.bodyRoot.add(this.flares);
   }
 
   /**
@@ -819,27 +821,16 @@ function tailSpots(body, tail, spec) {
 }
 
 /**
- * The middle of a part's vertices on each side of the body, its left (+x) first; null unless the
+ * The middle of a part on each side of the body, its left (+x) first; null unless the
  * part has vertices on both sides.
  * @param {THREE.Mesh} body @param {THREE.Material} part
  * @returns {[number, number, number][] | null}
  */
 function partSpots(body, part) {
-  const pos = body.geometry.attributes.position;
   const mats = /** @type {THREE.Material[]} */ (body.material);
-  const acc = [[0, 0, 0, 0], [0, 0, 0, 0]];
-  for (const g of body.geometry.groups) {
-    if (mats[g.materialIndex ?? 0] !== part) continue;
-    for (let i = g.start; i < g.start + g.count; i++) {
-      const a = acc[pos.getX(i) > 0 ? 0 : 1];
-      a[0] += pos.getX(i);
-      a[1] += pos.getY(i);
-      a[2] += pos.getZ(i);
-      a[3]++;
-    }
-  }
-  if (!acc[0][3] || !acc[1][3]) return null;
-  return acc.map((a) => /** @type {[number, number, number]} */ ([a[0] / a[3], a[1] / a[3], a[2] / a[3]]));
+  const own = body.geometry.groups.filter((g) => mats[g.materialIndex ?? 0] === part);
+  const spots = lensSpots(body.geometry.attributes.position.array, (i) => own.some((g) => i >= g.start && i < g.start + g.count));
+  return spots[0] && spots[1] ? /** @type {[number, number, number][]} */ (spots) : null;
 }
 
 /** Fixed colors for the parts of a body baked into one geometry; paint is tinted per instance. */

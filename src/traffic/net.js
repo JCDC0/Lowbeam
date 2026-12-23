@@ -10,7 +10,7 @@
  * Crossings of city streets also get traffic lights.
  */
 
-import { clamp } from '../core/mathx.js';
+import { clamp, wrapAngle } from '../core/mathx.js';
 import { crossClear } from '../world/junctions.js';
 
 /** @typedef {import('../world/roads.js').Road} Road */
@@ -252,6 +252,13 @@ export class TrafficNet {
     return right ? this.inner(lane) : 0;
   }
 
+  /** The cosine between the ways of two lanes at two places. @param {Lane} from @param {number} s @param {Lane} to @param {number} toS */
+  bends(from, s, to, toS) {
+    const a = this.sample(from, s, _ra);
+    const b = this.sample(to, toS, _rb);
+    return a.tx * b.tx + a.tz * b.tz;
+  }
+
   /** Whether going from (from, s) on to (to, toS) is a turn to the right. @param {Lane} from @param {number} s @param {Lane} to @param {number} toS */
   turnsRight(from, s, to, toS) {
     const a = this.sample(from, s, _ra);
@@ -339,7 +346,8 @@ export class TrafficNet {
             const targetS = this.laneS(tl, hit.s);
             const right = this.turnsRight(lane, lane.length, tl, targetS);
             if (tl.index !== this.turnLane(tl, right) || lane.ends.some((e) => e.lane === tl)) continue;
-            lane.ends.push({ lane: tl, at: lane.length, toS: targetS, kind: 'turn', weight: lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane) ? 0.5 : 0 });
+            const ends = this.turnEnds(lane, lane.length, tl, targetS, stopS);
+            lane.ends.push({ lane: tl, ...ends, kind: 'turn', weight: lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane) ? 0.5 : 0 });
           }
           for (const tl of throughLanes) {
             const throughS = this.laneS(tl, hit.s);
@@ -349,7 +357,8 @@ export class TrafficNet {
             const right = this.turnsRight(tl, throughS, depart0, 3);
             const departLane = this.lane(road.id, back, this.turnLane(depart0, right));
             if (!departLane || tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) continue;
-            tl.mids.push({ lane: departLane, at: Math.max(0, throughS - 2), toS: 3, kind: 'turn', weight: tl.index === this.turnLane(tl, right) ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
+            const mid = Math.max(0, throughS - 2);
+            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
           }
         } else {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
@@ -389,7 +398,9 @@ export class TrafficNet {
     } else {
       for (const dir of /** @type {const} */ ([1, -1])) {
         const al = this.lane(from.id, dir, 0);
-        if (al) al.mids.push({ lane: rl, at: this.laneS(al, link.from.s) - 6, toS: 0, kind: 'turn', weight: 0.2 });
+        if (!al) continue;
+        const at = this.laneS(al, link.from.s) - 6;
+        al.mids.push({ lane: rl, ...this.turnEnds(al, at, rl, 0, Math.max(0, at - TURN_EARLY)), kind: 'turn', weight: 0.2 });
       }
     }
     if (to.def.cls === 'expressway') {
@@ -515,9 +526,11 @@ export class TrafficNet {
             const stub = (!other.closed && other.length - so < 8) || (!lane.closed && s < 3) || lane.index !== this.turnLane(lane, right);
             const dot = _a.tx * _s.tx + _a.tz * _s.tz;
             if (Math.abs(dot) > 0.85) continue;
-            if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 15)) {
+            // Reached already from the side road's end, perhaps a little way off: a second one there would be a kink.
+            if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 25)) {
               const { at, toS } = this.turnEnds(lane, s - 2, other, so + 3, stopS);
-              lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: stub ? 0 : 0.14, yield: this.crossing(lane, s, other, toS, ps) });
+              const back = dot < TOO_SHARP;
+              lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: stub || back ? 0 : 0.14, yield: this.crossing(lane, s, other, toS, ps) });
             }
           }
         }
@@ -528,32 +541,35 @@ export class TrafficNet {
   }
 
   /**
-   * Where a turn leaves its lane and lands on the other: 2 m before the crossing and 3 m past it.
-   * Where a street meets an avenue at a slant the two lanes' lines meet well away from the crossing,
-   * and the start or the landing can fall on the wrong side of that point: the curve was a kink that
-   * cut the corner off the road (T-04, 18 turns at 0.10.46). Such a turn's ends are moved back and on
-   * until each is TURN_CLEAR from the point; every other turn keeps its ends. Never before the lane's
-   * stop line.
+   * Where a turn leaves its lane and lands on the other: far enough from the point where the two lanes' lines meet for a curve a car can
+   * drive (`TURN_WANT`), and never before the lane's stop line. `at` and `toS` are the nearest it may be to the crossing's middle.
    * @param {Lane} lane @param {number} at @param {Lane} other @param {number} toS @param {number} stopS
    */
   turnEnds(lane, at, other, toS, stopS) {
     const a = this.sample(lane, at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
     const b = this.sample(other, toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
-    const cross = b.tx * a.tz - b.tz * a.tx;
-    if (Math.abs(cross) < 0.05) return { at, toS };
-    const dx = b.x - a.x;
-    const dz = b.z - a.z;
-    const t = (dz * b.tx - dx * b.tz) / cross;
-    const u = (a.tz * dx - a.tx * dz) / cross;
-    if (t > 0 && u > 0) return { at, toS };
-    const leave = Math.max(stopS + 0.5, at - Math.max(0, TURN_CLEAR - t));
-    const land = toS + Math.max(0, TURN_CLEAR - u);
+    const c = corner(a, b);
+    // Back almost the way it came: nobody drives that in one go, so the ends stay by the corner and the car goes round there. And two roads that
+    // run nearly alongside meet nowhere near.
+    if (!c || c.bend < 0.5 || Math.cos(c.bend) < TOO_SHARP) return { at, toS };
+    // The sharper the corner, the farther a circle cuts across its inside.
+    const [want, cut] = c.right ? TURN_WANT.right : TURN_WANT.left;
+    const need = Math.min(want, cut / (1 / Math.cos(c.bend / 2) - 1)) * Math.tan(c.bend / 2);
+    const leave = Math.min(at, Math.max(stopS + 0.5, at - Math.max(0, need - c.t)));
+    const land = toS + Math.max(0, need - c.u);
     return { at: leave, toS: other.closed ? land : Math.min(other.length, land) };
   }
 }
 
-/** Meters a turn's ends keep from the point where its two lanes' lines meet (`turnEnds`). */
-const TURN_CLEAR = 3;
+/** The radius a turn is laid out for where the crossing has room (m): a left one hugs the corner, a right one goes across. The second number is
+ * how far it may cut inside the corner. */
+const TURN_WANT = { left: [6.5, 2.5], right: [11, 5] };
+/** The most a turn off a road without a stop line begins before its crossing (m). */
+const TURN_EARLY = 11;
+/** Ways that point back harder than this (the cosine between them) are no driver's choice. */
+const TOO_SHARP = -0.7;
+/** No turn is wider than this, so a car drives straight up to it (m). */
+const TURN_WIDEST = 18;
 
 /** Meters a turn costs on top of its length, so a route does not zigzag for nothing. */
 const TURN_COST = 8;
@@ -617,13 +633,77 @@ const _a = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 const _s = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 
 /**
- * Builds a cubic Bezier turn curve connecting two lane points and headings.
+ * Where the lines of two lanes meet: `t` meters ahead of the first point, `u` before the second, and how far the way bends there.
+ * Null when they run nearly the same way or straight back.
+ * @param {{ x: number, z: number, tx: number, tz: number }} a @param {{ x: number, z: number, tx: number, tz: number }} b
+ */
+function corner(a, b) {
+  const cross = b.tx * a.tz - b.tz * a.tx;
+  if (Math.abs(cross) < 0.08) return null;
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  return {
+    t: (dz * b.tx - dx * b.tz) / cross,
+    u: (a.tz * dx - a.tx * dz) / cross,
+    bend: Math.abs(wrapAngle(Math.atan2(b.tx, b.tz) - Math.atan2(a.tx, a.tz))),
+    right: cross < 0,
+  };
+}
+
+/**
+ * A turn as a car drives it: straight up to the corner, round on one circle, straight out of it. Null when the two lines do not meet between the points.
+ * @param {{ x: number, z: number, tx: number, tz: number, y?: number }} from
+ * @param {{ x: number, z: number, tx: number, tz: number, y?: number }} to
+ */
+function arcTurn(from, to) {
+  const c = corner(from, to);
+  if (!c || c.t < 0.8 || c.u < 0.8 || c.bend > 2.7) return null;
+  // Copies: the points handed in are scratch objects, and the curve outlives them.
+  const q0 = { ...from };
+  const q1 = { ...to };
+  const tan = Math.tan(c.bend / 2);
+  const reach = Math.min(c.t, c.u, TURN_WIDEST * tan);
+  const minR = reach / tan;
+  const arc = minR * c.bend;
+  const into = c.t - reach;
+  const out = c.u - reach;
+  const length = into + arc + out;
+  const way = Math.atan2(q0.tx, q0.tz);
+  // Yaw grows to the left, so a right turn takes from it.
+  const sign = Math.sign(wrapAngle(Math.atan2(q1.tx, q1.tz) - way));
+  const y0 = q0.y ?? 0;
+  const y1 = q1.y ?? 0;
+  const [sx, sz] = [q0.x + q0.tx * into, q0.z + q0.tz * into];
+  return {
+    length,
+    minR,
+    at(/** @type {number} */ u) {
+      const d = Math.max(0, Math.min(1, u)) * length;
+      const y = y0 + (y1 - y0) * (length > 0 ? d / length : 1);
+      if (d <= into) return { x: q0.x + q0.tx * d, y, z: q0.z + q0.tz * d, tx: q0.tx, tz: q0.tz, yaw: way };
+      if (d >= into + arc) {
+        const back = length - d;
+        return { x: q1.x - q1.tx * back, y, z: q1.z - q1.tz * back, tx: q1.tx, tz: q1.tz, yaw: Math.atan2(q1.tx, q1.tz) };
+      }
+      const turned = (d - into) / minR;
+      const ahead = Math.sin(turned) * minR;
+      const aside = (1 - Math.cos(turned)) * minR * sign;
+      const yaw = way + turned * sign;
+      return { x: sx + q0.tx * ahead + q0.tz * aside, y, z: sz + q0.tz * ahead - q0.tx * aside, tx: Math.sin(yaw), tz: Math.cos(yaw), yaw };
+    },
+  };
+}
+
+/**
+ * The curve a car takes between two lane points: a circle between two straights (`arcTurn`), or, where the lanes run side by side, a cubic Bezier.
  * Traffic keeps left: a left turn follows a tight arc inside the corner,
  * while a right turn follows a wide arc across the junction.
  * @param {{ x: number, z: number, tx: number, tz: number, y?: number }} q0
  * @param {{ x: number, z: number, tx: number, tz: number, y?: number }} q1
  */
 export function buildTurn(q0, q1) {
+  const round = arcTurn(q0, q1);
+  if (round) return round;
   const dx = q1.x - q0.x;
   const dz = q1.z - q0.z;
   const dist = Math.hypot(dx, dz);
@@ -658,20 +738,29 @@ export function buildTurn(q0, q1) {
   const p3 = { x: q1.x, z: q1.z, y: q1.y ?? 0 };
 
   let length = 0;
+  let minR = Infinity;
   let prevX = p0.x;
   let prevZ = p0.z;
+  let way = Math.atan2(q0.tx, q0.tz);
   for (let i = 1; i <= 8; i++) {
     const u = i / 8;
     const u1 = 1 - u;
     const x = u1 * u1 * u1 * p0.x + 3 * u1 * u1 * u * p1.x + 3 * u1 * u * u * p2.x + u * u * u * p3.x;
     const z = u1 * u1 * u1 * p0.z + 3 * u1 * u1 * u * p1.z + 3 * u1 * u * u * p2.z + u * u * u * p3.z;
-    length += Math.hypot(x - prevX, z - prevZ);
+    const step = Math.hypot(x - prevX, z - prevZ);
+    length += step;
+    if (step > 0.01) {
+      const now = Math.atan2(x - prevX, z - prevZ);
+      const bend = Math.abs(wrapAngle(now - way));
+      if (bend > 0.02) minR = Math.min(minR, step / bend);
+      way = now;
+    }
     prevX = x;
     prevZ = z;
   }
 
   return {
-    p0, p1, p2, p3, length,
+    length, minR,
     at(u) {
       const u1 = 1 - u;
       const c0 = u1 * u1 * u1;

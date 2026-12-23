@@ -427,7 +427,7 @@ test('racers slow down for the end of the expressway', () => {
     for (let t = 0; t < 60; t += 1 / 30) {
       sim.update(1 / 30, player);
       for (const a of sim.agents) {
-        if (a.mode !== 'drive' || a.lane.road.id !== id || a.lane.length - a.s > 3) continue;
+        if (a.mode !== 'drive' || a.lane.road.id !== id || a.lane.length - a.s > 7) continue;
         arrived++;
         assert.ok(a.speed < 14, `${a.kind.id} reaches the end of ${id} at ${Math.round(a.speed * 3.6)} km/h`);
       }

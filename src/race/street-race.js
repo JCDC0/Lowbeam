@@ -226,7 +226,8 @@ export function buildRaceRoute(net, startLane, startS, targetLen, rand = Math.ra
     const top = ends[0];
     const tied = ends.filter((c) => c.rank === top.rank && Math.abs(c.hw - top.hw) <= 1e-4 && Math.abs(c.turn - top.turn) < 0.05);
     const chosen = tied[Math.floor(rand() * tied.length)].link;
-    legs.push({ lane: curLane, fromS: curS, toS: curLane.length, len: remOnLane, after: 0, link: chosen });
+    const leaves = Math.max(curS, Math.min(chosen.at, curLane.length));
+    legs.push({ lane: curLane, fromS: curS, toS: leaves, len: leaves - curS, after: 0, link: chosen });
     total += remOnLane;
     curLane = chosen.lane;
     curS = chosen.toS;

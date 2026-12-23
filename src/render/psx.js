@@ -214,7 +214,7 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean }} opts
+ * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
@@ -223,9 +223,10 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1; a glossy panel is
  *   not snapped to the pixel grid either, so its highlights run smoothly. With `paint` (the traffic) the
  *   `aGloss` attribute scales it part by part. `leaf` lights both sides of a card by the normal it was given, since a
- *   crown's normals point out of the crown and not off the card.
+ *   crown's normals point out of the crown and not off the card. `wheels` turns the vertices with an `aHub` (the wheel's middle, and
+ *   whether it steers) by the instanced `aRoll`: the meters rolled, and the steering angle.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnap = psxUniforms.uSnap;
     shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
@@ -255,6 +256,20 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
         fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\n' + fs;
         extra += '\ntotalEmissiveRadiance += gWet;' + WET_SKY;
       }
+    }
+    if (wheels) {
+      vs = 'attribute vec4 aHub;\nattribute vec2 aRoll;\n' + vs;
+      vs = vs.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+mat3 wheelTurn = mat3(1.0);
+if (aHub.w > 0.5) {
+  float roll = aRoll.x / max(aHub.y, 0.1);
+  float cr = cos(roll), sr = sin(roll);
+  float st = aHub.w < 1.5 ? aRoll.y : 0.0;
+  float cs = cos(st), ss = sin(st);
+  wheelTurn = mat3(cs, 0.0, -ss, 0.0, 1.0, 0.0, ss, 0.0, cs) * mat3(1.0, 0.0, 0.0, 0.0, cr, sr, 0.0, -sr, cr);
+  objectNormal = wheelTurn * objectNormal;
+}`);
+      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nif (aHub.w > 0.5) transformed = aHub.xyz + wheelTurn * (transformed - aHub.xyz);');
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
@@ -297,7 +312,7 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
   return mat;
 }
 
@@ -312,11 +327,11 @@ export function psxLambert(params = {}) {
 
 /**
  * Phong material with the PSX patch, for car paint, glass and chrome.
- * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number }} params
+ * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean }} params
  */
 export function psxPhong(params = {}) {
-  const { baked, local, lamp, paint, gloss, ...rest } = params;
-  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss });
+  const { baked, local, lamp, paint, gloss, wheels, ...rest } = params;
+  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss, wheels });
 }
 
 /**

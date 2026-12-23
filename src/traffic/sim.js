@@ -14,7 +14,8 @@ import { KINDS, RIVALS, UNIT_KINDS, UNIT_BY_ID, isUnit, BARRIER_KIND } from './k
 import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
-import { ROLL_HIT, launch, stepHop } from './tumble.js';
+import { ROLL_HIT, launch, rightCar, stepHop } from './tumble.js';
+import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { VIEW_HALF, closingSpeed } from '../police/director.js';
@@ -48,7 +49,8 @@ import { RACE } from '../race/street-race.js';
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
- *   planWait?: number,
+ *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number,
+ *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
@@ -129,9 +131,9 @@ const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
 const LONG_KEEPS_OFF = /^(c3-ramp|ic-)/;
 /**
  * How a car is steered to its lane: it looks `calm` or `keen` (racers, police) seconds ahead, never nearer than `near` m, turns no tighter than
- * `radius` m or than the side grip lets it (m/s2), and never stands more than `nose` rad off the lane.
+ * `radius` m or than the side grip lets it (m/s2), and goes at `slow` m/s while it stands more than `nose` rad off the lane.
  */
-const STEER = { near: 7, calm: 1.25, keen: 0.8, radius: 7, calmG: 3.2, keenG: 8, nose: 0.5 };
+const STEER = { near: 7, calm: 1.25, keen: 0.8, radius: 7, calmG: 3.2, keenG: 8, nose: 0.35, slow: 6 };
 
 const CLASS_DENSITY = { expressway: 4.5, arterial: 1.6, street: 1, ramp: 0.35, mountain: 0.5, forest: 0.4 };
 
@@ -145,8 +147,23 @@ const CHASE_STEER = 3.4;
 const ROUTE_EVERY = 0.6;
 /** A U-turn on a two-way road counts this many meters in a route. */
 const UTURN_COST = 45;
-/** The speed (m/s) a car turns off the end of its road at, and how hard (m/s2) it brakes for it. */
-const TURN_SPEED = 9;
+/** Side grip a car takes a junction's curve with (m/s2), a racer or a police car, and the slowest it goes for one (m/s). */
+const TURN_GRIP = 3.6;
+const TURN_GRIP_KEEN = 7.5;
+const TURN_CREEP = 3.4;
+/** A curve of a smaller radius than this (m) is driven as a three point turn. */
+const TIGHTEST = 2.2;
+/** A police car turns round from this speed down, m/s. */
+const TURN_BACK_SPEED = 9;
+/** A car held up by something that will not move backs off after `after` s, by `by` m, and not again for `rest` s. */
+const BACK_OFF = { after: 4, look: 11, by: 5.5, rest: 9 };
+/** A chasing unit that stands this long (s) with the target farther than `far` m backs up. */
+const STUCK = { after: 2.5, far: 9, jam: 4 };
+/**
+ * A police car the player puts on its side or its roof (a hit of `hit` m/s, `side` of it sideways) lies there. A colleague within `range` m comes and
+ * bumps it back up, which takes `lift` s and hurts neither; after `burn` s nobody has, and it blows up.
+ */
+export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveUp: 10 };
 const TURN_BRAKE = 3.5;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
@@ -1072,6 +1089,8 @@ export class TrafficSim {
       else if (a.mode === 'knocked') this.stepKnocked(a, dt);
       else if (a.mode === 'parked') this.stepParked(a);
       else if (a.stallTime && a.stallTime > 0) this.stepStalled(a, dt, player);
+      else if (a.man) this.stepMan(a, dt, player);
+      else if (a.helping) this.stepHelp(a, dt);
       else if (a.exit) this.stepExit(a, dt);
       else if (a.home) this.stepHome(a, dt, player);
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
@@ -1207,7 +1226,7 @@ export class TrafficSim {
     }
     // Past the end of this lane, look into the lane it leads to.
     const scanDist = (this.isRival(a) || !!a.pursuit) ? Math.max(200, a.speed * 3.5) : SCAN;
-    const room = lane.length - a.s;
+    const room = (lane === a.lane ? this.endAt(a) : lane.length) - a.s;
     if (gap > room && a.end && room < scanDist) {
       for (const o of this.byLane.get(a.end.lane) || []) {
         const ds = o.s - a.end.toS;
@@ -1466,9 +1485,20 @@ export class TrafficSim {
         }
       }
     }
-    if (!a.pursuit && a.end?.kind === 'turn') {
-      v0 = Math.min(v0, Math.sqrt(TURN_SPEED ** 2 + 2 * TURN_BRAKE * Math.max(0, lane.length - a.s - 4)));
+    // Into a turn no faster than its curve can be driven.
+    const cornering = isCiv ? TURN_GRIP : TURN_GRIP_KEEN;
+    if (a.curve) v0 = Math.min(v0, Math.max(TURN_CREEP, Math.sqrt(cornering * a.curve.minR)));
+    else {
+      for (const link of [a.lane.ends.includes(a.end) ? a.end : null, a.plan]) {
+        if (!link?.lane || link.kind === 'exit') continue;
+        const toGo = Math.min(link.at, lane.length) - a.s;
+        if (toGo > 500 || toGo < 0) continue;
+        const vTurn = Math.max(TURN_CREEP, Math.sqrt(cornering * this.linkRadius(lane, link)));
+        v0 = Math.min(v0, Math.sqrt(vTurn ** 2 + 2 * TURN_BRAKE * Math.max(0, toGo - 2)));
+      }
     }
+    if (isCiv) this.backOff(a, lane);
+    if (a.man) return;
     const fast = rival || !!a.pursuit;
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
     let acc = idm(a.speed, v0, effAccel, lead.gap, a.speed - lead.v, fast, isCiv ? this.weather : 0);
@@ -1540,11 +1570,13 @@ export class TrafficSim {
         if (!this.crowded(m.lane, m.toS, 14, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
       }
     }
-    if (a.s >= lane.length && a.lane === lane) {
+    // A turn at the end of a road begins before the road ends, where the corner wants it.
+    const endAt = this.endAt(a);
+    if (a.s >= endAt && a.lane === lane) {
       if (lane.closed) a.s -= lane.length;
-      else if (a.end && this.roomAtEnd(a)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - lane.length), true);
+      else if (a.end && this.roomAtEnd(a)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - endAt), true);
       else if (a.end) {
-        a.s = lane.length - 0.1;
+        a.s = endAt - 0.1;
         a.speed = 0;
       }
       else a.fade = 0;
@@ -1553,6 +1585,259 @@ export class TrafficSim {
 
     // On a curve from this step on: it is driven from the next one, from where the car is.
     if (!a.curve) this.steerToLane(a, dt);
+  }
+
+  /** Where the car leaves its lane at the lane's end: a turn begins a little before it. @param {Agent} a */
+  endAt(a) {
+    return a.end && a.lane.ends.includes(a.end) ? Math.min(a.end.at, a.lane.length) : a.lane.length;
+  }
+
+  /**
+   * The tightest radius of a link's curve, kept on the link.
+   * @param {Lane} lane @param {any} link
+   */
+  linkRadius(lane, link) {
+    if (link.radius === undefined) {
+      const from = this.net.sample(lane, Math.min(link.at, lane.length), { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+      const to = this.net.sample(link.lane, link.toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+      link.radius = buildTurn(from, to).minR;
+    }
+    return link.radius;
+  }
+
+  /** The lane a car that stands askew goes back to: near, and not far to turn. @param {Agent} a @returns {Lane | null} */
+  laneNear(a) {
+    const q = this._r;
+    let best = null;
+    let least = Infinity;
+    for (const c of this.net.lanesAt(a.x, a.z, a.y + 0.5, 10)) {
+      this.net.sample(c.lane, c.s, q);
+      const cost = Math.hypot(q.x - a.x, q.z - a.z) + Math.abs(wrapAngle(Math.atan2(q.tx, q.tz) - a.yaw)) * 3;
+      if (cost < least) {
+        least = cost;
+        best = c.lane;
+      }
+    }
+    return best;
+  }
+
+  /** Starts turning a car onto a lane of the road it stands on. @param {Agent} a @param {Lane} lane */
+  turnOnto(a, lane) {
+    a.man = beginManeuver(a.speed, { lane });
+    a.lane = lane;
+    a.s = clamp(this.net.laneS(lane, lane.road.path.nearest(a.x, a.z).s), 0, lane.length);
+    a.curve = null;
+    a.plan = null;
+    a.changeFromLane = null;
+    a.changeDuration = 0;
+    a.ex = a.ez = 0;
+    a.free = false;
+    this.clearSignal(a);
+  }
+
+  /** One step of turning round or backing up. @param {Agent} a @param {number} dt @param {{ x: number, z: number }} player */
+  stepMan(a, dt, player) {
+    const m = /** @type {import('./maneuver.js').Maneuver} */ (a.man);
+    const q = this._r;
+    const { lane } = m;
+    let aim = a.yaw;
+    let aside = 0;
+    if (lane) {
+      a.s = clamp(this.net.laneS(lane, lane.road.path.nearest(a.x, a.z).s), 0, lane.length);
+      this.net.sample(lane, a.s, q);
+      const e = (a.x - q.x) * q.tz - (a.z - q.z) * q.tx;
+      aside = Math.abs(e);
+      aim = Math.atan2(q.tx, q.tz) + (m.back === undefined ? Math.atan2(-e, 8) : 0);
+    } else {
+      const to = a.helping || a.quarry || player;
+      aim = Math.atan2(to.x - a.x, to.z - a.z);
+    }
+    const keen = isUnit(a.kind) || this.isRival(a);
+    const done = stepManeuver(a, m, dt, aim, keen ? STEER.keenG : STEER.calmG, (gear, room) => this.roomFor(a, gear, room, lane));
+    if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+    // Turned round but still across from its lane, it drives on toward it, for a while.
+    if (!done || (m.back === undefined && aside > 2.6 && m.age < 14)) return;
+    a.man = null;
+    a.stuck = 0;
+    if (!lane) return;
+    a.s = clamp(this.net.laneS(lane, lane.road.path.nearest(a.x, a.z).s), 0, lane.length);
+    this.net.sample(lane, a.s, q);
+    a.ex = a.x - q.x;
+    a.ez = a.z - q.z;
+    a.steer = undefined;
+    a.routeLane = null;
+    this.choose(a);
+  }
+
+  /**
+   * Whether a car can roll `room` m on, forward (1) or back (-1): no car, no wall, and, turning onto a lane, not off its road.
+   * @param {Agent} a @param {1 | -1} gear @param {number} room @param {Lane} [lane]
+   */
+  roomFor(a, gear, room, lane) {
+    const fx = Math.sin(a.yaw) * gear;
+    const fz = Math.cos(a.yaw) * gear;
+    const reach = a.kind.length / 2 + room;
+    const p = this.playerHistory[this.playerHistory.length - 1];
+    const near = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ half, /** @type {number} */ wide) => {
+      const along = (x - a.x) * fx + (z - a.z) * fz;
+      const across = Math.abs((x - a.x) * fz - (z - a.z) * fx);
+      return along > 0 && along < reach + half && across < a.kind.width / 2 + wide + 0.15;
+    };
+    if (p && near(p.x, p.z, PLAYER_HALF, 1)) return false;
+    for (const o of this.agents) {
+      if (o === a || Math.abs(o.x - a.x) > 16 || Math.abs(o.z - a.z) > 16 || Math.abs(o.y - a.y) > 3) continue;
+      const c = Math.abs(Math.cos(o.yaw - a.yaw));
+      const s = Math.abs(Math.sin(o.yaw - a.yaw));
+      if (near(o.x, o.z, (o.kind.length * c + o.kind.width * s) / 2, (o.kind.width * c + o.kind.length * s) / 2)) return false;
+    }
+    const x = a.x + fx * reach;
+    const z = a.z + fz * reach;
+    if (this.hitWorld && this.hitWorld(x - fx * (a.kind.width / 2), z - fz * (a.kind.width / 2), a.kind.width / 2 - 0.1, a.y)) return false;
+    if (lane && !this.net.lanesAt(x, z, a.y + 0.5, 0.6).length) return false;
+    return true;
+  }
+
+  /**
+   * A chasing unit that wants to go and does not: it backs up and turns, as it does when the target is behind it and it is slow.
+   * @param {Agent} a @param {number} dt @param {number} diff the turn it wants, rad @param {number} dist to the target @param {number} police the gap to the police car ahead
+   */
+  watchStuck(a, dt, diff, dist, police) {
+    const stands = a.speed < 0.6 && dist > STUCK.far;
+    a.stuck = stands ? (a.stuck || 0) + dt : 0;
+    const behind = Math.abs(diff) > 1.9 && a.speed < 4 && dist > 5;
+    if ((a.stuck || 0) > (police < 4 ? STUCK.jam : STUCK.after)) a.man = beginManeuver(a.speed, { gear: -1 });
+    else if (behind) a.man = beginManeuver(a.speed, { gear: this.roomFor(a, 1, 6) ? 1 : -1 });
+  }
+
+  /** A driver behind something that will not move backs off to get round it. @param {Agent} a @param {Lane} lane */
+  backOff(a, lane) {
+    if ((a.still || 0) < BACK_OFF.after || this.time - (a.backedAt ?? -Infinity) < BACK_OFF.rest || a.curve) return;
+    if (this.lanesAlong(lane) < 2) return;
+    for (const o of this.byLane.get(lane) || []) {
+      if (o === a || (o.mode !== 'wreck' && o.mode !== 'parked')) continue;
+      const ds = o.s - a.s;
+      if (ds <= 0 || ds > BACK_OFF.look) continue;
+      a.backedAt = this.time;
+      // Only where there is a way round.
+      const free = (this.net.byRoad.get(lane.road.id) || []).some((l) => l.dir === lane.dir && Math.abs(l.index - lane.index) === 1 && this.openAhead(l, a.s) > ds + 15);
+      if (free && this.roomFor(a, -1, 2)) a.man = beginManeuver(0, { gear: -1, back: BACK_OFF.by, lane });
+      return;
+    }
+  }
+
+  /** How many lanes go this lane's way. @param {Lane} lane */
+  lanesAlong(lane) {
+    return (this.net.byRoad.get(lane.road.id) || []).filter((l) => l.dir === lane.dir).length;
+  }
+
+  /** The player has knocked a police car over: it is out of the chase until a colleague puts it back on its wheels. @param {Agent} a */
+  topple(a) {
+    a.toppled = { t: 0, right: 0, from: 0, pursuit: a.pursuit, ask: 0 };
+    a.mode = 'wreck';
+    a.wreckAge = 0;
+    a.pursuit = false;
+    a.free = false;
+    a.helping = null;
+    a.slotId = null;
+    a.ex = a.ez = 0;
+    a.changeDuration = 0;
+  }
+
+  /** @param {Agent} a @param {number} dt */
+  stepToppled(a, dt) {
+    const t = /** @type {NonNullable<Agent['toppled']>} */ (a.toppled);
+    a.wreckAge = 0;
+    if (t.right > 0) {
+      t.right += dt;
+      if (rightCar(a, t.from, t.right / TOPPLE.lift)) this.backUp(a);
+      return;
+    }
+    if (a.hop && !a.hop.done) return;
+    // It came down on its wheels.
+    if (!a.hop) {
+      if (a.speed < 1) this.backUp(a);
+      return;
+    }
+    t.t += dt;
+    if (t.t > TOPPLE.burn) {
+      a.playerHitAt = this.time;
+      this.destroy(a);
+      return;
+    }
+    t.ask -= dt;
+    if (t.ask > 0 || this.agents.some((o) => o.helping === a)) return;
+    t.ask = 0.5;
+    let best = null;
+    let least = TOPPLE.range;
+    for (const o of this.agents) {
+      if (!isUnit(o.kind) || o.pursuit !== 'chase' || o.mode !== 'drive' || o.man || o.helping || (o.ramUntil || 0) > this.time || Math.abs(o.y - a.y) > 3) continue;
+      const d = Math.hypot(o.x - a.x, o.z - a.z);
+      if (d < least && (!this.clear || this.clear(o, a))) {
+        least = d;
+        best = o;
+      }
+    }
+    if (best) {
+      best.helping = a;
+      best.helpTime = 0;
+      best.free = true;
+      best.curve = null;
+    }
+  }
+
+  /** On its wheels again, and after the player if the chase is still on. @param {Agent} a */
+  backUp(a) {
+    const t = /** @type {NonNullable<Agent['toppled']>} */ (a.toppled);
+    a.toppled = null;
+    a.hop = null;
+    a.mode = 'drive';
+    a.speed = 0;
+    a.vx = a.vz = a.yawRate = 0;
+    a.pursuit = this.agents.some((o) => o !== a && o.pursuit) ? t.pursuit : false;
+    a.leave = !a.pursuit;
+    a.free = true;
+    if (!a.pursuit) {
+      const lane = this.laneNear(a);
+      if (lane) this.turnOnto(a, lane);
+    }
+  }
+
+  /** A unit on its way to bump a colleague back onto its wheels. @param {Agent} a @param {number} dt */
+  stepHelp(a, dt) {
+    const o = /** @type {Agent} */ (a.helping);
+    a.helpTime = (a.helpTime || 0) + dt;
+    if (!o.toppled || o.toppled.right > 0 || !this.agents.includes(o) || a.helpTime > TOPPLE.giveUp) {
+      a.helping = null;
+      return;
+    }
+    const dx = o.x - a.x;
+    const dz = o.z - a.z;
+    const d = Math.hypot(dx, dz);
+    const diff = wrapAngle(Math.atan2(dx, dz) - a.yaw);
+    if (d < a.kind.length / 2 + o.kind.width / 2 + 1.1 && Math.abs(diff) < 0.9) {
+      o.toppled.right = 1e-3;
+      o.toppled.from = o.hop?.roll ?? 0;
+      a.helping = null;
+      return;
+    }
+    if (Math.abs(diff) > 1.9 && a.speed < 5) {
+      a.man = beginManeuver(a.speed, { gear: this.roomFor(a, 1, 6) ? 1 : -1 });
+      return;
+    }
+    const most = maxYawRate(a.speed, 8) * dt;
+    const turn = clamp(diff, -most, most);
+    a.yaw = wrapAngle(a.yaw + turn);
+    a.yawRate = dt > 0 ? turn / dt : 0;
+    const v0 = Math.min(18, 3 + Math.max(0, d - 5) * 0.9) * (Math.abs(diff) > 0.6 ? 0.5 : 1);
+    const acc = clamp((v0 - a.speed) * 2.5, -9, a.kind.accel * 1.4);
+    a.brake = acc < -1.2 ? 1 : 0;
+    a.speed = Math.max(0, a.speed + acc * dt);
+    a.vx = Math.sin(a.yaw) * a.speed;
+    a.vz = Math.cos(a.yaw) * a.speed;
+    a.x += a.vx * dt;
+    a.z += a.vz * dt;
+    if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+    if (a.lane) a.s = clamp(this.net.laneS(a.lane, a.lane.road.path.nearest(a.x, a.z).s), 0, a.lane.length);
   }
 
   /**
@@ -1575,9 +1860,15 @@ export class TrafficSim {
     a.steer = { time: this.time, yaw: laneYaw };
     const look = Math.max(STEER.near, v * (keen ? STEER.keen : STEER.calm));
     const bearing = Math.atan2(aim - e, look);
-    const most = Math.min(1 / STEER.radius, (keen ? STEER.keenG : STEER.calmG) / Math.max(1, v * v));
+    const most = Math.min(1 / STEER.radius, (keen || Math.abs(nose) > STEER.nose ? STEER.keenG : STEER.calmG) / Math.max(1, v * v));
     nose += v * clamp((2 * Math.sin(wrapAngle(bearing - nose))) / look, -most, most) * dt;
-    e += v * Math.sin(clamp(nose, -STEER.nose, STEER.nose)) * dt;
+    e += v * Math.sin(nose) * dt;
+    // Across the lane it gets along the road only by its share.
+    if (Math.abs(nose) > STEER.nose) {
+      a.s = Math.max(0, a.s - v * (1 - Math.cos(nose)) * dt);
+      a.cap = STEER.slow;
+      a.capUntil = this.time + 0.3;
+    }
     a.ex = q.tz * e + q.tx * along;
     a.ez = -q.tx * e + q.tz * along;
     a.x = q.x + a.ex;
@@ -2232,8 +2523,7 @@ export class TrafficSim {
     const diff = wrapAngle(aimYaw - a.yaw);
     const wet = clamp(this.weather || 0, 0, 1);
     const latGrip = 8 * (1 - 0.25 * wet);
-    const maxYawRate = latGrip / Math.max(1, a.speed);
-    const maxTurn = maxYawRate * dt;
+    const maxTurn = maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(diff, -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;
     a.yaw += turn;
@@ -2400,6 +2690,7 @@ export class TrafficSim {
 
     a.brake = acc < -1.2 ? 1 : 0;
     a.speed = Math.max(0, a.speed + clamp(acc, -11, a.kind.accel * 1.6) * dt);
+    this.watchStuck(a, dt, diff, realDist, nearestPolGap);
     if (nearestObsGap < Infinity && nearestObsSpeed === 0 && a.speed < 0.25 && nearestObsGap <= targetBuffer + 3) {
       a.speed = 0;
       a.brake = 1;
@@ -2597,8 +2888,11 @@ export class TrafficSim {
       return;
     }
     if ('uturn' in f) {
-      this.moveTo(a, f.uturn, f.s, true);
       a.routeLane = null;
+      if (a.speed > TURN_BACK_SPEED) {
+        a.cap = TURN_BACK_SPEED - 1;
+        a.capUntil = this.time + ROUTE_EVERY * 1.5;
+      } else this.turnOnto(a, f.uturn);
       return;
     }
     if (f.link.kind === 'end') {
@@ -2633,7 +2927,7 @@ export class TrafficSim {
     const dz = e.z - a.z;
     const d = Math.hypot(dx, dz);
     const diff = wrapAngle(Math.atan2(dx, dz) - a.yaw);
-    const maxTurn = (EXIT_GRIP / Math.max(1, a.speed)) * dt;
+    const maxTurn = maxYawRate(a.speed, EXIT_GRIP) * dt;
     const turn = clamp(diff, -maxTurn, maxTurn);
     a.yaw += turn;
     a.yawRate = dt > 0 ? turn / dt : 0;
@@ -2709,7 +3003,7 @@ export class TrafficSim {
       aimYaw = Math.atan2(q.x - a.x, q.z - a.z);
     }
     const diff = wrapAngle(aimYaw - a.yaw);
-    const maxTurn = (latGrip / Math.max(1, a.speed)) * dt;
+    const maxTurn = maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(diff, -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;
     a.yaw += turn;
@@ -2762,7 +3056,7 @@ export class TrafficSim {
     }
     const wet = clamp(this.weather || 0, 0, 1);
     const latGrip = 8 * (1 - 0.25 * wet);
-    const maxTurn = 0.5 * (latGrip / Math.max(1, a.speed)) * dt;
+    const maxTurn = 0.5 * maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(wrapAngle(aimYaw - a.yaw), -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;
     a.yaw += turn;
@@ -2814,16 +3108,23 @@ export class TrafficSim {
     const laneYaw = Math.atan2(q.tx, q.tz);
     const headingDiff = Math.abs(wrapAngle(laneYaw - a.yaw));
 
-    if (sharp || headingDiff > 0.15 || dist > 2.5) {
+    // Beside its lane, after a hit or a chase, a car steers back onto it, or turns round first when it stands the wrong way.
+    const beside = !sharp && Math.abs(dx * q.tx + dz * q.tz) < 2 && dist < 8;
+    if (beside && headingDiff > 1) {
+      this.turnOnto(a, lane);
+      return;
+    }
+    if (!beside && (sharp || headingDiff > 0.15 || dist > 2.5)) {
       a.curve = buildTurn(old, q);
+      // Tighter than any car can steer: it goes round in as many goes as it takes.
+      if (a.curve.minR < TIGHTEST && a.curve.length > 3) {
+        this.turnOnto(a, lane);
+        return;
+      }
       a.curveProgress = 0;
       a.changeFromLane = fromLane;
       a.ex = 0;
       a.ez = 0;
-      if (sharp && dist > 2.5) {
-        a.cap = TURN_SPEED;
-        a.capUntil = this.time + 4;
-      }
     } else {
       a.curve = null;
       a.changeFromLane = null;
@@ -3413,6 +3714,7 @@ export class TrafficSim {
     // A racer rammed by the player fights back for a while (weapons/arsenal.js).
     if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
     // Only the player throws cars about: what they do to each other rocks them at most.
+    if (opts?.fromPlayer && isUnit(a.kind) && a.mode === 'drive' && !a.destroyed && hit > TOPPLE.hit && Math.abs(a.hitSide ?? 0) > TOPPLE.side) this.topple(a);
     if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0, !!opts?.fromPlayer);
   }
 
@@ -3428,6 +3730,7 @@ export class TrafficSim {
     a.curve = null;
     a.changeFromLane = null;
     a.pullout = null;
+    a.man = null;
     if (a.barrier) {
       a.mode = 'knocked';
       a.knockAge = 0;
@@ -3512,6 +3815,9 @@ export class TrafficSim {
   destroy(a) {
     a.hp = 0;
     a.destroyed = true;
+    a.toppled = null;
+    a.helping = null;
+    a.man = null;
     a.pursuit = false;
     a.mode = 'wreck';
     a.wreckAge = 0;
@@ -3585,6 +3891,20 @@ export class TrafficSim {
           a.signalTarget = null;
           a.speed = Math.max(0, vF);
           this.moveTo(a, at.lane, at.s, false);
+          return;
+        }
+      }
+      if (!isUnit(a.kind) && a.speed < 2) {
+        // Askew or off the road's middle: it turns back onto the nearest lane by itself.
+        const lane = this.laneNear(a);
+        if (lane) {
+          a.mode = 'drive';
+          a.playerKnocked = false;
+          a.weaponKnocked = false;
+          a.signal = 0;
+          a.signalTimer = 0;
+          a.signalTarget = null;
+          this.turnOnto(a, lane);
           return;
         }
       }
@@ -3776,6 +4096,7 @@ export class TrafficSim {
     a.yaw += a.yawRate * dt;
     a.speed = Math.hypot(a.vx, a.vz);
     if (this.groundAt && a.speed > 0.05) a.y = this.groundAt(a.x, a.z, a.y);
+    if (a.toppled) this.stepToppled(a, dt);
     if (a.wreckAge > WRECK_TIME - 3) a.fade = Math.max(0, (WRECK_TIME - a.wreckAge) / 3);
     // A burnt-out unit is dark: no brake lamps, no hazards.
     a.brake = a.destroyed ? 0 : 1;

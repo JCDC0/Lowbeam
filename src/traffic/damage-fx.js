@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { psxUniforms } from '../render/psx.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
+import { TOPPLE } from './sim.js';
 import { SkidMarks } from '../render/skids.js';
 import { playerSlide, agentSlide } from '../render/skid-rules.js';
 
@@ -233,7 +234,9 @@ export class DamageFx {
     for (const a of agents) {
       if (!isUnit(a.kind)) continue;
       const left = health(a);
-      if (left > DAMAGE.smoke && !a.destroyed) continue;
+      // On its roof with nobody to right it, it begins to smoke, then to burn.
+      const hot = a.toppled ? a.toppled.t / TOPPLE.burn : 0;
+      if (left > DAMAGE.smoke && !a.destroyed && hot < 0.35) continue;
       if (Math.abs(a.x - focus.x) > RANGE || Math.abs(a.z - focus.z) > RANGE) continue;
       seen.add(a.id);
       const fx = Math.sin(a.yaw);
@@ -242,7 +245,7 @@ export class DamageFx {
       const hx = a.x + fx * hood;
       const hz = a.z + fz * hood;
       const top = a.y + a.kind.height * 0.7;
-      const rate = a.destroyed ? 30 : left < DAMAGE.limp ? 12 : 6;
+      const rate = a.destroyed ? 30 : left < DAMAGE.limp || hot > 0.6 ? 12 : 6;
       let owed = (this.owed.get(a.id) || 0) + rate * dt;
       while (owed >= 1) {
         owed -= 1;
@@ -250,7 +253,8 @@ export class DamageFx {
           this.fire.emit(a.x + fx * hood * 0.5, a.y + a.kind.height * 0.8, a.z + fz * hood * 0.5, 0.6, 1.9, 0.5, 2.4, 0.95, FLAME_HOT, FLAME_RED, a.kind.width * 0.8);
           if (Math.random() < 0.4) this.smoke.emit(a.x, a.y + a.kind.height + 0.5, a.z, 2.8, 1.2, 4.2, 2.2, 0.8, DARK, DARK, 1.2);
         } else {
-          const dark = left < DAMAGE.limp;
+          const dark = left < DAMAGE.limp || hot > 0.6;
+          if (hot > 0.75) this.fire.emit(hx, a.y + 0.6, hz, 0.4, 1.4, 0.4, 1.6, 0.8, FLAME_HOT, FLAME_RED, 0.7);
           this.smoke.emit(hx, top, hz, 1.6, 0.4, dark ? 2.6 : 1.9, 1.3, dark ? 0.75 : 0.5, dark ? DARK : GREY, GREY, 0.6);
         }
       }

@@ -71,13 +71,15 @@ test('a unit behind a stopped car in its path stops without contact', () => {
 
   const DT = 1 / 30;
   const safeMinDist = (a.kind.length + blocker.kind.length) / 2;
+  let finalDist = 0;
   for (let t = 0; t < 6.0; t += DT) {
     sim.update(DT, player);
     const dist = Math.hypot(a.x - blocker.x, a.z - blocker.z);
+    // Once it has stood for a while it backs up to get round.
+    if (a.speed === 0 && !finalDist) finalDist = dist;
     assert.ok(dist > safeMinDist, `no contact at t=${t.toFixed(2)}, dist=${dist.toFixed(2)} > safe=${safeMinDist.toFixed(2)}`);
   }
-  assert.equal(a.speed, 0, 'the unit came to a complete stop');
-  const finalDist = Math.hypot(a.x - blocker.x, a.z - blocker.z);
+  assert.ok(finalDist, 'the unit came to a complete stop');
   assert.ok(finalDist > safeMinDist + 1.0, `stopped safely behind the blocker with buffer (${finalDist.toFixed(2)} m)`);
   assert.ok(finalDist < safeMinDist + 8.0, `stopped within reasonable distance of the blocker (${finalDist.toFixed(2)} m)`);
 });

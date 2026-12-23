@@ -18,6 +18,8 @@ import { lerp, wrapAngle } from '../core/mathx.js';
 /** @typedef {import('./physics.js').DriveInput} DriveInput */
 /** @typedef {import('./physics.js').GroundFn} GroundFn */
 
+const _lamp = new THREE.Vector3();
+
 export class Car {
   /** @param {CarSpec} spec @param {number} paintIndex */
   constructor(spec, paintIndex) {
@@ -110,9 +112,11 @@ export class Car {
     this.clock += dt;
     const m = this.model;
     const glow = trailGlow(s.speed, m.lampsOn, m.brake);
-    const c = Math.cos(o.yaw);
-    const sn = Math.sin(o.yaw);
-    m.tailSpots.forEach((q, i) => this.trails.feed(i, o.x + q[0] * c + q[2] * sn, o.y + q[1], o.z - q[0] * sn + q[2] * c, glow, this.clock));
+    m.bodyRoot.updateWorldMatrix(true, false);
+    m.tailSpots.forEach((q, i) => {
+      _lamp.set(q[0], q[1], q[2]).applyMatrix4(m.bodyRoot.matrixWorld);
+      this.trails.feed(i, _lamp.x, _lamp.y, _lamp.z, glow, this.clock);
+    });
     this.trails.update(this.clock);
   }
 

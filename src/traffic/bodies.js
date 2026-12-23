@@ -14,6 +14,7 @@ import { smoothNormals } from '../render/builder.js';
 import { RACER_MODEL_BY_ID } from '../vehicles/bodies/racers.js';
 import { CIVILIAN_MODEL_BY_ID } from '../vehicles/bodies/civilians.js';
 import { carById } from '../vehicles/specs.js';
+import { wheelHubs } from './wheels.js';
 
 const PAINT = [1, 1, 1];
 const GLASS = [0.1, 0.13, 0.18];
@@ -141,6 +142,7 @@ export function modelGeometry(data, accent) {
   const lamp = new Float32Array(n * 3);
   const paint = new Float32Array(n);
   const gloss = new Float32Array(n);
+  const wheel = new Uint8Array(n);
   const bar = [0, 0, 0, 0];
   for (const grp of data.groups) {
     const mat = data.materials[grp.material];
@@ -153,6 +155,7 @@ export function modelGeometry(data, accent) {
       color[i * 3 + 1] = c[1] * k;
       color[i * 3 + 2] = c[2] * k;
       paint[i] = name === 'paint' ? 1 : 0;
+      wheel[i] = name === 'tire' || name === 'rim' ? 1 : 0;
       gloss[i] = GLOSS[name] ?? (name.startsWith('c-') ? 0.6 : 0);
       const z = data.position[i * 3 + 2];
       const l = name === 'lamp' && z > 0 ? HEAD : name === 'tail' && z < 0 ? TAIL : null;
@@ -167,6 +170,7 @@ export function modelGeometry(data, accent) {
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+  g.setAttribute('aHub', new THREE.BufferAttribute(wheelHubs(data.position, (i) => wheel[i] === 1), 4));
   g.setAttribute('color', new THREE.BufferAttribute(color, 3));
   g.setAttribute('lamp', new THREE.BufferAttribute(lamp, 3));
   g.setAttribute('aPaint', new THREE.BufferAttribute(paint, 1));

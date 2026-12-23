@@ -8,7 +8,7 @@
  * (it empties again as the heat cools). Police cars are small chevrons flashing red and blue in a
  * pursuit (grey on patrol, amber while one watches the player), each with its sight drawn as a cone
  * in its own red or blue that fades out with distance; a unit that sees the player wears a white
- * ring. A helicopter is a plain disc with a short tail and its searchlight's circle.
+ * ring. A helicopter is drawn from above with its rotors turning (`heli-icon.js`), and its searchlight's circle.
  */
 
 import { RALLY, COAST, LAKES } from '../world/layout.js';
@@ -17,6 +17,7 @@ import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
+import { heliIcon } from './heli-icon.js';
 
 const SIZE = 220;
 const R = SIZE / 2;
@@ -29,7 +30,7 @@ const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
 
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
- *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean }} Marker
+ *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier' }} Marker
  * @typedef {{ level: number, value?: number, pursuit: boolean }} HeatInfo
  */
 
@@ -240,21 +241,7 @@ export class Minimap {
       }
       g.rotate(screenYaw(m.yaw));
       if (m.kind === 'heli') {
-        g.fillStyle = '#e8eef6';
-        g.strokeStyle = '#0b0f16';
-        g.lineWidth = 1.2;
-        g.beginPath();
-        g.moveTo(-3, 0);
-        g.lineTo(-10, 0);
-        g.lineWidth = 2;
-        g.strokeStyle = '#e8eef6';
-        g.stroke();
-        g.beginPath();
-        g.arc(0, 0, 4.2, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#0b0f16';
-        g.lineWidth = 1.2;
-        g.stroke();
+        heliIcon(g, m.type, 8.5, this.time);
       } else {
         const colour = m.active === false
           ? (m.sees ? (flash ? AMBER : '#7a5410') : '#9aa3b2')
@@ -271,10 +258,9 @@ export class Minimap {
       g.translate(R + Math.cos(ang) * er, R + Math.sin(ang) * er);
       g.rotate(ang);
       if (m.kind === 'heli') {
-        g.fillStyle = '#e8eef6';
-        g.beginPath();
-        g.arc(0, 0, 3.4, 0, Math.PI * 2);
-        g.fill();
+        g.translate(-3, 0);
+        g.rotate(screenYaw(m.yaw) - ang);
+        heliIcon(g, m.type, 5.5, this.time);
       } else {
         chevron(g, m.active === false ? '#9aa3b2' : flash ? `rgb(${RED})` : `rgb(${BLUE})`, 4.5);
       }

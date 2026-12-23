@@ -242,6 +242,7 @@ test('traffic brakes and stops for a barrier across its lane (item 4)', () => {
   civ.lane = lane1;
   civ.s = 30;
   civ.speed = 25;
+  Object.assign(civ, { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), plan: null });
 
   net.sample(lane0, 130, q);
   sim.spawnBarrier({ x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), w: 2.4 }, lane0, 130);

@@ -78,6 +78,8 @@ function createMockContext() {
     beginPath: log('beginPath'),
     closePath: log('closePath'),
     arc: log('arc'),
+    ellipse: log('ellipse'),
+    quadraticCurveTo: log('quadraticCurveTo'),
     rect: log('rect'),
     fill: log('fill'),
     stroke: log('stroke'),

@@ -50,6 +50,7 @@ import {
   zoomAt,
   zoomForHeight,
 } from './map-view.js';
+import { heliIcon } from './heli-icon.js';
 
 const FONT = FACES.display;
 const FONT_JP = FACES.jp;
@@ -269,7 +270,7 @@ export class MapScreen {
   /**
    * @param {HTMLElement} ui
    * @param {any} [world]
-   * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, search?: { x: number, z: number, r: number } }>} [getMarkers]
+   * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
@@ -1392,19 +1393,8 @@ export class MapScreen {
       if (outline) g.scale(carScale, carScale);
 
       if (m.kind === 'heli') {
-        g.fillStyle = '#5ad5ff';
-        g.beginPath();
-        g.arc(0, 0, 4, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#fff';
-        g.lineWidth = 1.5;
-        const rotorAng = (performance.now() * 0.025) % (Math.PI * 2);
-        g.beginPath();
-        g.moveTo(Math.cos(rotorAng) * 9, Math.sin(rotorAng) * 9);
-        g.lineTo(-Math.cos(rotorAng) * 9, -Math.sin(rotorAng) * 9);
-        g.moveTo(Math.cos(rotorAng + Math.PI / 2) * 9, Math.sin(rotorAng + Math.PI / 2) * 9);
-        g.lineTo(-Math.cos(rotorAng + Math.PI / 2) * 9, -Math.sin(rotorAng + Math.PI / 2) * 9);
-        g.stroke();
+        g.rotate(Math.PI / 2);
+        heliIcon(g, m.type, 12, performance.now() / 1000);
       } else {
         const colour = m.active === false
           ? (m.sees ? (sirenRed ? '#ffa62b' : '#7a5410') : '#9aa3b2')
@@ -1922,7 +1912,7 @@ export class MapScreen {
  * Creates MapScreen instance.
  * @param {HTMLElement} ui
  * @param {any} [world]
- * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, search?: { x: number, z: number, r: number } }>} [getMarkers]
+ * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
  * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
  * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
  * @param {() => void} [clearWaypoint]

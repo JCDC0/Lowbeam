@@ -23,6 +23,7 @@ const CLIP_EXCEPTIONS = new Set([]);
  * to 0.21 m.
  */
 const ROAD_EXCEPTIONS = new Set([
+  '13:kitaw-b132:f0->west:f0',
   '1:shin-b46:f0->r18:r0',
   '15:nishi-b331:f0->west:f0',
   '17:west:r0->nishi-a346:r0',

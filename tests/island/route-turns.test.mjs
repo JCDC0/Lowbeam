@@ -139,11 +139,9 @@ const OLD_ROUTES = [
     from: STATIONS[0],
     to: LOTS.find((l) => l.id === 'police'),
     lanes: [
-      'harbor:r1', 'sotokan:r1', 'minato-b79:r0', 'naikan:r1', 'minato-a118:r0',
-      'minato-b81:r0', 'naikan:r0', 'minato-a116:r0', 'ginza-a25:f0', 'minato-a115:r0',
-      'ginza-b13:f0', 'minato-a114:r0', 'ginza-b14:f0', 'ginza-a22:f0', 'minato-a111:r0',
-      'minato-b86:r0', 'dori:f1', 'minato-a105:f0', 'minato-b90:r0', 'east:f0',
-      'kogyo-b270:r0', 'kogyo-a296:f0', 'kogyo-a282:r0', 'kogyo-a277:f0', 'higashi:f0',
+      'harbor:r1', 'sotokan:r1', 'sotokan:r0', 'minato-b79:r0', 'naikan:r1',
+      'minato-b86:r0', 'dori:f1', 'east:f0', 'kogyo-b270:r0', 'kogyo-a277:f0',
+      'higashi:f0',
     ],
   },
   {
@@ -151,9 +149,8 @@ const OLD_ROUTES = [
     from: STATIONS[1],
     to: LOTS.find((l) => l.id === 'police-kita'),
     lanes: [
-      'c1-f:f0', 'east-ramp-fx:f0', 'east:r1', 'sotokan:r1', 'kitae-a225:r0',
-      'sotokan:r0', 'minato-b92:r0', 'minato-a101:r0', 'minato-b88:r0', 'minato-a99:r0',
-      'minato-b80:r0', 'minato-a96:r0', 'minato-a98:r0', 'kitae-a204:r0', 'kitae-b176:f0',
+      'c1-f:f0', 'east-ramp-fx:f0', 'east:r1', 'minato-a103:r0', 'minato-b84:r0',
+      'minato-a100:r0', 'minato-b76:r0', 'minato-a98:r0', 'sotokan:r0', 'kitaw-a150:r0',
       'r18:f1',
     ],
   },
@@ -162,10 +159,10 @@ const OLD_ROUTES = [
     from: STATIONS[2],
     to: LOTS.find((l) => l.id === 'police-toge'),
     lanes: [
-      'kita:f0', 'r18:r0', 'kitaw-b139:f0', 'sotokan:r1', 'shin-b42:f0',
-      'shin-a51:r0', 'sotokan:r0', 'kitaw-a167:f0', 'kitaw-b128:r0', 'kitaw-a168:f0',
-      'kitaw-a169:f0', 'kitaw-b130:f0', 'west:r1', 'west:r0', 'nishi-b332:r0',
-      'nishi-a348:r0', 'nishi-a346:r0', 'nishi-b330:f0', 'kuro:r0',
+      'kita:f0', 'r18:r0', 'kitaw-b139:f0', 'sotokan:r1', 'sotokan:r0',
+      'shin-b42:f0', 'shin-a51:r0', 'shin-b34:f0', 'shin-a52:r0', 'shin-b28:f0',
+      'shin-a54:r0', 'kitaw-b130:f0', 'west:r1', 'west:r0', 'nishi-a349:r0',
+      'nishi-b332:r0', 'kuro:r0',
     ],
   },
 ];

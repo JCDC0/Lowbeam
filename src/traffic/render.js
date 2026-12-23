@@ -27,6 +27,8 @@ import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
 import { tailLampsOn, trailGlow } from '../render/tail-lamps.js';
 import { createMotion, stepMotion } from './motion.js';
+import { lensSpots } from './wheels.js';
+import { wrapAngle } from '../core/mathx.js';
 import { rolledOffset } from './tumble.js';
 
 const _m = new THREE.Matrix4();
@@ -89,6 +91,8 @@ const BLINK = 0.33;
 /** Street racers whose tail lamps leave light trails: the nearest RACER_TRAILS within TRAIL_RANGE meters. */
 const RACER_TRAILS = 6;
 const TRAIL_RANGE = 260;
+/** The meters a wheel has rolled start again here, before a 32 bit number gets coarse. */
+const ROLL_WRAP = 4000;
 /** A headlight beam: range (m), where its cone ends (cosine) and how far down it aims. */
 const BEAM = { range: 42, cos: 0.86, pitch: -0.09 };
 
@@ -100,28 +104,13 @@ const BEAM = { range: 42, cos: 0.86, pitch: -0.09 };
 function lampSpots(geo, kind) {
   const pos = geo.attributes.position;
   const lamp = geo.attributes.lamp;
-  const acc = { head: [[0, 0, 0, 0], [0, 0, 0, 0]], tail: [[0, 0, 0, 0], [0, 0, 0, 0]] };
-  for (let i = 0; i < pos.count; i++) {
-    const r = lamp.getX(i);
-    const g = lamp.getY(i);
-    const b = lamp.getZ(i);
-    if (r + g + b < 0.3) continue;
-    const z = pos.getZ(i);
-    const tail = r - g - b > 0.2;
-    // Only the lamps in the front and back quarters: a taxi's lit roof sign is not a head lamp.
-    if (tail ? z > -kind.length * 0.25 : z < kind.length * 0.25) continue;
-    const a = acc[tail ? 'tail' : 'head'][pos.getX(i) > 0 ? 0 : 1];
-    a[0] += pos.getX(i);
-    a[1] += pos.getY(i);
-    a[2] += z;
-    a[3]++;
-  }
-  const fallback = (tail, side) => [side * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)];
-  const mean = (a, tail, side) => (a[3] ? [a[0] / a[3], a[1] / a[3], a[2] / a[3]] : fallback(tail, side));
-  return {
-    head: [mean(acc.head[0], false, 1), mean(acc.head[1], false, -1)],
-    tail: [mean(acc.tail[0], true, 1), mean(acc.tail[1], true, -1)],
-  };
+  // Only the lamps in the front and back quarters: a taxi's lit roof sign is not a head lamp.
+  const spots = (tail) => lensSpots(pos.array, (i) => {
+    const [r, g, b] = [lamp.getX(i), lamp.getY(i), lamp.getZ(i)];
+    if (r + g + b < 0.3 || (r - g - b > 0.2) !== tail) return false;
+    return tail ? pos.getZ(i) <= -kind.length * 0.25 : pos.getZ(i) >= kind.length * 0.25;
+  }).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
+  return { head: spots(false), tail: spots(true) };
 }
 
 export class TrafficRenderer {
@@ -134,14 +123,17 @@ export class TrafficRenderer {
     this.root.name = 'traffic';
     parent.add(this.root);
     this.time = 0;
-    this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, gloss: 0.5, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
-    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
+    this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, wheels: true, gloss: 0.5, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
+    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
     this.meshes = new Map();
     for (const kind of ALL_KINDS) {
       const max = kind.length > 7 ? 10 : 28;
       const geo = buildKindGeometry(kind, models);
       const brake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       geo.setAttribute('aBrake', brake);
+      const roll = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2);
+      geo.setAttribute('aRoll', roll);
+      if (!geo.getAttribute('aHub')) geo.setAttribute('aHub', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4));
       // A hand-made box body (the tanker) shines on its paint alone.
       if (!geo.getAttribute('aGloss')) geo.setAttribute('aGloss', geo.getAttribute('aPaint'));
       const mesh = new THREE.InstancedMesh(geo, this.material, max);
@@ -150,7 +142,7 @@ export class TrafficRenderer {
       mesh.count = 0;
       mesh.name = kind.id;
       this.root.add(mesh);
-      this.meshes.set(kind.id, { mesh, brake, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
+      this.meshes.set(kind.id, { mesh, brake, roll, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
     }
     const flat = new THREE.PlaneGeometry(1, 1);
     flat.rotateX(-Math.PI / 2);
@@ -181,7 +173,7 @@ export class TrafficRenderer {
     this.root.add(this.trails.mesh);
     /** @type {{ a: import('./sim.js').Agent, d: number }[]} */
     this.racers = [];
-    /** How each car's body moves, and where that puts it. @type {Map<number, { motion: import('./motion.js').Motion, m: THREE.Matrix4, seen: number }>} */
+    /** How each car's body moves, and where that puts it. @type {Map<number, { motion: import('./motion.js').Motion, m: THREE.Matrix4, seen: number, x: number, z: number, yaw: number, rolled: number, steer: number }>} */
     this.bodies = new Map();
     this.frame = 0;
   }
@@ -206,7 +198,7 @@ export class TrafficRenderer {
       if (!m || m.n >= m.max) continue;
       const i = m.n++;
       let body = this.bodies.get(a.id);
-      if (!body) this.bodies.set(a.id, (body = { motion: createMotion(), m: new THREE.Matrix4(), seen: 0 }));
+      if (!body) this.bodies.set(a.id, (body = { motion: createMotion(), m: new THREE.Matrix4(), seen: 0, x: a.x, z: a.z, yaw: a.yaw, rolled: 0, steer: 0 }));
       body.seen = this.frame;
       const near = !focus || Math.hypot(a.x - focus.x, a.z - focus.z) < SHADOW_RANGE;
       const mo = body.motion;
@@ -231,6 +223,8 @@ export class TrafficRenderer {
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
       m.brake.setX(i, a.brake);
+      this.rollWheels(body, a, dt);
+      m.roll.setXY(i, body.rolled, body.steer);
       if (shadows < MAX_SHADOWS && near) {
         // The shadow lies on the slope, whatever the car does above it.
         _q.setFromAxisAngle(UP, a.yaw).multiply(_tilt.setFromEuler(_e.set(-mo.pitch, 0, mo.roll)));
@@ -259,6 +253,7 @@ export class TrafficRenderer {
       m.mesh.instanceMatrix.needsUpdate = true;
       if (m.mesh.instanceColor) m.mesh.instanceColor.needsUpdate = true;
       m.brake.needsUpdate = true;
+      m.roll.needsUpdate = true;
     }
   }
 
@@ -376,6 +371,26 @@ export class TrafficRenderer {
     this.flareDir.needsUpdate = true;
   }
 
+  /**
+   * How far the wheels have rolled and how the front ones stand, from how the car really moved.
+   * @param {{ x: number, z: number, yaw: number, rolled: number, steer: number }} body @param {import('./sim.js').Agent} a @param {number} dt
+   */
+  rollWheels(body, a, dt) {
+    const s = Math.sin(a.yaw);
+    const c = Math.cos(a.yaw);
+    const went = (a.x - body.x) * s + (a.z - body.z) * c;
+    if (dt > 0) {
+      const turned = wrapAngle(a.yaw - body.yaw);
+      // A car that was put somewhere else has not rolled there.
+      if (Math.abs(went) < 5) body.rolled = (body.rolled + went) % ROLL_WRAP;
+      const want = Math.abs(went) > 0.01 ? Math.max(-0.55, Math.min(0.55, Math.atan((turned / went) * a.kind.length * 0.6))) : body.steer;
+      body.steer += (want - body.steer) * (1 - Math.exp(-dt / 0.09));
+    }
+    body.x = a.x;
+    body.z = a.z;
+    body.yaw = a.yaw;
+  }
+
   /** The light trails of the nearest street racers. */
   racerTrails() {
     this.racers.sort((p, q) => p.d - q.d);
@@ -385,9 +400,12 @@ export class TrafficRenderer {
       const m = this.meshes.get(a.kind.id);
       if (!m) continue;
       const glow = trailGlow(a.speed, on, a.brake > 0.5 ? 1 : 0);
-      const c = Math.cos(a.yaw);
-      const s = Math.sin(a.yaw);
-      m.lamps.tail.forEach((p, i) => this.trails.feed(`${a.id}:${i}`, a.x + p[0] * c + p[2] * s, a.y + p[1], a.z - p[0] * s + p[2] * c, glow, this.time));
+      // From where the lamp is drawn, with the body's lean and lift: the same place its glow has.
+      const placed = /** @type {THREE.Matrix4} */ (this.bodies.get(a.id)?.m);
+      m.lamps.tail.forEach((p, i) => {
+        _p.set(p[0], p[1], p[2]).applyMatrix4(placed);
+        this.trails.feed(`${a.id}:${i}`, _p.x, _p.y, _p.z, glow, this.time);
+      });
     }
     this.trails.update(this.time);
   }

@@ -16,3 +16,4 @@ import './island/heli-drop.test.mjs';
 import './island/rally-traffic.test.mjs';
 import './island/traffic-refill.test.mjs';
 import './island/traffic-knock.test.mjs';
+import './island/toppled.test.mjs';

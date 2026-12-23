@@ -81,6 +81,26 @@ export function stepHop(a, dt) {
 }
 
 /**
+ * Bumped back onto its wheels: from the angle it lies at over to the nearest upright, with a small hop. True once it stands.
+ * @param {{ hop?: Hop | null }} a @param {number} from the roll it lay at @param {number} u 0 to 1
+ */
+export function rightCar(a, from, u) {
+  if (u >= 1 || !a.hop) {
+    a.hop = null;
+    return true;
+  }
+  const to = Math.round(from / (4 * TURN)) * 4 * TURN;
+  const k = u * u * (3 - 2 * u);
+  a.hop.roll = from + (to - from) * k;
+  a.hop.h = 0.35 * Math.sin(Math.PI * u);
+  a.hop.pitch = 0;
+  a.hop.vr = a.hop.vp = a.hop.vy = 0;
+  // Held: `stepHop` leaves it alone.
+  a.hop.done = true;
+  return false;
+}
+
+/**
  * How far a rolled car's origin (on the ground between its wheels) stands off the road and to its left, so that its
  * lowest corner touches the ground at any angle.
  * @param {number} roll @param {number} width @param {number} height @param {{ x: number, y: number }} out

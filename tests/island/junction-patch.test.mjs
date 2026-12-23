@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { island, trafficNet } from '../island.mjs';
+import { buildTurn } from '../../src/traffic/net.js';
 import { crossClear, junctionPatch, patchHeight } from '../../src/world/junctions.js';
 
 const g = island();
@@ -77,7 +78,7 @@ test('every junction turn starts and lands on its own side of where its lane and
   const a = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
   const b = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
   let checked = 0;
-  let clearThree = 0;
+  let round = 0;
   const wrong = [];
   for (const node of net.nodes) {
     for (const lane of net.lanes) {
@@ -89,6 +90,8 @@ test('every junction turn starts and lands on its own side of where its lane and
         net.sample(m.lane, m.toS, b);
         const cross = b.tx * a.tz - b.tz * a.tx;
         if (Math.abs(cross) < 0.2) continue;
+        // Back almost the way it came it is a three point turn, and nearly alongside there is no corner.
+        if (Math.abs(a.tx * b.tx + a.tz * b.tz) > 0.87 || a.tx * b.tx + a.tz * b.tz < -0.7) continue;
         if (m.at < stop.s) continue;
         const dx = b.x - a.x;
         const dz = b.z - a.z;
@@ -99,14 +102,14 @@ test('every junction turn starts and lands on its own side of where its lane and
         const land = m.lane.road.path.nearest(b.x, b.z);
         if (m.toS <= 6 && (land.s < 6 || land.s > m.lane.road.path.length - 6)) continue;
         checked++;
-        if (Math.abs(t - 3) < 0.02 || Math.abs(u - 3) < 0.02) clearThree++;
+        if (buildTurn(a, b).minR > 4) round++;
         if (t <= 0 || u <= 0) wrong.push(`${lane.id} -> ${m.lane.id}: start ${t.toFixed(2)} m, landing ${u.toFixed(2)} m from the meeting point`);
       }
     }
   }
   assert.deepEqual(wrong, [], 'turns that start past or land before where their lanes meet');
   assert.ok(checked > 7000, `only ${checked} junction turns checked`);
-  assert.ok(clearThree > 2000, `only ${clearThree} turns were moved to the 3 m clearance`);
+  assert.ok(round > checked * 0.75, `only ${round} of ${checked} turns can be driven at a radius over 4 m`);
 });
 
 test('the slanted kogyo crossing near (2423, -1293) is one patch holding both roads (armReach, crossClear)', () => {

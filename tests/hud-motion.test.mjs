@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   HudMotion,
   LAG_MAX_PX,
-  LAG_MAX_DEG,
+  LAG_X_PER_G,
   TURN_MAX_PX,
   HIT_PX,
   HIT_DEG,
@@ -23,44 +23,15 @@ test('at rest everything is exactly zero and scale is 1', () => {
   }
 });
 
-test('a steady 1 g acceleration settles at the target per part', () => {
-  const mHalf = new HudMotion();
-  for (let i = 0; i < 240; i++) {
-    mHalf.step(1 / 60, { lat: 0.5, long: 0, hit: 0, rough: 0, speed: 20 });
+test('in a steady bend the HUD sways to the side only, a little, each part by its share', () => {
+  const m = new HudMotion();
+  for (let i = 0; i < 240; i++) m.step(1 / 60, { lat: 0.7, long: 1, hit: 0, rough: 0, speed: 20 });
+  for (const [part, share] of [['cluster', 1], ['map', 0.85], ['rest', 0.35]]) {
+    const p = m.get(part);
+    assert.ok(Math.abs(p.x - 0.7 * LAG_X_PER_G * share) < 0.05, `${part} x=${p.x}`);
+    assert.deepEqual([p.y, p.roll, p.scale], [0, 0, 1]);
   }
-  const cHalf = mHalf.get('cluster');
-  const mapHalf = mHalf.get('map');
-  const rHalf = mHalf.get('rest');
-  assert.ok(Math.abs(cHalf.x - -4.5) < 0.05, `cluster x=${cHalf.x}`);
-  assert.ok(Math.abs(cHalf.y) < 0.05, `cluster y=${cHalf.y}`);
-  assert.ok(Math.abs(cHalf.roll - -0.55) < 0.02, `cluster roll=${cHalf.roll}`);
-  assert.equal(cHalf.scale, 1);
-  assert.ok(Math.abs(mapHalf.x - -4.5 * 0.85) < 0.05, `map x=${mapHalf.x}`);
-  assert.ok(Math.abs(rHalf.x - -4.5 * 0.35) < 0.05, `rest x=${rHalf.x}`);
-
-  const mLat = new HudMotion();
-  for (let i = 0; i < 240; i++) {
-    mLat.step(1 / 60, { lat: 1, long: 0, hit: 0, rough: 0, speed: 20 });
-  }
-  const cLat = mLat.get('cluster');
-  const mapLat = mLat.get('map');
-  const rLat = mLat.get('rest');
-  const trembleAt1g = TURN_MAX_PX * ((1 - 0.8) / (1.4 - 0.8));
-  assert.ok(Math.abs(cLat.x - -9) <= trembleAt1g + 0.05, `cluster x=${cLat.x}`);
-  assert.ok(Math.abs(cLat.y) <= trembleAt1g + 0.05, `cluster y=${cLat.y}`);
-  assert.ok(Math.abs(cLat.roll - -1.1) < 0.02, `cluster roll=${cLat.roll}`);
-  assert.equal(cLat.scale, 1);
-  assert.ok(Math.abs(mapLat.x - -9 * 0.85) <= trembleAt1g + 0.05, `map x=${mapLat.x}`);
-  assert.ok(Math.abs(rLat.x - -9 * 0.35) < 0.05, `rest x=${rLat.x}`);
-
-  const mLong = new HudMotion();
-  for (let i = 0; i < 240; i++) {
-    mLong.step(1 / 60, { lat: 0, long: 1, hit: 0, rough: 0, speed: 20 });
-  }
-  const cLong = mLong.get('cluster');
-  assert.ok(Math.abs(cLong.x) < 0.05, `cluster x=${cLong.x}`);
-  assert.ok(Math.abs(cLong.y - 6) < 0.05, `cluster y=${cLong.y}`);
-  assert.ok(Math.abs(cLong.roll) < 0.02, `cluster roll=${cLong.roll}`);
+  assert.ok(LAG_MAX_PX <= 6);
 });
 
 test('a hit of 10 m/s moves the cluster over 6 px and settles under 0.3 px after 1.2 s', () => {
@@ -89,8 +60,13 @@ test('heavy turning and rough ground affect only cluster and map', () => {
   for (let i = 0; i < 180; i++) {
     mTurn.step(1 / 60, { lat: 1.4, long: 0, hit: 0, rough: 0, speed: 30 });
   }
-  const cBase = -Math.min(LAG_MAX_PX, 1.4 * 9);
-  const cDev = Math.hypot(mTurn.get('cluster').x - cBase, mTurn.get('cluster').y);
+  const cBase = -Math.min(LAG_MAX_PX, 1.4 * -LAG_X_PER_G);
+  let cDev = 0;
+  for (let i = 0; i < 30; i++) {
+    mTurn.step(1 / 60, { lat: 1.4, long: 0, hit: 0, rough: 0, speed: 30 });
+    assert.equal(mTurn.get('cluster').y, 0);
+    cDev = Math.max(cDev, Math.abs(mTurn.get('cluster').x - cBase));
+  }
   const rDev = Math.hypot(mTurn.get('rest').x - cBase * 0.35, mTurn.get('rest').y);
   assert.ok(cDev > 1.8 && cDev <= TURN_MAX_PX + 0.05, `turn tremble ${cDev}`);
   assert.ok(rDev < 0.05, `rest should not tremble, got ${rDev}`);
@@ -114,7 +90,7 @@ test('bounds hold for extreme and invalid inputs', () => {
     { lat: NaN, long: Infinity, hit: -Infinity, rough: NaN, speed: NaN },
   ];
   const maxPx = LAG_MAX_PX + TURN_MAX_PX + HIT_PX + ROUGH_PX;
-  const maxDeg = LAG_MAX_DEG + HIT_DEG;
+  const maxDeg = HIT_DEG;
   const maxScale = 1 + HIT_SCALE;
   for (const inp of cases) {
     const m = new HudMotion();

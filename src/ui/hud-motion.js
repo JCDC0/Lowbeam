@@ -1,18 +1,16 @@
 /**
- * Pure inertial HUD motion model: acceleration lag spring, heavy-turning tremble,
+ * Pure inertial HUD motion model: a slow sway to the side in bends, heavy-turning tremble,
  * crash shake and scale punch, and rough-ground vibration. All linear outputs are
  * authored for 720 vertical lines and scaled to the viewport height in `Hud.motion`.
  */
 
 import { clamp } from '../core/mathx.js';
 
-export const LAG_HZ = 3.2;
-export const LAG_DAMP = 0.55;
-export const LAG_X_PER_G = -9;
-export const LAG_Y_PER_G = 6;
-export const LAG_ROLL_PER_G = -1.1;
-export const LAG_MAX_PX = 14;
-export const LAG_MAX_DEG = 1.8;
+/** The sway is to the side only, small and slow (Jc): up, down and tilting made the HUD look fixed to a windshield. */
+export const LAG_HZ = 1.5;
+export const LAG_DAMP = 0.85;
+export const LAG_X_PER_G = -4;
+export const LAG_MAX_PX = 6;
 
 export const TURN_G0 = 0.8;
 export const TURN_G1 = 1.4;
@@ -48,22 +46,10 @@ const EPS = 1e-4;
 /** @param {number} v */
 const finite = (v) => (Number.isFinite(v) ? v : 0);
 
-/** @param {number} x @param {number} y @param {number} max */
-function clampVec(x, y, max) {
-  const m = Math.hypot(x, y);
-  if (m <= max || m === 0) return [x, y];
-  const s = max / m;
-  return [x * s, y * s];
-}
-
 export class HudMotion {
   constructor() {
     this.lx = 0;
-    this.ly = 0;
     this.lvx = 0;
-    this.lvy = 0;
-    this.lroll = 0;
-    this.lvr = 0;
     this.hitAmp = 0;
     this.hitClock = 0;
     this.turnAmp = 0;
@@ -75,18 +61,16 @@ export class HudMotion {
   /**
    * Advances the motion state by `dt` seconds.
    * @param {number} dt
-   * @param {{ lat?: number, long?: number, hit?: number, rough?: number, speed?: number }} [input]
+   * @param {{ lat?: number, hit?: number, rough?: number, speed?: number }} [input]
    */
   step(dt, input = {}) {
     const stepDt = dt > 0 && Number.isFinite(dt) ? Math.min(dt, 0.25) : 0;
     const lat = finite(input.lat ?? 0);
-    const long = finite(input.long ?? 0);
     const hit = finite(input.hit ?? 0);
     const rough = clamp(finite(input.rough ?? 0), 0, 1);
     const speed = Math.max(0, finite(input.speed ?? 0));
 
-    const [tx, ty] = clampVec(clamp(lat * LAG_X_PER_G, -LAG_MAX_PX, LAG_MAX_PX), clamp(long * LAG_Y_PER_G, -LAG_MAX_PX, LAG_MAX_PX), LAG_MAX_PX);
-    const troll = clamp(lat * LAG_ROLL_PER_G, -LAG_MAX_DEG, LAG_MAX_DEG);
+    const tx = clamp(lat * LAG_X_PER_G, -LAG_MAX_PX, LAG_MAX_PX);
 
     if (hit > HIT_MIN) {
       const k = Math.min(1, (hit - HIT_MIN) / HIT_SPAN);
@@ -104,22 +88,11 @@ export class HudMotion {
       for (let i = 0; i < n; i++) {
         this.lvx += (w2 * (tx - this.lx) - damp * this.lvx) * h;
         this.lx += this.lvx * h;
-        this.lvy += (w2 * (ty - this.ly) - damp * this.lvy) * h;
-        this.ly += this.lvy * h;
-        this.lvr += (w2 * (troll - this.lroll) - damp * this.lvr) * h;
-        this.lroll += this.lvr * h;
       }
-      [this.lx, this.ly] = clampVec(this.lx, this.ly, LAG_MAX_PX);
-      this.lroll = clamp(this.lroll, -LAG_MAX_DEG, LAG_MAX_DEG);
-      if (tx === 0 && ty === 0 && Math.abs(this.lx) < EPS && Math.abs(this.ly) < EPS && Math.abs(this.lvx) < EPS && Math.abs(this.lvy) < EPS) {
+      this.lx = clamp(this.lx, -LAG_MAX_PX, LAG_MAX_PX);
+      if (tx === 0 && Math.abs(this.lx) < EPS && Math.abs(this.lvx) < EPS) {
         this.lx = 0;
-        this.ly = 0;
         this.lvx = 0;
-        this.lvy = 0;
-      }
-      if (troll === 0 && Math.abs(this.lroll) < EPS && Math.abs(this.lvr) < EPS) {
-        this.lroll = 0;
-        this.lvr = 0;
       }
 
       if (this.hitAmp > 0) {
@@ -152,8 +125,8 @@ export class HudMotion {
     if (!p) return { ...ZERO };
 
     let x = this.lx * p.lag;
-    let y = this.ly * p.lag;
-    let roll = this.lroll * p.lag;
+    let y = 0;
+    let roll = 0;
     let scale = 1;
 
     if (this.hitAmp > 0) {
@@ -168,7 +141,6 @@ export class HudMotion {
     if (p.vibe && this.turnAmp > 0) {
       const ang = TURN_W * this.turnClock + p.turnPhase;
       x += Math.cos(ang) * this.turnAmp;
-      y += Math.sin(ang) * this.turnAmp;
     }
 
     if (p.vibe && this.roughAmp > 0) {
