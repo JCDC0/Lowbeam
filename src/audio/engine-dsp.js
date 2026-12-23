@@ -17,14 +17,15 @@
  *   cyl: number, pattern: number[], amps: number[], pipeHz: number, pipeQ: number,
  *   cutLow: number, cutHigh: number, body: number, noise: number, whistle: number,
  *   whine: number, pops: number, rough: number, width: number[], gain: number,
- *   popStyle?: 'crackle' | 'thump' | 'crack' | 'bark',
+ *   popStyle?: 'crackle' | 'thump' | 'crack' | 'bark', grit?: number,
  *   pipes?: { banks: number[], tail: number, reflect: number, breath: number, growl: number }, flutter?: number
  * }} VoiceSpec
  *
  * `pipes` runs the pulses through real pipe lengths instead of a bare filter: the firings go in turn to
  * one of the `banks` (a header each, the seconds a pressure wave takes there and back), then through the
  * `tail` pipe, each throwing back `reflect` of the wave upside down. `breath` is the gas rushing out with
- * each firing, `growl` how hard an open throttle overdrives it. `flutter` chops the blow-off, 0 to 1.
+ * each firing, `growl` how hard an open throttle overdrives it. `grit` is how roughly it runs (0.6 if not given): at idle
+ * every firing is a thump of its own, uneven from cylinder to cylinder; higher up it is a rasp in time with them. `flutter` chops the blow-off, 0 to 1.
  */
 
 /** @type {Record<string, VoiceSpec>} */
@@ -45,6 +46,7 @@ export const VOICES = {
     pops: 0.65,
     popStyle: 'crackle',
     rough: 0.014,
+    grit: 1,
     width: [0.9, 0.42],
     gain: 0.8,
     // Unequal headers: one bank's wave comes back a good deal later than the other's.
@@ -67,6 +69,7 @@ export const VOICES = {
     pops: 1.0,
     popStyle: 'thump',
     rough: 0.02,
+    grit: 1.15,
     width: [0.95, 0.5],
     gain: 0.85,
     pipes: { banks: [0.0063, 0.0069], tail: 0.0139, reflect: 0.48, breath: 0.65, growl: 3 },
@@ -87,6 +90,7 @@ export const VOICES = {
     pops: 0.6,
     popStyle: 'bark',
     rough: 0.008,
+    grit: 0.9,
     width: [0.9, 0.42],
     gain: 0.8,
     pipes: { banks: [0.0041], tail: 0.0098, reflect: 0.42, breath: 0.5, growl: 1.8 },
@@ -108,6 +112,7 @@ export const VOICES = {
     pops: 0.7,
     popStyle: 'bark',
     rough: 0.01,
+    grit: 1,
     width: [0.95, 0.5],
     gain: 0.8,
     pipes: { banks: [0.0052, 0.0061], tail: 0.0109, reflect: 0.46, breath: 0.6, growl: 2.6 },
@@ -129,6 +134,7 @@ export const VOICES = {
     pops: 0.35,
     popStyle: 'crack',
     rough: 0.006,
+    grit: 1.15,
     width: [0.95, 0.55],
     gain: 0.8,
     pipes: { banks: [0.003], tail: 0.0079, reflect: 0.42, breath: 0.45, growl: 2.6 },
@@ -153,6 +159,8 @@ export const VOICES = {
 };
 
 const TAU = Math.PI * 2;
+/** Below the first rpm an engine runs as roughly as it can, above the second it has smoothed out. */
+const ROUGH_RPM = [1100, 3000];
 /** Peak of the raw pulse shape, used to normalize it. */
 const PULSE_PEAK = 0.57;
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
@@ -253,6 +261,11 @@ export class EngineVoice {
     this.lastBov = 0;
     this.lastPop = 0;
     this.sinceBlock = BLOCK;
+    this.low = 1;
+    this.envelope = 0;
+    this.rasp = 0;
+    this.crest = 0;
+    this.offset2 = 0;
     this.jitter = new Float64Array(12).fill(1);
     this.refreshJitter();
   }
@@ -267,6 +280,7 @@ export class EngineVoice {
     this.flutterPhase = 0;
     this.offset = 0;
     this.jitter = new Float64Array(this.v.cyl).fill(1);
+    this.amps = Float64Array.from(this.v.amps);
   }
 
   /**
@@ -313,7 +327,7 @@ export class EngineVoice {
   /** Per-cycle amplitude variation so no two firings are identical. */
   refreshJitter() {
     const n = this.v.cyl;
-    const roughness = 0.04 + 0.1 * (1 - this.load);
+    const roughness = 0.04 + 0.1 * (1 - this.load) + 0.2 * this.low;
     for (let k = 0; k < n; k++) {
       let j = 1 + (this.rand() - 0.5) * 2 * roughness;
       if (this.limiter && (this.cycle & 1) === 0) j = this.rand() < 0.75 ? 0 : j;
@@ -351,9 +365,13 @@ export class EngineVoice {
     this.limiter = t.limiter > 0.5;
     this.rpmWobble += (this.rand() - 0.5 - this.rpmWobble * 0.4) * 0.35;
     const v = this.v;
+    this.low = (v.grit ?? 0.6) * clamp((ROUGH_RPM[1] - this.rpm) / (ROUGH_RPM[1] - ROUGH_RPM[0]), 0, 1);
+    // Each cylinder's own strength, spread wider the slower it runs.
+    for (let i = 0; i < v.cyl; i++) this.amps[i] = v.amps[i] ** (1 + 2.5 * this.low);
+    const open = 1 + 0.9 * this.low;
     const bright = clamp(this.load * 0.85 + (this.rpm / 8000) * 0.25, 0, 1);
-    this.lp1.lowpass(this.sr, lerp(v.cutLow, v.cutHigh, bright), 0.8);
-    this.lp2.lowpass(this.sr, lerp(v.cutLow, v.cutHigh, bright) * 1.9, 0.6);
+    this.lp1.lowpass(this.sr, lerp(v.cutLow * open, v.cutHigh, bright), 0.8);
+    this.lp2.lowpass(this.sr, lerp(v.cutLow * open, v.cutHigh, bright) * 1.9, 0.6);
     this.pipe.bandpass(this.sr, v.pipeHz * (0.85 + this.rpm / 22000), v.pipeQ);
     this.pipe2.bandpass(this.sr, v.pipeHz * 3.9 * (0.9 + this.rpm / 30000), 2.2);
   }
@@ -366,6 +384,7 @@ export class EngineVoice {
     const v = this.v;
     const sr = this.sr;
     const N = v.cyl;
+    const grit = v.grit ?? 0.6;
     for (let i = 0; i < n; i++) {
       if (this.sinceBlock >= BLOCK) {
         this.updateBlock();
@@ -380,20 +399,21 @@ export class EngineVoice {
         this.cycle++;
         this.refreshJitter();
       }
-      const width = (lerp(v.width[0], v.width[1], load) / N) * 1.0;
+      // Short pulses with air between them at idle, so each firing is felt.
+      const width = (lerp(v.width[0], v.width[1], load) / N) * (1 - 0.42 * this.low);
       let e = 0;
       for (let k = 0; k < N; k++) {
         let d = this.phase - v.pattern[k];
         if (d < 0) d += 1;
         if (d < width) {
           const u = d / width;
-          const p = v.amps[k] * this.jitter[k] * (1 - Math.exp(-u * 16)) * Math.exp(-u * 3.5);
+          const p = this.amps[k] * this.jitter[k] * (1 - Math.exp(-u * 16)) * Math.exp(-u * 3.5);
           e += p;
           if (v.pipes) this.pipeLines[k % v.pipes.banks.length].in += p;
         }
       }
       e /= PULSE_PEAK;
-      const drive = (0.34 + 0.66 * load) * (1 - 0.35 * this.damage);
+      const drive = (0.34 + 0.66 * load + 0.3 * this.low * (1 - load)) * (1 - 0.35 * this.damage);
       this.hp += (e - this.hp) * 0.003;
       let x = (e - this.hp) * drive;
 
@@ -406,7 +426,7 @@ export class EngineVoice {
           const line = this.pipeLines[b];
           const p = line.in / PULSE_PEAK;
           line.in = 0;
-          x += this.pipeRun(line, (p * (1 + white * breath * (0.35 + 0.65 * load)) - mean) * drive, reflect);
+          x += this.pipeRun(line, (p * (1 + white * breath * (0.35 + 0.65 * load + 0.7 * this.low)) - mean) * drive, reflect);
         }
         x = this.pipeRun(this.pipeLines[banks.length], x, reflect * 0.45);
       }
@@ -418,11 +438,22 @@ export class EngineVoice {
 
       if (v.pipes) {
         // Lopsided on purpose: pushed one way harder than the other, it growls instead of buzzing.
-        const push = 1 + v.pipes.growl * load;
+        const push = 1 + v.pipes.growl * load + 1.4 * this.low;
         y = (Math.tanh(y * push + 0.3 * load) - Math.tanh(0.3 * load)) / Math.sqrt(push);
         this.offset += (y - this.offset) * 0.002;
         y -= this.offset;
       }
+
+      // Felt, not only heard: the sound itself opens with each firing and shuts between them, with a hard-edged rasp on
+      // top. After the drive stage, which would flatten it.
+      this.envelope += (e - this.envelope) * 0.09;
+      this.crest = Math.max(this.envelope, this.crest * 0.99995);
+      const open = this.crest > 0.01 ? this.envelope / this.crest : 0;
+      const chop = Math.min(0.85, grit * (0.32 + 0.5 * this.low));
+      this.rasp += (white - this.rasp) * 0.32;
+      y = y * (1 + 0.35 * chop) * (1 - chop + chop * open) + this.rasp * open * open * grit * (0.1 + 0.16 * load + 0.1 * this.low);
+      this.offset2 += (y - this.offset2) * 0.002;
+      y -= this.offset2;
 
       if (v.whistle) {
         const b = clamp(this.boost, 0, 1.3) / 1.3;
@@ -483,7 +514,7 @@ export class EngineVoice {
         this.clankPhase2 += (TAU * 1130) / sr;
         if (this.clankPhase > TAU) this.clankPhase -= TAU;
         if (this.clankPhase2 > TAU) this.clankPhase2 -= TAU;
-        crash += (Math.sin(this.clankPhase) * 0.5 + Math.sin(this.clankPhase2) * 0.35) * this.clank * 1.6;
+        crash += (Math.sin(this.clankPhase) * 0.5 + Math.sin(this.clankPhase2) * 0.35) * this.clank * 0.5;
         this.clank *= 0.99955;
       }
       if (this.bov > 0.001) {

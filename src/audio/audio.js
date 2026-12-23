@@ -859,13 +859,11 @@ export class AudioSystem {
     o.stop(t + dur + 0.05);
   }
 
-  /** A unit taken out: the crash, a deep boom under it and a ring of torn metal. @param {number} [at] */
+  /** A unit taken out: the crash under its explosion. @param {number} [at] */
   takedown(at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    this.impact(20, t);
-    this.blip(t + 0.02, { f: 95, f2: 28, dur: 0.65, gain: 1.0, type: 'sine', dest: this.bus.view });
-    this.noiseBurst(t + 0.03, { f: 3400, q: 12, dur: 0.55, gain: 0.25 });
+    this.damage?.play(this.damage.crunches[0], t, { gain: 1.3, dest: this.bus.view, rate: 0.7 });
   }
 
   /**
@@ -1043,8 +1041,7 @@ export class AudioSystem {
     } else if (kind === 'mineDrop') {
       this.noiseBurst(t, { f: 1800, q: 1.5, dur: 0.06, gain: 0.45, dest: this.bus.modeFx });
     } else if (kind === 'mine') {
-      this.noiseBurst(t, { f: 1600, q: 1.1, dur: 0.3, gain: 0.72, dest: this.bus.view, type: 'bandpass' });
-      this.noiseBurst(t, { f: 3200, q: 0.9, dur: 0.22, gain: 0.35, dest: this.bus.view, buf: this.crackle });
+      this.damage?.blast(6, 0, 0.35, t);
     }
   }
 

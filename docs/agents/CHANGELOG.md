@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.1 (2026-12-24)
+
+After Jc listened to 0.26.0.
+
+- Engines run rough (`grit` in `engine-dsp.js`): at idle every firing is a thump of its own, uneven from cylinder to cylinder, and the sound opens and shuts with the firings all the way up the revs.
+- Explosions, bursting tires and falling panels are written sample by sample from noise (`src/audio/damage-samples.js`, pure). Explosions roar and roll for three seconds; they rang like struck metal, and the metallic crash no longer plays on top. A stun mine is a small one.
+- A spike strip is four dry pops, then the air whistling out. A flat's slapping is less than half as loud and waits until the whistle is nearly over.
+- Panels land with a heavy crunch and a scrape, much louder; they sounded like tin cans.
+
 ## 0.26.0 (2026-12-24)
 
 Sounds for damage (Jc). All synthesized, as before (`src/audio/damage-sounds.js`).

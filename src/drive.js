@@ -1395,7 +1395,6 @@ export class Drive {
     this.damageFx.burst(s.x, s.y + 0.6, s.z);
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
     this.bump(20);
-    audio.impact(24);
     audio.blast(0, 0);
     this.flash(0.5);
     const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
@@ -1478,7 +1477,8 @@ export class Drive {
         this.damageFx.burst(a.x, a.y + 0.5, a.z);
         if (d < 90) this.bump(5 * (1 - d / 90));
       }
-      audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)));
+      // An explosion covers the crash; with both it rings like a struck plate.
+      if (!b.blast) audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)));
     }
 
     // What leaks: a burning or battered engine, and the units about to give up.

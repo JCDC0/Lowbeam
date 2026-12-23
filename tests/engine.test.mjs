@@ -212,3 +212,19 @@ test('the blow is a loud bang and a stumble that dies away', () => {
   const tail = rms(after.subarray(SR * 1.5));
   assert.ok(tail < before * 1.3, `still loud after: ${tail}`);
 });
+
+test('at idle every firing is felt, and the revs smooth it out', () => {
+  // How deep the loudness dips between two firings, over windows of a sixth of the gap.
+  const ripple = (a, voice, rpm) => {
+    const win = SR / ((rpm / 120) * VOICES[voice].cyl) / 6;
+    const e = [];
+    for (let i = 0; i + win < a.length; i += win) e.push(rms(a.subarray(Math.round(i), Math.round(i + win))));
+    const mean = e.reduce((s, x) => s + x, 0) / e.length;
+    return Math.sqrt(e.reduce((s, x) => s + (x - mean) ** 2, 0) / e.length) / mean;
+  };
+  for (const { engine } of CARS) {
+    const slow = ripple(render(engine.voice, { rpm: engine.idle, load: 0.04 }), engine.voice, engine.idle);
+    const fast = ripple(render(engine.voice, { rpm: 6000, load: 0.9 }), engine.voice, 6000);
+    assert.ok(slow > 0.55 && slow > fast, `${engine.voice}: ${slow.toFixed(2)} at idle, ${fast.toFixed(2)} at 6000`);
+  }
+});

@@ -74,7 +74,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,surfaces,
-  physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,env,songs,
+  physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,damage-samples,env,songs,
   soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners,debris,break-up}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
@@ -234,9 +234,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.26.0)
+## Current state (0.26.1)
 
-847 tests pass; the type check is clean. By area:
+851 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -379,7 +379,7 @@ the horizon, the road and the nearest lamp; in the traffic scaled part by part, 
 
 **Engines (0.16.0).** Every voice in `engine-dsp.js` runs its firings through modeled pipes (`pipes`: a delay line per header, then the
 tail pipe) and a lopsided drive under load; the turbo cars' blow-off flutters. The four nearest cars play on the same synthesis
-(`traffic-voices.js` names the `engine`: `i3`, `i4`, `diesel` and the player's own), one worklet node a slot, about 1 % of a core each.
+(`grit` (0.26.1) is how roughly a voice runs: each firing is felt at idle; `traffic-voices.js` names the `engine`: `i3`, `i4`, `diesel` and the player's own), one worklet node a slot, about 1 % of a core each.
 
 **The picture (0.16.0, `tasks/P5-1-picture.md`).** 4x multisampling, a five-level glow, a filmic curve and a color grade by the hour
 (`grade` in `skyLook`: washed amber by day, cool darks and warm lights at night), a speed blur from 120 km/h that leaves the car sharp
@@ -654,7 +654,7 @@ that have a singer are saved under `music` in `localStorage`. The player adds so
 the browser's pickers; the files are copied into IndexedDB (`lowbeam.music`) and played from object URLs,
 never uploaded, so they stay in that browser (and are the player's own to license). A pause stays through
 the modes until resumed. What breaks is heard since 0.26.0 (`damage-sounds.js`: pure rules `fireHeard`, `wheelsHeard`, `wrecksHeard`, and `DamageSounds`, which plays them; `AudioSystem.damage`): it watches the state's tires and key itself, the Drive gives it the fires, the sliding wrecks,
-`audio.blast` and the parts that strike the road (`Debris.takeHits`). Police sirens (three voices, a
+`audio.blast` and the parts that strike the road (`Debris.takeHits`). Blasts, pops, leaking air and panels are noise written sample by sample (`damage-samples.js`, 0.26.1), without sine waves, which rang. Police sirens (three voices, a
 square and a saw through a band-pass, panned, muffled in the cockpit) and the helicopter's rotor
 (`siren.js`; `node tools/render-engines.mjs`, `node tools/render-sirens.mjs` write check WAVs). Rain audio
 (`rain.js`, 0.9.31): filtered pink noise bed following weather level, stationary car patter fading with speed,
