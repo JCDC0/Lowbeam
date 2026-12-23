@@ -336,10 +336,10 @@ export function marchingSquares(field, n, cell, half) {
       const d = field[row1 + i];
       const mask = (a < 0 ? 1 : 0) | (b < 0 ? 2 : 0) | (c < 0 ? 4 : 0) | (d < 0 ? 8 : 0);
       if (mask === 0 || mask === 15) continue;
-      const N = (mask === 1 || mask === 2 || mask === 5 || mask === 6 || mask === 10 || mask === 13 || mask === 14) ? hEdge(i, j) : 0;
-      const E = (mask === 2 || mask === 3 || mask === 4 || mask === 5 || mask === 10 || mask === 11 || mask === 12 || mask === 13) ? vEdge(i + 1, j) : 0;
-      const S = (mask === 4 || mask === 5 || mask === 6 || mask === 7 || mask === 8 || mask === 9 || mask === 10 || mask === 11) ? hEdge(i, j + 1) : 0;
-      const W = (mask === 1 || mask === 3 || mask === 5 || mask === 7 || mask === 8 || mask === 9 || mask === 10 || mask === 14) ? vEdge(i, j) : 0;
+      const N = (a < 0) !== (b < 0) ? hEdge(i, j) : 0;
+      const E = (b < 0) !== (c < 0) ? vEdge(i + 1, j) : 0;
+      const S = (c < 0) !== (d < 0) ? hEdge(i, j + 1) : 0;
+      const W = (a < 0) !== (d < 0) ? vEdge(i, j) : 0;
       switch (mask) {
         case 1: nextEdge.set(W, N); break;
         case 2: nextEdge.set(N, E); break;
@@ -647,31 +647,6 @@ function buildRoadIndex(roads) {
 }
 
 /**
- * Computes bounding boxes for `cityStyle` regions so city-paved terrain scanning skips empty land.
- */
-function cityBounds() {
-  /** @type {{ x0: number, x1: number, z0: number, z1: number }[]} */
-  const boxes = [];
-  const pushPoly = (poly) => {
-    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
-    for (const [x, z] of poly) {
-      if (x < x0) x0 = x;
-      if (x > x1) x1 = x;
-      if (z < z0) z0 = z;
-      if (z > z1) z1 = z;
-    }
-    if (x0 <= x1) boxes.push({ x0, x1, z0, z1 });
-  };
-  if (LAYOUT.CITY_HULL) pushPoly(LAYOUT.CITY_HULL);
-  else if (LAYOUT.CITY) boxes.push({ ...LAYOUT.CITY });
-  for (const d of LAYOUT.DISTRICTS || []) {
-    if (d.polygon) pushPoly(d.polygon);
-    else return null;
-  }
-  return boxes.length ? boxes : null;
-}
-
-/**
  * Builds the `field` signed distance grid around roads, ends, lots/pads, paved/concrete ground,
  * and yards.
  * @param {Ground} ground @param {Yard[]} yards
@@ -787,37 +762,10 @@ function buildAreaField(ground, yards) {
       }
     }
   };
-  const stampedHf = new Uint8Array(hf.n * hf.n);
   for (let gj = 0; gj < hf.n; gj++) {
-    const row = gj * hf.n;
-    const vz = hf.vz(gj);
     for (let gi = 0; gi < hf.n; gi++) {
-      if (ground.surface[row + gi] !== TERRAIN.paved) continue;
-      stampedHf[row + gi] = 1;
-      stampSquare(hf.vx(gi), vz);
-    }
-  }
-  const cityStyle = LAYOUT.cityStyle;
-  if (typeof cityStyle === 'function') {
-    const bounds = cityBounds() || [{ x0: -hf.half, x1: hf.half, z0: -hf.half, z1: hf.half }];
-    for (const box of bounds) {
-      const gi0 = Math.max(0, Math.floor((box.x0 - hf.cell + hf.half) / hf.cell));
-      const gi1 = Math.min(hf.n - 1, Math.ceil((box.x1 + hf.cell + hf.half) / hf.cell));
-      const gj0 = Math.max(0, Math.floor((box.z0 - hf.cell + hf.half) / hf.cell));
-      const gj1 = Math.min(hf.n - 1, Math.ceil((box.z1 + hf.cell + hf.half) / hf.cell));
-      for (let gj = gj0; gj <= gj1; gj++) {
-        const row = gj * hf.n;
-        const vz = hf.vz(gj);
-        for (let gi = gi0; gi <= gi1; gi++) {
-          const k = row + gi;
-          if (stampedHf[k]) continue;
-          const surf = ground.surface[k];
-          if ((surf === TERRAIN.grass || surf === TERRAIN.dirt) && cityStyle(hf.vx(gi), vz) !== null) {
-            stampedHf[k] = 1;
-            stampSquare(hf.vx(gi), vz);
-          }
-        }
-      }
+      const k = gj * hf.n + gi;
+      if (ground.surface[k] === TERRAIN.paved || ground.town[k]) stampSquare(hf.vx(gi), hf.vz(gj));
     }
   }
 

@@ -487,27 +487,6 @@ function insideBox(x, z, b, pad = 0) {
   return Math.abs(dx * c - dz * s) <= b.hx + pad && Math.abs(dx * s + dz * c) <= b.hz + pad;
 }
 
-/** @param {number} x0 @param {number} z0 @param {number} x1 @param {number} z1 @param {any} b */
-function segHitsBox(x0, z0, x1, z1, b) {
-  const c = Math.cos(b.yaw || 0);
-  const s = Math.sin(b.yaw || 0);
-  const ax = (x0 - b.x) * c - (z0 - b.z) * s;
-  const az = (x0 - b.x) * s + (z0 - b.z) * c;
-  const bx = (x1 - b.x) * c - (z1 - b.z) * s;
-  const bz = (x1 - b.x) * s + (z1 - b.z) * c;
-  let t0 = 0;
-  let t1 = 1;
-  const dx = bx - ax;
-  const dz = bz - az;
-  const clip = (p, q) => {
-    if (p === 0) return q >= 0;
-    const r = q / p;
-    if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
-    return true;
-  };
-  return clip(-dx, ax + b.hx) && clip(dx, b.hx - ax) && clip(-dz, az + b.hz) && clip(dz, b.hz - az);
-}
-
 test('fences build fast, keep kind runs >= 60 m, and print counts and triangles', () => {
   assert.equal(isFenced(), true);
   const { steps, yards, stats } = fencedWorld.fences;
@@ -593,29 +572,10 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
   assert.deepEqual(bad, [], `open fence ends: ${bad.slice(0, 10).join('; ')}`);
 });
 
-test('flood fill of 1 m steps from 400 road points never reaches open country', () => {
-  const bgrid = new Map();
-  for (const b of fencedWorld.boxes) {
-    const r = Math.hypot(b.hx, b.hz) + 1.5;
-    for (let cx = Math.floor((b.x - r) / 16); cx <= Math.floor((b.x + r) / 16); cx++) {
-      for (let cz = Math.floor((b.z - r) / 16); cz <= Math.floor((b.z + r) / 16); cz++) {
-        const k = cx * 50021 + cz;
-        let list = bgrid.get(k);
-        if (!list) bgrid.set(k, (list = []));
-        list.push(b);
-      }
-    }
-  }
-  const blocked = (x0, z0, x1, z1, y) => {
-    if (g.hf.at(x1, z1) < WATER_LEVEL - 0.9) return true;
-    const list = bgrid.get(Math.floor(((x0 + x1) * 0.5) / 16) * 50021 + Math.floor(((z0 + z1) * 0.5) / 16));
-    if (!list) return false;
-    for (const b of list) {
-      if ((b.y0 !== undefined && y < b.y0 - 1.2) || (b.y1 !== undefined && y > b.y1 + 0.3)) continue;
-      if (segHitsBox(x0, z0, x1, z1, b)) return true;
-    }
-    return false;
-  };
+test('a flood of 1 m steps from every road never reaches open country', () => {
+  /** A body 1.1 m wide, far narrower than any car, against the game's own colliders. */
+  const solid = new Colliders([], fencedWorld.boxes);
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y));
   const seeds = [];
   for (const r of g.roads.roads) {
     for (let s = 20; s < r.path.length - 20; s += Math.max(40, r.path.length / 8)) {
@@ -625,11 +585,6 @@ test('flood fill of 1 m steps from 400 road points never reaches open country', 
       seeds.push({ x: Math.round(q.x), z: Math.round(q.z), y: g.hf.at(q.x, q.z), road: r.id });
     }
   }
-  const chosen = [];
-  const step = Math.max(1, Math.floor(seeds.length / 400));
-  for (let i = 0; i < seeds.length && chosen.length < 400; i += step) chosen.push(seeds[i]);
-  assert.ok(chosen.length >= 400, `only ${chosen.length} seed points`);
-
   const inYard = (x, z) => fencedWorld.fences.yards.some((yd) => {
     const c = Math.cos(yd.yaw);
     const s = Math.sin(yd.yaw);
@@ -639,7 +594,7 @@ test('flood fill of 1 m steps from 400 road points never reaches open country', 
   });
   const isOpenCountry = (x, z) => {
     if (g.hf.at(x, z) < WATER_LEVEL - 0.5) return false;
-    if (cityStyle(x, z) !== null || g.terrainSurface(x, z) === 'concrete') return false;
+    if (g.pavedAt(x, z) || g.terrainSurface(x, z) === 'concrete') return false;
     if (inYard(x, z)) return false;
     const h = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     if (g.roads.influence(x, z, 12, h, g.hf.at(x, z))) return false;
@@ -651,35 +606,40 @@ test('flood fill of 1 m steps from 400 road points never reaches open country', 
     return true;
   };
 
-  const leaks = [];
+  const H = 4100;
+  const N = H * 2;
+  const seen = new Uint8Array(N * N);
   const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-  for (const seed of chosen) {
-    const visited = new Set([`${seed.x},${seed.z}`]);
-    const queue = [seed.x, seed.z];
-    let head = 0;
-    let visits = 0;
-    while (head < queue.length && visits < 2500) {
-      const cx = queue[head++];
-      const cz = queue[head++];
-      visits++;
-      if (isOpenCountry(cx, cz)) {
-        leaks.push(`${seed.road} (${seed.x},${seed.z}) -> (${cx},${cz})`);
-        break;
-      }
-      const cy = g.hf.at(cx, cz);
-      for (const [dx, dz] of dirs) {
-        const nx = cx + dx;
-        const nz = cz + dz;
-        if (Math.abs(nx - seed.x) > 45 || Math.abs(nz - seed.z) > 45) continue;
-        const key = `${nx},${nz}`;
-        if (visited.has(key)) continue;
-        if (blocked(cx, cz, nx, nz, cy)) continue;
-        visited.add(key);
-        queue.push(nx, nz);
-      }
+  /** Open ground the flood reached, by cell: strips beside the fences, gaps between blocks that are filled on purpose, or a leak. */
+  const open = new Set();
+  const stack = [];
+  for (const seed of seeds) stack.push(seed.x, seed.z);
+  while (stack.length && open.size < 400000) {
+    const cz = stack.pop();
+    const cx = stack.pop();
+    const k = (cz + H) * N + cx + H;
+    if (seen[k]) continue;
+    seen[k] = 1;
+    if (isOpenCountry(cx, cz)) open.add(k);
+    const cy = g.hf.at(cx, cz);
+    for (const [dx, dz] of dirs) {
+      const [nx, nz] = [cx + dx, cz + dz];
+      if (Math.abs(nx) >= H || Math.abs(nz) >= H || seen[(nz + H) * N + nx + H]) continue;
+      if (!blocked(nx, nz, cy)) stack.push(nx, nz);
     }
   }
-  assert.deepEqual(leaks, [], `flood fill leaks: ${leaks.slice(0, 10).join('; ')}`);
+  /** The ground under a raised road is inside the fences too. */
+  const underDeck = (x, z) => g.roads.roads.some((r) => {
+    const h = r.path.nearest(x, z);
+    return r.liftAt(h.s) > 1 && Math.hypot(h.x - x, h.z - z) < r.hw + 14;
+  });
+  // The widest gap that is filled (`MIN_HOLE_AREA`) has no point 18 m from its edge; open country has.
+  const leaks = [];
+  for (const k of open) {
+    const [x, z] = [(k % N) - H, Math.floor(k / N) - H];
+    if ([[18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]].every(([dx, dz]) => open.has(k + dz * N + dx)) && !underDeck(x, z)) leaks.push(`${x}, ${z}`);
+  }
+  assert.deepEqual(leaks, [], `the fences leak at ${leaks.slice(0, 10).join('; ')}`);
 });
 
 test('every gravel track mouth is open for a 2 m car and no fence crosses any road or track', () => {
