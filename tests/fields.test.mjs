@@ -22,7 +22,7 @@ test('every field landmark is planted, off the roads, with nothing else in it', 
 
 test('each hamlet has about its count of houses', () => {
   for (const h of HAMLETS) {
-    const n = around(s.buildings, h.at, h.r + 20).length;
+    const n = around(s.buildings, h.at, h.r).length;
     assert.ok(Math.abs(n - h.houses) <= h.houses / 3, `${h.id}: ${n} of ${h.houses}`);
   }
 });

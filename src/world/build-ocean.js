@@ -147,6 +147,7 @@ uniform float uMapHalf;
 uniform float uTime;
 uniform float uLamp;
 uniform float uRain;
+uniform float uSnapOn;
 uniform float uLines;
 uniform vec3 uKeyDir;
 uniform vec3 uKeyCol;
@@ -247,15 +248,22 @@ void main() {
 
   float halfW = ${(BAND_DITHER_WIDTH * 0.5).toFixed(2)};
   vec3 col = col0;
-  if (clamp((depth - (${DEPTH_BANDS[0].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col1;
-  if (clamp((depth - (${DEPTH_BANDS[1].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col2;
-  if (clamp((depth - (${DEPTH_BANDS[2].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col3;
+  if (uSnapOn > 0.5) {
+    if (clamp((depth - (${DEPTH_BANDS[0].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col1;
+    if (clamp((depth - (${DEPTH_BANDS[1].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col2;
+    if (clamp((depth - (${DEPTH_BANDS[2].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col3;
+  } else {
+    col = mix(col, col1, smoothstep(${(DEPTH_BANDS[0] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[0] * 1.7).toFixed(2)}, depth));
+    col = mix(col, col2, smoothstep(${(DEPTH_BANDS[1] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[1] * 1.7).toFixed(2)}, depth));
+    col = mix(col, col3, smoothstep(${(DEPTH_BANDS[2] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[2] * 1.7).toFixed(2)}, depth));
+  }
 
   float rawLen = length(rawN);
   vec3 fn = rawLen > 1.0e-6 ? (rawN / rawLen) : vec3(0.0, 1.0, 0.0);
   if (fn.y < 0.0) fn = -fn;
   float rel = clamp((dot(fn, uKeyDir) - uKeyDir.y) / ${FACET_SLOPE.toFixed(3)}, -1.0, 1.0);
-  float stepIdx = clamp(floor((rel * 0.5 + 0.5) * ${FACET_STEPS.toFixed(1)}), 0.0, ${(FACET_STEPS - 1).toFixed(1)});
+  float even = (rel * 0.5 + 0.5) * ${(FACET_STEPS - 1).toFixed(1)};
+  float stepIdx = uSnapOn > 0.5 ? clamp(floor((rel * 0.5 + 0.5) * ${FACET_STEPS.toFixed(1)}), 0.0, ${(FACET_STEPS - 1).toFixed(1)}) : even;
   float facet = mix(${(-FACET_RANGE).toFixed(2)}, ${FACET_RANGE.toFixed(2)}, stepIdx / ${(FACET_STEPS - 1).toFixed(1)}) * (1.0 - isLake);
   float maxKey = max(max(uKeyCol.r, uKeyCol.g), max(uKeyCol.b, 0.001));
   vec3 keyTint = mix(vec3(1.0), uKeyCol / maxKey, 0.35);

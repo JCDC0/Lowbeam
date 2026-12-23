@@ -80,6 +80,7 @@ export function buildHarbors(h, grid) {
   walls(b, 'stone', h.quay);
   const { quay } = h;
   b.box('concrete', quay.x1 - 0.35, quay.top + 0.1, (quay.z0 + quay.z1) / 2, 0.7, 0.2, quay.z1 - quay.z0, { uvScale: 1 / REPEAT });
+  for (const w of h.curb) b.box('concrete', w.x, h.apron.top + 0.45, w.z, w.hx * 2, 0.9, w.hz * 2, { uvScale: 1 / REPEAT });
   for (const w of h.wall) b.box('stone', w.x, (w.y1 + quay.top - 1) / 2, w.z, w.hx * 2, w.y1 - quay.top + 1, w.hz * 2, { uvScale: 1 / REPEAT });
   for (const [x, y, z] of h.bollards) {
     b.cylinder('steel', x, y + 0.35, z, 0.2, 0.7, 6, 'y');

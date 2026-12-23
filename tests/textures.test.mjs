@@ -142,7 +142,7 @@ test('every ground, road, wall, shop and sign painter runs on a mock context wit
     bytes += checkSmooth(sw, 256, 256);
     assert.equal(sw.repeat.x, 1);
     assert.equal(sw.repeat.y, 3);
-    bytes += checkSmooth(T.shoulderTexture(), 64, 64);
+    bytes += checkSmooth(T.shoulderTexture(), 256, 256);
     bytes += checkSmooth(T.terrainTexture(), 256, 256);
     bytes += checkSmooth(T.metalTexture(), 128, 128);
     bytes += checkSmooth(T.shutterTexture(), 64, 64);

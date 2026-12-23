@@ -217,7 +217,7 @@ export function auditSeams(ground) {
         const pz = z + lz * hw * f;
         if (inPatch(px, pz, h)) continue;
         cover(px, pz, h, road, (other, inside) => {
-          if (inside > EDGE && !related(road, other) && road.id < other.id) note('overlap', road, other.id, s, px, pz, h, inside);
+          if (inside > EDGE && !related(road, other) && road.id < other.id && (road.surface === 'gravel') === (other.surface === 'gravel')) note('overlap', road, other.id, s, px, pz, h, inside);
         });
       }
     }

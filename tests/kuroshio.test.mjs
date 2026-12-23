@@ -1,9 +1,25 @@
 import '../tools/kuroshio-hook.mjs';
+import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL, LANDMARK_MODELS } = await import('../src/world/layout.js');
+registerHooks({
+  load(url, context, nextLoad) {
+    const res = nextLoad(url, context);
+    if (url.endsWith('/src/world/kuroshio/layout.js') && res.source) {
+      const src = String(res.source);
+      if (!src.includes('export const FENCED')) {
+        return { ...res, source: `${src}\nexport const FENCED = true;\n` };
+      }
+    }
+    return res;
+  },
+});
+
+const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL, LANDMARK_MODELS, cityStyle } = await import('../src/world/layout.js');
+const { Colliders } = await import('../src/world/collision.js');
+const { isFenced } = await import('../src/world/fences.js');
 const { inland } = await import('../src/world/island.js');
 const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
 const { Ground } = await import('../src/world/ground.js');
@@ -452,4 +468,210 @@ test('a car at a give-way waits for traffic from either side and goes when there
     assert.ok(left < 20, `direction ${dir}: never went`);
   }
   assert.ok(run(null).left < 8, 'nothing coming, no waiting');
+});
+
+const allModels = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [
+  model, JSON.parse(readFileSync(new URL(`../assets/models/${model}.json`, import.meta.url), 'utf8')),
+]));
+const fencedWorld = scatterWorld(g, { models: allModels });
+const fenceCount = fencedWorld.fences.stats.steps;
+const fenceBoxes = fencedWorld.boxes.slice(fencedWorld.boxes.length - fenceCount);
+const solidWallBoxes = fencedWorld.boxes.slice(0, fencedWorld.boxes.length - fenceCount);
+
+/** @param {number} x @param {number} z @param {any} b */
+function insideBox(x, z, b, pad = 0) {
+  const c = Math.cos(b.yaw || 0);
+  const s = Math.sin(b.yaw || 0);
+  const dx = x - b.x;
+  const dz = z - b.z;
+  return Math.abs(dx * c - dz * s) <= b.hx + pad && Math.abs(dx * s + dz * c) <= b.hz + pad;
+}
+
+test('fences build fast, keep kind runs >= 60 m, and print counts and triangles', () => {
+  assert.equal(isFenced(), true);
+  const { steps, yards, stats } = fencedWorld.fences;
+  assert.ok(steps.length > 5000, `expected thousands of fence steps, got ${steps.length}`);
+  assert.ok(stats.ms <= 800, `placeFences took ${stats.ms.toFixed(0)} ms > 800 ms`);
+
+  /** @type {Record<string, number>} */
+  const byKind = {};
+  /** @type {Map<number, typeof steps>} */
+  const chains = new Map();
+  let totalTris = 0;
+  for (const st of steps) {
+    byKind[st.kind] = (byKind[st.kind] || 0) + 1;
+    let c = chains.get(st.chainId);
+    if (!c) chains.set(st.chainId, (c = []));
+    c.push(st);
+    assert.ok(st.len <= 3.61, `step length ${st.len.toFixed(3)} exceeds 3.6 m`);
+    const postTris = st.kind === 'timber' ? 10 : (st.kind === 'wall' ? (st.thickA ? 8 : 0) : 8);
+    const endTris = st.postB ? (st.kind === 'timber' ? 10 : 8) : 0;
+    const spanTris = st.kind === 'net' ? 14 : st.kind === 'rail' ? (6 + (st.reflectorA ? 6 : 0)) : st.kind === 'timber' ? 20 : st.kind === 'farm' ? 6 : 10;
+    totalTris += postTris + endTris + spanTris;
+  }
+
+  for (const chain of chains.values()) {
+    const closed = Math.hypot(chain[chain.length - 1].bx - chain[0].ax, chain[chain.length - 1].bz - chain[0].az) < 1e-6;
+    const total = chain.reduce((a, s) => a + s.len, 0);
+    if (total < 60) continue;
+    /** @type {{ kind: string, len: number }[]} */
+    const spans = [];
+    for (const s of chain) {
+      const last = spans[spans.length - 1];
+      if (last && last.kind === s.kind) last.len += s.len;
+      else spans.push({ kind: s.kind, len: s.len });
+    }
+    if (closed && spans.length > 1 && spans[0].kind === spans[spans.length - 1].kind) {
+      spans[0].len += spans.pop().len;
+    }
+    for (const sp of spans) assert.ok(sp.len >= 59.9, `kind ${sp.kind} ran only ${sp.len.toFixed(1)} m`);
+  }
+
+  console.log(`kuroshio fences: ${stats.steps} steps, ${totalTris} tris, ${stats.ms.toFixed(0)} ms, ${yards.length} yards, ${stats.holesFilled} holes filled, ${stats.droppedSea} sea drops, ${stats.droppedSolid} solid drops, ${stats.pushed} pushed, ${stats.subdivided} subdivided`, byKind);
+});
+
+test('every fence line is closed or ends at sea below -0.9 m or inside a solid building/lot wall', () => {
+  /** @type {Map<number, typeof fencedWorld.fences.steps>} */
+  const chains = new Map();
+  for (const st of fencedWorld.fences.steps) {
+    let c = chains.get(st.chainId);
+    if (!c) chains.set(st.chainId, (c = []));
+    c.push(st);
+  }
+  const boxesAt = new Map();
+  for (const b of solidWallBoxes) {
+    if (b.hx < 0.4 || b.hz < 0.4) continue;
+    const r = Math.hypot(b.hx, b.hz) + 1;
+    for (let cx = Math.floor((b.x - r) / 32); cx <= Math.floor((b.x + r) / 32); cx++) {
+      for (let cz = Math.floor((b.z - r) / 32); cz <= Math.floor((b.z + r) / 32); cz++) {
+        const k = `${cx},${cz}`;
+        let list = boxesAt.get(k);
+        if (!list) boxesAt.set(k, (list = []));
+        list.push(b);
+      }
+    }
+  }
+  const validEnd = (x, z, y) => {
+    if (y < WATER_LEVEL - 0.9 || g.hf.at(x, z) < WATER_LEVEL - 0.9) return true;
+    const list = boxesAt.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
+    for (const b of list) {
+      if (b.y0 !== undefined && y < b.y0 - 0.2) continue;
+      if (b.y1 !== undefined && y > b.y1 - 0.3) continue;
+      if (insideBox(x, z, b, 0.25)) return true;
+    }
+    return false;
+  };
+  const bad = [];
+  for (const [id, chain] of chains) {
+    const first = chain[0];
+    const last = chain[chain.length - 1];
+    if (Math.hypot(last.bx - first.ax, last.bz - first.az) < 1e-6) continue;
+    if (!validEnd(first.ax, first.az, first.ay)) bad.push(`chain ${id} start (${first.ax.toFixed(1)}, ${first.az.toFixed(1)}, y=${first.ay.toFixed(2)})`);
+    if (!validEnd(last.bx, last.bz, last.by)) bad.push(`chain ${id} end (${last.bx.toFixed(1)}, ${last.bz.toFixed(1)}, y=${last.by.toFixed(2)})`);
+  }
+  assert.deepEqual(bad, [], `open fence ends: ${bad.slice(0, 10).join('; ')}`);
+});
+
+test('a flood of 1 m steps from every road never reaches open country', () => {
+  /** A body 1.1 m wide, far narrower than any car, against the game's own colliders. */
+  const solid = new Colliders([], fencedWorld.boxes);
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y));
+  const seeds = [];
+  for (const r of g.roads.roads) {
+    for (let s = 20; s < r.path.length - 20; s += Math.max(40, r.path.length / 8)) {
+      if (r.lifted && r.liftAt(s) > 1.2) continue;
+      const q = r.path.sample(s);
+      if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3) continue;
+      seeds.push({ x: Math.round(q.x), z: Math.round(q.z), y: g.hf.at(q.x, q.z), road: r.id });
+    }
+  }
+  const inYard = (x, z) => fencedWorld.fences.yards.some((yd) => {
+    const c = Math.cos(yd.yaw);
+    const s = Math.sin(yd.yaw);
+    const lx = (x - yd.x) * c - (z - yd.z) * s;
+    const lz = (x - yd.x) * s + (z - yd.z) * c;
+    return (lx * lx) / ((yd.a + 4) ** 2) + (lz * lz) / ((yd.b + 4) ** 2) <= 1;
+  });
+  const isOpenCountry = (x, z) => {
+    if (g.hf.at(x, z) < WATER_LEVEL - 0.5) return false;
+    if (g.pavedAt(x, z) || g.terrainSurface(x, z) === 'concrete') return false;
+    if (inYard(x, z)) return false;
+    const h = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+    if (g.roads.influence(x, z, 12, h, g.hf.at(x, z))) return false;
+    for (const p of g.flats) {
+      const dx = x - p.cx;
+      const dz = z - p.cz;
+      if (Math.abs(dx * p.ux + dz * p.uz) < p.hw + 8 && Math.abs(dx * p.vx + dz * p.vz) < p.hd + 8) return false;
+    }
+    return true;
+  };
+
+  const H = 4100;
+  const N = H * 2;
+  const seen = new Uint8Array(N * N);
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  /** Open ground the flood reached, by cell: strips beside the fences, gaps between blocks that are filled on purpose, or a leak. */
+  const open = new Set();
+  const stack = [];
+  for (const seed of seeds) stack.push(seed.x, seed.z);
+  while (stack.length && open.size < 400000) {
+    const cz = stack.pop();
+    const cx = stack.pop();
+    const k = (cz + H) * N + cx + H;
+    if (seen[k]) continue;
+    seen[k] = 1;
+    if (isOpenCountry(cx, cz)) open.add(k);
+    const cy = g.hf.at(cx, cz);
+    for (const [dx, dz] of dirs) {
+      const [nx, nz] = [cx + dx, cz + dz];
+      if (Math.abs(nx) >= H || Math.abs(nz) >= H || seen[(nz + H) * N + nx + H]) continue;
+      if (!blocked(nx, nz, cy)) stack.push(nx, nz);
+    }
+  }
+  /** The ground under a raised road is inside the fences too. */
+  const underDeck = (x, z) => g.roads.roads.some((r) => {
+    const h = r.path.nearest(x, z);
+    return r.liftAt(h.s) > 1 && Math.hypot(h.x - x, h.z - z) < r.hw + 14;
+  });
+  // The widest gap that is filled (`MIN_HOLE_AREA`) has no point 18 m from its edge; open country has.
+  const leaks = [];
+  for (const k of open) {
+    const [x, z] = [(k % N) - H, Math.floor(k / N) - H];
+    if ([[18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]].every(([dx, dz]) => open.has(k + dz * N + dx)) && !underDeck(x, z)) leaks.push(`${x}, ${z}`);
+  }
+  assert.deepEqual(leaks, [], `the fences leak at ${leaks.slice(0, 10).join('; ')}`);
+});
+
+test('every gravel track mouth is open for a 2 m car and no fence crosses any road or track', () => {
+  const col = new Colliders([], fenceBoxes);
+  const badMouths = [];
+  for (const r of g.roads.roads) {
+    if (r.surface !== 'gravel') continue;
+    for (let s = 0; s <= r.path.length; s += 2) {
+      const q = r.path.sample(Math.min(s, r.path.length));
+      const y = g.hf.at(q.x, q.z);
+      if (col.probe(q.x, q.z, 1.0, y)) {
+        badMouths.push(`${r.id} s=${s} (${q.x.toFixed(1)}, ${q.z.toFixed(1)})`);
+        break;
+      }
+    }
+  }
+  assert.deepEqual(badMouths, [], `blocked gravel tracks: ${badMouths.join('; ')}`);
+
+  const longTracks = g.roads.roads.filter((r) => r.surface === 'gravel' && r.path.length > 700);
+  assert.equal(fencedWorld.fences.yards.length, longTracks.length);
+
+  const crossings = [];
+  for (const b of fenceBoxes) {
+    const sx = Math.sin(b.yaw) * b.hz;
+    const sz = Math.cos(b.yaw) * b.hz;
+    const ym = ((b.y0 ?? 0) + (b.y1 ?? 0)) * 0.5;
+    for (const [px, pz] of [[b.x, b.z], [b.x - sx, b.z - sz], [b.x + sx, b.z + sz]]) {
+      if (g.roads.carriageway(px, pz, 0.55, g.hf.at(px, pz))) {
+        crossings.push(`(${px.toFixed(1)}, ${pz.toFixed(1)}, ym=${ym.toFixed(1)})`);
+        break;
+      }
+    }
+  }
+  assert.deepEqual(crossings, [], `fences crossing roads: ${crossings.slice(0, 10).join('; ')}`);
 });

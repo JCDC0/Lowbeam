@@ -17,6 +17,7 @@ import { buildOcean } from './build-ocean.js';
 import { buildRoads } from './build-roads.js';
 import { buildBridges } from './build-bridges.js';
 import { buildHighway } from './build-highway.js';
+import { buildFences } from './build-fences.js';
 import { buildVending } from './build-vending.js';
 import { buildPoles } from './build-poles.js';
 import { buildGuideSigns } from './build-guide-signs.js';
@@ -82,6 +83,9 @@ export class World {
     const highway = buildHighway(w.scatter.highway, w.grid);
     w.add(highway);
     w.groundChunks.push(...highway.userData.chunks);
+    const fences = buildFences(w.scatter.fences, w.grid);
+    w.add(fences);
+    w.groundChunks.push(...fences.userData.chunks);
     await step('BUILDING THE CITY');
     w.add(buildLamps(w.scatter.lamps, w.grid));
     w.lampGlow = new LampGlow(w.scatter.lamps);

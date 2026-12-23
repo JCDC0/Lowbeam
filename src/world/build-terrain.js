@@ -10,7 +10,7 @@ import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { terrainTexture } from '../render/textures.js';
 import { fbm } from '../core/rng.js';
-import { WATER_LEVEL, cityStyle } from './layout.js';
+import { WATER_LEVEL } from './layout.js';
 import { TERRAIN } from './ground.js';
 
 /** Cells per chunk side. */
@@ -72,7 +72,7 @@ export function buildTerrain(ground, grid) {
           nrm[k * 3 + 1] = 1 / l;
           nrm[k * 3 + 2] = -gz / l;
           const surf = ground.surface[gj * n + gi];
-          const paved = (surf === TERRAIN.grass || surf === TERRAIN.dirt) && cityStyle(x, z) !== null;
+          const paved = (surf === TERRAIN.grass || surf === TERRAIN.dirt) && ground.town[gj * n + gi] === 1;
           col.copy(paved ? OLD_ASPHALT : SURFACE_COLORS[surf]);
           if (!paved && col.g > col.r && col.g > col.b) {
             autumn.copy(col).multiply(AUTUMN);

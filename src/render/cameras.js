@@ -40,6 +40,8 @@ export class CameraRig {
     this.fov = 62;
     this.impact = new Impact();
     this.fresh = true;
+    /** @type {{ pos: THREE.Vector3, quat: THREE.Quaternion, up: THREE.Vector3, fov: number, near: number, far: number } | null} */
+    this._saved = null;
   }
 
   get view() {
@@ -139,6 +141,44 @@ export class CameraRig {
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     this.fresh = false;
+  }
+
+  /**
+   * Moves the camera to a flight pose, saving the driving camera on first call; pass `null` to
+   * restore the saved camera exactly as it was.
+   * @param {{ pos: readonly [number, number, number], quat: readonly [number, number, number, number], fov: number, near?: number, far?: number } | null} pose
+   */
+  applyFlight(pose) {
+    const cam = this.camera;
+    if (!pose) {
+      if (!this._saved) return;
+      cam.position.copy(this._saved.pos);
+      cam.quaternion.copy(this._saved.quat);
+      cam.up.copy(this._saved.up);
+      cam.fov = this._saved.fov;
+      cam.near = this._saved.near;
+      cam.far = this._saved.far;
+      cam.updateProjectionMatrix();
+      this.fov = this._saved.fov;
+      this._saved = null;
+      return;
+    }
+    if (!this._saved) {
+      this._saved = {
+        pos: cam.position.clone(),
+        quat: cam.quaternion.clone(),
+        up: cam.up.clone(),
+        fov: cam.fov,
+        near: cam.near,
+        far: cam.far,
+      };
+    }
+    cam.position.set(pose.pos[0], pose.pos[1], pose.pos[2]);
+    cam.quaternion.set(pose.quat[0], pose.quat[1], pose.quat[2], pose.quat[3]);
+    cam.fov = pose.fov;
+    if (pose.near !== undefined) cam.near = pose.near;
+    if (pose.far !== undefined) cam.far = pose.far;
+    cam.updateProjectionMatrix();
   }
 }
 

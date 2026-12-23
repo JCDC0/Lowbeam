@@ -63,6 +63,30 @@ export function buildHighway(highway, grid) {
     b.push(s.x, s.y, s.z, s.yaw);
     b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, s.len, { top: true });
     b.box('post', 0.06, RAIL.high / 2 - 0.05, -L, 0.14, RAIL.high, 0.14);
+    if (s.ends) {
+      const out = s.outDir || 1;
+      for (const [bit, dirZ] of [[1, -1], [2, 1]]) {
+        if (!(s.ends & bit)) continue;
+        const R = 0.9;
+        const z0 = dirZ * L;
+        const segs = 4;
+        for (let k = 0; k < segs; k++) {
+          const a0 = (k / segs) * (Math.PI / 2);
+          const a1 = ((k + 1) / segs) * (Math.PI / 2);
+          const x0 = out * R * (1 - Math.cos(a0));
+          const zp0 = z0 + dirZ * R * Math.sin(a0);
+          const x1 = out * R * (1 - Math.cos(a1));
+          const zp1 = z0 + dirZ * R * Math.sin(a1);
+          const mx = (x0 + x1) / 2;
+          const mz = (zp0 + zp1) / 2;
+          const cl = Math.hypot(x1 - x0, zp1 - zp0);
+          b.push(mx, 0, mz, Math.atan2(x1 - x0, zp1 - zp0));
+          b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, cl, { top: true });
+          b.pop();
+          if (k === segs - 1) b.box('post', x1, RAIL.high / 2 - 0.05, zp1, 0.14, RAIL.high, 0.14);
+        }
+      }
+    }
     b.pop();
   }
   for (const [, e] of builders) {
