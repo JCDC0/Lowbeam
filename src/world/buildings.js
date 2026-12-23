@@ -257,7 +257,7 @@ export function placeBuildings(ground, lights, boxes, signColors) {
         const edge = road.hwAt(s) + road.walk + SKIRT + SETBACK + MASK_CELL;
         const style = cityStyle(q.x + lx * (edge + 10), q.z + lz * (edge + 10)) ?? (country ? 'country' : null);
         // A hamlet's houses are counted out below.
-        if (!style || (style === 'country' && (hamletAt(q.x, q.z) || hamletAt(q.x + lx * (edge + 10), q.z + lz * (edge + 10))))) {
+        if (!style || (style === 'country' && (road.def.wild || hamletAt(q.x, q.z) || hamletAt(q.x + lx * (edge + 10), q.z + lz * (edge + 10))))) {
           s += 20;
           continue;
         }

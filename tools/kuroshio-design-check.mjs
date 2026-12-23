@@ -1,16 +1,18 @@
 /**
  * Proves the geometry of src/world/kuroshio/design.mjs before anyone builds it, and draws it from above.
  * `node tools/kuroshio-design-check.mjs` prints one line per road and per rule, exits 1 on a fault and
- * writes tools/shots/kuroshio-design.svg. `terrainAt` is the reference for terrain-shape.js.
+ * writes tools/shots/kuroshio-design.svg.
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Path } from '../src/world/spline.js';
 import { diamond, dualCarriageway } from '../src/world/roadgen.js';
-import { smoothstep, lerp } from '../src/core/mathx.js';
-import { fbm } from '../src/core/rng.js';
+import { lerp } from '../src/core/mathx.js';
 import * as D from '../src/world/kuroshio/design.mjs';
+import './kuroshio-hook.mjs';
+
+const { landAt } = await import('../src/world/kuroshio/terrain-shape.js');
 
 const X = D.EXPRESSWAY;
 const pathOf = (points) => new Path(points, { step: 2 });
@@ -61,23 +63,6 @@ function chain(pts, x, z) {
   return { d, v };
 }
 const inland = (x, z) => Math.max(...[D.COAST, ...D.ISLANDS].map((p) => polygon(p, x, z)));
-
-/** The land before the road benches: TERRAIN's shapes in order, then the shore. */
-export function terrainAt(x, z) {
-  let h = D.TERRAIN.base;
-  D.TERRAIN.shapes.forEach((s, i) => {
-    const c = s.points ? chain(s.points, x, z) : { d: Math.hypot(x - s.x, z - s.z), v: s.height };
-    let top = s.kind === 'ridge' ? c.v : s.height;
-    if (s.noise) top += s.noise[0] * fbm(x / s.noise[1], z / s.noise[1], 11 + i, 3);
-    if ((s.kind === 'ridge' || s.kind === 'peak') && top < h) return;
-    h = lerp(h, top, 1 - smoothstep(s.core, s.core + s.fall, c.d));
-  });
-  const S = D.TERRAIN.shore;
-  const shore = inland(x, z);
-  if (shore <= 0) return lerp(S.beachHeight, S.seabed, smoothstep(0, S.seabedAt, -shore));
-  const cape = Math.hypot(x - S.capeCliff.x, z - S.capeCliff.z) < S.capeCliff.r;
-  return lerp(S.beachHeight, h, smoothstep(0, cape ? S.capeCliff.rise : S.rise, shore));
-}
 
 // Every road with its path, the expressway as its centre line.
 const roads = [{ ...X, hw: X.hw * 2 + X.median / 2 }, ...D.ROADS, ...D.SHORTCUTS.map((s) => ({ ...s, shortcut: true, maxGrade: 0.14 }))]
@@ -214,7 +199,8 @@ for (const r of mains) {
   for (let i = 0; i + 1 < at.length; i++) if (at[i + 1] - at[i] > gap) [gap, from] = [at[i + 1] - at[i], at[i]];
   // The two decks have none until the shore, and the city's own streets fill in MINATO-DORI and CHUO-DORI.
   // On the dam road the lakeside track is the other way for the whole of its longest stretch.
-  const limit = r.id === 'c1' ? 1300 : /umi|ohashi|minato|chuo/.test(r.id) ? 2100 : r.id === 'dam' ? 1450 : 1100;
+  // OKUYAMA's roads and the farm road round the paddies are long drives on purpose.
+  const limit = r.id === 'c1' ? 1300 : /unkai|oku|shiramine|minori/.test(r.id) ? 3100 : /umi|ohashi|minato|chuo/.test(r.id) ? 2100 : r.id === 'dam' ? 1450 : 1100;
   rule(gap <= limit, `${r.id}: ${at.length - 2} choices, longest stretch without one ${gap.toFixed(0)} m from s ${from.toFixed(0)}`);
 }
 
@@ -364,7 +350,7 @@ const cutFill = mains.map((r) => {
   let sum = 0, n = 0, worst = 0, at = '';
   every(r, 20, (s, q) => {
     if (inland(q.x, q.z) < 30) return;
-    const e = terrainAt(q.x, q.z) - elevAt(r.elev, s);
+    const e = landAt(q.x, q.z) - elevAt(r.elev, s);
     sum += Math.abs(e);
     n++;
     if (Math.abs(e) > Math.abs(worst)) [worst, at] = [e, `${q.x.toFixed(0)},${q.z.toFixed(0)}`];
@@ -378,7 +364,7 @@ for (const d of D.DISTRICTS) if (d.polygon.some(([x, z]) => inland(x, z) < 20)) 
 const shade = [];
 for (let z = -3700; z < 3500; z += 80) for (let x = -3900; x < 3900; x += 80) {
   if (inland(x + 40, z + 40) < 0) continue;
-  const t = Math.min(1, Math.max(0, terrainAt(x + 40, z + 40) / 420));
+  const t = Math.min(1, Math.max(0, landAt(x + 40, z + 40) / 420));
   shade.push(`<rect x="${x}" y="${z}" width="81" height="81" fill="hsl(${(105 - 70 * t).toFixed(0)} 32% ${(78 - 38 * t).toFixed(0)}%)"/>`);
 }
 const line = (pts, color, w, extra = '') => `<polyline points="${pts.map((p) => p.map((v) => v.toFixed(0)).join(',')).join(' ')}" fill="none" stroke="${color}" stroke-width="${w}" ${extra}/>`;

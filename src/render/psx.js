@@ -33,6 +33,11 @@ export const psxUniforms = {
   /** How bright the world's lamps and the lit windows are, 1 at night to 0 by day (`render/daylight.js`). */
   uLamp: { value: 1 },
   uWindows: { value: 1 },
+  /**
+   * Thin air over the mountains: between the first two heights the fog grows thinner, by the third at the top, and leaves at least the fourth of what it
+   * covers, however far it is. The peaks stand clear over a valley's haze; all 0 on a map without snow.
+   */
+  uHigh: { value: new THREE.Vector4(1e6, 2e6, 0, 0) },
   /** What glossy car paint mirrors (`gloss`): the sky overhead, the horizon and the road, linear rgb. */
   uEnvSky: { value: new THREE.Color(0, 0, 0) },
   uEnvHorizon: { value: new THREE.Color(0, 0, 0) },
@@ -95,6 +100,9 @@ const WET_SKY = /* glsl */ `
   float flat_ = pow(1.0 - clamp(seen.y, 0.0, 1.0), 4.0);
   totalEmissiveRadiance += mix(uEnvSky, uEnvHorizon, flat_) * uWet * step(0.9, vPoolN.y) * (0.05 + 0.42 * flat_);
 }`;
+
+/** Still water: what WET_SKY does for a soaked road, stronger and in any weather. */
+const MIRROR = WET_SKY.replace('uWet * ', '').replace('(0.05 + 0.42 * flat_)', '(0.1 + 0.46 * flat_)');
 
 /**
  * The pools in the fragment shader. A light with `spot` 1 is a street lamp head: it lights a
@@ -202,6 +210,21 @@ const GLOSS_FRAGMENT = /* glsl */ `
 }
 `;
 
+/** The line that thins the fog by height, for a material that has to know a truer place than its vertex. */
+export const HIGH_FOG = `vHigh = smoothstep(uHigh.x, uHigh.y, (modelMatrix * highP).y);
+vFogDepth *= 1.0 - uHigh.z * vHigh;`;
+const HIGH_FOG_VERTEX = /* glsl */ `
+#include <fog_vertex>
+#ifdef USE_FOG
+vec4 highP = vec4(transformed, 1.0);
+#ifdef USE_INSTANCING
+highP = instanceMatrix * highP;
+#endif
+${HIGH_FOG}
+#endif
+`;
+const HIGH_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', 'fogFactor = min(fogFactor, 1.0 - uHigh.w * vHigh);\n\tgl_FragColor.rgb = mix(');
+
 const SNAP_VERTEX = /* glsl */ `
 #include <project_vertex>
 if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
@@ -214,9 +237,9 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean }} opts
+ * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
- *   with `uLamp`. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
+ *   with `uLamp`. `mirror` (with `wet`) is still water, which shows the sky in any weather. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
  *   lamps by an instanced `aBrake` attribute (brake lights). `paint` limits the instance
  *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color. `gloss`
@@ -226,13 +249,14 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   crown's normals point out of the crown and not off the card. `wheels` turns the vertices with an `aHub` (the wheel's middle, and
  *   whether it steers) by the instanced `aRoll`: the meters rolled, and the steering angle.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnap = psxUniforms.uSnap;
     shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
-    let vs = 'uniform vec2 uSnap;\nuniform float uSnapOn;\n' + shader.vertexShader;
+    shader.uniforms.uHigh = psxUniforms.uHigh;
+    let vs = 'uniform vec2 uSnap;\nuniform float uSnapOn;\nuniform vec4 uHigh;\nvarying float vHigh;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
     if (!gloss) vs = vs.replace('#include <project_vertex>', SNAP_VERTEX);
-    let fs = shader.fragmentShader;
+    let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT);
     let extra = '';
     if (baked) {
       for (const k of ['uPoolLights', 'uPoolCells', 'uPoolGrid', 'uPoolsOn', 'uBeamPos', 'uBeamDir', 'uBeamCol', 'uWet', 'uLamp']) shader.uniforms[k] = psxUniforms[k];
@@ -254,7 +278,7 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       if (wet) {
         for (const k of ['uEnvSky', 'uEnvHorizon']) shader.uniforms[k] = psxUniforms[k];
         fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\n' + fs;
-        extra += '\ntotalEmissiveRadiance += gWet;' + WET_SKY;
+        extra += '\ntotalEmissiveRadiance += gWet;' + (mirror ? MIRROR : WET_SKY);
       }
     }
     if (wheels) {
@@ -312,17 +336,17 @@ if (aHub.w > 0.5) {
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
   return mat;
 }
 
 /**
  * Lambert material with the PSX patch.
- * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean }} params
+ * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean }} params
  */
 export function psxLambert(params = {}) {
-  const { baked, local, lamp, paint, wet, leaf, ...rest } = params;
-  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf });
+  const { baked, local, lamp, paint, wet, leaf, mirror, ...rest } = params;
+  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf, mirror });
 }
 
 /**

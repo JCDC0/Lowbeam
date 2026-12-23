@@ -6,8 +6,9 @@
 import { WATER_LEVEL } from './layout.js';
 
 /**
- * @typedef {{ model: string, x: number, z: number, yaw: number | 'road', y: 'ground' | 'water' | 'road', road?: string, clear: number }} LandmarkDef
- *   `yaw` turns the model's +z front, or 'road' lays its z along `road`, whose middle it then stands on;
+ * @typedef {{ model: string, x: number, z: number, yaw?: number | 'road', y?: number | 'ground' | 'water' | 'road', road?: string, pad?: string, clear: number }} LandmarkDef
+ *   `yaw` turns the model's +z front, or 'road' lays its z along `road`, whose middle it then stands on; with `pad` it stands on that paved lot, x along
+ *   the road and z away from it, its front to the road unless `yaw` says otherwise;
  *   `clear` is the radius no tree grows in
  * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number }} Landmark
  */
@@ -21,7 +22,14 @@ export function placeLandmarks(ground, defs, floorAt = () => null) {
   return defs.map((d) => {
     let { x, z } = d;
     let yaw = typeof d.yaw === 'number' ? d.yaw : 0;
-    let y = d.y === 'water' ? WATER_LEVEL : 0;
+    let y = typeof d.y === 'number' ? d.y : d.y === 'water' ? WATER_LEVEL : 0;
+    const pad = d.pad && ground.aprons.find((a) => a.id === d.pad);
+    if (pad) {
+      x = pad.cx + pad.ux * d.x + pad.vx * d.z;
+      z = pad.cz + pad.uz * d.x + pad.vz * d.z;
+      y = pad.h;
+      if (d.yaw === undefined) yaw = Math.atan2(-pad.vx, -pad.vz);
+    }
     if (d.road) {
       const road = ground.roads.byId.get(d.road);
       const { s } = road.path.nearest(x, z);

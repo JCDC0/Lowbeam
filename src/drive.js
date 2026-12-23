@@ -2020,7 +2020,8 @@ export class Drive {
       this.hud.area(this.areaName(s.x, s.y, s.z));
       // The music follows the pass and the street racers (soundtrack.js).
       const road = this.world.ground.at(s.x, s.z, s.y).road;
-      this.onPass = zoneAt(s.x, s.z)?.id === 'pass' || road?.id === 'kuro';
+      const zone = zoneAt(s.x, s.z);
+      this.onPass = zone?.id === 'pass' || zone?.kind === 'mountain' || road?.id === 'kuro';
       const near = this.traffic.nearestRival(s, 400);
       this.rivalDistance = near ? near.distance : Infinity;
     }

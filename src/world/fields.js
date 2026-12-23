@@ -1,6 +1,7 @@
 /**
- * The valley's fields, read from the map's `rice-plain`, `rice-terraces` and `tea-terraces`
- * landmarks (a map without them has none), and the hamlet circles. Pure.
+ * The valley's fields: the map's `rice-plain`, `rice-terraces` and `tea-terraces` landmarks and its `FIELDS`
+ * (a map without them has none), and the hamlet circles. Rice in five states with canals between, tea on the
+ * slopes, vegetables, greenhouses, orchards, and what stands about in them. Pure.
  */
 
 import { makeRng, valueNoise } from '../core/rng.js';
@@ -16,21 +17,28 @@ export function hamletAt(x, z) {
   return HAMLETS.find((h) => Math.hypot(x - h.at[0], z - h.at[1]) < h.r);
 }
 
-/** Plot size, meters across and along the road beside the field. */
-const PLOTS = { 'rice-plain': [40, 90], 'rice-terraces': [14, 60] };
+/** What the three oldest fields grow; the map's other ones say it themselves. @type {Record<string, string>} */
+const CROPS = { 'rice-plain': 'rice', 'rice-terraces': 'terrace', 'tea-terraces': 'tea' };
+/** Plot size by crop, meters across and along the road beside the field. @type {Record<string, [number, number]>} */
+const PLOTS = { rice: [40, 90], terrace: [14, 60], vegetables: [22, 48] };
 export const DIKE = { w: 0.8, h: 0.35 };
 export const TEA = { gap: 2.6, piece: 6, fanEvery: 60, mast: 6 };
-/** Plot states by index (flooded, young, ripe) and their weights out of 100. */
-const WEIGHTS = [30, 40, 30];
-const ROW = 2;
-const EVERY = 1.2;
+/** Plot states by index: rice flooded, young, ripe and cut, then cabbages, leeks and bare soil. */
+export const STATE = { flooded: 0, young: 1, ripe: 2, cut: 3, cabbage: 4, leek: 5, soil: 6 };
+/** Weights of the states out of 100, by crop. @type {Record<string, number[]>} */
+const WEIGHTS = { rice: [27, 26, 29, 18], terrace: [30, 40, 30], vegetables: [0, 0, 0, 0, 44, 36, 20] };
+/** Every so many plots across, a canal of this width runs beside the dike. */
+export const CANAL = { every: 3, w: 2.6 };
+/** Greenhouses: tunnels of this width and length, this far apart. */
+export const HOUSE = { w: 7.2, d: 34, h: 3.3, gap: 4.2 };
+const ORCHARD = { row: 7.5, every: 5.5 };
 const MARK = 5;
 
 /**
  * A square-ish piece of a plot, `w` by `d`, turned by `yaw`. `edges` marks the sides on the plot's
  * border, which carry a dike: 1 -u, 2 +u, 4 -v, 8 +v.
  * @typedef {{ x: number, z: number, yaw: number, w: number, d: number, state: number, edges: number }} Cell
- * @typedef {{ x: number, y: number, z: number, yaw: number, state: number }} Clump
+ * @typedef {{ x: number, y: number, z: number, yaw: number }} Prop
  * @typedef {{ x: number, y: number, z: number, yaw: number, pitch: number, len: number }} Hedge
  */
 
@@ -45,8 +53,14 @@ export function placeFields(ground, buildings, circles, clear) {
   const hf = ground.hf;
   /** @type {Cell[]} */
   const cells = [];
-  /** @type {Clump[]} */
-  const rice = [];
+  /** Canals, each piece `w` by `d` like a cell. @type {{ x: number, z: number, yaw: number, w: number, d: number }[]} */
+  const canals = [];
+  /** @type {Prop[]} */
+  const houses = [];
+  /** @type {import('./forest.js').Tree[]} */
+  const orchard = [];
+  /** Racks of drying rice on cut plots, scarecrows in the ripe ones, tin sheds at the corners. @type {Record<'racks' | 'scarecrows' | 'sheds', Prop[]>} */
+  const props = { racks: [], scarecrows: [], sheds: [] };
   /** @type {Hedge[]} */
   const tea = [];
   /** @type {{ x: number, y: number, z: number, yaw: number }[]} */
@@ -55,6 +69,9 @@ export function placeFields(ground, buildings, circles, clear) {
   const key = (/** @type {number} */ x, /** @type {number} */ z) => Math.floor(x / MARK) * 100003 + Math.floor(z / MARK);
   /** True on a plot or a tea row: nothing else is planted there. */
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => marks.has(key(x, z));
+  /** Ground under the orchards, where only their own trees grow. */
+  const rows = new Set();
+  const planted = (/** @type {number} */ x, /** @type {number} */ z) => rows.has(key(x, z));
 
   const BCELL = 64;
   const near = new Map();
@@ -82,12 +99,14 @@ export function placeFields(ground, buildings, circles, clear) {
     Math.hypot(hf.at(x + 3, z) - hf.at(x - 3, z), hf.at(x, z + 3) - hf.at(x, z - 3)) / 6 <= slope &&
     !built(x, z) && clear(x, z, 5);
 
-  for (const mark of /** @type {{ id: string, at: number[], size: number[] }[]} */ (MAP.LANDMARKS || [])) {
-    const plot = PLOTS[/** @type {'rice-plain'} */ (mark.id)];
-    if (!plot && mark.id !== 'tea-terraces') continue;
+  for (const mark of /** @type {{ id: string, at: number[], size: number[], crop?: string, road?: string }[]} */ ([...(MAP.LANDMARKS || []), ...(MAP.FIELDS || [])])) {
+    const crop = mark.crop || CROPS[mark.id];
+    if (!crop) continue;
+    const plot = PLOTS[crop];
     let best = Infinity;
     let yaw = 0;
     for (const road of ground.roads.roads) {
+      if (mark.road && road.id !== mark.road) continue;
       const q = road.path.sample(road.path.nearest(mark.at[0], mark.at[1]).s);
       const dist = Math.hypot(q.x - mark.at[0], q.z - mark.at[1]);
       if (dist < best) {
@@ -112,11 +131,15 @@ export function placeFields(ground, buildings, circles, clear) {
       const nv = Math.ceil(pd / 10);
       const cw = pw / nu;
       const cd = pd / nv;
+      let column = 0;
       for (let u0 = -W / 2; u0 + pw <= W / 2; u0 += pw + DIKE.w) {
+        const canal = crop === 'rice' && mark.crop && ++column % CANAL.every === 0;
+        if (canal) u0 += CANAL.w + DIKE.w * 2;
         for (let v0 = -D / 2; v0 + pd <= D / 2; v0 += pd + DIKE.w) {
           let r = rng.next() * 100;
-          const state = WEIGHTS.findIndex((w) => (r -= w) < 0);
-          if (!outline(u0 + pw / 2, v0 + pd / 2)) continue;
+          const state = WEIGHTS[crop].findIndex((w) => (r -= w) < 0);
+          // Where two fields overlap, the first one keeps its plots.
+          if (!outline(u0 + pw / 2, v0 + pd / 2) || (mark.crop && covers(...world(u0 + pw / 2, v0 + pd / 2)))) continue;
           const open = Array.from({ length: nu * nv }, (_, k) => [-0.5, 0, 0.5].every((a) => [-0.5, 0, 0.5].every((b) => {
             const [x, z] = world(u0 + ((k % nu) + 0.5 + a) * cw, v0 + (Math.floor(k / nu) + 0.5 + b) * cd);
             return free(x, z, 0.25);
@@ -132,15 +155,52 @@ export function placeFields(ground, buildings, circles, clear) {
               for (let a = 0; a < cw + MARK / 2; a += MARK / 2) {
                 for (let b = 0; b < cd + MARK / 2; b += MARK / 2) marks.add(key(...world(uc - cw / 2 + Math.min(a, cw), vc - cd / 2 + Math.min(b, cd))));
               }
-              if (!state) continue;
-              for (let u = ROW / 2; u < cw; u += ROW) {
-                for (let v = EVERY / 2; v < cd; v += EVERY) {
-                  const [px, pz] = world(uc - cw / 2 + u, vc - cd / 2 + v);
-                  rice.push({ x: px, y: hf.at(px, pz) + 0.1, z: pz, yaw: yaw + rng.range(-0.3, 0.3), state });
-                }
-              }
             }
           }
+          if (canal) {
+            for (let j = 0; j < nv; j++) {
+              if (!at(0, j)) continue;
+              const [x, z] = world(u0 - CANAL.w / 2 - DIKE.w, v0 + (j + 0.5) * cd);
+              if (free(x, z, 0.25)) canals.push({ x, z, yaw, w: CANAL.w, d: cd + (j === nv - 1 ? DIKE.w : 0) });
+            }
+          }
+          if (!mark.crop || !open.every(Boolean)) continue;
+          /** @param {Prop[]} list @param {number} u @param {number} v @param {number} turn */
+          const put = (list, u, v, turn) => {
+            const [x, z] = world(u0 + u, v0 + v);
+            list.push({ x, y: hf.at(x, z), z, yaw: yaw + turn });
+          };
+          if (state === STATE.cut) for (let v = 14; v < pd - 8; v += 24) put(props.racks, pw * rng.range(0.35, 0.65), v, rng.range(-0.1, 0.1));
+          if (state === STATE.ripe && rng.chance(0.5)) put(props.scarecrows, pw * rng.range(0.3, 0.7), pd * rng.range(0.2, 0.8), rng.range(-0.8, 0.8));
+          if (rng.chance(crop === 'vegetables' ? 0.3 : 0.12)) put(props.sheds, 3, 3.4, rng.pick([0, Math.PI / 2, Math.PI]));
+        }
+      }
+      continue;
+    }
+
+    if (crop === 'greenhouses') {
+      for (let u = -W / 2 + HOUSE.w / 2; u < W / 2; u += HOUSE.w + HOUSE.gap) {
+        for (let v = -D / 2 + HOUSE.d / 2; v + HOUSE.d / 2 <= D / 2; v += HOUSE.d + 9) {
+          if (covers(...world(u, v))) continue;
+          const corners = [-0.6, 0, 0.6].flatMap((a) => [-0.55, 0, 0.55].map((b) => world(u + a * HOUSE.w, v + b * HOUSE.d)));
+          const hs = corners.map((p) => hf.at(p[0], p[1]));
+          if (!corners.every((p) => free(p[0], p[1], 0.16)) || Math.max(...hs) - Math.min(...hs) > 2.4) continue;
+          const [x, z] = world(u, v);
+          houses.push({ x, y: hs.reduce((a, b) => a + b, 0) / hs.length, z, yaw });
+          for (let a = -HOUSE.w / 2 - 2; a <= HOUSE.w / 2 + 2; a += MARK / 2) for (let b = -HOUSE.d / 2 - 2; b <= HOUSE.d / 2 + 2; b += MARK / 2) marks.add(key(...world(u + a, v + b)));
+        }
+      }
+      continue;
+    }
+
+    if (crop === 'orchard') {
+      for (let u = -W / 2; u < W / 2; u += ORCHARD.row) {
+        for (let v = -D / 2; v < D / 2; v += ORCHARD.every) {
+          const [x, z] = world(u + rng.range(-0.4, 0.4), v + rng.range(-0.4, 0.4));
+          if (!outline(u, v) || !free(x, z, 0.4) || covers(x, z)) continue;
+          // Persimmons: small round trees, orange with fruit.
+          orchard.push({ x, y: hf.at(x, z) - 0.15, z, s: rng.range(0.4, 0.52), kind: 1, tint: rng.range(0.95, 1.2), hue: rng.range(0.89, 1) });
+          for (let a = -5; a <= 5; a += MARK / 2) for (let b = -5; b <= 5; b += MARK / 2) rows.add(key(x + a, z + b));
         }
       }
       continue;
@@ -205,5 +265,5 @@ export function placeFields(ground, buildings, circles, clear) {
       }
     }
   }
-  return { cells, rice, tea, fans, covers };
+  return { cells, canals, houses, orchard, props, tea, fans, covers, planted };
 }

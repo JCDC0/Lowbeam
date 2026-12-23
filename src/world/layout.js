@@ -37,8 +37,10 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   oneway?: boolean, median?: number, twin?: string,
  *   link?: { from: { id: string, s: number }, to: { id: string, s: number } },
  *   taper?: { from: number, to: number, s0: number, s1: number },
- *   slip?: import('./merge.js').SlipMeta, walk?: number, widen?: Widen[]
+ *   slip?: import('./merge.js').SlipMeta, walk?: number, widen?: Widen[],
+ *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[]
  * }} RoadDef
+ *   `fence` is the kind that lines it, `wild` keeps single houses off it, `open` keeps the wood off one side for its view: meters along it, and out from it
  * @typedef {{ x: number, z: number, by: number }} Widen a stretch around (x, z) where the road is
  *   `by` meters wider on its left (`Road.shiftAt`): a carriageway opening out to a toll plaza
  */
@@ -450,6 +452,8 @@ export const LANDMARK_MODELS = [];
  * @type {((ground: import('./ground.js').Ground, circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[], lights: import('./scatter.js').BakeLight[]) => import('./kuroshio/harbors.js').Harbors) | null}
  */
 export const placeHarbors = null;
+/** Nor any high country (`kuroshio/okuyama.js`). @type {typeof import('./kuroshio/okuyama.js').placeOkuyama | null} */
+export const placeOkuyama = null;
 
 /**
  * Landmark lots, modeled in Blender (tools/blender/, assets/models/): the police headquarters on

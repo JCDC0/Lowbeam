@@ -7,11 +7,11 @@
 import { addContents, lotContents } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, placeHarbors } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, placeHarbors, placeOkuyama } from './layout.js';
 import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
-import { placeFields } from './fields.js';
+import { HOUSE, placeFields } from './fields.js';
 import { placeHighway } from './highway.js';
 import { placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
@@ -166,15 +166,19 @@ export function scatterWorld(ground, { models = {} } = {}) {
     addContents(l, models[l.model], boxes, lights);
     for (let i = start; i < boxes.length; i++) solidBoxes.push(boxes[i]);
   }
+  const okuyama = placeOkuyama ? placeOkuyama(ground, circles, boxes, lights, landmarks) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
   for (const b of buildings) if (b.kind !== 'parking') solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw });
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z);
+  for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
   const fences = placeFences(ground, fenceBoxes, { solidBoxes, buildings });
   const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker(g, x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
+  trees.push(...fields.orchard);
+  for (const t of fields.orchard) circles.push({ x: t.x, z: t.z, r: 0.2 });
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
@@ -185,7 +189,7 @@ export function scatterWorld(ground, { models = {} } = {}) {
     if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
   }
   for (const b of fenceBoxes) boxes.push(b);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, fences, breakers, lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, fences, breakers, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */
@@ -387,7 +391,11 @@ function clearOfRoads(ground, x, z, margin) {
   if (ground.roads.influence(x, z, margin + SKIRT, hit) && hit.edge < margin + SKIRT) return false;
   // Nothing grows or stands under a deck either.
   if (ground.roads.query(x, z, hit, margin + 3, -Infinity, Infinity) && (hit.lift || 0) > 1) return false;
-  for (const pad of ground.flats) if (padDistance(pad, x, z) < margin) return false;
+  for (const pad of ground.flats) {
+    // Asked half a million times: most lots are far away.
+    const reach = pad.hw + pad.hd + margin;
+    if (Math.abs(x - pad.cx) < reach && Math.abs(z - pad.cz) < reach && padDistance(pad, x, z) < margin) return false;
+  }
   return true;
 }
 

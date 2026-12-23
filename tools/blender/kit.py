@@ -187,6 +187,51 @@ def loft(name, material, stations, sides=12, keep=None):
     return _obj(name, bm, material)
 
 
+def shell(name, material, faces, about=None):
+    """Polygons wound to face away from `about` (their common middle when left out)."""
+    pts = [p for f in faces for p in f]
+    c = about or [sum(p[i] for p in pts) / len(pts) for i in range(3)]
+    out = []
+    for f in faces:
+        n = [0, 0, 0]
+        for a, b in zip(f, f[1:] + f[:1]):
+            for i, j, k in ((0, 1, 2), (1, 2, 0), (2, 0, 1)):
+                n[i] += (a[j] - b[j]) * (a[k] + b[k])
+        m = [sum(p[i] for p in f) / len(f) for i in range(3)]
+        out.append(f if sum(n[i] * (m[i] - c[i]) for i in range(3)) >= 0 else f[::-1])
+    return poly(name, material, out)
+
+
+def lathe(name, material, cx, cz, rings, sides, top=False, squash=1.0, jitter=None):
+    """Walls through rings of (radius, y); `jitter(ring, side)` scales a point's radius."""
+    j = jitter or (lambda i, k: 1.0)
+    pts = [[(cx + r * squash * math.cos(2 * math.pi * k / sides) * j(i, k), y, cz + r * math.sin(2 * math.pi * k / sides) * j(i, k)) for k in range(sides)] for i, (r, y) in enumerate(rings)]
+    faces = []
+    for a, b in zip(pts, pts[1:]):
+        for k in range(sides):
+            n = (k + 1) % sides
+            f = [a[k], a[n], b[n], b[k]]
+            f = [p for i, p in enumerate(f) if math.dist(p, f[i - 1]) > 1e-4]
+            faces.append(f)
+    if top:
+        faces.append(pts[-1])
+    return shell(name, material, faces, (cx, (rings[0][1] + rings[-1][1]) / 2, cz))
+
+
+def beam(name, material, a, b, w, h=None, ends=True):
+    """A square bar from a to b, `w` across and `h` deep."""
+    h = h or w
+    d = Vector([q - p for p, q in zip(a, b)]).normalized()
+    s = d.cross(Vector((0, 1, 0))) if abs(d.y) < 0.95 else Vector((1, 0, 0))
+    s.normalize()
+    u = s.cross(d)
+    c = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+    A = [tuple(Vector(a) + s * (p * w / 2) + u * (q * h / 2)) for p, q in c]
+    B = [tuple(Vector(b) + s * (p * w / 2) + u * (q * h / 2)) for p, q in c]
+    f = [[A[i], A[(i + 1) % 4], B[(i + 1) % 4], B[i]] for i in range(4)]
+    return shell(name, material, f + ([A, B] if ends else []))
+
+
 def collider(cx, cz, w, d, y0=0.0, y1=10.0):
     """A box collider for the game (axis aligned in the model's frame)."""
     e = bpy.data.objects.new('COL', None)

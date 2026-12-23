@@ -14,6 +14,8 @@ import { installPools } from '../render/pools.js';
 import { WORLD_HALF } from './layout.js';
 import { buildTerrain } from './build-terrain.js';
 import { buildOcean } from './build-ocean.js';
+import { buildRange } from './build-range.js';
+import { ALPINE } from './alpine.js';
 import { buildRoads } from './build-roads.js';
 import { buildBridges } from './build-bridges.js';
 import { buildHighway } from './build-highway.js';
@@ -31,6 +33,7 @@ import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
+import { OkuyamaView } from './build-okuyama.js';
 import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
@@ -47,6 +50,10 @@ import { WeatherFront, weatherLook } from '../render/weather.js';
 const _dir = new THREE.Vector3();
 
 export const FOG = { color: 0x070a14, near: 30, far: 420 };
+/** Over the mountains the air is thin (`uHigh` in psx.js): from the first height to the second, how much thinner the fog, and how much of a far peak it leaves to see on a dry day. */
+const HIGH_AIR = [170, 330, 0.5, 0.5];
+/** Models that stand along a rope and are placed there, not in the list of landmarks. */
+const OKUYAMA_MODELS = ['oku_cabin', 'oku_pylon', 'oku_liftpole'];
 /** Chunks whose center is farther than this from the camera are hidden: they are lost in the fog. */
 const TREE_DRAW = FOG.far + 180;
 const GROUND_DRAW = FOG.far + 200;
@@ -64,7 +71,7 @@ export class World {
     await loadFonts();
     w.ground = new Ground();
     await step('PLACING LAMPS AND TREES');
-    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
+    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...(ALPINE ? OKUYAMA_MODELS : []), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
     /** Every Blender model loaded for the world (the landmarks, the police helicopter, the spike strip). */
     w.models = models;
     w.scatter = scatterWorld(w.ground, { models });
@@ -76,6 +83,7 @@ export class World {
     const terrain = buildTerrain(w.ground, w.grid);
     w.add(terrain);
     w.groundChunks.push(...terrain.userData.chunks);
+    if (ALPINE) w.add((w.range = buildRange(w.ground, w.skyView)));
     w.ocean = buildOcean(w.ground, w.scatter, w.skyView, /** @type {THREE.Fog} */ (w.scene.fog));
     w.ocean.setLook(w.look, w.weather);
     w.add(w.ocean.group);
@@ -105,13 +113,18 @@ export class World {
     const town = buildTown(w.scatter.buildings, w.grid);
     w.add(town);
     w.groundChunks.push(...town.userData.chunks);
-    w.add(buildLots(w.ground.lots, models));
+    const lots = buildLots(w.ground.lots, models);
+    w.add(lots);
+    for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z });
     if (w.scatter.harbors) w.add(buildHarbors(w.scatter.harbors, w.grid));
+    if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.scatter.landmarks.length) {
       w.landmarks = new LandmarkView(w.scatter.landmarks, models);
       w.add(w.landmarks.group);
     }
-    w.add(buildStations(w.scatter.stations, w.grid));
+    const stations = buildStations(w.scatter.stations, w.grid);
+    w.add(stations);
+    for (const { pad } of w.scatter.stations) w.groundChunks.push({ mesh: stations.getObjectByName(`station-${pad.id}`), x: pad.cx, z: pad.cz });
     await step('GROWING THE FOREST');
     const trees = buildTrees(w.scatter.trees);
     w.treeChunks = trees.chunks;
@@ -165,17 +178,21 @@ export class World {
     this.grid = null;
     /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[]} */
     this.treeChunks = [];
-    /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */
+    /** @type {{ mesh: THREE.Object3D, x: number, z: number }[]} */
     this.groundChunks = [];
     this.buildMs = 0;
     /** @type {LampGlow | null} */
     this.lampGlow = null;
     /** The map's own landmarks (a map that lists none has no view). @type {LandmarkView | null} */
     this.landmarks = null;
+    /** The high country's river, ropes and steam. @type {OkuyamaView | null} */
+    this.okuyama = null;
     /** @type {ReturnType<typeof buildOcean> | null} */
     this.ocean = null;
     /** @type {BreakerView | null} */
     this.breakers = null;
+    /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */
+    this.range = null;
   }
 
   /** @param {THREE.Object3D} obj */
@@ -210,6 +227,8 @@ export class World {
     const fog = /** @type {THREE.Fog} */ (this.scene.fog);
     fog.near = look.fogNear;
     fog.far = look.fogFar;
+    // Rain clouds hang on the peaks.
+    if (ALPINE) psxUniforms.uHigh.value.set(HIGH_AIR[0], HIGH_AIR[1], HIGH_AIR[2] * (1 - level), HIGH_AIR[3] * Math.max(0, 1 - 1.6 * level));
   }
 
   /**
@@ -266,6 +285,7 @@ export class World {
     this.applySky(dt);
     this.ocean?.step(dt);
     this.landmarks?.step(dt);
+    this.okuyama?.step(dt);
   }
 
   /**
@@ -293,7 +313,9 @@ export class World {
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
+    this.okuyama?.update(camera, this.look);
     const reach = mapReach(camera);
+    if (this.range) this.range.visible = !reach;
     for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? TREE_DRAW);
     for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : GROUND_DRAW);
     if (focus) {

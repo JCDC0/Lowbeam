@@ -6,6 +6,7 @@
  * by the light pools like anything else, so it shows under the lamps when it lands.
  */
 
+import { barFlash } from './lights.js';
 import * as THREE from 'three';
 import { smoothNormals } from '../render/builder.js';
 import { BEAMS, psxBasic, psxLambert, psxUniforms } from '../render/psx.js';
@@ -55,6 +56,10 @@ export class HeliView {
     this.rotor.position.set(...this.parts.mast);
     this.tail.position.set(...this.parts.tail);
     this.group.add(this.body, this.rotor, this.tail);
+    const mats = /** @type {THREE.MeshBasicMaterial[]} */ (this.body.material);
+    /** The hunter's red and blue strobes, which flash as a police car's bar does. */
+    this.strobes = ['strobe-red', 'strobe-blue'].map((name) => mats[models[names[0]].materials.findIndex((mt) => mt.name === name)]).filter(Boolean)
+      .map((mat) => ({ mat, color: mat.color.clone() }));
     // The shaft of light: bright at the lamp, fading to nothing well above the ground, so a camera
     // standing in the spot is not looking through a wall of it.
     const cone = new THREE.ConeGeometry(1, 1, 16, 4, true);
@@ -86,6 +91,8 @@ export class HeliView {
     g.rotation.set(h.pitch, h.yaw, h.roll);
     this.rotor.rotation.y = h.rotorAngle;
     this.tail.rotation.x = h.tailAngle;
+    const flash = barFlash(performance.now() / 1000, 0);
+    this.strobes?.forEach((s, i) => s.mat.color.copy(s.color).multiplyScalar((i ? flash.blue : flash.red) ? 1 : 0.12));
     g.updateMatrixWorld();
     const beamPos = psxUniforms.uBeamPos.value;
     const beamDir = psxUniforms.uBeamDir.value;

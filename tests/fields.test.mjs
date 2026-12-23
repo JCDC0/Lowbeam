@@ -46,7 +46,7 @@ test('the open country is wood: tall trees, thick by the roads, off them, and no
     if (hit.edge < TREE_REACH[t.kind] * t.s - 1) over++;
   }
   assert.ok(over < 300, `${over} crowns hang over a road`);
-  for (const id of ['yama', 'kuro', 'tani', 'kaze']) {
+  for (const id of ['yama', 'kuro', 'mori', 'kaze']) {
     const p = ground.roads.byId.get(id).path;
     const at = p.sample(p.length * 0.4);
     const n = around(trees, [at.x, at.z], 60).length;

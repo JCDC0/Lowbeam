@@ -13,6 +13,10 @@ const [lightX, lightZ] = at('lighthouse');
 const [rockX, rockZ] = at('torii-rock');
 const [westX, westZ] = at('bridge-tower-w');
 const [eastX, eastZ] = at('bridge-tower-e');
+const [weirX, weirZ] = at('intake');
+const [lowX, lowZ] = at('ropeway');
+const [highX, highZ] = /** @type {any} */ (LANDMARKS.find((l) => l.id === 'ropeway')).to;
+const toSummit = Math.atan2(highX - lowX, highZ - lowZ);
 
 /** @type {import('../landmarks.js').LandmarkDef[]} */
 export const LANDMARK_MODELS = [
@@ -32,4 +36,15 @@ export const LANDMARK_MODELS = [
   { model: 'kuro_squid_boat', x: 2492, z: -1152, yaw: 0.12, y: 'water', clear: 12 },
   { model: 'kuro_squid_boat', x: 2498, z: -1106, yaw: -0.06, y: 'water', clear: 12 },
   { model: 'kuro_squid_boat', x: 2489, z: -1060, yaw: 3.0, y: 'water', clear: 12 },
+  // OKUYAMA. On a yard x runs along the road and z away from it, both from its middle.
+  { model: 'oku_ryokan', pad: 'ap-onsen', x: 0, z: 10, clear: 30 },
+  { model: 'oku_lodge', pad: 'ap-lodge', x: 8, z: 12, clear: 18 },
+  { model: 'oku_station', pad: 'ap-ropeway', x: 0, z: 12, yaw: toSummit, clear: 16 },
+  { model: 'oku_station', x: highX, z: highZ, yaw: toSummit + Math.PI, y: 'ground', clear: 18 },
+  { model: 'oku_shrine', pad: 'ap-shrine', x: 0, z: 12, clear: 20 },
+  { model: 'oku_lookout', pad: 'ap-unkai', x: -12, z: 3.5, clear: 12 },
+  { model: 'oku_dam', x: weirX, z: weirZ, yaw: -1.62, y: 239, clear: 10 },
+  // The farmland.
+  { model: 'farm_elevator', pad: 'ap-elevator', x: 0, z: 8, clear: 28 },
+  { model: 'farm_market', pad: 'ap-market', x: 0, z: 9, clear: 22 },
 ];

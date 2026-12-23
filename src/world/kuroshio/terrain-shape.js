@@ -1,14 +1,14 @@
 /**
  * The natural shape of Kuroshio Coast before any road is carved: landform shapes from
- * `design.mjs`, coastal transition against `inland`, and weighted road benches sampled from
- * every road and shortcut's `elev` profile. Pure.
+ * `design.mjs`, coastal transition against `inland`, weighted road benches sampled from
+ * every road and shortcut's `elev` profile, and the river beds cut through all of it. Pure.
  */
 
 import { lerp, smoothstep } from '../../core/mathx.js';
-import { fbm } from '../../core/rng.js';
+import { fbm, valueNoise } from '../../core/rng.js';
 import { inland } from '../island.js';
 import { Path } from '../spline.js';
-import { EXPRESSWAY, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
+import { DROPS, EXPRESSWAY, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
 
 const BENCH_CELL = 50;
 const BENCH_STRIDE = 4096;
@@ -25,15 +25,16 @@ function elevAt(elev, s) {
 }
 
 /**
- * Shortest distance from (x, z) to a polyline and its interpolated third coordinate.
+ * Shortest distance from (x, z) to a polyline and its interpolated third and fourth coordinates.
  * @param {number[][]} pts @param {number} x @param {number} z
  */
 function chain(pts, x, z) {
   let d = Infinity;
   let v = 0;
+  let w = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
-    const [ax, az, ah = 0] = pts[i];
-    const [bx, bz, bh = 0] = pts[i + 1];
+    const [ax, az, ah = 0, aw = 0] = pts[i];
+    const [bx, bz, bh = 0, bw = 0] = pts[i + 1];
     const sx = bx - ax;
     const sz = bz - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz)));
@@ -41,9 +42,10 @@ function chain(pts, x, z) {
     if (e < d) {
       d = e;
       v = ah + (bh - ah) * t;
+      w = aw + (bw - aw) * t;
     }
   }
-  return { d, v };
+  return { d, v, w };
 }
 
 /**
@@ -73,21 +75,120 @@ const benchCells = buildBenchCells();
 const benchReach = Math.ceil(TERRAIN.bench.radius / BENCH_CELL);
 const benchRadiusSq = TERRAIN.bench.radius * TERRAIN.bench.radius;
 
+/** The square round each of a list of chains or peaks that its shape can reach. @param {{ points?: number[][], x?: number, z?: number }[]} list @param {number[]} reach */
+const boundsOf = (list, reach) => list.map((s, i) => {
+  const pts = s.points || [[s.x, s.z]];
+  const xs = pts.map((p) => p[0]);
+  const zs = pts.map((p) => p[1]);
+  return [Math.min(...xs) - reach[i], Math.max(...xs) + reach[i], Math.min(...zs) - reach[i], Math.max(...zs) + reach[i]];
+});
+const shapeBounds = boundsOf(TERRAIN.shapes, TERRAIN.shapes.map((s) => s.core + s.fall));
+const riverBounds = boundsOf(RIVERS, RIVERS.map((r) => Math.max(...r.points.map((p) => p[3])) + r.bank));
+
+/** Meters of level verge from a road's middle before its drop begins, how far out the drop reaches and how it eases in and out along the road. */
+const VERGE = 11;
+const DROP_REACH = 280;
+/** A drop ends on a shelf over the beach, never under the sea. */
+const SHELF = 5;
+const DROP_EASE = 90;
+const drops = DROPS.map((drop) => {
+  const road = /** @type {any} */ (ROADS.find((r) => r.id === drop.road));
+  const path = new Path(road.points, { step: 8 });
+  const side = drop.side === 'left' ? 1 : -1;
+  const samples = [];
+  for (let s = drop.from; s <= drop.to; s += 8) {
+    const q = path.sample(s);
+    samples.push({ x: q.x, z: q.z, nx: q.tz * side, nz: -q.tx * side, h: elevAt(road.elev, s), slope: drop.slope * smoothstep(0, DROP_EASE, Math.min(s - drop.from, drop.to - s)) });
+  }
+  return { points: samples.map((p) => [p.x, p.z]), samples };
+});
+const dropBounds = boundsOf(drops, drops.map(() => DROP_REACH));
+
+/** The land beside the roads with a drop, brought down to it. @param {number} x @param {number} z @param {number} h */
+function fallAway(x, z, h) {
+  for (let i = 0; i < drops.length; i++) {
+    const q = dropBounds[i];
+    if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+    let best = DROP_REACH * DROP_REACH;
+    let near = null;
+    for (const p of drops[i].samples) {
+      const d2 = (p.x - x) ** 2 + (p.z - z) ** 2;
+      if (d2 < best) {
+        best = d2;
+        near = p;
+      }
+    }
+    if (!near) continue;
+    const d = Math.sqrt(best);
+    // Past the ends of the stretch and on its other side the land stays as it is.
+    const out = (x - near.x) * near.nx + (z - near.z) * near.nz;
+    if (out < d * 0.6) continue;
+    const rough = 5 * (valueNoise(x / 34, z / 34, 401) - 0.5);
+    const low = near.h - Math.max(0, d - VERGE) * near.slope * smoothstep(0.6, 0.95, out / d) + rough * smoothstep(VERGE, VERGE + 40, d);
+    h = Math.min(h, lerp(Math.max(SHELF, low), h, smoothstep(DROP_REACH * 0.7, DROP_REACH, d)));
+  }
+  return h;
+}
+
+/** Noise folded into sharp crests, 0 in the gullies to 1 on the ribs; turned off the grid's own axes. @param {number} x @param {number} z @param {number} seed */
+function ribbed(x, z, seed) {
+  let sum = 0;
+  for (let o = 0, f = 1, a = 0.62; o < 3; o++, f *= 2.1, a *= 0.42) {
+    const c = Math.cos(0.7 + o);
+    const k = Math.sin(0.7 + o);
+    sum += a * (1 - Math.abs(valueNoise((x * c - z * k) * f, (x * k + z * c) * f, seed + o) * 2 - 1));
+  }
+  return sum;
+}
+
 /**
- * Natural height at (x, z) before the road carve: `TERRAIN` shapes on land, shore slope to
- * the seabed, and inverse-distance-weighted road benches.
- * @param {number} x @param {number} z
+ * A sharp range over the land `h`: each stretch of its crest raises a concave slope, the highest wins, so
+ * no crease runs down from the crest's corners. Spurs and gullies run down from the crest, `spur` meters apart, and are deepest halfway.
+ * @param {any} s the shape @param {number} x @param {number} z @param {number} h @param {number} seed
  */
-export function baseHeight(x, z) {
+function alp(s, x, z, h, seed) {
+  let best = h;
+  let along = 0;
+  for (let i = 0; i + 1 < s.points.length; i++) {
+    const [ax, az, ah] = s.points[i];
+    const [bx, bz, bh] = s.points[i + 1];
+    const sx = bx - ax;
+    const sz = bz - az;
+    const l2 = sx * sx + sz * sz;
+    const len = Math.sqrt(l2);
+    const u = ((x - ax) * sx + (z - az) * sz) / l2;
+    const t = Math.max(0, Math.min(1, u));
+    const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+    if (d < s.fall) {
+      const w = (1 - d / s.fall) ** s.sharp;
+      // Past the ends of the range the spurs fan out.
+      const run = (along + u * len) / s.spur + (d / s.fall) * 0.8 * valueNoise(x / 130, z / 130, seed + 7);
+      const spur = Math.abs(valueNoise(run, 0.5, seed + 5) * 2 - 1) - 0.5;
+      const rough = s.noise * (ribbed(x / 150, z / 150, seed) - 0.62) * Math.min(1, w * 3) - s.cut * spur * w * (1 - w) * 4;
+      best = Math.max(best, lerp(h, ah + (bh - ah) * t, w) + rough);
+    }
+    along += len;
+  }
+  return best;
+}
+
+/** The land by itself: `TERRAIN`'s shapes in order, then the slope to the seabed. @param {number} x @param {number} z */
+export function landAt(x, z) {
   let h = TERRAIN.base;
   const shore = inland(x, z);
   if (shore > 0) {
     const shapes = TERRAIN.shapes;
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];
+      const q = shapeBounds[i];
+      if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+      if (s.kind === 'alp') {
+        h = alp(s, x, z, h, 11 + i);
+        continue;
+      }
       const c = s.points ? chain(s.points, x, z) : { d: Math.hypot(x - s.x, z - s.z), v: s.height };
       if (c.d > s.core + s.fall) continue;
-      let top = s.kind === 'ridge' ? c.v : s.height;
+      let top = s.height ?? c.v;
       if (s.noise) top += s.noise[0] * fbm(x / s.noise[1], z / s.noise[1], 11 + i, 3);
       if ((s.kind === 'ridge' || s.kind === 'peak') && top < h) continue;
       h = lerp(h, top, 1 - smoothstep(s.core, s.core + s.fall, c.d));
@@ -100,6 +201,17 @@ export function baseHeight(x, z) {
     const cliff = Math.hypot(x - sh.capeCliff.x, z - sh.capeCliff.z) < sh.capeCliff.r;
     h = lerp(sh.beachHeight, h, smoothstep(0, cliff ? sh.capeCliff.rise : sh.rise, shore));
   }
+  return h;
+}
+
+/**
+ * Natural height at (x, z) before the road carve: the land, inverse-distance-weighted road benches, and last the
+ * drops beside high roads and the river beds. `dry` leaves those two out: a road's profile runs on as if there were
+ * none, and its bridge spans the cut.
+ * @param {number} x @param {number} z @param {boolean} [dry]
+ */
+export function baseHeight(x, z, dry = false) {
+  let h = landAt(x, z);
   const bench = TERRAIN.bench;
   const cx = Math.floor(x / BENCH_CELL);
   const cz = Math.floor(z / BENCH_CELL);
@@ -123,5 +235,14 @@ export function baseHeight(x, z) {
     }
   }
   if (sw) h = lerp(shSum / sw, h, smoothstep(bench.core, bench.core + bench.fall, Math.sqrt(best)));
+  if (dry) return h;
+  if (h > SHELF && inland(x, z) > 0) h = fallAway(x, z, h);
+  for (let i = 0; i < RIVERS.length; i++) {
+    const q = riverBounds[i];
+    if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+    const r = RIVERS[i];
+    const c = chain(r.points, x, z);
+    if (c.d < c.w + r.bank) h = Math.min(h, lerp(c.v - r.depth, h, smoothstep(c.w, c.w + r.bank, c.d)));
+  }
   return h;
 }

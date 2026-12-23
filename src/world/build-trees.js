@@ -20,7 +20,7 @@ import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 /** @typedef {{ geo: THREE.BufferGeometry, leafStart: number, bounds: TreeBounds, crown: Crown | null }} SpeciesParts `leafStart` is the first vertex that is not wood */
 
 /** A species shows one more of its shapes in a chunk for every so many trees there: each shape is a draw call. */
-const PER_SHAPE = 7;
+const PER_SHAPE = 16;
 /** Side of a square tree chunk, meters. */
 export const TREE_CHUNK = 125;
 /** How much farther the real trees stand for a camera that looks down, meters. */
@@ -527,8 +527,9 @@ export function treeVariant(t) {
   return Math.floor((s - Math.floor(s)) * TREE_VARIANTS);
 }
 
-/** The autumn by species: up to which `hue` a tree wears which tint. @type {Partial<Record<number, [number, number, number, number][]>>} */
+/** The autumn by species: up to which `hue` a tree wears which tint; a spruce past 1 is a larch. @type {Partial<Record<number, [number, number, number, number][]>>} */
 const AUTUMN = {
+  [TREE.spruce]: [[1, 1, 1, 1], [1.45, 2.05, 1.16, 0.4], [1.8, 1.8, 1.2, 0.5], [2, 1.9, 0.9, 0.36]],
   [TREE.maple]: [[0.36, 1, 1, 1], [0.6, 0.86, 0.5, 0.62], [0.82, 1.15, 1.5, 0.8], [1, 0.72, 1.5, 0.9]],
   [TREE.broadleaf]: [[0.42, 0.66, 0.92, 0.8], [0.68, 0.9, 0.98, 0.72], [0.88, 1.2, 0.9, 0.55], [1, 1.1, 0.62, 0.5]],
   [TREE.birch]: [[0.6, 1, 1, 1], [1, 0.82, 1, 0.85]],

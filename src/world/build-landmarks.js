@@ -6,11 +6,14 @@
 
 import * as THREE from 'three';
 import { meshOf } from '../police/heli-view.js';
-import { psxBasic, psxFlare } from '../render/psx.js';
+import { psxBasic, psxFlare, psxLambert } from '../render/psx.js';
 import { flareTexture } from '../render/textures.js';
 
 /** How far from the camera a landmark is drawn: inside the camera's far plane (1900 m). */
 const DRAW = 1700;
+/** Those with no light to be seen from afar are gone in the fog like any house. */
+const NEAR = 700;
+const NEAR_ONLY = new Set(['oku_ryokan', 'oku_lodge', 'oku_shrine', 'oku_lookout', 'oku_dam', 'farm_market', 'kuro_containers', 'kuro_torii_road']);
 /** Below this much lamp light (`look.lamp`) it is day: lamps are fogged, glows and the beam are off. */
 const NIGHT = 0.3;
 
@@ -23,6 +26,13 @@ const GLOWS = {
   kuro_bridge_tower: [[-9.5, 57.6, 0, 1.3, 1, 0.12, 0.07], [9.5, 57.6, 0, 1.3, 1, 0.12, 0.07]],
   kuro_crane: [[0, 40.4, -3, 1.0, 1, 0.12, 0.07], [0, 28, 30, 1.6, 0.9, 0.85, 0.7], [0, 28, -9, 1.6, 0.9, 0.85, 0.7]],
   kuro_squid_boat: [[1, 5.3, 4, 1.8, 0.8, 0.95, 0.85], [-1, 5.3, 0, 1.8, 0.8, 0.95, 0.85], [1.1, 5.3, -5, 1.8, 0.8, 0.95, 0.85]],
+  oku_ryokan: [[-3.6, 2.4, 9.8, 1.1, 1, 0.62, 0.28], [3.6, 2.4, 9.8, 1.1, 1, 0.62, 0.28]],
+  oku_shrine: [[-4, 1.9, 11.2, 0.8, 1, 0.6, 0.28], [4, 1.9, 11.2, 0.8, 1, 0.6, 0.28], [-4, 1.9, 14.2, 0.8, 1, 0.6, 0.28], [4, 1.9, 14.2, 0.8, 1, 0.6, 0.28]],
+  oku_lodge: [[0, 5, 8.6, 2.6, 0.9, 0.6, 0.3]],
+  oku_station: [[0, 6, 8, 2.4, 0.9, 0.7, 0.4]],
+  oku_dam: [[-13.5, 9, 1.7, 1.1, 0.9, 0.8, 0.6], [4.5, 9, 1.7, 1.1, 0.9, 0.8, 0.6], [13.5, 9, 1.7, 1.1, 0.9, 0.8, 0.6]],
+  farm_elevator: [[17.4, 33.8, 3.7, 1.2, 1, 0.12, 0.07], [23.8, 33.8, -3.7, 1.2, 1, 0.12, 0.07], [-19.2, 26.9, 0, 1.0, 1, 0.12, 0.07]],
+  farm_market: [[-12, 3.1, 5.4, 1.3, 1, 0.7, 0.35], [-4, 3.1, 5.4, 1.3, 1, 0.7, 0.35], [4, 3.1, 5.4, 1.3, 1, 0.7, 0.35], [12, 3.1, 5.4, 1.3, 1, 0.7, 0.35]],
   kuro_torii_road: [[-8.2, 0.4, 0, 0.9, 0.9, 0.5, 0.2], [8.2, 0.4, 0, 0.9, 0.9, 0.5, 0.2]],
 };
 
@@ -30,6 +40,32 @@ const GLOWS = {
 const BEAM = { model: 'kuro_lighthouse', y: 29.9, reach: 320, radius: 17, pitch: 0.035, turn: 8, glow: 3.4, color: [1, 0.94, 0.74] };
 
 const _up = new THREE.Vector3(0, 1, 0);
+
+/**
+ * A model as two draw calls instead of one a material: its flat colors go into the vertices, the lamps last.
+ * @param {import('./lots.js').ModelData} model
+ */
+export function plainMeshOf(model) {
+  const { geometry, material } = meshOf(model);
+  const mats = /** @type {(THREE.MeshLambertMaterial | THREE.MeshBasicMaterial)[]} */ (material);
+  const lit = (/** @type {{ materialIndex?: number }} */ g) => Number(mats[g.materialIndex || 0] instanceof THREE.MeshBasicMaterial);
+  const groups = [...geometry.groups].sort((a, b) => lit(a) - lit(b));
+  const order = groups.flatMap((g) => Array.from({ length: g.count }, (_, i) => g.start + i));
+  const geo = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(geometry.attributes)) {
+    const out = new Float32Array(order.length * a.itemSize);
+    order.forEach((from, i) => {
+      for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.array[from * a.itemSize + k];
+    });
+    geo.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize));
+  }
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(groups.flatMap((g) => Array.from({ length: g.count }, () => mats[g.materialIndex || 0].color.toArray()).flat()), 3));
+  const solid = groups.reduce((n, g) => n + (lit(g) ? 0 : g.count), 0);
+  if (solid) geo.addGroup(0, solid, 0);
+  if (solid < order.length) geo.addGroup(solid, order.length - solid, 1);
+  geo.computeBoundingSphere();
+  return new THREE.Mesh(geo, [psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide }), psxBasic({ vertexColors: true })]);
+}
 
 export class LandmarkView {
   /** @param {import('./landmarks.js').Landmark[]} list @param {Record<string, import('./lots.js').ModelData>} models */
@@ -50,7 +86,7 @@ export class LandmarkView {
     const glows = [];
     for (const name of new Set(drawn.map((l) => l.model))) {
       const at = drawn.filter((l) => l.model === name);
-      const src = meshOf(models[name]);
+      const src = plainMeshOf(models[name]);
       const mesh = new THREE.InstancedMesh(src.geometry, src.material, at.length);
       mesh.name = `landmark-${name}`;
       at.forEach((l, i) => {
@@ -107,7 +143,7 @@ export class LandmarkView {
 
   /** Per frame. @param {THREE.Vector3} eye @param {number} lamp 1 at night to 0 by day */
   update(eye, lamp) {
-    for (const k of this.kinds) k.mesh.visible = k.at.some((l) => Math.hypot(l.x - eye.x, l.z - eye.z) < DRAW);
+    for (const k of this.kinds) k.mesh.visible = k.at.some((l) => Math.hypot(l.x - eye.x, l.z - eye.z) < (NEAR_ONLY.has(l.model) ? NEAR : DRAW));
     const night = lamp > NIGHT;
     if (night !== this.night) {
       this.night = night;
