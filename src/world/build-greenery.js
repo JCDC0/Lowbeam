@@ -1,6 +1,6 @@
 /**
- * Meshes for the planting (`greenery.js`): street zelkova, street ginkgo and bamboo share the
- * 3-shape leaf-card and far-cross LOD chunks from `build-trees.js`; hedges pair a core box
+ * Meshes for the planting (`greenery.js`): street zelkova, street ginkgo and bamboo are drawn
+ * as the forest is (`buildTreeChunks` in `build-trees.js`); hedges pair a core box
  * with 7 ragged edge cards; grass tufts and pampas use cutout grass cards; planters and pots
  * stay opaque low-poly meshes. Big things share the trees' 250 m chunks; tufts and pots drop past 90 m.
  */
@@ -13,14 +13,11 @@ import {
   CardBuilder,
   STREET_SPECIES,
   TREE_CHUNK,
-  TREE_VARIANTS,
-  buildChunkLOD,
+  buildTreeChunks,
   createChunkLOD,
   freeze,
-  streetTreeParts,
   treeMaterials,
   treeVariant,
-  treeVariantParts,
 } from './build-trees.js';
 import { PLANTER } from './greenery.js';
 
@@ -28,6 +25,8 @@ import { PLANTER } from './greenery.js';
 const SMALL_CHUNK = 100;
 const SMALL_DRAW = 90;
 const SMALL = new Set(['tuft', 'pot']);
+/** The plants drawn as trees, by species. @type {Record<string, number>} */
+const TREES = { ...STREET_SPECIES, bamboo: TREE.bamboo };
 const TUFT_LO = new THREE.Color(0x4d6a34);
 const TUFT_HI = new THREE.Color(0x7a7a3c);
 
@@ -62,8 +61,8 @@ function tuftGeometry() {
   const c = new CardBuilder();
   /** @type {[number, number, number]} */
   const center = [0, 0.25, 0];
-  c.card(0, 0.26, 0, 0.56, 0.52, 0, 0, 0, 'grass', 0xffffff, center, 0.5, 0, 0.55, { outward: false, darken: false, upOnly: true });
-  c.card(0, 0.26, 0, 0.56, 0.52, Math.PI / 2, 0, 0, 'grass', 0xffffff, center, 0.5, 0, 0.55, { outward: false, darken: false, upOnly: true });
+  c.card(0, 0.26, 0, 0.56, 0.52, 0, 0, 0, 'grass', 0xffffff, center, 0.5, 0, 0.55, { outward: false, darken: false });
+  c.card(0, 0.26, 0, 0.56, 0.52, Math.PI / 2, 0, 0, 'grass', 0xffffff, center, 0.5, 0, 0.55, { outward: false, darken: false });
   return c.geometry();
 }
 
@@ -74,7 +73,7 @@ function pampasParts() {
   const center = [0, 0.48, 0];
   for (let i = 0; i < 3; i++) {
     const a = (i / 3) * Math.PI + 0.2;
-    blades.card(0, 0.5, 0, 1.15, 1.0, a, 0.08, 0, 'grass', 0x7b7b3e, center, 1.0, 0, 1.1, { outward: false, darken: false, upOnly: true });
+    blades.card(0, 0.5, 0, 1.15, 1.0, a, 0.08, 0, 'grass', 0x7b7b3e, center, 1.0, 0, 1.1, { outward: false, darken: false });
   }
   const plumes = new MeshBuilder();
   for (const [x, z, h] of [[0, 0, 1.6], [0.3, 0.2, 1.4], [-0.25, -0.2, 1.3]]) {
@@ -108,23 +107,23 @@ function propGeometries() {
 export function buildGreenery(plants) {
   const geos = propGeometries();
   const mats = treeMaterials();
-  const zelkovaVars = Array.from({ length: TREE_VARIANTS }, (_, v) => streetTreeParts('zelkova', v));
-  const ginkgoVars = Array.from({ length: TREE_VARIANTS }, (_, v) => streetTreeParts('ginkgo', v));
-  const bambooVars = Array.from({ length: TREE_VARIANTS }, (_, v) => treeVariantParts(TREE.bamboo, v));
 
+  const trees = plants.filter((p) => p.kind in TREES);
+  const { group, chunks: treeChunks } = buildTreeChunks('greenery', trees.map((p) => ({
+    x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.s, tall: 1, kind: TREES[p.kind], variant: treeVariant(p), r: 1, g: 1, b: 1,
+  })));
   /** @type {Map<string, import('./greenery.js').Plant[]>} */
   const buckets = new Map();
   for (const p of plants) {
+    if (p.kind in TREES) continue;
     const size = SMALL.has(p.kind) ? SMALL_CHUNK : TREE_CHUNK;
     const key = `${Math.floor(p.x / size)},${Math.floor(p.z / size)},${p.kind}`;
     const list = buckets.get(key);
     if (list) list.push(p);
     else buckets.set(key, [p]);
   }
-  const group = new THREE.Group();
-  group.name = 'greenery';
   /** @type {{ mesh: THREE.Object3D, x: number, z: number, far?: number }[]} */
-  const chunks = [];
+  const chunks = [...treeChunks];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -139,25 +138,6 @@ export function buildGreenery(plants) {
     const size = small ? SMALL_CHUNK : TREE_CHUNK;
     const x = (Math.floor(list[0].x / size) + 0.5) * size;
     const z = (Math.floor(list[0].z / size) + 0.5) * size;
-
-    if (kind === 'zelkova' || kind === 'ginkgo' || kind === 'bamboo') {
-      const variants = kind === 'zelkova' ? zelkovaVars : kind === 'ginkgo' ? ginkgoVars : bambooVars;
-      const farIndex = kind === 'zelkova' ? STREET_SPECIES.zelkova : kind === 'ginkgo' ? STREET_SPECIES.ginkgo : TREE.bamboo;
-      const instances = list.map((p) => ({
-        x: p.x,
-        y: p.y,
-        z: p.z,
-        yaw: p.yaw,
-        sx: p.len ?? p.s,
-        sy: p.s,
-        sz: p.s,
-        variant: treeVariant(p),
-      }));
-      const { lod } = buildChunkLOD(`greenery-${kind}`, x, z, farIndex, variants, instances);
-      group.add(lod);
-      chunks.push({ mesh: lod, x, z });
-      continue;
-    }
 
     if (kind === 'hedge') {
       const boxMesh = new THREE.InstancedMesh(geos.hedge.wood, mats.wood, list.length);
