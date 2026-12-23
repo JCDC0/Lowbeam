@@ -23,9 +23,9 @@ import { World } from './world/world.js';
 import { Drive } from './drive.js';
 import { audio } from './audio/audio.js';
 import { store } from './core/store.js';
-import { applyNet, speedFx } from './ui/screen-fx.js';
+import { applyNet, fxOn } from './ui/screen-fx.js';
 import { LEVELS } from './render/weather.js';
-import { HOURS } from './render/daylight.js';
+import { HOURS, NIGHT_GRADE } from './render/daylight.js';
 import { applyTime, currentTime, currentWeather } from './ui/weather-setting.js';
 import { placeSignals, signalCircles } from './world/signals.js';
 import { SignalView } from './world/build-signals.js';
@@ -40,7 +40,7 @@ const version = await fetch('package.json')
 await document.fonts.load('16px "Lowbeam Display"').catch(() => {});
 
 const stage = createStage(canvas);
-stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)) });
+stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)), psx: fxOn('psx'), glow: fxOn('glow') });
 const input = new Input();
 // Browsers keep audio suspended until a key or click; the first one starts it.
 for (const type of ['keydown', 'pointerdown']) {
@@ -208,6 +208,12 @@ function placeFly() {
   cam.updateMatrixWorld();
 }
 
+function renderGarage() {
+  stage.setGrade(NIGHT_GRADE);
+  stage.setSpeedFx({ vignette: 0, blur: 0, carMask: false });
+  garage.render(stage);
+}
+
 let last = performance.now();
 /** One frame of the game. @param {number} now */
 function step(now) {
@@ -220,7 +226,7 @@ function step(now) {
       audio.ui('select');
       setState('menu');
     }
-    garage.render(stage);
+    renderGarage();
   } else if (state === 'menu') {
     garage.update(dt, null);
     const ev = menu.update(input);
@@ -233,13 +239,13 @@ function step(now) {
       prevControlsState = 'menu';
       setState('controls');
     } else if (ev === 'title') setState('title');
-    garage.render(stage);
+    renderGarage();
   } else if (state === 'garage') {
     const ev = garage.update(dt, input);
     garageSound();
     if (ev === 'back') setState('menu');
     else if (ev === 'drive') enterWorld();
-    garage.render(stage);
+    renderGarage();
   } else if (state === 'settings') {
     const ev = settings.update(input);
     if (drive?.cluster && drive.car?.spec) {
@@ -250,18 +256,18 @@ function step(now) {
       prevControlsState = 'settings';
       setState('controls');
     }
-    if (prevSettingsState === 'pause' && drive) drive.render();
+    if (prevSettingsState === 'pause' && drive) drive.render(false);
     else {
       garage.update(dt, null);
-      garage.render(stage);
+      renderGarage();
     }
   } else if (state === 'controls') {
     const ev = controls.update(input);
     if (ev === 'back') setState(prevControlsState);
-    if (prevControlsState === 'pause' && drive) drive.render();
+    if (prevControlsState === 'pause' && drive) drive.render(false);
     else {
       garage.update(dt, null);
-      garage.render(stage);
+      renderGarage();
     }
   } else if (state === 'drive') {
     if (input.pressed('map')) {
@@ -269,10 +275,10 @@ function step(now) {
       setState('map');
     } else {
       if (drive.update(dt) === 'pause') setState('pause');
-      drive.render();
+      drive.render(state === 'drive');
     }
   } else if (state === 'map') {
-    if (drive) drive.render();
+    if (drive) drive.render(false);
     const ev = map.update(input, drive?.car);
     if (ev === 'close' || input.pressed('map') || input.pressed('back')) {
       audio.ui('back');
@@ -295,12 +301,14 @@ function step(now) {
     else if (pick === 'garage') setState('garage');
     else if (pick === 'menu') setState('menu');
     else if (pick === 'title') setState('title');
-    drive.render();
+    drive.render(false);
   } else if (state === 'free' && world) {
     updateFly(dt);
     if (input.pressed('back')) setState('drive');
     placeFly();
     world.update(stage.camera, drive.car.group.position);
+    stage.setGrade(world.look.grade);
+    stage.setSpeedFx({ vignette: 0, blur: 0, carMask: false });
     stage.render(world.scene, stage.camera);
   }
   if (drive?.trafficNet && tracker.net !== drive.trafficNet) tracker.net = drive.trafficNet;
@@ -313,7 +321,6 @@ function step(now) {
   rHud.update(tracker, dt);
   // The pursuit HUD belongs to the drive screen: anywhere else (the garage, a menu, the map) it is gone.
   const driving = state === 'drive';
-  stage.setSpeedFx(driving && drive?.car ? speedFx(drive.car.state.speed * 3.6) : { vignette: 0, blur: 0 });
   pursuit.update(pursuitMock ?? (driving ? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null) : null), dt, driving ? drive?.detect ?? null : null);
   weaponsHud.update(driving ? (drive?.weaponsHudView(state) ?? null) : null, dt);
   input.endFrame();
@@ -379,6 +386,8 @@ window.__lowbeam = {
     Object.assign(fly, { x, y, z, yaw, pitch });
     placeFly();
     world.update(stage.camera, drive.car.group.position);
+    stage.setGrade(world.look.grade);
+    stage.setSpeedFx({ vignette: 0, blur: 0, carMask: false });
     stage.render(world.scene, stage.camera);
   },
   /**
@@ -396,7 +405,7 @@ window.__lowbeam = {
       input.endFrame();
     }
     input.drive = saved;
-    drive.render();
+    drive.render(true);
   },
   /** @param {string} name */
   shot: (name) => stage.shot(name),

@@ -2,7 +2,7 @@ import { audio, CHANNELS } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
-const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR' };
+const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { CLUSTER_STYLES } from './cluster-styles.js';
 import { LEVELS, nextWeather } from '../render/weather.js';
@@ -441,6 +441,11 @@ export function settingsScreen(ui, stage = null) {
     else m.pause();
   }
 
+  function applyStageFx() {
+    const st = stage || window.__lowbeam?.stage;
+    if (typeof st?.configure === 'function') st.configure({ psx: fxOn('psx'), glow: fxOn('glow') });
+  }
+
   /** @param {import('../render/resolution.js').RenderChoice} h */
   function setRenderHeight(h) {
     const choice = savedChoice(h);
@@ -615,6 +620,7 @@ export function settingsScreen(ui, stage = null) {
 
         if (action === 'toggle-fx' && clickedFx) {
           setFx(/** @type {import('./screen-fx.js').ScreenFx} */ (clickedFx));
+          applyStageFx();
           clickedFx = null;
           audio.ui('select');
           sync();
@@ -770,6 +776,7 @@ export function settingsScreen(ui, stage = null) {
           audio.ui('select');
         } else if (sel === FX_ROW) {
           setFx(SCREEN_FX[fxSel]);
+          applyStageFx();
           audio.ui('select');
           sync();
         } else if (sel === MUSIC_ROW) {

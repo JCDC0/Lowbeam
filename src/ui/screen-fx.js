@@ -1,25 +1,31 @@
 /**
- * The screen effects over the drive, each a toggle in Settings (on by default, saved in the store):
- * a fine fishnet over the HUD panels (`net`), a vignette that closes in with speed (`vignette`)
- * and a slight radial blur at very high speed (`blur`). The vignette and the blur are drawn by the
- * post pass in `render/stage.js`, so they take the dither like the rest of the frame; the net is
- * CSS on the panels, switched by a class on the body.
+ * The screen effects over the drive, each a toggle in Settings (saved in the store): a fine
+ * fishnet over the HUD panels (`net`), a vignette that closes in with speed (`vignette`), a radial
+ * blur at speed (`blur`), the legacy PS1 pass (`psx`, off by default) and scene glow (`glow`, on
+ * by default). The vignette, blur, glow and PS1 pass run in `render/stage.js`; the net is CSS on
+ * the panels, switched by a class on the body.
  */
 
 import { store } from '../core/store.js';
 
-/** @typedef {'net' | 'vignette' | 'blur'} ScreenFx */
-export const SCREEN_FX = /** @type {ScreenFx[]} */ (['net', 'vignette', 'blur']);
-const KEYS = { net: 'fxNet', vignette: 'fxVignette', blur: 'fxBlur' };
+/** @typedef {'net' | 'vignette' | 'blur' | 'psx' | 'glow'} ScreenFx */
+export const SCREEN_FX = /** @type {ScreenFx[]} */ (['net', 'vignette', 'blur', 'psx', 'glow']);
+const KEYS = { net: 'fxNet', vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow' };
+const DEFAULTS = { net: true, vignette: true, blur: true, psx: false, glow: true };
 
 /** Speeds (km/h) where the vignette starts and is full. @type {[number, number]} */
 export const VIGNETTE_KMH = [120, 260];
-/** The same for the blur. @type {[number, number]} */
-export const BLUR_KMH = [200, 300];
+/** Speeds (km/h) where the radial blur starts and is full. @type {[number, number]} */
+export const BLUR_KMH = [120, 260];
+
+/** Multiplier applied to the speed blur while nitrous flows. */
+export const NITROUS_BLUR = 1.5;
 
 /** Whether an effect is on. @param {ScreenFx} fx */
 export function fxOn(fx) {
-  return store.get(KEYS[fx], /** @type {boolean} */ (true)) !== false;
+  return DEFAULTS[fx]
+    ? store.get(KEYS[fx], /** @type {boolean} */ (true)) !== false
+    : store.get(KEYS[fx], /** @type {boolean} */ (false)) === true;
 }
 
 /** Switches an effect and saves it. @param {ScreenFx} fx @param {boolean} [on] */
@@ -34,11 +40,16 @@ export function applyNet() {
 }
 
 /**
- * How strong the vignette and the blur are at a speed, 0 to 1 each, after the toggles.
- * @param {number} kmh @param {{ vignette?: boolean, blur?: boolean }} [on]
+ * How strong the vignette and the blur are at a speed, after the toggles. Vignette runs 0 to 1;
+ * blur runs 0 to 1 and is 1.5 times as strong while nitrous is on.
+ * @param {number} kmh
+ * @param {{ vignette?: boolean, blur?: boolean }} [on]
+ * @param {boolean} [nitrous]
  */
-export function speedFx(kmh, on = { vignette: fxOn('vignette'), blur: fxOn('blur') }) {
+export function speedFx(kmh, on = { vignette: fxOn('vignette'), blur: fxOn('blur') }, nitrous = false) {
   const ramp = (/** @type {[number, number]} */ [a, b]) => Math.max(0, Math.min(1, (kmh - a) / (b - a)));
   const smooth = (t) => t * t * (3 - 2 * t);
-  return { vignette: on.vignette ? smooth(ramp(VIGNETTE_KMH)) : 0, blur: on.blur ? smooth(ramp(BLUR_KMH)) : 0 };
+  const vignette = on.vignette ? smooth(ramp(VIGNETTE_KMH)) : 0;
+  const blur = on.blur ? smooth(ramp(BLUR_KMH)) * (nitrous ? NITROUS_BLUR : 1) : 0;
+  return { vignette, blur };
 }

@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CYCLE_RATE, CYCLE_SECONDS, HOURS, TIMES, advanceClock, isTime, nextTime, skyLook, sunAltitude, sunDirection, wrapHour } from '../src/render/daylight.js';
+import { CYCLE_RATE, CYCLE_SECONDS, HOURS, NIGHT_GRADE, TIMES, advanceClock, isTime, nextTime, skyLook, sunAltitude, sunDirection, wrapHour } from '../src/render/daylight.js';
 import { LEVELS, WEATHERS, weatherLook } from '../src/render/weather.js';
 
 const lum = (c) => (c[0] + c[1] + c[2]) / 3;
+const rec709 = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const srgbToLin = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const hexNorm = (h) => {
+  const lin = [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255].map(srgbToLin);
+  const l = rec709(lin);
+  return lin.map((v) => v / l);
+};
 const sat = (c) => Math.max(...c) - Math.min(...c);
 
 test('the sun is highest at noon, lowest at midnight and on the horizon at six and eighteen', () => {
@@ -133,4 +140,75 @@ test('the clock wraps, runs a day in 24 minutes and the settings cycle', () => {
   assert.equal(nextTime('night', -1), 'cycle');
   assert.ok(isTime('dusk') && !isTime('noon') && !isTime(null));
   for (const k of TIMES.filter((x) => x !== 'cycle')) assert.ok(HOURS[k] >= 0 && HOURS[k] < 24);
+});
+
+test('the grade matches the design rows at noon, 18:00 and midnight and keeps low and high normalized', () => {
+  const close = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
+  const closeRgb = (a, b, eps = 1e-5) => {
+    for (let i = 0; i < 3; i++) close(a[i], b[i], eps);
+  };
+
+  const noon = skyLook(12, 0);
+  close(noon.keyIntensity, 3.8, 1e-6);
+  close(noon.grade.exposure, 1.05);
+  close(noon.grade.bloom, 0.35);
+  close(noon.grade.sat, 0.7);
+  close(noon.grade.contrast, 1.12);
+  closeRgb(noon.grade.low, hexNorm(0x8a7650));
+  closeRgb(noon.grade.high, hexNorm(0xffe6b0));
+
+  const midnight = skyLook(0, 0);
+  close(midnight.grade.exposure, NIGHT_GRADE.exposure);
+  close(midnight.grade.bloom, NIGHT_GRADE.bloom);
+  close(midnight.grade.sat, NIGHT_GRADE.sat);
+  close(midnight.grade.contrast, NIGHT_GRADE.contrast);
+  closeRgb(midnight.grade.low, NIGHT_GRADE.low);
+  closeRgb(midnight.grade.high, NIGHT_GRADE.high);
+  close(midnight.grade.exposure, 1.1);
+  close(midnight.grade.bloom, 0.6);
+  close(midnight.grade.sat, 0.86);
+  close(midnight.grade.contrast, 1.06);
+  closeRgb(midnight.grade.low, hexNorm(0x5a6e78));
+  closeRgb(midnight.grade.high, hexNorm(0xffd296));
+
+  const dusk = skyLook(18, 0);
+  const t = Math.max(0, Math.min(1, (0 - -0.14) / (0.3 - -0.14)));
+  const dayW = t * t * (3 - 2 * t);
+  const twW = 0.85;
+  const expectNum = (n, d, tw) => (n + (d - n) * dayW) * (1 - twW) + tw * twW;
+  close(dusk.grade.exposure, expectNum(1.1, 1.05, 1.0));
+  close(dusk.grade.bloom, expectNum(0.6, 0.35, 0.55));
+  close(dusk.grade.sat, expectNum(0.86, 0.7, 0.82));
+  close(dusk.grade.contrast, expectNum(1.06, 1.12, 1.1));
+  const mixHex = (nh, dh, th) => {
+    const ch = (h) => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
+    const n = ch(nh);
+    const d = ch(dh);
+    const tw = ch(th);
+    const srgb = [0, 1, 2].map((i) => (n[i] + (d[i] - n[i]) * dayW) * (1 - twW) + tw[i] * twW);
+    const lin = srgb.map(srgbToLin);
+    const l = rec709(lin);
+    return lin.map((v) => v / l);
+  };
+  closeRgb(dusk.grade.low, mixHex(0x5a6e78, 0x8a7650, 0x6a5a58));
+  closeRgb(dusk.grade.high, mixHex(0xffd296, 0xffe6b0, 0xffc27a));
+
+  const noonOver = skyLook(12, 1);
+  close(noonOver.grade.sat, noon.grade.sat - 0.1, 1e-6);
+  const nightOver = skyLook(0, 1);
+  close(nightOver.grade.sat, midnight.grade.sat - 0.1, 1e-6);
+  assert.ok(sat(noonOver.grade.high) < sat(noon.grade.high), 'overcast pulls high toward white');
+  assert.ok(sat(nightOver.grade.high) < sat(midnight.grade.high), 'overcast pulls night high toward white');
+
+  for (let h = 0; h < 24; h += 0.25) {
+    for (const c of [0, 0.3, 0.7, 1]) {
+      const g = skyLook(h, c).grade;
+      close(rec709(g.low), 1, 1e-6);
+      close(rec709(g.high), 1, 1e-6);
+      for (const k of ['exposure', 'bloom', 'sat', 'contrast']) {
+        assert.ok(Number.isFinite(g[k]) && g[k] >= 0, `${k} at ${h}, ${c}: ${g[k]}`);
+      }
+      for (const v of [...g.low, ...g.high]) assert.ok(Number.isFinite(v) && v >= 0);
+    }
+  }
 });

@@ -8,6 +8,7 @@
  */
 
 /** @typedef {[number, number, number]} Rgb */
+/** @typedef {{ exposure: number, bloom: number, sat: number, contrast: number, low: Rgb, high: Rgb }} Grade */
 
 /** The times Settings offers, as hours. `cycle` runs the clock from `CYCLE_START`. */
 export const TIMES = /** @type {const} */ (['night', 'dusk', 'dawn', 'day', 'cycle']);
@@ -38,18 +39,42 @@ const NIGHT = {
   cloudLit: hex(0x3a4562), cloudDark: hex(0x0a0e1a),
 };
 const DAY = {
-  zenith: hex(0x3a72c4), mid: hex(0x74a4e0), horizon: hex(0xc4dcf0), glow: hex(0xc4dcf0), below: hex(0x6a766c),
-  fog: hex(0xb4c9de), hemiSky: hex(0xa4c0e6), hemiGround: hex(0x6a665c), hemi: 2.1,
-  cloudLit: hex(0xf6f8fb), cloudDark: hex(0x8894a6),
+  zenith: hex(0x7f98ac), mid: hex(0xb4bab0), horizon: hex(0xecd9a8), glow: hex(0xf2dda6), below: hex(0x6e6650),
+  fog: hex(0xcfbf98), hemiSky: hex(0xc6bea6), hemiGround: hex(0x6e5c42), hemi: 1.7,
+  cloudLit: hex(0xf4e8cc), cloudDark: hex(0xa39880),
 };
 const TWILIGHT = {
-  zenith: hex(0x1a2252), mid: hex(0x5c4a7c), horizon: hex(0xf08a52), glow: hex(0xff9a58), below: hex(0x2a2630),
-  fog: hex(0x6a5068), hemiSky: hex(0x8a74a0), hemiGround: hex(0x2c2420), hemi: 1.3,
+  zenith: hex(0x1a2252), mid: hex(0x5c4a7c), horizon: hex(0xf29a4a), glow: hex(0xffa850), below: hex(0x2a2630),
+  fog: hex(0x7a5c50), hemiSky: hex(0x8a74a0), hemiGround: hex(0x2c2420), hemi: 1.3,
   cloudLit: hex(0xffb48a), cloudDark: hex(0x6a4a62),
 };
 const GREY_DAY = { sky: hex(0x8e98a4), fog: hex(0x9aa4ae), cloud: hex(0xb0b8c2) };
 
-const SUN_COLOR = hex(0xfff0d2);
+const GRADE = {
+  day: { exposure: 1.05, bloom: 0.35, sat: 0.7, contrast: 1.12, low: hex(0x8a7650), high: hex(0xffe6b0) },
+  twilight: { exposure: 1.0, bloom: 0.55, sat: 0.82, contrast: 1.1, low: hex(0x6a5a58), high: hex(0xffc27a) },
+  night: { exposure: 1.1, bloom: 0.6, sat: 0.86, contrast: 1.06, low: hex(0x5a6e78), high: hex(0xffd296) },
+};
+
+const srgbToLinear = (v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const toLinearNorm = (/** @type {Rgb} */ c) => {
+  const lin = /** @type {Rgb} */ ([srgbToLinear(c[0]), srgbToLinear(c[1]), srgbToLinear(c[2])]);
+  const l = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  const k = l > 1e-6 ? 1 / l : 1;
+  return /** @type {Rgb} */ ([lin[0] * k, lin[1] * k, lin[2] * k]);
+};
+
+/** The grade row for night, the garage and the title screen (`low` and `high` are linear RGB at luminance 1). @type {Grade} */
+export const NIGHT_GRADE = {
+  exposure: GRADE.night.exposure,
+  bloom: GRADE.night.bloom,
+  sat: GRADE.night.sat,
+  contrast: GRADE.night.contrast,
+  low: toLinearNorm(GRADE.night.low),
+  high: toLinearNorm(GRADE.night.high),
+};
+
+const SUN_COLOR = hex(0xffdfa6);
 const SUN_LOW = hex(0xff9a5a);
 const MOON_COLOR = hex(0xa4b6e0);
 
@@ -125,7 +150,7 @@ export function skyLook(hour, cloud = 0) {
   const sunDir = sunDirection(h);
   const moonDir = /** @type {Rgb} */ ([-sunDir[0], -sunDir[1], -sunDir[2]]);
   const dim = 1 - 0.6 * c;
-  const sunI = 3.2 * smooth(0, 0.3, alt) * dim;
+  const sunI = 3.8 * smooth(0, 0.3, alt) * dim;
   const moonI = 0.9 * smooth(0, 0.3, -alt + 0.1) * (1 - 0.65 * c);
   const useSun = sunI >= moonI;
   const sunCol = mix(SUN_LOW, SUN_COLOR, smooth(0.05, 0.4, alt));
@@ -135,6 +160,19 @@ export function skyLook(hour, cloud = 0) {
 
   const clear = 1 - c;
   const lamp = clamp01(1 - smooth(-0.04, 0.3, alt) + 0.28 * c * day);
+  /** @param {'exposure' | 'bloom' | 'sat' | 'contrast'} key */
+  const gNum = (key) => lerp(lerp(GRADE.night[key], GRADE.day[key], day), GRADE.twilight[key], twilight * 0.85);
+  /** @param {'low' | 'high'} key */
+  const gCol = (key) => mix(mix(GRADE.night[key], GRADE.day[key], day), GRADE.twilight[key], twilight * 0.85);
+  /** @type {Grade} */
+  const grade = {
+    exposure: gNum('exposure'),
+    bloom: gNum('bloom'),
+    sat: Math.max(0, gNum('sat') - 0.1 * c),
+    contrast: gNum('contrast'),
+    low: toLinearNorm(gCol('low')),
+    high: toLinearNorm(mix(gCol('high'), [1, 1, 1], 0.5 * c)),
+  };
   return {
     hour: h,
     sunAlt: alt,
@@ -155,6 +193,7 @@ export function skyLook(hour, cloud = 0) {
     cloudLit: grey(pal('cloudLit'), GREY_DAY.cloud, c * 0.5),
     cloudDark: grey(pal('cloudDark'), GREY_DAY.cloud, c * 0.9),
     cloud: c,
+    grade,
   };
 }
 

@@ -1,21 +1,22 @@
 /**
- * Renderer, render target and the PSX post pass.
+ * Renderer, multisampled scene target, bloom chain and the post pass.
  *
- * The scene renders at native device resolution (or a cap of 1080 or 720, never below 720).
- * Vertex snapping and the 4x4 ordered dither step in PS1 cells (`psxCell`) so the look holds
- * as line count rises, then the pass converts to sRGB and quantizes to 5 bits per channel.
- *
- * When the target and canvas differ in size the upscale filters linearly to avoid uneven
- * nearest pixels; when they match it copies directly.
- *
- * At speed the same pass closes a vignette in from the corners (`uVig`) and smears the frame
- * outward from the center (`uBlur`, a zoom blur of six taps); both are 0 when off or slow, and
- * both are dithered with the rest.
+ * The scene renders into a 4x MSAA half-float target at native device resolution (or a cap of 1080
+ * or 720, never below 720). A half-res bright pass, four 13-tap halvings and four 3x3 tent
+ * upsamples build the glow when enabled. The post pass applies radial speed blur, exposure, glow,
+ * an ACES filmic shoulder anchored so 0.18 stays 0.18, saturation, luminance-neutral split tone,
+ * contrast round 0.18, sRGB, vignette and either the legacy PS1 cell-scaled Bayer dither and 15-bit
+ * quantization or half-step 8-bit noise (1/510) to prevent sky banding.
  */
 
 import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
+import { NIGHT_GRADE } from './daylight.js';
 import { DEFAULT_CHOICE, psxCell, renderLines, savedChoice } from './resolution.js';
+
+const BLOOM_DOWNSAMPLES = 4;
+/** Input scale so the fitted ACES curve maps 0.18 middle grey back to 0.18 while highlights reach 1. */
+const FILMIC_MID_SCALE = 0.7231708;
 
 const POST_VERT = /* glsl */ `
 varying vec2 vUv;
@@ -25,22 +26,106 @@ void main() {
 }
 `;
 
+const BRIGHT_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tSrc;
+varying vec2 vUv;
+
+void main() {
+  vec3 c = clamp(texture2D(tSrc, vUv).rgb, vec3(0.0), vec3(64.0));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float threshold = 0.8;
+  float knee = 0.3;
+  float soft = clamp(l - threshold + knee, 0.0, 2.0 * knee);
+  soft = (soft * soft) / (4.0 * knee + 0.00001);
+  float contrib = max(soft, l - threshold) / max(l, 0.00001);
+  gl_FragColor = vec4(c * contrib, 1.0);
+}
+`;
+
+const DOWN_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tSrc;
+uniform vec2 uTexel;
+varying vec2 vUv;
+
+void main() {
+  vec3 a = texture2D(tSrc, vUv + uTexel * vec2(-2.0, 2.0)).rgb;
+  vec3 b = texture2D(tSrc, vUv + uTexel * vec2(0.0, 2.0)).rgb;
+  vec3 c = texture2D(tSrc, vUv + uTexel * vec2(2.0, 2.0)).rgb;
+  vec3 d = texture2D(tSrc, vUv + uTexel * vec2(-2.0, 0.0)).rgb;
+  vec3 e = texture2D(tSrc, vUv).rgb;
+  vec3 f = texture2D(tSrc, vUv + uTexel * vec2(2.0, 0.0)).rgb;
+  vec3 g = texture2D(tSrc, vUv + uTexel * vec2(-2.0, -2.0)).rgb;
+  vec3 h = texture2D(tSrc, vUv + uTexel * vec2(0.0, -2.0)).rgb;
+  vec3 i = texture2D(tSrc, vUv + uTexel * vec2(2.0, -2.0)).rgb;
+  vec3 j = texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb;
+  vec3 k = texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
+  vec3 l = texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb;
+  vec3 m = texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+  vec3 res = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+  gl_FragColor = vec4(res, 1.0);
+}
+`;
+
+const UP_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D tBase;
+uniform sampler2D tLow;
+uniform vec2 uTexel;
+varying vec2 vUv;
+
+void main() {
+  vec3 tent =
+    texture2D(tLow, vUv + uTexel * vec2(-1.0, 1.0)).rgb +
+    texture2D(tLow, vUv + uTexel * vec2(0.0, 1.0)).rgb * 2.0 +
+    texture2D(tLow, vUv + uTexel * vec2(1.0, 1.0)).rgb +
+    texture2D(tLow, vUv + uTexel * vec2(-1.0, 0.0)).rgb * 2.0 +
+    texture2D(tLow, vUv).rgb * 4.0 +
+    texture2D(tLow, vUv + uTexel * vec2(1.0, 0.0)).rgb * 2.0 +
+    texture2D(tLow, vUv + uTexel * vec2(-1.0, -1.0)).rgb +
+    texture2D(tLow, vUv + uTexel * vec2(0.0, -1.0)).rgb * 2.0 +
+    texture2D(tLow, vUv + uTexel * vec2(1.0, -1.0)).rgb;
+  vec3 base = texture2D(tBase, vUv).rgb;
+  gl_FragColor = vec4(base + (tent / 16.0) * 0.7, 1.0);
+}
+`;
+
 const POST_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
+uniform sampler2D tBloom;
 uniform vec2 uRes;
 uniform float uCell;
 uniform float uPsx;
 uniform float uFade;
 uniform float uVig;
 uniform float uBlur;
+uniform float uCarMask;
+uniform float uExposure;
+uniform float uBloom;
+uniform float uSat;
+uniform float uContrast;
+uniform vec3 uGradeLow;
+uniform vec3 uGradeHigh;
 varying vec2 vUv;
+
+const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 
 float bayer4(vec2 p) {
   ivec2 i = ivec2(mod(p, 4.0));
   int idx = i.x + i.y * 4;
   int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   return float(m[idx]) / 16.0 - 0.5;
+}
+
+float ign(vec2 p) {
+  return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+vec3 filmic(vec3 x) {
+  vec3 s = max(x, vec3(0.0)) * ${FILMIC_MID_SCALE.toFixed(7)};
+  return clamp((s * (2.51 * s + 0.03)) / (s * (2.43 * s + 0.59) + 0.14), 0.0, 1.0);
 }
 
 vec3 toSRGB(vec3 c) {
@@ -51,11 +136,26 @@ vec3 toSRGB(vec3 c) {
 void main() {
   vec3 lin = texture2D(tColor, vUv).rgb;
   if (uBlur > 0.001) {
-    vec2 dir = vUv - 0.5;
-    vec3 acc = lin;
-    for (int i = 1; i < 6; i++) acc += texture2D(tColor, vUv - dir * (float(i) / 5.0) * uBlur * 0.045).rgb;
-    lin = acc / 6.0;
+    vec2 dir = vUv - vec2(0.5, 0.45);
+    float b = uBlur * smoothstep(0.12, 0.38, length(dir));
+    if (uCarMask > 0.5) {
+      vec2 e = (vUv - vec2(0.5, 0.33)) / vec2(0.16, 0.14);
+      b *= smoothstep(1.0, 1.45, length(e));
+    }
+    if (b > 0.001) {
+      vec3 acc = lin;
+      for (int i = 1; i < 8; i++) acc += texture2D(tColor, vUv - dir * (float(i) / 7.0) * b * 0.045).rgb;
+      lin = acc / 8.0;
+    }
   }
+  lin *= uExposure;
+  if (uBloom > 0.001) lin += texture2D(tBloom, vUv).rgb * uBloom;
+  lin = filmic(lin);
+  float satL = dot(lin, LUMA);
+  lin = max(vec3(0.0), mix(vec3(satL), lin, uSat));
+  float toneT = clamp(dot(lin, LUMA) / 0.6, 0.0, 1.0);
+  lin *= mix(uGradeLow, uGradeHigh, toneT);
+  lin = max(vec3(0.0), (lin - 0.18) * uContrast + 0.18);
   vec3 c = toSRGB(lin);
   if (uVig > 0.001) {
     vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
@@ -65,11 +165,27 @@ void main() {
     vec2 px = floor(vUv * uRes / uCell);
     c += bayer4(px) / 31.0;
     c = floor(c * 31.0 + 0.5) / 31.0;
+  } else {
+    c = clamp(c + (ign(gl_FragCoord.xy) * 2.0 - 1.0) / 510.0, 0.0, 1.0);
   }
   c *= uFade;
   gl_FragColor = vec4(c, 1.0);
 }
 `;
+
+/** @param {number} w @param {number} h */
+function makeBloomTarget(w, h) {
+  const rt = new THREE.WebGLRenderTarget(w, h, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: false,
+    stencilBuffer: false,
+    type: THREE.HalfFloatType,
+  });
+  rt.texture.wrapS = THREE.ClampToEdgeWrapping;
+  rt.texture.wrapT = THREE.ClampToEdgeWrapping;
+  return rt;
+}
 
 export function createStage(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -82,35 +198,76 @@ export function createStage(canvas) {
   const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.25, 1900);
 
   const target = new THREE.WebGLRenderTarget(320, 240, {
-    minFilter: THREE.NearestFilter,
-    magFilter: THREE.NearestFilter,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
     depthBuffer: true,
     type: THREE.HalfFloatType,
+    samples: 4,
   });
 
+  const bloom = Array.from({ length: BLOOM_DOWNSAMPLES + 1 }, () => makeBloomTarget(160, 120));
+  const up = Array.from({ length: BLOOM_DOWNSAMPLES }, () => makeBloomTarget(160, 120));
+
+  const brightMat = new THREE.ShaderMaterial({
+    vertexShader: POST_VERT,
+    fragmentShader: BRIGHT_FRAG,
+    uniforms: { tSrc: { value: target.texture } },
+    depthTest: false,
+    depthWrite: false,
+  });
+  const downMats = Array.from({ length: BLOOM_DOWNSAMPLES }, (_, i) => new THREE.ShaderMaterial({
+    vertexShader: POST_VERT,
+    fragmentShader: DOWN_FRAG,
+    uniforms: { tSrc: { value: bloom[i].texture }, uTexel: { value: new THREE.Vector2(1 / 160, 1 / 120) } },
+    depthTest: false,
+    depthWrite: false,
+  }));
+  const upMats = Array.from({ length: BLOOM_DOWNSAMPLES }, (_, i) => new THREE.ShaderMaterial({
+    vertexShader: POST_VERT,
+    fragmentShader: UP_FRAG,
+    uniforms: {
+      tBase: { value: bloom[i].texture },
+      tLow: { value: (i === BLOOM_DOWNSAMPLES - 1 ? bloom[BLOOM_DOWNSAMPLES] : up[i + 1]).texture },
+      uTexel: { value: new THREE.Vector2(1 / 160, 1 / 120) },
+    },
+    depthTest: false,
+    depthWrite: false,
+  }));
+
+  let bloomStrength = NIGHT_GRADE.bloom;
   const post = new THREE.ShaderMaterial({
     vertexShader: POST_VERT,
     fragmentShader: POST_FRAG,
     uniforms: {
       tColor: { value: target.texture },
+      tBloom: { value: up[0].texture },
       uRes: { value: new THREE.Vector2(320, 240) },
       uCell: { value: 2 },
-      uPsx: { value: 1 },
+      uPsx: { value: 0 },
       uFade: { value: 1 },
       uVig: { value: 0 },
       uBlur: { value: 0 },
+      uCarMask: { value: 0 },
+      uExposure: { value: NIGHT_GRADE.exposure },
+      uBloom: { value: bloomStrength },
+      uSat: { value: NIGHT_GRADE.sat },
+      uContrast: { value: NIGHT_GRADE.contrast },
+      uGradeLow: { value: new THREE.Vector3(...NIGHT_GRADE.low) },
+      uGradeHigh: { value: new THREE.Vector3(...NIGHT_GRADE.high) },
     },
     depthTest: false,
     depthWrite: false,
   });
+  psxUniforms.uSnapOn.value = 0;
+
   const postScene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post);
   quad.frustumCulled = false;
   postScene.add(quad);
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  /** @type {{ lines: import('./resolution.js').RenderChoice, psx: boolean }} */
-  const settings = { lines: DEFAULT_CHOICE, psx: true };
+  /** @type {{ lines: import('./resolution.js').RenderChoice, psx: boolean, glow: boolean }} */
+  const settings = { lines: DEFAULT_CHOICE, psx: false, glow: true };
 
   function resize() {
     const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -121,13 +278,23 @@ export function createStage(canvas) {
     renderer.setSize(cw, ch, false);
     const th = renderLines(settings.lines, h, dpr);
     const tw = Math.max(1, Math.round((th * cw) / ch));
-    const filter = tw === cw && th === ch ? THREE.NearestFilter : THREE.LinearFilter;
-    if (target.texture.minFilter !== filter || target.texture.magFilter !== filter) {
-      target.texture.minFilter = filter;
-      target.texture.magFilter = filter;
-      target.texture.needsUpdate = true;
-    }
     target.setSize(tw, th);
+    let bw = Math.max(1, Math.floor(tw / 2));
+    let bh = Math.max(1, Math.floor(th / 2));
+    let prevW = bw;
+    let prevH = bh;
+    for (let i = 0; i < bloom.length; i++) {
+      bloom[i].setSize(bw, bh);
+      if (i < up.length) up[i].setSize(bw, bh);
+      if (i > 0) downMats[i - 1].uniforms.uTexel.value.set(1 / prevW, 1 / prevH);
+      prevW = bw;
+      prevH = bh;
+      bw = Math.max(1, Math.floor(bw / 2));
+      bh = Math.max(1, Math.floor(bh / 2));
+    }
+    for (let i = upMats.length - 1; i >= 0; i--) {
+      upMats[i].uniforms.uTexel.value.set(1 / bloom[i + 1].width, 1 / bloom[i + 1].height);
+    }
     const cell = psxCell(th);
     post.uniforms.uRes.value.set(tw, th);
     post.uniforms.uCell.value = cell;
@@ -139,13 +306,34 @@ export function createStage(canvas) {
   window.addEventListener('resize', resize);
   resize();
 
-  /** @param {{ lines?: import('./resolution.js').RenderChoice | number, psx?: boolean }} s */
+  /** @param {{ lines?: import('./resolution.js').RenderChoice | number, psx?: boolean, glow?: boolean }} s */
   function configure(s) {
-    if (s.lines !== undefined) settings.lines = savedChoice(s.lines);
-    if (s.psx !== undefined) settings.psx = s.psx;
+    let needResize = false;
+    if (s.lines !== undefined) {
+      settings.lines = savedChoice(s.lines);
+      needResize = true;
+    }
+    if (s.psx !== undefined) settings.psx = Boolean(s.psx);
+    if (s.glow !== undefined) settings.glow = Boolean(s.glow);
     post.uniforms.uPsx.value = settings.psx ? 1 : 0;
+    post.uniforms.uBloom.value = settings.glow ? bloomStrength : 0;
     psxUniforms.uSnapOn.value = settings.psx ? 1 : 0;
-    resize();
+    if (needResize) resize();
+  }
+
+  /**
+   * The color grade for the next frames, produced by `skyLook` in `render/daylight.js`.
+   * @param {import('./daylight.js').Grade} grade
+   */
+  function setGrade(grade) {
+    if (!grade) return;
+    bloomStrength = grade.bloom;
+    post.uniforms.uExposure.value = grade.exposure;
+    post.uniforms.uBloom.value = settings.glow ? bloomStrength : 0;
+    post.uniforms.uSat.value = grade.sat;
+    post.uniforms.uContrast.value = grade.contrast;
+    post.uniforms.uGradeLow.value.set(grade.low[0], grade.low[1], grade.low[2]);
+    post.uniforms.uGradeHigh.value.set(grade.high[0], grade.high[1], grade.high[2]);
   }
 
   /** @type {[THREE.Scene, THREE.Camera]} */
@@ -156,6 +344,22 @@ export function createStage(canvas) {
     last = [sc, cam];
     renderer.setRenderTarget(target);
     renderer.render(sc, cam);
+    if (settings.glow && bloomStrength > 0.001) {
+      quad.material = brightMat;
+      renderer.setRenderTarget(bloom[0]);
+      renderer.render(postScene, postCam);
+      for (let i = 0; i < downMats.length; i++) {
+        quad.material = downMats[i];
+        renderer.setRenderTarget(bloom[i + 1]);
+        renderer.render(postScene, postCam);
+      }
+      for (let i = upMats.length - 1; i >= 0; i--) {
+        quad.material = upMats[i];
+        renderer.setRenderTarget(up[i]);
+        renderer.render(postScene, postCam);
+      }
+      quad.material = post;
+    }
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
   }
@@ -177,13 +381,15 @@ export function createStage(canvas) {
   }
 
   /**
-   * The speed effects for the next frames, 0 to 1 each (`ui/screen-fx.js` decides them).
-   * @param {{ vignette: number, blur: number }} fx
+   * The speed effects for the next frames (`ui/screen-fx.js` decides them). `blur` runs 0 to 1
+   * normally and up to 1.5 while nitrous is on; `carMask` keeps the car sharp in chase and car views.
+   * @param {{ vignette: number, blur: number, carMask?: boolean | number }} fx
    */
   function setSpeedFx(fx) {
     post.uniforms.uVig.value = fx.vignette;
     post.uniforms.uBlur.value = fx.blur;
+    post.uniforms.uCarMask.value = fx.carMask ? 1 : 0;
   }
 
-  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx };
+  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade };
 }

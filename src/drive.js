@@ -29,7 +29,7 @@ import { BountyBank } from './race/bank.js';
 import { Arsenal, POLICE_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, buildScene, earnScene, savedSlots } from './weapons/bridge.js';
-import { fxOn } from './ui/screen-fx.js';
+import { fxOn, speedFx } from './ui/screen-fx.js';
 import { Cluster } from './ui/cluster.js';
 import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
@@ -1523,9 +1523,15 @@ export class Drive {
     return null;
   }
 
-  render() {
+  /** @param {boolean} [speedEffects] */
+  render(speedEffects = true) {
     this.stage.camera.updateMatrixWorld();
     this.world.update(this.stage.camera, this.car.group.position);
+    this.stage.setGrade(this.world.look.grade);
+    const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
+    this.stage.setSpeedFx(speedEffects && this.car
+      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask }
+      : { vignette: 0, blur: 0, carMask: false });
     this.stage.render(this.world.scene, this.stage.camera);
   }
 }
