@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.24.0 (2026-12-23)
+
+Cars that turn as cars do, new helicopters, racers with the police behind them, a mountain region and more farmland (Jc). Designed by Claude; the helicopters (P12-1) and the racer chases (P12-2) built by Helium lanes, the model and the map (P12-3) by an Opus lane.
+
+- HUD: it sways to the side only, a little. The police counts are no longer cut off when they pop. Each helicopter has its own icon on the minimap and the map.
+- The glow of the tail lamps and the light trails start on the lens of every car, and follow the body as it leans. The wheels of the traffic, the racers and the police turn and steer.
+- Turns: junction turns are circles laid out for 6.5 m (left) and 11 m (right), no car turns tighter than its wheels allow, and one that is stuck or stands the wrong way backs up and turns in as many goes as it needs. Junction bench: 4 cars knocked and 705 through, 15 and about 700 before.
+- A police car on its roof stays there until a colleague bumps it up, which hurts neither; after 14 s without help it burns and counts for the player.
+- Helicopters never stand still in a chase: two hunters fly low and lay lines of mines, the spotter lights the player, and the carrier winches its car down while flying.
+- Racer chases: one to three racers at heat 1 to 5 with 3 to 30 police cars, near the player every one to two minutes. The pack replaces its stragglers out of sight: 29 of 30 on average in the test.
+- Found on the way: racers panicked at the police like any driver and crawled; waiting drivers now clear a junction for a chase stuck behind them; a player who stands still is not blamed when a police car runs into them.
+- The map: OKUYAMA in the northwest and four times the farmland, 14.2 km of new roads. Audit: 0 shapes in a lane, the same 78 seam faults, 0 clips; about 0.5 % of the bench's samples are cars a little over the road's edge.
+
 ## 0.23.0 (2026-12-23)
 
 Four lanes everywhere, firmer cars, traffic that steers, races the player joins and a curved HUD (Jc, after a test drive). The HUD was built by a Helium lane (P11-1).

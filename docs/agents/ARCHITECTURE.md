@@ -159,6 +159,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/heightfield.js`, `terrain-shape.js`, `island.js`, `coast.js` | Terrain heightfield, natural shape, signed inland distance and land polygons (`COAST`, `ISLANDS`) |
 | `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 8 km map data and modules (loaded through the import map in `index.html`, or by `tools/kuroshio-hook.mjs`) |
 | `src/world/landmarks.js`, `build-landmarks.js`, `kuroshio/landmarks.js` | Landmark models that stand on no lot (Kuroshio's lighthouse, bridge towers, torii, cranes, boats): placing, drawing, the lighthouse beam; the old island's list is empty |
+| `src/world/alpine.js`, `build-range.js`, `kuroshio/okuyama.js`, `build-okuyama.js` | Snow, treeline and ski runs (pure); the mountains on the horizon; OKUYAMA's river, ropes, steam and boards (pure) and their meshes |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
@@ -229,9 +230,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.23.0)
+## Current state (0.24.0)
 
-776 tests pass; the type check is clean. By area:
+804 tests pass; the type check is clean. By area:
 
 **Four lanes (0.23.0), Kuroshio only.** Every two-way road has two lanes each way (main roads `hw: 6.4`, town streets 6) with a double yellow line down the middle (`laneAsphaltTexture(lanes, true)`);
 the dirt tracks and the one-way ramps stay as they were. A right turn is made from and into the inner lane, a left turn from and into the outer one (`turnLane` in `net.js`); vehicles over 12 m keep off
@@ -245,7 +246,12 @@ many goes as it takes (`Agent.man`, `stepManeuver`): forward, back, forward, onl
 **A police car on its roof** (`TOPPLE`): a hit by the player of 13 m/s or more, 5 of it sideways, puts one over. It lies there, out of the chase; a colleague within 130 m in sight comes and bumps it back up (`stepHelp`, `rightCar`), which hurts neither.
 After 14 s without help it smokes, burns and blows up, and counts as the player's.
 
-**Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
+**OKUYAMA and the farmland (0.24.0, `tasks/P12-3-mountains-and-farms.md`), Kuroshio only.** The northwest is a mountain region: five peaks of 445 to 530 m, snow from about 352 m, the wood ending at 345 m (`world/alpine.js`), UNKAI SKYLINE (4.8 km, open to the sea on one side),
+OKUYAMA VALLEY ROAD (3.9 km) and SHIRAMINE PASS (3 km, ten hairpins), all four lanes; the onsen village OKUYU, a ropeway and a ski lift with moving cabins, a gorge river under two bridges, a shrine, a lookout, and a police station, garage, hideout and gas station of its own.
+`build-range.js` is the coarse sheet of the peaks on the horizon, `uHigh` in `psx.js` thins the fog with height. The farmland round Inaho is about four times what it was: MINORI FARM ROAD (2.5 km), two field tracks, two hamlets, rice in four states (the flooded plots mirror the sky,
+`mirror` in `psx.js`), tea, vegetables, orchards, greenhouses, a grain elevator and a roadside market. The data is in `kuroshio/design.mjs` (`SNOW`, `RIVERS`, `FIELDS`, `DROPS`, the terrain kind `alp`; a road takes `fence`, `wild` and `open`).
+
+**Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 45 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
 0.3 to 1.15 s, hits everything in its zone once until 3.2 s (cruisers and unmarked cars are destroyed, the heavy ones lose 70 %, credited to the player), blocks the police to
 8 m/s until 25 s and stands again after 240 s when the player is 300 m away. In a pursuit it pays 4,000 yen, an infraction and a weapon bar; outside one a patrol that
@@ -373,7 +379,7 @@ wheels go light over a crest and grip less (`state.press`), the car turns in the
 (`tumble.js`) is a car in the air: from a hit over 6 m/s it hops, a wreck hit over 12 m/s goes over and lies as it lands; heavy
 vehicles rock and stay up. Hits bulge the picture and shake the camera by the speed they take from the player (`impact.js`, `Drive.bump`), and rumble the pad.
 
-**Undercover cars (0.20.0, `tasks/P9-1-undercover.md`), Kuroshio only.** Five of sixteen lay-bys (`LAYBYS`) hide an unmarked car, dark and on no map (`police/undercover.js`). A player who passes at 1.3 times
+**Undercover cars (0.20.0, `tasks/P9-1-undercover.md`), Kuroshio only.** Five of eighteen lay-bys (`LAYBYS`) hide an unmarked car, dark and on no map (`police/undercover.js`). A player who passes at 1.3 times
 the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
 
 **Street races (0.22.0, `tasks/P10-1-street-races.md`).** 25 s into a drive and then 50 to 110 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the

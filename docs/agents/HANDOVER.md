@@ -33,6 +33,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 | Pursuit breakers, yard jumps, air time (0.19.0) | rammed in four scripted chases: two took a police car; each fall seen |
 | Street races near the player, with patrols (0.22.0); the player joins with H (0.23.0) | joined by script, places and prizes tested; the difficulty is from a bench, not from a driver |
 | Four lanes on every two-way road, traffic that steers, firmer grip, slower heat, the curved HUD (0.23.0) | seen on eight roads, in a race and in a chase; the grip not felt by hand |
+| Natural turning, flipped police cars, three kinds of helicopter, racer chases up to heat 5 with 30 cars, OKUYAMA and the farmland (0.24.0) | seen by script, one by one; the new roads driven by script at up to 108 km/h; nobody has played it by hand; rain and storm in the mountains not looked at |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
