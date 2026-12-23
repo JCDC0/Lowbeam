@@ -466,7 +466,7 @@ export const placeOkuyama = null;
  * `police_station` (G7, 0.10.50), 36 by 28 m with a helipad on the roof.
  * Every lot was placed with a search that keeps it on land, flat and 14 m clear of every street the
  * city generator lays, so adding one does not move a single street.
- * @typedef {{ id: string, kind: 'police' | 'garage' | 'hideout', model: string, name: string, sign?: string,
+ * @typedef {{ id: string, kind: 'police' | 'garage' | 'hideout' | 'hide', model: string, name: string, sign?: string,
  *   road: string, near: number[], side: 'left' | 'right', w: number, d: number }} Lot
  * @type {Lot[]}
  */

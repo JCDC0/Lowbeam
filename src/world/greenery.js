@@ -66,7 +66,8 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     });
   const nearJunction = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ pad) =>
     ground.junctions.some((j) => Math.abs(j.x - x) < j.r + pad && Math.abs(j.z - z) < j.r + pad && Math.hypot(j.x - x, j.z - z) < j.r + pad);
-  const nearPad = (/** @type {number} */ x, /** @type {number} */ z) => ground.flats.some((p) => padDistance(p, x, z) < 4);
+  // A car crosses the sidewalk well before a garage and after it.
+  const nearPad = (/** @type {number} */ x, /** @type {number} */ z) => ground.flats.some((p) => padDistance(p, x, z) < ('lot' in p && p.lot.kind === 'garage' ? 20 : 4));
   let street = 0;
   let tufts = 0;
   let avenues = 0;

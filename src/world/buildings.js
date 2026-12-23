@@ -18,6 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
+import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
@@ -134,6 +135,14 @@ export class RoadMask {
       const r = Math.hypot(pad.hw, pad.hd) + 4;
       for (let z = pad.cz - r; z <= pad.cz + r; z += MASK_CELL) {
         for (let x = pad.cx - r; x <= pad.cx + r; x += MASK_CELL) if (padDistance(pad, x, z) < 4) this.set(x, z);
+      }
+    }
+    // No house between a garage or a hideout and the drivers who look for it.
+    for (const pad of ground.lots) {
+      const r = LOT_SIGHT + 10;
+      if (pad.lot.kind !== 'garage' && pad.lot.kind !== 'hideout') continue;
+      for (let z = pad.cz - r; z <= pad.cz + r; z += MASK_CELL) {
+        for (let x = pad.cx - r; x <= pad.cx + r; x += MASK_CELL) if (hidesLot([pad], x, z)) this.set(x, z);
       }
     }
   }

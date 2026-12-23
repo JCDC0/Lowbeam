@@ -4,7 +4,7 @@
  * the light baker and the collision grid all read the same lists.
  */
 
-import { addContents, lotContents } from './lots.js';
+import { addContents, hidesLot, lotContents } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
 import { CITY, LANDMARK_MODELS, SEED, placeHarbors, placeOkuyama } from './layout.js';
@@ -28,7 +28,7 @@ import { SKIRT, ELEVATED } from './roads.js';
  * A light that only exists in the baked light: the per-pixel pools (render/pools.js), or the
  * vertex `bake` attribute before they are installed. `spot` 1 is a street lamp head, which lights
  * a cone under it; the rest light all round.
- * @typedef {{ x: number, y: number, z: number, c: number[], range: number, spot?: number }} BakeLight
+ * @typedef {{ x: number, y: number, z: number, c: number[], range: number, spot?: number, flicker?: boolean }} BakeLight
  */
 /**
  * A street lamp: the pole at (x, y, z), its main head (hx, hy, hz) over the road, and a second
@@ -176,7 +176,7 @@ export function scatterWorld(ground, { models = {} } = {}) {
   /** @type {Box[]} */
   const fenceBoxes = [];
   const fences = placeFences(ground, fenceBoxes, { solidBoxes, buildings });
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker(g, x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker(g, x, z) && !hidesLot(g.lots, x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
   trees.push(...fields.orchard);
   for (const t of fields.orchard) circles.push({ x: t.x, z: t.z, r: 0.2 });
   const bridges = placeBridges(ground, circles, boxes);

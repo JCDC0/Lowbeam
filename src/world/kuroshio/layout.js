@@ -292,7 +292,8 @@ for (const t of TOLLS) {
   }
 }
 
-const lotRects = [...LOTS, ...STATIONS].map((l) => {
+// A lot on a street or on the expressway is laid after the streets are: only those on the main roads keep streets away.
+const lotRects = [...LOTS, ...STATIONS].filter((l) => roadById.has(l.road)).map((l) => {
   const road = /** @type {RoadDef} */ (roadById.get(l.road));
   const path = pathOf(road.points);
   const q = path.sample(path.nearest(l.near[0], l.near[1]).s);

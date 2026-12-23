@@ -9,7 +9,7 @@ import { COAST, LAKES, SEA, STATIONS, TOLLS, WORLD_HALF, ZONES, RALLY } from './
 /**
  * @typedef {{ id: string, name: string, cls: string, surface: string, width: number, oneway: boolean,
  *   closed: boolean, points: number[][], lifted: number[][][] }} MapRoad
- * @typedef {{ kind: 'station' | 'toll' | 'start' | 'police' | 'garage' | 'hideout', id: string, name: string, x: number, z: number, brand?: string }} MapPoi
+ * @typedef {{ kind: 'station' | 'toll' | 'start' | 'police' | 'garage' | 'hideout' | 'hide', id: string, name: string, x: number, z: number, brand?: string }} MapPoi
  */
 
 /**

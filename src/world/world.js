@@ -31,6 +31,7 @@ import { buildTrees, mapReach } from './build-trees.js';
 import { buildGreenery } from './build-greenery.js';
 import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
+import { lotRoofs } from './lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { OkuyamaView } from './build-okuyama.js';
@@ -78,7 +79,7 @@ export class World {
     w.stakeouts = placeStakeouts(w.ground);
     w.grid = new LightGrid(w.scatter.lights);
     installPools(w.scatter.lights, WORLD_HALF + 100);
-    w.rain.setCover(new CoverGrid(coverAt(w.ground, placeRoofs(w.scatter.stations, w.scatter.highway.plazas))));
+    w.rain.setCover(new CoverGrid(coverAt(w.ground, [...placeRoofs(w.scatter.stations, w.scatter.highway.plazas), ...lotRoofs(w.ground.lots, models)])));
     await step('CUTTING THE TERRAIN');
     const terrain = buildTerrain(w.ground, w.grid);
     w.add(terrain);
@@ -113,9 +114,9 @@ export class World {
     const town = buildTown(w.scatter.buildings, w.grid);
     w.add(town);
     w.groundChunks.push(...town.userData.chunks);
-    const lots = buildLots(w.ground.lots, models);
+    const lots = buildLots(w.ground.lots, models, w.scatter.lights);
     w.add(lots);
-    for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z });
+    for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z, far: mesh.userData.far });
     if (w.scatter.harbors) w.add(buildHarbors(w.scatter.harbors, w.grid));
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.scatter.landmarks.length) {
@@ -178,7 +179,7 @@ export class World {
     this.grid = null;
     /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[]} */
     this.treeChunks = [];
-    /** @type {{ mesh: THREE.Object3D, x: number, z: number }[]} */
+    /** @type {{ mesh: THREE.Object3D, x: number, z: number, far?: number }[]} */
     this.groundChunks = [];
     this.buildMs = 0;
     /** @type {LampGlow | null} */
@@ -317,7 +318,7 @@ export class World {
     const reach = mapReach(camera);
     if (this.range) this.range.visible = !reach;
     for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? TREE_DRAW);
-    for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : GROUND_DRAW);
+    for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? GROUND_DRAW);
     if (focus) {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
       psxUniforms.uLocalColor.value.multiplyScalar(this.look.lamp);

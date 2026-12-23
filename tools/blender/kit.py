@@ -8,7 +8,7 @@ exports, so a script reads like the game code does.
 A model is exported as JSON for src/world/models.js:
   { name, size: [w, h, d], materials: [{ name, color, tex, emissive, tile }],
     groups: [{ material, start, count }], position: [...], normal: [...], uv: [...],
-    colliders: [{ x, z, hx, hz, y0, y1 }], lights: [{ x, y, z, c: [r, g, b], range, spot }] }
+    colliders: [{ x, z, hx, hz, y0, y1, yaw?, sight? }], lights: [{ x, y, z, c: [r, g, b], range, spot }] }
 UVs are box-projected in meters divided by the material's tile, so textures line up across faces
 and window bays line up with 3 m floors.
 
@@ -232,10 +232,10 @@ def beam(name, material, a, b, w, h=None, ends=True):
     return shell(name, material, f + ([A, B] if ends else []))
 
 
-def collider(cx, cz, w, d, y0=0.0, y1=10.0):
-    """A box collider for the game (axis aligned in the model's frame)."""
+def collider(cx, cz, w, d, y0=0.0, y1=10.0, yaw=0.0, sight=None):
+    """A box collider for the game, turned by yaw about y; `sight` is the height it hides a car up to when that is not y1."""
     e = bpy.data.objects.new('COL', None)
-    e['lb_collider'] = [float(cx), float(cz), float(w / 2), float(d / 2), float(y0), float(y1)]
+    e['lb_collider'] = [float(cx), float(cz), float(w / 2), float(d / 2), float(y0), float(y1), float(yaw)] + ([] if sight is None else [float(sight)])
     bpy.context.scene.collection.objects.link(e)
     e.location = g2b(cx, (y0 + y1) / 2, cz)
     e.empty_display_type = 'CUBE'
@@ -243,10 +243,10 @@ def collider(cx, cz, w, d, y0=0.0, y1=10.0):
     return e
 
 
-def light(x, y, z, color, rng, spot=0):
-    """A light the game puts into its light pools. color is linear rgb, can exceed 1."""
+def light(x, y, z, color, rng, spot=0, flicker=False):
+    """A light the game puts into its light pools. color is linear rgb, can exceed 1; `flicker` marks a welder's."""
     e = bpy.data.objects.new('LIGHT', None)
-    e['lb_light'] = [float(x), float(y), float(z), float(color[0]), float(color[1]), float(color[2]), float(rng), float(spot)]
+    e['lb_light'] = [float(x), float(y), float(z), float(color[0]), float(color[1]), float(color[2]), float(rng), float(spot), float(flicker)]
     bpy.context.scene.collection.objects.link(e)
     e.location = g2b(x, y, z)
     e.empty_display_type = 'SPHERE'
@@ -332,11 +332,16 @@ def export(name, path, only=None):
         if only and not only(ob.name):
             continue
         if 'lb_collider' in ob:
-            cx, cz, hx, hz, y0, y1 = ob['lb_collider']
-            out['colliders'].append({'x': cx, 'z': cz, 'hx': hx, 'hz': hz, 'y0': y0, 'y1': y1})
+            cx, cz, hx, hz, y0, y1, yaw, *sight = ob['lb_collider']
+            col = {'x': cx, 'z': cz, 'hx': hx, 'hz': hz, 'y0': y0, 'y1': y1}
+            if yaw:
+                col['yaw'] = yaw
+            if sight:
+                col['sight'] = sight[0]
+            out['colliders'].append(col)
         if 'lb_light' in ob:
-            x, y, z, r, g, b, rng, spot = ob['lb_light']
-            out['lights'].append({'x': x, 'y': y, 'z': z, 'c': [r, g, b], 'range': rng, 'spot': int(spot)})
+            x, y, z, r, g, b, rng, spot, flicker = ob['lb_light']
+            out['lights'].append({'x': x, 'y': y, 'z': z, 'c': [r, g, b], 'range': rng, 'spot': int(spot), **({'flicker': True} if flicker else {})})
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
