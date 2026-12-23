@@ -6,7 +6,7 @@
  * lit glass, signs).
  */
 
-import { FONT } from '../render/fonts.js';
+import { FONT, heavyText } from '../render/fonts.js';
 import * as THREE from 'three';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { asphaltTexture, canvasTexture, concreteTexture, makeCanvas, metalTexture, shutterTexture, windowTextures } from '../render/textures.js';
@@ -52,10 +52,17 @@ function signTexture(text, kind) {
   g.lineWidth = 4;
   g.strokeRect(4, 4, 248, 56);
   g.fillStyle = ink;
-  g.font = `${text.length > 14 ? 26 : 32}px ${FONT.impact}`;
+  const hasJp = /[\u3000-\u9fff]/.test(text);
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, 128, 34, 236);
+  if (hasJp) {
+    g.font = `bold ${text.length > 14 ? 26 : 32}px ${FONT.jp}`;
+    g.fillText(text, 128, 34, 236);
+  } else {
+    const size = text.length > 14 ? 17 : 21;
+    g.font = `${size}px ${FONT.display}`;
+    heavyText(g, text, 128, 34, size, 236);
+  }
   return canvasTexture(c);
 }
 

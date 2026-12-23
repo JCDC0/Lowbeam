@@ -10,7 +10,7 @@ import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
-import { FONT } from '../render/fonts.js';
+import { FONT, heavyText } from '../render/fonts.js';
 import { GANTRY } from './gantries.js';
 import { EXPRESSWAY_SIGNS } from './layout.js';
 
@@ -115,22 +115,27 @@ function drawExitSign(g, [x, y], gt) {
   g.fillStyle = WHITE;
   g.fillRect(left, y + 28, e.jct ? 100 : 104, 52);
   g.fillStyle = GREEN;
-  g.font = e.jct ? `bold 34px ${FONT.display}` : `bold 40px ${FONT.jp}`;
-  g.fillText(e.jct ? 'JCT' : '出口', left + 11, y + 55);
+  if (e.jct) {
+    g.font = `23px ${FONT.display}`;
+    heavyText(g, 'JCT', left + 11, y + 55, 23, 82);
+  } else {
+    g.font = `bold 40px ${FONT.jp}`;
+    g.fillText('出口', left + 11, y + 55);
+  }
   g.fillStyle = WHITE;
   if (!e.jct) {
-    g.font = `22px ${FONT.display}`;
-    g.fillText('EXIT', left + 118, y + 55);
+    g.font = `15px ${FONT.display}`;
+    g.fillText('EXIT', left + 118, y + 55, 96);
   }
   if (e.distance != null) {
     g.textAlign = 'right';
-    g.font = `bold 52px ${FONT.race}`;
-    g.fillText(`${e.distance}m`, right, y + 58);
+    g.font = `33px ${FONT.display}`;
+    heavyText(g, `${e.distance}m`, right, y + 58, 33, 180);
     g.textAlign = 'left';
   }
   const place = e.sub || e;
   fitText(g, place.jp, `bold 64px ${FONT.jp}`, left, y + 124, right - left);
-  fitText(g, place.en, `22px ${FONT.display}`, left + 2, y + 170, right - left);
+  fitText(g, place.en, `15px ${FONT.display}`, left + 2, y + 170, right - left);
   if (e.sub) {
     g.font = `bold 26px ${FONT.jp}`;
     const w = g.measureText(e.jp).width;
@@ -138,7 +143,7 @@ function drawExitSign(g, [x, y], gt) {
     g.lineWidth = 3;
     g.strokeRect(left, y + 195, w + 20, 38);
     g.fillText(e.jp, left + 10, y + 215);
-    fitText(g, e.en, `18px ${FONT.display}`, left + w + 34, y + 215, right - (left + w + 34));
+    fitText(g, e.en, `13px ${FONT.display}`, left + w + 34, y + 215, right - (left + w + 34));
   }
   if (gt.near) {
     const ax = x + 78;
@@ -174,13 +179,13 @@ function drawLoopSign(g, [x, y], loop) {
   g.fillStyle = GREEN;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.font = `bold 96px ${FONT.race}`;
-  g.fillText('1', cx, cy + 8);
+  g.font = `64px ${FONT.display}`;
+  heavyText(g, '1', cx, cy + 8, 64, 100);
   g.fillStyle = WHITE;
   g.textAlign = 'left';
   fitText(g, EXPRESSWAY_SIGNS.line, `bold 30px ${FONT.jp}`, x + 210, y + 62, SIGN_W - 240);
   fitText(g, loop.jp, `bold 62px ${FONT.jp}`, x + 210, y + 128, SIGN_W - 240);
-  fitText(g, loop.en, `22px ${FONT.display}`, x + 212, y + 186, SIGN_W - 240);
+  fitText(g, loop.en, `15px ${FONT.display}`, x + 212, y + 186, SIGN_W - 240);
 }
 
 /**

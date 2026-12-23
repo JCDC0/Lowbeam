@@ -36,6 +36,7 @@ import { armedTagAlpha } from './weapons/look.js';
 import { fxOn, speedFx } from './ui/screen-fx.js';
 import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
+import { HudMotion } from './ui/hud-motion.js';
 import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
@@ -181,6 +182,8 @@ export class Drive {
     this.hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** @type {Cluster | null} */
     this.cluster = null;
+    this.hudMotion = new HudMotion();
+    this.hudAcc = { lat: 0, long: 0, vx: 0, vz: 0, ready: false, hit: 0 };
     /** @type {ReturnType<typeof createGauges> | null} */
     this.gauges = null;
     this.time = 0;
@@ -1837,6 +1840,35 @@ export class Drive {
     const cockpit = this.rig.view === 'cockpit';
     this.cluster.show(true);
     this.cluster.draw(this.gauges, dt);
+    if (this.hudAcc.ready && dt > 0) {
+      const dvx = s.vx - this.hudAcc.vx;
+      const dvz = s.vz - this.hudAcc.vz;
+      if (Math.hypot(dvx, dvz) < 25) {
+        const ax = dvx / dt;
+        const az = dvz / dt;
+        const latRaw = (-Math.cos(s.yaw) * ax + Math.sin(s.yaw) * az) / 9.81;
+        const longRaw = (Math.sin(s.yaw) * ax + Math.cos(s.yaw) * az) / 9.81;
+        const kAcc = 1 - Math.exp(-dt / 0.06);
+        this.hudAcc.lat += (latRaw - this.hudAcc.lat) * kAcc;
+        this.hudAcc.long += (longRaw - this.hudAcc.long) * kAcc;
+      } else {
+        this.hudAcc.lat = 0;
+        this.hudAcc.long = 0;
+      }
+    } else {
+      this.hudAcc.ready = true;
+    }
+    this.hudAcc.vx = s.vx;
+    this.hudAcc.vz = s.vz;
+    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb';
+    const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
+    if (fxOn('sway')) {
+      this.hudMotion.step(dt, { lat: this.hudAcc.lat, long: this.hudAcc.long, hit: this.hudAcc.hit, rough, speed: s.speed });
+      this.hud.motion?.(this.hudMotion);
+    } else {
+      this.hud.motion?.(null);
+    }
+    this.hudAcc.hit = 0;
 
     this.areaTimer -= dt;
     if (this.areaTimer <= 0) {
@@ -1878,6 +1910,7 @@ export class Drive {
   bump(hit) {
     this.rig.bump(hit);
     this.input.rumble(severity(hit));
+    this.hudAcc.hit = Math.max(this.hudAcc.hit, hit);
   }
 
   /** The fisheye bulge of the last hit. The rebound the other way would show past the picture's edge. */

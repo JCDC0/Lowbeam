@@ -17,7 +17,7 @@ import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas, shopTexture } from '../render/textures.js';
-import { FONT } from '../render/fonts.js';
+import { FONT, heavyText } from '../render/fonts.js';
 import { CarModel } from '../vehicles/models.js';
 import { CARS } from '../vehicles/specs.js';
 import { padPoint } from './scatter.js';
@@ -96,8 +96,8 @@ function brandTextures(brand) {
     g.fillRect(x + 4, y + 4, w - 8, 120);
     g.fillStyle = '#ffffff';
     emblem(g, brand, x + w / 2, y + 52, 70);
-    g.font = `20px ${FONT.impact}`;
-    g.fillText(B.name, x + w / 2, y + 108);
+    g.font = `13px ${FONT.display}`;
+    heavyText(g, B.name, x + w / 2, y + 108, 13, w - 12);
     g.fillStyle = '#f4f4f0';
     g.fillRect(x + 4, y + 130, w - 8, 44);
     g.fillStyle = '#c81e1e';
@@ -112,8 +112,8 @@ function brandTextures(brand) {
       g.font = `bold 17px ${JP}`;
       g.fillText(label, x + w / 2, ry + 15);
       g.fillStyle = color;
-      g.font = `bold 34px ${FONT.seg7}`;
-      g.fillText(String(PRICES[i]), x + w / 2, ry + 52);
+      g.font = `22px ${FONT.display}`;
+      heavyText(g, String(PRICES[i]), x + w / 2, ry + 52, 22, w - 16);
     });
     g.fillStyle = B.css;
     g.fillRect(x + 4, y + h - 14, w - 8, 10);
@@ -123,11 +123,11 @@ function brandTextures(brand) {
     g.fillStyle = '#0e1012';
     g.fillRect(x, y, w, h);
     g.fillStyle = '#3aff7a';
-    g.font = `bold 20px ${FONT.seg7}`;
-    g.fillText(String(PRICES[0]), x + w / 2, y + 22);
+    g.font = `13px ${FONT.display}`;
+    heavyText(g, String(PRICES[0]), x + w / 2, y + 22, 13, w - 8);
     g.fillStyle = '#ff9a3a';
-    g.font = `13px ${FONT.seg7}`;
-    g.fillText('0.00 L', x + w / 2, y + 48);
+    g.font = `9px ${FONT.display}`;
+    g.fillText('0.00 L', x + w / 2, y + 48, w - 8);
   }
   /** @type {[string, string, string[]][]} */
   const machines = [['vendRed', '#c41a1a', ['#f2f2f2', '#e8c020', '#2a8a3a']], ['vendBlue', '#1a4ab0', ['#f2f2f2', '#d84a2a', '#e8e8a0']]];
@@ -156,8 +156,8 @@ function brandTextures(brand) {
     g.fillStyle = '#ffffff';
     g.font = `bold 30px ${JP}`;
     g.fillText(text, x + 44, y + h / 2 + 1);
-    g.font = `bold 18px ${FONT.mono}`;
-    g.fillText(sub, x + 100, y + h / 2 + 1);
+    g.font = `12px ${FONT.display}`;
+    heavyText(g, sub, x + 100, y + h / 2 + 1, 12, 42);
   }
   {
     const [x, y, w, h] = TILE.hazard;
@@ -210,16 +210,16 @@ function brandTextures(brand) {
     g.fill();
     g.fillStyle = '#ffffff';
     g.textAlign = 'left';
-    g.font = `15px ${FONT.impact}`;
-    g.fillText(B.name, x + 8, y + 16);
+    g.font = `10px ${FONT.display}`;
+    heavyText(g, B.name, x + 8, y + 16, 10, 88);
     g.fillStyle = panel;
     g.fillRect(x + 126, y + 20, w - 130, h - 24);
     g.fillStyle = '#141414';
     g.fillRect(x + 104, y + 20, 22, h - 24);
     g.fillStyle = '#ffffff';
     g.textAlign = 'center';
-    g.font = `20px ${FONT.impact}`;
-    g.fillText(String(k + 1), x + 115, y + 34);
+    g.font = `14px ${FONT.display}`;
+    heavyText(g, String(k + 1), x + 115, y + 34, 14, 18);
     g.fillStyle = ink;
     g.font = `bold 20px ${JP}`;
     g.fillText(fuel, x + 126 + (w - 130) / 2, y + 34);
@@ -235,8 +235,8 @@ function brandTextures(brand) {
     g.fillRect(x + 284, y + 4, w - 288, h - 8);
     g.fillStyle = '#ffffff';
     g.textAlign = 'center';
-    g.font = `18px ${FONT.impact}`;
-    g.fillText('PRO PIT', x + 284 + (w - 288) / 2, y + h / 2 + 1);
+    g.font = `12px ${FONT.display}`;
+    heavyText(g, 'PRO PIT', x + 284 + (w - 288) / 2, y + h / 2 + 1, 12, w - 294);
   }
   {
     const [x, y, w, h] = TILE.banner;
@@ -280,13 +280,13 @@ function brandTextures(brand) {
   fg.fillStyle = B.css;
   emblem(fg, brand, 34, 23, 36);
   fg.textBaseline = 'middle';
-  fg.font = `22px ${FONT.impact}`;
+  fg.font = `15px ${FONT.display}`;
   fg.textAlign = 'left';
-  fg.fillText(B.name, 62, 24);
-  const after = 62 + fg.measureText(B.name).width + 14;
+  heavyText(fg, B.name, 62, 24, 15, 100);
+  const after = 62 + Math.min(100, fg.measureText(B.name).width) + 14;
   fg.font = `bold 18px ${JP}`;
   fg.fillStyle = '#2a2c30';
-  fg.fillText(B.jp, after, 24);
+  fg.fillText(B.jp, after, 24, 248 - after);
   const fascia = canvasTexture(f, { repeat: true });
   const out = { atlas, fascia };
   textures.set(brand, out);

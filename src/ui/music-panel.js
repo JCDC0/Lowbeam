@@ -2,8 +2,7 @@
  * The music player in Settings: what is playing and its transport, the folders (on or off, the moods each
  * plays for, one locked to play alone, their songs), and the player's own songs and folders. All of it
  * is clicks and touch; the Settings screen's MUSIC PLAYER row gives the keys (previous, next, pause).
- * Fonts: Michroma labels, M PLUS 1p for titles and folder names (they carry kana and kanji), Share Tech
- * Mono readouts and DSEG7 for the clock.
+ * Fonts: Michroma labels and readouts, M PLUS 1p for titles and folder names (they carry kana and kanji).
  */
 import { audio } from '../audio/audio.js';
 import { FOLDERS, MOODS, OPTIONS, SOUNDTRACK } from '../audio/soundtrack.js';

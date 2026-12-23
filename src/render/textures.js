@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
-import { FONT } from './fonts.js';
+import { FONT, heavyText } from './fonts.js';
 
 /** @type {Map<string, THREE.Texture>} */
 const cache = new Map();
@@ -145,10 +145,11 @@ export function plateTexture(text, wide = false, bg = '#e8e6d8', ink = '#1d3a24'
     g.lineWidth = 2;
     g.strokeRect(1, 1, w - 2, h - 2);
     g.fillStyle = ink;
-    g.font = `bold ${wide ? 14 : 15}px ${FONT.mono}`;
+    const size = 10;
+    g.font = `${size}px ${FONT.display}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(text, w / 2, h / 2 + 1);
+    heavyText(g, text, w / 2, h / 2 + 1, size, w - 6);
     return canvasTexture(c);
   });
 }
@@ -1326,17 +1327,17 @@ export function brandTexture(brand) {
       g.closePath();
       g.fill();
     }
-    g.font = `bold 22px ${FONT.display}`;
+    g.font = `15px ${FONT.display}`;
     g.textAlign = 'center';
     g.fillStyle = '#ffffff';
-    g.fillText(kitsune ? 'KITSUNE' : 'HOSHI', 64, 136);
+    heavyText(g, kitsune ? 'KITSUNE' : 'HOSHI', 64, 136, 15, 116);
     g.fillStyle = '#101010';
     g.fillRect(12, 156, 104, 84);
-    g.font = `bold 28px ${FONT.seg7}`;
+    g.font = `19px ${FONT.display}`;
     g.fillStyle = '#ff5a2a';
-    g.fillText('168', 64, 190);
+    heavyText(g, '168', 64, 190, 19, 96);
     g.fillStyle = '#7dff6a';
-    g.fillText('179', 64, 228);
+    heavyText(g, '179', 64, 228, 19, 96);
     return canvasTexture(c, { smooth: true });
   });
 }
@@ -1457,11 +1458,11 @@ export function shopSignAtlas() {
     g.fillStyle = '#ffffff';
     g.fillRect(pad + 8, ty + 6, 52, 52);
     g.fillStyle = '#1d4fa6';
-    g.font = `48px ${FONT.impact}`;
-    g.fillText('P', pad + 34, ty + 34);
+    g.font = `32px ${FONT.display}`;
+    heavyText(g, 'P', pad + 34, ty + 34, 32, 48);
     g.fillStyle = '#ffd23a';
-    g.font = `bold 32px ${FONT.mono}`;
-    g.fillText('24H  ¥300', pad + 160, ty + 34);
+    g.font = `20px ${FONT.display}`;
+    heavyText(g, '24H  ¥300', pad + 160, ty + 34, 20, 176);
     return canvasTexture(c, { smooth: true });
   });
 }
