@@ -301,12 +301,12 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="weather">
             <span class="ac-rlabel">WEATHER</span>
             <span class="ac-pill click" data-act="toggle-weather" id="set-weather-val">CLEAR</span>
-            <span class="hints-inline">CLEAR / DRIZZLE / RAIN / STORM</span>
+            <span class="hints-inline">RAIN / STORM / DRIZZLE</span>
           </div>
           <div class="ac-row click" data-row="time">
             <span class="ac-rlabel">TIME OF DAY</span>
             <span class="ac-pill click" data-act="toggle-time" id="set-time-val">NIGHT</span>
-            <span class="hints-inline">NIGHT / DUSK / DAWN / DAY / CYCLE</span>
+            <span class="hints-inline">SUNSET TO NIGHT / SUNSET / NIGHT</span>
           </div>
           <div class="ac-row click" data-row="fx">
             <span class="ac-rlabel">SCREEN FX</span>

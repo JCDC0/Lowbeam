@@ -1,7 +1,8 @@
 # Handover: the overhaul, night of 2026-12-23
 
 Written by Claude (orchestrator) for Jc and for the next session. The plan is in `tasks/ROADMAP.md`, the designs are
-`tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`, pushed to GitHub.
+`tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has it up to
+0.14.4, the rest is local.
 
 ## Play it
 
@@ -13,7 +14,7 @@ From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
 | The old island, Kurogane | `http://localhost:8052/tools/kurogane.html` |
 | The weapon effects alone | `http://localhost:8052/tools/weapons.html` |
 
-Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
+Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camera.
 
 ## What is in
 
@@ -27,6 +28,7 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 | The bounty is at risk until banked at a hideout, up to x3 (0.14.1) | escape, banking and bust seen |
 | The ocean (0.13.9) | seen by day, night and storm |
 | Building fronts, sidewalks, street trees, roadside grass (0.13.12) | seen by day, dusk and night |
+| One speedometer, hits that bulge and shake, cars that bounce and roll, the weapon bar, armed racers, leafy trees, deeper buildings, sunset to night in the rain (0.17.0) | seen; racers' weapons mostly by tests |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
 | Kuroshio Coast (0.13.8, 0.14.2, 0.14.3): city, hamlets, rice and tea fields, lighthouse, bridge towers, torii, cranes, boats | seen; all four city ramps and a heat 4 to 5 chase on `c1-f` and `tani` driven by autopilot; no solid shape in any lane. The game's map since 0.15.0 (Jc, 2026-12-23) |
 
@@ -42,7 +44,8 @@ Keys: Z and X fire, N is nitrous, the pause menu picks the two weapons.
 - Nobody has played it by hand: chases were driven by an autopilot. Weapon strength, charge speed and the difficulty at
   heats 4 and 5 need a real driver.
 - The sounds of the weapons have not been listened to.
-- A gamepad (weapons on D-pad up and down).
+- A gamepad (weapons on D-pad up, down and right; it rumbles on a hit).
+- How the new suspension, jumps and wet roads feel in the hands: rain is the default and takes a quarter of the grip.
 
 ## Next
 

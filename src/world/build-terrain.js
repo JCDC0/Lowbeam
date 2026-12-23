@@ -34,6 +34,8 @@ export function buildTerrain(ground, grid) {
   const cells = n - 1;
   const cs = hf.cell;
   const mat = psxLambert({ vertexColors: true, map: terrainTexture(), baked: true });
+  // The game plays from sunset on: open ground has to show without a lamp.
+  mat.color.setScalar(1.9);
   const group = new THREE.Group();
   group.name = 'terrain';
   /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */

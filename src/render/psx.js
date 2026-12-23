@@ -214,7 +214,7 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number }} opts
+ * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
@@ -222,9 +222,10 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color. `gloss`
  *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1; a glossy panel is
  *   not snapped to the pixel grid either, so its highlights run smoothly. With `paint` (the traffic) the
- *   `aGloss` attribute scales it part by part.
+ *   `aGloss` attribute scales it part by part. `leaf` lights both sides of a card by the normal it was given, since a
+ *   crown's normals point out of the crown and not off the card.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0 } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnap = psxUniforms.uSnap;
     shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
@@ -281,6 +282,7 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
         fs = 'varying float vGloss;\n' + fs;
       }
     }
+    if (leaf) fs = fs.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     if (lit) {
       shader.uniforms.uLamp = psxUniforms.uLamp;
       if (!baked) fs = 'uniform float uLamp;\n' + fs;
@@ -295,17 +297,17 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
   return mat;
 }
 
 /**
  * Lambert material with the PSX patch.
- * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean }} params
+ * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean }} params
  */
 export function psxLambert(params = {}) {
-  const { baked, local, lamp, paint, wet, ...rest } = params;
-  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet });
+  const { baked, local, lamp, paint, wet, leaf, ...rest } = params;
+  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf });
 }
 
 /**

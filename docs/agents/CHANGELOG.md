@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.17.0 (2026-12-23)
+
+Jc's list after 0.16.0: the original speedometer everywhere, hits you see and feel, cars that are not glued to the road, a numbered weapon
+bar with weapons for the racers too, better trees and buildings, and the game kept to sunset, night and rain. Designed by Claude; agy built P6-1 to P6-3.
+
+- `src/ui/cluster.js`: the `classic` cluster is the only speedometer, in the cockpit too. The five other styles, the SPEEDOMETER setting, the
+  cockpit's own instruments and `cluster-styles.js`, `dash.js`, `instruments.js`, `screens.js` are gone (P6-1).
+- `src/vehicles/ride.js` (new): the body on springs. `physics.js`: wheels light over a crest and pressed in a dip, a body that turns in the
+  air, landings that bounce, and `jolt`, which rocks the car in a hit and lifts it off the road in a hard one.
+- `src/traffic/tumble.js`, `motion.js` (new): a hard hit throws a car up, a wreck rolls onto its side or its roof; the traffic lies on the slope it
+  drives on (it had been drawn level), leans, dives and leaves a crest it takes too fast. For the eye only: what the sim decides is unchanged.
+- `src/render/impact.js` (new): a fisheye bulge and a shake by how much speed a hit takes; the pad rumbles. HIT LENS under SCREEN FX.
+- `src/weapons/`: EMP, shockwave and mine on 1, 2 and 3 in a bar at the bottom; the choice of pairs is gone. Street racers carry one weapon each,
+  use it on a player who duels or rams them, and fight the police; armed cars near the player wear a tag (P6-2). A shockwave throws cars up.
+- The pursuit board is two lines, over the weapon bar.
+- `src/render/foliage.js` (new), `build-trees.js`, `build-greenery.js`: crowns of leaf cards on real branches, crosses past 100 m. `props.js`: piers,
+  ledges, balconies, stairs, eaves and recessed ground floors (P6-3). The still trees are placed once (`freeze`): walking them every
+  frame had cost 8 ms.
+- Settings offers sunset to night (the default, a quarter of an hour, then it stays night), sunset or night, and rain, storm or drizzle. The clear sky,
+  the dawn and the day are still in the code (`__lowbeam.time`, `.weather`). Wet roads mirror the sky; clouds and smoke have no steps.
+- Measured downtown at 900 lines on an RTX 4060: 3.1 ms a frame, 640,000 triangles, 280 draw calls; 0.16.0 under the same conditions 3.4 ms.
+
 ## 0.16.0 (2026-12-23)
 
 The look of Most Wanted (2005): Jc's word on the sample car was to do all of them, and to aim the whole design there.

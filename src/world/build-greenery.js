@@ -16,6 +16,7 @@ import {
   TREE_VARIANTS,
   buildChunkLOD,
   createChunkLOD,
+  freeze,
   streetTreeParts,
   treeMaterials,
   treeVariant,
@@ -102,7 +103,7 @@ function propGeometries() {
 
 /**
  * @param {import('./greenery.js').Plant[]} plants
- * @returns {{ group: THREE.Group, chunks: { mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[] }}
+ * @returns {{ group: THREE.Group, chunks: { mesh: THREE.Object3D, x: number, z: number, far?: number }[] }}
  */
 export function buildGreenery(plants) {
   const geos = propGeometries();
@@ -122,7 +123,7 @@ export function buildGreenery(plants) {
   }
   const group = new THREE.Group();
   group.name = 'greenery';
-  /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[]} */
+  /** @type {{ mesh: THREE.Object3D, x: number, z: number, far?: number }[]} */
   const chunks = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -152,9 +153,9 @@ export function buildGreenery(plants) {
         sz: p.s,
         variant: treeVariant(p),
       }));
-      const { lod, rep } = buildChunkLOD(`greenery-${kind}`, x, z, farIndex, variants, instances);
+      const { lod } = buildChunkLOD(`greenery-${kind}`, x, z, farIndex, variants, instances);
       group.add(lod);
-      chunks.push({ mesh: rep, x, z });
+      chunks.push({ mesh: lod, x, z });
       continue;
     }
 
@@ -179,7 +180,7 @@ export function buildGreenery(plants) {
       const lod = createChunkLOD(x, z, near, farBox);
       lod.name = 'greenery-hedge';
       group.add(lod);
-      chunks.push({ mesh: farBox, x, z });
+      chunks.push({ mesh: lod, x, z });
       continue;
     }
 
@@ -217,5 +218,6 @@ export function buildGreenery(plants) {
     group.add(mesh);
     chunks.push({ mesh, x, z, far: small ? SMALL_DRAW + SMALL_CHUNK * 0.7 : undefined });
   }
+  freeze(group);
   return { group, chunks };
 }

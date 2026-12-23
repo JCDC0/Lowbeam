@@ -181,11 +181,15 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, limp mode, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`) |
-| `src/vehicles/cockpit.js`, `dash.js`, `instruments.js`, `screens.js` | The cockpit interior and each car's instruments; the canvas painters shared with the HUD |
+| `src/vehicles/cockpit.js` | The cockpit interior: dash, closed binnacle, pillars, seats, steering wheel, and where its camera sits |
+| `src/vehicles/ride.js` | The body on its springs (heave, pitch, roll), for the player and the traffic |
 | `src/vehicles/exhaust.js`, `exhaust-fx.js` | Flames, sparks, smoke |
 | `src/traffic/net.js` | Every road as directed lanes, links, traffic lights; `lanesAt`, `locate` and `route` (Dijkstra over the lanes, U-turns included) |
 | `src/traffic/sim.js` | `TrafficSim`: IDM following, lane changes with blinkers, spawn and despawn, wrecks, street racers; police units that route to the player, chase free on a clear line, search, park in roadblocks |
 | `src/traffic/kinds.js`, `bodies.js`, `render.js` | Vehicle kinds, their geometry, instanced drawing with lamp flares |
+| `src/traffic/motion.js`, `tumble.js` | How a traffic car's body moves for the eye (slope, lean, dive, flying over a crest) and what a hard hit does to it (hop, roll over) |
+| `src/render/impact.js` | The fisheye bulge and the camera shake of a hit |
+| `src/render/foliage.js` | The leaf clumps and the far trees' silhouettes, painted on canvas |
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
@@ -198,11 +202,11 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/audio/*` | Engine synthesis (worklet), effects, ambience, pass-by, the engines of the cars around (`traffic-voices.js`), sirens and the rotor (`siren.js`), the recorded soundtrack and its moods |
 | `src/audio/catalog.js`, `library.js`, `library-rules.js` | The music the game can play: `assets/music/tracks.json` and the player's own folders and songs (IndexedDB, `library.js`) put together with the saved music settings (`catalog.js`: `loadCatalog`, `setOption`, `setLock`, `setFolderEnabled`, `toggleFolderMood`, `setTrackVocal`, `addFiles`, `removeUserFolder`, `onCatalogChange`); the pure rules (audio file names, titles, ids, grouping a pick into folders, saving and applying the settings) are `library-rules.js` |
 | `src/ui/music-panel.js` | The music player in Settings: now playing and the transport, shuffle, vocals, the folders (on, roles, lock, songs, delete) and adding songs or a folder |
-| `src/ui/hud.js`, `cluster.js`, `cluster-styles.js` | The drive HUD and the speedometer styles |
+| `src/ui/hud.js`, `cluster.js` | The drive HUD and the one speedometer |
 | `src/ui/menus.js`, `garage.js` | Title, main menu, settings, controls, pause, loading, toasts; the garage |
 | `src/ui/minimap.js`, `radar.js`, `map.js`, `route.js`, `route-hud.js` | Minimap, Tab map, GPS route; `radar.js` is the minimap's frame (`radarFrame`: world point and heading to the canvas, ahead is up) and what sight to draw for a police marker (`sightOf`) |
-| `src/weapons/arsenal.js`, `look.js`, `bridge.js`, `effects.js` | Gadget weapons (EMP, shockwave, stun mine) and police heat 3 to 5 countermeasures: pure rules (`Arsenal`), visual curves/timings (`look.js`), pure state-to-scene/effect bridge (`bridge.js`, `WEAPON_PAIRS`, `applyPlayerMotion`), and pooled PS1 effects (`WeaponEffects`, at most 5 draw calls) |
-| `src/ui/pursuit.js`, `weapons-hud.js`, `stats.js`, `screen-fx.js` | Pursuit HUD, weapons HUD (`WeaponsHud`: two slanted tiles, shared charge bars, earn reason word, lock reticle, threat brackets and stall overlay), F3 stats, the screen effects and their toggles |
+| `src/weapons/arsenal.js`, `look.js`, `bridge.js`, `effects.js` | Gadget weapons (EMP, shockwave, stun mine) and police heat 3 to 5 countermeasures: pure rules (`Arsenal`), visual curves/timings (`look.js`), pure state-to-scene/effect bridge (`bridge.js`, `applyPlayerMotion`), and pooled PS1 effects (`WeaponEffects`, at most 5 draw calls) |
+| `src/ui/pursuit.js`, `weapons-hud.js`, `stats.js`, `screen-fx.js` | Pursuit HUD, weapons HUD (`WeaponsHud`: the numbered bar of three, shared charge bars, tags over armed cars, earn reason word, lock reticle, threat brackets and stall overlay), F3 stats, the screen effects and their toggles |
 | `tools/blender/` | Model scripts: `kit.py` (helpers and exporter), `police_hq.py`, `police_station.py`, `police_barrier.py`, `garage.py`, `hideout.py`, `heli.py` |
 | `assets/models/` | Exported models (JSON); `SOURCES.md` lists the outside ones (origin, author, license) |
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
@@ -211,9 +215,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.16.0)
+## Current state (0.17.0)
 
-690 tests pass; the type check is clean. By area:
+702 tests pass; the type check is clean. By area:
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have
@@ -280,8 +284,7 @@ hard slide trails pale smoke (`render/skids.js`, `skid-rules.js`, driven from `t
 peak torque at half throttle or more, 0.6 to 4 s off 0-160 km/h; it heats the engine about 10 C a
 bottle and wears it a little (4 % a bottle on a clean run). Its torque is not cut by the rev limiter,
 so held through a gear it drives the revs 600 to 1,400 rpm past the redline, over-revving and
-wearing the engine three to five times faster. A blue flame, a hiss, a bar beside every HUD
-speedometer and a strip on the cockpit binnacle; refilled at a pump (¥6,000 a bottle) once the tank
+wearing the engine three to five times faster. A blue flame, a hiss, a bar beside the speedometer; refilled at a pump (¥6,000 a bottle) once the tank
 is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
 car so the road shows from 5 m. The tail lamps run lit from dusk to dawn and in any rain (`tailLampsOn`),
 with a red glow on each (the traffic's flares), off on a clear day and bright on the brake at any hour.
@@ -311,18 +314,15 @@ and is half again as strong on nitrous. The PS1 pass (vertex snapping, dither, 1
 default. Surfaces (`tasks/P5-2-surfaces.md`) are filtered smooth and worn: patched asphalt with tar seams and wheel paths, worn paint,
 stained concrete, soot under the sills, an autumn ground.
 
-**Instruments.** Each car has its own cockpit instruments (`DASHES`): Hayate classic black dials with
-an aftermarket racing tach and boost gauge (`tuner` face), Rampart cream dials, Vespera yellow dials,
-Tsurugi a modern LCD, Hikari a 1984 fluorescent display. In the cockpit they are small and set back
-as in a real car (`BINNACLE` in `cockpit.js`): the binnacle stands on the dash top under the
-windshield at 58 % size, its dials at the back of a short hooded tunnel, the steering wheel framing it
-from below; they read as moving needles and bars, not numbers. The HUD speedometer in the outside views is
-the car's own style drawn with the same painters (`cluster-styles.js`): `tuner`, `twin`, `sport`,
-`digital`, `vfd`, and the original `classic`; Settings can lock one style for every car. Every style
-stands upright on a 300 by 400 canvas: the main dial at the bottom right, the small gauges climbing an
-arc up its left side and over its top (`arcSpot`), the twin's speedometer above its tach, and the
-digital styles a tall display whose rev bar curves up the side. Warnings are symbols in fixed places
-inside the main dial (`dialLamps`).
+**Instruments.** One speedometer for every car and every view, the cockpit included: the original (`ui/cluster.js`), upright on a 300 by 400
+canvas, the tach at the bottom right, the small gauges climbing an arc up its left side and over its top (`arcSpot`), the warnings as symbols
+in fixed places inside the dial (`dialLamps`). The cockpit has no instruments of its own; its binnacle is a closed dark hood.
+
+**Motion and hits (0.17.0).** The body of every car rides on springs (`ride.js`): it dives, squats, leans and shivers on rough ground. The player's
+wheels go light over a crest and grip less (`state.press`), the car turns in the air and a hard landing bounces. A hit rocks the car
+(`jolt`) and over 7 m/s of lost speed lifts it. In the traffic `motion.js` does the same for the eye only, from what the sim says, and `Agent.hop`
+(`tumble.js`) is a car in the air: from a hit over 6 m/s it hops, a wreck hit over 12 m/s goes over and lies as it lands; heavy
+vehicles rock and stay up. Hits bulge the picture and shake the camera by the speed they take from the player (`impact.js`, `Drive.bump`), and rumble the pad.
 
 **Traffic.** About 38 civilians of twenty-two kinds (the ambulance, fire engine, garbage truck and limousine since 0.10.39, all rare; the executive sedan, kei van, four-wheel drive and coupe since 0.10.43) around the player with IDM following, lights,
 turns following cubic curves inside junction patches (0.9.34), exits, blinkers and lane holds; wrecks; a blob shadow on the road under each car within 160 m (one
@@ -360,6 +360,10 @@ Route 1 cruise at 200 to 260 km/h, look ahead up to 280 m (or 4 s of travel), ap
 up to 9 m/s² down to a leader's speed when unable to overtake, weave cleanly using safe lookaheads,
 and maintain 140 m clearance on spawn (0.9.23). The Hikari is among the racers (rv-hikari, 0.9.39). The six nearest racers within 260 m leave light trails from their tail lamps as the player's car does (0.10.40). Their bodies are under Car bodies above.
 
+**Trees and depth (0.17.0, `tasks/P6-3-trees-and-buildings.md`).** A tree is a trunk with limbs and a crown of leaf cards (`foliageAtlas`, alpha test, normals out of the
+crown, darker inside), three shapes a species; past about 100 m a cross of two cards. The still trees are placed once (`freeze`). Buildings carry piers,
+ledges, balconies, stairs, eaves and a set-back ground floor on the road side, at most 0.6 m out below 4.5 m.
+
 **Street level (0.13.12).** Four facade textures (`windowTextures(kind)`): `wall` blocks, `wallBand`
 ribbon windows for towers and half the downtown offices, `wallTile` shophouses, walk-ups and half the
 midtown offices, `wallFlat` apartments. Town blocks, towers and apartments have a 4.2 m ground floor on
@@ -371,9 +375,9 @@ midtown arterials with planters between downtown, hedges before every other resi
 one shop door in three, and grass, pampas and bamboo beside country roads; only trunks and planters
 are solid; tufts and pots go past 90 m.
 
-**Time of day.** Night (the default), dusk, dawn, day or a cycle (`render/daylight.js`; Settings,
-saved as `time`; `__lowbeam.time('day' | 18.5 | 'cycle')`). A cycle runs from 17:36 and a day takes 24
-minutes. `skyLook(hour, cloud)` gives the dome's colors, the fog, the hemisphere and key light (the sun
+**Time of day.** For now the game plays from sunset to night (Jc, 0.17.0): Settings offers `EVENINGS` (`ui/weather-setting.js`), the default a clock
+that runs from 17:24 to 23:12 in a quarter of an hour and stays there, or sunset or night standing still, saved as `time`. Dawn, day and any hour
+are still in `render/daylight.js` (`__lowbeam.time('day' | 18.5 | 'cycle')`). `skyLook(hour, cloud)` gives the dome's colors, the fog, the hemisphere and key light (the sun
 by day, the moon by night, whichever is brighter), the stars, and how bright the lamps and the lit
 windows are (`uLamp`, `uWindows`: street lamps, shops and windows are out by day and come on at dusk,
 the lamp lenses, shop windows and canopy lamps dim to 12 % (`lit` materials), the lit windows go out
@@ -382,7 +386,7 @@ a moon that cross the sky, a glow round the sun, the twilight's orange on the si
 is on (the west at dusk, the east at dawn, deep blue on the other) and the town's glow on the horizon at night. The world
 applies it each frame (`World.stepSky`).
 
-**Weather.** Clear, drizzle, rain or storm (`render/weather.js`; Settings, saved as `weather`;
+**Weather.** Rain (the default), storm or drizzle (`RAINS`), and clear only through the console (`render/weather.js`; Settings, saved as `weather`;
 `__lowbeam.weather('storm')`). The weather sets the cloud cover (a few wisps when clear, a solid grey
 sky in rain: the stars and the moon go out, the sun dims, the sky and the fog turn grey). A level from 0 to 1 sets how wet the roads are (`uWet`: roads, lanes,
 shoulders, sidewalks, zebras and stop lines darken and every street lamp throws a bright, stretched
@@ -542,7 +546,10 @@ red (left) and blue (right) in Most Wanted's quad pattern and the four nearest l
 walls and the player's car; the three nearest are heard (wail, yelp up close, hi-lo in a roadblock,
 with Doppler; a unit taken out winds its siren down over 1.8 s); the nearest helicopter's rotor thumps by distance; a pursuit is the intense music mood.
 
-**Weapons.** Two equipped gadget slots (default `EMP` and `SHOCKWAVE`, saved in the store as `weapons`), cycled through `EMP + SHOCKWAVE`, `EMP + MINE` and `SHOCKWAVE + MINE` from the pause menu's `WEAPONS` row. Pure rules live in `src/weapons/arsenal.js` (`Arsenal`), visual curves and HUD helpers in `src/weapons/look.js`, and the pure game bridge in `src/weapons/bridge.js` (`buildScene`, `earnScene`, `applyEarn`, `applyEffects`, `applyPlayerMotion`). Driving feeds `NitrousEarn` (`src/vehicles/nitrous-earn.js`): bottle fill and burning from `state.n2o`/`state.n2oOn`, oncoming driving on two-way roads only (lane tangent against car heading over 90 degrees), oncoming near misses within 2 m side to side at over 30 m/s closing (once per agent per 3 s), drafting from the nearest same-direction agent ahead in line, and the player's own unit hits (`TrafficSim.playerHits`) and takedowns (`destroyed.length`); `amount` refills the bottle when not burning and `charge` fills the shared 3-bar weapon meter (starting at 1). Actions `weapon1` (`KeyZ`, pad 12) and `weapon2` (`KeyX`, pad 13) fire on the press only and appear in `CONTROLS` as `WEAPON 1` and `WEAPON 2` (pad 12/13 stay menu up/down in menus); the pause menu key help lists `Z / X weapons`. Player weapons work in or out of a chase (agents within 130 m, swarm slot roles from `SWARM_SLOTS`); police weapons (heat 3 unmarked EMP, heat 4 front-slot stun mines, heat 5 Rhino shockwave) run only in a chase. Effects: `stall` coasts units (no throttle, no brake, half turn rate) with `barOn` and `sirenVoices` off; `push` and `slow` knock units (returning chasing units to `drive` once settled); `damage` routes through `sim.hurt()` with `playerHitAt = sim.time` so kills pay the player; `heliBlind` masks `Heli.spot.sees`; `playerStall` scales throttle to 0.4 and cuts nitrous without touching steering or brakes; `playerPush` and `playerSlow` run through `applyPlayerMotion` with finite clamping so they never leave `NaN`. `WeaponEffects` renders pooled bolts, arcs, shockwaves, mines and sparks on `world.root` (at most 5 draw calls, returning camera bumps to `rig.bump`); `WeaponsHud` renders in the HUD layer on the `drive` screen only (hidden in the cockpit), displays the player's bound keys via `keyLabel`, projects the locked target's midpoint for the reticle (hiding behind the camera) and skips stall flicker when `SCREEN FX` `net` is off. Weapon audio in `src/audio/audio.js` routes through `effects` (EMP falling saw 1400 to 90 Hz with crackle, shockwave 70 to 30 Hz thump with noise burst, mine drop click, mine crack, 6 to 14 Hz lock ticks, and alternating 880/660 Hz police lock warnings). `arsenal.reset()` runs at drive start and after a bust. `window.__lowbeam.weapons` exposes `{ arsenal, fire(slot), charge(bars) }`.
+**Weapons.** The player always carries three: EMP, shockwave and stun mine, on 1, 2 and 3 (`weapon1` to `weapon3`; also Z, X, V, and the D-pad up, down and right), shown as a
+numbered bar at the bottom center in every view, the pursuit board above it. Each street racer carries one for life (`racerWeaponOf`, by id) and uses it on
+a player who duels him or, for 25 s, one who rammed him at 4 m/s or shot him (`Agent.hostile`), and on the police that chase him (`RACER_WEAPONS`); one attack at a time charges at
+the player, from police and racers together. Racers and police fighting each other pays and heats nothing. The five nearest armed cars within 70 m wear a tag with their weapon (`armedTagInfo`), blue for police, violet for racers. Pure rules live in `src/weapons/arsenal.js` (`Arsenal`), visual curves and HUD helpers in `src/weapons/look.js`, and the pure game bridge in `src/weapons/bridge.js` (`buildScene`, `earnScene`, `applyEarn`, `applyEffects`, `applyPlayerMotion`). Driving feeds `NitrousEarn` (`src/vehicles/nitrous-earn.js`): bottle fill and burning from `state.n2o`/`state.n2oOn`, oncoming driving on two-way roads only (lane tangent against car heading over 90 degrees), oncoming near misses within 2 m side to side at over 30 m/s closing (once per agent per 3 s), drafting from the nearest same-direction agent ahead in line, and the player's own unit hits (`TrafficSim.playerHits`) and takedowns (`destroyed.length`); `amount` refills the bottle when not burning and `charge` fills the shared 3-bar weapon meter (starting at 1). The weapon actions fire on the press only. Player weapons work in or out of a chase (agents within 130 m, swarm slot roles from `SWARM_SLOTS`); police weapons (heat 3 unmarked EMP, heat 4 front-slot stun mines, heat 5 Rhino shockwave) run only in a chase. Effects: `stall` coasts units (no throttle, no brake, half turn rate) with `barOn` and `sirenVoices` off; `push` and `slow` knock units (returning chasing units to `drive` once settled); `damage` routes through `sim.hurt()` with `playerHitAt = sim.time` so kills pay the player; `heliBlind` masks `Heli.spot.sees`; `playerStall` scales throttle to 0.4 and cuts nitrous without touching steering or brakes; `playerPush` and `playerSlow` run through `applyPlayerMotion` with finite clamping so they never leave `NaN`. `WeaponEffects` renders pooled bolts, arcs, shockwaves, mines and sparks on `world.root` (at most 5 draw calls, returning camera bumps to `rig.bump`); `WeaponsHud` renders in the HUD layer on the `drive` screen only, displays the player's bound keys via `keyLabel`, projects the locked target's midpoint for the reticle (hiding behind the camera) and skips stall flicker when `SCREEN FX` `net` is off. Weapon audio in `src/audio/audio.js` routes through `effects` (EMP falling saw 1400 to 90 Hz with crackle, shockwave 70 to 30 Hz thump with noise burst, mine drop click, mine crack, 6 to 14 Hz lock ticks, and alternating 880/660 Hz police lock warnings). `arsenal.reset()` runs at drive start and after a bust. `window.__lowbeam.weapons` exposes `{ arsenal, fire(slot), charge(bars) }`.
 
 **Audio.** Synthesized engines per layout (flat-four, V8, V12, straight-six) in an AudioWorklet, tire
 and gravel noise, impacts, ambience, the pass-by whoosh scaled by relative speed, the engines of the four nearest
@@ -573,8 +580,7 @@ square and a saw through a band-pass, panned, muffled in the cockpit) and the he
 roof drumming under canopies and bridges from rain cover (bed suppressed 88 %), and high-frequency wet tire
 hiss on the player's car and passing traffic.
 
-**UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the
-speedometer style, the weather, the time of day, the screen effects, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
+**UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the weather, the time of day, the screen effects, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
 routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blue, grey roads, the
 places as round badges; the heat as a flame and "x N" at the top left and an amber rim arc filling
 with the progress to the next level; police cars as small chevrons flashing red and blue, grey on

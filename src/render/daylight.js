@@ -145,7 +145,7 @@ export function skyLook(hour, cloud = 0) {
   const fog = grey(pal('fog'), GREY_DAY.fog, c);
   const hemiSky = grey(pal('hemiSky'), GREY_DAY.sky, c * 0.7);
   const hemiGround = pal('hemiGround');
-  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 0.85;
+  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 1.3;
 
   const sunDir = sunDirection(h);
   const moonDir = /** @type {Rgb} */ ([-sunDir[0], -sunDir[1], -sunDir[2]]);

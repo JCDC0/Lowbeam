@@ -273,7 +273,7 @@ export class DamageFx {
       let turn = Math.atan2(Math.sin(a.yaw - t.yaw), Math.cos(a.yaw - t.yaw)) / dt;
       if (Math.abs(turn) > 20) turn = 0;
       t.yaw = a.yaw;
-      this.tiresOf(a.id, a.x, a.y, a.z, a.yaw, a.kind.length * 0.32, a.kind.width * 0.42, agentSlide(a, turn), Math.hypot(a.vx, a.vz), dt);
+      this.tiresOf(a.id, a.x, a.y, a.z, a.yaw, a.kind.length * 0.32, a.kind.width * 0.42, a.hop ? 0 : agentSlide(a, turn), Math.hypot(a.vx, a.vz), dt);
     }
     for (const id of this.tires.keys()) {
       if (live.has(id)) continue;

@@ -41,9 +41,16 @@ const _t = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _w = new THREE.Vector3();
 
+/** The cards of a tree's crown overlap by this much more than laid out. */
+const GROW = 1.55;
+/** Meters added to a chunk's distance, measured to its nearest edge: full trees to 100 m whichever chunk they stand in. */
+const EDGE = 70;
+
 /** Accumulates cutout leaf quads with explicit outward crown normals and depth darkening. */
 export class CardBuilder {
-  constructor() {
+  /** @param {number} [grow] how much larger than asked each card is, so that a crown closes */
+  constructor(grow = 1) {
+    this.grow = grow;
     /** @type {number[]} */
     this.pos = [];
     /** @type {number[]} */
@@ -64,11 +71,13 @@ export class CardBuilder {
    */
   card(cx, cy, cz, w, h, yaw, pitch, roll, tile, colorHex, crownCenter, crownRadius, crownBottom, crownTop, opts = {}) {
     const { outward = true, darken = true, upOnly = false } = opts;
-    const hw = w * 0.5;
-    const hh = h * 0.5;
+    const hw = w * 0.5 * this.grow;
+    const hh = h * 0.5 * this.grow;
     const [u0, v0, u1, v1] = foliageUv(TILE_INDEX[tile]);
     _q.setFromEuler(_eul.set(pitch, yaw, roll, 'YXZ'));
     _col.set(colorHex);
+    // Greens are lifted so that a wood still shows at dusk.
+    if (this.grow > 1 && _col.g > _col.r) _col.multiplyScalar(1.7);
     /** @type {[number, number, number, number, number][]} */
     const local = [
       [-hw, -hh, 0, u0, v0],
@@ -281,7 +290,7 @@ function finish(wood, leaf, crownCenter, tile) {
 function buildForestSpecies(kind, variant) {
   const rng = makeRng(1100 + kind * 313 + variant * 1009);
   const w = new MeshBuilder();
-  const l = new CardBuilder();
+  const l = new CardBuilder(GROW);
 
   if (kind === TREE.spruce) {
     const h = rng.range(7.2, 8.2);
@@ -295,8 +304,8 @@ function buildForestSpecies(kind, variant) {
     for (let t = 0; t < tiers; t++) {
       const f = t / (tiers - 1);
       const ty = 1.55 + f * (h - 2.05);
-      const r = (1 - f * 0.72) * 1.42;
-      const cw = (1 - f * 0.6) * 2.15;
+      const r = (1 - f * 0.86) * 2.3;
+      const cw = (1 - f * 0.68) * 2.5;
       const ch = (1 - f * 0.46) * 2.0;
       const yawOff = t * 0.62 + rng.range(-0.15, 0.15);
       const tx = leanX * (ty / h);
@@ -359,8 +368,8 @@ function buildForestSpecies(kind, variant) {
     for (let t = 0; t < tiers; t++) {
       const f = t / (tiers - 1);
       const ty = 2.75 + f * (h - 3.3);
-      const r = (1 - f * 0.72) * 1.18;
-      const cw = (1 - f * 0.62) * 1.78;
+      const r = (1 - f * 0.84) * 2.0;
+      const cw = (1 - f * 0.66) * 2.2;
       const ch = (1 - f * 0.44) * 2.05;
       const yawOff = t * 0.55 + rng.range(-0.14, 0.14);
       const tx = lx * (ty / h);
@@ -596,7 +605,7 @@ function buildForestSpecies(kind, variant) {
 function buildStreetSpecies(kind, variant) {
   const rng = makeRng((kind === 'zelkova' ? 4200 : 4700) + variant * 1009);
   const w = new MeshBuilder();
-  const l = new CardBuilder();
+  const l = new CardBuilder(GROW);
   w.setColor(0x34322e);
   w.quad('wood', [-0.6, 0.02, 0.6], [0.6, 0.02, 0.6], [0.6, 0.02, -0.6], [-0.6, 0.02, -0.6]);
 
@@ -832,8 +841,8 @@ export function treeMaterials() {
 
     matCache = {
       wood: psxLambert({ vertexColors: true }),
-      leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true }),
-      far: psxLambert({ map: farTreeAtlas(specs), alphaTest: 0.5, side: THREE.DoubleSide }),
+      leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.5, side: THREE.DoubleSide, vertexColors: true, leaf: true }),
+      far: psxLambert({ map: farTreeAtlas(specs), alphaTest: 0.5, side: THREE.DoubleSide, leaf: true }),
     };
   }
   return matCache;
@@ -900,7 +909,8 @@ export function createChunkLOD(cx, cz, nearObj, farObj) {
   };
   lod.update = (camera) => {
     const p = camera.position;
-    lod.setDistance(Math.hypot(lod.cx - p.x, lod.cz - p.z));
+    const half = TREE_CHUNK / 2;
+    lod.setDistance(Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE);
   };
   lod.setDistance(0);
   return lod;
@@ -972,9 +982,19 @@ export function buildChunkLOD(name, cx, cz, farIndex, variants, instances) {
 }
 
 /**
+ * Places everything under `group` once and for all. Thousands of still objects are otherwise walked every frame,
+ * hidden ones too, which cost more than drawing the trees.
+ * @param {THREE.Group} group
+ */
+export function freeze(group) {
+  group.updateMatrixWorld(true);
+  group.updateMatrixWorld = () => {};
+}
+
+/**
  * Trees as instanced chunks with near leaf-card shapes and far two-card crosses.
  * @param {Tree[]} trees
- * @returns {{ group: THREE.Group, chunks: { mesh: THREE.InstancedMesh, x: number, z: number }[] }}
+ * @returns {{ group: THREE.Group, chunks: { mesh: THREE.Object3D, x: number, z: number }[] }}
  */
 export function buildTrees(trees) {
   /** @type {Map<string, Tree[]>} */
@@ -987,7 +1007,7 @@ export function buildTrees(trees) {
   }
   const group = new THREE.Group();
   group.name = 'trees';
-  /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number }[]} */
+  /** @type {{ mesh: THREE.Object3D, x: number, z: number }[]} */
   const chunks = [];
   const variantSets = Array.from({ length: TREE_COUNT }, (_, k) =>
     Array.from({ length: TREE_VARIANTS }, (__, v) => treeVariantParts(k, v)),
@@ -1008,10 +1028,11 @@ export function buildTrees(trees) {
       variant: treeVariant(t),
       color: treeTint(kind, t.tint, t.hue, new THREE.Color()),
     }));
-    const { lod, rep } = buildChunkLOD(`trees-${kind}-${cx}-${cz}`, midX, midZ, kind, variantSets[kind], instances);
+    const { lod } = buildChunkLOD(`trees-${kind}-${cx}-${cz}`, midX, midZ, kind, variantSets[kind], instances);
     group.add(lod);
-    chunks.push({ mesh: rep, x: midX, z: midZ });
+    chunks.push({ mesh: lod, x: midX, z: midZ });
   }
+  freeze(group);
   return { group, chunks };
 }
 

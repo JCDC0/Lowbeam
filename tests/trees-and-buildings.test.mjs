@@ -226,7 +226,7 @@ test('tree species stay within triangle caps, use outward crown normals, darken 
       );
       if (k === TREE.broadleaf) {
         const w = p0.bounds.maxX - p0.bounds.minX;
-        assert.ok(w >= 3.8 && w <= 5.4, `broadleaf width ${w.toFixed(2)}`);
+        assert.ok(w >= 3.8 && w <= 6.4, `broadleaf width ${w.toFixed(2)}`);
       }
       if (k === TREE.snag) assert.equal(p0.leaf, null);
       if (k === TREE.shrub) assert.equal(p0.wood, null);
@@ -303,8 +303,8 @@ test('tree species stay within triangle caps, use outward crown normals, darken 
       { x: 30, y: 0, z: 30, s: 1, kind: TREE.maple, tint: 1, hue: 0.9 },
     ]);
     assert.equal(built.chunks.length, 1);
-    assert.ok(built.chunks[0].mesh instanceof THREE.InstancedMesh);
-    assert.equal(built.chunks[0].mesh.count, 3);
+    assert.ok(built.chunks[0].mesh instanceof THREE.LOD);
+    assert.equal(built.chunks[0].mesh.farObj.count, 3);
 
     const green = BG.buildGreenery([
       { kind: 'zelkova', x: 5, y: 0, z: 5, yaw: 0, s: 1 },
