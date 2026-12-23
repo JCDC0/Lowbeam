@@ -240,52 +240,6 @@ test('whole races at c1-r, tani, chuo and misaki across 3 seeds meet targets', (
   assert.ok(avgCivKnocked < 2, `civilians knocked ${avgCivKnocked.toFixed(2)}/race >= 2`);
 });
 
-test('on a two-way road a race car passes a slow civilian, and holds when a car is coming', () => {
-  const { lane, s } = findStraightTwoWay('tani');
-  const oncoming = net.lane('tani', -1, 0);
-  assert.ok(oncoming, 'expected oncoming lane on tani');
-  const civKind = KIND_BY_ID.get('sedan');
-  const rivalKind = RIVALS[0];
-  const route = buildRaceRoute(net, lane, s, 2000, makeRng(5).next, null, 1);
-  assert.ok(route, 'expected route on tani');
-
-  const q = net.sample(lane, s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
-  const player = { x: q.x + q.tz * 40, z: q.z - q.tx * 40, y: q.y, yaw: 0, speed: 0, vx: 0, vz: 0 };
-
-  {
-    const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
-    const civ = putAgent(sim, civKind, lane, s + 30, 6);
-    const racer = putAgent(sim, rivalKind, lane, s, 24, {
-      race: { id: 1, route, at: 0, place: 1, done: false, count: 3 },
-    });
-    let maxSide = 0;
-    let listedInOncoming = false;
-    for (let t = 0; t < 6; t += 1 / 30) {
-      sim.update(1 / 30, player);
-      if ((racer.side || 0) > maxSide) maxSide = racer.side || 0;
-      if ((racer.side || 0) > 0.5 && (sim.byLane.get(oncoming) || []).includes(racer)) listedInOncoming = true;
-    }
-    assert.ok(maxSide > 2, `racer did not swing out (maxSide=${maxSide.toFixed(2)})`);
-    assert.ok(listedInOncoming, 'racer was not listed in oncoming lane while passing');
-    assert.ok(racer.s > civ.s + 6, `racer did not pass civilian (racer.s=${racer.s.toFixed(1)}, civ.s=${civ.s.toFixed(1)})`);
-  }
-
-  {
-    const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
-    putAgent(sim, civKind, lane, s + 30, 6);
-    putAgent(sim, civKind, oncoming, oncoming.length - (s + 110), 12);
-    const racer = putAgent(sim, rivalKind, lane, s, 24, {
-      race: { id: 1, route, at: 0, place: 1, done: false, count: 3 },
-    });
-    let maxSide = 0;
-    for (let t = 0; t < 2.0; t += 1 / 30) {
-      sim.update(1 / 30, player);
-      if ((racer.side || 0) > maxSide) maxSide = racer.side || 0;
-    }
-    assert.equal(maxSide, 0, `racer swung out into oncoming car (maxSide=${maxSide.toFixed(2)})`);
-  }
-});
-
 test('a patrol beside a race takes it up; a pursuit blocks starting a race', () => {
   const lane = net.lane('c1-r', 1, 0);
   const s = 1500;

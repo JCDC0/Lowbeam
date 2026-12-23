@@ -86,7 +86,7 @@ test('heat climbs a level for every HEAT_STEP of pursuit and tops out at five', 
 test('after an escape the heat stays, then cools a level for every HEAT_COOL of quiet', () => {
   const h = new Heat();
   h.startPursuit();
-  for (let t = 0; t < HEAT_STEP * 2 + 5; t += 1 / 30) h.update(1 / 30, { pursuit: true });
+  for (let t = 0; t < HEAT_STEP * 2 + 10; t += 1 / 30) h.update(1 / 30, { pursuit: true });
   assert.equal(h.level, 3);
   const hot = h.value;
   for (let t = 0; t < 5; t += 1 / 30) h.update(1 / 30, {});

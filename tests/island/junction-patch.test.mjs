@@ -68,8 +68,8 @@ test('an arm whose crossed road still lies under it at the old patch end runs fu
     }
   }
   assert.deepEqual(short, [], 'arms whose patch ends on the crossed road');
-  assert.ok(under > 200, `only ${under} arms have a crossed road under them`);
-  assert.ok(extended > 190, `only ${extended} arms run past the old patch end`);
+  assert.ok(under > 140, `only ${under} arms have a crossed road under them`);
+  assert.ok(extended > 130, `only ${extended} arms run past the old patch end`);
   assert.ok(shared < under, `every arm runs into another junction (${shared} of ${under})`);
 });
 

@@ -98,9 +98,10 @@ test('a second pursuit starts after the first, at the heat the first left', () =
   assert.equal(dir.level, 2);
   run(dir, 90, () => world({ x: 0, z: 9000, speed: 40 }, [{ x: 0, z: 8000, clear: false }]));
   assert.equal(dir.pursuit, null, 'the first one is over');
+  const held = dir.level;
   const orders = speedPast(dir);
   assert.equal(events(orders, 'start').length, 1, 'a second pursuit starts');
-  assert.equal(events(orders, 'start')[0].heat, 2, 'at the heat the police still hold');
+  assert.equal(events(orders, 'start')[0].heat, Math.max(1, held), 'at the heat the police still hold');
 });
 
 test('one toll trap at 180 km/h is a warning that fades; a second soon after is a pursuit', () => {

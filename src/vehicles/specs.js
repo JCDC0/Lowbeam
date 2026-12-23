@@ -175,7 +175,7 @@ export const CARS = [
     efficiency: 0.85,
     drive: 'RWD',
     frontShare: 0,
-    tire: { mu: 1.12, rearMu: 1.04, looseGrip: 0.82, tc: 0.8 },
+    tire: { mu: 1.13, rearMu: 1.04, looseGrip: 0.82, tc: 0.8 },
     aero: { front: 0.5, rear: 0.9 },
     steer: { max: 0.52, speed: 3.2, falloff: 26, assist: 0.35 },
     brake: 17500,

@@ -47,8 +47,8 @@ const DEFAULT_ENGINE_INERTIA = 0.25;
  * `yaw` and `side` a second. The hand brake lets go of it, and it comes back over `back` s; loose ground has `soft` of it.
  */
 const HOLD = { from: 5, yaw: 6.5, side: 5, slide: 0.1, back: 0.9, soft: 0.45 };
-/** Sideways angle (rad) from which the revs go by the pedal alone, and under which they go by the wheels again. */
-const SPUN = { in: 0.6, out: 0.3 };
+/** Sideways angle (rad) from which the revs go by the pedal alone, and under which they go by the wheels again, once it turns slower than `turn` (rad/s). */
+const SPUN = { in: 0.6, out: 0.3, turn: 0.9 };
 
 /** @typedef {{ throttle: number, brake: number, steer: number, handbrake: number, shiftUp?: boolean, shiftDown?: boolean, manual?: boolean, nitrous?: boolean }} DriveInput */
 /** @typedef {(x: number, z: number, y?: number) => { h: number, surface: string }} GroundFn */
@@ -389,7 +389,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
 
   // In a spin the wheels roll forward, stand and roll back in turn: the clutch is out until the car points where it goes again.
   const askew = speed > 4 ? Math.abs(Math.atan2(vL, vF)) : 0;
-  s.spun = askew > (s.spun ? SPUN.out : SPUN.in) && askew < Math.PI - 0.2;
+  const rolling = askew > Math.PI - SPUN.out;
+  s.spun = (askew > (s.spun ? SPUN.out : SPUN.in) && !rolling) || (s.spun && speed > 4 && Math.abs(s.yawRate) > SPUN.turn);
 
   if (!manual && dir > 0 && !s.spun) {
     // The automatic shifts on road speed, so a spinning wheel does not make it hunt.
