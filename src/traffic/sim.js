@@ -52,6 +52,7 @@ import { RACE } from '../race/street-race.js';
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
+ *   pushedUntil?: number,
  *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
@@ -167,7 +168,7 @@ const STUCK = { after: 2.5, far: 9, jam: 4 };
 export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveUp: 10, gentle: 9 };
 const TURN_BRAKE = 3.5;
 /** The same for a racer or a chasing unit (m/s2). */
-const TURN_BRAKE_KEEN = 7;
+const TURN_BRAKE_KEEN = 5;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
 /**
@@ -1229,7 +1230,7 @@ export class TrafficSim {
   leader(a, player, lane = a.lane) {
     let gap = Infinity;
     let v = 0;
-    const racing = !!(a.race && !a.race.done);
+    const racing = !!(a.race && !a.race.done) || this.time < (a.pushedUntil ?? 0);
     const list = this.byLane.get(lane) || [];
     const half = a.kind.length / 2;
     for (const o of list) {
@@ -2821,7 +2822,9 @@ export class TrafficSim {
       const behind = player.yaw !== undefined
         ? (player.x - a.x) * Math.sin(player.yaw) + (player.z - a.z) * Math.cos(player.yaw)
         : dist;
-      const top = closingSpeed(baseTop, h, player.speed, behind, dist);
+      let top = closingSpeed(baseTop, h, player.speed, behind, dist);
+      // The pack behind a racer keeps up on the expressway too: nobody has to be able to outrun it.
+      if (a.chase) top = Math.max(top, (player.speed + clamp(behind / 12, 2, 20)) * unitHealthScale(health(a)));
       a.catchup = top > baseTop + 1e-6;
       return top;
     }
@@ -3161,7 +3164,7 @@ export class TrafficSim {
     if (this.time < a.capUntil) v0 = Math.min(v0, a.cap);
 
     const effAccel = a.kind.accel * 1.6;
-    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : a.speed * 0.55;
+    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : 10 + (a.speed - 20) * 0.2;
     let acc;
     if (lead.sameChase) {
       if (lead.gap < 2.0) {

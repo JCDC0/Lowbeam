@@ -66,6 +66,10 @@ const ANNOUNCE_RANGE = 450;
 const PROVOKE_HIT = 6;
 const PROVOKE_RANGE = 30;
 const PROVOKE_TIME = 6;
+/** How far behind every racer a unit is given up and another sent (m). */
+const STRAGGLER = 330;
+/** The cars this near ahead of a stuck racer clear the junction (m). */
+const PUSH_RANGE = 28;
 const RACER_STOPPED_PAY = 4000;
 const ROUTE_PASS_LIMIT = 900;
 const ROUTE_EXTEND_REMAINING = 750;
@@ -240,11 +244,16 @@ export class WorldChases {
     };
   }
 
+  /** @param {{ x: number, y: number, z: number }} q @param {import('../traffic/sim.js').TrafficSim} sim @param {ChaseScene} scene */
+  hiddenFrom(q, sim, scene) {
+    if (scene.seen && scene.seen(q.x, q.y, q.z)) return false;
+    return canSpawnAt(q, scene.player, this.sightOpts(scene, sim));
+  }
+
   /** @param {Lane} lane @param {number} s @param {import('../traffic/sim.js').TrafficSim} sim @param {ChaseScene} scene */
   spotHidden(lane, s, sim, scene) {
     const q = this.net.sample(lane, s, this._q);
-    if (scene.seen && scene.seen(q.x, q.y, q.z)) return false;
-    return canSpawnAt(q, scene.player, this.sightOpts(scene, sim));
+    return this.hiddenFrom(q, sim, scene);
   }
 
   /**
@@ -574,8 +583,8 @@ export class WorldChases {
    * @param {ActiveChase} chase @param {Agent} lead @param {import('../traffic/sim.js').TrafficSim} sim @param {ChaseScene} scene
    */
   spawnUnitFor(chase, lead, sim, scene) {
-    const k = chase.spawned;
-    const kindId = chaseUnitKind(chase.heat, k);
+    const k = chase.units.length;
+    const kindId = chaseUnitKind(chase.heat, chase.spawned);
     const kind = UNIT_BY_ID.get(kindId) || UNIT_BY_ID.get('police');
     const baseTop = ((kind?.top ?? 160) / 3.6);
     const top = closingSpeed(baseTop, chase.heat, lead.speed, CLOSING_FAR);
@@ -884,13 +893,42 @@ export class WorldChases {
     }
 
     if (!scene.pursuit && chase.quota > 0) {
-      chase.spawnBudget = Math.min(4, chase.spawnBudget + dt * (CHASE.units[chase.heat - 1] / SPAWN_WINDOW));
+      chase.spawnBudget = Math.min(4, chase.spawnBudget + dt * (CHASE.units[chase.heat - 1] / (chase.time > SPAWN_WINDOW * 1.5 ? SPAWN_WINDOW / 2 : SPAWN_WINDOW)));
       while (chase.spawnBudget >= 1 && chase.quota > 0) {
         const u = this.spawnUnitFor(chase, lead, sim, scene);
         chase.spawnBudget -= 1;
         if (!u) break;
         chase.quota--;
       }
+    }
+
+    // Who waits at a line with the whole chase stuck behind does not wait for a clear road: just for a gap.
+    for (const r of alive) {
+      if (r.speed > 5 || r.mode !== 'drive') continue;
+      for (const o of sim.agents) {
+        if (o.chase || o.kind.lightBar || o.mode !== 'drive' || o.speed > 6) continue;
+        const dx = o.x - r.x;
+        const dz = o.z - r.z;
+        if (dx * dx + dz * dz < PUSH_RANGE ** 2 && dx * Math.sin(r.yaw) + dz * Math.cos(r.yaw) > 0 && o.lane?.road === r.lane.road && o.lane.dir === r.lane.dir) {
+          o.pushedUntil = sim.time + 2;
+          o.capUntil = 0;
+        }
+      }
+    }
+
+    // A car that traffic held up leaves unseen, and another takes its place behind the racer.
+    if (!scene.pursuit) {
+      for (const u of chase.units) {
+        if (u.fade <= 0 && u.mode === 'drive') {
+          chase.quota++;
+          continue;
+        }
+        if (!liveUnit(sim, u) || u.age < 3 || alive.some((r) => Math.hypot(u.x - r.x, u.z - r.z) < STRAGGLER)) continue;
+        if (!this.hiddenFrom(u, sim, scene)) continue;
+        u.fade = 0;
+        chase.quota++;
+      }
+      this.repack(chase, lead, sim);
     }
 
     for (const u of chase.units) {

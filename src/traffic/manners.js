@@ -33,7 +33,7 @@ export const PANIC = { range: 45, crawl: 2, shy: 1.4, time: 3.5, every: 7, honk:
  * @typedef {{ id: number, kind: string, x: number, z: number, speed: number }} Screech
  * @typedef {{
  *   id: number, kind: { id: string, lightBar?: boolean }, x: number, z: number, yaw: number, speed: number,
- *   mode: string, pursuit?: any, quarry?: any, chase?: any, cap: number, capUntil: number, shy?: number, shyUntil?: number
+ *   mode: string, pursuit?: any, quarry?: any, chase?: any, cap: number, capUntil: number, shy?: number, shyUntil?: number, pushedUntil?: number
  * }} MannerAgent
  * @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number }} MannerPlayer
  */
@@ -106,7 +106,7 @@ export class Manners {
           a.capUntil = time + 1.5;
         } else if (a.speed < 1.5 && player.speed > 8 && across < 0.6 && lon > 1 && lon < 25 && Math.sign(lat) !== Math.sign(m.lat) && Math.abs(m.lat) < 14) reason = 'red';
       }
-      if ((heat > 0 || byChase) && !a.kind.id.startsWith('rv-') && a.mode === 'drive' && time - m.panicAt > PANIC.every) {
+      if ((heat > 0 || byChase) && !a.kind.id.startsWith('rv-') && a.mode === 'drive' && !(time < (a.pushedUntil ?? 0)) && time - m.panicAt > PANIC.every) {
         if ((heat > 0 && far < PANIC.range) || byChase) {
           m.panicAt = time;
           a.cap = PANIC.crawl;
