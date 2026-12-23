@@ -280,7 +280,7 @@ export function buildKindGeometry(k, models = {}) {
   }
   const p = new Parts();
   const { length: L, width: W, height: H } = k;
-  const heavy = ['truck', 'tanker', 'semi', 'ambulance', 'firetruck', 'garbage'];
+  const heavy = ['truck', 'semi', 'ambulance', 'firetruck', 'garbage'];
   const r = k.id === 'bus' || heavy.includes(k.id) ? 0.5 : 0.31;
   const wheelW = r * 0.7;
   const track = W / 2 - wheelW / 2 + 0.02;
@@ -324,32 +324,13 @@ export function buildKindGeometry(k, models = {}) {
     p.box(0, 0.9, -L / 2 + 1.0, W * 0.95, 0.1, 1.9, DARK);
     lights(p, W, 0.78, L);
     wheels(p, [L * 0.3, -L * 0.3], track, r, wheelW);
-  } else if (k.id === 'keitruck') {
-    p.box(0, 0.7, L / 2 - 0.9, W, 1.0, 1.4, { top: PAINT, side: PAINT, front: GLASS, back: PAINT });
-    p.box(0, 0.62, -0.6, W, 0.12, L - 1.4, DARK);
-    p.box(0, 0.95, -0.6, W - 0.1, 0.5, L - 1.5, { top: PAINT, side: PAINT });
-    lights(p, W, 0.5, L, 0.2);
-    wheels(p, [L * 0.3, -L * 0.3], track, r, wheelW);
   } else if (heavy.includes(k.id)) {
     const cab = k.id === 'semi' ? 2.4 : 2.3;
     const cargo = L - cab - 0.3;
     p.box(0, 1.3, L / 2 - cab / 2, W * 0.96, 2.0, cab, { top: PAINT, side: PAINT, front: GLASS, back: PAINT }, { front: undefined });
     p.box(0, 1.7, L / 2 - 0.1, W * 0.9, 0.9, 0.2, GLASS);
     p.box(0, 0.7, -0.15, W * 0.9, 0.3, L - 0.4, DARK);
-    if (k.id === 'tanker') {
-      const rr = W * 0.46;
-      const sides = 10;
-      const z0 = -L / 2;
-      const z1 = z0 + cargo;
-      for (let i = 0; i < sides; i++) {
-        const a0 = (i / sides) * Math.PI * 2;
-        const a1 = ((i + 1) / sides) * Math.PI * 2;
-        const pt = (a, z) => [Math.cos(a) * rr, 1.55 + Math.sin(a) * rr, z];
-        p.quad(pt(a0, z0), pt(a0, z1), pt(a1, z1), pt(a1, z0), PAINT);
-      }
-    } else {
-      p.box(0, 0.8 + (H - 0.8) / 2, -L / 2 + cargo / 2, W, H - 0.8, cargo, { top: PAINT, side: PAINT, front: PAINT, back: PAINT });
-    }
+    p.box(0, 0.8 + (H - 0.8) / 2, -L / 2 + cargo / 2, W, H - 0.8, cargo, { top: PAINT, side: PAINT, front: PAINT, back: PAINT });
     lights(p, W, 0.9, L, 0.34);
     const axles = k.id === 'semi' ? [L / 2 - 1.3, -L / 2 + 1.4, -L / 2 + 2.7, -L / 2 + 4.0] : [L / 2 - 1.2, -L / 2 + 1.3, -L / 2 + 2.5];
     wheels(p, axles, track, r, wheelW);

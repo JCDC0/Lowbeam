@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FLEET, fleetBody } from '../src/vehicles/bodies/fleet.js';
+import { FLEET, TRUCKS, fleetBody } from '../src/vehicles/bodies/fleet.js';
 import { KIND_BY_ID, RIVALS } from '../src/traffic/kinds.js';
 
 const kindOf = (id) => KIND_BY_ID.get(id) || RIVALS.find((k) => k.id === id);
@@ -59,5 +59,19 @@ test('the paint clears the tires', () => {
       const gap = Math.min(...near.map((v) => Math.hypot(v[1] - s.r, v[2] - axle))) - s.r;
       assert.ok(near.length && gap > 0.015, `${id}: ${(gap * 100).toFixed(1)} cm over the tire at z ${axle}`);
     }
+  }
+});
+
+test('the kei truck and the tanker have the size they collide with, lamps at both ends and wheels on the ground', () => {
+  assert.deepEqual(Object.keys(TRUCKS).sort(), ['keitruck', 'tanker']);
+  for (const id of Object.keys(TRUCKS)) {
+    const kind = KIND_BY_ID.get(id);
+    const m = fleetBody(id);
+    const [w, h, l] = m.size;
+    assert.ok(Math.abs(l - kind.length) < 0.1 && Math.abs(h - kind.height) < 0.1 && w - kind.width < 0.3, `${id} is ${m.size}`);
+    assert.ok(m.position.length / 9 < 7000, `${id} has ${m.position.length / 9} triangles`);
+    assert.ok(Math.abs(Math.min(...verts(m, 'tire').map((v) => v[1]))) < 0.01, `${id}'s wheels`);
+    assert.ok(verts(m, 'lamp').every((v) => v[2] > l * 0.4) && verts(m, 'tail').every((v) => v[2] < -l * 0.4), `${id}'s lamps`);
+    assert.ok(m.position.every(Number.isFinite));
   }
 });
