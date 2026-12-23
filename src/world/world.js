@@ -117,7 +117,7 @@ export class World {
     const fences = buildFences(w.scatter.fences, w.grid);
     w.add(fences);
     w.groundChunks.push(...fences.userData.chunks);
-    w.scatter.fences = [];
+    w.scatter.fences.steps = [];
     w.add(buildLaybys(w.ground, w.grid));
     w.breakers = new BreakerView(w.scatter.breakers, w.grid, w.ground);
     w.add(w.breakers.group);
