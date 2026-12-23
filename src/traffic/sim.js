@@ -2146,7 +2146,8 @@ export class TrafficSim {
 
   /**
    * Maximum speed (m/s) for a police unit approaching or inside a fallen breaker zone
-   * (`FALL.land <= t < FALL.gone`), braking down to `BLOCK_PASS_SPEED`.
+   * (`FALL.hot <= t < FALL.gone`), braking down to `BLOCK_PASS_SPEED`. Units that arrive while it still comes down
+   * drive into it: braking at once, only a car on the player's bumper was ever caught.
    * @param {Agent} a @param {number} scanDist
    */
   breakerSpeedCap(a, scanDist) {
@@ -2157,7 +2158,7 @@ export class TrafficSim {
     const halfL = a.kind.length * 0.5;
     let best = Infinity;
     for (const b of this.breakers.list) {
-      if (b.t === null || b.t < FALL.land || b.t >= FALL.gone) continue;
+      if (b.t === null || b.t < FALL.hot || b.t >= FALL.gone) continue;
       if (Math.abs((a.y ?? b.y) - b.y) > 4) continue;
       const hit = rayToZone(b, a.x, a.z, fx, fz, halfW);
       if (!hit || hit.exit < -halfL || hit.enter > scanDist) continue;
