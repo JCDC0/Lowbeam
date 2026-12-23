@@ -5,8 +5,7 @@ import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS' };
 const TIME_LABELS = { cycle: 'SUNSET TO NIGHT', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
-import { LEVELS } from '../render/weather.js';
-import { applyTime, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
+import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
 
@@ -301,7 +300,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="weather">
             <span class="ac-rlabel">WEATHER</span>
             <span class="ac-pill click" data-act="toggle-weather" id="set-weather-val">CLEAR</span>
-            <span class="hints-inline">RAIN / STORM / DRIZZLE</span>
+            <span class="hints-inline">CHANGING / CLEAR / DRIZZLE / RAIN / STORM</span>
           </div>
           <div class="ac-row click" data-row="time">
             <span class="ac-rlabel">TIME OF DAY</span>
@@ -449,10 +448,11 @@ export function settingsScreen(ui, stage = null) {
     sync();
   }
 
-  /** @param {import('../render/weather.js').Weather} w */
+  /** @param {import('./weather-setting.js').Sky} w */
   function setWeatherChoice(w) {
     saveWeather(w);
-    window.__lowbeam?.world?.setWeather(LEVELS[w]);
+    const world = window.__lowbeam?.world;
+    if (world) applyWeather(world, w);
     sync();
   }
 
@@ -479,8 +479,8 @@ export function settingsScreen(ui, stage = null) {
 
     const curWeather = currentWeather();
     weatherEl.textContent = curWeather.toUpperCase();
-    weatherEl.classList.toggle('cyan', curWeather !== 'rain');
-    weatherEl.classList.toggle('on', curWeather === 'rain');
+    weatherEl.classList.toggle('cyan', curWeather !== 'changing');
+    weatherEl.classList.toggle('on', curWeather === 'changing');
 
     const curTime = currentTime();
     timeEl.textContent = TIME_LABELS[curTime];

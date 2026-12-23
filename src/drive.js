@@ -1447,7 +1447,7 @@ export class Drive {
       this.toast('ENGINE OVERHEATING   EASE OFF', 2.5);
     } else if (s.temp < TEMP_RED - 6) this.hotWarned = false;
 
-    s.wet = weatherLook(this.world.weather ?? 0).wet;
+    s.wet = this.world.wet ?? 0;
     if (/** @type {any} */ (s).stallTime > 0) {
       /** @type {any} */ (s).stallTime = Math.max(0, /** @type {any} */ (s).stallTime - dt);
       drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
@@ -1634,7 +1634,7 @@ export class Drive {
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents,
       sirens: sirenVoices(this.traffic.units(), s, this.time), rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,
-      weather: this.world.weather ?? 0, underRoof,
+      weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
     });
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active });
     return null;

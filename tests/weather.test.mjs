@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FOG_DRY, FOG_STORM, LEVELS, STREAKS, WEATHERS, isWeather, nextWeather, weatherLook } from '../src/render/weather.js';
+import { makeRng } from '../src/core/rng.js';
+import { FOG_DRY, FOG_STORM, FRONT, LEVELS, STREAKS, WEATHERS, WeatherFront, isWeather, nextWeather, weatherLook } from '../src/render/weather.js';
 
 test('clear is dry, with the dry fog and no rain', () => {
   const look = weatherLook(LEVELS.clear);
@@ -47,4 +48,28 @@ test('the settings cycle both ways and know their names', () => {
   assert.equal(w, 'clear', 'a full turn comes back');
   assert.equal(nextWeather('clear', -1), 'storm');
   assert.ok(isWeather('rain') && !isWeather('snow') && !isWeather(undefined));
+});
+
+test('the changing weather starts dry, rains about a quarter of the time, and leaves the road wet after a shower', () => {
+  const front = new WeatherFront(makeRng(5).next);
+  const dt = 0.25;
+  let rain = 0;
+  let showers = 0;
+  let driedLater = 0;
+  let was = 0;
+  for (let t = 0; t < 40 * 3600; t += dt) {
+    const cloudy = front.cloud;
+    front.step(dt);
+    if (t < FRONT.first[0]) assert.equal(front.level + front.wet, 0, 'a drive starts dry');
+    if (front.level > 0) rain += dt;
+    if (was === 0 && front.level > 0) {
+      showers++;
+      assert.ok(cloudy > 0.5, 'the clouds come before the rain');
+    }
+    if (was > 0 && front.level === 0 && front.wet > 0.2) driedLater++;
+    assert.ok(Math.abs(front.level - was) < 0.03, 'no jump');
+    was = front.level;
+  }
+  assert.ok(rain / (40 * 3600) > 0.18 && rain / (40 * 3600) < 0.36, `it rains ${((rain / (40 * 3600)) * 100).toFixed(0)} % of the time`);
+  assert.ok(showers > 200 && driedLater > showers * 0.9);
 });

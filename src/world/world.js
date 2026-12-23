@@ -41,7 +41,7 @@ import { SkyView, setSrgb } from '../render/sky.js';
 import { CYCLE_START, HOURS, advanceClock, skyLook } from '../render/daylight.js';
 import { RainView } from '../render/rain.js';
 import { CoverGrid, coverAt, placeRoofs } from './rain-cover.js';
-import { weatherLook } from '../render/weather.js';
+import { WeatherFront, weatherLook } from '../render/weather.js';
 
 const _dir = new THREE.Vector3();
 
@@ -135,6 +135,10 @@ export class World {
     this.scene.add(this.rain.lines);
     /** The weather level, 0 dry to 1 a storm (`render/weather.js`). */
     this.weather = 0;
+    /** How wet the road is, 0 to 1: it soaks after the rain starts and dries long after it stops. */
+    this.wet = 0;
+    /** The changing weather, or null while a fixed one is set. @type {WeatherFront | null} */
+    this.front = null;
     this.hemi = new THREE.HemisphereLight(0x4a5a82, 0x101012, 1.0);
     this.key = new THREE.DirectionalLight(0xa4b6e0, 0.9);
     this.scene.add(this.hemi, this.key, this.key.target);
@@ -180,11 +184,25 @@ export class World {
    * @param {number} level 0 to 1
    */
   setWeather(level) {
-    this.weather = level;
+    this.front = null;
     const look = weatherLook(level);
-    this.cloud = look.cloud;
+    this.applyWeather(level, look.wet, look.cloud);
     this.applySky();
-    psxUniforms.uWet.value = look.wet;
+  }
+
+  /** Lets the weather change by itself, from a dry road. */
+  changeWeather() {
+    this.setWeather(0);
+    this.front = new WeatherFront();
+  }
+
+  /** @param {number} level @param {number} wet how soaked the road is @param {number} cloud */
+  applyWeather(level, wet, cloud) {
+    this.weather = level;
+    this.wet = wet;
+    this.cloud = cloud;
+    const look = weatherLook(level);
+    psxUniforms.uWet.value = wet;
     const fog = /** @type {THREE.Fog} */ (this.scene.fog);
     fog.near = look.fogNear;
     fog.far = look.fogFar;
@@ -247,11 +265,15 @@ export class World {
   }
 
   /**
-   * Per frame: moves the rain. @param {number} dt
-   * @param {{ vx: number, vy?: number, vz: number }} [vel] the camera's velocity
+   * Per frame: changes the weather while driving and moves the rain. @param {number} dt
+   * @param {{ vx: number, vy?: number, vz: number }} [vel] the camera's velocity, given only while driving
    * @param {{ x: number, z: number }} [at] the camera's position
    */
   stepWeather(dt, vel, at) {
+    if (this.front && vel) {
+      const { level, wet, cloud } = this.front.step(dt);
+      this.applyWeather(level, wet, cloud);
+    }
     this.rain.update(dt, this.weather, vel, at);
   }
 

@@ -15,13 +15,13 @@ import { crossClear } from '../world/junctions.js';
 
 /** @typedef {import('../world/roads.js').Road} Road */
 /**
- * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number }} Link
+ * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Link
  * @typedef {{
  *   id: string, road: Road, dir: 1 | -1, index: number, offset: number, length: number, limit: number,
  *   cls: string, oneway: boolean, closed: boolean, width: number,
  *   ends: Link[], mids: Link[], stops: Stop[]
  * }} Lane
- * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, yield?: { lanes: Lane[], at: number } }} Stop
+ * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Stop
  * @typedef {{
  *   x: number, z: number, offset: number,
  *   _axes?: Map<string, 0 | 1>,
@@ -34,12 +34,13 @@ const LANE_WIDTH = 3.5;
 const JOIN = 12;
 /** Meters before its landing on an exit ramp that a car leaves the carriageway, so the move is a lane change, not a jog. */
 const EXIT_LEAD = 30;
-const CYCLE = { green: 13, yellow: 2.2 };
+/** Seconds of green, of yellow, and of red for both sides while the last cars clear the crossing. */
+const CYCLE = { green: 12, yellow: 2.2, clear: 1.6 };
 
 /** Light phase for an axis at time t: 'green', 'yellow' or 'red'. @param {LightNode} [node] @param {0 | 1} [axis] @param {number} [t] */
 export function lightState(node, axis, t = 0) {
   if (!node || axis === undefined) return 'green';
-  const period = 2 * (CYCLE.green + CYCLE.yellow);
+  const period = 2 * (CYCLE.green + CYCLE.yellow + CYCLE.clear);
   let u = (t + node.offset) % period;
   if (axis === 1) u = (u + period / 2) % period;
   if (u < CYCLE.green) return 'green';
@@ -57,6 +58,8 @@ export class TrafficNet {
     this.byRoad = new Map();
     /** @type {LightNode[]} */
     this.nodes = [];
+    /** @type {{ through: Road, s: number, lanes: { lane: Lane, s: number }[] }[]} */
+    this.mouthsAt = [];
     for (const road of network.roads) this.addLanes(road);
     for (const road of network.roads) this.linkRoadEnds(road);
     for (const road of network.roads) if (road.def.link) this.linkRamp(road);
@@ -239,6 +242,53 @@ export class TrafficNet {
     return out;
   }
 
+  /**
+   * What a turn has to give way to: a right turn crosses the lanes of its own road that come the other way (traffic keeps left).
+   * @param {Lane} from @param {number} s where the turn leaves it @param {Lane} to @param {number} toS where the turn lands
+   * @param {number} at the crossing's place along `from`'s road @param {{ lane: Lane, s: number }[]} [mouths] the side roads that end there
+   * @returns {Link['yield']}
+   */
+  crossing(from, s, to, toS, at, mouths) {
+    const { tx, tz } = this.sample(from, s, { x: 0, z: 0, tx: 0, tz: 0, y: 0 });
+    const out = this.sample(to, toS, { x: 0, z: 0, tx: 0, tz: 0, y: 0 });
+    if (out.tx * tz - out.tz * tx > 0) return undefined;
+    return { lanes: (this.byRoad.get(from.road.id) || []).filter((l) => l.dir !== from.dir), at, mouths };
+  }
+
+  /**
+   * The lights where an expressway ends on the side of a road: its lanes came to a give-way there that three of them had to pass in turn, and
+   * stood in a queue the length of a block. The through road's stops are added here, the end's own are returned.
+   * @param {Road} road @param {number} s @param {Road} through @param {number} at
+   * @returns {{ node: LightNode, axis: 1 }}
+   */
+  endLight(road, s, through, at) {
+    const q = { ...through.path.sample(at) };
+    const e = { ...road.path.sample(s) };
+    let node = this.nodes.find((n) => Math.hypot(n.x - q.x, n.z - q.z) < 25);
+    if (!node) {
+      node = {
+        x: q.x, z: q.z, offset: (this.nodes.length * 5.3) % 30,
+        _axes: new Map([[through.id, 0], [road.id, 1]]),
+        _dirs: new Map([[0, { tx: q.tx, tz: q.tz }], [1, { tx: e.tx, tz: e.tz }]]),
+      };
+      this.nodes.push(node);
+      const back = crossClear(road.hw, through.hw, q.tx * e.tz - q.tz * e.tx) + 3.5;
+      for (const lane of this.byRoad.get(through.id) || []) lane.stops.push({ s: this.laneS(lane, at) - back, node, axis: 0 });
+    }
+    return { node, axis: 1 };
+  }
+
+  /**
+   * The side road lanes that end at one place of a through road, `mouth` among them: they take turns.
+   * @param {Road} through @param {number} s @param {{ lane: Lane, s: number }} mouth
+   */
+  mouths(through, s, mouth) {
+    let list = this.mouthsAt.find((m) => m.through === through && Math.abs(m.s - s) < JOIN);
+    if (!list) this.mouthsAt.push((list = { through, s, lanes: [] }));
+    list.lanes.push(mouth);
+    return list.lanes;
+  }
+
   /** Joins at the ends of a road to other roads that start, end or pass nearby. @param {Road} road */
   linkRoadEnds(road) {
     if (road.path.closed) {
@@ -264,8 +314,9 @@ export class TrafficNet {
           const throughLanes = this.byRoad.get(other.id) || [];
           const ot = other.path.sample(hit.s);
           const stopS = Math.max(0, lane.length - (crossClear(other.hw, road.hw, pEnd.tx * ot.tz - pEnd.tz * ot.tx) + 3.5));
+          const mouths = this.mouths(other, hit.s, { lane, s: stopS });
           if (!lane.stops.some((st) => st.yield && Math.abs(st.s - stopS) < 5)) {
-            lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s } });
+            lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s, mouths }, ...(cls === 'expressway' ? this.endLight(road, endS, other, hit.s) : {}) });
           }
           for (const tl of throughLanes) {
             if (tl.index !== 0) continue;
@@ -280,7 +331,7 @@ export class TrafficNet {
               if (tl.index !== 0) continue;
               const throughS = this.laneS(tl, hit.s);
               if (!tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) {
-                tl.mids.push({ lane: departLane, at: Math.max(0, throughS - 2), toS: 3, kind: 'turn', weight: 0.14 });
+                tl.mids.push({ lane: departLane, at: Math.max(0, throughS - 2), toS: 3, kind: 'turn', weight: 0.14, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
               }
             }
           }
@@ -441,11 +492,14 @@ export class TrafficNet {
             if (other.index !== 0) continue;
             const so = this.laneS(other, cps);
             this.sample(other, so, _s);
+            // Where a road ends at the crossing, the lane that comes in has no road left to turn onto, and the one that leaves none behind it:
+            // a link for the routes, never a driver's choice.
+            const stub = (!other.closed && other.length - so < 8) || (!lane.closed && s < 3);
             const dot = _a.tx * _s.tx + _a.tz * _s.tz;
             if (Math.abs(dot) > 0.85) continue;
             if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 15)) {
               const { at, toS } = this.turnEnds(lane, s - 2, other, so + 3, stopS);
-              lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: 0.14 });
+              lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: stub ? 0 : 0.14, yield: this.crossing(lane, s, other, toS, ps) });
             }
           }
         }

@@ -44,6 +44,61 @@ export function weatherLook(level) {
 }
 
 /**
+ * Weather that changes by itself, seconds: a dry spell, clouds that gather, a shower of a random strength, and a road that dries
+ * slower than the rain stops. It rains about a quarter of the time.
+ */
+export const FRONT = {
+  first: [70, 240], dry: [180, 480], shower: [60, 190], gather: 22, rise: 14, fade: 20, clear: 40, soak: 12, drain: 80,
+  strengths: /** @type {[number, number][]} */ ([[0.4, LEVELS.drizzle], [0.45, LEVELS.rain], [0.15, LEVELS.storm]]),
+};
+
+const toward = (v, to, step) => (v < to ? Math.min(to, v + step) : Math.max(to, v - step));
+
+export class WeatherFront {
+  /** @param {() => number} [rand] */
+  constructor(rand = Math.random) {
+    this.rand = rand;
+    /** How hard it rains, how wet the road is and how much cloud there is, 0 to 1. */
+    this.level = 0;
+    this.wet = 0;
+    this.cloud = weatherLook(0).cloud;
+    /** The strength of the shower that is on or gathering, 0 in a dry spell. */
+    this.shower = 0;
+    this.left = this.between(FRONT.first);
+    this.gathering = 0;
+  }
+
+  /** @param {number[]} span */
+  between([a, b]) {
+    return a + (b - a) * this.rand();
+  }
+
+  /** @param {number} dt seconds */
+  step(dt) {
+    this.left -= dt;
+    if (this.left <= 0) {
+      if (this.shower) {
+        this.shower = 0;
+        this.left = this.between(FRONT.dry);
+      } else {
+        let r = this.rand();
+        this.shower = (FRONT.strengths.find(([share]) => (r -= share) < 0) ?? FRONT.strengths[0])[1];
+        this.left = FRONT.gather + this.between(FRONT.shower);
+        this.gathering = FRONT.gather;
+      }
+    }
+    this.gathering = Math.max(0, this.gathering - dt);
+    const rain = this.gathering > 0 ? 0 : this.shower;
+    this.level = toward(this.level, rain, dt / (rain > this.level ? FRONT.rise : FRONT.fade));
+    const { wet } = weatherLook(this.level);
+    this.wet = toward(this.wet, wet, dt / (wet > this.wet ? FRONT.soak : FRONT.drain));
+    const { cloud } = weatherLook(this.shower);
+    this.cloud = toward(this.cloud, cloud, dt / (cloud > this.cloud ? FRONT.gather : FRONT.clear));
+    return this;
+  }
+}
+
+/**
  * The next weather in the cycle. @param {Weather} w
  * @param {number} [step] 1 forward, -1 back
  */

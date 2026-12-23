@@ -26,7 +26,7 @@ import { store } from './core/store.js';
 import { applyNet, fxOn } from './ui/screen-fx.js';
 import { LEVELS } from './render/weather.js';
 import { HOURS, NIGHT_GRADE } from './render/daylight.js';
-import { applyTime, currentTime, currentWeather } from './ui/weather-setting.js';
+import { applyTime, applyWeather, currentTime, currentWeather } from './ui/weather-setting.js';
 import { placeSignals, signalCircles } from './world/signals.js';
 import { SignalView } from './world/build-signals.js';
 
@@ -138,7 +138,7 @@ async function enterWorld() {
     drive.colliders.addCircles(signalCircles(signals.signals, world.ground));
     map.setWorld(world);
   }
-  world.setWeather(LEVELS[currentWeather()]);
+  applyWeather(world, currentWeather());
   applyTime(world, currentTime());
   drive.start(garage.spec, garage.model.paintIndex);
   const atParam = new URLSearchParams(location.search).get('at');
@@ -381,9 +381,10 @@ window.__lowbeam = {
   },
   setState,
   enterWorld,
-  /** Sets the weather by name ('clear', 'drizzle', 'rain', 'storm') or by level, 0 to 1. @param {string | number} w */
+  /** Sets the weather by name ('changing', 'clear', 'drizzle', 'rain', 'storm') or by level, 0 to 1. @param {string | number} w */
   weather(w) {
-    world.setWeather(typeof w === 'number' ? w : LEVELS[w] ?? 0);
+    if (w === 'changing') world.changeWeather();
+    else world.setWeather(typeof w === 'number' ? w : LEVELS[w] ?? 0);
   },
   /** Fixes the time of day by hour (0 to 24) or by name ('night', 'dusk', 'dawn', 'day'), or runs it ('cycle'). @param {string | number} t */
   time(t) {

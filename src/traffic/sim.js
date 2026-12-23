@@ -45,7 +45,7 @@ import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
- *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, landY?: number, dropped?: boolean,
+ *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
@@ -100,6 +100,15 @@ const YIELD_LOOK = 90;
 const YIELD_PAST = 7;
 /** How close a car has to be, in seconds, to hold a give-way. */
 const YIELD_TIME = 3.5;
+/** A driver who has stood still grows bolder: this much less time for every second, down to the least a driver takes. */
+const YIELD_PATIENCE = 0.08;
+const YIELD_BOLD = 2.5;
+/** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m). */
+const JAM = { after: 25, range: 35 };
+/** Rolling up to a clear give-way: as behind a car this far past the line (m) at this speed (m/s). */
+const YIELD_ROLL = { gap: 6, speed: 5 };
+/** How far short of a side road's middle a car waits to turn right into it. */
+const TURN_BACK = 5;
 /** How far short of the line a car waits when the junction is clear, so it can turn in. */
 const YIELD_LINE = 0.4;
 /** Seconds a civilian signals before it moves: the shortest and the longest a driver takes. */
@@ -916,6 +925,7 @@ export class TrafficSim {
     if (searching && this.search) this.searchGoals = this.net.lanesAt(this.search.x, this.search.z, -Infinity, 60);
     for (const a of this.agents) {
       a.age += dt;
+      a.still = a.mode === 'drive' && a.speed < 0.3 ? (a.still || 0) + dt : 0;
       if (a.landTime && a.landTime > 0) {
         a.landTime = Math.max(0, a.landTime - dt);
         const u = 1 - a.landTime / LAND_TIME;
@@ -971,9 +981,11 @@ export class TrafficSim {
       } else {
         a.farTime = 0;
       }
+      const jammed = (a.still || 0) > JAM.after && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
+        && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
       const answering = a.deploying || a.home || recyclable;
-      const gone = a.fade <= 0 || recycled || (!answering && far > KEEP)
+      const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
         || (this.isRival(a) && !a.duel && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway');
@@ -1090,19 +1102,6 @@ export class TrafficSim {
     for (const stop of a.pursuit ? [] : lane.stops) {
       const d = stop.s - a.s - half;
       if (d < -1 || d > 70) continue;
-      // A give-way at a T junction: hold while anything on the through road could
-      // reach the junction. The network leaves this as data on the stop.
-      if (stop.yield) {
-        if (this.yieldClear(stop.yield) && this.firstOut(a, lane, stop.s)) continue;
-        // The line sits right at the end of the side road, so a car that is on top of
-        // it has nothing left to give way to. Holding it there would creep it to a
-        // standstill against the junction and never let it turn in.
-        if (d < gap) {
-          gap = Math.max(YIELD_LINE, d);
-          v = 0;
-        }
-        continue;
-      }
       const light = lightState(stop.node, stop.axis, this.time);
       const canStop = d > (a.speed * a.speed) / (2 * 4.5);
       if (light === 'red' || (light === 'yellow' && canStop)) {
@@ -1110,6 +1109,35 @@ export class TrafficSim {
           gap = Math.max(0.1, d);
           v = 0;
         }
+        continue;
+      }
+      // A give-way at a T junction: hold while anything on the through road could
+      // reach the junction. The network leaves this as data on the stop.
+      if (!stop.yield) continue;
+      if (this.yieldClear(stop.yield, a) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
+        // Even a clear one is taken at a speed that still lets the driver stop at the line.
+        if (d > 0 && d + YIELD_ROLL.gap < gap) {
+          gap = d + YIELD_ROLL.gap;
+          v = YIELD_ROLL.speed;
+        }
+        continue;
+      }
+      // The line sits right at the end of the side road, so a car that is on top of
+      // it has nothing left to give way to. Holding it there would creep it to a
+      // standstill against the junction and never let it turn in.
+      if (d < gap) {
+        gap = Math.max(YIELD_LINE, d);
+        v = 0;
+      }
+    }
+    // A right turn waits for what comes the other way: in the middle of a crossing with lights, short of a side road's mouth, where the
+    // cars that come out of it would be shut in.
+    const turn = a.pursuit ? null : a.plan;
+    if (turn?.yield) {
+      const d = turn.at - a.s - half - (turn.yield.mouths ? TURN_BACK : 0);
+      if (d > -1 && d < 60 && d < gap && !(this.yieldClear(turn.yield, a, true) && this.myTurn(a, turn.yield))) {
+        gap = Math.max(YIELD_LINE, d);
+        v = 0;
       }
     }
     // The player's car, if it is in this lane's corridor ahead.
@@ -1132,12 +1160,15 @@ export class TrafficSim {
   /**
    * Whether a T junction is safe to join: nothing on the through road could reach it in
    * time to matter. The network leaves this on the stop as `{ lanes, at }`.
-   * @param {{ lanes: Lane[], at: number }} y
+   * @param {{ lanes: Lane[], at: number }} y @param {Agent} [a] who waits @param {boolean} [turning] whether the car that waits is on the through road itself, turning right
    */
-  yieldClear(y) {
+  yieldClear(y, a = undefined, turning = false) {
+    const time = Math.max(YIELD_BOLD, YIELD_TIME - YIELD_PATIENCE * (a?.still ?? 0));
     for (const lane of y.lanes) {
       for (const o of this.byLane.get(lane) || []) {
         if (o.mode === 'wreck') continue;
+        // Two right turns that face each other pass before one another; both waiting, neither would ever go.
+        if (turning && o.plan?.yield && o.speed < 1) continue;
         let ds = this.net.laneS(lane, y.at) - o.s;
         if (lane.closed && ds < 0) ds += lane.length;
         if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
@@ -1146,7 +1177,24 @@ export class TrafficSim {
         if (gap > 25 && o.speed < 4) continue;
         if (gap <= 0) return false;
         const tta = gap / Math.max(1, o.speed);
-        if (tta < YIELD_TIME) return false;
+        if (tta < time) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether no car from another side road at the same place is on its way in, or has been waiting with the right to go first.
+   * @param {Agent} a @param {{ mouths?: { lane: import('./net.js').Lane, s: number }[] }} y
+   */
+  myTurn(a, y) {
+    for (const m of y.mouths || []) {
+      if (m.lane.road === a.lane.road) continue;
+      for (const o of this.byLane.get(m.lane) || []) {
+        if (o.mode !== 'drive') continue;
+        const past = o.s + o.kind.length / 2 - m.s;
+        // A car on the through road goes before one that still waits at its line.
+        if (past > 1 || (past > -4 && o.id < a.id && !a.plan?.yield)) return false;
       }
     }
     return true;
