@@ -105,7 +105,8 @@ export function crash(s, dvx, dvz) {
     loseTire(s, i, hit > OFF ? 'gone' : 'flat');
   }
   if (s.totaled) return false;
-  s.hull = Math.max(0, s.hull - ((hit - HULL.free) / (HULL.dead - HULL.free)) ** HULL.power);
+  const armor = /** @type {{ tune?: { armor?: number } }} */ (s).tune?.armor ?? 1;
+  s.hull = Math.max(0, s.hull - (((hit - HULL.free) / (HULL.dead - HULL.free)) ** HULL.power) * armor);
   if (s.hull > 0) return false;
   total(s);
   return true;
@@ -165,6 +166,7 @@ export function stepTires(s, dt) {
   let top = 1;
   let pull = 0;
   const grip = [0, 0];
+  const fast = /** @type {{ tune?: { wear?: number } }} */ (s).tune?.wear ?? TIRE.fast;
   for (let i = 0; i < 4; i++) {
     const t = s.tires[i];
     const k = t === 'ok' ? null : TIRE[t];
@@ -172,7 +174,7 @@ export function stepTires(s, dt) {
     if (!k) continue;
     top = Math.min(top, k.top);
     pull += (i % 2 ? -1 : 1) * k.pull * (i < 2 ? 1 : 0.5);
-    if (t === 'flat' && s.contact && s.speed > TIRE.fast) {
+    if (t === 'flat' && s.contact && s.speed > fast) {
       s.tireRun[i] += s.speed * dt;
       if (s.tireRun[i] > TIRE.last * (0.8 + 0.1 * i)) loseTire(s, i, 'gone');
     }

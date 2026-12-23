@@ -1,12 +1,14 @@
 /**
  * The garage: a dark showroom with a turntable, the chosen car on it and the Most
- * Wanted style card beside it (name, class, three bars, drivetrain, paint). Left and
- * right change the car, up and down change the paint, confirm drives.
+ * Wanted style card beside it (CAR and TUNING tabs). Left and right change the car,
+ * up and down change the paint (or part on TUNING), T or gamepad Y switches tabs.
  */
 
 import * as THREE from 'three';
 import { CARS } from '../vehicles/specs.js';
 import { CarModel } from '../vehicles/models.js';
+import { MAX_LEVEL, UPGRADES, barsOf, buy, levelOf, saveUpgrades, savedUpgrades, tuned } from '../vehicles/upgrades.js';
+import { ECONOMY } from '../world/layout.js';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert, psxPhong, psxUniforms } from '../render/psx.js';
 import { store } from '../core/store.js';
@@ -20,6 +22,12 @@ const CAR_JP = {
   tsurugi: 'ツルギ',
   hikari: 'ヒカリ',
 };
+const MONEY_COUNT_SEC = 0.4;
+const HINTS_CAR = '<b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>T</b>TUNING<b>ENTER</b>DRIVE<b>ESC</b>BACK';
+const HINTS_TUNING = '<b>&lt; &gt;</b>CAR<b>^ v</b>PART<b>T</b>CAR<b>ENTER</b>BUY<b>ESC</b>BACK';
+
+/** @param {number} yen */
+const fmtYen = (yen) => `¥ ${Math.round(yen).toLocaleString('en-US')}`;
 
 function buildRoom() {
   const b = new MeshBuilder();
@@ -48,9 +56,32 @@ function buildRoom() {
   return g;
 }
 
+/**
+ * @typedef {{
+ *   getMoney?: () => number,
+ *   setMoney?: (money: number) => void,
+ *   hasDrive?: () => boolean,
+ * }} GarageHooks
+ */
+
 export class Garage {
-  /** @param {HTMLElement} ui */
-  constructor(ui) {
+  /** @param {HTMLElement} ui @param {GarageHooks} [hooks] */
+  constructor(ui, hooks = {}) {
+    this.getMoney = hooks.getMoney || (() => store.get('money', ECONOMY.startMoney));
+    this.setMoney = hooks.setMoney || ((m) => store.set('money', m));
+    this.hasDrive = hooks.hasDrive || (() => false);
+    this.upgrades = savedUpgrades();
+    /** @type {'car' | 'tuning'} */
+    this.tab = 'car';
+    this.partIndex = 0;
+    this.pendingBuy = false;
+    this.boughtPending = false;
+    this.moneyShown = this.getMoney();
+    this.moneyFrom = this.moneyShown;
+    this.moneyTo = this.moneyShown;
+    this.moneyAnim = 1;
+    this.lastMoneyText = '';
+
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x020306);
     this.scene.fog = new THREE.Fog(0x020306, 9, 22);
@@ -102,17 +133,41 @@ export class Garage {
         <div class="maker"></div>
         <div class="name"></div>
         <div class="name-jp"></div>
+        <div class="tabs">
+          <button type="button" class="tab click" data-tab="car">CAR</button>
+          <button type="button" class="tab click" data-tab="tuning">TUNING</button>
+          <span class="gmoney"></span>
+        </div>
         <div class="klass"></div>
         <div class="blurb"></div>
         <div class="bars"></div>
         <div class="spec"></div>
         <div class="paint"></div>
+        <div class="tuning"></div>
+        <div class="fitted-note">FITTED AT THE NEXT START</div>
       </div>
-      <div class="hints"><b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>ENTER</b>DRIVE<b>ESC</b>BACK</div>`;
+      <div class="hints">${HINTS_CAR}</div>`;
     /** @type {string | null} */
     this.clicked = null;
     this.el.addEventListener('click', (e) => {
-      const t = /** @type {HTMLElement} */ (e.target).closest('[data-go],[data-paint]');
+      const target = /** @type {HTMLElement} */ (e.target);
+      const tabBtn = target.closest('[data-tab]');
+      if (tabBtn) {
+        const next = /** @type {HTMLElement} */ (tabBtn).dataset.tab;
+        if (next === 'car' || next === 'tuning') this.setTab(next);
+        return;
+      }
+      const partRow = target.closest('[data-part]');
+      if (partRow) {
+        const idx = Number(/** @type {HTMLElement} */ (partRow).dataset.idx);
+        if (idx === this.partIndex) this.pendingBuy = true;
+        else {
+          this.partIndex = idx;
+          this.fill();
+        }
+        return;
+      }
+      const t = target.closest('[data-go],[data-paint]');
       if (!t) return;
       const el = /** @type {HTMLElement} */ (t);
       if (el.dataset.go) this.select(this.index + Number(el.dataset.go));
@@ -127,6 +182,26 @@ export class Garage {
 
   get spec() {
     return CARS[this.index];
+  }
+
+  /** Returns the selected car's spec with its saved upgrades applied. */
+  tunedSpec() {
+    return tuned(this.spec, this.upgrades[this.spec.id]);
+  }
+
+  /** Clears the pending fit notice once a new drive starts. */
+  clearPendingNotice() {
+    this.boughtPending = false;
+    const note = this.el.querySelector('.fitted-note');
+    if (note) note.classList.remove('on');
+  }
+
+  /** @param {'car' | 'tuning'} tab */
+  setTab(tab) {
+    if (this.tab === tab) return;
+    this.tab = tab;
+    this.pendingBuy = false;
+    this.fill();
   }
 
   /** @param {number} i */
@@ -150,25 +225,92 @@ export class Garage {
     this.fill();
   }
 
+  /** Updates the formatted yen display only when it changes. */
+  updateMoneyText() {
+    const el = /** @type {HTMLElement} */ (this.el.querySelector('.gmoney'));
+    const text = fmtYen(this.moneyShown);
+    if (text === this.lastMoneyText) return;
+    this.lastMoneyText = text;
+    el.textContent = text;
+  }
+
+  /** Attempts to buy the next level of the chosen upgrade row. @returns {'bought' | 'refused'} */
+  tryBuy() {
+    const part = UPGRADES[this.partIndex];
+    const carId = this.spec.id;
+    const money = this.getMoney();
+    const res = buy(this.upgrades, carId, part.id, money);
+    if (!res.ok) {
+      const priceEl = /** @type {HTMLElement | null} */ (this.el.querySelector(`.urow[data-part="${part.id}"] .uprice`));
+      if (priceEl) {
+        priceEl.classList.remove('shake');
+        void priceEl.offsetWidth;
+        priceEl.classList.add('shake');
+      }
+      return 'refused';
+    }
+    const oldShown = this.moneyShown;
+    this.upgrades = res.all;
+    saveUpgrades(this.upgrades);
+    this.setMoney(res.money);
+    this.moneyFrom = oldShown;
+    this.moneyTo = res.money;
+    this.moneyAnim = 0;
+    if (this.hasDrive()) this.boughtPending = true;
+    const newLevel = levelOf(this.upgrades[carId], part.id);
+    this.fill();
+    const pipEl = /** @type {HTMLElement | null} */ (this.el.querySelector(`.urow[data-part="${part.id}"] .pip:nth-child(${newLevel})`));
+    if (pipEl) {
+      pipEl.classList.remove('flash');
+      void pipEl.offsetWidth;
+      pipEl.classList.add('flash');
+    }
+    return 'bought';
+  }
+
   fill() {
     const s = this.spec;
     const q = (sel) => /** @type {HTMLElement} */ (this.el.querySelector(sel));
+    const isTuning = this.tab === 'tuning';
     const isManual = store.get('transmission', /** @type {string} */ ('auto')) === 'manual';
     const trans = isManual ? 'MANUAL' : 'AUTO';
+    const levels = this.upgrades[s.id] || {};
+    const money = this.getMoney();
+    const card = q('.card');
+    card.classList.toggle('is-tuning', isTuning);
+
     q('.count').textContent = `${this.index + 1} / ${CARS.length}`;
     q('.maker').textContent = s.maker;
     q('.name').textContent = s.name;
     const jpEl = q('.name-jp');
     if (jpEl) jpEl.textContent = CAR_JP[s.id] || '';
+    for (const btn of this.el.querySelectorAll('.tab')) {
+      btn.classList.toggle('on', /** @type {HTMLElement} */ (btn).dataset.tab === this.tab);
+    }
+    this.updateMoneyText();
+
     q('.klass').textContent = s.klass;
     q('.blurb').textContent = s.blurb;
+
+    const curBars = barsOf(s, levels);
+    const selPart = UPGRADES[this.partIndex];
+    const selLvl = levelOf(levels, selPart.id);
+    const nextBars = isTuning && selLvl < MAX_LEVEL
+      ? barsOf(s, { ...levels, [selPart.id]: selLvl + 1 })
+      : curBars;
+
     q('.bars').innerHTML = Object.entries(BAR_LABELS)
       .map(([k, label]) => {
-        const v = Math.min(10, Math.max(0, Math.round(s.bars[k])));
-        const cells = Array.from({ length: 10 }, (_, i) => `<i class="${i < v ? 'on' : ''}"></i>`).join('');
+        const cur = curBars[k];
+        const next = nextBars[k];
+        const cells = Array.from({ length: 10 }, (_, i) => {
+          const cls = i < cur ? 'on' : i < next ? 'next' : '';
+          return `<i class="${cls}"></i>`;
+        }).join('');
         return `<div class="bar"><span class="k">${label}</span><span class="v">${cells}</span></div>`;
       })
       .join('');
+
     q('.spec').innerHTML = `
       <span class="k">LAYOUT</span><span>${s.layout}</span>
       <span class="k">ENGINE</span><span>${s.engineLabel}</span>
@@ -179,18 +321,42 @@ export class Garage {
     q('.paint').innerHTML =
       s.paints.map((p, i) => `<span class="sw click${i === pi ? ' sel' : ''}" data-paint="${i}" style="background:${hex(p.color)}"></span>`).join('') +
       `<span class="pname">${s.paints[pi].name}</span>`;
+
+    q('.tuning').innerHTML = UPGRADES.map((u, idx) => {
+      const lvl = levelOf(levels, u.id);
+      const pips = Array.from({ length: MAX_LEVEL }, (_, i) => `<i class="pip${i < lvl ? ' on' : ''}"></i>`).join('');
+      const maxed = lvl >= MAX_LEVEL;
+      const price = maxed ? 0 : u.prices[lvl];
+      const priceCls = maxed ? 'max' : money >= price ? 'ok' : 'no';
+      const priceText = maxed ? 'MAX' : fmtYen(price);
+      return `<div class="urow click${idx === this.partIndex ? ' sel' : ''}" data-part="${u.id}" data-idx="${idx}">
+        <div class="uinfo"><div class="uname">${u.name}</div><div class="uline">${u.line}</div></div>
+        <div class="uright"><div class="pips">${pips}</div><div class="uprice ${priceCls}">${priceText}</div></div>
+      </div>`;
+    }).join('');
+
+    q('.fitted-note').classList.toggle('on', this.boughtPending && this.hasDrive());
+    q('.hints').innerHTML = isTuning ? HINTS_TUNING : HINTS_CAR;
   }
 
   /** @param {boolean} on */
   show(on) {
-    if (on) this.fill();
+    if (on) {
+      this.tab = 'car';
+      this.pendingBuy = false;
+      this.upgrades = savedUpgrades();
+      this.moneyShown = this.moneyFrom = this.moneyTo = this.getMoney();
+      this.moneyAnim = 1;
+      this.lastMoneyText = '';
+      this.fill();
+    }
     this.el.classList.toggle('on', on);
   }
 
   /**
    * @param {number} dt
    * @param {import('../core/input.js').Input | null} input null on the title screen
-   * @returns {'drive' | 'back' | null}
+   * @returns {'drive' | 'back' | 'bought' | 'refused' | null}
    */
   update(dt, input) {
     this.spinRate = damp(this.spinRate, 0.32, 2.5, dt);
@@ -199,8 +365,42 @@ export class Garage {
     this.orbit += dt;
     this.focus = damp(this.focus, input ? 1 : 0, 3, dt);
     if (!input) return null;
+
+    if (this.moneyAnim < 1) {
+      this.moneyAnim = Math.min(1, this.moneyAnim + dt / MONEY_COUNT_SEC);
+      this.moneyShown = this.moneyFrom + (this.moneyTo - this.moneyFrom) * this.moneyAnim;
+      this.updateMoneyText();
+    }
+
+    if (this.pendingBuy) {
+      this.pendingBuy = false;
+      if (this.tab === 'tuning') return this.tryBuy();
+    }
+
+    if (input.keyHit?.('KeyT') || input.pressed('camera')) {
+      this.setTab(this.tab === 'car' ? 'tuning' : 'car');
+    }
     if (input.pressed('left')) this.select(this.index - 1);
     if (input.pressed('right')) this.select(this.index + 1);
+
+    if (this.tab === 'tuning') {
+      const n = UPGRADES.length;
+      if (input.pressed('up')) {
+        this.partIndex = (this.partIndex + n - 1) % n;
+        this.fill();
+      }
+      if (input.pressed('down')) {
+        this.partIndex = (this.partIndex + 1) % n;
+        this.fill();
+      }
+      if (input.pressed('confirm')) return this.tryBuy();
+      if (input.pressed('back')) {
+        this.setTab('car');
+        return null;
+      }
+      return null;
+    }
+
     if (input.pressed('up')) this.paint(this.model.paintIndex - 1);
     if (input.pressed('down')) this.paint(this.model.paintIndex + 1);
     if (input.pressed('confirm')) return 'drive';

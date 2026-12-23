@@ -1546,6 +1546,7 @@ export class Drive {
       this.car.dispose();
     }
     this.car = new Car(spec, paint, this.damageFx.puffs);
+    /** @type {any} */ (this.car.state).tune = /** @type {any} */ (spec).tune;
     audio.damage?.reset();
     this.oil.clear();
     this.debris.clear();
@@ -2240,7 +2241,7 @@ export class Drive {
         air: !!s.air,
         upright: Math.abs(s.roll ?? 0) < 1.0 && Math.abs(s.pitch ?? 0) < 1.0,
       });
-      applyEarn(earn, s, this.arsenal);
+      applyEarn({ ...earn, charge: earn.charge * (/** @type {any} */ (spec).tune?.charge ?? 1) }, s, this.arsenal);
       this.weaponReasons = earn.reasons;
       if (this.weaponView) {
         this.weaponView.bars = this.arsenal.bars;
