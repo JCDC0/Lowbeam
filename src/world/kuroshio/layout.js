@@ -331,21 +331,112 @@ export const DISTRICTS = D.DISTRICTS.map((d) => ({
   inside: (/** @type {number} */ x, /** @type {number} */ z) => inPolygon(d.polygon, x, z) && inland(x, z) > 45,
 }));
 
+/** A street running on this far past its last corner, meters, is cut back to it, unless this much more road brings it to another one. */
+const LOOSE_END = 130;
+const RUN_ON = 130;
+
+/**
+ * Cuts back the streets that run past their last corner into nothing, so that every street ends on another one.
+ * @param {RoadDef[]} list @param {RoadDef[]} others the roads that count as corners besides the streets
+ * @param {{ path: Path, clear: number }[]} clearOf what no street may come near
+ */
+function cutLooseEnds(list, others, clearOf) {
+  const paths = new Map([...list, ...others].map((r) => [r, pathOf(r.points)]));
+  const meets = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {number[]} */ c, /** @type {number[]} */ d) => {
+    const [rx, rz, sx, sz] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
+    const den = rx * sz - rz * sx;
+    if (Math.abs(den) < 1e-6) return -1;
+    const t = ((c[0] - a[0]) * sz - (c[1] - a[1]) * sx) / den;
+    const u = ((c[0] - a[0]) * rz - (c[1] - a[1]) * rx) / den;
+    return t >= 0 && t <= 1 && u >= -0.001 && u <= 1.001 ? t : -1;
+  };
+  /** How far from an end of `road` it first crosses or meets another road. */
+  const corner = (/** @type {RoadDef} */ road, /** @type {boolean} */ far) => {
+    const p = paths.get(road);
+    const reach = Math.min(p.length * 0.6, LOOSE_END);
+    for (let k = 0; k < reach; k += 4) {
+      const [q0, q1] = [k, k + 4].map((v) => ({ ...p.sample(far ? p.length - v : v) }));
+      let best = Infinity;
+      for (const [other, o] of paths) {
+        if (other === road) continue;
+        const h = o.nearest(q0.x, q0.z);
+        if (Math.hypot(h.x - q0.x, h.z - q0.z) > 12) continue;
+        if (k === 0 && Math.hypot(h.x - q0.x, h.z - q0.z) < (other.hw ?? 4) + 1) return 0;
+        for (let s = Math.max(0, h.s - 14); s < Math.min(o.length, h.s + 14); s += 2) {
+          const [a, b] = [{ ...o.sample(s) }, { ...o.sample(Math.min(o.length, s + 2)) }];
+          const t = meets([q0.x, q0.z], [q1.x, q1.z], [a.x, a.z], [b.x, b.z]);
+          if (t >= 0) best = Math.min(best, k + t * 4);
+        }
+      }
+      if (best < Infinity) return best;
+    }
+    return 0;
+  };
+  // First the ends that only just miss another road run on to it.
+  for (const road of list) {
+    for (const far of [true, false]) {
+      const p = paths.get(road);
+      const end = { ...p.sample(far ? p.length : 0) };
+      const near = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ m) =>
+        [...paths].some(([o, op]) => o !== road && Math.hypot(op.nearest(x, z).x - x, op.nearest(x, z).z - z) < (o.hw ?? 4) + m);
+      if (near(end.x, end.z, 1.5)) continue;
+      const [dx, dz] = far ? [end.tx, end.tz] : [-end.tx, -end.tz];
+      for (let k = 4; k <= RUN_ON; k += 2) {
+        const [x, z] = [end.x + dx * k, end.z + dz * k];
+        if (blockedForStreet(x, z) || inland(x, z) < 25 || clearOf.some((c) => Math.hypot(c.path.nearest(x, z).x - x, c.path.nearest(x, z).z - z) < c.clear)) break;
+        if (!near(x, z, -3.4)) continue;
+        const point = [x, z];
+        road.points = far ? [...road.points, point] : [point, ...road.points];
+        paths.set(road, pathOf(road.points));
+        break;
+      }
+    }
+  }
+  for (const road of list) {
+    const cut = [corner(road, false), corner(road, true)];
+    if (cut[0] < 1 && cut[1] < 1) continue;
+    const p = paths.get(road);
+    const span = p.length - cut[0] - cut[1];
+    if (span < 24) continue;
+    const n = Math.max(2, Math.round(span / 18));
+    road.points = Array.from({ length: n + 1 }, (_, i) => {
+      const q = p.sample(cut[0] + (span * i) / n);
+      return [q.x, q.z];
+    });
+    paths.set(road, pathOf(road.points));
+  }
+  // Two streets that now end on the same spot would meet in a corner no junction is made for: one of them runs on by the
+  // other's width, which makes it a T with nothing behind it.
+  /** @type {[RoadDef, number, number][]} */
+  const ends = list.flatMap((road) => /** @type {[RoadDef, number, number][]} */ ([[road, 0, 1], [road, road.points.length - 1, road.points.length - 2]]));
+  ends.forEach(([road, i, j], k) => {
+    const [x, z] = road.points[i];
+    const twin = ends.slice(k + 1).find(([o, m]) => o !== road && Math.hypot(o.points[m][0] - x, o.points[m][1] - z) < 5);
+    if (!twin || others.some((o) => Math.hypot(paths.get(o).nearest(x, z).x - x, paths.get(o).nearest(x, z).z - z) < (o.hw ?? 4) + 2)) return;
+    const [nx, nz] = road.points[j];
+    const l = Math.hypot(x - nx, z - nz);
+    const by = (twin[0].hw ?? 4) + (twin[0].walk ?? 0) + 0.8;
+    road.points[i] = [x + ((x - nx) / l) * by, z + ((z - nz) / l) * by];
+  });
+  return list;
+}
+
 const FRAME_IDS = new Set(['minato', 'chuo', 'hama', 'tani', 'kuro']);
-const streets = /** @type {RoadDef[]} */ (cityStreets({
+const KEEP_CLEAR = [
+  { path: centerPath, clear: 34 },
+  ...ramps.map((r) => ({ path: pathOf(r.points), clear: 16 })),
+  ...shortcuts.map((s) => ({ path: pathOf(s.points), clear: 16 })),
+];
+const streets = cutLooseEnds(/** @type {RoadDef[]} */ (cityStreets({
   seed: SEED,
   districts: DISTRICTS,
   blocked: blockedForStreet,
   frame: mainRoads
     .filter((r) => FRAME_IDS.has(r.id))
     .map((r) => ({ id: r.id, path: pathOf(r.points), hw: r.hw, cross: crossableSpan(r) })),
-  avoid: [
-    { path: centerPath, clear: 34 },
-    ...ramps.map((r) => ({ path: pathOf(r.points), clear: 16 })),
-    ...shortcuts.map((s) => ({ path: pathOf(s.points), clear: 16 })),
-  ],
+  avoid: KEEP_CLEAR,
   base: STREET_BASE,
-}));
+})), mainRoads, KEEP_CLEAR);
 
 /** @type {RoadDef[]} */
 export const ROADS = [
