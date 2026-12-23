@@ -172,17 +172,17 @@ export function buildCockpit(model) {
   const o = { local: true };
   const dbl = { side: THREE.DoubleSide };
   const mats = {
-    dash: psxLambert({ color: 0x222328, ...dbl, ...o }),
-    trim: psxPhong({ color: 0x55585e, specular: 0x444444, shininess: 40, ...dbl, ...o }),
-    vent: psxLambert({ color: 0x0c0d10, ...dbl, ...o }),
-    pillar: psxLambert({ color: 0x2a2b30, ...dbl, ...o }),
-    panel: psxLambert({ color: 0x302e2b, ...dbl, ...o }),
+    dash: psxLambert({ color: 0x4a4c55, ...dbl, ...o }),
+    trim: psxPhong({ color: 0x8a8e96, specular: 0x444444, shininess: 40, ...dbl, ...o }),
+    vent: psxLambert({ color: 0x16181c, ...dbl, ...o }),
+    pillar: psxLambert({ color: 0x4c4e56, ...dbl, ...o }),
+    panel: psxLambert({ color: 0x5c5850, ...dbl, ...o }),
     liner: psxLambert({ color: 0x3e3c38, ...dbl, ...o }),
-    floor: psxLambert({ color: 0x141518, ...dbl, ...o }),
+    floor: psxLambert({ color: 0x282a30, ...dbl, ...o }),
     mirror: psxBasic({ color: 0x101622, ...dbl }),
     seat: psxLambert({ color: 0x24201e, ...dbl, ...o }),
-    pod: psxLambert({ color: 0x18191d, ...dbl, ...o }),
-    rim: psxPhong({ color: 0x4a4a52, specular: 0x666666, shininess: 30, ...o }),
+    pod: psxLambert({ color: 0x34363d, ...dbl, ...o }),
+    rim: psxPhong({ color: 0x74747e, specular: 0x666666, shininess: 30, ...o }),
     marker: psxBasic({ color: 0xf2c51c }),
   };
   const shell = b.mesh(mats);
