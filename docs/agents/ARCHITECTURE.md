@@ -235,9 +235,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.28.0)
+## Current state (0.28.1)
 
-867 tests pass; the type check is clean. By area:
+868 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -686,7 +686,6 @@ the side a little in bends (never up, down or tilting), tremble over 0.8 g and s
   (0.10.30). `audio.stinger` marks an escape and a bust (0.20.0). Still to come: the vocal flags of the built-in tracks
   (the Japanese ones read as instrumental until marked VOCAL in the player), `tasks/C8-soundtrack.md`,
   `tasks/C9-music-player.md`.
-- A unit in a garage or a hiding spot's mouth has not been watched.
 - Frame times are known from one desktop only (an RTX 4060, 2026-12-23, downtown at night: 7.5 ms at 1080
   lines, 6.1 ms at 360).
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`

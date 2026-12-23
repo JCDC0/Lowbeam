@@ -5,6 +5,7 @@
 import './island/police-heat.test.mjs';
 import './island/police-units.test.mjs';
 import './island/roadblock.test.mjs';
+import './island/spikes.test.mjs';
 import './island/pursuit-chase.test.mjs';
 import './island/police-damage.test.mjs';
 import './island/police-takedown.test.mjs';

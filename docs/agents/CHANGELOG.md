@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.1 (2026-12-24)
+
+- Police cars that stood off the road when a chase ended were on their lane at once, up to 35 m away. They drive back to it now, and where no lane is near they fade out (`TrafficSim.backToLane`).
+- Watched: units that follow the player into a hiding spot or a garage stop in front of it, block the way out and make the arrest; none drives through a wall for more than a moment.
+
 ## 0.28.0 (2026-12-24)
 
 - The takedown camera, as in Most Wanted (2005): a police car the player wrecks within 90 m is seen from the roadside in slow motion for 1.5 s, under film bars, while the player's car holds its road by itself; then half a second at the wheel before the time runs at full speed again. At most one every 15 s, none in a duel or the time attack; the brake, the handbrake, C or Enter end it. TAKEDOWN CAM in Settings switches it off.

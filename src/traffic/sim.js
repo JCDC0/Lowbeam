@@ -112,6 +112,8 @@ const YIELD_TIME = 3.5;
 /** A driver who has stood still grows bolder: this much less time for every second, down to the least a driver takes. */
 const YIELD_PATIENCE = 0.08;
 const YIELD_BOLD = 2.5;
+/** How far off a lane a car may stand and still drive back to it (m). */
+const OFF_ROAD = 45;
 /** The places of every agent, for `collideAgents`: x, z. */
 let _at = new Float64Array(256);
 /** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m); a unit after a racer sooner, another takes its place. */
@@ -1184,6 +1186,7 @@ export class TrafficSim {
       else if (a.man) this.stepMan(a, dt, player);
       else if (a.helping) this.stepHelp(a, dt);
       else if (a.exit) this.stepExit(a, dt);
+      else if (a.free && !a.pursuit && !a.quarry && !this.backToLane(a, dt)) continue;
       else if (a.home) this.stepHome(a, dt, player);
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt, player);
@@ -3591,6 +3594,32 @@ export class TrafficSim {
     a.free = false;
     a.speed = Math.hypot(a.vx, a.vz);
     this.moveTo(a, at.lane, at.s, false);
+    a.routeLane = null;
+    return true;
+  }
+
+  /**
+   * A car that drove free and has nobody to chase any more, back on a lane: onto the one it stands on, or in a bend to the nearest
+   * one. It used to be on that lane at once, up to 35 m away. One with no lane near goes out of the picture. True when it is on its way.
+   * @param {Agent} a @param {number} dt
+   */
+  backToLane(a, dt) {
+    if (this.rejoin(a)) return true;
+    const at = this.net.locate(a.x, a.z, a.yaw, a.y + 0.5, OFF_ROAD);
+    if (!at) {
+      a.speed = Math.max(0, a.speed - 4 * dt);
+      a.vx = Math.sin(a.yaw) * a.speed;
+      a.vz = Math.cos(a.yaw) * a.speed;
+      a.x += a.vx * dt;
+      a.z += a.vz * dt;
+      a.fade -= dt * 0.6;
+      return false;
+    }
+    const q = this.net.sample(at.lane, at.s, this._r);
+    const d = Math.hypot(q.x - a.x, q.z - a.z);
+    a.free = false;
+    a.speed = Math.min(a.speed, 9);
+    this.moveTo(a, at.lane, at.s + Math.max(10, d), true);
     a.routeLane = null;
     return true;
   }
