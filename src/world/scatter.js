@@ -152,11 +152,11 @@ export function scatterWorld(ground, { models = {} } = {}) {
   for (const b of buildings) if (b.kind !== 'parking') solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw });
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z);
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m));
+  const fences = placeFences(ground, boxes, { solidBoxes, buildings });
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
-  const fences = placeFences(ground, boxes, { solidBoxes, buildings });
   return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, fences, lights, circles, boxes };
 }
 
