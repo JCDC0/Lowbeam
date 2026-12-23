@@ -3,7 +3,7 @@ import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
 const FX_LABELS = { net: 'NET', vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION' };
-const TIME_LABELS = { cycle: 'SUNSET TO NIGHT', dusk: 'SUNSET', night: 'NIGHT' };
+const TIME_LABELS = { cycle: 'EVENING', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { musicPanel } from './music-panel.js';
@@ -305,7 +305,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="time">
             <span class="ac-rlabel">TIME OF DAY</span>
             <span class="ac-pill click" data-act="toggle-time" id="set-time-val">NIGHT</span>
-            <span class="hints-inline">SUNSET TO NIGHT / SUNSET / NIGHT</span>
+            <span class="hints-inline">EVENING / SUNSET / NIGHT</span>
           </div>
           <div class="ac-row click" data-row="fx">
             <span class="ac-rlabel">SCREEN FX</span>
@@ -350,7 +350,7 @@ export function settingsScreen(ui, stage = null) {
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
             <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
-            <b>TIME OF DAY:</b> SUNSET TO NIGHT starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
+            <b>TIME OF DAY:</b> EVENING starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
             <b>MUSIC:</b> Each folder of songs plays for the moods you give it: the menus, a quiet drive, a race, the pass, a police chase. Lock one folder to hear only it, switch a folder off, add your own songs or a whole folder, and mark the songs with a singer to skip them with VOCALS OFF. Your songs stay in this browser.
           </div>
