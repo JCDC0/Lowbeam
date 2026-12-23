@@ -112,6 +112,9 @@ export const PAD = {
   interact: [1],
   challenge: [11],
   map: [8, 2],
+  mapConfirm: [0],
+  mapClose: [1],
+  mapHome: [3],
   shiftUp: [5],
   shiftDown: [4],
   nitrous: [10],
@@ -343,6 +346,28 @@ export class Input {
     const shiftDown = this.pressed('shiftDown');
     const nitrous = this.held('nitrous');
     return { throttle, brake, steer, handbrake, shiftUp, shiftDown, manual, nitrous };
+  }
+
+  /**
+   * Gamepad state for the tactical map: left stick pan, LT/RT zoom, A confirm, B close, Y recenter.
+   * Returns null when no standard gamepad is connected.
+   */
+  mapPad() {
+    if (!this.pad) return null;
+    const b = this.pad.buttons;
+    const v = (i) => (b[i] ? b[i].value : 0);
+    const axis = (i) => {
+      const x = this.pad.axes[i] || 0;
+      return Math.abs(x) < DEAD ? 0 : (Math.sign(x) * (Math.abs(x) - DEAD)) / (1 - DEAD);
+    };
+    return {
+      panX: axis(0),
+      panY: axis(1),
+      zoom: v(7) - v(6),
+      confirm: this.padHit.has('mapConfirm'),
+      close: this.padHit.has('mapClose'),
+      home: this.padHit.has('mapHome'),
+    };
   }
 
   /** True on the frame this key code went down. @param {string} code */

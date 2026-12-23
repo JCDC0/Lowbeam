@@ -103,7 +103,7 @@ function setState(next) {
   hud.show(state === 'drive' || state === 'pause');
   rHud.show(state === 'drive' || state === 'pause');
   pause.show(state === 'pause');
-  map.show(state === 'map', drive?.car);
+  map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
   if (state === 'menu') menu.refresh(garage.spec);
   const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : (state === 'map' ? 'pause' : state)));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
@@ -209,12 +209,21 @@ function renderGarage() {
   garage.render(stage);
 }
 
+/** Keys and pad presses buffered while the map closes, replayed on return to drive. @type {{ keys: string[], pads: string[] }} */
+let replayDriveHits = { keys: [], pads: [] };
+
 let last = performance.now();
 /** One frame of the game. @param {number} now */
 function step(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   input.poll();
+  if (replayDriveHits.keys.length || replayDriveHits.pads.length) {
+    for (const k of replayDriveHits.keys) input.hit.add(k);
+    for (const p of replayDriveHits.pads) input.padHit.add(p);
+    replayDriveHits.keys.length = 0;
+    replayDriveHits.pads.length = 0;
+  }
   if (state === 'title') {
     garage.update(dt, null);
     if (input.pressed('confirm')) {
@@ -270,13 +279,19 @@ function step(now) {
       drive.render(state === 'drive');
     }
   } else if (state === 'map') {
-    if (drive) drive.render(false);
-    const ev = map.update(input, drive?.car);
-    if (ev === 'close' || input.pressed('map') || input.pressed('back')) {
+    const ev = map.update(input, drive?.car, dt);
+    if (ev === 'closing') {
       audio.ui('back');
+    } else if (ev === 'opening') {
+      audio.ui('select');
+    }
+    if (ev === 'closed' || ev === 'close') {
+      if (ev === 'close') audio.ui('back');
+      replayDriveHits = map.takeDriveHits();
       setState('drive');
-    } else if (drive?.car) {
-      map.render(drive.car);
+    } else {
+      if (drive) drive.render(false);
+      map.render(drive?.car ?? null);
     }
   } else if (state === 'pause') {
     const pick = pause.update(input);
