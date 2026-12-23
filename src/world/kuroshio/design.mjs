@@ -642,10 +642,31 @@ export const BREAKERS = [
   { id: 'bk-c1-r-6890', road: 'c1-r', near: [-1185.0, 1934.9], side: 'left', w: 14, d: 8, breaker: 'logs' },
 ];
 
+/** Lay-bys: a strip of asphalt beside the road, where an undercover car may wait (`undercover.js`). */
+export const LAYBYS = [
+  { id: 'lb-tani-1097', road: 'tani', near: [-1327.2, 1242.0], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-tani-2650', road: 'tani', near: [-345.0, 57.9], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-tani-4613', road: 'tani', near: [1165.0, -1119.5], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-hama-706', road: 'hama', near: [-2318.4, 2669.7], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-hama-1958', road: 'hama', near: [-1525.5, 2233.3], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-hama-3750', road: 'hama', near: [-51.7, 1584.2], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-misaki-633', road: 'misaki', near: [2031.9, -819.5], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-misaki-3553', road: 'misaki', near: [3564.1, -3023.1], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-ohashi-824', road: 'ohashi', near: [238.8, 540.1], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-kuro-2167', road: 'kuro', near: [-2514.3, 698.0], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-kuro-5889', road: 'kuro', near: [-2127.2, -1515.4], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-kuro-10251', road: 'kuro', near: [1165.8, -2816.4], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-iso-494', road: 'iso', near: [809.8, 754.2], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-chaya-1008', road: 'chaya', near: [733.9, 111.2], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-dam-2120', road: 'dam', near: [-773.9, -1681.1], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-minato-1767', road: 'minato', near: [-3331.7, 2710.0], side: 'right', w: 18, d: 6, layby: true },
+];
+
 /** Paved ground that is no lot of its own, level with the road beside it: the container pier, open to drive on. */
 export const APRONS = [
   { id: 'pier', name: 'KUROSHIO CONTAINER PIER', road: 'futo', near: [-2960, 3262], side: 'right', w: 300, d: 180.5 },
   ...BREAKERS,
+  ...LAYBYS,
 ];
 
 /** Water stands at sea level everywhere (one sheet), so the reservoir is a basin at the valley head. */
