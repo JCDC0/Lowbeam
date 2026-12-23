@@ -214,7 +214,7 @@ export class TrafficRenderer {
       const hop = a.hop;
       _off.x = 0;
       _off.y = 0;
-      if (hop) rolledOffset(hop.roll, a.kind.width, a.kind.height, _off);
+      if (hop) rolledOffset(hop.roll, a.kind.width, a.kind.height, _off, hop.pitch, a.kind.length);
       _q.setFromAxisAngle(UP, a.yaw);
       _p.set(a.x + _off.x * Math.cos(a.yaw), mo.y + (a.landY || 0) + _off.y + (hop ? hop.h : mo.ride.y * RIDE_SHARE), a.z - _off.x * Math.sin(a.yaw));
       const share = hop ? 0 : RIDE_SHARE;

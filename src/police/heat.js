@@ -41,8 +41,8 @@ const CALM_FADE = 0.1;
 export const UNSEEN_GRACE = 1.5;
 const UNSEEN_DRAIN = 0.4;
 /** Seconds of pursuit per heat level, and the heat each new infraction adds. */
-export const HEAT_STEP = 90;
-const INFRACTION_HEAT = 0.12;
+export const HEAT_STEP = 150;
+const INFRACTION_HEAT = 0.06;
 /** Seconds of quiet, out of a pursuit, that cool the heat by one level. */
 export const HEAT_COOL = 120;
 

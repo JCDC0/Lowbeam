@@ -32,6 +32,14 @@ function onCarriageway(road, x, z) {
   return Math.abs(h.d) < road.hwAt(h.s);
 }
 
+/** Whether `other` is the same way on past the junction: a street that ends where the next begins. */
+const goesOn = (other, arm) => {
+  const a = arm.road.path.sample(arm.s);
+  const b = other.road.path.sample(other.s);
+  const ends = Math.min(other.s, other.road.path.length - other.s) < 6;
+  return ends && Math.abs(a.tx * b.tx + a.tz * b.tz) > 0.9;
+};
+
 test('an arm whose crossed road still lies under it at the old patch end runs further (armReach)', () => {
   let under = 0;
   let extended = 0;
@@ -46,7 +54,7 @@ test('an arm whose crossed road still lies under it at the old patch end runs fu
       const w = arm.road.hwAt(s);
       const held = j.arms.some(
         (other) =>
-          other.road !== arm.road &&
+          other.road !== arm.road && !goesOn(other, arm) &&
           [-1, 1].some((k) => onCarriageway(other.road, q.x + q.tz * w * k, q.z - q.tx * w * k)),
       );
       if (!held) continue;

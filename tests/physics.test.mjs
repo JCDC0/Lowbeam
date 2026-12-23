@@ -232,6 +232,36 @@ test('a loose launch revs to the limiter instead of holding a fixed rpm', () => 
   }
 });
 
+test('a car on full throttle and full lock does not spin by itself, and the hand brake still turns it round', () => {
+  for (const spec of CARS) {
+    const { s, run } = rig(spec.id, 'asphalt', false);
+    s.vz = 42;
+    s.gear = 4;
+    let slide = 0;
+    run(4, { throttle: 1, steer: 1 }, () => { slide = Math.max(slide, Math.abs(Math.atan2(s.vLat, s.vLong))); });
+    assert.ok(slide < 0.2, `${spec.id} slid ${slide.toFixed(2)} rad`);
+    s.vx = Math.sin(s.yaw) * 28;
+    s.vz = Math.cos(s.yaw) * 28;
+    run(1, { throttle: 0.5, steer: 1, handbrake: 1 }, () => { slide = Math.max(slide, Math.abs(Math.atan2(s.vLat, s.vLong))); });
+    assert.ok(slide > 0.7, `${spec.id} only slid ${slide.toFixed(2)} rad on the hand brake`);
+  }
+});
+
+test('the revs go by the pedal alone while the car spins: off it they fall, whatever the wheels do', () => {
+  const { s, run } = rig('rampart', 'asphalt', true);
+  s.gear = 2;
+  s.vz = 25;
+  run(0.6, { throttle: 0, steer: 1, handbrake: 1 });
+  assert.ok(s.spun, 'not in a spin');
+  let last = s.rpm;
+  let rose = 0;
+  run(0.8, { throttle: 0, steer: 1, handbrake: 1 }, () => {
+    if (s.spun) rose = Math.max(rose, s.rpm - last);
+    last = s.rpm;
+  });
+  assert.ok(rose < 5, `the revs rose ${rose.toFixed(0)} with no throttle`);
+});
+
 test('rpm follows the driven wheels, not the car heading, in a spin', () => {
   const { s, run } = rig('rampart', 'gravel', true);
   s.gear = 2;
@@ -239,7 +269,7 @@ test('rpm follows the driven wheels, not the car heading, in a spin', () => {
   const rpms = [];
   let swept = 0;
   let last = s.yaw;
-  run(5, { throttle: 1, steer: 1 }, (t) => {
+  run(5, { throttle: 1, steer: 1, handbrake: 1 }, (t) => {
     swept += Math.abs(s.yaw - last);
     last = s.yaw;
     if (t > 0.6) rpms.push(s.rpm);
@@ -444,8 +474,8 @@ test('heat past the red threshold takes power away', () => {
 
 test('tarmac grip is high for the sports cars and gravel grip is untouched', () => {
   const asphalt = Object.fromEntries(CARS.map((c) => [c.id, cornering(c, 'asphalt') / 9.81]));
-  assert.ok(asphalt.hayate > 1.25 && asphalt.hayate < 1.5, JSON.stringify(asphalt));
-  assert.ok(asphalt.vespera > 1.3 && asphalt.vespera < 1.55, JSON.stringify(asphalt));
+  assert.ok(asphalt.hayate > 1.35 && asphalt.hayate < 1.6, JSON.stringify(asphalt));
+  assert.ok(asphalt.vespera > 1.4 && asphalt.vespera < 1.7, JSON.stringify(asphalt));
   assert.ok(asphalt.rampart > 1.1 && asphalt.rampart < asphalt.hayate, JSON.stringify(asphalt));
   const gravel = Object.fromEntries(CARS.map((c) => [c.id, cornering(c, 'gravel') / 9.81]));
   const was = { hayate: 0.8, rampart: 0.61, vespera: 0.59 };

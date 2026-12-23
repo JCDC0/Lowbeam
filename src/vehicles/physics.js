@@ -42,6 +42,14 @@ const WHEEL_INERTIA = 2.2;
 const DEFAULT_ENGINE_INERTIA = 0.25;
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
+/**
+ * The stability hold, as Rivals' cars have it: a car that turns more than it is steered, or slides more than `slide` (rad), is brought back at
+ * `yaw` and `side` a second. The hand brake lets go of it, and it comes back over `back` s; loose ground has `soft` of it.
+ */
+const HOLD = { from: 5, yaw: 6.5, side: 5, slide: 0.1, back: 0.9, soft: 0.45 };
+/** Sideways angle (rad) from which the revs go by the pedal alone, and under which they go by the wheels again. */
+const SPUN = { in: 0.6, out: 0.3 };
+
 /** @typedef {{ throttle: number, brake: number, steer: number, handbrake: number, shiftUp?: boolean, shiftDown?: boolean, manual?: boolean, nitrous?: boolean }} DriveInput */
 /** @typedef {(x: number, z: number, y?: number) => { h: number, surface: string }} GroundFn */
 
@@ -69,6 +77,8 @@ export function createVehicleState(spec) {
     wheelAngle: 0,
     fuel: spec.fuel.tank, engineOn: true,
     handbrake: false, braking: false,
+    // How far the stability hold has let go (1 on the hand brake), and whether the revs run free of the wheels in a spin.
+    loose: 0, spun: false,
     // Spiked tires (police/roadblock.js): grip and top speed as fractions of whole tires.
     tireGrip: 1, tireTop: 1,
     // Road wetness 0..1 (render/weather.js, B3).
@@ -377,7 +387,11 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const wheelSpeed = vF + dir * s.slip;
   const wheelRpm = dir === 0 ? 0 : (Math.abs(wheelSpeed) / r) * total * RPM;
 
-  if (!manual && dir > 0) {
+  // In a spin the wheels roll forward, stand and roll back in turn: the clutch is out until the car points where it goes again.
+  const askew = speed > 4 ? Math.abs(Math.atan2(vL, vF)) : 0;
+  s.spun = askew > (s.spun ? SPUN.out : SPUN.in) && askew < Math.PI - 0.2;
+
+  if (!manual && dir > 0 && !s.spun) {
     // The automatic shifts on road speed, so a spinning wheel does not make it hunt.
     const roadRpm = (Math.abs(vF) / r) * total * RPM;
     if (s.shiftTimer <= 0 && s.contact) {
@@ -391,7 +405,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
 
   // ── Engine ────────────────────────────────────────────────────────────────
   let rpm;
-  if (dir === 0 || s.blown) rpm = freeRev(s, spec, accel, dt);
+  if (dir === 0 || s.blown || s.spun) rpm = freeRev(s, spec, accel, dt);
   else {
     rpm = wheelRpm;
     // The clutch slips in the launch gears: the engine runs above the wheels, by an amount that
@@ -545,6 +559,26 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   s.yawRate += (yawTorque / spec.yawInertia) * dt;
   if (!s.contact) s.yawRate *= 1 - 0.4 * dt;
 
+  // ── Stability hold ────────────────────────────────────────────────────────
+  s.loose = s.handbrake ? 1 : Math.max(0, s.loose - dt / HOLD.back);
+  if (s.contact && speed > HOLD.from && s.loose < 1) {
+    const hold = (1 - s.loose) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
+    const most = (capF + capR) / m / speed;
+    const asked = clamp((vF * Math.tan(-input.steer * lock)) / L, -most, most);
+    const over = s.yawRate - asked;
+    // Only what turns the car further than asked: a car that turns less is left to its front tires.
+    if (over * s.yawRate > 0) s.yawRate -= over * (1 - Math.exp(-HOLD.yaw * hold * dt));
+    const f = s.vx * fx + s.vz * fz;
+    const l = s.vx * lx + s.vz * lz;
+    const v = Math.hypot(f, l);
+    if (f > 0 && Math.abs(l) > v * HOLD.slide) {
+      const l1 = Math.sign(l) * Math.max(v * HOLD.slide, Math.abs(l) * Math.exp(-HOLD.side * hold * dt));
+      const f1 = Math.sqrt(v * v - l1 * l1);
+      s.vx = f1 * fx + l1 * lx;
+      s.vz = f1 * fz + l1 * lz;
+    }
+  }
+
   // ── Low speed: blend toward rolling without slip, and park when idle ─────
   vF = s.vx * fx + s.vz * fz;
   vL = s.vx * lx + s.vz * lz;
@@ -590,10 +624,10 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   s.vLong = vF;
   s.vLat = vL;
   s.speed = sp;
-  s.rpm = dir === 0 || s.blown ? rpm : lerp(s.rpm, rpm, 0.25);
+  s.rpm = dir === 0 || s.blown || s.spun ? rpm : lerp(s.rpm, rpm, 0.25);
   s.wheelAngle += ((vF + dir * s.slip * (spec.drive === 'AWD' ? 1 : 0.6)) / r) * dt;
 
-  stepEngineHealth(s, spec, rpm, dir === 0 || s.shiftTimer > 0 ? 0 : wheelRpm, dt);
+  stepEngineHealth(s, spec, rpm, dir === 0 || s.spun || s.shiftTimer > 0 ? 0 : wheelRpm, dt);
   stepExhaust(s, spec, dt);
 
   if (s.engineOn) {

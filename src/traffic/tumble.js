@@ -13,6 +13,8 @@ export const HOP_MAX = 6.5;
 /** The hit a wreck can go over at, m/s. */
 export const ROLL_HIT = 12;
 const TURN = Math.PI / 2;
+/** The fastest it pitches, rad/s. */
+const PITCH = 0.5;
 
 /**
  * Throws a car up.
@@ -20,11 +22,12 @@ const TURN = Math.PI / 2;
  * @param {number} hit closing speed, m/s @param {number} other the mass that hit it
  * @param {number} side which way it goes over: the change of its speed to its left, m/s
  * @param {number} along the same forward
+ * @param {boolean} [flies] whether it may leave the ground and go over; else it only rocks
  */
-export function launch(a, hit, other, side, along) {
+export function launch(a, hit, other, side, along, flies = true) {
   const share = Math.min(1.5, (2 * other) / (other + a.kind.mass));
   const power = (hit - HOP_HIT) * share;
-  if (power <= 0) return;
+  if (power <= 0 || !flies) return;
   const vy = Math.min(HOP_MAX, 0.9 + power * 0.26);
   const o = a.hop || { h: 0, vy: 0, roll: 0, vr: 0, pitch: 0, vp: 0, rest: 0, done: false };
   o.vy = Math.max(o.vy, vy);
@@ -36,7 +39,7 @@ export function launch(a, hit, other, side, along) {
   // A bus or a loaded truck rocks and does not go over.
   o.vr += dir * spin * Math.min(1, 1900 / a.kind.mass) ** (over ? 1.5 : 1);
   o.vr = Math.max(-9, Math.min(9, o.vr));
-  o.vp += Math.max(-1.4, Math.min(1.4, -along * 0.09));
+  o.vp = Math.max(-PITCH, Math.min(PITCH, o.vp - along * 0.05));
   a.hop = o;
 }
 
@@ -81,10 +84,11 @@ export function stepHop(a, dt) {
  * How far a rolled car's origin (on the ground between its wheels) stands off the road and to its left, so that its
  * lowest corner touches the ground at any angle.
  * @param {number} roll @param {number} width @param {number} height @param {{ x: number, y: number }} out
+ * @param {number} [pitch] @param {number} [length]
  */
-export function rolledOffset(roll, width, height, out) {
+export function rolledOffset(roll, width, height, out, pitch = 0, length = 0) {
   const reach = Math.abs(Math.cos(roll)) * (height / 2) + Math.abs(Math.sin(roll)) * (width / 2);
   out.x = Math.sin(roll) * (height / 2);
-  out.y = reach - Math.cos(roll) * (height / 2);
+  out.y = reach - Math.cos(roll) * (height / 2) + Math.abs(Math.sin(pitch)) * length * 0.4;
   return out;
 }

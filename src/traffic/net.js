@@ -242,6 +242,23 @@ export class TrafficNet {
     return out;
   }
 
+  /** The index of the lane next to the middle of the road. @param {Lane} lane */
+  inner(lane) {
+    return (this.byRoad.get(lane.road.id) || []).reduce((m, l) => (l.dir === lane.dir ? Math.max(m, l.index) : m), 0);
+  }
+
+  /** The lane a turn is made from and into: the inner one to the right, across the road, the outer one to the left. @param {Lane} lane @param {boolean} right */
+  turnLane(lane, right) {
+    return right ? this.inner(lane) : 0;
+  }
+
+  /** Whether going from (from, s) on to (to, toS) is a turn to the right. @param {Lane} from @param {number} s @param {Lane} to @param {number} toS */
+  turnsRight(from, s, to, toS) {
+    const a = this.sample(from, s, _ra);
+    const b = this.sample(to, toS, _rb);
+    return b.tz * a.tx - b.tx * a.tz > 0;
+  }
+
   /**
    * What a turn has to give way to: a right turn crosses the lanes of its own road that come the other way (traffic keeps left).
    * @param {Lane} from @param {number} s where the turn leaves it @param {Lane} to @param {number} toS where the turn lands
@@ -319,21 +336,20 @@ export class TrafficNet {
             lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s, mouths }, ...(cls === 'expressway' ? this.endLight(road, endS, other, hit.s) : {}) });
           }
           for (const tl of throughLanes) {
-            if (tl.index !== 0) continue;
             const targetS = this.laneS(tl, hit.s);
-            if (!lane.ends.some((e) => e.lane === tl)) {
-              lane.ends.push({ lane: tl, at: lane.length, toS: targetS, kind: 'turn', weight: 0.5 });
-            }
+            const right = this.turnsRight(lane, lane.length, tl, targetS);
+            if (tl.index !== this.turnLane(tl, right) || lane.ends.some((e) => e.lane === tl)) continue;
+            lane.ends.push({ lane: tl, at: lane.length, toS: targetS, kind: 'turn', weight: lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane) ? 0.5 : 0 });
           }
-          const departLane = this.lane(road.id, lane.dir > 0 ? -1 : 1, 0);
-          if (departLane) {
-            for (const tl of throughLanes) {
-              if (tl.index !== 0) continue;
-              const throughS = this.laneS(tl, hit.s);
-              if (!tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) {
-                tl.mids.push({ lane: departLane, at: Math.max(0, throughS - 2), toS: 3, kind: 'turn', weight: 0.14, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
-              }
-            }
+          for (const tl of throughLanes) {
+            const throughS = this.laneS(tl, hit.s);
+            const back = lane.dir > 0 ? -1 : 1;
+            const depart0 = this.lane(road.id, back, 0);
+            if (!depart0) break;
+            const right = this.turnsRight(tl, throughS, depart0, 3);
+            const departLane = this.lane(road.id, back, this.turnLane(depart0, right));
+            if (!departLane || tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) continue;
+            tl.mids.push({ lane: departLane, at: Math.max(0, throughS - 2), toS: 3, kind: 'turn', weight: tl.index === this.turnLane(tl, right) ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
           }
         } else {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
@@ -489,12 +505,14 @@ export class TrafficNet {
           }
           this.sample(lane, s, _a);
           for (const other of this.byRoad.get(crossRoad.id) || []) {
-            if (other.index !== 0) continue;
             const so = this.laneS(other, cps);
+            const right = this.turnsRight(lane, s, other, so);
+            if (other.index !== this.turnLane(other, right)) continue;
+            this.sample(lane, s, _a);
             this.sample(other, so, _s);
             // Where a road ends at the crossing, the lane that comes in has no road left to turn onto, and the one that leaves none behind it:
-            // a link for the routes, never a driver's choice.
-            const stub = (!other.closed && other.length - so < 8) || (!lane.closed && s < 3);
+            // a link for the routes, never a driver's choice; so is a turn from the wrong lane.
+            const stub = (!other.closed && other.length - so < 8) || (!lane.closed && s < 3) || lane.index !== this.turnLane(lane, right);
             const dot = _a.tx * _s.tx + _a.tz * _s.tz;
             if (Math.abs(dot) > 0.85) continue;
             if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 15)) {
@@ -593,6 +611,8 @@ class MinHeap {
 const _hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
 const _q = { x: 0, z: 0, tx: 0, tz: 1 };
 const _q2 = { x: 0, z: 0, tx: 0, tz: 1 };
+const _ra = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+const _rb = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 const _a = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 const _s = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 

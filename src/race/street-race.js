@@ -461,7 +461,7 @@ export class StreetRaces {
       const speed = clamp((scene.player.speed ?? 0) + 8, lane.limit, lane.limit * RACE.pace * JOIN.boost[1]);
       Object.assign(a, {
         lane, s, speed, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * speed, vz: q.tz * speed, ex: 0, ez: 0, still: 0,
-        mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, side: 0, passingId: null, returning: false, planWait: 0,
+        mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, planWait: 0,
       });
       a.race.at = at;
       a.race.rest = race.time + JOIN.rest;
@@ -593,19 +593,12 @@ export class StreetRaces {
         yawRate: 0,
         ex: 0,
         ez: 0,
-        side: 0,
-        passingId: null,
-        returning: false,
         cap: Infinity,
         capUntil: 0,
         plan: null,
         end: null,
         changeDuration: 0,
         changeTimer: 0,
-        changeStartX: 0,
-        changeStartZ: 0,
-        changePrevEx: 0,
-        changePrevEz: 0,
         mode: 'drive',
         age: 0,
         wreckAge: 0,
@@ -767,7 +760,6 @@ export class StreetRaces {
           && a.s >= lastLeg.toS - 4;
         if (atFinish) {
           a.race.done = true;
-          a.returning = true;
           race.finishOrder.push(a);
           a.race.place = race.finishOrder.length;
           this.leaving.push(a);
@@ -824,7 +816,6 @@ export class StreetRaces {
         if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
         if (a.race && !a.race.done) {
           a.race.done = true;
-          a.returning = true;
           if (allFar && (!scene.seen || !scene.seen(a.x, a.y, a.z))) a.fade = 0;
           else this.leaving.push(a);
         }

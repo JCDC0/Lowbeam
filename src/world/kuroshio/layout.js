@@ -78,14 +78,14 @@ const SHORTCUT_BASE = /** @type {const} */ ({
 });
 const STREET_BASE = /** @type {const} */ ({
   surface: 'asphalt',
-  hw: 4,
+  hw: 6,
   walk: 1.5,
   priority: 2.5,
   smooth: 24,
   cls: 'street',
-  lanes: 2,
+  lanes: 4,
   limit: 40,
-  lines: 'none',
+  lines: 'lanes',
   maxGrade: 0.098,
 });
 

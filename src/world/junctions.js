@@ -211,11 +211,16 @@ function armReach(j, arm) {
   const others = [...new Set(j.arms.map((a) => a.road))].filter((r) => r !== road);
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
   const hit = { s: 0, d: 0, x: 0, z: 0, i: 0 };
+  const way = { x: 0, z: 0, tx: 0, tz: 1 };
   const covered = (x, z) => others.some((o) => {
     const at = j.arms.find((a) => a.road === o);
     const lo = Math.floor(((at ? at.s : 0) - REACH_MAX - 20) / o.path.step);
     const h = o.path.nearest(x, z, hit, lo, lo + Math.ceil((2 * REACH_MAX + 40) / o.path.step));
-    return Math.abs(h.d) < o.hwAt(h.s) + o.walk;
+    if (Math.abs(h.d) >= o.hwAt(h.s) + o.walk) return false;
+    // A street that begins where this one ends and goes on the same way does not lie under it past that end.
+    const past = Math.hypot(x - h.x, z - h.z) > Math.abs(h.d) + 1;
+    const t = o.path.sample(h.s, way);
+    return !past || Math.abs(t.tx * q.tx + t.tz * q.tz) < 0.9;
   });
   let clear = 0;
   for (let t = 0; t <= REACH_MAX; t += 0.5) {
