@@ -169,9 +169,7 @@ test('civilians drive 12 percent slower in storm and follow further back', () =>
     factor: 1.0,
     x: 0, y: 0, z: 100, yaw: 0, vx: 0, vz: dummyLane.limit, yawRate: 0,
     ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
-    changeDuration: 0, changeTimer: 0, changeStartX: 0, changeStartZ: 0,
-    changePrevEx: 0, changePrevEz: 0,
-    mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+    changeDuration: 0, changeTimer: 0,       mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
     nextChange: 10, brake: 0, fade: 1, pursuit: false,
   });
 

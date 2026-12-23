@@ -6,7 +6,7 @@ const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
 const { RIVALS, KIND_BY_ID, isUnit } = await import('../src/traffic/kinds.js');
-const { StreetRaces, RACE, buildRaceRoute } = await import('../src/race/street-race.js');
+const { StreetRaces, RACE, JOIN, buildRaceRoute } = await import('../src/race/street-race.js');
 const { makeRng } = await import('../src/core/rng.js');
 const { wrapAngle } = await import('../src/core/mathx.js');
 
@@ -17,29 +17,6 @@ const MAX_TURN = (100 * Math.PI) / 180;
 /** @param {import('../src/traffic/net.js').Lane} lane */
 function isAllowed(lane) {
   return lane.cls !== 'street' && lane.cls !== 'ramp' && lane.cls !== 'forest' && lane.road.surface !== 'gravel';
-}
-
-/** Finds a straight, junction-free start on a one-lane-each-way road for overtaking tests. */
-function findStraightTwoWay(roadId) {
-  const lane = net.lane(roadId, 1, 0);
-  assert.ok(lane && !lane.oneway, `expected two-way lane on ${roadId}`);
-  const q0 = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
-  const q1 = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
-  for (let s = 40; s < lane.length - 360; s += 20) {
-    if (lane.stops.some((st) => st.s >= s - 10 && st.s <= s + 320)) continue;
-    if (lane.mids.some((m) => m.at >= s - 10 && m.at <= s + 320)) continue;
-    net.sample(lane, s, q0);
-    let prev = Math.atan2(q0.tx, q0.tz);
-    let sum = 0;
-    for (let d = 15; d <= 200; d += 15) {
-      net.sample(lane, s + d, q1);
-      const y = Math.atan2(q1.tx, q1.tz);
-      sum += Math.abs(wrapAngle(y - prev));
-      prev = y;
-    }
-    if (sum < 0.08) return { lane, s };
-  }
-  assert.fail(`no straight two-way stretch found on ${roadId}`);
 }
 
 /** Spawns a minimal driving agent directly on a lane for controlled scenario tests. */
@@ -62,19 +39,12 @@ function putAgent(sim, kind, lane, s, speed, extra = {}) {
     yawRate: 0,
     ex: 0,
     ez: 0,
-    side: 0,
-    passingId: null,
-    returning: false,
     cap: Infinity,
     capUntil: 0,
     plan: null,
     end: null,
     changeDuration: 0,
     changeTimer: 0,
-    changeStartX: 0,
-    changeStartZ: 0,
-    changePrevEx: 0,
-    changePrevEz: 0,
     mode: 'drive',
     age: 0,
     wreckAge: 0,
@@ -268,4 +238,72 @@ test('a patrol beside a race takes it up; a pursuit blocks starting a race', () 
   }
   assert.equal(races.active, null, 'no race should start while a pursuit is on');
   assert.equal(races.start(sim, pursuitScene), null, 'forced start should also refuse during pursuit');
+});
+
+/** A race on the expressway and a player at its start. */
+function raceWithPlayer() {
+  const sim = new TrafficSim(net, { seed: 4, target: 0, rivals: 0 });
+  const races = new StreetRaces(net, makeRng(9).next);
+  const road = g.roads.byId.get('c1-r');
+  const p = road.path.sample(2500);
+  const player = { x: p.x, z: p.z, y: road.heightAt(2500), yaw: Math.atan2(p.tx, p.tz), speed: 0, vx: 0, vz: 0 };
+  let race = null;
+  for (let k = 0; k < 40 && !race; k++) race = races.start(sim, { player });
+  assert.ok(race, 'no race started');
+  const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  /** Puts the player `left` m before the finish. */
+  const at = (left) => {
+    const leg = race.route.legs.find((l) => left >= l.after && left <= l.after + l.len);
+    net.sample(leg.lane, leg.toS - (left - leg.after), q);
+    Object.assign(player, { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz) });
+  };
+  at(race.route.length - 5);
+  return { sim, races, race, player, at };
+}
+
+test('the player joins beside a racing car only, and the first one home is paid by the length', () => {
+  const { sim, races, race, player, at } = raceWithPlayer();
+  assert.equal(races.joinable({ ...player, x: player.x + 3000 }), false, 'joined from 3 km away');
+  assert.ok(races.join(player), 'could not join at the start');
+  assert.equal(races.join(player), false, 'joined twice');
+  for (let left = race.route.length - 20; left > 0; left -= 40) {
+    at(left);
+    races.step(0.1, sim, { player });
+  }
+  at(0);
+  races.step(0.1, sim, { player });
+  const [news] = races.takeNews();
+  assert.equal(news.type, 'finish');
+  assert.equal(news.place, 1);
+  assert.equal(news.prize, Math.round((JOIN.prizes[0] * race.route.length) / 1000 / 500) * 500);
+  assert.equal(races.joined, false, 'still in the race');
+});
+
+test('a player who finishes behind the others gets their place, and one who leaves the route is out', () => {
+  const late = raceWithPlayer();
+  late.races.join(late.player);
+  late.race.finishOrder.push(...late.race.cars.slice(0, 2).map((a) => a.id));
+  late.at(0);
+  late.races.step(0.1, late.sim, { player: late.player });
+  assert.equal(late.races.takeNews()[0].place, 3);
+
+  const lost = raceWithPlayer();
+  lost.races.join(lost.player);
+  lost.player.x += 400;
+  lost.player.z += 400;
+  for (let t = 0; t < JOIN.off + 1 && lost.races.joined; t += 0.1) lost.races.step(0.1, lost.sim, { player: lost.player });
+  const [news] = lost.races.takeNews();
+  assert.deepEqual([news.type, news.reason], ['out', 'OFF THE ROUTE']);
+});
+
+test('the others push on when the player is ahead and ease off when they lead', () => {
+  const { sim, races, race, player, at } = raceWithPlayer();
+  races.join(player);
+  at(race.route.length - 150);
+  races.step(1, sim, { player });
+  const chasing = race.cars.map((a) => a.race.boost);
+  at(race.route.length);
+  for (const a of race.cars) a.s += 200;
+  races.step(1, sim, { player });
+  race.cars.forEach((a, i) => assert.ok(a.race.boost < chasing[i], `car ${i}: ${a.race.boost} against ${chasing[i]}`));
 });

@@ -35,10 +35,6 @@ function placeOn(sim, lane, s, speed, kind = KINDS[0]) {
     end: null,
     changeDuration: 0,
     changeTimer: 0,
-    changeStartX: 0,
-    changeStartZ: 0,
-    changePrevEx: 0,
-    changePrevEz: 0,
     mode: /** @type {const} */ ('drive'),
     age: 0,
     wreckAge: 0,
@@ -192,8 +188,7 @@ test('a parked unit stays put below 6 m/s closing hit and moves when hit harder'
       x: qHit.x, y: qHit.y, z: qHit.z, yaw: Math.atan2(q0.tx, q0.tz),
       vx: q0.tx * 4, vz: q0.tz * 4, yawRate: 0, ex: 0, ez: 0,
       cap: Infinity, capUntil: 0, plan: null, end: null, changeDuration: 0, changeTimer: 0,
-      changeStartX: 0, changeStartZ: 0, changePrevEx: 0, changePrevEz: 0,
-      mode: /** @type {const} */ ('knocked'), knockAge: 0, age: 0, wreckAge: 0, laneHold: 0, duel: false,
+           mode: /** @type {const} */ ('knocked'), knockAge: 0, age: 0, wreckAge: 0, laneHold: 0, duel: false,
       signal: 0, signalTimer: 0, signalTarget: null, nextChange: 0, inertia: 1500, brake: 0, fade: 1,
     };
     sim.agents.push(hitter);
@@ -213,8 +208,7 @@ test('a parked unit stays put below 6 m/s closing hit and moves when hit harder'
       x: qHit.x, y: qHit.y, z: qHit.z, yaw: Math.atan2(q0.tx, q0.tz),
       vx: q0.tx * 10, vz: q0.tz * 10, yawRate: 0, ex: 0, ez: 0,
       cap: Infinity, capUntil: 0, plan: null, end: null, changeDuration: 0, changeTimer: 0,
-      changeStartX: 0, changeStartZ: 0, changePrevEx: 0, changePrevEz: 0,
-      mode: /** @type {const} */ ('knocked'), knockAge: 0, age: 0, wreckAge: 0, laneHold: 0, duel: false,
+           mode: /** @type {const} */ ('knocked'), knockAge: 0, age: 0, wreckAge: 0, laneHold: 0, duel: false,
       signal: 0, signalTimer: 0, signalTarget: null, nextChange: 0, inertia: 1500, brake: 0, fade: 1,
     };
     sim.agents.push(hitter);

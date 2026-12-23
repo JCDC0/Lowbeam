@@ -53,10 +53,10 @@ export const RACE = {
 /**
  * The player in a race: joins within `range` m of a racing car with `left` m or more to go, is out after `off` s away from the
  * route or `late` s after the last racer is home, and is paid for a place by the kilometer. `boost` is how far the others ease off and push on to stay
- * near: their pace changes by `pull` for each meter between them and the player. One that traffic has held up more than `lag` m behind comes back
+ * near: their pace changes by `pull` for each meter between them and the place `aim` m ahead of the player that each of them goes for. One that traffic has held up more than `lag` m behind comes back
  * `back` m behind, unseen, and not again for `rest` s.
  */
-export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.003, lag: 150, back: 65, rest: 5 };
+export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.006, aim: [60, 30, 0, -20], lag: 150, back: 65, rest: 5 };
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -782,7 +782,7 @@ export class StreetRaces {
         a.race.place = base + idx + 1 + (me && idx >= before ? 1 : 0);
         if (!me) return;
         const behind = remaining(a) - me.left;
-        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + behind * JOIN.pull, JOIN.boost[0], JOIN.boost[1]);
+        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + (behind + (JOIN.aim[race.cars.indexOf(a)] ?? 0)) * JOIN.pull, JOIN.boost[0], JOIN.boost[1]);
       });
       if (me) {
         me.place = base + before + 1;
