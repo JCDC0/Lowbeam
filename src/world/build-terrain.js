@@ -21,6 +21,8 @@ const DETAIL = 6;
 const SURFACE_COLORS = [0x34431f, 0x5a4a34, 0x5a5955, 0x8a7d5e, 0x6e6d6a].map((h) => new THREE.Color(h));
 /** The open ground between a city's buildings. */
 const OLD_ASPHALT = new THREE.Color(0x6a6a68);
+/** Autumn warmth blended into green vertex colors. */
+const AUTUMN = new THREE.Color(0xd8c49a);
 
 /**
  * @param {import('./ground.js').Ground} ground
@@ -38,6 +40,7 @@ export function buildTerrain(ground, grid) {
   const chunks = [];
   group.userData.chunks = chunks;
   const col = new THREE.Color();
+  const autumn = new THREE.Color();
   const H = (i, j) => hf.h[Math.min(n - 1, Math.max(0, j)) * n + Math.min(n - 1, Math.max(0, i))];
 
   for (let cj = 0; cj < cells; cj += CHUNK) {
@@ -69,6 +72,10 @@ export function buildTerrain(ground, grid) {
           const surf = ground.surface[gj * n + gi];
           const paved = (surf === TERRAIN.grass || surf === TERRAIN.dirt) && cityStyle(x, z) !== null;
           col.copy(paved ? OLD_ASPHALT : SURFACE_COLORS[surf]);
+          if (!paved && col.g > col.r && col.g > col.b) {
+            autumn.copy(col).multiply(AUTUMN);
+            col.lerp(autumn, 0.45);
+          }
           const v = 0.82 + 0.3 * fbm(x * 0.02, z * 0.02, 91, 3);
           const slope = Math.min(1, Math.hypot(gx, gz));
           col.multiplyScalar(v * (1 - 0.25 * slope));

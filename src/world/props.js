@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
-import { awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopTexture, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
+import { SHOP_SIGN_ATLAS, awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopTexture, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
 import { cityStyle } from './layout.js';
@@ -18,6 +18,20 @@ import { cityStyle } from './layout.js';
 
 /** Meters per facade texture tile (8 bays of 3 m). */
 const FACADE = 24;
+
+/** @param {number} i @param {number} [span] */
+function signUv(i, span = 1) {
+  const du = 0.5 / 512;
+  const dv = 0.5 / 256;
+  return [i / 8 + du, dv, (i + span) / 8 - du, 1 - dv];
+}
+
+/** @param {number} row */
+function shopSignUv(row) {
+  const { w, h, pad, tileW, tileH, slot } = SHOP_SIGN_ATLAS;
+  const y0 = row * slot + pad;
+  return [(pad + 0.5) / w, 1 - (y0 + tileH - 0.5) / h, (pad + tileW - 0.5) / w, 1 - (y0 + 0.5) / h];
+}
 
 /**
  * @param {Lamp[]} lamps
@@ -233,7 +247,7 @@ function rooftop(b, rng, hw, hd, y) {
     for (const sx of [-w * 0.8, w * 0.8]) b.box('roof', sx, y + 0.75, bz - 0.15, 0.18, 1.5, 0.18, { top: false });
     b.setColor(0xffffff);
     const top = y + 1.5 + 3.6 * k;
-    b.quad('sign', [-w, y + 1.5, bz], [w, y + 1.5, bz], [w, top, bz], [-w, top, bz], [n / 8, 0, (n + 4) / 8, 1]);
+    b.quad('sign', [-w, y + 1.5, bz], [w, y + 1.5, bz], [w, top, bz], [-w, top, bz], signUv(n, 4));
     b.setColor(0x3a3d42);
     b.quad('roof', [w, y + 1.5, bz - 0.05], [-w, y + 1.5, bz - 0.05], [-w, top, bz - 0.05], [w, top, bz - 0.05]);
     return;
@@ -408,7 +422,7 @@ function sign(b, rng, bd, hw, hd, h) {
   const y1 = y0 + 4.4;
   const z0 = hd + 0.15;
   const z1 = hd + 1.25;
-  const r = [i / 8, 0, (i + 1) / 8, 1];
+  const r = signUv(i);
   b.setColor(0xffffff);
   b.quad('sign', [sx + 0.03, y0, z1], [sx + 0.03, y0, z0], [sx + 0.03, y1, z0], [sx + 0.03, y1, z1], r);
   b.quad('sign', [sx - 0.03, y0, z0], [sx - 0.03, y0, z1], [sx - 0.03, y1, z1], [sx - 0.03, y1, z0], r);
@@ -436,8 +450,8 @@ function shophouse(b, rng, bd, hw, hd) {
     const n = (bd.sign + 3) % 8;
     const sx = bd.seed % 2 ? hw - 0.5 : -hw + 0.5;
     b.setColor(0xffffff);
-    b.quad('sign', [sx + 0.03, 4.3, hd + 0.75], [sx + 0.03, 4.3, hd + 0.15], [sx + 0.03, 6.7, hd + 0.15], [sx + 0.03, 6.7, hd + 0.75], [n / 8, 0, (n + 1) / 8, 1]);
-    b.quad('sign', [sx - 0.03, 4.3, hd + 0.15], [sx - 0.03, 4.3, hd + 0.75], [sx - 0.03, 6.7, hd + 0.75], [sx - 0.03, 6.7, hd + 0.15], [n / 8, 0, (n + 1) / 8, 1]);
+    b.quad('sign', [sx + 0.03, 4.3, hd + 0.75], [sx + 0.03, 4.3, hd + 0.15], [sx + 0.03, 6.7, hd + 0.15], [sx + 0.03, 6.7, hd + 0.75], signUv(n));
+    b.quad('sign', [sx - 0.03, 4.3, hd + 0.15], [sx - 0.03, 4.3, hd + 0.75], [sx - 0.03, 6.7, hd + 0.75], [sx - 0.03, 6.7, hd + 0.15], signUv(n));
   }
   if (bd.seed % 4 === 2) {
     b.setColor(0xd8402a);
@@ -452,7 +466,7 @@ function shophouse(b, rng, bd, hw, hd) {
   const i = Math.max(0, bd.sign) % 8;
   const sw = Math.min(bd.w - 0.6, 6.5) / 2;
   b.setColor(0xffffff);
-  b.quad('shopsign', [-sw, 3.15, z + 0.04], [sw, 3.15, z + 0.04], [sw, 3.95, z + 0.04], [-sw, 3.95, z + 0.04], [0, 1 - (i + 1) / 9, 1, 1 - i / 9]);
+  b.quad('shopsign', [-sw, 3.15, z + 0.04], [sw, 3.15, z + 0.04], [sw, 3.95, z + 0.04], [-sw, 3.95, z + 0.04], shopSignUv(i));
   if (i === 1) {
     b.setColor(0xff3a1e);
     for (const sx of [-hw + 0.7, hw - 0.7]) b.box('band', sx, 2.0, hd + 0.5, 0.4, 0.55, 0.4);
@@ -594,6 +608,6 @@ function parking(b, rng, bd, hw, hd) {
   b.setColor(0x8a8e94);
   b.box('roof', px, 2.3, pz, 0.14, 4.6, 0.14);
   b.setColor(0xffffff);
-  b.quad('shopsign', [px - 0.62, 3.6, pz + 0.09], [px + 0.62, 3.6, pz + 0.09], [px + 0.62, 4.6, pz + 0.09], [px - 0.62, 4.6, pz + 0.09], [0, 0, 1, 1 / 9]);
-  b.quad('shopsign', [px + 0.62, 3.6, pz - 0.09], [px - 0.62, 3.6, pz - 0.09], [px - 0.62, 4.6, pz - 0.09], [px + 0.62, 4.6, pz - 0.09], [0, 0, 1, 1 / 9]);
+  b.quad('shopsign', [px - 0.62, 3.6, pz + 0.09], [px + 0.62, 3.6, pz + 0.09], [px + 0.62, 4.6, pz + 0.09], [px - 0.62, 4.6, pz + 0.09], shopSignUv(8));
+  b.quad('shopsign', [px + 0.62, 3.6, pz - 0.09], [px - 0.62, 3.6, pz - 0.09], [px - 0.62, 4.6, pz - 0.09], [px + 0.62, 4.6, pz - 0.09], shopSignUv(8));
 }

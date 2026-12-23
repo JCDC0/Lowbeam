@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
-import { canvasTexture, concreteTexture, makeCanvas } from '../render/textures.js';
+import { barrierConcreteTexture, canvasTexture, concreteTexture, drawWornPaint, makeCanvas } from '../render/textures.js';
 import { BARRIER, PLAZA_PARTS, RAIL } from './highway.js';
 import { AREA_JP, PLAZA_ISLAND } from './layout.js';
 import { FONT } from '../render/fonts.js';
@@ -30,9 +30,10 @@ export function buildHighway(highway, grid) {
   group.userData.chunks = chunks;
 
   const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide });
+  const barrier = psxLambert({ map: barrierConcreteTexture(), baked: true, side: THREE.DoubleSide });
   const steel = psxLambert({ color: 0xaab2b8, baked: true, side: THREE.DoubleSide });
   const post = psxLambert({ color: 0x555a60, baked: true });
-  const mats = { c: concrete, steel, post };
+  const mats = { c: concrete, barrier, steel, post };
 
   /** @type {Map<number, { b: MeshBuilder, x: number, z: number, n: number }>} */
   const builders = new Map();
@@ -51,9 +52,9 @@ export function buildHighway(highway, grid) {
     const L = s.len / 2;
     b.push(s.x, s.y, s.z, s.yaw);
     const u = s.len / 4;
-    b.quad('c', [-hb, 0, -L], [-hb, 0, L], [-ht, H, L], [-ht, H, -L], [0, 0, u, 1]);
-    b.quad('c', [-ht, H, -L], [-ht, H, L], [ht, H, L], [ht, H, -L], [0, 0, u, 0.3]);
-    b.quad('c', [ht, H, -L], [ht, H, L], [hb, 0, L], [hb, 0, -L], [0, 0, u, 1]);
+    b.quad('barrier', [-hb, 0, -L], [-hb, 0, L], [-ht, H, L], [-ht, H, -L], [0, 0, u, 1]);
+    b.quad('barrier', [-ht, H, -L], [-ht, H, L], [ht, H, L], [ht, H, -L], [0, 0.02, u, 0.18]);
+    b.quad('barrier', [ht, H, -L], [ht, H, L], [hb, 0, L], [hb, 0, -L], [0, 1, u, 0]);
     b.pop();
   }
   for (const s of highway.rails) {
@@ -65,7 +66,7 @@ export function buildHighway(highway, grid) {
     b.pop();
   }
   for (const [, e] of builders) {
-    const geo = e.b.geometry(['c', 'steel', 'post']);
+    const geo = e.b.geometry(['c', 'barrier', 'steel', 'post']);
     const mesh = new THREE.Mesh(bakeGeometry(geo.geometry, grid, { wrap: 0.6 }), geo.keys.map((k) => mats[k]));
     mesh.name = 'highway-furniture';
     group.add(mesh);
@@ -83,15 +84,15 @@ const ATLAS_H = 512;
 /** Where each picture sits in a plaza's atlas, in canvas pixels: x, y, w, h. */
 const TILE = {
   etc: [0, 0, 256, 96], cash: [256, 0, 256, 96], mixed: [512, 0, 256, 96], name: [768, 0, 256, 96],
-  go: [0, 96, 64, 64], amber: [128, 96, 32, 32], chevron: [256, 96, 256, 48],
-  fee: [512, 96, 128, 96], cam: [640, 96, 128, 64], hazard: [768, 96, 64, 64], rw: [832, 96, 64, 64],
-  bannerFee: [0, 192, 512, 64], bannerCard: [512, 192, 512, 64], bannerTrap: [0, 256, 512, 64],
-  window: [512, 256, 64, 32],
+  go: [0, 104, 64, 64], amber: [128, 104, 32, 32], chevron: [256, 104, 256, 48],
+  fee: [512, 104, 128, 96], cam: [640, 104, 128, 64], hazard: [768, 104, 64, 64], rw: [832, 104, 64, 64],
+  bannerFee: [0, 208, 512, 64], bannerCard: [512, 208, 512, 64], bannerTrap: [0, 280, 512, 64],
+  window: [512, 280, 64, 32],
 };
-/** A tile's uv rect for `MeshBuilder.quad`. @param {keyof typeof TILE} name */
+/** A tile's uv rect for `MeshBuilder.quad`, inset half a pixel to avoid bleed. @param {keyof typeof TILE} name */
 function uvOf(name) {
   const [x, y, w, h] = TILE[name];
-  return [x / ATLAS_W, 1 - (y + h) / ATLAS_H, (x + w) / ATLAS_W, 1 - y / ATLAS_H];
+  return [(x + 0.5) / ATLAS_W, 1 - (y + h - 0.5) / ATLAS_H, (x + w - 0.5) / ATLAS_W, 1 - (y + 0.5) / ATLAS_H];
 }
 /** @type {Record<string, string>} */
 const KANJI = { KITA: '北', HIGASHI: '東', MINATO: '港', BAYSHORE: '湾岸' };
@@ -258,35 +259,58 @@ function plazaAtlas(pl) {
     g.fillRect(x + 3, y + 3, w / 2 - 5, h - 6);
     g.fillRect(x + w / 2 + 2, y + 3, w / 2 - 5, h - 6);
   }
-  return canvasTexture(c);
+  return canvasTexture(c, { smooth: true });
 }
 
-/** The glass band of the fascia: panes with a blue panel every fourth, repeating. */
+/** @type {THREE.Texture | null} */
+let _fasciaTex = null;
+/** The glass band of the fascia (128 by 64): panes with a blue panel every fourth, repeating. */
 function fasciaTexture() {
-  const c = makeCanvas(64, 32);
+  if (_fasciaTex) return _fasciaTex;
+  const c = makeCanvas(128, 64);
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   g.fillStyle = '#26323c';
-  g.fillRect(0, 0, 64, 32);
+  g.fillRect(0, 0, 128, 64);
   for (let k = 0; k < 4; k++) {
     g.fillStyle = k === 3 ? '#2552b0' : '#8cc2d0';
-    g.fillRect(k * 16 + 1, 1, 14, 30);
+    g.fillRect(k * 32 + 2, 2, 28, 60);
     if (k < 3) {
-      g.fillStyle = '#b4dce4';
-      g.fillRect(k * 16 + 1, 1, 14, 5);
+      const grad = g.createLinearGradient(0, 2, 0, 62);
+      grad.addColorStop(0, '#b4dce4');
+      grad.addColorStop(1, '#587886');
+      g.fillStyle = grad;
+      g.fillRect(k * 32 + 2, 2, 28, 60);
     }
+    const grime = g.createLinearGradient(0, 2, 0, 16);
+    grime.addColorStop(0, 'rgba(20,22,26,0.3)');
+    grime.addColorStop(1, 'rgba(20,22,26,0)');
+    g.fillStyle = grime;
+    g.fillRect(k * 32 + 2, 2, 28, 14);
   }
-  return canvasTexture(c, { repeat: true });
+  _fasciaTex = canvasTexture(c, { repeat: true, smooth: true });
+  return _fasciaTex;
 }
 
-/** Blue ETC lane paint with a white bar every 4 m. */
+/** @type {THREE.Texture | null} */
+let _etcPaintTex = null;
+/** Blue ETC lane paint (32 by 128) with a worn off-white bar every 4 m. */
 function etcPaintTexture() {
-  const c = makeCanvas(16, 64);
+  if (_etcPaintTex) return _etcPaintTex;
+  const c = makeCanvas(32, 128);
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   g.fillStyle = '#2b62c4';
-  g.fillRect(0, 0, 16, 64);
-  g.fillStyle = '#e8eef4';
-  g.fillRect(0, 0, 16, 14);
-  return canvasTexture(c, { repeat: true });
+  g.fillRect(0, 0, 32, 128);
+  for (const cx of [8, 24]) {
+    const wear = g.createLinearGradient(cx - 5, 0, cx + 5, 0);
+    wear.addColorStop(0, 'rgba(18,24,38,0)');
+    wear.addColorStop(0.5, 'rgba(18,24,38,0.22)');
+    wear.addColorStop(1, 'rgba(18,24,38,0)');
+    g.fillStyle = wear;
+    g.fillRect(cx - 5, 0, 10, 128);
+  }
+  drawWornPaint(g, 0, 0, 32, 28, 91, { ragged: false });
+  _etcPaintTex = canvasTexture(c, { repeat: true, smooth: true });
+  return _etcPaintTex;
 }
 
 /**
