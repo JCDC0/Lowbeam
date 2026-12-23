@@ -25,7 +25,7 @@ test('scrapes cost nothing, a crash a share of the hull, a wall at full speed th
   crash(s, 0, -10);
   assert.ok(s.hull < 0.96 && s.hull > 0.8, `hull ${s.hull}`);
   assert.ok(s.dent[0] > 0.2 && s.dent[1] === 0, 'pushed in at the front');
-  assert.equal(crash(s, 0, -34), true);
+  assert.equal(crash(s, 0, -44), true);
   assert.ok(s.totaled && s.hull === 0);
   assert.ok(s.tires.includes('gone') && s.parts.some((p) => p.kind === 'wheel'), 'a wheel comes off');
   s.fuel = 10;

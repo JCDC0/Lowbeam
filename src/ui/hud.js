@@ -162,14 +162,14 @@ export class Hud {
       <svg viewBox="0 0 300 400" aria-hidden="true">
         <path class="hs-track" d="${HULL_ARC_D}" />
         <path class="hs-fill" d="${HULL_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
-        <text class="hs-pct heavy" x="158" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
-        <g class="hs-tires" transform="translate(100, 386)">
+        <text class="hs-pct heavy" x="126" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
+        <g class="hs-tires" transform="translate(46, 372) scale(1.5)">
           <rect class="hs-tire" data-tire="0" x="0" y="0" width="4" height="8" rx="0.8" />
           <rect class="hs-tire" data-tire="1" x="10" y="0" width="4" height="8" rx="0.8" />
           <rect class="hs-tire" data-tire="2" x="0" y="12" width="4" height="8" rx="0.8" />
           <rect class="hs-tire" data-tire="3" x="10" y="12" width="4" height="8" rx="0.8" />
         </g>
-        <text class="hs-engine heavy" x="172" y="369" text-anchor="middle" dominant-baseline="middle" font-size="8.5"></text>
+        <text class="hs-engine heavy" x="172" y="394" text-anchor="middle" dominant-baseline="middle" font-size="8.5"></text>
       </svg>`;
     this.clusterSlot.appendChild(svg);
     this.statusEl = svg;

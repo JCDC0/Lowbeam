@@ -14,7 +14,7 @@ From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
 | The old island, Kurogane | `http://localhost:8052/tools/kurogane.html` |
 | The weapon effects alone | `http://localhost:8052/tools/weapons.html` |
 
-Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camera.
+Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and starts the engine, N is nitrous, C changes the camera.
 
 ## What is in
 
@@ -34,6 +34,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 | Street races near the player, with patrols (0.22.0); the player joins with H (0.23.0) | joined by script, places and prizes tested; the difficulty is from a bench, not from a driver |
 | Four lanes on every two-way road, traffic that steers, firmer grip, slower heat, the curved HUD (0.23.0) | seen on eight roads, in a race and in a chase; the grip not felt by hand |
 | Natural turning, flipped police cars, three kinds of helicopter, racer chases up to heat 5 with 30 cars, OKUYAMA and the farmland (0.24.0) | seen by script, one by one; the new roads driven by script at up to 108 km/h; nobody has played it by hand; rain and storm in the mountains not looked at |
+| Engine fires, oil, tires and wheels, totaled and crushed cars, garages that mend on the way through, the HUD of Jc's sketch, hiding spots, the engine key, faster racers and police (0.25.0) | each seen by script; a bust from a totaled car run through to the tow; nobody has played it by hand, so how hard the car breaks and how fast the police are is a guess from benches |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |

@@ -124,6 +124,15 @@ export function setSrgb(out, rgb) {
   return out.setRGB(rgb[0], rgb[1], rgb[2], THREE.SRGBColorSpace);
 }
 
+/** A disc of light that is gone at its rim. @param {number} r */
+function halo(r) {
+  const g = new THREE.CircleGeometry(r, 40);
+  const c = new Float32Array(g.attributes.position.count * 3);
+  c.fill(1, 0, 3);
+  g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+  return g;
+}
+
 export class SkyView {
   constructor() {
     this.group = new THREE.Group();
@@ -173,15 +182,15 @@ export class SkyView {
     this.moon = new THREE.Mesh(new THREE.CircleGeometry(16, 14), new THREE.MeshBasicMaterial({ color: 0xece6cf, transparent: true, fog: false, depthWrite: false }));
     this.moon.renderOrder = -8;
     this.moonHalo = new THREE.Mesh(
-      new THREE.CircleGeometry(60, 20),
-      new THREE.MeshBasicMaterial({ color: 0x223050, transparent: true, opacity: 0.35, fog: false, depthWrite: false, blending: THREE.AdditiveBlending })
+      halo(75),
+      new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x3a4c78, transparent: true, opacity: 0.35, fog: false, depthWrite: false, blending: THREE.AdditiveBlending })
     );
     this.moonHalo.renderOrder = -9;
     this.sun = new THREE.Mesh(new THREE.CircleGeometry(20, 14), new THREE.MeshBasicMaterial({ color: 0xfff6dc, transparent: true, fog: false, depthWrite: false }));
     this.sun.renderOrder = -8;
     this.sunHalo = new THREE.Mesh(
-      new THREE.CircleGeometry(90, 20),
-      new THREE.MeshBasicMaterial({ color: 0x7a5a30, transparent: true, opacity: 0.4, fog: false, depthWrite: false, blending: THREE.AdditiveBlending })
+      halo(110),
+      new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xb08040, transparent: true, opacity: 0.4, fog: false, depthWrite: false, blending: THREE.AdditiveBlending })
     );
     this.sunHalo.renderOrder = -9;
     this.group.add(this.moonHalo, this.moon, this.sunHalo, this.sun);

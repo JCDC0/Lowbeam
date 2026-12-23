@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.25.0 (2026-12-24)
+
+Cars that break, a HUD without boxes, faster racers and police, and places to hide (Jc, with a sketch of the HUD). Designed by Claude; the HUD and the skills (P13-1) and the fire, oil and parts (P13-2) built by Helium lanes, the places (P13-3) by an Opus lane.
+
+- Racers go by the road and their car, not by the limit: 290 km/h on the expressway, 215 on main roads, 190 in the mountains when it matters. They and the police pass over the middle of two-way roads. Mean race speeds rose from 67 to 108 km/h to 96 to 160 by road, tops 180 to 283.
+- Police: cruiser 240 km/h, Rhino 225, unmarked 300, interceptor 340, quicker off the line. Units spread over the road instead of queuing. A racer chase keeps its pack closer: 15 to 24 units within 260 m on most roads, 7 to 10 on the coast road; before the last fixes a pile-up could wreck 15 of 30.
+- Drivers in the inner lane speed up out of a chase's way; stopped cars in every lane used to hold up the whole pack.
+- A blown engine no longer limps: it burns, pulls ever less for nine seconds and spills oil, then stands. Oil makes the player slide and sends traffic and police spinning.
+- The player's car has a hull. Hits dent the panels they fall on, burst tires and take wheels off; at zero the car is totaled: a fireball, a crushed, burnt body, a bust in a chase, else a tow to a garage. Police, racers and civilians break up the same way when they are destroyed, hit hard enough or land on their roof.
+- Tires: flat or gone, wheel by wheel, with less grip, a lower top speed and a pull to the side; a flat driven on loses the wheel. They no longer mend by themselves. The spike strip is new, longer and blinks.
+- Garages mend everything as the car drives through, in a chase too, for what the player has.
+- Fire, exhaust and nitrous are one lit particle system: rolling flames, billowing smoke, blue jets in place of the cones.
+- HUD: no boxes, no fishnet. A ring round the minimap (busted, escape, heat; one blue circle in the cooldown), bounty, kills and time over the speedometer, the police row over five skills on an arc. Turbo (4) and jammer (5) are new.
+- 28 hiding spots, 10 garages and 9 hideouts, furnished and beside the roads. In one, unseen, the police give up 4 times faster, 6.4 times with the engine off (G). The cooldown in the open is longer: 17 to 29 s by heat, 12 before.
+- G stops the engine anywhere: dark, silent, hard to make out for a searching unit, and it cools three times faster.
+
 ## 0.24.0 (2026-12-23)
 
 Cars that turn as cars do, new helicopters, racers with the police behind them, a mountain region and more farmland (Jc). Designed by Claude; the helicopters (P12-1) and the racer chases (P12-2) built by Helium lanes, the model and the map (P12-3) by an Opus lane.

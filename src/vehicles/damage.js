@@ -15,7 +15,7 @@ import { clamp } from '../core/mathx.js';
 /** @typedef {{ kind: 'wheel' | 'bumper' | 'hood' | 'door' | 'mirror' | 'scrap', wheel?: number, side?: number }} LostPart */
 
 /** Speed lost in a hit (m/s) that does nothing yet, and the one that kills a whole car. */
-export const HULL = { free: 2.4, dead: 32, power: 1.8 };
+export const HULL = { free: 2.4, dead: 42, power: 1.8 };
 /** What a flat and a missing wheel leave of its axle's grip and of the top speed, and how hard they pull to their side (rad/s2 at speed). */
 export const TIRE = {
   flat: { grip: 0.6, top: 0.72, pull: 0.5 },
