@@ -51,6 +51,8 @@ export async function bake(quality = 0.82) {
       cam.updateMatrixWorld(true);
       world.update(cam, new THREE.Vector3(cx, 0, cz));
       world.skyView.group.visible = false;
+      // The coarse mountains for the horizon would lie over the roads.
+      if (world.range) world.range.visible = false;
       for (const c of [...world.groundChunks, ...world.treeChunks]) c.mesh.visible = Math.hypot(c.x - cx, c.z - cz) < half * 2.4 + 200;
       for (const [o] of lods) {
         o.update = () => {};
