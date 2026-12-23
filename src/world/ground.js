@@ -139,6 +139,9 @@ export class Ground {
           if (inf.road.surface === 'gravel' && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
         }
         for (const pad of this.flats) {
+          // Past this square a lot no longer shapes the ground: a million vertices skip nearly all of them.
+          const reach = pad.hw + pad.hd + FLAT + BLEND;
+          if (Math.abs(x - pad.cx) > reach || Math.abs(z - pad.cz) > reach) continue;
           const e = padDistance(pad, x, z);
           const pw = 1 - smoothstep(FLAT, FLAT + BLEND, e);
           if (pw > w) {

@@ -834,7 +834,7 @@ function buildSolidIndex(solidBoxes) {
 }
 
 /**
- * Precomputes bounding boxes of agricultural fields (`rice-plain`, `rice-terraces`, `tea-terraces`)
+ * Precomputes bounding boxes of agricultural fields (`rice-plain`, `rice-terraces`, `tea-terraces`, `FIELDS`)
  * and hamlet circles so step classification stays fast.
  */
 function makeClassifier(roadIndex) {
@@ -842,6 +842,7 @@ function makeClassifier(roadIndex) {
   const hamlets = /** @type {{ at: number[], r: number }[]} */ (LAYOUT.HAMLETS || []);
   const fieldBoxes = /** @type {{ id: string, at: number[], size: number[] }[]} */ (LAYOUT.LANDMARKS || [])
     .filter((l) => l.id === 'rice-plain' || l.id === 'rice-terraces' || l.id === 'tea-terraces')
+    .concat(LAYOUT.FIELDS || [])
     .map((l) => ({ x0: l.at[0] - l.size[0] / 2 - 35, x1: l.at[0] + l.size[0] / 2 + 35, z0: l.at[1] - l.size[1] / 2 - 35, z1: l.at[1] + l.size[1] / 2 + 35 }));
   const zones = /** @type {import('./layout.js').Zone[]} */ (LAYOUT.ZONES || []);
 
@@ -877,9 +878,11 @@ function makeClassifier(roadIndex) {
     }
     const r = nearest ? nearest.road : null;
     const cls = r ? r.def.cls : '';
+    const own = r?.def.fence;
     if (r && (cls === 'expressway' || cls === 'ramp') && bestEdge < 20) return 'net';
     if ((r && cls === 'street' && bestEdge < 18) || inHamlet(mx, mz) || nearCity(mx, mz)) return 'wall';
     if ((r && r.surface === 'gravel' && bestEdge < 18) || inField(mx, mz)) return 'farm';
+    if (own && bestEdge < 22) return own;
     if ((r && (cls === 'mountain' || cls === 'forest') && bestEdge < 22) || inZoneKind(mx, mz, 'forest') || inZoneKind(mx, mz, 'mountain')) return 'timber';
     return 'rail';
   };

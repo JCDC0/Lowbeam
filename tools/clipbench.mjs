@@ -1,5 +1,5 @@
 /**
- * Civilian clipping bench: runs the traffic for 70 s at seven places on the island and counts how
+ * Civilian clipping bench: runs the traffic for 70 s at a few places on the map and counts how
  * often a civilian driving on its lane has any of its three body circles inside a static shape (a
  * pole, a signal, a barrier, a wall), and with which shape, on which road. Civilians in `drive`
  * mode are not checked against the world by the sim (`B4-civilian-world-collisions.md`), so this
@@ -46,6 +46,7 @@ const spots = [
   ['downtown', 'chuo', 600], ['dori', 'dori', 900], ['harbor', 'harbor', 1200], ['route1', 'c1-f', 5000],
   ['kuroganeline', 'c3-f', 1500], ['r18', 'r18', 1500], ['naikan', 'naikan', 3000],
   ['minato', 'minato', 2600], ['tani', 'tani', 2300], ['ohashi', 'ohashi', 1900], ['hama', 'hama', 900],
+  ['skyline', 'unkai', 3900], ['valley', 'oku', 1500], ['pass', 'shiramine', 1200], ['farm', 'minori', 900],
 ].filter(([, id]) => g.roads.byId.has(id));
 const wall = new Map();
 const shapes = new Map();

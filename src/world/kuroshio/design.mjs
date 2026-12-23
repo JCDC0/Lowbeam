@@ -66,6 +66,8 @@ export const EXPRESSWAY = {
     [4740, 13], [5200, 9], [5660, 13], [6120, 8], [6580, 11], [7050, 8], [7520, 12], [8000, 10], [8600, 15],
     [9252, 18],
   ],
+  /** Two windows in the wood on the land side: OKUYAMA's snow over the valley. On the forward carriageway, the outer one there. */
+  open: [{ side: 'left', from: 2560, to: 2940, reach: 210 }, { side: 'left', from: 4760, to: 5080, reach: 210 }],
   /** The city viaduct, the same lift on both carriageways. */
   lifts: [{ at: [-2350.8, 2590.3], height: 10, half: 780, flat: 900 }],
   /** Half width 5.6 to the edge of the crossing road: c1-r ends and c1-f starts there, no turnaround. */
@@ -121,6 +123,7 @@ export const ROADS = [
       { at: [521.6, 1059.9], height: 7.4, half: 196, flat: 36 },
       { at: [1121.5, 1455.6], height: 19, half: 480, flat: 60 },
     ],
+    open: [{ side: 'left', from: 0, to: 430, reach: 90 }, { side: 'right', from: 0, to: 430, reach: 90 }],
     points: [
       [-230, -130], [-60, 190], [250, 560], [339.7, 888.3], [434.3, 977.5], [521.6, 1059.9],
       [608.9, 1142.2], [703.5, 1231.4], [870, 1330], [1120, 1455], [1360, 1530], [1580, 1535], [1770, 1500],
@@ -139,6 +142,7 @@ export const ROADS = [
       { at: [2137.3, -1162], height: 7.4, half: 196, flat: 36 },
     ],
     bumps: [{ at: [-997, 933.2], height: 1.7, half: 22 }],
+    open: [{ side: 'left', from: 900, to: 2900, reach: 64 }, { side: 'right', from: 900, to: 2900, reach: 64 }],
     points: [
       [-1160, 2199.1], [-1224, 2085.9], [-1283, 1981.4], [-1342, 1876.9], [-1405.9, 1763.7], [-1500, 1590],
       [-1400, 1330], [-1130, 1060], [-860, 800], [-620, 540], [-420, 190], [-230, -130], [10, -430],
@@ -367,6 +371,97 @@ export const ROADS = [
       [0, 158], [1880, 21],
     ],
   },
+  // The farm road round the paddies.
+  {
+    id: 'minori', name: 'MINORI FARM ROAD', jp: '実り街道', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.705, smooth: 30, maxGrade: 0.09, lines: 'lanes',
+    lamps: [{ from: [-1760, 1226], to: [-1990, 1165], every: 34 }],
+    open: [{ side: 'left', from: 0, to: 1560, reach: 120 }, { side: 'right', from: 0, to: 1560, reach: 120 },
+      { side: 'left', from: 1560, to: 2360, reach: 44 }, { side: 'right', from: 1560, to: 2360, reach: 44 }],
+    points: [
+      [-1245.3, 1165.2], [-1330, 1085], [-1480, 1080], [-1640, 1190], [-1820, 1230], [-2010, 1150],
+      [-2140, 980], [-2170, 780], [-2100, 590], [-1950, 470], [-1760, 440], [-1580, 420], [-1450, 320],
+      [-1440, 200], [-1412, 112], [-1400.2, 74.5],
+    ],
+    elev: [
+      [0, 9.8], [652, 12], [1077, 14.5], [1486, 15.5], [2436, 89.5], [2475, 91.5],
+    ],
+  },
+  // OKUYAMA, the high country in the northwest.
+  {
+    id: 'unkai', name: 'UNKAI SKYLINE', jp: '雲海スカイライン', cls: 'mountain', surface: 'asphalt', fence: 'rail', wild: true,
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.69, smooth: 30, maxGrade: 0.095, lines: 'lanes',
+    lamps: [{ from: [-2992, -1746], to: [-2846, -1734], every: 28 }],
+    open: [{ side: 'left', from: 1000, to: 3380, reach: 130 }, { side: 'right', from: 3480, to: 4350, reach: 60 }],
+    points: [
+      [-2970, 1516.6], [-3060, 1400], [-3200, 1290], [-3390, 1190], [-3500, 1010], [-3510, 790],
+      [-3400, 610], [-3450, 400], [-3520, 220], [-3440, 40], [-3510, -150], [-3590, -340], [-3490, -560],
+      [-3420, -760], [-3470, -950], [-3400, -1130], [-3250, -1290], [-3290, -1480], [-3170, -1680],
+      [-3000, -1745], [-2850, -1735], [-2730, -1610], [-2700, -1440], [-2640, -1300], [-2560, -1222],
+      [-2473.3, -1181.4],
+    ],
+    elev: [
+      [0, 22], [977, 96], [1803, 160], [3065, 256], [3484, 286], [3906, 324], [4058, 324], [4769, 276.6],
+    ],
+  },
+  {
+    id: 'oku', name: 'OKUYAMA VALLEY ROAD', jp: '奥山街道', cls: 'mountain', surface: 'asphalt', fence: 'rail', wild: true,
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.68, smooth: 30, maxGrade: 0.095, lines: 'lanes',
+    lamps: [{ from: [-2440, -2688], to: [-2850, -2664], every: 30 }],
+    open: [{ side: 'left', from: 330, to: 2120, reach: 90 }, { side: 'right', from: 960, to: 1330, reach: 70 }, { side: 'right', from: 2230, to: 3820, reach: 120 }],
+    lifts: [{ at: [-3420, -2370], height: 4, half: 185, flat: 96 }],
+    points: [
+      [-1235, -2370.5], [-1262, -2470], [-1330, -2600], [-1480, -2715], [-1700, -2742], [-1900, -2690],
+      [-2120, -2662], [-2330, -2702], [-2540, -2660], [-2750, -2682], [-2900, -2654], [-3060, -2645],
+      [-3200, -2610], [-3330, -2520], [-3420, -2370], [-3475, -2200], [-3470, -2030], [-3530, -1850],
+      [-3610, -1680], [-3570, -1500], [-3590, -1330], [-3500, -1210], [-3407.5, -1119],
+    ],
+    elev: [
+      [0, 282], [251, 262], [1888, 146], [2048, 143], [2193, 143], [2352, 143], [2528, 143], [2707, 155],
+      [3896, 256],
+    ],
+  },
+  {
+    id: 'shiramine', name: 'SHIRAMINE PASS', jp: '白峰峠', cls: 'mountain', surface: 'asphalt', fence: 'rail', wild: true,
+    hw: 6.4, lanes: 4, limit: 60, priority: 2.67, smooth: 16, maxGrade: 0.09, lines: 'lanes',
+    open: [{ side: 'left', from: 60, to: 2780, reach: 22 }, { side: 'right', from: 60, to: 2780, reach: 22 }],
+    lifts: [{ at: [-2900, -2562], height: 3, half: 78, flat: 26 }],
+    points: [
+      [-3000, -1745.3], [-3012, -1774], [-2999, -1806], [-2972, -1832], [-2940, -1842.6], [-2905.5, -1843.8],
+      [-2898.1, -1844.8], [-2891.4, -1848], [-2885.9, -1853.1], [-2882.3, -1859.6], [-2880.8, -1866.9],
+      [-2881.6, -1874.3], [-2884.7, -1881.1], [-2889.6, -1886.7], [-2896, -1890.5], [-2903.3, -1892.1],
+      [-2951.6, -1895.6], [-3000, -1899], [-3048.4, -1902.4], [-3096.7, -1905.9], [-3103.8, -1907.4],
+      [-3110.1, -1911.1], [-3115, -1916.4], [-3118.1, -1922.9], [-3119.2, -1930], [-3118.1, -1937.2],
+      [-3114.9, -1943.7], [-3110, -1949], [-3103.7, -1952.6], [-3096.6, -1954.1], [-3045.8, -1957.6],
+      [-2995, -1961], [-2944.2, -1964.4], [-2893.4, -1967.9], [-2886.3, -1969.4], [-2880, -1973],
+      [-2875.1, -1978.3], [-2871.9, -1984.8], [-2870.8, -1992], [-2871.9, -1999.1], [-2875, -2005.6],
+      [-2879.9, -2010.9], [-2886.2, -2014.6], [-2893.3, -2016.1], [-2941.6, -2019.6], [-2990, -2023],
+      [-3038.4, -2026.4], [-3086.7, -2029.9], [-3093.8, -2031.4], [-3100, -2035], [-3104.9, -2040.3],
+      [-3108.1, -2046.8], [-3109.2, -2053.9], [-3108.2, -2061], [-3105.1, -2067.6], [-3100.2, -2072.9],
+      [-3093.9, -2076.5], [-3086.9, -2078.1], [-3043.5, -2081.6], [-3000, -2085], [-2956.5, -2088.4],
+      [-2913.1, -2091.9], [-2906.1, -2093.5], [-2899.8, -2097.1], [-2894.9, -2102.4], [-2891.8, -2109],
+      [-2890.8, -2116.1], [-2891.9, -2123.2], [-2895.1, -2129.7], [-2900, -2135], [-2906.2, -2138.6],
+      [-2913.3, -2140.1], [-2961.6, -2143.6], [-3010, -2147], [-3058.4, -2150.4], [-3106.7, -2153.9],
+      [-3113.8, -2155.5], [-3120.1, -2159.1], [-3125, -2164.4], [-3128.1, -2170.9], [-3129.2, -2178.1],
+      [-3128.1, -2185.3], [-3124.9, -2191.8], [-3119.9, -2197.1], [-3113.6, -2200.6], [-3106.5, -2202.2],
+      [-3050.7, -2205.6], [-2995, -2209], [-2939.3, -2212.4], [-2883.5, -2215.8], [-2876.4, -2217.4],
+      [-2870.1, -2220.9], [-2865.1, -2226.2], [-2861.9, -2232.7], [-2860.8, -2239.9], [-2861.9, -2247.1],
+      [-2865, -2253.6], [-2869.9, -2258.9], [-2876.2, -2262.5], [-2883.3, -2264.1], [-2931.6, -2267.6],
+      [-2980, -2271], [-3028.4, -2274.4], [-3076.7, -2277.9], [-3083.8, -2279.4], [-3090, -2283],
+      [-3094.9, -2288.3], [-3098.1, -2294.8], [-3099.2, -2301.9], [-3098.2, -2309], [-3095.1, -2315.6],
+      [-3090.2, -2320.9], [-3083.9, -2324.5], [-3076.9, -2326.1], [-3033.5, -2329.6], [-2990, -2333],
+      [-2946.5, -2336.4], [-2903.1, -2339.9], [-2896.1, -2341.5], [-2889.8, -2345.1], [-2885, -2350.4],
+      [-2881.9, -2356.9], [-2880.8, -2364.1], [-2881.9, -2371.2], [-2885, -2377.7], [-2889.9, -2382.9],
+      [-2896.2, -2386.5], [-2903.2, -2388.1], [-2949.1, -2391.6], [-2995, -2395], [-3040.9, -2398.4],
+      [-3086.8, -2401.9], [-3094.4, -2403.7], [-3101, -2407.8], [-3105.9, -2413.8], [-3108.7, -2421.1],
+      [-3109, -2428.9], [-3106.9, -2436.4], [-3102.5, -2442.8], [-3096.2, -2447.4], [-3088.8, -2449.9],
+      [-3081.1, -2449.9], [-2985, -2455], [-2930, -2480], [-2902, -2530], [-2899, -2600], [-2900, -2654],
+    ],
+    elev: [
+      [0, 324], [2799, 149.5], [2857, 148], [2927, 147], [2981, 146],
+    ],
+  },
+  // End of OKUYAMA.
 ];
 
 /**
@@ -384,6 +479,7 @@ export const SHORTCUTS = [
   {
     id: 'sc-dike', name: 'RICE DIKE TRACK', jp: '畦道', from: 'tani', to: 'yama', surface: 'gravel', hw: 3.2,
     bumps: [{ at: [-1272.9, 546.7], height: 1.5, half: 15 }],
+    open: [{ side: 'left', from: 0, to: 760, reach: 130 }, { side: 'right', from: 0, to: 760, reach: 130 }],
     points: [[-1134.8, 1055.1], [-1210, 760], [-1290, 440], [-1239.7, 25.2]],
     elev: [[0, 10], [1054, 78]],
     why: 'dodges the YAMA x TANI crossing',
@@ -542,6 +638,40 @@ export const SHORTCUTS = [
     elev: [[0, 34], [703, 30.6]],
     why: 'dodges the TOUGE x KAZE junction',
   },
+  {
+    id: 'sc-karamatsu', name: 'LARCH FOREST TRACK', jp: '唐松林道', from: 'unkai', to: 'shiramine', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-2698, -1894], height: 1.5, half: 15 }],
+    points: [[-2708.4, -1552.4], [-2640, -1620], [-2620, -1760], [-2700, -1900], [-2690, -2030], [-2760, -2130], [-2830, -2140], [-2884.4, -2114.4]],
+    elev: [[0, 307.9], [320, 288], [791, 245.1]],
+    why: 'skips the saddle and the first five hairpins',
+  },
+  {
+    id: 'sc-kamoshika', name: 'SEROW TRACK', jp: '羚羊道', from: 'unkai', to: 'oku', surface: 'gravel', hw: 3.2,
+    points: [[-3295.3, -1486.8], [-3360, -1525], [-3395, -1615], [-3465, -1650], [-3512, -1575], [-3500, -1485], [-3566, -1446]],
+    elev: [[0, 286.5], [516, 222]],
+    why: 'drops off the skyline to the cliff road',
+  },
+  {
+    id: 'sc-kiba', name: 'TIMBER YARD TRACK', jp: '木場道', from: 'oku', to: 'oku', surface: 'gravel', hw: 3.2,
+    points: [[-1550.6, -2741.3], [-1585, -2805], [-1690, -2835], [-1810, -2805], [-1874.8, -2702.4]],
+    elev: [[0, 243.2], [170, 241], [432, 220]],
+    why: 'round the back of a block on the valley road',
+  },
+  {
+    id: 'sc-azemichi', name: 'PADDY TRACK', jp: '田んぼ道', from: 'minori', to: 'minori', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-1726, 809], height: 1.5, half: 15 }],
+    open: [{ side: 'left', from: 0, to: 640, reach: 150 }, { side: 'right', from: 0, to: 640, reach: 150 }],
+    points: [[-1690, 1202.9], [-1715, 1030], [-1722, 860], [-1740, 680], [-1792.6, 449.9]],
+    elev: [[0, 11.5], [430, 13.5], [762, 42.7]],
+    why: 'straight through the paddies, cuts off the farm road',
+  },
+  {
+    id: 'sc-mizuho', name: 'CANAL TRACK', jp: '水路端', from: 'tani', to: 'ohashi', surface: 'gravel', hw: 3.2,
+    open: [{ side: 'left', from: 0, to: 560, reach: 110 }, { side: 'right', from: 0, to: 560, reach: 110 }],
+    points: [[-545, 434.3], [-420, 505], [-260, 530], [-90, 470], [65.3, 345.6]],
+    elev: [[0, 12.1], [330, 14], [688, 31.9]],
+    why: 'from the valley road to the hill of the bridge road, behind MIZUHO',
+  },
 ];
 
 /** Notes on the bumps above: the landing is clear and near straight for 120 m either way. */
@@ -558,23 +688,38 @@ export const JUMPS = [
  * segment chain or box (0 inside `core`), w = 1 - smoothstep(core, core + fall, d), and
  * h = lerp(h, height, w). A ridge or peak only ever raises, a plain, shelf or basin moves both ways.
  * `noise` [amplitude, wavelength] is added to `height` as amplitude * fbm(x / wavelength, z / wavelength).
- * A ridge's height is interpolated along its points [x, z, height].
+ * A ridge's height is interpolated along its points [x, z, height], a plain's too when it has no `height` of its own.
+ * An `alp` is a sharp range: crest [x, z, height], w = (1 - d / fall) ^ sharp, with `noise` meters of rock ribs and spurs
+ * `spur` meters apart cut `cut` meters deep (`alp` in terrain-shape.js).
  */
 export const TERRAIN = {
   base: 9,
   shapes: [
     { id: 'main-ridge', kind: 'ridge', core: 90, fall: 1250, noise: [34, 520],
-      points: [[-3450, 900, 110], [-3150, 100, 270], [-3100, -1000, 370], [-2450, -2150, 430], [-1300, -2800, 390], [-200, -2950, 290], [900, -3300, 165], [2000, -3440, 60]] },
-    { id: 'kuro-dake', kind: 'peak', x: -2350, z: -2250, height: 480, core: 60, fall: 520, noise: [24, 260] },
+      points: [[-3400, 950, 92], [-3380, 640, 118], [-3400, 0, 168], [-3380, -700, 226], [-3270, -1450, 292], [-3000, -1745, 332], [-2600, -1950, 292], [-2100, -1980, 296],
+        [-1640, -2100, 326], [-1250, -2420, 300], [-1000, -2850, 312], [-200, -2950, 290], [900, -3300, 165], [2000, -3440, 60]] },
     { id: 'summit-shoulder', kind: 'peak', x: -1640, z: -1900, height: 325, core: 120, fall: 650, noise: [16, 300] },
     { id: 'taki-spur', kind: 'ridge', core: 60, fall: 460, noise: [10, 240], points: [[-2330, -200, 188], [-2410, -560, 222], [-2410, -900, 258], [-2350, -1350, 280]] },
     { id: 'dam-spur', kind: 'ridge', core: 60, fall: 520, noise: [14, 260], points: [[-1250, -2300, 285], [-1560, -1500, 200], [-1480, -900, 120], [-1300, -400, 95]] },
     { id: 'yama-spur', kind: 'ridge', core: 70, fall: 420, noise: [8, 240], points: [[-2350, 150, 176], [-1840, 90, 126], [-1240, 40, 78], [-800, 80, 44]] },
+    { id: 'kuro-spur', kind: 'ridge', core: 110, fall: 330, noise: [8, 240], points: [[-2510, 1000, 50], [-2570, 850, 88], [-2590, 720, 114], [-2650, 520, 140], [-2560, 300, 160], [-2400, 160, 172]] },
     { id: 'mori-spur', kind: 'ridge', core: 70, fall: 420, noise: [8, 240], points: [[480, -2560, 160], [520, -2060, 112], [780, -1700, 68], [980, -1350, 36]] },
     { id: 'cedar-spur', kind: 'ridge', core: 60, fall: 480, noise: [12, 240], points: [[250, -2450, 180], [250, -1950, 120], [350, -1500, 60]] },
+    { id: 'dam-slope', kind: 'plain', core: 70, fall: 330, noise: [10, 220], points: [[-900, -2300, 245], [-880, -2080, 185], [-880, -1850, 108], [-830, -1740, 78], [-930, -1620, 50], [-1090, -1490, 34], [-1120, -1300, 18]] },
+    // OKUYAMA: the river's valley cut through the plateau first, then the range raised round it.
+    { id: 'oku-valley', kind: 'plain', core: 75, fall: 330, noise: [5, 160],
+      points: [[-1235, -2400, 280], [-1330, -2590, 258], [-1480, -2660, 245], [-1700, -2675, 230], [-2120, -2610, 201], [-2540, -2610, 171], [-2900, -2610, 145], [-3200, -2560, 140], [-3420, -2400, 138], [-3640, -2300, 90]] },
+    { id: 'oku-floor', kind: 'plain', core: 220, fall: 270, noise: [16, 260], points: [[-3420, -3080, 140], [-2700, -3120, 185], [-2000, -3130, 205], [-1300, -3080, 235]] },
+    { id: 'oku-dake', kind: 'alp', core: 0, fall: 560, sharp: 1.55, noise: 46, spur: 150, cut: 62, points: [[-3440, -3170, 330], [-3190, -3050, 425], [-2960, -3100, 530], [-2770, -3140, 440], [-2540, -3240, 370]] },
+    { id: 'shiro-mine', kind: 'alp', core: 0, fall: 540, sharp: 1.55, noise: 44, spur: 135, cut: 60, points: [[-2540, -3240, 370], [-2270, -3150, 415], [-2070, -3190, 505], [-1870, -3140, 425], [-1620, -3260, 360]] },
+    { id: 'tengu-dake', kind: 'alp', core: 0, fall: 520, sharp: 1.55, noise: 42, spur: 125, cut: 56, points: [[-1620, -3260, 360], [-1420, -3080, 410], [-1270, -3060, 460], [-960, -3200, 320]] },
+    { id: 'kuro-horn', kind: 'alp', core: 0, fall: 480, sharp: 1.6, noise: 42, spur: 120, cut: 52, points: [[-2590, -2110, 340], [-2370, -2210, 505], [-2210, -2130, 415], [-2010, -2140, 325]] },
+    { id: 'kami-dake', kind: 'alp', core: 0, fall: 420, sharp: 1.6, noise: 38, spur: 110, cut: 46, points: [[-2840, -470, 290], [-2930, -740, 385], [-2890, -950, 445], [-2960, -1200, 350]] },
+    { id: 'ski-run', kind: 'plain', core: 22, fall: 62, points: [[-2146, -2720, 203], [-2130, -2830, 246], [-2092, -2930, 306], [-2104, -3044, 392]] },
     { id: 'valley', kind: 'plain', core: 260, fall: 420, height: 14, noise: [2, 400],
       points: [[-1350, 1350], [-420, 250], [350, -700], [1100, -1130], [1750, -1270]] },
     { id: 'rice-plain', kind: 'plain', core: 330, fall: 260, height: 10, noise: [0.6, 300], points: [[-1350, 1000], [-820, 560]] },
+    { id: 'rice-west', kind: 'plain', core: 240, fall: 200, noise: [0.8, 260], points: [[-1960, 1000, 13], [-1880, 700, 14], [-1420, 760, 11]] },
     { id: 'coast-hill-west', kind: 'ridge', core: 40, fall: 300, noise: [8, 180], points: [[-420, 1080, 40], [-40, 830, 56], [120, 560, 48]] },
     { id: 'tea-hill', kind: 'ridge', core: 40, fall: 280, noise: [8, 180], points: [[420, 330, 40], [560, -60, 58], [900, -420, 50]] },
     { id: 'kaze-hill', kind: 'ridge', core: 40, fall: 330, noise: [8, 200], points: [[1560, -1850, 58], [2080, -2480, 74], [2560, -2620, 48]] },
@@ -593,6 +738,29 @@ export const TERRAIN = {
    */
   bench: { every: 10, core: 28, fall: 105, radius: 150 },
 };
+
+/** Where the land falls away beside a road from its verge on, `slope` down for each meter out: the high open stretches over the west cliffs. */
+export const DROPS = [
+  { road: 'unkai', side: 'left', from: 980, to: 3010, slope: 0.95 },
+  { road: 'oku', side: 'right', from: 2640, to: 3760, slope: 1.05 },
+];
+
+/** Snow lies over `line`, its edge up to `soft` meters off it; the wood thins from the first height in `wood` and ends at the second. */
+export const SNOW = {
+  line: 352, soft: 22, wood: [285, 345],
+  pistes: [[[-2146, -2716, 30], [-2130, -2830, 23], [-2092, -2930, 21], [-2104, -3044, 28]]],
+};
+
+/**
+ * Rivers: beds cut into the land after the road benches, each point [x, z, water level, half the bed's width].
+ * `depth` is the bed under the water, `bank` how far the cut takes to come up to the land. A road crosses on a lift.
+ */
+export const RIVERS = [
+  { id: 'okugawa', name: 'OKU RIVER', jp: '奥川', depth: 1.6, bank: 26,
+    points: [[-1622, -2606, 226, 6], [-1900, -2582, 207, 7], [-2120, -2556, 192, 7], [-2330, -2598, 177, 8], [-2540, -2556, 163, 8], [-2750, -2582, 149, 9], [-2899, -2562, 139, 9],
+      [-3060, -2546, 129, 9], [-3200, -2500, 118, 9], [-3310, -2424, 106, 10], [-3420, -2370, 92, 11], [-3540, -2314, 50, 11], [-3620, -2280, 6, 12], [-3700, -2290, -1.4, 16]] },
+  { id: 'oku-pond', name: 'OKUYAMA INTAKE', jp: '奥山取水堰', depth: 5, bank: 22, points: [[-1450, -2572, 239, 26], [-1520, -2590, 239, 34], [-1614, -2606, 239, 28]] },
+];
 
 /**
  * The pursuit breakers' lots: something tall beside the road that a car can ram, and that comes down across the road on whoever
@@ -625,6 +793,10 @@ export const BREAKERS = [
   { id: 'bk-kuro-9490', road: 'kuro', near: [890.7, -2722.5], side: 'left', w: 14, d: 8, breaker: 'logs' },
   { id: 'bk-mori-1250', road: 'mori', near: [758.6, -1598.4], side: 'left', w: 14, d: 8, breaker: 'logs' },
   { id: 'bk-dam-1180', road: 'dam', near: [-860.1, -1951.2], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-unkai-1345', road: 'unkai', near: [-3429, 460], side: 'right', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-oku-715', road: 'oku', near: [-1750, -2734], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-oku-3195', road: 'oku', near: [-3591, -1738], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-minori-1345', road: 'minori', near: [-2158, 717], side: 'right', w: 14, d: 8, breaker: 'tank' },
   { id: 'bk-c1-f-2090', road: 'c1-f', near: [-1378.8, 2027.6], side: 'left', w: 14, d: 8, breaker: 'sign' },
   { id: 'bk-c1-f-3040', road: 'c1-f', near: [-514.9, 1642.1], side: 'left', w: 14, d: 8, breaker: 'tank' },
   { id: 'bk-c1-f-4140', road: 'c1-f', near: [442.6, 1128.2], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
@@ -659,12 +831,21 @@ export const LAYBYS = [
   { id: 'lb-iso-494', road: 'iso', near: [809.8, 754.2], side: 'left', w: 18, d: 6, layby: true },
   { id: 'lb-chaya-1008', road: 'chaya', near: [733.9, 111.2], side: 'right', w: 18, d: 6, layby: true },
   { id: 'lb-dam-2120', road: 'dam', near: [-773.9, -1681.1], side: 'left', w: 18, d: 6, layby: true },
+  { id: 'lb-unkai-1803', road: 'unkai', near: [-3440, 40], side: 'right', w: 18, d: 6, layby: true },
+  { id: 'lb-minori-410', road: 'minori', near: [-1593.2, 1160.4], side: 'right', w: 18, d: 6, layby: true },
   { id: 'lb-minato-1767', road: 'minato', near: [-3331.7, 2710.0], side: 'right', w: 18, d: 6, layby: true },
 ];
 
 /** Paved ground that is no lot of its own, level with the road beside it: the container pier, open to drive on. */
 export const APRONS = [
   { id: 'pier', name: 'KUROSHIO CONTAINER PIER', road: 'futo', near: [-2960, 3262], side: 'right', w: 300, d: 180.5 },
+  { id: 'ap-lodge', name: 'SHIRAMINE SKI GROUND', road: 'oku', near: [-2150, -2664], side: 'right', w: 74, d: 44 },
+  { id: 'ap-onsen', name: 'OKUYU ONSEN', road: 'oku', near: [-2577, -2660.8], side: 'right', w: 66, d: 42 },
+  { id: 'ap-ropeway', name: 'OKU-DAKE ROPEWAY', road: 'oku', near: [-2795, -2676], side: 'right', w: 36, d: 46 },
+  { id: 'ap-unkai', name: 'SEA OF CLOUDS LOOKOUT', road: 'unkai', near: [-3466, -979], side: 'left', w: 62, d: 18 },
+  { id: 'ap-shrine', name: 'SHIRAMINE SHRINE', road: 'unkai', near: [-2896, -1748.2], side: 'right', w: 40, d: 40 },
+  { id: 'ap-market', name: 'MICHI-NO-EKI INAHO', road: 'tani', near: [-659.7, 590.7], side: 'right', w: 64, d: 38 },
+  { id: 'ap-elevator', name: 'INAHO GRAIN ELEVATOR', road: 'minori', near: [-2150, 940], side: 'right', w: 62, d: 48 },
   ...BREAKERS,
   ...LAYBYS,
 ];
@@ -693,6 +874,9 @@ export const HAMLETS = [
   { id: 'inaho', name: 'INAHO HAMLET', jp: '稲穂', at: [-480, 300], r: 170, houses: 22 },
   { id: 'chaya', name: 'CHAYA HAMLET', jp: '茶屋', at: [420, -240], r: 130, houses: 14 },
   { id: 'hoshi', name: 'HOSHI VILLAGE', jp: '星島集落', at: [2080, 1480], r: 180, houses: 24 },
+  { id: 'okuyu', name: 'OKUYU ONSEN', jp: '奥湯温泉', at: [-2640, -2672], r: 175, houses: 20 },
+  { id: 'minori', name: 'MINORI HAMLET', jp: '実り', at: [-1880, 1212], r: 135, houses: 15 },
+  { id: 'mizuho', name: 'MIZUHO HAMLET', jp: '瑞穂', at: [-140, 40], r: 135, houses: 14 },
   { id: 'toge-chaya', name: 'SUMMIT TEA HOUSE', jp: '峠の茶屋', at: [-1700, -1950], r: 60, houses: 3 },
 ];
 
@@ -703,12 +887,15 @@ export const LOTS = [
   { id: 'police-toge', kind: 'police', model: 'police_station', name: 'TOUGE POLICE STATION', sign: 'TOGE POLICE', road: 'kuro', near: [-1335.2, -2318.2], side: 'right', w: 36, d: 28 },
   { id: 'police-gyoko', kind: 'police', model: 'police_station', name: 'GYOKO POLICE STATION', sign: 'GYOKO POLICE', road: 'tani', near: [1560.4, -1273.2], side: 'left', w: 36, d: 28 },
   { id: 'police-misaki', kind: 'police', model: 'police_station', name: 'MISAKI POLICE STATION', sign: 'MISAKI POLICE', road: 'misaki', near: [3078.3, -3408], side: 'left', w: 36, d: 28 },
+  { id: 'police-oku', kind: 'police', model: 'police_station', name: 'OKUYAMA POLICE STATION', sign: 'OKUYAMA POLICE', road: 'oku', near: [-3042.1, -2647.2], side: 'right', w: 36, d: 28 },
   { id: 'garage-port', kind: 'garage', model: 'garage', name: 'PORT WORKS', sign: 'PORT WORKS', road: 'minato', near: [-2918.7, 3084.6], side: 'left', w: 34, d: 32 },
   { id: 'garage-tani', kind: 'garage', model: 'garage', name: 'TANI MOTORS', sign: 'TANI MOTORS', road: 'tani', near: [554.4, -849.4], side: 'right', w: 34, d: 32 },
   { id: 'garage-kaze', kind: 'garage', model: 'garage', name: 'KAZE TUNING', sign: 'KAZE TUNING', road: 'kaze', near: [2171.9, -2224.8], side: 'left', w: 34, d: 32 },
+  { id: 'garage-oku', kind: 'garage', model: 'garage', name: 'OKUYAMA WORKS', sign: 'OKUYAMA WORKS', road: 'oku', near: [-1967, -2676.5], side: 'right', w: 34, d: 32 },
   { id: 'hideout-dam', kind: 'hideout', model: 'hideout', name: 'DAM WORKS SHED', road: 'dam', near: [-700, -984.8], side: 'left', w: 48, d: 40 },
   { id: 'hideout-cha', kind: 'hideout', model: 'hideout', name: 'TEA FACTORY', road: 'chaya', near: [534.4, -61], side: 'left', w: 48, d: 40 },
   { id: 'hideout-hoshi', kind: 'hideout', model: 'hideout', name: 'HOSHI BOATHOUSE', road: 'umi', near: [2106.5, 1230], side: 'right', w: 48, d: 40 },
+  { id: 'hideout-oku', kind: 'hideout', model: 'hideout', name: 'SAWMILL OF OKUYAMA', road: 'oku', near: [-3474, -2007], side: 'left', w: 48, d: 40 },
 ];
 /** Gas stations in the form of layout.js STATIONS. */
 export const STATIONS = [
@@ -716,6 +903,7 @@ export const STATIONS = [
   { id: 'g2', name: 'HOSHI GAS TANI', brand: 'hoshi', road: 'tani', near: [177.7, -582.8], side: 'right', w: 54, d: 36 },
   { id: 'g3', name: 'KITSUNE OIL HAMA', brand: 'kitsune', road: 'hama', near: [-654.9, 1790.9], side: 'left', w: 54, d: 36 },
   { id: 'g4', name: 'HOSHI GAS MISAKI', brand: 'hoshi', road: 'kuro', near: [2559, -3047.3], side: 'left', w: 54, d: 36 },
+  { id: 'g5', name: 'KITSUNE OIL OKUYAMA', brand: 'kitsune', road: 'oku', near: [-2380, -2696], side: 'left', w: 54, d: 36 },
 ];
 /** One plaza across both carriageways, between the TANADA and HOSHI BRIDGE interchanges. */
 export const TOLLS = [{ id: 'toll-kuroshio', name: 'KUROSHIO TOLL', jp: '黒潮料金所', road: 'c1', s: 3730, at: [92.1, 1401], fee: 600 }];
@@ -733,14 +921,43 @@ export const LANDMARKS = [
   { id: 'tea-terraces', name: 'CHAYA TEA ROWS', jp: '茶畑', at: [640, -140], size: [300, 320], note: 'hedge rows 1 m high along the contours, wind fans on poles' },
   { id: 'dam-wall', name: 'KUROSHIO DAM', jp: '黒潮ダム', at: [-790, -1075], size: [210, 14], height: 16, note: 'concrete, south shore of the reservoir, beside the DAM road' },
   { id: 'fishing-harbor', name: 'GYOKO HARBOR', jp: '漁港', at: [2402.7, -1058], size: [260, 60], note: 'quay 1.8 m over the water, two breakwaters, squid boats with white lamps' },
+  { id: 'okuyu-onsen', name: 'OKUYU ONSEN', jp: '奥湯温泉', at: [-2574, -2698], note: 'inn and open-air bath, steam over the roofs' },
+  { id: 'ski-ground', name: 'SHIRAMINE SKI GROUND', jp: '白峰スキー場', at: [-2152, -2706], note: 'lodge, one lift, one run, white to the car park' },
+  { id: 'ropeway', name: 'OKU-DAKE ROPEWAY', jp: '奥岳ロープウェイ', at: [-2803, -2716], to: [-2958, -3078], note: 'two cabins over the village to the summit' },
+  { id: 'ski-lift', name: 'SHIRAMINE LIFT', jp: '白峰リフト', at: [-2188, -2738], to: [-2142, -3040], note: 'chairs up the west side of the run' },
+  { id: 'pass-shrine', name: 'SHIRAMINE SHRINE', jp: '白峰神社', at: [-2902, -1710], note: 'torii and stair at the top of the pass' },
+  { id: 'sea-lookout', name: 'SEA OF CLOUDS LOOKOUT', jp: '雲海展望台', at: [-3488, -984], note: 'car park over the west cliffs, the sun goes down here' },
+  { id: 'intake', name: 'OKUYAMA INTAKE', jp: '奥山取水堰', at: [-1620, -2606], note: 'the weir at the head of the river' },
+  { id: 'elevator', name: 'INAHO GRAIN ELEVATOR', jp: '稲穂カントリーエレベーター', at: [-2117, 930], height: 34, note: 'silos seen over the whole plain' },
+  { id: 'market', name: 'MICHI-NO-EKI INAHO', jp: '道の駅 稲穂', at: [-633, 613], note: 'roadside market' },
   { id: 'summit-lookout', name: 'KUROSHIO LOOKOUT', jp: '黒潮展望台', at: [-1640, -1890], note: 'gravel pull-off on the valley side of the summit' },
+];
+
+/**
+ * The farmland beside the three field landmarks (`fields.js`): what grows, the middle, the size across and along, and the road whose
+ * direction the plots take where it is not the nearest one.
+ */
+export const FIELDS = [
+  { id: 'minori-paddies', crop: 'rice', at: [-1750, 830], size: [800, 740], road: 'sc-azemichi' },
+  { id: 'mizuho-paddies', crop: 'rice', at: [-330, 500], size: [380, 480], road: 'sc-mizuho' },
+  { id: 'kita-paddies', crop: 'rice', at: [210, -350], size: [150, 330], road: 'tani' },
+  { id: 'minori-plots', crop: 'vegetables', at: [-1620, 1290], size: [150, 330], road: 'minori' },
+  { id: 'mizuho-plots', crop: 'vegetables', at: [40, 10], size: [200, 300], road: 'ohashi' },
+  { id: 'minori-houses', crop: 'greenhouses', at: [-1420, 1165], size: [110, 170], road: 'minori' },
+  { id: 'mizuho-houses', crop: 'greenhouses', at: [40, -230], size: [130, 200], road: 'tani' },
+  { id: 'yama-tea', crop: 'tea', at: [-1770, 390], size: [250, 480], road: 'minori' },
+  { id: 'saddle-tea', crop: 'tea', at: [-1500, 270], size: [250, 230], road: 'minori' },
+  { id: 'yama-orchard', crop: 'orchard', at: [-1290, 240], size: [230, 200], road: 'sc-dike' },
+  { id: 'canal-orchard', crop: 'orchard', at: [-560, 960], size: [170, 230], road: 'tanada' },
 ];
 
 export const ZONES = [
   { id: 'city', name: 'MINATO CITY', jp: '湊市', kind: 'city', rect: { x0: -3350, x1: -1550, z0: 1450, z1: 3120 } },
   { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', kind: 'harbor', rect: { x0: -3400, x1: -2300, z0: 2780, z1: 3480 } },
   { id: 'shirahama', name: 'SHIRAHAMA BEACH', jp: '白浜', kind: 'coast', circle: { x: -800, z: 1960, r: 420 } },
-  { id: 'rice', name: 'INAHO RICE PLAIN', jp: '稲穂平野', kind: 'forest', rect: { x0: -1450, x1: -250, z0: 150, z1: 1450 } },
+  { id: 'okuyama', name: 'OKUYAMA', jp: '奥山', kind: 'mountain', rect: { x0: -3800, x1: -2640, z0: -3800, z1: 700 } },
+  { id: 'okuyama-east', name: 'OKUYAMA', jp: '奥山', kind: 'mountain', rect: { x0: -2640, x1: -1200, z0: -3800, z1: -2420 } },
+  { id: 'rice', name: 'INAHO RICE PLAIN', jp: '稲穂平野', kind: 'forest', rect: { x0: -2250, x1: -250, z0: 150, z1: 1450 } },
   { id: 'forest', name: 'CEDAR FOREST', jp: '杉の森', kind: 'forest', rect: { x0: -100, x1: 1650, z0: -2250, z1: -700 } },
   { id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', kind: 'lake', circle: { x: -780, z: -1330, r: 380 } },
   { id: 'tea', name: 'CHAYA TEA HILLS', jp: '茶屋の丘', kind: 'forest', rect: { x0: 250, x1: 1000, z0: -600, z1: 300 } },

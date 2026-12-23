@@ -45,12 +45,12 @@ const netMs = performance.now() - t1;
 
 const MAIN_IDS = [
   'c1-f', 'c1-r', 'minato', 'ohashi', 'tani', 'umi', 'hama', 'iso', 'chuo', 'misaki',
-  'kaze', 'tanada', 'chaya', 'kuro', 'yama', 'dam', 'mori',
+  'kaze', 'tanada', 'chaya', 'kuro', 'yama', 'dam', 'mori', 'unkai', 'oku', 'shiramine', 'minori',
 ];
 const byId = (id) => g.roads.byId.get(id);
 
 test('build timings and core lists run cleanly', () => {
-  assert.equal(STATIONS.length, 4);
+  assert.equal(STATIONS.length, 5);
   assert.equal(TOLLS.length, 1);
   assert.ok(LOTS.some((l) => l.kind === 'police'));
   assert.ok(LOTS.some((l) => l.kind === 'garage'));
@@ -244,9 +244,9 @@ test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('26 gravel shortcuts all meet asphalt at both ends', () => {
+test('31 gravel shortcuts all meet asphalt at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.equal(shortcuts.length, 26, `expected 26 shortcuts, got ${shortcuts.length}`);
+  assert.equal(shortcuts.length, 31, `expected 31 shortcuts, got ${shortcuts.length}`);
   for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);
@@ -278,7 +278,7 @@ test('5 jumps on the roads and one in the yard of every long track, with clear r
     }
   }
   console.log(`jumps (${jumps.length}):`, jumps);
-  assert.equal(jumps.length, 17, `expected 17 jumps, got ${jumps.length}`);
+  assert.equal(jumps.length, 19, `expected 19 jumps, got ${jumps.length}`);
 });
 
 test('at least 60 percent of kuroshio has open sea within 250 m on the sea side', () => {
@@ -741,9 +741,9 @@ test('every gravel track mouth is open for a 2 m car and no fence crosses any ro
   assert.deepEqual(crossings, [], `fences crossing roads: ${crossings.slice(0, 10).join('; ')}`);
 });
 
-test('41 pursuit breakers are off every lane by 0.6 m, inside their lot, and cover the carriageway', () => {
+test('45 pursuit breakers are off every lane by 0.6 m, inside their lot, and cover the carriageway', () => {
   const breakers = placeBreakers(g);
-  assert.equal(breakers.length, 41, `expected 41 breakers, got ${breakers.length}`);
+  assert.equal(breakers.length, 45, `expected 45 breakers, got ${breakers.length}`);
   const bad = [];
   for (const b of breakers) {
     const pad = g.aprons.find((p) => p.id === b.id);
@@ -811,9 +811,9 @@ test('a car that rams an expressway breaker leaves its lot without meeting a pos
   }
 });
 
-test('16 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m/s player cleanly', () => {
+test('18 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m/s player cleanly', () => {
   const spots = laybySpots(g);
-  assert.equal(spots.length, 16, `expected 16 lay-by spots, got ${spots.length}`);
+  assert.equal(spots.length, 18, `expected 18 lay-by spots, got ${spots.length}`);
   const car = UNIT_BY_ID.get(UNDERCOVER_KIND);
   const bad = [];
   for (const sp of spots) {
@@ -843,7 +843,7 @@ test('16 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m
       return fencedWorld.circles.find((c) => Math.abs(c.r - 0.08) < 1e-4 && Math.hypot(c.x - pos.x, c.z - pos.z) < 1e-3);
     })
     .filter(Boolean);
-  assert.equal(postCircles.length, 16, `expected 16 lay-by post colliders, got ${postCircles.length}`);
+  assert.equal(postCircles.length, 18, `expected 18 lay-by post colliders, got ${postCircles.length}`);
 
   const worldCol = new Colliders(postCircles, fenceBoxes);
   const dt = 1 / 60;

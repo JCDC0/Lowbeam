@@ -11,6 +11,7 @@ import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
 import { hamletAt } from './fields.js';
+import { ALPINE } from './alpine.js';
 
 /**
  * Standing on (x, y, z), turned by `yaw`; `s` scales it, `len` stretches a hedge along its local X.
@@ -133,7 +134,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
       bamboo = !bamboo;
       for (let i = bamboo ? 1 : rng.int(3, 6); i > 0; i--) {
         const spot = verge(s + rng.range(-2, 2), side, SKIRT + rng.range(2.5, 5), 2);
-        if (spot && !nearJunction(spot.x, spot.z, 5)) out.push({ kind: bamboo ? 'bamboo' : 'pampas', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.8, 1.15) });
+        if (spot && !nearJunction(spot.x, spot.z, 5)) out.push({ kind: bamboo && !(ALPINE && spot.y > 180) ? 'bamboo' : 'pampas', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.8, 1.15) });
       }
     }
   }

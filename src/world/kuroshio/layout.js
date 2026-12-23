@@ -13,6 +13,7 @@ import { inland } from '../island.js';
 export { COAST, ISLANDS } from './coast.js';
 export { LANDMARK_MODELS } from './landmarks.js';
 export { placeHarbors } from './harbors.js';
+export { placeOkuyama } from './okuyama.js';
 
 export const SEED = D.MAP.seed;
 export const WORLD_HALF = D.MAP.half;
@@ -39,6 +40,10 @@ export const FENCED = true;
 /** City ground is paved this far from a street, meters; behind that it is open ground. */
 export const TOWN_REACH = 46;
 export const ZONES = D.ZONES;
+/** Where snow lies in OKUYAMA and the wood gives out (`alpine.js`). */
+export const SNOW = D.SNOW;
+export const RIVERS = D.RIVERS;
+export const FIELDS = D.FIELDS;
 /** The words on the expressway's gantries; an exit is named after its interchange. */
 export const EXPRESSWAY_SIGNS = {
   line: D.EXPRESSWAY.jp,
@@ -236,6 +241,7 @@ const eastHw = /** @type {RoadDef} */ (roadById.get(X.ends.east.road)).hw;
 trimEndings(C1[0], westHw - 0.2 + START_STUB, eastHw - 0.2);
 trimEndings(C1[1], eastHw - 0.2 + START_STUB, westHw - 0.2);
 for (const c of C1) c.lifts = X.lifts;
+C1[0].open = X.open;
 C1[0].lamps = [{ all: true, every: 52, side: -1, offset: X.hw + X.median / 2 }];
 
 const fwdPath = pathOf(C1[0].points);

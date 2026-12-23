@@ -12,6 +12,7 @@ import { HAMLETS } from './fields.js';
 import { zoneAt } from './zones.js';
 import { STAKEOUTS } from './stakeouts.js';
 import { padDistance } from './ground.js';
+import { ALPINE, bareAt, pisteAt } from './alpine.js';
 import { makeRng, fbm, valueNoise } from '../core/rng.js';
 
 const { LAKES, WATER_LEVEL, WORLD_HALF, SEED } = layout;
@@ -40,6 +41,7 @@ const HABITAT = {
   patch: [0.1, 0.42, 0.04, 0.12, 0.26, 0.03, 0, 0.03, 0],
   cedars: [0.02, 0.03, 0.92, 0, 0, 0, 0, 0, 0.03],
   high: [0.52, 0.04, 0.1, 0.16, 0.02, 0.06, 0, 0.02, 0.08],
+  alpine: [0.8, 0, 0, 0.08, 0, 0.09, 0, 0, 0.03],
   shore: [0, 0.1, 0, 0.02, 0.02, 0.72, 0.02, 0.12, 0],
   lake: [0.04, 0.12, 0, 0.54, 0.14, 0, 0.04, 0.12, 0],
   hamlet: [0, 0.1, 0.04, 0, 0.1, 0, 0.72, 0.04, 0],
@@ -90,7 +92,7 @@ function habitat(x, z, h, slope) {
   for (const lake of LAKES) if (Math.hypot(x - lake.x, z - lake.z) < lake.r + 110) return HABITAT.lake;
   for (const v of HAMLETS) if (Math.hypot(x - v.at[0], z - v.at[1]) < v.r + 80 && valueNoise(x * 0.02, z * 0.02, 21) > 0.52) return HABITAT.hamlet;
   if (inland(x, z) < SHORE) return HABITAT.shore;
-  if (h > 230) return HABITAT.high;
+  if (h > 230) return ALPINE && h > 262 ? HABITAT.alpine : HABITAT.high;
   const cedarForest = zoneAt(x, z)?.id === 'forest';
   if (!cedarForest && slope < 0.13 && h < 45) return HABITAT.plain;
   return valueNoise(x * 0.0065, z * 0.0065, 63) < (cedarForest ? 0.78 : 0.6) ? HABITAT.cedars : HABITAT.patch;
@@ -210,6 +212,20 @@ export function placeForest(ground, buildings, circles, clear, fences) {
     const [dx, dz, c, s] = [x - y.x, z - y.z, Math.cos(y.yaw), Math.sin(y.yaw)];
     return Math.hypot((dx * c - dz * s) / (y.a + YARD_EDGE), (dx * s + dz * c) / (y.b + YARD_EDGE)) < 1;
   });
+  /** Cells beside a road that are kept open for its view (`open` in its layout entry). */
+  const glades = new Set();
+  const cellOf = (/** @type {number} */ x, /** @type {number} */ z) => Math.floor(x / FCELL) * 100003 + Math.floor(z / FCELL);
+  for (const { path, hw, def } of ground.roads.roads) {
+    for (const o of def.open || []) {
+      const side = o.side === 'left' ? 1 : -1;
+      for (let s = o.from; s < Math.min(o.to, path.length); s += FCELL / 2) {
+        const q = path.sample(s);
+        // Ragged at its far edge, so the wood does not end in a line.
+        const reach = o.reach * (0.7 + 0.5 * valueNoise(q.x * 0.02, q.z * 0.02, 66));
+        for (let off = hw; off < reach; off += FCELL / 2) glades.add(cellOf(q.x + q.tz * off * side, q.z - q.tx * off * side));
+      }
+    }
+  }
   const paved = (/** @type {number} */ x, /** @type {number} */ z) => ground.terrainSurface(x, z) === 'concrete' || ground.pavedAt(x, z);
   const hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
 
@@ -225,15 +241,21 @@ export function placeForest(ground, buildings, circles, clear, fences) {
     if (!clear(ground, x, z, offRoad - 1.2)) return null;
     // `clear` knows a road's own width, `query` also where it widens for a toll plaza.
     if (d < 24 && ground.roads.query(x, z, hit, OFF_TRACK) && hit.edge < offRoad + (hit.road.surface === 'gravel' ? OFF_TRACK - OFF_ROAD : 0)) return null;
-    if (nearFence(x, z) || inYard(x, z)) return null;
+    if (glades.has(cellOf(x, z)) && !(offRoad < OFF_ROAD && rng.chance(0.25))) return null;
+    if (nearFence(x, z) || inYard(x, z) || (ALPINE && pisteAt(x, z) > 0)) return null;
     if (WAITING.some((s) => Math.hypot(s.x - x, s.z - z) < 7)) return null;
     return nearBuilding(x, z) ? null : h;
   };
   const plant = (/** @type {number} */ kind, /** @type {number} */ x, /** @type {number} */ h, /** @type {number} */ z, /** @type {number} */ d, grow = 1) => {
     const [lo, hi] = SIZE[kind];
+    // Up the mountain the wood opens, shrinks and ends; what stands highest is larch, gold in autumn, and low pine.
+    const bare = bareAt(x, z, h);
+    if (bare && rng.next() < bare * 1.15) return;
+    if (bare) grow *= 1 - 0.55 * bare;
+    const larch = ALPINE && kind === TREE.spruce && h > 200 && valueNoise(x * 0.012, z * 0.012, 65) + (h - 260) * 0.004 > 0.42;
     const s = rng.range(lo, hi) * grow;
     if (blocksView(x, z, h + TREE_TALL[kind] * s)) return;
-    out.push({ x, y: h - 0.2, z, s, kind, tint: rng.range(0.8, 1.15), hue: rng.next() });
+    out.push({ x, y: h - 0.2, z, s, kind, tint: rng.range(0.8, 1.15), hue: rng.next() + (larch ? 1 : 0) });
     if (TREE_RADIUS[kind] && (!FENCED || (d < SOLID + 14 && nearDriven(x, z)))) circles.push({ x, z, r: TREE_RADIUS[kind] * s });
   };
   const nearDriven = (/** @type {number} */ x, /** @type {number} */ z) =>

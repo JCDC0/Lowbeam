@@ -12,6 +12,7 @@ import { terrainTexture } from '../render/textures.js';
 import { fbm } from '../core/rng.js';
 import { WATER_LEVEL } from './layout.js';
 import { TERRAIN } from './ground.js';
+import { ALPINE, bareAt, snowAt } from './alpine.js';
 
 /** Cells per chunk side. */
 const CHUNK = 32;
@@ -23,6 +24,22 @@ const SURFACE_COLORS = [0x5b5a32, 0x6e5c42, 0x5a5955, 0x8a7d5e, 0x6e6d6a].map((h
 const OLD_ASPHALT = new THREE.Color(0x6a6a68);
 /** Autumn warmth blended into green vertex colors. */
 const AUTUMN = new THREE.Color(0xd8c49a);
+/** The high country: tawny grass over the tree line, grey rock, snow. */
+const MEADOW = new THREE.Color(0x7d6a3e);
+const CRAG = new THREE.Color(0x605f63);
+const SNOW = new THREE.Color(0xb4bccd);
+
+/**
+ * Takes the ground's color to meadow, crag and snow by height and slope. The distant range is painted by it too.
+ * @param {THREE.Color} col @param {number} x @param {number} z @param {number} h @param {number} slope rise over run @param {number} v the ground's own light and dark
+ */
+export function highGround(col, x, z, h, slope, v) {
+  const bare = bareAt(x, z, h);
+  if (bare) col.lerp(_mix.copy(MEADOW).lerp(CRAG, Math.min(1, Math.max(0, slope * 2.2 - 0.9))).multiplyScalar(v), bare);
+  const snow = snowAt(x, z, h, slope);
+  if (snow) col.lerp(_mix.copy(SNOW).multiplyScalar(0.86 + 0.16 * v), snow);
+}
+const _mix = new THREE.Color();
 
 /**
  * @param {import('./ground.js').Ground} ground
@@ -36,6 +53,17 @@ export function buildTerrain(ground, grid) {
   const mat = psxLambert({ vertexColors: true, map: terrainTexture(), baked: true });
   // The game plays from sunset on: open ground has to show without a lamp.
   mat.color.setScalar(1.9);
+  if (ALPINE) {
+    // Snow is bluer than any ground: the straw and earth of the detail texture stay out of it. Far slopes lose it too, or its tiles show as bricks.
+    const patch = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      patch.call(mat, shader, renderer);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `vec3 bareColor = diffuseColor.rgb;
+#include <map_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, bareColor * 0.84, max(0.85 * smoothstep(0.0, 0.05, vColor.b - vColor.r), 0.8 * smoothstep(90.0, 320.0, length(vViewPosition))));`);
+    };
+    mat.customProgramCacheKey = () => 'psx-alpine-ground';
+  }
   const group = new THREE.Group();
   group.name = 'terrain';
   /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */
@@ -81,6 +109,7 @@ export function buildTerrain(ground, grid) {
           const v = 0.82 + 0.3 * fbm(x * 0.02, z * 0.02, 91, 3);
           const slope = Math.min(1, Math.hypot(gx, gz));
           col.multiplyScalar(v * (1 - 0.25 * slope));
+          if (ALPINE && !paved) highGround(col, x, z, h, Math.hypot(gx, gz), v);
           if (h < WATER_LEVEL + 0.2) col.multiplyScalar(0.6);
           clr[k * 3] = col.r;
           clr[k * 3 + 1] = col.g;

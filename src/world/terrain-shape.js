@@ -49,9 +49,9 @@ function passLedge(x, z) {
  * Valley floors, the mountains around them, the bay and the lake. Before any road is cut.
  * Two valleys: the one Route 1 runs round (it reaches the sea in the south) and the forest
  * valley to the north. Everything away from them climbs into mountains.
- * @param {number} x @param {number} z
+ * @param {number} x @param {number} z @param {boolean} [_dry] this island has no river beds to leave out
  */
-export function baseHeight(x, z) {
+export function baseHeight(x, z, _dry = false) {
   const wx = x + 80 * fbm(x * 0.0012, z * 0.0012, 11, 2);
   const wz = z + 80 * fbm(x * 0.0012 + 5.3, z * 0.0012, 12, 2);
   const dLoop = outside(wx, wz, 0, 1500, 2150, 2200, 500);

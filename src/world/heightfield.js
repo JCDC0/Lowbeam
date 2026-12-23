@@ -20,7 +20,7 @@ export function blurredHeight(x, z) {
   for (let j = -1; j <= 1; j++) {
     for (let i = -1; i <= 1; i++) {
       const w = (i === 0 ? 2 : 1) * (j === 0 ? 2 : 1);
-      sum += baseHeight(x + i * o, z + j * o) * w;
+      sum += baseHeight(x + i * o, z + j * o, true) * w;
       wsum += w;
     }
   }
