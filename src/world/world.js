@@ -31,7 +31,7 @@ import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
-import { HELI_MODELS } from '../police/heli-view.js';
+import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
 import { KIND_MODELS } from '../traffic/kinds.js';
@@ -64,7 +64,7 @@ export class World {
     await loadFonts();
     w.ground = new Ground();
     await step('PLACING LAMPS AND TREES');
-    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...HELI_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
+    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
     /** Every Blender model loaded for the world (the landmarks, the police helicopter, the spike strip). */
     w.models = models;
     w.scatter = scatterWorld(w.ground, { models });

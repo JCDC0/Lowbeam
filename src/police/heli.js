@@ -18,7 +18,7 @@ import { createHunterState, stepHunter } from './hunter.js';
 /** Where the parts sit on the body, from tools/blender/heli.py. */
 export const HELI_PARTS = { mast: [0, 2.95, 0.15], tail: [0.3, 2.05, -6.15], light: [0, 0.3, 2.1] };
 /** Where the parts sit on the hunter model; matches HELI_PARTS until the hunter mesh lands. */
-export const HUNTER_PARTS = { mast: [0, 2.95, 0.15], tail: [0.3, 2.05, -6.15], light: [0, 0.3, 2.1] };
+export const HUNTER_PARTS = { mast: [0, 3.22, 0.1], tail: [0, 2.16, -6.2], light: [0, 0.62, 3.75], racks: [[1.36, 0.7, 0.05], [-1.36, 0.7, 0.05]] };
 /** The helipad on the police headquarters' roof, in the HQ model's frame (tools/blender/police_hq.py). */
 export const HELIPAD = { x: -26, y: 13.0, z: -24 };
 /**

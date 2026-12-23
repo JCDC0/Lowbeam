@@ -1407,6 +1407,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 #pursuit-hud .ph-kind.none { --rest: 0.45; }
 #pursuit-hud .ph-kind.in {
+  overflow: visible;
   max-width: 110px;
   margin: 0 7px;
   opacity: var(--rest);
@@ -1475,13 +1476,13 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 #pursuit-hud .ph-kind.glitch { animation: ph-glitch 0.75s steps(1, end); }
 @keyframes ph-glitch {
-  0% { opacity: 1; transform: translateX(-3px) skewX(-8deg); filter: drop-shadow(2px 0 #ff2b3d) drop-shadow(-2px 0 #29d6ff); clip-path: inset(0 0 55% 0); }
-  15% { opacity: 1; transform: translateX(4px); clip-path: inset(40% 0 0 0); }
-  30% { opacity: 0.2; transform: translateX(-2px) skewX(6deg); clip-path: inset(0); }
-  45% { opacity: 1; transform: translateX(3px); filter: drop-shadow(-3px 0 #ff2b3d) drop-shadow(3px 0 #29d6ff); clip-path: inset(20% 0 30% 0); }
-  60% { opacity: 0.1; transform: none; clip-path: inset(0); }
-  75% { opacity: 0.8; transform: translateX(-2px); clip-path: inset(0 0 60% 0); }
-  100% { opacity: var(--rest); transform: none; filter: none; clip-path: inset(0); }
+  0% { opacity: 1; transform: translateX(-3px) skewX(-8deg); filter: drop-shadow(2px 0 #ff2b3d) drop-shadow(-2px 0 #29d6ff); clip-path: inset(-60% -60% 55% -60%); }
+  15% { opacity: 1; transform: translateX(4px); clip-path: inset(40% -60% -60% -60%); }
+  30% { opacity: 0.2; transform: translateX(-2px) skewX(6deg); clip-path: inset(-60%); }
+  45% { opacity: 1; transform: translateX(3px); filter: drop-shadow(-3px 0 #ff2b3d) drop-shadow(3px 0 #29d6ff); clip-path: inset(20% -60% 30% -60%); }
+  60% { opacity: 0.1; transform: none; clip-path: inset(-60%); }
+  75% { opacity: 0.8; transform: translateX(-2px); clip-path: inset(-60% -60% 60% -60%); }
+  100% { opacity: var(--rest); transform: none; filter: none; clip-path: inset(-60%); }
 }
 #pursuit-hud .ph-kills.bump em { animation: ph-bump 0.5s ease-out; }
 @keyframes ph-bump {

@@ -13,7 +13,7 @@ import { HELI, HELI_PARTS, HUNTER_PARTS } from './heli.js';
 
 /** The three models World.create loads for it. */
 export const HELI_MODELS = ['heli', 'heli_rotor', 'heli_tail'];
-/** Optional hunter model names, falling back to `HELI_MODELS` until exported. */
+/** The attack helicopter's three (tools/blender/heli_hunter.py). */
 export const HUNTER_MODELS = ['heli_hunter', 'heli_hunter_rotor', 'heli_hunter_tail'];
 
 /** A mesh of a Blender model with the game's materials. @param {import('../world/lots.js').ModelData} m */

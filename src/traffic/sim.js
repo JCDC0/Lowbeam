@@ -49,7 +49,7 @@ import { RACE } from '../race/street-race.js';
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
- *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number,
+ *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null
  * }} Agent
@@ -163,7 +163,7 @@ const STUCK = { after: 2.5, far: 9, jam: 4 };
  * A police car the player puts on its side or its roof (a hit of `hit` m/s, `side` of it sideways) lies there. A colleague within `range` m comes and
  * bumps it back up, which takes `lift` s and hurts neither; after `burn` s nobody has, and it blows up.
  */
-export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveUp: 10 };
+export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveUp: 10, gentle: 9 };
 const TURN_BRAKE = 3.5;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
@@ -1827,6 +1827,7 @@ export class TrafficSim {
       o.toppled.right = 1e-3;
       o.toppled.from = o.hop?.roll ?? 0;
       a.helping = null;
+      a.gentleUntil = o.gentleUntil = this.time + TOPPLE.lift + 2;
       return;
     }
     if (Math.abs(diff) > 1.9 && a.speed < 5) {
@@ -3719,6 +3720,8 @@ export class TrafficSim {
    * @param {{ scale?: number, noKnock?: boolean, fromPlayer?: boolean }} [opts]
    */
   knock(a, hit, other, opts = undefined) {
+    // Bumping a colleague back onto its wheels hurts neither.
+    if (!opts?.fromPlayer && hit < TOPPLE.gentle && (a.helping || a.toppled || this.time < (a.gentleUntil ?? 0))) return;
     this.shove(a, hit, other, opts);
     // A racer rammed by the player fights back for a while (weapons/arsenal.js).
     if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
