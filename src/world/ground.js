@@ -29,7 +29,7 @@ const TERRAIN_NAMES = ['grass', 'dirt', 'rock', 'sand', 'concrete'];
 /**
  * @typedef {{
  *   id: string, name: string, cx: number, cz: number, ux: number, uz: number,
- *   vx: number, vz: number, hw: number, hd: number, h: number, surface: string,
+ *   vx: number, vz: number, hw: number, hd: number, h: number, surface: string, breaker?: string,
  *   road: import('./roads.js').Road, s: number, station: any
  * }} Pad
  */
@@ -84,7 +84,7 @@ export class Ground {
     /** Landmark lots (police headquarters, garages, hideouts): pads with a `lot` instead of a station. */
     this.lots = LOTS.map((lot) => Object.assign(makePad(this.roads, lot), { station: null, lot }));
     /** Everything the ground is flattened and paved for: forecourts and lots. */
-    this.aprons = APRONS.map((a) => Object.assign(makePad(this.roads, a), { station: null }));
+    this.aprons = APRONS.map((a) => Object.assign(makePad(this.roads, a), { station: null, breaker: a.breaker }));
     this.flats = [...this.pads, ...this.lots, ...this.aprons];
     /** Where surface roads cross or meet at a T (junctions.js), and the stretches of road inside them. */
     this.junctions = findJunctions(this.roads.roads);

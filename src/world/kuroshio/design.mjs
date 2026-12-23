@@ -625,6 +625,21 @@ export const BREAKERS = [
   { id: 'bk-kuro-9490', road: 'kuro', near: [890.7, -2722.5], side: 'left', w: 14, d: 8, breaker: 'logs' },
   { id: 'bk-mori-1250', road: 'mori', near: [758.6, -1598.4], side: 'left', w: 14, d: 8, breaker: 'logs' },
   { id: 'bk-dam-1180', road: 'dam', near: [-860.1, -1951.2], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-c1-f-2090', road: 'c1-f', near: [-1378.8, 2027.6], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-c1-f-3040', road: 'c1-f', near: [-514.9, 1642.1], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-c1-f-4140', road: 'c1-f', near: [442.6, 1128.2], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-c1-f-5060', road: 'c1-f', near: [934.5, 357.2], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-c1-f-5980', road: 'c1-f', near: [1465.9, -392.3], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-c1-f-6910', road: 'c1-f', near: [2091.0, -1071.4], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-c1-f-7860', road: 'c1-f', near: [2497.8, -1924.7], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-c1-f-8660', road: 'c1-f', near: [3002.6, -2544.4], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-c1-r-1120', road: 'c1-r', near: [2633.1, -2083.7], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-c1-r-2070', road: 'c1-r', near: [2179.8, -1256.1], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-c1-r-3000', road: 'c1-r', near: [1628.4, -527.2], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-c1-r-3920', road: 'c1-r', near: [1058.2, 190.3], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-c1-r-4840', road: 'c1-r', near: [595.8, 984.4], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-c1-r-5950', road: 'c1-r', near: [-310.3, 1602.5], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-c1-r-6890', road: 'c1-r', near: [-1185.0, 1934.9], side: 'left', w: 14, d: 8, breaker: 'logs' },
 ];
 
 /** Paved ground that is no lot of its own, level with the road beside it: the container pier, open to drive on. */

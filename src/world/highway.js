@@ -390,6 +390,38 @@ function paintStrip(road, cx, cz, hw) {
 }
 
 /**
+ * Meters of rail left out before a breaker's lot and after it. A car leaves the lot at full speed, so the rail does not start again with a
+ * blunt end: over `FLARE.run` meters it comes in from the fence, `FLARE.out` farther out than the rail's own line.
+ */
+const LOT_IN = 12;
+const LOT_OUT = 36;
+const FLARE = { run: 24, out: 2.1 };
+
+/** @param {import('./ground.js').Pad} pad @param {number} x @param {number} z */
+function besideLot(pad, x, z) {
+  const dx = x - pad.cx;
+  const dz = z - pad.cz;
+  const u = dx * pad.ux + dz * pad.uz;
+  return Math.abs(dx * pad.vx + dz * pad.vz) < pad.hd + 3 && u > -pad.hw - LOT_IN && u < pad.hw + LOT_OUT;
+}
+
+/** Turns the first rails after a breaker's lot in from the fence. @param {RailSlot} slot @param {import('./ground.js').Pad[]} aprons */
+function flare(slot, aprons) {
+  for (const pad of aprons) {
+    if (!pad.breaker) continue;
+    const dx = slot.x - pad.cx;
+    const dz = slot.z - pad.cz;
+    const t = (dx * pad.ux + dz * pad.uz - pad.hw - LOT_OUT) / FLARE.run;
+    if (t < 0 || t >= 1 || Math.abs(dx * pad.vx + dz * pad.vz) > pad.hd + 3) continue;
+    const out = FLARE.out * (1 - t);
+    slot.x += pad.vx * out;
+    slot.z += pad.vz * out;
+    slot.yaw = Math.atan2(pad.ux - (pad.vx * FLARE.out) / FLARE.run, pad.uz - (pad.vz * FLARE.out) / FLARE.run);
+  }
+  return slot;
+}
+
+/**
  * Builds one rail slot, marking it blocked when a forecourt, another road, a plaza or a deck
  * leaves the edge open (an expressway's own skirt, or the skirt of the road the rail belongs to, is fine).
  * @param {import('./ground.js').Ground} ground @param {import('./roads.js').RoadHit} hit
@@ -401,16 +433,11 @@ function paintStrip(road, cx, cz, hw) {
 function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own) {
   let blocked = open;
   if (!blocked) {
-    for (const pad of ground.pads) {
-      if (padDistance(pad, x, z) < 7) {
-        blocked = true;
-        break;
-      }
-    }
+    blocked = ground.pads.some((pad) => padDistance(pad, x, z) < 7) || ground.aprons.some((pad) => besideLot(pad, x, z));
   }
   if (!blocked) {
     const nz = ground.roads.query(x, z, hit, SKIRT);
     if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') blocked = true;
   }
-  return { x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir };
+  return flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir }, ground.aprons);
 }

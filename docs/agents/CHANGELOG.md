@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.1 (2026-12-23)
+
+Pursuit breakers on the expressway, by Jc's choice.
+
+- 15 lots (`BREAKERS` in `kuroshio/design.mjs`), eight toward the cape and seven toward the city, about 100 m before the overpasses: the only stretches without a ramp alongside.
+- `highway.js`: the rail opens for a lot and starts again flared out to the fence. `fences.js`: a lot's fence tapers back to the road over 40 m, on every road. With the
+  rail's blunt end 12 m past the lot, a car that rammed a breaker at 180 km/h stopped dead against it.
+- Each rammed twice with the car's own physics (200 km/h at 5 degrees, 144 km/h at 8): 29 of 30 fall, 26 leave at 95 km/h or more. In eight scripted chases at 180 km/h six took police, eleven cars in all.
+
 ## 0.19.0 (2026-12-23)
 
 Pursuit breakers, from the roadmap, while Jc was away. Designed by Claude; Helium built the rules (P8-1), Opus the bodies (P8-2).

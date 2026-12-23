@@ -678,9 +678,9 @@ test('every gravel track mouth is open for a 2 m car and no fence crosses any ro
   assert.deepEqual(crossings, [], `fences crossing roads: ${crossings.slice(0, 10).join('; ')}`);
 });
 
-test('26 pursuit breakers are off every lane by 0.6 m, inside their lot, and cover the carriageway', () => {
+test('41 pursuit breakers are off every lane by 0.6 m, inside their lot, and cover the carriageway', () => {
   const breakers = placeBreakers(g);
-  assert.equal(breakers.length, 26, `expected 26 breakers, got ${breakers.length}`);
+  assert.equal(breakers.length, 41, `expected 41 breakers, got ${breakers.length}`);
   const bad = [];
   for (const b of breakers) {
     const pad = g.aprons.find((p) => p.id === b.id);
@@ -728,4 +728,22 @@ test('26 pursuit breakers are off every lane by 0.6 m, inside their lot, and cov
     }
   }
   assert.deepEqual(bad, [], `breaker placement issues: ${bad.slice(0, 10).join('; ')}`);
+});
+
+test('a car that rams an expressway breaker leaves its lot without meeting a post or the blunt end of a rail', () => {
+  const list = fencedWorld.breakers.filter((b) => b.road.startsWith('c1'));
+  assert.equal(list.length, 15);
+  for (const b of list) {
+    const road = byId(b.road);
+    /** Meters past the breaker and past the road's edge, on the breaker's side. */
+    const local = (x, z) => {
+      const n = road.path.nearest(x, z);
+      const q = road.path.sample(n.s);
+      return [n.s - b.s, ((x - q.x) * q.tz - (z - q.z) * q.tx) * b.side - road.hw];
+    };
+    const rails = fencedWorld.highway.rails.map((r) => local(r.x, r.z)).filter(([u, d]) => u > 0 && u < 80 && d > 0 && d < 5).sort((p, q) => p[0] - q[0]);
+    assert.ok(rails[0][0] > 40 && rails[0][1] > 2.3, `${b.id}: the rail starts ${rails[0][0].toFixed(0)} m on, ${rails[0][1].toFixed(1)} m out`);
+    const posts = fencedWorld.circles.map((c) => local(c.x, c.z)).filter(([u, d]) => u > 0 && u < 70 && d > -1 && d < 2.2);
+    assert.deepEqual(posts, [], `${b.id}: a post stands where the car comes back`);
+  }
 });

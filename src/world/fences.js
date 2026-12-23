@@ -646,6 +646,20 @@ function buildRoadIndex(roads) {
   return { near };
 }
 
+/** Meters past each end of a breaker's lot over which the fence comes back to the road: a car leaves the lot at speed, not at a corner. */
+const LOT_TAPER = 40;
+
+/** Signed distance to a lot; a breaker's lot narrows to the road at both ends. @param {import('./ground.js').Pad} pad @param {number} x @param {number} z */
+function lotDistance(pad, x, z) {
+  if (!pad.breaker) return padDistance(pad, x, z);
+  const dx = x - pad.cx;
+  const dz = z - pad.cz;
+  const u = Math.abs(dx * pad.ux + dz * pad.uz);
+  const v = dx * pad.vx + dz * pad.vz;
+  const depth = pad.hd * 2 * Math.min(1, 1 - (u - pad.hw) / LOT_TAPER);
+  return Math.min(padDistance(pad, x, z), Math.max(u - pad.hw - LOT_TAPER, -pad.hd - v, v + pad.hd - depth));
+}
+
 /**
  * Builds the `field` signed distance grid around roads, ends, lots/pads, paved/concrete ground,
  * and yards.
@@ -703,7 +717,7 @@ function buildAreaField(ground, yards) {
   }
 
   for (const pad of ground.flats) {
-    const r = Math.hypot(pad.hw, pad.hd) + FENCE_MARGINS.pad + STAMP_PAD;
+    const r = Math.hypot(pad.hw + (pad.breaker ? LOT_TAPER : 0), pad.hd) + FENCE_MARGINS.pad + STAMP_PAD;
     const i0 = Math.max(0, Math.floor((pad.cx - r + half) / cell));
     const i1 = Math.min(n - 1, Math.ceil((pad.cx + r + half) / cell));
     const j0 = Math.max(0, Math.floor((pad.cz - r + half) / cell));
@@ -713,7 +727,7 @@ function buildAreaField(ground, yards) {
       const row = j * n;
       for (let i = i0; i <= i1; i++) {
         const wx = -half + i * cell;
-        const d = padDistance(pad, wx, wz) - FENCE_MARGINS.pad;
+        const d = lotDistance(pad, wx, wz) - FENCE_MARGINS.pad;
         if (d < field[row + i]) field[row + i] = d;
       }
     }

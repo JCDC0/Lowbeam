@@ -54,7 +54,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 59 road seam faults (`tools/seamaudit.mjs`, the test allows 70);
    stakeouts (nothing uses them yet); two valley junctions (`dam` and `yama` on `tani`) where cars still collide now and then.
-3. Breakers on the expressway (its rails need a gap), stingers for escaped and busted.
+3. Stingers for escaped and busted.
 
 ## Known misses
 

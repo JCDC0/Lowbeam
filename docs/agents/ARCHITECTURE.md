@@ -219,15 +219,16 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.19.0)
+## Current state (0.19.1)
 
-742 tests pass; the type check is clean. By area:
+743 tests pass; the type check is clean. By area:
 
-**Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 26 lots beside the roads (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
+**Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
 0.3 to 1.15 s, hits everything in its zone once until 3.2 s (cruisers and unmarked cars are destroyed, the heavy ones lose 70 %, credited to the player), blocks the police to
 8 m/s until 25 s and stands again after 240 s when the player is 300 m away. In a pursuit it pays 4,000 yen, an infraction and a weapon bar; outside one a patrol that
-sees it starts a pursuit. `breaker-view.js` draws them from `breaker.t` alone. Red triangles on the minimap in a pursuit and always on the map screen. Trees keep out of the
+sees it starts a pursuit. `breaker-view.js` draws them from `breaker.t` alone. The guard rail opens for a lot and comes back in from the fence over 24 m (`flare` in `highway.js`), and the fence tapers at both ends of a lot, so a car
+leaves it at speed. Red triangles on the minimap in a pursuit and always on the map screen. Trees keep out of the
 line to them (`hidesBreaker`). Every track over 700 m has a jump in its yard, and air time of 0.6 s or more earns nitrous and charge (`air`).
 
 **Fences, woods and the map (0.18.0, `tasks/P7-*`), Kuroshio only.** The player stays on the roads, the dirt tracks and the paved ground: `placeFences`
@@ -615,7 +616,7 @@ Gothic One for banners, M PLUS 1p for Japanese.
 
 ## Open work and known issues
 
-- No pursuit breaker stands on the expressway yet: its rails run where a lot would be. The neon tower glows but throws no light on the road.
+- The neon tower glows but throws no light on the road.
 - Civilians driving on their lanes are checked against the static world and follow real turning curves (B4, 0.9.34 to 0.9.37): 0 clips and 0 off-carriageway samples across 34,111 samples in `tools/clipbench.mjs` (down from 15 clips and 10 off-carriageway before B4), and collision dimensions of all twenty-two civilian kinds match drawn models. Since T-01 (0.10.48) the bench also has 0 stalls and 0 world wrecks, and the placement audit 0 findings: the toll plazas widen their carriageways round the booth islands (`RoadDef.widen`), the Kurogane Line's portals keep their legs out of the Ginza cross streets, and a car leaves for an exit ramp 30 m before it lands on it.
 - The soundtrack is Jc's own folders now (14 tracks: Chase 3, Chill 6, LeisureRacing 5); the generator
   prompts and lyrics in `docs/music/flow-prompts.md` are for more. The music player in Settings is in
