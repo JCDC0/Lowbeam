@@ -105,6 +105,8 @@ void main() {
   vec3 wp = aPos + camRight * off.x + camUp * off.y;
   vWorldY = wp.y;
   vec4 mv = viewMatrix * vec4(wp, 1.0);
+  // Nothing blooms right before the lens.
+  vAlpha *= smoothstep(1.5, 6.0, -mv.z);
   vFogDepth = -mv.z;
   gl_Position = projectionMatrix * mv;
 }
@@ -155,7 +157,7 @@ void main() {
   float erode = mix(0.02, 0.66, smoothstep(0.16, 1.0, vAge));
   float shape = smoothstep(erode, erode + 0.34, edge * mix(0.65, 1.18, n));
   float groundFade = smoothstep(0.0, 0.25, vWorldY - vGroundY);
-  float a = shape * vAlpha * groundFade;
+  float a = shape * vAlpha * groundFade * (1.0 - smoothstep(0.74, 0.99, max(abs(p.x), abs(p.y))));
   if (a < 0.01) discard;
 
   float nz = sqrt(max(0.0, 1.0 - min(r2, 1.0)));
@@ -215,7 +217,9 @@ void main() {
   float lean = aSize.z;
   vec3 wp = aPos + camRight * (position.x * w + uv.y * lean) + camUp * ((position.y + 0.35) * h);
   vWorldY = wp.y;
-  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+  vec4 mv = viewMatrix * vec4(wp, 1.0);
+  vAlpha *= smoothstep(2.0, 6.5, -mv.z);
+  gl_Position = projectionMatrix * mv;
 }
 `;
 
@@ -235,30 +239,32 @@ void main() {
   float x = vUv.x * 2.0 - 1.0;
   float y = vUv.y;
 
-  vec2 np = vec2(x * 1.9, y * 2.4 - vAge * 3.8) + vec2(vSeed * 3.1, vSeed * 1.9);
+  // A rolling lick of flame: broad and round low down, torn by noise toward its top, burning away from the edge in.
+  vec2 np = vec2(x * 1.25, y * 1.55 - vAge * 2.4) + vec2(vSeed * 3.1, vSeed * 1.9);
   float n1 = fbm3(np);
-  float n2 = vnoise(vec2(x * 3.7, y * 5.2 - vAge * 6.8) + vSeed);
-  float sway = ((n1 - 0.5) * 0.72 + (n2 - 0.5) * 0.35) * (0.2 + 0.72 * y);
+  float n2 = vnoise(np * 3.3 - vec2(0.0, vAge * 4.5));
+  float wide = mix(0.98, 0.42, y);
+  float sway = (n1 - 0.42) * 0.95 * y;
+  float d = length(vec2((x + sway) / wide, (y - 0.36) / (y > 0.36 ? 0.64 : 0.36)));
+  float body = 1.0 - smoothstep(0.1, 1.0, d + (n1 - 0.45) * 0.95 + (n2 - 0.5) * 0.42);
+  float rim = (1.0 - smoothstep(0.7, 0.98, abs(x))) * smoothstep(0.02, 0.2, y) * (1.0 - smoothstep(0.78, 0.99, y));
+  float burnt = 0.02 + 0.7 * vAge * vAge;
+  float shape = smoothstep(burnt, burnt + 0.42, body) * rim;
 
-  float widthAtY = mix(0.82, 0.07, pow(y, 0.76)) * smoothstep(0.0, 0.16, y + 0.02);
-  float xDist = abs(x + sway) / max(widthAtY, 0.06);
-  float tongue = (1.0 - smoothstep(0.14, 1.04, xDist)) * (1.0 - smoothstep(0.42, 1.0, y + (0.45 - n1) * 0.52));
-  float base = exp(-((x * x) / 0.26 + (y - 0.18) * (y - 0.18) / 0.085)) * 0.85;
-  float shape = clamp(tongue + base * (0.65 + 0.35 * n1), 0.0, 1.0);
-
-  float life = smoothstep(0.0, 0.09, vAge) * (1.0 - smoothstep(0.42, 1.0, vAge + (0.4 - n1) * 0.35));
+  float life = smoothstep(0.0, 0.08, vAge) * (1.0 - smoothstep(0.7, 1.0, vAge));
   float groundFade = smoothstep(0.0, 0.25, vWorldY - vGroundY);
   float a = shape * vAlpha * life * groundFade;
   if (a < 0.01) discard;
 
-  float heat = clamp(1.0 - y * 1.12 + (n1 - 0.44) * 0.36 - vAge * 0.26, 0.0, 1.0);
+  float heat = clamp(shape * 1.05 - y * 0.42 + (n2 - 0.5) * 0.35 - vAge * 0.4 + 0.12, 0.0, 1.0);
   vec3 cDarkRed = vec3(0.55, 0.05, 0.01);
-  vec3 cOrange = vec3(1.1, 0.34, 0.03);
-  vec3 cYellow = vec3(1.45, 0.88, 0.22);
-  vec3 cWhite = vec3(1.85, 1.65, 1.12);
+  // Kept low: several licks overlap and add up.
+  vec3 cOrange = vec3(0.72, 0.19, 0.012);
+  vec3 cYellow = vec3(0.95, 0.44, 0.07);
+  vec3 cWhite = vec3(1.1, 0.8, 0.34);
   vec3 col = mix(cDarkRed, cOrange, smoothstep(0.0, 0.36, heat));
-  col = mix(col, cYellow, smoothstep(0.32, 0.7, heat));
-  col = mix(col, cWhite, smoothstep(0.68, 0.96, heat));
+  col = mix(col, cYellow, smoothstep(0.42, 0.85, heat));
+  col = mix(col, cWhite, smoothstep(0.8, 1.05, heat));
   gl_FragColor = vec4(col * vTint * a, 1.0);
 }
 `;

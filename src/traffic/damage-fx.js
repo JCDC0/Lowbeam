@@ -449,7 +449,7 @@ export class DamageFx {
     const hz = z + fz * hood;
 
     const peak = age < BURN_PEAK;
-    const rate = engineOnly ? 10 : peak ? 22 : 12;
+    const rate = engineOnly ? 16 : peak ? 34 : 16;
     let owed = (this.owed.get(id) || 0) + rate * dt;
     while (owed >= 1) {
       owed -= 1;
@@ -460,12 +460,12 @@ export class DamageFx {
           z: hz,
           vy: 1.3 + 0.7 * this._rand(),
           life: 0.35 + 0.18 * this._rand(),
-          w0: 0.42,
-          w1: 0.18,
-          h0: 0.72,
-          h1: 0.35,
-          alpha: 0.85,
-          spread: 0.45,
+          w0: 0.75,
+          w1: 0.5,
+          h0: 1.0,
+          h1: 0.8,
+          alpha: 0.8,
+          spread: 0.55,
           groundY: y,
         });
         if (this._rand() < 0.75) {
@@ -502,12 +502,12 @@ export class DamageFx {
           y: py,
           z: pz,
           vy: 2.1 + 1.2 * this._rand(),
-          life: 0.38 + 0.22 * this._rand(),
-          w0: fromWindow ? 0.58 : 0.78,
-          w1: 0.26,
-          h0: fromWindow ? 1.15 : 1.45,
-          h1: 0.58,
-          alpha: 0.96,
+          life: 0.5 + 0.3 * this._rand(),
+          w0: fromWindow ? 1.0 : 1.35,
+          w1: 0.8,
+          h0: fromWindow ? 1.5 : 2.0,
+          h1: 1.3,
+          alpha: 0.8,
           spread: fromWindow ? 0.25 : width * 0.5,
           groundY: y,
         });
@@ -538,10 +538,10 @@ export class DamageFx {
             z: hz + (this._rand() - 0.5) * width * 0.55,
             vy: 1.1 + 0.6 * this._rand(),
             life: 0.34 + 0.16 * this._rand(),
-            w0: 0.36 + 0.22 * k,
-            w1: 0.18,
-            h0: 0.62 + 0.36 * k,
-            h1: 0.28,
+            w0: 0.6 + 0.4 * k,
+            w1: 0.4,
+            h0: 0.8 + 0.6 * k,
+            h1: 0.6,
             alpha: 0.72 + 0.18 * k,
             groundY: y,
           });

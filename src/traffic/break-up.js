@@ -28,10 +28,10 @@ export function batter(a, along, side) {
 export function breakUp(a, rand, blast) {
   const d = (a.dent ??= [0, 0, 0, 0]);
   const heavy = a.kind.mass > 5000 ? 0.5 : 1;
-  d[0] = Math.max(d[0], (0.35 + 0.4 * rand()) * heavy);
-  d[1] = Math.max(d[1], (0.2 + 0.4 * rand()) * heavy);
-  if (Math.abs(d[2]) < 0.3) d[2] = (rand() < 0.5 ? -1 : 1) * (0.25 + 0.35 * rand()) * heavy;
-  d[3] = Math.max(d[3], (0.35 + 0.45 * rand()) * heavy);
+  d[0] = Math.max(d[0], (0.5 + 0.45 * rand()) * heavy);
+  d[1] = Math.max(d[1], (0.3 + 0.45 * rand()) * heavy);
+  if (Math.abs(d[2]) < 0.3) d[2] = (rand() < 0.5 ? -1 : 1) * (0.35 + 0.45 * rand()) * heavy;
+  d[3] = Math.max(d[3], (0.55 + 0.45 * rand()) * heavy);
   const first = Math.floor(rand() * 4);
   const n = 1 + Math.floor(rand() * 3);
   /** @type {number[]} */

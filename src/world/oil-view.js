@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { BEAMS, psxUniforms } from '../render/psx.js';
 import { OIL, oilDryFactor } from './oil.js';
 
-const LIFT = 0.02;
+const LIFT = 0.055;
 const MARGIN = 2.55;
 
 const OIL_VERT = /* glsl */ `
@@ -107,11 +107,11 @@ void main() {
   vec2 np = p * 2.6 + vec2(vSeed * 1.7, vSeed * 0.9);
   float n = fbm3(np);
   float warp = fbm3(np * 0.72 + vec2(5.2, -3.1));
-  float rim = dist + (0.48 - n) * 0.42 + (0.45 - warp) * 0.24;
-  float dryCut = mix(0.95, 0.28, 1.0 - vFade);
-  float edge = 1.0 - smoothstep(dryCut - 0.34, dryCut, rim);
+  float rim = dist + (0.42 - n) * 0.5 + (0.42 - warp) * 0.42;
+  float dryCut = mix(0.86, 0.28, 1.0 - vFade);
+  float edge = (1.0 - smoothstep(dryCut - 0.13, dryCut, rim)) * (1.0 - smoothstep(0.86, 0.99, dist));
   float inner = 1.0 - smoothstep(0.15, dryCut - 0.16, rim);
-  float a = edge * mix(0.62, 0.93, inner) * clamp(vFade * 1.35, 0.0, 1.0);
+  float a = edge * mix(0.84, 0.96, inner) * clamp(vFade * 1.35, 0.0, 1.0);
   if (a < 0.015) discard;
 
   vec3 nrm = normalize(vWorldN);
@@ -120,8 +120,8 @@ void main() {
   float fres = pow(1.0 - ndv, 3.2);
   float grazing = pow(1.0 - ndv, 2.0);
 
-  vec3 base = mix(vec3(0.042, 0.03, 0.018), vec3(0.022, 0.016, 0.011), inner);
-  vec3 skyRefl = mix(uEnvSky, uEnvHorizon, fres) * (0.14 + 0.86 * fres) * 1.35;
+  vec3 base = mix(vec3(0.016, 0.012, 0.009), vec3(0.006, 0.005, 0.005), inner);
+  vec3 skyRefl = mix(uEnvSky, uEnvHorizon, fres) * (0.08 + 0.6 * fres);
 
   vec3 lampRefl = vec3(0.0);
   if (uPoolsOn > 0.5) {
@@ -151,7 +151,7 @@ void main() {
     float cone = smoothstep(uBeamDir[b].w, mix(uBeamDir[b].w, 1.0, 0.45), dot(-l, uBeamDir[b].xyz));
     vec3 h = normalize(l + viewDir);
     float r = d / B.w;
-    float spec = pow(max(dot(nrm, h), 0.0), 32.0) * cone * (1.0 - r) * (1.0 - r);
+    float spec = pow(max(dot(nrm, h), 0.0), 90.0) * cone * (1.0 - r) * (1.0 - r) * 0.5;
     lampRefl += uBeamCol[b].rgb * spec * (0.4 + 0.6 * uLamp);
   }
 
@@ -160,7 +160,7 @@ void main() {
   vec3 rainbow = 0.5 + 0.5 * cos(film * 6.2831853 + vec3(0.0, 2.094, 4.189));
   float sheen = grazing * mix(0.32, 0.58, 1.0 - inner) * clamp(0.14 + lum * 1.3, 0.0, 1.0);
 
-  vec3 col = base + skyRefl * mix(0.55, 1.0, inner) + lampRefl * 1.4 + rainbow * sheen * 0.42;
+  vec3 col = base + skyRefl * mix(0.55, 1.0, inner) + lampRefl * 1.4 + rainbow * sheen * 0.2;
   float fogDepth = length(vWorldPos - cameraPosition);
   float fogFactor = smoothstep(fogNear, fogFar, fogDepth);
   col = mix(col, fogColor, fogFactor);
@@ -209,8 +209,8 @@ export class OilView {
       transparent: true,
       depthWrite: false,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: -8,
+      polygonOffsetUnits: -24,
       fog: true,
     });
     this.mat.uniforms.uEnvSky = psxUniforms.uEnvSky;

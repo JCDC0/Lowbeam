@@ -416,9 +416,9 @@ export class ExhaustFx {
           x: tp.x + bx * d,
           y: tp.y + by * d - 0.06,
           z: tp.z + bz * d,
-          vx: svx * 0.7 + bx * kick + (this.rand() - 0.5) * 0.7,
+          vx: svx * 0.92 + bx * kick + (this.rand() - 0.5) * 0.7,
           vy: by * kick * 0.35 + 0.35 + 0.6 * this.rand(),
-          vz: svz * 0.7 + bz * kick + (this.rand() - 0.5) * 0.7,
+          vz: svz * 0.92 + bz * kick + (this.rand() - 0.5) * 0.7,
           life: 0.09 + 0.06 * this.rand(),
           w0: w,
           w1: w * 0.45,
@@ -504,7 +504,7 @@ export class ExhaustFx {
 
     // Continuous engine-fire flames licking out of every pipe and up the rear bumper.
     if (fire > 0.02) {
-      const perPipe = Math.max(8, Math.round(18 * fire)) / Math.max(1, Math.sqrt(this.nPipes));
+      const perPipe = Math.max(8, Math.round(44 * fire)) / Math.max(1, Math.sqrt(this.nPipes));
       this.fireAcc += perPipe * this.nPipes * dt;
       while (this.fireAcc >= 1) {
         this.fireAcc -= 1;
@@ -514,15 +514,15 @@ export class ExhaustFx {
           x: tp.x + _back.x * (0.05 + 0.25 * this.rand()),
           y: tp.y - 0.05,
           z: tp.z + _back.z * (0.05 + 0.25 * this.rand()),
-          vx: (s.vx ?? 0) * 0.55 + _back.x * kick + (this.rand() - 0.5) * 0.5,
+          vx: (s.vx ?? 0) * 0.95 + _back.x * kick + (this.rand() - 0.5) * 0.5,
           vy: 1.5 + 1.8 * this.rand(),
-          vz: (s.vz ?? 0) * 0.55 + _back.z * kick + (this.rand() - 0.5) * 0.5,
+          vz: (s.vz ?? 0) * 0.95 + _back.z * kick + (this.rand() - 0.5) * 0.5,
           life: 0.35 + 0.24 * this.rand(),
-          w0: 0.42 + 0.28 * fire,
-          w1: 0.18 + 0.12 * fire,
-          h0: 0.75 + 0.55 * fire,
-          h1: 0.36 + 0.25 * fire,
-          alpha: 0.92,
+          w0: 0.55 + 0.35 * fire,
+          w1: 0.7 + 0.4 * fire,
+          h0: 0.7 + 0.4 * fire,
+          h1: 0.9 + 0.5 * fire,
+          alpha: 0.85,
           groundY: gY,
         });
       }
