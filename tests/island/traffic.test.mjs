@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lightState } from '../../src/traffic/net.js';
-import { TrafficSim } from '../../src/traffic/sim.js';
+import { TrafficSim, racerPace } from '../../src/traffic/sim.js';
 import { KINDS, RIVALS } from '../../src/traffic/kinds.js';
 import { collideCars } from '../../src/vehicles/contact.js';
 import { carById } from '../../src/vehicles/specs.js';
@@ -97,7 +97,7 @@ test('the traffic fills the roads, keeps its distance and respects the limits', 
         assert.ok(Number.isFinite(a.x + a.z + a.speed + a.yaw), 'bad number');
         // Coming off a faster road, a car slows down to the new limit rather than jumping to it.
         const before = last.get(a.id) ?? 0;
-        const ceiling = sim.isRival(a) ? a.lane.limit * a.factor * 1.1 : a.lane.limit * 1.16;
+        const ceiling = sim.isRival(a) ? racerPace(a, a.lane) * 1.1 : a.lane.limit * 1.16;
         assert.ok(a.speed <= ceiling + 0.5 || a.speed <= before + 0.05, `${a.kind.id} at ${(a.speed * 3.6).toFixed(0)} km/h in a ${(a.lane.limit * 3.6).toFixed(0)} lane`);
         last.set(a.id, a.speed);
       }

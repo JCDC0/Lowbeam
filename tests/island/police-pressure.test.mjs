@@ -190,24 +190,26 @@ test('closing speed replaces the 15% rule across heat, distance and 1.35x cap', 
   const lane = net.lane('c1-f', 1, 0);
   const player = playerOn(lane, 1000, 50);
   const baseTop = UNIT_BY_ID.get('police').top / 3.6;
+  const v = baseTop + 1;
 
   assert.equal(closingSpeed(baseTop, 2, 50, 120), baseTop, 'no boost below heat 3');
-  assert.equal(closingSpeed(baseTop, 3, 50, 30), 50 + HOLD_BONUS, 'holding speed applies within 60 m at heat 3');
-  assert.equal(closingSpeed(baseTop, 3, 50, 60), 50 + CLOSING_BONUS_H3, 'player + 12 m/s at heat 3 beyond 60 m');
-  assert.equal(closingSpeed(baseTop, 3, 50, 45), baseTop + ((50 + CLOSING_BONUS_H3) - baseTop) * 0.5, 'blends linearly between 30 and 60 m');
-  assert.equal(closingSpeed(baseTop, 4, 50, 80), 50 + CLOSING_BONUS_H4, 'player + 20 m/s at heat 4');
-  assert.equal(closingSpeed(baseTop, 5, 80, 100), baseTop * CLOSING_CAP, 'capped at 1.35x kind top speed');
+  assert.equal(closingSpeed(baseTop, 3, v, 30), v + HOLD_BONUS, 'holding speed applies within 60 m at heat 3');
+  assert.equal(closingSpeed(baseTop, 3, v, 60), v + CLOSING_BONUS_H3, 'player + 12 m/s at heat 3 beyond 60 m');
+  const slow = baseTop - 10;
+  assert.ok(Math.abs(closingSpeed(baseTop, 3, slow, 45) - (baseTop + (slow + CLOSING_BONUS_H3 - baseTop) * 0.5)) < 1e-6, 'blends linearly between 30 and 60 m');
+  assert.equal(closingSpeed(baseTop, 4, v, 80), v + CLOSING_BONUS_H4, 'player + 20 m/s at heat 4');
+  assert.equal(closingSpeed(baseTop, 5, 110, 100), baseTop * CLOSING_CAP, 'capped at 1.35x kind top speed');
 
   const u = sim.spawnUnitOn('police', { lane, s: 900, speed: 40 });
   u.pursuit = 'chase';
   const qFar = net.sample(lane, 900, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
-  const straightPlayer = { x: qFar.x + Math.sin(u.yaw) * 100, y: qFar.y, z: qFar.z + Math.cos(u.yaw) * 100, yaw: u.yaw, speed: 50, vx: Math.sin(u.yaw) * 50, vz: Math.cos(u.yaw) * 50 };
+  const straightPlayer = { x: qFar.x + Math.sin(u.yaw) * 100, y: qFar.y, z: qFar.z + Math.cos(u.yaw) * 100, yaw: u.yaw, speed: v, vx: Math.sin(u.yaw) * v, vz: Math.cos(u.yaw) * v };
   sim.heat = 2;
   assert.ok(sim.pursuitSpeed(u, straightPlayer) <= baseTop + 1e-6, 'sim honors no boost below heat 3');
   sim.heat = 3;
-  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (50 + CLOSING_BONUS_H3)) < 1e-3, 'sim heat 3 closing speed');
+  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS_H3)) < 1e-3, 'sim heat 3 closing speed');
   sim.heat = 5;
-  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (50 + CLOSING_BONUS_H4)) < 1e-3, 'sim heat 5 closing speed');
+  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS_H4)) < 1e-3, 'sim heat 5 closing speed');
   assert.equal(CLOSING_NEAR, 30);
   assert.equal(CLOSING_FAR, 60);
 });
@@ -588,21 +590,21 @@ test('holding speed keeps slow kinds near the player within 60 m up to 1.25x at 
   assert.equal(HOLD_BONUS, 3);
   assert.equal(HOLD_CAP_H3, 1.25);
   assert.equal(holdingSpeed(rhinoBase, 2, 50), rhinoBase, 'no hold boost below heat 3');
-  assert.equal(holdingSpeed(rhinoBase, 3, 50), 53, 'Rhino holds player + 3 at 50 m/s');
-  assert.ok(Math.abs(holdingSpeed(rhinoBase, 3, 80) - rhinoBase * 1.25) < 1e-6, 'heat 3 capped at 1.25x');
-  assert.ok(Math.abs(holdingSpeed(rhinoBase, 4, 80) - rhinoBase * 1.35) < 1e-6, 'heat 4 capped at 1.35x');
-  assert.ok(Math.abs(closingSpeed(rhinoBase, 3, 50, 0, 55) - 53) < 1e-6, 'applies within 60 m straight-line distance');
-  assert.equal(closingSpeed(rhinoBase, 3, 50, 0, 65), rhinoBase, 'does not apply beyond 60 m ahead/side');
+  assert.equal(holdingSpeed(rhinoBase, 3, 65), 68, 'Rhino holds player + 3 at 65 m/s');
+  assert.ok(Math.abs(holdingSpeed(rhinoBase, 3, 95) - rhinoBase * 1.25) < 1e-6, 'heat 3 capped at 1.25x');
+  assert.ok(Math.abs(holdingSpeed(rhinoBase, 4, 95) - rhinoBase * 1.35) < 1e-6, 'heat 4 capped at 1.35x');
+  assert.ok(Math.abs(closingSpeed(rhinoBase, 3, 65, 0, 55) - 68) < 1e-6, 'applies within 60 m straight-line distance');
+  assert.equal(closingSpeed(rhinoBase, 3, 65, 0, 65), rhinoBase, 'does not apply beyond 60 m ahead/side');
 
   const sim = new TrafficSim(net, { seed: 43, target: 0, rivals: 0, patrols: 0 });
   const lane = net.lane('c1-f', 1, 1);
   const u = sim.spawnUnitOn('police-heavy', { lane, s: 1000, speed: 48 });
   u.pursuit = 'chase';
-  const player = { x: u.x + Math.sin(u.yaw) * 20, y: u.y, z: u.z + Math.cos(u.yaw) * 20, yaw: u.yaw, speed: 50 };
+  const player = { x: u.x + Math.sin(u.yaw) * 20, y: u.y, z: u.z + Math.cos(u.yaw) * 20, yaw: u.yaw, speed: 65 };
   sim.heat = 3;
-  assert.ok(Math.abs(sim.closingTop(u, player) - 53) < 1e-6, 'sim Rhino holds 53 m/s within 60 m');
+  assert.ok(Math.abs(sim.closingTop(u, player) - 68) < 1e-6, 'sim Rhino holds 68 m/s within 60 m');
   sim.heat = 5;
-  assert.ok(Math.abs(sim.closingTop(u, { ...player, speed: 80 }) - rhinoBase * 1.35) < 1e-6, 'player beyond cap still pulls away');
+  assert.ok(Math.abs(sim.closingTop(u, { ...player, speed: 95 }) - rhinoBase * 1.35) < 1e-6, 'player beyond cap still pulls away');
 });
 
 test('arriving units closing faster than 8 m/s brake at up to 6 m/s2 and fan out from 60 m', () => {

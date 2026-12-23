@@ -44,7 +44,6 @@ export const RACE = {
   grid: 14,
   min: 220,
   max: 430,
-  pace: 1.55,
   lose: 700,
   time: 150,
   police: 0.6,
@@ -56,7 +55,7 @@ export const RACE = {
  * near: their pace changes by `pull` for each meter between them and the place `aim` m ahead of the player that each of them goes for. One that traffic has held up more than `lag` m behind comes back
  * `back` m behind, unseen, and not again for `rest` s.
  */
-export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.009, aim: [90, 60, 30, 5], lag: 150, back: 65, rest: 5 };
+export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.68, 1.22], pull: 0.009, aim: [90, 60, 30, 5], lag: 150, back: 65, rest: 5 };
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -459,7 +458,7 @@ export class StreetRaces {
       if (sim.crowded(lane, s, 16, 16)) continue;
       this.net.sample(lane, s, q);
       if (Math.hypot(q.x - scene.player.x, q.z - scene.player.z) < 55 || (scene.seen && scene.seen(q.x, q.y, q.z))) continue;
-      const speed = clamp((scene.player.speed ?? 0) + 8, lane.limit, lane.limit * RACE.pace * JOIN.boost[1]);
+      const speed = clamp((scene.player.speed ?? 0) + 8, lane.limit, 70);
       Object.assign(a, {
         lane, s, speed, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * speed, vz: q.tz * speed, ex: 0, ez: 0, still: 0,
         mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, planWait: 0,

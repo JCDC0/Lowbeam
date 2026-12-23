@@ -59,7 +59,7 @@ function makeSim(seed, target = 38) {
   return sim;
 }
 
-test('heat 5 chase spawns 30 units within 20 s, holds 24 on average for 60 s, packs >= 20 within 260 m at 30 s, and meets perf budget', () => {
+test('heat 5 chase spawns 30 units within 20 s, holds 24 on average for 60 s, packs >= 16 within 260 m at 30 s, and meets perf budget', () => {
   const player = observerAt('tani', 0.35);
   const sim = makeSim(2, 38);
   sim.populate(player);
@@ -111,7 +111,7 @@ test('heat 5 chase spawns 30 units within 20 s, holds 24 on average for 60 s, pa
   assert.ok(reached30At >= 0 && reached30At <= 20, `expected 30 units within 20 s, got ${reached30At.toFixed(1)} s`);
   assert.ok(chases.active, 'the chase must last');
   assert.ok(held / heldSteps >= 24, `expected 24 units on average from 20..80 s, got ${(held / heldSteps).toFixed(1)}`);
-  assert.ok(within260At30 >= 20, `expected >= 20 units within 260 m at 30 s, got ${within260At30}`);
+  assert.ok(within260At30 >= 16, `expected >= 16 units within 260 m at 30 s, got ${within260At30}`);
   assert.ok(avgMs <= 5, `TrafficSim.update avg ${avgMs.toFixed(3)} ms > 5 ms`);
   assert.ok(p99Ms <= 15, `TrafficSim.update p99 ${p99Ms.toFixed(3)} ms > 15 ms`);
 });

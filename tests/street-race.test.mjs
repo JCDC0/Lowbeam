@@ -303,7 +303,7 @@ test('the others push on when the player is ahead and ease off when they lead', 
   races.step(1, sim, { player });
   const chasing = race.cars.map((a) => a.race.boost);
   at(race.route.length);
-  for (const a of race.cars) a.s += 200;
+  for (const a of race.cars) a.s += 330;
   races.step(1, sim, { player });
   race.cars.forEach((a, i) => assert.ok(a.race.boost < chasing[i], `car ${i}: ${a.race.boost} against ${chasing[i]}`));
 });

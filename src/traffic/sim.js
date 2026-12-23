@@ -52,7 +52,7 @@ import { RACE } from '../race/street-race.js';
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
- *   pushedUntil?: number,
+ *   pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
  *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
@@ -110,8 +110,8 @@ const YIELD_TIME = 3.5;
 /** A driver who has stood still grows bolder: this much less time for every second, down to the least a driver takes. */
 const YIELD_PATIENCE = 0.08;
 const YIELD_BOLD = 2.5;
-/** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m). */
-const JAM = { after: 25, turning: 12, range: 35 };
+/** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m); a unit after a racer sooner, another takes its place. */
+const JAM = { after: 25, turning: 12, range: 35, chase: 6 };
 /** Rolling up to a clear give-way: as behind a car this far past the line (m) at this speed (m/s). */
 const YIELD_ROLL = { gap: 6, speed: 5 };
 /** How far short of a side road's middle a car waits to turn right into it. */
@@ -127,6 +127,18 @@ const RACE_YIELD_TIME = 2.5;
 const RACE_CROSS_SPEED = 14;
 /** Meters a second a racer behind the player crosses faster for each part of its boost over 1. */
 const RACE_CROSS_PUSH = 16;
+/** How racers drive: the pace they mean to go, the part of it they cruise at, the side grip and braking they plan bends with (m/s2). */
+const RACER = {
+  // Meters per second on each kind of road when it matters: 290, 215, 190, 130 and 125 km/h.
+  pace: { expressway: 80, arterial: 60, mountain: 53, ramp: 36, street: 36, forest: 35 },
+  cruise: 0.8, grip: 13, brake: 9,
+};
+/** How fast a racer means to go: by the road and its own car, not by the limit; flat out in a race, a duel or with the police behind. @param {Agent} a @param {Lane} lane */
+export const racerPace = (a, lane) => {
+  const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
+  const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
+  return (RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : RACER.cruise);
+};
 /** The clear time a racer asks of a crossing, less the longer it stands there (s). @param {Agent} a */
 const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
 /** The ramps a vehicle over 12 m keeps off: it cannot follow their curve. */
@@ -151,7 +163,7 @@ const ROUTE_EVERY = 0.6;
 const UTURN_COST = 45;
 /** Side grip a car takes a junction's curve with (m/s2), a racer or a police car, and the slowest it goes for one (m/s). */
 const TURN_GRIP = 3.6;
-const TURN_GRIP_KEEN = 7.5;
+const TURN_GRIP_KEEN = 10;
 const TURN_CREEP = 3.4;
 /** A curve of a smaller radius than this (m) is driven as a three point turn. */
 const TIGHTEST = 2.2;
@@ -256,6 +268,11 @@ export const SWARM_SLOTS = [
   { id: 6, along: -9.0, across: 4.1, role: 'row', front: false, tier: 2, wide: true },
   { id: 7, along: -9.0, across: -4.1, role: 'row', front: false, tier: 2, wide: true },
 ];
+/** Behind a racer the first `CHASE_FREE` units drive free, the first of them to places round it, the others wherever there is room. */
+export const CHASE_FREE = 10;
+const CHASE_PLACES = [0, 1, 2, 3, 6, 7].map((k) => SWARM_SLOTS[k]);
+/** Sideways steps a unit tries so as not to sit behind another (m). */
+const FAN = [0, 2.5, -2.5, 4.8, -4.8, 7];
 for (let row = 0; row < 5; row++) {
   const along = -18.0 - row * 9;
   for (const across of [2.9, 0, -2.9]) {
@@ -516,7 +533,7 @@ export class TrafficSim {
       }
       const factor = this.rng.range(kind.speed[0], kind.speed[1]);
       const a = /** @type {Agent} */ ({
-        id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: lane.limit * factor, factor,
+        id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: racerPace(/** @type {any} */ ({ id: this.nextId }), lane), factor,
         x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: 0, vz: 0, yawRate: 0,
         ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
         changeDuration: 0, changeTimer: 0,
@@ -1151,7 +1168,9 @@ export class TrafficSim {
       }
       const racing = !!(a.race && !a.race.done);
       const raceDone = !!(a.race && a.race.done);
-      const jammed = ((a.still || 0) > JAM.after || (a.man?.age ?? 0) > JAM.turning) && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
+      const column = a.chase?.role === 'unit' && !a.toppled;
+      const patience = column ? JAM.chase : JAM.after;
+      const jammed = ((a.still || 0) > patience || (a.man?.age ?? 0) > Math.min(patience, JAM.turning)) && far > JAM.range && (column || !isUnit(a.kind)) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
       const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
@@ -1473,17 +1492,12 @@ export class TrafficSim {
     const isCiv = !rival && !isUnit(a.kind);
     // A racer in a duel stops cruising and goes for its top speed, and it will not drop
     // back to the slow lane while the duel is on.
-    let v0 = a.duel ? a.lane.limit * a.kind.speed[1] : a.lane.limit * (rival && lane.cls !== 'expressway' ? 1 : a.factor * (rival ? 1.08 : 1.0));
+    let v0 = rival ? racerPace(a, lane) : lane.limit * a.factor;
     if (racing) {
       const total = Math.max(2, a.race?.count || 2);
       const place = clamp(a.race?.place || 1, 1, total);
       const band = 0.94 + (1.1 - 0.94) * ((place - 1) / (total - 1));
-      v0 = lane.limit * RACE.pace * (a.race?.boost ?? band);
-    }
-    if (a.chase?.role === 'racer') {
-      const base = 1.45 + 0.45 * ((clamp(a.chase.heat, 1, 5) - 1) / 4);
-      const spread = (a.race?.count ?? 1) > 1 ? Math.min(1.9, base + Math.max(0, (a.race?.place ?? 1) - 1) * 0.02) : base;
-      v0 = lane.limit * spread;
+      v0 *= a.race?.boost ?? band;
     }
     if (isCiv && this.weather > 0) v0 *= 1 - 0.12 * clamp(this.weather, 0, 1);
     if (this.time < (a.hurryUntil ?? 0)) v0 = Math.max(v0, a.hurry ?? v0);
@@ -1514,6 +1528,7 @@ export class TrafficSim {
         }
       }
     }
+    if ((rival && (a.duel || racing || a.chase || a.chasedBy != null)) || (a.pursuit && a.pursuit !== 'search')) lead = this.stepPass(a, lane, lead, v0, player);
     // Into a turn no faster than its curve can be driven.
     v0 = Math.min(v0, this.cornerSpeed(a, isCiv ? TURN_GRIP : TURN_GRIP_KEEN));
     if (isCiv) this.backOff(a, lane);
@@ -1604,6 +1619,96 @@ export class TrafficSim {
 
     // On a curve or turning round from this step on: that is driven from the next one, from where the car is.
     if (!a.curve && !a.man) this.steerToLane(a, dt);
+  }
+
+  /**
+   * Passing on the other side of the road: a racer or a chasing unit held up in the inner lane of a two-way road swings out over the middle where the
+   * oncoming lane is free for as long as it takes, and back in at the first gap. Returns what it has to keep off meanwhile.
+   * @param {Agent} a @param {Lane} lane @param {{ gap: number, v: number }} lead @param {number} want m/s @param {any} player
+   */
+  stepPass(a, lane, lead, want, player) {
+    if (lane.oneway || a.curve || a.man || (!a.pass && a.changeDuration > 0)) {
+      a.pass = null;
+      return lead;
+    }
+    const lanes = this.net.byRoad.get(lane.road.id) || [];
+    if (lanes.some((l) => l.dir === lane.dir && l.index > lane.index)) {
+      a.pass = null;
+      return lead;
+    }
+    const v = Math.max(a.speed, 6);
+    const half = a.kind.length / 2;
+    if (!a.pass && !(lead.gap < v * 1.5 + 10 && want - lead.v > 5 && this.time >= (a.nextPass ?? 0))) return lead;
+    const over = lanes.reduce((/** @type {Lane | null} */ best, l) => (l.dir !== lane.dir && (!best || l.index > best.index) ? l : best), null);
+    if (!over) return lead;
+    const at = lane.road.path.length - a.s;
+    // The nearest thing that comes the other way.
+    let room = Infinity;
+    let their = 0;
+    let who = null;
+    for (const o of this.byLane.get(over) || []) {
+      const d = at - o.s - half - o.kind.length / 2;
+      if (d > -half * 2 && d < room) {
+        room = d;
+        their = o.mode === 'drive' ? o.speed : 0;
+        who = o;
+      }
+    }
+    if (player?.yaw !== undefined && Math.abs((player.y ?? a.y) - a.y) < 3) {
+      const dx = player.x - a.x;
+      const dz = player.z - a.z;
+      const ahead = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw);
+      if (ahead > 0 && ahead < 160 && Math.abs(dx * Math.cos(a.yaw) - dz * Math.sin(a.yaw)) < 6 && Math.cos(player.yaw - a.yaw) < 0.3 && ahead - 6 < room) {
+        room = ahead - 6;
+        their = player.speed;
+      }
+    }
+    if (!a.pass) {
+      a.nextPass = this.time + 0.35;
+      const pace = Math.min(want, v + 9);
+      const time = (lead.gap + 14 + half * 2) / Math.max(4, pace - lead.v);
+      const far = pace * time;
+      if (time > 7 || room < (pace + their) * time + 12 || this.endAt(a) - a.s < far + 40) return lead;
+      if (lane.stops.some((st) => st.s > a.s && st.s < a.s + Math.min(far, 60))) return lead;
+      const q = this.net.sample(lane, a.s, this._q);
+      const [x, z, tx, tz] = [q.x, q.z, q.tx, q.tz];
+      const p = this.net.sample(over, at, this._r);
+      a.pass = { off: (p.x - x) * tz - (p.z - z) * tx };
+      a.changeDuration = 0;
+    }
+    const e = (/** @type {Agent} */ o) => {
+      const q = this.net.sample(lane, o.s, this._q);
+      return (o.x - q.x) * q.tz - (o.z - q.z) * q.tx;
+    };
+    const mine = e(a);
+    let gap = Infinity;
+    let speed = 0;
+    let beside = false;
+    for (const o of this.byLane.get(lane) || []) {
+      const d = o.s - a.s;
+      if (o === a || d < -14 || d > 220) continue;
+      if (d < v * 0.45 + 12) beside = true;
+      if (d <= 0 || Math.abs(e(o) - mine) > (o.kind.width + a.kind.width) / 2 + 0.2) continue;
+      const g = d - half - o.kind.length / 2 - 1;
+      if (g < gap) {
+        gap = Math.max(0.1, g);
+        speed = o.mode === 'drive' ? o.speed : 0;
+      }
+    }
+    const meet = room / Math.max(1, v + their);
+    if (who && meet < 3 && who.mode === 'drive' && !isUnit(who.kind)) {
+      who.shy = 1.3;
+      who.shyUntil = this.time + 1.5;
+      who.cap = Math.max(4, who.speed * 0.7);
+      who.capUntil = this.time + 1;
+    }
+    if (!beside || meet < 1.1 || this.endAt(a) - a.s < 30) {
+      a.pass = null;
+      a.nextPass = this.time + 0.8;
+      return beside ? lead : { gap, v: speed };
+    }
+    if (meet < 1.8 && room < gap) return { gap: Math.max(1, room / 2), v: 0 };
+    return { gap, v: speed };
   }
 
   /** Where the car leaves its lane at the lane's end: a turn begins a little before it. @param {Agent} a */
@@ -1893,7 +1998,7 @@ export class TrafficSim {
     // Where it is from its lane, to the left and along it and where it wants to be: a panicking car at the curb.
     let e = (a.ex || 0) * q.tz - (a.ez || 0) * q.tx;
     const along = ((a.ex || 0) * q.tx + (a.ez || 0) * q.tz) * Math.exp(-dt * 2);
-    const aim = (a.shy && this.time < (a.shyUntil ?? 0) ? a.shy : 0);
+    const aim = a.pass ? a.pass.off : (a.shy && this.time < (a.shyUntil ?? 0) ? a.shy : 0);
     const v = a.speed;
     // The bend of the road itself is steered along with; the nose is only what the car stands off it.
     const went = a.steer && this.time - a.steer.time < dt * 1.5 ? a.steer.yaw : laneYaw;
@@ -2411,7 +2516,7 @@ export class TrafficSim {
    */
   bendSpeed(road, ps, dir, speed, latGrip, aBrake = 6.5) {
     const p = road.path;
-    const lookDist = clamp(speed * 3.0, 40, 140);
+    const lookDist = clamp(speed * 3.0, 40, 200);
     const chord = 24;
     let best = Infinity;
     for (let d = 0; d <= lookDist; d += 16) {
@@ -2464,7 +2569,7 @@ export class TrafficSim {
     const pvx = est.vx;
     const pvz = est.vz;
     const slot = chase
-      ? (chase.slot < 4 ? SWARM_SLOTS[chase.slot] : null)
+      ? (CHASE_PLACES[chase.slot] ?? null)
       : (a.slotId != null ? SWARM_SLOTS[a.slotId] : null);
     let ramming = false;
     if (chase && slot) {
@@ -2589,6 +2694,7 @@ export class TrafficSim {
         const hw = road.hwAt(aimPs);
         const limit = Math.max(0, hw - a.kind.width / 2 - EDGE_MARGIN);
         let clamped = clamp(across, -limit, limit);
+        clamped = clamp(this.spread(a, road, unitPs, aimDir, clamped, slot ? 0.6 : 0), -limit, limit);
         if (realDist > ROAD_AIM_MIN) {
           clamped = this.avoidAcross(a, road, unitPs, aimDir, clamped, limit);
         }
@@ -2836,6 +2942,49 @@ export class TrafficSim {
     }
     a.catchup = false;
     return baseTop;
+  }
+
+  /**
+   * Where across the road a chasing unit drives so that it is not queued behind another: `want`, or the free strip nearest to it, chosen again every 0.45 s.
+   * @param {Agent} a @param {any} road @param {number} ps along the road's path @param {number} dir @param {number} want meters to the left of the middle
+   * @param {number} keep how much it minds leaving its place
+   */
+  spread(a, road, ps, dir, want, keep) {
+    const p = this._q;
+    const at = (/** @type {number} */ x, /** @type {number} */ z) => {
+      const dx = x - p.x;
+      const dz = z - p.z;
+      return { along: (dx * p.tx + dz * p.tz) * dir, across: (dx * p.tz - dz * p.tx) * dir };
+    };
+    if (this.time >= (a.fanAt ?? 0)) {
+      a.fanAt = this.time + 0.45;
+      road.path.sample(ps, p);
+      const me = at(a.x, a.z);
+      /** @type {{ along: number, across: number }[]} */
+      const near = [];
+      for (const o of this.agents) {
+        if (o === a || !isUnit(o.kind) || o.mode !== 'drive' || Math.abs(o.x - a.x) > 45 || Math.abs(o.z - a.z) > 45) continue;
+        const q = at(o.x, o.z);
+        q.along -= me.along;
+        if (q.along > -6 && q.along < 32) near.push(q);
+      }
+      const side = a.id % 2 ? 1 : -1;
+      const room = road.hwAt(ps) - a.kind.width / 2 - EDGE_MARGIN;
+      let best = 0;
+      let least = Infinity;
+      for (const off of FAN) {
+        const to = want + off * side;
+        if (Math.abs(to) > room + 0.3) continue;
+        let cost = Math.abs(off) * (0.12 + keep) + Math.abs(to - me.across) * 0.05;
+        for (const q of near) if (Math.abs(q.across - to) < 2.1) cost += q.along < 6 ? 2 : 1.4 - q.along * 0.03;
+        if (cost < least) {
+          least = cost;
+          best = off * side;
+        }
+      }
+      a.fan = best;
+    }
+    return want + (a.fan ?? 0);
   }
 
   /**
@@ -3132,7 +3281,7 @@ export class TrafficSim {
   }
 
   /**
-   * Drives a chase column unit (`slot >= 4`) on the lanes behind its racer, inspecting only
+   * Drives a chase column unit (`slot >= CHASE_FREE`) on the lanes behind its racer, inspecting only
    * `byLane` for its own and neighbor lanes.
    * @param {Agent} a @param {number} dt @param {Agent} q @param {{ x: number, z: number, speed: number }} [player]
    */
@@ -3170,7 +3319,7 @@ export class TrafficSim {
     if (this.time < a.capUntil) v0 = Math.min(v0, a.cap);
 
     const effAccel = a.kind.accel * 1.6;
-    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : 10 + (a.speed - 20) * 0.2;
+    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : 10 + (a.speed - 20) * 0.35;
     let acc;
     if (lead.sameChase) {
       if (lead.gap < 2.0) {
@@ -3183,6 +3332,9 @@ export class TrafficSim {
         const tgt = Math.min(v0, lead.v + clamp((lead.gap - wantedGap) * 0.6, 0, 12));
         acc = clamp((tgt - a.speed) * 2.2, -9, effAccel);
       }
+      // One ahead that a crash has slowed: brake for the room there is, or the whole column runs into it.
+      const closing = a.speed - lead.v;
+      if (closing > 3) acc = Math.min(acc, -Math.min(10.5, (closing * closing) / (2 * Math.max(0.5, lead.gap - 3))));
     } else if (lead.gap < Infinity) {
       const stopGap = lead.parked ? 6.0 : 3.5;
       if (lead.gap <= stopGap) {
@@ -3296,7 +3448,7 @@ export class TrafficSim {
         a.brake = 1;
         return;
       }
-      if (chase.slot >= 4) {
+      if (chase.slot >= CHASE_FREE) {
         if (a.free && !this.rejoin(a)) {
           a.offroad = (a.offroad || 0) + dt;
           if (a.offroad > OFFROAD_TIME) a.fade = 0;
@@ -3547,6 +3699,7 @@ export class TrafficSim {
       const gripForBend = a.pursuit === 'search' ? 8 * wetFactor : CHASE_BEND_GRIP * wetFactor;
       return this.bendSpeed(lane.road, ps, lane.dir, a.speed, gripForBend);
     }
+    if (rival && lane.road?.path) return this.bendSpeed(lane.road, lane.dir > 0 ? a.s : lane.road.path.length - a.s, lane.dir, a.speed, RACER.grip * wetFactor, RACER.brake);
     const q0 = this.net.sample(lane, a.s, this._q);
     const t0x = q0.tx;
     const t0z = q0.tz;
@@ -3879,7 +4032,7 @@ export class TrafficSim {
 
     let want = -1;
     const duelLike = a.duel || !!(a.race && !a.race.done);
-    const wanted = duelLike ? lane.limit * (a.duel ? a.kind.speed[1] : RACE.pace * (a.race?.boost ?? 1)) : lane.limit * a.factor;
+    const wanted = rival ? racerPace(a, lane) * (a.race?.boost ?? 1) : lane.limit * a.factor;
 
     if (rival) {
       const minLeadGapToTurn = (a.speed - lead.v) * 0.8 + 2.0;
@@ -3889,7 +4042,10 @@ export class TrafficSim {
         if (lead.gap < 220 && (a.speed <= lead.v || lead.gap >= minLeadGapToTurn)) {
           for (const idx of [lane.index + 1, lane.index - 1]) {
             const next = same.find((l) => l.index === idx);
-            if (next && this.openAhead(next, a.s) > lead.gap + 15) want = idx;
+            if (!next) continue;
+            const room = this.openAhead(next, a.s);
+            // Blocked in both lanes of a two-way road, it takes the inner one, from where it can pass over the middle.
+            if (room > lead.gap + 15 || (want < 0 && idx > lane.index && !lane.oneway && room > 16 && lead.gap < 40)) want = idx;
           }
         }
       } else if (lead.gap < 220 && (wanted - lead.v > 1.5 || a.speed < wanted * 0.96)) {
@@ -4207,7 +4363,8 @@ export class TrafficSim {
       return;
     }
     const unit = isUnit(a.kind);
-    const scale = opts?.scale ?? 1;
+    // At the speeds of a chase the traffic would thin the pack out by itself; the player's own hits count in full.
+    const scale = opts?.scale ?? (unit && !opts?.fromPlayer && (a.pursuit || a.chase) ? 0.45 : 1);
     if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass) * scale) : hit > CIVIL_WRECK_HIT) {
       if (unit) {
         this.destroy(a);
@@ -4231,7 +4388,7 @@ export class TrafficSim {
       return;
     }
     if (unit && (a.pursuit || a.chase)) {
-      if (a.mode === 'drive' && (!a.chase || a.chase.slot < 4)) a.free = true;
+      if (a.mode === 'drive' && (!a.chase || a.chase.slot < CHASE_FREE)) a.free = true;
       return;
     }
     if (a.chase?.role === 'racer' && !opts?.fromPlayer && hit < 10) return;

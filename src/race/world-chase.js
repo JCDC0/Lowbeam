@@ -9,6 +9,7 @@ import { RIVALS } from '../traffic/kinds.js';
 import { UNIT_BY_ID, roster } from '../police/units.js';
 import { CLOSING_FAR, closingSpeed } from '../police/director.js';
 import { SPAWN_MIN, canSpawnAt } from '../police/dispatch.js';
+import { CHASE_FREE } from '../traffic/sim.js';
 import { buildRaceRoute } from './street-race.js';
 
 /** @typedef {import('../traffic/net.js').Lane} Lane */
@@ -644,7 +645,7 @@ export class WorldChases {
   }
 
   /**
-   * Keeps live units indexed into front 4 (`0..3`) and column (`4+`), promoting the nearest column unit
+   * Keeps live units indexed into the `CHASE_FREE` free ones and the column behind, promoting the nearest column unit
    * when a front unit is wrecked or removed.
    * @param {ActiveChase} chase @param {Agent} lead @param {import('../traffic/sim.js').TrafficSim} sim
    */
@@ -656,7 +657,7 @@ export class WorldChases {
     /** @type {Agent[]} */
     const col = [];
     for (const u of chase.units) {
-      if (u.chase && u.chase.slot < 4 && !frontTaken.has(u.chase.slot)) {
+      if (u.chase && u.chase.slot < CHASE_FREE && !frontTaken.has(u.chase.slot)) {
         frontTaken.add(u.chase.slot);
         front.push(u);
       } else {
@@ -664,7 +665,7 @@ export class WorldChases {
       }
     }
     col.sort((a, b) => Math.hypot(a.x - lead.x, a.z - lead.z) - Math.hypot(b.x - lead.x, b.z - lead.z));
-    for (let slot = 0; slot < 4 && col.length; slot++) {
+    for (let slot = 0; slot < CHASE_FREE && col.length; slot++) {
       if (frontTaken.has(slot)) continue;
       const promo = col.shift();
       if (promo?.chase) {
@@ -674,7 +675,7 @@ export class WorldChases {
       }
     }
     for (let i = 0; i < col.length; i++) {
-      if (col[i].chase) col[i].chase.slot = 4 + i;
+      if (col[i].chase) col[i].chase.slot = CHASE_FREE + i;
     }
     chase.units = [...front, ...col];
   }
@@ -728,8 +729,8 @@ export class WorldChases {
         if (u.chase) u.chase.boxed = true;
         this.leaving.push({ agent: u, hold: BOX_HOLD, isRacer: false, mode: 'busted' });
       } else if (reason === 'escaped') {
-        if (u.chase && u.chase.slot < 4) {
-          u.chase.slot = 4;
+        if (u.chase && u.chase.slot < CHASE_FREE) {
+          u.chase.slot = CHASE_FREE;
           if (u.free) sim.rejoin(u);
         }
         this.leaving.push({ agent: u, hold: i * ESCAPE_STAGGER, isRacer: false, mode: 'escaped' });
