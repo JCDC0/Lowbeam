@@ -24,7 +24,7 @@ const COLORS = {
   reflector: 0xffb020,
   timberPost: 0x382a1d,
   timberLog: 0x453323,
-  farmPost: 0x6d5f4c,
+  farmPost: 0xa39478,
   farmWire: 0x5c6066,
   wallCap: 0x706c64,
   wallPost: 0x7e7a72,
@@ -247,7 +247,7 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
   const h = FENCE_HEIGHT.farm + (thick ? 0.08 : 0);
   const dx = Math.sin(lean) * h * nx;
   const dz = Math.sin(lean) * h * nz;
-  addPost(solid, 'solid', x, y - 0.3, y + h, z, 0.062 * mul, 4, yaw, dx, dz);
+  addPost(solid, 'solid', x, y - 0.3, y + h, z, 0.085 * mul, 4, yaw, dx, dz);
 }
 
 /**
@@ -328,13 +328,16 @@ export function buildFences(fences, grid) {
       addLog(solid, 'solid', st, 0.95, 0.075, 5);
     } else if (kind === 'farm') {
       solid.setColor(COLORS.farmWire);
-      for (const wh of [0.36, 0.68, 1.0]) {
+      for (const wh of [0.36, 0.68]) {
         solid.quad('solid',
           [ax, ay + wh - 0.018, az],
           [bx, by + wh - 0.018, bz],
           [bx, by + wh + 0.018, bz],
           [ax, ay + wh + 0.018, az]);
       }
+      // The top rail is a pale pole: wire alone cannot be seen at night at speed.
+      solid.setColor(COLORS.farmPost);
+      addLog(solid, 'solid', st, 1.0, 0.05, 4);
     } else {
       wall.setColor(COLORS.wallBody);
       const u = len / 1.6;

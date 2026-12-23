@@ -1042,6 +1042,8 @@ export class MapScreen {
    * @param {any} car
    */
   render(car) {
+    // A change of the display's scale (another monitor, the browser's zoom) sends no resize event in every browser.
+    if (window.innerWidth !== this.width || window.innerHeight !== this.height || Math.min(2, window.devicePixelRatio || 1) !== this.dpr) this.resize();
     if (!this.data) {
       if (car?.model?.group?.parent) this.setWorld(car.world || /** @type {any} */ (globalThis).window?.__lowbeam?.world);
       if (!this.data) return;

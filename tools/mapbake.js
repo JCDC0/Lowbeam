@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { inland } from '../src/world/island.js';
-import { LAKES } from '../src/world/layout.js';
+import { LAKES, WATER_LEVEL } from '../src/world/layout.js';
 
 /** Meters across the picture, tiles a side and pixels a tile. */
 const SPAN = 8200;
@@ -70,8 +70,8 @@ export async function bake(quality = 0.82) {
           img.data[o + 3] = 255;
           const wx = cx - half + ((x + 0.5) / PX) * half * 2;
           const wz = cz - half + ((y + 0.5) / PX) * half * 2;
-          const out = Math.max(-inland(wx, wz), ...LAKES.map((l) => l.r - Math.hypot(wx - l.x, wz - l.z)));
-          if (out <= 4) continue;
+          const out = Math.max(-inland(wx, wz), ...LAKES.map((l) => l.r + 40 - Math.hypot(wx - l.x, wz - l.z)));
+          if (out <= 0 || world.ground.hf.at(wx, wz) > WATER_LEVEL - 0.1) continue;
           // The sky's mirror image would hide the water: it is painted by its distance from the shore, decks and boats stay.
           const hit = world.ground.at(wx, wz, 60);
           if (hit.road) continue;
