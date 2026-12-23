@@ -85,14 +85,14 @@ export const SKILL_COLORS = /** @type {Record<import('../weapons/arsenal.js').We
 });
 
 export const SKILL_ARC = {
-  width: 500,
-  rise: 26,
-  gap: 10,
+  width: 640,
+  rise: 30,
+  gap: 12,
   chargeOffset: 9,
   chargeGap: 6,
   maxLabelDeg: 6,
   fireDrain: 0.18,
-  labelOffset: 17,
+  labelOffset: 20,
 };
 
 const TAG_ICONS = {
@@ -247,7 +247,7 @@ export class WeaponsHud {
         </div>
         <div class="wh-cluster bow-b">
           <div class="wh-reason"></div>
-          <svg class="wh-svg" viewBox="-16 -24 532 82" width="532" height="82" aria-hidden="true">
+          <svg class="wh-svg" viewBox="-16 -24 ${SKILL_ARC.width + 32} ${SKILL_ARC.rise + 60}" aria-hidden="true">
             <defs>
               <filter id="wh-glow" x="-30%" y="-80%" width="160%" height="260%">
                 <feGaussianBlur stdDeviation="3.2" />

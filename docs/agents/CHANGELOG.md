@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.1 (2026-12-24)
+
+- The skill bar is a quarter wider with thicker lines and larger names, and never reaches into the minimap or the speedometer on a narrow window. All five skills fired in the game: each does what it should.
+- A car totaled in the time attack ends the run; it went on after the tow.
+
 ## 0.25.0 (2026-12-24)
 
 Cars that break, a HUD without boxes, faster racers and police, and places to hide (Jc, with a sketch of the HUD). Designed by Claude; the HUD and the skills (P13-1) and the fire, oil and parts (P13-2) built by Helium lanes, the places (P13-3) by an Opus lane.

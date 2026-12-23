@@ -1406,6 +1406,10 @@ export class Drive {
       this.duel.abort();
       this.endDuel();
     }
+    if (this.rally) {
+      this.rally.abort();
+      this.endRally();
+    }
   }
 
   /** A burnt out car goes to the nearest garage and comes back whole. @param {any} s */

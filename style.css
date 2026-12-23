@@ -1357,7 +1357,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #pursuit-hud .ph-police {
   position: absolute;
   left: 50%;
-  bottom: 106px;
+  bottom: 116px;
   --place: translateX(-50%);
   width: min(520px, 68vw);
   text-align: center;
@@ -1838,7 +1838,8 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 #weapons-hud .wh-svg {
   display: block;
-  width: min(532px, 92vw);
+  /* Between the minimap and the speedometer, whatever the window's width. */
+  width: min(672px, max(46vw, 100vw - 600px));
   height: auto;
   overflow: visible;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
@@ -1868,12 +1869,12 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #weapons-hud .wh-seg-bg {
   fill: none;
   stroke: rgba(255, 255, 255, 0.22);
-  stroke-width: 4;
+  stroke-width: 6;
   stroke-linecap: butt;
 }
 #weapons-hud .wh-seg-fg {
   fill: none;
-  stroke-width: 4;
+  stroke-width: 6;
   stroke-linecap: butt;
 }
 #weapons-hud .wh-seg-glow {
@@ -1889,7 +1890,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 }
 #weapons-hud .wh-seg-label text {
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: 13px;
   letter-spacing: 0.05em;
   fill: #ffffff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
@@ -1899,12 +1900,12 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   fill: rgba(255, 255, 255, 0.55);
 }
 #weapons-hud .wh-seg-label .wh-key {
-  font-size: 10px;
+  font-size: 12px;
 }
 #weapons-hud .wh-reason {
   position: absolute;
   left: 50%;
-  bottom: 80px;
+  bottom: 90px;
   transform: translateX(-50%);
   white-space: nowrap;
   height: 12px;

@@ -234,7 +234,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.25.0)
+## Current state (0.25.1)
 
 843 tests pass; the type check is clean. By area:
 
@@ -615,7 +615,7 @@ for 3 s: busted, the fine (bounty plus 30,000 yen, what the player has) taken an
 nearest police station. The end card shows for 6 s, then the units go home; `rapSheet` keeps the totals, units
 destroyed among them. The pursuit
 HUD (`ui/pursuit.js`, since 0.25.0 after Jc's sketch, `tasks/P13-1-hud-and-skills.md`) has no boxes: a ring round the minimap (`statusRingState`: a red left half BUSTED, a green right half ESCAPE, the heat's progress in orange inside with N HEAT, one blue
-circle over all of it in the cooldown, HIDDEN xN with the strength of the hiding place, white to amber detection before a pursuit); over the speedometer the bounty, the kills in a red hexagon and the time as hh:mm:ss; over the skills the police row by kind and the
+circle over all of it in the cooldown, HIDDEN xN with the strength of the hiding place, white to amber detection before a pursuit); over the speedometer the bounty, the kills in a red hexagon and the time as minutes, seconds and hundredths; over the skills the police row by kind and the
 resupply bar. An icon stays in once its kind has been in sight, its count pops and glitches, a helicopter low on fuel wears a yellow pump that turns red as it leaves (`seen`, `heliFuel`, `lostKinds`, `risenKinds`, `iconStep`), and the clock and bar run with `resupply`. The HUD shows only on the drive screen. Events (a pursuit, a heat level,
 a roadblock, a unit taken out, escaped, busted, a blown engine, a duel) are banners (`bannerer` in
 `ui/menus.js`) that slam in, hold and leave, ruled by tone; a unit taken out also flashes the
