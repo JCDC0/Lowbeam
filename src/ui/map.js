@@ -273,7 +273,7 @@ export class MapScreen {
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
-   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number }>, getNet?: () => any }} [opts]
+   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRace?: () => any, getNet?: () => any }} [opts]
    */
   constructor(ui, world = null, getMarkers, getRoute, setWaypoint, clearWaypoint, opts = {}) {
     this.el = document.createElement('section');
@@ -300,6 +300,7 @@ export class MapScreen {
       }
       return out;
     });
+    this.getRace = opts.getRace ?? (() => lb()?.races?.active ?? null);
     this.getNet = opts.getNet ?? (() => lb()?.drive?.trafficNet ?? lb()?.tracker?.net ?? null);
 
     this.data = null;
@@ -1185,6 +1186,36 @@ export class MapScreen {
 
     this.renderRoadLayer(g, view, cx, cy, z, dpr, alpha * lerp(lerp(LIVE.roads, LIVE.roadsNear, clamp((z - 1) / 1.5, 0, 1)), 1, photo));
 
+    const race = this.getRace ? this.getRace() : null;
+    const racePts = race?.route?.points;
+    if (racePts && racePts.length >= 2) {
+      g.save();
+      g.globalAlpha *= 0.5;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.strokeStyle = VIOLET;
+      g.lineWidth = 3;
+      g.beginPath();
+      for (let i = 0; i < racePts.length; i++) {
+        const [rx, ry] = toScreen(racePts[i][0], racePts[i][1]);
+        if (i === 0) g.moveTo(rx, ry);
+        else g.lineTo(rx, ry);
+      }
+      g.stroke();
+      g.restore();
+      const fin = race.route.finish;
+      if (fin) {
+        const [fx, fy] = toScreen(fin.x, fin.z);
+        if (fx >= -30 && fx <= w + 30 && fy >= -30 && fy <= h + 30) {
+          g.save();
+          g.translate(fx, fy);
+          g.scale(0.85, 0.85);
+          drawPoiIcon(g, 'start', 0, 0);
+          g.restore();
+        }
+      }
+    }
+
     const routeInfo = this.getRoute ? this.getRoute() : null;
     const route = routeInfo?.route;
     if (route && route.points && route.points.length >= 2) {
@@ -1319,6 +1350,17 @@ export class MapScreen {
       if (!seeCars) g.fill();
       g.stroke();
       g.restore();
+      if (r.race && !r.race.done && r.race.place) {
+        g.save();
+        g.font = `bold 11px ${FONT}`;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(4, 6, 12, 0.9)';
+        g.fillText(String(r.race.place), rx + 10, ry + 1);
+        g.fillStyle = VIOLET;
+        g.fillText(String(r.race.place), rx + 9, ry);
+        g.restore();
+      }
     }
 
     const markers = (this.getMarkers ? this.getMarkers() : null) || [];

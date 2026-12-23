@@ -39,7 +39,8 @@ import { Cluster } from './ui/cluster.js';
 import { audio } from './audio/audio.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
-import { PoliceDirector, SIGHT_RANGE, takedownBanner } from './police/director.js';
+import { StreetRaces } from './race/street-race.js';
+import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
 import { Dispatcher, createDropPlanner, onDropRoute } from './police/dispatch.js';
@@ -183,6 +184,7 @@ export class Drive {
     this.trafficNet = new TrafficNet(world.ground.roads);
     this.traffic = new TrafficSim(this.trafficNet);
     this.traffic.breakers = this.breakers;
+    this.races = new StreetRaces(this.trafficNet);
     this.trafficView = new TrafficRenderer(world.root, world.models);
     this.damageFx = new DamageFx(world.root);
     this.arsenal = new Arsenal();
@@ -725,6 +727,7 @@ export class Drive {
       if (st) this.placeOnRoadNear(st.cx, st.cz, s.yaw);
       this.resetWeapons();
       this.resetUndercover();
+      this.resetRaces();
       this.afterReport = `TOWED TO ${st ? st.lot.name : 'THE POLICE'}`;
     }
   }
@@ -734,6 +737,49 @@ export class Drive {
     if (slot !== 0 && slot !== 1 && slot !== 2) return false;
     this.queuedFire[slot] = true;
     return true;
+  }
+
+  /** Builds the scene snapshot passed to `StreetRaces`. */
+  raceScene() {
+    const s = this.car.state;
+    const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
+    const fogFar = weatherLook(this.world.weather ?? 0).fogFar;
+    return {
+      player: s,
+      pursuit: this.police.active,
+      duel: !!this.duel,
+      rally: !!this.rally,
+      seen: (x, y, z) => {
+        const dx = x - s.x;
+        const dz = z - s.z;
+        if (Math.hypot(dx, dz) >= fogFar) return false;
+        if (Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw)) > VIEW_HALF) return false;
+        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid);
+      },
+    };
+  }
+
+  /** Shows the street race banner when a race starts nearby outside a pursuit. @param {import('./race/street-race.js').ActiveRace | null} started */
+  announceRace(started) {
+    if (started && !this.police.active && started.distance <= 450) {
+      this.banner('STREET RACE', { sub: `${started.count} RACERS ON ${started.roadName}` });
+    }
+  }
+
+  /** Forces a spontaneous street race start now for checks. */
+  startRace() {
+    if (!this.car) return null;
+    const started = this.races.start(this.traffic, this.raceScene());
+    this.announceRace(started);
+    return started;
+  }
+
+  /** Clears the active street race and marks any remaining race cars done. */
+  resetRaces() {
+    this.races.reset();
+    for (const a of this.traffic.agents) {
+      if (a.race) a.race.done = true;
+    }
   }
 
   /** Resets arsenal, earn timers, weapon effects and player stall state. */
@@ -1107,6 +1153,7 @@ export class Drive {
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
     this.resetWeapons();
     this.resetUndercover();
+    this.resetRaces();
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;
@@ -1356,6 +1403,7 @@ export class Drive {
     repairEngine(s);
     this.police.mendTires();
     this.resetUndercover();
+    this.resetRaces();
     store.set('money', this.money);
     this.toPump(best);
     this.toast(`TOWED TO ${best.pad.name}`, 3);
@@ -1594,6 +1642,7 @@ export class Drive {
     }
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
+    this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     const { vx, vz } = s;
     const crash = this.traffic.collideWithPlayer(s, spec);

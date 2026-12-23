@@ -379,6 +379,14 @@ window.__lowbeam = {
     return drive?.breakers ?? null;
   },
   get undercover() { return drive?.undercover ?? null; },
+  races: {
+    get active() {
+      return drive?.races?.active ?? null;
+    },
+    start() {
+      return drive ? drive.startRace() : null;
+    },
+  },
   get state() {
     return state;
   },
