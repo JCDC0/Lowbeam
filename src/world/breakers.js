@@ -121,6 +121,24 @@ export function placeBreakers(ground) {
   return out;
 }
 
+/** How far before and behind its lot a breaker is kept in view, meters along the road. */
+const SIGHT = 75;
+
+/**
+ * Whether a tree at (x, z) would hide a breaker from a driver on its road: a wedge from the lot's middle that narrows to the road's edge.
+ * @param {import('./ground.js').Ground | any} ground @param {number} x @param {number} z
+ */
+export function hidesBreaker(ground, x, z) {
+  return (ground.aprons || []).some((/** @type {any} */ pad) => {
+    if (!APRON_BY_ID.get(pad.id)?.breaker) return false;
+    const dx = x - pad.cx;
+    const dz = z - pad.cz;
+    const u = Math.abs(dx * pad.ux + dz * pad.uz);
+    const v = dx * pad.vx + dz * pad.vz;
+    return u < SIGHT && v > -pad.hd - 6 && v < pad.hd * (1 - u / SIGHT) + 2;
+  });
+}
+
 /**
  * Returns world `(x, z)` transformed into breaker `b`'s local frame (`lx` along road, `lz` toward road).
  * @param {Breaker} b @param {number} x @param {number} z

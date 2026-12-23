@@ -1,7 +1,7 @@
 /**
  * The bodies of the everyday cars and the patrol cars, drawn from a line of numbers each (`FLEET`): one
  * smooth shell with cut wheel arches, a cabin with pillars and windows, lamps that follow the corners,
- * a grille, bumpers, door lines and spoked wheels. Pure: `fleetBody(id)` returns the same data as a
+ * a grille, bumpers, door lines and spoked wheels. The kei truck and the tanker are built piece by piece (`TRUCKS`). Pure: `fleetBody(id)` returns the same data as a
  * model file (`assets/models/*.json`), which `modelGeometry` in `traffic/bodies.js` draws.
  *
  * Frame: +z the front, +x the car's left, y up, the origin on the ground at the middle of the car.
@@ -207,6 +207,7 @@ export function spokedWheel(f, x, z, r, width, spokes) {
  * @param {string} id @returns {{ name: string, size: number[], materials: { name: string, color: number, tex: string, emissive: boolean }[], groups: { material: number, start: number, count: number }[], position: number[], normal: number[], uv: number[], colliders: any[], lights: any[] } | null}
  */
 export function fleetBody(id) {
+  if (TRUCKS[id]) return TRUCKS[id]();
   const s = FLEET[id];
   if (!s) return null;
   const has = (/** @type {string} */ k) => !!s.extra?.includes(k);
@@ -533,6 +534,194 @@ export function fleetBody(id) {
 
   return toModel(id, f.parts, s.rim === undefined ? {} : { rim: s.rim });
 }
+
+/**
+ * A cab that sits over its front axle, as rounded rectangles one on the other, their corners joined up.
+ * @typedef {{ y: number, w: number, front: number, back: number }} Level half its width, and the z of its front and its back
+ * @param {Faces} f @param {Level[]} levels from the floor to the roof
+ * @param {{ rc: number, belt: number, eaves: number, pillars: [number, number] }} o the corner's radius; the windows stand between the
+ *   levels `belt` and `eaves`; `pillars` the shares of the side, from its front, where the side window begins and ends
+ */
+function cabOver(f, levels, { rc, belt, eaves, pillars }) {
+  const outline = (/** @type {Level} */ l) => {
+    const r = Math.min(rc, l.w * 0.5);
+    const z = l.front - r;
+    const arc = [0, 0.33, 0.67, 1].map((u) => /** @type {P3} */ ([l.w - r + Math.sin((u * Math.PI) / 2) * r, l.y, z + Math.cos((u * Math.PI) / 2) * r]));
+    const bow = (/** @type {number} */ x) => /** @type {P3} */ ([x, l.y, l.front + 0.03 * (1 - (x / l.w) ** 2)]);
+    const side = [...pillars, 1].map((u) => /** @type {P3} */ ([l.w, l.y, z + (l.back - z) * u]));
+    return [bow(0), bow((l.w - r) * 0.55), ...arc, ...side, /** @type {P3} */ ([0, l.y, l.back])];
+  };
+  const rings = levels.map(outline);
+  for (let i = 1; i < rings.length; i++) {
+    const [lo, hi] = [rings[i - 1], rings[i]];
+    for (let j = 1; j < lo.length; j++) {
+      const glazed = i > belt && i <= eaves;
+      const glass = glazed && (j <= 3 || j === 7);
+      f.quad(glass ? 'glass' : glazed && j <= 6 && j > 3 ? 'trim' : 'paint', lo[j - 1], lo[j], hi[j], hi[j - 1], j === lo.length - 1 ? [0, 0, -1] : undefined);
+    }
+  }
+  const top = rings[rings.length - 1];
+  const { y, front, back } = levels[levels.length - 1];
+  for (let j = 1; j < top.length; j++) f.tri('paint', [0, y + 0.015, (front + back) / 2], top[j - 1], top[j], [0, 1, 0]);
+}
+
+/** A tube along z, or up. @param {Faces} f @param {string} key @param {P3} a @param {P3} b @param {number} r @param {number} [n] */
+function rod(f, key, a, b, r, n = 6) {
+  const up = Math.abs(b[1] - a[1]) > Math.abs(b[2] - a[2]);
+  const across = Math.abs(b[0] - a[0]) > Math.max(Math.abs(b[1] - a[1]), Math.abs(b[2] - a[2]));
+  const at = (/** @type {P3} */ p, /** @type {number} */ i) => {
+    const [c, s] = [Math.cos((i / n) * Math.PI * 2) * r, Math.sin((i / n) * Math.PI * 2) * r];
+    return /** @type {P3} */ (across ? [p[0], p[1] + c, p[2] + s] : up ? [p[0] + c, p[1], p[2] + s] : [p[0] + c, p[1] + s, p[2]]);
+  };
+  for (let i = 0; i < n; i++) {
+    const m = at([0, 0, 0], i + 0.5);
+    f.quad(key, at(a, i), at(a, i + 1), at(b, i + 1), at(b, i), m);
+  }
+}
+
+/** A mudguard over a wheel. @param {Faces} f @param {string} key @param {number} x0 @param {number} x1 @param {number} z @param {number} r @param {number} R @param {[number, number]} span of the arc, in half turns from the front */
+function mudguard(f, key, x0, x1, z, r, R, span) {
+  const at = (/** @type {number} */ x, /** @type {number} */ u, /** @type {number} */ q) => {
+    const a = Math.PI * (span[0] + (span[1] - span[0]) * u);
+    return /** @type {P3} */ ([x, r + Math.sin(a) * q, z + Math.cos(a) * q]);
+  };
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const [u, v] = [i / n, (i + 1) / n];
+    const out = at(0, (u + v) / 2, 1);
+    const dir = /** @type {P3} */ ([0, out[1] - r, out[2] - z]);
+    f.quad(key, at(x0, u, R), at(x1, u, R), at(x1, v, R), at(x0, v, R), dir);
+    f.quad('under', at(x0, u, R - 0.025), at(x1, u, R - 0.025), at(x1, v, R - 0.025), at(x0, v, R - 0.025), [0, -dir[1], -dir[2]]);
+    f.quad(key, at(x1, u, R - 0.04), at(x1, v, R - 0.04), at(x1, v, R), at(x1, u, R), [1, 0, 0]);
+  }
+}
+
+/** A farmer's kei truck: a flat-faced cab, a bed with drop sides, a guard frame behind the cab, crates and a tarp. */
+function keiTruck() {
+  const f = new Faces(1.7, 1.8);
+  cabOver(f, [
+    { y: 0.56, w: 0.7, front: 1.63, back: 0.4 }, { y: 0.64, w: 0.725, front: 1.665, back: 0.4 }, { y: 0.94, w: 0.725, front: 1.655, back: 0.4 },
+    { y: 1.03, w: 0.715, front: 1.62, back: 0.4 }, { y: 1.62, w: 0.635, front: 1.31, back: 0.44 }, { y: 1.73, w: 0.6, front: 1.2, back: 0.46 }, { y: 1.785, w: 0.5, front: 1.06, back: 0.56 },
+  ], { rc: 0.13, belt: 3, eaves: 4, pillars: [0.1, 0.86] });
+  f.box('trim', [-0.001, 0.29, 1.5], [0.7, 0.56, 1.695], 0.035);
+  f.box('under', [-0.001, 0.34, 0.5], [0.52, 0.6, 1.5]);
+  f.box('lamp', [0.43, 0.68, 1.58], [0.63, 0.83, 1.692], 0.03);
+  f.box('signal', [0.46, 0.4, 1.66], [0.62, 0.47, 1.704], 0.01);
+  f.box('trim', [-0.001, 0.72, 1.6], [0.4, 0.79, 1.694], 0.01);
+  f.box('chrome', [-0.001, 0.735, 1.66], [0.05, 0.775, 1.701], 0.006);
+  f.box('plate', [-0.001, 0.37, 1.67], [0.17, 0.51, 1.704], 0.004);
+  // Wipers, door lines, handle, mirror.
+  for (const x of [0.12, 0.46]) f.quad('under', [x, 1.05, 1.645], [x + 0.02, 1.05, 1.645], [x - 0.2, 1.26, 1.545], [x - 0.22, 1.26, 1.545], [0, 0.4, 1]);
+  for (const z of [1.48, 0.52]) f.box('under', [0.715, 0.62, z - 0.005], [0.7275, 1.0, z + 0.005], 0.001);
+  f.box('trim', [0.72, 0.9, 0.6], [0.742, 0.925, 0.74], 0.006);
+  f.box('trim', [0.68, 1.1, 1.46], [0.8, 1.13, 1.49], 0.006);
+  f.box('trim', [0.74, 1.06, 1.45], [0.85, 1.28, 1.5], 0.02);
+  // The bed: floor, sides with their ribs and catches, tailgate, the frame behind the cab.
+  f.box('trim', [-0.001, 0.6, -1.66], [0.7, 0.67, 0.34], 0.01);
+  f.box('paint', [0.69, 0.62, -1.66], [0.73, 0.95, 0.34], 0.01);
+  f.box('paint', [-0.001, 0.62, -1.695], [0.73, 0.95, -1.655], 0.01);
+  for (const z of [-1.5, -1.05, -0.6, -0.15, 0.25]) f.box('paint', [0.725, 0.66, z - 0.025], [0.738, 0.91, z + 0.025], 0.004);
+  for (const z of [-1.62, 0.3]) f.box('trim', [0.728, 0.78, z - 0.03], [0.742, 0.86, z + 0.03], 0.004);
+  rod(f, 'trim', [0.66, 0.66, 0.3], [0.66, 1.5, 0.3], 0.022);
+  for (const y of [1.02, 1.26, 1.5]) rod(f, 'trim', [0, y, 0.3], [0.68, y, 0.3], 0.02);
+  f.box('crate', [0.06, 0.67, -0.52], [0.6, 0.94, 0.16], 0.02);
+  f.box('tarp', [-0.001, 0.67, -1.5], [0.58, 1.06, -0.62], 0.12);
+  // Below: rails, tank, tail lamps, plate, mudflaps.
+  f.box('under', [0.22, 0.36, -1.6], [0.34, 0.6, 0.6], 0.01);
+  f.box('under', [-0.001, 0.3, -1.34], [0.5, 0.42, -0.96], 0.02);
+  f.box('trim', [0.4, 0.4, -0.55], [0.66, 0.58, 0.0], 0.03);
+  f.box('trim', [-0.001, 0.44, -1.69], [0.7, 0.5, -1.62], 0.012);
+  f.box('tail', [0.42, 0.5, -1.7], [0.62, 0.595, -1.64], 0.01);
+  f.box('signal', [0.63, 0.5, -1.7], [0.7, 0.595, -1.64], 0.01);
+  f.box('plate', [-0.001, 0.46, -1.7], [0.17, 0.6, -1.655], 0.004);
+  f.box('under', [0.5, 0.2, -1.47], [0.7, 0.56, -1.455], 0.003);
+  for (const z of [1.13, -1.13]) {
+    spokedWheel(f, 0.62, z, 0.26, 0.145, 6);
+    mudguard(f, z > 0 ? 'trim' : 'under', 0.5, z > 0 ? 0.73 : 0.7, z, 0.26, 0.325, [0.02, 0.98]);
+  }
+  return toModel('keitruck', f.parts, { rim: 0xc8ccd0, crate: 0xb8862a, tarp: 0x2a5a9c });
+}
+
+/** A fuel tanker: a tall cab over the front axle, an oval tank with its walkway, hatches, ladder and side guards on three axles. */
+function tanker() {
+  const f = new Faces(4.5, 3);
+  cabOver(f, [
+    { y: 0.62, w: 1.13, front: 4.36, back: 2.62 }, { y: 0.8, w: 1.18, front: 4.44, back: 2.62 }, { y: 1.5, w: 1.18, front: 4.43, back: 2.62 },
+    { y: 1.64, w: 1.17, front: 4.38, back: 2.62 }, { y: 2.42, w: 1.1, front: 4.16, back: 2.66 }, { y: 2.6, w: 1.06, front: 4.05, back: 2.7 }, { y: 2.7, w: 0.94, front: 3.85, back: 2.85 },
+  ], { rc: 0.2, belt: 3, eaves: 4, pillars: [0.1, 0.62] });
+  f.box('trim', [-0.001, 0.34, 4.05], [1.16, 0.74, 4.49], 0.05);
+  f.box('lamp', [0.72, 0.5, 4.4], [1.02, 0.66, 4.5], 0.02);
+  f.box('signal', [1.04, 0.5, 4.38], [1.13, 0.66, 4.496], 0.02);
+  f.box('under', [-0.001, 0.92, 4.4], [0.72, 1.34, 4.476], 0.02);
+  for (const y of [0.99, 1.1, 1.21]) f.box('chrome', [-0.001, y, 4.44], [0.7, y + 0.03, 4.488], 0.008);
+  f.box('plate', [-0.001, 0.42, 4.46], [0.22, 0.6, 4.498], 0.004);
+  f.box('trim', [-0.001, 2.46, 4.08], [1.0, 2.52, 4.36], 0.02);
+  for (const x of [0.2, 0.62]) f.box('sign', [x, 2.68, 3.92], [x + 0.14, 2.74, 4.0], 0.01);
+  for (const x of [0.16, 0.7]) f.quad('under', [x, 1.68, 4.41], [x + 0.03, 1.68, 4.41], [x - 0.32, 2.0, 4.33], [x - 0.35, 2.0, 4.33], [0, 0.3, 1]);
+  for (const z of [4.1, 3.02]) f.box('under', [1.17, 0.86, z - 0.008], [1.184, 1.6, z + 0.008], 0.001);
+  f.box('chrome', [1.175, 1.4, 3.1], [1.205, 1.44, 3.3], 0.008);
+  rod(f, 'trim', [1.12, 1.6, 4.3], [1.12, 2.35, 4.3], 0.02);
+  f.box('trim', [1.08, 1.75, 4.24], [1.32, 2.25, 4.32], 0.03);
+  for (const y of [0.5, 0.78]) f.box('trim', [0.98, y, 3.76], [1.17, y + 0.05, 4.05], 0.01);
+  // The tank, its ends dished, a band round its middle and a hoop at each bulkhead.
+  const [cy, rx, ry] = [1.78, 1.17, 0.98];
+  const n = 13;
+  const at = (/** @type {number} */ i, /** @type {number} */ z, /** @type {number} */ k) => {
+    const a = -Math.PI / 2 + (i / n) * Math.PI;
+    const sq = 1 - 0.07 * Math.sin(2 * a) ** 2;
+    return /** @type {P3} */ ([Math.cos(a) * rx * k * (2 - sq), cy + Math.sin(a) * ry * k, z]);
+  };
+  /** @type {[number, number][]} */
+  const rings = [[2.5, 0.001], [2.47, 0.5], [2.38, 0.82], [2.22, 0.97], [2.05, 1], [-0.95, 1], [-3.98, 1], [-4.15, 0.97], [-4.3, 0.82], [-4.38, 0.5], [-4.4, 0.001]];
+  for (let r = 1; r < rings.length; r++) {
+    const [[za, ka], [zb, kb]] = [rings[r - 1], rings[r]];
+    for (let i = 0; i < n; i++) {
+      const m = at(i + 0.5, 0, 1);
+      const end = r < 5 ? 1 : r > 6 ? -1 : 0;
+      f.quad(r > 4 && r < 7 && (i === 6) ? 'band' : 'paint', at(i, za, ka), at(i + 1, za, ka), at(i + 1, zb, kb), at(i, zb, kb), [m[0] * (end ? 0.5 : 1), (m[1] - cy) * (end ? 0.5 : 1), end]);
+    }
+  }
+  for (const z of [1.98, 0.5, -0.98, -2.46, -3.92]) {
+    for (let i = 0; i < n; i++) {
+      const m = at(i + 0.5, 0, 1);
+      f.quad('chrome', at(i, z, 1.012), at(i + 1, z, 1.012), at(i + 1, z - 0.07, 1.012), at(i, z - 0.07, 1.012), [m[0], m[1] - cy, 0]);
+    }
+  }
+  f.box('trim', [-0.001, cy + ry - 0.02, -3.9], [0.36, cy + ry + 0.05, 1.95], 0.01);
+  for (const z of [1.2, -0.25, -1.7, -3.15]) {
+    for (let i = 0; i < 6; i++) {
+      const p = (/** @type {number} */ j, /** @type {number} */ y) => /** @type {P3} */ ([Math.sin((j / 6) * Math.PI) * 0.26, y, z + Math.cos((j / 6) * Math.PI) * 0.26]);
+      const o = p(i + 0.5, 0);
+      f.quad('chrome', p(i, cy + ry + 0.03), p(i + 1, cy + ry + 0.03), p(i + 1, cy + ry + 0.17), p(i, cy + ry + 0.17), [o[0], 0, o[2] - z]);
+      f.tri('chrome', [0, cy + ry + 0.19, z], p(i, cy + ry + 0.17), p(i + 1, cy + ry + 0.17), [0, 1, 0]);
+    }
+  }
+  for (const x of [0.32]) rod(f, 'chrome', [x, cy + ry + 0.2, -3.8], [x, cy + ry + 0.2, 1.8], 0.02, 5);
+  rod(f, 'chrome', [0.24, 0.8, -4.46], [0.24, cy + ry + 0.1, -4.46], 0.022, 5);
+  for (let y = 0.95; y < 2.7; y += 0.3) rod(f, 'chrome', [0, y, -4.46], [0.24, y, -4.46], 0.016, 4);
+  // Below: rails, saddles, cabinets, side guards, tail.
+  f.box('under', [0.3, 0.62, -4.3], [0.46, 0.92, 4.0], 0.01);
+  for (const z of [1.6, 0, -1.4, -4.0]) f.box('trim', [-0.001, 0.86, z - 0.09], [0.86, 1.1, z + 0.09], 0.01);
+  f.box('chrome', [0.72, 0.5, 1.2], [1.12, 0.92, 2.1], 0.06);
+  f.box('trim', [0.72, 0.48, -0.55], [1.12, 0.94, 0.5], 0.03);
+  for (const y of [0.5, 0.74]) f.box('chrome', [1.12, y, -1.28], [1.15, y + 0.07, 2.2], 0.006);
+  f.box('trim', [-0.001, 0.46, -4.48], [1.14, 0.62, -4.36], 0.02);
+  f.box('tail', [0.66, 0.68, -4.49], [0.98, 0.82, -4.42], 0.01);
+  f.box('signal', [0.99, 0.68, -4.49], [1.12, 0.82, -4.42], 0.01);
+  f.box('plate', [0.3, 0.66, -4.485], [0.56, 0.82, -4.43], 0.004);
+  f.box('trim', [-0.001, 0.66, -4.47], [1.14, 0.86, -4.4], 0.012);
+  f.box('sign', [0.62, 1.2, -4.41], [0.92, 1.5, -4.36], 0.008);
+  spokedWheel(f, 1.03, 3.3, 0.5, 0.29, 8);
+  mudguard(f, 'trim', 0.8, 1.185, 3.3, 0.5, 0.6, [0.08, 0.92]);
+  for (const z of [-2.0, -3.2]) {
+    spokedWheel(f, 0.98, z, 0.5, 0.42, 8);
+    mudguard(f, 'chrome', 0.7, 1.19, z, 0.5, 0.58, [0.12, 0.88]);
+  }
+  return toModel('tanker', f.parts, { rim: 0xb8bcc2, band: 0xc23a2a });
+}
+
+/** The bodies that are no car. @type {Record<string, () => ReturnType<typeof toModel>>} */
+export const TRUCKS = { keitruck: keiTruck, tanker };
 
 /** A light bar across a roof: the left lens red, the right blue, on a dark foot. @param {Faces} f @param {number} y @param {number} z @param {number} w half width */
 export function lightBar(f, y, z, w) {

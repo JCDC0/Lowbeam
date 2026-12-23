@@ -18,7 +18,7 @@ import { placeGreenery } from './greenery.js';
 import { placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { placeFences } from './fences.js';
-import { placeBreakers } from './breakers.js';
+import { hidesBreaker, placeBreakers } from './breakers.js';
 import { SKIRT, ELEVATED } from './roads.js';
 
 /** @typedef {import('./ground.js').Ground} Ground */
@@ -156,7 +156,7 @@ export function scatterWorld(ground, { models = {} } = {}) {
   /** @type {Box[]} */
   const fenceBoxes = [];
   const fences = placeFences(ground, fenceBoxes, { solidBoxes, buildings });
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker(g, x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });

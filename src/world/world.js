@@ -87,7 +87,7 @@ export class World {
     const fences = buildFences(w.scatter.fences, w.grid);
     w.add(fences);
     w.groundChunks.push(...fences.userData.chunks);
-    w.breakers = new BreakerView(w.scatter.breakers, w.grid);
+    w.breakers = new BreakerView(w.scatter.breakers, w.grid, w.ground);
     w.add(w.breakers.group);
     await step('BUILDING THE CITY');
     w.add(buildLamps(w.scatter.lamps, w.grid));

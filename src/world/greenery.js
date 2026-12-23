@@ -6,6 +6,7 @@
  */
 
 import { makeRng } from '../core/rng.js';
+import { hidesBreaker } from './breakers.js';
 import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
@@ -90,7 +91,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
             const z = q.z + lz * off;
             const y = road.heightAt(at) + 0.16 + 0.012 * road.priority;
             const reach = what === 'planter' ? PLANTER.w / 2 : 0.6;
-            if (nearJunction(x, z, 7) || nearPad(x, z) || taken(x, z, reach + 0.2)) continue;
+            if (nearJunction(x, z, 7) || nearPad(x, z) || taken(x, z, reach + 0.2) || (what !== 'planter' && hidesBreaker(ground, x, z))) continue;
             if (ground.roads.query(x, z, hit, 0.2) && hit.road !== road) continue;
             if (ground.roads.carriageway(x, z, what === 'planter' ? PLANTER.d / 2 + 0.2 : 0.5, road.heightAt(at))) continue;
             const yaw = Math.atan2(lx, lz);
