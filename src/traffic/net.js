@@ -363,7 +363,9 @@ export class TrafficNet {
         } else {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
           for (const t of this.joinTargets(other, hit.s, arrive, turnLimit)) {
-            lane.ends.push({ lane: t.lane, at: lane.length, toS: t.s, kind: 'end', weight: 1 });
+            // Two roads that meet at a corner: round it, not through its point.
+            const ends = cls !== 'ramp' && other.def.cls !== 'ramp' ? this.turnEnds(lane, lane.length, t.lane, t.s, Math.max(0, lane.length - TURN_EARLY)) : { at: lane.length, toS: t.s };
+            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: 1 });
           }
         }
       }
@@ -549,9 +551,10 @@ export class TrafficNet {
     const a = this.sample(lane, at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
     const b = this.sample(other, toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
     const c = corner(a, b);
-    // Back almost the way it came: nobody drives that in one go, so the ends stay by the corner and the car goes round there. And two roads that
-    // run nearly alongside meet nowhere near.
-    if (!c || c.bend < 0.5 || Math.cos(c.bend) < TOO_SHARP) return { at, toS };
+    // Back almost the way it came: nobody drives that in one go, so the ends stay by the corner and the car goes round there. And from one road
+    // onto another that runs on nearly the same way it is a long, easy swing.
+    if (a.tx * b.tx + a.tz * b.tz > 0.87) return { at: Math.min(at, Math.max(stopS + 0.5, at - TURN_EASE)), toS: other.closed ? toS + TURN_EASE : Math.min(other.length, toS + TURN_EASE) };
+    if (!c || Math.cos(c.bend) < TOO_SHARP) return { at, toS };
     // The sharper the corner, the farther a circle cuts across its inside.
     const [want, cut] = c.right ? TURN_WANT.right : TURN_WANT.left;
     const need = Math.min(want, cut / (1 / Math.cos(c.bend / 2) - 1)) * Math.tan(c.bend / 2);
@@ -566,6 +569,8 @@ export class TrafficNet {
 const TURN_WANT = { left: [6.5, 2.5], right: [11, 5] };
 /** The most a turn off a road without a stop line begins before its crossing (m). */
 const TURN_EARLY = 11;
+/** How far before and after the meeting point a car moves over onto a road that runs on nearly the same way (m). */
+const TURN_EASE = 9;
 /** Ways that point back harder than this (the cosine between them) are no driver's choice. */
 const TOO_SHARP = -0.7;
 /** No turn is wider than this, so a car drives straight up to it (m). */

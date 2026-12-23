@@ -1585,15 +1585,15 @@ export class TrafficSim {
       if (lane.closed) a.s -= lane.length;
       else if (a.end && this.roomAtEnd(a)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - endAt), true);
       else if (a.end) {
-        a.s = endAt - 0.1;
+        if (a.s - endAt < 1) a.s = endAt - 0.1;
         a.speed = 0;
       }
       else a.fade = 0;
     }
     if (a.s >= a.lane.length && !a.lane.closed) a.s = a.lane.length - 0.01;
 
-    // On a curve from this step on: it is driven from the next one, from where the car is.
-    if (!a.curve) this.steerToLane(a, dt);
+    // On a curve or turning round from this step on: that is driven from the next one, from where the car is.
+    if (!a.curve && !a.man) this.steerToLane(a, dt);
   }
 
   /** Where the car leaves its lane at the lane's end: a turn begins a little before it. @param {Agent} a */

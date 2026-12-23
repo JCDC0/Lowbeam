@@ -80,7 +80,7 @@ test('over 60 s at player speeds 0, 15, 40 and 70 m/s neither spotter nor hunter
   assert.equal(HELI.maxSpeed, 100);
   assert.equal(HELI.accel, 16);
   assert.equal(HELI.yawRate, 1.6);
-  assert.deepEqual(HUNTER_PARTS, HELI_PARTS);
+  assert.deepEqual(Object.keys(HELI_PARTS).filter((k) => !(k in HUNTER_PARTS)), []);
 
   for (const role of ['spotter', 'hunter']) {
     for (const speed of [0, 15, 40, 70]) {

@@ -191,6 +191,10 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/traffic/net.js` | Every road as directed lanes, links, traffic lights; `lanesAt`, `locate` and `route` (Dijkstra over the lanes, U-turns included) |
 | `src/traffic/sim.js` | `TrafficSim`: IDM following, lane changes with blinkers, spawn and despawn, wrecks, street racers; police units that route to the player, chase free on a clear line, search, park in roadblocks |
 | `src/traffic/kinds.js`, `bodies.js`, `render.js` | Vehicle kinds, their geometry, instanced drawing with lamp flares |
+| `src/traffic/maneuver.js` | Turning round and backing up as a driver does (pure) |
+| `src/traffic/wheels.js` | The wheel hubs and lamp places of a baked body (pure): the shader turns the wheels by `aRoll`, the glow and the light trails start on the lens |
+| `src/ui/heli-icon.js` | The three helicopters on the minimap and the map |
+| `src/police/hunter.js` | The attack helicopter's cycle: stalk, pass, run, break |
 | `src/traffic/motion.js`, `tumble.js` | How a traffic car's body moves for the eye (slope, lean, dive, flying over a crest) and what a hard hit does to it (hop, roll over) |
 | `src/render/impact.js` | The fisheye bulge and the camera shake of a hit |
 | `src/render/foliage.js` | The leaf clumps and the far trees' silhouettes, painted on canvas |
@@ -234,6 +238,11 @@ the interchange ramps (`LONG_KEEPS_OFF`). After a change to the roads, bake the 
 
 **How traffic steers (0.23.0).** Every car on a lane, civilian, racer or police, is steered to it (`steerToLane` in `sim.js`): the nose turns toward a point ahead and the car goes where the nose points, so a
 lane change, a dodge and the way back after a knock are turns, never a slide, and a car that stands does not move sideways. `ex`, `ez` are its place off the lane. Only a hit by the player throws a car into the air (`launch(..., flies)`).
+Since 0.24.0 no car turns tighter than its wheels let it (`maxYawRate` in `traffic/maneuver.js`), on its lane or off it. A turn at a junction is a circle between two straights (`arcTurn` in `net.js`), laid out for 6.5 m of radius to the left
+and 11 m to the right (`TURN_WANT`; a lane's end begins its turn before the road does, `endAt`), and is taken at the speed its radius allows (`TURN_GRIP`). A car that has to go back, stands askew after a hit or has a wall before it turns round in as
+many goes as it takes (`Agent.man`, `stepManeuver`): forward, back, forward, only where there is room (`roomFor`). A civilian held up for 4 s by a wreck backs off and goes round (`backOff`), a chasing unit that is stuck backs up (`watchStuck`).
+**A police car on its roof** (`TOPPLE`): a hit by the player of 13 m/s or more, 5 of it sideways, puts one over. It lies there, out of the chase; a colleague within 130 m in sight comes and bumps it back up (`stepHelp`, `rightCar`), which hurts neither.
+After 14 s without help it smokes, burns and blows up, and counts as the player's.
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -555,7 +564,9 @@ player with a 0.35 s, 0.12 m landing bounce (`landY`), `unitSpawned()` takes it 
 distance. On abort the car stays in the pool; when a pursuit ends an inbound carrier leaves with its
 car while a lowering one finishes. `rotorSound` includes the carrier when nearer, and
 `policeMarkers` shows it as a helicopter without a searchlight.
-Helicopters (`helisFor`): one at heat 3 from the
+**Helicopters since 0.24.0** (`tasks/P12-1-helicopters.md`): in a chase none ever stands still (16 m/s at least). The first and the third are hunters (`hunter.js`, their own model `heli_hunter`): low over the road they overtake the player and lay a line
+of five to seven stun mines (`Arsenal.addPoliceMine`), always leaving a lane free, then bank away and come round again. The second is the spotter with the searchlight. The carrier drops its car from the winch while flying ahead of the player at their speed,
+and the car lands rolling; with a slow player or in bends it still drops one ahead, from a loop, without hovering. How they were before, where it still holds: Helicopters (`helisFor`): one at heat 3 from the
 HQ's roof, two at 4, three at 5, the backup two flying in from over the west and east hills and leaving
 the same way (`sky`); each holds its own station on the player (`HELI_SLOTS`: behind, ahead on the
 left, wide on the right) so their searchlights cover different streets. Each helicopter has 100 s of pursuit fuel
@@ -644,8 +655,8 @@ white ring when it sees the player; helicopters as a disc with a tail and the se
 under SCREEN FX, on by default): a fishnet over the HUD panels, a vignette closing in from 120 km/h
 (full at 260) and a slight radial blur from 200 km/h (full at 300), the last two in the post pass.
 Two typefaces only (0.23.0): Michroma (`Lowbeam Display`, the Eurostile kind) for everything in Latin letters and digits, `.heavy` for bold, and M PLUS 1p for Japanese.
-The HUD is bowed inward like a visor (`body.hud-bow`, the `.bow-*` classes, toggle CURVED HUD) and moves with the car (`ui/hud-motion.js`, toggle HUD MOTION): the speedometer and the map lag in bends, tremble
-over 0.8 g and shake with every hit, the rest a little.
+The HUD is bowed inward like a visor (`body.hud-bow`, the `.bow-*` classes, toggle CURVED HUD) and moves with the car (`ui/hud-motion.js`, toggle HUD MOTION): the speedometer and the map sway to
+the side a little in bends (never up, down or tilting), tremble over 0.8 g and shake with every hit, the rest less.
 
 ## Open work and known issues
 

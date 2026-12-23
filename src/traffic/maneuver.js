@@ -8,9 +8,9 @@ import { clamp, wrapAngle } from '../core/mathx.js';
 
 /**
  * `radius` is the tightest turn (m), `forward` and `back` the speeds (m/s), `accel` and `brake` in m/s2, `done` how near
- * the nose must come (rad), `leg` the longest a car goes one way (s), `room` what it looks for before it rolls (m).
+ * the nose must come (rad), `leg` the longest a car goes one way (s), `room` what it looks for before it rolls (m), `think` how long it stands before it tries the other way (s).
  */
-export const MANEUVER = { radius: 5.2, forward: 5.5, back: 3.8, accel: 4, brake: 7, done: 0.3, leg: 3.2, room: 1.1 };
+export const MANEUVER = { radius: 5.2, forward: 5.5, back: 3.8, accel: 4, brake: 7, done: 0.3, leg: 3.2, room: 1.1, think: 0.6 };
 
 /** @typedef {{ gear: 1 | -1, v: number, t: number, age: number, legs: number, went: number, back?: number, lane?: any }} Maneuver */
 
@@ -63,7 +63,7 @@ export function stepManeuver(a, m, dt, aimYaw, grip, clear) {
   m.went += Math.abs(m.v) * dt;
   if (straight) return m.went >= /** @type {number} */ (m.back) || (!open && Math.abs(m.v) < 0.05) || m.t > MANEUVER.leg * 1.5;
   if (Math.abs(wrapAngle(aimYaw - a.yaw)) < MANEUVER.done && m.v >= -0.05 && (m.gear > 0 ? open : clear(1, 4))) return true;
-  if (Math.abs(m.v) < 0.05 && (!open || m.t > MANEUVER.leg)) change(m);
+  if (Math.abs(m.v) < 0.05 && (open ? m.t > MANEUVER.leg : m.t > MANEUVER.think)) change(m);
   else if (m.t > MANEUVER.leg && m.gear < 0) change(m);
   return false;
 }
