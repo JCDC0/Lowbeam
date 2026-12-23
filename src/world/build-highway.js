@@ -13,7 +13,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { barrierConcreteTexture, canvasTexture, concreteTexture, drawWornPaint, makeCanvas } from '../render/textures.js';
 import { BARRIER, PLAZA_PARTS, RAIL } from './highway.js';
 import { AREA_JP, PLAZA_ISLAND } from './layout.js';
-import { FONT } from '../render/fonts.js';
+import { FONT, heavyText } from '../render/fonts.js';
 import { buildGantries } from './build-gantries.js';
 
 const CANOPY_Y = 5.9;
@@ -165,11 +165,11 @@ function plazaAtlas(pl) {
     g.fillRect(x, y, w, h);
     g.fillStyle = '#eef0f2';
     g.textAlign = 'left';
-    g.font = `52px ${FONT.impact}`;
+    g.font = `bold 48px ${FONT.jp}`;
     g.fillText(kanji, x + 18, y + h / 2 + 2);
     const kw = g.measureText(kanji).width;
-    g.font = `30px ${FONT.impact}`;
-    g.fillText(base[0] + base.slice(1).toLowerCase(), x + 30 + kw, y + h / 2 + 6);
+    g.font = `20px ${FONT.display}`;
+    heavyText(g, base[0] + base.slice(1).toLowerCase(), x + 30 + kw, y + h / 2 + 6, 20, w - 42 - kw);
     g.textAlign = 'center';
   }
   {

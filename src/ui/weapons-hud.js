@@ -94,7 +94,7 @@ export class WeaponsHud {
           <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
           <span class="wh-reticle-tag">LOCKED</span>
         </div>
-        <div class="wh-cluster">
+        <div class="wh-cluster bow-b">
           <div class="wh-reason"></div>
           <div class="wh-bars">
             ${[0, 1, 2].map(() => '<div class="wh-bar"><i></i></div>').join('')}

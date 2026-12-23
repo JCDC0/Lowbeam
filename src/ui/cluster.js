@@ -7,7 +7,7 @@
 
 import { BOOST_MIN, EXH_MAX, EXH_MIN, INTAKE_MIN, TEMP_MAX, TEMP_MIN, TEMP_RED } from '../vehicles/gauges.js';
 import { clamp } from '../core/mathx.js';
-import { FONT as FACES } from '../render/fonts.js';
+import { FONT as FACES, heavyText } from '../render/fonts.js';
 
 /** @typedef {import('../vehicles/gauges.js').Gauges} Gauges */
 /** @typedef {import('../vehicles/specs.js').CarSpec} CarSpec */
@@ -300,21 +300,21 @@ function subDial(g, x, y, r, frac, label, value, warn, warnFrom, warnHigh = true
   if (cockpit) {
     if (hot) {
       g.fillStyle = RED;
-      g.font = `bold 22px ${FONT}`;
-      g.fillText('HOT', x, y - r * 0.28);
+      g.font = `22px ${FONT}`;
+      heavyText(g, 'HOT', x, y - r * 0.28, 22, r * 1.4);
     } else {
       const shortLabel = label === 'FUEL' ? 'F' : label === 'TEMP' ? 'T' : label === 'BOOST' ? 'B' : label === 'VAC' ? 'V' : 'E';
       g.fillStyle = warn ? RED : DIM;
-      g.font = `bold 24px ${FONT}`;
-      g.fillText(shortLabel, x, y - r * 0.28);
+      g.font = `24px ${FONT}`;
+      heavyText(g, shortLabel, x, y - r * 0.28, 24, r * 1.2);
     }
   } else {
     g.fillStyle = hot ? RED : DIM;
     g.font = `7px ${FONT}`;
-    g.fillText(hot ? 'HOT' : label, x, y - r * 0.38);
+    g.fillText(hot ? 'HOT' : label, x, y - r * 0.38, r * 1.4);
     g.fillStyle = warn ? RED : INK;
     g.font = `8px ${FONT}`;
-    g.fillText(value, x, y + r * 0.6);
+    g.fillText(value, x, y + r * 0.6, r * 1.5);
   }
 }
 
@@ -423,8 +423,8 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
       g.lineTo(cx + Math.cos(a) * (R - 22), cy + Math.sin(a) * (R - 22));
       g.stroke();
       g.fillStyle = isRed ? RED : INK;
-      g.font = `bold 24px ${FONT}`;
-      g.fillText(String(rpm / 1000), cx + Math.cos(a) * (R - 38), cy + Math.sin(a) * (R - 38));
+      g.font = `24px ${FONT}`;
+      heavyText(g, String(rpm / 1000), cx + Math.cos(a) * (R - 38), cy + Math.sin(a) * (R - 38), 24, 34);
     }
   } else {
     for (let rpm = 0; rpm <= max; rpm += 250) {
@@ -470,26 +470,26 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
   if (!cockpit) dialLamps(g, cx, cy, R, warningLamps(gs, t), 'rgba(233, 237, 242, 0.18)', { y: -0.3, span: 0.4 });
   else if (blown) {
     g.fillStyle = flash ? RED : 'rgba(255, 59, 47, 0.2)';
-    g.font = `bold 24px ${FONT}`;
-    g.fillText('CHECK ENGINE', cx, cy - R * 0.18);
+    g.font = `24px ${FONT}`;
+    heavyText(g, 'CHECK ENGINE', cx, cy - R * 0.18, 24, R * 1.35);
   } else if (overrev > 0) {
     g.fillStyle = flash ? RED : 'rgba(255, 59, 47, 0.2)';
-    g.font = `bold 24px ${FONT}`;
-    g.fillText('OVERREV', cx, cy - R * 0.18);
+    g.font = `24px ${FONT}`;
+    heavyText(g, 'OVERREV', cx, cy - R * 0.18, 24, R * 1.25);
   } else if (damage > 0.3) {
     g.fillStyle = AMBER;
-    g.font = `bold 24px ${FONT}`;
-    g.fillText('DMG', cx, cy - R * 0.18);
+    g.font = `24px ${FONT}`;
+    heavyText(g, 'DMG', cx, cy - R * 0.18, 24, R * 1.1);
   }
 
   const kmh = String(Math.round(gs.kmh));
   if (cockpit) {
     g.fillStyle = INK;
-    g.font = `bold 50px ${FONT}`;
-    g.fillText(kmh, cx - 18, cy + R * 0.58);
+    g.font = `50px ${FONT}`;
+    heavyText(g, kmh, cx - 18, cy + R * 0.58, 50, R * 1.1);
     g.fillStyle = DIM;
-    g.font = `bold 22px ${FONT}`;
-    g.fillText('KM/H', cx - 18, cy + R * 0.84);
+    g.font = `22px ${FONT}`;
+    heavyText(g, 'KM/H', cx - 18, cy + R * 0.84, 22, R * 0.9);
 
     const gx = cx + R * 0.16;
     const gy = cy + R * 0.16;
@@ -499,22 +499,22 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
     g.lineWidth = 3;
     g.strokeRect(gx, gy, gw, gh);
     g.fillStyle = gs.gear === 'R' ? RED : AMBER;
-    g.font = `bold 34px ${FONT}`;
-    g.fillText(gs.gear, gx + gw / 2, gy + gh / 2 + 1);
+    g.font = `34px ${FONT}`;
+    heavyText(g, gs.gear, gx + gw / 2, gy + gh / 2 + 1, 34, gw - 6);
   } else {
     g.fillStyle = INK;
     g.font = `30px ${FONT}`;
-    g.fillText(kmh, cx, cy + R * 0.62);
+    g.fillText(kmh, cx, cy + R * 0.62, R * 1.15);
     g.fillStyle = DIM;
     g.font = `8px ${FONT}`;
-    g.fillText('KM/H', cx, cy + R * 0.87);
+    g.fillText('KM/H', cx, cy + R * 0.87, R * 0.8);
 
     g.strokeStyle = 'rgba(255, 180, 60, 0.6)';
     g.lineWidth = 1.5;
     g.strokeRect(cx + R * 0.18, cy + R * 0.02, 30, 32);
     g.fillStyle = gs.gear === 'R' ? RED : AMBER;
     g.font = `22px ${FONT}`;
-    g.fillText(gs.gear, cx + R * 0.18 + 15, cy + R * 0.02 + 17);
+    g.fillText(gs.gear, cx + R * 0.18 + 15, cy + R * 0.02 + 17, 26);
   }
 
   const a = rpmA(gs.rpm);
@@ -538,8 +538,8 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
 
   if (cockpit && !gs.engineOn) {
     g.fillStyle = flash ? RED : 'rgba(255, 59, 47, 0.4)';
-    g.font = `bold 24px ${FONT}`;
-    g.fillText('ENGINE OFF', cx, cy - R * 0.65);
+    g.font = `24px ${FONT}`;
+    heavyText(g, 'ENGINE OFF', cx, cy - R * 0.65, 24, R * 1.25);
   }
 
   g.restore();

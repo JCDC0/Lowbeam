@@ -109,8 +109,8 @@ function drawPanel(g, x0, y0, s) {
     g.textBaseline = 'middle';
     const room = straight ? TW - 40 : dx < 0 ? lx - x0 - 10 : x0 + TW - 10 - lx;
     const top = straight ? y0 + 24 : ly - 8;
-    fit(g, w.jp || w.en, `bold ${w.jp ? 30 : 16}px ${w.jp ? FONT.jp : FONT.display}`, straight ? cx : lx, top, room);
-    if (w.jp) fit(g, w.en, `11px ${FONT.display}`, straight ? cx : lx, top + 23, room);
+    fit(g, w.jp || w.en, w.jp ? `bold 30px ${FONT.jp}` : `11px ${FONT.display}`, straight ? cx : lx, top, room);
+    if (w.jp) fit(g, w.en, `9px ${FONT.display}`, straight ? cx : lx, top + 23, room);
   }
 }
 

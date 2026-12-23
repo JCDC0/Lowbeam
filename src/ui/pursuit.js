@@ -15,9 +15,9 @@
  * number over an icon instead of a word; and along the bottom the evade and busted meter, split from
  * the middle (green to the left as the police lose sight, red to the right as they box the player in), a
  * blue cooldown bar while they search. Before a pursuit, while a patrol watches, only the detection bar
- * shows. At the end the result card, then nothing. Words are in Michroma (`--font-display`); the clock
- * is in the Japanese face (`--font-jp`) and the unit counts are in the tall condensed race face
- * (`--font-race`), each count under a thin white digital line and never zero-padded (0, not 00).
+ * shows. At the end the result card, then nothing. All text and unit counts are in Michroma
+ * (`--font-display`), with the counts set `.heavy` in white under a thin white digital line and
+ * never zero-padded (0, not 00).
  *
  * The icon row is a centered row that grows and shrinks: each icon fades in, and the row re-centers, the
  * first time a unit of its kind is in the player's sight (`seen`); it shows its live count, which pops
@@ -208,15 +208,15 @@ export function pursuitHud(parent) {
   el.id = 'pursuit-hud';
   el.style.display = 'none';
   el.innerHTML = `
-    <div class="ph-top">
+    <div class="ph-top bow-t">
       <div class="ph-resupply">
         <div class="ph-rs-bar"><i></i></div>
-        <div class="ph-rs-time"></div>
+        <div class="ph-rs-time heavy"></div>
         <div class="ph-rs-label">REINFORCEMENTS ARRIVING</div>
       </div>
-      <div class="ph-kinds">${KIND_ROW.map((k) => `<span class="ph-kind" data-kind="${k}">${KIND_ICONS[k]}<em>0</em></span>`).join('')}<span class="ph-kind ph-heli-count">${HELI_ICON}<span class="ph-fuel">${FUEL_ICON}</span><em>0</em></span></div>
+      <div class="ph-kinds">${KIND_ROW.map((k) => `<span class="ph-kind" data-kind="${k}">${KIND_ICONS[k]}<em class="heavy">0</em></span>`).join('')}<span class="ph-kind ph-heli-count">${HELI_ICON}<span class="ph-fuel">${FUEL_ICON}</span><em class="heavy">0</em></span></div>
     </div>
-    <div class="ph-bottom">
+    <div class="ph-bottom bow-b">
       <div class="ph-detect">
         <span class="ph-label">DETECTION</span>
         <div class="ph-track"><div class="ph-detect-fill"></div></div>
@@ -228,9 +228,9 @@ export function pursuitHud(parent) {
           <div class="ph-time"></div>
         </div>
         <div class="ph-row ph-stats">
-          <span class="ph-stat" title="ON SCENE"><em class="ph-scene"></em><span class="ph-ico" role="img" aria-label="ON SCENE">${TALLY_ICONS.scene}</span></span>
-          <span class="ph-stat" title="ASSIGNED"><em class="ph-assigned"></em><span class="ph-ico" role="img" aria-label="ASSIGNED">${TALLY_ICONS.assigned}</span></span>
-          <span class="ph-stat ph-kills" title="DESTROYED"><em class="ph-out"></em><span class="ph-ico" role="img" aria-label="DESTROYED">${TALLY_ICONS.destroyed}</span></span>
+          <span class="ph-stat" title="ON SCENE"><em class="ph-scene heavy"></em><span class="ph-ico" role="img" aria-label="ON SCENE">${TALLY_ICONS.scene}</span></span>
+          <span class="ph-stat" title="ASSIGNED"><em class="ph-assigned heavy"></em><span class="ph-ico" role="img" aria-label="ASSIGNED">${TALLY_ICONS.assigned}</span></span>
+          <span class="ph-stat ph-kills" title="DESTROYED"><em class="ph-out heavy"></em><span class="ph-ico" role="img" aria-label="DESTROYED">${TALLY_ICONS.destroyed}</span></span>
         </div>
         <div class="ph-meter">
           <span class="ph-side ph-evade-label">EVADE</span>

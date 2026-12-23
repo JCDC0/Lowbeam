@@ -6,7 +6,7 @@
 
 export function routeHud(ui) {
   const el = document.createElement('div');
-  el.className = 'route-hud';
+  el.className = 'route-hud bow-bl';
   ui.appendChild(el);
 
   let arrivedTimer = 0;

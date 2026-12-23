@@ -12,24 +12,24 @@ export class Hud {
     this.el.id = 'hud';
     this.el.className = 'screen';
     this.el.innerHTML = `
-      <div class="area display"></div>
-      <div class="money display"></div>
-      <div class="atrisk display"></div>
-      <div class="prompt display"></div>
-      <div class="duel">
+      <div class="area display bow-tl"></div>
+      <div class="money display bow-tr"></div>
+      <div class="atrisk display bow-tr"></div>
+      <div class="prompt display bow-b"></div>
+      <div class="duel bow-t">
         <div class="duelrow"><span class="duelname duelplayer">YOU</span><span class="duelbar duelplayergauge"><i></i></span></div>
         <div class="duelcount display"></div>
         <div class="duelrow"><span class="duelname duelrival"></span><span class="duelbar duelrivalgauge"><i></i></span></div>
         <div class="duelend display"></div>
       </div>
-      <div class="race">
+      <div class="race bow-l">
         <div class="racepos"><b></b><span></span></div>
         <div class="raceleft"></div>
         <div class="racegap"></div>
         <div class="raceoff"></div>
         <div class="raceend"></div>
       </div>
-      <div class="rally">
+      <div class="rally bow-t">
         <div class="rallytime display"></div>
         <div class="rallysplit display"></div>
         <div class="rallycount display"></div>
@@ -37,8 +37,8 @@ export class Hud {
         <div class="rallyoff display"></div>
         <div class="rallyend display"></div>
       </div>
-      <div class="mapslot"></div>
-      <div class="cluster"></div>`;
+      <div class="mapslot bow-bl"></div>
+      <div class="cluster bow-br"></div>`;
     ui.appendChild(this.el);
     const q = (s) => /** @type {HTMLElement} */ (this.el.querySelector(s));
     this.areaEl = q('.area');
@@ -65,6 +65,55 @@ export class Hud {
     /** @type {Record<string, string>} */
     this.last = {};
     this.cockpit = false;
+    this.heightScale = typeof window !== 'undefined' ? (window.innerHeight || 720) / 720 : 1;
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', () => {
+        this.heightScale = (window.innerHeight || 720) / 720;
+      });
+    }
+    this._lastMove = {
+      cluster: { x: 0, y: 0, roll: 0, scale: 1, written: false },
+      map: { x: 0, y: 0, roll: 0, scale: 1, written: false },
+      rest: { x: 0, y: 0, roll: 0, scale: 1, written: false },
+    };
+  }
+
+  /**
+   * Writes the `--move` transform variable on the cluster, the map slot and the rest (shared on
+   * `#hud` and its parent `#ui` so pursuit, route, banner and toast follow without queries),
+   * skipping updates smaller than 0.05 px and never reading layout.
+   * @param {import('./hud-motion.js').HudMotion | null} m
+   */
+  motion(m) {
+    const s = this.heightScale;
+    const parts = /** @type {const} */ ([
+      ['cluster', [this.clusterSlot]],
+      ['map', [this.mapSlot]],
+      ['rest', this.el.parentElement ? [this.el, this.el.parentElement] : [this.el]],
+    ]);
+    for (const [name, nodes] of parts) {
+      const v = m ? m.get(name) : { x: 0, y: 0, roll: 0, scale: 1 };
+      const x = v.x * s;
+      const y = v.y * s;
+      const roll = v.roll;
+      const scale = v.scale;
+      const prev = this._lastMove[name];
+      const zero = x === 0 && y === 0 && roll === 0 && scale === 1;
+      const changed = !prev.written ||
+        (zero && (prev.x !== 0 || prev.y !== 0 || prev.roll !== 0 || prev.scale !== 1)) ||
+        Math.abs(x - prev.x) >= 0.05 ||
+        Math.abs(y - prev.y) >= 0.05 ||
+        Math.abs(roll - prev.roll) >= 0.05 ||
+        Math.abs(scale - prev.scale) >= 0.002;
+      if (!changed) continue;
+      prev.x = x;
+      prev.y = y;
+      prev.roll = roll;
+      prev.scale = scale;
+      prev.written = true;
+      const val = zero ? 'translateZ(0)' : `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) rotate(${roll.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
+      for (const node of nodes) node.style.setProperty('--move', val);
+    }
   }
 
   /** @param {boolean} on */
@@ -115,6 +164,8 @@ export class Hud {
     if (this.cockpit !== !!cockpit) {
       this.cockpit = !!cockpit;
       this.promptEl.classList.toggle('cockpit', this.cockpit);
+      this.promptEl.classList.toggle('bow-t', this.cockpit);
+      this.promptEl.classList.toggle('bow-b', !this.cockpit);
     }
   }
 

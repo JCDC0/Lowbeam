@@ -73,7 +73,7 @@ export function drawBreakerTile(g, name, w, h) {
     }
   };
   const text = (/** @type {string} */ str, /** @type {number} */ size, /** @type {number} */ x, /** @type {number} */ y, /** @type {string} */ color) => {
-    g.font = `${size}px ${FONT.impact}`;
+    g.font = `bold ${size}px ${FONT.jp}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.fillStyle = color;
@@ -86,7 +86,7 @@ export function drawBreakerTile(g, name, w, h) {
   const neon = (/** @type {string} */ str, /** @type {number} */ size, /** @type {string} */ halo, /** @type {string} */ core) => {
     fill('#1a0a1c');
     g.save();
-    g.font = `${size}px ${FONT.impact}`;
+    g.font = `bold ${size}px ${FONT.jp}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
