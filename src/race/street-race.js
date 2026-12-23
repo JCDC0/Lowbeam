@@ -1,0 +1,688 @@
+/**
+ * Spontaneous street races that break out near the player on expressways, arterials and
+ * mountain roads. Pure: no three.js, no DOM.
+ */
+
+import { wrapAngle } from '../core/mathx.js';
+import { RIVALS } from '../traffic/kinds.js';
+
+/** @typedef {import('../traffic/net.js').Lane} Lane */
+/** @typedef {import('../traffic/net.js').Link} Link */
+/** @typedef {import('../traffic/sim.js').Agent} Agent */
+/**
+ * @typedef {{
+ *   lane: Lane, fromS: number, toS: number, len: number, after: number, link: Link | null,
+ * }} RouteLeg
+ * @typedef {{
+ *   id: number, lanes: Lane[], legs: RouteLeg[], length: number,
+ *   points: [number, number][], finish: { x: number, z: number, yaw: number },
+ *   roadName: string, startLane: Lane, startS: number,
+ * }} RaceRoute
+ * @typedef {{
+ *   player: { x: number, y?: number, z: number, speed?: number, yaw?: number },
+ *   pursuit?: boolean,
+ *   duel?: boolean,
+ *   rally?: boolean,
+ *   seen?: (x: number, y: number, z: number) => boolean,
+ * }} RaceScene
+ * @typedef {{
+ *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
+ *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
+ * }} ActiveRace
+ */
+
+export const RACE = {
+  every: [50, 110],
+  first: 25,
+  racers: [3, 4],
+  length: [2000, 4000],
+  grid: 14,
+  min: 220,
+  max: 430,
+  pace: 1.55,
+  lose: 700,
+  time: 150,
+  police: 0.6,
+};
+
+const MIN_ROUTE = 1500;
+const MAX_TURN = (100 * Math.PI) / 180;
+const TRIES_PER_SEC = 12;
+const NEAR_PLAYER = 150;
+const PATROL_RANGE = 400;
+const PATROL_AFTER = 15;
+const PATROL_MIN = 200;
+const PATROL_MAX = 420;
+const PLACE_INTERVAL = 0.25;
+const PIECE = 40;
+const PIECE_CELL = 160;
+const MAX_LEGS = 32;
+const CROSS_CLUSTER = 18;
+const MIN_ENTRY_ROOM = 15;
+const CLASS_RANK = { expressway: 3, arterial: 2, mountain: 1 };
+
+/** @param {Lane} lane @param {string | null} rallyRoad */
+function allowedLane(lane, rallyRoad) {
+  if (!lane || !lane.road) return false;
+  if (lane.cls === 'street' || lane.cls === 'ramp' || lane.cls === 'forest') return false;
+  if (lane.road.surface === 'gravel') return false;
+  if (rallyRoad && lane.road.id === rallyRoad) return false;
+  return true;
+}
+
+/** @param {Lane} lane */
+function roadKey(lane) {
+  return `${lane.road.id}:${lane.dir}`;
+}
+
+/** @param {Lane} lane */
+function roadRank(lane) {
+  return CLASS_RANK[lane.cls] ?? 0;
+}
+
+/**
+ * Compares two candidate links by road class rank, half-width, then smallest turn angle.
+ * Positive means `a` is better than `b`.
+ * @param {{ rank: number, hw: number, turn: number }} a
+ * @param {{ rank: number, hw: number, turn: number }} b
+ */
+function compareCand(a, b) {
+  if (a.rank !== b.rank) return a.rank - b.rank;
+  if (Math.abs(a.hw - b.hw) > 1e-4) return a.hw - b.hw;
+  return b.turn - a.turn;
+}
+
+/** @param {number} cx @param {number} cz */
+function cellKey(cx, cz) {
+  return cx * 7919 + cz;
+}
+
+/**
+ * Builds a connected route of allowed lanes from `(startLane, startS)` up to `targetLen` m.
+ * Returns null if the walked route is shorter than `MIN_ROUTE`.
+ * @param {import('../traffic/net.js').TrafficNet} net
+ * @param {Lane} startLane
+ * @param {number} startS
+ * @param {number} targetLen
+ * @param {() => number} rand
+ * @param {string | null} [rallyRoad]
+ * @param {number} [id]
+ * @returns {RaceRoute | null}
+ */
+export function buildRaceRoute(net, startLane, startS, targetLen, rand = Math.random, rallyRoad = null, id = 0) {
+  if (!allowedLane(startLane, rallyRoad)) return null;
+  if (startS < 0 || startS >= startLane.length - 10) return null;
+
+  /** @type {RouteLeg[]} */
+  const legs = [];
+  /** @type {Set<string>} */
+  const visited = new Set();
+  const qa = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  const qb = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+
+  let curLane = startLane;
+  let curS = startS;
+  let total = 0;
+
+  for (let step = 0; step < MAX_LEGS && total < targetLen; step++) {
+    visited.add(roadKey(curLane));
+    const curRank = roadRank(curLane);
+    const curHw = curLane.road.hw;
+
+    const mids = curLane.mids
+      .filter((m) => m.at > curS + 5 && m.at < curLane.length - 1)
+      .sort((a, b) => a.at - b.at);
+
+    /** @type {Link | null} */
+    let midChoice = null;
+    let i = 0;
+    while (i < mids.length && !midChoice) {
+      const clusterAt = mids[i].at;
+      if (targetLen - total <= clusterAt - curS) break;
+      /** @type {{ link: Link, rank: number, hw: number, turn: number }[]} */
+      const cands = [];
+      let j = i;
+      while (j < mids.length && mids[j].at - clusterAt <= CROSS_CLUSTER) {
+        const m = mids[j++];
+        if (!allowedLane(m.lane, rallyRoad)) continue;
+        if (visited.has(roadKey(m.lane))) continue;
+        if (!m.lane.closed && m.lane.length - m.toS < MIN_ENTRY_ROOM) continue;
+        net.sample(curLane, m.at, qa);
+        net.sample(m.lane, m.toS, qb);
+        const turn = Math.abs(wrapAngle(Math.atan2(qb.tx, qb.tz) - Math.atan2(qa.tx, qa.tz)));
+        if (turn > MAX_TURN) continue;
+        const rank = roadRank(m.lane);
+        const hw = m.lane.road.hw;
+        // Leave mid-lane only for a strictly larger road; equal or smaller roads continue straight.
+        if (rank > curRank || (rank === curRank && hw > curHw + 1e-4)) {
+          cands.push({ link: m, rank, hw, turn });
+        }
+      }
+      if (cands.length) {
+        cands.sort((a, b) => compareCand(b, a));
+        const top = cands[0];
+        const tied = cands.filter((c) => c.rank === top.rank && Math.abs(c.hw - top.hw) <= 1e-4 && Math.abs(c.turn - top.turn) < 0.05);
+        midChoice = tied[Math.floor(rand() * tied.length)].link;
+      }
+      i = j;
+    }
+
+    if (midChoice) {
+      const len = Math.max(0, midChoice.at - curS);
+      legs.push({ lane: curLane, fromS: curS, toS: midChoice.at, len, after: 0, link: midChoice });
+      total += len;
+      curLane = midChoice.lane;
+      curS = midChoice.toS;
+      continue;
+    }
+
+    const remOnLane = curLane.length - curS;
+    if (total + remOnLane >= targetLen) {
+      const len = targetLen - total;
+      legs.push({ lane: curLane, fromS: curS, toS: curS + len, len, after: 0, link: null });
+      total += len;
+      break;
+    }
+
+    if (curLane.closed) {
+      legs.push({ lane: curLane, fromS: curS, toS: curLane.length, len: remOnLane, after: 0, link: null });
+      total += remOnLane;
+      break;
+    }
+
+    /** @type {{ link: Link, rank: number, hw: number, turn: number }[]} */
+    const ends = [];
+    for (const e of curLane.ends) {
+      if (!allowedLane(e.lane, rallyRoad)) continue;
+      if (visited.has(roadKey(e.lane))) continue;
+      if (!e.lane.closed && e.lane.length - e.toS < MIN_ENTRY_ROOM) continue;
+      net.sample(curLane, e.at, qa);
+      net.sample(e.lane, e.toS, qb);
+      const turn = Math.abs(wrapAngle(Math.atan2(qb.tx, qb.tz) - Math.atan2(qa.tx, qa.tz)));
+      if (turn > MAX_TURN) continue;
+      ends.push({ link: e, rank: roadRank(e.lane), hw: e.lane.road.hw, turn });
+    }
+
+    if (!ends.length) {
+      legs.push({ lane: curLane, fromS: curS, toS: curLane.length, len: remOnLane, after: 0, link: null });
+      total += remOnLane;
+      break;
+    }
+
+    ends.sort((a, b) => compareCand(b, a));
+    const top = ends[0];
+    const tied = ends.filter((c) => c.rank === top.rank && Math.abs(c.hw - top.hw) <= 1e-4 && Math.abs(c.turn - top.turn) < 0.05);
+    const chosen = tied[Math.floor(rand() * tied.length)].link;
+    legs.push({ lane: curLane, fromS: curS, toS: curLane.length, len: remOnLane, after: 0, link: chosen });
+    total += remOnLane;
+    curLane = chosen.lane;
+    curS = chosen.toS;
+  }
+
+  if (total < MIN_ROUTE || !legs.length) return null;
+
+  let after = 0;
+  for (let k = legs.length - 1; k >= 0; k--) {
+    legs[k].after = after;
+    after += legs[k].len;
+  }
+
+  /** @type {[number, number][]} */
+  const points = [];
+  for (const leg of legs) {
+    const step = 20;
+    for (let s = leg.fromS; s < leg.toS; s += step) {
+      net.sample(leg.lane, s, qa);
+      points.push([qa.x, qa.z]);
+    }
+    net.sample(leg.lane, leg.toS, qa);
+    points.push([qa.x, qa.z]);
+  }
+  const last = legs[legs.length - 1];
+  net.sample(last.lane, last.toS, qa);
+
+  return {
+    id,
+    lanes: legs.map((l) => l.lane),
+    legs,
+    length: total,
+    points,
+    finish: { x: qa.x, z: qa.z, yaw: Math.atan2(qa.tx, qa.tz) },
+    roadName: startLane.road.name || startLane.road.id.toUpperCase(),
+    startLane,
+    startS,
+  };
+}
+
+/**
+ * Checks whether any sampled point on `route` passes within `maxDist` m of `(x, z)`.
+ * @param {RaceRoute} route @param {number} x @param {number} z @param {number} maxDist
+ */
+function routePassesNear(route, x, z, maxDist) {
+  const maxSq = maxDist * maxDist;
+  for (const pt of route.points) {
+    const dx = pt[0] - x;
+    const dz = pt[1] - z;
+    if (dx * dx + dz * dz <= maxSq) return true;
+  }
+  return false;
+}
+
+/**
+ * Remaining distance (m) for a racer along its route.
+ * @param {Agent} a
+ */
+function remaining(a) {
+  const race = a.race;
+  if (!race || race.done) return 0;
+  const legs = race.route.legs;
+  const idx = Math.min(Math.max(0, race.at), legs.length - 1);
+  const leg = legs[idx];
+  if (a.lane && a.lane.road === leg.lane.road && a.lane.dir === leg.lane.dir) {
+    return Math.max(0, leg.toS - a.s) + leg.after;
+  }
+  return leg.len + leg.after;
+}
+
+export class StreetRaces {
+  /**
+   * @param {import('../traffic/net.js').TrafficNet} net
+   * @param {() => number} [rand]
+   */
+  constructor(net, rand = Math.random) {
+    this.net = net;
+    this.rand = rand;
+    this.timer = RACE.first;
+    this.tryBudget = 0;
+    this.tryCount = 0;
+    /** @type {boolean | null} */
+    this.wantNear = null;
+    /** @type {any} */
+    this.pendingFallback = null;
+    this.nextId = 1;
+    /** @type {ActiveRace | null} */
+    this._active = null;
+    /** @type {Agent[]} */
+    this.leaving = [];
+    this._q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+
+    /** @type {Map<number, { lane: Lane, s0: number, x: number, z: number }[]>} */
+    this.pieces = new Map();
+    const q = this._q;
+    for (const lane of net?.lanes ?? []) {
+      if (!allowedLane(lane, null)) continue;
+      if (lane.index !== 0) continue;
+      for (let s0 = 0; s0 < lane.length; s0 += PIECE) {
+        net.sample(lane, Math.min(lane.length, s0 + PIECE / 2), q);
+        const key = cellKey(Math.floor(q.x / PIECE_CELL), Math.floor(q.z / PIECE_CELL));
+        let list = this.pieces.get(key);
+        if (!list) this.pieces.set(key, (list = []));
+        list.push({ lane, s0, x: q.x, z: q.z });
+      }
+    }
+  }
+
+  /** @returns {ActiveRace | null} */
+  get active() {
+    return this._active;
+  }
+
+  reset() {
+    this._active = null;
+    this.leaving.length = 0;
+    this.timer = RACE.first;
+    this.tryBudget = 0;
+    this.tryCount = 0;
+    this.wantNear = null;
+    this.pendingFallback = null;
+  }
+
+  /** @param {number} lo @param {number} hi */
+  range(lo, hi) {
+    return lo + this.rand() * (hi - lo);
+  }
+
+  /**
+   * Picks allowed lane pieces between `min` and `max` m of `player`.
+   * @param {{ x: number, z: number }} player @param {number} min @param {number} max
+   * @param {string | null} rallyRoad
+   */
+  candidatesNear(player, min, max, rallyRoad) {
+    /** @type {{ lane: Lane, s0: number, x: number, z: number }[]} */
+    const out = [];
+    const c0 = Math.floor((player.x - max) / PIECE_CELL);
+    const c1 = Math.floor((player.x + max) / PIECE_CELL);
+    const r0 = Math.floor((player.z - max) / PIECE_CELL);
+    const r1 = Math.floor((player.z + max) / PIECE_CELL);
+    for (let cx = c0; cx <= c1; cx++) {
+      for (let cz = r0; cz <= r1; cz++) {
+        const list = this.pieces.get(cellKey(cx, cz));
+        if (!list) continue;
+        for (const p of list) {
+          if (!allowedLane(p.lane, rallyRoad)) continue;
+          const d = Math.hypot(p.x - player.x, p.z - player.z);
+          if (d < min - PIECE / 2 || d > max + PIECE / 2) continue;
+          out.push(p);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Evaluates one candidate start piece and builds a route plus uncrowded grid slots if valid.
+   * @param {{ lane: Lane, s0: number }} piece
+   * @param {import('../traffic/sim.js').TrafficSim} sim
+   * @param {RaceScene} scene
+   * @param {number} count
+   * @param {string | null} rallyRoad
+   * @param {number} id
+   */
+  tryCandidate(piece, sim, scene, count, rallyRoad, id) {
+    const lane = piece.lane;
+    const s = Math.min(lane.length - 12, piece.s0 + this.rand() * PIECE);
+    if (s < 0) return null;
+    const q = this._q;
+    this.net.sample(lane, s, q);
+    const dist = Math.hypot(q.x - scene.player.x, q.z - scene.player.z);
+    if (dist < RACE.min || dist > RACE.max) return null;
+    if (scene.seen && scene.seen(q.x, q.y, q.z)) return null;
+
+    const targetLen = this.range(RACE.length[0], RACE.length[1]);
+    const route = buildRaceRoute(this.net, lane, s, targetLen, this.rand, rallyRoad, id);
+    if (!route) return null;
+
+    const sameDir = (this.net.byRoad.get(lane.road.id) || [])
+      .filter((l) => l.dir === lane.dir)
+      .sort((a, b) => a.index - b.index);
+    const abreast = sameDir.length >= 2 ? 2 : 1;
+    const gridLanes = sameDir.slice(0, abreast);
+    const rows = Math.ceil(count / abreast);
+    const firstLegEnd = route.legs[0].toS;
+
+    if (firstLegEnd - s < (rows - 1) * RACE.grid + 10) return null;
+
+    /** @type {{ lane: Lane, s: number, x: number, y: number, z: number, tx: number, tz: number }[]} */
+    const slots = [];
+    for (let i = 0; i < count; i++) {
+      const row = Math.floor(i / abreast);
+      const col = i % abreast;
+      const spotLane = gridLanes[col];
+      const spotS = s + (rows - 1 - row) * RACE.grid;
+      if (spotS < 0 || spotS > spotLane.length - 10) return null;
+      if (sim.crowded(spotLane, spotS, 12, 12)) return null;
+      this.net.sample(spotLane, spotS, q);
+      if (scene.seen && scene.seen(q.x, q.y, q.z)) return null;
+      slots.push({ lane: spotLane, s: spotS, x: q.x, y: q.y, z: q.z, tx: q.tx, tz: q.tz });
+    }
+
+    return { route, slots, dist, near: routePassesNear(route, scene.player.x, scene.player.z, NEAR_PLAYER) };
+  }
+
+  /**
+   * Spawns the race cars on `slots` with distinct kinds from `RIVALS`.
+   * @param {import('../traffic/sim.js').TrafficSim} sim
+   * @param {{ route: RaceRoute, slots: { lane: Lane, s: number, x: number, y: number, z: number, tx: number, tz: number }[], dist: number }} pick
+   * @returns {ActiveRace}
+   */
+  spawnRace(sim, pick) {
+    const count = pick.slots.length;
+    const pool = [...RIVALS];
+    /** @type {Agent[]} */
+    const cars = [];
+    for (let i = 0; i < count; i++) {
+      const kIdx = Math.floor(this.rand() * pool.length);
+      const kind = pool.splice(kIdx, 1)[0];
+      const sl = pick.slots[i];
+      const factor = kind.speed[0] + this.rand() * (kind.speed[1] - kind.speed[0]);
+      const speed = sl.lane.limit * 0.5;
+      const paint = kind.paint[Math.floor(this.rand() * kind.paint.length)];
+      const a = /** @type {Agent} */ ({
+        id: sim.nextId++,
+        kind,
+        paint,
+        lane: sl.lane,
+        s: sl.s,
+        speed,
+        factor,
+        x: sl.x,
+        y: sl.y,
+        z: sl.z,
+        yaw: Math.atan2(sl.tx, sl.tz),
+        vx: sl.tx * speed,
+        vz: sl.tz * speed,
+        yawRate: 0,
+        ex: 0,
+        ez: 0,
+        side: 0,
+        passingId: null,
+        returning: false,
+        cap: Infinity,
+        capUntil: 0,
+        plan: null,
+        end: null,
+        changeDuration: 0,
+        changeTimer: 0,
+        changeStartX: 0,
+        changeStartZ: 0,
+        changePrevEx: 0,
+        changePrevEz: 0,
+        mode: 'drive',
+        age: 0,
+        wreckAge: 0,
+        laneHold: 0,
+        duel: false,
+        signal: 0,
+        signalTimer: 0,
+        signalTarget: null,
+        nextChange: 0,
+        inertia: (kind.mass * (kind.length ** 2 + kind.width ** 2)) / 12,
+        brake: 0,
+        fade: 1,
+        race: { id: pick.route.id, route: pick.route, at: 0, place: i + 1, done: false, count },
+      });
+      sim.choose(a);
+      sim.agents.push(a);
+      cars.push(a);
+    }
+
+    const active = {
+      id: pick.route.id,
+      roadName: pick.route.roadName,
+      route: pick.route,
+      cars,
+      count,
+      time: 0,
+      distance: pick.dist,
+      finishOrder: [],
+      placeTimer: 0,
+      patrolAsked: false,
+    };
+    this._active = active;
+    return active;
+  }
+
+  /**
+   * Attempts up to `maxTries` candidate starts to launch a race now.
+   * Prefers routes passing within 150 m of the player two times in three.
+   * @param {import('../traffic/sim.js').TrafficSim} sim
+   * @param {RaceScene} scene
+   * @param {number} maxTries
+   * @param {boolean} [flush]
+   */
+  trySpawn(sim, scene, maxTries, flush = false) {
+    const rallyRoad = scene.rally ? (sim.rallyRoad || 'kuro') : sim.rallyRoad;
+    const pieces = this.candidatesNear(scene.player, RACE.min, RACE.max, rallyRoad);
+    if (!pieces.length) return null;
+    if (this.wantNear === null) {
+      this.wantNear = this.rand() < 2 / 3;
+      this.tryCount = 0;
+      this.pendingFallback = null;
+    }
+    const count = RACE.racers[0] + Math.floor(this.rand() * (RACE.racers[1] - RACE.racers[0] + 1));
+    const id = this.nextId;
+    for (let t = 0; t < maxTries; t++) {
+      this.tryCount++;
+      const piece = pieces[Math.floor(this.rand() * pieces.length)];
+      const pick = this.tryCandidate(piece, sim, scene, count, rallyRoad, id);
+      if (!pick) continue;
+      if (!this.wantNear || pick.near) {
+        this.wantNear = null;
+        this.pendingFallback = null;
+        this.tryCount = 0;
+        this.nextId++;
+        return this.spawnRace(sim, pick);
+      }
+      if (!this.pendingFallback) this.pendingFallback = pick;
+    }
+    if ((flush || this.tryCount >= TRIES_PER_SEC) && this.pendingFallback) {
+      const pick = this.pendingFallback;
+      this.wantNear = null;
+      this.pendingFallback = null;
+      this.tryCount = 0;
+      this.nextId++;
+      return this.spawnRace(sim, pick);
+    }
+    if (flush || this.tryCount >= TRIES_PER_SEC) {
+      this.wantNear = null;
+      this.tryCount = 0;
+      this.pendingFallback = null;
+    }
+    return null;
+  }
+
+  /**
+   * Forces a race start now (if none is active) for tests and debug checks.
+   * @param {import('../traffic/sim.js').TrafficSim} sim
+   * @param {RaceScene} scene
+   * @returns {ActiveRace | null}
+   */
+  start(sim, scene) {
+    if (this._active) return this._active;
+    if (scene.pursuit || scene.duel || scene.rally) return null;
+    return this.trySpawn(sim, scene, 48, true);
+  }
+
+  /**
+   * Advances timers, spawns a race when due, updates places, requests a patrol at 15 s,
+   * and fades finished racers when out of sight. Returns the newly started race if one began.
+   * @param {number} dt
+   * @param {import('../traffic/sim.js').TrafficSim} sim
+   * @param {RaceScene} scene
+   * @returns {ActiveRace | null}
+   */
+  step(dt, sim, scene) {
+    if (this.leaving.length) {
+      const next = [];
+      for (const a of this.leaving) {
+        if (!sim.agents.includes(a) || a.fade <= 0) continue;
+        const far = Math.hypot(a.x - scene.player.x, a.z - scene.player.z);
+        if (far > RACE.lose) {
+          a.fade = 0;
+          continue;
+        }
+        if (!scene.seen || !scene.seen(a.x, a.y, a.z)) {
+          a.fade = Math.max(0, a.fade - dt * 1.5);
+          if (a.fade <= 0) continue;
+        }
+        next.push(a);
+      }
+      this.leaving = next;
+    }
+
+    const race = this._active;
+    if (!race) {
+      if (scene.pursuit || scene.duel || scene.rally) {
+        this.tryBudget = 0;
+        return null;
+      }
+      this.timer = Math.max(0, this.timer - dt);
+      if (this.timer > 0) return null;
+      this.tryBudget = Math.min(TRIES_PER_SEC, this.tryBudget + dt * TRIES_PER_SEC);
+      const tries = Math.floor(this.tryBudget);
+      if (tries < 1) return null;
+      this.tryBudget -= tries;
+      const started = this.trySpawn(sim, scene, tries);
+      return started;
+    }
+
+    race.time += dt;
+    const lastIdx = race.route.legs.length - 1;
+    const lastLeg = race.route.legs[lastIdx];
+
+    let alive = 0;
+    let present = 0;
+    let allFar = true;
+    for (const a of race.cars) {
+      const inSim = sim.agents.includes(a);
+      if (!inSim || a.fade <= 0 || a.mode === 'wreck') continue;
+      present++;
+      const far = Math.hypot(a.x - scene.player.x, a.z - scene.player.z);
+      if (far <= RACE.lose) allFar = false;
+      if (a.race && !a.race.done) {
+        const atFinish = a.race.at >= lastIdx
+          && a.lane.road === lastLeg.lane.road
+          && a.lane.dir === lastLeg.lane.dir
+          && a.s >= lastLeg.toS - 4;
+        if (atFinish) {
+          a.race.done = true;
+          a.returning = true;
+          race.finishOrder.push(a);
+          a.race.place = race.finishOrder.length;
+          this.leaving.push(a);
+        } else {
+          alive++;
+        }
+      }
+    }
+
+    race.placeTimer -= dt;
+    if (race.placeTimer <= 0) {
+      race.placeTimer = PLACE_INTERVAL;
+      const running = race.cars.filter((a) => sim.agents.includes(a) && a.mode !== 'wreck' && a.fade > 0 && a.race && !a.race.done);
+      running.sort((p, q) => remaining(p) - remaining(q));
+      const base = race.finishOrder.length;
+      running.forEach((a, idx) => {
+        if (a.race) a.race.place = base + idx + 1;
+      });
+    }
+
+    if (!race.patrolAsked && race.time >= PATROL_AFTER && !scene.pursuit) {
+      race.patrolAsked = true;
+      const hasPatrol = sim.units().some((u) => {
+        if (u.mode === 'wreck' || u.undercover) return false;
+        if (Math.hypot(u.x - scene.player.x, u.z - scene.player.z) <= PATROL_RANGE) return true;
+        return race.cars.some((r) => sim.agents.includes(r) && r.mode !== 'wreck' && Math.hypot(u.x - r.x, u.z - r.z) <= PATROL_RANGE);
+      });
+      if (!hasPatrol) {
+        for (let k = 0; k < 6; k++) {
+          const u = sim.spawnUnit(scene.player, 'police', PATROL_MIN, PATROL_MAX);
+          if (!u) break;
+          if (!scene.seen || !scene.seen(u.x, u.y, u.z)) break;
+          const idx = sim.agents.indexOf(u);
+          if (idx >= 0) sim.agents.splice(idx, 1);
+        }
+      }
+    }
+
+    if (alive === 0 || race.time >= RACE.time || (present > 0 && allFar)) {
+      for (const a of race.cars) {
+        if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
+        if (a.race && !a.race.done) {
+          a.race.done = true;
+          a.returning = true;
+          if (allFar && (!scene.seen || !scene.seen(a.x, a.y, a.z))) a.fade = 0;
+          else this.leaving.push(a);
+        }
+      }
+      this._active = null;
+      this.timer = this.range(RACE.every[0], RACE.every[1]);
+      this.tryBudget = 0;
+      this.tryCount = 0;
+      this.wantNear = null;
+      this.pendingFallback = null;
+    }
+
+    return null;
+  }
+}

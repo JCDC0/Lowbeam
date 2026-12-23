@@ -21,6 +21,7 @@ import { VIEW_HALF, closingSpeed } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
+import { RACE } from '../race/street-race.js';
 
 /** @typedef {import('./net.js').Lane} Lane */
 /** @typedef {import('./net.js').Link} Link */
@@ -46,7 +47,9 @@ import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, landY?: number, dropped?: boolean,
- *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number
+ *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
+ *   side?: number, passingId?: number | null, returning?: boolean, planWait?: number,
+ *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -116,6 +119,17 @@ const SIGNAL_MIN = 1.2;
 const SIGNAL_MAX = 2.5;
 /** How far up the road a car starts signalling for a turn or an exit. */
 const SIGNAL_LEAD = 60;
+const RACE_YIELD_TIME = 2.5;
+const RACE_CROSS_SPEED = 14;
+const PASS_SLOW = 4;
+const PASS_SIDE_RATE = 4;
+const PASS_SKIP_SIDE = 2;
+const PASS_CLEAR_AHEAD = 6;
+const PASS_TURN_LIMIT = 0.15;
+const PASS_TURN_DIST = 120;
+const PASS_JUNCTION_CLEAR = 80;
+const PASS_ONCOMING_TIME = 5;
+const PASS_LIST_MIN = 0.5;
 
 const CLASS_DENSITY = { expressway: 4.5, arterial: 1.6, street: 1, ramp: 0.35, mountain: 0.5, forest: 0.4 };
 
@@ -333,6 +347,8 @@ export class TrafficSim {
     this.spawnTimer = 0;
     /** @type {Map<Lane, Agent[]>} */
     this.byLane = new Map();
+    /** @type {WeakMap<import('./net.js').LightNode, Map<number, { lane: Lane, at: number }[]>>} */
+    this.crossCache = new WeakMap();
     // A null net makes a sim with no traffic, for testing orders alone.
     const weights = (net?.lanes ?? []).map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7));
     this.laneWeights = weights;
@@ -895,20 +911,62 @@ export class TrafficSim {
       .sort((p, q) => p.d - q.d);
   }
 
-  /** Picks this agent's turn off the lane and what happens at its end. @param {Agent} a */
-  choose(a) {
+  /** Points a racing car along its route's next link, matching sibling lanes on the same carriageway. @param {Agent} a */
+  chooseRace(a) {
+    const race = /** @type {NonNullable<Agent['race']>} */ (a.race);
+    const legs = race.route.legs;
+    let idx = Math.min(Math.max(0, race.at), legs.length - 1);
+    while (idx < legs.length && (legs[idx].lane.road !== a.lane.road || legs[idx].lane.dir !== a.lane.dir)) idx++;
+    if (idx >= legs.length) {
+      this.chooseDefault(a);
+      return;
+    }
+    race.at = idx;
+    const leg = legs[idx];
+    const next = legs[idx + 1];
     a.plan = null;
-    const isLong = a.kind.length > 12;
-    // Street racers stay on the loop.
-    for (const m of this.isRival(a) ? [] : a.lane.mids) {
-      if (m.at <= a.s) continue;
-      if (isLong && m.lane.road.id.startsWith('c3-ramp')) continue;
-      if (this.rng.chance(m.weight)) {
-        a.plan = m;
-        break;
+    if (!next) {
+      this.chooseEnd(a);
+      return;
+    }
+    const wantRoad = next.lane.road;
+    const wantDir = next.lane.dir;
+    const isMid = leg.toS < leg.lane.length - 1 && !!leg.link && leg.link.kind !== 'end';
+    if (isMid) {
+      let best = null;
+      let bestDiff = Infinity;
+      for (const m of a.lane.mids) {
+        if (m.lane.road !== wantRoad || m.lane.dir !== wantDir || m.at < a.s - 2) continue;
+        const diff = Math.abs(m.at - leg.toS);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          best = m;
+        }
+      }
+      if (best) {
+        a.plan = best;
+        a.end = null;
+        return;
       }
     }
+    const end = a.lane.ends.find((e) => e.lane.road === wantRoad && e.lane.dir === wantDir) || null;
+    if (end) {
+      a.end = end;
+      return;
+    }
+    const fallbackMid = a.lane.mids.find((m) => m.lane.road === wantRoad && m.lane.dir === wantDir && m.at >= a.s - 2) || null;
+    if (fallbackMid) {
+      a.plan = fallbackMid;
+      a.end = null;
+      return;
+    }
+    this.chooseDefault(a);
+  }
+
+  /** @param {Agent} a */
+  chooseEnd(a) {
     a.end = null;
+    const isLong = a.kind.length > 12;
     const ends = isLong ? a.lane.ends.filter((e) => !e.lane.road.id.startsWith('c3-ramp')) : a.lane.ends;
     if (ends.length) {
       let t = this.rng.next() * ends.reduce((x, e) => x + e.weight, 0);
@@ -921,6 +979,31 @@ export class TrafficSim {
         }
       }
     }
+  }
+
+  /** @param {Agent} a */
+  chooseDefault(a) {
+    a.plan = null;
+    const isLong = a.kind.length > 12;
+    // Street racers stay on the loop.
+    for (const m of this.isRival(a) ? [] : a.lane.mids) {
+      if (m.at <= a.s) continue;
+      if (isLong && m.lane.road.id.startsWith('c3-ramp')) continue;
+      if (this.rng.chance(m.weight)) {
+        a.plan = m;
+        break;
+      }
+    }
+    this.chooseEnd(a);
+  }
+
+  /** Picks this agent's turn off the lane and what happens at its end. @param {Agent} a */
+  choose(a) {
+    if (a.race && !a.race.done) {
+      this.chooseRace(a);
+      return;
+    }
+    this.chooseDefault(a);
   }
 
   /**
@@ -1021,14 +1104,17 @@ export class TrafficSim {
       } else {
         a.farTime = 0;
       }
+      const racing = !!(a.race && !a.race.done);
+      const raceDone = !!(a.race && a.race.done);
       const jammed = (a.still || 0) > JAM.after && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
-      const answering = a.deploying || a.home || recyclable || !!a.undercover;
+      const answering = a.deploying || a.home || recyclable || !!a.undercover || racing;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
-        || (this.isRival(a) && !a.duel && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway');
+        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway')
+        || (raceDone && far > RACE.lose);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
@@ -1055,8 +1141,14 @@ export class TrafficSim {
 
   countRivals() {
     let n = 0;
-    for (const a of this.agents) if (this.isRival(a)) n++;
+    for (const a of this.agents) if (this.isRival(a) && !a.race) n++;
     return n;
+  }
+
+  /** Arc position of `o` expressed in `lane`'s direction frame (mirrors across two-way roads). @param {Agent} o @param {Lane} lane */
+  sInLane(o, lane) {
+    if (o.lane && o.lane.road === lane.road && o.lane.dir !== lane.dir) return lane.length - o.s;
+    return o.s;
   }
 
   sortLanes() {
@@ -1073,6 +1165,15 @@ export class TrafficSim {
       let list = this.byLane.get(a.lane);
       if (!list) this.byLane.set(a.lane, (list = []));
       list.push(a);
+
+      if ((a.side || 0) > PASS_LIST_MIN && a.lane && !a.lane.oneway) {
+        const oncoming = (this.net.byRoad.get(a.lane.road.id) || []).find((l) => l.dir !== a.lane.dir && l.index === 0);
+        if (oncoming) {
+          let onList = this.byLane.get(oncoming);
+          if (!onList) this.byLane.set(oncoming, (onList = []));
+          if (!onList.includes(a)) onList.push(a);
+        }
+      }
 
       if ((a.changeDuration > 0 || a.curve) && a.changeFromLane) {
         let fromList = this.byLane.get(a.changeFromLane);
@@ -1095,7 +1196,7 @@ export class TrafficSim {
         }
       }
     }
-    for (const list of this.byLane.values()) list.sort((p, q) => p.s - q.s);
+    for (const [lane, list] of this.byLane) list.sort((p, q) => this.sInLane(p, lane) - this.sInLane(q, lane));
   }
 
   /**
@@ -1105,11 +1206,17 @@ export class TrafficSim {
   leader(a, player, lane = a.lane) {
     let gap = Infinity;
     let v = 0;
+    const racing = !!(a.race && !a.race.done);
+    const skipping = racing && (a.side || 0) > PASS_SKIP_SIDE && !a.returning;
     const list = this.byLane.get(lane) || [];
     const half = a.kind.length / 2;
     for (const o of list) {
       if (o === a) continue;
-      let ds = o.s - a.s;
+      const oOut = (o.side || 0) > PASS_SKIP_SIDE;
+      const aOut = (a.side || 0) > PASS_SKIP_SIDE;
+      if (o.lane === lane && oOut && !aOut) continue;
+      if (skipping && o.lane === a.lane && !oOut) continue;
+      let ds = this.sInLane(o, lane) - a.s;
       if (lane.closed && ds < 0) ds += lane.length;
       if (ds <= 0) continue;
       const s0 = this.isRival(a) ? 1.0 : MIN_GAP;
@@ -1119,7 +1226,26 @@ export class TrafficSim {
       const g = physicalDist - (targetStop - s0);
       if (g < gap) {
         gap = Math.max(0.1, g);
-        v = (o.mode === 'wreck' || o.mode === 'parked') ? 0 : o.speed;
+        const opp = o.lane && o.lane.road === lane.road && o.lane.dir !== lane.dir;
+        v = (o.mode === 'wreck' || o.mode === 'parked') ? 0 : (opp ? -Math.max(0, o.speed) : o.speed);
+      }
+    }
+    if (skipping && !lane.oneway) {
+      const oncoming = (this.net.byRoad.get(lane.road.id) || []).find((l) => l.dir !== lane.dir && l.index === 0);
+      if (oncoming) {
+        for (const o of this.byLane.get(oncoming) || []) {
+          if (o === a) continue;
+          let ds = this.sInLane(o, lane) - a.s;
+          if (lane.closed && ds < 0) ds += lane.length;
+          if (ds <= 0) continue;
+          const reach = o.mode === 'parked' ? Math.max(o.kind.length, o.kind.width) / 2 : o.kind.length / 2;
+          const g = ds - half - reach;
+          if (g < gap) {
+            gap = Math.max(0.1, g);
+            const opp = o.lane && o.lane.road === lane.road && o.lane.dir !== lane.dir;
+            v = (o.mode === 'wreck' || o.mode === 'parked') ? 0 : (opp ? -Math.max(0, o.speed) : o.speed);
+          }
+        }
       }
     }
     // Past the end of this lane, look into the lane it leads to.
@@ -1127,7 +1253,7 @@ export class TrafficSim {
     const room = lane.length - a.s;
     if (gap > room && a.end && room < scanDist) {
       for (const o of this.byLane.get(a.end.lane) || []) {
-        const ds = o.s - a.end.toS;
+        const ds = this.sInLane(o, a.end.lane) - a.end.toS;
         if (ds < -2) continue;
         const s0 = this.isRival(a) ? 1.0 : MIN_GAP;
         const reach = o.mode === 'parked' ? Math.max(o.kind.length, o.kind.width) / 2 : o.kind.length / 2;
@@ -1146,6 +1272,16 @@ export class TrafficSim {
       const light = lightState(stop.node, stop.axis, this.time);
       const canStop = d > (a.speed * a.speed) / (2 * 4.5);
       if (light === 'red' || (light === 'yellow' && canStop)) {
+        if (racing) {
+          const clear = stop.yield
+            ? this.yieldClear(stop.yield, a, false, RACE_YIELD_TIME)
+            : this.nodeClear(stop.node, stop.axis, RACE_YIELD_TIME);
+          if (!clear && d < gap) {
+            gap = Math.max(YIELD_LINE, d);
+            v = 0;
+          }
+          continue;
+        }
         if (d < gap) {
           gap = Math.max(0.1, d);
           v = 0;
@@ -1155,6 +1291,13 @@ export class TrafficSim {
       // A give-way at a T junction: hold while anything on the through road could
       // reach the junction. The network leaves this as data on the stop.
       if (!stop.yield) continue;
+      if (racing) {
+        if (!this.yieldClear(stop.yield, a, false, RACE_YIELD_TIME) && d < gap) {
+          gap = Math.max(YIELD_LINE, d);
+          v = 0;
+        }
+        continue;
+      }
       if (this.roomAtEnd(a) && this.yieldClear(stop.yield, a) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
         // Even a clear one is taken at a speed that still lets the driver stop at the line.
         if (d > 0 && d + YIELD_ROLL.gap < gap) {
@@ -1176,9 +1319,16 @@ export class TrafficSim {
     const turn = a.pursuit ? null : a.plan;
     if (turn?.yield) {
       const d = turn.at - a.s - half - (turn.yield.mouths ? TURN_BACK : 0);
-      if (d > -1 && d < 60 && d < gap && !(this.yieldClear(turn.yield, a, true) && this.myTurn(a, turn.yield))) {
-        gap = Math.max(YIELD_LINE, d);
-        v = 0;
+      if (d > -1 && d < 60 && d < gap) {
+        if (racing) {
+          if (!this.yieldClear(turn.yield, a, true, RACE_YIELD_TIME)) {
+            gap = Math.max(YIELD_LINE, d);
+            v = 0;
+          }
+        } else if (!(this.yieldClear(turn.yield, a, true) && this.myTurn(a, turn.yield))) {
+          gap = Math.max(YIELD_LINE, d);
+          v = 0;
+        }
       }
     }
     // The player's car, if it is in this lane's corridor ahead.
@@ -1202,15 +1352,16 @@ export class TrafficSim {
    * Whether a T junction is safe to join: nothing on the through road could reach it in
    * time to matter. The network leaves this on the stop as `{ lanes, at }`.
    * @param {{ lanes: Lane[], at: number }} y @param {Agent} [a] who waits @param {boolean} [turning] whether the car that waits is on the through road itself, turning right
+   * @param {number} [holdTime] explicit clearance window (s), e.g. for race cars
    */
-  yieldClear(y, a = undefined, turning = false) {
-    const time = Math.max(YIELD_BOLD, YIELD_TIME - YIELD_PATIENCE * (a?.still ?? 0));
+  yieldClear(y, a = undefined, turning = false, holdTime = undefined) {
+    const time = holdTime !== undefined ? holdTime : Math.max(YIELD_BOLD, YIELD_TIME - YIELD_PATIENCE * (a?.still ?? 0));
     for (const lane of y.lanes) {
       for (const o of this.byLane.get(lane) || []) {
         if (o.mode === 'wreck') continue;
         // Two right turns that face each other pass before one another; both waiting, neither would ever go.
         if (turning && o.plan?.yield && o.speed < 1) continue;
-        let ds = this.net.laneS(lane, y.at) - o.s;
+        let ds = this.net.laneS(lane, y.at) - this.sInLane(o, lane);
         if (lane.closed && ds < 0) ds += lane.length;
         if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
         // Far enough away, or slow enough, that it clears before the side car arrives.
@@ -1219,6 +1370,47 @@ export class TrafficSim {
         if (gap <= 0) return false;
         const tta = gap / Math.max(1, o.speed);
         if (tta < time) return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Whether the crossing lanes on the other axis of a lit node are clear for `holdTime` s.
+   * @param {import('./net.js').LightNode | undefined} node @param {0 | 1 | undefined} axis @param {number} holdTime
+   */
+  nodeClear(node, axis, holdTime) {
+    if (!node || axis === undefined) return true;
+    let byAxis = this.crossCache.get(node);
+    if (!byAxis) {
+      byAxis = new Map();
+      this.crossCache.set(node, byAxis);
+    }
+    let cross = byAxis.get(axis);
+    if (!cross) {
+      cross = [];
+      for (const lane of this.net.lanes) {
+        for (const st of lane.stops) {
+          if (st.node === node && st.axis !== axis) {
+            const hit = lane.road.path.nearest(node.x, node.z);
+            cross.push({ lane, at: hit.s });
+            break;
+          }
+        }
+      }
+      byAxis.set(axis, cross);
+    }
+    for (const c of cross) {
+      const targetS = this.net.laneS(c.lane, c.at);
+      for (const o of this.byLane.get(c.lane) || []) {
+        if (o.mode === 'wreck') continue;
+        let ds = targetS - this.sInLane(o, c.lane);
+        if (c.lane.closed && ds < 0) ds += c.lane.length;
+        if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
+        const gap = ds - o.kind.length / 2;
+        if (gap > 25 && o.speed < 4) continue;
+        if (gap <= 0) return false;
+        if (gap / Math.max(1, o.speed) < holdTime) return false;
       }
     }
     return true;
@@ -1275,10 +1467,17 @@ export class TrafficSim {
       if (leadFrom.gap < lead.gap) lead = leadFrom;
     }
     const rival = this.isRival(a);
+    const racing = !!(a.race && !a.race.done);
     const isCiv = !rival && !isUnit(a.kind);
     // A racer in a duel stops cruising and goes for its top speed, and it will not drop
     // back to the slow lane while the duel is on.
     let v0 = a.duel ? a.lane.limit * a.kind.speed[1] : a.lane.limit * (rival && lane.cls !== 'expressway' ? 1 : a.factor * (rival ? 1.08 : 1.0));
+    if (racing) {
+      const total = Math.max(2, a.race?.count || 2);
+      const place = clamp(a.race?.place || 1, 1, total);
+      const band = 0.94 + (1.1 - 0.94) * ((place - 1) / (total - 1));
+      v0 = lane.limit * RACE.pace * band;
+    }
     if (isCiv && this.weather > 0) v0 *= 1 - 0.12 * clamp(this.weather, 0, 1);
     if (this.time < (a.hurryUntil ?? 0)) v0 = Math.max(v0, a.hurry ?? v0);
     // Sirens on: a unit drives as fast as the chase needs, up to its own top speed, whatever the
@@ -1294,6 +1493,20 @@ export class TrafficSim {
     v0 = Math.min(v0, vCurve);
     const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
     if (vBreak < v0) v0 = vBreak;
+    if (racing) {
+      const half = a.kind.length / 2;
+      for (const stop of lane.stops) {
+        const d = stop.s - a.s - half;
+        if (d < -1 || d > 70) continue;
+        const light = lightState(stop.node, stop.axis, this.time);
+        const canStop = d > (a.speed * a.speed) / (2 * 4.5);
+        if (light === 'red' || (light === 'yellow' && canStop) || stop.yield) {
+          const vCross = Math.sqrt(RACE_CROSS_SPEED * RACE_CROSS_SPEED + 2 * 4.5 * Math.max(0, d - 4));
+          if (vCross < v0) v0 = vCross;
+        }
+      }
+    }
+    const wantedPass = v0;
     if (!a.pursuit && a.end?.kind === 'turn') {
       v0 = Math.min(v0, Math.sqrt(TURN_SPEED ** 2 + 2 * TURN_BRAKE * Math.max(0, lane.length - a.s - 4)));
     }
@@ -1346,13 +1559,27 @@ export class TrafficSim {
 
     if (!isUnit(a.kind) && !rival && a.changeDuration === 0 && this.closingBehind(a, player) > 0) this.avoid(a, player);
     this.maybeChange(a, lead, player);
+    const sideVel = (racing || (a.side || 0) > 0) ? this.stepPass(a, dt, wantedPass, player) : 0;
 
     // Taking the exit or turn that was planned.
     if (a.plan && a.s >= a.plan.at) {
       const m = a.plan;
-      a.plan = null;
-      this.clearSignal(a);
-      if (!this.crowded(m.lane, m.toS, 14, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+      if (racing) {
+        if (!this.crowded(m.lane, m.toS, 4, 4) || (a.planWait || 0) >= 3) {
+          a.plan = null;
+          a.planWait = 0;
+          this.clearSignal(a);
+          this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+        } else {
+          a.s = m.at;
+          a.speed = 0;
+          a.planWait = (a.planWait || 0) + dt;
+        }
+      } else {
+        a.plan = null;
+        this.clearSignal(a);
+        if (!this.crowded(m.lane, m.toS, 14, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+      }
     }
     if (a.s >= lane.length && a.lane === lane) {
       if (lane.closed) a.s -= lane.length;
@@ -1419,15 +1646,146 @@ export class TrafficSim {
       const sz = -q.tx * shy;
       a.ex = sx + (a.ex - sx) * k;
       a.ez = sz + (a.ez - sz) * k;
-      a.x = q.x + a.ex;
-      a.z = q.z + a.ez;
+      const side = a.side || 0;
+      a.x = q.x + a.ex - q.tz * side;
+      a.z = q.z + a.ez + q.tx * side;
       a.y = q.y;
-      const want = Math.atan2(q.tx, q.tz);
+      const latRatio = sideVel / Math.max(4, a.speed);
+      const want = sideVel ? Math.atan2(q.tx - q.tz * latRatio, q.tz + q.tx * latRatio) : Math.atan2(q.tx, q.tz);
       a.yaw += wrapAngle(want - a.yaw) * Math.min(1, dt * 4.5);
       a.vx = Math.sin(a.yaw) * a.speed;
       a.vz = Math.cos(a.yaw) * a.speed;
       a.yawRate = 0;
     }
+  }
+
+  /** True when the stretch ahead has under 0.15 rad of turn over 120 m and no junction within 80 m. @param {Agent} a @param {Lane} lane */
+  passStretchClear(a, lane) {
+    if (!lane.closed && lane.length - a.s < PASS_TURN_DIST) return false;
+    if (!lane.closed && lane.length - a.s <= PASS_JUNCTION_CLEAR) return false;
+    for (const stop of lane.stops) {
+      const d = stop.s - a.s;
+      if (d >= -5 && d <= PASS_JUNCTION_CLEAR) return false;
+    }
+    for (const m of lane.mids) {
+      const d = m.at - a.s;
+      if (d >= -5 && d <= PASS_JUNCTION_CLEAR) return false;
+    }
+    if (a.plan && a.plan.at - a.s <= PASS_JUNCTION_CLEAR) return false;
+    const q0 = this.net.sample(lane, a.s, this._q);
+    let prevYaw = Math.atan2(q0.tx, q0.tz);
+    let turnSum = 0;
+    for (let d = 15; d <= PASS_TURN_DIST; d += 15) {
+      const qi = this.net.sample(lane, lane.closed ? (a.s + d) % lane.length : a.s + d, this._r);
+      const y = Math.atan2(qi.tx, qi.tz);
+      turnSum += Math.abs(wrapAngle(y - prevYaw));
+      if (turnSum >= PASS_TURN_LIMIT) return false;
+      prevYaw = y;
+    }
+    return true;
+  }
+
+  /** True when nothing in `oncoming` (or the player driving oncoming) meets `a` within 5 s. @param {Agent} a @param {Lane} lane @param {Lane} oncoming @param {number} wanted @param {{ x: number, z: number, vx?: number, vz?: number }} player */
+  oncomingClear(a, lane, oncoming, wanted, player) {
+    const mySpeed = Math.max(a.speed, wanted);
+    for (const c of this.byLane.get(oncoming) || []) {
+      if (c === a) continue;
+      const dist = this.sInLane(c, lane) - a.s;
+      const minOverlap = (a.kind.length + c.kind.length) * 0.5 + 2;
+      if (dist > -minOverlap && dist <= 0) return false;
+      if (dist <= 0) continue;
+      const sameDir = c.lane && c.lane.dir === lane.dir;
+      const closing = sameDir ? mySpeed - Math.max(0, c.speed) : mySpeed + Math.max(0, c.speed);
+      if (closing > 0.1 && dist / closing < PASS_ONCOMING_TIME) return false;
+    }
+    if (player) {
+      const q0 = this.net.sample(lane, a.s, this._q);
+      const px = player.x - a.x;
+      const pz = player.z - a.z;
+      const ahead = px * q0.tx + pz * q0.tz;
+      const leftOff = px * q0.tz - pz * q0.tx;
+      if (leftOff < -0.5 && leftOff > -lane.width - 2.5 && ahead > -6) {
+        const pOn = -((player.vx ?? 0) * q0.tx + (player.vz ?? 0) * q0.tz);
+        const closing = mySpeed + Math.max(0, pOn);
+        if (ahead <= 0 || (closing > 0.1 && ahead / closing < PASS_ONCOMING_TIME)) return false;
+      }
+    }
+    return true;
+  }
+
+  /** True when `a` has room in its own lane to pull back in. @param {Agent} a @param {Lane} lane */
+  roomInOwnLane(a, lane) {
+    for (const o of this.byLane.get(lane) || []) {
+      if (o === a || (o.side || 0) > PASS_SKIP_SIDE) continue;
+      let ds = this.sInLane(o, lane) - a.s;
+      if (lane.closed) {
+        if (ds > lane.length / 2) ds -= lane.length;
+        else if (ds < -lane.length / 2) ds += lane.length;
+      }
+      if (Math.abs(ds) - (a.kind.length + o.kind.length) * 0.5 < 2) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Swings a racing car out into the oncoming lane on one-lane-each-way roads to pass slower traffic.
+   * Returns the current lateral speed (m/s) toward the oncoming lane.
+   * @param {Agent} a @param {number} dt @param {number} wanted @param {{ x: number, z: number, vx?: number, vz?: number }} player
+   */
+  stepPass(a, dt, wanted, player) {
+    const lane = a.lane;
+    const racing = !!(a.race && !a.race.done);
+    const same = (this.net.byRoad.get(lane.road.id) || []).filter((l) => l.dir === lane.dir);
+    const oncoming = !lane.oneway ? (this.net.byRoad.get(lane.road.id) || []).find((l) => l.dir !== lane.dir && l.index === 0) : null;
+
+    if (a.passingId != null) {
+      const passed = this.agents.find((o) => o.id === a.passingId);
+      if (!racing || !oncoming || !passed || passed.lane !== lane || passed.mode === 'wreck') {
+        a.returning = true;
+      } else if (!a.returning) {
+        let ds = a.s - passed.s;
+        if (lane.closed) {
+          if (ds > lane.length / 2) ds -= lane.length;
+          else if (ds < -lane.length / 2) ds += lane.length;
+        }
+        const clearAhead = ds - (a.kind.length + passed.kind.length) * 0.5;
+        const nearEnd = (a.plan && a.plan.at - a.s < 40) || (!lane.closed && lane.length - a.s < 40);
+        if ((clearAhead >= PASS_CLEAR_AHEAD || !this.oncomingClear(a, lane, oncoming, wanted, player) || nearEnd) && this.roomInOwnLane(a, lane)) {
+          a.returning = true;
+        }
+      }
+    } else if (racing && oncoming && !a.curve && a.changeDuration === 0 && same.length === 1) {
+      const half = a.kind.length * 0.5;
+      /** @type {Agent | null} */
+      let target = null;
+      let bestDs = Math.max(45, a.speed * 2.5);
+      for (const o of this.byLane.get(lane) || []) {
+        if (o === a || o.lane !== lane || o.mode === 'parked' || o.mode === 'wreck' || (o.side || 0) > PASS_SKIP_SIDE) continue;
+        let ds = o.s - a.s;
+        if (lane.closed && ds < 0) ds += lane.length;
+        const gap = ds - half - o.kind.length * 0.5;
+        if (gap > 0 && gap < bestDs) {
+          bestDs = gap;
+          target = o;
+        }
+      }
+      if (target && (wanted - target.speed >= PASS_SLOW || a.speed - target.speed >= PASS_SLOW)
+        && this.passStretchClear(a, lane) && this.oncomingClear(a, lane, oncoming, wanted, player)) {
+        a.passingId = target.id;
+        a.returning = false;
+      }
+    }
+
+    const prev = a.side || 0;
+    const goal = a.passingId != null && !a.returning ? lane.width : 0;
+    const maxStep = PASS_SIDE_RATE * dt;
+    if (Math.abs(goal - prev) <= maxStep) a.side = goal;
+    else a.side = prev + Math.sign(goal - prev) * maxStep;
+    if (a.side === 0 && a.returning) {
+      a.passingId = null;
+      a.returning = false;
+    }
+    return dt > 0 ? (a.side - prev) / dt : 0;
   }
 
   /**
@@ -2252,7 +2610,7 @@ export class TrafficSim {
    * @param {Agent} a @param {number} scanDist
    */
   breakerSpeedCap(a, scanDist) {
-    if (!this.breakers || !isUnit(a.kind) || a.mode === 'wreck') return Infinity;
+    if (!this.breakers || (!isUnit(a.kind) && !(a.race && !a.race.done)) || a.mode === 'wreck') return Infinity;
     const fx = Math.sin(a.yaw);
     const fz = Math.cos(a.yaw);
     const halfW = a.kind.width * 0.5;
@@ -2352,19 +2710,26 @@ export class TrafficSim {
     if (this.tailTimer > 0) return;
     this.tailTimer = TAIL.every;
     let tails = 0;
+    let raceOn = false;
     for (const a of this.agents) {
       if (a.pursuit) return;
       if (a.quarry) tails++;
+      if (a.race && !a.race.done && a.mode !== 'wreck') raceOn = true;
     }
+    const maxTails = raceOn ? 2 : TAIL.max;
     for (const a of this.agents) {
-      if (tails >= TAIL.max) return;
+      if (tails >= maxTails) return;
       if (!isUnit(a.kind) || a.mode !== 'drive' || a.quarry || a.leave) continue;
       for (const r of this.agents) {
         if (!this.isRival(r) || r.mode !== 'drive' || r.duel || r.chasedBy != null) continue;
-        if (Math.abs(r.x - a.x) > TAIL.range || Math.abs(r.z - a.z) > TAIL.range || Math.abs(r.y - a.y) > 3) continue;
-        if (Math.hypot(r.x - a.x, r.z - a.z) > TAIL.range || r.speed < r.lane.limit * TAIL.over) continue;
+        const racing = !!(r.race && !r.race.done);
+        const range = racing ? 120 : TAIL.range;
+        const chance = racing ? RACE.police : TAIL.chance;
+        if (Math.abs(r.x - a.x) > range || Math.abs(r.z - a.z) > range || Math.abs(r.y - a.y) > 3) continue;
+        if (Math.hypot(r.x - a.x, r.z - a.z) > range) continue;
+        if (!racing && r.speed < r.lane.limit * TAIL.over) continue;
         if (this.clear && !this.clear(a, r)) continue;
-        if (this.rng.next() > TAIL.chance) continue;
+        if (this.rng.next() > chance) continue;
         a.quarry = r;
         a.tailTime = 0;
         a.routeLane = null;
@@ -2630,6 +2995,10 @@ export class TrafficSim {
     const old = { x: a.x, y: a.y, z: a.z, tx: Math.sin(a.yaw), tz: Math.cos(a.yaw) };
     a.lane = lane;
     a.s = clamp(s, 0, lane.length);
+    a.side = 0;
+    a.passingId = null;
+    a.returning = false;
+    a.planWait = 0;
     const q = this.net.sample(lane, a.s, this._q);
     const dx = old.x - q.x;
     const dz = old.z - q.z;
@@ -2691,8 +3060,12 @@ export class TrafficSim {
     a.changeTimer = 0;
     a.ex = 0;
     a.ez = 0;
-    if (a.plan && a.plan.lane) a.plan = null;
-    a.end = target.ends.length ? target.ends[0] : null;
+    if (a.race && !a.race.done) {
+      this.choose(a);
+    } else {
+      if (a.plan && a.plan.lane) a.plan = null;
+      a.end = target.ends.length ? target.ends[0] : null;
+    }
     // A civilian that just moved settles in for a while. Racers keep weaving; they are
     // meant to look like they are fighting for the line.
     a.laneHold = isRiv ? 0 : this.time + LANE_HOLD;
@@ -2939,11 +3312,12 @@ export class TrafficSim {
     if (same.length < 2) return;
 
     let want = -1;
-    const wanted = a.duel ? lane.limit * a.kind.speed[1] : lane.limit * a.factor;
+    const duelLike = a.duel || !!(a.race && !a.race.done);
+    const wanted = duelLike ? lane.limit * (a.duel ? a.kind.speed[1] : RACE.pace) : lane.limit * a.factor;
 
     if (rival) {
       const minLeadGapToTurn = (a.speed - lead.v) * 0.8 + 2.0;
-      if (a.duel) {
+      if (duelLike) {
         // A duelling racer only moves to get past something or to take a clearer line; it
         // never drifts back to the slow lane while the race is on.
         if (lead.gap < 220 && (a.speed <= lead.v || lead.gap >= minLeadGapToTurn)) {
@@ -3249,6 +3623,9 @@ export class TrafficSim {
     a.curve = null;
     a.changeFromLane = null;
     a.pullout = null;
+    a.side = 0;
+    a.passingId = null;
+    a.returning = false;
     if (a.barrier) {
       a.mode = 'knocked';
       a.knockAge = 0;
@@ -3340,6 +3717,9 @@ export class TrafficSim {
     a.curve = null;
     a.changeFromLane = null;
     a.pullout = null;
+    a.side = 0;
+    a.passingId = null;
+    a.returning = false;
     a.ex = a.ez = 0;
     a.changeDuration = 0;
     // It goes up as it blows.
