@@ -150,7 +150,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/build-lamp-glow.js` | The glow round every street lamp's head within 190 m (one instanced flare mesh, off by day, a halo in rain) |
 | `src/world/rain-cover.js` | Where it does not rain: the roof over any point (a deck, a canopy) and the grid of it round the camera the rain shader reads |
 | `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 12 lights per cell |
-| `src/render/fonts.js` | `FONT` (display, seg7, seg14, mono, impact, jp, tech, race) and `loadFonts`, awaited before any canvas is drawn |
+| `src/render/fonts.js` | `FONT` (the two typefaces) and `loadFonts`, awaited before any canvas is drawn |
 | `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
 | `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
 | `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun, exported `SKY_HORIZON_GLSL` shared with the ocean) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
@@ -197,6 +197,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
 | `src/race/event.js`, `duel.js`, `rally.js`, `pacenotes.js`, `pursuit.js` | `RaceEvent` and its kinds |
+| `src/ui/hud-motion.js` | How the HUD lags, trembles and shakes with the car (pure) |
+| `src/race/finish-view.js` | The checkered line and banner at a race's finish |
 | `src/race/street-race.js` | The races that break out near the player: when, where, the route, places |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
@@ -222,9 +224,16 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.22.0)
+## Current state (0.23.0)
 
-763 tests pass; the type check is clean. By area:
+776 tests pass; the type check is clean. By area:
+
+**Four lanes (0.23.0), Kuroshio only.** Every two-way road has two lanes each way (main roads `hw: 6.4`, town streets 6) with a double yellow line down the middle (`laneAsphaltTexture(lanes, true)`);
+the dirt tracks and the one-way ramps stay as they were. A right turn is made from and into the inner lane, a left turn from and into the outer one (`turnLane` in `net.js`); vehicles over 12 m keep off
+the interchange ramps (`LONG_KEEPS_OFF`). After a change to the roads, bake the map photo again (`tools/mapbake.js`).
+
+**How traffic steers (0.23.0).** Every car on a lane, civilian, racer or police, is steered to it (`steerToLane` in `sim.js`): the nose turns toward a point ahead and the car goes where the nose points, so a
+lane change, a dodge and the way back after a knock are turns, never a slide, and a car that stands does not move sideways. `ex`, `ez` are its place off the lane. Only a hit by the player throws a car into the air (`launch(..., flies)`).
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -298,14 +307,16 @@ about 124 draw calls and 500k triangles.
 
 | Car | 0-100 | 1/4 mile | Top | 100-0 | Grip tarmac / gravel |
 |---|---|---|---|---|---|
-| Hayate RS-4 | 4.64 s | 13.10 s | 203 km/h | 34.7 m | 1.35 g / 0.80 g |
-| Rampart 440 | 3.74 s | 11.67 s | 245 km/h | 37.2 m | 1.20 g / 0.61 g |
-| Vespera GT | 4.20 s | 12.13 s | 293 km/h | 31.7 m | 1.46 g / 0.59 g |
-| Tsurugi GT-X | 4.37 s | 11.78 s | 323 km/h | 34.2 m | 1.43 g / 0.69 g |
-| Hikari 300ZR | 5.20 s | 13.52 s | 269 km/h | 38.2 m | 1.32 g / 0.72 g |
+| Hayate RS-4 | 4.64 s | 13.10 s | 203 km/h | 34.1 m | 1.46 g / 0.81 g |
+| Rampart 440 | 3.46 s | 11.44 s | 245 km/h | 36.5 m | 1.30 g / 0.61 g |
+| Vespera GT | 4.20 s | 12.13 s | 293 km/h | 31.6 m | 1.59 g / 0.63 g |
+| Tsurugi GT-X | 3.95 s | 11.46 s | 324 km/h | 33.6 m | 1.54 g / 0.69 g |
+| Hikari 300ZR | 4.73 s | 13.13 s | 269 km/h | 37.4 m | 1.42 g / 0.78 g |
 
-Engine rpm comes from the driven wheels (wheelspin climbs to the limiter, a spin does not swing the
-tach). Gearbox N, R, 1..n, auto or manual, any shift allowed: past 11,000 rpm the engine blows (money
+A stability hold (`HOLD` in `physics.js`, 0.23.0) brings back a car that turns more than it is steered or slides more than 0.1 rad, less on loose ground; the hand brake lets go of it, and that is how
+to slide.
+Engine rpm comes from the driven wheels (wheelspin climbs to the limiter); while the car spins (`state.spun`) it goes by
+the pedal alone. Gearbox N, R, 1..n, auto or manual, any shift allowed: past 11,000 rpm the engine blows (money
 shift) into limp mode, repaired at a pump or by tow. Heat, over-rev and damage are real. Exhaust
 flames, sparks and smoke. Every car's sliding tires lay skid marks that fade over 40 s, and a
 hard slide trails pale smoke (`render/skids.js`, `skid-rules.js`, driven from `traffic/damage-fx.js`). Nitrous (`nitrous.js`, held on N, L3 on a pad): an 8 s bottle of 45 % extra
@@ -357,8 +368,11 @@ the limit, in a duel or ramming it, finds it behind them: the banner names the s
 
 **Street races (0.22.0, `tasks/P10-1-street-races.md`).** 25 s into a drive and then 50 to 110 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the
 player, on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a pursuit, a duel or a rally, and one that is 700 m away ends unseen.
-Racing cars go at 1.55 times the limit with a rubber band, swing into the oncoming lane to pass (`stepPass`, `Agent.side`), and take red lights and give-ways at 14 m/s when nothing is within 2.5 s. Patrols within 120 m
-take them up, two at most. The map screen shows the route and each car's place; `__lowbeam.races.start()` starts one. The player cannot enter one yet.
+Racing cars go at 1.55 times the limit with a rubber band, change lanes to pass, and take red lights and give-ways at 14 m/s when nothing is within 2.5 s. Patrols within 120 m
+take them up, two at most. The map screen shows the route and each car's place; `__lowbeam.races.start()` starts one.
+The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
+length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about a third
+of the races, a middling one two thirds, a fast one four fifths (15 scripted races each).
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
 waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
@@ -435,7 +449,7 @@ reflection toward the viewer along the road), how far the fog closes in (420 m d
 and how many one-pixel rain streaks fall in a box round the camera (`RainView`, up to 3,200, placed in
 the vertex shader, leaning back with the car's speed, and not drawn under a roof: a bridge or
 viaduct deck, a gas station canopy or a toll plaza canopy, from a 64 m grid of roof heights round the
-camera, `rain-cover.js`, refilled in about 3 ms every 9 m of travel). Rain affects grip (tarmac grip falls to 75 %, 0.9.30), sound (rain bed, patter, roof drumming, wet tire hiss, 0.9.31), traffic (civilians drive 12 % slower, brake earlier, follow further back) and police (sight scales with fog to 82.1 m, helicopter searchlight to 70 %, unit grip to 75 %, 0.9.33). One draw call; a reflection reaches only
+camera, `rain-cover.js`, refilled in about 3 ms every 9 m of travel). Rain affects grip (tarmac grip falls to 85 %, 0.23.0), sound (rain bed, patter, roof drumming, wet tire hiss, 0.9.31), traffic (civilians drive 12 % slower, brake earlier, follow further back) and police (sight scales with fog to 82.1 m, helicopter searchlight to 70 %, unit grip to 75 %, 0.9.33). One draw call; a reflection reaches only
 as far as its lamp's light pool (about 15 m), not the whole way a real one would.
 
 **Races.** `RaceEvent` with three kinds: the duel (Tokyo Xtreme Racer gauges, challenge with H), the
@@ -451,7 +465,7 @@ shaving past one within 3.8 m at more than 22 m/s relative (`NEAR_MISS`) starts 
 or at the heat the police still hold. While no pursuit is on, a patrol that sees a street racer
 speeding sometimes takes it up (`TAIL`): lights and siren on, driven like a pursuit with the racer as
 its target, for up to 45 s; the racer pushes on 15 % faster, and a chase passing the player can
-draw them in. Heat climbs a level per 90 s of pursuit and per infraction, stays after an escape and
+draw them in. Heat climbs a level per 150 s of pursuit, and 0.06 of one per infraction (0.23.0; 90 s and 0.12 before), stays after an escape and
 cools a level per 120 s of quiet, and a bust wipes it. Chasing units see 150 m on a clear line
 (scaling with the fog to 82.1 m in a storm; buildings and the hillside block it); searching units only in a 60 m cone ahead or 25 m round (notice radius scaled to 85 % in a storm).
 Units take the lanes by the shortest route (U-turns included), drive straight at the player when
@@ -564,7 +578,7 @@ groups. At the top of the screen: while the police resupply, a red timer bar tha
 the clock under it (`resupply`, seconds and hundredths) and REINFORCEMENTS ARRIVING, which fade out when
 the clock reaches 0 as the reinforcements are added; and always, a centered row of icons for the units on
 the scene by kind (cruiser, unmarked, interceptor, Rhino) and the helicopters, each over its count in
-Teko, the tall condensed race face, with a thin white line above the digits (a plain 0, never 00): an
+bold Michroma, with a thin white line above the digits (a plain 0, never 00): an
 icon fades in, and the row re-centers, the first time a unit of its kind is in the player's sight, its
 count pops when units are added, it glitches when one is destroyed, rests at 0 and fades out when the
 kind is gone and the row closes up, and a helicopter low on fuel gets a yellow pump that turns red as
@@ -629,9 +643,9 @@ patrol and amber while watching, each with its sight as a red or blue cone fadin
 white ring when it sees the player; helicopters as a disc with a tail and the searchlight's glow), area names with their Japanese names, F3 stats. Screen effects (`ui/screen-fx.js`, each a toggle
 under SCREEN FX, on by default): a fishnet over the HUD panels, a vignette closing in from 120 km/h
 (full at 260) and a slight radial blur from 200 km/h (full at 300), the last two in the post pass.
-Typefaces: Michroma (`Lowbeam Display`) for labels and the area name, Orbitron for headings, Teko for
-race numbers, Share Tech Mono for readouts and body text, DSEG7 and DSEG14 for segment digits, Dela
-Gothic One for banners, M PLUS 1p for Japanese.
+Two typefaces only (0.23.0): Michroma (`Lowbeam Display`, the Eurostile kind) for everything in Latin letters and digits, `.heavy` for bold, and M PLUS 1p for Japanese.
+The HUD is bowed inward like a visor (`body.hud-bow`, the `.bow-*` classes, toggle CURVED HUD) and moves with the car (`ui/hud-motion.js`, toggle HUD MOTION): the speedometer and the map lag in bends, tremble
+over 0.8 g and shake with every hit, the rest a little.
 
 ## Open work and known issues
 
@@ -643,7 +657,6 @@ Gothic One for banners, M PLUS 1p for Japanese.
   `tasks/C9-music-player.md`.
 - The map is thin outside the city: 10 police stations, 5 hideouts, 5 garages, 4 gas stations; the plan
   to fill it is `tasks/C6-fill-the-map.md`.
-- RWD cars spin on gravel at full throttle and full lock (intended; judge with hands on the keys).
 - Frame times are known from one desktop only (an RTX 4060, 2026-12-23, downtown at night: 7.5 ms at 1080
   lines, 6.1 ms at 360).
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`

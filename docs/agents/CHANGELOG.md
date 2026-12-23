@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.23.0 (2026-12-23)
+
+Four lanes everywhere, firmer cars, traffic that steers, races the player joins and a curved HUD (Jc, after a test drive). The HUD was built by a Helium lane (P11-1).
+
+- Roads: every two-way road on Kuroshio has two lanes each way and a double yellow center line. The bridge towers and the torii are wider, two town districts are laid out anew, the map photo is baked again. Audit: 0 shapes
+  in a lane; 78 road seam faults against 59 before, three of them steps of 0.16 to 0.26 m in SAKAMACHI and the port (the tests now allow that).
+- Turns are made from the right lane into the right lane. Two cars turning at the same corner no longer meet: 15 cars knocked in eight 200 s runs, against 54.
+- The clipping bench: 0 clips, 0 stalls, 7 of 29,400 samples a little over the road's edge (1 before).
+- Cars steer: a lane change is a turn of the nose. Before, cars were moved sideways with the nose turned a little.
+- Only the player throws cars into the air. Police cars that hit each other or a wall hopped, pitched into the road and rolled. In two 40 s chases at heat 4: 12 hops, all from hits by the player's car, and no car under the road.
+- Police heat climbs a level in 150 s, not 90, and an infraction adds half of what it did.
+- Grip: about 8 % more on tarmac, 85 % of it left in a storm (75 before), and a stability hold that ends spins the player did not ask for. The hand brake still slides the car.
+- The revs go by the pedal alone while the car spins.
+- Joining a street race: H beside a racing car, places, prizes, a finish line, and rivals who fight for the place.
+- Two typefaces are left, Michroma and M PLUS 1p; the police counts are bold. The HUD curves inward, and the speedometer and the map shake in hits and hard bends; each has a toggle. The five other typefaces' files are gone.
+
 ## 0.22.0 (2026-12-23)
 
 Street races (Jc). Designed by Claude, built by a Helium lane (P10-1).

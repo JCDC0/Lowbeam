@@ -434,8 +434,10 @@ export function buildRoads(ground, grid) {
   const surfaceOf = (road) => {
     if (road.surface !== 'asphalt' || !road.def.lanes || road.def.lines === 'center' || !road.def.lines) return mats[road.surface] || mats.asphalt;
     const lanes = road.def.lines === 'none' ? 0 : road.def.lanes;
-    if (!laneMats.has(lanes)) laneMats.set(lanes, psxLambert({ map: laneAsphaltTexture(lanes), baked: true, wet: true }));
-    return laneMats.get(lanes);
+    const twoWay = !road.def.oneway && lanes % 2 === 0;
+    const key = twoWay ? -lanes : lanes;
+    if (!laneMats.has(key)) laneMats.set(key, psxLambert({ map: laneAsphaltTexture(lanes, twoWay), baked: true, wet: true }));
+    return laneMats.get(key);
   };
   const group = new THREE.Group();
   group.name = 'roads';

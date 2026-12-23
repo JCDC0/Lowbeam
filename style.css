@@ -605,7 +605,9 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   white-space: nowrap;
   color: #fff;
 }
+#hud .raceleft { margin-top: 9px; }
 #hud .racegap {
+  margin-top: 4px;
   color: #b98cff;
 }
 #hud .raceoff {
@@ -1327,7 +1329,7 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
   font-size: 19px;
   letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
-  min-width: 10ch;
+  min-width: 7ch;
   color: var(--amber);
 }
 #pursuit-hud .ph-meter { display: flex; align-items: center; gap: 8px; }

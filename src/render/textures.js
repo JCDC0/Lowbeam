@@ -552,11 +552,11 @@ export function asphaltTexture() {
 
 /**
  * Asphalt for a carriageway of `lanes` lanes: solid worn edge lines, a dashed line between
- * lanes, wheel paths, an oil line and edge dust. With `lanes` 0, only the edge lines (a ramp).
- * @param {number} lanes
+ * lanes, wheel paths, an oil line and edge dust; two yellow lines down the middle of a two-way road. With `lanes` 0, only the edge lines (a ramp).
+ * @param {number} lanes @param {boolean} [twoWay]
  */
-export function laneAsphaltTexture(lanes) {
-  return cached(`asphalt-lanes-${lanes}`, () => {
+export function laneAsphaltTexture(lanes, twoWay = false) {
+  return cached(`asphalt-lanes-${lanes}${twoWay ? '-two-way' : ''}`, () => {
     const W = 512;
     const H = 768;
     const t = makeCanvas(W, H);
@@ -569,6 +569,10 @@ export function laneAsphaltTexture(lanes) {
     drawWornPaint(g, 480, 0, 16, H, 52 + lanes * 3);
     const lane = W / count;
     for (let i = 1; i < lanes; i++) {
+      if (twoWay && i * 2 === lanes) {
+        for (const x of [-15, 5]) drawWornPaint(g, W / 2 + x, 0, 10, H, 70 + x, { color: 0xd9a432 });
+        continue;
+      }
       drawWornPaint(g, Math.round(lane * i) - 8, 64, 16, 320, 60 + lanes * 7 + i);
     }
     drawDustEdges(g, W, H, 25);
