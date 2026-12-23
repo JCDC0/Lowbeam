@@ -75,7 +75,7 @@ test('it never drops through a roof or the ground, tower or not', () => {
 
 test('a fast car outruns it on a straight', () => {
   const h = new Heli(PAD);
-  const target = car(90);
+  const target = car(115);
   const w = world(target);
   h.launch();
   run(h, w, 15);

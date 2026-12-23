@@ -656,8 +656,8 @@ export class TrafficSim {
 
   /**
    * Spawns a chasing police unit at a helicopter drop spot with a short landing bounce during
-   * which it does not drive.
-   * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number, lane?: Lane, s?: number }} at
+   * which it stays stationary for an ahead drop or rolls forward at `at.speed` for a running drop.
+   * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number, lane?: Lane, s?: number, speed?: number }} at
    * @returns {Agent | null}
    */
   spawnDropped(kindId, at) {
@@ -669,14 +669,17 @@ export class TrafficSim {
       || (this.net.lanes[0] ? { lane: this.net.lanes[0], s: 0 } : null);
     if (!loc) return null;
     const factor = this.rng.range(kind.speed[0], kind.speed[1]);
+    const speed = Math.max(0, at.speed ?? 0);
+    const vx = Math.sin(at.yaw) * speed;
+    const vz = Math.cos(at.yaw) * speed;
     const a = /** @type {Agent} */ ({
-      id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane: loc.lane, s: loc.s, speed: 0, factor,
-      x: at.x, y, z: at.z, yaw: at.yaw, vx: 0, vz: 0, yawRate: 0,
+      id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane: loc.lane, s: loc.s, speed, factor,
+      x: at.x, y, z: at.z, yaw: at.yaw, vx, vz, yawRate: 0,
       ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
       changeDuration: 0, changeTimer: 0,
       mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
       nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
-      brake: 1, fade: 1, pursuit: 'chase', free: true, landTime: LAND_TIME, landY: 0, dropped: true,
+      brake: speed > 0 ? 0 : 1, fade: 1, pursuit: 'chase', free: true, landTime: LAND_TIME, landY: 0, dropped: true,
     });
     this.choose(a);
     this.agents.push(a);
@@ -1055,9 +1058,15 @@ export class TrafficSim {
         a.landTime = Math.max(0, a.landTime - dt);
         const u = 1 - a.landTime / LAND_TIME;
         a.landY = -LAND_DIP * Math.sin(u * Math.PI);
-        a.speed = 0;
-        a.vx = 0;
-        a.vz = 0;
+        if (a.speed > 0) {
+          a.x += a.vx * dt;
+          a.z += a.vz * dt;
+          if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+        } else {
+          a.speed = 0;
+          a.vx = 0;
+          a.vz = 0;
+        }
         a.yawRate = 0;
         continue;
       }

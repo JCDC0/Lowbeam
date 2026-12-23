@@ -6,6 +6,7 @@
  */
 
 import { CALL_WAIT } from './stations.js';
+import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
 import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed } from './director.js';
 import { UNIT_BY_ID } from './units.js';
 import { weatherLook } from '../render/weather.js';
@@ -701,6 +702,45 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
   };
 
   /**
+   * Checks whether a running-drop landing spot and the next `lookTime` seconds along it stay off
+   * decks, junctions, toll plazas, ramps, roadblocks and bends under 90 m radius, with no vehicle
+   * within 14 m of the landing place over that window.
+   * @param {import('../traffic/net.js').Lane} lane
+   * @param {number} s
+   * @param {number} speed
+   * @param {number} [lookTime]
+   */
+  const runningClear = (lane, s, speed, lookTime = CARRIER.runningClearLook) => {
+    if (!lane || lane.cls === 'ramp') return false;
+    const next = (l) => straightNext(l, net);
+    const probes = [0, 0.3, 0.6, 0.9, 1.2, lookTime];
+    const probeBuf = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+    for (const t of probes) {
+      if (t > lookTime + 1e-6) continue;
+      const loc = walkForward(lane, s, Math.max(0, speed) * t, next);
+      if (!loc || loc.lane.cls === 'ramp') return false;
+      const q = net.sample(loc.lane, loc.s, probeBuf);
+      if (isCovered(q.x, q.z, q.y)) return false;
+      if (bad(q.x, q.z)) return false;
+      if (bendRadiusAt(loc.lane, loc.s, (l, ls, out) => net.sample(l, ls, out), next) < CARRIER.runningMinRadius) {
+        return false;
+      }
+      if (police.roadblock && Math.hypot(q.x - police.roadblock.x, q.z - police.roadblock.z) <= DROP_BLOCK_RANGE) {
+        return false;
+      }
+      for (const o of traffic.agents) {
+        if (o.fade <= 0) continue;
+        if (Math.abs((o.y ?? q.y) - q.y) > 3) continue;
+        const moving = o.mode !== 'parked' && o.mode !== 'wreck' && !o.barrier;
+        const ox = o.x + (moving ? (o.vx ?? 0) * t : 0);
+        const oz = o.z + (moving ? (o.vz ?? 0) * t : 0);
+        if (Math.hypot(ox - q.x, oz - q.z) < CARRIER.runningCarClear) return false;
+      }
+    }
+    return true;
+  };
+
+  /**
    * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    * @returns {import('./carrier.js').PlanDropContext | null}
    */
@@ -720,6 +760,9 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
       skyline,
       bad,
       blocked,
+      locate: (x, z, yaw, y, reach) => net.locate(x, z, yaw, y, reach),
+      siblings: (l) => (net.byRoad.get(l.road.id) || []).filter((sib) => sib.dir === l.dir),
+      runningClear,
     };
   };
 }

@@ -110,6 +110,16 @@ export const POLICE_WEAPONS = {
   },
 };
 
+/** Helicopter-dropped police mine timings, cap and hit immunity window. */
+export const HELI_MINE = {
+  fallTime: 0.55,
+  armTime: 0.35,
+  life: 11,
+  maxCount: 24,
+  safeTime: 2.5,
+  stallScale: 0.6,
+};
+
 /** Street racer weapon definitions and rules. */
 export const RACER_WEAPONS = {
   list: /** @type {readonly [WeaponId, WeaponId, WeaponId]} */ (['emp', 'shockwave', 'mine']),
@@ -207,14 +217,14 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
  *   | { type: 'playerStall', time: number, by?: ActorSide }
  *   | { type: 'playerPush', dvx: number, dvz: number, by?: ActorSide }
  *   | { type: 'playerSlow', keep: number, spin: number, by?: ActorSide }
- *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null }
+ *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean }
  * )} ArsenalEffect
  */
 /** @typedef {{ id: number | string, progress: number }} LockView */
 /** @typedef {{ id: WeaponId, ready: boolean, rest: number, lock: LockView | null }} SlotView */
 /** @typedef {{ kind: 'emp' | 'shockwave', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
 /** @typedef {{ id: number | string, kind: 'emp' | 'shockwave', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
-/** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide }} MineView */
+/** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number }} MineView */
 /**
  * @typedef {{
  *   bars: number,
@@ -227,7 +237,7 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
  */
 /** @typedef {{ id: number | string, kind: 'car' | 'heli', time: number, out: number }} PlayerLock */
 /** @typedef {{ rest: number, lock: PlayerLock | null }} SlotState */
-/** @typedef {{ x: number, z: number, age: number, armed: boolean, by: ActorSide }} MineState */
+/** @typedef {{ x: number, z: number, age: number, armed: boolean, by: ActorSide, heli?: boolean, dropY?: number, from?: number | string, fallTime?: number, armTime?: number, life?: number }} MineState */
 /** @typedef {{ id: number | string, time: number, out: number }} EmpLockState */
 /** @typedef {{ id: number | string, targetId: number | string, time: number, out: number }} PairEmpState */
 /** @typedef {{ id: number | string, time: number }} ShockChargeState */
@@ -436,6 +446,8 @@ export class Arsenal {
     /** @type {number} */
     this._peace = 0;
     /** @type {number} */
+    this._heliMineSafe = 0;
+    /** @type {number} */
     this._playerStall = 0;
     this.reset();
   }
@@ -466,7 +478,39 @@ export class Arsenal {
     this._racerUnitShocks.clear();
     this._unitRacerEmps.clear();
     this._peace = 0;
+    this._heliMineSafe = 0;
     this._playerStall = 0;
+  }
+
+  /**
+   * Adds a helicopter-dropped police stun mine without consuming the front-slot car mine cap.
+   * Caps helicopter mines at `HELI_MINE.maxCount`.
+   * @param {{ x: number, z: number, y?: number, from?: number | string }} mine
+   */
+  addPoliceMine({ x, z, y = 0, from = 'heli' }) {
+    let heliCount = 0;
+    let firstHeli = -1;
+    for (let i = 0; i < this._policeMines.length; i++) {
+      if (!this._policeMines[i].heli) continue;
+      if (firstHeli < 0) firstHeli = i;
+      heliCount++;
+    }
+    if (heliCount >= HELI_MINE.maxCount && firstHeli >= 0) {
+      this._policeMines.splice(firstHeli, 1);
+    }
+    this._policeMines.push({
+      x,
+      z,
+      age: 0,
+      armed: false,
+      by: 'police',
+      heli: true,
+      dropY: y,
+      from,
+      fallTime: HELI_MINE.fallTime,
+      armTime: HELI_MINE.armTime,
+      life: HELI_MINE.life,
+    });
   }
 
   /**
@@ -519,6 +563,7 @@ export class Arsenal {
 
     this._playerStall = Math.max(0, this._playerStall - stepDt);
     this._peace = Math.max(0, this._peace - stepDt);
+    this._heliMineSafe = Math.max(0, this._heliMineSafe - stepDt);
     this._empCd = Math.max(0, this._empCd - stepDt);
     this._mineCd = Math.max(0, this._mineCd - stepDt);
     this._shockCd = Math.max(0, this._shockCd - stepDt);
@@ -823,6 +868,7 @@ export class Arsenal {
       this._policeEmp = null;
       this._shockCharge = null;
       this._policeMines = [];
+      this._heliMineSafe = 0;
       return;
     }
 
@@ -857,9 +903,11 @@ export class Arsenal {
       }
     }
 
+    let carMines = 0;
+    for (const m of this._policeMines) if (!m.heli) carMines++;
     if (
       heat >= POLICE_WEAPONS.mine.minHeat &&
-      this._policeMines.length < POLICE_WEAPONS.mine.maxCount &&
+      carMines < POLICE_WEAPONS.mine.maxCount &&
       this._mineCd <= EPS &&
       this._peace <= EPS
     ) {
@@ -919,9 +967,12 @@ export class Arsenal {
     let w = 0;
     for (let i = 0; i < mines.length; i++) {
       const m = mines[i];
+      const fall = m.heli ? (m.fallTime ?? HELI_MINE.fallTime) : 0;
+      const armAt = fall + (m.heli ? (m.armTime ?? HELI_MINE.armTime) : armTime);
+      const expireAt = fall + (m.heli ? (m.life ?? HELI_MINE.life) : life);
       m.age += stepDt;
-      m.armed = m.age + EPS >= armTime;
-      if (m.age + EPS < life) mines[w++] = m;
+      m.armed = m.age + EPS >= armAt;
+      if (m.age + EPS < expireAt) mines[w++] = m;
     }
     mines.length = w;
   }
@@ -935,13 +986,26 @@ export class Arsenal {
     const kept = [];
 
     for (const m of this._policeMines) {
+      const fall = m.heli ? (m.fallTime ?? HELI_MINE.fallTime) : 0;
+      const armAt = fall + (m.heli ? (m.armTime ?? HELI_MINE.armTime) : cfg.armTime);
+      const expireAt = fall + (m.heli ? (m.life ?? HELI_MINE.life) : cfg.life);
       m.age += stepDt;
-      m.armed = m.age + EPS >= cfg.armTime;
-      if (m.age + EPS >= cfg.life) continue;
+      m.armed = m.age + EPS >= armAt;
+      if (m.age + EPS >= expireAt) continue;
 
-      if (m.armed && Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
+      const blockedBySafe = m.heli && this._heliMineSafe > EPS;
+      if (m.armed && !blockedBySafe && Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
         effects.push({ type: 'playerSlow', keep: cfg.speedKeep, spin: cfg.spin, by: 'police' });
-        effects.push({ type: 'fx', kind: 'mine', x: m.x, z: m.z, by: 'police', to: null });
+        effects.push({
+          type: 'fx',
+          kind: 'mine',
+          x: m.x,
+          z: m.z,
+          by: 'police',
+          to: null,
+          ...(m.heli ? { heli: true } : {}),
+        });
+        if (m.heli) this._heliMineSafe = HELI_MINE.safeTime;
         this._peace = POLICE_WEAPONS.hitPeace;
         continue;
       }
@@ -1506,7 +1570,24 @@ export class Arsenal {
     /** @type {MineView[]} */
     const mines = [];
     for (const m of this._playerMines) mines.push({ x: m.x, z: m.z, armed: m.armed, by: m.by });
-    for (const m of this._policeMines) mines.push({ x: m.x, z: m.z, armed: m.armed, by: m.by });
+    for (const m of this._policeMines) {
+      if (m.heli) {
+        const fall = m.fallTime ?? HELI_MINE.fallTime;
+        const fallFrac = fall > 0 ? clamp(m.age / fall, 0, 1) : 1;
+        mines.push({
+          x: m.x,
+          z: m.z,
+          armed: m.armed,
+          by: m.by,
+          heli: true,
+          falling: m.age + EPS < fall,
+          fallFrac,
+          dropY: m.dropY,
+        });
+      } else {
+        mines.push({ x: m.x, z: m.z, armed: m.armed, by: m.by });
+      }
+    }
     for (const m of this._racerMines) mines.push({ x: m.x, z: m.z, armed: m.armed, by: m.by });
 
     return {

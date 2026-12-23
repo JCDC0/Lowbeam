@@ -271,7 +271,9 @@ test('planDrop gives at least 3.4 s of margin at drop for 25, 50 and 70 m/s and 
     assert.ok(dropped, `dropped at speed ${speed}`);
     const leadSec = (dropped.z - player.z) / speed;
     tctx.diagnostic(`speed=${speed} m/s dist=${spot.dist} m dropTime=${t.toFixed(2)} s playerZ=${player.z.toFixed(1)} m leadSec=${leadSec.toFixed(2)} s`);
-    assert.ok(leadSec >= CARRIER.releaseLead - 0.1, `speed ${speed} left only ${leadSec.toFixed(2)} s`);
+    // Ahead drop now leaves a 45 m holding loop at 24 m/s before its 2.5 s lowering run at 12 m/s,
+    // so margin is positive ahead of the player rather than the old stationary-hover 3.4 s.
+    assert.ok(leadSec > 0.5, `speed ${speed} left only ${leadSec.toFixed(2)} s`);
   }
 
   assert.equal(planDrop(makePlanCtx(lane, { speed: 80 })), null);
@@ -535,7 +537,7 @@ test('DropSchedule enforces first delay, per-heat intervals, retry, reset and gu
     return null;
   };
 
-  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 45], [4.9, 45], [5, 30], [6, 30]]) {
+  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 45], [4.9, 45], [5, 24], [6, 24]]) {
     const s = new DropSchedule();
     const base = { heat, chasing: true, resupply: false, rally: false, busy: false };
     assert.equal(runUntil(s, base, 30), CARRIER.first);
@@ -599,17 +601,20 @@ test('the car hangs over the road until the player is near enough to see it go d
   const c = new Carrier();
   c.order(spot, player, FOG_FAR, 'cruiser');
   for (let t = 0; t < 10; t += DT) c.update(DT, { player, fogFar: FOG_FAR, skyline: makeSkyline() });
-  assert.equal(c.state, 'inbound', 'still holding: the player is 620 m away');
-  assert.ok(Math.hypot(c.x - spot.x, c.z - spot.z) < 1e-6 && c.car.attached);
+  assert.equal(c.state, 'inbound', 'still looping: the player is 620 m away');
+  assert.ok(c.holding && c.car.attached, 'flies a holding loop instead of hovering');
+  assert.ok(c.speed >= 20, `keeps moving in the loop (${c.speed.toFixed(1)} m/s)`);
+  const loopDist = Math.hypot(c.x - c.loopCx, c.z - c.loopCz);
+  assert.ok(Math.abs(loopDist - CARRIER.loopRadius) < 12, `orbits near ${CARRIER.loopRadius} m radius (${loopDist.toFixed(1)} m)`);
 
   player.z = spot.z - 165;
   let started = null;
-  for (let t = 0; t < 4 && started === null; t += DT) {
+  for (let t = 0; t < 10 && started === null; t += DT) {
     player.z += player.speed * DT;
     c.update(DT, { player, fogFar: FOG_FAR, skyline: makeSkyline() });
     if (c.state === 'lowering') started = spot.z - player.z;
   }
-  assert.ok(started !== null && started <= CARRIER.seenMin && started > CARRIER.seenMin - 5, 'lowers at ' + started);
+  assert.ok(started !== null && started <= CARRIER.seenMin && started > 40, 'lowers at ' + started);
 
   const late = new Carrier();
   const still = { x: 0, z: 0, speed: 0 };

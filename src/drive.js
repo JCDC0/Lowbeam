@@ -29,10 +29,10 @@ import { repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { BountyBank } from './race/bank.js';
-import { Arsenal, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
+import { Arsenal, HELI_MINE, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
-import { armedTagAlpha } from './weapons/look.js';
+import { FX, armedTagAlpha } from './weapons/look.js';
 import { fxOn, speedFx } from './ui/screen-fx.js';
 import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
@@ -45,7 +45,7 @@ import { FinishView } from './race/finish-view.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
-import { Dispatcher, createDropPlanner, onDropRoute } from './police/dispatch.js';
+import { Dispatcher, createDropPlanner, onDropRoute, straightNext } from './police/dispatch.js';
 import { planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
@@ -56,7 +56,7 @@ import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
 import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
-import { Carrier, planDrop } from './police/carrier.js';
+import { Carrier, planDrop, planRunningDrop } from './police/carrier.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { kindModel } from './traffic/bodies.js';
@@ -221,7 +221,7 @@ export class Drive {
     /** @type {{ x: number, y: number, z: number } | null} */
     this.lastLockPos = null;
     this.lastLockTimer = 0;
-    /** @type {{ x: number, y: number, z: number, armed: boolean, by: 'player' | 'police' | 'racer' }[]} */
+    /** @type {{ x: number, y: number, z: number, groundY?: number, armed: boolean, by: 'player' | 'police' | 'racer', heli?: boolean, falling?: boolean }[]} */
     this.mineViews = [];
     /** @type {import('./ui/weapons-hud.js').ArmedTagView[]} */
     this._tags = [];
@@ -240,11 +240,20 @@ export class Drive {
     const sky = (x, z) => ({ x, y: hf0.at(x, z) + 140, z, yaw: 0 });
     /** @type {Heli[]} */
     this.helis = hq ? [
-      new Heli(helipadOf(hq)),
-      new Heli(sky(-2600, 900), { slot: 1, sky: true }),
-      new Heli(sky(2600, 900), { slot: 2, sky: true }),
+      new Heli(helipadOf(hq), { role: 'hunter' }),
+      new Heli(sky(-2600, 900), { slot: 1, sky: true, role: 'spotter' }),
+      new Heli(sky(2600, 900), { slot: 2, sky: true, role: 'hunter' }),
     ] : [];
-    this.heliViews = this.helis.map(() => new HeliView(world.models || {}));
+    this.heliViews = this.helis.map((h) => new HeliView(world.models || {}, h.role));
+    this.heliDustOwed = this.helis.map(() => 0);
+    this.heliMineLanes = new Map();
+    this.hunterWarned = false;
+    this.heliRoad = {
+      locate: (x, z, yaw, y, reach) => this.trafficNet.locate(x, z, yaw, y, reach),
+      sample: (l, ls, out) => this.trafficNet.sample(l, ls, out),
+      next: (l) => straightNext(l, this.trafficNet),
+      siblings: (l) => (this.trafficNet.byRoad.get(l.road.id) || []).filter((sib) => sib.dir === l.dir),
+    };
     /** How many helicopters the police have sent after the player. */
     this.helisUp = 0;
     this.carrier = new Carrier();
@@ -310,6 +319,9 @@ export class Drive {
         covered: (x, z, y) => world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5,
         stations: stationPads,
         solid: this.solid,
+        heat: 3,
+        road: this.heliRoad,
+        mineLanes: this.heliMineLanes,
       };
       this.dropPlanner = createDropPlanner({
         ground: world.ground,
@@ -366,17 +378,17 @@ export class Drive {
    * Every police car and the helicopter for the maps (A13 contract): each unit, plus the
    * helicopter while it is off the pad, with its searchlight's spot. A searching unit also
    * carries its sight cone, and the first marker carries where they think the player is.
-   * @returns {{ kind: string, x: number, z: number, yaw: number, search?: { x: number, z: number, r: number }, cone?: { r: number, half: number }, last?: { x: number, z: number, r: number } }[]}
+   * @returns {{ kind: string, type?: string, x: number, z: number, yaw: number, search?: { x: number, z: number, r: number }, cone?: { r: number, half: number }, last?: { x: number, z: number, r: number } }[]}
    */
   policeMarkers() {
     /** @type {any[]} */
     const out = [];
     for (const h of this.helis) {
       if (h.state === 'parked') continue;
-      out.push({ kind: 'heli', x: h.x, z: h.z, yaw: h.yaw, search: h.spot.on ? { x: h.spot.x, z: h.spot.z, r: h.spot.r } : undefined });
+      out.push({ kind: 'heli', type: h.role, x: h.x, z: h.z, yaw: h.yaw, search: h.spot.on ? { x: h.spot.x, z: h.spot.z, r: h.spot.r } : undefined });
     }
     if (this.carrier.state !== 'gone') {
-      out.push({ kind: 'heli', x: this.carrier.x, z: this.carrier.z, yaw: this.carrier.yaw });
+      out.push({ kind: 'heli', type: 'carrier', x: this.carrier.x, z: this.carrier.z, yaw: this.carrier.yaw });
     }
     const pursuit = this.police.pursuit;
     const searching = this.police.active && pursuit?.pstate === 'cooldown';
@@ -532,11 +544,11 @@ export class Drive {
     this.dispatcher.step(dt, s, orders, { putAway: happened.putAway, recycled: happened.recycled, viewYaw: yaw, weather });
     if (orders.airDrop) {
       const ctx = this.dropPlanner && this.carrierView.ok ? this.dropPlanner(s) : null;
-      const spot = ctx ? planDrop(ctx) : null;
+      const spot = ctx ? (planRunningDrop(ctx) || planDrop(ctx)) : null;
       if (!spot) {
         this.police.dropSchedule.failed();
       } else {
-        this.carrier.order(spot, s, weatherLook(weather).fogFar, orders.airDropKind || 'police');
+        this.carrier.order(spot, s, weatherLook(weather).fogFar, orders.airDropKind || 'police', { skyline: this.heliWorld?.skyline });
         this.banner('AIR DROP INBOUND', { sub: '', tone: 'bad' });
       }
     }
@@ -545,6 +557,8 @@ export class Drive {
       this.blockUnits = [];
       for (const a of this.blockBarriers) a.fade = 0;
       this.blockBarriers = [];
+      this.hunterWarned = false;
+      this.heliMineLanes.clear();
       if (this.carrier.state === 'inbound') this.carrier.enterOutbound(this.heliWorld?.skyline);
     }
     // A unit that goes home drives back to the nearest station and is put away there, its car
@@ -647,7 +661,9 @@ export class Drive {
     const d = best;
     const closing = Number.isFinite(this.heliDist) && dt > 0 ? (this.heliDist - d) / dt : 0;
     this.heliDist = d;
-    return rotorSound(d, closing);
+    const snd = rotorSound(d, closing);
+    if ('role' in h && h.role === 'hunter') snd.gain = Math.min(1, snd.gain * 1.25);
+    return snd;
   }
 
   /**
@@ -1038,7 +1054,12 @@ export class Drive {
       } else if (e.kind === 'mine') {
         const my = groundAt(e.x, e.z);
         const target = e.to != null ? byId.get(e.to) : (e.by === 'player' ? mineTarget : s);
-        this.weaponFx.fx('mine', e.x, my, e.z, { by: e.by, target: target || undefined, follow: target || undefined });
+        this.weaponFx.fx('mine', e.x, my, e.z, {
+          by: e.by,
+          target: target || undefined,
+          follow: target || undefined,
+          stallTime: e.heli ? FX.arc.mineLife * HELI_MINE.stallScale : undefined,
+        });
         if (e.by === 'player' || target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('mine');
       }
     }
@@ -1072,15 +1093,21 @@ export class Drive {
     this.mineViews.length = view.mines.length;
     for (let i = 0; i < view.mines.length; i++) {
       const m = view.mines[i];
-      const y = groundAt(m.x, m.z);
+      const gy = groundAt(m.x, m.z);
+      const dropY = m.dropY !== undefined ? Math.max(gy, m.dropY) : gy;
+      const f = m.fallFrac ?? 1;
+      const y = m.falling ? gy + (dropY - gy) * (1 - f * f) : gy;
       if (this.mineViews[i]) {
         this.mineViews[i].x = m.x;
         this.mineViews[i].y = y;
         this.mineViews[i].z = m.z;
+        this.mineViews[i].groundY = gy;
         this.mineViews[i].armed = m.armed;
         this.mineViews[i].by = m.by;
+        this.mineViews[i].heli = !!m.heli;
+        this.mineViews[i].falling = !!m.falling;
       } else {
-        this.mineViews[i] = { x: m.x, y, z: m.z, armed: m.armed, by: m.by };
+        this.mineViews[i] = { x: m.x, y, z: m.z, groundY: gy, armed: m.armed, by: m.by, heli: !!m.heli, falling: !!m.falling };
       }
     }
   }
@@ -1208,6 +1235,9 @@ export class Drive {
     this.carrier.state = 'gone';
     this.carrier.car.attached = false;
     this.carrierView.update(this.carrier, 0);
+    this.hunterWarned = false;
+    this.heliMineLanes.clear();
+    this.heliDustOwed.fill(0);
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
     this.resetWeapons();
     this.resetUndercover();
@@ -1720,7 +1750,10 @@ export class Drive {
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
     this.damageFx.update(dt, this.traffic.agents, this.car.state);
     const tailedRacer = !this.police.active ? (this.traffic.agents.find((a) => a.quarry)?.quarry ?? null) : null;
-    if (this.heliWorld) this.heliWorld.weather = this.world.weather ?? 0;
+    if (this.heliWorld) {
+      this.heliWorld.weather = this.world.weather ?? 0;
+      this.heliWorld.heat = this.police.active ? Math.max(3, this.police.level) : 3;
+    }
     for (let i = 0; i < this.helis.length; i++) {
       const h = this.helis[i];
       if (this.police.active) {
@@ -1732,10 +1765,37 @@ export class Drive {
       }
       const evs = h.update(dt, this.heliWorld);
       for (const e of evs || []) {
-        this.policeEvent(typeof e === 'string' ? { type: e } : e);
+        const ev = typeof e === 'string' ? { type: e } : e;
+        if (ev.type === 'hunterRun') {
+          if (this.police.active && !this.hunterWarned) {
+            this.hunterWarned = true;
+            this.banner('HELICOPTER MINES', { tone: 'bad' });
+          }
+        } else if (ev.type === 'hunterMine') {
+          this.arsenal.addPoliceMine({ x: ev.x, z: ev.z, y: ev.dropY, from: ev.from });
+          if (Math.hypot(ev.x - s.x, ev.z - s.z) < 200) audio.weapon('mineDrop');
+        } else {
+          this.policeEvent(ev);
+        }
+      }
+      if (h.state === 'chase' && (this.world.wet ?? 0) < 0.15) {
+        const gy = this.world.ground.at(h.x, h.z).h;
+        if (h.y - gy <= 16) {
+          this.heliDustOwed[i] = Math.min(12, this.heliDustOwed[i] + 12 * dt);
+          const n = Math.floor(this.heliDustOwed[i]);
+          if (n > 0) {
+            this.heliDustOwed[i] -= n;
+            this.damageFx.dust(h.x, gy, h.z, n);
+          }
+        } else {
+          this.heliDustOwed[i] = 0;
+        }
+      } else {
+        this.heliDustOwed[i] = 0;
       }
       this.heliViews[i].update(h);
     }
+    const dropCtx = this.carrier.state !== 'gone' && this.carrier.mode === 'running' && this.dropPlanner ? this.dropPlanner(s) : null;
     const carrierEvents = this.carrier.update(dt, {
       player: s,
       fogFar: weatherLook(this.world.weather ?? 0).fogFar,
@@ -1745,6 +1805,8 @@ export class Drive {
         const ctx = this.dropPlanner ? this.dropPlanner(s) : null;
         return ctx ? planDrop(ctx) : null;
       },
+      road: this.heliRoad,
+      runningClear: dropCtx?.runningClear,
     });
     for (const ev of carrierEvents) {
       if (ev.type === 'dropped') {
@@ -1756,8 +1818,8 @@ export class Drive {
         }
         const dropped = this.traffic.spawnDropped(ev.kind, {
           ...ev,
-          lane: this.carrier.spot?.lane,
-          s: this.carrier.spot?.s,
+          lane: ev.lane ?? this.carrier.spot?.lane,
+          s: ev.s ?? this.carrier.spot?.s,
         });
         if (dropped) {
           if (!this.police.active) {
