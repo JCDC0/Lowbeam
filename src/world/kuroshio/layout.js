@@ -428,13 +428,84 @@ function cutLooseEnds(list, others, clearOf) {
   return list;
 }
 
+/** Two streets that cross this near to their ends and then both run on to the same road are a fork, meters. */
+const FORK = 75;
+/** Sine of the angle below which the cut street is led square onto the other, and how long that last stretch is, meters. */
+const FLAT = 0.64;
+const SQUARE_RUN = 26;
+
+/**
+ * Cuts one prong off every fork: of two streets that cross and then reach the same main road side by side, the one that meets
+ * it at the flatter angle ends on the other, as a T. The two ran so close together that each one's curb lay on the other.
+ * @param {RoadDef[]} list @param {RoadDef[]} frame
+ */
+function cutForks(list, frame) {
+  const lines = frame.map((r) => ({ r, path: pathOf(r.points) }));
+  /** The end of a street nearest to `far`, the main road it stands on and how squarely it meets it. */
+  const tip = (/** @type {Path} */ p, /** @type {boolean} */ far) => {
+    const e = { ...p.sample(far ? p.length : 0) };
+    for (const { r, path } of lines) {
+      const h = path.nearest(e.x, e.z);
+      if (Math.hypot(h.x - e.x, h.z - e.z) > (r.hw ?? 4) + 3) continue;
+      const t = path.sample(h.s);
+      return { road: r, x: e.x, z: e.z, square: Math.abs(e.tx * t.tz - e.tz * t.tx) };
+    }
+    return null;
+  };
+  for (let i = 0; i < list.length; i++) {
+    for (let k = i + 1; k < list.length; k++) {
+      for (const [fa, fb] of [[false, false], [false, true], [true, false], [true, true]]) {
+        const pair = [[list[i], fa], [list[k], fb]].map(([road, far]) => ({ road: /** @type {RoadDef} */ (road), far: !!far, path: pathOf(/** @type {RoadDef} */ (road).points) }));
+        const [A, B] = pair;
+        const ta = tip(A.path, A.far);
+        const tb = tip(B.path, B.far);
+        if (!ta || !tb || ta.road !== tb.road || Math.hypot(ta.x - tb.x, ta.z - tb.z) > 40) continue;
+        // Where they cross, from the end of the one that is cut.
+        const [cut, keep] = ta.square < tb.square ? [A, B] : [B, A];
+        let at = 0;
+        for (let s = 0; s < Math.min(FORK, cut.path.length - 24); s += 1) {
+          const q = cut.path.sample(cut.far ? cut.path.length - s : s);
+          const h = keep.path.nearest(q.x, q.z);
+          const along = keep.far ? keep.path.length - h.s : h.s;
+          if (along < FORK && Math.hypot(h.x - q.x, h.z - q.z) < 0.8) at = s;
+        }
+        if (at < 6) continue;
+        // Too flat a corner: the street leaves its line where the two are far enough apart and goes straight across.
+        const meet = cut.path.sample(cut.far ? cut.path.length - at : at);
+        const lead = { x: meet.x, z: meet.z, tx: meet.tx, tz: meet.tz };
+        const other = keep.path.sample(keep.path.nearest(lead.x, lead.z).s);
+        /** @type {number[] | null} */
+        let foot = null;
+        if (Math.abs(lead.tx * other.tz - lead.tz * other.tx) < FLAT) {
+          for (let s = at; s < Math.min(at + 90, cut.path.length - 30); s += 1) {
+            const q = cut.path.sample(cut.far ? cut.path.length - s : s);
+            const h = keep.path.nearest(q.x, q.z);
+            if (Math.hypot(h.x - q.x, h.z - q.z) < SQUARE_RUN) continue;
+            foot = [h.x, h.z];
+            at = s;
+            break;
+          }
+        }
+        const span = cut.path.length - at;
+        const n = Math.max(2, Math.round(span / 18));
+        cut.road.points = Array.from({ length: n + 1 }, (_, v) => {
+          const q = cut.path.sample((cut.far ? 0 : at) + (span * v) / n);
+          return [q.x, q.z];
+        });
+        if (foot) cut.road.points[cut.far ? 'push' : 'unshift'](foot);
+      }
+    }
+  }
+  return list;
+}
+
 const FRAME_IDS = new Set(['minato', 'chuo', 'hama', 'tani', 'kuro']);
 const KEEP_CLEAR = [
   { path: centerPath, clear: 34 },
   ...ramps.map((r) => ({ path: pathOf(r.points), clear: 16 })),
   ...shortcuts.map((s) => ({ path: pathOf(s.points), clear: 16 })),
 ];
-const streets = cutLooseEnds(/** @type {RoadDef[]} */ (cityStreets({
+const streets = cutForks(cutLooseEnds(/** @type {RoadDef[]} */ (cityStreets({
   seed: SEED,
   districts: DISTRICTS,
   blocked: blockedForStreet,
@@ -443,7 +514,7 @@ const streets = cutLooseEnds(/** @type {RoadDef[]} */ (cityStreets({
     .map((r) => ({ id: r.id, path: pathOf(r.points), hw: r.hw, cross: crossableSpan(r) })),
   avoid: KEEP_CLEAR,
   base: STREET_BASE,
-})), mainRoads, KEEP_CLEAR);
+})), mainRoads, KEEP_CLEAR), mainRoads);
 
 /** @type {RoadDef[]} */
 export const ROADS = [

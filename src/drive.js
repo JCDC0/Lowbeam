@@ -54,7 +54,7 @@ import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
 import { Dispatcher, createDropPlanner, onDropRoute, straightNext } from './police/dispatch.js';
-import { planRoadblock } from './police/roadblock.js';
+import { hitSpikes, planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
 import { bayAt, lotBays } from './world/lots.js';
@@ -142,6 +142,8 @@ const JAM_SIGHT = 0.6;
 const DEBRIS_RANGE = 170;
 /** Meters between two drops of a trail of oil. */
 const OIL_STEP = 1.3;
+/** Cars of the traffic one spike strip has spikes for. */
+const STRIP_CARS = 4;
 
 /** What everything on the car costs to mend, yen. @param {any} s */
 const mendCost = (s) => repairCost(s) + bodyCost(s);
@@ -1493,9 +1495,16 @@ export class Drive {
       this.oil.drop(c.x - Math.sin(c.yaw) * back + Math.cos(c.yaw) * w, c.y, c.z - Math.cos(c.yaw) * back - Math.sin(c.yaw) * w, r * (0.7 + 0.6 * Math.random()));
     };
     if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
+    const strip = this.police.spikes;
     for (const a of this.traffic.agents) {
       if (!near(a) || a.barrier) continue;
       if (isUnit(a.kind) && !a.destroyed && a.mode !== 'parked' && health(a) < DAMAGE.limp) leak(a.id, a, 0.45, a.kind.length * 0.55);
+      // A strip has spikes for a few cars, not for a whole column.
+      if (strip && (strip.cars ?? 0) < STRIP_CARS && Math.abs(a.y - strip.y) < 2 && hitSpikes(strip, a) && this.traffic.spike(a, strip)) {
+        strip.cars = (strip.cars ?? 0) + 1;
+        if (isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
+        audio.burst(Math.hypot(a.x - s.x, a.z - s.z), panOf(s, a.x, a.z));
+      }
       if (a.mode === 'drive' && a.speed > 9) {
         const k = this.oil.at(a.x, a.z, a.y);
         if (k > 0.25 && this.traffic.slip(a, k) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;

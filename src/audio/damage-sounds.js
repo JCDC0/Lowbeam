@@ -243,12 +243,13 @@ export class DamageSounds {
     this.play(this.explosions[Math.floor(Math.random() * this.explosions.length)], at + d / SOUND, { gain: LEVEL.blast * k, dest: this.place(d < 4 ? 0 : pan), rate, tone: 380 + 15000 * clear * clear });
   }
 
-  /** A tire bursts: the pop, then its air whistles out. @param {number} t @param {number} pan */
-  burst(t, pan) {
+  /** A tire bursts: the pop, then its air whistles out. @param {number} t @param {number} pan @param {number} [k] how loud, 1 for the player's own */
+  burst(t, pan, k = 1) {
+    if (k < 0.02) return;
     const dest = this.place(pan);
-    this.play(this.pops[Math.floor(Math.random() * this.pops.length)], t, { gain: LEVEL.pop, dest, rate: 0.88 + 0.24 * Math.random() });
-    this.play(this.leaks[Math.floor(Math.random() * this.leaks.length)], t + 0.02, { gain: LEVEL.leak, dest, rate: 0.9 + 0.2 * Math.random() });
-    this.flatAt = t;
+    this.play(this.pops[Math.floor(Math.random() * this.pops.length)], t, { gain: LEVEL.pop * k, dest, rate: 0.88 + 0.24 * Math.random() });
+    this.play(this.leaks[Math.floor(Math.random() * this.leaks.length)], t + 0.02, { gain: LEVEL.leak * k, dest, rate: 0.9 + 0.2 * Math.random() });
+    if (k === 1) this.flatAt = t;
   }
 
   /** A wheel comes off: the hub drops, the studs ring. @param {number} t @param {number} pan @param {boolean} full whether there was still air in it */

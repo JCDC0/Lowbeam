@@ -35,9 +35,11 @@ const HIT_W = 2 * Math.PI * HIT_HZ;
 const ROUGH_W = 2 * Math.PI * ROUGH_HZ;
 
 const PARTS = {
-  cluster: { lag: 1.0, hit: 1.0, vibe: true, hitPhase: 0.3, hitRollPhase: 0.9, turnPhase: 0.0, roughPhase: 0.4 },
-  map: { lag: 0.85, hit: 1.0, vibe: true, hitPhase: 2.4, hitRollPhase: 3.0, turnPhase: 1.9, roughPhase: 2.1 },
-  rest: { lag: 0.35, hit: 0.4, vibe: false, hitPhase: 4.2, hitRollPhase: 4.9, turnPhase: 0, roughPhase: 0 },
+  cluster: { lag: 1.0, hit: 1.0, vibe: 1, hitPhase: 0.3, hitRollPhase: 0.9, turnPhase: 0.0, roughPhase: 0.4 },
+  map: { lag: 0.85, hit: 1.0, vibe: 1, hitPhase: 2.4, hitRollPhase: 3.0, turnPhase: 1.9, roughPhase: 2.1 },
+  skills: { lag: 0.92, hit: 1.0, vibe: 1, hitPhase: 1.3, hitRollPhase: 1.9, turnPhase: 0.9, roughPhase: 1.2 },
+  // The texts (time, places, bounty, banners) go along but stay readable.
+  rest: { lag: 0.6, hit: 0.35, vibe: 0.25, hitPhase: 4.2, hitRollPhase: 4.9, turnPhase: 3.1, roughPhase: 3.3 },
 };
 
 const ZERO = { x: 0, y: 0, roll: 0, scale: 1 };
@@ -117,7 +119,7 @@ export class HudMotion {
 
   /**
    * Current displacement in 720-line pixels, degrees, and scale for one HUD part.
-   * @param {'cluster' | 'map' | 'rest'} part
+   * @param {'cluster' | 'map' | 'skills' | 'rest'} part
    * @returns {{ x: number, y: number, roll: number, scale: number }}
    */
   get(part) {
@@ -138,15 +140,15 @@ export class HudMotion {
       scale += HIT_SCALE * ha;
     }
 
-    if (p.vibe && this.turnAmp > 0) {
+    if (this.turnAmp > 0) {
       const ang = TURN_W * this.turnClock + p.turnPhase;
-      x += Math.cos(ang) * this.turnAmp;
+      x += Math.cos(ang) * this.turnAmp * p.vibe;
     }
 
-    if (p.vibe && this.roughAmp > 0) {
+    if (this.roughAmp > 0) {
       const ang = ROUGH_W * this.roughClock + p.roughPhase;
-      x += Math.cos(ang) * this.roughAmp;
-      y += Math.sin(ang) * this.roughAmp;
+      x += Math.cos(ang) * this.roughAmp * p.vibe;
+      y += Math.sin(ang) * this.roughAmp * p.vibe;
     }
 
     return {

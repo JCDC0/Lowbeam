@@ -20,7 +20,7 @@
  * `tests/island/seamaudit.test.mjs` runs it on the shared island.
  */
 
-import { junctionOutline, junctionPatch, patchHeight } from '../src/world/junctions.js';
+import { junctionOutline, junctionPatch, patchHeight, walkGaps } from '../src/world/junctions.js';
 
 const CELL = 16;
 /** Two surfaces closer in height than this are at the same level (m). */
@@ -31,6 +31,8 @@ const EDGE = 0.3;
 const HOLE = 0.25;
 /** A patch edge this far above or below the road it meets is a step a car feels and a camera sees (m). */
 const STEP = 0.15;
+/** How far round a ramp's tip its mouth reaches (m). */
+const MOUTH = 9;
 
 /**
  * @typedef {import('../src/world/roads.js').Road} Road
@@ -78,8 +80,16 @@ export function auditSeams(ground) {
   const inSpan = (/** @type {Road} */ road, /** @type {number} */ s) => (spans.get(road) || []).some(([a, b]) => s >= a && s <= b);
   /** Pairs that meet on purpose: a slip road and its carriageway, and two slip roads off one carriageway. */
   const slipOf = (/** @type {Road} */ r) => r.def.slip?.carriageId;
+  /** Whether (x, z) is at the tip of a ramp that opens into the edge of another road: its mouth, laid over that road's edge line on purpose. */
+  const mouth = (/** @type {Road} */ a, /** @type {Road} */ b, /** @type {number} */ x, /** @type {number} */ z) =>
+    [a, b].some((r, k) => r.def.cls === 'ramp' && [a, b][1 - k].def.cls !== 'ramp' && [0, r.path.length].some((s) => {
+      const q = r.path.sample(s);
+      return Math.hypot(q.x - x, q.z - z) < MOUTH;
+    }));
+  const curbGaps = walkGaps(roads);
+  const opened = (/** @type {Road} */ road, /** @type {number} */ s, /** @type {number} */ side) => (curbGaps.get(road) || []).some((g) => g.side === side && s >= g.a && s <= g.b);
   const related = (/** @type {Road} */ a, /** @type {Road} */ b) =>
-    slipOf(a) === b.id || slipOf(b) === a.id || (slipOf(a) && slipOf(a) === slipOf(b)) || a.def.twin === b.id || b.def.twin === a.id;
+    a.id.replace('-start', '') === b.id || b.id.replace('-start', '') === a.id || slipOf(a) === b.id || slipOf(b) === a.id || (slipOf(a) && slipOf(a) === slipOf(b)) || a.def.twin === b.id || b.def.twin === a.id;
 
   const patches = ground.junctions.map((j) => ({ j, o: junctionOutline(j), patch: junctionPatch(j) })).filter((p) => p.o && p.patch);
   /** @type {Map<string, typeof patches>} */
@@ -190,7 +200,7 @@ export function auditSeams(ground) {
       const hw = road.hwAt(s);
       const dropped = inSpan(road, s);
       for (const side of [-1, 1]) {
-        if (road.walk && !dropped) {
+        if (road.walk && !dropped && !opened(road, s, side)) {
           for (const f of [0.3, 0.9]) {
             const d = hw + road.walk * f;
             const px = x + lx * d * side;
@@ -217,7 +227,7 @@ export function auditSeams(ground) {
         const pz = z + lz * hw * f;
         if (inPatch(px, pz, h)) continue;
         cover(px, pz, h, road, (other, inside) => {
-          if (inside > EDGE && !related(road, other) && road.id < other.id && (road.surface === 'gravel') === (other.surface === 'gravel')) note('overlap', road, other.id, s, px, pz, h, inside);
+          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'gravel') === (other.surface === 'gravel')) note('overlap', road, other.id, s, px, pz, h, inside);
         });
       }
     }

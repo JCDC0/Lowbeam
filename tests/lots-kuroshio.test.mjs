@@ -108,15 +108,15 @@ function drive(pad, path, speed, stop) {
   return { hit, x: s.x, z: s.z };
 }
 
-test('10 garages, 9 hideouts and 28 hiding spots, none within 500 m of another of its kind', () => {
-  assert.deepEqual([GARAGES.length, HIDEOUTS.length, HIDES.length], [10, 9, 28]);
+test('10 garages, 9 hideouts and 32 hiding spots, none within 500 m of another of its kind', () => {
+  assert.deepEqual([GARAGES.length, HIDEOUTS.length, HIDES.length], [10, 9, 32]);
   assert.ok(new Set(HIDES.map((p) => p.lot.model)).size >= 6);
   for (const list of [GARAGES, HIDEOUTS, HIDES]) {
     for (const a of list) for (const b of list) if (a !== b) assert.ok(Math.hypot(a.cx - b.cx, a.cz - b.cz) >= 500, `${a.id} and ${b.id}`);
   }
 });
 
-test('no main road is farther than 900 m from a hiding spot, but for the two climbs with no level place', () => {
+test('no main road is farther than 900 m from a hiding spot', () => {
   const far = {};
   for (const road of g.roads.roads) {
     if (['street', 'ramp'].includes(road.def.cls) || road.surface === 'gravel') continue;
@@ -125,11 +125,6 @@ test('no main road is farther than 900 m from a hiding spot, but for the two cli
       if (Math.min(...HIDES.map((p) => Math.hypot(p.cx - q.x, p.cz - q.z))) > 900) (far[road.id] ||= []).push(s);
     }
   }
-  const { unkai = [], kuro = [] } = far;
-  assert.ok(unkai.every((s) => s >= 800 && s <= 3100), `UNKAI ${unkai}`);
-  assert.ok(kuro.every((s) => (s >= 7400 && s <= 8800) || (s > 11300 && s < 11600)), `TOUGE ${kuro}`);
-  delete far.unkai;
-  delete far.kuro;
   for (const [id, list] of Object.entries(far)) assert.ok(list.length * 25 < 400, `${id} is far from a hiding spot for ${list.length * 25} m, at ${list[0]}`);
 });
 

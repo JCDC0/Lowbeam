@@ -338,7 +338,8 @@ test('seam audit has no high step faults and matches design count', () => {
   // Four lanes everywhere (0.23.0): three low steps where a wide street meets a slope.
   const steps = seams.filter((f) => f.kind === 'step');
   assert.ok(steps.length <= 3 && steps.every((f) => f.depth < 0.3), `steps: ${steps.map((f) => `${f.road} ${f.depth.toFixed(2)} m`).join(', ')}`);
-  assert.ok(seams.length <= 80, `expected around 77 seam faults, got ${seams.length}`);
+  assert.ok(seams.length <= 11, `expected 11 seam faults, got ${seams.length}`);
+  for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < 0.3, `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
 });
 
 test('every landmark is placed, its trees cleared and its colliders off every lane', () => {

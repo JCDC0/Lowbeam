@@ -15,7 +15,7 @@ import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
 import { ROLL_HIT, launch, rightCar, stepHop } from './tumble.js';
-import { TOTAL_HIT, batter, breakUp } from './break-up.js';
+import { TOTAL_HIT, batter, breakUp, flatTop, flatten } from './break-up.js';
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
@@ -971,6 +971,17 @@ export class TrafficSim {
     return true;
   }
 
+  /**
+   * A car runs over a spike strip: its tires go, it spins, and from there it only limps. True when it was hit.
+   * @param {Agent} a @param {{ x: number, z: number, nx: number, nz: number, len: number }} strip
+   */
+  spike(a, strip) {
+    if (a.mode !== 'drive' || a.barrier || a.wheels || a.speed < 3) return false;
+    flatten(a, strip);
+    this.slip(a, 0.6);
+    return true;
+  }
+
   /** The horns and the screeching tires since the last call, for the audio. */
   takeSounds() {
     return this.manners.take();
@@ -1175,6 +1186,7 @@ export class TrafficSim {
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt, player);
       else this.stepDrive(a, dt, player);
+      if (a.wheels && a.mode === 'drive') a.speed -= Math.min(8, Math.max(0, a.speed - flatTop(a.wheels)) * 1.5) * dt;
       if (a.hop) {
         stepHop(a, dt);
         // Over on its side or roof for good, unless it is a unit a colleague may still right.

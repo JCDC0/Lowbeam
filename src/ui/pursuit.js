@@ -339,8 +339,8 @@ const KIND_ICONS = {
 const HEX_POINTS = '20,2.37 37,12.19 37,31.81 20,41.63 3,31.81 3,12.19';
 
 /**
- * Mounts the pursuit HUD into `parent` (and attaches the status ring and right-side readout to
- * `#hud .mapslot` and `#hud .cluster` when present so they share exact HUD inertia).
+ * Mounts the pursuit HUD into `parent` (and attaches the status ring to `#hud .mapslot` when present so it shares the
+ * map's motion).
  * @param {HTMLElement} parent
  * @returns {{ update: (view: PursuitView | null, dt: number, detect?: { level: number } | null) => void, el: HTMLElement }}
  */
@@ -414,13 +414,9 @@ export function pursuitHud(parent) {
     </div>
     <div class="ph-time">00:00:00</div>
   `;
-  const clusterSlot = typeof parent.querySelector === 'function' ? /** @type {HTMLElement | null} */ (parent.querySelector('.cluster')) : null;
-  if (clusterSlot) {
-    clusterSlot.appendChild(rightEl);
-  } else {
-    rightEl.classList.add('standalone', 'bow-br');
-    el.appendChild(rightEl);
-  }
+  // Over the speedometer, but not in it: its numbers must stay readable when the dial shakes.
+  rightEl.classList.add('standalone', 'bow-br');
+  el.appendChild(rightEl);
 
   const q = (root, sel) => /** @type {HTMLElement} */ (root.querySelector(sel));
   const policeEl = q(el, '.ph-police');

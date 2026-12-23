@@ -246,9 +246,38 @@ export function junctionSpans(junctions) {
   for (const j of junctions) {
     for (const arm of j.arms) {
       const reach = arm.reach;
-      const span = arm.dir > 0 ? [arm.s - 1, arm.s + reach] : [arm.s - reach, arm.s + 1];
+      // A road that ends here may poke a little past the middle: that tip belongs to the junction too.
+      const ends = !arm.road.path.closed && !j.arms.some((a) => a.road === arm.road && a.dir !== arm.dir);
+      const span = arm.dir > 0 ? [ends ? 0 : arm.s - 1, arm.s + reach] : [arm.s - reach, ends ? arm.road.path.length : arm.s + 1];
       if (!out.has(arm.road)) out.set(arm.road, []);
       out.get(arm.road).push(span);
+    }
+  }
+  return out;
+}
+
+/**
+ * Where an expressway or a ramp ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
+ * junction of `junctions.js`, and the curb ran on across the lanes.
+ * @param {Road[]} roads
+ */
+export function walkGaps(roads) {
+  /** @type {Map<Road, { side: 1 | -1, a: number, b: number }[]>} */
+  const out = new Map();
+  for (const road of roads) {
+    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp')) continue;
+    for (const s of [0, road.path.length]) {
+      const q = { ...road.path.sample(s) };
+      for (const other of roads) {
+        if (!other.walk) continue;
+        const h = other.path.nearest(q.x, q.z);
+        const d = Math.hypot(h.x - q.x, h.z - q.z);
+        if (d > other.hw + other.walk + 2) continue;
+        const at = other.path.sample(h.s);
+        const half = road.hwAt(s) + 1;
+        if (!out.has(other)) out.set(other, []);
+        out.get(other).push({ side: (q.x - at.x) * at.tz - (q.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
+      }
     }
   }
   return out;

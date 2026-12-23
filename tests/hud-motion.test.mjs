@@ -11,7 +11,7 @@ import {
   ROUGH_PX,
 } from '../src/ui/hud-motion.js';
 
-const PARTS = /** @type {const} */ (['cluster', 'map', 'rest']);
+const PARTS = /** @type {const} */ (['cluster', 'map', 'skills', 'rest']);
 
 test('at rest everything is exactly zero and scale is 1', () => {
   const m = new HudMotion();
@@ -26,7 +26,7 @@ test('at rest everything is exactly zero and scale is 1', () => {
 test('in a steady bend the HUD sways to the side only, a little, each part by its share', () => {
   const m = new HudMotion();
   for (let i = 0; i < 240; i++) m.step(1 / 60, { lat: 0.7, long: 1, hit: 0, rough: 0, speed: 20 });
-  for (const [part, share] of [['cluster', 1], ['map', 0.85], ['rest', 0.35]]) {
+  for (const [part, share] of [['cluster', 1], ['map', 0.85], ['skills', 0.92], ['rest', 0.6]]) {
     const p = m.get(part);
     assert.ok(Math.abs(p.x - 0.7 * LAG_X_PER_G * share) < 0.05, `${part} x=${p.x}`);
     assert.deepEqual([p.y, p.roll, p.scale], [0, 0, 1]);
@@ -43,7 +43,7 @@ test('a hit of 10 m/s moves the cluster over 6 px and settles under 0.3 px after
   const d0 = Math.hypot(c0.x, c0.y);
   assert.ok(d0 > 6, `initial hit cluster offset ${d0}`);
   assert.ok(Math.abs(Math.hypot(map0.x, map0.y) - d0) < 1e-6, 'map takes full hit amplitude');
-  assert.ok(Math.abs(Math.hypot(r0.x, r0.y) - d0 * 0.4) < 1e-6, 'rest takes 0.4 hit amplitude');
+  assert.ok(Math.abs(Math.hypot(r0.x, r0.y) - d0 * 0.35) < 1e-6, 'rest takes 0.35 hit amplitude');
   assert.ok(c0.scale > 1.03 && c0.scale < 1.05, `scale punch ${c0.scale}`);
   assert.ok(Math.hypot(c0.x - map0.x, c0.y - map0.y) > 1, 'cluster and map have distinct phases');
 
@@ -55,7 +55,7 @@ test('a hit of 10 m/s moves the cluster over 6 px and settles under 0.3 px after
   assert.ok(dEnd < 0.3, `settled offset after 1.2 s is ${dEnd}`);
 });
 
-test('heavy turning and rough ground affect only cluster and map', () => {
+test('heavy turning and rough ground shake the dial, the map and the skills, the texts a quarter as much', () => {
   const mTurn = new HudMotion();
   for (let i = 0; i < 180; i++) {
     mTurn.step(1 / 60, { lat: 1.4, long: 0, hit: 0, rough: 0, speed: 30 });
@@ -67,9 +67,9 @@ test('heavy turning and rough ground affect only cluster and map', () => {
     assert.equal(mTurn.get('cluster').y, 0);
     cDev = Math.max(cDev, Math.abs(mTurn.get('cluster').x - cBase));
   }
-  const rDev = Math.hypot(mTurn.get('rest').x - cBase * 0.35, mTurn.get('rest').y);
+  const rDev = Math.hypot(mTurn.get('rest').x - cBase * 0.6, mTurn.get('rest').y);
   assert.ok(cDev > 1.8 && cDev <= TURN_MAX_PX + 0.05, `turn tremble ${cDev}`);
-  assert.ok(rDev < 0.05, `rest should not tremble, got ${rDev}`);
+  assert.ok(rDev <= TURN_MAX_PX * 0.25 + 0.05, `the texts tremble little, got ${rDev}`);
 
   const mSlow = new HudMotion();
   mSlow.step(1 / 60, { rough: 1, speed: 4.9 });
@@ -79,8 +79,9 @@ test('heavy turning and rough ground affect only cluster and map', () => {
   mRough.step(1 / 60, { rough: 1, speed: 12 });
   const rd = Math.hypot(mRough.get('cluster').x, mRough.get('cluster').y);
   assert.ok(Math.abs(rd - ROUGH_PX) < 1e-6, `rough shake ${rd}`);
-  assert.equal(mRough.get('rest').x, 0);
-  assert.equal(mRough.get('rest').y, 0);
+  const skills = mRough.get('skills');
+  assert.ok(Math.abs(Math.hypot(skills.x, skills.y) - ROUGH_PX) < 1e-6);
+  assert.ok(Math.abs(Math.hypot(mRough.get('rest').x, mRough.get('rest').y) - ROUGH_PX * 0.25) < 1e-6);
 });
 
 test('bounds hold for extreme and invalid inputs', () => {

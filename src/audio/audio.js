@@ -25,7 +25,7 @@ import { MusicPlayer } from './music.js';
 import { PassBy, passbyDuration, passbyGain } from './passby.js';
 import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.js';
 import { rainGains } from './rain.js';
-import { DamageSounds } from './damage-sounds.js';
+import { DamageSounds, fade, HEARD } from './damage-sounds.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
@@ -955,6 +955,11 @@ export class AudioSystem {
     this.noiseBurst(t, { f: 620, q: 0.7, dur: 0.48, gain: 0.9 * att, type: 'lowpass', dest: this.bus.view });
     this.noiseBurst(t + 0.02, { f: 2200, q: 6, dur: 0.45, gain: 0.32 * att, dest: this.bus.view });
     this.noiseBurst(t + 0.05, { f: 1800, q: 1.1, dur: 0.55, gain: 0.45 * att, dest: this.bus.view, buf: this.crackle });
+  }
+
+  /** Another car's tires burst `d` meters away. @param {number} d @param {number} pan */
+  burst(d, pan) {
+    if (this.built) this.damage?.burst(this.ctx.currentTime, pan, fade(d, HEARD.scrape, 14));
   }
 
   /** A car blows up `d` meters away. @param {number} d @param {number} pan @param {number} [size] @param {number} [at] */

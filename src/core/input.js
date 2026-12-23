@@ -89,25 +89,25 @@ export const PAD_LABELS = {
   brake: 'LEFT TRIGGER [LT]',
   left: 'LEFT STICK',
   right: 'LEFT STICK',
-  handbrake: 'A / X BUTTON',
+  handbrake: 'A BUTTON',
   shiftUp: 'RIGHT BUMPER [RB]',
   shiftDown: 'LEFT BUMPER [LB]',
   nitrous: 'L3 (LEFT STICK CLICK)',
   weapon1: 'D-PAD UP',
   weapon2: 'D-PAD DOWN',
   weapon3: 'D-PAD RIGHT',
-  weapon4: '--',
-  weapon5: '--',
-  engine: '--',
+  weapon4: 'D-PAD LEFT',
+  weapon5: 'X BUTTON',
+  engine: 'RIGHT STICK DOWN',
   camera: 'Y BUTTON',
-  reset: 'BACK BUTTON',
+  reset: 'RIGHT STICK UP',
   interact: 'HOLD B BUTTON',
   challenge: 'R3 (RIGHT STICK CLICK)',
-  map: 'SELECT / BACK / X',
+  map: 'BACK BUTTON',
   pause: 'START BUTTON',
 };
 
-/** Standard gamepad buttons for each action. */
+/** Standard gamepad buttons for each action. While driving no two share one; reset and the engine key are flicks of the right stick (`poll`). */
 export const PAD = {
   throttle: [7],
   brake: [6],
@@ -115,15 +115,14 @@ export const PAD = {
   right: [15],
   up: [12],
   down: [13],
-  handbrake: [0, 2],
+  handbrake: [0],
   confirm: [0, 9],
   back: [1, 8],
   pause: [9],
   camera: [3],
-  reset: [8],
   interact: [1],
   challenge: [11],
-  map: [8, 2],
+  map: [8],
   mapConfirm: [0],
   mapClose: [1],
   mapHome: [3],
@@ -133,6 +132,8 @@ export const PAD = {
   weapon1: [12],
   weapon2: [13],
   weapon3: [15],
+  weapon4: [14],
+  weapon5: [2],
 };
 
 /**
@@ -304,6 +305,10 @@ export class Input {
     flick('right', ax > 0.6, 101);
     flick('up', ay < -0.6, 102);
     flick('down', ay > 0.6, 103);
+    // Far out, so that a push on the stick for a challenge does not tow the car.
+    const ry = this.pad.axes[3] || 0;
+    flick('reset', ry < -0.85, 104);
+    flick('engine', ry > 0.85, 105);
   }
 
   /** One-shot: true on the frame the action was pressed. @param {string} action */
@@ -351,7 +356,7 @@ export class Input {
       const a = Math.abs(ax) < DEAD ? 0 : (Math.sign(ax) * (Math.abs(ax) - DEAD)) / (1 - DEAD);
       const curved = Math.sign(a) * a * a * 0.6 + a * 0.4;
       if (Math.abs(curved) > Math.abs(steer)) steer = curved;
-      if (v(0) > 0.5 || v(2) > 0.5) handbrake = 1;
+      if (v(0) > 0.5) handbrake = 1;
     }
     const manual = store.get('transmission', /** @type {string} */ ('auto')) === 'manual';
     const shiftUp = this.pressed('shiftUp');

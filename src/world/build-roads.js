@@ -20,7 +20,7 @@ import { makeRng } from '../core/rng.js';
 import { SKIRT, SINK } from './roads.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
-import { junctionPatch } from './junctions.js';
+import { junctionPatch, walkGaps } from './junctions.js';
 
 export const TILE = 12;
 const CHUNK_ROWS = 90;
@@ -397,33 +397,6 @@ function mergeGroups(geos, groups) {
 /** Meters over which a dirt track widens toward its mouth. */
 const FUNNEL = 11;
 
-/**
- * Where an expressway or a ramp ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
- * junction of `junctions.js`, and the curb ran on across the lanes.
- * @param {import('./roads.js').RoadNetwork} net
- */
-function walkGaps(net) {
-  /** @type {Map<import('./roads.js').Road, { side: 1 | -1, a: number, b: number }[]>} */
-  const out = new Map();
-  for (const road of net.roads) {
-    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp')) continue;
-    for (const s of [0, road.path.length]) {
-      const q = { ...road.path.sample(s) };
-      for (const other of net.roads) {
-        if (!other.walk) continue;
-        const h = other.path.nearest(q.x, q.z);
-        const d = Math.hypot(h.x - q.x, h.z - q.z);
-        if (d > other.hw + other.walk + 2) continue;
-        const at = other.path.sample(h.s);
-        const half = road.hwAt(s) + 1;
-        if (!out.has(other)) out.set(other, []);
-        out.get(other).push({ side: (q.x - at.x) * at.tz - (q.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
-      }
-    }
-  }
-  return out;
-}
-
 export function buildRoads(ground, grid) {
   const shoulder = psxLambert({ map: shoulderTexture(), baked: true, wet: true });
   const mats = {
@@ -444,7 +417,7 @@ export function buildRoads(ground, grid) {
   const chunks = [];
   group.userData.chunks = chunks;
   const shared = sharedEdges(ground.roads);
-  const gaps = walkGaps(ground.roads);
+  const gaps = walkGaps(ground.roads.roads);
   const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide });
   const walkMat = psxLambert({ map: sidewalkTexture(), baked: true, color: 0xb8b6b0, wet: true });
   /** @type {Map<string, { geos: THREE.BufferGeometry[], mats: THREE.Material[], x: number, z: number, n: number }>} */

@@ -316,7 +316,7 @@ export const ROADS = [
     ],
     elev: [
       [0, 8], [217, 13], [482, 26], [797, 46], [2563, 150], [2972, 172], [3580, 207], [5407, 277],
-      [6501, 322], [6842, 308], [7477, 252], [7775, 232], [8368, 200], [9005, 158], [9329, 134],
+      [6501, 322], [6842, 308], [7477, 252], [7775, 232], [8175, 209.1], [8235, 208.6], [8368, 200], [9005, 158], [9329, 134],
       [10896, 72], [11145, 58], [11723, 34], [12204, 22], [12773, 18], [13087, 18],
     ],
   },
@@ -401,7 +401,8 @@ export const ROADS = [
       [-2473.3, -1181.4],
     ],
     elev: [
-      [0, 22], [977, 96], [1803, 160], [3065, 256], [3484, 286], [3906, 324], [4058, 324], [4769, 276.6],
+      // Two level rests of 60 m in the climb, for the sheds beside them.
+      [0, 22], [977, 96], [1360, 128], [1420, 128.5], [1803, 160], [2490, 214.8], [2550, 215.3], [3065, 256], [3484, 286], [3906, 324], [4058, 324], [4769, 276.6],
     ],
   },
   {
@@ -935,6 +936,10 @@ export const LOTS = [
   { id: 'hide-summit', kind: 'hide', model: 'hide_timber', name: 'SUMMIT TIMBER SHED', road: 'kuro', near: [-1667.2, -1986.3], side: 'right', w: 22, d: 14 },
   { id: 'hide-pins', kind: 'hide', model: 'hide_timber', name: 'HAIRPIN TIMBER SHED', road: 'kuro', near: [1107, -2594], side: 'right', w: 22, d: 14 },
   { id: 'hide-taki', kind: 'hide', model: 'hide_timber', name: 'WATERFALL TIMBER SHED', road: 'kuro', near: [-2437.7, -471.4], side: 'right', w: 22, d: 14 },
+  { id: 'hide-kumo', kind: 'hide', model: 'hide_timber', name: 'CLOUD GATE TIMBER SHED', road: 'unkai', near: [-3444.4, 414], side: 'right', w: 22, d: 14 },
+  { id: 'hide-mine', kind: 'hide', model: 'hide_tarp', name: 'RIDGE WORKS YARD', road: 'unkai', near: [-3465.5, -615.9], side: 'right', w: 22, d: 14 },
+  { id: 'hide-tsuki', kind: 'hide', model: 'hide_timber', name: 'MOON RIDGE TIMBER SHED', road: 'kuro', near: [-235.2, -2425.5], side: 'right', w: 22, d: 14 },
+  { id: 'hide-east', kind: 'hide', model: 'hide_tarp', name: 'EAST SLOPE WORKS YARD', road: 'kuro', near: [1930.4, -2775.1], side: 'right', w: 22, d: 14 },
   { id: 'hide-dam', kind: 'hide', model: 'hide_tarp', name: 'DAM WORKS YARD', road: 'dam', near: [-943.9, -1062.9], side: 'left', w: 22, d: 14 },
   { id: 'hide-oku', kind: 'hide', model: 'hide_timber', name: 'OKUYAMA TIMBER SHED', road: 'oku', near: [-3283.7, -2561], side: 'left', w: 22, d: 14 },
   { id: 'hide-bridge', kind: 'hide', model: 'hide_boatshed', name: 'BRIDGE BOAT SHED', road: 'ohashi', near: [1594.5, 1533.7], side: 'left', w: 22, d: 14 },

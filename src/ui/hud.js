@@ -103,6 +103,8 @@ export class Hud {
     /** @type {Record<string, string>} */
     this.last = {};
     this.cockpit = false;
+    /** @type {HTMLElement | null} */
+    this.skillsEl = null;
     this.heightScale = typeof window !== 'undefined' ? (window.innerHeight || 720) / 720 : 1;
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('resize', () => {
@@ -112,21 +114,25 @@ export class Hud {
     this._lastMove = {
       cluster: { x: 0, y: 0, roll: 0, scale: 1, written: false },
       map: { x: 0, y: 0, roll: 0, scale: 1, written: false },
+      skills: { x: 0, y: 0, roll: 0, scale: 1, written: false },
       rest: { x: 0, y: 0, roll: 0, scale: 1, written: false },
     };
   }
 
   /**
-   * Writes the `--move` transform variable on the cluster, the map slot and the rest (shared on
+   * Writes the `--move` transform variable on the cluster, the map slot, the skill bar and the rest (shared on
    * `#hud` and its parent `#ui` so pursuit, route, banner and toast follow without queries),
    * skipping updates smaller than 0.05 px and never reading layout.
    * @param {import('./hud-motion.js').HudMotion | null} m
    */
   motion(m) {
+    // The skill bar mounts itself into the HUD after this is built.
+    this.skillsEl ??= /** @type {HTMLElement | null} */ (this.el.querySelector?.('.wh-cluster') ?? null);
     const s = this.heightScale;
     const parts = /** @type {const} */ ([
       ['cluster', [this.clusterSlot]],
       ['map', [this.mapSlot]],
+      ['skills', this.skillsEl ? [this.skillsEl] : []],
       ['rest', this.el.parentElement ? [this.el, this.el.parentElement] : [this.el]],
     ]);
     for (const [name, nodes] of parts) {

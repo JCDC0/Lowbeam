@@ -150,9 +150,9 @@ test('weapon4, weapon5 and engine keys match the spec', () => {
   assert.equal(ACTION_LABELS.weapon4, 'WEAPON 4');
   assert.equal(ACTION_LABELS.weapon5, 'WEAPON 5');
   assert.equal(ACTION_LABELS.engine, 'ENGINE ON / OFF');
-  assert.equal(PAD_LABELS.weapon4, '--');
-  assert.equal(PAD_LABELS.weapon5, '--');
-  assert.equal(PAD_LABELS.engine, '--');
+  assert.equal(PAD_LABELS.weapon4, 'D-PAD LEFT');
+  assert.equal(PAD_LABELS.weapon5, 'X BUTTON');
+  assert.equal(PAD_LABELS.engine, 'RIGHT STICK DOWN');
 });
 
 test('old save with weapons key and missing weapon3 loads cleanly and D-pad right does not steer while driving', async () => {
@@ -190,5 +190,40 @@ test('old save with weapons key and missing weapon3 loads cleanly and D-pad righ
     globalThis.window = prevWindow;
     if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
     else delete /** @type {any} */ (globalThis).navigator;
+  }
+});
+
+test('on a gamepad every driving action has a button of its own', async () => {
+  const { Input } = await import('../src/core/input.js');
+  const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) };
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => [pad] }, configurable: true });
+  try {
+    const input = Object.create(Input.prototype);
+    Object.assign(input, { pad: null, padPrev: {}, padHit: new Set(), hit: new Set(), down: new Set(), bindings: KEYS, driveState: { throttle: 0, brake: 0, steer: 0, handbrake: 0 } });
+    const driving = CONTROL_ACTIONS.filter((a) => a !== 'left' && a !== 'right');
+    /** @type {Record<string, string[]>} */
+    const by = {};
+    for (let i = 0; i < 16; i++) {
+      input.poll();
+      pad.buttons[i] = { pressed: true, value: 1 };
+      input.poll();
+      by[i] = driving.filter((a) => input.pressed(a));
+      pad.buttons[i] = { pressed: false, value: 0 };
+    }
+    for (const [name, y] of [['up', -1], ['down', 1]]) {
+      input.poll();
+      pad.axes[3] = y;
+      input.poll();
+      by[name] = driving.filter((a) => input.pressed(a));
+      input.poll();
+      assert.deepEqual(driving.filter((a) => input.pressed(a)), [], 'a flick counts once');
+      pad.axes[3] = 0;
+    }
+    for (const [k, acts] of Object.entries(by)) assert.ok(acts.length <= 1, `${k} does ${acts.join(' and ')}`);
+    assert.deepEqual(Object.values(by).flat().sort(), [...driving].sort());
+    for (const a of driving) assert.notEqual(PAD_LABELS[a], '--');
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
   }
 });

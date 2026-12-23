@@ -3,7 +3,7 @@
  * every hit and `breakUp` when a car is done for; the renderer draws `Agent.dent` and `Agent.wheels`, the Drive throws the parts.
  */
 
-import { dentBy, wheelCode, wheelIn } from '../vehicles/damage.js';
+import { dentBy, spikeTires, wheelCode, wheelIn } from '../vehicles/damage.js';
 
 /** @typedef {import('./sim.js').Agent} Agent */
 /** @typedef {{ a: Agent, wheels: number[], panels: ('bumper' | 'hood' | 'door' | 'mirror' | 'scrap')[], blast: boolean }} BreakUp */
@@ -18,6 +18,19 @@ export const TOTAL_HIT = 25;
 export function batter(a, along, side) {
   if (a.barrier) return;
   dentBy((a.dent ??= [0, 0, 0, 0]), along, side, a.kind.mass > 5000 ? 60 : 22);
+}
+
+/** The tires of a car that a spike strip takes: the side of it that ran over. @param {Agent} a @param {{ x: number, z: number, nx: number, nz: number, len: number }} strip */
+export function flatten(a, strip) {
+  const car = /** @type {any} */ ({ x: a.x, z: a.z, yaw: a.yaw, tires: ['ok', 'ok', 'ok', 'ok'], parts: [] });
+  spikeTires(car, /** @type {any} */ ({ track: a.kind.width * 0.85 }), strip);
+  a.wheels = wheelCode(car.tires);
+}
+
+/** How fast a car still goes on its bad wheels, m/s. @param {number} code */
+export function flatTop(code) {
+  const bad = [0, 1, 2, 3].filter((i) => wheelIn(code, i)).length;
+  return bad ? 20 - 2 * bad : Infinity;
 }
 
 /**

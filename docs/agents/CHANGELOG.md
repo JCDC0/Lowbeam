@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.2 (2026-12-24)
+
+The bug list of 0.25.1, and how the HUD moves (Jc).
+
+- Spike strips take the tires of police, racers and civilians too (`TrafficSim.spike`): the car spins, then limps on at 12 to 18 m/s. A strip has spikes for four cars of the traffic; a unit that wrecks within 4 s of it counts for the player.
+- Every driving action has a gamepad button of its own: turbo on D-pad left, jammer on X, the engine key on the right stick down, reset on the right stick up. X used to pull the handbrake and open the map, Back to open the map and reset the car.
+- UNKAI SKYLINE and TOUGE PASS have two more hiding spots each, 32 in all. The climbs got level rests of 60 m for three of them. No main road is farther than 900 m from one now.
+- Road seams: 78 faults to 11. Seven pairs of town streets that crossed and then ran side by side to the same main road are clean Ts now (`cutForks`), and the curb no longer crosses a street's end. About 40 of the 78 were ramp mouths and expressway ends that are drawn right and that the audit did not know (`walkGaps`, `mouth`).
+- The skill bar sways, trembles and shakes with the speedometer and the map. The texts (bounty, time, races, banners) go along with a third of the shake and a quarter of the tremble; the pursuit's numbers no longer sit in the speedometer.
+- The map screen's photo is taken anew.
+
 ## 0.26.1 (2026-12-24)
 
 After Jc listened to 0.26.0.
