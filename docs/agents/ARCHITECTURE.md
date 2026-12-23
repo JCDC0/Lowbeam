@@ -220,9 +220,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.20.0)
+## Current state (0.20.1)
 
-755 tests pass; the type check is clean. By area:
+756 tests pass; the type check is clean. By area:
 
 **Pursuit breakers (0.19.0, `tasks/P8-*`), Kuroshio only.** 41 lots beside the roads, 15 of them on the expressway (0.19.1) (`BREAKERS` in `kuroshio/design.mjs`, pads in `ground.aprons`) carry a scaffold, a neon
 tower, a water tank or a log stack. The player's car at 12 m/s or more brings one down (`Breakers` in `world/breakers.js`, pure; `Drive.breakerEvent`): it falls across the road from
@@ -351,7 +351,8 @@ vehicles rock and stay up. Hits bulge the picture and shake the camera by the sp
 the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
-waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), and a civilian stuck for 25 s is taken away out of sight.
+waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
+its line before the lane it goes to has room (`roomAtEnd`, 0.20.1).
 
 **Traffic.** About 38 civilians of twenty-two kinds (the ambulance, fire engine, garbage truck and limousine since 0.10.39, all rare; the executive sedan, kei van, four-wheel drive and coupe since 0.10.43) around the player with IDM following, lights,
 turns following cubic curves inside junction patches (0.9.34), exits, blinkers and lane holds; wrecks; a blob shadow on the road under each car within 160 m (one
@@ -624,7 +625,6 @@ Gothic One for banners, M PLUS 1p for Japanese.
 
 ## Open work and known issues
 
-- Where the expressway ends in Minato, racers and cars still knock into each other now and then (`minato` at 1805).
 - Civilians driving on their lanes are checked against the static world and follow real turning curves (B4, 0.9.34 to 0.9.37): 0 clips and 0 off-carriageway samples across 34,111 samples in `tools/clipbench.mjs` (down from 15 clips and 10 off-carriageway before B4), and collision dimensions of all twenty-two civilian kinds match drawn models. Since T-01 (0.10.48) the bench also has 0 stalls and 0 world wrecks, and the placement audit 0 findings: the toll plazas widen their carriageways round the booth islands (`RoadDef.widen`), the Kurogane Line's portals keep their legs out of the Ginza cross streets, and a car leaves for an exit ramp 30 m before it lands on it.
 - The soundtrack is Jc's own folders now (14 tracks: Chase 3, Chill 6, LeisureRacing 5); the generator
   prompts and lyrics in `docs/music/flow-prompts.md` are for more. The music player in Settings is in

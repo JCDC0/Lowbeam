@@ -54,7 +54,6 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 59 road seam faults (`tools/seamaudit.mjs`, the test allows 70);
-   the expressway's end in Minato, where racers still run into the town's traffic.
 
 ## Known misses
 

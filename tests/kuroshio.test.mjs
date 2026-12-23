@@ -476,6 +476,29 @@ test('a car at a give-way waits for traffic from either side and goes when there
   assert.ok(run(null).left < 20, 'nothing coming, no waiting');
 });
 
+test("no car waits past its line at the expressway's city end, nor leaves it into a full lane", () => {
+  const road = g.roads.byId.get('minato');
+  const at = net.lane('c1-r', 1, 0).stops.find((s) => s.yield).yield.at;
+  const p = { ...road.path.sample(at) };
+  const sim = new TrafficSim(net, { seed: 3 });
+  const player = { x: p.x + p.tz * 60, z: p.z - p.tx * 60, y: road.heightAt(at) + 300, speed: 0 };
+  let hits = 0;
+  let through = 0;
+  const was = new Map();
+  for (let t = 0; t < 120; t += 1 / 15) {
+    sim.update(1 / 15, player);
+    for (const a of sim.agents) {
+      const before = was.get(a.id);
+      was.set(a.id, { mode: a.mode, road: a.lane.road.id });
+      if (!before || Math.hypot(a.x - p.x, a.z - p.z) > 40) continue;
+      if (before.mode === 'drive' && a.mode !== 'drive') hits++;
+      if (before.road === 'c1-r' && a.lane.road.id === 'minato') through++;
+    }
+  }
+  assert.equal(hits, 0, `${hits} cars knocked`);
+  assert.ok(through >= 5, `only ${through} cars came off the expressway`);
+});
+
 const allModels = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [
   model, JSON.parse(readFileSync(new URL(`../assets/models/${model}.json`, import.meta.url), 'utf8')),
 ]));

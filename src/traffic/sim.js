@@ -546,15 +546,18 @@ export class TrafficSim {
     return null;
   }
 
-  /** True when another agent is within `gap` meters of s on the lane. */
-  crowded(lane, s, gap) {
+  /**
+   * True when another agent is within `gap` meters of s on the lane, a racer within `racerGap`: far for a car that appears there, near for one that turns in.
+   * @param {Lane} lane @param {number} s @param {number} gap @param {number} [racerGap]
+   */
+  crowded(lane, s, gap, racerGap = 140) {
     for (const o of this.agents) {
       const isSameLane = o.lane === lane;
       const isChangingNear = o.changeDuration > 0 && o.lane && o.lane.road === lane.road && o.lane.dir === lane.dir;
       if (!isSameLane && !isChangingNear) continue;
       let d = Math.abs(o.s - s);
       if (lane.closed) d = Math.min(d, lane.length - d);
-      const reqGap = this.isRival(o) ? 140 : gap;
+      const reqGap = this.isRival(o) ? racerGap : gap;
       if (d < reqGap) return true;
     }
     return false;
@@ -1152,7 +1155,7 @@ export class TrafficSim {
       // A give-way at a T junction: hold while anything on the through road could
       // reach the junction. The network leaves this as data on the stop.
       if (!stop.yield) continue;
-      if (this.yieldClear(stop.yield, a) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
+      if (this.roomAtEnd(a) && this.yieldClear(stop.yield, a) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
         // Even a clear one is taken at a speed that still lets the driver stop at the line.
         if (d > 0 && d + YIELD_ROLL.gap < gap) {
           gap = d + YIELD_ROLL.gap;
@@ -1236,6 +1239,15 @@ export class TrafficSim {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether the lane a car's road leads into has a place for it. Asked at the line as well as at the end: past the line it would wait
+   * in the way of the through road.
+   * @param {Agent} a
+   */
+  roomAtEnd(a) {
+    return !a.end || !this.crowded(a.end.lane, a.end.toS, 10, 10);
   }
 
   /**
@@ -1340,12 +1352,15 @@ export class TrafficSim {
       const m = a.plan;
       a.plan = null;
       this.clearSignal(a);
-      if (!this.crowded(m.lane, m.toS, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+      if (!this.crowded(m.lane, m.toS, 14, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
     }
     if (a.s >= lane.length && a.lane === lane) {
       if (lane.closed) a.s -= lane.length;
-      else if (a.end && !this.crowded(a.end.lane, a.end.toS, 10)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - lane.length), true);
-      else if (a.end) a.s = lane.length - 0.1;
+      else if (a.end && this.roomAtEnd(a)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - lane.length), true);
+      else if (a.end) {
+        a.s = lane.length - 0.1;
+        a.speed = 0;
+      }
       else a.fade = 0;
     }
     if (a.s >= a.lane.length && !a.lane.closed) a.s = a.lane.length - 0.01;
@@ -2760,7 +2775,8 @@ export class TrafficSim {
     const rival = this.isRival(a);
     for (const stop of a.lane.stops) {
       const d = stop.s - a.s;
-      if (d >= -2 && d < 40) return false;
+      // Past a give-way the car is on its way out of the road, not between two lanes of it.
+      if (d >= (stop.yield ? -15 : -2) && d < 40) return false;
     }
     if (a.plan && a.plan.lane) {
       const d = a.plan.at - a.s;
@@ -3059,7 +3075,8 @@ export class TrafficSim {
 
     for (const stop of a.lane.stops) {
       const d = stop.s - a.s;
-      if (d >= -2 && d < 40) return false;
+      // Past a give-way the car is on its way out of the road, not between two lanes of it.
+      if (d >= (stop.yield ? -15 : -2) && d < 40) return false;
     }
     if (a.plan && a.plan.lane) {
       const d = a.plan.at - a.s;

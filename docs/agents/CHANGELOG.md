@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.20.1 (2026-12-23)
+
+The expressway's city end (Jc: "Fix the city end"). Cars crossed their line into a full lane, stood at the end of the road inside the town's traffic with their speed
+kept, changed lanes there and shot out later, on red too. Four runs of 200 s: 43 cars knocked before, 0 after, 142 through instead of 120.
+
+- `roomAtEnd`: the lane ahead needs a free place before a car passes its line; a car held at the end of its road stands still.
+- A racer 140 m away no longer counts as a full lane for a car that turns in (that distance is for cars that appear).
+- No lane changes between a give-way line and the end of the road.
+
 ## 0.20.0 (2026-12-23)
 
 Jc: rain should come now and then, not all the time; and the open list. Designed by Claude; Helium built the undercover cars (P9-1).
