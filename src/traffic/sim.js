@@ -111,7 +111,7 @@ const YIELD_TIME = 3.5;
 const YIELD_PATIENCE = 0.08;
 const YIELD_BOLD = 2.5;
 /** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m). */
-const JAM = { after: 25, range: 35 };
+const JAM = { after: 25, turning: 12, range: 35 };
 /** Rolling up to a clear give-way: as behind a car this far past the line (m) at this speed (m/s). */
 const YIELD_ROLL = { gap: 6, speed: 5 };
 /** How far short of a side road's middle a car waits to turn right into it. */
@@ -1151,7 +1151,7 @@ export class TrafficSim {
       }
       const racing = !!(a.race && !a.race.done);
       const raceDone = !!(a.race && a.race.done);
-      const jammed = (a.still || 0) > JAM.after && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
+      const jammed = ((a.still || 0) > JAM.after || (a.man?.age ?? 0) > JAM.turning) && far > JAM.range && !isUnit(a.kind) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
       const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
@@ -1727,7 +1727,13 @@ export class TrafficSim {
     const x = a.x + fx * reach;
     const z = a.z + fz * reach;
     if (this.hitWorld && this.hitWorld(x - fx * (a.kind.width / 2), z - fz * (a.kind.width / 2), a.kind.width / 2 - 0.1, a.y)) return false;
-    if (lane && !this.net.lanesAt(x, z, a.y + 0.5, 0.6).length) return false;
+    if (lane && !this.net.lanesAt(x, z, a.y + 0.5, 0.6).length) {
+      // Off the road: only a way that leads back to it, or a car that stands askew over the edge could go neither forward nor back.
+      const { path } = lane.road;
+      const here = path.nearest(a.x, a.z);
+      const there = path.nearest(a.x + fx, a.z + fz);
+      return Math.hypot(a.x + fx - there.x, a.z + fz - there.z) < Math.hypot(a.x - here.x, a.z - here.z) - 0.05;
+    }
     return true;
   }
 

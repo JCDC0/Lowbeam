@@ -556,7 +556,8 @@ test('fences build fast, keep kind runs >= 60 m, and print counts and triangles'
   assert.equal(isFenced(), true);
   const { steps, yards, stats } = fencedWorld.fences;
   assert.ok(steps.length > 5000, `expected thousands of fence steps, got ${steps.length}`);
-  assert.ok(stats.ms <= 800, `placeFences took ${stats.ms.toFixed(0)} ms > 800 ms`);
+  // About 0.8 s alone since the mountains (0.24.0), twice that beside the other test files.
+  assert.ok(stats.ms <= 2500, `placeFences took ${stats.ms.toFixed(0)} ms > 2500 ms`);
 
   /** @type {Record<string, number>} */
   const byKind = {};
