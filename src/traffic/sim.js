@@ -23,6 +23,7 @@ import { VIEW_HALF, closingSpeed } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
+import { BOSS_CRUISE_SCALE, BOSS_WRECK_HIT } from '../race/blacklist.js';
 import { RACE } from '../race/street-race.js';
 
 /** @typedef {import('./net.js').Lane} Lane */
@@ -143,7 +144,7 @@ const RACER = {
 /** How fast a racer means to go: by the road and its own car, not by the limit; flat out in a race, a duel or with the police behind. @param {Agent} a @param {Lane} lane */
 export const racerPace = (a, lane) => {
   const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
-  if (a.boss != null) return (RACER.pace[lane.cls] ?? 45) * (a.bossPace ?? 1) * (out ? 1 : 0.7);
+  if (a.boss != null) return (RACER.pace[lane.cls] ?? 45) * (a.bossPace ?? 1) * (out ? 1 : BOSS_CRUISE_SCALE);
   const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
   return (RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise);
 };
@@ -561,7 +562,7 @@ export class TrafficSim {
 
   /**
    * Spawns a Blacklist boss on their road out of sight, `min` to `max` m ahead of `player`,
-   * driving the player's way at 70 % of their pace.
+   * driving the player's way at half their pace, so every car can catch up.
    * @param {{ rank: number, kind: string, paint: number, road: string, pace: number }} rival
    * @param {{ x: number, y?: number, z: number, yaw?: number }} player
    * @param {{ min?: number, max?: number, seen?: ((x: number, y: number, z: number) => boolean) | null }} [opts]
@@ -616,7 +617,7 @@ export class TrafficSim {
     }
     if (!valid.length) return null;
     const pick = this.rng.pick(valid);
-    const speed = (RACER.pace[pick.lane.cls] ?? 45) * rival.pace * 0.7;
+    const speed = (RACER.pace[pick.lane.cls] ?? 45) * rival.pace * BOSS_CRUISE_SCALE;
     const a = /** @type {Agent} */ ({
       id: this.nextId++,
       kind,
@@ -4565,7 +4566,9 @@ export class TrafficSim {
     }
     const unit = isUnit(a.kind);
     const scale = opts?.scale ?? 1;
-    if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass) * scale) : hit > CIVIL_WRECK_HIT) {
+    // Only the player can put a Blacklist racer out: a duel is not won by a police car that got in the way.
+    const out = a.boss == null ? hit > CIVIL_WRECK_HIT : !!opts?.fromPlayer && hit > BOSS_WRECK_HIT;
+    if (unit ? this.hurt(a, unitDamage(hit, other, a.kind.mass) * scale) : out) {
       if (unit) {
         this.destroy(a);
         return;

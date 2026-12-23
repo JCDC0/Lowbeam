@@ -32,6 +32,20 @@ export const BOSS_RETRY_WAIT = 20;
 /** Planned route length bounds for a boss duel, meters. */
 export const BOSS_ROUTE_MIN = 3000;
 export const BOSS_ROUTE_MAX = 5000;
+/** The gauge over a boss duel's 3 to 5 km: nothing is lost within `free` m, and `drain` a second from `fast` m on. */
+export const BOSS_GAUGE = { free: 60, fast: 300, drain: 0.1 };
+
+/**
+ * How hard a boss drives, as a share of their pace: they ease off for a driver who falls back and push on for one who leads, so a
+ * duel is not over in its first bend. The higher they stand on the list, the less they give away. Side by side they drive at a
+ * speed the right car can hold: 311 km/h for the first of them on the expressway, about 170 for the last on a coast road.
+ * @param {number} rank @param {number} behind meters the boss is behind the player, negative ahead
+ */
+export function bossBoost(rank, behind) {
+  const hard = clamp((8 - rank) / 7, 0, 1);
+  const level = 0.82 + 0.1 * hard;
+  return clamp(level + behind * 0.003, 0.68 + 0.06 * hard, level + 0.1);
+}
 
 /**
  * Minimum distance (m) from `(x, z)` to a route polyline.
@@ -139,11 +153,12 @@ export class Duel extends RaceEvent {
 
     if (gap > WIN_GAP) return this.end(leader === 'player', 'blown');
 
-    // The drain curve: nothing close in, worst from 150 m out or more than 60 m off route.
-    const t = clamp((gap - GAUGE_FREE) / (GAUGE_FAST - GAUGE_FREE), 0, 1);
+    // The drain curve: nothing close in, worst far out or more than 60 m off a route.
+    const rule = this.route ? BOSS_GAUGE : { free: GAUGE_FREE, fast: GAUGE_FAST, drain: DRAIN_MAX };
+    const t = clamp((gap - rule.free) / (rule.fast - rule.free), 0, 1);
     const drain = { player: 0, rival: 0 };
     const recover = { player: 0, rival: 0 };
-    drain[trailing] = DRAIN_MAX * t;
+    drain[trailing] = rule.drain * t;
     recover[leader] = RECOVER;
     if (world.playerOff) {
       drain.player = DRAIN_MAX;

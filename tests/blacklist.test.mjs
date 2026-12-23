@@ -19,6 +19,7 @@ const {
 } = await import('../src/race/blacklist.js');
 const {
   BOSS_OFF_ROUTE,
+  bossBoost,
   COUNTDOWN,
   DRAIN_MAX,
   Duel,
@@ -254,4 +255,22 @@ test('a boss prize is paid once', () => {
   assert.equal(second.first, false);
   assert.equal(second.paid, 0);
   assert.deepEqual(second.state.beaten, [rival.id]);
+});
+
+test('a boss eases off for a driver who falls back and gives away less the higher they stand', () => {
+  for (const rank of [8, 5, 1]) {
+    assert.ok(bossBoost(rank, -200) < bossBoost(rank, 0) && bossBoost(rank, 100) > bossBoost(rank, 0) && bossBoost(rank, 0) < 0.93, `#${rank}`);
+  }
+  assert.ok(bossBoost(1, -400) > bossBoost(8, -400) && bossBoost(1, 400) > bossBoost(8, 400));
+});
+
+test('a police car or the traffic cannot put a boss out of a duel, the player can', () => {
+  const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
+  const road = ground.roads.byId.get('hama');
+  const q = road.path.sample(road.path.length * 0.4);
+  const boss = sim.spawnBoss(BLACKLIST[0], { x: q.x, z: q.z, yaw: Math.atan2(q.tx, q.tz) });
+  sim.knock(boss, 30, 1500);
+  assert.notEqual(boss.mode, 'wreck');
+  sim.knock(boss, 30, 1500, { fromPlayer: true });
+  assert.equal(boss.mode, 'wreck');
 });

@@ -31,9 +31,12 @@ import { store } from '../core/store.js';
 export const BOSS_ROAD_RANGE = 200;
 /** Spawn distance ahead of the player on the rival's road, meters. */
 export const BOSS_SPAWN_MIN = 200;
-export const BOSS_SPAWN_MAX = 400;
+/** Past the fog of a clear night (420 m), so one comes on a straight expressway too. */
+export const BOSS_SPAWN_MAX = 460;
 /** Share of a boss's full duel pace used while cruising before a challenge. */
-export const BOSS_CRUISE_SCALE = 0.7;
+export const BOSS_CRUISE_SCALE = 0.5;
+/** Closing speed (m/s) of a hit by the player that puts a boss out: a real takedown, not a tap from behind. */
+export const BOSS_WRECK_HIT = 26;
 /** Distance and duration after which an unchallenged boss is removed out of sight. */
 export const BOSS_DESPAWN_DIST = 600;
 export const BOSS_DESPAWN_TIME = 10;

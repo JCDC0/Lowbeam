@@ -47,7 +47,7 @@ import { audio } from './audio/audio.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
-import { BOSS_OFF_ROUTE, BOSS_RETRY_WAIT, BOSS_ROUTE_MAX, BOSS_ROUTE_MIN, COUNTDOWN, Duel, canChallenge, distanceToRoute } from './race/duel.js';
+import { BOSS_OFF_ROUTE, BOSS_RETRY_WAIT, BOSS_ROUTE_MAX, BOSS_ROUTE_MIN, COUNTDOWN, Duel, bossBoost, canChallenge, distanceToRoute } from './race/duel.js';
 import { JOIN, StreetRaces, buildRaceRoute, progressOn } from './race/street-race.js';
 import {
   BOSS_DESPAWN_DIST,
@@ -1665,7 +1665,7 @@ export class Drive {
     this.rig.snap();
   }
 
-  /** Resets active boss state and seeds `announcedReady` so an already-ready rival does not banner on start. */
+  /** Resets active boss state. Whoever waits already is named a few seconds into the drive: the first one is ready from the start, and nobody would know. */
   resetBlacklist() {
     this.bossAgent = null;
     this.bossRival = null;
@@ -1676,7 +1676,11 @@ export class Drive {
     this.pendingReadyAt = 0;
     this.announcedReady.clear();
     const rival = nextRival(savedBlacklist());
-    if (rival && ready(rival, blacklistTotals())) this.announcedReady.add(rival.id);
+    if (rival && ready(rival, blacklistTotals())) {
+      this.announcedReady.add(rival.id);
+      this.pendingReady = rival;
+      this.pendingReadyAt = this.time + 7;
+    }
   }
 
   /** Queues a one-time ready banner when the next Blacklist rival becomes ready. @param {number} [delay] */
@@ -1786,6 +1790,7 @@ export class Drive {
     this.duelPlayerLeft = route ? route.length : 0;
     this.duelRivalLeft = route ? route.length : 0;
     agent.duel = true;
+    if (this.pendingReady === bossRival) this.pendingReady = null;
     if (route) {
       const pOn = progressOn(this.trafficNet, route, s, 0);
       if (pOn) {
@@ -1869,7 +1874,7 @@ export class Drive {
     if (!duel || !agent) return;
     const s = this.car.state;
     if (agent.mode === 'wreck') {
-      if (duel.boss != null) duel.end(true, 'wrecked');
+      if (duel.boss != null && duel.state === 'running') duel.end(true, 'wrecked');
       else duel.abort();
       this.endDuel();
       return;
@@ -1887,6 +1892,7 @@ export class Drive {
         this.duelRivalAt = rOn.at;
         this.duelRivalLeft = rOn.left;
       }
+      if (agent.race && duel.boss != null) agent.race.boost = bossBoost(duel.boss, this.duelRivalLeft - this.duelPlayerLeft);
       const playerOff = distanceToRoute(duel.route, s.x, s.z) > BOSS_OFF_ROUTE;
       const rivalOff = distanceToRoute(duel.route, agent.x, agent.z) > BOSS_OFF_ROUTE;
       world = {

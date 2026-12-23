@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.29.0 (2026-12-24)
+
+- The Blacklist (`tasks/P14-2-blacklist.md`): eight named racers, each with a car and a road of their own, to beat from 8 up to 1. The next one waits on their road once the player has the wins and the bounty; H starts a duel over 3 to 5 km. BLACKLIST in the main and the pause menu shows the ladder, an amber badge on the maps the road.
+- Tuned after scripted duels: a rival eases off for a driver who falls back and gives away less the higher they stand (`bossBoost`), the gauge is gentler over a long route (`BOSS_GAUGE`), only the player can put one out, with a hit of 26 m/s or more, and they cruise at half their pace until challenged.
+- Races finished in the first three count as wins (`raceWins`).
+
 ## 0.28.1 (2026-12-24)
 
 - Police cars that stood off the road when a chase ended were on their lane at once, up to 35 m away. They drive back to it now, and where no lane is near they fade out (`TrafficSim.backToLane`).
