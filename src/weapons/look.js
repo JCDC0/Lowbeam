@@ -21,9 +21,11 @@ export const FX = {
     rethrow: 0.04,
     life: 0.28,
     color: 0x7fe4ff,
+    racerColor: 0xb060ff,
     coreColor: 0xffffff,
     playerStallTime: 3.5,
     policeStallTime: 1.6,
+    racerStallTime: 1.4,
   },
   arc: {
     count: 3,
@@ -35,12 +37,14 @@ export const FX = {
     rethrow: 0.07,
     mineLife: 0.8,
     color: 0x7fe4ff,
+    racerColor: 0xb060ff,
   },
   shockwave: {
     segments: 24,
     startRadius: 1.5,
     endRadius: 22,
     rhinoEndRadius: 12,
+    racerEndRadius: 12,
     life: 0.42,
     bandStart: 2.2,
     bandEnd: 0.4,
@@ -52,6 +56,7 @@ export const FX = {
     wallAlphaScale: 0.65,
     playerColor: 0xffb347,
     policeColor: 0xff4a3a,
+    racerColor: 0xb060ff,
     sparks: 16,
     sparkSpeedMin: 14,
     sparkSpeedMax: 22,
@@ -65,7 +70,9 @@ export const FX = {
     endRadius: 1.5,
     band: 0.45,
     life: 0.7,
+    racerLife: 0.6,
     color: 0xff4a3a,
+    racerColor: 0xb060ff,
     blinkSlowHz: 10,
     blinkFastHz: 20,
     fastTail: 0.25,
@@ -81,6 +88,7 @@ export const FX = {
     lampOn: 0.1,
     playerColor: 0x40e0ff,
     policeColor: 0xff3020,
+    racerColor: 0xb060ff,
     flareSize: 1.4,
     warnRange: 60,
     triggerRadius: 2.6,
@@ -99,8 +107,8 @@ export const FX = {
 /** Visual timings and dimensions for the weapons HUD. */
 export const HUD = {
   lockBlinkHz: 8,
-  fireFlashTime: 0.08,
-  fireJumpPx: 4,
+  fireFlashTime: 0.12,
+  fireJumpPx: 3,
   barPulseTime: 0.2,
   reasonTime: 0.9,
   reticleStartPx: 90,
@@ -115,6 +123,14 @@ export const HUD = {
   readyColor: '#5fe0ff',
   chargeColor: '#ffb347',
   threatColor: '#ff4a3a',
+  racerColor: '#b060ff',
+  policeTagColor: '#3b8cff',
+  tagSizePx: 26,
+  tagRange: 70,
+  tagFadeStart: 50,
+  tagMaxCount: 5,
+  tagBlinkTail: 0.4,
+  tagBlinkHz: 10,
 };
 
 /** Fixed repeating 18 Hz opacity sequence for the stalled HUD flicker. */
@@ -173,13 +189,13 @@ export function blinkOn(time, hz, duty = 0.5) {
 /**
  * Shockwave ring geometry and opacity at `age` seconds.
  * @param {number} age
- * @param {'player' | 'police'} [by]
+ * @param {'player' | 'police' | 'racer'} [by]
  */
 export function shockwaveState(age, by = 'player') {
   const cfg = FX.shockwave;
   const t = clamp(age / cfg.life, 0, 1);
   const e = easeOutCubic(t);
-  const end = by === 'police' ? cfg.rhinoEndRadius : cfg.endRadius;
+  const end = by === 'police' ? cfg.rhinoEndRadius : by === 'racer' ? cfg.racerEndRadius : cfg.endRadius;
   const radius = lerp(cfg.startRadius, end, e);
   return {
     t,
@@ -192,14 +208,16 @@ export function shockwaveState(age, by = 'player') {
 }
 
 /**
- * Rhino charge ring blink pattern: 10 Hz initially, switching cleanly to 20 Hz for the last 0.25 s.
+ * Charge ring blink pattern: 10 Hz initially, switching cleanly to 20 Hz for the last 0.25 s.
  * @param {number} age
+ * @param {'police' | 'racer'} [by]
  * @returns {boolean}
  */
-export function chargeBlink(age) {
+export function chargeBlink(age, by = 'police') {
   if (age < 0) return false;
   const cfg = FX.charge;
-  const switchAt = cfg.life - cfg.fastTail;
+  const life = by === 'racer' ? cfg.racerLife : cfg.life;
+  const switchAt = life - cfg.fastTail;
   if (age + EPS < switchAt) {
     return Math.floor((age + EPS) * cfg.blinkSlowHz * 2) % 2 === 0;
   }
@@ -207,20 +225,22 @@ export function chargeBlink(age) {
 }
 
 /**
- * Rhino charge ring state at `age` seconds.
+ * Charge ring state at `age` seconds for a police Rhino (0.7 s) or racer (0.6 s).
  * @param {number} age
+ * @param {'police' | 'racer'} [by]
  */
-export function chargeState(age) {
+export function chargeState(age, by = 'police') {
   const cfg = FX.charge;
-  const t = clamp(age / cfg.life, 0, 1);
-  const left = Math.max(0, cfg.life - age);
+  const life = by === 'racer' ? cfg.racerLife : cfg.life;
+  const t = clamp(age / life, 0, 1);
+  const left = Math.max(0, life - age);
   const hz = left <= cfg.fastTail + EPS ? cfg.blinkFastHz : cfg.blinkSlowHz;
   return {
     t,
     radius: lerp(cfg.startRadius, cfg.endRadius, t),
     hz,
-    on: age >= 0 && age + EPS < cfg.life ? chargeBlink(age) : false,
-    done: age + EPS >= cfg.life,
+    on: age >= 0 && age + EPS < life ? chargeBlink(age, by) : false,
+    done: age + EPS >= life,
   };
 }
 
@@ -334,6 +354,27 @@ export function chargeBarStates(bars) {
     full: b + 1e-6 >= i + 1,
   });
   return [make(0), make(1), make(2)];
+}
+
+/**
+ * Threat label naming the incoming attack type and attacker.
+ * @param {{ kind: 'emp' | 'shockwave', by?: 'police' | 'racer' }} threat
+ * @returns {'POLICE EMP' | 'RACER EMP' | 'SHOCKWAVE'}
+ */
+export function threatLabel(threat) {
+  if (threat.kind === 'shockwave') return 'SHOCKWAVE';
+  return threat.by === 'racer' ? 'RACER EMP' : 'POLICE EMP';
+}
+
+/**
+ * Opacity of an overhead armed-car tag from distance: 1 inside 50 m, linear fade to 0 at 70 m.
+ * @param {number} dist meters
+ * @returns {number}
+ */
+export function armedTagAlpha(dist) {
+  if (dist <= HUD.tagFadeStart) return 1;
+  if (dist >= HUD.tagRange) return 0;
+  return (HUD.tagRange - dist) / (HUD.tagRange - HUD.tagFadeStart);
 }
 
 /**

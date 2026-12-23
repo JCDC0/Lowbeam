@@ -4,6 +4,7 @@ import {
   FX,
   HUD,
   STALL_PATTERN,
+  armedTagAlpha,
   blinkOn,
   chargeBarStates,
   chargeBlink,
@@ -22,6 +23,7 @@ import {
   stallOpacity,
   threatBlinkHz,
   threatInsetPx,
+  threatLabel,
   tileCooldownFrac,
 } from '../src/weapons/look.js';
 
@@ -155,4 +157,26 @@ test('pickEarnReason chooses best allowed reason and ignores drift', () => {
   assert.equal(pickEarnReason([{ kind: 'oncoming', amount: 0.05 }, { kind: 'draft', amount: 0.04 }]), 'DRAFT');
   assert.equal(pickEarnReason([{ kind: 'draft', amount: 0.04 }, { kind: 'hit', amount: 0.04 }]), 'HIT');
   assert.equal(pickEarnReason([{ kind: 'hit', amount: 0.15 }, { kind: 'takedown', amount: 0.3 }, { kind: 'drift', amount: 1 }]), 'TAKEDOWN');
+});
+
+test('racer visual curves, threat labels, fire timings and armed tag alpha match the brief', () => {
+  near(HUD.fireFlashTime, 0.12, 1e-6);
+  assert.equal(HUD.fireJumpPx, 3);
+  assert.equal(FX.emp.racerColor, 0xb060ff);
+  assert.equal(FX.shockwave.racerColor, 0xb060ff);
+  assert.equal(FX.mine.racerColor, 0xb060ff);
+  near(shockwaveState(FX.shockwave.life, 'racer').radius, 12, 1e-6);
+  assert.equal(chargeState(0.6, 'racer').done, true);
+  assert.equal(chargeState(0.4, 'racer').hz, 20);
+
+  assert.equal(threatLabel({ kind: 'emp', by: 'police' }), 'POLICE EMP');
+  assert.equal(threatLabel({ kind: 'emp', by: 'racer' }), 'RACER EMP');
+  assert.equal(threatLabel({ kind: 'shockwave', by: 'police' }), 'SHOCKWAVE');
+  assert.equal(threatLabel({ kind: 'shockwave', by: 'racer' }), 'SHOCKWAVE');
+
+  near(armedTagAlpha(30), 1, 1e-6);
+  near(armedTagAlpha(50), 1, 1e-6);
+  near(armedTagAlpha(60), 0.5, 1e-6);
+  near(armedTagAlpha(70), 0, 1e-6);
+  near(armedTagAlpha(80), 0, 1e-6);
 });

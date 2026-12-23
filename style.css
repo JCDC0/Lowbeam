@@ -1126,7 +1126,7 @@ html, body {
 #pursuit-hud .ph-bottom {
   position: absolute;
   left: 50%;
-  bottom: 3vh;
+  bottom: 116px;
   transform: translateX(-50%);
   width: min(470px, 62vw);
 }
@@ -1615,30 +1615,53 @@ html, body {
 }
 #weapons-hud .wh-cluster {
   position: absolute;
-  right: 312px;
-  bottom: 26px;
-  width: 74px;
-}
-#weapons-hud .wh-tiles {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-#weapons-hud .wh-tile {
-  position: relative;
-  width: 74px;
-  height: 62px;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding-top: 6px;
-  background: rgba(8, 12, 20, 0.62);
-  border-top: 2px solid #5fe0ff;
-  color: #5fe0ff;
-  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+}
+#weapons-hud .wh-tiles {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+}
+#weapons-hud .wh-tile {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding-top: 12px;
+  color: var(--amber);
+  clip-path: polygon(13.16% 0, 100% 0, 86.84% 100%, 0 100%);
   overflow: hidden;
+}
+#weapons-hud .wh-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+#weapons-hud .wh-frame-bg {
+  fill: rgba(8, 10, 14, 0.72);
+  stroke: rgba(255, 214, 140, 0.35);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+#weapons-hud .wh-tile[data-state='ready'] .wh-frame-bg {
+  stroke: var(--amber);
+}
+#weapons-hud .wh-tile[data-state='locking'] .wh-frame-bg {
+  stroke: #5fe0ff;
+}
+#weapons-hud .wh-tile[data-state='locking'] {
+  color: #5fe0ff;
 }
 #weapons-hud:not(.no-fx) .wh-tile::after {
   content: '';
@@ -1648,21 +1671,17 @@ html, body {
   background-image:
     repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px),
     repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.055) 0 1px, transparent 1px 7px);
+  z-index: 1;
 }
 #weapons-hud .wh-tile[data-state='low'] {
   opacity: 0.35;
-  border-top-color: #7d8590;
-  color: #b7c0cc;
+  filter: grayscale(1);
 }
 #weapons-hud .wh-tile[data-state='resting'] {
-  border-top-color: #7d8590;
   color: #9ba5b3;
 }
-#weapons-hud .wh-tile[data-state='locking'].blink-off {
-  border-top-color: transparent;
-}
 #weapons-hud .wh-tile.fired {
-  transform: translateY(-4px);
+  transform: translateY(3px);
 }
 #weapons-hud .wh-flash {
   position: absolute;
@@ -1670,87 +1689,141 @@ html, body {
   background: #ffffff;
   opacity: 0;
   pointer-events: none;
-  z-index: 4;
+  z-index: 5;
 }
 #weapons-hud .wh-tile.fired .wh-flash {
   opacity: 1;
 }
-#weapons-hud .wh-veil {
+#weapons-hud .wh-wipe {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 0;
-  background: rgba(4, 6, 12, 0.72);
+  inset: 0;
   pointer-events: none;
   z-index: 3;
 }
+#weapons-hud .wh-rest {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-race);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+  z-index: 4;
+}
 #weapons-hud .wh-key {
   position: absolute;
-  left: 11px;
-  top: 4px;
-  min-width: 14px;
-  padding: 0 3px;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  line-height: 12px;
+  left: 0;
+  top: 0;
+  min-width: 22px;
+  max-width: 56px;
+  height: 19px;
+  padding: 0 5px 0 11px;
+  font-family: var(--font-race);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 19px;
   text-align: center;
-  color: var(--ink);
-  background: rgba(8, 12, 20, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  z-index: 2;
+  color: #080a0e;
+  background: #ffb43c;
+  text-shadow: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 3px) 100%, 0 100%);
+  z-index: 4;
 }
 #weapons-hud .wh-icon {
   position: relative;
   z-index: 2;
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
-#weapons-hud .wh-icon svg {
-  width: 30px;
-  height: 30px;
+#weapons-hud .wh-glyph {
+  width: 40px;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#weapons-hud .wh-glyph svg {
+  width: 40px;
+  height: 40px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;
   stroke-linecap: square;
   stroke-linejoin: miter;
 }
+#weapons-hud .wh-lock-ring {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  transform: translate(-50%, -50%) rotate(-90deg);
+  pointer-events: none;
+}
+#weapons-hud .wh-tile[data-state='locking'] .wh-lock-ring {
+  display: block;
+}
+#weapons-hud .wh-lock-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+#weapons-hud .wh-lock-ring .bg {
+  stroke: rgba(95, 224, 255, 0.25);
+}
+#weapons-hud .wh-lock-ring .fg {
+  stroke: #5fe0ff;
+}
 #weapons-hud .wh-name {
   position: relative;
   z-index: 2;
-  font-family: var(--font-mono);
-  font-size: 9px;
-  line-height: 1;
-  letter-spacing: 0.06em;
+  margin-top: 1px;
+  font-family: var(--font-display);
+  font-size: 10px;
+  line-height: 11px;
+  letter-spacing: 0;
   color: var(--ink);
+  white-space: nowrap;
 }
-#weapons-hud .wh-lock-bar {
+#weapons-hud .wh-tile[data-weapon='shockwave'] .wh-name {
+  transform: scaleX(0.76);
+}
+#weapons-hud .wh-cost {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 3px;
-  background: transparent;
+  right: 11px;
+  bottom: 4px;
+  display: flex;
+  gap: 3px;
   z-index: 2;
 }
-#weapons-hud .wh-lock-bar i {
+#weapons-hud .wh-cost i {
   display: block;
-  height: 100%;
-  width: 0;
-  background: #5fe0ff;
+  width: 5px;
+  height: 5px;
+  border: 1px solid rgba(255, 214, 140, 0.35);
+  background: transparent;
+}
+#weapons-hud .wh-cost i.on {
+  background: var(--amber);
+  border-color: var(--amber);
 }
 #weapons-hud .wh-reason {
-  margin-inline: -20px;
   white-space: nowrap;
-  height: 13px;
-  margin-top: 3px;
+  height: 12px;
+  line-height: 12px;
   text-align: center;
   font-family: var(--font-mono);
   font-size: 9px;
-  line-height: 13px;
   letter-spacing: 0.18em;
   color: #ffb347;
   visibility: hidden;
@@ -1761,11 +1834,12 @@ html, body {
 #weapons-hud .wh-bars {
   display: flex;
   gap: 4px;
-  margin-top: 2px;
+  width: 100%;
+  margin-bottom: 4px;
 }
 #weapons-hud .wh-bar {
   position: relative;
-  width: 22px;
+  flex: 1;
   height: 6px;
   background: rgba(8, 12, 20, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -1787,6 +1861,78 @@ html, body {
 @keyframes wh-bar-pulse {
   0% { transform: scaleY(1.8); filter: brightness(1.9); }
   100% { transform: scaleY(1); filter: brightness(1); }
+}
+#weapons-hud .wh-tags {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#weapons-hud .wh-tag {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 26px;
+  height: 26px;
+  transform: translate(-50%, -100%);
+  border-radius: 50%;
+  background: rgba(8, 10, 14, 0.84);
+  color: #3b8cff;
+}
+#weapons-hud .wh-tag[data-side='racer'] {
+  color: #b060ff;
+}
+#weapons-hud .wh-tag-ring {
+  position: absolute;
+  inset: -1px;
+  width: 28px;
+  height: 28px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+#weapons-hud .wh-tag-ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+#weapons-hud .wh-tag-ring .bg {
+  stroke: rgba(59, 140, 255, 0.5);
+}
+#weapons-hud .wh-tag[data-side='racer'] .wh-tag-ring .bg {
+  stroke: rgba(176, 96, 255, 0.5);
+}
+#weapons-hud .wh-tag-ring .fg {
+  stroke: #3b8cff;
+  stroke-width: 2.5;
+  opacity: 0;
+}
+#weapons-hud .wh-tag[data-side='racer'] .wh-tag-ring .fg {
+  stroke: #b060ff;
+}
+#weapons-hud .wh-tag.charging .wh-tag-ring .fg {
+  opacity: 1;
+}
+#weapons-hud .wh-tag.charging.blink-off .wh-tag-ring .fg {
+  opacity: 0.15;
+}
+#weapons-hud .wh-tag-icon {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#weapons-hud .wh-tag-icon svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 #weapons-hud .wh-reticle {
   display: none;
@@ -1839,6 +1985,9 @@ html, body {
   border-color: #ff4a3a;
   border-style: solid;
 }
+#weapons-hud .wh-threat.racer .wh-tb {
+  border-color: #b060ff;
+}
 #weapons-hud .wh-tb-l {
   left: 16px;
   border-width: 3px 0 3px 3px;
@@ -1858,6 +2007,9 @@ html, body {
   color: #ff4a3a;
   white-space: nowrap;
 }
+#weapons-hud .wh-threat.racer .wh-threat-label {
+  color: #b060ff;
+}
 #weapons-hud .wh-down {
   display: none;
   position: absolute;
@@ -1870,4 +2022,47 @@ html, body {
   color: #ff4a3a;
   text-shadow: 0 2px 0 #000;
   white-space: nowrap;
+}
+@media (max-width: 999px) {
+  #pursuit-hud .ph-bottom {
+    bottom: 100px;
+  }
+  #weapons-hud .wh-tile {
+    width: 60px;
+    height: 60px;
+    padding-top: 9px;
+  }
+  #weapons-hud .wh-icon,
+  #weapons-hud .wh-glyph,
+  #weapons-hud .wh-glyph svg {
+    width: 32px;
+    height: 32px;
+  }
+  #weapons-hud .wh-lock-ring {
+    width: 38px;
+    height: 38px;
+  }
+  #weapons-hud .wh-key {
+    min-width: 19px;
+    height: 16px;
+    line-height: 16px;
+    font-size: 16px;
+    padding: 0 4px 0 9px;
+  }
+  #weapons-hud .wh-name {
+    font-size: 8px;
+    line-height: 9px;
+  }
+  #weapons-hud .wh-cost {
+    right: 9px;
+    bottom: 3px;
+    gap: 2px;
+  }
+  #weapons-hud .wh-cost i {
+    width: 4px;
+    height: 4px;
+  }
+  #weapons-hud .wh-rest {
+    font-size: 20px;
+  }
 }

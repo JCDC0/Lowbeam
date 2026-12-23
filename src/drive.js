@@ -26,9 +26,11 @@ import { repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { BountyBank } from './race/bank.js';
-import { Arsenal, POLICE_WEAPONS, WEAPONS } from './weapons/arsenal.js';
+import { Arsenal, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
-import { applyEarn, applyEffects, buildScene, earnScene, savedSlots } from './weapons/bridge.js';
+import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
+import { armedTagAlpha } from './weapons/look.js';
+import { collideCars } from './vehicles/contact.js';
 import { fxOn, speedFx } from './ui/screen-fx.js';
 import { Cluster } from './ui/cluster.js';
 import { audio } from './audio/audio.js';
@@ -170,7 +172,7 @@ export class Drive {
     this.traffic = new TrafficSim(this.trafficNet);
     this.trafficView = new TrafficRenderer(world.root, world.models);
     this.damageFx = new DamageFx(world.root);
-    this.arsenal = new Arsenal({ slots: savedSlots(store.get('weapons', null)) });
+    this.arsenal = new Arsenal();
     this.nitrousEarn = new NitrousEarn();
     this.weaponFx = new WeaponEffects(world.root);
     /** @type {Map<number | string, number>} */
@@ -179,10 +181,10 @@ export class Drive {
     this.weaponView = null;
     /** @type {import('./vehicles/nitrous-earn.js').EarnReason[]} */
     this.weaponReasons = [];
-    /** @type {[boolean, boolean]} */
-    this.queuedFire = [false, false];
-    /** @type {[boolean, boolean]} */
-    this.lastFired = [false, false];
+    /** @type {[boolean, boolean, boolean]} */
+    this.queuedFire = [false, false, false];
+    /** @type {[boolean, boolean, boolean]} */
+    this.lastFired = [false, false, false];
     /** @type {import('./weapons/arsenal.js').ThreatView | null} */
     this.prevThreat = null;
     this.lockTickTimer = 0;
@@ -191,8 +193,10 @@ export class Drive {
     /** @type {{ x: number, y: number, z: number } | null} */
     this.lastLockPos = null;
     this.lastLockTimer = 0;
-    /** @type {{ x: number, y: number, z: number, armed: boolean, by: 'player' | 'police' }[]} */
+    /** @type {{ x: number, y: number, z: number, armed: boolean, by: 'player' | 'police' | 'racer' }[]} */
     this.mineViews = [];
+    /** @type {import('./ui/weapons-hud.js').ArmedTagView[]} */
+    this._tags = [];
     this._proj = new THREE.Vector3();
     this._viewPos = new THREE.Vector3();
     /** @type {{ x: number | null, y: number | null, progress?: number, kind?: string, locked?: boolean } | null} */
@@ -597,14 +601,9 @@ export class Drive {
     }
   }
 
-  /** Equips the two player weapon slots. @param {import('./weapons/bridge.js').WeaponPair} slots */
-  setWeapons(slots) {
-    this.arsenal.setSlots(slots[0], slots[1]);
-  }
-
-  /** Queues a one-shot weapon press for slot 0 or 1 on the next drive step. @param {number} slot */
+  /** Queues a one-shot weapon press for slot 0, 1 or 2 on the next drive step. @param {number} slot */
   fireWeapon(slot) {
-    if (slot !== 0 && slot !== 1) return false;
+    if (slot !== 0 && slot !== 1 && slot !== 2) return false;
     this.queuedFire[slot] = true;
     return true;
   }
@@ -617,8 +616,8 @@ export class Drive {
     this.weaponFx.clear();
     this.weaponView = null;
     this.weaponReasons = [];
-    this.queuedFire = [false, false];
-    this.lastFired = [false, false];
+    this.queuedFire = [false, false, false];
+    this.lastFired = [false, false, false];
     this.prevThreat = null;
     this.lockTickTimer = 0;
     this.threatTickTimer = 0;
@@ -626,9 +625,13 @@ export class Drive {
     this.lastLockPos = null;
     this.lastLockTimer = 0;
     this.mineViews.length = 0;
+    this._tags = [];
     this._reticle = null;
     this.lastEvents = null;
     if (this.car?.state) /** @type {any} */ (this.car.state).stallTime = 0;
+    for (const a of this.traffic.agents) {
+      if (/** @type {any} */ (a).hostile) /** @type {any} */ (a).hostile = 0;
+    }
   }
 
   /** Finds a car agent or active helicopter midpoint for lock reticles. @param {number | string} id */
@@ -661,14 +664,16 @@ export class Drive {
 
   /** Advances Arsenal, applies effects to agents/helis/player, triggers effects and weapon audio. @param {number} dt @param {any} s */
   stepWeapons(dt, s) {
-    const fire = /** @type {[boolean, boolean]} */ ([
+    const fire = /** @type {[boolean, boolean, boolean]} */ ([
       this.input.pressed('weapon1') || this.queuedFire[0],
       this.input.pressed('weapon2') || this.queuedFire[1],
+      this.input.pressed('weapon3') || this.queuedFire[2],
     ]);
     this.queuedFire[0] = false;
     this.queuedFire[1] = false;
+    this.queuedFire[2] = false;
     const prevThreat = this.prevThreat;
-    const prevLock = this.weaponView ? (this.weaponView.slots[0].lock || this.weaponView.slots[1].lock) : null;
+    const prevLock = this.weaponView ? (this.weaponView.slots.find((sl) => sl.lock)?.lock || null) : null;
     if (prevLock) this.lastLockPos = this.findLockTarget(prevLock.id);
 
     const activeHelis = this.helis.map((h, i) => (i < this.helisUp ? h : null));
@@ -681,24 +686,26 @@ export class Drive {
       chase: this.police.active ? (this.police.pursuit?.pstate ?? 'pursuit') : null,
       chaseTime: this.police.active ? (this.police.pursuit?.time ?? 0) : 0,
       rally: !!this.rally,
+      duel: this.duelAgent ? this.duelAgent.id : null,
+      duelTime: this.duel ? this.duel.time : 0,
       clear: (a, b) => clearLine(a, b, this.solid),
     });
     const { effects, view } = this.arsenal.step(dt, scene);
     const { fx } = applyEffects(effects, this.traffic, s, activeHelis);
     this.weaponView = view;
     this.prevThreat = view.threat;
-    this.lastFired = [false, false];
+    this.lastFired = [false, false, false];
     if (this.lastLockTimer > 0) this.lastLockTimer = Math.max(0, this.lastLockTimer - dt);
 
     const byId = new Map();
     for (const a of this.traffic.agents) byId.set(a.id, a);
     /** @param {number} x @param {number} z */
     const findRhino = (x, z) => {
-      if (prevThreat?.kind === 'shockwave') {
+      if (prevThreat?.kind === 'shockwave' && prevThreat.by === 'police') {
         const r = byId.get(prevThreat.from);
         if (r) return r;
       }
-      if (view.threat?.kind === 'shockwave') {
+      if (view.threat?.kind === 'shockwave' && view.threat.by === 'police') {
         const r = byId.get(view.threat.from);
         if (r) return r;
       }
@@ -718,9 +725,9 @@ export class Drive {
     let blindTarget = null;
     let mineTarget = null;
     for (const e of effects) {
-      if (e.type === 'stall') empTarget = byId.get(e.id) || null;
+      if (e.type === 'stall' && (e.by === undefined || e.by === 'player')) empTarget = byId.get(e.id) || null;
       else if (e.type === 'heliBlind' && typeof e.id === 'number') blindTarget = activeHelis[e.id] || null;
-      else if (e.type === 'slow') mineTarget = byId.get(e.id) || null;
+      else if (e.type === 'slow' && (e.by === undefined || e.by === 'player')) mineTarget = byId.get(e.id) || null;
     }
 
     const groundAt = (x, z) => this.world.ground.at(x, z, s.y + 1).h;
@@ -728,10 +735,9 @@ export class Drive {
     for (const e of fx) {
       if (e.kind === 'emp') {
         if (e.by === 'player') {
-          const slotIdx = this.arsenal.slots.indexOf('emp');
-          if (slotIdx >= 0) this.lastFired[slotIdx] = true;
+          this.lastFired[0] = true;
           this.lastLockTimer = 0.2;
-          const target = empTarget || blindTarget;
+          const target = (e.to != null ? byId.get(e.to) : null) || empTarget || blindTarget;
           const ty = target ? (target.y ?? groundAt(e.x, e.z)) : groundAt(e.x, e.z);
           const to = { x: target ? target.x : e.x, y: ty + (blindTarget && !empTarget ? 1.4 : 0.85), z: target ? target.z : e.z };
           if (target) this.lastLockPos = { x: to.x, y: to.y, z: to.z };
@@ -744,52 +750,68 @@ export class Drive {
             follow: target || null,
             stallTime: WEAPONS.emp.stallTime,
           });
+          audio.weapon('emp');
         } else {
-          const attacker = prevThreat?.kind === 'emp' ? byId.get(prevThreat.from) : null;
+          const attacker = e.from != null
+            ? byId.get(e.from)
+            : (prevThreat?.kind === 'emp' && prevThreat.by === e.by ? byId.get(prevThreat.from) : null);
+          const target = e.to != null ? byId.get(e.to) : s;
           const ox = attacker ? attacker.x + Math.sin(attacker.yaw) * ((attacker.kind.length ?? 4.5) * 0.5) : e.x;
           const oy = attacker ? attacker.y + 0.65 : s.y + 2;
           const oz = attacker ? attacker.z + Math.cos(attacker.yaw) * ((attacker.kind.length ?? 4.5) * 0.5) : e.z;
+          const tx = target ? target.x : e.x;
+          const ty = target ? (target.y ?? groundAt(e.x, e.z)) + 0.85 : groundAt(e.x, e.z) + 0.85;
+          const tz = target ? target.z : e.z;
+          const stallTime = e.by === 'racer'
+            ? (e.to != null ? RACER_WEAPONS.emp.unitStallTime : RACER_WEAPONS.emp.stallTime)
+            : (e.to != null ? RACER_WEAPONS.unmarkedVsRacer.stallTime : POLICE_WEAPONS.emp.stallTime);
           this.weaponFx.fx('emp', ox, oy, oz, {
-            by: 'police',
-            to: { x: s.x, y: s.y + 0.85, z: s.z },
-            target: s,
-            follow: s,
-            stallTime: POLICE_WEAPONS.emp.stallTime,
+            by: e.by,
+            to: { x: tx, y: ty, z: tz },
+            target: target || { x: tx, y: ty, z: tz },
+            follow: target || null,
+            stallTime,
           });
+          if (target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('emp');
         }
-        audio.weapon('emp');
       } else if (e.kind === 'shockwave') {
         if (e.by === 'player') {
-          const slotIdx = this.arsenal.slots.indexOf('shockwave');
-          if (slotIdx >= 0) this.lastFired[slotIdx] = true;
+          this.lastFired[1] = true;
           const bump = this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s });
           if (bump > 0) this.rig.bump(bump);
+          audio.weapon('shockwave');
+        } else if (e.by === 'racer') {
+          const racer = e.from != null ? byId.get(e.from) : null;
+          const ry = racer ? racer.y : groundAt(e.x, e.z);
+          const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'racer', follow: racer || null });
+          const d = Math.hypot(e.x - s.x, e.z - s.z);
+          if (bump > 0 && d < 20) this.rig.bump(bump);
+          if (d < 120) audio.weapon('shockwave');
         } else {
-          const rhino = findRhino(e.x, e.z);
+          const rhino = (e.from != null ? byId.get(e.from) : null) || findRhino(e.x, e.z);
           const ry = rhino ? rhino.y : groundAt(e.x, e.z);
           const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'police', follow: rhino || null });
-          if (bump > 0) this.rig.bump(bump);
+          if (bump > 0 && Math.hypot(e.x - s.x, e.z - s.z) < 30) this.rig.bump(bump);
+          audio.weapon('shockwave');
         }
-        audio.weapon('shockwave');
       } else if (e.kind === 'shockwaveCharge') {
-        const rhino = findRhino(e.x, e.z);
-        const ry = rhino ? rhino.y : groundAt(e.x, e.z);
-        this.weaponFx.fx('shockwaveCharge', e.x, ry, e.z, { by: 'police', follow: rhino || null });
+        const actor = (e.from != null ? byId.get(e.from) : null) || (e.by === 'police' ? findRhino(e.x, e.z) : null);
+        const ay = actor ? actor.y : groundAt(e.x, e.z);
+        this.weaponFx.fx('shockwaveCharge', e.x, ay, e.z, { by: e.by, follow: actor || null });
       } else if (e.kind === 'mineDrop') {
         if (e.by === 'player') {
-          const slotIdx = this.arsenal.slots.indexOf('mine');
-          if (slotIdx >= 0) this.lastFired[slotIdx] = true;
+          this.lastFired[2] = true;
+          audio.weapon('mineDrop');
         }
-        audio.weapon('mineDrop');
       } else if (e.kind === 'mine') {
         const my = groundAt(e.x, e.z);
-        const target = e.by === 'player' ? mineTarget : s;
+        const target = e.to != null ? byId.get(e.to) : (e.by === 'player' ? mineTarget : s);
         this.weaponFx.fx('mine', e.x, my, e.z, { by: e.by, target: target || undefined, follow: target || undefined });
-        audio.weapon('mine');
+        if (e.by === 'player' || target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('mine');
       }
     }
 
-    const activeLock = view.slots[0].lock || view.slots[1].lock;
+    const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
     if (activeLock) {
       this.lockTickTimer -= dt;
       if (this.lockTickTimer <= 0) {
@@ -831,22 +853,59 @@ export class Drive {
     }
   }
 
-  /** Updates pooled weapon visuals and projects the active lock reticle. @param {number} dt */
+  /** Updates pooled weapon visuals, projects the active lock reticle and collects armed-car tags. @param {number} dt */
   updateWeaponEffects(dt) {
     this.weaponFx.update(dt, this.stage.camera, this.mineViews);
     this._reticle = null;
+    this._tags = [];
     const view = this.weaponView;
     if (!view) return;
-    const activeLock = view.slots[0].lock || view.slots[1].lock;
+    const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
     const lockTarget = activeLock
       ? this.findLockTarget(activeLock.id)
       : (this.lastLockTimer > 0 ? this.lastLockPos : null);
-    if (!lockTarget) return;
-    const p = this.projectPoint(lockTarget.x, lockTarget.y, lockTarget.z);
-    if (!p) return;
-    this._reticle = activeLock
-      ? { x: p.x, y: p.y, progress: activeLock.progress, kind: 'emp' }
-      : { x: p.x, y: p.y, progress: 1, locked: true };
+    if (lockTarget) {
+      const p = this.projectPoint(lockTarget.x, lockTarget.y, lockTarget.z);
+      if (p) {
+        this._reticle = activeLock
+          ? { x: p.x, y: p.y, progress: activeLock.progress, kind: 'emp' }
+          : { x: p.x, y: p.y, progress: 1, locked: true };
+      }
+    }
+
+    const s = this.car?.state;
+    if (!s) return;
+    const heat = this.police.active ? this.police.level : 0;
+    const duelId = this.duelAgent ? this.duelAgent.id : null;
+    const camPos = this.stage.camera.position;
+    const camEye = { x: camPos.x, y: camPos.y - 0.9, z: camPos.z };
+    /** @type {Map<number | string, import('./weapons/arsenal.js').ChargeView>} */
+    const chargeById = new Map();
+    for (const c of view.charges || []) chargeById.set(c.id, c);
+
+    /** @type {(import('./ui/weapons-hud.js').ArmedTagView & { dist: number })[]} */
+    const found = [];
+    for (const a of this.traffic.agents) {
+      const dist = Math.hypot(a.x - s.x, a.z - s.z);
+      if (dist > 70) continue;
+      const info = armedTagInfo(a, heat, duelId, chargeById.get(a.id));
+      if (!info) continue;
+      const p = this.projectPoint(a.x, a.y + (a.kind.height ?? 1.4) + 0.9, a.z);
+      if (!p) continue;
+      if (!clearLine(a, camEye, this.solid)) continue;
+      found.push({
+        dist,
+        x: p.x,
+        y: p.y,
+        weapon: info.weapon,
+        side: info.side,
+        progress: info.progress,
+        timeLeft: info.timeLeft,
+        alpha: armedTagAlpha(dist),
+      });
+    }
+    found.sort((a, b) => a.dist - b.dist);
+    this._tags = found.slice(0, 5);
   }
 
   /** Builds the view object consumed by `WeaponsHud.update`. @param {string} screen */
@@ -861,13 +920,14 @@ export class Drive {
     this.weaponReasons = [];
     return {
       ...view,
-      keys: /** @type {[string, string]} */ ([keyOf('weapon1'), keyOf('weapon2')]),
+      keys: /** @type {[string, string, string]} */ ([keyOf('weapon1'), keyOf('weapon2'), keyOf('weapon3')]),
       cockpit: this.rig.view === 'cockpit',
       screen,
       fx: fxOn('net'),
       reasons,
       fired: this.lastFired,
       reticle: this._reticle,
+      tags: this._tags,
     };
   }
 
@@ -912,7 +972,6 @@ export class Drive {
     this.carrier.car.attached = false;
     this.carrierView.update(this.carrier, 0);
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
-    this.setWeapons(savedSlots(store.get('weapons', null)));
     this.resetWeapons();
     this.traffic.populate(this.car.state);
     this.acc = 0;
@@ -1374,7 +1433,27 @@ export class Drive {
     }
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
+    for (const a of this.traffic.agents) {
+      const ha = /** @type {any} */ (a);
+      if (ha.hostile > 0) ha.hostile = Math.max(0, ha.hostile - dt);
+    }
+    /** @type {any[]} */
+    const rammedRacers = [];
+    const meSnap = {
+      x: s.x, z: s.z, yaw: s.yaw, vx: s.vx, vz: s.vz, yawRate: s.yawRate,
+      mass: spec.mass, inertia: spec.yawInertia, width: spec.width, length: spec.length,
+      offset: spec.cgToFront - spec.wheelbase / 2,
+    };
+    for (const a of this.traffic.agents) {
+      if (!this.traffic.isRival(a) || a.mode === 'wreck' || a.mode === 'parked' || (a.fade ?? 1) <= 0) continue;
+      if (Math.abs(a.x - s.x) > 14 || Math.abs(a.z - s.z) > 14 || Math.abs(a.y - s.y) > 2.5) continue;
+      const hit = collideCars({ ...meSnap }, this.traffic.bodyOfAgent(a));
+      if (hit >= RACER_WEAPONS.ramSpeed) rammedRacers.push(a);
+    }
     const crash = this.traffic.collideWithPlayer(s, spec);
+    for (const r of rammedRacers) {
+      r.hostile = Math.max(r.hostile ?? 0, RACER_WEAPONS.hostileTime);
+    }
     if (crash > 2.5) {
       this.rig.bump(crash);
       audio.impact(crash);

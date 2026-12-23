@@ -40,6 +40,7 @@ test('CONTROL_ACTIONS contains all configurable driving and menu actions', () =>
     'nitrous',
     'weapon1',
     'weapon2',
+    'weapon3',
     'camera',
     'reset',
     'interact',
@@ -110,20 +111,69 @@ test('reset to defaults restores the original KEYS mapping', () => {
   assert.equal(restored.throttle[0], 'KeyW');
 });
 
-test('weapon1 and weapon2 default to Z/X, share pad 12/13 with menu up/down, and are rebindable', () => {
-  assert.deepEqual(KEYS.weapon1, ['KeyZ', '']);
-  assert.deepEqual(KEYS.weapon2, ['KeyX', '']);
+test('weapon1, weapon2 and weapon3 default to 1/Z, 2/X, 3/V, map to D-pad up/down/right and do not steer', () => {
+  assert.deepEqual(KEYS.weapon1, ['Digit1', 'KeyZ']);
+  assert.deepEqual(KEYS.weapon2, ['Digit2', 'KeyX']);
+  assert.deepEqual(KEYS.weapon3, ['Digit3', 'KeyV']);
   assert.equal(ACTION_LABELS.weapon1, 'WEAPON 1');
   assert.equal(ACTION_LABELS.weapon2, 'WEAPON 2');
+  assert.equal(ACTION_LABELS.weapon3, 'WEAPON 3');
+  assert.equal(PAD_LABELS.left, 'LEFT STICK');
+  assert.equal(PAD_LABELS.right, 'LEFT STICK');
+  assert.equal(PAD_LABELS.weapon1, 'D-PAD UP');
+  assert.equal(PAD_LABELS.weapon2, 'D-PAD DOWN');
+  assert.equal(PAD_LABELS.weapon3, 'D-PAD RIGHT');
   assert.deepEqual(PAD.weapon1, [12]);
   assert.deepEqual(PAD.weapon2, [13]);
+  assert.deepEqual(PAD.weapon3, [15]);
   assert.deepEqual(PAD.up, [12]);
   assert.deepEqual(PAD.down, [13]);
-  assert.equal(keyLabel(KEYS.weapon1[0]), 'Z');
-  assert.equal(keyLabel(KEYS.weapon2[0]), 'X');
+  assert.deepEqual(PAD.left, [14]);
+  assert.deepEqual(PAD.right, [15]);
+  assert.equal(keyLabel(KEYS.weapon1[0]), '1');
+  assert.equal(keyLabel(KEYS.weapon2[0]), '2');
+  assert.equal(keyLabel(KEYS.weapon3[0]), '3');
 
   const rebound = rebind(KEYS, 'weapon1', 0, 'KeyU');
   assert.equal(rebound.weapon1[0], 'KeyU');
   assert.equal(keyLabel(rebound.weapon1[0]), 'U');
-  assert.equal(KEYS.weapon1[0], 'KeyZ');
+  assert.deepEqual(KEYS.weapon1, ['Digit1', 'KeyZ']);
+});
+
+test('old save with weapons key and missing weapon3 loads cleanly and D-pad right does not steer while driving', async () => {
+  const prevWindow = globalThis.window;
+  const prevNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const { store } = await import('../src/core/store.js');
+  const prevKeys = store.get('keys', null);
+  const prevWeapons = store.get('weapons', null);
+  const pad = {
+    connected: true,
+    mapping: 'standard',
+    axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, (_, i) => ({ pressed: i === 15, value: i === 15 ? 1 : 0 })),
+  };
+  globalThis.window = /** @type {any} */ ({ addEventListener: () => {} });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { getGamepads: () => [pad] },
+    configurable: true,
+  });
+  try {
+    store.set('weapons', ['emp', 'mine']);
+    store.set('keys', { weapon1: ['KeyZ', ''] });
+    const { Input } = await import('../src/core/input.js');
+    const input = new Input();
+    assert.deepEqual(input.bindings.weapon1, ['KeyZ', '']);
+    assert.deepEqual(input.bindings.weapon2, ['Digit2', 'KeyX']);
+    assert.deepEqual(input.bindings.weapon3, ['Digit3', 'KeyV']);
+    input.poll();
+    assert.equal(input.pressed('weapon3'), true);
+    assert.equal(input.pressed('right'), true);
+    assert.equal(input.drive(1 / 60).steer, 0);
+  } finally {
+    store.set('keys', prevKeys);
+    store.set('weapons', prevWeapons);
+    globalThis.window = prevWindow;
+    if (prevNavDesc) Object.defineProperty(globalThis, 'navigator', prevNavDesc);
+    else delete /** @type {any} */ (globalThis).navigator;
+  }
 });

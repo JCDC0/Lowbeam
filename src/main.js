@@ -15,7 +15,7 @@ import { bannerer, controlsScreen, flasher, loadingScreen, mainMenuScreen, pause
 import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
-import { savedSlots, setBars } from './weapons/bridge.js';
+import { setBars } from './weapons/bridge.js';
 import { statsOverlay } from './ui/stats.js';
 import { RouteTracker } from './ui/route.js';
 import { routeHud } from './ui/route-hud.js';
@@ -284,7 +284,6 @@ function step(now) {
   } else if (state === 'pause') {
     const pick = pause.update(input);
     if (pick === 'resume') setState('drive');
-    else if (pick === 'weapons') drive?.setWeapons(savedSlots(store.get('weapons', null)));
     else if (pick === 'settings') {
       prevSettingsState = 'pause';
       setState('settings');
@@ -452,7 +451,7 @@ window.__lowbeam = {
     get arsenal() {
       return drive?.arsenal ?? null;
     },
-    /** Queues a press of weapon slot 0 or 1 for the next drive step. @param {number} slot */
+    /** Queues a press of weapon slot 0, 1 or 2 for the next drive step. @param {number} slot */
     fire(slot) {
       return drive ? drive.fireWeapon(slot) : false;
     },
