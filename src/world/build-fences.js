@@ -251,6 +251,25 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
 }
 
 /**
+ * Packs a fence geometry: a million triangles in full floats, kept by the page and by the graphics card, were 190 MB. Normals and
+ * colors take a third, and the page's copy goes once the card has it.
+ * @param {THREE.BufferGeometry} geo @param {boolean} mapped whether its material has a texture
+ */
+function pack(geo, mapped) {
+  geo.computeBoundingSphere();
+  const { normal, color } = geo.attributes;
+  geo.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(normal.array, (v) => Math.round(v * 127)), 3, true));
+  geo.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(color.array, (v) => Math.min(255, Math.round(v * 255))), 3, true));
+  if (!mapped) geo.deleteAttribute('uv');
+  for (const a of /** @type {THREE.BufferAttribute[]} */ (Object.values(geo.attributes))) {
+    a.onUpload(() => {
+      a.array = new /** @type {any} */ (a.array.constructor)(0);
+    });
+  }
+  return geo;
+}
+
+/**
  * Builds the fence meshes grouped by 320 m cell and material (`solid`, `net`, `wall`).
  * @param {import('./fences.js').FenceResult | null | undefined} fences
  * @param {import('../render/bake.js').LightGrid} grid
@@ -367,7 +386,7 @@ export function buildFences(fences, grid) {
       if (mb.isEmpty()) continue;
       const { geometry } = mb.geometry([key]);
       bakeGeometry(geometry, grid, { wrap: 0.6 });
-      const mesh = new THREE.Mesh(geometry, mats[key]);
+      const mesh = new THREE.Mesh(pack(geometry, key !== 'solid'), mats[key]);
       mesh.name = `fence-${key}`;
       mesh.matrixAutoUpdate = false;
       group.add(mesh);

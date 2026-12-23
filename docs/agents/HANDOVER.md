@@ -1,8 +1,8 @@
 # Handover: the overhaul, night of 2026-12-23
 
 Written by Claude (orchestrator) for Jc and for the next session. The plan is in `tasks/ROADMAP.md`, the designs are
-`tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has it up to
-0.14.4, the rest is local.
+`tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
+same branch.
 
 ## Play it
 
@@ -29,6 +29,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 | The ocean (0.13.9) | seen by day, night and storm |
 | Building fronts, sidewalks, street trees, roadside grass (0.13.12) | seen by day, dusk and night |
 | One speedometer, hits that bulge and shake, cars that bounce and roll, the weapon bar, armed racers, leafy trees, deeper buildings, sunset to night in the rain (0.17.0) | seen; racers' weapons mostly by tests |
+| Closed fences, tall woods, the living map screen, the mended coast and city, the container pier (0.18.0) | seen; driven into fences at 160 km/h by script; nobody has played it by hand |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
 | Kuroshio Coast (0.13.8, 0.14.2, 0.14.3): city, hamlets, rice and tea fields, lighthouse, bridge towers, torii, cranes, boats | seen; all four city ramps and a heat 4 to 5 chase on `c1-f` and `tani` driven by autopilot; no solid shape in any lane. The game's map since 0.15.0 (Jc, 2026-12-23) |
 
@@ -50,8 +51,7 @@ Keys: 1, 2 and 3 fire EMP, shockwave and mine, N is nitrous, C changes the camer
 ## Next
 
 1. Play, then tune the weapons and the heat.
-2. Finish Kuroshio: the container port stands 9 m over the water with no road to it (0.14.4);
-   the two SAKAMACHI streets at 12 %; 65 road seam faults (`tools/seamaudit.mjs`, the test allows 70);
+2. Finish Kuroshio: the two SAKAMACHI streets at 12 %; 59 road seam faults (`tools/seamaudit.mjs`, the test allows 70);
    stakeouts (nothing uses them yet); two valley junctions (`dam` and `yama` on `tani`) where cars still collide now and then.
 3. Pursuit breakers, stingers for escaped and busted.
 

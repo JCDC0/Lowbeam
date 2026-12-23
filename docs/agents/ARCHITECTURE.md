@@ -46,7 +46,7 @@ Prologue (`docs/DESIGN.md`).
 No build step and no bundler: the browser loads `src/` through the import map in `index.html`.
 Three.js r185 is vendored in `vendor/`. `tools/devserver.mjs` serves with no-store caching, answers
 range requests, and accepts `POST /__shot` (a canvas capture to `tools/shots/`, git-ignored) and
-`POST /__file` (`{ name, ext, data }`, base64; wav, json, txt, png).
+`POST /__file` (`{ name, ext, data }`, base64; wav, json, txt, png, jpg).
 
 ## Two maps
 
@@ -173,6 +173,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/markings.js` | Zebra crossings and stop lines at the town's junctions |
 | `src/world/vending.js`, `build-vending.js` | The street vending machines |
 | `src/world/greenery.js`, `build-greenery.js` | Street trees, planters, hedges, pots, grass tufts, pampas and bamboo: pure placement, and one instanced draw call a kind a chunk |
+| `src/world/fences.js`, `build-fences.js` | The closed fences round the drivable area, the dirt yards, and their meshes |
 | `src/world/poles.js`, `build-poles.js` | Utility poles and their overhead wires on the back streets |
 | `src/world/guide-signs.js`, `build-guide-signs.js` | The blue direction signs before the avenue crossings |
 | `src/world/collision.js` | Circles and oriented boxes in a grid; the car as three circles |
@@ -206,6 +207,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/ui/menus.js`, `garage.js` | Title, main menu, settings, controls, pause, loading, toasts; the garage |
 | `src/ui/minimap.js`, `radar.js`, `map.js`, `route.js`, `route-hud.js` | Minimap, Tab map, GPS route; `radar.js` is the minimap's frame (`radarFrame`: world point and heading to the canvas, ahead is up) and what sight to draw for a police marker (`sightOf`) |
 | `src/weapons/arsenal.js`, `look.js`, `bridge.js`, `effects.js` | Gadget weapons (EMP, shockwave, stun mine) and police heat 3 to 5 countermeasures: pure rules (`Arsenal`), visual curves/timings (`look.js`), pure state-to-scene/effect bridge (`bridge.js`, `applyPlayerMotion`), and pooled PS1 effects (`WeaponEffects`, at most 5 draw calls) |
+| `src/ui/map-view.js` | The map screen's pure half: camera flight, zoom, the cursor's snapping, labels |
+| `tools/mapbake.js` | Photographs the world from above for the map screen |
 | `src/ui/pursuit.js`, `weapons-hud.js`, `stats.js`, `screen-fx.js` | Pursuit HUD, weapons HUD (`WeaponsHud`: the numbered bar of three, shared charge bars, tags over armed cars, earn reason word, lock reticle, threat brackets and stall overlay), F3 stats, the screen effects and their toggles |
 | `tools/blender/` | Model scripts: `kit.py` (helpers and exporter), `police_hq.py`, `police_station.py`, `police_barrier.py`, `garage.py`, `hideout.py`, `heli.py` |
 | `assets/models/` | Exported models (JSON); `SOURCES.md` lists the outside ones (origin, author, license) |
@@ -215,9 +218,19 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.17.0)
+## Current state (0.18.0)
 
-702 tests pass; the type check is clean. By area:
+724 tests pass; the type check is clean. By area:
+
+**Fences, woods and the map (0.18.0, `tasks/P7-*`), Kuroshio only.** The player stays on the roads, the dirt tracks and the paved ground: `placeFences`
+(`world/fences.js`) draws the outline of all of it (a distance field on a 4 m grid, marching squares) as one closed line of wire net on the expressway, steel rail,
+timber, farm fence or block wall, ending only in the sea or a building. A layout asks for it with `FENCED = true`. The boxes are 6 m high for the cars and
+`sight` high for the police's eyes. A test floods the whole drivable area with a body 1.1 m wide and finds no way out; a new road needs nothing but to be in
+the layout. Tracks over 700 m have a dirt yard to turn and jump in (`fences.yards`). The open land is woods of about 430,000 trees, most 11 to 20 m tall
+(`forest.js`, `build-trees.js`), in stands of cedar, broadleaf and coast pine. City ground is paved only within `TOWN_REACH` of a street (`ground.pavedAt`), streets that ran past their last corner are cut back to it or
+led on to the next road (`cutLooseEnds`), and the container pier (`APRONS`) is reached by FUTO-DORI and open to drive on. The map screen (Tab)
+flies the camera from the car to 260 m straight above it and fades into the map: a photo of the world (`assets/map/kuroshio.jpg`, taken by `tools/mapbake.js`; bake it
+again after any change to the map) under the drawn roads, the mouse as the crosshair, snapping to places and roads.
 
 **Kuroshio fill (0.14.2, `tasks/P3-2-places.md`).** CHUO-DORI and MINATO-DORI have 3 m sidewalks; inside `CITY_HULL`
 the ground between districts is built as midtown; 20 parking patches lie under the viaduct; the four hamlets have

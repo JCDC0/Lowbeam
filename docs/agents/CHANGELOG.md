@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.18.0 (2026-12-23)
+
+Jc's list after playing 0.17.0: taller trees, forests on the flat land, fences so that only the dirt tracks lead off the road, a living map screen with the
+mouse, and the open fences and cutoffs of the map mended. Designed by Claude; Helium built P7-1 and P7-2, Opus P7-3.
+
+- `src/world/fences.js`, `build-fences.js` (new): closed fences round everything that can be driven on (P7-2). A test floods the whole map and finds no way through.
+- `src/world/forest.js`, `build-trees.js`, `render/foliage.js`: four tree shapes, most 11 to 20 m tall, and woods on all open land, 434,000 trees (P7-3).
+- `src/ui/map.js`, `map-view.js` (new), `cameras.js`: the map opens by a flight from the car to straight above it, over a photo of the world; the mouse
+  marks a place, the wheel zooms about it (P7-1). The map measures the window again when the display's scale changes: at 125 % it had been drawn off its place.
+- The map: bays and headlands on the ruler-straight west and north coasts; city paving that follows the streets; 55 of 142 street ends that stopped in
+  nothing, now 1; FUTO-DORI and the container pier, which had stood 9 m over the water with no road; ragged field edges; track mouths that open like funnels;
+  no sidewalk across the expressway's ends; finer road shoulders; a sea without dots. Seam faults 65 to 59 with the audit no longer counting a track under the asphalt it meets.
+- `tools/mapbake.js` (new). `clipbench` and `chasebench` need `--import ./tools/kuroshio-hook.mjs` for the game's map: 0 clips, 0 stalls, chases as in 0.17.0.
+- Measured at 1280 by 720 on an RTX 4060: 3.2 to 4.0 ms a frame, up to 665,000 triangles and 347 draw calls; the world loads in 8 to 9 s.
+
 ## 0.17.0 (2026-12-23)
 
 Jc's list after 0.16.0: the original speedometer everywhere, hits you see and feel, cars that are not glued to the road, a numbered weapon
