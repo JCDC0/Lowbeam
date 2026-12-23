@@ -56,7 +56,7 @@ export const RACE = {
  * near: their pace changes by `pull` for each meter between them and the place `aim` m ahead of the player that each of them goes for. One that traffic has held up more than `lag` m behind comes back
  * `back` m behind, unseen, and not again for `rest` s.
  */
-export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.006, aim: [60, 30, 0, -20], lag: 150, back: 65, rest: 5 };
+export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.86, 1.75], pull: 0.009, aim: [90, 60, 30, 5], lag: 150, back: 65, rest: 5 };
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;

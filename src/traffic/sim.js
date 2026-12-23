@@ -166,6 +166,8 @@ const STUCK = { after: 2.5, far: 9, jam: 4 };
  */
 export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveUp: 10, gentle: 9 };
 const TURN_BRAKE = 3.5;
+/** The same for a racer or a chasing unit (m/s2). */
+const TURN_BRAKE_KEEN = 7;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
 /**
@@ -1618,7 +1620,7 @@ export class TrafficSim {
       const toGo = Math.min(link.at, lane.length) - a.s;
       if (toGo > 500 || toGo < 0) continue;
       const vTurn = Math.max(TURN_CREEP, Math.sqrt(grip * this.linkRadius(lane, link)));
-      v0 = Math.min(v0, Math.sqrt(vTurn ** 2 + 2 * TURN_BRAKE * Math.max(0, toGo - 2)));
+      v0 = Math.min(v0, Math.sqrt(vTurn ** 2 + 2 * (grip > TURN_GRIP ? TURN_BRAKE_KEEN : TURN_BRAKE) * Math.max(0, toGo - 2)));
     }
     return v0;
   }
