@@ -1,89 +1,64 @@
 """
-A police spike strip laid across a lane: a folding accordion of dark steel links with rows of
-short spikes, yellow and black end caps with a pull cord. Run after kit.py.
+A police spike strip laid across a lane, made to be seen and feared at 200 km/h: three rows of
+hollow steel spikes 9 cm high on black rubber links that zigzag across the road, tied to each other
+by cross links, between two end boxes banded in reflecting red and white with a small red lamp on
+top, a cable running off to the side.
 
-4.0 m wide by 0.06 m high by 0.30 m deep, under 300 triangles, no colliders, no lights.
+  blender --background --factory-startup --python tools/blender/spike_strip.py
+
+4.0 m wide across the road and 1.7 m along it, under 1,200 triangles, no colliders, no lights. The
+game stretches it across the gap (`STRIP_LENGTH` in src/police/pursuit-view.js) and blinks the
+material `lamp`.
 """
 
-clear()
+import os
 
-STEEL = mat('steel', 0x2e3135, 'metal', tile=1)
-SPIKE = mat('spike', 0xa8b0b8, 'metal', tile=1)
-YELLOW = mat('cap-yellow', 0xe0ad18, '', tile=1)
-BLACK = mat('cap-black', 0x18191b, '', tile=1)
-CORD = mat('cord', 0x1a1a1c, '', tile=1)
+HERE = os.path.dirname(os.path.abspath(__file__))
+exec(compile(open(os.path.join(HERE, 'places_kit.py'), encoding='utf-8').read(), 'places_kit.py', 'exec'))
 
-# End caps
-box('cap-base-l', YELLOW, -1.91, 0, 0, 0.18, 0.035, 0.28, bottom=False)
-box('cap-bumper-l', BLACK, -1.97, 0, 0, 0.06, 0.04, 0.30, bottom=False)
-box('cap-trim-l', BLACK, -1.85, 0, 0, 0.04, 0.038, 0.24, bottom=False)
+RUBBER = mat('rubber', 0x121314)
+STEEL = mat('steel', 0xd4dbe2)
+RED = mat('reflect-red', 0xd81c14, emissive=True)
+WHITE = mat('reflect-white', 0xe4e8ea, emissive=True)
+LAMP = mat('lamp', 0xff2014, emissive=True)
 
-box('cap-base-r', YELLOW, 1.91, 0, 0, 0.18, 0.035, 0.28, bottom=False)
-box('cap-bumper-r', BLACK, 1.97, 0, 0, 0.06, 0.04, 0.30, bottom=False)
-box('cap-trim-r', BLACK, 1.85, 0, 0, 0.04, 0.038, 0.24, bottom=False)
+LINKS = 8
+X0, X1 = -1.72, 1.72
+ZIG = 0.09
+STEP = (X1 - X0) / LINKS
 
-box('cord-handle', BLACK, 1.99, 0.01, 0.10, 0.02, 0.025, 0.08, bottom=False)
-poly('cord-line', CORD, [
-    [(1.99, 0.005, 0.10), (1.99, 0.005, 0.14), (1.92, 0.005, 0.14), (1.92, 0.005, 0.10)],
-    [(1.92, 0.005, 0.10), (1.92, 0.005, 0.14), (1.82, 0.005, 0.08), (1.82, 0.005, 0.06)],
-])
 
-# Accordion scissor lattice (7 diamond bays across 3.64 m)
-N_SECT = 7
-x_start = -1.82
-x_end = 1.82
-dx = (x_end - x_start) / N_SECT
-z_span = 0.11
+def spike(x, z, lean):
+    """A three-sided steel tube cut off at a slant, dark inside."""
+    ring = []
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.5
+        ring.append((math.cos(a), math.sin(a)))
+    lo = [(x + 0.034 * c, 0.03, z + 0.034 * s) for c, s in ring]
+    hi = [(x + lean + 0.015 * c, 0.09 - (0.026 if k == 0 else 0), z + 0.015 * s) for k, (c, s) in enumerate(ring)]
+    shell('spike', STEEL, [[lo[k], lo[(k + 1) % 3], hi[(k + 1) % 3], hi[k]] for k in range(3)])
+    shell('spike-hole', RUBBER, [hi], (x, 0, z))
 
-for i in range(N_SECT):
-    x0 = x_start + i * dx
-    x1 = x0 + dx
-    w_bar = 0.024
 
-    b1_lo = [(x0, 0.002, -z_span), (x0 + w_bar, 0.002, -z_span), (x1, 0.002, z_span), (x1 - w_bar, 0.002, z_span)]
-    b1_hi = [(x0, 0.016, -z_span), (x0 + w_bar, 0.016, -z_span), (x1, 0.016, z_span), (x1 - w_bar, 0.016, z_span)]
-    poly(f'bar1_{i}', STEEL, [
-        [b1_hi[0], b1_hi[1], b1_hi[2], b1_hi[3]],
-        [b1_lo[0], b1_lo[1], b1_hi[1], b1_hi[0]],
-        [b1_lo[1], b1_lo[2], b1_hi[2], b1_hi[1]],
-        [b1_lo[2], b1_lo[3], b1_hi[3], b1_hi[2]],
-        [b1_lo[3], b1_lo[0], b1_hi[0], b1_hi[3]],
-    ])
+for row, z0 in enumerate((-0.6, 0.0, 0.6)):
+    for i in range(LINKS):
+        a = (X0 + i * STEP, 0.016, z0 + (ZIG if (i + row) % 2 else -ZIG))
+        b = (X0 + (i + 1) * STEP, 0.016, z0 + (-ZIG if (i + row) % 2 else ZIG))
+        beam(f'link{row}{i}', RUBBER, a, b, 0.085, 0.032, ends=False)
+        for t, lean in ((0.18, -0.014), (0.5, 0.01), (0.82, 0.014)):
+            spike(a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t, lean)
+for i in range(0, LINKS + 1, 2):
+    for z0 in (-0.3, 0.3):
+        beam(f'tie{i}{z0}', RUBBER, (X0 + i * STEP, 0.012, z0 - 0.3), (X0 + i * STEP, 0.012, z0 + 0.3), 0.05, 0.022, ends=False)
 
-    b2_lo = [(x0, 0.008, z_span), (x0 + w_bar, 0.008, z_span), (x1, 0.008, -z_span), (x1 - w_bar, 0.008, -z_span)]
-    b2_hi = [(x0, 0.022, z_span), (x0 + w_bar, 0.022, z_span), (x1, 0.022, -z_span), (x1 - w_bar, 0.022, -z_span)]
-    poly(f'bar2_{i}', STEEL, [
-        [b2_hi[0], b2_hi[1], b2_hi[2], b2_hi[3]],
-        [b2_lo[0], b2_lo[1], b2_hi[1], b2_hi[0]],
-        [b2_lo[1], b2_lo[2], b2_hi[2], b2_hi[1]],
-        [b2_lo[2], b2_lo[3], b2_hi[3], b2_hi[2]],
-        [b2_lo[3], b2_lo[0], b2_hi[0], b2_hi[3]],
-    ])
+for side in (-1, 1):
+    x = side * 1.86
+    for k in range(5):
+        box(f'box{side}{k}', WHITE if k % 2 else RED, x, 0, -0.68 + k * 0.34, 0.28, 0.15, 0.34)
+    box(f'lamp-foot{side}', RUBBER, x, 0.15, 0, 0.14, 0.03, 0.14)
+    cylinder(f'lamp{side}', LAMP, x, 0.18, 0, 0.05, 0.07, 6)
+cable = [(2.0, 0.02, 0.5), (2.25, 0.02, 0.72), (2.42, 0.02, 0.5), (2.62, 0.02, 0.62)]
+for a, b in zip(cable, cable[1:]):
+    beam('cable', RUBBER, a, b, 0.03, ends=False)
 
-    # 2 hollow metal spikes per section
-    sx1 = x0 + dx * 0.3
-    sz1 = -z_span * 0.4
-    sy1 = 0.016
-
-    sx2 = x0 + dx * 0.7
-    sz2 = z_span * 0.4
-    sy2 = 0.022
-
-    for (sx, sy, sz) in [(sx1, sy1, sz1), (sx2, sy2, sz2)]:
-        r = 0.014
-        tip = (sx, 0.060, sz)
-        base = [
-            (sx - r, sy, sz - r),
-            (sx + r, sy, sz - r),
-            (sx + r, sy, sz + r),
-            (sx - r, sy, sz + r),
-        ]
-        poly(f'spike_{i}_{sx:.2f}', SPIKE, [
-            [base[0], base[1], tip],
-            [base[1], base[2], tip],
-            [base[2], base[3], tip],
-            [base[3], base[0], tip],
-        ])
-
-frame_view()
-result = 'spike_strip built'
+save('spike_strip', eye=(-2.6, 1.5, 3.4), look=(0, 0, 0))
