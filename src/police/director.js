@@ -134,7 +134,7 @@ export function takedownBanner(state, bounty, name, now) {
 }
 
 /**
- * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean, leave?: boolean, parked?: boolean }} UnitSight
+ * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean, leave?: boolean, parked?: boolean, quarry?: boolean }} UnitSight
  *   every live unit: its distance to the player, whether nothing stands between them, its velocity,
  *   `off` its angle from the camera's view direction (for `seen`), `pursuit` whether it is in the chase
  * @typedef {{
@@ -147,7 +147,7 @@ export function takedownBanner(state, bounty, name, now) {
  *   hiding?: boolean, money?: number,
  *   planBlock?: (heat: number) => any,
  *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
- *   weather?: number, rally?: boolean, carrierBusy?: boolean,
+ *   weather?: number, rally?: boolean, carrierBusy?: boolean, provoke?: boolean,
  * }} PoliceWorld
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
@@ -298,7 +298,10 @@ export class PoliceDirector {
     let seen = false;
     let watcher = null;
     let nearMiss = false;
+    let onScene = 0;
     for (const u of w.units) {
+      if (u.quarry) continue;
+      onScene++;
       // Shaving past a unit fast enough is as good as hitting it.
       if (u.d < NEAR_MISS.range && Math.hypot((p.vx ?? 0) - (u.vx ?? 0), (p.vz ?? 0) - (u.vz ?? 0)) > NEAR_MISS.speed) nearMiss = true;
       if (!unitSees(u, p, mode, weather)) continue;
@@ -331,7 +334,7 @@ export class PoliceDirector {
       const watched = watcher && noticesSpeeding(p, watcher, w.limit ?? 100);
       const start = this.heat.update(dt, {
         speeding: !!watched, duel: !!(w.duel && seen), trap: toll, hitPolice: (w.hitPolice || 0) > 0,
-        seen, provoke: nearMiss,
+        seen, provoke: nearMiss || !!w.provoke,
       });
       if (nearMiss && start) out.events.push({ type: 'provoked', why: 'nearMiss' });
       if (start) this.begin(out);
@@ -360,13 +363,14 @@ export class PoliceDirector {
       const events = pursuit.update(dt, {
         // While the resupply clock runs the police keep the chase open: the held car is still on
         // the player even when it has fallen far behind.
-        speed: p.speed, seen: seen || this.resupply > 0, close: nearest < BUST_RANGE, units: w.units.length, heli,
+        speed: p.speed, seen: seen || this.resupply > 0, close: nearest < BUST_RANGE, units: onScene, heli,
         hiding: !!w.hiding, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
       });
       const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });
       if (this.heat.level > before) out.events.push({ type: 'heat', level: this.heat.level });
       for (const u of w.units) {
+        if (u.quarry) continue;
         // A unit with no view angle cannot be said to be in the camera's view (the Drive passes one).
         if (!Number.isFinite(u.off)) continue;
         if (inSight(u.d, /** @type {number} */ (u.off), !!u.clear, SEEN_RANGE)) this.seenKinds.add(u.kind || 'police');
@@ -375,7 +379,6 @@ export class PoliceDirector {
         if (!Number.isFinite(h.off)) continue;
         if (inSight(h.d, h.off, !h.covered, HELI_SEEN_RANGE)) this.seenKinds.add('heli');
       }
-      const onScene = w.units.length;
       // B5's resupply: a low point starts the clock's minute instead of adding cars at once. While
       // it runs one car is held on the player (the pool never counts the last one out) and no
       // patrol is pulled in; at 0:00 the sending station dispatches 25 % of the heat's pool.
@@ -536,7 +539,7 @@ export class PoliceDirector {
   inChaseCount(w) {
     let n = 0;
     for (const u of w.units) {
-      if (u.leave || u.parked) continue;
+      if (u.leave || u.parked || u.quarry) continue;
       if (u.d <= ROSTER_RANGE) n++;
     }
     return n;
@@ -550,6 +553,7 @@ export class PoliceDirector {
   rosterLeft(w) {
     const left = roster(Math.max(1, this.heat.level));
     for (const u of w.units) {
+      if (u.quarry) continue;
       if (this.active && (u.leave || u.parked || u.d > ROSTER_RANGE)) continue;
       const i = left.indexOf(u.kind || 'police');
       if (i >= 0) left.splice(i, 1);
@@ -619,7 +623,7 @@ export class PoliceDirector {
   backup(dt, w, want) {
     this.backupTimer -= dt;
     if (this.resupply > 0) return [];
-    const count = this.active ? this.inChaseCount(w) : w.units.length;
+    const count = this.active ? this.inChaseCount(w) : w.units.filter((u) => !u.quarry).length;
     if (count >= want) return [];
     if (!this.active) {
       if (this.backupTimer > 0) return [];

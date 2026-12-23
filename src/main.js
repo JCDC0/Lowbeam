@@ -387,6 +387,14 @@ window.__lowbeam = {
       return drive ? drive.startRace() : null;
     },
   },
+  chases: {
+    get active() {
+      return drive?.chases?.active ?? null;
+    },
+    start(heat) {
+      return drive ? drive.startChase(heat) : null;
+    },
+  },
   get state() {
     return state;
   },

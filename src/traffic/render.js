@@ -138,7 +138,7 @@ export class TrafficRenderer {
     /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
     this.meshes = new Map();
     for (const kind of ALL_KINDS) {
-      const max = kind.length > 7 ? 10 : 28;
+      const max = isUnit(kind) ? 34 : kind.length > 7 ? 10 : 28;
       const geo = buildKindGeometry(kind, models);
       const brake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       geo.setAttribute('aBrake', brake);

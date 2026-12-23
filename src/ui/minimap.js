@@ -25,11 +25,12 @@ const RED = [255, 43, 61];
 const BLUE = [43, 127, 255];
 const AMBER = '#ffa62b';
 const VIOLET = '#b060ff';
+const CHASE_RADAR_MAX = 14;
 const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
 
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
- *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean }} Marker
+ *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, chase?: number | null }} Marker
  * @typedef {{ level: number, value?: number, pursuit: boolean }} HeatInfo
  */
 
@@ -198,7 +199,14 @@ export class Minimap {
 
     // Police and helicopters (A13): sight first, under every marker.
     const flash = Math.floor(this.time / 0.2) % 2 === 0;
-    const markers = (this.getMarkers ? this.getMarkers() : null) || [];
+    const rawMarkers = (this.getMarkers ? this.getMarkers() : null) || [];
+    const chaseMarkers = rawMarkers
+      .filter((m) => m.chase != null)
+      .map((m) => ({ m, d: Math.hypot(m.x - x, m.z - z) }))
+      .sort((p, q) => p.d - q.d)
+      .slice(0, CHASE_RADAR_MAX)
+      .map((e) => e.m);
+    const markers = [...rawMarkers.filter((m) => m.chase == null), ...chaseMarkers];
     markers.forEach((m, i) => {
       if (m.kind === 'heli') {
         if (m.search && m.search.r > 0) {
@@ -214,6 +222,7 @@ export class Minimap {
         }
         return;
       }
+      if (m.chase != null) return;
       const [mx, my] = toScreen(m.x, m.z);
       const rgb = m.active === false ? (m.sees ? [255, 166, 43] : [150, 160, 176]) : i % 2 ? BLUE : RED;
       const sight = sightOf(m, fogScale);
@@ -226,7 +235,7 @@ export class Minimap {
       const [mx, my] = toScreen(m.x, m.z);
       const dist = Math.hypot(mx - R, my - R);
       if (dist > R - 6) {
-        edgeMarkers.push({ m, mx, my, i });
+        if (m.chase == null) edgeMarkers.push({ m, mx, my, i });
         return;
       }
       g.save();
