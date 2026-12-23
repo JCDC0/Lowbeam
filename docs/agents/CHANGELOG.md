@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.0 (2026-12-24)
+
+- The takedown camera, as in Most Wanted (2005): a police car the player wrecks within 90 m is seen from the roadside in slow motion for 1.5 s, under film bars, while the player's car holds its road by itself; then half a second at the wheel before the time runs at full speed again. At most one every 15 s, none in a duel or the time attack; the brake, the handbrake, C or Enter end it. TAKEDOWN CAM in Settings switches it off.
+
 ## 0.27.0 (2026-12-24)
 
 - Upgrades in the garage (`tasks/P14-1-garage-upgrades.md`, built by Gemini Helium): the card has a TUNING page (T, or Y on a gamepad) with five parts a car, three levels each: ENGINE, TIRES, ARMOR, NITROUS and SKILLS, 10,000 to 90,000 yen a level, kept for every car (`src/vehicles/upgrades.js`).

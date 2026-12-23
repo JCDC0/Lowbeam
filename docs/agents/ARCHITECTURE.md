@@ -75,7 +75,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`; `src/vehicles/{specs,upgrades,surfaces,
   physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,damage-samples,env,songs,
-  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
+  soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,takedown,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners,debris,break-up}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
@@ -202,6 +202,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/police/hunter.js` | The attack helicopter's cycle: stalk, pass, run, break |
 | `src/traffic/motion.js`, `tumble.js` | How a traffic car's body moves for the eye (slope, lean, dive, flying over a crest) and what a hard hit does to it (hop, roll over) |
 | `src/render/impact.js` | The fisheye bulge and the camera shake of a hit |
+| `src/render/takedown.js` | The slow shot of a police car the player wrecked |
 | `src/render/foliage.js` | The leaf clumps and the far trees' silhouettes, painted on canvas |
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
 | `src/traffic/manners.js` | The civilians' horns (passed on the wrong side, cut up, a red run in front of them, a scrape) and their panic in a pursuit |
@@ -234,9 +235,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.27.0)
+## Current state (0.28.0)
 
-864 tests pass; the type check is clean. By area:
+867 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -244,6 +245,8 @@ under 2.4 m/s, the whole hull at 42), `spikeTires` the strip, `stepTires` turns 
 crushes and takes one to three wheels off a car that is destroyed, hit at over 25 m/s or lies on its side or roof; `TrafficSim.takeBreakUps` hands them to `Drive.stepWreckage`, which throws the parts (`traffic/debris.js`, `debris-view.js`), spills oil and lights the fireball. The crushed look is a
 vertex shader (`CRUSH` in `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
+
+**The takedown shot (0.28.0).** `render/takedown.js` (pure: `SHOT`, `shotPlaces`, `TakedownShot`) says when, how slow and from where; `Drive.startShot` looks for a free place beside the road the wreck slides along, `Drive.stepTakedown` runs the world slow with `coast` at the wheel and sets the camera after `rig.update`. `Hud.shot` puts up the film bars. The map screen ends a shot.
 
 **Upgrades (0.27.0, `tasks/P14-1-garage-upgrades.md`).** `vehicles/upgrades.js`: five parts a car (`UPGRADES`), three levels, saved as `upgrades`. `tuned(spec, levels)` makes the spec the drive starts with; its `tune` (`wear`, `armor`, `bottle`, `charge`) is also on the vehicle state for `damage.js` and
 `nitrous.js`, and `Drive` scales the skill charge by it. Compare cars by `id`, not by `spec`. Racers and police keep the plain specs. The garage's TUNING page buys them (`Garage.tryBuy`).

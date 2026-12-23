@@ -44,6 +44,7 @@ import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
 import { HudMotion } from './ui/hud-motion.js';
 import { audio } from './audio/audio.js';
+import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
 import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
@@ -213,6 +214,11 @@ export class Drive {
     /** @type {Cluster | null} */
     this.cluster = null;
     this.hudMotion = new HudMotion();
+    /** The slow shot of a police car the player wrecked. */
+    this.shot = new TakedownShot();
+    this.inShot = false;
+    /** What `coast` keeps between two frames of a shot. @type {any} */
+    this.shotHold = null;
     this.hudAcc = { lat: 0, vx: 0, vz: 0, ready: false, hit: 0 };
     /** @type {ReturnType<typeof createGauges> | null} */
     this.gauges = null;
@@ -737,6 +743,7 @@ export class Drive {
       if (td.flash) this.flash(td.strength);
       this.bump(12);
       audio.takedown();
+      this.startShot();
       return;
     }
     const yen = (n) => `¥${Math.round(n || 0).toLocaleString('en-US')}`;
@@ -1541,6 +1548,8 @@ export class Drive {
    * @param {import('./vehicles/specs.js').CarSpec} spec @param {number} paint
    */
   start(spec, paint) {
+    this.endShot();
+    this.shot.reset();
     if (this.car) {
       this.world.root.remove(this.car.group, this.car.fx.group);
       this.car.dispose();
@@ -1882,12 +1891,66 @@ export class Drive {
       : (AREA_JP['KUROGANE OUTSKIRTS'] ? 'KUROGANE OUTSKIRTS' : (AREA_JP['KUROSHIO COAST'] ? 'KUROSHIO COAST' : 'OUTSKIRTS'));
   }
 
+  endShot() {
+    this.shot.end();
+    this.shotHold = null;
+    this.hud.shot(false);
+  }
+
+  /** Looks for the car just wrecked and a place to watch it from. */
+  startShot() {
+    const s = this.car.state;
+    if (!fxOn('takedown') || s.totaled || s.air || this.rally || this.duel || this.coasting) return;
+    const far = (/** @type {any} */ a) => Math.hypot(a.x - s.x, a.z - s.z);
+    const wreck = this.traffic.agents.filter((a) => a.destroyed && a.mode === 'wreck' && a.wreckAge < 0.8 && far(a) < SHOT.range).sort((a, b) => far(a) - far(b))[0];
+    if (!wreck) return;
+    this.shot.start(wreck, this.time, (p) => {
+      const y = this.world.ground.at(p.x, p.z, wreck.y + 2).h + 1.25;
+      if (Math.abs(y - 1.25 - wreck.y) > 2.2 || Math.hypot(p.x - s.x, p.z - s.z) < 3.5) return null;
+      for (let u = 0; u <= 1; u += 0.125) {
+        if (this.colliders.solidAt(p.x + (wreck.x - p.x) * u, p.z + (wreck.z - p.z) * u, y - 0.3 * u)) return null;
+      }
+      return y;
+    });
+  }
+
+  /**
+   * A frame of the takedown shot: the world slow, the car on its road by itself, the lens on the wreck; then the last half second back at the wheel.
+   * @param {number} dt @returns {'pause' | null}
+   */
+  stepTakedown(dt) {
+    const { shot, input } = this;
+    if (['brake', 'handbrake', 'camera', 'pause', 'confirm', 'reset'].some((a) => input.pressed(a))) shot.skip();
+    const scale = shot.step(dt);
+    this.hud.shot(shot.cut);
+    this.inShot = true;
+    try {
+      if (!shot.cut) return this.update(dt * scale);
+      this.coasting = this.shotHold;
+      this.coast(dt * scale);
+      this.shotHold = this.coasting;
+      this.coasting = null;
+    } finally {
+      this.inShot = false;
+    }
+    const cam = this.stage.camera;
+    const w = /** @type {import('./render/takedown.js').Wreck} */ (shot.wreck);
+    cam.position.set(shot.eye.x, shot.eye.y, shot.eye.z);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(w.x, w.y + 0.7, w.z);
+    cam.fov = shot.fov;
+    cam.near = 0.25;
+    cam.updateProjectionMatrix();
+    return null;
+  }
+
   /**
    * One step of the drive with nobody at the wheel, for the map: no key counts and the car holds its road (`holdRoad`) at the speed it had
    * when the coasting began.
    * @param {number} dt
    */
   coast(dt) {
+    if (!this.inShot) this.endShot();
     const { input } = this;
     const s = this.car.state;
     if (this.coasting === null) this.coasting = { speed: s.speed, left: null };
@@ -1907,6 +1970,7 @@ export class Drive {
    * @returns {'pause' | null}
    */
   update(dt) {
+    if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
     const input = this.input;
     const car = this.car;
     const s = car.state;
@@ -2353,7 +2417,7 @@ export class Drive {
     const { grade } = this.world.look;
     this.stage.setGrade(lift === 1 ? grade : { ...grade, exposure: grade.exposure * lift });
     const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
-    this.stage.setSpeedFx(speedEffects && this.car
+    this.stage.setSpeedFx(speedEffects && this.car && !this.shot.cut
       ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask, lens: this.lens() }
       : { vignette: 0, blur: 0, carMask: false });
     this.stage.render(this.world.scene, this.stage.camera);

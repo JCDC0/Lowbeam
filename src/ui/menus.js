@@ -2,7 +2,7 @@ import { audio, CHANNELS } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
-const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION' };
+const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM' };
 const TIME_LABELS = { cycle: 'EVENING', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';

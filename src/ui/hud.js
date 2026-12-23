@@ -103,6 +103,7 @@ export class Hud {
     /** @type {Record<string, string>} */
     this.last = {};
     this.cockpit = false;
+    this.inShot = false;
     /** @type {HTMLElement | null} */
     this.skillsEl = null;
     this.heightScale = typeof window !== 'undefined' ? (window.innerHeight || 720) / 720 : 1;
@@ -117,6 +118,13 @@ export class Hud {
       skills: { x: 0, y: 0, roll: 0, scale: 1, written: false },
       rest: { x: 0, y: 0, roll: 0, scale: 1, written: false },
     };
+  }
+
+  /** The film bars of a takedown shot, everything else out of the picture. @param {boolean} on */
+  shot(on) {
+    if (on === this.inShot) return;
+    this.inShot = on;
+    this.el.parentElement?.classList.toggle('shot', on);
   }
 
   /**
