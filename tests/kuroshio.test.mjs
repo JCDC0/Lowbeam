@@ -19,6 +19,9 @@ registerHooks({
 
 const { ROADS, STATIONS, TOLLS, LOTS, ZONES, WATER_LEVEL, LANDMARK_MODELS, cityStyle } = await import('../src/world/layout.js');
 const { Colliders } = await import('../src/world/collision.js');
+const { laybyPostPos } = await import('../src/world/scatter.js');
+const { UNDERCOVER_KIND, laybySpots } = await import('../src/police/undercover.js');
+const { UNIT_BY_ID } = await import('../src/police/units.js');
 const { BREAKER_KINDS, inBreakerZone, placeBreakers } = await import('../src/world/breakers.js');
 const { padDistance } = await import('../src/world/ground.js');
 const { isFenced } = await import('../src/world/fences.js');
@@ -745,5 +748,98 @@ test('a car that rams an expressway breaker leaves its lot without meeting a pos
     assert.ok(rails[0][0] > 40 && rails[0][1] > 2.3, `${b.id}: the rail starts ${rails[0][0].toFixed(0)} m on, ${rails[0][1].toFixed(1)} m out`);
     const posts = fencedWorld.circles.map((c) => local(c.x, c.z)).filter(([u, d]) => u > 0 && u < 70 && d > -1 && d < 2.2);
     assert.deepEqual(posts, [], `${b.id}: a post stands where the car comes back`);
+  }
+});
+
+test('16 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m/s player cleanly', () => {
+  const spots = laybySpots(g);
+  assert.equal(spots.length, 16, `expected 16 lay-by spots, got ${spots.length}`);
+  const car = UNIT_BY_ID.get(UNDERCOVER_KIND);
+  const bad = [];
+  for (const sp of spots) {
+    const rx = Math.cos(sp.yaw);
+    const rz = -Math.sin(sp.yaw);
+    const fx = Math.sin(sp.yaw);
+    const fz = Math.cos(sp.yaw);
+    for (const sx of [-1, 0, 1]) {
+      for (const sz of [-1, 0, 1]) {
+        const px = sp.x + rx * sx * (car.width / 2) + fx * sz * (car.length / 2);
+        const pz = sp.z + rz * sx * (car.width / 2) + fz * sz * (car.length / 2);
+        for (const r of g.roads.roads) {
+          const h = r.path.nearest(px, pz);
+          if (Math.abs(r.heightAt(h.s) - sp.y) > 4) continue;
+          const clear = Math.hypot(h.x - px, h.z - pz) - r.hwAt(h.s);
+          if (clear < 0.6 - 1e-3) bad.push(`${sp.id} only ${clear.toFixed(2)} m from ${r.id}`);
+        }
+      }
+    }
+  }
+  assert.deepEqual(bad, [], `lay-by clearance issues: ${bad.slice(0, 10).join('; ')}`);
+
+  const postCircles = g.aprons
+    .filter((p) => p.layby)
+    .map((p) => {
+      const pos = laybyPostPos(p);
+      return fencedWorld.circles.find((c) => Math.abs(c.r - 0.08) < 1e-4 && Math.hypot(c.x - pos.x, c.z - pos.z) < 1e-3);
+    })
+    .filter(Boolean);
+  assert.equal(postCircles.length, 16, `expected 16 lay-by post colliders, got ${postCircles.length}`);
+
+  const worldCol = new Colliders(postCircles, fenceBoxes);
+  const dt = 1 / 60;
+  const checkPullout = (sp, startOffset, checkFullRun) => {
+    const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
+    let maxHit = 0;
+    let maxPulloutHit = 0;
+    /** @type {any} */
+    let agentRef = null;
+    sim.groundAt = (x, z, y) => g.at(x, z, y + 1).h;
+    sim.hitWorld = (x, z, r, y) => {
+      const c = worldCol.probe(x, z, r, y);
+      if (c && agentRef) {
+        const vn = -(agentRef.vx * c.nx + agentRef.vz * c.nz);
+        if (vn > maxHit) maxHit = vn;
+        if (agentRef.pullout && vn > maxPulloutHit) maxPulloutHit = vn;
+      }
+      return c && { nx: c.nx, nz: c.nz, depth: c.depth, px: c.px, pz: c.pz };
+    };
+    const road = g.roads.byId.get(sp.road);
+    const dir = road.def.oneway ? 1 : sp.side;
+    const lane = net.lane(sp.road, dir, 0);
+    const startLs = net.laneS(lane, sp.s);
+    agentRef = sim.spawnUndercover(UNDERCOVER_KIND, sp, lane, startLs);
+    sim.heat = 1;
+
+    let playerLs = Math.max(0, startLs + startOffset);
+    const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+    net.sample(lane, playerLs, q);
+    const player = { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), speed: 40, vx: q.tx * 40, vz: q.tz * 40 };
+    sim.launchUndercover(agentRef, false);
+    for (let t = 0; t < 8; t += dt) {
+      playerLs = Math.min(lane.length - 1, playerLs + 40 * dt);
+      net.sample(lane, playerLs, q);
+      player.x = q.x;
+      player.y = q.y;
+      player.z = q.z;
+      player.yaw = Math.atan2(q.tx, q.tz);
+      player.vx = q.tx * 40;
+      player.vz = q.tz * 40;
+      sim.update(dt, player);
+    }
+    const dist = Math.hypot(agentRef.x - player.x, agentRef.z - player.z);
+    const onRoad = Boolean(net.locate(agentRef.x, agentRef.z, agentRef.yaw, agentRef.y + 0.5, 0));
+    assert.ok(maxPulloutHit <= 3, `${sp.id}: hit fence or P sign during pullout at ${maxPulloutHit.toFixed(2)} m/s`);
+    if (checkFullRun) {
+      console.log(`lay-by ${sp.id}: dist=${dist.toFixed(1)} m, speed=${agentRef.speed.toFixed(1)} m/s, onRoad=${onRoad}, maxFenceHit=${maxHit.toFixed(2)} m/s`);
+      assert.ok(onRoad, `${sp.id}: unit not on the road after 8 s`);
+      assert.ok(maxHit <= 3, `${sp.id}: hit fence or post at ${maxHit.toFixed(2)} m/s`);
+      assert.ok(dist <= 60, `${sp.id}: unit ${dist.toFixed(1)} m behind player after 8 s (> 60 m)`);
+    }
+  };
+
+  const chosenIds = new Set(['lb-tani-2650', 'lb-tani-4613', 'lb-hama-3750']);
+  for (const sp of spots) {
+    assert.ok(sp, 'missing lay-by spot');
+    checkPullout(sp, -50, chosenIds.has(sp.id));
   }
 });

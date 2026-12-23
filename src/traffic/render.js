@@ -241,8 +241,8 @@ export class TrafficRenderer {
       }
       if (focus) {
         const d = Math.hypot(a.x - focus.x, a.z - focus.z);
-        // A burnt-out unit throws no light.
-        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed) this.near.push({ a, d });
+        // A burnt-out unit or dark undercover car throws no light.
+        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed && !a.undercover) this.near.push({ a, d });
         if (d < TRAIL_RANGE && a.kind.id.startsWith('rv-') && a.fade >= 1) this.racers.push({ a, d });
       }
     }

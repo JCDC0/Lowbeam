@@ -376,6 +376,7 @@ window.__lowbeam = {
   get breakers() {
     return drive?.breakers ?? null;
   },
+  get undercover() { return drive?.undercover ?? null; },
   get state() {
     return state;
   },
