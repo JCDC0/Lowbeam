@@ -35,6 +35,11 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Four lanes on every two-way road, traffic that steers, firmer grip, slower heat, the curved HUD (0.23.0) | seen on eight roads, in a race and in a chase; the grip not felt by hand |
 | Natural turning, flipped police cars, three kinds of helicopter, racer chases up to heat 5 with 30 cars, OKUYAMA and the farmland (0.24.0) | seen by script, one by one; the new roads driven by script at up to 108 km/h; nobody has played it by hand; rain and storm in the mountains not looked at |
 | Engine fires, oil, tires and wheels, totaled and crushed cars, garages that mend on the way through, the HUD of Jc's sketch, hiding spots, the engine key, faster racers and police (0.25.0) | each seen by script; a bust from a totaled car run through to the tow; nobody has played it by hand, so how hard the car breaks and how fast the police are is a guess from benches |
+| Damage sounds and rougher engines (0.26.0, 0.26.1) | Jc listened to a clip and called them good; not heard in the game |
+| Spike strips for everyone, a gamepad button for every action, 32 hiding spots, clean street forks, the skill bar that moves (0.26.2) | seen or measured by script; no gamepad was at hand |
+| 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
+| Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
+| The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |
@@ -52,13 +57,13 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 - Nobody has played it by hand: chases were driven by an autopilot. Weapon strength, charge speed and the difficulty at
   heats 4 and 5 need a real driver.
 - The sounds of the weapons have not been listened to.
-- A gamepad (weapons on D-pad up, down and right; it rumbles on a hit).
+- A gamepad (skills on the D-pad and X, engine and reset on the right stick; it rumbles on a hit).
 - How the new suspension, jumps and wet roads feel in the hands. The stingers have not been listened to.
 
 ## Next
 
 1. Play, then tune the weapons and the heat.
-2. Finish Kuroshio: one SAKAMACHI street at 11.4 %; 78 road seam faults (`tools/seamaudit.mjs`, the test allows 80), three of them low steps;
+2. Finish Kuroshio: one SAKAMACHI street at 11.4 %; 11 small road seam faults (`tools/seamaudit.mjs`), three of them low steps;
 
 ## Known misses
 
