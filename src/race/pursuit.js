@@ -16,10 +16,12 @@ import { clamp } from '../core/mathx.js';
 const EVADE_BASE = 0.025;
 /** How fast the evade bar empties while a unit still has eyes on you. */
 const EVADE_DRAIN = 0.35;
-/** Seconds the cooldown takes to fill once they have lost you (before hiding makes it faster). */
-const COOLDOWN_TIME = 12;
-/** Hiding (a hideout, a deck, a closed lot) fills the cooldown this much faster. */
+/** Seconds the cooldown takes to fill in the open once they have lost you, and more at each heat; hiding divides it by its strength. */
+const COOLDOWN_TIME = 14;
+const COOLDOWN_HEAT = 3;
+/** The strength of a hiding place whose caller only says that it is one, and the most a place helps the evade bar. */
 const HIDE_FACTOR = 3;
+const HIDE_EVADE = 3;
 /** Below this speed, in m/s (about 10 km/h), a unit alongside can put the cuffs on. */
 const BUST_SPEED = 2.78;
 /** Seconds the bust bar takes to fill when they are on top of you. */
@@ -49,9 +51,10 @@ export const INFRACTIONS = Object.keys(INFRACTION_BOUNTY);
 /**
  * @typedef {import('./event.js').RaceEventMsg} RaceEventOut
  * @typedef {{
- *   speed?: number, seen?: boolean, close?: boolean, units?: number, heli?: boolean, hiding?: boolean,
- *   wrecked?: boolean, damage?: number, events?: string[]
+ *   speed?: number, seen?: boolean, close?: boolean, units?: number, heli?: boolean, hiding?: boolean | number,
+ *   wrecked?: boolean, totaled?: boolean, damage?: number, events?: string[]
  * }} PursuitWorld
+ * `hiding` is how well the player is hidden, 1 for not at all. `totaled` ends the chase as a bust.
  * `close` says a unit is right beside the player (the director measures it); without it, being
  * seen counts as close, as the first tests of this module assume.
  */
@@ -84,6 +87,8 @@ export class Pursuit extends RaceEvent {
     /** @type {Set<string>} */
     this.seenOnce = new Set();
     this.hiding = false;
+    /** How many times faster they give up than in the open. */
+    this.hide = 1;
     /** @type {any} */
     this.report = null;
     /** The last known position of the player, widened as the search goes on. */
@@ -119,7 +124,8 @@ export class Pursuit extends RaceEvent {
     const speed = world.speed ?? 0;
     this.units = world.units ?? this.units;
     this.heli = !!world.heli || this.heli;
-    this.hiding = !!world.hiding;
+    this.hide = Math.max(1, typeof world.hiding === 'number' ? world.hiding : world.hiding ? HIDE_FACTOR : 1);
+    this.hiding = this.hide > 1;
 
     const out = /** @type {RaceEventOut[]} */ [];
     if (world.damage) {
@@ -137,7 +143,7 @@ export class Pursuit extends RaceEvent {
     // The bust: a unit is on top of you and you have stopped.
     if (speed < BUST_SPEED && close) this.bust = clamp(this.bust + dt / BUST_TIME, 0, 1);
     else this.bust = clamp(this.bust - BUST_DRAIN * dt, 0, 1);
-    if (this.bust >= 1) return this.end('busted', out);
+    if (this.bust >= 1 || world.totaled) return this.end('busted', out);
 
     // Losing them: the evade bar fills while out of sight, drains while they watch.
     if (this.pstate === 'pursuit') {
@@ -153,7 +159,7 @@ export class Pursuit extends RaceEvent {
         this.evade = clamp(this.evade - EVADE_DRAIN * dt, 0, 1);
         if (this.evade <= 0) this.pstate = 'pursuit';
       } else {
-        const rate = EVADE_BASE * (6 - this.heat);
+        const rate = EVADE_BASE * (6 - this.heat) * Math.min(HIDE_EVADE, this.hide);
         this.evade = clamp(this.evade + rate * dt, 0, 1);
         if (this.evade >= 1) {
           this.pstate = 'cooldown';
@@ -169,7 +175,7 @@ export class Pursuit extends RaceEvent {
         this.evade = 0;
         this.cooldown = 0;
       } else {
-        const rate = (1 / COOLDOWN_TIME) * (this.hiding ? HIDE_FACTOR : 1);
+        const rate = this.hide / (COOLDOWN_TIME + COOLDOWN_HEAT * this.heat);
         this.cooldown = clamp(this.cooldown + rate * dt, 0, 1);
         this.last.r = 40 + this.cooldown * 160;
         if (this.cooldown >= 1) return this.end('escaped', out);
@@ -252,6 +258,7 @@ export class Pursuit extends RaceEvent {
       disabled: this.disabled,
       involved: this.involved,
       hiding: this.hiding,
+      hide: { strength: this.hide },
       chatter: null,
       report: null,
     };
@@ -275,6 +282,7 @@ export class Pursuit extends RaceEvent {
       disabled: r.disabled,
       involved: r.involved,
       hiding: this.hiding,
+      hide: { strength: this.hide },
       chatter: null,
       report: r,
     };

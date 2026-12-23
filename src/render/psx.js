@@ -225,6 +225,36 @@ ${HIGH_FOG}
 `;
 const HIGH_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', 'fogFactor = min(fogFactor, 1.0 - uHigh.w * vHigh);\n\tgl_FragColor.rgb = mix(');
 
+/**
+ * A crushed body: `p` in the car's frame (its left +x, up +y, front +z), `h` its half width, height and half length, `d` how far the
+ * front, the rear, a side (positive the left) and the roof are pushed in, 0 to 1. The metal folds in creases, the same at every
+ * vertex of a place, so no seam opens. `crushN` turns the normals with the folds.
+ */
+const CRUSH = /* glsl */ `
+float crease(vec3 p) {
+  return sin(p.x * 5.3 + p.y * 9.1) * sin(p.z * 4.7 - p.y * 6.3) + 0.5 * sin(p.x * 11.0 - p.z * 8.0 + p.y * 5.0);
+}
+vec3 crush(vec3 p, vec3 h, vec4 d) {
+  float n = crease(p);
+  float f = smoothstep(h.z - 1.7, h.z, p.z) * d.x;
+  float r = smoothstep(h.z - 1.5, h.z, -p.z) * d.y;
+  float s = smoothstep(0.1, h.x, p.x * sign(d.z)) * abs(d.z) * (1.0 - 0.6 * smoothstep(0.3, 1.0, abs(p.z) / h.z));
+  float t = smoothstep(h.y * 0.5, h.y, p.y) * d.w;
+  float all = max(max(d.x, d.y), max(abs(d.z), d.w));
+  p.z += -f * (0.85 + 0.22 * n) + r * (0.75 + 0.2 * n);
+  p.y += (f + r) * (0.13 * sin(p.z * 6.0 + p.x * 2.0) + 0.05 * n) * smoothstep(0.35, 0.8, p.y);
+  p.x += f * 0.16 * sin(p.z * 3.0 + 1.3) - sign(d.z) * s * (0.42 + 0.16 * n);
+  p.y -= t * (0.4 + 0.14 * n + 0.12 * p.x);
+  p.x += t * 0.12 * p.y;
+  p += 0.035 * all * n * vec3(sign(p.x), 0.4, sign(p.z));
+  return p;
+}
+vec3 crushN(vec3 n, vec3 p, vec3 h, vec4 d) {
+  float k = max(max(d.x * smoothstep(0.0, h.z, p.z), d.y * smoothstep(0.0, h.z, -p.z)), max(abs(d.z) * 0.7, d.w * smoothstep(h.y * 0.4, h.y, p.y)));
+  return normalize(n + k * 0.85 * vec3(sin(p.z * 9.0 + p.y * 13.0), sin(p.x * 11.0 + p.z * 7.0), sin(p.y * 12.0 - p.x * 9.0)));
+}
+`;
+
 const SNAP_VERTEX = /* glsl */ `
 #include <project_vertex>
 if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
@@ -237,7 +267,7 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean }} opts
+ * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean, crush?: { uDent: { value: THREE.Vector4 }, uHalf: { value: THREE.Vector3 }, uBurnt: { value: number } } | null }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `mirror` (with `wet`) is still water, which shows the sky in any weather. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
@@ -247,9 +277,11 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   not snapped to the pixel grid either, so its highlights run smoothly. With `paint` (the traffic) the
  *   `aGloss` attribute scales it part by part. `leaf` lights both sides of a card by the normal it was given, since a
  *   crown's normals point out of the crown and not off the card. `wheels` turns the vertices with an `aHub` (the wheel's middle, and
- *   whether it steers) by the instanced `aRoll`: the meters rolled, and the steering angle.
+ *   whether it steers) by the instanced `aRoll`: the meters rolled, the steering angle and the wheels' `wheelCode` (a flat one sits down, one that is
+ *   gone is not drawn), and crushes the rest by the instanced `aDent`; there `aHub` holds the half sizes of the body. `crush` does that for one car,
+ *   by uniforms, and chars it.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uSnap = psxUniforms.uSnap;
     shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
@@ -282,7 +314,7 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       }
     }
     if (wheels) {
-      vs = 'attribute vec4 aHub;\nattribute vec2 aRoll;\n' + vs;
+      vs = 'attribute vec4 aHub;\nattribute vec3 aRoll;\nattribute vec4 aDent;\n' + CRUSH + vs;
       vs = vs.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 mat3 wheelTurn = mat3(1.0);
 if (aHub.w > 0.5) {
@@ -292,8 +324,25 @@ if (aHub.w > 0.5) {
   float cs = cos(st), ss = sin(st);
   wheelTurn = mat3(cs, 0.0, -ss, 0.0, 1.0, 0.0, ss, 0.0, cs) * mat3(1.0, 0.0, 0.0, 0.0, cr, sr, 0.0, -sr, cr);
   objectNormal = wheelTurn * objectNormal;
-}`);
-      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nif (aHub.w > 0.5) transformed = aHub.xyz + wheelTurn * (transformed - aHub.xyz);');
+} else if (aHub.z > 0.0) objectNormal = crushN(objectNormal, position, aHub.xyz, aDent);`);
+      vs = vs.replace('#include <begin_vertex>', `#include <begin_vertex>
+if (aHub.w > 0.5) {
+  float which = (aHub.x > 0.0 ? 1.0 : 3.0) * (aHub.w < 1.5 ? 1.0 : 9.0);
+  float tire = mod(floor(aRoll.z / which + 0.001), 3.0);
+  transformed = wheelTurn * (transformed - aHub.xyz);
+  if (tire > 1.5) transformed = vec3(0.0);
+  else if (tire > 0.5) transformed.y = max(transformed.y, -aHub.y * 0.72);
+  transformed += aHub.xyz;
+  if (tire > 0.5) transformed.y -= aHub.y * 0.26;
+} else if (aHub.z > 0.0) transformed = crush(transformed, aHub.xyz, aDent);`);
+    }
+    if (crush) {
+      Object.assign(shader.uniforms, crush);
+      vs = 'uniform vec4 uDent;\nuniform vec3 uHalf;\n' + CRUSH + vs;
+      vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = crushN(objectNormal, position, uHalf, uDent);');
+      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crush(transformed, uHalf, uDent);');
+      fs = 'uniform float uBurnt;\n' + fs;
+      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;');
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
@@ -336,36 +385,36 @@ if (aHub.w > 0.5) {
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}`;
   return mat;
 }
 
 /**
  * Lambert material with the PSX patch.
- * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean }} params
+ * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean, crush?: any }} params
  */
 export function psxLambert(params = {}) {
-  const { baked, local, lamp, paint, wet, leaf, mirror, ...rest } = params;
-  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf, mirror });
+  const { baked, local, lamp, paint, wet, leaf, mirror, crush, ...rest } = params;
+  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf, mirror, crush });
 }
 
 /**
  * Phong material with the PSX patch, for car paint, glass and chrome.
- * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean }} params
+ * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean, crush?: any }} params
  */
 export function psxPhong(params = {}) {
-  const { baked, local, lamp, paint, gloss, wheels, ...rest } = params;
-  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss, wheels });
+  const { baked, local, lamp, paint, gloss, wheels, crush, ...rest } = params;
+  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss, wheels, crush });
 }
 
 /**
  * Unlit material with the PSX patch, for signs, lamps and anything that glows. `lit` marks a light
  * that goes out by day.
- * @param {THREE.MeshBasicMaterialParameters & { lit?: boolean }} params
+ * @param {THREE.MeshBasicMaterialParameters & { lit?: boolean, crush?: any }} params
  */
 export function psxBasic(params = {}) {
-  const { lit, ...rest } = params;
-  return patchPsx(new THREE.MeshBasicMaterial(rest), { lit });
+  const { lit, crush, ...rest } = params;
+  return patchPsx(new THREE.MeshBasicMaterial(rest), { lit, crush });
 }
 
 /**

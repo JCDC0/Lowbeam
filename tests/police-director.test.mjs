@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { PoliceDirector, REPORT_TIME, RESUPPLY_TIME, unitSees, BUST_RANGE } from '../src/police/director.js';
 import { HEAT_STEP } from '../src/police/heat.js';
 import { roster } from '../src/police/units.js';
-import { FLAT_TIME } from '../src/police/roadblock.js';
 
 const DT = 1 / 30;
 
@@ -200,12 +199,7 @@ test('at heat 4 a roadblock is set out of sight; passing it is dodged, its strip
   assert.ok(orders.some((o) => o.clearRoadblock), 'and it comes down behind the player');
   assert.equal(dir.pursuit.roadblocks, 1);
   assert.equal(dir.pursuit.spikes, 0, 'a strip that bit is not dodged');
-  const tires = orders[orders.length - 1].tires;
-  assert.ok(tires.active && tires.grip < 1 && tires.top < 1, 'the tires are flat');
-  dir.mendTires();
-  const fixed = dir.update(DT, world({ x: 0, z, speed: 10 }, []));
-  assert.equal(fixed.tires.active, false, 'a pump mends them');
-  assert.ok(FLAT_TIME > 10);
+  assert.equal(events(orders, 'spiked')[0].strip, strip, 'the car learns which strip it crossed');
 });
 
 test('hitting a police car is an instant pursuit and a ram on the sheet', () => {

@@ -10,6 +10,7 @@ import { CarModel } from './models.js';
 import { STEER_RATIO, buildCockpit } from './cockpit.js';
 import { createVehicleState, jolt, placeVehicle, stepVehicle, DT } from './physics.js';
 import { ExhaustFx } from './exhaust-fx.js';
+import { crash } from './damage.js';
 import { LightTrails } from '../render/light-trails.js';
 import { trailGlow } from '../render/tail-lamps.js';
 import { lerp, wrapAngle } from '../core/mathx.js';
@@ -19,15 +20,16 @@ import { lerp, wrapAngle } from '../core/mathx.js';
 /** @typedef {import('./physics.js').GroundFn} GroundFn */
 
 const _lamp = new THREE.Vector3();
+const HEAD_CANDELA = 320;
 
 export class Car {
-  /** @param {CarSpec} spec @param {number} paintIndex */
-  constructor(spec, paintIndex) {
+  /** @param {CarSpec} spec @param {number} paintIndex @param {import('../render/puffs.js').Puffs | null} [puffs] the drive's smoke and fire, which the pipes share */
+  constructor(spec, paintIndex, puffs = null) {
     this.spec = spec;
     this.state = createVehicleState(spec);
     this.model = new CarModel(spec, paintIndex);
     this.cockpit = buildCockpit(this.model);
-    this.fx = new ExhaustFx(this.model);
+    this.fx = new ExhaustFx(this.model, puffs);
     this.prev = { x: 0, y: 0, z: 0, yaw: 0 };
     this.lerped = { x: 0, y: 0, z: 0, yaw: 0 };
     this.headlights = this.makeHeadlights();
@@ -50,7 +52,7 @@ export class Car {
     const spots = this.model.headSpots || [[x, y, zf], [-x, y, zf]];
     const lights = [];
     for (const [sx, sy, sz] of spots) {
-      const l = new THREE.SpotLight(0xfff0d8, 320, 95, 0.42, 0.45, 1.35);
+      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.45, 1.35);
       l.position.set(sx, sy, sz);
       l.target.position.set(sx * 0.4, 0, sz + 26);
       this.model.group.add(l, l.target);
@@ -78,6 +80,11 @@ export class Car {
     this.prev.yaw = s.yaw;
   }
 
+  /** The headlights: out with the engine off, and on a wreck. @param {boolean} on */
+  lit(on) {
+    for (const l of this.headlights) l.intensity = on ? HEAD_CANDELA : 0;
+  }
+
   /**
    * One physics step plus static collisions. Returns the impact speed, if any.
    * @param {DriveInput} input @param {GroundFn} ground
@@ -90,7 +97,10 @@ export class Car {
     const s = this.state;
     const { vx, vz } = s;
     const hit = colliders.resolve(s, this.spec);
-    if (hit > 0) jolt(s, s.vx - vx, s.vz - vz);
+    if (hit > 0) {
+      jolt(s, s.vx - vx, s.vz - vz);
+      crash(s, s.vx - vx, s.vz - vz);
+    }
     return hit;
   }
 

@@ -13,7 +13,7 @@
 
 import { Heat, noticesSpeeding, noticesTrap } from './heat.js';
 import { roster, UNIT_BY_ID, helisFor } from './units.js';
-import { planSpikes, shouldSetRoadblock, tooNearBlock, hitSpikes, spikePenalty } from './roadblock.js';
+import { planSpikes, shouldSetRoadblock, tooNearBlock, hitSpikes } from './roadblock.js';
 import { Pursuit } from '../race/pursuit.js';
 import { weatherLook, FOG_DRY, FOG_STORM } from '../render/weather.js';
 import { DropSchedule } from './carrier.js';
@@ -144,7 +144,7 @@ export function takedownBanner(state, bounty, name, now) {
  *   heliSees?: boolean, heliSights?: { d: number, off: number, covered: boolean }[],
  *   heliFuel?: 'low' | 'leaving' | null,
  *   toll?: number | null, duel?: boolean, hitPolice?: number, wrecked?: number, destroyed?: string[],
- *   hiding?: boolean, money?: number,
+ *   hiding?: boolean | number, totaled?: boolean, money?: number,
  *   planBlock?: (heat: number) => any,
  *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
  *   weather?: number, rally?: boolean, carrierBusy?: boolean, provoke?: boolean,
@@ -161,7 +161,6 @@ export function takedownBanner(state, bounty, name, now) {
  *   search: { x: number, z: number, r: number } | null,
  *   heli: boolean, helis: number, airDrop: boolean, airDropKind: string,
  *   roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
- *   tires: { grip: number, top: number, left: number, active: boolean },
  *   money: number, report: any, events: { type: string, [k: string]: any }[], view: any,
  *   detect: { level: number, watchers: number[] }, keep: number, recruit: boolean,
  * }} PoliceOrders
@@ -256,8 +255,6 @@ export class PoliceDirector {
     this.blockTimer = 0;
     this.blockAge = 0;
     this.blockReached = false;
-    /** Seconds since the tires were spiked, 0 while they are whole. */
-    this.flatTime = 0;
     this.dropSchedule = new DropSchedule();
     this.dropTurn = 0;
   }
@@ -273,11 +270,6 @@ export class PoliceDirector {
     return this.heat.level;
   }
 
-  /** The tires are mended (a pump, a tow). */
-  mendTires() {
-    this.flatTime = 0;
-  }
-
   /**
    * One frame of the police.
    * @param {number} dt @param {PoliceWorld} w
@@ -289,7 +281,7 @@ export class PoliceDirector {
     const out = {
       spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropKind: '',
       roadblock: null, spikes: null,
-      clearRoadblock: false, release: false, tires: spikePenalty(0), money: 0, report: null, events: [], view: null,
+      clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null,
       detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true,
     };
     const mode = !this.active ? 'patrol' : /** @type {Pursuit} */ (this.pursuit).pstate === 'cooldown' ? 'search' : 'chase';
@@ -324,7 +316,6 @@ export class PoliceDirector {
         out.view = null;
       }
       this.heat.update(dt, {});
-      this.stepTires(dt, p, out);
       out.spawn = this.backup(dt, w, 0);
       return out;
     }
@@ -364,7 +355,7 @@ export class PoliceDirector {
         // While the resupply clock runs the police keep the chase open: the held car is still on
         // the player even when it has fallen far behind.
         speed: p.speed, seen: seen || this.resupply > 0, close: nearest < BUST_RANGE, units: onScene, heli,
-        hiding: !!w.hiding, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
+        hiding: w.hiding, totaled: w.totaled, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
       });
       const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });
@@ -444,7 +435,6 @@ export class PoliceDirector {
         out.view = this.viewOf(rv, w);
       }
     }
-    this.stepTires(dt, p, out);
     out.spawn.push(...this.backup(dt, w, this.active ? roster(Math.max(1, this.heat.level)).length : w.patrols ?? 2));
     return out;
   }
@@ -518,7 +508,7 @@ export class PoliceDirector {
       base = {
         state: p.pstate, heat: this.heat.level, evade: p.evade, cooldown: p.cooldown, bust: p.bust,
         units: 0, heli: p.heli, bounty: Math.round(p.bounty), time: p.time, infractions: p.infractions,
-        cost: Math.round(p.cost), disabled: p.disabled, involved: p.involved, hiding: p.hiding,
+        cost: Math.round(p.cost), disabled: p.disabled, involved: p.involved, hiding: p.hiding, hide: { strength: p.hide },
         chatter: null, report: null,
       };
     }
@@ -679,8 +669,7 @@ export class PoliceDirector {
       if (d < BLOCK_AT) this.blockReached = true;
       if (this.spikes && !this.spikes.hit && hitSpikes(this.spikes, p)) {
         this.spikes.hit = true;
-        this.flatTime = 1e-3;
-        out.events.push({ type: 'spiked' });
+        out.events.push({ type: 'spiked', strip: this.spikes });
       }
       if (this.blockReached && past && d > BLOCK_PAST) {
         pursuit.roadblocks++;
@@ -710,15 +699,5 @@ export class PoliceDirector {
     out.roadblock = block;
     out.spikes = this.spikes;
     out.events.push({ type: 'roadblock', spikes: !!this.spikes });
-  }
-
-  /** @param {number} dt @param {{ x: number, z: number }} p @param {PoliceOrders} out */
-  stepTires(dt, p, out) {
-    if (this.flatTime > 0) {
-      this.flatTime += dt;
-      const pen = spikePenalty(this.flatTime);
-      if (!pen.active) this.flatTime = 0;
-      out.tires = pen;
-    }
   }
 }

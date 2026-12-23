@@ -20,10 +20,11 @@
 
 import { surface, slipFactor, wetFactor } from './surfaces.js';
 import { clamp, approach, lerp } from '../core/mathx.js';
-import { LIMP_RPM, healthScale, stepEngineHealth, thermalDerate, TEMP_START, EXH_START } from './thermal.js';
+import { BURN_OUT, healthScale, stepEngineHealth, thermalDerate, TEMP_START, EXH_START } from './thermal.js';
 import { createFx, stepExhaust } from './exhaust.js';
 import { stepNitrous } from './nitrous.js';
 import { BUMPS, createRide, rockRide, roughness, stepRide } from './ride.js';
+import { freshDamage, stepTires } from './damage.js';
 
 export const G = 9.81;
 export const DT = 1 / 120;
@@ -63,7 +64,7 @@ export function createVehicleState(spec) {
     shiftCount: 0, shiftFrom: 1, shiftTo: 1, shiftRpm: 0,
     rpm: spec.engine.idle, throttle: 0, limiter: 0, slip: 0,
     temp: TEMP_START, exh: EXH_START, load: 0,
-    overrev: 0, damage: 0, blown: false, blowCount: 0, seize: 0,
+    overrev: 0, damage: 0, blown: false, blowCount: 0, seize: 0, burn: 0,
     idleTime: 0,
     fx: createFx(),
     air: false, contact: true, airTime: 0, landing: 0,
@@ -75,12 +76,17 @@ export function createVehicleState(spec) {
     slipFront: 0, slipRear: 0, skid: 0, wheelspin: 0,
     surfFront: 'asphalt', surfRear: 'asphalt',
     wheelAngle: 0,
-    fuel: spec.fuel.tank, engineOn: true,
+    // The key, and the seconds the starter still turns; `engineOn` is whether the engine runs.
+    fuel: spec.fuel.tank, engineOn: true, ignition: true, starting: 0,
     handbrake: false, braking: false,
     // How far the stability hold has let go (1 on the hand brake), and whether the revs run free of the wheels in a spin.
     loose: 0, spun: false,
-    // Spiked tires (police/roadblock.js): grip and top speed as fractions of whole tires.
-    tireGrip: 1, tireTop: 1,
+    // The hull, the dents and the wheels (damage.js), what the wheels leave of the grip front and rear and of the top speed, and their pull to the left.
+    ...freshDamage(), gripF: 1, gripR: 1, tireTop: 1, tirePull: 0,
+    /** Over on its side or roof, for the eye (traffic/tumble.js). @type {import('../traffic/tumble.js').Hop | null} */
+    hop: null,
+    // Oil under the tires, 0 to 1 (world/oil.js), and the push of a turbo (m/s2).
+    oil: 0, push: 0,
     // Road wetness 0..1 (render/weather.js, B3).
     wet: 0,
     // Nitrous (nitrous.js): the bottle 0..1 and whether it flows this step.
@@ -238,14 +244,6 @@ function downGear(s, spec, v) {
  * @param {ReturnType<typeof createVehicleState>} s @param {CarSpec} spec @param {number} accel @param {number} dt
  */
 function freeRev(s, spec, accel, dt) {
-  if (s.blown) {
-    s.idleTime = (s.idleTime || 0) + dt;
-    const phase = s.idleTime * 4 + s.x * 0.05 + s.z * 0.05;
-    const noise = Math.sin(phase) * 240 + Math.sin(phase * 2.3 + 1.1) * 110;
-    const target = clamp(1450 + noise + accel * 200, 1100, 1850);
-    const rpm = s.rpm + (target - s.rpm) * (1 - Math.exp(-dt / 0.15));
-    return clamp(rpm, 900, LIMP_RPM);
-  }
   const e = spec.engine;
   const throttle = s.limiter > 0 ? 0 : accel;
   const torque = torqueAt(spec, s.rpm) * e.peakTorque * throttle;
@@ -280,6 +278,10 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   let vL = s.vx * lx + s.vz * lz;
   const vF0 = vF;
   const speed = Math.hypot(s.vx, s.vz);
+
+  s.starting = s.ignition ? Math.max(0, s.starting - dt) : 0;
+  s.engineOn = s.ignition && s.starting <= 0 && s.fuel > 0 && !s.totaled && !(s.blown && s.burn >= BURN_OUT);
+  stepTires(s, dt);
 
   // ── Ground and vertical motion ────────────────────────────────────────────
   const gp = groundAt(s, spec, ground);
@@ -406,7 +408,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
 
   // ── Engine ────────────────────────────────────────────────────────────────
   let rpm;
-  if (dir === 0 || s.blown || s.spun) rpm = freeRev(s, spec, accel, dt);
+  if (dir === 0 || s.spun) rpm = freeRev(s, spec, accel, dt);
   else {
     rpm = wheelRpm;
     // The clutch slips in the launch gears: the engine runs above the wheels, by an amount that
@@ -417,13 +419,11 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     if (s.shiftTimer > 0) rpm = lerp(s.rpm, rpm, 0.2);
     rpm = Math.max(rpm, eng.idle);
   }
-  if (s.blown) rpm = Math.min(rpm, LIMP_RPM);
   let torque = 0;
   if (!s.engineOn) {
     rpm = 0;
   } else if (s.shiftTimer <= 0 || dir === 0) {
-    const cap = s.blown ? Math.min(LIMP_RPM, eng.redline) : eng.redline;
-    if (s.blown || rpm < cap) torque = torqueAt(spec, rpm) * eng.peakTorque * accel;
+    if (rpm < eng.redline) torque = torqueAt(spec, rpm) * eng.peakTorque * accel;
     else s.limiter = 0.08;
   }
   s.limiter = Math.max(0, s.limiter - dt);
@@ -452,9 +452,10 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const v2 = speed * speed;
   const downF = sfF.loose ? 0 : spec.aero.front * v2;
   const downR = sfR.loose ? 0 : spec.aero.rear * v2;
-  const muF = spec.tire.mu * sfF.mu * (sfF.loose ? spec.tire.looseGrip : 1) * s.tireGrip;
+  const slick = 1 - 0.72 * s.oil;
+  const muF = spec.tire.mu * sfF.mu * (sfF.loose ? spec.tire.looseGrip : 1) * s.gripF * slick;
   const hb = s.handbrake ? 0.5 : 1;
-  const muR = spec.tire.mu * spec.tire.rearMu * sfR.mu * (sfR.loose ? spec.tire.looseGrip : 1) * s.tireGrip;
+  const muR = spec.tire.mu * spec.tire.rearMu * sfR.mu * (sfR.loose ? spec.tire.looseGrip : 1) * s.gripR * slick;
   const press = s.contact ? Math.max(0.15, s.air ? 0.4 : s.press) : 0;
   const capF = muF * (Nf * press + downF);
   const capR = muR * (Nr * press + downR);
@@ -543,6 +544,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   let Ff = FxF * cs - FyF * sn + FxR;
   let Fl = FxF * sn + FyF * cs + FyR;
   const yawTorque = s.contact ? b * (FxF * sn + FyF * cs) - c * FyR : 0;
+  if (s.contact) Ff += s.push * m;
   // Flat tires drag: the top speed falls by tireTop, so the drag grows by its inverse square.
   Ff -= (spec.drag / (s.tireTop * s.tireTop)) * vF * Math.abs(vF);
   Fl -= spec.drag * 2 * vL * Math.abs(vL);
@@ -559,11 +561,12 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   s.vz += (aF * fz + aL * lz) * dt;
   s.yawRate += (yawTorque / spec.yawInertia) * dt;
   if (!s.contact) s.yawRate *= 1 - 0.4 * dt;
+  else if (s.tirePull) s.yawRate += s.tirePull * clamp(vF / 14, -1, 1) * dt;
 
   // ── Stability hold ────────────────────────────────────────────────────────
   s.loose = s.handbrake ? 1 : Math.max(0, s.loose - dt / HOLD.back);
   if (s.contact && speed > HOLD.from && s.loose < 1) {
-    const hold = (1 - s.loose) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
+    const hold = (1 - s.loose) * (1 - 0.85 * s.oil) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
     const most = (capF + capR) / m / speed;
     const asked = clamp((vF * Math.tan(-input.steer * lock)) / L, -most, most);
     const over = s.yawRate - asked;
@@ -625,7 +628,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   s.vLong = vF;
   s.vLat = vL;
   s.speed = sp;
-  s.rpm = dir === 0 || s.blown || s.spun ? rpm : lerp(s.rpm, rpm, 0.25);
+  s.rpm = dir === 0 || s.spun ? rpm : lerp(s.rpm, rpm, 0.25);
   s.wheelAngle += ((vF + dir * s.slip * (spec.drive === 'AWD' ? 1 : 0.6)) / r) * dt;
 
   stepEngineHealth(s, spec, rpm, dir === 0 || s.spun || s.shiftTimer > 0 ? 0 : wheelRpm, dt);
@@ -633,10 +636,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
 
   if (s.engineOn) {
     s.fuel -= (0.0012 + spec.fuel.burn * accel * clamp(rpm / eng.redline, 0.2, 1)) * dt;
-    if (s.fuel <= 0) {
-      s.fuel = 0;
-      s.engineOn = false;
-    }
+    if (s.fuel <= 0) s.fuel = 0;
   }
   return s;
 }

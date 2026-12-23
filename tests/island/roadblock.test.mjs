@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planRoadblock, shouldSetRoadblock, tooNearBlock, planSpikes, hitSpikes, spikePenalty } from '../../src/police/roadblock.js';
+import { planRoadblock, shouldSetRoadblock, tooNearBlock, planSpikes, hitSpikes } from '../../src/police/roadblock.js';
 import { PursuitView } from '../../src/police/pursuit-view.js';
 import { TrafficSim } from '../../src/traffic/sim.js';
 import { carById } from '../../src/vehicles/specs.js';
@@ -71,25 +71,12 @@ test('a spike strip goes across the roadblock gap at heat 4 and up', () => {
   assert.equal(planSpikes(block, 3), null, 'no strip below heat 4');
 });
 
-test('running over a strip flattens the tires, and they mend over time', () => {
+test('a car on the strip hits it, one beside it does not', () => {
   const block = planRoadblock(ctx(), 4);
   const strip = planSpikes(block, 4);
   assert.equal(hitSpikes(strip, { x: strip.x + 50, z: strip.z }), false, 'a car far from the strip misses it');
   assert.ok(hitSpikes(strip, { x: strip.x + 1, z: strip.z }), 'a car on the strip hits it');
 
-  // The tires go flat within a second and a half of the strip, then mend over time.
-  const fresh = spikePenalty(0.5);
-  assert.ok(fresh.active);
-  assert.ok(fresh.grip < 1, 'grip is down once the tires flatten');
-  assert.ok(fresh.top < 1, 'top speed is down too');
-  // As it flattens the penalty deepens, then it mends.
-  const worse = spikePenalty(6);
-  assert.ok(worse.grip < fresh.grip, 'the flatness builds over the first seconds');
-  const mending = spikePenalty(20);
-  assert.ok(mending.active, 'still flat but healing');
-  const done = spikePenalty(40);
-  assert.equal(done.active, false, 'the tires mend after the timer');
-  assert.ok(done.grip > worse.grip, 'and grip comes back');
 });
 
 test('planRoadblock returns barriers clearing units and gap, within carriageway', () => {

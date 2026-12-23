@@ -23,6 +23,14 @@ export class PursuitView {
     const m = models.spike_strip;
     /** @type {THREE.Object3D} */
     this.strip = m ? meshOf(m) : new THREE.Mesh(new THREE.BoxGeometry(STRIP_LENGTH, 0.06, 0.3), new THREE.MeshBasicMaterial({ color: 0x404448 }));
+    /** The strip's warning lamps, which blink. @type {any} */
+    this.stripLamp = null;
+    const lampAt = m ? m.materials.findIndex((mt) => mt.name === 'lamp') : -1;
+    const strip = /** @type {THREE.Mesh} */ (this.strip);
+    if (lampAt >= 0 && Array.isArray(strip.material)) {
+      strip.material = [...strip.material];
+      this.stripLamp = strip.material[lampAt] = strip.material[lampAt].clone();
+    }
     this.strip.visible = false;
     this.group.add(this.strip);
 
@@ -55,6 +63,7 @@ export class PursuitView {
   step(dt, barriers = []) {
     this.time += dt;
     const lit = (this.time * 2) % 1 < 0.5;
+    this.stripLamp?.color.setHex((this.time * 4) % 1 < 0.5 ? 0xff2a14 : 0x2a0600);
 
     while (this.barrierMeshes.length < barriers.length) {
       const bm = this.models.police_barrier;

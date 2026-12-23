@@ -477,7 +477,7 @@ window.__lowbeam = {
   getHeat() {
     const police = /** @type {any} */ (drive)?.police;
     if (!police || state !== 'drive') return null;
-    return { level: police.level, value: police.heat?.value ?? police.level, pursuit: !!police.active };
+    return { level: police.level, value: police.heat?.value ?? police.level, pursuit: !!police.active, cooldown: police.pursuit?.pstate === 'cooldown' };
   },
   getRoute() {
     return tracker.getRouteInfo();
@@ -486,7 +486,7 @@ window.__lowbeam = {
     get arsenal() {
       return drive?.arsenal ?? null;
     },
-    /** Queues a press of weapon slot 0, 1 or 2 for the next drive step. @param {number} slot */
+    /** Queues a press of weapon slot 0 to 4 for the next drive step. @param {number} slot */
     fire(slot) {
       return drive ? drive.fireWeapon(slot) : false;
     },

@@ -16,6 +16,10 @@ import { bakeGeometry } from '../render/bake.js';
 import { clamp, damp } from '../core/mathx.js';
 import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, stationCurve } from './loft.js';
 import { lensSpots } from '../traffic/wheels.js';
+import { rolledOffset } from '../traffic/tumble.js';
+import { wheelCode, wheelSag } from './damage.js';
+
+const _over = { x: 0, y: 0 };
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
 /** @typedef {[number, number, number]} V3 */
@@ -545,23 +549,23 @@ export class Kit {
 
 /**
  * @param {CarSpec} spec @param {{ color: number, accent: number }} paint @param {BodyDef} def
- * @param {'local' | 'baked'} light
+ * @param {'local' | 'baked'} light @param {any} crush the uniforms that push the body in (`patchPsx`)
  */
-function makeMaterials(spec, paint, def, light) {
+function makeMaterials(spec, paint, def, light, crush) {
   const o = light === 'baked' ? { baked: true } : { local: true };
   const dbl = { side: THREE.DoubleSide };
   /** A made body mirrors its surroundings; a lofted one keeps the plain PS1 look. @param {number} g */
   const shine = (g) => (def.model && HERO_MODELS[def.model] ? { gloss: g } : {});
   return {
-    paint: psxPhong({ color: paint.color, specular: 0x3a3a3a, shininess: 36, ...shine(0.55), ...dbl, ...o }),
-    accent: psxPhong({ color: paint.accent, specular: 0x2a2a2a, shininess: 30, ...shine(0.4), ...dbl, ...o }),
-    glass: psxPhong({ map: glassTexture(), specular: 0x383838, shininess: 60, ...shine(0.8), ...o }),
-    trim: psxLambert({ color: 0x1e1f22, ...dbl, ...o }),
-    under: psxLambert({ color: 0x060606, ...dbl, ...o }),
-    chrome: psxPhong({ color: 0xb4b8be, specular: 0xffffff, shininess: 90, ...shine(1), ...dbl, ...o }),
-    lamp: psxBasic({ color: 0xfff1d0 }),
-    tail: psxBasic({ color: TAIL_DIM.clone() }),
-    plate: psxLambert({ map: plateTexture(def.plate, def.widePlate), ...o }),
+    paint: psxPhong({ color: paint.color, specular: 0x3a3a3a, shininess: 36, ...shine(0.55), ...dbl, ...o, crush }),
+    accent: psxPhong({ color: paint.accent, specular: 0x2a2a2a, shininess: 30, ...shine(0.4), ...dbl, ...o, crush }),
+    glass: psxPhong({ map: glassTexture(), specular: 0x383838, shininess: 60, ...shine(0.8), ...o, crush }),
+    trim: psxLambert({ color: 0x1e1f22, ...dbl, ...o, crush }),
+    under: psxLambert({ color: 0x060606, ...dbl, ...o, crush }),
+    chrome: psxPhong({ color: 0xb4b8be, specular: 0xffffff, shininess: 90, ...shine(1), ...dbl, ...o, crush }),
+    lamp: psxBasic({ color: 0xfff1d0, crush }),
+    tail: psxBasic({ color: TAIL_DIM.clone(), crush }),
+    plate: psxLambert({ map: plateTexture(def.plate, def.widePlate), ...o, crush }),
     tire: psxLambert({ color: 0x151515, ...o }),
     rim: psxPhong({ map: rimTexture(def.rim, def.model ? 256 : 64), ...shine(0.35), color: def.rimColor === 'accent' ? paint.accent : def.rimColor, specular: 0x777777, shininess: 60, ...o }),
   };
@@ -581,7 +585,9 @@ export class CarModel {
     this.spec = spec;
     this.def = BODIES[spec.id];
     this.paintIndex = paintIndex;
-    this.mats = makeMaterials(spec, spec.paints[paintIndex], this.def, light);
+    /** How far the body is pushed in (damage.js), its half sizes, and 1 once it has burnt out. */
+    this.crush = { uDent: { value: new THREE.Vector4() }, uHalf: { value: new THREE.Vector3(spec.width / 2, 1.3, spec.length / 2) }, uBurnt: { value: 0 } };
+    this.mats = makeMaterials(spec, spec.paints[paintIndex], this.def, light, this.crush);
 
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';
@@ -597,7 +603,7 @@ export class CarModel {
     this.kit = new Kit(spec, this.def);
     const hero = this.def.model ? HERO_MODELS[this.def.model] : undefined;
     if (hero) {
-      this.body = meshBody(hero, this.kit, this.mats);
+      this.body = meshBody(hero, this.kit, this.mats, this.crush);
     } else {
       this.kit.loft();
       this.def.parts(this.kit);
@@ -717,18 +723,31 @@ export class CarModel {
    */
   pose(s, dt, pos) {
     const p = pos || s;
-    this.group.position.set(p.x, p.y, p.z);
-    this.group.rotation.set(-s.pitch, p.yaw, s.roll);
+    const r = this.spec.wheelRadius;
+    const code = wheelCode(s.tires);
+    const sag = wheelSag(s.hop ? 0 : code, r, this.spec.wheelbase, this.spec.track);
+    const over = _over;
+    over.x = over.y = 0;
+    if (s.hop) rolledOffset(s.hop.roll, this.spec.width, 1.3, over, s.hop.pitch, this.spec.length);
+    this.group.position.set(p.x + over.x * Math.cos(p.yaw), p.y + sag.y + over.y + (s.hop?.h ?? 0), p.z - over.x * Math.sin(p.yaw));
+    this.group.rotation.set(-s.pitch - sag.pitch + (s.hop?.pitch ?? 0), p.yaw, s.roll + sag.roll + (s.hop?.roll ?? 0));
+    this.shadow.visible = !s.hop;
+    this.crush.uDent.value.fromArray(s.dent);
+    this.crush.uBurnt.value = s.totaled ? Math.min(1, s.wreckAge / 3) : 0;
     this.lean.rotation.set(s.ride.pitch, 0, s.ride.roll);
     this.lean.position.y = LEAN_Y + s.ride.y;
-    for (const w of this.wheels) {
+    this.wheels.forEach((w, i) => {
+      const tire = s.tires[i];
+      w.pivot.visible = tire !== 'gone';
+      // The rim runs on a flat: squashed as it stands, whatever way it is turned.
+      w.pivot.scale.y = tire === 'flat' ? 0.86 : 1;
       w.spin.rotation.x = s.wheelAngle;
       if (w.front) w.pivot.rotation.y = s.steer;
       // Off the ground the wheels hang out of their arches.
-      w.pivot.position.y = damp(w.pivot.position.y, this.spec.wheelRadius - (s.contact ? 0 : 0.07), 14, dt);
-    }
-    this.setBrake(s.braking ? 1 : 0);
-    this.setLamps(tailLampsOn(psxUniforms.uLamp.value, psxUniforms.uWet.value));
+      w.pivot.position.y = damp(w.pivot.position.y, r * (tire === 'flat' ? 0.86 : 1) - sag.y - (s.contact ? 0 : 0.07), 14, dt);
+    });
+    this.setBrake(s.braking && !s.totaled ? 1 : 0);
+    this.setLamps(s.ignition && !s.totaled && tailLampsOn(psxUniforms.uLamp.value, psxUniforms.uWet.value));
     if (this.flares.visible) {
       const bx = -Math.sin(p.yaw);
       const bz = -Math.cos(p.yaw);
@@ -802,10 +821,10 @@ function heroParts(model, kit) {
 
 /**
  * A player car's body from its model.
- * @param {HeroModel} model @param {Kit} kit @param {Record<string, THREE.Material>} mats
+ * @param {HeroModel} model @param {Kit} kit @param {Record<string, THREE.Material>} mats @param {any} crush
  */
-function meshBody(model, kit, mats) {
-  for (const [key, color] of Object.entries(heroParts(model, kit))) mats[key] ??= psxLambert({ color, side: THREE.DoubleSide, local: true });
+function meshBody(model, kit, mats, crush) {
+  for (const [key, color] of Object.entries(heroParts(model, kit))) mats[key] ??= psxLambert({ color, side: THREE.DoubleSide, local: true, crush });
   return kit.b.mesh(mats, ORDER);
 }
 

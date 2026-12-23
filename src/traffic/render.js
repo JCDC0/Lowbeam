@@ -30,6 +30,7 @@ import { createMotion, stepMotion } from './motion.js';
 import { lensSpots } from './wheels.js';
 import { wrapAngle } from '../core/mathx.js';
 import { rolledOffset } from './tumble.js';
+import { wheelSag } from '../vehicles/damage.js';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -84,6 +85,8 @@ const BAR_BLUE_LIGHT = new THREE.Color(0.12, 0.3, 1.7);
 const SIGNAL_LIGHT = { range: 6.5, cos: 0.1 };
 const SIGNAL_POOLS = 3;
 const SIGNAL_LIGHT_COLOR = new THREE.Color(1.1, 0.48, 0.04);
+/** A burning car's light: all round it, orange. */
+const FIRE_LIGHT = { range: 20, cos: -1 };
 /** A headlight beam's color. */
 const HEAD_LIGHT = new THREE.Color(1.0, 0.94, 0.8);
 /** Seconds on and off for an indicator, so a queue does not blink in unison. */
@@ -124,16 +127,21 @@ export class TrafficRenderer {
     parent.add(this.root);
     this.time = 0;
     this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, wheels: true, gloss: 0.5, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
-    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
+    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, dent: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
     this.meshes = new Map();
     for (const kind of ALL_KINDS) {
       const max = isUnit(kind) ? 34 : kind.length > 7 ? 10 : 28;
       const geo = buildKindGeometry(kind, models);
       const brake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       geo.setAttribute('aBrake', brake);
-      const roll = new THREE.InstancedBufferAttribute(new Float32Array(max * 2), 2);
+      const roll = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
       geo.setAttribute('aRoll', roll);
+      const dent = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+      geo.setAttribute('aDent', dent);
       if (!geo.getAttribute('aHub')) geo.setAttribute('aHub', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 4), 4));
+      // The body's own half sizes, for what crushes it.
+      const hub = geo.getAttribute('aHub');
+      for (let i = 0; i < hub.count; i++) if (hub.getW(i) < 0.5) hub.setXYZW(i, kind.width / 2, kind.height, kind.length / 2, 0);
       // A hand-made box body (the tanker) shines on its paint alone.
       if (!geo.getAttribute('aGloss')) geo.setAttribute('aGloss', geo.getAttribute('aPaint'));
       const mesh = new THREE.InstancedMesh(geo, this.material, max);
@@ -142,7 +150,7 @@ export class TrafficRenderer {
       mesh.count = 0;
       mesh.name = kind.id;
       this.root.add(mesh);
-      this.meshes.set(kind.id, { mesh, brake, roll, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
+      this.meshes.set(kind.id, { mesh, brake, roll, dent, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
     }
     const flat = new THREE.PlaneGeometry(1, 1);
     flat.rotateX(-Math.PI / 2);
@@ -169,6 +177,8 @@ export class TrafficRenderer {
     this.near = [];
     /** The player, whom the light bars face. @type {{ x: number, z: number } | undefined} */
     this.focus = undefined;
+    /** Burning cars' lights, nearest first (`DamageFx.fires`). @type {{ x: number, y: number, z: number, power: number }[]} */
+    this.fires = [];
     this.trails = new LightTrails(RACER_TRAILS * 2);
     this.root.add(this.trails.mesh);
     /** @type {{ a: import('./sim.js').Agent, d: number }[]} */
@@ -207,10 +217,11 @@ export class TrafficRenderer {
       _off.x = 0;
       _off.y = 0;
       if (hop) rolledOffset(hop.roll, a.kind.width, a.kind.height, _off, hop.pitch, a.kind.length);
+      const sag = wheelSag(hop ? 0 : a.wheels || 0, a.kind.height * 0.23, a.kind.length * 0.58, a.kind.width * 0.85);
       _q.setFromAxisAngle(UP, a.yaw);
-      _p.set(a.x + _off.x * Math.cos(a.yaw), mo.y + (a.landY || 0) + _off.y + (hop ? hop.h : mo.ride.y * RIDE_SHARE), a.z - _off.x * Math.sin(a.yaw));
+      _p.set(a.x + _off.x * Math.cos(a.yaw), mo.y + sag.y + (a.landY || 0) + _off.y + (hop ? hop.h : mo.ride.y * RIDE_SHARE), a.z - _off.x * Math.sin(a.yaw));
       const share = hop ? 0 : RIDE_SHARE;
-      _e.set(-mo.pitch + mo.ride.pitch * share + (hop ? hop.pitch : 0), 0, mo.roll + mo.ride.roll * share + (hop ? hop.roll : 0));
+      _e.set(-mo.pitch - sag.pitch + mo.ride.pitch * share + (hop ? hop.pitch : 0), 0, mo.roll + sag.roll + mo.ride.roll * share + (hop ? hop.roll : 0));
       _q.multiply(_tilt.setFromEuler(_e));
       const f = a.fade < 1 ? Math.max(0.01, a.fade) : 1;
       _s.set(f, f, f);
@@ -219,12 +230,14 @@ export class TrafficRenderer {
       body.m.copy(_m);
       _c.set(a.paint);
       // A destroyed unit is burnt black; a badly hurt one is dulled by smoke and dents.
-      if (a.destroyed) _c.multiplyScalar(0.16);
+      if (a.destroyed || a.totaled) _c.multiplyScalar(0.16);
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
       m.brake.setX(i, a.brake);
       this.rollWheels(body, a, dt);
-      m.roll.setXY(i, body.rolled, body.steer);
+      m.roll.setXYZ(i, body.rolled, body.steer, a.wheels || 0);
+      const d = a.dent;
+      m.dent.setXYZW(i, d ? d[0] : 0, d ? d[1] : 0, d ? d[2] : 0, d ? d[3] : 0);
       if (shadows < MAX_SHADOWS && near) {
         // The shadow lies on the slope, whatever the car does above it.
         _q.setFromAxisAngle(UP, a.yaw).multiply(_tilt.setFromEuler(_e.set(-mo.pitch, 0, mo.roll)));
@@ -236,7 +249,7 @@ export class TrafficRenderer {
       if (focus) {
         const d = Math.hypot(a.x - focus.x, a.z - focus.z);
         // A burnt-out unit or dark undercover car throws no light.
-        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed && !a.undercover) this.near.push({ a, d });
+        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed && !a.totaled && !a.undercover) this.near.push({ a, d });
         if (d < TRAIL_RANGE && a.kind.id.startsWith('rv-') && a.fade >= 1) this.racers.push({ a, d });
       }
     }
@@ -254,6 +267,7 @@ export class TrafficRenderer {
       if (m.mesh.instanceColor) m.mesh.instanceColor.needsUpdate = true;
       m.brake.needsUpdate = true;
       m.roll.needsUpdate = true;
+      m.dent.needsUpdate = true;
     }
   }
 
@@ -349,6 +363,7 @@ export class TrafficRenderer {
         f++;
       }
     }
+    for (const f of this.fires) beam(f.x, f.y + 0.6, f.z, FIRE_LIGHT.range, 0, -1, 0, FIRE_LIGHT.cos, _c.setRGB(1.9 * f.power, 0.72 * f.power, 0.16 * f.power));
     for (const [x, y, z, col] of bars) beam(x, y, z, BAR_LIGHT.range, 0, -1, 0, BAR_LIGHT.cos, col);
     for (const [x, y, z] of signals) beam(x, y + 0.5, z, SIGNAL_LIGHT.range, 0, -1, 0, SIGNAL_LIGHT.cos, SIGNAL_LIGHT_COLOR);
     for (const { a } of this.near) {

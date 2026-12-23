@@ -1,7 +1,7 @@
 /**
  * Engine health: coolant and exhaust temperature, over-rev damage, the money shift and
- * limp mode. Pure, no three.js. `physics.js` calls `stepEngineHealth` once per tick with
- * the engine rpm it just used, and reads `thermalDerate` and `limpScale` back when it
+ * the fire after it. Pure, no three.js. `physics.js` calls `stepEngineHealth` once per tick with
+ * the engine rpm it just used, and reads `thermalDerate` and `healthScale` back when it
  * works out torque.
  *
  *  - temp: coolant, 80 to 120 C. Load heats it, airflow from speed cools it, slowly.
@@ -12,8 +12,8 @@
  *  - damage: 0 to 1, builds while over-revving. At 1 the engine is blown.
  *  - blown: the engine is wrecked. Rpm driven by the wheels at or above the blow limit
  *    (a money shift: 5th to 1st at speed, or into reverse while moving) blows it at once.
- *    Temperature and exhaust peg at their maximum, torque falls to a quarter, the rpm is
- *    capped and the car creeps. `repairEngine` clears all of it.
+ *    Temperature and exhaust peg at their maximum and it burns: for `BURN_OUT` seconds it still pulls, ever
+ *    less, spilling oil and fire; then it stands. `repairEngine` clears all of it.
  */
 
 import { clamp, smoothstep } from '../core/mathx.js';
@@ -34,11 +34,9 @@ export const BLOW_RPM = 11000;
 const OVERREV_DEADZONE = 150;
 /** Damage per second at full over-rev. */
 const DAMAGE_RATE = 0.18;
-/** A blown engine makes this fraction of its torque and may not rev past `LIMP_RPM`. */
-export const LIMP_TORQUE = 0.25;
-export const LIMP_RPM = 2000;
-/** Meters per second above which a blown engine's torque tapers to nothing. */
-const LIMP_SPEED = [14, 18];
+/** Seconds a burning engine still pulls, and the share of its torque it begins with. */
+export const BURN_OUT = 9;
+const BURN_TORQUE = 0.6;
 /** Seconds the wheels grab when the engine seizes at the moment it blows. */
 const SEIZE_TIME = 0.35;
 
@@ -51,13 +49,12 @@ export function thermalDerate(temp) {
 }
 
 /**
- * Torque multiplier from damage and limp mode.
+ * Torque multiplier from damage and the fire.
  * @param {VehicleState} s
  */
 export function healthScale(s) {
   if (!s.blown) return 1 - 0.2 * s.damage;
-  const v = Math.abs(s.vLong);
-  return LIMP_TORQUE * (1 - smoothstep(LIMP_SPEED[0], LIMP_SPEED[1], v));
+  return BURN_TORQUE * Math.max(0, 1 - (s.burn / BURN_OUT) ** 2);
 }
 
 /** First-order lag toward a target with separate rise and fall time constants. */
@@ -86,6 +83,7 @@ export function stepEngineHealth(s, spec, rpm, wheelRpm, dt) {
     s.damage = Math.min(1, s.damage + DAMAGE_RATE * Math.pow(s.overrev, 1.5) * dt);
     if (on && (wheelRpm >= blow || s.damage >= 1)) {
       s.blown = true;
+      s.burn = 0;
       s.damage = 1;
       s.blowCount++;
       s.seize = SEIZE_TIME;
@@ -94,10 +92,11 @@ export function stepEngineHealth(s, spec, rpm, wheelRpm, dt) {
 
   const airflow = clamp(s.speed / 28, 0, 1);
   const tempTarget = on ? 84 + 30 * s.load * (1.15 - 0.75 * airflow) + 7 * (1 - airflow) - 3 * airflow + 22 * s.overrev : 80;
-  s.temp = clamp(follow(s.temp, tempTarget, 22, 40, dt), TEMP_MIN, TEMP_MAX);
+  s.temp = clamp(follow(s.temp, tempTarget, 22, on ? 40 : 13, dt), TEMP_MIN, TEMP_MAX);
   const exhTarget = on ? 330 + 560 * Math.pow(s.load, 0.85) * (0.45 + 0.55 * rpmFrac) + 140 * s.overrev : EXH_MIN;
   s.exh = clamp(follow(s.exh, exhTarget, 1.6, 3.5, dt), EXH_MIN, EXH_MAX);
   if (s.blown) {
+    s.burn += dt;
     s.temp = TEMP_MAX;
     s.exh = EXH_MAX;
   }
@@ -110,6 +109,7 @@ export function stepEngineHealth(s, spec, rpm, wheelRpm, dt) {
 export function repairEngine(s) {
   s.damage = 0;
   s.blown = false;
+  s.burn = 0;
   s.overrev = 0;
   s.seize = 0;
   s.temp = TEMP_START;

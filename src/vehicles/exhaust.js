@@ -8,12 +8,14 @@
  *  - sparks 0 to 1: a steady stream of sparks while over-revving, a short one on a shift.
  *  - smoke 0 to 1: a puff the moment the engine blows, then dense smoke for as long as it
  *    stays blown; thin smoke from a badly damaged engine.
+ *  - fire 0 to 1: flames out of the pipes of a blown engine; heat 0 to 1: how hot the pipes are.
  *  - pops: counter, +1 for every bang; `level` is the size of the last one.
  *  - n2o 0 to 1: the long blue flame while nitrous flows (`nitrous.js`); it lights in a tenth
  *    of a second and dies in a quarter.
  */
 
 import { clamp, lerp } from '../core/mathx.js';
+import { BURN_OUT } from './thermal.js';
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
 /** @typedef {ReturnType<typeof createFx>} Fx */
@@ -26,7 +28,7 @@ const PUFF_TIME = 1.8;
 export function createFx() {
   return {
     flame: 0, sparks: 0, smoke: 0, pops: 0, level: 0, n2o: 0,
-    burst: 0, puff: 0, queue: 0, gap: 0, crackle: 0, peak: 0, shifts: 0, blows: 0, seed: 1,
+    burst: 0, puff: 0, fire: 0, heat: 0, queue: 0, gap: 0, crackle: 0, peak: 0, shifts: 0, blows: 0, seed: 1,
   };
 }
 
@@ -97,6 +99,9 @@ export function stepExhaust(s, spec, dt) {
     fx.puff = PUFF_TIME;
   }
   fx.puff = Math.max(0, fx.puff - dt);
-  const steady = s.blown ? 0.7 : s.damage > 0.4 ? 0.2 * s.damage : 0;
-  fx.smoke = on || s.blown ? Math.max(steady, Math.min(1, fx.puff / 0.8)) : 0;
+  const steady = s.blown ? 0.85 : Math.max(s.damage > 0.4 ? 0.35 * s.damage : 0, s.hull < 0.4 ? 0.7 * (0.4 - s.hull) : 0);
+  fx.smoke = (on || s.blown) && !s.totaled ? Math.max(steady, Math.min(1, fx.puff / 0.8)) : 0;
+  // The pipes burn as long as the engine pulls, then lick out over a quarter of a minute.
+  fx.fire = s.blown && !s.totaled ? clamp(1.25 - Math.max(0, s.burn - BURN_OUT) / 16, 0, 1) : 0;
+  fx.heat = on ? clamp((s.exh - 620) / 260, 0, 1) : Math.max(0, fx.heat - dt * 0.3);
 }

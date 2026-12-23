@@ -21,15 +21,21 @@ import { TollMeter } from './world/toll.js';
 import { TrafficNet } from './traffic/net.js';
 import { TrafficSim } from './traffic/sim.js';
 import { TrafficRenderer } from './traffic/render.js';
+import { Debris } from './traffic/debris.js';
+import { DebrisView } from './traffic/debris-view.js';
+import { launch, stepHop } from './traffic/tumble.js';
+import { OilSlicks } from './world/oil.js';
+import { OilView } from './world/oil-view.js';
+import { battered, bodyCost, crash, mendBody, spikeTires } from './vehicles/damage.js';
 import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
 import { wrapAngle } from './core/mathx.js';
 import { createGauges, stepGauges } from './vehicles/gauges.js';
-import { repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
+import { BURN_OUT, repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { BountyBank } from './race/bank.js';
-import { Arsenal, HELI_MINE, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
+import { Arsenal, HELI_MINE, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
 import { FX, armedTagAlpha } from './weapons/look.js';
@@ -50,7 +56,7 @@ import { Dispatcher, createDropPlanner, onDropRoute, straightNext } from './poli
 import { planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
-import { lotBays } from './world/lots.js';
+import { bayAt, lotBays } from './world/lots.js';
 import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
@@ -60,6 +66,7 @@ import { HeliView, meshOf } from './police/heli-view.js';
 import { Carrier, planDrop, planRunningDrop } from './police/carrier.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
+import { DAMAGE, health } from './police/units.js';
 import { kindModel } from './traffic/bodies.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
@@ -118,6 +125,25 @@ const DECK_RESET = 12;
 /** How close the car's center must be to a pump to use it. */
 const PUMP_REACH = 3.6;
 const MAX_STEPS = 12;
+/** How well a place hides the player: a bay with a roof and walls, a deck overhead or a hideout's yard, and what a dead silent engine adds. */
+const HIDE = { bay: 4, cover: 2.5, silent: 1.6 };
+/** A searching or patrolling unit makes out a dark, silent, standing car from this near (m): in the open, and in a bay. */
+const DARK_SEEN = { open: 16, bay: 5 };
+/** Seconds the starter turns, and a garage's rest between two repairs. */
+const START_TIME = 0.7;
+const GARAGE_REST = 6;
+/** Seconds after the end of the car until it is towed, or the police have it. */
+const WRECK_WAIT = 4.5;
+/** The most speed a turbo adds each second (m/s2), and how much less far the police see through a jammer. */
+const TURBO_PUSH = 14;
+const JAM_SIGHT = 0.6;
+/** Parts, slicks and slides happen this near the player (m). */
+const DEBRIS_RANGE = 170;
+/** Meters between two drops of a trail of oil. */
+const OIL_STEP = 1.3;
+
+/** What everything on the car costs to mend, yen. @param {any} s */
+const mendCost = (s) => repairCost(s) + bodyCost(s);
 
 /** Whether a racer is in a street race or police chase now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
 const racesNow = (a) => (!!a.race && !a.race.done) || !!a.chase;
@@ -203,6 +229,20 @@ export class Drive {
     this.raceEndTimer = 0;
     this.trafficView = new TrafficRenderer(world.root, world.models);
     this.damageFx = new DamageFx(world.root);
+    this.oil = new OilSlicks();
+    this.debris = new Debris();
+    this.debrisView = new DebrisView(world.root);
+    /** Meters since the last drop of oil: the player's (0) and the hurt units'. @type {Map<number, number>} */
+    this.oilRun = new Map();
+    this.sparkTimer = 0;
+    this.garageAt = -Infinity;
+    /** The engine was stopped and the throttle has been let go since, so the next push starts it. */
+    this.keyReady = false;
+    /** The bay the player stands in, and whether the police saw them go in. */
+    this.bay = null;
+    this.baySeen = false;
+    this.hide = 1;
+    this.jam = 0;
     this.arsenal = new Arsenal();
     this.nitrousEarn = new NitrousEarn();
     this.weaponFx = new WeaponEffects(world.root);
@@ -212,10 +252,10 @@ export class Drive {
     this.weaponView = null;
     /** @type {import('./vehicles/nitrous-earn.js').EarnReason[]} */
     this.weaponReasons = [];
-    /** @type {[boolean, boolean, boolean]} */
-    this.queuedFire = [false, false, false];
-    /** @type {[boolean, boolean, boolean]} */
-    this.lastFired = [false, false, false];
+    /** @type {boolean[]} */
+    this.queuedFire = PLAYER_SLOTS.map(() => false);
+    /** @type {boolean[]} */
+    this.lastFired = PLAYER_SLOTS.map(() => false);
     /** @type {import('./weapons/arsenal.js').ThreatView | null} */
     this.prevThreat = null;
     this.lockTickTimer = 0;
@@ -298,6 +338,7 @@ export class Drive {
     this.solid = (x, z, y) => this.colliders.solidAt(x, z, y) || terrain.at(x, z) > y + 0.5;
     this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.solid);
     this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, y + 1).h;
+    this.oilView = new OilView(world.root, this.traffic.groundAt);
     this.traffic.hitWorld = (x, z, r, y) => {
       const c = this.colliders.probe(x, z, r, y);
       return c && { nx: c.nx, nz: c.nz, depth: c.depth, px: c.px, pz: c.pz };
@@ -319,7 +360,7 @@ export class Drive {
         skyline: new Skyline((x, z) => hf.at(x, z), roofs, WORLD_HALF),
         groundAt: (x, z) => world.ground.at(x, z).h,
         // A car under a deck is out of the light.
-        covered: (x, z, y) => world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5,
+        covered: (x, z, y) => world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5 || !!bayAt(world.ground.lots, x, z),
         stations: stationPads,
         solid: this.solid,
         heat: 3,
@@ -498,9 +539,12 @@ export class Drive {
     const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
     /** Angle of (x, z) from the view direction. @param {number} x @param {number} z */
     const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
+    // Dark and silent, the player is a shape beside the road for whoever is not after them this moment.
+    const dark = !s.ignition && s.speed < 1 && !this.baySeen && !(this.police.active && this.police.pursuit?.pstate === 'pursuit');
+    const seenAt = dark ? DARK_SEEN[this.bay ? 'bay' : 'open'] : sightRange * (1 - JAM_SIGHT * this.jam);
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
-      const clear = d < sightRange && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
+      const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
       return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
@@ -525,7 +569,8 @@ export class Drive {
       provoke: this.chaseProvoke,
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
-      hiding: this.inHidingSpot(s),
+      hiding: this.hide,
+      totaled: s.totaled && s.wreckAge > WRECK_WAIT,
       money: this.money,
       pickStation: (p) => {
         const st = this.stations.pick(p);
@@ -609,14 +654,17 @@ export class Drive {
       this.setHelis(tailedRacer ? 1 : 0);
     }
 
-    // The tires, the money and the end of the pursuit.
-    s.tireGrip = orders.tires.grip;
-    s.tireTop = orders.tires.top;
+    // The money and the end of the pursuit.
     let lost = 0;
     for (const e of orders.events) {
       if (e.type === 'escaped' || e.type === 'busted') audio.stinger(e.type === 'escaped');
       if (e.type === 'escaped') this.bank.escape(e.bounty);
       else if (e.type === 'busted') lost = this.bank.take();
+      if (e.type === 'spiked') {
+        spikeTires(s, this.car.spec, e.strip);
+        this.bump(6);
+        audio.impact(9);
+      }
       this.policeEvent(e, lost);
     }
     this.suppressTakedownBanner = false;
@@ -696,7 +744,7 @@ export class Drive {
       cooldown: ['COOLDOWN', { sub: 'FIND A PLACE TO HIDE', tone: 'cool' }],
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
-      spiked: ['TIRES SPIKED', { sub: 'GET TO A PUMP', tone: 'bad' }],
+      spiked: ['TIRES SPIKED', { sub: 'GET TO A GARAGE', tone: 'bad' }],
       escaped: ['ESCAPED', { sub: `${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 3 }],
       busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 3 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
@@ -755,8 +803,7 @@ export class Drive {
     if (r.result === 'busted') {
       const s = this.car.state;
       const st = nearestStation(s.x, s.z, this.world.ground.lots, 'police');
-      repairEngine(s);
-      this.police.mendTires();
+      this.mend(s);
       s.vx = s.vz = 0;
       if (st) this.placeOnRoadNear(st.cx, st.cz, s.yaw);
       this.resetWeapons();
@@ -767,9 +814,9 @@ export class Drive {
     }
   }
 
-  /** Queues a one-shot weapon press for slot 0, 1 or 2 on the next drive step. @param {number} slot */
+  /** Queues a one-shot press of a skill, 0 to 4, for the next drive step. @param {number} slot */
   fireWeapon(slot) {
-    if (slot !== 0 && slot !== 1 && slot !== 2) return false;
+    if (!(slot in PLAYER_SLOTS)) return false;
     this.queuedFire[slot] = true;
     return true;
   }
@@ -945,8 +992,9 @@ export class Drive {
     this.weaponFx.clear();
     this.weaponView = null;
     this.weaponReasons = [];
-    this.queuedFire = [false, false, false];
-    this.lastFired = [false, false, false];
+    this.queuedFire = PLAYER_SLOTS.map(() => false);
+    this.lastFired = PLAYER_SLOTS.map(() => false);
+    this.jam = 0;
     this.prevThreat = null;
     this.lockTickTimer = 0;
     this.threatTickTimer = 0;
@@ -993,14 +1041,8 @@ export class Drive {
 
   /** Advances Arsenal, applies effects to agents/helis/player, triggers effects and weapon audio. @param {number} dt @param {any} s */
   stepWeapons(dt, s) {
-    const fire = /** @type {[boolean, boolean, boolean]} */ ([
-      this.input.pressed('weapon1') || this.queuedFire[0],
-      this.input.pressed('weapon2') || this.queuedFire[1],
-      this.input.pressed('weapon3') || this.queuedFire[2],
-    ]);
-    this.queuedFire[0] = false;
-    this.queuedFire[1] = false;
-    this.queuedFire[2] = false;
+    const fire = PLAYER_SLOTS.map((_, i) => !s.totaled && (this.input.pressed(`weapon${i + 1}`) || this.queuedFire[i]));
+    this.queuedFire.fill(false);
     const prevThreat = this.prevThreat;
     const prevLock = this.weaponView ? (this.weaponView.slots.find((sl) => sl.lock)?.lock || null) : null;
     if (prevLock) this.lastLockPos = this.findLockTarget(prevLock.id);
@@ -1019,11 +1061,13 @@ export class Drive {
       duelTime: this.duel ? this.duel.time : 0,
       clear: (a, b) => clearLine(a, b, this.solid),
     });
-    const { effects, view } = this.arsenal.step(dt, scene);
+    const { effects, view, playerBoost, jam } = this.arsenal.step(dt, scene);
+    s.push = s.engineOn ? playerBoost * TURBO_PUSH : 0;
+    this.jam = jam;
     const { fx } = applyEffects(effects, this.traffic, s, activeHelis);
     this.weaponView = view;
     this.prevThreat = view.threat;
-    this.lastFired = [false, false, false];
+    this.lastFired = PLAYER_SLOTS.map(() => false);
     if (this.lastLockTimer > 0) this.lastLockTimer = Math.max(0, this.lastLockTimer - dt);
 
     const byId = new Map();
@@ -1123,6 +1167,12 @@ export class Drive {
           if (bump > 0 && Math.hypot(e.x - s.x, e.z - s.z) < 30) this.bump(bump);
           audio.weapon('shockwave');
         }
+      } else if (/** @type {string} */ (e.kind) === 'turbo') {
+        this.lastFired[3] = true;
+        this.bump(4);
+      } else if (/** @type {string} */ (e.kind) === 'jammer') {
+        this.lastFired[4] = true;
+        this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: WEAPONS.jammer.duration });
       } else if (e.kind === 'shockwaveCharge') {
         const actor = (e.from != null ? byId.get(e.from) : null) || (e.by === 'police' ? findRhino(e.x, e.z) : null);
         const ay = actor ? actor.y : groundAt(e.x, e.z);
@@ -1260,10 +1310,10 @@ export class Drive {
     this.weaponReasons = [];
     return {
       ...view,
-      keys: /** @type {[string, string, string]} */ ([keyOf('weapon1'), keyOf('weapon2'), keyOf('weapon3')]),
+      keys: PLAYER_SLOTS.map((_, i) => keyOf(`weapon${i + 1}`)),
       cockpit: this.rig.view === 'cockpit',
       screen,
-      fx: fxOn('net'),
+      fx: true,
       reasons,
       fired: this.lastFired,
       reticle: this._reticle,
@@ -1282,11 +1332,191 @@ export class Drive {
     this.rig.snap();
   }
 
-  /** Whether the car is somewhere the police lose you: a hideout lot, under a deck, a car park. @param {any} s */
-  inHidingSpot(s) {
+  /** Whether the car is somewhere the police lose you: a hideout's yard or under a deck. @param {any} s */
+  underCover(s) {
     for (const p of this.world.ground.lots) if (p.lot.kind === 'hideout' && Math.hypot(p.cx - s.x, p.cz - s.z) < 30) return true;
-    if (this.heliWorld && this.heliWorld.covered(s.x, s.z, s.y)) return true;
-    return false;
+    return !!this.heliWorld?.covered(s.x, s.z, s.y);
+  }
+
+  /**
+   * How well the player is hidden (1 not at all): a bay counts for most, but not one the police saw them drive into, and a stopped
+   * engine adds to it anywhere.
+   * @param {any} s
+   */
+  stepHiding(s) {
+    const bay = bayAt(this.world.ground.lots, s.x, s.z);
+    const chased = this.police.active && this.police.pursuit?.pstate === 'pursuit';
+    if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
+    this.bay = bay;
+    const place = this.baySeen ? 1 : bay ? HIDE.bay : this.underCover(s) ? HIDE.cover : 1;
+    this.hide = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
+  }
+
+  /** A whole car again: engine, body and wheels. @param {any} s */
+  mend(s) {
+    repairEngine(s);
+    mendBody(s);
+    s.ignition = true;
+    s.starting = 0;
+    this.lastHull = 1;
+  }
+
+  /** Through a garage, in a chase too: what is broken is mended on the way, for what the player has. @param {any} s */
+  stepGarage(s) {
+    if (this.bay?.kind !== 'garage' || s.totaled || this.time < this.garageAt + GARAGE_REST || !(s.blown || s.damage > 0.02 || battered(s))) return;
+    const cost = Math.min(this.money, mendCost(s));
+    this.garageAt = this.time;
+    this.money -= cost;
+    store.set('money', this.money);
+    this.mend(s);
+    this.damageFx.dust(s.x, s.y, s.z, 10);
+    audio.beep('go');
+    this.banner('REPAIRED', { sub: `¥${Math.round(cost).toLocaleString('en-US')}`, tone: 'good', seconds: 1.8 });
+  }
+
+  /** The key: stops the engine to hide and cool down, or starts it again. A push on the throttle, let go since, starts it too. @param {any} s @param {any} drive */
+  stepKey(s, drive) {
+    if (s.totaled || (s.blown && s.burn >= BURN_OUT)) return;
+    const asked = this.input.pressed('engine');
+    if (s.ignition) {
+      if (!asked) return;
+      s.ignition = false;
+      this.keyReady = false;
+      return;
+    }
+    if (drive.throttle < 0.1) this.keyReady = true;
+    if (!asked && !(this.keyReady && drive.throttle > 0.4)) return;
+    s.ignition = true;
+    s.starting = START_TIME;
+    audio.ui('select');
+  }
+
+  /** The car is done for: the fireball, the wheels, over it goes if the hit was hard enough. @param {any} s @param {number} hit m/s @param {number} side its change of speed to the left */
+  playerTotaled(s, hit, side) {
+    this.damageFx.burst(s.x, s.y + 0.6, s.z);
+    this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
+    this.bump(20);
+    audio.impact(24);
+    this.flash(0.5);
+    const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
+    launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
+    s.hop = body.hop;
+    this.banner('TOTALED', { sub: this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY', tone: 'bad', seconds: 3.5 });
+    if (this.duel) {
+      this.duel.abort();
+      this.endDuel();
+    }
+  }
+
+  /** A burnt out car goes to the nearest garage and comes back whole. @param {any} s */
+  towWreck(s) {
+    let best = null;
+    let near = Infinity;
+    for (const p of this.world.ground.lots) {
+      const d = Math.hypot(p.cx - s.x, p.cz - s.z);
+      if (p.lot.kind === 'garage' && d < near) {
+        near = d;
+        best = p;
+      }
+    }
+    if (!best) {
+      this.tow();
+      return;
+    }
+    const fee = Math.min(this.money, ECONOMY.towCost + mendCost(s));
+    this.money -= fee;
+    store.set('money', this.money);
+    this.mend(s);
+    s.vx = s.vz = 0;
+    this.resetUndercover();
+    this.resetRaces();
+    this.resetChases();
+    this.placeOnRoadNear(best.cx, best.cz, s.yaw);
+    this.toast(`REPAIRED AT ${best.lot.name}   ¥${Math.round(fee).toLocaleString('en-US')}`, 3);
+  }
+
+  /**
+   * Throws a part off a car.
+   * @param {any} part a wheel (`wheel` its place, front left first) or a panel @param {{ x: number, y: number, z: number, yaw: number, vx: number, vz: number, length: number, width: number, color: number }} c
+   */
+  throwPart(part, c) {
+    const fx = Math.sin(c.yaw);
+    const fz = Math.cos(c.yaw);
+    const rnd = () => Math.random() - 0.5;
+    const wheel = part.kind === 'wheel';
+    const side = wheel ? (part.wheel % 2 ? -1 : 1) : part.kind === 'door' || part.kind === 'mirror' ? Math.sign(part.side || rnd()) : rnd();
+    const along = wheel ? (part.wheel < 2 ? 0.3 : -0.3) * c.length : part.kind === 'hood' ? c.length * 0.3 : part.kind === 'bumper' ? (Math.sign(part.side || 1) * c.length) / 2 : 0;
+    const p = { x: c.x + fx * along + fz * side * c.width * 0.55, y: c.y + (wheel ? 0.35 : 0.9), z: c.z + fz * along - fx * side * c.width * 0.55 };
+    const out = 2.2 + 3 * Math.random();
+    const v = { x: c.vx * 0.85 + fz * side * out + rnd() * 2, y: wheel ? 2.4 + 2.5 * Math.random() : 3 + 3.5 * Math.random(), z: c.vz * 0.85 - fx * side * out + rnd() * 2 };
+    if (wheel) this.debris.wheel(p, v, side, 0.33, 0.22);
+    else this.debris.part(part.kind, p, v, { x: rnd() * 14, y: rnd() * 9, z: rnd() * 14 }, c.color);
+  }
+
+  /** The oil on the road, the parts that fly, the rims that scrape. @param {number} dt @param {any} s */
+  stepWreckage(dt, s) {
+    const near = (/** @type {any} */ a) => Math.abs(a.x - s.x) < DEBRIS_RANGE && Math.abs(a.z - s.z) < DEBRIS_RANGE;
+    const spec = this.car.spec;
+    for (const part of s.parts.splice(0)) {
+      this.throwPart(part, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: s.vx, vz: s.vz, length: spec.length, width: spec.width, color: spec.paints[this.car.model.paintIndex]?.color ?? 0x888888 });
+    }
+    for (const b of this.traffic.takeBreakUps()) {
+      const a = b.a;
+      if (!near(a)) continue;
+      const c = { x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length, width: a.kind.width, color: a.paint };
+      for (const wheel of b.wheels) this.throwPart({ kind: 'wheel', wheel }, c);
+      for (const kind of b.panels) this.throwPart({ kind }, c);
+      this.damageFx.glass(a.x, a.y + 1, a.z, a.vx * 0.5, a.vz * 0.5, 18, a.y);
+      for (let k = 0; k < 3; k++) this.oil.drop(a.x + (Math.random() - 0.5) * 3, a.y, a.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 0.9);
+      const d = Math.hypot(a.x - s.x, a.z - s.z);
+      if (b.blast) {
+        this.damageFx.burst(a.x, a.y + 0.5, a.z);
+        if (d < 90) this.bump(5 * (1 - d / 90));
+      }
+      audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)));
+    }
+
+    // What leaks: a burning or battered engine, and the units about to give up.
+    const leak = (/** @type {number} */ id, /** @type {any} */ c, /** @type {number} */ r, /** @type {number} */ back) => {
+      const run = (this.oilRun.get(id) ?? 0) + Math.hypot(c.vx, c.vz) * dt + 0.4 * dt;
+      if (run < OIL_STEP) {
+        this.oilRun.set(id, run);
+        return;
+      }
+      this.oilRun.set(id, 0);
+      const w = (Math.random() - 0.5) * 1.1;
+      this.oil.drop(c.x - Math.sin(c.yaw) * back + Math.cos(c.yaw) * w, c.y, c.z - Math.cos(c.yaw) * back - Math.sin(c.yaw) * w, r * (0.7 + 0.6 * Math.random()));
+    };
+    if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
+    for (const a of this.traffic.agents) {
+      if (!near(a) || a.barrier) continue;
+      if (isUnit(a.kind) && !a.destroyed && a.mode !== 'parked' && health(a) < DAMAGE.limp) leak(a.id, a, 0.45, a.kind.length * 0.55);
+      if (a.mode === 'drive' && a.speed > 9) {
+        const k = this.oil.at(a.x, a.z, a.y);
+        if (k > 0.25 && this.traffic.slip(a, k) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
+      }
+    }
+    for (const id of this.oilRun.keys()) if (id && !this.traffic.agents.some((a) => a.id === id)) this.oilRun.delete(id);
+    this.oil.step(dt);
+    // The tires stay oily for a moment after a slick.
+    s.oil = s.contact && !s.air ? Math.max(s.speed > 3 ? this.oil.at(s.x, s.z, s.y) : 0, s.oil - dt / 1.1) : s.oil;
+
+    this.sparkTimer -= dt;
+    if (this.sparkTimer <= 0) {
+      this.sparkTimer = 0.04;
+      const fx = Math.sin(s.yaw);
+      const fz = Math.cos(s.yaw);
+      s.tires.forEach((/** @type {string} */ t, /** @type {number} */ i) => {
+        if (t === 'ok' || !s.contact || s.speed < (t === 'gone' ? 3 : 15)) return;
+        const along = i < 2 ? spec.cgToFront : spec.cgToFront - spec.wheelbase;
+        const side = ((i % 2 ? -1 : 1) * spec.track) / 2;
+        this.damageFx.scrape(s.x + fx * along + fz * side, s.y, s.z + fz * along - fx * side, s.vx, s.vz);
+      });
+      for (const a of this.traffic.agents) if (a.wheels && !a.hop && near(a) && Math.hypot(a.vx, a.vz) > 5) this.damageFx.scrape(a.x, a.y, a.z, a.vx, a.vz);
+    }
+    this.debris.step(dt, this.traffic.groundAt, this.traffic.hitWorld);
+    this.debrisView.update(this.debris);
+    this.oilView.update(this.oil);
   }
 
   /**
@@ -1298,7 +1528,12 @@ export class Drive {
       this.world.root.remove(this.car.group, this.car.fx.group);
       this.car.dispose();
     }
-    this.car = new Car(spec, paint);
+    this.car = new Car(spec, paint, this.damageFx.puffs);
+    this.oil.clear();
+    this.debris.clear();
+    this.oilRun.clear();
+    this.bay = null;
+    this.garageAt = -Infinity;
     this.world.add(this.car.group);
     this.world.add(this.car.fx.group);
     this.gauges = createGauges(spec);
@@ -1568,10 +1803,9 @@ export class Drive {
         best = st;
       }
     }
-    const fee = ECONOMY.towCost + repairCost(s);
+    const fee = ECONOMY.towCost + mendCost(s);
     this.money = Math.max(0, this.money - fee);
-    repairEngine(s);
-    this.police.mendTires();
+    this.mend(s);
     this.resetUndercover();
     this.resetRaces();
     this.resetChases();
@@ -1601,7 +1835,7 @@ export class Drive {
     this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}, HEAT CLEARED`, tone: 'good', seconds: 3 });
   }
 
-  /** The landmark lot of a kind the car is on. @param {'garage' | 'hideout'} kind */
+  /** The landmark lot of a kind the car is on. @param {'hideout'} kind */
   lotUnder(kind) {
     const s = this.car.state;
     for (const p of this.world.ground.lots) {
@@ -1666,36 +1900,34 @@ export class Drive {
     }
 
     let drive = input.drive(dt);
+    this.stepHiding(s);
+    this.stepGarage(s);
+    this.stepKey(s, drive);
     let prompt = '';
     let refueling = false;
     const pump = s.speed < 0.6 ? this.nearPump() : null;
-    const garage = s.speed < 0.6 && !pump ? this.lotUnder('garage') : null;
     if (s.speed < 3) this.bankBounty();
-    const hurt = s.blown || s.damage > 0.02;
+    const hurt = s.blown || s.damage > 0.02 || battered(s);
     const tankFull = s.fuel >= spec.fuel.tank - 0.05;
-    if ((pump || garage) && this.police.flatTime > 0) {
-      this.police.mendTires();
-      this.toast('TIRES CHANGED', 2);
-    }
-    if ((pump && hurt && (s.blown || tankFull)) || (garage && hurt)) {
-      const cost = repairCost(s);
+    if (pump && hurt && !s.totaled && (s.blown || tankFull || s.tires.some((t) => t !== 'ok'))) {
+      const cost = mendCost(s);
       drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
       if (this.money < cost) {
-        prompt = `ENGINE DAMAGED   REPAIR ¥${cost.toLocaleString('en-US')}   NOT ENOUGH MONEY`;
+        prompt = `CAR DAMAGED   REPAIR ¥${cost.toLocaleString('en-US')}   NOT ENOUGH MONEY`;
         this.repairTimer = 0;
       } else if (input.held('interact')) {
         this.repairTimer += dt;
-        prompt = `REPAIRING ENGINE  ${Math.min(100, Math.round((this.repairTimer / REPAIR_TIME) * 100))} %`;
+        prompt = `REPAIRING  ${Math.min(100, Math.round((this.repairTimer / REPAIR_TIME) * 100))} %`;
         if (this.repairTimer >= REPAIR_TIME) {
           this.money -= cost;
           store.set('money', this.money);
-          repairEngine(s);
+          this.mend(s);
           this.repairTimer = 0;
-          this.toast(`ENGINE REPAIRED  ¥${cost.toLocaleString('en-US')}`, 2.5);
+          this.toast(`REPAIRED  ¥${cost.toLocaleString('en-US')}`, 2.5);
         }
       } else {
         this.repairTimer = 0;
-        prompt = `HOLD ${INTERACT_KEY} TO REPAIR ENGINE  ¥${cost.toLocaleString('en-US')}`;
+        prompt = `HOLD ${INTERACT_KEY} TO REPAIR  ¥${cost.toLocaleString('en-US')}`;
       }
     } else if (pump && s.fuel < spec.fuel.tank - 0.05) {
       this.repairTimer = 0;
@@ -1704,7 +1936,6 @@ export class Drive {
         s.fuel += liters;
         this.money -= liters * ECONOMY.fuelPrice;
         this.fueled += liters;
-        if (s.fuel > 0) s.engineOn = true;
         // Zero input, not the brake: holding the brake at rest selects reverse.
         drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
         refueling = true;
@@ -1740,8 +1971,10 @@ export class Drive {
       this.toast(`${this.fueled.toFixed(1)} L FOR ¥${Math.round(this.fueled * ECONOMY.fuelPrice).toLocaleString('en-US')}`, 2.5);
       this.fueled = 0;
     }
-    if (!s.engineOn && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
-    else if (s.blown && !pump && !garage) prompt = `ENGINE BLOWN   LIMP TO A PUMP OR  R  TOW  ¥${(ECONOMY.towCost + repairCost(s)).toLocaleString('en-US')}`;
+    if (s.totaled) prompt = '';
+    else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
+    else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   R  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
+    else if (!s.ignition && !prompt) prompt = `${keyLabel((this.input.bindings.engine || KEYS.engine)[0])}  START THE ENGINE`;
     const canJoin = !this.duel && !this.rally && this.races.joinable(s);
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
@@ -1773,19 +2006,21 @@ export class Drive {
         this.toast('NO RACER AHEAD TO CHALLENGE', 2);
       }
     }
-    if (input.pressed('reset')) {
+    if (s.totaled && !this.police.active && s.wreckAge > WRECK_WAIT) this.towWreck(s);
+    if (input.pressed('reset') && !s.totaled) {
       if (this.rally) {
         // Back on the stage, with the penalty the rules ask for.
         this.rally.penalize();
         this.placeOnRallyStart();
         this.toast('BACK ON THE STAGE  +5.000', 2);
-      } else if (!s.engineOn || s.blown) this.tow();
+      } else if (s.fuel <= 0 || s.blown) this.tow();
       else this.resetToRoad();
     }
     if (s.blowCount !== this.blowsSeen) {
       this.blowsSeen = s.blowCount;
       this.bump(9);
-      this.banner('ENGINE BLOWN', { sub: 'MONEY SHIFT', tone: 'bad', seconds: 3 });
+      this.damageFx.burst(s.x - Math.sin(s.yaw) * 2, s.y + 0.3, s.z - Math.cos(s.yaw) * 2);
+      this.banner('ENGINE ON FIRE', { sub: 'GET TO A GARAGE BEFORE IT DIES', tone: 'bad', seconds: 3 });
     }
     if (s.temp >= TEMP_RED + 3 && !this.hotWarned && !s.blown) {
       this.hotWarned = true;
@@ -1797,6 +2032,9 @@ export class Drive {
       /** @type {any} */ (s).stallTime = Math.max(0, /** @type {any} */ (s).stallTime - dt);
       drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
     }
+    if (s.totaled) drive = { throttle: 0, brake: s.speed > 4 ? 0.25 : 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false };
+    const wasTotaled = s.totaled;
+    const v0 = { x: s.vx, z: s.vz };
     const x0 = s.x;
     const z0 = s.z;
     this.acc += dt;
@@ -1822,15 +2060,36 @@ export class Drive {
     this.stepRace(dt);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     const { vx, vz } = s;
-    const crash = this.traffic.collideWithPlayer(s, spec);
-    if (crash > 0) jolt(s, s.vx - vx, s.vz - vz);
-    if (crash > 2.5) {
-      // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.
-      this.bump(Math.max(Math.hypot(s.vx - vx, s.vz - vz), crash * 0.4));
-      audio.impact(crash);
+    const bang = this.traffic.collideWithPlayer(s, spec);
+    if (bang > 0) {
+      jolt(s, s.vx - vx, s.vz - vz);
+      crash(s, s.vx - vx, s.vz - vz);
     }
+    if (bang > 2.5) {
+      // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.
+      this.bump(Math.max(Math.hypot(s.vx - vx, s.vz - vz), bang * 0.4));
+      audio.impact(bang);
+    }
+    if (s.totaled) {
+      if (!wasTotaled) {
+        const [dx, dz] = [s.vx - v0.x, s.vz - v0.z];
+        this.playerTotaled(s, Math.hypot(dx, dz), dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw));
+      }
+      s.wreckAge += dt;
+      if (s.hop) {
+        const body = /** @type {any} */ ({ hop: s.hop, mode: 'wreck' });
+        stepHop(body, dt);
+        s.hop = body.hop;
+      }
+    }
+    // A hit that shows on the hull throws glass.
+    if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
+    this.lastHull = s.hull;
+    /** @type {any} */ (s).dead = s.blown;
     this.stepWeapons(dt, s);
+    this.trafficView.fires = this.damageFx.fires;
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
+    this.stepWreckage(dt, s);
     this.damageFx.update(dt, this.traffic.agents, this.car.state);
     const tailedRacer = !this.police.active ? this.tailedRacerTarget() : null;
     if (this.heliWorld) {
@@ -1978,6 +2237,7 @@ export class Drive {
       this.toast('PULLED OUT OF THE LAKE', 2.5);
     }
 
+    car.lit(s.ignition && !s.totaled);
     car.pose(this.acc / DT, dt);
     this.rig.update(car, this.ground, dt);
     this.world.breakers?.update(dt, this.stage.camera);
@@ -2026,6 +2286,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
+    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off' });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     this.hud.prompt(prompt, cockpit);
     this.stepDuel(dt);

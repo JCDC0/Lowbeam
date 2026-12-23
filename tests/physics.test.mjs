@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
-import { thermalDerate } from '../src/vehicles/thermal.js';
+import { BURN_OUT, thermalDerate } from '../src/vehicles/thermal.js';
 
 const flat = (surface) => () => ({ h: 0, surface });
 
@@ -404,53 +404,36 @@ test('over-revving builds damage and heat without blowing at once', () => {
   assert.ok(s.temp > before, 'no extra heat');
 });
 
-test('a blown engine limps: slow, still moving, rpm capped', () => {
+test('a blown engine burns: it pulls for a few seconds, ever less, then stands', () => {
   for (const spec of CARS) {
     const { s, run } = rig(spec.id, 'asphalt');
     s.blown = true;
     s.damage = 1;
-    let top = 0;
-    let peak = 0;
-    run(25, { throttle: 1 }, () => {
-      top = Math.max(top, s.speed * 3.6);
-      peak = Math.max(peak, s.rpm);
-    });
-    assert.ok(top > 8, `${spec.id} did not move: ${top} km/h`);
-    assert.ok(top < 70, `${spec.id} limp speed ${top} km/h`);
-    assert.ok(peak <= 2000, `${spec.id} limp rpm ${peak}`);
+    run(BURN_OUT - 1, { throttle: 1 });
+    assert.ok(s.engineOn && s.speed * 3.6 > 40, `${spec.id} did not get away: ${s.speed * 3.6} km/h`);
+    assert.ok(s.fx.fire > 0.9, 'the pipes burn');
+    run(2, { throttle: 1 });
+    assert.equal(s.engineOn, false);
+    const v = s.speed;
+    run(10, { throttle: 1 });
+    assert.ok(s.speed < v, `${spec.id} still pulls`);
   }
 });
 
-test('a blown engine idles between 900 and 2000 rpm in gear 2, N, and 1', () => {
-  for (const gear of [2, 0, 1]) {
-    const { s, run, press } = rig('hayate', 'asphalt', true);
-    s.gear = 2;
-    s.vz = 120 / 3.6;
-    s.speed = 120 / 3.6;
-    s.blown = true;
-    s.damage = 1;
-    if (gear === 1) {
-      press('shiftDown');
-      run(0.15);
-    } else if (gear === 0) {
-      for (let i = 0; i < 3; i++) {
-        press('shiftDown');
-        run(0.15);
-      }
-    }
-    assert.equal(s.gear, gear);
-    let minRpm = Infinity;
-    let maxRpm = -Infinity;
-    run(5, { throttle: 1 }, () => {
-      minRpm = Math.min(minRpm, s.rpm);
-      maxRpm = Math.max(maxRpm, s.rpm);
-    });
-    assert.ok(minRpm >= 900, `gear ${gear} min rpm ${minRpm}`);
-    assert.ok(maxRpm <= 2000, `gear ${gear} max rpm ${maxRpm}`);
-    if (gear !== 0) {
-      assert.ok(s.vLong > 0, `gear ${gear} forward motion ${s.vLong}`);
-    }
-  }
+test('the key stops the engine: it rolls on, cools about three times faster, and takes a moment to start', () => {
+  const { s, run } = rig('hayate', 'asphalt');
+  run(6, { throttle: 1 });
+  s.temp = 110;
+  s.ignition = false;
+  run(10, {});
+  assert.equal(s.engineOn, false);
+  assert.ok(s.temp < 95, `still ${s.temp.toFixed(0)} C`);
+  s.ignition = true;
+  s.starting = 0.7;
+  run(0.5, {});
+  assert.equal(s.engineOn, false);
+  run(0.4, {});
+  assert.ok(s.engineOn);
 });
 
 test('heat past the red threshold takes power away', () => {

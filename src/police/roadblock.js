@@ -5,7 +5,6 @@
  * ahead with a gap to aim for; a spike strip lies across that gap and flattens the tires.
  */
 
-import { clamp } from '../core/mathx.js';
 
 /** A roadblock goes in this far to `far` meters ahead of the player, along their lane. */
 const NEAR = 250;
@@ -16,10 +15,6 @@ const ACROSS = [2, 3];
 const SETUP_RANGE = 150;
 /** Half the depth of a strip along the road, plus a wheel's reach, meters. */
 const STRIP_DEPTH = 1.4;
-/** How long the tires stay flat, and the grip and top-speed penalty while they are. */
-export const FLAT_TIME = 22;
-const FLAT_GRIP = 0.62;
-const FLAT_TOP = 0.72;
 
 /**
  * Where a roadblock should stand: across the road of the player's lane a few hundred meters
@@ -167,16 +162,4 @@ export function hitSpikes(strip, s) {
   const across = dx * strip.nx + dz * strip.nz;
   const along = -dx * strip.nz + dz * strip.nx;
   return Math.abs(across) < strip.len / 2 + 0.9 && Math.abs(along) < STRIP_DEPTH;
-}
-
-/**
- * The spike effect on the car: how much grip and top speed are lost while the tires are flat,
- * and how long is left. Mended with time, at a pump, or by a tow.
- * @param {number} time seconds the tires have been flat
- */
-export function spikePenalty(time) {
-  const left = Math.max(0, FLAT_TIME - time);
-  if (time <= 0 || time >= FLAT_TIME) return { grip: 1, top: 1, left: 0, active: false };
-  const flat = clamp(time / 1.5, 0, 1);
-  return { grip: 1 - (1 - FLAT_GRIP) * flat, top: 1 - (1 - FLAT_TOP) * flat, left, active: true };
 }

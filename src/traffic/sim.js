@@ -15,6 +15,7 @@ import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
 import { collideCars, bodyOf } from '../vehicles/contact.js';
 import { ROLL_HIT, launch, rightCar, stepHop } from './tumble.js';
+import { TOTAL_HIT, batter, breakUp } from './break-up.js';
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
@@ -52,6 +53,7 @@ import { RACE } from '../race/street-race.js';
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
+ *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
  *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
  * }} Agent
@@ -366,6 +368,9 @@ export class TrafficSim {
     /** @type {string[]} */
     this.destroyed = [];
     /** @type {string[]} */
+    /** Cars that came apart since the last `takeBreakUps`, and the dice for them: apart from the traffic's own, so a run stays as it was. @type {import('./break-up.js').BreakUp[]} */
+    this.breakUps = [];
+    this.breakRng = makeRng(77);
     this.selfWrecks = [];
     /** The stations cars were put away at since the last `takeEvents`, for their stock. @type {any[]} */
     this.putAway = [];
@@ -933,6 +938,39 @@ export class TrafficSim {
     return out;
   }
 
+  /** The cars that came apart since the last call, for the parts on the road and the fire. */
+  takeBreakUps() {
+    const out = this.breakUps;
+    this.breakUps = [];
+    return out;
+  }
+
+  /** A car done for: crushed, on what wheels are left. @param {Agent} a @param {boolean} blast */
+  ruin(a, blast) {
+    if (a.totaled || a.barrier) return;
+    this.breakUps.push(breakUp(a, this.breakRng.next, blast));
+  }
+
+  /**
+   * A car on oil at speed loses its grip: it spins, and its driver catches it, or does not. True when it went.
+   * @param {Agent} a @param {number} k how oily, 0 to 1
+   */
+  slip(a, k) {
+    if (a.mode !== 'drive' || a.barrier || a.speed < 9 || this.time < (a.slipAt ?? -9) + 5) return false;
+    a.slipAt = this.time;
+    a.mode = 'knocked';
+    a.knockAge = 0;
+    a.curve = null;
+    a.changeFromLane = null;
+    a.changeDuration = 0;
+    a.man = null;
+    a.ex = a.ez = 0;
+    a.vx = Math.sin(a.yaw) * a.speed;
+    a.vz = Math.cos(a.yaw) * a.speed;
+    a.yawRate += (this.breakRng.next() < 0.5 ? -1 : 1) * (0.9 + 1.9 * k * this.breakRng.next());
+    return true;
+  }
+
   /** The horns and the screeching tires since the last call, for the audio. */
   takeSounds() {
     return this.manners.take();
@@ -1137,7 +1175,11 @@ export class TrafficSim {
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt, player);
       else this.stepDrive(a, dt, player);
-      if (a.hop) stepHop(a, dt);
+      if (a.hop) {
+        stepHop(a, dt);
+        // Over on its side or roof for good, unless it is a unit a colleague may still right.
+        if (a.hop?.done && a.mode === 'wreck' && !a.toppled) this.ruin(a, false);
+      }
       if (this.hitWorld && (a.mode === 'wreck' || a.mode === 'knocked' || a.free || a.mode === 'drive')) this.collideWorld(a, dt);
     }
     this.collideAgents();
@@ -1172,6 +1214,8 @@ export class TrafficSim {
       const patience = column ? JAM.chase : JAM.after;
       const jammed = ((a.still || 0) > patience || (a.man?.age ?? 0) > Math.min(patience, JAM.turning)) && far > JAM.range && (column || !isUnit(a.kind)) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
+      // The chase counts the ones that fade and sends others.
+      if (jammed && column) a.fade = 0;
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
       const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
@@ -4307,6 +4351,7 @@ export class TrafficSim {
       return;
     }
     a.speed = Math.max(0, a.vx * fx + a.vz * fz);
+    if (hardest > 4) batter(a, -hardest, 0);
     if (isUnit(a.kind)) {
       if (this.hurt(a, unitDamage(hardest, Infinity, a.kind.mass))) {
         this.wallDestroyed++;
@@ -4343,6 +4388,7 @@ export class TrafficSim {
     if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
     // Only the player throws cars about: what they do to each other rocks them at most.
     if (opts?.fromPlayer && isUnit(a.kind) && a.mode === 'drive' && !a.destroyed && hit > TOPPLE.hit && Math.abs(a.hitSide ?? 0) > TOPPLE.side) this.topple(a);
+    if (hit >= 3) batter(a, a.hitAlong ?? -hit, a.hitSide ?? 0);
     if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0, !!opts?.fromPlayer);
   }
 
@@ -4375,6 +4421,7 @@ export class TrafficSim {
         return;
       }
       this.civilWrecks++;
+      if (hit > TOTAL_HIT) this.ruin(a, this.breakRng.next() < 0.5);
       a.mode = 'wreck';
       a.wreckAge = 0;
       a.free = false;
@@ -4456,6 +4503,7 @@ export class TrafficSim {
     a.pullout = null;
     a.ex = a.ez = 0;
     a.changeDuration = 0;
+    this.ruin(a, true);
     // It goes up as it blows.
     launch(a, ROLL_HIT + 5, a.kind.mass * 2, (a.id % 5) - 2, 0, this.time - (a.playerHitAt ?? -Infinity) <= TAKEDOWN_CREDIT_WINDOW);
     if (!a.chase) this.lost++;

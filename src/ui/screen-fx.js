@@ -1,18 +1,18 @@
 /**
- * The screen effects over the drive, each a toggle in Settings (saved in the store): a fine
- * fishnet over the HUD panels (`net`), a vignette that closes in with speed (`vignette`), a radial
+ * The screen effects over the drive, each a toggle in Settings (saved in the store): a
+ * vignette that closes in with speed (`vignette`), a radial
  * blur at speed (`blur`), the legacy PS1 pass (`psx`, off by default), scene glow (`glow`, on
  * by default), the fisheye bulge of a hit (`lens`, `render/impact.js`), the curved HUD (`bow`,
  * on by default) and HUD inertia/shake (`sway`, on by default). The vignette, blur, glow and PS1
- * pass run in `render/stage.js`; the net and bow are CSS classes switched on the body.
+ * pass run in `render/stage.js`; the bow is a CSS class switched on the body.
  */
 
 import { store } from '../core/store.js';
 
-/** @typedef {'net' | 'vignette' | 'blur' | 'psx' | 'glow' | 'lens' | 'bow' | 'sway'} ScreenFx */
-export const SCREEN_FX = /** @type {ScreenFx[]} */ (['net', 'vignette', 'blur', 'psx', 'glow', 'lens', 'bow', 'sway']);
-const KEYS = { net: 'fxNet', vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow', lens: 'fxLens', bow: 'fxBow', sway: 'fxSway' };
-const DEFAULTS = { net: true, vignette: true, blur: true, psx: false, glow: true, lens: true, bow: true, sway: true };
+/** @typedef {'vignette' | 'blur' | 'psx' | 'glow' | 'lens' | 'bow' | 'sway'} ScreenFx */
+export const SCREEN_FX = /** @type {ScreenFx[]} */ (['vignette', 'blur', 'psx', 'glow', 'lens', 'bow', 'sway']);
+const KEYS = { vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow', lens: 'fxLens', bow: 'fxBow', sway: 'fxSway' };
+const DEFAULTS = { vignette: true, blur: true, psx: false, glow: true, lens: true, bow: true, sway: true };
 
 /** Speeds (km/h) where the vignette starts and is full. @type {[number, number]} */
 export const VIGNETTE_KMH = [120, 260];
@@ -35,10 +35,9 @@ export function setFx(fx, on = !fxOn(fx)) {
   applyNet();
 }
 
-/** Puts the fishnet and curved HUD classes on the body to match the settings. */
+/** Puts the curved HUD class on the body to match the settings. */
 export function applyNet() {
   if (typeof document !== 'undefined') {
-    document.body.classList.toggle('hud-net', fxOn('net'));
     document.body.classList.toggle('hud-bow', fxOn('bow'));
   }
 }
