@@ -263,7 +263,7 @@ test('26 gravel shortcuts all meet asphalt at both ends', () => {
   }
 });
 
-test('5 jump bumps with clear road ahead', () => {
+test('5 jumps on the roads and one in the yard of every long track, with clear road ahead', () => {
   const jumps = [];
   for (const r of g.roads.roads) {
     for (const b of r.def.bumps || []) {
@@ -273,7 +273,7 @@ test('5 jump bumps with clear road ahead', () => {
     }
   }
   console.log(`jumps (${jumps.length}):`, jumps);
-  assert.equal(jumps.length, 5, `expected 5 jumps, got ${jumps.length}`);
+  assert.equal(jumps.length, 17, `expected 17 jumps, got ${jumps.length}`);
 });
 
 test('at least 60 percent of kuroshio has open sea within 250 m on the sea side', () => {

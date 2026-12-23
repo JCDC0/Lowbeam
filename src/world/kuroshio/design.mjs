@@ -376,18 +376,21 @@ export const ROADS = [
 export const SHORTCUTS = [
   {
     id: 'sc-canal', name: 'OLD CANAL TRACK', jp: '用水路道', from: 'kuro', to: 'tani', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-1930.0, 1446.3], height: 1.5, half: 15 }],
     points: [[-2430.6, 1646.8], [-2120, 1560], [-1800, 1380], [-1406.2, 1326]],
     elev: [[0, 19.5], [1090, 9.4]],
     why: 'dodges the CHUO x TANI crossing and the downtown lights',
   },
   {
     id: 'sc-dike', name: 'RICE DIKE TRACK', jp: '畦道', from: 'tani', to: 'yama', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-1272.9, 546.7], height: 1.5, half: 15 }],
     points: [[-1134.8, 1055.1], [-1210, 760], [-1290, 440], [-1239.7, 25.2]],
     elev: [[0, 10], [1054, 78]],
     why: 'dodges the YAMA x TANI crossing',
   },
   {
     id: 'sc-shrine', name: 'SHRINE TRACK', jp: '参道', from: 'tanada', to: 'ohashi', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-163.9, 914.1], height: 1.5, half: 15 }],
     points: [[-595.3, 1227.2], [-380, 1010], [-60, 860], [244.5, 562.9]],
     elev: [[0, 26], [1088, 37]],
     why: 'links two sea rungs behind the hill, dodges the OHASHI interchange',
@@ -418,12 +421,14 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-rindo', name: 'WEST LOGGING ROAD', jp: '西林道', from: 'kuro', to: 'yama', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-1879.0, -705.6], height: 1.5, half: 15 }],
     points: [[-2106.5, -1526.2], [-1900, -1220], [-1900, -780], [-1700, -320], [-1560.3, 124.5]],
     elev: [[0, 297.7], [1783, 105.1]],
     why: 'drops off the summit side to YAMA, dodges a block at the yama junction',
   },
   {
     id: 'sc-chosui', name: 'SUMMIT TRACK', jp: '山頂道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-1359.9, -2088.7], height: 1.5, half: 15 }],
     points: [[-1695, -1945.2], [-1540, -1950], [-1310, -2140], [-1120.3, -2389.4]],
     elev: [[0, 322], [771, 271.5]],
     why: 'past the lookout, dodges a block at the summit bends',
@@ -436,12 +441,14 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-sugi', name: 'CEDAR LOGGING ROAD', jp: '杉林道', from: 'kuro', to: 'tani', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [51.7, -1475.1], height: 1.5, half: 15 }],
     points: [[-101.2, -2334.3], [-60, -2060], [80, -1700], [60, -1350], [380, -1120], [696.8, -936.3]],
     elev: [[0, 200], [1786, 19]],
     why: 'pass to valley between DAM and MORI',
   },
   {
     id: 'sc-kikori', name: 'WOODCUTTER TRACK', jp: '木こり道', from: 'mori', to: 'tani', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [1213.9, -1679.3], height: 1.5, half: 15 }],
     points: [[785.9, -1882.1], [1080, -1800], [1300, -1560], [1428.4, -1245.3]],
     elev: [[0, 90.4], [976, 20]],
     why: 'dodges the MORI x UMI x TANI crossroads',
@@ -466,18 +473,21 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-kohan', name: 'LAKESIDE TRACK', jp: '湖畔道', from: 'dam', to: 'dam', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [-433.3, -1395.4], height: 1.5, half: 15 }],
     points: [[-698.4, -1720], [-540, -1660], [-450, -1480], [-430, -1230], [-500.5, -943.8]],
     elev: [[0, 71.7], [922, 14.1]],
     why: 'the far shore of the reservoir, dodges the narrow road by the dam wall',
   },
   {
     id: 'sc-cha', name: 'TEA FIELD TRACK', jp: '茶畑道', from: 'chaya', to: 'umi', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [864.4, -487.3], height: 1.5, half: 15 }],
     points: [[473.8, -153], [720, -330], [980, -620], [1225.5, -857]],
     elev: [[0, 40], [1035, 18]],
     why: 'links CHAYA and UMI behind the coast hill',
   },
   {
     id: 'sc-ryoshi', name: 'FISHERMAN TRACK', jp: '漁師道', from: 'kaze', to: 'tani', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [1768.5, -1881.6], height: 1.5, half: 15 }],
     points: [[1986.3, -2425.8], [1820, -2080], [1740, -1700], [1720.1, -1295.4]],
     elev: [[0, 39.3], [1179, 15]],
     why: 'KAZE to the fishing town, dodges the KAZE interchange',
@@ -496,6 +506,7 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-tobi', name: 'TOBI BEACH RUN', jp: '鳶浜', from: 'hama', to: 'hama', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [162.5, 1531.4], height: 1.5, half: 15 }],
     points: [[-158, 1703.3], [-10.7, 1634.6], [170, 1526.9], [352.6, 1418.6], [477.6, 1348.9]],
     elev: [[0, 5.9], [729, 5.6]],
     why: 'straight over the sand under the toll plaza',
@@ -526,6 +537,7 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-misaki', name: 'CAPE TRACK', jp: '岬の近道', from: 'kuro', to: 'kaze', surface: 'gravel', hw: 3.2,
+    bumps: [{ at: [2208.3, -2606.4], height: 1.5, half: 15 }],
     points: [[2232.2, -2954.5], [2230, -2700], [2093.9, -2274.5]],
     elev: [[0, 34], [703, 30.6]],
     why: 'dodges the TOUGE x KAZE junction',
@@ -582,9 +594,43 @@ export const TERRAIN = {
   bench: { every: 10, core: 28, fall: 105, radius: 150 },
 };
 
+/**
+ * The pursuit breakers' lots: something tall beside the road that a car can ram, and that comes down across the road on whoever
+ * follows (`breakers.js`). Straight road, no crossing within 45 m, no house on the lot.
+ */
+export const BREAKERS = [
+  { id: 'bk-minato-80', road: 'minato', near: [-2658.1, 1272.0], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-minato-1410', road: 'minato', near: [-3340.2, 2354.1], side: 'right', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-minato-2690', road: 'minato', near: [-2757.2, 3037.2], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-chuo-1060', road: 'chuo', near: [-2207.5, 1933.7], side: 'right', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-hama-440', road: 'hama', near: [-2422.0, 2424.6], side: 'left', w: 14, d: 8, breaker: 'scaffold' },
+  { id: 'bk-hama-1440', road: 'hama', near: [-1907.5, 2564.7], side: 'left', w: 14, d: 8, breaker: 'sign' },
+  { id: 'bk-hama-2450', road: 'hama', near: [-1076.5, 2112.5], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-hama-3450', road: 'hama', near: [-262.0, 1798.4], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-hama-4450', road: 'hama', near: [575.7, 1302.0], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-tani-830', road: 'tani', near: [-1472.7, 1463.9], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-tani-1830', road: 'tani', near: [-796.6, 736.4], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-tani-2930', road: 'tani', near: [-195.6, -179.0], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-tani-3930', road: 'tani', near: [542.7, -842.3], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-tani-5330', road: 'tani', near: [1848.6, -1269.4], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-iso-1120', road: 'iso', near: [1228.5, 329.8], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-misaki-1160', road: 'misaki', near: [2376.6, -1168.8], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-misaki-3260', road: 'misaki', near: [3426.7, -2766.9], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-kaze-100', road: 'kaze', near: [1753.1, -2605.7], side: 'left', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-ohashi-1100', road: 'ohashi', near: [311.7, 804.8], side: 'right', w: 14, d: 8, breaker: 'tank' },
+  { id: 'bk-kuro-1270', road: 'kuro', near: [-2570.9, 957.5], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-kuro-3270', road: 'kuro', near: [-2284.5, -116.6], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-kuro-5320', road: 'kuro', near: [-2503.5, -1109.8], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-kuro-7320', road: 'kuro', near: [-1055.8, -2388.9], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-kuro-9490', road: 'kuro', near: [890.7, -2722.5], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-mori-1250', road: 'mori', near: [758.6, -1598.4], side: 'left', w: 14, d: 8, breaker: 'logs' },
+  { id: 'bk-dam-1180', road: 'dam', near: [-860.1, -1951.2], side: 'left', w: 14, d: 8, breaker: 'logs' },
+];
+
 /** Paved ground that is no lot of its own, level with the road beside it: the container pier, open to drive on. */
 export const APRONS = [
   { id: 'pier', name: 'KUROSHIO CONTAINER PIER', road: 'futo', near: [-2960, 3262], side: 'right', w: 300, d: 180.5 },
+  ...BREAKERS,
 ];
 
 /** Water stands at sea level everywhere (one sheet), so the reservoir is a basin at the valley head. */
