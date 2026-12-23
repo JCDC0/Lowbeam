@@ -12,6 +12,7 @@ import { Garage } from './ui/garage.js';
 import { loadHeroBodies } from './vehicles/models.js';
 import { Hud } from './ui/hud.js';
 import { bannerer, controlsScreen, flasher, loadingScreen, mainMenuScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
+import { blacklistScreen } from './ui/blacklist.js';
 import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
@@ -51,6 +52,7 @@ for (const type of ['keydown', 'pointerdown']) {
 }
 const title = titleScreen(ui, version);
 const menu = mainMenuScreen(ui);
+const blacklist = blacklistScreen(ui);
 const settings = settingsScreen(ui, stage);
 applyNet();
 const controls = controlsScreen(ui, input);
@@ -81,6 +83,8 @@ audio.onTrack = (t) => {
   if (state === 'drive') toast(`NOW PLAYING   ${t.title.toUpperCase()}`, 3);
 };
 /** @type {'menu' | 'pause'} */
+let prevBlacklistState = 'menu';
+/** @type {'menu' | 'pause'} */
 let prevSettingsState = 'menu';
 /** @type {'menu' | 'pause' | 'settings'} */
 let prevControlsState = 'menu';
@@ -95,7 +99,7 @@ let pursuitMock = null;
 let markersMock = null;
 const fly = { x: 0, y: 30, z: 0, yaw: 0, pitch: -0.2 };
 
-/** @typedef {'title' | 'menu' | 'garage' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'free'} State */
+/** @typedef {'title' | 'menu' | 'garage' | 'blacklist' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'free'} State */
 /** @type {State} */
 let state = 'title';
 
@@ -105,6 +109,7 @@ function setState(next) {
   title.show(state === 'title');
   menu.show(state === 'menu');
   garage.show(state === 'garage');
+  blacklist.show(state === 'blacklist');
   settings.show(state === 'settings');
   controls.show(state === 'controls');
   loading.show(state === 'loading');
@@ -113,7 +118,7 @@ function setState(next) {
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
   if (state === 'menu') menu.refresh(garage.spec);
-  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
+  const audioMode = state === 'menu' ? 'title' : (state === 'blacklist' ? (prevBlacklistState === 'pause' ? 'pause' : 'title') : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state)));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
@@ -245,7 +250,10 @@ function step(now) {
     const ev = menu.update(input);
     if (ev === 'drive') enterWorld();
     else if (ev === 'garage') setState('garage');
-    else if (ev === 'settings') {
+    else if (ev === 'blacklist') {
+      prevBlacklistState = 'menu';
+      setState('blacklist');
+    } else if (ev === 'settings') {
       prevSettingsState = 'menu';
       setState('settings');
     } else if (ev === 'controls') {
@@ -261,6 +269,14 @@ function step(now) {
     else if (ev === 'back') setState('menu');
     else if (ev === 'drive') enterWorld();
     renderGarage();
+  } else if (state === 'blacklist') {
+    const ev = blacklist.update(input);
+    if (ev === 'back') setState(prevBlacklistState);
+    if (prevBlacklistState === 'pause' && drive) drive.render(false);
+    else {
+      garage.update(dt, null);
+      renderGarage();
+    }
   } else if (state === 'settings') {
     const ev = settings.update(input);
     if (ev === 'back') setState(prevSettingsState);
@@ -318,6 +334,10 @@ function step(now) {
       setState('controls');
     }
     else if (pick === 'garage') setState('garage');
+    else if (pick === 'blacklist') {
+      prevBlacklistState = 'pause';
+      setState('blacklist');
+    }
     else if (pick === 'menu') setState('menu');
     else if (pick === 'title') setState('title');
     drive.render(false);
@@ -376,6 +396,7 @@ window.__lowbeam = {
   stage,
   input,
   garage,
+  blacklist,
   menu,
   settings,
   controls,

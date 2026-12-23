@@ -51,6 +51,7 @@ import {
   zoomForHeight,
 } from './map-view.js';
 import { heliIcon } from './heli-icon.js';
+import { blacklistBadge, blacklistTotals, savedBlacklist } from '../race/blacklist.js';
 
 const FONT = FACES.display;
 const FONT_JP = FACES.jp;
@@ -274,7 +275,7 @@ export class MapScreen {
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
-   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRace?: () => any, getNet?: () => any }} [opts]
+   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRace?: () => any, getNet?: () => any, getBlacklist?: () => import('../race/blacklist.js').BlacklistBadge | null }} [opts]
    */
   constructor(ui, world = null, getMarkers, getRoute, setWaypoint, clearWaypoint, opts = {}) {
     this.el = document.createElement('section');
@@ -303,6 +304,9 @@ export class MapScreen {
     });
     this.getRace = opts.getRace ?? (() => lb()?.races?.active ?? null);
     this.getNet = opts.getNet ?? (() => lb()?.drive?.trafficNet ?? lb()?.tracker?.net ?? null);
+    this.getBlacklist = /** @type {() => import('../race/blacklist.js').BlacklistBadge | null} */ (
+      opts.getBlacklist ?? (() => blacklistBadge(savedBlacklist(), blacklistTotals(), this.world?.ground?.roads?.byId))
+    );
 
     this.data = null;
     /** @type {Record<import('./map-view.js').RoadDrawClass, (import('./map-view.js').RoadCell & { path?: Path2D | null })[]>} */
@@ -530,9 +534,16 @@ export class MapScreen {
       : { x: this.width * 0.5, y: this.height * 0.5 };
   }
 
+  /** Returns static map POIs plus the live amber Blacklist badge when the next rival is ready. */
+  allPois() {
+    const base = this.data?.pois || [];
+    const badge = this.getBlacklist ? this.getBlacklist() : null;
+    return badge ? [...base, badge] : base;
+  }
+
   /** Snaps a canvas point to the nearest badge (18 px) else road (14 px). @param {number} sx @param {number} sy */
   snapAt(sx, sy) {
-    return snapCursor(sx, sy, this.view(), this.data?.pois || [], this.data?.roads || []);
+    return snapCursor(sx, sy, this.view(), this.allPois(), this.data?.roads || []);
   }
 
   /**
@@ -1302,7 +1313,7 @@ export class MapScreen {
     const snap = this.snapAt(cp.x, cp.y);
 
     const pursuitOn = !!(this.driveRef?.police?.active ?? /** @type {any} */ (globalThis).window?.__lowbeam?.getHeat?.()?.pursuit);
-    for (const poi of this.data.pois || []) {
+    for (const poi of this.allPois()) {
       if (poi.kind === 'breaker' && poi.breaker && poi.breaker.t !== null) continue;
       const [px, py] = toScreen(poi.x, poi.z);
       if (px < -40 || px > w + 40 || py < -40 || py > h + 40) continue;
@@ -1321,12 +1332,12 @@ export class MapScreen {
         g.arc(px, py, 12, 0, Math.PI * 2);
         g.stroke();
       }
-      if (poi.name && ((poi.kind !== 'breaker' && (z >= 0.22 || poi.kind === 'start')) || (snap.kind === 'poi' && snap.poi === poi))) {
+      if (poi.name && ((poi.kind !== 'breaker' && (z >= 0.22 || poi.kind === 'start' || poi.kind === 'blacklist')) || (snap.kind === 'poi' && snap.poi === poi))) {
         g.font = `9px ${FONT}`;
         g.textAlign = 'center';
         g.fillStyle = 'rgba(4, 6, 12, 0.85)';
         g.fillText(poi.name, px + 1, py + 15);
-        g.fillStyle = poi.kind === 'start' ? AMBER : INK;
+        g.fillStyle = poi.kind === 'start' || poi.kind === 'blacklist' ? AMBER : INK;
         g.fillText(poi.name, px, py + 14);
       }
     }
@@ -1943,7 +1954,7 @@ export class MapScreen {
  * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
  * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
  * @param {() => void} [clearWaypoint]
- * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number }>, getNet?: () => any }} [opts]
+ * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number }>, getNet?: () => any, getBlacklist?: () => import('../race/blacklist.js').BlacklistBadge | null }} [opts]
  */
 export function mapScreen(ui, world = null, getMarkers, getRoute, setWaypoint, clearWaypoint, opts) {
   return new MapScreen(ui, world, getMarkers, getRoute, setWaypoint, clearWaypoint, opts);
@@ -2005,6 +2016,24 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     g.closePath();
     g.fill();
     g.stroke();
+    g.restore();
+    return;
+  }
+  if (kind === 'blacklist') {
+    g.save();
+    g.translate(px, py);
+    g.beginPath();
+    g.arc(0, 0, 8.5, 0, Math.PI * 2);
+    g.fillStyle = AMBER;
+    g.fill();
+    g.lineWidth = 1.8;
+    g.strokeStyle = 'rgba(8, 10, 14, 0.95)';
+    g.stroke();
+    g.fillStyle = '#060a12';
+    g.font = `bold 10px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(String(brand ?? ''), 0, 0.5);
     g.restore();
     return;
   }

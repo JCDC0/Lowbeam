@@ -55,7 +55,8 @@ import { RACE } from '../race/street-race.js';
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
- *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
+ *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null,
+ *   boss?: number, bossPace?: number
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -140,6 +141,7 @@ const RACER = {
 /** How fast a racer means to go: by the road and its own car, not by the limit; flat out in a race, a duel or with the police behind. @param {Agent} a @param {Lane} lane */
 export const racerPace = (a, lane) => {
   const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
+  if (a.boss != null) return (RACER.pace[lane.cls] ?? 45) * (a.bossPace ?? 1) * (out ? 1 : 0.7);
   const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
   return (RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise);
 };
@@ -553,6 +555,107 @@ export class TrafficSim {
       return a;
     }
     return null;
+  }
+
+  /**
+   * Spawns a Blacklist boss on their road out of sight, `min` to `max` m ahead of `player`,
+   * driving the player's way at 70 % of their pace.
+   * @param {{ rank: number, kind: string, paint: number, road: string, pace: number }} rival
+   * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   * @param {{ min?: number, max?: number, seen?: ((x: number, y: number, z: number) => boolean) | null }} [opts]
+   * @returns {Agent | null}
+   */
+  spawnBoss(rival, player, opts = {}) {
+    const min = opts.min ?? 200;
+    const max = opts.max ?? 400;
+    const seen = opts.seen ?? null;
+    const kind = RIVALS.find((k) => k.id === rival.kind);
+    const roadLanes = this.net.byRoad.get(rival.road) || [];
+    if (!kind || !roadLanes.length) return null;
+
+    const road = roadLanes[0].road;
+    const near = road.path.nearest(player.x, player.z);
+    const nt = road.path.sample(near.s, this._q);
+    const pyaw = player.yaw ?? Math.atan2(nt.tx, nt.tz);
+    const fx = Math.sin(pyaw);
+    const fz = Math.cos(pyaw);
+    const dirs = [...new Set(roadLanes.map((l) => l.dir))];
+    let wantDir = dirs[0];
+    let bestDot = -Infinity;
+    for (const dir of dirs) {
+      const dot = (nt.tx * dir) * fx + (nt.tz * dir) * fz;
+      if (dot > bestDot) {
+        bestDot = dot;
+        wantDir = dir;
+      }
+    }
+    const dirLanes = roadLanes.filter((l) => l.dir === wantDir).sort((a, b) => b.index - a.index);
+    const baseS = this.net.laneS(dirLanes[0], near.s);
+    const scanMax = max * 2.5;
+    /** @type {{ lane: Lane, s: number, x: number, y: number, z: number, tx: number, tz: number }[]} */
+    const valid = [];
+    for (const lane of dirLanes) {
+      for (let off = min * 0.5; off <= scanMax; off += 15) {
+        let s = baseS + off;
+        if (lane.closed) s = ((s % lane.length) + lane.length) % lane.length;
+        else if (s < 0 || s > lane.length - 10) continue;
+        const q = this.net.sample(lane, s, this._q);
+        const dx = q.x - player.x;
+        const dz = q.z - player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < min || d > max) continue;
+        if (dx * fx + dz * fz <= 0) continue;
+        if (this.crowded(lane, s, 25, 25)) continue;
+        if (this.hitWorld && this.hitWorld(q.x, q.z, kind.width / 2 + 0.1, q.y)) continue;
+        if (seen && seen(q.x, q.y, q.z)) continue;
+        valid.push({ lane, s, x: q.x, y: q.y, z: q.z, tx: q.tx, tz: q.tz });
+      }
+      if (valid.length) break;
+    }
+    if (!valid.length) return null;
+    const pick = this.rng.pick(valid);
+    const speed = (RACER.pace[pick.lane.cls] ?? 45) * rival.pace * 0.7;
+    const a = /** @type {Agent} */ ({
+      id: this.nextId++,
+      kind,
+      paint: rival.paint,
+      lane: pick.lane,
+      s: pick.s,
+      speed,
+      factor: kind.speed[1],
+      x: pick.x,
+      y: pick.y,
+      z: pick.z,
+      yaw: Math.atan2(pick.tx, pick.tz),
+      vx: pick.tx * speed,
+      vz: pick.tz * speed,
+      yawRate: 0,
+      ex: 0,
+      ez: 0,
+      cap: Infinity,
+      capUntil: 0,
+      plan: null,
+      end: null,
+      changeDuration: 0,
+      changeTimer: 0,
+      mode: 'drive',
+      age: 0,
+      wreckAge: 0,
+      laneHold: 0,
+      duel: false,
+      signal: 0,
+      signalTimer: 0,
+      signalTarget: null,
+      nextChange: this.rng.range(0, CHANGE_EVERY),
+      inertia: (kind.mass * (kind.length ** 2 + kind.width ** 2)) / 12,
+      brake: 0,
+      fade: 1,
+      boss: rival.rank,
+      bossPace: rival.pace,
+    });
+    this.choose(a);
+    this.agents.push(a);
+    return a;
   }
 
   /**
@@ -1231,12 +1334,13 @@ export class TrafficSim {
       // The chase counts the ones that fade and sends others.
       if (jammed && column) a.fade = 0;
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
-      const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
+      const isBoss = a.boss != null;
+      const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase || isBoss;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
-        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway')
-        || (raceDone && far > RACE.lose);
+        || (this.isRival(a) && !isBoss && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway')
+        || (!isBoss && raceDone && far > RACE.lose);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
@@ -1263,7 +1367,7 @@ export class TrafficSim {
 
   countRivals() {
     let n = 0;
-    for (const a of this.agents) if (this.isRival(a) && !a.race && !a.chase) n++;
+    for (const a of this.agents) if (this.isRival(a) && a.boss == null && !a.race && !a.chase) n++;
     return n;
   }
 
@@ -3123,7 +3227,7 @@ export class TrafficSim {
       if (tails >= maxTails) return;
       if (!isUnit(a.kind) || a.mode !== 'drive' || a.quarry || a.chase || a.leave) continue;
       for (const r of this.agents) {
-        if (!this.isRival(r) || r.mode !== 'drive' || r.duel || r.chase || r.chasedBy != null) continue;
+        if (!this.isRival(r) || r.boss != null || r.mode !== 'drive' || r.duel || r.chase || r.chasedBy != null) continue;
         const racing = !!(r.race && !r.race.done);
         const range = racing ? 120 : TAIL.range;
         const chance = racing ? RACE.police : TAIL.chance;
