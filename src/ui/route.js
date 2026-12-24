@@ -516,6 +516,8 @@ export class RouteTracker {
     this.arrived = false;
     this.offTimer = 0;
     this.wait = 0;
+    // The way to the last place is not the way to this one.
+    this.route = null;
     if (!dest) {
       this.clear();
       return;

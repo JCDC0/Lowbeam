@@ -60,6 +60,17 @@ test('another car that drives over a bill keeps it, and a hit shakes it out agai
   assert.equal(walletOf(parked), CASH.civilian.wallet, 'a parked car takes nothing');
 });
 
+test('a deck overhead catches no bills and a wall holds them on the road', () => {
+  const cash = new Cash();
+  // As the Drive and the roads ask: the highest ground up to 2.6 m over the y given. A deck stands 7 m up.
+  const ground = (x, z, y) => (y + 2.6 >= 7 ? 7 : 0);
+  const wall = (x) => (x > 2 ? { nx: -1, nz: 0, depth: x - 2 } : null);
+  cash.burst(car('rv-hachi'), 9, far, true);
+  for (let t = 0; t < 6; t += 1 / 60) cash.step(1 / 60, ground, far, [], wall);
+  assert.equal(cash.bills.length, CASH.racer.wallet);
+  for (const b of cash.bills) assert.ok(b.y < 0.1 && b.x <= 2.05, `${b.x.toFixed(1)}, ${b.y.toFixed(1)}`);
+});
+
 test('bills nobody takes are gone after a while, and there are never too many', () => {
   const cash = new Cash();
   for (let i = 0; i < 20; i++) cash.burst(car('rv-hachi'), 20, far, true);

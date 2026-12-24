@@ -246,9 +246,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.48.0)
+## Current state (0.48.1)
 
-984 tests pass; the type check is clean. By area:
+992 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -263,7 +263,7 @@ Sign gantries stand on viaducts too; every way into a lit crossing has a light (
 After a jump of the camera all of the hidden ground is looked at in the same frame (`Horizon.update` says so).
 
 **Yen bills (0.48.0, Jc).** `race/cash.js`: a car the player hits at 4 m/s or more loses bills of 1,000 yen (`billsFor`: a racer 3 to 16 of its 20 at once, a police car 1 or 2 of 3, a civilian its only one; a wreck all of them). They fly up, flutter down and lie for 16 s. The player gets those within 3.4 m, straight into the money (not at risk);
-any moving car that drives over one keeps it in `Agent.wallet`, and the next hit shakes what it picked up out again, all at once. `TrafficSim.struck` names the cars hit in the last step.
+any moving car that drives over one keeps it in `Agent.wallet`, and the next hit shakes what it picked up out again, all at once. Bills keep to the road under a deck, bounce off rails and float. `TrafficSim.struck` names the cars hit in the last step.
 On the map screen the car takes a real lane through the toll gates (`Drive.tollLane`). A patrol that comes the other way in the next lane is no near miss (`NEAR_MISS.oncoming`). A race is announced when the player first comes beside it.
 
 **Street lamps (0.47.0, `tasks/P24-1-town-lights.md`, `P22-night-audit.md`), Kuroshio only.** About 3,000 lamps. Every town street has a row (`placeLamps`, `planRunPositions` in `scatter.js`: the crossings first, 9 m past each, then at most 34 m apart): warm white downtown (`WARM_LED`), sodium on the main roads, at their crossings, on the bridge and at every exit's nose, and small cold ones on every second utility pole in the back streets (`POLE_LAMP` in `poles.js`). Mountain and forest roads stay dark on purpose. Since 0.48.0 (`tasks/P25-1-night-leftovers.md`) also at all but 10 crossings with lights, at job places, lay-bys and dead-end boards. Signs are lit by the sun by day and by themselves at night; shopfronts come in four kinds (`shopfrontAtlas`).
@@ -479,7 +479,7 @@ The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows plac
 length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about one race
 in three and a fast one two (15 scripted races each, 0.39.0). Nobody jumps: until 0.38.0 a rival held up over 150 m behind was put back 65 m behind the player unseen; now it drives up to 52 % harder (`chase`, `far`) and comes back by road or not at all.
 
-**Quiet roads and duels (0.44.0).** After 35 s with no racer, race, patrol or chase within 500 m (`EMPTY_TIME`, `Drive.stepEmptyRoad`) the next street race starts near the player. A racer 15 s off the race's route is out of it. A duel against a rival who is wrecked or gone is won (full prize if the player hit them in the last 6 s, half if not), hits cost gauge to whoever drove into the other (`duelHit`), walls cost the player's, and a duel that is dropped says DUEL OFF.
+**Quiet roads and duels (0.44.0).** After 35 s with no racer, race, patrol or chase within 500 m (`EMPTY_TIME`, `Drive.stepEmptyRoad`) the next street race starts near the player. A racer 15 s off the race's route is out of it. A duel against a rival who is wrecked or gone is won (full prize if the player hit them in the last 6 s, half if not), hits cost gauge to whoever drove into the other (`duelHit`), walls cost the player's, and a duel that is dropped says DUEL OFF. Only a racer going the same way can be challenged (`nearestRival(..., true)`).
 
 **Racers with the police behind them (0.24.0, `tasks/P12-2-racer-chases.md`).** 40 s into a drive and then 70 to 140 s after each other a chase starts out of sight, 260 to 520 m away (`WorldChases` in `race/world-chase.js`, pure; `Agent.chase`):
 one to three racers at a heat of their own, 1 to 5, with 3, 6, 11, 19 or 30 units (`CHASE.units`), one level up every 45 s, for 70 to 150 s. The first ten units drive free round the racer (0.25.0), the rest follow as a column on the lanes (`stepColumn`), which costs little: 1.4 ms a step in all.
@@ -490,7 +490,7 @@ At heat 5 one runs within 450 m for 63 to 78 % of a pursuit (0 to 4 % before), i
 
 **Courier jobs (0.41.0).** `race/job.js` (pure: `CARGO`, `JOB`, `JobBoard`, `jobPlaces`) offers up to four jobs at a time in rings at the front of the garages, hideouts, gas stations and open yards within 2.6 km; F takes one, the GPS leads to the green ring (`race/job-view.js`, a beam that fades as one comes near), and stopping there pays by what is left of the cargo.
 Shop windows break by g over `JOB.bears` and by bumps, tuna spoils by the minute, a sealed crate brings the police at heat 2 on the way, a customer's car pays by its hull (and costs 15,000 yen as a wreck), a hot car begins at heat 3 and goes to a hideout. Nothing is handed over in a pursuit. A job pays 4,000 yen and a rate a kilometer; clean jobs in a row (80 % left) pay up to 1.5 times as much; saved as `jobs`.
-For the two car jobs `Drive.borrow` puts the player into another car and keeps their own as `Drive.own`; `giveBack` brings it back as it was, also after a bust, a tow or a wreck. Whatever holds on to `this.car` through a step must look again after `stepJobs` and `stepPolice`. No race, duel or time attack starts during a job. Holding F while standing gives it up.
+For the two car jobs `Drive.borrow` puts the player into another car and keeps their own as `Drive.own`; `giveBack` brings it back as it was, also after a bust, a tow or a wreck. Whatever holds on to `this.car` through a step must look again after `stepJobs` and `stepPolice`. No race, duel or time attack starts during a job. Holding F while standing gives it up. The GPS comes back once the player drives off from a delivery that could not be made (`nearDrop`); the bay a hot car stood in hides nobody.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
 waits grows bolder, the lights hold both sides red for 2.4 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
@@ -701,7 +701,7 @@ HUD (`ui/pursuit.js`, since 0.25.0 after Jc's sketch, `tasks/P13-1-hud-and-skill
 circle over all of it in the cooldown, HIDDEN xN with the strength of the hiding place, white to amber detection before a pursuit); over the speedometer the bounty, the kills in a red hexagon and the time as minutes, seconds and hundredths; over the skills the police row by kind and the
 resupply bar. An icon stays in once its kind has been in sight, its count pops and glitches, a helicopter low on fuel wears a yellow pump that turns red as it leaves (`seen`, `heliFuel`, `lostKinds`, `risenKinds`, `iconStep`), and the clock and bar run with `resupply`. The HUD shows only on the drive screen. Events (a pursuit, a heat level,
 a roadblock, a unit taken out, escaped, busted, a blown engine, a duel) are banners (`bannerer` in
-`ui/menus.js`) that slam in, hold and leave, ruled by tone; a unit taken out also flashes the
+`ui/menus.js`) that slam in, hold and leave, ruled by tone; those that come together take turns of 1.2 s at least; a unit taken out also flashes the
 screen white, jolts the camera and plays `audio.takedown()`. The markers
 follow the A13 contract. The four units are Gemini's models (cruiser, unmarked
 car, Rhino, interceptor). Light bars flash

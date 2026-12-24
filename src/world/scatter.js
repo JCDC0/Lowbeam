@@ -164,7 +164,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   let vending = kuroshio ? filterVending(placeVending(ground, [], boxes, lights), buildings, ground, boxes, lights) : [];
   const lamps = placeLamps(ground, lights, circles, buildings, signals, vending);
   const guides = placeGuideSigns(ground, circles);
-  const poles = placePoles(ground, circles, vending);
+  const poles = placePoles(ground, circles, [...vending, ...signals.map((s) => ({ x: s.px, z: s.pz }))]);
   for (const p of poles.poles) {
     if (p.lamp) lights.push({ x: p.lamp.hx, y: p.lamp.hy, z: p.lamp.hz, c: p.lamp.c, range: p.lamp.range, spot: p.lamp.spot });
   }

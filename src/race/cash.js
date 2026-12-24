@@ -4,6 +4,7 @@
  */
 
 import { makeRng } from '../core/rng.js';
+import { WATER_LEVEL } from '../world/layout.js';
 
 /** What one bill is worth, yen. */
 export const BILL = 1000;
@@ -85,9 +86,10 @@ export class Cash {
    * Lets the bills flutter down and gives them to whoever is there.
    * @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt
    * @param {{ x: number, y: number, z: number }} player @param {any[]} agents
+   * @param {((x: number, z: number, r: number, y: number) => { nx: number, nz: number, depth: number } | null) | null} [hitWorld]
    * @returns {number} the yen the player picked up
    */
-  step(dt, groundAt, player, agents) {
+  step(dt, groundAt, player, agents, hitWorld = null) {
     let got = 0;
     for (let i = this.bills.length - 1; i >= 0; i--) {
       const b = this.bills[i];
@@ -103,7 +105,14 @@ export class Cash {
         b.y += b.vy * dt;
         b.yaw += b.spin * 0.25 * dt;
         b.tip = b.vy > 0 ? b.tip + b.spin * dt : Math.sin(b.age * 5 + b.phase) * 0.7;
-        const h = groundAt ? groundAt(b.x, b.z, b.y + 0.5) : 0;
+        const wall = hitWorld?.(b.x, b.z, 0.2, b.y);
+        if (wall) {
+          b.x += wall.nx * wall.depth;
+          b.z += wall.nz * wall.depth;
+          b.vx = b.vz = 0;
+        }
+        // The Drive looks a meter up from the height it is asked for and the roads 1.6 more (`DECK_REACH`): a deck overhead must not count.
+        const h = Math.max(WATER_LEVEL, groundAt ? groundAt(b.x, b.z, b.y - 1) : 0);
         if (b.y <= h + 0.04) {
           b.y = h + 0.04;
           b.tip = 0;

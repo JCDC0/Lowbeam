@@ -581,12 +581,14 @@ export class TrafficSim {
    * The nearest street racer within `range` meters of the player: the agent, its distance
    * and whether it is ahead of the car.
    * @param {{ x: number, z: number, yaw?: number }} player @param {number} range
+   * @param {boolean} [sameWay] leaves out who comes the other way
    */
-  nearestRival(player, range = 250) {
+  nearestRival(player, range = 250, sameWay = false) {
     let best = null;
     let bd = range;
     for (const a of this.agents) {
       if (!this.isRival(a) || a.mode !== 'drive') continue;
+      if (sameWay && Math.cos(a.yaw - (player.yaw ?? 0)) <= 0) continue;
       const d = Math.hypot(a.x - player.x, a.z - player.z);
       if (d < bd) {
         bd = d;

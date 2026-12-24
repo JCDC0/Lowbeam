@@ -87,7 +87,8 @@ export function toaster(ui) {
  * The event banner, after Most Wanted's: a big line in the middle of the screen that slams in
  * (scaled down from large in a fifth of a second), holds, and leaves in a sixth; a colored rule
  * above and below it by `tone` (police red over blue, green, red, amber, cyan) and an optional
- * second line. No pulsing: a new banner replaces the one showing.
+ * second line. No pulsing. A new banner takes the place of the one showing, but not before that one could be read (`HOLD`): what comes at the
+ * same moment waits its turn, three of them at most.
  * @param {HTMLElement} ui
  * @returns {Banner}
  */
@@ -98,8 +99,14 @@ export function bannerer(ui) {
   ui.appendChild(el);
   const head = /** @type {HTMLElement} */ (el.querySelector('b'));
   const sub = /** @type {HTMLElement} */ (el.querySelector('span'));
+  const HOLD = 1200;
   let timer = 0;
-  return (text, { sub: line = '', tone = 'amber', seconds = 2.2 } = {}) => {
+  let next = 0;
+  let shownAt = -Infinity;
+  /** @type {{ text: string, line: string, tone: string, seconds: number }[]} */
+  const queue = [];
+  const show = (/** @type {{ text: string, line: string, tone: string, seconds: number }} */ { text, line, tone, seconds }) => {
+    shownAt = performance.now();
     head.textContent = text;
     sub.textContent = line;
     sub.style.display = line ? 'block' : 'none';
@@ -112,6 +119,20 @@ export function bannerer(ui) {
       el.classList.remove('in');
       el.classList.add('out');
     }, seconds * 1000);
+  };
+  const turn = () => {
+    next = 0;
+    const b = queue.shift();
+    if (b) show(b);
+    if (queue.length) next = window.setTimeout(turn, HOLD);
+  };
+  return (text, { sub: line = '', tone = 'amber', seconds = 2.2 } = {}) => {
+    const b = { text, line, tone, seconds };
+    const wait = HOLD - (performance.now() - shownAt);
+    if (wait <= 0 && !queue.length) return show(b);
+    if (queue.length === 3) queue.shift();
+    queue.push(b);
+    if (!next) next = window.setTimeout(turn, Math.max(0, wait));
   };
 }
 
@@ -218,7 +239,7 @@ export function mainMenuScreen(ui) {
       const isManual = store.get('transmission', /** @type {string} */ ('auto')) === 'manual';
       const gearCount = spec ? spec.gears.length : 6;
       transMode.textContent = isManual ? `MANUAL (${gearCount}-SPEED SEQ)` : 'AUTOMATIC';
-      money.textContent = `¥${Number(store.get('money', ECONOMY.startMoney)).toLocaleString('en-US')}`;
+      money.textContent = `¥${Math.round(store.get('money', ECONOMY.startMoney)).toLocaleString('en-US')}`;
       const { escapes = 0, busts = 0, destroyed = 0 } = store.get('rapSheet', /** @type {any} */ ({}));
       record.textContent = escapes + busts + destroyed ? `${escapes} ESCAPES   ${busts} BUSTS   ${destroyed} POLICE CARS WRECKED` : 'NO POLICE RECORD YET';
     },
@@ -359,10 +380,10 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">PIXELS / BLUR / GLOW / SHADOWS</span></div>
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
-            <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
+            <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). The keys to shift up and down are under CONTROLS. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>PIXEL PICTURE:</b> Under SCREEN FX, on by default. The world is drawn at about 360 lines in big square pixels with blocky textures, in full color; the HUD and the menus stay sharp. Off, everything is smooth.<br><br>
             <b>RENDER HEIGHT:</b> The lines of the smooth picture, with PIXEL PICTURE off. NATIVE matches the screen's own resolution; 1080 and 720 cap it.<br><br>
-            <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
+            <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes some of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> EVENING starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
             <b>MAP LOADING:</b> FAST saves the finished map in this browser (about 160 MB) and gets it ready behind the menu, so a drive starts at once. CLASSIC lays it out anew every time and gives the space back.<br><br>
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
@@ -1067,7 +1088,7 @@ const keyFor = (bindings, action) => `<b>${keyLabel((bindings[action] || []).fin
 export function howToPlay(b) {
   const k = (/** @type {string} */ a) => keyFor(b, a);
   return [
-    `<b>MONEY:</b> Drive up beside a street racer and press ${k('challenge')} to join the race or start a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police and stop at a hideout to bank the bounty.`,
+    `<b>MONEY:</b> Beside a street race press ${k('challenge')} to join it; close behind a lone racer on the expressway it starts a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police and stop at a hideout to bank the bounty.`,
     `<b>POLICE:</b> Once nobody sees you, get into a hiding spot, a garage or a hideout and switch the engine off with ${k('engine')}. A bust costs 10,000 yen a heat level and all bounty not banked.`,
     `<b>DAMAGE:</b> Drive slowly through a garage or a roadside pit to have the car mended. Fuel and nitrous are at the pumps: hold ${k('interact')}.`,
     `<b>NITROUS:</b> Hold ${k('nitrous')} at full throttle. Oncoming traffic, near misses and slipstreams refill it, and charge the skills.`,
@@ -1082,7 +1103,7 @@ export function pauseKeys(b) {
   return [
     `${k('throttle')} ${k('brake')} ${k('left')} ${k('right')} DRIVE &nbsp; ${k('handbrake')} HANDBRAKE &nbsp; ${k('nitrous')} NITROUS &nbsp; ${k('weapon1')} TO ${k('weapon5')} SKILLS`,
     `${k('interact')} USE, TAKE A JOB, REFUEL &nbsp; ${k('challenge')} RACE OR DUEL &nbsp; ${k('engine')} ENGINE`,
-    `${k('map')} MAP &nbsp; ${k('camera')} CAMERA &nbsp; ${k('reset')} RESET, HOLD FOR A TOW &nbsp; ${k('shiftUp')} ${k('shiftDown')} GEARS`,
+    `${k('map')} MAP &nbsp; ${k('camera')} CAMERA &nbsp; ${k('reset')} RESET, OR A TOW WHEN DEAD OR EMPTY &nbsp; ${k('shiftUp')} ${k('shiftDown')} GEARS`,
   ].join('<br>');
 }
 

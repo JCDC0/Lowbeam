@@ -245,7 +245,8 @@ if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`
   const g = new Ground();
   const net = new TrafficNet(g.roads);
   const models = Object.fromEntries(LANDMARK_MODELS.map(({ model }) => [model, JSON.parse(readFileSync(new URL(`../assets/models/${model}.json`, import.meta.url), 'utf8'))]));
-  const w = scatterWorld(g, { models });
+  const { placeSignals } = await import('../src/world/signals.js');
+  const w = scatterWorld(g, { models, signals: placeSignals(net, g) });
   const t1 = performance.now();
   const list = auditProps(g, net, w);
   const t2 = performance.now();

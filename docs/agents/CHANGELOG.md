@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.48.1 (2026-12-25)
+
+Two reviews, one of the new code and one that played the game by script; every finding was checked twice.
+
+- No more dead ends: a tow leaves some fuel in the tank, so nobody is stuck at a pump with 0 yen. In the time attack a dead car can be towed, and R puts the car back where it left the stage, not at the start.
+- A duel is only offered with a racer going your way. One who came the other way was an instant loss.
+- Banners that come together are shown one after the other: the fine of a bust, why a pursuit began, what a wreck costs.
+- Jobs: the GPS comes back after LOSE THE POLICE FIRST, a new destination no longer keeps the old route, a sealed crate brings the police on the way and not where it is picked up, a hot car cannot be hidden in the bay it was taken from, and leaving through the menu says that the job is lost.
+- A race that is about to end without you counts down. A second race close after another is announced too.
+- Tows name their whole price, a bust the fine that was paid, and no tow is offered in a pursuit.
+- Bills stay on your road: not on the deck above, not through a rail, not under the sea.
+- The money in the menu is whole again. Lamps keep clear of traffic signals. Four help texts say what is true.
+
 ## 0.48.0 (2026-12-25)
 
 - Yen bills fly out of the cars you hit: many from racers, a few from the police, one from a civilian. Drive through them to take them. Other cars take them too and keep them until somebody hits them.

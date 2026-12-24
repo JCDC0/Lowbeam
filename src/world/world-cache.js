@@ -79,7 +79,7 @@ export function unpackMap({ ground, scatter }) {
 
 /** The hash of the code the map comes from, or null when the browser does not say what it loaded. @returns {Promise<string | null>} */
 async function sources() {
-  const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name))].filter((u) => /\/src\/(world|core)\/|\/src\/render\/(builder|bake)\.js/.test(u)).sort();
+  const urls = [...new Set(performance.getEntriesByType('resource').map((e) => e.name))].filter((u) => /\/src\/(world|core)\/|\/src\/traffic\/net\.js|\/src\/render\/(builder|bake)\.js/.test(u)).sort();
   if (urls.length < 20) return null;
   const texts = await Promise.all(urls.map((u) => fetch(u).then((r) => (r.ok ? r.text() : Promise.reject(new Error(u))))));
   return hashOf(texts.join('\n')).toString(36);

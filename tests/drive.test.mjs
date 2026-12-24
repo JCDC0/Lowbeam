@@ -22,7 +22,8 @@ beforeEach(() => {
 /** A racer `ahead` m up the road from the player on the expressway. */
 function meetRacer(ahead) {
   const s = putOn('c1-f', 3000);
-  const a = drive.traffic.agents.find((o) => drive.traffic.isRival(o)) ?? drive.traffic.spawnRival(s, 100, 460);
+  let a = drive.traffic.agents.find((o) => drive.traffic.isRival(o));
+  for (let i = 0; !a && i < 40; i++) a = drive.traffic.spawnRival(s, 100, 460);
   assert.ok(a, 'no racer');
   const lane = drive.trafficNet.lane('c1-f', 1, 1);
   const q = drive.trafficNet.sample(lane, 3000 + ahead, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
@@ -568,4 +569,88 @@ test('boxed in with a charged skill, the prompt names the key that frees the car
   run(0.02);
   assert.match(seen.at(-1), /BOXED IN .* REVERSE OUT/);
   drive.hud.prompt = say;
+});
+
+test('nobody is offered a duel with a racer who comes the other way, or by one who hides the right one', () => {
+  const a = meetRacer(40);
+  assert.equal(drive.traffic.nearestRival(drive.car.state, 220, true)?.agent, a);
+  const other = { ...a, id: a.id + 1, x: (a.x + drive.car.state.x) / 2, z: (a.z + drive.car.state.z) / 2, yaw: a.yaw + Math.PI };
+  drive.traffic.agents = [a, other];
+  assert.equal(drive.traffic.nearestRival(drive.car.state, 220)?.agent, other);
+  assert.equal(drive.traffic.nearestRival(drive.car.state, 220, true)?.agent, a);
+});
+
+test('without a yen and without fuel a tow still gets the player going, and it says what it cost', () => {
+  putOn('c1-f', 3000);
+  drive.money = 3200;
+  drive.car.state.fuel = 0;
+  drive.tow();
+  assert.equal(drive.money, 0);
+  assert.ok(drive.car.state.fuel >= 5);
+  assert.ok(toasts.some((t) => t.includes('TOWED TO') && t.includes('3,200')), toasts.join());
+});
+
+test('R in the time attack puts the car back where it left the stage, and a dead car is towed and ends the run', () => {
+  drive.startRally();
+  drive.rally.state = 'running';
+  drive.placeOnRally(5000);
+  run(0.05);
+  drive.car.state.x += 9;
+  run(0.05, ['reset']);
+  const road = drive.rallyRoad();
+  const at = road.path.nearest(drive.car.state.x, drive.car.state.z).s;
+  assert.ok(Math.abs(at - 5000) < 30, `at ${at.toFixed(0)}`);
+  drive.car.state.fuel = 0;
+  run(0.2);
+  run(0.05, ['reset']);
+  assert.equal(drive.rally, null);
+  assert.ok(toasts.some((t) => t.includes('TOWED TO')), toasts.join());
+});
+
+test('the GPS comes back when the player has to drive off from a delivery, and a crate never tips where it was picked up', () => {
+  provoke();
+  const s = putOn('c1-f', 3000);
+  const calls = [];
+  const guide = drive.guide;
+  drive.guide = { to: (at) => calls.push(at), left: () => undefined };
+  try {
+    const to = { x: s.x, z: s.z, name: 'HERE' };
+    drive.jobs.job = { cargo: 'crate', from: to, to, length: 5000, par: 300, time: 0, condition: 1, g: 0, tip: 0.2, tipped: false, pay: 1 };
+    drive.stepJobs(1 / 60, 0);
+    assert.equal(drive.jobs.job?.tipped, false, 'no way known yet, no tip');
+    assert.equal(calls.filter(Boolean).length, 0);
+    putOn('c1-f', 3400);
+    drive.stepJobs(1 / 60, 0);
+    drive.stepJobs(1 / 60, 0);
+    assert.deepEqual(calls.filter(Boolean), [to], 'once');
+  } finally {
+    drive.guide = guide;
+    drive.jobs.job = null;
+  }
+});
+
+test('a race that is about to end without the player counts down', () => {
+  const { active } = Object.getOwnPropertyDescriptors(Object.getPrototypeOf(drive.races));
+  Object.defineProperty(drive.races, 'active', { configurable: true, value: { count: 3, waiting: 30, time: 100, player: { place: 2, gap: 0, left: 900, off: 0 } } });
+  try {
+    assert.match(drive.racePanel().off, /FINISH IN {2}10/);
+  } finally {
+    delete drive.races.active;
+    assert.ok(active);
+  }
+});
+
+test('leaving through the menu names the job that is lost, and a customer\'s wreck is not billed twice', () => {
+  putOn('c1-f', 3000);
+  drive.jobs.job = { cargo: 'fish' };
+  drive.settle();
+  assert.ok(toasts.some((t) => t.includes('JOB LOST')), toasts.join());
+  drive.jobs.job = null;
+  drive.money = 50000;
+  drive.own = drive.car;
+  drive.car.state.totaled = true;
+  drive.settle();
+  drive.own = null;
+  drive.car.state.totaled = false;
+  assert.equal(drive.money, 50000);
 });

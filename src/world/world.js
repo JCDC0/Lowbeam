@@ -50,6 +50,8 @@ import { SunShadows, shade } from '../render/shadows.js';
 import { SkyView, setSrgb } from '../render/sky.js';
 import { CYCLE_START, HOURS, advanceClock, skyLook } from '../render/daylight.js';
 import { RainView } from '../render/rain.js';
+import { TrafficNet } from '../traffic/net.js';
+import { placeSignals } from './signals.js';
 import { CoverGrid, coverAt, placeRoofs } from './rain-cover.js';
 import { AIR_DRY, WeatherFront, weatherLook } from '../render/weather.js';
 
@@ -142,7 +144,9 @@ export class World {
     const saved = fast ? await readMap(key) : null;
     w.ground = saved ? saved.ground : new Ground();
     await step('PLACING LAMPS AND TREES');
-    w.scatter = saved ? saved.scatter : scatterWorld(w.ground, { models });
+    // The lamps keep clear of the traffic signals. The Drive takes this net over.
+    if (!saved) w.net = new TrafficNet(w.ground.roads);
+    w.scatter = saved ? saved.scatter : scatterWorld(w.ground, { models, signals: w.net ? placeSignals(w.net, w.ground) : [] });
     w.stakeouts = placeStakeouts(w.ground);
     w.grid = new LightGrid(w.scatter.lights);
     installPools(w.scatter.lights, WORLD_HALF + 100);
@@ -279,6 +283,8 @@ export class World {
     /** The trees near the camera, those of the woods and those of the streets. @type {THREE.Object3D[]} */
     this.stands = [];
     this.buildMs = 0;
+    /** The traffic's net, when the map was laid out in this visit. @type {TrafficNet | null} */
+    this.net = null;
     /** @type {LampGlow | null} */
     this.lampGlow = null;
     /** The map's own landmarks (a map that lists none has no view). @type {LandmarkView | null} */
