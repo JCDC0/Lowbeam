@@ -1,12 +1,13 @@
 /**
  * The cockpit interior: a padded dash over a lower half, center stack with vents, radio and climate, console, door cards, seats, roof
- * and a steering wheel that turns with the steering, in each car's own style (`CABINS`). The binnacle is a plain closed hood: speed and
- * engine readouts live on the classic HUD cluster in every view, including the cockpit. Four materials and under 8,000 triangles a car.
+ * and a steering wheel that turns with the steering, in each car's own style (`CABINS`). In the binnacle live instruments (`dash.js`, 0.45.0)
+ * glow in each car's own style; the HUD's speedometer stays what the player reads. Five materials and under 8,000 triangles a car.
  *
  * Body space as in models.js: +Z forward, +X is the car's LEFT, y up.
  */
 
 import * as THREE from 'three';
+import { DASHES, DashFace, dashUv } from './dash.js';
 import { MeshBuilder, smoothNormals } from '../render/builder.js';
 import { psxBasic, psxLambert, psxPhong } from '../render/psx.js';
 
@@ -28,16 +29,19 @@ export const COCKPIT_VIEW = { road: 5, forward: 0.25, headroom: 0.09, pitch: 0.1
 export const BINNACLE = { ahead: 0.12, scale: 0.58, tunnel: 0.15, wheelGap: 0.085 };
 
 /**
- * Per-car binnacle housing dimensions (width and height in pod units), matching each car's
- * original binnacle so the hood height and steering wheel framing stay unchanged.
+ * Per-car binnacle housing dimensions (width and height in pod units). The heights keep the hood and
+ * the steering wheel's framing where they were; the widths make room for the instruments.
  * @type {Record<string, { w: number, h: number }>}
  */
 const BINNACLES = {
-  hayate: { w: 0.34, h: 0.16 },
-  rampart: { w: 0.32, h: 0.16 },
-  vespera: { w: 0.38, h: 0.17 },
-  tsurugi: { w: 0.38, h: 0.16 },
-  hikari: { w: 0.4, h: 0.15 },
+  hayate: { w: 0.46, h: 0.16 },
+  rampart: { w: 0.46, h: 0.16 },
+  vespera: { w: 0.48, h: 0.17 },
+  tsurugi: { w: 0.46, h: 0.16 },
+  hikari: { w: 0.46, h: 0.15 },
+  hachi: { w: 0.46, h: 0.16 },
+  senko: { w: 0.46, h: 0.16 },
+  suzaku: { w: 0.48, h: 0.16 },
 };
 
 /**
@@ -46,7 +50,7 @@ const BINNACLES = {
  * stands over the dash; `vents` are round or slats; `deck` is what plays the music; `extra` lies on the dash.
  * The wheel: its `rim` (`gloss` for lacquered wood), `r` how thick, `flat` where a flat bottom cuts it, `spokes` and their color, `hub`.
  * @typedef {{ pad: number, low: number, trim: number, seam: number, door: number, seat: number, insert: number, liner: number, light: number,
- *   square: number, sill: number, inset: number, rise: number, vents: 'round' | 'slats', deck: 'radio' | 'cassette' | 'screen' | 'dial', extra?: 'detector' | 'crown',
+ *   square: number, sill: number, inset: number, rise: number, vents: 'round' | 'slats', deck: 'radio' | 'cassette' | 'screen' | 'dial', extra?: 'detector' | 'crown' | 'cup',
  *   wheel: { rim: number, grip: number, r: number, gloss?: boolean, flat?: number, spokes: 'drilled' | 'slotted' | 'twin' | 'airbag' | 'slab', metal: number, hub: number, badge: number, mark?: number } }} Cabin
  * @type {Record<string, Cabin>}
  */
@@ -75,6 +79,21 @@ const CABINS = {
     pad: 0x6c484a, low: 0x442a2c, trim: 0x2a2224, seam: 0x2c1c1e, door: 0x5c3438, seat: 0x6a3a40, insert: 0x8c6a60, liner: 0xa0928a, light: 0x48e8a0,
     square: 0.35, sill: 0.046, inset: 0.045, rise: 0.06, vents: 'slats', deck: 'cassette', extra: 'crown',
     wheel: { rim: 0x3a2628, grip: 0x3a2628, r: 0.017, spokes: 'slab', metal: 0x3c282a, hub: 0x4a3032, badge: 0xd0b070 },
+  },
+  hachi: {
+    pad: 0x544c48, low: 0x3a3431, trim: 0x24201e, seam: 0xb8772c, door: 0x453d3a, seat: 0x2e2a2a, insert: 0x7c2420, liner: 0xa8a298, light: 0xffa23c,
+    square: 0.32, sill: 0.04, inset: 0.045, rise: 0.045, vents: 'slats', deck: 'cassette', extra: 'cup',
+    wheel: { rim: 0x26262a, grip: 0x1c1c20, r: 0.016, spokes: 'slotted', metal: 0x8e939b, hub: 0x1b1b1f, badge: 0xc82a1e },
+  },
+  senko: {
+    pad: 0x44464e, low: 0x2c2d33, trim: 0x16171b, seam: 0xd8301f, door: 0x34353c, seat: 0x2a2b31, insert: 0x9a1c1a, liner: 0x55565c, light: 0xff5a3c,
+    square: 0.9, sill: 0.045, inset: 0.045, rise: 0.06, vents: 'round', deck: 'radio',
+    wheel: { rim: 0x26272c, grip: 0x18181c, r: 0.0195, spokes: 'twin', metal: 0x2e3037, hub: 0x18181c, badge: 0xd8dce2, mark: 0xd8301f },
+  },
+  suzaku: {
+    pad: 0x4a4c54, low: 0x34363d, trim: 0x585d67, seam: 0xe06a1e, door: 0x3a3c44, seat: 0x2c2d33, insert: 0xa24416, liner: 0x74757a, light: 0xff9040,
+    square: 0.62, sill: 0.04, inset: 0.045, rise: 0.075, vents: 'slats', deck: 'screen',
+    wheel: { rim: 0x292a30, grip: 0x1d1e23, r: 0.02, spokes: 'airbag', metal: 0x7c828d, hub: 0x25262c, badge: 0xe06a1e },
   },
 };
 
@@ -121,8 +140,6 @@ function podShell(w, h, hood, cab) {
   const face = new THREE.Color(cab.pad).multiplyScalar(0.12);
   b.setColor(face);
   b.quad('hard', [-hw, -hh, 0], [hw, -hh, 0], [hw, hh, 0], [-hw, hh, 0]);
-  b.setColor(cab.light).color.multiplyScalar(0.6);
-  b.quad('glow', [-hw * 0.8, -hh + 0.045, 0.004], [hw * 0.8, -hh + 0.045, 0.004], [hw * 0.8, -hh + 0.05, 0.004], [-hw * 0.8, -hh + 0.05, 0.004]);
   b.setColor(cab.pad);
   b.quad('soft', [-hw, -hh, back], [hw, -hh, back], [hw, -hh, 0], [-hw, -hh, 0]);
   b.quad('soft', [hw, -hh, back], [hw, hh, back], [hw, hh, 0], [hw, -hh, 0]);
@@ -164,6 +181,14 @@ function podShell(w, h, hood, cab) {
   b.setColor(cab.pad);
   b.quad('soft', [-sx, -hh - 0.012, hood], [sx, -hh - 0.012, hood], [sx, -hh, hood], [-sx, -hh, hood]);
   return b;
+}
+
+/** The instruments: a plate just before the binnacle's back wall, in pod space. @param {number} w @param {number} h @param {THREE.Material} mat */
+function podFace(w, h, mat) {
+  const b = new MeshBuilder();
+  const [x, y] = [w / 2 + 0.012, h / 2 + 0.012];
+  b.setColor(0xffffff).quad('face', [-x, -y, 0.004], [x, -y, 0.004], [x, y, 0.004], [-x, y, 0.004], dashUv());
+  return b.mesh({ face: mat });
 }
 
 /** The segments of the digits 0 to 9: top, upper right, lower right, bottom, lower left, upper left, middle. */
@@ -647,10 +672,42 @@ export function buildCockpit(model) {
     b.setColor(0x1a1b1f).box('soft', ex, topY(ez) + 0.018, ez, 0.075, 0.026, 0.1);
     b.setColor(0xff3020).box('glow', ex + 0.02, topY(ez) + 0.022, ez - 0.051, 0.008, 0.006, 0.002);
     b.setColor(0x30303a).box('hard', ex - 0.012, topY(ez) + 0.022, ez - 0.051, 0.03, 0.012, 0.002);
+  } else if (cab.extra === 'cup') {
+    // Water to the brim: who spills none has learned the mountain.
+    b.setColor(0x1b1c20).cylinder('soft', ex, topY(ez) + 0.01, ez, 0.024, 0.016, 12);
+    b.setColor(0xe6e8ea).cylinder('soft', ex, topY(ez) + 0.034, ez, 0.0205, 0.05, 12);
+    b.setColor(0x9fc4d8).cylinder('hard', ex, topY(ez) + 0.0565, ez, 0.0185, 0.006, 12);
   } else if (cab.extra === 'crown') {
     b.setColor(0x5c1020).cylinder('soft', ex, topY(ez) + 0.012, ez, 0.03, 0.018, 12);
     b.setColor(0xd8a838).cylinder('hard', ex, topY(ez) + 0.026, ez, 0.031, 0.01, 12);
     for (let i = 0; i < 6; i++) b.cone('hard', ex + Math.cos(i * 1.047) * 0.026, topY(ez) + 0.03, ez + Math.sin(i * 1.047) * 0.026, 0.008, 0.026, 4);
+  }
+
+  // Small round gauges on top of the dash, between the binnacle and the middle, turned to the driver.
+  const style = DASHES[spec.id] ?? DASHES.hayate;
+  const cups = new MeshBuilder();
+  const cupZ = dashBack + 0.075;
+  (style.pods ?? []).forEach((_, i) => {
+    const r = 0.029;
+    const x = dx - Math.sign(dx) * ((pod.w / 2 + 0.05) * scale + r + 0.012 + i * (r * 2 + 0.006));
+    const at = new THREE.Vector3(x, Math.max(topY(cupZ), Math.abs(x) < 0.155 + r ? beltY + cab.rise * 0.72 : 0) + r + 0.004, cupZ);
+    const turn = new THREE.Matrix4().lookAt(new THREE.Vector3(cam.x, cam.y, cam.z), at, new THREE.Vector3(0, 1, 0)).setPosition(at);
+    b.pushMatrix(turn);
+    b.setColor(0x141518).cylinder('hard', 0, 0, -0.012, r, 0.036, 18, 'z');
+    b.setColor(0x2a2c31).box('soft', 0, -r, -0.012, 0.012, 0.014, 0.02);
+    b.pop();
+    cups.pushMatrix(turn);
+    const e = r * 0.93;
+    cups.setColor(0xffffff).quad('face', [-e, -e, 0.0075], [e, -e, 0.0075], [e, e, 0.0075], [-e, e, 0.0075], dashUv(i));
+    cups.pop();
+  });
+  // A line of light under the pad, in the cars that have one.
+  if (style.ambient) {
+    b.setColor(style.ambient);
+    for (let i = 0; i < cols; i++) {
+      const [p, q] = [shape(i, 9), shape(i + 1, 9)];
+      b.quad('glow', [p[0], p[1] - 0.001, p[2] - 0.002], [q[0], q[1] - 0.001, q[2] - 0.002], [q[0], q[1] + 0.002, q[2] - 0.001], [p[0], p[1] + 0.002, p[2] - 0.001]);
+    }
   }
 
   const wheel = new THREE.Group();
@@ -680,9 +737,9 @@ export function buildCockpit(model) {
   const own = new THREE.Color(cab.light);
   const lamp = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ at, /** @type {number} */ k, color = own) => ({ p: new THREE.Vector3(x, y, at), c: color.clone().multiplyScalar(k) });
   const lamps = [
-    lamp(dx, center.y - 0.01, center.z - 0.1, 0.34),
-    lamp(0, (sTop + sLow) / 2 + 0.03, zTop - 0.1, 0.36),
-    lamp(dx * 0.2, roofY - 0.2, roofZ + 0.1, 0.5, new THREE.Color(0xc8ccff)),
+    lamp(dx, center.y + 0.01, center.z - 0.12, 1.5, new THREE.Color(style.dials?.some((d) => !d.face) && new THREE.Color(style.ink).g > new THREE.Color(style.face).g ? style.ink : style.kind === 'dials' ? style.face : style.needle).lerp(own, 0.35)),
+    lamp(0, (sTop + sLow) / 2 + 0.03, zTop - 0.1, 0.55),
+    lamp(dx * 0.2, roofY - 0.2, roofZ + 0.1, 0.8, new THREE.Color(0xc8ccff)),
   ];
   const mats = {
     soft: psxLambert({ map: tile, lamp: true, ...o }),
@@ -698,6 +755,13 @@ export function buildCockpit(model) {
   const frame = podFrame(center, eye, scale);
   const podMesh = finish(podShell(pod.w, pod.h, BINNACLE.tunnel, cab).mesh(mats), frame.matrix, lamps);
   frame.add(podMesh);
+  // Without a page (tests) the instruments are bare plates.
+  const face = typeof document === 'undefined' ? null : new DashFace(spec);
+  // A little under white: lit instruments read, they do not dazzle.
+  const glass = psxBasic({ map: face?.texture ?? null, color: 0xb4b4b4, side: THREE.DoubleSide, alphaTest: 0.5 });
+  const plate = podFace(pod.w, pod.h, glass);
+  plate.name = 'instruments';
+  frame.add(plate);
   frame.updateMatrixWorld(true);
   group.add(frame);
 
@@ -707,6 +771,13 @@ export function buildCockpit(model) {
   const spokes = finish(wheelSpokes(cab).mesh(mats), wheel.matrix, lamps);
   spin.add(rim, spokes);
   group.add(wheel);
+  /** @type {THREE.Mesh | null} */
+  let small = null;
+  if (style.pods?.length) {
+    small = cups.mesh({ face: glass });
+    small.name = 'small gauges';
+    group.add(small);
+  }
   group.visible = false;
   model.bodyRoot.add(group);
 
@@ -716,8 +787,14 @@ export function buildCockpit(model) {
     eye,
     /** The camera's place and pitch in body space (`cockpitCamera`). */
     camera: cam,
+    /** Moves the needles while the cabin is seen. @param {any} gauges @param {number} dt */
+    update(gauges, dt) {
+      if (group.visible && gauges) face?.update(gauges, dt);
+    },
     dispose() {
-      for (const x of [shell.geometry, rim.geometry, spokes.geometry, podMesh.geometry, tile, ...Object.values(mats)]) x.dispose();
+      face?.dispose();
+      small?.geometry.dispose();
+      for (const x of [shell.geometry, rim.geometry, spokes.geometry, podMesh.geometry, plate.geometry, glass, tile, ...Object.values(mats)]) x.dispose();
     },
   };
 }

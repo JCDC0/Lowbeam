@@ -21,6 +21,9 @@ const CAR_JP = {
   vespera: 'ヴェスペラ',
   tsurugi: 'ツルギ',
   hikari: 'ヒカリ',
+  hachi: 'ハチ',
+  senko: '閃光',
+  suzaku: '朱雀',
 };
 const MONEY_COUNT_SEC = 0.4;
 const HINTS_CAR = '<b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>T</b>TUNING<b>ENTER</b>DRIVE<b>ESC</b>BACK';

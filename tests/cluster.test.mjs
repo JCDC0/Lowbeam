@@ -279,7 +279,8 @@ test('the cluster is shown and drawn once per frame in all five views', () => {
   });
   const driveSrc = readFileSync(new URL('../src/drive.js', import.meta.url), 'utf8');
   assert.equal(driveSrc.includes('show(!cockpit)'), false, 'drive.js must not hide the cluster in cockpit');
-  assert.equal(driveSrc.includes('cockpit.update'), false, 'drive.js must not update removed cockpit instruments');
+  // Live instruments are back in the cabin (0.45.0, Jc), beside the cluster and never instead of it.
+  assert.equal(driveSrc.split('cockpit.update(').length, 2, 'drive.js moves the cabin instruments once per frame');
   assert.equal(driveSrc.includes('clusterStyle'), false, 'drive.js must not read clusterStyle');
   assert.ok(driveSrc.includes('this.cluster.show(true);'), 'drive.js shows the cluster');
   assert.ok(driveSrc.includes('this.cluster.draw(this.gauges, dt);'), 'drive.js draws the cluster once per frame');

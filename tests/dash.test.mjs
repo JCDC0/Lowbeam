@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { CARS } from '../src/vehicles/specs.js';
+import { DASH, DASHES, dashUv, drawBack, drawLive } from '../src/vehicles/dash.js';
+import { createGauges } from '../src/vehicles/gauges.js';
+
+/** A canvas that only checks what it is told and notes where lines end. */
+function paper() {
+  const lines = [];
+  const g = new Proxy({ lines, texts: [] }, {
+    get(o, k) {
+      if (k in o) return o[k];
+      return (...a) => {
+        for (const v of a) if (typeof v === 'number') assert.ok(Number.isFinite(v), `${String(k)} got ${v}`);
+        if (k === 'lineTo') lines.push(a);
+        if (k === 'fillText') o.texts.push([a[0], a[1], a[2]]);
+      };
+    },
+    set(o, k, v) {
+      o[k] = v;
+      return true;
+    },
+  });
+  return /** @type {any} */ (g);
+}
+
+test('every car has instruments of its own that stay on their canvas', () => {
+  const seen = new Set();
+  for (const spec of CARS) {
+    const st = DASHES[spec.id];
+    assert.ok(st, `${spec.id} has none`);
+    seen.add(JSON.stringify(st));
+    for (const d of st.dials ?? []) {
+      const x = d.x * DASH.w;
+      assert.ok(x - d.r >= 0 && x + d.r <= DASH.w && d.y - d.r >= 0 && d.y + d.r <= DASH.face, `${spec.id}: the ${d.show} dial is cut off`);
+    }
+    assert.ok((st.pods ?? []).length * DASH.pod <= DASH.w);
+    assert.ok(!(st.pods ?? []).includes('boost') || spec.engine.turbo, `${spec.id} has no turbo to show`);
+    assert.ok(!(st.dials ?? []).some((d) => d.show === 'boost') || spec.engine.turbo, `${spec.id} has no turbo to show`);
+    drawBack(paper(), st, spec);
+  }
+  assert.equal(seen.size, CARS.length, 'no two cars look alike');
+});
+
+test('the needles and digits follow the readings, whatever these are', () => {
+  for (const spec of CARS) {
+    const st = DASHES[spec.id];
+    const at = (over) => {
+      const g = paper();
+      drawLive(g, st, spec, { ...createGauges(spec), ...over });
+      return JSON.stringify([g.lines, g.texts]);
+    };
+    if (st.kind !== 'tubes') assert.notEqual(at({ rpm: 1000, kmh: 10 }), at({ rpm: 6000, kmh: 200 }), spec.id);
+    at({ rpm: 99999, kmh: 999, temp: 400, boost: 9, fuel: -1, gear: 'R', limiter: true });
+    at({ rpm: 0, kmh: 0, temp: -40, boost: -9, fuel: 1e4, gear: 'N' });
+  }
+});
+
+test('the face and the small gauges have their own places in the texture', () => {
+  const [l, b, r, t] = dashUv();
+  assert.deepEqual([l, r, t], [0, 1, 1]);
+  for (let i = 0; i < 3; i++) {
+    const [pl, pb, pr, pt] = dashUv(i);
+    assert.ok(pl >= 0 && pr <= 1 && pb >= 0 && pt <= b, `gauge ${i} lies in the face`);
+  }
+});

@@ -2653,6 +2653,7 @@ export class Drive {
     this.updateWeaponEffects(dt);
     this.time += dt;
     stepGauges(this.gauges, spec, s, dt);
+    car.cockpit.update(this.gauges, dt);
     const cockpit = this.rig.view === 'cockpit';
     this.cluster.show(true);
     this.cluster.draw(this.gauges, dt);

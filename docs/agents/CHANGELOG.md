@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.45.0 (2026-12-25)
+
+- Every car has live instruments in its cockpit, in its own style: white and red dials with three small gauges on the dash (Hayate), cream dials (Rampart), a yellow tachometer (Vespera), a screen (Tsurugi), glowing tubes of 1984 (Hikari). The HUD's speedometer stays as it is.
+- The instruments and the radio light the cabin at night.
+- Ready for the three new cars: their cabins, instruments and engine sounds (a twin-cam four, a twin rotor, a six with one big turbo).
+
 ## 0.44.0 (2026-12-25)
 
 - Headlights light the road and not only posts and walls.

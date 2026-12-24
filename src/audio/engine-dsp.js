@@ -66,6 +66,33 @@ export const VOICES = {
       cross: [0, 0.2], steep: 1.15, crackle: 0.4, levels: [0.00048, 0.0111, 0.0597], mix: [1, 0.45, 0.18],
     },
   },
+  // The Hachi's twin-cam four: no turbo, wide cams, four open throats and a short free pipe. It breathes loudly and sings to nine thousand.
+  i4twin: {
+    cyl: 4, whistle: 0, whine: 0.3, rough: 0.013, felt: 1, gain: 1,
+    gas: {
+      fire: even(4), bank: [0], header: [0.36, 0.375, 0.366, 0.38], liters: 1.6, stroke: 0.95, squeeze: 11, idle: 950, redline: 9200,
+      cam: [118, 384, 336, 602], breath: 1.12, burnVar: 0.05, headerDia: 0.032, exhaust: [[0.3, 0.042, 14000, 0.97], [0.9, 0.046, 14000, 0.98], [0.2, 0.1, 7000, 0.95], [0.3, 0.044, 14000, 0.975]],
+      steep: 2.4, hiss: 1.1, crackle: 0.55, levels: [0.00153, 0.01, 0.0992], mix: [1, 0.33, 0.25],
+    },
+  },
+  // The Senko's two rotors: two firings a turn like a four, through ports that never quite close, so the idle stumbles ("brap") and the top is a buzz saw.
+  rotary: {
+    cyl: 4, whistle: 1.3, whine: 0.1, rough: 0.03, felt: 1, gain: 1.05, flutter: 0.7,
+    gas: {
+      fire: even(4), bank: [0], header: [0.3, 0.34, 0.3, 0.34], liters: 2.6, stroke: 0.8, squeeze: 9, idle: 950, redline: 8600,
+      cam: [104, 408, 318, 616], burnVar: 0.17, headerDia: 0.05, exhaust: [[0.16, 0.06, 6000, 0.86], [1.7, 0.08, 9000, 0.97], [0.34, 0.15, 4500, 0.94], [0.4, 0.08, 11000, 0.97]],
+      steep: 2.1, hiss: 1, crackle: 0.95, bang: 2.3, levels: [0.00169, 0.00911, 0.147], mix: [1, 0.36, 0.12],
+    },
+  },
+  // The Suzaku's six behind one big turbo: smoother than the Tsurugi's, a long wide pipe, a whistle one hears coming and a fluttering blow-off.
+  i6big: {
+    cyl: 6, whistle: 1.9, whine: 0.1, rough: 0.009, felt: 1, gain: 1, flutter: 1,
+    gas: {
+      fire: even(6), bank: [0], header: [0.62, 0.6, 0.63, 0.61, 0.6, 0.62], liters: 3, stroke: 1, squeeze: 8.5, idle: 800, redline: 7800,
+      burnVar: 0.05, headerDia: 0.045, exhaust: [[0.2, 0.07, 3200, 0.8], [2.4, 0.1, 5200, 0.97], [0.4, 0.17, 2800, 0.94], [0.5, 0.1, 6500, 0.97]],
+      steep: 1.05, hiss: 0.9, crackle: 0.8, bang: 1.6, levels: [0.00185, 0.00584, 0.148], mix: [1, 0.44, 0.16],
+    },
+  },
   // The traffic's engines (traffic-voices.js), well muffled: a kei car's three, a family car's four, a truck's diesel six.
   i3: {
     cyl: 3, whistle: 0, whine: 0.25, rough: 0.02, felt: 0.95, gain: 1,

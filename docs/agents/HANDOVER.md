@@ -40,6 +40,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
+| Live dashboards (0.45.0) | all five cabins seen by night, two driving; the three new engines were measured, nobody has listened to them |
 | Night look, help, duels, reasons for a pursuit (0.44.0) | headlights, HUD, controls and pause seen; duels and banners only in tests |
 | Roadsides and town blocks after an audit (0.43.0) | some forty places seen in stills by day, from above and from the road; not driven by hand |
 | Fixes and chase rules from two reviews (0.42.0) | tested in Node; how chases at heat 3 to 5 feel now needs a play by hand |

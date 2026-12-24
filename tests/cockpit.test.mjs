@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { CARS } from '../src/vehicles/specs.js';
 import { BODIES, Kit } from '../src/vehicles/models.js';
 import { STEER_RATIO, buildCockpit } from '../src/vehicles/cockpit.js';
+import { DASHES } from '../src/vehicles/dash.js';
 
-/** Recorded from `buildCockpit` before P6-1 removed the cockpit instruments. */
+/** Recorded from `buildCockpit` when the cabins were laid out: what stands in the binnacle must not move the view. */
 const BASELINE = [
   {
     id: 'hayate',
@@ -51,7 +52,7 @@ const BASELINE = [
 
 const near = (a, b, label) => assert.ok(Math.abs(a - b) < 1e-12, `${label}: ${a} vs ${b}`);
 
-test('every car keeps its exact cockpit camera, binnacle and steering wheel positions, a clear view of the road and no instruments', () => {
+test('every car keeps its exact cockpit camera, binnacle and steering wheel positions, a clear view of the road, and its instruments in the binnacle', () => {
   assert.equal(CARS.length, BASELINE.length);
   for (const exp of BASELINE) {
     const spec = CARS.find((c) => c.id === exp.id);
@@ -76,9 +77,10 @@ test('every car keeps its exact cockpit camera, binnacle and steering wheel posi
     near(wheel.position.y, exp.wheelPos.y, `${exp.id} wheel.y`);
     near(wheel.position.z, exp.wheelPos.z, `${exp.id} wheel.z`);
 
-    assert.equal(cockpit.group.children.length, 3, `${exp.id} interior has shell, binnacle and wheel only`);
+    const small = DASHES[exp.id].pods ? 1 : 0;
+    assert.equal(cockpit.group.children.length, 3 + small, `${exp.id} interior has shell, binnacle, wheel and its small gauges`);
     const binnacleFrame = cockpit.group.children[1];
-    assert.equal(binnacleFrame.children.length, 1, `${exp.id} binnacle holds only the closed dark pod shell`);
+    assert.deepEqual(binnacleFrame.children.map((c) => c.name), ['', 'instruments'], `${exp.id} binnacle holds its shell and the instruments`);
     const pos = new THREE.Vector3();
     const scl = new THREE.Vector3();
     binnacleFrame.matrix.decompose(pos, new THREE.Quaternion(), scl);
@@ -87,8 +89,7 @@ test('every car keeps its exact cockpit camera, binnacle and steering wheel posi
     near(pos.z, exp.binnaclePos.z, `${exp.id} binnacle.z`);
     near(scl.x, exp.binnacleScale, `${exp.id} binnacle.scale`);
 
-    assert.equal('gauges' in cockpit, false, `${exp.id} has no cockpit gauges`);
-    assert.equal('update' in cockpit, false, `${exp.id} has no cockpit instrument updater`);
+    cockpit.update({ rpm: 1000 }, 0.1);
     assert.equal(cockpit.group.visible, false, `${exp.id} starts hidden until cockpit view`);
     assert.equal(STEER_RATIO, 4.5);
     assert.equal(wheel.children.length, 1);

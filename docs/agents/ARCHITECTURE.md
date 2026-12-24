@@ -189,7 +189,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, the burning engine, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`) |
-| `src/vehicles/cockpit.js` | The cockpit interior, each car's in its own style (`CABINS`), and where its camera sits |
+| `src/vehicles/cockpit.js`, `dash.js` | The cockpit interior, each car's in its own style (`CABINS`), and where its camera sits; the live instruments in its binnacle (`DASHES`) |
 | `src/vehicles/road-hold.js` | Keeps the car on its road while the map is open |
 | `src/vehicles/ride.js` | The body on its springs (heave, pitch, roll), for the player and the traffic |
 | `src/vehicles/exhaust.js`, `exhaust-fx.js` | Flames, sparks, smoke, the nitrous jets |
@@ -244,9 +244,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.44.0)
+## Current state (0.45.0)
 
-966 tests pass; the type check is clean. By area:
+969 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -444,7 +444,7 @@ a surface that tiles, 2 on a picture, and never under 128 blocks across a tile);
 
 **Instruments.** One speedometer for every car and every view, the cockpit included: the original (`ui/cluster.js`), upright on a 300 by 400
 canvas, the tach at the bottom right, the small gauges climbing an arc up its left side and over its top (`arcSpot`), the warnings as symbols
-in a block of six at the top right, off the dials (`LAMP_BLOCK`); the nitrous runs up the right rim of the main dial (`N2O_RIM`), across from the hull's arc on the left (Jc chose this layout, 0.38.0). The cockpit has no instruments of its own; its binnacle is a closed dark hood.
+in a block of six at the top right, off the dials (`LAMP_BLOCK`); the nitrous runs up the right rim of the main dial (`N2O_RIM`), across from the hull's arc on the left (Jc chose this layout, 0.38.0). Since 0.45.0 the binnacle in the cockpit has live instruments too (`vehicles/dash.js`), for the look and not instead of the HUD's: `DASHES` is a style a car (dials, the Tsurugi's screen, the Hikari's 1984 tubes), painted on one canvas 20 times a second while the cabin is seen; `pods` are small round gauges on the dash, `ambient` a line of light under the pad. The dials light the cabin (`lamps` in `cockpit.js`).
 
 **Cabins (0.34.0).** `CABINS` in `cockpit.js` is a line of colors and fittings a car: Hayate a rally tuner (toggle switches, radar detector, drilled wheel with a yellow mark), Rampart wood and chrome with a dial radio, Vespera tan leather under a dark pad, Tsurugi a screen with a map, Hikari a boxy 1984 dash with
 a cassette deck, equalizer and a gold crown. All of it is built from one set of parts (padded dash, center stack, console, door cards, roof, wheel) in three materials, 3,600 to 4,900 triangles, about 0.4 ms. The light of the radio and the binnacle is baked into the vertices (`finish`, the `lamp` attribute). From inside the
