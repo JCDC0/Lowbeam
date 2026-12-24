@@ -201,6 +201,16 @@ with interior():
     box('hook', paint(0xe6b41c), -1.9, 1.3, 2.9, 0.16, 0.24, 0.1)
     for i in range(5):
         box('duct', paint(0x9aa0a6), -8 + i * 4, 4.75, -8.9, 3.9, 0.4, 0.4, bottom=True)
+    # Pennants along the lane, boards with the numbers of the bays, tins on the side walls.
+    for x0, x1 in ((-9.7, -5.1), (-4.9, -0.1), (0.1, 4.9), (5.1, 9.7)):
+        pennants((x0, 5.15, RAIL + 0.1), (x1, 5.15, RAIL + 0.1), 6, 0.35)
+    for z, k in ((-1.6, 1), (-3.0, 5)):
+        wall_shelf(-HX + 0.22, 2.0, z, 1.2, math.pi / 2, k)
+    # The race mat under the finished car.
+    with at(5.4, -5.2, -0.5):
+        for i in range(4):
+            for j in range(7):
+                sheet('mat', paint([0x24272b, 0xd8d4c8][(i + j) % 2]), -1.4 + i * 0.7, -2.45 + j * 0.7, -0.7 + i * 0.7, -1.75 + j * 0.7, 0.082)
     # The floor in the workshop: green paint, bays, oil.
     sheet('shop-floor', paint(0x4c5f58), -9.8, BACK + 0.1, 9.8, RAIL - 0.15, 0.07)
     for x0, x1 in ((-7.4, -7.3), (-1.9, -1.8), (2.6, 2.7), (8.2, 8.3)):
@@ -213,10 +223,10 @@ for i, (x, z, r) in enumerate([(-3, 6.6, 0.5), (4.6, 8.0, 0.7), (-15, 7, 0.9), (
 
 # Light: warm inside, spilling out at both mouths and through the open wall.
 for x in (-6.5, 0, 6.5):
-    light(x, 4.4, 7, (1.35, 1.08, 0.7), 13)
-light(-4.6, 4.0, -2, (2.3, 1.9, 1.3), 13)
-light(4.4, 4.0, -4, (2.3, 1.9, 1.3), 13)
-light(-3, 3.2, -8.8, (1.5, 0.35, 0.9), 8)
+    light(x, 4.3, 7, (1.9, 1.4, 0.8), 13)
+light(-4.6, 3.9, -2, (2.7, 2.0, 1.15), 13)
+light(4.4, 3.9, -4, (2.7, 2.0, 1.15), 13)
+light(-3, 3.2, -8.8, (2.2, 0.42, 1.25), 9)
 for s in (-1, 1):
     light(s * 13.5, 4.4, 7.5, (1.7, 1.25, 0.72), 16)
 light(0, 6.5, 13.5, (1.9, 1.1, 0.6), 14)

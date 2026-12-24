@@ -51,7 +51,7 @@ const BASELINE = [
 
 const near = (a, b, label) => assert.ok(Math.abs(a - b) < 1e-12, `${label}: ${a} vs ${b}`);
 
-test('every car keeps its exact cockpit camera, binnacle and steering wheel positions with no instruments', () => {
+test('every car keeps its exact cockpit camera, binnacle and steering wheel positions, a clear view of the road and no instruments', () => {
   assert.equal(CARS.length, BASELINE.length);
   for (const exp of BASELINE) {
     const spec = CARS.find((c) => c.id === exp.id);
@@ -93,6 +93,21 @@ test('every car keeps its exact cockpit camera, binnacle and steering wheel posi
     assert.equal(STEER_RATIO, 4.5);
     assert.equal(wheel.children.length, 1);
     assert.equal(cockpit.wheel.children.length, 2, `${exp.id} steering wheel has rim and spokes`);
+
+    const shell = cockpit.group.children[0].geometry.getAttribute('position');
+    const cowl = [kit.at(def.glass.front[1])[7], def.glass.front[1]];
+    const eyeAt = cockpit.camera;
+    const slope = (cowl[0] - eyeAt.y) / (cowl[1] - eyeAt.z);
+    const header = kit.at(def.glass.front[0])[7] - 0.075;
+    for (let i = 0; i < shell.count; i++) {
+      const [y, z] = [shell.getY(i), shell.getZ(i)];
+      // The door's top beside the pillar is the body's, and hides no road.
+      if (z < eyeAt.z + 0.1 || y > header || Math.abs(shell.getX(i)) > kit.at(cowl[1])[6] - 0.13) continue;
+      assert.ok(y <= eyeAt.y + slope * (z - eyeAt.z) + 0.01, `${exp.id}: something at y ${y.toFixed(3)}, z ${z.toFixed(3)} stands in front of the road`);
+    }
+    let triangles = 0;
+    cockpit.group.traverse((o) => { if (o instanceof THREE.Mesh) triangles += o.geometry.getAttribute('position').count / 3; });
+    assert.ok(triangles < 8000, `${exp.id} takes ${triangles} triangles`);
 
     cockpit.dispose();
   }

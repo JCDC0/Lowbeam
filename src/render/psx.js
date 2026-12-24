@@ -313,7 +313,8 @@ vec3 crushN(vec3 n, vec3 p, vec3 h, vec4 d) {
 const BLOCKY = /* glsl */ `
 uniform float uBlocky;
 vec4 blocky(sampler2D t, vec2 uv) {
-  vec2 blocks = vec2(textureSize(t, 0)) / TEXEL_BLOCK;
+  vec2 size = vec2(textureSize(t, 0));
+  vec2 blocks = size / clamp(floor(min(size.x, size.y) / 128.0), 1.0, TEXEL_BLOCK);
   vec2 dx = dFdx(uv);
   vec2 dy = dFdy(uv);
   if (uBlocky < 0.5) return texture2D(t, uv);
@@ -325,7 +326,7 @@ vec4 blocky(sampler2D t, vec2 uv) {
 const BLOCKY_MAP = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'blocky(map, vMapUv)');
 const BLOCKY_EMISSIVE = THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', 'blocky(emissiveMap, vEmissiveMapUv)');
 
-/** How many texels of a material's texture make one block: surfaces that tile are drawn finer than signs and pictures; 0 for one that is square already. @param {any} mat */
+/** How many texels of a material's texture make one block at the most (a tile keeps 128 of them across, or a shutter would lose its slats): surfaces that tile are drawn finer than signs and pictures; 0 for one that is square already. @param {any} mat */
 function texelBlock(mat) {
   const t = mat.map || mat.emissiveMap;
   if (!t || t.magFilter !== THREE.LinearFilter) return 0;
@@ -345,7 +346,7 @@ function texelBlock(mat) {
  *   crown's normals point out of the crown and not off the card. `wheels` turns the vertices with an `aHub` (the wheel's middle, and
  *   whether it steers) by the instanced `aRoll`: the meters rolled, the steering angle and the wheels' `wheelCode` (a flat one sits down, one that is
  *   gone is not drawn), and crushes the rest by the instanced `aDent`; there `aHub` holds the half sizes of the body. `crush` does that for one car,
- *   by uniforms, and chars it.
+ *   by uniforms, chars it, and shows the back of its panels (the cabin's pillars and roof) as dark trim, which does not shine.
  */
 export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null } = {}) {
   mat.onBeforeCompile = (shader) => {
@@ -410,7 +411,7 @@ if (aHub.w > 0.5) {
       vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = crushN(objectNormal, position, uHalf, uDent);');
       vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crush(transformed, uHalf, uDent);');
       fs = 'uniform float uBurnt;\n' + fs;
-      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;');
+      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.1, 0.096, 0.094);');
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
@@ -432,7 +433,7 @@ if (aHub.w > 0.5) {
       for (const k of ['uEnvSky', 'uEnvHorizon', 'uEnvRoad']) shader.uniforms[k] = psxUniforms[k];
       shader.uniforms.uGloss = { value: gloss };
       fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\nuniform vec3 uEnvRoad;\nuniform float uGloss;\n' + fs;
-      extra += paint ? GLOSS_FRAGMENT.replaceAll('uGloss', '(uGloss * vGloss)') : GLOSS_FRAGMENT;
+      extra += paint ? GLOSS_FRAGMENT.replaceAll('uGloss', '(uGloss * vGloss)') : crush ? GLOSS_FRAGMENT.replaceAll('uGloss', '(gl_FrontFacing ? uGloss : 0.0)') : GLOSS_FRAGMENT;
       if (paint) {
         vs = 'attribute float aGloss;\nvarying float vGloss;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = aGloss;');
         fs = 'varying float vGloss;\n' + fs;

@@ -21,6 +21,7 @@ DOORS = [(-16.0, -9.0), (2.0, 9.0)]
 SOLID = [(-W, -16.0), (-9.0, 2.0), (9.0, W)]
 DOOR_H = 4.7
 DEN = 9.9
+LAMPS = [(-12.0, -3.0), (-3.6, 1.5), (-3.6, -12.6), (12.6, -3.0), (6.2, -8.5), (-14.0, 3.0)]
 
 
 def den():
@@ -149,17 +150,39 @@ def den():
             cable(pts, 0.018)
             for p in pts[1:-1]:
                 box('bulb', warm, p[0], p[1] - 0.13, p[2], 0.09, 0.12, 0.09)
-        for x, z in ((-12.0, -3.0), (-3.6, 1.5), (-3.6, -12.6), (12.6, -3.0)):
-            cable([(x, 6.6, z), (x, 3.75, z)], 0.025)
-            lathe('shade', paint(0x2f4a3c), x, z, [(0.42, 3.5), (0.1, 3.78)], 8)
-            box('shade-bulb', warm, x, 3.46, z, 0.2, 0.1, 0.2, bottom=True)
+        for x, z in LAMPS:
+            shade_lamp(x, z)
+        # The way through: the marks of every car that came round the bend.
+        for r in (8.15, 9.65):
+            skid(-3.5, -1.6, r, -math.pi, 0)
+            for s, x in ((-1, -3.5 - r - 0.2), (1, -3.5 + r)):
+                sheet('skid', paint(0x2e2f31), x, -1.6, x + 0.2, FRONT + 1.5, 0.07)
+        # Stripes round the walls, and over the bench a mountain in neon with the sun behind it.
+        for i, c in enumerate((0xb8402c, 0xe0c890, 0x2f5f70)):
+            y = 2.62 + i * 0.34
+            box('stripe', paint(c), -W + 0.215, y, (BACK + FRONT) / 2, 0.02, 0.26, FRONT - BACK - 0.4)
+            box('stripe', paint(c), 6.8, y, BACK + 0.015, 6.2, 0.26, 0.02)
+        nz = BACK + 0.12
+        neon([(-9.4, 3.1, nz), (-7.0, 4.5, nz), (-6.6, 4.35, nz), (-6.2, 4.55, nz), (-5.8, 4.35, nz), (-5.4, 4.5, nz), (-3.0, 3.1, nz)], 0x38d8ff, 0.08)
+        neon([(-6.2 + 0.95 * math.cos(k * math.pi / 8), 4.4 + 0.95 * math.sin(k * math.pi / 8), nz - 0.03) for k in range(9)], 0xff3a6c, 0.08)
+        for z, k in ((-1.0, 0), (1.4, 4), (3.8, 2)):
+            wall_shelf(-W + 0.22, 1.85, z, 1.9, math.pi / 2, k)
+        for i, z in enumerate((-2.6, 5.4)):
+            poster(-W + 0.22, 1.9, z, math.pi / 2, i * 3, 0.8, 1.1)
+        tires(-W + 0.8, 0.9, 3)
+        # Bulbs over the garage's half too.
+        pts = [(-17.6 + 9 * k / 7, 4.5 - 0.7 * math.sin(math.pi * k / 7), 6.2 - 15 * k / 7) for k in range(8)]
+        cable(pts, 0.018)
+        for p in pts[1:-1]:
+            box('bulb', warm, p[0], p[1] - 0.13, p[2], 0.09, 0.12, 0.09)
         for i, (x, z, r) in enumerate([(-12.6, 2.0, 0.6), (-4.6, 3.0, 0.8), (-6.6, 4.0, 0.5), (4.6, -6.0, 0.7), (5.4, 3.0, 0.5)]):
             spot_of('oil', paint(0x26282a), x, z, r, 0.085, 7, i)
-    for x, z in ((-12.0, -3.0), (-3.6, 1.5), (-3.6, -12.6), (12.6, -3.0)):
-        light(x, 3.4, z, (1.7, 1.18, 0.58), 15)
-    light(14.0, 3.0, 3.0, (1.5, 0.95, 0.4), 9)
-    light(5.5, 3.4, -4.5, (1.3, 0.9, 0.45), 13)
-    light(-14.5, 3.4, 3.0, (1.1, 0.75, 0.36), 12)
+    for x, z in LAMPS[:4]:
+        light(x, 3.4, z, (2.9, 1.86, 0.8), 15)
+    light(14.0, 3.0, 3.0, (2.3, 1.35, 0.52), 9)
+    light(LAMPS[4][0], 3.4, LAMPS[4][1], (2.9, 1.86, 0.8), 15)
+    light(LAMPS[5][0], 3.4, LAMPS[5][1], (2.3, 1.45, 0.62), 13)
+    light(-6.2, 4.0, BACK + 1.3, (1.5, 0.4, 0.75), 8)
 
 
 def solids(top):

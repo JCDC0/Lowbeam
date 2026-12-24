@@ -338,3 +338,39 @@ def neon(points, color, w=0.07, closed=False):
     m = paint(color, glow=True)
     for a, b in zip(points, points[1:] + (points[:1] if closed else [])):
         beam('neon', m, a, b, w)
+
+
+def shade_lamp(x, z, y=3.46, top=6.6, r=0.42, color=0xffc46a):
+    """A bulb under a tin shade, on its cable."""
+    cable([(x, top, z), (x, y + 0.29, z)], 0.025)
+    lathe('shade', paint(0x2f4a3c), x, z, [(r, y + 0.04), (r * 0.24, y + 0.32)], 8)
+    box('shade-bulb', paint(color, glow=True), x, y, z, r * 0.48, 0.1, r * 0.48, bottom=True)
+
+
+def pennants(a, b, n=9, sag=0.4, colors=(0xd84a20, 0xf0e8d0, 0x2a66b0)):
+    """A string of small flags from a to b."""
+    p = [tuple(a[i] + (b[i] - a[i]) * k / n - (sag * math.sin(math.pi * k / n) if i == 1 else 0) for i in range(3)) for k in range(n + 1)]
+    cable(p, 0.014, 0xc9ced4)
+    for k in range(n):
+        q = [tuple(p[k][i] + (p[k + 1][i] - p[k][i]) * t for i in range(3)) for t in (0.15, 0.85)]
+        poly('pennant', paint(colors[k % len(colors)]), [[q[0], ((q[0][0] + q[1][0]) / 2, q[0][1] - 0.34, (q[0][2] + q[1][2]) / 2), q[1]]])
+
+
+def skid(cx, cz, r, a0, a1, w=0.2, y=0.07, n=14):
+    """The mark of a tire round a bend, from angle a0 to a1."""
+    p = lambda k, q: (cx + q * math.cos(a0 + (a1 - a0) * k / n), y, cz + q * math.sin(a0 + (a1 - a0) * k / n))
+    shell('skid', paint(0x2e2f31), [[p(k, r), p(k + 1, r), p(k + 1, r + w), p(k, r + w)] for k in range(n)], (cx, -50, cz))
+
+
+def wall_shelf(x, y, z, w=1.6, yaw=0.0, seed=0):
+    """A board on brackets with tins and boxes on it, its back to the wall at z."""
+    with at(x, z, yaw):
+        box('shelf', paint(0x6a5032), 0, y, 0.13, w, 0.04, 0.26, bottom=True)
+        for s in (-1, 1):
+            beam('shelf-arm', paint(0x3c4046), (s * w * 0.4, y - 0.2, 0.01), (s * w * 0.4, y, 0.22), 0.03)
+        n = int(w / 0.23)
+        for i in range(n):
+            k = (i * 5 + seed) % 7
+            if k == 3:
+                continue
+            box('tin', paint([0xc4281e, 0xd8a020, 0x9aa0a6, 0, 0x2a66b0, 0xe4e0d4, 0x3a6a40][k]), -w / 2 + 0.15 + i * 0.23, y + 0.04, 0.12, 0.13 + 0.03 * (k % 2), 0.14 + 0.05 * (k % 3), 0.14)

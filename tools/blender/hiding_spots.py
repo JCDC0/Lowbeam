@@ -60,6 +60,112 @@ def weeds(points):
             poly('weed', m, [[(x - 0.32 * math.cos(a), 0.04, z - 0.32 * math.sin(a)), (x + 0.32 * math.cos(a), 0.04, z + 0.32 * math.sin(a)), (x + 0.08, 0.6, z + 0.1)]])
 
 
+def inside(kind):
+    """What somebody left at the back of the bay, under one warm bulb, all of it flat on the walls or in the corners, where no car gets to."""
+    wood, steel, dark = 0x7a5c3a, 0x8c9298, 0x24272b
+    with interior(), bay():
+        shade_lamp(-1.3, -2.7, 2.62, {'tarp': 3.5, 'containers': 2.95, 'carport': 3.4, 'petrol': 3.4, 'carwash': 3.5}.get(kind, 3.9), 0.26, 0xffb45a)
+        for s in (-1, 1):
+            sheet('line', paint(0xb8a060), s * 2.18 - 0.05, BACK + 1.2, s * 2.18 + 0.05, MOUTH, 0.073)
+        sheet('stop', paint(0xb8a060), -2.2, BACK + 1.15, 2.2, BACK + 1.3, 0.073)
+        back, left, right = BACK + 0.02, -HX + 0.02, HX - 0.02
+        if kind == 'containers':
+            back = BACK - 0.13
+            poster(0.2, 1.75, back, 0, 3)
+            poster(0.95, 1.7, back, 0, 0)
+            box('locker', paint(0x506474), 1.05, 0.06, BACK + 0.3, 0.55, 1.75, 0.4)
+            box('radio', paint(0xb03028), -1.6, 1.06, BACK + 0.6, 0.42, 0.24, 0.16, 0.2)
+            box('radio-dial', paint(0xffc46a, glow=True), -1.58, 1.2, BACK + 0.7, 0.2, 0.05, 0.03, 0.2)
+        elif kind == 'carwash':
+            tile = paint(0x9ab0ba)
+            for s in (-1, 1):
+                for y in (0.45, 0.8, 2.0, 2.4, 2.8):
+                    box('joint', tile, s * (HX - 0.004), y, 0, 0.012, 0.025, 7.9)
+            for y in (0.8, 1.2, 1.6, 2.0, 2.4, 2.8):
+                box('joint', tile, 0, y, BACK + 0.005, 5.0, 0.025, 0.012)
+            for i in range(9):
+                sheet('drain', paint([dark, 0x4a4e54][i % 2]), -0.35, -3.0 + i * 0.7, 0.35, -2.62 + i * 0.7, 0.078)
+            board('prices', paint(0x1f4f90), right, 1.95, 2.4, 0.9, 1.0, -math.pi / 2)
+            for i in range(3):
+                board('price', paint([0xf0ece0, 0xf0d060, 0xf0ece0][i], glow=True), right - 0.01, 2.2 - i * 0.26, 2.4, 0.66, 0.09, -math.pi / 2)
+            for x, c in ((1.9, 0x2a66b0), (2.2, 0xd8a020)):
+                cylinder('soap', paint(c), x, 0.06, BACK + 0.35, 0.13, 0.5, 8)
+        elif kind == 'barn':
+            straw = paint(0xa8843a)
+            for i, (x, z, r) in enumerate([(-1.0, -2.6, 0.9), (0.9, -2.4, 0.7)]):
+                spot_of('straw', straw, x, z, r, 0.078, 7, i)
+            for i, z in enumerate((-2.4, 0.4, 2.4)):
+                cylinder('horseshoe', paint(steel), right - 0.02, 1.9, z, 0.15, 0.03, 9, axis='x')
+                cylinder('horseshoe-in', paint(0x5a3a28), right - 0.03, 1.9, z, 0.09, 0.02, 9, axis='x')
+            beam('fork', paint(wood), (left + 0.05, 0.1, -2.0), (left + 0.02, 1.75, -1.7), 0.05)
+            for k in (-1, 0, 1):
+                beam('tine', paint(steel), (left + 0.03, 1.75, -1.7 + k * 0.09), (left + 0.03, 2.1, -1.65 + k * 0.1), 0.025)
+            cable([(right, 2.5, -1.4), (right - 0.04, 1.6, -1.1), (right, 2.5, -0.8)], 0.05, 0xb09a6a)
+            wall_shelf(-0.2, 1.95, back, 1.8, 0, 1)
+        elif kind == 'boatshed':
+            # What the boat hangs by.
+            for z in (-2.4, 0.4):
+                for s in (-1, 1):
+                    cable([(s * 0.62, 3.3, z), (s * 0.3, 4.25, z)], 0.035, 0xc8b890)
+                beam('sling', paint(0xc8b890), (-0.62, 3.2, z), (0.62, 3.2, z), 0.06)
+            for i, z in enumerate((1.6, 1.95)):
+                beam('oar', paint(0xb08a52), (left + 0.03, 0.3, z), (left + 0.03, 2.5, z + 0.1), 0.055)
+                box('oar-blade', paint(0xc4281e), left + 0.03, 2.2, z + 0.1, 0.03, 0.6, 0.17)
+            cylinder('ring', paint(0xe8641c), 0.7, 1.95, back, 0.36, 0.09, 12, axis='z')
+            for k in range(4):
+                a = math.pi / 4 + k * math.pi / 2
+                box('ring-band', paint(0xf0ece0), 0.7 + 0.28 * math.cos(a), 1.88 + 0.28 * math.sin(a), back + 0.08, 0.15, 0.15, 0.04)
+            cylinder('ring-hole', paint(0x54666c), 0.7, 1.95, back + 0.08, 0.2, 0.03, 12, axis='z')
+            wall_shelf(-0.9, 1.6, back, 1.4, 0, 3)
+            cable([(1.9, 0.1, BACK + 0.4), (1.7, 0.16, BACK + 0.7), (2.1, 0.2, BACK + 0.8), (2.2, 0.24, BACK + 0.4), (1.8, 0.28, BACK + 0.4)], 0.07, 0xb09a6a)
+        elif kind == 'tarp':
+            for y in range(4):
+                for i in range(4 - y % 2):
+                    box('block', paint([0x9a9890, 0x86847c][(i + y) % 2]), -0.1 + i * 0.3 + 0.15 * (y % 2), 0.06 + y * 0.17, BACK + 0.2, 0.28, 0.16, 0.2)
+            for s in (-1, 1):
+                beam('ladder', paint(0xc8cdd2), (1.7 + s * 0.2, 0.06, BACK + 0.55), (1.7 + s * 0.2, 3.2, BACK - 0.05), 0.05)
+            for i in range(8):
+                beam('rung', paint(0xc8cdd2), (1.5, 0.45 + i * 0.35, BACK + 0.49 - i * 0.067), (1.9, 0.45 + i * 0.35, BACK + 0.49 - i * 0.067), 0.035)
+            board('plan', paint(0xe8e6dc), left + 0.1, 1.95, 0.0, 1.3, 0.9, math.pi / 2)
+            for i in range(4):
+                board('plan-line', paint(0x2a66b0), left + 0.11, 1.65 + i * 0.2, 0.1 * (i % 2), 1.0 - 0.2 * (i % 3), 0.03, math.pi / 2)
+            for i, c in enumerate((0xe8b820, 0xe8b820, 0xf0f0ea)):
+                lathe('helmet', paint(c), right + 0.05, 0.6 + i * 0.45, [(0.17, 1.24), (0.14, 1.36), (0.03, 1.42)], 7)
+        elif kind == 'carport':
+            for i, y in enumerate((0.5, 1.1, 1.7, 2.3)):
+                box('fence-rail', paint(0x5c6468), left + 0.02, y, 0, 0.05, 0.08, 7.8)
+            box('meter', paint(0xc9ced4), right - 0.06, 1.3, -2.6, 0.14, 0.5, 0.4)
+            cable([(right - 0.03, 1.8, -2.6), (right - 0.03, 3.2, -2.6)], 0.04)
+            for i, z in enumerate((-0.4, 0.0)):
+                cylinder('gas', paint(0x8c9298), right - 0.2, 0.06, z - 3.2, 0.17, 1.25, 9)
+            for i in range(3):
+                poster(right, 1.7, 0.2 + i * 0.85, -math.pi / 2, i + 1)
+            board('lantern', paint(0xd84a20, glow=True), right - 0.01, 2.5, -1.2, 0.34, 0.6, -math.pi / 2)
+            board('lantern-mark', paint(0xf8e8c0, glow=True), right - 0.02, 2.5, -1.2, 0.08, 0.4, -math.pi / 2)
+            tires(0.6, BACK + 0.45, 3)
+        elif kind == 'timber':
+            for y, c in ((1.95, 0xb8bcc0),):
+                cylinder('saw', paint(c), 0.4, y, back - 0.02, 0.42, 0.04, 16, axis='z')
+                cylinder('saw-eye', paint(dark), 0.4, y, back + 0.02, 0.09, 0.03, 8, axis='z')
+            for x in (-1.0, 1.35):
+                cable([(x, 2.5, back + 0.03), (x + 0.12, 1.5, back + 0.05), (x + 0.28, 2.5, back + 0.03)], 0.045, 0x6c747c)
+            for i, (x, z, r) in enumerate([(-1.3, -2.7, 0.8), (0.9, -2.6, 0.6)]):
+                spot_of('sawdust', paint(0xa88a58), x, z, r, 0.078, 7, i)
+            for i in range(5):
+                box('split', paint([0xc09a62, 0xa88250][i % 2]), 1.3 + (i % 3) * 0.32, 0.06 + (i // 3) * 0.24, BACK + 0.4, 0.28, 0.22, 0.6, 0.06 * i)
+        elif kind == 'petrol':
+            box('tube-on', paint(0xe8f0d8, glow=True), 0, 3.27, -2.4, 1.5, 0.04, 0.14, bottom=True)
+            wall_shelf(0.2, 1.75, back, 2.0, 0, 5)
+            for i in range(4):
+                poster(left + 0.0, 1.95, -2.8 + i * 1.0, math.pi / 2, i, 0.56, 0.8)
+            for i, z in enumerate((-2.2, -1.5, -0.8)):
+                cylinder('belt', paint(dark), right, 2.1, z, 0.24, -0.04, 12, axis='x')
+                cylinder('belt-in', paint(0xb0a898), right - 0.035, 2.1, z, 0.18, -0.02, 12, axis='x')
+            for y in (0.6, 0.0):
+                box('peeled', paint(0x8a8274), left - 0.005, 0.4 + y * 3, 2.4 - y, 0.012, 0.5, 0.9)
+        light(-1.3, 2.4, -2.5, (1.25, 0.68, 0.26), 6.5)
+
+
 def container(x, y, z, length, color, along='z', w=2.44, h=2.7):
     """A shipping container, ribbed, its doors at the + end."""
     with at(x, z, 0 if along == 'z' else math.pi / 2, y=y):
@@ -91,6 +197,7 @@ def containers():
     solids(4.4, 2.4, 2.4)
     lamp(HX + 0.3, 2.45, MOUTH + 0.2)
     weeds([(-9.5, -5.8), (-6.2, -6.4), (9.8, 5.6)])
+    inside('containers')
     save('hide_containers', *VIEW)
 
 
@@ -124,6 +231,7 @@ def carwash():
     solids()
     lamp()
     weeds([(-9.5, -5.8), (10.2, -4.4), (9.8, 5.6)])
+    inside('carwash')
     save('hide_carwash', *VIEW)
 
 
@@ -167,6 +275,7 @@ def barn():
     solids(3.4)
     lamp()
     weeds([(-9.5, -5.8), (-4.0, -6.3), (10.2, -4.4), (9.8, 5.6), (-10.2, 1.0)])
+    inside('barn')
     save('hide_barn', *VIEW)
 
 
@@ -187,7 +296,8 @@ def boatshed():
         with at(0, -1.2, y=2.95):
             loft('boat', paint(0xe0e4e4), [(-2.2, 0.35, 0.55, 0.32), (0, 0.32, 0.72, 0.36), (1.6, 0.38, 0.45, 0.32), (2.4, 0.5, 0.06, 0.12)], 7)
         for i in range(6):
-            cylinder('float', paint([0xd8641c, 0xe8e4d8][i % 2]), HX - 0.05, 1.7 + 0.25 * (i % 2), -2.6 + i * 0.7, 0.16, -0.24, 7, axis='x')
+            cylinder('float', paint([0xd8641c, 0xe8e4d8][i % 2]), HX + 0.05, 1.7 + 0.25 * (i % 2), -2.6 + i * 0.7, 0.16, -0.24, 7, axis='x')
+        beam('float-line', paint(0xb09a6a), (HX - 0.02, 2.14, -3.0), (HX - 0.02, 2.14, 1.4), 0.03)
         for i in range(5):
             beam('net', paint(0x2f5a50), (-HX + 0.1, 2.5, -3 + i * 0.8), (-HX + 0.1, 0.7, -2.4 + i * 0.8), 0.03, ends=False)
             beam('net', paint(0x2f5a50), (-HX + 0.1, 0.7, -3 + i * 0.8), (-HX + 0.1, 2.5, -2.4 + i * 0.8), 0.03, ends=False)
@@ -200,6 +310,7 @@ def boatshed():
     solids(3.6)
     lamp()
     weeds([(-9.5, -5.8), (10.2, -4.4), (-10.0, 0.5)])
+    inside('boatshed')
     save('hide_boatshed', *VIEW)
 
 
@@ -249,6 +360,7 @@ def tarp():
         box('cone-foot', paint(0x24272b), x, 0.03, z, 0.46, 0.04, 0.46)
     solids(3.6)
     lamp(HX + 0.3)
+    inside('tarp')
     save('hide_tarp', *VIEW)
 
 
@@ -284,6 +396,7 @@ def carport():
     solids(3.5, near=3.7)
     lamp(HX + 0.6, 2.7, MOUTH - 0.05)
     weeds([(-9.5, -5.8), (-10.0, 0.5)])
+    inside('carport')
     save('hide_carport', *VIEW)
 
 
@@ -321,6 +434,7 @@ def timber():
     weeds([(-9.6, -5.2), (-7.6, -6.0), (10.0, -5.0)])
     solids(3.4, near=0.9, far=0.6)
     lamp()
+    inside('timber')
     save('hide_timber', *VIEW)
 
 
@@ -364,6 +478,7 @@ def petrol():
     solids(3.5, near=3.5)
     lamp(HX + 0.15, 2.8)
     weeds([(-9.5, -5.8), (-10.0, 0.5), (10.2, -4.4), (5.6, 6.4)])
+    inside('petrol')
     save('hide_petrol', *VIEW)
 
 
