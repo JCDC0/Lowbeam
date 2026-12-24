@@ -22,7 +22,7 @@ import { FAR_SWITCH, STREET_SPECIES, TREE_VARIANTS, buildTreeChunks, treeMateria
 import { hedgeParts } from '/src/world/build-greenery.js';
 
 const stage = createStage(document.getElementById('c'));
-stage.configure({ lines: 720, psx: false });
+stage.configure({ lines: 720, pixels: false });
 const { scene, camera } = stage;
 scene.background = new THREE.Color(0x6b7f98);
 const hemi = new THREE.HemisphereLight(0xc2cfe0, 0x3b352c, 1.35);

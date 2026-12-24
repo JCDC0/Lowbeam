@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN_LINES, PSX_LINES, RENDER_CHOICES, psxCell, renderLines, savedChoice } from '../src/render/resolution.js';
+import { MIN_LINES, PIXEL_LINES, RENDER_CHOICES, pixelScale, renderLines, savedChoice } from '../src/render/resolution.js';
 
 test('constants match the resolution rules', () => {
   assert.equal(MIN_LINES, 720);
-  assert.equal(PSX_LINES, 480);
+  assert.equal(PIXEL_LINES, 360);
   assert.deepEqual(RENDER_CHOICES, ['native', 1080, 720]);
 });
 
@@ -29,10 +29,14 @@ test('savedChoice falls back to native for every old saved height and invalid va
   assert.equal(savedChoice(720), 720);
 });
 
-test('psxCell scales the PS1 grid cell across common heights', () => {
-  assert.equal(psxCell(720), 2);
-  assert.equal(psxCell(1080), 2);
-  assert.equal(psxCell(1440), 3);
-  const c2160 = psxCell(2160);
-  assert.ok(c2160 === 4 || c2160 === 5, `expected 4 or 5 at 2160, got ${c2160}`);
+test('the pixel picture has whole square pixels and 300 to 450 lines on every screen from 600 lines up', () => {
+  assert.equal(pixelScale(720), 2);
+  assert.equal(pixelScale(1080), 3);
+  assert.equal(pixelScale(1440), 4);
+  assert.equal(pixelScale(2160), 6);
+  for (let h = 600; h <= 2400; h++) {
+    const k = pixelScale(h);
+    assert.ok(Number.isInteger(k) && h / k >= 300 && h / k <= 450, `${h} lines at ${k}`);
+  }
+  assert.equal(pixelScale(1), 1);
 });

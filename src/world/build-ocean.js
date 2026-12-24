@@ -6,19 +6,16 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 import { psxUniforms } from '../render/psx.js';
-import { PSX_LINES } from '../render/resolution.js';
 import { SKY_HORIZON_GLSL } from '../render/sky.js';
 import { COAST, ISLANDS, inland } from './island.js';
 import { WATER_LEVEL, WORLD_HALF, ZONES } from './layout.js';
 import {
   BAND_COLORS,
-  BAND_DITHER_WIDTH,
   DEPTH_BANDS,
   DEPTH_OUTSIDE,
   DEPTH_TEX_SIZE,
   FACET_RANGE,
   FACET_SLOPE,
-  FACET_STEPS,
   FOAM_AMP,
   FOAM_BASE,
   FOAM_COLOR,
@@ -110,8 +107,6 @@ uniform float uMapHalf;
 uniform float uWaterLevel;
 uniform float uTime;
 uniform float uStorm;
-uniform vec2 uSnap;
-uniform float uSnapOn;
 varying vec3 vWorldPos;
 
 ${SAMPLE_DEPTH_GLSL}
@@ -127,12 +122,6 @@ void main() {
   worldBase.y = uWaterLevel + h;
   vWorldPos = worldBase.xyz;
   gl_Position = projectionMatrix * viewMatrix * worldBase;
-  if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
-    vec2 grid = uSnap * 0.5;
-    vec4 p = gl_Position;
-    p.xy = floor(p.xy / p.w * grid + 0.5) / grid * p.w;
-    gl_Position = p;
-  }
 }
 `;
 
@@ -147,8 +136,6 @@ uniform float uMapHalf;
 uniform float uTime;
 uniform float uLamp;
 uniform float uRain;
-uniform float uSnapOn;
-uniform float uLines;
 uniform vec3 uKeyDir;
 uniform vec3 uKeyCol;
 uniform vec3 uGlintCol;
@@ -175,13 +162,6 @@ varying vec3 vWorldPos;
 
 ${SKY_HORIZON_GLSL}
 ${SAMPLE_DEPTH_GLSL}
-
-float bayer4(vec2 p) {
-  ivec2 i = ivec2(mod(p, 4.0));
-  int idx = clamp(i.x + i.y * 4, 0, 15);
-  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-  return (float(m[idx]) + 0.5) / 16.0;
-}
 
 float hash21(vec2 p, float t) {
   vec3 p3 = fract(vec3(p.x, p.y, t) * 0.1031);
@@ -238,33 +218,21 @@ void main() {
   float depth = di.x;
   float isLake = di.y > ${LAKE_INLAND.toFixed(1)} ? 1.0 : 0.0;
 
-  float cell = max(1.0, floor(uLines / ${PSX_LINES.toFixed(1)} + 0.5));
-  float b = bayer4(floor(gl_FragCoord.xy / cell));
-
   vec3 col0 = mix(uBandDay0, uBandNight0, uLamp);
   vec3 col1 = mix(uBandDay1, uBandNight1, uLamp);
   vec3 col2 = mix(uBandDay2, uBandNight2, uLamp);
   vec3 col3 = mix(uBandDay3, uBandNight3, uLamp);
 
-  float halfW = ${(BAND_DITHER_WIDTH * 0.5).toFixed(2)};
   vec3 col = col0;
-  if (uSnapOn > 0.5) {
-    if (clamp((depth - (${DEPTH_BANDS[0].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col1;
-    if (clamp((depth - (${DEPTH_BANDS[1].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col2;
-    if (clamp((depth - (${DEPTH_BANDS[2].toFixed(2)} - halfW)) / ${BAND_DITHER_WIDTH.toFixed(2)}, 0.0, 1.0) > b) col = col3;
-  } else {
-    col = mix(col, col1, smoothstep(${(DEPTH_BANDS[0] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[0] * 1.7).toFixed(2)}, depth));
-    col = mix(col, col2, smoothstep(${(DEPTH_BANDS[1] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[1] * 1.7).toFixed(2)}, depth));
-    col = mix(col, col3, smoothstep(${(DEPTH_BANDS[2] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[2] * 1.7).toFixed(2)}, depth));
-  }
+  col = mix(col, col1, smoothstep(${(DEPTH_BANDS[0] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[0] * 1.7).toFixed(2)}, depth));
+  col = mix(col, col2, smoothstep(${(DEPTH_BANDS[1] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[1] * 1.7).toFixed(2)}, depth));
+  col = mix(col, col3, smoothstep(${(DEPTH_BANDS[2] * 0.35).toFixed(2)}, ${(DEPTH_BANDS[2] * 1.7).toFixed(2)}, depth));
 
   float rawLen = length(rawN);
   vec3 fn = rawLen > 1.0e-6 ? (rawN / rawLen) : vec3(0.0, 1.0, 0.0);
   if (fn.y < 0.0) fn = -fn;
   float rel = clamp((dot(fn, uKeyDir) - uKeyDir.y) / ${FACET_SLOPE.toFixed(3)}, -1.0, 1.0);
-  float even = (rel * 0.5 + 0.5) * ${(FACET_STEPS - 1).toFixed(1)};
-  float stepIdx = uSnapOn > 0.5 ? clamp(floor((rel * 0.5 + 0.5) * ${FACET_STEPS.toFixed(1)}), 0.0, ${(FACET_STEPS - 1).toFixed(1)}) : even;
-  float facet = mix(${(-FACET_RANGE).toFixed(2)}, ${FACET_RANGE.toFixed(2)}, stepIdx / ${(FACET_STEPS - 1).toFixed(1)}) * (1.0 - isLake);
+  float facet = mix(${(-FACET_RANGE).toFixed(2)}, ${FACET_RANGE.toFixed(2)}, rel * 0.5 + 0.5) * (1.0 - isLake);
   float maxKey = max(max(uKeyCol.r, uKeyCol.g), max(uKeyCol.b, 0.001));
   vec3 keyTint = mix(vec3(1.0), uKeyCol / maxKey, 0.35);
   col *= 1.0 + facet * keyTint;
@@ -342,19 +310,11 @@ void main() {
 `;
 
 const OUTLINE_VERT = /* glsl */ `
-uniform vec2 uSnap;
-uniform float uSnapOn;
 varying vec3 vWorldPos;
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
   vWorldPos = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
-  if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
-    vec2 grid = uSnap * 0.5;
-    vec4 p = gl_Position;
-    p.xy = floor(p.xy / p.w * grid + 0.5) / grid * p.w;
-    gl_Position = p;
-  }
 }
 `;
 
@@ -688,10 +648,7 @@ export function buildOcean(ground, scatter, skyView, landFog) {
     uTime: { value: 0 },
     uStorm: { value: 0 },
     uRain: { value: 0 },
-    uSnap: psxUniforms.uSnap,
-    uSnapOn: psxUniforms.uSnapOn,
     uLamp: psxUniforms.uLamp,
-    uLines: psxUniforms.uLines,
     uKeyDir: { value: new THREE.Vector3(0, 1, 0) },
     uKeyCol: { value: new THREE.Color(1, 1, 1) },
     uGlintCol: { value: srgbColor(GLINT_COLOR.moon) },
@@ -739,8 +696,6 @@ export function buildOcean(ground, scatter, skyView, landFog) {
 
   const outlineMat = new THREE.ShaderMaterial({
     uniforms: {
-      uSnap: psxUniforms.uSnap,
-      uSnapOn: psxUniforms.uSnapOn,
       uLandFog: { value: landFog.color },
       uHorizon: skyU.uHorizon,
       uHorizonC: skyU.uHorizonC,

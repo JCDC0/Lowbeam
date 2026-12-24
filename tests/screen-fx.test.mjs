@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { store } from '../src/core/store.js';
 import { speedFx, fxOn, setFx, SCREEN_FX, VIGNETTE_KMH, BLUR_KMH, NITROUS_BLUR } from '../src/ui/screen-fx.js';
 
 test('the vignette and the blur are nothing when slow, full when fast, smooth between and boosted by nitrous', () => {
@@ -28,11 +29,11 @@ test('the vignette and the blur are nothing when slow, full when fast, smooth be
 });
 
 test('screen effects keep their defaults and toggle', () => {
-  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'psx', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
+  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
   assert.equal(fxOn('lens'), true);
   assert.equal(fxOn('vignette'), true);
   assert.equal(fxOn('blur'), true);
-  assert.equal(fxOn('psx'), false);
+  assert.equal(fxOn('pixels'), true);
   assert.equal(fxOn('glow'), true);
   assert.equal(fxOn('bow'), true);
   assert.equal(fxOn('sway'), true);
@@ -40,10 +41,12 @@ test('screen effects keep their defaults and toggle', () => {
   assert.equal(fxOn('blur'), false);
   setFx('blur');
   assert.equal(fxOn('blur'), true);
-  setFx('psx', true);
-  assert.equal(fxOn('psx'), true);
-  setFx('psx');
-  assert.equal(fxOn('psx'), false);
+  store.set('fxPsx', false);
+  assert.equal(fxOn('pixels'), true, 'a save from before the pixel picture gets the new default');
+  setFx('pixels', false);
+  assert.equal(fxOn('pixels'), false);
+  setFx('pixels');
+  assert.equal(fxOn('pixels'), true);
   setFx('glow', false);
   assert.equal(fxOn('glow'), false);
   setFx('glow');

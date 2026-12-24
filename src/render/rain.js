@@ -2,12 +2,13 @@
  * Rain: thousands of one-pixel streaks falling through a box that follows the camera. The streaks
  * are placed and moved entirely in the vertex shader from a seed and the time, so the CPU does
  * nothing per streak; each leans away from the way the camera is moving, so at speed the rain
- * rushes at the windshield. They fade out with distance and are not vertex snapped (a streak is a
- * line, it would kink). A streak whose column has a roof over it (`world/rain-cover.js`: a deck, a
+ * rushes at the windshield. They fade out with distance, and in the pixel picture, where a line is
+ * two or three times as thick, they are that much fainter. A streak whose column has a roof over it (`world/rain-cover.js`: a deck, a
  * canopy) is not drawn below that roof, read from a grid texture round the camera.
  */
 
 import * as THREE from 'three';
+import { psxUniforms } from './psx.js';
 import { STREAKS, weatherLook } from './weather.js';
 import { COVER, NONE } from '../world/rain-cover.js';
 
@@ -23,6 +24,7 @@ uniform vec3 uRain;
 uniform vec3 uRel;
 uniform float uTime;
 uniform float uCount;
+uniform float uLines;
 uniform sampler2D uCover;
 uniform vec3 uCoverGrid;
 varying float vFade;
@@ -38,7 +40,7 @@ void main() {
   float open = step(roof, w.y);
   w -= uRel * SHUTTER * tail;
   float d = length(w - c);
-  vFade = (1.0 - smoothstep(9.0, 21.0, d)) * step(aSeed.w, uCount) * smoothstep(0.6, 2.0, d) * open;
+  vFade = (1.0 - smoothstep(9.0, 21.0, d)) * step(aSeed.w, uCount) * smoothstep(0.6, 2.0, d) * open * min(1.0, uLines / 720.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }
 `.replace('SHUTTER', SHUTTER.toFixed(3));
@@ -76,6 +78,7 @@ export class RainView {
         uRel: { value: new THREE.Vector3(0, -12, 0) },
         uTime: { value: 0 },
         uCount: { value: 0 },
+        uLines: psxUniforms.uLines,
         uColor: { value: new THREE.Color(0.5, 0.58, 0.74) },
         uAlpha: { value: 0.5 },
         uCover: { value: this.coverTexture(null) },

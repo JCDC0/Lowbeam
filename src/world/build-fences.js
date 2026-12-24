@@ -52,7 +52,7 @@ function wireNetTexture() {
       g.lineTo(k + S, 0);
       g.stroke();
     }
-    return canvasTexture(c, { repeat: true, smooth: false, mips: false });
+    return canvasTexture(c, { repeat: true });
   });
 }
 
@@ -291,7 +291,7 @@ export function buildFences(fences, grid, saved = null) {
   /** @type {Record<'solid' | 'net' | 'wall', THREE.Material>} */
   const mats = {
     solid: psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide }),
-    net: psxLambert({ map: wireNetTexture(), vertexColors: true, alphaTest: 0.3, baked: true, side: THREE.DoubleSide }),
+    net: psxLambert({ map: wireNetTexture(), vertexColors: true, alphaTest: 0.3, transparent: true, depthWrite: false, baked: true, side: THREE.DoubleSide }),
     wall: psxLambert({ map: blockWallTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
   };
 

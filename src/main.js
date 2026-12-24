@@ -42,7 +42,7 @@ const version = await fetch('package.json')
 await document.fonts.load('16px "Lowbeam Display"').catch(() => {});
 
 const stage = createStage(canvas);
-stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)), psx: fxOn('psx'), glow: fxOn('glow') });
+stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)), pixels: fxOn('pixels'), glow: fxOn('glow') });
 const input = new Input();
 // Browsers keep audio suspended until a key or click; the first one starts it.
 for (const type of ['keydown', 'pointerdown']) {

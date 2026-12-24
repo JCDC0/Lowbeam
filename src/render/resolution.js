@@ -1,12 +1,13 @@
 /**
- * Target render height choices and PS1 cell scaling rules, kept separate from the renderer
+ * Target render height choices and the size of the pixel picture's pixels, kept separate from the renderer
  * so tests can cover them without Three.js or a DOM.
  */
 
 /** @typedef {'native' | 1080 | 720} RenderChoice */
 
 export const MIN_LINES = 720;
-export const PSX_LINES = 480;
+/** The lines the pixel picture aims at; the real number divides the canvas into whole pixels. */
+export const PIXEL_LINES = 360;
 /** @type {readonly RenderChoice[]} */
 export const RENDER_CHOICES = ['native', 1080, 720];
 /** @type {RenderChoice} */
@@ -43,10 +44,10 @@ export function renderLines(choice, windowHeight, pixelRatio = 1) {
 }
 
 /**
- * Size of one PS1 snap and dither cell in target pixels.
- * @param {number} lines
+ * How many canvas pixels a pixel of the pixel picture is wide and high: a whole number, so that all are the same size.
+ * @param {number} canvasLines
  * @returns {number}
  */
-export function psxCell(lines) {
-  return Math.max(1, Math.round(lines / PSX_LINES));
+export function pixelScale(canvasLines) {
+  return Math.max(1, Math.round(canvasLines / PIXEL_LINES));
 }

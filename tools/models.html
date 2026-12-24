@@ -82,7 +82,7 @@ addEventListener('keydown', (e) => {
   if (e.key >= '1' && e.key <= '9' && +e.key <= models.length) show(solo === +e.key - 1 ? -1 : +e.key - 1);
   if (e.key === 'p') models.forEach((m) => m.setPaint((m.paintIndex + 1) % m.spec.paints.length));
   if (e.key === 'v') view(viewNames[(vi = (vi + 1) % viewNames.length)]);
-  if (e.key === 'f') stage.configure({ psx: !stage.settings.psx });
+  if (e.key === 'f') stage.configure({ pixels: !stage.settings.pixels });
 });
 window.__lowbeam = { stage, models, view, show, shot: (name) => { frame(); return stage.shot(name); } };
 </script>

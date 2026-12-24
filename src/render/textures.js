@@ -1,7 +1,7 @@
 /**
  * Textures drawn in code on canvases. No image files ship with the game.
- * Every texture is sRGB and cached by key; world surface textures opt into
- * linear mipmapped filtering with anisotropy via `smooth`.
+ * Every texture is sRGB, mipmapped and cached by key; world surface textures opt into
+ * linear filtering with anisotropy via `smooth`, the others show their texels.
  */
 
 import * as THREE from 'three';
@@ -22,21 +22,20 @@ export function makeCanvas(w, h) {
 /**
  * Wraps a canvas as a texture.
  * @param {HTMLCanvasElement} c
- * @param {{ repeat?: boolean, mips?: boolean, smooth?: boolean }} [opts]
+ * @param {{ repeat?: boolean, smooth?: boolean }} [opts]
  */
-export function canvasTexture(c, { repeat = false, mips = false, smooth = false } = {}) {
+export function canvasTexture(c, { repeat = false, smooth = false } = {}) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   if (smooth) {
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearMipmapLinearFilter;
-    t.generateMipmaps = true;
     t.anisotropy = 8;
   } else {
     t.magFilter = THREE.NearestFilter;
-    t.minFilter = mips ? THREE.NearestMipmapLinearFilter : THREE.NearestFilter;
-    t.generateMipmaps = mips;
+    t.minFilter = THREE.NearestMipmapLinearFilter;
   }
+  t.generateMipmaps = true;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
@@ -123,7 +122,7 @@ export function rimTexture(style, size = 64) {
     g.beginPath();
     g.arc(m, m, rimR - 0.5, 0, Math.PI * 2);
     g.stroke();
-    const t = canvasTexture(c, { mips: size > S });
+    const t = canvasTexture(c);
     if (size > S) t.magFilter = THREE.LinearFilter;
     return t;
   });
