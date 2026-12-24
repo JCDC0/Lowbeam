@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.47.1 (2026-12-25)
+
+- Stop lines and zebra crossings look worn instead of full of black holes.
+- `tools/bodies.html` shows the player cars' real bodies, not their placeholders.
+
 ## 0.47.0 (2026-12-25)
 
 - The towns have street lamps: along every street, at the crossings, on the bridge and at the expressway's exits. Before, 8 of 332 roads had any. The mountains stay dark.

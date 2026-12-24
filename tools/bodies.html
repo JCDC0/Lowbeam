@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="/">
 <title>Lowbeam body catalog</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -22,6 +23,7 @@ import { createStage } from '/src/render/stage.js';
 import { psxPhong } from '/src/render/psx.js';
 import { KINDS, RIVALS } from '/src/traffic/kinds.js';
 import { buildKindGeometry } from '/src/traffic/bodies.js';
+import { loadHeroBodies } from '/src/vehicles/models.js';
 
 const stage = createStage(document.getElementById('c'));
 stage.configure({ lines: 480 });
@@ -36,6 +38,7 @@ floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 const material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
 
+await loadHeroBodies();
 const entries = [...RIVALS, ...KINDS].map((kind, i) => {
   const geo = buildKindGeometry(kind);
   geo.setAttribute('aBrake', new THREE.InstancedBufferAttribute(new Float32Array([0]), 1));

@@ -621,9 +621,9 @@ function markingMats() {
       for (let x = 0; x < edge; x++) {
         const worn = rng.next() < 0.1;
         const o = (y * 64 + x) * 4;
-        zImg.data[o] = worn ? 92 : 201;
-        zImg.data[o + 1] = worn ? 92 : 196;
-        zImg.data[o + 2] = worn ? 96 : 178;
+        zImg.data[o] = worn ? 164 : 201;
+        zImg.data[o + 1] = worn ? 160 : 196;
+        zImg.data[o + 2] = worn ? 146 : 178;
         zImg.data[o + 3] = 255;
       }
     }
@@ -633,9 +633,9 @@ function markingMats() {
     const sImg = sg.createImageData(64, 16);
     for (let i = 0; i < sImg.data.length; i += 4) {
       const worn = rng.next() < 0.1;
-      sImg.data[i] = worn ? 92 : 201;
-      sImg.data[i + 1] = worn ? 92 : 196;
-      sImg.data[i + 2] = worn ? 96 : 178;
+      sImg.data[i] = worn ? 164 : 201;
+      sImg.data[i + 1] = worn ? 160 : 196;
+      sImg.data[i + 2] = worn ? 146 : 178;
       sImg.data[i + 3] = 255;
     }
     sg.putImageData(sImg, 0, 0);
