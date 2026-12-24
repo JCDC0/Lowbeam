@@ -188,7 +188,7 @@ test('trees stand at their true size, light from outside, and look the same far 
       assert.equal(lod.nearObj?.visible, near, `near at ${d} m`);
       assert.equal(lod.farObj.visible, !near, `far at ${d} m`);
     }
-    lod.setDistance(600);
+    lod.setDistance(BT.TREE_DRAW);
     assert.ok(!lod.nearObj?.visible && !lod.farObj.visible);
     assert.equal(made, 1, 'and it is built once');
 
@@ -196,9 +196,19 @@ test('trees stand at their true size, light from outside, and look the same far 
     assert.equal(built.chunks.length, 1);
     const far = /** @type {THREE.InstancedMesh} */ (built.chunks[0].mesh.farObj);
     assert.equal(far.count, 3);
+    const stand = /** @type {any} */ (built.stand);
+    const all = new THREE.OrthographicCamera(-1e4, 1e4, 1e4, -1e4, -1e4, 1e4);
+    const drawn = () => (stand.onBeforeRender(null, null, all), stand._multiDrawCount);
     built.chunks[0].mesh.setDistance(0);
-    const near = /** @type {THREE.InstancedMesh[]} */ (built.chunks[0].mesh.nearObj?.children);
-    assert.equal(near.reduce((a, m) => a + m.count, 0), 3);
+    assert.equal(drawn(), 3, 'the near ones stand in the one batch');
+    built.chunks[0].mesh.setDistance(300);
+    assert.equal(drawn(), 0);
+    built.chunks[0].mesh.setDistance(0);
+    assert.deepEqual([drawn(), stand.instanceCount], [3, 3], 'in the places of those that went');
+    built.chunks[0].mesh.setDistance(300);
+    built.chunks[0].mesh.setDistance(900);
+    assert.equal(far.count, 2, 'far off a part of them is enough');
+    built.chunks[0].mesh.setDistance(300);
     const m = new THREE.Matrix4();
     far.getMatrixAt(1, m);
     assert.ok(Math.abs(new THREE.Vector3().setFromMatrixScale(m).y - TREE_TALL[TREE.maple]) < 3, 'a far tree is as tall as the near one');

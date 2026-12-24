@@ -66,14 +66,6 @@ export const RAIN_RIPPLE_MAX = 60;
 export const SEA_FOG_DRY = /** @type {const} */ ({ near: 300, far: 1600 });
 export const SEA_FOG_STORM = /** @type {const} */ ({ near: 90, far: 420 });
 
-export const OUTLINE_STEP = 40;
-export const OUTLINE_INLAND = 60;
-export const OUTLINE_MIN_HEIGHT = 6;
-export const OUTLINE_FADE_IN_START = 380;
-export const OUTLINE_FADE_IN_END = 440;
-export const OUTLINE_HALF_MIX = 900;
-export const OUTLINE_GONE = 1600;
-
 export const DEPTH_TEX_SIZE = 512;
 export const DEPTH_OUTSIDE = 20;
 

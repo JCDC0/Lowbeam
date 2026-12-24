@@ -291,7 +291,7 @@ export function buildFences(fences, grid, saved = null) {
   /** @type {Record<'solid' | 'net' | 'wall', THREE.Material>} */
   const mats = {
     solid: psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide }),
-    net: psxLambert({ map: wireNetTexture(), vertexColors: true, alphaTest: 0.3, transparent: true, depthWrite: false, baked: true, side: THREE.DoubleSide }),
+    net: psxLambert({ map: wireNetTexture(), vertexColors: true, alphaTest: 0.3, transparent: true, depthWrite: false, baked: true, side: THREE.DoubleSide, forceSinglePass: true }),
     wall: psxLambert({ map: blockWallTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
   };
 

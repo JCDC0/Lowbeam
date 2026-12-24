@@ -9,10 +9,10 @@ import { meshOf } from '../police/heli-view.js';
 import { psxBasic, psxFlare, psxLambert } from '../render/psx.js';
 import { flareTexture } from '../render/textures.js';
 
-/** How far from the camera a landmark is drawn: inside the camera's far plane (1900 m). */
-const DRAW = 1700;
+/** How far from the camera a landmark is drawn: inside the camera's far plane (3400 m). */
+const DRAW = 3000;
 /** Those with no light to be seen from afar are gone in the fog like any house. */
-const NEAR = 700;
+const NEAR = 1500;
 const NEAR_ONLY = new Set(['oku_ryokan', 'oku_lodge', 'oku_shrine', 'oku_lookout', 'oku_dam', 'farm_market', 'kuro_containers', 'kuro_torii_road']);
 /** Below this much lamp light (`look.lamp`) it is day: lamps are fogged, glows and the beam are off. */
 const NIGHT = 0.3;
@@ -186,7 +186,7 @@ function makeBeam() {
   }
   cone.setAttribute('color', new THREE.Float32BufferAttribute(shade, 3));
   const beam = new THREE.Mesh(cone, psxBasic({
-    color: 0xfff0c0, vertexColors: true, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    color: 0xfff0c0, vertexColors: true, transparent: true, opacity: 0.13, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false,
   }));
   beam.rotation.order = 'YXZ';
   beam.rotation.x = BEAM.pitch;

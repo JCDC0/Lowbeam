@@ -86,6 +86,17 @@ export function buildHarbors(h, grid) {
     b.cylinder('steel', x, y + 0.35, z, 0.2, 0.7, 6, 'y');
     b.box('steel', x, y + 0.72, z, 0.62, 0.16, 0.34, { bottom: true });
   }
+  for (const g of h.gates) {
+    b.push(g.x, 0, g.z, g.yaw);
+    for (const side of [1, -1]) {
+      b.box('concrete', side * g.leg, (g.foot + 4) / 2 - 1, 0, 5, 6 - g.foot, 7, { uvScale: 1 / REPEAT });
+      b.box('concrete', side * g.leg, (4 + g.top) / 2, 0, 2.4, g.top - 4, 3.6, { uvScale: 1 / REPEAT });
+      b.box('beacon', side * g.leg, g.top + 0.5, 0, 0.9, 1, 0.9, { bottom: true });
+      b.box('flood', side * (g.leg - 1.35), g.deck + 6, 0, 0.3, 0.5, 1.6, { bottom: true });
+    }
+    for (const [y, tall] of [[g.deck - 3.4, 2.6], [g.deck + 19, 2.2], [g.top - 3, 3]]) b.box('concrete', 0, y, 0, g.leg * 2, tall, 2.6, { bottom: true, uvScale: 1 / REPEAT });
+    b.pop();
+  }
   const rng = makeRng(77);
   const line = h.breakwater;
   for (let i = 0; i + 1 < line.length; i++) {

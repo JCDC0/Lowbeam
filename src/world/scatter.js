@@ -241,6 +241,7 @@ function placeBridges(ground, circles, boxes) {
     for (let s = b.i0 * p.step; s < b.i1 * p.step; s += WALL_SEGMENT) {
       // The last segment stops at the deck's end instead of reaching past it into the next road.
       const half = Math.min(WALL_SEGMENT, b.i1 * p.step - s) / 2;
+      if (half < 0.4) continue;
       const mid = s + half;
       p.sample(mid, q);
       const top = road.heightAt(mid);
@@ -302,7 +303,7 @@ function placeBridges(ground, circles, boxes) {
 const WALL_OFF = 0.35;
 const WALL_HALF = 0.3;
 /** How far (m) a straight wall segment may bow off its curve before it is cut into steps; it stands 5 cm clear of the lane. */
-const WALL_BOW = 0.08;
+const WALL_BOW = 0.04;
 /** Two roads this close in height are one deck. */
 const SAME_DECK = 2;
 

@@ -2,13 +2,17 @@
  * The shadows of the player's headlights (`setBeams`), and those of the sun and the moon: two maps round the player, a sharp one near and a wide one farther out, both by the
  * world's one key light. The second is a light of its own that shines nothing (`far`), since three.js keeps a map a light;
  * psx.js reads the two as one (`sunShadow`). On the Tab map both spread over what its camera sees.
+ *
+ * The wide map rolls (`shadow-tiles.js`). Drawn whole it took 60 to 180 ms in the woods, three times a second at speed: the game's worst stutter.
  */
 
 import * as THREE from 'three';
+import { TILES, TileRing } from './shadow-tiles.js';
+import { psxUniforms } from './psx.js';
 
 /** Half the side of each map in meters while driving, and its pixels a side. */
 const NEAR = { half: 38, size: 2048 };
-const FAR = { half: 240, size: 4096 };
+const FAR = { half: 224, size: 4096 };
 /** The headlights' map: its pixels a side, how far off a surface it looks (meters at one meter, `beamShadow`), and how much wider than one lamp's cone it is, for the two of them. */
 const BEAM = { size: 1024, bias: 0.05, normalBias: 0.03, wider: 0.06 };
 /** The light stands this far off the middle while driving: the tallest tower still throws its shadow in from there, and no wood beyond it is drawn. */
@@ -18,18 +22,49 @@ const OFF_MAP = 1100;
 /** The maps turn with the light once it has moved this many radians: a tower's shadow then creeps on by a centimeter or two, not in jumps. */
 const TURN = 0.0003;
 /**
- * The wide map is the dear one: while driving it holds only what stands still (`movers` are left out, their shadows are the near map's) and is
- * drawn again once its middle has moved by this share of its half, or the light has turned by this many radians. On the map screen it is drawn every so many frames.
+ * The wide map holds only what stands still while driving (`movers` are left out, their shadows are the near map's), so a tile once drawn is good
+ * until the light has turned by `STALE` radians. Then a second sheet is drawn in the background, `ROLL.turn` tiles a frame, and takes the first one's
+ * place when it is whole. `ROLL.move` tiles a frame follow the car; with `ROLL.jump` missing it is somewhere else, and all are drawn at once.
+ * The light stands `ROLL.off` meters off the middle of the world, so that depth means the same in every tile.
  */
-const MOVED = 0.07;
-const STALE = 0.004;
+const STALE = 0.008;
+const ROLL = { move: 4, turn: 3, jump: 96, off: 7500 };
+/** When the moon takes over from the sun the light comes from the other side at once: its shadows go and come back within this many frames, and the new sheet is drawn meanwhile. */
+const FLIP = { angle: 0.3, fade: 30 };
+/** On the map screen it is drawn whole, every so many frames, or once its middle has moved by this share of its half. */
 const EVERY = 3;
+const MOVED = 0.07;
 
 const _mid = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+
+/** One sheet of the wide map: its target, the light it was drawn by, the plane across that light, and which tiles of it are drawn. */
+class Sheet {
+  constructor() {
+    const depth = new THREE.DepthTexture(FAR.size, FAR.size, THREE.UnsignedIntType);
+    depth.format = THREE.DepthFormat;
+    depth.compareFunction = THREE.LessEqualCompare;
+    depth.minFilter = depth.magFilter = THREE.LinearFilter;
+    depth.wrapS = depth.wrapT = THREE.RepeatWrapping;
+    // The color is never read, and one channel of it is the least there is.
+    this.map = new THREE.WebGLRenderTarget(FAR.size, FAR.size, { format: THREE.RedFormat, depthTexture: depth, generateMipmaps: false });
+    this.dir = new THREE.Vector3();
+    this.x = new THREE.Vector3();
+    this.y = new THREE.Vector3();
+    this.ring = new TileRing();
+  }
+
+  /** Starts the sheet over for another light. @param {THREE.Vector3} dir */
+  turn(dir) {
+    this.dir.copy(dir);
+    this.x.crossVectors(UP, dir).normalize();
+    this.y.crossVectors(dir, this.x);
+    this.ring.clear();
+  }
+}
 
 /**
  * The middle of a map moved to whole pixels of it, in the plane across the light, so that a shadow's edge stands still while the player drives.
@@ -74,6 +109,7 @@ export class SunShadows {
     for (const light of [key, this.far]) {
       const shadow = light.shadow;
       const matrices = shadow.updateMatrices.bind(shadow);
+      if (light === this.far) this.placeWide = matrices;
       shadow.updateMatrices = (/** @type {any} */ l) => {
         const wide = light === this.far;
         letCast(this.movers, !wide || this.reach > 0);
@@ -87,10 +123,102 @@ export class SunShadows {
     /** The headlight that keeps the map of both. @type {THREE.SpotLight | null} */
     this.lamp = null;
     this.dir = new THREE.Vector3(0, 1, 0);
-    this.farDir = new THREE.Vector3(0, -1, 0);
     this.frame = 0;
     this.farMid = new THREE.Vector3(Infinity, 0, 0);
     this.farHalf = 0;
+    /** The middle of the wide map while driving. */
+    this.wideMid = new THREE.Vector3();
+    /** The sheet in use, and the one being drawn or waiting. @type {Sheet[]} */
+    this.sheets = [];
+    this.turning = false;
+    /** How dark the wide map's shadows are, 0 to 1. */
+    this.dark = 1;
+    /** Where the next stretch goes in the map, as shares of its side. */
+    this.viewport = new THREE.Vector4(0, 0, 1, 1);
+    this.far.shadow.getViewport = () => this.viewport;
+    // three.js draws every map whole and once. The wide one is drawn here instead, right after the others.
+    scene.onBeforeRender = (/** @type {any} */ renderer) => {
+      scene.onBeforeRender = () => {};
+      const maps = renderer.shadowMap;
+      const draw = maps.render;
+      maps.render = (/** @type {any[]} */ lights, /** @type {any} */ what, /** @type {any} */ camera) => {
+        draw.call(maps, lights, what, camera);
+        if (lights.includes(this.far) && !this.reach) this.roll(() => draw.call(maps, [this.far], what, camera));
+      };
+    };
+  }
+
+  /** Draws what the wide map lacks. @param {() => void} draw draws the far light's map as it is set up */
+  roll(draw) {
+    if (!this.sheets.length) this.sheets.push(new Sheet(), new Sheet());
+    let [now, next] = this.sheets;
+    const center = (/** @type {Sheet} */ s) => s.ring.center(this.wideMid.dot(s.x), this.wideMid.dot(s.y));
+    if (now.dir.lengthSq() === 0) now.turn(this.dir);
+    center(now);
+    const lacks = now.ring.missing();
+    if (lacks >= ROLL.jump) {
+      if (now.dir.angleTo(this.dir) > 0) now.turn(this.dir);
+      this.turning = false;
+      center(now);
+      now.ring.clear();
+      for (const rect of now.ring.whole()) {
+        now.ring.hold(rect);
+        this.tile(now, rect, draw);
+      }
+    } else if (lacks) this.tile(now, /** @type {import('./shadow-tiles.js').TileRect} */ (now.ring.next(ROLL.move)), draw);
+    if (!this.turning && this.dir.angleTo(now.dir) > STALE) {
+      next.turn(this.dir);
+      this.turning = true;
+    }
+    if (this.turning) {
+      center(next);
+      const rect = next.ring.next(ROLL.turn);
+      if (rect) this.tile(next, rect, draw);
+      else {
+        this.sheets = [next, now];
+        now = next;
+        this.turning = false;
+      }
+    }
+    // What the shader reads: the plane as a square round the car, and where in the ring its corner lies.
+    const [a, b] = [this.wideMid.dot(now.x) - FAR.half, this.wideMid.dot(now.y) - FAR.half];
+    const around = TILES.side * TILES.size;
+    this.look(now, a, b, FAR.half * 2, FAR.half * 2);
+    this.placeWide(/** @type {any} */ (this.far));
+    this.far.shadow.map = now.map;
+    this.dark = now.dir.angleTo(this.dir) > FLIP.angle ? 0 : Math.min(1, this.dark + 1 / FLIP.fade);
+    psxUniforms.uWideMap.value.set(a / around - Math.floor(a / around), b / around - Math.floor(b / around), (FAR.half * 2) / around, this.dark);
+  }
+
+  /** Points the far light's camera at a rectangle of the plane across a sheet's light. @param {Sheet} sheet @param {number} a @param {number} b @param {number} w @param {number} h meters */
+  look(sheet, a, b, w, h) {
+    const { far } = this;
+    far.target.position.set(0, 0, 0);
+    far.position.copy(sheet.dir).multiplyScalar(ROLL.off);
+    far.target.updateMatrixWorld();
+    far.updateMatrixWorld();
+    const cam = far.shadow.camera;
+    cam.left = a;
+    cam.right = a + w;
+    cam.bottom = b;
+    cam.top = b + h;
+    cam.far = ROLL.off * 2;
+    cam.updateProjectionMatrix();
+    far.shadow.bias = -far.userData.bias / cam.far;
+  }
+
+  /** @param {Sheet} sheet @param {import('./shadow-tiles.js').TileRect} rect @param {() => void} draw */
+  tile(sheet, rect, draw) {
+    const { shadow } = this.far;
+    const [x, y, w, h] = sheet.ring.place(rect);
+    this.look(sheet, rect.i * TILES.size, rect.j * TILES.size, rect.w * TILES.size, rect.h * TILES.size);
+    this.viewport.set(x, y, w, h);
+    sheet.map.scissor.set(x * FAR.size, y * FAR.size, w * FAR.size, h * FAR.size);
+    sheet.map.scissorTest = true;
+    shadow.map = sheet.map;
+    shadow.needsUpdate = true;
+    draw();
+    this.drawn = (this.drawn || 0) + rect.w * rect.h;
   }
 
   /** Whether there are any: a scene without costs nothing. @param {boolean} on */
@@ -168,18 +296,25 @@ export class SunShadows {
     camera.getWorldDirection(_dir).setY(0);
     if (_dir.lengthSq() > 1e-6) _dir.normalize();
     const nearHalf = reach ? reach * 0.5 : NEAR.half;
-    const farHalf = reach || FAR.half;
     _mid.set(p.x, y, p.z);
     if (!reach) _mid.addScaledVector(_dir, nearHalf * 0.55);
     this.place(this.key, _mid, nearHalf, NEAR.size);
     _mid.set(p.x, y, p.z);
-    if (!reach) _mid.addScaledVector(_dir, farHalf * 0.55);
-    const keep = reach ? this.frame % EVERY : this.dir.angleTo(this.farDir) < STALE;
-    if (keep && farHalf === this.farHalf && _mid.distanceTo(this.farMid) < farHalf * MOVED) return;
+    if (!reach) {
+      this.wideMid.copy(_mid).addScaledVector(_dir, FAR.half * 0.55);
+      this.farHalf = 0;
+      return;
+    }
+    if (this.frame % EVERY && reach === this.farHalf && _mid.distanceTo(this.farMid) < reach * MOVED) return;
     this.farMid.copy(_mid);
-    this.farDir.copy(this.dir);
-    this.farHalf = farHalf;
-    this.place(this.far, _mid, farHalf, FAR.size);
+    this.farHalf = reach;
+    this.viewport.set(0, 0, 1, 1);
+    for (const s of this.sheets) {
+      s.ring.clear();
+      s.map.scissorTest = false;
+    }
+    psxUniforms.uWideMap.value.set(0, 0, 1, 1);
+    this.place(this.far, _mid, reach, FAR.size);
   }
 }
 

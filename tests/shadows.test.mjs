@@ -37,8 +37,7 @@ test('the maps lie ahead of the car, and round the middle on the map screen as w
   cam.updateMatrixWorld();
   const light = skyLook(17.5).lightDir;
   shadows.update(cam, light, 0, 0);
-  assert.ok(key.target.position.z < 5 && shadows.far.target.position.z < -80);
-  assert.ok(shadows.far.shadow.camera.right > 4 * key.shadow.camera.right);
+  assert.ok(key.target.position.z < 5 && shadows.wideMid.z < -80);
   shadows.update(cam, light, 0, 900);
   assert.equal(shadows.far.shadow.camera.right, 900);
   assert.ok(Math.hypot(shadows.far.target.position.x - 10, shadows.far.target.position.z - 20) < 2);

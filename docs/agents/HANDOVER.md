@@ -40,6 +40,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
+| Ocean loop, far view, rolling shadows (0.37.0) | traffic and a race run on the loop in Node, every pit and hiding spot driven by the tests, frame times measured before and after, about 40 places seen in still pictures; not driven by hand |
 | Simulated engines (0.36.0) | measured (harmonics, loudness, punch at idle, spectrograms against the old ones) and run in the browser; NOT heard by anybody yet |
 | Four-way crossings and lights (0.35.0) | 16 places seen in still pictures, traffic measured; not driven by hand |
 | The pixel picture and the cabins (0.34.0) | still pictures only; watch far trees and fences for shimmer while driving |

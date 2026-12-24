@@ -102,14 +102,14 @@ function propGeometries() {
 
 /**
  * @param {import('./greenery.js').Plant[]} plants
- * @returns {{ group: THREE.Group, chunks: { mesh: THREE.Object3D, x: number, z: number, far?: number }[] }}
+ * @returns {{ group: THREE.Group, chunks: { mesh: THREE.Object3D, x: number, z: number, far?: number }[], stand: THREE.Object3D }}
  */
 export function buildGreenery(plants) {
   const geos = propGeometries();
   const mats = treeMaterials();
 
   const trees = plants.filter((p) => p.kind in TREES);
-  const { group, chunks: treeChunks } = buildTreeChunks('greenery', trees.map((p) => ({
+  const { group, chunks: treeChunks, stand } = buildTreeChunks('greenery', trees.map((p) => ({
     x: p.x, y: p.y, z: p.z, yaw: p.yaw, s: p.s, tall: 1, kind: TREES[p.kind], variant: treeVariant(p), r: 1, g: 1, b: 1,
   })));
   /** @type {Map<string, import('./greenery.js').Plant[]>} */
@@ -199,5 +199,5 @@ export function buildGreenery(plants) {
     chunks.push({ mesh, x, z, far: small ? SMALL_DRAW + SMALL_CHUNK * 0.7 : undefined });
   }
   freeze(group);
-  return { group, chunks };
+  return { group, chunks, stand };
 }

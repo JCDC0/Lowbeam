@@ -15,18 +15,21 @@ export const LEVELS = { clear: 0, drizzle: 0.35, rain: 0.7, storm: 1 };
 /** Rain streaks drawn at a level of 1. */
 export const STREAKS = 3200;
 
-/** The dry fog and the fog of a storm: distances in meters. */
+/** How far drivers and the police make things out, dry and in a storm, in meters. The picture's haze lies farther off (`AIR_DRY`). */
 export const FOG_DRY = { near: 30, far: 420 };
 export const FOG_STORM = { near: 14, far: 230 };
+/** The haze that is drawn, dry and in a storm: from where it starts to where nothing is left to see, meters. */
+export const AIR_DRY = { near: 60, far: 1500 };
+export const AIR_STORM = { near: 14, far: 460 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
 
 /**
  * What a level of rain looks like.
  * @param {number} level 0 to 1
- * @returns {{ wet: number, fogNear: number, fogFar: number, streaks: number, fall: number, wind: number, alpha: number, cloud: number }}
+ * @returns {{ wet: number, fogNear: number, fogFar: number, airNear: number, airFar: number, streaks: number, fall: number, wind: number, alpha: number, cloud: number }}
  *   `wet` how soaked the roads are (they soak before the rain is heavy and stay so), the fog's
- *   distances, how many streaks are drawn, the fall speed (m/s), the sideways wind (m/s), the
+ *   distances (`fog` for eyes, `air` for the picture), how many streaks are drawn, the fall speed (m/s), the sideways wind (m/s), the
  *   streaks' brightness and the cloud cover (a few wisps when clear, a solid sky in a storm)
  */
 export function weatherLook(level) {
@@ -35,6 +38,8 @@ export function weatherLook(level) {
     wet: Math.min(1, t * 1.6),
     fogNear: lerp(FOG_DRY.near, FOG_STORM.near, t),
     fogFar: lerp(FOG_DRY.far, FOG_STORM.far, t),
+    airNear: lerp(AIR_DRY.near, AIR_STORM.near, Math.sqrt(t)),
+    airFar: lerp(AIR_DRY.far, AIR_STORM.far, Math.sqrt(t)),
     streaks: Math.round(STREAKS * t),
     fall: lerp(11, 17, t),
     wind: lerp(0.5, 4, t),

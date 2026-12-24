@@ -78,6 +78,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, bareColor * 0.84, max(0.85 * smoothstep
       const ni = Math.min(CHUNK, cells - ci) + 1;
       const nj = Math.min(CHUNK, cells - cj) + 1;
       const count = ni * nj;
+      // The sea lies over its bed like a lid.
+      let top = -Infinity;
+      for (let j = 0; j < nj; j++) for (let i = 0; i < ni; i++) top = Math.max(top, H(ci + i, cj + j));
+      if (top < WATER_LEVEL - 4) continue;
       const pos = new Float32Array(count * 3);
       const nrm = new Float32Array(count * 3);
       const clr = new Float32Array(count * 3);

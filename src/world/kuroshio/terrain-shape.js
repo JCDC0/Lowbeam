@@ -8,6 +8,7 @@ import { lerp, smoothstep } from '../../core/mathx.js';
 import { fbm, valueNoise } from '../../core/rng.js';
 import { inland } from '../island.js';
 import { Path } from '../spline.js';
+import { madeLand } from './coast.js';
 import { DROPS, EXPRESSWAY, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
 
 const BENCH_CELL = 50;
@@ -176,7 +177,7 @@ function alp(s, x, z, h, seed) {
 export function landAt(x, z) {
   let h = TERRAIN.base;
   const shore = inland(x, z);
-  if (shore > 0) {
+  if (shore > 0 && !madeLand(x, z)) {
     const shapes = TERRAIN.shapes;
     for (let i = 0; i < shapes.length; i++) {
       const s = shapes[i];

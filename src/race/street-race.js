@@ -432,7 +432,7 @@ export class StreetRaces {
       me.left = on.left;
       me.off = 0;
     } else me.off += dt;
-    if (on && on.left <= 0) {
+    if (on && on.left < 0.05) {
       const place = race.finishOrder.length + 1;
       const prize = Math.round(((JOIN.prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
       this.news.push({ type: 'finish', place, total: race.count + 1, prize });

@@ -1,5 +1,5 @@
 /**
- * Builds the single-draw-call ocean mesh and distant coast outline strips from `ocean.js`,
+ * Builds the single-draw-call ocean mesh from `ocean.js`,
  * sharing the sky dome's horizon rule (`sky.js`) and the shared PSX uniforms (`psx.js`).
  */
 
@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 import { psxUniforms } from '../render/psx.js';
 import { SKY_HORIZON_GLSL } from '../render/sky.js';
-import { COAST, ISLANDS, inland } from './island.js';
+import { inland } from './island.js';
 import { WATER_LEVEL, WORLD_HALF, ZONES } from './layout.js';
 import {
   BAND_COLORS,
@@ -36,13 +36,6 @@ import {
   GLINT_MIN,
   LAKE_INLAND,
   OCEAN_GRID,
-  OUTLINE_FADE_IN_END,
-  OUTLINE_FADE_IN_START,
-  OUTLINE_GONE,
-  OUTLINE_HALF_MIX,
-  OUTLINE_INLAND,
-  OUTLINE_MIN_HEIGHT,
-  OUTLINE_STEP,
   RAIN_BAND_DIM,
   RAIN_RIPPLE_CELL,
   RAIN_RIPPLE_HZ,
@@ -68,7 +61,6 @@ const SMEAR_REACH = 20;
 const SMEAR_SLOTS = 8;
 const SMEAR_ROW = 512;
 const BRIDGE_SAMPLE_STEP = 20;
-const OUTLINE_MIX_START = 2 * OUTLINE_HALF_MIX - OUTLINE_GONE;
 
 /** @param {number} hex */
 function srgbColor(hex) {
@@ -309,47 +301,6 @@ void main() {
 }
 `;
 
-const OUTLINE_VERT = /* glsl */ `
-varying vec3 vWorldPos;
-void main() {
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vWorldPos = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
-}
-`;
-
-const OUTLINE_FRAG = /* glsl */ `
-uniform vec3 uLandFog;
-uniform vec3 uHorizon;
-uniform vec3 uHorizonC;
-uniform vec3 uGlow;
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform float uSunGlow;
-uniform float uCity;
-uniform float uFogNear;
-uniform float uFogFar;
-varying vec3 vWorldPos;
-
-${SKY_HORIZON_GLSL}
-
-void main() {
-  vec3 toFrag = vWorldPos - cameraPosition;
-  float dist = length(toFrag);
-  if (dist < ${OUTLINE_FADE_IN_START.toFixed(1)} || dist > ${OUTLINE_GONE.toFixed(1)}) discard;
-  float fadeIn = smoothstep(${OUTLINE_FADE_IN_START.toFixed(1)}, ${OUTLINE_FADE_IN_END.toFixed(1)}, dist);
-  float baseMix = clamp((dist - ${OUTLINE_MIX_START.toFixed(1)}) / ${(OUTLINE_GONE - OUTLINE_MIX_START).toFixed(1)}, 0.0, 1.0);
-  float seaMix = clamp((dist - uFogNear) / max(uFogFar - uFogNear, 1.0), 0.0, 1.0);
-  float fogT = max(baseMix, seaMix);
-  float fadeOut = 1.0 - clamp((dist - (uFogFar - 180.0)) / 180.0, 0.0, 1.0);
-  float alpha = fadeIn * fadeOut;
-  if (alpha <= 0.005) discard;
-  vec3 viewDir = toFrag / max(dist, 0.001);
-  vec3 col = mix(uLandFog, skyHorizon(viewDir), fogT);
-  gl_FragColor = vec4(col, alpha);
-}
-`;
-
 /** @param {import('./ground.js').Ground} ground */
 function buildDepthTexture(ground) {
   const S = DEPTH_TEX_SIZE;
@@ -562,73 +513,12 @@ function buildSmearTextures(scatter, half) {
 }
 
 /**
- * Resamples a closed coast polygon every `OUTLINE_STEP` meters into a vertical silhouette strip.
- * @param {number[][]} poly
- * @param {import('./ground.js').Ground} ground
- */
-function outlineGeometry(poly, ground) {
-  /** @type {{ ax: number, az: number, bx: number, bz: number, len: number, sum: number }[]} */
-  const segs = [];
-  let total = 0;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i];
-    const b = poly[(i + 1) % poly.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 1e-4) continue;
-    segs.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], len, sum: total });
-    total += len;
-  }
-  const count = Math.max(3, Math.ceil(total / OUTLINE_STEP));
-  const pos = new Float32Array((count + 1) * 2 * 3);
-  const idx = new Uint16Array(count * 6);
-  let segIdx = 0;
-  for (let k = 0; k <= count; k++) {
-    const s = k === count ? 0 : (k * total) / count;
-    while (segIdx + 1 < segs.length && s > segs[segIdx].sum + segs[segIdx].len) segIdx++;
-    if (k === count) segIdx = 0;
-    const seg = segs[segIdx];
-    const t = Math.max(0, Math.min(1, (s - seg.sum) / seg.len));
-    const px = seg.ax + (seg.bx - seg.ax) * t;
-    const pz = seg.az + (seg.bz - seg.az) * t;
-    const tx = (seg.bx - seg.ax) / seg.len;
-    const tz = (seg.bz - seg.az) / seg.len;
-    let nx = tz;
-    let nz = -tx;
-    if (inland(px - nx * 6, pz - nz * 6) > inland(px + nx * 6, pz + nz * 6)) {
-      nx = -nx;
-      nz = -nz;
-    }
-    const top = Math.max(OUTLINE_MIN_HEIGHT, ground.hf.at(px + nx * OUTLINE_INLAND, pz + nz * OUTLINE_INLAND));
-    const o = k * 6;
-    pos[o] = px;
-    pos[o + 1] = WATER_LEVEL - 1;
-    pos[o + 2] = pz;
-    pos[o + 3] = px;
-    pos[o + 4] = top;
-    pos[o + 5] = pz;
-  }
-  for (let k = 0; k < count; k++) {
-    const b0 = k * 2;
-    const t0 = b0 + 1;
-    const b1 = b0 + 2;
-    const t1 = b0 + 3;
-    idx.set([b0, b1, t1, b0, t1, t0], k * 6);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setIndex(new THREE.BufferAttribute(idx, 1));
-  geo.computeBoundingSphere();
-  return geo;
-}
-
-/**
- * Builds the ocean sheet and distant coast outline strips.
+ * Builds the ocean sheet.
  * @param {import('./ground.js').Ground} ground
  * @param {ReturnType<typeof import('./scatter.js').scatterWorld>} scatter
  * @param {import('../render/sky.js').SkyView} skyView
- * @param {THREE.Fog} landFog
  */
-export function buildOcean(ground, scatter, skyView, landFog) {
+export function buildOcean(ground, scatter, skyView) {
   const depthTex = buildDepthTexture(ground);
   const foamNoise = buildFoamNoise();
   const half = ground.hf.half || WORLD_HALF;
@@ -694,42 +584,9 @@ export function buildOcean(ground, scatter, skyView, landFog) {
   mesh.renderOrder = 1;
   mesh.frustumCulled = false;
 
-  const outlineMat = new THREE.ShaderMaterial({
-    uniforms: {
-      uLandFog: { value: landFog.color },
-      uHorizon: skyU.uHorizon,
-      uHorizonC: skyU.uHorizonC,
-      uGlow: skyU.uGlow,
-      uSunDir: skyU.uSunDir,
-      uSunCol: skyU.uSunCol,
-      uSunGlow: skyU.uSunGlow,
-      uCity: skyU.uCity,
-      uFogNear: uniforms.uFogNear,
-      uFogFar: uniforms.uFogFar,
-    },
-    vertexShader: OUTLINE_VERT,
-    fragmentShader: OUTLINE_FRAG,
-    fog: false,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.DoubleSide,
-  });
-
   const group = new THREE.Group();
   group.name = 'ocean';
   group.add(mesh);
-
-  /** @type {THREE.Mesh[]} */
-  const outlines = [];
-  for (const poly of [COAST, ...ISLANDS]) {
-    if (!poly || poly.length < 3) continue;
-    const strip = new THREE.Mesh(outlineGeometry(poly, ground), outlineMat);
-    strip.renderOrder = 2;
-    strip.matrixAutoUpdate = false;
-    group.add(strip);
-    outlines.push(strip);
-  }
 
   const glintSun = srgbColor(GLINT_COLOR.sun);
   const glintMoon = srgbColor(GLINT_COLOR.moon);
@@ -771,5 +628,5 @@ export function buildOcean(ground, scatter, skyView, landFog) {
     setLook(look, weather);
   }
 
-  return { group, mesh, outlines, uniforms, setLook, step, update };
+  return { group, mesh, uniforms, setLook, step, update };
 }

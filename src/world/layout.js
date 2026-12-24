@@ -32,7 +32,7 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  * @typedef {{
  *   id: string, name: string, surface: string, hw: number, closed?: boolean,
  *   priority: number, smooth: number, lamps?: LampRun[],
- *   lines?: 'center' | 'lanes' | 'none', bumps?: Bump[], lifts?: Lift[], maxGrade?: number, points: number[][],
+ *   lines?: 'center' | 'lanes' | 'none', bumps?: Bump[], lifts?: Lift[], deck?: number[][], maxGrade?: number, points: number[][],
  *   cls?: 'expressway' | 'arterial' | 'street' | 'ramp' | 'mountain' | 'forest', lanes?: number, limit?: number,
  *   oneway?: boolean, median?: number, twin?: string,
  *   link?: { from: { id: string, s: number }, to: { id: string, s: number } },

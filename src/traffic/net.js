@@ -34,6 +34,8 @@ const LANE_WIDTH = 3.5;
 const JOIN = 12;
 /** Meters before its landing on an exit ramp that a car leaves the carriageway, so the move is a lane change, not a jog. */
 const EXIT_LEAD = 30;
+/** A ramp this near the dead end of the road it leaves is the only way on, meters. */
+const LAST_RAMP = 90;
 /** Seconds of green, of yellow, and of red for both sides while the last cars clear the crossing. */
 const CYCLE = { green: 12, yellow: 2.2, clear: 2.4 };
 
@@ -437,7 +439,11 @@ export class TrafficNet {
         const al = this.lane(from.id, dir, 0);
         if (!al) continue;
         const at = this.laneS(al, link.from.s) - 6;
-        al.mids.push({ lane: rl, ...this.turnEnds(al, at, rl, 0, Math.max(0, at - TURN_EARLY)), kind: 'turn', weight: 0.2 });
+        // The last ramp before a road stops on an island in the sea: everybody takes it, from either lane.
+        const last = al.length - at < LAST_RAMP && !al.ends.length;
+        for (const l of last ? this.byRoad.get(from.id).filter((o) => o.dir === dir) : [al]) {
+          l.mids.push({ lane: rl, ...this.turnEnds(l, at, rl, 0, Math.max(0, at - TURN_EARLY)), kind: 'turn', weight: last ? 1 : 0.2 });
+        }
       }
     }
     if (to.def.cls === 'expressway') {

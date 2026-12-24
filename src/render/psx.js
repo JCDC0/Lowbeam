@@ -51,13 +51,14 @@ float beamShadow() {
 }
 #endif
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
+uniform vec4 uWideMap;
 float sunShadow() {
   vec3 a = vDirectionalShadowCoord[0].xyz;
   vec3 b = vDirectionalShadowCoord[1].xyz;
   float out0 = smoothstep(0.84, 0.97, 2.0 * max(abs(a.x - 0.5), abs(a.y - 0.5)));
   float out1 = smoothstep(0.8, 0.98, 2.0 * max(abs(b.x - 0.5), abs(b.y - 0.5)));
   float s0 = out0 < 1.0 ? cleanShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowBias, a) : 1.0;
-  float s1 = out0 > 0.0 && out1 < 1.0 ? mix(cleanShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize, directionalLightShadows[1].shadowBias, b), 1.0, out1) : 1.0;
+  float s1 = out0 > 0.0 && out1 < 1.0 ? mix(cleanShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize, directionalLightShadows[1].shadowBias, vec3(uWideMap.xy + b.xy * uWideMap.z, b.z)), 1.0, max(out1, 1.0 - uWideMap.w)) : 1.0;
   return mix(s0, s1, out0);
 }
 #endif`;
@@ -67,6 +68,16 @@ export const psxUniforms = {
   uLines: { value: 720 },
   /** 1 while textures show square texels (the pixel picture). */
   uBlocky: { value: 0 },
+  /** Where the square the wide shadow map shows lies in its ring of tiles: its corner, its side, and how dark its shadows are (`shadows.js`). */
+  uWideMap: { value: new THREE.Vector4(0, 0, 1, 1) },
+  /** The sky at the horizon, all the way round (`sky.js` sets them). */
+  uHorizon: { value: new THREE.Color() },
+  uHorizonC: { value: new THREE.Color() },
+  uGlow: { value: new THREE.Color() },
+  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+  uSunCol: { value: new THREE.Color() },
+  uSunGlow: { value: 0 },
+  uCity: { value: 1 },
   /** Baked light around the player, linear rgb. */
   uLocalColor: { value: new THREE.Color(0, 0, 0) },
   /** Direction toward that light in view space. */
@@ -260,6 +271,29 @@ const GLOSS_FRAGMENT = /* glsl */ `
 }
 `;
 
+/** The sky's color at the horizon in a direction, by the uniforms below. */
+export const SKY_HORIZON_GLSL = /* glsl */ `
+vec3 skyHorizon(vec3 d) {
+  float dLen = length(d.xz);
+  vec2 toward = dLen > 1.0e-4 ? d.xz / dLen : vec2(0.0, 1.0);
+  float sLen = length(uSunDir.xz);
+  vec2 sunward = sLen > 1.0e-4 ? uSunDir.xz / sLen : vec2(0.0, 1.0);
+  float side = pow(max(clamp(0.5 + 0.5 * dot(toward, sunward), 0.0, 1.0), 1.0e-5), 1.6);
+  vec3 c = mix(uHorizonC, uHorizon, side);
+  vec3 flatDir = vec3(toward.x, 0.0, toward.y);
+  float south = max(0.0, flatDir.z);
+  c = mix(c, uGlow, south * 0.45 * max(0.0, 1.0 - abs(flatDir.x) * 0.6) * uCity);
+  float sd = max(dot(flatDir, uSunDir), 0.0);
+  c += uSunCol * (pow(max(sd, 1.0e-5), 6.0) * 0.22 + pow(max(sd, 1.0e-5), 48.0) * 0.55) * uSunGlow;
+  return c;
+}
+`;
+
+const HORIZON = ['uHorizon', 'uHorizonC', 'uGlow', 'uSunDir', 'uSunCol', 'uSunGlow', 'uCity'];
+const HORIZON_PARS = `uniform vec3 uHorizon;\nuniform vec3 uHorizonC;\nuniform vec3 uGlow;\nuniform vec3 uSunDir;\nuniform vec3 uSunCol;\nuniform float uSunGlow;\nuniform float uCity;\n${SKY_HORIZON_GLSL}`;
+/** From the first to the second, as parts of the distance where the haze is thick, it goes from its own color to that of the sky behind it: ridge behind ridge, each paler, and nothing ends in a line. */
+const HAZE = [0.2, 0.8];
+
 /** The line that thins the fog by height, for a material that has to know a truer place than its vertex. */
 export const HIGH_FOG = `vHigh = smoothstep(uHigh.x, uHigh.y, (modelMatrix * highP).y);
 vFogDepth *= 1.0 - uHigh.z * vHigh;`;
@@ -267,13 +301,18 @@ const HIGH_FOG_VERTEX = /* glsl */ `
 #include <fog_vertex>
 #ifdef USE_FOG
 vec4 highP = vec4(transformed, 1.0);
+#ifdef USE_BATCHING
+highP = batchingMatrix * highP;
+#endif
 #ifdef USE_INSTANCING
 highP = instanceMatrix * highP;
 #endif
 ${HIGH_FOG}
+vAir = (modelMatrix * highP).xyz - cameraPosition;
 #endif
 `;
-const HIGH_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', 'fogFactor = min(fogFactor, 1.0 - uHigh.w * vHigh);\n\tgl_FragColor.rgb = mix(');
+const HIGH_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', `fogFactor = min(fogFactor, 1.0 - uHigh.w * vHigh);\n\tgl_FragColor.rgb = mix(`)
+  .replace('fogColor, fogFactor )', `mix(fogColor, skyHorizon(normalize(vAir)), smoothstep(fogFar * ${HAZE[0].toFixed(1)}, fogFar * ${HAZE[1].toFixed(1)}, vFogDepth)), fogFactor )`);
 
 /**
  * A crushed body: `p` in the car's frame (its left +x, up +y, front +z), `h` its half width, height and half length, `d` how far the
@@ -351,8 +390,10 @@ function texelBlock(mat) {
 export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null } = {}) {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uHigh = psxUniforms.uHigh;
-    let vs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
-    let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT).replace('#include <shadowmap_pars_fragment>', SUN_SHADOW).replace('#include <lights_fragment_begin>', SUN_LIGHTS);
+    shader.uniforms.uWideMap = psxUniforms.uWideMap;
+    for (const k of HORIZON) shader.uniforms[k] = /** @type {any} */ (psxUniforms)[k];
+    let vs = 'uniform vec4 uHigh;\nvarying float vHigh;\nvarying vec3 vAir;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
+    let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\nvarying vec3 vAir;\n' + HORIZON_PARS + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT).replace('#include <shadowmap_pars_fragment>', SUN_SHADOW).replace('#include <lights_fragment_begin>', SUN_LIGHTS);
     const block = texelBlock(mat);
     if (block) {
       shader.uniforms.uBlocky = psxUniforms.uBlocky;
@@ -366,6 +407,10 @@ export function patchPsx(mat, { baked = false, local = false, lamp = false, pain
 vBake = bake;
 vec4 poolW = vec4(transformed, 1.0);
 vec3 poolN = objectNormal;
+#ifdef USE_BATCHING
+poolW = batchingMatrix * poolW;
+poolN = mat3(batchingMatrix) * poolN;
+#endif
 #ifdef USE_INSTANCING
 poolW = instanceMatrix * poolW;
 poolN = mat3(instanceMatrix) * poolN;

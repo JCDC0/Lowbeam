@@ -8,7 +8,7 @@
  * their `bumps`. Every road end lies on the centre line of the road it meets.
  */
 
-export const MAP = { id: 'kuroshio', name: 'KUROSHIO COAST', jp: '黒潮海岸', seed: 0x51a7c0, half: 4000, waterLevel: 0 };
+export const MAP = { id: 'kuroshio', name: 'KUROSHIO COAST', jp: '黒潮海岸', seed: 0x51a7c0, half: 4608, waterLevel: 0 };
 
 /** The mainland, clockwise from the north-west corner. Headlands at the interchanges, coves between. */
 export const COAST = [
@@ -92,8 +92,63 @@ export const INTERCHANGES = [
   { id: 'ic-kaze', road: 'kaze', name: 'KAZAMI', jp: '風見', kind: 'diamond', s: 8000, at: [2564.2, -2003.9], reach: 205, before: 270 },
 ];
 
+/**
+ * The ocean loop: one closed ring of two carriageways round the whole coast, nearly all of it over the sea. The deck runs `sea` meters up;
+ * it touches the land only on islands made for it (`coast.js` draws them along the line): on those with an interchange (`ics`, all of the
+ * 'drop' kind) it passes `over` above the link road, on the others (`rests`, a roadside pit for each way) it comes down to the ground, `rest` meters up.
+ * `crests` are the high bridges, [x, z, height]. All of them are given by a point near the line. With a deck the grade limit
+ * is that of the ground under it, which the road follows only on the islands.
+ */
+export const LOOP = {
+  id: 'c2', name: 'KUROSHIO OCEAN LOOP', jp: '黒潮環状線', cls: 'expressway', surface: 'asphalt',
+  hw: 5.6, median: 3.2, lanes: 3, limit: 120, priority: 3.15, smooth: 30, maxGrade: 0.3, lines: 'lanes',
+  points: [
+    [-4110, 2747], [-4110, 2200], [-4100, 1200], [-4115, 0], [-4110, -1200], [-4090, -2400], [-4000, -3250], [-3600, -3850],
+    [-2950, -4060], [-2000, -4090], [-600, -4080], [800, -4070], [2000, -4085], [2700, -4080], [3150, -4080], [3600, -4065],
+    [4030, -3780], [4120, -3200], [3950, -2400], [3600, -1500], [3250, -600], [2840, 250], [2580, 780], [2560, 1050], [2560, 1320],
+    [2560, 1600], [2540, 1880], [2370, 2320], [1950, 2700], [1300, 2910], [400, 2990], [-500, 3000], [-800, 3000], [-1080, 3000], [-1360, 3000], [-1660, 3050],
+    [-2300, 3420], [-2950, 3830], [-3550, 3890], [-3980, 3600], [-4110, 3180],
+  ],
+  sea: 16, over: 20, rest: 8.8,
+  ics: [
+    { id: 'ic-okinohama', road: 'minato-oki', name: 'MINATO OFFSHORE', jp: '湊沖', kind: 'drop', at: [-4110, 2747.4], reach: 205, before: 270 },
+    { id: 'ic-misaki', road: 'misaki-oki', name: 'CAPE OFFSHORE', jp: '岬沖', kind: 'drop', at: [3150, -4080], reach: 205, before: 270 },
+    { id: 'ic-hoshi', road: 'hoshi-oki', name: 'HOSHI EAST', jp: '星島東', kind: 'drop', at: [2560, 1320], reach: 205, before: 270 },
+    { id: 'ic-shirahama', road: 'shirahama-oki', name: 'SHIRAHAMA OFFSHORE', jp: '白浜沖', kind: 'drop', at: [-1080, 3000], reach: 205, before: 270 },
+  ],
+  rests: [[4094, -3621], [3659, -1647], [2847, 235], [2300, 2410], [1255, 2919], [70, 2999], [-2151, 3327], [-3781, 3784], [-4103, 1597], [-4115, -6], [-4108, -1610], [-4014, -3208], [-2811, -4078], [-1208, -4087], [396, -4071], [2000, -4085]],
+  crests: [[4011, -2609, 30], [3289, -691, 30], [-2912, 3816, 30], [-4104, 795, 30], [-4089, -2412, 30], [-2010, -4090, 30], [1198, -4074, 30]],
+};
+
 /** Every main road except the expressway, in build order (highest priority wins at a crossing). */
 export const ROADS = [
+  {
+    id: 'minato-oki', name: 'MINATO OFFSHORE BRIDGE', jp: '湊沖大橋', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 80, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
+    points: [[-3329.7, 2747.4], [-3500, 2747.4], [-3700, 2747.4], [-3900, 2747.4], [-4110, 2747.4], [-4375, 2747.4]],
+    elev: [[0, 6], [250, 9], [318, 7], [345, -6], [415, -6], [442, 7], [520, 9], [985, 9]],
+    deck: [[200, 7.5], [330, 11], [430, 11], [535, 8.8]],
+  },
+  {
+    id: 'misaki-oki', name: 'CAPE OFFSHORE BRIDGE', jp: '岬沖大橋', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 80, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
+    points: [[3233.1, -3042.5], [3261.8, -3117.2], [3300, -3230], [3290, -3340], [3215, -3480], [3160, -3640], [3150, -3800], [3150, -4080], [3150, -4345]],
+    elev: [[0, 18], [200, 21], [330, 24.6], [440, 24.6], [490, 14], [530, -10], [600, -14], [680, -10], [735, 2], [800, 9], [1300, 9]],
+    deck: [[425, 24], [500, 22], [720, 12], [890, 8.8]],
+  },
+  {
+    id: 'hoshi-oki', name: 'HOSHI EAST BRIDGE', jp: '星島東橋', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
+    points: [[2102, 1380], [2204.6, 1346.3], [2330, 1322], [2450, 1320], [2560, 1320], [2825, 1320]],
+    elev: [[0, 9], [664, 9]],
+  },
+  {
+    id: 'shirahama-oki', name: 'SHIRAHAMA SEA BRIDGE', jp: '白浜海上橋', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 90, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
+    points: [[-1160, 2199], [-1111, 2286], [-1084, 2400], [-1080, 2600], [-1080, 2800], [-1080, 3000], [-1080, 3265]],
+    elev: [[0, 6.2], [20, 5], [60, -5], [150, -14], [380, -14], [450, -5], [485, 3], [540, 9], [1020, 9]],
+    deck: [[-1, 5.5], [330, 18], [585, 7.6]],
+  },
   {
     id: 'minato', name: 'MINATO-DORI', jp: '港通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     hw: 6.4, lanes: 4, limit: 60, priority: 2.83, smooth: 50, maxGrade: 0.08, lines: 'lanes',

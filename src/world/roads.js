@@ -134,6 +134,22 @@ export function pastEnd(r, s, x, z) {
   return ((x - q.x) * q.tx + (z - q.z) * q.tz) * (s > 0.01 ? 1 : -1) > 3;
 }
 
+/**
+ * The height of a deck that is given outright (`RoadDef.deck`: [arc length, height] knots) and not as a lift over the land: eased from
+ * knot to knot, and beyond the first and the last none. The land and the seabed may do under it what they like.
+ * @param {number[][]} knots by arc length @param {number} loop the length of a closed road, 0 for an open one
+ * @returns {(s: number) => number}
+ */
+export function deckProfile(knots, loop) {
+  const list = loop ? [...knots.slice(-1).map(([s, h]) => [s - loop, h]), ...knots, ...knots.slice(0, 1).map(([s, h]) => [s + loop, h])] : knots;
+  return (s) => {
+    const k = list.findIndex(([at]) => at > s);
+    if (k <= 0) return -Infinity;
+    const [[s0, h0], [s1, h1]] = [list[k - 1], list[k]];
+    return h0 + (h1 - h0) * smoothstep(0, 1, (s - s0) / Math.max(1e-6, s1 - s0));
+  };
+}
+
 export class RoadNetwork {
   /** @param {RoadDef[]} defs */
   constructor(defs) {
@@ -172,6 +188,15 @@ export class RoadNetwork {
    * @param {Road} r
    */
   applyLifts(r) {
+    if (r.def.deck) {
+      const at = deckProfile(r.def.deck, r.path.closed ? r.path.length : 0);
+      for (let i = 0; i < r.path.n; i++) {
+        r.lift[i] = Math.max(0, at(i * r.path.step) - r.h[i]);
+        r.h[i] += r.lift[i];
+      }
+      r.lifted = true;
+      return;
+    }
     const lifts = r.def.lifts;
     if (!lifts || !lifts.length) return;
     const p = r.path;

@@ -1198,10 +1198,14 @@ export class MapScreen {
     } else if (this.groundCanvas) {
       g.globalAlpha = alpha * photo;
       g.fillStyle = '#07101c';
-      g.fillRect(0, 0, w, h);
-      const halfImg = GROUND_IMAGE_SIZE * 0.5;
-      const [left, top] = [cx + (-halfImg - this.camX) * z, cy + (-halfImg - this.camZ) * z];
-      g.drawImage(this.groundCanvas, left, top, GROUND_IMAGE_SIZE * z, GROUND_IMAGE_SIZE * z);
+      const size = GROUND_IMAGE_SIZE * z;
+      const [left, top] = [cx - size / 2 - this.camX * z, cy - size / 2 - this.camZ * z];
+      // The sea beyond the photo, not under it: both let the same share of the live world through while they fade in.
+      g.beginPath();
+      g.rect(0, 0, w, h);
+      g.rect(left, top, size, size);
+      g.fill('evenodd');
+      g.drawImage(this.groundCanvas, left, top, size, size);
     } else {
       g.fillStyle = MAP_BG;
       g.fillRect(0, 0, w, h);

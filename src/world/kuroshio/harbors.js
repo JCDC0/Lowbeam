@@ -4,7 +4,7 @@
  * breakwater. Pure lists, with their colliders and lights; `src/world/build-harbors.js` draws them.
  */
 
-import { LANDMARKS } from './design.mjs';
+import { LANDMARKS, LOOP } from './design.mjs';
 
 const landmark = (/** @type {string} */ id) => /** @type {any} */ (LANDMARKS.find((l) => l.id === id));
 
@@ -14,13 +14,19 @@ const TOWER = { top: 57.2, leg: 11.3 };
 const CABLE = { every: 12, foot: 1.3, edge: 0.4, sag: 8, pair: 0.35 };
 const MASTS = [-3045, -2972, -2900, -2830].map((x) => ({ x, z: 3345 }));
 const MAST = { h: 18, r: 0.3 };
+/**
+ * The high bridges of the ocean loop (`LOOP.crests`): two gates each, this far from the middle, their legs outside the deck, their tops over the
+ * water; from the head of each leg stays run down to the deck's edge, so many each way, so many meters apart.
+ */
+const GATE = { apart: 130, leg: 16.6, foot: -15, top: 74, stays: 9, step: 13, head: 1.6 };
 /** GYOKO's quay: its face stands just off the moored boats. */
 const QUAY = { x0: 2450, x1: 2485, z0: -1178, z1: -1044, top: 1.8, bollard: 11, segment: 6 };
 const BREAKWATER = [[2466, -1202], [2510, -1206], [2552, -1192], [2580, -1162]];
 
 /**
  * @typedef {{ x0: number, x1: number, z0: number, z1: number, top: number }} Slab
- * @typedef {{ cables: number[], apron: Slab, curb: import('../scatter.js').Box[], bays: Slab[], rails: Slab[], masts: { x: number, y: number, z: number, h: number }[],
+ * @typedef {{ x: number, z: number, yaw: number, deck: number, foot: number, top: number, leg: number }} Gate
+ * @typedef {{ cables: number[], gates: Gate[], apron: Slab, curb: import('../scatter.js').Box[], bays: Slab[], rails: Slab[], masts: { x: number, y: number, z: number, h: number }[],
  *   quay: Slab, wall: import('../scatter.js').Box[], bollards: number[][], breakwater: number[][],
  *   covers: (x: number, z: number) => boolean, floorAt: (x: number, z: number) => number | null }} Harbors
  *   `curb` is the low wall round the pier, `cables` are line segments, six numbers each; `floorAt` the apron's top where a landmark stands on it
@@ -75,6 +81,40 @@ function bridgeCables(road, towers) {
 }
 
 /**
+ * The gates of the loop's high bridges, and their stays added to `cables`.
+ * @param {import('../ground.js').Ground} ground @param {import('../scatter.js').Box[]} boxes @param {number[]} cables
+ * @returns {Gate[]}
+ */
+function placeGates(ground, boxes, cables) {
+  const road = ground.roads.byId.get(`${LOOP.id}-f`);
+  const p = road.path;
+  const q = { x: 0, z: 0, tx: 0, tz: 1 };
+  // The forward carriageway's own middle lies this far left of the bridge's.
+  const aside = LOOP.hw + LOOP.median / 2;
+  const edge = aside + LOOP.hw + 0.4;
+  const point = (/** @type {number} */ s, /** @type {number} */ d, /** @type {number} */ y) => {
+    p.sample(p.wrapS(s), q);
+    return [q.x + q.tz * (d - aside), y, q.z - q.tx * (d - aside)];
+  };
+  return LOOP.crests.flatMap(([cx, cz]) => [-1, 1].map((way) => {
+    const s = p.nearest(cx, cz).s + way * GATE.apart;
+    const [x, , z] = point(s, 0, 0);
+    const yaw = Math.atan2(q.tx, q.tz);
+    for (const side of [1, -1]) {
+      const [lx, , lz] = point(s, side * GATE.leg, 0);
+      boxes.push({ x: lx, z: lz, hx: 1.3, hz: 2, yaw, y0: GATE.foot, y1: GATE.top });
+      for (const to of [-1, 1]) {
+        for (let k = 1; k <= GATE.stays; k++) {
+          const at = s + to * (8 + k * GATE.step);
+          cables.push(...point(s, side * GATE.leg, GATE.top - 2 - (GATE.stays - k) * GATE.head), ...point(at, side * edge, road.heightAt(at) + 0.9));
+        }
+      }
+    }
+    return { x, z, yaw, deck: road.heightAt(s), foot: GATE.foot, top: GATE.top, leg: GATE.leg };
+  }));
+}
+
+/**
  * @param {import('../ground.js').Ground} ground
  * @param {import('../scatter.js').Circle[]} circles @param {import('../scatter.js').Box[]} boxes
  * @param {import('../scatter.js').BakeLight[]} lights
@@ -119,8 +159,9 @@ export function placeHarbors(ground, circles, boxes, lights) {
   lights.push({ x: tipX, y: 4, z: tipZ, c: [1.6, 0.15, 0.1], range: 13, spot: 0 });
   lights.push({ x: QUAY.x1 - 14, y: 7, z: -1130, c: [1.3, 1.35, 1.3], range: 22, spot: 0 });
 
+  const cables = bridgeCables(ground.roads.byId.get('ohashi'), [landmark('bridge-tower-w').at, landmark('bridge-tower-e').at]);
   return {
-    cables: bridgeCables(ground.roads.byId.get('ohashi'), [landmark('bridge-tower-w').at, landmark('bridge-tower-e').at]),
+    gates: placeGates(ground, boxes, cables), cables,
     apron, curb, bays, rails, masts, quay, wall: seawall, bollards, breakwater: BREAKWATER,
     covers: (x, z) => within(apron, x, z, 4) || within(quay, x, z, 1),
     floorAt: (x, z) => (within(apron, x, z, 0) ? top : null),

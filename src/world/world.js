@@ -27,8 +27,10 @@ import { buildVending } from './build-vending.js';
 import { buildPoles } from './build-poles.js';
 import { buildGuideSigns } from './build-guide-signs.js';
 import { buildLamps, buildTown } from './props.js';
+import { cutMesh, mainGroups } from './chunks.js';
+import { Horizon } from './horizon.js';
 import { LampGlow } from './build-lamp-glow.js';
-import { buildTrees, mapReach } from './build-trees.js';
+import { buildTrees, freeze, mapReach } from './build-trees.js';
 import { buildGreenery } from './build-greenery.js';
 import { buildFields } from './build-fields.js';
 import { buildLots, loadModels } from './build-lots.js';
@@ -48,18 +50,24 @@ import { SkyView, setSrgb } from '../render/sky.js';
 import { CYCLE_START, HOURS, advanceClock, skyLook } from '../render/daylight.js';
 import { RainView } from '../render/rain.js';
 import { CoverGrid, coverAt, placeRoofs } from './rain-cover.js';
-import { WeatherFront, weatherLook } from '../render/weather.js';
+import { AIR_DRY, WeatherFront, weatherLook } from '../render/weather.js';
 
 const _dir = new THREE.Vector3();
 
-export const FOG = { color: 0x070a14, near: 30, far: 420 };
+export const FOG = { color: 0x070a14, ...AIR_DRY };
 /** Over the mountains the air is thin (`uHigh` in psx.js): from the first height to the second, how much thinner the fog, and how much of a far peak it leaves to see on a dry day. */
 const HIGH_AIR = [170, 330, 0.5, 0.5];
 /** Models that stand along a rope and are placed there, not in the list of landmarks. */
 const OKUYAMA_MODELS = ['oku_cabin', 'oku_pylon', 'oku_liftpole'];
-/** Chunks whose center is farther than this from the camera are hidden: they are lost in the fog. */
-const TREE_DRAW = FOG.far + 180;
-const GROUND_DRAW = FOG.far + 200;
+/**
+ * A chunk is hidden once it is lost in the haze, or sooner where it holds only small things: at the distance given here they are a pixel or
+ * two high.
+ */
+const SMALL = { fences: 620, highway: 900, poles: 760, signs: 900, vending: 420, lamps: 1100, laybys: 700 };
+/** From here on a chunk is drawn without its small parts (`mainGroups`), meters. */
+const PLAIN = 450;
+/** Side of the squares the meshes that hold a whole map's worth of one thing are cut into. */
+const SQUARE = 256;
 /** From the middle of a piece of the world to its far corner, for the live map, which draws only what its camera sees. */
 const CHUNK_REACH = 240;
 
@@ -68,11 +76,42 @@ const FLAT_LYING = new Set(['terrain', 'roads', 'laybys']);
 const LIT_ONLY = new Set(['ocean', 'range', 'lamp-glow']);
 
 /** Groups whose meshes never change once built. */
-const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending']);
+const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending', 'lamps']);
+
+/** Groups that also stay where they are put, though their arrays are read again. */
+const PLACED = new Set(['lots', 'stations', 'range']);
 
 /** The arrays of a still mesh go once the graphics card has them: 370 MB on Kuroshio that nothing reads again. @this {any} */
 function dropArray() {
   this.array = null;
+}
+
+/**
+ * @typedef {{ mesh: THREE.Object3D, x: number, z: number, far?: number, hidden?: boolean, land?: boolean, top?: number, radius?: number, groups?: THREE.GeometryGroup[], main?: THREE.GeometryGroup[] | null }} Chunk
+ * `far` is how far off it is drawn at the most, `land` that it is drawn past the haze of a storm: a hill stands against the sky as one whole shape, `top` its highest point, `radius` how far it reaches from (x, z), `main` what is left of its `groups` from afar
+ */
+
+/** Notes how high and how wide a chunk is, and its main parts, while the arrays are there. @param {Chunk} c @param {boolean} alone whether no other mesh has its geometry */
+function measure(c, alone) {
+  const { mesh } = c;
+  const box = new THREE.Box3();
+  mesh.updateWorldMatrix(true, true);
+  mesh.traverse((/** @type {any} */ o) => {
+    if (!o.isMesh && !o.isLine) return;
+    if (o.isInstancedMesh) {
+      if (!o.boundingSphere) o.computeBoundingSphere();
+      box.union(o.boundingSphere.getBoundingBox(new THREE.Box3()).applyMatrix4(o.matrixWorld));
+      return;
+    }
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld));
+  });
+  if (box.isEmpty()) return;
+  c.top = box.max.y;
+  c.radius = Math.hypot(Math.max(box.max.x - c.x, c.x - box.min.x), Math.max(box.max.z - c.z, c.z - box.min.z));
+  if (!alone || !(/** @type {any} */ (mesh).isMesh) || /** @type {any} */ (mesh).isInstancedMesh) return;
+  c.main = mainGroups(/** @type {THREE.Mesh} */ (mesh));
+  if (c.main) c.groups = /** @type {THREE.Mesh} */ (mesh).geometry.groups;
 }
 
 /** @param {THREE.Object3D} group */
@@ -110,44 +149,47 @@ export class World {
     await step('CUTTING THE TERRAIN');
     const terrain = buildTerrain(w.ground, w.grid);
     w.add(terrain);
-    w.groundChunks.push(...terrain.userData.chunks);
-    if (ALPINE) w.add((w.range = buildRange(w.ground, w.skyView)));
-    w.ocean = buildOcean(w.ground, w.scatter, w.skyView, /** @type {THREE.Fog} */ (w.scene.fog));
+    w.groundChunks.push(...terrain.userData.chunks.map((/** @type {Chunk} */ c) => ({ ...c, land: true })));
+    if (ALPINE) w.add((w.range = buildRange(w.ground)));
+    w.ocean = buildOcean(w.ground, w.scatter, w.skyView);
     w.ocean.setLook(w.look, w.weather);
     w.add(w.ocean.group);
     await step('LAYING THE ROADS');
     const roads = buildRoads(w.ground, w.grid);
     w.add(roads);
     w.groundChunks.push(...roads.userData.chunks);
-    w.add(buildBridges(w.scatter.bridges, w.ground, w.grid));
+    w.addCut(buildBridges(w.scatter.bridges, w.ground, w.grid));
     const highway = buildHighway(w.scatter.highway, w.grid);
     w.add(highway);
-    w.groundChunks.push(...highway.userData.chunks);
+    w.addChunks(highway.userData.chunks, SMALL.highway);
     await step('LAYING THE ROADS');
     const fences = buildFences(w.scatter.fences, w.grid, saved?.fences);
     if (fast && !saved) await writeMap(key, packMap(w.ground, w.scatter), fencePieces(fences));
     w.add(fences);
-    w.groundChunks.push(...fences.userData.chunks);
+    w.addChunks(fences.userData.chunks, SMALL.fences);
     w.scatter.fences.steps = [];
     w.add(buildLaybys(w.ground, w.grid));
     w.breakers = new BreakerView(w.scatter.breakers, w.grid, w.ground);
     w.add(w.breakers.group);
     await step('BUILDING THE CITY');
-    w.add(buildLamps(w.scatter.lamps, w.grid));
+    const lamps = new THREE.Group();
+    lamps.name = 'lamps';
+    lamps.add(buildLamps(w.scatter.lamps, w.grid));
+    w.addCut(lamps, SMALL.lamps);
     w.lampGlow = new LampGlow(w.scatter.lamps);
     w.add(w.lampGlow.mesh);
-    w.add(buildVending(w.scatter.vending, w.grid));
-    w.add(buildGuideSigns(w.scatter.guides, w.grid));
+    w.addCut(buildVending(w.scatter.vending, w.grid), SMALL.vending);
+    w.addCut(buildGuideSigns(w.scatter.guides, w.grid), SMALL.signs);
     const poles = buildPoles(w.scatter.poles, w.grid);
     w.add(poles);
-    w.groundChunks.push(...poles.userData.chunks);
+    w.addChunks(poles.userData.chunks, SMALL.poles);
     const town = buildTown(w.scatter.buildings, w.grid);
     w.add(town);
     w.groundChunks.push(...town.userData.chunks);
     const lots = buildLots(w.ground.lots, models, w.scatter.lights);
     w.add(lots);
     for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z, far: mesh.userData.far });
-    if (w.scatter.harbors) w.add(buildHarbors(w.scatter.harbors, w.grid));
+    if (w.scatter.harbors) w.addCut(buildHarbors(w.scatter.harbors, w.grid));
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.scatter.landmarks.length) {
       w.landmarks = new LandmarkView(w.scatter.landmarks, models);
@@ -163,10 +205,20 @@ export class World {
     const greenery = buildGreenery(w.scatter.greenery);
     w.treeChunks.push(...greenery.chunks);
     w.add(greenery.group);
+    w.stands = [trees.stand, greenery.stand];
     const fields = buildFields(w.scatter.fields, w.ground, w.grid);
     w.treeChunks.push(...fields.chunks);
     w.add(fields.group);
-    for (const g of w.root.children) if (STILL.has(g.name)) leaveToCard(g);
+    // A model that stands in several places is one geometry: what is left out of it would be missing everywhere.
+    const users = new Map();
+    const all = [...w.treeChunks, ...w.groundChunks];
+    for (const { mesh } of all) users.set(/** @type {any} */ (mesh).geometry, (users.get(/** @type {any} */ (mesh).geometry) ?? 0) + 1);
+    for (const c of all) measure(c, users.get(/** @type {any} */ (c.mesh).geometry) === 1);
+    w.horizon = new Horizon((x, z) => w.ground.hf.at(x, z));
+    for (const g of w.root.children) {
+      if (STILL.has(g.name)) leaveToCard(g);
+      if (STILL.has(g.name) || PLACED.has(g.name)) freeze(/** @type {THREE.Group} */ (g));
+    }
     w.buildMs = performance.now() - t0;
     return w;
   }
@@ -195,6 +247,7 @@ export class World {
     // The wide map takes the trees' crossed cards, a tenth of the work of their crowns. What is seen is already picked by then, and the next frame picks anew.
     this.shadows.onMap = (wide) => {
       for (const { mesh } of this.treeChunks) if (mesh.visible) /** @type {any} */ (mesh).showInShadow?.(wide);
+      for (const s of this.stands) s.visible = !wide;
     };
     /** The hour of the day, 0 to 24 (`render/daylight.js`), and whether it runs. */
     this.hour = HOURS.night;
@@ -213,10 +266,15 @@ export class World {
     this.stakeouts = [];
     /** @type {LightGrid} */
     this.grid = null;
-    /** @type {{ mesh: THREE.InstancedMesh, x: number, z: number, far?: number }[]} */
+    /** @type {Chunk[]} */
     this.treeChunks = [];
-    /** @type {{ mesh: THREE.Object3D, x: number, z: number, far?: number }[]} */
+    this.turn = 0;
+    /** What the hills hide, once the land is there. @type {Horizon | null} */
+    this.horizon = null;
+    /** @type {Chunk[]} */
     this.groundChunks = [];
+    /** The trees near the camera, those of the woods and those of the streets. @type {THREE.Object3D[]} */
+    this.stands = [];
     this.buildMs = 0;
     /** @type {LampGlow | null} */
     this.lampGlow = null;
@@ -230,6 +288,25 @@ export class World {
     this.breakers = null;
     /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */
     this.range = null;
+  }
+
+  /** @param {{ mesh: THREE.Object3D, x: number, z: number }[]} chunks @param {number} far how far off they are drawn, meters */
+  addChunks(chunks, far) {
+    for (const c of chunks) this.groundChunks.push({ ...c, far });
+  }
+
+  /** Adds a group whose meshes each cover the whole map, cut into squares. @param {THREE.Group} group @param {number} [far] */
+  addCut(group, far) {
+    for (const mesh of [...group.children]) {
+      if (!(/** @type {any} */ (mesh).isMesh)) continue;
+      group.remove(mesh);
+      for (const piece of cutMesh(/** @type {THREE.Mesh} */ (mesh), SQUARE)) {
+        group.add(piece);
+        const { center } = /** @type {THREE.Sphere} */ (piece.geometry.boundingSphere);
+        this.groundChunks.push({ mesh: piece, x: center.x, z: center.z, far });
+      }
+    }
+    this.add(group);
   }
 
   /** @param {THREE.Object3D} obj */
@@ -263,8 +340,8 @@ export class World {
     const look = weatherLook(level);
     psxUniforms.uWet.value = wet;
     const fog = /** @type {THREE.Fog} */ (this.scene.fog);
-    fog.near = look.fogNear;
-    fog.far = look.fogFar;
+    fog.near = look.airNear;
+    fog.far = look.airFar;
     // Rain clouds hang on the peaks.
     if (ALPINE) psxUniforms.uHigh.value.set(HIGH_AIR[0], HIGH_AIR[1], HIGH_AIR[2] * (1 - level), HIGH_AIR[3] * Math.max(0, 1 - 1.6 * level));
   }
@@ -339,7 +416,7 @@ export class World {
   }
 
   /**
-   * Per frame: keep the sky around the camera, hide tree chunks lost in the fog, and
+   * Per frame: keep the sky around the camera, hide the chunks lost in the haze, and
    * set the local light (psx.js) from the baked lights around `focus`, the player car.
    * @param {THREE.Camera} camera
    * @param {THREE.Vector3} [focus]
@@ -348,15 +425,27 @@ export class World {
     const p = camera.position;
     this.sky.position.copy(p);
     this.ocean?.update(camera, this.look, this.weather);
-    this.lampGlow?.update(p, this.look.lamp, psxUniforms.uWet.value);
+    this.lampGlow?.update(this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
     const reach = mapReach(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);
     if (this.range) this.range.visible = !reach;
-    for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? TREE_DRAW);
-    for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? GROUND_DRAW);
+    if (!reach) this.horizon?.update(p);
+    this.turn = (this.turn + 1) % 4;
+    const haze = /** @type {THREE.Fog} */ (this.scene.fog).far;
+    for (const list of [this.treeChunks, this.groundChunks]) {
+      for (let i = 0; i < list.length; i++) {
+        const c = list[i];
+        const d = Math.sqrt((c.x - p.x) ** 2 + (c.z - p.z) ** 2);
+        const seen = reach ? d < reach + CHUNK_REACH : d - (c.radius ?? 0) < (c.land ? AIR_DRY.far : haze) && d < (c.far ?? Infinity);
+        // By turns, as the skyline itself is kept: nothing comes out from behind a hill within three frames.
+        if (seen && !reach && c.top !== undefined && (i + this.turn) % 4 === 0) c.hidden = !!this.horizon?.hides(c.x, c.z, /** @type {number} */ (c.radius), c.top);
+        c.mesh.visible = seen && (!!reach || !c.hidden);
+        if (c.main && c.groups) /** @type {THREE.Mesh} */ (c.mesh).geometry.groups = d > PLAIN ? c.main : c.groups;
+      }
+    }
     if (focus) {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
       psxUniforms.uLocalColor.value.multiplyScalar(this.look.lamp);

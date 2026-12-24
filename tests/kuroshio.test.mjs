@@ -86,7 +86,8 @@ test('no main road is closed', () => {
 test('every non-street road end meets another road', () => {
   const dead = [];
   for (const r of g.roads.roads) {
-    if (r.path.closed || r.def.cls === 'street') continue;
+    // The link roads of the ocean loop stop on its islands, past their last ramp.
+    if (r.path.closed || r.def.cls === 'street' || /-oki$/.test(r.id)) continue;
     for (const [label, idx] of [['start', 0], ['end', r.path.n - 1]]) {
       const x = r.path.x[idx];
       const z = r.path.z[idx];
@@ -673,7 +674,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
     return true;
   };
 
-  const H = 4100;
+  const H = 4608;
   const N = H * 2;
   const seen = new Uint8Array(N * N);
   const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -922,4 +923,58 @@ test('nearly every crossing has four ways, the ends of the expressway among them
 
 test('civilians never turn into a road that ends in a turning place', () => {
   for (const l of net.lanes) for (const e of [...l.ends, ...l.mids]) if (e.lane.road.def.spur && !l.road.def.spur) assert.equal(e.weight, 0, `${l.id} to ${e.lane.id}`);
+});
+
+test('the ocean loop closes round the whole coast, high over open sea, with no bend or climb a fast car cannot take', () => {
+  for (const id of ['c2-f', 'c2-r']) {
+    const r = byId(id);
+    assert.ok(r.path.closed && r.path.length > 28000, `${id} is ${r.path.length.toFixed(0)} m`);
+    let [sea, low, tight, steep] = [0, Infinity, Infinity, 0];
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let s = 0; s < r.path.length; s += 10) {
+      const q = { ...r.path.sample(s) };
+      const on = r.path.sample(r.path.wrapS(s + 40));
+      tight = Math.min(tight, 40 / Math.max(1e-6, Math.acos(Math.min(1, q.tx * on.tx + q.tz * on.tz))));
+      steep = Math.max(steep, Math.abs(r.grade(s, Math.min(r.path.length - 1, s + 12))));
+      [box[0], box[1], box[2], box[3]] = [Math.min(box[0], q.x), Math.min(box[1], q.z), Math.max(box[2], q.x), Math.max(box[3], q.z)];
+      if (inland(q.x, q.z) < 0) sea++;
+      if (inland(q.x, q.z) < -60) {
+        low = Math.min(low, r.heightAt(s) - WATER_LEVEL);
+      }
+    }
+    assert.ok((sea * 10) / r.path.length > 0.55, `${((sea * 1000) / r.path.length).toFixed(0)} % of ${id} is over the sea`);
+    assert.ok(low > 9, `${id} comes down to ${low.toFixed(1)} m over the water`);
+    assert.ok(tight > 350 && steep < 0.065, `${id}: ${tight.toFixed(0)} m, ${(steep * 100).toFixed(1)} %`);
+    assert.ok(box[2] - box[0] > 8000 && box[3] - box[1] > 7800, 'it spans the map');
+  }
+});
+
+test('the ocean loop is joined at four islands, on and off, both ways', () => {
+  const reaches = (from, to) => {
+    const seen = new Set(net.byRoad.get(from));
+    for (const lane of seen) for (const l of [...lane.mids, ...lane.ends]) seen.add(l.lane);
+    return [...seen].some((l) => l.road.id === to);
+  };
+  const links = ROADS.filter((r) => /-oki$/.test(r.id)).map((r) => r.id);
+  assert.equal(links.length, 4);
+  for (const way of ['c2-f', 'c2-r']) {
+    const off = new Set(net.byRoad.get(way).flatMap((l) => l.mids.map((m) => m.lane.ends.map((e) => e.lane.road.id)[0])));
+    assert.deepEqual([...off].sort(), [...links].sort(), `every link road can be reached from ${way}`);
+    for (const id of links) {
+      const ramps = net.byRoad.get(id).flatMap((l) => l.mids.map((m) => m.lane)).filter((l) => l.road.def.cls === 'ramp');
+      assert.ok(ramps.some((l) => l.ends[0].lane.road.id === way), `${id} leads onto ${way}`);
+    }
+    assert.ok(reaches('chuo', way) && reaches(way, 'c1-f'), 'and the rest of the map with it');
+  }
+  for (const id of links) for (const lane of net.byRoad.get(id).filter((l) => !l.ends.length)) assert.ok(lane.mids.some((m) => m.weight === 1), `${lane.id}: all leave it before it stops`);
+});
+
+test('the loop lies on the ground on its rest islands, and its high bridges have gates that clear the road', () => {
+  const w = scatterWorld(g);
+  assert.ok(w.harbors.gates.length >= 12, `${w.harbors.gates.length} gates`);
+  for (const gate of w.harbors.gates) {
+    assert.ok(gate.deck > 24 && gate.top > gate.deck + 35, `a deck at ${gate.deck.toFixed(1)} m`);
+    assert.ok(gate.leg - 1.3 > 14, 'the legs stand beside the deck');
+  }
+  for (const pad of g.lots.filter((p) => /^pit-c2/.test(p.lot.id))) assert.ok(pad.road.liftAt(pad.s) < 0.3, `${pad.lot.id} is under a deck`);
 });

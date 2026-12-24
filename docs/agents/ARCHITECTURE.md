@@ -13,8 +13,8 @@ seat per agent and no fixed version range (`tasks/README.md`). The history, vers
 
 A driving game in the browser. Since 2026-12-23 (Jc) it looks like Need for Speed: Most Wanted (2005) and plays like Need
 for Speed Rivals, in a Japan of its own, drawn in big square pixels like Lethal Company (0.34.0, a toggle); it began as a PS1-style
-night drive after Night-Runners Prologue and Tokyo Xtreme Racer. The level is Kuroshio Coast (since 0.15.0), an 8 km
-coast: the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
+night drive after Night-Runners Prologue and Tokyo Xtreme Racer. The level is Kuroshio Coast (since 0.15.0), a 9 km
+coast, ringed since 0.37.0 by the Kuroshio Ocean Loop (28.7 km, most of it over open sea): the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
 toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields with four hamlets, a fishing town, a dam, a
 mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
 island, a city on a bay, Route 1 (an expressway loop with toll plazas and two viaducts) round it, the Bayshore Line, a
@@ -148,7 +148,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/render/psx.js` | Material factory: blocky texels (`uBlocky`), light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`), target pixel height (`uLines`) |
 | `src/render/tail-lamps.js`, `light-trails.js` | When the player's car and the racers run their tail lamps (`tailLampsOn`: dusk to dawn, and rain) and how bright a light trail is by speed (`trailGlow`, `TRAIL`); the trails themselves, camera-facing ribbons through each lamp's recent positions (`LightTrails`, one draw call an owner) |
 | `src/render/weather.js`, `rain.js` | The weather as numbers (`weatherLook`: wet, fog, streaks) and the rain, streaks moved in the vertex shader |
-| `src/world/build-lamp-glow.js` | The glow round every street lamp's head within 190 m (one instanced flare mesh, off by day, a halo in rain) |
+| `src/world/build-lamp-glow.js` | The glow round every street lamp's head, to 1,400 m (all of the map's in one still instanced mesh, off by day, a halo in rain) |
 | `src/world/rain-cover.js` | Where it does not rain: the roof over any point (a deck, a canopy) and the grid of it round the camera the rain shader reads |
 | `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 12 lights per cell |
 | `src/render/fonts.js` | `FONT` (the two typefaces) and `loadFonts`, awaited before any canvas is drawn |
@@ -158,7 +158,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/layout.js` | Authored data: roads, viaducts, the city frame, ramps, stations, tolls, lots (`LOTS`, `LOT_ROADS`, `LOT_MARGIN`), the nine `DISTRICTS`, zones, rally, `AREA_JP` |
 | `src/world/roads.js`, `spline.js`, `ground.js` | Road profiles (smoothing, grade clamp, lifts, junction blending), the arc-length path, `Ground.at(x, z, y)` |
 | `src/world/heightfield.js`, `terrain-shape.js`, `island.js`, `coast.js` | Terrain heightfield, natural shape, signed inland distance and land polygons (`COAST`, `ISLANDS`) |
-| `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 8 km map data and modules (loaded through the import map in `index.html`, or by `tools/kuroshio-hook.mjs`) |
+| `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 9 km map data and modules (loaded through the import map in `index.html`, or by `tools/kuroshio-hook.mjs`) |
 | `src/world/landmarks.js`, `build-landmarks.js`, `kuroshio/landmarks.js` | Landmark models that stand on no lot (Kuroshio's lighthouse, bridge towers, torii, cranes, boats): placing, drawing, the lighthouse beam; the old island's list is empty |
 | `src/world/alpine.js`, `build-range.js`, `kuroshio/okuyama.js`, `build-okuyama.js` | Snow, treeline and ski runs (pure); the mountains on the horizon; OKUYAMA's river, ropes, steam and boards (pure) and their meshes |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
@@ -171,8 +171,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/lots.js`, `build-lots.js` | Landmark lots and the Blender model loader; `lotBays(pad)`, the world position and yaw of each police car bay of a station (three) or the HQ (five) |
 | `src/world/stakeouts.js` | The undercover cars' eighteen waiting spots (`STAKEOUTS`, `placeStakeouts(ground)`, `world.stakeouts`), found by `tools/stakeoutsearch.mjs` |
 | `src/world/world-cache.js` | The laid out map kept in IndexedDB between visits, and the MAP LOADING setting |
-| `src/world/ocean.js`, `build-ocean.js` | Pure ocean constants, swell, depth bands, sea fog, foam timing and three-ring grid; WebGL builder for the ocean sheet and distant coast outline strips |
+| `src/world/ocean.js`, `build-ocean.js` | Pure ocean constants, swell, depth bands, sea fog, foam timing and three-ring grid; WebGL builder for the ocean sheet |
 | `src/world/build-*.js` | Meshes: terrain, ocean, roads, bridges, trees |
+| `src/world/horizon.js`, `chunks.js` | What the hills hide from the camera (`Horizon`, pure); large meshes cut into squares, and the parts of one that count from afar |
 | `src/world/markings.js` | Zebra crossings and stop lines at the town's junctions |
 | `src/world/vending.js`, `build-vending.js` | The street vending machines |
 | `src/world/greenery.js`, `build-greenery.js` | Street trees, planters, hedges, pots, grass tufts, pampas and bamboo: pure placement, and one instanced draw call a kind a chunk |
@@ -204,7 +205,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/police/hunter.js` | The attack helicopter's cycle: stalk, pass, run, break |
 | `src/traffic/motion.js`, `tumble.js` | How a traffic car's body moves for the eye (slope, lean, dive, flying over a crest) and what a hard hit does to it (hop, roll over) |
 | `src/render/impact.js` | The fisheye bulge and the camera shake of a hit |
-| `src/render/shadows.js` | The shadows of the sun, the moon and the player's headlights |
+| `src/render/shadows.js`, `shadow-tiles.js` | The shadows of the sun, the moon and the player's headlights; which tiles of the rolling wide map to draw (`TileRing`, pure) |
 | `src/traffic/lens-shapes.js` | The shapes of a car's tail lamps from behind (pure), which its light trails are drawn in |
 | `src/render/takedown.js` | The slow shot of a police car the player wrecked |
 | `src/render/foliage.js` | The leaf clumps and the far trees' silhouettes, painted on canvas |
@@ -239,9 +240,18 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.36.0)
+## Current state (0.37.0)
 
-881 tests pass; the type check is clean. By area:
+888 tests pass; the type check is clean. By area:
+
+**The ocean loop (0.37.0), Kuroshio only.** KUROSHIO OCEAN LOOP (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` clockwise and `c2-r`): a closed expressway round the whole map, three lanes each way, limit 120, no bend under 350 m, no climb over 6.5 %. It runs 16 m over the sea, rises to 30 m between
+some islands under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground on 16 made islands (`rests`) with a pit for each way and a works yard to hide in. Four link roads (`minato-oki`, `misaki-oki`, `hoshi-oki`, `shirahama-oki`) join it to the coast at islands with full interchanges.
+A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. A link road stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that. The loop has no pursuit breakers and no exit gantries over its decks, and none of its exits lies on the mountain side (a 180 m cliff).
+
+**What is drawn (0.37.0).** The picture reaches 1,500 m in dry air and 460 m in a storm (`airNear`, `airFar` in `weather.js`), the peaks and the towers farther; police and drivers still see by `fogNear` and `fogFar`. Four things pay for it, all in `World.update`:
+what lies outside the view is left out by squares of 256 m (`addCut` cuts the large meshes, `cutMesh`); what is too small to be seen from its distance is left out (`SMALL`), and past 450 m a building keeps only its main parts (`PLAIN`, `mainGroups`); what stands behind a hill is left out (`Horizon`: the terrain's skyline round the camera by direction, against the top of each square);
+and still groups are placed once (`PLACED`). Nothing near is ever left out by the hills, since its shadow may be in the picture. The hidden squares are checked by turns, not all in one frame. Haze takes the color of the sky behind it (`vAir`, `SKY_HORIZON_GLSL`), so nothing pops up at its edge; the ground is drawn to 1,500 m in a storm too (`land`), so that a hill in the mist is one whole shape.
+All near trees are one `THREE.BatchedMesh` (`Stand` in `build-trees.js`) with its own choice of what is seen (`pick`), the far ones are cards that thin out with distance (`THIN`: 60 % past 620 m, 34 % past 1,050 m, each larger to make up for it) and end at 1,800 m.
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -250,15 +260,15 @@ crushes and takes one to three wheels off a car that is destroyed, hit at over 2
 vertex shader (`CRUSH` in `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
 
-**Shadows (0.31.0).** The key light (the sun, then the moon) throws shadows of everything that stands: `render/shadows.js` lays two maps round the player, 76 m at 2,048 pixels every frame, and 480 m at 4,096 with only what stands still (`movers`, the cars, are left out; the trees are their far cards, `showInShadow`), drawn again every 17 m of travel; on the Tab map both spread over what its camera sees. three.js keeps one map a light, so the wide one is
+**Shadows (0.31.0).** The key light (the sun, then the moon) throws shadows of everything that stands: `render/shadows.js` lays two maps round the player, 76 m at 2,048 pixels every frame, and 448 m at 4,096 with only what stands still (`movers`, the cars, are left out; the trees are their far cards, `showInShadow`). Since 0.37.0 the wide map rolls (`shadow-tiles.js`): it is a ring of 16 by 16 tiles of 32 m, a tile once drawn stays, and only the few that come into view are drawn, at most four a frame (`ROLL`); before, the whole of it was drawn again every 17 m, 60 to 180 ms each time in the woods. As the sun sinks a second sheet is drawn by the new light, a few tiles a frame, and takes over when whole; when the moon takes over from the sun the wide shadows fade out and in (`FLIP`). On the Tab map both spread over what its camera sees, and the wide one is drawn whole. three.js keeps one map a light, so the wide one is
 a second light that shines nothing; `sunShadow` in `psx.js` reads both and replaces three's loop for directional lights when there are exactly two with shadows. `World.add` marks what is added (`shade`; `FLAT_LYING` takes shadows only). `skyLook().lightDir` is the key light's direction, never lower than 26 degrees (`keyDir` is the true one). The terrain
-throws none, and neither do street lamps and the traffic's headlights: cars keep their faint blob for those. The player's headlights do (0.32.0, `setBeams`): one map of 1,024 pixels for the pair, seen from between them and without the player's own car, read by `beamShadow` for every spot light; about 1 to 3.5 ms more. SHADOWS under SCREEN FX turns them off. They add about half to the graphics card's time for a frame (measured by turns on an RTX 4060 that other programs were using too: 13 ms without, 18 to 21 with); woods are the dear part, and the wide map drawn every third frame cost far more.
+throws none, and neither do street lamps and the traffic's headlights: cars keep their faint blob for those. The player's headlights do (0.32.0, `setBeams`): one map of 1,024 pixels for the pair, seen from between them and without the player's own car, read by `beamShadow` for every spot light; about 1 to 3.5 ms more. SHADOWS under SCREEN FX turns them off. They add about half to the graphics card's time for a frame (measured in 0.31.0 on an RTX 4060 that other programs were using too).
 
 **The map in the browser (0.30.0).** `world/world-cache.js` keeps the laid out map (`Ground`, the scatter, the fences' meshes) in IndexedDB (`lowbeam.map`, about 50 MB on disk). Its key is a hash of every file under `src/world` and `src/core` this page loaded, and of the
 models' colliders, so an edit there needs nothing done. `packMap` leaves out functions and `unpackMap` gives the classes back: **a new class or a function inside `Ground` or the scatter needs a line there** (`tests/world-cache.test.mjs`). With a map saved, `main.js` builds the world behind the title (`buildWorld`), and a drive
 starts at once. Settings, MAP LOADING: CLASSIC lays the map out every time and deletes the saved one.
 
-**Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 108 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
+**Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 144 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`, the loop's from `restLots` in `layout.js`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
 slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `pad.h`), and hide no better than a deck. A test drives every one of them.
 
 **The takedown shot (0.28.0).** `render/takedown.js` (pure: `SHOT`, `shotPlaces`, `TakedownShot`) says when, how slow and from where; `Drive.startShot` looks for a free place beside the road the wreck slides along, `Drive.stepTakedown` runs the world slow with `coast` at the wheel and sets the camera after `rig.update`. `Hud.shot` puts up the film bars. The map screen ends a shot.
@@ -266,7 +276,7 @@ slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `p
 **Upgrades (0.27.0, `tasks/P14-1-garage-upgrades.md`).** `vehicles/upgrades.js`: five parts a car (`UPGRADES`), three levels, saved as `upgrades`. `tuned(spec, levels)` makes the spec the drive starts with; its `tune` (`wear`, `armor`, `bottle`, `charge`) is also on the vehicle state for `damage.js` and
 `nitrous.js`, and `Drive` scales the skill charge by it. Compare cars by `id`, not by `spec`. Racers and police keep the plain specs. The garage's TUNING page buys them (`Garage.tryBuy`).
 
-**Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 32 hiding spots (`hide_*`, eight models), 9 hideouts and 10 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
+**Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 51 hiding spots (`hide_*`, eight models, 19 of them on the loop's islands), 9 hideouts and 10 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
 divides its cooldown by (`Pursuit.hide`): 4 in a bay, 2.5 under a deck or in a hideout's yard, times 1.6 with the engine off, and 1 in a bay the police saw the player drive into. The evade bar gets up to 3 of it. The cooldown is 14 s and 3 more a heat in the open. G (`Drive.stepKey`) stops the engine: no lights, no sound, the coolant falls three times faster, and a
 unit that is not on the player makes them out from 16 m (5 m in a bay); G or the throttle starts it in 0.7 s. In a bay no helicopter sees the car.
 Every spot has one warm bulb at its back and what somebody left there (0.34.0, `inside` in `hiding_spots.py`): flat on the walls or in the corners, since only the walls are solid. The colliders are as they were.
@@ -323,7 +333,7 @@ the ground between districts is built as midtown; 20 parking patches lie under t
 their exact house counts, poles and one vending machine each; rice plots, terraces, tea rows and wind fans come from
 the field landmarks (`world/fields.js` pure, `world/build-fields.js`). The old island has none of these.
 
-**World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
+**World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 3,400 m). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
 Expressway's (each carriageway widening outward round the booth islands) and two 12 m viaducts (north-east, north-west). Before every exit a steel sign gantry
 (`gantries.js`, Shuto style): one about 500 m out with the distance, one where the exit lane opens
@@ -361,7 +371,7 @@ crossing drawn as arrows, each way out labeled in kanji and romaji with the dist
 leads to (no place twice on a sign), never with a side street between the sign and its crossing.
 About 120k instanced trees of nine species. Four Japanese gas stations (hanging dispensers, price
 pylon, kiosk, pit bay). Twenty landmark lots with Blender models (nine stations on Gemini's `police_station`: two storeys, a lit canopy with the red globe, a roof helipad and a mast; Kitamachi, on Route 18 in the north, and Toge on the pass, and one in each of Ginza, Shinmachi, Minatomachi, Higashimachi, Hamacho, Higashi Kogyo and Nishimachi; the port's Futo is served from Hamacho's, ten stations with the HQ). Eighteen stakeout spots for the undercover cars of B5 (`world/stakeouts.js`: eight lay-bys on the avenues and coast roads, four shoulders behind Route 1's rail, three corners by the toll plazas, two side street mouths in the city, the foot of Kuro Pass; each off every lane, with a clear line to the road it watches, 80 m from a station, 250 m from each other); nothing uses them until the backend's part 3. Lights are per-pixel pools in seven
-bands, street lamps as spot cones, each lamp within 190 m wearing a glow (a flare, `LampGlow`; off by
+bands, street lamps as spot cones, each lamp within 1,400 m wearing a glow (a flare, `LampGlow`; off by
 day, bigger and brighter in rain); about 13,350 lights. The arrays of still meshes are dropped once uploaded (`leaveToCard` in `world.js`): never read a scenery geometry after the build. World build about 6 to 8 s. A downtown view is
 about 124 draw calls and 500k triangles.
 
@@ -520,7 +530,7 @@ falls for one to three minutes, about a quarter of the time in all; the road dri
 go by `wet`). Settings also holds it at clear, drizzle, rain or storm (`SKIES`, saved as `sky`; `__lowbeam.weather('storm')`). The weather sets the cloud cover (a few wisps when clear, a solid grey
 sky in rain: the stars and the moon go out, the sun dims, the sky and the fog turn grey). A level from 0 to 1 sets how wet the roads are (`uWet`: roads, lanes,
 shoulders, sidewalks, zebras and stop lines darken and every street lamp throws a bright, stretched
-reflection toward the viewer along the road), how far the fog closes in (420 m dry, 230 m in a storm),
+reflection toward the viewer along the road), how far the haze closes in (1,500 m dry, 460 m in a storm for the eye; 420 and 230 m for the police's and the drivers' sight),
 and how many one-pixel rain streaks fall in a box round the camera (`RainView`, up to 3,200, placed in
 the vertex shader, leaning back with the car's speed, and not drawn under a roof: a bridge or
 viaduct deck, a gas station canopy or a toll plaza canopy, from a 64 m grid of roof heights round the

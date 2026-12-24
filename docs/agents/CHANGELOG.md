@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.37.0 (2026-12-24)
+
+- The Kuroshio Ocean Loop: 28.7 km of expressway round the whole map, most of it on bridges over open sea, with cable-stayed gates on its high spans, 16 rest islands (a pit for each way, works yards to hide in) and four interchange islands tied to the coast by bridges. Traffic, races and police use it. The world is 9 km wide now, and the map photo is baked again.
+- The view reaches 1,500 m instead of 420, and haze in the sky's own color hides where it ends. What is out of view, behind a hill or too small to see is not drawn.
+- The wide shadow map is drawn in tiles as they come into view instead of whole every 17 m, which was the game's worst stutter in the woods. All near trees are one batch, far ones thin out.
+- Poles and trees keep out of the way into a hiding spot.
+
 ## 0.36.0 (2026-12-24)
 
 - The engines are simulated instead of drawn (`src/audio/engine-gas.js`), as Jc asked, after Firing Order by Meenic (https://github.com/Meenic/firing-order, MIT): gas in every cylinder, valves, fire, and pressure waves in the real lengths of the pipes. The boxer rumbles from its unequal headers, the V8 from its firing order, the sixes and the V12 sing clean; pops are fuel burning in the pipe, and the limiter stutters.

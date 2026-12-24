@@ -1,6 +1,6 @@
 /**
  * Photographs the whole map from straight above, for the map screen (`src/ui/map.js`): the real terrain, fields, woods, roofs and
- * roads, 8,200 m square with its middle at 0, 0 and north up. Run it in the game's own page after any change to the map, on a
+ * roads, 9,376 m square with its middle at 0, 0 and north up. Run it in the game's own page after any change to the map, on a
  * dev server (`POST /__file`), from the console:
  *
  *   (await import('/tools/mapbake.js')).bake()
@@ -11,9 +11,10 @@
 import * as THREE from 'three';
 import { inland } from '../src/world/island.js';
 import { LAKES, WATER_LEVEL } from '../src/world/layout.js';
+import { TREE_DRAW } from '../src/world/build-trees.js';
 
 /** Meters across the picture, tiles a side and pixels a tile. */
-const SPAN = 8200;
+const SPAN = 9376;
 const TILES = 8;
 const PX = 448;
 /** The sea by its depth, from the shore out, sRGB. */
@@ -59,7 +60,7 @@ export async function bake(quality = 0.82) {
       for (const c of [...world.groundChunks, ...world.treeChunks]) c.mesh.visible = Math.hypot(c.x - cx, c.z - cz) < half * 2.4 + 200;
       for (const [o] of lods) {
         o.update = () => {};
-        o.setDistance(0);
+        o.setDistance(o.visible ? 0 : TREE_DRAW);
       }
       [fog.near, fog.far] = [1e5, 2e5];
       renderer.setRenderTarget(target);

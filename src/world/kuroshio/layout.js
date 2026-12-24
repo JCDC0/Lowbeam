@@ -20,6 +20,36 @@ export const SEED = D.MAP.seed;
 export const WORLD_HALF = D.MAP.half;
 export const WATER_LEVEL = D.MAP.waterLevel;
 
+/** On every island where the ocean loop comes down: a roadside pit for each way, and after it, on one side and then the other, a works yard to hide in; and one of each beside every link road. */
+function restLots() {
+  const { id, hw, median, points, rests } = D.LOOP;
+  const line = new Path(points, { closed: true, step: 2 });
+  return rests.flatMap(([x, z], i) => [1, -1].flatMap((side) => {
+    const way = side > 0 ? 'f' : 'r';
+    const at = (/** @type {number} */ on) => {
+      const q = line.sample(line.wrapS(line.nearest(x, z).s + on * side));
+      const d = (hw + median / 2) * side;
+      return { road: `${id}-${way}`, near: [q.x + q.tz * d, q.z - q.tx * d], side: 'left' };
+    };
+    const pit = { ...at(-50), id: `pit-${id}-${way}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', w: 34, d: 10, slope: true };
+    const yard = { ...at(70), id: `hide-${id}-${i + 1}`, kind: 'hide', model: 'hide_tarp', name: 'OCEAN LOOP WORKS YARD', w: 22, d: 14 };
+    const alone = !D.LOTS.some((l) => l.kind === 'hide' && Math.hypot(l.near[0] - yard.near[0], l.near[1] - yard.near[1]) < 550);
+    return (i % 2 === 0) === side > 0 && alone ? [pit, yard] : [pit];
+  })).concat(D.LOOP.ics.flatMap((ic) => {
+    // On an island with an interchange they stand beside the link road, before the loop crosses over it and after.
+    const link = new Path(/** @type {any} */ (D.ROADS.find((r) => r.id === ic.road)).points, { step: 2 });
+    const over = link.nearest(ic.at[0], ic.at[1]).s;
+    const at = (/** @type {number} */ on) => {
+      const q = link.sample(over + on);
+      return { road: ic.road, near: [q.x, q.z], side: 'left' };
+    };
+    return [
+      { ...at(-112), id: `pit-${ic.id}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', w: 34, d: 10, slope: true },
+      { ...at(112), id: `hide-${ic.id}`, kind: 'hide', model: 'hide_tarp', name: 'OCEAN LOOP WORKS YARD', w: 22, d: 14 },
+    ];
+  }));
+}
+
 /** Water basins at sea level. */
 export const LAKES = D.LAKES;
 export const LAKE = LAKES[0];
@@ -34,7 +64,7 @@ export const HAMLETS = D.HAMLETS;
 export const CITY_HULL = D.CITY_HULL;
 export const LANDMARKS = D.LANDMARKS;
 export const STATIONS = D.STATIONS;
-export const LOTS = D.LOTS;
+export const LOTS = [...D.LOTS, ...restLots()];
 export const APRONS = D.APRONS;
 /** Fences keep the cars on the roads and the tracks (`fences.js`). */
 export const FENCED = true;
@@ -48,8 +78,11 @@ export const FIELDS = D.FIELDS;
 /** The words on the expressway's gantries; an exit is named after its interchange. */
 export const EXPRESSWAY_SIGNS = {
   line: D.EXPRESSWAY.jp,
-  ways: { 'c1-f': { jp: '黒潮岬 方面', en: 'FOR KUROSHIO CAPE' }, 'c1-r': { jp: '湊市 方面', en: 'FOR MINATO CITY' } },
-  areas: Object.fromEntries(D.INTERCHANGES.map((ic) => [ic.id, { jp: ic.jp, en: ic.name }])),
+  ways: {
+    'c1-f': { jp: '黒潮岬 方面', en: 'FOR KUROSHIO CAPE' }, 'c1-r': { jp: '湊市 方面', en: 'FOR MINATO CITY' },
+    'c2-f': { jp: '環状線 右回り', en: 'CLOCKWISE' }, 'c2-r': { jp: '環状線 左回り', en: 'COUNTERCLOCKWISE' },
+  },
+  areas: Object.fromEntries([...D.INTERCHANGES, ...D.LOOP.ics].map((ic) => [ic.id, { jp: ic.jp, en: ic.name }])),
 };
 
 /**
@@ -162,12 +195,12 @@ function crossableSpan(def) {
 
 /**
  * Builds the four ramps of one expressway interchange, trimmed to the arterial edge, with drop
- * lifts added for `kind === 'drop'`.
- * @param {typeof D.INTERCHANGES[number]} ic
- * @param {Path} fwd @param {Path} rev @param {Map<string, RoadDef>} roadById
+ * lifts added for `kind === 'drop'`. `way` is the expressway it belongs to.
+ * @param {{ id: string, road: string, kind: string, at: number[], reach: number, before: number }} ic
+ * @param {Path} fwd @param {Path} rev @param {Map<string, RoadDef>} roadById @param {{ id: string, hw: number }} way
  * @returns {RoadDef[]}
  */
-function buildInterchange(ic, fwd, rev, roadById) {
+function buildInterchange(ic, fwd, rev, roadById, way = D.EXPRESSWAY) {
   const art = /** @type {RoadDef} */ (roadById.get(ic.road));
   const artPath = pathOf(art.points);
   const four = /** @type {RoadDef[]} */ (diamond({
@@ -177,10 +210,10 @@ function buildInterchange(ic, fwd, rev, roadById) {
     fwd,
     rev,
     hw: RAMP_HW,
-    carriageHw: D.EXPRESSWAY.hw,
+    carriageHw: way.hw,
     reach: ic.reach,
     before: ic.before,
-    ids: { arterial: ic.road, fwd: 'c1-f', rev: 'c1-r' },
+    ids: { arterial: ic.road, fwd: `${way.id}-f`, rev: `${way.id}-r` },
     base: RAMP_BASE,
   }));
   for (const d of four) {
@@ -199,7 +232,7 @@ function buildInterchange(ic, fwd, rev, roadById) {
       const meta = slipMeta(pts, carriagePath, d.slip.carriageId, {
         kind: 'entry',
         nose: d.slip.nose,
-        carriageHw: D.EXPRESSWAY.hw,
+        carriageHw: way.hw,
         hw: RAMP_HW,
       });
       d.taper = meta.taper;
@@ -211,7 +244,10 @@ function buildInterchange(ic, fwd, rev, roadById) {
         ? d.slip.rampNose + d.slip.gore + 10
         : len - d.slip.rampNose + d.slip.gore + 10;
       const at = exit ? pts[0] : pts[pts.length - 1];
-      d.lifts = [{ at, height: D.EXPRESSWAY.lifts[0].height, flat: 2 * hold, half: len - 16 }];
+      if (way === D.LOOP) {
+        const down = [[-1, D.LOOP.over], [hold, D.LOOP.over], [len - 24, D.LOOP.rest]];
+        d.deck = exit ? down : down.map(([s, h]) => [len - s, h]).reverse();
+      } else d.lifts = [{ at, height: D.EXPRESSWAY.lifts[0].height, flat: 2 * hold, half: len - 16 }];
     }
   }
   return four;
@@ -254,7 +290,51 @@ const STUBS = [
   startStub(X.ends.east.stub, C1[1], revPath, X.ends.east, roadById),
 ];
 
-const ramps = D.INTERCHANGES.flatMap((ic) => buildInterchange(ic, fwdPath, revPath, roadById));
+/** Meters of the loop either side of an island's middle that lie at its height, and the meters it takes to climb from there to the deck over the sea. */
+const LEVEL = { ic: [430, 160], rest: [150, 230], crest: [30, 370] };
+
+const loopPath = new Path(D.LOOP.points, { closed: true, step: 2 });
+
+/** The loop's height all the way round, as [x, z, height] knots in the order of its line. */
+function loopDeck() {
+  const { ics, rests, crests, over, sea, rest } = D.LOOP;
+  const marks = [
+    ...ics.map((ic) => ({ s: loopPath.nearest(ic.at[0], ic.at[1]).s, h: over, span: LEVEL.ic })),
+    ...rests.map(([x, z]) => ({ s: loopPath.nearest(x, z).s, h: rest, span: LEVEL.rest })),
+    ...crests.map(([x, z, h]) => ({ s: loopPath.nearest(x, z).s, h, span: LEVEL.crest })),
+  ];
+  return marks.flatMap(({ s, h, span: [flat, climb] }) => [[s - flat - climb, sea], [s - flat, h], [s + flat, h], [s + flat + climb, sea]].map(([at, y]) => {
+    const q = loopPath.sample(loopPath.wrapS(at));
+    return [q.x, q.z, y];
+  }));
+}
+
+const C2 = /** @type {RoadDef[]} */ (dualCarriageway(D.LOOP.points, {
+  id: D.LOOP.id,
+  name: D.LOOP.name,
+  surface: /** @type {'asphalt'} */ (D.LOOP.surface),
+  hw: D.LOOP.hw,
+  median: D.LOOP.median,
+  closed: true,
+  priority: D.LOOP.priority,
+  smooth: D.LOOP.smooth,
+  cls: /** @type {'expressway'} */ (D.LOOP.cls),
+  lanes: D.LOOP.lanes,
+  limit: D.LOOP.limit,
+  lines: /** @type {'lanes'} */ (D.LOOP.lines),
+  maxGrade: D.LOOP.maxGrade,
+}));
+C2[0].lamps = [{ all: true, every: 52, side: -1, offset: D.LOOP.hw + D.LOOP.median / 2 }];
+const [loopFwd, loopRev] = C2.map((c) => new Path(c.points, { closed: true, step: 2 }));
+C2.forEach((c, i) => {
+  const path = i ? loopRev : loopFwd;
+  c.deck = loopDeck().map(([x, z, h]) => [path.nearest(x, z).s, h]).sort((a, b) => a[0] - b[0]);
+});
+
+const ramps = [
+  ...D.INTERCHANGES.flatMap((ic) => buildInterchange(ic, fwdPath, revPath, roadById)),
+  ...D.LOOP.ics.flatMap((ic) => buildInterchange(ic, loopFwd, loopRev, roadById, D.LOOP)),
+];
 
 /** Meters a track runs on under the asphalt it meets, so that its mouth leaves no strip of ground between the two. */
 const MOUTH = 2.6;
@@ -553,6 +633,7 @@ const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
 /** @type {RoadDef[]} */
 export const ROADS = [
   ...C1,
+  ...C2,
   ...STUBS,
   ...mainRoads,
   ...streets,
@@ -582,8 +663,9 @@ export function cityStyle(x, z) {
 /** @type {Record<string, string>} */
 export const AREA_JP = {};
 for (const group of [
-  [D.MAP, D.EXPRESSWAY],
+  [D.MAP, D.EXPRESSWAY, D.LOOP],
   D.INTERCHANGES,
+  D.LOOP.ics,
   D.ROADS,
   D.SHORTCUTS,
   D.LAKES,

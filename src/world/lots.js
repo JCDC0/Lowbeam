@@ -114,15 +114,26 @@ function between(pad, ahead, x, z) {
   return Math.hypot(x - q.x - ex * t, z - q.z - ez * t) < 7;
 }
 
+/** The way into a hiding spot begins this far beside its yard, meters. */
+const RUN_IN = 22;
+
+/** Whether (x, z) lies between a lot and its road, or beside that, where a car turns in. @param {LotPad} pad @param {number} x @param {number} z */
+export function inRunIn(pad, x, z) {
+  const v = (x - pad.cx) * pad.vx + (z - pad.cz) * pad.vz;
+  return Math.abs((x - pad.cx) * pad.ux + (z - pad.cz) * pad.uz) < pad.hw + RUN_IN && v > -pad.hd - 6 && v < 0;
+}
+
 /**
- * Whether a tree or a house at (x, z) would hide a garage or a hideout from a driver on its road: a wedge from the lot that narrows to the road's edge.
+ * Whether a tree or a house at (x, z) would hide a garage or a hideout from a driver on its road (a wedge from the lot that narrows to the road's
+ * edge), or stand in the way into a hiding spot.
  * @param {LotPad[]} lots @param {number} x @param {number} z
  */
 export function hidesLot(lots, x, z) {
   return lots.some((pad) => {
-    if (pad.lot.kind !== 'garage' && pad.lot.kind !== 'hideout') return false;
+    if (pad.lot.kind !== 'garage' && pad.lot.kind !== 'hideout' && pad.lot.kind !== 'hide') return false;
     const dx = x - pad.cx;
     const dz = z - pad.cz;
+    if (pad.lot.kind === 'hide') return inRunIn(pad, x, z);
     if (pad.lot.slope && Math.hypot(dx, dz) < 75 && PIT_FROM.some((s) => between(pad, s, x, z))) return true;
     const u = Math.abs(dx * pad.ux + dz * pad.uz);
     if (u > LOT_SIGHT) return false;

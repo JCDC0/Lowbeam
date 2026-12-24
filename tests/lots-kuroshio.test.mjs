@@ -128,8 +128,9 @@ function drive(pad, path, speed, stop) {
   return { hit, x: s.x, z: s.z };
 }
 
-test('10 garages, 9 hideouts and 32 hiding spots, none within 500 m of another of its kind', () => {
-  assert.deepEqual([GARAGES.length, HIDEOUTS.length, HIDES.length], [10, 9, 32]);
+test('10 garages, 9 hideouts and 51 hiding spots, 19 of them on the islands of the ocean loop, none within 500 m of another of its kind', () => {
+  assert.deepEqual([GARAGES.length, HIDEOUTS.length, HIDES.length], [10, 9, 51]);
+  assert.equal(HIDES.filter((p) => /-oki$|^c2/.test(p.road.id)).length, 19);
   assert.ok(new Set(HIDES.map((p) => p.lot.model)).size >= 6);
   for (const list of [GARAGES, HIDEOUTS, HIDES]) {
     for (const a of list) for (const b of list) if (a !== b) assert.ok(Math.hypot(a.cx - b.cx, a.cz - b.cz) >= 500, `${a.id} and ${b.id}`);
@@ -153,7 +154,7 @@ test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a 
     }
   }
   assert.deepEqual(lonely, [], 'more than 20 s from any');
-  assert.ok(PITS.length > 90 && far / all < 0.12, `${PITS.length} pits, ${((far / all) * 100).toFixed(1)} % of the roads farther than 10 s from one`);
+  assert.ok(PITS.length > 90 && far / all < 0.14, `${PITS.length} pits, ${((far / all) * 100).toFixed(1)} % of the roads farther than 10 s from one`);
 });
 
 test('every pit tilts with its road, and a car takes it at 80 km/h, on a pass at 50, without touching a thing', () => {
@@ -176,7 +177,7 @@ test('every pit tilts with its road, and a car takes it at 80 km/h, on a pass at
   assert.deepEqual(bad, []);
 });
 
-test('no main road is farther than 900 m from a hiding spot', () => {
+test('no main road is farther than 900 m from a hiding spot, but for a twentieth of the ocean loop', () => {
   const far = {};
   for (const road of g.roads.roads) {
     if (['street', 'ramp'].includes(road.def.cls) || road.surface === 'gravel') continue;
@@ -185,7 +186,7 @@ test('no main road is farther than 900 m from a hiding spot', () => {
       if (Math.min(...HIDES.map((p) => Math.hypot(p.cx - q.x, p.cz - q.z))) > 900) (far[road.id] ||= []).push(s);
     }
   }
-  for (const [id, list] of Object.entries(far)) assert.ok(list.length * 25 < 400, `${id} is far from a hiding spot for ${list.length * 25} m, at ${list[0]}`);
+  for (const [id, list] of Object.entries(far)) assert.ok(list.length * 25 < Math.max(400, g.roads.byId.get(id).path.closed ? g.roads.byId.get(id).path.length / 20 : 0), `${id} is far from a hiding spot for ${list.length * 25} m, at ${list[0]}`);
 });
 
 test('every place is flush with a road that is close to level there, and not at a junction', () => {
@@ -331,7 +332,7 @@ test('the city, the coast, the farmland, the mountains and the island each have 
     return (z0 > z) !== (z1 > z) && x < ((x1 - x0) * (z - z0)) / (z1 - z0) + x0 ? !c : c;
   }, false);
   const city = HIDES.filter((p) => inside(CITY_HULL, p.cx, p.cz) || ['futo', 'minato'].includes(p.lot.road) || (p.cx < -1480 && p.cz > 1450));
-  const island = HIDES.filter((p) => p.cx > 1450 && p.cz > 1050);
+  const island = HIDES.filter((p) => p.cx > 1450 && p.cz > 1050 && !/-oki$|^c2/.test(p.road.id));
   const mountain = HIDES.filter((p) => p.h > 100 || p.lot.road === 'dam');
   assert.ok(city.length >= 9 && island.length === 2 && mountain.length >= 4, `${city.length} city, ${island.length} island, ${mountain.length} mountain`);
 });

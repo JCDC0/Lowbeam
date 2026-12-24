@@ -1,13 +1,12 @@
 /**
  * The mountains as the horizon: one coarse sheet over all the high land, drawn from where the real ground stops being
  * drawn to the far side of the map. It takes the ground's own colors (snow, crag, meadow), light and thin mountain haze
- * (`uHigh` in psx.js), so there is no line where the two meet. The camera sees 1,900 m, so what lies farther is pulled in toward the eye along
+ * (`uHigh` in psx.js), so there is no line where the two meet. The camera sees 3,400 m, so what lies farther is pulled in toward the eye along
  * its own line of sight, which changes its depth and nothing on the screen.
  */
 
 import * as THREE from 'three';
 import { HIGH_FOG, psxLambert } from '../render/psx.js';
-import { SKY_HORIZON_GLSL } from '../render/sky.js';
 import { fbm } from '../core/rng.js';
 import { highGround } from './build-terrain.js';
 
@@ -15,21 +14,18 @@ import { highGround } from './build-terrain.js';
 const EVERY = 4;
 const LOWEST = 3;
 /** From here on the sheet shows; up to `SUNK_TO` it lies `SUNK` meters low, under the real ground that may still be there. */
-const FROM = 440;
+const FROM = 1350;
 const SUNK = 16;
-const SUNK_TO = 1000;
-/** Distances over the first are squeezed into the second: the far plane is at 1,900 m. */
-const TRUE_TO = 1100;
-const SQUEEZE = 700;
+const SUNK_TO = 1750;
+/** Distances over the first are squeezed into the second: the far plane is at 3,400 m. */
+const TRUE_TO = 2000;
+const SQUEEZE = 1200;
 
 /** Woods seen from far, over the ground's color. */
 const WOOD = new THREE.Color(0x4a4a2a);
 
-/** The haze takes the color of the sky behind it from the first distance to the second: ridge behind ridge, each paler. */
-const HAZE = [500, 3000];
-
-/** @param {import('./ground.js').Ground} ground @param {import('../render/sky.js').SkyView} skyView */
-export function buildRange(ground, skyView) {
+/** @param {import('./ground.js').Ground} ground */
+export function buildRange(ground) {
   const { hf } = ground;
   const n = Math.floor((hf.n - 1) / EVERY) + 1;
   const at = (/** @type {number} */ i, /** @type {number} */ j) => hf.h[Math.min(n - 1, Math.max(0, j)) * EVERY * hf.n + Math.min(n - 1, Math.max(0, i)) * EVERY];
@@ -81,31 +77,19 @@ export function buildRange(ground, skyView) {
   const patch = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     patch.call(mat, shader, renderer);
-    for (const k of ['uHorizon', 'uHorizonC', 'uGlow', 'uSunDir', 'uSunCol', 'uSunGlow', 'uCity']) shader.uniforms[k] = skyView.uniforms[k];
-    shader.vertexShader = `varying float vAway;\nvarying vec3 vSight;\n${shader.vertexShader}`
+    shader.vertexShader = `varying float vAway;\n${shader.vertexShader}`
       .replace('#include <begin_vertex>', `#include <begin_vertex>
 vec3 truly = transformed;
 vAway = distance(truly.xz, cameraPosition.xz);
 float away = distance(truly, cameraPosition);
 truly.y -= ${SUNK.toFixed(1)} * (1.0 - smoothstep(${FROM.toFixed(1)}, ${SUNK_TO.toFixed(1)}, vAway));
-vSight = truly - cameraPosition;
 float near_ = away < ${TRUE_TO.toFixed(1)} ? away : ${TRUE_TO.toFixed(1)} + ${SQUEEZE.toFixed(1)} * (1.0 - exp((${TRUE_TO.toFixed(1)} - away) / 1600.0));
 transformed = cameraPosition + (truly - cameraPosition) * (near_ / max(away, 1.0));`)
       .replace(HIGH_FOG, `// Even low land keeps a little of its own shape, or a hill is a cutout.
 vHigh = max(smoothstep(uHigh.x, uHigh.y, truly.y), 0.4 * smoothstep(15.0, 110.0, truly.y));
 vFogDepth = away * (1.0 - uHigh.z * vHigh);`);
     shader.fragmentShader = `varying float vAway;
-varying vec3 vSight;
-uniform vec3 uHorizon;
-uniform vec3 uHorizonC;
-uniform vec3 uGlow;
-uniform vec3 uSunDir;
-uniform vec3 uSunCol;
-uniform float uSunGlow;
-uniform float uCity;
-${SKY_HORIZON_GLSL}
 ${shader.fragmentShader}`
-      .replace('fogColor, fogFactor )', `mix(fogColor, skyHorizon(normalize(vSight)), smoothstep(${HAZE[0].toFixed(1)}, ${HAZE[1].toFixed(1)}, vAway) * 0.8), fogFactor)`)
       .replace('#include <color_fragment>', `#include <color_fragment>\nif (vAway < ${FROM.toFixed(1)}) discard;`);
   };
   mat.customProgramCacheKey = () => 'psx-range';

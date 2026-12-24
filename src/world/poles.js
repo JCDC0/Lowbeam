@@ -10,6 +10,7 @@
 import { makeRng } from '../core/rng.js';
 import { cityStyle, SEED } from './layout.js';
 import { hamletAt } from './fields.js';
+import { inRunIn } from './lots.js';
 import { SKIRT } from './roads.js';
 
 /** Meters: the pole's height and foot radius, the spacing, the longest span a wire makes. */
@@ -80,7 +81,7 @@ export function placePoles(ground, circles) {
         const off = road.hwAt(ps) + (road.walk ? road.walk - 0.3 : SKIRT + 0.6);
         const x = q.x + lx * off;
         const z = q.z + lz * off;
-        if (taken(x, z, 1.8)) continue;
+        if (taken(x, z, 1.8) || ground.lots.some((pad) => inRunIn(pad, x, z))) continue;
         if (ground.roads.query(x, z, hit, 0) && hit.road !== road) continue;
         const y = road.walk ? road.heightAt(ps) + 0.16 : ground.at(x, z).h;
         if (ground.roads.carriageway(x, z, POLE.r + 0.3, y)) continue;

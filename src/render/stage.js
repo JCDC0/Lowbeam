@@ -190,7 +190,7 @@ export function createStage(canvas) {
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.25, 1900);
+  const camera = new THREE.PerspectiveCamera(62, 4 / 3, 0.25, 3400);
 
   const target = new THREE.WebGLRenderTarget(320, 240, {
     minFilter: THREE.LinearFilter,

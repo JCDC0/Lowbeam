@@ -2,8 +2,9 @@
  * Tree meshes: nine forest species plus street zelkova and ginkgo, at their true size. A tree is a trunk and
  * limbs in bark, a dark heart of leaves without holes, and round it large cutout leaf cards whose normals
  * point out of the crown and whose vertex colors darken toward its middle and foot. Wood and leaves share one
- * geometry and one material, so a species' shape is one draw call a chunk. Past about 100 m a chunk is one
- * draw call in all: a cross of two cards a tree, each showing that very shape (`farTreeAtlas`).
+ * geometry and one material, and all the trees near the camera are one draw call (`Stand`), which leaves out every
+ * tree a camera does not see, the shadow maps' cameras too. Past about 100 m a chunk is one draw call: a cross of
+ * two cards a tree, each showing that very shape (`farTreeAtlas`).
  */
 
 import * as THREE from 'three';
@@ -19,8 +20,6 @@ import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 /** @typedef {{ c: V3, r: number, lo: number, hi: number }} Crown the middle of a crown, its reach, its foot and top */
 /** @typedef {{ geo: THREE.BufferGeometry, leafStart: number, bounds: TreeBounds, crown: Crown | null }} SpeciesParts `leafStart` is the first vertex that is not wood */
 
-/** A species shows one more of its shapes in a chunk for every so many trees there: each shape is a draw call. */
-const PER_SHAPE = 16;
 /** Side of a square tree chunk, meters. */
 export const TREE_CHUNK = 125;
 /** How much farther the real trees stand for a camera that looks down, meters. */
@@ -28,8 +27,10 @@ const DOWN_REACH = 150;
 /** Far two-card cross switch distance and hysteresis return distance, meters. */
 export const FAR_SWITCH = 170;
 export const NEAR_SWITCH = 150;
-/** Outer chunk visibility range matching world.js (`FOG.far + 180`). */
-export const TREE_DRAW = 600;
+/** No tree is drawn beyond this, meters; the haze ends sooner (`World.update`). */
+export const TREE_DRAW = 1800;
+/** From these distances on a far chunk draws only this share of its trees: the wood stays as dark, since they stand one behind the other. */
+const THIN = [[1050, 0.34], [620, 0.6]];
 /** Number of seeded shapes per species. */
 export const TREE_VARIANTS = 4;
 /** Species indices of the street trees placed by greenery.js, after the forest's. */
@@ -48,6 +49,8 @@ const _b = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _w = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _frustum = new THREE.Frustum();
 
 /** Collects triangles in one layout for wood and leaves: position, normal, color, place in the leaf atlas. */
 export class CardBuilder {
@@ -487,12 +490,12 @@ export function farTreeGeometry() {
   return g;
 }
 
-/** @type {{ wood: THREE.Material, leaf: THREE.Material, far: THREE.Material, farDepth: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
+/** @type {{ wood: THREE.Material, leaf: THREE.Material, stand: THREE.Material, far: THREE.Material, farDepth: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
 let matCache = null;
 
 /**
  * The shared materials: `wood` in plain vertex colors (planters, pots, hedge cores), `leaf` for everything cut from the leaf
- * atlas, lit by the headlights and lamps too, and `far` for the crosses, whose instances carry their tile in `aTile`.
+ * atlas, lit by the headlights and lamps too, `stand` the same for the near trees, and `far` for the crosses, whose instances carry their tile in `aTile`.
  */
 export function treeMaterials() {
   if (!matCache) {
@@ -512,9 +515,12 @@ export function treeMaterials() {
     farDepth.onBeforeCompile = (shader) => {
       shader.vertexShader = `attribute vec2 aTile;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile;');
     };
+    // One for what is instanced and one for the stand, or three.js would change its program back and forth.
+    const leafy = () => psxLambert({ map: foliageAtlas(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, leaf: true, baked: true });
     matCache = {
       wood: psxLambert({ vertexColors: true }),
-      leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, leaf: true, baked: true }),
+      leaf: leafy(),
+      stand: leafy(),
       far,
       farDepth,
       farGeo: farTreeGeometry(),
@@ -555,19 +561,20 @@ export function treeTint(kind, tint, hue, out) {
  *   cx: number,
  *   cz: number,
  *   isFar: boolean,
- *   nearObj: THREE.Object3D | null,
+ *   nearObj: THREE.Object3D | Planted | null,
  *   farObj: THREE.Object3D,
  *   setDistance: (dist: number) => void,
+ *   thin: (dist: number) => void,
  *   showInShadow: (wide: boolean) => void,
  * }} ChunkLOD
  */
 
 /**
  * Creates a THREE.LOD that switches between full geometry and its far stand-in at 170 m
- * with 20 m of hysteresis (`< 150 m` switches back near, `>= 600 m` hides both). A `near` given as a function is
+ * with 20 m of hysteresis (`< 150 m` switches back near, `TREE_DRAW` hides both). A `near` given as a function is
  * built the first time it is seen: most of the map's trees never are.
  * @param {number} cx @param {number} cz
- * @param {THREE.Object3D | (() => THREE.Object3D)} near @param {THREE.Object3D} farObj
+ * @param {THREE.Object3D | (() => THREE.Object3D | Planted)} near @param {THREE.Object3D} farObj
  * @returns {ChunkLOD}
  */
 export function createChunkLOD(cx, cz, near, farObj) {
@@ -578,18 +585,26 @@ export function createChunkLOD(cx, cz, near, farObj) {
   lod.nearObj = typeof near === 'function' ? null : near;
   lod.farObj = farObj;
   lod.frustumCulled = false;
-  if (lod.nearObj) lod.add(lod.nearObj);
+  if (lod.nearObj) lod.add(/** @type {THREE.Object3D} */ (lod.nearObj));
   lod.add(farObj);
   lod.setDistance = (dist) => {
     if (!lod.isFar && dist > FAR_SWITCH) lod.isFar = true;
     else if (lod.isFar && dist < NEAR_SWITCH) lod.isFar = false;
     const inRange = dist < TREE_DRAW;
-    if (inRange && !lod.isFar && !lod.nearObj) lod.add((lod.nearObj = /** @type {() => THREE.Object3D} */ (near)()));
+    if (inRange && !lod.isFar && !lod.nearObj) {
+      lod.nearObj = /** @type {() => THREE.Object3D | Planted} */ (near)();
+      if (!(lod.nearObj instanceof Planted)) lod.add(lod.nearObj);
+    }
     if (lod.nearObj) lod.nearObj.visible = inRange && !lod.isFar;
     lod.farObj.visible = inRange && lod.isFar;
+    lod.thin(dist);
+  };
+  lod.thin = (dist) => {
+    const far = /** @type {any} */ (farObj);
+    if (far.isInstancedMesh) far.count = Math.ceil(far.instanceMatrix.count * (THIN.find(([from]) => dist > from)?.[1] ?? 1));
   };
   lod.showInShadow = (wide) => {
-    if (lod.nearObj) lod.nearObj.visible = !wide;
+    if (lod.nearObj && !(lod.nearObj instanceof Planted)) lod.nearObj.visible = !wide;
     lod.farObj.visible = wide;
   };
   lod.update = (camera) => {
@@ -655,11 +670,115 @@ function treeMesh(geo, mat, list, sphere, size) {
   return mesh;
 }
 
+/** Every tree near the camera, whatever its shape, in one draw call. */
+class Stand {
+  /** @param {string} name @param {THREE.Material} mat */
+  constructor(name, mat) {
+    const shapes = Array.from({ length: SPECIES_COUNT * TREE_VARIANTS }, (_, k) => treeParts(Math.floor(k / TREE_VARIANTS), k % TREE_VARIANTS).geo);
+    this.mesh = new THREE.BatchedMesh(1024, shapes.reduce((n, g) => n + g.getAttribute('position').count, 0), 0, mat);
+    this.shapes = shapes.map((g) => this.mesh.addGeometry(g));
+    this.mesh.name = `${name}-near`;
+    this.balls = shapes.map((g) => (g.computeBoundingSphere(), /** @type {THREE.Sphere} */ (g.boundingSphere)));
+    /** Each tree's bounding sphere by its id: x, y, z, radius (under 0: no tree). */
+    this.at = new Float32Array(1024 * 4).fill(-1);
+    this.mesh.onBeforeRender = (_r, _s, camera) => this.pick(camera);
+    this.mesh.sortObjects = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.count = 0;
+    /** Places of felled trees, for the next ones: `BatchedMesh.addInstance` sorts its own list of them for every tree. @type {number[]} */
+    this.free = [];
+  }
+
+  /** @param {Standing[]} list @returns {number[]} */
+  plant(list) {
+    while (this.count + list.length > this.mesh.maxInstanceCount) {
+      this.mesh.setInstanceCount(this.mesh.maxInstanceCount * 2);
+      const more = new Float32Array(this.mesh.maxInstanceCount * 4).fill(-1);
+      more.set(this.at);
+      this.at = more;
+    }
+    this.count += list.length;
+    return list.map((t) => {
+      const shape = this.shapes[t.kind * TREE_VARIANTS + t.variant];
+      const id = this.free.pop() ?? this.mesh.addInstance(shape);
+      this.mesh.setGeometryIdAt(id, shape);
+      _m.makeRotationY(t.yaw).scale(_v.set(t.s, t.s * t.tall, t.s)).setPosition(t.x, t.y, t.z);
+      this.mesh.setMatrixAt(id, _m);
+      this.mesh.setColorAt(id, _col.setRGB(t.r, t.g, t.b));
+      const ball = this.balls[t.kind * TREE_VARIANTS + t.variant];
+      _v.copy(ball.center).applyMatrix4(_m);
+      this.at.set([_v.x, _v.y, _v.z, ball.radius * t.s * Math.max(1, t.tall)], id * 4);
+      return id;
+    });
+  }
+
+  /** @param {number[]} ids */
+  fell(ids) {
+    for (const id of ids) {
+      this.at[id * 4 + 3] = -1;
+      this.free.push(id);
+    }
+    this.count -= ids.length;
+  }
+
+  /**
+   * Lists the trees a camera sees for the draw call, as `BatchedMesh.onBeforeRender` does, but by the spheres kept here: that one works each of
+   * them out anew from its matrix, 0.7 ms a frame over the three cameras.
+   * @param {THREE.Camera} camera
+   */
+  pick(camera) {
+    const mesh = /** @type {any} */ (this.mesh);
+    _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const p = _frustum.planes.flatMap((k) => [k.normal.x, k.normal.y, k.normal.z, k.constant]);
+    const { at } = this;
+    const [starts, counts, order] = [mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._indirectTexture.image.data];
+    let n = 0;
+    for (let id = 0, end = mesh._instanceInfo.length; id < end; id++) {
+      const o = id * 4;
+      const r = at[o + 3];
+      if (r < 0) continue;
+      let k = 0;
+      while (k < 24 && p[k] * at[o] + p[k + 1] * at[o + 1] + p[k + 2] * at[o + 2] + p[k + 3] >= -r) k += 4;
+      if (k < 24) continue;
+      const geo = mesh._geometryInfo[mesh._instanceInfo[id].geometryIndex];
+      starts[n] = geo.start;
+      counts[n] = geo.count;
+      order[n] = id;
+      n++;
+    }
+    mesh._indirectTexture.needsUpdate = true;
+    mesh._multiDrawCount = n;
+    mesh._visibilityChanged = false;
+  }
+}
+
+/** One chunk's trees in the stand: there while it is `visible`. */
+class Planted {
+  /** @param {Stand} stand @param {Standing[]} list */
+  constructor(stand, list) {
+    this.stand = stand;
+    this.list = list;
+    /** @type {number[] | null} */
+    this.ids = null;
+  }
+
+  get visible() {
+    return !!this.ids;
+  }
+
+  set visible(on) {
+    if (on === this.visible) return;
+    if (this.ids) this.stand.fell(this.ids);
+    this.ids = on ? this.stand.plant(this.list) : null;
+  }
+}
+
 /**
- * Draws standing trees in chunks: near, a mesh for each shape in the chunk; far, one mesh of crosses.
+ * Draws standing trees in chunks: near, in the one stand; far, one mesh of crosses a chunk.
  * @param {string} name
  * @param {Standing[]} trees
- * @returns {{ group: THREE.Group, chunks: { mesh: ChunkLOD, x: number, z: number }[] }}
+ * @returns {{ group: THREE.Group, chunks: { mesh: ChunkLOD, x: number, z: number }[], stand: THREE.BatchedMesh }}
  */
 export function buildTreeChunks(name, trees) {
   const mats = treeMaterials();
@@ -673,38 +792,26 @@ export function buildTreeChunks(name, trees) {
   }
   const group = new THREE.Group();
   group.name = name;
+  const stand = new Stand(name, mats.stand);
+  group.add(stand.mesh);
   /** @type {{ mesh: ChunkLOD, x: number, z: number }[]} */
   const chunks = [];
+  const deal = makeRng(31);
   for (const list of buckets.values()) {
+    // In no order, so that a part of them stands evenly over the chunk (`THIN`).
+    for (let i = list.length - 1; i > 0; i--) {
+      const k = Math.floor(deal.next() * (i + 1));
+      [list[i], list[k]] = [list[k], list[i]];
+    }
     const x = (Math.floor(list[0].x / TREE_CHUNK) + 0.5) * TREE_CHUNK;
     const z = (Math.floor(list[0].z / TREE_CHUNK) + 0.5) * TREE_CHUNK;
-    const count = new Array(SPECIES_COUNT).fill(0);
-    for (const t of list) count[t.kind]++;
     let lo = Infinity;
     let hi = -Infinity;
     for (const t of list) {
-      t.variant %= Math.ceil(count[t.kind] / PER_SHAPE);
       lo = Math.min(lo, t.y);
       hi = Math.max(hi, t.y + 26);
     }
     const sphere = new THREE.Sphere(new THREE.Vector3(x, (lo + hi) / 2, z), Math.hypot(TREE_CHUNK * 0.71 + 5, (hi - lo) / 2));
-    const near = () => {
-      const g = new THREE.Group();
-      g.name = `${name}-near`;
-      /** @type {Map<number, Standing[]>} */
-      const shapes = new Map();
-      for (const t of list) {
-        const k = t.kind * TREE_VARIANTS + t.variant;
-        const same = shapes.get(k);
-        if (same) same.push(t);
-        else shapes.set(k, [t]);
-      }
-      for (const [k, same] of shapes) {
-        const parts = treeParts(Math.floor(k / TREE_VARIANTS), k % TREE_VARIANTS);
-        g.add(treeMesh(parts.geo, mats.leaf, same, sphere, (t) => [t.s, t.s * t.tall, 0]));
-      }
-      return g;
-    };
     const tiles = new Float32Array(list.length * 2);
     list.forEach((t, i) => {
       const k = t.kind * TREE_VARIANTS + t.variant;
@@ -721,12 +828,12 @@ export function buildTreeChunks(name, trees) {
     });
     far.customDepthMaterial = mats.farDepth;
     far.name = `${name}-far`;
-    const lod = createChunkLOD(x, z, near, far);
+    const lod = createChunkLOD(x, z, () => new Planted(stand, list), far);
     lod.name = name;
     group.add(lod);
     chunks.push({ mesh: lod, x, z });
   }
-  return { group, chunks };
+  return { group, chunks, stand: stand.mesh };
 }
 
 /**

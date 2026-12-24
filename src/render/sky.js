@@ -7,6 +7,9 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
+import { SKY_HORIZON_GLSL, psxUniforms } from './psx.js';
+
+export { SKY_HORIZON_GLSL };
 
 const R = 700;
 
@@ -15,23 +18,6 @@ varying vec3 vDir;
 void main() {
   vDir = position;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`;
-
-export const SKY_HORIZON_GLSL = /* glsl */ `
-vec3 skyHorizon(vec3 d) {
-  float dLen = length(d.xz);
-  vec2 toward = dLen > 1.0e-4 ? d.xz / dLen : vec2(0.0, 1.0);
-  float sLen = length(uSunDir.xz);
-  vec2 sunward = sLen > 1.0e-4 ? uSunDir.xz / sLen : vec2(0.0, 1.0);
-  float side = pow(max(clamp(0.5 + 0.5 * dot(toward, sunward), 0.0, 1.0), 1.0e-5), 1.6);
-  vec3 c = mix(uHorizonC, uHorizon, side);
-  vec3 flatDir = vec3(toward.x, 0.0, toward.y);
-  float south = max(0.0, flatDir.z);
-  c = mix(c, uGlow, south * 0.45 * max(0.0, 1.0 - abs(flatDir.x) * 0.6) * uCity);
-  float sd = max(dot(flatDir, uSunDir), 0.0);
-  c += uSunCol * (pow(max(sd, 1.0e-5), 6.0) * 0.22 + pow(max(sd, 1.0e-5), 48.0) * 0.55) * uSunGlow;
-  return c;
 }
 `;
 
@@ -128,6 +114,11 @@ function halo(r) {
   return g;
 }
 
+const horizonUniforms = () => {
+  const { uHorizon, uHorizonC, uGlow, uSunDir, uSunCol, uSunGlow, uCity } = psxUniforms;
+  return { uHorizon, uHorizonC, uGlow, uSunDir, uSunCol, uSunGlow, uCity };
+};
+
 export class SkyView {
   constructor() {
     this.group = new THREE.Group();
@@ -136,11 +127,13 @@ export class SkyView {
 
     const u = (v) => ({ value: v });
     this.uniforms = {
-      uZenith: u(new THREE.Color()), uMid: u(new THREE.Color()), uHorizon: u(new THREE.Color()), uGlow: u(new THREE.Color()),
-      uZenithC: u(new THREE.Color()), uMidC: u(new THREE.Color()), uHorizonC: u(new THREE.Color()),
-      uBelow: u(new THREE.Color()), uSunDir: u(new THREE.Vector3(0, 1, 0)), uSunCol: u(new THREE.Color()),
+      // The horizon's own are shared with every material: what is lost in the haze takes the color of the sky behind it.
+      ...horizonUniforms(),
+      uZenith: u(new THREE.Color()), uMid: u(new THREE.Color()),
+      uZenithC: u(new THREE.Color()), uMidC: u(new THREE.Color()),
+      uBelow: u(new THREE.Color()),
       uCloudLit: u(new THREE.Color()), uCloudDark: u(new THREE.Color()),
-      uSunGlow: u(0), uCity: u(1), uCloud: u(0), uTime: u(0),
+      uCloud: u(0), uTime: u(0),
     };
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(R, 32, 16),
