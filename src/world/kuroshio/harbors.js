@@ -15,7 +15,7 @@ const CABLE = { every: 12, foot: 1.3, edge: 0.4, sag: 8, pair: 0.35 };
 const MASTS = [-3045, -2972, -2900, -2830].map((x) => ({ x, z: 3345 }));
 const MAST = { h: 18, r: 0.3 };
 /**
- * The high bridges of the ocean loop (`LOOP.crests`): two gates each, this far from the middle, their legs outside the deck, their tops over the
+ * The high bridges of the ocean line (`LOOP.crests`): two gates each, this far from the middle, their legs outside the deck, their tops over the
  * water; from the head of each leg stays run down to the deck's edge, so many each way, so many meters apart.
  */
 const GATE = { apart: 130, leg: 16.6, foot: -15, top: 74, stays: 9, step: 13, head: 1.6 };
@@ -93,7 +93,7 @@ function placeGates(ground, boxes, cables) {
   const aside = LOOP.hw + LOOP.median / 2;
   const edge = aside + LOOP.hw + 0.4;
   const point = (/** @type {number} */ s, /** @type {number} */ d, /** @type {number} */ y) => {
-    p.sample(p.wrapS(s), q);
+    p.sample(s, q);
     return [q.x + q.tz * (d - aside), y, q.z - q.tx * (d - aside)];
   };
   return LOOP.crests.flatMap(([cx, cz]) => [-1, 1].map((way) => {

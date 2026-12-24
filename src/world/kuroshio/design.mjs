@@ -41,9 +41,10 @@ export const COAST = [
 /** Hoshi island, then the torii rock off Shirahama beach. */
 export const ISLANDS = [
   [
-    [1490, 1440], [1540, 1340], [1680, 1270], [1860, 1210], [2020, 1130], [2150, 1110], [2230, 1200],
-    [2260, 1390], [2230, 1580], [2130, 1750], [1990, 1850], [1820, 1880], [1670, 1820], [1580, 1710],
-    [1510, 1580],
+    [1490, 1440], [1540, 1340], [1680, 1270], [1860, 1200], [2020, 1130], [2200, 1090], [2380, 980], [2520, 800], [2720, 690], [3000, 660],
+    [3300, 690], [3620, 810], [3920, 990], [4140, 1240], [4270, 1560], [4320, 1950], [4310, 2330], [4260, 2700], [4150, 3040], [3950, 3320],
+    [3690, 3490], [3360, 3590], [3000, 3610], [2650, 3590], [2300, 3550], [1950, 3530], [1600, 3500], [1230, 3450], [900, 3370], [650, 3260],
+    [470, 3120], [400, 2950], [450, 2740], [620, 2570], [820, 2450], [1000, 2340], [1140, 2210], [1270, 2060], [1410, 1950], [1500, 1830], [1520, 1680],
   ],
   [
     [-728, 2154], [-714, 2126], [-686, 2118], [-662, 2134], [-658, 2160], [-680, 2178], [-710, 2176],
@@ -93,54 +94,93 @@ export const INTERCHANGES = [
 ];
 
 /**
- * The ocean loop: one closed ring of two carriageways round the whole coast, nearly all of it over the sea. The deck runs `sea` meters up;
- * it touches the land only on islands made for it (`coast.js` draws them along the line): on those with an interchange (`ics`, all of the
- * 'drop' kind) it passes `over` above the link road, on the others (`rests`, a roadside pit for each way) it comes down to the ground, `rest` meters up.
- * `crests` are the high bridges, [x, z, height]. All of them are given by a point near the line. With a deck the grade limit
- * is that of the ground under it, which the road follows only on the islands.
+ * The ocean line: the coast expressway's other half. It leaves the pass road at the cape, where the coast expressway ends, goes round the whole
+ * south-east over the sea, crosses Hoshi Island on a viaduct and comes in to the port city opposite the coast expressway's start, so that the two
+ * make one ring. The deck runs `sea` meters up; it passes `over` above the link road at an interchange (`ics`, all of the 'drop' kind; one with
+ * `isle` has an island made for it, `coast.js`) and comes down to the ground at the `rests` (a roadside pit for each way, on made islands but for the ones on Hoshi), `rest` meters up.
+ * `crests` are the high bridges, [x, z, height]. All of them are given by a point near the line. At its two ends it takes the heights in `ends`, by the
+ * meters from there, and `shores` are the land under those. With a deck the grade limit is that of the ground under it, which the road follows only on the islands.
  */
 export const LOOP = {
-  id: 'c2', name: 'KUROSHIO OCEAN LOOP', jp: '黒潮環状線', cls: 'expressway', surface: 'asphalt',
+  id: 'c2', name: 'KUROSHIO OCEAN LINE', jp: '黒潮海上線', cls: 'expressway', surface: 'asphalt',
   hw: 5.6, median: 3.2, lanes: 3, limit: 120, priority: 3.15, smooth: 30, maxGrade: 0.3, lines: 'lanes',
   points: [
-    [-4110, 2747], [-4110, 2200], [-4100, 1200], [-4115, 0], [-4110, -1200], [-4090, -2400], [-4000, -3250], [-3600, -3850],
-    [-2950, -4060], [-2000, -4090], [-600, -4080], [800, -4070], [2000, -4085], [2700, -4080], [3150, -4080], [3600, -4065],
-    [4030, -3780], [4120, -3200], [3950, -2400], [3600, -1500], [3250, -600], [2840, 250], [2580, 780], [2560, 1050], [2560, 1320],
-    [2560, 1600], [2540, 1880], [2370, 2320], [1950, 2700], [1300, 2910], [400, 2990], [-500, 3000], [-800, 3000], [-1080, 3000], [-1360, 3000], [-1660, 3050],
-    [-2300, 3420], [-2950, 3830], [-3550, 3890], [-3980, 3600], [-4110, 3180],
+    [3240, -3040], [3281, -3160], [3300, -3290], [3292, -3430], [3262, -3580], [3240, -3730], [3258, -3880], [3330, -4015], [3450, -4110], [3600, -4145], [3760, -4112],
+    [3895, -4010], [4000, -3850], [4070, -3650], [4120, -3200], [3950, -2400], [3600, -1500], [3250, -600], [2840, 250], [2580, 780], [2560, 1050], [2560, 1320],
+    [2560, 1600], [2540, 1880], [2370, 2320], [1950, 2700], [1300, 2910], [950, 2950], [400, 2990], [-500, 3000], [-800, 3000], [-1080, 3000], [-1360, 3000], [-1660, 3050],
+    [-2300, 3420], [-2950, 3830], [-3450, 3910], [-3830, 3745], [-4070, 3420], [-4115, 3090], [-3990, 2860], [-3760, 2752], [-3560, 2741], [-3330, 2740],
   ],
   sea: 16, over: 20, rest: 8.8,
-  ics: [
-    { id: 'ic-okinohama', road: 'minato-oki', name: 'MINATO OFFSHORE', jp: '湊沖', kind: 'drop', at: [-4110, 2747.4], reach: 205, before: 270 },
-    { id: 'ic-misaki', road: 'misaki-oki', name: 'CAPE OFFSHORE', jp: '岬沖', kind: 'drop', at: [3150, -4080], reach: 205, before: 270 },
-    { id: 'ic-hoshi', road: 'hoshi-oki', name: 'HOSHI EAST', jp: '星島東', kind: 'drop', at: [2560, 1320], reach: 205, before: 270 },
-    { id: 'ic-shirahama', road: 'shirahama-oki', name: 'SHIRAHAMA OFFSHORE', jp: '白浜沖', kind: 'drop', at: [-1080, 3000], reach: 205, before: 270 },
+  ends: {
+    start: { road: 'kuro', arrive: 'c1-f', stub: 'c2-start-f', heights: [[0, 16.5], [30, 17.8], [400, 32.6], [450, 32.6], [880, 16]] },
+    end: { road: 'minato', arrive: 'c1-r', stub: 'c2-start-r', heights: [[0, 5], [40, 6], [330, 16]] },
+  },
+  shores: [
+    { points: [[3240, -3040], [3281, -3160], [3300, -3290], [3292, -3430], [3270, -3540]], elev: [[0, 18], [200, 21], [330, 24.6], [440, 24.6], [510, 14]] },
+    { points: [[-3330, 2740], [-3560, 2741], [-3660, 2743]], elev: [[0, 6], [230, 7], [330, 3]] },
   ],
-  rests: [[4094, -3621], [3659, -1647], [2847, 235], [2300, 2410], [1255, 2919], [70, 2999], [-2151, 3327], [-3781, 3784], [-4103, 1597], [-4115, -6], [-4108, -1610], [-4014, -3208], [-2811, -4078], [-1208, -4087], [396, -4071], [2000, -4085]],
-  crests: [[4011, -2609, 30], [3289, -691, 30], [-2912, 3816, 30], [-4104, 795, 30], [-4089, -2412, 30], [-2010, -4090, 30], [1198, -4074, 30]],
+  ics: [
+    { id: 'ic-hoshi', road: 'hoshi-oki', name: 'HOSHI RESORT', jp: '星島リゾート', kind: 'drop', at: [2560, 1320], reach: 205, before: 270 },
+    { id: 'ic-marina', road: 'marina', name: 'HOSHI CIRCUIT', jp: '星島サーキット', kind: 'drop', at: [950, 2950], reach: 205, before: 270 },
+    { id: 'ic-shirahama', road: 'shirahama-oki', name: 'SHIRAHAMA OFFSHORE', jp: '白浜沖', kind: 'drop', at: [-1080, 3000], reach: 205, before: 270, isle: true },
+  ],
+  rests: [[4094, -3621], [3659, -1647], [2847, 235], [2286, 2412], [-65, 2997], [-2151, 3327], [-3640, 3850], [-4090, 3000]],
+  crests: [[4011, -2609, 30], [3289, -691, 30], [-2912, 3808, 30]],
 };
 
 /** Every main road except the expressway, in build order (highest priority wins at a crossing). */
 export const ROADS = [
   {
-    id: 'minato-oki', name: 'MINATO OFFSHORE BRIDGE', jp: '湊沖大橋', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 80, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
-    points: [[-3329.7, 2747.4], [-3500, 2747.4], [-3700, 2747.4], [-3900, 2747.4], [-4110, 2747.4], [-4375, 2747.4]],
-    elev: [[0, 6], [250, 9], [318, 7], [345, -6], [415, -6], [442, 7], [520, 9], [985, 9]],
-    deck: [[200, 7.5], [330, 11], [430, 11], [535, 8.8]],
+    id: 'hoshi-oki', name: 'HOSHI AVENUE', jp: '星島大通り', cls: 'arterial', surface: 'asphalt', walk: 3,
+    lamps: [{ all: true, every: 36 }],
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.79, smooth: 40, maxGrade: 0.08, lines: 'lanes',
+    points: [[2102, 1380], [2204.6, 1346.3], [2330, 1322], [2450, 1320], [2560, 1320], [2825, 1320], [3050, 1330], [3350, 1365], [3650, 1420], [3900, 1480], [4117, 1540]],
+    elev: [[0, 9], [2100, 9]],
   },
   {
-    id: 'misaki-oki', name: 'CAPE OFFSHORE BRIDGE', jp: '岬沖大橋', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 80, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
-    points: [[3233.1, -3042.5], [3261.8, -3117.2], [3300, -3230], [3290, -3340], [3215, -3480], [3160, -3640], [3150, -3800], [3150, -4080], [3150, -4345]],
-    elev: [[0, 18], [200, 21], [330, 24.6], [440, 24.6], [490, 14], [530, -10], [600, -14], [680, -10], [735, 2], [800, 9], [1300, 9]],
-    deck: [[425, 24], [500, 22], [720, 12], [890, 8.8]],
+    id: 'shima', name: 'HOSHI COAST ROAD', jp: '星島海岸線', cls: 'arterial', surface: 'asphalt',
+    lamps: [{ from: [4180, 2360], to: [2860, 1250], every: 40, side: -1 }],
+    open: [{ side: 'right', from: 1500, to: 2150, reach: 190 }, { side: 'right', from: 3300, to: 4700, reach: 190 }, { side: 'right', from: 5300, to: 8300, reach: 190 }],
+    hw: 6.4, lanes: 4, limit: 80, priority: 2.78, smooth: 50, maxGrade: 0.07, lines: 'lanes',
+    points: [
+      [1820, 1750], [1760, 1860], [1640, 1965], [1500, 2062], [1370, 2170], [1230, 2320], [1080, 2450], [960, 2527], [840, 2596], [700, 2695], [590, 2810], [555, 2940],
+      [610, 3080], [760, 3185], [950, 3260], [1250, 3340], [1600, 3392], [1950, 3420], [2300, 3440], [2650, 3480], [3000, 3500], [3320, 3480], [3600, 3385], [3840, 3215],
+      [4020, 2960], [4120, 2650], [4175, 2300], [4180, 1950], [4117, 1540], [4000, 1270], [3800, 1050], [3520, 890], [3220, 805], [2990, 835], [2880, 970], [2855, 1140], [2860, 1320],
+    ],
+    elev: [[0, 11], [300, 9], [1900, 8], [2700, 8], [3500, 10], [4300, 22], [4800, 30], [5400, 34], [6000, 24], [6600, 14], [7300, 9], [10400, 9]],
   },
   {
-    id: 'hoshi-oki', name: 'HOSHI EAST BRIDGE', jp: '星島東橋', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
-    points: [[2102, 1380], [2204.6, 1346.3], [2330, 1322], [2450, 1320], [2560, 1320], [2825, 1320]],
-    elev: [[0, 9], [664, 9]],
+    id: 'marina', name: 'HOSHI MARINA ROAD', jp: '星島マリーナ通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.77, smooth: 40, maxGrade: 0.07, lines: 'lanes',
+    points: [[960, 2527], [954, 2700], [950, 2820], [950, 2950], [950, 3080], [950, 3260]],
+    elev: [[0, 8.5], [740, 8.5]],
+  },
+  {
+    id: 'hoshimi', name: 'STARGAZER SKYLINE', jp: '星見スカイライン', cls: 'mountain', surface: 'asphalt',
+    hw: 6.4, lanes: 4, limit: 60, priority: 2.76, smooth: 30, maxGrade: 0.1, lines: 'lanes',
+    points: [
+      [3350, 1365], [3362, 1600], [3350, 1850], [3300, 2060], [3170, 2210], [2980, 2300], [2810, 2420], [2760, 2580], [2850, 2720], [3020, 2790], [3150, 2890], [3130, 3030],
+      [2990, 3100], [2820, 3130], [2690, 3220], [2650, 3340], [2650, 3480],
+    ],
+    elev: [[0, 9], [640, 10], [900, 26], [1300, 60], [1700, 88], [1950, 92], [2200, 81], [2550, 50], [2870, 22], [2921, 20.4]],
+  },
+  {
+    id: 'paddock', name: 'PADDOCK LANE', jp: 'パドック通り', cls: 'arterial', surface: 'asphalt', spur: true, wild: true,
+    hw: 6.4, lanes: 4, limit: 40, priority: 2.75, smooth: 20, maxGrade: 0.07, lines: 'lanes',
+    points: [[1370, 2170], [1421, 2229], [1474, 2290]],
+    elev: [[0, 8.5], [160, 9]],
+  },
+  {
+    // Closed and one way. Civilians keep off it (`spur`); racers and the police do not.
+    id: 'circuit', name: 'HOSHI CIRCUIT', jp: '星島サーキット', cls: 'arterial', surface: 'asphalt', closed: true, oneway: true, spur: true, wild: true,
+    lamps: [{ all: true, every: 44, side: -1 }],
+    open: [{ side: 'left', from: 0, to: 2900, reach: 46 }, { side: 'right', from: 0, to: 2900, reach: 95 }],
+    hw: 7, lanes: 3, limit: 160, priority: 2.74, smooth: 40, maxGrade: 0.06, lines: 'none',
+    points: [
+      [1290, 2440], [1474, 2290], [1660, 2140], [1850, 1990], [1950, 1945], [2050, 1970], [2085, 2065], [2035, 2150], [1955, 2215], [1950, 2305], [2030, 2375], [2060, 2460],
+      [1985, 2540], [1860, 2585], [1745, 2550], [1665, 2465], [1575, 2430], [1510, 2490], [1505, 2590], [1440, 2670], [1330, 2675], [1250, 2600], [1238, 2510],
+    ],
+    elev: [[0, 9], [3200, 9]],
   },
   {
     id: 'shirahama-oki', name: 'SHIRAHAMA SEA BRIDGE', jp: '白浜海上橋', cls: 'arterial', surface: 'asphalt',
@@ -783,6 +823,8 @@ export const TERRAIN = {
     { id: 'fishing-flat', kind: 'plain', core: 230, fall: 220, height: 6, points: [[1750, -1080], [2050, -1100]] },
     { id: 'cape-plateau', kind: 'plain', core: 240, fall: 260, height: 20, noise: [3, 200], points: [[3150, -2960], [3380, -3180]] },
     { id: 'hoshi-hill', kind: 'peak', x: 1880, z: 1610, height: 38, core: 10, fall: 170, noise: [3, 90] },
+    { id: 'hoshi-dake', kind: 'ridge', core: 45, fall: 330, noise: [12, 170], points: [[2900, 2530, 108], [3040, 2640, 158], [3240, 2700, 132], [3420, 2640, 78]] },
+    { id: 'hoshi-south', kind: 'ridge', core: 60, fall: 260, noise: [7, 190], points: [[2900, 3340, 34], [3300, 3300, 48], [3640, 3140, 38]] },
     { id: 'reservoir', kind: 'basin', x: -780, z: -1330, height: -4.5, core: 185, fall: 60 },
   ],
   /** Against the sea, by the distance inland (negative at sea), after the shapes. */
@@ -921,6 +963,10 @@ export const DISTRICTS = [
     polygon: [[-3215, 1960], [-3080, 1720], [-2850, 1450], [-2640, 1300], [-2520, 1500], [-2470, 1780], [-2510, 1955]] },
   { id: 'gyoson', name: 'GYOKO FISHING TOWN', jp: '漁港町', style: 'residential', center: [1760, -1090], angle: 0.2, spacing: [92, 70], bend: 10, breaks: 0.35, hw: 6, walk: 0.9,
     polygon: [[1470, -1200], [1720, -1250], [1880, -1225], [1950, -1080], [1860, -930], [1640, -880], [1460, -1040]] },
+  { id: 'resort', name: 'HOSHI RESORT', jp: '星島リゾート', style: 'downtown', center: [3480, 1400], angle: 0.16, spacing: [112, 88], bend: 5, breaks: 0.2, hw: 6, walk: 2.2,
+    polygon: [[2900, 960], [3120, 860], [3500, 900], [3800, 1080], [4000, 1290], [4120, 1560], [4130, 1740], [3480, 1690], [2880, 1640]] },
+  { id: 'hotels', name: 'HOSHI HEIGHTS', jp: '星島高台', style: 'midtown', center: [3560, 1880], angle: 0.1, spacing: [104, 84], bend: 9, breaks: 0.35, hw: 6, walk: 1.6,
+    polygon: [[2880, 1650], [3480, 1700], [4130, 1750], [4180, 1960], [4175, 2290], [3640, 2290], [3380, 2110], [3140, 1990], [2880, 1950]] },
 ];
 /** The city between and round its districts: built up as midtown, inland only. */
 export const CITY_HULL = [[-3340, 1940], [-2980, 1920], [-2490, 1920], [-2090, 1815], [-1805, 1640], [-1520, 1520], [-1480, 1700], [-1480, 2200], [-2200, 2800], [-2600, 3110], [-3340, 3110]];
@@ -946,6 +992,7 @@ export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'
   { id: 'police-minato', kind: 'police', model: 'police_station', name: 'MINATO POLICE STATION', sign: 'MINATO POLICE', road: 'minato', near: [-2659.9, 3005.2], side: 'left', w: 36, d: 28 },
   { id: 'police-toge', kind: 'police', model: 'police_station', name: 'TOUGE POLICE STATION', sign: 'TOGE POLICE', road: 'kuro', near: [-1335.2, -2318.2], side: 'right', w: 36, d: 28 },
   { id: 'police-gyoko', kind: 'police', model: 'police_station', name: 'GYOKO POLICE STATION', sign: 'GYOKO POLICE', road: 'tani', near: [1560.4, -1273.2], side: 'left', w: 36, d: 28 },
+  { id: 'police-hoshi', kind: 'police', model: 'police_station', name: 'HOSHI POLICE STATION', sign: 'HOSHI POLICE', road: 'shima', near: [4110.3, 2690.4], side: 'left', w: 36, d: 28 },
   { id: 'police-misaki', kind: 'police', model: 'police_station', name: 'MISAKI POLICE STATION', sign: 'MISAKI POLICE', road: 'misaki', near: [3078.3, -3408], side: 'left', w: 36, d: 28 },
   { id: 'police-oku', kind: 'police', model: 'police_station', name: 'OKUYAMA POLICE STATION', sign: 'OKUYAMA POLICE', road: 'oku', near: [-3042.1, -2647.2], side: 'right', w: 36, d: 28 },
   { id: 'garage-port', kind: 'garage', model: 'garage', name: 'PORT WORKS', sign: 'PORT WORKS', road: 'minato', near: [-2538.6, 2965.6], side: 'right', w: 56, d: 24 },
@@ -954,6 +1001,8 @@ export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'
   { id: 'garage-tani', kind: 'garage', model: 'garage', name: 'TANI MOTORS', sign: 'TANI MOTORS', road: 'tani', near: [475, -799.8], side: 'right', w: 56, d: 24 },
   { id: 'garage-ohashi', kind: 'garage', model: 'garage', name: 'ISO SPEED', sign: 'ISO SPEED', road: 'iso', near: [794.9, 937.8], side: 'left', w: 56, d: 24 },
   { id: 'garage-iso', kind: 'garage', model: 'garage', name: 'CAUSEWAY MOTORS', sign: 'CAUSEWAY MOTORS', road: 'iso', near: [1574.8, -222.4], side: 'left', w: 56, d: 24 },
+  { id: 'garage-circuit', kind: 'garage', model: 'garage', name: 'CIRCUIT WORKS', sign: 'CIRCUIT WORKS', road: 'shima', near: [1264.9, 2284], side: 'left', w: 56, d: 24 },
+  { id: 'garage-hoshi', kind: 'garage', model: 'garage', name: 'SOUTH SHORE AUTO', sign: 'SOUTH SHORE', road: 'shima', near: [1660, 3398], side: 'left', w: 56, d: 24 },
   { id: 'garage-kaze', kind: 'garage', model: 'garage', name: 'KAZE TUNING', sign: 'KAZE TUNING', road: 'misaki', near: [2353.5, -1296.5], side: 'left', w: 56, d: 24 },
   { id: 'garage-misaki', kind: 'garage', model: 'garage', name: 'CAPE MOTORS', sign: 'CAPE MOTORS', road: 'misaki', near: [2719.7, -3145.4], side: 'right', w: 56, d: 24 },
   { id: 'garage-minori', kind: 'garage', model: 'garage', name: 'INAHO MOTORS', sign: 'INAHO MOTORS', road: 'tani', near: [-1281.9, 1198.2], side: 'left', w: 56, d: 24 },
@@ -961,6 +1010,7 @@ export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'
   { id: 'hideout-dam', kind: 'hideout', model: 'hideout', name: 'DAM WORKS SHED', road: 'dam', near: [-698.6, -984.6], side: 'right', w: 44, d: 34 },
   { id: 'hideout-cha', kind: 'hideout', model: 'hideout', name: 'TEA FACTORY', road: 'ohashi', near: [202.6, 487.7], side: 'left', w: 44, d: 34 },
   { id: 'hideout-hoshi', kind: 'hideout', model: 'hideout_barn', name: 'HOSHI BOATHOUSE', road: 'ohashi', near: [2061.8, 1393], side: 'left', w: 44, d: 34 },
+  { id: 'hideout-nami', kind: 'hideout', model: 'hideout_barn', name: 'SURF BARN', road: 'shima', near: [1915.1, 3417.6], side: 'left', w: 44, d: 34 },
   { id: 'hideout-oku', kind: 'hideout', model: 'hideout_barn', name: 'SAWMILL OF OKUYAMA', road: 'unkai', near: [-2946, -1750.4], side: 'left', w: 44, d: 34 },
   { id: 'hideout-port', kind: 'hideout', model: 'hideout', name: 'PIER WAREHOUSE', road: 'minato', near: [-3346.8, 2519], side: 'left', w: 44, d: 34 },
   { id: 'hideout-shio', kind: 'hideout', model: 'hideout', name: 'SALT WAREHOUSE', road: 'hama', near: [-570.5, 1817.6], side: 'left', w: 44, d: 34 },
@@ -999,6 +1049,15 @@ export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'
   { id: 'hide-oku', kind: 'hide', model: 'hide_timber', name: 'OKUYAMA TIMBER SHED', road: 'oku', near: [-3283.7, -2561], side: 'left', w: 22, d: 14 },
   { id: 'hide-bridge', kind: 'hide', model: 'hide_boatshed', name: 'BRIDGE BOAT SHED', road: 'ohashi', near: [1594.5, 1533.7], side: 'left', w: 22, d: 14 },
   { id: 'hide-hoshi', kind: 'hide', model: 'hide_barn', name: 'HOSHI NET BARN', road: 'umi', near: [2090.3, 1501.6], side: 'left', w: 22, d: 14 },
+  { id: 'hide-camp', kind: 'hide', model: 'hide_boatshed', name: 'CAMPSITE BOAT SHED', road: 'shima', near: [1504.6, 2058.5], side: 'right', w: 22, d: 14 },
+  { id: 'hide-marina', kind: 'hide', model: 'hide_boatshed', name: 'MARINA BOAT SHED', road: 'shima', near: [1004, 2500.5], side: 'right', w: 22, d: 14 },
+  { id: 'hide-nami', kind: 'hide', model: 'hide_petrol', name: 'OLD SHORE PETROL', road: 'shima', near: [1407.7, 3367.4], side: 'left', w: 22, d: 14 },
+  { id: 'hide-matsu', kind: 'hide', model: 'hide_barn', name: 'PINE SHORE BARN', road: 'shima', near: [2463.4, 3458.5], side: 'right', w: 22, d: 14 },
+  { id: 'hide-minami', kind: 'hide', model: 'hide_tarp', name: 'SOUTH CAPE WORKS YARD', road: 'shima', near: [3802.3, 3250.3], side: 'left', w: 22, d: 14 },
+  { id: 'hide-hotel', kind: 'hide', model: 'hide_carport', name: 'HOTEL ROW SOUVENIRS', road: 'shima', near: [4166.8, 1807.2], side: 'right', w: 22, d: 14 },
+  { id: 'hide-onsen', kind: 'hide', model: 'hide_carwash', name: 'RESORT CAR WASH', road: 'shima', near: [3740.3, 1006.3], side: 'right', w: 22, d: 14 },
+  { id: 'hide-kita', kind: 'hide', model: 'hide_petrol', name: 'OLD NORTH SHORE PETROL', road: 'shima', near: [3182.6, 803], side: 'left', w: 22, d: 14 },
+  { id: 'hide-hoshimi', kind: 'hide', model: 'hide_timber', name: 'STARGAZER TIMBER SHED', road: 'hoshimi', near: [3038.2, 2800.3], side: 'left', w: 22, d: 14 },
 ]);
 /**
  * The roadside pits: small garages (`garage_pit`) at every road, so that nobody drives more than about 20 s without one where there is
@@ -1027,6 +1086,9 @@ const PITS = /** @type {[string, ...[number, number, string][]][]} */ ([
   ['shiramine', [-2955.7, -1895.9, 'r'], [-3068.7, -2079.8, 'l'], [-2902.1, -2214.3, 'l'], [-3013.5, -2396.4, 'r']],
   ['yama', [-1968.1, 125.8, 'r'], [-1021.5, 72.6, 'r'], [-753.3, 72.1, 'l']],
   ['mori', [516.9, -2292.2, 'l'], [664.8, -1948.6, 'r'], [838.5, -1522.9, 'l']],
+  ['shima', [1668, 1943.4, 'l'], [1186.3, 2361, 'r'], [663.3, 2726.8, 'l'], [809.8, 3209.1, 'r'], [1477.1, 3377.1, 'l'], [2064.8, 3426.4, 'r'], [2711.9, 3485.3, 'l'], [3339.9, 3475.9, 'r'], [3886.2, 3164.6, 'l'], [4134.7, 2583.2, 'r'], [4093.5, 1465.7, 'r'], [3501.1, 882.2, 'l']],
+  ['hoshimi', [3195.5, 2189.3, 'r'], [2871.2, 2364.2, 'l'], [2975, 2770.7, 'r'], [2882.3, 3115.9, 'r']],
+  ['hoshi-oki', [2245.4, 1336.4, 'l'], [3093.6, 1333.8, 'l'], [3636.9, 1417.3, 'l']],
 ]);
 LOTS.push(...PITS.flatMap(([road, ...places]) => places.map(([x, z, side], i) => (
   { id: `pit-${road}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', road, near: [x, z], side: side === 'l' ? 'left' : 'right', w: 34, d: 10, slope: true }
@@ -1038,6 +1100,7 @@ export const STATIONS = [
   { id: 'g3', name: 'KITSUNE OIL HAMA', brand: 'kitsune', road: 'hama', near: [-654.9, 1790.9], side: 'left', w: 54, d: 36 },
   { id: 'g4', name: 'HOSHI GAS MISAKI', brand: 'hoshi', road: 'kuro', near: [2559, -3047.3], side: 'left', w: 54, d: 36 },
   { id: 'g5', name: 'KITSUNE OIL OKUYAMA', brand: 'kitsune', road: 'oku', near: [-2380, -2696], side: 'left', w: 54, d: 36 },
+  { id: 'g6', name: 'HOSHI GAS RESORT', brand: 'hoshi', road: 'shima', near: [4154.1, 2474.9], side: 'left', w: 54, d: 36 },
 ];
 /** One plaza across both carriageways, between the TANADA and HOSHI BRIDGE interchanges. */
 export const TOLLS = [{ id: 'toll-kuroshio', name: 'KUROSHIO TOLL', jp: '黒潮料金所', road: 'c1', s: 3730, at: [92.1, 1401], fee: 600 }];
@@ -1095,7 +1158,9 @@ export const ZONES = [
   { id: 'forest', name: 'CEDAR FOREST', jp: '杉の森', kind: 'forest', rect: { x0: -100, x1: 1650, z0: -2250, z1: -700 } },
   { id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', kind: 'lake', circle: { x: -780, z: -1330, r: 380 } },
   { id: 'tea', name: 'CHAYA TEA HILLS', jp: '茶屋の丘', kind: 'forest', rect: { x0: 250, x1: 1000, z0: -600, z1: 300 } },
-  { id: 'hoshi', name: 'HOSHI ISLAND', jp: '星島', kind: 'coast', circle: { x: 1880, z: 1500, r: 460 } },
+  { id: 'resort', name: 'HOSHI RESORT', jp: '星島リゾート', kind: 'city', rect: { x0: 2870, x1: 4200, z0: 850, z1: 2330 } },
+  { id: 'circuit', name: 'HOSHI CIRCUIT', jp: '星島サーキット', kind: 'coast', rect: { x0: 1200, x1: 2120, z0: 1920, z1: 2700 } },
+  { id: 'hoshi', name: 'HOSHI ISLAND', jp: '星島', kind: 'coast', rect: { x0: 400, x1: 4330, z0: 650, z1: 3620 } },
   { id: 'fishing', name: 'GYOKO FISHING TOWN', jp: '漁港町', kind: 'harbor', circle: { x: 1950, z: -1100, r: 430 } },
   { id: 'cape', name: 'LIGHTHOUSE CAPE', jp: '黒潮岬', kind: 'coast', circle: { x: 3250, z: -3100, r: 520 } },
   { id: 'pass', name: 'TOUGE PASS', jp: '黒潮峠', kind: 'mountain', rect: { x0: -2900, x1: 1650, z0: -3000, z1: 1200 } },

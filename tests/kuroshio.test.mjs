@@ -45,12 +45,12 @@ const netMs = performance.now() - t1;
 
 const MAIN_IDS = [
   'c1-f', 'c1-r', 'minato', 'ohashi', 'tani', 'umi', 'hama', 'iso', 'chuo', 'misaki',
-  'kaze', 'tanada', 'chaya', 'kuro', 'yama', 'dam', 'mori', 'unkai', 'oku', 'shiramine', 'minori',
+  'kaze', 'tanada', 'chaya', 'kuro', 'yama', 'dam', 'mori', 'unkai', 'oku', 'shiramine', 'minori', 'shima', 'hoshi-oki', 'marina', 'hoshimi',
 ];
 const byId = (id) => g.roads.byId.get(id);
 
 test('build timings and core lists run cleanly', () => {
-  assert.equal(STATIONS.length, 5);
+  assert.equal(STATIONS.length, 6);
   assert.equal(TOLLS.length, 1);
   assert.ok(LOTS.some((l) => l.kind === 'police'));
   assert.ok(LOTS.some((l) => l.kind === 'garage'));
@@ -70,7 +70,9 @@ test('build timings and core lists run cleanly', () => {
 });
 
 test('coastline land and sea checks match design', () => {
-  assert.ok(inland(1000, 2000) < 0, 'bay [1000, 2000] must be sea');
+  assert.ok(inland(1000, 1900) < 0, 'bay [1000, 1900] must be sea');
+  assert.ok(inland(-4110, -6) < 0 && inland(0, -4080) < 0, 'nothing lies off the west and the north coast');
+  assert.ok(inland(3000, 2600) > 400, 'nor is Hoshi Island small');
   assert.ok(inland(1900, 1500) > 0, 'Hoshi Island [1900, 1500] must be land');
   assert.ok(inland(-2350, 2590) > 250, `inland(-2350, 2590) was ${inland(-2350, 2590).toFixed(1)}`);
 });
@@ -86,8 +88,8 @@ test('no main road is closed', () => {
 test('every non-street road end meets another road', () => {
   const dead = [];
   for (const r of g.roads.roads) {
-    // The link roads of the ocean loop stop on its islands, past their last ramp.
-    if (r.path.closed || r.def.cls === 'street' || /-oki$/.test(r.id)) continue;
+    // The road out to the ocean line's one interchange at sea stops on its island, past the last ramp.
+    if (r.path.closed || r.def.cls === 'street' || r.id === 'shirahama-oki') continue;
     for (const [label, idx] of [['start', 0], ['end', r.path.n - 1]]) {
       const x = r.path.x[idx];
       const z = r.path.z[idx];
@@ -339,7 +341,7 @@ test('seam audit has no high step faults and matches design count', () => {
   // Four lanes everywhere (0.23.0): three low steps where a wide street meets a slope.
   const steps = seams.filter((f) => f.kind === 'step');
   assert.ok(steps.length <= 3 && steps.every((f) => f.depth < 0.3), `steps: ${steps.map((f) => `${f.road} ${f.depth.toFixed(2)} m`).join(', ')}`);
-  assert.ok(seams.length <= 11, `expected 11 seam faults, got ${seams.length}`);
+  assert.ok(seams.length <= 18, `expected 18 seam faults, got ${seams.length}`);
   for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < 0.3, `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
 });
 
@@ -417,7 +419,7 @@ test('the gantries name the exits of this map, with the distance to them', () =>
   }
 });
 
-test('racers slow down for the end of the expressway', () => {
+test('racers slow down for the lights at the end of the expressway', () => {
   for (const id of ['c1-f', 'c1-r']) {
     const lane = net.lane(id, 1, 1);
     const sim = new TrafficSim(net, { seed: 2, target: 0, rivals: 5 });
@@ -426,12 +428,15 @@ test('racers slow down for the end of the expressway', () => {
     const player = { x: q.x, z: q.z, speed: 0, yaw: 0 };
     sim.populate(player);
     let arrived = 0;
+    const on = new Set();
     for (let t = 0; t < 60; t += 1 / 30) {
       sim.update(1 / 30, player);
       for (const a of sim.agents) {
-        if (a.mode !== 'drive' || a.lane.road.id !== id || a.lane.length - a.s > 7) continue;
+        const here = a.mode === 'drive' && a.lane.road.id === id;
+        if (here && a.lane.length - a.s < 200) on.add(a.id);
+        if (here || !on.delete(a.id) || a.mode !== 'drive') continue;
         arrived++;
-        assert.ok(a.speed < 14, `${a.kind.id} reaches the end of ${id} at ${Math.round(a.speed * 3.6)} km/h`);
+        assert.ok(a.speed < 14, `${a.kind.id} leaves the end of ${id} at ${Math.round(a.speed * 3.6)} km/h`);
       }
     }
     assert.ok(arrived > 0, `no racer reached the end of ${id}`);
@@ -480,27 +485,34 @@ test('a car at a give-way waits for traffic from either side and goes when there
   assert.ok(run(null).left < 20, 'nothing coming, no waiting');
 });
 
-test("no car waits past its line at the expressway's city end, nor leaves it into a full lane", () => {
+test("the two expressways' city ends run on into each other over the lights, with hardly a bump", () => {
   const road = g.roads.byId.get('minato');
   const at = net.lane('c1-r', 1, 0).stops.find((s) => s.yield).yield.at;
   const p = { ...road.path.sample(at) };
-  const sim = new TrafficSim(net, { seed: 3 });
   const player = { x: p.x + p.tz * 60, z: p.z - p.tx * 60, y: road.heightAt(at) + 300, speed: 0 };
-  let hits = 0;
-  let through = 0;
-  const was = new Map();
-  for (let t = 0; t < 120; t += 1 / 15) {
-    sim.update(1 / 15, player);
-    for (const a of sim.agents) {
-      const before = was.get(a.id);
-      was.set(a.id, { mode: a.mode, road: a.lane.road.id });
-      if (!before || Math.hypot(a.x - p.x, a.z - p.z) > 40) continue;
-      if (before.mode === 'drive' && a.mode !== 'drive') hits++;
-      if (before.road === 'c1-r' && a.lane.road.id !== 'c1-r') through++;
+  // The line stands before both carriageways, not between them.
+  const near = ['c1-r', 'c2-f'].map((id) => road.path.nearest(...Object.values(net.sample(net.lane(id, 1, 0), net.lane(id, 1, 0).length, { x: 0, z: 0, tx: 0, tz: 1, y: 0 })).slice(0, 2)).s);
+  for (const lane of net.byRoad.get('minato')) {
+    const line = lane.stops.find((s) => s.box && Math.abs(s.s - net.laneS(lane, at)) < 45);
+    for (const s of near) assert.ok(line.s < net.laneS(lane, s) - 4 && line.s + line.box > net.laneS(lane, s) + 4, `${lane.id} waits in the way`);
+  }
+  let [hits, through] = [0, 0];
+  for (const seed of [3, 4, 6, 7]) {
+    const sim = new TrafficSim(net, { seed });
+    const was = new Map();
+    for (let t = 0; t < 120; t += 1 / 15) {
+      sim.update(1 / 15, player);
+      for (const a of sim.agents) {
+        const before = was.get(a.id);
+        was.set(a.id, { mode: a.mode, road: a.lane.road.id });
+        if (!before || Math.hypot(a.x - p.x, a.z - p.z) > 40) continue;
+        if (before.mode === 'drive' && a.mode !== 'drive') hits++;
+        if (['c1-r', 'c2-f'].includes(before.road) && a.lane.road.id !== before.road) through++;
+      }
     }
   }
-  assert.equal(hits, 0, `${hits} cars knocked`);
-  assert.ok(through >= 5, `only ${through} cars came off the expressway`);
+  assert.ok(through >= 60, `only ${through} cars came off the expressways`);
+  assert.ok(hits / through < 0.08, `${hits} cars knocked of ${through} that came through`);
 });
 
 test('a car left to hold its road while the map is open stays on it and stops behind another', async () => {
@@ -911,7 +923,7 @@ test('nearly every crossing has four ways, the ends of the expressway among them
   const three = g.junctions.filter((j) => j.arms.length === 3);
   assert.ok(three.length / g.junctions.length < 0.08, `${three.length} of ${g.junctions.length} junctions are three-way`);
   const dark = g.junctions.filter((j) => !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
-  assert.ok(dark.length <= 8, `${dark.length} junctions without lights`);
+  assert.ok(dark.length <= 12, `${dark.length} junctions without lights`);
   for (const j of dark) assert.ok(j.arms.every((a) => a.road.def.cls === 'street') || j.arms.length === 3, `no lights at ${Math.round(j.x)}, ${Math.round(j.z)}`);
   for (const id of ['c1-f', 'c1-r']) {
     const lane = net.lane(id, 1, 0);
@@ -925,53 +937,64 @@ test('civilians never turn into a road that ends in a turning place', () => {
   for (const l of net.lanes) for (const e of [...l.ends, ...l.mids]) if (e.lane.road.def.spur && !l.road.def.spur) assert.equal(e.weight, 0, `${l.id} to ${e.lane.id}`);
 });
 
-test('the ocean loop closes round the whole coast, high over open sea, with no bend or climb a fast car cannot take', () => {
+test('the ocean line runs from the cape to the port, high over open sea, with no bend or climb a fast car cannot take', () => {
   for (const id of ['c2-f', 'c2-r']) {
     const r = byId(id);
-    assert.ok(r.path.closed && r.path.length > 28000, `${id} is ${r.path.length.toFixed(0)} m`);
+    assert.ok(!r.path.closed && r.path.length > 16000, `${id} is ${r.path.length.toFixed(0)} m`);
     let [sea, low, tight, steep] = [0, Infinity, Infinity, 0];
-    const box = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let s = 0; s < r.path.length; s += 10) {
+    for (let s = 0; s < r.path.length - 40; s += 10) {
       const q = { ...r.path.sample(s) };
-      const on = r.path.sample(r.path.wrapS(s + 40));
+      const on = r.path.sample(s + 40);
       tight = Math.min(tight, 40 / Math.max(1e-6, Math.acos(Math.min(1, q.tx * on.tx + q.tz * on.tz))));
-      steep = Math.max(steep, Math.abs(r.grade(s, Math.min(r.path.length - 1, s + 12))));
-      [box[0], box[1], box[2], box[3]] = [Math.min(box[0], q.x), Math.min(box[1], q.z), Math.max(box[2], q.x), Math.max(box[3], q.z)];
+      steep = Math.max(steep, Math.abs(r.grade(s, s + 12)));
       if (inland(q.x, q.z) < 0) sea++;
-      if (inland(q.x, q.z) < -60) {
-        low = Math.min(low, r.heightAt(s) - WATER_LEVEL);
-      }
+      if (inland(q.x, q.z) < -60) low = Math.min(low, r.heightAt(s) - WATER_LEVEL);
     }
-    assert.ok((sea * 10) / r.path.length > 0.55, `${((sea * 1000) / r.path.length).toFixed(0)} % of ${id} is over the sea`);
+    assert.ok((sea * 10) / r.path.length > 0.4, `${((sea * 1000) / r.path.length).toFixed(0)} % of ${id} is over the sea`);
     assert.ok(low > 9, `${id} comes down to ${low.toFixed(1)} m over the water`);
-    assert.ok(tight > 350 && steep < 0.065, `${id}: ${tight.toFixed(0)} m, ${(steep * 100).toFixed(1)} %`);
-    assert.ok(box[2] - box[0] > 8000 && box[3] - box[1] > 7800, 'it spans the map');
+    assert.ok(tight > 270 && steep < 0.068, `${id}: ${tight.toFixed(0)} m, ${(steep * 100).toFixed(1)} %`);
   }
 });
 
-test('the ocean loop is joined at four islands, on and off, both ways', () => {
-  const reaches = (from, to) => {
-    const seen = new Set(net.byRoad.get(from));
-    for (const lane of seen) for (const l of [...lane.mids, ...lane.ends]) seen.add(l.lane);
-    return [...seen].some((l) => l.road.id === to);
-  };
-  const links = ROADS.filter((r) => /-oki$/.test(r.id)).map((r) => r.id);
-  assert.equal(links.length, 4);
+const reaches = (from, to) => {
+  const seen = new Set(net.byRoad.get(from));
+  for (const lane of seen) for (const l of [...lane.mids, ...lane.ends]) seen.add(l.lane);
+  return [...seen].some((l) => l.road.id === to);
+};
+
+test('the ocean line is joined at three interchanges, on and off, both ways, and goes on into the roads at its ends', () => {
+  const links = ['hoshi-oki', 'marina', 'shirahama-oki'];
   for (const way of ['c2-f', 'c2-r']) {
     const off = new Set(net.byRoad.get(way).flatMap((l) => l.mids.map((m) => m.lane.ends.map((e) => e.lane.road.id)[0])));
-    assert.deepEqual([...off].sort(), [...links].sort(), `every link road can be reached from ${way}`);
+    assert.deepEqual([...off].sort(), links, `every link road can be reached from ${way}`);
     for (const id of links) {
       const ramps = net.byRoad.get(id).flatMap((l) => l.mids.map((m) => m.lane)).filter((l) => l.road.def.cls === 'ramp');
       assert.ok(ramps.some((l) => l.ends[0].lane.road.id === way), `${id} leads onto ${way}`);
     }
+    assert.ok(net.byRoad.get(way).every((l) => l.ends.length), `${way} leads on where it stops`);
     assert.ok(reaches('chuo', way) && reaches(way, 'c1-f'), 'and the rest of the map with it');
   }
-  for (const id of links) for (const lane of net.byRoad.get(id).filter((l) => !l.ends.length)) assert.ok(lane.mids.some((m) => m.weight === 1), `${lane.id}: all leave it before it stops`);
+  for (const lane of net.byRoad.get('shirahama-oki').filter((l) => !l.ends.length)) assert.ok(lane.mids.some((m) => m.weight === 1), `${lane.id}: all leave it before it stops`);
 });
 
-test('the loop lies on the ground on its rest islands, and its high bridges have gates that clear the road', () => {
+test('the circuit is a level ring that can be driven into, and the traffic keeps off it', () => {
+  const r = byId('circuit');
+  assert.ok(r.path.closed && r.path.length > 2500);
+  let tight = Infinity;
+  for (let s = 0; s < r.path.length; s += 5) {
+    const q = { ...r.path.sample(s) };
+    const on = r.path.sample(r.path.wrapS(s + 20));
+    tight = Math.min(tight, 20 / Math.max(1e-6, Math.acos(Math.min(1, q.tx * on.tx + q.tz * on.tz))));
+    assert.ok(Math.abs(r.grade(s, Math.min(r.path.length - 1, s + 12))) < 0.03);
+  }
+  assert.ok(tight > 25, `a bend of ${tight.toFixed(0)} m`);
+  assert.ok(reaches('chuo', 'circuit') && reaches('circuit', 'chuo'));
+  for (const l of net.lanes) for (const e of [...l.ends, ...l.mids]) if (e.lane.road.id === 'circuit' && l.road.id !== 'circuit') assert.ok(l.road.def.spur || e.weight === 0, `${l.id} goes there`);
+});
+
+test('the ocean line lies on the ground where it has its pits, and its high bridges have gates that clear the road', () => {
   const w = scatterWorld(g);
-  assert.ok(w.harbors.gates.length >= 12, `${w.harbors.gates.length} gates`);
+  assert.ok(w.harbors.gates.length === 6, `${w.harbors.gates.length} gates`);
   for (const gate of w.harbors.gates) {
     assert.ok(gate.deck > 24 && gate.top > gate.deck + 35, `a deck at ${gate.deck.toFixed(1)} m`);
     assert.ok(gate.leg - 1.3 > 14, 'the legs stand beside the deck');

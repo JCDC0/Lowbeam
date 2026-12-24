@@ -308,6 +308,25 @@ test('the others push on when the player is ahead and ease off when they lead', 
   race.cars.forEach((a, i) => assert.ok(a.race.boost < chasing[i], `car ${i}: ${a.race.boost} against ${chasing[i]}`));
 });
 
+test('nobody jumps: a rival left far behind comes back by road', () => {
+  const { sim, races, race, player, at } = raceWithPlayer();
+  races.join(player);
+  at(race.route.length - 900);
+  const from = race.cars.map((a) => ({ x: a.x, z: a.z, s: a.speed }));
+  let hurry = 0;
+  for (let t = 0; t < 12; t += 1 / 15) {
+    sim.update(1 / 15, player);
+    races.step(1 / 15, sim, { player, seen: () => false });
+    race.cars.forEach((a, i) => {
+      const moved = Math.hypot(a.x - from[i].x, a.z - from[i].z);
+      assert.ok(moved < Math.max(a.speed, from[i].s) / 15 + 1.5, `car ${i} went ${moved.toFixed(0)} m in a step`);
+      from[i] = { x: a.x, z: a.z, s: a.speed };
+      hurry = Math.max(hurry, a.race.boost);
+    });
+  }
+  assert.ok(hurry > JOIN.boost[1] + JOIN.chase * 0.9, 'they do not hurry');
+});
+
 test('up to four races run at once, one near the player and the others round the map', () => {
   const road = g.roads.byId.get('chuo');
   const s = road.path.length * 0.4;

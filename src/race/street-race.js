@@ -60,10 +60,10 @@ export const RACE = {
 /**
  * The player in a race: joins within `range` m of a racing car with `left` m or more to go, is out after `off` s away from the
  * route or `late` s after the last racer is home, and is paid for a place by the kilometer. `boost` is how far the others ease off and push on to stay
- * near: their pace changes by `pull` for each meter between them and the place `aim` m ahead of the player that each of them goes for. One that traffic has held up more than `lag` m behind comes back
- * `back` m behind, unseen, and not again for `rest` s.
+ * near: their pace changes by `pull` for each meter between them and the place `aim` m ahead of the player that each of them goes for. One that
+ * traffic has held up drives harder still, up to `chase` more at `far` m behind: it comes back by road or not at all, and never jumps.
  */
-export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.68, 1.22], pull: 0.009, aim: [90, 60, 30, 5], lag: 150, back: 65, rest: 5 };
+export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.68, 1.22], pull: 0.009, aim: [90, 60, 30, 5], chase: 0.3, far: 400 };
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -447,38 +447,6 @@ export class StreetRaces {
     }
   }
 
-  /**
-   * Brings the cars that traffic holds up back near the player, from and to where nobody looks.
-   * @param {ActiveRace} race @param {Agent[]} running @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene
-   */
-  catchUp(race, running, sim, scene) {
-    const me = race.player;
-    if (!me) return;
-    const q = this._q;
-    let slot = 0;
-    for (const a of running) {
-      if (!a.race || remaining(a) - me.left < JOIN.lag || race.time < (a.race.rest ?? 0) || a.chasedBy != null) continue;
-      if (scene.seen && scene.seen(a.x, a.y, a.z)) continue;
-      const left = me.left + JOIN.back + 25 * slot;
-      const at = race.route.legs.findIndex((leg) => left >= leg.after && left < leg.after + leg.len);
-      if (at < 0) continue;
-      const { lane, toS, after } = race.route.legs[at];
-      const s = toS - (left - after);
-      if (sim.crowded(lane, s, 16, 16)) continue;
-      this.net.sample(lane, s, q);
-      if (Math.hypot(q.x - scene.player.x, q.z - scene.player.z) < 55 || (scene.seen && scene.seen(q.x, q.y, q.z))) continue;
-      const speed = clamp((scene.player.speed ?? 0) + 8, lane.limit, 70);
-      Object.assign(a, {
-        lane, s, speed, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * speed, vz: q.tz * speed, ex: 0, ez: 0, still: 0,
-        mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, planWait: 0,
-      });
-      a.race.at = at;
-      a.race.rest = race.time + JOIN.rest;
-      sim.choose(a);
-      slot++;
-    }
-  }
-
   /** The player is no longer in the race, and the others drive for themselves again. @param {ActiveRace} race */
   leave(race) {
     race.player = null;
@@ -802,13 +770,12 @@ export class StreetRaces {
         a.race.place = base + idx + 1 + (me && idx >= before ? 1 : 0);
         if (!me) return;
         const behind = remaining(a) - me.left;
-        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + (behind + (JOIN.aim[race.cars.indexOf(a)] ?? 0)) * JOIN.pull, JOIN.boost[0], JOIN.boost[1]);
+        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + (behind + (JOIN.aim[race.cars.indexOf(a)] ?? 0)) * JOIN.pull, JOIN.boost[0], JOIN.boost[1] + JOIN.chase * clamp((behind - 100) / (JOIN.far - 100), 0, 1));
       });
       if (me) {
         me.place = base + before + 1;
         const other = running[before ? before - 1 : 0];
         me.gap = other ? me.left - remaining(other) : 0;
-        this.catchUp(race, running, sim, scene);
       }
     }
 

@@ -9,7 +9,7 @@ import { fbm, valueNoise } from '../../core/rng.js';
 import { inland } from '../island.js';
 import { Path } from '../spline.js';
 import { madeLand } from './coast.js';
-import { DROPS, EXPRESSWAY, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
+import { DROPS, EXPRESSWAY, LOOP, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
 
 const BENCH_CELL = 50;
 const BENCH_STRIDE = 4096;
@@ -57,7 +57,7 @@ function buildBenchCells() {
   const { every } = TERRAIN.bench;
   /** @type {Map<number, number[]>} */
   const map = new Map();
-  for (const road of [EXPRESSWAY, ...ROADS, ...SHORTCUTS]) {
+  for (const road of [EXPRESSWAY, ...LOOP.shores, ...ROADS, ...SHORTCUTS]) {
     const path = new Path(road.points, { step: 2 });
     const n = Math.ceil(path.length / every);
     for (let i = 0; i <= n; i++) {

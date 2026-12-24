@@ -52,7 +52,7 @@ import { RACE } from '../race/street-race.js';
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
- *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
+ *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number } | null,
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   wayUntil?: number, pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
  *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
@@ -204,6 +204,8 @@ const BLIND_TIME = 1;
 const OFFROAD_TIME = 5;
 /** A unit that has gone home leaves once it is this far from the player. */
 const LEAVE_RANGE = 150;
+/** Meters between two cars that wait in a line. */
+const QUEUE_GAP = 2.5;
 /** A unit driving out of a station's bay goes this fast on the forecourt, and joins the road this close to it. */
 const EXIT_SPEED = 7;
 const EXIT_GRIP = 3;
@@ -1260,7 +1262,7 @@ export class TrafficSim {
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
-        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway')
+        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway' && !a.lane.ends.some((e) => e.lane.cls === 'expressway'))
         || (raceDone && far > RACE.gone);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
@@ -1470,6 +1472,11 @@ export class TrafficSim {
         }
         continue;
       }
+      if (stop.box && !racing && d >= 0 && d < gap && canStop && this.blockedBeyond(a, lane, stop)) {
+        gap = Math.max(0.1, d);
+        v = 0;
+        continue;
+      }
       // A give-way at a T junction: hold while anything on the through road could
       // reach the junction. The network leaves this as data on the stop.
       if (!stop.yield) continue;
@@ -1552,6 +1559,8 @@ export class TrafficSim {
         let ds = this.net.laneS(lane, y.at) - o.s;
         if (lane.closed && ds < 0) ds += lane.length;
         if (ds < -YIELD_PAST || ds > YIELD_LOOK) continue;
+        // One that is over its line on a wide crossing is on its way through, however far that still is.
+        if (line?.box && o.speed > 1 && o.s > line.s && ds > -YIELD_PAST) return false;
         // Far enough away, or slow enough, that it clears before the side car arrives.
         const gap = ds - o.kind.length / 2;
         if (gap > 25 && o.speed < 4) continue;
@@ -1619,6 +1628,24 @@ export class TrafficSim {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether a car that goes in at `stop` now could be left standing in the crossing: somebody stands or crawls just behind it, or the cars
+   * on the way to the next line fill the road up to the crossing.
+   * @param {Agent} a @param {import('./net.js').Lane} lane @param {import('./net.js').Stop} stop
+   */
+  blockedBeyond(a, lane, stop) {
+    const out = stop.s + (stop.box ?? 0);
+    let next = Infinity;
+    for (const o of lane.stops) if (o.s > out && o.s < next) next = o.s;
+    let need = a.kind.length + QUEUE_GAP;
+    for (const o of this.byLane.get(lane) || []) {
+      if (o === a || o.lane !== lane || o.s <= stop.s || o.s > next) continue;
+      if (o.speed < 3 && o.s - o.kind.length / 2 < out + a.kind.length + 2) return true;
+      need += o.kind.length + QUEUE_GAP;
+    }
+    return need > next - out;
   }
 
   /**
@@ -1892,7 +1919,10 @@ export class TrafficSim {
       if (!link?.lane || link.kind === 'exit') continue;
       const toGo = Math.min(link.at, lane.length) - a.s;
       if (toGo > 500 || toGo < 0) continue;
-      const vTurn = Math.max(TURN_CREEP, Math.sqrt(grip * this.linkRadius(lane, link)));
+      // A racer comes off the expressway too fast to stop within the sight of a light: it slows for a red one from here.
+      const line = link.top && lane.stops.find((st) => st.node && st.s > a.s);
+      const top = !link.top || a.pursuit || a.quarry ? Infinity : line && lightState(line.node, line.axis, this.time) === 'red' ? TURN_CREEP : link.top;
+      const vTurn = Math.min(top, Math.max(TURN_CREEP, Math.sqrt(grip * this.linkRadius(lane, link))));
       v0 = Math.min(v0, Math.sqrt(vTurn ** 2 + 2 * (grip > TURN_GRIP ? TURN_BRAKE_KEEN : TURN_BRAKE) * Math.max(0, toGo - 2)));
     }
     return v0;

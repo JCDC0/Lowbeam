@@ -15,13 +15,14 @@ import { crossClear } from '../world/junctions.js';
 
 /** @typedef {import('../world/roads.js').Road} Road */
 /**
- * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Link
+ * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number, top?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Link
  * @typedef {{
  *   id: string, road: Road, dir: 1 | -1, index: number, offset: number, length: number, limit: number,
  *   cls: string, oneway: boolean, closed: boolean, width: number,
  *   ends: Link[], mids: Link[], stops: Stop[]
  * }} Lane
- * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Stop
+ * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, box?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Stop
+ *   `box` is how far it is to the other side of the crossing, where a car may only go in when it can get out
  * @typedef {{
  *   x: number, z: number, offset: number,
  *   _axes?: Map<string, 0 | 1>,
@@ -36,6 +37,8 @@ const JOIN = 12;
 const EXIT_LEAD = 30;
 /** A ramp this near the dead end of the road it leaves is the only way on, meters. */
 const LAST_RAMP = 90;
+/** Cars go from one expressway over the lights into the next one no faster than this, m/s. */
+const CROSS_TOP = 13;
 /** Seconds of green, of yellow, and of red for both sides while the last cars clear the crossing. */
 const CYCLE = { green: 12, yellow: 2.2, clear: 2.4 };
 
@@ -298,8 +301,18 @@ export class TrafficNet {
         _dirs: new Map([[0, { tx: q.tx, tz: q.tz }], [1, { tx: e.tx, tz: e.tz }]]),
       };
       this.nodes.push(node);
-      const back = crossClear(road.hw, through.hw, q.tx * e.tz - q.tz * e.tx) + 3.5;
-      for (const lane of this.byRoad.get(through.id) || []) lane.stops.push({ s: this.laneS(lane, at) - back, node, axis: 0 });
+    }
+    const back = crossClear(road.hw, through.hw, q.tx * e.tz - q.tz * e.tx) + 3.5;
+    for (const lane of this.byRoad.get(through.id) || []) {
+      const [from, to] = [this.laneS(lane, at) - back, this.laneS(lane, at) + back];
+      const line = lane.stops.find((st) => st.node === node);
+      if (!line) lane.stops.push({ s: from, node, axis: 0, box: to - from });
+      else if (line.box) {
+        // The two carriageways of an expressway end side by side: the line is before the first of them, and the way out behind the last.
+        const end = Math.max(line.s + line.box, to);
+        line.s = Math.min(line.s, from);
+        line.box = end - line.s;
+      }
     }
     return { node, axis: 1 };
   }
@@ -317,12 +330,14 @@ export class TrafficNet {
 
   /**
    * The road that ends or begins on the other side of a through road, opposite an end of `road`: together they are one way straight across.
+   * An expressway goes on into the first meters of another one.
    * @param {Road} road @param {{ x: number, z: number }} at @param {{ tx: number, tz: number }} arrive the way out of `road` there
    * @returns {{ road: Road, far: boolean } | null} `far` when it is that road's end and not its beginning
    */
   facing(road, at, arrive) {
     for (const other of this.network.roads) {
-      if (other === road || other.path.closed || !LIT.has(other.def.cls || 'street') || other.surface !== 'asphalt') continue;
+      const starts = road.def.cls === 'expressway' && other.def.cls === 'ramp' && other.def.link?.to.s === 0;
+      if (other === road || other.path.closed || !(starts || LIT.has(other.def.cls || 'street')) || other.surface !== 'asphalt') continue;
       for (const far of [false, true]) {
         const q = other.path.sample(far ? other.path.length : 0, _q);
         if (Math.hypot(q.x - at.x, q.z - at.z) > FACING) continue;
@@ -376,15 +391,22 @@ export class TrafficNet {
           for (const tl of throughLanes) {
             const targetS = this.laneS(tl, hit.s);
             const right = this.turnsRight(lane, lane.length, tl, targetS);
+            // Where two expressways run on into each other nobody turns right, across the other's cars.
+            const noRight = right && across?.road.def.cls === 'ramp';
             if (tl.index !== this.turnLane(tl, right) || lane.ends.some((e) => e.lane === tl)) continue;
             const ends = this.turnEnds(lane, lane.length, tl, targetS, stopS);
-            lane.ends.push({ lane: tl, ...ends, kind: 'turn', weight: lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane) ? 0.5 : 0 });
+            lane.ends.push({ lane: tl, ...ends, kind: 'turn', weight: !noRight && (lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane)) ? 0.5 : 0 });
           }
           // After the turns: a car that changed lanes late takes the first way on, which must not be a dead end.
           if (across) {
             const away = across.far ? -1 : 1;
             const on = this.lane(across.road.id, away, Math.min(lane.index, this.inner(/** @type {Lane} */ (this.lane(across.road.id, away, 0)))));
-            if (on && !lane.ends.some((e) => e.lane === on)) lane.ends.push({ lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur ? 0 : 1 });
+            if (on && !lane.ends.some((e) => e.lane === on)) {
+              /** @type {Link} */
+              const over = { lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur ? 0 : 1 };
+              if (across.road.def.cls === 'ramp') lane.ends.unshift({ ...over, top: CROSS_TOP });
+              else lane.ends.push(over);
+            }
           }
           for (const tl of throughLanes) {
             const throughS = this.laneS(tl, hit.s);
@@ -455,6 +477,13 @@ export class TrafficNet {
         const toS = hasSlip ? ramp.def.slip.attach[0] + (at - ramp.def.slip.rampAttach[0]) : link.to.s;
         rl.length = at;
         rl.ends.push({ lane: cl, at, toS: this.laneS(cl, toS), kind: 'end', weight: 1 });
+        // The first meters of a carriageway have all its lanes.
+        if (!hasSlip) {
+          for (const l of this.byRoad.get(ramp.id) || []) {
+            const on = l === rl ? null : this.lane(to.id, 1, l.index);
+            if (on) l.ends = [{ lane: on, at: l.length, toS: this.laneS(on, toS), kind: 'end', weight: 1 }];
+          }
+        }
       }
     }
   }

@@ -53,10 +53,10 @@ const plain = (o) => (o ? Object.fromEntries(Object.entries(o).filter(([, v]) =>
 export function packMap(ground, scatter) {
   const trees = new Float32Array(scatter.trees.length * TREE.length);
   scatter.trees.forEach((t, i) => TREE.forEach((k, j) => (trees[i * TREE.length + j] = t[k])));
-  const { fields, harbors, okuyama, fences } = scatter;
+  const { fields, harbors, okuyama, resort, fences } = scatter;
   return {
     ground: { ...ground },
-    scatter: { ...scatter, trees, fields: plain(fields), harbors: plain(harbors), okuyama: plain(okuyama), fences: { ...fences, steps: [] } },
+    scatter: { ...scatter, trees, fields: plain(fields), harbors: plain(harbors), okuyama: plain(okuyama), resort: plain(resort), fences: { ...fences, steps: [] } },
   };
 }
 

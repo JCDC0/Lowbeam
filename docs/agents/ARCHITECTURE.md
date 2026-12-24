@@ -14,7 +14,7 @@ seat per agent and no fixed version range (`tasks/README.md`). The history, vers
 A driving game in the browser. Since 2026-12-23 (Jc) it looks like Need for Speed: Most Wanted (2005) and plays like Need
 for Speed Rivals, in a Japan of its own, drawn in big square pixels like Lethal Company (0.34.0, a toggle); it began as a PS1-style
 night drive after Night-Runners Prologue and Tokyo Xtreme Racer. The level is Kuroshio Coast (since 0.15.0), a 9 km
-coast, ringed since 0.37.0 by the Kuroshio Ocean Loop (28.7 km, most of it over open sea): the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
+coast with one large island off its south-east (Hoshi, 0.39.0: a resort town, a coast road, a hill road and a race circuit) and the Kuroshio Ocean Line (16.8 km over the sea, 0.39.0) from the cape round the south to the port: the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
 toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields with four hamlets, a fishing town, a dam, a
 mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
 island, a city on a bay, Route 1 (an expressway loop with toll plazas and two viaducts) round it, the Bayshore Line, a
@@ -161,6 +161,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/kuroshio/{design.mjs,layout.js,coast.js,terrain-shape.js}` | Kuroshio Coast 9 km map data and modules (loaded through the import map in `index.html`, or by `tools/kuroshio-hook.mjs`) |
 | `src/world/landmarks.js`, `build-landmarks.js`, `kuroshio/landmarks.js` | Landmark models that stand on no lot (Kuroshio's lighthouse, bridge towers, torii, cranes, boats): placing, drawing, the lighthouse beam; the old island's list is empty |
 | `src/world/alpine.js`, `build-range.js`, `kuroshio/okuyama.js`, `build-okuyama.js` | Snow, treeline and ski runs (pure); the mountains on the horizon; OKUYAMA's river, ropes, steam and boards (pure) and their meshes |
+| `src/world/build-resort.js`, `kuroshio/resort.js` | Hoshi Island's circuit (kerbs, grid, gantry, stands, pits) and its Ferris wheel |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
@@ -242,13 +243,16 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.38.0)
+## Current state (0.39.0)
 
-895 tests pass; the type check is clean. By area:
+897 tests pass; the type check is clean. By area:
 
-**The ocean loop (0.37.0), Kuroshio only.** KUROSHIO OCEAN LOOP (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` clockwise and `c2-r`): a closed expressway round the whole map, three lanes each way, limit 120, no bend under 350 m, no climb over 6.5 %. It runs 16 m over the sea, rises to 30 m between
-some islands under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground on 16 made islands (`rests`) with a pit for each way and a works yard to hide in. Four link roads (`minato-oki`, `misaki-oki`, `hoshi-oki`, `shirahama-oki`) join it to the coast at islands with full interchanges.
-A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. A link road stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that. The loop has no pursuit breakers and no exit gantries over its decks, and none of its exits lies on the mountain side (a 180 m cliff).
+**The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
+A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
+Where two expressways face each other over a road (`facing`, `starts` in `net.js`) cars go straight on, nobody turns right (`noRight`), the lights' line stands before both carriageways and a car goes in only when it can get out (`Stop.box`, `blockedBeyond`), and all come to it at 13 m/s at most (`Link.top`), slower when it is red.
+
+**Hoshi Island (0.39.0), Kuroshio only.** About 3.9 by 2.9 km. HOSHI AVENUE (`hoshi-oki`) runs from the great bridge through the town (districts `resort` and `hotels`) to HOSHI COAST ROAD (`shima`, 9.1 km round the island, open to the sea on long stretches); STARGAZER SKYLINE (`hoshimi`) crosses the hills. HOSHI CIRCUIT is a closed one-way road of 2.8 km reached by PADDOCK LANE; civilians keep off it (`spur`), it has no lap timer.
+`kuroshio/resort.js` (pure) and `build-resort.js` have its kerbs, grid, gantry, stands and pits, and the Ferris wheel on the shore. Two garages, a hideout, nine hiding spots, a police station, a gas station and 19 pits of its own.
 
 **What is drawn (0.37.0).** The picture reaches 1,500 m in dry air and 460 m in a storm (`airNear`, `airFar` in `weather.js`), the peaks and the towers farther; police and drivers still see by `fogNear` and `fogFar`. Four things pay for it, all in `World.update`:
 what lies outside the view is left out by squares of 256 m (`addCut` cuts the large meshes, `cutMesh`); what is too small to be seen from its distance is left out (`SMALL`), and past 450 m a building keeps only its main parts (`PLAIN`, `mainGroups`); what stands behind a hill is left out (`Horizon`: the terrain's skyline round the camera by direction, against the top of each square);
@@ -270,7 +274,7 @@ throws none, and neither do street lamps and the traffic's headlights: cars keep
 models' colliders, so an edit there needs nothing done. `packMap` leaves out functions and `unpackMap` gives the classes back: **a new class or a function inside `Ground` or the scatter needs a line there** (`tests/world-cache.test.mjs`). With a map saved, `main.js` builds the world behind the title (`buildWorld`), and a drive
 starts at once. Settings, MAP LOADING: CLASSIC lays the map out every time and deletes the saved one.
 
-**Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 144 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`, the loop's from `restLots` in `layout.js`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
+**Roadside pits (0.30.0), Kuroshio only.** Besides the 12 garages, 146 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`, the ocean line's from `restLots` in `layout.js`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
 slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `pad.h`), and hide no better than a deck. A test drives every one of them.
 
 **The takedown shot (0.28.0).** `render/takedown.js` (pure: `SHOT`, `shotPlaces`, `TakedownShot`) says when, how slow and from where; `Drive.startShot` looks for a free place beside the road the wreck slides along, `Drive.stepTakedown` runs the world slow with `coast` at the wheel and sets the camera after `rig.update`. `Hud.shot` puts up the film bars. The map screen ends a shot.
@@ -278,7 +282,7 @@ slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `p
 **Upgrades (0.27.0, `tasks/P14-1-garage-upgrades.md`).** `vehicles/upgrades.js`: five parts a car (`UPGRADES`), three levels, saved as `upgrades`. `tuned(spec, levels)` makes the spec the drive starts with; its `tune` (`wear`, `armor`, `bottle`, `charge`) is also on the vehicle state for `damage.js` and
 `nitrous.js`, and `Drive` scales the skill charge by it. Compare cars by `id`, not by `spec`. Racers and police keep the plain specs. The garage's TUNING page buys them (`Garage.tryBuy`).
 
-**Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 51 hiding spots (`hide_*`, eight models, 19 of them on the loop's islands), 9 hideouts and 10 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
+**Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 51 hiding spots (`hide_*`, eight models, 10 of them by the ocean line), 10 hideouts and 12 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
 divides its cooldown by (`Pursuit.hide`): 4 in a bay, 2.5 under a deck or in a hideout's yard, times 1.6 with the engine off, and 1 in a bay the police saw the player drive into. The evade bar gets up to 3 of it. The cooldown is 14 s and 3 more a heat in the open. G (`Drive.stepKey`) stops the engine: no lights, no sound, the coolant falls three times faster, and a
 unit that is not on the player makes them out from 16 m (5 m in a bay); G or the throttle starts it in 0.7 s. In a bay no helicopter sees the car.
 Every spot has one warm bulb at its back and what somebody left there (0.34.0, `inside` in `hiding_spots.py`): flat on the walls or in the corners, since only the walls are solid. The colliders are as they were.
@@ -455,7 +459,7 @@ Racing cars go at `racerPace` with a rubber band, change lanes to pass, and take
 take them up, two at most. The map screen shows every route and each car's place; `__lowbeam.races.start()` starts one.
 The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
 length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about one race
-in seven, a middling and a fast one half (13 or 14 scripted races each, 0.25.0; easier before).
+in three and a fast one two (15 scripted races each, 0.39.0). Nobody jumps: until 0.38.0 a rival held up over 150 m behind was put back 65 m behind the player unseen; now it drives up to 52 % harder (`chase`, `far`) and comes back by road or not at all.
 
 **Racers with the police behind them (0.24.0, `tasks/P12-2-racer-chases.md`).** 40 s into a drive and then 70 to 140 s after each other a chase starts out of sight, 260 to 520 m away (`WorldChases` in `race/world-chase.js`, pure; `Agent.chase`):
 one to three racers at a heat of their own, 1 to 5, with 3, 6, 11, 19 or 30 units (`CHASE.units`), one level up every 45 s, for 70 to 150 s. The first ten units drive free round the racer (0.25.0), the rest follow as a column on the lanes (`stepColumn`), which costs little: 1.4 ms a step in all.

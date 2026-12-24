@@ -455,6 +455,8 @@ export const LANDMARK_MODELS = [];
 export const placeHarbors = null;
 /** Nor any high country (`kuroshio/okuyama.js`). @type {typeof import('./kuroshio/okuyama.js').placeOkuyama | null} */
 export const placeOkuyama = null;
+/** Nor a resort (`kuroshio/resort.js`). @type {typeof import('./kuroshio/resort.js').placeResort | null} */
+export const placeResort = null;
 
 /**
  * Landmark lots, modeled in Blender (tools/blender/, assets/models/): the police headquarters on

@@ -296,7 +296,8 @@ void main() {
   }
 
   float fogAmt = clamp((dist - uFogNear) / max(uFogFar - uFogNear, 1.0), 0.0, 1.0);
-  col = mix(col, skyHorizon(viewDir), fogAmt);
+  // Straight down, from the map's camera, there is no horizon whose color the haze could take.
+  col = mix(col, skyHorizon(viewDir), fogAmt * (1.0 - smoothstep(0.35, 0.75, -viewDir.y)));
   gl_FragColor = vec4(col, 1.0);
 }
 `;

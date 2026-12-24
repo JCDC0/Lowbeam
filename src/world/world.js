@@ -38,6 +38,7 @@ import { lotRoofs } from './lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { OkuyamaView } from './build-okuyama.js';
+import { ResortView } from './build-resort.js';
 import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
@@ -191,6 +192,7 @@ export class World {
     for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z, far: mesh.userData.far });
     if (w.scatter.harbors) w.addCut(buildHarbors(w.scatter.harbors, w.grid));
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
+    if (w.scatter.resort) w.add((w.resort = new ResortView(w.scatter.resort, w.grid)).group);
     if (w.scatter.landmarks.length) {
       w.landmarks = new LandmarkView(w.scatter.landmarks, models);
       w.add(w.landmarks.group);
@@ -280,6 +282,8 @@ export class World {
     this.lampGlow = null;
     /** The map's own landmarks (a map that lists none has no view). @type {LandmarkView | null} */
     this.landmarks = null;
+    /** Hoshi Island's circuit and wheel. @type {ResortView | null} */
+    this.resort = null;
     /** The high country's river, ropes and steam. @type {OkuyamaView | null} */
     this.okuyama = null;
     /** @type {ReturnType<typeof buildOcean> | null} */
@@ -400,6 +404,7 @@ export class World {
     this.ocean?.step(dt);
     this.landmarks?.step(dt);
     this.okuyama?.step(dt);
+    this.resort?.step(dt);
   }
 
   /**
@@ -428,6 +433,7 @@ export class World {
     this.lampGlow?.update(this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
+    this.resort?.update(camera);
     const reach = mapReach(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);

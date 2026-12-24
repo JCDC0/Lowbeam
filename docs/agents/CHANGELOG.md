@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.39.0 (2026-12-24)
+
+- The map after Jc's drawing: the ocean loop's west and north are gone with their eight rest islands, two interchanges and link roads. What is left is the KUROSHIO OCEAN LINE, from the cape round the south-east and south to the port, where it runs on into the coast expressway at both ends.
+- One large island in the south-east takes in Hoshi and its small neighbors: a resort town, a 9.1 km coast road, a hill road, the 2.8 km HOSHI CIRCUIT with stands, pits, kerbs and a start gantry, and a Ferris wheel.
+- Rivals in a race the player joined no longer jump: one that fell far behind was put back 65 m behind the player when nobody looked. It now has to drive back.
+- Cars keep a wide crossing clear when they cannot get out of it, racers slow in time for a red light at an expressway's end and no longer vanish at its line.
+- The sea on the live map no longer turns the color of the sunset.
+- No street lamp stands in the way into a pit or a hiding spot.
+
 ## 0.38.0 (2026-12-24)
 
 - Trees no longer blink: the near ones were missing from the picture right after each new strip of the wide shadow map (since 0.37.0). The change from real crowns to far cards, and the thinning of the far woods, go pixel by pixel and tree by tree instead of a whole patch at once.
