@@ -3,7 +3,7 @@
  * world's one key light. The second is a light of its own that shines nothing (`far`), since three.js keeps a map a light;
  * psx.js reads the two as one (`sunShadow`). On the Tab map both spread over what its camera sees.
  *
- * The wide map rolls (`shadow-tiles.js`). Drawn whole it took 60 to 180 ms in the woods, three times a second at speed: the game's worst stutter.
+ * The wide map rolls (`shadow-tiles.js`). Drawn whole, three times a second at speed, it is a jolt in the woods: up to 25 ms on an idle RTX 4060, up to 180 on a busy one.
  */
 
 import * as THREE from 'three';

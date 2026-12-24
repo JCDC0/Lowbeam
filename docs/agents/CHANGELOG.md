@@ -1,10 +1,14 @@
 # Changelog
 
+## 0.37.1 (2026-12-24)
+
+- Frame times measured again on an idle graphics card, in turns with 0.36.0: 1 to 4 ms on the card and 3 to 5 ms on the processor, everywhere. The notes on how dear the old shadow map was are put right. No change to the game.
+
 ## 0.37.0 (2026-12-24)
 
 - The Kuroshio Ocean Loop: 28.7 km of expressway round the whole map, most of it on bridges over open sea, with cable-stayed gates on its high spans, 16 rest islands (a pit for each way, works yards to hide in) and four interchange islands tied to the coast by bridges. Traffic, races and police use it. The world is 9 km wide now, and the map photo is baked again.
 - The view reaches 1,500 m instead of 420, and haze in the sky's own color hides where it ends. What is out of view, behind a hill or too small to see is not drawn.
-- The wide shadow map is drawn in tiles as they come into view instead of whole every 17 m, which was the game's worst stutter in the woods. All near trees are one batch, far ones thin out.
+- The wide shadow map is drawn in tiles as they come into view instead of whole every 17 m, a jolt in the woods. All near trees are one batch, far ones thin out.
 - Poles and trees keep out of the way into a hiding spot.
 
 ## 0.36.0 (2026-12-24)

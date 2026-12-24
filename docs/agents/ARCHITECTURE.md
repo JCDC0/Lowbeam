@@ -240,7 +240,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.37.0)
+## Current state (0.37.1)
 
 888 tests pass; the type check is clean. By area:
 
@@ -260,7 +260,7 @@ crushes and takes one to three wheels off a car that is destroyed, hit at over 2
 vertex shader (`CRUSH` in `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
 
-**Shadows (0.31.0).** The key light (the sun, then the moon) throws shadows of everything that stands: `render/shadows.js` lays two maps round the player, 76 m at 2,048 pixels every frame, and 448 m at 4,096 with only what stands still (`movers`, the cars, are left out; the trees are their far cards, `showInShadow`). Since 0.37.0 the wide map rolls (`shadow-tiles.js`): it is a ring of 16 by 16 tiles of 32 m, a tile once drawn stays, and only the few that come into view are drawn, at most four a frame (`ROLL`); before, the whole of it was drawn again every 17 m, 60 to 180 ms each time in the woods. As the sun sinks a second sheet is drawn by the new light, a few tiles a frame, and takes over when whole; when the moon takes over from the sun the wide shadows fade out and in (`FLIP`). On the Tab map both spread over what its camera sees, and the wide one is drawn whole. three.js keeps one map a light, so the wide one is
+**Shadows (0.31.0).** The key light (the sun, then the moon) throws shadows of everything that stands: `render/shadows.js` lays two maps round the player, 76 m at 2,048 pixels every frame, and 448 m at 4,096 with only what stands still (`movers`, the cars, are left out; the trees are their far cards, `showInShadow`). Since 0.37.0 the wide map rolls (`shadow-tiles.js`): it is a ring of 16 by 16 tiles of 32 m, a tile once drawn stays, and only the few that come into view are drawn, at most four a frame (`ROLL`); before, the whole of it was drawn again every 17 m, a jolt of up to 25 ms in the woods on an idle graphics card and up to 180 on a busy one. As the sun sinks a second sheet is drawn by the new light, a few tiles a frame, and takes over when whole; when the moon takes over from the sun the wide shadows fade out and in (`FLIP`). On the Tab map both spread over what its camera sees, and the wide one is drawn whole. three.js keeps one map a light, so the wide one is
 a second light that shines nothing; `sunShadow` in `psx.js` reads both and replaces three's loop for directional lights when there are exactly two with shadows. `World.add` marks what is added (`shade`; `FLAT_LYING` takes shadows only). `skyLook().lightDir` is the key light's direction, never lower than 26 degrees (`keyDir` is the true one). The terrain
 throws none, and neither do street lamps and the traffic's headlights: cars keep their faint blob for those. The player's headlights do (0.32.0, `setBeams`): one map of 1,024 pixels for the pair, seen from between them and without the player's own car, read by `beamShadow` for every spot light; about 1 to 3.5 ms more. SHADOWS under SCREEN FX turns them off. They add about half to the graphics card's time for a frame (measured in 0.31.0 on an RTX 4060 that other programs were using too).
 
@@ -725,8 +725,10 @@ the side a little in bends (never up, down or tilting), tremble over 0.8 g and s
   (0.10.30). `audio.stinger` marks an escape and a bust (0.20.0). Still to come: the vocal flags of the built-in tracks
   (the Japanese ones read as instrumental until marked VOCAL in the player), `tasks/C8-soundtrack.md`,
   `tasks/C9-music-player.md`.
-- Frame times are known from one desktop only (an RTX 4060, 2026-12-23, downtown at night: 7.5 ms at 1080
-  lines, 6.1 ms at 360).
+- Frame times are known from one desktop only (an RTX 4060 with nothing else running, 2026-12-24, 1080 lines of canvas,
+  pixel picture, driving at 180 km/h; graphics card and processor, medians): woods 3.1 and 4.2 ms, the expressway by the city 3.8 and 4.6, downtown 3.5 and 4.6,
+  Kuro Pass 3.3 and 3.4, the coast 1.1 and 2.7. That is up to 1.7 ms (card) and 1.5 ms (processor) more than 0.36.0, which saw 420 m far. With another game
+  on the card the same places take three times as long: measure on an idle one.
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`
   section 12), done by hand once, not on every commit: no workflows until then.
 - Town streets are capped at 10 % over 10 m (W-01, 0.12.53: the worst is 9.80 %); the Route 18
