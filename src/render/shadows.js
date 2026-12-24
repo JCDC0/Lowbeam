@@ -1,5 +1,5 @@
 /**
- * The shadows of the sun and the moon: two maps round the player, a sharp one near and a wide one farther out, both by the
+ * The shadows of the player's headlights (`setBeams`), and those of the sun and the moon: two maps round the player, a sharp one near and a wide one farther out, both by the
  * world's one key light. The second is a light of its own that shines nothing (`far`), since three.js keeps a map a light;
  * psx.js reads the two as one (`sunShadow`). On the Tab map both spread over what its camera sees.
  */
@@ -9,6 +9,8 @@ import * as THREE from 'three';
 /** Half the side of each map in meters while driving, and its pixels a side. */
 const NEAR = { half: 38, size: 2048 };
 const FAR = { half: 240, size: 4096 };
+/** The headlights' map: its pixels a side, how far off a surface it looks (meters at one meter, `beamShadow`), and how much wider than one lamp's cone it is, for the two of them. */
+const BEAM = { size: 1024, bias: 0.05, normalBias: 0.03, wider: 0.06 };
 /** The light stands this far off the middle while driving: the tallest tower still throws its shadow in from there, and no wood beyond it is drawn. */
 const OFF = 260;
 /** The same on the map screen, whose maps are wide and lie over whole mountains. */
@@ -82,6 +84,8 @@ export class SunShadows {
     /** What moves: the traffic and the player's car. @type {Set<THREE.Object3D>} */
     this.movers = new Set();
     this.reach = 0;
+    /** The headlight that keeps the map of both. @type {THREE.SpotLight | null} */
+    this.lamp = null;
     this.dir = new THREE.Vector3(0, 1, 0);
     this.farDir = new THREE.Vector3(0, -1, 0);
     this.frame = 0;
@@ -92,10 +96,42 @@ export class SunShadows {
   /** Whether there are any: a scene without costs nothing. @param {boolean} on */
   set on(on) {
     this.key.castShadow = this.far.castShadow = on;
+    if (this.lamp) this.lamp.castShadow = on;
   }
 
   get on() {
     return this.key.castShadow;
+  }
+
+  /**
+   * The player's headlights throw shadows: one map for the pair, seen from between them (`beamShadow` in psx.js), so that a post throws one clean shadow and not two pale ones.
+   * @param {THREE.SpotLight[] | null} lights @param {THREE.Object3D} [own] the car they sit in, which would stand in their way
+   */
+  setBeams(lights, own) {
+    this.lamp = lights?.[0] ?? null;
+    if (!this.lamp || !lights || !own) return;
+    const lamp = this.lamp;
+    const { shadow } = lamp;
+    lamp.castShadow = this.on;
+    shadow.mapSize.set(BEAM.size, BEAM.size);
+    shadow.normalBias = BEAM.normalBias;
+    shadow.autoUpdate = false;
+    const near = shadow.camera.near;
+    const far = lamp.distance;
+    shadow.bias = (-BEAM.bias * near * far) / (far - near);
+    const eye = Object.assign(new THREE.Object3D(), { angle: lamp.angle + BEAM.wider, distance: far, target: new THREE.Object3D() });
+    for (const l of lights) {
+      eye.position.addScaledVector(l.position, 1 / lights.length);
+      eye.target.position.addScaledVector(l.target.position, 1 / lights.length);
+    }
+    own.add(eye, eye.target);
+    const matrices = shadow.updateMatrices.bind(shadow);
+    shadow.updateMatrices = () => {
+      letCast(this.movers, true);
+      letCast([own], false);
+      this.onMap(false);
+      matrices(/** @type {any} */ (eye));
+    };
   }
 
   /** @param {THREE.DirectionalLight} light @param {THREE.Vector3} mid @param {number} half @param {number} size */
@@ -124,6 +160,7 @@ export class SunShadows {
    */
   update(camera, toLight, y, reach) {
     this.reach = reach;
+    if (this.lamp) this.lamp.shadow.needsUpdate = this.lamp.intensity > 0;
     _dir.set(toLight[0], toLight[1], toLight[2]);
     if (_dir.angleTo(this.dir) > TURN) this.dir.copy(_dir);
     this.frame++;

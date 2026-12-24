@@ -16,6 +16,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { clamp, damp } from '../core/mathx.js';
 import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, stationCurve } from './loft.js';
 import { lensSpots } from '../traffic/wheels.js';
+import { lensShapes } from '../traffic/lens-shapes.js';
 import { rolledOffset } from '../traffic/tumble.js';
 import { wheelCode, wheelSag } from './damage.js';
 
@@ -647,6 +648,8 @@ export class CarModel {
     this.lampsOn = false;
     /** The middle of each tail lamp in the car's frame, its left (+x) first. */
     this.tailSpots = tailSpots(this.body, this.mats.tail, spec);
+    /** What the light trails are drawn in. */
+    this.tailShapes = lensShapes(this.body.geometry.attributes.position.array, isPart(this.body, this.mats.tail));
     /**
      * The middle of each head lamp lens of a hero body, its left (+x) first, where the headlights
      * shine from (the Hikari's pop-ups stand above the loft's lamp line); null on a lofted body.
@@ -847,10 +850,15 @@ function tailSpots(body, tail, spec) {
  * @returns {[number, number, number][] | null}
  */
 function partSpots(body, part) {
+  const spots = lensSpots(body.geometry.attributes.position.array, isPart(body, part));
+  return spots[0] && spots[1] ? /** @type {[number, number, number][]} */ (spots) : null;
+}
+
+/** Whether a vertex of a body belongs to a part. @param {THREE.Mesh} body @param {THREE.Material} part */
+function isPart(body, part) {
   const mats = /** @type {THREE.Material[]} */ (body.material);
   const own = body.geometry.groups.filter((g) => mats[g.materialIndex ?? 0] === part);
-  const spots = lensSpots(body.geometry.attributes.position.array, (i) => own.some((g) => i >= g.start && i < g.start + g.count));
-  return spots[0] && spots[1] ? /** @type {[number, number, number][]} */ (spots) : null;
+  return (/** @type {number} */ i) => own.some((g) => i >= g.start && i < g.start + g.count);
 }
 
 /** Fixed colors for the parts of a body baked into one geometry; paint is tinted per instance. */

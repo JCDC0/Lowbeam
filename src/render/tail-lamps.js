@@ -13,10 +13,10 @@ export const LAMPS_ON = { lamp: 0.15, wet: 0.05 };
 /**
  * A light trail (Jc, 2026-10-13): a fast car's tail lamps leave red streaks, the long exposure look
  * of a night racing game. They start at `from` m/s (100 km/h) and are full at `full` (180 km/h); a
- * point of the trail lives `life` seconds, so at full speed a trail is about 20 m long. `width` is
- * the half width at the lamp in meters, `spacing` the distance between the trail's points.
+ * point of the trail lives `life` seconds, so at full speed a trail is about 20 m long. It is
+ * as large as its lamp. `spacing` is the distance between the trail's points.
  */
-export const TRAIL = { from: 27.8, full: 50, life: 0.4, width: 0.07, spacing: 0.7, brake: 1.35 };
+export const TRAIL = { from: 27.8, full: 50, life: 0.4, spacing: 0.7, brake: 1.35 };
 
 /** @param {number} lamp the sky's lamp level @param {number} wet how wet the weather is */
 export function tailLampsOn(lamp, wet) {

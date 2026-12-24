@@ -20,7 +20,8 @@ import { lerp, wrapAngle } from '../core/mathx.js';
 /** @typedef {import('./physics.js').GroundFn} GroundFn */
 
 const _lamp = new THREE.Vector3();
-const HEAD_CANDELA = 320;
+/** With the falloff of 1 below: no brighter on the road before the bumper than a real lamp's falloff, twice as bright at 30 m, where the shadows of posts and cars are seen. */
+const HEAD_CANDELA = 210;
 
 export class Car {
   /** @param {CarSpec} spec @param {number} paintIndex @param {import('../render/puffs.js').Puffs | null} [puffs] the drive's smoke and fire, which the pipes share */
@@ -33,7 +34,7 @@ export class Car {
     this.prev = { x: 0, y: 0, z: 0, yaw: 0 };
     this.lerped = { x: 0, y: 0, z: 0, yaw: 0 };
     this.headlights = this.makeHeadlights();
-    this.trails = new LightTrails(2);
+    this.trails = new LightTrails(this.model.tailShapes.length);
     // In the world-space group the drive adds to the scene, with the exhaust.
     this.fx.group.add(this.trails.mesh);
     this.clock = 0;
@@ -52,7 +53,7 @@ export class Car {
     const spots = this.model.headSpots || [[x, y, zf], [-x, y, zf]];
     const lights = [];
     for (const [sx, sy, sz] of spots) {
-      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.45, 1.35);
+      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.45, 1);
       l.position.set(sx, sy, sz);
       l.target.position.set(sx * 0.4, 0, sz + 26);
       this.model.group.add(l, l.target);
@@ -123,9 +124,9 @@ export class Car {
     const m = this.model;
     const glow = trailGlow(s.speed, m.lampsOn, m.brake);
     m.bodyRoot.updateWorldMatrix(true, false);
-    m.tailSpots.forEach((q, i) => {
-      _lamp.set(q[0], q[1], q[2]).applyMatrix4(m.bodyRoot.matrixWorld);
-      this.trails.feed(i, _lamp.x, _lamp.y, _lamp.z, glow, this.clock);
+    m.tailShapes.forEach((q, i) => {
+      _lamp.set(q.x, q.y, q.z).applyMatrix4(m.bodyRoot.matrixWorld);
+      this.trails.feed(i, q, _lamp.x, _lamp.y, _lamp.z, glow, this.clock);
     });
     this.trails.update(this.clock);
   }

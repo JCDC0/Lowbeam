@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.0 (2026-12-24)
+
+- The player's headlights throw shadows: posts, trunks, rails and the cars ahead (`SunShadows.setBeams`). They reach farther too, twice as bright at 30 m, so that the shadows are seen. SHADOWS under SCREEN FX switches them with the others.
+- Light trails have the shape of the car's own tail lamps (`traffic/lens-shapes.js`), for the player and the racers: four tubes behind the Vespera and the Tsurugi, broad bands behind the Rampart, one strip as wide as the car behind the Hikari.
+
 ## 0.31.0 (2026-12-24)
 
 - Real shadows from the sun and the moon (`src/render/shadows.js`): buildings, trees, fences, poles, bridges and cars throw them on the ground, on each other and on themselves, sharp near the car and out to about 370 m ahead. On the Tab map they cover all it shows, and the photo for the far zooms has them too (`tools/mapbake.js`, baked again at 15:00).

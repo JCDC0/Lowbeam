@@ -1,8 +1,9 @@
 /**
  * Light trails: the red streaks a fast car's tail lamps leave at night (`TRAIL` in `tail-lamps.js`).
  * Each trail is a ribbon through its lamp's recent positions, one point every `TRAIL.spacing` meters
- * and the head on the lamp itself, turned to face the camera in the vertex shader, brightest at the
- * lamp and fading over `TRAIL.life` seconds. It thins near the camera (the chase camera sits in the
+ * and the head on the lamp itself, brightest at the
+ * lamp and fading over `TRAIL.life` seconds. It is as wide as the lamp's own shape (`lensShapes`) drawn out along the
+ * way would look from the camera: a long bar leaves a broad band, a round lamp a tube. It thins near the camera (the chase camera sits in the
  * trail) and fades into the fog. One draw call for every trail of an owner; additive, so a dark trail
  * costs nothing on screen.
  */
@@ -16,15 +17,18 @@ const POINTS = 40;
 /** A jump longer than this between frames (a reset, a tow) starts the trail again, meters. */
 const JUMP = 15;
 const COLOR = new THREE.Color(1.5, 0.08, 0.04);
+/** How much of its size a trail has left at its end. */
+const END = 0.55;
 
 /**
  * @typedef {{ x: number, y: number, z: number, t: number, glow: number }} TrailPoint
- * @typedef {{ pts: TrailPoint[] }} Trail
+ * @typedef {import('../traffic/lens-shapes.js').LampShape} LampShape
+ * @typedef {{ pts: TrailPoint[], shape: LampShape }} Trail
  */
 
 export class LightTrails {
   /**
-   * @param {number} max how many trails at once (two per car)
+   * @param {number} max how many trails at once (one a lamp)
    * @param {number} [far] meters at which they are gone in the fog
    */
   constructor(max, far = 420) {
@@ -37,21 +41,23 @@ export class LightTrails {
     this.dir = new THREE.BufferAttribute(new Float32Array(verts * 3), 3);
     this.glow = new THREE.BufferAttribute(new Float32Array(verts), 1);
     const side = new Float32Array(verts);
-    const width = new Float32Array(verts);
+    const taper = new Float32Array(verts);
+    this.size = new THREE.BufferAttribute(new Float32Array(verts * 3), 3);
     for (let s = 0; s < max; s++) {
       for (let i = 0; i < POINTS; i++) {
         const v = (s * POINTS + i) * 2;
         side[v] = -1;
         side[v + 1] = 1;
-        width[v] = width[v + 1] = TRAIL.width * (1 - 0.75 * (i / (POINTS - 1)));
+        taper[v] = taper[v + 1] = 1 - (1 - END) * (i / (POINTS - 1));
       }
     }
-    for (const a of [this.pos, this.dir, this.glow]) a.setUsage(THREE.DynamicDrawUsage);
+    for (const a of [this.pos, this.dir, this.glow, this.size]) a.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('position', this.pos);
     geo.setAttribute('aDir', this.dir);
     geo.setAttribute('aGlow', this.glow);
     geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
-    geo.setAttribute('aWidth', new THREE.BufferAttribute(width, 1));
+    geo.setAttribute('aTaper', new THREE.BufferAttribute(taper, 1));
+    geo.setAttribute('aSize', this.size);
     const index = [];
     for (let s = 0; s < max; s++) {
       for (let i = 0; i < POINTS - 1; i++) {
@@ -69,14 +75,14 @@ export class LightTrails {
 
   /**
    * One lamp's place this frame. A trail that is not fed ages out and is dropped.
-   * @param {string | number} key stable per lamp @param {number} x @param {number} y @param {number} z
+   * @param {string | number} key stable per lamp @param {LampShape} shape @param {number} x @param {number} y @param {number} z
    * @param {number} glow 0 to about 1.4 (`trailGlow`) @param {number} time seconds
    */
-  feed(key, x, y, z, glow, time) {
+  feed(key, shape, x, y, z, glow, time) {
     let tr = this.trails.get(key);
     if (!tr) {
       if (glow <= 0 || this.trails.size >= this.max) return;
-      tr = { pts: [] };
+      tr = { pts: [], shape };
       this.trails.set(key, tr);
     }
     const pts = tr.pts;
@@ -105,15 +111,15 @@ export class LightTrails {
         if (!pts.length) this.trails.delete(key);
         continue;
       }
-      this.write(slot++, pts, time);
+      this.write(slot++, tr, time);
     }
     for (let s = slot; s < this.max; s++) this.clear(s);
     this.mesh.visible = slot > 0;
-    this.pos.needsUpdate = this.dir.needsUpdate = this.glow.needsUpdate = true;
+    this.pos.needsUpdate = this.dir.needsUpdate = this.glow.needsUpdate = this.size.needsUpdate = true;
   }
 
-  /** @param {number} s @param {TrailPoint[]} pts @param {number} time */
-  write(s, pts, time) {
+  /** @param {number} s @param {Trail} trail @param {number} time */
+  write(s, { pts, shape }, time) {
     const n = pts.length;
     for (let i = 0; i < POINTS; i++) {
       const p = pts[Math.min(i, n - 1)];
@@ -129,6 +135,7 @@ export class LightTrails {
         this.pos.setXYZ(v, p.x, p.y, p.z);
         this.dir.setXYZ(v, dx, dy, dz);
         this.glow.setX(v, g);
+        this.size.setXYZ(v, shape.hw, shape.hh, shape.round ? 1 : 0);
       }
     }
   }
@@ -157,16 +164,22 @@ function trailMaterial(far) {
       attribute vec3 aDir;
       attribute float aGlow;
       attribute float aSide;
-      attribute float aWidth;
+      attribute float aTaper;
+      attribute vec3 aSize;
       varying vec3 vTint;
       varying float vEdge;
+      varying float vRound;
+      varying float vHalf;
       void main() {
         vec3 toCam = cameraPosition - position;
         float dist = length(toCam);
         vec3 side = cross(aDir, toCam / max(dist, 0.001));
         float sl = length(side);
         side = sl > 0.001 ? side / sl : vec3(1.0, 0.0, 0.0);
-        vec3 p = position + side * aSide * aWidth * (1.0 + dist * 0.004);
+        vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), aDir) + vec3(1e-5, 0.0, 0.0));
+        vec2 seen = abs(vec2(dot(side, right), dot(side, cross(aDir, right)))) * aSize.xy;
+        float wide = mix(seen.x + seen.y, length(seen), aSize.z);
+        vec3 p = position + side * aSide * wide * aTaper * (1.0 + dist * 0.004);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
         if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
           vec2 grid = uSnap * 0.5;
@@ -176,13 +189,19 @@ function trailMaterial(far) {
         float fog = 1.0 - smoothstep(uFar * 0.55, uFar, dist);
         vTint = uColor * aGlow * near * fog;
         vEdge = aSide;
+        vRound = aSize.z;
+        vHalf = aSize.x;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vTint;
       varying float vEdge;
+      varying float vRound;
+      varying float vHalf;
       void main() {
-        float core = 1.0 - abs(vEdge);
-        gl_FragColor = vec4(vTint * (0.35 + 0.65 * core * core), 1.0);
+        float e = abs(vEdge);
+        float tube = sqrt(max(0.0, 1.0 - e * e));
+        float band = (1.0 - smoothstep(0.8, 1.0, e)) * (0.4 + 0.6 * e * e * e * e) * (0.72 + 0.28 * cos(vEdge * vHalf * 52.0));
+        gl_FragColor = vec4(vTint * mix(band, tube, vRound), 1.0);
       }`,
     transparent: true,
     blending: THREE.AdditiveBlending,

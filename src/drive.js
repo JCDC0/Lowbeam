@@ -1598,6 +1598,7 @@ export class Drive {
     if (this.car) {
       this.world.root.remove(this.car.group, this.car.fx.group);
       this.world.shadows.movers.delete(this.car.group);
+      this.world.shadows.setBeams(null);
       this.car.dispose();
     }
     this.car = new Car(spec, paint, this.damageFx.puffs);
@@ -1610,6 +1611,7 @@ export class Drive {
     this.garageAt = -Infinity;
     this.world.add(this.car.group);
     this.world.shadows.movers.add(this.car.group);
+    this.world.shadows.setBeams(this.car.headlights, this.car.group);
     this.world.add(this.car.fx.group);
     this.gauges = createGauges(spec);
     audio.setCar(spec);

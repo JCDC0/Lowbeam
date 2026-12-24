@@ -24,18 +24,34 @@ const SUN_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(DIR_BLOCK, (t
   RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
 #else
 ${three}
-#endif`);
+#endif`)
+  .replace('SpotLightShadow spotLightShadow;', 'float beamDark = receiveShadow ? beamShadow() : 1.0;')
+  .replace(/#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS \)[\s\S]*?#endif/, `#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+    directLight.color *= beamDark;
+    #endif`);
 const SUN_SHADOW = /* glsl */ `
 #include <shadowmap_pars_fragment>
-#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
+#if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS == 2 || NUM_SPOT_LIGHT_SHADOWS > 0 )
 float cleanShadow(sampler2DShadow map, vec2 size, float bias, vec3 at) {
-  float sum = 0.0;
-  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
-    float w = float((2 - abs(i)) * (2 - abs(j)));
-    sum += w * texture(map, vec3(at.xy + vec2(float(i), float(j)) / size, at.z + bias));
-  }
-  return sum / 16.0;
+  vec3 p = vec3(at.xy, at.z + bias);
+  vec2 d = 1.0 / size;
+  float middle = textureLod(map, p, 0.0);
+  float sides = textureLod(map, p + vec3(d.x, 0.0, 0.0), 0.0) + textureLod(map, p - vec3(d.x, 0.0, 0.0), 0.0) + textureLod(map, p + vec3(0.0, d.y, 0.0), 0.0) + textureLod(map, p - vec3(0.0, d.y, 0.0), 0.0);
+  float corners = textureLod(map, p + vec3(d, 0.0), 0.0) + textureLod(map, p - vec3(d, 0.0), 0.0) + textureLod(map, p + vec3(d.x, -d.y, 0.0), 0.0) + textureLod(map, p + vec3(-d.x, d.y, 0.0), 0.0);
+  return (4.0 * middle + 2.0 * sides + corners) / 16.0;
 }
+#endif
+#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
+float beamShadow() {
+  vec4 c = vSpotLightCoord[0];
+  if (c.w < 0.5) return 1.0;
+  vec3 at = c.xyz / c.w;
+  float out0 = smoothstep(0.9, 0.99, 2.0 * max(abs(at.x - 0.5), abs(at.y - 0.5)));
+  if (out0 >= 1.0 || at.z >= 1.0) return 1.0;
+  return mix(cleanShadow(spotShadowMap[0], spotLightShadows[0].shadowMapSize, spotLightShadows[0].shadowBias * (1.0 + 0.06 * c.w) / (c.w * c.w), at), 1.0, out0);
+}
+#endif
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
 float sunShadow() {
   vec3 a = vDirectionalShadowCoord[0].xyz;
   vec3 b = vDirectionalShadowCoord[1].xyz;

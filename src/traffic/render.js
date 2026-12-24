@@ -25,6 +25,7 @@ import { buildKindGeometry } from './bodies.js';
 import { barFlash, barOn } from '../police/lights.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
+import { lensShapes } from './lens-shapes.js';
 import { tailLampsOn, trailGlow } from '../render/tail-lamps.js';
 import { createMotion, stepMotion } from './motion.js';
 import { lensSpots } from './wheels.js';
@@ -93,6 +94,8 @@ const HEAD_LIGHT = new THREE.Color(1.0, 0.94, 0.8);
 const BLINK = 0.33;
 /** Street racers whose tail lamps leave light trails: the nearest RACER_TRAILS within TRAIL_RANGE meters. */
 const RACER_TRAILS = 6;
+/** Tail lamps a car has at most: two rounds a side. */
+const LAMPS = 4;
 const TRAIL_RANGE = 260;
 /** The meters a wheel has rolled start again here, before a 32 bit number gets coarse. */
 const ROLL_WRAP = 4000;
@@ -108,12 +111,13 @@ function lampSpots(geo, kind) {
   const pos = geo.attributes.position;
   const lamp = geo.attributes.lamp;
   // Only the lamps in the front and back quarters: a taxi's lit roof sign is not a head lamp.
-  const spots = (tail) => lensSpots(pos.array, (i) => {
+  const lens = (/** @type {boolean} */ tail) => (/** @type {number} */ i) => {
     const [r, g, b] = [lamp.getX(i), lamp.getY(i), lamp.getZ(i)];
     if (r + g + b < 0.3 || (r - g - b > 0.2) !== tail) return false;
     return tail ? pos.getZ(i) <= -kind.length * 0.25 : pos.getZ(i) >= kind.length * 0.25;
-  }).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
-  return { head: spots(false), tail: spots(true) };
+  };
+  const spots = (/** @type {boolean} */ tail) => lensSpots(pos.array, lens(tail)).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
+  return { head: spots(false), tail: spots(true), shapes: lensShapes(pos.array, lens(true)) };
 }
 
 export class TrafficRenderer {
@@ -180,7 +184,7 @@ export class TrafficRenderer {
     this.focus = undefined;
     /** Burning cars' lights, nearest first (`DamageFx.fires`). @type {{ x: number, y: number, z: number, power: number }[]} */
     this.fires = [];
-    this.trails = new LightTrails(RACER_TRAILS * 2);
+    this.trails = new LightTrails(RACER_TRAILS * LAMPS);
     this.root.add(this.trails.mesh);
     /** @type {{ a: import('./sim.js').Agent, d: number }[]} */
     this.racers = [];
@@ -418,9 +422,9 @@ export class TrafficRenderer {
       const glow = trailGlow(a.speed, on, a.brake > 0.5 ? 1 : 0);
       // From where the lamp is drawn, with the body's lean and lift: the same place its glow has.
       const placed = /** @type {THREE.Matrix4} */ (this.bodies.get(a.id)?.m);
-      m.lamps.tail.forEach((p, i) => {
-        _p.set(p[0], p[1], p[2]).applyMatrix4(placed);
-        this.trails.feed(`${a.id}:${i}`, _p.x, _p.y, _p.z, glow, this.time);
+      m.lamps.shapes.forEach((q, i) => {
+        _p.set(q.x, q.y, q.z).applyMatrix4(placed);
+        this.trails.feed(`${a.id}:${i}`, q, _p.x, _p.y, _p.z, glow, this.time);
       });
     }
     this.trails.update(this.time);
