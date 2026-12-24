@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { inland } from '../src/world/island.js';
 import { LAKES, WATER_LEVEL } from '../src/world/layout.js';
-import { TREE_DRAW } from '../src/world/build-trees.js';
+import { uRealTo } from '../src/world/build-trees.js';
 
 /** Meters across the picture, tiles a side and pixels a tile. */
 const SPAN = 9376;
@@ -60,7 +60,8 @@ export async function bake(quality = 0.82) {
       for (const c of [...world.groundChunks, ...world.treeChunks]) c.mesh.visible = Math.hypot(c.x - cx, c.z - cz) < half * 2.4 + 200;
       for (const [o] of lods) {
         o.update = () => {};
-        o.setDistance(o.visible ? 0 : TREE_DRAW);
+        uRealTo.value = 1e6;
+        o.setDistance(o.visible ? 0 : Infinity);
       }
       [fog.near, fog.far] = [1e5, 2e5];
       renderer.setRenderTarget(target);

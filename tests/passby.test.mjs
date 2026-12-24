@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PassBy, passbyGain, passbyDuration, renderPassby } from '../src/audio/passby.js';
+import { passLead } from '../src/audio/contact-samples.js';
+import { PassBy, passbyGain } from '../src/audio/passby.js';
 
 /** A player at the origin driving north (yaw 0 faces +Z). */
 const player = () => ({ x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 });
@@ -103,24 +104,10 @@ test('louder for faster and closer', () => {
   assert.ok(passbyGain(4.2, 3) < 0.05, 'a 15 km/h creep should be nearly nothing');
 });
 
-test('a faster pass is shorter than a slow one', () => {
-  assert.ok(passbyDuration(40) < passbyDuration(10), 'fast passes are shorter');
-});
-
-test('the render produces a loud swell that decays, and scales with speed', () => {
-  const loud = renderPassby({ speed: 33, dist: 2, side: 1, heavy: false, kind: 'sedan' }, 48000);
-  const quiet = renderPassby({ speed: 6, dist: 12, side: 1, heavy: false, kind: 'sedan' }, 48000);
-  const peak = (a) => a.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
-  const rms = (a) => Math.sqrt(a.reduce((s, x) => s + x * x, 0) / a.length);
-  assert.ok(peak(loud) > 0.2, `loud pass peak ${peak(loud)}`);
-  assert.ok(rms(loud) > rms(quiet) * 3, `${rms(loud)} vs ${rms(quiet)}`);
-  // The swell peaks near the middle, and the head and tail are quiet: the envelope shape.
-  // Windowed RMS over 10 ms (480 samples) provides a deterministic envelope comparison
-  // immune to single-sample noise variance.
-  const win = 480;
-  const head = rms(loud.slice(0, win));
-  const mid = rms(loud.slice(Math.floor((loud.length - win) / 2), Math.floor((loud.length + win) / 2)));
-  const tail = rms(loud.slice(loud.length - win));
-  assert.ok(mid > head * 2, 'the pass should swell, not start at full');
-  assert.ok(mid > tail * 2, 'the pass should decay after its peak');
+test('the whoosh is told of before the car is level, by as much as its sound needs', () => {
+  for (const speed of [8, 20, 60]) {
+    const [e] = run(3.5, -75, 0, speed, { dt: 1 / 60, seconds: 200 / speed });
+    assert.ok(e.in > 0 && e.in <= passLead(speed) && e.in > passLead(speed) - 0.05, `${e.in} s before, at ${speed} m/s`);
+    assert.ok(Math.abs(e.dist - 3.5) < 0.05, `it will come within ${e.dist} m`);
+  }
 });

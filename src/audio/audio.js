@@ -22,7 +22,8 @@ import { SIREN_VOICES } from './siren.js';
 import { store } from '../core/store.js';
 import { clamp } from '../core/mathx.js';
 import { MusicPlayer } from './music.js';
-import { PassBy, passbyDuration, passbyGain } from './passby.js';
+import { ContactSounds } from './contact-sounds.js';
+import { PassBy } from './passby.js';
 import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.js';
 import { rainGains } from './rain.js';
 import { DamageSounds, fade, HEARD } from './damage-sounds.js';
@@ -164,6 +165,8 @@ export class AudioSystem {
     this.music = null;
     /** Fires, bursts and what else a breaking car does. @type {DamageSounds | null} */
     this.damage = null;
+    /** Crashes, scrapes and passing cars. @type {ContactSounds | null} */
+    this.contacts = null;
     /** Watches the nearby traffic for cars going past the player. */
     this.passby = new PassBy();
     /** Called with each recorded track as it starts, for a "now playing" line. */
@@ -302,9 +305,6 @@ export class AudioSystem {
     bus.modeRain.connect(bus.rain);
     bus.ui = g(0.5);
     bus.ui.connect(bus.effects);
-    // The pass-by whoosh is panned to the side the car went past on.
-    bus.passPan = c.createStereoPanner ? c.createStereoPanner() : g(1);
-    bus.passPan.connect(bus.view);
 
     const white = noiseBuffer(c, 2, 'white');
     const pink = noiseBuffer(c, 4, 'pink');
@@ -477,6 +477,7 @@ export class AudioSystem {
     }
 
     this.damage = new DamageSounds(this, { g, bq, loop, lfo, pink, white, crackle });
+    this.contacts = new ContactSounds(this, { g, bq });
 
     this.built = true;
     this.applyChannels(0);
@@ -573,7 +574,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: ReturnType<typeof import('./siren.js').sirenVoices>, rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[] }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: ReturnType<typeof import('./siren.js').sirenVoices>, rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -592,6 +593,7 @@ export class AudioSystem {
     for (const h of f.horns || []) this.horn(h, s, t);
     for (const k of f.screeches || []) this.screech(k, s, t, wet);
     this.damage?.update(s, f.fires || [], f.wrecks || [], t);
+    this.contacts?.rub(f.rub ?? null, f.dt, t);
 
     const e = this.engine;
     const shifting = s.shiftTimer > 0;
@@ -646,7 +648,7 @@ export class AudioSystem {
     const pitch = 820 + speed * 9 + skidN * 260;
     glide(fx.squeal.filter.frequency, pitch, t, 0.08);
     glide(fx.squeal2.filter.frequency, pitch * 1.63, t, 0.08);
-    if (s.landing > 1.5) this.impact(clamp(s.landing * 0.9, 2, 20), t);
+    if (s.landing > 1.5) this.impact(clamp(s.landing * 0.9, 2, 20), { on: 'ground', at: t });
 
     const env = f.env;
     const a = this.amb;
@@ -967,56 +969,17 @@ export class AudioSystem {
     if (this.built) this.damage?.blast(d, pan, size, at);
   }
 
-  /** A crash. `speed` is the closing speed in m/s. @param {number} speed @param {number} [at] */
-  impact(speed, at) {
-    if (!this.built) return;
-    const t = at ?? this.ctx.currentTime;
-    const k = clamp(speed / 14, 0.12, 1);
-    this.noiseBurst(t, { f: 700 + 900 * k, q: 0.7, dur: 0.12 + 0.3 * k, gain: 0.9 * k, type: 'lowpass' });
-    this.noiseBurst(t, { f: 2100, q: 8, dur: 0.18 + 0.4 * k, gain: 0.3 * k });
-    this.blip(t, { f: 150 * (1.2 - 0.4 * k), f2: 42, dur: 0.22 + 0.15 * k, gain: 0.9 * k, type: 'sine', dest: this.bus.view });
+  /**
+   * A crash, or with `on` 'ground' the car landing. @param {number} speed the closing speed, m/s
+   * @param {{ pan?: number, on?: 'car' | 'wall' | 'ground', at?: number }} [o] `pan` is the side of the car it hit, -1 left to 1 right
+   */
+  impact(speed, { pan = 0, on = 'car', at } = {}) {
+    if (this.built) this.contacts?.crash(speed, pan, on, at ?? this.ctx.currentTime);
   }
 
-  /**
-   * The whoosh of a car going past. Filtered noise with a swell and a decay, a band-pass that
-   * sweeps down through the pass (Doppler) and a low rumble for the heavy vehicles, through the
-   * effects channel and the camera low-pass so the cockpit muffles it like the tires.
-   * @param {PassByEvent} ev @param {number} [at]
-   */
+  /** A car about to go past. @param {PassByEvent} ev @param {number} [at] */
   passbyVoice(ev, at) {
-    if (!this.built) return;
-    const t = at ?? this.ctx.currentTime;
-    const speed = ev.speed;
-    const gain = passbyGain(speed, ev.dist, ev.heavy);
-    if (gain < 0.02) return;
-    const dur = passbyDuration(speed);
-    if (this.bus.passPan.pan) put(this.bus.passPan.pan, ev.side * 0.85, t);
-    const swell = dur * 0.34;
-    // The noise, band-passed and sweeping down as the car recedes.
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.white;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.Q.value = 1.4;
-    bp.frequency.setValueAtTime(Math.min(520 + speed * 34, 5200), t);
-    bp.frequency.exponentialRampToValueAtTime(Math.max((520 + speed * 34) * 0.42, 180), t + dur);
-    const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(gain * 1.7, t + swell);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    src.connect(bp).connect(env).connect(this.bus.passPan);
-    src.start(t, Math.random() * 1.5);
-    src.stop(t + dur + 0.05);
-    if (ev.heavy) {
-      const rumble = this.ctx.createBiquadFilter();
-      rumble.type = 'lowpass';
-      rumble.frequency.value = 110;
-      const rg = this.ctx.createGain();
-      rg.gain.setValueAtTime(0.0001, t);
-      rg.gain.linearRampToValueAtTime(gain * 1.0, t + swell);
-      rg.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      src.connect(rumble).connect(rg).connect(this.bus.passPan);
-    }
+    if (this.built) this.contacts?.pass(ev, at ?? this.ctx.currentTime);
   }
 
   /** Menu chirps for the screens. @param {'move' | 'select' | 'back' | 'error'} name @param {number} [at] */

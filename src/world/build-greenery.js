@@ -184,7 +184,7 @@ export function buildGreenery(plants) {
     }
 
     const geo = kind === 'tuft' ? geos.tuft : kind === 'pot' ? geos.pot : geos.planter;
-    const mat = kind === 'tuft' ? mats.leaf : mats.wood;
+    const mat = kind === 'tuft' ? mats.tuft : mats.wood;
     const mesh = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach((p, i) => {
       q.setFromAxisAngle(up, p.yaw);

@@ -180,13 +180,21 @@ test('trees stand at their true size, light from outside, and look the same far 
     let made = 0;
     const lod = BT.createChunkLOD(0, 0, () => (made++, new THREE.Group()), new THREE.Group());
     assert.equal(made, 0, 'nothing near is built before it is seen');
-    lod.setDistance(100);
+    lod.setDistance(80);
     assert.equal(lod.nearObj?.visible, true);
     assert.equal(lod.farObj.visible, false);
-    for (const [d, near] of /** @type {[number, boolean][]} */ ([[170, true], [171, false], [160, false], [150, false], [149, true]])) {
-      lod.setDistance(d);
-      assert.equal(lod.nearObj?.visible, near, `near at ${d} m`);
-      assert.equal(lod.farObj.visible, !near, `far at ${d} m`);
+    for (const [edge, corner, near, far] of /** @type {[number, number, boolean, boolean][]} */ ([
+      [0, 85, true, false], [0, 95, true, true], [120, 290, true, true], [130, 300, true, true], [136, 310, false, true], [130, 300, false, true], [124, 295, true, true],
+    ])) {
+      lod.setDistance(edge, corner);
+      assert.equal(lod.nearObj?.visible, near, `near from ${edge} to ${corner} m`);
+      assert.equal(lod.farObj.visible, far, `far from ${edge} to ${corner} m`);
+    }
+    let last = 1;
+    for (let d = 0; d < 1800; d += 5) {
+      const share = BT.thinned(d);
+      assert.ok(share <= last && last - share < 0.01, `the woods thin out evenly, at ${d} m`);
+      last = share;
     }
     lod.setDistance(BT.TREE_DRAW);
     assert.ok(!lod.nearObj?.visible && !lod.farObj.visible);
@@ -206,7 +214,7 @@ test('trees stand at their true size, light from outside, and look the same far 
     built.chunks[0].mesh.setDistance(0);
     assert.deepEqual([drawn(), stand.instanceCount], [3, 3], 'in the places of those that went');
     built.chunks[0].mesh.setDistance(300);
-    built.chunks[0].mesh.setDistance(900);
+    built.chunks[0].mesh.setDistance(1100);
     assert.equal(far.count, 2, 'far off a part of them is enough');
     built.chunks[0].mesh.setDistance(300);
     const m = new THREE.Matrix4();

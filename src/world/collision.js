@@ -45,6 +45,9 @@ export class Colliders {
     boxes.forEach((b, i) => this.insert(b.x, b.z, Math.hypot(b.hx, b.hz), (cell) => cell.b.push(i)));
     /** @type {Contact} */
     this._c = { nx: 0, nz: 0, depth: 0, px: 0, pz: 0 };
+    /** How fast the car of the last `resolve` slid along what it touched, m/s, and on which side of it that was: 1 its left. */
+    this.slide = 0;
+    this.side = 1;
   }
 
   /**
@@ -199,6 +202,7 @@ export class Colliders {
     const mid = spec.cgToFront - spec.wheelbase / 2;
     const reach = spec.length / 2 - r;
     let hardest = 0;
+    this.slide = 0;
     for (const k of [1, 0, -1]) {
       const off = mid + k * reach;
       const cx = s.x + fx * off;
@@ -207,7 +211,13 @@ export class Colliders {
       if (!hit) continue;
       s.x += hit.nx * hit.depth;
       s.z += hit.nz * hit.depth;
-      hardest = Math.max(hardest, impulse(s, spec, hit));
+      const along = Math.abs(s.vx * hit.nz - s.vz * hit.nx);
+      const struck = impulse(s, spec, hit);
+      if (struck > 0 && along >= this.slide) {
+        this.slide = along;
+        this.side = Math.sign((hit.px - s.x) * fz - (hit.pz - s.z) * fx) || 1;
+      }
+      hardest = Math.max(hardest, struck);
     }
     return hardest;
   }

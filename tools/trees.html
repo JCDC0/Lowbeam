@@ -18,7 +18,7 @@
 // Dev tool: looks at every tree species: four shapes, and the cross of cards that stands for each far away. window.__lowbeam.shot('name') saves a capture.
 import * as THREE from 'three';
 import { createStage } from '/src/render/stage.js';
-import { FAR_SWITCH, STREET_SPECIES, TREE_VARIANTS, buildTreeChunks, treeMaterials, treeParts, treeTint } from '/src/world/build-trees.js';
+import { STREET_SPECIES, TREE_VARIANTS, buildTreeChunks, treeMaterials, treeParts, treeTint, uRealTo } from '/src/world/build-trees.js';
 import { hedgeParts } from '/src/world/build-greenery.js';
 
 const stage = createStage(document.getElementById('c'));
@@ -50,12 +50,16 @@ for (let k = 0; k <= STREET_SPECIES.ginkgo; k++) {
     far.push({ ...tree, z: z - 24 });
   }
 }
-for (const [trees, dist] of [[near, 0], [far, FAR_SWITCH + 1]]) {
+for (const [trees, dist] of [[near, 0], [far, 1000]]) {
   const { group, chunks } = buildTreeChunks('trees', trees);
   scene.add(group);
   for (const c of chunks) {
+    uRealTo.value = dist ? 0 : 1e6;
     c.mesh.setDistance(dist);
     c.mesh.update = () => {};
+    // The game shows a tree in one shape or the other by its distance; here both stand side by side.
+    c.mesh.farObj.onBeforeRender = () => { uRealTo.value = 0; };
+    c.mesh.farObj.onAfterRender = () => { uRealTo.value = 1e6; };
   }
 }
 const hp = hedgeParts();

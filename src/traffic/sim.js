@@ -379,6 +379,8 @@ export class TrafficSim {
     this.bendSlow = 0;
     this.policeHit = 0;
     /** @type {number[]} */
+    /** How fast the player slides along the car they touch, m/s, and on which side of them it is: 1 their left (`collideWithPlayer`). */
+    this.rub = { slide: 0, side: 1 };
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
@@ -4972,6 +4974,7 @@ export class TrafficSim {
    */
   collideWithPlayer(state, spec) {
     let hardest = 0;
+    this.rub.slide = 0;
     const me = bodyOf(state, spec);
     // A unit after a racer that runs into a standing player did it itself.
     const standing = Math.hypot(state.vx, state.vz) < 2;
@@ -5009,9 +5012,12 @@ export class TrafficSim {
         }
       } else {
         const body = this.bodyOfAgent(a);
+        const between = Math.hypot(state.vx - body.vx, state.vz - body.vz);
         const hit = collideCars(me, body);
         if (hit <= 0) continue;
         hardest = Math.max(hardest, hit);
+        const slide = Math.sqrt(Math.max(0, between ** 2 - hit ** 2));
+        if (slide >= this.rub.slide) this.rub = { slide, side: Math.sign((a.x - state.x) * Math.cos(state.yaw) - (a.z - state.z) * Math.sin(state.yaw)) || 1 };
         this.applyBody(a, body);
         if (isUnit(a.kind)) {
           if (a.chase?.role === 'unit' && !standing) this.chaseHit = Math.max(this.chaseHit, hit);

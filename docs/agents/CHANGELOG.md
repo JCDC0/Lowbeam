@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.38.0 (2026-12-24)
+
+- Trees no longer blink: the near ones were missing from the picture right after each new strip of the wide shadow map (since 0.37.0). The change from real crowns to far cards, and the thinning of the far woods, go pixel by pixel and tree by tree instead of a whole patch at once.
+- The HUD is drawn in square pixels, one step finer than the world's.
+- The speedometer: nitrous up the right rim, across from the damage arc, and the warnings in a block at the top right, off the dial's face.
+- New sounds for crashes (by how hard, and against a car or a wall), for scraping along walls and cars, which had none, and for cars that go past, now loudest as they are level with the player and heard from the front to the back.
+
 ## 0.37.1 (2026-12-24)
 
 - Frame times measured again on an idle graphics card, in turns with 0.36.0: 1 to 4 ms on the card and 3 to 5 ms on the processor, everywhere. The notes on how dear the old shadow map was are put right. No change to the game.

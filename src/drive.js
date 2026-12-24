@@ -247,6 +247,8 @@ export class Drive {
     /** Meters since the last drop of oil: the player's (0) and the hurt units'. @type {Map<number, number>} */
     this.oilRun = new Map();
     this.sparkTimer = 0;
+    /** What the car slides along this frame, for the ear. @type {import('./audio/contact-sounds.js').Rub | null} */
+    this.rub = null;
     this.garageAt = -Infinity;
     /** The engine was stopped and the throttle has been let go since, so the next push starts it. */
     this.keyReady = false;
@@ -1491,7 +1493,7 @@ export class Drive {
         if (d < 90) this.bump(5 * (1 - d / 90));
       }
       // An explosion covers the crash; with both it rings like a struck plate.
-      if (!b.blast) audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)));
+      if (!b.blast) audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)), { pan: panOf(s, a.x, a.z) });
     }
 
     // What leaks: a burning or battered engine, and the units about to give up.
@@ -2129,16 +2131,18 @@ export class Drive {
     const z0 = s.z;
     this.acc += dt;
     let steps = 0;
+    this.rub = null;
     while (this.acc >= DT && steps < MAX_STEPS) {
       const impact = car.step(drive, this.ground, this.colliders);
+      if (impact > 0 && this.colliders.slide > (this.rub?.slide ?? 0)) this.rub = { slide: this.colliders.slide, side: this.colliders.side };
       if (impact > 2.5) {
         this.bump(impact);
-        audio.impact(impact);
+        audio.impact(impact, { on: 'wall', pan: -this.colliders.side });
       }
       const bHit = this.breakers.collidePlayer(s, spec);
       if (bHit > 2.5) {
         this.bump(bHit);
-        audio.impact(bHit);
+        audio.impact(bHit, { on: 'wall' });
       }
       if (s.landing > 2.4) this.bump(s.landing * 0.8);
       this.acc -= DT;
@@ -2158,8 +2162,9 @@ export class Drive {
     if (bang > 2.5) {
       // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.
       this.bump(Math.max(Math.hypot(s.vx - vx, s.vz - vz), bang * 0.4));
-      audio.impact(bang);
+      audio.impact(bang, { pan: -this.traffic.rub.side });
     }
+    if (bang > 0 && this.traffic.rub.slide > (this.rub?.slide ?? 0)) this.rub = { ...this.traffic.rub };
     if (s.totaled) {
       if (!wasTotaled) {
         const [dx, dz] = [s.vx - v0.x, s.vz - v0.z];
@@ -2263,7 +2268,7 @@ export class Drive {
         }
         this.damageFx.dust(ev.x, dropped ? dropped.y : ev.y, ev.z, 14);
         const dist = Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z);
-        if (dist <= DROP_SOUND_RANGE) audio.impact(9 * (1 - dist / DROP_SOUND_RANGE));
+        if (dist <= DROP_SOUND_RANGE) audio.impact(9 * (1 - dist / DROP_SOUND_RANGE), { on: 'ground', pan: panOf(s, ev.x, ev.z) });
       }
     }
     this.carrierView.update(this.carrier, dt);
@@ -2398,6 +2403,7 @@ export class Drive {
       horns: sounds.horns, screeches: sounds.screeches,
       weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
       fires: this.damageFx.fires,
+      rub: this.rub,
       wrecks: this.traffic.agents.filter((a) => a.wheels && !a.hop && a.mode === 'wreck').map((a) => ({ x: a.x, z: a.z, speed: Math.hypot(a.vx, a.vz) })),
     });
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active });

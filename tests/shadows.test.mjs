@@ -5,6 +5,23 @@ import * as THREE from 'three';
 import { SunShadows, snapToTexels } from '../src/render/shadows.js';
 import { skyLook } from '../src/render/daylight.js';
 
+test('after the wide map is drawn the world is told to show the near trees again, or the next picture lacks them', () => {
+  const scene = new THREE.Scene();
+  const shadows = new SunShadows(scene, new THREE.DirectionalLight());
+  shadows.dir.set(0.5, 0.8, 0.2).normalize();
+  /** @type {boolean[]} */
+  const told = [];
+  shadows.onMap = (wide) => told.push(wide);
+  const maps = { render: (/** @type {any[]} */ lights) => lights.forEach((l) => l.shadow.updateMatrices(l)) };
+  /** @type {any} */ (scene).onBeforeRender({ shadowMap: maps });
+  for (let x = 0; x < 200; x += 20) {
+    shadows.wideMid.set(x, 0, 0);
+    maps.render([shadows.key, shadows.far]);
+    assert.equal(told.at(-1), false);
+  }
+  assert.ok(told.includes(true), 'tiles were drawn');
+});
+
 test('the light on the world never lies flat, whatever the hour', () => {
   for (let h = 0; h < 24; h += 0.1) {
     const { lightDir, keyDir } = skyLook(h);

@@ -12,7 +12,9 @@ import {
   Cluster,
   LAMP_AMBER,
   MAIN,
-  N2O_BAR,
+  LAMP_BLOCK,
+  N2O_BLUE,
+  N2O_RIM,
   TACH_END,
   arcSpot,
   drawCluster,
@@ -35,6 +37,7 @@ function createMockContext() {
     restore: log('restore'),
     clearRect: log('clearRect'),
     translate: log('translate'),
+    setTransform: log('setTransform'),
     transform: log('transform'),
     scale: log('scale'),
     beginPath: log('beginPath'),
@@ -185,17 +188,28 @@ test('warningLamps evaluates correctly across gauge states', () => {
   assert.equal(lamps.find((l) => l.label === 'HOT').on, true);
 });
 
-test('paintNitrous draws the bottle at the classic bar geometry', () => {
+test('the nitrous fills the right rim of the dial piece by piece, and the warnings stand clear of every dial', () => {
   const spec = carById('hayate');
   const gs = createGauges(spec);
   gs.n2o = 0.5;
-  gs.n2oOn = true;
   const ctx = createMockContext();
   paintNitrous(/** @type {*} */ (ctx), gs, 0);
-  const bgRect = ctx.calls.find((c) => c.fn === 'fillRect');
-  assert.ok(bgRect);
-  assert.equal(bgRect.args[1], N2O_BAR.y0 - 2);
-  assert.equal(bgRect.args[3], N2O_BAR.y1 - N2O_BAR.y0 + 4);
+  const arcs = ctx.calls.filter((c) => c.fn === 'arc' && c.args[2] === N2O_RIM.r);
+  const strokes = ctx.calls.filter((c) => c.fn === 'stroke');
+  assert.equal(strokes.slice(0, arcs.length).filter((c) => c.style === N2O_BLUE).length, N2O_RIM.pieces / 2, 'half a bottle lights half the pieces');
+  for (const { args: [x, y, r, a, b] } of arcs) {
+    assert.ok(x === MAIN.x && y === MAIN.y && r > MAIN.r + 4);
+    assert.ok(a > -Math.PI / 2 && b < Math.PI / 2, 'the left half is the hull arc');
+  }
+  const half = LAMP_BLOCK.size / 2;
+  for (let i = 0; i < warningLamps(gs, 0).length; i++) {
+    const x = LAMP_BLOCK.x + (i % 2) * LAMP_BLOCK.across;
+    const y = LAMP_BLOCK.y + Math.floor(i / 2) * LAMP_BLOCK.down;
+    assert.ok(x + half <= CLUSTER_W && y - half >= 0);
+    assert.ok(Math.hypot(x - MAIN.x, y - MAIN.y) > N2O_RIM.r + half, 'off the rim');
+    const exh = arcSpot(286, 42);
+    assert.ok(Math.hypot(x - exh.x, y - exh.y) > 31 + half * 0.9, 'off the EXH dial');
+  }
 });
 
 test('only the classic cluster exists and no car spec carries a dash style', () => {

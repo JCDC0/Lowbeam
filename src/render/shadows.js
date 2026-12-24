@@ -143,7 +143,10 @@ export class SunShadows {
       const draw = maps.render;
       maps.render = (/** @type {any[]} */ lights, /** @type {any} */ what, /** @type {any} */ camera) => {
         draw.call(maps, lights, what, camera);
-        if (lights.includes(this.far) && !this.reach) this.roll(() => draw.call(maps, [this.far], what, camera));
+        if (!lights.includes(this.far)) return;
+        if (!this.reach) this.roll(() => draw.call(maps, [this.far], what, camera));
+        // What the wide map hid would be missing from the next picture: three.js lists what is seen before it draws the maps.
+        this.onMap(false);
       };
     };
   }

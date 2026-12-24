@@ -18,6 +18,7 @@ import { drawPoiIcon } from './map.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { heliIcon } from './heli-icon.js';
+import { hudBacking, hudPixels } from './pixel-hud.js';
 
 const SIZE = 220;
 const R = SIZE / 2;
@@ -130,8 +131,8 @@ export class Minimap {
   constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers, getRacers) {
     this.getRacers = getRacers ?? (() => []);
     this.canvas = document.createElement('canvas');
-    this.canvas.width = SIZE;
-    this.canvas.height = SIZE;
+    this.canvas.width = this.canvas.height = SIZE;
+    this.version = -1;
     this.canvas.className = 'minimap';
     parent.appendChild(this.canvas);
     this.flame = document.createElement('div');
@@ -183,7 +184,13 @@ export class Minimap {
     const fogScale = weatherLook(lowbeam()?.world?.weather ?? 0).fogFar / FOG_DRY.far;
     this.time += dt;
 
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    const px = hudPixels();
+    if (px.version !== this.version) {
+      this.version = px.version;
+      this.canvas.width = this.canvas.height = hudBacking(this.canvas.clientWidth || SIZE, SIZE / (this.canvas.clientWidth || SIZE));
+    }
+    const k = this.canvas.width / SIZE;
+    g.setTransform(k, 0, 0, k, 0, 0);
     g.clearRect(0, 0, SIZE, SIZE);
     g.save();
     g.beginPath();
@@ -192,7 +199,7 @@ export class Minimap {
     // The sea under everything, the island over it, the lake in it.
     g.fillStyle = 'rgba(14, 44, 70, 0.92)';
     g.fillRect(0, 0, SIZE, SIZE);
-    g.setTransform(a, b, cc, d, e, f);
+    g.setTransform(a * k, b * k, cc * k, d * k, e * k, f * k);
     g.fillStyle = 'rgba(12, 15, 21, 0.94)';
     g.beginPath();
     COAST.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
@@ -238,7 +245,7 @@ export class Minimap {
       g.stroke();
     }
 
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.setTransform(k, 0, 0, k, 0, 0);
     for (const p of this.pads) {
       const [sx, sy] = toScreen(p.x, p.z);
       if (Math.hypot(sx - R, sy - R) > R + 12) continue;

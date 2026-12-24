@@ -9,6 +9,7 @@
  */
 
 import { store } from '../core/store.js';
+import { applyHudPixels } from './pixel-hud.js';
 
 /** @typedef {'vignette' | 'blur' | 'pixels' | 'glow' | 'lens' | 'bow' | 'sway' | 'takedown' | 'shadows'} ScreenFx */
 export const SCREEN_FX = /** @type {ScreenFx[]} */ (['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
@@ -36,10 +37,11 @@ export function setFx(fx, on = !fxOn(fx)) {
   applyNet();
 }
 
-/** Puts the curved HUD class on the body to match the settings. */
+/** Puts the curved HUD's class on the body and squares the HUD's pixels, to match the settings. */
 export function applyNet() {
   if (typeof document !== 'undefined') {
     document.body.classList.toggle('hud-bow', fxOn('bow'));
+    applyHudPixels(fxOn('pixels'));
   }
 }
 

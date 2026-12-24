@@ -24,20 +24,30 @@ import { TREE, TREE_COUNT, TREE_TALL } from './forest.js';
 export const TREE_CHUNK = 125;
 /** How much farther the real trees stand for a camera that looks down, meters. */
 const DOWN_REACH = 150;
-/** Far two-card cross switch distance and hysteresis return distance, meters. */
-export const FAR_SWITCH = 170;
-export const NEAR_SWITCH = 150;
+/** Up to this far off a tree has its real crown, meters; over the last `BLEND` of them the crossed cards take over pixel by pixel. */
+export const REAL_TO = 125;
+export const BLEND = 35;
 /** No tree is drawn beyond this, meters; the haze ends sooner (`World.update`). */
 export const TREE_DRAW = 1800;
-/** From these distances on a far chunk draws only this share of its trees: the wood stays as dark, since they stand one behind the other. */
-const THIN = [[1050, 0.34], [620, 0.6]];
+/** From the first distance to the second the woods thin out to the last share of their trees: they stay as dark, since the trees stand one behind the other. */
+const THIN = [450, 1100, 0.34];
+/** A tree that goes shrinks away while the share falls by this much. */
+const SHRINK = 0.08;
+
+/** The share of its trees a far wood shows at a distance, `SHRINK` of it on the way out. @param {number} d meters */
+export const thinned = (d) => 1 - (1 - THIN[2]) * Math.min(1, Math.max(0, (d - THIN[0]) / (THIN[1] - THIN[0])));
+
+/** Up to where the real crowns stand, for the shaders: farther out for a camera that looks down. */
+export const uRealTo = { value: REAL_TO };
+/** For the map screen, whose trees are all real ones. */
+const ALL_REAL = 1e6;
+/** Which of the picture's pixels a half shown tree has: an even scatter of thresholds, 0 to 1. */
+const SIEVE = 'float sieve() { return fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); }\n';
 /** Number of seeded shapes per species. */
 export const TREE_VARIANTS = 4;
 /** Species indices of the street trees placed by greenery.js, after the forest's. */
 export const STREET_SPECIES = { zelkova: 9, ginkgo: 10 };
 const SPECIES_COUNT = 11;
-/** Meters added to a chunk's distance, measured to its nearest edge: full trees to 100 m whichever chunk they stand in. */
-const EDGE = 70;
 
 const TILE_INDEX = Object.fromEntries(FOLIAGE_TILES.map((t, i) => [t, i]));
 const _col = new THREE.Color();
@@ -490,7 +500,7 @@ export function farTreeGeometry() {
   return g;
 }
 
-/** @type {{ wood: THREE.Material, leaf: THREE.Material, stand: THREE.Material, far: THREE.Material, farDepth: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
+/** @type {{ wood: THREE.Material, leaf: THREE.Material, stand: THREE.Material, tuft: THREE.Material, far: THREE.Material, farDepth: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
 let matCache = null;
 
 /**
@@ -505,22 +515,48 @@ export function treeMaterials() {
     const patch = far.onBeforeCompile;
     far.onBeforeCompile = (shader, renderer) => {
       patch.call(far, shader, renderer);
+      shader.uniforms.uRealTo = uRealTo;
       // A card is lit as the round crown it stands for: its normal leans toward the eye.
-      shader.vertexShader = `attribute vec2 aTile;\n${shader.vertexShader}`
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile;')
+      shader.vertexShader = `attribute vec3 aTile;\nuniform float uRealTo;\nvarying float vReal;\n${shader.vertexShader}`
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile.xy;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+float away = distance(instanceMatrix[3].xz, cameraPosition.xz);
+vReal = (uRealTo - away) / ${BLEND.toFixed(1)};
+float share = 1.0 - ${(1 - THIN[2]).toFixed(3)} * clamp((away - ${THIN[0].toFixed(1)}) / ${(THIN[1] - THIN[0]).toFixed(1)}, 0.0, 1.0);
+transformed *= clamp((share - aTile.z) / ${SHRINK.toFixed(2)} + 1.0, 0.0, 1.0);`)
         .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize(normalize(transformedNormal) + vec3(0.0, 0.0, 0.8));');
+      shader.fragmentShader = `varying float vReal;\n${SIEVE}${shader.fragmentShader}`.replace('void main() {', 'void main() {\nif (sieve() < vReal) discard;');
     };
     far.customProgramCacheKey = () => 'psx-leaf-far';
     const farDepth = new THREE.MeshDepthMaterial({ map: /** @type {any} */ (far).map, alphaTest: 0.42, side: THREE.DoubleSide });
     farDepth.onBeforeCompile = (shader) => {
-      shader.vertexShader = `attribute vec2 aTile;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile;');
+      shader.vertexShader = `attribute vec3 aTile;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile.xy;');
     };
     // One for what is instanced and one for the stand, or three.js would change its program back and forth.
     const leafy = () => psxLambert({ map: foliageAtlas(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, leaf: true, baked: true });
+    const stand = leafy();
+    const leaf = stand.onBeforeCompile;
+    stand.onBeforeCompile = (shader, renderer) => {
+      leaf.call(stand, shader, renderer);
+      shader.uniforms.uRealTo = uRealTo;
+      shader.vertexShader = `uniform float uRealTo;\nvarying float vReal;\n${shader.vertexShader}`
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvReal = (uRealTo - distance(batchingMatrix[3].xz, cameraPosition.xz)) / ${BLEND.toFixed(1)};`);
+      shader.fragmentShader = `varying float vReal;\n${SIEVE}${shader.fragmentShader}`.replace('void main() {', 'void main() {\nif (sieve() >= vReal) discard;');
+    };
+    stand.customProgramCacheKey = () => 'psx-leaf-stand';
+    // Grass goes into the ground before its patch is left out (`SMALL_DRAW` in build-greenery.js).
+    const tuft = leafy();
+    const blade = tuft.onBeforeCompile;
+    tuft.onBeforeCompile = (shader, renderer) => {
+      blade.call(tuft, shader, renderer);
+      shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed *= clamp((90.0 - distance(instanceMatrix[3].xz, cameraPosition.xz)) / 25.0, 0.0, 1.0);');
+    };
+    tuft.customProgramCacheKey = () => 'psx-leaf-tuft';
     matCache = {
       wood: psxLambert({ vertexColors: true }),
       leaf: leafy(),
-      stand: leafy(),
+      stand,
+      tuft,
       far,
       farDepth,
       farGeo: farTreeGeometry(),
@@ -560,18 +596,18 @@ export function treeTint(kind, tint, hue, out) {
  * @typedef {THREE.LOD & {
  *   cx: number,
  *   cz: number,
- *   isFar: boolean,
+ *   isNear: boolean,
  *   nearObj: THREE.Object3D | Planted | null,
  *   farObj: THREE.Object3D,
- *   setDistance: (dist: number) => void,
+ *   setDistance: (dist: number, farthest?: number) => void,
  *   thin: (dist: number) => void,
  *   showInShadow: (wide: boolean) => void,
  * }} ChunkLOD
  */
 
 /**
- * Creates a THREE.LOD that switches between full geometry and its far stand-in at 170 m
- * with 20 m of hysteresis (`< 150 m` switches back near, `TREE_DRAW` hides both). A `near` given as a function is
+ * Creates a THREE.LOD of a chunk's full geometry and its far stand-in. Around `REAL_TO` both are there, and the trees' shaders share the
+ * picture's pixels between them, tree by tree, so nothing jumps from one shape to the other; `TREE_DRAW` hides both. A `near` given as a function is
  * built the first time it is seen: most of the map's trees never are.
  * @param {number} cx @param {number} cz
  * @param {THREE.Object3D | (() => THREE.Object3D | Planted)} near @param {THREE.Object3D} farObj
@@ -581,27 +617,26 @@ export function createChunkLOD(cx, cz, near, farObj) {
   const lod = /** @type {ChunkLOD} */ (new THREE.LOD());
   lod.cx = cx;
   lod.cz = cz;
-  lod.isFar = false;
+  lod.isNear = false;
   lod.nearObj = typeof near === 'function' ? null : near;
   lod.farObj = farObj;
   lod.frustumCulled = false;
   if (lod.nearObj) lod.add(/** @type {THREE.Object3D} */ (lod.nearObj));
   lod.add(farObj);
-  lod.setDistance = (dist) => {
-    if (!lod.isFar && dist > FAR_SWITCH) lod.isFar = true;
-    else if (lod.isFar && dist < NEAR_SWITCH) lod.isFar = false;
-    const inRange = dist < TREE_DRAW;
-    if (inRange && !lod.isFar && !lod.nearObj) {
+  lod.setDistance = (dist, farthest = dist) => {
+    // Ten meters more before they go: a car that stands at the line would plant and fell a wood every frame.
+    lod.isNear = dist < uRealTo.value + (lod.isNear ? 10 : 0);
+    if (lod.isNear && !lod.nearObj) {
       lod.nearObj = /** @type {() => THREE.Object3D | Planted} */ (near)();
       if (!(lod.nearObj instanceof Planted)) lod.add(lod.nearObj);
     }
-    if (lod.nearObj) lod.nearObj.visible = inRange && !lod.isFar;
-    lod.farObj.visible = inRange && lod.isFar;
+    if (lod.nearObj) lod.nearObj.visible = lod.isNear;
+    lod.farObj.visible = dist < TREE_DRAW && farthest > uRealTo.value - BLEND;
     lod.thin(dist);
   };
   lod.thin = (dist) => {
     const far = /** @type {any} */ (farObj);
-    if (far.isInstancedMesh) far.count = Math.ceil(far.instanceMatrix.count * (THIN.find(([from]) => dist > from)?.[1] ?? 1));
+    if (far.geometry?.hasAttribute('aTile')) far.count = Math.ceil(far.instanceMatrix.count * Math.min(1, thinned(dist) + SHRINK));
   };
   lod.showInShadow = (wide) => {
     if (lod.nearObj && !(lod.nearObj instanceof Planted)) lod.nearObj.visible = !wide;
@@ -610,13 +645,15 @@ export function createChunkLOD(cx, cz, near, farObj) {
   lod.update = (camera) => {
     const p = camera.position;
     const half = TREE_CHUNK / 2;
-    const dist = Math.hypot(Math.max(0, Math.abs(lod.cx - p.x) - half), Math.max(0, Math.abs(lod.cz - p.z) - half)) + EDGE;
+    const [ax, az] = [Math.abs(lod.cx - p.x), Math.abs(lod.cz - p.z)];
+    const dist = Math.hypot(Math.max(0, ax - half), Math.max(0, az - half));
     // Upright cards show nothing from above: the map screen's camera, looking down, keeps the real crowns farther out.
     const reach = mapReach(camera);
-    if (reach) lod.setDistance(dist - EDGE < reach ? 0 : TREE_DRAW);
-    else lod.setDistance(camera.matrixWorld.elements[9] > 0.8 ? dist - DOWN_REACH : dist);
+    uRealTo.value = reach ? ALL_REAL : camera.matrixWorld.elements[9] > 0.8 ? REAL_TO + DOWN_REACH : REAL_TO;
+    if (reach) lod.setDistance(dist < reach ? 0 : ALL_REAL * 2);
+    else lod.setDistance(dist, Math.hypot(ax + half, az + half));
   };
-  lod.setDistance(FAR_SWITCH + 1);
+  lod.setDistance(REAL_TO + 1);
   return lod;
 }
 
@@ -732,6 +769,9 @@ class Stand {
     _frustum.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const p = _frustum.planes.flatMap((k) => [k.normal.x, k.normal.y, k.normal.z, k.constant]);
     const { at } = this;
+    // Past the line a tree is all cards, in the player's view; a light's camera looks from elsewhere.
+    const reach = /** @type {any} */ (camera).isPerspectiveCamera ? uRealTo.value : Infinity;
+    const eye = camera.position;
     const [starts, counts, order] = [mesh._multiDrawStarts, mesh._multiDrawCounts, mesh._indirectTexture.image.data];
     let n = 0;
     for (let id = 0, end = mesh._instanceInfo.length; id < end; id++) {
@@ -740,7 +780,7 @@ class Stand {
       if (r < 0) continue;
       let k = 0;
       while (k < 24 && p[k] * at[o] + p[k + 1] * at[o + 1] + p[k + 2] * at[o + 2] + p[k + 3] >= -r) k += 4;
-      if (k < 24) continue;
+      if (k < 24 || Math.abs(at[o] - eye.x) > reach + r || Math.abs(at[o + 2] - eye.z) > reach + r) continue;
       const geo = mesh._geometryInfo[mesh._instanceInfo[id].geometryIndex];
       starts[n] = geo.start;
       counts[n] = geo.count;
@@ -812,15 +852,17 @@ export function buildTreeChunks(name, trees) {
       hi = Math.max(hi, t.y + 26);
     }
     const sphere = new THREE.Sphere(new THREE.Vector3(x, (lo + hi) / 2, z), Math.hypot(TREE_CHUNK * 0.71 + 5, (hi - lo) / 2));
-    const tiles = new Float32Array(list.length * 2);
+    const tiles = new Float32Array(list.length * 3);
     list.forEach((t, i) => {
       const k = t.kind * TREE_VARIANTS + t.variant;
-      tiles[i * 2] = ((k % FAR_SIZE.cols) * FAR_SIZE.tileW) / FAR_SIZE.w;
-      tiles[i * 2 + 1] = (Math.floor(k / FAR_SIZE.cols) * FAR_SIZE.tileH) / FAR_SIZE.h;
+      tiles[i * 3] = ((k % FAR_SIZE.cols) * FAR_SIZE.tileW) / FAR_SIZE.w;
+      tiles[i * 3 + 1] = (Math.floor(k / FAR_SIZE.cols) * FAR_SIZE.tileH) / FAR_SIZE.h;
+      // Its turn to go as the wood thins out.
+      tiles[i * 3 + 2] = i / list.length;
     });
     const farGeo = new THREE.BufferGeometry();
     for (const a of ['position', 'normal', 'uv']) farGeo.setAttribute(a, mats.farGeo.getAttribute(a));
-    farGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tiles, 2));
+    farGeo.setAttribute('aTile', new THREE.InstancedBufferAttribute(tiles, 3));
     const far = treeMesh(farGeo, mats.far, list, sphere, (t) => {
       const { halfW, minY, maxY } = treeParts(t.kind, t.variant).bounds;
       const tall = (maxY - minY) * FAR_TALL * t.s * t.tall;
