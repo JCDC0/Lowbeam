@@ -1,18 +1,19 @@
 /**
  * The screen effects over the drive, each a toggle in Settings (saved in the store): a
  * vignette that closes in with speed (`vignette`), a radial
- * blur at speed (`blur`), the legacy PS1 pass (`psx`, off by default), scene glow (`glow`, on
+ * blur at speed (`blur`), the pixel picture (`pixels`, on by default: about 360 lines in
+ * square pixels, blocky textures), scene glow (`glow`, on
  * by default), the fisheye bulge of a hit (`lens`, `render/impact.js`), the curved HUD (`bow`,
- * on by default), HUD inertia/shake (`sway`, on by default) and the slow shot of a takedown (`takedown`, `render/takedown.js`, on by default) and the shadows of the sun and the moon (`shadows`, `render/shadows.js`, on by default). The vignette, blur, glow and PS1
- * pass run in `render/stage.js`; the bow is a CSS class switched on the body.
+ * on by default), HUD inertia/shake (`sway`, on by default) and the slow shot of a takedown (`takedown`, `render/takedown.js`, on by default) and the shadows of the sun and the moon (`shadows`, `render/shadows.js`, on by default). The vignette, blur, glow and
+ * pixels run in `render/stage.js`; the bow is a CSS class switched on the body.
  */
 
 import { store } from '../core/store.js';
 
-/** @typedef {'vignette' | 'blur' | 'psx' | 'glow' | 'lens' | 'bow' | 'sway' | 'takedown' | 'shadows'} ScreenFx */
-export const SCREEN_FX = /** @type {ScreenFx[]} */ (['vignette', 'blur', 'psx', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
-const KEYS = { vignette: 'fxVignette', blur: 'fxBlur', psx: 'fxPsx', glow: 'fxGlow', lens: 'fxLens', bow: 'fxBow', sway: 'fxSway', takedown: 'fxTakedown', shadows: 'fxShadows' };
-const DEFAULTS = { vignette: true, blur: true, psx: false, glow: true, lens: true, bow: true, sway: true, takedown: true, shadows: true };
+/** @typedef {'vignette' | 'blur' | 'pixels' | 'glow' | 'lens' | 'bow' | 'sway' | 'takedown' | 'shadows'} ScreenFx */
+export const SCREEN_FX = /** @type {ScreenFx[]} */ (['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
+const KEYS = { vignette: 'fxVignette', blur: 'fxBlur', pixels: 'fxPixels', glow: 'fxGlow', lens: 'fxLens', bow: 'fxBow', sway: 'fxSway', takedown: 'fxTakedown', shadows: 'fxShadows' };
+const DEFAULTS = { vignette: true, blur: true, pixels: true, glow: true, lens: true, bow: true, sway: true, takedown: true, shadows: true };
 
 /** Speeds (km/h) where the vignette starts and is full. @type {[number, number]} */
 export const VIGNETTE_KMH = [120, 260];

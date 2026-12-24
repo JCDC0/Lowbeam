@@ -12,8 +12,8 @@ seat per agent and no fixed version range (`tasks/README.md`). The history, vers
 ## What this is
 
 A driving game in the browser. Since 2026-12-23 (Jc) it looks like Need for Speed: Most Wanted (2005) and plays like Need
-for Speed Rivals, in a Japan of its own; it began as a PS1-style night drive after Night-Runners Prologue and Tokyo Xtreme Racer,
-and that picture is still there as a toggle. The level is Kuroshio Coast (since 0.15.0), an 8 km
+for Speed Rivals, in a Japan of its own, drawn in big square pixels like Lethal Company (0.34.0, a toggle); it began as a PS1-style
+night drive after Night-Runners Prologue and Tokyo Xtreme Racer. The level is Kuroshio Coast (since 0.15.0), an 8 km
 coast: the port city Minato, the Kuroshio Expressway (9.2 km, two ends, no loop) with eight interchanges and a
 toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields with four hamlets, a fishing town, a dam, a
 mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
@@ -86,7 +86,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
 - Units are meters, seconds, kilograms. North is -Z, east is +X. Yaw 0 faces +Z; forward is
   (sin yaw, cos yaw), left is (cos yaw, -sin yaw). Path offsets `d` are positive to the left. Input
   steer is positive to the right and negated inside physics. A car model's local +X is its LEFT.
-- Every material comes from `src/render/psx.js` (vertex snapping, light pools).
+- Every material comes from `src/render/psx.js` (light pools, blocky texels).
 - Every typeface comes from `FONT` in `src/render/fonts.js` (canvas) or the `--font-*` variables in
   `style.css` (DOM). Never name a family directly, never fall back to a system font.
 - Code style: no single-line explanatory comments; doc comments on exported APIs and comments that
@@ -131,7 +131,7 @@ The kit works in game coordinates (x right, y up, z toward the street, the front
 `tile`), `groups`, `position`, `normal`, `uv`, `colliders` (`x, z, hx, hz, y0, y1`) and `lights`
 (`x, y, z, c, range, spot`). `loadModels` and `buildLots` in `src/world/build-lots.js` load and draw
 them with the game's materials; the scatter adds their colliders and lights. Helpers: `mat`, `box`,
-`poly`, `prism`, `cylinder` (`axis` 'y', 'z' or 'x'), `loft`, `collider`, `light`. Colliders take `yaw` and `sight`, lights `flicker`, materials named `in-*` are insides; the places share `places_kit.py`. The exporter
+`poly`, `prism`, `cylinder` (`axis` 'y', 'z' or 'x'), `loft`, `collider`, `light`. Colliders take `yaw` and `sight`, lights `flicker`, materials named `in-*` are insides; the places share `places_kit.py` (`shade_lamp`, `pennants`, `skid`, `wall_shelf` and the furniture). The exporter
 reads the evaluated mesh, so modifiers count as they appear.
 
 ## Key files
@@ -142,9 +142,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/drive.js` | The drive: fixed-step loop, collisions, cameras, refuel, tow, reset, area names, tolls, duel, rally; feeds the police director and carries out its orders |
 | `src/core/input.js` | Keyboard and gamepad, menu actions, `drive(dt)` with keyboard ramps, key bindings (`KEYS`, `rebind`, `keyLabel`, `setBindings`, saved under `keys`) |
 | `src/core/store.js` | localStorage wrapper (`lowbeam.v1`): car, paints, money, settings, bests |
-| `src/render/stage.js` | Renderer, render target (`RENDER_CHOICES` native, 1080, 720, floor 720, default native; linear upscale when target and canvas differ), cell-scaled dither and 15-bit post pass, `shot()` |
-| `src/render/resolution.js` | Pure render height rules (`MIN_LINES` 720, `PSX_LINES` 480, `RENDER_CHOICES`, `DEFAULT_CHOICE`, `renderLines`, `psxCell`, `savedChoice`) |
-| `src/render/psx.js` | Material factory: vertex snapping, light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`), target pixel height (`uLines`) |
+| `src/render/stage.js` | Renderer, render target (the pixel picture's about 360 lines, or `RENDER_CHOICES` native, 1080, 720, floor 720, default native), glow, post pass, `shot()` |
+| `src/render/resolution.js` | Pure render height rules (`MIN_LINES` 720, `PIXEL_LINES` 360, `RENDER_CHOICES`, `DEFAULT_CHOICE`, `renderLines`, `pixelScale`, `savedChoice`) |
+| `src/render/psx.js` | Material factory: blocky texels (`uBlocky`), light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`), target pixel height (`uLines`) |
 | `src/render/tail-lamps.js`, `light-trails.js` | When the player's car and the racers run their tail lamps (`tailLampsOn`: dusk to dawn, and rain) and how bright a light trail is by speed (`trailGlow`, `TRAIL`); the trails themselves, camera-facing ribbons through each lamp's recent positions (`LightTrails`, one draw call an owner) |
 | `src/render/weather.js`, `rain.js` | The weather as numbers (`weatherLook`: wet, fog, streaks) and the rain, streaks moved in the vertex shader |
 | `src/world/build-lamp-glow.js` | The glow round every street lamp's head within 190 m (one instanced flare mesh, off by day, a halo in rain) |
@@ -186,7 +186,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, the burning engine, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`) |
-| `src/vehicles/cockpit.js` | The cockpit interior: dash, closed binnacle, pillars, seats, steering wheel, and where its camera sits |
+| `src/vehicles/cockpit.js` | The cockpit interior, each car's in its own style (`CABINS`), and where its camera sits |
 | `src/vehicles/road-hold.js` | Keeps the car on its road while the map is open |
 | `src/vehicles/ride.js` | The body on its springs (heave, pitch, roll), for the player and the traffic |
 | `src/vehicles/exhaust.js`, `exhaust-fx.js` | Flames, sparks, smoke, the nitrous jets |
@@ -268,6 +268,7 @@ slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `p
 **Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 32 hiding spots (`hide_*`, eight models), 9 hideouts and 10 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
 divides its cooldown by (`Pursuit.hide`): 4 in a bay, 2.5 under a deck or in a hideout's yard, times 1.6 with the engine off, and 1 in a bay the police saw the player drive into. The evade bar gets up to 3 of it. The cooldown is 14 s and 3 more a heat in the open. G (`Drive.stepKey`) stops the engine: no lights, no sound, the coolant falls three times faster, and a
 unit that is not on the player makes them out from 16 m (5 m in a bay); G or the throttle starts it in 0.7 s. In a bay no helicopter sees the car.
+Every spot has one warm bulb at its back and what somebody left there (0.34.0, `inside` in `hiding_spots.py`): flat on the walls or in the corners, since only the walls are solid. The colliders are as they were.
 
 **Right of way and who rams (0.33.1).** `SIREN` in `sim.js`: ahead of every unit after someone, civilians pull to the curb or hurry on (`giveWay`, five times a second), units do not brake for them (`yields`), go round them inside or beside their lane (`squeeze`) and shove aside whoever is still
 in the way (`shoveAside`); only vehicles from 4 t up are obstacles. Units behind a racer went from half its speed to 70 % of it. Only kinds with `rams` run into the player on purpose, from heat 3: the Rhino and the Charger (`police-muscle`, the Rampart's body in police trim); all others keep `KEEP_OFF` behind the player.
@@ -318,7 +319,7 @@ the ground between districts is built as midtown; 20 parking patches lie under t
 their exact house counts, poles and one vending machine each; rice plots, terraces, tea rows and wind fans come from
 the field landmarks (`world/fields.js` pure, `world/build-fields.js`). The old island has none of these.
 
-**World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, dithered depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
+**World.** The island (`COAST`, `inland`), terrain falling into the sea, a three-ring faceted ocean (`ocean.js`, `build-ocean.js`: 12 m inner cells to 336 m, 48 m mid cells to 1,392 m, flat ring to 4,000 m, 13,248 triangles, depth bands, swell calmed near shore and flat on lakes, foam, moon/sun glints, harbor and bridge lamp smears, rain dulling and ripples, sea fog matching `SKY_HORIZON_GLSL`, camera far plane 1,900 m, and distant coast outline strips). Route 1:
 two 3-lane carriageways (11 km each) with a median, barrier, rails, three toll plazas after the Shuto
 Expressway's (each carriageway widening outward round the booth islands) and two 12 m viaducts (north-east, north-west). Before every exit a steel sign gantry
 (`gantries.js`, Shuto style): one about 500 m out with the distance, one where the exit lane opens
@@ -406,13 +407,20 @@ tail pipe) and a lopsided drive under load; the turbo cars' blow-off flutters. T
 
 **The picture (0.16.0, `tasks/P5-1-picture.md`).** 4x multisampling, a five-level glow, a filmic curve and a color grade by the hour
 (`grade` in `skyLook`: washed amber by day, cool darks and warm lights at night), a speed blur from 120 km/h that leaves the car sharp
-and is half again as strong on nitrous. The PS1 pass (vertex snapping, dither, 15 bit) is the toggle PS1 PICTURE, off by
-default. Surfaces (`tasks/P5-2-surfaces.md`) are filtered smooth and worn: patched asphalt with tar seams and wheel paths, worn paint,
+and is half again as strong on nitrous. Surfaces (`tasks/P5-2-surfaces.md`) are filtered smooth and worn: patched asphalt with tar seams and wheel paths, worn paint,
 stained concrete, soot under the sills, an autumn ground.
+**The pixel picture (0.34.0)** is on by default (`fxOn('pixels')`, saved as `fxPixels`, so an old save's `fxPsx` says nothing; PIXEL PICTURE under SCREEN FX). The scene is drawn at about 360 lines (`pixelScale`: the canvas height divided
+by a whole number, 300 to 450 lines) and the post pass works out one color for each big pixel (`uPixel`), in full color depth, so the glow, the blur and the vignette come in squares too; the HUD, the menus and the map's lettering are drawn over it and stay sharp.
+The 4x multisampling stays: it costs nothing at that size and keeps far poles, wires and fences from breaking up. Textures filtered smooth show square texels (`blocky` in `psx.js`, in the shader and not by the filter, which cannot do it together with anisotropy: up to 4 texels a block on
+a surface that tiles, 2 on a picture, and never under 128 blocks across a tile); the others are nearest anyway, and all have mipmaps. RENDER HEIGHT counts only with it off. Vertex snapping, the dither and the 15 bit cut are gone. Rain streaks fade by the line count (`uLines`), a line being three canvas pixels wide.
 
 **Instruments.** One speedometer for every car and every view, the cockpit included: the original (`ui/cluster.js`), upright on a 300 by 400
 canvas, the tach at the bottom right, the small gauges climbing an arc up its left side and over its top (`arcSpot`), the warnings as symbols
 in fixed places inside the dial (`dialLamps`). The cockpit has no instruments of its own; its binnacle is a closed dark hood.
+
+**Cabins (0.34.0).** `CABINS` in `cockpit.js` is a line of colors and fittings a car: Hayate a rally tuner (toggle switches, radar detector, drilled wheel with a yellow mark), Rampart wood and chrome with a dial radio, Vespera tan leather under a dark pad, Tsurugi a screen with a map, Hikari a boxy 1984 dash with
+a cassette deck, equalizer and a gold crown. All of it is built from one set of parts (padded dash, center stack, console, door cards, roof, wheel) in three materials, 3,600 to 4,900 triangles, about 0.4 ms. The light of the radio and the binnacle is baked into the vertices (`finish`, the `lamp` attribute). From inside the
+body's own panels are dark trim (`gl_FrontFacing` with `crush` in `psx.js`), so its pillars are the cabin's; `sill` and `inset` cover what of the body reaches in. The camera sees the dash top, the stack's upper half, the wheel's and the roof; `tests/cockpit.test.mjs` keeps everything on the dash under the line of sight to the road.
 
 **Motion and hits (0.17.0).** The body of every car rides on springs (`ride.js`): it dives, squats, leans and shivers on rough ground. The player's
 wheels go light over a crest and grip less (`state.press`), the car turns in the air and a hard landing bounces. A hit rocks the car
@@ -684,7 +692,7 @@ square and a saw through a band-pass, panned, muffled in the cockpit) and the he
 roof drumming under canopies and bridges from rain cover (bed suppressed 88 %), and high-frequency wet tire
 hiss on the player's car and passing traffic.
 
-**UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the weather, the time of day, the screen effects, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
+**UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
 routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blue, grey roads, the
 places as round badges, hiding spots only while the police want the player; police cars as small chevrons flashing red and blue, grey on
 patrol and amber while watching, each with its sight as a red or blue cone fading with distance and a

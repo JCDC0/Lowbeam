@@ -95,10 +95,46 @@ with interior():
         wheel_rack(2.0, 3)
     for x, c in ((-2.4, 0xff3a8c), (0.4, 0x38d8ff)):
         neon([(x, 3.7, BACK + 0.26), (x + 2.2, 3.7, BACK + 0.26)], c)
+    wall_shelf(1.15, 2.95, BACK + 0.2, 1.15, 0, 2)
+    for x, k in ((0.88, 0), (1.45, 4)):
+        poster(x, 2.2, BACK + 0.21, 0, k, 0.5, 0.72)
+    # The clock over the tools.
+    cylinder('clock', paint(0xf0ece0), -0.1, 3.05, BACK + 0.2, 0.26, 0.04, 12, axis='z')
+    beam('clock-hand', DARK, (-0.1, 3.05, BACK + 0.26), (-0.1, 3.24, BACK + 0.26), 0.03)
+    beam('clock-hand', DARK, (-0.1, 3.05, BACK + 0.26), (0.03, 2.98, BACK + 0.26), 0.03)
+    # Air and oil on their reels under the roof, a duct behind them.
+    for x, c in ((-3.5, 0xd8461c), (3.5, 0x2360b8)):
+        cylinder('reel', paint(c), x - 0.1, UNDER - 0.42, -2.6, 0.24, 0.2, 10, axis='x')
+        cable([(x, UNDER - 0.62, -2.5), (x + 0.1, 2.9, -2.6), (x, 2.2, -2.9)], 0.045)
+    box('duct', paint(0x9aa0a6), 0, UNDER - 0.5, WALL_Z + 0.35, 2 * HX - 0.6, 0.34, 0.34, bottom=True)
+    for i in range(8):
+        box('duct-seam', paint(0x7c8288), -7 + i * 2, UNDER - 0.51, WALL_Z + 0.35, 0.05, 0.36, 0.36, bottom=True)
+    pennants((-HX + 0.2, UNDER - 0.05, FRONT - 0.3), (0, UNDER - 0.05, FRONT - 0.3), 10, 0.3)
+    pennants((0, UNDER - 0.05, FRONT - 0.3), (HX - 0.2, UNDER - 0.05, FRONT - 0.3), 10, 0.3)
+    # The two shutters: a number on each, an extinguisher between, tins for sale.
+    for s, k in ((-1, 0), (1, 1)):
+        board('number', DARK, s * 6.4, 2.35, WALL_Z + 0.115, 0.95, 0.95)
+        board('digit', YELLOW, s * 6.4, 2.35, WALL_Z + 0.12, 0.16 if k == 0 else 0.5, 0.66)
+        if k:
+            board('digit-hole', DARK, s * 6.4 - 0.08, 2.51, WALL_Z + 0.125, 0.34, 0.1)
+            board('digit-hole', DARK, s * 6.4 + 0.08, 2.19, WALL_Z + 0.125, 0.34, 0.1)
+    box('fire', paint(0xd81c14), 4.62, 0.9, WALL_Z + 0.16, 0.18, 0.5, 0.16)
+    # The place to stop, painted on the floor.
+    for x in (-3.0, 3.0):
+        sheet('box-side', WHITE, x - 0.07, -0.5, x + 0.07, 3.1, 0.082)
+    for z in (-0.5, 2.96):
+        sheet('box-end', WHITE, -3.0, z, 3.0, z + 0.14, 0.082)
+    for i in range(12):
+        x = -HX + 0.35 + i * 1.42
+        poly('hatch', paint(0xc89a18), [[(x, 0.083, WALL_Z + 0.68), (x + 0.4, 0.083, WALL_Z + 0.68), (x + 0.75, 0.083, WALL_Z + 0.1), (x + 0.35, 0.083, WALL_Z + 0.1)]])
+    for i, (x, z, r) in enumerate([(-2.2, 2.4, 0.4), (2.0, 0.1, 0.5), (-4.6, 0.2, 0.4)]):
+        spot_of('oil', paint(0x2c2e2f), x, z, r, 0.081, 7, i)
 vending(-8.0, WALL_Z + 0.42)
 
-light(-5.2, 4.1, 1.2, (1.5, 1.2, 0.78), 13)
-light(5.2, 4.1, 1.2, (1.5, 1.2, 0.78), 13)
+light(-5.2, 4.0, 1.2, (2.3, 1.72, 0.98), 13)
+light(5.2, 4.0, 1.2, (2.3, 1.72, 0.98), 13)
+# The neon and the lamp over the tools.
+light(0, 3.3, -3.6, (2.1, 1.05, 1.0), 8)
 light(0, 5.9, 7.5, (1.7, 1.0, 0.55), 13)
 
 collider(0, (BACK + WALL_Z) / 2, 2 * HX, WALL_Z - BACK, -1.0, UNDER)

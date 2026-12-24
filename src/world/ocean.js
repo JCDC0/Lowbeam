@@ -22,7 +22,6 @@ export const SWELL_DEPTH_MAX = 6;
 export const SWELL_STORM_ADD = 0.8;
 
 export const DEPTH_BANDS = /** @type {const} */ ([1.5, 4, 9]);
-export const BAND_DITHER_WIDTH = 1;
 
 export const BAND_COLORS = /** @type {const} */ ({
   day: /** @type {const} */ ([0x5fa8a0, 0x2f7f8c, 0x1b5a78, 0x123f62]),
@@ -30,7 +29,6 @@ export const BAND_COLORS = /** @type {const} */ ({
 });
 
 export const FACET_RANGE = 0.12;
-export const FACET_STEPS = 4;
 export const FACET_SLOPE = 0.08;
 
 export const FOAM_COLOR = /** @type {const} */ ({ day: 0xdfeaea, night: 0x6f8790 });

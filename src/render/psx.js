@@ -1,13 +1,12 @@
 /**
  * PS1-style materials. Every lit material in the game comes from here so they all share:
- *  - vertex snapping to the low-res pixel grid (the wobble),
+ *  - blocky texels while the pixel picture is on (`uBlocky`),
  *  - optional per-vertex baked light (`bake` attribute) added on top of real lights,
  *  - optional local light: one color and direction for things that move (the player's
  *    car), sampled each frame from the same baked lights the world uses.
  */
 
 import * as THREE from 'three';
-import { PSX_LINES } from './resolution.js';
 
 /** Headlight beams the world shader takes from moving cars. */
 export const BEAMS = 16;
@@ -63,11 +62,11 @@ float sunShadow() {
 }
 #endif`;
 
-/** Shared uniforms. stage.js writes the snap grid size when the render target resizes. */
+/** Shared uniforms. stage.js writes the target's height when it resizes. */
 export const psxUniforms = {
-  uSnap: { value: new THREE.Vector2(320, 240) },
-  uLines: { value: PSX_LINES },
-  uSnapOn: { value: 1 },
+  uLines: { value: 720 },
+  /** 1 while textures show square texels (the pixel picture). */
+  uBlocky: { value: 0 },
   /** Baked light around the player, linear rgb. */
   uLocalColor: { value: new THREE.Color(0, 0, 0) },
   /** Direction toward that light in view space. */
@@ -306,15 +305,33 @@ vec3 crushN(vec3 n, vec3 p, vec3 h, vec4 d) {
 }
 `;
 
-const SNAP_VERTEX = /* glsl */ `
-#include <project_vertex>
-if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
-  vec2 grid = uSnap * 0.5;
-  vec4 p = gl_Position;
-  p.xy = floor(p.xy / p.w * grid + 0.5) / grid * p.w;
-  gl_Position = p;
+/**
+ * A smooth texture in square texels. Not by its filter: the graphics card gives up nearest texels where a texture is also filtered
+ * by the angle it is seen at (anisotropy), and without that the lane lines blur away 30 m ahead. So the place is moved to the
+ * middle of its block, and no finer level is read than the one whose texel is a block; from afar it is the smooth texture again.
+ */
+const BLOCKY = /* glsl */ `
+uniform float uBlocky;
+vec4 blocky(sampler2D t, vec2 uv) {
+  vec2 size = vec2(textureSize(t, 0));
+  vec2 blocks = size / clamp(floor(min(size.x, size.y) / 128.0), 1.0, TEXEL_BLOCK);
+  vec2 dx = dFdx(uv);
+  vec2 dy = dFdy(uv);
+  if (uBlocky < 0.5) return texture2D(t, uv);
+  dx *= max(1.0, 1.0 / max(length(dx * blocks), 1.0e-6));
+  dy *= max(1.0, 1.0 / max(length(dy * blocks), 1.0e-6));
+  return textureGrad(t, (floor(uv * blocks) + 0.5) / blocks, dx, dy);
 }
 `;
+const BLOCKY_MAP = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'blocky(map, vMapUv)');
+const BLOCKY_EMISSIVE = THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', 'blocky(emissiveMap, vEmissiveMapUv)');
+
+/** How many texels of a material's texture make one block at the most (a tile keeps 128 of them across, or a shutter would lose its slats): surfaces that tile are drawn finer than signs and pictures; 0 for one that is square already. @param {any} mat */
+function texelBlock(mat) {
+  const t = mat.map || mat.emissiveMap;
+  if (!t || t.magFilter !== THREE.LinearFilter) return 0;
+  return t.wrapS === THREE.RepeatWrapping ? 4 : 2;
+}
 
 /**
  * @param {THREE.Material} mat
@@ -324,22 +341,23 @@ if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
  *   lamps by an instanced `aBrake` attribute (brake lights). `paint` limits the instance
  *   color to the vertices whose `aPaint` attribute is 1, so glass and trim keep their color. `gloss`
- *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1; a glossy panel is
- *   not snapped to the pixel grid either, so its highlights run smoothly. With `paint` (the traffic) the
+ *   (Phong, with `local`) is how much of its surroundings a car's panel mirrors, 0 to 1. With `paint` (the traffic) the
  *   `aGloss` attribute scales it part by part. `leaf` lights both sides of a card by the normal it was given, since a
  *   crown's normals point out of the crown and not off the card. `wheels` turns the vertices with an `aHub` (the wheel's middle, and
  *   whether it steers) by the instanced `aRoll`: the meters rolled, the steering angle and the wheels' `wheelCode` (a flat one sits down, one that is
  *   gone is not drawn), and crushes the rest by the instanced `aDent`; there `aHub` holds the half sizes of the body. `crush` does that for one car,
- *   by uniforms, and chars it.
+ *   by uniforms, chars it, and shows the back of its panels (the cabin's pillars and roof) as dark trim, which does not shine.
  */
 export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null } = {}) {
   mat.onBeforeCompile = (shader) => {
-    shader.uniforms.uSnap = psxUniforms.uSnap;
-    shader.uniforms.uSnapOn = psxUniforms.uSnapOn;
     shader.uniforms.uHigh = psxUniforms.uHigh;
-    let vs = 'uniform vec2 uSnap;\nuniform float uSnapOn;\nuniform vec4 uHigh;\nvarying float vHigh;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
-    if (!gloss) vs = vs.replace('#include <project_vertex>', SNAP_VERTEX);
+    let vs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
     let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT).replace('#include <shadowmap_pars_fragment>', SUN_SHADOW).replace('#include <lights_fragment_begin>', SUN_LIGHTS);
+    const block = texelBlock(mat);
+    if (block) {
+      shader.uniforms.uBlocky = psxUniforms.uBlocky;
+      fs = `#define TEXEL_BLOCK ${block.toFixed(1)}\n${BLOCKY}${fs}`.replace('#include <map_fragment>', BLOCKY_MAP);
+    }
     let extra = '';
     if (baked) {
       for (const k of ['uPoolLights', 'uPoolCells', 'uPoolGrid', 'uPoolsOn', 'uBeamPos', 'uBeamDir', 'uBeamCol', 'uWet', 'uLamp']) shader.uniforms[k] = psxUniforms[k];
@@ -393,7 +411,7 @@ if (aHub.w > 0.5) {
       vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = crushN(objectNormal, position, uHalf, uDent);');
       vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crush(transformed, uHalf, uDent);');
       fs = 'uniform float uBurnt;\n' + fs;
-      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;');
+      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.1, 0.096, 0.094);');
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
@@ -415,7 +433,7 @@ if (aHub.w > 0.5) {
       for (const k of ['uEnvSky', 'uEnvHorizon', 'uEnvRoad']) shader.uniforms[k] = psxUniforms[k];
       shader.uniforms.uGloss = { value: gloss };
       fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\nuniform vec3 uEnvRoad;\nuniform float uGloss;\n' + fs;
-      extra += paint ? GLOSS_FRAGMENT.replaceAll('uGloss', '(uGloss * vGloss)') : GLOSS_FRAGMENT;
+      extra += paint ? GLOSS_FRAGMENT.replaceAll('uGloss', '(uGloss * vGloss)') : crush ? GLOSS_FRAGMENT.replaceAll('uGloss', '(gl_FrontFacing ? uGloss : 0.0)') : GLOSS_FRAGMENT;
       if (paint) {
         vs = 'attribute float aGloss;\nvarying float vGloss;\n' + vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nvGloss = aGloss;');
         fs = 'varying float vGloss;\n' + fs;
@@ -432,11 +450,11 @@ if (aHub.w > 0.5) {
       fs = 'uniform float uWindows;\n' + fs;
       extra = '\ntotalEmissiveRadiance *= uWindows;' + extra;
     }
-    fs = fs.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + extra);
+    fs = fs.replace('#include <emissivemap_fragment>', (block ? BLOCKY_EMISSIVE : '#include <emissivemap_fragment>') + extra);
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}-${texelBlock(mat)}`;
   return mat;
 }
 
@@ -470,8 +488,7 @@ export function psxBasic(params = {}) {
 
 /**
  * One-pixel lines, fogged, for overhead wires: a wire is far thinner than a pixel at the low line
- * count, and as triangles it flickers in and out, where a line holds one pixel at any distance. Not
- * vertex snapped (a span crosses many snap cells and would kink).
+ * count, and as triangles it flickers in and out, where a line holds one pixel at any distance.
  * @param {THREE.LineBasicMaterialParameters} params
  */
 export function psxLine(params = {}) {
@@ -488,10 +505,8 @@ export function psxLine(params = {}) {
  */
 export function psxFlare(map, far) {
   return new THREE.ShaderMaterial({
-    uniforms: { map: { value: map }, uFar: { value: far }, uSnap: psxUniforms.uSnap, uSnapOn: psxUniforms.uSnapOn, uLamp: psxUniforms.uLamp },
+    uniforms: { map: { value: map }, uFar: { value: far }, uLamp: psxUniforms.uLamp },
     vertexShader: /* glsl */ `
-      uniform vec2 uSnap;
-      uniform float uSnapOn;
       uniform float uFar;
       uniform float uLamp;
       attribute vec3 aDir;
@@ -509,10 +524,6 @@ export function psxFlare(map, far) {
         // Drawn a little nearer along its own rays, so the road does not cut the glow off in a straight line.
         mv.xyz *= max(0.3, 1.0 - size * 1.2 / max(dist, 0.001));
         gl_Position = projectionMatrix * mv;
-        if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
-          vec2 grid = uSnap * 0.5;
-          gl_Position.xy = floor(gl_Position.xy / gl_Position.w * grid + 0.5) / grid * gl_Position.w;
-        }
         vUv = uv;
         vTint = instanceColor * (0.25 + 0.75 * facing) * fade * (0.3 + 0.7 * uLamp);
       }`,

@@ -2,17 +2,17 @@
  * Renderer, multisampled scene target, bloom chain and the post pass.
  *
  * The scene renders into a 4x MSAA half-float target at native device resolution (or a cap of 1080
- * or 720, never below 720). A half-res bright pass, four 13-tap halvings and four 3x3 tent
+ * or 720, never below 720), or, for the pixel picture, at about 360 lines which the post pass lays
+ * out as whole squares of canvas pixels. A half-res bright pass, four 13-tap halvings and four 3x3 tent
  * upsamples build the glow when enabled. The post pass applies radial speed blur, exposure, glow,
  * an ACES filmic shoulder anchored so 0.18 stays 0.18, saturation, luminance-neutral split tone,
- * contrast round 0.18, sRGB, vignette and either the legacy PS1 cell-scaled Bayer dither and 15-bit
- * quantization or half-step 8-bit noise (1/510) to prevent sky banding.
+ * contrast round 0.18, sRGB, vignette and half-step 8-bit noise (1/510) to prevent sky banding.
  */
 
 import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
 import { NIGHT_GRADE } from './daylight.js';
-import { DEFAULT_CHOICE, psxCell, renderLines, savedChoice } from './resolution.js';
+import { DEFAULT_CHOICE, pixelScale, renderLines, savedChoice } from './resolution.js';
 
 const BLOOM_DOWNSAMPLES = 4;
 /** Input scale so the fitted ACES curve maps 0.18 middle grey back to 0.18 while highlights reach 1. */
@@ -96,8 +96,7 @@ precision highp float;
 uniform sampler2D tColor;
 uniform sampler2D tBloom;
 uniform vec2 uRes;
-uniform float uCell;
-uniform float uPsx;
+uniform float uPixel;
 uniform float uFade;
 uniform float uVig;
 uniform float uBlur;
@@ -112,13 +111,6 @@ uniform vec3 uGradeHigh;
 varying vec2 vUv;
 
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
-
-float bayer4(vec2 p) {
-  ivec2 i = ivec2(mod(p, 4.0));
-  int idx = i.x + i.y * 4;
-  int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-  return float(m[idx]) / 16.0 - 0.5;
-}
 
 float ign(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
@@ -135,8 +127,10 @@ vec3 toSRGB(vec3 c) {
 }
 
 void main() {
+  // The middle of the big pixel this one lies in, so that everything below comes out the same all over it.
+  vec2 uv = uPixel > 0.5 ? (floor(gl_FragCoord.xy / uPixel) + 0.5) / uRes : vUv;
   // A hit bulges the picture like a fisheye: the middle comes nearer, the corners stay where they are.
-  vec2 q = vUv - 0.5;
+  vec2 q = uv - 0.5;
   vec2 at = 0.5 + q * (1.0 - uLens * (1.0 - dot(q, q) * 2.0));
   vec3 lin = texture2D(tColor, at).rgb;
   if (uBlur > 0.001) {
@@ -163,16 +157,10 @@ void main() {
   lin = 0.18 * pow(lin / 0.18, vec3(uContrast));
   vec3 c = toSRGB(lin);
   if (uVig > 0.001) {
-    vec2 d = (vUv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
+    vec2 d = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
     c *= 1.0 - uVig * 0.62 * smoothstep(0.32, 0.95, length(d));
   }
-  if (uPsx > 0.5) {
-    vec2 px = floor(vUv * uRes / uCell);
-    c += bayer4(px) / 31.0;
-    c = floor(c * 31.0 + 0.5) / 31.0;
-  } else {
-    c = clamp(c + (ign(gl_FragCoord.xy) * 2.0 - 1.0) / 510.0, 0.0, 1.0);
-  }
+  c = clamp(c + (ign(gl_FragCoord.xy) * 2.0 - 1.0) / 510.0, 0.0, 1.0);
   c *= uFade;
   gl_FragColor = vec4(c, 1.0);
 }
@@ -249,8 +237,7 @@ export function createStage(canvas) {
       tColor: { value: target.texture },
       tBloom: { value: up[0].texture },
       uRes: { value: new THREE.Vector2(320, 240) },
-      uCell: { value: 2 },
-      uPsx: { value: 0 },
+      uPixel: { value: 0 },
       uFade: { value: 1 },
       uVig: { value: 0 },
       uBlur: { value: 0 },
@@ -266,7 +253,6 @@ export function createStage(canvas) {
     depthTest: false,
     depthWrite: false,
   });
-  psxUniforms.uSnapOn.value = 0;
 
   const postScene = new THREE.Scene();
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post);
@@ -274,8 +260,8 @@ export function createStage(canvas) {
   postScene.add(quad);
   const postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  /** @type {{ lines: import('./resolution.js').RenderChoice, psx: boolean, glow: boolean }} */
-  const settings = { lines: DEFAULT_CHOICE, psx: false, glow: true };
+  /** @type {{ lines: import('./resolution.js').RenderChoice, pixels: boolean, glow: boolean }} */
+  const settings = { lines: DEFAULT_CHOICE, pixels: false, glow: true };
 
   function resize() {
     const dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -284,11 +270,13 @@ export function createStage(canvas) {
     const cw = Math.max(1, Math.round(w * dpr));
     const ch = Math.max(1, Math.round(h * dpr));
     renderer.setSize(cw, ch, false);
-    const th = renderLines(settings.lines, h, dpr);
-    const tw = Math.max(1, Math.round((th * cw) / ch));
+    const pixel = settings.pixels ? pixelScale(ch) : 0;
+    const th = pixel ? Math.ceil(ch / pixel) : renderLines(settings.lines, h, dpr);
+    const tw = pixel ? Math.ceil(cw / pixel) : Math.max(1, Math.round((th * cw) / ch));
     target.setSize(tw, th);
-    let bw = Math.max(1, Math.floor(tw / 2));
-    let bh = Math.max(1, Math.floor(th / 2));
+    // From the full height when that is low already, or the glow would swell to three times its size.
+    let bw = pixel ? tw : Math.max(1, Math.floor(tw / 2));
+    let bh = pixel ? th : Math.max(1, Math.floor(th / 2));
     let prevW = bw;
     let prevH = bh;
     for (let i = 0; i < bloom.length; i++) {
@@ -303,12 +291,10 @@ export function createStage(canvas) {
     for (let i = upMats.length - 1; i >= 0; i--) {
       upMats[i].uniforms.uTexel.value.set(1 / bloom[i + 1].width, 1 / bloom[i + 1].height);
     }
-    const cell = psxCell(th);
     post.uniforms.uRes.value.set(tw, th);
-    post.uniforms.uCell.value = cell;
-    psxUniforms.uSnap.value.set(tw / cell, th / cell);
+    post.uniforms.uPixel.value = pixel;
     psxUniforms.uLines.value = th;
-    camera.aspect = cw / ch;
+    camera.aspect = pixel ? tw / th : cw / ch;
     camera.updateProjectionMatrix();
   }
   window.addEventListener('resize', resize);
@@ -316,18 +302,20 @@ export function createStage(canvas) {
   canvas.addEventListener('webglcontextrestored', () => location.reload());
   resize();
 
-  /** @param {{ lines?: import('./resolution.js').RenderChoice | number, psx?: boolean, glow?: boolean }} s */
+  /** @param {{ lines?: import('./resolution.js').RenderChoice | number, pixels?: boolean, glow?: boolean }} s */
   function configure(s) {
     let needResize = false;
     if (s.lines !== undefined) {
       settings.lines = savedChoice(s.lines);
       needResize = true;
     }
-    if (s.psx !== undefined) settings.psx = Boolean(s.psx);
+    if (s.pixels !== undefined && Boolean(s.pixels) !== settings.pixels) {
+      settings.pixels = Boolean(s.pixels);
+      psxUniforms.uBlocky.value = settings.pixels ? 1 : 0;
+      needResize = true;
+    }
     if (s.glow !== undefined) settings.glow = Boolean(s.glow);
-    post.uniforms.uPsx.value = settings.psx ? 1 : 0;
     post.uniforms.uBloom.value = settings.glow ? bloomStrength : 0;
-    psxUniforms.uSnapOn.value = settings.psx ? 1 : 0;
     if (needResize) resize();
   }
 

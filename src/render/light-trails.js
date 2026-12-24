@@ -9,7 +9,6 @@
  */
 
 import * as THREE from 'three';
-import { psxUniforms } from './psx.js';
 import { TRAIL } from './tail-lamps.js';
 
 /** Points a trail keeps: enough for `TRAIL.life` at 120 m/s at the spacing. */
@@ -155,10 +154,8 @@ export class LightTrails {
 /** @param {number} far */
 function trailMaterial(far) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: COLOR }, uFar: { value: far }, uSnap: psxUniforms.uSnap, uSnapOn: psxUniforms.uSnapOn },
+    uniforms: { uColor: { value: COLOR }, uFar: { value: far } },
     vertexShader: /* glsl */ `
-      uniform vec2 uSnap;
-      uniform float uSnapOn;
       uniform float uFar;
       uniform vec3 uColor;
       attribute vec3 aDir;
@@ -181,10 +178,6 @@ function trailMaterial(far) {
         float wide = mix(seen.x + seen.y, length(seen), aSize.z);
         vec3 p = position + side * aSide * wide * aTaper * (1.0 + dist * 0.004);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
-        if (uSnapOn > 0.5 && gl_Position.w > 0.0) {
-          vec2 grid = uSnap * 0.5;
-          gl_Position.xy = floor(gl_Position.xy / gl_Position.w * grid + 0.5) / grid * gl_Position.w;
-        }
         float near = smoothstep(1.0, 5.0, dist);
         float fog = 1.0 - smoothstep(uFar * 0.55, uFar, dist);
         vTint = uColor * aGlow * near * fog;

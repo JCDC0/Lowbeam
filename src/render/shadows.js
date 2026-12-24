@@ -66,7 +66,7 @@ export class SunShadows {
     this.key = key;
     this.far = new THREE.DirectionalLight(0x000000, 0);
     scene.add(this.far, this.far.target);
-    setUp(key, NEAR.size, 0.03, 0.04);
+    setUp(key, NEAR.size, 0.03, 0.12);
     setUp(this.far, FAR.size, 0.1, 0.22);
     /** Told which map is about to be drawn, true for the wide one: the world shows it other shapes of the trees. @type {(wide: boolean) => void} */
     this.onMap = () => {};

@@ -7,7 +7,6 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
-import { psxUniforms } from './psx.js';
 
 const R = 700;
 
@@ -53,7 +52,6 @@ uniform float uSunGlow;
 uniform float uCity;
 uniform float uCloud;
 uniform float uTime;
-uniform float uSnapOn;
 varying vec3 vDir;
 
 ${SKY_HORIZON_GLSL}
@@ -107,11 +105,8 @@ void main() {
     float n = fbm(p);
     float t = mix(0.7, 0.2, uCloud);
     float cov = smoothstep(t, t + 0.14, n) * smoothstep(0.0, 0.14, y);
-    // Clouds in steps belong to the PS1 picture.
-    if (uSnapOn > 0.5) cov = floor(cov * 4.0 + 0.5) / 4.0;
     float nSun = fbm(p + uSunDir.xz * 0.12);
     float shade = clamp(1.0 - smoothstep(t, t + 0.35, n) * 0.7 + (n - nSun) * 2.5, 0.0, 1.0);
-    if (uSnapOn > 0.5) shade = floor(shade * 5.0 + 0.5) / 5.0;
     c = mix(c, mix(uCloudDark, uCloudLit, shade), cov);
   }
   gl_FragColor = vec4(c, 1.0);
@@ -145,7 +140,7 @@ export class SkyView {
       uZenithC: u(new THREE.Color()), uMidC: u(new THREE.Color()), uHorizonC: u(new THREE.Color()),
       uBelow: u(new THREE.Color()), uSunDir: u(new THREE.Vector3(0, 1, 0)), uSunCol: u(new THREE.Color()),
       uCloudLit: u(new THREE.Color()), uCloudDark: u(new THREE.Color()),
-      uSunGlow: u(0), uCity: u(1), uCloud: u(0), uTime: u(0), uSnapOn: psxUniforms.uSnapOn,
+      uSunGlow: u(0), uCity: u(1), uCloud: u(0), uTime: u(0),
     };
     const dome = new THREE.Mesh(
       new THREE.SphereGeometry(R, 32, 16),
