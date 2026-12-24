@@ -27,7 +27,9 @@ ${three}
   .replace('SpotLightShadow spotLightShadow;', 'float beamDark = receiveShadow ? beamShadow() : 1.0;')
   .replace(/#if defined\( USE_SHADOWMAP \) && \( UNROLLED_LOOP_INDEX < NUM_SPOT_LIGHT_SHADOWS \)[\s\S]*?#endif/, `#if defined( USE_SHADOWMAP ) && NUM_SPOT_LIGHT_SHADOWS > 0
     directLight.color *= beamDark;
-    #endif`);
+    #endif
+    // A road takes the headlights at a graze and needs all of them; a wall that faces them burnt out white. Known by their falloff of 1 (\`car.js\`), so the garage's lamps stay.
+    if (spotLight.decay < 1.5) directLight.color *= 0.52 / (saturate(dot(geometryNormal, directLight.direction)) + 0.45);`);
 const SUN_SHADOW = /* glsl */ `
 #include <shadowmap_pars_fragment>
 #if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS == 2 || NUM_SPOT_LIGHT_SHADOWS > 0 )

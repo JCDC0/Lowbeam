@@ -804,11 +804,11 @@ test('what the review found: a burnt engine rises too, hiding is as good as the 
 test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () => {
   const gained = (/** @type {Record<string, number>} */ stacks) => {
     freshRun(stacks);
-    const s = putOn('c1-f', 3000, 60);
-    drive.traffic.agents.length = 0;
-    s.n2o = 1;
     drive.arsenal.bars = 0;
+    // The same second of road again and again, without traffic: near misses would earn by chance.
     for (let i = 0; i < 480; i++) {
+      if (i % 60 === 0) putOn('c1-f', 3000, 60).n2o = 1;
+      drive.traffic.agents.length = 0;
       drive.coasting = { speed: 60, left: null };
       drive.coast(1 / 60);
     }
@@ -816,7 +816,7 @@ test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () =>
     return drive.arsenal.bars;
   };
   const [plain, more] = [gained({}), gained({ kinetic: 1 })];
-  assert.ok(plain > 0 && more > plain * 1.6, `${plain} and ${more}`);
+  assert.ok(plain > 0 && more > plain * 1.8, `${plain} and ${more}`);
   freshRun();
 });
 
@@ -918,4 +918,19 @@ test('PHOENIX fires its shockwave although the player has just used one and is s
   assert.ok(drive.arsenal._slotState[1].rest > 0.5, 'fired');
   assert.ok(Math.abs(drive.arsenal.bars - 2) < 0.2, 'and free');
   freshRun();
+});
+
+test('a new player is told the keys and what there is to do, once', () => {
+  putOn('c1-f', 3000);
+  drive.told = 0;
+  drive.driven = 0;
+  // No patrol by chance: the words wait for the end of a pursuit.
+  for (let i = 0; i < 124; i++) {
+    drive.traffic.agents.length = 0;
+    run(0.25);
+  }
+  const said = toasts.filter((t) => /DRIVE {3}|AMBER RING|STREET RACE {3}|HIDEOUT$/.test(t));
+  assert.equal(said.length, 4, toasts.join(' | '));
+  run(5);
+  assert.equal(drive.told, 4);
 });

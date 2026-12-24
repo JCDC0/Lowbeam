@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.52.2 (2026-12-25)
+
+- The headlights no longer burn walls, signs and house fronts white; on the road they are as before.
+- A new player is told the keys and what there is to do in four short messages on the first drive.
+- Short messages have a soft shade behind them: they were lost on a pale ceiling or sky.
+- Two tests that hung on chance traffic are steady.
+
 ## 0.52.1 (2026-12-25)
 
 - A police car that spins the player round or a jump no longer blows a healthy engine. The gearbox was left in first or reverse, and as the wheels caught the road again the engine died at once, in one of six scripted chases at heat 5, the automatic gearbox included. 25 of those chases played again: no engine lost. Shifting down too far by hand still blows it.

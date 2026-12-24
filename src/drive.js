@@ -175,6 +175,14 @@ const START_REASONS = {
  */
 const DRAFT = { slow: 0.12, ease: 0.18, lock: 0.22, back: 0.45, calm: 1.2, hold: 8, bounty: [15000, 15000, 40000, 60000, 80000, 100000], clean: 60, bust: 0.75, takedowns: 10, cargo: 0.75 };
 
+/** What a new player is told on the very first drive, and when (s): the keys, then what there is to do. @type {[number, (key: (action: string) => string) => string][]} */
+const FIRST_WORDS = [
+  [3, (k) => `${k('throttle')} ${k('left')} ${k('brake')} ${k('right')}  DRIVE   ${k('handbrake')}  HANDBRAKE   ${k('nitrous')}  NITROUS`],
+  [11, (k) => `STOP IN AN AMBER RING FOR A COURIER JOB   ${k('map')}  MAP`],
+  [19, (k) => `${k('challenge')}  JOINS A STREET RACE   ${k('weapon1')} TO ${k('weapon5')}  ARE YOUR SKILLS`],
+  [27, () => 'OUTRUN THE POLICE, THEN BANK THE BOUNTY IN A HIDEOUT'],
+];
+
 /** Liters in the tank of a car that was towed, at least. */
 const TOW_FUEL = 8;
 
@@ -225,6 +233,9 @@ export class Drive {
     this.acc = 0;
     /** Shifts asked for and not yet made. */
     this.shiftAsk = { up: false, down: false };
+    /** How many of the FIRST_WORDS have been said; a save from before them has money in it. */
+    this.told = store.get('told', store.get('money', null) === null ? 0 : FIRST_WORDS.length);
+    this.driven = 0;
     this.money = store.get('money', ECONOMY.startMoney);
     /** The bounty at risk until the player banks it at a hideout (race/bank.js). */
     this.bank = new BountyBank(store.get('atRisk', null));
@@ -2994,6 +3005,14 @@ export class Drive {
     this.world.breakers?.update(dt, this.stage.camera);
     this.updateWeaponEffects(dt);
     this.time += dt;
+    if (this.told < FIRST_WORDS.length && !this.police.active) {
+      this.driven += dt;
+      const [at, words] = FIRST_WORDS[this.told];
+      if (this.driven > at) {
+        this.toast(words((action) => this.keyOf(action)), 6);
+        store.set('told', ++this.told);
+      }
+    }
     stepGauges(this.gauges, spec, s, dt);
     car.cockpit.update(this.gauges, dt);
     const cockpit = this.rig.view === 'cockpit';

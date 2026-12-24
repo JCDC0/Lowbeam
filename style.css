@@ -504,9 +504,11 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .toast {
   position: absolute;
   left: 50%;
-  top: 14vh;
+  top: calc(14vh - 6px);
   --place: translateX(-50%);
-  padding: 6px 14px;
+  padding: 12px 64px;
+  /* No box (Jc), a shade that ends in nothing: pale words were lost on a pale ceiling. */
+  background: radial-gradient(closest-side, #000c, #0009 60%, #0000);
   font-family: var(--font-display);
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;

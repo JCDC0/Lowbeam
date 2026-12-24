@@ -248,9 +248,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.52.1)
+## Current state (0.52.2)
 
-1032 tests pass; the type check is clean. By area:
+1033 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -431,7 +431,7 @@ peak torque at half throttle or more, 0.6 to 4 s off 0-160 km/h; it heats the en
 bottle and wears it a little (4 % a bottle on a clean run). Its torque is not cut by the rev limiter,
 so held through a gear it drives the revs 600 to 1,400 rpm past the redline, over-revving and
 wearing the engine three to five times faster. A blue jet, a hiss, eight blue pieces up the speedometer's right rim; refilled at a pump (¥6,000 a bottle) once the tank
-is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). The light itself comes from 1.3 m over the lenses (`HEAD_RAISE` in `car.js`, 0.44.0): from their own height it only grazes the road, which stayed dark. Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
+is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). The light itself comes from 1.3 m over the lenses (`HEAD_RAISE` in `car.js`, 0.44.0): from their own height it only grazes the road, which stayed dark. What faces the lamps gets about a third of it (0.52.2, `SUN_LIGHTS` in `psx.js`): walls and signs burnt out white. Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
 car so the road shows from 5 m. The tail lamps run lit from dusk to dawn and in any rain (`tailLampsOn`),
 with a red glow on each (the traffic's flares), off on a clear day and bright on the brake at any hour.
 With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h (Jc's long exposure
@@ -746,6 +746,8 @@ square and a saw through a band-pass, panned, muffled in the cockpit) and the he
 (`rain.js`, 0.9.31): filtered pink noise bed following weather level, stationary car patter fading with speed,
 roof drumming under canopies and bridges from rain cover (bed suppressed 88 %), and high-frequency wet tire
 hiss on the player's car and passing traffic.
+
+**The first drive (0.52.2).** `FIRST_WORDS` in `drive.js`: four short messages in the first half minute of a new save (keys, jobs and map, races and skills, police and bank), never in a pursuit, counted in `told`.
 
 **UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
 routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blue, grey roads, the
