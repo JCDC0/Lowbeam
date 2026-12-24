@@ -38,6 +38,8 @@ import {
   isClickMove,
   legendKinds,
   livePose,
+  lensBetween,
+  liveFov,
   panDelta,
   photoAlpha,
   roadWidthPx,
@@ -81,7 +83,7 @@ function liftedRunsOf(r) {
   let cur = [];
   for (let i = 0; i < r.path.n; i++) {
     if (r.lift[i] > ELEVATED) {
-      cur.push([r.path.x[i], r.path.z[i]]);
+      cur.push([r.path.x[i], r.path.z[i], r.h?.[i]]);
     } else if (cur.length) {
       if (cur.length >= 2) runs.push(cur);
       cur = [];
@@ -104,9 +106,9 @@ export function mapDataOf(world) {
     for (const r of world.ground.roads.roads) {
       const points = [];
       for (let i = 0; i < r.path.n; i++) {
-        points.push([r.path.x[i], r.path.z[i]]);
+        points.push([r.path.x[i], r.path.z[i], r.h?.[i]]);
       }
-      if (r.path.closed) points.push([r.path.x[0], r.path.z[0]]);
+      if (r.path.closed) points.push([r.path.x[0], r.path.z[0], r.h?.[0]]);
       const isRally = r.surface === 'gravel';
       const isExpressway = r.hw >= 5 && !isRally;
       const isMountain = r.id === 'ss1' || r.id.startsWith('pass');
@@ -228,8 +230,22 @@ function pathOfRuns(runs) {
  * Strokes a cached cell bucket using `Path2D` in browsers or immediate calls in mock contexts.
  * @param {CanvasRenderingContext2D} g
  * @param {import('./map-view.js').RoadCell & { path?: Path2D | null }} cell
+ * @param {import('./map-view.js').MapView} [view] under a lens each point is moved to where its height shows it
  */
-function strokeCell(g, cell) {
+function strokeCell(g, cell, view) {
+  if (view?.lens) {
+    g.beginPath();
+    for (const run of cell.runs) {
+      for (let i = 0; i < run.length; i++) {
+        const p = worldToScreen(run[i][0], run[i][1], view, run[i][2]);
+        const [x, z] = [view.camX + (p.x - view.width * 0.5) / view.zoom, view.camZ + (p.y - view.height * 0.5) / view.zoom];
+        if (i) g.lineTo(x, z);
+        else g.moveTo(x, z);
+      }
+    }
+    g.stroke();
+    return;
+  }
   if (cell.path) {
     g.stroke(cell.path);
     return;
@@ -504,7 +520,7 @@ export class MapScreen {
 
   /** @returns {import('./map-view.js').MapView} */
   view() {
-    return { width: this.width, height: this.height, camX: this.camX, camZ: this.camZ, zoom: this.zoom };
+    return { width: this.width, height: this.height, camX: this.camX, camZ: this.camZ, zoom: this.zoom, lens: this.lens };
   }
 
   half() {
@@ -731,6 +747,7 @@ export class MapScreen {
     const fog = world?.scene?.fog;
     if (car && cam && fog && typeof rig.applyFlight === 'function') {
       this.flightCapable = true;
+      this.topY = undefined;
       this.savedFog = { near: fog.near, far: fog.far };
       this.readDrive();
       this.eyeY = car.state.y;
@@ -743,6 +760,7 @@ export class MapScreen {
       this.zoom = zoomForHeight(FLIGHT_HEIGHT, TOP_FOV, this.height);
     } else {
       this.flightCapable = false;
+      this.lens = null;
       this.startPose = null;
       this.carPos = car ? { x: car.state.x, y: car.state.y, z: car.state.z } : null;
       this.savedFog = null;
@@ -800,12 +818,23 @@ export class MapScreen {
     return 1 + 0.7 * this.mapAlpha * (this.worldRef?.look?.lamp ?? 0);
   }
 
+  /** The camera the markers are drawn for, `h` meters over the plane at height `y`. @param {number} h @param {number} y */
+  setLens(h, y) {
+    this.lens = { h, y, at: (x, z) => Math.max(0, this.worldRef?.ground?.at?.(x, z, 1e4)?.h ?? y) };
+  }
+
   /** Puts the camera over the map's middle. @param {number} dt @param {number} [fov] */
-  applyLive(dt, fov = LIVE.fov) {
+  applyLive(dt, fov = liveFov(this.zoom, this.height)) {
     if (!this.flightCapable) return;
-    const y = this.worldRef?.ground?.at?.(this.camX, this.camZ, 1e4)?.h ?? this.eyeY;
-    this.eyeY = lerp(Math.max(0, y), this.eyeY, Math.exp(-4 * dt));
-    const pose = livePose(this.camX, this.camZ, this.eyeY, this.zoom, this.height, fov);
+    const height = (/** @type {number} */ x, /** @type {number} */ z) => Math.max(0, this.worldRef?.ground?.at?.(x, z, 1e4)?.h ?? this.eyeY);
+    const keep = Math.exp(-4 * dt);
+    this.eyeY = lerp(height(this.camX, this.camZ), this.eyeY, keep);
+    let top = this.eyeY;
+    const [a, b] = [this.width / this.zoom / 6, this.height / this.zoom / 6];
+    for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) top = Math.max(top, height(this.camX + i * a, this.camZ + j * b));
+    this.topY = lerp(top, this.topY ?? top, keep);
+    const pose = livePose(this.camX, this.camZ, this.eyeY, this.zoom, this.height, fov, this.topY);
+    this.setLens(pose.pos[1] - this.eyeY, this.eyeY);
     this.driveRef?.rig?.applyFlight?.(pose);
     const fog = this.worldRef?.scene?.fog;
     if (fog) {
@@ -815,12 +844,12 @@ export class MapScreen {
     this.carRef?.showCockpit?.(false);
   }
 
-  /** The end of the flight, from straight above on: the lens lengthens while the picture keeps its size. @param {number} dt */
+  /** The end of the flight, from straight above on: the lens changes to the map's while the picture keeps its size. @param {number} dt */
   flightLens(dt) {
     if (this.flightU <= FLIGHT_CAM_END) return;
     const k = easeInOut((this.flightU - FLIGHT_CAM_END) / (1 - FLIGHT_CAM_END));
     if (k < 1 && !this.closeFrom) this.eyeY = this.carPos?.y ?? this.eyeY;
-    this.applyLive(dt, 2 * Math.atan(Math.tan((TOP_FOV * Math.PI) / 360) * (Math.tan((LIVE.fov * Math.PI) / 360) / Math.tan((TOP_FOV * Math.PI) / 360)) ** k) * (180 / Math.PI));
+    this.applyLive(dt, lensBetween(TOP_FOV, liveFov(this.zoom, this.height), k));
   }
 
   /** Starts the reverse close transition from wherever the flight currently is. */
@@ -851,6 +880,7 @@ export class MapScreen {
       this.carRef?.showCockpit?.(this.savedCockpit);
     }
     this.flightCapable = false;
+    this.lens = null;
     this.startPose = null;
     this.savedFog = null;
     this.closeFrom = null;
@@ -932,6 +962,7 @@ export class MapScreen {
         this.camX = this.carPos.x;
         this.camZ = this.carPos.z;
         this.zoom = zoomForHeight(Math.max(1, fp.heightAboveCar), fp.fov, this.height);
+        this.setLens(Math.max(1, fp.heightAboveCar), this.carPos.y);
         this.flightLens(dt);
       } else {
         this.mapAlpha = easeInOut(clamp((this.flightU - FLIGHT_MAP_START) / (1 - FLIGHT_MAP_START), 0, 1));
@@ -973,6 +1004,7 @@ export class MapScreen {
           this.camX = this.carPos.x;
           this.camZ = this.carPos.z;
           this.zoom = zoomForHeight(Math.max(1, fp.heightAboveCar), fp.fov, this.height);
+          this.setLens(Math.max(1, fp.heightAboveCar), this.carPos.y);
         }
         this.flightLens(dt);
       } else {
@@ -1166,7 +1198,10 @@ export class MapScreen {
     const cy = h * 0.5;
     const z = this.zoom;
     const view = this.view();
-    const toScreen = (wx, wz) => [cx + (wx - this.camX) * z, cy + (wz - this.camZ) * z];
+    const toScreen = (/** @type {number} */ wx, /** @type {number} */ wz, /** @type {number} */ wy = undefined) => {
+      const p = worldToScreen(wx, wz, view, wy);
+      return [p.x, p.y];
+    };
 
     const photo = this.flightCapable ? photoAlpha(z, h) : 1;
     if (photo <= 0.001) {
@@ -1176,7 +1211,7 @@ export class MapScreen {
       g.fillStyle = '#07101c';
       g.fillRect(0, 0, w, h);
       const halfImg = GROUND_IMAGE_SIZE * 0.5;
-      const [left, top] = toScreen(-halfImg, -halfImg);
+      const [left, top] = [cx + (-halfImg - this.camX) * z, cy + (-halfImg - this.camZ) * z];
       g.drawImage(this.groundCanvas, left, top, GROUND_IMAGE_SIZE * z, GROUND_IMAGE_SIZE * z);
     } else {
       g.fillStyle = MAP_BG;
@@ -1429,7 +1464,7 @@ export class MapScreen {
         }
       }
 
-      const [mx, my] = toScreen(m.x, m.z);
+      const [mx, my] = toScreen(m.x, m.z, m.y);
       if (mx < -40 || mx > w + 40 || my < -40 || my > h + 40) continue;
 
       g.save();
@@ -1462,7 +1497,7 @@ export class MapScreen {
 
     if (car) {
       const s = car.state;
-      const [px, py] = toScreen(s.x, s.z);
+      const [px, py] = toScreen(s.x, s.z, s.y);
       const heading = s.yaw;
       const canvasHeading = Math.atan2(Math.cos(heading), Math.sin(heading));
 
@@ -1602,7 +1637,7 @@ export class MapScreen {
     for (const cls of ROAD_CLASS_ORDER) {
       const style = ROAD_STYLES[cls];
       if (z < style.minZoom) continue;
-      const list = visibleCells(this.cellsByClass[cls], view, 12);
+      const list = visibleCells(this.cellsByClass[cls], view, view.lens ? 200 : 12);
       if (!list.length) continue;
       const fillPx = roadWidthPx(style.widthM, z);
       const fillW = fillPx / z;
@@ -1611,26 +1646,26 @@ export class MapScreen {
       g.strokeStyle = style.casing;
       g.lineWidth = caseW;
       if (g.setLineDash) g.setLineDash([]);
-      for (const cell of list) strokeCell(g, cell);
+      for (const cell of list) strokeCell(g, cell, view);
 
       g.strokeStyle = style.color;
       g.lineWidth = fillW;
       if (style.dashed && g.setLineDash) g.setLineDash([6 / z, 4 / z]);
-      for (const cell of list) strokeCell(g, cell);
+      for (const cell of list) strokeCell(g, cell, view);
       if (style.dashed && g.setLineDash) g.setLineDash([]);
     }
 
-    const lifted = visibleCells(this.liftedCells, view, 12);
+    const lifted = visibleCells(this.liftedCells, view, view.lens ? 200 : 12);
     if (lifted.length) {
       for (const cell of lifted) {
         const style = ROAD_STYLES[cell.cls];
         const fillPx = roadWidthPx(style.widthM, z);
         g.strokeStyle = 'rgba(4, 6, 12, 0.96)';
         g.lineWidth = (fillPx + 3.2) / z;
-        strokeCell(g, cell);
+        strokeCell(g, cell, view);
         g.strokeStyle = style.color;
         g.lineWidth = fillPx / z;
-        strokeCell(g, cell);
+        strokeCell(g, cell, view);
       }
     }
     g.restore();

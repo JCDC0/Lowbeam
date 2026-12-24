@@ -35,7 +35,8 @@ export const EXPRESSWAY_COLOR = '#ffb43c';
 export const TOP_DOWN_QUAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 
 /** @typedef {'expressway' | 'ramp' | 'avenue' | 'street' | 'dirt'} RoadDrawClass */
-/** @typedef {{ width: number, height: number, camX: number, camZ: number, zoom: number }} MapView */
+/** @typedef {{ h: number, y: number, at: (x: number, z: number) => number }} MapLens the live camera: `h` meters over the plane at height `y` that `zoom` is right for, and the ground's height */
+/** @typedef {{ width: number, height: number, camX: number, camZ: number, zoom: number, lens?: MapLens | null }} MapView */
 /** @typedef {{ pos: [number, number, number], quat: [number, number, number, number], fov: number, near: number, far: number, fogNear: number, fogFar: number }} CameraPose */
 /** @typedef {{ kind: string, name?: string, brand?: string, x: number, z: number }} MapPoi */
 /** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][] }} MapRoad */
@@ -120,17 +121,22 @@ export function startZoomFor(width, height) {
   return clamp(Math.min(width, height) / START_SPAN, MIN_ZOOM, MAX_ZOOM);
 }
 
+/** How much larger than on the plane something at height `y` is drawn, being nearer to the camera. @param {MapLens} lens @param {number} y */
+const nearness = (lens, y) => lens.h / Math.max(lens.h * 0.1, lens.h - (y - lens.y));
+
 /**
  * Converts world `(wx, wz)` to viewport CSS pixels `(x, y)`.
  * @param {number} wx
  * @param {number} wz
  * @param {MapView} view
+ * @param {number} [wy] its height, the ground there when left out; it only counts under a lens
  * @returns {{ x: number, y: number }}
  */
-export function worldToScreen(wx, wz, view) {
+export function worldToScreen(wx, wz, view, wy) {
+  const k = view.lens ? nearness(view.lens, wy ?? view.lens.at(wx, wz)) : 1;
   return {
-    x: view.width * 0.5 + (wx - view.camX) * view.zoom,
-    y: view.height * 0.5 + (wz - view.camZ) * view.zoom,
+    x: view.width * 0.5 + (wx - view.camX) * view.zoom * k,
+    y: view.height * 0.5 + (wz - view.camZ) * view.zoom * k,
   };
 }
 
@@ -142,10 +148,12 @@ export function worldToScreen(wx, wz, view) {
  * @returns {{ x: number, z: number }}
  */
 export function screenToWorld(sx, sy, view) {
-  return {
-    x: view.camX + (sx - view.width * 0.5) / view.zoom,
-    z: view.camZ + (sy - view.height * 0.5) / view.zoom,
-  };
+  const dx = (sx - view.width * 0.5) / view.zoom;
+  const dz = (sy - view.height * 0.5) / view.zoom;
+  let k = 1;
+  // Which ground lies under the point depends on how high it is: a few steps settle it.
+  if (view.lens) for (let i = 0; i < 5; i++) k = nearness(view.lens, view.lens.at(view.camX + dx / k, view.camZ + dz / k));
+  return { x: view.camX + dx / k, z: view.camZ + dz / k };
 }
 
 /**
@@ -194,8 +202,9 @@ export function clampCamera(camX, camZ, half, pad = WORLD_EDGE_PAD) {
 export function zoomAt(view, sx, sy, nextZoom, half) {
   const zoom = clamp(nextZoom, MIN_ZOOM, MAX_ZOOM);
   const w = screenToWorld(sx, sy, view);
-  const rawX = w.x - (sx - view.width * 0.5) / zoom;
-  const rawZ = w.z - (sy - view.height * 0.5) / zoom;
+  const k = view.lens ? nearness({ ...view.lens, h: (view.lens.h * view.zoom) / zoom }, view.lens.at(w.x, w.z)) : 1;
+  const rawX = w.x - (sx - view.width * 0.5) / (zoom * k);
+  const rawZ = w.z - (sy - view.height * 0.5) / (zoom * k);
   const clamped = clampCamera(rawX, rawZ, half);
   return { camX: clamped.camX, camZ: clamped.camZ, zoom };
 }
@@ -809,30 +818,44 @@ export function snapCursor(sx, sy, view, pois, roads) {
 }
 
 /**
- * The live map: the world itself from straight above, through so long a lens (`fov`) that it is flat as a map and the drawn roads lie on the
- * real ones, hills included. `span` is the meters from top to bottom it opens with, about what the traffic lives in round the player; between
+ * The live map: the world itself from straight above, through a lens (`fov`) that leaves the buildings standing. What is drawn over it is put
+ * at its own height (`MapLens`), so that the drawn roads lie on the real ones, hills included. As the photo comes in the lens grows as long as
+ * `flat`, since the photo has no depth. `span` is the meters from top to bottom it opens with, about what the traffic lives in round the player; between
  * `photoFrom` and `photoFull` it gives way to the photo. `speed` is how fast the world goes on.
  */
-export const LIVE = { fov: 8, span: 520, photoFrom: 640, photoFull: 880, speed: 0.12, roads: 0.34, roadsNear: 0.18 };
+export const LIVE = { fov: 50, flat: 8, span: 520, photoFrom: 950, photoFull: 1250, speed: 0.12, roads: 0.34, roadsNear: 0.18 };
 
 /** How much of the photo covers the live world at a zoom, 0 to 1. @param {number} zoom @param {number} viewportHeight */
 export function photoAlpha(zoom, viewportHeight) {
   return easeInOut(clamp((viewportHeight / zoom - LIVE.photoFrom) / (LIVE.photoFull - LIVE.photoFrom), 0, 1));
 }
 
+/** A lens between two, `t` of the way, the picture changing evenly. @param {number} a @param {number} b degrees @param {number} t */
+export function lensBetween(a, b, t) {
+  const [ta, tb] = [Math.tan((a * Math.PI) / 360), Math.tan((b * Math.PI) / 360)];
+  return (2 * Math.atan(ta * (tb / ta) ** t) * 180) / Math.PI;
+}
+
+/** The live map's lens at a zoom. @param {number} zoom @param {number} viewportHeight */
+export const liveFov = (zoom, viewportHeight) => lensBetween(LIVE.fov, LIVE.flat, photoAlpha(zoom, viewportHeight));
+
+/** Meters the camera keeps over the highest ground in sight: towers and trees stand on it. */
+const OVER_TOPS = 160;
+
 /**
  * The camera over (x, z) that shows the ground at height `y` at the map's own scale.
  * @param {number} x @param {number} z @param {number} y @param {number} zoom px/m @param {number} viewportHeight px @param {number} [fov]
+ * @param {number} [top] the highest ground in sight: over mountains the camera goes up, its lens longer
  */
-export function livePose(x, z, y, zoom, viewportHeight, fov = LIVE.fov) {
+export function livePose(x, z, y, zoom, viewportHeight, fov = LIVE.fov, top = y) {
   const span = Math.min(LIVE.photoFull, viewportHeight / zoom);
-  const height = span / (2 * Math.tan((fov * Math.PI) / 360));
+  const height = Math.max(span / (2 * Math.tan((fov * Math.PI) / 360)), top - y + OVER_TOPS);
   return {
     pos: /** @type {[number, number, number]} */ ([x, y + height, z]),
     quat: TOP_DOWN_QUAT,
-    fov,
+    fov: (2 * Math.atan(span / 2 / height) * 180) / Math.PI,
     near: Math.max(1, height - 500),
-    far: height + 500,
+    far: height + 700,
     fogNear: height + 1000,
     fogFar: height + 2000,
   };

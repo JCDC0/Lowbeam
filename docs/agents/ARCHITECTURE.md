@@ -237,7 +237,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.30.1)
+## Current state (0.30.2)
 
 881 tests pass; the type check is clean. By area:
 
@@ -302,9 +302,9 @@ timber, farm fence or block wall, ending only in the sea or a building. A layout
 the layout. Tracks over 700 m have a dirt yard to turn and jump in (`fences.yards`). The open land is woods of about 430,000 trees, most 11 to 20 m tall
 (`forest.js`, `build-trees.js`), in stands of cedar, broadleaf and coast pine. City ground is paved only within `TOWN_REACH` of a street (`ground.pavedAt`), streets that ran past their last corner are cut back to it or
 led on to the next road (`cutLooseEnds`), and the container pier (`APRONS`) is reached by FUTO-DORI and open to drive on. The map screen (Tab)
-is the world itself (0.21.0): the camera flies from the car to straight above it and its lens lengthens to 8 degrees (`livePose`, `LIVE` in `ui/map-view.js`), so the see-through
+is the world itself (0.21.0): the camera flies from the car to straight above it with a lens of 50 degrees (0.30.2, `livePose`, `LIVE` in `ui/map-view.js`), so buildings stand and lean as from a helicopter; whatever is drawn over it goes through `worldToScreen` with its height (`MapLens`), so the see-through
 road lines lie on the real roads. The world goes on at 12 % speed (`MapScreen.stepWorld`, `Drive.coast`), the car holding its road and speed and braking for bends and cars ahead
-(`vehicles/road-hold.js`), so the flight back lands where the car is by then. Near enough, the markers are outlines round the real cars. Between 640 and 880 m from top to bottom it
+(`vehicles/road-hold.js`), so the flight back lands where the car is by then. Near enough, the markers are outlines round the real cars. Between 950 and 1,250 m from top to bottom it
 gives way to a photo of the world (`assets/map/kuroshio.jpg`, taken by `tools/mapbake.js`; bake it
 again after any change to the map) under the drawn roads, and the world is no longer drawn; the mouse is the crosshair, snapping to places and roads.
 

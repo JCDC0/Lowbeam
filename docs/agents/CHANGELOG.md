@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.2 (2026-12-24)
+
+- The buildings on the Tab map stand up: the live map looks down through a normal lens (50 degrees, 8 before), and the road lines, routes and icons are drawn at their own height, so they still lie on the real roads, hills included. It stays the real world to 950 m from top to bottom (640 before) before the photo comes in. Over mountains the camera goes up by itself.
+
 ## 0.30.1 (2026-12-24)
 
 - Two more roadside pits (108) on the expressway toward Minato, which had none for its last 3 km. A test holds every main road within 20 s of one. The viaduct over the city has no ground to stand on: there it is about 35 s from one to the next.

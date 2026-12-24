@@ -596,12 +596,12 @@ export function createChunkLOD(cx, cz, near, farObj) {
 }
 
 /**
- * How far from its middle the live map's camera sees, straight down through a long lens, in meters; 0 for any other camera.
+ * How far from its middle the live map's camera sees, straight down, in meters, with a quarter more for the low ground at the edges; 0 for any other camera.
  * @param {any} camera
  */
 export function mapReach(camera) {
-  if (camera.fov >= 30 || camera.matrixWorld.elements[9] < 0.99) return 0;
-  return camera.position.y * Math.tan((camera.fov * Math.PI) / 360) * Math.hypot(1, camera.aspect);
+  if (camera.matrixWorld.elements[9] < 0.99) return 0;
+  return 1.25 * camera.position.y * Math.tan((camera.fov * Math.PI) / 360) * Math.hypot(1, camera.aspect);
 }
 
 /**

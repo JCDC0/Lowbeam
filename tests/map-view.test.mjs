@@ -358,25 +358,32 @@ test('road cells bucket into 1 km tiles, cull cleanly, enforce 1.2 px min width,
   assert.equal(formatDist(1460), '1.5 KM');
 });
 
-test('the live map: the camera and the drawn map agree, hills hardly shift, and the photo takes over far out', () => {
+test('the live map: the camera and the drawn map agree at every height, and the photo takes over far out', () => {
   const cam = { x: 400, z: -900 };
   for (const zoom of [3, 720 / LIVE.span, 1]) {
     const pose = livePose(cam.x, cam.z, 20, zoom, 720);
-    const view = { camX: cam.x, camZ: cam.z, zoom, width: 1280, height: 720 };
+    const ground = (x) => 20 + (x - cam.x) * 0.3;
+    const view = { camX: cam.x, camZ: cam.z, zoom, width: 1280, height: 720, lens: { h: pose.pos[1] - 20, y: 20, at: ground } };
     for (const [dx, dz] of [[0, 0], [100, 60], [-90, -110]]) {
       const on = (y) => {
         const p = projectToScreen({ x: cam.x + dx, y, z: cam.z + dz }, pose, 1280, 720, 1);
         return [p.x, p.y];
       };
-      const flat = worldToScreen(cam.x + dx, cam.z + dz, view);
+      const flat = worldToScreen(cam.x + dx, cam.z + dz, view, 20);
       const [x, y] = on(20);
       const fx = Array.isArray(flat) ? flat[0] : flat.x;
       const fy = Array.isArray(flat) ? flat[1] : flat.y;
       assert.ok(Math.hypot(x - fx, y - fy) < 0.5, `zoom ${zoom}: ${x},${y} against ${fx},${fy}`);
       const [hx, hy] = on(60);
-      assert.ok(Math.hypot(hx - x, hy - y) < 10 * zoom, `a 40 m hill shifts ${Math.hypot(hx - x, hy - y) / zoom} m`);
+      const high = worldToScreen(cam.x + dx, cam.z + dz, view, 60);
+      assert.ok(Math.hypot(hx - high.x, hy - high.y) < 0.5, 'a hill of 40 m');
+      if (dx) assert.ok(Math.hypot(hx - x, hy - y) > 3, 'what stands up leans outward');
+      const there = worldToScreen(cam.x + dx, cam.z + dz, view);
+      const back = screenToWorld(there.x, there.y, view);
+      assert.ok(Math.hypot(back.x - cam.x - dx, back.z - cam.z - dz) < 0.5, 'the cursor finds its ground on a slope');
     }
   }
+  assert.ok(livePose(0, 0, 0, 720 / LIVE.span, 720, LIVE.fov, 900).pos[1] > 1000, 'over mountains it goes up');
   assert.equal(photoAlpha(720 / LIVE.span, 720), 0);
   assert.equal(photoAlpha(MIN_ZOOM, 720), 1);
   assert.equal(worldSpeed(0), 1);
