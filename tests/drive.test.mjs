@@ -858,3 +858,64 @@ test('a turbo does not blow the engine of a car that is in its top gear already'
   assert.ok(!s.blown && s.damage < 0.2, `damage ${s.damage.toFixed(2)}`);
   freshRun();
 });
+
+test('the bank takes any car that still stands on its wheels, and lets a pick be made first', () => {
+  const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hideout');
+  const inside = () => {
+    freshRun();
+    drive.bank.take();
+    drive.jobs.offers.length = 0;
+    drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
+    drive.bank.escape(50000);
+    return drive.car.state;
+  };
+  for (const state of [{ fuel: 0 }, { blown: true, burn: 1 }, { blown: true, burn: 99 }]) {
+    drive.start(CARS[3], 0);
+    Object.assign(inside(), state);
+    run(0.1);
+    run(0.05, ['interact']);
+    assert.equal(drive.bank.carried, 0, JSON.stringify(state));
+  }
+  drive.start(CARS[3], 0);
+  inside();
+  drive.run.earn();
+  run(0.05, ['interact']);
+  assert.ok(drive.draft.on && drive.bank.carried > 0, 'the cards first');
+  run(0.4);
+  run(0.05, ['weapon1']);
+  run(0.8);
+  run(0.05, ['interact']);
+  assert.equal(drive.bank.carried, 0);
+  freshRun();
+});
+
+test('the key held from taking a job does not give it up, a fresh one does', () => {
+  putOn('c1-f', 3000);
+  drive.traffic.agents.length = 0;
+  const { x, z } = drive.car.state;
+  drive.jobs.job = /** @type {any} */ ({ cargo: 'fish', to: { x: x + 900, z, name: 'THERE' }, from: { x, z }, condition: 1, time: 0, yen: 1, km: 1 });
+  driver.held.add('interact');
+  run(3.5);
+  const kept = !!drive.jobs.job;
+  driver.held.delete('interact');
+  run(0.2);
+  driver.held.add('interact');
+  run(1.5);
+  driver.held.delete('interact');
+  assert.ok(kept, 'held from before the prompt');
+  assert.equal(drive.jobs.job, null);
+});
+
+test('PHOENIX fires its shockwave although the player has just used one and is stalled', () => {
+  freshRun({ phoenix: 1 });
+  provoke();
+  drive.arsenal.bars = 2;
+  drive.arsenal._slotState[1].rest = 1.4;
+  drive.arsenal._playerStall = 1;
+  drive.police.pursuit.bust = 0.95;
+  run(0.1);
+  assert.ok(drive.run.rose);
+  assert.ok(drive.arsenal._slotState[1].rest > 0.5, 'fired');
+  assert.ok(Math.abs(drive.arsenal.bars - 2) < 0.2, 'and free');
+  freshRun();
+});

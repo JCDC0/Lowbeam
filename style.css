@@ -965,7 +965,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   pointer-events: none;
   white-space: nowrap;
 }
-#hud .mm-heat.hot { color: #ffb43c; }
+#hud .mm-heat.hot { font-size: 15px; }
 .mm-status-wrap {
   position: absolute;
   left: 0;

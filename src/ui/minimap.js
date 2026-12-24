@@ -4,7 +4,7 @@
  * zooms out with speed.
  *
  * The police heat sits on it as in the game: a flame with "x N" (the level) at the top left outside
- * the disc, and an amber arc round the rim that fills with the heat's progress to the next level
+ * the disc, and an arc in the level's color round the rim that fills with the heat's progress to the next level
  * (it empties again as the heat cools). Police cars are small chevrons flashing red and blue in a
  * pursuit (grey on patrol, amber while one watches the player), each with its sight drawn as a cone
  * in its own red or blue that fades out with distance; a unit that sees the player wears a white
@@ -19,6 +19,7 @@ import { jobMarks } from '../race/job.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { heliIcon } from './heli-icon.js';
+import { heatColor } from '../police/heat.js';
 import { hudBacking, hudPixels } from './pixel-hud.js';
 
 const SIZE = 220;
@@ -470,7 +471,7 @@ export class Minimap {
     g.fill();
     g.stroke();
 
-    // The rim: a dark ring, and the amber arc of the heat's progress to its next level.
+    // The rim: a dark ring, and the arc of the heat's progress to its next level, in this one's color.
     g.lineCap = 'butt';
     g.strokeStyle = 'rgba(10, 12, 18, 0.9)';
     g.lineWidth = 6;
@@ -485,7 +486,7 @@ export class Minimap {
     g.arc(R, R, R - 3, 0, Math.PI * 2);
     g.stroke();
     if (progress > 0) {
-      g.strokeStyle = AMBER;
+      g.strokeStyle = heatColor(level);
       g.beginPath();
       g.arc(R, R, R - 3, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
       g.stroke();
@@ -504,6 +505,7 @@ export class Minimap {
       this.shownHot = hot;
       if (this.flame.style) this.flame.style.display = level > 0 ? 'block' : 'none';
       this.flame.textContent = level > 0 ? `${level} HEAT` : '';
+      if (this.flame.style) this.flame.style.color = heatColor(level);
       this.flame.classList?.toggle?.('hot', hot);
     }
   }

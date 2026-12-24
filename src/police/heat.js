@@ -24,6 +24,11 @@ import { clamp } from '../core/mathx.js';
 export const HEAT_MIN = 1;
 export const HEAT_MAX = 5;
 
+/** Every level's color, pale to deep, that tells how bad it is (Jc); past 5 they wait for the levels to come. */
+const HEAT_COLORS = ['#ffe9a8', '#ffd166', '#ffb43c', '#ff922e', '#ff6a2b', '#ff4a3c', '#f02a48', '#d81b6a', '#b01ae0', '#ff2bd6'];
+/** @param {number} level 1 and up */
+export const heatColor = (level) => HEAT_COLORS[clamp(Math.floor(level) || 1, 1, HEAT_COLORS.length) - 1];
+
 /** A patrol notices a speeder within this many meters. */
 const NOTICE_RANGE = 60;
 /** How far over the limit (km/h) the player has to be before a patrol cares. */

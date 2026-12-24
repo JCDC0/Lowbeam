@@ -7,7 +7,7 @@ import { lotFrame, toWorld } from './lots.js';
 
 /** The doorways of each model, in its own coordinates: the middles, the wall they are in, the width and the lintel's height (m). */
 const WAYS = /** @type {Record<string, { at: number[], z: number, w: number, h: number }>} */ ({
-  hideout: { at: [-12.5, 5.5], z: 7, w: 7, h: 6.2 },
+  hideout: { at: [-12.5, 5.5], z: 7, w: 7, h: 4.7 },
   hideout_barn: { at: [-12.5, 5.5], z: 7, w: 7, h: 4.7 },
 });
 
@@ -17,6 +17,8 @@ export const DOORS = {
   up: 1.4,
   /** A player this near to the middle of a hideout keeps it open: nobody is locked in, and nothing comes down on a car (m). */
   keep: 24,
+  /** Lower than this it stops a car (`BELOW` in collision.js, m). */
+  solid: 1.2,
 };
 
 /** @typedef {{ x: number, y: number, z: number, yaw: number, w: number, h: number, open: number, lot: import('./lots.js').LotPad, box: import('./scatter.js').Box }} Door */
@@ -41,8 +43,8 @@ export class HideoutDoors {
   step(dt, shut, player) {
     for (const d of this.list) {
       const near = Math.hypot(player.x - d.lot.cx, player.z - d.lot.cz) < DOORS.keep;
-      // One that is already down stays down in front of whoever drives up to it.
-      const close = shut && (!near || d.open < 1);
+      // One that is already down stays down in front of whoever drives up to it; one still on its way goes up again and lets them through.
+      const close = shut && (!near || d.open * d.h < DOORS.solid);
       d.open = Math.min(1, Math.max(0, d.open + (close ? -dt / DOORS.down : dt / DOORS.up)));
       d.box.y0 = d.y + d.open * d.h;
       d.box.y1 = d.box.y0 + d.h;

@@ -6,7 +6,7 @@ test('banners that come together are all shown, one after the other', async () =
   let now = 0;
   mock.method(performance, 'now', () => now);
   const before = globalThis.document;
-  const el = () => ({ textContent: '', style: {}, dataset: {}, offsetWidth: 0, classList: { add() {}, remove() {} }, querySelector(q) { return (this[q] ??= el()); }, appendChild() {} });
+  const el = () => ({ textContent: '', style: { setProperty() {} }, dataset: {}, offsetWidth: 0, classList: { add() {}, remove() {} }, querySelector(q) { return (this[q] ??= el()); }, appendChild() {} });
   const made = [];
   globalThis.window ??= globalThis;
   globalThis.localStorage ??= { getItem: () => null, setItem() {} };
@@ -34,4 +34,13 @@ test('banners that come together are all shown, one after the other', async () =
     globalThis.document = before;
     mock.reset();
   }
+});
+
+test('every heat level has a color of its own, and none past the ends', async () => {
+  const { heatColor } = await import('../src/police/heat.js');
+  const all = Array.from({ length: 10 }, (_, i) => heatColor(i + 1));
+  assert.equal(new Set(all).size, 10);
+  assert.equal(heatColor(0), all[0]);
+  assert.equal(heatColor(4.9), all[3]);
+  assert.equal(heatColor(40), all[9]);
 });

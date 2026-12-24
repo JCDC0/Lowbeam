@@ -77,6 +77,7 @@ import { RALLY, WORLD_HALF } from './world/layout.js';
 import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
 import { Carrier, loadName, planDrop, planRunningDrop } from './police/carrier.js';
+import { heatColor } from './police/heat.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { DAMAGE, health } from './police/units.js';
@@ -864,10 +865,10 @@ export class Drive {
     if (e.why === 'speeding' && Number.isFinite(e.speed)) reason = `SPEEDING ${Math.round(e.speed)} KM/H`;
     const startSub = reason ? `${reason}   HEAT ${heat}` : `HEAT LEVEL ${heat}`;
     const escapeTime = e.report?.time ?? this.police.pursuit?.time ?? 0;
-    /** @type {Record<string, [string, { sub?: string, tone?: import('./ui/menus.js').BannerTone, seconds?: number }]>} */
+    /** @type {Record<string, [string, { sub?: string, tone?: import('./ui/menus.js').BannerTone, seconds?: number, color?: string }]>} */
     const banners = {
       start: ['PURSUIT', { sub: startSub, tone: 'police' }],
-      heat: [`HEAT LEVEL ${e.level}`, { sub: 'MORE UNITS RESPONDING', tone: 'police' }],
+      heat: [`HEAT LEVEL ${e.level}`, { sub: 'MORE UNITS RESPONDING', tone: 'police', color: heatColor(e.level) }],
       reinforcements: ['REINFORCEMENTS', { sub: `+${e.count} UNITS ASSIGNED`, tone: 'police' }],
       cooldown: ['COOLDOWN', { sub: 'FIND A PLACE TO HIDE', tone: 'cool' }],
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
@@ -2290,7 +2291,9 @@ export class Drive {
     this.run.rose = true;
     rise(s, Math.max(s.hull, 0.45));
     if (this.police.pursuit) this.police.pursuit.bust = 0;
-    this.arsenal.bars = Math.max(this.arsenal.bars, WEAPONS.shockwave.cost);
+    this.arsenal.bars += WEAPONS.shockwave.cost;
+    this.arsenal.wake(1);
+    s.stallTime = 0;
     this.queuedFire[1] = true;
     s.ignition = true;
     this.lastHull = s.hull;
@@ -2536,8 +2539,8 @@ export class Drive {
     if (own && this.draft.on) return this.stepDraft(dt);
     const picks = this.run.waiting + (this.run.offer ? 1 : 0);
     const badge = picks && !this.draft.on ? this.keyOf('bonus') : '';
-    if (badge !== this.draft.badge) {
-      this.draft.badge = badge;
+    if (badge + picks !== this.draft.badge) {
+      this.draft.badge = badge + picks;
       this.draftView?.badge(badge ? picks : 0, badge);
     }
     if (own && picks && !this.car.state.totaled) {
@@ -2634,10 +2637,13 @@ export class Drive {
     }
     const towOffer = this.police.active ? '' : `   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
     if (s.totaled) prompt = '';
-    else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL${towOffer}`;
-    else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}${towOffer}`;
+    else if (s.fuel <= 0 && !pump && !banking) prompt = `OUT OF FUEL${towOffer}`;
+    else if (s.blown && !pump && !banking) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}${towOffer}`;
     else if (!s.ignition && !prompt && !banking) prompt = `${this.keyOf('engine')}  START THE ENGINE`;
     this.idle = s.speed < 1 ? this.idle + dt : 0;
+    // A key still held from taking the job or from the bank does not give the job up: only one pressed while the prompt is there.
+    const gave = this.giveUp;
+    this.giveUp = input.held('interact') ? -Infinity : 0;
     const offer = this.duel || this.rally || this.races.joined ? null : this.jobs.offerAt(s);
     if (offer && !prompt) {
       if (this.police.active) prompt = 'LOSE THE POLICE FIRST';
@@ -2649,14 +2655,18 @@ export class Drive {
       const { count } = this.run;
       const yen = Math.round(this.bank.carried * this.run.payout());
       prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}${count ? `   ENDS THE RUN, ${count} ${count === 1 ? 'BONUS' : 'BONUSES'}` : ''}`;
-      if (input.pressed('interact')) this.bankBounty();
+      // A pick the player has just earned comes first: the bank ends the run and would throw it away.
+      if (input.pressed('interact')) {
+        if (picks) this.openDraft();
+        else this.bankBounty();
+      }
     } else if (this.jobs.job && !prompt && this.idle > 1.5 && !s.totaled) {
       const { to } = this.jobs.job;
       const there = Math.hypot(to.x - s.x, to.z - s.z) < JOB.ring;
       prompt = there ? 'LOSE THE POLICE FIRST' : `HOLD ${this.keyOf('interact')} TO GIVE THE JOB UP`;
-      this.giveUp = !there && input.held('interact') ? this.giveUp + dt : 0;
+      this.giveUp = !there && input.held('interact') ? gave + dt : 0;
       if (this.giveUp > 1.2) this.jobs.fail('YOU GAVE IT UP');
-    } else this.giveUp = 0;
+    }
     // Most busts are a car pinned against a wall with a charged skill nobody thought of.
     if (!prompt && this.police.active && (this.police.pursuit?.bust ?? 0) > 0.12 && !s.totaled) {
       prompt = this.arsenal.bars >= WEAPONS.shockwave.cost

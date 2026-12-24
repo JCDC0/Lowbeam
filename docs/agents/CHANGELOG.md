@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.52.0 (2026-12-25)
+
+- Every heat level has a color of its own (Jc): on the banner, round the minimap and on the heat number.
+- A hideout's shutter no longer comes down on the player's car: 80 of 80 scripted cars got in, before 16 were stuck under it and 29 locked in.
+- A car with a dead engine or an empty tank can bank. With a pick waiting, F opens the cards first, so that the bank does not throw it away.
+- Holding F after taking a job or banking no longer gives the job up.
+- PHOENIX CHASSIS always fires its shockwave, and it is free. BONUS READY counts the picks.
+- The warehouses' shutters end at the lintel, their lamps sit right over the doors.
+
+Measured: 270 scripted chases at heat 5. Without bonuses 72 s, with eight good ones 112 s and 50 instead of 74 % busted; eight common ones do not lengthen a chase but pay 40 % more.
+
 ## 0.51.1 (2026-12-25)
 
 What the skeptic of the balance review corrected.

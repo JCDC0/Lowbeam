@@ -42,7 +42,7 @@ export class DoorsView {
       _q.setFromAxisAngle(_up, d.yaw);
       // Rolled up, a hand's breadth of it still shows under the lintel.
       this.leaves.setMatrixAt(i, _m.compose(_p.set(d.x, d.y + d.h, d.z), _q, _s.set(d.w, Math.max(0.35, d.h * (1 - d.open)), 0.14)));
-      this.lamps.setMatrixAt(i, _m.compose(_p.set(d.x + Math.sin(d.yaw) * 0.4, d.y + d.h + 0.45, d.z + Math.cos(d.yaw) * 0.4), _q, _s.set(1, 1, 1)));
+      this.lamps.setMatrixAt(i, _m.compose(_p.set(d.x + Math.sin(d.yaw) * 0.65, d.y + d.h + 0.45, d.z + Math.cos(d.yaw) * 0.65), _q, _s.set(1, 1, 1)));
       this.lamps.setColorAt(i, d.open > 0.5 ? OPEN : SHUT);
     });
     this.leaves.instanceMatrix.needsUpdate = true;

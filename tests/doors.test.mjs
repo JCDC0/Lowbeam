@@ -32,3 +32,16 @@ test('a hideout with the player in it stays open, and shuts once they have left'
   for (let i = 0; i < 200; i++) doors.step(1 / 60, true, { x: 15, z: 10 });
   assert.ok(doors.list.every((d) => d.open === 0), 'and does not open for whoever drives up');
 });
+
+test('a shutter still on its way down goes up again for a car that comes near', () => {
+  const doors = new HideoutDoors(/** @type {any} */ ([pad(0, 0)]));
+  const down = (/** @type {number} */ to) => {
+    while (doors.list[0].open > to) doors.step(1 / 60, true, far);
+  };
+  down(0.5);
+  for (let i = 0; i < 120; i++) doors.step(1 / 60, true, { x: 0, z: 20 });
+  assert.ok(doors.list.every((d) => d.open === 1));
+  down(0.2);
+  for (let i = 0; i < 120; i++) doors.step(1 / 60, true, { x: 0, z: 20 });
+  assert.ok(doors.list.every((d) => d.open === 0), 'too low to pass under, so it stays shut');
+});

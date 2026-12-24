@@ -80,7 +80,7 @@ export function toaster(ui) {
 
 /**
  * @typedef {'police' | 'good' | 'bad' | 'amber' | 'cool'} BannerTone
- * @typedef {(head: string, opts?: { sub?: string, tone?: BannerTone, seconds?: number }) => void} Banner
+ * @typedef {(head: string, opts?: { sub?: string, tone?: BannerTone, seconds?: number, color?: string }) => void} Banner
  */
 
 /**
@@ -103,14 +103,16 @@ export function bannerer(ui) {
   let timer = 0;
   let next = 0;
   let shownAt = -Infinity;
-  /** @type {{ text: string, line: string, tone: string, seconds: number }[]} */
+  /** @typedef {{ text: string, line: string, tone: string, seconds: number, color: string }} Shown */
+  /** @type {Shown[]} */
   const queue = [];
-  const show = (/** @type {{ text: string, line: string, tone: string, seconds: number }} */ { text, line, tone, seconds }) => {
+  const show = (/** @type {Shown} */ { text, line, tone, seconds, color }) => {
     shownAt = performance.now();
     head.textContent = text;
     sub.textContent = line;
     sub.style.display = line ? 'block' : 'none';
     el.dataset.tone = tone;
+    for (const name of ['--tone', '--tone2']) el.style.setProperty(name, color);
     el.classList.remove('in', 'out');
     void el.offsetWidth;
     el.classList.add('in');
@@ -126,8 +128,8 @@ export function bannerer(ui) {
     if (b) show(b);
     if (queue.length) next = window.setTimeout(turn, HOLD);
   };
-  return (text, { sub: line = '', tone = 'amber', seconds = 2.2 } = {}) => {
-    const b = { text, line, tone, seconds };
+  return (text, { sub: line = '', tone = 'amber', seconds = 2.2, color = '' } = {}) => {
+    const b = { text, line, tone, seconds, color };
     const wait = HOLD - (performance.now() - shownAt);
     if (wait <= 0 && !queue.length) return show(b);
     if (queue.length === 3) queue.shift();

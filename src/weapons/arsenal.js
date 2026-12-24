@@ -542,6 +542,12 @@ export class Arsenal {
     });
   }
 
+  /** Makes a slot ready at once and ends the player's stall. @param {number} slot */
+  wake(slot) {
+    this._playerStall = 0;
+    this._slotState[slot].rest = 0;
+  }
+
   /** Maximum charge bars allowed by the base cap plus run modifiers. */
   get maxBars() {
     return MAX_BARS + (this.run?.bars ?? 0);
