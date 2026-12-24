@@ -1088,7 +1088,8 @@ const keyFor = (bindings, action) => `<b>${keyLabel((bindings[action] || []).fin
 export function howToPlay(b) {
   const k = (/** @type {string} */ a) => keyFor(b, a);
   return [
-    `<b>MONEY:</b> Beside a street race press ${k('challenge')} to join it; close behind a lone racer on the expressway it starts a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police and stop at a hideout to bank the bounty.`,
+    `<b>MONEY:</b> Beside a street race press ${k('challenge')} to join it; close behind a lone racer on the expressway it starts a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police, stop in a hideout and press ${k('interact')} to bank the bounty.`,
+    `<b>BONUSES:</b> Big escapes, new heat levels, ten wrecked police cars, races, duels and clean jobs earn a pick of three; in a pursuit open it with ${k('bonus')}. They last until you bank, which pays more the more you have, or until a bust.`,
     `<b>POLICE:</b> Once nobody sees you, get into a hiding spot, a garage or a hideout and switch the engine off with ${k('engine')}. A bust costs 10,000 yen a heat level and all bounty not banked.`,
     `<b>DAMAGE:</b> Drive slowly through a garage or a roadside pit to have the car mended. Fuel and nitrous are at the pumps: hold ${k('interact')}.`,
     `<b>NITROUS:</b> Hold ${k('nitrous')} at full throttle. Oncoming traffic, near misses and slipstreams refill it, and charge the skills.`,
@@ -1102,7 +1103,7 @@ export function pauseKeys(b) {
   const k = (/** @type {string} */ a) => keyFor(b, a);
   return [
     `${k('throttle')} ${k('brake')} ${k('left')} ${k('right')} DRIVE &nbsp; ${k('handbrake')} HANDBRAKE &nbsp; ${k('nitrous')} NITROUS &nbsp; ${k('weapon1')} TO ${k('weapon5')} SKILLS`,
-    `${k('interact')} USE, TAKE A JOB, REFUEL &nbsp; ${k('challenge')} RACE OR DUEL &nbsp; ${k('engine')} ENGINE`,
+    `${k('interact')} USE, TAKE A JOB, REFUEL &nbsp; ${k('challenge')} RACE OR DUEL &nbsp; ${k('engine')} ENGINE &nbsp; ${k('bonus')} BONUS`,
     `${k('map')} MAP &nbsp; ${k('camera')} CAMERA &nbsp; ${k('reset')} RESET, OR A TOW WHEN DEAD OR EMPTY &nbsp; ${k('shiftUp')} ${k('shiftDown')} GEARS`,
   ].join('<br>');
 }
@@ -1125,8 +1126,8 @@ export function pauseScreen(ui) {
     ui,
     'pause',
     `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
-     <div class="run" style="display:none"><h4>RUN</h4><div class="run-body"></div></div>
-     <div class="keys"></div></div>`
+     <div class="keys"></div></div>
+     <div class="run" style="display:none"><h4>RUN</h4><div class="run-body"></div></div>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
   const runEl = /** @type {HTMLElement} */ (s.el.querySelector('.run'));

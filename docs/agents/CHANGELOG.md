@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.51.0 (2026-12-25)
+
+Two reviewers read the bonuses and the transport helicopter and played 742 scripted chases; a skeptic tried to refute what they found.
+
+- Hideouts have doors (Jc): down with a red lamp while the police are on the player, up with a green one when they only search.
+- Banking is done with F, so that a courier job at a hideout no longer ends the run.
+- The key that picks a card no longer fires the skill on it. Nobody is busted while the cards are up. A guaranteed PROTOTYPE is not lost when two picks are waiting.
+- PHOENIX CHASSIS answers a bust and a burnt engine too. KINETIC CAPACITOR really fills charge from a full bottle. STREET CUT and DARK BAY give what they say. COLD BOTTLE saves nitrous, AFTERBURNER burns twice as strong, SPIKE DEFLECTOR stops every strip, WRECK SCAVENGER takes some of the bust bar away.
+- Picks come less often: every tenth police car, and an escape needs more yen the higher the heat, or two minutes without wrecking a police car.
+- A turbo no longer blows the engine of a short geared car in top gear.
+- The transport helicopter keeps its cars when the player turns off, lets them go only where the road is clear where they land, and is announced when it really comes down.
+- The pause screen lists the run beside the menu.
+
 ## 0.50.0 (2026-12-25)
 
 The roguelike's first slice (Jc: "Yes, start them"). Rules and cards built by two Antigravity lanes after Claude's brief, wired in by Claude.

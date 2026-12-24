@@ -45,12 +45,13 @@ export function stepNitrous(s, spec, want, accel, rpm, dt) {
   if (!flowing) return 0;
   if (!burner) {
     const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;
-    s.n2o = Math.max(0, s.n2o - dt / bottle);
-    s.temp += NITROUS.heat * (run?.n2oHeat ?? 1) * dt;
+    const saved = run?.n2oHeat ?? 1;
+    s.n2o = Math.max(0, s.n2o - (dt / bottle) * saved);
+    s.temp += NITROUS.heat * saved * dt;
     const near = clamp((rpm / spec.engine.redline - NITROUS.nearLimiter) / (1 - NITROUS.nearLimiter), 0, 1);
     s.damage = Math.min(1, s.damage + (NITROUS.damage + NITROUS.limiterDamage * near) * dt);
   }
-  return spec.engine.peakTorque * NITROUS.torque;
+  return spec.engine.peakTorque * NITROUS.torque * (burner ? 2 : 1);
 }
 
 /** Yen to fill the bottle from where it is. @param {{ n2o: number }} s */

@@ -61,6 +61,14 @@ export class Colliders {
     }
   }
 
+  /** Files more boxes after the build. One may change its `y0` and `y1` later: that is how a shutter opens. @param {Box[]} list */
+  addBoxes(list) {
+    for (const b of list) {
+      const i = this.boxes.push(b) - 1;
+      this.insert(b.x, b.z, Math.hypot(b.hx, b.hz), (cell) => cell.b.push(i));
+    }
+  }
+
   insert(x, z, r, add) {
     r += MARGIN;
     const x0 = Math.floor((x - r + OFF) / CELL);

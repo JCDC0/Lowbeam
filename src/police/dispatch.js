@@ -720,7 +720,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
   const runningClear = (lane, s, speed, lookTime = CARRIER.runningClearLook) => {
     if (!lane || lane.cls === 'ramp') return false;
     const next = (l) => straightNext(l, net);
-    const probes = [0, 0.3, 0.6, 0.9, 1.2, lookTime];
+    const probes = [0, 0.5, 1, 1.5, 2, 2.5, lookTime];
     const probeBuf = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
     for (const t of probes) {
       if (t > lookTime + 1e-6) continue;
@@ -729,10 +729,11 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
       const q = net.sample(loc.lane, loc.s, probeBuf);
       // It lets the cars go right over the lanes, on a viaduct too: only a deck above them is in the way.
       if (covered && covered(q.x, q.z, q.y)) return false;
-      if (bad(q.x, q.z)) return false;
+      // The cars hang under the belly for the first 1.6 s and touch the road after 2.6: only there the road counts.
+      if (t >= 2 && bad(q.x, q.z)) return false;
       // The transport comes down to where the signs over the road hang.
       if (gantries.some((g) => Math.hypot(g.x - q.x, g.z - q.z) < DROP_GANTRY_RANGE)) return false;
-      if (bendRadiusAt(loc.lane, loc.s, (l, ls, out) => net.sample(l, ls, out), next) < CARRIER.runningMinRadius) {
+      if (t >= 1.5 && bendRadiusAt(loc.lane, loc.s, (l, ls, out) => net.sample(l, ls, out), next) < CARRIER.runningMinRadius) {
         return false;
       }
       if (police.roadblock && Math.hypot(q.x - police.roadblock.x, q.z - police.roadblock.z) <= DROP_BLOCK_RANGE) {

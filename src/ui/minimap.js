@@ -31,6 +31,14 @@ const VIOLET = '#b060ff';
 const CHASE_RADAR_MAX = 14;
 const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
 
+/** A red bar over the badge of a hideout that is shut. @param {CanvasRenderingContext2D} g */
+function shutBar(g) {
+  g.fillStyle = '#000';
+  g.fillRect(-7.5, -2.4, 15, 4.8);
+  g.fillStyle = '#ff3a24';
+  g.fillRect(-6.5, -1.4, 13, 2.8);
+}
+
 /**
  * Selects lot icons to draw on the minimap, gating hiding spots to heat/pursuit and clamping
  * the nearest two hiding spots and (in a pursuit) nearest garage and hideout to the rim. Pure.
@@ -117,7 +125,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
  *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', chase?: number | null }} Marker
- * @typedef {{ level: number, value?: number, pursuit: boolean, atRisk?: boolean, cooldown?: boolean, state?: string }} HeatInfo
+ * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string }} HeatInfo
  */
 
 export class Minimap {
@@ -276,6 +284,7 @@ export class Minimap {
       }
       g.scale(pulseScale, pulseScale);
       drawPoiIcon(g, lot.kind, 0, 0);
+      if (lot.kind === 'hideout' && heat.shut) shutBar(g);
       g.restore();
     }
     // The courier jobs: the nearest one stays on the rim when it is out of the picture.
@@ -443,6 +452,7 @@ export class Minimap {
       }
       g.scale(pulseScale, pulseScale);
       drawPoiIcon(g, lot.kind, 0, 0);
+      if (lot.kind === 'hideout' && heat.shut) shutBar(g);
       g.restore();
     }
     g.restore();

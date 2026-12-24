@@ -252,7 +252,7 @@ export class DraftView {
       return;
     }
     const labelKey = key ? String(key) : 'U';
-    this.badgeEl.textContent = `BONUS READY  ${labelKey}`;
+    this.badgeEl.textContent = `BONUS READY${count > 1 ? ` x${count}` : ''}  ${labelKey}`;
     this.badgeEl.dataset.waiting = String(count);
     this.badgeEl.style.display = 'block';
     this.badgeEl.classList.add('on');

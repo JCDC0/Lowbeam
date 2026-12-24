@@ -362,7 +362,7 @@ export class PoliceDirector {
         const bounty = kind?.bounty ?? 5000;
         pursuit.disable(bounty);
         infractions.push('ram');
-        out.events.push({ type: 'destroyed', kind: id, name: kind?.name ?? 'UNIT', bounty });
+        out.events.push({ type: 'destroyed', kind: id, name: kind?.name ?? 'UNIT', bounty: Math.round(bounty * pursuit.bountyScale) });
       }
       const events = pursuit.update(dt, {
         speed: p.speed, seen, close: nearest < BUST_RANGE, units: onScene, heli,

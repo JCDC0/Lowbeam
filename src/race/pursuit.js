@@ -133,7 +133,7 @@ export class Pursuit extends RaceEvent {
     const out = /** @type {RaceEventOut[]} */ [];
     if (world.damage) {
       this.cost += world.damage;
-      this.bounty += world.damage;
+      this.bounty += world.damage * this.bountyScale;
     }
     if (world.wrecked) this.add('hitAndRun', out);
 
@@ -197,8 +197,9 @@ export class Pursuit extends RaceEvent {
     if (!INFRACTION_BOUNTY[name] || this.seenOnce.has(name)) return;
     this.seenOnce.add(name);
     this.infractions.push(name);
-    this.bounty += INFRACTION_BOUNTY[name];
-    out.push({ type: 'infraction', name, bounty: INFRACTION_BOUNTY[name] });
+    const bounty = Math.round(INFRACTION_BOUNTY[name] * this.bountyScale);
+    this.bounty += bounty;
+    out.push({ type: 'infraction', name, bounty });
   }
 
   /** A unit was taken out this pursuit, worth `bounty` yen. @param {number} [bounty] */

@@ -76,7 +76,7 @@ export const BONUSES = [
     name: 'COLD BOTTLE',
     rarity: 0,
     max: 3,
-    text: (n) => `-${Math.round(18 * n)}% nitrous engine heat`,
+    text: (n) => `-${Math.round(12 * n)}% nitrous used and engine heat`,
   },
   {
     id: 'capacitor',
@@ -120,7 +120,7 @@ export const BONUSES = [
     max: 3,
     text: (n) => {
       const m = Math.min(2, n);
-      return `Takedown: +${Math.round(12 * n)}% hull, mend ${m} ${m === 1 ? 'tire' : 'tires'}`;
+      return `Takedown: +${Math.round(12 * n)}% hull, ${m} ${m === 1 ? 'tire' : 'tires'}, less bust`;
     },
   },
   {
@@ -134,8 +134,8 @@ export const BONUSES = [
     id: 'deflector',
     name: 'SPIKE DEFLECTOR',
     rarity: 2,
-    max: 3,
-    text: (n) => `Ignore ${n} spike ${n === 1 ? 'strip' : 'strips'} per pursuit`,
+    max: 1,
+    text: () => 'Spike strips do nothing',
   },
   {
     id: 'kinetic',
@@ -149,14 +149,14 @@ export const BONUSES = [
     name: 'AFTERBURNER',
     rarity: 3,
     max: 1,
-    text: () => 'Free nitrous while turbo pushes',
+    text: () => 'Turbo burns free nitrous, twice as strong',
   },
   {
     id: 'phoenix',
     name: 'PHOENIX CHASSIS',
     rarity: 4,
     max: 1,
-    text: () => 'Once a run: a wrecked car drives on',
+    text: () => 'Once a run: a wreck or a bust drives on',
   },
 ];
 
@@ -206,7 +206,7 @@ function applyMods(mods, stacks) {
   const aft = stacks.afterburner || 0;
   const phx = stacks.phoenix || 0;
 
-  if (cold > 0) mods.n2oHeat = 1 - 0.18 * cold;
+  if (cold > 0) mods.n2oHeat = 1 - 0.12 * cold;
   if (cap > 0) mods.charge = 1 + 0.15 * cap;
   if (cut > 0) mods.bounty = 1 + 0.15 * cut;
   if (burn > 0) mods.turboTime = 0.6 * burn;
@@ -406,6 +406,9 @@ export class Run {
     const clampedMin = cleanMinRarity(min) ?? Math.max(0, Math.min(RARITIES.length - 1, Number.isFinite(min) ? Math.floor(min) : 0));
     if (this.queue.length >= MAX_WAITING) {
       this.luck += LUCK_STEP;
+      // What it guaranteed is not lost with it.
+      const last = this.queue.length - 1;
+      this.queue[last] = Math.max(this.queue[last], clampedMin);
       return false;
     }
     this.queue.push(clampedMin);

@@ -83,7 +83,9 @@ export const CARRIER = {
   runningPatience: 24,
   runningMinRadius: 90,
   runningCarClear: 9,
-  runningClearLook: 1.5,
+  runningClearLook: 2.9,
+  /** Farther than this from the place it goes for, the player has turned off: it keeps the cars it still holds (m). */
+  runningLost: 25,
 };
 
 const MAX_SKYLINE_ABOVE_ROAD = 15;
@@ -874,7 +876,10 @@ export class Carrier {
       }
     } else if (this.state === 'lowering') {
       this.lowerTimer += dt;
-      if (this.lowerTimer >= CARRIER.runningLowerTime
+      if (Math.hypot(this.x - tq.x, this.z - tq.z) > CARRIER.runningLost) {
+        events.push({ type: 'aborted' });
+        this.enterOutbound(skyline);
+      } else if (this.lowerTimer >= CARRIER.runningLowerTime
         && this.release(this.lowerTimer - CARRIER.runningLowerTime, Math.max(0, pSpd * CARRIER.runningSpeedFactor), hasRoad ? road : undefined)) {
         this.enterOutbound(skyline);
       }

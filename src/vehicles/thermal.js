@@ -76,12 +76,15 @@ export function stepEngineHealth(s, spec, rpm, wheelRpm, dt) {
   const rpmFrac = clamp(rpm / eng.redline, 0, 1);
 
   s.load = follow(s.load, on ? s.throttle * (0.35 + 0.65 * rpmFrac) : 0, 0.3, 0.6, dt);
-  s.overrev = on ? clamp((rpm - eng.redline - OVERREV_DEADZONE) / (blow - eng.redline - OVERREV_DEADZONE), 0, 1) : 0;
+  // A turbo pushes a short geared car past its top gear's redline, where the driver has no gear left to save the engine with.
+  const st = /** @type {VehicleState & { push?: number, flung?: boolean }} */ (s);
+  st.flung = s.gear >= spec.gears.length && ((st.push ?? 0) > 0 || (!!st.flung && rpm > eng.redline));
+  s.overrev = on && !st.flung ? clamp((rpm - eng.redline - OVERREV_DEADZONE) / (blow - eng.redline - OVERREV_DEADZONE), 0, 1) : 0;
   s.seize = Math.max(0, s.seize - dt);
 
   if (!s.blown) {
     s.damage = Math.min(1, s.damage + DAMAGE_RATE * Math.pow(s.overrev, 1.5) * dt);
-    if (on && (wheelRpm >= blow || s.damage >= 1)) {
+    if (on && ((wheelRpm >= blow && !st.flung) || s.damage >= 1)) {
       s.blown = true;
       s.burn = 0;
       s.damage = 1;

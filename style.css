@@ -1114,10 +1114,19 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   background: var(--panel);
   border-left: 3px solid var(--amber);
 }
+/* Beside the menu, not in it: twelve bonuses would push the keys off the screen. */
 #pause .run {
-  margin-top: 16px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 180, 60, 0.3);
+  position: absolute;
+  right: calc(50% + min(260px, 45vw) + 14px);
+  top: 50%;
+  transform: translateY(-50%);
+  width: min(380px, calc(50vw - 300px));
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 20px 24px;
+  background: var(--panel);
+  border-left: 3px solid var(--amber);
 }
 #pause .run h4 {
   margin: 0 0 8px;

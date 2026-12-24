@@ -233,7 +233,7 @@ function oncomingOnNet(net, px, py, pz, fx, fz) {
 /**
  * Builds the `NitrousEarn` scene for the current frame from game state.
  * @param {{
- *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, n2o?: number, n2oOn?: boolean },
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, n2o?: number, n2oOn?: boolean, push?: number, run?: { burner?: boolean } },
  *   playerWidth?: number,
  *   playerLength?: number,
  *   agents?: any[],
@@ -319,7 +319,8 @@ export function earnScene(state) {
 
   return {
     fill: clamp(p.n2o ?? 0, 0, 1),
-    burning: !!p.n2oOn,
+    // The free nitrous of AFTERBURNER costs nothing, so it does not stop the earning either.
+    burning: !!p.n2oOn && !(p.run?.burner && p.push > 0),
     speed,
     oncoming,
     nearMisses,

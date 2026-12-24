@@ -129,7 +129,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
     ['darkBay', 'DARK BAY', 1, 2],
     ['scavenger', 'WRECK SCAVENGER', 2, 3],
     ['empCharge', 'EMP OVERCHARGE', 2, 2],
-    ['deflector', 'SPIKE DEFLECTOR', 2, 3],
+    ['deflector', 'SPIKE DEFLECTOR', 2, 1],
     ['kinetic', 'KINETIC CAPACITOR', 3, 2],
     ['afterburner', 'AFTERBURNER', 3, 1],
     ['phoenix', 'PHOENIX CHASSIS', 4, 1],
@@ -149,7 +149,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
 
 test('each bonus sets exact mods values for every stack count and payout caps at 1.5', () => {
   const checks = {
-    coldBottle: (n, m) => near(m.n2oHeat, 1 - 0.18 * n),
+    coldBottle: (n, m) => near(m.n2oHeat, 1 - 0.12 * n),
     capacitor: (n, m) => near(m.charge, 1 + 0.15 * n),
     streetCut: (n, m) => near(m.bounty, 1 + 0.15 * n),
     longBurn: (n, m) => near(m.turboTime, 0.6 * n),
@@ -436,6 +436,7 @@ test('A2.1 nitrous hook scales heat and runs afterburner free when pushing', () 
   near(plain.temp - 90, NITROUS.heat);
   near(cooled.temp - 90, NITROUS.heat * 0.64);
   near(plain.damage, cooled.damage);
+  near((1 - cooled.n2o) / (1 - plain.n2o), 0.64, 1e-9, 'and saves as much of the bottle');
 
   const burnState = {
     n2o: 0,
@@ -449,7 +450,7 @@ test('A2.1 nitrous hook scales heat and runs afterburner free when pushing', () 
     run: { burner: true, n2oHeat: 1 },
   };
   const torque = stepNitrous(burnState, spec, false, 1, spec.engine.redline, 1);
-  assert.equal(torque, spec.engine.peakTorque * NITROUS.torque);
+  assert.equal(torque, spec.engine.peakTorque * NITROUS.torque * 2);
   assert.equal(burnState.n2oOn, true);
   assert.equal(burnState.n2o, 0);
   assert.equal(burnState.temp, 90);
@@ -631,7 +632,7 @@ test('A2.6 pursuit and director multiply time and disable bounty by bountyScale'
   const pScaled = new Pursuit();
   pScaled.setHeat(2);
   pScaled.update(1, { units: 1, seen: true, damage: 500, events: ['speeding'], bountyScale: 1.45 });
-  near(pScaled.bounty - pPlain.bounty + 1000, (12 + 8 * 2) * 0.45);
+  near(pScaled.bounty, (pPlain.bounty - 1000) * 1.45, 1);
   const beforeDisable = pScaled.bounty;
   pScaled.update(1, { units: 1, seen: true });
   near(pScaled.bounty - beforeDisable, (12 + 8 * 2) * 1.45, 1e-6, 'bountyScale persists between updates');
@@ -644,7 +645,7 @@ test('A2.6 pursuit and director multiply time and disable bounty by bountyScale'
   const wBase = { player: { x: 0, z: 0, speed: 20 }, units: [{ id: 1, x: 3, z: 0, yaw: 0, d: 3, clear: true }], hitPolice: 3000, destroyed: ['police'] };
   d1.update(1, wBase);
   d2.update(1, { ...wBase, bountyScale: 1.6 });
-  near(d2.pursuit.bounty - d1.pursuit.bounty, (5000 + 20) * 0.6, 1e-6, 'director forwards bountyScale before first-frame disable');
+  near(d2.pursuit.bounty, d1.pursuit.bounty * 1.6, 2, 'every yen of the first frame is scaled');
 });
 
 test('A2.7 damage grace blocks crash and rise restores a totaled burning car', () => {
@@ -677,4 +678,12 @@ test('A2.7 damage grace blocks crash and rise restores a totaled burning car', (
   stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0 }, flat, DT);
   assert.equal(s.engineOn, true);
   assert.equal(s.blown, false);
+});
+
+test('a guaranteed pick is not lost when two are waiting already', () => {
+  const run = new Run(null, 3);
+  run.earn();
+  run.earn();
+  assert.equal(run.earn(3), false);
+  assert.deepEqual(run.queue, [0, 3]);
 });

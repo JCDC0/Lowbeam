@@ -695,7 +695,9 @@ test('a pick is earned by driving, opens in a calm moment, slows the world and g
   run(1);
   const moved = Math.hypot(s.x - x, s.z - z);
   assert.ok(moved > 1.5 && moved < 8, `${moved.toFixed(1)} m in a second of slow motion`);
+  const { bars } = drive.arsenal;
   run(0.05, ['weapon2']);
+  assert.equal(drive.arsenal.bars >= bars, true, 'the key does not fire the skill too');
   assert.equal(drive.run.stacks[cards[1].id], 1);
   run(1);
   assert.equal(drive.draft.on, false);
@@ -721,7 +723,7 @@ test('in a pursuit the pick waits for its key, and goes away again unanswered wi
   freshRun();
 });
 
-test('six police cars, a new highest heat and a clean job earn picks, and scavengers find something', () => {
+test('ten police cars, a new highest heat and a clean job earn picks, and scavengers find something', () => {
   freshRun({ scavenger: 2 });
   const s = putOn('c1-f', 3000);
   s.hull = 0.5;
@@ -729,7 +731,7 @@ test('six police cars, a new highest heat and a clean job earn picks, and scaven
   drive.tookDown(s);
   assert.ok(Math.abs(s.hull - 0.74) < 1e-9);
   assert.equal(s.tires.filter((t) => t === 'flat').length, 1);
-  for (let i = 0; i < 5; i++) drive.tookDown(s);
+  for (let i = 0; i < 9; i++) drive.tookDown(s);
   assert.equal(drive.run.waiting, 1);
   freshRun();
 });
@@ -759,10 +761,10 @@ test('a bust ends the run, a bank cashes it in, and a hideout lets the player in
   provoke();
   drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
   drive.police.pursuit.pstate = 'pursuit';
-  drive.bankBounty();
+  drive.slipIn();
   assert.ok(drive.police.pursuit.cooldown < 1, 'shut while they are on the player');
   drive.police.pursuit.pstate = 'cooldown';
-  drive.bankBounty();
+  drive.slipIn();
   assert.equal(drive.police.pursuit.cooldown, 1);
   drive.start(CARS[3], 0);
   freshRun({ capacitor: 2 });
@@ -770,7 +772,85 @@ test('a bust ends the run, a bank cashes it in, and a hideout lets the player in
   drive.bank.escape(100000);
   const before = drive.money;
   const carried = drive.bank.carried;
-  drive.bankBounty();
+  drive.jobs.offers.length = 0;
+  drive.car.state.ignition = false;
+  run(0.3);
+  assert.equal(drive.run.count, 2, 'standing there does not end the run');
+  run(0.05, ['interact']);
   assert.equal(drive.money - before, Math.round(carried * 1.1));
   assert.equal(drive.run.count, 0);
+});
+
+test('what the review found: a burnt engine rises too, hiding is as good as the card says, a wreck closes the cards', () => {
+  freshRun({ phoenix: 1, darkBay: 1 });
+  const s = putOn('c1-f', 3000, 0);
+  drive.hide = 0;
+  s.ignition = false;
+  drive.stepHiding(s);
+  assert.ok(Math.abs(drive.hide - 1.6 * 1.35) < 1e-9, `${drive.hide}`);
+  s.ignition = true;
+  Object.assign(s, { blown: true, burn: 99 });
+  run(0.05);
+  assert.ok(drive.run.rose && !s.blown);
+  drive.run.earn(3);
+  drive.openDraft();
+  assert.equal(drive.draft.on, true);
+  drive.playerTotaled(s, 10, 0);
+  assert.equal(drive.draft.on, false);
+  assert.ok(drive.run.offer, 'the cards wait for the next car');
+  freshRun();
+});
+
+test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () => {
+  const gained = (/** @type {Record<string, number>} */ stacks) => {
+    freshRun(stacks);
+    const s = putOn('c1-f', 3000, 60);
+    drive.traffic.agents.length = 0;
+    s.n2o = 1;
+    drive.arsenal.bars = 0;
+    for (let i = 0; i < 480; i++) {
+      drive.coasting = { speed: 60, left: null };
+      drive.coast(1 / 60);
+    }
+    drive.coasting = null;
+    return drive.arsenal.bars;
+  };
+  const [plain, more] = [gained({}), gained({ kinetic: 1 })];
+  assert.ok(plain > 0 && more > plain * 1.6, `${plain} and ${more}`);
+  freshRun();
+});
+
+test('PHOENIX CHASSIS answers a bust once, and nobody is busted while the cards are up', () => {
+  freshRun({ phoenix: 1 });
+  provoke();
+  const s = drive.car.state;
+  const { pursuit } = drive.police;
+  assert.ok(pursuit && drive.police.active);
+  pursuit.bust = 0.95;
+  run(0.05);
+  assert.ok(drive.run.rose && pursuit.bust < 0.1 && s.grace > 0);
+  drive.run.earn();
+  run(0.05, ['bonus']);
+  assert.equal(drive.draft.on, true);
+  pursuit.bust = 0.9;
+  run(5);
+  assert.ok(pursuit.bust <= 0.9 && pursuit.pstate !== 'busted');
+  freshRun();
+});
+
+test('a turbo does not blow the engine of a car that is in its top gear already', () => {
+  drive.start(CARS.find((c) => c.id === 'hachi'), 0);
+  freshRun({ longBurn: 3 });
+  const s = putOn('c1-f', 3000, 50);
+  s.gear = drive.car.spec.gears.length;
+  drive.arsenal.bars = 3;
+  for (let i = 0; i < 420; i++) {
+    drive.coasting = { speed: 60, left: null };
+    drive.traffic.agents.length = 0;
+    if (i === 5) drive.queuedFire[3] = true;
+    drive.coast(1 / 60);
+  }
+  drive.coasting = null;
+  assert.ok(!s.blown && s.damage < 0.2, `damage ${s.damage.toFixed(2)}`);
+  freshRun();
 });
