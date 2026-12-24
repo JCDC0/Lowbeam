@@ -246,9 +246,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.48.1)
+## Current state (0.48.2)
 
-992 tests pass; the type check is clean. By area:
+993 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -571,7 +571,7 @@ camera, `rain-cover.js`, refilled in about 3 ms every 9 m of travel). Rain affec
 as far as its lamp's light pool (about 15 m), not the whole way a real one would.
 
 **Races.** `RaceEvent` with three kinds: the duel (Tokyo Xtreme Racer gauges, challenge with H), the
-Kuro Pass rally time attack (gates, splits, medals, pace notes, ghost, F at the start line), and the
+Kuro Pass rally time attack (the car is held on the line until GO, 0.48.2; gates, splits, medals, pace notes, ghost, F at the start line), and the
 police pursuit.
 
 **Police.** Most Wanted's loop, run by `PoliceDirector` (pure, tested as whole chases). A patrol

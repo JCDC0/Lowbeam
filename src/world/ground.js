@@ -158,9 +158,11 @@ export class Ground {
     }
     const built = this.streetReach();
     for (let j = 0; j < n; j++) {
+      const z = hf.vz(j);
+      // A lot far from this row shapes none of it: a million vertices need not ask every lot.
+      const flats = this.flats.filter((pad) => Math.abs(z - pad.cz) <= pad.hw + pad.hd + FLAT + BLEND);
       for (let i = 0; i < n; i++) {
         const x = hf.vx(i);
-        const z = hf.vz(j);
         let h = baseHeight(x, z);
         let w = 0;
         let target = h;
@@ -172,10 +174,8 @@ export class Ground {
           target = Math.min(inf.h, inf.low ?? Infinity) - SINK;
           if (inf.road.surface === 'gravel' && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
         }
-        for (const pad of this.flats) {
-          // Past this square a lot no longer shapes the ground: a million vertices skip nearly all of them.
-          const reach = pad.hw + pad.hd + FLAT + BLEND;
-          if (Math.abs(x - pad.cx) > reach || Math.abs(z - pad.cz) > reach) continue;
+        for (const pad of flats) {
+          if (Math.abs(x - pad.cx) > pad.hw + pad.hd + FLAT + BLEND) continue;
           const e = padDistance(pad, x, z);
           const pw = 1 - smoothstep(FLAT, FLAT + BLEND, e);
           if (pw > w) {

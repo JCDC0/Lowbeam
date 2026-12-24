@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.2 (2026-12-25)
+
+- The time attack holds the car on the line until GO (Jc).
+- The first load of the map takes about 30 s instead of 55 in the browser: a tree or a point of the ground asks only the lots near it (`indexPads` in `scatter.js`, the rows in `Ground.carve`). The map is the same to the last tree, checked by a hash of heights, trees, colliders, buildings and lights.
+
 ## 0.48.1 (2026-12-25)
 
 Two reviews, one of the new code and one that played the game by script; every finding was checked twice.

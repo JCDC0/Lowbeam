@@ -654,3 +654,14 @@ test('leaving through the menu names the job that is lost, and a customer\'s wre
   drive.car.state.totaled = false;
   assert.equal(drive.money, 50000);
 });
+
+test('the time attack holds the car on the line until GO', () => {
+  drive.startRally();
+  const { x, z } = drive.car.state;
+  driver.pedals = { throttle: 1, nitrous: true };
+  while (drive.rally.state === 'countdown') run(1 / 60);
+  assert.ok(Math.hypot(drive.car.state.x - x, drive.car.state.z - z) < 0.5, 'rolled over the line');
+  assert.ok(drive.car.state.speed < 0.5);
+  run(2);
+  assert.ok(drive.car.state.speed > 5, 'and lets go of it');
+});

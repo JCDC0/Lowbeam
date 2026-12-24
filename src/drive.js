@@ -2485,6 +2485,8 @@ export class Drive {
       drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
     }
     if (s.totaled) drive = { throttle: 0, brake: s.speed > 4 ? 0.25 : 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false };
+    // The clock starts at GO, and so does the car (Jc).
+    if (this.rally?.state === 'countdown') drive = { ...drive, throttle: 0, brake: 0, handbrake: 1, shiftUp: false, shiftDown: false, nitrous: false };
     const wasTotaled = s.totaled;
     const v0 = { x: s.vx, z: s.vz };
     const x0 = s.x;

@@ -4,7 +4,7 @@
  * the light baker and the collision grid all read the same lists.
  */
 
-import { addContents, hidesLot, inRunIn, lotContents } from './lots.js';
+import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
 import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort } from './layout.js';
@@ -222,7 +222,11 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   /** @type {Box[]} */
   const fenceBoxes = [];
   const fences = placeFences(ground, fenceBoxes, { solidBoxes, buildings });
-  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker(g, x, z) && !hidesLot(g.lots, x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m), fences);
+  // Asked for every tree: only the lots near it. The wedges kept open reach `LOT_SIGHT` at most.
+  const aprons = indexPads(ground.aprons || [], LOT_SIGHT + 10);
+  const lots = indexPads(ground.lots, LOT_SIGHT + 10);
+  const flats = indexPads(ground.flats, 20);
+  const trees = placeForest(ground, buildings, circles, (g, x, z, m) => !covers(x, z) && !hidesBreaker({ aprons: aprons(x, z) }, x, z) && !hidesLot(lots(x, z), x, z) && !nearLandmark(landmarks, x, z, m) && clearOfRoads(g, x, z, m, flats(x, z)), fences);
   trees.push(...fields.orchard);
   for (const t of fields.orchard) circles.push({ x: t.x, z: t.z, r: 0.2 });
   const bridges = placeBridges(ground, circles, boxes);
@@ -433,12 +437,12 @@ function portalOver(ground, road, s, q, hit) {
 }
 
 /** True when (x, z) is clear of every road surface, skirt and pad by `margin`. */
-function clearOfRoads(ground, x, z, margin) {
+function clearOfRoads(ground, x, z, margin, flats = ground.flats) {
   const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
   if (ground.roads.influence(x, z, margin + SKIRT, hit) && hit.edge < margin + SKIRT) return false;
   // Nothing grows or stands under a deck either.
   if (ground.roads.query(x, z, hit, margin + 3, -Infinity, Infinity) && (hit.lift || 0) > 1) return false;
-  for (const pad of ground.flats) {
+  for (const pad of flats) {
     // Asked half a million times: most lots are far away.
     const reach = pad.hw + pad.hd + margin;
     if (Math.abs(x - pad.cx) < reach && Math.abs(z - pad.cz) < reach && padDistance(pad, x, z) < margin) return false;
