@@ -203,6 +203,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/police/hunter.js` | The attack helicopter's cycle: stalk, pass, run, break |
 | `src/traffic/motion.js`, `tumble.js` | How a traffic car's body moves for the eye (slope, lean, dive, flying over a crest) and what a hard hit does to it (hop, roll over) |
 | `src/render/impact.js` | The fisheye bulge and the camera shake of a hit |
+| `src/render/shadows.js` | The shadows of the sun and the moon |
 | `src/render/takedown.js` | The slow shot of a police car the player wrecked |
 | `src/render/foliage.js` | The leaf clumps and the far trees' silhouettes, painted on canvas |
 | `src/world/signals.js`, `build-signals.js` | The traffic signals at every lit crossing, their lamps following the traffic's phases |
@@ -237,9 +238,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.30.2)
+## Current state (0.31.0)
 
-881 tests pass; the type check is clean. By area:
+884 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -247,6 +248,10 @@ under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160
 crushes and takes one to three wheels off a car that is destroyed, hit at over 25 m/s or lies on its side or roof; `TrafficSim.takeBreakUps` hands them to `Drive.stepWreckage`, which throws the parts (`traffic/debris.js`, `debris-view.js`), spills oil and lights the fireball. The crushed look is a
 vertex shader (`CRUSH` in `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
+
+**Shadows (0.31.0).** The key light (the sun, then the moon) throws shadows of everything that stands: `render/shadows.js` lays two maps round the player, 76 m at 2,048 pixels every frame, and 480 m at 4,096 with only what stands still (`movers`, the cars, are left out; the trees are their far cards, `showInShadow`), drawn again every 17 m of travel; on the Tab map both spread over what its camera sees. three.js keeps one map a light, so the wide one is
+a second light that shines nothing; `sunShadow` in `psx.js` reads both and replaces three's loop for directional lights when there are exactly two with shadows. `World.add` marks what is added (`shade`; `FLAT_LYING` takes shadows only). `skyLook().lightDir` is the key light's direction, never lower than 26 degrees (`keyDir` is the true one). The terrain
+throws none, and neither do lamps and headlights: cars keep their faint blob for those. SHADOWS under SCREEN FX turns them off. They add about half to the graphics card's time for a frame (measured by turns on an RTX 4060 that other programs were using too: 13 ms without, 18 to 21 with); woods are the dear part, and the wide map drawn every third frame cost far more.
 
 **The map in the browser (0.30.0).** `world/world-cache.js` keeps the laid out map (`Ground`, the scatter, the fences' meshes) in IndexedDB (`lowbeam.map`, about 50 MB on disk). Its key is a hash of every file under `src/world` and `src/core` this page loaded, and of the
 models' colliders, so an edit there needs nothing done. `packMap` leaves out functions and `unpackMap` gives the classes back: **a new class or a function inside `Ground` or the scatter needs a line there** (`tests/world-cache.test.mjs`). With a map saved, `main.js` builds the world behind the title (`buildWorld`), and a drive

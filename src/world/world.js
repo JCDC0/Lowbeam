@@ -43,6 +43,7 @@ import { KIND_MODELS } from '../traffic/kinds.js';
 import { loadFonts } from '../render/fonts.js';
 import { LANDMARK_MODELS, LOTS } from './layout.js';
 import { buildStations } from './gas-station.js';
+import { SunShadows, shade } from '../render/shadows.js';
 import { SkyView, setSrgb } from '../render/sky.js';
 import { CYCLE_START, HOURS, advanceClock, skyLook } from '../render/daylight.js';
 import { RainView } from '../render/rain.js';
@@ -61,6 +62,10 @@ const TREE_DRAW = FOG.far + 180;
 const GROUND_DRAW = FOG.far + 200;
 /** From the middle of a piece of the world to its far corner, for the live map, which draws only what its camera sees. */
 const CHUNK_REACH = 240;
+
+/** Groups that take shadows and throw none: they lie on the ground. A tree's near shapes are made as the player comes and see to themselves (`build-trees.js`). */
+const FLAT_LYING = new Set(['terrain', 'roads', 'laybys']);
+const LIT_ONLY = new Set(['ocean', 'range', 'lamp-glow']);
 
 /** Groups whose meshes never change once built. */
 const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending']);
@@ -186,6 +191,11 @@ export class World {
     this.hemi = new THREE.HemisphereLight(0x4a5a82, 0x101012, 1.0);
     this.key = new THREE.DirectionalLight(0xa4b6e0, 0.9);
     this.scene.add(this.hemi, this.key, this.key.target);
+    this.shadows = new SunShadows(this.scene, this.key);
+    // The wide map takes the trees' crossed cards, a tenth of the work of their crowns. What is seen is already picked by then, and the next frame picks anew.
+    this.shadows.onMap = (wide) => {
+      for (const { mesh } of this.treeChunks) if (mesh.visible) /** @type {any} */ (mesh).showInShadow?.(wide);
+    };
     /** The hour of the day, 0 to 24 (`render/daylight.js`), and whether it runs. */
     this.hour = HOURS.night;
     this.cycling = false;
@@ -224,6 +234,7 @@ export class World {
 
   /** @param {THREE.Object3D} obj */
   add(obj) {
+    if (!LIT_ONLY.has(obj.name)) shade(obj, !FLAT_LYING.has(obj.name));
     this.root.add(obj);
   }
 
@@ -290,7 +301,6 @@ export class World {
     this.hemi.intensity = look.hemi;
     setSrgb(this.key.color, look.keyColor);
     this.key.intensity = look.keyIntensity;
-    this.key.position.set(look.keyDir[0], look.keyDir[1], look.keyDir[2]).multiplyScalar(100);
     setSrgb(/** @type {THREE.Color} */ (this.scene.background), look.fog);
     setSrgb(/** @type {THREE.Fog} */ (this.scene.fog).color, look.fog);
     psxUniforms.uLamp.value = look.lamp;
@@ -342,6 +352,8 @@ export class World {
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
     const reach = mapReach(camera);
+    if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
+    else this.key.position.set(...this.look.lightDir).add(this.key.target.position);
     if (this.range) this.range.visible = !reach;
     for (const c of this.treeChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? TREE_DRAW);
     for (const c of this.groundChunks) c.mesh.visible = Math.hypot(c.x - p.x, c.z - p.z) < (reach ? reach + CHUNK_REACH : c.far ?? GROUND_DRAW);

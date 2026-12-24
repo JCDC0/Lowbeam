@@ -12,6 +12,41 @@ import { PSX_LINES } from './resolution.js';
 /** Headlight beams the world shader takes from moving cars. */
 export const BEAMS = 16;
 
+/**
+ * The key light with its two shadow maps read as one (`shadows.js`): the near map, the wide one from its edge on, and none past that. Nine
+ * weighed samples of the hardware's own filter make an edge without grain. A scene with other lights keeps three's own loop.
+ */
+const DIR_BLOCK = /#if \( NUM_DIR_LIGHTS > 0 \) && defined\( RE_Direct \)[\s\S]*?#pragma unroll_loop_end\s*#endif/;
+const SUN_LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(DIR_BLOCK, (three) => `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2 && defined( RE_Direct )
+  getDirectionalLightInfo(directionalLights[0], directLight);
+  if (receiveShadow) directLight.color *= sunShadow();
+  RE_Direct(directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+#else
+${three}
+#endif`);
+const SUN_SHADOW = /* glsl */ `
+#include <shadowmap_pars_fragment>
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS == 2
+float cleanShadow(sampler2DShadow map, vec2 size, float bias, vec3 at) {
+  float sum = 0.0;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+    float w = float((2 - abs(i)) * (2 - abs(j)));
+    sum += w * texture(map, vec3(at.xy + vec2(float(i), float(j)) / size, at.z + bias));
+  }
+  return sum / 16.0;
+}
+float sunShadow() {
+  vec3 a = vDirectionalShadowCoord[0].xyz;
+  vec3 b = vDirectionalShadowCoord[1].xyz;
+  float out0 = smoothstep(0.84, 0.97, 2.0 * max(abs(a.x - 0.5), abs(a.y - 0.5)));
+  float out1 = smoothstep(0.8, 0.98, 2.0 * max(abs(b.x - 0.5), abs(b.y - 0.5)));
+  float s0 = out0 < 1.0 ? cleanShadow(directionalShadowMap[0], directionalLightShadows[0].shadowMapSize, directionalLightShadows[0].shadowBias, a) : 1.0;
+  float s1 = out0 > 0.0 && out1 < 1.0 ? mix(cleanShadow(directionalShadowMap[1], directionalLightShadows[1].shadowMapSize, directionalLightShadows[1].shadowBias, b), 1.0, out1) : 1.0;
+  return mix(s0, s1, out0);
+}
+#endif`;
+
 /** Shared uniforms. stage.js writes the snap grid size when the render target resizes. */
 export const psxUniforms = {
   uSnap: { value: new THREE.Vector2(320, 240) },
@@ -288,7 +323,7 @@ export function patchPsx(mat, { baked = false, local = false, lamp = false, pain
     shader.uniforms.uHigh = psxUniforms.uHigh;
     let vs = 'uniform vec2 uSnap;\nuniform float uSnapOn;\nuniform vec4 uHigh;\nvarying float vHigh;\n' + shader.vertexShader.replace('#include <fog_vertex>', HIGH_FOG_VERTEX);
     if (!gloss) vs = vs.replace('#include <project_vertex>', SNAP_VERTEX);
-    let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT);
+    let fs = 'uniform vec4 uHigh;\nvarying float vHigh;\n' + shader.fragmentShader.replace('#include <fog_fragment>', HIGH_FOG_FRAGMENT).replace('#include <shadowmap_pars_fragment>', SUN_SHADOW).replace('#include <lights_fragment_begin>', SUN_LIGHTS);
     let extra = '';
     if (baked) {
       for (const k of ['uPoolLights', 'uPoolCells', 'uPoolGrid', 'uPoolsOn', 'uBeamPos', 'uBeamDir', 'uBeamCol', 'uWet', 'uLamp']) shader.uniforms[k] = psxUniforms[k];

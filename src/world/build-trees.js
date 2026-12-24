@@ -487,7 +487,7 @@ export function farTreeGeometry() {
   return g;
 }
 
-/** @type {{ wood: THREE.Material, leaf: THREE.Material, far: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
+/** @type {{ wood: THREE.Material, leaf: THREE.Material, far: THREE.Material, farDepth: THREE.Material, farGeo: THREE.BufferGeometry } | null} */
 let matCache = null;
 
 /**
@@ -508,10 +508,15 @@ export function treeMaterials() {
         .replace('#include <defaultnormal_vertex>', '#include <defaultnormal_vertex>\ntransformedNormal = normalize(normalize(transformedNormal) + vec3(0.0, 0.0, 0.8));');
     };
     far.customProgramCacheKey = () => 'psx-leaf-far';
+    const farDepth = new THREE.MeshDepthMaterial({ map: /** @type {any} */ (far).map, alphaTest: 0.42, side: THREE.DoubleSide });
+    farDepth.onBeforeCompile = (shader) => {
+      shader.vertexShader = `attribute vec2 aTile;\n${shader.vertexShader}`.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv += aTile;');
+    };
     matCache = {
       wood: psxLambert({ vertexColors: true }),
       leaf: psxLambert({ map: foliageAtlas(), alphaTest: 0.42, side: THREE.DoubleSide, vertexColors: true, leaf: true, baked: true }),
       far,
+      farDepth,
       farGeo: farTreeGeometry(),
     };
   }
@@ -553,6 +558,7 @@ export function treeTint(kind, tint, hue, out) {
  *   nearObj: THREE.Object3D | null,
  *   farObj: THREE.Object3D,
  *   setDistance: (dist: number) => void,
+ *   showInShadow: (wide: boolean) => void,
  * }} ChunkLOD
  */
 
@@ -581,6 +587,10 @@ export function createChunkLOD(cx, cz, near, farObj) {
     if (inRange && !lod.isFar && !lod.nearObj) lod.add((lod.nearObj = /** @type {() => THREE.Object3D} */ (near)()));
     if (lod.nearObj) lod.nearObj.visible = inRange && !lod.isFar;
     lod.farObj.visible = inRange && lod.isFar;
+  };
+  lod.showInShadow = (wide) => {
+    if (lod.nearObj) lod.nearObj.visible = !wide;
+    lod.farObj.visible = wide;
   };
   lod.update = (camera) => {
     const p = camera.position;
@@ -641,6 +651,7 @@ function treeMesh(geo, mat, list, sphere, size) {
   });
   mesh.instanceColor = new THREE.InstancedBufferAttribute(c, 3);
   mesh.boundingSphere = sphere;
+  mesh.castShadow = mesh.receiveShadow = true;
   return mesh;
 }
 
@@ -708,6 +719,7 @@ export function buildTreeChunks(name, trees) {
       const tall = (maxY - minY) * FAR_TALL * t.s * t.tall;
       return [halfW * FAR_WIDE * t.s, tall, minY * t.s * t.tall - (tall * FAR_SIZE.pad) / FAR_SIZE.tileH];
     });
+    far.customDepthMaterial = mats.farDepth;
     far.name = `${name}-far`;
     const lod = createChunkLOD(x, z, near, far);
     lod.name = name;

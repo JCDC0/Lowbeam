@@ -42,6 +42,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | The Blacklist (0.29.0) | duels against six of the eight driven by script, won and lost; #1 and #2 need the fastest cars; how hard they feel is not known |
 | Fast loading, tougher cars, 108 roadside pits (0.30.1) | loads timed, both settings tried; every pit driven by script, three seen; chases at heat 3 and 5 cost 4 to 31 % of the hull in a minute; not played by hand |
+| Shadows of the sun and the moon (0.31.0) | seen in the city, the woods, under the viaduct, in a pit and on the map; their cost was only measured on a busy graphics card; no lamp or headlight throws one, nor do the mountains |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |

@@ -35,7 +35,7 @@ const smooth = (a, b, v) => {
 
 const NIGHT = {
   zenith: hex(0x020309), mid: hex(0x0a0f22), horizon: hex(0x1e2540), glow: hex(0x3a2a30), below: hex(0x07090f),
-  fog: hex(0x070a14), hemiSky: hex(0x4a5a82), hemiGround: hex(0x181a20), hemi: 1.35,
+  fog: hex(0x070a14), hemiSky: hex(0x4a5a82), hemiGround: hex(0x20232c), hemi: 1.3,
   cloudLit: hex(0x3a4562), cloudDark: hex(0x0a0e1a),
 };
 const DAY = {
@@ -74,6 +74,8 @@ export const NIGHT_GRADE = {
   high: toLinearNorm(GRADE.night.high),
 };
 
+/** The sine of the lowest the key light stands (`lightDir`). */
+const LIGHT_LOW = 0.44;
 const SUN_COLOR = hex(0xffdfa6);
 const SUN_LOW = hex(0xff9a5a);
 const MOON_COLOR = hex(0xa4b6e0);
@@ -145,18 +147,22 @@ export function skyLook(hour, cloud = 0) {
   const fog = grey(pal('fog'), GREY_DAY.fog, c);
   const hemiSky = grey(pal('hemiSky'), GREY_DAY.sky, c * 0.7);
   const hemiGround = pal('hemiGround');
-  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 1.3;
+  const hemi = lerp(NIGHT.hemi, DAY.hemi, day) * lerp(1, 0.9, c) + twilight * 1.15;
 
   const sunDir = sunDirection(h);
   const moonDir = /** @type {Rgb} */ ([-sunDir[0], -sunDir[1], -sunDir[2]]);
   const dim = 1 - 0.6 * c;
-  const sunI = 3.8 * smooth(0, 0.3, alt) * dim;
-  const moonI = 0.9 * smooth(0, 0.3, -alt + 0.1) * (1 - 0.65 * c);
+  const sunI = 3.8 * smooth(-0.02, 0.2, alt) * dim;
+  const moonI = 1.7 * smooth(0, 0.3, -alt + 0.1) * (1 - 0.65 * c);
   const useSun = sunI >= moonI;
   const sunCol = mix(SUN_LOW, SUN_COLOR, smooth(0.05, 0.4, alt));
   const keyDir = useSun ? sunDir : moonDir;
   const keyColor = useSun ? sunCol : MOON_COLOR;
   const keyIntensity = Math.max(sunI, moonI);
+  // The light that shines on the world never lies lower than this: shadows a hundred meters long are a dark world, not an evening.
+  const up = Math.max(LIGHT_LOW, keyDir[1]);
+  const flat = Math.sqrt((1 - up * up) / Math.max(1e-6, keyDir[0] ** 2 + keyDir[2] ** 2));
+  const lightDir = /** @type {Rgb} */ ([keyDir[0] * flat, up, keyDir[2] * flat]);
 
   const clear = 1 - c;
   const lamp = clamp01(1 - smooth(-0.04, 0.3, alt) + 0.28 * c * day);
@@ -181,7 +187,7 @@ export function skyLook(hour, cloud = 0) {
     zenith, mid, horizon, zenithCool, midCool, horizonCool, glow, below, fog,
     hemiSky, hemiGround, hemi,
     sunDir, moonDir,
-    keyDir, keyColor, keyIntensity,
+    keyDir, lightDir, keyColor, keyIntensity,
     stars: (1 - day) ** 2 * clear * clear,
     sunAlpha: smooth(-0.1, 0.05, alt) * (1 - c) ** 1.5,
     moonAlpha: smooth(-0.05, 0.1, -alt + 0.12) * (1 - c) ** 1.5,

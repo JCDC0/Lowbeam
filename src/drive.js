@@ -269,6 +269,7 @@ export class Drive {
     this.raceEnd = '';
     this.raceEndTimer = 0;
     this.trafficView = new TrafficRenderer(world.root, world.models);
+    world.shadows.movers.add(this.trafficView.root);
     this.damageFx = new DamageFx(world.root);
     this.oil = new OilSlicks();
     this.debris = new Debris();
@@ -1596,6 +1597,7 @@ export class Drive {
     this.shot.reset();
     if (this.car) {
       this.world.root.remove(this.car.group, this.car.fx.group);
+      this.world.shadows.movers.delete(this.car.group);
       this.car.dispose();
     }
     this.car = new Car(spec, paint, this.damageFx.puffs);
@@ -1607,6 +1609,7 @@ export class Drive {
     this.bay = null;
     this.garageAt = -Infinity;
     this.world.add(this.car.group);
+    this.world.shadows.movers.add(this.car.group);
     this.world.add(this.car.fx.group);
     this.gauges = createGauges(spec);
     audio.setCar(spec);
@@ -2658,6 +2661,7 @@ export class Drive {
   /** @param {boolean} [speedEffects] @param {number} [lift] how much brighter than the hour asks for, for the map */
   render(speedEffects = true, lift = 1) {
     this.stage.camera.updateMatrixWorld();
+    this.world.shadows.on = fxOn('shadows');
     this.world.update(this.stage.camera, this.car.group.position);
     const { grade } = this.world.look;
     this.stage.setGrade(lift === 1 ? grade : { ...grade, exposure: grade.exposure * lift });

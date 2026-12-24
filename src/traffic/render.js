@@ -53,7 +53,7 @@ const MAX_FLARE_CARS = 60;
 const SHADOW_RANGE = 160;
 const MAX_SHADOWS = 64;
 /** The shadow's opacity by day and by night: the sun throws a hard one, the lamps a faint one. */
-const SHADOW_DAY = 0.9;
+const SHADOW_DAY = 0.45;
 const SHADOW_NIGHT = 0.45;
 /** Flares per car: four lamps, two on the roof of a police car with a light bar, and its watch mark. */
 const FLARES_PER_CAR = 7;
@@ -147,6 +147,7 @@ export class TrafficRenderer {
       const mesh = new THREE.InstancedMesh(geo, this.material, max);
       mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
       mesh.frustumCulled = false;
+      mesh.castShadow = mesh.receiveShadow = mesh.userData.casts = true;
       mesh.count = 0;
       mesh.name = kind.id;
       this.root.add(mesh);

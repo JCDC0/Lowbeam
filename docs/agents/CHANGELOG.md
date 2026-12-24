@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.0 (2026-12-24)
+
+- Real shadows from the sun and the moon (`src/render/shadows.js`): buildings, trees, fences, poles, bridges and cars throw them on the ground, on each other and on themselves, sharp near the car and out to about 370 m ahead. On the Tab map they cover all it shows, and the photo for the far zooms has them too (`tools/mapbake.js`, baked again at 15:00).
+- The light is balanced for them: more from the sun and the moon, a little less from the sky, and it never comes in flatter than 26 degrees. The painted blob under each car is fainter by day.
+- SHADOWS under SCREEN FX switches them off.
+
 ## 0.30.2 (2026-12-24)
 
 - The buildings on the Tab map stand up: the live map looks down through a normal lens (50 degrees, 8 before), and the road lines, routes and icons are drawn at their own height, so they still lie on the real roads, hills included. It stays the real world to 950 m from top to bottom (640 before) before the photo comes in. Over mountains the camera goes up by itself.

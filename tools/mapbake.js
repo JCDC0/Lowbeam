@@ -26,7 +26,7 @@ export async function bake(quality = 0.82) {
   await L.enterWorld();
   L.setState('pause');
   L.weather('clear');
-  L.time(13);
+  L.time(15);
   const world = L.world;
   const renderer = L.drive.stage.renderer;
   const size = TILES * PX;
@@ -50,6 +50,9 @@ export async function bake(quality = 0.82) {
       cam.lookAt(cx, 0, cz);
       cam.updateMatrixWorld(true);
       world.update(cam, new THREE.Vector3(cx, 0, cz));
+      // Shadows over the whole tile: this camera has no lens the world could tell its reach from.
+      world.shadows.on = true;
+      world.shadows.update(cam, world.look.lightDir, world.ground.at(cx, cz).h, half * 1.7);
       world.skyView.group.visible = false;
       // The coarse mountains for the horizon would lie over the roads.
       if (world.range) world.range.visible = false;
