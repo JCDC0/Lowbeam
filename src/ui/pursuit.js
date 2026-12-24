@@ -7,7 +7,6 @@
  *   red hexagon, and elapsed chase time as MM:SS:CC.
  * - Bottom center above the skill arc: the unit kind row and counts, with a thin red resupply
  *   line above it when reinforcements are pending. Nothing of the pursuit stays at the top.
- * - End result (BUSTED / ESCAPED) as a thin-ruled banner like the other event banners.
  */
 
 import { clamp, lerp } from '../core/mathx.js';
@@ -50,7 +49,7 @@ import { clamp, lerp } from '../core/mathx.js';
 const yen = (n) => `¥ ${Math.round(n || 0).toLocaleString('en-US')}`;
 
 /** The unit kinds in the row above the skills, in the sketch's order. */
-export const KIND_ROW = ['police', 'police-fast', 'police-int', 'police-heavy'];
+export const KIND_ROW = ['police', 'police-fast', 'police-int', 'police-muscle', 'police-heavy'];
 /** The seconds a resupply takes (B5: `RESUPPLY_TIME`), the full length of the reinforcements' bar. */
 export const RESUPPLY_SECONDS = 60;
 /** Seconds the bar, the clock and the label take to fade out once the clock has run out. */
@@ -333,6 +332,7 @@ const KIND_ICONS = {
   police: '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M11 2.2h3v1.4h-3z"/><path class="r" d="M14 2.2h3v1.4h-3z"/><path d="M2 11V8l4-1 3-3.4h9l4 3.4 4 1v3z"/><circle cx="8" cy="11.4" r="2"/><circle cx="20" cy="11.4" r="2"/></svg>',
   'police-fast': '<svg viewBox="0 0 28 14" aria-hidden="true"><path d="M2 11V8l4-1 3-3.4h9l4 3.4 4 1v3z"/><path class="r" d="M23 8h2v1.2h-2z"/><circle cx="8" cy="11.4" r="2"/><circle cx="20" cy="11.4" r="2"/></svg>',
   'police-int': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M12 3.6h2.4v1.2H12z"/><path class="r" d="M14.4 3.6h2.4v1.2h-2.4z"/><path d="M1.5 11.2V9.4l5-1.6 4-3h7l5.5 3 3.5 1v2.4z"/><circle cx="7.5" cy="11.5" r="1.9"/><circle cx="21" cy="11.5" r="1.9"/></svg>',
+  'police-muscle': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M13 2.6h2.6v1.3H13z"/><path class="r" d="M15.6 2.6h2.6v1.3h-2.6z"/><path d="M1.5 11.4V7.2l6-0.6 4-2.7h7l3 2.8 5.2 0.7v4z"/><circle cx="7.6" cy="11.5" r="2.2"/><circle cx="21" cy="11.5" r="2.2"/></svg>',
   'police-heavy': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M10 0.8h3.5v1.4H10z"/><path class="r" d="M13.5 0.8H17v1.4h-3.5z"/><path d="M2 11.4V6.5l3-0.5 2-3.6h13l3 3.6 3 0.5v4.9z"/><circle cx="8" cy="11.6" r="2.2"/><circle cx="20" cy="11.6" r="2.2"/></svg>',
 };
 
@@ -360,7 +360,6 @@ export function pursuitHud(parent) {
       </div>
       <div class="ph-kinds">${KIND_ROW.map((k) => `<span class="ph-kind" data-kind="${k}">${KIND_ICONS[k]}<em class="heavy">0</em></span>`).join('')}<span class="ph-kind ph-heli-count">${HELI_ICON}<span class="ph-fuel">${FUEL_ICON}</span><em class="heavy">0</em></span></div>
     </div>
-    <div class="ph-result banner bow-t"><b></b><span></span></div>
   `;
   parent.appendChild(el);
 
@@ -431,9 +430,6 @@ export function pursuitHud(parent) {
   const resupplyEl = q(el, '.ph-resupply');
   const rsFill = q(el, '.ph-rs-bar i');
   const rsTime = q(el, '.ph-rs-time');
-  const resultEl = q(el, '.ph-result');
-  const resultHead = q(el, '.ph-result b');
-  const resultLine = q(el, '.ph-result span');
 
   const leftTrack = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-left-track'));
   const leftFill = /** @type {SVGPathElement} */ (ringWrap.querySelector('.mm-left-fill'));
@@ -553,7 +549,6 @@ export function pursuitHud(parent) {
       el.style.display = 'none';
       policeEl.style.display = 'none';
       rightEl.style.display = 'none';
-      resultEl.style.display = 'none';
       setParentClass('in-pursuit', false);
       setParentClass('ph-police-on', false);
       setParentClass('ph-resupply-on', false);
@@ -611,22 +606,7 @@ export function pursuitHud(parent) {
     setParentClass('ph-police-on', active && icons.some((ic) => ic.in));
     setParentClass('ph-resupply-on', active && rsOn);
 
-    const wasTerminal = prev?.isTerminal ?? false;
     prev = layout;
-
-    resultEl.style.display = layout.isTerminal ? 'block' : 'none';
-    if (layout.isTerminal) {
-      resultHead.textContent = layout.stateText;
-      resultLine.textContent = layout.state === 'busted' ? `FINE ${layout.fineText}` : `BOUNTY ${layout.bountyText}`;
-      resultEl.dataset.tone = layout.state === 'busted' ? 'bad' : 'good';
-      if (!wasTerminal) {
-        resultEl.classList.remove('in', 'out');
-        void resultEl.offsetWidth;
-        resultEl.classList.add('in');
-      }
-    } else {
-      resultEl.classList.remove('in', 'out');
-    }
   }
 
   return { update, el };

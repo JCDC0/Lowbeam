@@ -415,6 +415,7 @@ export class Drive {
       police: 0,
       'police-fast': 0,
       'police-int': 0,
+      'police-muscle': 0,
       'police-heavy': 0,
     };
     for (const u of units) {
@@ -692,7 +693,7 @@ export class Drive {
       store.set('atRisk', this.bank.save());
       this.endPursuit(orders.report);
     }
-    // The end card shows the fine or the bounty; what happened to the car waits until it is gone.
+    // The banner shows the fine or the bounty; what happened to the car waits until it is gone.
     if (this.afterReport && !orders.view) {
       this.toast(this.afterReport, 3);
       this.afterReport = '';
@@ -757,8 +758,8 @@ export class Drive {
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A GARAGE', tone: 'bad' }],
-      escaped: ['ESCAPED', { sub: `${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 3 }],
-      busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 3 }],
+      escaped: ['ESCAPED', { sub: `${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 5 }],
+      busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 5 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
       heliBack: ['CHOPPER BACK', { sub: 'REFUELED', tone: 'police' }],
     };
@@ -797,7 +798,7 @@ export class Drive {
 
   /**
    * The pursuit ended. Busted: the fine is already taken, the car is towed to the nearest police
-   * station, the tires and engine fixed. Escaped: the bounty is already in the bank. The HUD's end card says
+   * station, the tires and engine fixed. Escaped: the bounty is already in the bank. The banner says
    * which; the rap sheet grows either way.
    * @param {any} r the pursuit report
    */
@@ -2063,10 +2064,10 @@ export class Drive {
     else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
     else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   R  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
     else if (!s.ignition && !prompt) prompt = `${keyLabel((this.input.bindings.engine || KEYS.engine)[0])}  START THE ENGINE`;
-    const canJoin = !this.duel && !this.rally && this.races.joinable(s);
+    const canJoin = !this.duel && !this.rally ? this.races.joinable(s) : null;
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
-      if (canJoin) prompt = `H  JOIN THE STREET RACE   ${this.races.active?.count} RACERS`;
+      if (canJoin) prompt = `H  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
         const offer = !this.duel && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
         prompt = offer

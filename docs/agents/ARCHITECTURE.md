@@ -238,9 +238,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.33.0)
+## Current state (0.33.1)
 
-877 tests pass; the type check is clean. By area:
+879 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -268,6 +268,9 @@ slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `p
 **Hiding and the engine key (0.25.0, `tasks/P13-3-hideouts-garages-hiding-spots.md`), Kuroshio only.** 32 hiding spots (`hide_*`, eight models), 9 hideouts and 10 large garages, all furnished, the garages and hideouts to drive through, the spots to back out of. `bayAt(lots, x, z)` in `world/lots.js` says which bay a car stands in (`BAYS`). `Drive.stepHiding` gives the strength the pursuit
 divides its cooldown by (`Pursuit.hide`): 4 in a bay, 2.5 under a deck or in a hideout's yard, times 1.6 with the engine off, and 1 in a bay the police saw the player drive into. The evade bar gets up to 3 of it. The cooldown is 14 s and 3 more a heat in the open. G (`Drive.stepKey`) stops the engine: no lights, no sound, the coolant falls three times faster, and a
 unit that is not on the player makes them out from 16 m (5 m in a bay); G or the throttle starts it in 0.7 s. In a bay no helicopter sees the car.
+
+**Right of way and who rams (0.33.1).** `SIREN` in `sim.js`: ahead of every unit after someone, civilians pull to the curb or hurry on (`giveWay`, five times a second), units do not brake for them (`yields`), go round them inside or beside their lane (`squeeze`) and shove aside whoever is still
+in the way (`shoveAside`); only vehicles from 4 t up are obstacles. Units behind a racer went from half its speed to 70 % of it. Only kinds with `rams` run into the player on purpose, from heat 3: the Rhino and the Charger (`police-muscle`, the Rampart's body in police trim); all others keep `KEEP_OFF` behind the player.
 
 **Pace (0.25.0).** `RACER` and `racerPace` in `sim.js` set how fast a racer goes, by the road's class; `stepPass` takes racers and chasing units over the middle of a two-way road; `spread` keeps free units out of each other's lane; behind a racer the first `CHASE_FREE` (10) drive free, the rest as a column, which now brakes for one that a crash slowed.
 A unit of the pack stuck 6 s out of sight is taken away and another sent.
@@ -420,10 +423,10 @@ vehicles rock and stay up. Hits bulge the picture and shake the camera by the sp
 **Undercover cars (0.20.0, `tasks/P9-1-undercover.md`), Kuroshio only.** Five of eighteen lay-bys (`LAYBYS`) hide an unmarked car, dark and on no map (`police/undercover.js`). A player who passes at 1.3 times
 the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
 
-**Street races (0.22.0, `tasks/P10-1-street-races.md`).** 25 s into a drive and then 50 to 110 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the
-player, on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a pursuit, a duel or a rally, and one that is 700 m away ends unseen.
+**Street races (0.22.0, `tasks/P10-1-street-races.md`).** Up to four at once since 0.33.1 (`StreetRaces.list`, the nearest first; `active` is the player's or the nearest): 8 s into a drive and then 12 to 30 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the
+player, or 600 to 1,600 m away while one is near (`RACE.far`), on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a pursuit, a duel or a rally, and one that is 2.6 km away ends unseen.
 Racing cars go at `racerPace` with a rubber band, change lanes to pass, and take red lights and give-ways at 14 m/s when nothing is within 2.5 s. Patrols within 120 m
-take them up, two at most. The map screen shows the route and each car's place; `__lowbeam.races.start()` starts one.
+take them up, two at most. The map screen shows every route and each car's place; `__lowbeam.races.start()` starts one.
 The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
 length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about one race
 in seven, a middling and a fast one half (13 or 14 scripted races each, 0.25.0; easier before).
@@ -632,7 +635,7 @@ immovable against impacts up to 6 m/s closing speed, moving and knocking only wh
 the wheels that cross it go flat until they are mended (above), and those of up to four cars of the traffic, whoever drives (`TrafficSim.spike`, `flatTop` in `break-up.js`, 0.26.2). Out of sight: evading, cooldown (faster in hiding, above), escaped with the bounty carried, not paid (0.14.1, `race/bank.js`): it is at risk, each escape in a row pays more (x1 to x3), stopping
 at a hideout with no pursuit on pays it out and wipes the heat, and a bust loses it on top of the fine. Stopped with a unit within 12 m
 for 3 s: busted, the fine (bounty plus 30,000 yen, what the player has) taken and the car towed to the
-nearest police station. The end card shows for 6 s, then the units go home; `rapSheet` keeps the totals, units
+nearest police station. The banner says so for 5 s (the only word of it since 0.33.1), then the units go home; `rapSheet` keeps the totals, units
 destroyed among them. The pursuit
 HUD (`ui/pursuit.js`, since 0.25.0 after Jc's sketch, `tasks/P13-1-hud-and-skills.md`) has no boxes: a ring round the minimap (`statusRingState`: a red left half BUSTED, a green right half ESCAPE, the heat's progress in orange inside with N HEAT, one blue
 circle over all of it in the cooldown, HIDDEN xN with the strength of the hiding place, white to amber detection before a pursuit); over the speedometer the bounty, the kills in a red hexagon and the time as minutes, seconds and hundredths; over the skills the police row by kind and the

@@ -284,8 +284,8 @@ test('swarm slots assign by nearness, gate front slots, clamp across offset and 
   const fz = Math.cos(player.yaw);
   const lx = Math.cos(player.yaw);
   const lz = -Math.sin(player.yaw);
-  const makeUnit = (along, across) => {
-    const a = sim.spawnUnitOn('police', { lane, s: 1200 + along, speed: 30 });
+  const makeUnit = (along, across, kind = 'police') => {
+    const a = sim.spawnUnitOn(kind, { lane, s: 1200 + along, speed: 30 });
     a.x = player.x + fx * along + lx * across;
     a.z = player.z + fz * along + lz * across;
     a.yaw = player.yaw;
@@ -318,7 +318,13 @@ test('swarm slots assign by nearness, gate front slots, clamp across offset and 
   const nOff = Math.abs((wideDoor.x - nq.x) * nq.tz - (wideDoor.z - nq.z) * nq.tx);
   assert.ok(nOff <= narrow.road.hw - 0.9 - 0.6 + 1e-3, `across offset ${nOff.toFixed(2)} clamped inside carriageway`);
 
-  sim.heat = 4;
+  for (let i = 0; i < 12 * 30; i++) {
+    sim.time += DT;
+    sim.heat = 4;
+    sim.assignSlots(player);
+    assert.equal(sim.ramUnitId, null, 'cruisers never ram');
+  }
+  const rhinos = [makeUnit(-24, 2, 'police-heavy'), makeUnit(-24, -2, 'police-muscle')];
   let maxSimultaneous = 0;
   let ramStarts = 0;
   let prevId = null;
@@ -327,6 +333,7 @@ test('swarm slots assign by nearness, gate front slots, clamp across offset and 
     sim.assignSlots(player);
     const active = sim.agents.filter((a) => sim.ramUnitId === a.id && sim.time < (a.ramUntil ?? 0)).length;
     if (active > maxSimultaneous) maxSimultaneous = active;
+    assert.ok(sim.ramUnitId == null || rhinos.some((r) => r.id === sim.ramUnitId), 'only the heavy ones ram');
     if (sim.ramUnitId != null && sim.ramUnitId !== prevId) ramStarts++;
     prevId = sim.ramUnitId;
   }
@@ -371,7 +378,7 @@ test('in stepChase chasing police follow overlapping police closely and ignore a
   civSim.heat = 3;
   const cPlayer = { x: 0, y: 0, z: 200, yaw: 0, speed: 30, vx: 0, vz: 30 };
   const cLead = civSim.spawnUnitOn('police', { lane: net.lane('c1-f', 1, 0), s: 100, speed: 30 });
-  cLead.kind = { ...cLead.kind, id: 'sedan' };
+  cLead.kind = { ...cLead.kind, id: 'truck', mass: 9000 };
   cLead.pursuit = false;
   cLead.x = 0; cLead.y = 0; cLead.z = 120; cLead.yaw = 0; cLead.vx = 0; cLead.vz = 30;
   const cTail = civSim.spawnUnitOn('police', { lane: net.lane('c1-f', 1, 0), s: 100, speed: 40 });

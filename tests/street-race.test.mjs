@@ -263,7 +263,7 @@ function raceWithPlayer() {
 
 test('the player joins beside a racing car only, and the first one home is paid by the length', () => {
   const { sim, races, race, player, at } = raceWithPlayer();
-  assert.equal(races.joinable({ ...player, x: player.x + 3000 }), false, 'joined from 3 km away');
+  assert.equal(!!races.joinable({ ...player, x: player.x + 3000 }), false, 'joined from 3 km away');
   assert.ok(races.join(player), 'could not join at the start');
   assert.equal(races.join(player), false, 'joined twice');
   for (let left = race.route.length - 20; left > 0; left -= 40) {
@@ -306,4 +306,52 @@ test('the others push on when the player is ahead and ease off when they lead', 
   for (const a of race.cars) a.s += 330;
   races.step(1, sim, { player });
   race.cars.forEach((a, i) => assert.ok(a.race.boost < chasing[i], `car ${i}: ${a.race.boost} against ${chasing[i]}`));
+});
+
+test('up to four races run at once, one near the player and the others round the map', () => {
+  const road = g.roads.byId.get('chuo');
+  const s = road.path.length * 0.4;
+  const p = road.path.sample(s);
+  const player = { x: p.x, z: p.z, y: road.heightAt(s), yaw: Math.atan2(p.tx, p.tz), speed: 0, vx: 0, vz: 0 };
+  const sim = new TrafficSim(net, { seed: 6, target: 10, rivals: 0, patrols: 0 });
+  const races = new StreetRaces(net, makeRng(21).next);
+  let most = 0;
+  let sum = 0;
+  let far = 0;
+  const steps = 15 * 150;
+  for (let k = 0; k < steps; k++) {
+    sim.update(1 / 15, player);
+    races.step(1 / 15, sim, { player });
+    most = Math.max(most, races.list.length);
+    sum += races.list.length;
+    if (races.list.some((r) => r.away > RACE.near)) far++;
+    assert.ok(races.list.every((r, i) => !i || r.away >= races.list[i - 1].away), 'the nearest first');
+  }
+  assert.equal(most, RACE.most);
+  assert.ok(sum / steps > 2.2, `${(sum / steps).toFixed(1)} races on average`);
+  assert.ok(far / steps > 0.6, `a race far away ${((far / steps) * 100).toFixed(0)} % of the time`);
+});
+
+test('a police car after a racer gets past a line of slow traffic without braking for it', () => {
+  const sim = new TrafficSim(net, { seed: 8, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lanes.filter((l) => l.cls === 'arterial' && l.index === 0 && l.length > 1800).sort((a, b) => b.length - a.length)[0];
+  const s = 300;
+  const q = net.sample(lane, s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const player = { x: q.x + 200, z: q.z + 200, y: q.y, yaw: 0, speed: 0, vx: 0, vz: 0 };
+  const civs = [60, 75, 90, 140, 155, 230].map((d) => putAgent(sim, KIND_BY_ID.get('sedan'), lane, s + d, 8, { factor: 0.5 }));
+  const racer = putAgent(sim, RIVALS[0], lane, s + 260, 35);
+  const unit = sim.spawnUnitOn('police', { lane, s, speed: 30 });
+  unit.quarry = racer;
+  unit.chase = { id: 1, role: 'unit', heat: 3, slot: 12 };
+  racer.chase = { id: 1, role: 'racer', heat: 3, slot: 0 };
+  let least = Infinity;
+  let went = 0;
+  for (let t = 0; t < 14; t += 1 / 30) {
+    sim.update(1 / 30, player);
+    least = Math.min(least, unit.speed);
+    went += unit.speed / 30;
+  }
+  assert.ok(least > 20, `it never went under ${(least * 3.6).toFixed(0)} km/h`);
+  assert.ok(went > 400, `${Math.round(went)} m in 14 s`);
+  assert.ok(civs.every((c) => c.mode !== 'wreck'), 'and none is a wreck');
 });

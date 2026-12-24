@@ -413,6 +413,10 @@ window.__lowbeam = {
     get active() {
       return drive?.races?.active ?? null;
     },
+    /** Every race that is on, the nearest first. */
+    get list() {
+      return drive?.races?.list ?? [];
+    },
     start() {
       return drive ? drive.startRace() : null;
     },

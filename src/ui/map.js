@@ -292,7 +292,7 @@ export class MapScreen {
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
-   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRace?: () => any, getNet?: () => any }} [opts]
+   * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRaces?: () => any[], getNet?: () => any }} [opts]
    */
   constructor(ui, world = null, getMarkers, getRoute, setWaypoint, clearWaypoint, opts = {}) {
     this.el = document.createElement('section');
@@ -319,7 +319,7 @@ export class MapScreen {
       }
       return out;
     });
-    this.getRace = opts.getRace ?? (() => lb()?.races?.active ?? null);
+    this.getRaces = opts.getRaces ?? (() => lb()?.races?.list ?? []);
     this.getNet = opts.getNet ?? (() => lb()?.drive?.trafficNet ?? lb()?.tracker?.net ?? null);
 
     this.data = null;
@@ -1227,9 +1227,9 @@ export class MapScreen {
 
     this.renderRoadLayer(g, view, cx, cy, z, dpr, alpha * lerp(lerp(LIVE.roads, LIVE.roadsNear, clamp((z - 1) / 1.5, 0, 1)), 1, photo));
 
-    const race = this.getRace ? this.getRace() : null;
-    const racePts = race?.route?.points;
-    if (racePts && racePts.length >= 2) {
+    for (const race of this.getRaces()) {
+      const racePts = race?.route?.points;
+      if (!racePts || racePts.length < 2) continue;
       g.save();
       g.globalAlpha *= 0.85;
       g.lineCap = 'round';

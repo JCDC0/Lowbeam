@@ -95,8 +95,8 @@ test('a Rhino drives head-on at the player', () => {
 });
 
 test('at heat 4 and up a unit aims at the player flank to ram', () => {
-  // Close in, a cruiser at heat 5 aims at the player's flank, so it does not line up on the
-  // straight line to the car the way a heat 1 cruiser does.
+  // Close in, a Rhino at heat 5 aims at the player's flank, so it does not line up on the
+  // straight line to the car the way a heat 1 one does.
   const heading = (heat, dist) => {
     const sim = new TrafficSim(net, { seed: 19, target: 0, rivals: 0, patrols: 0 });
     sim.heat = heat;
@@ -104,7 +104,7 @@ test('at heat 4 and up a unit aims at the player flank to ram', () => {
     const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
     net.sample(lane, 1500, q);
     const player = { x: q.x, z: q.z, speed: 0, vx: 0, vz: 0 };
-    const a = sim.spawnUnit(player, 'police', Math.max(10, dist - 5), dist + 60);
+    const a = sim.spawnUnit(player, 'police-heavy', Math.max(10, dist - 5), dist + 60);
     a.x = player.x + 4;
     a.z = player.z - dist;
     a.yaw = 0;

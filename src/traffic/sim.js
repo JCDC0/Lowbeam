@@ -54,7 +54,7 @@ import { RACE } from '../race/street-race.js';
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, rest?: number } | null,
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
- *   pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
+ *   wayUntil?: number, pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
  *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
@@ -219,6 +219,8 @@ const CONTACT_RANGE = 6;
 /** Half the player's car, for the gap a unit keeps; and how far into it a ramming unit aims. */
 const PLAYER_HALF = 2.2;
 const RAM_REACH = 1.5;
+/** The gap a unit that does not ram keeps to the player it follows, meters. */
+const KEEP_OFF = 1;
 /** Close following rule between two chasing police units in `stepChase`. */
 export const POLICE_GAP = 3.0;
 export const POLICE_HEADWAY = 0.25;
@@ -252,7 +254,9 @@ export const SLOT_RANGE = 150;
 /** Hysteresis distances (m) before switching to a free slot or swapping two assigned slots. */
 const SLOT_FREE_SWAP = 6;
 const SLOT_PAIR_SWAP = 10;
-/** Duration (s) and start-to-start interval (s) for heat-4+ door/bumper ramming pushes. */
+/** From this heat on the kinds that ram (`rams`) do, one at a time. */
+const RAM_HEAT = 3;
+/** Duration (s) and start-to-start interval (s) for door/bumper ramming pushes. */
 export const RAM_DURATION = 1.5;
 export const RAM_EVERY_MIN = 4;
 export const RAM_EVERY_MAX = 6;
@@ -274,6 +278,12 @@ export const SWARM_SLOTS = [
   { id: 6, along: -9.0, across: 4.1, role: 'row', front: false, tier: 2, wide: true },
   { id: 7, along: -9.0, across: -4.1, role: 'row', front: false, tier: 2, wide: true },
 ];
+/**
+ * Right of way: a civilian up to `ahead` m in front of a siren pulls to the curb by `shy` m and rolls at `crawl` m/s, one in an inner lane changes
+ * to the outer one or hurries on. A unit does not brake for them: it squeezes past with up to `past` m off its lane, and shoves aside at `aside` m/s
+ * whoever is still in its way, as if it closed at no more than `shove` m/s. Vehicles of `heavy` kg and up are driven round.
+ */
+export const SIREN = { ahead: 110, shy: 1.5, crawl: 6, hold: 1.2, every: 0.2, past: 1.5, shove: 8, aside: 4.5, heavy: 4000 };
 /** Behind a racer the first `CHASE_FREE` units drive free, the first of them to places round it, the others wherever there is room. */
 export const CHASE_FREE = 10;
 const CHASE_PLACES = [0, 1, 2, 3, 6, 7].map((k) => SWARM_SLOTS[k]);
@@ -392,6 +402,8 @@ export class TrafficSim {
     /** @type {number | null} */
     this.lastRamUnitId = null;
     this.nextRamAt = 0;
+    /** When the sirens next clear their lanes (`giveWay`). */
+    this.nextWay = 0;
     /** Per-world-chase ram schedules keyed by chase id. @type {Map<number, { unitId: number | null, lastId: number | null, until: number, nextAt: number }>} */
     this.chaseRam = new Map();
     /** Strongest player hit (m/s) on a world-chase unit since the last `WorldChases.step`. */
@@ -1145,6 +1157,10 @@ export class TrafficSim {
         a.ramUntil = 0;
       }
     }
+    if (this.time >= this.nextWay) {
+      this.nextWay = this.time + SIREN.every;
+      this.giveWay(player);
+    }
     if (searching && this.search) this.searchGoals = this.net.lanesAt(this.search.x, this.search.z, -Infinity, 60);
     for (const a of this.agents) {
       a.age += dt;
@@ -1239,7 +1255,7 @@ export class TrafficSim {
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE)
         || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway')
-        || (raceDone && far > RACE.lose);
+        || (raceDone && far > RACE.gone);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
       else if (a.pursuit && a.mode !== 'wreck' && isUnit(a.kind) && far > KEEP) this.lost++;
@@ -1303,6 +1319,85 @@ export class TrafficSim {
     for (const list of this.byLane.values()) list.sort((p, q) => p.s - q.s);
   }
 
+  /** Whether a unit runs with its sirens on after someone. @param {Agent} a */
+  siren(a) {
+    return isUnit(a.kind) && a.mode === 'drive' && !a.leave && ((!!a.pursuit && a.pursuit !== 'search') || !!a.quarry || a.chase?.role === 'unit');
+  }
+
+  /** Whether a siren need not brake for it: a civilian a police car can shove aside. @param {Agent} o */
+  yields(o) {
+    return (o.mode === 'drive' || o.mode === 'knocked') && o.kind.mass < SIREN.heavy && !isUnit(o.kind) && !this.isRival(o) && !o.barrier;
+  }
+
+  /** Clears the lanes ahead of every siren (`SIREN`). @param {{ x: number, y?: number, z: number, speed: number }} player */
+  giveWay(player) {
+    /** @param {Lane} lane @param {number} from @param {number} to */
+    const clear = (lane, from, to) => {
+      for (const o of this.byLane.get(lane) || []) {
+        if (o.s < from || o.s > to || o.mode !== 'drive' || isUnit(o.kind) || this.isRival(o) || this.time < (o.wayUntil ?? 0) - SIREN.hold / 2) continue;
+        o.wayUntil = this.time + SIREN.hold;
+        const outer = o.lane.index > 0 ? (this.net.byRoad.get(o.lane.road.id) || []).find((l) => l.dir === o.lane.dir && l.index === o.lane.index - 1) : null;
+        if (outer) {
+          if (!o.curve && !(o.changeDuration > 0) && this.changeSafe(o, outer, player)) this.startLaneChange(o, outer);
+          o.hurry = o.lane.limit * 1.3;
+          o.hurryUntil = o.pushedUntil = o.wayUntil;
+        } else {
+          o.shy = SIREN.shy;
+          o.shyUntil = o.wayUntil;
+          o.cap = SIREN.crawl;
+          o.capUntil = o.wayUntil;
+        }
+      }
+    };
+    for (const a of this.agents) {
+      if (!this.siren(a)) continue;
+      for (const lane of this.net.byRoad.get(a.lane.road.id) || []) if (lane.dir === a.lane.dir) clear(lane, a.s - 4, a.s + SIREN.ahead);
+      const left = a.lane.length - a.s;
+      if (a.end && left < SIREN.ahead) for (const lane of this.net.byRoad.get(a.end.lane.road.id) || []) if (lane.dir === a.end.lane.dir) clear(lane, a.end.toS, a.end.toS + SIREN.ahead - left);
+    }
+  }
+
+  /** How far off its lane a siren goes to get past the next civilian in it, meters to the left. @param {Agent} a */
+  squeeze(a) {
+    let near = Math.max(14, a.speed * 1.6);
+    let off = 0;
+    for (const o of this.byLane.get(a.lane) || []) {
+      const d = o.s - a.s;
+      if (d < -(a.kind.length + o.kind.length) / 2 || d > near || !this.yields(o)) continue;
+      near = d;
+      const q = this.net.sample(a.lane, o.s, this._r);
+      const at = (o.x - q.x) * q.tz - (o.z - q.z) * q.tx;
+      const need = (a.kind.width + o.kind.width) / 2 + 0.35;
+      // Past the right of a car at the curb, and between the lanes past one in the inner lane.
+      const side = Math.abs(at) > 0.4 ? -Math.sign(at) : a.lane.index > 0 ? 1 : -1;
+      off = Math.abs(at) > need ? 0 : clamp(at + side * need, -SIREN.past, SIREN.past);
+    }
+    return off;
+  }
+
+  /** A siren meets a civilian in its way: the unit drives on, the other one goes to the side. @param {Agent} u @param {Agent} o @param {boolean} first whether this is the step's first look at them */
+  shoveAside(u, o, first) {
+    const U = this.bodyOfAgent(u);
+    const O = this.bodyOfAgent(o);
+    U.mass = U.inertia = Infinity;
+    const closing = Math.hypot(u.vx - o.vx, u.vz - o.vz);
+    const share = closing > SIREN.shove ? SIREN.shove / closing : 1;
+    U.vx = o.vx + (u.vx - o.vx) * share;
+    U.vz = o.vz + (u.vz - o.vz) * share;
+    const hit = collideCars(U, O);
+    if (hit <= 0) return;
+    const leftX = Math.cos(u.yaw);
+    const leftZ = -Math.sin(u.yaw);
+    const side = (o.x - u.x) * leftX + (o.z - u.z) * leftZ < -0.3 ? -1 : 1;
+    const want = SIREN.aside - (O.vx * leftX + O.vz * leftZ) * side;
+    if (want > 0) {
+      O.vx += leftX * side * want;
+      O.vz += leftZ * side * want;
+    }
+    this.applyBody(o, O);
+    if (first) this.knock(o, Math.max(3, hit), u.kind.mass);
+  }
+
   /**
    * The nearest obstacle ahead of an agent: another agent, a red light or the player.
    * @param {Agent} a @param {{ x: number, z: number, speed: number }} player @param {Lane} [lane]
@@ -1313,8 +1408,9 @@ export class TrafficSim {
     const racing = !!(a.race && !a.race.done) || this.time < (a.pushedUntil ?? 0);
     const list = this.byLane.get(lane) || [];
     const half = a.kind.length / 2;
+    const siren = this.siren(a);
     for (const o of list) {
-      if (o === a) continue;
+      if (o === a || (siren && this.yields(o))) continue;
       let ds = o.s - a.s;
       if (lane.closed && ds < 0) ds += lane.length;
       if (ds <= 0) continue;
@@ -1334,7 +1430,7 @@ export class TrafficSim {
     if (gap > room && a.end && room < scanDist) {
       for (const o of this.byLane.get(a.end.lane) || []) {
         const ds = o.s - a.end.toS;
-        if (ds < -2) continue;
+        if (ds < -2 || (siren && this.yields(o))) continue;
         const s0 = this.isRival(a) ? 1.0 : MIN_GAP;
         const reach = o.mode === 'parked' ? Math.max(o.kind.length, o.kind.width) / 2 : o.kind.length / 2;
         const physicalDist = room + ds - half - reach;
@@ -1418,7 +1514,7 @@ export class TrafficSim {
     const tz = Math.cos(a.yaw);
     const ahead = px * tx + pz * tz;
     const side = px * tz - pz * tx;
-    if (!a.pursuit && ahead > 0 && ahead < scanDist && Math.abs(side) < 2.3) {
+    if (!(a.pursuit && a.kind.rams) && ahead > 0 && ahead < scanDist && Math.abs(side) < 2.3) {
       const g = ahead - half - 2.2;
       if (g < gap) {
         gap = g;
@@ -2059,7 +2155,7 @@ export class TrafficSim {
     // Where it is from its lane, to the left and along it and where it wants to be: a panicking car at the curb.
     let e = (a.ex || 0) * q.tz - (a.ez || 0) * q.tx;
     const along = ((a.ex || 0) * q.tx + (a.ez || 0) * q.tz) * Math.exp(-dt * 2);
-    const aim = a.pass ? a.pass.off : (a.shy && this.time < (a.shyUntil ?? 0) ? a.shy : 0);
+    const aim = a.pass ? a.pass.off : (a.shy && this.time < (a.shyUntil ?? 0) ? a.shy : this.siren(a) ? this.squeeze(a) : 0);
     const v = a.speed;
     // The bend of the road itself is steered along with; the nose is only what the car stands off it.
     const went = a.steer && this.time - a.steer.time < dt * 1.5 ? a.steer.yaw : laneYaw;
@@ -2353,7 +2449,7 @@ export class TrafficSim {
       }
     }
 
-    if (this.heat < 4) {
+    if (this.heat < RAM_HEAT) {
       this.ramUnitId = null;
       for (const a of eligible) a.ramUntil = 0;
       return;
@@ -2368,11 +2464,17 @@ export class TrafficSim {
     }
     if (this.ramUnitId == null && this.time >= this.nextRamAt) {
       const cands = eligible.filter((a) => {
-        if (a.slotId == null) return false;
+        if (a.slotId == null || !a.kind.rams) return false;
         const s = SWARM_SLOTS[a.slotId];
         if (!s || (s.role !== 'door' && s.role !== 'bumper')) return false;
         return Math.hypot(a.x - player.x, a.z - player.z) < 25;
       });
+      if (!cands.length) {
+        // The ones that ram wait farther back: the nearest changes places with a car at the player's side.
+        const heavy = eligible.find((a) => a.kind.rams && a.slotId != null && Math.hypot(a.x - player.x, a.z - player.z) < 45);
+        const light = heavy && eligible.find((a) => !a.kind.rams && a.slotId != null && ['door', 'bumper'].includes(SWARM_SLOTS[a.slotId].role));
+        if (heavy && light) [heavy.slotId, light.slotId] = [light.slotId, heavy.slotId];
+      }
       if (cands.length) {
         const pool = cands.length > 1 ? cands.filter((a) => a.id !== this.lastRamUnitId) : cands;
         const chosen = pool[Math.floor(this.rng.next() * pool.length)];
@@ -2641,7 +2743,7 @@ export class TrafficSim {
         let ram = this.chaseRam.get(chase.id);
         if (!ram) this.chaseRam.set(chase.id, (ram = { unitId: null, lastId: null, until: 0, nextAt: this.time + 2.5 }));
         if (ram.unitId === a.id && this.time >= ram.until) ram.unitId = null;
-        if (ram.unitId == null && this.time >= ram.nextAt && realDist < 25 && a.id !== ram.lastId) {
+        if (a.kind.rams && ram.unitId == null && this.time >= ram.nextAt && realDist < 25 && a.id !== ram.lastId) {
           ram.unitId = a.id;
           ram.lastId = a.id;
           ram.until = this.time + 1.2;
@@ -2650,7 +2752,7 @@ export class TrafficSim {
         ramming = ram.unitId === a.id && this.time < ram.until;
       }
     } else {
-      ramming = this.heat >= 4 && this.ramUnitId === a.id && this.time < (a.ramUntil ?? 0);
+      ramming = this.heat >= RAM_HEAT && this.ramUnitId === a.id && this.time < (a.ramUntil ?? 0);
     }
     let slotAlong = slot ? slot.along : 0;
     let slotAcross = slot ? slot.across : 0;
@@ -2809,6 +2911,7 @@ export class TrafficSim {
         }
         continue;
       }
+      if (this.yields(o)) continue;
       const oWidth = o.mode === 'parked'
         ? Math.max(o.kind.width, o.kind.length)
         : (o.mode === 'wreck' ? this.projectedHalfWidth(o, sinYaw, cosYaw) * 2 : o.kind.width);
@@ -2870,7 +2973,7 @@ export class TrafficSim {
       v0 = Math.min(v0, Math.max(0, player.speed + matchDelta));
     } else if (!slot && realDist <= 30) {
       const approach = Math.sqrt(2 * 3.5 * Math.max(0, realDist - 4.5));
-      const matchMargin = heat >= 2 ? (realDist < CONTACT_RANGE ? 3 : 1.5) : (realDist < CONTACT_RANGE ? 0.5 : 0);
+      const matchMargin = heat >= 2 && a.kind.rams ? (realDist < CONTACT_RANGE ? 3 : 1.5) : (realDist < CONTACT_RANGE ? 0.5 : 0);
       const maxClose = Math.max(matchMargin, Math.min(approach, 8));
       v0 = Math.min(v0, player.speed + maxClose);
     } else if (slot && realDist <= 30 && player.speed <= 2) {
@@ -2939,8 +3042,15 @@ export class TrafficSim {
     const toward = (sinYaw * (player.x - a.x) + cosYaw * (player.z - a.z)) / Math.max(realDist, 1e-3);
     if (toward > 0.85 && !ramming && !slot) {
       const pAlong = (player.vx ?? 0) * sinYaw + (player.vz ?? 0) * cosYaw;
-      const gap = realDist - a.kind.length / 2 - PLAYER_HALF + (heat >= 2 ? RAM_REACH : 0);
+      const gap = realDist - a.kind.length / 2 - PLAYER_HALF + (heat >= 2 && a.kind.rams ? RAM_REACH : 0);
       acc = Math.min(acc, idm(a.speed, v0, a.kind.accel * 1.6, Math.max(0.2, gap), a.speed - pAlong, true));
+    }
+
+    if (!a.kind.rams && toward > 0.9) {
+      const gap = realDist - a.kind.length / 2 - PLAYER_HALF - KEEP_OFF;
+      const closing = a.speed - Math.max(0, (player.vx ?? 0) * sinYaw + (player.vz ?? 0) * cosYaw);
+      const need = gap <= 0.3 ? 11 : (closing * closing) / (2 * gap);
+      if (closing > 0 && need > ARRIVE_DECEL + 1) acc = Math.min(acc, -Math.min(11, need));
     }
 
     a.brake = acc < -1.2 ? 1 : 0;
@@ -3296,7 +3406,7 @@ export class TrafficSim {
     const scanDist = Math.max(90, a.speed * 3);
     /** @param {Agent} o @param {number} ds */
     const take = (o, ds) => {
-      if (o === a || ds <= 0) return;
+      if (o === a || ds <= 0 || this.yields(o)) return;
       if (o.free && Math.hypot(o.x - a.x, o.z - a.z) > ds + 8) return;
       const isParked = o.mode === 'parked' || !!o.barrier;
       const isWreck = o.mode === 'wreck';
@@ -3307,7 +3417,7 @@ export class TrafficSim {
         v = (isWreck || isParked) ? 0 : o.speed;
         sameChase = o.chase?.id === chaseId && o.mode === 'drive';
         parked = isParked;
-        slow = isWreck || isParked || (o.speed < packSpeed - 4 && (!sameChase || o.speed < 4));
+        slow = isWreck || isParked || (o.speed < packSpeed - 4 && (!sameChase || o.speed < packSpeed * 0.7));
       }
     };
     for (const o of this.byLane.get(lane) || []) {
@@ -3388,7 +3498,7 @@ export class TrafficSim {
     }
 
     const effAccel = a.kind.accel * 1.6;
-    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.5, 3.5, 10) : 10 + (a.speed - 20) * 0.35;
+    const wantedGap = a.speed <= 20 ? clamp(a.speed * 0.35, 3, 7) : 7 + (a.speed - 20) * 0.3;
     let acc;
     if (lead.sameChase) {
       if (lead.gap < 2.0) {
@@ -3398,7 +3508,7 @@ export class TrafficSim {
         const tgt = Math.max(0, lead.v - drop);
         acc = clamp((tgt - a.speed) * 2.5, -9, effAccel);
       } else {
-        const tgt = Math.min(v0, lead.v + clamp((lead.gap - wantedGap) * 0.6, 0, 12));
+        const tgt = Math.min(v0, lead.v + clamp(lead.gap - wantedGap, 0, 14));
         acc = clamp((tgt - a.speed) * 2.2, -9, effAccel);
       }
       // One ahead that a crash has slowed: brake for the room there is, or the whole column runs into it.
@@ -4674,6 +4784,12 @@ export class TrafficSim {
           const o = this.agents[j];
           if (Math.abs(o.x - a.x) > 12 || Math.abs(o.z - a.z) > 12 || Math.abs(o.y - a.y) > 2.5) continue;
           if (a.mode === 'parked' && o.mode === 'parked') continue;
+          // One the player knocked into it hits it like anything else, and pays the player.
+          if (this.siren(a) ? this.yields(o) && !this.creditsPlayer(o) : this.siren(o) && this.yields(a) && !this.creditsPlayer(a)) {
+            if (this.siren(a)) this.shoveAside(a, o, it === 0);
+            else this.shoveAside(o, a, it === 0);
+            continue;
+          }
           // The first test of `collideCars`, before two bodies are made for it.
           if (Math.hypot(a.x - o.x, a.z - o.z) > (a.kind.length + o.kind.length) / 2 + 1) continue;
 

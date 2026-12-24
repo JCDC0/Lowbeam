@@ -1781,9 +1781,6 @@ body.hud-bow .bow-br { --bow: rotateY(-16deg) rotateX(12deg); transform-origin: 
 #pursuit-hud svg {
   align-self: center;
 }
-#pursuit-hud .ph-result {
-  top: 21vh;
-}
 
 /* Screen FX settings pills. */
 .ac-pills { display: flex; gap: 6px; flex-wrap: wrap; }

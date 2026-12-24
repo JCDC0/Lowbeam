@@ -15,7 +15,8 @@ test('the police units are kinds the renderer can draw but the civilian pool nev
     assert.ok(!KINDS.includes(k), `${k.id} must stay out of the weighted civilian pool`);
     assert.ok(!RIVALS.includes(k), `${k.id} is not a street racer`);
   }
-  assert.equal(UNIT_KINDS.length, 4, 'a cruiser, an unmarked, a heavy and an interceptor');
+  assert.equal(UNIT_KINDS.length, 5, 'a cruiser, an unmarked, a heavy, a Charger and an interceptor');
+  assert.deepEqual(UNIT_KINDS.filter((k) => k.rams).map((k) => k.id), ['police-heavy', 'police-muscle'], 'only the heavy ones ram');
   assert.ok(UNIT_BY_ID.get('police').lightBar, 'the cruiser has a light bar');
   assert.ok(UNIT_BY_ID.get('police-fast').hidden, 'the unmarked unit hides its lights');
   assert.ok(UNIT_BY_ID.get('police-heavy').headOn, 'the Rhino drives head-on');

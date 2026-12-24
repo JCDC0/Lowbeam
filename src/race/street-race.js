@@ -28,7 +28,7 @@ import { RIVALS } from '../traffic/kinds.js';
  * @typedef {{
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
- *   player: RacePlayer | null, waiting: number,
+ *   player: RacePlayer | null, waiting: number, away: number,
  * }} ActiveRace
  * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
  * The player in a race: the leg they are on, the meters left, the seconds off the route, the place, and the meters to the car
@@ -36,15 +36,23 @@ import { RIVALS } from '../traffic/kinds.js';
  * @typedef {{ type: 'finish', place: number, total: number, prize: number } | { type: 'out', reason: string }} RaceNews
  */
 
+/**
+ * Up to `most` races run at once: one `min` to `max` m from the player, the others `far` m away round the map. The next starts `every` s after the
+ * last one did. A race `lose` m away ends unseen, a car that is home goes past `gone` m.
+ */
 export const RACE = {
-  every: [50, 110],
-  first: 25,
+  most: 4,
+  every: [12, 30],
+  first: 8,
   racers: [3, 4],
   length: [2000, 4000],
   grid: 14,
   min: 220,
   max: 430,
-  lose: 700,
+  far: [600, 1600],
+  near: 600,
+  lose: 2600,
+  gone: 700,
   time: 150,
   police: 0.6,
 };
@@ -346,8 +354,8 @@ export class StreetRaces {
     this.nextId = 1;
     /** What happened to the player since `takeNews`. @type {RaceNews[]} */
     this.news = [];
-    /** @type {ActiveRace | null} */
-    this._active = null;
+    /** The races that are on, the nearest first. @type {ActiveRace[]} */
+    this.list = [];
     /** @type {Agent[]} */
     this.leaving = [];
     this._q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
@@ -368,13 +376,13 @@ export class StreetRaces {
     }
   }
 
-  /** @returns {ActiveRace | null} */
+  /** The race the player is in, or else the nearest one. @returns {ActiveRace | null} */
   get active() {
-    return this._active;
+    return this.list.find((r) => r.player) ?? this.list[0] ?? null;
   }
 
   reset() {
-    this._active = null;
+    this.list = [];
     this.news.length = 0;
     this.leaving.length = 0;
     this.timer = RACE.first;
@@ -386,7 +394,7 @@ export class StreetRaces {
 
   /** Whether the player is in the race that is on. */
   get joined() {
-    return !!this._active?.player;
+    return this.list.some((r) => r.player);
   }
 
   /** What happened to the player since the last call. */
@@ -394,19 +402,20 @@ export class StreetRaces {
     return this.news.splice(0);
   }
 
-  /** Whether the player may join now: beside a racing car, on the route, with enough of it left. @param {RaceScene['player']} player */
+  /** The race the player may join now: beside a racing car, on the route, with enough of it left. @param {RaceScene['player']} player */
   joinable(player) {
-    const race = this._active;
-    if (!race || race.player) return false;
-    if (!race.cars.some((a) => racing(a) && Math.hypot(a.x - player.x, a.z - player.z) < JOIN.range)) return false;
-    const on = progressOn(this.net, race.route, player);
-    return !!on && on.left > JOIN.left;
+    if (this.joined) return null;
+    return this.list.find((race) => {
+      if (!race.cars.some((a) => racing(a) && Math.hypot(a.x - player.x, a.z - player.z) < JOIN.range)) return false;
+      const on = progressOn(this.net, race.route, player);
+      return !!on && on.left > JOIN.left;
+    }) ?? null;
   }
 
   /** Puts the player in the race. @param {RaceScene['player']} player */
   join(player) {
-    if (!this.joinable(player)) return false;
-    const race = /** @type {ActiveRace} */ (this._active);
+    const race = this.joinable(player);
+    if (!race) return false;
     const on = /** @type {{ at: number, left: number }} */ (progressOn(this.net, race.route, player));
     race.player = { ...on, off: 0, place: race.count + 1, gap: 0 };
     race.placeTimer = 0;
@@ -516,15 +525,16 @@ export class StreetRaces {
    * @param {number} count
    * @param {string | null} rallyRoad
    * @param {number} id
+   * @param {number[]} ring meters from the player
    */
-  tryCandidate(piece, sim, scene, count, rallyRoad, id) {
+  tryCandidate(piece, sim, scene, count, rallyRoad, id, ring) {
     const lane = piece.lane;
     const s = Math.min(lane.length - 12, piece.s0 + this.rand() * PIECE);
     if (s < 0) return null;
     const q = this._q;
     this.net.sample(lane, s, q);
     const dist = Math.hypot(q.x - scene.player.x, q.z - scene.player.z);
-    if (dist < RACE.min || dist > RACE.max) return null;
+    if (dist < ring[0] || dist > ring[1]) return null;
     if (scene.seen && scene.seen(q.x, q.y, q.z)) return null;
 
     const targetLen = this.range(RACE.length[0], RACE.length[1]);
@@ -631,14 +641,18 @@ export class StreetRaces {
       patrolAsked: false,
       player: null,
       waiting: 0,
+      away: pick.dist,
     };
-    this._active = active;
+    this.list.push(active);
+    this.list.sort((a, b) => a.away - b.away);
+    this.timer = this.range(RACE.every[0], RACE.every[1]);
+    this.tryBudget = 0;
     return active;
   }
 
   /**
    * Attempts up to `maxTries` candidate starts to launch a race now.
-   * Prefers routes passing within 150 m of the player two times in three.
+   * Prefers routes passing within 150 m of the player two times in three; with a race near the player already, it looks farther out.
    * @param {import('../traffic/sim.js').TrafficSim} sim
    * @param {RaceScene} scene
    * @param {number} maxTries
@@ -646,8 +660,11 @@ export class StreetRaces {
    */
   trySpawn(sim, scene, maxTries, flush = false) {
     const rallyRoad = scene.rally ? (sim.rallyRoad || 'kuro') : sim.rallyRoad;
-    const pieces = this.candidatesNear(scene.player, RACE.min, RACE.max, rallyRoad);
+    const out = this.list.some((r) => r.away < RACE.near);
+    const ring = out ? RACE.far : [RACE.min, RACE.max];
+    const pieces = this.candidatesNear(scene.player, ring[0], ring[1], rallyRoad);
     if (!pieces.length) return null;
+    if (out) this.wantNear = false;
     if (this.wantNear === null) {
       this.wantNear = this.rand() < 2 / 3;
       this.tryCount = 0;
@@ -658,7 +675,7 @@ export class StreetRaces {
     for (let t = 0; t < maxTries; t++) {
       this.tryCount++;
       const piece = pieces[Math.floor(this.rand() * pieces.length)];
-      const pick = this.tryCandidate(piece, sim, scene, count, rallyRoad, id);
+      const pick = this.tryCandidate(piece, sim, scene, count, rallyRoad, id, ring);
       if (!pick) continue;
       if (!this.wantNear || pick.near) {
         this.wantNear = null;
@@ -686,13 +703,13 @@ export class StreetRaces {
   }
 
   /**
-   * Forces a race start now (if none is active) for tests and debug checks.
+   * Forces a race start now for tests and debug checks; with one on it gives the nearest.
    * @param {import('../traffic/sim.js').TrafficSim} sim
    * @param {RaceScene} scene
    * @returns {ActiveRace | null}
    */
   start(sim, scene) {
-    if (this._active) return this._active;
+    if (this.active) return this.active;
     if (scene.pursuit || scene.duel || scene.rally) return null;
     return this.trySpawn(sim, scene, 48, true);
   }
@@ -711,7 +728,7 @@ export class StreetRaces {
       for (const a of this.leaving) {
         if (!sim.agents.includes(a) || a.fade <= 0) continue;
         const far = Math.hypot(a.x - scene.player.x, a.z - scene.player.z);
-        if (far > RACE.lose) {
+        if (far > RACE.gone) {
           a.fade = 0;
           continue;
         }
@@ -724,22 +741,23 @@ export class StreetRaces {
       this.leaving = next;
     }
 
-    const race = this._active;
-    if (!race) {
-      if (scene.pursuit || scene.duel || scene.rally) {
-        this.tryBudget = 0;
-        return null;
-      }
-      this.timer = Math.max(0, this.timer - dt);
-      if (this.timer > 0) return null;
-      this.tryBudget = Math.min(TRIES_PER_SEC, this.tryBudget + dt * TRIES_PER_SEC);
-      const tries = Math.floor(this.tryBudget);
-      if (tries < 1) return null;
-      this.tryBudget -= tries;
-      const started = this.trySpawn(sim, scene, tries);
-      return started;
+    for (const race of [...this.list]) this.stepOne(dt, race, sim, scene);
+    this.list.sort((a, b) => a.away - b.away);
+    if (this.list.length >= RACE.most || scene.pursuit || scene.duel || scene.rally) {
+      this.tryBudget = 0;
+      return null;
     }
+    this.timer = Math.max(0, this.timer - dt);
+    if (this.timer > 0) return null;
+    this.tryBudget = Math.min(TRIES_PER_SEC, this.tryBudget + dt * TRIES_PER_SEC);
+    const tries = Math.floor(this.tryBudget);
+    if (tries < 1) return null;
+    this.tryBudget -= tries;
+    return this.trySpawn(sim, scene, tries);
+  }
 
+  /** One race: the finish, the places, the patrol, the player in it and its end. @param {number} dt @param {ActiveRace} race @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene */
+  stepOne(dt, race, sim, scene) {
     race.time += dt;
     const lastIdx = race.route.legs.length - 1;
     const lastLeg = race.route.legs[lastIdx];
@@ -747,11 +765,13 @@ export class StreetRaces {
     let alive = 0;
     let present = 0;
     let allFar = true;
+    race.away = Infinity;
     for (const a of race.cars) {
       const inSim = sim.agents.includes(a);
       if (!inSim || a.fade <= 0 || a.mode === 'wreck') continue;
       present++;
       const far = Math.hypot(a.x - scene.player.x, a.z - scene.player.z);
+      race.away = Math.min(race.away, far);
       if (far <= RACE.lose) allFar = false;
       if (a.race && !a.race.done) {
         const atFinish = a.race.at >= lastIdx
@@ -792,7 +812,7 @@ export class StreetRaces {
       }
     }
 
-    if (!race.patrolAsked && race.time >= PATROL_AFTER && !scene.pursuit) {
+    if (!race.patrolAsked && race.time >= PATROL_AFTER && race.away < RACE.near && !scene.pursuit) {
       race.patrolAsked = true;
       const hasPatrol = sim.units().some((u) => {
         if (u.mode === 'wreck' || u.undercover) return false;
@@ -820,14 +840,7 @@ export class StreetRaces {
           else this.leaving.push(a);
         }
       }
-      this._active = null;
-      this.timer = this.range(RACE.every[0], RACE.every[1]);
-      this.tryBudget = 0;
-      this.tryCount = 0;
-      this.wantNear = null;
-      this.pendingFallback = null;
+      this.list.splice(this.list.indexOf(race), 1);
     }
-
-    return null;
   }
 }

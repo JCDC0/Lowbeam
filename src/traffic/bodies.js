@@ -182,7 +182,7 @@ export function modelGeometry(data, accent) {
 }
 
 /** The police cars made of a player car's body: which one, and the height its lower half turns dark at. */
-const HERO_UNITS = { 'police-int': { car: 'tsurugi', dark: 0.67 }, 'police-fast': { car: 'hayate', dark: 0 } };
+const HERO_UNITS = { 'police-int': { car: 'tsurugi', dark: 0.67 }, 'police-fast': { car: 'hayate', dark: 0 }, 'police-muscle': { car: 'rampart', dark: 0.62 } };
 
 /** The part of a triangle above (or below) a height, as triangles. @param {number[]} t nine numbers @param {number} y @param {boolean} above */
 function cut(t, y, above) {
@@ -250,7 +250,7 @@ function heroKind(carId, unit) {
 }
 
 /**
- * The model of a kind: a player car's body for the player cars among the racers and for two police
+ * The model of a kind: a player car's body for the player cars among the racers and for three police
  * units, a drawn one (`vehicles/bodies/fleet.js`), or a loaded file; null when it has none.
  * @param {import('./kinds.js').Kind} k
  * @param {Record<string, import('../world/build-lots.js').ModelData>} [models]

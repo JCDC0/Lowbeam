@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.33.1 (2026-12-24)
+
+- BUSTED and ESCAPED appear once: the pursuit HUD's own result card lay over the banner and is gone.
+- The police have right of way: traffic clears the lane ahead of the sirens, and units pass or shove aside what is left without braking for it.
+- Only the heavy SUV and the new Charger (the Rampart in police trim, from heat 3) ram. Cruisers, unmarked cars and interceptors chase and keep a small gap.
+- Up to four street races run at once, near the player and round the map, and a new one starts every 12 to 30 s.
+
 ## 0.33.0 (2026-12-24)
 
 - The Blacklist of 0.29.0 is taken out (Jc: too close to the original). Duels with the racers on the expressway, street races and their prizes stay as they were.

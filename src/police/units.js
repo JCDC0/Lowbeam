@@ -19,10 +19,10 @@ const UNMARKED_PAINT = [0x14161c];
 const INTERCEPTOR_PAINT = [0xf4f4f2];
 
 /**
- * The four unit kinds. `model` names an existing body in `traffic/bodies.js` until Claude's
+ * The five unit kinds. `model` names an existing body in `traffic/bodies.js` until Claude's
  * police models land; `lightBar` and `headOn` drive the renderer's flares (a light bar, a Rhino
  * that drives straight at you from ahead); `top` is the unit's top speed in km/h, which is what
- * the player has to beat to outrun it.
+ * the player has to beat to outrun it. `rams` is who runs into the player on purpose: the heavy ones; the others only chase.
  * @type {Kind[]}
  */
 export const UNIT_KINDS = [
@@ -38,8 +38,13 @@ export const UNIT_KINDS = [
   },
   {
     id: 'police-heavy', name: 'Heavy SUV (Rhino)', length: 4.9, width: 2.0, height: 1.9, mass: 2400, accel: 3.4, top: 225, hp: 260, bounty: 20000,
-    speed: [1.0, 1.3], paint: CRUISER_PAINT, accent: 0x14161c, model: 'suv', lightBar: true, headOn: true,
+    speed: [1.0, 1.3], paint: CRUISER_PAINT, accent: 0x14161c, model: 'suv', lightBar: true, headOn: true, rams: true,
     weights: { expressway: 3, arterial: 3, street: 3, ramp: 1, mountain: 0 },
+  },
+  {
+    id: 'police-muscle', name: 'Charger', length: 4.9, width: 1.9, height: 1.36, mass: 1950, accel: 5.4, top: 290, hp: 180, bounty: 14000,
+    speed: [1.4, 1.8], paint: CRUISER_PAINT, accent: 0x14161c, model: 'rv-v8drift', lightBar: true, rams: true,
+    weights: { expressway: 3, arterial: 2, street: 2, ramp: 1, mountain: 1 },
   },
   {
     id: 'police-int', name: 'Interceptor', length: 4.6, width: 2.0, height: 1.24, mass: 1450, accel: 6.6, top: 340, hp: 120, bounty: 12000,
@@ -53,7 +58,7 @@ export const UNIT_BY_ID = new Map(UNIT_KINDS.map((k) => [k.id, k]));
 
 /**
  * The unit kind ids on the road at a heat level, straight from the Most Wanted table: two or
- * three cruisers at 1, more cruisers at 2, unmarked fast units and the helicopter at 3, the
+ * three cruisers at 1, more cruisers at 2, unmarked fast units, the first Charger and the helicopter at 3, the
  * Rhinos and roadblocks at 4, and interceptors at 5. The list is what the sim spawns.
  * @param {number} heat 1 to 5
  * @returns {string[]}
@@ -63,9 +68,9 @@ export function roster(heat) {
   switch (h) {
     case 1: return ['police', 'police', 'police'];
     case 2: return ['police', 'police', 'police', 'police', 'police', 'police'];
-    case 3: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast'];
-    case 4: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy'];
-    default: return ['police', 'police', 'police', 'police', 'police', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy', 'police-int', 'police-int', 'police-int'];
+    case 3: return ['police', 'police', 'police', 'police', 'police-muscle', 'police-fast', 'police-fast', 'police-fast'];
+    case 4: return ['police', 'police', 'police', 'police-muscle', 'police-muscle', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy'];
+    default: return ['police', 'police', 'police', 'police-muscle', 'police-muscle', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy', 'police-int', 'police-int', 'police-int'];
   }
 }
 
