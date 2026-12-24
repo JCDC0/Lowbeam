@@ -221,6 +221,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/world-chase.js` | The police after street racers, up to thirty cars at heat 5 (pure) |
 | `src/race/job.js`, `job-view.js` | Courier jobs: cargo, offers, pay (pure), and their rings on the road |
 | `src/race/cash.js`, `cash-view.js` | Yen bills that fly out of cars the player hits, and who picks them up (pure); their one draw call |
+| `src/race/run.js`, `src/ui/draft.js` | The bonuses of a run: rarities, rolls, luck, what they change (pure); the three cards |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The transport helicopter with police cars clamped under it (`LOADS`, `planDrop`, `Carrier`, `DropSchedule`) and its view (`CARRIER_MODELS`, `LIVERIES`) |
@@ -246,9 +247,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.49.0)
+## Current state (0.50.0)
 
-994 tests pass; the type check is clean. By area:
+1017 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -265,6 +266,11 @@ After a jump of the camera all of the hidden ground is looked at in the same fra
 **Yen bills (0.48.0, Jc).** `race/cash.js`: a car the player hits at 4 m/s or more loses bills of 1,000 yen (`billsFor`: a racer 3 to 16 of its 20 at once, a police car 1 or 2 of 3, a civilian its only one; a wreck all of them). They fly up, flutter down and lie for 16 s. The player gets those within 3.4 m, straight into the money (not at risk);
 any moving car that drives over one keeps it in `Agent.wallet`, and the next hit shakes what it picked up out again, all at once. Bills keep to the road under a deck, bounce off rails and float. `TrafficSim.struck` names the cars hit in the last step.
 On the map screen the car takes a real lane through the toll gates (`Drive.tollLane`). A patrol that comes the other way in the next lane is no near miss (`NEAR_MISS.oncoming`). A race is announced when the player first comes beside it.
+
+**Run bonuses (0.50.0, `tasks/P26-1-run-bonuses.md`, Jc's decisions in `P20-roguelike-research.md`).** `race/run.js` (pure): 12 `BONUSES` in five `RARITIES`, a pick of three. A pick is earned by an escape with 15,000 yen or more, each new highest heat of the run (the one at 5 has a PROTOTYPE), every sixth police car taken down, a race or a duel won, and a courier job with 75 % of its cargo (`Drive.earnPick`).
+It opens by itself after 1.2 s of calm, in a pursuit, race, duel or time attack only with U or the right stick to the right; meanwhile the world runs at 12 % and `coast` holds the road (`Drive.stepDraft`). 1, 2, 3 pick, R swaps the three (once a run), Backspace takes 5,000 yen and some luck. `ui/draft.js` draws it (`tools/draft.html` shows it), `audio.draft` sounds it, the pause screen lists the run (`runHtml`).
+The bonuses are numbers (`Run.mods`, one object for good) that hang on the car's state (`s.run`) and the arsenal (`arsenal.run`); each module reads its own and is as before without them. `CARS`, `upgrades.js` and `WEAPONS` never change. Luck and heat shift the odds (`odds`), and dry spells end after 5, 10 and 20 picks; rolls come from a saved seed, so a reload shows the same cards.
+A run ends with a bank at a hideout, which pays 5 % more a bonus (50 at most), with a bust, or by leaving a pursuit. In the cooldown a hideout lets the player in and ends the chase (`bankBounty`). `node tools/runbench.mjs` measures the odds.
 
 **Street lamps (0.47.0, `tasks/P24-1-town-lights.md`, `P22-night-audit.md`), Kuroshio only.** About 3,000 lamps. Every town street has a row (`placeLamps`, `planRunPositions` in `scatter.js`: the crossings first, 9 m past each, then at most 34 m apart): warm white downtown (`WARM_LED`), sodium on the main roads, at their crossings, on the bridge and at every exit's nose, and small cold ones on every second utility pole in the back streets (`POLE_LAMP` in `poles.js`). Mountain and forest roads stay dark on purpose. Since 0.48.0 (`tasks/P25-1-night-leftovers.md`) also at all but 10 crossings with lights, at job places, lay-bys and dead-end boards. Signs are lit by the sun by day and by themselves at night; shopfronts come in four kinds (`shopfrontAtlas`).
 Machines are placed before lamps and poles, which keep clear of them. The pools of light fall off smoothly (no bands), and the shine of a wet road is `gWet` in `psx.js`. It costs 1.2 to 1.9 ms a frame in town at night.

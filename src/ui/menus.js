@@ -1125,9 +1125,12 @@ export function pauseScreen(ui) {
     ui,
     'pause',
     `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
+     <div class="run" style="display:none"><h4>RUN</h4><div class="run-body"></div></div>
      <div class="keys"></div></div>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
+  const runEl = /** @type {HTMLElement} */ (s.el.querySelector('.run'));
+  const runBody = /** @type {HTMLElement} */ (s.el.querySelector('.run-body'));
   const keysEl = /** @type {HTMLElement} */ (s.el.querySelector('.keys'));
   let sel = 0;
   /** @type {string | null} */
@@ -1147,6 +1150,12 @@ export function pauseScreen(ui) {
         mark();
       }
       s.show(on);
+    },
+    /** Shows the active run section, or hides it when `html` is empty. @param {string} html */
+    run(html) {
+      const has = typeof html === 'string' && html.trim().length > 0;
+      runEl.style.display = has ? 'block' : 'none';
+      fill(runBody, has ? html : '');
     },
     /**
      * @param {import('../core/input.js').Input} input

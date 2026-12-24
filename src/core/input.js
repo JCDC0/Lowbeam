@@ -28,6 +28,7 @@ export const KEYS = {
   reset: ['KeyR', ''],
   interact: ['KeyF', ''],
   challenge: ['KeyH', ''],
+  bonus: ['KeyU', ''],
   map: ['Tab', ''],
   pause: ['Escape', ''],
   confirm: ['Enter', 'NumpadEnter'],
@@ -56,6 +57,7 @@ export const CONTROL_ACTIONS = /** @type {const} */ ([
   'reset',
   'interact',
   'challenge',
+  'bonus',
   'map',
   'pause',
 ]);
@@ -80,6 +82,7 @@ export const ACTION_LABELS = {
   reset: 'RESET / TOW',
   interact: 'USE / JOB / REFUEL',
   challenge: 'RACE / DUEL',
+  bonus: 'PICK A BONUS',
   map: 'TACTICAL MAP',
   pause: 'PAUSE',
 };
@@ -104,11 +107,12 @@ export const PAD_LABELS = {
   reset: 'RIGHT STICK UP',
   interact: 'HOLD B BUTTON',
   challenge: 'R3 (RIGHT STICK CLICK)',
+  bonus: 'RIGHT STICK RIGHT',
   map: 'BACK BUTTON',
   pause: 'START BUTTON',
 };
 
-/** Standard gamepad buttons for each action. While driving no two share one; reset and the engine key are flicks of the right stick (`poll`). */
+/** Standard gamepad buttons for each action. While driving no two share one; reset, the engine key and the pick of a bonus are flicks of the right stick (`poll`). */
 export const PAD = {
   throttle: [7],
   brake: [6],
@@ -314,6 +318,7 @@ export class Input {
     const ry = this.pad.axes[3] || 0;
     flick('reset', ry < -0.85, 104);
     flick('engine', ry > 0.85, 105);
+    flick('bonus', (this.pad.axes[2] || 0) > 0.85, 106);
   }
 
   /** One-shot: true on the frame the action was pressed. @param {string} action */

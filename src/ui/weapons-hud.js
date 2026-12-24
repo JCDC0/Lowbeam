@@ -219,7 +219,7 @@ export class WeaponsHud {
   /** @param {HTMLElement} parent */
   constructor(parent) {
     this.skillSegs = skillArc(SLOT_COUNT, SKILL_ARC.width, SKILL_ARC.rise, SKILL_ARC.gap);
-    this.chargeSegs = skillArc(3, SKILL_ARC.width, SKILL_ARC.rise, SKILL_ARC.chargeGap);
+    this.chargeSegs = [];
 
     this.el = document.createElement('div');
     this.el.id = 'weapons-hud';
@@ -253,13 +253,7 @@ export class WeaponsHud {
                 <feGaussianBlur stdDeviation="3.2" />
               </filter>
             </defs>
-            <g class="wh-bars" transform="translate(0, -${SKILL_ARC.chargeOffset})">
-              ${this.chargeSegs.map((seg, i) => `
-                <g class="wh-bar" data-bar="${i}">
-                  <path class="wh-charge-bg" d="${seg.d}" />
-                  <path class="wh-charge-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
-                </g>`).join('')}
-            </g>
+            <g class="wh-bars" transform="translate(0, -${SKILL_ARC.chargeOffset})"></g>
             <g class="wh-skills">
               ${this.skillSegs.map((seg, i) => {
                 const rad = (seg.angleDeg * Math.PI) / 180;
@@ -316,15 +310,16 @@ export class WeaponsHud {
       };
     });
 
-    this.barEls = Array.from(this.el.querySelectorAll('.wh-bar')).map((node) => ({
-      root: /** @type {SVGGElement} */ (node),
-      fill: /** @type {SVGPathElement} */ (node.querySelector('.wh-charge-fg')),
-    }));
-
+    this.barsGroupEl = /** @type {SVGGElement} */ (this.el.querySelector('.wh-bars'));
+    /** @type {{ root: SVGGElement, fill: SVGPathElement }[]} */
+    this.barEls = [];
     this._slots = Array.from({ length: SLOT_COUNT }, () => ({ prevRest: 0, maxRest: 0, wasLock: false, flash: 0, wasJam: false }));
     this._prevBars = null;
-    this._barFull = [false, false, false];
-    this._barPulse = [0, 0, 0];
+    this._barCount = 0;
+    /** @type {boolean[]} */
+    this._barFull = [];
+    /** @type {number[]} */
+    this._barPulse = [];
     this._reasonText = '';
     this._reasonTimer = 0;
     this._lockClock = 0;
@@ -337,6 +332,30 @@ export class WeaponsHud {
     this._reticleKind = 'emp';
     /** @type {Record<string, string | number | boolean>} */
     this._last = {};
+    this._buildBars(3);
+  }
+
+  /** @param {number} count */
+  _buildBars(count) {
+    const prevCount = this._barCount;
+    this._barCount = count;
+    this.chargeSegs = skillArc(count, SKILL_ARC.width, SKILL_ARC.rise, SKILL_ARC.chargeGap);
+    this.barsGroupEl.innerHTML = this.chargeSegs.map((seg, i) => `
+      <g class="wh-bar" data-bar="${i}">
+        <path class="wh-charge-bg" d="${seg.d}" />
+        <path class="wh-charge-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+      </g>`).join('');
+    this.barEls = Array.from(this.barsGroupEl.querySelectorAll('.wh-bar')).map((node) => ({
+      root: /** @type {SVGGElement} */ (node),
+      fill: /** @type {SVGPathElement} */ (node.querySelector('.wh-charge-fg')),
+    }));
+    this._barFull = Array.from({ length: count }, () => false);
+    this._barPulse = Array.from({ length: count }, () => 0);
+    for (let i = 0; i < Math.max(prevCount, count); i++) {
+      delete this._last[`b${i}fill`];
+      delete this._last[`b${i}full`];
+      delete this._last[`b${i}pulse`];
+    }
   }
 
   /** @param {string} k @param {string | number | boolean} v @param {() => void} fn */
@@ -514,8 +533,10 @@ export class WeaponsHud {
       }
     }
 
-    const barStates = chargeBarStates(bars);
-    for (let i = 0; i < 3; i++) {
+    const maxBars = Math.max(1, Math.floor(Number.isFinite(view.maxBars) ? view.maxBars : 3));
+    if (maxBars !== this._barCount) this._buildBars(maxBars);
+    const barStates = chargeBarStates(bars, maxBars);
+    for (let i = 0; i < maxBars; i++) {
       const bs = barStates[i];
       if (bs.full && !this._barFull[i]) {
         this._barPulse[i] = HUD.barPulseTime;

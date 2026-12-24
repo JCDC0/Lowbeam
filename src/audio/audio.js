@@ -162,6 +162,7 @@ export class AudioSystem {
     this.lastThrottle = 0;
     this.lastN2o = false;
     this.pumping = false;
+    this.draftRerolls = 0;
     this.music = null;
     /** Fires, bursts and what else a breaking car does. @type {DamageSounds | null} */
     this.damage = null;
@@ -1007,6 +1008,50 @@ export class AudioSystem {
     this.noiseBurst(t, { f: 5200, q: 0.8, dur: 0.07, gain: 0.3, type: 'highpass', dest: this.bus.ui });
     this.blip(t + 0.02, { f: 2093, dur: 0.05, gain: 0.12, type: 'triangle', dest: this.bus.ui });
     this.blip(t + 0.07, { f: 2794, dur: 0.16, gain: 0.14, type: 'triangle', dest: this.bus.ui });
+  }
+
+  /**
+   * Run bonus draft UI sounds through the effects channel, quiet like `cash()`.
+   * @param {'open' | 'reroll' | 'skip' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
+   * @param {number} [at]
+   */
+  draft(kind, at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    if (kind === 'reroll') {
+      const pitch = Math.pow(1.05, this.draftRerolls);
+      this.draftRerolls++;
+      this.noiseBurst(t, { f: 2800 * pitch, q: 0.9, dur: 0.025, gain: 0.22, type: 'highpass', dest: this.bus.ui });
+      this.noiseBurst(t + 0.06, { f: 3080 * pitch, q: 0.9, dur: 0.025, gain: 0.22, type: 'highpass', dest: this.bus.ui });
+      return;
+    }
+    this.draftRerolls = 0;
+    if (kind === 'open') {
+      this.noiseBurst(t, { f: 2800, q: 0.9, dur: 0.025, gain: 0.24, type: 'highpass', dest: this.bus.ui });
+    } else if (kind === 'skip') {
+      this.noiseBurst(t, { f: 720, q: 1.0, dur: 0.035, gain: 0.18, type: 'lowpass', dest: this.bus.ui });
+      this.blip(t, { f: 220, f2: 140, dur: 0.05, gain: 0.09, type: 'triangle', dest: this.bus.ui });
+    } else if (kind === 'street') {
+      this.blip(t, { f: 220, dur: 0.14, gain: 0.12, type: 'triangle', dest: this.bus.ui });
+      this.blip(t, { f: 330, dur: 0.14, gain: 0.1, type: 'triangle', dest: this.bus.ui });
+    } else if (kind === 'tuned') {
+      this.blip(t, { f: 262, f2: 392, dur: 0.2, gain: 0.14, type: 'triangle', dest: this.bus.ui });
+    } else if (kind === 'works') {
+      this.blip(t, { f: 65, f2: 42, dur: 0.18, gain: 0.2, type: 'sine', dest: this.bus.ui });
+      this.blip(t, { f: 294, dur: 0.11, gain: 0.12, type: 'triangle', dest: this.bus.ui });
+      this.blip(t + 0.07, { f: 440, dur: 0.11, gain: 0.12, type: 'triangle', dest: this.bus.ui });
+      this.blip(t + 0.14, { f: 587, dur: 0.12, gain: 0.13, type: 'triangle', dest: this.bus.ui });
+    } else if (kind === 'prototype') {
+      [330, 494, 659, 988].forEach((f, i) => {
+        this.blip(t + i * 0.075, { f, dur: 0.135, gain: 0.12, type: 'triangle', dest: this.bus.ui });
+      });
+    } else if (kind === 'blackline') {
+      const start = t + 0.11;
+      this.blip(start, { f: 52, f2: 34, dur: 0.26, gain: 0.24, type: 'sine', dest: this.bus.ui });
+      [294, 440, 587, 740, 880].forEach((f) => {
+        this.blip(start + 0.07, { f, dur: 0.52, gain: 0.07, type: 'triangle', dest: this.bus.ui });
+      });
+    }
   }
 
   /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine'} kind @param {number} [at] */

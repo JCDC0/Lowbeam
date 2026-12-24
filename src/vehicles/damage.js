@@ -90,6 +90,7 @@ export function loseTire(s, i, to) {
  * @param {VehicleState} s @param {number} dvx @param {number} dvz the change of its velocity
  */
 export function crash(s, dvx, dvz) {
+  if ((/** @type {{ grace?: number }} */ (s).grace ?? 0) > 0) return false;
   const fx = Math.sin(s.yaw);
   const fz = Math.cos(s.yaw);
   const along = dvx * fx + dvz * fz;
@@ -193,6 +194,26 @@ export const battered = (s) => s.hull < 0.995 || s.tires.some((t) => t !== 'ok')
 export function bodyCost(s) {
   const wheels = s.tires.reduce((n, t) => n + (t === 'gone' ? 2500 : t === 'flat' ? 900 : 0), 0);
   return Math.round(((1 - s.hull) * 9000 + wheels) / 100) * 100;
+}
+
+/**
+ * Brings a totaled or dying car back whole enough to drive on, with 3 s of crash grace.
+ * @param {VehicleState} s @param {number} hull
+ */
+export function rise(s, hull) {
+  s.hull = clamp(hull, 0, 1);
+  s.totaled = false;
+  s.wreckAge = 0;
+  s.tires = ['ok', 'ok', 'ok', 'ok'];
+  s.tireRun = [0, 0, 0, 0];
+  s.gripF = s.gripR = s.tireTop = 1;
+  s.tirePull = 0;
+  s.blown = false;
+  s.burn = 0;
+  if (s.damage >= 1) s.damage = 0.5;
+  s.seize = 0;
+  s.overrev = 0;
+  /** @type {VehicleState & { grace?: number }} */ (s).grace = 3;
 }
 
 /** A whole car again. @param {VehicleState} s */

@@ -28,7 +28,7 @@ import { DebrisView } from './traffic/debris-view.js';
 import { launch, stepHop } from './traffic/tumble.js';
 import { OilSlicks } from './world/oil.js';
 import { OilView } from './world/oil-view.js';
-import { battered, bodyCost, crash, mendBody, spikeTires } from './vehicles/damage.js';
+import { battered, bodyCost, crash, mendBody, rise, spikeTires } from './vehicles/damage.js';
 import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
 import { wrapAngle } from './core/mathx.js';
@@ -37,6 +37,7 @@ import { BURN_OUT, repairCost, repairEngine, TEMP_RED } from './vehicles/thermal
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { BountyBank } from './race/bank.js';
+import { BONUSES, RARITIES, Run, SKIP_YEN } from './race/run.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, HELI_MINE, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
@@ -165,6 +166,12 @@ const START_REASONS = {
   hotCar: 'THE HOT CAR',
 };
 
+/**
+ * The pick of a bonus: the world's pace while it is open, seconds to get there, before a key counts and back to full pace, of calm before it opens by itself, and until
+ * it closes again in a pursuit; and what earns one: an escape's bounty, police cars, what is left of a cargo.
+ */
+const DRAFT = { slow: 0.12, ease: 0.18, lock: 0.22, back: 0.45, calm: 1.2, hold: 8, bounty: 15000, takedowns: 6, cargo: 0.75 };
+
 /** Liters in the tank of a car that was towed, at least. */
 const TOW_FUEL = 8;
 
@@ -213,6 +220,15 @@ export class Drive {
     this.money = store.get('money', ECONOMY.startMoney);
     /** The bounty at risk until the player stops at a hideout (race/bank.js). */
     this.bank = new BountyBank(store.get('atRisk', null));
+    /** The bonuses of this run (race/run.js). */
+    this.run = new Run(store.get('run', null), Math.floor(Math.random() * 2 ** 31));
+    /** Spike strips that still do nothing in this pursuit. */
+    this.deflects = 0;
+    /** The open pick: its age, what is left of the way back to full pace, the marked card, the calm so far, how the car holds its road. */
+    this.draft = { on: false, t: 0, out: 0, focus: -1, calm: 0, hold: /** @type {any} */ (null), badge: '' };
+    this.inDraft = false;
+    /** @type {import('./ui/draft.js').DraftView | null} */
+    this.draftView = null;
     this.fueled = 0;
     this.repairTimer = 0;
     this.blowsSeen = 0;
@@ -305,6 +321,7 @@ export class Drive {
     this.hide = 1;
     this.jam = 0;
     this.arsenal = new Arsenal();
+    this.arsenal.run = this.run.mods;
     this.nitrousEarn = new NitrousEarn();
     this.weaponFx = new WeaponEffects(world.root);
     /** @type {Map<number | string, number>} */
@@ -645,6 +662,7 @@ export class Drive {
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.hide,
+      bountyScale: this.run.mods.bounty,
       totaled: s.totaled && s.wreckAge > WRECK_WAIT,
       money: this.money,
       pickStation: (p) => {
@@ -731,12 +749,28 @@ export class Drive {
       this.setHelis(tailedRacer ? 1 : 0);
     }
 
+    for (let i = 0; i < happened.destroyed.length; i++) this.tookDown(s);
     // The money and the end of the pursuit.
     let lost = 0;
     for (const e of orders.events) {
       if (e.type === 'escaped' || e.type === 'busted') audio.stinger(e.type === 'escaped');
-      if (e.type === 'escaped') this.bank.escape(e.bounty);
-      else if (e.type === 'busted') lost = this.bank.take();
+      if (e.type === 'escaped') {
+        this.bank.escape(e.bounty);
+        if (e.bounty >= DRAFT.bounty) this.earnPick();
+      } else if (e.type === 'busted') {
+        lost = this.bank.take();
+        this.endRun();
+      }
+      if (e.type === 'start') this.deflects = this.run.mods.deflect;
+      if ((e.type === 'start' || e.type === 'heat') && this.police.level > this.run.top) {
+        this.run.top = this.police.level;
+        this.earnPick(this.police.level >= 5 ? 3 : 0);
+      }
+      if (e.type === 'spiked' && this.deflects > 0) {
+        this.deflects--;
+        this.toast(`SPIKES DEFLECTED   ${this.deflects} LEFT`, 2.5);
+        continue;
+      }
       if (e.type === 'spiked') {
         spikeTires(s, this.car.spec, e.strip);
         this.bump(6);
@@ -986,6 +1020,7 @@ export class Drive {
       const place = ['1ST', '2ND', '3RD'][e.place - 1] ?? `${e.place}TH`;
       this.raceEnd = `${place} OF ${e.total}${e.prize ? `  +¥${e.prize.toLocaleString('en-US')}` : ''}`;
       this.banner(e.place === 1 ? 'RACE WON' : `${place} PLACE`, { sub: e.prize ? `¥${e.prize.toLocaleString('en-US')}` : 'NO PRIZE', tone: e.place === 1 ? 'good' : 'amber' });
+      if (e.place === 1) this.earnPick();
       if (e.place === 1) audio.stinger(true);
       else audio.beep('go');
     }
@@ -1462,7 +1497,7 @@ export class Drive {
     if (!wasSeen && this.baySeen) this.toast('THEY SAW YOU GO IN', 2.5);
     this.bay = bay;
     const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : 1;
-    this.hide = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
+    this.hide = 1 + (place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1) - 1) * this.run.mods.hide;
   }
 
   /** A whole car again: engine, body and wheels. @param {any} s */
@@ -1665,6 +1700,7 @@ export class Drive {
   /** Puts a car into the world as the player's: its lamps, its instruments and its sound. @param {Car} car */
   mount(car) {
     this.car = car;
+    /** @type {any} */ (car.state).run = this.run.mods;
     this.world.add(car.group);
     this.world.shadows.movers.add(car.group);
     this.world.shadows.setBeams(car.headlights, car.group);
@@ -1752,6 +1788,7 @@ export class Drive {
       this.banner('SOMEBODY TALKED', { sub: 'THE POLICE WANT THE CRATE', tone: 'bad' });
       wanted(2, 'crate');
     } else if (e.type === 'done') {
+      if (e.job.condition >= DRAFT.cargo) this.earnPick();
       this.money += e.yen;
       store.set('money', this.money);
       this.banner('DELIVERED', { sub: `¥${e.yen.toLocaleString('en-US')}${e.streak > 1 ? `   ${e.streak} CLEAN IN A ROW` : ''}`, tone: 'good', seconds: 4 });
@@ -1802,7 +1839,10 @@ export class Drive {
     const dropped = !!this.jobs.job;
     if (!chased && !wreck && !dropped) return;
     const owed = Math.min(this.money, chased ? fineFor(pursuit.heat) : wreck ? ECONOMY.towCost + mendCost(s) : 0);
-    if (chased) this.bank.take();
+    if (chased) {
+      this.bank.take();
+      this.endRun();
+    }
     this.money -= owed;
     store.set('money', this.money);
     const fine = owed ? `${chased ? '   FINE' : '  '} ¥${owed.toLocaleString('en-US')}` : '';
@@ -1935,6 +1975,7 @@ export class Drive {
       store.set('duelWins', wins);
       this.money += out.prize;
       store.set('money', this.money);
+      this.earnPick();
       const label = out.reason === 'wrecked' ? 'RIVAL WRECKED' : out.reason === 'gone' ? 'RIVAL GONE' : 'YOU WIN';
       this.duelEnd = `${label}  ¥${out.prize.toLocaleString('en-US')}`;
     } else {
@@ -2171,13 +2212,171 @@ export class Drive {
 
   /** Stopped at a hideout with no pursuit on: the bounty at risk is paid out and the police forget the heat. */
   bankBounty() {
-    if (!this.bank.carried || this.police.active || !this.lotUnder('hideout')) return;
-    const yen = this.bank.take();
+    const { pursuit } = this.police;
+    if (this.police.active) {
+      // The door is open as long as they only search: whoever makes it there is out of it.
+      if (pursuit?.pstate === 'cooldown' && this.lotUnder('hideout')) pursuit.cooldown = 1;
+      return;
+    }
+    if (!this.bank.carried || !this.lotUnder('hideout')) return;
+    const { count } = this.run;
+    const yen = Math.round(this.bank.take() * this.run.payout());
     this.money += yen;
     store.set('money', this.money);
     store.set('atRisk', this.bank.save());
     this.police.heat.wipe();
-    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}, HEAT CLEARED`, tone: 'good', seconds: 3 });
+    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}${count ? `, ${count} ${count === 1 ? 'BONUS' : 'BONUSES'} CASHED IN` : ''}, HEAT CLEARED`, tone: 'good', seconds: 3 });
+    this.run.reset();
+    this.closeDraft();
+  }
+
+  saveRun() {
+    store.set('run', this.run.save());
+  }
+
+  /** The player has earned a pick of three. @param {number} [min] the rarity one of the cards has at least */
+  earnPick(min = 0) {
+    this.run.earn(min);
+    this.draft.calm = 0;
+    this.saveRun();
+  }
+
+  /** The run is over without a bank: its bonuses are gone. */
+  endRun() {
+    const { count } = this.run;
+    if (count) this.toast(`RUN OVER   ${count} ${count === 1 ? 'BONUS' : 'BONUSES'} LOST`, 4);
+    this.run.reset();
+    this.closeDraft();
+  }
+
+  /** A police car the player took down: every few of them a pick, and what WRECK SCAVENGER finds in it. @param {any} s */
+  tookDown(s) {
+    const { heal, mend } = this.run.mods;
+    if (heal && !s.totaled) {
+      s.hull = Math.min(1, s.hull + heal);
+      let left = mend;
+      for (let i = 0; i < 4 && left > 0; i++) {
+        if (s.tires[i] !== 'flat') continue;
+        s.tires[i] = 'ok';
+        s.tireRun[i] = 0;
+        left--;
+      }
+    }
+    if (++this.run.kills % DRAFT.takedowns === 0) this.earnPick();
+  }
+
+  /** PHOENIX CHASSIS, once a run: out of its own fireball. @param {any} s */
+  riseAgain(s) {
+    this.run.rose = true;
+    rise(s, 0.45);
+    s.ignition = true;
+    this.lastHull = s.hull;
+    this.damageFx.burst(s.x, s.y + 0.6, s.z);
+    this.flash(0.6);
+    this.bump(14);
+    audio.blast(1, 0, 0.7);
+    this.banner('PHOENIX', { sub: 'NOT TODAY', tone: 'good', seconds: 3 });
+    this.saveRun();
+  }
+
+  /** Opens the oldest pick the player has earned, or the one that was left open. */
+  openDraft() {
+    const offer = this.run.open(this.police.level);
+    this.saveRun();
+    if (!offer) return;
+    Object.assign(this.draft, { on: true, t: 0, out: 0, focus: -1, hold: null });
+    this.showDraft(offer);
+    audio.draft('open');
+  }
+
+  /** @param {import('./race/run.js').DraftOffer} offer */
+  showDraft(offer) {
+    this.draftView?.show(offer, {
+      bonuses: BONUSES, rarities: RARITIES, stacks: this.run.stacks, rerolls: this.run.rerolls, skipYen: SKIP_YEN, calm: !this.police.active,
+      keys: { pick: ['weapon1', 'weapon2', 'weapon3'].map((a) => this.keyOf(a)), reroll: this.keyOf('reset'), skip: 'BACKSPACE' },
+    });
+  }
+
+  /** Away with the cards. An offer nobody has answered stays open in the run. */
+  closeDraft() {
+    if (this.draft.on) this.draftView?.hide();
+    this.draft.on = false;
+    this.draft.calm = 0;
+    this.saveRun();
+  }
+
+  /** What the player presses while the cards are up. */
+  chooseDraft() {
+    const { input, run, draft } = this;
+    const cards = run.offer?.cards ?? [];
+    const pad = input.padHit ?? new Set();
+    const byPad = ['weapon4', 'weapon1', 'weapon3'].findIndex((a) => pad.has(a));
+    let i = byPad >= 0 ? byPad : ['weapon1', 'weapon2', 'weapon3'].findIndex((a) => input.pressed(a));
+    if (i < 0 && (input.pressed('left') || input.pressed('right'))) {
+      draft.focus = (Math.max(draft.focus, input.pressed('left') ? 0 : -1) + (input.pressed('left') ? -1 : 1) + cards.length) % cards.length;
+      this.draftView?.focus(draft.focus);
+    }
+    if (i < 0 && input.pressed('confirm') && draft.focus >= 0) i = draft.focus;
+    if (i >= 0 && i < cards.length) {
+      const bonus = run.pick(i);
+      if (!bonus) return;
+      if (bonus.id === 'deflector') this.deflects++;
+      this.draftView?.choose(i);
+      audio.draft(/** @type {any} */ (RARITIES[bonus.rarity].id));
+      draft.out = DRAFT.back;
+    } else if (input.pressed('reset') || pad.has('camera')) {
+      const offer = run.reroll(this.police.level);
+      if (!offer) return;
+      draft.focus = -1;
+      this.showDraft(offer);
+      audio.draft('reroll');
+    } else if (input.pressed('back')) {
+      this.money += run.skip();
+      store.set('money', this.money);
+      this.draftView?.hide();
+      audio.draft('skip');
+      draft.out = DRAFT.back;
+    } else return;
+    this.saveRun();
+  }
+
+  /** A frame with the cards up: the world slow, the car on its road by itself, then the last half second back at the wheel. @param {number} dt */
+  stepDraft(dt) {
+    const { draft } = this;
+    if (this.input.pressed('pause')) return 'pause';
+    draft.t += dt;
+    if (!draft.out && draft.t > DRAFT.lock) this.chooseDraft();
+    if (!draft.out && this.police.active && draft.t > DRAFT.hold) {
+      this.draftView?.hide();
+      draft.out = DRAFT.back;
+    }
+    this.inDraft = true;
+    try {
+      if (draft.out > 0) {
+        draft.out -= dt;
+        if (draft.out <= 0) {
+          draft.on = false;
+          draft.calm = 0;
+        }
+        return this.update(dt * (1 - 0.65 * Math.max(0, draft.out / DRAFT.back)));
+      }
+      this.coasting = draft.hold;
+      this.coast(dt * (1 - (1 - DRAFT.slow) * Math.min(1, draft.t / DRAFT.ease)));
+      draft.hold = this.coasting;
+      this.coasting = null;
+    } finally {
+      this.inDraft = false;
+    }
+    return null;
+  }
+
+  /** The run for the pause screen: what the player has, their luck and what a card is likely to be. */
+  runHtml() {
+    const { run } = this;
+    const list = this.draftView?.owned(run.stacks, BONUSES, RARITIES);
+    if (!list) return '';
+    const odds = run.odds(this.police.level).map((p, i) => `<span style="color:${RARITIES[i].color}">${RARITIES[i].name} ${(p * 100).toFixed(p < 0.1 ? 1 : 0)} %</span>`).join(' ');
+    return `${list}<div class="run-meta">LUCK ${run.luck.toFixed(1)} &nbsp; REROLLS ${run.rerolls} &nbsp; THE BANK PAYS +${Math.round((run.payout() - 1) * 100)} %</div><div class="run-odds">${odds}</div>`;
   }
 
   /** The landmark lot of a kind the car is on. @param {'hideout'} kind */
@@ -2303,6 +2502,21 @@ export class Drive {
    */
   update(dt) {
     if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
+    const own = this.coasting === null && !this.inDraft && !this.inShot;
+    if (own && this.draft.on) return this.stepDraft(dt);
+    const picks = this.run.waiting + (this.run.offer ? 1 : 0);
+    const badge = picks && !this.draft.on ? this.keyOf('bonus') : '';
+    if (badge !== this.draft.badge) {
+      this.draft.badge = badge;
+      this.draftView?.badge(badge ? picks : 0, badge);
+    }
+    if (own && picks && !this.car.state.totaled) {
+      this.draft.calm = this.police.active || this.races.joined || this.duel || this.rally ? 0 : this.draft.calm + dt;
+      if (this.input.pressed('bonus') || this.draft.calm > DRAFT.calm) {
+        this.openDraft();
+        if (this.draft.on) return this.stepDraft(dt);
+      }
+    }
     const input = this.input;
     const car = this.car;
     const s = car.state;
@@ -2479,7 +2693,8 @@ export class Drive {
       this.toast('ENGINE OVERHEATING   EASE OFF', 2.5);
     } else if (s.temp < TEMP_RED - 6) this.hotWarned = false;
 
-    s.wet = this.world.wet ?? 0;
+    s.wet = (this.world.wet ?? 0) * this.run.mods.slip;
+    if (/** @type {any} */ (s).grace > 0) /** @type {any} */ (s).grace -= dt;
     if (/** @type {any} */ (s).stallTime > 0) {
       /** @type {any} */ (s).stallTime = Math.max(0, /** @type {any} */ (s).stallTime - dt);
       drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
@@ -2546,6 +2761,7 @@ export class Drive {
       audio.impact(bang, { pan: -this.traffic.rub.side });
     }
     if (bang > 0 && this.traffic.rub.slide > (this.rub?.slide ?? 0)) this.rub = { ...this.traffic.rub };
+    if (s.totaled && !wasTotaled && this.run.mods.phoenix && !this.run.rose) this.riseAgain(s);
     this.stepJobs(dt, Math.hypot(s.vx - v0.x, s.vz - v0.z));
     // A job that began or ended has put the player into another car.
     if (this.car !== car) return null;
@@ -2701,7 +2917,7 @@ export class Drive {
         air: !!s.air,
         upright: Math.abs(s.roll ?? 0) < 1.0 && Math.abs(s.pitch ?? 0) < 1.0,
       });
-      applyEarn({ ...earn, charge: earn.charge * (/** @type {any} */ (spec).tune?.charge ?? 1) }, s, this.arsenal);
+      applyEarn({ ...earn, charge: earn.charge * (/** @type {any} */ (spec).tune?.charge ?? 1) * this.run.mods.charge }, s, this.arsenal);
       this.weaponReasons = earn.reasons;
       if (this.weaponView) {
         this.weaponView.bars = this.arsenal.bars;

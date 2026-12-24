@@ -41,6 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Run bonuses, first slice (0.50.0) | picked with real keys in the game; every effect tested in Node, the balance only as odds, not by playing; sounds unheard. Next: play whole runs by script, more bonuses, a hideout door one can see, heat 6 to 10, the car keeps its condition, unlocks |
 | Transport helicopter with clamped cars (0.49.0) | seen on five roads, 4 of 6 scripted drops in a pursuit came off, the other two found no gap; not played by hand, frame time not measured |
 | Hold until GO, first load in 30 s (0.48.2) | both measured in the browser |
 | Yen bills, fairer pursuits, shopfronts and signs (0.48.0) | a racer, a police car and a civilian rammed by script on the expressway, the bills seen; others picking them up only in tests; the sound of the money not heard; three drives of three to four minutes logged |

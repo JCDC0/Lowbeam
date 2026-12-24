@@ -38,14 +38,18 @@ export const NITROUS = {
  * @param {number} accel throttle 0..1 @param {number} rpm @param {number} dt
  */
 export function stepNitrous(s, spec, want, accel, rpm, dt) {
-  const flowing = !!want && s.n2o > 0 && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
+  const run = /** @type {{ run?: { n2oHeat?: number, burner?: boolean } }} */ (s).run;
+  const burner = !!(run?.burner && (/** @type {{ push?: number }} */ (s).push ?? 0) > 0);
+  const flowing = (burner || (!!want && s.n2o > 0)) && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
   s.n2oOn = flowing;
   if (!flowing) return 0;
-  const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;
-  s.n2o = Math.max(0, s.n2o - dt / bottle);
-  s.temp += NITROUS.heat * dt;
-  const near = clamp((rpm / spec.engine.redline - NITROUS.nearLimiter) / (1 - NITROUS.nearLimiter), 0, 1);
-  s.damage = Math.min(1, s.damage + (NITROUS.damage + NITROUS.limiterDamage * near) * dt);
+  if (!burner) {
+    const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;
+    s.n2o = Math.max(0, s.n2o - dt / bottle);
+    s.temp += NITROUS.heat * (run?.n2oHeat ?? 1) * dt;
+    const near = clamp((rpm / spec.engine.redline - NITROUS.nearLimiter) / (1 - NITROUS.nearLimiter), 0, 1);
+    s.damage = Math.min(1, s.damage + (NITROUS.damage + NITROUS.limiterDamage * near) * dt);
+  }
   return spec.engine.peakTorque * NITROUS.torque;
 }
 

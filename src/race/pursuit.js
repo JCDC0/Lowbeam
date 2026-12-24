@@ -53,7 +53,7 @@ export const fineFor = (heat) => 10000 * Math.max(1, Math.floor(heat));
  * @typedef {import('./event.js').RaceEventMsg} RaceEventOut
  * @typedef {{
  *   speed?: number, seen?: boolean, close?: boolean, units?: number, heli?: boolean, hiding?: boolean | number,
- *   wrecked?: boolean, totaled?: boolean, damage?: number, events?: string[]
+ *   wrecked?: boolean, totaled?: boolean, damage?: number, events?: string[], bountyScale?: number
  * }} PursuitWorld
  * `hiding` is how well the player is hidden, 1 for not at all. `totaled` ends the chase as a bust.
  * `close` says a unit is right beside the player (the director measures it); without it, being
@@ -76,6 +76,7 @@ export class Pursuit extends RaceEvent {
     this.units = 0;
     this.heli = false;
     this.bounty = 0;
+    this.bountyScale = 1;
     /** Yen of damage to police cars and property so far. */
     this.cost = 0;
     this.disabled = 0;
@@ -128,6 +129,7 @@ export class Pursuit extends RaceEvent {
     this.hide = Math.max(1, typeof world.hiding === 'number' ? world.hiding : world.hiding ? HIDE_FACTOR : 1);
     this.hiding = this.hide > 1;
 
+    if (Number.isFinite(world.bountyScale)) this.bountyScale = world.bountyScale;
     const out = /** @type {RaceEventOut[]} */ [];
     if (world.damage) {
       this.cost += world.damage;
@@ -136,7 +138,7 @@ export class Pursuit extends RaceEvent {
     if (world.wrecked) this.add('hitAndRun', out);
 
     // Bounty rises with time and how hard they are trying, the way Most Wanted counts it up.
-    this.bounty += (BOUNTY_BASE + BOUNTY_HEAT * this.heat) * dt;
+    this.bounty += (BOUNTY_BASE + BOUNTY_HEAT * this.heat) * dt * this.bountyScale;
 
     // Each infraction only counts once per pursuit, and only the first time fires the event.
     for (const e of world.events || []) this.add(e, out);
@@ -202,7 +204,7 @@ export class Pursuit extends RaceEvent {
   /** A unit was taken out this pursuit, worth `bounty` yen. @param {number} [bounty] */
   disable(bounty = UNIT_BOUNTY) {
     this.disabled++;
-    this.bounty += bounty;
+    this.bounty += bounty * this.bountyScale;
     return this.bounty;
   }
 

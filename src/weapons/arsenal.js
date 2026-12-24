@@ -247,6 +247,7 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 /**
  * @typedef {{
  *   bars: number,
+ *   maxBars: number,
  *   slots: SlotView[],
  *   threat: ThreatView | null,
  *   charges: ChargeView[],
@@ -425,6 +426,8 @@ export class Arsenal {
     this.slots = [...PLAYER_SLOTS];
     /** @type {number} */
     this.bars = START_BARS;
+    /** @type {Partial<import('../race/run.js').RunMods> | null} */
+    this.run = null;
     /** @type {SlotState[]} */
     this._slotState = Array.from({ length: PLAYER_SLOT_COUNT }, () => ({ rest: 0, lock: null }));
     /** @type {number} */
@@ -539,13 +542,18 @@ export class Arsenal {
     });
   }
 
+  /** Maximum charge bars allowed by the base cap plus run modifiers. */
+  get maxBars() {
+    return MAX_BARS + (this.run?.bars ?? 0);
+  }
+
   /**
-   * Adds weapon charge from NitrousEarn, capped at MAX_BARS.
+   * Adds weapon charge from NitrousEarn, capped at `maxBars`.
    * @param {number} charge
    * @returns {number}
    */
   earn(charge) {
-    if (charge > 0) this.bars = Math.min(MAX_BARS, this.bars + charge);
+    if (charge > 0) this.bars = Math.min(this.maxBars, this.bars + charge);
     return this.bars;
   }
 
@@ -717,7 +725,7 @@ export class Arsenal {
           st.rest = WEAPONS.mine.rest;
         } else if (id === 'turbo') {
           this.bars = Math.max(0, this.bars - WEAPONS.turbo.cost);
-          this._turboLeft = WEAPONS.turbo.duration;
+          this._turboLeft = WEAPONS.turbo.duration + (this.run?.turboTime ?? 0);
           this._turboElapsed = 0;
           st.rest = WEAPONS.turbo.rest;
           effects.push({ type: 'fx', kind: 'turbo', x: player.x, z: player.z, by: 'player' });
@@ -808,8 +816,11 @@ export class Arsenal {
       if (lock.time + EPS >= WEAPONS.emp.lockTime) {
         if (this.bars + EPS >= WEAPONS.emp.cost) {
           this.bars = Math.max(0, this.bars - WEAPONS.emp.cost);
+          const empBack = this.run?.empBack ?? 0;
+          const empDamage = this.run?.empDamage ?? 0;
+          if (empBack > 0) this.earn(empBack);
           effects.push({ type: 'stall', id: target.id, time: WEAPONS.emp.stallTime, by: 'player' });
-          effects.push({ type: 'damage', id: target.id, damage: WEAPONS.emp.damage, by: 'player' });
+          effects.push({ type: 'damage', id: target.id, damage: WEAPONS.emp.damage + empDamage, by: 'player' });
           effects.push({ type: 'fx', kind: 'emp', x: target.x, z: target.z, by: 'player', to: target.id });
           st.rest = WEAPONS.emp.rest;
         } else {
@@ -837,6 +848,8 @@ export class Arsenal {
     if (lock.time + EPS >= WEAPONS.emp.lockTime) {
       if (this.bars + EPS >= WEAPONS.emp.cost) {
         this.bars = Math.max(0, this.bars - WEAPONS.emp.cost);
+        const empBack = this.run?.empBack ?? 0;
+        if (empBack > 0) this.earn(empBack);
         effects.push({ type: 'heliBlind', id: heli.id, time: WEAPONS.emp.heliBlindTime, by: 'player' });
         effects.push({ type: 'fx', kind: 'emp', x: heli.x, z: heli.z, by: 'player', to: heli.id });
         st.rest = WEAPONS.emp.rest;
@@ -1690,6 +1703,7 @@ export class Arsenal {
 
     return {
       bars: this.bars,
+      maxBars: this.maxBars,
       slots,
       threat,
       charges,

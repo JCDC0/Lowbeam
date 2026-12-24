@@ -452,7 +452,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const v2 = speed * speed;
   const downF = sfF.loose ? 0 : spec.aero.front * v2;
   const downR = sfR.loose ? 0 : spec.aero.rear * v2;
-  const slick = 1 - 0.72 * s.oil;
+  const oil = s.oil * (/** @type {{ run?: { slip?: number } }} */ (s).run?.slip ?? 1);
+  const slick = 1 - 0.72 * oil;
   const muF = spec.tire.mu * sfF.mu * (sfF.loose ? spec.tire.looseGrip : 1) * s.gripF * slick;
   const hb = s.handbrake ? 0.5 : 1;
   const muR = spec.tire.mu * spec.tire.rearMu * sfR.mu * (sfR.loose ? spec.tire.looseGrip : 1) * s.gripR * slick;
@@ -566,7 +567,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // ── Stability hold ────────────────────────────────────────────────────────
   s.loose = s.handbrake ? 1 : Math.max(0, s.loose - dt / HOLD.back);
   if (s.contact && speed > HOLD.from && s.loose < 1) {
-    const hold = (1 - s.loose) * (1 - 0.85 * s.oil) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
+    const hold = (1 - s.loose) * (1 - 0.85 * oil) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
     const most = (capF + capR) / m / speed;
     const asked = clamp((vF * Math.tan(-input.steer * lock)) / L, -most, most);
     const over = s.yawRate - asked;

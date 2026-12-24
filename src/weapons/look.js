@@ -390,17 +390,22 @@ export function tileCooldownFrac(rest, maxRest) {
 }
 
 /**
- * Splits a charge meter value in [0, 3] into three bar fill/full entries.
+ * Splits a charge meter value in [0, max] into `max` bar fill/full entries.
  * @param {number} bars
- * @returns {[{ fill: number, full: boolean }, { fill: number, full: boolean }, { fill: number, full: boolean }]}
+ * @param {number} [max]
+ * @returns {{ fill: number, full: boolean }[]}
  */
-export function chargeBarStates(bars) {
-  const b = clamp(bars || 0, 0, 3);
-  const make = (i) => ({
-    fill: clamp(b - i, 0, 1),
-    full: b + 1e-6 >= i + 1,
-  });
-  return [make(0), make(1), make(2)];
+export function chargeBarStates(bars, max = 3) {
+  const count = Math.max(1, Math.floor(Number.isFinite(max) ? max : 3));
+  const b = clamp(bars || 0, 0, count);
+  const out = [];
+  for (let i = 0; i < count; i++) {
+    out.push({
+      fill: clamp(b - i, 0, 1),
+      full: b + 1e-6 >= i + 1,
+    });
+  }
+  return out;
 }
 
 /**

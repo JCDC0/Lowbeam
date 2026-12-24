@@ -16,6 +16,9 @@ beforeEach(() => {
   driver.held.clear();
   drive.money = 1e6;
   drive.start(CARS[3], 0);
+  // What one test earns must not open in the next.
+  drive.run.reset();
+  drive.draft.on = false;
   toasts.length = 0;
 });
 
@@ -458,6 +461,8 @@ test('duel ends with RIVAL WRECKED or RIVAL GONE, scales prize by recent hit, an
   assert.match(drive.duelEnd, /^RIVAL GONE\b/);
   assert.equal(drive.money - money2, Math.round(fullPrize * 0.5));
 
+  // The duel that was won has earned a pick, and that slows the clock.
+  drive.run.reset();
   const dropped = makeRacer(40);
   drive.startDuel(dropped);
   drive.tow();
@@ -664,4 +669,108 @@ test('the time attack holds the car on the line until GO', () => {
   assert.ok(drive.car.state.speed < 0.5);
   run(2);
   assert.ok(drive.car.state.speed > 5, 'and lets go of it');
+});
+
+/** A run with nothing in it, and some bonuses if asked. */
+function freshRun(stacks = {}) {
+  drive.run.reset();
+  drive.run.dry = { works: 0, prototype: 0, blackline: 0 };
+  Object.assign(drive.run.stacks, stacks);
+  drive.run._syncStacks();
+  drive.draft.on = false;
+}
+
+test('a pick is earned by driving, opens in a calm moment, slows the world and gives a bonus', () => {
+  freshRun();
+  const s = putOn('c1-f', 3000, 30);
+  drive.earnPick();
+  run(0.5);
+  assert.equal(drive.draft.on, false, 'not at once');
+  run(1.2);
+  assert.equal(drive.draft.on, true);
+  const cards = drive.run.offer.cards;
+  assert.equal(cards.length, 3);
+  run(0.5);
+  const { x, z } = s;
+  run(1);
+  const moved = Math.hypot(s.x - x, s.z - z);
+  assert.ok(moved > 1.5 && moved < 8, `${moved.toFixed(1)} m in a second of slow motion`);
+  run(0.05, ['weapon2']);
+  assert.equal(drive.run.stacks[cards[1].id], 1);
+  run(1);
+  assert.equal(drive.draft.on, false);
+  assert.equal(drive.arsenal.run, drive.run.mods);
+  assert.equal(drive.car.state.run, drive.run.mods);
+  freshRun();
+});
+
+test('in a pursuit the pick waits for its key, and goes away again unanswered without being lost', () => {
+  freshRun();
+  provoke();
+  drive.run.queue.length = 0;
+  drive.earnPick();
+  run(3);
+  assert.equal(drive.draft.on, false);
+  if (!drive.police.active) return;
+  run(0.05, ['bonus']);
+  assert.equal(drive.draft.on, true);
+  const offer = drive.run.offer;
+  run(9.5);
+  if (drive.police.active) assert.equal(drive.draft.on, false);
+  assert.equal(drive.run.offer, offer);
+  freshRun();
+});
+
+test('six police cars, a new highest heat and a clean job earn picks, and scavengers find something', () => {
+  freshRun({ scavenger: 2 });
+  const s = putOn('c1-f', 3000);
+  s.hull = 0.5;
+  s.tires = ['flat', 'flat', 'flat', 'ok'];
+  drive.tookDown(s);
+  assert.ok(Math.abs(s.hull - 0.74) < 1e-9);
+  assert.equal(s.tires.filter((t) => t === 'flat').length, 1);
+  for (let i = 0; i < 5; i++) drive.tookDown(s);
+  assert.equal(drive.run.waiting, 1);
+  freshRun();
+});
+
+test('PHOENIX CHASSIS brings a wrecked car back once a run', () => {
+  freshRun({ phoenix: 1 });
+  const s = putOn('c1-f', 3000, 20);
+  s.hull = 0;
+  drive.riseAgain(s);
+  assert.ok(s.hull > 0.4 && !s.totaled && drive.run.rose);
+  run(0.5);
+  assert.ok(!s.totaled && s.grace > 0);
+  run(3);
+  assert.ok(s.grace <= 0);
+  freshRun();
+});
+
+test('a bust ends the run, a bank cashes it in, and a hideout lets the player in while they only search', () => {
+  freshRun({ capacitor: 2, streetCut: 2 });
+  assert.equal(drive.run.payout(), 1.2);
+  drive.endRun();
+  assert.equal(drive.run.count, 0);
+  assert.ok(toasts.some((t) => t.includes('4 BONUSES LOST')), toasts.join());
+
+  freshRun({ capacitor: 2 });
+  const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hideout');
+  provoke();
+  drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
+  drive.police.pursuit.pstate = 'pursuit';
+  drive.bankBounty();
+  assert.ok(drive.police.pursuit.cooldown < 1, 'shut while they are on the player');
+  drive.police.pursuit.pstate = 'cooldown';
+  drive.bankBounty();
+  assert.equal(drive.police.pursuit.cooldown, 1);
+  drive.start(CARS[3], 0);
+  freshRun({ capacitor: 2 });
+  drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
+  drive.bank.escape(100000);
+  const before = drive.money;
+  const carried = drive.bank.carried;
+  drive.bankBounty();
+  assert.equal(drive.money - before, Math.round(carried * 1.1));
+  assert.equal(drive.run.count, 0);
 });

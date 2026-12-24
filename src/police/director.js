@@ -148,6 +148,7 @@ export function takedownBanner(state, bounty, name, now) {
  *   planBlock?: (heat: number) => any,
  *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
  *   weather?: number, rally?: boolean, carrierBusy?: boolean, provoke?: boolean, provokeWhy?: string,
+ *   bountyScale?: number,
  * }} PoliceWorld
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
@@ -355,6 +356,7 @@ export class PoliceDirector {
       if (toll) infractions.push('tollRun');
       if ((w.hitPolice || 0) > 0) infractions.push('ram');
       if (seen && watcher && noticesSpeeding(p, watcher, w.limit ?? 100)) infractions.push('speeding');
+      if (Number.isFinite(w.bountyScale)) pursuit.bountyScale = w.bountyScale;
       for (const id of w.destroyed || []) {
         const kind = UNIT_BY_ID.get(id);
         const bounty = kind?.bounty ?? 5000;
@@ -365,6 +367,7 @@ export class PoliceDirector {
       const events = pursuit.update(dt, {
         speed: p.speed, seen, close: nearest < BUST_RANGE, units: onScene, heli,
         hiding: w.hiding, totaled: w.totaled, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
+        bountyScale: w.bountyScale,
       });
       const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });

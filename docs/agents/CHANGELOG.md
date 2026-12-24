@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.50.0 (2026-12-25)
+
+The roguelike's first slice (Jc: "Yes, start them"). Rules and cards built by two Antigravity lanes after Claude's brief, wired in by Claude.
+
+- Driving earns a pick of three bonuses: big escapes, new heat levels, every sixth police car, races and duels won, clean courier jobs.
+- 12 bonuses in five rarities (Street, Tuned, Works, Prototype, Blackline): colder nitrous, more charge and bounty, a longer turbo, grip on wet road and oil, better hiding, wrecked police cars that mend yours, a stronger EMP, spike strips that do nothing, more skill bars, free nitrous on turbo, and a wreck that drives on once a run.
+- The world slows to 12 % while the cards are up and the car holds its road. In a pursuit the pick waits for U or a flick of the right stick to the right.
+- A run ends at a hideout, which now pays 5 % more for each bonus, or with a bust. A hideout lets you in while the police only search for you.
+- The five first cars, the garage parts and the skills keep their own numbers.
+
 ## 0.49.0 (2026-12-25)
 
 - A new transport helicopter (Jc): no more winch with one car. Two or four police cars hang clamped under its belly; it swoops over the road ahead, lets go, and they fall the last 5 m, land rolling and chase at once.

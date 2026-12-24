@@ -211,14 +211,14 @@ test('on a gamepad every driving action has a button of its own', async () => {
       by[i] = driving.filter((a) => input.pressed(a));
       pad.buttons[i] = { pressed: false, value: 0 };
     }
-    for (const [name, y] of [['up', -1], ['down', 1]]) {
+    for (const [name, axis, y] of /** @type {const} */ ([['up', 3, -1], ['down', 3, 1], ['side', 2, 1]])) {
       input.poll();
-      pad.axes[3] = y;
+      pad.axes[axis] = y;
       input.poll();
       by[name] = driving.filter((a) => input.pressed(a));
       input.poll();
       assert.deepEqual(driving.filter((a) => input.pressed(a)), [], 'a flick counts once');
-      pad.axes[3] = 0;
+      pad.axes[axis] = 0;
     }
     for (const [k, acts] of Object.entries(by)) assert.ok(acts.length <= 1, `${k} does ${acts.join(' and ')}`);
     assert.deepEqual(Object.values(by).flat().sort(), [...driving].sort());

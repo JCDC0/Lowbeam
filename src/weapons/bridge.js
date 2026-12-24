@@ -331,15 +331,21 @@ export function earnScene(state) {
 
 /**
  * Sends a `NitrousEarn` result to the car's bottle (never while burning) and to Arsenal charge.
+ * With `playerState.run.overflow`, bottle fill past 1.0 becomes charge one to one.
  * @param {import('../vehicles/nitrous-earn.js').EarnResult} res
- * @param {{ n2o: number, n2oOn?: boolean }} playerState
+ * @param {{ n2o: number, n2oOn?: boolean, run?: { overflow?: boolean } }} playerState
  * @param {import('./arsenal.js').Arsenal} arsenal
  */
 export function applyEarn(res, playerState, arsenal) {
+  let charge = res.charge;
   if (!playerState.n2oOn && res.amount > 0) {
-    playerState.n2o = clamp((playerState.n2o ?? 0) + res.amount, 0, 1);
+    const cur = playerState.n2o ?? 0;
+    const room = Math.max(0, 1 - cur);
+    const used = Math.min(res.amount, room);
+    playerState.n2o = clamp(cur + res.amount, 0, 1);
+    if (playerState.run?.overflow) charge += res.amount - used;
   }
-  if (res.charge > 0) arsenal.earn(res.charge);
+  if (charge > 0) arsenal.earn(charge);
 }
 
 /**
@@ -407,7 +413,7 @@ function damageUnit(sim, a, damage) {
  * @param {number} bars
  */
 export function setBars(arsenal, bars) {
-  arsenal.bars = clamp(Number.isFinite(bars) ? bars : 0, 0, MAX_BARS);
+  arsenal.bars = clamp(Number.isFinite(bars) ? bars : 0, 0, arsenal.maxBars ?? MAX_BARS);
   return arsenal.bars;
 }
 
