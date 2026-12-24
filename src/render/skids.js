@@ -65,6 +65,8 @@ export class SkidMarks {
     this.time = 0;
     this.fadeTimer = 0;
     this.dirty = false;
+    this.posDirty = false;
+    this.alphaDirty = false;
     /** The last point each tire laid, by key ("id:side"). @type {Map<string, { x: number, y: number, z: number }>} */
     this.last = new Map();
   }
@@ -110,6 +112,8 @@ export class SkidMarks {
     prev.x = x;
     prev.y = y;
     prev.z = z;
+    this.posDirty = true;
+    this.alphaDirty = true;
     this.dirty = true;
   }
 
@@ -119,19 +123,29 @@ export class SkidMarks {
     this.fadeTimer += dt;
     if (this.fadeTimer > 0.5) {
       this.fadeTimer = 0;
+      let changed = false;
       for (let i = 0; i < MAX; i++) {
         const age = this.time - this.born[i];
         if (age > FADE + 1) continue;
         const a = this.base[i] * Math.max(0, 1 - age / FADE);
+        if (this.alpha[i * 4] === a) continue;
         this.alpha.fill(a, i * 4, i * 4 + 4);
+        changed = true;
       }
-      this.dirty = true;
+      if (changed) {
+        this.alphaDirty = true;
+        this.dirty = true;
+      }
     }
-    if (this.dirty) {
+    if (this.posDirty) {
       this.geo.attributes.position.needsUpdate = true;
-      this.geo.attributes.aAlpha.needsUpdate = true;
-      this.dirty = false;
+      this.posDirty = false;
     }
+    if (this.alphaDirty) {
+      this.geo.attributes.aAlpha.needsUpdate = true;
+      this.alphaDirty = false;
+    }
+    this.dirty = false;
   }
 
   dispose() {

@@ -6,7 +6,7 @@ const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
 const { RIVALS, KIND_BY_ID, isUnit } = await import('../src/traffic/kinds.js');
-const { StreetRaces, RACE, JOIN, buildRaceRoute } = await import('../src/race/street-race.js');
+const { StreetRaces, RACE, JOIN, RACER_OFF, buildRaceRoute } = await import('../src/race/street-race.js');
 const { makeRng } = await import('../src/core/rng.js');
 const { wrapAngle } = await import('../src/core/mathx.js');
 
@@ -374,4 +374,52 @@ test('a police car after a racer gets past a line of slow traffic without brakin
   assert.ok(least > 20, `it never went under ${(least * 3.6).toFixed(0)} km/h`);
   assert.ok(went > 400, `${Math.round(went)} m in 14 s`);
   assert.ok(civs.every((c) => c.mode !== 'wreck'), 'and none is a wreck');
+});
+
+test('when near is set on an empty road, a race starts at once near the player even at the race cap', () => {
+  const road = g.roads.byId.get('tani');
+  assert.ok(road, 'missing road tani');
+  const s = road.path.length * 0.5;
+  const p = road.path.sample(s);
+  const player = { x: p.x, z: p.z, y: road.heightAt(s), yaw: Math.atan2(p.tx, p.tz), speed: 0, vx: 0, vz: 0 };
+  const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
+  const races = new StreetRaces(net, makeRng(14).next);
+  // Fill all 4 slots with live far races (> 500 m, one < RACE.near).
+  const farLane = net.lane('c1-r', 1, 0);
+  const farRaces = [550, 900, 1200, 1500].map((d, i) => {
+    const route = { id: 900 + i, lanes: [farLane], legs: [{ lane: farLane, fromS: 0, toS: farLane.length, len: farLane.length, after: 0, link: null }], length: farLane.length, points: [], finish: { x: 0, z: 0, yaw: 0 }, roadName: 'FAR', startLane: farLane, startS: 0 };
+    const car = putAgent(sim, RIVALS[i % RIVALS.length], farLane, 10 + i * 20, 0, {
+      x: player.x + d,
+      z: player.z,
+      race: { id: 900 + i, route, at: 0, place: 1, done: false, count: 1 },
+    });
+    return {
+      id: 900 + i, roadName: 'FAR', route,
+      cars: [car], count: 1, time: 0, distance: d, finishOrder: [], placeTimer: 10, patrolAsked: true, player: null, waiting: 0, away: d,
+    };
+  });
+  races.list = [...farRaces];
+  races.timer = 999;
+  const started = races.step(1, sim, { player, near: true, seen: () => false });
+  assert.ok(started, 'a near race started immediately despite timer and cap');
+  assert.ok(started.distance >= RACE.min && started.distance <= RACE.max, `distance ${started.distance.toFixed(0)} not in [${RACE.min}, ${RACE.max}]`);
+  assert.equal(races.list.length, RACE.most, 'keeps total races at RACE.most by retiring the farthest');
+  assert.ok(!races.list.includes(farRaces[3]), 'farthest race was retired');
+});
+
+test('a racer off its route for 15 s leaves the race and drives on as an ordinary racer', () => {
+  const { sim, races, race, player } = raceWithPlayer();
+  const straggler = race.cars[0];
+  const offLane = net.lanes.find((l) => !race.route.legs.some((leg) => leg.lane.road === l.road && leg.lane.dir === l.dir));
+  assert.ok(offLane, 'found a lane off the route');
+  straggler.lane = offLane;
+  straggler.s = 10;
+  const rivalsBefore = sim.countRivals();
+  races.step(RACER_OFF - 0.5, sim, { player });
+  assert.ok(straggler.race, 'still in the race before 15 s');
+  races.step(0.6, sim, { player });
+  assert.equal(straggler.race, null, 'dropped out of the race at 15 s');
+  assert.ok(!races.leaving.includes(straggler), 'not scheduled to fade out');
+  assert.ok(!race.finishOrder.includes(straggler), 'not counted as finished');
+  assert.equal(sim.countRivals(), rivalsBefore + 1, 'counted as an ordinary racer again');
 });

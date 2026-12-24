@@ -45,11 +45,11 @@ test('a low point starts the resupply clock, which runs the minute before anythi
   assert.ok(Math.abs(first.view.resupply - RESUPPLY_TIME) < 0.2, 'the HUD gets the seconds left');
   assert.equal(first.keep, 1, 'one car is held on the player');
   assert.equal(first.recruit, false, 'no patrol is pulled into the chase while it runs');
-  const all = run(dir, 55, (t) => world({ x: 0, z: 30 * t, speed: 30 }, units));
+  const all = run(dir, 55, (t) => world({ x: 0, z: 30 * t, speed: 30 }, units.map((u) => ({ ...u, z: 30 * t + u.z }))));
   assert.equal(events(all, 'reinforcements').length, 0, 'nothing arrives while the clock runs');
   const middle = all[Math.floor(all.length / 2)];
   assert.ok(middle.view.resupply > 20 && middle.view.resupply < 35, 'the clock counts down');
-  const done = run(dir, 8, (t) => world({ x: 0, z: 30 * t, speed: 30 }, units));
+  const done = run(dir, 8, (t) => world({ x: 0, z: 30 * (55 + t), speed: 30 }, units.map((u) => ({ ...u, z: 30 * (55 + t) + u.z }))));
   const sent = events(done, 'reinforcements');
   assert.equal(sent.length, 1, 'at 0:00 the cars are dispatched');
   assert.equal(sent[0].count, 3, 'the station sends 25 % of the heat 1 pool of 10');
@@ -57,17 +57,31 @@ test('a low point starts the resupply clock, which runs the minute before anythi
   assert.equal(done[done.length - 1].recruit, true, 'and the chase is open again');
 });
 
-test('an emptied road stays empty until the clock ends, then the nearest station sends the cars', () => {
+test('on an emptied road the player can escape while the resupply clock runs, and no batch comes', () => {
   const dir = new PoliceDirector({ rand: () => 0.3 });
   low(dir, [{ x: 0, z: -30, pursuit: true }], 4);
-  const empty = run(dir, RESUPPLY_TIME - 1, () => world({ x: 0, z: 0, speed: 30 }, []));
-  for (const o of empty) assert.deepEqual(o.spawn, [], 'no spawn fills the emptied road');
-  assert.equal(events(empty, 'reinforcements').length, 0);
-  const done = run(dir, 2.5, () => world({ x: 0, z: 0, speed: 30 }, []));
-  const sent = events(done, 'reinforcements');
-  assert.equal(sent.length, 1);
-  const batch = done.flatMap((o) => o.spawn);
-  assert.ok(batch.length >= 1, `the batch leaves the station (${batch.join(', ')})`);
+  const empty = run(dir, RESUPPLY_TIME, () => world({ x: 0, z: 0, speed: 30 }, []));
+  for (const o of empty) if (o.view && o.view.state !== 'escaped') assert.deepEqual(o.spawn, [], 'no spawn fills the emptied road while the chase runs');
+  assert.equal(events(empty, 'reinforcements').length, 0, 'no batch arrives after escaping');
+  assert.equal(events(empty, 'escaped').length, 1, 'ESCAPE fills while unseen instead of being blocked by the clock');
+  assert.equal(dir.resupply, 0, 'the clock stopped on escape');
+});
+
+test('when the resupply clock ends outside pursuit, no batch comes and resupplyArmed resets', () => {
+  const dir = new PoliceDirector({ rand: () => 0.3 });
+  const units = [{ x: 0, z: -30, pursuit: true }, { x: 0, z: -50, pursuit: true }];
+  low(dir, units, 4);
+  assert.equal(dir.resupplyArmed, false);
+  // Stay seen for 55 s, then slip out of sight so the clock hits 0 during evading.
+  run(dir, 55, () => world({ x: 0, z: 0, speed: 30 }, units));
+  const tail = run(dir, 6, () => world({ x: 0, z: 1000, speed: 30 }, [{ x: 0, z: 500, clear: false, pursuit: true }]));
+  assert.equal(events(tail, 'reinforcements').length, 0, 'no batch dispatched outside pursuit');
+  assert.equal(dir.resupply, 0, 'clock finished');
+  assert.equal(dir.pursuit.pstate, 'evading', 'still evading when the clock ended');
+  assert.equal(dir.resupplyArmed, true, 'resupplyArmed is true again');
+  // Once seen long enough to drain evade back to pursuit, a new resupply clock starts.
+  const back = run(dir, 3, () => world({ x: 0, z: 0, speed: 30 }, units));
+  assert.equal(events(back, 'resupply').length, 1, 'later low point starts a new resupply clock');
 });
 
 test('a last car is never counted out of the chase by the pool', () => {

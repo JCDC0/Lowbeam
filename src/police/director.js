@@ -143,11 +143,11 @@ export function takedownBanner(state, bounty, name, now) {
  *   limit?: number, patrols?: number,
  *   heliSees?: boolean, heliSights?: { d: number, off: number, covered: boolean }[],
  *   heliFuel?: 'low' | 'leaving' | null,
- *   toll?: number | null, duel?: boolean, hitPolice?: number, wrecked?: number, destroyed?: string[],
+ *   toll?: number | null, duel?: boolean, hitPolice?: number, hitWhy?: string, wrecked?: number, destroyed?: string[],
  *   hiding?: boolean | number, totaled?: boolean, money?: number,
  *   planBlock?: (heat: number) => any,
  *   pickStation?: (player: { x: number, z: number }) => { ref: string, name: string } | null,
- *   weather?: number, rally?: boolean, carrierBusy?: boolean, provoke?: boolean,
+ *   weather?: number, rally?: boolean, carrierBusy?: boolean, provoke?: boolean, provokeWhy?: string,
  * }} PoliceWorld
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
@@ -328,8 +328,17 @@ export class PoliceDirector {
         seen, provoke: nearMiss || !!w.provoke,
       });
       if (nearMiss && start) out.events.push({ type: 'provoked', why: 'nearMiss' });
-      if (start) this.begin(out);
-      else out.detect.level = this.heat.attention;
+      if (start) {
+        const why = (w.hitPolice || 0) > 0
+          ? (w.hitWhy || 'ram')
+          : nearMiss
+            ? 'nearMiss'
+            : w.provoke
+              ? (w.provokeWhy || '')
+              : (this.heat.cause || (this.heat.value >= 1 ? 'known' : ''));
+        const speed = why === 'speeding' ? Math.round(p.speed * 3.6) : undefined;
+        this.begin(out, why, speed);
+      } else out.detect.level = this.heat.attention;
     }
 
     if (this.active) {
@@ -352,9 +361,7 @@ export class PoliceDirector {
         out.events.push({ type: 'destroyed', kind: id, name: kind?.name ?? 'UNIT', bounty });
       }
       const events = pursuit.update(dt, {
-        // While the resupply clock runs the police keep the chase open: the held car is still on
-        // the player even when it has fallen far behind.
-        speed: p.speed, seen: seen || this.resupply > 0, close: nearest < BUST_RANGE, units: onScene, heli,
+        speed: p.speed, seen, close: nearest < BUST_RANGE, units: onScene, heli,
         hiding: w.hiding, totaled: w.totaled, damage: w.hitPolice || 0, wrecked: (w.wrecked || 0) > 0, events: infractions,
       });
       const before = this.heat.level;
@@ -375,8 +382,11 @@ export class PoliceDirector {
       // patrol is pulled in; at 0:00 the sending station dispatches 25 % of the heat's pool.
       if (this.resupply > 0) {
         this.resupply = Math.max(0, this.resupply - dt);
-        // A chase that ends on the same frame is not reinforced; the end card and the pool stand.
-        if (this.resupply <= 0 && pursuit.pstate === 'pursuit') this.dispatchResupply(w, out);
+        if (this.resupply <= 0) {
+          // A chase that ended or slipped out of sight is not reinforced; re-arm for a later low point.
+          if (pursuit.pstate === 'pursuit') this.dispatchResupply(w, out);
+          else this.resupplyArmed = true;
+        }
       } else if (this.resupplyArmed && this.resupplyLanding <= 0 && onScene <= 2 && this.assigned < 5 && pursuit.pstate === 'pursuit') {
         this.resupply = RESUPPLY_TIME;
         this.resupplyArmed = false;
@@ -411,7 +421,7 @@ export class PoliceDirector {
         out.heli = heli;
         out.helis = helis;
         this.stepRoadblock(dt, w, out);
-        const dropChasing = (pursuit.pstate === 'pursuit' || pursuit.pstate === 'evading') && this.assigned > 0;
+        const dropChasing = pursuit.pstate === 'pursuit' && this.assigned > 0;
         const dropLevel = Math.max(1, this.heat.level);
         if (this.dropSchedule.update(dt, {
           heat: dropLevel,
@@ -439,8 +449,8 @@ export class PoliceDirector {
     return out;
   }
 
-  /** @param {PoliceOrders} out */
-  begin(out) {
+  /** @param {PoliceOrders} out @param {string} [why] @param {number} [speed] km/h for speeding */
+  begin(out, why = '', speed = undefined) {
     this.heat.startPursuit();
     const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
     this.assigned = ASSIGNED_BY_HEAT[level] ?? 10;
@@ -462,7 +472,9 @@ export class PoliceDirector {
     this.seenKinds.clear();
     this.dropSchedule.reset();
     this.dropTurn = 0;
-    out.events.push({ type: 'start', heat: this.heat.level });
+    const ev = /** @type {{ type: string, heat: number, why: string, speed?: number }} */ ({ type: 'start', heat: this.heat.level, why });
+    if (speed !== undefined) ev.speed = speed;
+    out.events.push(ev);
   }
 
   /**

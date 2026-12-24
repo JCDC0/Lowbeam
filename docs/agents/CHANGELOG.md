@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.44.0 (2026-12-25)
+
+- Headlights light the road and not only posts and walls.
+- A gear change no longer throws a yellow ball on the road behind the car, nor nitrous a blue slab.
+- The police counts and the prompt can be read over a white car.
+- The help, the pause and the menu say what the game is today, with the player's own keys. Left and right Shift have names of their own.
+- PURSUIT says why: speeding and how fast, a camera, a near miss, a rammed car, a breaker, the crate, the hot car.
+- Police cars that were still on their way when the player got away do not come any more, nor do air drops; a boxed in car is told which key frees it.
+- Duels end with a word and hits count in them. Quiet roads get a race after 35 s. A racer knocked off the race's road is out of it.
+- Two tabs no longer overwrite each other's garage. Skid marks and the Ferris wheel cost less and shine less.
+- The night audit is in `tasks/P22-night-audit.md`.
+
 ## 0.43.0 (2026-12-24)
 
 What an audit of every road and building found, built by two Helium lanes:

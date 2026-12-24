@@ -48,8 +48,8 @@ import { audio } from './audio/audio.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
-import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
-import { JOIN, StreetRaces } from './race/street-race.js';
+import { Duel, canChallenge, COUNTDOWN, duelHit } from './race/duel.js';
+import { EMPTY_RANGE, EMPTY_TIME, JOIN, StreetRaces } from './race/street-race.js';
 import { WorldChases } from './race/world-chase.js';
 import { FinishView } from './race/finish-view.js';
 import { CARGO, JOB, JobBoard, jobPlaces, payOf } from './race/job.js';
@@ -64,6 +64,7 @@ import { hitSpikes, planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { PursuitView } from './police/pursuit-view.js';
 import { bayAt, lotBays } from './world/lots.js';
+import { pursuitClockText } from './ui/pursuit.js';
 import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
@@ -149,6 +150,18 @@ const DEBRIS_RANGE = 170;
 const OIL_STEP = 1.3;
 /** Cars of the traffic one spike strip has spikes for. */
 const STRIP_CARS = 4;
+/** Banner words for each pursuit start cause. @type {Record<string, string>} */
+const START_REASONS = {
+  speeding: 'SPEEDING',
+  camera: 'SPEED CAMERA',
+  racing: 'RACING',
+  ram: 'YOU RAMMED THEM',
+  nearMiss: 'TOO CLOSE',
+  property: 'PROPERTY DAMAGE',
+  known: 'THEY KNEW YOU',
+  crate: 'THE CRATE',
+  hotCar: 'THE HOT CAR',
+};
 
 /** What everything on the car costs to mend, yen. @param {any} s */
 const mendCost = (s) => repairCost(s) + bodyCost(s);
@@ -207,6 +220,9 @@ export class Drive {
     this.duelAgent = null;
     this.duelEndTimer = 0;
     this.duelEnd = '';
+    this.duelHitAt = { player: -Infinity, rival: -Infinity };
+    this.duelHits = { player: 0, rival: 0 };
+    this.emptyTime = 0;
     /** @type {Rally | null} the Kuro Pass run in progress. */
     this.rally = null;
     /** The saved best ghost for this car, read at the start of a run. */
@@ -239,6 +255,7 @@ export class Drive {
     this.races = new StreetRaces(this.trafficNet);
     this.chases = new WorldChases(this.trafficNet);
     this.chaseProvoke = false;
+    this.provokeWhy = '';
     this.finishView = new FinishView();
     world.add(this.finishView.group);
     /** The player's own car while they drive a customer's (`borrow`). @type {Car | null} */
@@ -532,6 +549,7 @@ export class Drive {
           this.police.pursuit?.involve();
         } else if (o.startPursuit) {
           this.undercoverProvoke = true;
+          this.undercoverWhy = o.rammed ? 'ram' : 'speeding';
           if (o.banner) {
             this.suppressStartBanner = true;
             banner = o.banner;
@@ -552,6 +570,7 @@ export class Drive {
     }
     this.undercoverAgents.clear();
     this.undercoverProvoke = false;
+    this.undercoverWhy = '';
     this.suppressStartBanner = false;
     this.undercover.reset();
   }
@@ -589,6 +608,14 @@ export class Drive {
       covered: !!cover && cover.at(h.x, h.z) > h.y,
     }));
 
+    const hitWhy = happened.policeHit > 0
+      ? 'ram'
+      : this.breakerProvoke
+        ? 'property'
+        : this.undercoverProvoke
+          ? (this.undercoverWhy || 'ram')
+          : '';
+    const provokeWhy = this.chaseProvoke ? (this.provokeWhy || 'racing') : '';
     const orders = this.police.update(dt, {
       player: s, units,
       limit: road?.def.limit ?? 100,
@@ -599,7 +626,9 @@ export class Drive {
       toll: this.tollKmh,
       duel: !!this.duel || this.races.joined,
       hitPolice: happened.policeHit * 100 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
+      hitWhy,
       provoke: this.chaseProvoke,
+      provokeWhy,
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.hide,
@@ -620,7 +649,9 @@ export class Drive {
     this.tollKmh = null;
     this.breakerProvoke = false;
     this.undercoverProvoke = false;
+    this.undercoverWhy = '';
     this.chaseProvoke = false;
+    this.provokeWhy = '';
     this.policeOrders = orders;
 
     for (let i = 0; i < happened.selfWrecks.length; i++) this.police.unitRecycled();
@@ -776,16 +807,21 @@ export class Drive {
       return;
     }
     const yen = (n) => `¥${Math.round(n || 0).toLocaleString('en-US')}`;
+    const heat = e.heat ?? 1;
+    let reason = START_REASONS[e.why] ?? '';
+    if (e.why === 'speeding' && Number.isFinite(e.speed)) reason = `SPEEDING ${Math.round(e.speed)} KM/H`;
+    const startSub = reason ? `${reason}   HEAT ${heat}` : `HEAT LEVEL ${heat}`;
+    const escapeTime = e.report?.time ?? this.police.pursuit?.time ?? 0;
     /** @type {Record<string, [string, { sub?: string, tone?: import('./ui/menus.js').BannerTone, seconds?: number }]>} */
     const banners = {
-      start: ['PURSUIT', { sub: `HEAT LEVEL ${e.heat ?? 1}`, tone: 'police' }],
+      start: ['PURSUIT', { sub: startSub, tone: 'police' }],
       heat: [`HEAT LEVEL ${e.level}`, { sub: 'MORE UNITS RESPONDING', tone: 'police' }],
       reinforcements: ['REINFORCEMENTS', { sub: `+${e.count} UNITS ASSIGNED`, tone: 'police' }],
       cooldown: ['COOLDOWN', { sub: 'FIND A PLACE TO HIDE', tone: 'cool' }],
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A GARAGE', tone: 'bad' }],
-      escaped: ['ESCAPED', { sub: `${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 5 }],
+      escaped: ['ESCAPED', { sub: `${pursuitClockText(escapeTime)}   ${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 5 }],
       busted: ['BUSTED', { sub: `FINE ${yen(e.fine)}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 5 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
       heliBack: ['CHOPPER BACK', { sub: 'REFUELED', tone: 'police' }],
@@ -862,6 +898,22 @@ export class Drive {
     return true;
   }
 
+  /** Counts free-drive seconds with no racer, race, patrol or chase within `EMPTY_RANGE` m. @param {number} dt @param {any} s */
+  stepEmptyRoad(dt, s) {
+    if (this.police.active || this.duel || this.rally || this.races.joined) {
+      this.emptyTime = 0;
+      return;
+    }
+    const near = this.races.list.some((r) => r.away <= EMPTY_RANGE)
+      || (!!this.chases.active && this.chases.active.distance <= EMPTY_RANGE)
+      || this.traffic.agents.some((a) => {
+        if (a.mode === 'wreck' || a.fade <= 0 || a.undercover) return false;
+        if (!this.traffic.isRival(a) && !isUnit(a.kind)) return false;
+        return Math.hypot(a.x - s.x, a.z - s.z) <= EMPTY_RANGE;
+      });
+    this.emptyTime = near ? 0 : this.emptyTime + dt;
+  }
+
   /** Builds the scene snapshot passed to `StreetRaces`. */
   raceScene() {
     const s = this.car.state;
@@ -872,6 +924,7 @@ export class Drive {
       pursuit: this.police.active,
       duel: !!this.duel || this.races.joined,
       rally: !!this.rally,
+      near: this.emptyTime >= EMPTY_TIME,
       seen: (x, y, z) => {
         const dx = x - s.x;
         const dz = z - s.z;
@@ -1010,6 +1063,7 @@ export class Drive {
         this.banner('RACER STOPPED', { sub: `+¥${e.prize.toLocaleString('en-US')}`, tone: 'amber' });
       } else if (e.type === 'provoked') {
         this.chaseProvoke = true;
+        if (!this.provokeWhy) this.provokeWhy = this.traffic.policeHit > 0 ? 'ram' : 'racing';
       }
     }
   }
@@ -1018,6 +1072,7 @@ export class Drive {
   resetChases() {
     this.chases.reset();
     this.chaseProvoke = false;
+    this.provokeWhy = '';
     this.traffic.chaseHit = 0;
     this.traffic.chaseRam.clear();
     for (const a of this.traffic.agents) {
@@ -1445,10 +1500,7 @@ export class Drive {
     launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
     s.hop = body.hop;
     this.banner('TOTALED', { sub: this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY', tone: 'bad', seconds: 3.5 });
-    if (this.duel) {
-      this.duel.abort();
-      this.endDuel();
-    }
+    this.dropDuel();
     if (this.rally) {
       this.rally.abort();
       this.endRally();
@@ -1649,19 +1701,20 @@ export class Drive {
   /** @param {import('./race/job.js').JobNews} e */
   jobEvent(e) {
     const cargo = e.job && CARGO[/** @type {import('./race/job.js').CargoId} */ (e.job.cargo)];
-    const wanted = (/** @type {number} */ heat) => {
+    const wanted = (/** @type {number} */ heat, /** @type {string} */ why) => {
       this.police.heat.value = Math.max(this.police.heat.value, heat);
       this.chaseProvoke = true;
+      this.provokeWhy = why;
     };
     if (e.type === 'taken') {
       if (cargo.lend) this.borrow(e.job.car);
       this.guide?.to(e.job.to);
       this.banner(cargo.name, { sub: `TO ${e.job.to.name}`, tone: 'amber' });
       audio.beep('go');
-      if (e.heat) wanted(e.heat);
+      if (e.heat) wanted(e.heat, e.job.cargo === 'hot' ? 'hotCar' : 'racing');
     } else if (e.type === 'tip') {
       this.banner('SOMEBODY TALKED', { sub: 'THE POLICE WANT THE CRATE', tone: 'bad' });
-      wanted(2);
+      wanted(2, 'crate');
     } else if (e.type === 'done') {
       this.money += e.yen;
       store.set('money', this.money);
@@ -1761,9 +1814,19 @@ export class Drive {
     this.heliMineLanes.clear();
     this.heliDustOwed.fill(0);
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
+    this.breakerProvoke = false;
+    this.undercoverProvoke = false;
+    this.undercoverWhy = '';
+    this.chaseProvoke = false;
+    this.provokeWhy = '';
+    this.emptyTime = 0;
     this.resetWeapons();
     this.resetUndercover();
     this.resetRaces();
+    this.duelEndTimer = 0;
+    this.duelEnd = '';
+    this.duelHitAt = { player: -Infinity, rival: -Infinity };
+    this.duelHits = { player: 0, rival: 0 };
     this.resetChases();
     this.traffic.populate(this.car.state);
     this.acc = 0;
@@ -1807,6 +1870,8 @@ export class Drive {
     this.duelAgent = agent;
     this.duelEndTimer = 0;
     this.duelEnd = '';
+    this.duelHitAt = { player: -Infinity, rival: -Infinity };
+    this.duelHits = { player: 0, rival: 0 };
     agent.duel = true;
     this.banner('DUEL', { sub: agent.kind.name, tone: 'amber' });
   }
@@ -1820,7 +1885,8 @@ export class Drive {
     this.duel = null;
     this.duelAgent = null;
     if (!out) {
-      this.duelEndTimer = 0;
+      this.duelEnd = 'DUEL OFF';
+      this.duelEndTimer = 3;
       return;
     }
     if (out.won) {
@@ -1829,7 +1895,8 @@ export class Drive {
       store.set('duelWins', wins);
       this.money += out.prize;
       store.set('money', this.money);
-      this.duelEnd = `YOU WIN  ¥${out.prize.toLocaleString('en-US')}`;
+      const label = out.reason === 'wrecked' ? 'RIVAL WRECKED' : out.reason === 'gone' ? 'RIVAL GONE' : 'YOU WIN';
+      this.duelEnd = `${label}  ¥${out.prize.toLocaleString('en-US')}`;
     } else {
       this.duelEnd = 'YOU LOSE';
     }
@@ -1838,9 +1905,17 @@ export class Drive {
 
   /** The duel is off, and nobody won. */
   dropDuel() {
-    this.duel?.abort();
+    if (!this.duel) return;
+    this.duel.abort();
     this.endDuel();
-    this.duelEndTimer = 0;
+  }
+
+  /** Records at most one duel hit per second per driver while the duel is running. @param {'player' | 'rival'} who */
+  recordDuelHit(who) {
+    if (!this.duel || this.duel.state !== 'running') return;
+    if (this.time - this.duelHitAt[who] < 1) return;
+    this.duelHitAt[who] = this.time;
+    this.duelHits[who]++;
   }
 
   /** Advances the duel one step and plays its beeps. @param {number} dt */
@@ -1850,14 +1925,19 @@ export class Drive {
     if (!duel || !agent) return;
     const s = this.car.state;
     if (agent.mode === 'wreck' || !this.traffic.agents.includes(agent)) {
-      this.dropDuel();
+      const hitRecently = agent.playerHitAt !== undefined && this.traffic.time - agent.playerHitAt <= 6;
+      duel.end(true, agent.mode === 'wreck' ? 'wrecked' : 'gone', hitRecently ? 1 : 0.5);
+      this.endDuel();
       return;
     }
     // Along the rival's way: a player who turns round falls behind.
     const tx = Math.sin(agent.yaw);
     const tz = Math.cos(agent.yaw);
     const gap = (agent.x - s.x) * tx + (agent.z - s.z) * tz;
-    for (const e of duel.update(dt, { gap })) {
+    const hits = this.duelHits.player || this.duelHits.rival ? { ...this.duelHits } : undefined;
+    this.duelHits.player = 0;
+    this.duelHits.rival = 0;
+    for (const e of duel.update(dt, { gap, hits })) {
       if (e.type === 'count') audio.beep('count');
       else if (e.type === 'go') audio.beep('go');
       else if (e.type === 'end') this.endDuel();
@@ -2268,13 +2348,19 @@ export class Drive {
       this.giveUp = !there && input.held('interact') ? this.giveUp + dt : 0;
       if (this.giveUp > 1.2) this.jobs.fail('YOU GAVE IT UP');
     } else this.giveUp = 0;
+    // Most busts are a car pinned against a wall with a charged skill nobody thought of.
+    if (!prompt && this.police.active && (this.police.pursuit?.bust ?? 0) > 0.12 && !s.totaled) {
+      prompt = this.arsenal.bars >= WEAPONS.shockwave.cost
+        ? `BOXED IN   ${this.keyOf('weapon2')}  SHOCKWAVE`
+        : `BOXED IN   ${this.keyOf('brake')}  REVERSE OUT`;
+    }
     const canJoin = !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
       if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
         const duel = !this.duel && !this.jobs.job && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
-        prompt = duel
+        if (duel || !this.police.active) prompt = duel
           ? `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
           : `RIVAL  ${rival.agent.kind.name}   ${rival.ahead ? 'AHEAD' : 'BEHIND'} ${Math.round(rival.distance)} M`;
       }
@@ -2354,6 +2440,7 @@ export class Drive {
         this.bump(bHit);
         audio.impact(bHit, { on: 'wall' });
       }
+      if (this.duel && Math.max(impact, bHit) > 6) this.recordDuelHit('player');
       if (s.landing > 2.4) this.bump(s.landing * 0.8);
       this.acc -= DT;
       steps++;
@@ -2361,11 +2448,23 @@ export class Drive {
     if (steps) this.shiftAsk = { up: false, down: false };
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
+    this.stepEmptyRoad(dt, s);
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
     this.stepRace(dt);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     const { vx, vz } = s;
+    const rival = this.duel && this.duel.state === 'running' && this.duelAgent && this.traffic.agents.includes(this.duelAgent) ? this.duelAgent : null;
+    const rivalBefore = rival && Math.abs(rival.x - s.x) <= 14 && Math.abs(rival.z - s.z) <= 14 && Math.abs(rival.y - s.y) <= 2.5
+      ? { x: rival.x, z: rival.z, yaw: rival.yaw, vx: rival.vx, vz: rival.vz, width: rival.kind.width, length: rival.kind.length }
+      : null;
+    const playerBefore = rivalBefore
+      ? { x: s.x, z: s.z, yaw: s.yaw, vx: s.vx, vz: s.vz, width: spec.width, length: spec.length, offset: spec.cgToFront - spec.wheelbase / 2 }
+      : null;
     const bang = this.traffic.collideWithPlayer(s, spec);
+    if (rival && rivalBefore && playerBefore && rival.playerHitAt === this.traffic.time) {
+      const who = duelHit(playerBefore, rivalBefore);
+      if (who) this.recordDuelHit(who);
+    }
     if (bang > 0) {
       jolt(s, s.vx - vx, s.vz - vz);
       crash(s, s.vx - vx, s.vz - vz);

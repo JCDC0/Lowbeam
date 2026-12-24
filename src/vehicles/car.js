@@ -22,6 +22,8 @@ import { lerp, wrapAngle } from '../core/mathx.js';
 const _lamp = new THREE.Vector3();
 /** With the falloff of 1 below: no brighter on the road before the bumper than a real lamp's falloff, twice as bright at 30 m, where the shadows of posts and cars are seen. */
 const HEAD_CANDELA = 210;
+/** The light comes from this much above the lenses (m): from their own height it only grazes the road, which stayed dark while posts shone (0.44.0). */
+const HEAD_RAISE = 1.3;
 
 export class Car {
   /** @param {CarSpec} spec @param {number} paintIndex @param {import('../render/puffs.js').Puffs | null} [puffs] the drive's smoke and fire, which the pipes share */
@@ -53,8 +55,8 @@ export class Car {
     const spots = this.model.headSpots || [[x, y, zf], [-x, y, zf]];
     const lights = [];
     for (const [sx, sy, sz] of spots) {
-      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.45, 1);
-      l.position.set(sx, sy, sz);
+      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.8, 1);
+      l.position.set(sx, sy + HEAD_RAISE, sz);
       l.target.position.set(sx * 0.4, 0, sz + 26);
       this.model.group.add(l, l.target);
       lights.push(l);

@@ -170,6 +170,27 @@ test('a failed bay spawn keeps the call and restores station stock', () => {
   assert.equal(disp.calls.length, 1, 'call stays queued instead of being lost');
 });
 
+test('no car that was still on its way finds a player who has shaken them off', () => {
+  const sim = new TrafficSim(net, { seed: 24, target: 0, rivals: 0, patrols: 0 });
+  const police = new PoliceDirector();
+  const disp = new Dispatcher({ police, stations: board(), traffic: sim });
+  const player = playerOn(net.lane('c1-f', 1, 0), 100, 20);
+  police.update(DT, { player, units: [], hitPolice: 3000 });
+  let sent = 0;
+  disp.dispatchCall = () => { sent++; return true; };
+  const orders = /** @type {any} */ ({ spawn: [], station: '', chase: 'chase' });
+  const calls = () => [{ kind: 'police', mode: 'chase', ref: '' }, { kind: 'police', mode: 'chase', ref: 'police-ginza' }];
+  police.pursuit.time = 20;
+  police.pursuit.pstate = 'evading';
+  disp.calls = /** @type {any} */ (calls());
+  for (let i = 0; i < 300; i++) disp.step(DT, player, orders);
+  assert.equal(sent, 0, 'nobody comes while they have lost the player');
+  assert.deepEqual(disp.calls.map((c) => c.ref), ['police-ginza'], 'only the batch from a station waits');
+  police.pursuit.pstate = 'pursuit';
+  disp.step(DT, player, orders);
+  assert.equal(sent, 1, 'and it leaves once they see the player again');
+});
+
 test('a pursuit opens with two units that join on the same frame', () => {
   const sim = new TrafficSim(net, { seed: 25, target: 0, rivals: 0, patrols: 0 });
   const stBoard = board();

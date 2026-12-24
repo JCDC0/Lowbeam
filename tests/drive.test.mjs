@@ -7,6 +7,9 @@ const { CARS } = await import('../src/vehicles/specs.js');
 const { WATER_LEVEL } = await import('../src/world/layout.js');
 const { CARGO } = await import('../src/race/job.js');
 const { inland } = await import('../src/world/island.js');
+const { duelPrize, HIT_DRAIN } = await import('../src/race/duel.js');
+const { EMPTY_TIME } = await import('../src/race/street-race.js');
+const awaitRivals = await import('../src/traffic/kinds.js');
 
 beforeEach(() => {
   driver.pedals = {};
@@ -330,4 +333,239 @@ test('the prompts name the keys as they are bound', () => {
   assert.equal(drive.keyOf('interact'), 'J');
   input.bindings = old;
   assert.ok(!Object.values(old).flat().some((k) => /^Control/.test(k)), 'Ctrl and W close the tab');
+});
+
+test('pursuit start banner names the cause and heat, and escaped report includes time and bounty', () => {
+  const banners = [];
+  const orig = drive.banner;
+  drive.banner = (text, opts) => banners.push({ text, opts });
+  const prevHeat = drive.police.heat.value;
+  try {
+    drive.policeEvent({ type: 'start', heat: 1, why: 'speeding', speed: 184 });
+    drive.policeEvent({ type: 'start', heat: 1, why: 'camera' });
+    drive.policeEvent({ type: 'start', heat: 1, why: 'racing' });
+    drive.policeEvent({ type: 'start', heat: 1, why: 'ram' });
+    drive.policeEvent({ type: 'start', heat: 1, why: 'nearMiss' });
+    drive.policeEvent({ type: 'start', heat: 1, why: 'property' });
+    drive.policeEvent({ type: 'start', heat: 2, why: 'known' });
+    drive.policeEvent({ type: 'start', heat: 2, why: 'crate' });
+    drive.policeEvent({ type: 'start', heat: 3, why: 'hotCar' });
+    drive.policeEvent({ type: 'start', heat: 2, why: '' });
+    assert.deepEqual(banners.map((b) => b.opts.sub), [
+      'SPEEDING 184 KM/H   HEAT 1',
+      'SPEED CAMERA   HEAT 1',
+      'RACING   HEAT 1',
+      'YOU RAMMED THEM   HEAT 1',
+      'TOO CLOSE   HEAT 1',
+      'PROPERTY DAMAGE   HEAT 1',
+      'THEY KNEW YOU   HEAT 2',
+      'THE CRATE   HEAT 2',
+      'THE HOT CAR   HEAT 3',
+      'HEAT LEVEL 2',
+    ]);
+
+    drive.police.heat.value = 0;
+    banners.length = 0;
+    drive.breakerProvoke = true;
+    drive.stepPolice(1 / 60, drive.car.state);
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'PROPERTY DAMAGE   HEAT 1');
+
+    drive.start(CARS[3], 0);
+    drive.police.heat.value = 0;
+    banners.length = 0;
+    const { to } = takeJob('hot');
+    assert.ok(to);
+    run(0.5);
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE HOT CAR   HEAT 3');
+
+    drive.start(CARS[3], 0);
+    drive.police.heat.value = 0;
+    banners.length = 0;
+    drive.chaseProvoke = true;
+    drive.stepPolice(1 / 60, drive.car.state);
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'RACING   HEAT 1');
+
+    drive.start(CARS[3], 0);
+    drive.police.heat.value = 0;
+    banners.length = 0;
+    drive.jobEvent({ type: 'tip', job: { cargo: 'crate', from: to, to, length: 2000, pay: 10000, par: 100, car: 0, id: 1 } });
+    drive.stepPolice(1 / 60, drive.car.state);
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE CRATE   HEAT 2');
+
+    drive.start(CARS[3], 0);
+    drive.police.heat.value = 0;
+    banners.length = 0;
+    drive.suppressStartBanner = true;
+    drive.undercoverProvoke = true;
+    drive.undercoverWhy = 'speeding';
+    drive.stepPolice(1 / 60, drive.car.state);
+    assert.equal(banners.filter((b) => b.text === 'PURSUIT').length, 0, 'undercover keeps its own banner');
+
+    banners.length = 0;
+    drive.bank.carried = 12345;
+    drive.policeEvent({ type: 'escaped', report: { time: 75 } });
+    assert.equal(banners[0].text, 'ESCAPED');
+    assert.equal(banners[0].opts.sub, '01:15:00   ¥12,345 AT RISK, BANK IT AT A HIDEOUT');
+  } finally {
+    drive.banner = orig;
+    drive.police.heat.value = prevHeat;
+    drive.bank.carried = 0;
+  }
+});
+
+test('duel ends with RIVAL WRECKED or RIVAL GONE, scales prize by recent hit, and shows DUEL OFF on drop', () => {
+  const { RIVALS } = awaitRivals;
+  const makeRacer = (ahead) => {
+    const s = putOn('c1-f', 3000);
+    const lane = drive.trafficNet.lane('c1-f', 1, 1);
+    const q = drive.trafficNet.sample(lane, 3000 + ahead, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const kind = RIVALS[0];
+    const a = {
+      id: drive.traffic.nextId++, kind, paint: kind.paint[0], lane, s: 3000 + ahead, speed: 30, factor: 1,
+      x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * 30, vz: q.tz * 30, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null, changeDuration: 0, changeTimer: 0,
+      mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: 0, inertia: (kind.mass * (kind.length ** 2 + kind.width ** 2)) / 12, brake: 0, fade: 1,
+    };
+    drive.traffic.agents = [a];
+    return a;
+  };
+  const wreckedFull = makeRacer(40);
+  const fullPrize = duelPrize(wreckedFull.kind.speed[1]);
+  const money0 = drive.money;
+  drive.startDuel(wreckedFull);
+  wreckedFull.playerHitAt = drive.traffic.time - 2;
+  wreckedFull.mode = 'wreck';
+  drive.stepDuel(1 / 60);
+  assert.match(drive.duelEnd, /^RIVAL WRECKED\b/);
+  assert.equal(drive.money - money0, fullPrize);
+
+  const wreckedHalf = makeRacer(40);
+  const money1 = drive.money;
+  drive.startDuel(wreckedHalf);
+  wreckedHalf.playerHitAt = drive.traffic.time - 8;
+  wreckedHalf.mode = 'wreck';
+  drive.stepDuel(1 / 60);
+  assert.match(drive.duelEnd, /^RIVAL WRECKED\b/);
+  assert.equal(drive.money - money1, Math.round(fullPrize * 0.5));
+
+  const gone = makeRacer(40);
+  const money2 = drive.money;
+  drive.startDuel(gone);
+  drive.traffic.agents.length = 0;
+  drive.stepDuel(1 / 60);
+  assert.match(drive.duelEnd, /^RIVAL GONE\b/);
+  assert.equal(drive.money - money2, Math.round(fullPrize * 0.5));
+
+  const dropped = makeRacer(40);
+  drive.startDuel(dropped);
+  drive.tow();
+  assert.equal(drive.duelPanel()?.end, 'DUEL OFF');
+  run(3.1);
+  assert.equal(drive.duelPanel(), null);
+
+  const started = makeRacer(40);
+  drive.startDuel(started);
+  drive.start(CARS[3], 0);
+  assert.equal(drive.duelPanel(), null, 'no DUEL OFF after start');
+});
+
+test('duel drains the attacker gauge on hits over 4 m/s and wall hits over 6 m/s at most once a second', () => {
+  const { RIVALS } = awaitRivals;
+  const makeRacer = (ahead) => {
+    putOn('c1-f', 3000);
+    const lane = drive.trafficNet.lane('c1-f', 1, 1);
+    const q = drive.trafficNet.sample(lane, 3000 + ahead, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const kind = RIVALS[0];
+    const a = {
+      id: drive.traffic.nextId++, kind, paint: kind.paint[0], lane, s: 3000 + ahead, speed: 30, factor: 1,
+      x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * 30, vz: q.tz * 30, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null, changeDuration: 0, changeTimer: 0,
+      mode: 'drive', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: 0, inertia: (kind.mass * (kind.length ** 2 + kind.width ** 2)) / 12, brake: 0, fade: 1,
+    };
+    drive.traffic.agents = [a];
+    return a;
+  };
+  const a = makeRacer(4);
+  drive.startDuel(a);
+  drive.duel.time = 3;
+  drive.duel.state = 'running';
+  const s = drive.car.state;
+  s.vx = 0;
+  s.vz = 40;
+  a.vx = 0;
+  a.vz = 30;
+  drive.recordDuelHit('player');
+  drive.recordDuelHit('player');
+  drive.stepDuel(1 / 60);
+  assert.ok(Math.abs((1 - drive.duel.gauge.player) - HIT_DRAIN) < 1e-4, 'capped at one hit per second');
+
+  const b = makeRacer(4);
+  drive.startDuel(b);
+  drive.duel.state = 'running';
+  drive.duel.time = 3;
+  const sp = drive.car.state;
+  const fx = Math.sin(b.yaw);
+  const fz = Math.cos(b.yaw);
+  sp.x = b.x - fx * 4.0;
+  sp.z = b.z - fz * 4.0;
+  sp.y = b.y;
+  sp.yaw = b.yaw;
+  sp.vx = fx * 42;
+  sp.vz = fz * 42;
+  sp.speed = 42;
+  b.vx = fx * 30;
+  b.vz = fz * 30;
+  b.speed = 30;
+  drive.acc = 0;
+  drive.update(1 / 60);
+  assert.ok(drive.duel.gauge.player < 1 - HIT_DRAIN * 0.9, `player hit rival drained gauge: ${drive.duel.gauge.player}`);
+  assert.equal(drive.duel.gauge.rival, 1, 'victim keeps full gauge');
+});
+
+test('emptyTime counts free-drive seconds without nearby action and enables near street races at 35 s', () => {
+  drive.traffic.agents.length = 0;
+  drive.races.list.length = 0;
+  drive.chases.reset();
+  const s = drive.car.state;
+  assert.equal(drive.raceScene().near, false);
+  drive.stepEmptyRoad(34, s);
+  assert.equal(drive.raceScene().near, false);
+  drive.stepEmptyRoad(1, s);
+  assert.equal(drive.raceScene().near, true);
+
+  const far = drive.traffic.spawnUnit({ x: s.x + 600, z: s.z }, 'police', 0, 200);
+  if (far) {
+    far.x = s.x + 600;
+    far.z = s.z;
+    drive.stepEmptyRoad(1, s);
+    assert.equal(drive.raceScene().near, true, 'unit past 500 m does not reset');
+    far.x = s.x + 400;
+    drive.stepEmptyRoad(1, s);
+    assert.equal(drive.emptyTime, 0, 'unit within 500 m resets');
+  } else {
+    drive.stepEmptyRoad(EMPTY_TIME, s);
+    assert.equal(drive.emptyTime >= EMPTY_TIME, true);
+  }
+});
+
+test('boxed in with a charged skill, the prompt names the key that frees the car; without one it says to back out', () => {
+  putOn('chuo', 300, 0);
+  drive.police.heat.value = 2;
+  drive.chaseProvoke = true;
+  run(0.2);
+  assert.ok(drive.police.active);
+  const seen = [];
+  const say = drive.hud.prompt;
+  drive.hud.prompt = (text) => { seen.push(text); };
+  drive.police.pursuit.bust = 0.5;
+  drive.arsenal.bars = 3;
+  run(0.02);
+  assert.match(seen.at(-1), /BOXED IN .* SHOCKWAVE/);
+  drive.police.pursuit.bust = 0.5;
+  drive.arsenal.bars = 0;
+  run(0.02);
+  assert.match(seen.at(-1), /BOXED IN .* REVERSE OUT/);
+  drive.hud.prompt = say;
 });

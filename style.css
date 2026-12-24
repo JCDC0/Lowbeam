@@ -675,11 +675,12 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   left: 50%;
   bottom: 100px;
   --place: translateX(-50%);
-  padding: 4px 10px;
-  font-size: 11px;
-  letter-spacing: 0.18em;
+  padding: 7px 46px;
+  font-size: 13px;
+  letter-spacing: 0.12em;
   white-space: nowrap;
-  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+  text-shadow: 0 0 3px #000, 0 1px 2px #000;
+  background: radial-gradient(closest-side, #000a, #0006 60%, #0000);
 }
 #ui.ph-police-on #hud .prompt {
   bottom: 192px;
@@ -1107,10 +1108,12 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #pause .opt.sel::before { content: '> '; color: var(--amber); }
 #pause .keys {
   margin-top: 18px;
-  font-size: 9px;
-  line-height: 1.7;
-  color: var(--ink-dim);
+  font-size: 11px;
+  line-height: 2;
+  letter-spacing: 0.04em;
+  color: #b9c0cc;
 }
+#pause .keys b { color: var(--amber, #ffb43c); }
 
 /* Tactical Ace Combat / Japanese Arcade Menus */
 
@@ -1497,7 +1500,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   padding: 12px 18px;
   background: rgba(99, 214, 255, 0.08);
   border-left: 3px solid var(--cyan);
-  font-size: 9px;
+  font-size: 11px;
   letter-spacing: 0.08em;
   color: #c6ccd6;
   line-height: 1.6;
@@ -1548,6 +1551,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   --place: translateX(-50%);
   width: min(520px, 68vw);
   text-align: center;
+}
+/* A dark breath behind the counts: they stand over the car, which may be white. */
+#ui.ph-police-on #pursuit-hud .ph-kinds {
+  background: radial-gradient(closest-side, #0009, #0005 65%, #0000);
 }
 #pursuit-hud .ph-kinds {
   display: flex;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RaceEvent } from '../src/race/event.js';
-import { Duel, duelPrize, canChallenge, COUNTDOWN, WIN_GAP, GAUGE_FREE, GAUGE_FAST, HIT_DRAIN } from '../src/race/duel.js';
+import { Duel, duelHit, duelPrize, canChallenge, COUNTDOWN, WIN_GAP, GAUGE_FREE, GAUGE_FAST, HIT_DRAIN } from '../src/race/duel.js';
 
 const RIVAL = { id: 'rv-hyper', name: 'VESPERA ZERO', speedFactor: 2.7 };
 
@@ -151,4 +151,25 @@ test('a challenge is refused when the rival is behind or too far away', () => {
   assert.ok(!canChallenge({ distance: 61, ahead: true, road: 'c1-f' }), '61 m is too far');
   assert.ok(!canChallenge({ distance: 20, ahead: true, road: 'r18' }), 'only the two expressways');
   assert.ok(!canChallenge(null), 'no rival at all');
+});
+
+test('duel.end scales the prize by share and records the reason', () => {
+  const full = new Duel(RIVAL);
+  full.end(true, 'wrecked', 1);
+  assert.equal(full.result().reason, 'wrecked');
+  assert.equal(full.result().prize, duelPrize(RIVAL.speedFactor));
+  const half = new Duel(RIVAL);
+  half.end(true, 'gone', 0.5);
+  assert.equal(half.result().reason, 'gone');
+  assert.equal(half.result().prize, Math.round(duelPrize(RIVAL.speedFactor) * 0.5));
+});
+
+test('duelHit blames the car with the greater share of closing speed over 4 m/s', () => {
+  const base = { yaw: 0, width: 1.9, length: 4.5, offset: 0 };
+  assert.equal(duelHit({ ...base, x: 0, z: 0, vx: 0, vz: 34 }, { ...base, x: 0, z: 4.5, vx: 0, vz: 30 }), null, '4 m/s closing is not over 4');
+  assert.equal(duelHit({ ...base, x: 0, z: 0, vx: 0, vz: 40 }, { ...base, x: 0, z: 4.5, vx: 0, vz: 30 }), 'player', 'player rammed rival from behind');
+  assert.equal(duelHit({ ...base, x: 0, z: 4.5, vx: 0, vz: 30 }, { ...base, x: 0, z: 0, vx: 0, vz: 40 }), 'rival', 'rival rammed player from behind');
+  assert.equal(duelHit({ ...base, x: 0, z: 0, vx: 6, vz: 30 }, { ...base, x: 1.9, z: 0, vx: 0, vz: 30 }), 'player', 'player swerved into rival');
+  assert.equal(duelHit({ ...base, x: 0, z: 0, vx: 0, vz: 30 }, { ...base, x: 1.9, z: 0, vx: -6, vz: 30 }), 'rival', 'rival swerved into player');
+  assert.equal(duelHit({ ...base, x: 0, z: 0, vx: 0, vz: 5 }, { ...base, x: 0, z: 4.5, vx: 0, vz: -5 }), null, 'exact symmetric head-on tie');
 });

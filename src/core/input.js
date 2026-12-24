@@ -70,16 +70,16 @@ export const ACTION_LABELS = {
   shiftUp: 'SHIFT UP',
   shiftDown: 'SHIFT DOWN',
   nitrous: 'NITROUS',
-  weapon1: 'WEAPON 1',
-  weapon2: 'WEAPON 2',
-  weapon3: 'WEAPON 3',
-  weapon4: 'WEAPON 4',
-  weapon5: 'WEAPON 5',
+  weapon1: 'SKILL 1  EMP',
+  weapon2: 'SKILL 2  SHOCK',
+  weapon3: 'SKILL 3  STUN MINE',
+  weapon4: 'SKILL 4  TURBO',
+  weapon5: 'SKILL 5  JAMMER',
   engine: 'ENGINE ON / OFF',
   camera: 'CYCLE CAMERA',
   reset: 'RESET / TOW',
-  interact: 'REFUEL & REPAIR',
-  challenge: 'CHALLENGE RACER',
+  interact: 'USE / JOB / REFUEL',
+  challenge: 'RACE / DUEL',
   map: 'TACTICAL MAP',
   pause: 'PAUSE',
 };
@@ -156,7 +156,9 @@ export function keyLabel(code) {
   if (code === 'Escape') return 'ESC';
   if (code === 'Backspace') return 'BACKSPACE';
   if (code === 'Tab') return 'TAB';
-  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'SHIFT';
+  // Left and right are two keys here: one shifts up, the other is nitrous.
+  if (code === 'ShiftLeft') return 'L SHIFT';
+  if (code === 'ShiftRight') return 'R SHIFT';
   if (code === 'ControlLeft' || code === 'ControlRight') return 'CTRL';
   if (code === 'AltLeft' || code === 'AltRight') return 'ALT';
   if (code === 'CapsLock') return 'CAPS';

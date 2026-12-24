@@ -79,6 +79,8 @@ export class Heat {
     this.unseen = 0;
     /** What the speed cameras put on the attention: out of sight it drains to this, not below. */
     this.trapHold = 0;
+    /** What last pushed the attention up, reported on `start`. */
+    this.cause = '';
   }
 
   /**
@@ -95,12 +97,20 @@ export class Heat {
     const e = events || {};
     const watched = !!(e.speeding || e.duel || e.hitCivilian);
     const before = this.attention;
-    if (watched) this.attention += dt / NOTICE_TIME;
+    if (watched) {
+      this.attention += dt / NOTICE_TIME;
+      if (e.speeding) this.cause = 'speeding';
+      else if (e.duel) this.cause = 'racing';
+    }
     if (e.trap) {
       this.attention += TRAP_ATTENTION;
       this.trapHold = Math.min(1, this.trapHold + TRAP_ATTENTION);
+      this.cause = 'camera';
     }
-    if (e.hitPolice || e.provoke) this.attention = 1;
+    if (e.hitPolice || e.provoke) {
+      this.attention = 1;
+      this.cause = e.hitPolice ? 'ram' : 'nearMiss';
+    }
     this.unseen = e.seen === false && !watched && !e.hitPolice && !e.provoke ? this.unseen + dt : 0;
     if (!e.pursuit && this.unseen > UNSEEN_GRACE && this.attention > this.trapHold) {
       this.attention = Math.max(this.trapHold, this.attention - UNSEEN_DRAIN * dt);
@@ -111,6 +121,7 @@ export class Heat {
       this.pursuitTime += dt;
       this.value += dt / HEAT_STEP + (e.infractions || 0) * INFRACTION_HEAT;
       this.attention = 0;
+      this.cause = '';
     } else {
       if (this.calm > CALM_TIME) {
         this.attention -= CALM_FADE * dt;
@@ -122,6 +133,7 @@ export class Heat {
       }
     }
     this.attention = clamp(this.attention, 0, 1);
+    if (this.attention <= 0) this.cause = '';
     this.value = clamp(this.value, 0, HEAT_MAX + 0.99);
     return !e.pursuit && before < 1 && this.attention >= 1;
   }
@@ -131,6 +143,7 @@ export class Heat {
     this.value = Math.max(this.value, HEAT_MIN);
     this.attention = 0;
     this.trapHold = 0;
+    this.cause = '';
     this.calm = 0;
   }
 
@@ -138,6 +151,7 @@ export class Heat {
   wipe() {
     this.value = 0;
     this.attention = 0;
+    this.cause = '';
     this.pursuitTime = 0;
   }
 

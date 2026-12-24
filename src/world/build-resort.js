@@ -178,8 +178,8 @@ export class ResortView {
       mesh.name = name;
       this.group.add(mesh);
     }
-    this.neon = psxBasic({ color: 0xffffff, fog: false });
-    const parts = { neon: this.neon, spoke: psxBasic({ color: 0x59606c, fog: false }) };
+    this.neon = psxBasic({ color: 0xffffff, fog: true });
+    const parts = { neon: this.neon, spoke: psxBasic({ color: 0x59606c, fog: true }) };
     const built = rotor.geometry(Object.keys(parts));
     const stand = new THREE.Group();
     stand.position.set(r.wheel.x, r.wheel.y + WHEEL.hub, r.wheel.z);

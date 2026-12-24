@@ -23,6 +23,7 @@ import { RIVALS } from '../traffic/kinds.js';
  *   pursuit?: boolean,
  *   duel?: boolean,
  *   rally?: boolean,
+ *   near?: boolean,
  *   seen?: (x: number, y: number, z: number) => boolean,
  * }} RaceScene
  * @typedef {{
@@ -65,6 +66,11 @@ export const RACE = {
  * traffic has held up drives harder still, up to `chase` more at `far` m behind: it comes back by road or not at all, and never jumps.
  */
 export const JOIN = { range: 90, left: 800, off: 8, late: 40, time: 360, prizes: [9000, 4000, 1500], boost: [0.68, 1.22], pull: 0.009, aim: [90, 60, 30, 5], chase: 0.3, far: 400 };
+
+/** Free-drive range (m) and wait (s) before forcing a nearby race, and seconds a racer may stay off route. */
+export const EMPTY_RANGE = 500;
+export const EMPTY_TIME = 35;
+export const RACER_OFF = 15;
 
 const MIN_ROUTE = 1500;
 const MAX_TURN = (100 * Math.PI) / 180;
@@ -629,11 +635,15 @@ export class StreetRaces {
    */
   trySpawn(sim, scene, maxTries, flush = false) {
     const rallyRoad = scene.rally ? (sim.rallyRoad || 'kuro') : sim.rallyRoad;
-    const out = this.list.some((r) => r.away < RACE.near);
+    const out = !scene.near && this.list.some((r) => r.away < RACE.near);
     const ring = out ? RACE.far : [RACE.min, RACE.max];
     const pieces = this.candidatesNear(scene.player, ring[0], ring[1], rallyRoad);
     if (!pieces.length) return null;
-    if (out) this.wantNear = false;
+    if (scene.near) {
+      if (this.wantNear === false) this.wantNear = null;
+    } else if (out) {
+      this.wantNear = false;
+    }
     if (this.wantNear === null) {
       this.wantNear = this.rand() < 2 / 3;
       this.tryCount = 0;
@@ -712,17 +722,37 @@ export class StreetRaces {
 
     for (const race of [...this.list]) this.stepOne(dt, race, sim, scene);
     this.list.sort((a, b) => a.away - b.away);
-    if (this.list.length >= (scene.pursuit ? RACE.beside : RACE.most) || scene.duel || scene.rally) {
+    const limit = scene.pursuit ? RACE.beside : RACE.most;
+    if (scene.duel || scene.rally) {
       this.tryBudget = 0;
       return null;
     }
+    const evict = scene.near && !scene.pursuit && this.list.length >= limit ? this.list[this.list.length - 1] : null;
+    if (this.list.length >= limit && !(evict && !evict.player && evict.away > EMPTY_RANGE)) {
+      this.tryBudget = 0;
+      return null;
+    }
+    if (scene.near) this.timer = 0;
     this.timer = Math.max(0, this.timer - dt);
     if (this.timer > 0) return null;
     this.tryBudget = Math.min(TRIES_PER_SEC, this.tryBudget + dt * TRIES_PER_SEC);
     const tries = Math.floor(this.tryBudget);
     if (tries < 1) return null;
     this.tryBudget -= tries;
-    return this.trySpawn(sim, scene, tries);
+    const started = this.trySpawn(sim, scene, tries);
+    if (started && evict) {
+      for (const a of evict.cars) {
+        if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
+        if (a.race && !a.race.done) {
+          a.race.done = true;
+          if (!scene.seen || !scene.seen(a.x, a.y, a.z)) a.fade = 0;
+          else this.leaving.push(a);
+        }
+      }
+      const idx = this.list.indexOf(evict);
+      if (idx >= 0) this.list.splice(idx, 1);
+    }
+    return started;
   }
 
   /** One race: the finish, the places, the patrol, the player in it and its end. @param {number} dt @param {ActiveRace} race @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene */
@@ -737,12 +767,34 @@ export class StreetRaces {
     race.away = Infinity;
     for (const a of race.cars) {
       const inSim = sim.agents.includes(a);
-      if (!inSim || a.fade <= 0 || a.mode === 'wreck') continue;
+      if (!inSim || a.fade <= 0 || a.mode === 'wreck' || !a.race) continue;
+      if (!a.race.done) {
+        let onRoute = false;
+        if (a.lane) {
+          for (let k = Math.max(0, a.race.at); k < race.route.legs.length; k++) {
+            const leg = race.route.legs[k];
+            if (leg.lane.road === a.lane.road && leg.lane.dir === a.lane.dir) {
+              onRoute = true;
+              break;
+            }
+          }
+        }
+        const raceState = /** @type {any} */ (a.race);
+        if (onRoute) {
+          raceState.off = 0;
+        } else {
+          raceState.off = (raceState.off || 0) + dt;
+          if (raceState.off >= RACER_OFF) {
+            a.race = null;
+            continue;
+          }
+        }
+      }
       present++;
       const far = Math.hypot(a.x - scene.player.x, a.z - scene.player.z);
       race.away = Math.min(race.away, far);
       if (far <= RACE.lose) allFar = false;
-      if (a.race && !a.race.done) {
+      if (!a.race.done) {
         const atFinish = a.race.at >= lastIdx
           && a.lane.road === lastLeg.lane.road
           && a.lane.dir === lastLeg.lane.dir

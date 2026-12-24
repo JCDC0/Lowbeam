@@ -244,9 +244,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.43.0)
+## Current state (0.44.0)
 
-951 tests pass; the type check is clean. By area:
+966 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -260,7 +260,7 @@ A building's floor goes by the ground at its front, what shows below is a `plint
 Sign gantries stand on viaducts too; every way into a lit crossing has a light (far left, far right, or over the line, `near`); poles stand behind narrow sidewalks; a board stands at the back of every turning place (`placeDeadEndBoards`); vending machines without a building near them are taken out again (`filterVending`); a town street's grade changes by 8 % over 4 m at most, 10 where crossings lie too close.
 After a jump of the camera all of the hidden ground is looked at in the same frame (`Horizon.update` says so).
 
-**What is drawn (0.37.0). The picture reaches 1,500 m in dry air and 460 m in a storm (`airNear`, `airFar` in `weather.js`), the peaks and the towers farther; police and drivers still see by `fogNear` and `fogFar`. Four things pay for it, all in `World.update`:
+**What is drawn (0.37.0).** The picture reaches 1,500 m in dry air and 460 m in a storm (`airNear`, `airFar` in `weather.js`), the peaks and the towers farther; police and drivers still see by `fogNear` and `fogFar`. Four things pay for it, all in `World.update`:
 what lies outside the view is left out by squares of 256 m (`addCut` cuts the large meshes, `cutMesh`); what is too small to be seen from its distance is left out (`SMALL`), and past 450 m a building keeps only its main parts (`PLAIN`, `mainGroups`); what stands behind a hill is left out (`Horizon`: the terrain's skyline round the camera by direction, against the top of each square);
 and still groups are placed once (`PLACED`). Nothing near is ever left out by the hills, since its shadow may be in the picture. The hidden squares are checked by turns, not all in one frame. Haze takes the color of the sky behind it (`vAir`, `SKY_HORIZON_GLSL`), so nothing pops up at its edge; the ground is drawn to 1,500 m in a storm too (`land`), so that a hill in the mist is one whole shape.
 All near trees are one `THREE.BatchedMesh` (`Stand` in `build-trees.js`) with its own choice of what is seen (`pick`), the far ones are cards. Around 125 m (`REAL_TO`, `BLEND`) both are there and share the picture's pixels between them, tree by tree, in their shaders (`uRealTo`, `sieve`); from 450 to 1,100 m the woods thin out to a third, each tree shrinking away at its own distance (`thinned`), and they end at 1,800 m. After the wide shadow map is drawn the world must be told to show the near trees again (`onMap(false)`): three.js lists what is seen before it draws the maps, and they blinked (0.38.0).
@@ -408,7 +408,7 @@ peak torque at half throttle or more, 0.6 to 4 s off 0-160 km/h; it heats the en
 bottle and wears it a little (4 % a bottle on a clean run). Its torque is not cut by the rev limiter,
 so held through a gear it drives the revs 600 to 1,400 rpm past the redline, over-revving and
 wearing the engine three to five times faster. A blue jet, a hiss, eight blue pieces up the speedometer's right rim; refilled at a pump (¥6,000 a bottle) once the tank
-is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
+is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). The light itself comes from 1.3 m over the lenses (`HEAD_RAISE` in `car.js`, 0.44.0): from their own height it only grazes the road, which stayed dark. Cameras chase, car, hood, bumper, cockpit; the cockpit camera is solved per
 car so the road shows from 5 m. The tail lamps run lit from dusk to dawn and in any rain (`tailLampsOn`),
 with a red glow on each (the traffic's flares), off on a clear day and bright on the brake at any hour.
 With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h (Jc's long exposure
@@ -466,6 +466,8 @@ take them up, two at most. The map screen shows every route and each car's place
 The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
 length (9,000, 4,000 and 1,500 yen a kilometer); 8 s off the route, or 40 s after the last one is home, and the player is out. Each rival goes for its own place ahead of or behind the player (`aim`, `pull`), so a slow driver wins about one race
 in three and a fast one two (15 scripted races each, 0.39.0). Nobody jumps: until 0.38.0 a rival held up over 150 m behind was put back 65 m behind the player unseen; now it drives up to 52 % harder (`chase`, `far`) and comes back by road or not at all.
+
+**Quiet roads and duels (0.44.0).** After 35 s with no racer, race, patrol or chase within 500 m (`EMPTY_TIME`, `Drive.stepEmptyRoad`) the next street race starts near the player. A racer 15 s off the race's route is out of it. A duel against a rival who is wrecked or gone is won (full prize if the player hit them in the last 6 s, half if not), hits cost gauge to whoever drove into the other (`duelHit`), walls cost the player's, and a duel that is dropped says DUEL OFF.
 
 **Racers with the police behind them (0.24.0, `tasks/P12-2-racer-chases.md`).** 40 s into a drive and then 70 to 140 s after each other a chase starts out of sight, 260 to 520 m away (`WorldChases` in `race/world-chase.js`, pure; `Agent.chase`):
 one to three racers at a heat of their own, 1 to 5, with 3, 6, 11, 19 or 30 units (`CHASE.units`), one level up every 45 s, for 70 to 150 s. The first ten units drive free round the racer (0.25.0), the rest follow as a column on the lanes (`stepColumn`), which costs little: 1.4 ms a step in all.
@@ -626,6 +628,8 @@ straight-line distance, `holdingSpeed` guarantees at least player speed plus 3 m
 (heat 3) or 1.35x (heats 4 and 5).
 **Losing them (0.42.0, `tasks/P19-2-chase-rules.md`).** Out of sight the evade bar fills in 6 s and 2 more a heat, a place to hide up to three times faster; after 15 s of pursuit no unit joins while the player is out of sight, and otherwise one every 3 s. In 74 scripted chases at heat 3 to 5 before that, one got away by driving; heat 5 still wants a hiding place.
 OUT OF SIGHT, HIDE NOW comes as soon as they lose sight (heat 2 up, once in 20 s), HIDDEN xN shows while evading too, and a toast says when they saw the car go into a bay. Bounty at risk keeps the nearest hideout at the minimap's rim. Only a hit of 2 m/s or more on a unit that still drives pays (100 yen a m/s).
+Since 0.44.0 calls that were still waiting are dropped while the player is lost (`lost` in `Dispatcher.step`), nothing is dropped from the air then, and the resupply clock no longer counts as being seen. A car that is boxed in is told which key frees it (`BOXED IN`).
+**Why they are after you (0.44.0).** The `start` event has a `why` (`Heat.cause`, `hitWhy`, `provokeWhy`), and the PURSUIT banner says it in words (`START_REASONS` in `drive.js`).
 **The dispatcher was asleep from 0.20.0 to 0.39.0**: `Drive.start` made a new director and the dispatcher and the drop planner kept the old one, so units came by the plain patrol rule, often in plain view, and the pool never ran down. `start` now renews the director in place; never replace `drive.police`. Chases tuned by feel before that were thinner.
 `Dispatcher` (`src/police/dispatch.js`) dispatches from a station when its road to the player is 350 m
 or shorter (and always for resupply batches); otherwise it joins on a lane near the player, rotating

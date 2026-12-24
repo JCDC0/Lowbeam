@@ -528,7 +528,12 @@ export class Dispatcher {
     for (const st of putAway) this.stations.stow(st.ref);
     for (let i = 0; i < recycled; i++) this.police.unitRecycled();
     this.callWait -= dt;
-    if (this.calls.length && this.callWait <= 0) {
+    // A player who has shaken them off is not found by a car that was still on its way: until 0.43.0 that
+    // ended most escapes. The pool still has those cars; a resupply batch waits at its station.
+    const chase = this.police.pursuit;
+    const lost = !!(this.police.active && chase && chase.time > 15 && chase.pstate !== 'pursuit');
+    if (lost && this.calls.some((c) => !c.ref)) this.calls = this.calls.filter((c) => c.ref);
+    if (!lost && this.calls.length && this.callWait <= 0) {
       if (this.dispatchCall(this.calls[0], player, sight)) {
         this.calls.shift();
         this.callWait = 0;

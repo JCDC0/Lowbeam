@@ -302,3 +302,54 @@ test('director pauses backup while evading after 15 s, keeps sending at 5 s, slo
   assert.equal(late.length, 1, 'backup spawns again in pursuit at 20 s');
   assert.equal(dir.backupTimer, 3, 'backup interval slows to 3 s after 15 s');
 });
+
+test('start event records the cause for every pursuit trigger', () => {
+  const speeding = new PoliceDirector();
+  const speedOrders = speedPast(speeding, 184);
+  const speedStart = events(speedOrders, 'start')[0];
+  assert.equal(speedStart.why, 'speeding');
+  assert.equal(speedStart.speed, 184);
+
+  const cam = new PoliceDirector();
+  cam.update(DT, world({ x: 0, z: 0, speed: 50 }, [], { toll: 180 }));
+  const camOrders = [cam.update(DT, world({ x: 0, z: 0, speed: 50 }, [], { toll: 185 }))];
+  assert.equal(events(camOrders, 'start')[0].why, 'camera');
+
+  const racing = new PoliceDirector();
+  const raceOrders = run(racing, 3, () => world({ x: 0, z: 30, speed: 25 }, [{ x: 4, z: 0 }], { duel: true }));
+  assert.equal(events(raceOrders, 'start')[0].why, 'racing');
+
+  const ram = new PoliceDirector();
+  const ramOrders = [ram.update(DT, world({ x: 0, z: 0, speed: 20 }, [{ x: 3, z: 0 }], { hitPolice: 3000 }))];
+  assert.equal(events(ramOrders, 'start')[0].why, 'ram');
+
+  const near = new PoliceDirector();
+  const nearOrders = [near.update(DT, world({ x: 0, z: 0, speed: 30, vx: 0, vz: 30 }, [{ x: 2.5, z: 0, vx: 0, vz: 0 }], { limit: 200 }))];
+  assert.equal(events(nearOrders, 'start')[0].why, 'nearMiss');
+
+  const breaker = new PoliceDirector();
+  const breakerOrders = [breaker.update(DT, world({ x: 0, z: 0, speed: 20 }, [{ x: 10, z: 0 }], { hitPolice: 1, hitWhy: 'property' }))];
+  assert.equal(events(breakerOrders, 'start')[0].why, 'property');
+
+  const crate = new PoliceDirector();
+  const crateOrders = [crate.update(DT, world({ x: 0, z: 0, speed: 20 }, [], { provoke: true, provokeWhy: 'crate' }))];
+  assert.equal(events(crateOrders, 'start')[0].why, 'crate');
+
+  const hot = new PoliceDirector();
+  const hotOrders = [hot.update(DT, world({ x: 0, z: 0, speed: 20 }, [], { provoke: true, provokeWhy: 'hotCar' }))];
+  assert.equal(events(hotOrders, 'start')[0].why, 'hotCar');
+
+  const unknown = new PoliceDirector();
+  const unknownOrders = [unknown.update(DT, world({ x: 0, z: 0, speed: 20 }, [], { provoke: true }))];
+  assert.equal(events(unknownOrders, 'start')[0].why, '');
+
+  const known = new PoliceDirector();
+  known.heat.value = 2;
+  known.heat.attention = 0.999;
+  known.heat.cause = '';
+  const knownOrders = [known.update(DT, world({ x: 0, z: 0, speed: 20 }, [{ x: 10, z: 0 }], { hitCivilian: false }))];
+  assert.equal(knownOrders[0].events.length, 0);
+  const out = { spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropKind: '', roadblock: null, spikes: null, clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null, detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true };
+  known.begin(out, known.heat.cause || (known.heat.value >= 1 ? 'known' : ''));
+  assert.equal(out.events[0].why, 'known');
+});

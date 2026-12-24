@@ -5,13 +5,18 @@
 
 const KEY = 'lowbeam.v1';
 
-/** @type {Record<string, any>} */
-let data = {};
-try {
-  data = JSON.parse(localStorage.getItem(KEY) || '{}') || {};
-} catch {
-  data = {};
+/** @returns {Record<string, any> | null} */
+function read() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  } catch {
+    return null;
+  }
 }
+
+/** @type {Record<string, any>} */
+let data = read() || {};
 
 function save() {
   try {
@@ -21,6 +26,15 @@ function save() {
   }
 }
 
+if (typeof globalThis.addEventListener === 'function') {
+  globalThis.addEventListener('storage', (e) => {
+    const ev = /** @type {StorageEvent} */ (e);
+    if (ev.key !== KEY && ev.key !== null) return;
+    const fresh = read();
+    if (fresh) data = fresh;
+  });
+}
+
 export const store = {
   /** @template T @param {string} key @param {T} fallback @returns {T} */
   get(key, fallback) {
@@ -28,6 +42,8 @@ export const store = {
   },
   /** @param {string} key @param {any} value */
   set(key, value) {
+    const fresh = read();
+    if (fresh) data = fresh;
     data[key] = value;
     save();
   },

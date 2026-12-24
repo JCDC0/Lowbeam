@@ -641,8 +641,8 @@ export class ExhaustFx {
     // Flashes: white-hot tip ball + orange ground flash (backfire/fire) + blue ground glow (nitrous).
     const bfFade = this.backfireTimer > 0 ? this.backfireTimer / BACKFIRE_DURATION : 0;
     const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), fire * 0.65, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
-    const orangeGround = Math.max(bfFade * 0.75, fire * 0.55);
-    const blueGround = wantN2o ? n2o * (0.55 + 0.35 * burst) : 0;
+    const orangeGround = Math.max(bfFade * 0.14, fire * 0.2);
+    const blueGround = wantN2o ? n2o * (0.22 + 0.14 * burst) : 0;
     this._tipFlashAlpha = tipAmt;
     if (tipAmt > 0.005 || orangeGround > 0.005 || blueGround > 0.005) {
       if (tipAmt <= 0.005) {

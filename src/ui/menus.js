@@ -37,7 +37,7 @@ export function titleScreen(ui, version) {
     'title',
     `<div class="logo"><h1>LOWBEAM</h1><div class="sub-jp">黒潮ナイトラン</div><h2>KUROSHIO NIGHT RUN</h2></div>
      <div class="press">PRESS ENTER</div>
-     <div class="foot">v${version} &nbsp; ALL MODELS, TEXTURES AND SOUNDS MADE IN CODE</div>`
+     <div class="foot">v${version} &nbsp; ENGINES, SIRENS AND CRASHES ARE SYNTHESIZED AS YOU DRIVE</div>`
   );
 }
 
@@ -132,10 +132,10 @@ export function flasher(ui) {
 }
 
 const MAIN_OPTIONS = /** @type {const} */ ([
-  ['drive', '01', 'DRIVE', 'ドライブ', 'ENTRY TO VALLEY STAGE'],
-  ['garage', '02', 'GARAGE', 'ガレージ', 'MACHINE SELECT & COLOR'],
-  ['settings', '03', 'SETTINGS', '設定', 'AUDIO & TRANSMISSION CONFIG'],
-  ['controls', '04', 'CONTROLS', '操作設定', 'PILOT INPUT ASSIGNMENT'],
+  ['drive', '01', 'DRIVE', 'ドライブ', 'RACE, DELIVER, OUTRUN'],
+  ['garage', '02', 'GARAGE', 'ガレージ', 'CARS, PAINT & TUNING'],
+  ['settings', '03', 'SETTINGS', '設定', 'PICTURE, SOUND & GEARBOX'],
+  ['controls', '04', 'CONTROLS', '操作設定', 'KEYS & HOW TO PLAY'],
 ]);
 
 /**
@@ -291,7 +291,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="trans">
             <span class="ac-rlabel">TRANSMISSION</span>
             <span class="ac-pill click" data-act="toggle-trans" id="set-trans-val">AUTO</span>
-            <span class="hints-inline">MANUAL: [Q/E], [SHIFT] UP</span>
+            <span class="hints-inline">AUTO / MANUAL, KEYS UNDER CONTROLS</span>
           </div>
           <div class="ac-row click" data-row="render">
             <span class="ac-rlabel">RENDER HEIGHT</span>
@@ -829,17 +829,8 @@ export function controlsScreen(ui, initialInput = null) {
           </div>
         </div>
         <div class="ac-info-panel">
-          <div class="ac-info-header">CONTROLS BRIEFING</div>
-          <div class="ac-info-row"><span class="k">MANUAL SHIFT</span><span class="v">SEQUENTIAL N R 1..7</span></div>
-          <div class="ac-info-row"><span class="k">CAMERA VIEWS</span><span class="v">CHASE / HOOD / COCKPIT</span></div>
-          <div class="ac-info-row"><span class="k">RADAR &amp; MAP</span><span class="v">TAB TACTICAL MAP</span></div>
-          <div class="ac-info-row"><span class="k">SERVICE STATIONS</span><span class="v">HOLD F REFUEL &amp; REPAIR</span></div>
-          <div class="ac-notice" style="margin-top: 14px;">
-            <b>KEY REBINDING:</b> Select a slot with <b>W/S</b> and <b>A/D</b> (or click), then press <b>Enter</b> to rebind. Press the new key, or <b>Esc</b> to cancel. If a key is already assigned, it will swap places automatically.<br><br>
-            <b>MANUAL GEARS:</b> Tap <b>Shift</b> or <b>E</b> to upshift, <b>Q</b> to downshift. Mind the tachometer: over-rev downshifts cause thermal damage.<br><br>
-            <b>COCKPIT VIEW:</b> Press <b>C</b> to cycle camera views. First-person interior view with steering wheel and the classic HUD gauge cluster.<br><br>
-            <b>HIGHWAY DUELS:</b> Press <b>H</b> while tailing a rival on the expressway to challenge them to a street race.<br><br>
-            <b>NITROUS:</b> Hold <b>N</b> at full throttle for a shot of torque. It heats the engine and wears it a little; held on the limiter it over-revs and hurts it. Shift up in time. Refill at any pump.
+          <div class="ac-info-header">HOW TO PLAY</div>
+          <div class="ac-notice" id="controls-help">
           </div>
         </div>
       </div>
@@ -851,6 +842,7 @@ export function controlsScreen(ui, initialInput = null) {
 
   const rows = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.ac-ctrl-row')]);
   const hintsEl = /** @type {HTMLElement} */ (s.el.querySelector('#controls-hints'));
+  const helpEl = /** @type {HTMLElement} */ (s.el.querySelector('#controls-help'));
 
   let selRow = 0;
   let selCol = 0;
@@ -867,6 +859,7 @@ export function controlsScreen(ui, initialInput = null) {
     const input = inp || activeInput;
     if (!input) return;
     const bindings = input.bindings || KEYS;
+    fill(helpEl, howToPlay(bindings));
 
     for (let i = 0; i < CONTROL_ACTIONS.length; i++) {
       const act = CONTROL_ACTIONS[i];
@@ -1054,6 +1047,39 @@ export function controlsScreen(ui, initialInput = null) {
   };
 }
 
+/** Writes a text only when it is another one. @param {HTMLElement} el @param {string} html */
+function fill(el, html) {
+  if (el.dataset.html === html) return;
+  el.dataset.html = html;
+  el.innerHTML = html;
+}
+
+/** The first key of an action as it is bound now. @param {Record<string, string[]>} bindings @param {string} action */
+const keyFor = (bindings, action) => `<b>${keyLabel((bindings[action] || []).find(Boolean) || '')}</b>`;
+
+/** What the game is about and how, with the player's own keys. @param {Record<string, string[]>} b */
+export function howToPlay(b) {
+  const k = (/** @type {string} */ a) => keyFor(b, a);
+  return [
+    `<b>MONEY:</b> Drive up beside a street racer and press ${k('challenge')} to join the race or start a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police and stop at a hideout to bank the bounty.`,
+    `<b>POLICE:</b> Once nobody sees you, get into a hiding spot, a garage or a hideout and switch the engine off with ${k('engine')}. A bust costs 10,000 yen a heat level and all bounty not banked.`,
+    `<b>DAMAGE:</b> Drive slowly through a garage or a roadside pit to have the car mended. Fuel and nitrous are at the pumps: hold ${k('interact')}.`,
+    `<b>NITROUS:</b> Hold ${k('nitrous')} at full throttle. Oncoming traffic, near misses and slipstreams refill it, and charge the skills.`,
+    `<b>GEARS:</b> With the manual gearbox ${k('shiftUp')} shifts up and ${k('shiftDown')} down. Too low a gear at speed destroys the engine.`,
+    '<b>CHANGE A KEY:</b> Select it, press <b>ENTER</b>, then the new key. A key that is taken swaps places.',
+  ].join('<br><br>');
+}
+
+/** The keys in one look, for the pause. @param {Record<string, string[]>} b */
+export function pauseKeys(b) {
+  const k = (/** @type {string} */ a) => keyFor(b, a);
+  return [
+    `${k('throttle')} ${k('brake')} ${k('left')} ${k('right')} DRIVE &nbsp; ${k('handbrake')} HANDBRAKE &nbsp; ${k('nitrous')} NITROUS &nbsp; ${k('weapon1')} TO ${k('weapon5')} SKILLS`,
+    `${k('interact')} USE, TAKE A JOB, REFUEL &nbsp; ${k('challenge')} RACE OR DUEL &nbsp; ${k('engine')} ENGINE`,
+    `${k('map')} MAP &nbsp; ${k('camera')} CAMERA &nbsp; ${k('reset')} RESET, HOLD FOR A TOW &nbsp; ${k('shiftUp')} ${k('shiftDown')} GEARS`,
+  ].join('<br>');
+}
+
 const PAUSE_OPTIONS = /** @type {const} */ ([
   ['resume', 'RESUME'],
   ['settings', 'SETTINGS'],
@@ -1072,9 +1098,10 @@ export function pauseScreen(ui) {
     ui,
     'pause',
     `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
-     <div class="keys">W S throttle and brake, A D steer, Space handbrake<br>Q/E manual shift (N R 1..7), C camera, Tab map, R reset, F refuel & repair, N nitrous, 1 to 5 (Z X V B T) skills, G engine on or off, H challenge or join</div></div>`
+     <div class="keys"></div></div>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
+  const keysEl = /** @type {HTMLElement} */ (s.el.querySelector('.keys'));
   let sel = 0;
   /** @type {string | null} */
   let clicked = null;
@@ -1099,6 +1126,7 @@ export function pauseScreen(ui) {
      * @returns {'resume' | 'settings' | 'controls' | 'garage' | 'menu' | 'title' | null}
      */
     update(input) {
+      fill(keysEl, pauseKeys(input.bindings));
       if (clicked) {
         const c = clicked;
         clicked = null;
