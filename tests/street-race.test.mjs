@@ -210,7 +210,7 @@ test('whole races at c1-r, tani, chuo and misaki across 3 seeds meet targets', (
   assert.ok(avgCivKnocked < 2, `civilians knocked ${avgCivKnocked.toFixed(2)}/race >= 2`);
 });
 
-test('a patrol beside a race takes it up; a pursuit blocks starting a race', () => {
+test('a patrol beside a race takes it up; in a pursuit two races run at most', () => {
   const lane = net.lane('c1-r', 1, 0);
   const s = 1500;
   const route = buildRaceRoute(net, lane, s, 2000, makeRng(9).next, null, 1);
@@ -233,11 +233,12 @@ test('a patrol beside a race takes it up; a pursuit blocks starting a race', () 
 
   const races = new StreetRaces(net, makeRng(7).next);
   const pursuitScene = { player, pursuit: true, duel: false, rally: false, seen: () => false };
-  for (let t = 0; t < RACE.first + 10; t += 1 / 15) {
+  for (let t = 0; t < RACE.first + 90; t += 1 / 15) {
+    sim.update(1 / 15, player);
     races.step(1 / 15, sim, pursuitScene);
+    assert.ok(races.list.length <= RACE.beside, `${races.list.length} races`);
   }
-  assert.equal(races.active, null, 'no race should start while a pursuit is on');
-  assert.equal(races.start(sim, pursuitScene), null, 'forced start should also refuse during pursuit');
+  assert.ok(races.list.length > 0, 'no race runs while a pursuit is on');
 });
 
 /** A race on the expressway and a player at its start. */

@@ -66,6 +66,13 @@ export class Hud {
         <div class="raceoff"></div>
         <div class="raceend"></div>
       </div>
+      <div class="job bow-l">
+        <div class="jobname heavy"></div>
+        <div class="jobto"></div>
+        <div class="jobbar"><span></span><i></i></div>
+        <div class="jobrule"></div>
+        <div class="jobpay"></div>
+      </div>
       <div class="rally bow-t">
         <div class="rallytime display"></div>
         <div class="rallysplit display"></div>
@@ -90,6 +97,10 @@ export class Hud {
     this.duelEndEl = q('.duelend');
     this.raceEl = q('.race');
     this.raceEls = { place: q('.racepos b'), total: q('.racepos span'), left: q('.raceleft'), gap: q('.racegap'), off: q('.raceoff'), end: q('.raceend') };
+    this.jobEl = q('.job');
+    this.jobEls = { name: q('.jobname'), to: q('.jobto'), bar: q('.jobbar span'), rule: q('.jobrule'), pay: q('.jobpay') };
+    this.jobBarEl = q('.jobbar');
+    this.jobFillEl = q('.jobbar i');
     this.rallyEl = q('.rally');
     this.rallyTimeEl = q('.rallytime');
     this.rallySplitEl = q('.rallysplit');
@@ -327,6 +338,27 @@ export class Hud {
     this.raceEl.style.display = race ? 'block' : 'none';
     if (!race) return;
     for (const k of /** @type {('place' | 'total' | 'left' | 'gap' | 'off' | 'end')[]} */ (Object.keys(this.raceEls))) this.text(this.raceEls[k], `race${k}`, race[k]);
+  }
+
+  /**
+   * The courier job the player has, or the one offered where they stand (`left` null): what it is, where to, what is left of it and the pay.
+   * @param {{ name: string, to: string, rule: string, bar: string, left: number | null, pay: string, way: string } | null} job
+   */
+  jobPanel(job) {
+    this.jobEl.style.display = job ? 'block' : 'none';
+    if (!job) return;
+    this.text(this.jobEls.name, 'jobname', job.name);
+    this.text(this.jobEls.to, 'jobto', job.to);
+    this.text(this.jobEls.rule, 'jobrule', job.rule);
+    this.text(this.jobEls.pay, 'jobpay', job.way ? `${job.way}   ${job.pay}` : job.pay);
+    this.jobBarEl.style.display = job.left === null ? 'none' : '';
+    if (job.left === null) return;
+    const pct = Math.round(job.left * 100);
+    this.text(this.jobEls.bar, 'jobbar', `${job.bar} ${pct}%`);
+    if (this.last.jobfill === String(pct)) return;
+    this.last.jobfill = String(pct);
+    this.jobFillEl.style.transform = `scaleX(${job.left.toFixed(3)})`;
+    this.jobFillEl.style.background = job.left > 0.79 ? '#4dff9a' : job.left > 0.4 ? '#ffb43c' : '#ff4a3c';
   }
 
   /**

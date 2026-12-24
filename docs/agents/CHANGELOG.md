@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.41.0 (2026-12-24)
+
+- Courier jobs: shop windows, fresh tuna, a sealed crate, a customer's car and a hot car, from garages, gas stations, hideouts and yards to another one on the map. Each has its own rule and its own bar; clean jobs in a row pay more.
+- The police go after other racers while they chase the player: a race or a chase ahead on the same road, up to 12 units at heat 5, on top of the player's own.
+
 ## 0.40.0 (2026-12-24)
 
 What a review of the whole game by an Opus lane found, each confirmed in the code:

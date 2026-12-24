@@ -37,11 +37,12 @@ import { RIVALS } from '../traffic/kinds.js';
  */
 
 /**
- * Up to `most` races run at once: one `min` to `max` m from the player, the others `far` m away round the map. The next starts `every` s after the
+ * Up to `most` races run at once (`beside` while the police are after the player): one `min` to `max` m from the player, the others `far` m away round the map. The next starts `every` s after the
  * last one did. A race `lose` m away ends unseen, a car that is home goes past `gone` m.
  */
 export const RACE = {
   most: 4,
+  beside: 2,
   every: [12, 30],
   first: 8,
   racers: [3, 4],
@@ -678,7 +679,7 @@ export class StreetRaces {
    */
   start(sim, scene) {
     if (this.active) return this.active;
-    if (scene.pursuit || scene.duel || scene.rally) return null;
+    if (scene.duel || scene.rally) return null;
     return this.trySpawn(sim, scene, 48, true);
   }
 
@@ -711,7 +712,7 @@ export class StreetRaces {
 
     for (const race of [...this.list]) this.stepOne(dt, race, sim, scene);
     this.list.sort((a, b) => a.away - b.away);
-    if (this.list.length >= RACE.most || scene.pursuit || scene.duel || scene.rally) {
+    if (this.list.length >= (scene.pursuit ? RACE.beside : RACE.most) || scene.duel || scene.rally) {
       this.tryBudget = 0;
       return null;
     }

@@ -167,24 +167,30 @@ test('five seeds of 90 s heat 5 chases wreck <= 8 units and stall no unit for 12
   }
 });
 
-test('none starts in a pursuit or within 25 s of one ending; inChaseCount stays 0 beside a passive player', () => {
+test('other racers are chased while the player is, by a smaller pack; inChaseCount stays 0 beside a passive player', () => {
   const player = observerAt('c1-r', 0.45);
   const sim = makeSim(5, 20);
   const chases = new WorldChases(net, makeRng(55).next);
   const director = new PoliceDirector();
 
   const pursuitScene = { player, pursuit: true, duel: false, rally: false, joined: false, fogFar: 420, viewYaw: player.yaw, seen: () => false };
-  for (let t = 0; t < CHASE.first + 10; t += 0.25) {
-    chases.step(0.25, sim, pursuitScene);
+  let first = null;
+  for (let t = 0; t < CHASE.soon[1] + 15 && !first; t += 1 / 15) {
+    sim.update(1 / 15, player);
+    first = chases.step(1 / 15, sim, pursuitScene);
   }
-  assert.equal(chases.active, null, 'no chase may start during a pursuit');
-  assert.equal(chases.start(sim, pursuitScene, 3), null, 'forced start must refuse during a pursuit');
-
+  assert.ok(first, 'no racer is chased while the player is');
+  let most = 0;
+  for (let t = 0; t < 40 && chases.active === first; t += 1 / 15) {
+    followChase(sim, player, first, 220);
+    sim.update(1 / 15, player);
+    chases.step(1 / 15, sim, pursuitScene);
+    most = Math.max(most, first.units.length);
+    assert.ok(first.units.length <= CHASE.beside[first.heat - 1], `${first.units.length} units at heat ${first.heat}`);
+  }
+  assert.ok(most >= 3, `only ${most} units`);
+  chases.reset();
   const afterScene = { ...pursuitScene, pursuit: false };
-  for (let t = 0; t < 20; t += 0.25) {
-    chases.step(0.25, sim, afterScene);
-  }
-  assert.equal(chases.active, null, 'no chase may start within 25 s of a pursuit ending');
 
   const chase = chases.start(sim, afterScene, 4);
   assert.ok(chase);

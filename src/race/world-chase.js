@@ -24,6 +24,7 @@ import { buildRaceRoute } from './street-race.js';
  *   rally?: boolean,
  *   joined?: boolean,
  *   limit?: number,
+ *   road?: string,
  *   fogFar?: number,
  *   viewYaw?: number,
  *   seen?: (x: number, y: number, z: number) => boolean,
@@ -51,6 +52,13 @@ export const CHASE = {
   lose: 900,
   units: [3, 6, 11, 19, 30],
   weights: [0.28, 0.24, 0.2, 0.15, 0.13],
+  /** While the police are after the player too: so many units at each heat, and the next chase this soon. */
+  beside: [3, 5, 7, 9, 12],
+  soon: [12, 35],
+  /** It begins on the player's road in front of them: behind lies what the pursuit has wrecked. Its racers keep about `ahead` m in front, by up to these factors of their pace, and are given up `behind` m behind. */
+  ahead: 140,
+  stay: [0.35, 1.5],
+  behind: 320,
   climb: 45,
   last: [70, 150],
 };
@@ -233,6 +241,28 @@ export class WorldChases {
       }
     }
     return out;
+  }
+
+  /** Whether a piece of road lies ahead on the way the player drives. @param {{ lane: Lane, s0: number, x: number, z: number }} p @param {ChaseScene} scene */
+  ahead(p, { player, road }) {
+    const [fx, fz] = [Math.sin(player.yaw), Math.cos(player.yaw)];
+    if ((road && p.lane.road.id !== road) || (p.x - player.x) * fx + (p.z - player.z) * fz < CHASE.min / 2) return false;
+    const q = this.net.sample(p.lane, p.s0, this._q);
+    return q.tx * fx + q.tz * fz > 0.3;
+  }
+
+  /** The racers of a chase stay in the player's own: they drive so as to be a little ahead. Returns how far ahead the first of them is, meters. @param {Agent[]} racers @param {ChaseScene} scene */
+  keepNear(racers, scene) {
+    const { player } = scene;
+    const [fx, fz] = [Math.sin(player.yaw), Math.cos(player.yaw)];
+    let first = -Infinity;
+    for (const r of racers) {
+      const same = Math.sin(r.yaw) * fx + Math.cos(r.yaw) * fz > 0.3;
+      const gap = (r.x - player.x) * fx + (r.z - player.z) * fz;
+      first = Math.max(first, gap);
+      if (r.race) r.race.boost = scene.pursuit && same ? clamp(1 + (CHASE.ahead - gap) * 0.004, CHASE.stay[0], CHASE.stay[1]) : undefined;
+    }
+    return first;
   }
 
   /** @param {ChaseScene} scene @param {import('../traffic/sim.js').TrafficSim} sim */
@@ -430,7 +460,8 @@ export class WorldChases {
    */
   trySpawn(sim, scene, maxTries, heatOverride) {
     const rallyRoad = scene.rally ? (sim.rallyRoad || 'kuro') : sim.rallyRoad;
-    const pieces = this.candidatesNear(scene.player, rallyRoad);
+    let pieces = this.candidatesNear(scene.player, rallyRoad);
+    if (scene.pursuit) pieces = pieces.filter((p) => this.ahead(p, scene));
     if (!pieces.length) return null;
     const heat = heatOverride !== undefined
       ? clamp(Math.round(heatOverride), 1, 5)
@@ -461,7 +492,7 @@ export class WorldChases {
    */
   start(sim, scene, heat) {
     if (this._active) return this._active;
-    if (scene.pursuit || scene.duel || scene.rally || scene.joined) return null;
+    if (scene.duel || scene.rally || scene.joined) return null;
     return this.trySpawn(sim, scene, 48, heat);
   }
 
@@ -831,7 +862,7 @@ export class WorldChases {
     sim.chaseHit = 0;
     this.stepLeaving(dt, sim, scene);
 
-    const busy = !!(scene.pursuit || scene.duel || scene.rally || scene.joined);
+    const busy = !!(scene.duel || scene.rally || scene.joined);
     if (busy) this.quietAfter = QUIET_AFTER;
     else this.quietAfter = Math.max(0, this.quietAfter - dt);
 
@@ -841,6 +872,7 @@ export class WorldChases {
         this.tryBudget = 0;
         return null;
       }
+      if (scene.pursuit && this.timer > CHASE.soon[1]) this.timer = this.range(CHASE.soon[0], CHASE.soon[1]);
       this.timer = Math.max(0, this.timer - dt);
       if (this.timer > 0) return null;
       this.tryBudget = Math.min(TRIES_PER_SEC, this.tryBudget + dt * TRIES_PER_SEC);
@@ -867,6 +899,7 @@ export class WorldChases {
       return null;
     }
 
+    const first = this.keepNear(alive, scene);
     const lead = alive[0];
     let minDist = Infinity;
     for (const r of alive) {
@@ -875,7 +908,7 @@ export class WorldChases {
     }
     chase.distance = minDist;
 
-    if (minDist > CHASE.lose) {
+    if (minDist > CHASE.lose || (scene.pursuit && first < -CHASE.behind)) {
       this.finish(chase, 'lost', sim, scene);
       return null;
     }
@@ -894,9 +927,10 @@ export class WorldChases {
       }
     }
 
-    if (!scene.pursuit && chase.quota > 0) {
+    const most = scene.pursuit ? CHASE.beside[chase.heat - 1] : Infinity;
+    if (chase.quota > 0 && chase.units.length < most) {
       chase.spawnBudget = Math.min(4, chase.spawnBudget + dt * (CHASE.units[chase.heat - 1] / (chase.time > SPAWN_WINDOW * 1.5 ? SPAWN_WINDOW / 2 : SPAWN_WINDOW)));
-      while (chase.spawnBudget >= 1 && chase.quota > 0) {
+      while (chase.spawnBudget >= 1 && chase.quota > 0 && chase.units.length < most) {
         const u = this.spawnUnitFor(chase, lead, sim, scene);
         chase.spawnBudget -= 1;
         if (!u) break;
@@ -919,19 +953,17 @@ export class WorldChases {
     }
 
     // A car that traffic held up leaves unseen, and another takes its place behind the racer.
-    if (!scene.pursuit) {
-      for (const u of chase.units) {
-        if (u.fade <= 0 && u.mode === 'drive') {
-          chase.quota++;
-          continue;
-        }
-        if (!liveUnit(sim, u) || u.age < 3 || alive.some((r) => Math.hypot(u.x - r.x, u.z - r.z) < STRAGGLER)) continue;
-        if (!this.hiddenFrom(u, sim, scene)) continue;
-        u.fade = 0;
+    for (const u of chase.units) {
+      if (u.fade <= 0 && u.mode === 'drive') {
         chase.quota++;
+        continue;
       }
-      this.repack(chase, lead, sim);
+      if (!liveUnit(sim, u) || u.age < 3 || alive.some((r) => Math.hypot(u.x - r.x, u.z - r.z) < STRAGGLER)) continue;
+      if (!this.hiddenFrom(u, sim, scene)) continue;
+      u.fade = 0;
+      chase.quota++;
     }
+    this.repack(chase, lead, sim);
 
     for (const u of chase.units) {
       if (liveUnit(sim, u) && (!u.quarry || !aliveRacer(sim, u.quarry))) {
@@ -956,7 +988,7 @@ export class WorldChases {
         this.news.push({
           type: 'spotted',
           heat: chase.heat,
-          units: chase.targetUnits,
+          units: Math.min(most, chase.targetUnits),
           roadName: chase.roadName,
         });
       }

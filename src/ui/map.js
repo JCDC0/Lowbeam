@@ -53,6 +53,7 @@ import {
   zoomForHeight,
 } from './map-view.js';
 import { heliIcon } from './heli-icon.js';
+import { jobMarks } from '../race/job.js';
 
 const FONT = FACES.display;
 const FONT_JP = FACES.jp;
@@ -319,6 +320,7 @@ export class MapScreen {
       }
       return out;
     });
+    this.getJobs = () => lb()?.drive?.jobs;
     this.getRaces = opts.getRaces ?? (() => lb()?.races?.list ?? []);
     this.getNet = opts.getNet ?? (() => lb()?.drive?.trafficNet ?? lb()?.tracker?.net ?? null);
 
@@ -621,7 +623,7 @@ export class MapScreen {
       this.liftedCells.push({ ...c, path: pathOfRuns(c.runs) });
     }
     this.roadLabels = buildRoadLabels(this.data.roads || [], AREA_JP);
-    this.legend = legendKinds(this.data.pois || []);
+    this.legend = [...legendKinds(this.data.pois || []), { kind: 'job', label: 'COURIER JOB' }];
     if ((this.data.pois || []).some((p) => p?.kind === 'hide') && !this.legend.some((item) => item.kind === 'hide')) {
       this.legend.push({ kind: 'hide', label: 'HIDING SPOT' });
     }
@@ -1378,6 +1380,17 @@ export class MapScreen {
       }
     }
 
+    // Jobs wait at places that have an icon of their own, so they stand above it.
+    for (const m of jobMarks(this.getJobs())) {
+      const [jx, jy] = toScreen(m.x, m.z);
+      if (jx < -30 || jx > w + 30 || jy < -30 || jy > h + 30) continue;
+      g.save();
+      g.translate(jx, jy - 19);
+      g.scale(1.4, 1.4);
+      drawPoiIcon(g, m.kind, 0, 0);
+      g.restore();
+    }
+
     // Near enough to see the cars themselves, a marker is only an outline round its car.
     const seeCars = photo < 0.5 && z >= 1;
     const carScale = Math.max(1.5, z * 0.7);
@@ -2066,7 +2079,7 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     }
     return;
   }
-  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20' }[kind] ?? '#6b7280';
+  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', job: '#e8981c', drop: '#1fae62' }[kind] ?? '#6b7280';
   g.save();
   g.translate(px, py);
   g.beginPath();
@@ -2125,6 +2138,10 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     g.fill();
     g.fillStyle = colour;
     g.fillRect(-1.2, 1, 2.4, 3.5);
+  } else if (kind === 'job' || kind === 'drop') {
+    g.fillRect(-4, -3.2, 8, 7);
+    g.fillStyle = colour;
+    g.fillRect(-0.9, -3.2, 1.8, 3.4);
   } else if (kind === 'toll') {
     g.fillRect(-4.5, -1, 9, 2);
     g.fillRect(-4.5, -4, 2, 8);

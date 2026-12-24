@@ -150,6 +150,10 @@ function buildWorld() {
     console.log(`world built in ${world.buildMs.toFixed(0)} ms`);
     await paint();
     drive = new Drive({ world, stage, input, hud, toast, banner, flash });
+    drive.guide = {
+      to: (at) => (at ? tracker.setDestination({ x: at.x, z: at.z }) : tracker.clear()),
+      left: () => (tracker.route ? tracker.distance : undefined),
+    };
     signals = new SignalView(placeSignals(drive.trafficNet, world.ground), world.grid);
     world.add(signals.group);
     world.groundChunks.push(...signals.chunks);

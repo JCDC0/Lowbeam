@@ -806,6 +806,35 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   letter-spacing: 0.08em;
   color: #fff;
 }
+#hud .job {
+  display: none;
+  position: absolute;
+  left: 3vw;
+  top: 24vh;
+  width: 250px;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  line-height: 1.7;
+  color: #fff;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+}
+#hud .jobname {
+  font-size: 19px;
+  line-height: 1.25;
+  color: #ffb43c;
+}
+#hud .jobrule { color: #cfd6e2; }
+#hud .jobbar { margin: 7px 0 5px; }
+#hud .jobbar span { display: block; }
+#hud .jobbar i {
+  display: block;
+  height: 8px;
+  transform-origin: left;
+  background: #4dff9a;
+  box-shadow: 0 0 0 2px #0009;
+}
+#hud .jobpay { font-size: 16px; }
 #hud .rally {
   display: none;
   position: absolute;

@@ -218,6 +218,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/finish-view.js` | The checkered line and banner at a race's finish |
 | `src/race/street-race.js` | The races that break out near the player: when, where, the route, places |
 | `src/race/world-chase.js` | The police after street racers, up to thirty cars at heat 5 (pure) |
+| `src/race/job.js`, `job-view.js` | Courier jobs: cargo, offers, pay (pure), and their rings on the road |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
@@ -243,9 +244,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.40.0)
+## Current state (0.41.0)
 
-906 tests pass; the type check is clean. By area:
+916 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -454,7 +455,7 @@ vehicles rock and stay up. Hits bulge the picture and shake the camera by the sp
 the limit, in a duel or ramming it, finds it behind them: the banner names the speed and the pursuit starts. In a pursuit it joins from the pool.
 
 **Street races (0.22.0, `tasks/P10-1-street-races.md`).** Up to four at once since 0.33.1 (`StreetRaces.list`, the nearest first; `active` is the player's or the nearest): 8 s into a drive and then 12 to 30 s after each other, three or four racers race a route of 2 to 4 km that starts out of sight 220 to 430 m from the
-player, or 600 to 1,600 m away while one is near (`RACE.far`), on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a pursuit, a duel or a rally, and one that is 2.6 km away ends unseen.
+player, or 600 to 1,600 m away while one is near (`RACE.far`), on the expressway and the main, valley, coast and mountain roads (`StreetRaces` in `race/street-race.js`, pure; `Agent.race`). None starts in a duel or a rally, two at most run beside the player's own pursuit (`RACE.beside`, 0.41.0), and one that is 2.6 km away ends unseen.
 Racing cars go at `racerPace` with a rubber band, change lanes to pass, and take red lights and give-ways at 14 m/s when nothing is within 2.5 s. Patrols within 120 m
 take them up, two at most. The map screen shows every route and each car's place; `__lowbeam.races.start()` starts one.
 The player joins beside a racing car with H (0.23.0, `JOIN`): the HUD shows place, distance and gap, the minimap the route and the others, a checkered line stands at the finish (`race/finish-view.js`). The first three are paid by the
@@ -464,8 +465,13 @@ in three and a fast one two (15 scripted races each, 0.39.0). Nobody jumps: unti
 **Racers with the police behind them (0.24.0, `tasks/P12-2-racer-chases.md`).** 40 s into a drive and then 70 to 140 s after each other a chase starts out of sight, 260 to 520 m away (`WorldChases` in `race/world-chase.js`, pure; `Agent.chase`):
 one to three racers at a heat of their own, 1 to 5, with 3, 6, 11, 19 or 30 units (`CHASE.units`), one level up every 45 s, for 70 to 150 s. The first ten units drive free round the racer (0.25.0), the rest follow as a column on the lanes (`stepColumn`), which costs little: 1.4 ms a step in all.
 A unit left 330 m behind goes unseen and another joins behind the racer, so the pack stays near its number (28.9 of 30 on average in the test); its units may outrun their own top speed (`closingTop`). Cars that wait at a line with the chase stuck behind go for the first gap (`pushedUntil`), and racers do not panic.
-They end busted, wrecked or escaped. Ramming a unit at 6 m/s or driving over the limit within 30 m of the pack for 6 s turns the last three units on the player; one that runs into a standing player is not the player's fault. Stopping the racer pays 4,000 yen times the heat. None starts in a pursuit, and they end if one begins near.
+They end busted, wrecked or escaped. Ramming a unit at 6 m/s or driving over the limit within 30 m of the pack for 6 s turns the last three units on the player; one that runs into a standing player is not the player's fault. Stopping the racer pays 4,000 yen times the heat. In the player's own pursuit (0.41.0) one comes every 12 to 35 s, with a smaller pack (`CHASE.beside`, 3 to 12 units, so that the frame time holds), and only on the player's road ahead of them: behind lies what the pursuit has wrecked, and racers that began there got stuck in it. Its racers keep some 140 m ahead (`keepNear`) and are given up 320 m behind.
+At heat 5 one runs within 450 m for 63 to 78 % of a pursuit (0 to 4 % before), if the player stays on a road with room ahead.
 `__lowbeam.chases.start(5)` starts one.
+
+**Courier jobs (0.41.0).** `race/job.js` (pure: `CARGO`, `JOB`, `JobBoard`, `jobPlaces`) offers up to four jobs at a time in rings at the front of the garages, hideouts, gas stations and open yards within 2.6 km; F takes one, the GPS leads to the green ring (`race/job-view.js`, a beam that fades as one comes near), and stopping there pays by what is left of the cargo.
+Shop windows break by g over `JOB.bears` and by bumps, tuna spoils by the minute, a sealed crate brings the police at heat 2 on the way, a customer's car pays by its hull (and costs 15,000 yen as a wreck), a hot car begins at heat 3 and goes to a hideout. Nothing is handed over in a pursuit. Clean jobs in a row (80 % left) pay up to 1.6 times as much; saved as `jobs`.
+For the two car jobs `Drive.borrow` puts the player into another car and keeps their own as `Drive.own`; `giveBack` brings it back as it was, also after a bust, a tow or a wreck. Whatever holds on to `this.car` through a step must look again after `stepJobs` and `stepPolice`. No race, duel or time attack starts during a job. Holding F while standing gives it up.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
 waits grows bolder, the lights hold both sides red for 2.4 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes

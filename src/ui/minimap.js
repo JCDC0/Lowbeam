@@ -15,6 +15,7 @@ import { RALLY, COAST, LAKES } from '../world/layout.js';
 import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
+import { jobMarks } from '../race/job.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { heliIcon } from './heli-icon.js';
@@ -165,6 +166,7 @@ export class Minimap {
     this.getMarkers = getMarkers ?? (() => lb()?.getMarkers?.() ?? []);
     this.getRoute = getRoute ?? (() => lb()?.getRoute?.() ?? null);
     this.getHeat = getHeat ?? (() => lb()?.getHeat?.() ?? null);
+    this.getJobs = () => lb()?.drive?.jobs;
     this.getBreakers = getBreakers ?? (() => lb()?.breakers?.list ?? []);
   }
 
@@ -274,6 +276,21 @@ export class Minimap {
       drawPoiIcon(g, lot.kind, 0, 0);
       g.restore();
     }
+    // The courier jobs: the nearest one stays on the rim when it is out of the picture.
+    const jobs = jobMarks(this.getJobs()).map((m) => ({ ...m, d: Math.hypot(m.x - x, m.z - z) })).sort((a, b) => a.d - b.d);
+    jobs.forEach((m, i) => {
+      let [sx, sy] = toScreen(m.x, m.z);
+      const off = Math.hypot(sx - R, sy - R);
+      if (off > R - 9) {
+        if (i || m.d > 1500) return;
+        [sx, sy] = [R + ((sx - R) / off) * (R - 9), R + ((sy - R) / off) * (R - 9)];
+      }
+      g.save();
+      g.translate(sx, sy);
+      g.scale(LOT_ICON, LOT_ICON);
+      drawPoiIcon(g, m.kind, 0, 0);
+      g.restore();
+    });
     if (this.flag) {
       const [sx, sy] = toScreen(this.flag.x, this.flag.z);
       if (Math.hypot(sx - R, sy - R) <= R + 12) {

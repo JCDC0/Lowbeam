@@ -5,6 +5,7 @@ import { drive, driver, ground, input, putOn, run, toasts } from './drive-rig.mj
 
 const { CARS } = await import('../src/vehicles/specs.js');
 const { WATER_LEVEL } = await import('../src/world/layout.js');
+const { CARGO } = await import('../src/race/job.js');
 const { inland } = await import('../src/world/island.js');
 
 beforeEach(() => {
@@ -126,6 +127,84 @@ test('no tow truck comes in a pursuit, and who leaves one through the menu pays 
   assert.ok(drive.money <= before - 30000, `${before - drive.money} yen`);
   assert.equal(drive.bank.carried, 0);
   assert.equal(drive.police.active, false);
+});
+
+/** Takes a job of one kind where it waits. @param {string} cargo */
+function takeJob(cargo) {
+  const { jobs } = drive;
+  const [from, to] = [jobs.places.find((p) => CARGO[cargo].at.includes(p.kind)), jobs.places.find((p) => (CARGO[cargo].to ?? [p.kind]).includes(p.kind) && !CARGO[cargo].at.includes(p.kind)) ?? jobs.places.at(-1)];
+  jobs.offers = [{ id: 1, cargo, from, to, length: 3000, pay: 20000, par: 100, car: 2, ends: Infinity }];
+  drive.car.place(from.x, from.z, 0, drive.ground, from.y + 0.3);
+  drive.traffic.agents.length = 0;
+  run(0.5);
+  assert.match(drive.jobPanel()?.pay ?? '', /20,000/);
+  run(1 / 60, ['interact']);
+  assert.equal(jobs.job?.cargo, cargo, `no ${cargo} taken at ${from.name}`);
+  return { from, to };
+}
+const arrive = (to) => {
+  drive.traffic.agents.length = 0;
+  drive.car.place(to.x, to.z, 0, drive.ground, to.y + 0.3);
+  run(0.6);
+};
+
+test('a job is taken with F where it waits, and paid where it goes', () => {
+  assert.ok(drive.jobs.places.length >= 34, `${drive.jobs.places.length} places`);
+  const before = drive.money;
+  const { to } = takeJob('glass');
+  arrive(to);
+  assert.equal(drive.jobs.job, null);
+  assert.equal(drive.money - before, 20000);
+  assert.equal(drive.jobs.streak, 1);
+});
+
+test("a customer's car is driven for the way, and the player's own comes back as it was", () => {
+  const own = drive.car;
+  const before = drive.money;
+  drive.jobs.streak = 0;
+  const { to } = takeJob('car');
+  own.state.fuel = 21;
+  own.state.hull = 0.7;
+  assert.notEqual(drive.car, own);
+  assert.equal(drive.car.state.hull, 1);
+  drive.car.state.hull = 0.5;
+  arrive(to);
+  assert.equal(drive.money - before, 10000);
+  assert.equal(drive.car, own);
+  assert.ok(Math.abs(own.state.fuel - 21) < 0.1 && own.state.hull === 0.7 && Math.hypot(own.state.x - to.x, own.state.z - to.z) < 3);
+  takeJob('car');
+  drive.start(CARS[1], 0);
+  assert.equal(drive.own, null);
+  assert.equal(drive.jobs.job, null);
+  assert.equal(drive.car.spec.id, CARS[1].id);
+});
+
+test('a hot car has the police after it, and goes to nobody before they are gone', () => {
+  const own = drive.car;
+  const { to } = takeJob('hot');
+  run(0.5);
+  assert.ok(drive.police.active, 'no pursuit');
+  assert.ok(drive.police.level >= 3);
+  arrive(to);
+  assert.ok(drive.jobs.job, 'delivered with the police behind');
+  drive.endPursuit({ result: 'busted', bounty: 0, time: 1, disabled: 0 });
+  assert.equal(drive.jobs.job, null);
+  assert.equal(drive.car, own);
+});
+
+test('a wreck of a customer costs, and its tow brings the own car', () => {
+  const own = drive.car;
+  const { from } = takeJob('car');
+  const before = drive.money;
+  drive.car.state.hull = 0;
+  drive.car.state.totaled = true;
+  run(1);
+  assert.equal(before - drive.money, 15000);
+  assert.notEqual(drive.car, own);
+  drive.car.state.wreckAge = 60;
+  run(0.2);
+  assert.equal(drive.car, own, from.name);
+  assert.ok(!own.state.totaled);
 });
 
 test('the prompts name the keys as they are bound', () => {

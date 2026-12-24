@@ -51,6 +51,10 @@ import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
 import { JOIN, StreetRaces } from './race/street-race.js';
 import { WorldChases } from './race/world-chase.js';
 import { FinishView } from './race/finish-view.js';
+import { CARGO, JOB, JobBoard, jobPlaces, payOf } from './race/job.js';
+import { JobView } from './race/job-view.js';
+import { routeTo } from './ui/route.js';
+import { CARS } from './vehicles/specs.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
@@ -238,6 +242,16 @@ export class Drive {
     this.chaseProvoke = false;
     this.finishView = new FinishView();
     world.add(this.finishView.group);
+    /** The player's own car while they drive a customer's (`borrow`). @type {Car | null} */
+    this.own = null;
+    /** Where the GPS is told to go and how far it says it is, set by the page. @type {{ to: (at: { x: number, z: number } | null) => void, left: () => number | undefined } | null} */
+    this.guide = null;
+    this.jobs = new JobBoard(jobPlaces(world, (x, z, y) => !this.colliders.probe(x, z, 2.2, y + 0.6) && world.scatter.stations.every((st) => st.pumps.every((p) => Math.hypot(p.x - x, p.z - z) > PUMP_REACH + 5))), (from, to) => routeTo(this.trafficNet, { ...from, yaw: 0 }, to)?.length ?? null, Math.random, store.get('jobs', null));
+    this.jobView = new JobView();
+    world.add(this.jobView.group);
+    /** Seconds the player has stood still, and has held the key to give a job up. */
+    this.idle = 0;
+    this.giveUp = 0;
     /** How the player's last street race ended, shown for `raceEndTimer` seconds. */
     this.raceEnd = '';
     this.raceEndTimer = 0;
@@ -819,6 +833,7 @@ export class Drive {
     sheet.destroyed = (sheet.destroyed || 0) + r.disabled;
     store.set('rapSheet', sheet);
     if (r.result === 'busted') {
+      this.loseJob('THE POLICE HAVE IT');
       const s = this.car.state;
       const st = nearestStation(s.x, s.z, this.world.ground.lots, 'police');
       this.mend(s);
@@ -941,6 +956,7 @@ export class Drive {
       rally: !!this.rally,
       joined: this.races.joined,
       limit: road?.def.limit ?? 100,
+      road: road?.id,
       fogFar,
       viewYaw: yaw,
       seen: (x, y, z) => {
@@ -972,7 +988,8 @@ export class Drive {
   /** Handles announcements, rewards, end notices and provocation from `WorldChases`. */
   stepChases() {
     for (const e of this.chases.takeNews()) {
-      if (e.type === 'spotted') {
+      if (e.type === 'spotted' && this.police.active) this.toast(`THE POLICE ARE AFTER A RACER TOO   HEAT ${e.heat}`, 2.5);
+      else if (e.type === 'spotted') {
         this.banner('POLICE CHASE', { sub: `HEAT ${e.heat}   ${e.units} UNITS   ${e.roadName}`, tone: 'amber' });
       } else if (e.type === 'ended') {
         if (e.dist <= 600 && (e.reason === 'busted' || e.reason === 'escaped')) {
@@ -1429,6 +1446,11 @@ export class Drive {
 
   /** A burnt out car goes to the nearest garage and comes back whole. @param {any} s */
   towWreck(s) {
+    // A customer's wreck is their affair, and paid for.
+    if (this.own) {
+      this.giveBack();
+      return;
+    }
     let best = null;
     let near = Infinity;
     for (const p of this.world.ground.lots) {
@@ -1548,6 +1570,128 @@ export class Drive {
     this.oilView.update(this.oil);
   }
 
+  /** Takes the player's car out of the world. */
+  unmount() {
+    this.world.root.remove(this.car.group, this.car.fx.group);
+    this.world.shadows.movers.delete(this.car.group);
+    this.world.shadows.setBeams(null);
+  }
+
+  /** Puts a car into the world as the player's: its lamps, its instruments and its sound. @param {Car} car */
+  mount(car) {
+    this.car = car;
+    this.world.add(car.group);
+    this.world.shadows.movers.add(car.group);
+    this.world.shadows.setBeams(car.headlights, car.group);
+    this.world.add(car.fx.group);
+    this.gauges = createGauges(car.spec);
+    this.blowsSeen = car.state.blowCount;
+    audio.damage?.reset();
+    audio.setCar(car.spec);
+    if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, car.spec);
+    else this.cluster.setSpec(car.spec);
+  }
+
+  /** Another car takes the place of the player's on the road. @param {Car} car */
+  swapCar(car) {
+    const { x, y, z, yaw } = this.car.state;
+    this.unmount();
+    this.mount(car);
+    car.place(x, z, yaw, this.ground, y + 0.5);
+    this.bay = null;
+    this.rig.snap();
+  }
+
+  /** The player drives a customer's car, and their own waits. @param {number} which */
+  borrow(which) {
+    const others = CARS.filter((c) => c.id !== this.car.spec.id);
+    const spec = others[which % others.length];
+    this.own = this.car;
+    this.swapCar(new Car(spec, which % spec.paints.length, this.damageFx.puffs));
+  }
+
+  /** The player's own car is back, as it was left. */
+  giveBack() {
+    if (!this.own) return;
+    const lent = this.car;
+    this.swapCar(this.own);
+    this.own = null;
+    lent.dispose();
+  }
+
+  /**
+   * The courier jobs: what the cargo makes of the driving, and the news.
+   * @param {number} dt @param {number} dv how much the car's velocity changed in this frame, m/s
+   */
+  stepJobs(dt, dv) {
+    const s = this.car.state;
+    const { jobs } = this;
+    const { job } = jobs;
+    if (job || !(this.police.active || this.races.joined || this.duel || this.rally)) {
+      const left = this.guide?.left() ?? (job ? Math.hypot(job.to.x - s.x, job.to.z - s.z) * 1.3 : undefined);
+      jobs.step({ dt, x: s.x, z: s.z, speed: s.speed, dv: Math.max(dv, s.landing > 2.4 ? s.landing : 0), hull: s.hull, chased: this.police.active, left });
+    }
+    for (const e of jobs.takeNews()) this.jobEvent(e);
+    this.jobView.update(jobs, s, this.time);
+  }
+
+  /** @param {import('./race/job.js').JobNews} e */
+  jobEvent(e) {
+    const cargo = e.job && CARGO[/** @type {import('./race/job.js').CargoId} */ (e.job.cargo)];
+    const wanted = (/** @type {number} */ heat) => {
+      this.police.heat.value = Math.max(this.police.heat.value, heat);
+      this.chaseProvoke = true;
+    };
+    if (e.type === 'taken') {
+      if (cargo.lend) this.borrow(e.job.car);
+      this.guide?.to(e.job.to);
+      this.banner(cargo.name, { sub: `TO ${e.job.to.name}`, tone: 'amber' });
+      audio.beep('go');
+      if (e.heat) wanted(e.heat);
+    } else if (e.type === 'tip') {
+      this.banner('SOMEBODY TALKED', { sub: 'THE POLICE WANT THE CRATE', tone: 'bad' });
+      wanted(2);
+    } else if (e.type === 'done') {
+      this.money += e.yen;
+      store.set('money', this.money);
+      this.banner('DELIVERED', { sub: `¥${e.yen.toLocaleString('en-US')}${e.streak > 1 ? `   ${e.streak} CLEAN IN A ROW` : ''}`, tone: 'good', seconds: 4 });
+      audio.stinger(true);
+      if (cargo.lend) this.toast('YOUR OWN CAR IS HERE', 3);
+      this.giveBack();
+    } else if (e.type === 'failed') {
+      const fine = Math.min(this.money, e.fine);
+      this.money -= fine;
+      store.set('money', this.money);
+      this.banner('JOB LOST', { sub: `${e.reason}${fine ? `   ¥${fine.toLocaleString('en-US')} TO PAY` : ''}`, tone: 'bad', seconds: 4 });
+      // A wreck burns where it stands, and its tow brings the player's own car.
+      if (!this.car.state.totaled) this.giveBack();
+    }
+    if (e.type === 'done' || e.type === 'failed') {
+      this.guide?.to(null);
+      store.set('jobs', this.jobs.save());
+    }
+  }
+
+  /** The job ends here, and a customer's car goes with it. @param {string} reason */
+  loseJob(reason) {
+    this.jobs.fail(reason);
+    for (const e of this.jobs.takeNews()) this.jobEvent(e);
+    this.giveBack();
+  }
+
+  /** What the HUD's job readout shows: the job the player has, or the one that waits where they stand. */
+  jobPanel() {
+    const { job } = this.jobs;
+    const o = job ?? this.jobs.offerAt(this.car.state);
+    if (!o) return null;
+    const cargo = CARGO[o.cargo];
+    const pay = payOf(o, job?.condition ?? 1, this.jobs.streak);
+    return {
+      name: cargo.name, to: `TO ${o.to.name}`, rule: cargo.rule, bar: cargo.bar, left: job ? job.condition : null,
+      pay: `¥${pay.toLocaleString('en-US')}`, way: job ? '' : `${(o.length / 1000).toFixed(1)} KM`,
+    };
+  }
+
   /** What is owed for a drive left through the menu: the fine and the bounty at risk in a pursuit, the tow of a wreck. */
   settle() {
     const s = this.car?.state;
@@ -1573,28 +1717,22 @@ export class Drive {
     this.afterReport = '';
     this.endShot();
     this.shot.reset();
+    if (this.jobs.job) this.guide?.to(null);
+    this.jobs.job = null;
+    this.jobs.offers.length = 0;
+    this.own?.dispose();
+    this.own = null;
     if (this.car) {
-      this.world.root.remove(this.car.group, this.car.fx.group);
-      this.world.shadows.movers.delete(this.car.group);
-      this.world.shadows.setBeams(null);
+      this.unmount();
       this.car.dispose();
     }
-    this.car = new Car(spec, paint, this.damageFx.puffs);
+    this.mount(new Car(spec, paint, this.damageFx.puffs));
     /** @type {any} */ (this.car.state).tune = /** @type {any} */ (spec).tune;
-    audio.damage?.reset();
     this.oil.clear();
     this.debris.clear();
     this.oilRun.clear();
     this.bay = null;
     this.garageAt = -Infinity;
-    this.world.add(this.car.group);
-    this.world.shadows.movers.add(this.car.group);
-    this.world.shadows.setBeams(this.car.headlights, this.car.group);
-    this.world.add(this.car.fx.group);
-    this.gauges = createGauges(spec);
-    audio.setCar(spec);
-    if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, spec);
-    else this.cluster.setSpec(spec);
     if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
     // A chase does not outlive the drive it was in; the heat does.
@@ -1857,6 +1995,7 @@ export class Drive {
 
   /** Tow to the nearest station's pump for a fee. A blown engine is rebuilt on the way, as far as the money goes. */
   tow() {
+    this.loseJob('TOWED AWAY');
     const s = this.car.state;
     if (!this.world.scatter.stations.length) return;
     let best = this.world.scatter.stations[0];
@@ -2101,20 +2240,35 @@ export class Drive {
     else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   ${this.keyOf('reset')}  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
     else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
     else if (!s.ignition && !prompt) prompt = `${this.keyOf('engine')}  START THE ENGINE`;
-    const canJoin = !this.duel && !this.rally ? this.races.joinable(s) : null;
+    this.idle = s.speed < 1 ? this.idle + dt : 0;
+    const offer = this.duel || this.rally || this.races.joined ? null : this.jobs.offerAt(s);
+    if (offer && !prompt) {
+      if (this.police.active) prompt = 'LOSE THE POLICE FIRST';
+      else {
+        prompt = `${this.keyOf('interact')}  TAKE THE JOB`;
+        if (input.pressed('interact')) this.jobs.take(offer);
+      }
+    } else if (this.jobs.job && !prompt && this.idle > 1.5 && !s.totaled) {
+      const { to } = this.jobs.job;
+      const there = Math.hypot(to.x - s.x, to.z - s.z) < JOB.ring;
+      prompt = there ? 'LOSE THE POLICE FIRST' : `HOLD ${this.keyOf('interact')} TO GIVE THE JOB UP`;
+      this.giveUp = !there && input.held('interact') ? this.giveUp + dt : 0;
+      if (this.giveUp > 1.2) this.jobs.fail('YOU GAVE IT UP');
+    } else this.giveUp = 0;
+    const canJoin = !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
       if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
-        const offer = !this.duel && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
-        prompt = offer
+        const duel = !this.duel && !this.jobs.job && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
+        prompt = duel
           ? `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
           : `RIVAL  ${rival.agent.kind.name}   ${rival.ahead ? 'AHEAD' : 'BEHIND'} ${Math.round(rival.distance)} M`;
       }
     }
     // Kuro Pass time attack: stopped on the start line, F begins a run. F is also the
     // refuel key, so it only starts a run when there is nothing else to do.
-    if (!this.rally) {
+    if (!this.rally && !this.jobs.job) {
       const atStart = this.atRallyStart();
       if (atStart && !prompt && input.pressed('interact')) this.startRally();
       else if (atStart && !prompt) prompt = `${this.keyOf('interact')}  ${RALLY.name}`;
@@ -2124,7 +2278,7 @@ export class Drive {
     if (input.pressed('challenge') && canJoin && this.races.join(s)) {
       this.banner('YOU ARE IN', { sub: `FIRST OF ${(this.races.active?.count ?? 0) + 1} TO THE FINISH`, tone: 'amber' });
       audio.beep('go');
-    } else if (input.pressed('challenge') && !this.duel && !this.races.joined) {
+    } else if (input.pressed('challenge') && !this.duel && !this.races.joined && !this.jobs.job) {
       const near = this.traffic.nearestRival(s, 220);
       if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
         this.startDuel(near.agent);
@@ -2145,6 +2299,7 @@ export class Drive {
       }
       else this.resetToRoad();
     }
+    if (this.car !== car) return null;
     if (s.blowCount !== this.blowsSeen) {
       this.blowsSeen = s.blowCount;
       this.bump(9);
@@ -2208,6 +2363,9 @@ export class Drive {
       audio.impact(bang, { pan: -this.traffic.rub.side });
     }
     if (bang > 0 && this.traffic.rub.slide > (this.rub?.slide ?? 0)) this.rub = { ...this.traffic.rub };
+    this.stepJobs(dt, Math.hypot(s.vx - v0.x, s.vz - v0.z));
+    // A job that began or ended has put the player into another car.
+    if (this.car !== car) return null;
     if (s.totaled) {
       if (!wasTotaled) {
         const [dx, dz] = [s.vx - v0.x, s.vz - v0.z];
@@ -2342,6 +2500,7 @@ export class Drive {
     this.chases.step(dt, this.traffic, this.chaseScene());
     this.stepChases();
     this.stepPolice(dt, s);
+    if (this.car !== car) return null;
     if (undercoverBanner) this.banner(undercoverBanner.text, { sub: undercoverBanner.sub, tone: undercoverBanner.tone });
     if (this.lastEvents && this.policeOrders?.report?.result !== 'busted') {
       const earn = this.nitrousEarn.step(dt, {
@@ -2434,6 +2593,7 @@ export class Drive {
     if (this.rallyEndTimer > 0) this.rallyEndTimer = Math.max(0, this.rallyEndTimer - dt);
     this.hud.rallyPanel(this.rallyPanel());
     this.hud.racePanel(this.racePanel());
+    this.hud.jobPanel(this.jobPanel());
     audio.pump(refueling);
     const around = this.env.at(s.x, s.z);
     const sounds = this.traffic.takeSounds();
