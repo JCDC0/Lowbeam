@@ -355,7 +355,10 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
         // still pull at this road speed, so a car crawling in a tall gear does not have to
         // tap down through gears that only lug. 1st and the R and N rungs are fixed.
         const to = s.gear > 1 ? Math.min(stepGear(s.gear, -1, nG), downGear(s, spec, vF)) : stepGear(s.gear, -1, nG);
-        if (to !== s.gear) shiftTo(s, to, CLUTCH_TIME);
+        if (to !== s.gear) {
+          shiftTo(s, to, CLUTCH_TIME);
+          /** @type {any} */ (s).flung = false;
+        }
       }
     }
   } else {

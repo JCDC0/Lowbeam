@@ -76,9 +76,10 @@ export function stepEngineHealth(s, spec, rpm, wheelRpm, dt) {
   const rpmFrac = clamp(rpm / eng.redline, 0, 1);
 
   s.load = follow(s.load, on ? s.throttle * (0.35 + 0.65 * rpmFrac) : 0, 0.3, 0.6, dt);
-  // A turbo pushes a short geared car past its top gear's redline, where the driver has no gear left to save the engine with.
+  // Revs that are none of the driver's doing harm nothing until they are down again: a turbo in top gear, where no gear is left to save the engine with, and wheels
+  // that catch the road after a spin or a jump in whatever gear the box was left (a police car's shove blew healthy engines). A downshift by the driver ends it.
   const st = /** @type {VehicleState & { push?: number, flung?: boolean }} */ (s);
-  st.flung = s.gear >= spec.gears.length && ((st.push ?? 0) > 0 || (!!st.flung && rpm > eng.redline));
+  st.flung = s.spun || !!s.air || (s.gear >= spec.gears.length && (st.push ?? 0) > 0) || (!!st.flung && (s.shiftTimer > 0 || rpm > eng.redline));
   s.overrev = on && !st.flung ? clamp((rpm - eng.redline - OVERREV_DEADZONE) / (blow - eng.redline - OVERREV_DEADZONE), 0, 1) : 0;
   s.seize = Math.max(0, s.seize - dt);
 

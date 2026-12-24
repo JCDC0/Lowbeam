@@ -542,3 +542,21 @@ test('tarmac grip falls in wet weather while gravel and dirt do not change', () 
     assert.equal(sGravelDry.z.toFixed(2), sGravelWet.z.toFixed(2), `${surf} braking distance must not change with wetness`);
   }
 });
+
+test('a car that comes out of a spin in too low a gear keeps its engine', () => {
+  const road = () => ({ h: 0, surface: 'asphalt' });
+  for (const spec of CARS) {
+    for (const [kmh, gear, slip] of [[130, 1, 0], [30, 2, 80], [90, -1, 0]]) {
+      const s = createVehicleState(spec);
+      placeVehicle(s, spec, 0, 0, 0, road);
+      Object.assign(s, { ignition: true, engineOn: true, gear, slip, vz: kmh / 3.6, speed: kmh / 3.6 });
+      // Sideways and turning at first, then a hit straightens it.
+      Object.assign(s, { yaw: 1, yawRate: 2 });
+      stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0 }, road, 1 / 120);
+      assert.ok(s.spun);
+      Object.assign(s, { yaw: 0, yawRate: 0, gear, slip, vx: 0, vz: kmh / 3.6 });
+      for (let i = 0; i < 240; i++) stepVehicle(s, spec, { throttle: gear < 0 ? 0 : 1, brake: 0, steer: 0, handbrake: 0 }, road, 1 / 120);
+      assert.ok(!s.blown && s.damage < 0.1, `${spec.id} at ${kmh} km/h in ${gear}: ${s.damage.toFixed(2)}${s.blown ? ' blown' : ''}`);
+    }
+  }
+});

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.1 (2026-12-25)
+
+- A police car that spins the player round or a jump no longer blows a healthy engine. The gearbox was left in first or reverse, and as the wheels caught the road again the engine died at once, in one of six scripted chases at heat 5, the automatic gearbox included. 25 of those chases played again: no engine lost. Shifting down too far by hand still blows it.
+
 ## 0.52.0 (2026-12-25)
 
 - Every heat level has a color of its own (Jc): on the banner, round the minimap and on the heat number.
