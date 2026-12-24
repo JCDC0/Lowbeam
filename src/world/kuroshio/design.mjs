@@ -166,7 +166,7 @@ export const ROADS = [
   },
   {
     id: 'paddock', name: 'PADDOCK LANE', jp: 'パドック通り', cls: 'arterial', surface: 'asphalt', spur: true, wild: true,
-    hw: 6.4, lanes: 4, limit: 40, priority: 2.75, smooth: 20, maxGrade: 0.07, lines: 'lanes',
+    hw: 6.4, lanes: 4, limit: 40, priority: 2.75, smooth: 20, maxGrade: 0.07, lines: 'none',
     points: [[1370, 2170], [1421, 2229], [1474, 2290]],
     elev: [[0, 8.5], [160, 9]],
   },

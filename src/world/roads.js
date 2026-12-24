@@ -23,6 +23,8 @@ const W = Math.ceil((OFF * 2) / CELL);
 const JUNCTION_BLEND = 50;
 /** A town street's grade cap, a little under the 10 % limit so sampling stays clear of it. */
 const STREET_GRADE = 0.098;
+/** Max grade change over 4 m on a town street, slightly under 8 % so sampling stays clear of it. */
+const STREET_CURV = 0.076;
 /** A widening (`RoadDef.widen`) holds its full width this far each way and eases in over `taper` m. */
 export const WIDEN = { flat: 18, taper: 60 };
 
@@ -449,7 +451,9 @@ export class RoadNetwork {
     const p = r.path;
     const n = p.n;
     const dh = STREET_GRADE * p.step;
-    for (let pass = 0; pass < 8; pass++) {
+    const d2 = 2 * p.step;
+    const maxCurv = STREET_CURV * d2;
+    const clampGrade = () => {
       let moved = false;
       for (let i = 1; i < n; i++) {
         const d = r.h[i] - r.h[i - 1];
@@ -471,8 +475,43 @@ export class RoadNetwork {
           else if (!hard[i + 1]) { r.h[i + 1] = r.h[i] + dh; moved = true; }
         }
       }
-      if (!moved) break;
+      return moved;
+    };
+    for (let pass = 0; pass < 8; pass++) if (!clampGrade()) break;
+    // Spread any sharp vertical break along the street without moving hard crossing anchors.
+    if (n < 5) return;
+    const relax = (/** @type {number} */ stride, /** @type {number} */ limit) => {
+      let moved = false;
+      const count = p.closed ? n : n - 2 * stride;
+      for (let k = 0; k < count; k++) {
+        const i = p.closed ? k : k + stride;
+        const a = p.wrapIndex(i - stride);
+        const c = p.wrapIndex(i + stride);
+        const curv = r.h[c] - 2 * r.h[i] + r.h[a];
+        if (Math.abs(curv) <= limit) continue;
+        const wa = hard[a] ? 0 : 1;
+        const wb = hard[i] ? 0 : -2;
+        const wc = hard[c] ? 0 : 1;
+        const denom = wa * wa + wb * wb + wc * wc;
+        if (!denom) continue;
+        const err = curv - Math.sign(curv) * limit;
+        const step = -err / denom;
+        if (wa) r.h[a] += wa * step;
+        if (wb) r.h[i] += wb * step;
+        if (wc) r.h[c] += wc * step;
+        moved = true;
+      }
+      return moved;
+    };
+    for (let pass = 0; pass < 400; pass++) {
+      const mg = clampGrade();
+      const m2 = relax(2, maxCurv);
+      if (!mg && !m2) break;
     }
+    // Between two crossings too close for both, the steepness counts for more than the break.
+    let steep = 0;
+    for (let i = 1; i < n; i++) steep = Math.max(steep, Math.abs(r.h[i] - r.h[i - 1]));
+    for (let pass = 0; steep > 0.1 * p.step && pass < 8; pass++) if (!clampGrade()) break;
   }
 
   /**
@@ -650,7 +689,7 @@ export class RoadNetwork {
       const h = r.path.refine(bi, x, z, this._hit);
       // Past the end of an open road `d` is only the sideways part of the distance, which would
       // carve a trench at the end road's height straight on into the land beyond it.
-      const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hw - r.walk;
+      const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hwAt(h.s) - r.walk;
       if (edge > reach) continue;
       // Terrain is not shaped to a road that has left the ground; the road below is.
       const lift = r.liftAt(h.s);

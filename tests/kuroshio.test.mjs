@@ -597,9 +597,10 @@ test('fences build fast, keep kind runs >= 60 m, and print counts and triangles'
     /** @type {{ kind: string, len: number }[]} */
     const spans = [];
     for (const s of chain) {
+      const k = s.kind === 'gate' ? (s.gateOf || s.kind) : s.kind;
       const last = spans[spans.length - 1];
-      if (last && last.kind === s.kind) last.len += s.len;
-      else spans.push({ kind: s.kind, len: s.len });
+      if (last && last.kind === k) last.len += s.len;
+      else spans.push({ kind: k, len: s.len });
     }
     if (closed && spans.length > 1 && spans[0].kind === spans[spans.length - 1].kind) {
       spans[0].len += spans.pop().len;

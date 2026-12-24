@@ -29,6 +29,9 @@ const COLORS = {
   wallCap: 0x706c64,
   wallPost: 0x7e7a72,
   wallBody: 0xffffff,
+  gateGrille: 0x26292e,
+  gateWood: 0x6b4f34,
+  gateMetal: 0xb6bcc2,
 };
 
 /** 64 px repeating alpha-tested chain-link diamond net texture. */
@@ -218,6 +221,20 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
   const yaw = Math.atan2(st.bx - st.ax, st.bz - st.az);
   const k = st.kind;
   const mul = thick ? 1.8 : 1.0;
+  if (k === 'gate') {
+    const look = st.gateOf || 'wall';
+    if (look === 'wall') {
+      solid.setColor(COLORS.wallPost);
+      addPost(solid, 'solid', x, y - 0.3, y + FENCE_HEIGHT.gate + 0.12, z, 0.16, 4, yaw);
+    } else if (look === 'timber' || look === 'farm') {
+      solid.setColor(look === 'timber' ? COLORS.timberPost : COLORS.gateWood);
+      addPost(solid, 'solid', x, y - 0.3, y + FENCE_HEIGHT.gate + 0.05, z, 0.085, 4, yaw);
+    } else {
+      solid.setColor(COLORS.gateMetal);
+      addPost(solid, 'solid', x, y - 0.3, y + FENCE_HEIGHT.gate + 0.05, z, 0.065, 4, yaw);
+    }
+    return;
+  }
   if (k === 'wall') {
     if (!thick && !st.postB) return;
     solid.setColor(COLORS.wallPost);
@@ -324,12 +341,62 @@ export function buildFences(fences, grid, saved = null) {
     return e;
   };
 
-  for (const st of fences.steps) {
+  const steps = fences.steps;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
     const mx = (st.ax + st.bx) * 0.5;
     const mz = (st.az + st.bz) * 0.5;
     const cell = cellOf(mx, mz);
     const { solid, net, wall } = cell;
     const { ax, ay, az, bx, by, bz, nxA, nzA, nxB, nzB, len, kind } = st;
+
+    if (kind === 'gate') {
+      const prev = i > 0 && steps[i - 1].chainId === st.chainId ? steps[i - 1] : null;
+      const next = i + 1 < steps.length && steps[i + 1].chainId === st.chainId ? steps[i + 1] : null;
+      const look = st.gateOf || 'wall';
+      const drawA = !prev || prev.kind !== 'gate';
+      const drawB = !next || next.kind !== 'gate';
+      if (drawA) drawPost(solid, st, ax, ay, az, nxA, nzA, false, 0, false);
+      if (drawB) drawPost(solid, st, bx, by, bz, nxB, nzB, false, 0, false);
+      if (look === 'wall') {
+        solid.setColor(COLORS.gateGrille);
+        addBar(solid, 'solid', st, 0.14, 0.2, 0, 0, 0.025);
+        addBar(solid, 'solid', st, 0.58, 0.63, 0, 0, 0.02);
+        addBar(solid, 'solid', st, 1.04, FENCE_HEIGHT.gate, 0, 0, 0.028);
+        const pickets = Math.max(2, Math.floor(len / 0.34));
+        const yaw = Math.atan2(bx - ax, bz - az);
+        for (let k = 1; k < pickets; k++) {
+          const t = k / pickets;
+          addPost(solid, 'solid', ax + (bx - ax) * t, ay + (by - ay) * t + 0.14, ay + (by - ay) * t + FENCE_HEIGHT.gate, az + (bz - az) * t, 0.018, 4, yaw);
+        }
+      } else if (look === 'timber' || look === 'farm') {
+        solid.setColor(look === 'timber' ? COLORS.timberLog : COLORS.gateWood);
+        addBar(solid, 'solid', st, 0.22, 0.3, 0, 0, 0.032);
+        addBar(solid, 'solid', st, 0.62, 0.7, 0, 0, 0.03);
+        addBar(solid, 'solid', st, 1.02, FENCE_HEIGHT.gate, 0, 0, 0.032);
+        const dx = bx - ax;
+        const dz = bz - az;
+        const ox = st.inx * 0.025;
+        const oz = st.inz * 0.025;
+        solid.quad('solid',
+          [ax + ox, ay + 0.26, az + oz],
+          [ax + dx + ox, by + 1.0, az + dz + oz],
+          [ax + dx + ox, by + 1.07, az + dz + oz],
+          [ax + ox, ay + 0.33, az + oz]);
+      } else {
+        solid.setColor(COLORS.gateMetal);
+        addBar(solid, 'solid', st, 0.2, 0.26, 0, 0, 0.024);
+        addBar(solid, 'solid', st, 0.62, 0.67, 0, 0, 0.02);
+        addBar(solid, 'solid', st, 1.04, FENCE_HEIGHT.gate, 0, 0, 0.026);
+        const pickets = Math.max(2, Math.floor(len / 0.45));
+        const yaw = Math.atan2(bx - ax, bz - az);
+        for (let k = 1; k < pickets; k++) {
+          const t = k / pickets;
+          addPost(solid, 'solid', ax + (bx - ax) * t, ay + (by - ay) * t + 0.2, ay + (by - ay) * t + FENCE_HEIGHT.gate, az + (bz - az) * t, 0.016, 4, yaw);
+        }
+      }
+      continue;
+    }
 
     if (st.postA) drawPost(solid, st, ax, ay, az, nxA, nzA, st.thickA, st.leanA, st.reflectorA);
     if (st.postB) drawPost(solid, st, bx, by, bz, nxB, nzB, st.thickB, st.leanB, st.reflectorB);

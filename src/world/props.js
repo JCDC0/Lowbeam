@@ -43,6 +43,9 @@ export const BUILDING_TRIS = {
   factory: 300,
   konbini: 200,
   rooftop: 200,
+  garden: 260,
+  store: 260,
+  yard: 260,
 };
 
 const _c = new THREE.Color();
@@ -395,6 +398,9 @@ function addBuilding(b, bd) {
   const hw = bd.w / 2;
   const hd = bd.d / 2;
   b.push(bd.x, bd.y, bd.z, bd.yaw);
+  if (bd.plinth && bd.plinth > 0.05 && bd.kind !== 'parking' && bd.kind !== 'garden' && bd.kind !== 'yard') {
+    boxFaces(b, 'roof', 0, -bd.plinth / 2, 0, bd.w + 0.2, bd.plinth, bd.d + 0.2, { bottom: false, base: 0x828078, topK: 1.05, sideK: 0.88 });
+  }
   const kind = bd.kind;
   if (kind === 'warehouse' || kind === 'garage' || kind === 'factory') shed(b, rng, bd, hw, hd);
   else if (kind === 'house') house(b, rng, bd, hw, hd);
@@ -404,6 +410,9 @@ function addBuilding(b, bd) {
   else if (kind === 'townhouse') townhouse(b, rng, bd, hw, hd);
   else if (kind === 'machiya') machiya(b, rng, bd, hw, hd);
   else if (kind === 'parking') parking(b, rng, bd, hw, hd);
+  else if (kind === 'garden') garden(b, rng, bd, hw, hd);
+  else if (kind === 'store') store(b, rng, bd, hw, hd);
+  else if (kind === 'yard') yard(b, rng, bd);
   else office(b, rng, bd, hw, hd);
   b.pop();
 }
@@ -648,17 +657,28 @@ function extrudeRing(b, key, ring, y0, y1, u0, v0, base, front0 = 0, capTop = tr
  * Adds a tower crown in one of three designs (`seed % 3`): vertical fins, stepped lantern, or
  * sloped finned parapet frame.
  * @param {MeshBuilder} b @param {number} design @param {number} hw @param {number} hd @param {number} y @param {number} base
+ * @param {[boolean, boolean]} [sides]
  */
-function towerCrown(b, design, hw, hd, y, base) {
+function towerCrown(b, design, hw, hd, y, base, sides) {
+  const zMinFor = (/** @type {number} */ side) => ((side > 0 ? sides?.[1] : sides?.[0]) ? -hd + 0.8 : Math.max(-hd + 0.8, hd - SIDE_DETAIL));
   if (design === 0) {
     const n = Math.max(3, Math.min(6, Math.round((hw * 2) / 3.4)));
     for (let i = 0; i < n; i++) {
       const x = -hw + 1.0 + (i / Math.max(1, n - 1)) * (hw * 2 - 2.0);
       frontPier(b, 'roof', x, hd - 0.15, 0.34, 0.28, y - 0.2, y + 2.4, base);
     }
-    const zMin = Math.max(-hd + 0.8, hd - SIDE_DETAIL);
     for (const side of [-1, 1]) {
-      sidePier(b, 'roof', side * (hw - 0.15), side, (zMin + hd) * 0.5, 0.34, 0.28, y - 0.2, y + 2.1, base);
+      const full = !!(side > 0 ? sides?.[1] : sides?.[0]);
+      const zMin = zMinFor(side);
+      if (full) {
+        const ns = Math.max(2, Math.min(5, Math.round((hd * 2) / 3.8)));
+        for (let i = 0; i < ns; i++) {
+          const z = zMin + (i / Math.max(1, ns - 1)) * (hd - 0.8 - zMin);
+          sidePier(b, 'roof', side * (hw - 0.15), side, z, 0.34, 0.28, y - 0.2, y + 2.1, base);
+        }
+      } else {
+        sidePier(b, 'roof', side * (hw - 0.15), side, (zMin + hd) * 0.5, 0.34, 0.28, y - 0.2, y + 2.1, base);
+      }
     }
   } else if (design === 1) {
     boxFaces(b, 'roof', 0, y + 0.9, 0, hw * 1.48, 1.8, hd * 1.48, { bottom: false, base });
@@ -666,8 +686,8 @@ function towerCrown(b, design, hw, hd, y, base) {
     boxFaces(b, 'roof', 0, y + 2.65, 0, hw * 1.16, 1.05, hd * 1.16, { bottom: false, base: 0x585c64 });
   } else {
     frontLedge(b, 'roof', -hw, hw, y + 0.25, 0.5, hd, 0.28, base);
-    sideLedge(b, 'roof', hw, 1, Math.max(-hd, hd - SIDE_DETAIL), hd, y + 0.25, 0.5, 0.28, base, true);
-    sideLedge(b, 'roof', -hw, -1, Math.max(-hd, hd - SIDE_DETAIL), hd, y + 0.25, 0.5, 0.28, base, true);
+    sideLedge(b, 'roof', hw, 1, sides?.[1] ? -hd : Math.max(-hd, hd - SIDE_DETAIL), hd, y + 0.25, 0.5, 0.28, base, true);
+    sideLedge(b, 'roof', -hw, -1, sides?.[0] ? -hd : Math.max(-hd, hd - SIDE_DETAIL), hd, y + 0.25, 0.5, 0.28, base, true);
     for (const sx of [-hw * 0.65, -hw * 0.22, hw * 0.22, hw * 0.65]) {
       vquad(b, 'roof', [sx - 0.22, y + 0.5, hd + 0.22], [sx + 0.22, y + 0.5, hd + 0.22], [sx + 0.14, y + 2.6, hd - 0.45], [sx - 0.14, y + 2.6, hd - 0.45], shadeRgb(base, 0.95), shadeRgb(base, 0.95), shadeRgb(base, 1.15), shadeRgb(base, 1.15));
     }
@@ -711,13 +731,26 @@ function office(b, rng, bd, hw, hd) {
       const px = -hw + ch + (i / (np - 1)) * spanF;
       frontPier(b, 'roof', px, hd, 0.42, 0.35, 0, base, trimBase);
     }
-    const zMin = Math.max(-hd + ch, hd - SIDE_DETAIL);
     for (const side of [-1, 1]) {
-      sidePier(b, 'roof', side * hw, side, Math.max(zMin + 0.4, hd - ch - 0.5), 0.42, 0.35, 0, base, trimBase);
-      if (hd - ch - zMin > 3.5) sidePier(b, 'roof', side * hw, side, zMin + 0.4, 0.42, 0.35, 0, base, trimBase);
+      const full = !!(side > 0 ? bd.sides?.[1] : bd.sides?.[0]);
+      const zMin = full ? -hd + ch : Math.max(-hd + ch, hd - SIDE_DETAIL);
+      if (full) {
+        const spanS = (hd - ch) * 2;
+        const nps = Math.max(2, Math.floor(spanS / 6) + 1);
+        for (let i = 0; i < nps; i++) {
+          const pz = -hd + ch + (i / (nps - 1)) * spanS;
+          sidePier(b, 'roof', side * hw, side, pz, 0.42, 0.35, 0, base, trimBase);
+        }
+      } else {
+        sidePier(b, 'roof', side * hw, side, Math.max(zMin + 0.4, hd - ch - 0.5), 0.42, 0.35, 0, base, trimBase);
+        if (hd - ch - zMin > 3.5) sidePier(b, 'roof', side * hw, side, zMin + 0.4, 0.42, 0.35, 0, base, trimBase);
+      }
     }
     for (let y = 6; y < base - 0.5; y += 3) {
       frontLedge(b, 'roof', -hw + ch, hw - ch, y, 0.24, hd, 0.15, trimBase);
+      for (const side of [-1, 1]) {
+        if (side > 0 ? bd.sides?.[1] : bd.sides?.[0]) sideLedge(b, 'roof', side * hw, side, -hd + ch, hd - ch, y, 0.24, 0.15, trimBase, false);
+      }
     }
 
     const k = 0.72;
@@ -734,10 +767,22 @@ function office(b, rng, bd, hw, hd) {
       const px = -uw + uch + (i / (up - 1)) * uSpan;
       frontPier(b, 'roof', px, ud, 0.38, 0.35, 0, top, trimBase);
     }
+    for (const side of [-1, 1]) {
+      if (!(side > 0 ? bd.sides?.[1] : bd.sides?.[0])) continue;
+      const usSpan = (ud - uch) * 2;
+      const ups = Math.max(2, Math.min(4, Math.floor(usSpan / 6) + 1));
+      for (let i = 0; i < ups; i++) {
+        const pz = -ud + uch + (i / (ups - 1)) * usSpan;
+        sidePier(b, 'roof', side * uw, side, pz, 0.38, 0.35, 0, top, trimBase);
+      }
+    }
     for (let y = 3; y < top - 0.5; y += 3) {
       frontLedge(b, 'roof', -uw + uch, uw - uch, y, 0.22, ud, 0.15, trimBase);
+      for (const side of [-1, 1]) {
+        if (side > 0 ? bd.sides?.[1] : bd.sides?.[0]) sideLedge(b, 'roof', side * uw, side, -ud + uch, ud - uch, y, 0.22, 0.15, trimBase, false);
+      }
     }
-    towerCrown(b, bd.seed % 3, uw, ud, top, trimBase);
+    towerCrown(b, bd.seed % 3, uw, ud, top, trimBase, bd.sides);
     rooftop(b, rng, uw - uch * 0.5, ud - uch * 0.5, top, { plantRoom: true, mast: true });
     b.pop();
     if (bd.sign >= 0) sign(b, rng, bd, hw, hd, base);
@@ -798,23 +843,34 @@ function office(b, rng, bd, hw, hd) {
     return;
   }
 
-  const zMin = Math.max(-hd, hd - SIDE_DETAIL);
+  const zMinL = bd.sides?.[0] ? -hd : Math.max(-hd, hd - SIDE_DETAIL);
+  const zMinR = bd.sides?.[1] ? -hd : Math.max(-hd, hd - SIDE_DETAIL);
   const np = Math.max(2, Math.floor((hw * 2) / 6) + 1);
   for (let i = 0; i < np; i++) {
     const px = -hw + 0.22 + (i / (np - 1)) * (hw * 2 - 0.44);
     frontPier(b, 'roof', px, hd, 0.4, 0.25, 0, base, trimBase);
   }
   for (const side of [-1, 1]) {
-    sidePier(b, 'roof', side * hw, side, Math.max(zMin + 0.3, hd - 0.35), 0.4, 0.25, 0, base, trimBase);
+    const full = !!(side > 0 ? bd.sides?.[1] : bd.sides?.[0]);
+    const zMin = side > 0 ? zMinR : zMinL;
+    if (full) {
+      const nps = Math.max(2, Math.floor((hd * 2) / 6) + 1);
+      for (let i = 0; i < nps; i++) {
+        const pz = -hd + 0.35 + (i / (nps - 1)) * (hd * 2 - 0.7);
+        sidePier(b, 'roof', side * hw, side, pz, 0.4, 0.25, 0, base, trimBase);
+      }
+    } else {
+      sidePier(b, 'roof', side * hw, side, Math.max(zMin + 0.3, hd - 0.35), 0.4, 0.25, 0, base, trimBase);
+    }
   }
   for (let y = 6; y < base - 0.6; y += 6) {
     frontLedge(b, 'roof', -hw, hw, y, 0.26, hd, 0.18, trimBase);
-    sideLedge(b, 'roof', hw, 1, zMin, hd, y, 0.26, 0.18, trimBase, false);
-    sideLedge(b, 'roof', -hw, -1, zMin, hd, y, 0.26, 0.18, trimBase, false);
+    sideLedge(b, 'roof', hw, 1, zMinR, hd, y, 0.26, 0.18, trimBase, false);
+    sideLedge(b, 'roof', -hw, -1, zMinL, hd, y, 0.26, 0.18, trimBase, false);
   }
   frontLedge(b, 'roof', -hw, hw, base - 0.22, 0.44, hd, 0.4, trimBase);
-  sideLedge(b, 'roof', hw, 1, zMin, hd, base - 0.22, 0.44, 0.4, trimBase, true);
-  sideLedge(b, 'roof', -hw, -1, zMin, hd, base - 0.22, 0.44, 0.4, trimBase, true);
+  sideLedge(b, 'roof', hw, 1, zMinR, hd, base - 0.22, 0.44, 0.4, trimBase, true);
+  sideLedge(b, 'roof', -hw, -1, zMinL, hd, base - 0.22, 0.44, 0.4, trimBase, true);
 
   const hasStair = bd.seed % 4 === 0 && base >= 9 && hd >= 4;
   if (hasStair) {
@@ -1032,8 +1088,45 @@ function shed(b, rng, bd, hw, hd) {
   }
   const zMin = Math.max(-hd + 0.4, hd - SIDE_DETAIL);
   for (const side of [-1, 1]) {
-    sidePier(b, 'metal', side * hw, side, Math.max(zMin + 0.4, hd - 0.6), 0.22, 0.18, 0, h, tint);
-    if (hd - zMin > 4.5) sidePier(b, 'metal', side * hw, side, zMin + 0.4, 0.22, 0.18, 0, h, tint);
+    const full = !!(side > 0 ? bd.sides?.[1] : bd.sides?.[0]);
+    if (!full) {
+      sidePier(b, 'metal', side * hw, side, Math.max(zMin + 0.4, hd - 0.6), 0.22, 0.18, 0, h, tint);
+      if (hd - zMin > 4.5) sidePier(b, 'metal', side * hw, side, zMin + 0.4, 0.22, 0.18, 0, h, tint);
+      continue;
+    }
+    const sideStep = Math.max(5, bd.d / 8);
+    for (let z = -hd + 0.6; z <= hd - 0.5; z += sideStep) {
+      sidePier(b, 'metal', side * hw, side, z, 0.22, 0.18, 0, h, tint);
+    }
+    const xOut = side * (hw + 0.06);
+    const dHalf = 0.6;
+    const dTop = Math.min(2.2, h - 0.6);
+    b.setColor(0xb4b8bc);
+    if (side > 0) b.quad('shutter', [xOut, 0.05, dHalf], [xOut, 0.05, -dHalf], [xOut, dTop, -dHalf], [xOut, dTop, dHalf], [0, 0, 1, 1]);
+    else b.quad('shutter', [xOut, 0.05, -dHalf], [xOut, 0.05, dHalf], [xOut, dTop, dHalf], [xOut, dTop, -dHalf], [0, 0, 1, 1]);
+    sidePier(b, 'roof', side * hw, side, -dHalf - 0.08, 0.16, 0.18, 0, dTop + 0.14, 0x5c6066);
+    sidePier(b, 'roof', side * hw, side, dHalf + 0.08, 0.16, 0.18, 0, dTop + 0.14, 0x5c6066);
+    sideLedge(b, 'roof', side * hw, side, -dHalf - 0.16, dHalf + 0.16, dTop + 0.14, 0.16, 0.35, 0x4c5056, true);
+    if (h >= 3.8) {
+      const wy0 = h - 1.5;
+      const wy1 = h - 0.7;
+      const wx = side * (hw + 0.05);
+      const gc = shadeRgb(0x22303e, 0.95);
+      const gcHi = shadeRgb(0x364a5e, 1.05);
+      for (let wz = -hd + 2.5; wz <= hd - 2.5; wz += 6) {
+        if (side > 0) vquad(b, 'roof', [wx, wy0, wz + 1.5], [wx, wy0, wz - 1.5], [wx, wy1, wz - 1.5], [wx, wy1, wz + 1.5], gc, gc, gcHi, gcHi);
+        else vquad(b, 'roof', [wx, wy0, wz - 1.5], [wx, wy0, wz + 1.5], [wx, wy1, wz + 1.5], [wx, wy1, wz - 1.5], gc, gc, gcHi, gcHi);
+      }
+    }
+    const vy = Math.min(h - 2.2, 3.2);
+    if (vy > 1.2) {
+      for (let vz = -hd + 3.5; vz <= hd - 3.5; vz += 10) {
+        if (Math.abs(vz) < 2.0) continue;
+        boxFaces(b, 'roof', side * (hw + 0.075), vy, vz, 0.15, 0.6, 0.8, {
+          left: side < 0, right: side > 0, back: true, front: true, top: true, bottom: true, base: 0x767a80,
+        });
+      }
+    }
   }
 
   for (const side of [-1, 1]) {
@@ -1380,4 +1473,97 @@ function parking(b, rng, bd, hw, hd) {
   b.setColor(0xffffff);
   b.quad('shopsign', [px - 0.62, 3.6, pz + 0.09], [px + 0.62, 3.6, pz + 0.09], [px + 0.62, 4.6, pz + 0.09], [px - 0.62, 4.6, pz + 0.09], shopSignUv(8));
   b.quad('shopsign', [px + 0.62, 3.6, pz - 0.09], [px - 0.62, 3.6, pz - 0.09], [px - 0.62, 4.6, pz - 0.09], [px + 0.62, 4.6, pz - 0.09], shopSignUv(8));
+}
+
+/**
+ * Small hedged garden lot (8 to 13 m square): flat green patch, 0.9 m hedge on three sides,
+ * one or two simple trees, and a bench or stones. No new texture; under 260 triangles.
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
+ */
+function garden(b, rng, bd, hw, hd) {
+  boxFaces(b, 'roof', 0, 0, 0, bd.w, 0.64, bd.d, { bottom: false, base: 0x5d6040, topK: 1.04, sideK: 0.8 });
+  boxFaces(b, 'roof', 0, 0.77, -hd + 0.3, bd.w, 0.9, 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
+  boxFaces(b, 'roof', -hw + 0.3, 0.77, 0.3, 0.6, 0.9, bd.d - 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
+  boxFaces(b, 'roof', hw - 0.3, 0.77, 0.3, 0.6, 0.9, bd.d - 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
+  for (const tr of bd.trees || []) {
+    const s = tr.s;
+    b.setColor(0x4f3a26);
+    b.cylinder('roof', tr.u, 0.32 + 0.55 * s, tr.v, 0.14 * s, 1.1 * s, 4, 'y', { caps: false });
+    if (tr.kind === 0) {
+      b.setColor(0x3d4a2c);
+      b.cone('roof', tr.u, 0.32 + 0.9 * s, tr.v, 0.85 * s, 2.2 * s, 5);
+    } else {
+      boxFaces(b, 'roof', tr.u, 0.32 + 1.65 * s, tr.v, 1.35 * s, 1.25 * s, 1.35 * s, { bottom: false, base: rng.chance(0.5) ? 0x4a5531 : 0x5c5f36, topK: 1.1 });
+    }
+  }
+  if (bd.bench) {
+    const { u, v } = bd.bench;
+    boxFaces(b, 'roof', u, 0.77, v, 1.6, 0.08, 0.42, { bottom: false, base: 0x7a5838, topK: 1.1, sideK: 0.9 });
+    boxFaces(b, 'roof', u, 1.0, v - 0.18, 1.6, 0.36, 0.07, { bottom: false, base: 0x7a5838, topK: 1.08, sideK: 0.92 });
+  }
+  for (const st of bd.stones || []) {
+    b.setColor(0x7d7b74);
+    b.cone('roof', st.u, 0.32, st.v, st.s * 0.65, st.s * 0.55, 4);
+  }
+}
+
+/**
+ * Small metal storehouse (4 to 6 by 3 to 4 m, 2.6 m high) with shutter door, low sloped roof,
+ * boxes and a gas bottle beside the front wall. Under 260 triangles.
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
+ */
+function store(b, rng, bd, hw, hd) {
+  const h = bd.h;
+  const tint = rng.pick(METAL_TINTS);
+  walls(b, 'metal', hw, hd, h, (len, hh) => [0, 0, len / 4, hh / 4], tint, { underShade: false });
+  const o = 0.2;
+  const yB = h + 0.25;
+  const yF = h + 0.02;
+  const roofTop = shadeRgb(0x52575e, 1.08);
+  const fascia = shadeRgb(0x40444a, 0.92);
+  vquad(b, 'roof', [-hw - o, yF, hd + o], [hw + o, yF, hd + o], [hw + o, yB, -hd - o], [-hw - o, yB, -hd - o], roofTop, roofTop, roofTop, roofTop);
+  vquad(b, 'roof', [-hw - o, yF - 0.12, hd + o], [hw + o, yF - 0.12, hd + o], [hw + o, yF, hd + o], [-hw - o, yF, hd + o], fascia, fascia, fascia, fascia);
+  vquad(b, 'roof', [hw + o, yB - 0.12, -hd - o], [-hw - o, yB - 0.12, -hd - o], [-hw - o, yB, -hd - o], [hw + o, yB, -hd - o], fascia, fascia, fascia, fascia);
+  const dx = -hw * 0.15;
+  b.setColor(0xb4b8bc);
+  b.quad('shutter', [dx - 0.55, 0.05, hd + 0.05], [dx + 0.55, 0.05, hd + 0.05], [dx + 0.55, 2.0, hd + 0.05], [dx - 0.55, 2.0, hd + 0.05], [0, 0, 1, 1]);
+  frontLedge(b, 'roof', dx - 0.65, dx + 0.65, 2.06, 0.12, hd, 0.26, 0x4c5056);
+  boxFaces(b, 'roof', hw - 0.55, 0.28, hd + 0.24, 0.62, 0.56, 0.44, { back: false, bottom: false, base: 0x9c7f56 });
+  boxFaces(b, 'roof', hw - 0.62, 0.76, hd + 0.22, 0.48, 0.4, 0.36, { back: false, bottom: false, base: 0x7e6444 });
+  b.setColor(0xc6cacd);
+  b.cylinder('metal', -hw + 0.42, 0.6, hd + 0.22, 0.16, 1.2, 5, 'y', { caps: true });
+}
+
+/**
+ * Container storage yard (12 to 18 by 10 to 14 m): two to five 20 ft containers (some stacked),
+ * pallets and drums on a concrete pad. Under 260 triangles.
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} _rng @param {Building} bd
+ */
+function yard(b, _rng, bd) {
+  boxFaces(b, 'roof', 0, 0.16, 0, bd.w, 0.32, bd.d, { bottom: false, base: 0x6c6a64, topK: 1.0, sideK: 0.8 });
+  for (const ct of bd.containers || []) {
+    const sx = ct.alongZ ? 2.44 : 6.1;
+    const sz = ct.alongZ ? 6.1 : 2.44;
+    const cy = 0.32 + ct.y + ct.h / 2;
+    b.setColor(ct.color);
+    b.box('metal', ct.u, cy, ct.v, sx, ct.h, sz, { bottom: false, uvScale: 1 / 3 });
+    b.setColor(_c2.set(ct.color).multiplyScalar(0.72));
+    const y0 = 0.32 + ct.y + 0.08;
+    const y1 = 0.32 + ct.y + ct.h - 0.08;
+    if (ct.alongZ) {
+      const z = ct.v + sz / 2 + 0.02;
+      b.quad('shutter', [ct.u - sx / 2 + 0.12, y0, z], [ct.u + sx / 2 - 0.12, y0, z], [ct.u + sx / 2 - 0.12, y1, z], [ct.u - sx / 2 + 0.12, y1, z], [0, 0, 1, 1]);
+    } else {
+      const x = ct.u + sx / 2 + 0.02;
+      b.quad('shutter', [x, y0, ct.v + sz / 2 - 0.12], [x, y0, ct.v - sz / 2 + 0.12], [x, y1, ct.v - sz / 2 + 0.12], [x, y1, ct.v + sz / 2 - 0.12], [0, 0, 1, 1]);
+    }
+  }
+  for (const pr of bd.yardProps || []) {
+    if (pr.kind === 'pallet') {
+      boxFaces(b, 'roof', pr.u, 0.4, pr.v, 1.2, 0.16, 1.0, { bottom: false, base: 0x8c6d48, topK: 1.06, sideK: 0.85 });
+    } else {
+      b.setColor(pr.color ?? 0x365878);
+      b.cylinder('metal', pr.u, 0.76, pr.v, 0.29, 0.88, 5, 'y', { caps: true });
+    }
+  }
 }

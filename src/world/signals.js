@@ -7,6 +7,7 @@
  */
 
 import { buildTurn, lightState } from '../traffic/net.js';
+import { padDistance } from './ground.js';
 import { ELEVATED } from './roads.js';
 
 /**
@@ -78,10 +79,11 @@ export function drivePaths(net) {
 
 /**
  * @typedef {{ x: number, y: number, z: number, yaw: number, px: number, py: number, pz: number,
- *   arm: number, node: import('../traffic/net.js').LightNode, axis: 0 | 1, road: string, dir: 1 | -1 }} Signal
+ *   arm: number, poleSide?: 1 | -1, node: import('../traffic/net.js').LightNode, axis: 0 | 1, road: string, dir: 1 | -1 }} Signal
  * The head's center (x, y, z), facing the cars that come up to it (`yaw` is their direction of
  * travel, the head looks back along it); the pole's foot (px, py, pz); the arm's length from the
- * pole to the head's far end; the road and the direction of the cars it stops.
+ * pole to the head's far end; `poleSide` 1 on the driver's left (default), -1 on the right;
+ * the road and the direction of the cars it stops.
  */
 
 /**
@@ -111,43 +113,61 @@ export function placeSignals(net, ground) {
       net.sample(lane, stop.s, o);
       const ds = (node.x - o.x) * o.tx + (node.z - o.z) * o.tz;
       if (ds < 3 || ds > 40) continue;
-      // Past the crossing's far edge along the lane itself, so a ring road's curve is followed; a
-      // street that ends at the crossing carries on straight from its end.
-      const along = 2 * ds - 3.5 + SIGNAL.past;
-      const fs = lane.closed ? stop.s + along : Math.min(stop.s + along, lane.length);
-      net.sample(lane, fs, o);
-      // The road's height where the head hangs, not at the stop line: on a slope they differ.
-      const y = o.y;
-      const extra = stop.s + along - fs;
-      const lx = o.tz;
-      const lz = -o.tx;
-      const cx = o.x - lx * lane.offset + o.tx * extra;
-      const cz = o.z - lz * lane.offset + o.tz * extra;
       const road = lane.road;
-      const ps = net.laneS(lane, fs);
-      const hw = road.hwAt(road.path.closed ? road.path.wrapS(ps) : ps);
-      let side = hw + Math.max(1, road.walk) * 0.5;
-      let px = cx + lx * side;
-      let pz = cz + lz * side;
-      // In a carriageway at the pole's own height, so the street under a deck counts and not the deck.
-      // This asks the nearest road only; `clear` asks every lane of every road.
-      const inRoad = () => !!(ground.roads.query(px, pz, hit, 0, -Infinity, y + 1.5) && Math.abs(hit.d) < hit.road.hwAt(hit.s) + 0.3);
-      // A pole never stands where a car drives: it steps back from the road, or there is none. The
-      // lanes are compared at the height of the pole's foot, not of the lane it serves.
-      const foot = () => ground.at(px, pz, y + 1.5).h;
-      if (inRoad()) continue;
-      for (let k = 0; k < SIGNAL.steps && !clear(px, pz, foot()); k++) {
-        side += 0.6;
-        px = cx + lx * side;
-        pz = cz + lz * side;
+      const farAlong = 2 * ds - 3.5 + SIGNAL.past;
+      // Try far left, then far right, then near left before giving up on a head for this way in.
+      const corners = /** @type {const} */ ([
+        { along: farAlong, poleSide: 1 },
+        { along: farAlong, poleSide: -1 },
+        { along: -0.5, poleSide: 1 },
+      ]);
+      let placed = false;
+      for (const corner of corners) {
+        if (placed) break;
+        const along = corner.along;
+        const poleSide = corner.poleSide;
+        // Past the crossing's far edge along the lane itself, so a ring road's curve is followed; a
+        // street that ends at the crossing carries on straight from its end.
+        const fs = lane.closed ? stop.s + along : Math.max(0, Math.min(stop.s + along, lane.length));
+        net.sample(lane, fs, o);
+        // The road's height where the head hangs, not at the stop line: on a slope they differ.
+        const y = o.y;
+        const extra = stop.s + along - fs;
+        const lx = o.tz;
+        const lz = -o.tx;
+        const cx = o.x - lx * lane.offset + o.tx * extra;
+        const cz = o.z - lz * lane.offset + o.tz * extra;
+        const ps = net.laneS(lane, fs);
+        const hw = road.hwAt(road.path.closed ? road.path.wrapS(ps) : ps);
+        let side = hw + Math.max(1, road.walk) * 0.5;
+        let px = cx + lx * poleSide * side;
+        let pz = cz + lz * poleSide * side;
+        // In a carriageway at the pole's own height, so the street under a deck counts and not the deck.
+        // This asks the nearest road only; `clear` asks every lane of every road.
+        const inRoad = () => !!(ground.roads.query(px, pz, hit, 0, -Infinity, y + 1.5) && Math.abs(hit.d) < hit.road.hwAt(hit.s) + 0.3);
+        const inLot = () => ground.lots.some((pad) => padDistance(pad, px, pz) < 1);
+        // A pole never stands where a car drives or inside a lot: it steps back from the road, or tries the next corner.
+        const foot = () => ground.at(px, pz, y + 1.5).h;
+        let ok = false;
+        for (let k = 0; k <= SIGNAL.steps; k++) {
+          if (!inRoad() && !inLot() && clear(px, pz, foot())) { ok = true; break; }
+          if (k === SIGNAL.steps) break;
+          side += 0.6;
+          px = cx + lx * poleSide * side;
+          pz = cz + lz * poleSide * side;
+        }
+        if (!ok) continue;
+        const head = hw / 2;
+        const x = cx + lx * head;
+        const z = cz + lz * head;
+        // On a bend the far side of one crossing can lie before its middle: no place for a head.
+        if (along > 0 && (x - node.x) * o.tx + (z - node.z) * o.tz <= 0) continue;
+        const py = Math.min(y, ground.hf.at(px, pz)) - 0.4;
+        const arm = Math.max(SIGNAL.minArm, (poleSide > 0 ? side - head : side + head) + SIGNAL.head / 2);
+        out.push({ x, y: y + SIGNAL.height, z, yaw: Math.atan2(o.tx, o.tz), px, py, pz,
+          arm, ...(poleSide < 0 ? { poleSide } : {}), ...(along < 0 ? { near: true } : {}), node, axis: stop.axis, road: road.id, dir: lane.dir });
+        placed = true;
       }
-      if (inRoad() || !clear(px, pz, foot())) continue;
-      const head = hw / 2;
-      const x = cx + lx * head;
-      const z = cz + lz * head;
-      const py = ground.at(px, pz, y + 1.5).h;
-      out.push({ x, y: y + SIGNAL.height, z, yaw: Math.atan2(o.tx, o.tz), px, py, pz,
-        arm: Math.max(SIGNAL.minArm, side - head + SIGNAL.head / 2), node, axis: stop.axis, road: road.id, dir: lane.dir });
     }
   }
   return out;

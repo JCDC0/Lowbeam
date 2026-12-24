@@ -13,7 +13,7 @@ import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
 import { HOUSE, placeFields } from './fields.js';
 import { placeHighway } from './highway.js';
-import { placeVending } from './vending.js';
+import { filterVending, placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
 import { placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
@@ -41,10 +41,16 @@ import { SKIRT, ELEVATED } from './roads.js';
 /**
  * A box building. (x, z) is the footprint center, yaw turns its local +Z toward the
  * street, w runs along the street and d away from it.
- * `kind` is block, tower, apartment, house, konbini, warehouse, garage or factory; `roof` is flat,
+ * `kind` is block, tower, apartment, house, konbini, warehouse, garage, factory, garden, store or yard; `roof` is flat,
  * pitched, shed or saw.
  * @typedef {{ x: number, z: number, y: number, yaw: number, w: number, d: number, h: number, kind: string, roof: string, seed: number, sign: number,
- *   cars?: { u: number, v: number, color: number }[] }} Building
+ *   plinth?: number, sides?: [boolean, boolean],
+ *   cars?: { u: number, v: number, color: number }[],
+ *   trees?: { u: number, v: number, s: number, kind: number }[],
+ *   bench?: { u: number, v: number, alongZ: boolean },
+ *   stones?: { u: number, v: number, s: number }[],
+ *   containers?: { u: number, v: number, y: number, h: number, alongZ: boolean, color: number }[],
+ *   yardProps?: { u: number, v: number, kind: 'pallet' | 'drum', color?: number }[] }} Building
  */
 /** @typedef {{ x: number, z: number, r: number, y0?: number, y1?: number }} Circle */
 /**
@@ -153,7 +159,7 @@ export function scatterWorld(ground, { models = {} } = {}) {
     const post = laybyPostPos(pad);
     circles.push({ x: post.x, z: post.z, r: 0.08, y0: post.y - 0.3, y1: post.y + 2.8 });
   }
-  const vending = placeVending(ground, circles, boxes, lights);
+  let vending = placeVending(ground, circles, boxes, lights);
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
@@ -170,7 +176,27 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const resort = placeResort ? placeResort(ground, circles, boxes, lights) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
-  for (const b of buildings) if (b.kind !== 'parking') solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw });
+  vending = filterVending(vending, buildings, ground, boxes, lights);
+  for (const b of buildings) {
+    if (b.kind === 'parking' || b.kind === 'garden') continue;
+    if (b.kind === 'yard') {
+      const c = Math.cos(b.yaw);
+      const s = Math.sin(b.yaw);
+      for (const ct of b.containers || []) {
+        solidBoxes.push({
+          x: b.x + ct.u * c + ct.v * s,
+          z: b.z - ct.u * s + ct.v * c,
+          hx: (ct.alongZ ? 2.44 : 6.1) / 2,
+          hz: (ct.alongZ ? 6.1 : 2.44) / 2,
+          yaw: b.yaw,
+          y0: b.y + 0.3 + ct.y,
+          y1: b.y + 0.3 + ct.y + ct.h,
+        });
+      }
+      continue;
+    }
+    solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
+  }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });

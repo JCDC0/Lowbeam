@@ -11,7 +11,7 @@ import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
 import { hamletAt } from './fields.js';
-import { ALPINE } from './alpine.js';
+import { ALPINE, snowAt } from './alpine.js';
 
 /**
  * Standing on (x, y, z), turned by `yaw`; `s` scales it, `len` stretches a hedge along its local X.
@@ -30,10 +30,11 @@ const CELL = 20;
 /**
  * @param {import('./ground.js').Ground} ground
  * @param {{ circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[],
- *   buildings: import('./scatter.js').Building[], covers?: (x: number, z: number) => boolean }} placed the trunks and planters are added to `circles` and `boxes`
+ *   buildings: import('./scatter.js').Building[], covers?: (x: number, z: number) => boolean,
+ *   signals?: import('./signals.js').Signal[] }} placed the trunks and planters are added to `circles` and `boxes`
  * @returns {Plant[]}
  */
-export function placeGreenery(ground, { circles, boxes, buildings, covers = () => false }) {
+export function placeGreenery(ground, { circles, boxes, buildings, covers = () => false, signals = [] }) {
   const rng = makeRng(SEED ^ 0x9ee7);
   /** @type {Plant[]} */
   const out = [];
@@ -66,6 +67,15 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     });
   const nearJunction = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ pad) =>
     ground.junctions.some((j) => Math.abs(j.x - x) < j.r + pad && Math.abs(j.z - z) < j.r + pad && Math.hypot(j.x - x, j.z - z) < j.r + pad);
+  const inGore = goreTester(ground);
+  const blocksSignal = signalTester(signals);
+  const onSnow = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => {
+    if (!ALPINE) return false;
+    const hf = ground.hf;
+    const e = 4;
+    const slope = Math.hypot(hf.at(x + e, z) - hf.at(x - e, z), hf.at(x, z + e) - hf.at(x, z - e)) / (2 * e);
+    return snowAt(x, z, y, slope) > 0.01;
+  };
   // A car crosses the sidewalk well before a garage and after it.
   const nearPad = (/** @type {number} */ x, /** @type {number} */ z) => ground.flats.some((p) => padDistance(p, x, z) < ('lot' in p && p.lot.kind === 'garage' ? 20 : 4));
   let street = 0;
@@ -122,8 +132,8 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     for (const side of [1, -1]) {
       for (let s = rng.range(5, 30); s < p.length - 5; s += rng.range(20, 40)) {
         for (let i = rng.int(3, 8); i > 0 && tufts < MAX_TUFTS; i--) {
-          const spot = verge(s + rng.range(-3, 3), side, rng.range(1, 3), 0.6);
-          if (!spot || nearJunction(spot.x, spot.z, 2)) continue;
+          const spot = verge(s + rng.range(-3, 3), side, rng.range(1, 3), 1.0);
+          if (!spot || nearJunction(spot.x, spot.z, 2) || inGore(spot.x, spot.z) || onSnow(spot.x, spot.z, spot.y) || blocksSignal(spot.x, spot.z, spot.y)) continue;
           out.push({ kind: 'tuft', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.7, 1.3) });
           tufts++;
         }
@@ -135,7 +145,12 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
       bamboo = !bamboo;
       for (let i = bamboo ? 1 : rng.int(3, 6); i > 0; i--) {
         const spot = verge(s + rng.range(-2, 2), side, SKIRT + rng.range(2.5, 5), 2);
-        if (spot && !nearJunction(spot.x, spot.z, 5)) out.push({ kind: bamboo && !(ALPINE && spot.y > 180) ? 'bamboo' : 'pampas', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.8, 1.15) });
+        if (!spot || nearJunction(spot.x, spot.z, 5)) continue;
+        const wantBamboo = bamboo && !(ALPINE && spot.y > 180);
+        if (wantBamboo) {
+          if (signals.length ? blocksSignal(spot.x, spot.z, spot.y) : ground.junctions.some((j) => Math.abs(j.x - spot.x) < 25 && Math.abs(j.z - spot.z) < 25 && Math.hypot(j.x - spot.x, j.z - spot.z) < 25)) continue;
+        }
+        out.push({ kind: wantBamboo ? 'bamboo' : 'pampas', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.8, 1.15) });
       }
     }
   }
@@ -171,4 +186,121 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     }
   }
   return out;
+}
+
+/**
+ * Tests whether `(x, z)` lies within 1 m of any slip road's painted gore wedge.
+ * @param {import('./ground.js').Ground} ground
+ */
+function goreTester(ground) {
+  /** @type {{ x0: number, z0: number, x1: number, z1: number, quads: [number, number][][] }[]} */
+  const gores = [];
+  const N = 8;
+  for (const road of ground.roads.roads) {
+    const g = road.def.slip;
+    const carriage = g && ground.roads.byId.get(g.carriageId);
+    if (!g || !carriage) continue;
+    const dir = g.kind === 'exit' ? 1 : -1;
+    const far = carriage.path.sample(carriage.path.wrapS(g.nose + dir * g.gore));
+    const reach = carriage.hw + road.hw + 3.5;
+    const rFar = road.path.nearest(far.x + far.tz * reach, far.z - far.tx * reach).s;
+    /** @type {[number, number][]} */
+    const ptsC = [];
+    /** @type {[number, number][]} */
+    const ptsR = [];
+    let x0 = Infinity;
+    let x1 = -Infinity;
+    let z0 = Infinity;
+    let z1 = -Infinity;
+    for (let k = 0; k <= N; k++) {
+      const t = k / N;
+      const sC = carriage.path.wrapS(g.nose + dir * t * g.gore);
+      const sR = g.rampNose + (rFar - g.rampNose) * t;
+      const pC = carriage.path.sample(sC);
+      const pR = road.path.sample(sR);
+      const hwC = carriage.hwAt(sC);
+      const hwR = road.hwAt(sR);
+      const c = /** @type {[number, number]} */ ([pC.x + pC.tz * hwC, pC.z - pC.tx * hwC]);
+      const r = /** @type {[number, number]} */ ([pR.x - pR.tz * hwR, pR.z + pR.tx * hwR]);
+      ptsC.push(c);
+      ptsR.push(r);
+      for (const [px, pz] of [c, r]) {
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (pz < z0) z0 = pz;
+        if (pz > z1) z1 = pz;
+      }
+    }
+    /** @type {[number, number][][]} */
+    const quads = [];
+    for (let k = 0; k < N; k++) quads.push([ptsC[k], ptsR[k], ptsR[k + 1], ptsC[k + 1]]);
+    gores.push({ x0: x0 - 1, x1: x1 + 1, z0: z0 - 1, z1: z1 + 1, quads });
+  }
+  const segDist = (/** @type {number} */ px, /** @type {number} */ pz, /** @type {[number, number]} */ a, /** @type {[number, number]} */ b) => {
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - a[0]) * dx + (pz - a[1]) * dz) / l2)) : 0;
+    return Math.hypot(px - a[0] - dx * t, pz - a[1] - dz * t);
+  };
+  const inPoly = (/** @type {number} */ x, /** @type {number} */ z, /** @type {[number, number][]} */ poly) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const [xi, zi] = poly[i];
+      const [xj, zj] = poly[j];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  return (/** @type {number} */ x, /** @type {number} */ z) => {
+    for (const gr of gores) {
+      if (x < gr.x0 || x > gr.x1 || z < gr.z0 || z > gr.z1) continue;
+      for (const q of gr.quads) {
+        if (inPoly(x, z, q)) return true;
+        for (let i = 0; i < 4; i++) if (segDist(x, z, q[i], q[(i + 1) % 4]) < 1.0) return true;
+      }
+    }
+    return false;
+  };
+}
+
+/**
+ * Tests whether `(x, z, y)` is within 2.5 m of a signal pole or between it and the stop line.
+ * @param {import('./signals.js').Signal[]} signals
+ */
+function signalTester(signals) {
+  if (!signals.length) return () => false;
+  /** @type {Map<string, import('./signals.js').Signal[]>} */
+  const grid = new Map();
+  const cell = 36;
+  for (const s of signals) {
+    const k = `${Math.floor(s.px / cell)},${Math.floor(s.pz / cell)}`;
+    const list = grid.get(k);
+    if (list) list.push(s);
+    else grid.set(k, [s]);
+  }
+  return (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => {
+    const cx = Math.floor(x / cell);
+    const cz = Math.floor(z / cell);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (const s of grid.get(`${cx + dx},${cz + dz}`) || []) {
+          if (Math.abs(y - s.py) > 4) continue;
+          const rx = x - s.px;
+          const rz = z - s.pz;
+          if (Math.hypot(rx, rz) < 2.5) return true;
+          const fx = Math.sin(s.yaw);
+          const fz = Math.cos(s.yaw);
+          const lx = fz;
+          const lz = -fx;
+          const along = rx * fx + rz * fz;
+          if (along < -30 || along > 0.5) continue;
+          const across = rx * lx + rz * lz;
+          const headAcross = (s.x - s.px) * lx + (s.z - s.pz) * lz;
+          if (across >= Math.min(0, headAcross) - 0.5 && across <= Math.max(0, headAcross) + 0.5) return true;
+        }
+      }
+    }
+    return false;
+  };
 }

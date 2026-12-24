@@ -8,7 +8,8 @@
  */
 
 import { makeRng } from '../core/rng.js';
-import { cityStyle, SEED } from './layout.js';
+import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
+import { padDistance } from './ground.js';
 import { hamletAt } from './fields.js';
 import { inRunIn } from './lots.js';
 import { SKIRT } from './roads.js';
@@ -21,7 +22,7 @@ export const WIRES = [[-0.75, 10.45], [0, 10.45], [0.75, 10.45], [0.22, 6.6], [0
 export const SAG = 0.018;
 
 /**
- * @typedef {{ x: number, y: number, z: number, yaw: number, transformer: boolean }} Pole
+ * @typedef {{ x: number, y: number, z: number, yaw: number, transformer: boolean, foot?: number }} Pole
  * @typedef {{ poles: Pole[], spans: [number, number][] }} PoleLine
  */
 
@@ -78,17 +79,28 @@ export function placePoles(ground, circles) {
         if (hamlet ? road.liftAt(ps) > 0.3 : !town || !wired.has(/** @type {string} */ (cityStyle(q.x, q.z)))) break;
         const lx = q.tz * side;
         const lz = -q.tx * side;
-        const off = road.hwAt(ps) + (road.walk ? road.walk - 0.3 : SKIRT + 0.6);
-        const x = q.x + lx * off;
-        const z = q.z + lz * off;
-        if (taken(x, z, 1.8) || ground.lots.some((pad) => inRunIn(pad, x, z))) continue;
-        if (ground.roads.query(x, z, hit, 0) && hit.road !== road) continue;
-        const y = road.walk ? road.heightAt(ps) + 0.16 : ground.at(x, z).h;
-        if (ground.roads.carriageway(x, z, POLE.r + 0.3, y)) continue;
+        const hw = road.hwAt(ps);
+        const stdOff = hw + (road.walk ? road.walk - 0.3 : SKIRT + 0.6);
+        const offs = road.walk > 0 && road.walk < 1.2 ? [hw + road.walk + 0.35, stdOff] : [stdOff];
+        let spot = null;
+        for (const off of offs) {
+          const cx = q.x + lx * off;
+          const cz = q.z + lz * off;
+          if (taken(cx, cz, 1.8) || ground.lots.some((pad) => (off > hw + road.walk ? padDistance(pad, cx, cz) < 0 : false) || inRunIn(pad, cx, cz))) continue;
+          if (ground.roads.query(cx, cz, hit, 0) && hit.road !== road) continue;
+          const gh = ground.hf.at(cx, cz);
+          if (off > hw + road.walk && gh < WATER_LEVEL) continue;
+          const cy = road.walk ? road.heightAt(ps) + 0.16 : ground.at(cx, cz).h;
+          if (ground.roads.carriageway(cx, cz, POLE.r + 0.3, cy)) continue;
+          spot = { x: cx, y: cy, z: cz, foot: Math.min(cy, gh) - 0.2 };
+          break;
+        }
+        if (!spot) continue;
+        const { x, y, z, foot } = spot;
         if (last >= 0 && ps - lastS < POLE.maxSpan) spans.push([last, poles.length]);
         last = poles.length;
         lastS = ps;
-        poles.push({ x, y, z, yaw: Math.atan2(q.tx, q.tz), transformer: rng.next() < 0.18 });
+        poles.push({ x, y, z, yaw: Math.atan2(q.tx, q.tz), transformer: rng.next() < 0.18, foot });
         const circle = { x, z, r: POLE.r + 0.04 };
         circles.push(circle);
         const k = `${Math.floor(x / 20)},${Math.floor(z / 20)}`;

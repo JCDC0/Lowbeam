@@ -23,6 +23,8 @@ export const MARKING = { gap: 0.6, zebra: 3.2, bar: 0.45, space: 0.45, toLine: 0
 const MAX_HALF = 8;
 /** Meters a zebra may reach into another road's carriageway outside its junction's pavement. */
 const OVERLAP = 0.1;
+/** Meters a zebra's corner must stay clear of another road's carriageway outside its junction's pavement. */
+const CORNER_CLEAR = 0.3;
 /** The grid a zebra's rectangle is checked on (m), a fifth of a paint bar. */
 const SAMPLE = 0.2;
 /** Meters: how far a junction's paint can lie from its center, a road's half width included. */
@@ -173,7 +175,7 @@ function overRoad(m, road) {
     const l2 = dx * dx + dz * dz || 1;
     const t = Math.min(1, Math.max(0, ((m.x - a.x) * dx + (m.z - a.z) * dz) / l2));
     if (Math.hypot(m.x - a.x - dx * t, m.z - a.z - dz * t) > half + hw) continue;
-    if (segmentToRect(a.x, a.z, b.x, b.z, m) < hw - OVERLAP) return true;
+    if (segmentToRect(a.x, a.z, b.x, b.z, m) < hw + CORNER_CLEAR) return true;
   }
   return false;
 }
@@ -187,9 +189,19 @@ function overRoad(m, road) {
 function overOtherRoad(m, patch, road) {
   const c = Math.cos(m.yaw);
   const s = Math.sin(m.yaw);
+  const hit = { s: 0, d: 0, x: 0, z: 0, i: 0 };
+  for (const [u, v] of [[-m.w / 2, -m.d / 2], [m.w / 2, -m.d / 2], [-m.w / 2, m.d / 2], [m.w / 2, m.d / 2]]) {
+    const x = m.x + c * u + s * v;
+    const z = m.z - s * u + c * v;
+    if (patch && patchHeight(patch, x, z) !== null) continue;
+    const h = road.path.nearest(x, z, hit);
+    const dist = Math.max(Math.abs(h.d), Math.hypot(h.x - x, h.z - z)) - road.hwAt(h.s);
+    if (dist >= CORNER_CLEAR) continue;
+    if (road.lifted && Math.abs(road.heightAt(h.s) - m.y) > 2) continue;
+    return true;
+  }
   const nw = Math.max(1, Math.ceil(m.w / SAMPLE));
   const nd = Math.max(1, Math.ceil(m.d / SAMPLE));
-  const hit = { s: 0, d: 0, x: 0, z: 0, i: 0 };
   for (let i = 0; i <= nw; i++) {
     for (let k = 0; k <= nd; k++) {
       const u = -m.w / 2 + (m.w * i) / nw;

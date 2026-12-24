@@ -115,7 +115,7 @@ function roadDistance(ground) {
     const j = Math.round((z + WORLD_HALF) / DCELL);
     if (i >= 0 && j >= 0 && i < n && j < n && v < d[j * n + i]) d[j * n + i] = v;
   };
-  for (const r of ground.roads.roads) for (let k = 0; k < r.path.n; k += 2) put(r.path.x[k], r.path.z[k], -r.hw - r.walk);
+  for (const r of ground.roads.roads) for (let k = 0; k < r.path.n; k += 2) put(r.path.x[k], r.path.z[k], -r.hwAt(k * r.path.step) - r.walk);
   for (const p of ground.flats) {
     for (let a = -p.hw; a <= p.hw; a += DCELL) for (let b = -p.hd; b <= p.hd; b += DCELL) put(p.cx + p.ux * a + p.vx * b, p.cz + p.uz * a + p.vz * b, 0);
   }

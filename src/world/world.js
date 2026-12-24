@@ -271,6 +271,7 @@ export class World {
     /** @type {Chunk[]} */
     this.treeChunks = [];
     this.turn = 0;
+    this.wasMap = false;
     /** What the hills hide, once the land is there. @type {Horizon | null} */
     this.horizon = null;
     /** @type {Chunk[]} */
@@ -438,7 +439,9 @@ export class World {
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);
     if (this.range) this.range.visible = !reach;
-    if (!reach) this.horizon?.update(p);
+    const jumped = !reach && !!this.horizon?.update(p);
+    const fullCheck = jumped || (this.wasMap && !reach);
+    this.wasMap = !!reach;
     this.turn = (this.turn + 1) % 4;
     const haze = /** @type {THREE.Fog} */ (this.scene.fog).far;
     for (const list of [this.treeChunks, this.groundChunks]) {
@@ -447,7 +450,7 @@ export class World {
         const d = Math.sqrt((c.x - p.x) ** 2 + (c.z - p.z) ** 2);
         const seen = reach ? d < reach + CHUNK_REACH : d - (c.radius ?? 0) < (c.land ? AIR_DRY.far : haze) && d < (c.far ?? Infinity);
         // By turns, as the skyline itself is kept: nothing comes out from behind a hill within three frames.
-        if (seen && !reach && c.top !== undefined && (i + this.turn) % 4 === 0) c.hidden = !!this.horizon?.hides(c.x, c.z, /** @type {number} */ (c.radius), c.top);
+        if (seen && !reach && c.top !== undefined && (fullCheck || (i + this.turn) % 4 === 0)) c.hidden = !!this.horizon?.hides(c.x, c.z, /** @type {number} */ (c.radius), c.top);
         c.mesh.visible = seen && (!!reach || !c.hidden);
         if (c.main && c.groups) /** @type {THREE.Mesh} */ (c.mesh).geometry.groups = d > PLAIN ? c.main : c.groups;
       }

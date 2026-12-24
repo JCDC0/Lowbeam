@@ -18,6 +18,7 @@ import { MeshBuilder } from '../render/builder.js';
 import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { SKIRT, SINK } from './roads.js';
+import { placeDeadEndBoards } from './highway.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
 import { junctionPatch, walkGaps } from './junctions.js';
@@ -109,8 +110,9 @@ function sharedEdges(roads) {
  * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} shared
  * @param {number[][] | undefined} inJunction stretches of this road inside a junction
  * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} gaps stretches with no sidewalk on one side
+ * @param {import('./ground.js').Ground} ground
  */
-function ribbon(road, r0, r1, shared, inJunction, gaps) {
+function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
   const p = road.path;
   const lift = 0.012 * road.priority;
   const rows = r1 - r0 + 1;
@@ -118,6 +120,8 @@ function ribbon(road, r0, r1, shared, inJunction, gaps) {
   const nc = walk ? 11 : 7;
   const pos = new Float32Array(rows * nc * 3);
   const uv = new Float32Array(rows * nc * 2);
+  const concreteL = new Uint8Array(rows);
+  const concreteR = new Uint8Array(rows);
   const isRamp = road.def.cls === 'ramp';
   for (let r = 0; r < rows; r++) {
     const i = (r0 + r) % p.n;
@@ -165,6 +169,24 @@ function ribbon(road, r0, r1, shared, inJunction, gaps) {
       : [-(hw + skirtL), -hw, -hw / 2, 0, hw / 2, hw, hw + skirtR];
     const cL = wL ? CURB : 0;
     const cR = wR ? CURB : 0;
+    if (road.liftAt(s) <= 1.2) {
+      if (skirtL > 0) {
+        const dL = cols[0];
+        const thL = ground.hf.at(x + lx * dL, z + lz * dL);
+        if (h - thL >= 0.6) {
+          dropL = h + cL - (thL - 0.15);
+          concreteL[r] = 1;
+        }
+      }
+      if (skirtR > 0) {
+        const dR = cols[nc - 1];
+        const thR = ground.hf.at(x + lx * dR, z + lz * dR);
+        if (h - thR >= 0.6) {
+          dropR = h + cR - (thR - 0.15);
+          concreteR[r] = 1;
+        }
+      }
+    }
     const drop = walk ? [dropL - cL, -cL, -cL, 0, 0, 0, 0, 0, -cR, -cR, dropR - cR] : [dropL, 0, 0, 0, 0, 0, dropR];
     for (let c = 0; c < nc; c++) {
       const k = r * nc + c;
@@ -188,14 +210,15 @@ function ribbon(road, r0, r1, shared, inJunction, gaps) {
   const lane0 = walk ? 3 : 1;
   const lane1 = walk ? 7 : 5;
   for (let r = 0; r < rows - 1; r++) {
-    // Beside a deck or a bridge there is no dirt: that strip is concrete.
-    const edge = road.liftAt((r0 + r) * p.step) > 0.5 ? deck : skirt;
+    // Beside a deck or a bridge (or an embankment 0.6 m or higher) there is no dirt: that strip is concrete.
+    const isDeck = road.liftAt((r0 + r) * p.step) > 0.5;
     for (let c = 0; c < nc - 1; c++) {
       const a = r * nc + c;
       const b = a + 1;
       const d = a + nc;
       const e = d + 1;
-      const list = c === 0 || c === nc - 2 ? edge : c >= lane0 && c < lane1 ? surf : side;
+      const isConcreteEdge = isDeck || (c === 0 && (concreteL[r] || concreteL[r + 1])) || (c === nc - 2 && (concreteR[r] || concreteR[r + 1]));
+      const list = c === 0 || c === nc - 2 ? (isConcreteEdge ? deck : skirt) : c >= lane0 && c < lane1 ? surf : side;
       list.push(a, e, b, a, d, e);
     }
   }
@@ -428,7 +451,7 @@ export function buildRoads(ground, grid) {
     const surface = surfaceOf(road);
     for (let r0 = 0; r0 < last; r0 += CHUNK_ROWS) {
       const r1 = Math.min(last, r0 + CHUNK_ROWS);
-      const geo = ribbon(road, r0, r1, shared.get(road), ground.junctionSpans.get(road), gaps.get(road));
+      const geo = ribbon(road, r0, r1, shared.get(road), ground.junctionSpans.get(road), gaps.get(road), ground);
       const mid = ((r0 + r1) >> 1) % p.n;
       const key = `${Math.floor(p.x[mid] / MERGE_CELL)},${Math.floor(p.z[mid] / MERGE_CELL)},${surface.uuid}`;
       let bucket = buckets.get(key);
@@ -480,7 +503,89 @@ export function buildRoads(ground, grid) {
     group.add(mesh);
   }
 
+  const deadEnds = buildDeadEndBoards(placeDeadEndBoards(ground), grid);
+  if (deadEnds) group.add(deadEnds);
+
   return group;
+}
+
+/** One mesh (one draw call) for all red-and-white chevron barrier boards behind dead-end spurs. */
+function buildDeadEndBoards(boards, grid) {
+  if (!boards.length) return null;
+  const b = new MeshBuilder();
+  const sUv = [0.05, 0.05, 0.15, 0.2];
+  const fUv = [0, 0.25, 1, 1];
+  for (const db of boards) {
+    b.push(db.x, db.y, db.z, db.yaw);
+    const y1 = db.bottom + db.h;
+    const fy = db.foot - db.y;
+    const ph = y1 - fy;
+    for (const u of [-db.w * 0.35, db.w * 0.35]) {
+      b.box('b', u, fy + ph / 2, 0.06, 0.12, ph, 0.12);
+    }
+    b.pop();
+  }
+  const postVerts = b.part('b').pos.length / 3;
+  for (const db of boards) {
+    b.push(db.x, db.y, db.z, db.yaw);
+    const hw = db.w / 2;
+    const y0 = db.bottom;
+    const y1 = db.bottom + db.h;
+    b.quad('b', [-hw, y0, 0], [hw, y0, 0], [hw, y1, 0], [-hw, y1, 0], sUv);
+    b.quad('b', [-hw, y0, 0], [-hw, y0, -0.08], [-hw, y1, -0.08], [-hw, y1, 0], sUv);
+    b.quad('b', [hw, y0, -0.08], [hw, y0, 0], [hw, y1, 0], [hw, y1, -0.08], sUv);
+    b.quad('b', [-hw, y1, -0.08], [hw, y1, -0.08], [hw, y1, 0], [-hw, y1, 0], sUv);
+    b.quad('b', [-hw, y0, 0], [hw, y0, 0], [hw, y0, -0.08], [-hw, y0, -0.08], sUv);
+    b.quad('b', [hw, y0, -0.08], [-hw, y0, -0.08], [-hw, y1, -0.08], [hw, y1, -0.08], fUv);
+    b.pop();
+  }
+  const built = b.geometry(['b']);
+  const geo = built.geometry;
+  const uv = /** @type {THREE.BufferAttribute} */ (geo.attributes.uv);
+  // Default box UVs sit in [0, 1]; pull post faces into the bottom dark steel band so one texture draws everything.
+  for (let i = 0; i < postVerts; i++) uv.setXY(i, 0.1, 0.1);
+  const mesh = new THREE.Mesh(bakeGeometry(geo, grid, { wrap: 0.6 }), deadEndMat());
+  mesh.name = 'dead-end-boards';
+  return mesh;
+}
+
+let _deadEndMat = null;
+function deadEndMat() {
+  if (_deadEndMat) return _deadEndMat;
+  const W = 256;
+  const H = 128;
+  const c = makeCanvas(W, H);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.fillStyle = '#555a60';
+  g.fillRect(0, 0, W, H);
+  const bh = 96;
+  g.fillStyle = '#f2f2ee';
+  g.fillRect(0, 0, W, bh);
+  g.fillStyle = '#d42a24';
+  const step = 32;
+  const mid = W / 2;
+  for (let k = 0; k < mid; k += step) {
+    g.beginPath();
+    g.moveTo(mid - k, 0);
+    g.lineTo(mid - k - 16, 0);
+    g.lineTo(mid - k - 32, bh / 2);
+    g.lineTo(mid - k - 16, bh);
+    g.lineTo(mid - k, bh);
+    g.lineTo(mid - k - 16, bh / 2);
+    g.closePath();
+    g.fill();
+    g.beginPath();
+    g.moveTo(mid + k, 0);
+    g.lineTo(mid + k + 16, 0);
+    g.lineTo(mid + k + 32, bh / 2);
+    g.lineTo(mid + k + 16, bh);
+    g.lineTo(mid + k, bh);
+    g.lineTo(mid + k + 16, bh / 2);
+    g.closePath();
+    g.fill();
+  }
+  _deadEndMat = psxLambert({ map: canvasTexture(c, { smooth: true }), baked: true, side: THREE.DoubleSide });
+  return _deadEndMat;
 }
 
 /** The zebra crossings and stop lines at the town's junctions (`markings.js`), as one mesh. */

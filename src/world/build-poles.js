@@ -42,7 +42,8 @@ export function buildPoles(line, grid) {
     e.n++;
     const b = e.b;
     b.push(pole.x, pole.y, pole.z, pole.yaw);
-    b.box('pole', 0, POLE.h * 0.3, 0, POLE.r * 2, POLE.h * 0.6, POLE.r * 2);
+    const foot = (pole.foot ?? pole.y) - pole.y;
+    b.box('pole', 0, (foot + POLE.h * 0.6) / 2, 0, POLE.r * 2, POLE.h * 0.6 - foot, POLE.r * 2);
     b.box('pole', 0, POLE.h * 0.8, 0, POLE.r * 1.6, POLE.h * 0.4, POLE.r * 1.6);
     b.box('pole', 0, POLE.arm, 0, 1.9, 0.12, 0.12, { bottom: true });
     for (const [wx, wy] of WIRES.slice(0, 3)) b.box('pole', wx, wy - 0.12, 0, 0.08, 0.16, 0.08);

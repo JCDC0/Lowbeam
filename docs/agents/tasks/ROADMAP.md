@@ -168,6 +168,10 @@ audio after the first input, saves that survive a version bump, every outside as
 `assets/models/SOURCES.md` and the music's, a playthrough in Chrome, Firefox and Safari, and the frame
 rate on a mid-range machine (X-02). Nobody starts it before Jc says the game is done.
 
+## 5. Maybe, after that: a phone game
+
+Jc (2026-12-24): once the web game is finished and appealing enough, it could be remade as a mobile game in Godot and marketed on Google Play. A possibility only: no research, plan or preparation for it before Jc asks.
+
 ## Open decisions for Jc
 
 - The team for the next phase: how the Gemini app joins (design, sourcing, review by images) beside

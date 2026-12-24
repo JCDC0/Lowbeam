@@ -54,14 +54,16 @@ export function buildGantries(gantries, grid, group, chunks) {
   gantries.forEach((gt, i) => {
     const b = new MeshBuilder();
     b.push(gt.x, gt.y, gt.z, gt.yaw);
-    const outer = gt.hw + GANTRY.post;
+    const post = gt.post ?? GANTRY.post;
+    const outer = gt.hw + post;
     const inner = -gt.median;
     const span = outer - inner;
     const mid = (outer + inner) / 2;
     const top = high + 0.35;
+    const footW = post < 1 ? 0.56 : 0.9;
     for (const [u, drop] of [[outer, gt.outer], [inner, gt.inner]]) {
       b.box('steel', u, (top - drop) / 2, 0.45, 0.42, top + drop, 0.42);
-      b.box('back', u, -drop + 0.15, 0.45, 0.9, 0.3, 0.9);
+      b.box('back', u, -drop + 0.15, 0.45, footW, 0.3, footW);
     }
     for (const y of [low + 0.55, high - 0.35]) b.box('steel', mid, y, 0.45, span, 0.22, 0.22);
     for (let u = inner + 0.9; u < outer - 0.5; u += 1.3) b.box('steel', u, (low + high) / 2 + 0.1, 0.45, 0.08, high - low - 0.9, 0.08);

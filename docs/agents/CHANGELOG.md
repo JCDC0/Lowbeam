@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.43.0 (2026-12-24)
+
+What an audit of every road and building found, built by two Helium lanes:
+
+- The empty pavement behind the houses is filled: gardens, sheds, parking, small houses and offices, container yards in the port. Residential blocks stand on earth and grass.
+- Gates where a wall, rail or fence closed off 456 front doors. Fences still keep the car in.
+- No house front is buried in a hillside: floors go by the front, with a concrete base below. More kinds of houses along the coast, doors, vents and windows along the whole length of warehouses.
+- Exit signs over the ocean line and the viaducts, lights at every way into a lit crossing, dead end boards, no doubled guard rails, poles behind narrow sidewalks, no trees at turning places, no grass on the asphalt.
+- The sharp crest on `saka-a58` is gone. The ground no longer is missing for a moment after a tow or a reset.
+- The design of the random upgrades with Jc's decisions is in `tasks/P20-roguelike-research.md`.
+
 ## 0.42.0 (2026-12-24)
 
 From two Opus reviews (traffic and speed, play and balance), built by two Helium lanes after `tasks/P19-1-traffic-fixes.md` and `tasks/P19-2-chase-rules.md`:

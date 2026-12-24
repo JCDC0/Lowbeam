@@ -664,8 +664,11 @@ const TURN_HW = 11.5;
 const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
   const of = /** @type {RoadDef} */ (roadById.get(l.of) || streets.find((r) => r.id === l.of));
   const town = of.cls === 'street';
-  const long = pathOf(l.points).length;
-  return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk: of.walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
+  const p = pathOf(l.points);
+  const long = p.length;
+  const mid = p.sample(long / 2);
+  const walk = l.spur && !cityStyle(mid.x, mid.z) ? 0 : of.walk;
+  return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
 }));
 
 /** @type {RoadDef[]} */

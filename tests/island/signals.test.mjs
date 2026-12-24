@@ -26,7 +26,8 @@ test('a head hangs over its own lanes past the crossing, facing the cars it stop
     const left = (s.x - q.x) * tz - (s.z - q.z) * tx;
     assert.ok(left > 0 && left < road.hwAt(h.s), `${s.road}: head ${left.toFixed(1)} m left of center`);
     const ahead = (s.x - s.node.x) * tx + (s.z - s.node.z) * tz;
-    assert.ok(ahead > 0 && ahead < 40, `${s.road}: head ${ahead.toFixed(1)} m past the crossing`);
+    // Where neither far corner has room (0.43.0) the head hangs over the stop line.
+    assert.ok(s.near ? ahead > -30 && ahead < 0 : ahead > 0 && ahead < 40, `${s.road}: head ${ahead.toFixed(1)} m past the crossing`);
     assert.ok(s.y - s.py > SIGNAL.height - 2.5, 'the pole reaches the head');
   }
 });

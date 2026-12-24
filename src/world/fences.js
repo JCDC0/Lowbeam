@@ -31,11 +31,12 @@ const FIELD_FAR = 32;
 const STAMP_PAD = 8;
 
 /** @type {Record<FenceKind, number>} */
-export const FENCE_HEIGHT = { net: 2.4, rail: 0.86, timber: 0.95, farm: 1.1, wall: 1.5 };
+export const FENCE_HEIGHT = { net: 2.4, rail: 0.86, timber: 0.95, farm: 1.1, wall: 1.5, gate: 1.1 };
 export const FENCE_MARGINS = { expressway: 2.2, ramp: 2.2, gravel: 5.0, road: 3.0, pad: 1.5, concrete: 1.0 };
 export const YARD = { minLen: 700, a: 15, b: 30, maxMove: 150, moveStep: 15, maxSlope: 0.12 };
 
-/** @typedef {'net' | 'rail' | 'timber' | 'farm' | 'wall'} FenceKind */
+/** @typedef {'net' | 'rail' | 'timber' | 'farm' | 'wall' | 'gate'} FenceKind */
+/** @typedef {'net' | 'rail' | 'timber' | 'farm' | 'wall'} BaseFenceKind */
 /** @typedef {{ x: number, z: number, yaw: number, a: number, b: number }} Yard */
 /**
  * One fence span between shared endpoints `a` and `b`, with inward normals pointing toward the
@@ -43,7 +44,7 @@ export const YARD = { minLen: 700, a: 15, b: 30, maxMove: 150, moveStep: 15, max
  * @typedef {{
  *   ax: number, ay: number, az: number, bx: number, by: number, bz: number,
  *   inx: number, inz: number, nxA: number, nzA: number, nxB: number, nzB: number,
- *   len: number, kind: FenceKind, postA: boolean, postB: boolean,
+ *   len: number, kind: FenceKind, gateOf?: BaseFenceKind, postA: boolean, postB: boolean,
  *   thickA: boolean, thickB: boolean, leanA: number, leanB: number,
  *   reflectorA: boolean, reflectorB: boolean, chainId: number
  * }} FenceStep
@@ -1014,6 +1015,7 @@ export function placeFences(ground, boxes, opts = {}) {
   const water = layout.WATER_LEVEL ?? 0;
   const hf = ground.hf;
 
+  const fenceBoxStart = boxes.length;
   /** @type {FenceStep[]} */
   const steps = [];
   let droppedSea = 0;
@@ -1144,6 +1146,8 @@ export function placeFences(ground, boxes, opts = {}) {
     }
   }
 
+  markGates(steps, boxes, fenceBoxStart, opts.buildings || []);
+
   return {
     steps,
     yards,
@@ -1157,4 +1161,68 @@ export function placeFences(ground, boxes, opts = {}) {
       subdivided,
     },
   };
+}
+
+const NO_DOOR = new Set(['parking', 'garden', 'yard']);
+
+/**
+ * Marks every fence step in front of a building's door as `gate` (saving its neighbor look in
+ * `gateOf` and lowering `sight` to the drawn height). Geometry and solid bounds stay unchanged.
+ * @param {FenceStep[]} steps @param {Box[]} boxes @param {number} boxStart @param {Building[]} buildings
+ */
+function markGates(steps, boxes, boxStart, buildings) {
+  if (!steps.length || !buildings.length) return;
+  const CELL = 16;
+  /** @type {Map<number, number[]>} */
+  const grid = new Map();
+  const key = (cx, cz) => cx * 50021 + cz;
+  for (let i = 0; i < steps.length; i++) {
+    const st = steps[i];
+    const k = key(Math.floor((st.ax + st.bx) * 0.5 / CELL), Math.floor((st.az + st.bz) * 0.5 / CELL));
+    let list = grid.get(k);
+    if (!list) grid.set(k, (list = []));
+    list.push(i);
+  }
+  for (const b of buildings) {
+    if (NO_DOOR.has(b.kind)) continue;
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const fx = s;
+    const fz = c;
+    const rx = c;
+    const rz = -s;
+    const ffx = b.x + fx * (b.d * 0.5);
+    const ffz = b.z + fz * (b.d * 0.5);
+    const halfW = (b.kind === 'shop' || b.kind === 'konbini') ? b.w * 0.5 : 1.6;
+    const reach = Math.hypot(halfW, 14) + 2;
+    const cx0 = Math.floor((ffx + fx * 7 - reach) / CELL);
+    const cx1 = Math.floor((ffx + fx * 7 + reach) / CELL);
+    const cz0 = Math.floor((ffz + fz * 7 - reach) / CELL);
+    const cz1 = Math.floor((ffz + fz * 7 + reach) / CELL);
+    for (let cz = cz0; cz <= cz1; cz++) {
+      for (let cx = cx0; cx <= cx1; cx++) {
+        const list = grid.get(key(cx, cz));
+        if (!list) continue;
+        for (const idx of list) {
+          const st = steps[idx];
+          if (st.kind === 'gate') continue;
+          const mx = (st.ax + st.bx) * 0.5;
+          const mz = (st.az + st.bz) * 0.5;
+          const yMid = (st.ay + st.by) * 0.5;
+          if (Math.abs(yMid - (b.y + 0.3)) > 5) continue;
+          if (st.inx * fx + st.inz * fz <= 0.1) continue;
+          const vx = mx - ffx;
+          const vz = mz - ffz;
+          const along = vx * fx + vz * fz;
+          if (along < -0.5 || along > 14) continue;
+          const ua = (st.ax - ffx) * rx + (st.az - ffz) * rz;
+          const ub = (st.bx - ffx) * rx + (st.bz - ffz) * rz;
+          if (Math.min(ua, ub) > halfW || Math.max(ua, ub) < -halfW) continue;
+          st.gateOf = /** @type {BaseFenceKind} */ (st.kind);
+          st.kind = 'gate';
+          boxes[boxStart + idx].sight = yMid + FENCE_HEIGHT.gate;
+        }
+      }
+    }
+  }
 }

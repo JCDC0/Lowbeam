@@ -20,6 +20,7 @@ import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
+import { STAKEOUTS } from './stakeouts.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
 /** @typedef {import('./scatter.js').BakeLight} BakeLight */
@@ -34,8 +35,28 @@ const SETBACK = 0.8;
 /** Gap between neighboring buildings. */
 const GAP = 1.2;
 const HASH = 48;
+const FILL_CELL = 13;
+const FILL_JITTER = 3;
+const FILL_STREET_MAX = 90;
+const FILL_EMPTY = 0.12;
+const FILL_CAP = 2600;
+const FILL_SLOPE = 1.5;
+const TOWER_CAP = 34;
+const TOWER_NEAR = 35;
+const STREET_GRID = 32;
+const SHED_SIDE_DIST = 14;
+const OFFICE_SIDE_DIST = 6;
+const CONTAINER_TINTS = [0x9c3a2c, 0x2f5f8f, 0x3f7355, 0xb98630, 0xc3c4bd];
+const CONTAINER_LEN = 6.1;
+const CONTAINER_WID = 2.44;
+const CONTAINER_H = 2.6;
 /** Kinds that only stand on the street front, never in the row behind it. */
 const FRONT_ONLY = new Set(['konbini', 'shop', 'parking', 'machiya']);
+/** Kinds that stay flush on the ground with no plinth. */
+const FLAT_KINDS = new Set(['parking', 'garden', 'yard']);
+/** Kinds whose street-facing sides receive full-length relief. */
+const SHED_KINDS = new Set(['warehouse', 'garage', 'factory']);
+const OFFICE_KINDS = new Set(['block', 'tower']);
 
 /**
  * Lot rules per district style: a pick of building types with weights, and whether a second row
@@ -115,8 +136,47 @@ const STYLES = {
   country: {
     back: 0,
     skip: 0.9,
-    types: [{ kind: 'house', w: [8, 11], d: [8, 10], h: [5.5, 7.5], weight: 1, roof: 'pitched' }],
+    types: [
+      { kind: 'house', w: [8, 11], d: [8, 10], h: [5.5, 7.5], weight: 0.62, roof: 'pitched' },
+      { kind: 'machiya', w: [6, 9], d: [10, 14], h: [6.5, 8], weight: 0.2 },
+      { kind: 'garage', w: [9, 12], d: [7, 9], h: [5, 6.5], weight: 0.1 },
+      { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.08, roof: 'shed' },
+    ],
   },
+};
+
+/** @type {Record<string, LotType[]>} */
+const FILL_STYLES = {
+  downtown: [
+    { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.35 },
+    { kind: 'block', w: [10, 14], d: [9, 12], h: [8, 18], weight: 0.25 },
+    { kind: 'garden', w: [8, 13], d: [8, 13], h: [0.2, 0.2], weight: 0.25 },
+    { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.15, roof: 'shed' },
+  ],
+  midtown: [
+    { kind: 'parking', w: [12, 20], d: [11, 16], h: [0.2, 0.2], weight: 0.35 },
+    { kind: 'block', w: [10, 14], d: [9, 12], h: [8, 18], weight: 0.25 },
+    { kind: 'garden', w: [8, 13], d: [8, 13], h: [0.2, 0.2], weight: 0.25 },
+    { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.15, roof: 'shed' },
+  ],
+  residential: [
+    { kind: 'house', w: [8, 11], d: [8, 10], h: [5.5, 7.5], weight: 0.3, roof: 'pitched' },
+    { kind: 'garden', w: [8, 13], d: [8, 13], h: [0.2, 0.2], weight: 0.35 },
+    { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.15 },
+    { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.2, roof: 'shed' },
+  ],
+  port: [
+    { kind: 'yard', w: [12, 18], d: [10, 14], h: [0.2, 0.2], weight: 0.5 },
+    { kind: 'garage', w: [14, 20], d: [12, 16], h: [5, 6.5], weight: 0.2 },
+    { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.15, roof: 'shed' },
+    { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.15 },
+  ],
+  industrial: [
+    { kind: 'yard', w: [12, 18], d: [10, 14], h: [0.2, 0.2], weight: 0.5 },
+    { kind: 'garage', w: [14, 22], d: [12, 16], h: [5, 6.5], weight: 0.2 },
+    { kind: 'store', w: [4, 6], d: [3, 4], h: [2.6, 2.6], weight: 0.15, roof: 'shed' },
+    { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.15 },
+  ],
 };
 
 /** Every road surface, sidewalk and skirt, and every forecourt, as a 2 m grid. */
@@ -144,6 +204,9 @@ export class RoadMask {
       for (let z = pad.cz - r; z <= pad.cz + r; z += MASK_CELL) {
         for (let x = pad.cx - r; x <= pad.cx + r; x += MASK_CELL) if (hidesLot([pad], x, z)) this.set(x, z);
       }
+    }
+    if (!/** @type {any} */ (layout).FENCED) {
+      for (const sp of STAKEOUTS) this.disc(sp.x, sp.z, 5);
     }
   }
 
@@ -204,8 +267,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
   const heart = [(CITY.x0 + CITY.x1) / 2, 1290];
   let konbini = 0;
 
-  /** @param {Building} b */
-  const fits = (b) => {
+  /** @param {Building} b @param {number} [maxSlope] */
+  const fits = (b, maxSlope = 4) => {
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     let lo = Infinity;
@@ -224,10 +287,31 @@ export function placeBuildings(ground, lights, boxes, signColors) {
         hi = Math.max(hi, h);
       }
     }
-    if (lo < WATER_LEVEL + 0.6 || hi - lo > (b.kind === 'parking' ? 0.6 : 4)) return false;
+    const slopeLimit = b.kind === 'parking' ? Math.min(0.6, maxSlope) : maxSlope;
+    if (lo < WATER_LEVEL + 0.6 || hi - lo > slopeLimit) return false;
     const r = Math.hypot(b.w, b.d) / 2;
     for (const o of neighbors(b.x, b.z, r + 40)) if (overlap(o, b)) return false;
-    b.y = lo - 0.3;
+    const oldY = lo - 0.3;
+    if (FLAT_KINDS.has(b.kind)) {
+      // A lawn lies on the highest of its ground, its edge goes down to the lowest.
+      b.y = b.kind === 'garden' ? hi - 0.3 : oldY;
+      b.plinth = 0;
+      return true;
+    }
+    const cLo = Math.min(
+      ground.hf.at(b.x - (b.w / 2) * c + (b.d / 2) * s, b.z + (b.w / 2) * s + (b.d / 2) * c),
+      ground.hf.at(b.x + (b.w / 2) * c + (b.d / 2) * s, b.z - (b.w / 2) * s + (b.d / 2) * c),
+      ground.hf.at(b.x - (b.w / 2) * c - (b.d / 2) * s, b.z + (b.w / 2) * s - (b.d / 2) * c),
+      ground.hf.at(b.x + (b.w / 2) * c - (b.d / 2) * s, b.z - (b.w / 2) * s - (b.d / 2) * c),
+    );
+    const frontMid = ground.hf.at(b.x + s * (b.d / 2 + 0.6), b.z + c * (b.d / 2 + 0.6));
+    b.y = Math.max(oldY, Math.min(cLo + 3, frontMid - 0.3));
+    const fl = ground.hf.at(b.x - (b.w / 2) * c + (b.d / 2) * s, b.z + (b.w / 2) * s + (b.d / 2) * c);
+    const fm = ground.hf.at(b.x + (b.d / 2) * s, b.z + (b.d / 2) * c);
+    const fr = ground.hf.at(b.x + (b.w / 2) * c + (b.d / 2) * s, b.z - (b.w / 2) * s + (b.d / 2) * c);
+    if ((fl + fm + fr) / 3 - b.y > 1.2) return false;
+    const plinth = b.y - oldY;
+    b.plinth = plinth > 0.05 ? plinth : 0;
     return true;
   };
   /** @param {Building} b */
@@ -236,17 +320,43 @@ export function placeBuildings(ground, lights, boxes, signColors) {
     const k = hkey(Math.floor(b.x / HASH), Math.floor(b.z / HASH));
     if (!hash.has(k)) hash.set(k, []);
     /** @type {Building[]} */ (hash.get(k)).push(b);
-    if (b.kind !== 'parking') {
-      boxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw });
-      return;
-    }
-    // A coin parking lot is open ground: only its parked cars and the sign's pole are solid.
+  };
+  /** @param {Building} b @param {number} [poleTop] */
+  const addBoxes = (b, poleTop) => {
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
-    for (const car of b.cars || []) boxes.push({ x: b.x + car.u * c + car.v * s, z: b.z - car.u * s + car.v * c, hx: 0.9, hz: 2.2, yaw: b.yaw });
-    const pu = b.w / 2 - 0.5;
-    const pv = b.d / 2 - 0.5;
-    boxes.push({ x: b.x + pu * c + pv * s, z: b.z - pu * s + pv * c, hx: 0.15, hz: 0.15, yaw: b.yaw });
+    if (b.kind === 'parking') {
+      for (const car of b.cars || []) boxes.push({ x: b.x + car.u * c + car.v * s, z: b.z - car.u * s + car.v * c, hx: 0.9, hz: 2.2, yaw: b.yaw });
+      const pu = b.w / 2 - 0.5;
+      const pv = b.d / 2 - 0.5;
+      const box = /** @type {Box} */ ({ x: b.x + pu * c + pv * s, z: b.z - pu * s + pv * c, hx: 0.15, hz: 0.15, yaw: b.yaw });
+      if (poleTop !== undefined) { box.y0 = b.y; box.y1 = poleTop; }
+      boxes.push(box);
+      return;
+    }
+    if (b.kind === 'garden') {
+      const put = (u, v, hx, hz, y0, y1) => boxes.push({ x: b.x + u * c + v * s, z: b.z - u * s + v * c, hx, hz, yaw: b.yaw, y0, y1 });
+      put(0, -b.d / 2 + 0.3, b.w / 2, 0.3, b.y, b.y + 1.22);
+      put(-b.w / 2 + 0.3, 0.3, 0.3, b.d / 2 - 0.3, b.y, b.y + 1.22);
+      put(b.w / 2 - 0.3, 0.3, 0.3, b.d / 2 - 0.3, b.y, b.y + 1.22);
+      for (const tr of b.trees || []) put(tr.u, tr.v, 0.2, 0.2, b.y, b.y + 2.5);
+      return;
+    }
+    if (b.kind === 'yard') {
+      for (const ct of b.containers || []) {
+        boxes.push({
+          x: b.x + ct.u * c + ct.v * s,
+          z: b.z - ct.u * s + ct.v * c,
+          hx: (ct.alongZ ? CONTAINER_WID : CONTAINER_LEN) / 2,
+          hz: (ct.alongZ ? CONTAINER_LEN : CONTAINER_WID) / 2,
+          yaw: b.yaw,
+          y0: b.y + 0.3 + ct.y,
+          y1: b.y + 0.3 + ct.y + ct.h,
+        });
+      }
+      return;
+    }
+    boxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   };
 
   for (const road of ground.roads.roads) {
@@ -255,6 +365,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
     const p = road.path;
     const country = cls === 'mountain' || !road.walk;
     for (const side of [1, -1]) {
+      let prev1 = '';
+      let prev2 = '';
       for (let s = 8; s < p.length - 8;) {
         if (road.liftAt(s) > 0.5) {
           s += 10;
@@ -271,7 +383,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
           continue;
         }
         const rules = STYLES[style];
-        const type = pickType(rng, rules.types, konbini < 14);
+        let type = pickType(rng, rules.types, konbini < 14);
+        if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rng, rules.types, konbini < 14);
         const w = type.kind === 'konbini' ? 16 : rng.range(type.w[0], type.w[1]);
         s += w / 2;
         if (rng.chance(rules.skip)) {
@@ -287,6 +400,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
         const front = makeBuilding(rng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
         if (fits(front)) {
           add(front);
+          prev2 = prev1;
+          prev1 = front.kind;
           if (front.kind === 'konbini') konbini++;
           light(front, ax, az, lights, signColors);
           if (rng.chance(rules.back)) {
@@ -309,6 +424,7 @@ export function placeBuildings(ground, lights, boxes, signColors) {
   });
 
   // Parking under the expressway where it crosses the city, between the two rows of piers.
+  const underDeck = new Set();
   const hull = /** @type {any} */ (layout).CITY_HULL;
   for (const road of hull ? ground.roads.roads : []) {
     if (!road.def.median || road.def.twin) continue;
@@ -337,10 +453,23 @@ export function placeBuildings(ground, lights, boxes, signColors) {
       if (!open || hi - lo > 0.6 || lo < WATER_LEVEL + 0.6) continue;
       const lot = /** @type {Building} */ ({ x, z, y: lo - 0.3, yaw, w: 30, d: 12, h: 0.2, kind: 'parking', roof: 'flat', seed: 0, sign: -1, cars: [] });
       add(lot);
-      // The sign's pole ends under the deck, so it does not stop a car up there.
-      Object.assign(boxes[boxes.length - 1], { y0: lot.y, y1: lot.y + 5 });
+      underDeck.add(lot);
       light(lot, 0, 0, lights, signColors);
     }
+  }
+
+  const streets = buildStreetIndex(ground);
+  fillBareBlocks(ground, mask, streets, fits, add, neighbors);
+  for (const b of out) {
+    if (b.kind === 'tower' && b.h > TOWER_CAP) {
+      const r = Math.hypot(b.w, b.d) / 2 + TOWER_NEAR + 16;
+      if (neighbors(b.x, b.z, r).some((o) => (o.kind === 'konbini' || o.kind === 'shop') && Math.hypot(o.x - b.x, o.z - b.z) <= TOWER_NEAR)) {
+        b.h = TOWER_CAP;
+      }
+    }
+    if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
+    else if (OFFICE_KINDS.has(b.kind)) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
+    addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
   return out;
 
@@ -426,7 +555,222 @@ function makeBuilding(rng, t, x, z, yaw, w, d, h) {
       }
     }
   }
+  if (t.kind === 'garden') makeGarden(rng, b);
+  if (t.kind === 'yard') makeYard(rng, b);
   return b;
+}
+
+/** @param {ReturnType<typeof makeRng>} rng @param {Building} b */
+function makeGarden(rng, b) {
+  const hw = b.w / 2;
+  const hd = b.d / 2;
+  const nTrees = rng.chance(0.55) ? 2 : 1;
+  /** @type {{ u: number, v: number, s: number, kind: number }[]} */
+  const trees = [];
+  for (let i = 0; i < 16 && trees.length < nTrees; i++) {
+    const u = rng.range(-hw + 1.8, hw - 1.8);
+    const v = rng.range(-hd + 1.8, hd - 1.4);
+    if (trees.some((tr) => Math.hypot(tr.u - u, tr.v - v) < 2.8)) continue;
+    trees.push({ u, v, s: rng.range(0.85, 1.25), kind: rng.int(0, 1) });
+  }
+  b.trees = trees;
+  if (rng.chance(0.55)) {
+    b.bench = { u: rng.range(-hw * 0.35, hw * 0.35), v: hd - 1.5, alongZ: false };
+  } else {
+    const nStones = rng.int(2, 3);
+    b.stones = [];
+    for (let i = 0; i < nStones; i++) {
+      b.stones.push({ u: rng.range(-hw + 1.5, hw - 1.5), v: rng.range(-hd + 1.5, hd - 1.2), s: rng.range(0.35, 0.7) });
+    }
+  }
+}
+
+/** @param {ReturnType<typeof makeRng>} rng @param {Building} b */
+function makeYard(rng, b) {
+  const slotsX = Math.floor((b.w - 0.5) / 6.4) * Math.floor((b.d - 0.5) / 2.8);
+  const slotsZ = Math.floor((b.w - 0.5) / 2.8) * Math.floor((b.d - 0.5) / 6.4);
+  const alongZ = slotsZ > slotsX || (slotsZ === slotsX && rng.chance(0.5));
+  const sw = alongZ ? CONTAINER_WID : CONTAINER_LEN;
+  const sd = alongZ ? CONTAINER_LEN : CONTAINER_WID;
+  const gapU = alongZ ? 0.36 : 0.3;
+  const gapV = alongZ ? 0.3 : 0.36;
+  const cols = Math.max(1, Math.floor((b.w - 0.4 + gapU) / (sw + gapU)));
+  const rows = Math.max(1, Math.floor((b.d - 0.4 + gapV) / (sd + gapV)));
+  /** @type {{ u: number, v: number }[]} */
+  const slots = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      slots.push({
+        u: -(cols * sw + (cols - 1) * gapU) / 2 + sw / 2 + c * (sw + gapU),
+        v: -(rows * sd + (rows - 1) * gapV) / 2 + sd / 2 + r * (sd + gapV),
+      });
+    }
+  }
+  for (let i = slots.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = slots[i];
+    slots[i] = slots[j];
+    slots[j] = tmp;
+  }
+  const total = rng.int(2, 5);
+  const minGround = Math.ceil(total / 2);
+  const maxGround = Math.min(slots.length, total);
+  const groundCount = rng.int(Math.min(minGround, maxGround), maxGround);
+  /** @type {NonNullable<Building['containers']>} */
+  const containers = [];
+  for (let i = 0; i < groundCount; i++) {
+    containers.push({ u: slots[i].u, v: slots[i].v, y: 0, h: CONTAINER_H, alongZ, color: CONTAINER_TINTS[rng.int(0, CONTAINER_TINTS.length - 1)] });
+  }
+  const stackCount = total - groundCount;
+  for (let i = 0; i < stackCount; i++) {
+    const base = containers[i % groundCount];
+    containers.push({ u: base.u, v: base.v, y: CONTAINER_H, h: CONTAINER_H, alongZ, color: CONTAINER_TINTS[rng.int(0, CONTAINER_TINTS.length - 1)] });
+  }
+  b.containers = containers;
+  /** @type {NonNullable<Building['yardProps']>} */
+  const yardProps = [];
+  const free = slots.slice(groundCount);
+  if (free.length) {
+    yardProps.push({ u: free[0].u, v: free[0].v, kind: 'pallet' });
+    if (free.length > 1) yardProps.push({ u: free[1].u, v: free[1].v, kind: 'pallet' });
+    const dPos = free.length > 2 ? free[2] : free[0];
+    yardProps.push({ u: dPos.u + (free.length > 2 ? -0.4 : 1.0), v: dPos.v + 0.3, kind: 'drum', color: rng.chance(0.5) ? 0x365878 : 0x8c3426 });
+    if (rng.chance(0.6)) yardProps.push({ u: dPos.u + (free.length > 2 ? 0.4 : 1.65), v: dPos.v + 0.1, kind: 'drum', color: 0x365878 });
+  } else {
+    const hw = b.w / 2;
+    const hd = b.d / 2;
+    yardProps.push({ u: -hw + 0.9, v: hd - 0.8, kind: 'drum', color: 0x365878 });
+  }
+  b.yardProps = yardProps;
+}
+
+/** Spatial index of street and arterial road samples for yaw lookup and wall relief checks. @param {import('./ground.js').Ground} ground */
+function buildStreetIndex(ground) {
+  /** @type {Map<number, number[]>} */
+  const cells = new Map();
+  const key = (cx, cz) => cx * 50021 + cz;
+  for (const road of ground.roads.roads) {
+    const cls = road.def.cls || 'street';
+    if (road.surface !== 'asphalt' || (cls !== 'street' && cls !== 'arterial')) continue;
+    const p = road.path;
+    for (let s = 0; s <= p.length; s += 4) {
+      const at = Math.min(s, p.length);
+      if (road.liftAt(at) > 0.5) continue;
+      const q = p.sample(at);
+      const k = key(Math.floor(q.x / STREET_GRID), Math.floor(q.z / STREET_GRID));
+      let list = cells.get(k);
+      if (!list) cells.set(k, (list = []));
+      list.push(q.x, q.z, road.hwAt(at));
+    }
+  }
+  /**
+   * Nearest street point within `maxDist` of `(x, z)` (by centerline for `yaw`, or by edge when `byEdge`).
+   * @param {number} x @param {number} z @param {number} maxDist @param {boolean} [byEdge]
+   */
+  const nearest = (x, z, maxDist, byEdge = false) => {
+    const cx = Math.floor(x / STREET_GRID);
+    const cz = Math.floor(z / STREET_GRID);
+    const maxR = Math.ceil((maxDist + (byEdge ? 10 : 0)) / STREET_GRID);
+    let best = maxDist;
+    let bx = 0;
+    let bz = 0;
+    let found = false;
+    for (let r = 0; r <= maxR; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const list = cells.get(key(cx + dx, cz + dz));
+          if (!list) continue;
+          for (let i = 0; i < list.length; i += 3) {
+            const d = Math.hypot(list[i] - x, list[i + 1] - z) - (byEdge ? list[i + 2] : 0);
+            if (d < best) {
+              best = d;
+              bx = list[i];
+              bz = list[i + 1];
+              found = true;
+            }
+          }
+        }
+      }
+      if (found && r * STREET_GRID > best + STREET_GRID) break;
+    }
+    return found ? { x: bx, z: bz, dist: best } : null;
+  };
+  return { nearest };
+}
+
+/** @param {Building} b @param {ReturnType<typeof buildStreetIndex>} streets @param {number} maxDist @returns {[boolean, boolean]} */
+function streetSides(b, streets, maxDist) {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  const n = Math.max(2, Math.ceil(b.d / 6));
+  /** @param {number} side */
+  const check = (side) => {
+    const u = side * (b.w / 2);
+    for (let i = 0; i <= n; i++) {
+      const v = -b.d / 2 + (i / n) * b.d;
+      if (streets.nearest(b.x + u * c + v * s, b.z - u * s + v * c, maxDist, true)) return true;
+    }
+    return false;
+  };
+  return [check(-1), check(1)];
+}
+
+/**
+ * Fills bare paved ground behind the street rows on a 13 m lattice, evenly capped at `FILL_CAP`.
+ * @param {import('./ground.js').Ground} ground @param {RoadMask} mask
+ * @param {ReturnType<typeof buildStreetIndex>} streets
+ * @param {(b: Building, maxSlope?: number) => boolean} fits
+ * @param {(b: Building) => void} add @param {(x: number, z: number, r: number) => Building[]} neighbors
+ */
+function fillBareBlocks(ground, mask, streets, fits, add, neighbors) {
+  const rng = makeRng(SEED ^ 0xf111);
+  /** @type {{ x: number, z: number, style: string, yaw: number }[]} */
+  const cands = [];
+  for (let z = -WORLD_HALF; z <= WORLD_HALF; z += FILL_CELL) {
+    for (let x = -WORLD_HALF; x <= WORLD_HALF; x += FILL_CELL) {
+      if (!ground.pavedAt(x, z)) continue;
+      const px = x + rng.range(-FILL_JITTER, FILL_JITTER);
+      const pz = z + rng.range(-FILL_JITTER, FILL_JITTER);
+      if (!ground.pavedAt(px, pz) || mask.at(px, pz)) continue;
+      const style = cityStyle(px, pz);
+      if (!style) continue;
+      if (rng.chance(FILL_EMPTY)) continue;
+      const near = streets.nearest(px, pz, FILL_STREET_MAX);
+      if (!near) continue;
+      cands.push({ x: px, z: pz, style, yaw: Math.atan2(near.x - px, near.z - pz) });
+    }
+  }
+  for (let i = cands.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    const tmp = cands[i];
+    cands[i] = cands[j];
+    cands[j] = tmp;
+  }
+  let added = 0;
+  for (const cand of cands) {
+    if (added >= FILL_CAP) break;
+    const pool = [...(FILL_STYLES[cand.style] || FILL_STYLES.residential)];
+    for (let attempt = 0; attempt < 3 && pool.length; attempt++) {
+      const pick = pickType(rng, pool, false);
+      pool.splice(pool.indexOf(pick), 1);
+      const w = rng.range(pick.w[0], pick.w[1]);
+      const d = pick.kind === 'garden' ? w : rng.range(pick.d[0], pick.d[1]);
+      const h = rng.range(pick.h[0], pick.h[1]);
+      const b = makeBuilding(rng, pick, cand.x, cand.z, cand.yaw, w, d, h);
+      b.sign = -1;
+      if (pick.kind === 'store') {
+        // A shed belongs to a house: close to one and square with it, never alone in the open.
+        const owner = neighbors(b.x, b.z, 30).find((o) => o.kind !== 'store' && !FLAT_KINDS.has(o.kind) && Math.hypot(o.x - b.x, o.z - b.z) < Math.max(o.w, o.d) / 2 + 6);
+        if (!owner) continue;
+        b.yaw = owner.yaw;
+      }
+      if (!fits(b, pick.kind === 'garden' ? 0.45 : pick.kind === 'house' ? 3 : FILL_SLOPE)) continue;
+      add(b);
+      added++;
+      break;
+    }
+  }
 }
 
 /** The light a building throws on the street: a konbini's front, a sign's glow, a garage's lamp. */

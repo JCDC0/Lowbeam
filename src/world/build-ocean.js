@@ -253,7 +253,7 @@ void main() {
 
   float vLen = length(viewDir.xz);
   float kLen = length(uKeyDir.xz);
-  if (uRain < 0.01 && uKeyDir.y > 0.0 && dist >= ${GLINT_MIN.toFixed(1)} && dist <= ${GLINT_MAX.toFixed(1)} && vLen > 1.0e-3 && kLen > 1.0e-3) {
+  if (isLake < 0.5 && uRain < 0.01 && uKeyDir.y > 0.0 && dist >= ${GLINT_MIN.toFixed(1)} && dist <= ${GLINT_MAX.toFixed(1)} && vLen > 1.0e-3 && kLen > 1.0e-3) {
     float cosAng = dot(viewDir.xz / vLen, uKeyDir.xz / kLen);
     if (cosAng >= ${Math.cos((GLINT_DEG * Math.PI) / 180).toFixed(6)}) {
       float gTick = floor(uTime * ${GLINT_HZ.toFixed(1)});

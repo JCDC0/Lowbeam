@@ -56,11 +56,14 @@ export class SignalView {
       e.n++;
       const b = e.b;
       b.push(s.x, s.y, s.z, s.yaw);
-      // In the head's frame the pole stands straight out to the driver's left at the arm's end.
-      const L = s.arm - H / 2;
+      // In the head's frame +x is the driver's left; poleSide -1 places the pole on the far right corner.
+      const ps = s.poleSide ?? 1;
+      const L = ps * (s.arm - H / 2);
       const foot = s.py - s.y;
+      const x0 = Math.min(L, -H / 2 - 0.1);
+      const x1 = Math.max(L, H / 2 + 0.1);
       b.box('pole', L, (foot + 0.55) / 2, 0, SIGNAL.pole * 2, 0.55 - foot, SIGNAL.pole * 2);
-      b.box('pole', (L - H / 2 - 0.1) / 2, 0.42, 0, L + H / 2 + 0.1, 0.1, 0.1, { bottom: true });
+      b.box('pole', (x0 + x1) / 2, 0.42, 0, x1 - x0, 0.1, 0.1, { bottom: true });
       for (const u of [-H / 3, H / 3]) b.box('pole', u, 0.32, 0, 0.05, 0.2, 0.05);
       b.box('housing', 0, 0, 0, H, 0.42, 0.3, { bottom: true });
       for (const u of LAMP_X) b.box('housing', u, 0.19, -0.26, 0.34, 0.03, 0.22, { bottom: true });

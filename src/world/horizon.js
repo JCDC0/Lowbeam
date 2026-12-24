@@ -30,7 +30,7 @@ export class Horizon {
     this.turn = 0;
   }
 
-  /** @param {{ x: number, y: number, z: number }} eye */
+  /** @param {{ x: number, y: number, z: number }} eye @returns {boolean} whether all sectors were refreshed */
   update(eye) {
     const all = Math.hypot(eye.x - this.at.x, eye.z - this.at.z) > JUMP || Math.abs(eye.y - this.eye.y) > 4;
     this.at = { x: eye.x, z: eye.z };
@@ -46,6 +46,7 @@ export class Horizon {
         this.rise[s * STEPS + k] = top;
       }
     }
+    return all;
   }
 
   /**

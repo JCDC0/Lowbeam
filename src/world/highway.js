@@ -195,14 +195,13 @@ export function placeHighway(ground, boxes, circles, lights) {
   /** @type {Segment[]} */
   const barrier = [];
   /** @type {Segment[]} */
+  const rawRails = [];
+  /** @type {Segment[]} */
   const rails = [];
   const chunkOf = (s) => Math.floor(s / 180);
   /** @param {RailSlot[]} slots @param {boolean} closed */
   const commitTrack = (slots, closed) => {
-    for (const seg of cleanRailTrack(slots, { closed })) {
-      rails.push(seg);
-      boxes.push({ x: seg.x, z: seg.z, hx: 0.16, hz: seg.len / 2, yaw: seg.yaw, y0: seg.y - 0.4, y1: seg.y + RAIL.high });
-    }
+    for (const seg of cleanRailTrack(slots, { closed })) rawRails.push(seg);
   };
 
   // The Kurogane Line (c3) needs its median barrier as much as Route 1: without it a car drove
@@ -327,6 +326,39 @@ export function placeHighway(ground, boxes, circles, lights) {
     commitTrack(slots, false);
   }
 
+  // Drop overlapping rails from adjacent expressway ends or ramps after all tracks are built.
+  const cos25 = Math.cos((25 * Math.PI) / 180);
+  /** @type {Map<string, Segment[]>} */
+  const railGrid = new Map();
+  for (const seg of rawRails) {
+    const cx = Math.floor(seg.x / 4);
+    const cz = Math.floor(seg.z / 4);
+    let dup = false;
+    for (let dz = -1; dz <= 1 && !dup; dz++) {
+      for (let dx = -1; dx <= 1 && !dup; dx++) {
+        const list = railGrid.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (const o of list) {
+          if (Math.hypot(seg.x - o.x, seg.z - o.z) < 0.6 && Math.abs(seg.y - o.y) < 1 && Math.abs(Math.cos(seg.yaw - o.yaw)) > cos25) {
+            dup = true;
+            break;
+          }
+        }
+      }
+    }
+    if (dup) continue;
+    const k = `${cx},${cz}`;
+    const list = railGrid.get(k);
+    if (list) list.push(seg);
+    else railGrid.set(k, [seg]);
+    rails.push(seg);
+    boxes.push({ x: seg.x, z: seg.z, hx: 0.16, hz: seg.len / 2, yaw: seg.yaw, y0: seg.y - 0.4, y1: seg.y + RAIL.high });
+  }
+
+  for (const db of placeDeadEndBoards(ground)) {
+    boxes.push({ x: db.x, z: db.z, hx: db.w / 2, hz: 0.14, yaw: db.yaw, y0: db.foot, y1: db.y + db.bottom + db.h });
+  }
+
   for (const pl of plazas) {
     const c = Math.cos(pl.yaw);
     const sn = Math.sin(pl.yaw);
@@ -442,4 +474,43 @@ function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own)
     if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') blocked = true;
   }
   return flare(flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir }, ground.aprons), ground.lots);
+}
+
+/** Japanese red-and-white chevron barrier board behind every dead-end spur's turning bulb. */
+export const DEAD_END = { w: 4, h: 0.7, bottom: 0.55, back: 1.6, post: 0.12 };
+
+/**
+ * @typedef {{ x: number, y: number, z: number, yaw: number, w: number, h: number, bottom: number, foot: number }} DeadEndBoard
+ * Centered behind the turning bulb's end; `yaw` faces away from the spur so its painted face looks back down the road (-Z).
+ */
+
+/**
+ * Places a 4 m barrier board at the back of every spur's turning place that leads nowhere,
+ * keeping at least 1 m clear of the asphalt.
+ * @param {import('./ground.js').Ground} ground
+ * @returns {DeadEndBoard[]}
+ */
+export function placeDeadEndBoards(ground) {
+  /** @type {DeadEndBoard[]} */
+  const out = [];
+  const q = { x: 0, z: 0, tx: 0, tz: 1 };
+  const D = DEAD_END;
+  for (const road of ground.roads.roads) {
+    if (!road.def.spur || !road.def.taper || road.path.closed) continue;
+    const s = road.path.length;
+    road.path.sample(s, q);
+    const ry = road.heightAt(s);
+    const lx = q.tz;
+    const lz = -q.tx;
+    for (const back of [D.back, 2.2, 2.8, 3.4]) {
+      const x = q.x + q.tx * back;
+      const z = q.z + q.tz * back;
+      const ok = [-D.w / 2, -D.w / 4, 0, D.w / 4, D.w / 2].every((u) => !ground.roads.carriageway(x + lx * u, z + lz * u, 1.0, ry, road));
+      if (!ok) continue;
+      const fy = Math.min(ry, ground.hf.at(x - lx * (D.w * 0.35), z - lz * (D.w * 0.35)), ground.hf.at(x + lx * (D.w * 0.35), z + lz * (D.w * 0.35))) - 0.2;
+      out.push({ x, y: ry, z, yaw: Math.atan2(q.tx, q.tz), w: D.w, h: D.h, bottom: D.bottom, foot: fy });
+      break;
+    }
+  }
+  return out;
 }
