@@ -39,6 +39,8 @@ export const VOICES = {
   v8: { cyl: 8, idle: 750, redline: 6400, gears: 5, top: 70, engine: 'v8', cutoff: 3200, gain: 0.8, tire: 0.6, horn: [370, 466] },
   racer: { cyl: 6, idle: 950, redline: 8200, gears: 6, top: 80, engine: 'i6tt', cutoff: 5200, gain: 0.9, tire: 0.55, horn: [440, 554] },
   flat: { cyl: 4, idle: 900, redline: 7600, gears: 6, top: 70, engine: 'boxer', cutoff: 4400, gain: 0.85, tire: 0.55, horn: [440, 554] },
+  twincam: { cyl: 4, idle: 950, redline: 9000, gears: 5, top: 62, engine: 'i4twin', cutoff: 5600, gain: 0.85, tire: 0.5, horn: [440, 554] },
+  rotary: { cyl: 4, idle: 950, redline: 8500, gears: 5, top: 76, engine: 'rotary', cutoff: 5800, gain: 0.9, tire: 0.55, horn: [440, 554] },
 };
 
 /** The voice class of each kind; street racers not named here are `racer`. @type {Record<string, string>} */
@@ -46,7 +48,7 @@ export const VOICE_OF = {
   kei: 'kei', keitruck: 'kei', sedan: 'sedan', hatch: 'sedan', wagon: 'sedan', taxi: 'sedan', minivan: 'van',
   suv: 'six', pickup: 'six', van: 'van', truck: 'diesel', tanker: 'diesel', semi: 'diesel', bus: 'bus',
   ambulance: 'van', firetruck: 'diesel', garbage: 'diesel', limo: 'six', exec: 'six', keivan: 'kei', offroad: 'six', coupe: 'v8',
-  'rv-kei': 'kei', 'rv-v8drift': 'v8', 'rv-rampart': 'v8', 'rv-boxer': 'flat', 'rv-hayate': 'flat',
+  'rv-kei': 'kei', 'rv-v8drift': 'v8', 'rv-rampart': 'v8', 'rv-boxer': 'flat', 'rv-hayate': 'flat', 'rv-hachi': 'twincam', 'rv-rotary': 'rotary', 'rv-senko': 'rotary',
   police: 'v8', 'police-heavy': 'v8', 'police-muscle': 'v8', 'police-fast': 'six', 'police-int': 'racer',
 };
 

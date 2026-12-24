@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<base href="/">
 <title>Lowbeam model viewer</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
@@ -20,7 +21,7 @@
 import * as THREE from 'three';
 import { createStage } from '/src/render/stage.js';
 import { CARS } from '/src/vehicles/specs.js';
-import { CarModel } from '/src/vehicles/models.js';
+import { CarModel, loadHeroBodies } from '/src/vehicles/models.js';
 
 const stage = createStage(document.getElementById('c'));
 stage.configure({ lines: 480 });
@@ -34,6 +35,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshLamb
 floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
 
+await loadHeroBodies();
 const models = CARS.map((spec, i) => {
   const m = new CarModel(spec, 0);
   m.group.position.x = ((CARS.length - 1) / 2 - i) * 2.6;

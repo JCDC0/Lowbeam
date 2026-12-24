@@ -21,9 +21,11 @@ test('a car of the fleet leaves trails in the shape of its lamps, the same on bo
   }
 });
 
-test('the player cars: blocks, wide bars, four rounds, and one strip from end to end', () => {
+test('the player cars: blocks, wide bars, four rounds, one strip from end to end, six rounds and eight', () => {
   assert.deepEqual(['hayate_rs4', 'rampart_440', 'vespera_gt', 'tsurugi_gtx', 'hikari_300zr'].map((n) => hero(n).length), [2, 2, 4, 4, 1]);
   assert.ok(hero('vespera_gt').every((q) => q.round) && hero('tsurugi_gtx').every((q) => q.round));
   assert.ok(hero('rampart_440').every((q) => q.hw > 2 * q.hh && !q.round));
   assert.ok(hero('hikari_300zr')[0].hw > 0.7);
+  assert.deepEqual(['hachi_1600', 'senko_rs', 'suzaku_rz'].map((n) => hero(n).length), [2, 6, 8]);
+  assert.ok(hero('hachi_1600').every((q) => q.hw > 2 * q.hh) && hero('senko_rs').every((q) => q.round) && hero('suzaku_rz').every((q) => q.round));
 });

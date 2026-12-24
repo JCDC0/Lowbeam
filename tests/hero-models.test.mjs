@@ -5,9 +5,11 @@ import { carById } from '../src/vehicles/specs.js';
 
 /** The player cars with a body made to order (C10), by car id; the sources of the rounded ones. */
 const HEROES = { hikari: 'hikari_300zr', tsurugi: 'tsurugi_gtx', hayate: 'hayate_rs4', rampart: 'rampart_440', vespera: 'vespera_gt' };
+/** Those of 0.46.0, whose sources are drawn finer (`tools/blender/hero_kit.py`); only the rounded ones are ever drawn. */
+const FINE = { hachi: 'hachi_1600', senko: 'senko_rs', suzaku: 'suzaku_rz' };
 
 /** Every body as [car id, model, most triangles]: those, and the rounded ones the game draws. */
-const BODIES = [...Object.entries(HEROES).map(([id, name]) => [id, name, 2000]), ...Object.entries(HEROES).map(([id, name]) => [id, `${name}_smooth`, 15000])];
+const BODIES = [...Object.entries(HEROES).map(([id, name]) => [id, name, 2000]), ...Object.entries(FINE).map(([id, name]) => [id, name, 4000]), ...Object.entries({ ...HEROES, ...FINE }).map(([id, name]) => [id, `${name}_smooth`, 15000])];
 
 /** @param {string} name */
 const load = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));

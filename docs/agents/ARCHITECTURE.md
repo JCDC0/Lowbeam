@@ -19,8 +19,9 @@ toll plaza, the great bridge to Hoshi island, a valley of rice and tea fields wi
 mountain pass and a lighthouse cape. The old level, Kurogane, is kept for the tests and at `tools/kurogane.html`: a 6 km
 island, a city on a bay, Route 1 (an expressway loop with toll plazas and two viaducts) round it, the Bayshore Line, a
 mountain pass, a forest and a lake, four gas stations, twenty landmark lots (the police HQ and nine
-stations, five garages, five hideouts). Five cars: Hayate RS-4 (rally tuner), Rampart 440 (muscle), Vespera GT (exotic),
-Tsurugi GT-X (modern GT), Hikari 300ZR (1984 turbo coupe). Traffic, street racers with duels, a rally
+stations, five garages, five hideouts). Eight cars: Hayate RS-4 (rally tuner), Rampart 440 (muscle), Vespera GT (exotic),
+Tsurugi GT-X (modern GT), Hikari 300ZR (1984 turbo coupe) and, since 0.46.0, Hachi 1600 (light 1983 hatchback), Senko RS (rotary) and
+Suzaku RZ (big turbo six). Traffic, street racers with duels, a rally
 time attack, the police helicopter and a first police pursuit are in. The police, the pursuit and
 its HUD follow Most Wanted (2005); the world, the rendering and the driving follow Night-Runners
 Prologue (`docs/DESIGN.md`).
@@ -244,7 +245,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.45.0)
+## Current state (0.46.0)
 
 969 tests pass; the type check is clean. By area:
 
@@ -387,7 +388,7 @@ bands, street lamps as spot cones, each lamp within 1,400 m wearing a glow (a fl
 day, bigger and brighter in rain); about 13,350 lights. The arrays of still meshes are dropped once uploaded (`leaveToCard` in `world.js`): never read a scenery geometry after the build. World build about 6 to 8 s. A downtown view is
 about 124 draw calls and 500k triangles.
 
-**Cars and driving.** Five cars with honest bars (`node tools/sim.mjs`):
+**Cars and driving.** Eight cars with honest bars (`node tools/sim.mjs`; the order of each bar is the measured order, `tests/physics.test.mjs`, and Jc wants the first five as they are):
 
 | Car | 0-100 | 1/4 mile | Top | 100-0 | Grip tarmac / gravel |
 |---|---|---|---|---|---|
@@ -396,6 +397,9 @@ about 124 draw calls and 500k triangles.
 | Vespera GT | 4.20 s | 12.13 s | 293 km/h | 31.6 m | 1.59 g / 0.63 g |
 | Tsurugi GT-X | 3.95 s | 11.46 s | 324 km/h | 33.6 m | 1.54 g / 0.69 g |
 | Hikari 300ZR | 4.73 s | 13.13 s | 269 km/h | 37.4 m | 1.42 g / 0.78 g |
+| Hachi 1600 | 5.02 s | 13.57 s | 216 km/h | 30.8 m | 1.67 g / 0.86 g |
+| Senko RS | 4.06 s | 12.30 s | 267 km/h | 31.2 m | 1.56 g / 0.68 g |
+| Suzaku RZ | 3.99 s | 11.82 s | 289 km/h | 34.2 m | 1.52 g / 0.69 g |
 
 A stability hold (`HOLD` in `physics.js`, 0.23.0) brings back a car that turns more than it is steered or slides more than 0.1 rad, less on loose ground; the hand brake lets go of it, and that is how
 to slide.
@@ -415,7 +419,7 @@ With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h
 streaks, `render/light-trails.js`): a red ribbon from each lamp, in the lamp's own shape and size (0.32.0, `lensShapes`: two or four rounds, blocks, wide bars, the Hikari's one strip; the racers' too), that lives 0.4 s, about 20 m at full
 speed, brighter while braking, thinned where it passes the chase camera.
 
-**Car bodies (0.16.0).** No car is lofted in the game any more. The five player cars draw `HERO_BODIES` (`vehicles/models.js`, loaded
+**Car bodies (0.16.0).** No car is lofted in the game any more. The newest three are made by `tools/blender/run_hero.py -- hachi senko suzaku` (`hero_kit.py` has what they share; Blender without its window) and then `smooth_car.py -- --most=13000 hachi_1600 senko_rs suzaku_rz`, which thins them to 13,000 triangles. The player cars draw `HERO_BODIES` (`vehicles/models.js`, loaded
 at boot by `loadHeroBodies`; a car whose file does not come keeps its loft): the models of C10 rounded by
 `tools/blender/smooth_car.py <name>...` (Blender without its window: bevels and curves the paint and chrome, moves the lines, lamps and
 plates with the new surface, writes `<name>_smooth.json` without normals), 5,800 to 14,600 triangles. The fourteen everyday cars, the

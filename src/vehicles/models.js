@@ -36,7 +36,7 @@ const _over = { x: 0, y: 0 };
  *   stations: Station[],
  *   glass: { side: number[], front: number[], rear: number[] },
  *   flare: number, tireWidth: number,
- *   rim: 'rally' | 'muscle' | 'exotic', rimColor: number | 'accent',
+ *   rim: 'rally' | 'muscle' | 'exotic' | 'eight', rimColor: number | 'accent',
  *   plate: string, widePlate?: boolean, driver: number,
  *   parts: (k: Kit) => void, axles?: number[], accent?: number[], exhaust?: number[][], model?: string
  * }} BodyDef
@@ -59,6 +59,7 @@ export const HERO_MODELS = {};
 /** The body of each player car, rounded by `tools/blender/smooth_car.py`. @type {Record<string, string>} */
 export const HERO_BODIES = {
   hayate: 'hayate_rs4_smooth', rampart: 'rampart_440_smooth', vespera: 'vespera_gt_smooth', tsurugi: 'tsurugi_gtx_smooth', hikari: 'hikari_300zr_smooth',
+  hachi: 'hachi_1600_smooth', senko: 'senko_rs_smooth', suzaku: 'suzaku_rz_smooth',
 };
 
 /** Loads the player cars' bodies; a car whose file does not come keeps its loft. */
@@ -306,6 +307,89 @@ export const BODIES = {
         k.b.cylinder('chrome', s * 0.42, 0.29, -2.3, 0.045, 0.18, 6, 'z', { capKey: 'under' });
         for (let i = 0; i < 4; i++) k.b.box('trim', s * 0.3, k.topY(1.35 - i * 0.12) + 0.006, 1.35 - i * 0.12, 0.34, 0.012, 0.05);
       });
+    },
+  },
+  hachi: {
+    // 1983: a wedge nose with its lamps up, a boxy cabin, a slanted hatch with a rubber lip. The loft only stands in for the model.
+    stations: [
+      [-2.22, 0.3, 0.72, 0.56, 0.78, 0.86, 0.74, 0.89, 0.68],
+      [-2.12, 0.24, 0.76, 0.6, 0.79, 0.89, 0.75, 0.92, 0.69],
+      [-1.95, 0.22, 0.78, 0.65, 0.81, 0.9, 0.77, 0.93, 0.68],
+      [-1.04, 0.21, 0.78, 0.65, 0.81, 0.9, 0.79, 1.29, 0.55],
+      [0.1, 0.21, 0.78, 0.63, 0.81, 0.89, 0.79, 1.3, 0.565],
+      [0.72, 0.21, 0.78, 0.62, 0.81, 0.87, 0.785, 0.9, 0.7],
+      [1.5, 0.21, 0.78, 0.58, 0.8, 0.76, 0.76, 0.79, 0.7],
+      [1.8, 0.23, 0.75, 0.52, 0.78, 0.68, 0.73, 0.69, 0.68],
+      [1.88, 0.26, 0.7, 0.48, 0.74, 0.61, 0.7, 0.62, 0.64],
+    ],
+    glass: { side: [-1.6, 0.72], front: [0.1, 0.72], rear: [-1.95, -1.04] },
+    flare: 0.02,
+    tireWidth: 0.19,
+    rim: 'eight',
+    rimColor: 0x8d9094,
+    plate: 'HC 16-86',
+    driver: -1,
+    parts(k) {
+      k.face('tail', 'rear', 0.33, 0.7, 0.7, 0.8, true);
+      k.face('lamp', 'front', 0.4, 0.62, 0.5, 0.57, true);
+      k.face('plate', 'rear', -0.17, 0.17, 0.6, 0.74);
+      k.side('accent', -2.1, 1.75, 0.24, 0.52);
+    },
+  },
+  senko: {
+    // The nineties' rotary: a low round nose, a teardrop cabin, hips. The loft only stands in for the model.
+    stations: [
+      [-2.13, 0.3, 0.7, 0.55, 0.78, 0.8, 0.7, 0.86, 0.62],
+      [-1.95, 0.25, 0.77, 0.58, 0.825, 0.83, 0.74, 0.87, 0.66],
+      [-1.74, 0.22, 0.81, 0.6, 0.87, 0.86, 0.76, 0.9, 0.6],
+      [-1, 0.2, 0.83, 0.58, 0.88, 0.87, 0.76, 1.13, 0.48],
+      [-0.45, 0.2, 0.79, 0.56, 0.86, 0.83, 0.745, 1.19, 0.535],
+      [-0.1, 0.2, 0.785, 0.56, 0.86, 0.82, 0.745, 1.17, 0.515],
+      [0.7, 0.2, 0.79, 0.55, 0.86, 0.81, 0.75, 0.86, 0.7],
+      [1.21, 0.2, 0.84, 0.55, 0.88, 0.78, 0.78, 0.77, 0.7],
+      [1.65, 0.2, 0.8, 0.5, 0.84, 0.68, 0.72, 0.67, 0.66],
+      [1.95, 0.19, 0.66, 0.4, 0.72, 0.53, 0.62, 0.56, 0.55],
+      [2.1, 0.2, 0.5, 0.36, 0.55, 0.47, 0.48, 0.48, 0.42],
+    ],
+    glass: { side: [-1.06, 0.7], front: [-0.1, 0.7], rear: [-1.74, -1] },
+    flare: 0.03,
+    tireWidth: 0.235,
+    rim: 'muscle',
+    rimColor: 0xb8bcc2,
+    plate: 'SK 13-B7',
+    driver: -1,
+    parts(k) {
+      for (const x of [0.32, 0.47, 0.62]) k.face('tail', 'rear', x - 0.05, x + 0.05, 0.65, 0.75, true);
+      k.face('lamp', 'front', 0.3, 0.45, 0.4, 0.45, true);
+      k.face('plate', 'rear', -0.17, 0.17, 0.45, 0.59);
+    },
+  },
+  suzaku: {
+    // The nineties' big turbo coupe: a long hood, a short tail, round hips. The loft only stands in for the model.
+    stations: [
+      [-2.39, 0.32, 0.74, 0.6, 0.8, 0.9, 0.74, 0.95, 0.66],
+      [-2.22, 0.27, 0.785, 0.62, 0.85, 0.92, 0.77, 0.96, 0.68],
+      [-1.9, 0.23, 0.84, 0.65, 0.89, 0.93, 0.79, 0.97, 0.6],
+      [-1.12, 0.2, 0.85, 0.62, 0.89, 0.91, 0.78, 1.18, 0.5],
+      [-0.5, 0.2, 0.8, 0.58, 0.87, 0.87, 0.76, 1.25, 0.555],
+      [-0.14, 0.2, 0.795, 0.57, 0.865, 0.86, 0.755, 1.23, 0.535],
+      [0.64, 0.2, 0.8, 0.57, 0.865, 0.85, 0.76, 0.895, 0.7],
+      [1.18, 0.2, 0.855, 0.58, 0.9, 0.82, 0.78, 0.83, 0.71],
+      [1.65, 0.2, 0.82, 0.54, 0.865, 0.73, 0.74, 0.73, 0.68],
+      [1.92, 0.19, 0.7, 0.46, 0.74, 0.63, 0.66, 0.65, 0.6],
+      [2.07, 0.2, 0.55, 0.4, 0.6, 0.55, 0.52, 0.56, 0.46],
+    ],
+    glass: { side: [-1.3, 0.64], front: [-0.14, 0.64], rear: [-1.9, -1.12] },
+    flare: 0.03,
+    tireWidth: 0.25,
+    rim: 'muscle',
+    rimColor: 0xc2c6cc,
+    plate: 'SZ 20-02',
+    driver: -1,
+    parts(k) {
+      for (const x of [0.4, 0.57]) k.face('tail', 'rear', x - 0.06, x + 0.06, 0.69, 0.81, true);
+      k.face('lamp', 'front', 0.32, 0.5, 0.46, 0.54, true);
+      k.face('plate', 'rear', -0.17, 0.17, 0.46, 0.6);
     },
   },
 };

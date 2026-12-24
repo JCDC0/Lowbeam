@@ -5,10 +5,12 @@ form (parts by material name, the car's own frame). One script for every car ins
 
   blender --background --factory-startup --python tools/blender/smooth_car.py -- tsurugi_gtx hayate_rs4
   blender --background --factory-startup --python tools/blender/smooth_car.py -- --light police_cruiser_full kenney_taxi
+  blender --background --factory-startup --python tools/blender/smooth_car.py -- --most=13000 senko_rs
 
 Each <name>.json becomes <name>_smooth.json; the original stays, as the source. `--light` is for the traffic, where
 many are drawn at once and the bodies are simple: the edges are rounded and the panels stay flat (curved, a van
-turns into a balloon). The result has no normals or uvs: the game makes
+turns into a balloon). `--most=N` is for a body whose source is already fine (hero_kit.py's): the rounded parts lose
+their flattest triangles until the whole car has about N. The result has no normals or uvs: the game makes
 its own (`smoothNormals`).
 
 Only `ROUND` parts are beveled and curved. What lies on the paint (door lines, lamps, badges) is moved
@@ -37,6 +39,7 @@ LENS_PROUD = 0.02
 
 names = sys.argv[sys.argv.index('--') + 1:]
 LIGHT = '--light' in names
+MOST = next((int(n[7:]) for n in names if n.startswith('--most=')), 0)
 ROUND = {'paint', 'accent'} if LIGHT else {'paint', 'accent', 'chrome'}
 LONG = 0.05
 BEVEL = 0.03 if LIGHT else 0.016
@@ -128,6 +131,22 @@ def clear_lenses(bm, lenses):
                 v.co -= out * ((v.co - at).dot(out) + 0.012)
 
 
+def thinned(bm, share):
+    """The mesh with about `share` of its triangles, the flattest gone first, the two sides alike."""
+    me = bpy.data.meshes.new('part')
+    bm.to_mesh(me)
+    ob = bpy.data.objects.new('part', me)
+    bpy.context.scene.collection.objects.link(ob)
+    mod = ob.modifiers.new('thin', 'DECIMATE')
+    mod.ratio = share
+    mod.use_symmetry = True
+    mod.symmetry_axis = 'X'
+    out = bmesh.new()
+    out.from_mesh(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh())
+    bpy.data.objects.remove(ob)
+    return out
+
+
 def smooth(name):
     with open(os.path.join(ROOT, name + '.json')) as f:
         model = json.load(f)
@@ -142,7 +161,7 @@ def smooth(name):
             bm = part_mesh(model, g)
             follow(bm, old_paint, new_paint, LENS_PROUD)
             lenses.append(BVHTree.FromBMesh(bm))
-    position, groups = [], []
+    parts = []
     for g in model['groups']:
         part = model['materials'][g['material']]['name']
         bm = part_mesh(model, g)
@@ -152,6 +171,13 @@ def smooth(name):
         elif not LIGHT:
             follow(bm, old_paint, new_paint, LENS_PROUD if part in LENS else PROUD)
         bmesh.ops.triangulate(bm, faces=bm.faces)
+        parts.append((g, part, bm))
+    curved = sum(len(bm.faces) for _, part, bm in parts if part in ROUND)
+    rest = sum(len(bm.faces) for _, part, bm in parts if part not in ROUND)
+    position, groups = [], []
+    for g, part, bm in parts:
+        if MOST and part in ROUND and rest + curved > MOST:
+            bm = thinned(bm, max(0.1, (MOST - rest) / curved))
         start = len(position) // 3
         for f in bm.faces:
             if f.calc_area() < 1e-7:
@@ -166,5 +192,5 @@ def smooth(name):
 
 
 for n in names:
-    if n != '--light':
+    if not n.startswith('--'):
         smooth(n)

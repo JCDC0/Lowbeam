@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.46.0 (2026-12-25)
+
+- Three new cars, our own takes on legends: the Hachi 1600 (light, slow in a line, the best grip of all, raised lamps, black and white), the Senko RS (two rotors that stumble at idle and buzz at the top) and the Suzaku RZ (a big turbo and a hoop wing). Each has its body, cabin, instruments, sound and four paints, and street racers drive them too.
+- The first five drive as before.
+
 ## 0.45.0 (2026-12-25)
 
 - Every car has live instruments in its cockpit, in its own style: white and red dials with three small gauges on the dash (Hayate), cream dials (Rampart), a yellow tachometer (Vespera), a screen (Tsurugi), glowing tubes of 1984 (Hikari). The HUD's speedometer stays as it is.

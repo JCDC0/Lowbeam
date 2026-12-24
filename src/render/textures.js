@@ -82,7 +82,7 @@ export function glassTexture() {
  * Wheel face: black sidewall ring around a light rim with dark gaps between spokes.
  * The rim material color tints the light parts, so one texture serves gold, chrome and
  * dark rims. uv (0.5, 0.5) is the wheel center and radius 0.5 is the tire edge.
- * @param {'rally' | 'muscle' | 'exotic'} style @param {number} [size] pixels a side; past 64 it is filtered smooth
+ * @param {'rally' | 'muscle' | 'exotic' | 'eight'} style @param {number} [size] pixels a side; past 64 it is filtered smooth
  */
 export function rimTexture(style, size = 64) {
   return cached(`rim-${style}-${size}`, () => {
@@ -99,10 +99,10 @@ export function rimTexture(style, size = 64) {
     g.arc(m, m, rimR, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = '#1a1a1a';
-    const spokes = style === 'rally' ? 6 : style === 'muscle' ? 5 : 10;
+    const spokes = style === 'rally' ? 6 : style === 'muscle' ? 5 : style === 'eight' ? 8 : 10;
     const inner = style === 'muscle' ? rimR * 0.38 : rimR * 0.3;
     const outer = rimR * 0.86;
-    const gap = style === 'rally' ? 0.55 : style === 'muscle' ? 0.42 : 0.2;
+    const gap = style === 'rally' ? 0.55 : style === 'muscle' ? 0.42 : style === 'eight' ? 0.45 : 0.2;
     for (let i = 0; i < spokes; i++) {
       const a = (i / spokes) * Math.PI * 2 + Math.PI / spokes;
       const span = (Math.PI / spokes) * gap * 2;
