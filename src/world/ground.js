@@ -29,7 +29,7 @@ const TERRAIN_NAMES = ['grass', 'dirt', 'rock', 'sand', 'concrete'];
 /**
  * @typedef {{
  *   id: string, name: string, cx: number, cz: number, ux: number, uz: number,
- *   vx: number, vz: number, hw: number, hd: number, h: number, surface: string, breaker?: string, layby?: boolean,
+ *   vx: number, vz: number, hw: number, hd: number, h: number, rise: number, surface: string, breaker?: string, layby?: boolean,
  *   road: import('./roads.js').Road, s: number, station: any
  * }} Pad
  */
@@ -50,6 +50,7 @@ export function makePad(net, st) {
   const vz = -p.tx * sign;
   const hd = st.d / 2;
   const off = road.hw + road.walk + 0.4 + hd;
+  const [h0, h1] = [road.heightAt(hit.s - st.w / 2), road.heightAt(hit.s + st.w / 2)];
   return {
     id: st.id,
     name: st.name,
@@ -61,7 +62,8 @@ export function makePad(net, st) {
     vz,
     hw: st.w / 2,
     hd,
-    h: road.heightAt(hit.s - (st.kind === 'hide' ? MOUTH * sign : 0)),
+    h: st.slope ? (h0 + h1) / 2 : road.heightAt(hit.s - (st.kind === 'hide' ? MOUTH * sign : 0)),
+    rise: st.slope ? (h1 - h0) / st.w : 0,
     surface: 'concrete',
     road,
     s: hit.s,
@@ -79,6 +81,34 @@ export function padDistance(pad, x, z) {
   return Math.hypot(Math.max(a, 0), Math.max(b, 0));
 }
 
+/** The height of a pad under (x, z): level, or climbing with its road (`slope` in the layout). @param {Pad} pad @param {number} x @param {number} z */
+export const padHeight = (pad, x, z) => (pad.rise ? pad.h + pad.rise * ((x - pad.cx) * pad.ux + (z - pad.cz) * pad.uz) : pad.h);
+
+/** Side of the squares `Ground.at` looks for pads in, meters. */
+const PAD_CELL = 128;
+/** @type {Pad[]} */
+const NONE = [];
+const padKey = (/** @type {number} */ i, /** @type {number} */ j) => (i + 512) * 1024 + j + 512;
+
+/** The pads that reach into each square, so that asking for a height does not walk all of them. @param {Pad[]} pads */
+function padCells(pads) {
+  /** @type {Map<number, Pad[]>} */
+  const cells = new Map();
+  for (const p of pads) {
+    const a = Math.abs(p.ux) * p.hw + Math.abs(p.vx) * p.hd;
+    const b = Math.abs(p.uz) * p.hw + Math.abs(p.vz) * p.hd;
+    for (let i = Math.floor((p.cx - a) / PAD_CELL); i <= Math.floor((p.cx + a) / PAD_CELL); i++) {
+      for (let j = Math.floor((p.cz - b) / PAD_CELL); j <= Math.floor((p.cz + b) / PAD_CELL); j++) {
+        const key = padKey(i, j);
+        const list = cells.get(key);
+        if (list) list.push(p);
+        else cells.set(key, [p]);
+      }
+    }
+  }
+  return cells;
+}
+
 export class Ground {
   constructor() {
     this.roads = new RoadNetwork(ROADS);
@@ -89,6 +119,7 @@ export class Ground {
     /** Everything the ground is flattened and paved for: forecourts and lots. */
     this.aprons = APRONS.map((a) => Object.assign(makePad(this.roads, a), { station: null, breaker: a.breaker, layby: !!a.layby }));
     this.flats = [...this.pads, ...this.lots, ...this.aprons];
+    this.flatCells = padCells(this.flats);
     /** Where surface roads cross or meet at a T (junctions.js), and the stretches of road inside them. */
     this.junctions = findJunctions(this.roads.roads);
     this.junctionSpans = junctionSpans(this.junctions);
@@ -149,7 +180,7 @@ export class Ground {
           const pw = 1 - smoothstep(FLAT, FLAT + BLEND, e);
           if (pw > w) {
             w = pw;
-            target = pad.h - SINK;
+            target = padHeight(pad, x, z) - SINK;
             if (pad.station?.servicePark && e < FLAT + 4) surf = TERRAIN.dirt;
           }
         }
@@ -236,9 +267,9 @@ export class Ground {
     const onRoad = this.roads.query(x, z, this._hit, 0, -Infinity, y);
     // A pad beats the sloped road skirt it overlaps, never the road surface itself.
     if (!onRoad || this._hit.edge > 0) {
-      for (const pad of this.flats) {
+      for (const pad of this.flatCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL))) ?? NONE) {
         if (padDistance(pad, x, z) <= 0) {
-          o.h = pad.h;
+          o.h = padHeight(pad, x, z);
           o.surface = pad.surface;
           o.pad = pad;
           return o;

@@ -2,7 +2,8 @@
  * What the hits do to the player's car: the hull, the dents, the tires and the wheels. Pure. `physics.js` steps the tires,
  * the Drive calls `crash` for every hit and `spikeTires` for a strip, and throws the parts in `s.parts` onto the road.
  *
- *  - hull 1 to 0: every hit over 3 m/s of lost speed takes some; at 0 the car is `totaled`: it burns and drives no more.
+ *  - hull 1 to 0: every hit over 2.4 m/s of lost speed takes some, a wall at 120 km/h a tenth with the bounce off it, as in Rivals; at 0 the car is `totaled`: it
+ *    burns and drives no more.
  *  - dent: how far the front, the rear, a side (positive the left one) and the roof are pushed in, 0 to 1 (`crush` in psx.js).
  *  - tires: each wheel 'ok', 'flat' or 'gone', in the order front left, front right, rear left, rear right. A flat grips
  *    less, drags and pulls to its side; driven fast it comes off. They stay so until somebody mends them.
@@ -14,8 +15,8 @@ import { clamp } from '../core/mathx.js';
 /** @typedef {ReturnType<typeof import('./physics.js').createVehicleState>} VehicleState */
 /** @typedef {{ kind: 'wheel' | 'bumper' | 'hood' | 'door' | 'mirror' | 'scrap', wheel?: number, side?: number }} LostPart */
 
-/** Speed lost in a hit (m/s) that does nothing yet, and the one that kills a whole car. */
-export const HULL = { free: 2.4, dead: 42, power: 1.8 };
+/** Speed lost in a hit (m/s) that does nothing yet, and the one that kills a whole car: more than any car drives, so no single hit does. */
+export const HULL = { free: 2.4, dead: 160, power: 1.6 };
 /** What a flat and a missing wheel leave of its axle's grip and of the top speed, and how hard they pull to their side (rad/s2 at speed). */
 export const TIRE = {
   flat: { grip: 0.6, top: 0.72, pull: 0.5 },
@@ -24,8 +25,8 @@ export const TIRE = {
   last: 420, fast: 17,
 };
 /** Hits (m/s) that burst the tire at the corner they fall on, and that take the wheel off. */
-const POP = 13;
-const OFF = 21;
+const POP = 30;
+const OFF = 44;
 
 /** @returns {{ hull: number, dent: [number, number, number, number], tires: [TireState, TireState, TireState, TireState], tireRun: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
 export function freshDamage() {
@@ -95,10 +96,10 @@ export function crash(s, dvx, dvz) {
   const side = dvx * fz - dvz * fx;
   const hit = Math.hypot(along, side);
   if (hit < HULL.free) return false;
-  dentBy(s.dent, along, side);
-  if (hit > 8) shed(s, Math.abs(along) > Math.abs(side) ? 'bumper' : 'mirror', Math.abs(along) > Math.abs(side) ? Math.sign(along) : -Math.sign(side));
-  if (hit > 15) shed(s, along < 0 ? 'hood' : 'scrap');
-  if (hit > 15 && Math.abs(side) > 8) shed(s, 'door', -Math.sign(side));
+  dentBy(s.dent, along, side, 44);
+  if (hit > 12) shed(s, Math.abs(along) > Math.abs(side) ? 'bumper' : 'mirror', Math.abs(along) > Math.abs(side) ? Math.sign(along) : -Math.sign(side));
+  if (hit > 24) shed(s, along < 0 ? 'hood' : 'scrap');
+  if (hit > 20 && Math.abs(side) > 12) shed(s, 'door', -Math.sign(side));
   if (hit > POP) {
     // The corner the blow comes from: slowed, it is the front; thrown left, the right side.
     const i = (along < 0 ? 0 : 2) + (side > 0 ? 1 : 0);

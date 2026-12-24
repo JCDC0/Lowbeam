@@ -467,7 +467,7 @@ export const placeOkuyama = null;
  * Every lot was placed with a search that keeps it on land, flat and 14 m clear of every street the
  * city generator lays, so adding one does not move a single street.
  * @typedef {{ id: string, kind: 'police' | 'garage' | 'hideout' | 'hide', model: string, name: string, sign?: string,
- *   road: string, near: number[], side: 'left' | 'right', w: number, d: number }} Lot
+ *   road: string, near: number[], side: 'left' | 'right', w: number, d: number, slope?: boolean }} Lot `slope` tilts it with its road
  * @type {Lot[]}
  */
 export const LOTS = [

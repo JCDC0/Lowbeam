@@ -19,7 +19,8 @@ const g = new Ground();
 const w = scatterWorld(g, { models });
 const solid = new Colliders(w.circles, w.boxes);
 const byKind = (kind) => g.lots.filter((p) => p.lot.kind === kind);
-const GARAGES = byKind('garage');
+const GARAGES = byKind('garage').filter((p) => p.lot.model === 'garage');
+const PITS = byKind('garage').filter((p) => p.lot.model === 'garage_pit');
 const HIDEOUTS = byKind('hideout');
 const HIDES = byKind('hide');
 const PLACES = [...GARAGES, ...HIDEOUTS, ...HIDES];
@@ -51,6 +52,25 @@ function throughGarage(pad) {
   const a = Math.acos(1 - y / (2 * R));
   const run = 2 * R * Math.sin(a);
   return trail(-13 - run - 12, laneZ(pad), 0, [[12, 0], [a * R, R], [a * R, -R], [26, 0], [a * R, -R], [a * R, R], [4, 0]]);
+}
+
+/** Off the near lane into a pit and out again, along the road's own bends: 45 m to come over, 17 m under the roof, 45 m back. */
+function throughPit(pad) {
+  const f = lotFrame(pad);
+  const [c, n] = [Math.cos(f.yaw), Math.sin(f.yaw)];
+  const way = Math.sign(c * pad.ux - n * pad.uz);
+  const side = Math.sign(pad.vx * pad.uz - pad.vz * pad.ux);
+  const out = [];
+  for (let u = -60; u <= 60; u += 0.5) {
+    const s = pad.s + way * u;
+    if (s < 0 || s > pad.road.path.length) continue;
+    const q = pad.road.path.sample(s);
+    const t = Math.min(1, Math.max(0, (Math.abs(u) - 8.5) / 45));
+    const d = (pad.road.hwAt(s) - 1.7 + 6.1 * 0.5 * (1 + Math.cos(Math.PI * t))) * side;
+    const [dx, dz] = [q.x + q.tz * d - f.x, q.z - q.tx * d - f.z];
+    out.push([dx * c - dz * n, dx * n + dz * c]);
+  }
+  return out;
 }
 
 /** Off the lane in one bend of 19 m and straight into the bay. */
@@ -114,6 +134,42 @@ test('10 garages, 9 hideouts and 32 hiding spots, none within 500 m of another o
   for (const list of [GARAGES, HIDEOUTS, HIDES]) {
     for (const a of list) for (const b of list) if (a !== b) assert.ok(Math.hypot(a.cx - b.cx, a.cz - b.cz) >= 500, `${a.id} and ${b.id}`);
   }
+});
+
+test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a main road, 600 m on a pass', () => {
+  const PACE = { expressway: 60, mountain: 30 };
+  let [all, far] = [0, 0];
+  for (const r of g.roads.roads) {
+    if (['street', 'ramp', 'forest'].includes(r.def.cls) || r.surface === 'gravel') continue;
+    const reach = ((PACE[r.def.cls] ?? 40) * 20) / 2;
+    const near = [...GARAGES, ...PITS].filter((p) => (r.def.cls === 'expressway' ? p.road === r : p.road.def.cls !== 'expressway'));
+    for (let s = 0; s < r.path.length; s += 25) {
+      const q = { ...r.path.sample(s) };
+      all++;
+      if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 1.1)) far++;
+    }
+  }
+  assert.ok(PITS.length > 90 && far / all < 0.12, `${PITS.length} pits, ${((far / all) * 100).toFixed(1)} % of the roads farther than 10 s from one`);
+});
+
+test('every pit tilts with its road, and a car takes it at 80 km/h, on a pass at 50, without touching a thing', () => {
+  const bad = [];
+  for (const pad of PITS) {
+    for (let u = -17; u <= 17; u += 2) {
+      const dh = pad.road.heightAt(pad.s + u) - pad.h - pad.rise * u;
+      if (Math.abs(dh) > 0.36) bad.push(`${pad.id}: ${dh.toFixed(2)} m from the road at ${u}`);
+    }
+    const path = throughPit(pad);
+    const { hit, step } = sweep(pad, path, 1.2);
+    if (hit) bad.push(`${pad.id}: something stands in the way of ${hit}`);
+    if (step > 0.32) bad.push(`${pad.id}: a step of ${step.toFixed(2)} m`);
+    const f = lotFrame(pad);
+    if (!path.some(([x, z]) => bayAt(g.lots, ...toWorld(f, x, z))?.pad === pad)) bad.push(`${pad.id}: the way never enters the bay`);
+    const end = drive(pad, path, (pad.road.def.cls === 'mountain' ? 50 : 80) / 3.6, false);
+    if (end.hit) bad.push(`${pad.id}: hit at ${end.hit.toFixed(1)} m/s`);
+    if (bayAt(g.lots, end.x, end.z)) bad.push(`${pad.id}: still inside`);
+  }
+  assert.deepEqual(bad, []);
 });
 
 test('no main road is farther than 900 m from a hiding spot', () => {
@@ -241,26 +297,28 @@ test('the bays keep the rain out, and bayAt tells them apart', () => {
   assert.equal(bayAt(g.lots, g.lots[0].cx, g.lots[0].cz), null, 'the police have no bay to hide in');
 });
 
-test('no tree or house stands between a garage or a hideout and a driver up to 120 m away on either side', () => {
+test('no tree or house stands between a garage or a hideout and a driver up to 120 m away on either side, 60 m for a pit', () => {
   const houses = new Colliders([], w.buildings.filter((b) => b.kind !== 'parking').map((b) => ({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y, y1: b.y + b.h })));
   const cell = (/** @type {number} */ x, /** @type {number} */ z) => `${Math.floor(x / 3)},${Math.floor(z / 3)}`;
   const trees = new Set(w.trees.map((t) => cell(t.x, t.z)));
-  for (const pad of [...GARAGES, ...HIDEOUTS]) {
+  const hidden = [];
+  for (const pad of [...GARAGES, ...PITS, ...HIDEOUTS]) {
     const f = lotFrame(pad);
-    const front = pad.lot.kind === 'garage' ? [10, 10.5] : [17, 7];
+    const front = pad.lot.kind === 'hideout' ? [17, 7] : pad.lot.model === 'garage' ? [10, 10.5] : [8.5, 4.6];
     const way = Math.sign(Math.cos(f.yaw) * pad.ux - Math.sin(f.yaw) * pad.uz);
     for (let u = -120; u <= 120; u += 20) {
       const s = pad.s + way * u;
-      if (Math.abs(u) < 40 || s < 0 || s > pad.road.path.length) continue;
+      if (Math.abs(u) < 40 || (pad.lot.slope && Math.abs(u) > 60) || s < 0 || s > pad.road.path.length) continue;
       const q = pad.road.path.sample(s);
       const [x1, z1] = toWorld(f, Math.sign(u) * front[0], front[1]);
       const n = Math.ceil(Math.hypot(x1 - q.x, z1 - q.z));
       for (let i = 0; i < n; i++) {
         const [x, z] = [q.x + ((x1 - q.x) * i) / n, q.z + ((z1 - q.z) * i) / n];
-        assert.ok(!houses.solidAt(x, z, pad.h + 5) && !trees.has(cell(x, z)), `${pad.id}: something hides it from ${u} m`);
+        if (houses.solidAt(x, z, pad.h + 5) || trees.has(cell(x, z))) hidden.push(`${pad.id}: from ${u} m by a ${trees.has(cell(x, z)) ? 'tree' : 'house'} ${i} m from the road`);
       }
     }
   }
+  assert.deepEqual(hidden, []);
 });
 
 test('the city, the coast, the farmland, the mountains and the island each have their hiding spots', () => {

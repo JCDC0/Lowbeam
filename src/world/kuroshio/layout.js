@@ -293,7 +293,8 @@ for (const t of TOLLS) {
 }
 
 // A lot on a street or on the expressway is laid after the streets are: only those on the main roads keep streets away.
-const lotRects = [...LOTS, ...STATIONS].filter((l) => roadById.has(l.road)).map((l) => {
+// So are the roadside pits, which stand where the streets leave room.
+const lotRects = [...LOTS.filter((l) => l.model !== 'garage_pit'), ...STATIONS].filter((l) => roadById.has(l.road)).map((l) => {
   const road = /** @type {RoadDef} */ (roadById.get(l.road));
   const path = pathOf(road.points);
   const q = path.sample(path.nearest(l.near[0], l.near[1]).s);
@@ -561,7 +562,7 @@ for (const group of [
   D.ZONES,
 ]) {
   for (const entry of group) {
-    if (entry.name && entry.jp) AREA_JP[entry.name] = entry.jp;
+    if (entry.name && 'jp' in entry && entry.jp) AREA_JP[entry.name] = entry.jp;
   }
 }
 

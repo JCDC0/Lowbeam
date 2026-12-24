@@ -21,6 +21,7 @@ import { statsOverlay } from './ui/stats.js';
 import { RouteTracker } from './ui/route.js';
 import { routeHud } from './ui/route-hud.js';
 import { World } from './world/world.js';
+import { fastLoading, hasMap } from './world/world-cache.js';
 import { Drive } from './drive.js';
 import { audio } from './audio/audio.js';
 import { store } from './core/store.js';
@@ -66,7 +67,7 @@ const garage = new Garage(ui, {
     if (drive) drive.money = m;
     store.set('money', m);
   },
-  hasDrive: () => !!drive,
+  hasDrive: () => entered,
 });
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
@@ -136,21 +137,39 @@ setState('title');
 // A timer, not requestAnimationFrame, so loading also finishes in a hidden tab.
 const paint = () => new Promise((r) => setTimeout(r, 20));
 
-async function enterWorld() {
-  setState('loading');
-  if (!world) {
+/** Whether the player has driven since the page opened. */
+let entered = false;
+/** The world being built, once. @type {Promise<void> | null} */
+let building = null;
+
+function buildWorld() {
+  building ??= (async () => {
     world = await World.create(async (label) => {
       loading.text(label);
       await paint();
-    });
+    }, { fast: fastLoading() });
     console.log(`world built in ${world.buildMs.toFixed(0)} ms`);
+    await paint();
     drive = new Drive({ world, stage, input, hud, toast, banner, flash });
     signals = new SignalView(placeSignals(drive.trafficNet, world.ground), world.grid);
     world.add(signals.group);
     world.groundChunks.push(...signals.chunks);
     drive.colliders.addCircles(signalCircles(signals.signals, world.ground));
     map.setWorld(world);
-  }
+  })().catch((err) => {
+    building = null;
+    throw err;
+  });
+  return building;
+}
+
+// With the map saved in the browser the world is built behind the title and the menu, and a drive starts without a loading screen.
+if (fastLoading()) hasMap().then((ready) => ready && buildWorld()).catch((err) => console.error(err));
+
+async function enterWorld() {
+  if (!drive) setState('loading');
+  await buildWorld();
+  entered = true;
   applyWeather(world, currentWeather());
   applyTime(world, currentTime());
   drive.start(garage.tunedSpec(), garage.model.paintIndex);

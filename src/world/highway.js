@@ -394,15 +394,17 @@ function paintStrip(road, cx, cz, hw) {
  * blunt end: over `FLARE.run` meters it comes in from the fence, `FLARE.out` farther out than the rail's own line.
  */
 const LOT_IN = 12;
+/** A roadside pit is taken at speed: more of the rail is left out before it. */
+const PIT_IN = 30;
 const LOT_OUT = 36;
 const FLARE = { run: 24, out: 2.1 };
 
-/** @param {import('./ground.js').Pad} pad @param {number} x @param {number} z */
+/** @param {import('./ground.js').Pad & { lot?: import('./layout.js').Lot }} pad @param {number} x @param {number} z */
 function besideLot(pad, x, z) {
   const dx = x - pad.cx;
   const dz = z - pad.cz;
   const u = dx * pad.ux + dz * pad.uz;
-  return Math.abs(dx * pad.vx + dz * pad.vz) < pad.hd + 3 && u > -pad.hw - LOT_IN && u < pad.hw + LOT_OUT;
+  return Math.abs(dx * pad.vx + dz * pad.vz) < pad.hd + 3 && u > -pad.hw - (pad.lot?.slope ? PIT_IN : LOT_IN) && u < pad.hw + LOT_OUT;
 }
 
 /** Turns the first rails after a breaker's lot in from the fence. @param {RailSlot} slot @param {import('./ground.js').Pad[]} aprons */

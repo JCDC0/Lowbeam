@@ -161,19 +161,19 @@ export function buildLots(lots, models, lights = []) {
     const m = models[pad.lot.model];
     if (!m) continue;
     if (!halves.has(m.name)) halves.set(m.name, [halfOf(m, false), halfOf(m, true)]);
-    /** @type {THREE.Material | null} */
-    let sign = null;
+    const text = pad.lot.sign || pad.lot.name;
     halves.get(m.name).forEach((half, inside) => {
       if (!half) return;
       const mats = half.kinds.map((kind) => {
-        if (kind === 'sign') return (sign ||= psxBasic({ map: signTexture(pad.lot.sign || pad.lot.name, pad.lot.kind) }));
+        if (kind === 'sign' && !shared.has(`sign ${text}`)) shared.set(`sign ${text}`, psxBasic({ map: signTexture(text, pad.lot.kind) }));
+        if (kind === 'sign') return shared.get(`sign ${text}`);
         if (!shared.has(kind)) shared.set(kind, makeMaterial(kind));
         return shared.get(kind);
       });
       const mesh = new THREE.Mesh(half.geo, mats);
       const f = lotFrame(pad);
       mesh.position.set(f.x, f.y, f.z);
-      mesh.rotation.y = f.yaw;
+      mesh.rotation.set(0, f.yaw, Math.atan(f.rise), 'YXZ');
       mesh.name = `lot-${pad.lot.id}${inside ? '-inside' : ''}`;
       mesh.userData.far = inside ? INTERIOR_DRAW : pad.lot.kind === 'hide' ? HIDE_DRAW : undefined;
       const weld = /** @type {THREE.MeshBasicMaterial | undefined} */ (mats[half.kinds.indexOf('weld')]);

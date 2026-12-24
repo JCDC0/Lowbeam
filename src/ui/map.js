@@ -145,7 +145,9 @@ export function mapDataOf(world) {
       if (!p?.lot?.kind) continue;
       pois.push({
         kind: p.lot.kind,
-        name: p.lot.name || p.name,
+        // A hundred roadside pits need no name each, and a smaller badge.
+        name: p.lot.slope ? '' : p.lot.name || p.name,
+        small: !!p.lot.slope,
         x: p.cx,
         z: p.cz,
       });
@@ -1321,6 +1323,12 @@ export class MapScreen {
         g.save();
         g.globalAlpha *= 0.42;
         drawPoiIcon(g, poi.kind, px, py, poi.brand);
+        g.restore();
+      } else if (poi.small) {
+        g.save();
+        g.translate(px, py);
+        g.scale(0.62, 0.62);
+        drawPoiIcon(g, poi.kind, 0, 0);
         g.restore();
       } else {
         drawPoiIcon(g, poi.kind, px, py, poi.brand);

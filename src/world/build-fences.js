@@ -256,11 +256,16 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
  * @param {THREE.BufferGeometry} geo @param {boolean} mapped whether its material has a texture
  */
 function pack(geo, mapped) {
-  geo.computeBoundingSphere();
   const { normal, color } = geo.attributes;
   geo.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(normal.array, (v) => Math.round(v * 127)), 3, true));
   geo.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(color.array, (v) => Math.min(255, Math.round(v * 255))), 3, true));
   if (!mapped) geo.deleteAttribute('uv');
+  return geo;
+}
+
+/** Drops a fence's arrays once the graphics card has them. @param {THREE.BufferGeometry} geo */
+function finish(geo) {
+  geo.computeBoundingSphere();
   for (const a of /** @type {THREE.BufferAttribute[]} */ (Object.values(geo.attributes))) {
     a.onUpload(() => {
       a.array = new /** @type {any} */ (a.array.constructor)(0);
@@ -273,14 +278,15 @@ function pack(geo, mapped) {
  * Builds the fence meshes grouped by 320 m cell and material (`solid`, `net`, `wall`).
  * @param {import('./fences.js').FenceResult | null | undefined} fences
  * @param {import('../render/bake.js').LightGrid} grid
+ * @param {import('./world-cache.js').SavedPiece[] | null} [saved] the meshes of an earlier load (`fencePieces`), drawn instead of building them
  */
-export function buildFences(fences, grid) {
+export function buildFences(fences, grid, saved = null) {
   const group = new THREE.Group();
   group.name = 'fences';
   /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */
   const chunks = [];
   group.userData.chunks = chunks;
-  if (!fences || !fences.steps.length) return group;
+  if (!saved && !fences?.steps.length) return group;
 
   /** @type {Record<'solid' | 'net' | 'wall', THREE.Material>} */
   const mats = {
@@ -288,6 +294,23 @@ export function buildFences(fences, grid) {
     net: psxLambert({ map: wireNetTexture(), vertexColors: true, alphaTest: 0.3, baked: true, side: THREE.DoubleSide }),
     wall: psxLambert({ map: blockWallTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
   };
+
+  const add = (/** @type {THREE.BufferGeometry} */ geometry, /** @type {'solid' | 'net' | 'wall'} */ key, /** @type {number} */ x, /** @type {number} */ z) => {
+    const mesh = new THREE.Mesh(finish(geometry), mats[key]);
+    mesh.name = `fence-${key}`;
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+    chunks.push({ mesh, x, z });
+  };
+  if (saved) {
+    for (const { kind, x, z, attributes, index } of saved) {
+      const geometry = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(attributes)) geometry.setAttribute(name, new THREE.BufferAttribute(a.array, a.size, a.normalized));
+      if (index) geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      add(geometry, /** @type {'solid' | 'net' | 'wall'} */ (kind), x, z);
+    }
+    return group;
+  }
 
   /** @type {Map<string, { solid: MeshBuilder, net: MeshBuilder, wall: MeshBuilder, x: number, z: number, n: number }>} */
   const cells = new Map();
@@ -386,12 +409,17 @@ export function buildFences(fences, grid) {
       if (mb.isEmpty()) continue;
       const { geometry } = mb.geometry([key]);
       bakeGeometry(geometry, grid, { wrap: 0.6 });
-      const mesh = new THREE.Mesh(pack(geometry, key !== 'solid'), mats[key]);
-      mesh.name = `fence-${key}`;
-      mesh.matrixAutoUpdate = false;
-      group.add(mesh);
-      chunks.push({ mesh, x: cx, z: cz });
+      add(pack(geometry, key !== 'solid'), key, cx, cz);
     }
   }
   return group;
+}
+
+/** The arrays of the fences' meshes, for `world-cache.js`; to be taken before they are drawn, which drops them. @param {THREE.Group} group @returns {import('./world-cache.js').SavedPiece[]} */
+export function fencePieces(group) {
+  return group.userData.chunks.map((/** @type {{ mesh: THREE.Mesh, x: number, z: number }} */ { mesh, x, z }) => ({
+    kind: mesh.name.slice('fence-'.length), x, z,
+    attributes: Object.fromEntries(Object.entries(mesh.geometry.attributes).map(([name, a]) => [name, { array: a.array, size: a.itemSize, normalized: a.normalized }])),
+    index: mesh.geometry.index?.array ?? null,
+  }));
 }

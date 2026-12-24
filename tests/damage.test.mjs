@@ -18,14 +18,15 @@ function drive(s, seconds, input = {}) {
   for (let t = 0; t < seconds; t += DT) stepVehicle(s, spec, { throttle: 0, brake: 0, steer: 0, handbrake: 0, ...input }, flat, DT);
 }
 
-test('scrapes cost nothing, a crash a share of the hull, a wall at full speed the car', () => {
+test('scrapes cost nothing, a wall at 120 km/h a tenth of the hull, and it takes many to end a car', () => {
   const s = car();
   assert.equal(crash(s, 0, -2), false);
   assert.equal(s.hull, 1);
-  crash(s, 0, -10);
-  assert.ok(s.hull < 0.96 && s.hull > 0.8, `hull ${s.hull}`);
+  crash(s, 0, -40);
+  assert.ok(s.hull < 0.92 && s.hull > 0.88, `hull ${s.hull}`);
   assert.ok(s.dent[0] > 0.2 && s.dent[1] === 0, 'pushed in at the front');
-  assert.equal(crash(s, 0, -44), true);
+  assert.equal(crash(s, 0, -70), false, 'one wall at 250 km/h is not the end');
+  for (let i = 0; i < 20 && !s.totaled; i++) crash(s, 0, -44);
   assert.ok(s.totaled && s.hull === 0);
   assert.ok(s.tires.includes('gone') && s.parts.some((p) => p.kind === 'wheel'), 'a wheel comes off');
   s.fuel = 10;
@@ -37,7 +38,7 @@ test('scrapes cost nothing, a crash a share of the hull, a wall at full speed th
 
 test('a blow from the left dents the left side and bursts a tire on it', () => {
   const s = car();
-  crash(s, -15, 0);
+  crash(s, -32, 0);
   assert.ok(s.dent[2] > 0.3, `side ${s.dent[2]}`);
   assert.deepEqual(s.tires, ['ok', 'ok', 'flat', 'ok']);
   const d = [0, 0, 0, 0];

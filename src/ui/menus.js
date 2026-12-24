@@ -6,6 +6,7 @@ const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', psx: 'PS1 PICTURE', glow
 const TIME_LABELS = { cycle: 'EVENING', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
+import { fastLoading, setFastLoading } from '../world/world-cache.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
 
@@ -308,6 +309,11 @@ export function settingsScreen(ui, stage = null) {
             <span class="ac-pill click" data-act="toggle-time" id="set-time-val">NIGHT</span>
             <span class="hints-inline">EVENING / SUNSET / NIGHT</span>
           </div>
+          <div class="ac-row click" data-row="loading">
+            <span class="ac-rlabel">MAP LOADING</span>
+            <span class="ac-pill click" data-act="toggle-loading" id="set-loading-val">FAST</span>
+            <span class="hints-inline">FAST KEEPS THE MAP IN THE BROWSER / CLASSIC</span>
+          </div>
           <div class="ac-row click" data-row="fx">
             <span class="ac-rlabel">SCREEN FX</span>
             <span class="ac-pills">${SCREEN_FX.map((f) => `<span class="ac-pill click" data-act="toggle-fx" data-fx="${f}" id="set-fx-${f}">${FX_LABELS[f]}</span>`).join('')}</span>
@@ -352,6 +358,7 @@ export function settingsScreen(ui, stage = null) {
             <b>RENDER HEIGHT:</b> Target vertical lines, never below 720. NATIVE matches the screen's own resolution; 1080 and 720 cap it. Vertex snapping and dither keep the PS1 look at every height.<br><br>
             <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> EVENING starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
+            <b>MAP LOADING:</b> FAST saves the finished map in this browser (about 160 MB) and gets it ready behind the menu, so a drive starts at once. CLASSIC lays it out anew every time and gives the space back.<br><br>
             <b>AUDIO DSP:</b> Procedural synthesis for engines, wind, tires and nature. Volumes and toggles save to local storage automatically.<br><br>
             <b>MUSIC:</b> Each folder of songs plays for the moods you give it: the menus, a quiet drive, a race, the pass, a police chase. Lock one folder to hear only it, switch a folder off, add your own songs or a whole folder, and mark the songs with a singer to skip them with VOCALS OFF. Your songs stay in this browser.
           </div>
@@ -370,6 +377,7 @@ export function settingsScreen(ui, stage = null) {
   const renderHint = /** @type {HTMLElement} */ (s.el.querySelector('#set-render-hint'));
   const weatherEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-weather-val'));
   const timeEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-time-val'));
+  const loadingEl = /** @type {HTMLElement} */ (s.el.querySelector('#set-loading-val'));
   let sel = 0;
   /** Which of the SCREEN FX row's three pills A and D point at. */
   let fxSel = 0;
@@ -385,11 +393,13 @@ export function settingsScreen(ui, stage = null) {
   const mark = () => {
     if (rows[sel]?.dataset.row === 'player' && tab !== 'music') showTab('music');
     rows.forEach((r, i) => r.classList.toggle('sel', i === sel));
+    rows[sel]?.scrollIntoView?.({ block: 'nearest' });
     SCREEN_FX.forEach((f, i) => /** @type {HTMLElement} */ (s.el.querySelector(`#set-fx-${f}`)).classList.toggle('focus', rows[sel]?.dataset.row === 'fx' && i === fxSel));
   };
   const FX_ROW = rows.findIndex((r) => r.dataset.row === 'fx');
   const WEATHER_ROW = rows.findIndex((r) => r.dataset.row === 'weather');
   const TIME_ROW = rows.findIndex((r) => r.dataset.row === 'time');
+  const LOADING_ROW = rows.findIndex((r) => r.dataset.row === 'loading');
   const AUDIO_ROW = rows.findIndex((r) => r.dataset.row === CHANNELS[0]);
   const CONTROLS_ROW = rows.findIndex((r) => r.dataset.row === 'controls');
   const MUSIC_ROW = rows.findIndex((r) => r.dataset.row === 'player');
@@ -483,6 +493,11 @@ export function settingsScreen(ui, stage = null) {
     timeEl.classList.toggle('cyan', curTime !== 'cycle');
     timeEl.classList.toggle('on', curTime === 'cycle');
 
+    const fast = fastLoading();
+    loadingEl.textContent = fast ? 'FAST' : 'CLASSIC';
+    loadingEl.classList.toggle('cyan', !fast);
+    loadingEl.classList.toggle('on', fast);
+
     for (const f of SCREEN_FX) {
       const pill = /** @type {HTMLElement} */ (s.el.querySelector(`#set-fx-${f}`));
       pill.classList.toggle('on', fxOn(f));
@@ -543,6 +558,10 @@ export function settingsScreen(ui, stage = null) {
       }
       if (rowId === 'time') {
         clickedAction = 'toggle-time';
+        return;
+      }
+      if (rowId === 'loading') {
+        clickedAction = 'toggle-loading';
         return;
       }
       if (rowId === 'controls') {
@@ -609,6 +628,10 @@ export function settingsScreen(ui, stage = null) {
         } else if (action === 'toggle-time') {
           setTimeChoice(nextTime());
           audio.ui('select');
+        } else if (action === 'toggle-loading') {
+          setFastLoading(!fastLoading());
+          audio.ui('select');
+          sync();
         } else if (action === 'open-controls') {
           audio.ui('select');
           return 'controls';
@@ -663,6 +686,10 @@ export function settingsScreen(ui, stage = null) {
         } else if (sel === TIME_ROW) {
           setTimeChoice(nextTime(-1));
           audio.ui('move');
+        } else if (sel === LOADING_ROW) {
+          setFastLoading(!fastLoading());
+          audio.ui('move');
+          sync();
         } else if (sel >= AUDIO_ROW && sel < AUDIO_ROW + CHANNELS.length) {
           const ch = CHANNELS[sel - AUDIO_ROW];
           const curV = audio.settings[ch].volume;
@@ -694,6 +721,10 @@ export function settingsScreen(ui, stage = null) {
         } else if (sel === TIME_ROW) {
           setTimeChoice(nextTime());
           audio.ui('move');
+        } else if (sel === LOADING_ROW) {
+          setFastLoading(!fastLoading());
+          audio.ui('move');
+          sync();
         } else if (sel >= AUDIO_ROW && sel < AUDIO_ROW + CHANNELS.length) {
           const ch = CHANNELS[sel - AUDIO_ROW];
           const curV = audio.settings[ch].volume;
@@ -722,6 +753,10 @@ export function settingsScreen(ui, stage = null) {
         } else if (sel === TIME_ROW) {
           setTimeChoice(nextTime());
           audio.ui('select');
+        } else if (sel === LOADING_ROW) {
+          setFastLoading(!fastLoading());
+          audio.ui('select');
+          sync();
         } else if (sel === FX_ROW) {
           setFx(SCREEN_FX[fxSel]);
           applyStageFx();

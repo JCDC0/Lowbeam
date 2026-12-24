@@ -16,9 +16,10 @@
  * @typedef {import('./ground.js').Pad & { lot: import('./layout.js').Lot }} LotPad
  */
 
-/** Where a lot's model stands: its origin and the yaw that turns its front to the road. @param {LotPad} pad */
+/** Where a lot's model stands: its origin, the yaw that turns its front to the road, and its climb a meter along the model's x. @param {LotPad} pad */
 export function lotFrame(pad) {
-  return { x: pad.cx, y: pad.h, z: pad.cz, yaw: Math.atan2(-pad.vx, -pad.vz) };
+  const yaw = Math.atan2(-pad.vx, -pad.vz);
+  return { x: pad.cx, y: pad.h, z: pad.cz, yaw, rise: pad.rise ? pad.rise * (Math.cos(yaw) * pad.ux - Math.sin(yaw) * pad.uz) : 0 };
 }
 
 /**
@@ -50,20 +51,22 @@ export function lotContents(lots, models) {
 
 /**
  * Adds the colliders and lights of a model standing at `f`, in world space.
- * @param {{ x: number, y: number, z: number, yaw: number }} f @param {ModelData} m
+ * @param {{ x: number, y: number, z: number, yaw: number, rise?: number }} f @param {ModelData} m
  * @param {import('./scatter.js').Box[]} boxes @param {import('./scatter.js').BakeLight[]} lights
  */
 export function addContents(f, m, boxes, lights) {
+  const rise = f.rise || 0;
   for (const c of m.colliders) {
     const [x, z] = toWorld(f, c.x, c.z);
+    const y = f.y + rise * c.x;
     /** @type {import('./scatter.js').Box} */
-    const box = { x, z, hx: c.hx, hz: c.hz, yaw: f.yaw + (c.yaw || 0), y0: f.y + c.y0, y1: f.y + c.y1 };
-    if (c.sight !== undefined) box.sight = f.y + c.sight;
+    const box = { x, z, hx: c.hx, hz: c.hz, yaw: f.yaw + (c.yaw || 0), y0: y + c.y0, y1: y + c.y1 };
+    if (c.sight !== undefined) box.sight = y + c.sight;
     boxes.push(box);
   }
   for (const l of m.lights) {
     const [x, z] = toWorld(f, l.x, l.z);
-    lights.push({ x, y: f.y + l.y, z, c: l.c, range: l.range, spot: l.spot || 0, ...(l.flicker && { flicker: true }) });
+    lights.push({ x, y: f.y + rise * l.x + l.y, z, c: l.c, range: l.range, spot: l.spot || 0, ...(l.flicker && { flicker: true }) });
   }
 }
 
@@ -127,7 +130,7 @@ export function lotRoofs(lots, models) {
     return (models[pad.lot.model]?.colliders ?? []).filter((c) => c.y0 > ROOF_FROM).map((c) => {
       const [x, z] = toWorld(f, c.x, c.z);
       const yaw = f.yaw + (c.yaw || 0);
-      return { x, z, ax: Math.cos(yaw), az: -Math.sin(yaw), bx: Math.sin(yaw), bz: Math.cos(yaw), ha: c.hx, hb: c.hz, top: f.y + c.y1 };
+      return { x, z, ax: Math.cos(yaw), az: -Math.sin(yaw), bx: Math.sin(yaw), bz: Math.cos(yaw), ha: c.hx, hb: c.hz, top: f.y + f.rise * c.x + c.y1 };
     });
   });
 }
@@ -143,6 +146,7 @@ const HIDE_BAY = { x: 4.45, z: -2.14, hx: 2.5, hz: 3.3, out: (-40 * Math.PI) / 1
  */
 export const BAYS = {
   garage: { x: 0, z: 7, hx: 3.4, hz: 10, out: Math.PI / 2 },
+  garage_pit: { x: 0, z: 0.9, hx: 4.3, hz: 8.5, out: Math.PI / 2 },
   hideout: { x: -4, z: -4.25, hx: 14, hz: 11.2, out: 0 },
   hideout_barn: { x: -4, z: -4.25, hx: 14, hz: 11.2, out: 0 },
   hide_containers: HIDE_BAY,

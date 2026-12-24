@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0 (2026-12-24)
+
+- The map is kept in the browser (`src/world/world-cache.js`): the first load saves it, the next ones read it back and build the world behind the title, so a drive starts without a loading screen (12 to 16 s before; now about 5 s behind the title, and then 0.03 s). A change to the map's code or models makes a new one by itself. Settings, MAP LOADING: FAST or CLASSIC, the old way.
+- Tougher cars, as in Rivals: a wall at 120 km/h takes a tenth of the hull (nine tenths before), a police car's ram about a twentieth, and no single hit ends a car. A tire bursts from 30 m/s of lost speed (13 before), a wheel comes off from 44 (21 before), and panels hold longer.
+- 106 roadside pits, small open garages to drive through (`tools/blender/pit.py`), so that one comes about every 20 s on every road with room for it. They lie on slopes: a lot with `slope` climbs with its road (`Pad.rise`).
+- `Ground.at` looks up lots by square instead of walking all of them.
+
 ## 0.29.0 (2026-12-24)
 
 - The Blacklist (`tasks/P14-2-blacklist.md`): eight named racers, each with a car and a road of their own, to beat from 8 up to 1. The next one waits on their road once the player has the wins and the bounty; H starts a duel over 3 to 5 km. BLACKLIST in the main and the pause menu shows the ladder, an amber badge on the maps the road.

@@ -886,7 +886,7 @@ export const HAMLETS = [
  * level enough to drive on and off at speed, and no main road but the middle of UNKAI SKYLINE and the north leg of the pass is
  * farther than 900 m from a hiding spot (`hide`); those climb at 7 to 8 % and have no level place for one.
  */
-export const LOTS = [
+export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'> & { kind: string, side: string })[]} */ ([
   { id: 'police', kind: 'police', model: 'police_hq', name: 'KUROSHIO POLICE HQ', sign: 'KUROSHIO POLICE', road: 'chuo', near: [-2730.2, 1996], side: 'right', w: 140, d: 110 },
   { id: 'police-minato', kind: 'police', model: 'police_station', name: 'MINATO POLICE STATION', sign: 'MINATO POLICE', road: 'minato', near: [-2659.9, 3005.2], side: 'left', w: 36, d: 28 },
   { id: 'police-toge', kind: 'police', model: 'police_station', name: 'TOUGE POLICE STATION', sign: 'TOGE POLICE', road: 'kuro', near: [-1335.2, -2318.2], side: 'right', w: 36, d: 28 },
@@ -944,7 +944,38 @@ export const LOTS = [
   { id: 'hide-oku', kind: 'hide', model: 'hide_timber', name: 'OKUYAMA TIMBER SHED', road: 'oku', near: [-3283.7, -2561], side: 'left', w: 22, d: 14 },
   { id: 'hide-bridge', kind: 'hide', model: 'hide_boatshed', name: 'BRIDGE BOAT SHED', road: 'ohashi', near: [1594.5, 1533.7], side: 'left', w: 22, d: 14 },
   { id: 'hide-hoshi', kind: 'hide', model: 'hide_barn', name: 'HOSHI NET BARN', road: 'umi', near: [2090.3, 1501.6], side: 'left', w: 22, d: 14 },
-];
+]);
+/**
+ * The roadside pits: small garages (`garage_pit`) at every road, so that nobody drives more than about 20 s without one where there is
+ * room for it: every 800 m on the main roads, 600 m on the passes and 1,200 m on the expressway. Each is `[x, z, side]` on its road.
+ * They tilt with the road (`slope`) and keep no street away.
+ */
+const PITS = /** @type {[string, ...[number, number, string][]][]} */ ([
+  ['c1-f', [-3229.9, 2734, 'l'], [-1243.9, 1951.2, 'l'], [-374.5, 1606, 'l'], [547.3, 1020.9, 'l'], [1012.4, 235, 'l'], [1884.5, -779, 'l'], [2580.4, -2037.8, 'l'], [3211.2, -2984, 'l']],
+  ['c1-r', [3051.7, -2584.2, 'l'], [2545.2, -1965.9, 'l'], [2129.5, -1123.3, 'l'], [1520.5, -427.3, 'l'], [978.8, 314, 'l'], [494.8, 1097.8, 'l'], [-452.1, 1641.2, 'l']],
+  ['tani', [-1439.3, 1713.9, 'l'], [-709.3, 647, 'l'], [-369.5, 101.3, 'l'], [115.4, -529.8, 'l'], [1117.6, -1096.7, 'l'], [1640.7, -1285.8, 'l']],
+  ['hama', [-2392.6, 2488.1, 'r'], [-1971.9, 2677.7, 'r'], [-1744.7, 2369.1, 'l'], [-812.6, 1809.7, 'r'], [-116.2, 1647.3, 'l'], [511.1, 1328.8, 'l']],
+  ['misaki', [1859.1, -576.4, 'l'], [2173.3, -907.3, 'l'], [2655, -1785.4, 'r'], [3036.5, -2435.6, 'l'], [3491.2, -2862.1, 'l'], [3202.2, -3419.8, 'l']],
+  ['minato', [-2915.7, 1460, 'l'], [-3273.6, 2051.8, 'l'], [-3331, 2843.1, 'l'], [-2929.9, 3087.7, 'l']],
+  ['chuo', [-2790.8, 1993.5, 'l'], [-1795.4, 1713.8, 'r']],
+  ['iso', [1091.8, 491.1, 'r'], [1241.3, 120.3, 'l']],
+  ['umi', [1381.4, -632.2, 'l'], [2107.9, 1207.5, 'r'], [1937.4, 1720.1, 'l']],
+  ['ohashi', [-38.1, 220.3, 'l'], [299.4, 735.8, 'r'], [1604.4, 1532.7, 'r']],
+  ['minori', [-1972.4, 1175.7, 'r'], [-2026.8, 515.9, 'l'], [-1427.2, 155, 'r']],
+  ['chaya', [348.8, -284.4, 'r'], [579.3, -2.3, 'r']],
+  ['tanada', [-661.2, 1078.4, 'l'], [-523.5, 1316.5, 'r']],
+  ['kaze', [1899.5, -2472.1, 'r'], [2247.4, -2198, 'r']],
+  ['kuro', [-2422.3, 1726.6, 'r'], [-2634.8, 1172.1, 'r'], [-2488, 892.9, 'l'], [-2685.1, 805.2, 'l'], [-2693.7, 524.4, 'l'], [-2315.8, -297.4, 'r'], [-2399.7, -603.6, 'l'], [-2337.6, -806.6, 'l'], [-2521.3, -1042.2, 'l'], [-2210.6, -1462.9, 'l'], [-1782, -1875.1, 'r'], [-1362.9, -2300, 'l'], [-799.5, -2430, 'r'], [-263.1, -2448.2, 'l'], [281.1, -2436.1, 'r'], [658.2, -2577.4, 'l'], [1037.3, -2769.5, 'r'], [1227.9, -2745, 'l'], [1594.2, -2729.3, 'l'], [2087.3, -2872.4, 'r'], [2489.8, -3019.7, 'r'], [3232.7, -3042.6, 'l']],
+  ['unkai', [-3518.8, 906.5, 'l'], [-3407.3, 526.5, 'r'], [-3454.5, -30.2, 'r'], [-3502.1, -533.7, 'r'], [-3430.1, -1077.7, 'r'], [-2768.2, -1667.5, 'r'], [-2628.4, -1284.4, 'r']],
+  ['oku', [-1363.8, -2636, 'r'], [-1927.7, -2684.6, 'l'], [-2982.2, -2650, 'r'], [-3472.6, -2117.2, 'l'], [-3589.8, -1579.6, 'l']],
+  ['dam', [-851.5, -2136.8, 'l'], [-942.5, -1971.9, 'r'], [-883.6, -1767, 'r'], [-930.9, -1055.5, 'r'], [-364.6, -873.7, 'r'], [-132.4, -636.3, 'l']],
+  ['shiramine', [-2955.7, -1895.9, 'r'], [-3068.7, -2079.8, 'l'], [-2902.1, -2214.3, 'l'], [-3013.5, -2396.4, 'r']],
+  ['yama', [-1968.1, 125.8, 'r'], [-1021.5, 72.6, 'r'], [-753.3, 72.1, 'l']],
+  ['mori', [516.9, -2292.2, 'l'], [664.8, -1948.6, 'r'], [838.5, -1522.9, 'l']],
+]);
+LOTS.push(...PITS.flatMap(([road, ...places]) => places.map(([x, z, side], i) => (
+  { id: `pit-${road}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', road, near: [x, z], side: side === 'l' ? 'left' : 'right', w: 34, d: 10, slope: true }
+))));
 /** Gas stations in the form of layout.js STATIONS. */
 export const STATIONS = [
   { id: 'g1', name: 'KITSUNE OIL MINATO', brand: 'kitsune', road: 'chuo', near: [-2198.2, 1930.9], side: 'left', w: 54, d: 36 },

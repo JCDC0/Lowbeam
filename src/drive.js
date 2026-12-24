@@ -582,7 +582,7 @@ export class Drive {
     const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
     // Dark and silent, the player is a shape beside the road for whoever is not after them this moment.
     const dark = !s.ignition && s.speed < 1 && !this.baySeen && !(this.police.active && this.police.pursuit?.pstate === 'pursuit');
-    const seenAt = dark ? DARK_SEEN[this.bay ? 'bay' : 'open'] : sightRange * (1 - JAM_SIGHT * this.jam);
+    const seenAt = dark ? DARK_SEEN[this.bay && !this.bay.lot.slope ? 'bay' : 'open'] : sightRange * (1 - JAM_SIGHT * this.jam);
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
@@ -1393,7 +1393,7 @@ export class Drive {
   }
 
   /**
-   * How well the player is hidden (1 not at all): a bay counts for most, but not one the police saw them drive into, and a stopped
+   * How well the player is hidden (1 not at all): a bay counts for most (a roadside pit, open to the road, no more than a deck), but not one the police saw them drive into, and a stopped
    * engine adds to it anywhere.
    * @param {any} s
    */
@@ -1402,7 +1402,7 @@ export class Drive {
     const chased = this.police.active && this.police.pursuit?.pstate === 'pursuit';
     if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
     this.bay = bay;
-    const place = this.baySeen ? 1 : bay ? HIDE.bay : this.underCover(s) ? HIDE.cover : 1;
+    const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : 1;
     this.hide = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
   }
 

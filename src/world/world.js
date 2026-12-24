@@ -19,7 +19,8 @@ import { ALPINE } from './alpine.js';
 import { buildRoads } from './build-roads.js';
 import { buildBridges } from './build-bridges.js';
 import { buildHighway } from './build-highway.js';
-import { buildFences } from './build-fences.js';
+import { buildFences, fencePieces } from './build-fences.js';
+import { modelKey, packMap, readMap, writeMap } from './world-cache.js';
 import { buildLaybys } from './build-laybys.js';
 import { BreakerView } from './breaker-view.js';
 import { buildVending } from './build-vending.js';
@@ -82,18 +83,21 @@ function leaveToCard(group) {
 export class World {
   /**
    * @param {(label: string) => Promise<void>} [step]
+   * @param {{ fast?: boolean }} [opts] `fast` uses the map saved in the browser, or saves this one there (`world-cache.js`)
    */
-  static async create(step = async () => {}) {
+  static async create(step = async () => {}, { fast = false } = {}) {
     const w = new World();
     const t0 = performance.now();
     await step('SURVEYING THE COAST');
     await loadFonts();
-    w.ground = new Ground();
-    await step('PLACING LAMPS AND TREES');
     const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...(ALPINE ? OKUYAMA_MODELS : []), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
     /** Every Blender model loaded for the world (the landmarks, the police helicopter, the spike strip). */
     w.models = models;
-    w.scatter = scatterWorld(w.ground, { models });
+    const key = modelKey(models);
+    const saved = fast ? await readMap(key) : null;
+    w.ground = saved ? saved.ground : new Ground();
+    await step('PLACING LAMPS AND TREES');
+    w.scatter = saved ? saved.scatter : scatterWorld(w.ground, { models });
     w.stakeouts = placeStakeouts(w.ground);
     w.grid = new LightGrid(w.scatter.lights);
     installPools(w.scatter.lights, WORLD_HALF + 100);
@@ -114,7 +118,9 @@ export class World {
     const highway = buildHighway(w.scatter.highway, w.grid);
     w.add(highway);
     w.groundChunks.push(...highway.userData.chunks);
-    const fences = buildFences(w.scatter.fences, w.grid);
+    await step('LAYING THE ROADS');
+    const fences = buildFences(w.scatter.fences, w.grid, saved?.fences);
+    if (fast && !saved) await writeMap(key, packMap(w.ground, w.scatter), fencePieces(fences));
     w.add(fences);
     w.groundChunks.push(...fences.userData.chunks);
     w.scatter.fences.steps = [];

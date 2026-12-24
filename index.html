@@ -6,6 +6,8 @@
 <title>LOWBEAM :: Kuroshio Night Run</title>
 <link rel="stylesheet" href="assets/fonts/fonts.css">
 <link rel="stylesheet" href="style.css">
+<!-- The map cache (src/world/world-cache.js) reads which files the page loaded; the browser remembers only 250 by itself. -->
+<script>performance.setResourceTimingBufferSize?.(4000);</script>
 <script type="importmap">{
   "imports": {
     "three": "./vendor/three.module.js",
