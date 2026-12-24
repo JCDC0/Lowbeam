@@ -19,7 +19,7 @@ const HALO = 1.1;
 const LENS = 0.2;
 
 export class LampGlow {
-  /** @param {{ hx: number, hy: number, hz: number, back: { hx: number, hy: number, hz: number } }[]} lamps */
+  /** @param {{ hx: number, hy: number, hz: number, c?: number[], back?: { hx: number, hy: number, hz: number } | null }[]} lamps */
   constructor(lamps) {
     const quad = new THREE.PlaneGeometry(1, 1);
     const mat = psxFlare(flareTexture(), RANGE);
@@ -27,17 +27,34 @@ export class LampGlow {
     mat.uniforms.uSize = this.size;
     // A lamp hangs over the road and glows every way alike.
     mat.vertexShader = `uniform float uSize;\n${mat.vertexShader}`.replace('attribute vec3 aDir;\n', '')
-      .replace('length(instanceMatrix[0].xyz)', 'uSize')
+      .replace('length(instanceMatrix[0].xyz)', 'length(instanceMatrix[0].xyz) * uSize')
       .replace(/float facing = [^;]+;/, 'float facing = 1.0;');
     this.uniforms = mat.uniforms;
-    this.mesh = new THREE.InstancedMesh(quad, mat, lamps.length * 2);
+    const count = lamps.reduce((n, l) => n + (l.back ? 2 : 1), 0);
+    this.mesh = new THREE.InstancedMesh(quad, mat, count);
     const m = new THREE.Matrix4();
-    lamps.forEach((l, i) => {
-      this.mesh.setMatrixAt(i * 2, m.makeTranslation(l.hx, l.hy - LENS, l.hz));
-      this.mesh.setMatrixAt(i * 2 + 1, m.makeTranslation(l.back.hx, l.back.hy - LENS, l.back.hz));
-      this.mesh.setColorAt(i * 2, COLOR);
-      this.mesh.setColorAt(i * 2 + 1, COLOR);
-    });
+    const col = new THREE.Color();
+    let idx = 0;
+    for (const l of lamps) {
+      const c = l.c;
+      const cool = !!(c && c[2] > c[0]);
+      if (!c || c[0] > c[1] * 1.6) col.copy(COLOR);
+      else {
+        const mx = Math.max(c[0], c[1], c[2], 1e-4);
+        col.setRGB(c[0] / mx, c[1] / mx, c[2] / mx);
+      }
+      const s = cool ? 0.6 : 1.0;
+      m.makeScale(s, s, s).setPosition(l.hx, l.hy - LENS, l.hz);
+      this.mesh.setMatrixAt(idx, m);
+      this.mesh.setColorAt(idx, col);
+      idx++;
+      if (l.back) {
+        m.makeScale(s, s, s).setPosition(l.back.hx, l.back.hy - LENS, l.back.hz);
+        this.mesh.setMatrixAt(idx, m);
+        this.mesh.setColorAt(idx, col);
+        idx++;
+      }
+    }
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 2;
     this.mesh.name = 'lamp-glow';

@@ -4,18 +4,18 @@
  * the light baker and the collision grid all read the same lists.
  */
 
-import { addContents, hidesLot, lotContents } from './lots.js';
+import { addContents, hidesLot, inRunIn, lotContents } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, placeHarbors, placeOkuyama, placeResort } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort } from './layout.js';
 import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
-import { HOUSE, placeFields } from './fields.js';
+import { HAMLETS, HOUSE, placeFields } from './fields.js';
 import { placeHighway } from './highway.js';
 import { filterVending, placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
-import { placePoles } from './poles.js';
+import { POLE_LAMP, placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { placeFences } from './fences.js';
 import { hidesBreaker, placeBreakers } from './breakers.js';
@@ -31,11 +31,11 @@ import { SKIRT, ELEVATED } from './roads.js';
  * @typedef {{ x: number, y: number, z: number, c: number[], range: number, spot?: number, flicker?: boolean }} BakeLight
  */
 /**
- * A street lamp: the pole at (x, y, z), its main head (hx, hy, hz) over the road, and a second
- * head on the other arm (`back`), over the far carriageway for a pole in a median or over the
- * sidewalk for a pole beside the road.
+ * A street lamp: the pole at (x, y, z), its main head (hx, hy, hz) over the road, its color `c`
+ * and height `h`, and optionally a second head on the other arm (`back`), over the far carriageway
+ * for a pole in a median or over the sidewalk for a pole beside the road.
  * @typedef {{ hx: number, hy: number, hz: number, reach: number }} LampHead
- * @typedef {{ x: number, z: number, y: number, yaw: number, hx: number, hy: number, hz: number, back: LampHead }} Lamp
+ * @typedef {{ x: number, z: number, y: number, yaw: number, hx: number, hy: number, hz: number, c: number[], h: number, back?: LampHead | null }} Lamp
  */
 /** @typedef {import('./forest.js').Tree} Tree */
 /**
@@ -65,11 +65,19 @@ export const LAMP_REACH = 2.4;
 /** The short arm of a roadside lamp, over the sidewalk, and how much lower and dimmer it is. */
 export const LAMP_BACK = 1.1;
 const LAMP_BACK_DROP = 0.9;
-const SODIUM = [5.5, 3.0, 1.1];
+export const SODIUM = [5.5, 3.0, 1.1];
 const SODIUM_BACK = [2.6, 1.4, 0.5];
+export const WARM_LED = [4.4, 3.7, 2.6];
+const WARM_LED_BACK = WARM_LED.map((v) => +(v * 0.47).toFixed(2));
+export const COOL_LED = POLE_LAMP.c;
 /** Reach of a lamp head's light, meters. */
 const LAMP_RANGE = 22;
-const CANOPY_WHITE = [0.6, 0.66, 0.74];
+const LAMP_BACK_RANGE = 15;
+const NO_DOOR_KINDS = new Set(['parking', 'garden', 'yard']);
+const STREET_LAMP_EVERY = 34;
+const JCT_LAMP_BACK = 9;
+const ARTERIAL_JCT_BACK = 12;
+const DECK_EDGE_OFF = 0.9;
 
 /**
  * Pad-local to world. u runs along the road, v away from it.
@@ -142,24 +150,30 @@ export function stationLayout(pad) {
 /**
  * Everything placed on the island, computed once from the ground. `models` are the landmark
  * models already loaded (build-lots.js), whose colliders and lights join the rest.
- * @param {Ground} ground @param {{ models?: Record<string, import('./lots.js').ModelData> }} [opts]
+ * @param {Ground} ground @param {{ models?: Record<string, import('./lots.js').ModelData>, signals?: import('./signals.js').Signal[] }} [opts]
  */
-export function scatterWorld(ground, { models = {} } = {}) {
+export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   /** @type {BakeLight[]} */
   const lights = [];
   /** @type {Circle[]} */
   const circles = [];
   /** @type {Box[]} */
   const boxes = [];
-  const lamps = placeLamps(ground, lights, circles);
+  const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
+  const kuroshio = HAMLETS.length > 0;
+  let vending = kuroshio ? filterVending(placeVending(ground, [], boxes, lights), buildings, ground, boxes, lights) : [];
+  const lamps = placeLamps(ground, lights, circles, buildings, signals, vending);
   const guides = placeGuideSigns(ground, circles);
-  const poles = placePoles(ground, circles);
+  const poles = placePoles(ground, circles, vending);
+  for (const p of poles.poles) {
+    if (p.lamp) lights.push({ x: p.lamp.hx, y: p.lamp.hy, z: p.lamp.hz, c: p.lamp.c, range: p.lamp.range, spot: p.lamp.spot });
+  }
   for (const pad of ground.aprons || []) {
     if (!pad.layby) continue;
     const post = laybyPostPos(pad);
     circles.push({ x: post.x, z: post.z, r: 0.08, y0: post.y - 0.3, y1: post.y + 2.8 });
   }
-  let vending = placeVending(ground, circles, boxes, lights);
+  if (!kuroshio) vending = placeVending(ground, circles, boxes, lights);
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
@@ -175,8 +189,7 @@ export function scatterWorld(ground, { models = {} } = {}) {
   const okuyama = placeOkuyama ? placeOkuyama(ground, circles, boxes, lights, landmarks) : null;
   const resort = placeResort ? placeResort(ground, circles, boxes, lights) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
-  const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
-  vending = filterVending(vending, buildings, ground, boxes, lights);
+  if (!kuroshio) vending = filterVending(vending, buildings, ground, boxes, lights);
   for (const b of buildings) {
     if (b.kind === 'parking' || b.kind === 'garden') continue;
     if (b.kind === 'yard') {
@@ -427,13 +440,431 @@ function clearOfRoads(ground, x, z, margin) {
   return true;
 }
 
-/** @param {Ground} ground @param {BakeLight[]} lights @param {Circle[]} circles */
-function placeLamps(ground, lights, circles) {
+/** Spatial index over rectangular pads for fast clearance checks. @template {Pad} T @param {T[]} pads @param {number} [extra] @returns {(x: number, z: number) => T[]} */
+function indexPads(pads, extra = 0) {
+  const cell = 64;
+  /** @type {Map<number, T[]>} */
+  const grid = new Map();
+  const key = (cx, cz) => cx * 50021 + cz;
+  for (const pad of pads) {
+    const r = pad.hw + pad.hd + extra;
+    for (let dz = Math.floor((pad.cz - r) / cell); dz <= Math.floor((pad.cz + r) / cell); dz++) {
+      for (let dx = Math.floor((pad.cx - r) / cell); dx <= Math.floor((pad.cx + r) / cell); dx++) {
+        const k = key(dx, dz);
+        let list = grid.get(k);
+        if (!list) grid.set(k, (list = []));
+        list.push(pad);
+      }
+    }
+  }
+  return (x, z) => grid.get(key(Math.floor(x / cell), Math.floor(z / cell))) || [];
+}
+
+/**
+ * Merges overlapping or abutting junction spans on a road, sorted by start arc length.
+ * @param {number[][]} raw @param {number} len
+ * @returns {[number, number][]}
+ */
+function mergeSpans(raw, len) {
+  if (!raw.length) return [];
+  const sorted = raw
+    .map(([a, b]) => /** @type {[number, number]} */ ([Math.max(0, a), Math.min(len, b)]))
+    .filter(([a, b]) => b > a)
+    .sort((u, v) => u[0] - v[0]);
+  /** @type {[number, number][]} */
+  const out = [];
+  for (const [a, b] of sorted) {
+    const prev = out[out.length - 1];
+    if (prev && a <= prev[1] + 1) prev[1] = Math.max(prev[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
+/**
+ * Generates lamp arc-length slots along `[s0, s1]` starting from each junction span edge
+ * (`JCT_LAMP_BACK` m before and after, on opposite sides), spreading interior poles evenly at
+ * no more than `every` m.
+ * @param {import('./roads.js').Road} road @param {number} s0 @param {number} s1
+ * @param {number} every @param {number | undefined} fixedSide @param {[number, number][]} spans
+ * @param {number[]} [jctS]
+ * @returns {{ s: number, side: number, toward?: number, tight?: boolean }[]}
+ */
+function planRunPositions(road, s0, s1, every, fixedSide, spans, jctS = []) {
+  /** @type {{ s: number, side: number, toward?: number, tight?: boolean }[]} */
+  const out = [];
+  const p = road.path;
+  if (!spans.length || (p.closed && s1 - s0 >= p.length - 10)) {
+    let k = 0;
+    for (let s = s0; s <= s1 + 0.1; s += every, k++) {
+      out.push({ s, side: fixedSide ?? (k % 2 === 0 ? 1 : -1) });
+    }
+    return out;
+  }
+  const active = spans.filter(([a, b]) => b > s0 && a < s1);
+  if (!active.length) {
+    let k = 0;
+    for (let s = s0; s <= s1 + 0.1; s += every, k++) {
+      out.push({ s, side: fixedSide ?? (k % 2 === 0 ? 1 : -1) });
+    }
+    return out;
+  }
+  // Keep normal crossings at 9 m past the span edge, pulling in only wide spans so the lamp stays <= 25 m from the middle.
+  const backFor = (edge, dir) => {
+    if (!jctS.length) return JCT_LAMP_BACK;
+    let best = Infinity;
+    for (const js of jctS) {
+      const d = dir > 0 ? edge - js : js - edge;
+      if (d >= 0 && d < best) best = d;
+    }
+    if (best === Infinity) return JCT_LAMP_BACK;
+    return Math.max(4.5, Math.min(JCT_LAMP_BACK, 22 - best));
+  };
+  /** @type {{ L: number, R: number, startJct: boolean, endJct: boolean }[]} */
+  const gaps = [];
+  let cursor = s0;
+  let fromJct = false;
+  for (const [a, b] of active) {
+    if (a > cursor) gaps.push({ L: cursor, R: Math.min(a, s1), startJct: fromJct, endJct: true });
+    cursor = Math.max(cursor, b);
+    fromJct = true;
+    if (cursor >= s1) break;
+  }
+  if (cursor < s1) gaps.push({ L: cursor, R: s1, startJct: fromJct, endJct: false });
+  for (const g of gaps) {
+    if (g.startJct && g.endJct) {
+      const b0 = backFor(g.L, 1);
+      const b1 = backFor(g.R, -1);
+      const p0 = g.L + b0;
+      const p1 = g.R - b1;
+      if (p1 < p0) {
+        if (g.R - g.L >= 4) out.push({ s: (g.L + g.R) / 2, side: fixedSide ?? 1, tight: true });
+      } else if (p1 - p0 < 6) {
+        out.push({ s: (p0 + p1) / 2, side: fixedSide ?? -1, tight: b0 < JCT_LAMP_BACK || b1 < JCT_LAMP_BACK });
+      } else {
+        const n = Math.max(1, Math.ceil((p1 - p0) / every));
+        for (let i = 0; i <= n; i++) {
+          const s = p0 + ((p1 - p0) * i) / n;
+          const side = fixedSide ?? (i === 0 ? 1 : i === n ? -1 : i % 2 === 0 ? 1 : -1);
+          out.push({
+            s,
+            side,
+            toward: i === 0 ? -1 : i === n ? 1 : 0,
+            tight: (i === 0 && b0 < JCT_LAMP_BACK) || (i === n && b1 < JCT_LAMP_BACK),
+          });
+        }
+      }
+    } else if (g.startJct) {
+      const b0 = backFor(g.L, 1);
+      const p0 = g.L + b0;
+      if (p0 <= g.R) {
+        const span = g.R - p0;
+        const n = span < 6 ? 0 : Math.ceil(span / every);
+        for (let i = 0; i <= n; i++) {
+          out.push({
+            s: n ? p0 + (span * i) / n : p0,
+            side: fixedSide ?? (i % 2 === 0 ? 1 : -1),
+            toward: i === 0 ? -1 : 0,
+            tight: i === 0 && b0 < JCT_LAMP_BACK,
+          });
+        }
+      }
+    } else if (g.endJct) {
+      const b1 = backFor(g.R, -1);
+      const p1 = g.R - b1;
+      if (p1 >= g.L) {
+        const span = p1 - g.L;
+        const n = span < 6 ? 0 : Math.ceil(span / every);
+        for (let i = 0; i <= n; i++) {
+          out.push({
+            s: n ? g.L + (span * i) / n : p1,
+            side: fixedSide ?? ((n - i) % 2 === 0 ? -1 : 1),
+            toward: i === n ? 1 : 0,
+            tight: i === n && b1 < JCT_LAMP_BACK,
+          });
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * @param {Ground} ground @param {BakeLight[]} lights @param {Circle[]} circles
+ * @param {Building[]} buildings @param {import('./signals.js').Signal[]} signals
+ * @param {import('./vending.js').Machine[]} [vending]
+ */
+function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
   /** @type {Lamp[]} */
   const lamps = [];
+  const kuroshio = HAMLETS.length > 0;
+  if (!kuroshio) {
+    for (const road of ground.roads.roads) {
+      const p = road.path;
+      for (const run of road.def.lamps || []) {
+        let s0 = 4;
+        let s1 = p.length - 4;
+        if (!run.all) {
+          s0 = p.nearest(run.from[0], run.from[1]).s;
+          s1 = p.nearest(run.to[0], run.to[1]).s;
+          if (p.closed && s1 < s0) s1 += p.length;
+        }
+        let k = 0;
+        const spans = ground.junctionSpans.get(road) || [];
+        for (let s = s0; s <= s1 + 0.1; s += run.every, k++) {
+          const median = run.offset !== undefined;
+          const onDeck = road.liftAt(s) > 0.6;
+          if (onDeck && !(median && road.def.median)) continue;
+          const sw = p.wrapS(s);
+          if (spans.some(([a, b]) => sw > a - 6 && sw < b + 6)) continue;
+          const q = p.sample(s);
+          const side = run.side || (k % 2 === 0 ? 1 : -1);
+          const lx = q.tz * side;
+          const lz = -q.tx * side;
+          const off = run.offset !== undefined ? run.offset + road.shiftAt(s) : road.walk ? road.hwAt(sw) + road.walk - 0.5 : road.hwAt(sw) + SKIRT + 0.8;
+          const x = q.x + lx * off;
+          const z = q.z + lz * off;
+          const margin = run.offset !== undefined ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5;
+          if (!onDeck && (!clearOfRoads(ground, x, z, margin) || hidesLot(ground.lots, x, z))) continue;
+          const y = onDeck ? road.heightAt(s) : ground.at(x, z).h;
+          const yaw = Math.atan2(-lx, -lz);
+          const hx = x - lx * LAMP_REACH;
+          const hz = z - lz * LAMP_REACH;
+          const reach = median ? LAMP_REACH : LAMP_BACK;
+          const hy = y + LAMP_HEIGHT;
+          const back = { hx: x + lx * reach, hy: median ? hy : hy - LAMP_BACK_DROP, hz: z + lz * reach, reach };
+          lamps.push({ x, y, z, yaw, hx, hy, hz, c: SODIUM, h: LAMP_HEIGHT, back });
+          lights.push({ x: hx, y: hy, z: hz, c: SODIUM, range: LAMP_RANGE, spot: 1 });
+          lights.push({ x: back.hx, y: back.hy, z: back.hz, c: median ? SODIUM : SODIUM_BACK, range: median ? LAMP_RANGE : LAMP_BACK_RANGE, spot: 1 });
+          circles.push(onDeck ? { x, z, r: 0.22, y0: y - 0.5, y1: y + LAMP_HEIGHT } : { x, z, r: 0.22 });
+        }
+      }
+    }
+    return lamps;
+  }
+
+  /** @type {Map<number, { x: number, y: number, z: number, road: import('./roads.js').Road }[]>} */
+  const lampGrid = new Map();
+  const LCELL = 24;
+  const lkey = (cx, cz) => cx * 50021 + cz;
+  const nearLamp = (x, z, y, road, sameDist, otherDist) => {
+    const reach = Math.max(sameDist, otherDist);
+    const r = Math.ceil(reach / LCELL);
+    const cx = Math.floor(x / LCELL);
+    const cz = Math.floor(z / LCELL);
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const list = lampGrid.get(lkey(cx + dx, cz + dz));
+        if (!list) continue;
+        for (const lm of list) {
+          if (Math.abs(lm.y - y) > 5) continue;
+          const lim = lm.road === road ? sameDist : otherDist;
+          if (lim > 0 && Math.hypot(lm.x - x, lm.z - z) < lim) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const recordLamp = (x, y, z, road) => {
+    const k = lkey(Math.floor(x / LCELL), Math.floor(z / LCELL));
+    let list = lampGrid.get(k);
+    if (!list) lampGrid.set(k, (list = []));
+    list.push({ x, y, z, road });
+  };
+  /** @type {Map<number, import('./vending.js').Machine[]>} */
+  const vendGrid = new Map();
+  for (const m of vending) {
+    const k = lkey(Math.floor(m.x / 16), Math.floor(m.z / 16));
+    let list = vendGrid.get(k);
+    if (!list) vendGrid.set(k, (list = []));
+    list.push(m);
+  }
+  const hitsVending = (x, z, y) => {
+    if (!vending.length) return false;
+    const cx = Math.floor(x / 16);
+    const cz = Math.floor(z / 16);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = vendGrid.get(lkey(cx + dx, cz + dz));
+        if (!list) continue;
+        for (const m of list) {
+          if (Math.abs(m.y - y) < 4 && Math.hypot(m.x - x, m.z - z) < 1.8) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  /** @type {Map<number, Building[]>} */
+  const bldgGrid = new Map();
+  const BCELL = 32;
+  for (const b of buildings) {
+    if (NO_DOOR_KINDS.has(b.kind)) continue;
+    const r = Math.hypot(b.w, b.d) * 0.5 + 4;
+    for (let dz = Math.floor((b.z - r) / BCELL); dz <= Math.floor((b.z + r) / BCELL); dz++) {
+      for (let dx = Math.floor((b.x - r) / BCELL); dx <= Math.floor((b.x + r) / BCELL); dx++) {
+        const k = lkey(dx, dz);
+        let list = bldgGrid.get(k);
+        if (!list) bldgGrid.set(k, (list = []));
+        list.push(b);
+      }
+    }
+  }
+  const hitsBuildingOrDoor = (x, z, y) => {
+    const list = bldgGrid.get(lkey(Math.floor(x / BCELL), Math.floor(z / BCELL)));
+    if (!list) return false;
+    for (const b of list) {
+      if (Math.abs(b.y - y) > 6) continue;
+      const cos = Math.cos(b.yaw);
+      const sin = Math.sin(b.yaw);
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const u = dx * cos - dz * sin;
+      const v = dx * sin + dz * cos;
+      if (Math.abs(u) < b.w * 0.5 + 0.5 && Math.abs(v) < b.d * 0.5 + 0.5) return true;
+      if (Math.hypot(u, v - b.d * 0.5) < 3.0) return true;
+    }
+    return false;
+  };
+
+  /** @type {Map<number, import('./signals.js').Signal[]>} */
+  const sigGrid = new Map();
+  const SCELL = 16;
+  for (const sg of signals) {
+    const k = lkey(Math.floor(sg.px / SCELL), Math.floor(sg.pz / SCELL));
+    let list = sigGrid.get(k);
+    if (!list) sigGrid.set(k, (list = []));
+    list.push(sg);
+  }
+  const hitsSignal = (x, z, y) => {
+    if (!signals.length) return false;
+    const cx = Math.floor(x / SCELL);
+    const cz = Math.floor(z / SCELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = sigGrid.get(lkey(cx + dx, cz + dz));
+        if (!list) continue;
+        for (const sg of list) {
+          if (Math.abs(sg.py + 1 - y) < 6 && Math.hypot(sg.px - x, sg.pz - z) < 1.5) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  const flatAt = indexPads(ground.flats, 2);
+  const sightLots = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 130);
+  const runInAt = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 24);
+  const inAnyFlat = (x, z, margin) => {
+    for (const pad of flatAt(x, z)) {
+      if (padDistance(pad, x, z) < margin) return true;
+    }
+    return false;
+  };
+  const inAnyRunIn = (x, z) => {
+    for (const pad of runInAt(x, z)) {
+      if (inRunIn(pad, x, z)) return true;
+    }
+    return false;
+  };
+  const hitRoad = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+  const clearRoadOnly = (x, z, margin) => {
+    if (ground.roads.influence(x, z, margin + SKIRT, hitRoad) && hitRoad.edge < margin + SKIRT) return false;
+    if (ground.roads.query(x, z, hitRoad, margin + 3, -Infinity, Infinity) && (hitRoad.lift || 0) > 1) return false;
+    return true;
+  };
+  const spansByRoad = new Map();
+  const spansOf = (road) => {
+    let s = spansByRoad.get(road);
+    if (!s) spansByRoad.set(road, (s = mergeSpans(ground.junctionSpans.get(road) || [], road.path.length)));
+    return s;
+  };
+  /** @type {Map<import('./roads.js').Road, number[]>} */
+  const jctSByRoad = new Map();
+  for (const j of ground.junctions) {
+    for (const arm of j.arms) {
+      let arr = jctSByRoad.get(arm.road);
+      if (!arr) jctSByRoad.set(arm.road, (arr = []));
+      arr.push(arm.s);
+    }
+  }
+  const qScratch = { x: 0, z: 0, tx: 0, tz: 1 };
+
+  /**
+   * Tries to place one lamp pole at `(s, preferredSide)`, shifting 3 m either side and then trying
+   * the opposite side of the road if blocked.
+   * @param {import('./roads.js').Road} road @param {number} s @param {number} preferredSide
+   * @param {{ c: number[], backC: number[], h?: number, reach?: number, back?: boolean, median?: boolean, offset?: number,
+   *   deckEdge?: boolean, allowOnDeck?: boolean, styleCheck?: (style: string | null) => boolean,
+   *   spans?: [number, number][], spanPad?: number, shifts?: number[], flip?: boolean, sameDist?: number, otherDist?: number, offExtra?: number }} opts
+   */
+  const tryPlaceLamp = (road, s, preferredSide, opts) => {
+    const p = road.path;
+    const h = opts.h ?? LAMP_HEIGHT;
+    const reach = opts.reach ?? LAMP_REACH;
+    const median = !!opts.median;
+    const spans = opts.spans || [];
+    const spanPad = opts.spanPad ?? 5;
+    const shifts = opts.shifts ?? [0, 3, -3];
+    const sides = median || opts.flip === false ? [preferredSide] : [preferredSide, -preferredSide];
+    const sameDist = opts.sameDist ?? 6;
+    const otherDist = opts.otherDist ?? 1.5;
+    for (const side of sides) {
+      for (const shift of shifts) {
+        const rawS = s + shift;
+        if (!p.closed && (rawS < 2 || rawS > p.length - 2)) continue;
+        const sw = p.wrapS(rawS);
+        if (spans.some(([a, b]) => sw > a - spanPad && sw < b + spanPad)) continue;
+        if (road.def.spur && road.def.taper && sw > road.def.taper.s0 - 2) continue;
+        const onDeck = road.liftAt(sw) > 0.6;
+        if (onDeck && !(median && road.def.median) && !opts.allowOnDeck) continue;
+        const q = p.sample(sw, qScratch);
+        const lx = q.tz * side;
+        const lz = -q.tx * side;
+        const off = opts.offset !== undefined
+          ? opts.offset + road.shiftAt(sw)
+          : onDeck && (opts.deckEdge || opts.allowOnDeck)
+            ? road.hwAt(sw) + DECK_EDGE_OFF
+            : road.walk
+              ? road.hwAt(sw) + road.walk - 0.5
+              : road.hwAt(sw) + SKIRT + (opts.offExtra ?? 0.8);
+        const x = q.x + lx * off;
+        const z = q.z + lz * off;
+        if (opts.styleCheck && !opts.styleCheck(cityStyle(x, z))) continue;
+        const y = onDeck ? road.heightAt(sw) : ground.at(x, z).h;
+        if (!onDeck) {
+          const margin = median ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5;
+          if (!clearRoadOnly(x, z, margin)) continue;
+          if (inAnyFlat(x, z, Math.max(0.5, margin)) || hidesLot(sightLots(x, z), x, z) || inAnyRunIn(x, z)) continue;
+          if (hitsBuildingOrDoor(x, z, y) || hitsSignal(x, z, y) || hitsVending(x, z, y)) continue;
+        }
+        if (!median && ground.roads.carriageway(x, z, 0.22 + 0.15, y)) continue;
+        if (nearLamp(x, z, y, road, sameDist, otherDist)) continue;
+        const yaw = Math.atan2(-lx, -lz);
+        const hx = x - lx * reach;
+        const hz = z - lz * reach;
+        const hy = y + h;
+        /** @type {LampHead | null} */
+        const back = opts.back === false
+          ? null
+          : { hx: x + lx * (median ? reach : LAMP_BACK), hy: median ? hy : hy - LAMP_BACK_DROP, hz: z + lz * (median ? reach : LAMP_BACK), reach: median ? reach : LAMP_BACK };
+        lamps.push({ x, y, z, yaw, hx, hy, hz, c: opts.c, h, back });
+        lights.push({ x: hx, y: hy, z: hz, c: opts.c, range: LAMP_RANGE, spot: 1 });
+        if (back) lights.push({ x: back.hx, y: back.hy, z: back.hz, c: median ? opts.c : opts.backC, range: median ? LAMP_RANGE : LAMP_BACK_RANGE, spot: 1 });
+        circles.push(onDeck ? { x, z, r: 0.22, y0: y - 0.5, y1: y + h } : { x, z, r: 0.22 });
+        recordLamp(x, y, z, road);
+        return true;
+      }
+    }
+    return false;
+  };
+
   for (const road of ground.roads.roads) {
     const p = road.path;
-    for (const run of road.def.lamps || []) {
+    const spans = spansOf(road);
+    const jctS = jctSByRoad.get(road) || [];
+    for (const rawRun of road.def.lamps || []) {
+      const run = /** @type {typeof rawRun & { town?: boolean, deckEdge?: boolean }} */ (rawRun);
       let s0 = 4;
       let s1 = p.length - 4;
       if (!run.all) {
@@ -441,42 +872,104 @@ function placeLamps(ground, lights, circles) {
         s1 = p.nearest(run.to[0], run.to[1]).s;
         if (p.closed && s1 < s0) s1 += p.length;
       }
-      let k = 0;
-      const spans = ground.junctionSpans.get(road) || [];
-      for (let s = s0; s <= s1 + 0.1; s += run.every, k++) {
-        // Poles stand on the ground, so none under or on an overpass, and none in a junction; only
-        // a median on a viaduct (decked over between the carriageways) carries its lamps up.
-        const median = run.offset !== undefined;
-        const onDeck = road.liftAt(s) > 0.6;
-        if (onDeck && !(median && road.def.median)) continue;
-        const sw = p.wrapS(s);
-        if (spans.some(([a, b]) => sw > a - 6 && sw < b + 6)) continue;
-        const q = p.sample(s);
-        const side = run.side || (k % 2 === 0 ? 1 : -1);
-        const lx = q.tz * side;
-        const lz = -q.tx * side;
-        // On a road with a sidewalk the pole stands at the sidewalk's outer edge.
-        const off = run.offset !== undefined ? run.offset + road.shiftAt(s) : road.walk ? road.hwAt(sw) + road.walk - 0.5 : road.hwAt(sw) + SKIRT + 0.8;
-        const x = q.x + lx * off;
-        const z = q.z + lz * off;
-        // A pole placed exactly (in a median, on a sidewalk) is allowed closer to the roads than a roadside one.
-        const margin = run.offset !== undefined ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5;
-        if (!onDeck && (!clearOfRoads(ground, x, z, margin) || hidesLot(ground.lots, x, z))) continue;
-        const y = onDeck ? road.heightAt(s) : ground.at(x, z).h;
-        const yaw = Math.atan2(-lx, -lz);
-        const hx = x - lx * LAMP_REACH;
-        const hz = z - lz * LAMP_REACH;
-        // A pole in a median lights both carriageways; a roadside one also lights the sidewalk.
-        const reach = median ? LAMP_REACH : LAMP_BACK;
-        const hy = y + LAMP_HEIGHT;
-        const back = { hx: x + lx * reach, hy: median ? hy : hy - LAMP_BACK_DROP, hz: z + lz * reach, reach };
-        lamps.push({ x, y, z, yaw, hx, hy, hz, back });
-        lights.push({ x: hx, y: hy, z: hz, c: SODIUM, range: LAMP_RANGE, spot: 1 });
-        lights.push({ x: back.hx, y: back.hy, z: back.hz, c: median ? SODIUM : SODIUM_BACK, range: median ? LAMP_RANGE : 15, spot: 1 });
-        circles.push(onDeck ? { x, z, r: 0.22, y0: y - 0.5, y1: y + LAMP_HEIGHT } : { x, z, r: 0.22 });
+      const median = run.offset !== undefined;
+      const isTown = !!run.town;
+      const isDeckEdge = !!run.deckEdge;
+      const c = isTown ? WARM_LED : SODIUM;
+      const backC = isTown ? WARM_LED_BACK : SODIUM_BACK;
+      const plan = planRunPositions(road, s0, s1, run.every, run.side, spans, jctS);
+      for (const slot of plan) {
+        const shifts = slot.tight ? [0, -slot.toward * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
+        tryPlaceLamp(road, slot.s, slot.side, {
+          c,
+          backC,
+          h: LAMP_HEIGHT,
+          median,
+          offset: run.offset,
+          deckEdge: isDeckEdge,
+          allowOnDeck: isDeckEdge,
+          back: !isDeckEdge,
+          styleCheck: isTown ? (st) => st !== null : undefined,
+          spans,
+          spanPad: slot.tight ? 4 : 5,
+          shifts,
+          sameDist: median ? 0 : 6,
+          otherDist: median ? 0 : 1.5,
+        });
       }
     }
   }
+
+  for (const road of ground.roads.roads) {
+    if (road.def.cls !== 'street' || !road.walk || road.lifted || road.def.lamps) continue;
+    const p = road.path;
+    const spans = spansOf(road);
+    const jctS = jctSByRoad.get(road) || [];
+    const plan = planRunPositions(road, 4, p.length - 4, STREET_LAMP_EVERY, undefined, spans, jctS);
+    for (const slot of plan) {
+      const shifts = slot.tight ? [0, -slot.toward * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
+      tryPlaceLamp(road, slot.s, slot.side, {
+        c: WARM_LED,
+        backC: WARM_LED_BACK,
+        h: LAMP_HEIGHT,
+        back: true,
+        styleCheck: (st) => st === 'downtown' || st === 'midtown',
+        spans,
+        spanPad: slot.tight ? 4 : 5,
+        shifts,
+      });
+    }
+  }
+
+  for (const j of ground.junctions) {
+    const nonForest = new Set(j.arms.filter((a) => a.road.def.cls !== 'forest').map((a) => a.road));
+    if (nonForest.size < 2) continue;
+    for (const arm of j.arms) {
+      const road = arm.road;
+      if (road.def.cls !== 'arterial' || road.walk > 0 || road.def.spur) continue;
+      const targetS = arm.s + arm.dir * ARTERIAL_JCT_BACK;
+      if (!road.path.closed && (targetS < 2 || targetS > road.path.length - 2)) continue;
+      const sw = road.path.wrapS(targetS);
+      const q = road.path.sample(sw);
+      const y = road.heightAt(sw);
+      if (nearLamp(q.x, q.z, y, road, 18, 0)) continue;
+      const incomingLeft = -arm.dir;
+      tryPlaceLamp(road, sw, incomingLeft, {
+        c: SODIUM,
+        backC: SODIUM_BACK,
+        h: LAMP_HEIGHT,
+        back: false,
+        spans: spansOf(road),
+        shifts: [0, arm.dir * 3, -arm.dir * 3, arm.dir * 6],
+        sameDist: 8,
+        otherDist: 1.5,
+      });
+    }
+  }
+
+  for (const road of ground.roads.roads) {
+    const sl = road.def.slip;
+    if (!sl) continue;
+    const len = road.path.length;
+    const ends = sl.kind === 'exit' ? [sl.rampNose, Math.max(4, len - 8)] : [sl.rampNose, Math.min(len - 4, 8)];
+    for (let i = 0; i < ends.length; i++) {
+      const s = ends[i];
+      const shifts = i === 0 ? [0, 3, -3, 6, -6, 9, -9] : sl.kind === 'exit' ? [0, -3, 3, -6, 6, -9, 9] : [0, 3, -3, 6, -6, 9, -9];
+      tryPlaceLamp(road, s, 1, {
+        c: SODIUM,
+        backC: SODIUM_BACK,
+        h: LAMP_HEIGHT,
+        back: false,
+        allowOnDeck: true,
+        shifts,
+        flip: i === 1,
+        offExtra: 1.3,
+        sameDist: 4,
+        otherDist: 1.5,
+      });
+    }
+  }
+
   return lamps;
 }
 
@@ -491,10 +984,13 @@ function placeStation(ground, pad, lights, circles, boxes) {
   /** @type {{ u: number, v: number }[]} */
   const canopyLights = [];
   for (let u = c.u0 + 3; u < c.u1 - 1; u += 6) {
-    for (let v = c.v0 + 2.5; v < c.v1 - 1; v += 5) {
-      const p = padPoint(pad, u, v);
+    for (let v = c.v0 + 2.5, row = 0; v < c.v1 - 1; v += 5, row++) {
       canopyLights.push({ u, v });
-      lights.push({ x: p.x, y: pad.h + c.h - 0.6, z: p.z, c: CANOPY_WHITE, range: 13 });
+      // Half the canopy lights carry the illumination so gas stations stay inside the pool grid budget.
+      if (row % 2 === 0) {
+        const p = padPoint(pad, u, v + 2.2);
+        lights.push({ x: p.x, y: pad.h + c.h - 0.6, z: p.z, c: [0.85, 0.94, 1.05], range: 15 });
+      }
     }
   }
   /** @type {{ x: number, z: number, u: number, v: number }[]} */

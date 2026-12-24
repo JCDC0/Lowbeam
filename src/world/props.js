@@ -269,26 +269,38 @@ function sidePier(b, key, xWall, side, cz, w, depth, y0, y1, base) {
  */
 export function buildLamps(lamps, grid) {
   const b = new MeshBuilder();
-  const H = LAMP_HEIGHT;
-  const arm = (reach, h, k) => {
+  const arm = (reach, h, k, tint) => {
+    b.setColor(0xffffff);
     b.box('pole', 0, h - 0.05, reach / 2, 0.09, 0.09, reach);
     b.box('pole', 0, h - 0.12 * k, reach, 0.38 * k, 0.14 * k, 0.82 * k);
     const y = h - 0.195 * k;
     const w = 0.15 * k;
     const l = 0.36 * k;
+    b.setColor(tint);
     b.quad('lens', [-w, y, reach - l], [w, y, reach - l], [w, y, reach + l], [-w, y, reach + l]);
   };
+  const lensTint = (c) => {
+    if (!c || c[0] > c[1] * 1.6) return 0xffb24c;
+    const m = Math.max(c[0], c[1], c[2], 1e-4);
+    return _c.setRGB(c[0] / m, c[1] / m, c[2] / m);
+  };
   for (const l of lamps) {
+    const H = l.h ?? LAMP_HEIGHT;
+    const reach = Math.hypot(l.hx - l.x, l.hz - l.z) || LAMP_REACH;
+    const tint = lensTint(l.c);
     b.push(l.x, l.y, l.z, l.yaw);
+    b.setColor(0xffffff);
     b.cylinder('pole', 0, H / 2, 0, 0.11, H, 6, 'y', { caps: false });
-    arm(LAMP_REACH, H, 1);
+    arm(reach, H, 1, tint);
     b.pop();
-    b.push(l.x, l.y, l.z, l.yaw + Math.PI);
-    const backH = l.back.hy - l.y;
-    arm(l.back.reach, backH, l.back.reach < LAMP_REACH ? 0.7 : 1);
-    b.pop();
+    if (l.back) {
+      b.push(l.x, l.y, l.z, l.yaw + Math.PI);
+      const backH = l.back.hy - l.y;
+      arm(l.back.reach, backH, l.back.reach < LAMP_REACH ? 0.7 : 1, tint);
+      b.pop();
+    }
   }
-  const mesh = b.mesh({ pole: psxLambert({ color: 0x6c7076, baked: true }), lens: psxBasic({ color: 0xffb24c, lit: true }) });
+  const mesh = b.mesh({ pole: psxLambert({ color: 0x6c7076, baked: true }), lens: psxBasic({ color: 0xffffff, vertexColors: true, lit: true }) });
   bakeGeometry(mesh.geometry, grid);
   mesh.name = 'lamps';
   return mesh;

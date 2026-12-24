@@ -133,7 +133,7 @@ export function buildHarbors(h, grid) {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(h.cables, 3));
-  const cables = new THREE.LineSegments(geo, psxLine({ color: 0xb8bcc0 }));
+  const cables = new THREE.LineSegments(geo, psxLine({ color: 0x3b424c }));
   cables.name = 'bridge-cables';
   group.add(cables);
   return group;

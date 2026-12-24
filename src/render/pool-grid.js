@@ -8,7 +8,7 @@
 /** Meters per grid cell. */
 export const POOL_CELL = 24;
 /** Lights listed per cell, four to a texel. */
-export const POOL_PER_CELL = 12;
+export const POOL_PER_CELL = 16;
 /**
  * The lights each grid cell lists: every light whose range reaches the cell, the strongest at
  * the cell's middle first, at most POOL_PER_CELL. Pure, so it can be tested without a GPU.

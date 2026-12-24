@@ -411,7 +411,10 @@ export function placeBuildings(ground, lights, boxes, signColors) {
             const w2 = Math.min(w + rng.range(-4, 6), back.w[1]);
             const off = edge + d + GAP + d2 / 2 + rng.range(0, 3);
             const rear = makeBuilding(rng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rng, back, core) * (style === 'downtown' ? 1.15 : 1));
-            if (fits(rear)) add(rear);
+            if (fits(rear)) {
+              add(rear);
+              if (rear.kind === 'warehouse') light(rear, ax, az, lights, signColors);
+            }
           }
         }
         s += w / 2 + GAP + (country ? rng.range(30, 120) : 0);
@@ -459,7 +462,7 @@ export function placeBuildings(ground, lights, boxes, signColors) {
   }
 
   const streets = buildStreetIndex(ground);
-  fillBareBlocks(ground, mask, streets, fits, add, neighbors);
+  fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors);
   for (const b of out) {
     if (b.kind === 'tower' && b.h > TOWER_CAP) {
       const r = Math.hypot(b.w, b.d) / 2 + TOWER_NEAR + 16;
@@ -722,8 +725,9 @@ function streetSides(b, streets, maxDist) {
  * @param {ReturnType<typeof buildStreetIndex>} streets
  * @param {(b: Building, maxSlope?: number) => boolean} fits
  * @param {(b: Building) => void} add @param {(x: number, z: number, r: number) => Building[]} neighbors
+ * @param {BakeLight[]} lights @param {number[][]} signColors
  */
-function fillBareBlocks(ground, mask, streets, fits, add, neighbors) {
+function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors) {
   const rng = makeRng(SEED ^ 0xf111);
   /** @type {{ x: number, z: number, style: string, yaw: number }[]} */
   const cands = [];
@@ -767,6 +771,7 @@ function fillBareBlocks(ground, mask, streets, fits, add, neighbors) {
       }
       if (!fits(b, pick.kind === 'garden' ? 0.45 : pick.kind === 'house' ? 3 : FILL_SLOPE)) continue;
       add(b);
+      if (b.kind === 'yard' || b.kind === 'garden') light(b, -Math.sin(b.yaw), -Math.cos(b.yaw), lights, signColors);
       added++;
       break;
     }
@@ -779,11 +784,19 @@ function light(b, ax, az, lights, signColors) {
   const fz = b.z - az * (b.d / 2 + 1.2);
   if (b.kind === 'konbini') lights.push({ x: fx, y: b.y + 2.5, z: fz, c: [1.8, 2.0, 2.0], range: 15 });
   else if (b.kind === 'garage') lights.push({ x: fx, y: b.y + 4.2, z: fz, c: [1.5, 1.45, 1.2], range: 11 });
-  else if (b.kind === 'shop') lights.push({ x: fx, y: b.y + 2.6, z: fz, c: [1.6, 1.4, 1.05], range: 9 });
+  else if (b.kind === 'warehouse') lights.push({ x: fx, y: b.y + 4.2, z: fz, c: [1.3, 1.2, 0.95], range: 11 });
+  else if (b.kind === 'yard') {
+    if (b.seed % 3 === 0) lights.push({ x: fx, y: b.y + 5, z: fz, c: [1.0, 0.85, 0.55], range: 14 });
+  } else if (b.kind === 'garden') {
+    if (b.seed % 2 === 0) lights.push({ x: fx, y: b.y + 1, z: fz, c: [0.7, 0.5, 0.25], range: 7 });
+  } else if (b.kind === 'shop') lights.push({ x: fx, y: b.y + 2.6, z: fz, c: [1.6, 1.4, 1.05], range: 9 });
   else if (b.kind === 'walkup') lights.push({ x: fx + ax * 0.6, y: b.y + 3.4, z: fz + az * 0.6, c: [1.1, 1.05, 0.85], range: 8 });
   else if (b.kind === 'parking') lights.push({ x: b.x, y: b.y + 5, z: b.z, c: [1.3, 1.4, 1.6], range: 12 });
   else if (b.kind === 'machiya' && b.seed % 3 === 0) lights.push({ x: fx, y: b.y + 2.2, z: fz, c: [1.0, 0.36, 0.22], range: 4.5 });
   else if (b.sign >= 0) lights.push({ x: fx, y: b.y + 4, z: fz, c: signColors[b.sign % signColors.length], range: 7 });
+  else if (b.kind === 'block' || b.kind === 'tower' || b.kind === 'apartment') {
+    lights.push({ x: fx, y: b.y + 3.0, z: fz, c: [0.9, 0.85, 0.7], range: 7 });
+  }
 }
 
 /** Do two oriented footprints overlap (with the gap between buildings)? @param {Building} a @param {Building} b */

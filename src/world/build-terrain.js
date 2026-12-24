@@ -31,7 +31,7 @@ const AUTUMN = new THREE.Color(0xd8c49a);
 /** The high country: tawny grass over the tree line, grey rock, snow. */
 const MEADOW = new THREE.Color(0x7d6a3e);
 const CRAG = new THREE.Color(0x605f63);
-const SNOW = new THREE.Color(0xb4bccd);
+const SNOW = new THREE.Color(0xb4bccd).multiplyScalar(0.5);
 
 /**
  * Takes the ground's color to meadow, crag and snow by height and slope. The distant range is painted by it too.

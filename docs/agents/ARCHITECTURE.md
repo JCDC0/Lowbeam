@@ -151,7 +151,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/render/weather.js`, `rain.js` | The weather as numbers (`weatherLook`: wet, fog, streaks) and the rain, streaks moved in the vertex shader |
 | `src/world/build-lamp-glow.js` | The glow round every street lamp's head, to 1,400 m (all of the map's in one still instanced mesh, off by day, a halo in rain) |
 | `src/world/rain-cover.js` | Where it does not rain: the roof over any point (a deck, a canopy) and the grid of it round the camera the rain shader reads |
-| `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 12 lights per cell |
+| `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 16 lights per cell |
 | `src/render/fonts.js` | `FONT` (the two typefaces) and `loadFonts`, awaited before any canvas is drawn |
 | `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
 | `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
@@ -245,9 +245,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.46.0)
+## Current state (0.47.0)
 
-969 tests pass; the type check is clean. By area:
+973 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -260,6 +260,9 @@ Where two expressways face each other over a road (`facing`, `starts` in `net.js
 A building's floor goes by the ground at its front, what shows below is a `plinth`. A fence step in front of a door is a `gate` (`fences.js`; `gateOf` is what it interrupts): lower and lighter to look at, its box the same as the fence's, so nobody gets out through one.
 Sign gantries stand on viaducts too; every way into a lit crossing has a light (far left, far right, or over the line, `near`); poles stand behind narrow sidewalks; a board stands at the back of every turning place (`placeDeadEndBoards`); vending machines without a building near them are taken out again (`filterVending`); a town street's grade changes by 8 % over 4 m at most, 10 where crossings lie too close.
 After a jump of the camera all of the hidden ground is looked at in the same frame (`Horizon.update` says so).
+
+**Street lamps (0.47.0, `tasks/P24-1-town-lights.md`, `P22-night-audit.md`), Kuroshio only.** About 3,000 lamps. Every town street has a row (`placeLamps`, `planRunPositions` in `scatter.js`: the crossings first, 9 m past each, then at most 34 m apart): warm white downtown (`WARM_LED`), sodium on the main roads, at their crossings, on the bridge and at every exit's nose, and small cold ones on every second utility pole in the back streets (`POLE_LAMP` in `poles.js`). Mountain and forest roads stay dark on purpose.
+Machines are placed before lamps and poles, which keep clear of them. The pools of light fall off smoothly (no bands), and the shine of a wet road is `gWet` in `psx.js`. It costs 1.2 to 1.9 ms a frame in town at night.
 
 **What is drawn (0.37.0).** The picture reaches 1,500 m in dry air and 460 m in a storm (`airNear`, `airFar` in `weather.js`), the peaks and the towers farther; police and drivers still see by `fogNear` and `fogFar`. Four things pay for it, all in `World.update`:
 what lies outside the view is left out by squares of 256 m (`addCut` cuts the large meshes, `cutMesh`); what is too small to be seen from its distance is left out (`SMALL`), and past 450 m a building keeps only its main parts (`PLAIN`, `mainGroups`); what stands behind a hill is left out (`Horizon`: the terrain's skyline round the camera by direction, against the top of each square);

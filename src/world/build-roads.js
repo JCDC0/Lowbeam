@@ -211,8 +211,12 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
   const lane1 = walk ? 7 : 5;
   for (let r = 0; r < rows - 1; r++) {
     // Beside a deck or a bridge (or an embankment 0.6 m or higher) there is no dirt: that strip is concrete.
-    const isDeck = road.liftAt((r0 + r) * p.step) > 0.5;
+    const s0 = (r0 + r) * p.step;
+    const s1 = s0 + p.step;
+    const isDeck = road.liftAt(s0) > 0.5;
+    const whollyInJunction = !!(inJunction && inJunction.some(([a, b]) => s0 >= a && s1 <= b));
     for (let c = 0; c < nc - 1; c++) {
+      if (whollyInJunction && c >= lane0 && c < lane1) continue;
       const a = r * nc + c;
       const b = a + 1;
       const d = a + nc;
@@ -421,7 +425,7 @@ function mergeGroups(geos, groups) {
 const FUNNEL = 11;
 
 export function buildRoads(ground, grid) {
-  const shoulder = psxLambert({ map: shoulderTexture(), baked: true, wet: true });
+  const shoulder = psxLambert({ map: shoulderTexture(), baked: true });
   const mats = {
     asphalt: psxLambert({ map: asphaltTexture(), baked: true, wet: true }),
     gravel: psxLambert({ map: gravelTexture(), baked: true }),
@@ -486,7 +490,7 @@ export function buildRoads(ground, grid) {
     group.add(goreMesh);
   }
 
-  const junctionMat = psxLambert({ map: plainAsphaltTexture(), baked: true, wet: true });
+  const junctionMat = psxLambert({ map: plainAsphaltTexture(), baked: true, wet: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   for (const [key, cell] of buildJunctions(ground.junctions)) {
     const data = cell.b.geometry(['asphalt']);
     if (!data.geometry.attributes.position || !data.geometry.attributes.position.count) continue;
@@ -636,8 +640,8 @@ function markingMats() {
     }
     sg.putImageData(sImg, 0, 0);
     _markingMats = {
-      zebra: psxLambert({ map: canvasTexture(zc, { repeat: true, smooth: true }), baked: true, wet: true, alphaTest: 0.5, side: THREE.DoubleSide }),
-      stop: psxLambert({ map: canvasTexture(sc, { repeat: true, smooth: true }), baked: true, wet: true, side: THREE.DoubleSide }),
+      zebra: psxLambert({ map: canvasTexture(zc, { repeat: true, smooth: true }), baked: true, wet: true, alphaTest: 0.5, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
+      stop: psxLambert({ map: canvasTexture(sc, { repeat: true, smooth: true }), baked: true, wet: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }),
     };
   }
   return _markingMats;

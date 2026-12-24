@@ -169,8 +169,7 @@ const MIRROR = WET_SKY.replace('uWet * ', '').replace('(0.05 + 0.42 * flat_)', '
  * The pools in the fragment shader. A light with `spot` 1 is a street lamp head: it lights a
  * cone under it, full inside about 50 degrees from straight down and fading out by 66, with a
  * faint spill beyond so the road between lamps is not black. The rest are round point lights.
- * The light is cut into bands (POOL_BANDS steps) the way the PS1 shaded, which is what makes a
- * pool read as a shape on the road rather than a smooth glow.
+ * Smooth falloff with a short toe avoids hard cutoff rings while wet streaks stay soft and compressed.
  */
 const POOL_FRAGMENT = /* glsl */ `
 uniform float uWet;
@@ -189,8 +188,7 @@ void wetStreak(vec3 p, vec3 n, vec3 lp, float range, vec3 col, float e) {
   float width = 0.7 + 0.08 * max(a, 0.0);
   float puddle = smoothstep(0.5 - uWet * 0.35, 0.8, 0.5 + 0.5 * sin(p.x * 0.13 + 2.0 * sin(p.z * 0.11)) * sin(p.z * 0.17 + 2.0 * sin(p.x * 0.09)));
   float s = exp(-(c * c) / (width * width)) * along * clamp(e * 6.0, 0.0, 1.0) * mix(0.5, 1.0, puddle) * smoothstep(3.0, 14.0, length(p - cameraPosition));
-  s = floor(s * 4.0 + 0.5) / 4.0;
-  gWet += col * s * uWet * 1.6 * uLamp * uLamp;
+  gWet += col * s * uWet * 0.9 * uLamp * uLamp;
 }
 uniform sampler2D uPoolLights;
 uniform sampler2D uPoolCells;
@@ -213,7 +211,7 @@ vec3 beamLight(vec3 p, vec3 n) {
     float cone = smoothstep(uBeamDir[b].w, mix(uBeamDir[b].w, 1.0, 0.45), dot(-l, uBeamDir[b].xyz));
     float r = d / B.w;
     float e = cone * (1.0 - r) * (1.0 - r) * 1.6;
-    e = floor(e * POOL_BANDS + 0.35) / POOL_BANDS;
+    e = e * smoothstep(0.0, 0.05, e);
     sum += uBeamCol[b].rgb * e * clamp((dot(n, l) + 0.3) / 1.3, 0.0, 1.0) * (0.3 + 0.7 * uLamp);
   }
   return sum;
@@ -222,8 +220,8 @@ vec3 poolLight(vec3 p, vec3 n) {
   vec3 sum = beamLight(p, n);
   vec2 c = floor((p.xz - uPoolGrid.xy) / uPoolGrid.z);
   if (c.x < 0.0 || c.y < 0.0 || c.x >= uPoolGrid.w || c.y >= uPoolGrid.w) return sum;
-  for (int t = 0; t < 3; t++) {
-    vec4 ids = texelFetch(uPoolCells, ivec2(int(c.x) * 3 + t, int(c.y)), 0);
+  for (int t = 0; t < 4; t++) {
+    vec4 ids = texelFetch(uPoolCells, ivec2(int(c.x) * 4 + t, int(c.y)), 0);
     for (int k = 0; k < 4; k++) {
       float id = ids[k];
       if (id < 0.0) return sum;
@@ -240,11 +238,11 @@ vec3 poolLight(vec3 p, vec3 n) {
       float e;
       if (L1.w > 0.5) {
         float cone = smoothstep(0.41, 0.66, l.y);
-        e = mix(0.12, 1.0, cone) * (1.0 - r * r) * (1.0 - r * r) * 0.62;
+        e = mix(0.2, 1.0, cone) * (1.0 - r * r) * (1.0 - r * r) * 0.62;
       } else {
         e = (1.0 - r) * (1.0 - r);
       }
-      e = floor(e * POOL_BANDS + 0.35) / POOL_BANDS;
+      e = e * smoothstep(0.0, 0.05, e);
       wetStreak(p, n, L0.xyz, L0.w, L1.rgb, e);
       sum += L1.rgb * e * lam * uLamp;
     }
@@ -252,7 +250,6 @@ vec3 poolLight(vec3 p, vec3 n) {
   return sum;
 }
 `;
-const POOL_BANDS = 7;
 
 /**
  * What a glossy panel mirrors, in place of an environment map: the road below, a bright horizon, the
@@ -418,13 +415,13 @@ poolN = mat3(instanceMatrix) * poolN;
 poolW = modelMatrix * poolW;
 vPoolPos = poolW.xyz;
 vPoolN = normalize(mat3(modelMatrix) * poolN);`);
-      fs = `varying vec3 vBake;\n#define POOL_BANDS ${POOL_BANDS.toFixed(1)}\n#define BEAMS ${BEAMS}\n${POOL_FRAGMENT}${fs}`;
+      fs = `varying vec3 vBake;\n#define BEAMS ${BEAMS}\n${POOL_FRAGMENT}${fs}`;
       if (wet) extra += '\ndiffuseColor.rgb *= 1.0 - 0.4 * uWet;';
       extra += '\ntotalEmissiveRadiance += (uPoolsOn > 0.5 ? poolLight(vPoolPos, normalize(vPoolN)) : vBake) * diffuseColor.rgb;';
       if (wet) {
         for (const k of ['uEnvSky', 'uEnvHorizon']) shader.uniforms[k] = psxUniforms[k];
         fs = 'uniform vec3 uEnvSky;\nuniform vec3 uEnvHorizon;\n' + fs;
-        extra += '\ntotalEmissiveRadiance += gWet;' + (mirror ? MIRROR : WET_SKY);
+        extra += '\ntotalEmissiveRadiance += gWet / (1.0 + dot(gWet, vec3(0.33)));' + (mirror ? MIRROR : WET_SKY);
       }
     }
     if (wheels) {

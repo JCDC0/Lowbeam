@@ -25,7 +25,7 @@ export const DEPTH_BANDS = /** @type {const} */ ([1.5, 4, 9]);
 
 export const BAND_COLORS = /** @type {const} */ ({
   day: /** @type {const} */ ([0x5fa8a0, 0x2f7f8c, 0x1b5a78, 0x123f62]),
-  night: /** @type {const} */ ([0x17323a, 0x0f2633, 0x0a1b2a, 0x07121e]),
+  night: /** @type {const} */ ([0x111d30, 0x0c1626, 0x08101d, 0x050a14]),
 });
 
 export const FACET_RANGE = 0.12;
@@ -45,7 +45,7 @@ export const FOAM_LINE2_ALPHA = 0.4;
 
 export const LAKE_INLAND = 60;
 
-export const GLINT_COLOR = /** @type {const} */ ({ moon: 0xcfe0ff, sun: 0xfff2c8 });
+export const GLINT_COLOR = /** @type {const} */ ({ moon: 0x7f93b8, sun: 0xfff2c8 });
 export const GLINT_DEG = 14;
 export const GLINT_MIN = 40;
 export const GLINT_MAX = 900;

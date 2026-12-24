@@ -177,7 +177,7 @@ export class World {
     lamps.name = 'lamps';
     lamps.add(buildLamps(w.scatter.lamps, w.grid));
     w.addCut(lamps, SMALL.lamps);
-    w.lampGlow = new LampGlow(w.scatter.lamps);
+    w.lampGlow = new LampGlow([...w.scatter.lamps, ...w.scatter.poles.poles.flatMap((p) => p.lamp ?? [])]);
     w.add(w.lampGlow.mesh);
     w.addCut(buildVending(w.scatter.vending, w.grid), SMALL.vending);
     w.addCut(buildGuideSigns(w.scatter.guides, w.grid), SMALL.signs);

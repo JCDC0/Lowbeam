@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
-import { psxLambert, psxLine } from '../render/psx.js';
+import { psxBasic, psxLambert, psxLine } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { POLE, SAG, WIRES } from './poles.js';
 
@@ -49,6 +49,14 @@ export function buildPoles(line, grid) {
     for (const [wx, wy] of WIRES.slice(0, 3)) b.box('pole', wx, wy - 0.12, 0, 0.08, 0.16, 0.08);
     b.box('pole', 0.12, POLE.phone, 0, 0.3, 0.08, 0.08, { bottom: true });
     if (pole.transformer) b.box('pole', -0.42, POLE.arm - 1.6, 0, 0.55, 0.9, 0.55, { bottom: true });
+    if (pole.lamp) {
+      const { arm, dir, hy } = pole.lamp;
+      const lh = hy - pole.y;
+      const hx = dir * arm;
+      b.box('pole', dir * (arm / 2), lh + 0.05, 0, arm, 0.06, 0.06);
+      b.box('pole', hx, lh + 0.035, 0, 0.45, 0.07, 0.16, { bottom: false });
+      b.quad('lens', [hx - 0.21, lh - 0.002, -0.07], [hx + 0.21, lh - 0.002, -0.07], [hx + 0.21, lh - 0.002, 0.07], [hx - 0.21, lh - 0.002, 0.07]);
+    }
     b.pop();
   }
   const local = (pole, wx, wy) => {
@@ -73,14 +81,15 @@ export function buildPoles(line, grid) {
     }
   }
   const mat = psxLambert({ color: 0x8c8a84, baked: true });
+  const lensMat = psxBasic({ color: 0xd9ecff, lit: true });
   // A shade lighter than the night sky, as wires look lit by the street below; black ones vanish.
   const wireMat = psxLine({ color: 0x4a4f5a });
   for (const e of cells.values()) {
     const x = e.n ? e.x / e.n : 0;
     const z = e.n ? e.z / e.n : 0;
     if (!e.b.isEmpty()) {
-      const geo = e.b.geometry(['pole']);
-      const mesh = new THREE.Mesh(bakeGeometry(geo.geometry, grid, { wrap: 0.6 }), geo.keys.map(() => mat));
+      const geo = e.b.geometry(['pole', 'lens']);
+      const mesh = new THREE.Mesh(bakeGeometry(geo.geometry, grid, { wrap: 0.6 }), geo.keys.map((k) => (k === 'lens' ? lensMat : mat)));
       mesh.name = 'pole-chunk';
       group.add(mesh);
       chunks.push({ mesh, x, z });

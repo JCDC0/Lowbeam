@@ -191,6 +191,7 @@ export const ROADS = [
   },
   {
     id: 'minato', name: 'MINATO-DORI', jp: '港通り', cls: 'arterial', surface: 'asphalt', walk: 3,
+    lamps: [{ all: true, every: 30, town: true }],
     hw: 6.4, lanes: 4, limit: 60, priority: 2.83, smooth: 50, maxGrade: 0.08, lines: 'lanes',
     points: [
       [-2590, 1230], [-2850, 1400], [-3110, 1690], [-3260, 2010], [-3345, 2400], [-3330, 2740],
@@ -202,6 +203,7 @@ export const ROADS = [
   },
   {
     id: 'futo', name: 'FUTO-DORI', jp: '埠頭通り', cls: 'arterial', surface: 'asphalt', walk: 1.5,
+    lamps: [{ all: true, every: 30, town: true }],
     hw: 6.4, lanes: 4, limit: 50, priority: 2.745, smooth: 30, maxGrade: 0.07, lines: 'lanes',
     points: [
       [-3104.5, 3119.8], [-3098, 3170], [-3088, 3225], [-3058, 3256], [-3010, 3262], [-2940, 3262], [-2890, 3260],
@@ -213,6 +215,7 @@ export const ROADS = [
   },
   {
     id: 'ohashi', name: 'HOSHI GREAT BRIDGE', jp: '星島大橋', cls: 'arterial', surface: 'asphalt',
+    lamps: [{ all: true, every: 45, deckEdge: true }],
     hw: 6.4, lanes: 4, limit: 90, priority: 2.82, smooth: 50, maxGrade: 0.075, lines: 'lanes',
     lifts: [
       { at: [521.6, 1059.9], height: 7.4, half: 196, flat: 36 },
@@ -297,6 +300,7 @@ export const ROADS = [
   },
   {
     id: 'chuo', name: 'CHUO-DORI', jp: '中央通り', cls: 'arterial', surface: 'asphalt', walk: 3,
+    lamps: [{ all: true, every: 30, town: true }],
     hw: 6.4, lanes: 4, limit: 60, priority: 2.75, smooth: 50, maxGrade: 0.06, lines: 'lanes',
     points: [
       [-3260, 2010], [-2980, 1990], [-2470, 1990], [-2060, 1880], [-1770, 1700], [-1500, 1590],

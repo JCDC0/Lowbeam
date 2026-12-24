@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.47.0 (2026-12-25)
+
+- The towns have street lamps: along every street, at the crossings, on the bridge and at the expressway's exits. Before, 8 of 332 roads had any. The mountains stay dark.
+- Light falls off softly instead of in rings, and a wet road shines without glaring.
+- Lit yards, warehouses and gardens; darker snow, sea and bridge cables at night.
+- Center lines no longer run through crossings.
+
 ## 0.46.0 (2026-12-25)
 
 - Three new cars, our own takes on legends: the Hachi 1600 (light, slow in a line, the best grip of all, raised lamps, black and white), the Senko RS (two rotors that stumble at idle and buzz at the top) and the Suzaku RZ (a big turbo and a hoop wing). Each has its body, cabin, instruments, sound and four paints, and street racers drive them too.
