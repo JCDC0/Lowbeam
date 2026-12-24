@@ -22,6 +22,8 @@ import { TrafficNet } from './traffic/net.js';
 import { TrafficSim } from './traffic/sim.js';
 import { TrafficRenderer } from './traffic/render.js';
 import { Debris } from './traffic/debris.js';
+import { Cash } from './race/cash.js';
+import { CashView } from './race/cash-view.js';
 import { DebrisView } from './traffic/debris-view.js';
 import { launch, stepHop } from './traffic/tumble.js';
 import { OilSlicks } from './world/oil.js';
@@ -273,12 +275,17 @@ export class Drive {
     this.raceEndTimer = 0;
     this.raceBannerAt = -Infinity;
     this.evadeHintAt = -Infinity;
+    /** The race the player was last told about. @type {any} */
+    this.toldRace = null;
     this.trafficView = new TrafficRenderer(world.root, world.models);
     world.shadows.movers.add(this.trafficView.root);
     this.damageFx = new DamageFx(world.root);
     this.oil = new OilSlicks();
     this.debris = new Debris();
     this.debrisView = new DebrisView(world.root);
+    this.cash = new Cash();
+    this.cashView = new CashView(world.root);
+    world.shadows.movers.add(this.cashView.mesh);
     /** Meters since the last drop of oil: the player's (0) and the hurt units'. @type {Map<number, number>} */
     this.oilRun = new Map();
     this.sparkTimer = 0;
@@ -1630,6 +1637,14 @@ export class Drive {
     this.debris.step(dt, this.traffic.groundAt, this.traffic.hitWorld);
     for (const h of this.debris.takeHits()) audio.damage?.part(h.kind, h.hit, Math.hypot(h.x - s.x, h.z - s.z), panOf(s, h.x, h.z));
     this.debrisView.update(this.debris);
+    const found = this.cash.step(dt, this.traffic.groundAt, s, this.traffic.agents);
+    this.cashView.update(this.cash);
+    if (found) {
+      this.money += found;
+      store.set('money', this.money);
+      this.hud.gain(found);
+      audio.cash();
+    }
     this.oilView.update(this.oil);
   }
 
@@ -1766,7 +1781,8 @@ export class Drive {
     if (chased) this.bank.take();
     this.money -= owed;
     store.set('money', this.money);
-    this.toast(`${chased ? 'YOU LEFT A PURSUIT   FINE' : 'YOUR WRECK WAS TOWED  '} ¥${owed.toLocaleString('en-US')}`, 4);
+    const fine = owed ? `${chased ? '   FINE' : '  '} ¥${owed.toLocaleString('en-US')}` : '';
+    this.toast(`${chased ? 'YOU LEFT A PURSUIT' : 'YOUR WRECK WAS TOWED'}${fine}`, 4);
   }
 
   /**
@@ -1796,6 +1812,7 @@ export class Drive {
     /** @type {any} */ (this.car.state).tune = /** @type {any} */ (spec).tune;
     this.oil.clear();
     this.debris.clear();
+    this.cash.clear();
     this.oilRun.clear();
     this.bay = null;
     this.garageAt = -Infinity;
@@ -2220,6 +2237,20 @@ export class Drive {
   }
 
   /**
+   * How far left of the road's middle a lane through the toll gates runs, near one: between the lanes stand the booths. Null anywhere else.
+   * @param {any} spot @param {any} s
+   */
+  tollLane(spot, s) {
+    if (!this.world.scatter.highway.plazas.some((/** @type {any} */ pl) => Math.hypot(pl.x - s.x, pl.z - s.z) < 260)) return null;
+    const at = this.trafficNet.locate(s.x, s.z, s.yaw, s.y + 1);
+    if (!at) return null;
+    const p = this.trafficNet.sample(at.lane, Math.min(at.lane.length, at.s + 20), { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const { path } = spot.road;
+    const q = path.sample(path.nearest(p.x, p.z).s);
+    return ((p.x - q.x) * q.tz - (p.z - q.z) * q.tx) * (q.tx * Math.sin(s.yaw) + q.tz * Math.cos(s.yaw) >= 0 ? 1 : -1);
+  }
+
+  /**
    * One step of the drive with nobody at the wheel, for the map: no key counts and the car holds its road (`holdRoad`) at the speed it had
    * when the coasting began.
    * @param {number} dt
@@ -2231,6 +2262,7 @@ export class Drive {
     if (this.coasting === null) this.coasting = { speed: s.speed, left: null };
     const spot = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     const on = this.world.ground.roads.query(s.x, s.z, spot, 0, -Infinity, s.y + 1);
+    if (on) this.coasting.left = this.tollLane(spot, s) ?? this.coasting.left;
     const hold = holdRoad(s, this.car.spec, on ? /** @type {any} */ (spot) : null, this.coasting, this.traffic.agents);
     this.input = /** @type {any} */ ({ pressed: () => false, held: () => false, drive: () => hold, rumble: () => {}, bindings: input.bindings });
     try {
@@ -2355,14 +2387,19 @@ export class Drive {
         : `BOXED IN   ${this.keyOf('brake')}  REVERSE OUT`;
     }
     const canJoin = !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
+    if (canJoin && !this.police.active && canJoin !== this.toldRace) {
+      this.toldRace = canJoin;
+      if (this.time - this.raceBannerAt >= 45) {
+        this.raceBannerAt = this.time;
+        this.banner('STREET RACE', { sub: `${this.keyOf('challenge')} TO JOIN   ${canJoin.count} RACERS`, tone: 'amber' });
+      }
+    }
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
       if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
         const duel = !this.duel && !this.jobs.job && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
-        if (duel || !this.police.active) prompt = duel
-          ? `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
-          : `RIVAL  ${rival.agent.kind.name}   ${rival.ahead ? 'AHEAD' : 'BEHIND'} ${Math.round(rival.distance)} M`;
+        if (duel) prompt = `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`;
       }
     }
     // Kuro Pass time attack: stopped on the start line, F begins a run. F is also the
@@ -2461,6 +2498,7 @@ export class Drive {
       ? { x: s.x, z: s.z, yaw: s.yaw, vx: s.vx, vz: s.vz, width: spec.width, length: spec.length, offset: spec.cgToFront - spec.wheelbase / 2 }
       : null;
     const bang = this.traffic.collideWithPlayer(s, spec);
+    for (const { a, hit } of this.traffic.struck) this.cash.burst(a, hit, s, a.mode === 'wreck' || !!a.destroyed);
     if (rival && rivalBefore && playerBefore && rival.playerHitAt === this.traffic.time) {
       const who = duelHit(playerBefore, rivalBefore);
       if (who) this.recordDuelHit(who);

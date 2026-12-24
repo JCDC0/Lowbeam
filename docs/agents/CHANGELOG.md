@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.48.0 (2026-12-25)
+
+- Yen bills fly out of the cars you hit: many from racers, a few from the police, one from a civilian. Drive through them to take them. Other cars take them too and keep them until somebody hits them.
+- Passing an oncoming patrol in the next lane no longer starts a pursuit for being TOO CLOSE.
+- With the map open, the car drives through the toll gates and not into them.
+- A street race is announced when you come beside it, with the key to join. The line about rivals behind you, which changed every second, is gone.
+- The main menu shows your money and your police record.
+- Four kinds of shopfront, signs that are right by day and by night, warning boards with lamps, light at job places and lay-bys, no more holes in a storm's sky.
+- Banners keep the space between their two halves, and nobody is fined 0 yen.
+
 ## 0.47.1 (2026-12-25)
 
 - Stop lines and zebra crossings look worn instead of full of black holes.

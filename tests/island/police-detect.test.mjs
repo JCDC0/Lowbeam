@@ -35,12 +35,12 @@ test('a ram starts a pursuit even when nobody has seen the player for a while', 
 });
 
 /** A unit standing at x 2.5 and a player passing it at `kmh`. */
-function pass(kmh, gap = 2.5) {
+function pass(kmh, gap = 2.5, uz = 0) {
   const dir = new PoliceDirector({ rand: () => 0.3 });
   const v = kmh / 3.6;
   const orders = dir.update(DT, {
     player: { x: 0, z: 0, speed: v, vx: 0, vz: v },
-    units: [{ id: 7, x: gap, z: 0, yaw: 0, d: gap, clear: true, kind: 'police', vx: 0, vz: 0 }],
+    units: [{ id: 7, x: gap, z: 0, yaw: 0, d: gap, clear: true, kind: 'police', vx: 0, vz: uz }],
     patrols: 2, money: 1e6, limit: 200,
   });
   return { dir, orders };
@@ -52,6 +52,8 @@ test('shaving past a unit fast provokes it at once; a slow pass or a wide one do
   assert.ok(fast.orders.events.some((e) => e.type === 'provoked'));
   assert.equal(pass(50).dir.active, false, 'a slow pass is nothing');
   assert.equal(pass(NEAR_MISS.speed * 3.6 + 20, NEAR_MISS.range + 2).dir.active, false, 'a wide pass is nothing');
+  assert.equal(pass(70, 3.2, -14).dir.active, false, 'a patrol that comes the other way in the next lane is nobody\'s fault');
+  assert.equal(pass(70, 2.3, -14).dir.active, true, 'shaving past it is');
 });
 
 test('the orders name the units watching the player and how full the bar is', () => {

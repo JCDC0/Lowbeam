@@ -383,6 +383,8 @@ export class TrafficSim {
     /** @type {number[]} */
     /** How fast the player slides along the car they touch, m/s, and on which side of them it is: 1 their left (`collideWithPlayer`). */
     this.rub = { slide: 0, side: 1 };
+    /** The cars the player struck in the last `collideWithPlayer`, for the money that flies out of them. @type {{ a: Agent, hit: number }[]} */
+    this.struck = [];
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
@@ -5013,6 +5015,7 @@ export class TrafficSim {
   collideWithPlayer(state, spec) {
     let hardest = 0;
     this.rub.slide = 0;
+    this.struck.length = 0;
     const me = bodyOf(state, spec);
     // A unit after a racer that runs into a standing player did it itself.
     const standing = Math.hypot(state.vx, state.vz) < 2;
@@ -5047,6 +5050,7 @@ export class TrafficSim {
           }
           if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
           this.knock(a, hit, spec.mass, { fromPlayer: true });
+          if (!standing && !a.barrier) this.struck.push({ a, hit });
         }
       } else {
         const body = this.bodyOfAgent(a);
@@ -5067,6 +5071,7 @@ export class TrafficSim {
           if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
         }
         this.knock(a, hit, spec.mass, { fromPlayer: true });
+        if (!standing && !a.barrier) this.struck.push({ a, hit });
       }
     }
     return hardest;

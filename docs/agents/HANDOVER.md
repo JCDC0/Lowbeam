@@ -40,6 +40,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
+| Yen bills, fairer pursuits, shopfronts and signs (0.48.0) | a racer, a police car and a civilian rammed by script on the expressway, the bills seen; others picking them up only in tests; the sound of the money not heard; three drives of three to four minutes logged |
 | Street lamps (0.47.0) | twelve places seen by night and four in a storm; two pole lamps at Hoshi stand within a meter of a signal pole; 72 of 429 lit crossings outside the towns still have no lamp |
 | Three new cars (0.46.0) | seen from all sides, in the cabin, over the hood and from behind; nobody has heard their engines or driven them by hand |
 | Live dashboards (0.45.0) | all five cabins seen by night, two driving; the three new engines were measured, nobody has listened to them |

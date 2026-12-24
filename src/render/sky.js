@@ -89,11 +89,13 @@ void main() {
   if (y > 0.0 && uCloud > 0.01) {
     vec2 p = d.xz / (y + 0.2) * 1.4 + vec2(uTime * 0.012, uTime * 0.005);
     float n = fbm(p);
-    float t = mix(0.7, 0.2, uCloud);
+    float overcast = smoothstep(0.8, 1.0, uCloud);
+    float t = mix(0.7, 0.2, uCloud) - 0.14 * overcast;
     float cov = smoothstep(t, t + 0.14, n) * smoothstep(0.0, 0.14, y);
     float nSun = fbm(p + uSunDir.xz * 0.12);
     float shade = clamp(1.0 - smoothstep(t, t + 0.35, n) * 0.7 + (n - nSun) * 2.5, 0.0, 1.0);
-    c = mix(c, mix(uCloudDark, uCloudLit, shade), cov);
+    vec3 cloudDark = mix(uCloudDark, max(uCloudDark, vec3(0.006995, 0.01033, 0.021219)), overcast);
+    c = mix(c, mix(cloudDark, uCloudLit, shade), cov);
   }
   gl_FragColor = vec4(c, 1.0);
 }

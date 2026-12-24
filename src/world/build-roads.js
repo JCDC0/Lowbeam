@@ -12,7 +12,7 @@
  */
 
 import * as THREE from 'three';
-import { psxLambert } from '../render/psx.js';
+import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
 import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
@@ -424,7 +424,7 @@ function mergeGroups(geos, groups) {
 /** Meters over which a dirt track widens toward its mouth. */
 const FUNNEL = 11;
 
-export function buildRoads(ground, grid) {
+export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   const shoulder = psxLambert({ map: shoulderTexture(), baked: true });
   const mats = {
     asphalt: psxLambert({ map: asphaltTexture(), baked: true, wet: true }),
@@ -507,10 +507,29 @@ export function buildRoads(ground, grid) {
     group.add(mesh);
   }
 
-  const deadEnds = buildDeadEndBoards(placeDeadEndBoards(ground), grid);
+  const deadEnds = buildDeadEndBoards(boards, grid);
   if (deadEnds) group.add(deadEnds);
+  const deadEndLamps = buildDeadEndLamps(boards);
+  if (deadEndLamps) group.add(deadEndLamps);
 
   return group;
+}
+
+/** One mesh for the two amber warning lamps mounted atop every dead-end board. */
+function buildDeadEndLamps(boards) {
+  if (!boards.length) return null;
+  const b = new MeshBuilder();
+  for (const db of boards) {
+    b.push(db.x, db.y, db.z, db.yaw);
+    const y = db.bottom + db.h + 0.07;
+    for (const u of [-db.w * 0.35, db.w * 0.35]) {
+      b.box('lamp', u, y, -0.04, 0.16, 0.14, 0.1, { bottom: true });
+    }
+    b.pop();
+  }
+  const mesh = new THREE.Mesh(b.geometry(['lamp']).geometry, psxBasic({ color: 0xffa020, lit: true }));
+  mesh.name = 'dead-end-lamps';
+  return mesh;
 }
 
 /** One mesh (one draw call) for all red-and-white chevron barrier boards behind dead-end spurs. */
@@ -563,9 +582,9 @@ function deadEndMat() {
   g.fillStyle = '#555a60';
   g.fillRect(0, 0, W, H);
   const bh = 96;
-  g.fillStyle = '#f2f2ee';
+  g.fillStyle = '#b9b6ab';
   g.fillRect(0, 0, W, bh);
-  g.fillStyle = '#d42a24';
+  g.fillStyle = '#c0241f';
   const step = 32;
   const mid = W / 2;
   for (let k = 0; k < mid; k += step) {
@@ -588,7 +607,8 @@ function deadEndMat() {
     g.closePath();
     g.fill();
   }
-  _deadEndMat = psxLambert({ map: canvasTexture(c, { smooth: true }), baked: true, side: THREE.DoubleSide });
+  const tex = canvasTexture(c, { smooth: true });
+  _deadEndMat = psxLambert({ map: tex, emissiveMap: tex, emissive: 0x2c2c2c, baked: true, side: THREE.DoubleSide });
   return _deadEndMat;
 }
 

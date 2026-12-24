@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
-import { psxBasic, psxLambert } from '../render/psx.js';
+import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { VENDING } from './vending.js';
@@ -37,7 +37,7 @@ export function buildVending(machines, grid) {
   const atlas = frontAtlas();
   const mats = {
     body: psxLambert({ color: 0xd8d8d4, baked: true }),
-    front: psxBasic({ map: atlas, color: 0xe6e6e6, side: THREE.DoubleSide }),
+    front: psxLambert({ map: atlas, emissiveMap: atlas, color: 0xb4b8bc, emissive: 0xc8c8c8, baked: true, side: THREE.DoubleSide }),
   };
   const b = new MeshBuilder();
   const { w, d, h } = VENDING;

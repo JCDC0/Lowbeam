@@ -156,7 +156,7 @@ export class World {
     w.ocean.setLook(w.look, w.weather);
     w.add(w.ocean.group);
     await step('LAYING THE ROADS');
-    const roads = buildRoads(w.ground, w.grid);
+    const roads = buildRoads(w.ground, w.grid, w.scatter.deadEnds);
     w.add(roads);
     w.groundChunks.push(...roads.userData.chunks);
     w.addCut(buildBridges(w.scatter.bridges, w.ground, w.grid));
@@ -329,6 +329,7 @@ export class World {
     const look = weatherLook(level);
     this.applyWeather(level, look.wet, look.cloud);
     this.applySky();
+    this.rain.update(0, level);
   }
 
   /** Lets the weather change by itself, from a dry road. */

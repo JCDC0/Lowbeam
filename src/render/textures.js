@@ -1345,86 +1345,229 @@ export function brandTexture(brand) {
   });
 }
 
+/** @param {string} hex @param {number} k */
+function dimHex(hex, k) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = clampByte(((n >> 16) & 255) * k);
+  const gg = clampByte(((n >> 8) & 255) * k);
+  const b = clampByte((n & 255) * k);
+  return `#${((1 << 24) | (r << 16) | (gg << 8) | b).toString(16).slice(1)}`;
+}
+
+/**
+ * Draws the shelf shopfront tile (128 by 128) with its top at `oy`.
+ * @param {CanvasRenderingContext2D} g @param {number} oy @param {boolean} seamless
+ */
+function drawShopShelves(g, oy, seamless) {
+  const S = 128;
+  const rng = makeRng(37);
+  const wall = g.createLinearGradient(0, oy, 0, oy + S);
+  wall.addColorStop(0, '#fff5dc');
+  wall.addColorStop(0.7, '#eadbc0');
+  wall.addColorStop(1, '#c8b89a');
+  g.fillStyle = wall;
+  g.fillRect(0, oy, S, S);
+  g.fillStyle = 'rgba(255,255,240,0.85)';
+  g.fillRect(10, oy + 10, S - 20, 6);
+  const palettes = [
+    ['#c84232', '#f0e6cc'],
+    ['#2f62a6', '#e4ecf4'],
+    ['#d6a838', '#422f1a'],
+    ['#46884a', '#edf0dc'],
+    ['#d8d2c4', '#9e322a'],
+  ];
+  for (const baseSy of [34, 60, 86, 112]) {
+    const sy = oy + baseSy;
+    g.fillStyle = '#7a6e58';
+    g.fillRect(4, sy + 4, S - 8, 2);
+    g.fillStyle = '#baa88c';
+    g.fillRect(4, sy, S - 8, 4);
+    let x = 8;
+    while (x < S - 14) {
+      const [body, label] = rng.pick(palettes);
+      const kind = rng.int(0, 2);
+      if (kind === 0) {
+        const bw = rng.int(5, 7);
+        const bh = rng.int(14, 18);
+        g.fillStyle = body;
+        g.fillRect(x, sy - bh, bw, bh);
+        g.fillRect(x + 1, sy - bh - 3, bw - 2, 3);
+        g.fillStyle = label;
+        g.fillRect(x, sy - bh + 5, bw, 5);
+        x += bw + rng.int(1, 3);
+      } else if (kind === 1) {
+        const bw = rng.int(9, 13);
+        const bh = rng.int(12, 16);
+        g.fillStyle = body;
+        g.fillRect(x, sy - bh, bw, bh);
+        g.fillStyle = label;
+        g.fillRect(x + 1, sy - bh + 3, bw - 2, 4);
+        g.fillStyle = 'rgba(0,0,0,0.2)';
+        g.fillRect(x + bw - 2, sy - bh, 2, bh);
+        x += bw + rng.int(2, 3);
+      } else {
+        const cw = 6;
+        const ch = 10;
+        for (let stack = 0; stack < 2; stack++) {
+          const cy = sy - ch * (stack + 1);
+          g.fillStyle = body;
+          g.fillRect(x, cy, cw, ch);
+          g.fillStyle = label;
+          g.fillRect(x, cy + 3, cw, 3);
+          g.fillStyle = '#c8cccf';
+          g.fillRect(x, cy, cw, 1);
+        }
+        x += cw + rng.int(2, 3);
+      }
+    }
+    g.fillStyle = '#f2efe6';
+    for (let tx = 10; tx < S - 14; tx += 18) g.fillRect(tx, sy + 1, 7, 2);
+  }
+  g.save();
+  if (seamless) {
+    g.beginPath();
+    g.rect(0, oy, S, S);
+    g.clip();
+  }
+  g.strokeStyle = 'rgba(255,255,245,0.20)';
+  g.lineWidth = 6;
+  g.beginPath();
+  g.moveTo(28, oy);
+  g.lineTo(4, oy + S);
+  g.stroke();
+  g.restore();
+  g.fillStyle = '#3a3e44';
+  if (seamless) {
+    g.fillRect(0, oy, 2, S);
+    g.fillRect(S - 2, oy, 2, S);
+  } else {
+    g.fillRect(0, oy, 4, S);
+  }
+  g.fillRect(0, oy, S, 8);
+  g.fillRect(62, oy, 4, S);
+  g.fillRect(0, oy + S - 6, S, 6);
+}
+
 /** A lit shop front seen through the glass (128 px): shelves with bottles, boxes, cans and labels. */
 export function shopTexture() {
   return cached('shopfront', () => {
     const S = 128;
     const c = makeCanvas(S, S);
     const g = c.getContext('2d');
-    const rng = makeRng(37);
-    const wall = g.createLinearGradient(0, 0, 0, S);
-    wall.addColorStop(0, '#fff5dc');
-    wall.addColorStop(0.7, '#eadbc0');
-    wall.addColorStop(1, '#c8b89a');
-    g.fillStyle = wall;
-    g.fillRect(0, 0, S, S);
-    g.fillStyle = 'rgba(255,255,240,0.85)';
-    g.fillRect(10, 10, S - 20, 6);
-    const palettes = [
-      ['#c84232', '#f0e6cc'],
-      ['#2f62a6', '#e4ecf4'],
-      ['#d6a838', '#422f1a'],
-      ['#46884a', '#edf0dc'],
-      ['#d8d2c4', '#9e322a'],
-    ];
-    for (const sy of [34, 60, 86, 112]) {
-      g.fillStyle = '#7a6e58';
-      g.fillRect(4, sy + 4, S - 8, 2);
-      g.fillStyle = '#baa88c';
-      g.fillRect(4, sy, S - 8, 4);
-      let x = 8;
-      while (x < S - 14) {
-        const [body, label] = rng.pick(palettes);
-        const kind = rng.int(0, 2);
-        if (kind === 0) {
-          const bw = rng.int(5, 7);
-          const bh = rng.int(14, 18);
-          g.fillStyle = body;
-          g.fillRect(x, sy - bh, bw, bh);
-          g.fillRect(x + 1, sy - bh - 3, bw - 2, 3);
-          g.fillStyle = label;
-          g.fillRect(x, sy - bh + 5, bw, 5);
-          x += bw + rng.int(1, 3);
-        } else if (kind === 1) {
-          const bw = rng.int(9, 13);
-          const bh = rng.int(12, 16);
-          g.fillStyle = body;
-          g.fillRect(x, sy - bh, bw, bh);
-          g.fillStyle = label;
-          g.fillRect(x + 1, sy - bh + 3, bw - 2, 4);
-          g.fillStyle = 'rgba(0,0,0,0.2)';
-          g.fillRect(x + bw - 2, sy - bh, 2, bh);
-          x += bw + rng.int(2, 3);
-        } else {
-          const cw = 6;
-          const ch = 10;
-          for (let stack = 0; stack < 2; stack++) {
-            const cy = sy - ch * (stack + 1);
-            g.fillStyle = body;
-            g.fillRect(x, cy, cw, ch);
-            g.fillStyle = label;
-            g.fillRect(x, cy + 3, cw, 3);
-            g.fillStyle = '#c8cccf';
-            g.fillRect(x, cy, cw, 1);
-          }
-          x += cw + rng.int(2, 3);
-        }
-      }
-      g.fillStyle = '#f2efe6';
-      for (let tx = 10; tx < S - 14; tx += 18) g.fillRect(tx, sy + 1, 7, 2);
-    }
-    g.strokeStyle = 'rgba(255,255,245,0.20)';
-    g.lineWidth = 6;
-    g.beginPath();
-    g.moveTo(28, 0);
-    g.lineTo(4, S);
-    g.stroke();
-    g.fillStyle = '#3a3e44';
-    g.fillRect(0, 0, 4, S);
-    g.fillRect(0, 0, S, 8);
-    g.fillRect(62, 0, 4, S);
-    g.fillRect(0, S - 6, S, 6);
+    drawShopShelves(g, 0, false);
     return canvasTexture(c, { repeat: true, smooth: true });
+  });
+}
+
+/**
+ * Four 128 by 128 shopfront tiles stacked vertically (128 by 512), each seamless left-to-right:
+ * 0 shelves, 1 izakaya (0.8 brightness), 2 cafe/barber, 3 closed shutter (0.35 brightness).
+ */
+export function shopfrontAtlas() {
+  return cached('shopfront-atlas', () => {
+    const S = 128;
+    const c = makeCanvas(S, S * 4);
+    const g = c.getContext('2d');
+
+    drawShopShelves(g, 0, true);
+
+    {
+      const oy = S;
+      const d = (hex) => dimHex(hex, 0.8);
+      g.fillStyle = d('#3a2618');
+      g.fillRect(0, oy, S, S);
+      g.fillStyle = d('#26180f');
+      for (let y = 8; y < S; y += 12) g.fillRect(0, oy + y, S, 1);
+      g.fillStyle = d('#ffca7a');
+      g.fillRect(0, oy + 40, S, 52);
+      g.fillStyle = d('#3a2618');
+      g.fillRect(32, oy + 40, 2, 52);
+      g.fillRect(64, oy + 40, 2, 52);
+      g.fillRect(96, oy + 40, 2, 52);
+      g.fillStyle = d('#2c1c12');
+      g.fillRect(0, oy + 92, S, 4);
+      for (let i = 0; i < 5; i++) {
+        const nx = 3 + i * 25;
+        g.fillStyle = d('#7c1f1c');
+        g.fillRect(nx, oy + 34, 22, 28);
+        g.fillStyle = d('#f0e2c8');
+        g.fillRect(nx + 7, oy + 43, 8, 2);
+        g.fillRect(nx + 10, oy + 41, 2, 12);
+        g.fillRect(nx + 6, oy + 49, 10, 2);
+      }
+      for (const lx of [12, 104]) {
+        g.fillStyle = d('#1e1410');
+        g.fillRect(lx + 2, oy + 56, 8, 2);
+        g.fillRect(lx + 2, oy + 74, 8, 2);
+        g.fillStyle = d('#e2482c');
+        g.fillRect(lx, oy + 58, 12, 16);
+        g.fillStyle = d('#ff9e70');
+        g.fillRect(lx + 2, oy + 62, 8, 8);
+      }
+    }
+
+    {
+      const oy = S * 2;
+      g.fillStyle = '#1f3a30';
+      g.fillRect(0, oy, S, S);
+      g.fillStyle = '#e9d9b4';
+      g.fillRect(3, oy + 14, S - 6, 86);
+      g.fillStyle = '#8a6a44';
+      g.fillRect(3, oy + 84, S - 6, 16);
+      g.fillStyle = '#6b5030';
+      g.fillRect(3, oy + 84, S - 6, 3);
+      for (const lx of [26, 64, 102]) {
+        g.fillStyle = '#2a2a2a';
+        g.fillRect(lx - 1, oy + 14, 2, 20);
+        g.fillStyle = 'rgba(255,240,200,0.35)';
+        g.fillRect(lx - 10, oy + 32, 20, 14);
+        g.fillStyle = '#fff0c8';
+        g.fillRect(lx - 5, oy + 32, 10, 6);
+      }
+      for (const px of [12, 104]) {
+        g.fillStyle = '#5e3c28';
+        g.fillRect(px + 2, oy + 86, 8, 12);
+        g.fillStyle = '#233b27';
+        g.fillRect(px + 5, oy + 60, 2, 26);
+        for (const [lx, ly, lw] of [[-6, 74, 11], [7, 70, 11], [-8, 62, 13], [7, 58, 13], [-3, 50, 9], [6, 48, 8]]) g.fillRect(px + lx, oy + ly, lw, 5);
+      }
+      g.fillStyle = '#162821';
+      g.fillRect(0, oy + 100, S, 3);
+      g.fillRect(0, oy + 124, S, 4);
+    }
+
+    {
+      const oy = S * 3;
+      const d = (hex) => dimHex(hex, 0.35);
+      g.fillStyle = d('#6d7074');
+      g.fillRect(0, oy, S, S);
+      for (let y = 0; y < S; y += 6) {
+        g.fillStyle = d('#4c4f53');
+        g.fillRect(0, oy + y, S, 1);
+        g.fillStyle = d('#808488');
+        g.fillRect(0, oy + y + 1, S, 1);
+      }
+      const foot = g.createLinearGradient(0, oy + 88, 0, oy + S);
+      foot.addColorStop(0, 'rgba(0,0,0,0)');
+      foot.addColorStop(1, 'rgba(0,0,0,0.45)');
+      g.fillStyle = foot;
+      g.fillRect(0, oy + 88, S, 40);
+      g.fillStyle = d('#d8d2c0');
+      g.fillRect(57, oy + 62, 14, 18);
+      g.fillStyle = d('#4a4842');
+      g.fillRect(59, oy + 66, 10, 2);
+      g.fillRect(59, oy + 70, 8, 2);
+      g.fillRect(59, oy + 74, 10, 2);
+      g.fillStyle = 'rgba(255,216,144,0.16)';
+      g.fillRect(42, oy + 11, 44, 16);
+      g.fillStyle = d('#ffd890');
+      g.fillRect(54, oy + 6, 20, 5);
+    }
+
+    const t = canvasTexture(c, { smooth: true });
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.ClampToEdgeWrapping;
+    return t;
   });
 }
 

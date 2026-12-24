@@ -511,7 +511,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   paint-order: stroke fill;
   font-size: 17px;
   letter-spacing: 0.1em;
-  white-space: nowrap;
+  white-space: pre;
   max-width: 92vw;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -572,6 +572,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 .banner span {
   display: block;
+  white-space: pre;
   margin-top: 6px;
   font-size: 14px;
   letter-spacing: 0.15em;
@@ -665,6 +666,26 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   transition: opacity 0.35s ease;
 }
+#hud .gain {
+  position: absolute;
+  right: 3vw;
+  top: calc(4vh + 44px);
+  font-size: clamp(14px, 1.5vw, 20px);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  color: #9fe6a8;
+  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
+  opacity: 0;
+}
+#hud .gain.pop {
+  animation: gain-pop 1.9s ease-out;
+}
+@keyframes gain-pop {
+  0% { opacity: 1; letter-spacing: 0.16em; }
+  12% { letter-spacing: 0.08em; }
+  70% { opacity: 1; }
+  100% { opacity: 0; }
+}
 #ui.in-pursuit #hud .money,
 #ui.in-pursuit #hud .atrisk {
   opacity: 0;
@@ -678,7 +699,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   padding: 7px 46px;
   font-size: 13px;
   letter-spacing: 0.12em;
-  white-space: nowrap;
+  white-space: pre;
   text-shadow: 0 0 3px #000, 0 1px 2px #000;
   background: radial-gradient(closest-side, #000a, #0006 60%, #0000);
 }
@@ -1286,6 +1307,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   color: var(--ink);
 }
 .ac-info-badge {
+  white-space: pre;
   margin-top: 18px;
   padding: 8px 12px;
   font-family: var(--font-display);

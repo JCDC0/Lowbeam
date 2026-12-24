@@ -133,7 +133,7 @@ export function cleanRailTrack(slots, { closed = false, minRun = RAIL_MIN_RUN, m
  * @param {import('./scatter.js').Box[]} boxes @param {import('./scatter.js').Circle[]} circles
  * @param {import('./scatter.js').BakeLight[]} lights
  */
-export function placeHighway(ground, boxes, circles, lights) {
+export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDeadEndBoards(ground)) {
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
   const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
   // The carriageway's rail stops where a slip road runs along its edge and stays open past
@@ -355,7 +355,7 @@ export function placeHighway(ground, boxes, circles, lights) {
     boxes.push({ x: seg.x, z: seg.z, hx: 0.16, hz: seg.len / 2, yaw: seg.yaw, y0: seg.y - 0.4, y1: seg.y + RAIL.high });
   }
 
-  for (const db of placeDeadEndBoards(ground)) {
+  for (const db of deadEnds) {
     boxes.push({ x: db.x, z: db.z, hx: db.w / 2, hz: 0.14, yaw: db.yaw, y0: db.foot, y1: db.y + db.bottom + db.h });
   }
 

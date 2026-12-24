@@ -544,11 +544,12 @@ function buildStation(st, grid) {
   b.pop();
 
   const B = BRAND[brand];
+  const shopTex = shopTexture();
   const mesh = b.mesh({
     white: psxLambert({ color: 0xe8eaec, baked: true }),
     brand: psxLambert({ color: B.color, baked: true }),
-    brandLit: psxBasic({ color: B.color }),
-    fascia: psxBasic({ map: tex.fascia, color: 0xe4e6e8 }),
+    brandLit: psxLambert({ color: B.color, emissive: B.color, emissiveIntensity: 0.75, baked: true }),
+    fascia: psxLambert({ map: tex.fascia, emissiveMap: tex.fascia, emissive: 0xa8aaac, baked: true }),
     lamp: psxBasic({ color: 0xf6f9ff, lit: true }),
     ceiling: psxLambert({ map: slatTexture(), color: 0xd0d2d4, baked: true }),
     lane: psxLambert({ color: 0x6a3a32, baked: true }),
@@ -557,12 +558,12 @@ function buildStation(st, grid) {
     curb: psxLambert({ color: 0xc4c0b4, baked: true }),
     yellow: psxLambert({ color: 0xf2c51c, baked: true }),
     hose: psxLambert({ color: 0x141518, baked: true }),
-    red: psxBasic({ color: 0xe02a20 }),
-    yel: psxBasic({ color: 0xf2c51c }),
-    grn: psxBasic({ color: 0x2ab04a }),
-    atlas: psxBasic({ map: tex.atlas, side: THREE.DoubleSide }),
+    red: psxLambert({ color: 0xe02a20, emissive: 0xe02a20, emissiveIntensity: 0.75, baked: true }),
+    yel: psxLambert({ color: 0xf2c51c, emissive: 0xf2c51c, emissiveIntensity: 0.75, baked: true }),
+    grn: psxLambert({ color: 0x2ab04a, emissive: 0x2ab04a, emissiveIntensity: 0.75, baked: true }),
+    atlas: psxLambert({ map: tex.atlas, emissiveMap: tex.atlas, emissive: 0xb0b0b0, baked: true, side: THREE.DoubleSide }),
     tex: psxLambert({ map: tex.atlas, baked: true }),
-    shop: psxBasic({ map: shopTexture() }),
+    shop: psxLambert({ map: shopTex, emissiveMap: shopTex, emissive: 0xb0b0b0, baked: true }),
     tent: psxLambert({ vertexColors: true, baked: true, side: THREE.FrontSide }),
   });
   bakeGeometry(mesh.geometry, grid, { wrap: 0.8 });

@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
-import { psxBasic, psxLambert } from '../render/psx.js';
+import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { FONT } from '../render/fonts.js';
@@ -50,10 +50,11 @@ export function buildGuideSigns(signs, grid) {
     b.quad('sign', [x, -y, 0.04], [-x, -y, 0.04], [-x, y, 0.04], [x, y, 0.04], uv);
     b.pop();
   });
+  const map = canvasTexture(c);
   const mats = {
     steel: psxLambert({ color: 0x9aa0a6, baked: true }),
     back: psxLambert({ color: 0x4a5056, baked: true }),
-    sign: psxBasic({ map: canvasTexture(c), color: 0xcfcfcf, side: THREE.DoubleSide }),
+    sign: psxLambert({ map, emissiveMap: map, emissive: 0x6a6a6a, baked: true, side: THREE.DoubleSide }),
   };
   const geo = b.geometry(['steel', 'back', 'sign']);
   const mesh = new THREE.Mesh(bakeGeometry(geo.geometry, grid, { wrap: 0.6 }), geo.keys.map((k) => mats[k]));

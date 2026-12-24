@@ -457,6 +457,7 @@ function buildPlaza(pl, grid, shared) {
   b.pop();
 
   const atlas = plazaAtlas(pl);
+  const glassMap = fasciaTexture();
   /** @type {Record<string, THREE.Material>} */
   const mats = {
     c: shared.c,
@@ -467,8 +468,8 @@ function buildPlaza(pl, grid, shared) {
     red: psxLambert({ color: 0xc8302a, baked: true }),
     booth: psxLambert({ color: 0xdadee1, baked: true }),
     tex: psxLambert({ map: atlas, baked: true, side: THREE.DoubleSide }),
-    sign: psxBasic({ map: atlas, side: THREE.DoubleSide }),
-    glass: psxBasic({ map: fasciaTexture(), color: 0x8a96a4, side: THREE.DoubleSide }),
+    sign: psxLambert({ map: atlas, emissiveMap: atlas, emissive: 0x8c8c8c, baked: true, side: THREE.DoubleSide }),
+    glass: psxLambert({ map: glassMap, emissiveMap: glassMap, color: 0x8a96a4, emissive: 0x5a626c, baked: true, side: THREE.DoubleSide }),
     lamp: psxBasic({ color: 0xf4f8ff, lit: true }),
   };
   const geo = b.geometry(['c', 'post', 'steel', 'gray', 'blue', 'red', 'booth', 'tex', 'sign', 'glass', 'lamp']);

@@ -52,6 +52,7 @@ export class Hud {
       <div class="area display bow-tl"></div>
       <div class="money display bow-tr"></div>
       <div class="atrisk display bow-tr"></div>
+      <div class="gain display bow-tr"></div>
       <div class="prompt display bow-b"></div>
       <div class="duel bow-t">
         <div class="duelrow"><span class="duelname duelplayer">YOU</span><span class="duelbar duelplayergauge"><i></i></span></div>
@@ -87,6 +88,9 @@ export class Hud {
     const q = (s) => /** @type {HTMLElement} */ (this.el.querySelector(s));
     this.areaEl = q('.area');
     this.moneyEl = q('.money');
+    this.gainEl = q('.gain');
+    this.gained = 0;
+    this.gainedAt = 0;
     this.atRiskEl = q('.atrisk');
     this.promptEl = q('.prompt');
     this.duelEl = q('.duel');
@@ -293,6 +297,17 @@ export class Hud {
   /** @param {number} yen */
   money(yen) {
     this.text(this.moneyEl, 'money', `¥ ${Math.round(yen).toLocaleString('en-US')}`);
+  }
+
+  /** Money picked up off the road: what comes within a second and a half is added up. @param {number} yen */
+  gain(yen) {
+    const now = performance.now();
+    this.gained = now - this.gainedAt < 1500 ? this.gained + yen : yen;
+    this.gainedAt = now;
+    this.gainEl.textContent = `+¥${this.gained.toLocaleString('en-US')}`;
+    this.gainEl.classList.remove('pop');
+    void this.gainEl.offsetWidth;
+    this.gainEl.classList.add('pop');
   }
 
   /** The bounty not banked yet, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */

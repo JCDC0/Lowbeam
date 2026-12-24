@@ -1,0 +1,131 @@
+/**
+ * Yen bills that fly out of the cars the player hits, lie on the road and belong to whoever drives through them first: the player into the
+ * money, everybody else into a wallet of their own, which the next hit shakes out again. Pure: no three.js, no DOM.
+ */
+
+import { makeRng } from '../core/rng.js';
+
+/** What one bill is worth, yen. */
+export const BILL = 1000;
+
+/**
+ * `wallet` is what a car starts with, `rate` the bills a hit shakes loose for each m/s, `least` and `most` how many at once; what it picked up on
+ * the road comes out on top, all of it. A hit under `min` m/s shakes nothing loose. A car wrecked by the player loses everything.
+ */
+export const CASH = {
+  min: 4,
+  racer: { wallet: 20, rate: 0.9, least: 3, most: 16 },
+  police: { wallet: 3, rate: 0.12, least: 1, most: 2 },
+  civilian: { wallet: 1, rate: 0.1, least: 1, most: 1 },
+  max: 160,
+  life: 16,
+  reach: 3.4,
+  theirs: 1.7,
+};
+
+/** Seconds before the player, and anybody else, may take a bill: it has to be seen first. */
+const SEEN = 0.45;
+const THEIR_WAIT = 0.8;
+const FALL = 1.7;
+const DRAG = 1.1;
+
+/** @typedef {{ x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, phase: number, age: number, down: boolean, from: any }} Bill */
+
+/** @param {{ kind: any }} a */
+export const cashKind = (a) => (a.kind.id.startsWith('rv-') ? CASH.racer : a.kind.id.startsWith('police') ? CASH.police : CASH.civilian);
+
+/** The bills a car carries. @param {any} a */
+export const walletOf = (a) => a.wallet ?? cashKind(a).wallet;
+
+/** How many bills a hit of `hit` m/s shakes out of a car. @param {any} a @param {number} hit @param {boolean} [wrecked] */
+export function billsFor(a, hit, wrecked = false) {
+  const has = walletOf(a);
+  if (hit < CASH.min || !has) return 0;
+  if (wrecked) return has;
+  const c = cashKind(a);
+  return Math.min(has, Math.min(c.most, Math.max(c.least, Math.round(hit * c.rate))) + Math.max(0, has - c.wallet));
+}
+
+export class Cash {
+  constructor() {
+    /** @type {Bill[]} */
+    this.bills = [];
+    this.rng = makeRng(1000);
+  }
+
+  clear() {
+    this.bills.length = 0;
+  }
+
+  /**
+   * Shakes the bills of a hit out of a car, up and away from it, with most of its speed.
+   * @param {any} a the car @param {number} hit m/s @param {{ x: number, z: number }} by who hit it @param {boolean} [wrecked]
+   * @returns {number} how many
+   */
+  burst(a, hit, by, wrecked = false) {
+    const n = Math.min(CASH.max, billsFor(a, hit, wrecked));
+    if (!n) return 0;
+    a.wallet = walletOf(a) - n;
+    const d = Math.hypot(by.x - a.x, by.z - a.z) || 1;
+    const x = a.x + ((by.x - a.x) / d) * 1.2;
+    const z = a.z + ((by.z - a.z) / d) * 1.2;
+    for (let i = 0; i < n; i++) {
+      const way = this.rng.next() * Math.PI * 2;
+      const out = 2 + this.rng.next() * 7;
+      this.bills.push({
+        x, y: (a.y ?? 0) + 1.3, z, vx: (a.vx ?? 0) * 0.8 + Math.sin(way) * out, vy: 4 + this.rng.next() * 5, vz: (a.vz ?? 0) * 0.8 + Math.cos(way) * out,
+        yaw: way, tip: 0, spin: (this.rng.next() - 0.5) * 16, phase: this.rng.next() * 6.28, age: 0, down: false, from: a,
+      });
+    }
+    if (this.bills.length > CASH.max) this.bills.splice(0, this.bills.length - CASH.max);
+    return n;
+  }
+
+  /**
+   * Lets the bills flutter down and gives them to whoever is there.
+   * @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt
+   * @param {{ x: number, y: number, z: number }} player @param {any[]} agents
+   * @returns {number} the yen the player picked up
+   */
+  step(dt, groundAt, player, agents) {
+    let got = 0;
+    for (let i = this.bills.length - 1; i >= 0; i--) {
+      const b = this.bills[i];
+      b.age += dt;
+      if (!b.down) {
+        const drag = Math.exp(-DRAG * dt);
+        b.vx *= drag;
+        b.vz *= drag;
+        b.vy = Math.max(-FALL, b.vy - 9.8 * dt);
+        const sway = b.vy < 0 ? Math.sin(b.age * 5 + b.phase) * 0.9 : 0;
+        b.x += (b.vx + Math.cos(b.yaw) * sway) * dt;
+        b.z += (b.vz - Math.sin(b.yaw) * sway) * dt;
+        b.y += b.vy * dt;
+        b.yaw += b.spin * 0.25 * dt;
+        b.tip = b.vy > 0 ? b.tip + b.spin * dt : Math.sin(b.age * 5 + b.phase) * 0.7;
+        const h = groundAt ? groundAt(b.x, b.z, b.y + 0.5) : 0;
+        if (b.y <= h + 0.04) {
+          b.y = h + 0.04;
+          b.tip = 0;
+          b.down = true;
+        }
+      }
+      let taken = b.age > CASH.life;
+      if (!taken && b.age > SEEN && Math.hypot(b.x - player.x, b.z - player.z) < CASH.reach && Math.abs(b.y - player.y) < 3.4) {
+        got += BILL;
+        taken = true;
+      }
+      if (!taken && b.age > THEIR_WAIT) {
+        for (const a of agents) {
+          if (Math.abs(a.x - b.x) > CASH.theirs || Math.abs(a.z - b.z) > CASH.theirs || Math.abs((a.y ?? 0) - b.y) > 2.5) continue;
+          if (a.barrier || a.mode === 'wreck' || a.mode === 'parked' || Math.hypot(a.vx ?? 0, a.vz ?? 0) < 1) continue;
+          a.wallet = walletOf(a) + 1;
+          taken = true;
+          break;
+        }
+      }
+      if (taken) this.bills.splice(i, 1);
+    }
+    return got;
+  }
+}

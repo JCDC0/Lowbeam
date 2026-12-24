@@ -9,6 +9,7 @@ import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWea
 import { fastLoading, setFastLoading } from '../world/world-cache.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
+import { ECONOMY } from '../world/layout.js';
 
 /**
  * @param {HTMLElement} ui
@@ -167,12 +168,12 @@ export function mainMenuScreen(ui) {
           `).join('')}
         </div>
         <div class="ac-info-panel">
-          <div class="ac-info-header">MACHINE TELEMETRY</div>
+          <div class="ac-info-header">YOUR CAR AND RECORD</div>
           <div class="ac-info-row"><span class="k">SELECTED CAR</span><span class="v" id="menu-car-name">--</span></div>
           <div class="ac-info-row"><span class="k">DRIVETRAIN</span><span class="v" id="menu-car-drive">--</span></div>
           <div class="ac-info-row"><span class="k">TRANSMISSION</span><span class="v" id="menu-trans-mode">AUTOMATIC</span></div>
-          <div class="ac-info-row"><span class="k">AUDIO DSP</span><span class="v">SYNTHESIZED ACTIVE</span></div>
-          <div class="ac-info-badge" id="menu-status-badge">SYS: READY FOR RUN</div>
+          <div class="ac-info-row"><span class="k">MONEY</span><span class="v" id="menu-money">--</span></div>
+          <div class="ac-info-badge" id="menu-status-badge"></div>
         </div>
       </div>
       <div class="hints">
@@ -184,6 +185,8 @@ export function mainMenuScreen(ui) {
   const carName = /** @type {HTMLElement} */ (s.el.querySelector('#menu-car-name'));
   const carDrive = /** @type {HTMLElement} */ (s.el.querySelector('#menu-car-drive'));
   const transMode = /** @type {HTMLElement} */ (s.el.querySelector('#menu-trans-mode'));
+  const money = /** @type {HTMLElement} */ (s.el.querySelector('#menu-money'));
+  const record = /** @type {HTMLElement} */ (s.el.querySelector('#menu-status-badge'));
   let sel = 0;
   /** @type {string | null} */
   let clicked = null;
@@ -215,6 +218,9 @@ export function mainMenuScreen(ui) {
       const isManual = store.get('transmission', /** @type {string} */ ('auto')) === 'manual';
       const gearCount = spec ? spec.gears.length : 6;
       transMode.textContent = isManual ? `MANUAL (${gearCount}-SPEED SEQ)` : 'AUTOMATIC';
+      money.textContent = `¥${Number(store.get('money', ECONOMY.startMoney)).toLocaleString('en-US')}`;
+      const { escapes = 0, busts = 0, destroyed = 0 } = store.get('rapSheet', /** @type {any} */ ({}));
+      record.textContent = escapes + busts + destroyed ? `${escapes} ESCAPES   ${busts} BUSTS   ${destroyed} POLICE CARS WRECKED` : 'NO POLICE RECORD YET';
     },
     /**
      * @param {import('../core/input.js').Input} input

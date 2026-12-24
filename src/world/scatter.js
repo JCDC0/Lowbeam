@@ -12,7 +12,7 @@ import { padDistance } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
 import { HAMLETS, HOUSE, placeFields } from './fields.js';
-import { placeHighway } from './highway.js';
+import { placeDeadEndBoards, placeHighway } from './highway.js';
 import { filterVending, placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
 import { POLE_LAMP, placePoles } from './poles.js';
@@ -168,10 +168,15 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   for (const p of poles.poles) {
     if (p.lamp) lights.push({ x: p.lamp.hx, y: p.lamp.hy, z: p.lamp.hz, c: p.lamp.c, range: p.lamp.range, spot: p.lamp.spot });
   }
+  const deadEnds = placeDeadEndBoards(ground);
+  for (const db of deadEnds) {
+    lights.push({ x: db.x - Math.sin(db.yaw), y: db.y + 1.6, z: db.z - Math.cos(db.yaw), c: [1.5, 0.85, 0.2], range: 9 });
+  }
   for (const pad of ground.aprons || []) {
     if (!pad.layby) continue;
     const post = laybyPostPos(pad);
     circles.push({ x: post.x, z: post.z, r: 0.08, y0: post.y - 0.3, y1: post.y + 2.8 });
+    lights.push({ x: post.x, y: post.y + 2.2, z: post.z, c: [1.0, 0.9, 0.7], range: 8 });
   }
   if (!kuroshio) vending = placeVending(ground, circles, boxes, lights);
   const lot = lotContents(ground.lots, models);
@@ -189,6 +194,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const okuyama = placeOkuyama ? placeOkuyama(ground, circles, boxes, lights, landmarks) : null;
   const resort = placeResort ? placeResort(ground, circles, boxes, lights) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
+  if (kuroshio) placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signals, vending);
   if (!kuroshio) vending = filterVending(vending, buildings, ground, boxes, lights);
   for (const b of buildings) {
     if (b.kind === 'parking' || b.kind === 'garden') continue;
@@ -220,7 +226,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   trees.push(...fields.orchard);
   for (const t of fields.orchard) circles.push({ x: t.x, z: t.z, r: 0.2 });
   const bridges = placeBridges(ground, circles, boxes);
-  const highway = placeHighway(ground, boxes, circles, lights);
+  const highway = placeHighway(ground, boxes, circles, lights, deadEnds);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
   const breakers = placeBreakers(ground);
   for (const b of breakers) {
@@ -229,7 +235,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
   }
   for (const b of fenceBoxes) boxes.push(b);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, lights, circles, boxes };
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */
@@ -589,6 +595,185 @@ function planRunPositions(road, s0, s1, every, fixedSide, spans, jctS = []) {
   return out;
 }
 
+const APRON_LAMP_HEIGHT = 6.5;
+const APRON_INSET = 2.0;
+
+/**
+ * Spatial clearance helpers shared by `placeLamps` and `placeApronLamps`.
+ * @param {Ground} ground @param {Building[]} buildings
+ * @param {import('./signals.js').Signal[]} signals @param {import('./vending.js').Machine[]} vending
+ */
+function makeLampChecks(ground, buildings, signals, vending) {
+  const lkey = (cx, cz) => cx * 50021 + cz;
+  /** @type {Map<number, import('./vending.js').Machine[]>} */
+  const vendGrid = new Map();
+  for (const m of vending) {
+    const k = lkey(Math.floor(m.x / 16), Math.floor(m.z / 16));
+    let list = vendGrid.get(k);
+    if (!list) vendGrid.set(k, (list = []));
+    list.push(m);
+  }
+  const hitsVending = (x, z, y) => {
+    if (!vending.length) return false;
+    const cx = Math.floor(x / 16);
+    const cz = Math.floor(z / 16);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = vendGrid.get(lkey(cx + dx, cz + dz));
+        if (!list) continue;
+        for (const m of list) {
+          if (Math.abs(m.y - y) < 4 && Math.hypot(m.x - x, m.z - z) < 1.8) return true;
+        }
+      }
+    }
+    return false;
+  };
+  /** @type {Map<number, Building[]>} */
+  const bldgGrid = new Map();
+  const BCELL = 32;
+  for (const b of buildings) {
+    if (NO_DOOR_KINDS.has(b.kind)) continue;
+    const r = Math.hypot(b.w, b.d) * 0.5 + 4;
+    for (let dz = Math.floor((b.z - r) / BCELL); dz <= Math.floor((b.z + r) / BCELL); dz++) {
+      for (let dx = Math.floor((b.x - r) / BCELL); dx <= Math.floor((b.x + r) / BCELL); dx++) {
+        const k = lkey(dx, dz);
+        let list = bldgGrid.get(k);
+        if (!list) bldgGrid.set(k, (list = []));
+        list.push(b);
+      }
+    }
+  }
+  const hitsBuildingOrDoor = (x, z, y) => {
+    const list = bldgGrid.get(lkey(Math.floor(x / BCELL), Math.floor(z / BCELL)));
+    if (!list) return false;
+    for (const b of list) {
+      if (Math.abs(b.y - y) > 6) continue;
+      const cos = Math.cos(b.yaw);
+      const sin = Math.sin(b.yaw);
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const u = dx * cos - dz * sin;
+      const v = dx * sin + dz * cos;
+      if (Math.abs(u) < b.w * 0.5 + 0.5 && Math.abs(v) < b.d * 0.5 + 0.5) return true;
+      if (Math.hypot(u, v - b.d * 0.5) < 3.0) return true;
+    }
+    return false;
+  };
+  /** @type {Map<number, import('./signals.js').Signal[]>} */
+  const sigGrid = new Map();
+  const SCELL = 16;
+  for (const sg of signals) {
+    const k = lkey(Math.floor(sg.px / SCELL), Math.floor(sg.pz / SCELL));
+    let list = sigGrid.get(k);
+    if (!list) sigGrid.set(k, (list = []));
+    list.push(sg);
+  }
+  const hitsSignal = (x, z, y) => {
+    if (!signals.length) return false;
+    const cx = Math.floor(x / SCELL);
+    const cz = Math.floor(z / SCELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = sigGrid.get(lkey(cx + dx, cz + dz));
+        if (!list) continue;
+        for (const sg of list) {
+          if (Math.abs(sg.py + 1 - y) < 6 && Math.hypot(sg.px - x, sg.pz - z) < 1.5) return true;
+        }
+      }
+    }
+    return false;
+  };
+  const flatAt = indexPads(ground.flats, 2);
+  const sightLots = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 130);
+  const runInAt = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 24);
+  const inAnyFlat = (x, z, margin, skip = null) => {
+    for (const pad of flatAt(x, z)) {
+      if (pad !== skip && padDistance(pad, x, z) < margin) return true;
+    }
+    return false;
+  };
+  const inAnyRunIn = (x, z) => {
+    for (const pad of runInAt(x, z)) {
+      if (inRunIn(pad, x, z)) return true;
+    }
+    return false;
+  };
+  const hitRoad = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+  const clearRoadOnly = (x, z, margin) => {
+    if (ground.roads.influence(x, z, margin + SKIRT, hitRoad) && hitRoad.edge < margin + SKIRT) return false;
+    if (ground.roads.query(x, z, hitRoad, margin + 3, -Infinity, Infinity) && (hitRoad.lift || 0) > 1) return false;
+    return true;
+  };
+  return { lkey, hitsVending, hitsBuildingOrDoor, hitsSignal, sightLots, inAnyFlat, inAnyRunIn, clearRoadOnly };
+}
+
+/**
+ * Adds one warm LED pole (6.5 m, range 22, arm toward pad center) at each `ap-*` apron's clearest
+ * corner nearest its road, and beside the pier's entrance.
+ * @param {Ground} ground @param {Lamp[]} lamps @param {BakeLight[]} lights
+ * @param {Circle[]} circles @param {Box[]} boxes @param {Building[]} buildings
+ * @param {import('./signals.js').Signal[]} signals @param {import('./vending.js').Machine[]} vending
+ */
+function placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signals, vending) {
+  const checks = makeLampChecks(ground, buildings, signals, vending);
+  const hitsBox = (x, z, y) => {
+    for (const b of boxes) {
+      if (b.y0 !== undefined && y + APRON_LAMP_HEIGHT < b.y0) continue;
+      if (b.y1 !== undefined && y > b.y1) continue;
+      const cos = Math.cos(b.yaw);
+      const sin = Math.sin(b.yaw);
+      const dx = x - b.x;
+      const dz = z - b.z;
+      const u = dx * cos - dz * sin;
+      const v = dx * sin + dz * cos;
+      if (Math.abs(u) < b.hx + 0.5 && Math.abs(v) < b.hz + 0.5) return true;
+    }
+    return false;
+  };
+  const nearExistingLamp = (x, z, y) => lamps.some((l) => Math.abs(l.y - y) < 5 && Math.hypot(l.x - x, l.z - z) < 1.5);
+  for (const pad of ground.aprons || []) {
+    const isPier = pad.id === 'pier';
+    if (!isPier && !pad.id.startsWith('ap-')) continue;
+    const candidates = isPier
+      ? [[12, -pad.hd + 1.5], [-12, -pad.hd + 1.5], [16, -pad.hd + 1.5], [-16, -pad.hd + 1.5]]
+      : [
+          [-pad.hw + APRON_INSET, -pad.hd + APRON_INSET],
+          [pad.hw - APRON_INSET, -pad.hd + APRON_INSET],
+          [-pad.hw + APRON_INSET, pad.hd - APRON_INSET],
+          [pad.hw - APRON_INSET, pad.hd - APRON_INSET],
+        ].sort((a, b) => {
+          const pa = padPoint(pad, a[0], a[1]);
+          const pb = padPoint(pad, b[0], b[1]);
+          const ha = pad.road.path.nearest(pa.x, pa.z);
+          const hb = pad.road.path.nearest(pb.x, pb.z);
+          return Math.hypot(ha.x - pa.x, ha.z - pa.z) - Math.hypot(hb.x - pb.x, hb.z - pb.z);
+        });
+    const margin = pad.road.walk ? 0.4 - pad.road.walk - SKIRT : 0.5;
+    for (const [u, v] of candidates) {
+      const pt = padPoint(pad, u, v);
+      const y = ground.at(pt.x, pt.z).h;
+      if (!checks.clearRoadOnly(pt.x, pt.z, margin)) continue;
+      if (checks.inAnyFlat(pt.x, pt.z, Math.max(0.5, margin), pad)) continue;
+      if (hidesLot(checks.sightLots(pt.x, pt.z), pt.x, pt.z) || checks.inAnyRunIn(pt.x, pt.z)) continue;
+      if (checks.hitsBuildingOrDoor(pt.x, pt.z, y) || checks.hitsSignal(pt.x, pt.z, y) || checks.hitsVending(pt.x, pt.z, y)) continue;
+      if (ground.roads.carriageway(pt.x, pt.z, 0.22 + 0.15, y)) continue;
+      if (hitsBox(pt.x, pt.z, y) || nearExistingLamp(pt.x, pt.z, y)) continue;
+      const dx = pad.cx - pt.x;
+      const dz = pad.cz - pt.z;
+      const dl = Math.hypot(dx, dz) || 1;
+      const ax = dx / dl;
+      const az = dz / dl;
+      const hx = pt.x + ax * LAMP_REACH;
+      const hz = pt.z + az * LAMP_REACH;
+      const hy = y + APRON_LAMP_HEIGHT;
+      lamps.push({ x: pt.x, y, z: pt.z, yaw: Math.atan2(ax, az), hx, hy, hz, c: WARM_LED, h: APRON_LAMP_HEIGHT, back: null });
+      lights.push({ x: hx, y: hy, z: hz, c: WARM_LED, range: LAMP_RANGE, spot: 1 });
+      circles.push({ x: pt.x, z: pt.z, r: 0.22 });
+      break;
+    }
+  }
+}
+
 /**
  * @param {Ground} ground @param {BakeLight[]} lights @param {Circle[]} circles
  * @param {Building[]} buildings @param {import('./signals.js').Signal[]} signals
@@ -671,108 +856,8 @@ function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
     if (!list) lampGrid.set(k, (list = []));
     list.push({ x, y, z, road });
   };
-  /** @type {Map<number, import('./vending.js').Machine[]>} */
-  const vendGrid = new Map();
-  for (const m of vending) {
-    const k = lkey(Math.floor(m.x / 16), Math.floor(m.z / 16));
-    let list = vendGrid.get(k);
-    if (!list) vendGrid.set(k, (list = []));
-    list.push(m);
-  }
-  const hitsVending = (x, z, y) => {
-    if (!vending.length) return false;
-    const cx = Math.floor(x / 16);
-    const cz = Math.floor(z / 16);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const list = vendGrid.get(lkey(cx + dx, cz + dz));
-        if (!list) continue;
-        for (const m of list) {
-          if (Math.abs(m.y - y) < 4 && Math.hypot(m.x - x, m.z - z) < 1.8) return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  /** @type {Map<number, Building[]>} */
-  const bldgGrid = new Map();
-  const BCELL = 32;
-  for (const b of buildings) {
-    if (NO_DOOR_KINDS.has(b.kind)) continue;
-    const r = Math.hypot(b.w, b.d) * 0.5 + 4;
-    for (let dz = Math.floor((b.z - r) / BCELL); dz <= Math.floor((b.z + r) / BCELL); dz++) {
-      for (let dx = Math.floor((b.x - r) / BCELL); dx <= Math.floor((b.x + r) / BCELL); dx++) {
-        const k = lkey(dx, dz);
-        let list = bldgGrid.get(k);
-        if (!list) bldgGrid.set(k, (list = []));
-        list.push(b);
-      }
-    }
-  }
-  const hitsBuildingOrDoor = (x, z, y) => {
-    const list = bldgGrid.get(lkey(Math.floor(x / BCELL), Math.floor(z / BCELL)));
-    if (!list) return false;
-    for (const b of list) {
-      if (Math.abs(b.y - y) > 6) continue;
-      const cos = Math.cos(b.yaw);
-      const sin = Math.sin(b.yaw);
-      const dx = x - b.x;
-      const dz = z - b.z;
-      const u = dx * cos - dz * sin;
-      const v = dx * sin + dz * cos;
-      if (Math.abs(u) < b.w * 0.5 + 0.5 && Math.abs(v) < b.d * 0.5 + 0.5) return true;
-      if (Math.hypot(u, v - b.d * 0.5) < 3.0) return true;
-    }
-    return false;
-  };
-
-  /** @type {Map<number, import('./signals.js').Signal[]>} */
-  const sigGrid = new Map();
-  const SCELL = 16;
-  for (const sg of signals) {
-    const k = lkey(Math.floor(sg.px / SCELL), Math.floor(sg.pz / SCELL));
-    let list = sigGrid.get(k);
-    if (!list) sigGrid.set(k, (list = []));
-    list.push(sg);
-  }
-  const hitsSignal = (x, z, y) => {
-    if (!signals.length) return false;
-    const cx = Math.floor(x / SCELL);
-    const cz = Math.floor(z / SCELL);
-    for (let dz = -1; dz <= 1; dz++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const list = sigGrid.get(lkey(cx + dx, cz + dz));
-        if (!list) continue;
-        for (const sg of list) {
-          if (Math.abs(sg.py + 1 - y) < 6 && Math.hypot(sg.px - x, sg.pz - z) < 1.5) return true;
-        }
-      }
-    }
-    return false;
-  };
-
-  const flatAt = indexPads(ground.flats, 2);
-  const sightLots = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 130);
-  const runInAt = indexPads(ground.lots.filter((pad) => pad.lot.kind === 'garage' || pad.lot.kind === 'hideout' || pad.lot.kind === 'hide'), 24);
-  const inAnyFlat = (x, z, margin) => {
-    for (const pad of flatAt(x, z)) {
-      if (padDistance(pad, x, z) < margin) return true;
-    }
-    return false;
-  };
-  const inAnyRunIn = (x, z) => {
-    for (const pad of runInAt(x, z)) {
-      if (inRunIn(pad, x, z)) return true;
-    }
-    return false;
-  };
-  const hitRoad = { road: null, s: 0, d: 0, h: 0, edge: 0 };
-  const clearRoadOnly = (x, z, margin) => {
-    if (ground.roads.influence(x, z, margin + SKIRT, hitRoad) && hitRoad.edge < margin + SKIRT) return false;
-    if (ground.roads.query(x, z, hitRoad, margin + 3, -Infinity, Infinity) && (hitRoad.lift || 0) > 1) return false;
-    return true;
-  };
+  const checks = makeLampChecks(ground, buildings, signals, vending);
+  const { hitsVending, hitsBuildingOrDoor, hitsSignal, sightLots, inAnyFlat, inAnyRunIn, clearRoadOnly } = checks;
   const spansByRoad = new Map();
   const spansOf = (road) => {
     let s = spansByRoad.get(road);
@@ -940,7 +1025,7 @@ function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
         h: LAMP_HEIGHT,
         back: false,
         spans: spansOf(road),
-        shifts: [0, arm.dir * 3, -arm.dir * 3, arm.dir * 6],
+        shifts: [0, arm.dir * 4, arm.dir * 8],
         sameDist: 8,
         otherDist: 1.5,
       });
@@ -967,6 +1052,58 @@ function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
         sameDist: 4,
         otherDist: 1.5,
       });
+    }
+  }
+
+  // Light any crossing left outside every light's range using non-wild arms at 12, 16, or 20 m and both sides.
+  const LT_CELL = 40;
+  /** @type {Map<number, BakeLight[]>} */
+  const lightGrid = new Map();
+  const addLightCell = (l) => {
+    const k = lkey(Math.floor(l.x / LT_CELL), Math.floor(l.z / LT_CELL));
+    let list = lightGrid.get(k);
+    if (!list) lightGrid.set(k, (list = []));
+    list.push(l);
+  };
+  for (const l of lights) addLightCell(l);
+  const litAt = (x, y, z) => {
+    const cx = Math.floor(x / LT_CELL);
+    const cz = Math.floor(z / LT_CELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        for (const l of lightGrid.get(lkey(cx + dx, cz + dz)) || []) {
+          if (Math.hypot(l.x - x, l.z - z) < l.range && Math.abs(l.y - y) < l.range) return true;
+        }
+      }
+    }
+    return false;
+  };
+  for (const j of ground.junctions) {
+    if (!j.arms.length) continue;
+    const jY = j.arms[0].road.heightAt(j.arms[0].s);
+    if (litAt(j.x, jY, j.z)) continue;
+    const candidates = j.arms
+      .filter((a) => a.road.def.cls !== 'forest' && a.road.def.cls !== 'mountain' && !a.road.def.spur)
+      .sort((a, b) => (a.road.def.cls === 'arterial' ? 0 : 1) - (b.road.def.cls === 'arterial' ? 0 : 1));
+    for (const arm of candidates) {
+      const road = arm.road;
+      const beforeCount = lights.length;
+      const targetS = arm.s + arm.dir * ARTERIAL_JCT_BACK;
+      const sw = road.path.closed ? road.path.wrapS(targetS) : targetS;
+      const placed = tryPlaceLamp(road, sw, -arm.dir, {
+        c: SODIUM,
+        backC: SODIUM_BACK,
+        h: LAMP_HEIGHT,
+        back: false,
+        spans: spansOf(road),
+        spanPad: 1.5,
+        shifts: [0, arm.dir * 4, arm.dir * 8],
+        sameDist: 6,
+        otherDist: 1.5,
+      });
+      if (!placed) continue;
+      for (let i = beforeCount; i < lights.length; i++) addLightCell(lights[i]);
+      if (litAt(j.x, jY, j.z)) break;
     }
   }
 

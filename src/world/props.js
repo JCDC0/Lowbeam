@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
-import { SHOP_SIGN_ATLAS, awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopTexture, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
+import { SHOP_SIGN_ATLAS, awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopfrontAtlas, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
 import { cityStyle } from './layout.js';
@@ -51,6 +51,13 @@ export const BUILDING_TRIS = {
 const _c = new THREE.Color();
 const _c2 = new THREE.Color();
 const _v = new THREE.Vector3();
+
+const SHOP_TILES = [0, 1, 2, 3, 0, 2];
+/** @param {number} seed @param {number} u0 @param {number} u1 */
+function shopfrontUv(seed, u0, u1) {
+  const k = SHOP_TILES[((seed | 0) >>> 0) % 6];
+  return [u0, (3 - k) / 4 + 0.002, u1, (4 - k) / 4 - 0.002];
+}
 
 /** @param {number} i @param {number} [span] */
 function signUv(i, span = 1) {
@@ -343,6 +350,8 @@ export function buildTown(buildings, grid) {
     const t = windowTextures(kind);
     return psxLambert({ map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, vertexColors: true, baked: true });
   };
+  const signTex = signAtlas(SIGN_COLORS);
+  const shopSignTex = shopSignAtlas();
   const mats = {
     wall: front('wall'),
     wallBand: front('wallBand'),
@@ -353,9 +362,9 @@ export function buildTown(buildings, grid) {
     shutter: psxLambert({ map: shutterTexture(), vertexColors: true, baked: true }),
     shop: psxBasic({ color: 0xe8f4ff, lit: true }),
     band: psxBasic({ vertexColors: true }),
-    sign: psxBasic({ map: signAtlas(SIGN_COLORS) }),
-    shopfront: psxBasic({ map: shopTexture(), vertexColors: true }),
-    shopsign: psxBasic({ map: shopSignAtlas() }),
+    sign: psxLambert({ map: signTex, emissiveMap: signTex, emissive: 0xb0b0b0, baked: true }),
+    shopfront: psxBasic({ map: shopfrontAtlas(), vertexColors: true }),
+    shopsign: psxLambert({ map: shopSignTex, emissiveMap: shopSignTex, emissive: 0xb0b0b0, baked: true }),
     awning: psxLambert({ map: awningTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
     timber: psxLambert({ map: latticeTexture(), vertexColors: true, baked: true }),
     lot: psxLambert({ map: parkingTexture(), baked: true }),
@@ -434,9 +443,9 @@ function addBuilding(b, bd) {
  * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng
  * @param {number} xLeft @param {number} xRight @param {number} hd
  * @param {number} setback @param {number} top @param {boolean} downtown
- * @param {number} pierBase @param {number} [pierW]
+ * @param {number} pierBase @param {number} [pierW] @param {number} [seed]
  */
-function recessedGroundFloor(b, rng, xLeft, xRight, hd, setback, top, downtown, pierBase, pierW = 0.45) {
+function recessedGroundFloor(b, rng, xLeft, xRight, hd, setback, top, downtown, pierBase, pierW = 0.45, seed = 0) {
   const zBack = hd - setback;
   const ix0 = xLeft + pierW;
   const ix1 = xRight - pierW;
@@ -466,7 +475,7 @@ function recessedGroundFloor(b, rng, xLeft, xRight, hd, setback, top, downtown, 
   const inner = (key, ax, bx, ya, yb, uv) => vquad(b, key, [ax, ya, zBack], [bx, ya, zBack], [bx, yb, zBack], [ax, yb, zBack], shadeRgb(b.color, 0.85), shadeRgb(b.color, 0.85), shadeRgb(b.color, 0.78), shadeRgb(b.color, 0.78), uv);
   if (pick === 0) {
     b.setColor(rng.pick(SHOP_TINTS));
-    inner('shopfront', ix0, ix1, stepH, lintelY0, [0, 0, span / 4, 1]);
+    inner('shopfront', ix0, ix1, stepH, lintelY0, shopfrontUv(seed, 0, span / 4));
   } else if (pick === 1) {
     b.setColor(0xb4b8bc);
     inner('shutter', ix0, ix1, stepH, lintelY0, [0, 0, Math.max(1, Math.round(span / 3)), 1]);
@@ -735,7 +744,7 @@ function office(b, rng, bd, hw, hd) {
     const ch = Math.min(1.2, hw * 0.25, hd * 0.25);
     const ring = cornerRing(hw, hd, ch, rounded ? 5 : 1);
     extrudeRing(b, front, ring, 0, base, u0, v0, wallBase, floor0, true);
-    if (floor0) recessedGroundFloor(b, rng, -hw + ch, hw - ch, hd, 0.55, floor0, style === 'downtown', wallBase, 0.45);
+    if (floor0) recessedGroundFloor(b, rng, -hw + ch, hw - ch, hd, 0.55, floor0, style === 'downtown', wallBase, 0.45, bd.seed);
 
     const spanF = (hw - ch) * 2;
     const np = Math.max(2, Math.floor(spanF / 6) + 1);
@@ -802,7 +811,7 @@ function office(b, rng, bd, hw, hd) {
   }
 
   walls(b, front, hw, hd, base, uv, wallBase, { front0: floor0, underShade: true });
-  if (floor0) recessedGroundFloor(b, rng, -hw, hw, hd, 0.55, floor0, style === 'downtown', wallBase, 0.45);
+  if (floor0) recessedGroundFloor(b, rng, -hw, hw, hd, 0.55, floor0, style === 'downtown', wallBase, 0.45, bd.seed);
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, base, -hd], [-hw, base, -hd], [-hw, base, hd], [hw, base, hd]);
 
@@ -1221,7 +1230,7 @@ function konbiniBox(b, bd, hw, hd) {
   vquad(b, 'roof', [hw - pierW, 0.14, zBack], [hw - pierW, 0.14, hd], [hw - pierW, 2.95, hd], [hw - pierW, 2.95, zBack], shadeRgb(0xdcdcd6, 0.68), shadeRgb(0xdcdcd6, 0.68), shadeRgb(0xdcdcd6, 0.68), shadeRgb(0xdcdcd6, 0.68));
   boxFaces(b, 'roof', 0, 0.07, (zBack + hd - 0.05) / 2, (hw - pierW) * 2, 0.14, setback - 0.05, { back: false, bottom: false, left: false, right: false, base: 0x62625c });
   b.setColor(0xffffff);
-  b.quad('shopfront', [-hw + pierW, 0.14, zBack], [hw - pierW, 0.14, zBack], [hw - pierW, 2.95, zBack], [-hw + pierW, 2.95, zBack], [0, 0, ((hw - pierW) * 2) / 4, 1]);
+  b.quad('shopfront', [-hw + pierW, 0.14, zBack], [hw - pierW, 0.14, zBack], [hw - pierW, 2.95, zBack], [-hw + pierW, 2.95, zBack], shopfrontUv(0, 0, ((hw - pierW) * 2) / 4));
 
   const f = 0.5;
   const fy0 = 2.95;
@@ -1289,7 +1298,7 @@ function shophouse(b, rng, bd, hw, hd) {
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, h, -hd], [-hw, h, -hd], [-hw, h, hd], [hw, h, hd]);
 
-  recessedGroundFloor(b, rng, -hw, hw, hd, 0.6, 4.2, false, wallCol, 0.42);
+  recessedGroundFloor(b, rng, -hw, hw, hd, 0.6, 4.2, false, wallCol, 0.42, bd.seed);
 
   const i = Math.max(0, bd.sign) % 8;
   const sw = Math.min(bd.w - 0.7, 6.2) / 2;

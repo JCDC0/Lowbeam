@@ -998,6 +998,17 @@ export class AudioSystem {
     } else this.blip(t, { f: 160, f2: 110, dur: 0.18, gain: 0.4 });
   }
 
+  /** Bills grabbed off the road: paper that rustles, and the ring of a till. @param {number} [at] */
+  cash(at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    if (t - (this.cashAt ?? -1) < 0.07) return;
+    this.cashAt = t;
+    this.noiseBurst(t, { f: 5200, q: 0.8, dur: 0.07, gain: 0.3, type: 'highpass', dest: this.bus.ui });
+    this.blip(t + 0.02, { f: 2093, dur: 0.05, gain: 0.12, type: 'triangle', dest: this.bus.ui });
+    this.blip(t + 0.07, { f: 2794, dur: 0.16, gain: 0.14, type: 'triangle', dest: this.bus.ui });
+  }
+
   /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine'} kind @param {number} [at] */
   weapon(kind, at) {
     if (!this.built) return;

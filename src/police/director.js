@@ -193,7 +193,7 @@ export function unitSees(u, p, mode, weather = 0) {
 }
 
 /** A pass closer than `range` m (center to center) at more than `speed` m/s relative provokes a unit. */
-export const NEAR_MISS = { range: 3.8, speed: 22 };
+export const NEAR_MISS = { range: 3.8, speed: 22, oncoming: 2.6 };
 
 /** Assigned units pool by heat level, from Most Wanted. */
 export const ASSIGNED_BY_HEAT = [0, 10, 20, 35, 50, 60];
@@ -295,7 +295,9 @@ export class PoliceDirector {
       if (u.quarry) continue;
       onScene++;
       // Shaving past a unit fast enough is as good as hitting it.
-      if (u.d < NEAR_MISS.range && Math.hypot((p.vx ?? 0) - (u.vx ?? 0), (p.vz ?? 0) - (u.vz ?? 0)) > NEAR_MISS.speed) nearMiss = true;
+      // One that comes the other way in the next lane passes at 3.2 m and is nobody's fault.
+      const meets = (p.vx ?? 0) * (u.vx ?? 0) + (p.vz ?? 0) * (u.vz ?? 0) < 0;
+      if (u.d < (meets ? NEAR_MISS.oncoming : NEAR_MISS.range) && Math.hypot((p.vx ?? 0) - (u.vx ?? 0), (p.vz ?? 0) - (u.vz ?? 0)) > NEAR_MISS.speed) nearMiss = true;
       if (!unitSees(u, p, mode, weather)) continue;
       seen = true;
       out.detect.watchers.push(u.id);

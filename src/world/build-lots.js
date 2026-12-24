@@ -165,7 +165,10 @@ export function buildLots(lots, models, lights = []) {
     halves.get(m.name).forEach((half, inside) => {
       if (!half) return;
       const mats = half.kinds.map((kind) => {
-        if (kind === 'sign' && !shared.has(`sign ${text}`)) shared.set(`sign ${text}`, psxBasic({ map: signTexture(text, pad.lot.kind) }));
+        if (kind === 'sign' && !shared.has(`sign ${text}`)) {
+          const map = signTexture(text, pad.lot.kind);
+          shared.set(`sign ${text}`, psxLambert({ map, emissiveMap: map, emissive: 0xb0b0b0, baked: true }));
+        }
         if (kind === 'sign') return shared.get(`sign ${text}`);
         if (!shared.has(kind)) shared.set(kind, makeMaterial(kind));
         return shared.get(kind);
