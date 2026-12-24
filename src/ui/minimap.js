@@ -36,13 +36,14 @@ const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
  * the nearest two hiding spots and (in a pursuit) nearest garage and hideout to the rim. Pure.
  * @param {readonly { x: number, z: number, kind: string }[]} lots
  * @param {number} px @param {number} pz
- * @param {{ pursuit?: boolean, cooldown?: boolean, heatLevel?: number }} state
+ * @param {{ pursuit?: boolean, atRisk?: boolean, cooldown?: boolean, heatLevel?: number }} state
  * @param {(wx: number, wz: number) => [number, number]} toScreen
  * @param {number} [radius]
  * @returns {{ x: number, z: number, sx: number, sy: number, kind: string, edge: boolean, pulse: boolean, scale: number }[]}
  */
 export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
   const pursuit = !!state?.pursuit;
+  const atRisk = !!state?.atRisk;
   const cooldown = !!state?.cooldown;
   const heatLevel = state?.heatLevel ?? 0;
   const showHide = pursuit || heatLevel > 0;
@@ -68,7 +69,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
     }
     if (lot.kind === 'garage' && pursuit && (!bestGarage || wd < bestGarage.wd)) {
       bestGarage = { lot, sx, sy, wd, sd };
-    } else if (lot.kind === 'hideout' && pursuit && (!bestHideout || wd < bestHideout.wd)) {
+    } else if (lot.kind === 'hideout' && (pursuit || atRisk) && (!bestHideout || wd < bestHideout.wd)) {
       bestHideout = { lot, sx, sy, wd, sd };
     }
     if (sd <= radius + 12) {
@@ -116,7 +117,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
  *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', chase?: number | null }} Marker
- * @typedef {{ level: number, value?: number, pursuit: boolean, cooldown?: boolean, state?: string }} HeatInfo
+ * @typedef {{ level: number, value?: number, pursuit: boolean, atRisk?: boolean, cooldown?: boolean, state?: string }} HeatInfo
  */
 
 export class Minimap {
@@ -227,7 +228,7 @@ export class Minimap {
       g.closePath();
       g.fill();
     }
-    drawRoads(g, this.roads, 2.4 / s, 'radar');
+    drawRoads(g, nearRoads(this.roads, x, z, (R / s) * 1.05 + 20), 2.4 / s, 'radar');
 
     const routeInfo = this.getRoute ? this.getRoute() : null;
     const route = routeInfo?.route;
@@ -258,8 +259,9 @@ export class Minimap {
       g.restore();
     }
     const level = Math.floor(heat.level || 0);
+    const atRisk = !!(heat.atRisk ?? heatArg.atRisk);
     const cooldown = !!(heat.cooldown ?? (heat.state === 'cooldown' || lowbeam()?.drive?.police?.pursuit?.pstate === 'cooldown'));
-    const lotIcons = minimapLots(this.lots, x, z, { pursuit: !!heat.pursuit, cooldown, heatLevel: level }, toScreen, R);
+    const lotIcons = minimapLots(this.lots, x, z, { pursuit: !!heat.pursuit, atRisk, cooldown, heatLevel: level }, toScreen, R);
     for (const lot of lotIcons) {
       if (lot.edge) continue;
       g.save();
@@ -547,6 +549,92 @@ function drawSight(g, x, y, r, ang, half, rgb, alpha) {
     g.closePath();
   }
   g.fill();
+}
+
+/**
+ * Returns roads that touch the circle `(x, z, r)`, clipped to one run of `pts` from the first
+ * touching point to the last with one more point at each end. A bounding box is cached on each
+ * road object as `box` so far roads are skipped cheaply. Pure.
+ * @template {{ pts?: number[], box?: { x0: number, z0: number, x1: number, z1: number } }} T
+ * @param {readonly T[]} roads
+ * @param {number} x @param {number} z @param {number} r
+ * @returns {T[]}
+ */
+export function nearRoads(roads, x, z, r) {
+  /** @type {T[]} */
+  const out = [];
+  if (!roads || !roads.length) return out;
+  const r2 = r * r;
+  for (let i = 0; i < roads.length; i++) {
+    const road = roads[i];
+    const pts = road.pts;
+    if (!pts) continue;
+    const n = pts.length & ~1;
+    if (n < 2) continue;
+    let box = road.box;
+    if (!box) {
+      let x0 = Infinity;
+      let z0 = Infinity;
+      let x1 = -Infinity;
+      let z1 = -Infinity;
+      for (let j = 0; j < n; j += 2) {
+        const px = pts[j];
+        const pz = pts[j + 1];
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (pz < z0) z0 = pz;
+        if (pz > z1) z1 = pz;
+      }
+      box = { x0, z0, x1, z1 };
+      road.box = box;
+    }
+    const dx = x < box.x0 ? box.x0 - x : x > box.x1 ? x - box.x1 : 0;
+    const dz = z < box.z0 ? box.z0 - z : z > box.z1 ? z - box.z1 : 0;
+    if (dx * dx + dz * dz > r2) continue;
+    let first = -1;
+    let last = -1;
+    let ax = pts[0];
+    let az = pts[1];
+    let dpx = ax - x;
+    let dpz = az - z;
+    if (dpx * dpx + dpz * dpz <= r2) {
+      first = 0;
+      last = 0;
+    }
+    for (let j = 2; j < n; j += 2) {
+      const bx = pts[j];
+      const bz = pts[j + 1];
+      dpx = bx - x;
+      dpz = bz - z;
+      if (dpx * dpx + dpz * dpz <= r2) {
+        if (first < 0) first = j;
+        last = j;
+      } else {
+        const abx = bx - ax;
+        const abz = bz - az;
+        const len2 = abx * abx + abz * abz;
+        if (len2 > 0) {
+          const t = ((x - ax) * abx + (z - az) * abz) / len2;
+          if (t > 0 && t < 1) {
+            const cx = ax + abx * t - x;
+            const cz = az + abz * t - z;
+            if (cx * cx + cz * cz <= r2) {
+              if (first < 0) first = j - 2;
+              last = j;
+            }
+          }
+        }
+      }
+      ax = bx;
+      az = bz;
+    }
+    if (first < 0) continue;
+    const from = first > 0 ? first - 2 : 0;
+    const to = last + 2 < n ? last + 2 : n - 2;
+    if (from === 0 && to === n - 2) out.push(road);
+    else out.push({ ...road, pts: pts.slice(from, to + 2) });
+  }
+  return out;
 }
 
 /**

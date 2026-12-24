@@ -49,9 +49,12 @@ function signedPolyDistance(poly, x, z) {
     const sx = bx - ax;
     const sz = bz - az;
     const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz)));
-    best = Math.min(best, Math.hypot(x - (ax + sx * t), z - (az + sz * t)));
+    const ex = x - (ax + sx * t);
+    const ez = z - (az + sz * t);
+    // Squares until the end: `Math.hypot` here was a third of the time the page took to start.
+    best = Math.min(best, ex * ex + ez * ez);
   }
-  return inside ? best : -best;
+  return inside ? Math.sqrt(best) : -Math.sqrt(best);
 }
 
 const GROWN = [COAST, ...NATURAL];

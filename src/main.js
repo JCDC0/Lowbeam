@@ -114,7 +114,7 @@ function setState(next) {
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
   if (state === 'menu') menu.refresh(garage.spec);
-  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
+  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
@@ -310,7 +310,7 @@ function step(now) {
   } else if (state === 'controls') {
     const ev = controls.update(input);
     if (ev === 'back') setState(prevControlsState);
-    if (prevControlsState === 'pause' && drive) drive.render(false);
+    if ((prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause')) && drive) drive.render(false);
     else {
       garage.update(dt, null);
       renderGarage();

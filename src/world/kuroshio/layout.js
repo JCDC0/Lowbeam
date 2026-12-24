@@ -443,6 +443,19 @@ const RUN_ON = 130;
  * @param {{ path: Path, clear: number }[]} clearOf what no street may come near
  */
 function cutLooseEnds(list, others, clearOf) {
+  /** The square round a path: most roads are ruled out by it, and need no search for their nearest point. @type {Map<Path, number[]>} */
+  const boxes = new Map();
+  const within = (/** @type {Path} */ p, /** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r) => {
+    let b = boxes.get(p);
+    if (!b) {
+      b = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < p.n; i++) b = [Math.min(b[0], p.x[i]), Math.min(b[1], p.z[i]), Math.max(b[2], p.x[i]), Math.max(b[3], p.z[i])];
+      boxes.set(p, b);
+    }
+    if (x < b[0] - r || z < b[1] - r || x > b[2] + r || z > b[3] + r) return false;
+    const h = p.nearest(x, z);
+    return Math.hypot(h.x - x, h.z - z) < r;
+  };
   const paths = new Map([...list, ...others].map((r) => [r, pathOf(r.points)]));
   const meets = (/** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {number[]} */ c, /** @type {number[]} */ d) => {
     const [rx, rz, sx, sz] = [b[0] - a[0], b[1] - a[1], d[0] - c[0], d[1] - c[1]];
@@ -480,12 +493,12 @@ function cutLooseEnds(list, others, clearOf) {
       const p = paths.get(road);
       const end = { ...p.sample(far ? p.length : 0) };
       const near = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ m) =>
-        [...paths].some(([o, op]) => o !== road && Math.hypot(op.nearest(x, z).x - x, op.nearest(x, z).z - z) < (o.hw ?? 4) + m);
+        [...paths].some(([o, op]) => o !== road && within(op, x, z, (o.hw ?? 4) + m));
       if (near(end.x, end.z, 1.5)) continue;
       const [dx, dz] = far ? [end.tx, end.tz] : [-end.tx, -end.tz];
       for (let k = 4; k <= RUN_ON; k += 2) {
         const [x, z] = [end.x + dx * k, end.z + dz * k];
-        if (blockedForStreet(x, z) || inland(x, z) < 25 || clearOf.some((c) => Math.hypot(c.path.nearest(x, z).x - x, c.path.nearest(x, z).z - z) < c.clear)) break;
+        if (blockedForStreet(x, z) || inland(x, z) < 25 || clearOf.some((c) => within(c.path, x, z, c.clear))) break;
         if (!near(x, z, -3.4)) continue;
         const point = [x, z];
         road.points = far ? [...road.points, point] : [point, ...road.points];
@@ -536,6 +549,17 @@ const SQUARE_RUN = 26;
  */
 function cutForks(list, frame) {
   const lines = frame.map((r) => ({ r, path: pathOf(r.points) }));
+  // Every pair of streets is looked at four times: a path is laid out once for each set of points, and its ends looked at once.
+  /** @type {Map<number[][], { path: Path, tips: any[] }>} */
+  const known = new Map();
+  const lineOf = (/** @type {RoadDef} */ road) => {
+    let k = known.get(road.points);
+    if (!k) {
+      const path = pathOf(road.points);
+      known.set(road.points, (k = { path, tips: [tip(path, false), tip(path, true)] }));
+    }
+    return k;
+  };
   /** The end of a street nearest to `far`, the main road it stands on and how squarely it meets it. */
   const tip = (/** @type {Path} */ p, /** @type {boolean} */ far) => {
     const e = { ...p.sample(far ? p.length : 0) };
@@ -550,10 +574,10 @@ function cutForks(list, frame) {
   for (let i = 0; i < list.length; i++) {
     for (let k = i + 1; k < list.length; k++) {
       for (const [fa, fb] of [[false, false], [false, true], [true, false], [true, true]]) {
-        const pair = [[list[i], fa], [list[k], fb]].map(([road, far]) => ({ road: /** @type {RoadDef} */ (road), far: !!far, path: pathOf(/** @type {RoadDef} */ (road).points) }));
+        const pair = [[list[i], fa], [list[k], fb]].map(([road, far]) => ({ road: /** @type {RoadDef} */ (road), far: !!far, ...lineOf(/** @type {RoadDef} */ (road)) }));
         const [A, B] = pair;
-        const ta = tip(A.path, A.far);
-        const tb = tip(B.path, B.far);
+        const ta = A.tips[+A.far];
+        const tb = B.tips[+B.far];
         if (!ta || !tb || ta.road !== tb.road || Math.hypot(ta.x - tb.x, ta.z - tb.z) > 40) continue;
         // Where they cross, from the end of the one that is cut.
         const [cut, keep] = ta.square < tb.square ? [A, B] : [B, A];

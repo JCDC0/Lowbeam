@@ -287,3 +287,15 @@ test('statusRingState handles detection ring, pursuit halves, cooldown blend and
   assert.equal(hideCool.lowerRightText, '');
   assert.equal(layoutPursuit(/** @type {any} */ ({ ...base, state: 'cooldown', hide: { strength: 2.5 } })).hiding, true);
 });
+
+test('statusRingState shows HIDDEN xN with hidden tone while evading and hide strength exceeds 1', () => {
+  const base = { state: 'evading', heat: 3, evade: 0.4, cooldown: 0, bust: 0, units: 2, heli: false, bounty: 5000, time: 12 };
+  const hidden = statusRingState(/** @type {any} */ ({ ...base, hide: { strength: 2.5 } }), null, 0);
+  assert.equal(hidden.upperLeftText, 'HIDDEN x2.5');
+  assert.equal(hidden.upperLeftTone, 'hidden');
+  assert.equal(hidden.lowerRightText, 'ESCAPE');
+  const open = statusRingState(/** @type {any} */ ({ ...base, hide: { strength: 1 } }), null, 0);
+  assert.equal(open.upperLeftText, 'BUSTED');
+  assert.equal(open.upperLeftTone, 'busted');
+  assert.equal(open.lowerRightText, 'ESCAPE');
+});

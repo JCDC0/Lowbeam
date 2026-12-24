@@ -35,6 +35,7 @@ import { BURN_OUT, repairCost, repairEngine, TEMP_RED } from './vehicles/thermal
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { BountyBank } from './race/bank.js';
+import { fineFor } from './race/pursuit.js';
 import { Arsenal, HELI_MINE, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
@@ -119,8 +120,6 @@ function fmtTime(t) {
 const RALLY_BEST = `rallyBest-${RALLY.id}`;
 const RALLY_GHOST = `rallyGhost-${RALLY.id}`;
 /** Key shown in prompts for the interact action. */
-/** What a pursuit left through the menu costs on top of its bounty: the fine of a bust (`Pursuit.end`). */
-const FINE = 30000;
 /** Seconds the interact key is held at a pump to repair the engine. */
 const REPAIR_TIME = 1.5;
 /** Seconds the interact key is held at a pump to fill the nitrous bottle. */
@@ -255,6 +254,8 @@ export class Drive {
     /** How the player's last street race ended, shown for `raceEndTimer` seconds. */
     this.raceEnd = '';
     this.raceEndTimer = 0;
+    this.raceBannerAt = -Infinity;
+    this.evadeHintAt = -Infinity;
     this.trafficView = new TrafficRenderer(world.root, world.models);
     world.shadows.movers.add(this.trafficView.root);
     this.damageFx = new DamageFx(world.root);
@@ -597,7 +598,7 @@ export class Drive {
       heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
       duel: !!this.duel || this.races.joined,
-      hitPolice: happened.policeHit * 250 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
+      hitPolice: happened.policeHit * 100 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
       provoke: this.chaseProvoke,
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
@@ -757,6 +758,13 @@ export class Drive {
    */
   policeEvent(e, lost = 0) {
     if (e.type === 'start' && this.suppressStartBanner) return;
+    if (e.type === 'evading') {
+      if (this.police.level >= 2 && this.time - this.evadeHintAt >= 20) {
+        this.evadeHintAt = this.time;
+        this.banner('OUT OF SIGHT', { sub: `HIDE NOW, ENGINE OFF (${this.keyOf('engine')})`, tone: 'cool' });
+      }
+      return;
+    }
     if (e.type === 'destroyed') {
       const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
       this.takedownState = td.state;
@@ -876,7 +884,8 @@ export class Drive {
 
   /** Shows the street race banner when a race starts nearby outside a pursuit. @param {import('./race/street-race.js').ActiveRace | null} started */
   announceRace(started) {
-    if (started && !this.police.active && started.distance <= 450) {
+    if (started && !this.police.active && started.distance <= 250 && this.time - this.raceBannerAt >= 60) {
+      this.raceBannerAt = this.time;
       this.banner('STREET RACE', { sub: `${started.count} RACERS ON ${started.roadName}` });
     }
   }
@@ -1379,7 +1388,9 @@ export class Drive {
   stepHiding(s) {
     const bay = bayAt(this.world.ground.lots, s.x, s.z);
     const chased = this.police.active && this.police.pursuit?.pstate === 'pursuit';
+    const wasSeen = this.baySeen;
     if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
+    if (!wasSeen && this.baySeen) this.toast('THEY SAW YOU GO IN', 2.5);
     this.bay = bay;
     const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : 1;
     this.hide = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
@@ -1692,13 +1703,13 @@ export class Drive {
     };
   }
 
-  /** What is owed for a drive left through the menu: the fine and the bounty at risk in a pursuit, the tow of a wreck. */
+  /** What is owed for a drive left through the menu: the fine of a bust (and the bounty at risk) in a pursuit, the tow of a wreck. */
   settle() {
     const s = this.car?.state;
     const { pursuit } = this.police;
     const chased = !!s && this.police.active && !!pursuit;
     if (!chased && !s?.totaled) return;
-    const owed = Math.min(this.money, chased ? Math.round(pursuit.bounty + FINE) : ECONOMY.towCost + mendCost(s));
+    const owed = Math.min(this.money, chased ? fineFor(pursuit.heat) : ECONOMY.towCost + mendCost(s));
     if (chased) this.bank.take();
     this.money -= owed;
     store.set('money', this.money);
@@ -1714,6 +1725,8 @@ export class Drive {
     this.rally?.abort();
     this.endRally();
     this.rallyEndTimer = 0;
+    this.raceBannerAt = -Infinity;
+    this.evadeHintAt = -Infinity;
     this.afterReport = '';
     this.endShot();
     this.shot.reset();
@@ -2609,7 +2622,7 @@ export class Drive {
       rub: this.rub,
       wrecks: this.traffic.agents.filter((a) => a.wheels && !a.hop && a.mode === 'wreck').map((a) => ({ x: a.x, z: a.z, speed: Math.hypot(a.vx, a.vz) })),
     });
-    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active });
+    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0 });
     return null;
   }
 

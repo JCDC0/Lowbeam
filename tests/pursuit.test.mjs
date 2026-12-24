@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Pursuit, INFRACTIONS } from '../src/race/pursuit.js';
+import { Pursuit, INFRACTIONS, fineFor } from '../src/race/pursuit.js';
 
 /** Steps a pursuit with a constant world, collecting the events it returns. */
 function run(p, seconds, world = {}, dt = 1 / 30) {
@@ -87,10 +87,13 @@ test('the search starts at the last known position and widens as it goes on', ()
 test('stopping with a unit on you fills the bust bar and ends in busted', () => {
   const p = new Pursuit();
   p.setHeat(2);
-  const ev = run(p, 5, { units: 1, seen: true, speed: 0 });
+  const early = run(p, 4, { units: 1, seen: true, speed: 0 });
+  assert.equal(early.find((e) => e.type === 'busted'), undefined, '4 s stopped is no bust');
+  assert.notEqual(p.pstate, 'busted');
+  const ev = run(p, 1.1, { units: 1, seen: true, speed: 0 });
   const bust = ev.find((e) => e.type === 'busted');
-  assert.ok(bust, 'the pursuit ended in a bust');
-  assert.ok(bust.fine > 30000, 'the fine is the bounty plus thirty thousand');
+  assert.ok(bust, '5.1 s stopped ends in a bust');
+  assert.equal(bust.fine, fineFor(2), 'the fine is the flat heat fine');
   assert.equal(p.result().result, 'busted');
 });
 
@@ -176,7 +179,7 @@ test('the end card carries the whole story for the report', () => {
   // Moving fast for 31 s, so the bust bar never fills, then stopping dead to be caught.
   run(p, 31, { units: 2, seen: true, speed: 25, events: ['speeding'] });
   assert.equal(p.pstate, 'pursuit', 'the player is still running at 31 s');
-  const ev = run(p, 5, { units: 1, seen: true, speed: 0 });
+  const ev = run(p, 5.5, { units: 1, seen: true, speed: 0 });
   const report = ev.find((e) => e.type === 'busted').report;
   assert.equal(report.result, 'busted');
   assert.equal(report.heat, 4);
@@ -185,5 +188,38 @@ test('the end card carries the whole story for the report', () => {
   assert.ok(report.infractions.includes('speeding'));
   assert.ok(report.infractions.includes('resist'));
   assert.ok(report.time >= 30);
-  assert.ok(report.fine > 0);
+  assert.equal(report.fine, fineFor(4));
+});
+
+test('fineFor charges 10,000 per whole heat level and a bust ignores the bounty', () => {
+  assert.equal(fineFor(0), 10000);
+  assert.equal(fineFor(1), 10000);
+  assert.equal(fineFor(2.9), 20000);
+  assert.equal(fineFor(5), 50000);
+  const p = new Pursuit();
+  p.setHeat(5);
+  p.bounty = 200000;
+  const ev = run(p, 5.1, { units: 1, seen: true, speed: 0 });
+  const bust = ev.find((e) => e.type === 'busted');
+  assert.ok(bust, 'busted at heat 5');
+  assert.equal(bust.fine, 50000);
+  assert.equal(bust.report.fine, 50000);
+  assert.ok(bust.report.bounty >= 200000);
+});
+
+test('16.1 s unseen at heat 5 reaches cooldown and each loss of sight emits one evading event', () => {
+  const p = new Pursuit();
+  p.setHeat(5);
+  const seen1 = p.update(1 / 30, { units: 2, seen: true });
+  assert.equal(seen1.filter((e) => e.type === 'evading').length, 0);
+  const ev1 = run(p, 15.5, { units: 2, seen: false });
+  assert.equal(p.pstate, 'evading');
+  assert.equal(ev1.filter((e) => e.type === 'evading').length, 1);
+  run(p, 0.6, { units: 2, seen: false });
+  assert.equal(p.pstate, 'cooldown');
+  p.update(1 / 30, { units: 2, seen: true });
+  assert.equal(p.pstate, 'pursuit');
+  const ev2 = run(p, 1, { units: 2, seen: false });
+  assert.equal(p.pstate, 'evading');
+  assert.equal(ev2.filter((e) => e.type === 'evading').length, 1);
 });

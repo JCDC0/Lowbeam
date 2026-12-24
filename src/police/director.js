@@ -621,6 +621,7 @@ export class PoliceDirector {
       return ['police'];
     }
     if (this.assigned <= 0) return [];
+    if (this.pursuit.time > 15 && this.pursuit.pstate !== 'pursuit') return [];
     if (this.opening > 0) {
       const n = Math.min(this.opening, want - count, this.assigned);
       this.opening = 0;
@@ -628,7 +629,7 @@ export class PoliceDirector {
       return this.nextKinds(w, n);
     }
     if (this.backupTimer > 0) return [];
-    this.backupTimer = backupInterval(this.heat.level);
+    this.backupTimer = this.pursuit.time < 15 ? backupInterval(this.heat.level) : 3;
     return [this.nextKind(w)];
   }
 

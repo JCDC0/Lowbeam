@@ -130,18 +130,20 @@ test('a duel nobody sees adds no heat; one a unit watches starts a pursuit', () 
   assert.ok(seen.active, 'a race in front of a unit is a pursuit');
 });
 
-test('stopping beside a unit for three seconds is a bust: the fine is taken and the heat wiped', () => {
+test('stopping beside a unit for five seconds is a bust: the fine is taken and the heat wiped', () => {
   const dir = new PoliceDirector();
   speedPast(dir);
-  const orders = run(dir, 5, () => world({ x: 0, z: 0, speed: 0 }, [{ x: BUST_RANGE / 2, z: 0 }], { money: 20000 }));
-  const bust = events(orders, 'busted')[0];
+  const early = run(dir, 4, () => world({ x: 0, z: 0, speed: 0 }, [{ x: BUST_RANGE / 2, z: 0 }], { money: 20000 }));
+  assert.equal(events(early, 'busted').length, 0, '4 s stopped is no bust');
+  const rest = run(dir, 1.5, () => world({ x: 0, z: 0, speed: 0 }, [{ x: BUST_RANGE / 2, z: 0 }], { money: 20000 }));
+  const bust = events(rest, 'busted')[0];
   assert.ok(bust, 'busted');
-  assert.ok(bust.fine > 30000, 'the fine is the bounty plus thirty thousand');
-  assert.equal(orders.reduce((a, o) => a + o.money, 0), -20000, 'the player pays what they have');
+  assert.equal(bust.fine, 10000, 'the fine at heat 1 is ten thousand');
+  assert.equal(rest.reduce((a, o) => a + o.money, 0), -10000, 'the player pays the flat fine');
   assert.equal(dir.level, 0, 'the heat is wiped');
   const far = new PoliceDirector();
   speedPast(far);
-  const o2 = run(far, 5, () => world({ x: 0, z: 0, speed: 0 }, [{ x: 60, z: 0 }]));
+  const o2 = run(far, 5.5, () => world({ x: 0, z: 0, speed: 0 }, [{ x: 60, z: 0 }]));
   assert.equal(events(o2, 'busted').length, 0, 'a unit watching from 60 m cannot cuff a stopped car');
 });
 
@@ -271,4 +273,32 @@ test('the resupply clock fires once per low point, and the cars come once at 0:0
   assert.equal(sent[0].count, 3, 'heat 1 gains 25% of 10 = 3 units');
   assert.equal(dir.assigned, 7, 'the pool gained those 3 units (4 + 3 = 7)');
   assert.equal(dir.resupply, 0, 'and the clock is done');
+});
+
+test('director pauses backup while evading after 15 s, keeps sending at 5 s, slows interval to 3 s, and forwards evading events', () => {
+  const dir = new PoliceDirector({ rand: () => 0.3 });
+  speedPast(dir);
+  assert.ok(dir.active);
+  const unseen = dir.update(DT, world({ x: 0, z: 1000, speed: 40 }, [{ x: 0, z: 500, clear: false }]));
+  assert.equal(events([unseen], 'evading').length, 1, 'director passes evading event through');
+  dir.opening = 0;
+  dir.pursuit.time = 5;
+  dir.pursuit.pstate = 'evading';
+  dir.backupTimer = 0;
+  const early = dir.backup(DT, world({ x: 0, z: 0, speed: 30 }, [{ x: 0, z: -30 }]), 3);
+  assert.equal(early.length, 1, 'backup still spawns while evading at 5 s');
+  assert.equal(dir.backupTimer, 1.5, 'uses heat interval before 15 s');
+
+  dir.pursuit.time = 20;
+  dir.pursuit.pstate = 'evading';
+  dir.backupTimer = 0;
+  const paused = dir.backup(DT, world({ x: 0, z: 0, speed: 30 }, [{ x: 0, z: -30 }]), 3);
+  assert.deepEqual(paused, [], 'no spawn while evading at 20 s');
+
+  dir.pursuit.time = 20;
+  dir.pursuit.pstate = 'pursuit';
+  dir.backupTimer = 0;
+  const late = dir.backup(DT, world({ x: 0, z: 0, speed: 30 }, [{ x: 0, z: -30 }]), 3);
+  assert.equal(late.length, 1, 'backup spawns again in pursuit at 20 s');
+  assert.equal(dir.backupTimer, 3, 'backup interval slows to 3 s after 15 s');
 });

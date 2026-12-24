@@ -221,8 +221,13 @@ export function statusRingState(view, detect = null, coolBlend = 0) {
     upperLeftTone = state === 'busted' ? 'busted' : '';
     lowerRightText = state === 'escaped' ? 'ESCAPE' : '';
   } else {
-    upperLeftText = 'BUSTED';
-    upperLeftTone = 'busted';
+    if (state === 'evading' && hideStrength > 1) {
+      upperLeftText = hiddenLabel(hideStrength);
+      upperLeftTone = 'hidden';
+    } else {
+      upperLeftText = 'BUSTED';
+      upperLeftTone = 'busted';
+    }
     lowerRightText = 'ESCAPE';
   }
 

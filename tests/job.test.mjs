@@ -100,3 +100,19 @@ test('clean jobs in a row pay more, and a lost one ends that', () => {
   b.fail('X');
   assert.equal(b.streak, 0);
 });
+
+test('job pay adds JOB.base to the distance rate and uses updated rates and streak', () => {
+  assert.equal(JOB.base, 4000);
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(CARGO).map(([k, v]) => [k, v.rate])),
+    { glass: 6500, fish: 6500, crate: 8500, car: 7000, hot: 11000 },
+  );
+  assert.deepEqual(JOB.streak, [1, 1.1, 1.2, 1.35, 1.5]);
+  const b = on('hot');
+  const expected = Math.round((JOB.base + (b.job.length / 1000) * 11000) / 100) * 100;
+  assert.equal(b.job.pay, expected);
+  assert.equal(payOf({ pay: 10000 }, 1, 1), 11000);
+  assert.equal(payOf({ pay: 10000 }, 1, 2), 12000);
+  assert.equal(payOf({ pay: 10000 }, 1, 3), 13500);
+  assert.equal(payOf({ pay: 10000 }, 1, 4), 15000);
+});

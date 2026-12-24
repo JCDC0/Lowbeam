@@ -215,7 +215,55 @@ test('a civilian leaving for a planned exit signals toward it', () => {
     if (!a.plan) break;
   }
   assert.notEqual(signalled, 0, 'the car signalled nothing on its way to the exit');
-  assert.equal(signalled, 1, 'an exit leaves to the right');
+  assert.equal(signalled, -1, 'an exit leaves to the left');
   assert.ok(mid.at - firstAt <= 60, `the signal started ${(mid.at - firstAt).toFixed(0)} m out, want about 60`);
   assert.ok(mid.at - firstAt >= 30, `the signal started only ${(mid.at - firstAt).toFixed(0)} m out`);
+});
+
+function checkCrossingTurnSignal(wantRight) {
+  const sim = new TrafficSim(net, { seed: 8, target: 0, rivals: 0 });
+  let lane = null;
+  let mid = null;
+  for (const l of net.lanes) {
+    const m = l.mids.find(
+      (x) =>
+        x.kind === 'turn' &&
+        x.at > 150 &&
+        Math.abs(net.bends(l, x.at, x.lane, x.toS)) <= 0.87 &&
+        net.turnsRight(l, x.at, x.lane, x.toS) === wantRight
+    );
+    if (m) {
+      lane = l;
+      mid = m;
+      break;
+    }
+  }
+  assert.ok(lane && mid, `no ${wantRight ? 'right' : 'left'} turn at a crossing`);
+  const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  net.sample(lane, mid.at - 100, q);
+  const player = { x: q.x, z: q.z, speed: 0 };
+  const a = placeOn(sim, lane, mid.at - 100, 14, KINDS[0], { plan: mid, nextChange: 1e9 });
+  const dt = 1 / 30;
+  let signalled = 0;
+  let firstAt = -1;
+  for (let t = 0; t < 25; t += dt) {
+    sim.update(dt, player);
+    if (a.signal !== 0 && !signalled) {
+      signalled = a.signal;
+      firstAt = a.s;
+      break;
+    }
+    if (!a.plan) break;
+  }
+  const expected = wantRight ? 1 : -1;
+  assert.equal(signalled, expected, `a ${wantRight ? 'right' : 'left'} turn signalled ${signalled}, expected ${expected}`);
+  assert.ok(mid.at - firstAt <= 60, `the signal started ${(mid.at - firstAt).toFixed(0)} m out, want about 60`);
+}
+
+test('a civilian turning right at a crossing signals right', () => {
+  checkCrossingTurnSignal(true);
+});
+
+test('a civilian turning left at a crossing signals left', () => {
+  checkCrossingTurnSignal(false);
 });

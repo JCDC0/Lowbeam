@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.42.0 (2026-12-24)
+
+From two Opus reviews (traffic and speed, play and balance), built by two Helium lanes after `tasks/P19-1-traffic-fixes.md` and `tasks/P19-2-chase-rules.md`:
+
+- The page is there sooner: the map's streets are worked out in 3 s instead of 20 (in Node), with a saved map too.
+- Big crossings no longer lock up, cars go on green where the next line is close behind, and two lights that were never green together are one.
+- Cars signal the way they leave (exits to the left) and signal turns; a lane change no longer leads into a turn from the wrong lane.
+- After an escape the police drive home instead of vanishing beside the player.
+- A bust costs 10,000 yen a heat level, not the bounty and 30,000, and takes 5 s. Pushing a burnt police wreck pays nothing.
+- Out of sight they give up sooner and fewer join; the game says at once to hide, and when they saw you go in.
+- The nearest hideout stays on the minimap while bounty is at risk. The minimap draws only the roads near the car.
+- Fewer STREET RACE banners. Controls opened from the pause menu stays in the pause.
+
 ## 0.41.0 (2026-12-24)
 
 - Courier jobs: shop windows, fresh tuna, a sealed crate, a customer's car and a hot car, from garages, gas stations, hideouts and yards to another one on the map. Each has its own rule and its own bar; clean jobs in a row pay more.

@@ -244,9 +244,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.41.0)
+## Current state (0.42.0)
 
-916 tests pass; the type check is clean. By area:
+937 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -470,7 +470,7 @@ At heat 5 one runs within 450 m for 63 to 78 % of a pursuit (0 to 4 % before), i
 `__lowbeam.chases.start(5)` starts one.
 
 **Courier jobs (0.41.0).** `race/job.js` (pure: `CARGO`, `JOB`, `JobBoard`, `jobPlaces`) offers up to four jobs at a time in rings at the front of the garages, hideouts, gas stations and open yards within 2.6 km; F takes one, the GPS leads to the green ring (`race/job-view.js`, a beam that fades as one comes near), and stopping there pays by what is left of the cargo.
-Shop windows break by g over `JOB.bears` and by bumps, tuna spoils by the minute, a sealed crate brings the police at heat 2 on the way, a customer's car pays by its hull (and costs 15,000 yen as a wreck), a hot car begins at heat 3 and goes to a hideout. Nothing is handed over in a pursuit. Clean jobs in a row (80 % left) pay up to 1.6 times as much; saved as `jobs`.
+Shop windows break by g over `JOB.bears` and by bumps, tuna spoils by the minute, a sealed crate brings the police at heat 2 on the way, a customer's car pays by its hull (and costs 15,000 yen as a wreck), a hot car begins at heat 3 and goes to a hideout. Nothing is handed over in a pursuit. A job pays 4,000 yen and a rate a kilometer; clean jobs in a row (80 % left) pay up to 1.5 times as much; saved as `jobs`.
 For the two car jobs `Drive.borrow` puts the player into another car and keeps their own as `Drive.own`; `giveBack` brings it back as it was, also after a bust, a tow or a wreck. Whatever holds on to `this.car` through a step must look again after `stepJobs` and `stepPolice`. No race, duel or time attack starts during a job. Holding F while standing gives it up.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
@@ -619,6 +619,8 @@ rule: past 60 m behind a unit may reach player speed plus 12 m/s at heat 3 and p
 4 and 5, capped at 1.35 times its kind's top speed, blending back between 60 and 30 m; within 60 m
 straight-line distance, `holdingSpeed` guarantees at least player speed plus 3 m/s up to 1.25x
 (heat 3) or 1.35x (heats 4 and 5).
+**Losing them (0.42.0, `tasks/P19-2-chase-rules.md`).** Out of sight the evade bar fills in 6 s and 2 more a heat, a place to hide up to three times faster; after 15 s of pursuit no unit joins while the player is out of sight, and otherwise one every 3 s. In 74 scripted chases at heat 3 to 5 before that, one got away by driving; heat 5 still wants a hiding place.
+OUT OF SIGHT, HIDE NOW comes as soon as they lose sight (heat 2 up, once in 20 s), HIDDEN xN shows while evading too, and a toast says when they saw the car go into a bay. Bounty at risk keeps the nearest hideout at the minimap's rim. Only a hit of 2 m/s or more on a unit that still drives pays (100 yen a m/s).
 **The dispatcher was asleep from 0.20.0 to 0.39.0**: `Drive.start` made a new director and the dispatcher and the drop planner kept the old one, so units came by the plain patrol rule, often in plain view, and the pool never ran down. `start` now renews the director in place; never replace `drive.police`. Chases tuned by feel before that were thinner.
 `Dispatcher` (`src/police/dispatch.js`) dispatches from a station when its road to the player is 350 m
 or shorter (and always for resupply batches); otherwise it joins on a lane near the player, rotating
@@ -671,7 +673,7 @@ with a spike strip in its gap (half of them at 4, all at 5; Gemini's model): a p
 immovable against impacts up to 6 m/s closing speed, moving and knocking only when hit harder (0.9.22);
 the wheels that cross it go flat until they are mended (above), and those of up to four cars of the traffic, whoever drives (`TrafficSim.spike`, `flatTop` in `break-up.js`, 0.26.2). Out of sight: evading, cooldown (faster in hiding, above), escaped with the bounty carried, not paid (0.14.1, `race/bank.js`): it is at risk, each escape in a row pays more (x1 to x3), stopping
 at a hideout with no pursuit on pays it out and wipes the heat, and a bust loses it on top of the fine. Stopped with a unit within 12 m
-for 3 s: busted, the fine (bounty plus 30,000 yen, what the player has) taken and the car towed to the
+for 5 s: busted, the fine (`fineFor`: 10,000 yen a heat level since 0.42.0, what the player has) taken and the car towed to the
 nearest police station. The banner says so for 5 s (the only word of it since 0.33.1), then the units go home; `rapSheet` keeps the totals, units
 destroyed among them. The pursuit
 HUD (`ui/pursuit.js`, since 0.25.0 after Jc's sketch, `tasks/P13-1-hud-and-skills.md`) has no boxes: a ring round the minimap (`statusRingState`: a red left half BUSTED, a green right half ESCAPE, the heat's progress in orange inside with N HEAT, one blue

@@ -40,6 +40,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
+| Fixes and chase rules from two reviews (0.42.0) | tested in Node; how chases at heat 3 to 5 feel now needs a play by hand |
 | Courier jobs, police after other racers in the player's own pursuit (0.41.0) | every job place stood on and each kind of job taken and ended on the real Drive in Node, seen in stills; not driven by hand |
 | Fixes from a review of the whole game, the police dispatcher above all (0.40.0) | tested on the real Drive in Node; chases at heat 3 to 5 are denser and want a play by hand |
 | Hoshi Island, the circuit, the open ocean line (0.39.0) | about 20 places seen in still pictures, every pit, garage and hiding spot driven by the tests, traffic measured at the two new crossings; not driven by hand |

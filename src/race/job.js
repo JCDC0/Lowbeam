@@ -21,12 +21,14 @@ import { clamp } from '../core/mathx.js';
 export const CARGO = {
   glass: { name: 'SHOP WINDOWS', jp: '板ガラス', rule: 'EASY ON THE CORNERS, NO BUMPS', bar: 'GLASS', rate: 6500, at: ['garage', 'apron', 'station'] },
   fish: { name: 'FRESH TUNA', jp: '本マグロ', rule: 'IT SPOILS BY THE MINUTE', bar: 'FRESHNESS', rate: 6500, at: ['apron', 'station'] },
-  crate: { name: 'SEALED CRATE', jp: '封印箱', rule: 'NO QUESTIONS. LOSE THE POLICE FIRST', bar: 'SEAL', rate: 9000, at: ['hideout', 'station'], to: ['hideout', 'apron'] },
+  crate: { name: 'SEALED CRATE', jp: '封印箱', rule: 'NO QUESTIONS. LOSE THE POLICE FIRST', bar: 'SEAL', rate: 8500, at: ['hideout', 'station'], to: ['hideout', 'apron'] },
   car: { name: "CUSTOMER'S CAR", jp: '納車', rule: 'PAID BY THE STATE IT ARRIVES IN', bar: 'BODY', rate: 7000, at: ['garage'], to: ['garage', 'station', 'apron'], lend: true },
-  hot: { name: 'HOT CAR', jp: '盗難車', rule: 'THE POLICE KNOW. BRING IT TO THE HIDEOUT', bar: 'BODY', rate: 12000, at: ['garage', 'station'], to: ['hideout'], lend: true, heat: 3 },
+  hot: { name: 'HOT CAR', jp: '盗難車', rule: 'THE POLICE KNOW. BRING IT TO THE HIDEOUT', bar: 'BODY', rate: 11000, at: ['garage', 'station'], to: ['hideout'], lend: true, heat: 3 },
 };
 
 export const JOB = {
+  /** Base pay in yen added to every job before distance rate. */
+  base: 4000,
   /** So many offers at once, `near` to `far` m from the player when they come up, each good for so many seconds. */
   offers: 4,
   near: 250,
@@ -46,7 +48,7 @@ export const JOB = {
   patience: 4,
   /** What clean jobs (this much left of the cargo) in a row multiply the pay by. */
   clean: 0.8,
-  streak: [1, 1.15, 1.3, 1.45, 1.6],
+  streak: [1, 1.1, 1.2, 1.35, 1.5],
   /** Glass: g it bears, what a second at 1 g more costs, and what each m/s of a bump over `bump` does. */
   bears: 1,
   strain: 0.06,
@@ -150,7 +152,7 @@ export class JobBoard {
     }));
     const length = to && this.wayOf(from, to);
     if (!length || length > JOB.longest) return null;
-    const offer = { id: this.nextId++, cargo: id, from, to, length, pay: round((length / 1000) * cargo.rate), par: length / JOB.pace + JOB.slack, car: Math.floor(this.rand() * 1000), ends: this.time + JOB.lasts };
+    const offer = { id: this.nextId++, cargo: id, from, to, length, pay: round(JOB.base + (length / 1000) * cargo.rate), par: length / JOB.pace + JOB.slack, car: Math.floor(this.rand() * 1000), ends: this.time + JOB.lasts };
     this.offers.push(offer);
     return offer;
   }

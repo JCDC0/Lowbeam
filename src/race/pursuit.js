@@ -12,8 +12,6 @@
 import { RaceEvent } from './event.js';
 import { clamp } from '../core/mathx.js';
 
-/** How fast the evade bar fills per second at each heat: quicker the less they know about you. */
-const EVADE_BASE = 0.025;
 /** How fast the evade bar empties while a unit still has eyes on you. */
 const EVADE_DRAIN = 0.35;
 /** Seconds the cooldown takes to fill in the open once they have lost you, and more at each heat; hiding divides it by its strength. */
@@ -25,7 +23,7 @@ const HIDE_EVADE = 3;
 /** Below this speed, in m/s (about 10 km/h), a unit alongside can put the cuffs on. */
 const BUST_SPEED = 2.78;
 /** Seconds the bust bar takes to fill when they are on top of you. */
-const BUST_TIME = 3;
+const BUST_TIME = 5;
 /** How fast the bust bar empties once you pull away. */
 const BUST_DRAIN = 0.5;
 /** Bounty per second at heat 1, and the extra per heat level. */
@@ -47,6 +45,9 @@ const UNIT_BOUNTY = 1200;
 
 /** The infractions the caller can report, in the order Most Wanted lists them. */
 export const INFRACTIONS = Object.keys(INFRACTION_BOUNTY);
+
+/** The flat fine of a bust, in yen: 10,000 per whole heat level (at least heat 1). @param {number} heat */
+export const fineFor = (heat) => 10000 * Math.max(1, Math.floor(heat));
 
 /**
  * @typedef {import('./event.js').RaceEventMsg} RaceEventOut
@@ -151,6 +152,7 @@ export class Pursuit extends RaceEvent {
         this.evade = clamp(this.evade - EVADE_DRAIN * dt, 0, 1);
       } else {
         this.pstate = 'evading';
+        out.push({ type: 'evading' });
       }
     }
     if (this.pstate === 'evading') {
@@ -159,7 +161,7 @@ export class Pursuit extends RaceEvent {
         this.evade = clamp(this.evade - EVADE_DRAIN * dt, 0, 1);
         if (this.evade <= 0) this.pstate = 'pursuit';
       } else {
-        const rate = EVADE_BASE * (6 - this.heat) * Math.min(HIDE_EVADE, this.hide);
+        const rate = Math.min(HIDE_EVADE, this.hide) / (6 + 2 * this.heat);
         this.evade = clamp(this.evade + rate * dt, 0, 1);
         if (this.evade >= 1) {
           this.pstate = 'cooldown';
@@ -216,7 +218,7 @@ export class Pursuit extends RaceEvent {
   end(how, out) {
     this.pstate = how;
     this.state = how === 'busted' ? 'lost' : 'won';
-    const fine = how === 'busted' ? Math.round(this.bounty + 30000) : 0;
+    const fine = how === 'busted' ? fineFor(this.heat) : 0;
     this.report = {
       result: how,
       time: this.time,

@@ -188,6 +188,34 @@ test('minimapLots gates hiding spots to heat/pursuit and clamps nearest two plus
   assert.deepEqual(cool.filter((l) => l.kind === 'hideout').map((l) => l.x), [-600]);
 });
 
+test('minimapLots keeps the nearest hideout at the rim when atRisk is true without a pursuit', async () => {
+  const { minimapLots } = await import('../src/ui/minimap.js');
+  const lots = [
+    { x: 400, z: 0, kind: 'garage' },
+    { x: -600, z: 0, kind: 'hideout' },
+    { x: -900, z: 0, kind: 'hideout' },
+  ];
+  const toScreen = (wx, wz) => [110 + wx * 0.5, 110 + wz * 0.5];
+  assert.equal(minimapLots(lots, 0, 0, { pursuit: false, atRisk: false }, toScreen, 110).length, 0);
+  const risk = minimapLots(lots, 0, 0, { pursuit: false, atRisk: true }, toScreen, 110);
+  assert.deepEqual(risk.map((l) => ({ kind: l.kind, x: l.x, edge: l.edge })), [{ kind: 'hideout', x: -600, edge: true }]);
+});
+
+test('nearRoads caches boxes, keeps crossing segments, slices with one-point padding, and drops far roads', async () => {
+  const { nearRoads } = await import('../src/ui/minimap.js');
+  const far = { pts: [2000, 2000, 2500, 2000], w: 8 };
+  const crossing = { pts: [-500, 0, 500, 0], w: 12 };
+  const polyCross = { pts: [-800, 400, -500, 400, -500, 0, 500, 0, 500, 400, 800, 400], w: 8 };
+  const polyPoint = { pts: [-500, 0, -300, 0, 0, 0, 300, 0, 500, 0], w: 8 };
+  const res = nearRoads([far, crossing, polyCross, polyPoint], 0, 0, 100);
+  assert.deepEqual(far.box, { x0: 2000, z0: 2000, x1: 2500, z1: 2000 });
+  assert.equal(res.includes(far), false);
+  assert.equal(res.length, 3);
+  assert.deepEqual(res[0].pts, [-500, 0, 500, 0]);
+  assert.deepEqual(res[1].pts, [-500, 400, -500, 0, 500, 0, 500, 400]);
+  assert.deepEqual(res[2].pts, [-300, 0, 0, 0, 300, 0]);
+});
+
 test('drawRoads draws lifted runs on top with dark outline', async () => {
   const { drawRoads } = await import('../src/ui/minimap.js');
   const g = createMockContext();

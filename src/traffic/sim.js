@@ -1624,7 +1624,7 @@ export class TrafficSim {
         if (o.mode !== 'drive') continue;
         const past = o.s + o.kind.length / 2 - m.s;
         // A car on the through road goes before one that still waits at its line.
-        if (past > 1 || (past > -4 && o.id < a.id && !a.plan?.yield)) return false;
+        if (past > 1 || (past > -4 && o.id < a.id && !a.plan?.yield && this.firstOut(o, m.lane, m.s))) return false;
       }
     }
     return true;
@@ -1638,8 +1638,10 @@ export class TrafficSim {
   blockedBeyond(a, lane, stop) {
     const out = stop.s + (stop.box ?? 0);
     let next = Infinity;
-    for (const o of lane.stops) if (o.s > out && o.s < next) next = o.s;
-    let need = a.kind.length + QUEUE_GAP;
+    // A line too near behind the crossing for this car to wait at is not where its queue ends.
+    const own = a.kind.length + QUEUE_GAP;
+    for (const o of lane.stops) if (o.s > out + own && o.s < next) next = o.s;
+    let need = own;
     for (const o of this.byLane.get(lane) || []) {
       if (o === a || o.lane !== lane || o.s <= stop.s || o.s > next) continue;
       if (o.speed < 3 && o.s - o.kind.length / 2 < out + a.kind.length + 2) return true;
@@ -1756,7 +1758,8 @@ export class TrafficSim {
         a.yaw = a.curve.at(1).yaw;
         a.curve = null;
         a.changeFromLane = null;
-        this.clearSignal(a);
+        a.signal = a.signalTimer = 0;
+        a.signalTarget = null;
       } else {
         const pt = a.curve.at(u);
         const k = Math.exp(-dt * (1.4 + a.speed * 0.05));
@@ -1796,6 +1799,11 @@ export class TrafficSim {
         a.plan = null;
         this.clearSignal(a);
         if (!this.crowded(m.lane, m.toS, 14, 14)) this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+        else if (!a.lane.ends.length && !a.lane.closed) {
+          a.plan = m;
+          a.s = m.at;
+          a.speed = 0;
+        }
       }
     }
     // A turn at the end of a road begins before the road ends, where the corner wants it.
@@ -3822,9 +3830,15 @@ export class TrafficSim {
     if (!h.goals) {
       const e = this.roadOut(h.x, h.y, h.z, h.yaw);
       h.goals = e ? [{ lane: e.lane, s: e.s }] : [];
+      // They all turn for home in the same frame; their searches take turns.
+      a.routeTimer = (a.id % 12) * 0.05;
     }
     a.routeTimer = (a.routeTimer ?? 0) - dt;
-    if (a.routeTimer <= 0 || a.routeLane !== a.lane) this.planRoute(a, h.goals, d);
+    if (a.routeTimer <= 0) {
+      // Too far to find the way: it drives on, and is gone once it is out of the player's sight, not a car length away.
+      this.planRoute(a, h.goals, Math.hypot(a.x - player.x, a.z - player.z));
+      if (a.noRoute) a.routeTimer = ROUTE_EVERY * 4;
+    }
     this.stepDrive(a, dt, player);
   }
 
@@ -4028,7 +4042,7 @@ export class TrafficSim {
       this.choose(a);
     } else {
       if (a.plan && a.plan.lane) a.plan = null;
-      a.end = target.ends.length ? target.ends[0] : null;
+      this.chooseEnd(a);
     }
     // A civilian that just moved settles in for a while. Racers keep weaving; they are
     // meant to look like they are fighting for the line.
@@ -4087,18 +4101,12 @@ export class TrafficSim {
    * @param {Agent} a
    */
   signalForTurn(a) {
-    if (this.isRival(a) || a.signal !== 0 || !a.plan) return;
-    const toGo = a.plan.at - a.s;
+    const way = a.plan ?? (a.end?.kind === 'turn' && a.lane.ends.includes(a.end) ? a.end : null);
+    if (this.isRival(a) || a.signal !== 0 || !way) return;
+    const toGo = way.at - a.s;
     if (toGo < 0 || toGo > SIGNAL_LEAD) return;
-    // Exits leave to the right; a turn goes whichever way the target lane does.
-    let side = 0;
-    if (a.plan.kind === 'exit') side = 1;
-    else {
-      const siblings = (this.net.byRoad.get(a.lane.road.id) || []).filter((l) => l.dir === a.lane.dir);
-      const from = siblings.findIndex((l) => l === a.lane);
-      const to = siblings.findIndex((l) => l === a.plan.lane);
-      if (from >= 0 && to >= 0 && to !== from) side = to > from ? 1 : -1;
-    }
+    // Traffic keeps left: exits leave to the left.
+    const side = way.kind === 'exit' ? -1 : Math.abs(this.net.bends(a.lane, way.at, way.lane, way.toS)) > 0.87 ? 0 : this.net.turnsRight(a.lane, way.at, way.lane, way.toS) ? 1 : -1;
     if (side) this.beginSignal(a, side);
   }
 
@@ -5034,7 +5042,7 @@ export class TrafficSim {
           this.applyBody(a, bodyReal);
           if (isUnit(a.kind)) {
             if (a.chase?.role === 'unit' && !standing) this.chaseHit = Math.max(this.chaseHit, hit);
-            if (!a.chase || this.heat > 0 || (hit >= 6 && !standing)) this.policeHit += hit;
+            if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT && (!a.chase || this.heat > 0 || (hit >= 6 && !standing))) this.policeHit += hit;
             if (!a.destroyed) this.playerHits.push(hit);
           }
           if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
@@ -5051,7 +5059,7 @@ export class TrafficSim {
         this.applyBody(a, body);
         if (isUnit(a.kind)) {
           if (a.chase?.role === 'unit' && !standing) this.chaseHit = Math.max(this.chaseHit, hit);
-          if (!a.chase || this.heat > 0 || (hit >= 6 && !standing)) this.policeHit += hit;
+          if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT && (!a.chase || this.heat > 0 || (hit >= 6 && !standing))) this.policeHit += hit;
           if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT) this.playerHits.push(hit);
         }
         if (hit >= PLAYER_CREDIT_MIN_HIT) {

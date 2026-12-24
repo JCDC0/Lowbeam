@@ -124,9 +124,125 @@ test('no tow truck comes in a pursuit, and who leaves one through the menu pays 
   assert.ok(Math.hypot(s.x - x, s.z - z) < 20 && drive.money === before && s.blown);
   drive.bank.carried = 5000;
   drive.start(CARS[3], 0);
-  assert.ok(drive.money <= before - 30000, `${before - drive.money} yen`);
+  assert.equal(before - drive.money, 10000, `${before - drive.money} yen`);
   assert.equal(drive.bank.carried, 0);
   assert.equal(drive.police.active, false);
+});
+
+test('settle charges the flat heat fine even when bounty is huge', () => {
+  const prevHeat = drive.police.heat.value;
+  try {
+    provoke();
+    drive.police.heat.value = 5;
+    drive.police.pursuit.setHeat(5);
+    drive.police.pursuit.bounty = 200000;
+    drive.bank.carried = 15000;
+    const before = drive.money;
+    drive.settle();
+    assert.equal(before - drive.money, 50000);
+    assert.equal(drive.bank.carried, 0);
+  } finally {
+    drive.police.heat.value = prevHeat;
+  }
+});
+
+test('police contact damage pays 100 yen per hit', () => {
+  provoke();
+  const baseCost = drive.police.pursuit.cost;
+  const orig = drive.traffic.takeEvents;
+  let called = false;
+  drive.traffic.takeEvents = function () {
+    const ev = orig.call(this);
+    if (!called) {
+      called = true;
+      return { ...ev, policeHit: 2 };
+    }
+    return ev;
+  };
+  try {
+    drive.stepPolice(1 / 60, drive.car.state);
+  } finally {
+    drive.traffic.takeEvents = orig;
+  }
+  assert.equal(drive.police.pursuit.cost - baseCost, 200);
+});
+
+test('evading banner waits for heat 2, throttles to 20 s, and resets on start', () => {
+  const prevHeat = drive.police.heat.value;
+  const banners = [];
+  const orig = drive.banner;
+  drive.banner = (text, opts) => banners.push({ text, opts });
+  try {
+    provoke();
+    banners.length = 0;
+    drive.time = 10;
+    drive.police.heat.value = 1;
+    drive.policeEvent({ type: 'evading' });
+    assert.equal(banners.length, 0, 'no banner below heat 2');
+    drive.police.heat.value = 2;
+    drive.policeEvent({ type: 'evading' });
+    assert.equal(banners.length, 1);
+    assert.equal(banners[0].text, 'OUT OF SIGHT');
+    assert.equal(banners[0].opts.sub, `HIDE NOW, ENGINE OFF (${drive.keyOf('engine')})`);
+    assert.equal(banners[0].opts.tone, 'cool');
+    drive.time = 25;
+    drive.policeEvent({ type: 'evading' });
+    assert.equal(banners.length, 1, 'throttled inside 20 s');
+    drive.time = 30;
+    drive.policeEvent({ type: 'evading' });
+    assert.equal(banners.length, 2, 'shown again after 20 s');
+    drive.start(CARS[3], 0);
+    drive.police.heat.value = 2;
+    drive.time = 35;
+    drive.policeEvent({ type: 'evading' });
+    assert.equal(banners.length, 3, 'start resets the evade banner clock');
+  } finally {
+    drive.banner = orig;
+    drive.police.heat.value = prevHeat;
+  }
+});
+
+test('stepHiding toasts once when baySeen turns true', () => {
+  const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hide' || p.lot.kind === 'hideout');
+  assert.ok(lot, 'map has a lot with a bay');
+  provoke();
+  drive.bay = null;
+  drive.baySeen = false;
+  drive.police.pursuit.pstate = 'pursuit';
+  const s = drive.car.state;
+  s.x = lot.cx;
+  s.z = lot.cz;
+  s.y = lot.h;
+  drive.stepHiding(s);
+  assert.equal(drive.baySeen, true);
+  assert.deepEqual(toasts.filter((t) => t === 'THEY SAW YOU GO IN'), ['THEY SAW YOU GO IN']);
+  drive.stepHiding(s);
+  assert.deepEqual(toasts.filter((t) => t === 'THEY SAW YOU GO IN'), ['THEY SAW YOU GO IN']);
+});
+
+test('two race starts within 60 s give one banner, none past 250 m, and start resets the clock', () => {
+  const banners = [];
+  const orig = drive.banner;
+  drive.banner = (text, opts) => banners.push({ text, opts });
+  try {
+    drive.time = 10;
+    drive.announceRace({ distance: 260, count: 4, roadName: 'MINATO' });
+    assert.equal(banners.length, 0, 'ignored past 250 m');
+    drive.announceRace({ distance: 250, count: 4, roadName: 'MINATO' });
+    assert.equal(banners.length, 1);
+    drive.time = 40;
+    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
+    assert.equal(banners.length, 1, 'second banner inside 60 s suppressed');
+    drive.time = 70;
+    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
+    assert.equal(banners.length, 2, 'shown again after 60 s');
+    drive.start(CARS[3], 0);
+    drive.time = 75;
+    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
+    assert.equal(banners.length, 3, 'start resets the race banner clock');
+  } finally {
+    drive.banner = orig;
+  }
 });
 
 /** Takes a job of one kind where it waits. @param {string} cargo */

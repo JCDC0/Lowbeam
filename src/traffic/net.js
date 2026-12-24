@@ -69,6 +69,8 @@ export class TrafficNet {
     for (const road of network.roads) this.linkRoadEnds(road);
     for (const road of network.roads) if (road.def.link) this.linkRamp(road);
     this.linkCrossings();
+    /** Each lane's number, for the keys of `route`. @type {Map<Lane, number>} */
+    this.order = new Map(this.lanes.map((l, i) => [l, i]));
     /** Total lane length, meters. */
     this.length = this.lanes.reduce((a, l) => a + l.length, 0);
   }
@@ -184,6 +186,9 @@ export class TrafficNet {
    */
   route(lane, s, goals, { maxCost = 2500, uturn = 0 } = {}) {
     if (!goals.length) return null;
+    // No way is shorter than the straight line.
+    const { x, z } = this.sample(lane, s, _ra);
+    if (goals.every((g) => Math.hypot(this.sample(g.lane, g.s, _rb).x - x, _rb.z - z) > maxCost + 60)) return null;
     /** @type {Map<Lane, number[]>} */
     const goalAt = new Map();
     for (const g of goals) {
@@ -192,7 +197,7 @@ export class TrafficNet {
       else goalAt.set(g.lane, [g.s]);
     }
     const heap = new MinHeap();
-    /** @type {Map<string, number>} */
+    /** @type {Map<number, number>} */
     const best = new Map();
     heap.push(0, { lane, s, first: null, done: false });
     let pops = 0;
@@ -201,7 +206,7 @@ export class TrafficNet {
       if (cost > maxCost) return null;
       if (st.done) return { cost, first: st.first };
       const L = st.lane;
-      const key = `${L.id}|${Math.round(st.s / 15)}`;
+      const key = this.order.get(L) * 4096 + Math.round(st.s / 15);
       if ((best.get(key) ?? Infinity) <= cost) continue;
       best.set(key, cost);
       const ahead = (at) => {
@@ -293,7 +298,7 @@ export class TrafficNet {
   endLight(road, s, through, at) {
     const q = { ...through.path.sample(at) };
     const e = { ...road.path.sample(s) };
-    let node = this.nodes.find((n) => Math.hypot(n.x - q.x, n.z - q.z) < 25);
+    let node = this.nodes.find((n) => Math.hypot(n.x - q.x, n.z - q.z) < 26);
     if (!node) {
       node = {
         x: q.x, z: q.z, offset: (this.nodes.length * 5.3) % 30,
@@ -532,7 +537,7 @@ export class TrafficNet {
     }
 
     for (const ix of intersections) {
-      let node = this.nodes.find((n) => Math.hypot(n.x - ix.x, n.z - ix.z) < 25);
+      let node = this.nodes.find((n) => Math.hypot(n.x - ix.x, n.z - ix.z) < 26);
       if (!node) {
         node = {
           x: ix.x,
@@ -583,7 +588,7 @@ export class TrafficNet {
           const ct = crossRoad.path.sample(cps);
           const rt = road.path.sample(ps);
           const stopS = s - (crossClear(crossRoad.hw, road.hw, rt.tx * ct.tz - rt.tz * ct.tx) + 3.5);
-          if (!lane.stops.some((st) => st.node === node && Math.abs(st.s - stopS) < 15)) {
+          if (!lane.stops.some((st) => st.node === node && (Math.abs(st.s - stopS) < 15 || (st.box && stopS > st.s && stopS < st.s + st.box)))) {
             lane.stops.push({ s: stopS, node, axis });
           }
           this.sample(lane, s, _a);
