@@ -450,7 +450,7 @@ export class AudioSystem {
     // The cars around the player (traffic-voices.js): an engine voice through a low-pass that opens
     // with the revs, and its tires on the road, panned together.
     this.trafficSlots = Array.from({ length: TRAFFIC_VOICES }, () => {
-      const node = new AudioWorkletNode(c, 'lowbeam-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { voice: 'i4' } });
+      const node = new AudioWorkletNode(c, 'lowbeam-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { voice: 'i4', half: true } });
       const tone = bq('lowpass', 800, 0.8);
       const gain = g(0);
       const pan = c.createStereoPanner ? c.createStereoPanner() : g(1);

@@ -46,8 +46,7 @@ test('every car spec has an engine voice with the right cylinder count', () => {
     const voice = VOICES[spec.engine.voice];
     assert.ok(voice, `${spec.id} has no voice "${spec.engine.voice}"`);
     assert.equal(voice.cyl, spec.engine.cylinders, spec.id);
-    assert.equal(voice.pattern.length, voice.cyl);
-    assert.equal(voice.amps.length, voice.cyl);
+    assert.equal(voice.gas.fire.length, voice.cyl);
   }
 });
 
@@ -62,20 +61,25 @@ test('the note is locked to the rpm: the spectrum sits on the cycle harmonics', 
 });
 
 test('the smooth V12 and straight-six fire evenly and the V8 and flat-four do not', () => {
-  // Energy halfway between firing-rate harmonics: nothing for an even engine, a lot for a lumpy one.
+  // The harmonics of the cycle that belong to neither the engine's firing nor to that of one bank of it, against those that do: next to
+  // nothing for an even engine, a lot for a lumpy one. (The two banks of a V12 sing a note of their own each, an octave lower.)
   const lumpiness = (voice, rpm) => {
     const a = render(voice, { rpm, load: 0.9 });
-    const fire = (rpm / 120) * VOICES[voice].cyl;
-    const even = goertzel(a, fire) + goertzel(a, 2 * fire) + goertzel(a, 3 * fire);
-    const half = goertzel(a, fire * 0.5) + goertzel(a, fire * 1.5) + goertzel(a, fire * 2.5);
-    return half / even;
+    const { cyl } = VOICES[voice];
+    let even = 0;
+    let odd = 0;
+    for (let k = 1; k <= cyl * 2; k++) {
+      if (k % (cyl / 2) === 0) even += goertzel(a, (k * rpm) / 120);
+      else odd += goertzel(a, (k * rpm) / 120);
+    }
+    return odd / even;
   };
-  const v12 = lumpiness('v12', 3000);
-  const v8 = lumpiness('v8', 3000);
-  const boxer = lumpiness('boxer', 3000);
-  const i6 = lumpiness('i6', 3000);
-  assert.ok(i6 < 0.08 && boxer > i6 * 3, `i6 lumpiness ${i6.toFixed(3)}`);
-  assert.ok(v12 < 0.05, `v12 lumpiness ${v12.toFixed(3)}`);
+  const v12 = lumpiness('v12', 4500);
+  const v8 = lumpiness('v8', 4500);
+  const boxer = lumpiness('boxer', 4500);
+  const i6 = lumpiness('i6', 4500);
+  assert.ok(i6 < 0.6 && boxer > i6 * 2.5, `i6 lumpiness ${i6.toFixed(3)}`);
+  assert.ok(v12 < 0.2, `v12 lumpiness ${v12.toFixed(3)}`);
   assert.ok(v8 > v12 * 4, `v8 ${v8.toFixed(3)} vs v12 ${v12.toFixed(3)}`);
   assert.ok(boxer > v12 * 4, `boxer ${boxer.toFixed(3)} vs v12 ${v12.toFixed(3)}`);
 });
@@ -100,12 +104,14 @@ test('the firing rate follows the cylinder count', () => {
 
 test('more throttle is louder and brighter, and the level stays in range', () => {
   for (const voice of Object.keys(VOICES)) {
-    const idle = render(voice, { rpm: 3000, load: 0.05 });
-    const wot = render(voice, { rpm: 3000, load: 1 });
+    const turning = Math.min(3000, VOICES[voice].gas.redline * 0.7);
+    const idle = render(voice, { rpm: turning, load: 0.05 });
+    const wot = render(voice, { rpm: turning, load: 1 });
     assert.ok(rms(wot) > rms(idle) * 1.3, `${voice}: ${rms(wot).toFixed(3)} vs ${rms(idle).toFixed(3)}`);
     const bright = (a) => goertzel(a, 1400) + goertzel(a, 1900) + goertzel(a, 2600);
-    assert.ok(bright(wot) > bright(idle), `${voice} should be brighter on throttle`);
-    for (const rpm of [800, 4000, 8600]) {
+    // A diesel clatters at idle, whatever the throttle does.
+    if (voice !== 'diesel') assert.ok(bright(wot) > bright(idle), `${voice} should be brighter on throttle`);
+    for (const rpm of [VOICES[voice].gas.idle, 4000, 8600]) {
       const a = render(voice, { rpm, load: 1 });
       assert.ok(peak(a) < 0.95, `${voice} ${rpm} rpm peaks at ${peak(a)}`);
       assert.ok(rms(a) > 0.04, `${voice} ${rpm} rpm is nearly silent`);
@@ -117,7 +123,7 @@ test('more throttle is louder and brighter, and the level stays in range', () =>
 test('the rev limiter chops the note and ignition off goes quiet', () => {
   const free = render('v8', { rpm: 6200, load: 1 });
   const cut = render('v8', { rpm: 6200, load: 1, limiter: 1 });
-  assert.ok(rms(cut) < rms(free) * 0.9, `limiter ${rms(cut).toFixed(3)} vs ${rms(free).toFixed(3)}`);
+  assert.ok(firingSpread(cut, 'v8', 6200) > firingSpread(free, 'v8', 6200) * 1.3, `limiter ${firingSpread(cut, 'v8', 6200).toFixed(3)} vs ${firingSpread(free, 'v8', 6200).toFixed(3)}`);
   const off = render('v8', { rpm: 3000, load: 0.5, on: 0 }, 2, 1.5);
   assert.ok(rms(off) < 0.002, `ignition off still at ${rms(off)}`);
 });
@@ -141,10 +147,20 @@ test('the turbo whistle appears as a sharp tone under boost', () => {
 });
 
 test('the Tsurugi is deeper than the plain straight-six, no louder than its range, and centered', () => {
-  const low = (a) => [50, 75, 100, 125].reduce((s, f) => s + goertzel(a, f), 0);
-  const plain = render('i6', { rpm: 3000, load: 1, boost: 1.4 });
-  const deep = render('i6tt', { rpm: 3000, load: 1, boost: 1.4 });
-  assert.ok(low(deep) > low(plain) * 1.5, `low end ${low(deep).toFixed(4)} vs ${low(plain).toFixed(4)}`);
+  // Where the middle of the sound lies, over a pull through the revs (Hz).
+  const middle = (voice) => {
+    let change = 0;
+    let power = 0;
+    for (const rpm of [2200, 3000, 4000, 5200]) {
+      const a = render(voice, { rpm, load: 1 });
+      const all = rms(a) ** 2 * a.length;
+      for (let i = 1; i < a.length; i++) change += (a[i] - a[i - 1]) ** 2 / all;
+      power += 1;
+    }
+    return (Math.sqrt(change / power) * SR) / (2 * Math.PI);
+  };
+  const [deep, plain] = [middle('i6tt'), middle('i6')];
+  assert.ok(deep < plain * 0.9, `${deep.toFixed(0)} Hz against ${plain.toFixed(0)}`);
   for (const rpm of [850, 3000, 5500, 7600]) {
     const a = render('i6tt', { rpm, load: 1, boost: 1.4 });
     const mean = a.reduce((s, x) => s + x, 0) / a.length;

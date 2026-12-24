@@ -2,7 +2,7 @@
 // registerProcessor, sampleRate) are not in the DOM typings. The DSP itself is typed in engine-dsp.js.
 /**
  * AudioWorklet shell around EngineVoice. The main thread creates one node per car with
- * `processorOptions: { voice }` and drives it with six k-rate parameters, which Web Audio
+ * `processorOptions: { voice, half }` and drives it with six k-rate parameters, which Web Audio
  * can schedule on a timeline, so the same graph works live and in an OfflineAudioContext.
  *
  * `bov`, `pop` and `blow` are trigger counters: a rise in value fires one event (of the
@@ -31,7 +31,7 @@ class EngineProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     const voice = (options.processorOptions && options.processorOptions.voice) || 'boxer';
-    this.voice = new EngineVoice(sampleRate, voice);
+    this.voice = new EngineVoice(sampleRate, voice, !!options.processorOptions?.half);
     // A traffic voice moves from car to car and takes on each one's engine.
     this.port.onmessage = (e) => this.voice.setVoice(e.data);
     this.lastBov = 0;

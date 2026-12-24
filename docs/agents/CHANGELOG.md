@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.36.0 (2026-12-24)
+
+- The engines are simulated instead of drawn (`src/audio/engine-gas.js`), as Jc asked, after Firing Order by Meenic (https://github.com/Meenic/firing-order, MIT): gas in every cylinder, valves, fire, and pressure waves in the real lengths of the pipes. The boxer rumbles from its unequal headers, the V8 from its firing order, the sixes and the V12 sing clean; pops are fuel burning in the pipe, and the limiter stutters.
+- Each firing is still felt at idle, now timed by the exhaust valve. The cars around run on the same model at half the sample rate.
+- `tools/engine-levels.mjs` balances exhaust, intake and block for each engine.
+
 ## 0.35.0 (2026-12-24)
 
 - Crossings have four ways: 57 % of Kuroshio's junctions were T's, now 6 %. Streets that ended nearly opposite each other meet, others are joined by link roads, and the rest go on to a short road with a turning place (`tools/crossings.mjs`, `kuroshio/crossings.js`). Both ends of the expressway run straight on for 190 m. The T's that are left are mostly avenues that end at the sea.

@@ -75,7 +75,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`; `src/vehicles/{specs,upgrades,surfaces,
-  physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,damage-samples,env,songs,
+  physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,engine-gas,damage-samples,env,songs,
   soundtrack,library-rules,passby,siren,traffic-voices}.js`, `src/render/{resolution,takedown,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners,debris,break-up}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
@@ -239,7 +239,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.35.0)
+## Current state (0.36.0)
 
 881 tests pass; the type check is clean. By area:
 
@@ -405,9 +405,9 @@ wear the Tsurugi's and the Hayate's bodies in police trim (`heroKind` in `traffi
 rounded with `--light`; the kei truck and the tanker are drawn by the fleet too (0.19.0). Paint mirrors its surroundings (`gloss` in `psx.js`: the sky,
 the horizon, the road and the nearest lamp; in the traffic scaled part by part, `GLOSS`, `aGloss`).
 
-**Engines (0.16.0).** Every voice in `engine-dsp.js` runs its firings through modeled pipes (`pipes`: a delay line per header, then the
-tail pipe) and a lopsided drive under load; the turbo cars' blow-off flutters. The four nearest cars play on the same synthesis
-(`grit` (0.26.1) is how roughly a voice runs: each firing is felt at idle; `traffic-voices.js` names the `engine`: `i3`, `i4`, `diesel` and the player's own), one worklet node a slot, about 1 % of a core each.
+**Engines (0.36.0).** `engine-gas.js` (pure) simulates the gas in the engine sample by sample, after Firing Order by Meenic (MIT, the notice is in the file): cylinders with volume, pressure, temperature and mass, valves by crank angle, combustion, waves that run both ways through headers, collector, mufflers and tail pipe,
+the plenum and the air duct, and a block that rings. The game gives it the speed and the throttle. The numbers of each engine (`gas` in `VOICES`, `engine-dsp.js`: firing order, header lengths, liters, cam, pipes) are what makes it sound as it does; after changing them run `node tools/engine-levels.mjs` and copy its `levels`. `EngineVoice` adds what is no gas (whistle, blow-off,
+gears, damage, the limiter's stutter), a recorder's level control (`LEVEL`), and at low revs opens the sound with each firing (`felt`, timed by `GasEngine.thump`), so that the idle is felt. The player's engine takes 7 to 11 % of a core of the audio thread, the four nearest cars run at half the sample rate (`half`), 3 to 6 % each; `traffic-voices.js` names their `engine`. `node tools/render-engines.mjs` writes WAVs.
 
 **The picture (0.16.0, `tasks/P5-1-picture.md`).** 4x multisampling, a five-level glow, a filmic curve and a color grade by the hour
 (`grade` in `skyLook`: washed amber by day, cool darks and warm lights at night), a speed blur from 120 km/h that leaves the car sharp
@@ -671,8 +671,8 @@ and gravel noise, impacts, ambience, the pass-by whoosh scaled by relative speed
 cars (`traffic-voices.js`: each kind in a voice class, kei buzz, sedan, six, van, diesel truck, bus,
 V8, flat-four and racer, its revs from its speed through a gearbox, its firing note Doppler shifted
 and panned, with its tires on the road; `TRAFFIC_LEVEL` at 0.32, tires at 0.2, horns at 0.25, 0.9.27),
-exhaust pops per engine layout (a V8 a deep thump, a flat-four a crackle, the V12 a sharp crack on lift at high revs
-and on upshifts past 85 % of redline; `engine-dsp.js`, `exhaust.js`), recorded tracks
+exhaust pops (fuel that lights up in the simulated pipes, on lift at high revs
+and on upshifts past 85 % of redline; `crackle` and `bang` in `engine-dsp.js`, `exhaust.js`), recorded tracks
 from the folders in `assets/music/` (a folder is a playlist and plays for the moods it is given: Chase for
 the police chase, Chill for the drive and the menus, LeisureRacing for a race and the pass) in five moods
 (`menu`, `cruise`, `intense`, `mountain`, `pursuit`) with crossfades and a swell that follows the speed:

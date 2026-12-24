@@ -40,7 +40,9 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
-| The Blacklist (0.29.0) | duels against six of the eight driven by script, won and lost; #1 and #2 need the fastest cars; how hard they feel is not known |
+| Simulated engines (0.36.0) | measured (harmonics, loudness, punch at idle, spectrograms against the old ones) and run in the browser; NOT heard by anybody yet |
+| Four-way crossings and lights (0.35.0) | 16 places seen in still pictures, traffic measured; not driven by hand |
+| The pixel picture and the cabins (0.34.0) | still pictures only; watch far trees and fences for shimmer while driving |
 | Fast loading, tougher cars, 108 roadside pits (0.30.1) | loads timed, both settings tried; every pit driven by script, three seen; chases at heat 3 and 5 cost 4 to 31 % of the hull in a minute; not played by hand |
 | Shadows of the sun and the moon (0.31.0) | seen in the city, the woods, under the viaduct, in a pit and on the map; their cost was only measured on a busy graphics card; street lamps, the traffic's headlights and the mountains throw none |
 | Headlight shadows and trails in the lamps' shapes (0.32.0) | seen in the woods, in town and on the expressway in still pictures; not played by hand |
