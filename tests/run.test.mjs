@@ -149,7 +149,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
 
 test('each bonus sets exact mods values for every stack count and payout caps at 1.5', () => {
   const checks = {
-    coldBottle: (n, m) => near(m.n2oHeat, 1 - 0.12 * n),
+    coldBottle: (n, m) => near(m.n2oHeat, 1 - 0.1 * n),
     capacitor: (n, m) => near(m.charge, 1 + 0.15 * n),
     streetCut: (n, m) => near(m.bounty, 1 + 0.15 * n),
     longBurn: (n, m) => near(m.turboTime, 0.6 * n),
@@ -382,7 +382,7 @@ test('broken saves drop invalid fields without throwing', () => {
     stacks: {
       unknownBonus: 2,
       coldBottle: NaN,
-      capacitor: 99,
+      capacitor: -2,
       streetCut: -1,
       longBurn: 1.5,
       darkBay: 2,
@@ -686,4 +686,34 @@ test('a guaranteed pick is not lost when two are waiting already', () => {
   run.earn();
   assert.equal(run.earn(3), false);
   assert.deepEqual(run.queue, [0, 3]);
+});
+
+test('a spike deflector is only offered where spike strips lie, and a lowered maximum keeps the bonus', () => {
+  const seen = (/** @type {number} */ heat) => {
+    let n = 0;
+    for (let seed = 1; seed < 400; seed++) {
+      const run = new Run(null, seed);
+      run.earn(2);
+      if (run.open(heat).cards.some((c) => c.id === 'deflector')) n++;
+    }
+    return n;
+  };
+  assert.equal(seen(1), 0);
+  assert.ok(seen(4) > 40);
+  assert.equal(new Run({ stacks: { deflector: 3 } }, 1).stacks.deflector, 1);
+});
+
+test('three turbos in top gear leave the engine of every car whole', () => {
+  for (const spec of CARS) {
+    for (const kmh of [144, 198, 234]) {
+      const s = createVehicleState(spec);
+      placeVehicle(s, spec, 0, 0, 0, flat);
+      Object.assign(s, { vz: kmh / 3.6, speed: kmh / 3.6, ignition: true, engineOn: true });
+      for (let i = 0; i < 120 * 21; i++) {
+        s.push = i % 840 < 528 ? 14 : 0;
+        stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false }, flat, 1 / 120);
+      }
+      assert.ok(!s.blown && s.damage < 0.3, `${spec.id} from ${kmh}: ${s.damage.toFixed(2)}${s.blown ? ' blown' : ''}`);
+    }
+  }
 });

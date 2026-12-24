@@ -170,9 +170,9 @@ const START_REASONS = {
 
 /**
  * The pick of a bonus: the world's pace while it is open, seconds to get there, before a key counts and back to full pace, of calm before it opens by itself, and until
- * it closes again in a pursuit; and what earns one: an escape's bounty by heat or its length without a police car wrecked (s), police cars, what is left of a cargo.
+ * it closes again in a pursuit (at once when they all but have the player, who needs the wheel then); and what earns one: an escape's bounty by heat or its length without a police car wrecked (s), police cars, what is left of a cargo.
  */
-const DRAFT = { slow: 0.12, ease: 0.18, lock: 0.22, back: 0.45, calm: 1.2, hold: 8, bounty: [15000, 15000, 40000, 60000, 80000, 100000], clean: 120, takedowns: 10, cargo: 0.75 };
+const DRAFT = { slow: 0.12, ease: 0.18, lock: 0.22, back: 0.45, calm: 1.2, hold: 8, bounty: [15000, 15000, 40000, 60000, 80000, 100000], clean: 60, bust: 0.75, takedowns: 10, cargo: 0.75 };
 
 /** Liters in the tank of a car that was towed, at least. */
 const TOW_FUEL = 8;
@@ -2365,13 +2365,18 @@ export class Drive {
     this.saveRun();
   }
 
+  /** Whether the police all but have the player. */
+  nearBust() {
+    return this.police.active && (this.police.pursuit?.bust ?? 0) > DRAFT.bust;
+  }
+
   /** A frame with the cards up: the world slow, the car on its road by itself, then the last half second back at the wheel. @param {number} dt */
   stepDraft(dt) {
     const { draft } = this;
     if (this.input.pressed('pause')) return 'pause';
     draft.t += dt;
     if (!draft.out && draft.t > DRAFT.lock) this.chooseDraft();
-    if (!draft.out && this.police.active && draft.t > DRAFT.hold) {
+    if (!draft.out && this.police.active && (draft.t > DRAFT.hold || this.nearBust())) {
       this.draftView?.hide();
       draft.out = DRAFT.back;
     }
@@ -2385,13 +2390,9 @@ export class Drive {
         }
         return this.update(dt * (1 - 0.65 * Math.max(0, draft.out / DRAFT.back)));
       }
-      const { pursuit } = this.police;
-      const bust = pursuit?.bust ?? 0;
       this.coasting = draft.hold;
       this.coast(dt * (1 - (1 - DRAFT.slow) * Math.min(1, draft.t / DRAFT.ease)));
       draft.hold = this.coasting;
-      // Nobody is arrested while they read.
-      if (pursuit) pursuit.bust = Math.min(pursuit.bust, bust);
       this.coasting = null;
     } finally {
       this.inDraft = false;
@@ -2541,7 +2542,7 @@ export class Drive {
     }
     if (own && picks && !this.car.state.totaled) {
       this.draft.calm = this.police.active || this.races.joined || this.duel || this.rally ? 0 : this.draft.calm + dt;
-      if (this.input.pressed('bonus') || this.draft.calm > DRAFT.calm) {
+      if ((this.input.pressed('bonus') && !this.nearBust()) || this.draft.calm > DRAFT.calm) {
         this.openDraft();
         if (this.draft.on) return this.stepDraft(dt);
       }

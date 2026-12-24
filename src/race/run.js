@@ -38,6 +38,7 @@ export const RARITIES = [
  *   name: string,
  *   rarity: number,
  *   max: number,
+ *   from?: number,
  *   text: (n: number) => string,
  * }} BonusDef
  */
@@ -76,7 +77,7 @@ export const BONUSES = [
     name: 'COLD BOTTLE',
     rarity: 0,
     max: 3,
-    text: (n) => `-${Math.round(12 * n)}% nitrous used and engine heat`,
+    text: (n) => `-${Math.round(10 * n)}% nitrous used and engine heat`,
   },
   {
     id: 'capacitor',
@@ -135,6 +136,7 @@ export const BONUSES = [
     name: 'SPIKE DEFLECTOR',
     rarity: 2,
     max: 1,
+    from: 3,
     text: () => 'Spike strips do nothing',
   },
   {
@@ -206,7 +208,7 @@ function applyMods(mods, stacks) {
   const aft = stacks.afterburner || 0;
   const phx = stacks.phoenix || 0;
 
-  if (cold > 0) mods.n2oHeat = 1 - 0.12 * cold;
+  if (cold > 0) mods.n2oHeat = 1 - 0.1 * cold;
   if (cap > 0) mods.charge = 1 + 0.15 * cap;
   if (cut > 0) mods.bounty = 1 + 0.15 * cut;
   if (burn > 0) mods.turboTime = 0.6 * burn;
@@ -252,12 +254,12 @@ function cleanMinRarity(v) {
   return v;
 }
 
-/** @param {Record<string, number>} stacks @param {Set<string>} used */
-function buildPool(stacks, used) {
+/** Spike strips lie on the road from heat 4 on: a bonus with `from` is only offered from that heat. @param {Record<string, number>} stacks @param {Set<string>} used @param {number} heat */
+function buildPool(stacks, used, heat) {
   /** @type {BonusDef[][]} */
   const byRarity = RARITIES.map(() => []);
   for (const b of BONUSES) {
-    if (used.has(b.id)) continue;
+    if (used.has(b.id) || heat < (b.from ?? 0)) continue;
     if ((stacks[b.id] || 0) >= b.max) continue;
     byRarity[b.rarity].push(b);
   }
@@ -312,8 +314,9 @@ export class Run {
       for (const id of Object.keys(safeSaved.stacks)) {
         const bonus = BONUS_BY_ID.get(id);
         const val = safeSaved.stacks[id];
-        if (!bonus || typeof val !== 'number' || !Number.isInteger(val) || val < 1 || val > bonus.max) continue;
-        this.stacks[id] = val;
+        if (!bonus || typeof val !== 'number' || !Number.isInteger(val) || val < 1) continue;
+        // A maximum may have come down since the run was saved.
+        this.stacks[id] = Math.min(val, bonus.max);
       }
     }
     /** @type {number} */
@@ -425,7 +428,7 @@ export class Run {
     if (this.offer) return this.offer;
     if (this.queue.length === 0) return null;
     const min = this.queue.shift();
-    if (buildPool(this.stacks, new Set()).every((list) => list.length === 0)) {
+    if (buildPool(this.stacks, new Set(), heat).every((list) => list.length === 0)) {
       this.queue.length = 0;
       this.luck += LUCK_STEP;
       return null;
@@ -457,7 +460,7 @@ export class Run {
 
     /** @type {Set<string>} */
     const used = new Set();
-    const byRarity = buildPool(this.stacks, used);
+    const byRarity = buildPool(this.stacks, used, h);
     /** @type {OfferCard[]} */
     const cards = [];
     for (let i = 0; i < OFFER_SIZE; i++) {
@@ -480,7 +483,7 @@ export class Run {
       const slot = rng.int(0, cards.length - 1);
       const usedOther = new Set(cards.map((c) => c.id));
       usedOther.delete(cards[slot].id);
-      const poolOther = buildPool(this.stacks, usedOther);
+      const poolOther = buildPool(this.stacks, usedOther, h);
       const eligible = [];
       for (let r = need; r < RARITIES.length; r++) {
         if (poolOther[r].length > 0) eligible.push(r);

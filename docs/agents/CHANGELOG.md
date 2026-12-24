@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.51.1 (2026-12-25)
+
+What the skeptic of the balance review corrected.
+
+- An escape earns a pick after one minute without wrecking a police car: of 28 clean escapes none had lasted two.
+- The cards go away when a bust is near and come back later, instead of holding the bust bar still, which could be renewed for ever.
+- COLD BOTTLE saves 10 % a card, SPIKE DEFLECTOR is offered from heat 3, and a saved run keeps a bonus whose maximum has come down.
+- A test fires three turbos in a row in all eight cars: no engine blows.
+
 ## 0.51.0 (2026-12-25)
 
 Two reviewers read the bonuses and the transport helicopter and played 742 scripted chases; a skeptic tried to refute what they found.

@@ -820,7 +820,7 @@ test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () =>
   freshRun();
 });
 
-test('PHOENIX CHASSIS answers a bust once, and nobody is busted while the cards are up', () => {
+test('PHOENIX CHASSIS answers a bust once, and the cards go away when a bust is near', () => {
   freshRun({ phoenix: 1 });
   provoke();
   const s = drive.car.state;
@@ -832,9 +832,13 @@ test('PHOENIX CHASSIS answers a bust once, and nobody is busted while the cards 
   drive.run.earn();
   run(0.05, ['bonus']);
   assert.equal(drive.draft.on, true);
-  pursuit.bust = 0.9;
-  run(5);
-  assert.ok(pursuit.bust <= 0.9 && pursuit.pstate !== 'busted');
+  pursuit.bust = 0.8;
+  run(0.6);
+  assert.equal(drive.draft.on, false, 'the wheel is back');
+  assert.ok(drive.run.offer, 'the cards are kept');
+  pursuit.bust = 0.8;
+  run(0.05, ['bonus']);
+  assert.equal(drive.draft.on, false);
   freshRun();
 });
 
