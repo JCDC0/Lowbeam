@@ -214,7 +214,6 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/finish-view.js` | The checkered line and banner at a race's finish |
 | `src/race/street-race.js` | The races that break out near the player: when, where, the route, places |
 | `src/race/world-chase.js` | The police after street racers, up to thirty cars at heat 5 (pure) |
-| `src/race/blacklist.js`, `src/ui/blacklist.js` | The Blacklist: the eight rivals, their needs and the save; the page |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
 | `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
@@ -239,9 +238,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.32.0)
+## Current state (0.33.0)
 
-886 tests pass; the type check is clean. By area:
+877 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -260,9 +259,6 @@ starts at once. Settings, MAP LOADING: CLASSIC lays the map out every time and d
 
 **Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 108 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
 slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `pad.h`), and hide no better than a deck. A test drives every one of them.
-
-**The Blacklist (0.29.0, `tasks/P14-2-blacklist.md`), Kuroshio only.** `race/blacklist.js`: the eight (`BLACKLIST`), their needs (`ready`, `lacks`; wins are `duelWins` and `raceWins`, bounty is `rapSheet.bounty`), the save (`blacklist`). `Drive.stepBlacklist` brings the next one onto their road (`TrafficSim.spawnBoss`,
-`Agent.boss`; not one of the five racers, not for races, chases or patrols); `startDuel(agent, rival)` lays a route with `buildRaceRoute` and `Duel` goes by the meters left on it. `bossBoost` and `BOSS_GAUGE` in `duel.js` set how hard they are. The page is `ui/blacklist.js`.
 
 **The takedown shot (0.28.0).** `render/takedown.js` (pure: `SHOT`, `shotPlaces`, `TakedownShot`) says when, how slow and from where; `Drive.startShot` looks for a free place beside the road the wreck slides along, `Drive.stepTakedown` runs the world slow with `coast` at the wheel and sets the camera after `rig.update`. `Hud.shot` puts up the film bars. The map screen ends a shot.
 

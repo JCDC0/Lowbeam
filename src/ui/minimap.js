@@ -18,7 +18,6 @@ import { drawPoiIcon } from './map.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { heliIcon } from './heli-icon.js';
-import { blacklistBadge, blacklistTotals, savedBlacklist } from '../race/blacklist.js';
 
 const SIZE = 220;
 const R = SIZE / 2;
@@ -127,12 +126,9 @@ export class Minimap {
    * @param {() => HeatInfo | null} [getHeat]
    * @param {() => readonly { x: number, z: number, t: number | null }[]} [getBreakers]
    * @param {() => readonly { x: number, z: number, yaw: number }[]} [getRacers] the cars the player races
-   * @param {() => import('../race/blacklist.js').BlacklistBadge | null} [getBlacklist]
    */
-  constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers, getRacers, getBlacklist) {
+  constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers, getRacers) {
     this.getRacers = getRacers ?? (() => []);
-    this.roadsById = ground.roads.byId;
-    this.getBlacklist = getBlacklist ?? (() => blacklistBadge(savedBlacklist(), blacklistTotals(), this.roadsById));
     this.canvas = document.createElement('canvas');
     this.canvas.width = SIZE;
     this.canvas.height = SIZE;
@@ -405,19 +401,6 @@ export class Minimap {
         g.translate(R + Math.cos(ang) * (R - 7), R + Math.sin(ang) * (R - 7));
       }
       triangle(g, `rgb(${RED})`, 5.5);
-      g.restore();
-    }
-    const bl = this.getBlacklist ? this.getBlacklist() : null;
-    if (bl) {
-      const [bx, by] = toScreen(bl.x, bl.z);
-      const dist = Math.hypot(bx - R, by - R);
-      const er = R - 10;
-      const dx = dist <= er ? bx : R + Math.cos(Math.atan2(by - R, bx - R)) * er;
-      const dy = dist <= er ? by : R + Math.sin(Math.atan2(by - R, bx - R)) * er;
-      g.save();
-      g.translate(dx, dy);
-      g.scale(LOT_ICON, LOT_ICON);
-      drawPoiIcon(g, 'blacklist', 0, 0, bl.brand);
       g.restore();
     }
     for (const lot of lotIcons) {

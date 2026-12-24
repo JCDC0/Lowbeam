@@ -47,21 +47,8 @@ import { audio } from './audio/audio.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
-import { BOSS_OFF_ROUTE, BOSS_RETRY_WAIT, BOSS_ROUTE_MAX, BOSS_ROUTE_MIN, COUNTDOWN, Duel, bossBoost, canChallenge, distanceToRoute } from './race/duel.js';
-import { JOIN, StreetRaces, buildRaceRoute, progressOn } from './race/street-race.js';
-import {
-  BOSS_DESPAWN_DIST,
-  BOSS_DESPAWN_TIME,
-  BOSS_ROAD_RANGE,
-  BOSS_SPAWN_MAX,
-  BOSS_SPAWN_MIN,
-  awardBossWin,
-  blacklistTotals,
-  nextRival,
-  ready,
-  saveBlacklist,
-  savedBlacklist,
-} from './race/blacklist.js';
+import { Duel, canChallenge, COUNTDOWN } from './race/duel.js';
+import { JOIN, StreetRaces } from './race/street-race.js';
 import { WorldChases } from './race/world-chase.js';
 import { FinishView } from './race/finish-view.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
@@ -214,23 +201,6 @@ export class Drive {
     this.duelAgent = null;
     this.duelEndTimer = 0;
     this.duelEnd = '';
-    this.duelPlayerAt = 0;
-    this.duelRivalAt = 0;
-    this.duelPlayerLeft = 0;
-    this.duelRivalLeft = 0;
-    this.nextBossRouteId = 1000;
-    /** @type {import('./traffic/sim.js').Agent | null} */
-    this.bossAgent = null;
-    /** @type {import('./race/blacklist.js').BlacklistEntry | null} */
-    this.bossRival = null;
-    this.bossFar = 0;
-    this.bossRetryAt = 0;
-    this.bossTryAt = 0;
-    /** @type {Set<string>} */
-    this.announcedReady = new Set();
-    /** @type {import('./race/blacklist.js').BlacklistEntry | null} */
-    this.pendingReady = null;
-    this.pendingReadyAt = 0;
     /** @type {Rally | null} the Kuro Pass run in progress. */
     this.rally = null;
     /** The saved best ghost for this car, read at the start of a run. */
@@ -843,10 +813,6 @@ export class Drive {
     sheet.destroyed = (sheet.destroyed || 0) + r.disabled;
     store.set('rapSheet', sheet);
     if (r.result === 'busted') {
-      if (this.duel?.boss != null) {
-        this.duel.end(false, 'busted');
-        this.endDuel();
-      }
       const s = this.car.state;
       const st = nearestStation(s.x, s.z, this.world.ground.lots, 'police');
       this.mend(s);
@@ -857,8 +823,6 @@ export class Drive {
       this.resetRaces();
       this.resetChases();
       this.afterReport = `TOWED TO ${st ? st.lot.name : 'THE POLICE'}`;
-    } else if (r.result === 'escaped') {
-      this.checkBlacklistReady(3.2);
     }
   }
 
@@ -904,11 +868,8 @@ export class Drive {
     return started;
   }
 
-  /** The race or boss duel the player is in, as the minimap's route. */
+  /** The race the player is in, as the minimap's route. */
   raceRoute() {
-    if (this.duel?.route) {
-      return { route: this.duel.route, destination: this.duel.route.finish, distance: this.duelPlayerLeft, race: true };
-    }
     const race = this.races.joined ? this.races.active : null;
     return race ? { route: race.route, destination: race.route.finish, distance: race.player?.left, race: true } : null;
   }
@@ -916,7 +877,6 @@ export class Drive {
   /** What became of the player in a street race: the place, the money, the banner. @param {number} dt */
   stepRace(dt) {
     this.raceEndTimer = Math.max(0, this.raceEndTimer - dt);
-    let won = false;
     for (const e of this.races.takeNews()) {
       this.raceEndTimer = 4;
       if (e.type === 'out') {
@@ -926,8 +886,6 @@ export class Drive {
       if (e.prize) {
         this.money += e.prize;
         store.set('money', this.money);
-        if (e.place <= 3) store.set('raceWins', (Number(store.get('raceWins', 0)) || 0) + 1);
-        won = true;
       }
       const place = ['1ST', '2ND', '3RD'][e.place - 1] ?? `${e.place}TH`;
       this.raceEnd = `${place} OF ${e.total}${e.prize ? `  +¥${e.prize.toLocaleString('en-US')}` : ''}`;
@@ -935,8 +893,7 @@ export class Drive {
       if (e.place === 1) audio.stinger(true);
       else audio.beep('go');
     }
-    if (won) this.checkBlacklistReady(3.2);
-    this.finishView.show(this.duel?.route ?? (this.races.joined ? this.races.active?.route ?? null : null));
+    this.finishView.show(this.races.joined ? this.races.active?.route ?? null : null);
   }
 
   /** What the HUD's race readout shows, or null. */
@@ -1457,8 +1414,7 @@ export class Drive {
     s.hop = body.hop;
     this.banner('TOTALED', { sub: this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY', tone: 'bad', seconds: 3.5 });
     if (this.duel) {
-      if (this.duel.boss != null) this.duel.end(false, 'totaled');
-      else this.duel.abort();
+      this.duel.abort();
       this.endDuel();
     }
     if (this.rally) {
@@ -1636,7 +1592,6 @@ export class Drive {
     this.resetUndercover();
     this.resetRaces();
     this.resetChases();
-    this.resetBlacklist();
     this.traffic.populate(this.car.state);
     this.acc = 0;
     this.blowsSeen = 0;
@@ -1670,160 +1625,22 @@ export class Drive {
     this.rig.snap();
   }
 
-  /** Resets active boss state. Whoever waits already is named a few seconds into the drive: the first one is ready from the start, and nobody would know. */
-  resetBlacklist() {
-    this.bossAgent = null;
-    this.bossRival = null;
-    this.bossFar = 0;
-    this.bossRetryAt = 0;
-    this.bossTryAt = 0;
-    this.pendingReady = null;
-    this.pendingReadyAt = 0;
-    this.announcedReady.clear();
-    const rival = nextRival(savedBlacklist());
-    if (rival && ready(rival, blacklistTotals())) {
-      this.announcedReady.add(rival.id);
-      this.pendingReady = rival;
-      this.pendingReadyAt = this.time + 7;
-    }
-  }
-
-  /** Queues a one-time ready banner when the next Blacklist rival becomes ready. @param {number} [delay] */
-  checkBlacklistReady(delay = 3.2) {
-    const rival = nextRival(savedBlacklist());
-    if (!rival || !ready(rival, blacklistTotals()) || this.announcedReady.has(rival.id)) return;
-    this.announcedReady.add(rival.id);
-    this.pendingReady = rival;
-    this.pendingReadyAt = this.time + delay;
-  }
-
-  /** Whether the active Blacklist boss can be challenged now (ahead or behind within 60 m). @param {any} s */
-  canChallengeBoss(s) {
-    const a = this.bossAgent;
-    const r = this.bossRival;
-    if (!a || !r || a.mode !== 'drive' || !this.traffic.agents.includes(a)) return false;
-    if (this.time < this.bossRetryAt) return false;
-    if (Math.abs((a.y ?? s.y) - s.y) > 8) return false;
-    return canChallenge({ distance: Math.hypot(a.x - s.x, a.z - s.z), ahead: true, road: a.lane.road.id, boss: r.rank });
-  }
-
-  /** Builds a 3 to 5 km route starting on the boss's road using `street-race.js`. @param {import('./traffic/sim.js').Agent} agent @param {any} s */
-  buildBossRoute(agent, s) {
-    const lane = agent.lane;
-    const near = lane.road.path.nearest(s.x, s.z);
-    const playerS = this.trafficNet.laneS(lane, near.s);
-    const sameRoad = Math.hypot(s.x - near.x, s.z - near.z) <= lane.road.hwAt(near.s) + 12;
-    const startS = sameRoad && playerS < agent.s ? Math.max(0, playerS - 10) : agent.s;
-    const target = BOSS_ROUTE_MIN + Math.random() * (BOSS_ROUTE_MAX - BOSS_ROUTE_MIN);
-    const rallyRoad = this.rally ? RALLY.road : null;
-    const id = this.nextBossRouteId++;
-    const clampedStart = Math.max(0, Math.min(startS, Math.max(0, lane.length - 12)));
-    let route = buildRaceRoute(this.trafficNet, lane, clampedStart, target, Math.random, rallyRoad, id);
-    if (!route && lane.ends.length) {
-      const e = lane.ends[0];
-      route = buildRaceRoute(this.trafficNet, e.lane, e.toS, target, Math.random, rallyRoad, id);
-    }
-    return route;
-  }
-
-  /** Spawns or removes the next ready Blacklist boss and fires queued ready banners. @param {number} dt @param {any} s */
-  stepBlacklist(dt, s) {
-    if (this.pendingReady && this.time >= this.pendingReadyAt) {
-      const r = this.pendingReady;
-      this.pendingReady = null;
-      this.banner(`BLACKLIST #${r.rank}`, { sub: `${r.name} WAITS ON ${r.place}`, tone: 'amber', seconds: 4 });
-    }
-    const seen = this.raceScene().seen;
-    if (this.bossAgent) {
-      const boss = this.bossAgent;
-      if (!this.traffic.agents.includes(boss) || boss.fade <= 0) {
-        this.bossAgent = null;
-        this.bossRival = null;
-        this.bossFar = 0;
-        return;
-      }
-      if (this.duel || boss.mode === 'wreck') {
-        this.bossFar = 0;
-        return;
-      }
-      const d = Math.hypot(boss.x - s.x, boss.z - s.z);
-      this.bossFar = d >= BOSS_DESPAWN_DIST ? this.bossFar + dt : 0;
-      if (this.bossFar >= BOSS_DESPAWN_TIME && !seen(boss.x, boss.y, boss.z)) {
-        const idx = this.traffic.agents.indexOf(boss);
-        if (idx >= 0) this.traffic.agents.splice(idx, 1);
-        this.bossAgent = null;
-        this.bossRival = null;
-        this.bossFar = 0;
-      }
-      return;
-    }
-    if (this.police.active || this.duel || this.races.joined || this.rally) return;
-    if (this.time < this.bossTryAt) return;
-    this.bossTryAt = this.time + 0.5;
-    const rival = nextRival(savedBlacklist());
-    if (!rival || !ready(rival, blacklistTotals())) return;
-    const road = this.world.ground.roads.byId.get(rival.road);
-    if (!road) return;
-    const near = road.path.nearest(s.x, s.z);
-    if (Math.hypot(s.x - near.x, s.z - near.z) - road.hwAt(near.s) > BOSS_ROAD_RANGE) return;
-    const spawned = this.traffic.spawnBoss(rival, s, { min: BOSS_SPAWN_MIN, max: BOSS_SPAWN_MAX, seen });
-    if (spawned) {
-      this.bossAgent = spawned;
-      this.bossRival = rival;
-      this.bossFar = 0;
-      this.bossRetryAt = 0;
-    }
-  }
-
-  /**
-   * Starts a duel with a rival traffic agent or a Blacklist boss.
-   * @param {import('./traffic/sim.js').Agent} agent
-   * @param {import('./race/blacklist.js').BlacklistEntry | null} [bossRival]
-   */
-  startDuel(agent, bossRival = null) {
-    const s = this.car.state;
-    const route = bossRival ? this.buildBossRoute(agent, s) : null;
-    const rival = bossRival
-      ? { id: bossRival.id, name: `#${bossRival.rank} ${bossRival.name}`, speedFactor: bossRival.pace, prize: bossRival.prize, boss: bossRival.rank }
-      : { id: agent.kind.id, name: agent.kind.name, speedFactor: agent.kind.speed[1] };
-    this.duel = new Duel(rival, route ? { route, prize: bossRival?.prize } : {});
+  /** Starts a duel with a rival traffic agent. @param {import('./traffic/sim.js').Agent} agent */
+  startDuel(agent) {
+    this.duel = new Duel({ id: agent.kind.id, name: agent.kind.name, speedFactor: agent.kind.speed[1] });
     this.duelAgent = agent;
     this.duelEndTimer = 0;
     this.duelEnd = '';
-    this.duelPlayerAt = 0;
-    this.duelRivalAt = 0;
-    this.duelPlayerLeft = route ? route.length : 0;
-    this.duelRivalLeft = route ? route.length : 0;
     agent.duel = true;
-    if (this.pendingReady === bossRival) this.pendingReady = null;
-    if (route) {
-      const pOn = progressOn(this.trafficNet, route, s, 0);
-      if (pOn) {
-        this.duelPlayerAt = pOn.at;
-        this.duelPlayerLeft = pOn.left;
-      }
-      const rOn = progressOn(this.trafficNet, route, agent, 0);
-      if (rOn) {
-        this.duelRivalAt = rOn.at;
-        this.duelRivalLeft = rOn.left;
-      }
-      agent.race = { id: route.id, route, at: 0, place: 1, done: false, count: 2, boost: 1 };
-      this.traffic.choose(agent);
-    }
-    this.banner('DUEL', { sub: rival.name, tone: 'amber' });
+    this.banner('DUEL', { sub: agent.kind.name, tone: 'amber' });
   }
 
   /** Ends the duel, pays the prize if it was won, and puts the rival back on cruise. */
   endDuel() {
     const duel = this.duel;
-    const agent = this.duelAgent;
     if (!duel) return;
     const out = duel.result();
-    const bossRival = duel.boss != null ? (this.bossRival?.rank === duel.boss ? this.bossRival : null) : null;
-    if (agent) {
-      agent.duel = false;
-      if (duel.boss != null) agent.race = null;
-    }
+    if (this.duelAgent) this.duelAgent.duel = false;
     this.duel = null;
     this.duelAgent = null;
     if (!out) {
@@ -1831,44 +1648,15 @@ export class Drive {
       return;
     }
     if (out.won) {
-      if (bossRival) {
-        const settled = awardBossWin(savedBlacklist(), bossRival);
-        saveBlacklist(settled.state);
-        if (settled.first) {
-          const rawWins = store.get('duelWins', {});
-          const wins = rawWins && typeof rawWins === 'object' ? { ...rawWins } : {};
-          wins[out.rival] = (wins[out.rival] || 0) + 1;
-          store.set('duelWins', wins);
-          this.money += settled.paid;
-          store.set('money', this.money);
-          this.duelEnd = `YOU WIN  ¥${settled.paid.toLocaleString('en-US')}`;
-          const head = bossRival.rank === 1 ? 'KUROSHIO IS YOURS' : `#${bossRival.rank} IS YOURS`;
-          this.banner(head, { sub: `${bossRival.name}   +¥${settled.paid.toLocaleString('en-US')}`, tone: 'good', seconds: 4 });
-          audio.stinger(true);
-        }
-        if (agent) agent.boss = undefined;
-        if (this.bossAgent === agent) {
-          this.bossAgent = null;
-          this.bossRival = null;
-          this.bossFar = 0;
-        }
-        this.duelEndTimer = 4;
-        this.checkBlacklistReady(4.1);
-        return;
-      }
-      const rawWins = store.get('duelWins', {});
-      const wins = rawWins && typeof rawWins === 'object' ? { ...rawWins } : {};
+      const wins = store.get('duelWins', {});
       wins[out.rival] = (wins[out.rival] || 0) + 1;
       store.set('duelWins', wins);
       this.money += out.prize;
       store.set('money', this.money);
       this.duelEnd = `YOU WIN  ¥${out.prize.toLocaleString('en-US')}`;
-      this.duelEndTimer = 3;
-      this.checkBlacklistReady(3.1);
-      return;
+    } else {
+      this.duelEnd = 'YOU LOSE';
     }
-    if (duel.boss != null) this.bossRetryAt = this.time + BOSS_RETRY_WAIT;
-    this.duelEnd = 'YOU LOSE';
     this.duelEndTimer = 3;
   }
 
@@ -1879,41 +1667,14 @@ export class Drive {
     if (!duel || !agent) return;
     const s = this.car.state;
     if (agent.mode === 'wreck') {
-      if (duel.boss != null && duel.state === 'running') duel.end(true, 'wrecked');
-      else duel.abort();
+      duel.abort();
       this.endDuel();
       return;
     }
-    /** @type {import('./race/event.js').RaceWorld & { playerLeft?: number, rivalLeft?: number, playerOff?: boolean, rivalOff?: boolean }} */
-    let world;
-    if (duel.route) {
-      const pOn = progressOn(this.trafficNet, duel.route, s, this.duelPlayerAt);
-      if (pOn) {
-        this.duelPlayerAt = pOn.at;
-        this.duelPlayerLeft = pOn.left;
-      }
-      const rOn = progressOn(this.trafficNet, duel.route, agent, this.duelRivalAt);
-      if (rOn) {
-        this.duelRivalAt = rOn.at;
-        this.duelRivalLeft = rOn.left;
-      }
-      if (agent.race && duel.boss != null) agent.race.boost = bossBoost(duel.boss, this.duelRivalLeft - this.duelPlayerLeft);
-      const playerOff = distanceToRoute(duel.route, s.x, s.z) > BOSS_OFF_ROUTE;
-      const rivalOff = distanceToRoute(duel.route, agent.x, agent.z) > BOSS_OFF_ROUTE;
-      world = {
-        gap: this.duelPlayerLeft - this.duelRivalLeft,
-        playerLeft: this.duelPlayerLeft,
-        rivalLeft: this.duelRivalLeft,
-        playerOff,
-        rivalOff,
-      };
-    } else {
-      const tx = Math.sin(s.yaw);
-      const tz = Math.cos(s.yaw);
-      const gap = (agent.x - s.x) * tx + (agent.z - s.z) * tz;
-      world = { gap };
-    }
-    for (const e of duel.update(dt, world)) {
+    const tx = Math.sin(s.yaw);
+    const tz = Math.cos(s.yaw);
+    const gap = (agent.x - s.x) * tx + (agent.z - s.z) * tz;
+    for (const e of duel.update(dt, { gap })) {
       if (e.type === 'count') audio.beep('count');
       else if (e.type === 'go') audio.beep('go');
       else if (e.type === 'end') this.endDuel();
@@ -2105,7 +1866,6 @@ export class Drive {
     store.set('atRisk', this.bank.save());
     this.police.heat.wipe();
     this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}, HEAT CLEARED`, tone: 'good', seconds: 3 });
-    this.checkBlacklistReady(3.2);
   }
 
   /** The landmark lot of a kind the car is on. @param {'hideout'} kind */
@@ -2303,13 +2063,11 @@ export class Drive {
     else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
     else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   R  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
     else if (!s.ignition && !prompt) prompt = `${keyLabel((this.input.bindings.engine || KEYS.engine)[0])}  START THE ENGINE`;
-    const bossOffer = !this.duel && !this.rally && !this.races.joined && this.canChallengeBoss(s);
     const canJoin = !this.duel && !this.rally && this.races.joinable(s);
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
-      if (bossOffer && this.bossRival) prompt = `H  CHALLENGE #${this.bossRival.rank} ${this.bossRival.name}`;
-      else if (canJoin) prompt = `H  JOIN THE STREET RACE   ${this.races.active?.count} RACERS`;
-      else if (rival && rival.agent.boss == null && !this.races.joined) {
+      if (canJoin) prompt = `H  JOIN THE STREET RACE   ${this.races.active?.count} RACERS`;
+      else if (rival && !this.races.joined) {
         const offer = !this.duel && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
         prompt = offer
           ? `H  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
@@ -2325,14 +2083,12 @@ export class Drive {
     }
     // A duel with a street racer: the challenge key starts one, the pure Duel runs the
     // gauges and the HUD shows them. The rival agent races at its top speed while duelling.
-    if (input.pressed('challenge') && bossOffer && this.bossAgent && this.bossRival) {
-      this.startDuel(this.bossAgent, this.bossRival);
-    } else if (input.pressed('challenge') && canJoin && this.races.join(s)) {
+    if (input.pressed('challenge') && canJoin && this.races.join(s)) {
       this.banner('YOU ARE IN', { sub: `FIRST OF ${(this.races.active?.count ?? 0) + 1} TO THE FINISH`, tone: 'amber' });
       audio.beep('go');
     } else if (input.pressed('challenge') && !this.duel && !this.races.joined) {
       const near = this.traffic.nearestRival(s, 220);
-      if (near && near.agent.boss == null && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
+      if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
         this.startDuel(near.agent);
       } else {
         this.toast('NO RACER AHEAD TO CHALLENGE', 2);
@@ -2391,7 +2147,6 @@ export class Drive {
     this.traffic.update(dt, s, this.world.weather ?? 0);
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
     this.stepRace(dt);
-    this.stepBlacklist(dt, s);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     const { vx, vz } = s;
     const bang = this.traffic.collideWithPlayer(s, spec);

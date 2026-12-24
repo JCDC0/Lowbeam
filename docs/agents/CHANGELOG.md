@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0 (2026-12-24)
+
+- The Blacklist of 0.29.0 is taken out (Jc: too close to the original). Duels with the racers on the expressway, street races and their prizes stay as they were.
+
 ## 0.32.0 (2026-12-24)
 
 - The player's headlights throw shadows: posts, trunks, rails and the cars ahead (`SunShadows.setBeams`). They reach farther too, twice as bright at 30 m, so that the shadows are seen. SHADOWS under SCREEN FX switches them with the others.

@@ -134,9 +134,8 @@ export function flasher(ui) {
 const MAIN_OPTIONS = /** @type {const} */ ([
   ['drive', '01', 'DRIVE', 'ドライブ', 'ENTRY TO VALLEY STAGE'],
   ['garage', '02', 'GARAGE', 'ガレージ', 'MACHINE SELECT & COLOR'],
-  ['blacklist', '03', 'BLACKLIST', 'ブラックリスト', 'THE EIGHT MOST WANTED'],
-  ['settings', '04', 'SETTINGS', '設定', 'AUDIO & TRANSMISSION CONFIG'],
-  ['controls', '05', 'CONTROLS', '操作設定', 'PILOT INPUT ASSIGNMENT'],
+  ['settings', '03', 'SETTINGS', '設定', 'AUDIO & TRANSMISSION CONFIG'],
+  ['controls', '04', 'CONTROLS', '操作設定', 'PILOT INPUT ASSIGNMENT'],
 ]);
 
 /**
@@ -219,7 +218,7 @@ export function mainMenuScreen(ui) {
     },
     /**
      * @param {import('../core/input.js').Input} input
-     * @returns {'drive' | 'garage' | 'blacklist' | 'settings' | 'controls' | 'title' | null}
+     * @returns {'drive' | 'garage' | 'settings' | 'controls' | 'title' | null}
      */
     update(input) {
       if (clicked) {
@@ -1059,7 +1058,6 @@ const PAUSE_OPTIONS = /** @type {const} */ ([
   ['settings', 'SETTINGS'],
   ['controls', 'CONTROLS'],
   ['garage', 'GARAGE'],
-  ['blacklist', 'BLACKLIST'],
   ['menu', 'MAIN MENU'],
   ['title', 'QUIT TO TITLE'],
 ]);
@@ -1097,7 +1095,7 @@ export function pauseScreen(ui) {
     },
     /**
      * @param {import('../core/input.js').Input} input
-     * @returns {'resume' | 'settings' | 'controls' | 'garage' | 'blacklist' | 'menu' | 'title' | null}
+     * @returns {'resume' | 'settings' | 'controls' | 'garage' | 'menu' | 'title' | null}
      */
     update(input) {
       if (clicked) {
