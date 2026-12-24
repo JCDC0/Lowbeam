@@ -1,26 +1,59 @@
 /**
- * Helicopter car drop logic. Pure, no three.js, no DOM: plans a clear road spot ahead of the
- * player, flies a carrier straight in to lower a slung police car onto the spot and climb away,
- * and schedules when drops should be tried during a pursuit.
+ * The police transport helicopter (Jc, 0.49.0). Pure, no three.js, no DOM: up to four police cars are clamped
+ * right under its belly, no rope. It comes in low over the road ahead of the player, lets go of them a row at a
+ * time and climbs away; the cars fall the last meters, land rolling and give chase. Here is where it may do that,
+ * how it flies, what it carries by heat (`LOADS`) and when the next one comes.
  *
  * Frame matches heli.js and the cars: north is -Z, east is +X, yaw 0 faces +Z, forward is
  * (sin yaw, cos yaw), left is (cos yaw, -sin yaw). Pitch is positive nose down.
  */
 
 import { TAU, approach, clamp, damp, lerp, smoothstep, wrapAngle } from '../core/mathx.js';
+import { UNIT_BY_ID } from './units.js';
 
-/** Tuned flight, planning, pendulum and scheduling constants for the carrier. */
+/**
+ * What it carries at each heat, by turns: four light cars or two strong ones, and at 5 four strong ones too.
+ * Cars go in rows of two, the rear row of four first.
+ * @type {Record<number, string[][]>}
+ */
+export const LOADS = {
+  3: [['police', 'police', 'police', 'police'], ['police-fast', 'police-fast']],
+  4: [['police-int', 'police-int'], ['police', 'police', 'police', 'police'], ['police-muscle', 'police-muscle']],
+  5: [['police-muscle', 'police-muscle', 'police-int', 'police-int'], ['police-heavy', 'police-heavy'], ['police-int', 'police-int', 'police-int', 'police-int']],
+};
+
+const LOAD_NAMES = /** @type {Record<string, string>} */ ({ police: 'PATROL CARS', 'police-fast': 'UNMARKED CARS', 'police-int': 'INTERCEPTORS', 'police-muscle': 'CHARGERS', 'police-heavy': 'RHINOS' });
+
+/** The load for a heat and a turn, no more cars than are left. @param {number} heat @param {number} turn @param {number} [left] */
+export function loadFor(heat, turn, left = 4) {
+  const list = LOADS[clamp(Math.floor(heat), 3, 5)];
+  return list[turn % list.length].slice(0, Math.max(0, left));
+}
+
+/** A load in words, for the banner. @param {string[]} load */
+export function loadName(load) {
+  return [...new Set(load)].map((k) => {
+    const n = load.filter((o) => o === k).length;
+    const name = LOAD_NAMES[k] ?? 'CARS';
+    return `${n} ${n === 1 ? name.slice(0, -1) : name}`;
+  }).join(' + ');
+}
+
+/** Tuned flight, planning and scheduling constants for the carrier. */
 export const CARRIER = {
   maxSpeed: 70,
   accel: 14,
   hover: 26,
   clear: 12,
-  hang: 8,
-  touch: 0.5,
-  lowerTime: 2.5,
-  releaseLead: 3.5,
+  /** The cars' wheels are this high over the road when it lets go, and their roofs this far under its belly (m). */
+  drop: 5,
+  under: 1.15,
+  /** Seconds between two rows. */
+  stagger: 0.25,
+  lowerTime: 1.6,
+  releaseLead: 5.5,
   seenMin: 160,
-  seenMax: 420,
+  seenMax: 480,
   holdFor: 15,
   lead: 12,
   min: 200,
@@ -31,25 +64,25 @@ export const CARRIER = {
   climb: 8,
   turnAway: 0.6,
   outFor: 12,
-  swingMax: 0.35,
-  swingDamp: 0.6,
   first: 15,
   retry: 3,
-  every: /** @type {Record<number, number>} */ ({ 3: 60, 4: 45, 5: 24 }),
+  every: /** @type {Record<number, number>} */ ({ 3: 60, 4: 50, 5: 40 }),
   loopRadius: 45,
   loopSpeed: 24,
   approachSpeed: 12,
   runningMinSpeed: 22,
-  runningOvertakeBonus: 30,
+  runningOvertakeBonus: 38,
   runningMaxSpeed: 105,
   runningAheadLead: 1.8,
   runningAheadMin: 60,
   runningAheadMax: 95,
   runningLowerTime: 1.6,
   runningSpeedFactor: 0.92,
-  runningHoldFor: 8,
+  runningHoldFor: 12,
+  /** Seconds from the order after which a running drop is called off, whatever keeps it. */
+  runningPatience: 24,
   runningMinRadius: 90,
-  runningCarClear: 14,
+  runningCarClear: 9,
   runningClearLook: 1.5,
 };
 
@@ -57,7 +90,7 @@ const MAX_SKYLINE_ABOVE_ROAD = 15;
 const SAMPLE_HALF_SPAN = 12;
 const MAX_GRADE = 0.06;
 const MAX_TURN_RAD = (5 * Math.PI) / 180;
-const CLEAR_EXEMPT_RANGE = 40;
+const CLEAR_EXEMPT_RANGE = 50;
 const ARRIVE_DIST = 0.6;
 const ARRIVE_SPEED = 1;
 const INITIAL_SPEED = 60;
@@ -70,7 +103,9 @@ const VERTICAL_MAX_SPEED = 14;
 const VERTICAL_DAMP_RATE = 3;
 const LOOKAHEAD_TIME = 2;
 const GRAVITY = 9.81;
-const SWING_LOWER_DAMP = 3;
+/** How fast it turns away once it is empty, rad/s. */
+const AWAY_TURN = 1.1;
+const FALL_TIME = Math.sqrt((2 * CARRIER.drop) / GRAVITY);
 const PITCH_PER_ACCEL = 0.02;
 const PITCH_LIMIT = 0.25;
 const ROTOR_TURNS_PER_SEC = 3.5;
@@ -78,7 +113,9 @@ const MAX_WALK_HOPS = 256;
 const SUBSTEP_HZ = 120;
 const BOUNDARY_EPS = 1e-9;
 
-const APPROACH_ENTRY_DIST = CARRIER.approachSpeed * CARRIER.lowerTime;
+/** How far the cars still fly after they are let go before an ahead drop's spot, and where the way down to it begins (m). */
+const THROW = CARRIER.approachSpeed * FALL_TIME;
+const APPROACH_ENTRY_DIST = CARRIER.approachSpeed * CARRIER.lowerTime + THROW;
 const APPROACH_ENTER_RADIUS = 4;
 const RUNNING_SPAWN_MIN = 90;
 const RUNNING_SPAWN_MAX = 180;
@@ -107,9 +144,12 @@ const MIN_FLIGHT_SPEED = 16;
  *   runningClear?: (lane: any, s: number, speed: number, lookTime?: number) => boolean,
  * }} PlanDropContext
  * @typedef {'gone' | 'inbound' | 'lowering' | 'outbound'} CarrierState
- * @typedef {{ x: number, y: number, z: number, yaw: number, pitch: number, attached: boolean }} SlungCar
+ * @typedef {{ kind: string, height: number, side: number, along: number, row: number, state: 'held' | 'falling' | 'down',
+ *   x: number, y: number, z: number, yaw: number, pitch: number, vy: number, speed: number, t: number,
+ *   lane: any, s: number, off: number, offTo: number }} LoadCar `side` (left) and `along` (ahead) are its place under the belly;
+ *   once let go it keeps to `lane`, `off` meters left of its middle, or straight on without one
  * @typedef {{ type: 'dropped', kind: any, x: number, y: number, z: number, yaw: number, speed: number, lane?: any, s?: number }
- *   | { type: 'aborted', kind: any }} CarrierEvent
+ *   | { type: 'aborted' }} CarrierEvent
  * @typedef {{
  *   player: { x: number, y?: number, z: number, yaw?: number, vx?: number, vz?: number, speed?: number },
  *   fogFar: number,
@@ -358,9 +398,8 @@ export function lowerRange(speed = 0) {
 }
 
 /**
- * Pure flight state machine for a heavy carrier helicopter delivering a slung police car. It hovers over
- * the spot with the car hanging until the player is within `lowerRange`, so the drop is seen, and gives up
- * after `CARRIER.holdFor` seconds. The hook sits at `(this.x, this.y, this.z)`.
+ * Flies the transport and its cars. With a slow player it circles by the spot until they are within `lowerRange`, so the
+ * drop is seen, and gives up after `CARRIER.holdFor` seconds. Its belly is at `(this.x, this.y, this.z)`.
  */
 export class Carrier {
   constructor() {
@@ -373,13 +412,19 @@ export class Carrier {
     this.rotorAngle = 0;
     /** @type {CarrierState} */
     this.state = 'gone';
-    this.rope = CARRIER.hang;
-    /** @type {SlungCar} */
-    this.car = { x: 0, y: -CARRIER.hang, z: 0, yaw: 0, pitch: 0, attached: false };
+    /** @type {LoadCar[]} */
+    this.cars = [];
+    /** The heat it comes at, 3 to 5: its livery. */
+    this.level = 3;
+    /** Seconds a running drop is on its way. */
+    this.age = 0;
+    /** Its height over the road when it began to go down, and when it lets go. */
+    this.lowerFrom = CARRIER.hover;
+    this.low = CARRIER.drop;
+    /** The lanes its two columns of cars go to. @type {any[]} */
+    this.pair = [];
     /** @type {DropSpot | null} */
     this.spot = null;
-    /** @type {any} */
-    this.kind = null;
     this.speed = 0;
     this.dirX = 0;
     this.dirZ = 1;
@@ -390,8 +435,6 @@ export class Carrier {
     /** Seconds it has hovered over the spot, waiting for the player to come within sight. */
     this.holdTimer = 0;
     this.outTimer = 0;
-    this.swingAngle = 0;
-    this.swingVel = 0;
     /** @type {'ahead' | 'running'} */
     this.mode = 'ahead';
     this.holding = false;
@@ -413,17 +456,120 @@ export class Carrier {
     this._pq = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
   }
 
+  /** Whether a car still hangs under it. */
+  get loaded() {
+    return this.cars.some((c) => c.state === 'held');
+  }
+
+  /** Gone at once, with all it carries. */
+  clear() {
+    this.state = 'gone';
+    this.cars = [];
+  }
+
+  /** Clamps the cars under the belly, two abreast. @param {string[]} load */
+  hang(load) {
+    const kinds = load.map((id) => UNIT_BY_ID.get(id) ?? /** @type {any} */ (UNIT_BY_ID.get('police')));
+    const rows = Math.ceil(kinds.length / 2);
+    const pitch = Math.max(0, ...kinds.map((k) => k.length)) + 0.5;
+    this.cars = kinds.map((k, i) => {
+      const row = Math.floor(i / 2);
+      const alone = i % 2 === 0 && i === kinds.length - 1;
+      return {
+        kind: load[i], height: k.height, row, side: alone ? 0 : (i % 2 ? -1 : 1) * (k.width / 2 + 0.15), along: (row - (rows - 1) / 2) * pitch,
+        state: 'held', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vy: 0, speed: 0, t: 0, lane: null, s: 0, off: 0, offTo: 0,
+      };
+    });
+    this.low = CARRIER.drop + CARRIER.under + Math.max(0, ...kinds.map((k) => k.height));
+    this.placeHeld();
+  }
+
+  /** The held cars where the belly is. */
+  placeHeld() {
+    const [fx, fz, cp, sp] = [Math.sin(this.yaw), Math.cos(this.yaw), Math.cos(this.pitch), Math.sin(this.pitch)];
+    for (const c of this.cars) {
+      if (c.state !== 'held') continue;
+      const down = CARRIER.under + c.height;
+      const ahead = c.along * cp - down * sp;
+      c.x = this.x + fx * ahead + fz * c.side;
+      c.z = this.z + fz * ahead - fx * c.side;
+      c.y = this.y - down * cp - c.along * sp;
+      c.yaw = this.yaw;
+      c.pitch = this.pitch;
+    }
+  }
+
+  /**
+   * Lets the rows go one after the other, the rear one first. True once it is empty.
+   * @param {number} late seconds since the first may go @param {number} speed the cars', m/s @param {CarrierUpdateContext['road']} [road] whose lanes they keep to
+   */
+  release(late, speed, road) {
+    for (const c of this.cars) {
+      if (c.state !== 'held' || late < c.row * CARRIER.stagger) continue;
+      c.state = 'falling';
+      c.vy = 0;
+      c.t = 0;
+      c.pitch = 0;
+      // The front row lands a little faster, so that nobody lands in somebody's trunk.
+      c.speed = speed * (1 + Math.sign(c.along) * 0.06);
+      c.lane = null;
+      if (!road || !this.pair.length) continue;
+      const lefts = this.pair.map((lane) => {
+        const q = road.sample(lane, this.dropS, this._pq) || this._pq;
+        return { lane, left: (q.x - c.x) * q.tz - (q.z - c.z) * q.tx, s: this.dropS + (c.x - q.x) * q.tx + (c.z - q.z) * q.tz };
+      }).sort((a, b) => b.left - a.left);
+      const to = c.side < 0 ? lefts[lefts.length - 1] : lefts[0];
+      c.lane = to.lane;
+      c.s = to.s;
+      c.off = -to.left;
+      c.offTo = this.pair.length > 1 ? 0 : c.side;
+    }
+    return !this.loaded;
+  }
+
+  /** The cars in the air: down, and on along their lanes. @param {number} dt @param {CarrierEvent[]} events @param {CarrierUpdateContext['road']} [road] */
+  stepFalling(dt, events, road) {
+    for (const c of this.cars) {
+      if (c.state !== 'falling') continue;
+      c.t += dt;
+      c.vy -= GRAVITY * dt;
+      c.y += c.vy * dt;
+      let floor = this.spot ? this.spot.y : 0;
+      const at = c.lane && road ? walkForward(c.lane, c.s, c.speed * dt, road.next) : null;
+      if (at && road) {
+        c.lane = at.lane;
+        c.s = at.s;
+        const q = road.sample(at.lane, at.s, this._pq) || this._pq;
+        const off = lerp(c.off, c.offTo, smoothstep(0, FALL_TIME, c.t));
+        c.x = q.x + q.tz * off;
+        c.z = q.z - q.tx * off;
+        c.yaw = Math.atan2(q.tx, q.tz);
+        floor = q.y;
+      } else {
+        c.x += Math.sin(c.yaw) * c.speed * dt;
+        c.z += Math.cos(c.yaw) * c.speed * dt;
+      }
+      if (c.y > floor) continue;
+      c.y = floor;
+      c.state = 'down';
+      const spot = this.spot;
+      // An ahead drop faces the player, against its lane.
+      const s = c.lane ? c.s : spot ? clamp(spot.s + (c.x - spot.x) * spot.tx + (c.z - spot.z) * spot.tz, 0, spot.lane?.length ?? Infinity) : undefined;
+      events.push({ type: 'dropped', kind: c.kind, x: c.x, y: c.y + 0.3, z: c.z, yaw: c.yaw, speed: c.speed, lane: c.lane ?? spot?.lane, s });
+    }
+  }
+
   /**
    * Starts a delivery run: an ahead drop enters from beyond the fog and orbits beside the spot
    * until the player is within `lowerRange`; a running drop sweeps in from behind and beside the
-   * player to release a moving car onto the adjacent lane ahead.
+   * player and lets the cars go over the lanes ahead, at the player's speed.
    * @param {DropSpot} spot
    * @param {{ x: number, y?: number, z: number, yaw?: number, vx?: number, vz?: number, speed?: number }} player
    * @param {number} fogFar
-   * @param {any} kindId
-   * @param {{ mode?: 'ahead' | 'running', skyline?: SkylineLike }} [opts]
+   * @param {string[]} load kinds of police cars, four at most
+   * @param {{ mode?: 'ahead' | 'running', skyline?: SkylineLike, level?: number }} [opts]
    */
-  order(spot, player, fogFar, kindId, opts = {}) {
+  order(spot, player, fogFar, load, opts = {}) {
     const tLen = Math.hypot(spot.tx, spot.tz) || 1;
     const tx = spot.tx / tLen;
     const tz = spot.tz / tLen;
@@ -431,19 +577,18 @@ export class Carrier {
     const sky = opts.skyline;
     this.mode = mode;
     this.spot = { ...spot, tx, tz, mode };
-    this.kind = kindId;
+    this.level = clamp(Math.floor(opts.level ?? 3), 3, 5);
+    this.age = 0;
+    this.pair = [];
     this.holding = false;
     this.approaching = false;
     this.replanned = false;
     this.lowerTimer = 0;
     this.holdTimer = 0;
     this.outTimer = 0;
-    this.swingAngle = 0;
-    this.swingVel = 0;
     this.pitch = 0;
     this.roll = 0;
     this.rotorAngle = 0;
-    this.rope = CARRIER.hang;
     this.dropLane = spot.lane ?? null;
     this.dropS = spot.s ?? 0;
     this.state = 'inbound';
@@ -487,25 +632,15 @@ export class Carrier {
       this.loopDir = this.sideSign;
     }
 
-    this.car = {
-      x: this.x,
-      y: this.y - this.rope,
-      z: this.z,
-      yaw: this.yaw,
-      pitch: 0,
-      attached: true,
-    };
+    this.hang(load);
   }
 
   /**
-   * Switches into outbound climb, turning toward whichever side has lower skyline 150 m out.
+   * Climbs away, straight on and then to whichever side has the lower skyline 150 m out.
    * @param {SkylineLike | undefined} skyline
    */
   enterOutbound(skyline) {
-    const spot = this.spot;
-    const tx = spot ? spot.tx : -this.dirX;
-    const tz = spot ? spot.tz : -this.dirZ;
-    const baseYaw = Math.atan2(tx, tz);
+    const baseYaw = this.yaw;
     const lx = Math.sin(baseYaw + CARRIER.turnAway);
     const lz = Math.cos(baseYaw + CARRIER.turnAway);
     const rx = Math.sin(baseYaw - CARRIER.turnAway);
@@ -519,43 +654,8 @@ export class Carrier {
       this.outDirX = lx;
       this.outDirZ = lz;
     }
-    this.dirX = this.outDirX;
-    this.dirZ = this.outDirZ;
-    this.yaw = Math.atan2(this.dirX, this.dirZ);
     this.outTimer = 0;
     this.state = 'outbound';
-  }
-
-  /**
-   * Integrates pendulum swing along the flight direction and updates the attached car pose.
-   * @param {number} dt
-   * @param {number} alongAccel
-   */
-  stepSwing(dt, alongAccel) {
-    const rope = Math.max(0.1, this.rope);
-    const angAcc = -(GRAVITY / rope) * this.swingAngle - alongAccel / rope - CARRIER.swingDamp * this.swingVel;
-    this.swingVel += angAcc * dt;
-    this.swingAngle += this.swingVel * dt;
-    if (this.swingAngle > CARRIER.swingMax) {
-      this.swingAngle = CARRIER.swingMax;
-      if (this.swingVel > 0) this.swingVel = 0;
-    } else if (this.swingAngle < -CARRIER.swingMax) {
-      this.swingAngle = -CARRIER.swingMax;
-      if (this.swingVel < 0) this.swingVel = 0;
-    }
-    if (this.state === 'lowering') {
-      const k = Math.exp(-SWING_LOWER_DAMP * dt);
-      this.swingAngle *= k;
-      this.swingVel *= k;
-    }
-    if (this.car.attached) {
-      const horiz = Math.sin(this.swingAngle) * this.rope;
-      this.car.x = this.x + this.dirX * horiz;
-      this.car.z = this.z + this.dirZ * horiz;
-      this.car.y = this.y - Math.cos(this.swingAngle) * this.rope;
-      this.car.yaw = this.yaw;
-      this.car.pitch = this.swingAngle;
-    }
   }
 
   /**
@@ -588,7 +688,7 @@ export class Carrier {
         this.holding = false;
         this.approaching = false;
       } else {
-        events.push({ type: 'aborted', kind: this.kind });
+        events.push({ type: 'aborted' });
         this.enterOutbound(skyline);
         holdOutbound = true;
       }
@@ -635,6 +735,13 @@ export class Carrier {
           }
           targetS = ahead.s;
           tq = road.sample(targetLane, targetS, this._q) || this._q;
+          this.pair = targetLane === ahead.lane ? [targetLane] : [ahead.lane, targetLane];
+          if (this.pair.length > 1) {
+            // Two abreast: it flies over the line between the two lanes.
+            const o = road.sample(ahead.lane, targetS, this._pq) || this._pq;
+            tq.x = (tq.x + o.x) / 2;
+            tq.z = (tq.z + o.z) / 2;
+          }
         } else {
           hasRoad = false;
         }
@@ -713,7 +820,9 @@ export class Carrier {
     const alongAccel = clamp((this.speed - prevSpeed) / dt, -CARRIER.accel, CARRIER.accel);
 
     const hoverY = tq.y + CARRIER.hover;
-    if (skyline && this.state === 'inbound') {
+    if (this.state === 'lowering') {
+      this.y = tq.y + lerp(this.lowerFrom, this.low, smoothstep(0, CARRIER.runningLowerTime, this.lowerTimer));
+    } else if (skyline && this.state === 'inbound') {
       const aheadX = this.x + this.dirX * this.speed * LOOKAHEAD_TIME;
       const aheadZ = this.z + this.dirZ * this.speed * LOOKAHEAD_TIME;
       const floor = Math.max(skyline.at(this.x, this.z), skyline.at(aheadX, aheadZ)) + CARRIER.clear;
@@ -742,50 +851,31 @@ export class Carrier {
     };
 
     if (this.state === 'inbound') {
+      this.age += dt;
       const settled = Math.abs(alongErr) <= 14
         && Math.abs(this.speed - pSpd) <= 10
         && alongFromPlayer >= CARRIER.runningAheadMin - 15;
       if (settled) {
         const free = ctx.runningClear
-          ? (!road || hasRoad) && ctx.runningClear(targetLane, targetS, pSpd, CARRIER.runningClearLook)
+          ? (!road || hasRoad) && this.pair.every((l) => ctx.runningClear?.(l, targetS, pSpd, CARRIER.runningClearLook))
           : (!skyline || skyline.at(tq.x, tq.z) <= tq.y + MAX_SKYLINE_ABOVE_ROAD) && (!road || hasRoad);
         if (free) {
           this.state = 'lowering';
           this.lowerTimer = 0;
+          this.lowerFrom = this.y - tq.y;
           this.holdTimer = 0;
         } else {
           this.holdTimer += dt;
-          if (this.holdTimer >= CARRIER.runningHoldFor) {
-            events.push({ type: 'aborted', kind: this.kind });
-            this.enterOutbound(skyline);
-          }
         }
+      }
+      if (this.state === 'inbound' && (this.holdTimer >= CARRIER.runningHoldFor || this.age >= CARRIER.runningPatience)) {
+        events.push({ type: 'aborted' });
+        this.enterOutbound(skyline);
       }
     } else if (this.state === 'lowering') {
       this.lowerTimer += dt;
-      const u = smoothstep(0, CARRIER.runningLowerTime, this.lowerTimer);
-      this.rope = lerp(CARRIER.hang, CARRIER.hover - CARRIER.touch, u);
-      if (this.lowerTimer >= CARRIER.runningLowerTime) {
-        const dropY = tq.y + CARRIER.touch;
-        const dropYaw = Math.atan2(tx, tz);
-        const dropSpeed = Math.max(0, pSpd * CARRIER.runningSpeedFactor);
-        this.car.attached = false;
-        this.car.x = this.x;
-        this.car.y = dropY;
-        this.car.z = this.z;
-        this.car.yaw = dropYaw;
-        this.car.pitch = 0;
-        events.push({
-          type: 'dropped',
-          kind: this.kind,
-          x: this.x,
-          y: dropY,
-          z: this.z,
-          yaw: dropYaw,
-          speed: dropSpeed,
-          lane: targetLane,
-          s: targetS,
-        });
+      if (this.lowerTimer >= CARRIER.runningLowerTime
+        && this.release(this.lowerTimer - CARRIER.runningLowerTime, Math.max(0, pSpd * CARRIER.runningSpeedFactor), hasRoad ? road : undefined)) {
         this.enterOutbound(skyline);
       }
     }
@@ -806,7 +896,7 @@ export class Carrier {
   stepSub(dt, player, fogFar, skyline, events, holdOutbound, ctx) {
     let alongAccel = 0;
     if (holdOutbound) {
-      this.stepSwing(dt, 0);
+      this.placeHeld();
       this.pitch = 0;
       this.roll = 0;
       this.rotorAngle = (this.rotorAngle + dt * TAU * ROTOR_TURNS_PER_SEC) % TAU;
@@ -846,6 +936,7 @@ export class Carrier {
         if (nearPlayer && newRem <= APPROACH_ENTER_RADIUS) {
           this.state = 'lowering';
           this.lowerTimer = 0;
+          this.lowerFrom = this.y - spot.y;
           this.lowerStartX = this.x;
           this.lowerStartZ = this.z;
           this.speed = CARRIER.approachSpeed;
@@ -902,7 +993,7 @@ export class Carrier {
           this.holding = false;
           this.approaching = true;
         } else if (this.holdTimer >= CARRIER.holdFor) {
-          events.push({ type: 'aborted', kind: this.kind });
+          events.push({ type: 'aborted' });
           this.enterOutbound(skyline);
         }
       } else if (this.approaching) {
@@ -927,6 +1018,7 @@ export class Carrier {
           this.approaching = false;
           this.state = 'lowering';
           this.lowerTimer = 0;
+          this.lowerFrom = this.y - spot.y;
           this.lowerStartX = this.x;
           this.lowerStartZ = this.z;
           this.speed = CARRIER.approachSpeed;
@@ -954,12 +1046,12 @@ export class Carrier {
       }
     } else if (this.state === 'lowering' && this.spot) {
       const spot = this.spot;
-      const easedY = damp(this.y, spot.y + CARRIER.hover, VERTICAL_DAMP_RATE, dt);
-      this.y = approach(this.y, easedY, VERTICAL_MAX_SPEED * dt);
       this.lowerTimer += dt;
-      const uPos = clamp(this.lowerTimer / CARRIER.lowerTime, 0, 1);
-      const nx = lerp(this.lowerStartX, spot.x, uPos);
-      const nz = lerp(this.lowerStartZ, spot.z, uPos);
+      // On past the point where it lets go, at the same pace.
+      const uPos = this.lowerTimer / CARRIER.lowerTime;
+      this.y = spot.y + lerp(this.lowerFrom, this.low, smoothstep(0, CARRIER.lowerTime, this.lowerTimer));
+      const nx = lerp(this.lowerStartX, spot.x + spot.tx * THROW, uPos);
+      const nz = lerp(this.lowerStartZ, spot.z + spot.tz * THROW, uPos);
       this.vx = (nx - this.x) / Math.max(dt, 1e-6);
       this.vz = (nz - this.z) / Math.max(dt, 1e-6);
       this.x = nx;
@@ -969,29 +1061,13 @@ export class Carrier {
       this.dirX = -spot.tx;
       this.dirZ = -spot.tz;
       this.yaw = Math.atan2(this.dirX, this.dirZ);
-      const u = smoothstep(0, CARRIER.lowerTime, this.lowerTimer);
-      this.rope = lerp(CARRIER.hang, CARRIER.hover - CARRIER.touch, u);
-      if (this.lowerTimer >= CARRIER.lowerTime) {
-        const dropY = spot.y + CARRIER.touch;
-        this.car.attached = false;
-        this.car.x = spot.x;
-        this.car.y = dropY;
-        this.car.z = spot.z;
-        this.car.yaw = spot.yaw;
-        this.car.pitch = 0;
-        events.push({
-          type: 'dropped',
-          kind: this.kind,
-          x: spot.x,
-          y: dropY,
-          z: spot.z,
-          yaw: spot.yaw,
-          speed: 0,
-        });
-        this.enterOutbound(skyline);
-      }
+      if (this.lowerTimer >= CARRIER.lowerTime && this.release(this.lowerTimer - CARRIER.lowerTime, CARRIER.approachSpeed)) this.enterOutbound(skyline);
     } else if (this.state === 'outbound') {
       this.outTimer += dt;
+      const turn = wrapAngle(Math.atan2(this.outDirX, this.outDirZ) - this.yaw);
+      this.yaw = wrapAngle(this.yaw + clamp(turn, -AWAY_TURN * dt, AWAY_TURN * dt));
+      this.dirX = Math.sin(this.yaw);
+      this.dirZ = Math.cos(this.yaw);
       const prevSpeed = this.speed;
       this.speed = approach(prevSpeed, CARRIER.maxSpeed, CARRIER.accel * dt);
       this.vx = this.dirX * this.speed;
@@ -1007,9 +1083,10 @@ export class Carrier {
       }
     }
 
-    this.stepSwing(dt, alongAccel);
+    this.stepFalling(dt, events, ctx.road);
     this.pitch = clamp(alongAccel * PITCH_PER_ACCEL, -PITCH_LIMIT, PITCH_LIMIT);
     this.roll = 0;
+    this.placeHeld();
     this.rotorAngle = (this.rotorAngle + dt * TAU * ROTOR_TURNS_PER_SEC) % TAU;
     return this.state === 'gone';
   }

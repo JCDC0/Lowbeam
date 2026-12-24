@@ -40,7 +40,8 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | 340 MB less after a drive, most of the traffic's garbage gone (0.26.3) | measured |
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
-| Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Open for Jc: should leaving through the menu charge for repairs |
+| Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Transport helicopter with clamped cars (0.49.0) | seen on five roads, 4 of 6 scripted drops in a pursuit came off, the other two found no gap; not played by hand, frame time not measured |
 | Hold until GO, first load in 30 s (0.48.2) | both measured in the browser |
 | Yen bills, fairer pursuits, shopfronts and signs (0.48.0) | a racer, a police car and a civilian rammed by script on the expressway, the bills seen; others picking them up only in tests; the sound of the money not heard; three drives of three to four minutes logged |
 | Street lamps (0.47.0) | twelve places seen by night and four in a storm; two pole lamps at Hoshi stand within a meter of a signal pole; 72 of 429 lit crossings outside the towns still have no lamp |

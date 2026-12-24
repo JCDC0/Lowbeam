@@ -73,7 +73,7 @@ import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
 import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
-import { Carrier, planDrop, planRunningDrop } from './police/carrier.js';
+import { Carrier, loadName, planDrop, planRunningDrop } from './police/carrier.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { DAMAGE, health } from './police/units.js';
@@ -90,7 +90,7 @@ const DROP_KEEP_CIVIL_PLAYER = 60;
 const DROP_SOUND_RANGE = 120;
 
 /**
- * Builds a police car mesh for the carrier sling from `models`, tinting its paint material with
+ * Builds a police car mesh for the transport helicopter from `models`, tinting its paint material with
  * the kind's first paint color.
  * @param {Record<string, import('./world/lots.js').ModelData>} models
  * @param {string} kindId
@@ -435,6 +435,7 @@ export class Drive {
         police: this.police,
         skyline: this.heliWorld.skyline,
         covered: this.heliWorld.covered,
+        gantries: world.scatter.highway.gantries,
       });
     } else this.helis = [];
   }
@@ -674,8 +675,8 @@ export class Drive {
       if (!spot) {
         this.police.dropSchedule.failed();
       } else {
-        this.carrier.order(spot, s, weatherLook(weather).fogFar, orders.airDropKind || 'police', { skyline: this.heliWorld?.skyline });
-        this.banner('AIR DROP INBOUND', { sub: '', tone: 'bad' });
+        this.carrier.order(spot, s, weatherLook(weather).fogFar, orders.airDropLoad, { skyline: this.heliWorld?.skyline, level: this.police.level });
+        this.banner('AIR DROP INBOUND', { sub: loadName(orders.airDropLoad), tone: 'bad' });
       }
     }
     if (orders.release) {
@@ -1847,8 +1848,7 @@ export class Drive {
     Object.assign(this.police, new PoliceDirector(), { heat });
     this.policeOrders = null;
     this.dispatcher.reset();
-    this.carrier.state = 'gone';
-    this.carrier.car.attached = false;
+    this.carrier.clear();
     this.carrierView.update(this.carrier, 0);
     this.hunterWarned = false;
     this.heliMineLanes.clear();

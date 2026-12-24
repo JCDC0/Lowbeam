@@ -96,7 +96,7 @@ test('a drop in a running chase adds one chasing unit, takes one from the pool, 
   assert.ok(ctx);
   const spot = planDrop(ctx);
   assert.ok(spot);
-  const a = sim.spawnDropped('police', { x: spot.x, y: spot.y + CARRIER.touch, z: spot.z, yaw: spot.yaw, lane: spot.lane, s: spot.s });
+  const a = sim.spawnDropped('police', { x: spot.x, y: spot.y + 0.3, z: spot.z, yaw: spot.yaw, lane: spot.lane, s: spot.s });
   assert.ok(a);
   police.unitSpawned();
 
@@ -130,7 +130,7 @@ test('a drop in a running chase adds one chasing unit, takes one from the pool, 
   assert.ok(a.speed > 0, 'accelerating toward the player');
 });
 
-test('no air drop below heat 3, in a resupply, in a rally, in the first 15 s, or with empty pool; alternates kinds at heat 4+', () => {
+test('no air drop below heat 3, in a resupply, in a rally, in the first 15 s, or with empty pool; takes turns with the loads', () => {
   const stepAll = (dir, seconds, extra) => {
     const hits = [];
     for (let t = 0; t < seconds; t += DT) {
@@ -139,7 +139,7 @@ test('no air drop below heat 3, in a resupply, in a rally, in the first 15 s, or
         units: [{ id: 1, x: 10, z: 0, yaw: 0, d: 10, clear: true, kind: 'police' }],
         ...extra,
       });
-      if (o.airDrop) hits.push({ t, kind: o.airDropKind });
+      if (o.airDrop) hits.push({ t, kind: o.airDropLoad.join() });
     }
     return hits;
   };
@@ -179,7 +179,7 @@ test('no air drop below heat 3, in a resupply, in a rally, in the first 15 s, or
   assert.equal(stepAll(d3, CARRIER.first - 0.5, {}).length, 0, 'none in the first 15 s');
   const h3 = stepAll(d3, 2, {});
   assert.equal(h3.length, 1);
-  assert.equal(h3[0].kind, 'police', 'cruiser at heat 3');
+  assert.equal(h3[0].kind, 'police,police,police,police', 'four cruisers at heat 3');
 
   const d4 = new PoliceDirector({ rand: () => 0.5 });
   d4.heat.value = 4;
@@ -187,7 +187,7 @@ test('no air drop below heat 3, in a resupply, in a rally, in the first 15 s, or
   const k1 = stepAll(d4, CARRIER.first + 1, {});
   const k2 = stepAll(d4, CARRIER.every[4] + 1, {});
   const k3 = stepAll(d4, CARRIER.every[4] + 1, {});
-  assert.deepEqual([k1[0]?.kind, k2[0]?.kind, k3[0]?.kind], ['police-int', 'police-heavy', 'police-int'], 'alternates interceptor and rhino at heat 4+');
+  assert.deepEqual([k1[0]?.kind, k2[0]?.kind, k3[0]?.kind], ['police-int,police-int', 'police,police,police,police', 'police-muscle,police-muscle']);
 });
 
 test('onDropRoute tracks sibling lanes within 900 m ahead and rejects passed or turned-off spots', () => {

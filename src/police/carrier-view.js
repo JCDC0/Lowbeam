@@ -1,17 +1,25 @@
 /**
- * Draws the cargo carrier helicopter from its pure state (carrier.js): tandem rotors, body,
- * sling with the hanging police car, four steel cables as one-pixel lines, a faint landing light
- * cone and a flashing lower beacon. No beam slot is used.
+ * Draws the police transport helicopter from its pure state (carrier.js): body and tandem rotors in the livery of
+ * its heat, the cradle under the belly, the cars in it and those that fall, a faint landing light cone and a
+ * flashing lower beacon. No beam slot is used.
  */
 
 import * as THREE from 'three';
-import { clamp, lerp, smoothstep } from '../core/mathx.js';
-import { psxBasic, psxLine } from '../render/psx.js';
+import { psxBasic, psxLambert } from '../render/psx.js';
 import { CARRIER } from './carrier.js';
 import { meshOf } from './heli-view.js';
 
-/** The three models required for the carrier helicopter. */
-export const CARRIER_MODELS = ['heli_cargo', 'heli_cargo_rotor', 'heli_sling'];
+/** The models required for the carrier helicopter. */
+export const CARRIER_MODELS = ['heli_cargo', 'heli_cargo_rotor'];
+
+/** The body is drawn this much larger than its model, so that four cars look carried and not stuck on. */
+const SCALE = 1.25;
+/** White and blue at heat 3, dark blue at 4, black and red at 5. @type {Record<number, Record<string, number>>} */
+const LIVERIES = {
+  3: { body: 0xe8ecef, band: 0x1d4fa6 },
+  4: { body: 0x23365c, band: 0xe8ecef },
+  5: { body: 0x1b1d22, band: 0xb3201c },
+};
 
 const MAST_FRONT = /** @type {const} */ ([0, 4.62, 5.3]);
 const MAST_REAR = /** @type {const} */ ([0, 5.86, -5.5]);
@@ -24,32 +32,24 @@ const LAMP_MID = /** @type {const} */ ([
   (LAMP_LEFT[2] + LAMP_RIGHT[2]) * 0.5,
 ]);
 const BEACON = /** @type {const} */ ([0, 0.62, -2.6]);
-const SLING_EYES = /** @type {const} */ ([
-  [0.95, 2.42, 2.2],
-  [-0.95, 2.42, 2.2],
-  [-0.95, 2.42, -2.2],
-  [0.95, 2.42, -2.2],
-]);
-
-const REEL_TIME = 3;
+/** Most boxes the cradle has: two beams, an arm for each row and two clamps for each car. */
+const CRADLE_BOXES = 2 + 2 + 8;
+const CRADLE_COLOR = 0xd8a520;
 const CONE_RADIUS = 5;
 const CONE_COLOR = 0xfff2d8;
 const CONE_OPACITY = 0.16;
-const CABLE_COLOR = 0x1c1f24;
 const BEACON_SIZE = 0.5;
 const BEACON_COLOR = 0xff3020;
 const BEACON_ON = 0.12;
 const BEACON_PERIOD = 0.9;
 
-const _hook = new THREE.Vector3();
-const _eye = new THREE.Vector3();
+const _m = new THREE.Matrix4();
 const _lamp = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 
 /**
- * View for the pure `Carrier` flight state. Exposes `group` in world space containing the body,
- * hanging load, cables and landing light cone.
+ * View for the pure `Carrier` flight state. Exposes `group` in world space.
  */
 export class CarrierView {
   /**
@@ -65,12 +65,10 @@ export class CarrierView {
     this.ownGeometries = [];
     /** @type {THREE.Material[]} */
     this.ownMaterials = [];
-    /** @type {Map<any, THREE.Object3D | null>} */
+    /** The cars of each kind, as many as one load had. @type {Map<string, THREE.Object3D[]>} */
     this.carMeshes = new Map();
-    /** @type {THREE.Object3D | null} */
-    this.carMesh = null;
     /** @type {any} */
-    this.carKind = undefined;
+    this.shownCars = null;
     this.beaconTime = 0;
 
     /** @type {THREE.Group | null} */
@@ -81,14 +79,8 @@ export class CarrierView {
     this.frontRotor = null;
     /** @type {THREE.Mesh | null} */
     this.rearRotor = null;
-    /** @type {THREE.Group | null} */
-    this.loadGroup = null;
-    /** @type {THREE.Mesh | null} */
-    this.sling = null;
-    /** @type {THREE.BufferAttribute | null} */
-    this.cablePos = null;
-    /** @type {THREE.LineSegments | null} */
-    this.cables = null;
+    /** @type {THREE.InstancedMesh | null} */
+    this.cradle = null;
     /** @type {THREE.Mesh | null} */
     this.cone = null;
     /** @type {THREE.Mesh | null} */
@@ -100,6 +92,13 @@ export class CarrierView {
     const bodyGroup = new THREE.Group();
     bodyGroup.name = 'carrier-body';
     bodyGroup.rotation.order = 'YXZ';
+    // The group's origin is the belly, where the model has its hook.
+    const hull = new THREE.Group();
+    hull.scale.setScalar(SCALE);
+    hull.position.y = -HOOK[1] * SCALE;
+    bodyGroup.add(hull);
+    /** @type {string[]} */
+    this.bodyParts = models.heli_cargo.materials.map((m) => m.name);
     const body = meshOf(models.heli_cargo);
     this.trackMesh(body);
     const frontRotor = meshOf(models.heli_cargo_rotor);
@@ -117,25 +116,16 @@ export class CarrierView {
     beacon.position.set(BEACON[0], BEACON[1], BEACON[2]);
     beacon.visible = false;
 
-    bodyGroup.add(body, frontRotor, rearRotor, beacon);
+    hull.add(body, frontRotor, rearRotor, beacon);
 
-    const loadGroup = new THREE.Group();
-    loadGroup.name = 'carrier-load';
-    loadGroup.rotation.order = 'YXZ';
-    const sling = meshOf(models.heli_sling);
-    this.trackMesh(sling);
-    loadGroup.add(sling);
-
-    const cableGeo = new THREE.BufferGeometry();
-    const cablePos = new THREE.BufferAttribute(new Float32Array(SLING_EYES.length * 6), 3);
-    cablePos.setUsage(THREE.DynamicDrawUsage);
-    cableGeo.setAttribute('position', cablePos);
-    const cableMat = psxLine({ color: CABLE_COLOR });
-    this.ownGeometries.push(cableGeo);
-    this.ownMaterials.push(cableMat);
-    const cables = new THREE.LineSegments(cableGeo, cableMat);
-    cables.name = 'carrier-cables';
-    cables.frustumCulled = false;
+    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const boxMat = psxLambert({ color: CRADLE_COLOR });
+    this.ownGeometries.push(boxGeo);
+    this.ownMaterials.push(boxMat);
+    const cradle = new THREE.InstancedMesh(boxGeo, boxMat, CRADLE_BOXES);
+    cradle.name = 'carrier-cradle';
+    cradle.frustumCulled = false;
+    bodyGroup.add(cradle);
 
     const coneGeo = new THREE.ConeGeometry(1, 1, 16, 4, true);
     coneGeo.translate(0, -0.5, 0);
@@ -168,14 +158,50 @@ export class CarrierView {
     this.body = body;
     this.frontRotor = frontRotor;
     this.rearRotor = rearRotor;
-    this.loadGroup = loadGroup;
-    this.sling = sling;
-    this.cablePos = cablePos;
-    this.cables = cables;
+    this.cradle = cradle;
     this.cone = cone;
     this.beacon = beacon;
 
-    this.group.add(bodyGroup, loadGroup, cables, cone);
+    this.group.add(bodyGroup, cone);
+  }
+
+  /** The livery, the cradle and the car meshes for a new load. @param {import('./carrier.js').Carrier} carrier */
+  dress(carrier) {
+    this.shownCars = carrier.cars;
+    const paint = LIVERIES[carrier.level] ?? LIVERIES[3];
+    const mats = /** @type {any[]} */ (this.body?.material ?? []);
+    this.bodyParts.forEach((name, i) => {
+      if (name in paint) mats[i]?.color?.setHex(paint[name]);
+    });
+    const cradle = /** @type {THREE.InstancedMesh} */ (this.cradle);
+    let n = 0;
+    const box = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z, /** @type {number} */ w, /** @type {number} */ h, /** @type {number} */ d) => {
+      cradle.setMatrixAt(n++, _m.makeScale(w, h, d).setPosition(x, y, z));
+    };
+    const { cars } = carrier;
+    const reach = Math.max(1.5, ...cars.map((c) => Math.abs(c.along) + 1.4));
+    for (const x of [-0.55, 0.55]) box(x, -0.3, 0, 0.22, 0.3, reach * 2);
+    for (const row of new Set(cars.map((c) => c.along))) box(0, -0.52, row, 3.6, 0.2, 0.3);
+    for (const c of cars) {
+      for (const dz of [-0.9, 0.9]) box(c.side, -0.62 - (CARRIER.under - 0.62) / 2, c.along + dz, 1.3, CARRIER.under - 0.62, 0.16);
+    }
+    cradle.count = n;
+    cradle.instanceMatrix.needsUpdate = true;
+  }
+
+  /** The `n`th car of a kind, made when it is first carried. @param {string} kind @param {number} n */
+  carOf(kind, n) {
+    let list = this.carMeshes.get(kind);
+    if (!list) this.carMeshes.set(kind, (list = []));
+    while (list.length <= n) {
+      const mesh = list.length ? list[0].clone() : this.carMeshFor?.(kind);
+      if (!mesh) return null;
+      mesh.visible = false;
+      mesh.rotation.order = 'YXZ';
+      list.push(mesh);
+      this.group.add(mesh);
+    }
+    return list[n];
   }
 
   /**
@@ -192,19 +218,17 @@ export class CarrierView {
   }
 
   /**
-   * Updates all transforms, rotor angles, cables, landing cone, beacon and car visibility.
+   * Updates all transforms, rotor angles, landing cone, beacon and cars.
    * @param {import('./carrier.js').Carrier} carrier
    * @param {number} dt
    */
   update(carrier, dt) {
-    if (!this.ok || !this.bodyGroup || !this.frontRotor || !this.rearRotor || !this.loadGroup || !this.cables || !this.cablePos || !this.cone || !this.beacon) {
+    if (!this.ok || !this.bodyGroup || !this.frontRotor || !this.rearRotor || !this.cradle || !this.cone || !this.beacon) {
       return;
     }
     if (!carrier || carrier.state === 'gone') {
       this.group.visible = false;
       this.bodyGroup.visible = false;
-      this.loadGroup.visible = false;
-      this.cables.visible = false;
       this.cone.visible = false;
       this.beacon.visible = false;
       this.beaconTime = 0;
@@ -213,75 +237,33 @@ export class CarrierView {
 
     this.group.visible = true;
     this.bodyGroup.visible = true;
-    this.loadGroup.visible = true;
-    this.cables.visible = true;
+    if (carrier.cars !== this.shownCars) this.dress(carrier);
 
-    this.bodyGroup.position.set(carrier.x, carrier.y - HOOK[1], carrier.z);
+    this.bodyGroup.position.set(carrier.x, carrier.y, carrier.z);
     this.bodyGroup.rotation.set(carrier.pitch, carrier.yaw, carrier.roll);
     this.frontRotor.rotation.y = carrier.rotorAngle;
     this.rearRotor.rotation.y = -carrier.rotorAngle + Math.PI / 3;
     this.bodyGroup.updateMatrixWorld();
 
-    _hook.set(HOOK[0], HOOK[1], HOOK[2]);
-    this.bodyGroup.localToWorld(_hook);
-
-    if (carrier.kind !== this.carKind) {
-      if (this.carMesh) this.carMesh.visible = false;
-      this.carKind = carrier.kind;
-      let nextMesh = this.carMeshes.has(carrier.kind) ? this.carMeshes.get(carrier.kind) || null : null;
-      if (!this.carMeshes.has(carrier.kind) && this.carMeshFor && carrier.kind !== null && carrier.kind !== undefined) {
-        nextMesh = this.carMeshFor(carrier.kind) || null;
-        this.carMeshes.set(carrier.kind, nextMesh);
-        if (nextMesh) {
-          nextMesh.visible = false;
-          this.loadGroup.add(nextMesh);
-        }
-      }
-      this.carMesh = nextMesh;
+    for (const list of this.carMeshes.values()) for (const mesh of list) mesh.visible = false;
+    /** @type {Record<string, number>} */
+    const used = {};
+    for (const c of carrier.cars) {
+      const mesh = this.carOf(c.kind, used[c.kind] ?? 0);
+      used[c.kind] = (used[c.kind] ?? 0) + 1;
+      if (!mesh || c.state === 'down') continue;
+      mesh.visible = true;
+      mesh.position.set(c.x, c.y, c.z);
+      mesh.rotation.set(c.pitch, c.yaw, 0);
     }
-
-    if (carrier.car.attached) {
-      if (this.carMesh) this.carMesh.visible = true;
-      this.loadGroup.position.set(carrier.car.x, carrier.car.y, carrier.car.z);
-      this.loadGroup.rotation.set(carrier.car.pitch, carrier.car.yaw, 0);
-    } else {
-      if (this.carMesh) this.carMesh.visible = false;
-      const u = clamp(carrier.outTimer / REEL_TIME, 0, 1);
-      const rope = lerp(carrier.rope, CARRIER.hang, smoothstep(0, 1, u));
-      const sinA = Math.sin(carrier.swingAngle);
-      const cosA = Math.cos(carrier.swingAngle);
-      const horiz = sinA * rope;
-      this.loadGroup.position.set(
-        _hook.x + Math.sin(carrier.yaw) * horiz,
-        _hook.y - cosA * rope,
-        _hook.z + Math.cos(carrier.yaw) * horiz,
-      );
-      this.loadGroup.rotation.set(carrier.swingAngle, carrier.yaw, 0);
-    }
-    this.loadGroup.updateMatrixWorld();
-
-    const arr = /** @type {Float32Array} */ (this.cablePos.array);
-    for (let i = 0; i < SLING_EYES.length; i++) {
-      const e = SLING_EYES[i];
-      _eye.set(e[0], e[1], e[2]);
-      this.loadGroup.localToWorld(_eye);
-      const o = i * 6;
-      arr[o] = _hook.x;
-      arr[o + 1] = _hook.y;
-      arr[o + 2] = _hook.z;
-      arr[o + 3] = _eye.x;
-      arr[o + 4] = _eye.y;
-      arr[o + 5] = _eye.z;
-    }
-    this.cablePos.needsUpdate = true;
 
     const showCone = carrier.state === 'inbound' || carrier.state === 'lowering';
     this.cone.visible = showCone;
     if (showCone) {
       _lamp.set(LAMP_MID[0], LAMP_MID[1], LAMP_MID[2]);
-      this.bodyGroup.localToWorld(_lamp);
+      this.frontRotor.parent?.localToWorld(_lamp);
       const groundY = carrier.spot ? carrier.spot.y : 0;
-      _d.set(carrier.car.x - _lamp.x, groundY - _lamp.y, carrier.car.z - _lamp.z);
+      _d.set(carrier.x - _lamp.x, groundY - _lamp.y, carrier.z - _lamp.z);
       const len = _d.length();
       _d.divideScalar(Math.max(len, 1e-3));
       this.cone.position.copy(_lamp);
@@ -300,14 +282,9 @@ export class CarrierView {
     for (const mat of this.ownMaterials) mat.dispose();
     this.ownGeometries.length = 0;
     this.ownMaterials.length = 0;
-    if (this.loadGroup) {
-      for (const mesh of this.carMeshes.values()) {
-        if (mesh) this.loadGroup.remove(mesh);
-      }
-    }
+    for (const list of this.carMeshes.values()) for (const mesh of list) this.group.remove(mesh);
     this.carMeshes.clear();
-    this.carMesh = null;
-    this.carKind = undefined;
+    this.shownCars = null;
     this.ok = false;
   }
 }

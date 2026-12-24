@@ -349,7 +349,7 @@ test('start event records the cause for every pursuit trigger', () => {
   known.heat.cause = '';
   const knownOrders = [known.update(DT, world({ x: 0, z: 0, speed: 20 }, [{ x: 10, z: 0 }], { hitCivilian: false }))];
   assert.equal(knownOrders[0].events.length, 0);
-  const out = { spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropKind: '', roadblock: null, spikes: null, clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null, detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true };
+  const out = { spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropLoad: [], roadblock: null, spikes: null, clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null, detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true };
   known.begin(out, known.heat.cause || (known.heat.value >= 1 ? 'known' : ''));
   assert.equal(out.events[0].why, 'known');
 });

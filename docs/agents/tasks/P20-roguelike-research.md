@@ -311,3 +311,12 @@ Modeled directly on `tools/chasebench.mjs` and `tools/sim.mjs` (pure Node, deter
    *Recommendation:* Keep `~1.5-2.0` per hour at base Luck (rising to `~3-4/hr` on Luck builds) with the 20-draft hard pity; browser play sessions are often 20-45 minutes `(guess)`, so players should experience at least one wild Blackline spike in a single sitting.
 5. **Should street races, duels, and courier jobs earn drafts too, or only police pursuits?**
    *Recommendation:* Include 1st-place races, duel wins, and clean (>=75% cargo) courier jobs at 1 draft each so players can warm up a starter build before picking a fight with Heat 6-10 cops.
+
+## Jc's additions of 2026-12-25 (for the roguelike, not to be started yet)
+
+- **The car keeps its condition.** Leaving through the main menu gives a whole car and a full tank for free today. That stays until the
+  roguelike; then hull, tires, engine, fuel and nitrous are saved with the run, and a car comes back as it was left.
+- **Unlocks with a currency of their own.** A second, rarer currency beside the yen buys things that stay from run to run: which bonuses can
+  turn up, slots, cars, liveries. Proposal: it is earned in play only (first escape at a new heat, a blackline, a run banked at heat 5 or
+  more), it survives a bust, and the five cars' numbers stay as they are. Open for Jc: its name, what it buys first, and whether it is ever
+  sold for real money (only a question once there is a mobile version).

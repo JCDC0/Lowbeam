@@ -223,7 +223,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/cash.js`, `cash-view.js` | Yen bills that fly out of cars the player hits, and who picks them up (pure); their one draw call |
 | `src/race/bank.js` | `BountyBank`: the bounty at risk between an escape and a hideout |
 | `src/police/heli.js`, `heli-view.js` | The helicopter and its searchlight |
-| `src/police/carrier.js`, `carrier-view.js` | The cargo carrier helicopter (`planDrop`, `Carrier`, `DropSchedule`) that drops police cars ahead of the player and its tandem-rotor view (`CARRIER_MODELS`) |
+| `src/police/carrier.js`, `carrier-view.js` | The transport helicopter with police cars clamped under it (`LOADS`, `planDrop`, `Carrier`, `DropSchedule`) and its view (`CARRIER_MODELS`, `LIVERIES`) |
 | `src/police/director.js` | `PoliceDirector`: the whole pursuit from the first notice to the report, as orders the Drive carries out |
 | `src/police/dispatch.js` | `Dispatcher` and shared drop helpers (`straightNext`, `onDropRoute`, `createDropPlanner`): routes calls to stations within 350 m by road or resupply batches, otherwise joins near the player out of sight (behind from 80 m out of view at closing speed from heat 3, side road or ramp ahead, oncoming on two-way roads, or ahead on one-way expressways occluded or past fog at 60 to 75 % speed) with spatial spawn clearance; keeps failed calls |
 | `src/police/units.js`, `heat.js`, `roadblock.js`, `sight.js`, `lights.js`, `pursuit-view.js` | Unit kinds and the roster per heat, attention and heat, roadblocks, spike strips and barriers, line of sight, the light bar's flash pattern, the strip and barriers on the road |
@@ -246,9 +246,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.48.2)
+## Current state (0.49.0)
 
-993 tests pass; the type check is clean. By area:
+994 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -663,24 +663,12 @@ landed, and a chase that ends stops the clock without refilling the pool. `pursu
 `drive.js` reports `assigned`, `byKind`, the clock's `resupply` seconds (null otherwise), the kinds
 and `'heli'` once `seen` in the camera's view, and `heliFuel` ('low' under 15 s of fuel, 'leaving'
 once a helicopter breaks off to refuel) to the HUD.
-Since 0.13.5, a cargo carrier helicopter (`police/carrier.js`, `carrier-view.js`, `CARRIER_MODELS`)
-drops reinforcements ahead of the player during active pursuits (`pursuit` or `evading`) from heat
-3 when `assigned > 0`, never during a resupply minute, a rally or the first 15 s (`DropSchedule` in
-`director.js`: `'police'` at heat 3, alternating `'police-int'` and `'police-heavy'` at heat 4 and
-5). `createDropPlanner` in `dispatch.js` plans a flat, straight, uncovered spot (rejecting decks with
-`lift > 2`, junction patches, 60 m around toll plazas, ramps, agents within 20 m on the lane and
-roadblocks within 150 m) using `straightNext`, while `onDropRoute` keeps the spot valid within
-900 m ahead across sibling lanes. Until release the slung car exists only in `CarrierView` (no
-`'slung'` mode). On order, `AIR DROP INBOUND` shows in tone `'bad'`; on release, civilians within
-6 m (and past 60 m from the player) fade out, `spawnDropped` places a chasing unit facing the
-player with a 0.35 s, 0.12 m landing bounce (`landY`), `unitSpawned()` takes it from the pool,
-`damageFx.dust` puffs 14 dust particles, and `audio.impact(9)` plays within 120 m scaled by
-distance. On abort the car stays in the pool; when a pursuit ends an inbound carrier leaves with its
-car while a lowering one finishes. `rotorSound` includes the carrier when nearer, and
-`policeMarkers` shows it as a helicopter without a searchlight.
+**The transport helicopter (0.49.0, Jc; before, a winch lowered one car).** `police/carrier.js`, `carrier-view.js`: two or four police cars are clamped under its belly (`LOADS`: by heat and by turns, from four cruisers at heat 3 to four strong cars at 5; `LIVERIES`: white, dark blue, black and red).
+It comes from behind over a fast player, swoops down over the two lanes 60 to 95 m ahead and lets go a row at a time (`Carrier.release`); the cars fall 5 m, each to the middle of its lane (`stepFalling`), and are chasing units from the moment they touch the road (`spawnDropped`, one `dropped` event and one `unitSpawned()` a car).
+On viaducts too, but not under a deck, by a sign gantry, a junction or a toll plaza (`runningClear` in `dispatch.js`). With a slow player or in bends it drops them ahead, facing the player (`planDrop`, `onDropRoute`). It comes in a pursuit from heat 3 while cars are left in the pool, never in a resupply minute, a rally or the first 15 s (`DropSchedule`), and gives up after 24 s without a gap.
+AIR DROP INBOUND names the load (`loadName`); civilians within 6 m of a landing (and past 60 m from the player) fade out; `rotorSound` and `policeMarkers` know it.
 **Helicopters since 0.24.0** (`tasks/P12-1-helicopters.md`): in a chase none ever stands still (16 m/s at least). The first and the third are hunters (`hunter.js`, their own model `heli_hunter`): low over the road they overtake the player and lay a line
-of five to seven stun mines (`Arsenal.addPoliceMine`), always leaving a lane free, then bank away and come round again. The second is the spotter with the searchlight. The carrier drops its car from the winch while flying ahead of the player at their speed,
-and the car lands rolling; with a slow player or in bends it still drops one ahead, from a loop, without hovering. How they were before, where it still holds: Helicopters (`helisFor`): one at heat 3 from the
+of five to seven stun mines (`Arsenal.addPoliceMine`), always leaving a lane free, then bank away and come round again. The second is the spotter with the searchlight. How they were before, where it still holds: Helicopters (`helisFor`): one at heat 3 from the
 HQ's roof, two at 4, three at 5, the backup two flying in from over the west and east hills and leaving
 the same way (`sky`); each holds its own station on the player (`HELI_SLOTS`: behind, ahead on the
 left, wide on the right) so their searchlights cover different streets. Each helicopter has 100 s of pursuit fuel

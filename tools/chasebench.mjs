@@ -161,7 +161,7 @@ function runCase({ ground, net, colliders, policeLots, skyline, route, heat, see
     });
     for (const ev of carrierEvents) {
       if (ev.type === 'dropped') {
-        const dropped = sim.spawnDropped(ev.kind, { ...ev, lane: carrier.spot?.lane, s: carrier.spot?.s });
+        const dropped = sim.spawnDropped(ev.kind, ev);
         if (dropped && !police.active) {
           dropped.pursuit = false;
           dropped.leave = true;
@@ -215,7 +215,7 @@ function runCase({ ground, net, colliders, policeLots, skyline, route, heat, see
       const ctx = dropPlanner(player);
       const spot = ctx ? planDrop(ctx) : null;
       if (!spot) police.dropSchedule.failed();
-      else carrier.order(spot, player, fogFar, orders.airDropKind || 'police');
+      else carrier.order(spot, player, fogFar, orders.airDropLoad);
     }
     for (const a of sim.agents) {
       if (!isUnit(a.kind) || beforeIds.has(a.id)) continue;

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARRIER, Carrier, DropSchedule, planDrop, lowerRange } from '../src/police/carrier.js';
+import { CARRIER, Carrier, DropSchedule, LOADS, loadFor, loadName, planDrop, lowerRange } from '../src/police/carrier.js';
+import { UNIT_BY_ID } from '../src/police/units.js';
 import { wrapAngle } from '../src/core/mathx.js';
 
 const DT = 1 / 30;
@@ -258,7 +259,7 @@ test('planDrop gives at least 3.4 s of margin at drop for 25, 50 and 70 m/s and 
     const player = { x: 0, z: 0, speed };
     const skyline = makeSkyline();
     const c = new Carrier();
-    c.order(spot, player, FOG_FAR, 'cruiser');
+    c.order(spot, player, FOG_FAR, ['police']);
 
     let t = 0;
     let dropped = null;
@@ -271,7 +272,7 @@ test('planDrop gives at least 3.4 s of margin at drop for 25, 50 and 70 m/s and 
     assert.ok(dropped, `dropped at speed ${speed}`);
     const leadSec = (dropped.z - player.z) / speed;
     tctx.diagnostic(`speed=${speed} m/s dist=${spot.dist} m dropTime=${t.toFixed(2)} s playerZ=${player.z.toFixed(1)} m leadSec=${leadSec.toFixed(2)} s`);
-    // Ahead drop now leaves a 45 m holding loop at 24 m/s before its 2.5 s lowering run at 12 m/s,
+    // Ahead drop now leaves a 45 m holding loop at 24 m/s before it swoops down at 12 m/s,
     // so margin is positive ahead of the player rather than the old stationary-hover 3.4 s.
     assert.ok(leadSec > 0.5, `speed ${speed} left only ${leadSec.toFixed(2)} s`);
   }
@@ -281,7 +282,7 @@ test('planDrop gives at least 3.4 s of margin at drop for 25, 50 and 70 m/s and 
   const maxSpot = makeStraightSpot(CARRIER.max, 80, 0);
   const player80 = { x: 0, z: 0, speed: 80 };
   const c80 = new Carrier();
-  c80.order(maxSpot, player80, FOG_FAR, 'cruiser');
+  c80.order(maxSpot, player80, FOG_FAR, ['police']);
   let t80 = 0;
   let dropped80 = null;
   while (t80 < 20 && !dropped80) {
@@ -302,7 +303,7 @@ test('order to dropped finishes in 12 s or less at 25, 50 and 70 m/s with player
     const player = { x: 0, z: 0, speed };
     const skyline = makeSkyline();
     const c = new Carrier();
-    c.order(spot, player, FOG_FAR, 'cruiser');
+    c.order(spot, player, FOG_FAR, ['police']);
 
     const spawnDist = Math.hypot(c.x - player.x, c.z - player.z);
     assert.ok(spawnDist >= FOG_FAR, `spawned at ${spawnDist.toFixed(1)} m for speed ${speed}`);
@@ -318,12 +319,11 @@ test('order to dropped finishes in 12 s or less at 25, 50 and 70 m/s with player
     assert.ok(dropped, `dropped at speed ${speed}`);
     assert.ok(t <= 12, `speed ${speed} took ${t.toFixed(2)} s`);
     tctx.diagnostic(`speed=${speed} m/s dist=${dist} m spawnDist=${spawnDist.toFixed(1)} m dropTime=${t.toFixed(2)} s playerZ=${player.z.toFixed(1)} m`);
-    assert.equal(c.car.attached, false);
+    assert.equal(c.loaded, false);
     assert.equal(c.state, 'outbound');
-    assert.equal(dropped.kind, 'cruiser');
-    assert.ok(Math.abs(dropped.x - spot.x) < 1e-6);
-    assert.ok(Math.abs(dropped.z - spot.z) < 1e-6);
-    assert.ok(Math.abs(dropped.y - (spot.y + CARRIER.touch)) < 1e-6);
+    assert.equal(dropped.kind, 'police');
+    assert.ok(Math.hypot(dropped.x - spot.x, dropped.z - spot.z) < 1, `${(dropped.z - spot.z).toFixed(2)} m off the spot`);
+    assert.ok(dropped.y - spot.y < 0.5);
     assert.ok(Math.abs(dropped.yaw - spot.yaw) < 1e-6);
   }
 });
@@ -335,7 +335,7 @@ test('carrier never spawns nearer than fogFar to the player', () => {
       const spot = makeStraightSpot(dist, speed);
       const player = { x: 0, z: 0 };
       const c = new Carrier();
-      c.order(spot, player, fogFar, 'interceptor');
+      c.order(spot, player, fogFar, ['police-int']);
       const d = Math.hypot(c.x - player.x, c.z - player.z);
       assert.ok(d >= fogFar, `fog ${fogFar} speed ${speed}: spawned at ${d.toFixed(1)} m`);
     }
@@ -347,7 +347,7 @@ test('carrier stays above skyline plus clear outside the last 40 m', () => {
   const player = { x: 0, z: 0 };
   const skyline = makeSkyline([{ x: 0, z: 420, r: 20, top: 90 }]);
   const c = new Carrier();
-  c.order(spot, player, FOG_FAR, 'cruiser');
+  c.order(spot, player, FOG_FAR, ['police']);
 
   let checked = 0;
   let sawTower = false;
@@ -367,56 +367,46 @@ test('carrier stays above skyline plus clear outside the last 40 m', () => {
   assert.ok(sawTower);
 });
 
-test('slung car angle stays within swingMax and drops under 0.02 rad at elevated height', (tctx) => {
-  const spot = makeStraightSpot(300, 30, 12);
-  const player = { x: 0, z: 0, speed: 60 };
-  const skyline = makeSkyline();
-  const c = new Carrier();
-  c.order(spot, player, FOG_FAR, 'rhino');
-
-  let maxAbsSwing = 0;
-  let dropped = null;
-  let releaseAngle = Infinity;
-  let prevRope = c.rope;
-  let sawRopeGrow = false;
-  let maxAbsPitch = 0;
-
-  for (let i = 0; i < 400 && !dropped; i++) {
-    const prevState = c.state;
-    const prevAngle = c.swingAngle;
-    const evs = c.update(DT, { player, fogFar: FOG_FAR, skyline });
-    maxAbsSwing = Math.max(maxAbsSwing, Math.abs(c.swingAngle));
-    maxAbsPitch = Math.max(maxAbsPitch, Math.abs(c.pitch));
-    assert.ok(Math.abs(c.swingAngle) <= CARRIER.swingMax + 1e-9);
-    assert.equal(c.roll, 0);
-    if (c.state === 'lowering') {
-      if (c.rope > prevRope) sawRopeGrow = true;
-      prevRope = c.rope;
-    }
-    if (c.car.attached) {
-      const d = Math.hypot(c.car.x - c.x, c.car.y - c.y, c.car.z - c.z);
-      assert.ok(Math.abs(d - c.rope) < 1e-5, `rope length ${d} != ${c.rope}`);
-    }
-    for (const e of evs) {
-      if (e.type === 'dropped') {
-        dropped = e;
-        releaseAngle = prevState === 'lowering' ? Math.abs(prevAngle) : Math.abs(c.swingAngle);
+test('two or four cars hang right under the belly, clear of each other, and all of them land and drive', () => {
+  for (const load of new Set(Object.values(LOADS).flat())) {
+    const spot = makeStraightSpot(300, 30, 12);
+    const player = { x: 0, z: 0, speed: 60 };
+    const c = new Carrier();
+    c.order(spot, player, FOG_FAR, load);
+    assert.equal(c.cars.length, load.length);
+    const landed = [];
+    let lastHeld = 0;
+    for (let t = 0; t < 25 && landed.length < load.length; t += DT) {
+      for (const e of c.update(DT, { player, fogFar: FOG_FAR, skyline: makeSkyline() })) if (e.type === 'dropped') landed.push({ ...e, t });
+      for (const car of c.cars) {
+        if (car.state !== 'held') continue;
+        lastHeld = t;
+        const roof = car.y + car.height;
+        assert.ok(c.y - roof > 0.3 && c.y - roof < 2.6, `roof ${(c.y - roof).toFixed(2)} m under the belly`);
+      }
+      for (const a of c.cars) for (const b of c.cars) {
+        if (a === b || a.state !== 'held' || b.state !== 'held') continue;
+        const [ka, kb] = [UNIT_BY_ID.get(a.kind), UNIT_BY_ID.get(b.kind)];
+        assert.ok(Math.abs(a.side - b.side) >= (ka.width + kb.width) / 2 || Math.abs(a.along - b.along) >= (ka.length + kb.length) / 2, 'cars in each other');
       }
     }
+    assert.deepEqual(landed.map((e) => e.kind).sort(), [...load].sort());
+    assert.ok(landed.every((e) => e.speed > 8), 'they roll at once');
+    assert.ok(landed.at(-1).t - lastHeld < 1.4, 'no slow way down');
   }
-  assert.ok(maxAbsSwing > 0.05);
-  assert.ok(maxAbsPitch > 0.1);
-  assert.ok(sawRopeGrow);
-  assert.ok(dropped);
-  assert.ok(releaseAngle < 0.02, `release angle ${releaseAngle.toFixed(4)} rad`);
-  tctx.diagnostic(`maxSwing=${maxAbsSwing.toFixed(4)} rad releaseAngle=${releaseAngle.toFixed(5)} rad finalAngle=${c.swingAngle.toFixed(5)} rad maxPitch=${maxAbsPitch.toFixed(3)} rad`);
-  assert.ok(Math.abs(c.swingAngle) < 0.02);
-  assert.ok(Math.abs(dropped.y - (12 + CARRIER.touch)) < 1e-6);
-  assert.ok(Math.abs(c.car.y - (12 + CARRIER.touch)) < 1e-6);
-  assert.ok(c.rotorAngle > 0 && c.rotorAngle < Math.PI * 2);
 });
 
-test('carrier replans once then aborts with the car still attached', () => {
+test('the loads grow with the heat, come in turns, and never hold more cars than are left', () => {
+  assert.deepEqual(loadFor(3, 0), ['police', 'police', 'police', 'police']);
+  assert.deepEqual(loadFor(4.7, 0), ['police-int', 'police-int']);
+  assert.equal(new Set([0, 1, 2].map((n) => loadFor(5, n).join())).size, 3);
+  assert.equal(loadFor(5, 3).join(), loadFor(5, 0).join());
+  assert.equal(loadFor(3, 0, 2).length, 2);
+  assert.equal(loadName(loadFor(5, 0)), '2 CHARGERS + 2 INTERCEPTORS');
+  assert.equal(loadName(['police']), '1 PATROL CAR');
+});
+
+test('carrier replans once then aborts with the cars still on it', () => {
   const spotA = makeStraightSpot(300, 30, 0);
   const spotB = makeStraightSpot(340, 34, 0);
   spotB.x = 60;
@@ -424,7 +414,7 @@ test('carrier replans once then aborts with the car still attached', () => {
   const skyline = makeSkyline();
 
   const c = new Carrier();
-  c.order(spotA, player, FOG_FAR, 'cruiser');
+  c.order(spotA, player, FOG_FAR, ['police']);
   let replanCalls = 0;
   let aborted = 0;
   let dropped = 0;
@@ -451,10 +441,10 @@ test('carrier replans once then aborts with the car still attached', () => {
   assert.equal(replanCalls, 1);
   assert.equal(aborted, 1);
   assert.equal(dropped, 0);
-  assert.equal(c.car.attached, true);
+  assert.equal(c.loaded, true);
 
   const cNull = new Carrier();
-  cNull.order(spotA, player, FOG_FAR, 'interceptor');
+  cNull.order(spotA, player, FOG_FAR, ['police-int']);
   let nullReplanCalls = 0;
   const evs = cNull.update(DT, {
     player,
@@ -467,44 +457,46 @@ test('carrier replans once then aborts with the car still attached', () => {
     },
   });
   assert.equal(nullReplanCalls, 1);
-  assert.deepEqual(evs, [{ type: 'aborted', kind: 'interceptor' }]);
+  assert.deepEqual(evs, [{ type: 'aborted' }]);
   assert.equal(cNull.state, 'outbound');
-  assert.equal(cNull.car.attached, true);
+  assert.equal(cNull.loaded, true);
 });
 
 test('outbound chooses lower skyline side, climbs, and ends on distance or outFor', () => {
   const spot = makeStraightSpot(300, 30, 0, 0, 1);
   const player = { x: 0, z: 300 };
   const cRight = new Carrier();
-  cRight.order(spot, player, FOG_FAR, 'cruiser');
+  cRight.order(spot, player, FOG_FAR, ['police']);
   const tallLeft = makeSkyline([{
-    x: cRight.x + Math.sin(CARRIER.turnAway) * 150,
-    z: cRight.z + Math.cos(CARRIER.turnAway) * 150,
+    x: cRight.x + Math.sin(cRight.yaw + CARRIER.turnAway) * 150,
+    z: cRight.z + Math.cos(cRight.yaw + CARRIER.turnAway) * 150,
     r: 20,
     top: 80,
   }]);
+  const from = cRight.yaw;
   cRight.update(DT, { player, fogFar: FOG_FAR, skyline: tallLeft, onRoute: () => false, replan: () => null });
   assert.equal(cRight.state, 'outbound');
-  assert.ok(cRight.yaw < 0, `expected right turn (negative yaw), got ${cRight.yaw}`);
+  assert.ok(Math.abs(wrapAngle(cRight.yaw - from)) < 0.1, 'turns, does not jump');
+  for (let i = 0; i < 40; i++) cRight.update(DT, { player, fogFar: FOG_FAR, skyline: tallLeft });
+  assert.ok(Math.abs(wrapAngle(cRight.yaw - from) + CARRIER.turnAway) < 0.02, `expected a right turn, got ${wrapAngle(cRight.yaw - from)}`);
 
   const cLeft = new Carrier();
-  cLeft.order(spot, player, FOG_FAR, 'cruiser');
+  cLeft.order(spot, player, FOG_FAR, ['police']);
   const tallRight = makeSkyline([{
-    x: cLeft.x + Math.sin(-CARRIER.turnAway) * 150,
-    z: cLeft.z + Math.cos(-CARRIER.turnAway) * 150,
+    x: cLeft.x + Math.sin(cLeft.yaw + -CARRIER.turnAway) * 150,
+    z: cLeft.z + Math.cos(cLeft.yaw + -CARRIER.turnAway) * 150,
     r: 20,
     top: 80,
   }]);
   cLeft.update(DT, { player, fogFar: FOG_FAR, skyline: tallRight, onRoute: () => false, replan: () => null });
   assert.equal(cLeft.state, 'outbound');
-  assert.ok(cLeft.yaw > 0, `expected left turn (positive yaw), got ${cLeft.yaw}`);
 
   const yStart = cLeft.y;
   cLeft.update(1, { player, fogFar: FOG_FAR, skyline: tallRight });
   assert.ok(Math.abs(cLeft.y - (yStart + CARRIER.climb)) < 1e-6);
 
   const farCarrier = new Carrier();
-  farCarrier.order(spot, { x: 0, z: 0 }, 200, 'cruiser');
+  farCarrier.order(spot, { x: 0, z: 0 }, 200, ['police']);
   farCarrier.update(DT, { player: { x: 0, z: 0 }, fogFar: 200, skyline: makeSkyline(), onRoute: () => false, replan: () => null });
   let goneAt = 0;
   for (let t = 0; t < 20 && farCarrier.state !== 'gone'; t += DT) {
@@ -515,7 +507,7 @@ test('outbound chooses lower skyline side, climbs, and ends on distance or outFo
   assert.ok(goneAt < CARRIER.outFor);
 
   const chaseCarrier = new Carrier();
-  chaseCarrier.order(spot, { x: 0, z: 0 }, 1000, 'cruiser');
+  chaseCarrier.order(spot, { x: 0, z: 0 }, 1000, ['police']);
   chaseCarrier.update(DT, { player: { x: 0, z: 0 }, fogFar: 1000, skyline: makeSkyline(), onRoute: () => false, replan: () => null });
   let timeOut = 0;
   for (let i = 0; i < 600 && chaseCarrier.state !== 'gone'; i++) {
@@ -537,7 +529,7 @@ test('DropSchedule enforces first delay, per-heat intervals, retry, reset and gu
     return null;
   };
 
-  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 45], [4.9, 45], [5, 24], [6, 24]]) {
+  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 50], [4.9, 50], [5, 40], [6, 40]]) {
     const s = new DropSchedule();
     const base = { heat, chasing: true, resupply: false, rally: false, busy: false };
     assert.equal(runUntil(s, base, 30), CARRIER.first);
@@ -568,8 +560,8 @@ test('step sizes 1/30 and 1/120 match within 0.5 m', (tctx) => {
 
   const a = new Carrier();
   const b = new Carrier();
-  a.order(spot, player, FOG_FAR, 'cruiser');
-  b.order(spot, player, FOG_FAR, 'cruiser');
+  a.order(spot, player, FOG_FAR, ['police']);
+  b.order(spot, player, FOG_FAR, ['police']);
 
   let maxErr = 0;
   let dropTimeA = 0;
@@ -591,7 +583,7 @@ test('step sizes 1/30 and 1/120 match within 0.5 m', (tctx) => {
   tctx.diagnostic(`maxErr=${maxErr.toExponential(3)} m dropTime30=${dropTimeA.toFixed(4)} s dropTime120=${dropTimeB.toFixed(4)} s`);
 });
 
-test('the car hangs over the road until the player is near enough to see it go down, or is flown off', () => {
+test('it circles until the player is near enough to see the drop, or flies off', () => {
   assert.equal(lowerRange(0), CARRIER.seenMin);
   assert.equal(lowerRange(50), 50 * (CARRIER.lowerTime + CARRIER.releaseLead));
   assert.equal(lowerRange(90), CARRIER.seenMax);
@@ -599,10 +591,10 @@ test('the car hangs over the road until the player is near enough to see it go d
   const spot = makeStraightSpot(620, 50, 0);
   const player = { x: 0, z: 0, speed: 20 };
   const c = new Carrier();
-  c.order(spot, player, FOG_FAR, 'cruiser');
+  c.order(spot, player, FOG_FAR, ['police']);
   for (let t = 0; t < 10; t += DT) c.update(DT, { player, fogFar: FOG_FAR, skyline: makeSkyline() });
   assert.equal(c.state, 'inbound', 'still looping: the player is 620 m away');
-  assert.ok(c.holding && c.car.attached, 'flies a holding loop instead of hovering');
+  assert.ok(c.holding && c.loaded, 'flies a holding loop instead of hovering');
   assert.ok(c.speed >= 20, `keeps moving in the loop (${c.speed.toFixed(1)} m/s)`);
   const loopDist = Math.hypot(c.x - c.loopCx, c.z - c.loopCz);
   assert.ok(Math.abs(loopDist - CARRIER.loopRadius) < 12, `orbits near ${CARRIER.loopRadius} m radius (${loopDist.toFixed(1)} m)`);
@@ -618,9 +610,9 @@ test('the car hangs over the road until the player is near enough to see it go d
 
   const late = new Carrier();
   const still = { x: 0, z: 0, speed: 0 };
-  late.order(spot, still, FOG_FAR, 'cruiser');
+  late.order(spot, still, FOG_FAR, ['police']);
   let aborted = 0;
   for (let t = 0; t < 30; t += DT) for (const e of late.update(DT, { player: still, fogFar: FOG_FAR, skyline: makeSkyline() })) if (e.type === 'aborted') aborted++;
   assert.equal(aborted, 1);
-  assert.equal(late.car.attached, true);
+  assert.equal(late.loaded, true);
 });

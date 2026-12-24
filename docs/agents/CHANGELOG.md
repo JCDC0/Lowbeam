@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.49.0 (2026-12-25)
+
+- A new transport helicopter (Jc): no more winch with one car. Two or four police cars hang clamped under its belly; it swoops over the road ahead, lets go, and they fall the last 5 m, land rolling and chase at once.
+- It comes in three levels with their own colors and loads: heat 3 four cruisers or two unmarked cars; heat 4 two interceptors, four cruisers or two Chargers; heat 5 two Chargers and two interceptors, two Rhinos or four interceptors. The banner names what is coming.
+- It drops on viaducts too, where the winch never could, turns away in a curve instead of a jump, and gives up after 24 s without a gap.
+- One comes every 60, 50 and 40 s at heat 3, 4 and 5 (60, 45 and 24 s before, with one car).
+- The plan for the roguelike has two more points: the car keeps its condition, and unlocks with a currency of their own.
+
 ## 0.48.2 (2026-12-25)
 
 - The time attack holds the car on the line until GO (Jc).

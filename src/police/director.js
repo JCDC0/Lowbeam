@@ -16,7 +16,7 @@ import { roster, UNIT_BY_ID, helisFor } from './units.js';
 import { planSpikes, shouldSetRoadblock, tooNearBlock, hitSpikes } from './roadblock.js';
 import { Pursuit } from '../race/pursuit.js';
 import { weatherLook, FOG_DRY, FOG_STORM } from '../render/weather.js';
-import { DropSchedule } from './carrier.js';
+import { DropSchedule, loadFor } from './carrier.js';
 
 /** A unit with a clear line sees the player this far while chasing, meters. */
 export const SIGHT_RANGE = 150;
@@ -159,7 +159,7 @@ export function takedownBanner(state, bounty, name, now) {
  * @typedef {{
  *   spawn: string[], station: string, chase: 'chase' | 'search' | 'patrol',
  *   search: { x: number, z: number, r: number } | null,
- *   heli: boolean, helis: number, airDrop: boolean, airDropKind: string,
+ *   heli: boolean, helis: number, airDrop: boolean, airDropLoad: string[],
  *   roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
  *   money: number, report: any, events: { type: string, [k: string]: any }[], view: any,
  *   detect: { level: number, watchers: number[] }, keep: number, recruit: boolean,
@@ -279,7 +279,7 @@ export class PoliceDirector {
     const p = w.player;
     /** @type {PoliceOrders} */
     const out = {
-      spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropKind: '',
+      spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropLoad: [],
       roadblock: null, spikes: null,
       clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null,
       detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true,
@@ -433,12 +433,7 @@ export class PoliceDirector {
           busy: !!w.carrierBusy,
         }) && this.assigned > 0) {
           out.airDrop = true;
-          if (dropLevel >= 4) {
-            out.airDropKind = this.dropTurn % 2 === 0 ? 'police-int' : 'police-heavy';
-            this.dropTurn++;
-          } else {
-            out.airDropKind = 'police';
-          }
+          out.airDropLoad = loadFor(dropLevel, this.dropTurn++, this.assigned);
         }
         const pv = pursuit.view();
         out.view = this.viewOf(pv, w);

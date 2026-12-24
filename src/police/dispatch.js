@@ -573,6 +573,7 @@ const STRAIGHT_DOT = 0.85;
 const DROP_ROUTE_MAX = 900;
 const DROP_PLAZA_RANGE = 60;
 const DROP_AGENT_RANGE = 20;
+const DROP_GANTRY_RANGE = 40;
 const DROP_BLOCK_RANGE = 150;
 const DROP_DECK_LIFT = 2;
 const DROP_LOCATE_REACH = 6;
@@ -642,9 +643,10 @@ export function onDropRoute(spot, player, net) {
  *   police: import('./director.js').PoliceDirector,
  *   skyline: import('./carrier.js').SkylineLike,
  *   covered?: (x: number, z: number, y: number) => boolean,
+ *   gantries?: { x: number, z: number }[],
  * }} deps
  */
-export function createDropPlanner({ ground, net, traffic, police, skyline, covered }) {
+export function createDropPlanner({ ground, net, traffic, police, skyline, covered, gantries = [] }) {
   const junctions = ground.junctions.map((j) => ({
     j,
     x: j.x,
@@ -707,9 +709,9 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
   };
 
   /**
-   * Checks whether a running-drop landing spot and the next `lookTime` seconds along it stay off
-   * decks, junctions, toll plazas, ramps, roadblocks and bends under 90 m radius, with no vehicle
-   * within 14 m of the landing place over that window.
+   * Checks whether a running-drop landing spot and the next `lookTime` seconds along it stay out from
+   * under decks and sign gantries and off junctions, toll plazas, ramps, roadblocks and bends under 90 m radius, with no vehicle
+   * within 9 m of the landing place over that window.
    * @param {import('../traffic/net.js').Lane} lane
    * @param {number} s
    * @param {number} speed
@@ -725,8 +727,11 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
       const loc = walkForward(lane, s, Math.max(0, speed) * t, next);
       if (!loc || loc.lane.cls === 'ramp') return false;
       const q = net.sample(loc.lane, loc.s, probeBuf);
-      if (isCovered(q.x, q.z, q.y)) return false;
+      // It lets the cars go right over the lanes, on a viaduct too: only a deck above them is in the way.
+      if (covered && covered(q.x, q.z, q.y)) return false;
       if (bad(q.x, q.z)) return false;
+      // The transport comes down to where the signs over the road hang.
+      if (gantries.some((g) => Math.hypot(g.x - q.x, g.z - q.z) < DROP_GANTRY_RANGE)) return false;
       if (bendRadiusAt(loc.lane, loc.s, (l, ls, out) => net.sample(l, ls, out), next) < CARRIER.runningMinRadius) {
         return false;
       }

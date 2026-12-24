@@ -375,7 +375,7 @@ test('Arsenal.addPoliceMine keeps cap 24 separate from front slot, falls, arms, 
   assert.equal(a.step(0.25, baseScene(500)).view.mines.length, 0, 'expires 11 s after landing');
 });
 
-test('running drop overtakes, releases moving car 45 to 110 m ahead facing player way, and keeps bounce rolling', () => {
+test('running drop overtakes, lets two cars go into two lanes 45 to 110 m ahead facing player way, and they land rolling', () => {
   const { net, road } = makeRoad('exp', 3, 5.25, true, 12000);
   const sim = new TrafficSim(net, { seed: 9, target: 0, rivals: 0, patrols: 0 });
   for (const speed of [35, 60]) {
@@ -397,14 +397,21 @@ test('running drop overtakes, releases moving car 45 to 110 m ahead facing playe
     const spot = planRunningDrop(ctx);
     assert.ok(spot && spot.mode === 'running');
     const c = new Carrier();
-    c.order(spot, player, 420, 'police-int', { skyline: ctx.skyline });
+    c.order(spot, player, 420, ['police-int', 'police-int'], { skyline: ctx.skyline });
     let dropped = null;
-    for (let t = 0; t < 20 && !dropped; t += DT) {
+    const lanes = new Set();
+    for (let t = 0; t < 20 && lanes.size < 2; t += DT) {
       player.move(DT);
       const evs = c.update(DT, { player, fogFar: 420, skyline: ctx.skyline, road, runningClear: () => true });
       assert.ok(c.speed <= CARRIER.runningMaxSpeed + 0.01);
-      for (const e of evs) if (e.type === 'dropped') dropped = e;
+      for (const e of evs) if (e.type === 'dropped') {
+        dropped = e;
+        lanes.add(e.lane);
+        const q = net.sample(e.lane, e.s, { x: 0, y: 0, z: 0, tx: 0, tz: 1 });
+        assert.ok(Math.hypot(q.x - e.x, q.z - e.z) < 0.3, 'lands in the middle of its lane');
+      }
     }
+    assert.equal(lanes.size, 2, 'each its own lane');
     assert.ok(dropped, `running drop finished at ${speed} m/s`);
     const ahead = (dropped.x - player.x) * Math.sin(player.yaw) + (dropped.z - player.z) * Math.cos(player.yaw);
     assert.ok(ahead >= 45 && ahead <= 110, `dropped ${ahead.toFixed(1)} m ahead`);
@@ -431,7 +438,7 @@ test('ahead drop never has carrier under 10 m/s before releasing', () => {
   const spot = { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(-q.tx, -q.tz), lane, s: 400, dist: 350, tx: q.tx, tz: q.tz };
   const player = { x: q.x, y: q.y, z: 50, speed: 15 };
   const c = new Carrier();
-  c.order(spot, player, 420, 'police');
+  c.order(spot, player, 420, ['police', 'police', 'police', 'police']);
   let minSpeed = Infinity;
   let dropped = false;
   const skyline = new Skyline(() => 0, [], 2000);
