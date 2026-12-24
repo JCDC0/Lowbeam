@@ -237,7 +237,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.30.0)
+## Current state (0.30.1)
 
 881 tests pass; the type check is clean. By area:
 
@@ -252,7 +252,7 @@ into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are on
 models' colliders, so an edit there needs nothing done. `packMap` leaves out functions and `unpackMap` gives the classes back: **a new class or a function inside `Ground` or the scatter needs a line there** (`tests/world-cache.test.mjs`). With a map saved, `main.js` builds the world behind the title (`buildWorld`), and a drive
 starts at once. Settings, MAP LOADING: CLASSIC lays the map out every time and deletes the saved one.
 
-**Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 106 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room. They mend like a garage (`BAYS`), lie on
+**Roadside pits (0.30.0), Kuroshio only.** Besides the 10 garages, 108 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`) stand beside every road, about 20 s apart: 1,200 m on the expressway, 800 m on the main roads, 600 m on the passes, where there is room (the viaduct over the city has none). They mend like a garage (`BAYS`), lie on
 slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `pad.h`), and hide no better than a deck. A test drives every one of them.
 
 **The Blacklist (0.29.0, `tasks/P14-2-blacklist.md`), Kuroshio only.** `race/blacklist.js`: the eight (`BLACKLIST`), their needs (`ready`, `lacks`; wins are `duelWins` and `raceWins`, bounty is `rapSheet.bounty`), the save (`blacklist`). `Drive.stepBlacklist` brings the next one onto their road (`TrafficSim.spawnBoss`,

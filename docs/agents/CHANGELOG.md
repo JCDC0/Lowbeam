@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.1 (2026-12-24)
+
+- Two more roadside pits (108) on the expressway toward Minato, which had none for its last 3 km. A test holds every main road within 20 s of one. The viaduct over the city has no ground to stand on: there it is about 35 s from one to the next.
+
 ## 0.30.0 (2026-12-24)
 
 - The map is kept in the browser (`src/world/world-cache.js`): the first load saves it, the next ones read it back and build the world behind the title, so a drive starts without a loading screen (12 to 16 s before; now about 5 s behind the title, and then 0.03 s). A change to the map's code or models makes a new one by itself. Settings, MAP LOADING: FAST or CLASSIC, the old way.

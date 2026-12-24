@@ -41,7 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | The Blacklist (0.29.0) | duels against six of the eight driven by script, won and lost; #1 and #2 need the fastest cars; how hard they feel is not known |
-| Fast loading, tougher cars, 106 roadside pits (0.30.0) | loads timed, both settings tried; every pit driven by script, three seen; chases at heat 3 and 5 cost 4 to 31 % of the hull in a minute; not played by hand |
+| Fast loading, tougher cars, 108 roadside pits (0.30.1) | loads timed, both settings tried; every pit driven by script, three seen; chases at heat 3 and 5 cost 4 to 31 % of the hull in a minute; not played by hand |
 | The live map in slow motion (0.21.0) | seen by script on the valley road, downtown and the expressway; not used by hand |
 | Changing weather, undercover cars, traffic that gives way, stingers (0.20.0) | seen; the stingers not heard |
 | Five new player car bodies (0.13.10 to 0.13.14, the Hikari from before) | the game's own since 0.16.0 |

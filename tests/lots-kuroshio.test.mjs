@@ -139,6 +139,8 @@ test('10 garages, 9 hideouts and 32 hiding spots, none within 500 m of another o
 test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a main road, 600 m on a pass', () => {
   const PACE = { expressway: 60, mountain: 30 };
   let [all, far] = [0, 0];
+  /** @type {string[]} */
+  const lonely = [];
   for (const r of g.roads.roads) {
     if (['street', 'ramp', 'forest'].includes(r.def.cls) || r.surface === 'gravel') continue;
     const reach = ((PACE[r.def.cls] ?? 40) * 20) / 2;
@@ -147,8 +149,10 @@ test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a 
       const q = { ...r.path.sample(s) };
       all++;
       if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 1.1)) far++;
+      if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 2.1)) lonely.push(`${r.id} at ${s}`);
     }
   }
+  assert.deepEqual(lonely, [], 'more than 20 s from any');
   assert.ok(PITS.length > 90 && far / all < 0.12, `${PITS.length} pits, ${((far / all) * 100).toFixed(1)} % of the roads farther than 10 s from one`);
 });
 
