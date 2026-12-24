@@ -257,6 +257,8 @@ export function snapToLane(net, pt, yaw) {
  * The same value as `TURN_COST` in `src/traffic/net.js`, which is not exported.
  */
 export const GPS_TURN_COST = 8;
+/** Seconds between two searches for a way when there is none. */
+const RETRY = 2;
 
 /**
  * Computes an A* route from `from` to `to` along traffic lanes and links. A link of kind `'turn'`
@@ -496,6 +498,8 @@ export class RouteTracker {
     this.distance = 0;
     this.arrived = false;
     this.offTimer = 0;
+    /** Seconds until a way is looked for again after none was found: the search goes over the whole map. */
+    this.wait = 0;
 
     if (destination && car) {
       this.plan(car);
@@ -511,6 +515,7 @@ export class RouteTracker {
     this.destination = dest;
     this.arrived = false;
     this.offTimer = 0;
+    this.wait = 0;
     if (!dest) {
       this.clear();
       return;
@@ -565,15 +570,17 @@ export class RouteTracker {
     const distToDest = Math.hypot(cx - destX, cz - destZ);
 
     if (distToDest < 25) {
+      this.clear();
       this.arrived = true;
-      this.route = null;
       this.distance = 0;
       return 0;
     }
 
     if (!this.route) {
-      this.plan({ x: cx, z: cz, yaw: cyaw });
+      this.wait -= dt;
+      if (this.wait <= 0) this.plan({ x: cx, z: cz, yaw: cyaw });
       if (!this.route) {
+        if (this.wait <= 0) this.wait = RETRY;
         this.distance = 0;
         return 0;
       }

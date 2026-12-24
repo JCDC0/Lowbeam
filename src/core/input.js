@@ -15,7 +15,8 @@ export const KEYS = {
   right: ['KeyD', 'ArrowRight'],
   handbrake: ['Space', ''],
   shiftUp: ['ShiftLeft', 'KeyE'],
-  shiftDown: ['ControlLeft', 'KeyQ'],
+  // Not Ctrl: with W, the throttle, it closes the browser's tab, which no page can prevent.
+  shiftDown: ['KeyQ', ''],
   nitrous: ['KeyN', 'ShiftRight'],
   weapon1: ['Digit1', 'KeyZ'],
   weapon2: ['Digit2', 'KeyX'],
@@ -256,6 +257,8 @@ export class Input {
       for (const [k, v] of Object.entries(saved)) {
         if (Array.isArray(v)) map[k] = [...v];
       }
+      // The default until 0.40.0, saved with every other change of a key.
+      if (map.shiftDown.join() === 'ControlLeft,KeyQ') map.shiftDown = [...KEYS.shiftDown];
     }
     this.bindings = map;
   }

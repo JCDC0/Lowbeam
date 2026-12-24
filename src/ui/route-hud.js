@@ -48,6 +48,10 @@ export function routeHud(ui) {
         el.textContent = text;
         el.classList.remove('arrived');
         el.classList.add('on');
+      } else if (tracker.destination) {
+        el.textContent = 'NO ROUTE';
+        el.classList.remove('arrived');
+        el.classList.add('on');
       } else {
         el.textContent = '';
         el.classList.remove('on', 'arrived');

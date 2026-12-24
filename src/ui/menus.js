@@ -291,7 +291,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="trans">
             <span class="ac-rlabel">TRANSMISSION</span>
             <span class="ac-pill click" data-act="toggle-trans" id="set-trans-val">AUTO</span>
-            <span class="hints-inline">MANUAL: [Q/E] OR [SHIFT/CTRL]</span>
+            <span class="hints-inline">MANUAL: [Q/E], [SHIFT] UP</span>
           </div>
           <div class="ac-row click" data-row="render">
             <span class="ac-rlabel">RENDER HEIGHT</span>
@@ -353,7 +353,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">PIXELS / BLUR / GLOW / SHADOWS</span></div>
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
-            <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
+            <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). Tap <b>Shift</b> or <b>E</b> to upshift, <b>Q</b> to downshift. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>PIXEL PICTURE:</b> Under SCREEN FX, on by default. The world is drawn at about 360 lines in big square pixels with blocky textures, in full color; the HUD and the menus stay sharp. Off, everything is smooth.<br><br>
             <b>RENDER HEIGHT:</b> The lines of the smooth picture, with PIXEL PICTURE off. NATIVE matches the screen's own resolution; 1080 and 720 cap it.<br><br>
             <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes a quarter of the grip; a storm is the thickest.<br><br>
@@ -836,7 +836,7 @@ export function controlsScreen(ui, initialInput = null) {
           <div class="ac-info-row"><span class="k">SERVICE STATIONS</span><span class="v">HOLD F REFUEL &amp; REPAIR</span></div>
           <div class="ac-notice" style="margin-top: 14px;">
             <b>KEY REBINDING:</b> Select a slot with <b>W/S</b> and <b>A/D</b> (or click), then press <b>Enter</b> to rebind. Press the new key, or <b>Esc</b> to cancel. If a key is already assigned, it will swap places automatically.<br><br>
-            <b>MANUAL GEARS:</b> Tap <b>Shift</b> or <b>E</b> to upshift, <b>Ctrl</b> or <b>Q</b> to downshift. Mind the tachometer: over-rev downshifts cause thermal damage.<br><br>
+            <b>MANUAL GEARS:</b> Tap <b>Shift</b> or <b>E</b> to upshift, <b>Q</b> to downshift. Mind the tachometer: over-rev downshifts cause thermal damage.<br><br>
             <b>COCKPIT VIEW:</b> Press <b>C</b> to cycle camera views. First-person interior view with steering wheel and the classic HUD gauge cluster.<br><br>
             <b>HIGHWAY DUELS:</b> Press <b>H</b> while tailing a rival on the expressway to challenge them to a street race.<br><br>
             <b>NITROUS:</b> Hold <b>N</b> at full throttle for a shot of torque. It heats the engine and wears it a little; held on the limiter it over-revs and hurts it. Shift up in time. Refill at any pump.
@@ -1072,7 +1072,7 @@ export function pauseScreen(ui) {
     ui,
     'pause',
     `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
-     <div class="keys">W S throttle and brake, A D steer, Space handbrake<br>Q/E or Shift/Ctrl manual shift (N R 1..7), C camera, Tab map, R reset, F refuel & repair, N nitrous, 1 to 5 (Z X V B T) skills, G engine on or off, H challenge or join</div></div>`
+     <div class="keys">W S throttle and brake, A D steer, Space handbrake<br>Q/E manual shift (N R 1..7), C camera, Tab map, R reset, F refuel & repair, N nitrous, 1 to 5 (Z X V B T) skills, G engine on or off, H challenge or join</div></div>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
   let sel = 0;

@@ -526,6 +526,8 @@ export class AudioSystem {
     if (!this.built) return;
     const c = this.ctx;
     if (this.engine) {
+      // Taken off the graph it would go on computing, unheard.
+      this.engine.node.port.postMessage('stop');
       this.engine.node.disconnect();
       this.engine = null;
     }

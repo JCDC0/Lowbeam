@@ -22,7 +22,7 @@ export const RECOVER = 0.02;
 /** A gap this big decides the race on the spot. */
 export const WIN_GAP = 500;
 /** Roads a duel may be started on. */
-export const DUEL_ROADS = ['c1-f', 'c1-r', 'c2-f'];
+export const DUEL_ROADS = ['c1-f', 'c1-r', 'c2-f', 'c2-r'];
 /** How far ahead a rival may be and still be challenged. */
 export const CHALLENGE_RANGE = 60;
 

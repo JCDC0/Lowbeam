@@ -115,7 +115,8 @@ function fmtTime(t) {
 const RALLY_BEST = `rallyBest-${RALLY.id}`;
 const RALLY_GHOST = `rallyGhost-${RALLY.id}`;
 /** Key shown in prompts for the interact action. */
-const INTERACT_KEY = 'F';
+/** What a pursuit left through the menu costs on top of its bounty: the fine of a bust (`Pursuit.end`). */
+const FINE = 30000;
 /** Seconds the interact key is held at a pump to repair the engine. */
 const REPAIR_TIME = 1.5;
 /** Seconds the interact key is held at a pump to fill the nitrous bottle. */
@@ -186,6 +187,8 @@ export class Drive {
     /** @type {Car | null} */
     this.car = null;
     this.acc = 0;
+    /** Shifts asked for and not yet made. */
+    this.shiftAsk = { up: false, down: false };
     this.money = store.get('money', ECONOMY.startMoney);
     /** The bounty at risk until the player stops at a hideout (race/bank.js). */
     this.bank = new BountyBank(store.get('atRisk', null));
@@ -918,6 +921,7 @@ export class Drive {
 
   /** Clears the active street race and marks any remaining race cars done. */
   resetRaces() {
+    this.dropDuel();
     this.races.reset();
     for (const a of this.traffic.agents) {
       if (a.race) a.race.done = true;
@@ -1317,10 +1321,7 @@ export class Drive {
   weaponsHudView(screen) {
     const view = this.weaponView;
     if (!view) return null;
-    const keyOf = (action) => {
-      const list = this.input.bindings[action] || KEYS[action] || [];
-      return keyLabel(list[0] || list[1] || '');
-    };
+    const keyOf = (/** @type {string} */ action) => this.keyOf(action);
     const reasons = this.weaponReasons;
     this.weaponReasons = [];
     return {
@@ -1547,11 +1548,29 @@ export class Drive {
     this.oilView.update(this.oil);
   }
 
+  /** What is owed for a drive left through the menu: the fine and the bounty at risk in a pursuit, the tow of a wreck. */
+  settle() {
+    const s = this.car?.state;
+    const { pursuit } = this.police;
+    const chased = !!s && this.police.active && !!pursuit;
+    if (!chased && !s?.totaled) return;
+    const owed = Math.min(this.money, chased ? Math.round(pursuit.bounty + FINE) : ECONOMY.towCost + mendCost(s));
+    if (chased) this.bank.take();
+    this.money -= owed;
+    store.set('money', this.money);
+    this.toast(`${chased ? 'YOU LEFT A PURSUIT   FINE' : 'YOUR WRECK WAS TOWED  '} ¥${owed.toLocaleString('en-US')}`, 4);
+  }
+
   /**
    * A fresh car beside the first pump at G1.
    * @param {import('./vehicles/specs.js').CarSpec} spec @param {number} paint
    */
   start(spec, paint) {
+    this.settle();
+    this.rally?.abort();
+    this.endRally();
+    this.rallyEndTimer = 0;
+    this.afterReport = '';
     this.endShot();
     this.shot.reset();
     if (this.car) {
@@ -1579,9 +1598,9 @@ export class Drive {
     if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
     // A chase does not outlive the drive it was in; the heat does.
+    // The dispatcher and the drop planner hold on to this very director, so it is made new in place (until 0.40.0 they gave orders for the first one, which slept).
     const { heat } = this.police;
-    this.police = new PoliceDirector();
-    this.police.heat = heat;
+    Object.assign(this.police, new PoliceDirector(), { heat });
     this.policeOrders = null;
     this.dispatcher.reset();
     this.carrier.state = 'gone';
@@ -1597,6 +1616,7 @@ export class Drive {
     this.resetChases();
     this.traffic.populate(this.car.state);
     this.acc = 0;
+    this.shiftAsk = { up: false, down: false };
     this.blowsSeen = 0;
     this.hotWarned = false;
     this.hud.area('');
@@ -1619,12 +1639,14 @@ export class Drive {
     const h = this.hit;
     const roads = this.world.ground.roads;
     // On a deck (a viaduct, the Kurogane Line) the car goes back on the deck, not the road below it.
+    // And from the sea the way back is up, to a bridge if that is nearest.
+    const sea = this.world.ground.hf.at(s.x, s.z) < WATER_LEVEL;
     const deck = roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1) && (h.lift || 0) > 2;
-    if (!deck && !roads.influence(s.x, s.z, 600, h)) return;
+    if (!deck && !roads.influence(s.x, s.z, 600, h, sea ? Infinity : -Infinity)) return;
     const p = h.road.path.sample(h.s);
     let yaw = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(yaw - s.yaw)) > Math.PI / 2) yaw += Math.PI;
-    this.car.place(p.x, p.z, yaw, this.ground, deck ? h.road.heightAt(h.s) + 0.5 : -Infinity);
+    this.car.place(p.x, p.z, yaw, this.ground, deck || sea ? h.road.heightAt(h.s) + 0.5 : -Infinity);
     this.rig.snap();
   }
 
@@ -1663,19 +1685,26 @@ export class Drive {
     this.duelEndTimer = 3;
   }
 
+  /** The duel is off, and nobody won. */
+  dropDuel() {
+    this.duel?.abort();
+    this.endDuel();
+    this.duelEndTimer = 0;
+  }
+
   /** Advances the duel one step and plays its beeps. @param {number} dt */
   stepDuel(dt) {
     const duel = this.duel;
     const agent = this.duelAgent;
     if (!duel || !agent) return;
     const s = this.car.state;
-    if (agent.mode === 'wreck') {
-      duel.abort();
-      this.endDuel();
+    if (agent.mode === 'wreck' || !this.traffic.agents.includes(agent)) {
+      this.dropDuel();
       return;
     }
-    const tx = Math.sin(s.yaw);
-    const tz = Math.cos(s.yaw);
+    // Along the rival's way: a player who turns round falls behind.
+    const tx = Math.sin(agent.yaw);
+    const tz = Math.cos(agent.yaw);
     const gap = (agent.x - s.x) * tx + (agent.z - s.z) * tz;
     for (const e of duel.update(dt, { gap })) {
       if (e.type === 'count') audio.beep('count');
@@ -1741,7 +1770,7 @@ export class Drive {
     this.placeOnRallyStart();
     this.rallyNotes(road);
     this.traffic.rallyRoad = RALLY.road;
-    audio.music.hold('ridge');
+    audio.music?.hold('ridge');
     this.toast(RALLY.name, 2.5);
   }
 
@@ -1751,7 +1780,7 @@ export class Drive {
     if (!rally) return;
     const out = rally.result();
     if (this.traffic.rallyRoad) this.traffic.rallyRoad = null;
-    audio.music.release();
+    audio.music?.release();
     this.rally = null;
     if (!out) {
       this.rallyEndTimer = 0;
@@ -1848,6 +1877,12 @@ export class Drive {
     store.set('money', this.money);
     this.toPump(best);
     this.toast(`TOWED TO ${best.pad.name}`, 3);
+  }
+
+  /** The name of the first key of an action, as it is bound now. @param {string} action */
+  keyOf(action) {
+    const list = this.input.bindings[action] || KEYS[/** @type {keyof typeof KEYS} */ (action)];
+    return keyLabel(list[0] || list[1] || '');
   }
 
   /** The pump the car is parked at, if it is close and stopped. */
@@ -2002,11 +2037,11 @@ export class Drive {
     const tankFull = s.fuel >= spec.fuel.tank - 0.05;
     if (pump && hurt && !s.totaled && (s.blown || tankFull || s.tires.some((t) => t !== 'ok'))) {
       const cost = mendCost(s);
-      drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
       if (this.money < cost) {
         prompt = `CAR DAMAGED   REPAIR ¥${cost.toLocaleString('en-US')}   NOT ENOUGH MONEY`;
         this.repairTimer = 0;
       } else if (input.held('interact')) {
+        drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
         this.repairTimer += dt;
         prompt = `REPAIRING  ${Math.min(100, Math.round((this.repairTimer / REPAIR_TIME) * 100))} %`;
         if (this.repairTimer >= REPAIR_TIME) {
@@ -2018,7 +2053,7 @@ export class Drive {
         }
       } else {
         this.repairTimer = 0;
-        prompt = `HOLD ${INTERACT_KEY} TO REPAIR  ¥${cost.toLocaleString('en-US')}`;
+        prompt = `HOLD ${this.keyOf('interact')} TO REPAIR  ¥${cost.toLocaleString('en-US')}`;
       }
     } else if (pump && s.fuel < spec.fuel.tank - 0.05) {
       this.repairTimer = 0;
@@ -2032,7 +2067,7 @@ export class Drive {
         refueling = true;
         prompt = `REFUELING  ${this.fueled.toFixed(1)} L  ¥${Math.round(this.fueled * ECONOMY.fuelPrice).toLocaleString('en-US')}`;
       } else {
-        prompt = this.money >= 1 ? `HOLD ${INTERACT_KEY} TO REFUEL  ¥${ECONOMY.fuelPrice} / L` : 'NO MONEY FOR FUEL';
+        prompt = this.money >= 1 ? `HOLD ${this.keyOf('interact')} TO REFUEL  ¥${ECONOMY.fuelPrice} / L` : 'NO MONEY FOR FUEL';
       }
     } else if (pump && s.n2o < 0.99) {
       const cost = refillCost(s);
@@ -2052,7 +2087,7 @@ export class Drive {
         }
       } else {
         this.repairTimer = 0;
-        prompt = `TANK FULL   HOLD ${INTERACT_KEY} TO FILL NITROUS  ¥${cost.toLocaleString('en-US')}`;
+        prompt = `TANK FULL   HOLD ${this.keyOf('interact')} TO FILL NITROUS  ¥${cost.toLocaleString('en-US')}`;
       }
     } else if (pump && s.fuel >= spec.fuel.tank - 0.05) {
       prompt = 'TANK FULL';
@@ -2063,17 +2098,17 @@ export class Drive {
       this.fueled = 0;
     }
     if (s.totaled) prompt = '';
-    else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   R  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
-    else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   R  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
-    else if (!s.ignition && !prompt) prompt = `${keyLabel((this.input.bindings.engine || KEYS.engine)[0])}  START THE ENGINE`;
+    else if (s.fuel <= 0 && !pump) prompt = `OUT OF FUEL   ${this.keyOf('reset')}  TOW TO A STATION  ¥${ECONOMY.towCost.toLocaleString('en-US')}`;
+    else if (s.blown && !pump) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
+    else if (!s.ignition && !prompt) prompt = `${this.keyOf('engine')}  START THE ENGINE`;
     const canJoin = !this.duel && !this.rally ? this.races.joinable(s) : null;
     if (!prompt) {
       const rival = this.traffic.nearestRival(s, 220);
-      if (canJoin) prompt = `H  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
+      if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
         const offer = !this.duel && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
         prompt = offer
-          ? `H  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
+          ? `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`
           : `RIVAL  ${rival.agent.kind.name}   ${rival.ahead ? 'AHEAD' : 'BEHIND'} ${Math.round(rival.distance)} M`;
       }
     }
@@ -2082,7 +2117,7 @@ export class Drive {
     if (!this.rally) {
       const atStart = this.atRallyStart();
       if (atStart && !prompt && input.pressed('interact')) this.startRally();
-      else if (atStart && !prompt) prompt = `${INTERACT_KEY}  ${RALLY.name}`;
+      else if (atStart && !prompt) prompt = `${this.keyOf('interact')}  ${RALLY.name}`;
     }
     // A duel with a street racer: the challenge key starts one, the pure Duel runs the
     // gauges and the HUD shows them. The rival agent races at its top speed while duelling.
@@ -2104,7 +2139,10 @@ export class Drive {
         this.rally.penalize();
         this.placeOnRallyStart();
         this.toast('BACK ON THE STAGE  +5.000', 2);
-      } else if (s.fuel <= 0 || s.blown) this.tow();
+      } else if (s.fuel <= 0 || s.blown) {
+        if (this.police.active) this.toast('NO TOW TRUCK COMES WITH THE POLICE ON YOU', 2.5);
+        else this.tow();
+      }
       else this.resetToRoad();
     }
     if (s.blowCount !== this.blowsSeen) {
@@ -2129,6 +2167,10 @@ export class Drive {
     const v0 = { x: s.vx, z: s.vz };
     const x0 = s.x;
     const z0 = s.z;
+    // On a fast monitor some frames have no step of the physics in them: a shift waits for the next one.
+    this.shiftAsk.up ||= drive.shiftUp;
+    this.shiftAsk.down ||= drive.shiftDown;
+    drive = { ...drive, shiftUp: this.shiftAsk.up, shiftDown: this.shiftAsk.down };
     this.acc += dt;
     let steps = 0;
     this.rub = null;
@@ -2148,6 +2190,7 @@ export class Drive {
       this.acc -= DT;
       steps++;
     }
+    if (steps) this.shiftAsk = { up: false, down: false };
     if (steps === MAX_STEPS) this.acc = 0;
     this.traffic.update(dt, s, this.world.weather ?? 0);
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
@@ -2211,7 +2254,7 @@ export class Drive {
         } else if (ev.type === 'hunterMine') {
           this.arsenal.addPoliceMine({ x: ev.x, z: ev.z, y: ev.dropY, from: ev.from });
           if (Math.hypot(ev.x - s.x, ev.z - s.z) < 200) audio.weapon('mineDrop');
-        } else {
+        } else if (this.police.active) {
           this.policeEvent(ev);
         }
       }

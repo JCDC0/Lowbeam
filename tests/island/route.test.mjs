@@ -138,6 +138,20 @@ test('it reports arrival and clears within 25 m of destination', () => {
   assert.equal(tracker.distance, 0);
 });
 
+test('past the destination nothing is planned any more, and where no road leads it is not searched for in every frame', () => {
+  const tracker = new RouteTracker(null);
+  let searches = 0;
+  tracker.plan = () => (searches++, null);
+  tracker.setDestination({ x: 900, z: 0 });
+  for (let t = 0; t < 10; t += 1 / 60) tracker.update({ x: 0, z: 0, yaw: 0 }, 1 / 60);
+  assert.ok(searches >= 4 && searches <= 6, `${searches} searches in 10 s`);
+  tracker.update({ x: 890, z: 0, yaw: 0 }, 1 / 60);
+  assert.equal(tracker.arrived, true);
+  searches = 0;
+  for (let t = 0; t < 5; t += 1 / 60) tracker.update({ x: 700, z: 0, yaw: 0 }, 1 / 60);
+  assert.equal(searches, 0);
+});
+
 test('on the real network a route from G1 to the police HQ exists and is under 1.6 times the straight-line distance', () => {
   const ground = island();
   const net = trafficNet();

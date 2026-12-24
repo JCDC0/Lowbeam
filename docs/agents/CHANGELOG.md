@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.40.0 (2026-12-24)
+
+What a review of the whole game by an Opus lane found, each confirmed in the code:
+
+- The police dispatcher worked for a director that slept, in every drive since 0.20.0. Units now join from behind, side roads and stations as designed instead of appearing in plain view (21 and 16 of them in a 70 s chase at heat 3 and 5 before, 1 and 1 now), the pool runs down, reinforcements come. Heat 5 is denser: 6 units within 50 m instead of 1.
+- A car with damage that stopped at a pump could not drive away.
+- Ctrl is no longer a default key: with W it closes the browser's tab. Q shifts down.
+- No manual shift is lost on monitors over 120 Hz.
+- A duel cannot be won by turning round; duels and time attacks end with their drive. Racers can be challenged on both sides of the ocean line.
+- The GPS stops when it has arrived, says NO ROUTE where there is none, and no longer searches in every frame then.
+- Leaving a pursuit or a wreck through the menu costs what a bust or a tow does, and no tow truck comes in a pursuit.
+- Engines of cars left in the garage no longer go on computing unheard. A hidden tab pauses the drive.
+- A reset from the sea leads back up to the bridge.
+- The sounds of crashes and passes are made while the menu is up, the heavy ones too. Prompts name the keys as bound. No CHOPPER banner for a helicopter after somebody else.
+- `tests/drive.test.mjs` runs the real `Drive`. Ten feature ideas are in `tasks/P18-ideas.md`.
+
 ## 0.39.0 (2026-12-24)
 
 - The map after Jc's drawing: the ocean loop's west and north are gone with their eight rest islands, two interchanges and link roads. What is left is the KUROSHIO OCEAN LINE, from the cape round the south-east and south to the port, where it runs on into the coast expressway at both ends.

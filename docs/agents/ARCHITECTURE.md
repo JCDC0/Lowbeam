@@ -78,7 +78,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   physics,gauges,thermal,exhaust,damage,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{engine-dsp,engine-gas,damage-samples,env,songs,
   soundtrack,library-rules,passby,contact-samples,siren,traffic-voices}.js`, `src/render/{resolution,takedown,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*`, `src/traffic/{net,sim,kinds,manners,debris,break-up}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
-  `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context).
+  `src/ui/pursuit.js`, `src/weapons/{arsenal,look,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context), but for `tests/drive.test.mjs`: it runs the real `Drive` with stand-ins for the page (`tests/drive-rig.mjs`), for what goes wrong between the parts.
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
   `tests/island.mjs` (`island()`, `trafficNet()`, `scattered()`, built on first use), never builds
   its own, and must not change it. Such a file lives in `tests/island/` and is imported by one of the
@@ -243,9 +243,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.39.0)
+## Current state (0.40.0)
 
-897 tests pass; the type check is clean. By area:
+906 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -613,6 +613,7 @@ rule: past 60 m behind a unit may reach player speed plus 12 m/s at heat 3 and p
 4 and 5, capped at 1.35 times its kind's top speed, blending back between 60 and 30 m; within 60 m
 straight-line distance, `holdingSpeed` guarantees at least player speed plus 3 m/s up to 1.25x
 (heat 3) or 1.35x (heats 4 and 5).
+**The dispatcher was asleep from 0.20.0 to 0.39.0**: `Drive.start` made a new director and the dispatcher and the drop planner kept the old one, so units came by the plain patrol rule, often in plain view, and the pool never ran down. `start` now renews the director in place; never replace `drive.police`. Chases tuned by feel before that were thinner.
 `Dispatcher` (`src/police/dispatch.js`) dispatches from a station when its road to the player is 350 m
 or shorter (and always for resupply batches); otherwise it joins on a lane near the player, rotating
 through behind (80 to 200 m back, or 80 to 110 m on one-way expressways above 40 m/s, spots under

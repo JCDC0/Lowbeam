@@ -19,6 +19,8 @@ const SPEEDS = [8, 14, 22, 33, 50, 75];
 const DISTANCES = [2, 4, 8];
 /** Within this many seconds of a crash only a harder one is heard: a car against a wall strikes it many times a second. */
 const GAP = 0.13;
+/** Milliseconds between the sounds made ahead: each takes up to 30. */
+const PREPARE = 60;
 
 /** A blow's force, 0 to 1, by the closing speed in m/s. @param {number} speed */
 export const forceOf = (speed) => clamp((speed - 1.5) / 20, 0, 1) ** 0.75;
@@ -36,10 +38,16 @@ export class ContactSounds {
     const c = au.ctx;
     /** Sounds made so far, by name. @type {Map<string, AudioBuffer>} */
     this.made = new Map();
-    /** What is still to be made, one a frame, so that nothing waits for it. @type {(() => void)[]} */
+    /** What is still to be made, one after another while the menu is up, so that nothing waits for it. @type {(() => void)[]} */
     this.todo = [];
     for (const on of ['car', 'wall']) for (const force of FORCES) for (let k = 0; k < TAKES; k++) this.todo.push(() => this.crashOf(on, force, k));
     for (const speed of SPEEDS) for (const dist of DISTANCES) this.todo.push(() => this.passOf(speed, dist, false, 0));
+    for (const speed of SPEEDS) for (const dist of DISTANCES) this.todo.push(() => this.passOf(speed, dist, true, 0));
+    const next = () => {
+      this.todo.shift()?.();
+      if (this.todo.length) setTimeout(next, PREPARE);
+    };
+    setTimeout(next, PREPARE);
     this.out = g(0);
     this.tone = bq('lowpass', 6000, 0.5);
     this.side = c.createStereoPanner ? c.createStereoPanner() : g(1);
@@ -127,7 +135,6 @@ export class ContactSounds {
 
   /** The car slides along something, or no longer does. @param {Rub | null} rub @param {number} dt @param {number} t */
   rub(rub, dt, t) {
-    this.todo.shift()?.();
     const want = rub ? rubLevel(rub.slide) : 0;
     // It lets go more slowly than it grips: the touches of a car pressed to a wall come and go within a few frames.
     this.level += (want - this.level) * (1 - Math.exp(-dt / (want > this.level ? 0.02 : 0.13)));

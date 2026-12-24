@@ -128,6 +128,10 @@ function garageSound() {
   audio.garageBlip();
 }
 setState('title');
+// A tab nobody looks at runs no frames, but its sound would go on with the last note.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state === 'drive') setState('pause');
+});
 
 // A timer, not requestAnimationFrame, so loading also finishes in a hidden tab.
 const paint = () => new Promise((r) => setTimeout(r, 20));
@@ -163,7 +167,14 @@ if (fastLoading()) hasMap().then((ready) => ready && buildWorld()).catch((err) =
 
 async function enterWorld() {
   if (!drive) setState('loading');
-  await buildWorld();
+  try {
+    await buildWorld();
+  } catch (err) {
+    console.error(err);
+    setState('menu');
+    toast('THE MAP COULD NOT BE BUILT', 4);
+    return;
+  }
   entered = true;
   applyWeather(world, currentWeather());
   applyTime(world, currentTime());
