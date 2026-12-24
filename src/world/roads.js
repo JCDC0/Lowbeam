@@ -123,6 +123,17 @@ export class Road {
   }
 }
 
+/**
+ * Whether a point beside arc length `s` lies out past an open end of a road. A road that ends opposite another across a through road
+ * says nothing about the height over there.
+ * @param {Road} r @param {number} s @param {number} x @param {number} z
+ */
+export function pastEnd(r, s, x, z) {
+  if (r.path.closed || (s > 0.01 && s < r.path.length - 0.01)) return false;
+  const q = r.path.sample(s);
+  return ((x - q.x) * q.tx + (z - q.z) * q.tz) * (s > 0.01 ? 1 : -1) > 3;
+}
+
 export class RoadNetwork {
   /** @param {RoadDef[]} defs */
   constructor(defs) {
@@ -305,7 +316,7 @@ export class RoadNetwork {
     let any = false;
     for (let i = 0; i < n; i++) {
       if (this.query(p.x[i], p.z[i], hit, 1.5, r.priority) && hit.road !== r) {
-        if (hit.road.def.cls === 'ramp') continue;
+        if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i])) continue;
         delta[i] = hit.road.heightAt(hit.s) - r.h[i];
         fixed[i] = 1;
         if (hit.edge <= -hit.road.walk) hard[i] = 1;

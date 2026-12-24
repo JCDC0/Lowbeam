@@ -36,6 +36,7 @@ Prologue (`docs/DESIGN.md`).
 | Car tuning bench | `npm run sim` (`node tools/sim.mjs`) |
 | Civilian clipping bench | `node tools/clipbench.mjs` (2 minutes: civilians inside static shapes, and off the carriageway) |
 | Police pursuit bench | `node tools/chasebench.mjs` (25 s: `c1-r`, `c1-f`, `sotokan` at heats 3 and 5, seeds 1 to 3) |
+| Four-way crossings | `node tools/crossings.mjs` (a minute: writes `src/world/kuroshio/crossings.js`) |
 | Placement audit | `node tools/propaudit.mjs [n]` (gate 2: every solid shape against every lane and turn curve at the car's height; 6 s with the island) |
 | Road seam audit | `node tools/seamaudit.mjs [n]` (gate 3: sidewalks across carriageways, carriageways over each other, holes and steps at junction patches; 3 s with the island) |
 | World-build bench | `npm run bench` (`node tools/buildbench.mjs`) |
@@ -238,9 +239,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-passby.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.33.1)
+## Current state (0.35.0)
 
-879 tests pass; the type check is clean. By area:
+881 tests pass; the type check is clean. By area:
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (front, rear, side, roof) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
@@ -275,6 +276,9 @@ in the way (`shoveAside`); only vehicles from 4 t up are obstacles. Units behind
 
 **Pace (0.25.0).** `RACER` and `racerPace` in `sim.js` set how fast a racer goes, by the road's class; `stepPass` takes racers and chasing units over the middle of a two-way road; `spread` keeps free units out of each other's lane; behind a racer the first `CHASE_FREE` (10) drive free, the rest as a column, which now brakes for one that a crash slowed.
 A unit of the pack stuck 6 s out of sight is taken away and another sent.
+
+**Crossings (0.35.0), Kuroshio only.** `kuroshio/crossings.js` is written by `node tools/crossings.mjs` (a minute; run it after a change to the roads, lots or land, then bake the photo): `MOVES` bend the last 62 m of a street to the crossing its end belongs to, `LINKS` are roads across from a dead stop, and those with `spur` end in a turning place, where no civilian goes (weight 0 in `net.js`).
+About 6 % of the junctions keep three ways (`tests/kuroshio.test.mjs` holds it under 8 %). `facing` and `betweenEnds` in `net.js` join two road ends across a through road; `endLight` puts lights there and at the T's of main roads. `pastEnd` in `roads.js`: a road says nothing about the height past its own end.
 
 **Four lanes (0.23.0), Kuroshio only.** Every two-way road has two lanes each way (main roads `hw: 6.4`, town streets 6) with a double yellow line down the middle (`laneAsphaltTexture(lanes, true)`);
 the dirt tracks and the one-way ramps stay as they were. A right turn is made from and into the inner lane, a left turn from and into the outer one (`turnLane` in `net.js`); vehicles over 12 m keep off
@@ -446,7 +450,7 @@ They end busted, wrecked or escaped. Ramming a unit at 6 m/s or driving over the
 `__lowbeam.chases.start(5)` starts one.
 
 **Giving way (0.20.0).** A right turn waits for oncoming cars (`Link.yield`), side roads that face each other take turns (`mouths`), a clear give-way is still rolled up to at 5 m/s, a driver who
-waits grows bolder, the lights hold both sides red for 1.6 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
+waits grows bolder, the lights hold both sides red for 2.4 s, the expressway's two ends have lights (`endLight`), a civilian stuck for 25 s is taken away out of sight, and no car passes
 its line before the lane it goes to has room (`roomAtEnd`, 0.20.1).
 
 **Traffic.** About 38 civilians of twenty-two kinds (the ambulance, fire engine, garbage truck and limousine since 0.10.39, all rare; the executive sedan, kei van, four-wheel drive and coupe since 0.10.43) around the player with IDM following, lights,

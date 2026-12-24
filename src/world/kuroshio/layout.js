@@ -4,6 +4,7 @@
  */
 
 import * as D from './design.mjs';
+import { LINKS, MOVES } from './crossings.js';
 import { Path } from '../spline.js';
 import { diamond, dualCarriageway } from '../roadgen.js';
 import { cityStreets, inPolygon } from '../citygen.js';
@@ -52,7 +53,7 @@ export const EXPRESSWAY_SIGNS = {
 };
 
 /**
- * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
+ * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, spur?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
  * @typedef {import('../layout.js').Lot} Lot
  * @typedef {import('../layout.js').Zone} Zone
  */
@@ -517,12 +518,45 @@ const streets = cutForks(cutLooseEnds(/** @type {RoadDef[]} */ (cityStreets({
   base: STREET_BASE,
 })), mainRoads, KEEP_CLEAR), mainRoads);
 
+/** The last meters of a street that bend over to the crossing its end moves to. */
+const BEND = 62;
+for (const [id, end, x, z] of MOVES) {
+  const road = streets.find((r) => r.id === id);
+  if (!road) continue;
+  const p = pathOf(road.points);
+  const from = p.length - Math.min(BEND, p.length * 0.6);
+  const at = (/** @type {number} */ s) => p.sample(end ? s : p.length - s);
+  const tip = at(p.length);
+  const by = [x - tip.x, z - tip.z];
+  const n = Math.max(3, Math.round(p.length / 12));
+  const points = Array.from({ length: n + 1 }, (_, i) => {
+    const s = (p.length * i) / n;
+    const q = at(s);
+    const t = Math.max(0, (s - from) / (p.length - from));
+    const k = t * t * (3 - 2 * t);
+    return [q.x + by[0] * k, q.z + by[1] * k];
+  });
+  road.points = end ? points : points.reverse();
+}
+
+/** Half the width of the turning place at the end of a spur. */
+const TURN_HW = 11.5;
+
+/** The roads across the T junctions (`tools/crossings.mjs`): each begins, and a link ends, opposite a road that stopped there. */
+const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
+  const of = /** @type {RoadDef} */ (roadById.get(l.of) || streets.find((r) => r.id === l.of));
+  const town = of.cls === 'street';
+  const long = pathOf(l.points).length;
+  return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk: of.walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
+}));
+
 /** @type {RoadDef[]} */
 export const ROADS = [
   ...C1,
   ...STUBS,
   ...mainRoads,
   ...streets,
+  ...links,
   ...ramps,
   ...shortcuts,
 ];

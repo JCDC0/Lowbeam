@@ -495,7 +495,7 @@ test("no car waits past its line at the expressway's city end, nor leaves it int
       was.set(a.id, { mode: a.mode, road: a.lane.road.id });
       if (!before || Math.hypot(a.x - p.x, a.z - p.z) > 40) continue;
       if (before.mode === 'drive' && a.mode !== 'drive') hits++;
-      if (before.road === 'c1-r' && a.lane.road.id === 'minato') through++;
+      if (before.road === 'c1-r' && a.lane.road.id !== 'c1-r') through++;
     }
   }
   assert.equal(hits, 0, `${hits} cars knocked`);
@@ -904,4 +904,22 @@ test('18 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m
     assert.ok(sp, 'missing lay-by spot');
     checkPullout(sp, -50, chosenIds.has(sp.id));
   }
+});
+
+test('nearly every crossing has four ways, the ends of the expressway among them, and the main ones have lights', () => {
+  const three = g.junctions.filter((j) => j.arms.length === 3);
+  assert.ok(three.length / g.junctions.length < 0.08, `${three.length} of ${g.junctions.length} junctions are three-way`);
+  const dark = g.junctions.filter((j) => !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
+  assert.ok(dark.length <= 8, `${dark.length} junctions without lights`);
+  for (const j of dark) assert.ok(j.arms.every((a) => a.road.def.cls === 'street') || j.arms.length === 3, `no lights at ${Math.round(j.x)}, ${Math.round(j.z)}`);
+  for (const id of ['c1-f', 'c1-r']) {
+    const lane = net.lane(id, 1, 0);
+    const from = net.sample(lane, lane.length, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const on = lane.ends.map((e) => net.sample(e.lane, e.toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 }));
+    assert.ok(on.some((q) => q.tx * from.tx + q.tz * from.tz > 0.8), `${id} has no road straight on`);
+  }
+});
+
+test('civilians never turn into a road that ends in a turning place', () => {
+  for (const l of net.lanes) for (const e of [...l.ends, ...l.mids]) if (e.lane.road.def.spur && !l.road.def.spur) assert.equal(e.weight, 0, `${l.id} to ${e.lane.id}`);
 });

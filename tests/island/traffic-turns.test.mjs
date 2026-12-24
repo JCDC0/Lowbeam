@@ -23,11 +23,11 @@ const CLIP_EXCEPTIONS = new Set([]);
  * to 0.21 m.
  */
 const ROAD_EXCEPTIONS = new Set([
-  '13:kitaw-b132:f0->west:f0',
-  '1:shin-b46:f0->r18:r0',
-  '15:nishi-b331:f0->west:f0',
-  '17:west:r0->nishi-a346:r0',
-  '22:east:r0->minato-a103:f0',
+  'kitaw-b132:f0->west:f0',
+  'shin-b46:f0->r18:r0',
+  'nishi-b331:f0->west:f0',
+  'west:r0->nishi-a346:r0',
+  'east:r0->minato-a103:f0',
 ]);
 
 test('a car turning at every junction follows a curve clear of obstacles and on the road', () => {
@@ -48,7 +48,7 @@ test('a car turning at every junction follows a curve clear of obstacles and on 
       const turns = l.mids.filter((m) => m.kind === 'turn' && Math.abs(m.at - st.s) < 25);
       for (const m of turns) {
         tested++;
-        const turnKey = `${ni}:${l.id}->${m.lane.id}`;
+        const turnKey = `${l.id}->${m.lane.id}`;
         const p0 = net.sample(l, m.at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
         const p1 = net.sample(m.lane, m.toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
         const curve = buildTurn(p0, p1);

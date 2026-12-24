@@ -69,6 +69,8 @@ const SCAN = 90;
 const MIN_GAP = 2.2;
 const SPAWN_MIN = 190;
 const SPAWN_MAX = 460;
+/** No car appears this near to one on another road (m). */
+const CROSS_ROOM = 25;
 const KEEP = 620;
 /** Chasing or searching units beyond this straight-line distance for `RECYCLE_TIME` s out of view return to the pool. */
 export const RECYCLE_RANGE = 450;
@@ -606,7 +608,9 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (this.crowded(lane, s, 30)) continue;
+      if (lane.road.def.spur || this.crowded(lane, s, 30)) continue;
+      // Nor in a crossing somebody else is driving through.
+      if (this.agents.some((o) => o.lane?.road !== lane.road && Math.hypot(o.x - q.x, o.z - q.z) < CROSS_ROOM && Math.abs(o.y - q.y) < 3)) continue;
       const kind = this.pickKind(lane.cls);
       if (LONG_KEEPS_OFF.test(lane.road.id) && kind.length > 12) continue;
       const [lo, hi] = kind.speed;
@@ -1400,7 +1404,7 @@ export class TrafficSim {
 
   /**
    * The nearest obstacle ahead of an agent: another agent, a red light or the player.
-   * @param {Agent} a @param {{ x: number, z: number, speed: number }} player @param {Lane} [lane]
+   * @param {Agent} a @param {{ x: number, y?: number, z: number, speed: number }} player @param {Lane} [lane]
    */
   leader(a, player, lane = a.lane) {
     let gap = Infinity;
@@ -1474,7 +1478,7 @@ export class TrafficSim {
         }
         continue;
       }
-      if (this.roomAtEnd(a) && this.yieldClear(stop.yield, a) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
+      if (this.roomAtEnd(a) && this.yieldClear(stop.yield, a, false, undefined, stop.node) && this.firstOut(a, lane, stop.s) && this.myTurn(a, stop.yield)) {
         // Even a clear one is taken at a speed that still lets the driver stop at the line.
         if (d > 0 && d + YIELD_ROLL.gap < gap) {
           gap = d + YIELD_ROLL.gap;
@@ -1514,7 +1518,7 @@ export class TrafficSim {
     const tz = Math.cos(a.yaw);
     const ahead = px * tx + pz * tz;
     const side = px * tz - pz * tx;
-    if (!(a.pursuit && a.kind.rams) && ahead > 0 && ahead < scanDist && Math.abs(side) < 2.3) {
+    if (Math.abs((player.y ?? a.y) - a.y) < 4 && !(a.pursuit && a.kind.rams) && ahead > 0 && ahead < scanDist && Math.abs(side) < 2.3) {
       const g = ahead - half - 2.2;
       if (g < gap) {
         gap = g;
@@ -1529,12 +1533,16 @@ export class TrafficSim {
    * time to matter. The network leaves this on the stop as `{ lanes, at }`.
    * @param {{ lanes: Lane[], at: number }} y @param {Agent} [a] who waits @param {boolean} [turning] whether the car that waits is on the through road itself, turning right
    * @param {number} [holdTime] explicit clearance window (s), e.g. for race cars
+   * @param {import('./net.js').LightNode} [node] the lights there, which hold whoever is still before a red one
    */
-  yieldClear(y, a = undefined, turning = false, holdTime = undefined) {
+  yieldClear(y, a = undefined, turning = false, holdTime = undefined, node = undefined) {
     const time = holdTime !== undefined ? holdTime : Math.max(YIELD_BOLD, YIELD_TIME - YIELD_PATIENCE * (a?.still ?? 0));
     for (const lane of y.lanes) {
+      const line = node && lane.stops.find((st) => st.node === node);
+      const held = line && lightState(node, line.axis, this.time) === 'red';
       for (const o of this.byLane.get(lane) || []) {
         if (o.mode === 'wreck') continue;
+        if (held && !o.pursuit && !o.quarry && !o.race && line.s - o.s - o.kind.length / 2 > (o.speed * o.speed) / 9 - 1) continue;
         // Two right turns that face each other pass before one another; both waiting, neither would ever go.
         if (turning && o.plan?.yield && o.speed < 1) continue;
         // A racer (`holdTime`) does not wait for one that stands, who as a rule waits for the racer.

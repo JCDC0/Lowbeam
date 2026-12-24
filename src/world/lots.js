@@ -100,6 +100,20 @@ export function lotBays(pad) {
 /** A garage and a hideout are seen from this far along their road, meters. */
 export const LOT_SIGHT = 130;
 
+/** Places along the road a pit is seen from, whatever way the road bends (m). */
+const PIT_FROM = [-60, -50, -40, 40, 50, 60];
+
+/** Whether (x, z) lies on the line from the road, `ahead` m along it, to a pit. @param {LotPad} pad @param {number} ahead @param {number} x @param {number} z */
+function between(pad, ahead, x, z) {
+  const s = pad.s + ahead;
+  if (s < 0 || s > pad.road.path.length) return false;
+  const q = pad.road.path.sample(s);
+  const side = Math.sign((q.x - pad.cx) * pad.ux + (q.z - pad.cz) * pad.uz) || 1;
+  const [ex, ez] = [pad.cx + pad.ux * side * 9 - q.x, pad.cz + pad.uz * side * 9 - q.z];
+  const t = Math.min(1, Math.max(0, ((x - q.x) * ex + (z - q.z) * ez) / (ex * ex + ez * ez)));
+  return Math.hypot(x - q.x - ex * t, z - q.z - ez * t) < 7;
+}
+
 /**
  * Whether a tree or a house at (x, z) would hide a garage or a hideout from a driver on its road: a wedge from the lot that narrows to the road's edge.
  * @param {LotPad[]} lots @param {number} x @param {number} z
@@ -109,6 +123,7 @@ export function hidesLot(lots, x, z) {
     if (pad.lot.kind !== 'garage' && pad.lot.kind !== 'hideout') return false;
     const dx = x - pad.cx;
     const dz = z - pad.cz;
+    if (pad.lot.slope && Math.hypot(dx, dz) < 75 && PIT_FROM.some((s) => between(pad, s, x, z))) return true;
     const u = Math.abs(dx * pad.ux + dz * pad.uz);
     if (u > LOT_SIGHT) return false;
     const v = dx * pad.vx + dz * pad.vz;

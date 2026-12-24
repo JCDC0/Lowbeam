@@ -6,6 +6,8 @@
  * junction with what passes under them.
  */
 
+import { pastEnd } from './roads.js';
+
 /** Road classes that meet at junctions. Expressways and ramps only meet through slip roads. */
 const MEETS = new Set(['street', 'arterial', 'mountain']);
 const STEP = 4;
@@ -358,20 +360,23 @@ const PATCH_MAX_CUTS = 4;
 /**
  * The height of the road surface under (x, z) inside a junction: the highest of its roads whose
  * carriageway or sidewalk reaches there (with their small priority lift), or -Infinity off all of them.
- * With `walks` false only the carriageways count.
+ * With `walks` false only the carriageways count. Out past a road's end that road counts only where no other one is.
  * @param {Junction} j @param {number} x @param {number} z @param {boolean} [walks]
  */
 export function junctionSurface(j, x, z, walks = true) {
   let best = -Infinity;
+  let ended = -Infinity;
   for (const arm of j.arms) {
     const r = arm.road;
     const p = r.path;
     const reach = j.r + 14;
     const h = p.nearest(x, z, undefined, Math.floor((arm.s - reach) / p.step), Math.ceil((arm.s + reach) / p.step));
     if (Math.abs(h.d) > r.hwAt(h.s) + (walks ? r.walk + 0.5 : 0)) continue;
-    best = Math.max(best, r.heightAt(h.s) + 0.012 * r.priority);
+    const y = r.heightAt(h.s) + 0.012 * r.priority;
+    if (pastEnd(r, h.s, x, z)) ended = Math.max(ended, y);
+    else best = Math.max(best, y);
   }
-  return best;
+  return best === -Infinity ? ended : best;
 }
 
 /**

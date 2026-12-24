@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.35.0 (2026-12-24)
+
+- Crossings have four ways: 57 % of Kuroshio's junctions were T's, now 6 %. Streets that ended nearly opposite each other meet, others are joined by link roads, and the rest go on to a short road with a turning place (`tools/crossings.mjs`, `kuroshio/crossings.js`). Both ends of the expressway run straight on for 190 m. The T's that are left are mostly avenues that end at the sea.
+- Traffic lights at every crossing of main, valley and mountain roads, at their T's, and wherever two roads face each other across a third: 244 of 250 junctions.
+- All red lasts 2.4 s (1.6 before), a car with a green light no longer waits for one that brakes at its red, none appears in the middle of a crossing, and traffic no longer stops for a player on a bridge over it.
+- A road's height ends where the road ends: no more steps in the asphalt where two roads face each other on a slope. The map photo is baked again.
+
+## 0.34.0 (2026-12-24)
+
+- The pixel picture, on by default: the world is drawn at about 360 lines and scaled up in whole squares, in full color and with all its depth. The dither, the 15 bit color and the wobbling vertices are gone. The HUD and the menus stay sharp. PIXEL PICTURE under SCREEN FX turns it off.
+- Every car has a cabin of its own: stitched dash, vents, radio or screen, console, door cards and wheel. Garages, pits, hideouts and hiding spots have more on their walls and warmer light.
+
 ## 0.33.1 (2026-12-24)
 
 - BUSTED and ESCAPED appear once: the pursuit HUD's own result card lay over the banner and is gone.
