@@ -54,7 +54,7 @@ function isRacerAgent(a) {
 /**
  * Builds the `ArsenalScene` for the current frame from game state.
  * @param {{
- *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number },
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, temp?: number },
  *   agents?: any[],
  *   helis?: any[],
  *   fire?: readonly boolean[],
@@ -142,6 +142,7 @@ export function buildScene(state) {
       vx: p.vx ?? 0,
       vz: p.vz ?? 0,
       speed: p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0),
+      temp: p.temp ?? 0,
     },
     fire: PLAYER_SLOTS.map((_, i) => !!state.fire?.[i]),
     cars,

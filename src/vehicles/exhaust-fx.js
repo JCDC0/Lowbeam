@@ -165,6 +165,8 @@ const _back = new THREE.Vector3();
 
 const GREY_LIGHT = [0.52, 0.52, 0.55];
 const GREY_DARK = [0.32, 0.32, 0.35];
+const OILY_HOT = [0.5, 0.52, 0.3];
+const OILY_COOL = [0.3, 0.31, 0.21];
 const BLACK_HOT = [0.11, 0.09, 0.09];
 const BLACK_COOL = [0.05, 0.05, 0.06];
 const MIST_A = [0.62, 0.78, 1.0];
@@ -174,6 +176,11 @@ const MIST_B = [0.36, 0.5, 0.78];
 const PIPE = 0.35;
 
 export class ExhaustFx {
+  /** Where one of the pipes ends in the world now, any of them. */
+  pipeAt() {
+    return this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
+  }
+
   /**
    * @param {import('./models.js').CarModel} model
    * @param {Puffs | null} [puffs] optional shared Puffs pool (`DamageFx.puffs`)
@@ -494,6 +501,8 @@ export class ExhaustFx {
     const pops = fx.pops ?? 0;
     const fire = fx.fire ?? 0;
     const heat = fx.heat ?? 0;
+    // Oil that burns in the engine (poison.js): thick, a sick pale green, and low.
+    const oily = s.totaled ? 0 : s.poison ?? 0;
     const gY = groundY ?? s.y ?? 0;
 
     this.clock += dt;
@@ -509,7 +518,7 @@ export class ExhaustFx {
     else this.n2oTime = 0;
     this.n2oWasOn = wantN2o;
 
-    const needTips = popped || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || this.backfireTimer > 0;
+    const needTips = popped || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || oily > 0.02 || this.backfireTimer > 0;
     if (needTips) this._syncTips();
 
     if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && fire < 0.25) {
@@ -560,7 +569,7 @@ export class ExhaustFx {
     }
 
     // Smoke: 14 puffs/s dense black with `fire`, thinner grey for a hurt engine or hot load.
-    const smokeRate = fire > 0.05 ? SMOKE_FIRE_RATE * Math.max(0.55, fire) : Math.max(smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
+    const smokeRate = fire > 0.05 ? SMOKE_FIRE_RATE * Math.max(0.55, fire) : Math.max(oily > 0.02 ? 12 + 26 * oily : 0, smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
     if (smokeRate > 0.05) {
       this.smokeAcc += smokeRate * dt;
       while (this.smokeAcc >= 1) {
@@ -575,12 +584,12 @@ export class ExhaustFx {
           vx: (s.vx ?? 0) * 0.45 + _back.x * kick,
           vy: black ? 1.5 + 1.2 * this.rand() : 0.55 + 0.5 * this.rand(),
           vz: (s.vz ?? 0) * 0.45 + _back.z * kick,
-          life: black ? 2.0 + 0.9 * this.rand() : 1.2 + 0.8 * this.rand(),
-          s0: black ? 0.42 : 0.26,
-          s1: black ? 2.8 : 1.55,
-          alpha: black ? 0.78 + 0.14 * fire : 0.16 + 0.34 * Math.max(smoke, heat * 0.35),
-          c0: black ? BLACK_HOT : GREY_LIGHT,
-          c1: black ? BLACK_COOL : GREY_DARK,
+          life: black || oily > 0.02 ? 1.7 + 0.9 * this.rand() : 1.2 + 0.8 * this.rand(),
+          s0: black || oily > 0.02 ? 0.42 : 0.26,
+          s1: black ? 2.8 : 1.55 + 1.2 * oily,
+          alpha: black ? 0.78 + 0.14 * fire : oily > 0.02 ? 0.6 + 0.3 * oily : 0.16 + 0.34 * Math.max(smoke, heat * 0.35),
+          c0: black ? BLACK_HOT : oily > 0.02 ? OILY_HOT : GREY_LIGHT,
+          c1: black ? BLACK_COOL : oily > 0.02 ? OILY_COOL : GREY_DARK,
           spread: black ? 0.35 : 0.16,
           groundY: gY,
           fire: black ? 0.92 * fire : 0,

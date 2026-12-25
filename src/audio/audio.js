@@ -1049,8 +1049,8 @@ export class AudioSystem {
     }
   }
 
-  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine'} kind @param {number} [at] */
-  weapon(kind, at) {
+  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'charge' | 'burst' | 'dump' | 'oil'} kind @param {number} [at] @param {number} [long] seconds a turbo winds up */
+  weapon(kind, at, long = 1) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
     if (kind === 'emp') {
@@ -1063,6 +1063,17 @@ export class AudioSystem {
       this.noiseBurst(t, { f: 1800, q: 1.5, dur: 0.06, gain: 0.45, dest: this.bus.modeFx });
     } else if (kind === 'mine') {
       this.damage?.blast(6, 0, 0.35, t);
+    } else if (kind === 'charge') {
+      this.blip(t, { f: 260, f2: 1900, dur: long, gain: 0.16, type: 'triangle', dest: this.bus.view });
+      this.noiseBurst(t, { f: 1500, q: 1.4, dur: long, gain: 0.2, dest: this.bus.view });
+    } else if (kind === 'burst') {
+      this.blip(t, { f: 95, f2: 38, dur: 0.6, gain: 0.8, type: 'sine', dest: this.bus.view });
+      this.noiseBurst(t, { f: 900, q: 0.5, dur: 1.1, gain: 0.55, dest: this.bus.view });
+    } else if (kind === 'dump') {
+      this.damage?.blast(9, 0, 0.3, t);
+      this.noiseBurst(t, { f: 2600, q: 0.7, dur: 0.9, gain: 0.4, dest: this.bus.view });
+    } else if (kind === 'oil') {
+      this.noiseBurst(t, { f: 420, q: 1.1, dur: 0.5, gain: 0.5, dest: this.bus.modeFx, type: 'lowpass' });
     }
   }
 

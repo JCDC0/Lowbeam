@@ -433,7 +433,8 @@ export class WeaponsHud {
       const cost = weapon ? weapon.cost : 1;
       const locking = sv.lock !== null && sv.lock !== undefined;
       const rest = Math.max(0, sv.rest || 0);
-      const isJam = sv.id === 'jammer' && jamming > 1e-4;
+      const work = sv.work ?? (sv.id === 'jammer' ? jamming : 0);
+      const isJam = work > 1e-4;
 
       if (rest > st.prevRest + 1e-4) {
         st.maxRest = rest;
@@ -468,7 +469,7 @@ export class WeaponsHud {
       else if (fired) {
         fillFrac = clamp(st.flash / SKILL_ARC.fireDrain, 0, 1);
       } else if (isJam) {
-        fillFrac = jamming;
+        fillFrac = work;
       } else if (resting) {
         fillFrac = clamp(1 - rest / (st.maxRest || rest), 0, 1);
       } else if (lowCharge) {

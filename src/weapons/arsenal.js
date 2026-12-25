@@ -76,10 +76,37 @@ export const WEAPONS = {
     id: /** @type {'turbo'} */ ('turbo'),
     name: 'TURBO',
     cost: 1,
-    duration: 2.6,
+    charge: 1.8,
+    duration: 4,
+    gain: 20,
+    floor: 60,
+    weak: 0.5,
+    tired: 8,
+    leak: 0.45,
+    push: 14,
     easeIn: 0.12,
     easeOut: 0.5,
-    rest: 2.0,
+  },
+  oil: {
+    id: /** @type {'oil'} */ ('oil'),
+    name: 'OIL TRAIL',
+    cost: 1,
+    duration: 1.6,
+    width: 1.9,
+    hold: 4,
+    rest: 2,
+  },
+  dump: {
+    id: /** @type {'dump'} */ ('dump'),
+    name: 'HEAT DUMP',
+    cost: 0.5,
+    from: 92,
+    cool: 84,
+    full: 118,
+    duration: 2.4,
+    push: 17,
+    leak: 0.5,
+    rest: 3,
   },
   jammer: {
     id: /** @type {'jammer'} */ ('jammer'),
@@ -190,11 +217,16 @@ const EMP_COS = Math.cos(WEAPONS.emp.coneDeg * DEG);
 const POLICE_EMP_COS = Math.cos(POLICE_WEAPONS.emp.coneDeg * DEG);
 const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 
-/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'jammer'} WeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'jammer' | 'oil' | 'dump'} WeaponId */
 /** @typedef {'emp' | 'shockwave' | 'mine'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
-/** @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number }} PlayerState */
+/** `temp` is the engine's, C. @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number }} PlayerState */
+/**
+ * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
+ * `phase` is the turbo's.
+ * @typedef {{ push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', oil: { width: number, hold: number } | null }} EngineOrder
+ */
 /**
  * @typedef {{
  *   id: number | string,
@@ -244,7 +276,7 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
  * )} ArsenalEffect
  */
 /** @typedef {{ id: number | string, progress: number }} LockView */
-/** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null }} SlotView */
+/** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null, work: number }} SlotView */
 /** @typedef {{ kind: 'emp' | 'shockwave', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
 /** @typedef {{ id: number | string, kind: 'emp' | 'shockwave', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
 /** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number }} MineView */
@@ -433,6 +465,10 @@ export class Arsenal {
     this.heat = 0;
     /** A shockwave PHOENIX CHASSIS gives away, whatever the slots hold. */
     this.freeWave = false;
+    /** What HEAT DUMP does once to the engine, for the Drive to take: the coolant's new temperature and the oil poison. @type {{ cool: number, load: number } | null} */
+    this.dumped = null;
+    /** The coolant as last seen. */
+    this._temp = 0;
     /** Seconds until MIRROR PAINT throws back the next attack. */
     this._mirror = 0;
     /** @type {number} */
@@ -445,6 +481,15 @@ export class Arsenal {
     this._turboLeft = 0;
     /** @type {number} */
     this._turboElapsed = 0;
+    /** Seconds the turbo still charges, the speed its burst goes to, and seconds the engine is tired after it. */
+    this._charge = 0;
+    this._cap = 0;
+    this._tired = 0;
+    /** Seconds OIL TRAIL still pours, and HEAT DUMP still pushes; how hot the engine was. */
+    this._oilLeft = 0;
+    this._dumpLeft = 0;
+    /** @type {EngineOrder} */
+    this.engine = { push: 0, torque: 1, leak: 0, phase: '', oil: null };
     /** @type {number} */
     this._jamLeft = 0;
     /** @type {Set<number | string>} */
@@ -498,6 +543,8 @@ export class Arsenal {
     this._slotState = Array.from({ length: PLAYER_SLOT_COUNT }, () => ({ rest: 0, lock: null }));
     this._turboLeft = 0;
     this._turboElapsed = 0;
+    this._charge = this._cap = this._tired = this._oilLeft = this._dumpLeft = 0;
+    this.engine = { push: 0, torque: 1, leak: 0, phase: '', oil: null };
     this._jamLeft = 0;
     this._jammedHelis.clear();
     this._playerMines = [];
@@ -646,6 +693,7 @@ export class Arsenal {
     const inDuelGrace = duel != null && duelTime + EPS < RACER_WEAPONS.duelGrace;
     const clearPair = scene.clearPair || null;
     this.heat = heat;
+    this._temp = player.temp ?? 0;
     this._mirror = Math.max(0, this._mirror - stepDt);
 
     /** @type {ArsenalEffect[]} */
@@ -663,12 +711,12 @@ export class Arsenal {
     tickCooldowns(this._unitRacerEmpCd, stepDt);
     for (let i = 0; i < PLAYER_SLOT_COUNT; i++) {
       const id = this.slots[i];
-      if ((id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS)) continue;
+      if (this._runs(id)) continue;
       this._slotState[i].rest = Math.max(0, this._slotState[i].rest - stepDt);
     }
 
     const playerShockwave = this._stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, effects);
-    const playerBoost = this._stepTurbo(stepDt);
+    const playerBoost = this._stepEngine(stepDt, player);
     const jam = this._stepJammer(stepDt, player, helis, effects);
 
     if (playerShockwave || jam > 0) {
@@ -692,6 +740,66 @@ export class Arsenal {
 
     const view = this._buildView(playerBoost, jam);
     return { effects, view, playerBoost, jam };
+  }
+
+  /** Whether this weapon is at work, and rests only after. @param {WeaponId | null} id */
+  _runs(id) {
+    return (id === 'turbo' && this._charge + this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS) || (id === 'oil' && this._oilLeft > EPS) || (id === 'dump' && this._dumpLeft > EPS);
+  }
+
+  /** For the skill bar: how much of a weapon at work is left; a turbo fills up while it charges. @param {WeaponId} id */
+  _work(id) {
+    if (!this._runs(id)) return 0;
+    if (id === 'jammer') return clamp(this._jamLeft / this.num('jammer').duration, 0, 1);
+    if (id === 'oil') return clamp(this._oilLeft / this.num('oil').duration, 0, 1);
+    if (id === 'dump') return clamp(this._dumpLeft / this.num('dump').duration, 0, 1);
+    const t = this.num('turbo');
+    return this._charge > EPS ? clamp(1 - this._charge / t.charge, 0.02, 1) : clamp(this._turboLeft / t.duration, 0, 1);
+  }
+
+  /**
+   * The weapons that work on the player's own engine: the turbo charges (and leaks), bursts and leaves the engine tired; HEAT DUMP pushes; OIL TRAIL pours.
+   * @param {number} dt @param {PlayerState} player @returns {number} how strong the turbo's burst is, 0 to 1
+   */
+  _stepEngine(dt, player) {
+    const e = this.engine;
+    const turbo = this.num('turbo');
+    e.push = e.leak = 0;
+    e.phase = '';
+    let boost = 0;
+    if (this._charge > EPS) {
+      e.phase = 'charge';
+      // The oil of a whole burst comes while it winds up.
+      e.leak = turbo.leak / turbo.charge;
+      this._charge -= dt;
+      if (this._charge <= EPS) {
+        this._charge = 0;
+        this._turboLeft = turbo.duration;
+        this._turboElapsed = 0;
+        this._cap = Math.max(turbo.floor, player.speed + turbo.gain);
+      }
+    } else if (this._turboLeft > EPS) {
+      e.phase = 'burst';
+      boost = this._stepTurbo(dt);
+      e.push = turbo.push * boost * clamp((this._cap - player.speed) / 6, 0, 1);
+      if (this._turboLeft <= EPS) this._tired = turbo.tired;
+    } else if (this._tired > EPS) {
+      e.phase = 'tired';
+      this._tired = Math.max(0, this._tired - dt);
+    }
+    // It comes back by degrees, as an engine does that cools down.
+    e.torque = this._tired > EPS ? 1 - (1 - turbo.weak) * clamp(this._tired / (turbo.tired * 0.5), 0, 1) : 1;
+    if (this._dumpLeft > EPS) {
+      this._dumpLeft = Math.max(0, this._dumpLeft - dt);
+      e.push = Math.max(e.push, this.num('dump').push * clamp(this._dumpLeft / 0.4, 0, 1));
+    }
+    e.oil = null;
+    if (this._oilLeft > EPS) {
+      this._oilLeft = Math.max(0, this._oilLeft - dt);
+      const { width, hold } = this.num('oil');
+      e.oil = { width, hold };
+    }
+    return boost;
   }
 
   /**
@@ -767,8 +875,8 @@ export class Arsenal {
         continue;
       }
 
-      const active = (id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS);
-      if (!st.lock && !active && fire[i] && st.rest <= EPS && this.bars + EPS >= w.cost) {
+      const active = this._runs(id);
+      if (!st.lock && !active && fire[i] && st.rest <= EPS && this.bars + EPS >= w.cost && this._hotEnough(id, player)) {
         if (id === 'emp') {
           const target = this._pickEmpTarget(player, cars, helis, heat, duel);
           if (target) {
@@ -787,10 +895,26 @@ export class Arsenal {
           st.rest = WEAPONS.mine.rest;
         } else if (id === 'turbo') {
           this.bars = Math.max(0, this.bars - WEAPONS.turbo.cost);
-          this._turboLeft = this.num('turbo').duration;
-          this._turboElapsed = 0;
-          st.rest = WEAPONS.turbo.rest;
+          this._charge = this.num('turbo').charge;
+          this._tired = 0;
+          // It cannot be wound up again before the engine has its breath back.
+          st.rest = this.num('turbo').tired;
           effects.push({ type: 'fx', kind: 'turbo', x: player.x, z: player.z, by: 'player' });
+        } else if (id === 'oil') {
+          this.bars = Math.max(0, this.bars - WEAPONS.oil.cost);
+          this._oilLeft = this.num('oil').duration;
+          st.rest = WEAPONS.oil.rest;
+          effects.push({ type: 'fx', kind: 'oil', x: player.x, z: player.z, by: 'player' });
+        } else if (id === 'dump') {
+          const d = this.num('dump');
+          const hot = clamp(((player.temp ?? d.from) - d.cool) / (d.full - d.cool), 0.2, 1);
+          this.bars = Math.max(0, this.bars - d.cost);
+          this._dumpLeft = d.duration * hot;
+          // It takes the turbo's tiredness with it: that is the point of it.
+          this._tired = 0;
+          this.dumped = { cool: d.cool, load: d.leak * hot };
+          st.rest = d.rest;
+          effects.push({ type: 'fx', kind: 'dump', x: player.x, z: player.z, by: 'player' });
         } else if (id === 'jammer') {
           this.bars = Math.max(0, this.bars - WEAPONS.jammer.cost);
           this._jamLeft = this.num('jammer').duration;
@@ -806,6 +930,11 @@ export class Arsenal {
     }
 
     return firedShockwave;
+  }
+
+  /** HEAT DUMP has nothing to burn in a cool engine. @param {WeaponId} id @param {PlayerState} player */
+  _hotEnough(id, player) {
+    return id !== 'dump' || (player.temp ?? 0) >= WEAPONS.dump.from;
   }
 
   /**
@@ -1796,14 +1925,14 @@ export class Arsenal {
    */
   _slotView(index) {
     const id = this.slots[index];
-    if (!id) return { id, level: 0, ready: false, rest: 0, lock: null };
+    if (!id) return { id, level: 0, ready: false, rest: 0, lock: null, work: 0 };
     const w = this.num(id);
     const st = this._slotState[index];
     const lock = st.lock
       ? { id: st.lock.id, progress: clamp(st.lock.time / this.num('emp').lockTime, 0, 1) }
       : null;
-    const active = (id === 'turbo' && this._turboLeft > EPS) || (id === 'jammer' && this._jamLeft > EPS);
-    const ready = this._playerStall <= EPS && !active && st.rest <= EPS && this.bars + EPS >= w.cost && !st.lock;
-    return { id, level: this.levels[index], ready, rest: st.rest, lock };
+    const active = this._runs(id);
+    const ready = this._playerStall <= EPS && !active && this._hotEnough(id, /** @type {any} */ ({ temp: this._temp })) && st.rest <= EPS && this.bars + EPS >= w.cost && !st.lock;
+    return { id, level: this.levels[index], ready, rest: st.rest, lock, work: this._work(id) };
   }
 }

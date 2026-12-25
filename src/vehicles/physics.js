@@ -87,6 +87,8 @@ export function createVehicleState(spec) {
     hop: null,
     // Oil under the tires, 0 to 1 (world/oil.js), and the push of a turbo (m/s2).
     oil: 0, push: 0,
+    // Oil poison, 0 to 1 (poison.js), and what a turbo's burst leaves of the torque.
+    poison: 0, tired: 1,
     // Road wetness 0..1 (render/weather.js, B3).
     wet: 0,
     // Nitrous (nitrous.js): the bottle 0..1 and whether it flows this step.
@@ -435,7 +437,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // the redline into over-rev, and on to the blow limit.
   if (s.shiftTimer <= 0 || dir === 0) torque += stepNitrous(s, spec, !!input.nitrous, accel, rpm, dt);
   else s.n2oOn = false;
-  torque *= thermalDerate(s.temp) * healthScale(s);
+  torque *= thermalDerate(s.temp) * healthScale(s) * s.tired;
   const wheelForce = (torque * total * spec.efficiency) / r;
   let drive = wheelForce * dir;
   if (dir !== 0 && s.engineOn) {

@@ -11,7 +11,9 @@ export const LEVELS = {
   emp: { lockTime: [0.9, 0.85, 0.75, 0.7, 0.6], stallTime: [3.5, 3.8, 4.2, 4.6, 5], damage: [30, 38, 46, 55, 65], back: [0, 0, 0.25, 0.25, 0.5] },
   shockwave: { radius: [22, 23.5, 25, 27, 30], pushNear: [14, 15, 16, 17.5, 19], damageNear: [45, 52, 60, 70, 80] },
   mine: { count: [1, 1, 1, 2, 2], maxCount: [4, 4, 5, 6, 6], damage: [35, 42, 50, 55, 65], splashRadius: [6, 6.5, 7, 7.5, 8] },
-  turbo: { duration: [2.6, 3, 3.4, 3.8, 4.2] },
+  turbo: { charge: [1.8, 1.5, 1.2, 0.9, 0.6], duration: [4, 4.8, 5.6, 6.4, 7.2], gain: [20, 23, 26, 29, 32], weak: [0.5, 0.57, 0.65, 0.72, 0.8], tired: [8, 7, 6, 5, 4], leak: [0.45, 0.3, 0.18, 0.08, 0] },
+  oil: { duration: [1.6, 2, 2.4, 2.8, 3.2], width: [1.9, 2.1, 2.4, 2.7, 3], hold: [4, 5, 6, 7, 8] },
+  dump: { duration: [2.4, 2.8, 3.2, 3.6, 4], push: [17, 18, 19, 20, 22], leak: [0.5, 0.42, 0.34, 0.27, 0.2] },
   jammer: { duration: [9, 10.5, 12, 14, 16], blind: [0.6, 0.62, 0.65, 0.68, 0.7] },
 };
 
@@ -20,7 +22,9 @@ export const WEAPON_INFO = {
   emp: { name: 'EMP', short: 'EMP', color: '#38e1ff', line: 'Locks on and kills the engine of a car ahead', text: (w) => `Lock ${w.lockTime} s, stall ${w.stallTime} s, damage ${w.damage}${w.back ? `, ${w.back} bar back` : ''}` },
   shockwave: { name: 'SHOCKWAVE', short: 'SHOCK', color: '#b48cff', line: 'Throws back everything close to you', text: (w) => `Radius ${w.radius} m, damage ${w.damageNear}` },
   mine: { name: 'STUN MINE', short: 'MINE', color: '#ffb43c', line: 'Dropped behind you, stops who drives over it', text: (w) => `${w.count > 1 ? `${w.count} at once, ` : ''}damage ${w.damage}, blast ${w.splashRadius} m` },
-  turbo: { name: 'TURBO', short: 'TURBO', color: '#ff6a3d', line: 'A long burst of speed', text: (w) => `${w.duration} s of push` },
+  turbo: { name: 'TURBO', short: 'TURBO', color: '#ff6a3d', line: 'Winds up, then a long burst; the engine is tired after', text: (w) => `${w.charge} s to wind up, ${w.duration} s of burst, ${w.leak ? `${w.leak > 0.2 ? 'leaks oil' : 'leaks a little oil'}` : 'no oil leaks'}` },
+  oil: { name: 'OIL TRAIL', short: 'OIL', color: '#d8a531', line: 'Pours oil from the bumper', text: (w) => `${w.duration} s, ${(w.width * 2).toFixed(1)} m wide, tires stay slick for ${w.hold} s` },
+  dump: { name: 'HEAT DUMP', short: 'DUMP', color: '#ff3d7f', line: 'Burns the engine\'s heat as speed, leaves oil poison', text: (w) => `Up to ${w.duration} s of push, cools the engine, ${Math.round(w.leak * 100)}% oil poison` },
   jammer: { name: 'JAMMER', short: 'JAMMER', color: '#59e08a', line: 'The police see less far and cannot lock on', text: (w) => `${w.duration} s, they see ${Math.round(w.blind * 100)}% less far` },
 };
 

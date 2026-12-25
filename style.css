@@ -1206,6 +1206,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 #hud .no-dials .gauges,
 #hud .no-dials .hs-track,
+#hud .no-dials .hs-poison,
 #hud .no-dials .hs-fill { visibility: hidden; }
 #hud .no-dials .hud-status { transform: scale(1.6); transform-origin: 40% 100%; }
 #hud .hud-status {
@@ -1226,6 +1227,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   stroke-width: 4;
   stroke-linecap: butt;
 }
+#hud .hs-poison { fill: none; stroke: #b4d334; stroke-width: 5; }
 #hud .hs-track { stroke: rgba(255, 255, 255, 0.18); }
 #hud .hs-fill.blink { animation: hs-blink 0.5s steps(2, start) infinite; }
 @keyframes hs-blink {

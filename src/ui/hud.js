@@ -8,7 +8,7 @@ import { AREA_JP } from '../world/layout.js';
 
 /**
  * Pure car status readout for the speedometer's hull arc, tire icon and engine text.
- * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead' } | null | undefined} state
+ * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, tired?: boolean } | null | undefined} state
  */
 export function statusView(state) {
   const hull = clamp(state?.hull ?? 1, 0, 1);
@@ -19,15 +19,17 @@ export function statusView(state) {
     return t === 'flat' || t === 'gone' ? t : 'ok';
   });
   const engine = state?.engine === 'off' || state?.engine === 'dead' ? state.engine : 'on';
+  const poison = clamp(state?.poison ?? 0, 0, 1);
   const showHull = hull < 0.98;
   const hullColor = hull > 0.6 ? '#ffffff' : hull >= 0.3 ? '#ffb43c' : '#ff3b2f';
   const hullBlink = showHull && hull < 0.3;
   const hullPctText = `${Math.round(hull * 100)}%`;
   const showTires = tires.some((t) => t !== 'ok');
-  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : '';
-  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : '';
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : poison > 0.02 ? 'OIL POISON' : state?.tired ? 'ENGINE TIRED' : '';
+  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : poison > 0.02 ? POISON_COLOR : state?.tired ? '#ffb43c' : '';
   return {
     hull,
+    poison,
     showHull,
     hullColor,
     hullBlink,
@@ -41,6 +43,9 @@ export function statusView(state) {
 }
 
 const HULL_ARC_D = 'M 172 396 A 106 106 0 0 1 172 184';
+/** Just inside the hull's, since it eats the hull. */
+const POISON_ARC_D = 'M 172 391 A 101 101 0 0 1 172 189';
+const POISON_COLOR = '#b4d334';
 
 export class Hud {
   /** @param {HTMLElement} ui */
@@ -191,6 +196,7 @@ export class Hud {
       <svg viewBox="0 0 300 400" aria-hidden="true">
         <path class="hs-track" d="${HULL_ARC_D}" />
         <path class="hs-fill" d="${HULL_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
+        <path class="hs-poison" d="${POISON_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
         <text class="hs-pct heavy" x="126" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
         <g class="hs-tires" transform="translate(46, 372) scale(1.5)">
           <rect class="hs-tire" data-tire="0" x="0" y="0" width="4" height="8" rx="0.8" />
@@ -204,6 +210,7 @@ export class Hud {
     this.statusEl = svg;
     this.statusTrackEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-track'));
     this.statusFillEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-fill'));
+    this.statusPoisonEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-poison'));
     this.statusPctEl = /** @type {SVGTextElement | null} */ (svg.querySelector('.hs-pct'));
     this.statusTiresEl = /** @type {SVGGElement | null} */ (svg.querySelector('.hs-tires'));
     this.statusTireEls = svg.querySelectorAll ? Array.from(svg.querySelectorAll('.hs-tire')).map((n) => /** @type {SVGRectElement} */ (n)) : [];
@@ -215,7 +222,7 @@ export class Hud {
 
   /**
    * Updates the car's hull arc, flat/gone tire diagram and engine status beside/inside the dial.
-   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead' } | null} state
+   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, tired?: boolean } | null} state
    */
   status(state) {
     const v = statusView(state);
@@ -234,6 +241,10 @@ export class Hud {
     });
     cache('hullOffset', offsetStr, () => {
       this.statusFillEl?.setAttribute('stroke-dashoffset', offsetStr);
+    });
+    const poisonStr = (1 - v.poison).toFixed(2);
+    cache('poison', poisonStr, () => {
+      this.statusPoisonEl?.setAttribute('stroke-dashoffset', poisonStr);
     });
     cache('hullColor', v.hullColor, () => {
       if (this.statusFillEl) this.statusFillEl.style.stroke = v.hullColor;

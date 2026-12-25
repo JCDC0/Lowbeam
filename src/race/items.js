@@ -19,7 +19,7 @@ export const RARITIES = [
  * @typedef {ReturnType<typeof noMods>} RunMods
  */
 export const noMods = () => ({
-  n2oTime: 1, n2oPush: 0, scoop: 1, charge: 1, bounty: 1, slip: 1, hide: 1, grip: 1,
+  n2oTime: 1, n2oPush: 0, n2oClean: 0, scoop: 1, charge: 1, bounty: 1, slip: 1, hide: 1, grip: 1,
   armor: 1, heavy: 1, ram: 1, shield: 0, weld: 0, heal: 0, mend: 0, deflect: 0, bust: 0,
   reach: 0, luck: 0, range: 1, time: 1, spark: 0, needle: 0, bars: 0, mirror: 0, enemy: 0,
   overflow: false, burner: false, phoenix: false, breaker: false, twice: false, nose: false,
@@ -36,7 +36,7 @@ const less = (k, n) => 1 / (1 + k * n);
 
 /** @type {ItemDef[]} */
 export const ITEMS = [
-  { id: 'nitroTank', name: 'NITRO TANK', rarity: 0, max: 4, icon: 'bottle', tag: 'speed', text: (n) => `+${pct(0.2 * n)} nitrous time`, set: (m, n) => (m.n2oTime = 1 + 0.2 * n) },
+  { id: 'nitroTank', name: 'NITRO TANK', rarity: 0, max: 4, icon: 'bottle', tag: 'speed', text: (n) => `+${pct(0.2 * n)} nitrous time, and it leaks less oil`, set: (m, n) => Object.assign(m, { n2oTime: 1 + 0.2 * n, n2oClean: m.n2oClean + n }) },
   { id: 'metalPlate', name: 'METAL PLATE', rarity: 0, max: 8, icon: 'plate', tag: 'armor', text: (n) => `${pct(1 - less(0.1, n))} less damage, ${3 * n}% heavier`, set: (m, n) => Object.assign(m, { armor: less(0.1, n), heavy: 1 + 0.03 * n }) },
   { id: 'battery', name: 'SPARE BATTERY', rarity: 0, max: 6, icon: 'battery', tag: 'weapon', text: (n) => `+${pct(0.12 * n)} weapon charge`, set: (m, n) => (m.charge = 1 + 0.12 * n) },
   { id: 'softRubber', name: 'SOFT RUBBER', rarity: 0, max: 5, icon: 'tire', tag: 'speed', text: (n) => `+${2 * n}% grip`, set: (m, n) => (m.grip = 1 + 0.02 * n) },
@@ -45,7 +45,7 @@ export const ITEMS = [
   { id: 'luckyCharm', name: 'LUCKY CHARM', rarity: 0, max: 6, icon: 'star', text: (n) => `+${(0.1 * n).toFixed(1)} luck`, set: (m, n) => (m.luck = 0.1 * n) },
   { id: 'streetCut', name: 'STREET CUT', rarity: 0, max: 4, icon: 'coin', text: (n) => `+${pct(0.15 * n)} bounty`, set: (m, n) => (m.bounty = 1 + 0.15 * n) },
 
-  { id: 'potentRecipe', name: 'POTENT RECIPE', rarity: 1, max: 4, icon: 'flask', tag: 'speed', text: (n) => `Nitrous pushes ${8 * n} points harder`, set: (m, n) => (m.n2oPush = 0.08 * n) },
+  { id: 'potentRecipe', name: 'POTENT RECIPE', rarity: 1, max: 4, icon: 'flask', tag: 'speed', text: (n) => `Nitrous pushes ${8 * n} points harder and leaks less oil`, set: (m, n) => Object.assign(m, { n2oPush: 0.08 * n, n2oClean: m.n2oClean + n }) },
   { id: 'shield', name: 'SHIELD', rarity: 1, max: 4, icon: 'shield', tag: 'armor', text: (n) => `A hard hit does nothing, every ${53 - 8 * n} s`, set: (m, n) => (m.shield = 53 - 8 * n) },
   { id: 'heavyBumper', name: 'HEAVY BUMPER', rarity: 1, max: 5, icon: 'ram', tag: 'armor', text: (n) => `Your rams hurt ${12 * n}% more`, set: (m, n) => (m.ram = 1 + 0.12 * n) },
   { id: 'rainTires', name: 'RAIN TIRES', rarity: 1, max: 3, icon: 'tire', tag: 'speed', text: (n) => `${pct(1 - less(0.45, n))} less grip lost on water and oil`, set: (m, n) => (m.slip = less(0.45, n)) },

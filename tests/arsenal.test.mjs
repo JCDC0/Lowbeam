@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { levelOf } from '../src/weapons/levels.js';
 import assert from 'node:assert/strict';
 import {
   Arsenal,
@@ -708,36 +709,73 @@ test('1/30 and 1/120 steps agree within one step and share deterministic output'
   assert.deepEqual(runScenario(1 / 60), runScenario(1 / 60));
 });
 
-test('turbo costs 1, lasts 2.6 s, eases in over 0.12 s and out over 0.5 s, and rests 2.0 s after', () => {
+/** Runs a weapon of the engine for some seconds and keeps what it orders. */
+function runEngine(slot, seconds, { level = 1, player = {} } = {}) {
   const a = new Arsenal();
-  const start = a.step(0.06, makeScene({ fire: [false, false, false, true, false] }));
-  near(start.view.bars, 0);
-  near(start.playerBoost, 0.5, 1e-6, 'halfway eased in at 0.06 s');
-  assert.equal(start.view.slots[3].ready, false);
-  near(start.view.slots[3].rest, 2.0);
-  assert.ok(start.effects.some((e) => e.type === 'fx' && e.kind === 'turbo' && e.by === 'player'));
+  a.equip([null, null, null, { id: slot, level }, null]);
+  const scene = (fire) => makeScene({ fire: [false, false, false, fire, false], player: { x: 0, z: 0, yaw: 0, vx: 0, vz: 40, speed: 40, temp: 100, ...player } });
+  const log = [];
+  for (let i = 0; i < seconds * 60; i++) {
+    const { view } = a.step(1 / 60, scene(i === 0));
+    log.push({ t: (i + 1) / 60, ...a.engine, slot: view.slots[3], dumped: a.dumped });
+  }
+  return { a, log };
+}
 
-  const full = a.step(0.06, makeScene());
-  near(full.playerBoost, 1.0, 1e-6, 'full boost at 0.12 s');
+test('a turbo winds up and leaks, bursts for longer than before, and leaves the engine tired', () => {
+  for (const level of [1, 5]) {
+    const w = levelOf('turbo', level);
+    const { a, log } = runEngine('turbo', w.charge + w.duration + w.tired + 0.5, { level });
+    const of = (phase) => log.filter((l) => l.phase === phase);
+    near(of('charge').length / 60, w.charge, 0.05);
+    near(of('burst').length / 60, w.duration, 0.05);
+    near(of('tired').length / 60, w.tired, 0.05);
+    near(log.reduce((sum, l) => sum + l.leak / 60, 0), w.leak, 0.02, 'the oil of a burst');
+    assert.ok(of('charge').every((l) => l.push === 0 && l.torque === 1));
+    assert.equal(Math.max(...of('burst').map((l) => l.push)), WEAPONS.turbo.push);
+    near(Math.min(...of('tired').map((l) => l.torque)), w.weak, 1e-6);
+    assert.equal(log.at(-1).torque, 1, 'and gets over it');
+    assert.ok(!of('tired')[3].slot.ready && log.at(-1).slot.rest === 0);
+    assert.equal(a.engine.phase, '');
+  }
+  assert.equal(levelOf('turbo', 5).leak, 0, 'the best one is clean');
+});
 
-  const mid = a.step(1.98, makeScene());
-  near(mid.playerBoost, 1.0, 1e-6, 'still full boost at 2.10 s');
+test('a burst has a top speed of its own', () => {
+  const fast = runEngine('turbo', 3, { player: { speed: 40 } }).a;
+  assert.equal(fast._cap, WEAPONS.turbo.floor);
+  const scene = makeScene({ player: { x: 0, z: 0, yaw: 0, vx: 0, vz: 61, speed: 61 } });
+  fast.step(1 / 60, scene);
+  assert.equal(fast.engine.push, 0);
+});
 
-  const outHalf = a.step(0.25, makeScene());
-  near(outHalf.playerBoost, 0.5, 1e-6, 'halfway eased out at 2.35 s');
+test('HEAT DUMP needs a hot engine, and turns its heat and tiredness into speed and oil poison', () => {
+  const cold = runEngine('dump', 0.5, { player: { temp: 86 } });
+  assert.ok(cold.log.every((l) => l.push === 0 && !l.slot.ready) && !cold.a.dumped);
+  assert.equal(cold.a.bars, 1, 'and costs nothing');
+  const warm = runEngine('dump', 3, { player: { temp: 100 } });
+  const hot = runEngine('dump', 3, { player: { temp: 118 } });
+  const pushed = (r) => r.log.reduce((sum, l) => sum + l.push / 60, 0);
+  assert.ok(pushed(hot) > pushed(warm) * 1.5 && pushed(warm) > 8, `${pushed(warm)} and ${pushed(hot)}`);
+  assert.equal(hot.a.dumped.cool, 84);
+  near(hot.a.dumped.load, 0.5);
+  const a = new Arsenal();
+  a.equip([{ id: 'turbo', level: 1 }, { id: 'dump', level: 1 }, null, null, null]);
+  a._tired = 6;
+  a.step(1 / 60, makeScene({ player: { x: 0, z: 0, yaw: 0, vx: 0, vz: 40, speed: 40, temp: 110 }, fire: [false, true, false, false, false] }));
+  a.step(1 / 60, makeScene());
+  assert.equal(a.engine.torque, 1);
+});
 
-  const ended = a.step(0.25, makeScene());
-  near(ended.playerBoost, 0, 1e-6, 'boost over at 2.60 s');
-  near(ended.view.slots[3].rest, 2.0, 1e-6, '2.0 s rest begins after turbo finishes');
-
-  a.earn(1);
-  const resting = a.step(1.9, makeScene({ fire: [false, false, false, true, false] }));
-  assert.equal(resting.playerBoost, 0);
-  assert.equal(resting.view.slots[3].ready, false);
-
-  const ready = a.step(0.11, makeScene());
-  assert.equal(ready.view.slots[3].ready, true);
-  assert.equal(ready.view.slots[3].rest, 0);
+test('OIL TRAIL pours wider, longer and stickier oil the better it is', () => {
+  const poured = [1, 5].map((level) => {
+    const { log } = runEngine('oil', 5, { level });
+    const on = log.filter((l) => l.oil);
+    return [on.length / 60, on[0].oil.width, on[0].oil.hold];
+  });
+  near(poured[0][0], 1.6, 0.05);
+  near(poured[1][0], 3.2, 0.05);
+  assert.ok(poured[1][1] > poured[0][1] && poured[1][2] === 8);
 });
 
 test('jammer lasts 9 s, sets jam/jamming, breaks police locks, blocks new ones, blinds helis within 260 m, rests 4 s', () => {

@@ -1052,3 +1052,41 @@ test("in a customer's car the tow prompt names what is charged, for the player's
     drive.hud.prompt = say;
   }
 });
+
+test('OIL TRAIL lies behind the car without gaps, and who drives into it slips on for seconds', () => {
+  freshRun({}, ['oil']);
+  drive.arsenal.bars = 3;
+  const s = putOn('c1-f', 3000, 50);
+  drive.oil.clear();
+  for (let i = 0; i < 60; i++) {
+    drive.coasting = { speed: 50, left: null };
+    drive.traffic.agents.length = 0;
+    if (i === 1) drive.queuedFire[0] = true;
+    drive.coast(1 / 20);
+  }
+  drive.coasting = null;
+  const trail = drive.oil.list.filter((o) => o.hold > 2).map((o) => Math.hypot(o.x - s.x, o.z - s.z)).sort((a, b) => a - b);
+  assert.ok(trail.length > 20, `${trail.length}`);
+  assert.ok(trail.at(-1) - trail[0] > 55, 'long');
+  for (let i = 1; i < trail.length; i++) assert.ok(trail[i] - trail[i - 1] < 3.6, `gap of ${(trail[i] - trail[i - 1]).toFixed(1)} m`);
+
+  const a = meetRacer(60);
+  const o = drive.oil.drop(a.x, a.y, a.z, 2.5, 1, 6);
+  assert.ok(o);
+  drive.stepWreckage(1 / 60, drive.car.state);
+  assert.equal(a.mode, 'knocked');
+  assert.ok(a.oilUntil > drive.traffic.time + 5);
+  drive.oil.clear();
+  freshRun();
+});
+
+test('a drip from an exhaust makes a car slippery for a second and spins nobody', () => {
+  freshRun();
+  const a = meetRacer(60);
+  drive.oil.clear();
+  drive.oil.drop(a.x, a.y, a.z, 0.8, 0.62, 1);
+  drive.stepWreckage(1 / 60, drive.car.state);
+  assert.equal(a.mode, 'drive');
+  assert.ok(a.oilUntil > drive.traffic.time + 0.9 && a.oilUntil < drive.traffic.time + 1.2);
+  drive.oil.clear();
+});

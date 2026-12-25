@@ -28,6 +28,7 @@ import { DebrisView } from './traffic/debris-view.js';
 import { launch, stepHop } from './traffic/tumble.js';
 import { OilSlicks } from './world/oil.js';
 import { OilView } from './world/oil-view.js';
+import { addPoison, stepPoison } from './vehicles/poison.js';
 import { battered, bodyCost, crash, mendBody, rise, spikeTires } from './vehicles/damage.js';
 import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
@@ -152,12 +153,12 @@ const START_TIME = 0.7;
 const GARAGE_REST = 6;
 /** Seconds after the end of the car until it is towed, or the police have it. */
 const WRECK_WAIT = 4.5;
-/** The most speed a turbo adds each second (m/s2). */
-const TURBO_PUSH = 14;
 /** Parts, slicks and slides happen this near the player (m). */
 const DEBRIS_RANGE = 170;
 /** Meters between two drops of a trail of oil. */
 const OIL_STEP = 1.3;
+/** The same for what the exhaust drips and for OIL TRAIL, and the drop from an exhaust: seconds it makes a car slippery, which is no spin. */
+const DRIP = { step: 1.2, r: 0.5, amount: 0.62, hold: 1, pour: 2.4 };
 /** Cars of the traffic one spike strip has spikes for. */
 const STRIP_CARS = 4;
 /** Banner words for each pursuit start cause. @type {Record<string, string>} */
@@ -345,6 +346,11 @@ export class Drive {
     world.shadows.movers.add(this.boxView.group);
     /** Meters since the last drop of oil: the player's (0) and the hurt units'. @type {Map<number, number>} */
     this.oilRun = new Map();
+    /** Meters since the exhaust dripped and OIL TRAIL poured, seconds the player's tires stay oily, and what the turbo was doing. */
+    this.dripRun = 0;
+    this.pourRun = 0;
+    this.oilHeld = 1.1;
+    this.turboPhase = '';
     this.sparkTimer = 0;
     /** What the car slides along this frame, for the ear. @type {import('./audio/contact-sounds.js').Rub | null} */
     this.rub = null;
@@ -985,6 +991,28 @@ export class Drive {
     return true;
   }
 
+  /** What the turbo and HEAT DUMP do to the engine. @param {any} s */
+  stepEngineWeapons(s) {
+    const { engine, dumped } = this.arsenal;
+    s.push = s.engineOn ? engine.push : 0;
+    s.tired = engine.torque;
+    if (dumped) {
+      this.arsenal.dumped = null;
+      s.temp = dumped.cool;
+      addPoison(s, dumped.load);
+      s.fx.pops++;
+      this.bump(6);
+      audio.weapon('dump');
+    }
+    if (engine.phase === this.turboPhase) return;
+    this.turboPhase = engine.phase;
+    if (engine.phase === 'charge') audio.weapon('charge', undefined, this.arsenal.num('turbo').charge);
+    else if (engine.phase === 'burst') {
+      this.bump(7);
+      audio.weapon('burst');
+    }
+  }
+
   /** The line of this weapon on the skill bar flashes. @param {import('./weapons/arsenal.js').WeaponId} id */
   fired(id) {
     const slot = this.arsenal.slots.indexOf(id);
@@ -1256,8 +1284,8 @@ export class Drive {
       duelTime: this.duel ? this.duel.time : 0,
       clear: (a, b) => clearLine(a, b, this.solid),
     });
-    const { effects, view, playerBoost, jam } = this.arsenal.step(dt, scene);
-    s.push = s.engineOn ? playerBoost * TURBO_PUSH : 0;
+    const { effects, view, jam } = this.arsenal.step(dt, scene);
+    this.stepEngineWeapons(s);
     this.jam = jam;
     const { fx } = applyEffects(effects, this.traffic, s, activeHelis);
     this.weaponView = view;
@@ -1364,7 +1392,11 @@ export class Drive {
         }
       } else if (/** @type {string} */ (e.kind) === 'turbo') {
         this.fired('turbo');
-        this.bump(4);
+      } else if (e.kind === 'dump') {
+        this.fired('dump');
+      } else if (e.kind === 'oil') {
+        this.fired('oil');
+        audio.weapon('oil');
       } else if (/** @type {string} */ (e.kind) === 'jammer') {
         this.fired('jammer');
         this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: this.arsenal.num('jammer').duration });
@@ -1690,6 +1722,26 @@ export class Drive {
       this.oil.drop(c.x - Math.sin(c.yaw) * back + Math.cos(c.yaw) * w, c.y, c.z - Math.cos(c.yaw) * back - Math.sin(c.yaw) * w, r * (0.7 + 0.6 * Math.random()));
     };
     if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
+    const drip = stepPoison(s, dt, this.arsenal.engine.leak);
+    const far = Math.max(1, s.speed) * dt;
+    if (drip > 0 && s.contact && !s.air) {
+      this.dripRun += far * (0.4 + 0.6 * drip);
+      if (this.dripRun > DRIP.step) {
+        this.dripRun = 0;
+        const pipe = this.car.fx.pipeAt?.();
+        if (pipe) this.oil.drop(pipe.x, s.y, pipe.z, DRIP.r * (0.8 + 0.5 * Math.random()), DRIP.amount, DRIP.hold);
+      }
+    }
+    const pour = this.arsenal.engine.oil;
+    if (pour && !s.air) {
+      this.pourRun += s.speed * dt;
+      const [sx, sz, back] = [Math.sin(s.yaw), Math.cos(s.yaw), spec.length * 0.5 + pour.width * 0.7];
+      // Several a frame when the frames are long, or the trail would have gaps.
+      for (; this.pourRun > DRIP.pour; this.pourRun -= DRIP.pour) {
+        const at = back + this.pourRun - DRIP.pour;
+        this.oil.drop(s.x - sx * at, s.y, s.z - sz * at, pour.width, 1, pour.hold);
+      }
+    } else this.pourRun = DRIP.pour;
     const strip = this.police.spikes;
     for (const a of this.traffic.agents) {
       if (!near(a) || a.barrier) continue;
@@ -1702,13 +1754,22 @@ export class Drive {
       }
       if (a.mode === 'drive' && a.speed > 9) {
         const k = this.oil.at(a.x, a.z, a.y);
-        if (k > 0.25 && this.traffic.slip(a, k) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
+        const { held } = this.oil;
+        if (k > 0.25) a.oilUntil = Math.max(a.oilUntil ?? 0, this.traffic.time + held);
+        // Who drove through the oil of a weapon goes on spinning out well after it.
+        if (k > 0.25 && held > 2) a.oilSpin = a.oilUntil;
+        const slick = this.traffic.time < (a.oilSpin ?? 0);
+        if (((k > 0.25 && held > DRIP.hold) || slick) && this.traffic.slip(a, Math.max(k, slick ? 0.45 : 0)) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
       }
     }
     for (const id of this.oilRun.keys()) if (id && !this.traffic.agents.some((a) => a.id === id)) this.oilRun.delete(id);
     this.oil.step(dt);
     // The tires stay oily for a moment after a slick.
-    s.oil = s.contact && !s.air ? Math.max(s.speed > 3 ? this.oil.at(s.x, s.z, s.y) : 0, s.oil - dt / 1.1) : s.oil;
+    if (s.contact && !s.air) {
+      const under = s.speed > 3 ? this.oil.at(s.x, s.z, s.y) : 0;
+      if (under >= s.oil && under > 0) this.oilHeld = this.oil.held || 1.1;
+      s.oil = Math.max(under, s.oil - dt / this.oilHeld);
+    }
 
     this.sparkTimer -= dt;
     if (this.sparkTimer <= 0) {
@@ -3118,7 +3179,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
-    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off' });
+    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', poison: s.poison, tired: s.tired < 0.99 });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     this.hud.prompt(prompt, cockpit);
     this.stepDuel(dt);

@@ -264,4 +264,5 @@ export function rise(s, hull) {
 export function mendBody(s) {
   Object.assign(s, freshDamage());
   s.hop = null;
+  s.poison = 0;
 }

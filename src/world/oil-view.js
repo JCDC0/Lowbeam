@@ -19,8 +19,10 @@ varying vec3 vWorldPos;
 varying vec3 vWorldN;
 varying float vSeed;
 varying float vFade;
+varying float vThick;
 
 void main() {
+  vThick = aOil.w;
   vUv = uv;
   vSeed = aOil.x;
   vFade = aOil.y;
@@ -50,6 +52,7 @@ varying vec3 vWorldPos;
 varying vec3 vWorldN;
 varying float vSeed;
 varying float vFade;
+varying float vThick;
 
 float hash21(vec2 p) {
   p = fract(p * vec2(127.1, 311.7));
@@ -161,6 +164,8 @@ void main() {
   float sheen = grazing * mix(0.32, 0.58, 1.0 - inner) * clamp(0.14 + lum * 1.3, 0.0, 1.0);
 
   vec3 col = base + skyRefl * mix(0.55, 1.0, inner) + lampRefl * 1.4 + rainbow * sheen * 0.2;
+  // The oil of a weapon has to be seen to be feared, on a dark road too: black, with veins of color in its skin.
+  col += vThick * rainbow * vec3(0.8, 0.75, 1.0) * smoothstep(0.52, 0.8, fbm3(np * 0.9 + 3.7)) * (0.1 + 0.32 * grazing);
   float fogDepth = length(vWorldPos - cameraPosition);
   float fogFactor = smoothstep(fogNear, fogFar, fogDepth);
   col = mix(col, fogColor, fogFactor);
@@ -288,7 +293,7 @@ export class OilView {
       arr[i * 4] = s.seed;
       arr[i * 4 + 1] = dry * s.amount;
       arr[i * 4 + 2] = s.r;
-      arr[i * 4 + 3] = s.age;
+      arr[i * 4 + 3] = s.hold > 2 ? 1 : 0;
     }
     if (rebuild) {
       this.mesh.instanceMatrix.needsUpdate = true;

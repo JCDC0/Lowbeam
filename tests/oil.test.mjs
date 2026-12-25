@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { OIL, OilSlicks } from '../src/world/oil.js';
 
 test('OIL constants match specification', () => {
-  assert.deepEqual(OIL, { max: 220, life: 55, dry: 12, merge: 0.6 });
+  assert.deepEqual(OIL, { max: 340, life: 55, dry: 12, merge: 0.6 });
 });
 
 test('drop clamps radius and merges within merge fraction of radius', () => {
@@ -11,7 +11,7 @@ test('drop clamps radius and merges within merge fraction of radius', () => {
   const small = oil.drop(0, 0, 0, 0.05);
   assert.equal(small.r, 0.3);
   const big = oil.drop(20, 0, 0, 5.0);
-  assert.equal(big.r, 2.6);
+  assert.equal(big.r, 3.2);
 
   const base = oil.drop(50, 0, 50, 1.0, 0.6);
   const v0 = oil.version;
@@ -83,4 +83,19 @@ test('oil step timing diagnostic with full pool', (t) => {
   const ms = (performance.now() - t0) / iters;
   t.diagnostic(`OilSlicks.step (220 slicks): ${ms.toFixed(4)} ms`);
   assert.ok(ms < 1);
+});
+
+test('the oil of a weapon holds on to the tires for longer than what drips from an exhaust', () => {
+  const oil = new OilSlicks();
+  oil.drop(0, 0, 0, 2, 1, 6);
+  oil.drop(40, 0, 0, 0.5, 0.62, 1);
+  oil.at(0, 0, 0);
+  assert.equal(oil.held, 6);
+  oil.at(40, 0, 0);
+  assert.equal(oil.held, 1);
+  oil.at(80, 0, 0);
+  assert.equal(oil.held, 0);
+  oil.drop(0.2, 0, 0, 0.5, 0.62, 1);
+  oil.at(0, 0, 0);
+  assert.equal(oil.held, 6, 'a drip on it does not thin it');
 });

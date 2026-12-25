@@ -45,7 +45,7 @@ import { RACE } from '../race/street-race.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, pullout?: { yaw: number, dist: number } | null,
+ *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, pullout?: { yaw: number, dist: number } | null,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
@@ -1012,7 +1012,7 @@ export class TrafficSim {
    * @param {Agent} a @param {number} k how oily, 0 to 1
    */
   slip(a, k) {
-    if (a.mode !== 'drive' || a.barrier || a.speed < 9 || this.time < (a.slipAt ?? -9) + 5) return false;
+    if (a.mode !== 'drive' || a.barrier || a.speed < 9 || this.time < (a.slipAt ?? -9) + (this.time < (a.oilSpin ?? 0) ? 2.6 : 5)) return false;
     a.slipAt = this.time;
     a.mode = 'knocked';
     a.knockAge = 0;
@@ -2999,7 +2999,7 @@ export class TrafficSim {
     }
     const diff = wrapAngle(aimYaw - a.yaw);
     const wet = clamp(this.weather || 0, 0, 1);
-    const latGrip = 8 * (1 - 0.25 * wet);
+    const latGrip = 8 * (1 - 0.25 * wet) * (this.time < (a.oilUntil ?? 0) ? 0.45 : 1);
     const maxTurn = maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(diff, -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;
@@ -3924,7 +3924,7 @@ export class TrafficSim {
     const p = /** @type {NonNullable<Agent['pullout']>} */ (a.pullout);
     const topSpeed = this.closingTop(a, player);
     const wet = clamp(this.weather || 0, 0, 1);
-    const latGrip = 8 * (1 - 0.25 * wet);
+    const latGrip = 8 * (1 - 0.25 * wet) * (this.time < (a.oilUntil ?? 0) ? 0.45 : 1);
     const road = a.lane.road;
     const hit = road.path.nearest(a.x, a.z);
     const offRoad = Math.hypot(a.x - hit.x, a.z - hit.z);
@@ -4000,7 +4000,7 @@ export class TrafficSim {
       aimYaw = Math.atan2(q.tx, q.tz);
     }
     const wet = clamp(this.weather || 0, 0, 1);
-    const latGrip = 8 * (1 - 0.25 * wet);
+    const latGrip = 8 * (1 - 0.25 * wet) * (this.time < (a.oilUntil ?? 0) ? 0.45 : 1);
     const maxTurn = 0.5 * maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(wrapAngle(aimYaw - a.yaw), -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;

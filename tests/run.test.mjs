@@ -7,6 +7,7 @@ import { ICONS, SPIN, faceAt, prizeText, runHtml, wheelAngle } from '../src/ui/w
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
+import { POISON, addPoison, stepPoison } from '../src/vehicles/poison.js';
 import { crash, rise, total, spikeTires } from '../src/vehicles/damage.js';
 import { Arsenal, MAX_BARS, WEAPONS } from '../src/weapons/arsenal.js';
 import { applyEarn, setBars } from '../src/weapons/bridge.js';
@@ -563,17 +564,48 @@ test('a spike deflector is only offered where spike strips lie', () => {
   assert.equal(ITEM_BY_ID.get('deflector').max, 1);
 });
 
-test('three turbos in top gear leave the engine of every car whole', () => {
+test('burst after burst in top gear leaves the engine of every car whole', () => {
   for (const spec of CARS) {
     for (const kmh of [144, 198, 234]) {
       const s = createVehicleState(spec);
       placeVehicle(s, spec, 0, 0, 0, flat);
       Object.assign(s, { vz: kmh / 3.6, speed: kmh / 3.6, ignition: true, engineOn: true });
-      for (let i = 0; i < 120 * 21; i++) {
-        s.push = i % 840 < 528 ? 14 : 0;
+      for (let i = 0; i < 120 * 24; i++) {
+        s.push = i % 960 < 864 ? 14 : 22;
+        if (s.speed > 95) s.push = 0;
         stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false }, flat, 1 / 120);
       }
       assert.ok(!s.blown && s.damage < 0.3, `${spec.id} from ${kmh}: ${s.damage.toFixed(2)}${s.blown ? ' blown' : ''}`);
     }
   }
+});
+
+test('oil poison builds up with a weak nitrous system, eats the hull and fades, and never ends the car', () => {
+  const car = (/** @type {any} */ run, over = {}) => ({ hull: 1, poison: 0, n2oOn: true, push: 0, totaled: false, run, ...over });
+  const bottle = (/** @type {any} */ s) => {
+    let drip = 0;
+    for (let i = 0; i < 8 * 60; i++) drip = Math.max(drip, stepPoison(s, 1 / 60));
+    return drip;
+  };
+  const weak = car(noMods());
+  assert.ok(bottle(weak) > 0.9, 'it drips');
+  near(weak.poison, POISON.bottle, 0.01);
+  assert.ok(weak.hull < 0.99 && weak.hull > 0.95, `${weak.hull}`);
+  weak.n2oOn = false;
+  for (let i = 0; i < 60 * 12; i++) stepPoison(weak, 1 / 60);
+  assert.equal(weak.poison, 0);
+  const { hull } = weak;
+  stepPoison(weak, 1);
+  assert.equal(weak.hull, hull, 'over is over');
+
+  const clean = car(owning({ nitroTank: 2, potentRecipe: 2 }).mods);
+  assert.equal(bottle(clean), 0);
+  assert.equal(clean.hull, 1);
+
+  const bad = car(noMods(), { hull: 0.2, n2oOn: false });
+  for (let i = 0; i < 60 * 200; i++) {
+    addPoison(bad, 0.01);
+    stepPoison(bad, 1 / 60);
+  }
+  assert.equal(bad.hull, POISON.floor);
 });

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.62.0 (2026-12-25)
+
+The turbo anew, oil, and engine heat as a weapon (Jc).
+
+- TURBO winds up first (1.8 s at level 1, 0.6 at level 5), then bursts for 4 to 7 s to a top speed of its own, and leaves the engine tired for 8 to 4 s. A weak one leaks oil from the exhaust while it winds up, a level 5 one none.
+- Nitrous leaks a little too, until the car has four nitrous items (NITRO TANK, POTENT RECIPE).
+- That oil is poison to the car: pale smoke, OIL POISON and a green arc by the speedometer, and the hull goes down slowly until it has burnt off. It never ends the car by itself, and a garage clears it. A car that drives over a drip is slippery for a second.
+- OIL TRAIL, a new weapon: wide black oil from the bumper. Who drives into it spins out, and stays slippery for 4 to 8 s after leaving it.
+- HEAT DUMP, a new weapon: turns the heat of the engine into a burst of speed, takes the tiredness of the turbo with it, and leaves oil poison. It needs a hot engine.
+- The skill bar shows how much of a weapon at work is left.
+
 ## 0.61.0 (2026-12-25)
 
 Boxes instead of bonus cards, and weapons that are found (Jc; `tasks/P29-1-item-boxes-and-weapons.md`).

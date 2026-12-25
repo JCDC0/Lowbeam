@@ -1,0 +1,32 @@
+/**
+ * Oil poison (0.62.0, Jc, after ULTRAKILL: power is paid for with a harm that builds up and fades). A weak turbo, a weak nitrous system and HEAT DUMP
+ * push oil through the engine: it drips from the exhaust, burns with black smoke and eats the hull until it is gone. Pure, no three.js.
+ */
+
+/**
+ * `fade` is how much of a full load is gone a second while nothing adds to it, `hurt` the hull a full load takes a second, `floor` the hull it leaves,
+ * `bottle` the load of a whole bottle of nitrous, and `clean` what is left of that by the nitrous items the car has.
+ */
+export const POISON = { fade: 0.055, hurt: 0.014, floor: 0.1, bottle: 0.4, clean: [1, 0.7, 0.45, 0.2, 0] };
+
+/** @param {any} s vehicle state @param {number} load */
+export function addPoison(s, load) {
+  if (load > 0 && !s.totaled) s.poison = Math.min(1, (s.poison ?? 0) + load);
+}
+
+/**
+ * One step: what the nitrous adds, what fades, what it costs the hull. It never ends the car by itself.
+ * @param {any} s vehicle state @param {number} dt @param {number} [leak] load a second from the weapons
+ * @returns {number} how hard oil drips from the exhaust now, 0 to 1
+ */
+export function stepPoison(s, dt, leak = 0) {
+  const run = s.run;
+  // The free nitrous of AFTERBURNER goes with the turbo, which has oil of its own.
+  const own = s.n2oOn && !(run?.burner && s.push > 0);
+  const nitrous = own ? (POISON.bottle / (8 * (run?.n2oTime ?? 1))) * (POISON.clean[Math.min(4, run?.n2oClean ?? 0)] ?? 0) : 0;
+  const more = nitrous + leak;
+  if (more > 0) addPoison(s, more * dt);
+  else s.poison = Math.max(0, (s.poison ?? 0) - POISON.fade * dt);
+  if (s.poison > 0 && !s.totaled && s.hull > POISON.floor) s.hull = Math.max(POISON.floor, s.hull - POISON.hurt * s.poison * dt);
+  return Math.min(1, more / 0.05);
+}
