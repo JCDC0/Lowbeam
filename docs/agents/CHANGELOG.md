@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.53.0 (2026-12-25)
+
+- The main menu is after ulolTris (Jc): slanted tabs with a list of bars under each, a panel that explains the bar in focus, and the car on the right. Car, paint, gearbox, weather, time of day and the volumes of sound, music and engine change right in it. Enter still starts the drive.
+- The loading screen has a slanted bar cut into pieces with light running ahead of it, paced by the measured time of every step.
+- A drive that finishes loading in a tab nobody looks at waits in the pause screen.
+
 ## 0.52.4 (2026-12-25)
 
 - Closing or reloading the page in a pursuit is a bust (Jc: "Count it as a bust"): the fine, the bounty at risk and the run. The next drive says so.

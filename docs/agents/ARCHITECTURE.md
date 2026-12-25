@@ -234,7 +234,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/audio/catalog.js`, `library.js`, `library-rules.js` | The music the game can play: `assets/music/tracks.json` and the player's own folders and songs (IndexedDB, `library.js`) put together with the saved music settings (`catalog.js`: `loadCatalog`, `setOption`, `setLock`, `setFolderEnabled`, `toggleFolderMood`, `setTrackVocal`, `addFiles`, `removeUserFolder`, `onCatalogChange`); the pure rules (audio file names, titles, ids, grouping a pick into folders, saving and applying the settings) are `library-rules.js` |
 | `src/ui/music-panel.js` | The music player in Settings: now playing and the transport, shuffle, vocals, the folders (on, roles, lock, songs, delete) and adding songs or a folder |
 | `src/ui/hud.js`, `cluster.js` | The drive HUD and the one speedometer |
-| `src/ui/menus.js`, `garage.js` | Title, main menu, settings, controls, pause, loading, toasts; the garage |
+| `src/ui/main-menu.js` | The main menu after ulolTris: tabs, the tab's bars, the panel about the bar in focus; `moveMenu` is its pure navigation |
+| `src/ui/menus.js`, `garage.js` | Title, settings, controls, pause, loading, toasts; the garage |
 | `src/ui/minimap.js`, `radar.js`, `map.js`, `route.js`, `route-hud.js` | Minimap, Tab map, GPS route; `radar.js` is the minimap's frame (`radarFrame`: world point and heading to the canvas, ahead is up) and what sight to draw for a police marker (`sightOf`) |
 | `src/weapons/arsenal.js`, `look.js`, `bridge.js`, `effects.js` | Gadget weapons (EMP, shockwave, stun mine) and police heat 3 to 5 countermeasures: pure rules (`Arsenal`), visual curves/timings (`look.js`), pure state-to-scene/effect bridge (`bridge.js`, `applyPlayerMotion`), and pooled PS1 effects (`WeaponEffects`, at most 5 draw calls) |
 | `src/ui/map-view.js` | The map screen's pure half: camera flight, zoom, the cursor's snapping, labels |
@@ -248,9 +249,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.52.4)
+## Current state (0.53.0)
 
-1035 tests pass; the type check is clean. By area:
+1037 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -749,7 +750,7 @@ hiss on the player's car and passing traffic.
 
 **The first drive (0.52.2).** `FIRST_WORDS` in `drive.js`: four short messages in the first half minute of a new save (keys, jobs and map, races and skills, police and bank), never in a pursuit, counted in `told`.
 
-**UI.** Title, Ace Combat style main menu, garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
+**UI.** Title, main menu after ulolTris (0.53.0, Jc: slanted tabs DRIVE, GARAGE, SETTINGS, CONTROLS, each with its bars; car, paint, gearbox, weather, time and three volumes change right there, with the car on the open right side: `Garage.aside`), a loading screen with a slanted bar (`LOAD_STEPS` in `menus.js`: every step the world names and how long it takes; the bar is a `transform` transition so that it goes on while a step blocks the page), garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
 routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blue, grey roads, the
 places as round badges, hiding spots only while the police want the player; police cars as small chevrons flashing red and blue, grey on
 patrol and amber while watching, each with its sight as a red or blue cone fading with distance and a

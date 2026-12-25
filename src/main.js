@@ -9,9 +9,10 @@ import { createStage } from './render/stage.js';
 import { DEFAULT_CHOICE, savedChoice } from './render/resolution.js';
 import { Input } from './core/input.js';
 import { Garage } from './ui/garage.js';
+import { mainMenuScreen } from './ui/main-menu.js';
 import { loadHeroBodies } from './vehicles/models.js';
 import { Hud } from './ui/hud.js';
-import { bannerer, controlsScreen, flasher, loadingScreen, mainMenuScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
+import { bannerer, controlsScreen, flasher, loadingScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
 import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
@@ -52,7 +53,6 @@ for (const type of ['keydown', 'pointerdown']) {
   });
 }
 const title = titleScreen(ui, version);
-const menu = mainMenuScreen(ui);
 const settings = settingsScreen(ui, stage);
 applyNet();
 const controls = controlsScreen(ui, input);
@@ -68,6 +68,7 @@ const garage = new Garage(ui, {
   },
   hasDrive: () => entered,
 });
+const menu = mainMenuScreen(ui, garage, input);
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
 const draftView = new DraftView(hud.el);
@@ -116,17 +117,14 @@ function setState(next) {
   if (state === 'pause') pause.run(drive?.runHtml() ?? '');
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
-  if (state === 'menu') menu.refresh(garage.spec);
   const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
 
-let soundCar = -1;
 /** Gives the garage the chosen car's idle, with a blip when the choice changes. */
 function garageSound() {
-  if (soundCar === garage.index) return;
-  soundCar = garage.index;
+  if (audio.spec?.id === garage.spec.id) return;
   audio.setCar(garage.spec);
   audio.garageBlip();
 }
@@ -136,8 +134,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden && state === 'drive') setState('pause');
 });
 
-// A timer, not requestAnimationFrame, so loading also finishes in a hidden tab.
-const paint = () => new Promise((r) => setTimeout(r, 20));
+// Two frames, so the loading bar has set off before the next step blocks the page; a hidden tab has none and takes the timer.
+const paint = () => new Promise((r) => {
+  setTimeout(r, 100);
+  requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r)));
+});
 
 /** Whether the player has driven since the page opened. */
 let entered = false;
@@ -147,10 +148,11 @@ let building = null;
 function buildWorld() {
   building ??= (async () => {
     world = await World.create(async (label) => {
-      loading.text(label);
+      loading.step(label);
       await paint();
     }, { fast: fastLoading() });
     console.log(`world built in ${world.buildMs.toFixed(0)} ms`);
+    loading.step('STARTING THE ENGINE');
     await paint();
     drive = new Drive({ world, stage, input, hud, toast, banner, flash });
     drive.draftView = draftView;
@@ -203,7 +205,7 @@ async function enterWorld() {
       drive.areaTimer = 0;
     }
   }
-  setState('drive');
+  setState(document.hidden ? 'pause' : 'drive');
 }
 
 /**
@@ -279,7 +281,7 @@ function step(now) {
     }
     renderGarage();
   } else if (state === 'menu') {
-    garage.update(dt, null);
+    garage.update(dt, null, true);
     const ev = menu.update(input);
     if (ev === 'drive') enterWorld();
     else if (ev === 'garage') setState('garage');

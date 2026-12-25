@@ -14,6 +14,9 @@ export const SKIES = ['changing', 'clear', 'drizzle', 'rain', 'storm'];
 /** The times Settings offers, the first the default: `cycle` runs from sunset into the night and stays there. @type {import('../render/daylight.js').TimeSetting[]} */
 export const EVENINGS = ['cycle', 'dusk', 'night'];
 
+/** What the menus call them. @type {Record<string, string>} */
+export const TIME_LABELS = { cycle: 'EVENING', dusk: 'SUNSET', night: 'NIGHT' };
+
 /** @template T @param {T[]} list @param {T} v @param {number} step */
 const next = (list, v, step) => list[(Math.max(0, list.indexOf(v)) + step + list.length) % list.length];
 /** @param {number} [step] 1 forward, -1 back */

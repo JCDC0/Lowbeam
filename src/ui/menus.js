@@ -3,13 +3,11 @@ import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
 const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', pixels: 'PIXEL PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM', shadows: 'SHADOWS' };
-const TIME_LABELS = { cycle: 'EVENING', dusk: 'SUNSET', night: 'NIGHT' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
-import { applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
+import { TIME_LABELS, applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { fastLoading, setFastLoading } from '../world/world-cache.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
-import { ECONOMY } from '../world/layout.js';
 
 /**
  * @param {HTMLElement} ui
@@ -42,15 +40,47 @@ export function titleScreen(ui, version) {
   );
 }
 
+/** What is built behind the loading screen, in order, and how long each took the first time a browser lays out the map (s). @type {[string, number][]} */
+export const LOAD_STEPS = [
+  ['SURVEYING THE COAST', 6.8],
+  ['PLACING LAMPS AND TREES', 12.5],
+  ['CUTTING THE TERRAIN', 0.3],
+  ['LAYING THE ROADS', 1.2],
+  ['LAYING THE ROADS', 2.5],
+  ['BUILDING THE CITY', 0.8],
+  ['GROWING THE FOREST', 0.7],
+  ['STARTING THE ENGINE', 1],
+];
+const LOAD_TIME = LOAD_STEPS.reduce((sum, [, seconds]) => sum + seconds, 0);
+
 /** @param {HTMLElement} ui */
 export function loadingScreen(ui) {
-  const s = screen(ui, 'loading', `<div class="msg">LOADING</div>`);
+  const s = screen(
+    ui,
+    'loading',
+    `<div class="mn-shade"></div>
+    <div class="load-logo">LOW<b>BEAM</b><span>黒潮ナイトラン</span></div>
+    <div class="load-foot"><div class="msg">LOADING</div><div class="load-bar"><i></i></div></div>`
+  );
   const msg = /** @type {HTMLElement} */ (s.el.querySelector('.msg'));
+  const fill = /** @type {HTMLElement} */ (s.el.querySelector('.load-bar i'));
+  let at = -1;
   return {
     ...s,
-    /** @param {string} text */
-    text(text) {
-      msg.textContent = text;
+    /**
+     * Names the step that begins and sends the bar to its end. The build blocks the page for up to 12 s, so the bar is a
+     * transition of `transform`, which the browser goes on drawing meanwhile.
+     * @param {string} label one of LOAD_STEPS; the first starts the bar again
+     */
+    step(label) {
+      msg.textContent = label;
+      const next = LOAD_STEPS.findIndex(([name], i) => i > at && name === label);
+      at = next < 0 ? 0 : next;
+      const done = LOAD_STEPS.slice(0, at + 1).reduce((sum, [, seconds]) => sum + seconds, 0) / LOAD_TIME;
+      // A screen shown just now has no style yet, and without one there is nothing to move from.
+      void fill.offsetWidth;
+      fill.style.transitionDuration = `${LOAD_STEPS[at][1]}s`;
+      fill.style.transform = `translateX(${((done - 1) * 100).toFixed(1)}%)`;
     },
   };
 }
@@ -152,130 +182,6 @@ export function flasher(ui) {
     el.classList.remove('go');
     void el.offsetWidth;
     el.classList.add('go');
-  };
-}
-
-const MAIN_OPTIONS = /** @type {const} */ ([
-  ['drive', '01', 'DRIVE', 'ドライブ', 'RACE, DELIVER, OUTRUN'],
-  ['garage', '02', 'GARAGE', 'ガレージ', 'CARS, PAINT & TUNING'],
-  ['settings', '03', 'SETTINGS', '設定', 'PICTURE, SOUND & GEARBOX'],
-  ['controls', '04', 'CONTROLS', '操作設定', 'KEYS & HOW TO PLAY'],
-]);
-
-/**
- * Japanese arcade / Ace Combat styled Main Menu screen.
- * @param {HTMLElement} ui
- */
-export function mainMenuScreen(ui) {
-  const s = screen(
-    ui,
-    'menu',
-    `<div class="ac-frame">
-      <div class="ac-header">
-        <div class="ac-tag">// KUROSHIO NIGHT RUN // SYSTEM: ONLINE</div>
-        <div class="ac-title">MAIN MENU</div>
-        <div class="ac-line"></div>
-      </div>
-      <div class="ac-body">
-        <div class="ac-menu-list">
-          ${MAIN_OPTIONS.map(([id, num, label, jp, sub]) => `
-            <div class="ac-opt click" data-id="${id}">
-              <span class="ac-num">${num}</span>
-              <div class="ac-label-col">
-                <span class="ac-label">${label}</span>
-                <span class="ac-label-jp">${jp}</span>
-              </div>
-              <span class="ac-sub">${sub}</span>
-              <span class="ac-arrow">▶</span>
-            </div>
-          `).join('')}
-        </div>
-        <div class="ac-info-panel">
-          <div class="ac-info-header">YOUR CAR AND RECORD</div>
-          <div class="ac-info-row"><span class="k">SELECTED CAR</span><span class="v" id="menu-car-name">--</span></div>
-          <div class="ac-info-row"><span class="k">DRIVETRAIN</span><span class="v" id="menu-car-drive">--</span></div>
-          <div class="ac-info-row"><span class="k">TRANSMISSION</span><span class="v" id="menu-trans-mode">AUTOMATIC</span></div>
-          <div class="ac-info-row"><span class="k">MONEY</span><span class="v" id="menu-money">--</span></div>
-          <div class="ac-info-badge" id="menu-status-badge"></div>
-        </div>
-      </div>
-      <div class="hints">
-        <b>W / S</b> NAVIGATE <b>ENTER / SPACE</b> SELECT <b>ESC</b> TITLE
-      </div>
-    </div>`
-  );
-  const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.ac-opt')]);
-  const carName = /** @type {HTMLElement} */ (s.el.querySelector('#menu-car-name'));
-  const carDrive = /** @type {HTMLElement} */ (s.el.querySelector('#menu-car-drive'));
-  const transMode = /** @type {HTMLElement} */ (s.el.querySelector('#menu-trans-mode'));
-  const money = /** @type {HTMLElement} */ (s.el.querySelector('#menu-money'));
-  const record = /** @type {HTMLElement} */ (s.el.querySelector('#menu-status-badge'));
-  let sel = 0;
-  /** @type {string | null} */
-  let clicked = null;
-  const mark = () => opts.forEach((o, i) => o.classList.toggle('sel', i === sel));
-
-  s.el.addEventListener('click', (e) => {
-    const t = /** @type {HTMLElement} */ (e.target).closest('.ac-opt');
-    if (t) clicked = /** @type {HTMLElement} */ (t).dataset.id;
-  });
-
-  mark();
-  return {
-    ...s,
-    /** @param {boolean} on */
-    show(on) {
-      if (on) {
-        sel = 0;
-        mark();
-        this.refresh();
-      }
-      s.show(on);
-    },
-    /** @param {import('../vehicles/specs.js').CarSpec} [spec] */
-    refresh(spec) {
-      if (spec) {
-        carName.textContent = spec.name.toUpperCase();
-        carDrive.textContent = `${spec.layout} // ${spec.gears.length}-SPEED`;
-      }
-      const isManual = store.get('transmission', /** @type {string} */ ('auto')) === 'manual';
-      const gearCount = spec ? spec.gears.length : 6;
-      transMode.textContent = isManual ? `MANUAL (${gearCount}-SPEED SEQ)` : 'AUTOMATIC';
-      money.textContent = `¥${Math.round(store.get('money', ECONOMY.startMoney)).toLocaleString('en-US')}`;
-      const { escapes = 0, busts = 0, destroyed = 0 } = store.get('rapSheet', /** @type {any} */ ({}));
-      record.textContent = escapes + busts + destroyed ? `${escapes} ESCAPES   ${busts} BUSTS   ${destroyed} POLICE CARS WRECKED` : 'NO POLICE RECORD YET';
-    },
-    /**
-     * @param {import('../core/input.js').Input} input
-     * @returns {'drive' | 'garage' | 'settings' | 'controls' | 'title' | null}
-     */
-    update(input) {
-      if (clicked) {
-        const c = clicked;
-        clicked = null;
-        audio.ui('select');
-        return /** @type {any} */ (c);
-      }
-      if (input.pressed('back')) {
-        audio.ui('back');
-        return 'title';
-      }
-      if (input.pressed('up')) {
-        sel = (sel + opts.length - 1) % opts.length;
-        audio.ui('move');
-        mark();
-      }
-      if (input.pressed('down')) {
-        sel = (sel + 1) % opts.length;
-        audio.ui('move');
-        mark();
-      }
-      if (input.pressed('confirm')) {
-        audio.ui('select');
-        return MAIN_OPTIONS[sel][0];
-      }
-      return null;
-    },
   };
 }
 

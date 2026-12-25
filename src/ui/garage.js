@@ -123,6 +123,7 @@ export class Garage {
     this.spinRate = 0.32;
     this.orbit = 0;
     this.focus = 1;
+    this.aside = 0;
 
     this.el = document.createElement('section');
     this.el.id = 'garage';
@@ -359,14 +360,16 @@ export class Garage {
   /**
    * @param {number} dt
    * @param {import('../core/input.js').Input | null} input null on the title screen
+   * @param {boolean} [aside] true in the main menu: the car stands on the right, clear of the bars
    * @returns {'drive' | 'back' | 'bought' | 'refused' | null}
    */
-  update(dt, input) {
+  update(dt, input, aside = false) {
     this.spinRate = damp(this.spinRate, 0.32, 2.5, dt);
     this.spin += this.spinRate * dt;
     this.table.rotation.y = this.spin;
     this.orbit += dt;
     this.focus = damp(this.focus, input ? 1 : 0, 3, dt);
+    this.aside = damp(this.aside, aside ? 1 : 0, 4, dt);
     if (!input) return null;
 
     if (this.moneyAnim < 1) {
@@ -422,12 +425,13 @@ export class Garage {
     // with the car pushed left of the card.
     const f = this.focus;
     const a = 0.75 + Math.sin(this.orbit * 0.15) * 0.3 * (1 - f);
-    const d = 11 - 1.4 * f;
+    // In the main menu from further back, so the turning car fits beside the bars.
+    const d = 11 - 1.4 * f + 3 * this.aside;
     cam.position.set(Math.sin(a) * d, 0.9 + 0.9 * f, Math.cos(a) * d);
     // Center the car in the part of the screen the card leaves free.
     const w = window.innerWidth;
     const card = w > 720 ? Math.min(400, 0.38 * w) / w : 0;
-    const side = card * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect * f;
+    const side = (card * f - 0.57 * this.aside) * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect;
     cam.lookAt(Math.cos(a) * side, 1.9 - 1.4 * f, -Math.sin(a) * side);
     psxUniforms.uLocalColor.value.setRGB(0, 0, 0);
     stage.render(this.scene, cam);
