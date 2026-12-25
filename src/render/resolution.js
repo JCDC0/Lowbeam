@@ -8,6 +8,8 @@
 export const MIN_LINES = 720;
 /** The lines the pixel picture aims at; the real number divides the canvas into whole pixels. */
 export const PIXEL_LINES = 360;
+/** The least lines it has in the distance, where a car is only a few of the big squares (Jc: as clear as Lethal Company, which draws 520). */
+export const FAR_LINES = 540;
 /** @type {readonly RenderChoice[]} */
 export const RENDER_CHOICES = ['native', 1080, 720];
 /** @type {RenderChoice} */
@@ -50,4 +52,13 @@ export function renderLines(choice, windowHeight, pixelRatio = 1) {
  */
 export function pixelScale(canvasLines) {
   return Math.max(1, Math.round(canvasLines / PIXEL_LINES));
+}
+
+/**
+ * The same for what is far away: smaller squares, but squares still wherever the canvas has the lines for it.
+ * @param {number} canvasLines
+ * @returns {number}
+ */
+export function farScale(canvasLines) {
+  return Math.min(pixelScale(canvasLines), Math.max(1, Math.floor(canvasLines / FAR_LINES)));
 }

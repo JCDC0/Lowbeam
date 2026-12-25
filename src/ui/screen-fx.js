@@ -2,7 +2,7 @@
  * The screen effects over the drive, each a toggle in Settings (saved in the store): a
  * vignette that closes in with speed (`vignette`), a radial
  * blur at speed (`blur`), the pixel picture (`pixels`, on by default: about 360 lines in
- * square pixels, blocky textures), scene glow (`glow`, on
+ * square pixels, finer in the distance, blocky textures), scene glow (`glow`, on
  * by default), the fisheye bulge of a hit (`lens`, `render/impact.js`), the curved HUD (`bow`,
  * on by default), HUD inertia/shake (`sway`, on by default) and the slow shot of a takedown (`takedown`, `render/takedown.js`, on by default) and the shadows of the sun and the moon (`shadows`, `render/shadows.js`, on by default). The vignette, blur, glow and
  * pixels run in `render/stage.js`; the bow is a CSS class switched on the body.

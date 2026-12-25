@@ -144,8 +144,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/drive.js` | The drive: fixed-step loop, collisions, cameras, refuel, tow, reset, area names, tolls, duel, rally; feeds the police director and carries out its orders |
 | `src/core/input.js` | Keyboard and gamepad, menu actions, `drive(dt)` with keyboard ramps, key bindings (`KEYS`, `rebind`, `keyLabel`, `setBindings`, saved under `keys`) |
 | `src/core/store.js` | localStorage wrapper (`lowbeam.v1`): car, paints, money, settings, bests |
-| `src/render/stage.js` | Renderer, render target (the pixel picture's about 360 lines, or `RENDER_CHOICES` native, 1080, 720, floor 720, default native), glow, post pass, `shot()` |
-| `src/render/resolution.js` | Pure render height rules (`MIN_LINES` 720, `PIXEL_LINES` 360, `RENDER_CHOICES`, `DEFAULT_CHOICE`, `renderLines`, `pixelScale`, `savedChoice`) |
+| `src/render/stage.js` | Renderer, render target (the pixel picture's 540 lines or more, shown as about 360 near the camera, or `RENDER_CHOICES` native, 1080, 720, floor 720, default native), glow, post pass, `shot()` |
+| `src/render/resolution.js` | Pure render height rules (`MIN_LINES` 720, `PIXEL_LINES` 360, `RENDER_CHOICES`, `DEFAULT_CHOICE`, `FAR_LINES` 540, `renderLines`, `pixelScale`, `farScale`, `savedChoice`) |
 | `src/render/psx.js` | Material factory: blocky texels (`uBlocky`), light pools, flares, one-pixel lines (`psxLine`, the wires), wet road surfaces (`wet`, `uWet`), lights that go out by day (`lit`, `uLamp`), target pixel height (`uLines`) |
 | `src/render/tail-lamps.js`, `light-trails.js` | When the player's car and the racers run their tail lamps (`tailLampsOn`: dusk to dawn, and rain) and how bright a light trail is by speed (`trailGlow`, `TRAIL`); the trails themselves, camera-facing ribbons through each lamp's recent positions (`LightTrails`, one draw call an owner) |
 | `src/render/weather.js`, `rain.js` | The weather as numbers (`weatherLook`: wet, fog, streaks) and the rain, streaks moved in the vertex shader |
@@ -253,9 +253,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.63.0)
+## Current state (0.64.0)
 
-1091 tests pass; the type check is clean. By area:
+1092 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -485,8 +485,10 @@ and is half again as strong on nitrous. Surfaces (`tasks/P5-2-surfaces.md`) are 
 stained concrete, soot under the sills, an autumn ground.
 **The HUD in squares (0.38.0).** With the pixel picture on, the drive's HUD is drawn in squares too, one step finer than the world's (`hudCell` in `ui/pixel-hud.js`: half the world's pixel, two device pixels at least). The speedometer and the minimap are canvases with that few pixels (`hudBacking`; `Cluster.fit`), which keeps
 their small print readable; the texts and lines are DOM and go through an SVG filter (`pixelFilter`: a softened picture, one sample a square, spread over it), set in `style.css` by `body.hud-px`. Anything new on the HUD needs a `bow-*` class or a line there. It costs about 3 % of the frames. Menus and the map screen stay sharp.
-**The pixel picture (0.34.0)** is on by default (`fxOn('pixels')`, saved as `fxPixels`, so an old save's `fxPsx` says nothing; PIXEL PICTURE under SCREEN FX). The scene is drawn at about 360 lines (`pixelScale`: the canvas height divided
+**The pixel picture (0.34.0)** is on by default (`fxOn('pixels')`, saved as `fxPixels`, so an old save's `fxPsx` says nothing; PIXEL PICTURE under SCREEN FX). The scene looks like about 360 lines (`pixelScale`: the canvas height divided
 by a whole number, 300 to 450 lines) and the post pass works out one color for each big pixel (`uPixel`), in full color depth, so the glow, the blur and the vignette come in squares too; the HUD, the menus and the map's lettering are drawn over it and stay sharp.
+**The distance is finer (0.64.0, Jc: as clear as Lethal Company).** The scene is drawn at 540 lines or more (`farScale`, squares of 2 canvas pixels at 1,080 lines) and the post pass reads its depth (`tDepth`, `uClip`): near the camera and in the sky it takes the big squares, from 26 to 40 m on (`FAR_FROM`, `FAR_WAVER`, uneven so that no line shows on the road) the small ones, and also wherever something near ends.
+From 40 m on it brings out what differs from its surroundings and darkens a fine line where the depth jumps; 1 / depth runs straight over flat ground, so roads get none. It costs 0.6 ms at most on the graphics card, flickers no more than before in motion, and does nothing with the pixel picture off.
 The 4x multisampling stays: it costs nothing at that size and keeps far poles, wires and fences from breaking up. Textures filtered smooth show square texels (`blocky` in `psx.js`, in the shader and not by the filter, which cannot do it together with anisotropy: up to 4 texels a block on
 a surface that tiles, 2 on a picture, and never under 128 blocks across a tile); the others are nearest anyway, and all have mipmaps. RENDER HEIGHT counts only with it off. Vertex snapping, the dither and the 15 bit cut are gone. Rain streaks fade by the line count (`uLines`), a line being three canvas pixels wide.
 

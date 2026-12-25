@@ -2,8 +2,9 @@
  * Renderer, multisampled scene target, bloom chain and the post pass.
  *
  * The scene renders into a 4x MSAA half-float target at native device resolution (or a cap of 1080
- * or 720, never below 720), or, for the pixel picture, at about 360 lines which the post pass lays
- * out as whole squares of canvas pixels. A half-res bright pass, four 13-tap halvings and four 3x3 tent
+ * or 720, never below 720), or, for the pixel picture, at 540 lines or more. The post pass lays that out as
+ * squares of canvas pixels: of about 360 lines near the camera and in the sky, of all it has in the distance and
+ * wherever something near ends, and draws a fine line where the depth jumps. A half-res bright pass, four 13-tap halvings and four 3x3 tent
  * upsamples build the glow when enabled. The post pass applies radial speed blur, exposure, glow,
  * an ACES filmic shoulder anchored so 0.18 stays 0.18, saturation, luminance-neutral split tone,
  * contrast round 0.18, sRGB, vignette and half-step 8-bit noise (1/510) to prevent sky banding.
@@ -12,7 +13,7 @@
 import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
 import { NIGHT_GRADE } from './daylight.js';
-import { DEFAULT_CHOICE, pixelScale, renderLines, savedChoice } from './resolution.js';
+import { DEFAULT_CHOICE, farScale, pixelScale, renderLines, savedChoice } from './resolution.js';
 
 const BLOOM_DOWNSAMPLES = 4;
 /** Input scale so the fitted ACES curve maps 0.18 middle grey back to 0.18 while highlights reach 1. */
@@ -91,12 +92,20 @@ void main() {
 }
 `;
 
+/** Meters from the camera at which the small squares begin, and over how many they come in. */
+const FAR_FROM = 26;
+const FAR_WAVER = 14;
+
 const POST_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
 uniform sampler2D tBloom;
 uniform vec2 uRes;
 uniform float uPixel;
+uniform float uFine;
+uniform vec2 uSpan;
+uniform vec2 uClip;
+uniform sampler2D tDepth;
 uniform float uFade;
 uniform float uVig;
 uniform float uBlur;
@@ -126,13 +135,61 @@ vec3 toSRGB(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
-void main() {
-  // The middle of the big pixel this one lies in, so that everything below comes out the same all over it.
-  vec2 uv = uPixel > 0.5 ? (floor(gl_FragCoord.xy / uPixel) + 0.5) / uRes : vUv;
-  // A hit bulges the picture like a fisheye: the middle comes nearer, the corners stay where they are.
+// A hit bulges the picture like a fisheye: the middle comes nearer, the corners stay where they are.
+vec2 lens(vec2 uv) {
   vec2 q = uv - 0.5;
-  vec2 at = 0.5 + q * (1.0 - uLens * (1.0 - dot(q, q) * 2.0));
+  return 0.5 + q * (1.0 - uLens * (1.0 - dot(q, q) * 2.0));
+}
+
+/** The middle of the square of that many canvas pixels this one lies in, so that everything below comes out the same all over it. */
+vec2 square(float size) {
+  return (floor(gl_FragCoord.xy / size) + 0.5) * size / uSpan;
+}
+
+/** Meters to what is seen there; the sky is beyond the far plane. */
+float meters(vec2 at) {
+  float d = texture2D(tDepth, at).r;
+  return d > 0.99999 ? 1e6 : uClip.x * uClip.y / (uClip.y - d * (uClip.y - uClip.x));
+}
+
+/** 0 for near things, 2 for the sky, which both have big squares, 1 for the distance. The step wavers from square to square, or it would be a line on the road. */
+float layer(float m, float waver) {
+  return m > 9e5 ? 2.0 : step(${FAR_FROM.toFixed(1)} + waver * ${FAR_WAVER.toFixed(1)}, m);
+}
+
+void main() {
+  vec2 uv = vUv;
+  vec2 at = lens(uv);
+  float rim = 0.0;
+  float far = 0.0;
+  if (uPixel > 0.5) {
+    vec2 big = square(uPixel);
+    vec2 small = square(uFine);
+    vec2 atSmall = lens(small);
+    float m = meters(atSmall);
+    float waver = ign(floor(gl_FragCoord.xy / uPixel) * 1.7);
+    float mine = layer(m, waver);
+    // A big square only where all of it is the same layer as this spot: what is near ends on a fine edge.
+    bool whole = mine != 1.0 && layer(meters(lens(big)), waver) == mine;
+    uv = whole ? big : small;
+    at = lens(uv);
+    if (mine == 1.0) {
+      // 1 / depth runs straight over anything flat, so only a jump in depth bends it: the ground gets no lines.
+      vec2 e = uFine / uSpan;
+      float w = 1.0 / m;
+      float bend = 4.0 * w - 1.0 / meters(atSmall + vec2(e.x, 0.0)) - 1.0 / meters(atSmall - vec2(e.x, 0.0)) - 1.0 / meters(atSmall + vec2(0.0, e.y)) - 1.0 / meters(atSmall - vec2(0.0, e.y));
+      far = smoothstep(${FAR_FROM.toFixed(1)}, ${(80).toFixed(1)}, m) * (1.0 - smoothstep(500.0, 900.0, m));
+      rim = smoothstep(0.08, 0.35, bend * m) * far;
+    }
+  }
   vec3 lin = texture2D(tColor, at).rgb;
+  if (far > 0.0) {
+    // What little there is of a far thing stands out from what is round it.
+    vec2 e = uFine / uSpan;
+    vec3 round4 = (texture2D(tColor, at + vec2(e.x, 0.0)).rgb + texture2D(tColor, at - vec2(e.x, 0.0)).rgb + texture2D(tColor, at + vec2(0.0, e.y)).rgb + texture2D(tColor, at - vec2(0.0, e.y)).rgb) * 0.25;
+    lin = max(lin * 0.5, lin + (lin - round4) * 0.55 * far);
+    lin *= 1.0 - 0.45 * rim;
+  }
   if (uBlur > 0.001) {
     vec2 dir = at - vec2(0.5, 0.45);
     float b = uBlur * smoothstep(0.12, 0.38, length(dir));
@@ -199,6 +256,7 @@ export function createStage(canvas) {
     type: THREE.HalfFloatType,
     samples: 4,
   });
+  target.depthTexture = new THREE.DepthTexture(320, 240, THREE.UnsignedIntType);
 
   const bloom = Array.from({ length: BLOOM_DOWNSAMPLES + 1 }, () => makeBloomTarget(160, 120));
   const up = Array.from({ length: BLOOM_DOWNSAMPLES }, () => makeBloomTarget(160, 120));
@@ -238,6 +296,10 @@ export function createStage(canvas) {
       tBloom: { value: up[0].texture },
       uRes: { value: new THREE.Vector2(320, 240) },
       uPixel: { value: 0 },
+      uFine: { value: 1 },
+      uSpan: { value: new THREE.Vector2(320, 240) },
+      uClip: { value: new THREE.Vector2(camera.near, camera.far) },
+      tDepth: { value: target.depthTexture },
       uFade: { value: 1 },
       uVig: { value: 0 },
       uBlur: { value: 0 },
@@ -271,12 +333,13 @@ export function createStage(canvas) {
     const ch = Math.max(1, Math.round(h * dpr));
     renderer.setSize(cw, ch, false);
     const pixel = settings.pixels ? pixelScale(ch) : 0;
-    const th = pixel ? Math.ceil(ch / pixel) : renderLines(settings.lines, h, dpr);
-    const tw = pixel ? Math.ceil(cw / pixel) : Math.max(1, Math.round((th * cw) / ch));
+    const fine = farScale(ch);
+    const th = pixel ? Math.ceil(ch / fine) : renderLines(settings.lines, h, dpr);
+    const tw = pixel ? Math.ceil(cw / fine) : Math.max(1, Math.round((th * cw) / ch));
     target.setSize(tw, th);
     // From the full height when that is low already, or the glow would swell to three times its size.
-    let bw = pixel ? tw : Math.max(1, Math.floor(tw / 2));
-    let bh = pixel ? th : Math.max(1, Math.floor(th / 2));
+    let bw = pixel ? Math.ceil(cw / pixel) : Math.max(1, Math.floor(tw / 2));
+    let bh = pixel ? Math.ceil(ch / pixel) : Math.max(1, Math.floor(th / 2));
     let prevW = bw;
     let prevH = bh;
     for (let i = 0; i < bloom.length; i++) {
@@ -293,6 +356,8 @@ export function createStage(canvas) {
     }
     post.uniforms.uRes.value.set(tw, th);
     post.uniforms.uPixel.value = pixel;
+    post.uniforms.uFine.value = fine;
+    post.uniforms.uSpan.value.set(tw * fine, th * fine);
     psxUniforms.uLines.value = th;
     camera.aspect = pixel ? tw / th : cw / ch;
     camera.updateProjectionMatrix();
@@ -340,6 +405,8 @@ export function createStage(canvas) {
   /** @param {THREE.Scene} [sc] @param {THREE.Camera} [cam] */
   function render(sc = scene, cam = camera) {
     last = [sc, cam];
+    const lensed = /** @type {THREE.PerspectiveCamera} */ (cam);
+    post.uniforms.uClip.value.set(lensed.near, lensed.far);
     renderer.setRenderTarget(target);
     renderer.render(sc, cam);
     if (settings.glow && bloomStrength > 0.001) {

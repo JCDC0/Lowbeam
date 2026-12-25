@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.64.0 (2026-12-25)
+
+The distance can be read (Jc), with the pixel picture kept.
+
+- What is farther than about 30 m is drawn in smaller squares: 540 lines or more, about what Lethal Company draws, in place of 360. Near things and the sky keep their big squares.
+- Far cars, posts and rails stand out from what is behind them, with a fine dark edge where one thing ends in front of another.
+- What is near ends on a fine edge against the distance.
+- Costs 0.6 ms a frame at most.
+
 ## 0.63.0 (2026-12-25)
 
 Four weapons that grow with police heat (Jc), and what an independent check of 0.61 and 0.62 found.

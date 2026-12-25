@@ -41,6 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Finer squares and clean edges in the distance (0.64.0) | compared at three places, cost and flicker measured. Not driven by hand |
 | CHAIN ARC, RADIO BURST, GHOST SIGNAL, SCRAP STORM (0.63.0) | seen in the game at heat 5; the balance measured in scripted pursuits (`runbench.mjs` for the boxes). Not driven by hand |
 | Turbo that winds up, oil poison, OIL TRAIL, HEAT DUMP (0.62.0) | seen in the game at night, tested in Node. Not driven by hand: how fast the poison eats and how strong the bursts feel are guesses (`POISON`, `LEVELS`) |
 | Item boxes, the wheel, 29 items, weapons that are found and have levels (0.61.0) | seen in the game by night, in and out of the car; every item tested in Node. Not driven by hand: how many boxes a run brings and the numbers of the items are guesses |

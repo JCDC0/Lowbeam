@@ -291,7 +291,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). The keys to shift up and down are under CONTROLS. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
-            <b>PIXEL PICTURE:</b> Under SCREEN FX, on by default. The world is drawn at about 360 lines in big square pixels with blocky textures, in full color; the HUD and the menus stay sharp. Off, everything is smooth.<br><br>
+            <b>PIXEL PICTURE:</b> Under SCREEN FX, on by default. The world is drawn at about 360 lines in big square pixels with blocky textures, in full color, and what is far away in smaller ones with clean edges; the HUD and the menus stay sharp. Off, everything is smooth.<br><br>
             <b>RENDER HEIGHT:</b> The lines of the smooth picture, with PIXEL PICTURE off. NATIVE matches the screen's own resolution; 1080 and 720 cap it.<br><br>
             <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes some of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> EVENING starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>

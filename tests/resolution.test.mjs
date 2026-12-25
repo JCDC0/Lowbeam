@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN_LINES, PIXEL_LINES, RENDER_CHOICES, pixelScale, renderLines, savedChoice } from '../src/render/resolution.js';
+import { FAR_LINES, MIN_LINES, PIXEL_LINES, RENDER_CHOICES, farScale, pixelScale, renderLines, savedChoice } from '../src/render/resolution.js';
 
 test('constants match the resolution rules', () => {
   assert.equal(MIN_LINES, 720);
@@ -39,4 +39,14 @@ test('the pixel picture has whole square pixels and 300 to 450 lines on every sc
     assert.ok(Number.isInteger(k) && h / k >= 300 && h / k <= 450, `${h} lines at ${k}`);
   }
   assert.equal(pixelScale(1), 1);
+});
+
+test('the distance has smaller squares than what is near, and at least 540 lines where the canvas has them', () => {
+  assert.deepEqual([720, 1080, 1440, 2160].map(farScale), [1, 2, 2, 4]);
+  for (let h = 600; h <= 2400; h++) {
+    const k = farScale(h);
+    assert.ok(Number.isInteger(k) && k >= 1 && k < pixelScale(h), `${h} lines at ${k}`);
+    assert.ok(h / k >= FAR_LINES, `${h} lines at ${k}`);
+  }
+  assert.equal(farScale(1), 1);
 });
