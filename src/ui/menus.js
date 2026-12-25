@@ -997,7 +997,7 @@ export function howToPlay(b) {
   const k = (/** @type {string} */ a) => keyFor(b, a);
   return [
     `<b>MONEY:</b> Beside a street race press ${k('challenge')} to join it; close behind a lone racer on the expressway it starts a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. Outrun the police, stop in a hideout and press ${k('interact')} to bank the bounty.`,
-    `<b>BONUSES:</b> Big escapes, new heat levels, ten wrecked police cars, races, duels and clean jobs earn a pick of three; in a pursuit open it with ${k('bonus')}. They last until you bank, which pays more the more you have, or until a bust.`,
+    `<b>BOXES:</b> Drive through a box and the wheel spins: ${k('bonus')} takes what it shows, ${k('reject')} leaves it for a little luck. Wrecked police cars and racers lose them, breakers and escapes bring them. You start with no weapons: red WEAPON CASES lie about the map, and a race, a duel, the time attack or a clean job wins one. It all lasts until you bank, which pays more the more items you have, or until a bust.`,
     `<b>POLICE:</b> Once nobody sees you, get into a hiding spot, a garage or a hideout and switch the engine off with ${k('engine')}. A bust costs 10,000 yen a heat level and all bounty not banked.`,
     `<b>DAMAGE:</b> Drive slowly through a garage or a roadside pit to have the car mended. Fuel and nitrous are at the pumps: hold ${k('interact')}.`,
     `<b>NITROUS:</b> Hold ${k('nitrous')} at full throttle. Oncoming traffic, near misses and slipstreams refill it, and charge the skills.`,
@@ -1013,10 +1013,10 @@ export function pauseKeys(b) {
     ['DRIVE', ['throttle', 'left', 'brake', 'right'].map(k).join(' ')],
     ['HANDBRAKE', k('handbrake')],
     ['NITROUS', k('nitrous')],
-    ['SKILLS', `${k('weapon1')} TO ${k('weapon5')}`],
+    ['WEAPONS', `${k('weapon1')} TO ${k('weapon5')}`],
     ['USE, TAKE A JOB, REFUEL', k('interact')],
     ['RACE OR DUEL', k('challenge')],
-    ['BONUS', k('bonus')],
+    ['BOX: TAKE, LEAVE', `${k('bonus')}, ${k('reject')}`],
     ['ENGINE ON OR OFF', k('engine')],
     ['GEARS UP, DOWN', `${k('shiftUp')} ${k('shiftDown')}`],
     ['MAP', k('map')],

@@ -53,9 +53,9 @@ export const fineFor = (heat) => 10000 * Math.max(1, Math.floor(heat));
  * @typedef {import('./event.js').RaceEventMsg} RaceEventOut
  * @typedef {{
  *   speed?: number, seen?: boolean, close?: boolean, units?: number, heli?: boolean, hiding?: boolean | number,
- *   wrecked?: boolean, totaled?: boolean, damage?: number, events?: string[], bountyScale?: number
+ *   wrecked?: boolean, totaled?: boolean, damage?: number, events?: string[], bountyScale?: number, slack?: number
  * }} PursuitWorld
- * `hiding` is how well the player is hidden, 1 for not at all. `totaled` ends the chase as a bust.
+ * `hiding` is how well the player is hidden, 1 for not at all. `totaled` ends the chase as a bust, `slack` is seconds a bust takes longer.
  * `close` says a unit is right beside the player (the director measures it); without it, being
  * seen counts as close, as the first tests of this module assume.
  */
@@ -144,7 +144,7 @@ export class Pursuit extends RaceEvent {
     for (const e of world.events || []) this.add(e, out);
 
     // The bust: a unit is on top of you and you have stopped.
-    if (speed < BUST_SPEED && close) this.bust = clamp(this.bust + dt / BUST_TIME, 0, 1);
+    if (speed < BUST_SPEED && close) this.bust = clamp(this.bust + dt / (BUST_TIME + (world.slack ?? 0)), 0, 1);
     else this.bust = clamp(this.bust - BUST_DRAIN * dt, 0, 1);
     if (this.bust >= 1 || world.totaled) return this.end('busted', out);
 

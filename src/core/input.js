@@ -29,6 +29,7 @@ export const KEYS = {
   interact: ['KeyF', ''],
   challenge: ['KeyH', ''],
   bonus: ['KeyU', ''],
+  reject: ['KeyJ', ''],
   map: ['Tab', ''],
   pause: ['Escape', ''],
   confirm: ['Enter', 'NumpadEnter'],
@@ -61,6 +62,7 @@ export const CONTROL_ACTIONS = /** @type {const} */ ([
   'interact',
   'challenge',
   'bonus',
+  'reject',
   'map',
   'pause',
 ]);
@@ -75,17 +77,18 @@ export const ACTION_LABELS = {
   shiftUp: 'SHIFT UP',
   shiftDown: 'SHIFT DOWN',
   nitrous: 'NITROUS',
-  weapon1: 'SKILL 1  EMP',
-  weapon2: 'SKILL 2  SHOCK',
-  weapon3: 'SKILL 3  STUN MINE',
-  weapon4: 'SKILL 4  TURBO',
-  weapon5: 'SKILL 5  JAMMER',
+  weapon1: 'WEAPON 1',
+  weapon2: 'WEAPON 2',
+  weapon3: 'WEAPON 3',
+  weapon4: 'WEAPON 4',
+  weapon5: 'WEAPON 5',
   engine: 'ENGINE ON / OFF',
   camera: 'CYCLE CAMERA',
   reset: 'RESET / TOW',
   interact: 'USE / JOB / REFUEL',
   challenge: 'RACE / DUEL',
-  bonus: 'PICK A BONUS',
+  bonus: 'TAKE FROM THE BOX',
+  reject: 'LEAVE IT',
   map: 'TACTICAL MAP',
   pause: 'PAUSE',
 };
@@ -111,11 +114,12 @@ export const PAD_LABELS = {
   interact: 'HOLD B BUTTON',
   challenge: 'R3 (RIGHT STICK CLICK)',
   bonus: 'RIGHT STICK RIGHT',
+  reject: 'RIGHT STICK LEFT',
   map: 'BACK BUTTON',
   pause: 'START BUTTON',
 };
 
-/** Standard gamepad buttons for each action. While driving no two share one; reset, the engine key and the pick of a bonus are flicks of the right stick (`poll`). */
+/** Standard gamepad buttons for each action. While driving no two share one; reset, the engine key and the word on a box are flicks of the right stick (`poll`). */
 export const PAD = {
   throttle: [7],
   brake: [6],
@@ -322,6 +326,7 @@ export class Input {
     flick('reset', ry < -0.85, 104);
     flick('engine', ry > 0.85, 105);
     flick('bonus', (this.pad.axes[2] || 0) > 0.85, 106);
+    flick('reject', (this.pad.axes[2] || 0) < -0.85, 107);
   }
 
   /** One-shot: true on the frame the action was pressed. @param {string} action */

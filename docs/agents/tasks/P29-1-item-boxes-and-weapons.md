@@ -3,6 +3,15 @@
 Design only. No code was changed. Written against 0.60.0. Jc decides the five questions in section 9, then it gets built in the steps of section 8.
 Numbers marked (code) were read in the source. Numbers marked (sim) come from two small throwaway calculations, not from the game. Numbers marked (guess) are mine and must be measured.
 
+## 0. What Jc decided (2026-12-25). This wins over everything below
+
+1. **A wheel, then take or reject.** Driving through a box spins a wheel; it stops on the item, the player sees what it is and takes it or rejects it. No item is forced on anybody.
+2. **All five weapon slots are empty at the start of a run.** Weapons are found around the map or earned by side hustles (races, duels, courier jobs, the time attack). The pick of three cards goes: everything comes out of a box.
+3. **Weapon levels end with the run**, like the items.
+4. **Turbo and nitrous at their weakest leak oil from the exhaust and spew smoke that harms the player's own car like poison.** Better levels leak less, then not at all. That oil is minor: a car that drives over it is slippery for about a second.
+5. **OIL TRAIL is a weapon of its own**: laid from the bumper, wide and easy to see. A car that touches it stays much more slippery and for longer, also after it has left the oil.
+6. **Heat means both.** Some weapons grow with police heat. One turns engine heat into a burst of speed: it clears the heat and the slowness that comes with it, and pays with oil poison (after ULTRAKILL, where power is paid for with a harm that builds up and fades).
+
 **How I read the word "heat".** Jc uses it for two things.
 
 | Jc's words | I read | Why |

@@ -1,612 +1,253 @@
 /**
- * Pure roguelike run bonuses, rarity rolling, dry-spell pity and save state.
- * No three.js, no DOM, no Math.random.
+ * One roguelike run (0.61.0, Jc): the items and weapons the player has, the boxes they have opened, what the wheel lands on, luck, and the rules
+ * against long dry spells. Everything rolled comes from a saved seed, so a reload shows the same prize. Pure: no three.js, no DOM, no Math.random.
  */
 
 import { makeRng } from '../core/rng.js';
+import { TOP_LEVEL, WEAPON_IDS } from '../weapons/levels.js';
+import { ITEMS, ITEM_BY_ID, RARITIES, applyItems, noMods } from './items.js';
 
-/** Maximum drafts held in the waiting queue at once. */
-const MAX_WAITING = 2;
-/** Yen granted when skipping an open draft offer. */
-export const SKIP_YEN = 5000;
-/** Luck added when skipping, overflowing the queue, or finding no bonuses left. */
+/** The kinds of boxes: the rarity they begin at, and the items they favour (twice as likely). @type {Record<string, { name: string, floor: number, tags?: string[] }>} */
+export const BOXES = {
+  parts: { name: 'PARTS BOX', floor: 0 },
+  tool: { name: 'TOOLBOX', floor: 0, tags: ['speed'] },
+  locker: { name: 'POLICE LOCKER', floor: 1, tags: ['armor', 'weapon'] },
+  black: { name: 'BLACK CASE', floor: 3 },
+  weapon: { name: 'WEAPON CASE', floor: 1 },
+};
+
+/** Slots for weapons, boxes that may wait for the wheel, and the faces of the wheel. */
+export const SLOTS = 5;
+const WAITING = 4;
+export const FACES = 12;
+/** Luck for a rejected or a surplus box, the most luck that counts, and what a police heat level above 1 is worth. */
 const LUCK_STEP = 0.1;
-/** Upper cap for effective luck G during rarity weighting. */
 const MAX_G = 2.5;
-/** Effective luck added per heat level above 1. */
 const HEAT_G = 0.06;
-/** Offer size before falling back when fewer bonuses remain. */
-const OFFER_SIZE = 3;
+/** Opened boxes after which one of at least this rarity is sure, and from when on a BLACKLINE grows more likely, by how much a box. */
+const SURE = { works: 8, prototype: 20, blackline: 60 };
+const SOFT = { from: 40, step: 0.5 };
+/** How often a weapon case brings a weapon the player has not got while a slot is empty, and with none empty. */
+const NEW_WEAPON = { empty: 0.7, full: 0.25 };
+/** Levels a weapon case gives by rarity. */
+const LEVELS_FOR = [1, 1, 1, 2, 3];
 
-/**
- * Rarity tiers in ascending order, with base weights and luck slopes.
- * @typedef {{ id: string, name: string, jp: string, color: string, weight: number, slope: number }} Rarity
- */
+/** @typedef {{ id: import('../weapons/arsenal.js').WeaponId, level: number }} Slot */
+/** @typedef {{ type: 'item' | 'weapon', id: string, rarity: number }} Face */
+/** `n` is the stack it makes, or the level the weapon will have; `slot` where a weapon goes, `out` the weapon that has to leave for it. @typedef {Face & { box: string, heat: number, n: number, was: number, slot: number, out: Slot | null, faces: Face[], at: number }} Prize */
 
-/** @type {Rarity[]} */
-export const RARITIES = [
-  { id: 'street', name: 'STREET', jp: '一般', color: '#c8d0dc', weight: 54, slope: 0 },
-  { id: 'tuned', name: 'TUNED', jp: '調整', color: '#44d97b', weight: 26, slope: 0.35 },
-  { id: 'works', name: 'WORKS', jp: 'ワークス', color: '#38b6ff', weight: 12.5, slope: 0.75 },
-  { id: 'prototype', name: 'PROTOTYPE', jp: '試作', color: '#c85cff', weight: 5.5, slope: 1.25 },
-  { id: 'blackline', name: 'BLACKLINE', jp: '黒線', color: '#ffb43c', weight: 2, slope: 1.8 },
-];
+const int = (/** @type {any} */ v, /** @type {number} */ or = 0, /** @type {number} */ least = 0) => (Number.isInteger(v) && v >= least ? v : or);
 
-/**
- * @typedef {{
- *   id: string,
- *   name: string,
- *   rarity: number,
- *   max: number,
- *   from?: number,
- *   text: (n: number) => string,
- * }} BonusDef
- */
-
-/**
- * @typedef {{
- *   n2oTime: number,
- *   charge: number,
- *   bounty: number,
- *   turboTime: number,
- *   slip: number,
- *   hide: number,
- *   heal: number,
- *   mend: number,
- *   empBack: number,
- *   empDamage: number,
- *   deflect: number,
- *   bars: number,
- *   overflow: boolean,
- *   burner: boolean,
- *   phoenix: boolean,
- * }} RunMods
- */
-
-/** @typedef {{ id: string, rarity: number, n: number }} OfferCard */
-/** @typedef {{ cards: OfferCard[], min: number }} DraftOffer */
-/** @typedef {{ works: number, prototype: number, blackline: number }} DryCounters */
-
-/** @param {number} n */
-const empBackFor = (n) => (n > 0 ? 0.25 + 0.25 * n : 0);
-
-/** All run bonuses in rarity order. @type {BonusDef[]} */
-export const BONUSES = [
-  {
-    id: 'coldBottle',
-    name: 'NITROUS TANK',
-    rarity: 0,
-    max: 3,
-    text: (n) => `+${20 * n}% nitrous time`,
-  },
-  {
-    id: 'capacitor',
-    name: 'QUICK CAPACITOR',
-    rarity: 0,
-    max: 4,
-    text: (n) => `+${Math.round(15 * n)}% skill charge earned`,
-  },
-  {
-    id: 'streetCut',
-    name: 'STREET CUT',
-    rarity: 0,
-    max: 4,
-    text: (n) => `+${Math.round(15 * n)}% pursuit bounty`,
-  },
-  {
-    id: 'longBurn',
-    name: 'LONG BURN',
-    rarity: 1,
-    max: 3,
-    text: (n) => `+${(0.6 * n).toFixed(1)}s turbo duration`,
-  },
-  {
-    id: 'slickTires',
-    name: 'SLICK TIRES',
-    rarity: 1,
-    max: 3,
-    text: (n) => `-${Math.round((1 - 1 / (1 + 0.45 * n)) * 100)}% wet and oil grip loss`,
-  },
-  {
-    id: 'darkBay',
-    name: 'DARK BAY',
-    rarity: 1,
-    max: 2,
-    text: (n) => `+${Math.round(35 * n)}% hiding cooldown speed`,
-  },
-  {
-    id: 'scavenger',
-    name: 'WRECK SCAVENGER',
-    rarity: 2,
-    max: 3,
-    text: (n) => {
-      const m = Math.min(2, n);
-      return `Takedown: +${Math.round(12 * n)}% hull, ${m} ${m === 1 ? 'tire' : 'tires'}, less bust`;
-    },
-  },
-  {
-    id: 'empCharge',
-    name: 'EMP OVERCHARGE',
-    rarity: 2,
-    max: 2,
-    text: (n) => `EMP hit: +${empBackFor(n)} bar, +${25 * n} dmg`,
-  },
-  {
-    id: 'deflector',
-    name: 'SPIKE DEFLECTOR',
-    rarity: 2,
-    max: 1,
-    from: 3,
-    text: () => 'Spike strips do nothing',
-  },
-  {
-    id: 'kinetic',
-    name: 'KINETIC CAPACITOR',
-    rarity: 3,
-    max: 2,
-    text: (n) => `+${n} max ${n === 1 ? 'bar' : 'bars'}; full N2O fills charge`,
-  },
-  {
-    id: 'afterburner',
-    name: 'AFTERBURNER',
-    rarity: 3,
-    max: 1,
-    text: () => 'Turbo burns free nitrous, twice as strong',
-  },
-  {
-    id: 'phoenix',
-    name: 'PHOENIX CHASSIS',
-    rarity: 4,
-    max: 1,
-    text: () => 'Once a run: a wreck or a bust drives on',
-  },
-];
-
-const BONUS_BY_ID = new Map(BONUSES.map((b) => [b.id, b]));
-
-/**
- * Neutral modifier object matching unmodified game behavior.
- * @returns {RunMods}
- */
-export function noMods() {
-  return {
-    n2oTime: 1,
-    charge: 1,
-    bounty: 1,
-    turboTime: 0,
-    slip: 1,
-    hide: 1,
-    heal: 0,
-    mend: 0,
-    empBack: 0,
-    empDamage: 0,
-    deflect: 0,
-    bars: 0,
-    overflow: false,
-    burner: false,
-    phoenix: false,
-  };
-}
-
-/**
- * Recomputes `mods` in place from owned bonus `stacks`.
- * @param {RunMods} mods
- * @param {Record<string, number>} stacks
- */
-function applyMods(mods, stacks) {
-  Object.assign(mods, noMods());
-  const tank = stacks.coldBottle || 0;
-  const cap = stacks.capacitor || 0;
-  const cut = stacks.streetCut || 0;
-  const burn = stacks.longBurn || 0;
-  const slick = stacks.slickTires || 0;
-  const bay = stacks.darkBay || 0;
-  const scav = stacks.scavenger || 0;
-  const emp = stacks.empCharge || 0;
-  const def = stacks.deflector || 0;
-  const kin = stacks.kinetic || 0;
-  const aft = stacks.afterburner || 0;
-  const phx = stacks.phoenix || 0;
-
-  if (tank > 0) mods.n2oTime = 1 + 0.2 * tank;
-  if (cap > 0) mods.charge = 1 + 0.15 * cap;
-  if (cut > 0) mods.bounty = 1 + 0.15 * cut;
-  if (burn > 0) mods.turboTime = 0.6 * burn;
-  if (slick > 0) mods.slip = 1 / (1 + 0.45 * slick);
-  if (bay > 0) mods.hide = 1 + 0.35 * bay;
-  if (scav > 0) {
-    mods.heal = 0.12 * scav;
-    mods.mend = Math.min(2, scav);
-  }
-  if (emp > 0) {
-    mods.empBack = 0.25 + 0.25 * emp;
-    mods.empDamage = 25 * emp;
-  }
-  if (def > 0) mods.deflect = def;
-  if (kin > 0) {
-    mods.bars = kin;
-    mods.overflow = true;
-  }
-  if (aft > 0) mods.burner = true;
-  if (phx > 0) mods.phoenix = true;
-}
-
-/**
- * Deterministic 32-bit seed derived from run seed, draft number and reroll count.
- * @param {number} seed @param {number} draft @param {number} reroll
- */
-function rollSeed(seed, draft, reroll) {
-  let h = (seed | 0) ^ Math.imul(draft | 0, 0x9e3779b1) ^ Math.imul(reroll | 0, 0x85ebca6b);
+/** @param {number} seed @param {number} n */
+function rollSeed(seed, n) {
+  let h = (seed | 0) ^ Math.imul(n | 0, 0x9e3779b1);
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39);
   return (h ^ (h >>> 15)) >>> 0;
 }
 
-/** @param {unknown} v @param {number} fallback */
-function cleanNonNegInt(v, fallback) {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : fallback;
-}
-
-/** @param {unknown} v */
-function cleanMinRarity(v) {
-  if (typeof v !== 'number' || !Number.isInteger(v)) return null;
-  if (v < 0 || v >= RARITIES.length) return null;
-  return v;
-}
-
-/** Spike strips lie on the road from heat 4 on: a bonus with `from` is only offered from that heat. @param {Record<string, number>} stacks @param {Set<string>} used @param {number} heat */
-function buildPool(stacks, used, heat) {
-  /** @type {BonusDef[][]} */
-  const byRarity = RARITIES.map(() => []);
-  for (const b of BONUSES) {
-    if (used.has(b.id) || heat < (b.from ?? 0)) continue;
-    if ((stacks[b.id] || 0) >= b.max) continue;
-    byRarity[b.rarity].push(b);
+/** @template T @param {ReturnType<typeof makeRng>} rng @param {T[]} list @param {(x: T) => number} weight @returns {T} */
+function weighted(rng, list, weight) {
+  let r = rng.next() * list.reduce((sum, x) => sum + weight(x), 0);
+  for (const x of list) {
+    r -= weight(x);
+    if (r < 0) return x;
   }
-  return byRarity;
+  return list[list.length - 1];
 }
 
-/** @param {number} want @param {BonusDef[][]} byRarity */
-function resolveRarity(want, byRarity) {
-  if (byRarity[want]?.length > 0) return want;
-  for (let r = want - 1; r >= 0; r--) {
-    if (byRarity[r].length > 0) return r;
-  }
-  for (let r = want + 1; r < RARITIES.length; r++) {
-    if (byRarity[r].length > 0) return r;
-  }
-  return -1;
-}
+/** The bonuses of the runs before 0.61.0, and what they are now; the two that are gone become luck. @type {Record<string, string>} */
+const OLD = { coldBottle: 'nitroTank', capacitor: 'battery', slickTires: 'rainTires' };
 
-/** @param {ReturnType<typeof makeRng>} rng @param {number[]} weights @param {number[]} indices */
-function pickWeightedIndex(rng, weights, indices) {
-  let sum = 0;
-  for (const i of indices) sum += weights[i];
-  if (sum <= 0) return indices[0];
-  let r = rng.next() * sum;
-  for (const i of indices) {
-    r -= weights[i];
-    if (r < 0) return i;
-  }
-  return indices[indices.length - 1];
-}
-
-const ALL_RARITY_INDICES = RARITIES.map((_, i) => i);
-
-/**
- * Tracks one player run's bonuses, draft queue, open offer, luck and cross-run dry spells.
- */
 export class Run {
-  /**
-   * @param {any} [saved]
-   * @param {number} [seed]
-   */
+  /** @param {any} [saved] @param {number} [seed] */
   constructor(saved = null, seed = 1) {
-    const safeSaved = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : null;
-    const baseSeed = typeof seed === 'number' && Number.isFinite(seed) ? Math.trunc(seed) : 1;
-    /** @type {number} */
-    this.seed = typeof safeSaved?.seed === 'number' && Number.isFinite(safeSaved.seed) ? Math.trunc(safeSaved.seed) : baseSeed;
-    /** @type {RunMods} */
+    const from = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+    this.seed = Number.isFinite(from.seed) ? Math.trunc(from.seed) : Math.trunc(Number.isFinite(seed) ? seed : 1);
     this.mods = noMods();
     /** @type {Record<string, number>} */
     this.stacks = {};
-    if (safeSaved?.stacks && typeof safeSaved.stacks === 'object' && !Array.isArray(safeSaved.stacks)) {
-      for (const id of Object.keys(safeSaved.stacks)) {
-        const bonus = BONUS_BY_ID.get(id);
-        const val = safeSaved.stacks[id];
-        if (!bonus || typeof val !== 'number' || !Number.isInteger(val) || val < 1) continue;
-        // A maximum may have come down since the run was saved.
-        this.stacks[id] = Math.min(val, bonus.max);
-      }
+    this.luck = Number.isFinite(from.luck) && from.luck >= 0 ? from.luck : 0;
+    for (const [was, n] of Object.entries(from.stacks && typeof from.stacks === 'object' ? from.stacks : {})) {
+      const item = ITEM_BY_ID.get(OLD[was] ?? was);
+      if (!int(n)) continue;
+      if (item) this.stacks[item.id] = Math.min(item.max, /** @type {number} */ (n));
+      else if (was === 'longBurn' || was === 'empCharge') this.luck += LUCK_STEP * /** @type {number} */ (n);
     }
-    /** @type {number} */
+    /** @type {(Slot | null)[]} */
+    this.slots = Array.from({ length: SLOTS }, (_, i) => {
+      const s = from.slots?.[i];
+      return s && WEAPON_IDS.includes(s.id) && int(s.level) ? { id: s.id, level: Math.min(TOP_LEVEL, s.level) } : null;
+    });
+    /** Boxes that wait for the wheel. @type {string[]} */
+    this.queue = (Array.isArray(from.queue) ? from.queue : []).map((/** @type {any} */ b) => (typeof b === 'number' ? 'parts' : b)).filter((/** @type {any} */ b) => b in BOXES).slice(0, WAITING);
+    /** Boxes opened with this seed, and since one of each rarity. */
+    this.opened = int(from.opened);
+    this.dry = { works: int(from.dry?.works), prototype: int(from.dry?.prototype), blackline: int(from.dry?.blackline) };
+    /** Whether PHOENIX CHASSIS has been used up. */
+    this.rose = from.rose === true;
+    /** What the wheel has landed on, until it is taken or rejected. @type {Prize | null} */
+    this.prize = null;
     this.count = 0;
-    this._syncStacks();
-    /** @type {number} */
-    this.luck = typeof safeSaved?.luck === 'number' && Number.isFinite(safeSaved.luck) && safeSaved.luck >= 0 ? safeSaved.luck : 0;
-    /** @type {number} */
-    this.rerolls = cleanNonNegInt(safeSaved?.rerolls, 1);
-    /** @type {number[]} */
-    this.queue = [];
-    if (Array.isArray(safeSaved?.queue)) {
-      for (const item of safeSaved.queue) {
-        if (this.queue.length >= MAX_WAITING) break;
-        const min = cleanMinRarity(item);
-        if (min !== null) this.queue.push(min);
-      }
-    }
-    /** @type {number} */
-    this.draft = cleanNonNegInt(safeSaved?.draft, 0);
-    /** @type {number} */
-    this.rerollCount = cleanNonNegInt(safeSaved?.rerollCount, 0);
-    const savedDry = safeSaved?.dry && typeof safeSaved.dry === 'object' && !Array.isArray(safeSaved.dry) ? safeSaved.dry : null;
-    /** @type {DryCounters} */
-    this.dry = {
-      works: cleanNonNegInt(savedDry?.works, 0),
-      prototype: cleanNonNegInt(savedDry?.prototype, 0),
-      blackline: cleanNonNegInt(savedDry?.blackline, 0),
-    };
-    /** The highest heat of this run, the police cars taken down in it, and whether PHOENIX CHASSIS has been used up. */
-    this.top = Math.max(1, cleanNonNegInt(safeSaved?.top, 1));
-    this.kills = cleanNonNegInt(safeSaved?.kills, 0);
-    this.rose = safeSaved?.rose === true;
-    /** @type {DraftOffer | null} */
-    this.offer = null;
-    if (safeSaved?.offer && typeof safeSaved.offer === 'object' && Array.isArray(safeSaved.offer.cards)) {
-      const min = cleanMinRarity(safeSaved.offer.min) ?? 0;
-      /** @type {OfferCard[]} */
-      const cards = [];
-      const seen = new Set();
-      for (const raw of safeSaved.offer.cards) {
-        if (cards.length >= OFFER_SIZE) break;
-        if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') continue;
-        const bonus = BONUS_BY_ID.get(raw.id);
-        if (!bonus || seen.has(bonus.id)) continue;
-        const cur = this.stacks[bonus.id] || 0;
-        if (cur >= bonus.max) continue;
-        if (raw.rarity !== undefined && raw.rarity !== bonus.rarity) continue;
-        if (raw.n !== undefined && (!Number.isInteger(raw.n) || raw.n !== cur + 1 || raw.n > bonus.max)) continue;
-        seen.add(bonus.id);
-        cards.push({ id: bonus.id, rarity: bonus.rarity, n: cur + 1 });
-      }
-      if (cards.length > 0) this.offer = { cards, min };
-    }
+    this.sync();
+    if (BOXES[from.prize?.box]) this.prize = this.roll(from.prize.box, int(from.prize.heat, 1));
   }
 
-  /** Number of queued drafts waiting to be opened. */
+  /** Items owned, and `mods` from them. */
+  sync() {
+    this.count = Object.values(this.stacks).reduce((a, b) => a + b, 0);
+    applyItems(this.mods, this.stacks);
+  }
+
   get waiting() {
-    return this.queue.length;
+    return this.queue.length + (this.prize ? 1 : 0);
   }
 
-  /** Recomputes `count` and updates `mods` in place. */
-  _syncStacks() {
-    let total = 0;
-    for (const id of Object.keys(this.stacks)) total += this.stacks[id];
-    this.count = total;
-    applyMods(this.mods, this.stacks);
+  /** @param {number} heat */
+  weights(heat) {
+    const g = Math.min(MAX_G, this.luck + this.mods.luck + HEAT_G * Math.max(0, heat - 1));
+    const w = RARITIES.map((r) => r.weight * (1 + r.slope * g));
+    if (this.dry.blackline >= SOFT.from) w[4] += SOFT.step * (this.dry.blackline - SOFT.from + 1);
+    return w;
   }
 
-  /**
-   * Unboosted rarity shares for one rolled card at the given heat.
-   * @param {number} [heat]
-   * @returns {number[]}
-   */
-  odds(heat = 1) {
-    const h = Number.isFinite(heat) ? heat : 1;
-    const g = Math.min(MAX_G, this.luck + HEAT_G * Math.max(0, h - 1));
-    const weights = RARITIES.map((r) => r.weight * (1 + r.slope * g));
-    const sum = weights.reduce((a, b) => a + b, 0);
-    return weights.map((w) => w / sum);
+  /** The share of each rarity in a box. @param {number} [heat] @param {string} [box] */
+  odds(heat = 1, box = 'parts') {
+    const w = this.weights(heat).map((v, i) => (i < BOXES[box].floor ? 0 : v));
+    const sum = w.reduce((a, b) => a + b, 0);
+    return w.map((v) => v / sum);
   }
 
-  /**
-   * Queues a draft with an optional minimum guaranteed rarity.
-   * When 2 drafts are already waiting, adds 0.1 luck and returns false.
-   * @param {number} [min]
-   * @returns {boolean}
-   */
-  earn(min = 0) {
-    const clampedMin = cleanMinRarity(min) ?? Math.max(0, Math.min(RARITIES.length - 1, Number.isFinite(min) ? Math.floor(min) : 0));
-    if (this.queue.length >= MAX_WAITING) {
-      this.luck += LUCK_STEP;
-      // What it guaranteed is not lost with it.
-      const last = this.queue.length - 1;
-      this.queue[last] = Math.max(this.queue[last], clampedMin);
-      return false;
+  /** The player has a box: it waits its turn at the wheel. One too many turns into luck. @param {string} box */
+  add(box) {
+    if (this.waiting < WAITING) {
+      this.queue.push(box);
+      return true;
     }
-    this.queue.push(clampedMin);
-    return true;
-  }
-
-  /**
-   * Opens the oldest waiting draft or returns the already open offer.
-   * Returns null if nothing is waiting, or if no bonuses remain (granting 0.1 luck and clearing waiting drafts).
-   * @param {number} [heat]
-   * @returns {DraftOffer | null}
-   */
-  open(heat = 1) {
-    if (this.offer) return this.offer;
-    if (this.queue.length === 0) return null;
-    const min = this.queue.shift();
-    if (buildPool(this.stacks, new Set(), heat).every((list) => list.length === 0)) {
-      this.queue.length = 0;
-      this.luck += LUCK_STEP;
-      return null;
-    }
-    this.draft++;
-    this.rerollCount = 0;
-    const cards = this._rollOffer(min, this.rerollCount, heat);
-    if (cards.length === 0) {
-      this.queue.length = 0;
-      this.luck += LUCK_STEP;
-      return null;
-    }
-    this.offer = { cards, min };
-    return this.offer;
-  }
-
-  /**
-   * Rolls an offer deterministically from `(seed, draft, rerollCount)` and active dry-spell counters.
-   * @param {number} min @param {number} rerollCount @param {number} heat
-   * @returns {OfferCard[]}
-   */
-  _rollOffer(min, rerollCount, heat) {
-    const rng = makeRng(rollSeed(this.seed, this.draft, rerollCount));
-    const h = Number.isFinite(heat) ? heat : 1;
-    const g = Math.min(MAX_G, this.luck + HEAT_G * Math.max(0, h - 1));
-    const weights = RARITIES.map((r) => r.weight * (1 + r.slope * g));
-    // Soft pity begins on the 13th draft without a BLACKLINE (12 prior misses).
-    if (this.dry.blackline >= 12) weights[4] += 1.5 * (this.dry.blackline - 11);
-
-    /** @type {Set<string>} */
-    const used = new Set();
-    const byRarity = buildPool(this.stacks, used, h);
-    /** @type {OfferCard[]} */
-    const cards = [];
-    for (let i = 0; i < OFFER_SIZE; i++) {
-      const rolled = pickWeightedIndex(rng, weights, ALL_RARITY_INDICES);
-      const resolved = resolveRarity(rolled, byRarity);
-      if (resolved < 0) break;
-      const list = byRarity[resolved];
-      const idx = rng.int(0, list.length - 1);
-      const bonus = list.splice(idx, 1)[0];
-      used.add(bonus.id);
-      cards.push({ id: bonus.id, rarity: bonus.rarity, n: (this.stacks[bonus.id] || 0) + 1 });
-    }
-
-    let need = min;
-    if (this.dry.blackline >= 19) need = Math.max(need, 4);
-    else if (this.dry.prototype >= 9) need = Math.max(need, 3);
-    else if (this.dry.works >= 4) need = Math.max(need, 2);
-
-    if (need > 0 && cards.length > 0 && !cards.some((c) => c.rarity >= need)) {
-      const slot = rng.int(0, cards.length - 1);
-      const usedOther = new Set(cards.map((c) => c.id));
-      usedOther.delete(cards[slot].id);
-      const poolOther = buildPool(this.stacks, usedOther, h);
-      const eligible = [];
-      for (let r = need; r < RARITIES.length; r++) {
-        if (poolOther[r].length > 0) eligible.push(r);
-      }
-      let chosenRarity = -1;
-      if (eligible.length > 0) {
-        chosenRarity = pickWeightedIndex(rng, weights, eligible);
-      } else {
-        const fallback = resolveRarity(need, poolOther);
-        const curMax = cards.reduce((m, c) => Math.max(m, c.rarity), -1);
-        if (fallback >= 0 && fallback > curMax) chosenRarity = fallback;
-      }
-      if (chosenRarity >= 0) {
-        const bonus = rng.pick(poolOther[chosenRarity]);
-        cards[slot] = { id: bonus.id, rarity: bonus.rarity, n: (this.stacks[bonus.id] || 0) + 1 };
-      }
-    }
-
-    return cards;
-  }
-
-  /**
-   * Updates dry-spell counters once when the draft closes, based on what was offered.
-   * @param {OfferCard[]} cards
-   */
-  _recordDry(cards) {
-    let best = -1;
-    for (const c of cards) {
-      if (c.rarity > best) best = c.rarity;
-    }
-    this.dry.works = best >= 2 ? 0 : this.dry.works + 1;
-    this.dry.prototype = best >= 3 ? 0 : this.dry.prototype + 1;
-    this.dry.blackline = best >= 4 ? 0 : this.dry.blackline + 1;
-  }
-
-  /**
-   * Picks card `i` from the open offer, adds its stack, updates `mods` in place and closes the offer.
-   * @param {number} i
-   * @returns {BonusDef | null}
-   */
-  pick(i) {
-    if (!this.offer || !Number.isInteger(i) || i < 0 || i >= this.offer.cards.length) return null;
-    const card = this.offer.cards[i];
-    const bonus = BONUS_BY_ID.get(card.id) ?? null;
-    this._recordDry(this.offer.cards);
-    this.offer = null;
-    if (!bonus) return null;
-    this.stacks[bonus.id] = Math.min(bonus.max, (this.stacks[bonus.id] || 0) + 1);
-    this._syncStacks();
-    return bonus;
-  }
-
-  /**
-   * Closes the open offer, adds 0.1 luck and returns 5000 yen.
-   * @returns {number}
-   */
-  skip() {
-    if (!this.offer) return 0;
-    this._recordDry(this.offer.cards);
-    this.offer = null;
     this.luck += LUCK_STEP;
-    return SKIP_YEN;
+    // The best ones are not the ones to lose.
+    const worst = this.queue.findIndex((b) => BOXES[b].floor < BOXES[box].floor);
+    if (worst >= 0) this.queue[worst] = box;
+    return false;
+  }
+
+  /** Spins the wheel for the oldest box, or shows again what it landed on. @param {number} [heat] @returns {Prize | null} */
+  open(heat = 1) {
+    if (this.prize) return this.prize;
+    const box = this.queue.shift();
+    if (!box) return null;
+    this.prize = this.roll(box, heat);
+    if (!this.prize) this.luck += LUCK_STEP;
+    return this.prize;
+  }
+
+  /** @param {string} box @param {number} heat @returns {Prize | null} */
+  roll(box, heat) {
+    const rng = makeRng(rollSeed(this.seed, this.opened));
+    const faces = [];
+    for (let i = 0; i < FACES; i++) faces.push(this.face(rng, box, heat, true));
+    let won = faces[0];
+    if (!won) return null;
+    if (this.mods.twice && faces[1] && faces[1].rarity > won.rarity) won = faces[1];
+    // The other faces are honest: each is a roll like the one that counts. The dry spell only has a say in that one.
+    const at = rng.int(0, FACES - 1);
+    const rest = faces.slice(2);
+    const wheel = Array.from({ length: FACES }, (_, i) => (i === at ? won : rest[i % rest.length] ?? won));
+    if (won.type === 'weapon') {
+      const have = this.slots.findIndex((s) => s?.id === won.id);
+      const levels = LEVELS_FOR[won.rarity];
+      if (have >= 0) {
+        const was = /** @type {Slot} */ (this.slots[have]).level;
+        return { ...won, box, heat, n: Math.min(TOP_LEVEL, was + levels), was, slot: have, out: null, faces: wheel, at };
+      }
+      let slot = this.slots.indexOf(null);
+      let out = null;
+      if (slot < 0) {
+        slot = this.slots.reduce((low, s, i) => (/** @type {Slot} */ (s).level < /** @type {Slot} */ (this.slots[low]).level ? i : low), 0);
+        out = this.slots[slot];
+      }
+      return { ...won, box, heat, n: Math.max(levels, (out?.level ?? 1) - 1), was: 0, slot, out, faces: wheel, at };
+    }
+    const was = this.stacks[won.id] ?? 0;
+    return { ...won, box, heat, n: was + 1, was, slot: -1, out: null, faces: wheel, at };
+  }
+
+  /** One roll. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {boolean} sure whether the dry spells count @returns {Face | null} */
+  face(rng, box, heat, sure) {
+    const kind = BOXES[box];
+    let floor = kind.floor;
+    if (sure) {
+      if (this.dry.blackline >= SURE.blackline - 1) floor = 4;
+      else if (this.dry.prototype >= SURE.prototype - 1) floor = Math.max(floor, 3);
+      else if (this.dry.works >= SURE.works - 1) floor = Math.max(floor, 2);
+    }
+    const w = this.weights(heat);
+    let rarity = weighted(rng, RARITIES.map((_, i) => i).filter((i) => i >= floor), (i) => w[i]);
+    if (box === 'weapon') {
+      const own = this.slots.filter((s) => s !== null && s.level < TOP_LEVEL).map((s) => /** @type {Slot} */ (s).id);
+      const fresh = WEAPON_IDS.filter((id) => !this.slots.some((s) => s?.id === id));
+      const isNew = rng.next() < (this.slots.includes(null) ? NEW_WEAPON.empty : NEW_WEAPON.full);
+      const pool = isNew ? (fresh.length ? fresh : own) : own.length ? own : fresh;
+      if (pool.length) return { type: 'weapon', id: rng.pick(pool), rarity };
+    }
+    const open = ITEMS.filter((i) => (this.stacks[i.id] ?? 0) < i.max && heat >= (i.from ?? 0));
+    if (!open.length) return null;
+    // A rarity with nothing left gives the next one down that has something, or up.
+    const step = [rarity, ...[...Array(5).keys()].filter((r) => r < rarity).reverse(), ...[...Array(5).keys()].filter((r) => r > rarity)];
+    rarity = /** @type {number} */ (step.find((r) => open.some((i) => i.rarity === r)));
+    const item = weighted(rng, open.filter((i) => i.rarity === rarity), (i) => (kind.tags?.includes(i.tag ?? '') ? 2 : 1));
+    return { type: 'item', id: item.id, rarity };
+  }
+
+  /** The wheel is done with this box, taken or not. @param {Prize} p */
+  close(p) {
+    this.opened++;
+    this.dry.works = p.rarity >= 2 ? 0 : this.dry.works + 1;
+    this.dry.prototype = p.rarity >= 3 ? 0 : this.dry.prototype + 1;
+    this.dry.blackline = p.rarity >= 4 ? 0 : this.dry.blackline + 1;
+    this.prize = null;
+  }
+
+  take() {
+    const p = this.prize;
+    if (!p) return null;
+    if (p.type === 'weapon') this.slots[p.slot] = { id: /** @type {any} */ (p.id), level: p.n };
+    else this.stacks[p.id] = p.n;
+    this.close(p);
+    this.sync();
+    return p;
+  }
+
+  /** Not this one: a little luck instead. */
+  reject() {
+    const p = this.prize;
+    if (!p) return null;
+    this.close(p);
+    this.luck += LUCK_STEP;
+    return p;
+  }
+
+  /** What the bank pays more for the items it ends. */
+  payout() {
+    return 1 + Math.min(0.5, 0.02 * this.count);
   }
 
   /**
-   * Replaces the open offer with a new roll using one reroll, without double-counting dry spells.
-   * @param {number} [heat]
-   * @returns {DraftOffer | null}
+   * A new run: no items, no weapons. What was opened since a good one is kept, and `mods` stays the same object.
+   * @param {boolean} [keep] boxes nobody has looked into yet go along, after a bank
    */
-  reroll(heat = 1) {
-    if (!this.offer || this.rerolls <= 0) return null;
-    this.rerolls--;
-    this.rerollCount++;
-    const min = this.offer.min;
-    const cards = this._rollOffer(min, this.rerollCount, heat);
-    if (cards.length === 0) {
-      this.offer = null;
-      return null;
-    }
-    this.offer = { cards, min };
-    return this.offer;
-  }
-
-  /** Hideout bank multiplier from total stacks owned. */
-  payout() {
-    return 1 + Math.min(0.5, 0.05 * this.count);
-  }
-
-  /** Starts a new run while keeping dry-spell counters and `mods` identity. */
-  reset() {
+  reset(keep = false) {
     this.stacks = {};
-    this.count = 0;
-    applyMods(this.mods, this.stacks);
+    this.slots = this.slots.map(() => null);
     this.luck = 0;
-    this.rerolls = 1;
-    this.queue = [];
-    this.offer = null;
-    this.rerollCount = 0;
-    this.top = 1;
-    this.kills = 0;
+    this.queue = keep ? [...(this.prize ? [this.prize.box] : []), ...this.queue] : [];
+    this.prize = null;
     this.rose = false;
+    this.sync();
   }
 
-  /** Plain serializable snapshot including any open offer. */
   save() {
-    return {
-      seed: this.seed,
-      stacks: { ...this.stacks },
-      luck: this.luck,
-      rerolls: this.rerolls,
-      queue: [...this.queue],
-      draft: this.draft,
-      rerollCount: this.rerollCount,
-      dry: { ...this.dry },
-      top: this.top,
-      kills: this.kills,
-      rose: this.rose,
-      offer: this.offer
-        ? {
-            min: this.offer.min,
-            cards: this.offer.cards.map((c) => ({ id: c.id, rarity: c.rarity, n: c.n })),
-          }
-        : null,
-    };
+    const { seed, stacks, luck, slots, queue, opened, dry, rose } = this;
+    return { v: 2, seed, stacks: { ...stacks }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat } };
   }
 }

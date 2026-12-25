@@ -116,7 +116,7 @@ const barsOf = (garage, key) => [
     { label: 'DRIVE', read: () => ['throttle', 'left', 'brake', 'right'].map(key).join(' ') },
     { label: 'HANDBRAKE', read: () => key('handbrake') },
     { label: 'NITROUS', read: () => key('nitrous') },
-    { label: 'SKILLS', read: () => `${key('weapon1')} TO ${key('weapon5')}` },
+    { label: 'WEAPONS', read: () => `${key('weapon1')} TO ${key('weapon5')}` },
     { label: 'MAP', read: () => key('map') },
   ],
 ];

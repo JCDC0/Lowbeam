@@ -31,8 +31,7 @@ const THEIR_WAIT = 0.8;
 /** Gravity a little over the real one, how much of a fall comes back up, and how high over the ground a coin's middle stands. */
 const FALL = 13;
 const BOUNCE = 0.42;
-const STAND = 0.36;
-const DRAG = 0.9;
+const TOSS = { stand: 0.36, drag: 0.9 };
 
 /** @typedef {{ x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, age: number, down: boolean, from: any }} Coin */
 
@@ -49,6 +48,40 @@ export function coinsFor(a, hit, wrecked = false) {
   if (wrecked) return has;
   const c = cashKind(a);
   return Math.min(has, Math.min(c.most, Math.max(c.least, Math.round(hit * c.rate))) + Math.max(0, has - c.wallet));
+}
+
+/**
+ * One step of something thrown out of a car, until it lies (`down`): coins here, the boxes of `boxes.js`.
+ * @param {any} b @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt @param {any} hitWorld
+ * @param {{ stand: number, drag: number }} toss how high its middle stands, and what the air takes off its speed
+ */
+export function thrown(b, dt, groundAt, hitWorld, { stand, drag }) {
+  const slow = Math.exp(-drag * dt);
+  b.vx *= slow;
+  b.vz *= slow;
+  b.vy -= FALL * dt;
+  b.x += b.vx * dt;
+  b.z += b.vz * dt;
+  b.y += b.vy * dt;
+  b.tip += b.spin * dt;
+  const wall = hitWorld?.(b.x, b.z, 0.2, b.y);
+  if (wall) {
+    b.x += wall.nx * wall.depth;
+    b.z += wall.nz * wall.depth;
+    b.vx = b.vz = 0;
+  }
+  // The Drive looks a meter up from the height it is asked for and the roads 1.6 more (`DECK_REACH`): a deck overhead must not count.
+  const h = Math.max(WATER_LEVEL, groundAt ? groundAt(b.x, b.z, b.y - 1) : 0);
+  if (b.y > h + stand || b.vy >= 0) return;
+  b.y = h + stand;
+  b.vy *= -BOUNCE;
+  b.vx *= 0.6;
+  b.vz *= 0.6;
+  b.spin *= 0.5;
+  if (b.vy < 1.2) {
+    b.tip = 0;
+    b.down = true;
+  }
 }
 
 export class Cash {
@@ -91,45 +124,18 @@ export class Cash {
    * @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt
    * @param {{ x: number, y: number, z: number }} player @param {any[]} agents
    * @param {((x: number, z: number, r: number, y: number) => { nx: number, nz: number, depth: number } | null) | null} [hitWorld]
+   * @param {number} [reach] meters more for the player
    * @returns {number} the yen the player picked up
    */
-  step(dt, groundAt, player, agents, hitWorld = null) {
+  step(dt, groundAt, player, agents, hitWorld = null, reach = 0) {
     let got = 0;
     for (let i = this.coins.length - 1; i >= 0; i--) {
       const b = this.coins[i];
       b.age += dt;
       b.yaw += 3.2 * dt;
-      if (!b.down) {
-        const drag = Math.exp(-DRAG * dt);
-        b.vx *= drag;
-        b.vz *= drag;
-        b.vy -= FALL * dt;
-        b.x += b.vx * dt;
-        b.z += b.vz * dt;
-        b.y += b.vy * dt;
-        b.tip += b.spin * dt;
-        const wall = hitWorld?.(b.x, b.z, 0.2, b.y);
-        if (wall) {
-          b.x += wall.nx * wall.depth;
-          b.z += wall.nz * wall.depth;
-          b.vx = b.vz = 0;
-        }
-        // The Drive looks a meter up from the height it is asked for and the roads 1.6 more (`DECK_REACH`): a deck overhead must not count.
-        const h = Math.max(WATER_LEVEL, groundAt ? groundAt(b.x, b.z, b.y - 1) : 0);
-        if (b.y <= h + STAND && b.vy < 0) {
-          b.y = h + STAND;
-          b.vy *= -BOUNCE;
-          b.vx *= 0.6;
-          b.vz *= 0.6;
-          b.spin *= 0.5;
-          if (b.vy < 1.2) {
-            b.tip = 0;
-            b.down = true;
-          }
-        }
-      }
+      if (!b.down) thrown(b, dt, groundAt, hitWorld, TOSS);
       let taken = b.age > CASH.life;
-      if (!taken && b.age > SEEN && Math.hypot(b.x - player.x, b.z - player.z) < CASH.reach && Math.abs(b.y - player.y) < 3.4) {
+      if (!taken && b.age > SEEN && Math.hypot(b.x - player.x, b.z - player.z) < CASH.reach + reach && Math.abs(b.y - player.y) < 3.4) {
         got += COIN;
         taken = true;
       }

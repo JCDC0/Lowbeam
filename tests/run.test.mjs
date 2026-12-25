@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BONUSES, RARITIES, Run, SKIP_YEN, noMods } from '../src/race/run.js';
+import { ITEMS, ITEM_BY_ID, RARITIES, applyItems, noMods } from '../src/race/items.js';
+import { BOXES, FACES, Run, SLOTS } from '../src/race/run.js';
+import { LEVELS, TOP_LEVEL, WEAPON_IDS, WEAPON_INFO, levelOf } from '../src/weapons/levels.js';
+import { ICONS, SPIN, faceAt, prizeText, runHtml, wheelAngle } from '../src/ui/wheel.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
@@ -18,15 +21,8 @@ const near = (a, b, tol = 1e-6, msg = '') => {
 
 const flat = () => ({ h: 0, surface: 'asphalt' });
 
-function forceBonus(run, id, heat = 1) {
-  run.earn(0);
-  const offer = run.open(heat);
-  assert.ok(offer);
-  offer.cards[0] = { id, rarity: BONUSES.find((b) => b.id === id).rarity, n: (run.stacks[id] || 0) + 1 };
-  const picked = run.pick(0);
-  assert.equal(picked?.id, id);
-  return picked;
-}
+/** A run that owns these items. @param {Record<string, number>} stacks */
+const owning = (stacks, seed = 1) => new Run({ stacks }, seed);
 
 function makeScene(over = {}) {
   return {
@@ -93,337 +89,257 @@ function makeFakeElement() {
   return el;
 }
 
-test('RARITIES, BONUSES and noMods match the design table and text length limit', () => {
-  assert.deepEqual(RARITIES, [
-    { id: 'street', name: 'STREET', jp: '一般', color: '#c8d0dc', weight: 54, slope: 0 },
-    { id: 'tuned', name: 'TUNED', jp: '調整', color: '#44d97b', weight: 26, slope: 0.35 },
-    { id: 'works', name: 'WORKS', jp: 'ワークス', color: '#38b6ff', weight: 12.5, slope: 0.75 },
-    { id: 'prototype', name: 'PROTOTYPE', jp: '試作', color: '#c85cff', weight: 5.5, slope: 1.25 },
-    { id: 'blackline', name: 'BLACKLINE', jp: '黒線', color: '#ffb43c', weight: 2, slope: 1.8 },
-  ]);
-
-  assert.deepEqual(noMods(), {
-    n2oTime: 1,
-    charge: 1,
-    bounty: 1,
-    turboTime: 0,
-    slip: 1,
-    hide: 1,
-    heal: 0,
-    mend: 0,
-    empBack: 0,
-    empDamage: 0,
-    deflect: 0,
-    bars: 0,
-    overflow: false,
-    burner: false,
-    phoenix: false,
-  });
-
-  const expected = [
-    ['coldBottle', 'NITROUS TANK', 0, 3],
-    ['capacitor', 'QUICK CAPACITOR', 0, 4],
-    ['streetCut', 'STREET CUT', 0, 4],
-    ['longBurn', 'LONG BURN', 1, 3],
-    ['slickTires', 'SLICK TIRES', 1, 3],
-    ['darkBay', 'DARK BAY', 1, 2],
-    ['scavenger', 'WRECK SCAVENGER', 2, 3],
-    ['empCharge', 'EMP OVERCHARGE', 2, 2],
-    ['deflector', 'SPIKE DEFLECTOR', 2, 1],
-    ['kinetic', 'KINETIC CAPACITOR', 3, 2],
-    ['afterburner', 'AFTERBURNER', 3, 1],
-    ['phoenix', 'PHOENIX CHASSIS', 4, 1],
-  ];
-  assert.deepEqual(BONUSES.map((b) => [b.id, b.name, b.rarity, b.max]), expected);
-
-  for (const b of BONUSES) {
-    for (let n = 1; n <= b.max; n++) {
-      const line = b.text(n);
-      assert.equal(typeof line, 'string');
-      assert.ok(line.length > 0 && line.length <= 44, `${b.id}(${n}) too long (${line.length}): ${line}`);
-      assert.equal(line.includes('\n'), false, `${b.id}(${n}) must be one line`);
-      assert.equal(line.includes('—'), false, `${b.id}(${n}) must not contain em dash`);
+test('every item has a rarity, a picture, a text that fits and an effect of its own, and none touches the temperature', () => {
+  assert.equal(ITEMS.length, 29);
+  assert.deepEqual(RARITIES.map((r) => ITEMS.filter((i) => i.rarity === RARITIES.indexOf(r)).length), [8, 7, 5, 5, 4]);
+  for (const i of ITEMS) {
+    assert.ok(ICONS[i.icon], i.id);
+    for (let n = 1; n <= i.max; n++) {
+      assert.ok(i.text(n).length <= 64, `${i.id}: ${i.text(n)}`);
+      const m = noMods();
+      applyItems(m, { [i.id]: n });
+      assert.notDeepEqual(m, noMods(), i.id);
+      if (n > 1) {
+        const before = noMods();
+        applyItems(before, { [i.id]: n - 1 });
+        assert.notDeepEqual(m, before, `${i.id} ${n}`);
+      }
     }
+    assert.ok(!/heat|temp|cool/i.test(i.text(1).replace('heat level', '')), i.text(1));
+  }
+  for (const id of WEAPON_IDS) assert.ok(ICONS[id] && WEAPON_INFO[id], id);
+});
+
+test('level 1 of a weapon is the weapon as it was, and every level is better', () => {
+  for (const id of WEAPON_IDS) {
+    const one = levelOf(id, 1);
+    for (const [k, v] of Object.entries(one)) assert.equal(/** @type {any} */ (WEAPONS[id])[k], v, `${id} ${k}`);
+    for (let l = 2; l <= TOP_LEVEL; l++) {
+      assert.notDeepEqual(levelOf(id, l), levelOf(id, l - 1), `${id} ${l}`);
+      assert.ok(WEAPON_INFO[id].text(levelOf(id, l)).length < 70);
+    }
+    for (const v of Object.values(LEVELS[id])) assert.equal(v.length, TOP_LEVEL);
   }
 });
 
-test('each bonus sets exact mods values for every stack count and payout caps at 1.5', () => {
-  const checks = {
-    coldBottle: (n, m) => near(m.n2oTime, 1 + 0.2 * n),
-    capacitor: (n, m) => near(m.charge, 1 + 0.15 * n),
-    streetCut: (n, m) => near(m.bounty, 1 + 0.15 * n),
-    longBurn: (n, m) => near(m.turboTime, 0.6 * n),
-    slickTires: (n, m) => near(m.slip, 1 / (1 + 0.45 * n)),
-    darkBay: (n, m) => near(m.hide, 1 + 0.35 * n),
-    scavenger: (n, m) => {
-      near(m.heal, 0.12 * n);
-      assert.equal(m.mend, Math.min(2, n));
-    },
-    empCharge: (n, m) => {
-      near(m.empBack, 0.25 + 0.25 * n);
-      assert.equal(m.empDamage, 25 * n);
-    },
-    deflector: (n, m) => assert.equal(m.deflect, n),
-    kinetic: (n, m) => {
-      assert.equal(m.bars, n);
-      assert.equal(m.overflow, true);
-    },
-    afterburner: (_n, m) => assert.equal(m.burner, true),
-    phoenix: (_n, m) => assert.equal(m.phoenix, true),
-  };
-
-  for (const b of BONUSES) {
-    const run = new Run(null, 7);
-    const ref = run.mods;
-    assert.deepEqual(run.mods, noMods());
-    for (let n = 1; n <= b.max; n++) {
-      forceBonus(run, b.id);
-      assert.equal(run.mods, ref, 'mods keeps object identity on pick');
-      assert.equal(run.stacks[b.id], n);
-      assert.equal(run.count, n);
-      checks[b.id](n, run.mods);
-    }
-    run.reset();
-    assert.equal(run.mods, ref, 'mods keeps object identity on reset');
-    assert.deepEqual(run.mods, noMods());
-  }
-
-  const p = new Run(null, 3);
-  near(p.payout(), 1);
-  for (let i = 1; i <= 12; i++) {
-    const bonus = BONUSES.find((b) => (p.stacks[b.id] || 0) < b.max);
-    forceBonus(p, bonus.id);
-    near(p.payout(), 1 + Math.min(0.5, 0.05 * i));
-  }
-  near(p.payout(), 1.5);
-});
-
-test('queue limit, open reuse, skip, reroll and odds follow A1', () => {
-  const run = new Run(null, 123);
-  const modsRef = run.mods;
+test('a box spins the wheel, and its prize is only the players when they take it', () => {
+  const run = new Run(null, 7);
   assert.equal(run.open(1), null);
-  assert.equal(run.rerolls, 1);
-  assert.equal(run.waiting, 0);
+  assert.deepEqual(run.slots, Array(SLOTS).fill(null), 'no weapon to begin with');
+  run.add('parts');
+  const p = run.open(1);
+  assert.equal(p.faces.length, FACES);
+  assert.equal(p.faces[p.at].id, p.id);
+  assert.equal(run.open(1), p, 'the same until it is answered');
+  assert.equal(run.count, 0);
+  run.take();
+  assert.equal(run.stacks[p.id], 1);
+  assert.equal(run.prize, null);
 
-  assert.equal(run.earn(0), true);
-  assert.equal(run.earn(2), true);
-  assert.equal(run.waiting, 2);
-  assert.equal(run.earn(0), false);
-  assert.equal(run.waiting, 2);
-  near(run.luck, 0.1);
-
-  const o1 = run.open(1);
-  assert.ok(o1 && o1.min === 0 && o1.cards.length === 3);
-  assert.equal(run.open(5), o1, 'open returns the same offer while open');
-  assert.equal(run.waiting, 1);
-  assert.equal(new Set(o1.cards.map((c) => c.id)).size, 3, 'no doubles in offer');
-  for (const c of o1.cards) assert.equal(c.n, 1);
-
-  const r1 = run.reroll(1);
-  assert.ok(r1 && r1.min === 0 && r1.cards.length === 3);
-  assert.equal(run.rerolls, 0);
-  assert.equal(run.reroll(1), null, 'cannot reroll with 0 rerolls');
-  assert.equal(run.dry.works, 0, 'reroll does not increment pity before close');
-
-  const yen = run.skip();
-  assert.equal(yen, SKIP_YEN);
-  assert.equal(yen, 5000);
-  assert.equal(run.offer, null);
-  near(run.luck, 0.2);
-  assert.equal(run.mods, modsRef);
-
-  const o2 = run.open(1);
-  assert.ok(o2 && o2.min === 2);
-  assert.ok(o2.cards.some((c) => c.rarity >= 2), 'earn(2) guarantees WORKS or better');
-
-  const odds1 = run.odds(1);
-  near(odds1.reduce((a, b) => a + b, 0), 1);
-  const g1 = Math.min(2.5, 0.2 + 0);
-  const w1 = RARITIES.map((r) => r.weight * (1 + r.slope * g1));
-  const s1 = w1.reduce((a, b) => a + b, 0);
-  odds1.forEach((share, i) => near(share, w1[i] / s1));
-
-  const oddsHigh = run.odds(5);
-  const gHigh = Math.min(2.5, 0.2 + 0.06 * 4);
-  const wH = RARITIES.map((r) => r.weight * (1 + r.slope * gHigh));
-  const sH = wH.reduce((a, b) => a + b, 0);
-  oddsHigh.forEach((share, i) => near(share, wH[i] / sH));
-
-  run.luck = 10;
-  const oddsCap = run.odds(5);
-  const wC = RARITIES.map((r) => r.weight * (1 + r.slope * 2.5));
-  const sC = wC.reduce((a, b) => a + b, 0);
-  oddsCap.forEach((share, i) => near(share, wC[i] / sC));
+  run.add('parts');
+  const luck = run.luck;
+  const q = run.open(1);
+  const had = run.stacks[q.id];
+  run.reject();
+  assert.equal(run.stacks[q.id], had);
+  near(run.luck, luck + 0.1);
+  assert.equal(run.take(), null);
 });
 
-test('maxed bonuses are excluded, rarities fall back lower then higher, and empty pool clears queue with luck', () => {
-  const maxAll = {};
-  for (const b of BONUSES) maxAll[b.id] = b.max;
-
-  const onlyStreet = { ...maxAll };
-  onlyStreet.coldBottle = 2;
-  onlyStreet.capacitor = 3;
-  const r1 = new Run({ stacks: onlyStreet }, 5);
-  r1.earn(4);
-  const o1 = r1.open(1);
-  assert.equal(o1.cards.length, 2, 'shorter offer when fewer than 3 left');
-  assert.equal(new Set(o1.cards.map((c) => c.id)).size, 2);
-  for (const c of o1.cards) assert.equal(c.rarity, 0, 'falls back to lower rarity');
-
-  const onlyBlackline = { ...maxAll };
-  onlyBlackline.phoenix = 0;
-  const r2 = new Run({ stacks: onlyBlackline }, 9);
-  r2.earn(0);
-  const o2 = r2.open(1);
-  assert.equal(o2.cards.length, 1);
-  assert.equal(o2.cards[0].id, 'phoenix', 'falls back to higher rarity when lower empty');
-  assert.equal(o2.cards[0].n, 1);
-
-  const r3 = new Run({ stacks: maxAll }, 11);
-  r3.earn(0);
-  r3.earn(2);
-  assert.equal(r3.open(1), null);
-  assert.equal(r3.waiting, 0);
-  near(r3.luck, 0.1);
-});
-
-test('dry spells guarantee WORKS on 5th, PROTOTYPE on 10th, BLACKLINE on 20th, survive reset and use offered cards', () => {
-  const rWorks = new Run(null, 1);
-  rWorks.dry = { works: 4, prototype: 0, blackline: 0 };
-  const slots = new Set();
-  for (let seed = 1; seed <= 40; seed++) {
-    const r = new Run({ dry: { works: 4, prototype: 0, blackline: 0 } }, seed);
-    r.earn(0);
-    const o = r.open(1);
-    assert.ok(o.cards.some((c) => c.rarity >= 2), `seed ${seed}: 5th draft guarantees WORKS+`);
-    const idx = o.cards.findIndex((c) => c.rarity >= 2);
-    slots.add(idx);
+test('the wheel stops with the prize under the pointer', () => {
+  for (let at = 0; at < FACES; at++) {
+    assert.equal(faceAt(wheelAngle(at, SPIN)), at);
+    assert.equal(faceAt(wheelAngle(at, SPIN + 9)), at);
   }
-  assert.ok(slots.size > 1, 'guaranteed card is not always in the first slot');
+  let last = 1;
+  for (let t = 0; t <= SPIN; t += 0.05) {
+    const a = wheelAngle(5, t);
+    assert.ok(a <= last, 'only one way');
+    last = a;
+  }
+});
 
-  rWorks.earn(0);
-  const oWorks = rWorks.open(1);
-  const streetIdx = oWorks.cards.findIndex((c) => c.rarity < 2);
-  if (streetIdx >= 0) rWorks.pick(streetIdx);
-  else rWorks.pick(0);
-  assert.equal(rWorks.dry.works, 0, 'dry counter resets from offered cards, not picked card');
-
-  const rProto = new Run({ dry: { works: 0, prototype: 9, blackline: 0 } }, 2);
-  rProto.earn(0);
-  const oProto = rProto.open(1);
-  assert.ok(oProto.cards.some((c) => c.rarity >= 3), '10th draft guarantees PROTOTYPE+');
-  rProto.reroll(1);
-  assert.ok(rProto.offer.cards.some((c) => c.rarity >= 3), 'reroll preserves active guarantee');
-  rProto.skip();
-  assert.equal(rProto.dry.prototype, 0);
-
-  const rBlack = new Run({ dry: { works: 0, prototype: 0, blackline: 19 } }, 3);
-  rBlack.earn(0);
-  const oBlack = rBlack.open(1);
-  assert.ok(oBlack.cards.some((c) => c.rarity === 4), '20th draft guarantees BLACKLINE');
-
-  rBlack.reset();
-  assert.equal(rBlack.dry.blackline, 19, 'reset keeps dry spells');
-  assert.equal(rBlack.count, 0);
-  assert.equal(rBlack.luck, 0);
-  assert.equal(rBlack.rerolls, 1);
-  assert.equal(rBlack.waiting, 0);
-  assert.equal(rBlack.offer, null);
-
-  let noBlack = 0;
-  let maxSeen = 0;
-  const rRun = new Run(null, 42);
-  for (let i = 0; i < 60; i++) {
-    rRun.earn(0);
-    const o = rRun.open(1);
-    const hasB = o.cards.some((c) => c.rarity === 4);
-    if (hasB) {
-      noBlack = 0;
-    } else {
-      noBlack++;
-      maxSeen = Math.max(maxSeen, noBlack);
-      assert.ok(noBlack <= 19, 'never more than 19 consecutive drafts without BLACKLINE');
+test('weapon cases fill the empty slots, raise what is there and replace the lowest when all are full', () => {
+  let filled = 0;
+  for (let seed = 1; seed < 80; seed++) {
+    const run = new Run(null, seed);
+    for (let i = 0; i < 14; i++) {
+      run.add('weapon');
+      const p = run.open(1);
+      if (p.type === 'weapon') {
+        assert.ok(p.rarity >= BOXES.weapon.floor);
+        if (p.was) assert.equal(run.slots[p.slot].id, p.id);
+        else assert.ok(!run.slots.some((s) => s?.id === p.id));
+        if (p.out) assert.ok(run.slots.every((s) => s && s.level >= p.out.level));
+        const { name, tag } = prizeText(p);
+        assert.ok(name && tag);
+      }
+      run.take();
+      if (i === 0) assert.equal(run.slots.filter(Boolean).length, 1, 'the first case always holds a weapon');
     }
-    rRun.skip();
+    const ids = run.slots.filter(Boolean).map((s) => s.id);
+    assert.equal(new Set(ids).size, ids.length, 'never two of a kind');
+    for (const s of run.slots) assert.ok(!s || (s.level >= 1 && s.level <= TOP_LEVEL));
+    filled += ids.length === SLOTS ? 1 : 0;
   }
-  assert.ok(maxSeen <= 19);
+  assert.ok(filled > 60, `${filled} runs with all slots full after 14 cases`);
 });
 
-test('save and reload reproduce identical open offers, future offers and rerolls', () => {
-  const a = new Run(null, 999);
-  a.earn(0);
-  const oa = a.open(3);
-  const snapOpen = JSON.parse(JSON.stringify(a.save()));
-  const b = new Run(snapOpen, 1);
-  assert.deepEqual(b.open(3), oa);
-  assert.deepEqual(b.reroll(3), a.reroll(3));
-
-  a.pick(0);
-  const snapClosed = JSON.parse(JSON.stringify(a.save()));
-  const c = new Run(snapClosed, 1);
-  a.earn(0);
-  c.earn(0);
-  assert.deepEqual(c.open(2), a.open(2));
+test('boxes wait their turn, one too many is luck, and the good ones are kept', () => {
+  const run = new Run(null, 3);
+  for (let i = 0; i < 4; i++) assert.equal(run.add('parts'), true);
+  assert.equal(run.add('black'), false);
+  near(run.luck, 0.1);
+  assert.deepEqual(run.queue, ['black', 'parts', 'parts', 'parts']);
+  assert.ok(run.open(1).rarity >= 3);
+  run.reset(true);
+  assert.deepEqual(run.queue, ['black', 'parts', 'parts', 'parts'], 'a bank does not throw boxes away');
+  run.reset();
+  assert.equal(run.waiting, 0);
 });
 
-test('broken saves drop invalid fields without throwing', () => {
-  for (const garbage of [null, undefined, 42, 'bad', true, [], { stacks: 'no', dry: [], queue: 'x', offer: 5 }]) {
-    const r = new Run(garbage, 7);
-    assert.equal(r.count, 0);
-    assert.equal(r.luck, 0);
-    assert.equal(r.rerolls, 1);
-    assert.equal(r.waiting, 0);
-    assert.equal(r.offer, null);
-    assert.deepEqual(r.mods, noMods());
+test('what a box holds follows its odds, and the dry spells end', () => {
+  const seen = [0, 0, 0, 0, 0];
+  const N = 20000;
+  for (let seed = 1; seed <= N; seed++) {
+    const run = new Run({ opened: seed % 5 }, seed * 131);
+    run.add('parts');
+    seen[run.open(1).rarity]++;
   }
+  new Run(null, 1).odds(1).forEach((p, i) => near(seen[i] / N, p, 0.012, RARITIES[i].id));
+  for (let seed = 1; seed < 40; seed++) {
+    const run = new Run(null, seed);
+    const dry = [0, 0, 0];
+    for (let i = 0; i < 150; i++) {
+      run.add('parts');
+      const { rarity } = run.open(1);
+      [2, 3, 4].forEach((r, k) => (dry[k] = rarity >= r ? 0 : dry[k] + 1));
+      assert.ok(dry[0] < 8 && dry[1] < 20 && dry[2] < 60, `${dry}`);
+      run.reject();
+      run.luck = 0;
+    }
+  }
+  const lucky = new Run({ luck: 2.5 }, 1).odds(1);
+  assert.ok(lucky[4] > 2 * new Run(null, 1).odds(1)[4]);
+});
 
-  const broken = new Run({
-    seed: NaN,
-    stacks: {
-      unknownBonus: 2,
-      coldBottle: NaN,
-      capacitor: -2,
-      streetCut: -1,
-      longBurn: 1.5,
-      darkBay: 2,
-      phoenix: 1,
-    },
-    luck: -5,
-    rerolls: NaN,
-    queue: [0, NaN, 9, 2, 1],
-    draft: -3,
-    rerollCount: 2.2,
-    dry: { works: NaN, prototype: -2, blackline: 7 },
-    offer: {
-      min: 99,
-      cards: [
-        { id: 'fake', rarity: 0, n: 1 },
-        { id: 'darkBay', rarity: 1, n: 3 },
-        { id: 'coldBottle', rarity: 0, n: 1 },
-        { id: 'coldBottle', rarity: 0, n: 1 },
-        { id: 'capacitor', rarity: 2, n: 1 },
-        { id: 'streetCut', rarity: 0, n: 9 },
-        { id: 'longBurn', rarity: 1, n: 1 },
-      ],
-    },
-  }, 55);
+test('LOCKSMITH keeps the better of two, and a full collection turns a box into luck', () => {
+  let [one, two] = [0, 0];
+  for (let seed = 1; seed < 3000; seed++) {
+    for (const [stacks, add] of /** @type {const} */ ([[{}, 0], [{ locksmith: 1 }, 1]])) {
+      const run = owning(stacks, seed);
+      run.add('parts');
+      const { rarity } = run.open(1);
+      if (add) two += rarity;
+      else one += rarity;
+    }
+  }
+  assert.ok(two > one * 1.4, `${one} and ${two}`);
+  const all = owning(Object.fromEntries(ITEMS.map((i) => [i.id, i.max])));
+  all.add('parts');
+  assert.equal(all.open(9), null);
+  near(all.luck, 0.1);
+});
 
-  assert.equal(broken.seed, 55);
-  assert.deepEqual(broken.stacks, { darkBay: 2, phoenix: 1 });
-  assert.equal(broken.count, 3);
-  assert.equal(broken.luck, 0);
-  assert.equal(broken.rerolls, 1);
-  assert.deepEqual(broken.queue, [0, 2]);
-  assert.equal(broken.draft, 0);
-  assert.equal(broken.rerollCount, 0);
-  assert.deepEqual(broken.dry, { works: 0, prototype: 0, blackline: 7 });
-  assert.deepEqual(broken.offer, {
-    min: 0,
-    cards: [
-      { id: 'coldBottle', rarity: 0, n: 1 },
-      { id: 'longBurn', rarity: 1, n: 1 },
-    ],
-  });
+test('a reload shows the same prize, and what a save cannot mean is dropped', () => {
+  for (let seed = 1; seed < 60; seed++) {
+    const run = new Run(null, seed);
+    for (const b of ['weapon', 'parts', 'locker']) run.add(b);
+    run.open(1);
+    run.take();
+    const p = run.open(4);
+    const again = new Run(JSON.parse(JSON.stringify(run.save())), 999);
+    assert.deepEqual(again.open(1), p);
+    assert.deepEqual(again.slots, run.slots);
+    assert.deepEqual(again.queue, run.queue);
+  }
+  for (const junk of [null, 5, [], 'x', { stacks: 3, slots: 'no', queue: {}, prize: 7, luck: -1 }, { slots: [{ id: 'nuke', level: 2 }, { id: 'emp', level: 99 }], stacks: { nitroTank: 99, toString: 2, shield: 1.5 }, queue: ['parts', 'what', 4], prize: { box: 'gold' } }]) {
+    const run = new Run(junk, 5);
+    assert.equal(run.prize, null);
+    assert.ok(run.luck >= 0);
+  }
+  const mixed = new Run({ slots: [{ id: 'nuke', level: 2 }, { id: 'emp', level: 99 }], stacks: { nitroTank: 99 } }, 5);
+  assert.deepEqual(mixed.slots.slice(0, 2), [null, { id: 'emp', level: TOP_LEVEL }]);
+  assert.equal(mixed.stacks.nitroTank, 4);
+});
+
+test('a run saved before the boxes keeps what it had', () => {
+  const run = new Run({ seed: 4, stacks: { coldBottle: 3, capacitor: 2, slickTires: 1, longBurn: 2, phoenix: 1 }, luck: 0.2, queue: [0, 3], offer: { cards: [] } });
+  assert.deepEqual(run.stacks, { nitroTank: 3, battery: 2, rainTires: 1, phoenix: 1 });
+  near(run.luck, 0.4);
+  assert.deepEqual(run.queue, ['parts', 'parts']);
+});
+
+test('the bank pays 2 % an item, half more at most, and the pause screen lists the run', () => {
+  assert.equal(owning({ battery: 6 }).payout(), 1.12);
+  assert.equal(owning(Object.fromEntries(ITEMS.map((i) => [i.id, i.max]))).payout(), 1.5);
+  const run = owning({ battery: 2 });
+  run.slots[1] = { id: 'mine', level: 3 };
+  const html = runHtml(run, 2);
+  for (const s of ['SPARE BATTERY', 'STUN MINE', 'LV 3', '+4 %']) assert.ok(html.includes(s), s);
+  assert.equal(runHtml(new Run(null, 1), 1), '');
+});
+
+test('the items change what they say: armor, shield, push, grip, a slower bust', () => {
+  const spec = CARS[0];
+  const hullAfter = (/** @type {any} */ run, hits = 1) => {
+    const s = createVehicleState(spec);
+    placeVehicle(s, spec, 0, 0, 0, flat);
+    if (run) s.run = run;
+    for (let i = 0; i < hits; i++) crash(s, 0, -30);
+    return s.hull;
+  };
+  const plain = 1 - hullAfter(null);
+  assert.ok(plain > 0);
+  near(1 - hullAfter(owning({ metalPlate: 8 }).mods), plain / 1.8, 1e-9);
+  assert.equal(hullAfter(owning({ shield: 1 }).mods), 1, 'the first hard hit does nothing');
+  near(1 - hullAfter(owning({ shield: 1 }).mods, 2), plain, 1e-9, 'the second does');
+  const n2o = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
+  near(stepNitrous({ ...n2o, run: owning({ potentRecipe: 2 }).mods }, spec, true, 1, 5000, 0.1) / stepNitrous({ ...n2o }, spec, true, 1, 5000, 0.1), 0.61 / 0.45);
+  const bust = (/** @type {number} */ slack) => {
+    const p = new Pursuit();
+    p.setHeat(1);
+    p.update(1, { seen: true, close: true, speed: 0, units: 1, slack });
+    return p.bust;
+  };
+  near(bust(0), 0.2);
+  near(bust(owning({ getaway: 3 }).mods.bust), 1 / 8);
+});
+
+test('the items reach the weapons, and only those that are there', () => {
+  const a = new Arsenal();
+  a.equip([null, { id: 'emp', level: 5 }, null, { id: 'shockwave', level: 1 }, null]);
+  assert.deepEqual(a.slots, [null, 'emp', null, 'shockwave', null]);
+  assert.equal(a.num('emp').stallTime, 5);
+  a.run = owning({ antenna: 4, longWiring: 3, sparkReturn: 2, publicEnemy: 1 }).mods;
+  near(a.num('emp').range, 90 * 1.24);
+  near(a.num('emp').stallTime, 6.5);
+  setBars(a, 3);
+  const cop = { id: 1, x: 0, z: 10, vx: 0, vz: 0, yaw: 0, mass: 1500, unit: true, racer: false, kind: 'police', slot: null, clear: true };
+  const none = a.step(1 / 60, makeScene({ fire: [true, false, true, false, true], cars: [cop] }));
+  assert.equal(none.effects.filter((e) => e.by === 'player').length, 0, 'an empty slot does nothing');
+  assert.deepEqual(none.view.slots.map((s) => s.ready), [false, true, false, true, false]);
+  const { effects } = a.step(1 / 60, makeScene({ fire: [false, false, false, true, false], cars: [cop] }));
+  const push = effects.find((e) => e.type === 'push');
+  const calm = new Arsenal();
+  setBars(calm, 3);
+  const base = calm.step(1 / 60, makeScene({ heat: 0, chase: null, fire: [false, true, false, false, false], cars: [cop] })).effects.find((e) => e.type === 'push');
+  assert.ok(push.damage > base.damage * 1.39, 'eight percent a heat level, five levels, and more reach');
+  near(a.bars, 3 - 1 + 0.4, 1e-6, 'SPARK RETURN');
+});
+
+test('MIRROR PAINT throws a police shockwave back, once in a while', () => {
+  const rhino = { id: 9, x: 0, z: -6, vx: 0, vz: 0, yaw: 0, mass: 2400, unit: true, racer: false, kind: 'police-heavy', slot: 'bumper', clear: true };
+  const hits = (/** @type {any} */ run) => {
+    const a = new Arsenal({ rand: () => 0 });
+    a.equip(Array(5).fill(null));
+    a.run = run;
+    const out = [];
+    for (let i = 0; i < 60 * 12; i++) out.push(...a.step(1 / 60, makeScene({ cars: [rhino] })).effects);
+    return [out.some((e) => e.type === 'playerPush'), out.some((e) => e.type === 'push' && e.id === 9)];
+  };
+  assert.deepEqual(hits(noMods()), [true, false]);
+  assert.deepEqual(hits(owning({ mirrorPaint: 1 }).mods), [false, true]);
 });
 
 test('a nitrous tank lasts longer, and afterburner runs afterburner free when pushing', () => {
@@ -450,7 +366,7 @@ test('a nitrous tank lasts longer, and afterburner runs afterburner free when pu
     run: { burner: true, n2oTime: 1 },
   };
   const torque = stepNitrous(burnState, spec, false, 1, spec.engine.redline, 1);
-  assert.equal(torque, spec.engine.peakTorque * NITROUS.torque * 2);
+  assert.equal(torque, spec.engine.peakTorque * NITROUS.torque);
   assert.equal(burnState.n2oOn, true);
   assert.equal(burnState.n2o, 0);
   assert.equal(burnState.temp, 90);
@@ -492,65 +408,17 @@ test('A2.2 physics oil hook scales tire slickness and stability hold loss', () =
   assert.ok(Math.abs(slick.vx) < Math.abs(raw.vx), 'slick tires keep more lateral grip');
 });
 
-test('A2.3 arsenal maxBars, turboTime, EMP overcharge and reset keeping run', () => {
+test('KINETIC CAPACITOR adds a bar, and a reset of the weapons keeps the run', () => {
   const a = new Arsenal();
-  const baseView = a.step(1 / 60, makeScene()).view;
   assert.equal(a.maxBars, MAX_BARS);
-  assert.equal(baseView.maxBars, 3);
-  a.earn(10);
-  assert.equal(a.bars, 3);
-
-  const modRun = new Run(null, 1);
-  forceBonus(modRun, 'kinetic');
-  forceBonus(modRun, 'longBurn');
-  forceBonus(modRun, 'empCharge');
-  a.run = modRun.mods;
+  const run = owning({ kinetic: 1 });
+  a.run = run.mods;
   assert.equal(a.maxBars, 4);
   a.earn(10);
   assert.equal(a.bars, 4);
-  assert.equal(a.step(1 / 60, makeScene()).view.maxBars, 4);
-
   a.reset();
-  assert.equal(a.run, modRun.mods, 'reset keeps run');
-  assert.equal(a.maxBars, 4);
+  assert.equal(a.run, run.mods);
   assert.equal(a.bars, 1);
-
-  setBars(a, 4);
-  assert.equal(a.bars, 4);
-  const target = {
-    id: 1, x: 0, z: 30, vx: 0, vz: 0, yaw: 0, mass: 1500,
-    unit: true, racer: false, kind: 'police', slot: null, clear: true,
-  };
-  a.step(0.05, makeScene({ fire: [true, false, false, false, false], cars: [target] }));
-  let empEffects = [];
-  for (let i = 0; i < 25; i++) {
-    const res = a.step(0.05, makeScene({ cars: [target] }));
-    empEffects.push(...res.effects);
-  }
-  const dmg = empEffects.find((e) => e.type === 'damage');
-  assert.equal(dmg?.damage, WEAPONS.emp.damage + 25);
-  near(a.bars, 4 - WEAPONS.emp.cost + 0.5, 1e-6, 'EMP refunds empBack after paying cost');
-
-  a.reset();
-  setBars(a, 2);
-  a.step(0.05, makeScene({ heat: 3, fire: [true, false, false, false, false], helis: [{ id: 'h1', x: 0, z: 80, clear: true }] }));
-  let heliEffects = [];
-  for (let i = 0; i < 25; i++) {
-    const res = a.step(0.05, makeScene({ heat: 3, helis: [{ id: 'h1', x: 0, z: 80, clear: true }] }));
-    heliEffects.push(...res.effects);
-  }
-  assert.ok(heliEffects.some((e) => e.type === 'heliBlind'));
-  near(a.bars, 2 - WEAPONS.emp.cost + 0.5, 1e-6, 'EMP heli hit also refunds empBack');
-
-  a.reset();
-  setBars(a, 1);
-  a.step(0.1, makeScene({ fire: [false, false, false, true, false] }));
-  let left = 0;
-  for (let t = 0.1; t < WEAPONS.turbo.duration + 0.6 + 0.3; t += 0.1) {
-    const res = a.step(0.1, makeScene());
-    if (res.playerBoost > 0) left = t;
-  }
-  assert.ok(left > WEAPONS.turbo.duration + 0.4 && left < WEAPONS.turbo.duration + 0.65, `turbo ran ${left.toFixed(2)}s`);
 });
 
 test('A2.4 chargeBarStates and WeaponsHud scale bar count across the same arc width', () => {
@@ -680,27 +548,19 @@ test('A2.7 damage grace blocks crash and rise restores a totaled burning car', (
   assert.equal(s.blown, false);
 });
 
-test('a guaranteed pick is not lost when two are waiting already', () => {
-  const run = new Run(null, 3);
-  run.earn();
-  run.earn();
-  assert.equal(run.earn(3), false);
-  assert.deepEqual(run.queue, [0, 3]);
-});
-
-test('a spike deflector is only offered where spike strips lie, and a lowered maximum keeps the bonus', () => {
+test('a spike deflector is only offered where spike strips lie', () => {
   const seen = (/** @type {number} */ heat) => {
     let n = 0;
-    for (let seed = 1; seed < 400; seed++) {
-      const run = new Run(null, seed);
-      run.earn(2);
-      if (run.open(heat).cards.some((c) => c.id === 'deflector')) n++;
+    for (let seed = 1; seed < 900; seed++) {
+      const run = new Run({ dry: { works: 7 } }, seed);
+      run.add('locker');
+      if (run.open(heat).id === 'deflector') n++;
     }
     return n;
   };
   assert.equal(seen(1), 0);
-  assert.ok(seen(4) > 40);
-  assert.equal(new Run({ stacks: { deflector: 3 } }, 1).stacks.deflector, 1);
+  assert.ok(seen(4) > 60);
+  assert.equal(ITEM_BY_ID.get('deflector').max, 1);
 });
 
 test('three turbos in top gear leave the engine of every car whole', () => {

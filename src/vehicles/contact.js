@@ -136,7 +136,7 @@ export function bodyOf(s, spec) {
     get vx() { return s.vx; }, set vx(v) { s.vx = v; },
     get vz() { return s.vz; }, set vz(v) { s.vz = v; },
     get yawRate() { return s.yawRate; }, set yawRate(v) { s.yawRate = v; },
-    mass: spec.mass,
+    mass: spec.mass * (/** @type {{ run?: { heavy?: number } }} */ (s).run?.heavy ?? 1),
     inertia: spec.yawInertia,
     width: spec.width,
     length: spec.length,

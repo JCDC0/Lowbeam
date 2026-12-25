@@ -71,6 +71,7 @@ const APRON_BY_ID = new Map((/** @type {any[]} */ (/** @type {any} */ (layout).A
  *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
  *   time?: number,
  *   playerHandled?: boolean,
+ *   sooner?: boolean,
  * }} BreakerScene
  */
 /**
@@ -537,7 +538,7 @@ export class Breakers {
    */
   step(dt, scene = {}) {
     const stepDt = Math.max(0, dt);
-    const { player, spec, sim, pursuit = false, clear = null, playerHandled = false } = scene;
+    const { player, spec, sim, pursuit = false, clear = null, playerHandled = false, sooner = false } = scene;
     const now = scene.time ?? sim?.time ?? 0;
     /** @type {BreakerEvent[]} */
     const events = [];
@@ -590,7 +591,7 @@ export class Breakers {
         }
       }
 
-      if (b.t >= FALL.back && player && Math.hypot(player.x - b.x, player.z - b.z) > RESET_RANGE) {
+      if (b.t >= FALL.back * (sooner ? 0.5 : 1) && player && Math.hypot(player.x - b.x, player.z - b.z) > RESET_RANGE) {
         b.t = null;
         this._state.delete(b);
         events.push({ type: 'reset', breaker: b });

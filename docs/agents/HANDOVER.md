@@ -41,6 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Item boxes, the wheel, 29 items, weapons that are found and have levels (0.61.0) | seen in the game by night, in and out of the car; every item tested in Node. Not driven by hand: how many boxes a run brings and the numbers of the items are guesses |
 | The 18 findings of the 0.60.0 review fixed (0.60.1) | each has a test or was seen in the game; scripted drives before and after in the changelog |
 | The road first from the driver's seat, parked cars to ram, coins, real little parks (0.60.0) | seen in the game at dusk and night, frame time against 0.59.0 about the same outside; not driven by hand. The review's findings are fixed in 0.60.1 |
 | Six heavy vehicles drawn anew, rounder everyday cars, police and racers (0.59.0) | all kinds seen from the front or the rear, dented and wrecked too; 40 trucks at once cost about 0.4 ms more, 40 cars nothing. Not done from the plan: lamps with a reflector behind the lens, which the glow hides |
@@ -94,7 +95,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 
 ## Next
 
-- **Next, Jc 2026-12-25: item boxes and leveled weapons** (`tasks/P29-1-item-boxes-and-weapons.md`, design only): dropped boxes after Megabonk in place of the bonus cards, 29 items, a turbo with a charge time, weapons that grow with police heat. Nothing is built before Jc has answered the five questions in its section 9. No bonus or item may have to do with engine heat.
+- **Under way, Jc 2026-12-25: item boxes and leveled weapons** (`tasks/P29-1-item-boxes-and-weapons.md`, section 0 has Jc's word on it). 0.61.0 has the boxes, the items and the levels; next the turbo that leaks oil and smoke, the oil trail, engine heat turned into speed (0.62.0), then the weapons that grow with police heat (0.63.0).
 - **0.59.0, Jc 2026-12-25** (`tasks/P28-1-cabins-dials-and-rounder-cars.md`, part C): no blocky look on any kind of car.
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: one SAKAMACHI street at 11.4 %.

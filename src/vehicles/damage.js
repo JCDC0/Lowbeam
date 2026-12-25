@@ -120,6 +120,9 @@ export function loseTire(s, i, to) {
   if (to === 'gone') s.parts.push({ kind: 'wheel', wheel: i });
 }
 
+/** From this change of speed (m/s) on the item SHIELD is spent on a hit. */
+const SHIELD_FROM = 6;
+
 /**
  * A hit on the player's car. True when it is the one that kills it.
  * @param {VehicleState} s @param {number} dvx @param {number} dvz the change of its velocity @param {number[] | null} [at] where on the body, as in `dentBy`
@@ -132,6 +135,13 @@ export function crash(s, dvx, dvz, at = null) {
   const side = dvx * fz - dvz * fx;
   const hit = Math.hypot(along, side);
   if (hit < HULL.free) return false;
+  const run = /** @type {{ run?: { armor?: number, shield?: number } }} */ (s).run;
+  const shield = /** @type {{ shieldIn?: number, shielded?: boolean }} */ (s);
+  if (run?.shield && hit > SHIELD_FROM && !s.totaled && !((shield.shieldIn ?? 0) > 0)) {
+    shield.shieldIn = run.shield;
+    shield.shielded = true;
+    return false;
+  }
   dentBy(s.dent, along, side, 44, at, 1 - s.hull);
   if (hit > 12) shed(s, Math.abs(along) > Math.abs(side) ? 'bumper' : 'mirror', Math.abs(along) > Math.abs(side) ? Math.sign(along) : -Math.sign(side));
   if (hit > 24) shed(s, along < 0 ? 'hood' : 'scrap');
@@ -143,7 +153,7 @@ export function crash(s, dvx, dvz, at = null) {
   }
   if (s.totaled) return false;
   const armor = /** @type {{ tune?: { armor?: number } }} */ (s).tune?.armor ?? 1;
-  s.hull = Math.max(0, s.hull - (((hit - HULL.free) / (HULL.dead - HULL.free)) ** HULL.power) * armor);
+  s.hull = Math.max(0, s.hull - (((hit - HULL.free) / (HULL.dead - HULL.free)) ** HULL.power) * armor * (run?.armor ?? 1));
   if (s.hull > 0) return false;
   total(s);
   return true;

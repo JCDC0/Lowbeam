@@ -15,7 +15,8 @@ const WALL = 5;
 const BEAM = { r: 0.9, h: 90 };
 const FAR = 1400;
 
-const fade = () => cachedTexture('job-fade', () => {
+/** White at the foot, nothing at the top. */
+export const fade = () => cachedTexture('job-fade', () => {
   const c = makeCanvas(4, 64);
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
   const up = g.createLinearGradient(0, 64, 0, 0);

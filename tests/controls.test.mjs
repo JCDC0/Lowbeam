@@ -118,9 +118,9 @@ test('weapon1, weapon2 and weapon3 default to 1/Z, 2/X, 3/V, map to D-pad up/dow
   assert.deepEqual(KEYS.weapon1, ['Digit1', 'KeyZ']);
   assert.deepEqual(KEYS.weapon2, ['Digit2', 'KeyX']);
   assert.deepEqual(KEYS.weapon3, ['Digit3', 'KeyV']);
-  assert.equal(ACTION_LABELS.weapon1, 'SKILL 1  EMP');
-  assert.equal(ACTION_LABELS.weapon2, 'SKILL 2  SHOCK');
-  assert.equal(ACTION_LABELS.weapon3, 'SKILL 3  STUN MINE');
+  assert.equal(ACTION_LABELS.weapon1, 'WEAPON 1');
+  assert.equal(ACTION_LABELS.weapon2, 'WEAPON 2');
+  assert.equal(ACTION_LABELS.weapon3, 'WEAPON 3');
   assert.equal(PAD_LABELS.left, 'LEFT STICK');
   assert.equal(PAD_LABELS.right, 'LEFT STICK');
   assert.equal(PAD_LABELS.weapon1, 'D-PAD UP');
@@ -147,8 +147,8 @@ test('weapon4, weapon5 and engine keys match the spec', () => {
   assert.deepEqual(KEYS.weapon4, ['Digit4', 'KeyB']);
   assert.deepEqual(KEYS.weapon5, ['Digit5', 'KeyT']);
   assert.deepEqual(KEYS.engine, ['KeyG', '']);
-  assert.equal(ACTION_LABELS.weapon4, 'SKILL 4  TURBO');
-  assert.equal(ACTION_LABELS.weapon5, 'SKILL 5  JAMMER');
+  assert.equal(ACTION_LABELS.weapon4, 'WEAPON 4');
+  assert.equal(ACTION_LABELS.weapon5, 'WEAPON 5');
   assert.equal(ACTION_LABELS.engine, 'ENGINE ON / OFF');
   assert.equal(PAD_LABELS.weapon4, 'D-PAD LEFT');
   assert.equal(PAD_LABELS.weapon5, 'X BUTTON');
@@ -218,7 +218,7 @@ test('on a gamepad every driving action has a button of its own', async () => {
       by[i] = driving.filter((a) => input.pressed(a));
       pad.buttons[i] = { pressed: false, value: 0 };
     }
-    for (const [name, axis, y] of /** @type {const} */ ([['up', 3, -1], ['down', 3, 1], ['side', 2, 1]])) {
+    for (const [name, axis, y] of /** @type {const} */ ([['up', 3, -1], ['down', 3, 1], ['side', 2, 1], ['other', 2, -1]])) {
       input.poll();
       pad.axes[axis] = y;
       input.poll();

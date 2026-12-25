@@ -624,7 +624,7 @@ export class MapScreen {
       this.liftedCells.push({ ...c, path: pathOfRuns(c.runs) });
     }
     this.roadLabels = buildRoadLabels(this.data.roads || [], AREA_JP);
-    this.legend = [...legendKinds(this.data.pois || []), { kind: 'job', label: 'COURIER JOB' }];
+    this.legend = [...legendKinds(this.data.pois || []), { kind: 'job', label: 'COURIER JOB' }, { kind: 'weapon', label: 'WEAPON CASE' }];
     if ((this.data.pois || []).some((p) => p?.kind === 'hide') && !this.legend.some((item) => item.kind === 'hide')) {
       this.legend.push({ kind: 'hide', label: 'HIDING SPOT' });
     }
@@ -1382,9 +1382,11 @@ export class MapScreen {
       }
     }
 
-    // Jobs wait at places that have an icon of their own, so they stand above it.
+    // Jobs and cases wait at places that have an icon of their own, so they stand above it, side by side.
     for (const m of jobMarks(this.getJobs())) {
-      const [jx, jy] = toScreen(m.x, m.z);
+      const at = toScreen(m.x, m.z);
+      const jx = at[0] + (m.kind === 'weapon' ? 16 : 0);
+      const jy = at[1];
       if (jx < -30 || jx > w + 30 || jy < -30 || jy > h + 30) continue;
       g.save();
       g.translate(jx, jy - 19);
@@ -2081,7 +2083,7 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     }
     return;
   }
-  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', job: '#e8981c', drop: '#1fae62' }[kind] ?? '#6b7280';
+  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', job: '#e8981c', drop: '#1fae62', weapon: '#d8412a', box: '#8f7434' }[kind] ?? '#6b7280';
   g.save();
   g.translate(px, py);
   g.beginPath();
@@ -2144,6 +2146,15 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     g.fillRect(-4, -3.2, 8, 7);
     g.fillStyle = colour;
     g.fillRect(-0.9, -3.2, 1.8, 3.4);
+  } else if (kind === 'box') {
+    g.fillRect(-3.4, -3.4, 6.8, 6.8);
+    g.fillStyle = colour;
+    g.fillRect(-3.4, -0.6, 6.8, 1.2);
+  } else if (kind === 'weapon') {
+    g.fillRect(-5, -2.4, 10, 5);
+    g.fillRect(-1.6, -4, 3.2, 1.8);
+    g.fillStyle = colour;
+    g.fillRect(-0.9, -0.8, 1.8, 2);
   } else if (kind === 'toll') {
     g.fillRect(-4.5, -1, 9, 2);
     g.fillRect(-4.5, -4, 2, 8);

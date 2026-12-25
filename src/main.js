@@ -16,7 +16,7 @@ import { bannerer, controlsScreen, flasher, loadingScreen, pauseScreen, settings
 import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
-import { DraftView } from './ui/draft.js';
+import { WheelView } from './ui/wheel.js';
 import { setBars } from './weapons/bridge.js';
 import { statsOverlay } from './ui/stats.js';
 import { RouteTracker } from './ui/route.js';
@@ -71,7 +71,7 @@ const garage = new Garage(ui, {
 const menu = mainMenuScreen(ui, garage, input);
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
-const draftView = new DraftView(hud.el);
+const wheelView = new WheelView(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
 const pursuit = pursuitHud(ui);
@@ -155,7 +155,7 @@ function buildWorld() {
     loading.step('STARTING THE ENGINE');
     await paint();
     drive = new Drive({ world, stage, input, hud, toast, banner, flash });
-    drive.draftView = draftView;
+    drive.wheelView = wheelView;
     drive.guide = {
       to: (at) => (at ? tracker.setDestination({ x: at.x, z: at.z }) : tracker.clear()),
       left: () => (tracker.route ? tracker.distance : undefined),

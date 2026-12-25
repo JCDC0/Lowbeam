@@ -288,13 +288,13 @@ export class Minimap {
       if (lot.kind === 'hideout' && heat.shut) shutBar(g);
       g.restore();
     }
-    // The courier jobs: the nearest one stays on the rim when it is out of the picture.
+    // The courier jobs and the boxes: the nearest one of a kind stays on the rim when it is out of the picture.
     const jobs = jobMarks(this.getJobs()).map((m) => ({ ...m, d: Math.hypot(m.x - x, m.z - z) })).sort((a, b) => a.d - b.d);
-    jobs.forEach((m, i) => {
+    jobs.forEach((m) => {
       let [sx, sy] = toScreen(m.x, m.z);
       const off = Math.hypot(sx - R, sy - R);
       if (off > R - 9) {
-        if (i || m.d > 1500) return;
+        if (m.d > 1500 || m !== jobs.find((o) => o.kind === m.kind)) return;
         [sx, sy] = [R + ((sx - R) / off) * (R - 9), R + ((sy - R) / off) * (R - 9)];
       }
       g.save();

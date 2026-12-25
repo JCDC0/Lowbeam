@@ -46,7 +46,7 @@ body.hud-bow #ui,
 body.hud-bow #hud,
 body.hud-bow #pursuit-hud,
 body.hud-bow #weapons-hud .wh-layer,
-body.hud-bow #draft-hud {
+body.hud-bow #wheel-hud {
   perspective: 900px;
   perspective-origin: 50% 50%;
 }
@@ -70,7 +70,6 @@ body.hud-px #hud .hud-status,
 body.hud-px #hud .mapslot > div,
 body.hud-px #pursuit-hud [class*='bow-'],
 body.hud-px #weapons-hud .wh-cluster,
-body.hud-px #draft-hud [class*='bow-'],
 body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 
 #view {
@@ -1703,8 +1702,6 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #ui:has(.no-dials) #pursuit-hud .ph-heli-count.in { padding: 0 0.9vw 0 0.4vw; }
 #ui:has(.no-dials) #pursuit-hud .ph-kind em { font-size: 2.6vh; }
 #ui:has(.no-dials) #weapons-hud .wh-cluster { bottom: 0; }
-/* The bonus cards lie where the police row and the prompt are. */
-#ui:has(.draft-panel.in) .ph-police, #ui:has(.draft-panel.in) #hud .prompt { visibility: hidden; }
 /* A toast would be printed over a duel's gauges and the pace notes. */
 #ui:has(#hud .duel[style*='block']) .toast, #ui:has(#hud .rally[style*='block']) .toast { top: 36vh; }
 .ph-bounty-block {
@@ -2247,8 +2244,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #ui.shot::before, #ui.shot::after { height: 9vh; }
 #ui.shot #hud, #ui.shot #pursuit-hud, #ui.shot .route-hud { opacity: 0; }
 
-/* Run bonus draft slips and queued badge. */
-#draft-hud {
+/* The wheel of a box and the slip with what it shows, left of the road over the map. */
+#wheel-hud {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -2256,194 +2253,51 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   color: var(--ink);
   font-family: var(--font-display);
 }
-#draft-hud .draft-badge {
-  display: none;
+#wheel-hud .wheel-box {
   position: absolute;
-  left: 50%;
-  bottom: 108px;
-  --place: translateX(-50%);
-  white-space: pre;
-  font-family: var(--font-display);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  color: var(--amber);
-  pointer-events: none;
-  text-shadow: 0 1px 0 #000;
+  left: 1.6vw;
+  top: 9vh;
+  width: clamp(190px, 17.5vw, 330px);
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.18s ease-out, visibility 0s 0.18s;
 }
-#ui.ph-police-on #draft-hud .draft-badge { bottom: 214px; }
-#ui.ph-resupply-on #draft-hud .draft-badge { bottom: 252px; }
-#draft-hud .draft-badge.on {
-  animation: draft-breathe 2.4s ease-in-out infinite;
-}
-@keyframes draft-breathe {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
-}
-#draft-hud .draft-panel {
-  position: absolute;
-  left: 50%;
-  bottom: max(100px, 13.5vh);
-  --place: translateX(-50%);
-  width: min(900px, max(560px, calc(100vw - 660px)));
-  display: none;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  pointer-events: none;
-}
-#draft-hud .draft-head {
-  font-family: var(--font-display);
-  font-size: 16px;
-  letter-spacing: 0.24em;
-  color: var(--ink);
-  white-space: nowrap;
-  text-shadow: 0 1px 0 #000;
-}
-#draft-hud .draft-slips {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-  gap: 10px;
-}
-#draft-hud .draft-slip {
+#wheel-hud .wheel-box.on { visibility: inherit; opacity: 1; transition-delay: 0s; }
+#wheel-hud svg { display: block; width: 100%; overflow: visible; }
+#wheel-hud .wheel-box > svg { transition: width 0.22s ease-out, margin 0.22s ease-out; filter: drop-shadow(0 1px 0 #000); }
+#wheel-hud .landed > svg { width: 46%; margin-left: 0; }
+#wheel-hud .wheel-disc > path { paint-order: fill; }
+#wheel-hud .wheel-icon { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#wheel-hud .wheel-pin { fill: var(--amber); stroke: #0a0c12; stroke-width: 3; }
+#wheel-hud .wheel-slip {
   --rarity: #c8d0dc;
-  position: relative;
-  flex: 0 1 290px;
-  min-width: 0;
-  min-height: 108px;
-  padding: 12px 11px 12px;
-  display: flex;
+  display: none;
   flex-direction: column;
-  justify-content: space-between;
-  gap: 7px;
-  background: rgba(10, 12, 18, 0.88);
-  border-top: 2px solid var(--rarity);
-  border-bottom: 2px solid var(--rarity);
-  border-left: none;
-  border-right: none;
-  border-radius: 0;
-  box-shadow: none;
-}
-#draft-hud .draft-slip[data-rarity='blackline']::before,
-#draft-hud .draft-slip[data-rarity='blackline']::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: var(--rarity, #ffb43c);
-}
-#draft-hud .draft-slip[data-rarity='blackline']::before { top: 3px; }
-#draft-hud .draft-slip[data-rarity='blackline']::after { bottom: 3px; }
-#draft-hud .draft-slip.focused {
-  border-top-width: 4px;
-  border-bottom-width: 4px;
-}
-#draft-hud .draft-slip-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-#draft-hud .draft-key {
-  flex: none;
-  padding: 1px 5px;
-  font-family: var(--font-display);
-  font-size: 13px;
-  line-height: 1.25;
-  color: var(--ink);
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  border-radius: 0;
-}
-#draft-hud .draft-rarity {
-  display: flex;
-  align-items: baseline;
   gap: 5px;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  font-size: clamp(10px, 0.99vw, 14px);
-  letter-spacing: 0.1em;
+  margin-top: 8px;
+  padding: 10px 11px;
+  background: rgba(10, 12, 18, 0.86);
+  border-top: 3px solid var(--rarity);
+  border-bottom: 3px solid var(--rarity);
 }
-#draft-hud .draft-rarity-name {
-  font-family: var(--font-display);
-}
-#draft-hud .draft-rarity-jp {
-  font-family: var(--font-jp);
-  font-size: clamp(12px, 1.17vw, 18px);
-  letter-spacing: 0.06em;
-  opacity: 0.9;
-}
-#draft-hud .draft-tag {
-  flex: none;
-  margin-left: auto;
-  font-family: var(--font-display);
-  font-size: 12px;
-  letter-spacing: 0.08em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-#draft-hud .draft-tag.new { color: var(--amber); }
-#draft-hud .draft-tag.stack { color: var(--ink); }
-#draft-hud .draft-name {
-  font-family: var(--font-display);
-  font-size: clamp(13px, 1.32vw, 19px);
-  line-height: 1.25;
-  letter-spacing: 0.06em;
-  color: #fff;
-  overflow-wrap: break-word;
-}
-#draft-hud .draft-text {
-  font-family: var(--font-display);
-  font-size: clamp(10px, 0.99vw, 14px);
-  line-height: 1.45;
-  letter-spacing: 0.03em;
-  color: #c8d0dc;
-  overflow-wrap: break-word;
-}
-#draft-hud .draft-foot {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 22px;
-  font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  color: var(--ink);
-  white-space: pre;
-  text-shadow: 0 1px 0 #000;
-}
-#draft-hud .draft-reroll.dim { opacity: 0.38; }
-#draft-hud .draft-panel.in .draft-slip,
-#draft-hud .draft-panel.in .draft-head,
-#draft-hud .draft-panel.in .draft-foot {
-  animation: draft-in 0.18s ease-out both;
-}
-#draft-hud .draft-panel.closing {
-  animation: draft-panel-out 0.12s ease-in both;
-}
-#draft-hud .draft-slip.picked {
-  animation: draft-pick 0.4s ease-out both;
-}
-#draft-hud .draft-slip.dropped,
-#draft-hud .draft-panel.choosing .draft-head,
-#draft-hud .draft-panel.choosing .draft-foot {
-  animation: draft-out 0.12s ease-in both;
-}
-@keyframes draft-in {
-  from { opacity: 0; transform: translateY(10px); }
+#wheel-hud .wheel-slip[data-rarity='blackline'] { border-style: double; border-width: 7px 0; }
+#wheel-hud .landed .wheel-slip { display: flex; animation: wheel-slip 0.2s ease-out both; }
+#wheel-hud .wheel-top { display: flex; align-items: center; gap: 7px; font-size: clamp(10px, 0.86vw, 14px); letter-spacing: 0.08em; }
+#wheel-hud .wheel-top svg { flex: none; width: clamp(20px, 1.8vw, 32px); }
+#wheel-hud .wheel-top .wheel-icon { stroke: var(--rarity); }
+#wheel-hud .wheel-rarity { color: var(--rarity); white-space: nowrap; }
+#wheel-hud .wheel-rarity i { font-family: var(--font-jp); font-style: normal; }
+#wheel-hud .wheel-tag { margin-left: auto; color: var(--amber); white-space: nowrap; }
+#wheel-hud .wheel-name { font-size: clamp(14px, 1.25vw, 22px); line-height: 1.2; color: #fff; }
+#wheel-hud .wheel-text { font-size: clamp(10px, 0.86vw, 14px); line-height: 1.4; color: #d3dae4; }
+#wheel-hud .wheel-note { font-size: clamp(10px, 0.8vw, 13px); color: var(--amber); }
+#wheel-hud .wheel-keys { margin-top: 3px; font-size: clamp(11px, 0.92vw, 15px); letter-spacing: 0.06em; white-space: nowrap; }
+#wheel-hud .wheel-keys b { padding: 0 5px; border: 1px solid currentColor; font-weight: 400; }
+#wheel-hud .wheel-keys b + b, #wheel-hud .wheel-keys b:nth-of-type(2) { margin-left: 8px; }
+#wheel-hud .wheel-more { font-size: clamp(9px, 0.72vw, 12px); color: var(--ink-dim); }
+@keyframes wheel-slip {
+  from { opacity: 0; transform: translateY(-8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes draft-pick {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(-14px); }
-}
-@keyframes draft-out {
-  from { opacity: 1; transform: translateY(0); }
-  to { opacity: 0; transform: translateY(6px); }
-}
-@keyframes draft-panel-out {
-  from { opacity: 1; transform: var(--place, translateZ(0)) var(--bow, translateZ(0)) var(--move, translateZ(0)) translateY(0); }
-  to { opacity: 0; transform: var(--place, translateZ(0)) var(--bow, translateZ(0)) var(--move, translateZ(0)) translateY(6px); }
-}
+
+#weapons-hud .wh-seg[data-state='empty'] { opacity: 0.45; }

@@ -45,7 +45,7 @@ import { RACE } from '../race/street-race.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, pullout?: { yaw: number, dist: number } | null,
+ *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, pullout?: { yaw: number, dist: number } | null,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
@@ -401,6 +401,8 @@ export class TrafficSim {
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
+    /** The same cars themselves, for what they lose; the Drive empties it. @type {Agent[]} */
+    this.fallen = [];
     this.destroyed = [];
     /** @type {string[]} */
     /** Cars that came apart since the last `takeBreakUps`, and the dice for them: apart from the traffic's own, so a run stays as it was. @type {import('./break-up.js').BreakUp[]} */
@@ -4804,7 +4806,10 @@ export class TrafficSim {
     // It goes up as it blows.
     launch(a, ROLL_HIT + 5, a.kind.mass * 2, (a.id % 5) - 2, 0, this.time - (a.playerHitAt ?? -Infinity) <= TAKEDOWN_CREDIT_WINDOW);
     if (!a.chase) this.lost++;
-    if (this.isPlayerTakedown(a)) this.destroyed.push(a.kind.id);
+    if (this.isPlayerTakedown(a)) {
+      this.destroyed.push(a.kind.id);
+      this.fallen.push(a);
+    }
     else if (!a.chase) this.selfWrecks.push(a.kind.id);
   }
 
@@ -5119,6 +5124,9 @@ export class TrafficSim {
       this.playerAt = spotOn(state.x + fx, state.z + fz, state.yaw, spec.width, spec.length, touched.x, touched.z);
     };
     const me = bodyOf(state, spec);
+    const run = /** @type {any} */ (state).run;
+    // The nose of BATTERING RAM works from 200 km/h.
+    const ram = (run?.ram ?? 1) * (run?.nose && Math.hypot(state.vx, state.vz) > 55.6 ? 1.5 : 1);
     // A unit after a racer that runs into a standing player did it itself.
     const standing = Math.hypot(state.vx, state.vz) < 2;
     for (const a of this.agents) {
@@ -5151,7 +5159,7 @@ export class TrafficSim {
             if (!a.destroyed) this.playerHits.push(hit);
           }
           if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
-          this.knock(a, hit, spec.mass, { fromPlayer: true });
+          this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram });
           if (!standing && !a.barrier) this.struck.push({ a, hit });
         }
       } else {
@@ -5172,7 +5180,7 @@ export class TrafficSim {
           a.playerHitAt = this.time;
           if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
         }
-        this.knock(a, hit, spec.mass, { fromPlayer: true });
+        this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram });
         if (!standing && !a.barrier) this.struck.push({ a, hit });
       }
     }

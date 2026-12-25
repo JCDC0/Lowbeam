@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.61.0 (2026-12-25)
+
+Boxes instead of bonus cards, and weapons that are found (Jc; `tasks/P29-1-item-boxes-and-weapons.md`).
+
+- Wrecked police cars, racers and now and then a parked car lose a box that flies on ahead: PARTS BOX, TOOLBOX, POLICE LOCKER, BLACK CASE. Breakers, long jumps and good escapes bring one too, and in a pursuit the road owes the player one now and then.
+- Drive through it and a wheel spins beside the road, at full pace. It shows what it landed on and waits: U takes it, J leaves it for a little luck. Nothing is taken by itself.
+- 29 items in five rarities in place of the 12 bonuses: tanks, plates, a shield, a heavier bumper, magnets, luck and more. None has to do with engine heat.
+- A run begins without weapons. Red WEAPON CASES lie about the map, one always near the start, and a race, a duel, the time attack or a clean job wins one.
+- Weapons have five levels: longer stalls, wider waves, two mines at once, a longer turbo, a stronger jammer. They end with the run, like the items.
+- The bank pays 2 % more an item (before, 5 % a bonus, of which there were fewer), and boxes nobody has opened yet go along into the next run.
+- A run saved before keeps what it had: the bonuses that became items stay, the others are luck now.
+- AFTERBURNER burns at normal strength now, since POTENT RECIPE makes nitrous stronger.
+
 ## 0.60.1 (2026-12-25)
 
 The findings of the 0.60.0 review (`tasks/P21-review-0.60.md`), all 18:

@@ -77,8 +77,11 @@ export const payOf = (job, condition, streak) => round(job.pay * clamp(condition
 /** The share of fish that is still good after `time` seconds. @param {number} time @param {number} par */
 export const freshness = (time, par) => clamp((JOB.rotten - time / par) / (JOB.rotten - JOB.fresh), 0, 1);
 
-/** Where the maps mark the jobs: the offers, or where the player's has to go. @param {JobBoard | null | undefined} board @returns {{ x: number, z: number, kind: 'job' | 'drop' }[]} */
-export const jobMarks = (board) => (!board ? [] : board.job ? [{ x: board.job.to.x, z: board.job.to.z, kind: 'drop' }] : board.offers.map((o) => ({ x: o.from.x, z: o.from.z, kind: 'job' })));
+/** Where the maps mark the jobs: the offers, or where the player's has to go. @param {JobBoard | null | undefined} board @returns {{ x: number, z: number, kind: 'job' | 'drop' | 'weapon' | 'box' }[]} */
+export const jobMarks = (board) => (!board ? [] : [
+  ...(board.job ? [{ x: board.job.to.x, z: board.job.to.z, kind: /** @type {const} */ ('drop') }] : board.offers.map((o) => ({ x: o.from.x, z: o.from.z, kind: /** @type {const} */ ('job') }))),
+  ...(board.boxes?.marks() ?? []),
+]);
 
 /** Meters a ring keeps from the edge of the road its place lies on, and where along that edge it may be, the middle first. */
 const INSET = 5;
@@ -129,6 +132,8 @@ export class JobBoard {
     this.streak = Number.isInteger(saved?.streak) ? saved.streak : 0;
     /** @type {JobNews[]} */
     this.news = [];
+    /** What else the maps mark. @type {import('./boxes.js').Boxes | null} */
+    this.boxes = null;
   }
 
   save() {

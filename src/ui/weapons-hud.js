@@ -6,6 +6,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
+import { WEAPON_INFO } from '../weapons/levels.js';
 import { PLAYER_SLOTS, WEAPONS } from '../weapons/arsenal.js';
 import {
   HUD,
@@ -68,21 +69,9 @@ import {
  * }} ArcSegment
  */
 
-export const SKILL_LABELS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ ({
-  emp: 'EMP',
-  shockwave: 'SHOCK',
-  mine: 'MINE',
-  turbo: 'TURBO',
-  jammer: 'JAMMER',
-});
+export const SKILL_LABELS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ (Object.fromEntries(Object.entries(WEAPON_INFO).map(([id, w]) => [id, w.short])));
 
-export const SKILL_COLORS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ ({
-  emp: '#38e1ff',
-  shockwave: '#b48cff',
-  mine: '#ffb43c',
-  turbo: '#ff6a3d',
-  jammer: '#59e08a',
-});
+export const SKILL_COLORS = /** @type {Record<import('../weapons/arsenal.js').WeaponId, string>} */ (Object.fromEntries(Object.entries(WEAPON_INFO).map(([id, w]) => [id, w.color])));
 
 export const SKILL_ARC = {
   width: 640,
@@ -440,7 +429,7 @@ export class WeaponsHud {
         els.root.style.display = '';
       });
 
-      const weapon = WEAPONS[sv.id];
+      const weapon = sv.id ? WEAPONS[sv.id] : null;
       const cost = weapon ? weapon.cost : 1;
       const locking = sv.lock !== null && sv.lock !== undefined;
       const rest = Math.max(0, sv.rest || 0);
@@ -471,11 +460,12 @@ export class WeaponsHud {
       const fired = st.flash > 0;
       const resting = !isJam && rest > 1e-6;
       const lowCharge = !isJam && !locking && !resting && !sv.ready && bars + 1e-6 < cost;
-      const state = isJam ? 'active' : locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
-      const color = SKILL_COLORS[sv.id] || '#ffffff';
+      const state = !sv.id ? 'empty' : isJam ? 'active' : locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
+      const color = sv.id ? SKILL_COLORS[sv.id] : '#8a93a3';
 
       let fillFrac = 1;
-      if (fired) {
+      if (!sv.id) fillFrac = 0;
+      else if (fired) {
         fillFrac = clamp(st.flash / SKILL_ARC.fireDrain, 0, 1);
       } else if (isJam) {
         fillFrac = jamming;
@@ -491,14 +481,14 @@ export class WeaponsHud {
       const dashOffset = (1 - fillFrac).toFixed(3);
       const stroke = fired ? '#ffffff' : color;
       const keyText = keys[i] ?? DEFAULT_KEYS[i] ?? '';
-      const labelName = SKILL_LABELS[sv.id] || sv.id.toUpperCase();
+      const labelName = !sv.id ? 'EMPTY' : SKILL_LABELS[sv.id] + (sv.level > 1 ? ` LV${sv.level}` : '');
       const lockFrac = locking ? clamp(sv.lock.progress, 0, 1) : 0;
       const dotPt = arcPoint(seg, lockFrac);
       const dotX = dotPt.x.toFixed(2);
       const dotY = dotPt.y.toFixed(2);
 
-      this._set(`s${i}id`, sv.id, () => {
-        els.root.dataset.weapon = sv.id;
+      this._set(`s${i}id`, labelName, () => {
+        els.root.dataset.weapon = sv.id ?? '';
         els.name.textContent = ` ${labelName}`;
         els.glow.style.stroke = color;
       });

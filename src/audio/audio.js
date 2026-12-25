@@ -162,7 +162,6 @@ export class AudioSystem {
     this.lastThrottle = 0;
     this.lastN2o = false;
     this.pumping = false;
-    this.draftRerolls = 0;
     this.music = null;
     /** Fires, bursts and what else a breaking car does. @type {DamageSounds | null} */
     this.damage = null;
@@ -1012,20 +1011,16 @@ export class AudioSystem {
 
   /**
    * Run bonus draft UI sounds through the effects channel, quiet like `cash()`.
-   * @param {'open' | 'reroll' | 'skip' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
+   * @param {'open' | 'tick' | 'skip' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
    * @param {number} [at]
    */
   draft(kind, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    if (kind === 'reroll') {
-      const pitch = Math.pow(1.05, this.draftRerolls);
-      this.draftRerolls++;
-      this.noiseBurst(t, { f: 2800 * pitch, q: 0.9, dur: 0.025, gain: 0.22, type: 'highpass', dest: this.bus.ui });
-      this.noiseBurst(t + 0.06, { f: 3080 * pitch, q: 0.9, dur: 0.025, gain: 0.22, type: 'highpass', dest: this.bus.ui });
+    if (kind === 'tick') {
+      this.noiseBurst(t, { f: 3100, q: 0.9, dur: 0.02, gain: 0.16, type: 'highpass', dest: this.bus.ui });
       return;
     }
-    this.draftRerolls = 0;
     if (kind === 'open') {
       this.noiseBurst(t, { f: 2800, q: 0.9, dur: 0.025, gain: 0.24, type: 'highpass', dest: this.bus.ui });
     } else if (kind === 'skip') {
