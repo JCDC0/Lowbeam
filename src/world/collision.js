@@ -6,6 +6,7 @@
  */
 
 import { WORLD_HALF } from './layout.js';
+import { spotOn } from '../vehicles/damage.js';
 
 /** @typedef {import('./scatter.js').Circle} Circle */
 /** @typedef {import('./scatter.js').Box} Box */
@@ -211,6 +212,8 @@ export class Colliders {
     const reach = spec.length / 2 - r;
     let hardest = 0;
     this.slide = 0;
+    /** Where on the car the hardest hit of the last `resolve` was (`spotOn`). @type {number[] | null} */
+    this.at = null;
     for (const k of [1, 0, -1]) {
       const off = mid + k * reach;
       const cx = s.x + fx * off;
@@ -225,7 +228,9 @@ export class Colliders {
         this.slide = along;
         this.side = Math.sign((hit.px - s.x) * fz - (hit.pz - s.z) * fx) || 1;
       }
-      hardest = Math.max(hardest, struck);
+      if (struck <= hardest) continue;
+      hardest = struck;
+      this.at = spotOn(s.x + fx * mid, s.z + fz * mid, s.yaw, spec.width, spec.length, hit.px, hit.pz);
     }
     return hardest;
   }

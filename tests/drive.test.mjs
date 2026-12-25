@@ -965,3 +965,16 @@ test('a page loaded again in a pursuit is a bust, and one without a pursuit cost
   assert.deepEqual(store.get('atRisk', null), drive.bank.save());
   assert.equal(drive.bank.carried, 0);
 });
+
+test('the headlights stand at their lenses as soon as there is a car: the map of their shadows is laid out from there', async () => {
+  const { CARS } = await import('../src/vehicles/specs.js');
+  const { Car } = await import('../src/vehicles/car.js');
+  for (const spec of CARS) {
+    const car = new Car(spec, 0);
+    for (const l of car.headlights) assert.ok(l.position.z > 1 && l.position.y > 1.3 && l.target.position.z > 20, `${spec.id}: ${l.position.toArray()} to ${l.target.position.toArray()}`);
+    const z = car.headlights[0].position.z;
+    car.state.dent = [0.6, 0.6, 0, 0, 0, 0, 0];
+    car.pose(1, 1 / 60);
+    assert.ok(car.headlights[0].position.z < z - 0.2, `${spec.id}: a crushed nose takes them along`);
+  }
+});

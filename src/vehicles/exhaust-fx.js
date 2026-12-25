@@ -170,6 +170,9 @@ const BLACK_COOL = [0.05, 0.05, 0.06];
 const MIST_A = [0.62, 0.78, 1.0];
 const MIST_B = [0.36, 0.5, 0.78];
 
+/** The last stretch of a pipe, which says where it points (m). */
+const PIPE = 0.35;
+
 export class ExhaustFx {
   /**
    * @param {import('./models.js').CarModel} model
@@ -187,8 +190,6 @@ export class ExhaustFx {
     this.puffs = puffs || new Puffs(this.group);
 
     this.nPipes = this.tips.length;
-    this.rearTipZ = this.tips.reduce((acc, t) => Math.min(acc, t.z), 0);
-    this.meanTipX = this.tips.reduce((acc, t) => acc + t.x, 0) / this.nPipes;
 
     // Camera-facing shader ribbons for nitrous jets (one draw call for every pipe).
     const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
@@ -334,6 +335,7 @@ export class ExhaustFx {
     this.group.add(this.sparks);
 
     this._worldTips = this.tips.map(() => new THREE.Vector3());
+    this._backs = this.tips.map(() => new THREE.Vector3(0, 0, -1));
     this._tipFlashAlpha = 0;
     this._tipFlashSize = 0.2;
     this._tipFlashCol = [2.0, 1.85, 1.3];
@@ -383,12 +385,23 @@ export class ExhaustFx {
   /** Updates cached world positions of every pipe tip and the world rearward vector. */
   _syncTips() {
     this.model.group.updateMatrixWorld(true);
-    for (let i = 0; i < this.nPipes; i++) {
-      this._worldTips[i].copy(this.tips[i]);
-      this.model.bodyRoot.localToWorld(this._worldTips[i]);
-    }
-    _dir.set(0, 0, -1).transformDirection(this.model.bodyRoot.matrixWorld).normalize();
+    const m = this.model.bodyRoot.matrixWorld;
+    this.tips.forEach((t, i) => {
+      const tip = this.model.bent(t.x, t.y, t.z, this._worldTips[i]);
+      // A bent pipe points where its last stretch does, as far as the crushed body has not folded it up.
+      this.model.bent(t.x, t.y, t.z + PIPE, _v);
+      const slope = (/** @type {number} */ a, /** @type {number} */ b) => Math.max(-0.6, Math.min(0.6, (a - b) / PIPE));
+      this._backs[i].set(slope(tip.x, _v.x), slope(tip.y, _v.y), -1).transformDirection(m);
+      tip.applyMatrix4(m);
+    });
+    _dir.set(0, 0, -1).transformDirection(m);
     _back.copy(_dir);
+  }
+
+  /** The tip of pipe `p`, with `_back` the way it points. @param {number} p */
+  _pipe(p) {
+    _back.copy(this._backs[p]);
+    return this._worldTips[p];
   }
 
   /**
@@ -402,13 +415,11 @@ export class ExhaustFx {
     this.backfireCool = 0.12;
     const svx = s.vx ?? 0;
     const svz = s.vz ?? 0;
-    const bx = _back.x;
-    const bz = _back.z;
-    const by = _back.y;
     const len = 0.4 + 0.5 * this.backfireStr;
     const count = 4 + Math.floor(this.rand() * 3);
     for (let p = 0; p < this.nPipes; p++) {
-      const tp = this._worldTips[p];
+      const tp = this._pipe(p);
+      const [bx, by, bz] = [_back.x, _back.y, _back.z];
       for (let k = 0; k < count; k++) {
         const u = k / Math.max(1, count - 1);
         const d = 0.04 + u * len;
@@ -455,7 +466,7 @@ export class ExhaustFx {
   _emitSpark(s, groundY) {
     const i = this.sparkNext;
     this.sparkNext = (this.sparkNext + 1) % SPARKS;
-    const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+    const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
     const i3 = i * 3;
     const kick = 4 + 7 * this.rand();
     this.sparkAt[i3] = tp.x;
@@ -511,7 +522,7 @@ export class ExhaustFx {
       this.fireAcc += perPipe * this.nPipes * dt;
       while (this.fireAcc >= 1) {
         this.fireAcc -= 1;
-        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
         const kick = 2.2 + 3.2 * this.rand();
         this.puffs.fire({
           x: tp.x + _back.x * (0.05 + 0.25 * this.rand()),
@@ -532,7 +543,7 @@ export class ExhaustFx {
       this.emberAcc += (8 + 8 * fire) * dt;
       while (this.emberAcc >= 1) {
         this.emberAcc -= 1;
-        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
         this.puffs.ember({
           x: tp.x,
           y: tp.y + 0.1,
@@ -554,7 +565,7 @@ export class ExhaustFx {
       this.smokeAcc += smokeRate * dt;
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
-        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
         const black = fire > 0.05;
         const kick = black ? 1.0 + 1.4 * this.rand() : 0.7 + 1.5 * this.rand();
         this.puffs.smoke({
@@ -587,7 +598,7 @@ export class ExhaustFx {
       const baseHalfW = (0.14 + 0.06 * n2o) * (1 + 0.85 * burst);
       const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
       for (let p = 0; p < this.nPipes; p++) {
-        const tp = this._worldTips[p];
+        const tp = this._pipe(p);
         const base = p * vertsPerPipe;
         for (let i = 0; i <= RIBBON_SEGS; i++) {
           const u = i / RIBBON_SEGS;
@@ -618,7 +629,7 @@ export class ExhaustFx {
       this.n2oMistAcc += N2O_MIST_RATE * n2o * dt;
       while (this.n2oMistAcc >= 1) {
         this.n2oMistAcc -= 1;
-        const tp = this._worldTips[Math.floor(this.rand() * this.nPipes) % this.nPipes];
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
         this.puffs.smoke({
           x: tp.x + _back.x * (len * 0.72),
           y: tp.y + _back.y * (len * 0.72),
@@ -653,8 +664,10 @@ export class ExhaustFx {
       }
       this._tipFlashSize = fire > 0.25 ? 0.22 : 0.17 + 0.07 * bfFade;
       this._tipFlashCol = bfFade > 0.1 ? [2.1, 1.9, 1.35] : [1.8, 1.0, 0.35];
-      _v.set(this.meanTipX, 0, this.rearTipZ - 0.45);
-      this.model.bodyRoot.localToWorld(_v);
+      _back.copy(_dir);
+      _v.set(0, 0, 0);
+      for (const tip of this._worldTips) _v.addScaledVector(tip, 1 / this.nPipes);
+      _v.addScaledVector(_back, 0.45);
       const qOrange = this.nPipes;
       const qBlue = this.nPipes + 1;
       const sideX = -_back.z;
@@ -663,8 +676,7 @@ export class ExhaustFx {
         this._writeQuad(qOrange, _v.x, gY + 0.035, _v.z, sideX * 0.85, 0, sideZ * 0.85, _back.x * 1.1, 0, _back.z * 1.1, [1.45, 0.62, 0.16], orangeGround);
       } else this._clearQuad(qOrange);
       if (blueGround > 0.005) {
-        _mid.set(this.meanTipX, 0, this.rearTipZ - 0.9);
-        this.model.bodyRoot.localToWorld(_mid);
+        _mid.copy(_v).addScaledVector(_back, 0.45);
         this._writeQuad(qBlue, _mid.x, gY + 0.032, _mid.z, sideX * 1.0, 0, sideZ * 1.0, _back.x * 1.6, 0, _back.z * 1.6, [0.22, 0.65, 1.85], blueGround);
       } else this._clearQuad(qBlue);
       this.flashPosAttr.needsUpdate = true;

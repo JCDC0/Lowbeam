@@ -510,6 +510,7 @@ export class Breakers {
 
     a.hitSide = sideDir * 3;
     a.hitAlong = 0;
+    a.hitAt = null;
     if (typeof sim?.knock === 'function') {
       sim.knock(a, CIVIL_HIT_SPEED, DEBRIS_MASS, { fromPlayer: true });
     } else {

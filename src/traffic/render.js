@@ -31,6 +31,7 @@ import { createMotion, stepMotion } from './motion.js';
 import { lensSpots } from './wheels.js';
 import { wrapAngle } from '../core/mathx.js';
 import { rolledOffset } from './tumble.js';
+import { crushPoint, packDent } from '../vehicles/crush.js';
 import { wheelSag } from '../vehicles/damage.js';
 
 const _m = new THREE.Matrix4();
@@ -46,6 +47,8 @@ const _off = { x: 0, y: 0 };
 const RIDE_SHARE = 0.45;
 const _s = new THREE.Vector3();
 const _c = new THREE.Color();
+/** @type {number[]} */
+const _packed = [0, 0, 0, 0];
 const UP = new THREE.Vector3(0, 1, 0);
 /** Cars this close to the player show their lamp flares, meters. */
 const FLARE_RANGE = 420;
@@ -101,6 +104,12 @@ const TRAIL_RANGE = 260;
 const ROLL_WRAP = 4000;
 /** A headlight beam: range (m), where its cone ends (cosine) and how far down it aims. */
 const BEAM = { range: 42, cos: 0.86, pitch: -0.09 };
+
+/**
+ * A point of a car's body with the dents it has: what sits on the body goes along with it.
+ * @param {import('./sim.js').Agent} a @param {number} x @param {number} y @param {number} z @param {THREE.Vector3} out
+ */
+const onBody = (a, x, y, z, out) => (a.dent ? crushPoint(x, y, z, a.kind.width / 2, a.kind.height, a.kind.length / 2, a.dent, out) : out.set(x, y, z));
 
 /**
  * Where a body's lamps are: the middle of its head lamps and tail lamps on each side, from the
@@ -241,8 +250,9 @@ export class TrafficRenderer {
       m.brake.setX(i, a.brake);
       this.rollWheels(body, a, dt);
       m.roll.setXYZ(i, body.rolled, body.steer, a.wheels || 0);
-      const d = a.dent;
-      m.dent.setXYZW(i, d ? d[0] : 0, d ? d[1] : 0, d ? d[2] : 0, d ? d[3] : 0);
+      if (a.dent) packDent(a.dent, _packed);
+      else _packed.fill(0);
+      m.dent.setXYZW(i, _packed[0], _packed[1], _packed[2], _packed[3]);
       if (shadows < MAX_SHADOWS && near) {
         // The shadow lies on the slope, whatever the car does above it.
         _q.setFromAxisAngle(UP, a.yaw).multiply(_tilt.setFromEuler(_e.set(-mo.pitch, 0, mo.roll)));
@@ -305,7 +315,7 @@ export class TrafficRenderer {
       const c = Math.cos(a.yaw);
       const s = Math.sin(a.yaw);
       const placed = /** @type {THREE.Matrix4} */ (this.bodies.get(a.id)?.m);
-      const world = (p) => _p.set(p[0], p[1], p[2]).applyMatrix4(placed);
+      const world = (p) => onBody(a, p[0], p[1], p[2], _p).applyMatrix4(placed);
       const size = Math.min(2.2, 1.25 + a.kind.width * 0.2);
       // An indicator takes over the outer lamp on the side being signalled, at both ends
       // of the car, and blinks about 1.5 Hz with a phase per car.
@@ -379,10 +389,10 @@ export class TrafficRenderer {
       const c = Math.cos(a.yaw);
       const s = Math.sin(a.yaw);
       const h = m.lamps.head;
-      const lx = (h[0][0] + h[1][0]) / 2;
-      const lz = (h[0][2] + h[1][2]) / 2;
+      onBody(a, (h[0][0] + h[1][0]) / 2, (h[0][1] + h[1][1]) / 2, (h[0][2] + h[1][2]) / 2, _p);
+      const [lx, ly, lz] = [_p.x, _p.y, _p.z];
       const cp = Math.cos(BEAM.pitch);
-      beam(a.x + lx * c + lz * s, a.y + (h[0][1] + h[1][1]) / 2, a.z - lx * s + lz * c, BEAM.range, s * cp, Math.sin(BEAM.pitch), c * cp, BEAM.cos, HEAD_LIGHT);
+      beam(a.x + lx * c + lz * s, a.y + ly, a.z - lx * s + lz * c, BEAM.range, s * cp, Math.sin(BEAM.pitch), c * cp, BEAM.cos, HEAD_LIGHT);
     }
     for (let b = beams; b < BEAMS; b++) beamPos[b].w = 0;
     this.flares.count = f;
@@ -423,7 +433,7 @@ export class TrafficRenderer {
       // From where the lamp is drawn, with the body's lean and lift: the same place its glow has.
       const placed = /** @type {THREE.Matrix4} */ (this.bodies.get(a.id)?.m);
       m.lamps.shapes.forEach((q, i) => {
-        _p.set(q.x, q.y, q.z).applyMatrix4(placed);
+        onBody(a, q.x, q.y, q.z, _p).applyMatrix4(placed);
         this.trails.feed(`${a.id}:${i}`, q, _p.x, _p.y, _p.z, glow, this.time);
       });
     }

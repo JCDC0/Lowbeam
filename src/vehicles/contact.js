@@ -32,6 +32,9 @@ function circles(b, out) {
   return r;
 }
 
+/** Where the hardest hit of the last `collideCars` was, in the world: what it bends (`dentBy`). */
+export const touched = { x: 0, z: 0 };
+
 const _a = [0, 0, 0, 0, 0, 0];
 const _b = [0, 0, 0, 0, 0, 0];
 
@@ -69,7 +72,11 @@ export function collideCars(A, B) {
       // Contact point halfway between the circle edges.
       const px = _a[i * 2] - nx * ra;
       const pz = _a[i * 2 + 1] - nz * ra;
-      hardest = Math.max(hardest, impulse(A, B, px, pz, nx, nz));
+      const hit = impulse(A, B, px, pz, nx, nz);
+      if (hit <= hardest) continue;
+      hardest = hit;
+      touched.x = px;
+      touched.z = pz;
     }
   }
   return hardest;

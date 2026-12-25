@@ -7,6 +7,7 @@
  */
 
 import * as THREE from 'three';
+import { CRUSH } from '../vehicles/crush.js';
 
 /** Headlight beams the world shader takes from moving cars. */
 export const BEAMS = 16;
@@ -312,36 +313,6 @@ vAir = (modelMatrix * highP).xyz - cameraPosition;
 `;
 const HIGH_FOG_FRAGMENT = THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix(', `fogFactor = min(fogFactor, 1.0 - uHigh.w * vHigh);\n\tgl_FragColor.rgb = mix(`)
   .replace('fogColor, fogFactor )', `mix(fogColor, skyHorizon(normalize(vAir)), smoothstep(fogFar * ${HAZE[0].toFixed(1)}, fogFar * ${HAZE[1].toFixed(1)}, vFogDepth)), fogFactor )`);
-
-/**
- * A crushed body: `p` in the car's frame (its left +x, up +y, front +z), `h` its half width, height and half length, `d` how far the
- * front, the rear, a side (positive the left) and the roof are pushed in, 0 to 1. The metal folds in creases, the same at every
- * vertex of a place, so no seam opens. `crushN` turns the normals with the folds.
- */
-const CRUSH = /* glsl */ `
-float crease(vec3 p) {
-  return sin(p.x * 5.3 + p.y * 9.1) * sin(p.z * 4.7 - p.y * 6.3) + 0.5 * sin(p.x * 11.0 - p.z * 8.0 + p.y * 5.0);
-}
-vec3 crush(vec3 p, vec3 h, vec4 d) {
-  float n = crease(p);
-  float f = smoothstep(h.z - 1.7, h.z, p.z) * d.x;
-  float r = smoothstep(h.z - 1.5, h.z, -p.z) * d.y;
-  float s = smoothstep(0.1, h.x, p.x * sign(d.z)) * abs(d.z) * (1.0 - 0.6 * smoothstep(0.3, 1.0, abs(p.z) / h.z));
-  float t = smoothstep(h.y * 0.5, h.y, p.y) * d.w;
-  float all = max(max(d.x, d.y), max(abs(d.z), d.w));
-  p.z += -f * (0.85 + 0.22 * n) + r * (0.75 + 0.2 * n);
-  p.y += (f + r) * (0.13 * sin(p.z * 6.0 + p.x * 2.0) + 0.05 * n) * smoothstep(0.35, 0.8, p.y);
-  p.x += f * 0.16 * sin(p.z * 3.0 + 1.3) - sign(d.z) * s * (0.42 + 0.16 * n);
-  p.y -= t * (0.4 + 0.14 * n + 0.12 * p.x);
-  p.x += t * 0.12 * p.y;
-  p += 0.035 * all * n * vec3(sign(p.x), 0.4, sign(p.z));
-  return p;
-}
-vec3 crushN(vec3 n, vec3 p, vec3 h, vec4 d) {
-  float k = max(max(d.x * smoothstep(0.0, h.z, p.z), d.y * smoothstep(0.0, h.z, -p.z)), max(abs(d.z) * 0.7, d.w * smoothstep(h.y * 0.4, h.y, p.y)));
-  return normalize(n + k * 0.85 * vec3(sin(p.z * 9.0 + p.y * 13.0), sin(p.x * 11.0 + p.z * 7.0), sin(p.y * 12.0 - p.x * 9.0)));
-}
-`;
 
 /**
  * A smooth texture in square texels. Not by its filter: the graphics card gives up nearest texels where a texture is also filtered

@@ -2835,7 +2835,7 @@ export class Drive {
     }
     if (bang > 0) {
       jolt(s, s.vx - vx, s.vz - vz);
-      crash(s, s.vx - vx, s.vz - vz);
+      crash(s, s.vx - vx, s.vz - vz, this.traffic.playerAt);
     }
     if (bang > 2.5) {
       // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.

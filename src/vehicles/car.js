@@ -36,6 +36,7 @@ export class Car {
     this.prev = { x: 0, y: 0, z: 0, yaw: 0 };
     this.lerped = { x: 0, y: 0, z: 0, yaw: 0 };
     this.headlights = this.makeHeadlights();
+    this.aimHeadlights();
     this.trails = new LightTrails(this.model.tailShapes.length);
     // In the world-space group the drive adds to the scene, with the exhaust.
     this.fx.group.add(this.trails.mesh);
@@ -56,12 +57,23 @@ export class Car {
     const lights = [];
     for (const [sx, sy, sz] of spots) {
       const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.8, 1);
-      l.position.set(sx, sy + HEAD_RAISE, sz);
-      l.target.position.set(sx * 0.4, 0, sz + 26);
       this.model.group.add(l, l.target);
       lights.push(l);
     }
+    /** Where the lenses are on the body as it left the factory. */
+    this.headAt = spots;
     return lights;
+  }
+
+  /** The headlights shine from their lenses, wherever those are after a hit. */
+  aimHeadlights() {
+    this.bends = this.model.bends;
+    this.headlights.forEach((l, i) => {
+      const [x, y, z] = this.headAt[i];
+      this.model.bent(x, y, z, _lamp);
+      l.position.set(_lamp.x, _lamp.y + HEAD_RAISE, _lamp.z);
+      l.target.position.set(_lamp.x * 0.4, 0, _lamp.z + 26);
+    });
   }
 
   /**
@@ -102,7 +114,7 @@ export class Car {
     const hit = colliders.resolve(s, this.spec);
     if (hit > 0) {
       jolt(s, s.vx - vx, s.vz - vz);
-      crash(s, s.vx - vx, s.vz - vz);
+      crash(s, s.vx - vx, s.vz - vz, colliders.at);
     }
     return hit;
   }
@@ -120,6 +132,7 @@ export class Car {
     o.z = lerp(p.z, s.z, alpha);
     o.yaw = p.yaw + wrapAngle(s.yaw - p.yaw) * alpha;
     this.model.pose(s, dt, o);
+    if (this.bends !== this.model.bends) this.aimHeadlights();
     this.cockpit.wheel.rotation.z = -s.steer * STEER_RATIO;
     this.fx.update(s, dt);
     this.clock += dt;
@@ -127,7 +140,7 @@ export class Car {
     const glow = trailGlow(s.speed, m.lampsOn, m.brake);
     m.bodyRoot.updateWorldMatrix(true, false);
     m.tailShapes.forEach((q, i) => {
-      _lamp.set(q.x, q.y, q.z).applyMatrix4(m.bodyRoot.matrixWorld);
+      m.bent(q.x, q.y, q.z, _lamp).applyMatrix4(m.bodyRoot.matrixWorld);
       this.trails.feed(i, q, _lamp.x, _lamp.y, _lamp.z, glow, this.clock);
     });
     this.trails.update(this.clock);

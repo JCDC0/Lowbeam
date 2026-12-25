@@ -655,7 +655,7 @@ test('A2.7 damage grace blocks crash and rise restores a totaled burning car', (
   s.grace = 1;
   assert.equal(crash(s, 0, -50), false);
   assert.equal(s.hull, 1);
-  assert.deepEqual(s.dent, [0, 0, 0, 0]);
+  assert.deepEqual(s.dent, [0, 0, 0, 0, 0, 0, 0]);
   assert.deepEqual(s.tires, ['ok', 'ok', 'ok', 'ok']);
 
   s.grace = 0;

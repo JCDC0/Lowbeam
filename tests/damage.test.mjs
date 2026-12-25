@@ -24,7 +24,8 @@ test('scrapes cost nothing, a wall at 120 km/h a tenth of the hull, and it takes
   assert.equal(s.hull, 1);
   crash(s, 0, -40);
   assert.ok(s.hull < 0.92 && s.hull > 0.88, `hull ${s.hull}`);
-  assert.ok(s.dent[0] > 0.2 && s.dent[1] === 0, 'pushed in at the front');
+  assert.ok(s.dent[0] > 0.2 && s.dent[1] > 0.2, 'pushed in at the front');
+  assert.deepEqual(s.dent.slice(2), [0, 0, 0, 0, 0], 'and nowhere else');
   assert.equal(crash(s, 0, -70), false, 'one wall at 250 km/h is not the end');
   for (let i = 0; i < 20 && !s.totaled; i++) crash(s, 0, -44);
   assert.ok(s.totaled && s.hull === 0);
@@ -39,11 +40,11 @@ test('scrapes cost nothing, a wall at 120 km/h a tenth of the hull, and it takes
 test('a blow from the left dents the left side and bursts a tire on it', () => {
   const s = car();
   crash(s, -32, 0);
-  assert.ok(s.dent[2] > 0.3, `side ${s.dent[2]}`);
+  assert.ok(s.dent[4] > 0.3 && s.dent[5] === 0, `side ${s.dent}`);
   assert.deepEqual(s.tires, ['ok', 'ok', 'flat', 'ok']);
-  const d = [0, 0, 0, 0];
+  const d = [0, 0, 0, 0, 0, 0, 0];
   dentBy(d, 0, 15);
-  assert.ok(d[2] < 0);
+  assert.ok(d[5] > 0 && d[4] === 0);
 });
 
 test('a strip bursts the wheels that cross it; a flat car is slower, grips less, pulls aside and loses the wheel if driven on', () => {

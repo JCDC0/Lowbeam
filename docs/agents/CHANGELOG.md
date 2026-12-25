@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.57.0 (2026-12-25)
+
+- A car is bent where it was hit (Jc): a front corner, both of them, a rear corner, the tail, one side. Until half its damage nothing else gives way, the roof neither; before, one blow pushed in the whole front, and from 50 km/h on the roof came down as well.
+- The glow of the tail lamps, brake lights, indicators and headlights, the light trails, the police's light bars and the exhaust's flames, nitrous jets and smoke stay on the bent lamp or pipe (Jc). A bent pipe blows the way it points.
+- A car that slides sideways into a wall is bent at that side and not at its nose. One that lies on its roof has a flat roof.
+- Short cars bend less deeply, so that their wheels do not stand out behind the body.
+
 ## 0.56.0 (2026-12-25)
 
 - What the road check of 0.55.0 left (Jc: "Fix the leftovers"). Steps at crossings: 24 of more than 12 cm are 12, the worst 0.18 m instead of 0.37. Where a street ends on another, the one running through sets the height.

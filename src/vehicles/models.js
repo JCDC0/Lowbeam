@@ -18,9 +18,13 @@ import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, 
 import { lensSpots } from '../traffic/wheels.js';
 import { lensShapes } from '../traffic/lens-shapes.js';
 import { rolledOffset } from '../traffic/tumble.js';
+import { crushPoint, noDent, packDent } from './crush.js';
 import { wheelCode, wheelSag } from './damage.js';
 
 const _over = { x: 0, y: 0 };
+const _at = { x: 0, y: 0, z: 0 };
+/** @type {number[]} */
+const _packed = [0, 0, 0, 0];
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
 /** @typedef {[number, number, number]} V3 */
@@ -672,6 +676,9 @@ export class CarModel {
     this.paintIndex = paintIndex;
     /** How far the body is pushed in (damage.js), its half sizes, and 1 once it has burnt out. */
     // A new Vector4 has w 1, which is a roof all the way in.
+    /** The body's dents as they are drawn, and how often they have changed. */
+    this.dent = noDent();
+    this.bends = 0;
     this.crush = { uDent: { value: new THREE.Vector4(0, 0, 0, 0) }, uHalf: { value: new THREE.Vector3(spec.width / 2, 1.3, spec.length / 2) }, uBurnt: { value: 0 } };
     this.mats = makeMaterials(spec, spec.paints[paintIndex], this.def, light, this.crush);
 
@@ -785,6 +792,15 @@ export class CarModel {
     this.lamps();
   }
 
+  /**
+   * Where a point of the body is with the dents it has. @template {{ x: number, y: number, z: number }} P
+   * @param {number} x @param {number} y @param {number} z @param {P} out @returns {P}
+   */
+  bent(x, y, z, out) {
+    const h = this.crush.uHalf.value;
+    return crushPoint(x, y, z, h.x, h.y, h.z, this.dent, out);
+  }
+
   /** The lens color and the two flares for the lamps' state. */
   lamps() {
     const lens = this.mats.tail.color.copy(this.lampsOn ? TAIL_ON : TAIL_DIM);
@@ -794,7 +810,8 @@ export class CarModel {
     const size = braking ? FLARE_SIZE.brake : FLARE_SIZE.on;
     const m = new THREE.Matrix4();
     this.tailSpots.forEach((p, i) => {
-      m.makeScale(size, size, size).setPosition(p[0], p[1], p[2] - 0.04);
+      this.bent(p[0], p[1], p[2], _at);
+      m.makeScale(size, size, size).setPosition(_at.x, _at.y, _at.z - 0.04);
       this.flares.setMatrixAt(i, m);
       this.flares.setColorAt(i, braking ? FLARE_BRAKE : FLARE_ON);
     });
@@ -820,7 +837,12 @@ export class CarModel {
     this.group.position.set(p.x + over.x * Math.cos(p.yaw), p.y + sag.y + over.y + (s.hop?.h ?? 0), p.z - over.x * Math.sin(p.yaw));
     this.group.rotation.set(-s.pitch - sag.pitch + (s.hop?.pitch ?? 0), p.yaw, s.roll + sag.roll + (s.hop?.roll ?? 0));
     this.shadow.visible = !s.hop;
-    this.crush.uDent.value.fromArray(s.dent);
+    if (s.dent.some((v, i) => v !== this.dent[i])) {
+      this.dent = [...s.dent];
+      this.crush.uDent.value.fromArray(packDent(s.dent, _packed));
+      this.bends++;
+      this.lamps();
+    }
     this.crush.uBurnt.value = s.totaled ? Math.min(1, s.wreckAge / 3) : 0;
     this.lean.rotation.set(s.ride.pitch, 0, s.ride.roll);
     this.lean.position.y = LEAN_Y + s.ride.y;

@@ -4,12 +4,14 @@
  *
  *  - hull 1 to 0: every hit over 2.4 m/s of lost speed takes some, a wall at 120 km/h a tenth with the bounce off it, as in Rivals; at 0 the car is `totaled`: it
  *    burns and drives no more.
- *  - dent: how far the front, the rear, a side (positive the left one) and the roof are pushed in, 0 to 1 (`crush` in psx.js).
+ *  - dent: how far each part of the body is pushed in, 0 to 1 (`ZONES` in crush.js): the part that was hit, and from half the damage on
+ *    what is beside it and the roof too (Jc, 0.57.0).
  *  - tires: each wheel 'ok', 'flat' or 'gone', in the order front left, front right, rear left, rear right. A flat grips
  *    less, drags and pulls to its side; driven fast it comes off. They stay so until somebody mends them.
  */
 
-import { clamp } from '../core/mathx.js';
+import { clamp, smoothstep } from '../core/mathx.js';
+import { noDent } from './crush.js';
 
 /** @typedef {'ok' | 'flat' | 'gone'} TireState */
 /** @typedef {ReturnType<typeof import('./physics.js').createVehicleState>} VehicleState */
@@ -28,9 +30,9 @@ export const TIRE = {
 const POP = 30;
 const OFF = 44;
 
-/** @returns {{ hull: number, dent: [number, number, number, number], tires: [TireState, TireState, TireState, TireState], tireRun: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
+/** @returns {{ hull: number, dent: number[], tires: [TireState, TireState, TireState, TireState], tireRun: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
 export function freshDamage() {
-  return { hull: 1, dent: [0, 0, 0, 0], tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], totaled: false, wreckAge: 0, parts: [], shed: new Set() };
+  return { hull: 1, dent: noDent(), tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], totaled: false, wreckAge: 0, parts: [], shed: new Set() };
 }
 
 /**
@@ -57,17 +59,50 @@ export function wheelSag(code, radius, base, track) {
 }
 
 /**
- * Pushes in the panels a hit falls on. `along` and `side` are the change of the car's speed forward and to its left.
- * @param {number[]} dent @param {number} along @param {number} side @param {number} [scale] m/s that crush a side all the way
+ * Where on a body a point of the world lies: from -1 to 1 across (its left 1) and along it (its front 1).
+ * @param {number} x @param {number} z the body's middle @param {number} yaw @param {number} width @param {number} length @param {number} px @param {number} pz
+ * @returns {number[]}
  */
-export function dentBy(dent, along, side, scale = 24) {
+export function spotOn(x, z, yaw, width, length, px, pz) {
+  const [dx, dz, s, c] = [px - x, pz - z, Math.sin(yaw), Math.cos(yaw)];
+  return [clamp((dx * c - dz * s) / (width / 2), -1, 1), clamp((dx * s + dz * c) / (length / 2), -1, 1)];
+}
+
+/** A car done for is crushed all over: the least each part has. */
+const WRECKED = [0.55, 0.4, 0.4, 0.5, 0.25, 0.3, 0.5];
+
+/**
+ * Pushes in the part of the body a hit falls on: a corner, both corners of an end, a side. Only from half the damage on (`whole`) does it take what is beside it along, and the roof.
+ * `along` and `side` are the change of the car's speed forward and to its left.
+ * @param {number[]} dent @param {number} along @param {number} side @param {number} [scale] m/s that crush a part all the way
+ * @param {number[] | null} [at] the place of the hit, from -1 to 1 across (its left 1) and along the car (its front 1); without it the push says which side it came from
+ * @param {number} [whole] how much of the car is gone already, 0 to 1
+ */
+export function dentBy(dent, along, side, scale = 24, at = null, whole = 0) {
   const hit = Math.hypot(along, side);
   if (hit < 2) return;
   const add = (/** @type {number} */ v) => Math.max(0, Math.abs(v) - 1.5) / scale;
-  const end = along < 0 ? 0 : 1;
-  dent[end] = Math.min(1, dent[end] + add(along));
-  dent[2] = clamp(dent[2] - Math.sign(side) * add(side), -1, 1);
-  dent[3] = Math.min(1, dent[3] + Math.max(0, hit - 14) / (scale * 2.2));
+  const worse = clamp((whole - 0.5) * 2, 0, 1);
+  // No part goes in all the way, past the wheels, before the car is far gone.
+  const most = 0.65 + 0.35 * worse;
+  const push = (/** @type {number} */ i, /** @type {number} */ v) => (dent[i] = Math.max(dent[i], Math.min(most, dent[i] + v)));
+  const u = at ? at[0] : -Math.sign(side) * Math.min(1, Math.abs(side) / Math.max(1, Math.abs(along)));
+  const v = at ? at[1] : -Math.sign(along) * Math.min(1, Math.abs(along) / Math.max(1, Math.abs(side)));
+  const end = along < 0 ? 0 : 2;
+  // What drags along the doors does not bend the nose.
+  const nose = add(along) * (at ? smoothstep(0.3, 0.75, along < 0 ? v : -v) : 1);
+  const left = clamp(1 + 1.9 * u, 0, 1);
+  const right = clamp(1 - 1.9 * u, 0, 1);
+  push(end, nose * Math.max(left, worse * 0.6));
+  push(end + 1, nose * Math.max(right, worse * 0.6));
+  const near = side > 0 ? 1 : 0;
+  // At an end it is the corner that takes it, and no door.
+  const corner = smoothstep(0.6, 0.85, Math.abs(v)) * (1 - 0.6 * worse);
+  push(4 + near, add(side) * (1 - corner));
+  push((v < 0 ? 2 : 0) + near, add(side) * corner);
+  if (!worse) return;
+  push(4 + (u < 0 ? 1 : 0), nose * 0.35 * worse);
+  push(6, (Math.max(0, hit - 10) / (scale * 2.2)) * worse);
 }
 
 /** @param {VehicleState} s @param {LostPart['kind']} kind @param {number} [side] */
@@ -87,9 +122,9 @@ export function loseTire(s, i, to) {
 
 /**
  * A hit on the player's car. True when it is the one that kills it.
- * @param {VehicleState} s @param {number} dvx @param {number} dvz the change of its velocity
+ * @param {VehicleState} s @param {number} dvx @param {number} dvz the change of its velocity @param {number[] | null} [at] where on the body, as in `dentBy`
  */
-export function crash(s, dvx, dvz) {
+export function crash(s, dvx, dvz, at = null) {
   if ((/** @type {{ grace?: number }} */ (s).grace ?? 0) > 0) return false;
   const fx = Math.sin(s.yaw);
   const fz = Math.cos(s.yaw);
@@ -97,7 +132,7 @@ export function crash(s, dvx, dvz) {
   const side = dvx * fz - dvz * fx;
   const hit = Math.hypot(along, side);
   if (hit < HULL.free) return false;
-  dentBy(s.dent, along, side, 44);
+  dentBy(s.dent, along, side, 44, at, 1 - s.hull);
   if (hit > 12) shed(s, Math.abs(along) > Math.abs(side) ? 'bumper' : 'mirror', Math.abs(along) > Math.abs(side) ? Math.sign(along) : -Math.sign(side));
   if (hit > 24) shed(s, along < 0 ? 'hood' : 'scrap');
   if (hit > 20 && Math.abs(side) > 12) shed(s, 'door', -Math.sign(side));
@@ -123,8 +158,7 @@ export function total(s) {
   loseTire(s, i, 'gone');
   loseTire(s, (i + 3) % 4, 'gone');
   loseTire(s, (i + 1) % 4, 'flat');
-  for (let k = 0; k < 2; k++) s.dent[k] = Math.max(s.dent[k], 0.45);
-  s.dent[3] = Math.max(s.dent[3], 0.5);
+  WRECKED.forEach((v, k) => (s.dent[k] = Math.max(s.dent[k], v)));
   for (const kind of /** @type {LostPart['kind'][]} */ (['hood', 'bumper', 'door', 'scrap'])) shed(s, kind, 1);
 }
 

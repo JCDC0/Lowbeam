@@ -251,16 +251,24 @@ export class SunShadows {
     const far = lamp.distance;
     shadow.bias = (-BEAM.bias * near * far) / (far - near);
     const eye = Object.assign(new THREE.Object3D(), { angle: lamp.angle + BEAM.wider, distance: far, target: new THREE.Object3D() });
-    for (const l of lights) {
-      eye.position.addScaledVector(l.position, 1 / lights.length);
-      eye.target.position.addScaledVector(l.target.position, 1 / lights.length);
-    }
+    // Asked each time: the lamps move when the nose they sit in is pushed in.
+    const between = () => {
+      eye.position.set(0, 0, 0);
+      eye.target.position.set(0, 0, 0);
+      for (const l of lights) {
+        eye.position.addScaledVector(l.position, 1 / lights.length);
+        eye.target.position.addScaledVector(l.target.position, 1 / lights.length);
+      }
+      eye.updateMatrixWorld();
+      eye.target.updateMatrixWorld();
+    };
     own.add(eye, eye.target);
     const matrices = shadow.updateMatrices.bind(shadow);
     shadow.updateMatrices = () => {
       letCast(this.movers, true);
       letCast([own], false);
       this.onMap(false);
+      between();
       matrices(/** @type {any} */ (eye));
     };
   }

@@ -13,9 +13,10 @@ import { wrapAngle, clamp, smoothstep } from '../core/mathx.js';
 import { KINDS, RIVALS, UNIT_KINDS, UNIT_BY_ID, isUnit, BARRIER_KIND } from './kinds.js';
 import { lightState, buildTurn } from './net.js';
 import { Manners, HORN_GAP, HORN_EVERY } from './manners.js';
-import { collideCars, bodyOf } from '../vehicles/contact.js';
+import { collideCars, bodyOf, touched } from '../vehicles/contact.js';
+import { spotOn } from '../vehicles/damage.js';
 import { ROLL_HIT, launch, rightCar, stepHop } from './tumble.js';
-import { TOTAL_HIT, batter, breakUp, flatTop, flatten } from './break-up.js';
+import { TOTAL_HIT, batter, breakUp, flatTop, flatten, flattenUnder } from './break-up.js';
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
@@ -49,7 +50,7 @@ import { RACE } from '../race/street-race.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
- *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hostile?: number,
+ *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
  *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number } | null,
@@ -2120,6 +2121,7 @@ export class TrafficSim {
       return;
     }
     if (a.hop && !a.hop.done) return;
+    if (a.hop && !t.t) flattenUnder(a, a.hop.roll);
     // It came down on its wheels.
     if (!a.hop) {
       if (a.speed < 1) this.backUp(a);
@@ -4519,6 +4521,10 @@ export class TrafficSim {
     const fz = Math.cos(a.yaw);
     let hardest = 0;
     let hardestHit = null;
+    let hardFront = 0;
+    let hardLeft = 0;
+    /** @type {number[] | null} */
+    let hardAt = null;
     let anyContact = false;
     for (const along of [reach, 0, -reach]) {
       const c = hit(a.x + fx * along, a.z + fz * along, r, a.y);
@@ -4535,6 +4541,10 @@ export class TrafficSim {
       if (-vn > hardest) {
         hardest = -vn;
         hardestHit = c;
+        // The wall pushes along its normal, at the side of the circle that faces it.
+        hardFront = c.nx * fx + c.nz * fz;
+        hardLeft = c.nx * fz - c.nz * fx;
+        hardAt = [-hardLeft, (along - hardFront * r) / (a.kind.length / 2)];
       }
       const tx = -c.nz;
       const tz = c.nx;
@@ -4572,7 +4582,7 @@ export class TrafficSim {
       return;
     }
     a.speed = Math.max(0, a.vx * fx + a.vz * fz);
-    if (hardest > 4) batter(a, -hardest, 0);
+    if (hardest > 4) batter(a, hardest * hardFront, hardest * hardLeft, hardAt);
     if (isUnit(a.kind)) {
       if (this.hurt(a, unitDamage(hardest, Infinity, a.kind.mass))) {
         this.wallDestroyed++;
@@ -4609,7 +4619,7 @@ export class TrafficSim {
     if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
     // Only the player throws cars about: what they do to each other rocks them at most.
     if (opts?.fromPlayer && isUnit(a.kind) && a.mode === 'drive' && !a.destroyed && hit > TOPPLE.hit && Math.abs(a.hitSide ?? 0) > TOPPLE.side) this.topple(a);
-    if (hit >= 3) batter(a, a.hitAlong ?? -hit, a.hitSide ?? 0);
+    if (hit >= 3) batter(a, a.hitAlong ?? -hit, a.hitSide ?? 0, a.hitAt);
     if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0, !!opts?.fromPlayer);
   }
 
@@ -4967,6 +4977,7 @@ export class TrafficSim {
     a.hitAlong = dvx * Math.sin(a.yaw) + dvz * Math.cos(a.yaw);
     a.x = b.x;
     a.z = b.z;
+    a.hitAt = spotOn(a.x, a.z, a.yaw, a.kind.width, a.kind.length, touched.x, touched.z);
     a.vx = b.vx;
     a.vz = b.vz;
     a.yawRate = b.yawRate;
@@ -5031,6 +5042,14 @@ export class TrafficSim {
     let hardest = 0;
     this.rub.slide = 0;
     this.struck.length = 0;
+    /** Where on the player's car the hardest of them hit it (`spotOn`). @type {number[] | null} */
+    this.playerAt = null;
+    const noteHit = (/** @type {number} */ hit) => {
+      if (hit <= hardest) return;
+      hardest = hit;
+      const [fx, fz] = [Math.sin(state.yaw) * me.offset, Math.cos(state.yaw) * me.offset];
+      this.playerAt = spotOn(state.x + fx, state.z + fz, state.yaw, spec.width, spec.length, touched.x, touched.z);
+    };
     const me = bodyOf(state, spec);
     // A unit after a racer that runs into a standing player did it itself.
     const standing = Math.hypot(state.vx, state.vz) < 2;
@@ -5048,7 +5067,7 @@ export class TrafficSim {
         body.inertia = Infinity;
         const hit = collideCars(me, body);
         if (hit <= 0) continue;
-        hardest = Math.max(hardest, hit);
+        noteHit(hit);
         if (hit > 6) {
           state.x = savedX;
           state.z = savedZ;
@@ -5072,7 +5091,7 @@ export class TrafficSim {
         const between = Math.hypot(state.vx - body.vx, state.vz - body.vz);
         const hit = collideCars(me, body);
         if (hit <= 0) continue;
-        hardest = Math.max(hardest, hit);
+        noteHit(hit);
         const slide = Math.sqrt(Math.max(0, between ** 2 - hit ** 2));
         if (slide >= this.rub.slide) this.rub = { slide, side: Math.sign((a.x - state.x) * Math.cos(state.yaw) - (a.z - state.z) * Math.sin(state.yaw)) || 1 };
         this.applyBody(a, body);
