@@ -45,7 +45,7 @@ import { RACE } from '../race/street-race.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, pullout?: { yaw: number, dist: number } | null,
+ *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, ghostUntil?: number, pullout?: { yaw: number, dist: number } | null,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
@@ -401,6 +401,8 @@ export class TrafficSim {
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
+    /** The car of GHOST SIGNAL: moves like a player, `until` a time, and the lanes that lead to it. @type {any} */
+    this.ghost = null;
     /** The same cars themselves, for what they lose; the Drive empties it. @type {Agent[]} */
     this.fallen = [];
     this.destroyed = [];
@@ -1008,10 +1010,24 @@ export class TrafficSim {
   }
 
   /**
-   * A car on oil at speed loses its grip: it spins, and its driver catches it, or does not. True when it went.
-   * @param {Agent} a @param {number} k how oily, 0 to 1
+   * GHOST SIGNAL: the nearest of the player's pursuers go after a car that is not there. The Drive moves it (`ghost`).
+   * @param {{ x: number, z: number }} player @param {number} time seconds @param {number} cars
    */
-  slip(a, k) {
+  haunt(player, time, cars) {
+    this.ghost = { ...player, until: this.time + time, goals: [] };
+    this.unitsNear(player, 300).filter(({ agent: a }) => a.pursuit && a.mode === 'drive').slice(0, cars).forEach(({ agent: a }) => (a.ghostUntil = this.time + time));
+  }
+
+  /** @param {Agent} a */
+  fooled(a) {
+    return !!this.ghost && this.time < (a.ghostUntil ?? 0);
+  }
+
+  /**
+   * A car on oil at speed loses its grip: it spins, and its driver catches it, or does not. True when it went.
+   * @param {Agent} a @param {number} k how oily, 0 to 1 @param {boolean} [drip] only what an exhaust dripped: it slides for a second and does not turn round
+   */
+  slip(a, k, drip = false) {
     if (a.mode !== 'drive' || a.barrier || a.speed < 9 || this.time < (a.slipAt ?? -9) + (this.time < (a.oilSpin ?? 0) ? 2.6 : 5)) return false;
     a.slipAt = this.time;
     a.mode = 'knocked';
@@ -1023,7 +1039,7 @@ export class TrafficSim {
     a.ex = a.ez = 0;
     a.vx = Math.sin(a.yaw) * a.speed;
     a.vz = Math.cos(a.yaw) * a.speed;
-    a.yawRate += (this.breakRng.next() < 0.5 ? -1 : 1) * (0.9 + 1.9 * k * this.breakRng.next());
+    a.yawRate += (this.breakRng.next() < 0.5 ? -1 : 1) * (drip ? 0.35 : 0.9 + 1.9 * k * this.breakRng.next());
     return true;
   }
 
@@ -1245,6 +1261,7 @@ export class TrafficSim {
       else if (a.exit) this.stepExit(a, dt);
       else if (a.free && !a.pursuit && !a.quarry && !this.backToLane(a, dt)) continue;
       else if (a.home) this.stepHome(a, dt, player);
+      else if (a.pursuit && this.fooled(a)) this.stepPursuit(a, dt, this.ghost, this.ghost.goals);
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt, player);
       else this.stepDrive(a, dt, player);
@@ -2832,7 +2849,7 @@ export class TrafficSim {
     const chase = a.chase?.role === 'unit' ? a.chase : null;
     const heat = chase ? chase.heat : this.heat;
     let est;
-    if (a.quarry) {
+    if (a.quarry || this.fooled(a)) {
       const tvx = player.vx ?? (player.speed !== undefined && player.yaw !== undefined ? Math.sin(player.yaw) * player.speed : 0);
       const tvz = player.vz ?? (player.speed !== undefined && player.yaw !== undefined ? Math.cos(player.yaw) * player.speed : 0);
       if (!a.playerEst) {
@@ -5126,7 +5143,13 @@ export class TrafficSim {
     const me = bodyOf(state, spec);
     const run = /** @type {any} */ (state).run;
     // The nose of BATTERING RAM works from 200 km/h.
-    const ram = (run?.ram ?? 1) * (run?.nose && Math.hypot(state.vx, state.vz) > 55.6 ? 1.5 : 1);
+    const nose = run?.nose && Math.hypot(state.vx, state.vz) > 55.6 ? 1.5 : 1;
+    /** What the player's front does to who it hits; who runs into the back of the player gets nothing of it. */
+    const ram = () => {
+      if (!run || (run.ram === 1 && nose === 1)) return 1;
+      const [fx, fz] = [Math.sin(state.yaw) * me.offset, Math.cos(state.yaw) * me.offset];
+      return spotOn(state.x + fx, state.z + fz, state.yaw, spec.width, spec.length, touched.x, touched.z)[1] > 0.3 ? run.ram * nose : 1;
+    };
     // A unit after a racer that runs into a standing player did it itself.
     const standing = Math.hypot(state.vx, state.vz) < 2;
     for (const a of this.agents) {
@@ -5159,7 +5182,7 @@ export class TrafficSim {
             if (!a.destroyed) this.playerHits.push(hit);
           }
           if (hit >= PLAYER_CREDIT_MIN_HIT) a.playerHitAt = this.time;
-          this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram });
+          this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram() });
           if (!standing && !a.barrier) this.struck.push({ a, hit });
         }
       } else {
@@ -5180,7 +5203,7 @@ export class TrafficSim {
           a.playerHitAt = this.time;
           if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
         }
-        this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram });
+        this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram() });
         if (!standing && !a.barrier) this.struck.push({ a, hit });
       }
     }

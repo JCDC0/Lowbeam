@@ -34,7 +34,7 @@ const LEVELS_FOR = [1, 1, 1, 2, 3];
 
 /** @typedef {{ id: import('../weapons/arsenal.js').WeaponId, level: number }} Slot */
 /** @typedef {{ type: 'item' | 'weapon', id: string, rarity: number }} Face */
-/** `n` is the stack it makes, or the level the weapon will have; `slot` where a weapon goes, `out` the weapon that has to leave for it. @typedef {Face & { box: string, heat: number, n: number, was: number, slot: number, out: Slot | null, faces: Face[], at: number }} Prize */
+/** `n` is the stack it makes, or the level the weapon will have; `slot` where a weapon goes, `out` the weapon that has to leave for it. @typedef {Face & { box: string, heat: number, luck: number, n: number, was: number, slot: number, out: Slot | null, faces: Face[], at: number }} Prize */
 
 const int = (/** @type {any} */ v, /** @type {number} */ or = 0, /** @type {number} */ least = 0) => (Number.isInteger(v) && v >= least ? v : or);
 
@@ -90,7 +90,7 @@ export class Run {
     this.prize = null;
     this.count = 0;
     this.sync();
-    if (BOXES[from.prize?.box]) this.prize = this.roll(from.prize.box, int(from.prize.heat, 1));
+    if (BOXES[from.prize?.box]) this.prize = this.roll(from.prize.box, int(from.prize.heat, 1), Number.isFinite(from.prize.luck) ? from.prize.luck : this.luck);
   }
 
   /** Items owned, and `mods` from them. */
@@ -103,9 +103,9 @@ export class Run {
     return this.queue.length + (this.prize ? 1 : 0);
   }
 
-  /** @param {number} heat */
-  weights(heat) {
-    const g = Math.min(MAX_G, this.luck + this.mods.luck + HEAT_G * Math.max(0, heat - 1));
+  /** @param {number} heat @param {number} [luck] */
+  weights(heat, luck = this.luck) {
+    const g = Math.min(MAX_G, luck + this.mods.luck + HEAT_G * Math.max(0, heat - 1));
     const w = RARITIES.map((r) => r.weight * (1 + r.slope * g));
     if (this.dry.blackline >= SOFT.from) w[4] += SOFT.step * (this.dry.blackline - SOFT.from + 1);
     return w;
@@ -141,15 +141,15 @@ export class Run {
     return this.prize;
   }
 
-  /** @param {string} box @param {number} heat @returns {Prize | null} */
-  roll(box, heat) {
+  /** @param {string} box @param {number} heat @param {number} [luck] as it was when the box was opened: a full queue adds to it while the prize waits @returns {Prize | null} */
+  roll(box, heat, luck = this.luck) {
     const rng = makeRng(rollSeed(this.seed, this.opened));
     const faces = [];
-    for (let i = 0; i < FACES; i++) faces.push(this.face(rng, box, heat, true));
+    for (let i = 0; i < FACES; i++) faces.push(this.face(rng, box, heat, luck));
     let won = faces[0];
     if (!won) return null;
     if (this.mods.twice && faces[1] && faces[1].rarity > won.rarity) won = faces[1];
-    // The other faces are honest: each is a roll like the one that counts. The dry spell only has a say in that one.
+    // The other faces are honest: each is a roll like the one that counts.
     const at = rng.int(0, FACES - 1);
     const rest = faces.slice(2);
     const wheel = Array.from({ length: FACES }, (_, i) => (i === at ? won : rest[i % rest.length] ?? won));
@@ -158,7 +158,7 @@ export class Run {
       const levels = LEVELS_FOR[won.rarity];
       if (have >= 0) {
         const was = /** @type {Slot} */ (this.slots[have]).level;
-        return { ...won, box, heat, n: Math.min(TOP_LEVEL, was + levels), was, slot: have, out: null, faces: wheel, at };
+        return { ...won, box, heat, luck, n: Math.min(TOP_LEVEL, was + levels), was, slot: have, out: null, faces: wheel, at };
       }
       let slot = this.slots.indexOf(null);
       let out = null;
@@ -166,22 +166,20 @@ export class Run {
         slot = this.slots.reduce((low, s, i) => (/** @type {Slot} */ (s).level < /** @type {Slot} */ (this.slots[low]).level ? i : low), 0);
         out = this.slots[slot];
       }
-      return { ...won, box, heat, n: Math.max(levels, (out?.level ?? 1) - 1), was: 0, slot, out, faces: wheel, at };
+      return { ...won, box, heat, luck, n: Math.max(levels, (out?.level ?? 1) - 1), was: 0, slot, out, faces: wheel, at };
     }
     const was = this.stacks[won.id] ?? 0;
-    return { ...won, box, heat, n: was + 1, was, slot: -1, out: null, faces: wheel, at };
+    return { ...won, box, heat, luck, n: was + 1, was, slot: -1, out: null, faces: wheel, at };
   }
 
-  /** One roll. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {boolean} sure whether the dry spells count @returns {Face | null} */
-  face(rng, box, heat, sure) {
+  /** One roll. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {number} luck @returns {Face | null} */
+  face(rng, box, heat, luck) {
     const kind = BOXES[box];
     let floor = kind.floor;
-    if (sure) {
-      if (this.dry.blackline >= SURE.blackline - 1) floor = 4;
-      else if (this.dry.prototype >= SURE.prototype - 1) floor = Math.max(floor, 3);
-      else if (this.dry.works >= SURE.works - 1) floor = Math.max(floor, 2);
-    }
-    const w = this.weights(heat);
+    if (this.dry.blackline >= SURE.blackline - 1) floor = 4;
+    else if (this.dry.prototype >= SURE.prototype - 1) floor = Math.max(floor, 3);
+    else if (this.dry.works >= SURE.works - 1) floor = Math.max(floor, 2);
+    const w = this.weights(heat, luck);
     let rarity = weighted(rng, RARITIES.map((_, i) => i).filter((i) => i >= floor), (i) => w[i]);
     if (box === 'weapon') {
       const own = this.slots.filter((s) => s !== null && s.level < TOP_LEVEL).map((s) => /** @type {Slot} */ (s).id);
@@ -248,6 +246,6 @@ export class Run {
 
   save() {
     const { seed, stacks, luck, slots, queue, opened, dry, rose } = this;
-    return { v: 2, seed, stacks: { ...stacks }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat } };
+    return { v: 2, seed, stacks: { ...stacks }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
   }
 }

@@ -460,7 +460,9 @@ export class WeaponsHud {
 
       const fired = st.flash > 0;
       const resting = !isJam && rest > 1e-6;
-      const lowCharge = !isJam && !locking && !resting && !sv.ready && bars + 1e-6 < cost;
+      // HEAT DUMP in a cool engine fills up with its temperature.
+      const cold = !isJam && !resting && (sv.warm ?? 1) < 1;
+      const lowCharge = cold || (!isJam && !locking && !resting && !sv.ready && bars + 1e-6 < cost);
       const state = !sv.id ? 'empty' : isJam ? 'active' : locking ? 'locking' : resting ? 'resting' : lowCharge ? 'low' : 'ready';
       const color = sv.id ? SKILL_COLORS[sv.id] : '#8a93a3';
 
@@ -473,7 +475,7 @@ export class WeaponsHud {
       } else if (resting) {
         fillFrac = clamp(1 - rest / (st.maxRest || rest), 0, 1);
       } else if (lowCharge) {
-        fillFrac = clamp(bars / cost, 0, 1);
+        fillFrac = clamp(Math.min(bars / cost, sv.warm ?? 1), 0, 1);
       } else {
         fillFrac = 1;
       }

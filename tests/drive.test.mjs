@@ -1086,7 +1086,59 @@ test('a drip from an exhaust makes a car slippery for a second and spins nobody'
   drive.oil.clear();
   drive.oil.drop(a.x, a.y, a.z, 0.8, 0.62, 1);
   drive.stepWreckage(1 / 60, drive.car.state);
-  assert.equal(a.mode, 'drive');
+  assert.equal(a.mode, 'knocked');
+  assert.ok(Math.abs(a.yawRate) < 0.6, 'it slides, it does not spin');
   assert.ok(a.oilUntil > drive.traffic.time + 0.9 && a.oilUntil < drive.traffic.time + 1.2);
   drive.oil.clear();
+});
+
+test('GHOST SIGNAL sends the pursuers after a car that is not there, and they cannot bust the player meanwhile', () => {
+  freshRun({}, ['ghost']);
+  const s = putOn('c1-f', 3000, 30);
+  provoke();
+  const { traffic } = drive;
+  traffic.agents.length = 0;
+  const lane = drive.trafficNet.locate(s.x, s.z, s.yaw, s.y + 1, 8);
+  let a = null;
+  for (let i = 0; i < 40 && !a; i++) a = traffic.spawnUnit(s, 'police', 190, 280);
+  assert.ok(a);
+  assert.ok(lane);
+  drive.arsenal.haunt = { time: 5, cars: 3, helis: false };
+  a.pursuit = 'chase';
+  drive.stepGhost(s);
+  assert.ok(traffic.ghost && drive.ghost);
+  assert.ok(traffic.fooled(a));
+  const { x, z } = s;
+  for (let i = 0; i < 120; i++) {
+    traffic.time += 1 / 60;
+    drive.stepGhost(s);
+  }
+  const far = Math.hypot(traffic.ghost.x - x, traffic.ghost.z - z);
+  assert.ok(far > 45 && far < 75, `${far}`);
+  traffic.time += 4;
+  drive.stepGhost(s);
+  assert.equal(traffic.ghost, null);
+  assert.ok(!traffic.fooled(a));
+  freshRun();
+});
+
+test('FIELD WELDER goes on while there is oil poison, HEAT DUMP says when it is ready, and the bank names what it ends', () => {
+  freshRun({ fieldWelder: 3 }, ['dump']);
+  const s = putOn('c1-f', 3000);
+  s.hull = 0.4;
+  drive.arsenal.bars = 3;
+  for (let i = 0; i < 60 * 20; i++) {
+    s.poison = 0.1;
+    s.temp = 81;
+    drive.traffic.agents.length = 0;
+    drive.update(1 / 60);
+  }
+  assert.ok(s.hull > 0.45, `${s.hull}`);
+  assert.equal(drive.weaponView.slots[0].ready, false, 'too cool');
+  s.temp = 105;
+  run(0.05);
+  assert.equal(drive.weaponView.slots[0].ready, true);
+  assert.equal(drive.owned(), '3 ITEMS AND 1 WEAPON');
+  freshRun();
+  assert.equal(drive.owned(), '');
 });

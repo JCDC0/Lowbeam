@@ -11,9 +11,13 @@ export const LEVELS = {
   emp: { lockTime: [0.9, 0.85, 0.75, 0.7, 0.6], stallTime: [3.5, 3.8, 4.2, 4.6, 5], damage: [30, 38, 46, 55, 65], back: [0, 0, 0.25, 0.25, 0.5] },
   shockwave: { radius: [22, 23.5, 25, 27, 30], pushNear: [14, 15, 16, 17.5, 19], damageNear: [45, 52, 60, 70, 80] },
   mine: { count: [1, 1, 1, 2, 2], maxCount: [4, 4, 5, 6, 6], damage: [35, 42, 50, 55, 65], splashRadius: [6, 6.5, 7, 7.5, 8] },
-  turbo: { charge: [1.8, 1.5, 1.2, 0.9, 0.6], duration: [4, 4.8, 5.6, 6.4, 7.2], gain: [20, 23, 26, 29, 32], weak: [0.5, 0.57, 0.65, 0.72, 0.8], tired: [8, 7, 6, 5, 4], leak: [0.45, 0.3, 0.18, 0.08, 0] },
+  turbo: { charge: [1.8, 1.5, 1.2, 0.9, 0.6], duration: [4, 4.8, 5.6, 6.4, 7.2], gain: [16, 19, 22, 25, 28], weak: [0.5, 0.57, 0.65, 0.72, 0.8], tired: [8, 7, 6, 5, 4], leak: [0.45, 0.3, 0.18, 0.08, 0] },
   oil: { duration: [1.6, 2, 2.4, 2.8, 3.2], width: [1.9, 2.1, 2.4, 2.7, 3], hold: [4, 5, 6, 7, 8] },
   dump: { duration: [2.4, 2.8, 3.2, 3.6, 4], push: [17, 18, 19, 20, 22], leak: [0.5, 0.42, 0.34, 0.27, 0.2] },
+  chain: { cars: [3, 4, 5, 6, 8], damage: [25, 28, 32, 36, 40], stallTime: [1.5, 1.7, 1.9, 2.1, 2.4], jump: [16, 17, 18, 20, 22] },
+  radio: { radius: [10, 11, 12, 13, 14], damage: [15, 17, 19, 22, 25], perHeat: [6, 7, 8, 9, 10] },
+  ghost: { duration: [5, 6, 7, 8, 10], extra: [0, 1, 1, 2, 3], helis: [0, 0, 0, 1, 1] },
+  scrap: { damage: [15, 17, 19, 22, 25], perWreck: [8, 8, 9, 9, 10], wrecks: [4, 5, 6, 7, 8] },
   jammer: { duration: [9, 10.5, 12, 14, 16], blind: [0.6, 0.62, 0.65, 0.68, 0.7] },
 };
 
@@ -24,7 +28,11 @@ export const WEAPON_INFO = {
   mine: { name: 'STUN MINE', short: 'MINE', color: '#ffb43c', line: 'Dropped behind you, stops who drives over it', text: (w) => `${w.count > 1 ? `${w.count} at once, ` : ''}damage ${w.damage}, blast ${w.splashRadius} m` },
   turbo: { name: 'TURBO', short: 'TURBO', color: '#ff6a3d', line: 'Winds up, then a long burst; the engine is tired after', text: (w) => `${w.charge} s to wind up, ${w.duration} s of burst, ${w.leak ? `${w.leak > 0.2 ? 'leaks oil' : 'leaks a little oil'}` : 'no oil leaks'}` },
   oil: { name: 'OIL TRAIL', short: 'OIL', color: '#d8a531', line: 'Pours oil from the bumper', text: (w) => `${w.duration} s, ${(w.width * 2).toFixed(1)} m wide, tires stay slick for ${w.hold} s` },
-  dump: { name: 'HEAT DUMP', short: 'DUMP', color: '#ff3d7f', line: 'Burns the engine\'s heat as speed, leaves oil poison', text: (w) => `Up to ${w.duration} s of push, cools the engine, ${Math.round(w.leak * 100)}% oil poison` },
+  dump: { name: 'HEAT DUMP', short: 'DUMP', color: '#ff3d7f', line: 'Needs a hot engine. Burns its heat as speed, leaves oil poison', text: (w) => `Up to ${w.duration} s of push, cools it down, ${Math.round(w.leak * 100)}% oil poison` },
+  chain: { name: 'CHAIN ARC', short: 'ARC', color: '#7df0c8', line: 'A bolt that jumps on, one car a heat level', text: (w) => `Up to ${w.cars} cars, damage ${w.damage}, stall ${w.stallTime} s` },
+  radio: { name: 'RADIO BURST', short: 'RADIO', color: '#5b8cff', line: 'Stops the police round you, wider with heat', text: (w) => `${w.radius} m and 2 a heat level, damage ${w.damage} and ${w.perHeat}` },
+  ghost: { name: 'GHOST SIGNAL', short: 'GHOST', color: '#c9d4ff', line: 'The police chase a car that is not there', text: (w) => `${w.duration} s, a car a heat level${w.extra ? ` and ${w.extra}` : ''}${w.helis ? ', helicopters too' : ''}` },
+  scrap: { name: 'SCRAP STORM', short: 'SCRAP', color: '#e0793a', line: 'Fires the scrap of your last wrecks', text: (w) => `Damage ${w.damage} and ${w.perWreck} a police car of the last 20 s, ${w.wrecks} at most` },
   jammer: { name: 'JAMMER', short: 'JAMMER', color: '#59e08a', line: 'The police see less far and cannot lock on', text: (w) => `${w.duration} s, they see ${Math.round(w.blind * 100)}% less far` },
 };
 

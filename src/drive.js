@@ -34,7 +34,7 @@ import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
 import { wrapAngle } from './core/mathx.js';
 import { createGauges, stepGauges } from './vehicles/gauges.js';
-import { BURN_OUT, repairCost, repairEngine, TEMP_RED } from './vehicles/thermal.js';
+import { BURN_OUT, repairCost, repairEngine, TEMP_MAX, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { HideoutDoors } from './world/doors.js';
@@ -155,6 +155,8 @@ const GARAGE_REST = 6;
 const WRECK_WAIT = 4.5;
 /** Parts, slicks and slides happen this near the player (m). */
 const DEBRIS_RANGE = 170;
+/** What a turbo's burst heats the coolant a second (C): fuel for HEAT DUMP, and a price. */
+const BURST_HEAT = 2.2;
 /** Meters between two drops of a trail of oil. */
 const OIL_STEP = 1.3;
 /** The same for what the exhaust drips and for OIL TRAIL, and the drop from an exhaust: seconds it makes a car slippery, which is no spin. */
@@ -178,7 +180,7 @@ const START_REASONS = {
  * The pick of a bonus: the world's pace while it is open, seconds to get there, before a key counts and back to full pace, of calm before it opens by itself, and until
  * it closes again in a pursuit (at once when they all but have the player, who needs the wheel then); and what earns one: an escape's bounty by heat or its length without a police car wrecked (s), police cars, what is left of a cargo.
  */
-const EARNS = { bounty: [15000, 15000, 40000, 60000, 80000, 100000], clean: 60, black: 4, cargo: 0.75 };
+const EARNS = { bounty: [15000, 15000, 40000, 60000, 60000], clean: 60, black: 4, cargo: 0.75 };
 /** Seconds between two boxes on the wheel, seconds and share of the hull of FIELD WELDER, seconds of air that may bring a box, how often at most, and m/s from which BATTERING RAM works. */
 const WHEEL = { rest: 0.6, weldAfter: 10, weldTo: 0.6, air: 1, airGap: 30, nose: 200 / 3.6 };
 
@@ -351,6 +353,8 @@ export class Drive {
     this.pourRun = 0;
     this.oilHeld = 1.1;
     this.turboPhase = '';
+    /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number } | null} */
+    this.ghost = null;
     this.sparkTimer = 0;
     /** What the car slides along this frame, for the ear. @type {import('./audio/contact-sounds.js').Rub | null} */
     this.rub = null;
@@ -669,7 +673,7 @@ export class Drive {
     const seenAt = dark ? DARK_SEEN[this.bay && !this.bay.lot.slope ? 'bay' : 'open'] : sightRange * (1 - this.arsenal.num('jammer').blind * this.jam);
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
-      const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && clearLine(a, s, this.solid);
+      const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && !this.traffic.fooled(a) && clearLine(a, s, this.solid);
       return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
@@ -803,7 +807,8 @@ export class Drive {
       if (e.type === 'escaped') {
         this.bank.escape(e.bounty);
         const { heat, time, disabled } = e.report;
-        if (e.bounty >= EARNS.bounty[Math.round(heat)] || (!disabled && time >= EARNS.clean)) this.earnBox(heat >= EARNS.black ? 'black' : 'parts');
+        if (Math.floor(heat) >= EARNS.black) this.earnBox('black');
+        else if (e.bounty >= EARNS.bounty[Math.round(heat)] || (!disabled && time >= EARNS.clean)) this.earnBox('parts');
       } else if (e.type === 'busted') {
         lost = this.bank.take();
         this.endRun();
@@ -984,18 +989,50 @@ export class Drive {
     }
   }
 
-  /** Queues a one-shot press of a skill, 0 to 4, for the next drive step. @param {number} slot */
+  /** Queues a one-shot press of a weapon, 0 to 4, for the next drive step. @param {number} slot */
   fireWeapon(slot) {
     if (!(slot in PLAYER_SLOTS)) return false;
     this.queuedFire[slot] = true;
     return true;
   }
 
-  /** What the turbo and HEAT DUMP do to the engine. @param {any} s */
-  stepEngineWeapons(s) {
+  /** GHOST SIGNAL: a car on the police's radar that drives on along the road the player was on. @param {any} s */
+  stepGhost(s) {
+    const { traffic, arsenal } = this;
+    if (arsenal.haunt) {
+      const { time, cars, helis } = arsenal.haunt;
+      arsenal.haunt = null;
+      const on = this.trafficNet.locate(s.x, s.z, s.yaw, s.y + 1, 8) ?? this.trafficNet.lanesAt(s.x, s.z, s.y + 1, 90)[0];
+      if (!on) {
+        arsenal.takeBack('ghost');
+        this.toast('NO ROAD NEAR FOR A GHOST', 2);
+      } else {
+        this.ghost = { lane: on.lane, s: on.s, speed: Math.max(25, s.speed), at: traffic.time };
+        traffic.haunt(s, time, cars);
+        if (helis) for (let i = 0; i < this.helisUp; i++) this.helis[i].blindTime = Math.max(this.helis[i].blindTime ?? 0, time);
+        audio.weapon('ghost');
+      }
+    }
+    const g = this.ghost;
+    if (!g || !traffic.ghost) return;
+    const dt = traffic.time - g.at;
+    g.at = traffic.time;
+    const next = walkForward(g.lane, g.s, g.speed * dt, (l) => straightNext(l, this.trafficNet));
+    if (!next || traffic.time > traffic.ghost.until) {
+      this.ghost = traffic.ghost = null;
+      return;
+    }
+    Object.assign(g, next);
+    const q = this.trafficNet.sample(g.lane, g.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    Object.assign(traffic.ghost, { x: q.x, y: q.y, z: q.z, vx: q.tx * g.speed, vz: q.tz * g.speed, speed: g.speed, yaw: Math.atan2(q.tx, q.tz), goals: [{ lane: g.lane, s: g.s }] });
+  }
+
+  /** What the turbo and HEAT DUMP do to the engine. @param {number} dt @param {any} s */
+  stepEngineWeapons(dt, s) {
     const { engine, dumped } = this.arsenal;
     s.push = s.engineOn ? engine.push : 0;
     s.tired = engine.torque;
+    if (s.engineOn && engine.phase === 'burst') s.temp = Math.min(TEMP_MAX, s.temp + BURST_HEAT * dt);
     if (dumped) {
       this.arsenal.dumped = null;
       s.temp = dumped.cool;
@@ -1004,6 +1041,7 @@ export class Drive {
       this.bump(6);
       audio.weapon('dump');
     }
+    this.stepGhost(s);
     if (engine.phase === this.turboPhase) return;
     this.turboPhase = engine.phase;
     if (engine.phase === 'charge') audio.weapon('charge', undefined, this.arsenal.num('turbo').charge);
@@ -1011,6 +1049,19 @@ export class Drive {
       this.bump(7);
       audio.weapon('burst');
     }
+  }
+
+  /** SCRAP STORM for the eye: panels fly forward, more of them the more wrecks went in. @param {any} s @param {number} load */
+  throwScrap(s, load) {
+    const [fx, fz] = [Math.sin(s.yaw), Math.cos(s.yaw)];
+    for (let i = 0; i < 6 + 3 * load; i++) {
+      const a = (Math.random() - 0.5) * 0.5;
+      const v = s.speed + 34 + 16 * Math.random();
+      const [vx, vz] = [Math.sin(s.yaw + a) * v, Math.cos(s.yaw + a) * v];
+      this.debris.part('scrap', { x: s.x + fx * 2.6, y: s.y + 0.8, z: s.z + fz * 2.6 }, { x: vx, y: 1.5 + 2.5 * Math.random(), z: vz }, { x: 9, y: 6, z: 11 }, 0x5a5f66);
+    }
+    this.bump(5);
+    audio.weapon('scrap');
   }
 
   /** The line of this weapon on the skill bar flashes. @param {import('./weapons/arsenal.js').WeaponId} id */
@@ -1283,9 +1334,10 @@ export class Drive {
       duel: this.duelAgent ? this.duelAgent.id : null,
       duelTime: this.duel ? this.duel.time : 0,
       clear: (a, b) => clearLine(a, b, this.solid),
+      fooled: (a) => this.traffic.fooled(a),
     });
     const { effects, view, jam } = this.arsenal.step(dt, scene);
-    this.stepEngineWeapons(s);
+    this.stepEngineWeapons(dt, s);
     this.jam = jam;
     const { fx } = applyEffects(effects, this.traffic, s, activeHelis);
     this.weaponView = view;
@@ -1331,20 +1383,24 @@ export class Drive {
     for (const e of fx) {
       if (e.kind === 'emp') {
         if (e.by === 'player') {
-          this.fired('emp');
+          this.fired(e.chain ? 'chain' : 'emp');
           this.lastLockTimer = 0.2;
           const target = (e.to != null ? byId.get(e.to) : null) || empTarget || blindTarget;
           const ty = target ? (target.y ?? groundAt(e.x, e.z)) : groundAt(e.x, e.z);
           const to = { x: target ? target.x : e.x, y: ty + (blindTarget && !empTarget ? 1.4 : 0.85), z: target ? target.z : e.z };
           if (target) this.lastLockPos = { x: to.x, y: to.y, z: to.z };
-          const nx = s.x + Math.sin(s.yaw) * pHalf;
-          const nz = s.z + Math.cos(s.yaw) * pHalf;
-          this.weaponFx.fx('emp', nx, s.y + 0.65, nz, {
+          // CHAIN ARC jumps on from the car it hit.
+          const stall = /** @type {any} */ (effects.find((o) => o.type === 'stall' && o.id === e.to))?.time;
+          const via = e.from != null ? byId.get(e.from) : null;
+          const out = e.chain ? 0 : pHalf;
+          const nx = via ? via.x : s.x + Math.sin(s.yaw) * out;
+          const nz = via ? via.z : s.z + Math.cos(s.yaw) * out;
+          this.weaponFx.fx('emp', nx, (via ?? s).y + (e.chain ? 1.1 : 0.65), nz, {
             by: 'player',
             to,
             target: target || to,
             follow: target || null,
-            stallTime: this.arsenal.num('emp').stallTime,
+            stallTime: stall ?? this.arsenal.num('emp').stallTime,
           });
           audio.weapon('emp');
         } else {
@@ -1392,6 +1448,15 @@ export class Drive {
         }
       } else if (/** @type {string} */ (e.kind) === 'turbo') {
         this.fired('turbo');
+      } else if (e.kind === 'radio') {
+        this.fired('radio');
+        this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s }));
+        audio.weapon('radio');
+      } else if (e.kind === 'ghost') {
+        this.fired('ghost');
+      } else if (e.kind === 'scrap') {
+        this.fired('scrap');
+        this.throwScrap(s, e.load ?? 0);
       } else if (e.kind === 'dump') {
         this.fired('dump');
       } else if (e.kind === 'oil') {
@@ -1722,7 +1787,10 @@ export class Drive {
       this.oil.drop(c.x - Math.sin(c.yaw) * back + Math.cos(c.yaw) * w, c.y, c.z - Math.cos(c.yaw) * back - Math.sin(c.yaw) * w, r * (0.7 + 0.6 * Math.random()));
     };
     if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
+    const whole = s.hull;
     const drip = stepPoison(s, dt, this.arsenal.engine.leak);
+    // The poison is no hit: FIELD WELDER goes on against it.
+    this.lastHull = (this.lastHull ?? 1) - (whole - s.hull);
     const far = Math.max(1, s.speed) * dt;
     if (drip > 0 && s.contact && !s.air) {
       this.dripRun += far * (0.4 + 0.6 * drip);
@@ -1753,12 +1821,19 @@ export class Drive {
         audio.burst(Math.hypot(a.x - s.x, a.z - s.z), panOf(s, a.x, a.z));
       }
       if (a.mode === 'drive' && a.speed > 9) {
-        const k = this.oil.at(a.x, a.z, a.y);
-        const { held } = this.oil;
+        // A drip is small and lies where the pipe was: look under both sides of the car.
+        const [ax, az] = [Math.cos(a.yaw) * 0.6, -Math.sin(a.yaw) * 0.6];
+        let k = this.oil.at(a.x, a.z, a.y);
+        let { held } = this.oil;
+        if (k <= 0.25) {
+          k = Math.max(this.oil.at(a.x + ax, a.z + az, a.y), this.oil.at(a.x - ax, a.z - az, a.y));
+          ({ held } = this.oil);
+        }
         if (k > 0.25) a.oilUntil = Math.max(a.oilUntil ?? 0, this.traffic.time + held);
         // Who drove through the oil of a weapon goes on spinning out well after it.
         if (k > 0.25 && held > 2) a.oilSpin = a.oilUntil;
         const slick = this.traffic.time < (a.oilSpin ?? 0);
+        if (k > 0.25 && held <= DRIP.hold) this.traffic.slip(a, 0, true);
         if (((k > 0.25 && held > DRIP.hold) || slick) && this.traffic.slip(a, Math.max(k, slick ? 0.45 : 0)) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
       }
     }
@@ -2014,7 +2089,7 @@ export class Drive {
     this.oil.clear();
     this.debris.clear();
     this.cash.clear();
-    this.laid = false;
+    this.boxes.clear();
     if (!this.parked) {
       const lots = lotSlots(this.world.scatter.buildings);
       this.parked = new ParkedCars([...lots, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), lots)]);
@@ -2359,13 +2434,13 @@ export class Drive {
   /** At a hideout with no pursuit on, by its key: the bounty at risk is paid out, the police forget the heat and the run ends. */
   bankBounty() {
     if (!this.canBank()) return;
-    const cashed = this.run.count;
+    const cashed = this.owned();
     const yen = Math.round(this.bank.take() * this.run.payout());
     this.money += yen;
     store.set('money', this.money);
     store.set('atRisk', this.bank.save());
     this.police.heat.wipe();
-    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}${cashed ? `, ${cashed} ${cashed === 1 ? 'ITEM' : 'ITEMS'} CASHED IN` : ''}, HEAT CLEARED`, tone: 'good', seconds: 3 });
+    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}${cashed ? `, ${cashed} GONE` : ''}, HEAT CLEARED`, tone: 'good', seconds: 3 });
     this.run.reset(true);
     this.newRun();
   }
@@ -2398,11 +2473,16 @@ export class Drive {
     this.saveRun();
   }
 
-  /** The run is over without a bank: what was found in it is gone. */
-  endRun() {
+  /** What a run has found, in words, '' for nothing. */
+  owned() {
     const { count } = this.run;
     const armed = this.run.slots.filter(Boolean).length;
-    const lost = [count && `${count} ${count === 1 ? 'ITEM' : 'ITEMS'}`, armed && `${armed} ${armed === 1 ? 'WEAPON' : 'WEAPONS'}`].filter(Boolean).join(' AND ');
+    return [count && `${count} ${count === 1 ? 'ITEM' : 'ITEMS'}`, armed && `${armed} ${armed === 1 ? 'WEAPON' : 'WEAPONS'}`].filter(Boolean).join(' AND ');
+  }
+
+  /** The run is over without a bank: what was found in it is gone. */
+  endRun() {
+    const lost = this.owned();
     if (lost) this.toast(`RUN OVER   ${lost} LOST`, 4);
     this.run.reset();
     this.newRun();
@@ -2420,7 +2500,7 @@ export class Drive {
   stepBoxes(dt, s) {
     if (!this.laid) {
       this.laid = true;
-      this.boxes.reset(s);
+      this.boxes.reset(s, !this.owned() && !this.run.waiting);
     }
     this.airRest -= dt;
     if (s.air) this.airTime += dt;
@@ -2489,6 +2569,7 @@ export class Drive {
 
   /** A police car the player took down: what WRECK SCAVENGER finds in it. @param {any} s */
   tookDown(s) {
+    this.arsenal.wrecked();
     const { heal, mend } = this.run.mods;
     if (heal && !s.totaled) {
       s.hull = Math.min(1, s.hull + heal);
@@ -2751,9 +2832,9 @@ export class Drive {
         if (input.pressed('interact')) this.jobs.take(offer);
       }
     } else if (banking && !prompt) {
-      const { count } = this.run;
+      const owned = this.owned();
       const yen = Math.round(this.bank.carried * this.run.payout());
-      prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}${count ? `   ENDS THE RUN, ${count} ${count === 1 ? 'ITEM' : 'ITEMS'}` : ''}`;
+      prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}${owned ? `   ENDS THE RUN, ${owned}` : ''}`;
       if (input.pressed('interact')) this.bankBounty();
     } else if (this.jobs.job && !prompt && this.idle > 1.5 && !s.totaled) {
       const { to } = this.jobs.job;
@@ -2762,7 +2843,7 @@ export class Drive {
       this.giveUp = !there && input.held('interact') ? gave + dt : 0;
       if (this.giveUp > 1.2) this.jobs.fail('YOU GAVE IT UP');
     }
-    // Most busts are a car pinned against a wall with a charged skill nobody thought of.
+    // Most busts are a car pinned against a wall with a charged weapon nobody thought of.
     if (!prompt && this.police.active && (this.police.pursuit?.bust ?? 0) > 0.12 && !s.totaled) {
       const wave = this.arsenal.slots.indexOf('shockwave');
       prompt = wave >= 0 && this.arsenal.bars >= WEAPONS.shockwave.cost
@@ -3095,14 +3176,11 @@ export class Drive {
         air: !!s.air,
         upright: Math.abs(s.roll ?? 0) < 1.0 && Math.abs(s.pitch ?? 0) < 1.0,
       });
-      applyEarn({ ...earn, amount: earn.charge * this.run.mods.scoop, charge: earn.charge * (/** @type {any} */ (spec).tune?.charge ?? 1) * this.run.mods.charge }, s, this.arsenal);
+      applyEarn({ ...earn, amount: earn.charge * this.run.mods.scoop, charge: earn.charge * Math.min(2.5, (/** @type {any} */ (spec).tune?.charge ?? 1) * this.run.mods.charge) }, s, this.arsenal);
       this.weaponReasons = earn.reasons;
       if (this.weaponView) {
         this.weaponView.bars = this.arsenal.bars;
-        for (const sv of this.weaponView.slots) {
-          const stalled = this.weaponView.stalled;
-          sv.ready = !stalled && !!sv.id && sv.rest <= 1e-9 && this.arsenal.bars + 1e-9 >= WEAPONS[/** @type {import('./weapons/arsenal.js').WeaponId} */ (sv.id)].cost && !sv.lock;
-        }
+        this.weaponView.slots = this.arsenal.slots.map((_, i) => this.arsenal._slotView(i));
       }
     }
 

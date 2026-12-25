@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.63.0 (2026-12-25)
+
+Four weapons that grow with police heat (Jc), and what an independent check of 0.61 and 0.62 found.
+
+- CHAIN ARC: a bolt that jumps from car to car, one a heat level, behind the player too.
+- RADIO BURST: brakes and hurts all police round the player; at heat 5 the circle is twice as wide as at none.
+- GHOST SIGNAL: the police chase a car that is not there, a car a heat level, and cannot see, bust or shoot at the player meanwhile; helicopters too from level 4.
+- SCRAP STORM: fires the scrap of the police cars wrecked in the last 20 s forward.
+- HEAT DUMP can be used at 88 C (92 was hardly ever reached), a turbo's burst heats the engine for it, and the skill bar shows how warm it is.
+- An EMP ends a turbo that winds up.
+- The garage's nitrous levels leak less oil too.
+- Every car that drives over a drip from an exhaust slides for a second, not only the police in a chase.
+- An escape at heat 4 or 5 always gives a BLACK CASE.
+- The bank says that weapons end with the run, too.
+- FIELD WELDER goes on while there is oil poison, BATTERING RAM and HEAVY BUMPER count only for the player's own front, two mines of one press no longer give the whole cost back.
+- Leaving to the menu and driving again no longer lays a new weapon case near the start.
+- A prize on the wheel stays the same after a reload, whatever luck came in the meantime.
+
 ## 0.62.0 (2026-12-25)
 
 The turbo anew, oil, and engine heat as a weapon (Jc).

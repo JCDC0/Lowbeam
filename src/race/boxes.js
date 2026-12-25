@@ -38,14 +38,24 @@ export class Boxes {
     this.first = true;
   }
 
-  /** A new run: nothing on the road, and the cases laid out again, one of them near the player. @param {{ x: number, z: number }} player */
-  reset(player) {
+  /** Off the road with what the cars lost; the cases stay where they are. */
+  clear() {
+    this.list = this.list.filter((b) => b.place);
+    this.since = Infinity;
+    this.dry = 0;
+  }
+
+  /**
+   * The cases laid out again and nothing else on the road. A new run has one near the player; one that goes on after a reload has not, or it could be fetched for ever.
+   * @param {{ x: number, z: number }} player @param {boolean} [fresh]
+   */
+  reset(player, fresh = true) {
     this.list.length = 0;
     this.since = Infinity;
     this.dry = 0;
-    this.first = true;
+    this.first = fresh;
     const near = this.free(player, BOX.near).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
-    if (near) this.lay(near);
+    if (near && fresh) this.lay(near);
     while (this.cases < BOX.cases && this.layFar(player));
     this.caseIn = BOX.again;
   }

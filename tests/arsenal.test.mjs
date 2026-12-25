@@ -757,7 +757,7 @@ test('HEAT DUMP needs a hot engine, and turns its heat and tiredness into speed 
   const hot = runEngine('dump', 3, { player: { temp: 118 } });
   const pushed = (r) => r.log.reduce((sum, l) => sum + l.push / 60, 0);
   assert.ok(pushed(hot) > pushed(warm) * 1.5 && pushed(warm) > 8, `${pushed(warm)} and ${pushed(hot)}`);
-  assert.equal(hot.a.dumped.cool, 84);
+  assert.equal(hot.a.dumped.cool, WEAPONS.dump.cool);
   near(hot.a.dumped.load, 0.5);
   const a = new Arsenal();
   a.equip([{ id: 'turbo', level: 1 }, { id: 'dump', level: 1 }, null, null, null]);
@@ -829,4 +829,99 @@ test('jammer lasts 9 s, sets jam/jamming, breaks police locks, blocks new ones, 
     const rw = racerWeaponOf(i);
     assert.ok(rw === 'emp' || rw === 'shockwave' || rw === 'mine', `racer must never draw ${rw}`);
   }
+});
+
+/** Fires one weapon at some cars at a police heat and returns what it did. */
+function shoot(id, { level = 1, heat = 5, cars = [], wrecks = 0, run = null, seconds = 1.2 } = {}) {
+  const a = new Arsenal();
+  a.equip([{ id, level }, null, null, null, null]);
+  a.run = run;
+  a.bars = 3;
+  for (let i = 0; i < wrecks; i++) a.wrecked();
+  const effects = [];
+  for (let i = 0; i < seconds * 60; i++) effects.push(...a.step(1 / 60, makeScene({ heat, chase: heat ? 'pursuit' : null, chaseTime: 0, fire: [i === 0, false, false, false, false], cars })).effects);
+  const hits = (type) => effects.filter((e) => e.type === type && e.by === 'player');
+  return { a, effects, hits, hurt: hits('damage').concat(hits('slow'), hits('push')).map((e) => e.damage) };
+}
+const row = (n, gap = 12) => Array.from({ length: n }, (_, i) => makeCar(`c${i}`, { kind: 'police', x: 0, z: 15 + i * gap, yaw: 0 }));
+
+test('CHAIN ARC jumps from car to car, one a heat level, and is weaker than an EMP when nobody is after you', () => {
+  const reached = (heat, level, cars = row(9)) => shoot('chain', { heat, level, cars }).hits('stall').map((e) => e.id);
+  assert.deepEqual(reached(1, 1), ['c0']);
+  assert.deepEqual(reached(5, 1), ['c0', 'c1', 'c2'], 'three at level 1');
+  assert.equal(reached(5, 3).length, 5);
+  assert.equal(reached(5, 5).length, 5, 'one a heat level');
+  assert.equal(reached(10, 5).length, 8, 'what counts ends at 8');
+  assert.equal(reached(5, 5, row(6, 25)).length, 1, 'too far to jump');
+  assert.equal(reached(5, 3, row(5).map((c) => ({ ...c, z: -c.z }))).length, 5, 'behind the player too');
+  assert.ok(shoot('chain', { heat: 1, cars: row(3) }).hurt[0] < WEAPONS.emp.damage);
+  const { effects } = shoot('chain', { heat: 5, cars: row(4) });
+  const bolts = effects.filter((e) => e.type === 'fx' && e.kind === 'emp');
+  assert.deepEqual(bolts.map((e) => e.from), [undefined, 'c0', 'c1']);
+});
+
+test('RADIO BURST grows with the heat, in width and in harm, and leaves civilians alone', () => {
+  const ring = [8, 14, 19, 24].map((d, i) => makeCar(`r${i}`, { kind: 'police', x: d, z: 0, yaw: 0 }));
+  const at = (heat, level = 1) => shoot('radio', { heat, level, cars: [...ring, makeCar('civil', { unit: false, kind: 'sedan', x: 3, z: 0 })] }).hits('slow');
+  assert.deepEqual(at(0).map((e) => e.id), ['r0']);
+  assert.deepEqual(at(5).map((e) => e.id), ['r0', 'r1', 'r2']);
+  assert.equal(at(1)[0].damage, 21);
+  assert.equal(at(5, 3)[0].damage, 59);
+  assert.equal(shoot('radio', { cars: ring }).a.bars, 1.5);
+});
+
+test('SCRAP STORM fires what the last wrecks left, once', () => {
+  const cars = [makeCar('ahead', { kind: 'police', x: 0, z: 20 }), makeCar('beside', { kind: 'police', x: 15, z: 2 }), makeCar('far', { kind: 'police', x: 0, z: 50 })];
+  assert.deepEqual(shoot('scrap', { cars }).hurt, [15]);
+  assert.deepEqual(shoot('scrap', { cars, wrecks: 3 }).hurt, [39]);
+  assert.deepEqual(shoot('scrap', { cars, wrecks: 9 }).hurt, [47], 'four at level 1');
+  assert.equal(shoot('scrap', { cars, wrecks: 3 }).a.wrecks.length, 0);
+  const old = new Arsenal();
+  old.wrecked();
+  old.step(WEAPONS.scrap.fresh + 1, makeScene());
+  assert.equal(old.wrecks.length, 0, 'too long ago');
+});
+
+test('GHOST SIGNAL asks for a car a heat level, helicopters from level 4', () => {
+  assert.deepEqual(shoot('ghost', { heat: 5 }).a.haunt, { time: 5, cars: 5, helis: false });
+  assert.deepEqual(shoot('ghost', { heat: 2, level: 4 }).a.haunt, { time: 8, cars: 4, helis: true });
+});
+
+test('no shot gives back more than half of what it costs', () => {
+  const run = { spark: 0.4, range: 1.24, time: 1.3, enemy: 0.08 };
+  for (const [id, level] of [['emp', 5], ['chain', 5], ['shockwave', 5], ['radio', 5], ['scrap', 5]]) {
+    const { a } = shoot(id, { level, run, cars: row(3, 6) });
+    assert.ok(3 - a.bars >= WEAPONS[id].cost / 2 - 1e-9, `${id}: ${3 - a.bars}`);
+  }
+  const a = new Arsenal();
+  a.run = run;
+  a.equip([{ id: 'shockwave', level: 5 }, { id: 'radio', level: 5 }, null, null, null]);
+  assert.equal(a.num('shockwave').radius, 36);
+});
+
+test('two mines of one press share what they may give back, and an EMP ends a turbo that winds up', () => {
+  const mines = shoot('mine', { level: 5, run: { spark: 0.4 }, cars: [makeCar('a', { z: -4 }), makeCar('b', { x: 2.6, z: -4 })], seconds: 3 });
+  assert.equal(mines.hits('slow').length, 2);
+  assert.ok(Math.abs(mines.a.bars - 2.75) < 1e-9, `${mines.a.bars}`);
+  const a = new Arsenal();
+  a.equip([{ id: 'turbo', level: 1 }, null, null, null, null]);
+  a.step(1 / 60, makeScene({ fire: [true, false, false, false, false] }));
+  assert.equal(a.engine.phase, 'charge');
+  a._playerStall = 1;
+  for (let i = 0; i < 300; i++) {
+    a.step(1 / 60, makeScene());
+    assert.equal(a.engine.push, 0);
+  }
+});
+
+test('a police car that is after a ghost does not lock on to the player', () => {
+  const locks = (fooled) => {
+    const a = new Arsenal();
+    const car = makeCar('u', { kind: 'police-fast', z: -30, fooled });
+    let stalled = false;
+    for (let i = 0; i < 400; i++) stalled ||= a.step(1 / 60, makeScene({ heat: 4, chase: 'pursuit', chaseTime: 60, cars: [car] })).effects.some((e) => e.type === 'playerStall');
+    return stalled;
+  };
+  assert.equal(locks(false), true);
+  assert.equal(locks(true), false);
 });

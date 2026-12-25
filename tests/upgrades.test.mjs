@@ -51,7 +51,7 @@ test('upgrade definitions match the brief order and rising prices', () => {
     UPGRADES.map((u) => u.id),
     ['engine', 'tires', 'armor', 'nitrous', 'skills'],
   );
-  assert.deepEqual(UPGRADES.map((u) => u.name), ['ENGINE', 'TIRES', 'ARMOR', 'NITROUS', 'SKILLS']);
+  assert.deepEqual(UPGRADES.map((u) => u.name), ['ENGINE', 'TIRES', 'ARMOR', 'NITROUS', 'WEAPONS']);
   assert.deepEqual(UPGRADES.map((u) => [...u.prices]), [
     [15000, 40000, 90000],
     [12000, 32000, 75000],

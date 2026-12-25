@@ -73,3 +73,16 @@ test('the road owes a hunted player a box, sooner at more heat, and nobody else'
   assert.equal(wait(0), Infinity);
   assert.ok(wait(5) < wait(3) && wait(3) < wait(1) && wait(1) <= 91, `${wait(1)} ${wait(3)} ${wait(5)}`);
 });
+
+test('a run that goes on finds no new case at its door', () => {
+  const b = new Boxes(PLACES, 3);
+  const me = player({ x: 1500, z: 1500 });
+  b.reset(me, false);
+  assert.equal(b.cases, BOX.cases);
+  assert.ok(b.list.every((c) => Math.hypot(c.x - me.x, c.z - me.z) > BOX.far));
+  assert.equal(b.first, false);
+  b.toss('parts', car('police'));
+  const before = b.list.filter((c) => c.place);
+  b.clear();
+  assert.deepEqual(b.list, before, 'a new drive leaves the cases where they are');
+});

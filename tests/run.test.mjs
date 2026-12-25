@@ -253,6 +253,9 @@ test('a reload shows the same prize, and what a save cannot mean is dropped', ()
     assert.deepEqual(again.open(1), p);
     assert.deepEqual(again.slots, run.slots);
     assert.deepEqual(again.queue, run.queue);
+    for (let i = 0; i < 6; i++) run.add('parts');
+    assert.ok(run.luck > 0);
+    assert.deepEqual(new Run(JSON.parse(JSON.stringify(run.save())), 999).open(1), p, 'luck that came later does not change it');
   }
   for (const junk of [null, 5, [], 'x', { stacks: 3, slots: 'no', queue: {}, prize: 7, luck: -1 }, { slots: [{ id: 'nuke', level: 2 }, { id: 'emp', level: 99 }], stacks: { nitroTank: 99, toString: 2, shield: 1.5 }, queue: ['parts', 'what', 4], prize: { box: 'gold' } }]) {
     const run = new Run(junk, 5);
@@ -597,6 +600,10 @@ test('oil poison builds up with a weak nitrous system, eats the hull and fades, 
   const { hull } = weak;
   stepPoison(weak, 1);
   assert.equal(weak.hull, hull, 'over is over');
+
+  const garage = car(noMods(), { tune: { bottle: 13 } });
+  for (let i = 0; i < 13 * 60; i++) stepPoison(garage, 1 / 60);
+  near(garage.poison, POISON.bottle * POISON.clean[3], 0.01, 'the best bottle of the garage leaks least');
 
   const clean = car(owning({ nitroTank: 2, potentRecipe: 2 }).mods);
   assert.equal(bottle(clean), 0);

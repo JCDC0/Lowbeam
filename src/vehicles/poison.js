@@ -5,7 +5,7 @@
 
 /**
  * `fade` is how much of a full load is gone a second while nothing adds to it, `hurt` the hull a full load takes a second, `floor` the hull it leaves,
- * `bottle` the load of a whole bottle of nitrous, and `clean` what is left of that by the nitrous items the car has.
+ * `bottle` the load of a whole bottle of nitrous, and `clean` what is left of that by the levels of the garage's bottle and the nitrous items together.
  */
 export const POISON = { fade: 0.055, hurt: 0.014, floor: 0.1, bottle: 0.4, clean: [1, 0.7, 0.45, 0.2, 0] };
 
@@ -23,7 +23,10 @@ export function stepPoison(s, dt, leak = 0) {
   const run = s.run;
   // The free nitrous of AFTERBURNER goes with the turbo, which has oil of its own.
   const own = s.n2oOn && !(run?.burner && s.push > 0);
-  const nitrous = own ? (POISON.bottle / (8 * (run?.n2oTime ?? 1))) * (POISON.clean[Math.min(4, run?.n2oClean ?? 0)] ?? 0) : 0;
+  const bottle = s.tune?.bottle ?? 8;
+  // The garage's three levels last 9.5, 11 and 13 s instead of 8.
+  const level = Math.round((bottle - 8) / 1.6) + (run?.n2oClean ?? 0);
+  const nitrous = own ? (POISON.bottle / (bottle * (run?.n2oTime ?? 1))) * POISON.clean[Math.min(4, Math.max(0, level))] : 0;
   const more = nitrous + leak;
   if (more > 0) addPoison(s, more * dt);
   else s.poison = Math.max(0, (s.poison ?? 0) - POISON.fade * dt);

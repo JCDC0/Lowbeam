@@ -67,7 +67,7 @@ export const UPGRADES = [
   },
   {
     id: 'skills',
-    name: 'SKILLS',
+    name: 'WEAPONS',
     line: 'CHARGE FASTER',
     prices: [14000, 36000, 80000],
     charge: [1, 1.15, 1.3, 1.5],

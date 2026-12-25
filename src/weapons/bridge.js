@@ -65,6 +65,7 @@ function isRacerAgent(a) {
  *   duel?: number | string | null,
  *   duelTime?: number,
  *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
+ *   fooled?: (a: any) => boolean,
  *   clearPair?: ((aId: number | string, bId: number | string) => boolean) | null,
  * }} state
  * @returns {import('./arsenal.js').ArsenalScene}
@@ -105,6 +106,7 @@ export function buildScene(state) {
       hostile: Math.max(0, a.hostile ?? 0),
       quarry,
       chasedBy: a.chasedBy ?? null,
+      fooled: !!state.fooled?.(a),
     });
   }
 
