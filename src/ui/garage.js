@@ -10,7 +10,9 @@ import { CarModel } from '../vehicles/models.js';
 import { MAX_LEVEL, UPGRADES, barsOf, buy, levelOf, saveUpgrades, savedUpgrades, tuned } from '../vehicles/upgrades.js';
 import { ECONOMY } from '../world/layout.js';
 import { MeshBuilder } from '../render/builder.js';
+import { HOURS, skyLook } from '../render/daylight.js';
 import { psxBasic, psxLambert, psxPhong, psxUniforms } from '../render/psx.js';
+import { setSrgb } from '../render/sky.js';
 import { store } from '../core/store.js';
 import { damp } from '../core/mathx.js';
 
@@ -88,6 +90,9 @@ export class Garage {
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x020306);
     this.scene.fog = new THREE.Fog(0x020306, 9, 22);
+    const night = skyLook(HOURS.night, 0);
+    const color = (/** @type {number[]} */ c) => setSrgb(new THREE.Color(), c);
+    this.night = { uHorizon: color(night.horizon), uHorizonC: color(night.horizonCool), uGlow: color(night.glow), uSunGlow: 0, uCity: night.city, uEnvSky: color(night.mid), uEnvHorizon: color(night.horizon), uEnvRoad: color(night.below), uLamp: 1, uWindows: 1 };
     this.camera = new THREE.PerspectiveCamera(36, 4 / 3, 0.1, 60);
     this.scene.add(buildRoom());
 
@@ -434,6 +439,14 @@ export class Garage {
     const side = (card * f - 0.57 * this.aside) * d * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * cam.aspect;
     cam.lookAt(Math.cos(a) * side, 1.9 - 1.4 * f, -Math.sin(a) * side);
     psxUniforms.uLocalColor.value.setRGB(0, 0, 0);
+    // The walls fade into the sky's color, and after a drive that is the evening's: the garage keeps its own night.
+    /** @type {Record<string, any>} */
+    const kept = {};
+    for (const [name, value] of Object.entries(this.night)) {
+      kept[name] = psxUniforms[name].value;
+      psxUniforms[name].value = value;
+    }
     stage.render(this.scene, cam);
+    for (const name in kept) psxUniforms[name].value = kept[name];
   }
 }

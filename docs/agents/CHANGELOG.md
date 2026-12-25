@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.54.0 (2026-12-25)
+
+- Settings, controls and the pause menu look like the main menu (Jc): slanted bars, one accent, the same head. The pause menu lists the keys one a line, beside the run.
+- The controls list follows the bar in focus.
+- The garage keeps its night: after a drive its walls and the car's shine had the color of the evening sky.
+
 ## 0.53.0 (2026-12-25)
 
 - The main menu is after ulolTris (Jc): slanted tabs with a list of bars under each, a panel that explains the bar in focus, and the car on the right. Car, paint, gearbox, weather, time of day and the volumes of sound, music and engine change right in it. Enter still starts the drive.

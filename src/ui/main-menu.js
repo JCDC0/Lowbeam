@@ -7,7 +7,7 @@
 import { audio } from '../audio/audio.js';
 import { keyLabel } from '../core/input.js';
 import { store } from '../core/store.js';
-import { screen } from './menus.js';
+import { menuHead, screen } from './menus.js';
 import { TIME_LABELS, currentTime, currentWeather, nextTime, nextWeather, saveTime, saveWeather } from './weather-setting.js';
 
 const TABS = /** @type {const} */ ([
@@ -127,10 +127,7 @@ export function mainMenuScreen(ui, garage, input) {
     ui,
     'menu',
     `<div class="mn-shade"></div>
-    <header class="mn-head">
-      <div class="mn-logo">LOW<b>BEAM</b></div>
-      <div class="mn-crumbs">MAIN MENU <i>//</i> <b></b></div>
-    </header>
+    ${menuHead('MAIN MENU')}
     <div class="mn-stage">
       <nav class="mn-tabs" role="tablist">${TABS.map(([name], i) => `<div class="mn-tab click" role="tab" data-tab="${i}" style="--i:${i}"><small>0${i + 1}</small>${name}</div>`).join('')}</nav>
       <div class="mn-body"><section class="mn-list"></section><aside class="mn-info"></aside></div>
@@ -173,7 +170,7 @@ export function mainMenuScreen(ui, garage, input) {
     // On the tabs the panel speaks for the tab's first bar.
     const about = bar ?? bars()[0];
     q('.mn-info').innerHTML = `<h3>${bar ? bar.label : name}<span>${jp}</span></h3><p>${esc(about.text?.() ?? '')}</p>${
-      (about.facts?.() ?? []).map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}`;
+      (about.facts?.() ?? []).map(([k, v]) => `<div class="mn-fact"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}`;
     q('.mn-sky').textContent = `${TIME_LABELS[currentTime()]} / ${currentWeather().toUpperCase()}`;
     q('.hints').innerHTML = `<b>W / S</b> CHOOSE <b>A / D</b> ${bar?.step ? 'CHANGE' : 'TAB'} <b>ENTER</b> ${bar?.step ? 'NEXT' : 'OPEN'} <b>ESC</b> TITLE`;
   };

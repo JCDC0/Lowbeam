@@ -41,7 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
-| Main menu after ulolTris, loading bar (0.53.0) | looked at from 800x500 to 1920x1080; the bar gliding while the page is blocked is by design, not seen. The settings, controls and pause screens keep the older look |
+| Main menu after ulolTris, loading bar (0.53.0) | looked at from 800x500 to 1920x1080; the bar gliding while the page is blocked is by design, not seen. The settings, controls and pause screens wear the same dress since 0.54.0 |
 | Engine kept through spins and jumps (0.52.1), headlights, first words (0.52.2) | three scripted sessions of 20 minutes each: no error, no stuck car, no step over 60 ms (without helicopters or drawing). A transport that found no gap comes back sooner since 0.52.3 (Jc). A reload in a pursuit is a bust since 0.52.4 (Jc). After Jc has played: more bonuses, heat 6 to 10, cars that keep their damage, unlocks (`tasks/P20-roguelike-research.md`) |
 | Heat colors, door and bank fixes (0.52.0) | two reviews done and their findings fixed; not played by hand, no gamepad |
 | Hideout doors, bonuses balanced (0.51.0) | 12 findings fixed, balance by script only (no helicopters in that bench); open: whether a transport without a gap should come back sooner, and whether a reload in a bust should cost the run (Jc) |

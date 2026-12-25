@@ -29,6 +29,12 @@ export function screen(ui, id, html) {
   };
 }
 
+/** The head of every menu: the logo, and where the player is. @param {string} place @param {string} [here] */
+export const menuHead = (place, here = '') => `<header class="mn-head">
+  <div class="mn-logo">LOW<b>BEAM</b></div>
+  <div class="mn-crumbs">${place} <i>//</i> <b>${here}</b></div>
+</header>`;
+
 /** @param {HTMLElement} ui @param {string} version */
 export function titleScreen(ui, version) {
   return screen(
@@ -216,11 +222,7 @@ export function settingsScreen(ui, stage = null) {
     ui,
     'settings',
     `<div class="ac-frame">
-      <div class="ac-header">
-        <div class="ac-tag">// SYSTEM CONFIGURATION // RUNTIME PARAMETERS</div>
-        <div class="ac-title">SETTINGS</div>
-        <div class="ac-line"></div>
-      </div>
+      ${menuHead('設定', 'SETTINGS')}
       <div class="ac-body">
         <div class="ac-settings-table">
           <div class="ac-row click" data-row="trans">
@@ -729,11 +731,7 @@ export function controlsScreen(ui, initialInput = null) {
     ui,
     'controls',
     `<div class="ac-frame">
-      <div class="ac-header">
-        <div class="ac-tag">// PILOT INTERFACE // CONTROL CONFIGURATION</div>
-        <div class="ac-title">CONTROLS</div>
-        <div class="ac-line"></div>
-      </div>
+      ${menuHead('操作設定', 'CONTROLS')}
       <div class="ac-body ac-controls-body">
         <div class="ac-controls-table-wrap">
           <div class="ac-controls-header-row">
@@ -940,11 +938,13 @@ export function controlsScreen(ui, initialInput = null) {
       }
       if (input.pressed('up')) {
         selRow = (selRow + rows.length - 1) % rows.length;
+        rows[selRow].scrollIntoView({ block: 'nearest' });
         audio.ui('move');
         sync(input);
       }
       if (input.pressed('down')) {
         selRow = (selRow + 1) % rows.length;
+        rows[selRow].scrollIntoView({ block: 'nearest' });
         audio.ui('move');
         sync(input);
       }
@@ -1010,10 +1010,19 @@ export function howToPlay(b) {
 export function pauseKeys(b) {
   const k = (/** @type {string} */ a) => keyFor(b, a);
   return [
-    `${k('throttle')} ${k('brake')} ${k('left')} ${k('right')} DRIVE &nbsp; ${k('handbrake')} HANDBRAKE &nbsp; ${k('nitrous')} NITROUS &nbsp; ${k('weapon1')} TO ${k('weapon5')} SKILLS`,
-    `${k('interact')} USE, TAKE A JOB, REFUEL &nbsp; ${k('challenge')} RACE OR DUEL &nbsp; ${k('engine')} ENGINE &nbsp; ${k('bonus')} BONUS`,
-    `${k('map')} MAP &nbsp; ${k('camera')} CAMERA &nbsp; ${k('reset')} RESET, OR A TOW WHEN DEAD OR EMPTY &nbsp; ${k('shiftUp')} ${k('shiftDown')} GEARS`,
-  ].join('<br>');
+    ['DRIVE', ['throttle', 'left', 'brake', 'right'].map(k).join(' ')],
+    ['HANDBRAKE', k('handbrake')],
+    ['NITROUS', k('nitrous')],
+    ['SKILLS', `${k('weapon1')} TO ${k('weapon5')}`],
+    ['USE, TAKE A JOB, REFUEL', k('interact')],
+    ['RACE OR DUEL', k('challenge')],
+    ['BONUS', k('bonus')],
+    ['ENGINE ON OR OFF', k('engine')],
+    ['GEARS UP, DOWN', `${k('shiftUp')} ${k('shiftDown')}`],
+    ['MAP', k('map')],
+    ['CAMERA', k('camera')],
+    ['RESET, TOW WHEN DEAD OR EMPTY', k('reset')],
+  ].map(([what, keys]) => `<div class="mn-fact"><span>${what}</span><em>${keys}</em></div>`).join('');
 }
 
 const PAUSE_OPTIONS = /** @type {const} */ ([
@@ -1033,9 +1042,17 @@ export function pauseScreen(ui) {
   const s = screen(
     ui,
     'pause',
-    `<div class="box"><h3>PAUSED</h3>${PAUSE_OPTIONS.map(([id, label]) => `<div class="opt click" data-id="${id}">${label}</div>`).join('')}
-     <div class="keys"></div></div>
-     <div class="run" style="display:none"><h4>RUN</h4><div class="run-body"></div></div>`
+    `<div class="mn-shade"></div>
+    ${menuHead('一時停止', 'PAUSED')}
+    <div class="mn-stage">
+      <div class="mn-banner">PAUSED</div>
+      <div class="mn-body">
+        <section class="mn-list slide">${PAUSE_OPTIONS.map(([id, label], i) => `<div class="mn-bar opt click" data-id="${id}" style="--i:${i}"><small>0${i + 1}</small><span class="mn-label">${label}</span></div>`).join('')}</section>
+        <aside class="mn-info"><h3>KEYS</h3><div class="keys"></div></aside>
+        <aside class="mn-info run" style="display:none"><h3>YOUR RUN</h3><div class="run-body"></div></aside>
+      </div>
+    </div>
+    <footer class="mn-foot"><div class="hints"><b>W / S</b> CHOOSE <b>ENTER</b> OPEN <b>ESC</b> RESUME</div></footer>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
   const runEl = /** @type {HTMLElement} */ (s.el.querySelector('.run'));
@@ -1044,10 +1061,16 @@ export function pauseScreen(ui) {
   let sel = 0;
   /** @type {string | null} */
   let clicked = null;
-  const mark = () => opts.forEach((o, i) => o.classList.toggle('sel', i === sel));
+  const mark = () => opts.forEach((o, i) => o.classList.toggle('focus', i === sel));
   s.el.addEventListener('click', (e) => {
     const t = /** @type {HTMLElement} */ (e.target).closest('.opt');
     if (t) clicked = /** @type {HTMLElement} */ (t).dataset.id;
+  });
+  s.el.addEventListener('pointermove', (e) => {
+    const i = opts.indexOf(/** @type {HTMLElement} */ (/** @type {HTMLElement} */ (e.target).closest('.opt')));
+    if (i < 0 || i === sel) return;
+    sel = i;
+    mark();
   });
   mark();
   return {

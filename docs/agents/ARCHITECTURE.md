@@ -249,7 +249,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `kurogane.html` | Dev viewers, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.53.0)
+## Current state (0.54.0)
 
 1037 tests pass; the type check is clean. By area:
 
@@ -750,7 +750,7 @@ hiss on the player's car and passing traffic.
 
 **The first drive (0.52.2).** `FIRST_WORDS` in `drive.js`: four short messages in the first half minute of a new save (keys, jobs and map, races and skills, police and bank), never in a pursuit, counted in `told`.
 
-**UI.** Title, main menu after ulolTris (0.53.0, Jc: slanted tabs DRIVE, GARAGE, SETTINGS, CONTROLS, each with its bars; car, paint, gearbox, weather, time and three volumes change right there, with the car on the open right side: `Garage.aside`), a loading screen with a slanted bar (`LOAD_STEPS` in `menus.js`: every step the world names and how long it takes; the bar is a `transform` transition so that it goes on while a step blocks the page), garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
+**UI.** Title, main menu after ulolTris (0.53.0, Jc: slanted tabs DRIVE, GARAGE, SETTINGS, CONTROLS, each with its bars; car, paint, gearbox, weather, time and three volumes change right there, with the car on the open right side: `Garage.aside`), settings, controls and pause in the same dress since 0.54.0 (`menuHead` in `menus.js`; `--lit`, `--unlit`, `--soft` in `style.css` turn dark on the amber bar in focus; the HUD is hidden behind the pause menu; the garage is drawn under its own night, `Garage.night`, whatever the sky of the last drive), a loading screen with a slanted bar (`LOAD_STEPS` in `menus.js`: every step the world names and how long it takes; the bar is a `transform` transition so that it goes on while a step blocks the page), garage, settings (transmission, render height, the weather, the time of day, the screen effects with PIXEL PICTURE among them, audio channels, and on its right half the music player or the help, as two tabs), controls with key rebinding, pause, Tab map with GPS waypoint
 routing, a 220 px minimap after Most Wanted's radar (the sea and the lake in blue, grey roads, the
 places as round badges, hiding spots only while the police want the player; police cars as small chevrons flashing red and blue, grey on
 patrol and amber while watching, each with its sight as a red or blue cone fading with distance and a
