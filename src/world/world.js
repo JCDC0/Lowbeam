@@ -465,6 +465,10 @@ export class World {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
       psxUniforms.uLocalColor.value.multiplyScalar(this.look.lamp);
       addBeamLight(focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
+      // Right under a lamp white paint burnt out: over 1.1 only a third counts.
+      const near = psxUniforms.uLocalColor.value;
+      const most = Math.max(near.r, near.g, near.b);
+      if (most > 1.1) near.multiplyScalar((1.1 + (most - 1.1) * 0.33) / most);
       psxUniforms.uLocalDir.value.copy(_dir).transformDirection(camera.matrixWorldInverse);
     }
   }

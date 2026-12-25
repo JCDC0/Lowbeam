@@ -1,0 +1,118 @@
+/**
+ * Empty cars: in the parking lots, and here and there behind the sidewalk (0.60.0, Jc; before, the lots had boxes for cars). Far away one is only drawn
+ * (`parked-view.js`); near the player it is an `Agent` of the traffic that stands still, so that it can be rammed, bent and wrecked, and loses its coins. Pure: no three.js.
+ */
+
+import { makeRng } from '../core/rng.js';
+import { leanAt } from '../world/buildings.js';
+import { KIND_BY_ID } from './kinds.js';
+
+/**
+ * Within `solid` meters of the player a car is a body, from `leave` on a picture again. One that was hit stands there anew once the player is `again` away.
+ * Along the streets a place is looked at every `step` meters and taken by `share` of them.
+ */
+export const PARKED = { solid: 90, leave: 115, again: 480, step: 17, share: 0.19 };
+
+const MIX = ['sedan', 'sedan', 'hatch', 'hatch', 'kei', 'kei', 'wagon', 'minivan', 'suv', 'coupe', 'coupe', 'exec', 'keivan', 'offroad', 'taxi', 'pickup', 'van', 'keitruck'];
+
+/**
+ * A place with its car. `pitch` is how much its nose stands higher, `roll` its left side, radians. `state`: a picture, a body, or a body that was hit.
+ * @typedef {{ x: number, y: number, z: number, yaw: number, pitch: number, roll: number, kind: import('./kinds.js').Kind, paint: number, state: 'far' | 'near' | 'hit', agent: import('./sim.js').Agent | null }} Slot
+ */
+
+/** @param {ReturnType<typeof makeRng>} rng @param {Pick<Slot, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>} at @returns {Slot} */
+function slot(rng, at) {
+  const kind = /** @type {import('./kinds.js').Kind} */ (KIND_BY_ID.get(rng.pick(MIX)));
+  return { ...at, kind, paint: rng.pick(kind.paint), state: 'far', agent: null };
+}
+
+/** The cars in the marked bays, most of them backed in. @param {import('../world/buildings.js').Building[]} buildings @returns {Slot[]} */
+export function lotSlots(buildings) {
+  const rng = makeRng(6060);
+  const out = [];
+  for (const b of buildings) {
+    if (b.kind !== 'parking') continue;
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    for (const { u, v } of b.cars ?? []) {
+      const turned = rng.chance(0.25);
+      const [du, dv] = (b.lean ?? [0, 0]).map((k) => (turned ? -k : k));
+      out.push(slot(rng, { x: b.x + u * c + v * s, y: leanAt(b, u, v) + 0.32, z: b.z - u * s + v * c, yaw: b.yaw + (turned ? Math.PI : 0), pitch: Math.atan(dv), roll: Math.atan(du) }));
+    }
+  }
+  return out;
+}
+
+/**
+ * Cars along the town's streets, on the paved ground just behind the sidewalk, where nothing stands and the player can get to.
+ * @param {import('../world/ground.js').Ground} ground @param {(x: number, z: number, r: number, y: number) => any} hit what stands there @param {Slot[]} taken
+ * @returns {Slot[]}
+ */
+export function kerbSlots(ground, hit, taken) {
+  const rng = makeRng(6061);
+  /** @type {Slot[]} */
+  const out = [];
+  const h = (/** @type {number} */ x, /** @type {number} */ z) => ground.at(x, z).h;
+  for (const road of ground.roads.roads) {
+    if (!road.walk || road.def.deck || (road.def.cls && road.def.cls !== 'street' && road.def.cls !== 'arterial')) continue;
+    for (let s = 20; s < road.path.length - 20; s += PARKED.step) {
+      for (const side of [1, -1]) {
+        if (!rng.chance(PARKED.share)) continue;
+        const q = road.path.sample(s);
+        const off = road.hwAt(s) + road.walk + 1.25;
+        const at = (/** @type {number} */ along, /** @type {number} */ out_) => [q.x + q.tz * side * out_ + q.tx * along, q.z - q.tx * side * out_ + q.tz * along];
+        const [x, z] = at(0, off);
+        if (!ground.pavedAt(x, z) || road.liftAt(s) > 0.3) continue;
+        const y = h(x, z);
+        const [front, back, inner, outer] = [at(2, off), at(-2, off), at(0, off - 0.9), at(0, off + 0.9)].map(([px, pz]) => h(px, pz));
+        if (Math.max(front, back, inner, outer) - Math.min(front, back, inner, outer) > 0.5 || Math.abs(y - road.heightAt(s)) > 0.8) continue;
+        const free = [-2.4, -1.2, 0, 1.2, 2.4].every((a) => {
+          const [px, pz] = at(a, off);
+          return !ground.roads.carriageway(px, pz, 1.4, y) && !hit(px, pz, 1.25, y + 0.5);
+        }) && [0.3, 0.6].every((k) => {
+          const [px, pz] = at(0, road.hwAt(s) + (off - road.hwAt(s)) * k);
+          return !hit(px, pz, 0.4, y + 0.5);
+        });
+        if (!free || [...taken, ...out].some((o) => Math.hypot(o.x - x, o.z - z) < 7)) continue;
+        const flip = rng.chance(0.2) ? -side : side;
+        // Traffic keeps left: a parked car mostly points the way its side of the road goes.
+        const yaw = Math.atan2(q.tx * flip, q.tz * flip);
+        out.push(slot(rng, { x, y, z, yaw, pitch: Math.atan(((front - back) / 4) * flip), roll: Math.atan(((side * flip > 0 ? outer - inner : inner - outer)) / 1.8) }));
+      }
+    }
+  }
+  return out;
+}
+
+export class ParkedCars {
+  /** @param {Slot[]} slots */
+  constructor(slots) {
+    this.slots = slots;
+  }
+
+  /** A new drive: every car stands in its place again. */
+  clear() {
+    for (const s of this.slots) {
+      s.state = 'far';
+      s.agent = null;
+    }
+  }
+
+  /** Makes the cars round the player bodies, and pictures of those left behind. @param {import('./sim.js').TrafficSim} sim @param {{ x: number, z: number }} player */
+  step(sim, player) {
+    for (const s of this.slots) {
+      const d = Math.hypot(s.x - player.x, s.z - player.z);
+      if (s.state === 'far') {
+        if (d > PARKED.solid || sim.agents.some((a) => Math.hypot(a.x - s.x, a.z - s.z) < (a.empty && a.mode === 'parked' ? 1.5 : (a.kind.length + s.kind.length) / 2))) continue;
+        s.agent = sim.spawnEmpty(s);
+        s.state = 'near';
+        continue;
+      }
+      const there = !!s.agent && sim.agents.includes(s.agent);
+      if (s.state === 'near' && there && s.agent?.mode !== 'parked') s.state = 'hit';
+      if (s.state === 'near' ? there && d < PARKED.leave : d < PARKED.again) continue;
+      if (s.agent && there) s.agent.fade = 0;
+      s.agent = null;
+      s.state = 'far';
+    }
+  }
+}

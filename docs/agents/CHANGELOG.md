@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.60.0 (2026-12-25)
+
+- From the driver's seat the picture is mostly road (Jc): the camera sits higher and nearer, the dash, dials and wheel fill about the lowest quarter. The police row and the skills stand clear of the dials.
+- That view is faster: painting the dials held every frame up by about 8 ms, now about 2.
+- The box cars in the parking lots are gone. About 1,700 real cars stand in lots and along town streets (Jc); ram one and it is thrown, dented and drops 1 to 3 coins.
+- Coins instead of yen bills (Jc): gold, with a yen sign, they bounce, stand turning and ring when picked up. Worth 1,000 yen each, as the bills were.
+- Parks have a lawn, a path, real hedges and trees, a bench or boulders, and a slide, a swing, spring riders or a flower bed. They were boxes and cones.
+- Sheds come in three makes with a window and a gutter, most workshops have a barrel roof, containers have frames and lock bars, drums are round, planters have leaves.
+- White cars right under a street lamp, and in front of several cars' headlights, no longer burn out to plain white.
+- The findings of a review are written down in `tasks/P21-review-0.60.md`, not fixed yet.
+
 ## 0.59.0 (2026-12-25)
 
 - No blocky vehicles (Jc): the box truck, semi trailer, city bus, ambulance, fire engine and garbage truck are drawn anew, with rounded cabs, curved windshields, bumpers with lamps, mirrors, wheels with spokes and fittings of their own: a wind deflector and cargo doors, a sleeper and side guards, a lit line sign and doors at the curb, a red band and beacons, roller shutters, a pump panel, a ladder and hoses, a hopper with its rams.

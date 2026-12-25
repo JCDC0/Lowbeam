@@ -1,16 +1,16 @@
 /**
- * Yen bills that fly out of the cars the player hits, lie on the road and belong to whoever drives through them first: the player into the
+ * Gold coins (0.60.0, Jc; yen bills before) that fly out of the cars the player hits, bounce, stand on the road turning and belong to whoever drives through them first: the player into the
  * money, everybody else into a wallet of their own, which the next hit shakes out again. Pure: no three.js, no DOM.
  */
 
 import { makeRng } from '../core/rng.js';
 import { WATER_LEVEL } from '../world/layout.js';
 
-/** What one bill is worth, yen. */
-export const BILL = 1000;
+/** What one coin is worth, yen. */
+export const COIN = 1000;
 
 /**
- * `wallet` is what a car starts with, `rate` the bills a hit shakes loose for each m/s, `least` and `most` how many at once; what it picked up on
+ * `wallet` is what a car starts with, `rate` the coins a hit shakes loose for each m/s, `least` and `most` how many at once; what it picked up on
  * the road comes out on top, all of it. A hit under `min` m/s shakes nothing loose. A car wrecked by the player loses everything.
  */
 export const CASH = {
@@ -18,28 +18,32 @@ export const CASH = {
   racer: { wallet: 20, rate: 0.9, least: 3, most: 16 },
   police: { wallet: 3, rate: 0.12, least: 1, most: 2 },
   civilian: { wallet: 1, rate: 0.1, least: 1, most: 1 },
+  parked: { wallet: 3, rate: 0.3, least: 1, most: 3 },
   max: 160,
   life: 16,
   reach: 3.4,
   theirs: 1.7,
 };
 
-/** Seconds before the player, and anybody else, may take a bill: it has to be seen first. */
+/** Seconds before the player, and anybody else, may take a coin: it has to be seen first. */
 const SEEN = 0.45;
 const THEIR_WAIT = 0.8;
-const FALL = 1.7;
-const DRAG = 1.1;
+/** Gravity a little over the real one, how much of a fall comes back up, and how high over the ground a coin's middle stands. */
+const FALL = 13;
+const BOUNCE = 0.42;
+const STAND = 0.36;
+const DRAG = 0.9;
 
-/** @typedef {{ x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, phase: number, age: number, down: boolean, from: any }} Bill */
+/** @typedef {{ x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, age: number, down: boolean, from: any }} Coin */
 
-/** @param {{ kind: any }} a */
-export const cashKind = (a) => (a.kind.id.startsWith('rv-') ? CASH.racer : a.kind.id.startsWith('police') ? CASH.police : CASH.civilian);
+/** @param {{ kind: any, empty?: boolean }} a */
+export const cashKind = (a) => (a.kind.id.startsWith('rv-') ? CASH.racer : a.kind.id.startsWith('police') ? CASH.police : a.empty ? CASH.parked : CASH.civilian);
 
-/** The bills a car carries. @param {any} a */
+/** The coins a car carries. @param {any} a */
 export const walletOf = (a) => a.wallet ?? cashKind(a).wallet;
 
-/** How many bills a hit of `hit` m/s shakes out of a car. @param {any} a @param {number} hit @param {boolean} [wrecked] */
-export function billsFor(a, hit, wrecked = false) {
+/** How many coins a hit of `hit` m/s shakes out of a car. @param {any} a @param {number} hit @param {boolean} [wrecked] */
+export function coinsFor(a, hit, wrecked = false) {
   const has = walletOf(a);
   if (hit < CASH.min || !has) return 0;
   if (wrecked) return has;
@@ -49,22 +53,22 @@ export function billsFor(a, hit, wrecked = false) {
 
 export class Cash {
   constructor() {
-    /** @type {Bill[]} */
-    this.bills = [];
+    /** @type {Coin[]} */
+    this.coins = [];
     this.rng = makeRng(1000);
   }
 
   clear() {
-    this.bills.length = 0;
+    this.coins.length = 0;
   }
 
   /**
-   * Shakes the bills of a hit out of a car, up and away from it, with most of its speed.
+   * Shakes the coins of a hit out of a car, up and away from it, with most of its speed.
    * @param {any} a the car @param {number} hit m/s @param {{ x: number, z: number }} by who hit it @param {boolean} [wrecked]
    * @returns {number} how many
    */
   burst(a, hit, by, wrecked = false) {
-    const n = Math.min(CASH.max, billsFor(a, hit, wrecked));
+    const n = Math.min(CASH.max, coinsFor(a, hit, wrecked));
     if (!n) return 0;
     a.wallet = walletOf(a) - n;
     const d = Math.hypot(by.x - a.x, by.z - a.z) || 1;
@@ -73,17 +77,17 @@ export class Cash {
     for (let i = 0; i < n; i++) {
       const way = this.rng.next() * Math.PI * 2;
       const out = 2 + this.rng.next() * 7;
-      this.bills.push({
+      this.coins.push({
         x, y: (a.y ?? 0) + 1.3, z, vx: (a.vx ?? 0) * 0.8 + Math.sin(way) * out, vy: 4 + this.rng.next() * 5, vz: (a.vz ?? 0) * 0.8 + Math.cos(way) * out,
-        yaw: way, tip: 0, spin: (this.rng.next() - 0.5) * 16, phase: this.rng.next() * 6.28, age: 0, down: false, from: a,
+        yaw: way, tip: 0, spin: (this.rng.next() - 0.5) * 16, age: 0, down: false, from: a,
       });
     }
-    if (this.bills.length > CASH.max) this.bills.splice(0, this.bills.length - CASH.max);
+    if (this.coins.length > CASH.max) this.coins.splice(0, this.coins.length - CASH.max);
     return n;
   }
 
   /**
-   * Lets the bills flutter down and gives them to whoever is there.
+   * Lets the coins fall and gives them to whoever is there.
    * @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt
    * @param {{ x: number, y: number, z: number }} player @param {any[]} agents
    * @param {((x: number, z: number, r: number, y: number) => { nx: number, nz: number, depth: number } | null) | null} [hitWorld]
@@ -91,20 +95,19 @@ export class Cash {
    */
   step(dt, groundAt, player, agents, hitWorld = null) {
     let got = 0;
-    for (let i = this.bills.length - 1; i >= 0; i--) {
-      const b = this.bills[i];
+    for (let i = this.coins.length - 1; i >= 0; i--) {
+      const b = this.coins[i];
       b.age += dt;
+      b.yaw += 3.2 * dt;
       if (!b.down) {
         const drag = Math.exp(-DRAG * dt);
         b.vx *= drag;
         b.vz *= drag;
-        b.vy = Math.max(-FALL, b.vy - 9.8 * dt);
-        const sway = b.vy < 0 ? Math.sin(b.age * 5 + b.phase) * 0.9 : 0;
-        b.x += (b.vx + Math.cos(b.yaw) * sway) * dt;
-        b.z += (b.vz - Math.sin(b.yaw) * sway) * dt;
+        b.vy -= FALL * dt;
+        b.x += b.vx * dt;
+        b.z += b.vz * dt;
         b.y += b.vy * dt;
-        b.yaw += b.spin * 0.25 * dt;
-        b.tip = b.vy > 0 ? b.tip + b.spin * dt : Math.sin(b.age * 5 + b.phase) * 0.7;
+        b.tip += b.spin * dt;
         const wall = hitWorld?.(b.x, b.z, 0.2, b.y);
         if (wall) {
           b.x += wall.nx * wall.depth;
@@ -113,15 +116,21 @@ export class Cash {
         }
         // The Drive looks a meter up from the height it is asked for and the roads 1.6 more (`DECK_REACH`): a deck overhead must not count.
         const h = Math.max(WATER_LEVEL, groundAt ? groundAt(b.x, b.z, b.y - 1) : 0);
-        if (b.y <= h + 0.04) {
-          b.y = h + 0.04;
-          b.tip = 0;
-          b.down = true;
+        if (b.y <= h + STAND && b.vy < 0) {
+          b.y = h + STAND;
+          b.vy *= -BOUNCE;
+          b.vx *= 0.6;
+          b.vz *= 0.6;
+          b.spin *= 0.5;
+          if (b.vy < 1.2) {
+            b.tip = 0;
+            b.down = true;
+          }
         }
       }
       let taken = b.age > CASH.life;
       if (!taken && b.age > SEEN && Math.hypot(b.x - player.x, b.z - player.z) < CASH.reach && Math.abs(b.y - player.y) < 3.4) {
-        got += BILL;
+        got += COIN;
         taken = true;
       }
       if (!taken && b.age > THEIR_WAIT) {
@@ -133,7 +142,7 @@ export class Cash {
           break;
         }
       }
-      if (taken) this.bills.splice(i, 1);
+      if (taken) this.coins.splice(i, 1);
     }
     return got;
   }

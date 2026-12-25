@@ -214,7 +214,7 @@ test('under 3 percent of paved town ground (4 m cells) is farther than 22 m from
   assert.ok(pct < 3, `${pct.toFixed(2)}% of town paved ground is >22 m from any building`);
 });
 
-test('towers beside konbini or shop stay <= 34 m and new kinds stay <= 260 triangles', () => {
+test('towers beside konbini or shop stay <= 34 m and the small kinds within their triangles', () => {
   for (const b of world.buildings) {
     if (b.kind !== 'tower' || b.h <= 34) continue;
     const cx = Math.floor(b.x / BCELL);

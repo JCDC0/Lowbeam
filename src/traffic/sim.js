@@ -45,7 +45,7 @@ import { RACE } from '../race/street-race.js';
  *   noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
- *   barrier?: boolean, flattened?: boolean, undercover?: boolean, pullout?: { yaw: number, dist: number } | null,
+ *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, pullout?: { yaw: number, dist: number } | null,
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
@@ -885,6 +885,18 @@ export class TrafficSim {
     return a;
   }
 
+  /** Puts a car nobody sits in where it is parked (`parked.js`): solid, dark, on no lane. @param {import('./parked.js').Slot} spot @returns {Agent} */
+  spawnEmpty({ kind, paint, x, y, z, yaw }) {
+    const a = /** @type {Agent} */ ({
+      id: this.nextId++, kind, paint, lane: this.net.lanes[0], s: 0, speed: 0, factor: 1, x, y, z, yaw, vx: 0, vz: 0, yawRate: 0,
+      ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null, changeDuration: 0, changeTimer: 0,
+      mode: 'parked', age: 0, wreckAge: 0, laneHold: 0, duel: false, signal: 0, signalTimer: 0, signalTarget: null,
+      nextChange: 0, inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12, brake: -1, fade: 1, pursuit: false, empty: true,
+    });
+    this.agents.push(a);
+    return a;
+  }
+
   /**
    * Parks an undercover car dark in a lay-by, reusing `spawnParked`.
    * @param {string} kindId @param {{ x: number, y: number, z: number, yaw: number }} spot @param {Lane} lane @param {number} s
@@ -1306,9 +1318,10 @@ export class TrafficSim {
   sortLanes() {
     this.byLane.clear();
     for (const a of this.agents) {
-      if (a.undercover) continue;
+      if (a.undercover || (a.empty && a.mode === 'parked')) continue;
       if (a.mode === 'wreck') {
         const at = this.net.locate(a.x, a.z, a.yaw, a.y + 0.5, 6);
+        if (!at && a.empty) continue;
         if (at) {
           a.lane = at.lane;
           a.s = at.s;
@@ -3924,7 +3937,7 @@ export class TrafficSim {
     a.vx = 0;
     a.vz = 0;
     a.yawRate = 0;
-    a.brake = a.undercover ? 0 : 1;
+    a.brake = a.empty ? -1 : a.undercover ? 0 : 1;
     if (a.undercover) a.stallTime = 1;
   }
 
@@ -4632,6 +4645,14 @@ export class TrafficSim {
     if (a.mode === 'wreck') return;
     if (hit < 3) return;
     if (a.mode === 'parked' && hit <= 6) return;
+    // Nobody is in it to drive on.
+    if (a.empty) {
+      if (hit > TOTAL_HIT) this.ruin(a, this.breakRng.next() < 0.5);
+      a.mode = 'wreck';
+      a.wreckAge = 0;
+      if (opts?.fromPlayer) a.playerKnocked = true;
+      return;
+    }
     a.curve = null;
     a.changeFromLane = null;
     a.pullout = null;
@@ -5002,7 +5023,7 @@ export class TrafficSim {
 
   stepWreck(a, dt) {
     // A wreck sits with its hazards on both sides until it fades.
-    a.signal = 2;
+    a.signal = a.empty ? 0 : 2;
     a.signalTimer = 0;
     a.signalTarget = null;
     a.wreckAge += dt;
@@ -5028,7 +5049,7 @@ export class TrafficSim {
     if (a.toppled) this.stepToppled(a, dt);
     if (a.wreckAge > WRECK_TIME - 3) a.fade = Math.max(0, (WRECK_TIME - a.wreckAge) / 3);
     // A burnt-out unit is dark: no brake lamps, no hazards.
-    a.brake = a.destroyed ? 0 : 1;
+    a.brake = a.empty ? -1 : a.destroyed ? 0 : 1;
     if (a.destroyed) a.signal = 0;
   }
 

@@ -15,6 +15,7 @@ import { psxBasic, psxLambert, psxPhong, psxUniforms } from '../render/psx.js';
 import { setSrgb } from '../render/sky.js';
 import { store } from '../core/store.js';
 import { damp } from '../core/mathx.js';
+import { menuHead } from './menus.js';
 
 const BAR_LABELS = { topSpeed: 'TOP SPEED', handling: 'HANDLING', accel: 'ACCELERATION' };
 const CAR_JP = {
@@ -135,7 +136,7 @@ export class Garage {
     this.el.className = 'screen';
     ui.appendChild(this.el);
     this.el.innerHTML = `
-      <div class="head"><div class="label">GARAGE</div><div class="count"></div></div>
+      ${menuHead('車庫', 'GARAGE <span class="count"></span>')}
       <button class="arrow l display" data-go="-1">&lt;</button>
       <button class="arrow r display" data-go="1">&gt;</button>
       <div class="card">

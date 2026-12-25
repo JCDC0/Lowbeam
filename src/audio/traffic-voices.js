@@ -109,7 +109,7 @@ export function panOf(player, x, z) {
 /**
  * The cars the player hears this frame, nearest first: wrecks are silent, as is a car on another
  * level of the road (a deck over a street).
- * @param {{ id: number, x: number, y: number, z: number, vx: number, vz: number, mode?: string, kind: { id: string }, barrier?: boolean, brake?: number, pursuit?: any }[]} agents
+ * @param {{ id: number, x: number, y: number, z: number, vx: number, vz: number, mode?: string, kind: { id: string }, barrier?: boolean, empty?: boolean, brake?: number, pursuit?: any }[]} agents
  * @param {{ x: number, y: number, z: number, vx: number, vz: number, yaw: number }} player
  * @param {number} [wet]
  * @returns {TrafficVoice[]}
@@ -117,7 +117,7 @@ export function panOf(player, x, z) {
 export function trafficVoices(agents, player, wet = 0) {
   const heard = [];
   for (const a of agents) {
-    if (a.mode === 'wreck' || a.barrier) continue;
+    if (a.mode === 'wreck' || a.barrier || a.empty) continue;
     if (Math.abs(a.y - player.y) > 8) continue;
     const dx = a.x - player.x;
     const dz = a.z - player.z;

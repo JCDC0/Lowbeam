@@ -116,10 +116,13 @@ export const psxUniforms = {
   uBeamCol: { value: Array.from({ length: BEAMS }, () => new THREE.Vector4(1, 0.94, 0.8, 0)) },
 };
 
+const BEAM_FULL = 1.2;
+
 /**
  * Adds the moving lights (the beams) at a point to a light color and direction, the way the world
  * shader lights a surface there, so the player's car takes the red and blue of a light bar beside
- * it. `dir` is a unit vector toward the light, blended by how much each beam adds.
+ * it. `dir` is a unit vector toward the light, blended by how much each beam adds. Together they add no more
+ * than about `BEAM_FULL`: the lamps of a pack right behind the player made the car and its cabin glare white.
  * @param {number} x @param {number} y @param {number} z @param {THREE.Color} color @param {THREE.Vector3} dir
  */
 export function addBeamLight(x, y, z, color, dir) {
@@ -130,6 +133,7 @@ export function addBeamLight(x, y, z, color, dir) {
   let wx = dir.x * base;
   let wy = dir.y * base;
   let wz = dir.z * base;
+  let [red, green, blue] = [0, 0, 0];
   for (let b = 0; b < BEAMS; b++) {
     const B = pos[b];
     if (B.w <= 0) break;
@@ -145,14 +149,18 @@ export function addBeamLight(x, y, z, color, dir) {
     const r = d / B.w;
     const e = t * t * (3 - 2 * t) * (1 - r) * (1 - r) * 1.6;
     if (e <= 0) continue;
-    color.r += col[b].x * e;
-    color.g += col[b].y * e;
-    color.b += col[b].z * e;
+    red += col[b].x * e;
+    green += col[b].y * e;
+    blue += col[b].z * e;
     const k = e * (col[b].x + col[b].y + col[b].z) / d;
     wx += dx * k;
     wy += dy * k;
     wz += dz * k;
   }
+  const held = 1 / (1 + Math.max(red, green, blue) / BEAM_FULL);
+  color.r += red * held;
+  color.g += green * held;
+  color.b += blue * held;
   const n = Math.hypot(wx, wy, wz);
   if (n > 1e-6) dir.set(wx / n, wy / n, wz / n);
 }
@@ -344,7 +352,7 @@ function texelBlock(mat) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean, crush?: { uDent: { value: THREE.Vector4 }, uHalf: { value: THREE.Vector3 }, uBurnt: { value: number } } | null }} opts
+ * @param {{ baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean, crush?: { uDent: { value: THREE.Vector4 }, uHalf: { value: THREE.Vector3 }, uBurnt: { value: number } } | null }} opts
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `mirror` (with `wet`) is still water, which shows the sky in any weather. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
@@ -430,7 +438,7 @@ if (aHub.w > 0.5) {
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
-      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat tailLamp = step(0.2, lamp.r - lamp.g - lamp.b);\nvLamp = lamp * (1.0 + tailLamp * 2.6 * aBrake);\n#ifdef USE_INSTANCING_COLOR\nvLamp *= step(0.0, instanceColor.r);\n#endif');
+      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat tailLamp = step(0.2, lamp.r - lamp.g - lamp.b);\nvLamp = lamp * (1.0 + tailLamp * 2.6 * aBrake) * step(-0.5, aBrake);\n#ifdef USE_INSTANCING_COLOR\nvLamp *= step(0.0, instanceColor.r);\n#endif');
       fs = 'varying vec3 vLamp;\n' + fs;
       extra += '\ntotalEmissiveRadiance += vLamp;';
     }
@@ -442,7 +450,7 @@ if (aHub.w > 0.5) {
       shader.uniforms.uLocalColor = psxUniforms.uLocalColor;
       shader.uniforms.uLocalDir = psxUniforms.uLocalDir;
       fs = 'uniform vec3 uLocalColor;\nuniform vec3 uLocalDir;\n' + fs;
-      extra += '\ntotalEmissiveRadiance += uLocalColor * diffuseColor.rgb * (0.3 + 0.7 * max(dot(normal, uLocalDir), 0.0));';
+      extra += `\ntotalEmissiveRadiance += ${Number(local).toFixed(2)} * uLocalColor * diffuseColor.rgb * (0.3 + 0.7 * max(dot(normal, uLocalDir), 0.0));`;
     }
     if (gloss && local) {
       for (const k of ['uEnvSky', 'uEnvHorizon', 'uEnvRoad']) shader.uniforms[k] = psxUniforms[k];
@@ -469,13 +477,13 @@ if (aHub.w > 0.5) {
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? '-local' : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}-${texelBlock(mat)}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? `-local${Number(local)}` : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}-${texelBlock(mat)}`;
   return mat;
 }
 
 /**
  * Lambert material with the PSX patch.
- * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean, crush?: any }} params
+ * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean, crush?: any }} params
  */
 export function psxLambert(params = {}) {
   const { baked, local, lamp, paint, wet, leaf, mirror, crush, ...rest } = params;
@@ -484,7 +492,7 @@ export function psxLambert(params = {}) {
 
 /**
  * Phong material with the PSX patch, for car paint, glass and chrome.
- * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean, crush?: any }} params
+ * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean, crush?: any }} params
  */
 export function psxPhong(params = {}) {
   const { baked, local, lamp, paint, gloss, wheels, crush, ...rest } = params;

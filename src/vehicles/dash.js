@@ -445,7 +445,8 @@ export class DashFace {
     this.front = document.createElement('canvas');
     const [back, front] = [this.back, this.front].map((c) => {
       [c.width, c.height] = [DASH.w * DASH.px, H * DASH.px];
-      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+      // Painted by the processor: one that lives on the graphics card held each picture up by 8 ms on its way into the texture.
+      const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
       g.scale(DASH.px, DASH.px);
       return g;
     });

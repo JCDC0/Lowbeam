@@ -6,7 +6,7 @@
  * shophouses, walk-up apartments, the odd machiya and coin parking in midtown; houses, narrow
  * townhouses, walk-ups, apartment blocks and a corner shop or a machiya in the residential districts;
  * warehouses, garages and sheds in the port and the industrial east, a house here and there along
- * country roads. A coin parking lot is a flat lot with its parked cars (`cars`, colliders each).
+ * country roads. A coin parking lot is a flat lot with places for its cars (`cars`; `traffic/parked.js` makes them).
  *
  * Two grids keep it fast with tens of thousands of lots: a 2 m mask of every road surface,
  * sidewalk and forecourt (a footprint is tested cell by cell, not by asking the road network), and
@@ -373,7 +373,6 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     if (b.kind === 'parking') {
-      for (const car of b.cars || []) boxes.push({ x: b.x + car.u * c + car.v * s, z: b.z - car.u * s + car.v * c, hx: 0.9, hz: 2.2, yaw: b.yaw });
       const pu = b.w / 2 - 0.5;
       const pv = b.d / 2 - 0.5;
       const box = /** @type {Box} */ ({ x: b.x + pu * c + pv * s, z: b.z - pu * s + pv * c, hx: 0.15, hz: 0.15, yaw: b.yaw });
@@ -387,6 +386,8 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
       put(-b.w / 2 + 0.3, 0.3, 0.3, b.d / 2 - 0.3, b.y, b.y + 1.22);
       put(b.w / 2 - 0.3, 0.3, 0.3, b.d / 2 - 0.3, b.y, b.y + 1.22);
       for (const tr of b.trees || []) put(tr.u, tr.v, 0.2, 0.2, b.y, b.y + 2.5);
+      const play = playAt(b);
+      if (play) put(play.u, play.v, PLAY_BOX[play.kind][0], PLAY_BOX[play.kind][1], b.y, b.y + 2);
       return;
     }
     if (b.kind === 'yard') {
@@ -600,14 +601,33 @@ function makeBuilding(rng, t, x, z, yaw, w, d, h) {
     const rows = Math.min(2, Math.floor((d - 5) / 5));
     for (let r = 0; r < rows; r++) {
       for (let i = 0; i < bays; i++) {
-        if (!rng.chance(0.45)) continue;
-        b.cars.push({ u: -w / 2 + 0.5 + 2.5 * (i + 0.5), v: -d / 2 + 2.5 + r * 5.5, color: rng.int(0, 7) });
+        if (!rng.chance(0.55)) continue;
+        b.cars.push({ u: -w / 2 + 0.5 + 2.5 * (i + 0.5), v: -d / 2 + 2.6 + r * 5.5 });
       }
     }
   }
   if (t.kind === 'garden') makeGarden(rng, b);
   if (t.kind === 'yard') makeYard(rng, b);
   return b;
+}
+
+/** Half the size of what stands in a park to play on, by kind: a slide, a swing, two spring riders. */
+const PLAY_BOX = [[0.45, 1.4], [1.45, 0.55], [1.0, 0.45]];
+
+/** What to play on a park has and where, as far from its trees as there is room; null for a flower bed. @param {Building} b @returns {{ kind: number, u: number, v: number } | null} */
+export function playAt(b) {
+  if (b.seed % 5 > 2) return null;
+  const kind = b.seed % 5;
+  const [hx, hz] = PLAY_BOX[kind];
+  let best = null;
+  let room = 1.5;
+  for (const u of [-1, 1]) for (const v of [-0.4, 0.15]) {
+    const at = { kind, u: u * (b.w / 2 - 1.1 - hx), v: v * b.d };
+    if (Math.abs(at.v) + hz > b.d / 2 - 0.9 || (b.bench && at.v < 0)) continue;
+    const free = Math.min(...[...(b.trees ?? []), ...(b.stones ?? [])].map((o) => Math.hypot(o.u - at.u, o.v - at.v)), 9);
+    if (free > room) [best, room] = [at, free];
+  }
+  return best;
 }
 
 /** @param {ReturnType<typeof makeRng>} rng @param {Building} b */

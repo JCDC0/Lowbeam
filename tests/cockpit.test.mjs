@@ -15,7 +15,7 @@ function seat(c) {
   return cam;
 }
 
-test('the wheel and the instruments stand square in the car, the wheel whole in the picture, and the road is free', () => {
+test('most of the picture is the road, with the instruments whole under it and the wheel square in the car', () => {
   for (const spec of CARS) {
     const id = spec.id;
     const def = BODIES[id];
@@ -30,8 +30,6 @@ test('the wheel and the instruments stand square in the car, the wheel whole in 
     const rim = Array.from({ length: 72 }, (_, i) => new THREE.Vector3(Math.cos((i * Math.PI) / 36) * 0.2, Math.sin((i * Math.PI) / 36) * 0.2, 0).applyMatrix4(wheel.matrixWorld));
     assert.ok(Math.abs(wheel.position.x - cockpit.eye.x) < 1e-9 && wheel.rotation.y === 0 && wheel.rotation.z === 0, `${id}: the wheel is before the driver and not turned aside`);
     assert.ok(rim[18].z > rim[54].z + 0.08, `${id}: the top of the wheel leans away from the driver, as in any car`);
-    const inside = rim.map(seen).filter((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1).length / rim.length;
-    assert.ok(inside >= 0.8, `${id}: only ${(inside * 100).toFixed(0)} % of the wheel is in the picture`);
 
     const small = DASHES[id].pods ? 1 : 0;
     assert.equal(cockpit.group.children.length, 3 + small, `${id} interior has shell, binnacle, wheel and its small gauges`);
@@ -41,8 +39,8 @@ test('the wheel and the instruments stand square in the car, the wheel whole in 
     frame.matrix.extractBasis(u, v, n);
     assert.ok(Math.abs(n.x) < 1e-9 && Math.abs(u.y) < 1e-9 && n.z < 0 && n.y > 0, `${id}: the instruments look straight back, and a little up`);
     const face = new THREE.Vector3().setFromMatrixPosition(frame.matrixWorld);
-    const [top, dial, hub] = [seen(rim[18]).y, seen(face).y, seen(new THREE.Vector3().setFromMatrixPosition(wheel.matrixWorld)).y];
-    assert.ok(top > dial + 0.08 && dial > hub + 0.1, `${id}: the dials are read through the wheel, between its top and its hub: ${[top, dial, hub].map((y) => y.toFixed(2))}`);
+    const [top, dial] = [seen(rim[18]).y, seen(face).y];
+    assert.ok(dial > top && top > -1, `${id}: the wheel's top shows under the dials: ${[top, dial].map((y) => y.toFixed(2))}`);
     assert.ok(cockpit.camera.hit < 12, `${id}: the road shows only from ${cockpit.camera.hit.toFixed(1)} m on`);
 
     cockpit.update({ rpm: 1000 }, 0.1);
@@ -67,6 +65,18 @@ test('the wheel and the instruments stand square in the car, the wheel whole in 
     const box = new THREE.Box3().setFromBufferAttribute(plate.geometry.getAttribute('position'));
     cockpit.group.visible = true;
     cockpit.group.updateMatrixWorld(true);
+    for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) {
+      const p = seen(new THREE.Vector3(x, y, box.max.z).applyMatrix4(frame.matrixWorld));
+      assert.ok(Math.abs(p.x) < 1 && p.y > -1, `${id}: the instruments are cut off by the picture's edge`);
+    }
+    // Jc, 0.60.0: the outside is what one looks at, not the car.
+    let free = 0;
+    for (let i = 0; i < 24; i++) for (let j = 0; j < 14; j++) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((i + 0.5) / 12 - 1, (j + 0.5) / 7 - 1), cam);
+      if (!ray.intersectObject(cockpit.group, true).length) free++;
+    }
+    assert.ok(free / 336 >= 0.68, `${id}: only ${((free / 336) * 100).toFixed(0)} % of the picture is outside`);
     const hidden = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ r) => {
       let n = 0;
       for (let k = 0; k < 9; k++) {

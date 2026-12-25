@@ -5,6 +5,7 @@
  * trunks and planters are solid. Pure.
  */
 
+import { leanAt } from './buildings.js';
 import { makeRng } from '../core/rng.js';
 import { hidesBreaker } from './breakers.js';
 import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
@@ -108,6 +109,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
             if (ground.roads.carriageway(x, z, what === 'planter' ? PLANTER.d / 2 + 0.2 : 0.5, road.heightAt(at))) continue;
             const yaw = Math.atan2(lx, lz);
             out.push({ kind: what, x, y, z, yaw, s: what === 'planter' ? 1 : rng.range(0.9, 1.1) });
+            if (what === 'planter') out.push({ kind: 'hedge', x, y: y + 0.12, z, yaw, s: 0.78, len: PLANTER.w - 0.2 });
             street++;
             if (what === 'planter') boxes.push({ x, z, hx: PLANTER.w / 2, hz: PLANTER.d / 2, yaw, y0: y - 0.3, y1: y + PLANTER.h });
             else circles.push({ x, z, r: TRUNK, y0: y - 0.3, y1: y + 3 });
@@ -152,6 +154,32 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
         }
         out.push({ kind: wantBamboo ? 'bamboo' : 'pampas', ...spot, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.8, 1.15) });
       }
+    }
+  }
+
+  // The parks: hedges round three sides and beside the way in, trees and grass (0.60.0; they were boxes and cones).
+  for (const b of buildings) {
+    if (b.kind !== 'garden') continue;
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const put = (/** @type {Plant['kind']} */ kind, /** @type {number} */ u, /** @type {number} */ v, /** @type {number} */ turn, /** @type {number} */ size, /** @type {number} */ up, /** @type {number | undefined} */ len = undefined) =>
+      out.push({ kind, x: b.x + u * c + v * s, y: leanAt(b, u, v) + up, z: b.z - u * s + v * c, yaw: b.yaw + turn, s: size, ...(len ? { len } : {}) });
+    const [hw, hd] = [b.w / 2, b.d / 2];
+    /** A row of hedges from u0 to u1 along a side. @param {number} u0 @param {number} u1 @param {number} v @param {boolean} [across] */
+    const row = (u0, u1, v, across = false) => {
+      const n = Math.max(1, Math.round((u1 - u0) / 1.9));
+      const len = (u1 - u0) / n;
+      for (let i = 0; i < n; i++) {
+        const at = u0 + len * (i + 0.5);
+        put('hedge', across ? v : at, across ? at : v, across ? Math.PI / 2 : 0, 1, 0.3, len + 0.05);
+      }
+    };
+    row(-hw + 0.05, hw - 0.05, -hd + 0.4);
+    row(-hd + 0.7, hd - 0.4, -hw + 0.4, true);
+    row(-hd + 0.7, hd - 0.4, hw - 0.4, true);
+    (b.trees ?? []).forEach((t, i) => put((b.seed + i) % 2 ? 'ginkgo' : 'zelkova', t.u, t.v, (b.seed % 63) / 10 + i, 0.5 + t.s * 0.14, 0.34));
+    for (let i = 0; i < 9; i++) {
+      const [u, v] = [Math.sin(b.seed + i * 2.1) * (hw - 1.2), Math.cos(b.seed * 1.7 + i * 1.3) * (hd - 1.2)];
+      put('tuft', u, v, i, 0.55 + (i % 3) * 0.15, 0.36);
     }
   }
 

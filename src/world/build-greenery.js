@@ -87,7 +87,7 @@ function pampasParts() {
 function propGeometries() {
   const planter = new MeshBuilder();
   planter.setColor(0x8c8880).box('t', 0, 0.22, 0, PLANTER.w, 0.44, PLANTER.d);
-  planter.setColor(0x34522a).box('t', 0, 0.67, 0, PLANTER.w - 0.16, 0.46, PLANTER.d - 0.14);
+  planter.setColor(0xa39e94).box('t', 0, 0.45, 0, PLANTER.w + 0.08, 0.08, PLANTER.d + 0.08);
   const pot = new MeshBuilder();
   pot.setColor(0x9a5a3a).cylinder('t', 0, 0.12, 0, 0.13, 0.24, 6, 'y', { r2: 0.17 });
   pot.setColor(0x3f6b2e).cone('t', 0, 0.2, 0, 0.2, 0.3, 5);

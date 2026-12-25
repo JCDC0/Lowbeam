@@ -45,7 +45,7 @@ import { SKIRT, ELEVATED } from './roads.js';
  * pitched, shed or saw.
  * @typedef {{ x: number, z: number, y: number, yaw: number, w: number, d: number, h: number, kind: string, roof: string, seed: number, sign: number,
  *   plinth?: number, lean?: number[], sides?: [boolean, boolean],
- *   cars?: { u: number, v: number, color: number }[],
+ *   cars?: { u: number, v: number }[],
  *   trees?: { u: number, v: number, s: number, kind: number }[],
  *   bench?: { u: number, v: number, alongZ: boolean },
  *   stones?: { u: number, v: number, s: number }[],

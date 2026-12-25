@@ -82,6 +82,8 @@ import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { DAMAGE, health } from './police/units.js';
 import { kindModel } from './traffic/bodies.js';
+import { ParkedCars, kerbSlots, lotSlots } from './traffic/parked.js';
+import { ParkedView } from './traffic/parked-view.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
 /** How close to the rally start the car has to be stopped to begin a run. */
@@ -1923,6 +1925,12 @@ export class Drive {
     this.oil.clear();
     this.debris.clear();
     this.cash.clear();
+    if (!this.parked) {
+      const lots = lotSlots(this.world.scatter.buildings);
+      this.parked = new ParkedCars([...lots, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), lots)]);
+      this.parkedView = new ParkedView(this.world.root, this.parked.slots, this.trafficView.material);
+    }
+    this.parked.clear();
     this.oilRun.clear();
     this.bay = null;
     this.garageAt = -Infinity;
@@ -2815,6 +2823,7 @@ export class Drive {
     }
     if (steps) this.shiftAsk = { up: false, down: false };
     if (steps === MAX_STEPS) this.acc = 0;
+    this.parked?.step(this.traffic, s);
     this.traffic.update(dt, s, this.world.weather ?? 0);
     this.stepEmptyRoad(dt, s);
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
@@ -2867,6 +2876,7 @@ export class Drive {
     this.stepWeapons(dt, s);
     this.trafficView.fires = this.damageFx.fires;
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
+    this.parkedView?.update(this.car.state);
     this.stepWreckage(dt, s);
     this.damageFx.update(dt, this.traffic.agents, this.car.state);
     const tailedRacer = !this.police.active ? this.tailedRacerTarget() : null;

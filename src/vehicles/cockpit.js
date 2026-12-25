@@ -14,20 +14,20 @@ import { psxBasic, psxLambert, psxPhong } from '../render/psx.js';
 /** Steering wheel turns per radian of front wheel angle. */
 export const STEER_RATIO = 4.5;
 /**
- * The cockpit camera, solved per car (`cockpitCamera`): where a driver's head is, so that the whole wheel is in the picture (0.58.0, Jc);
- * the road shows from `road` meters ahead over the cowl, the camera never closer than `headroom` to the roof liner, and it looks down by
- * `pitch` radians.
+ * The cockpit camera, solved per car (`cockpitCamera`): under the windshield's upper edge (`back` from it, `headroom` under the roof), so that
+ * three quarters of the picture are the road and not the car (0.60.0, Jc). The dash's far edge lies `dash` radians under the middle of the picture.
  */
-export const COCKPIT_VIEW = { road: 8, forward: -0.05, headroom: 0.17, pitch: 0.25 };
+export const COCKPIT_VIEW = { back: 0, headroom: 0.12, dash: 0.347 };
 
 /**
- * The binnacle and the wheel stand square in the car, wherever the camera is: until 0.58.0 they were hung from the picture, the wheel with its top
- * toward the driver. Places are from the dash's lip (`z` ahead of it) and the belt line (`y` over it).
- * The binnacle's face leans back by `lean`, scaled by `scale`, its hood `tunnel` (pod units) deep; behind, the hood runs out into the dash over `run` meters.
+ * The binnacle and the wheel stand square in the car, wherever the camera looks: until 0.58.0 they were hung from the picture, the wheel with its top
+ * toward the driver. The cabin is only drawn in this view, so it is laid out for it: the binnacle stands on the dash, `z` before the driver's head and `low` radians
+ * under the middle of the picture. Its face leans back by `lean`, scaled by `scale`, its hood `tunnel` (pod units) deep; behind, the hood runs out into the dash
+ * over `run` meters at most.
  */
-export const BINNACLE = { y: -0.029, z: -0.082, lean: 0.35, scale: 0.66, tunnel: 0.05, run: 0.27 };
-/** The wheel's hub, and how far its top leans away from the driver. */
-export const WHEEL = { y: -0.085, z: -0.22, tilt: 0.44 };
+export const BINNACLE = { low: 0.48, z: 0.53, lean: 0.42, scale: 0.56, tunnel: 0.05, run: 0.27 };
+/** The wheel's hub before the driver's head, how far under the middle of the picture the top of its rim is, and how far that leans away from the driver. */
+export const WHEEL = { z: 0.33, low: 0.605, tilt: 0.44 };
 
 /**
  * Per-car binnacle housing dimensions (width and height in pod units). The heights keep the hood and
@@ -99,19 +99,14 @@ const CABINS = {
 };
 
 /**
- * Where the cockpit camera sits for a car, in body space (y is the height above the ground):
- * `COCKPIT_VIEW.forward` ahead of the modeled eye (so the roof header leaves the top of the frame),
- * high enough that the sight line over the cowl meets the road
- * `COCKPIT_VIEW.road` meters ahead of the camera, capped under the roof.
- * @param {{ x: number, y: number, z: number }} eye @param {number} cowlY @param {number} cowlZ @param {number} roofY
+ * Where the cockpit camera sits for a car, in body space (y is the height above the ground), how far it looks down, and `hit`, how far ahead the road
+ * shows over the cowl.
+ * @param {number} x @param {number} cowlY @param {number} cowlZ @param {number} roofY @param {number} roofZ
  */
-export function cockpitCamera(eye, cowlY, cowlZ, roofY) {
-  const D = COCKPIT_VIEW.road;
-  const z = eye.z + COCKPIT_VIEW.forward;
-  const run = Math.max(0.3, cowlZ - z);
-  const want = (D * cowlY) / Math.max(0.5, D - run);
-  const y = Math.min(roofY - COCKPIT_VIEW.headroom, Math.max(eye.y, want));
-  return { x: eye.x, y, z, pitch: COCKPIT_VIEW.pitch, hit: (y * run) / Math.max(0.01, y - cowlY) };
+export function cockpitCamera(x, cowlY, cowlZ, roofY, roofZ) {
+  const [y, z] = [roofY - COCKPIT_VIEW.headroom, roofZ - COCKPIT_VIEW.back];
+  const pitch = Math.max(-0.1, Math.min(0.1, Math.atan2(y - cowlY, cowlZ - z) - COCKPIT_VIEW.dash));
+  return { x, y, z, pitch, hit: (y * (cowlZ - z)) / Math.max(0.01, y - cowlY) };
 }
 
 /**
@@ -512,22 +507,25 @@ export function buildCockpit(model) {
   const halfIn = sc[6] - 0.07;
   const roofY = sr[7];
   const cowlY = sc[7];
-  const dx = def.driver * Math.min(0.4, halfIn * 0.45);
-  const eye = new THREE.Vector3(dx, roofY - 0.23, roofZ - 0.48);
-  const dashBack = eye.z + 0.64;
+  const dx = def.driver * Math.min(0.4, halfIn * 0.38);
+  const cam = cockpitCamera(dx, cowlY, cowlZ, roofY, roofZ);
+  const eye = new THREE.Vector3(cam.x, cam.y, cam.z);
+  const end = cowlZ + 0.02;
+  const dashBack = Math.min(eye.z + 0.5, end - 0.2);
+  // The dash's lip: at the belt line, or as low as it takes to stay under the instruments.
+  const lipY = Math.min(beltY, eye.y - Math.tan(0.72 + cam.pitch) * (dashBack - eye.z));
   // Under the seats: at the cowl the body's edge runs over the front wheels.
-  const floorY = k.at(eye.z)[1] + 0.02;
-  const cam = cockpitCamera(eye, cowlY, cowlZ, roofY);
+  const floorY = k.at(roofZ - 0.48)[1] + 0.02;
   const b = new MeshBuilder();
   const dark = (/** @type {number} */ c, /** @type {number} */ f) => new THREE.Color(c).multiplyScalar(f);
 
   const pod = BINNACLES[spec.id] || BINNACLES.hayate;
   const scale = BINNACLE.scale;
-  const z = dashBack + BINNACLE.z;
-  const end = cowlZ + 0.02;
   /** The top of the dash at a depth. @param {number} at */
-  const topY = (at) => beltY + (cowlY - beltY) * Math.min(1, Math.max(0, (at - dashBack) / Math.max(0.05, end - dashBack)));
-  const center = new THREE.Vector3(dx, beltY + BINNACLE.y, z);
+  const topY = (at) => lipY + (cowlY - lipY) * Math.min(1, Math.max(0, (at - dashBack) / Math.max(0.05, end - dashBack)));
+  /** How high a point `ahead` of the driver's head is that shows `low` radians under the middle of the picture. @param {number} low @param {number} ahead */
+  const under = (low, ahead) => cam.y - Math.tan(low + cam.pitch) * ahead;
+  const center = new THREE.Vector3(dx, under(BINNACLE.low, BINNACLE.z), eye.z + BINNACLE.z);
   const frame = podFrame(center, center.clone().add(new THREE.Vector3(0, Math.sin(BINNACLE.lean), -Math.cos(BINNACLE.lean))), scale);
 
   const edge = new THREE.Color(cab.trim).lerp(new THREE.Color(0xd8dce2), 0.75);
@@ -548,7 +546,7 @@ export function buildCockpit(model) {
       return /** @type {[number, number, number]} */ ([x, topY(at) + (j === line.length ? 0.003 : 0), at]);
     }
     const [dz, dy] = line[j];
-    return /** @type {[number, number, number]} */ ([x, beltY + dy - 0.012 * u ** 4, dashBack + dz - 0.022 * (1 - u * u)]);
+    return /** @type {[number, number, number]} */ ([x, lipY + dy - 0.012 * u ** 4, dashBack + dz - 0.022 * (1 - u * u)]);
   };
   for (let i = 0; i < cols; i++) {
     for (let j = 0; j <= line.length; j++) {
@@ -563,7 +561,7 @@ export function buildCockpit(model) {
   for (let x = -halfIn + 0.04; x < halfIn - 0.05; x += 0.019) {
     const bow = 0.022 * (1 - (x / halfIn) ** 2);
     for (const at of [dashBack - 0.026 - bow, dashBack + deep * 0.72]) {
-      const y = (at < dashBack ? beltY - 0.012 * (x / halfIn) ** 4 + 0.0025 : topY(at) + 0.005);
+      const y = (at < dashBack ? lipY - 0.012 * (x / halfIn) ** 4 + 0.0025 : topY(at) + 0.005);
       b.quad('soft', [x, y, at], [x + 0.011, y, at], [x + 0.011, y, at + 0.004], [x, y, at + 0.004]);
     }
   }
@@ -580,7 +578,7 @@ export function buildCockpit(model) {
   // The center stack: a block over the lip, its face tipped back, `rise` over the dash. In a narrow car it makes room for the binnacle.
   const aside = -Math.sign(dx) * Math.max(0, 0.161 - (Math.abs(dx) - (pod.w / 2 + 0.044) * scale));
   b.pushMatrix(new THREE.Matrix4().makeTranslation(aside, 0, 0));
-  const [sw, sTop, sLow] = [0.155, beltY + cab.rise, beltY - 0.15];
+  const [sw, sTop, sLow] = [0.155, lipY + cab.rise, lipY - 0.15];
   const [zLow, zTop] = [dashBack - 0.105, dashBack - 0.06];
   const zEnd = dashBack + 0.16;
   b.setColor(cab.pad);
@@ -600,7 +598,7 @@ export function buildCockpit(model) {
 
   // Vents at the dash's two ends.
   for (const s of [1, -1]) {
-    b.pushMatrix(new THREE.Matrix4().makeRotationX(-0.5).premultiply(new THREE.Matrix4().makeRotationY(Math.PI)).setPosition(s * (halfIn - cab.inset - 0.045), beltY + 0.016, dashBack - 0.03));
+    b.pushMatrix(new THREE.Matrix4().makeRotationX(-0.5).premultiply(new THREE.Matrix4().makeRotationY(Math.PI)).setPosition(s * (halfIn - cab.inset - 0.045), lipY + 0.016, dashBack - 0.03));
     b.setColor(cab.pad).box('soft', 0, -0.004, -0.022, 0.1, 0.066, 0.044);
     vent(b, cab, 0, 0, 0.086, 0.052);
     b.pop();
@@ -728,8 +726,8 @@ export function buildCockpit(model) {
   const cupZ = dashBack + 0.075;
   (style.pods ?? []).forEach((_, i) => {
     const r = 0.029;
-    const x = dx - Math.sign(dx) * ((pod.w / 2 + 0.05) * scale + r + 0.012 + i * (r * 2 + 0.006));
-    const at = new THREE.Vector3(x, Math.max(topY(cupZ), Math.abs(x - aside) < 0.155 + r ? beltY + cab.rise * 0.72 : 0) + r + 0.004, cupZ);
+    const x = dx - Math.sign(dx) * ((pod.w / 2 + 0.05) * scale + r + 0.032 + i * (r * 2 + 0.006));
+    const at = new THREE.Vector3(x, Math.max(topY(cupZ), Math.abs(x - aside) < 0.155 + r ? lipY + cab.rise * 0.72 : 0) + r + 0.004, cupZ);
     const turn = new THREE.Matrix4().lookAt(new THREE.Vector3(cam.x, cam.y, cam.z), at, new THREE.Vector3(0, 1, 0)).setPosition(at);
     b.pushMatrix(turn);
     b.setColor(0x141518).cylinder('hard', 0, 0, -0.012, r, 0.036, 18, 'z');
@@ -750,7 +748,8 @@ export function buildCockpit(model) {
   }
 
   const wheel = new THREE.Group();
-  wheel.position.set(dx, beltY + WHEEL.y, dashBack + WHEEL.z);
+  const RIM = 0.19;
+  wheel.position.set(dx, under(WHEEL.low, WHEEL.z + RIM * Math.sin(WHEEL.tilt)) - RIM * Math.cos(WHEEL.tilt), eye.z + WHEEL.z);
   wheel.rotation.x = WHEEL.tilt;
   wheel.updateMatrix();
   // The column with its stalks stands still, so it belongs to the shell: a round shroud from the dash to the hub, on the wheel's own axis.
@@ -771,7 +770,7 @@ export function buildCockpit(model) {
   const over = (/** @type {number} */ i, /** @type {number} */ j) => {
     const t = j / rows;
     const from = new THREE.Vector3(arch[i][0], arch[i][1], -0.02).applyMatrix4(frame.matrix);
-    const at = from.z + BINNACLE.run * t;
+    const at = from.z + Math.min(BINNACLE.run, end - 0.03 - from.z) * t;
     const pad = topY(at) - 0.004;
     const fall = 1 - t * t * (3 - 2 * t);
     return /** @type {[number, number, number]} */ ([dx + (from.x - dx) * (1 + 0.12 * t), pad + (from.y - pad) * fall, at]);
@@ -779,7 +778,8 @@ export function buildCockpit(model) {
   b.setColor(cab.pad);
   for (let i = 0; i + 1 < arch.length; i++) for (let j = 0; j < rows; j++) b.quad('soft', over(i, j), over(i + 1, j), over(i + 1, j + 1), over(i, j + 1));
 
-  const o = { local: true, side: THREE.DoubleSide, vertexColors: true };
+  // The roof keeps half of the light outside out, or the lamps of the street wash the cabin's own away.
+  const o = { local: 0.45, side: THREE.DoubleSide, vertexColors: true };
   const tile = grain();
   const own = new THREE.Color(cab.light);
   const lamp = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ at, /** @type {number} */ k, color = own) => ({ p: new THREE.Vector3(x, y, at), c: color.clone().multiplyScalar(k) });

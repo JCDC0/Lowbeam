@@ -171,23 +171,9 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 
 /* Garage */
 
-#garage .head {
-  position: absolute;
-  left: 4vw;
-  top: 4vh;
-}
-#garage .head .label {
-  font-family: var(--font-display);
-  font-size: clamp(16px, 2vw, 28px);
-  letter-spacing: 0.3em;
-}
-#garage .head .count {
-  margin-top: 6px;
-  font-family: var(--font-display);
-  font-size: 12px;
-  letter-spacing: 0.3em;
-  color: var(--amber);
-}
+#garage .mn-head { position: absolute; top: 4.4vh; left: 4.5vw; right: 4.5vw; }
+#garage .count { margin-left: 1em; color: var(--ink-dim); font-weight: 400; }
+#garage .hints { left: calc(4.5vw - 14px); text-align: left; }
 #garage .card {
   position: absolute;
   right: 3vw;
@@ -1707,6 +1693,11 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   right: 1.5vw;
   bottom: calc(2vh + clamp(200px, 21vw, 300px) * 0.96);
 }
+/* From the driver's seat there is no speedometer under it, only the damage. */
+#ui:has(.no-dials) .ph-right.standalone { bottom: calc(2vh + 84px); }
+/* And the instruments are in the middle: the police stand beside them, the skills under them. */
+#ui:has(.no-dials) #pursuit-hud .ph-police { left: 28.5%; width: 22vw; bottom: 14vh; }
+#ui:has(.no-dials) #weapons-hud .wh-cluster { bottom: 0; }
 .ph-bounty-block {
   display: flex;
   flex-direction: column;
@@ -2221,7 +2212,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   display: none;
   position: absolute;
   left: 50%;
-  top: 50%;
+  top: 40%;
   transform: translate(-50%, -50%);
   font-family: var(--font-display);
   font-size: 26px;

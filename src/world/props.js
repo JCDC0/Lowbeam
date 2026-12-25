@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
+import { playAt } from './buildings.js';
 import { SHOP_SIGN_ATLAS, awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopfrontAtlas, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
@@ -39,13 +40,13 @@ export const BUILDING_TRIS = {
   townhouse: 300,
   machiya: 300,
   warehouse: 300,
-  garage: 300,
+  garage: 700,
   factory: 300,
   konbini: 200,
   rooftop: 200,
-  garden: 260,
-  store: 260,
-  yard: 260,
+  garden: 900,
+  store: 400,
+  yard: 1400,
 };
 
 const _c = new THREE.Color();
@@ -319,7 +320,6 @@ const ROOF_TINTS = [0x3a3d44, 0x4a3530, 0x34404a, 0x575a5e, 0x5c3f2c];
 const METAL_TINTS = [0xc4cacd, 0xa9b4b8, 0x8fa3a8, 0xb8b0a0, 0x9ca88f, 0x7f97b0];
 const AWNING_TINTS = [0xc0281e, 0x1f7a3e, 0x1d4fa6, 0xd8781e, 0x6a3a22, 0x2a2c30];
 const SHOP_TINTS = [0xfff4e0, 0xe6f2ff, 0xffe8d8, 0xf4ffe8];
-const CAR_TINTS = [0xe8e8e6, 0x1a1c20, 0x9aa0a6, 0xb01e1e, 0x1d3f8a, 0xd8d0b8, 0x3a5a3a, 0x5a5e66];
 const TILE_LO = new THREE.Color(0xb5a48e);
 const TILE_HI = new THREE.Color(0x8d9a94);
 const _tile = new THREE.Color();
@@ -1194,6 +1194,34 @@ function shed(b, rng, bd, hw, hd) {
     for (const vx of [-hw * 0.4, hw * 0.35]) {
       boxFaces(b, 'roof', vx, h + 1.45, 0, 0.9, 0.7, 0.9, { bottom: false, base: 0x767a80 });
     }
+  } else if (garage && bd.seed % 3) {
+    // A barrel roof, its sheet a little over the walls.
+    const n = 10;
+    const [rise, o] = [bd.d * 0.17, 0.35];
+    const at = (/** @type {number} */ i) => {
+      const a = (i / n) * Math.PI;
+      // The back stays flat: another building may stand against it.
+      return [Math.max(-hd, Math.cos(a) * (hd + o)), h + 0.04 + Math.sin(a) * rise];
+    };
+    for (let i = 0; i < n; i++) {
+      const [[z0, y0], [z1, y1]] = [at(i), at(i + 1)];
+      b.setColor(_c2.setRGB(...shadeRgb(0x656b72, 0.8 + 0.4 * Math.sin(((i + 0.5) / n) * Math.PI))));
+      b.quad('metal', [-hw - o, y0, z0], [hw + o, y0, z0], [hw + o, y1, z1], [-hw - o, y1, z1], [0, i * 0.3, bd.w / 5, i * 0.3 + 0.3]);
+      const c = shadeRgb(tint, 0.92);
+      const e = shadeRgb(0x3c4046, 1);
+      for (const s of [1, -1]) {
+        const [p, q] = [Math.max(-hd, Math.min(hd, z0)), Math.max(-hd, Math.min(hd, z1))];
+        vquad(b, 'roof', [s * hw, h - 0.02, p], [s * hw, h - 0.02, q], [s * hw, y1 - 0.02, q], [s * hw, y0 - 0.02, p], c, c, c, c);
+        vquad(b, 'roof', [s * (hw + o), y0 - 0.16, z0], [s * (hw + o), y1 - 0.16, z1], [s * (hw + o), y1, z1], [s * (hw + o), y0, z0], e, e, e, e);
+      }
+    }
+    for (const s of [1, -1]) {
+      b.setColor(0x3c4046);
+      if (s > 0) b.cylinder('roof', 0, h + 0.02, hd + o, 0.09, bd.w + 2 * o, 8, 'x');
+      b.setColor(0x9aa0a4);
+      b.cylinder('roof', s * hw * 0.45, h + rise + 0.25, 0, 0.32, 0.55, 12, 'y');
+      ball(b, 'roof', s * hw * 0.45, h + rise + 0.55, 0, 0.4, 0xb4b9bc, { flat: 0.6 });
+    }
   } else {
     const ridge = h + Math.min(2.4, bd.d * 0.08);
     b.quad('roof', [-hw, h, hd], [hw, h, hd], [hw, ridge, 0], [-hw, ridge, 0]);
@@ -1473,7 +1501,7 @@ function machiya(b, rng, bd, hw, hd) {
 }
 
 /**
- * Coin parking lot: marked bays, low curb, parked cars and the lit P sign by the street.
+ * Coin parking lot: marked bays, low curb and the lit P sign by the street.
  * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
  */
 function parking(b, rng, bd, hw, hd) {
@@ -1484,14 +1512,6 @@ function parking(b, rng, bd, hw, hd) {
   b.box('roof', 0, 0.35, -hd + 0.1, bd.w, 0.18, 0.2);
   b.box('roof', -hw + 0.1, 0.35, 0, 0.2, 0.18, bd.d);
   b.box('roof', hw - 0.1, 0.35, 0, 0.2, 0.18, bd.d);
-  for (const car of bd.cars || []) {
-    b.push(car.u, 0.3, car.v);
-    b.setColor(CAR_TINTS[car.color % CAR_TINTS.length]);
-    b.box('roof', 0, 0.62, 0, 1.72, 0.72, 4.3);
-    b.setColor(0x22272e);
-    b.box('roof', 0, 1.26, -0.2, 1.5, 0.56, 2.2);
-    b.pop();
-  }
   const px = hw - 0.5;
   const pz = hd - 0.5;
   b.setColor(0x8a8e94);
@@ -1501,63 +1521,189 @@ function parking(b, rng, bd, hw, hd) {
   b.quad('shopsign', [px + 0.62, 3.6, pz - 0.09], [px - 0.62, 3.6, pz - 0.09], [px - 0.62, 4.6, pz - 0.09], [px + 0.62, 4.6, pz - 0.09], shopSignUv(8));
 }
 
-/**
- * Small hedged garden lot (8 to 13 m square): flat green patch, 0.9 m hedge on three sides,
- * one or two simple trees, and a bench or stones. No new texture; under 260 triangles.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
- */
-function garden(b, rng, bd, hw, hd) {
-  boxFaces(b, 'roof', 0, 0, 0, bd.w, 0.64, bd.d, { bottom: false, base: 0x5d6040, topK: 1.04, sideK: 0.8 });
-  boxFaces(b, 'roof', 0, 0.77, -hd + 0.3, bd.w, 0.9, 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
-  boxFaces(b, 'roof', -hw + 0.3, 0.77, 0.3, 0.6, 0.9, bd.d - 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
-  boxFaces(b, 'roof', hw - 0.3, 0.77, 0.3, 0.6, 0.9, bd.d - 0.6, { bottom: false, base: 0x3c472b, topK: 1.12, sideK: 0.92 });
-  for (const tr of bd.trees || []) {
-    const s = tr.s;
-    b.setColor(0x4f3a26);
-    b.cylinder('roof', tr.u, 0.32 + 0.55 * s, tr.v, 0.14 * s, 1.1 * s, 4, 'y', { caps: false });
-    if (tr.kind === 0) {
-      b.setColor(0x3d4a2c);
-      b.cone('roof', tr.u, 0.32 + 0.9 * s, tr.v, 0.85 * s, 2.2 * s, 5);
-    } else {
-      boxFaces(b, 'roof', tr.u, 0.32 + 1.65 * s, tr.v, 1.35 * s, 1.25 * s, 1.35 * s, { bottom: false, base: rng.chance(0.5) ? 0x4a5531 : 0x5c5f36, topK: 1.1 });
-    }
+/** A ball pressed flat by `flat`, its corners moved by `rough`: a boulder, a bush, a knob. @param {MeshBuilder} b @param {string} key @param {number} x @param {number} y its middle @param {number} z @param {number} r @param {number | THREE.Color} color @param {{ flat?: number, rough?: number, seed?: number, n?: number }} [o] */
+function ball(b, key, x, y, z, r, color, { flat = 1, rough = 0, seed = 1, n = 8 } = {}) {
+  const rows = Math.max(3, n / 2);
+  const at = (/** @type {number} */ i, /** @type {number} */ j) => {
+    const [lat, lon] = [(j / rows - 0.5) * Math.PI, ((i % n) / n) * Math.PI * 2];
+    const k = r * (1 + rough * Math.sin(seed * 7.1 + (i % n) * 2.3 + j * 4.7) * (j > 0 && j < rows ? 1 : 0));
+    return /** @type {V3} */ ([x + Math.cos(lat) * Math.cos(lon) * k, y + Math.sin(lat) * k * flat, z + Math.cos(lat) * Math.sin(lon) * k]);
+  };
+  const shade = (/** @type {number} */ j) => shadeRgb(color, 0.7 + 0.42 * (j / rows));
+  for (let j = 0; j < rows; j++) for (let i = 0; i < n; i++) vquad(b, key, at(i + 1, j), at(i, j), at(i, j + 1), at(i + 1, j + 1), shade(j), shade(j), shade(j + 1), shade(j + 1));
+}
+
+/** A park bench facing +v: slats on two bent feet. @param {MeshBuilder} b @param {number} u @param {number} v @param {number} y */
+function parkBench(b, u, v, y) {
+  for (const [dy, dv, h, d] of [[0.44, 0.16, 0.05, 0.11], [0.45, 0.02, 0.05, 0.11], [0.45, -0.12, 0.05, 0.11], [0.64, -0.24, 0.11, 0.04], [0.8, -0.29, 0.11, 0.04]]) {
+    boxFaces(b, 'roof', u, y + dy, v + dv, 1.7, h, d, { base: 0x8a5f38, topK: 1.12, sideK: 0.92 });
   }
-  if (bd.bench) {
-    const { u, v } = bd.bench;
-    boxFaces(b, 'roof', u, 0.77, v, 1.6, 0.08, 0.42, { bottom: false, base: 0x7a5838, topK: 1.1, sideK: 0.9 });
-    boxFaces(b, 'roof', u, 1.0, v - 0.18, 1.6, 0.36, 0.07, { bottom: false, base: 0x7a5838, topK: 1.08, sideK: 0.92 });
-  }
-  for (const st of bd.stones || []) {
-    b.setColor(0x7d7b74);
-    b.cone('roof', st.u, 0.32, st.v, st.s * 0.65, st.s * 0.55, 4);
+  b.setColor(0x2c3034);
+  for (const s of [-0.66, 0.66]) {
+    b.cylinder('roof', u + s, y + 0.21, v + 0.14, 0.03, 0.42, 6, 'y', { caps: false });
+    b.cylinder('roof', u + s, y + 0.42, v - 0.22, 0.03, 0.84, 6, 'y', { caps: false });
+    b.cylinder('roof', u + s, y + 0.41, v - 0.03, 0.025, 0.4, 6, 'z', { caps: false });
   }
 }
 
 /**
- * Small metal storehouse (4 to 6 by 3 to 4 m, 2.6 m high) with shutter door, low sloped roof,
- * boxes and a gas bottle beside the front wall. Under 260 triangles.
+ * What children find in a park: a slide, a swing or two spring riders, by the lot's seed. Its box for the collisions is `PLAY_BOX` in `buildings.js`.
+ * @param {MeshBuilder} b @param {number} kind @param {number} u @param {number} v @param {number} y
+ */
+function playThing(b, kind, u, v, y) {
+  const pipe = (/** @type {number} */ x, /** @type {number} */ py, /** @type {number} */ z, /** @type {number} */ len, /** @type {'x' | 'y' | 'z'} */ axis, r = 0.035) => b.cylinder('roof', u + x, y + py, v + z, r, len, 7, axis, { caps: false });
+  if (kind === 0) {
+    b.setColor(0x2f77b0);
+    for (const s of [-0.32, 0.32]) {
+      pipe(s, 0.75, -0.95, 1.5, 'y');
+      pipe(s, 1.05, -0.4, 2.1, 'y');
+      pipe(s, 2.0, -0.68, 0.6, 'z');
+    }
+    b.setColor(0xd8b23c);
+    for (let i = 0; i < 4; i++) pipe(0, 0.3 + i * 0.32, -0.95, 0.64, 'x', 0.025);
+    boxFaces(b, 'roof', u, y + 1.42, v - 0.68, 0.7, 0.06, 0.6, { base: 0xd8b23c });
+    // The chute, hollow, running out level at its foot.
+    const line = [[-0.38, 1.44], [0.1, 1.12], [0.6, 0.72], [1.05, 0.38], [1.4, 0.24], [1.7, 0.22]];
+    for (let i = 1; i < line.length; i++) {
+      const [[z0, y0], [z1, y1]] = [line[i - 1], line[i]];
+      const c = shadeRgb(0xc4482f, 1.1);
+      const d = shadeRgb(0xc4482f, 0.8);
+      const p = (/** @type {number} */ x, /** @type {number} */ yy, /** @type {number} */ zz) => /** @type {V3} */ ([u + x, y + yy, v + zz]);
+      vquad(b, 'roof', p(-0.24, y0, z0), p(-0.24, y1, z1), p(0.24, y1, z1), p(0.24, y0, z0), c, c, c, c);
+      for (const s of [1, -1]) {
+        vquad(b, 'roof', p(s * 0.24, y0, z0), p(s * 0.24, y1, z1), p(s * 0.32, y1 + 0.18, z1), p(s * 0.32, y0 + 0.18, z0), d, d, c, c);
+        vquad(b, 'roof', p(s * 0.32, y0 + 0.18, z0), p(s * 0.32, y1 + 0.18, z1), p(s * 0.24, y1, z1), p(s * 0.24, y0, z0), d, d, d, d);
+      }
+    }
+  } else if (kind === 1) {
+    b.setColor(0x3f8a5a);
+    pipe(0, 2.1, 0, 2.7, 'x', 0.045);
+    for (const s of [-1.35, 1.35]) for (const w of [-0.45, 0.45]) {
+      b.push(u + s, y + 1.05, v + w);
+      b.pushMatrix(new THREE.Matrix4().makeRotationX(w * 0.95));
+      b.cylinder('roof', 0, 0, 0, 0.04, 2.28, 7, 'y', { caps: false });
+      b.pop();
+      b.pop();
+    }
+    for (const s of [-0.6, 0.6]) {
+      b.setColor(0x8a8e94);
+      for (const e of [-0.2, 0.2]) pipe(s + e, 1.28, 0, 1.62, 'y', 0.012);
+      boxFaces(b, 'roof', u + s, y + 0.47, v, 0.48, 0.05, 0.2, { base: 0xb0402c });
+    }
+  } else {
+    for (const [s, color] of /** @type {[number, number][]} */ ([[-0.7, 0xd8963c], [0.7, 0x4a90c0]])) {
+      b.setColor(0x44484e);
+      for (let i = 0; i < 4; i++) b.cylinder('roof', u + s, y + 0.06 + i * 0.08, v, 0.13, 0.035, 9, 'y');
+      ball(b, 'roof', u + s, y + 0.58, v, 0.27, color, { flat: 0.8 });
+      ball(b, 'roof', u + s, y + 0.84, v + 0.25, 0.16, color, { n: 6 });
+      b.setColor(0x2c3034);
+      pipe(s, 0.86, 0.1, 0.46, 'x', 0.02);
+    }
+  }
+}
+
+/**
+ * A small park of 8 to 13 m: a lawn that swells a little behind a stone curb, a trodden path, a bench or boulders, something to play or a flower bed.
+ * The trees, the hedges and the grass are real plants (`greenery.js`).
+ * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
+ */
+function garden(b, rng, bd, hw, hd) {
+  boxFaces(b, 'roof', 0, 0, 0, bd.w, 0.64, bd.d, { bottom: false, top: false, base: 0x8b877c, sideK: 0.9 });
+  const n = 8;
+  const swell = (/** @type {number} */ i, /** @type {number} */ j) => 0.325 + 0.17 * Math.sin((i / n) * Math.PI) * Math.sin((j / n) * Math.PI);
+  const at = (/** @type {number} */ i, /** @type {number} */ j) => /** @type {V3} */ ([-hw + (bd.w * i) / n, swell(i, j), -hd + (bd.d * j) / n]);
+  const shades = Array.from({ length: (n + 1) ** 2 }, () => shadeRgb(rng.chance(0.3) ? 0x6b6a3a : 0x4f6433, rng.range(0.82, 1.12)));
+  const of = (/** @type {number} */ i, /** @type {number} */ j) => shades[j * (n + 1) + i];
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) vquad(b, 'roof', at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j), of(i, j + 1), of(i + 1, j + 1), of(i + 1, j), of(i, j));
+  const curb = 0xa19c8f;
+  boxFaces(b, 'roof', 0, 0.36, hd - 0.09, bd.w, 0.12, 0.18, { bottom: false, base: curb });
+  boxFaces(b, 'roof', 0, 0.36, -hd + 0.09, bd.w, 0.12, 0.18, { bottom: false, base: curb });
+  for (const s of [1, -1]) boxFaces(b, 'roof', s * (hw - 0.09), 0.36, 0, 0.18, 0.12, bd.d - 0.36, { bottom: false, front: false, back: false, base: curb });
+
+  // The path comes in by the gap in the hedge and loses itself in the lawn.
+  const lift = (/** @type {number} */ u, /** @type {number} */ v) => 0.325 + 0.17 * Math.max(0, Math.sin((u / bd.w + 0.5) * Math.PI) * Math.sin((v / bd.d + 0.5) * Math.PI)) + 0.012;
+  const bend = (bd.seed % 5 - 2) * 0.5;
+  const track = Array.from({ length: 9 }, (_, i) => ({ u: bend * Math.sin((i / 8) * Math.PI), v: hd - 0.15 - (i / 8) * bd.d * 0.62, w: 0.62 * (1 - (i / 8) ** 3 * 0.7) }));
+  for (let i = 1; i < track.length; i++) {
+    const [p, q] = [track[i - 1], track[i]];
+    const c = shadeRgb(0x94835f, 0.9 + (i % 3) * 0.06);
+    vquad(b, 'roof', [p.u - p.w, lift(p.u - p.w, p.v), p.v], [p.u + p.w, lift(p.u + p.w, p.v), p.v], [q.u + q.w, lift(q.u + q.w, q.v), q.v], [q.u - q.w, lift(q.u - q.w, q.v), q.v], c, c, c, c);
+  }
+
+  if (bd.bench) parkBench(b, bd.bench.u - 1.9 * Math.sign(bd.bench.u || 1), -hd + 1.35, 0.34);
+  (bd.stones || []).forEach((st, i) => ball(b, 'roof', st.u, 0.36 + st.s * 0.16, st.v, st.s * 0.72, 0x85827a, { flat: 0.62, rough: 0.16, seed: bd.seed + i }));
+  const play = playAt(bd);
+  if (play) playThing(b, play.kind, play.u, play.v, 0.36);
+  else {
+    // A round bed of flowers.
+    const [u, v] = [bend > 0 ? -hw * 0.42 : hw * 0.42, hd * 0.3];
+    ball(b, 'roof', u, 0.36, v, 0.95, 0x4a3a28, { flat: 0.28, n: 10 });
+    const petals = [0xd84a5a, 0xf0b83c, 0xe8e4dc, 0xb060c0];
+    for (let i = 0; i < 16; i++) {
+      const [a, r] = [i * 2.4, 0.2 + 0.62 * Math.sqrt(i / 16)];
+      ball(b, 'roof', u + Math.cos(a) * r, 0.66 - r * 0.18, v + Math.sin(a) * r, 0.1, petals[(i + bd.seed) % 4], { n: 4 });
+    }
+  }
+}
+
+/**
+ * Small metal storehouse (4 to 6 by 3 to 4 m, 2.6 m high), of three makes: a barrel roof, a gable with eaves, or a lean-to on posts; a shutter, a window
+ * with its light out, a gutter, crates and a gas bottle before it.
  * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
  */
 function store(b, rng, bd, hw, hd) {
   const h = bd.h;
   const tint = rng.pick(METAL_TINTS);
   walls(b, 'metal', hw, hd, h, (len, hh) => [0, 0, len / 4, hh / 4], tint, { underShade: false });
-  const o = 0.2;
-  const yB = h + 0.25;
-  const yF = h + 0.02;
-  const roofTop = shadeRgb(0x52575e, 1.08);
-  const fascia = shadeRgb(0x40444a, 0.92);
-  vquad(b, 'roof', [-hw - o, yF, hd + o], [hw + o, yF, hd + o], [hw + o, yB, -hd - o], [-hw - o, yB, -hd - o], roofTop, roofTop, roofTop, roofTop);
-  vquad(b, 'roof', [-hw - o, yF - 0.12, hd + o], [hw + o, yF - 0.12, hd + o], [hw + o, yF, hd + o], [-hw - o, yF, hd + o], fascia, fascia, fascia, fascia);
-  vquad(b, 'roof', [hw + o, yB - 0.12, -hd - o], [-hw - o, yB - 0.12, -hd - o], [-hw - o, yB, -hd - o], [hw + o, yB, -hd - o], fascia, fascia, fascia, fascia);
-  const dx = -hw * 0.15;
+  const make = bd.seed % 3;
+  const o = 0.24;
+  const roof = [0x52575e, 0x6a3c34, 0x3e5a4e, 0x5c5248][bd.seed % 4];
+  // The roof's line over the depth, from the front eaves to the back ones: height by v.
+  /** @type {[number, number][]} */
+  const line = make === 0 ? Array.from({ length: 11 }, (_, i) => [hd * Math.cos((i / 10) * Math.PI) * (1 + o / hd), h + 0.02 + Math.sin((i / 10) * Math.PI) * hd * 0.55])
+    : make === 1 ? [[hd + o, h - 0.1], [0, h + hd * 0.52], [-hd - o, h - 0.1]] : [[hd + 1.1, h - 0.16], [hd, h + 0.02], [-hd - o, h + 0.34]];
+  for (let i = 1; i < line.length; i++) {
+    const [[v0, y0], [v1, y1]] = [line[i - 1], line[i]];
+    const k = 0.82 + 0.36 * ((y0 + y1) / 2 - h + 0.2) / (hd * 0.7);
+    const [c, under] = [shadeRgb(roof, k), shadeRgb(roof, 0.5)];
+    b.setColor(new THREE.Color().setRGB(c[0], c[1], c[2]));
+    b.quad('metal', [-hw - o, y0, v0], [hw + o, y0, v0], [hw + o, y1, v1], [-hw - o, y1, v1], [0, i * 0.3, bd.w / 3, i * 0.3 + 0.3]);
+    vquad(b, 'roof', [-hw - o, y1 - 0.07, v1], [hw + o, y1 - 0.07, v1], [hw + o, y0 - 0.07, v0], [-hw - o, y0 - 0.07, v0], under, under, under, under);
+    // The gable's end wall under it, and the sheet's edge.
+    for (const s of [1, -1]) {
+      const x = s * hw;
+      const wall = shadeRgb(tint, 0.95);
+      const [p, q] = [Math.max(-hd, Math.min(hd, v0)), Math.max(-hd, Math.min(hd, v1))];
+      vquad(b, 'roof', [x, h - 0.02, p], [x, h - 0.02, q], [x, y1 - 0.05, q], [x, y0 - 0.05, p], wall, wall, wall, wall);
+      const e = s * (hw + o);
+      vquad(b, 'roof', [e, y0 - 0.07, v0], [e, y1 - 0.07, v1], [e, y1, v1], [e, y0, v0], under, under, under, under);
+    }
+  }
+  b.setColor(0x34383d);
+  b.cylinder('roof', 0, line[0][1] - 0.06, line[0][0] + 0.05, 0.055, bd.w + 2 * o, 7, 'x');
+  b.cylinder('roof', hw + 0.1, h / 2 - 0.08, hd + 0.08, 0.04, h - 0.1, 6, 'y', { caps: false });
+  if (make === 2) for (const s of [1, -1]) b.cylinder('roof', s * (hw - 0.1), (h - 0.2) / 2, hd + 0.98, 0.05, h - 0.2, 7, 'y', { caps: false });
+
+  const dx = -hw * 0.3;
   b.setColor(0xb4b8bc);
-  b.quad('shutter', [dx - 0.55, 0.05, hd + 0.05], [dx + 0.55, 0.05, hd + 0.05], [dx + 0.55, 2.0, hd + 0.05], [dx - 0.55, 2.0, hd + 0.05], [0, 0, 1, 1]);
-  frontLedge(b, 'roof', dx - 0.65, dx + 0.65, 2.06, 0.12, hd, 0.26, 0x4c5056);
-  boxFaces(b, 'roof', hw - 0.55, 0.28, hd + 0.24, 0.62, 0.56, 0.44, { back: false, bottom: false, base: 0x9c7f56 });
-  boxFaces(b, 'roof', hw - 0.62, 0.76, hd + 0.22, 0.48, 0.4, 0.36, { back: false, bottom: false, base: 0x7e6444 });
+  b.quad('shutter', [dx - 0.6, 0.05, hd + 0.05], [dx + 0.6, 0.05, hd + 0.05], [dx + 0.6, 2.05, hd + 0.05], [dx - 0.6, 2.05, hd + 0.05], [0, 0, 1, 1]);
+  for (const s of [1, -1]) boxFaces(b, 'roof', dx + s * 0.65, 1.05, hd + 0.05, 0.1, 2.1, 0.1, { back: false, bottom: false, base: 0x4c5056 });
+  frontLedge(b, 'roof', dx - 0.72, dx + 0.72, 2.13, 0.12, hd, 0.2, 0x4c5056);
+  const wx = hw * 0.48;
+  boxFaces(b, 'roof', wx, 1.55, hd + 0.03, 1.0, 0.8, 0.06, { back: false, base: 0xb9bcb6 });
+  boxFaces(b, 'roof', wx, 1.55, hd + 0.045, 0.86, 0.66, 0.06, { back: false, base: 0x1c2630, topK: 1, sideK: 1 });
+  boxFaces(b, 'roof', wx, 1.55, hd + 0.07, 0.04, 0.66, 0.03, { back: false, base: 0xb9bcb6 });
+  for (const [x, y, s, turn] of [[hw - 0.55, 0.26, 0.52, 0.2], [hw - 0.62, 0.71, 0.38, -0.35]]) {
+    b.push(x, y, hd + 0.36);
+    b.pushMatrix(new THREE.Matrix4().makeRotationY(turn));
+    boxFaces(b, 'roof', 0, 0, 0, s, s, s * 0.85, { bottom: false, base: 0x9c7f56 });
+    boxFaces(b, 'roof', 0, s * 0.18, 0, s + 0.03, 0.05, s * 0.85 + 0.03, { base: 0x7e6444 });
+    b.pop();
+    b.pop();
+  }
   b.setColor(0xc6cacd);
-  b.cylinder('metal', -hw + 0.42, 0.6, hd + 0.22, 0.16, 1.2, 5, 'y', { caps: true });
+  b.cylinder('metal', -hw + 0.34, 0.55, hd + 0.24, 0.15, 1.1, 10, 'y', { caps: true });
+  ball(b, 'roof', -hw + 0.34, 1.1, hd + 0.24, 0.15, 0xaeb4b8, { flat: 0.7 });
 }
 
 /**
@@ -1576,6 +1722,21 @@ function yard(b, _rng, bd) {
     b.setColor(_c2.set(ct.color).multiplyScalar(0.72));
     const y0 = 0.32 + ct.y + 0.08;
     const y1 = 0.32 + ct.y + ct.h - 0.08;
+    // The frame stands proud of the corrugated walls: posts at the corners, rails between them.
+    const frame = _c2.set(ct.color).multiplyScalar(0.86).getHex();
+    for (const s of [1, -1]) {
+      for (const w of [1, -1]) boxFaces(b, 'roof', ct.u + s * (sx / 2 - 0.05), cy, ct.v + w * (sz / 2 - 0.05), 0.18, ct.h + 0.02, 0.18, { bottom: false, base: frame });
+      for (const y of [cy - ct.h / 2 + 0.07, cy + ct.h / 2 - 0.05]) {
+        boxFaces(b, 'roof', ct.u, y, ct.v + s * (sz / 2 - 0.02), sx - 0.2, 0.13, 0.12, { left: false, right: false, base: frame });
+        boxFaces(b, 'roof', ct.u + s * (sx / 2 - 0.02), y, ct.v, 0.12, 0.13, sz - 0.2, { front: false, back: false, base: frame });
+      }
+    }
+    b.setColor(0xb8bcc0);
+    for (const k of [-0.62, -0.22, 0.22, 0.62]) {
+      if (ct.alongZ) b.cylinder('roof', ct.u + k, cy, ct.v + sz / 2 + 0.06, 0.022, ct.h - 0.3, 5, 'y', { caps: false });
+      else b.cylinder('roof', ct.u + sx / 2 + 0.06, cy, ct.v + k, 0.022, ct.h - 0.3, 5, 'y', { caps: false });
+    }
+    b.setColor(_c2.set(ct.color).multiplyScalar(0.72));
     if (ct.alongZ) {
       const z = ct.v + sz / 2 + 0.02;
       b.quad('shutter', [ct.u - sx / 2 + 0.12, y0, z], [ct.u + sx / 2 - 0.12, y0, z], [ct.u + sx / 2 - 0.12, y1, z], [ct.u - sx / 2 + 0.12, y1, z], [0, 0, 1, 1]);
@@ -1586,10 +1747,12 @@ function yard(b, _rng, bd) {
   }
   for (const pr of bd.yardProps || []) {
     if (pr.kind === 'pallet') {
-      boxFaces(b, 'roof', pr.u, 0.4, pr.v, 1.2, 0.16, 1.0, { bottom: false, base: 0x8c6d48, topK: 1.06, sideK: 0.85 });
+      for (const s of [-0.44, 0, 0.44]) boxFaces(b, 'roof', pr.u, 0.38, pr.v + s, 1.2, 0.1, 0.12, { bottom: false, base: 0x7a5e3c });
+      for (let i = 0; i < 6; i++) boxFaces(b, 'roof', pr.u - 0.52 + i * 0.208, 0.445, pr.v, 0.15, 0.03, 1.0, { bottom: false, base: 0x94744c, topK: 1.02 + (i % 3) * 0.05 });
     } else {
       b.setColor(pr.color ?? 0x365878);
-      b.cylinder('metal', pr.u, 0.76, pr.v, 0.29, 0.88, 5, 'y', { caps: true });
+      b.cylinder('metal', pr.u, 0.76, pr.v, 0.29, 0.88, 12, 'y', { caps: true });
+      for (const y of [0.34, 0.62, 0.9, 1.19]) b.cylinder('roof', pr.u, y, pr.v, 0.305, 0.03, 12, 'y');
     }
   }
 }
