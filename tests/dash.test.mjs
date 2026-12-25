@@ -64,3 +64,19 @@ test('the face and the small gauges have their own places in the texture', () =>
     assert.ok(pl >= 0 && pr <= 1 && pb >= 0 && pt <= b, `gauge ${i} lies in the face`);
   }
 });
+
+test('a scale goes as far as its car, the odometer counts, and the screen shows what is going on', () => {
+  const texts = (spec, over) => {
+    const said = [];
+    const g = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'fillText' ? (t) => said.push(t) : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+    drawBack(/** @type {any} */ (g), DASHES[spec.id], spec);
+    drawLive(/** @type {any} */ (g), DASHES[spec.id], spec, { ...createGauges(spec), ...over });
+    return said;
+  };
+  const top = { hayate: 203, rampart: 245, vespera: 293, hachi: 216, senko: 267, suzaku: 289 };
+  for (const [id, kmh] of Object.entries(top)) assert.ok(DASHES[id].top > kmh && DASHES[id].top < kmh + 60, `${id}: a scale to ${DASHES[id].top} for ${kmh} km/h`);
+  const hayate = CARS.find((c) => c.id === 'hayate');
+  assert.ok(texts(hayate, { km: 100.4 }).join('').includes('0843134'), 'its own 84,213 km and the player\'s 100.4');
+  const tsurugi = CARS.find((c) => c.id === 'tsurugi');
+  for (const [mode, word] of [['drive', 'DRIVE'], ['race', 'RACE'], ['pursuit', 'PURSUIT']]) assert.ok(texts(tsurugi, { mode }).includes(word));
+});

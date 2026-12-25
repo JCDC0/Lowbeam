@@ -49,6 +49,11 @@ export function createGauges(spec) {
     /** The nitrous bottle 0..1 and whether it flows. */
     n2o: 1,
     n2oOn: false,
+    hull: 1,
+    /** For the cabin alone, set by the Drive: kilometers driven in this car, the hour, and what is going on. */
+    km: 0,
+    hour: 21,
+    mode: /** @type {'drive' | 'race' | 'pursuit'} */ ('drive'),
   };
 }
 
@@ -84,6 +89,7 @@ export function stepGauges(g, spec, s, dt) {
   g.blown = s.blown;
   g.n2o = s.n2o;
   g.n2oOn = s.n2oOn;
+  g.hull = s.hull;
 
   const rpmFrac = clamp(s.rpm / eng.redline, 0, 1);
   const vacuum = on ? -0.55 - 0.2 * rpmFrac : 0;

@@ -234,6 +234,8 @@ export class Drive {
     /** Shifts asked for and not yet made. */
     this.shiftAsk = { up: false, down: false };
     /** How many of the FIRST_WORDS have been said; a save from before them has money in it. */
+    /** Kilometers driven by car (`spec.id`). @type {Record<string, number>} */
+    this.odo = store.get('odo', {});
     this.told = store.get('told', store.get('money', null) === null ? 0 : FIRST_WORDS.length);
     this.driven = 0;
     this.money = store.get('money', ECONOMY.startMoney);
@@ -3041,6 +3043,15 @@ export class Drive {
       }
     }
     stepGauges(this.gauges, spec, s, dt);
+    // The odometer, each car's own; a customer's car keeps none.
+    if (!this.own) {
+      const before = this.odo[spec.id] ?? 0;
+      this.odo[spec.id] = before + (s.speed * dt) / 1000;
+      if (Math.floor(before * 2) !== Math.floor(this.odo[spec.id] * 2)) store.set('odo', this.odo);
+    }
+    this.gauges.km = this.own ? 0 : this.odo[spec.id];
+    this.gauges.hour = this.world.hour;
+    this.gauges.mode = this.police.active ? 'pursuit' : this.duel || this.rally || this.races.joined ? 'race' : 'drive';
     car.cockpit.update(this.gauges, dt);
     const cockpit = this.rig.view === 'cockpit';
     this.cluster.show(true);

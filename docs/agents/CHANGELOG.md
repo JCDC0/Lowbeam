@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.58.0 (2026-12-25)
+
+- The cabins are built square into the car (Jc): the whole steering wheel is in view, on a column that comes out of the dash, its top leaning away from the driver as in a real car. Before, it leaned the wrong way and half of it was cut off.
+- The instruments sit in the dash and are read through the wheel; their hood runs out into it.
+- Detailed instruments for every car: a scale up to what the car does, small marks, chrome rings, needles with a shade, an odometer that counts the kilometers driven in that car, warning lamps for engine, heat, fuel and body.
+- The Hayate has a shift light, the Rampart a clock on the dash, the Hachi a digital one, the Hikari's tubes and the Tsurugi's screen are laid out anew; the Tsurugi's turns amber in a race and red in a pursuit.
+- Pedals, a carpet and mats with a colored border, light at the feet. The floor of four cars lay 40 cm too high.
+
 ## 0.57.0 (2026-12-25)
 
 - A car is bent where it was hit (Jc): a front corner, both of them, a rear corner, the tail, one side. Until half its damage nothing else gives way, the roof neither; before, one blow pushed in the whole front, and from 50 km/h on the roof came down as well.

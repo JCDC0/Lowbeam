@@ -41,6 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Cabins square in the car, the whole wheel in view, detailed dials (0.58.0) | all eight seen by dusk and night; not driven from the seat by hand. For Jc: whether the HUD speedometer should go away in this view, now that the dials can be read |
 | Damage where the car was hit, lights and flames on the bent body (0.57.0) | every part seen on all eight cars, on traffic and police; real contacts tested in Node; frame time the same with 40 dented cars. Not driven by hand: how fast dents add up is a guess (`dentBy` scales 44 for the player, 22 for the others) |
 | Roads, floors, crossings, rails and lots checked over the whole map (0.55.0, 0.56.0) | measured everywhere, about twenty places seen; not driven by hand. Open: 8 small faults of the crossings' pavement (three on purpose), steps of 0.18 m at most, 54 corners where two roads' fences come within 2.2 m |
 | Main menu after ulolTris, loading bar (0.53.0) | looked at from 800x500 to 1920x1080; the bar gliding while the page is blocked is by design, not seen. The settings, controls and pause screens wear the same dress since 0.54.0 |
@@ -90,7 +91,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 
 ## Next
 
-- **0.58.0 and 0.59.0, Jc 2026-12-25** (`tasks/P28-1-cabins-dials-and-rounder-cars.md`): cabins built square in the car with the whole wheel in view and detailed dials a car, then no blocky look on any kind of car.
+- **0.59.0, Jc 2026-12-25** (`tasks/P28-1-cabins-dials-and-rounder-cars.md`, part C): no blocky look on any kind of car.
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: one SAKAMACHI street at 11.4 %.
 

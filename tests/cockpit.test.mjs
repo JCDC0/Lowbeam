@@ -4,120 +4,52 @@ import * as THREE from 'three';
 import { CARS } from '../src/vehicles/specs.js';
 import { BODIES, Kit } from '../src/vehicles/models.js';
 import { STEER_RATIO, buildCockpit } from '../src/vehicles/cockpit.js';
-import { DASHES } from '../src/vehicles/dash.js';
+import { DASH, DASHES } from '../src/vehicles/dash.js';
 
-/** Recorded from `buildCockpit` when the cabins were laid out: what stands in the binnacle must not move the view. */
-const BASELINE = [
-  {
-    id: 'hayate',
-    eye: { x: -0.34650000000000003, y: 1.19, z: -0.39999999999999997 },
-    camera: { x: -0.34650000000000003, y: 1.2406015037593985, z: -0.14999999999999997, pitch: 0.17, hit: 5 },
-    wheelPos: { x: -0.34650000000000003, y: 0.940391580601803, z: 0.12009530161555713 },
-    binnaclePos: { x: -0.34650000000000003, y: 1.0155, z: 0.36000000000000004 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'rampart',
-    eye: { x: 0.38700000000000007, y: 1.1, z: -0.6 },
-    camera: { x: 0.38700000000000007, y: 1.2106537530266344, z: -0.35, pitch: 0.17, hit: 5 },
-    wheelPos: { x: 0.38700000000000007, y: 0.9286089804647281, z: -0.07990469838444288 },
-    binnaclePos: { x: 0.38700000000000007, y: 1.0276, z: 0.16000000000000003 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'vespera',
-    eye: { x: 0.3824065602620443, y: 0.9099999999999999, z: -0.26 },
-    camera: { x: 0.3824065602620443, y: 1.0499999999999998, z: -0.010000000000000009, pitch: 0.17, hit: 5.68584018372598 },
-    wheelPos: { x: 0.3824065602620443, y: 0.7660331400951569, z: 0.2600953016155571 },
-    binnaclePos: { x: 0.3824065602620443, y: 0.865367786399129, z: 0.5 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'tsurugi',
-    eye: { x: -0.38700000000000007, y: 1.08, z: -0.27999999999999997 },
-    camera: { x: -0.38700000000000007, y: 1.1209068010075567, z: -0.02999999999999997, pitch: 0.17, hit: 5.000000000000001 },
-    wheelPos: { x: -0.38700000000000007, y: 0.8326717113043502, z: 0.24009530161555714 },
-    binnaclePos: { x: -0.38700000000000007, y: 0.9234545454545455, z: 0.48000000000000004 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'hikari',
-    eye: { x: -0.35100000000000003, y: 1.05, z: -0.39999999999999997 },
-    camera: { x: -0.35100000000000003, y: 1.141025641025641, z: -0.14999999999999997, pitch: 0.17, hit: 5 },
-    wheelPos: { x: -0.35100000000000003, y: 0.8438615677191711, z: 0.12009530161555713 },
-    binnaclePos: { x: -0.35100000000000003, y: 0.9200315068493151, z: 0.36000000000000004 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'hachi',
-    eye: { x: -0.321750430982171, y: 1.07, z: -0.38 },
-    camera: { x: -0.321750430982171, y: 1.0844884497009686, z: -0.13, pitch: 0.17, hit: 5.0000000000000036 },
-    wheelPos: { x: -0.321750430982171, y: 0.8169762703697011, z: 0.1400953016155571 },
-    binnaclePos: { x: -0.321750430982171, y: 0.9355231268062567, z: 0.38 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'senko',
-    eye: { x: -0.306, y: 0.94, z: -0.58 },
-    camera: { x: -0.306, y: 1.0799999999999998, z: -0.32999999999999996, pitch: 0.17, hit: 5.0563636363636375 },
-    wheelPos: { x: -0.306, y: 0.7894107278083884, z: -0.05990469838444286 },
-    binnaclePos: { x: -0.306, y: 0.8770909090909091, z: 0.18000000000000005 },
-    binnacleScale: 0.58,
-  },
-  {
-    id: 'suzaku',
-    eye: { x: -0.3105, y: 1, z: -0.62 },
-    camera: { x: -0.3105, y: 1.1215538847117792, z: -0.37, pitch: 0.17, hit: 5.000000000000005 },
-    wheelPos: { x: -0.3105, y: 0.8300110686335379, z: -0.0999046983844429 },
-    binnaclePos: { x: -0.3105, y: 0.9164375, z: 0.14 },
-    binnacleScale: 0.58,
-  },
-];
+/** The picture from the driver's seat (`CameraRig`), at 16:9. */
+function seat(c) {
+  const cam = new THREE.PerspectiveCamera(72, 16 / 9, 0.08, 100);
+  cam.position.set(c.x, c.y, c.z);
+  cam.lookAt(c.x, c.y - Math.tan(c.pitch) * 10, c.z + 10);
+  cam.updateMatrixWorld();
+  return cam;
+}
 
-const near = (a, b, label) => assert.ok(Math.abs(a - b) < 1e-12, `${label}: ${a} vs ${b}`);
-
-test('every car keeps its exact cockpit camera, binnacle and steering wheel positions, a clear view of the road, and its instruments in the binnacle', () => {
-  assert.equal(CARS.length, BASELINE.length);
-  for (const exp of BASELINE) {
-    const spec = CARS.find((c) => c.id === exp.id);
-    assert.ok(spec, `missing spec ${exp.id}`);
-    const def = BODIES[spec.id];
+test('the wheel and the instruments stand square in the car, the wheel whole in the picture, and the road is free', () => {
+  for (const spec of CARS) {
+    const id = spec.id;
+    const def = BODIES[id];
     const kit = new Kit(spec, def);
     const bodyRoot = new THREE.Group();
     const cockpit = buildCockpit(/** @type {any} */ ({ kit, def, spec, bodyRoot }));
-
-    near(cockpit.eye.x, exp.eye.x, `${exp.id} eye.x`);
-    near(cockpit.eye.y, exp.eye.y, `${exp.id} eye.y`);
-    near(cockpit.eye.z, exp.eye.z, `${exp.id} eye.z`);
-
-    near(cockpit.camera.x, exp.camera.x, `${exp.id} camera.x`);
-    near(cockpit.camera.y, exp.camera.y, `${exp.id} camera.y`);
-    near(cockpit.camera.z, exp.camera.z, `${exp.id} camera.z`);
-    near(cockpit.camera.pitch, exp.camera.pitch, `${exp.id} camera.pitch`);
-    near(cockpit.camera.hit, exp.camera.hit, `${exp.id} camera.hit`);
+    bodyRoot.updateMatrixWorld(true);
+    const cam = seat(cockpit.camera);
+    const seen = (/** @type {THREE.Vector3} */ p) => p.clone().project(cam);
 
     const wheel = cockpit.wheel.parent;
-    near(wheel.position.x, exp.wheelPos.x, `${exp.id} wheel.x`);
-    near(wheel.position.y, exp.wheelPos.y, `${exp.id} wheel.y`);
-    near(wheel.position.z, exp.wheelPos.z, `${exp.id} wheel.z`);
+    const rim = Array.from({ length: 72 }, (_, i) => new THREE.Vector3(Math.cos((i * Math.PI) / 36) * 0.2, Math.sin((i * Math.PI) / 36) * 0.2, 0).applyMatrix4(wheel.matrixWorld));
+    assert.ok(Math.abs(wheel.position.x - cockpit.eye.x) < 1e-9 && wheel.rotation.y === 0 && wheel.rotation.z === 0, `${id}: the wheel is before the driver and not turned aside`);
+    assert.ok(rim[18].z > rim[54].z + 0.08, `${id}: the top of the wheel leans away from the driver, as in any car`);
+    const inside = rim.map(seen).filter((p) => Math.abs(p.x) < 1 && Math.abs(p.y) < 1).length / rim.length;
+    assert.ok(inside >= 0.8, `${id}: only ${(inside * 100).toFixed(0)} % of the wheel is in the picture`);
 
-    const small = DASHES[exp.id].pods ? 1 : 0;
-    assert.equal(cockpit.group.children.length, 3 + small, `${exp.id} interior has shell, binnacle, wheel and its small gauges`);
-    const binnacleFrame = cockpit.group.children[1];
-    assert.deepEqual(binnacleFrame.children.map((c) => c.name), ['', 'instruments'], `${exp.id} binnacle holds its shell and the instruments`);
-    const pos = new THREE.Vector3();
-    const scl = new THREE.Vector3();
-    binnacleFrame.matrix.decompose(pos, new THREE.Quaternion(), scl);
-    near(pos.x, exp.binnaclePos.x, `${exp.id} binnacle.x`);
-    near(pos.y, exp.binnaclePos.y, `${exp.id} binnacle.y`);
-    near(pos.z, exp.binnaclePos.z, `${exp.id} binnacle.z`);
-    near(scl.x, exp.binnacleScale, `${exp.id} binnacle.scale`);
+    const small = DASHES[id].pods ? 1 : 0;
+    assert.equal(cockpit.group.children.length, 3 + small, `${id} interior has shell, binnacle, wheel and its small gauges`);
+    const frame = cockpit.group.children[1];
+    assert.deepEqual(frame.children.map((c) => c.name), ['', 'instruments'], `${id} binnacle holds its shell and the instruments`);
+    const [u, v, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    frame.matrix.extractBasis(u, v, n);
+    assert.ok(Math.abs(n.x) < 1e-9 && Math.abs(u.y) < 1e-9 && n.z < 0 && n.y > 0, `${id}: the instruments look straight back, and a little up`);
+    const face = new THREE.Vector3().setFromMatrixPosition(frame.matrixWorld);
+    const [top, dial, hub] = [seen(rim[18]).y, seen(face).y, seen(new THREE.Vector3().setFromMatrixPosition(wheel.matrixWorld)).y];
+    assert.ok(top > dial + 0.08 && dial > hub + 0.1, `${id}: the dials are read through the wheel, between its top and its hub: ${[top, dial, hub].map((y) => y.toFixed(2))}`);
+    assert.ok(cockpit.camera.hit < 12, `${id}: the road shows only from ${cockpit.camera.hit.toFixed(1)} m on`);
 
     cockpit.update({ rpm: 1000 }, 0.1);
-    assert.equal(cockpit.group.visible, false, `${exp.id} starts hidden until cockpit view`);
+    assert.equal(cockpit.group.visible, false, `${id} starts hidden until cockpit view`);
     assert.equal(STEER_RATIO, 4.5);
     assert.equal(wheel.children.length, 1);
-    assert.equal(cockpit.wheel.children.length, 2, `${exp.id} steering wheel has rim and spokes`);
+    assert.equal(cockpit.wheel.children.length, 2, `${id} steering wheel has rim and spokes`);
 
     const shell = cockpit.group.children[0].geometry.getAttribute('position');
     const cowl = [kit.at(def.glass.front[1])[7], def.glass.front[1]];
@@ -128,11 +60,40 @@ test('every car keeps its exact cockpit camera, binnacle and steering wheel posi
       const [y, z] = [shell.getY(i), shell.getZ(i)];
       // The door's top beside the pillar is the body's, and hides no road.
       if (z < eyeAt.z + 0.1 || y > header || Math.abs(shell.getX(i)) > kit.at(cowl[1])[6] - 0.13) continue;
-      assert.ok(y <= eyeAt.y + slope * (z - eyeAt.z) + 0.01, `${exp.id}: something at y ${y.toFixed(3)}, z ${z.toFixed(3)} stands in front of the road`);
+      assert.ok(y <= eyeAt.y + slope * (z - eyeAt.z) + 0.01, `${id}: something at y ${y.toFixed(3)}, z ${z.toFixed(3)} stands in front of the road`);
+    }
+    // Nothing one has to read stands behind the rim: the warning lamps, the clock, and most of every dial.
+    const plate = frame.children[1];
+    const box = new THREE.Box3().setFromBufferAttribute(plate.geometry.getAttribute('position'));
+    cockpit.group.visible = true;
+    cockpit.group.updateMatrixWorld(true);
+    const hidden = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ r) => {
+      let n = 0;
+      for (let k = 0; k < 9; k++) {
+        const [px, py] = [x + (k ? Math.cos(k * 0.785) * r : 0), y + (k ? Math.sin(k * 0.785) * r : 0)];
+        const to = new THREE.Vector3(box.min.x + ((box.max.x - box.min.x) * px) / DASH.w, box.max.y - ((box.max.y - box.min.y) * py) / DASH.face, box.max.z).applyMatrix4(frame.matrixWorld);
+        const way = to.sub(cam.position);
+        const far = way.length();
+        if (new THREE.Raycaster(cam.position, way.normalize(), 0.05, far - 0.002).intersectObject(cockpit.group, true).some((h) => h.object !== plate)) n++;
+      }
+      return n / 9;
+    };
+    const st = DASHES[id];
+    st.warn.forEach(([x, y], i) => assert.equal(hidden(x, y, 6), 0, `${id}: warning lamp ${i} is behind something`));
+    if (st.clock) assert.equal(hidden(st.clock[0] + 30, st.clock[1] + 9, 8), 0, `${id}: the clock is behind something`);
+    if (st.kind === 'tubes') assert.equal(hidden(329, 146, 8), 0, `${id}: the gear is behind something`);
+    for (const d of st.dials ?? []) assert.ok(hidden(d.x * DASH.w, d.y, d.r * 0.8) <= 0.45, `${id}: the ${d.show} dial is ${(hidden(d.x * DASH.w, d.y, d.r * 0.8) * 100).toFixed(0)} % behind something`);
+    cockpit.group.visible = false;
+    const hood = frame.children[0].geometry.getAttribute('position');
+    const at = new THREE.Vector3();
+    for (let i = 0; i < hood.count; i++) {
+      at.fromBufferAttribute(hood, i).applyMatrix4(frame.matrixWorld);
+      assert.ok(at.y <= eyeAt.y + slope * (at.z - eyeAt.z), `${id}: the binnacle stands in front of the road`);
+      assert.ok(at.z > rim[18].z + 0.01 || at.y < rim[18].y - 0.03, `${id}: the binnacle touches the wheel`);
     }
     let triangles = 0;
     cockpit.group.traverse((o) => { if (o instanceof THREE.Mesh) triangles += o.geometry.getAttribute('position').count / 3; });
-    assert.ok(triangles < 8000, `${exp.id} takes ${triangles} triangles`);
+    assert.ok(triangles < 9000, `${id} takes ${triangles} triangles`);
 
     cockpit.dispose();
   }
