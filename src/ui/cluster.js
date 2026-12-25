@@ -543,6 +543,7 @@ export class Cluster {
   constructor(parent, spec) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'gauges';
+    this.slot = parent;
     parent.appendChild(this.canvas);
     this.g = /** @type {CanvasRenderingContext2D} */ (this.canvas.getContext('2d'));
     this.version = -1;
@@ -569,9 +570,9 @@ export class Cluster {
     this.maxRpm = maxRpmOf(spec);
   }
 
-  /** @param {boolean} on */
+  /** Hides the dials but keeps their place, in which the damage readout stands (`hud-status`). @param {boolean} on */
   show(on) {
-    this.canvas.style.display = on ? 'block' : 'none';
+    this.slot.classList?.toggle('no-dials', !on);
   }
 
   /** @param {Gauges} gs @param {number} dt */

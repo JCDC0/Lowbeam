@@ -16,11 +16,10 @@ import { UNIT_KINDS, isUnit } from '../police/units.js';
  *   id: string, name: string, length: number, width: number, height: number, mass: number,
  *   accel: number, speed: [number, number], weights: Record<string, number>,
  *   paint: number[], wheels?: number, model?: string, accent?: number, lightBar?: boolean,
- *   hidden?: boolean, headOn?: boolean, rams?: boolean, top?: number, blender?: string, hp?: number, bounty?: number
+ *   hidden?: boolean, headOn?: boolean, rams?: boolean, top?: number, hp?: number, bounty?: number
  * }} Kind
  * `top` is a police unit's own top speed in km/h: in a chase it drives as fast as the chase needs
- * up to this, whatever the road's limit. `blender` names a model in `assets/models/` (made in
- * Blender, `tools/blender/`) drawn instead of the lofted or boxy body once it has loaded.
+ * up to this, whatever the road's limit.
  */
 
 const MUTED = [0xe8e8e6, 0xc9ccd0, 0x2a2d33, 0x1b1d22, 0x6b7077, 0x8a1c22, 0x24407a, 0xa89a7e, 0x3b5a46];
@@ -43,7 +42,7 @@ export const KINDS = [
   { id: 'bus', name: 'City bus', length: 10.5, width: 2.5, height: 3.1, mass: 11000, accel: 1.1, speed: [0.7, 0.9], paint: [0x2f6fd0, 0xc23a2a, 0xe8e8e6], weights: { expressway: 0.5, arterial: 2, street: 3, ramp: 0, mountain: 0 } },
   { id: 'semi', name: 'Semi trailer', length: 16, width: 2.5, height: 3.6, mass: 24000, accel: 0.9, speed: [0.72, 0.9], paint: [0xe8e8e6, 0xc9ccd0, 0x24407a, 0xd8a038], weights: { expressway: 2, arterial: 0.5, street: 0, ramp: 1, mountain: 0 } },
   { id: 'ambulance', name: 'Ambulance', length: 5.6, width: 1.9, height: 2.5, mass: 3200, accel: 1.8, speed: [0.85, 1.05], paint: [0xc6261c], weights: { expressway: 0.3, arterial: 0.6, street: 0.5, ramp: 0.2, mountain: 0.1 } },
-  { id: 'firetruck', name: 'Fire engine', length: 9.0, width: 2.5, height: 3.3, mass: 15000, accel: 1.0, speed: [0.7, 0.9], paint: [0xb8c0cc], weights: { expressway: 0.15, arterial: 0.4, street: 0.4, ramp: 0.1, mountain: 0 } },
+  { id: 'firetruck', name: 'Fire engine', length: 9.0, width: 2.5, height: 3.3, mass: 15000, accel: 1.0, speed: [0.7, 0.9], paint: [0xc4231b], weights: { expressway: 0.15, arterial: 0.4, street: 0.4, ramp: 0.1, mountain: 0 } },
   { id: 'garbage', name: 'Garbage truck', length: 6.5, width: 2.2, height: 2.9, mass: 8000, accel: 1.1, speed: [0.7, 0.88], paint: [0x3b8a5a, 0x2f6fd0, 0xe8e8e6], weights: { expressway: 0.2, arterial: 1, street: 1.5, ramp: 0.2, mountain: 0 } },
   { id: 'exec', name: 'Executive sedan', length: 4.95, width: 1.83, height: 1.45, mass: 1750, accel: 2.3, speed: [0.85, 1.1], paint: [0x111317, 0x1b1d22, 0x2a2d33, 0xc9ccd0, 0xe8e8e6], weights: { expressway: 2, arterial: 3, street: 1.5, ramp: 2, mountain: 1 } },
   { id: 'keivan', name: 'Kei van', length: 3.4, width: 1.48, height: 1.9, mass: 950, accel: 1.9, speed: [0.75, 0.98], paint: [0xe8e8e6, 0xd8d8d6, 0xc9ccd0, 0x2f6fd0], weights: { expressway: 0.5, arterial: 2, street: 5, ramp: 0.5, mountain: 2 } },
@@ -94,21 +93,4 @@ export const RIVALS = [
 /** Every kind a renderer has to draw. */
 export const ALL_KINDS = [...KINDS, ...RIVALS, ...UNIT_KINDS];
 
-/**
- * Bodies made in Blender, by kind: Gemini's models (tasks G2, G3, G5, G6) as they pass review, and
- * outside CC0 models converted with `tools/import-glb.mjs` (Kenney's Car Kit, `kenney_`; rgsdev's Free Low
- * Poly Vehicles Pack, `rgsdev_`; KayKit's City Builder Bits, `kaykit_`; Cosmo's Low Poly Cars, `cosmo_`;
- * listed in `assets/models/SOURCES.md`). The `_full` export carries its own wheels, which is all traffic needs
- * (its wheels do not turn). `_smooth` is the same model rounded by `tools/blender/smooth_car.py`.
- * @type {Record<string, string>}
- */
-export const KIND_MODELS = {
-  truck: 'kenney_boxtruck_smooth',
-  bus: 'rgsdev_bus_smooth',
-  semi: 'rgsdev_semi_smooth',
-  ambulance: 'rgsdev_ambulance_smooth',
-  firetruck: 'rgsdev_firetruck_smooth',
-  garbage: 'kenney_garbage_smooth',
-};
-for (const k of ALL_KINDS) if (KIND_MODELS[k.id]) k.blender = KIND_MODELS[k.id];
 for (const k of RIVALS) KIND_BY_ID.set(k.id, k);

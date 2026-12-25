@@ -94,14 +94,13 @@ const DROP_KEEP_CIVIL_PLAYER = 60;
 const DROP_SOUND_RANGE = 120;
 
 /**
- * Builds a police car mesh for the transport helicopter from `models`, tinting its paint material with
- * the kind's first paint color.
- * @param {Record<string, import('./world/lots.js').ModelData>} models
+ * Builds a police car mesh for the transport helicopter, tinting its paint material with the kind's first
+ * paint color.
  * @param {string} kindId
  */
-function carrierCarMesh(models, kindId) {
+function carrierCarMesh(kindId) {
   const kind = UNIT_BY_ID.get(kindId);
-  const data = kind && kindModel(kind, models);
+  const data = kind && kindModel(kind);
   if (!data) return null;
   const mesh = meshOf(data);
   const paint = UNIT_BY_ID.get(kindId)?.paint?.[0];
@@ -321,7 +320,7 @@ export class Drive {
     this.evadeHintAt = -Infinity;
     /** The race the player was last told about. @type {any} */
     this.toldRace = null;
-    this.trafficView = new TrafficRenderer(world.root, world.models);
+    this.trafficView = new TrafficRenderer(world.root);
     world.shadows.movers.add(this.trafficView.root);
     this.damageFx = new DamageFx(world.root);
     this.oil = new OilSlicks();
@@ -401,7 +400,7 @@ export class Drive {
     /** How many helicopters the police have sent after the player. */
     this.helisUp = 0;
     this.carrier = new Carrier();
-    this.carrierView = new CarrierView(world.models || {}, (kindId) => carrierCarMesh(world.models || {}, kindId));
+    this.carrierView = new CarrierView(world.models || {}, carrierCarMesh);
     if (this.carrierView.ok) world.add(this.carrierView.group);
     /** Takedown combo banner and flash throttle state. */
     this.takedownState = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
@@ -3054,8 +3053,9 @@ export class Drive {
     this.gauges.mode = this.police.active ? 'pursuit' : this.duel || this.rally || this.races.joined ? 'race' : 'drive';
     car.cockpit.update(this.gauges, dt);
     const cockpit = this.rig.view === 'cockpit';
-    this.cluster.show(true);
-    this.cluster.draw(this.gauges, dt);
+    // From the driver's seat the car's own instruments are read (Jc, 0.59.0).
+    this.cluster.show(!cockpit);
+    if (!cockpit) this.cluster.draw(this.gauges, dt);
     if (this.hudAcc.ready && dt > 0) {
       const dvx = s.vx - this.hudAcc.vx;
       const dvz = s.vz - this.hudAcc.vz;

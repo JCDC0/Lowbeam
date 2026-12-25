@@ -3,8 +3,8 @@
  * Pure data, no three.js: the kinds are handed to the traffic sim to spawn agents, the renderer
  * draws them, and `unitFor` tells the sim what a given heat level fields.
  *
- * Each unit is drawn with Gemini's Blender model (`KIND_MODELS` in `traffic/kinds.js`); its `model`
- * id is the body it falls back to until that has loaded. The unit kinds are kept
+ * `kindModel` in `traffic/bodies.js` says what each is drawn with; `model` is the body three of them fall
+ * back to if a player car's file did not come. The unit kinds are kept
  * out of the civilian `KINDS` pool so the traffic weights never pick them by accident; the sim
  * spawns them deliberately.
  */
@@ -19,8 +19,7 @@ const UNMARKED_PAINT = [0x14161c];
 const INTERCEPTOR_PAINT = [0xf4f4f2];
 
 /**
- * The five unit kinds. `model` names an existing body in `traffic/bodies.js` until Claude's
- * police models land; `lightBar` and `headOn` drive the renderer's flares (a light bar, a Rhino
+ * The five unit kinds. `lightBar` and `headOn` drive the renderer's flares (a light bar, a Rhino
  * that drives straight at you from ahead); `top` is the unit's top speed in km/h, which is what
  * the player has to beat to outrun it. `rams` is who runs into the player on purpose: the heavy ones; the others only chase.
  * @type {Kind[]}

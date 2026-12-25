@@ -1219,6 +1219,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   width: clamp(200px, 21vw, 300px);
   height: auto;
 }
+#hud .no-dials .gauges,
+#hud .no-dials .hs-track,
+#hud .no-dials .hs-fill { visibility: hidden; }
+#hud .no-dials .hud-status { transform: scale(1.6); transform-origin: 40% 100%; }
 #hud .hud-status {
   position: absolute;
   inset: 0;

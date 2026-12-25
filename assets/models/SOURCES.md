@@ -5,7 +5,8 @@ where it came from, who made it, its license, and how it was converted. Checked 
 ships (the GitHub Pages milestone).
 
 Each was converted with `node tools/import-glb.mjs <file> <name> --size L,W,H --auto` at its traffic
-kind's size (0.10.39: whole tail lamps, and the FBX reader).
+kind's size (0.10.39: whole tail lamps, and the FBX reader). None of them is loaded by the game any more: since 0.59.0
+every kind of traffic is drawn in code (`src/vehicles/bodies/`).
 
 ## Kenney's Car Kit 3.1
 

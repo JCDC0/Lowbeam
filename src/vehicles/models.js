@@ -81,7 +81,7 @@ export async function loadHeroBodies() {
 }
 
 /** How much of its surroundings each part mirrors, beside the paint's 1 (`gloss` in `render/psx.js`). @type {Record<string, number>} */
-export const GLOSS = { paint: 1, accent: 0.8, glass: 1.4, chrome: 1.8, rim: 0.6 };
+export const GLOSS = { paint: 1, accent: 0.8, glass: 1.4, chrome: 1.8, rim: 0.6, white: 1, box: 0.5, shutter: 0.8, beacon: 1.2 };
 
 /** Offsets from each axle where extra stations are inserted to cut the wheel arch. */
 const ARCH = [-0.46, -0.415, -0.38, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.38, 0.415, 0.46];

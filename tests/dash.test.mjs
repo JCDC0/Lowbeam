@@ -56,6 +56,17 @@ test('the needles and digits follow the readings, whatever these are', () => {
   }
 });
 
+test('every cabin shows what the speedometer on the screen does, which is hidden there', () => {
+  for (const spec of CARS) {
+    const st = DASHES[spec.id];
+    const said = [];
+    const g = new Proxy({}, { get: (o, k) => (k in o ? o[k] : k === 'fillText' ? (t) => said.push(t) : () => {}), set: (o, k, v) => ((o[k] = v), true) });
+    drawBack(/** @type {any} */ (g), st, spec);
+    drawLive(/** @type {any} */ (g), st, spec, createGauges(spec));
+    for (const need of ['km/h', 'FUEL', 'TEMP', 'N2O', ...(spec.engine.turbo ? [/BAR|BOOST/] : [])]) assert.ok(said.some((t) => `${t}`.match(need)), `${spec.id} shows no ${need}`);
+  }
+});
+
 test('the face and the small gauges have their own places in the texture', () => {
   const [l, b, r, t] = dashUv();
   assert.deepEqual([l, r, t], [0, 1, 1]);

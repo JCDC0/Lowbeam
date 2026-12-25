@@ -42,7 +42,6 @@ import { ResortView } from './build-resort.js';
 import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
 import { PURSUIT_MODELS } from '../police/pursuit-view.js';
-import { KIND_MODELS } from '../traffic/kinds.js';
 import { loadFonts } from '../render/fonts.js';
 import { LANDMARK_MODELS, LOTS } from './layout.js';
 import { buildStations } from './gas-station.js';
@@ -137,7 +136,7 @@ export class World {
     const t0 = performance.now();
     await step('SURVEYING THE COAST');
     await loadFonts();
-    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...(ALPINE ? OKUYAMA_MODELS : []), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS, ...Object.values(KIND_MODELS)]);
+    const models = await loadModels([...LOTS.map((l) => l.model), ...LANDMARK_MODELS.map((l) => l.model), ...(ALPINE ? OKUYAMA_MODELS : []), ...HELI_MODELS, ...HUNTER_MODELS, ...CARRIER_MODELS, ...PURSUIT_MODELS]);
     /** Every Blender model loaded for the world (the landmarks, the police helicopter, the spike strip). */
     w.models = models;
     const key = modelKey(models);

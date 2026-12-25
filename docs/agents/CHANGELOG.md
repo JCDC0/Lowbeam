@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.59.0 (2026-12-25)
+
+- No blocky vehicles (Jc): the box truck, semi trailer, city bus, ambulance, fire engine and garbage truck are drawn anew, with rounded cabs, curved windshields, bumpers with lamps, mirrors, wheels with spokes and fittings of their own: a wind deflector and cargo doors, a sleeper and side guards, a lit line sign and doors at the curb, a red band and beacons, roller shutters, a pump panel, a ladder and hoses, a hopper with its rams.
+- The everyday cars, the police cars and the racers have rounder corners, a windshield and side glass that bulge, and a softer roof.
+- Fire engines are red. They were grey-white between their stripes.
+- From the driver's seat the speedometer on the screen is hidden (Jc): the car's own instruments are read instead. What no dial shows stays in the corner, larger: the damage in percent and flat or lost tires.
+- Every car has a nitrous gauge inside; five had none.
+- A burnt wreck is black all over, its lamps out. Only its paint used to turn black, so a semi would have burnt with a clean white box.
+- Eleven cars had an open wedge under the doors, up to the wheels. The tanker's cab no longer runs through its front wheels.
+- The old box bodies are gone from the code and six model files from the loading (1 MB less).
+
 ## 0.58.0 (2026-12-25)
 
 - The cabins are built square into the car (Jc): the whole steering wheel is in view, on a column that comes out of the dash, its top leaning away from the driver as in a real car. Before, it leaned the wrong way and half of it was cut off.

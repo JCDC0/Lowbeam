@@ -259,18 +259,20 @@ test('an old save with clusterStyle vfd starts cleanly and Cluster renders class
   }
 });
 
-test('the cluster is shown and drawn once per frame in all five views', () => {
+test('the cluster is drawn once per frame, and hidden from the driver\'s seat only', () => {
   assert.deepEqual([...VIEWS], ['chase', 'car', 'hood', 'bumper', 'cockpit']);
   withMockDom((parent, ctxs) => {
     const spec = carById('hayate');
     const cluster = new Cluster(parent, spec);
     const ctx = ctxs[0];
     const gs = createGauges(spec);
+    const classes = new Map();
+    cluster.slot = /** @type {any} */ ({ classList: { toggle: (c, on) => classes.set(c, on) } });
     for (const view of VIEWS) {
       ctx.calls.length = 0;
-      cluster.show(true);
+      cluster.show(view !== 'cockpit');
+      assert.equal(classes.get('no-dials'), view === 'cockpit', view);
       cluster.draw(gs, 1 / 60);
-      assert.equal(cluster.canvas.style.display, 'block', `cluster visible in ${view}`);
       const clears = ctx.calls.filter((c) => c.fn === 'clearRect');
       assert.equal(clears.length, 1, `cluster cleared and drawn once in ${view}`);
       const texts = ctx.calls.filter((c) => c.fn === 'fillText').map((c) => c.args[0]);
@@ -278,12 +280,11 @@ test('the cluster is shown and drawn once per frame in all five views', () => {
     }
   });
   const driveSrc = readFileSync(new URL('../src/drive.js', import.meta.url), 'utf8');
-  assert.equal(driveSrc.includes('show(!cockpit)'), false, 'drive.js must not hide the cluster in cockpit');
-  // Live instruments are back in the cabin (0.45.0, Jc), beside the cluster and never instead of it.
+  // The cabin's own instruments stand in for the cluster in the cockpit view, and only there (0.59.0, Jc).
   assert.equal(driveSrc.split('cockpit.update(').length, 2, 'drive.js moves the cabin instruments once per frame');
   assert.equal(driveSrc.includes('clusterStyle'), false, 'drive.js must not read clusterStyle');
-  assert.ok(driveSrc.includes('this.cluster.show(true);'), 'drive.js shows the cluster');
-  assert.ok(driveSrc.includes('this.cluster.draw(this.gauges, dt);'), 'drive.js draws the cluster once per frame');
+  assert.ok(driveSrc.includes('this.cluster.show(!cockpit);'), 'drive.js shows the cluster in every view but the cockpit');
+  assert.ok(driveSrc.includes('if (!cockpit) this.cluster.draw(this.gauges, dt);'), 'drive.js draws the cluster once per frame');
   const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
   assert.equal(mainSrc.includes('clusterStyle'), false, 'main.js must not read clusterStyle');
   const menusSrc = readFileSync(new URL('../src/ui/menus.js', import.meta.url), 'utf8');

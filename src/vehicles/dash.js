@@ -31,18 +31,19 @@ export const DASHES = {
   rampart: { top: 260, odo: 61240, warn: [[234, 100], [278, 100], [238, 14], [274, 14]],
     kind: 'dials', back: '#15100c', face: '#cbbb92', ink: '#1a130c', ring: '#c9ccd0', needle: '#d8431a', red: '#c42a14',
     dials: [{ show: 'speed', x: 0.25, y: 104, r: 92 }, { show: 'rpm', x: 0.75, y: 104, r: 92 }, { show: 'fuel', x: 0.5, y: 54, r: 38 }, { show: 'temp', x: 0.5, y: 146, r: 38 }],
-    pods: ['clock'],
+    pods: ['clock', 'n2o'],
   },
   vespera: { top: 340, odo: 12874, warn: [[22, 192], [146, 192], [366, 192], [382, 124]],
     kind: 'dials', back: '#0c0c0f', face: '#121216', ink: '#f2efe9', ring: '#6a6e76', needle: '#ff2a1c', red: '#e01810',
     dials: [{ show: 'speed', x: 0.17, y: 112, r: 74 }, { show: 'rpm', x: 0.5, y: 104, r: 97, face: '#f1bd14', ink: '#17130a', gear: true }, { show: 'temp', x: 0.8, y: 74, r: 46 }, { show: 'fuel', x: 0.885, y: 142, r: 46 }],
+    pods: ['n2o'],
   },
   tsurugi: { odo: 5318, warn: [[204, 164], [204, 188], [308, 164], [308, 188]], kind: 'screen', back: '#04070d', face: '#0a1524', ink: '#dcecff', ring: '#2c5d92', needle: '#58b4ff', red: '#ff4632', ambient: 0x2f7fe0 },
   hikari: { odo: 48902, warn: [[440, 60], [440, 82], [440, 104], [440, 126]], kind: 'tubes', back: '#030605', face: '#07130e', ink: '#56f5ae', ring: '#17523a', needle: '#56f5ae', red: '#ff7a3a' },
   hachi: { top: 240, odo: 173406, clock: [226, 178], warn: [[40, 184], [70, 188], [436, 188], [466, 184]],
     kind: 'dials', back: '#0e0c0a', face: '#121110', ink: '#ffa23c', ring: '#3c3834', needle: '#ff5a1e', red: '#ff3a1c',
     dials: [{ show: 'fuel', x: 0.1, y: 112, r: 46 }, { show: 'speed', x: 0.34, y: 104, r: 84 }, { show: 'rpm', x: 0.68, y: 104, r: 92, gear: true }, { show: 'temp', x: 0.91, y: 112, r: 42 }],
-    pods: ['temp'],
+    pods: ['temp', 'n2o'],
   },
   senko: { top: 300, odo: 39577, warn: [[148, 190], [172, 190], [348, 190], [372, 190]],
     kind: 'dials', back: '#08080a', face: '#0d0d10', ink: '#f6f4f0', ring: '#a4a9b2', needle: '#ff4a26', red: '#ff2c1c',
@@ -52,7 +53,7 @@ export const DASHES = {
   suzaku: { top: 320, odo: 27160, warn: [[118, 190], [142, 190], [306, 192], [330, 192]],
     kind: 'dials', back: '#0a0a0c', face: '#0f1013', ink: '#eef2f6', ring: '#4a5058', needle: '#ff7a1c', red: '#ff3018',
     dials: [{ show: 'speed', x: 0.77, y: 108, r: 78 }, { show: 'rpm', x: 0.44, y: 104, r: 97, gear: true }, { show: 'temp', x: 0.172, y: 88, r: 34 }, { show: 'fuel', x: 0.113, y: 156, r: 36 }],
-    pods: ['boost'], ambient: 0xe0651a,
+    pods: ['boost', 'n2o'], ambient: 0xe0651a,
   },
 };
 
@@ -379,12 +380,12 @@ function tubes(g, st, spec, v) {
   g.fillStyle = st.ink;
   g.fillText('km/h', 392, 142);
   segments(g, `${v.gear}`.replace('N', '0'), 322, 134, 14, 25, 4, '#ffb03a', '#1c1408');
-  const low = /** @type {[string, number, (k: number) => string][]} */ ([['C  TEMP  H', (v.temp - 50) / 80, (k) => (k > 8 ? st.red : '#4ad8ff')], ['E  FUEL  F', v.fuel / v.tank, (k) => (k < 2 ? '#ffb03a' : '#4ad8ff')], ['BOOST', (v.boost + 1) / 2.6, () => st.ink]]);
+  const low = /** @type {[string, number, (k: number) => string][]} */ ([['C  TEMP  H', (v.temp - 50) / 80, (k) => (k > 8 ? st.red : '#4ad8ff')], ['E  FUEL  F', v.fuel / v.tank, (k) => (k < 2 ? '#ffb03a' : '#4ad8ff')], ['BOOST', (v.boost + 1) / 2.6, () => st.ink], ['N2O', v.n2o ?? 1, () => (v.n2oOn ? '#d8f4ff' : '#4a9cff')]]);
   low.forEach(([label, part, color], i) => {
-    bars(g, (k) => [66 + i * 128 + k * 9.6, 164, 7.4, 14], 12, part, color, '#0a1a20');
+    bars(g, (k) => [66 + i * 97 + k * 7.4, 164, 5.6, 14], 12, part, color, '#0a1a20');
     g.fillStyle = '#3f8f72';
     g.font = `7.5px ${FONT.display}`;
-    g.fillText(label, 66 + i * 128 + 57, 188);
+    g.fillText(label, 66 + i * 97 + 43, 188);
   });
   segments(g, `${Math.floor(st.odo + (v.km ?? 0)) % 1e6}`.padStart(6, '0'), 316, 20, 9, 15, 2, '#3fd89a', '#0a1c14');
 }

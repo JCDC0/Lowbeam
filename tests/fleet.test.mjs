@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FLEET, TRUCKS, fleetBody } from '../src/vehicles/bodies/fleet.js';
+import { HEAVY } from '../src/vehicles/bodies/heavy.js';
 import { KIND_BY_ID, RIVALS } from '../src/traffic/kinds.js';
 
 const kindOf = (id) => KIND_BY_ID.get(id) || RIVALS.find((k) => k.id === id);
@@ -62,16 +63,37 @@ test('the paint clears the tires', () => {
   }
 });
 
-test('the kei truck and the tanker have the size they collide with, lamps at both ends and wheels on the ground', () => {
+test('no body panel runs across a wheel', () => {
+  for (const id of ['tanker', ...Object.keys(HEAVY)]) {
+    const m = fleetBody(id);
+    const hubs = verts(m, 'chrome').filter((v, i, all) => all.filter((q) => q[0] === v[0] && q[1] === v[1] && q[2] === v[2]).length >= 10);
+    const wheels = [...new Map(hubs.filter((v) => v[0] > 0).map((v) => [v[2].toFixed(2), v])).values()];
+    assert.ok(wheels.length >= 2, `${id} has ${wheels.length} hubs`);
+    for (const [x, r, z] of wheels) {
+      for (const part of ['paint', 'white', 'trim']) {
+        const g = m.groups.find((q) => m.materials[q.material].name === part);
+        for (let k = g ? g.start : 0; g && k < g.start + g.count; k += 3) {
+          const c = [0, 1, 2].map((a) => (m.position[k * 3 + a] + m.position[k * 3 + 3 + a] + m.position[k * 3 + 6 + a]) / 3);
+          assert.ok(c[0] < x - 0.05 || Math.hypot(c[1] - r, c[2] - z) > r * 0.9, `${id}: ${part} at ${c.map((v) => v.toFixed(2))} before the wheel at z ${z.toFixed(2)}`);
+        }
+      }
+    }
+  }
+});
+
+test('trucks, buses and the rest have the size they collide with, lamps at both ends and wheels on the ground', () => {
   assert.deepEqual(Object.keys(TRUCKS).sort(), ['keitruck', 'tanker']);
-  for (const id of Object.keys(TRUCKS)) {
+  assert.deepEqual(Object.keys(HEAVY).sort(), ['ambulance', 'bus', 'firetruck', 'garbage', 'semi', 'truck']);
+  for (const id of [...Object.keys(TRUCKS), ...Object.keys(HEAVY)]) {
     const kind = KIND_BY_ID.get(id);
     const m = fleetBody(id);
     const [w, h, l] = m.size;
-    assert.ok(Math.abs(l - kind.length) < 0.1 && Math.abs(h - kind.height) < 0.1 && w - kind.width < 0.3, `${id} is ${m.size}`);
-    assert.ok(m.position.length / 9 < 7000, `${id} has ${m.position.length / 9} triangles`);
+    assert.ok(Math.abs(l - kind.length) < 0.1 && Math.abs(h - kind.height) < 0.1 && Math.abs(w - kind.width) < 0.4, `${id} is ${m.size}`);
+    assert.ok(m.position.length / 9 < (kind.length > 8 ? 10500 : 7000), `${id} has ${m.position.length / 9} triangles`);
     assert.ok(Math.abs(Math.min(...verts(m, 'tire').map((v) => v[1]))) < 0.01, `${id}'s wheels`);
     assert.ok(verts(m, 'lamp').every((v) => v[2] > l * 0.4) && verts(m, 'tail').every((v) => v[2] < -l * 0.4), `${id}'s lamps`);
+    assert.ok(verts(m, 'paint').length && verts(m, 'glass').length, `${id} is tinted and has windows`);
+    assert.ok(m.materials.every((q) => q.color !== undefined), `${id} has a part without a color`);
     assert.ok(m.position.every(Number.isFinite));
   }
 });

@@ -430,13 +430,13 @@ if (aHub.w > 0.5) {
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;
-      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat tailLamp = step(0.2, lamp.r - lamp.g - lamp.b);\nvLamp = lamp * (1.0 + tailLamp * 2.6 * aBrake);');
+      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat tailLamp = step(0.2, lamp.r - lamp.g - lamp.b);\nvLamp = lamp * (1.0 + tailLamp * 2.6 * aBrake);\n#ifdef USE_INSTANCING_COLOR\nvLamp *= step(0.0, instanceColor.r);\n#endif');
       fs = 'varying vec3 vLamp;\n' + fs;
       extra += '\ntotalEmissiveRadiance += vLamp;';
     }
     if (paint) {
       vs = 'attribute float aPaint;\n' + vs;
-      vs = vs.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb = color * mix(vec3(1.0), instanceColor.rgb, aPaint);\n#endif');
+      vs = vs.replace('#include <color_vertex>', '#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\nvColor.rgb = color * mix(vec3(1.0), abs(instanceColor.rgb), max(aPaint, step(instanceColor.r + instanceColor.g + instanceColor.b, -1e-4)));\n#endif');
     }
     if (local) {
       shader.uniforms.uLocalColor = psxUniforms.uLocalColor;

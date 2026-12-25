@@ -130,11 +130,8 @@ function lampSpots(geo, kind) {
 }
 
 export class TrafficRenderer {
-  /**
-   * @param {THREE.Object3D} parent
-   * @param {Record<string, import('../world/build-lots.js').ModelData>} [models] Blender bodies by name (`KIND_MODELS`)
-   */
-  constructor(parent, models = {}) {
+  /** @param {THREE.Object3D} parent */
+  constructor(parent) {
     this.root = new THREE.Group();
     this.root.name = 'traffic';
     parent.add(this.root);
@@ -144,7 +141,7 @@ export class TrafficRenderer {
     this.meshes = new Map();
     for (const kind of ALL_KINDS) {
       const max = isUnit(kind) ? 34 : kind.length > 7 ? 10 : 28;
-      const geo = buildKindGeometry(kind, models);
+      const geo = buildKindGeometry(kind);
       const brake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
       geo.setAttribute('aBrake', brake);
       const roll = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
@@ -243,8 +240,9 @@ export class TrafficRenderer {
       m.mesh.setMatrixAt(i, _m);
       body.m.copy(_m);
       _c.set(a.paint);
-      // A destroyed unit is burnt black; a badly hurt one is dulled by smoke and dents.
-      if (a.destroyed || a.totaled) _c.multiplyScalar(0.16);
+      // A destroyed car is burnt black, all of it: below zero the color counts for every part and not for the paint alone (psx.js).
+      // A badly hurt unit is dulled by smoke and dents.
+      if (a.destroyed || a.totaled) _c.multiplyScalar(-0.16);
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
       m.brake.setX(i, a.brake);

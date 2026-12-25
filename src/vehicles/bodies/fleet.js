@@ -12,6 +12,8 @@
  * the profile of the nose, the side or the tail (`OFFSET`), blended round the corners.
  */
 
+import { HEAVY } from './heavy.js';
+
 /**
  * @typedef {{
  *   L: number, W: number, H: number, axles: [number, number], r: number, sill?: number,
@@ -137,6 +139,8 @@ class Faces {
 
   /** A box, its edges taken off at `bevel`. @param {string} key @param {P3} lo @param {P3} hi @param {number} [bevel] */
   box(key, lo, hi, bevel = 0.012) {
+    // A box that begins at the middle of the car runs past it, or its edge and its mirror image's leave a groove.
+    if (lo[0] < 0) lo = [-bevel - 0.001, lo[1], lo[2]];
     const c = lo.map((v, i) => (v + hi[i]) / 2);
     const h = lo.map((v, i) => (hi[i] - v) / 2);
     const put = (pts) => {
@@ -207,7 +211,8 @@ export function spokedWheel(f, x, z, r, width, spokes) {
  * @param {string} id @returns {{ name: string, size: number[], materials: { name: string, color: number, tex: string, emissive: boolean }[], groups: { material: number, start: number, count: number }[], position: number[], normal: number[], uv: number[], colliders: any[], lights: any[] } | null}
  */
 export function fleetBody(id) {
-  if (TRUCKS[id]) return TRUCKS[id]();
+  const made = TRUCKS[id] ?? HEAVY[id];
+  if (made) return made();
   const s = FLEET[id];
   if (!s) return null;
   const has = (/** @type {string} */ k) => !!s.extra?.includes(k);
@@ -251,13 +256,14 @@ export function fleetBody(id) {
   const reach = Math.sqrt(R * R - (s.r - sill) ** 2);
   const archAt = (z) => {
     const d = Math.min(...s.axles.map((a) => Math.abs(z - a)));
-    return d < reach ? s.r + Math.sqrt(R * R - d * d) : 0;
+    // The arch's last column is rounded and must not count as inside it, or the sill jumps up there.
+    return d < reach - 1e-3 ? s.r + Math.sqrt(R * R - d * d) : 0;
   };
   const archZ = s.axles.map((a) => [-1, -0.95, -0.82, -0.6, -0.32, 0, 0.32, 0.6, 0.82, 0.95, 1].map((u) => a + u * reach));
   const sides = [...new Set([zF, zR, zA, zD, ...archZ[0], ...archZ[1], ...s.doors, lerp(s.axles[0], s.axles[1], 0.5)].map((z) => +z.toFixed(4)))]
     .filter((z) => z <= zF + 1e-6 && z >= zR - 1e-6).sort((a, b) => b - a);
   const flat = (front) => { const w = waist(front ? zF : zR) - (front ? rcF : rcR); return [0, w * 0.35, w * 0.7, w]; };
-  const turn = (front) => { const rc = front ? rcF : rcR; const w = waist(front ? zF : zR) - rc; return [0.25, 0.5, 0.75].map((u) => w + rc * Math.sin((u * Math.PI) / 2)); };
+  const turn = (front) => { const rc = front ? rcF : rcR; const w = waist(front ? zF : zR) - rc; return [0.18, 0.36, 0.54, 0.7, 0.85].map((u) => w + rc * Math.sin((u * Math.PI) / 2)); };
   const nose = [...flat(true), ...turn(true)].map((x) => across(x, true));
   const tail = [...flat(false), ...turn(false)].map((x) => across(x, false));
   const columns = [...nose, ...sides.map(along), ...tail.reverse()];
@@ -326,12 +332,12 @@ export function fleetBody(id) {
     const x0 = skin(along(z0), top(z0))[0] - ledge;
     const narrow = 1 - 0.05 * (2 * u - 1) ** 2;
     const lean = v + 0.12 * v * (1 - v);
-    return [lerp(x0, s.roofW * narrow, lean) + 0.035 * v * (1 - v) * 2, lerp(top(z0) + 0.008, roof(u) - 0.055, v), lerp(z0, lerp(zB, zC, u), v)];
+    return [lerp(x0, s.roofW * narrow, lean) + 0.058 * v * (1 - v) * 2, lerp(top(z0) + 0.008, roof(u) - 0.055, v), lerp(z0, lerp(zB, zC, u), v)];
   };
   const pillar = 0.055 / (zD - zA);
   const cuts = [0, 0.1, ...s.pillars.flatMap((p) => [p - pillar, p + pillar]), 0.925, 1];
   const us = cuts.flatMap((u, i) => (i && u - cuts[i - 1] > 0.18 ? [lerp(cuts[i - 1], u, 0.5), u] : [u]));
-  const VS = [0, 0.05, 0.5, 0.9, 1];
+  const VS = [0, 0.05, 0.28, 0.52, 0.74, 0.9, 1];
   const window = (u) => {
     if (u < 0.1 || u > 0.925) return 'paint';
     if (s.pillars.some((p) => Math.abs(u - p) < pillar)) return 'trim';
@@ -349,8 +355,8 @@ export function fleetBody(id) {
     f.quad('paint', skin(along(z0), top(z0)), skin(along(z1), top(z1)), wall(us[i], 0), wall(us[i - 1], 0), [0, 1, 0]);
   }
   // Windshield and rear screen, bowed out in the middle, with the pillars painted at their edges.
-  for (const [u, bulge, dir] of [[1, 0.09, 1], [0, 0.05, -1]]) {
-    const cols = [0, 0.35, 0.7, 0.9, 1];
+  for (const [u, bulge, dir] of [[1, 0.13, 1], [0, 0.075, -1]]) {
+    const cols = [0, 0.24, 0.47, 0.68, 0.84, 0.92, 1];
     const at = (c, v) => {
       const e = wall(u, v);
       return /** @type {P3} */ ([e[0] * c, e[1] + (0.035 + 0.02 * v) * (1 - c * c) * (v > 0.02 ? 1 : 0.2), e[2] + dir * bulge * (1 - c * c) * (1 - 0.35 * v)]);
@@ -363,11 +369,11 @@ export function fleetBody(id) {
   // The roof, rounded into its edges.
   const roofAt = (u, c) => {
     const e = wall(u, 1);
-    const bend = (u === 1 ? 0.0585 : u === 0 ? -0.0325 : 0) * (1 - c * c);
+    const bend = (u === 1 ? 0.0845 : u === 0 ? -0.04875 : 0) * (1 - c * c);
     return /** @type {P3} */ ([e[0] * c, e[1] + 0.055 * (1 - c ** 4) + (u === 0 || u === 1 ? 0.055 * (1 - c * c) - 0.055 * (1 - c ** 4) : 0), e[2] + bend]);
   };
-  const ru = [0, 0.07, 0.3, 0.6, 0.93, 1];
-  const rc = [0, 0.4, 0.75, 0.93, 1];
+  const ru = [0, 0.07, 0.25, 0.5, 0.75, 0.93, 1];
+  const rc = [0, 0.3, 0.55, 0.75, 0.9, 1];
   for (let i = 1; i < ru.length; i++) for (let j = 1; j < rc.length; j++) f.quad('paint', roofAt(ru[i - 1], rc[j - 1]), roofAt(ru[i], rc[j - 1]), roofAt(ru[i], rc[j]), roofAt(ru[i - 1], rc[j]), [0, 1, 0]);
   // The side's edge runs in steps of `us`; the roof's in steps of `ru`: a strip closes the hairline between them.
   for (let i = 1; i < us.length; i++) f.quad('paint', wall(us[i - 1], 1), wall(us[i], 1), [wall(us[i], 1)[0] - 0.05, wall(us[i], 1)[1] - 0.004, wall(us[i], 1)[2]], [wall(us[i - 1], 1)[0] - 0.05, wall(us[i - 1], 1)[1] - 0.004, wall(us[i - 1], 1)[2]], [0, 1, 0]);
@@ -596,6 +602,59 @@ function mudguard(f, key, x0, x1, z, r, R, span) {
   }
 }
 
+/**
+ * Cuts the opening over a wheel into what is drawn of a side wall at `x`, and puts a dark well behind it: call it after the wall and before the wheel.
+ * @param {Faces} f @param {number} x @param {number} z @param {number} r of the wheel @param {number} y0 the wall's lower edge
+ * @param {string} [lip] the part its rim is made of; none under a mudguard @param {number} [deep] how far in the well goes
+ */
+function wheelArch(f, x, z, r, y0, lip = '', deep = 0.34) {
+  const n = 12;
+  const R = r + 0.075;
+  const low = Math.asin(Math.max(-1, Math.min(1, (y0 - r) / R)));
+  const step = (Math.PI - 2 * low) / n;
+  const flat = R * Math.cos(step / 2);
+  for (const [key, list] of Object.entries(f.parts)) {
+    /** @type {number[]} */
+    const kept = [];
+    for (let i = 0; i < list.length; i += 9) {
+      const tri = [0, 3, 6].map((k) => list.slice(i + k, i + k + 3));
+      let rest = tri.every((p) => Math.abs(p[0]) > x - 0.12) ? tri : [];
+      /** @type {number[][][]} */
+      const out = [];
+      // The opening has flat edges: what lies beyond one stays, the rest goes on to the next.
+      for (let e = 0; e < n && rest.length; e++) {
+        const a = low + (e + 0.5) * step;
+        const over = rest.map((p) => (p[2] - z) * Math.cos(a) + (p[1] - r) * Math.sin(a) - flat);
+        /** @type {number[][][]} */
+        const [within, beyond] = [[], []];
+        rest.forEach((p, j) => {
+          const k = (j + 1) % rest.length;
+          (over[j] > 0 ? beyond : within).push(p);
+          if (over[j] > 0 === over[k] > 0) return;
+          const m = p.map((v, c) => v + ((rest[k][c] - v) * over[j]) / (over[j] - over[k]));
+          within.push(m);
+          beyond.push(m);
+        });
+        if (beyond.length > 2) out.push(beyond);
+        rest = within;
+      }
+      if (rest.length < 3) kept.push(...list.slice(i, i + 9));
+      else for (const p of out) for (let j = 2; j < p.length; j++) kept.push(...p[0], ...p[j - 1], ...p[j]);
+    }
+    f.parts[key] = kept;
+  }
+  const at = (/** @type {number} */ i, /** @type {number} */ q, /** @type {number} */ out) => /** @type {P3} */ ([x + out, r + Math.sin(low + step * i) * q, z + Math.cos(low + step * i) * q]);
+  for (let i = 0; i < n; i++) {
+    const m = at(i + 0.5, 1, 0);
+    f.tri('under', [x - deep, Math.max(y0, r), z], at(i, R, -deep), at(i + 1, R, -deep), [1, 0, 0]);
+    f.quad('under', at(i, R, 0), at(i + 1, R, 0), at(i + 1, R, -deep), at(i, R, -deep), [0, r - m[1], z - m[2]]);
+    // Its ends would hang below the skirt, which is set in.
+    if (!lip || i === 0 || i === n - 1) continue;
+    f.quad(lip, at(i, R, 0), at(i + 1, R, 0), at(i + 1, R + 0.02, 0.02), at(i, R + 0.02, 0.02), [1, 0, 0]);
+    f.quad(lip, at(i, R + 0.02, 0.02), at(i + 1, R + 0.02, 0.02), at(i + 1, R + 0.05, 0.003), at(i, R + 0.05, 0.003), [1, 0, 0]);
+  }
+}
+
 /** A farmer's kei truck: a flat-faced cab, a bed with drop sides, a guard frame behind the cab, crates and a tarp. */
 function keiTruck() {
   const f = new Faces(1.7, 1.8);
@@ -611,7 +670,7 @@ function keiTruck() {
   f.box('chrome', [-0.001, 0.735, 1.66], [0.05, 0.775, 1.701], 0.006);
   f.box('plate', [-0.001, 0.37, 1.67], [0.17, 0.51, 1.704], 0.004);
   // Wipers, door lines, handle, mirror.
-  for (const x of [0.12, 0.46]) f.quad('under', [x, 1.05, 1.645], [x + 0.02, 1.05, 1.645], [x - 0.2, 1.26, 1.545], [x - 0.22, 1.26, 1.545], [0, 0.4, 1]);
+  f.quad('under', [0.06, 1.05, 1.647], [0.09, 1.05, 1.647], [0.47, 1.16, 1.602], [0.455, 1.185, 1.59], [0, 0.4, 1]);
   for (const z of [1.48, 0.52]) f.box('under', [0.715, 0.62, z - 0.005], [0.7275, 1.0, z + 0.005], 0.001);
   f.box('trim', [0.72, 0.9, 0.6], [0.742, 0.925, 0.74], 0.006);
   f.box('trim', [0.68, 1.1, 1.46], [0.8, 1.13, 1.49], 0.006);
@@ -657,7 +716,7 @@ function tanker() {
   f.box('plate', [-0.001, 0.42, 4.46], [0.22, 0.6, 4.498], 0.004);
   f.box('trim', [-0.001, 2.46, 4.08], [1.0, 2.52, 4.36], 0.02);
   for (const x of [0.2, 0.62]) f.box('sign', [x, 2.68, 3.92], [x + 0.14, 2.74, 4.0], 0.01);
-  for (const x of [0.16, 0.7]) f.quad('under', [x, 1.68, 4.41], [x + 0.03, 1.68, 4.41], [x - 0.32, 2.0, 4.33], [x - 0.35, 2.0, 4.33], [0, 0.3, 1]);
+  f.quad('under', [0.1, 1.68, 4.412], [0.13, 1.68, 4.412], [0.76, 1.85, 4.36], [0.745, 1.875, 4.352], [0, 0.3, 1]);
   for (const z of [4.1, 3.02]) f.box('under', [1.17, 0.86, z - 0.008], [1.184, 1.6, z + 0.008], 0.001);
   f.box('chrome', [1.175, 1.4, 3.1], [1.205, 1.44, 3.3], 0.008);
   rod(f, 'trim', [1.12, 1.6, 4.3], [1.12, 2.35, 4.3], 0.02);
@@ -711,6 +770,7 @@ function tanker() {
   f.box('plate', [0.3, 0.66, -4.485], [0.56, 0.82, -4.43], 0.004);
   f.box('trim', [-0.001, 0.66, -4.47], [1.14, 0.86, -4.4], 0.012);
   f.box('sign', [0.62, 1.2, -4.41], [0.92, 1.5, -4.36], 0.008);
+  wheelArch(f, 1.18, 3.3, 0.5, 0.62);
   spokedWheel(f, 1.03, 3.3, 0.5, 0.29, 8);
   mudguard(f, 'trim', 0.8, 1.185, 3.3, 0.5, 0.6, [0.08, 0.92]);
   for (const z of [-2.0, -3.2]) {
@@ -758,4 +818,4 @@ export function toModel(name, parts, colors = {}) {
   return { name, size: [0, 1, 2].map((i) => +(hi[i] - lo[i]).toFixed(2)), materials, groups, position, normal: [], uv: [], colliders: [], lights: [] };
 }
 
-export { Faces };
+export { Faces, cabOver, mudguard, rod, wheelArch };
