@@ -23,6 +23,8 @@ const W = Math.ceil((OFF * 2) / CELL);
 const JUNCTION_BLEND = 50;
 /** How far from a crossing a road that leans with the other one is level again (m). */
 const BANK_FADE = 16;
+/** How far before it comes onto the road it ends on a road takes that one's height (m). */
+const REACH_ON = 5;
 /** A town street's grade cap, a little under the 10 % limit so sampling stays clear of it. */
 const STREET_GRADE = 0.098;
 /** Max grade change over 4 m on a town street, slightly under 8 % so sampling stays clear of it. */
@@ -52,6 +54,10 @@ export class Road {
     this.lifted = false;
     /** How much the surface climbs a meter to the left: near a crossing it leans with the road it meets (`bankRoads`), elsewhere 0. */
     this.bank = new Float32Array(this.path.n);
+    /** The part that is its own: an end that lies on a road running through belongs to that one (`ownEnds`). */
+    this.cut = [-Infinity, Infinity];
+    /** Index in the network of the road each end lies on, or -1. */
+    this.onto = [-1, -1];
     /** @type {{ s: number, by: number }[]} */
     this.widen = (def.widen || []).map((w) => ({ s: this.path.nearest(w.x, w.z).s, by: w.by }));
     if (this.widen.length) this.displace();
@@ -136,10 +142,15 @@ export class Road {
 
 /**
  * Whether a point beside arc length `s` lies out past an open end of a road. A road that ends opposite another across a through road
- * says nothing about the height over there.
+ * says nothing about the height over there, nor does one that ends on a road running through say anything about that road's surface.
  * @param {Road} r @param {number} s @param {number} x @param {number} z
  */
 export function pastEnd(r, s, x, z) {
+  return s < r.cut[0] || s > r.cut[1] || pastTip(r, s, x, z);
+}
+
+/** Whether (x, z) lies more than 3 m past the very end of an open road. @param {Road} r @param {number} s @param {number} x @param {number} z */
+function pastTip(r, s, x, z) {
   if (r.path.closed || (s > 0.01 && s < r.path.length - 0.01)) return false;
   const q = r.path.sample(s);
   return ((x - q.x) * q.tx + (z - q.z) * q.tz) * (s > 0.01 ? 1 : -1) > 3;
@@ -189,7 +200,9 @@ export class RoadNetwork {
     for (const r of this.roads) if (r.def.slip && !r.def.lifts) this.easeSlip(r);
     // Lifts come last: junctions blend the natural profiles, then an overpass climbs from there.
     for (const r of this.roads) this.applyLifts(r);
-    for (const r of order) this.bankRoad(r);
+    for (const r of this.roads) this.ownEnds(r);
+    // Twice, since an end may follow a road that comes later in the order.
+    for (let pass = 0; pass < 2; pass++) for (const r of order) this.bankRoad(r);
   }
 
   /**
@@ -450,6 +463,35 @@ export class RoadNetwork {
     if (r.def.cls === 'street') this.capStreetGrade(r, hard);
   }
 
+  /** Finds the roads that `r` ends on and where it comes onto them. @param {Road} r */
+  ownEnds(r) {
+    if (r.path.closed || r.def.cls === 'ramp') return;
+    const len = r.path.length;
+    [0, 1].forEach((end) => {
+      const s = end * len;
+      const q = r.path.sample(s);
+      const [x, z] = [q.x, q.z];
+      let least = Infinity;
+      for (const o of this.roads) {
+        if (o === r || o.def.cls === 'ramp') continue;
+        const h = o.path.nearest(x, z);
+        const d = Math.hypot(h.x - x, h.z - z);
+        if (d >= least || d > o.hwAt(h.s) || (!o.path.closed && (h.s < 8 || h.s > o.path.length - 8)) || Math.abs(o.heightAt(h.s) - r.heightAt(s)) > 1.2) continue;
+        let back = 0;
+        for (; back < 24; back += 0.5) {
+          const p = r.path.sample(end ? len - back : back);
+          const on = o.path.nearest(p.x, p.z);
+          if (Math.hypot(on.x - p.x, on.z - p.z) > o.hwAt(on.s)) break;
+        }
+        // One that lies along the other ends beside it, not on it.
+        if (back >= 24 || back > len / 2) continue;
+        least = d;
+        r.onto[end] = o.index;
+        r.cut[end] = end ? len - back : back;
+      }
+    });
+  }
+
   /**
    * Where a road meets one that climbs, a surface level from side to side stood up to 0.5 m over the other's at one edge and as far
    * under it at the other. It leans with the other road there, and comes level again over BANK_FADE. Its middle follows too, where the
@@ -465,11 +507,31 @@ export class RoadNetwork {
     const fixed = new Uint8Array(n);
     const hard = new Uint8Array(n);
     const core = new Uint8Array(n);
+    const lane = new Uint8Array(n);
     let any = false;
+    if (r.def.cls === 'ramp') return;
     for (let i = 0; i < n; i++) {
-      if (r.lift[i] > 0.01 || !this.query(p.x[i], p.z[i], hit, 1.5, r.priority) || hit.road === r) continue;
+      if (r.lift[i] > 0.01) continue;
+      const s = i * p.step;
+      const hw = r.hwAt(s);
+      const end = r.onto[0] >= 0 && s < r.cut[0] + REACH_ON ? 0 : r.onto[1] >= 0 && s > r.cut[1] - REACH_ON ? 1 : -1;
+      if (end >= 0) {
+        const o = this.roads[r.onto[end]];
+        const at = o.path.nearest(p.x[i], p.z[i]);
+        hit.road = o;
+        hit.s = at.s;
+        hit.d = at.d;
+        hit.edge = Math.hypot(at.x - p.x[i], at.z - p.z[i]) - o.hwAt(at.s) - o.walk;
+      } else if (!this.query(p.x[i], p.z[i], hit, 1.5 + hw, r.priority) || hit.road === r) continue;
       const o = hit.road;
-      if (o.def.cls === 'ramp' || r.def.cls === 'ramp' || pastEnd(o, hit.s, p.x[i], p.z[i])) continue;
+      if (o.def.cls === 'ramp' || pastEnd(o, hit.s, p.x[i], p.z[i])) continue;
+      // A road that ends on this one follows it, not the other way round.
+      if ((o.onto[0] === r.index && hit.s < 40) || (o.onto[1] === r.index && hit.s > o.path.length - 40)) continue;
+      // At a slant one edge comes onto the other road before the middle does.
+      const across = o.path.sample(hit.s);
+      const cos = Math.abs(across.tx * p.tx[i] + across.tz * p.tz[i]);
+      const edge = hit.edge - (cos < 0.8 ? cos * hw : 0);
+      if (edge > 1.5) continue;
       const off = o.heightAt(hit.s, hit.d) - r.h[i];
       if (Math.abs(off) > ELEVATED) continue;
       const a = o.path.closed ? hit.s - 5 : Math.max(0, hit.s - 5);
@@ -480,8 +542,9 @@ export class RoadNetwork {
       const lz = -p.tx[i];
       lean[i] = climb * (t.tx * lx + t.tz * lz) + o.bank[Math.min(o.path.n - 1, Math.round(o.path.wrapS(hit.s) / o.path.step) % o.path.n)] * (t.tz * lx - t.tx * lz);
       rise[i] = off;
-      if (hit.edge <= 0) hard[i] = 1;
-      if (hit.edge <= -o.walk) core[i] = 1;
+      if (edge <= 0) hard[i] = 1;
+      if (hit.edge <= p.step - o.walk) core[i] = 1;
+      if (hit.edge <= -o.walk) lane[i] = 1;
       fixed[i] = 1;
       any = true;
     }
@@ -512,10 +575,11 @@ export class RoadNetwork {
         if (weight) to[i] += (sum / weight) * most;
       }
     };
+    r.bank.fill(0);
     near(lean, BANK_FADE, r.bank);
     near(rise, JUNCTION_BLEND, r.h);
-    // Between two crossings too close for that, only their carriageways hold their height, not their sidewalks.
-    if (r.def.cls === 'street' && this.capStreetGrade(r, hard) > 0.1) this.capStreetGrade(r, core);
+    // Between two crossings too close for that, only their carriageways hold their height, with a sample beside them if it can be.
+    if (r.def.cls === 'street' && this.capStreetGrade(r, hard) > 0.1 && this.capStreetGrade(r, core) > 0.1) this.capStreetGrade(r, lane);
   }
 
   /**
@@ -650,7 +714,9 @@ export class RoadNetwork {
       if (ad > hw + SKIRT + extra) continue;
       const deck = r.lifted && r.liftAt(h.s) > ELEVATED;
       if (deck && r.heightAt(h.s) > y + DECK_REACH) continue;
-      const past = pastEnd(r, h.s, x, z);
+      // Cut where it comes onto another road, it still has its own edge that lies beside that one.
+      const end = h.s < r.cut[0] ? 0 : h.s > r.cut[1] ? 1 : -1;
+      const past = pastTip(r, h.s, x, z) || (end >= 0 && this.reaches(r.onto[end], x, z));
       const onR = ad <= hw;
       const onFound = found ? foundAd <= found.hwAt(foundS) + found.walk : false;
       const better = !found || (deck && !foundDeck) || (deck === foundDeck && (onR !== onFound ? onR : past !== foundPast ? foundPast : (r.priority > found.priority || (r.priority === found.priority && ad < foundAd))));
@@ -672,6 +738,13 @@ export class RoadNetwork {
     out.lift = found.liftAt(foundS);
     out.h = found.heightAt(foundS, foundD) - (edge > 0 ? Math.min(1, edge / SKIRT) * SINK : 0);
     return true;
+  }
+
+  /** Whether (x, z) lies on road number `i`, its sidewalks included. @param {number} i @param {number} x @param {number} z */
+  reaches(i, x, z) {
+    const r = this.roads[i];
+    const h = r.path.nearest(x, z);
+    return Math.hypot(x - h.x, z - h.z) <= r.hwAt(h.s) + r.walk;
   }
 
   /**

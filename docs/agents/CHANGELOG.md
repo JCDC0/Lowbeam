@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.56.0 (2026-12-25)
+
+- What the road check of 0.55.0 left (Jc: "Fix the leftovers"). Steps at crossings: 24 of more than 12 cm are 12, the worst 0.18 m instead of 0.37. Where a street ends on another, the one running through sets the height.
+- Wheels sink into the asphalt at 32 of 130,000 points instead of 140; flaws in the pavement of crossings: 8 instead of 17, three of them expressway mouths that overlap on purpose.
+- 17 streets no longer stick out a few meters past a crossing beside the street that goes on there.
+- No house front is more than a meter in the ground at one end (67 were), and no traffic light stands in a house or at a vending machine.
+- Fences no longer run into the tip of a narrow strip between two roads and back beside themselves.
+- A car that missed the last way off a street that just stops turns round before its end and drives back; cars that turn off there wait for it.
+- Pits, garages and hideouts far out of sight are no longer drawn. Since 0.55.0 they were, about 1 ms a frame.
+- The map photo is new.
+
 ## 0.55.0 (2026-12-25)
 
 - Every gas station, police station, yard, hiding spot, lay-by and breaker lot climbs with its road (Jc: "floors that dont match the inclines"). 58 of 303 stood off their road by more than 12 cm, the worst by 2.7 m.

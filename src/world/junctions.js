@@ -330,7 +330,36 @@ export function junctionOutline(j) {
     const corner = meet(arm.v[1].p, arm.tx, arm.tz, next.v[0].p, next.tx, next.tz);
     if (corner && Math.hypot(corner[0] - j.x, corner[1] - j.z) < Math.max(arm.reach, next.reach) * 2.5) pts.push(corner);
   });
+  // A bend or a slant can carry a road's own edge outside the straight lines between the corners: there it runs out to the edge.
+  for (const arm of j.arms) {
+    const p = arm.road.path;
+    for (let t = 1; t < arm.reach; t += 2) {
+      const at = arm.s + arm.dir * t;
+      if (!p.closed && (at < 0 || at > p.length)) break;
+      const s = p.wrapS(at);
+      const q = p.sample(s);
+      const w = arm.road.hwAt(s) + arm.road.walk;
+      for (const k of [-w, w]) growTo(pts, j, q.x + q.tz * k, q.z - q.tx * k);
+    }
+  }
   return { pts, y: y + 0.006 };
+}
+
+/** Takes (x, z) into the outline round `j` when it lies outside. @param {[number, number][]} pts @param {Junction} j @param {number} x @param {number} z */
+function growTo(pts, j, x, z) {
+  const [cx, cz] = [x - j.x, z - j.z];
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = [pts[i][0] - j.x, pts[i][1] - j.z];
+    const b = pts[(i + 1) % pts.length];
+    const [bx, bz] = [b[0] - j.x, b[1] - j.z];
+    const den = ax * bz - az * bx;
+    if (Math.abs(den) < 1e-6) continue;
+    const u = (cx * bz - cz * bx) / den;
+    const v = (ax * cz - az * cx) / den;
+    if (u < 0 || v < 0) continue;
+    if ((u + v - 1) * Math.hypot(cx, cz) > 0.15 * (u + v)) pts.splice(i + 1, 0, [x, z]);
+    return;
+  }
 }
 
 /** An angle wrapped into (-PI, PI]. @param {number} a */

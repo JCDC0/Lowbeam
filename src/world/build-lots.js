@@ -179,6 +179,8 @@ export function buildLots(lots, models, lights = []) {
       // Climbs by a slant, not a turn: the walls stay upright, as its colliders do.
       mesh.matrix.makeRotationY(f.yaw).multiply(new THREE.Matrix4().set(1, 0, 0, 0, f.rise, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)).setPosition(f.x, f.y, f.z);
       mesh.matrixAutoUpdate = false;
+      // Or it is measured where it is not yet (`measure` in world.js), and no distance is too far to draw it.
+      mesh.matrixWorldNeedsUpdate = true;
       mesh.name = `lot-${pad.lot.id}${inside ? '-inside' : ''}`;
       mesh.userData.far = inside ? INTERIOR_DRAW : pad.lot.kind === 'hide' ? HIDE_DRAW : undefined;
       const weld = /** @type {THREE.MeshBasicMaterial | undefined} */ (mats[half.kinds.indexOf('weld')]);

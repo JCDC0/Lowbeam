@@ -52,6 +52,8 @@ const CONTAINER_WID = 2.44;
 const CONTAINER_H = 2.6;
 /** Kinds that only stand on the street front, never in the row behind it. */
 const FRONT_ONLY = new Set(['konbini', 'shop', 'parking', 'machiya']);
+/** How far the ground may stand over a house's floor at one end of its front (m). */
+const FRONT_DEEP = 0.95;
 /** Kinds that stay flush on the ground with no plinth. */
 const FLAT_KINDS = new Set(['parking', 'garden', 'yard']);
 /** The floor of a paved lot that leans with its ground, at (u, v) from its middle. @param {Building} b @param {number} u @param {number} v */
@@ -248,7 +250,28 @@ export class RoadMask {
  * @param {number[][]} signColors
  * @returns {Building[]}
  */
-export function placeBuildings(ground, lights, boxes, signColors) {
+export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
+  /** @type {Map<string, { x: number, z: number }[]>} */
+  const postsAt = new Map();
+  for (const p of posts) {
+    const k = `${Math.floor(p.x / 40)},${Math.floor(p.z / 40)}`;
+    if (!postsAt.has(k)) postsAt.set(k, []);
+    /** @type {any[]} */ (postsAt.get(k)).push(p);
+  }
+  /** Whether a traffic light stands in a house. @param {Building} b */
+  const onPost = (b) => {
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const [i, k] = [Math.floor(b.x / 40), Math.floor(b.z / 40)];
+    for (let di = -1; di <= 1; di++) {
+      for (let dk = -1; dk <= 1; dk++) {
+        for (const p of postsAt.get(`${i + di},${k + dk}`) || []) {
+          const [dx, dz] = [p.x - b.x, p.z - b.z];
+          if (Math.abs(dx * c - dz * s) < b.w / 2 + 0.4 && Math.abs(dx * s + dz * c) < b.d / 2 + 0.4) return true;
+        }
+      }
+    }
+    return false;
+  };
   const rng = makeRng(SEED ^ 0xb11d);
   const mask = new RoadMask(ground);
   /** @type {Building[]} */
@@ -331,7 +354,9 @@ export function placeBuildings(ground, lights, boxes, signColors) {
     const fl = ground.hf.at(b.x - (b.w / 2) * c + (b.d / 2) * s, b.z + (b.w / 2) * s + (b.d / 2) * c);
     const fm = ground.hf.at(b.x + (b.d / 2) * s, b.z + (b.d / 2) * c);
     const fr = ground.hf.at(b.x + (b.w / 2) * c + (b.d / 2) * s, b.z - (b.w / 2) * s + (b.d / 2) * c);
-    if ((fl + fm + fr) / 3 - b.y > 1.2) return false;
+    if ((fl + fm + fr) / 3 - b.y > 1.2 || onPost(b)) return false;
+    // A front that lies deeper at one end than its windows begin.
+    if (HAMLETS.length && Math.max(fl, fr) - b.y > FRONT_DEEP) return false;
     const plinth = b.y - oldY;
     b.plinth = plinth > 0.05 ? plinth : 0;
     return true;

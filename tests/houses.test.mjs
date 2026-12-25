@@ -107,7 +107,7 @@ test('no door sits behind a solid fence kind, and gates keep drawn sight height'
   assert.deepEqual(blocked, []);
 });
 
-test('no front is buried over 1.2 m on average and no building floats above its plinth', () => {
+test('no front is buried over 1.2 m on average or 1 m at one end, and no building floats above its plinth', () => {
   const buried = [];
   const floated = [];
   let withPlinth = 0;
@@ -121,6 +121,7 @@ test('no front is buried over 1.2 m on average and no building floats above its 
     const bl = ground.hf.at(b.x - (b.w / 2) * c - (b.d / 2) * s, b.z + (b.w / 2) * s - (b.d / 2) * c);
     const br = ground.hf.at(b.x + (b.w / 2) * c - (b.d / 2) * s, b.z - (b.w / 2) * s - (b.d / 2) * c);
     const avg = (fl + fm + fr) / 3;
+    if (Math.max(fl, fm, fr) - b.y > 1.05) buried.push(`${b.kind} at (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) one end ${(Math.max(fl, fm, fr) - b.y).toFixed(2)}`);
     if (avg - b.y > 1.2 + 1e-4) buried.push(`${b.kind} at (${b.x.toFixed(1)}, ${b.z.toFixed(1)}) avgSink=${(avg - b.y).toFixed(2)}`);
     const lo = Math.min(fl, fr, bl, br);
     const base = b.y - (b.plinth || 0);

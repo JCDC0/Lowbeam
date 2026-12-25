@@ -341,7 +341,7 @@ test('seam audit has no high step faults and matches design count', () => {
   // Four lanes everywhere (0.23.0): three low steps where a wide street meets a slope.
   const steps = seams.filter((f) => f.kind === 'step');
   assert.ok(steps.length <= 3 && steps.every((f) => f.depth < 0.3), `steps: ${steps.map((f) => `${f.road} ${f.depth.toFixed(2)} m`).join(', ')}`);
-  assert.ok(seams.length <= 17, `expected 17 seam faults, got ${seams.length}`);
+  assert.ok(seams.length <= 8, `expected 8 seam faults, got ${seams.length}`);
   for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < 0.3, `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
 });
 
@@ -1034,13 +1034,13 @@ test('a car crosses every junction without a step: a road leans with the one it 
           const q = road.path.sample(road.path.wrapS(at));
           const off = road.hwAt(at) * f;
           const h = g.at(q.x + q.tz * off, q.z - q.tx * off, (last ?? road.heightAt(at, off)) + 0.6).h;
-          if (last !== null && Math.abs(h - last) > 0.25) steps.push(`${road.id} ${at.toFixed(0)}: ${(h - last).toFixed(2)}`);
+          if (last !== null && Math.abs(h - last) > 0.2) steps.push(`${road.id} ${at.toFixed(0)}: ${(h - last).toFixed(2)}`);
           last = h;
         }
       }
     }
   }
-  assert.ok(steps.length <= 12 && steps.every((t) => Math.abs(Number(t.split(': ')[1])) < 0.45), `${steps.length}: ${steps.slice(0, 20).join(', ')}`);
+  assert.deepEqual(steps, [], `${steps.length}: ${steps.slice(0, 20).join(', ')}`);
 });
 
 test('no car drives to the end of a street that just stops: it takes the last crossing', () => {
@@ -1061,6 +1061,33 @@ test('no car drives to the end of a street that just stops: it takes the last cr
       assert.ok(a.lane.road !== lane.road && sim.agents.includes(a), `${lane.id}, seed ${seed}: still on it at ${a.s.toFixed(0)} of ${lane.length.toFixed(0)} m`);
     }
   }
+});
+
+test('whoever is past the last way off a street that just stops turns round before its end', () => {
+  for (const lane of net.lanes.filter((l) => l.out !== undefined && l.index === 0 && l.length - l.out > 12)) {
+    const sim = new TrafficSim(net, { seed: 3, target: 1, rivals: 0 });
+    const at = net.sample(lane, lane.out + 8, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const player = { x: at.x + 40, z: at.z, speed: 0, yaw: 0 };
+    while (sim.countCivilians() < 1) sim.populate(player);
+    const a = sim.agents[0];
+    Object.assign(a, { lane, s: lane.out + 8, speed: 6, x: at.x, y: at.y, z: at.z, yaw: Math.atan2(at.tx, at.tz), vx: 0, vz: 0, mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, plan: null, end: null });
+    sim.agents = [a];
+    sim.target = 0;
+    for (let t = 0; t < 40 && !(a.lane.dir !== lane.dir && !a.man); t += 1 / 30) sim.update(1 / 30, player);
+    assert.ok(sim.agents.includes(a) && (a.lane.road !== lane.road || a.lane.dir !== lane.dir), `${lane.id}: still on its way to the end at ${a.s.toFixed(0)}`);
+    // It drives back past those who take that way out to the right: they wait for it, onto a ramp too.
+    for (const m of lane.mids) if (m.weight === 1 && net.turnsRight(lane, m.at, m.lane, m.toS)) assert.ok(m.yield?.lanes.length, `${lane.id} to ${m.lane.id} gives way to nobody`);
+  }
+});
+
+test('a street cut back to where another goes on keeps its light', () => {
+  const bare = [];
+  for (const lane of net.lanes) {
+    if (lane.closed || lane.cls !== 'street' || lane.road.def.link || lane.road.def.spur) continue;
+    const q = net.sample(lane, lane.length, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    if (net.nodes.some((n) => Math.hypot(n.x - q.x, n.z - q.z) < 12) && !lane.stops.some((s) => s.s > lane.length - 30)) bare.push(lane.id);
+  }
+  assert.ok(!bare.some((id) => id.startsWith('resort-a89')) && bare.length <= 20, `${bare.length} run into lit crossings: ${bare.join(', ')}`);
 });
 
 test('nobody turns into the piece behind the last crossing of a street that just stops', () => {
@@ -1084,5 +1111,5 @@ test('the pavement of a crossing lies on the ground, also beside the roads', asy
       if (over > 0.3) area += size;
     }
   }
-  assert.ok(area < 320 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
+  assert.ok(area < 200 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
 });

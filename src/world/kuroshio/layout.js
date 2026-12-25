@@ -657,6 +657,9 @@ for (const [id, end, x, z] of MOVES) {
   road.points = end ? points : points.reverse();
 }
 
+/** An end this short past the last crossing leads nowhere (m). */
+const STUB = 10;
+
 /** Half the width of the turning place at the end of a spur. */
 const TURN_HW = 11.5;
 
@@ -670,6 +673,35 @@ const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
   const walk = l.spur && !cityStyle(mid.x, mid.z) ? 0 : of.walk;
   return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
 }));
+
+// Where one street goes on from another's last meters in the same direction, that one stuck out past the crossing, beside it.
+// Not for less than 3.5 m: cut to the very middle of a road, resort-a89 no longer crossed it and lost its light.
+{
+  const tips = [...streets, ...links].flatMap((r) => {
+    const p = pathOf(r.points);
+    return [p.sample(0), p.sample(p.length)].map((q, far) => ({ r, x: q.x, z: q.z, on: far ? [-q.tx, -q.tz] : [q.tx, q.tz] }));
+  });
+  for (const road of streets) {
+    const p = pathOf(road.points);
+    const cut = [0, 0];
+    for (const t of tips) {
+      if (t.r === road) continue;
+      const h = p.nearest(t.x, t.z);
+      if (Math.hypot(h.x - t.x, h.z - t.z) > 1.5) continue;
+      const q = p.sample(h.s);
+      const along = q.tx * t.on[0] + q.tz * t.on[1];
+      if (along < -0.9 && h.s > 3.5 && h.s < STUB) cut[0] = Math.max(cut[0], h.s);
+      if (along > 0.9 && p.length - h.s > 3.5 && p.length - h.s < STUB) cut[1] = Math.max(cut[1], p.length - h.s);
+    }
+    if (!cut[0] && !cut[1]) continue;
+    const span = p.length - cut[0] - cut[1];
+    const n = Math.max(2, Math.round(span / 12));
+    road.points = Array.from({ length: n + 1 }, (_, i) => {
+      const q = p.sample(cut[0] + (span * i) / n);
+      return [q.x, q.z];
+    });
+  }
+}
 
 /** @type {RoadDef[]} */
 export const ROADS = [

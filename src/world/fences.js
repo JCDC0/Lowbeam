@@ -664,6 +664,32 @@ function lotDistance(pad, x, z) {
   return Math.min(padDistance(pad, x, z), Math.max(u - pad.hw - LOT_TAPER, -pad.hd - v, v + pad.hd - depth));
 }
 
+/** A strip of land between two roads narrower than this is not worth a fence on both sides (m). */
+const NARROW = 2.4;
+
+/**
+ * Cuts the pointed ends off the fenced strips of land between two roads: the fence ran to the very tip and back beside itself.
+ * @param {[number, number][]} loop @returns {[number, number][]}
+ */
+function cutTips(loop) {
+  for (let again = true; again; ) {
+    again = false;
+    for (let i = 0; i < loop.length && loop.length > 8; i++) {
+      const p = loop[i];
+      for (let k = Math.min(40, Math.floor(loop.length / 2)); k > 2; k--) {
+        const q = loop[(i + k) % loop.length];
+        if (Math.hypot(q[0] - p[0], q[1] - p[1]) > NARROW) continue;
+        const gone = new Set(Array.from({ length: k - 1 }, (_, n) => (i + 1 + n) % loop.length));
+        loop = loop.filter((_, n) => !gone.has(n));
+        again = true;
+        break;
+      }
+      if (again) break;
+    }
+  }
+  return loop;
+}
+
 /**
  * Builds the `field` signed distance grid around roads, ends, lots/pads, paved/concrete ground,
  * and yards.
@@ -1029,8 +1055,8 @@ export function placeFences(ground, boxes, opts = {}) {
   const holesFilled = fillSmallHoles(field, n, cell, MIN_HOLE_AREA);
   const rawLoops = marchingSquares(field, n, cell, half);
   const loops = rawLoops
-    .map((l) => resampleClosed(chaikinClosed(l), MAX_STEP, MAX_CUT))
-    .filter((l) => l.length >= 3);
+    .map((l) => cutTips(resampleClosed(chaikinClosed(l), MAX_STEP, MAX_CUT)))
+    .filter((l) => l.length >= 6);
 
   const roadIndex = buildRoadIndex(ground.roads.roads);
   const { pushed, subdivided } = enforceLaneClearance(loops, roadIndex);

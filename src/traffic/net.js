@@ -91,7 +91,11 @@ export class TrafficNet {
     lane.out = Math.max(-1, ...lane.mids.map((m) => m.at));
     const last = lane.mids.filter((m) => m.at > /** @type {number} */ (lane.out) - 15);
     const own = last.filter((m) => m.weight > 0);
-    for (const m of own.length ? own : last) m.weight = 1;
+    for (const m of own.length ? own : last) {
+      m.weight = 1;
+      // Whoever missed it comes back the other way, so a turn across that side gives way, onto a ramp too.
+      if (!lane.oneway) m.yield ??= this.crossing(lane, m.at, m.lane, m.toS, lane.dir > 0 ? m.at : lane.length - m.at);
+    }
   }
 
   /** @param {Road} road */

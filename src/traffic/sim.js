@@ -151,6 +151,8 @@ export const racerPace = (a, lane) => {
 const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
 /** The ramps a vehicle over 12 m keeps off: it cannot follow their curve. */
 const LONG_KEEPS_OFF = /^(c3-ramp|ic-)/;
+/** How far before the end of a street that just stops a car turns round (m). */
+const TURN_ROUND = 10;
 /** Whether a vehicle over 12 m keeps off a lane: an interchange ramp, or a road that just stops with nothing but ramps to leave it by. @param {Lane} lane */
 const keepsOff = (lane) => LONG_KEEPS_OFF.test(lane.road.id) || (lane.out !== undefined && lane.mids.every((m) => m.at < /** @type {number} */ (lane.out) - 15 || LONG_KEEPS_OFF.test(m.lane.road.id)));
 /**
@@ -1733,6 +1735,13 @@ export class TrafficSim {
     if ((rival && (a.duel || racing || a.chase || a.chasedBy != null)) || (a.pursuit && a.pursuit !== 'search')) lead = this.stepPass(a, lane, lead, v0, player);
     // Into a turn no faster than its curve can be driven.
     v0 = Math.min(v0, this.cornerSpeed(a, isCiv ? TURN_GRIP : TURN_GRIP_KEEN));
+    // Whoever missed the last way off a street that just stops turns round before its end.
+    if (isCiv && lane.out !== undefined && !lane.oneway && !a.curve && a.s > lane.out + 6) {
+      const left = lane.length - TURN_ROUND - a.s;
+      const back = left <= 0 && (this.net.byRoad.get(lane.road.id) || []).find((l) => l.dir !== lane.dir && l.index === 0);
+      if (back) this.turnOnto(a, back);
+      v0 = Math.min(v0, 3 + Math.sqrt(4 * Math.max(0, left)));
+    }
     if (isCiv) this.backOff(a, lane);
     if (a.man) return;
     const fast = rival || !!a.pursuit;

@@ -159,9 +159,9 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const circles = [];
   /** @type {Box[]} */
   const boxes = [];
-  const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS);
+  const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS, signals.map((s) => ({ x: s.px, z: s.pz })));
   const kuroshio = HAMLETS.length > 0;
-  let vending = kuroshio ? filterVending(placeVending(ground, [], boxes, lights), buildings, ground, boxes, lights) : [];
+  let vending = kuroshio ? filterVending(placeVending(ground, signals.map((s) => ({ x: s.px, z: s.pz, r: 0.1 })), boxes, lights), buildings, ground, boxes, lights) : [];
   const lamps = placeLamps(ground, lights, circles, buildings, signals, vending);
   const guides = placeGuideSigns(ground, circles);
   const poles = placePoles(ground, circles, [...vending, ...signals.map((s) => ({ x: s.px, z: s.pz }))]);

@@ -25,8 +25,8 @@ const { WATER_LEVEL, HAMLETS, cityStyle } = await import('../src/world/layout.js
 
 const g = new Ground();
 const net = new TrafficNet(g.roads);
-const w = scatterWorld(g);
 const signals = placeSignals(net, g);
+const w = scatterWorld(g, { signals });
 
 test('1: Horizon.update reports full refreshes and build-ocean gates glint on lakes', () => {
   const h = new Horizon(() => 0);
@@ -151,6 +151,20 @@ test('5: narrow-sidewalk poles step behind the walk, reach terrain, and greenery
   assert.deepEqual(closeToPole, [], `tufts/bamboo within 2.5 m of signal pole: ${closeToPole.slice(0, 5).join(', ')}`);
 });
 
+test('no traffic light stands in a house or against a vending machine', () => {
+  const hits = [];
+  for (const p of signals) {
+    for (const b of w.buildings) {
+      if (['parking', 'garden', 'yard'].includes(b.kind) || Math.hypot(b.x - p.px, b.z - p.pz) > 60) continue;
+      const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+      const [dx, dz] = [p.px - b.x, p.pz - b.z];
+      if (Math.max(Math.abs(dx * c - dz * s) - b.w / 2, Math.abs(dx * s + dz * c) - b.d / 2) < 0.1) hits.push(`${b.kind} at ${b.x.toFixed(0)}, ${b.z.toFixed(0)}`);
+    }
+    for (const v of w.vending) if (Math.hypot(v.x - p.px, v.z - p.pz) < 0.6) hits.push(`machine at ${v.x.toFixed(0)}, ${v.z.toFixed(0)}`);
+  }
+  assert.deepEqual(hits, []);
+});
+
 test('6, 8, 12: turning bulbs, dead-end boards, snow/tuft clearance, and paddock markings', () => {
   const treesClose = [];
   for (const t of w.trees) {
@@ -200,7 +214,7 @@ test('6, 8, 12: turning bulbs, dead-end boards, snow/tuft clearance, and paddock
 test('7: filterVending keeps only clusters backed by a non-parking building, pad/lot, or hamlet', () => {
   const boxes = [];
   const lights = [];
-  const all = placeVending(g, [], boxes, lights);
+  const all = placeVending(g, signals.map((s) => ({ x: s.px, z: s.pz, r: 0.1 })), boxes, lights);
   const before = [boxes.length, lights.length];
   const kept = filterVending(all, w.buildings, g, boxes, lights);
   assert.ok(kept.length > 0 && kept.length < all.length, `kept ${kept.length} / ${all.length}`);
