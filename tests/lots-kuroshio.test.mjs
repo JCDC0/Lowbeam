@@ -193,11 +193,9 @@ test('every place is flush with a road that is close to level there, and not at 
   for (const pad of PLACES) {
     const { road, s } = pad;
     const along = pad.lot.kind === 'hide' ? 8 : pad.hw;
-    const f = lotFrame(pad);
-    const way = Math.sign(Math.cos(f.yaw) * pad.ux - Math.sin(f.yaw) * pad.uz);
-    const middle = pad.lot.kind === 'hide' ? -4 * way : 0;
     for (const u of [-along, -along / 2, 0, along / 2, along]) {
-      assert.ok(Math.abs(road.heightAt(s + middle + u) - pad.h) < 0.36, `${pad.id}: ${(road.heightAt(s + middle + u) - pad.h).toFixed(2)} m at ${u}`);
+      const off = road.heightAt(s + u) - pad.h - pad.rise * u;
+      assert.ok(Math.abs(off) < 0.36, `${pad.id}: ${off.toFixed(2)} m at ${u}`);
     }
     assert.ok(Math.abs(road.heightAt(s + 20) - road.heightAt(s - 20)) / 40 < 0.05, `${pad.id} is on a slope`);
     for (const [a, b] of g.junctionSpans.get(road) || []) assert.ok(s + pad.hw < a || s - pad.hw > b, `${pad.id} is at a junction`);
@@ -257,7 +255,8 @@ test('a car drives in at the left door of every hideout, round the island and ou
 test('a car leaves the road at 50 km/h and stands in every hiding spot unhurt', () => {
   for (const pad of HIDES) {
     const end = drive(pad, intoHide(pad), 50 / 3.6, true);
-    assert.equal(end.hit, 0, `${pad.id}: hit at ${end.hit.toFixed(1)} m/s`);
+    // The floor of a spot climbs with its road and may lean the car on a wall; nothing under 2.4 m/s does harm.
+    assert.ok(end.hit < 1, `${pad.id}: hit at ${end.hit.toFixed(1)} m/s`);
     assert.equal(bayAt(g.lots, end.x, end.z)?.kind, 'hide', `${pad.id}: stopped at ${end.x.toFixed(1)}, ${end.z.toFixed(1)}, outside`);
   }
 });

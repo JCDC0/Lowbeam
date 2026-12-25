@@ -151,6 +151,8 @@ export const racerPace = (a, lane) => {
 const raceHold = (a) => Math.max(0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
 /** The ramps a vehicle over 12 m keeps off: it cannot follow their curve. */
 const LONG_KEEPS_OFF = /^(c3-ramp|ic-)/;
+/** Whether a vehicle over 12 m keeps off a lane: an interchange ramp, or a road that just stops with nothing but ramps to leave it by. @param {Lane} lane */
+const keepsOff = (lane) => LONG_KEEPS_OFF.test(lane.road.id) || (lane.out !== undefined && lane.mids.every((m) => m.at < /** @type {number} */ (lane.out) - 15 || LONG_KEEPS_OFF.test(m.lane.road.id)));
 /**
  * How a car is steered to its lane: it looks `calm` or `keen` (racers, police) seconds ahead, never nearer than `near` m, turns no tighter than
  * `radius` m or than the side grip lets it (m/s2), and goes at `slow` m/s (`slowKeen`) while it stands more than `nose` rad off the lane.
@@ -616,11 +618,11 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (lane.road.def.spur || this.crowded(lane, s, 30)) continue;
+      if (lane.road.def.spur || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
       // Nor in a crossing somebody else is driving through.
       if (this.agents.some((o) => o.lane?.road !== lane.road && Math.hypot(o.x - q.x, o.z - q.z) < CROSS_ROOM && Math.abs(o.y - q.y) < 3)) continue;
       const kind = this.pickKind(lane.cls);
-      if (LONG_KEEPS_OFF.test(lane.road.id) && kind.length > 12) continue;
+      if (kind.length > 12 && keepsOff(lane)) continue;
       const [lo, hi] = kind.speed;
       const factor = this.rng.range(lo, hi);
       const a = /** @type {Agent} */ ({
@@ -1091,7 +1093,7 @@ export class TrafficSim {
   chooseEnd(a) {
     a.end = null;
     const isLong = a.kind.length > 12;
-    const ends = isLong ? a.lane.ends.filter((e) => !LONG_KEEPS_OFF.test(e.lane.road.id)) : a.lane.ends;
+    const ends = isLong ? a.lane.ends.filter((e) => !keepsOff(e.lane)) : a.lane.ends;
     if (ends.length) {
       let t = this.rng.next() * ends.reduce((x, e) => x + e.weight, 0);
       a.end = ends[ends.length - 1];
@@ -1112,7 +1114,7 @@ export class TrafficSim {
     // Street racers stay on the loop.
     for (const m of this.isRival(a) ? [] : a.lane.mids) {
       if (m.at <= a.s) continue;
-      if (isLong && LONG_KEEPS_OFF.test(m.lane.road.id)) continue;
+      if (isLong && keepsOff(m.lane)) continue;
       if (this.rng.chance(m.weight)) {
         a.plan = m;
         break;
@@ -1785,6 +1787,8 @@ export class TrafficSim {
     if (!isUnit(a.kind) && !rival && a.changeDuration === 0 && this.closingBehind(a, player) > 0) this.avoid(a, player);
     this.maybeChange(a, lead, player);
 
+    // On a street that just stops a car that changed lanes needs a new way out.
+    if (!a.plan && !racing && !isUnit(a.kind) && a.lane.out !== undefined && a.s < a.lane.out - 8) this.chooseDefault(a);
     // Taking the exit or turn that was planned.
     if (a.plan && a.s >= a.plan.at) {
       const m = a.plan;

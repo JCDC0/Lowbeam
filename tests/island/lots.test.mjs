@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { DISTRICTS, LOTS } from '../../src/world/layout.js';
-import { padDistance } from '../../src/world/ground.js';
+import { padDistance, padHeight } from '../../src/world/ground.js';
 import { lotBays, lotContents, lotFrame, toWorld } from '../../src/world/lots.js';
 import { scatterWorld } from '../../src/world/scatter.js';
 import { island } from '../island.mjs';
@@ -21,7 +21,7 @@ test('every landmark model exists and is a sane low-poly mesh', () => {
   }
 });
 
-test('every lot is on land, flat, and clear of every road but its own', () => {
+test('every lot is on land, on its floor, and clear of every road but its own', () => {
   const hit = { road: null };
   for (const pad of g.lots) {
     for (let u = -pad.hw + 1; u <= pad.hw - 1; u += 4) {
@@ -31,7 +31,7 @@ test('every lot is on land, flat, and clear of every road but its own', () => {
         if (g.roads.query(x, z, hit, 1)) assert.equal(hit.road.id, pad.lot.road, `${pad.lot.id} overlaps ${hit.road.id}`);
         const at = g.at(x, z);
         assert.notEqual(at.surface, 'water', `${pad.lot.id} is in the water`);
-        if (!at.road) assert.ok(Math.abs(at.h - pad.h) < 0.05, `${pad.lot.id} is not flat at ${u}, ${v}`);
+        if (!at.road) assert.ok(Math.abs(at.h - padHeight(pad, x, z)) < 0.05, `${pad.lot.id} is off its floor at ${u}, ${v}`);
       }
     }
   }

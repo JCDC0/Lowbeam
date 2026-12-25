@@ -841,7 +841,7 @@ function bodyMaterial(pieces, power, time) {
 }
 
 /** @typedef {{ mats: THREE.Matrix4[], power: { value: number }, material: THREE.Material, at: V3[], fx: THREE.Points, water: THREE.Mesh | null, last: number }} Falling */
-/** @typedef {{ b: Breaker, root: THREE.Group, body: THREE.Mesh, lot: THREE.Mesh, slope: number, falling: Falling | null }} Shown */
+/** @typedef {{ b: Breaker, root: THREE.Group, body: THREE.Mesh, lot: THREE.Mesh, slope: number, sunk: number, falling: Falling | null }} Shown */
 
 export class BreakerView {
   /**
@@ -919,11 +919,14 @@ export class BreakerView {
     const lot = new THREE.Mesh(lotBody.geo, mat);
     body.name = `breaker-${b.kind}`;
     lot.name = 'breaker-lot';
+    // It stands level on a lot that climbs: as deep as its lower foot needs, until it falls.
+    const sunk = (-Math.abs(slope) * BREAKER_KINDS[b.kind].w) / 2;
+    body.position.y = sunk;
     root.add(body, lot);
     this.group.add(root);
     root.updateMatrixWorld(true);
     /** @type {Shown} */
-    const shown = { b, root, body, lot, slope, falling: null };
+    const shown = { b, root, body, lot, slope, sunk, falling: null };
     for (const [own, lamps] of /** @type {[boolean, Lamp[]][]} */ ([[true, kind.lamps], [false, lotBody.lamps]])) {
       for (const l of lamps) {
         const p = new THREE.Vector3(l.x, l.y, l.z).applyMatrix4(root.matrixWorld);
@@ -958,6 +961,7 @@ export class BreakerView {
       root.add(water);
     }
     s.body.material = material;
+    s.body.position.y = 0;
     s.body.frustumCulled = false;
     s.falling = { mats, power, material, at: landing(b.kind, b.reach, slope), fx, water, last: -1 };
   }
@@ -967,6 +971,7 @@ export class BreakerView {
     const f = /** @type {Falling} */ (s.falling);
     s.falling = null;
     s.body.material = /** @type {THREE.Material} */ (this.material);
+    s.body.position.y = s.sunk;
     s.body.frustumCulled = true;
     f.material.dispose();
     f.fx.geometry.dispose();
@@ -992,7 +997,11 @@ export class BreakerView {
     const lying = t > settled && t < FALL.gone;
     if (s.body.visible && !(lying && f.last > settled && f.last < FALL.gone)) {
       const { d } = BREAKER_KINDS[b.kind];
-      breakerBody(b.kind).pieces.forEach((p, i) => piecePose(p, f.at[i], d / 2, slope, t, f.mats[i]));
+      breakerBody(b.kind).pieces.forEach((p, i) => {
+        // It starts from where it stood, sunk into a lot that climbs, and what falls comes to lie on the road.
+        const fallen = p.how === 'stay' ? 0 : Math.min(1, Math.max(0, (t - FALL.lag) / (FALL.land - FALL.lag)));
+        piecePose(p, f.at[i], d / 2, slope, t, f.mats[i]).elements[13] += s.sunk * (1 - fallen);
+      });
     }
     f.last = t;
     if (f.water) {

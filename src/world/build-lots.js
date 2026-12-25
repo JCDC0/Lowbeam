@@ -176,7 +176,9 @@ export function buildLots(lots, models, lights = []) {
       const mesh = new THREE.Mesh(half.geo, mats);
       const f = lotFrame(pad);
       mesh.position.set(f.x, f.y, f.z);
-      mesh.rotation.set(0, f.yaw, Math.atan(f.rise), 'YXZ');
+      // Climbs by a slant, not a turn: the walls stay upright, as its colliders do.
+      mesh.matrix.makeRotationY(f.yaw).multiply(new THREE.Matrix4().set(1, 0, 0, 0, f.rise, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)).setPosition(f.x, f.y, f.z);
+      mesh.matrixAutoUpdate = false;
       mesh.name = `lot-${pad.lot.id}${inside ? '-inside' : ''}`;
       mesh.userData.far = inside ? INTERIOR_DRAW : pad.lot.kind === 'hide' ? HIDE_DRAW : undefined;
       const weld = /** @type {THREE.MeshBasicMaterial | undefined} */ (mats[half.kinds.indexOf('weld')]);

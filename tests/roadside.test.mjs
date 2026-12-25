@@ -12,6 +12,7 @@ const { TrafficNet } = await import('../src/traffic/net.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { Horizon } = await import('../src/world/horizon.js');
 const { GANTRY } = await import('../src/world/gantries.js');
+const { leanAt } = await import('../src/world/buildings.js');
 const { placeDeadEndBoards } = await import('../src/world/highway.js');
 const { placeSignals, SIGNAL } = await import('../src/world/signals.js');
 const { placeGreenery } = await import('../src/world/greenery.js');
@@ -164,8 +165,9 @@ test('6, 8, 12: turning bulbs, dead-end boards, snow/tuft clearance, and paddock
   }
   const boards = placeDeadEndBoards(g);
   const spurs = g.roads.roads.filter((r) => r.def.spur && r.def.taper && !r.path.closed);
-  assert.equal(boards.length, spurs.length, `expected ${spurs.length} dead-end boards, got ${boards.length}`);
-  for (const db of boards) {
+  // And one at each of the three streets that just stop: port-b36, hotels-a103 and the island road at Shirahama.
+  assert.equal(boards.length, spurs.length + 3, `expected ${spurs.length + 3} dead-end boards, got ${boards.length}`);
+  for (const db of boards.slice(0, spurs.length)) {
     assert.equal(db.w, 4);
     const spur = spurs.reduce((a, b) => {
       const qa = a.path.sample(a.path.length);
@@ -286,4 +288,48 @@ test('10: town streets change grade by at most 10 % over 4 m', () => {
   }
   console.log(`worst town street 12m grade: ${(maxG * 100).toFixed(2)}% at ${maxGAt}`);
   assert.deepEqual(bad, [], `sharp town street vertical breaks: ${bad.slice(0, 10).join(', ')}`);
+});
+
+test('barriers and rails climb with the road, and none is a staircase', () => {
+  const steps = [];
+  for (const list of [w.highway.barrier, w.highway.rails]) {
+    for (let i = 1; i < list.length; i++) {
+      const [a, b] = [list[i - 1], list[i]];
+      if (a.chunk === 9000 || b.chunk === 9000 || Math.hypot(a.x - b.x, a.z - b.z) > 6.6) continue;
+      const ends = (s) => [s.y - ((s.rise ?? 0) * s.len) / 2, s.y + ((s.rise ?? 0) * s.len) / 2];
+      const [p, q] = [ends(a), ends(b)];
+      const gap = Math.min(Math.abs(p[1] - q[0]), Math.abs(p[0] - q[1]));
+      if (gap > 0.1) steps.push(`(${b.x.toFixed(0)}, ${b.z.toFixed(0)}) ${gap.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(steps, []);
+});
+
+test('open lots lie on their ground, and no fence runs across one', () => {
+  const bad = [];
+  for (const b of w.buildings) {
+    if (!['parking', 'yard', 'garden'].includes(b.kind)) continue;
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    if (b.lean) {
+      let under = 0;
+      for (let i = 0; i < 25; i++) {
+        const [u, v] = [b.w * ((i % 5) / 4 - 0.5), b.d * (Math.floor(i / 5) / 4 - 0.5)];
+        if (g.hf.at(b.x + u * c + v * s, b.z - u * s + v * c) > leanAt(b, u, v) + 0.4) under++;
+      }
+      if (under > 6) bad.push(`${b.kind} (${b.x.toFixed(0)}, ${b.z.toFixed(0)}) is under the ground`);
+    }
+    const cut = w.fences.steps.some((f) => {
+      const [dx, dz] = [(f.ax + f.bx) / 2 - b.x, (f.az + f.bz) / 2 - b.z];
+      return Math.abs(dx * c - dz * s) < b.w / 2 - 0.8 && Math.abs(dx * s + dz * c) < b.d / 2 - 0.8;
+    });
+    if (cut) bad.push(`a fence crosses the ${b.kind} at (${b.x.toFixed(0)}, ${b.z.toFixed(0)})`);
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('no sign gantry stands in a lot', () => {
+  for (const t of w.highway.gantries) {
+    const [x, z] = [t.x + Math.cos(t.yaw) * (t.hw + t.post), t.z - Math.sin(t.yaw) * (t.hw + t.post)];
+    for (const pad of g.flats) assert.ok(padDistance(pad, x, z) > 0, `the gantry at (${x.toFixed(0)}, ${z.toFixed(0)}) stands in ${pad.id}`);
+  }
 });

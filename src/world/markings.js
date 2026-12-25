@@ -14,7 +14,7 @@ import { crossClear, junctionPatch, patchHeight } from './junctions.js';
 export const MARKING = { gap: 0.6, zebra: 3.2, bar: 0.45, space: 0.45, toLine: 0.4, line: 0.45 };
 
 /**
- * @typedef {{ x: number, y: number, z: number, yaw: number, w: number, d: number, kind: 'zebra' | 'stop', road: string }} Marking
+ * @typedef {{ x: number, y: number, z: number, yaw: number, w: number, d: number, kind: 'zebra' | 'stop', road: string, patch?: { tris: number[][][] } | null }} Marking
  * A painted rectangle centered on (x, y, z), `w` across the road and `d` along it, its local +z
  * along the road (`yaw`), pointing away from its junction.
  */
@@ -74,7 +74,7 @@ export function placeMarkings(junctions) {
       // Two junctions whose arms meet halfway would paint two zebras on one spot.
       if (out.some((m) => m.kind === 'zebra' && Math.hypot(m.x - z.x, m.z - z.z) < 6)) continue;
       /** @type {Marking} */
-      const zebra = { x: z.x, y: z.y, z: z.z, yaw: Math.atan2(z.tx, z.tz), w: z.hw * 2 - 0.5, d: M.zebra, kind: 'zebra', road: road.id };
+      const zebra = { x: z.x, y: z.y, z: z.z, yaw: Math.atan2(z.tx, z.tz), w: z.hw * 2 - 0.5, d: M.zebra, kind: 'zebra', road: road.id, patch };
       // A crossing that would lie over another road outside the junction's pavement is left out:
       // two junctions close together painted theirs across each other's lanes (R-03, 0.12.55).
       if (overZebra(zebra, patch, roads)) continue;
@@ -85,7 +85,7 @@ export function placeMarkings(junctions) {
       const lx = -l.tz;
       const lz = l.tx;
       const w = l.hw - 0.3;
-      out.push({ x: l.x + lx * (w / 2 + 0.15), y: l.y, z: l.z + lz * (w / 2 + 0.15), yaw: Math.atan2(l.tx, l.tz), w, d: M.line, kind: 'stop', road: road.id });
+      out.push({ x: l.x + lx * (w / 2 + 0.15), y: l.y, z: l.z + lz * (w / 2 + 0.15), yaw: Math.atan2(l.tx, l.tz), w, d: M.line, kind: 'stop', road: road.id, patch });
     }
   }
   return out;

@@ -17,11 +17,12 @@ import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
 import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
+import { padHeight } from './ground.js';
 import { SKIRT, SINK } from './roads.js';
 import { placeDeadEndBoards } from './highway.js';
 import { inStretch } from './merge.js';
 import { MARKING, placeMarkings } from './markings.js';
-import { junctionPatch, walkGaps } from './junctions.js';
+import { junctionPatch, patchHeight, walkGaps } from './junctions.js';
 
 export const TILE = 12;
 const CHUNK_ROWS = 90;
@@ -131,6 +132,7 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
     const lx = p.tz[i];
     const lz = -p.tx[i];
     const h = road.h[i] + lift;
+    const bank = road.bank[i];
     // A dirt track opens like a funnel where it leaves the asphalt.
     const end = road.def.cls === 'forest' ? Math.max(0, 1 - Math.min(s, p.length - s) / FUNNEL) : 0;
     const hw = road.hwAt(s) * (1 + 0.9 * end * end);
@@ -173,16 +175,18 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       if (skirtL > 0) {
         const dL = cols[0];
         const thL = ground.hf.at(x + lx * dL, z + lz * dL);
-        if (h - thL >= 0.6) {
-          dropL = h + cL - (thL - 0.15);
+        const hL = h + bank * dL;
+        if (hL - thL >= 0.6) {
+          dropL = hL + cL - (thL - 0.15);
           concreteL[r] = 1;
         }
       }
       if (skirtR > 0) {
         const dR = cols[nc - 1];
         const thR = ground.hf.at(x + lx * dR, z + lz * dR);
-        if (h - thR >= 0.6) {
-          dropR = h + cR - (thR - 0.15);
+        const hR = h + bank * dR;
+        if (hR - thR >= 0.6) {
+          dropR = hR + cR - (thR - 0.15);
           concreteR[r] = 1;
         }
       }
@@ -192,7 +196,7 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       const k = r * nc + c;
       const d = cols[c];
       pos[k * 3] = x + lx * d;
-      pos[k * 3 + 1] = h - drop[c];
+      pos[k * 3 + 1] = h + bank * d - drop[c];
       pos[k * 3 + 2] = z + lz * d;
       uv[k * 2] = (d + hw) / (2 * hw);
       uv[k * 2 + 1] = s / TILE;
@@ -257,7 +261,10 @@ function buildJunctions(junctions) {
     cell.x += j.x;
     cell.z += j.z;
     cell.n++;
-    for (const [a, p1, p0] of patch.tris) cell.b.tri('asphalt', a, p0, p1, [a[0] / TILE, a[2] / TILE], [p0[0] / TILE, p0[2] / TILE], [p1[0] / TILE, p1[2] / TILE]);
+    for (const t of patch.tris) {
+      const [a, b, c] = /** @type {[number, number, number][]} */ (t);
+      cell.b.tri('asphalt', a, b, c, [a[0] / TILE, a[2] / TILE], [b[0] / TILE, b[2] / TILE], [c[0] / TILE, c[2] / TILE]);
+    }
   }
   return cells;
 }
@@ -333,14 +340,13 @@ function padGeometry(pad) {
   const pos = [];
   const uv = [];
   const idx = [];
-  const y = pad.h + 0.006;
   for (let j = 0; j < nv; j++) {
     for (let i = 0; i < nu; i++) {
       const u = -pad.hw + (i / (nu - 1)) * pad.hw * 2;
       const v = -pad.hd + (j / (nv - 1)) * pad.hd * 2;
       const x = pad.cx + pad.ux * u + pad.vx * v;
       const z = pad.cz + pad.uz * u + pad.vz * v;
-      pos.push(x, y, z);
+      pos.push(x, padHeight(pad, x, z) + 0.006, z);
       uv.push(x / 4, z / 4);
     }
   }
@@ -360,7 +366,8 @@ function padGeometry(pad) {
     for (const [u, v] of [[u0, v0], [u1, v1]]) {
       const x = pad.cx + pad.ux * u + pad.vx * v;
       const z = pad.cz + pad.uz * u + pad.vz * v;
-      pos.push(x, y, z, x, pad.h - SINK - 0.1, z);
+      const y = padHeight(pad, x, z);
+      pos.push(x, y + 0.006, z, x, y - SINK - 0.1, z);
       uv.push(0, 0, 0, 0.1, 0, 0, 0, 0.1);
     }
     idx.push(base, base + 1, base + 3, base, base + 3, base + 2);
@@ -500,7 +507,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
     chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n });
   }
 
-  const paint = buildMarkings(placeMarkings(ground.junctions));
+  const paint = buildMarkings(placeMarkings(ground.junctions), ground);
   if (paint) {
     const mesh = new THREE.Mesh(bakeGeometry(paint.geometry, grid, { wrap: 0.6 }), paint.keys.map((k) => markingMats()[k]));
     mesh.name = 'road-markings';
@@ -613,18 +620,40 @@ function deadEndMat() {
 }
 
 /** The zebra crossings and stop lines at the town's junctions (`markings.js`), as one mesh. */
-function buildMarkings(markings) {
+function buildMarkings(markings, ground) {
   if (!markings.length) return null;
   const b = new MeshBuilder();
   const period = MARKING.bar + MARKING.space;
   for (const m of markings) {
-    b.push(m.x, m.y, m.z, m.yaw);
+    const [sin, cos] = [Math.sin(m.yaw), Math.cos(m.yaw)];
+    // In pieces of a meter or so that follow the surface: a crossing on a slope is not flat, and swallowed half a zebra.
+    const at = (/** @type {number} */ u, /** @type {number} */ v) => {
+      const x = m.x + cos * u + sin * v;
+      const z = m.z - sin * u + cos * v;
+      const y = (m.patch && patchHeight(m.patch, x, z)) ?? ground.at(x, z, m.y + 1).h + 0.04;
+      return /** @type {[number, number, number]} */ ([x, y + 0.008, z]);
+    };
     const x = m.w / 2;
     const z = m.d / 2;
     // The zebra's bars run with the traffic, so its texture repeats across the road.
     const uv = m.kind === 'zebra' ? [-x / period, 0, x / period, 1] : [0, 0, 1, 1];
-    b.quad(m.kind, [x, 0, -z], [-x, 0, -z], [-x, 0, z], [x, 0, z], uv);
-    b.pop();
+    let nu = Math.max(1, Math.ceil(m.w / 1.2));
+    let nv = Math.max(1, Math.ceil(m.d / 1.2));
+    // Most crossings are flat, and one piece will do.
+    const [p00, p10, p01] = [at(-x, -z), at(x, -z), at(-x, z)];
+    let bent = 0;
+    for (let i = 0; i <= nu; i++) {
+      for (let k = 0; k <= nv; k++) bent = Math.max(bent, Math.abs(at(-x + (m.w * i) / nu, -z + (m.d * k) / nv)[1] - p00[1] - ((p10[1] - p00[1]) * i) / nu - ((p01[1] - p00[1]) * k) / nv));
+    }
+    if (bent < 0.012) nu = nv = 1;
+    for (let i = 0; i < nu; i++) {
+      for (let k = 0; k < nv; k++) {
+        const [f0, f1, g0, g1] = [i / nu, (i + 1) / nu, k / nv, (k + 1) / nv];
+        const [x0, x1, z0, z1] = [-x + m.w * f0, -x + m.w * f1, -z + m.d * g0, -z + m.d * g1];
+        const across = (/** @type {number} */ f) => uv[0] + (uv[2] - uv[0]) * f;
+        b.quad(m.kind, at(x1, z0), at(x0, z0), at(x0, z1), at(x1, z1), [across(1 - f1), g0, across(1 - f0), g1]);
+      }
+    }
   }
   return b.geometry(['zebra', 'stop']);
 }

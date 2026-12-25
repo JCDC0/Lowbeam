@@ -1,6 +1,6 @@
 /**
  * Meshes for roadside lay-bys (`ground.aprons` with `layby: true`): one merged ground mesh
- * (old asphalt trapezoid at `pad.h + 0.02` tapering over 8 m at both ends, plus a broken white
+ * (old asphalt trapezoid at 2 cm over the pad's floor tapering over 8 m at both ends, plus a broken white
  * line along the road side) and one merged furniture mesh (blue P sign on a 2.2 m post at each
  * far end, plus a trash can or vending-size box on every third lay-by). At most 1 draw call each.
  */
@@ -12,6 +12,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { cachedTexture, canvasTexture, drawAsphaltBase, makeCanvas } from '../render/textures.js';
 import { FONT } from '../render/fonts.js';
 import { makeRng } from '../core/rng.js';
+import { padHeight } from './ground.js';
 import { laybyPostPos, padPoint } from './scatter.js';
 
 const GROUND_LIFT = 0.02;
@@ -180,15 +181,14 @@ export function buildLaybys(ground, grid) {
     const hw = pad.hw;
     const v0 = -pad.hd - ROAD_GAP;
     const v1 = pad.hd;
-    const y = pad.h + GROUND_LIFT;
     const flip = pad.ux * pad.vz - pad.uz * pad.vx > 0;
 
-    /** @param {number} u @param {number} v @param {number} [py] @returns {[number, number, number]} */
-    const pt = (u, v, py = y) => [
-      pad.cx + pad.ux * u + pad.vx * v,
-      py,
-      pad.cz + pad.uz * u + pad.vz * v,
-    ];
+    /** A point of the lay-by, `lift` over its floor. @param {number} u @param {number} v @param {number} [lift] @returns {[number, number, number]} */
+    const pt = (u, v, lift = GROUND_LIFT) => {
+      const x = pad.cx + pad.ux * u + pad.vx * v;
+      const z = pad.cz + pad.uz * u + pad.vz * v;
+      return [x, padHeight(pad, x, z) + lift, z];
+    };
     /** @param {[number, number, number]} a @param {[number, number, number]} b @param {[number, number, number]} c @param {[number, number]} ua @param {[number, number]} ub @param {[number, number]} uc */
     const upTri = (a, b, c, ua, ub, uc) => {
       if (flip) groundMb.tri('ground', a, c, b, ua, uc, ub);
@@ -201,10 +201,10 @@ export function buildLaybys(ground, grid) {
     };
     /** @param {number} ua @param {number} va @param {number} ub @param {number} vb */
     const skirt = (ua, va, ub, vb) => {
-      const a = pt(ua, va, y);
-      const b = pt(ub, vb, y);
-      const c = pt(ub, vb, pad.h - SKIRT_DROP);
-      const d = pt(ua, va, pad.h - SKIRT_DROP);
+      const a = pt(ua, va);
+      const b = pt(ub, vb);
+      const c = pt(ub, vb, -SKIRT_DROP);
+      const d = pt(ua, va, -SKIRT_DROP);
       const u0 = ASPHALT_U0;
       const u1 = ASPHALT_U0 + 0.08;
       if (flip) groundMb.quad('ground', b, a, d, c, [u0, 0, u1, 0.1]);
@@ -233,7 +233,7 @@ export function buildLaybys(ground, grid) {
     skirt(-hw, v1, hw, v1);
     skirt(hw, v1, hw + TAPER, v0);
 
-    const ly = pad.h + LINE_LIFT;
+    const ly = LINE_LIFT;
     const lv0 = v0 + LINE_OFF;
     const lv1 = lv0 + LINE_WIDTH;
     for (let u = -hw + 0.4; u < hw - 0.4; u += DASH_PERIOD) {
@@ -261,7 +261,7 @@ export function buildLaybys(ground, grid) {
     if (idx % 3 === 0) {
       const at = padPoint(pad, -post.dir * (pad.hw - 2.0), pad.hd - 0.8);
       const faceYaw = Math.atan2(-pad.vx, -pad.vz);
-      furnMb.push(at.x, pad.h, at.z, faceYaw);
+      furnMb.push(at.x, padHeight(pad, at.x, at.z), at.z, faceYaw);
       if (idx % 6 === 0) {
         const w = 0.56;
         const h = 0.96;

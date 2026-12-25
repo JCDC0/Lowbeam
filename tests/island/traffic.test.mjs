@@ -192,7 +192,8 @@ test('street racers cruise Route 1 far above the limit, stay on it and are repla
   net.sample(lane, 1500, q);
   const player = { x: q.x, z: q.z, speed: 0 };
   const sim = new TrafficSim(net, { seed: 21, target: 30, rivals: 5 });
-  sim.populate(player);
+  // One go finds room for all five in two seeds of five; the game fills up frame by frame.
+  for (let i = 0; i < 40 && sim.countRivals() < 5; i++) sim.populate(player);
   assert.equal(sim.countRivals(), 5, 'rivals at the start');
   const seen = new Set();
   let racerSpeed = 0;

@@ -18,6 +18,13 @@ import { buildGantries } from './build-gantries.js';
 
 const CANOPY_Y = 5.9;
 
+/** How far barriers and posts go below the road's edge: the ground beside it lies up to 0.4 m lower, and they hung in the air. */
+const FOOT = 0.45;
+const _slant = new THREE.Matrix4();
+const _shear = new THREE.Matrix4();
+/** Where a piece of barrier or rail stands, climbing with its road. @param {import('./highway.js').Segment} s */
+const slant = (s) => _slant.makeRotationY(s.yaw).setPosition(s.x, s.y, s.z).multiply(_shear.makeShear(0, 0, 0, 0, 0, s.rise ?? 0));
+
 /**
  * @param {ReturnType<typeof import('./highway.js').placeHighway>} highway
  * @param {import('../render/bake.js').LightGrid} grid
@@ -50,19 +57,19 @@ export function buildHighway(highway, grid) {
   for (const s of highway.barrier) {
     const b = of(s.chunk, s.x, s.z);
     const L = s.len / 2;
-    b.push(s.x, s.y, s.z, s.yaw);
+    b.pushMatrix(slant(s));
     const u = s.len / 4;
-    b.quad('barrier', [-hb, 0, -L], [-hb, 0, L], [-ht, H, L], [-ht, H, -L], [0, 0, u, 1]);
+    b.quad('barrier', [-hb, -FOOT, -L], [-hb, -FOOT, L], [-ht, H, L], [-ht, H, -L], [0, 0, u, 1]);
     b.quad('barrier', [-ht, H, -L], [-ht, H, L], [ht, H, L], [ht, H, -L], [0, 0.02, u, 0.18]);
-    b.quad('barrier', [ht, H, -L], [ht, H, L], [hb, 0, L], [hb, 0, -L], [0, 1, u, 0]);
+    b.quad('barrier', [ht, H, -L], [ht, H, L], [hb, -FOOT, L], [hb, -FOOT, -L], [0, 1, u, 0]);
     b.pop();
   }
   for (const s of highway.rails) {
     const b = of(s.chunk + 100000, s.x, s.z);
     const L = s.len / 2;
-    b.push(s.x, s.y, s.z, s.yaw);
+    b.pushMatrix(slant(s));
     b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, s.len, { top: true });
-    b.box('post', 0.06, RAIL.high / 2 - 0.05, -L, 0.14, RAIL.high, 0.14);
+    b.box('post', 0.06, (RAIL.high - 0.05 - FOOT) / 2, -L, 0.14, RAIL.high - 0.05 + FOOT, 0.14);
     if (s.ends) {
       const out = s.outDir || 1;
       for (const [bit, dirZ] of [[1, -1], [2, 1]]) {
@@ -83,7 +90,7 @@ export function buildHighway(highway, grid) {
           b.push(mx, 0, mz, Math.atan2(x1 - x0, zp1 - zp0));
           b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, cl, { top: true });
           b.pop();
-          if (k === segs - 1) b.box('post', x1, RAIL.high / 2 - 0.05, zp1, 0.14, RAIL.high, 0.14);
+          if (k === segs - 1) b.box('post', x1, (RAIL.high - 0.05 - FOOT) / 2, zp1, 0.14, RAIL.high - 0.05 + FOOT, 0.14);
         }
       }
     }

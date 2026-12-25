@@ -413,12 +413,15 @@ function walls(b, key, hw, hd, h, uv, base, opts = {}) {
   shadedWall(b, key, -hw, -hd, -hw, hd, 0, h, uv(hd * 2, h), base, { groundShade: true, underShade, topLight });
 }
 
+const _lean = new THREE.Matrix4();
+
 /** @param {MeshBuilder} b @param {Building} bd */
 function addBuilding(b, bd) {
   const rng = makeRng(bd.seed);
   const hw = bd.w / 2;
   const hd = bd.d / 2;
   b.push(bd.x, bd.y, bd.z, bd.yaw);
+  if (bd.lean) b.pushMatrix(_lean.makeShear(bd.lean[0], 0, 0, 0, 0, bd.lean[1]));
   if (bd.plinth && bd.plinth > 0.05 && bd.kind !== 'parking' && bd.kind !== 'garden' && bd.kind !== 'yard') {
     boxFaces(b, 'roof', 0, -bd.plinth / 2, 0, bd.w + 0.2, bd.plinth, bd.d + 0.2, { bottom: false, base: 0x828078, topK: 1.05, sideK: 0.88 });
   }
@@ -435,6 +438,7 @@ function addBuilding(b, bd) {
   else if (kind === 'store') store(b, rng, bd, hw, hd);
   else if (kind === 'yard') yard(b, rng, bd);
   else office(b, rng, bd, hw, hd);
+  if (bd.lean) b.pop();
   b.pop();
 }
 
@@ -1475,6 +1479,7 @@ function machiya(b, rng, bd, hw, hd) {
 function parking(b, rng, bd, hw, hd) {
   b.setColor(0xffffff);
   b.quad('lot', [-hw, 0.32, hd], [hw, 0.32, hd], [hw, 0.32, -hd], [-hw, 0.32, -hd], [0, 0, bd.w / 2.5, bd.d / 5]);
+  boxFaces(b, 'roof', 0, -0.02, 0, bd.w, 0.64, bd.d, { bottom: false, base: 0x6c6a64, topK: 1.0, sideK: 0.8 });
   b.setColor(0xb8b4a8);
   b.box('roof', 0, 0.35, -hd + 0.1, bd.w, 0.18, 0.2);
   b.box('roof', -hw + 0.1, 0.35, 0, 0.2, 0.18, bd.d);

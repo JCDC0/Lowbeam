@@ -10,6 +10,7 @@ import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert, psxLine } from '../render/psx.js';
 import { canvasTexture, makeCanvas, plainAsphaltTexture } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
+import { padHeight } from './ground.js';
 import { LIFT, ROPE } from './kuroshio/okuyama.js';
 
 /** @typedef {import('./kuroshio/okuyama.js').Okuyama} Okuyama */
@@ -146,16 +147,22 @@ export class OkuyamaView {
   /** The yards: asphalt from the road's edge to the back, white bays along it. @param {import('../render/bake.js').LightGrid} grid */
   addYards(grid) {
     const b = new MeshBuilder();
+    /** @returns {[number, number, number]} */
+    const lifted = (/** @type {import('./ground.js').Pad} */ p, /** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => [x, padHeight(p, x, z) + y, z];
     const flat = (/** @type {string} */ key, /** @type {import('./ground.js').Pad} */ p, /** @type {number[]} */ [u0, v0, u1, v1], /** @type {number} */ y) => {
-      const at = (/** @type {number} */ u, /** @type {number} */ v) => /** @type {[number, number, number]} */ ([p.cx + p.ux * u + p.vx * v, y, p.cz + p.uz * u + p.vz * v]);
+      const at = (/** @type {number} */ u, /** @type {number} */ v) => lifted(p, p.cx + p.ux * u + p.vx * v, p.cz + p.uz * u + p.vz * v, y);
       const c = [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
       if (p.ux * p.vz - p.uz * p.vx > 0) c.reverse();
       b.quad(key, c[0], c[1], c[2], c[3], [0, 0, (u1 - u0) / 6, (v1 - v0) / 6]);
     };
     for (const p of this.o.yards) {
-      for (let u = -p.hw - 1.5; u < p.hw + 1.4; u += 12) flat('ground', p, [u, -p.hd - 0.7, Math.min(u + 12, p.hw + 1.5), p.hd + 1.5], p.h + 0.02);
+      // Small pieces: a yard that levels out toward its building is not flat.
+      const step = 4;
+      for (let u = -p.hw - 1.5; u < p.hw + 1.4; u += step) {
+        for (let v = -p.hd - 0.7; v < p.hd + 1.4; v += step) flat('ground', p, [u, v, Math.min(u + step, p.hw + 1.5), Math.min(v + step, p.hd + 1.5)], 0.02);
+      }
       // Bays at right angles to the road on both halves, the middle left free to drive in.
-      for (const s of [1, -1]) for (let u = 8; u <= p.hw - 1; u += 2.8) flat('line', p, [s * u - 0.06, -p.hd + 6.4, s * u + 0.06, -p.hd + 11.2], p.h + 0.045);
+      for (const s of [1, -1]) for (let u = 8; u <= p.hw - 1; u += 2.8) flat('line', p, [s * u - 0.06, -p.hd + 6.4, s * u + 0.06, -p.hd + 11.2], 0.045);
     }
     const mats = {
       ground: psxLambert({ map: plainAsphaltTexture(), baked: true, wet: true }),

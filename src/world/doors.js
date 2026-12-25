@@ -3,7 +3,7 @@
  * no pursuit. Pure: where they hang, how they move, and the box of each, which goes up with it. `doors-view.js` draws them.
  */
 
-import { lotFrame, toWorld } from './lots.js';
+import { floorOf, lotFrame, toWorld } from './lots.js';
 
 /** The doorways of each model, in its own coordinates: the middles, the wall they are in, the width and the lintel's height (m). */
 const WAYS = /** @type {Record<string, { at: number[], z: number, w: number, h: number }>} */ ({
@@ -34,7 +34,8 @@ export class HideoutDoors {
       const f = lotFrame(lot);
       for (const at of way.at) {
         const [x, z] = toWorld(f, at, way.z);
-        this.list.push({ x, y: f.y, z, yaw: f.yaw, w: way.w, h: way.h, open: 1, lot, box: { x, z, hx: way.w / 2, hz: 0.12, yaw: f.yaw, y0: f.y + way.h, y1: f.y + way.h * 2 } });
+        const y = floorOf(f, at);
+        this.list.push({ x, y, z, yaw: f.yaw, w: way.w, h: way.h, open: 1, lot, box: { x, z, hx: way.w / 2, hz: 0.12, yaw: f.yaw, y0: y + way.h, y1: y + way.h * 2 } });
       }
     }
   }

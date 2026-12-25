@@ -667,9 +667,9 @@ function lotDistance(pad, x, z) {
 /**
  * Builds the `field` signed distance grid around roads, ends, lots/pads, paved/concrete ground,
  * and yards.
- * @param {Ground} ground @param {Yard[]} yards
+ * @param {Ground} ground @param {Yard[]} yards @param {import('./scatter.js').Building[]} [lots] open lots: one that the line would cut in two is taken in whole
  */
-function buildAreaField(ground, yards) {
+function buildAreaField(ground, yards, lots = []) {
   const half = layout.WORLD_HALF;
   const cell = FENCE_CELL;
   const n = Math.round((half * 2) / cell) + 1;
@@ -795,6 +795,32 @@ function buildAreaField(ground, yards) {
     if (field[left] < 0.5) field[left] = 0.5;
     const right = left + n - 1;
     if (field[right] < 0.5) field[right] = 0.5;
+  }
+
+  for (const b of lots) {
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const r = Math.hypot(b.w, b.d) / 2 + 1 + STAMP_PAD;
+    /** @type {[number, number][]} */
+    const cells = [];
+    let [inside, outside] = [0, 0];
+    for (let k = 0; k < 25; k++) {
+      const [u, v] = [(b.w / 2 - 0.8) * ((k % 5) / 2 - 1), (b.d / 2 - 0.8) * (Math.floor(k / 5) / 2 - 1)];
+      const [fx, fz] = [(b.x + u * c + v * s + half) / cell, (b.z - u * s + v * c + half) / cell];
+      const [i, j] = [Math.floor(fx), Math.floor(fz)];
+      if (i < 0 || j < 0 || i > n - 2 || j > n - 2) continue;
+      const row = (/** @type {number} */ at) => field[at] + (field[at + 1] - field[at]) * (fx - i);
+      if (row(j * n + i) + (row((j + 1) * n + i) - row(j * n + i)) * (fz - j) < 0) inside++;
+      else outside++;
+    }
+    for (let j = Math.max(0, Math.floor((b.z - r + half) / cell)); j <= Math.min(n - 1, Math.ceil((b.z + r + half) / cell)); j++) {
+      for (let i = Math.max(0, Math.floor((b.x - r + half) / cell)); i <= Math.min(n - 1, Math.ceil((b.x + r + half) / cell)); i++) {
+        const [dx, dz] = [-half + i * cell - b.x, -half + j * cell - b.z];
+        const [du, dv] = [Math.abs(dx * c - dz * s) - b.w / 2, Math.abs(dx * s + dz * c) - b.d / 2];
+        const d = Math.max(du, dv);
+        cells.push([j * n + i, (d > 0 ? Math.hypot(Math.max(0, du), Math.max(0, dv)) : d) - 1]);
+      }
+    }
+    if (inside && outside) for (const [at, d] of cells) field[at] = Math.min(field[at], d);
   }
 
   return { field, n, cell, half };
@@ -999,7 +1025,7 @@ export function placeFences(ground, boxes, opts = {}) {
   }
   const t0 = performance.now();
   const yards = placeYards(ground, opts.buildings || []);
-  const { field, n, cell, half } = buildAreaField(ground, yards);
+  const { field, n, cell, half } = buildAreaField(ground, yards, (opts.buildings || []).filter((/** @type {{ kind: string }} */ b) => NO_DOOR.has(b.kind)));
   const holesFilled = fillSmallHoles(field, n, cell, MIN_HOLE_AREA);
   const rawLoops = marchingSquares(field, n, cell, half);
   const loops = rawLoops

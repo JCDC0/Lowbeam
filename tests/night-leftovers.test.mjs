@@ -231,7 +231,7 @@ function makeRasterDocument() {
 test('dead-end boards and lay-by P signs have lights, and scatter holds one deadEnds pass', () => {
   const boards = placeDeadEndBoards(ground);
   assert.equal(world.deadEnds.length, boards.length);
-  assert.equal(boards.length, 52);
+  assert.equal(boards.length, 55);
   console.log(`scatter=${(scatterMs / 1000).toFixed(2)}s lamps=${world.lamps.length} lights=${world.lights.length} deadEnds=${boards.length}`);
   for (const db of boards) {
     const lx = db.x - Math.sin(db.yaw);

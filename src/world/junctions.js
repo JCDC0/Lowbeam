@@ -21,8 +21,9 @@ const LIFTED = 0.5;
  * @typedef {import('./roads.js').Road} Road
  * @typedef {{ road: Road, s: number, dir: 1 | -1, reach: number }} Arm  a road leaving the junction: from s,
  *   in direction dir; `reach` how far along it the junction's patch runs (`armReach`)
- * @typedef {{ x: number, z: number, arms: Arm[], r: number, kind: 'cross' | 'tee' }} Junction
- *   `r` is the radius of the paved patch: the widest crossing road's half width plus a little
+ * @typedef {{ x: number, z: number, arms: Arm[], r: number, kind: 'cross' | 'tee', hf?: { at(x: number, z: number): number } }} Junction
+ *   `r` is the radius of the paved patch: the widest crossing road's half width plus a little; `hf` the land (`Ground` gives it), which the patch
+ *   lies on where no road is
  */
 
 /**
@@ -372,7 +373,7 @@ export function junctionSurface(j, x, z, walks = true) {
     const reach = j.r + 14;
     const h = p.nearest(x, z, undefined, Math.floor((arm.s - reach) / p.step), Math.ceil((arm.s + reach) / p.step));
     if (Math.abs(h.d) > r.hwAt(h.s) + (walks ? r.walk + 0.5 : 0)) continue;
-    const y = r.heightAt(h.s) + 0.012 * r.priority;
+    const y = r.heightAt(h.s, h.d) + 0.012 * r.priority;
     if (pastEnd(r, h.s, x, z)) ended = Math.max(ended, y);
     else best = Math.max(best, y);
   }
@@ -397,6 +398,12 @@ export function junctionPatch(j) {
 /** Patches made so far: the road builder, the markings and the seam audit all ask. @type {WeakMap<Junction, any>} */
 const patchMemo = new WeakMap();
 
+/**
+ * A triangle whose drawn side is its upper one. From 0.12.51 to 0.54.0 the patches lay face down, so nobody saw them and every crossing
+ * showed the bare ground. @param {number[]} a @param {number[]} b @param {number[]} c
+ */
+const faceUp = (a, b, c) => ((b[2] - a[2]) * (c[0] - a[0]) > (b[0] - a[0]) * (c[2] - a[2]) ? [a, b, c] : [a, c, b]);
+
 /** @param {Junction} j @returns {{ tris: number[][][], y: number, cuts: number } | null} */
 function makePatch(j) {
   const o = junctionOutline(j);
@@ -409,7 +416,8 @@ function makePatch(j) {
     let y = memo.get(k);
     if (y === undefined) {
       y = junctionSurface(j, x, z);
-      if (y === -Infinity) y = center;
+      // Off the roads it lies on the land: at the middle's height it hung up to 1.4 m in the air beside a crossing on a slope.
+      if (y === -Infinity) y = j.hf ? j.hf.at(x, z) + 0.02 : center;
       memo.set(k, (y += PATCH_LIFT));
     }
     return y;
@@ -431,8 +439,8 @@ function makePatch(j) {
       }
       for (let u = 0; u < cuts; u++) {
         for (let v = 0; v < cuts - u; v++) {
-          tris.push([P[u][v], P[u + 1][v], P[u][v + 1]]);
-          if (v + 1 < cuts - u) tris.push([P[u + 1][v], P[u + 1][v + 1], P[u][v + 1]]);
+          tris.push(faceUp(P[u][v], P[u + 1][v], P[u][v + 1]));
+          if (v + 1 < cuts - u) tris.push(faceUp(P[u + 1][v], P[u + 1][v + 1], P[u][v + 1]));
         }
       }
     }

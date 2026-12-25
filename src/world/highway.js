@@ -7,6 +7,7 @@
 
 import { SKIRT } from './roads.js';
 import { padDistance } from './ground.js';
+import * as layout from './layout.js';
 import { CITY, PLAZA_ISLAND, TOLLS } from './layout.js';
 import { inStretch } from './merge.js';
 import { placeGantries } from './gantries.js';
@@ -35,8 +36,9 @@ const RAIL_GAP = 30;
 const RAMP_RAIL_END = 26;
 
 /**
- * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, ends?: number, outDir?: 1 | -1 }} Segment
- * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, want: boolean, blocked: boolean, outDir: 1 | -1 }} RailSlot
+ * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, rise?: number, ends?: number, outDir?: 1 | -1 }} Segment
+ * `rise` is what the road climbs a meter there: the pieces are drawn along it, or a barrier on a climb is a staircase.
+ * @typedef {{ x: number, z: number, y: number, yaw: number, len: number, chunk: number, want: boolean, blocked: boolean, outDir: 1 | -1, rise?: number }} RailSlot
  * @typedef {{
  *   toll: typeof TOLLS[number], x: number, z: number, y: number, yaw: number,
  *   carriageway: number, laneWidth: number, lanes: { u: number, cash: boolean, sign: 'etc' | 'mixed' | 'cash' }[],
@@ -123,7 +125,7 @@ export function cleanRailTrack(slots, { closed = false, minRun = RAIL_MIN_RUN, m
     const hasNext = closed ? present[(i + 1) % n] : i + 1 < n && present[i + 1];
     const ends = (hasPrev ? 0 : 1) | (hasNext ? 0 : 2);
     const s = slots[i];
-    out.push({ x: s.x, z: s.z, y: s.y, yaw: s.yaw, len: s.len, chunk: s.chunk, ends, outDir: s.outDir });
+    out.push({ x: s.x, z: s.z, y: s.y, yaw: s.yaw, len: s.len, chunk: s.chunk, ends, outDir: s.outDir, rise: s.rise });
   }
   return out;
 }
@@ -199,6 +201,10 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
   /** @type {Segment[]} */
   const rails = [];
   const chunkOf = (s) => Math.floor(s / 180);
+  const riseAt = (/** @type {import('./roads.js').Road} */ road, /** @type {number} */ s) => {
+    const [a, b] = road.path.closed ? [s - SEGMENT / 2, s + SEGMENT / 2] : [Math.max(0, s - SEGMENT / 2), Math.min(road.path.length, s + SEGMENT / 2)];
+    return (road.heightAt(b) - road.heightAt(a)) / (b - a);
+  };
   /** @param {RailSlot[]} slots @param {boolean} closed */
   const commitTrack = (slots, closed) => {
     for (const seg of cleanRailTrack(slots, { closed })) rawRails.push(seg);
@@ -229,7 +235,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const mx = q.x - q.tz * half;
       const mz = q.z + q.tx * half;
       if (!inPlaza(mx, mz, PLAZA.reach) && !intoCross(fwd, s, mx, mz, y, q.tx, q.tz)) {
-        barrier.push({ x: mx, z: mz, y, yaw, len: SEGMENT, chunk });
+        barrier.push({ x: mx, z: mz, y, yaw, len: SEGMENT, chunk, rise: riseAt(fwd, mid) });
         boxes.push({ x: mx, z: mz, hx: BARRIER.halfBase, hz: SEGMENT / 2, yaw, y0: y - 0.4, y1: y + BARRIER.height });
       }
 
@@ -240,13 +246,13 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const rz = q.z + lz * edge;
       // On a viaduct the deck's parapet takes the rail's place.
       const onDeck = fwd.lifted && fwd.liftAt(mid) > 1.2;
-      fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1));
+      fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1, undefined, riseAt(fwd, mid)));
       const rp = rev.path.nearest(mx - q.tz * (median + rev.hw), mz + q.tx * (median + rev.hw));
       rev.path.sample(rp.s, q);
       const rEdge = rev.hwAt(rp.s) + RAIL.offset;
       const ox = q.x + q.tz * rEdge;
       const oz = q.z - q.tx * rEdge;
-      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1));
+      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1, undefined, riseAt(rev, rp.s)));
     }
     commitTrack(fwdSlots, p.closed);
     revSlots.reverse();
@@ -270,6 +276,17 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
     }
   }
 
+  // Between a plaza's median island and the first piece of the barrier a car slipped over to the other side.
+  for (const pl of plazas) {
+    const [from, to] = [PLAZA_PARTS.median + PLAZA_PARTS.cushion, PLAZA.reach + SEGMENT / 2 + 1];
+    for (const dir of [-1, 1]) {
+      const at = (dir * (from + to)) / 2;
+      const [x, z] = [pl.x + Math.sin(pl.yaw) * at, pl.z + Math.cos(pl.yaw) * at];
+      barrier.push({ x, z, y: pl.y, yaw: pl.yaw, len: to - from, chunk: 9000 });
+      boxes.push({ x, z, hx: BARRIER.halfBase, hz: (to - from) / 2, yaw: pl.yaw, y0: pl.y - 0.4, y1: pl.y + BARRIER.height });
+    }
+  }
+
   const inTown = (x, z) => x > CITY.x0 && x < CITY.x1 && z > CITY.z0 && z < CITY.z1;
   let ruralRoadIndex = 0;
   for (const road of ground.roads.roads) {
@@ -287,7 +304,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
         const mid = s + SEGMENT / 2;
         p.sample(mid, q);
         const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2);
-        const y = road.heightAt(mid);
+        const y = road.heightAt(mid, side * edge);
         const yaw = Math.atan2(q.tx, q.tz);
         const chunk = chunkBase + chunkOf(mid) + (side > 0 ? 0 : 100);
         const lx = q.tz * side;
@@ -321,7 +338,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const edge = road.hwAt(mid) + RAIL.offset;
       const rx = q.x + q.tz * edge;
       const rz = q.z - q.tx * edge;
-      slots.push(makeRailSlot(ground, hit, rx, rz, road.heightAt(mid), Math.atan2(q.tx, q.tz), chunkBase + chunkOf(mid), true, onDeck, 1, road));
+      slots.push(makeRailSlot(ground, hit, rx, rz, road.heightAt(mid), Math.atan2(q.tx, q.tz), chunkBase + chunkOf(mid), true, onDeck, 1, road, riseAt(road, mid)));
     }
     commitTrack(slots, false);
   }
@@ -389,7 +406,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       }
     }
   }
-  const gantries = placeGantries(ground, (x, z) => inPlaza(x, z, PLAZA.reach + 60), circles);
+  const gantries = placeGantries(ground, (x, z) => inPlaza(x, z, PLAZA.reach + 60), circles, besideLot);
   return { barrier, rails, plazas, gantries };
 }
 
@@ -461,10 +478,10 @@ function flare(slot, aprons) {
  * @param {import('./ground.js').Ground} ground @param {import('./roads.js').RoadHit} hit
  * @param {number} x @param {number} z @param {number} y @param {number} yaw @param {number} chunk
  * @param {boolean} want @param {boolean} open @param {1 | -1} outDir
- * @param {import('./roads.js').Road} [own]
+ * @param {import('./roads.js').Road} [own] @param {number} [rise]
  * @returns {RailSlot}
  */
-function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own) {
+function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own, rise = 0) {
   let blocked = open;
   if (!blocked) {
     blocked = ground.pads.some((pad) => padDistance(pad, x, z) < 7) || ground.aprons.some((pad) => besideLot(pad, x, z)) || ground.lots.some((pad) => (pad.road.def.cls === 'expressway' ? besideLot(pad, x, z) : padDistance(pad, x, z) < 2));
@@ -473,7 +490,50 @@ function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own)
     const nz = ground.roads.query(x, z, hit, SKIRT);
     if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') blocked = true;
   }
-  return flare(flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir }, ground.aprons), ground.lots);
+  return flare(flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir, rise }, ground.aprons), ground.lots);
+}
+
+/** A sidewalk's edge gets a rail where the ground beside it lies more than `drop` meters lower, in pieces of `len`. */
+const LEDGE = { drop: 0.6, len: 4, in: 0.12 };
+
+/**
+ * Guard rails on the hill towns' sidewalks: where two streets run close together at different heights the upper one ends in a step of up
+ * to 1.9 m. Left out where the perimeter fence stands already.
+ * @param {import('./ground.js').Ground} ground @param {{ ax: number, az: number, bx: number, bz: number }[]} fence
+ * @param {Segment[]} rails @param {import('./scatter.js').Box[]} boxes
+ */
+export function placeLedgeRails(ground, fence, rails, boxes) {
+  const q = { x: 0, z: 0, tx: 0, tz: 1 };
+  const key = (/** @type {number} */ x, /** @type {number} */ z) => `${Math.floor(x / 4)},${Math.floor(z / 4)}`;
+  const fenced = new Set(fence.map((f) => key((f.ax + f.bx) / 2, (f.az + f.bz) / 2)));
+  ground.roads.roads.forEach((road, n) => {
+    if (!road.walk || road.path.closed) return;
+    const spans = ground.junctionSpans.get(road) || [];
+    for (const side of [1, -1]) {
+      /** @type {Segment | null} */
+      let last = null;
+      for (let s = LEDGE.len / 2 + 2; s < road.path.length - LEDGE.len; s += LEDGE.len) {
+        road.path.sample(s, q);
+        const edge = road.hwAt(s) + road.walk;
+        const [lx, lz] = [q.tz * side, -q.tx * side];
+        const y = road.heightAt(s, side * edge);
+        const below = ground.at(q.x + lx * (edge + 1.35), q.z + lz * (edge + 1.35), y + 0.3);
+        const [x, z] = [q.x + lx * (edge - LEDGE.in), q.z + lz * (edge - LEDGE.in)];
+        const open = y - below.h < LEDGE.drop || below.pad || road.liftAt(s) > 1.2 || spans.some(([a, b]) => s > a - 2 && s < b + 2)
+          || (below.road && below.road !== road) || [-3, 0, 3].some((u) => [-3, 0, 3].some((v) => fenced.has(key(x + u, z + v))));
+        if (open) {
+          last = null;
+          continue;
+        }
+        const yaw = Math.atan2(q.tx, q.tz);
+        const rise = (road.heightAt(s + LEDGE.len / 2, side * edge) - road.heightAt(s - LEDGE.len / 2, side * edge)) / LEDGE.len;
+        if (last) last.ends = /** @type {number} */ (last.ends) & 1;
+        last = { x, z, y: y + 0.16, yaw, len: LEDGE.len, chunk: 60000 + n * 40 + Math.floor(s / 180), ends: last ? 2 : 3, outDir: side > 0 ? 1 : -1, rise };
+        rails.push(last);
+        boxes.push({ x, z, hx: 0.1, hz: LEDGE.len / 2, yaw, y0: y - 0.4, y1: y + 0.16 + RAIL.high });
+      }
+    }
+  });
 }
 
 /** Japanese red-and-white chevron barrier board behind every dead-end spur's turning bulb. */
@@ -484,8 +544,19 @@ export const DEAD_END = { w: 4, h: 0.7, bottom: 0.55, back: 1.6, post: 0.12 };
  * Centered behind the turning bulb's end; `yaw` faces away from the spur so its painted face looks back down the road (-Z).
  */
 
+/** Whether a road just stops there: no other road, no lot and no water within a few car lengths. @param {import('./ground.js').Ground} ground @param {import('./roads.js').Road} road @param {number} dir */
+function bareEnd(ground, road, dir) {
+  const q = road.path.sample(dir > 0 ? road.path.length : 0);
+  if (ground.flats.some((pad) => padDistance(pad, q.x, q.z) < 25)) return false;
+  return ground.roads.roads.every((o) => {
+    if (o === road) return true;
+    const h = o.path.nearest(q.x, q.z);
+    return Math.hypot(h.x - q.x, h.z - q.z) > o.hwAt(h.s) + 25;
+  });
+}
+
 /**
- * Places a 4 m barrier board at the back of every spur's turning place that leads nowhere,
+ * Places a 4 m barrier board at the back of every spur's turning place that leads nowhere, and at every bare end of a road,
  * keeping at least 1 m clear of the asphalt.
  * @param {import('./ground.js').Ground} ground
  * @returns {DeadEndBoard[]}
@@ -495,14 +566,27 @@ export function placeDeadEndBoards(ground) {
   const out = [];
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
   const D = DEAD_END;
+  /** @type {[import('./roads.js').Road, number, number][]} */
+  const ends = [];
+  /** @type {[import('./roads.js').Road, number, number][]} */
+  const bare = [];
   for (const road of ground.roads.roads) {
-    if (!road.def.spur || !road.def.taper || road.path.closed) continue;
-    const s = road.path.length;
+    if (road.path.closed) continue;
+    if (road.def.spur && road.def.taper) ends.push([road, road.path.length, 1]);
+    // On the old map hundreds of streets end short of the next one on purpose.
+    else if (/** @type {any} */ (layout).FENCED && road.surface !== 'gravel' && !['expressway', 'ramp'].includes(road.def.cls)) {
+      for (const dir of [-1, 1]) if (bareEnd(ground, road, dir)) bare.push([road, dir > 0 ? road.path.length : 0, dir]);
+    }
+  }
+  for (const [road, s, dir] of [...ends, ...bare]) {
     road.path.sample(s, q);
+    q.tx *= dir;
+    q.tz *= dir;
     const ry = road.heightAt(s);
     const lx = q.tz;
     const lz = -q.tx;
-    for (const back of [D.back, 2.2, 2.8, 3.4]) {
+    // Behind a bare end there is no turning place: whoever turns round there needs the room.
+    for (const back of road.def.spur && road.def.taper ? [D.back, 2.2, 2.8, 3.4] : [8.5, 6]) {
       const x = q.x + q.tx * back;
       const z = q.z + q.tz * back;
       const ok = [-D.w / 2, -D.w / 4, 0, D.w / 4, D.w / 2].every((u) => !ground.roads.carriageway(x + lx * u, z + lz * u, 1.0, ry, road));

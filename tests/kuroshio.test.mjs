@@ -23,7 +23,7 @@ const { laybyPostPos } = await import('../src/world/scatter.js');
 const { UNDERCOVER_KIND, laybySpots } = await import('../src/police/undercover.js');
 const { UNIT_BY_ID } = await import('../src/police/units.js');
 const { BREAKER_KINDS, inBreakerZone, placeBreakers } = await import('../src/world/breakers.js');
-const { padDistance } = await import('../src/world/ground.js');
+const { padDistance, padHeight } = await import('../src/world/ground.js');
 const { isFenced } = await import('../src/world/fences.js');
 const { inland } = await import('../src/world/island.js');
 const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
@@ -341,7 +341,7 @@ test('seam audit has no high step faults and matches design count', () => {
   // Four lanes everywhere (0.23.0): three low steps where a wide street meets a slope.
   const steps = seams.filter((f) => f.kind === 'step');
   assert.ok(steps.length <= 3 && steps.every((f) => f.depth < 0.3), `steps: ${steps.map((f) => `${f.road} ${f.depth.toFixed(2)} m`).join(', ')}`);
-  assert.ok(seams.length <= 18, `expected 18 seam faults, got ${seams.length}`);
+  assert.ok(seams.length <= 17, `expected 17 seam faults, got ${seams.length}`);
   for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < 0.3, `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
 });
 
@@ -1001,4 +1001,88 @@ test('the ocean line lies on the ground where it has its pits, and its high brid
     assert.ok(gate.leg - 1.3 > 14, 'the legs stand beside the deck');
   }
   for (const pad of g.lots.filter((p) => /^pit-c2/.test(p.lot.id))) assert.ok(pad.road.liftAt(pad.s) < 0.3, `${pad.lot.id} is under a deck`);
+});
+
+test('every floor beside a road climbs with it: no edge where a car drives on, and no ground through it', () => {
+  for (const pad of g.flats) {
+    const at = (u, v) => [pad.cx + pad.ux * u + pad.vx * v, pad.cz + pad.uz * u + pad.vz * v];
+    for (let u = -pad.hw; u <= pad.hw; u += 2) {
+      const [x, z] = at(u, -pad.hd);
+      const edge = pad.road.heightAt(pad.road.path.nearest(x, z).s) - padHeight(pad, x, z);
+      assert.ok(Math.abs(edge) < 0.35, `${pad.id} is ${edge.toFixed(2)} m off its road at ${u}`);
+    }
+    for (let u = -pad.hw + 1; u < pad.hw; u += 3) {
+      for (let v = -pad.hd + 1; v < pad.hd; v += 3) {
+        const [x, z] = at(u, v);
+        const over = g.hf.at(x, z) - padHeight(pad, x, z);
+        assert.ok(over < 0.02, `the ground stands ${over.toFixed(2)} m over ${pad.id}`);
+      }
+    }
+  }
+});
+
+test('a car crosses every junction without a step: a road leans with the one it meets', () => {
+  const steps = [];
+  for (const j of g.junctions) {
+    for (const { road, s, dir, reach } of j.arms) {
+      if (road.liftAt(road.path.wrapS(s)) > 0.5) continue;
+      for (const f of [-0.85, 0, 0.85]) {
+        let last = null;
+        for (let d = 0; d < reach + 12; d += 0.5) {
+          const at = s + dir * d;
+          if (!road.path.closed && (at < 0 || at > road.path.length)) break;
+          const q = road.path.sample(road.path.wrapS(at));
+          const off = road.hwAt(at) * f;
+          const h = g.at(q.x + q.tz * off, q.z - q.tx * off, (last ?? road.heightAt(at, off)) + 0.6).h;
+          if (last !== null && Math.abs(h - last) > 0.25) steps.push(`${road.id} ${at.toFixed(0)}: ${(h - last).toFixed(2)}`);
+          last = h;
+        }
+      }
+    }
+  }
+  assert.ok(steps.length <= 12 && steps.every((t) => Math.abs(Number(t.split(': ')[1])) < 0.45), `${steps.length}: ${steps.slice(0, 20).join(', ')}`);
+});
+
+test('no car drives to the end of a street that just stops: it takes the last crossing', () => {
+  const bare = net.lanes.filter((l) => l.out !== undefined);
+  assert.deepEqual([...new Set(bare.map((l) => l.road.id))].sort(), ['hotels-a103', 'port-b36', 'shirahama-oki']);
+  for (const lane of bare.filter((l) => l.road.id !== 'shirahama-oki')) {
+    for (const seed of [1, 2, 3]) {
+      const sim = new TrafficSim(net, { seed, target: 1, rivals: 0 });
+      const at = net.sample(lane, lane.out - 60, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+      const player = { x: at.x + 40, z: at.z, speed: 0, yaw: 0 };
+      while (sim.countCivilians() < 1) sim.populate(player);
+      const a = sim.agents[0];
+      Object.assign(a, { lane, s: lane.out - 60, speed: 8, x: at.x, y: at.y, z: at.z, yaw: Math.atan2(at.tx, at.tz), vx: 0, vz: 0, mode: 'drive', curve: null, changeDuration: 0, changeFromLane: null, plan: null, end: null });
+      sim.agents = [a];
+      sim.target = 0;
+      sim.choose(a);
+      for (let t = 0; t < 60 && a.lane.road === lane.road; t += 1 / 30) sim.update(1 / 30, player);
+      assert.ok(a.lane.road !== lane.road && sim.agents.includes(a), `${lane.id}, seed ${seed}: still on it at ${a.s.toFixed(0)} of ${lane.length.toFixed(0)} m`);
+    }
+  }
+});
+
+test('nobody turns into the piece behind the last crossing of a street that just stops', () => {
+  for (const lane of net.lanes) {
+    for (const link of [...lane.mids, ...lane.ends]) {
+      if (link.weight > 0 && link.toS > (link.lane.out ?? Infinity)) assert.fail(`${lane.id} leads to ${link.lane.id} at ${link.toS.toFixed(0)}, past ${link.lane.out.toFixed(0)}`);
+    }
+  }
+});
+
+test('the pavement of a crossing lies on the ground, also beside the roads', async () => {
+  const { junctionPatch } = await import('../src/world/junctions.js');
+  let area = 0;
+  let worst = 0;
+  for (const j of g.junctions) {
+    for (const [a, b, c] of junctionPatch(j)?.tris ?? []) {
+      const size = Math.abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+      const [x, y, z] = [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3);
+      const over = y - g.at(x, z, y + 2).h;
+      worst = Math.max(worst, over);
+      if (over > 0.3) area += size;
+    }
+  }
+  assert.ok(area < 320 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
 });

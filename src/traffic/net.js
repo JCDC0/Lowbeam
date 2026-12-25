@@ -19,7 +19,7 @@ import { crossClear } from '../world/junctions.js';
  * @typedef {{
  *   id: string, road: Road, dir: 1 | -1, index: number, offset: number, length: number, limit: number,
  *   cls: string, oneway: boolean, closed: boolean, width: number,
- *   ends: Link[], mids: Link[], stops: Stop[]
+ *   ends: Link[], mids: Link[], stops: Stop[], out?: number
  * }} Lane
  * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, box?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Stop
  *   `box` is how far it is to the other side of the crossing, where a car may only go in when it can get out
@@ -69,10 +69,29 @@ export class TrafficNet {
     for (const road of network.roads) this.linkRoadEnds(road);
     for (const road of network.roads) if (road.def.link) this.linkRamp(road);
     this.linkCrossings();
+    for (const lane of this.lanes) if (!lane.closed && !lane.ends.length && !lane.road.def.spur) this.lastWayOut(lane);
+    // Nor does anybody turn into the piece behind it.
+    const behind = (/** @type {Link} */ l) => l.toS > (l.lane.out ?? Infinity);
+    for (const lane of this.lanes) {
+      for (const m of lane.mids) if (behind(m)) m.weight = 0;
+      if (lane.ends.some((e) => e.weight > 0 && !behind(e))) for (const e of lane.ends) if (behind(e)) e.weight = 0;
+    }
     /** Each lane's number, for the keys of `route`. @type {Map<Lane, number>} */
     this.order = new Map(this.lanes.map((l, i) => [l, i]));
     /** Total lane length, meters. */
     this.length = this.lanes.reduce((a, l) => a + l.length, 0);
+  }
+
+  /**
+   * A street that just stops: every car takes the last crossing before that. It drove to the end and vanished there (0.55.0).
+   * `out` is where that is; no car starts past it.
+   * @param {Lane} lane
+   */
+  lastWayOut(lane) {
+    lane.out = Math.max(-1, ...lane.mids.map((m) => m.at));
+    const last = lane.mids.filter((m) => m.at > /** @type {number} */ (lane.out) - 15);
+    const own = last.filter((m) => m.weight > 0);
+    for (const m of own.length ? own : last) m.weight = 1;
   }
 
   /** @param {Road} road */
@@ -129,7 +148,7 @@ export class TrafficNet {
     out.z = q.z - tx * offset;
     out.tx = tx;
     out.tz = tz;
-    out.y = road.heightAt(at);
+    out.y = road.heightAt(at, lane.dir * offset);
     return out;
   }
 

@@ -111,7 +111,8 @@ for (x0, z0, x1, z1) in [(-70, -55, 70, -55), (-70, -55, -70, 55), (70, -55, 70,
 for sx in (-9, 9):
     box(f'gatepost{sx}', CONC, sx, 0, 55, 1.2, 2.6, 1.2)
     collider(sx, 55, 1.2, 1.2, 0, 2.6)
-box('barrier', mat('barrier', 0xf2f2f2, ''), 0, 1.0, 55.6, 16, 0.18, 0.18)
+# The arm stands open: it has no collider, and closed every car drove through it.
+box('barrier', mat('barrier', 0xf2f2f2, ''), -8.1, 1.0, 55.6, 0.18, 8, 0.18)
 box('gatehouse', WALL, 13, 0, 49, 4, 3.2, 4)
 box('gatehouse-roof', TRIM, 13, 3.2, 49, 4.6, 0.3, 4.6)
 collider(13, 49, 4, 4, 0, 3.5)

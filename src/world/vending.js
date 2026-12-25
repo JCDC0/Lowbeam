@@ -94,7 +94,7 @@ export function placeVending(ground, circles, boxes, lights = []) {
         return !ground.roads.carriageway(x, z, Math.hypot(VENDING.w / 2, VENDING.d / 2) + 0.1, road.heightAt(s));
       });
       if (clear) {
-        const y = road.heightAt(s) + 0.16;
+        const y = road.heightAt(s, side * off) + 0.16;
         spots.forEach(({ x, z }, k) => {
           out.push({ x, y, z, yaw, design: (design + (k === 1 ? 1 : 0)) % VENDING.designs });
           boxes.push({ x, z, hx: VENDING.w / 2, hz: VENDING.d / 2, yaw, y0: y - 0.2, y1: y + VENDING.h });

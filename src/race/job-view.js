@@ -39,6 +39,7 @@ export class JobView {
       const mats = [psxBasic({ transparent: true, opacity: 0.9, depthWrite: false, fog: false }), psxBasic(light)];
       const mark = new THREE.Group();
       mark.add(new THREE.Mesh(ring, mats[0]), new THREE.Mesh(wall, mats[1]), new THREE.Mesh(beam, mats[1]));
+      mark.children[0].matrixAutoUpdate = false;
       mark.visible = false;
       this.group.add(mark);
       return { mark, mats };
@@ -55,6 +56,8 @@ export class JobView {
       mark.visible = far < FAR;
       if (!mark.visible) return;
       mark.position.set(p.at.x, p.at.y + 0.08, p.at.z);
+      const [along, over] = p.at.lean ?? [0, 0];
+      mark.children[0].matrix.makeShear(along, 0, 0, 0, 0, over);
       // Who is there needs no beacon, and would see nothing for it.
       const near = Math.min(1, Math.max(0.06, (far - JOB.ring) / 45));
       mats[0].color.setHex(p.color).multiplyScalar(pulse);

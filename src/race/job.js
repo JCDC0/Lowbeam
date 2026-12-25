@@ -3,7 +3,8 @@
  * DOM, no audio. `JobBoard` keeps the offers on the map and the job the player has; the Drive says what happens to the car and plays the news.
  *
  * @typedef {'glass' | 'fish' | 'crate' | 'car' | 'hot'} CargoId
- * @typedef {{ id: string, name: string, kind: string, x: number, z: number, y: number }} JobPlace
+ * @typedef {{ id: string, name: string, kind: string, x: number, z: number, y: number, lean?: number[] }} JobPlace
+ *   `lean` is what the floor climbs a meter along x and along z
  * @typedef {{ id: number, cargo: CargoId, from: JobPlace, to: JobPlace, length: number, pay: number, par: number, car: number }} JobOffer
  *   `length` in meters by road, `pay` in yen for perfect work, `par` the seconds a brisk driver takes, `car` which of the cars it is
  * @typedef {JobOffer & { condition: number, time: number, tip: number, tipped: boolean, g: number }} Job
@@ -100,7 +101,10 @@ export function jobPlaces({ ground }, free) {
       const v = Math.min(0, INSET - pad.hd);
       const [x, z] = [pad.cx + pad.ux * u + pad.vx * v, pad.cz + pad.uz * u + pad.vz * v];
       const y = ground.at(x, z).h;
-      if (free(x, z, y)) return [{ id: pad.id, name: String(name), kind, x, z, y }];
+      if (!free(x, z, y)) continue;
+      const d = 4;
+      const lean = [(ground.at(x + d, z).h - ground.at(x - d, z).h) / (2 * d), (ground.at(x, z + d).h - ground.at(x, z - d).h) / (2 * d)];
+      return [{ id: pad.id, name: String(name), kind, x, z, y, lean }];
     }
     return [];
   });

@@ -692,7 +692,7 @@ export class Drive {
       },
       planBlock: (level) => {
         const at = this.trafficNet.locate(s.x, s.z, s.yaw, s.y + 0.5);
-        return at ? planRoadblock({ lane: at.lane, s: at.s, sample: (l, x, o) => this.trafficNet.sample(l, x, o) }, level) : null;
+        return at ? planRoadblock({ lane: at.lane, s: at.s, sample: (l, x, o) => this.trafficNet.sample(l, x, o), groundAt: this.traffic.groundAt ?? undefined }, level) : null;
       },
       weather,
       rally: !!this.rally,

@@ -22,6 +22,9 @@ export function lotFrame(pad) {
   return { x: pad.cx, y: pad.h, z: pad.cz, yaw, rise: pad.rise ? pad.rise * (Math.cos(yaw) * pad.ux - Math.sin(yaw) * pad.uz) : 0 };
 }
 
+/** The height of a lot's floor `x` meters along its model. @param {{ y: number, rise: number }} f @param {number} x */
+export const floorOf = (f, x) => f.y + f.rise * x;
+
 /**
  * A point of the model in world space. @param {{ x: number, z: number, yaw: number }} f
  * @param {number} x @param {number} z
@@ -61,6 +64,8 @@ export function addContents(f, m, boxes, lights) {
     const y = f.y + rise * c.x;
     /** @type {import('./scatter.js').Box} */
     const box = { x, z, hx: c.hx, hz: c.hz, yaw: f.yaw + (c.yaw || 0), y0: y + c.y0, y1: y + c.y1 };
+    // A level box under a long wall on a slope left its lower end open. Roofs keep their headroom.
+    if (rise && c.y0 < 2) box.y0 = y + c.y0 - Math.abs(rise) * (c.hx * Math.abs(Math.cos(c.yaw || 0)) + c.hz * Math.abs(Math.sin(c.yaw || 0)));
     if (c.sight !== undefined) box.sight = y + c.sight;
     boxes.push(box);
   }
@@ -93,7 +98,7 @@ export function lotBays(pad) {
   const f = lotFrame(pad);
   return (POLICE_BAYS[pad.lot.model] || []).map(([bx, bz]) => {
     const [x, z] = toWorld(f, bx, bz);
-    return { x, y: f.y, z, yaw: f.yaw };
+    return { x, y: floorOf(f, bx), z, yaw: f.yaw };
   });
 }
 

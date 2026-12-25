@@ -4,15 +4,15 @@
  * the light baker and the collision grid all read the same lists.
  */
 
-import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents } from './lots.js';
+import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
-import { placeBuildings } from './buildings.js';
+import { leanAt, placeBuildings } from './buildings.js';
 import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort } from './layout.js';
-import { padDistance } from './ground.js';
+import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
 import { HAMLETS, HOUSE, placeFields } from './fields.js';
-import { placeDeadEndBoards, placeHighway } from './highway.js';
+import { placeDeadEndBoards, placeHighway, placeLedgeRails } from './highway.js';
 import { filterVending, placeVending } from './vending.js';
 import { placeGreenery } from './greenery.js';
 import { POLE_LAMP, placePoles } from './poles.js';
@@ -44,7 +44,7 @@ import { SKIRT, ELEVATED } from './roads.js';
  * `kind` is block, tower, apartment, house, konbini, warehouse, garage, factory, garden, store or yard; `roof` is flat,
  * pitched, shed or saw.
  * @typedef {{ x: number, z: number, y: number, yaw: number, w: number, d: number, h: number, kind: string, roof: string, seed: number, sign: number,
- *   plinth?: number, sides?: [boolean, boolean],
+ *   plinth?: number, lean?: number[], sides?: [boolean, boolean],
  *   cars?: { u: number, v: number, color: number }[],
  *   trees?: { u: number, v: number, s: number, kind: number }[],
  *   bench?: { u: number, v: number, alongZ: boolean },
@@ -102,7 +102,7 @@ export function laybyPostPos(pad) {
   const side = pad.vx * p.tz - pad.vz * p.tx >= 0 ? 1 : -1;
   const dir = pad.road.def.oneway ? 1 : side;
   const pt = padPoint(pad, dir * (pad.hw - 0.8), pad.hd - 0.6);
-  return { x: pt.x, y: pad.h, z: pt.z, dir };
+  return { x: pt.x, y: padHeight(pad, pt.x, pt.z), z: pt.z, dir };
 }
 
 /**
@@ -208,8 +208,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
           hx: (ct.alongZ ? 2.44 : 6.1) / 2,
           hz: (ct.alongZ ? 6.1 : 2.44) / 2,
           yaw: b.yaw,
-          y0: b.y + 0.3 + ct.y,
-          y1: b.y + 0.3 + ct.y + ct.h,
+          y0: leanAt(b, ct.u, ct.v) + 0.3 + ct.y,
+          y1: leanAt(b, ct.u, ct.v) + 0.3 + ct.y + ct.h,
         });
       }
       continue;
@@ -231,6 +231,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   for (const t of fields.orchard) circles.push({ x: t.x, z: t.z, r: 0.2 });
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights, deadEnds);
+  if (kuroshio) placeLedgeRails(ground, fences.steps, highway.rails, boxes);
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
   const breakers = placeBreakers(ground);
   for (const b of breakers) {
@@ -703,7 +704,15 @@ function makeLampChecks(ground, buildings, signals, vending) {
     return false;
   };
   const hitRoad = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+  const gates = ground.lots.filter((pad) => pad.lot.model === 'police_hq').map((pad) => ({ f: lotFrame(pad), hd: pad.hd }));
+  /** In the way in through the police headquarters' fence, 18 m wide. @param {number} x @param {number} z */
+  const inGate = (x, z) => gates.some(({ f, hd }) => {
+    const [dx, dz] = [x - f.x, z - f.z];
+    const v = dx * Math.sin(f.yaw) + dz * Math.cos(f.yaw);
+    return Math.abs(dx * Math.cos(f.yaw) - dz * Math.sin(f.yaw)) < 9.5 && v > hd - 4 && v < hd + 6;
+  });
   const clearRoadOnly = (x, z, margin) => {
+    if (inGate(x, z)) return false;
     if (ground.roads.influence(x, z, margin + SKIRT, hitRoad) && hitRoad.edge < margin + SKIRT) return false;
     if (ground.roads.query(x, z, hitRoad, margin + 3, -Infinity, Infinity) && (hitRoad.lift || 0) > 1) return false;
     return true;
@@ -1130,7 +1139,7 @@ function placeStation(ground, pad, lights, circles, boxes) {
       // Half the canopy lights carry the illumination so gas stations stay inside the pool grid budget.
       if (row % 2 === 0) {
         const p = padPoint(pad, u, v + 2.2);
-        lights.push({ x: p.x, y: pad.h + c.h - 0.6, z: p.z, c: [0.85, 0.94, 1.05], range: 15 });
+        lights.push({ x: p.x, y: padHeight(pad, p.x, p.z) + c.h - 0.6, z: p.z, c: [0.85, 0.94, 1.05], range: 15 });
       }
     }
   }
@@ -1153,7 +1162,7 @@ function placeStation(ground, pad, lights, circles, boxes) {
   const kp = padPoint(pad, k.u, k.v);
   boxes.push({ x: kp.x, z: kp.z, hx: k.w / 2, hz: k.d / 2, yaw });
   const kf = padPoint(pad, k.u, k.v - k.d / 2 - 1.5);
-  lights.push({ x: kf.x, y: pad.h + 2.6, z: kf.z, c: [1.6, 1.35, 0.95], range: 10 });
+  lights.push({ x: kf.x, y: padHeight(pad, kf.x, kf.z) + 2.6, z: kf.z, c: [1.6, 1.35, 0.95], range: 10 });
   const sp = padPoint(pad, L.sign.u, L.sign.v);
   circles.push({ x: sp.x, z: sp.z, r: 1.0 });
   for (const m of L.vending) {
@@ -1168,20 +1177,20 @@ function placeStation(ground, pad, lights, circles, boxes) {
     const p = padPoint(pad, L.tires.u, L.tires.v);
     boxes.push({ x: p.x, z: p.z, hx: L.tires.w / 2, hz: L.tires.d / 2, yaw });
   }
-  lights.push({ x: sp.x, y: pad.h + 7, z: sp.z, c: pad.station.brand === 'hoshi' ? [0.3, 0.5, 1.0] : [1.0, 0.45, 0.15], range: 10 });
+  lights.push({ x: sp.x, y: padHeight(pad, sp.x, sp.z) + 7, z: sp.z, c: pad.station.brand === 'hoshi' ? [0.3, 0.5, 1.0] : [1.0, 0.45, 0.15], range: 10 });
   for (const t of L.tents) {
     for (const [du, dv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const p = padPoint(pad, t.u + (du * t.w) / 2, t.v + (dv * t.d) / 2);
       circles.push({ x: p.x, z: p.z, r: 0.12 });
     }
     const p = padPoint(pad, t.u, t.v);
-    lights.push({ x: p.x, y: pad.h + 2.4, z: p.z, c: [1.0, 0.9, 0.7], range: 8 });
+    lights.push({ x: p.x, y: padHeight(pad, p.x, p.z) + 2.4, z: p.z, c: [1.0, 0.9, 0.7], range: 8 });
   }
   for (const f of L.floods) {
     const p = padPoint(pad, f.u, f.v);
     circles.push({ x: p.x, z: p.z, r: 0.25 });
     const inward = padPoint(pad, f.u * 0.8, f.v * 0.8);
-    lights.push({ x: inward.x, y: pad.h + 8, z: inward.z, c: [1.5, 1.6, 1.7], range: 28 });
+    lights.push({ x: inward.x, y: padHeight(pad, inward.x, inward.z) + 8, z: inward.z, c: [1.5, 1.6, 1.7], range: 28 });
   }
   return { pad, layout: L, yaw, pillars, canopyLights, pumps: pumps.map((q) => ({ ...q, ...padPoint(pad, q.u, q.v) })) };
 }

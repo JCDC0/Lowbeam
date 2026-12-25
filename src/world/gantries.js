@@ -41,9 +41,10 @@ export const GANTRY = { post: 1.9, deckPost: 0.4, low: 5.5, high: 8.1, gap: 140,
  * @param {import('./ground.js').Ground} ground
  * @param {(x: number, z: number) => boolean} inPlaza true near a toll plaza
  * @param {import('./scatter.js').Circle[]} circles
+ * @param {(pad: import('./ground.js').Pad, x: number, z: number) => boolean} besideLot true where cars turn in and out of a lot
  * @returns {Gantry[]}
  */
-export function placeGantries(ground, inPlaza, circles) {
+export function placeGantries(ground, inPlaza, circles, besideLot) {
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
   const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
   /** @type {Gantry[]} */
@@ -54,9 +55,9 @@ export function placeGantries(ground, inPlaza, circles) {
   /**
    * The gantry at `s` on carriageway `C`, or null where it cannot stand: in a plaza, on a viaduct
    * without a median, a post on another road or a forecourt, or the ground too far below.
-   * @param {import('./roads.js').Road} C @param {number} s
+   * @param {import('./roads.js').Road} C @param {number} s @param {boolean} clear also off the way into a lot
    */
-  const fit = (C, s) => {
+  const fit = (C, s, clear) => {
     const p = C.path;
     s = p.wrapS(s);
     const onDeck = !!(C.lifted && C.liftAt(s) > 1.2);
@@ -79,7 +80,7 @@ export function placeGantries(ground, inPlaza, circles) {
         if (d > 0 && ground.roads.query(x, z, hit, SKIRT + 1.5, -Infinity, y) && hit.road && hit.road !== C && hit.road.def.cls !== 'expressway' && Math.abs(hit.h - y) < 2) return null;
         drops.push(0.4);
       } else {
-        for (const pad of ground.pads) if (padDistance(pad, x, z) < 8) return null;
+        for (const pad of ground.flats) if (padDistance(pad, x, z) < (pad.lot || pad.breaker || pad.layby ? 1.5 : 8) || (clear && d > 0 && pad.lot && besideLot(pad, x, z))) return null;
         if (d > 0) {
           if (ground.roads.query(x, z, hit, SKIRT + 1.5) && hit.road && hit.road !== C && hit.road.def.cls !== 'expressway') return null;
           const g = ground.hf.at(x, z);
@@ -107,8 +108,9 @@ export function placeGantries(ground, inPlaza, circles) {
 
     /** @param {number[]} tries @param {boolean} isNear @param {number} from */
     const stand = (tries, isNear, from) => {
-      for (const back of tries) {
-        const g = fit(C, from - back);
+      // Beside a lot's way in rather than an exit without its sign.
+      for (const [back, clear] of [...tries.map((b) => [b, true]), ...tries.map((b) => [b, false])]) {
+        const g = fit(C, from - /** @type {number} */ (back), !!clear);
         if (!g) continue;
         const ahead = (nose - g.s + C.path.length) % C.path.length;
         /** @type {ExitSign} */

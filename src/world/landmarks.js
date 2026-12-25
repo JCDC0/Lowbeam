@@ -3,6 +3,8 @@
  * island lists none) and this finds the height and heading of each. Pure.
  */
 
+import { padHeight } from './ground.js';
+import { lotFrame } from './lots.js';
 import { WATER_LEVEL } from './layout.js';
 
 /**
@@ -10,7 +12,8 @@ import { WATER_LEVEL } from './layout.js';
  *   `yaw` turns the model's +z front, or 'road' lays its z along `road`, whose middle it then stands on; with `pad` it stands on that paved lot, x along
  *   the road and z away from it, its front to the road unless `yaw` says otherwise;
  *   `clear` is the radius no tree grows in
- * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number }} Landmark
+ * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number, rise?: number }} Landmark
+ * `rise` is what the floor under it climbs a meter along the model's x: it slants with it, its walls upright (0.55.0)
  */
 
 /**
@@ -22,13 +25,17 @@ export function placeLandmarks(ground, defs, floorAt = () => null) {
   return defs.map((d) => {
     let { x, z } = d;
     let yaw = typeof d.yaw === 'number' ? d.yaw : 0;
+    let rise = 0;
     let y = typeof d.y === 'number' ? d.y : d.y === 'water' ? WATER_LEVEL : 0;
     const pad = d.pad && ground.aprons.find((a) => a.id === d.pad);
     if (pad) {
       x = pad.cx + pad.ux * d.x + pad.vx * d.z;
       z = pad.cz + pad.uz * d.x + pad.vz * d.z;
-      y = pad.h;
-      if (d.yaw === undefined) yaw = Math.atan2(-pad.vx, -pad.vz);
+      y = padHeight(pad, x, z);
+      if (d.yaw === undefined) {
+        yaw = Math.atan2(-pad.vx, -pad.vz);
+        if (pad.level === undefined) rise = lotFrame(pad).rise;
+      }
     }
     if (d.road) {
       const road = ground.roads.byId.get(d.road);
@@ -40,7 +47,7 @@ export function placeLandmarks(ground, defs, floorAt = () => null) {
       if (d.y === 'road') y = road.heightAt(s);
     }
     if (d.y === 'ground') y = floorAt(x, z) ?? ground.at(x, z).h;
-    return { model: d.model, x, y, z, yaw, clear: d.clear };
+    return { model: d.model, x, y, z, yaw, clear: d.clear, rise };
   });
 }
 

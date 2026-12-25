@@ -20,6 +20,7 @@ import { canvasTexture, makeCanvas, shopTexture } from '../render/textures.js';
 import { FONT, heavyText } from '../render/fonts.js';
 import { CarModel } from '../vehicles/models.js';
 import { CARS } from '../vehicles/specs.js';
+import { padHeight } from './ground.js';
 import { padPoint } from './scatter.js';
 
 /** @typedef {[number, number, number]} V3 */
@@ -300,11 +301,13 @@ function brandTextures(brand) {
  * @param {import('./ground.js').Pad} pad
  */
 function padFrame(pad) {
-  const X = new THREE.Vector3(pad.vz, 0, -pad.vx);
+  const su = Math.sign(pad.ux * pad.vz - pad.uz * pad.vx) || 1;
+  // Climbs with its road by a slant, not a turn: what stands on it stays upright.
+  const X = new THREE.Vector3(pad.vz, pad.rise * su, -pad.vx);
   const Y = new THREE.Vector3(0, 1, 0);
   const Z = new THREE.Vector3(pad.vx, 0, pad.vz);
   const m = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(pad.cx, pad.h, pad.cz);
-  return { m, su: Math.sign(pad.ux * X.x + pad.uz * X.z) || 1 };
+  return { m, su };
 }
 
 /** Down-facing quad. x0 < x1, z0 < z1. @param {MeshBuilder} b @param {string} key */
@@ -585,7 +588,7 @@ export function buildStations(stations, grid) {
         const spec = CARS[(i + 1) % CARS.length];
         const car = new CarModel(spec, 2 + i, { light: 'baked' });
         const p = padPoint(st.pad, t.u, t.v);
-        car.group.position.set(p.x, st.pad.h, p.z);
+        car.group.position.set(p.x, padHeight(st.pad, p.x, p.z), p.z);
         car.group.rotation.y = st.yaw + Math.PI;
         car.bake(grid);
         group.add(car.group);

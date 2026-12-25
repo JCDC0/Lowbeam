@@ -91,6 +91,7 @@ export class LandmarkView {
       mesh.name = `landmark-${name}`;
       at.forEach((l, i) => {
         m.compose(new THREE.Vector3(l.x, l.y, l.z), q.setFromAxisAngle(_up, l.yaw), one);
+        if (l.rise) m.multiply(new THREE.Matrix4().makeShear(l.rise, 0, 0, 0, 0, 0));
         mesh.setMatrixAt(i, m);
         for (const g of GLOWS[name] || []) glows.push({ p: new THREE.Vector3(g[0], g[1], g[2]).applyMatrix4(m), size: g[3], c: g.slice(4), turns: false });
         if (name === BEAM.model) glows.push({ p: new THREE.Vector3(l.x, l.y + BEAM.y, l.z), size: BEAM.glow, c: BEAM.color, turns: true });

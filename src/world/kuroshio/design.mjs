@@ -940,10 +940,10 @@ export const LAYBYS = [
 
 /** Paved ground that is no lot of its own, level with the road beside it: the container pier, open to drive on. */
 export const APRONS = [
-  { id: 'pier', name: 'KUROSHIO CONTAINER PIER', road: 'futo', near: [-2960, 3262], side: 'right', w: 300, d: 180.5 },
-  { id: 'ap-lodge', name: 'SHIRAMINE SKI GROUND', road: 'oku', near: [-2150, -2664], side: 'right', w: 74, d: 44 },
-  { id: 'ap-onsen', name: 'OKUYU ONSEN', road: 'oku', near: [-2577, -2660.8], side: 'right', w: 66, d: 42 },
-  { id: 'ap-ropeway', name: 'OKU-DAKE ROPEWAY', road: 'oku', near: [-2795, -2676], side: 'right', w: 36, d: 46 },
+  { id: 'pier', name: 'KUROSHIO CONTAINER PIER', road: 'futo', near: [-2960, 3262], side: 'right', w: 300, d: 180.5, level: -90 },
+  { id: 'ap-lodge', name: 'SHIRAMINE SKI GROUND', road: 'oku', near: [-2150, -2664], side: 'right', w: 74, d: 44, level: 0 },
+  { id: 'ap-onsen', name: 'OKUYU ONSEN', road: 'oku', near: [-2577, -2660.8], side: 'right', w: 66, d: 42, level: 0 },
+  { id: 'ap-ropeway', name: 'OKU-DAKE ROPEWAY', road: 'oku', near: [-2795, -2676], side: 'right', w: 36, d: 46, level: 0 },
   { id: 'ap-unkai', name: 'SEA OF CLOUDS LOOKOUT', road: 'unkai', near: [-3466, -979], side: 'left', w: 62, d: 18 },
   { id: 'ap-shrine', name: 'SHIRAMINE SHRINE', road: 'unkai', near: [-2896, -1748.2], side: 'right', w: 40, d: 40 },
   { id: 'ap-market', name: 'MICHI-NO-EKI INAHO', road: 'tani', near: [-659.7, 590.7], side: 'right', w: 64, d: 38 },

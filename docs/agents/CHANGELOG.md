@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.55.0 (2026-12-25)
+
+- Every gas station, police station, yard, hiding spot, lay-by and breaker lot climbs with its road (Jc: "floors that dont match the inclines"). 58 of 303 stood off their road by more than 12 cm, the worst by 2.7 m.
+- No ground comes through a floor any more; at 32 of them it did, by up to 2.4 m.
+- Every crossing has its asphalt again. Since 0.12.51 the paved patches of all crossings lay face down, so nobody saw them and the bare ground showed between the zebras. A test looks at every triangle now.
+- A road leans with the climbing road it meets: 306 steps of up to 0.78 m at crossings are down to 24, the worst 0.37 m, where Kuro Pass meets the two expressways. Zebras and stop lines follow the slope, and beside the roads the pavement lies on the land.
+- The expressways' median barrier and guard rails climb with the road (983 joints stood off by more than 15 cm) and reach the ground; on 11 km the barrier hung 25 cm over it. No gap beside the toll plaza's island any more.
+- Parking lots and container yards lie on their ground: 135 of 220 and 87 of 94 were half buried. No fence runs across one (35 did).
+- Guard rails on 117 pieces of sidewalk in the hill towns, where the street ended in a drop of up to 1.9 m.
+- Four sign gantries stood in pits and lots, one of them in the way through the pit. The police headquarters' gate is open and has no lamp in it. Boards stand at three streets that just stop.
+- No car drives to the end of a street that just stops and vanishes there: it takes the last crossing, and nobody turns into the piece behind that. Vehicles over 12 m keep off the island road at Shirahama, which only a ramp leaves.
+- On floors that climb, job rings, roadblocks, spike strips, police bays and helipads lie on the ground too.
+- The map photo is new.
+
 ## 0.54.0 (2026-12-25)
 
 - Settings, controls and the pause menu look like the main menu (Jc): slanted bars, one accent, the same head. The pause menu lists the keys one a line, beside the run.

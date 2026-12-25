@@ -54,6 +54,8 @@ const CONTAINER_H = 2.6;
 const FRONT_ONLY = new Set(['konbini', 'shop', 'parking', 'machiya']);
 /** Kinds that stay flush on the ground with no plinth. */
 const FLAT_KINDS = new Set(['parking', 'garden', 'yard']);
+/** The floor of a paved lot that leans with its ground, at (u, v) from its middle. @param {Building} b @param {number} u @param {number} v */
+export const leanAt = (b, u, v) => b.y + (b.lean ? b.lean[0] * u + b.lean[1] * v : 0);
 /** Kinds whose street-facing sides receive full-length relief. */
 const SHED_KINDS = new Set(['warehouse', 'garage', 'factory']);
 const OFFICE_KINDS = new Set(['block', 'tower']);
@@ -287,14 +289,34 @@ export function placeBuildings(ground, lights, boxes, signColors) {
         hi = Math.max(hi, h);
       }
     }
-    const slopeLimit = b.kind === 'parking' ? Math.min(0.6, maxSlope) : maxSlope;
+    const slopeLimit = b.kind === 'parking' ? Math.min(0.6, maxSlope) : b.kind === 'yard' ? Math.min(1.4, maxSlope) : maxSlope;
     if (lo < WATER_LEVEL + 0.6 || hi - lo > slopeLimit) return false;
     const r = Math.hypot(b.w, b.d) / 2;
     for (const o of neighbors(b.x, b.z, r + 40)) if (overlap(o, b)) return false;
     const oldY = lo - 0.3;
     if (FLAT_KINDS.has(b.kind)) {
       // A lawn lies on the highest of its ground, its edge goes down to the lowest.
-      b.y = b.kind === 'garden' ? hi - 0.3 : oldY;
+      b.y = hi - 0.3;
+      if (b.kind !== 'garden') {
+        // Paved ground is driven on, so it leans with the land and lies just over it; level, half of it was under the grass.
+        const at = (/** @type {number} */ u, /** @type {number} */ v) => ground.hf.at(b.x + u * c + v * s, b.z - u * s + v * c);
+        const [hu, hv] = [b.w / 2, b.d / 2];
+        const [p, q, m, n] = [at(hu, hv), at(hu, -hv), at(-hu, hv), at(-hu, -hv)];
+        const [ru, rv, mid] = [(p + q - m - n) / (2 * b.w), (p + m - q - n) / (2 * b.d), (p + q + m + n) / 4];
+        let over = 0;
+        let under = 0;
+        for (let i = 0; i <= 6; i++) {
+          for (let k = 0; k <= 6; k++) {
+            const [u, v] = [-hu + (b.w * i) / 6, -hv + (b.d * k) / 6];
+            const off = at(u, v) - mid - ru * u - rv * v;
+            over = Math.max(over, off);
+            under = Math.max(under, -off);
+          }
+        }
+        if (over + under > 0.25) return false;
+        b.lean = [ru, rv];
+        b.y = mid + over - 0.3;
+      }
       b.plinth = 0;
       return true;
     }
@@ -350,8 +372,8 @@ export function placeBuildings(ground, lights, boxes, signColors) {
           hx: (ct.alongZ ? CONTAINER_WID : CONTAINER_LEN) / 2,
           hz: (ct.alongZ ? CONTAINER_LEN : CONTAINER_WID) / 2,
           yaw: b.yaw,
-          y0: b.y + 0.3 + ct.y,
-          y1: b.y + 0.3 + ct.y + ct.h,
+          y0: leanAt(b, ct.u, ct.v) + 0.3 + ct.y,
+          y1: leanAt(b, ct.u, ct.v) + 0.3 + ct.y + ct.h,
         });
       }
       return;

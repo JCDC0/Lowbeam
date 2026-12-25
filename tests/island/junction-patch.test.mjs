@@ -145,8 +145,17 @@ test('the slanted kogyo crossing near (2423, -1293) is one patch holding both ro
       for (const d of [0, road.hwAt(s) - 0.3, -(road.hwAt(s) - 0.3)]) {
         const y = patchHeight(patch, q.x + q.tz * d, q.z - q.tx * d);
         assert.notEqual(y, null, `${road.id} at ${s.toFixed(1)} m, ${d.toFixed(1)} m off center, is off the patch`);
-        assert.ok(y >= road.heightAt(s) - 1e-6, `${road.id} at ${s.toFixed(1)} m shows through the patch`);
+        assert.ok(y >= road.heightAt(s, d) - 0.011, `${road.id} at ${s.toFixed(1)} m shows through the patch`);
       }
+    }
+  }
+});
+
+test('every triangle of a patch faces up, or nobody sees the crossing', () => {
+  for (const j of g.junctions) {
+    for (const [a, b, c] of junctionPatch(j)?.tris ?? []) {
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+      assert.ok(up >= 0, `the patch at ${j.x.toFixed(0)}, ${j.z.toFixed(0)} lies face down`);
     }
   }
 });

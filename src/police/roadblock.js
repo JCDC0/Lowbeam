@@ -20,8 +20,8 @@ const STRIP_DEPTH = 1.4;
  * Where a roadblock should stand: across the road of the player's lane a few hundred meters
  * ahead, the units spread over its whole width with a gap at one end. Returns the lane, the arc
  * length, the road's center there and one spot per unit, or null when the lane ends first.
- * @param {{ lane: any, s: number, sample: (lane: any, s: number, out: any) => any }} ctx the player's
- *   lane and arc length, and the net's sample
+ * @param {{ lane: any, s: number, sample: (lane: any, s: number, out: any) => any, groundAt?: (x: number, z: number, y: number) => number }} ctx the player's
+ *   lane and arc length, the net's sample, and the ground: near a crossing on a slope one side of the road is higher than the other
  * @param {number} heat the roadblock appears at heat 4 and up
  * @param {() => number} [rand] 0..1, Math.random by default
  */
@@ -109,7 +109,8 @@ export function planRoadblock(ctx, heat, rand = Math.random) {
     }
   }
 
-  return { lane, s: ahead, x: cx, z: cz, y: q.y, units, gap, barriers, tx: q.tx, tz: q.tz, halfW };
+  if (ctx.groundAt) for (const o of [...units, ...barriers]) o.y = ctx.groundAt(o.x, o.z, q.y);
+  return { lane, s: ahead, x: cx, z: cz, y: q.y, groundAt: ctx.groundAt, units, gap, barriers, tx: q.tx, tz: q.tz, halfW };
 }
 
 /**
@@ -148,7 +149,7 @@ export function planSpikes(block, heat) {
   return {
     x: block.x + nx * lateral,
     z: block.z + nz * lateral,
-    y: block.y,
+    y: block.groundAt ? block.groundAt(block.x + nx * lateral, block.z + nz * lateral, block.y) : block.y,
     nx, nz, len,
     yaw: Math.atan2(block.tx, block.tz),
   };

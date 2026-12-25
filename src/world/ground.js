@@ -29,16 +29,13 @@ const TERRAIN_NAMES = ['grass', 'dirt', 'rock', 'sand', 'concrete'];
 /**
  * @typedef {{
  *   id: string, name: string, cx: number, cz: number, ux: number, uz: number,
- *   vx: number, vz: number, hw: number, hd: number, h: number, rise: number, surface: string, breaker?: string, layby?: boolean,
+ *   vx: number, vz: number, hw: number, hd: number, h: number, rise: number, level?: number, surface: string, breaker?: string, layby?: boolean,
  *   road: import('./roads.js').Road, s: number, station: any
  * }} Pad
  */
 
-/** A hiding spot lies level with the road where the car leaves it, this far before the lot's middle, so that a hill leaves no step there. */
-const MOUTH = 4;
-
 /**
- * A forecourt beside a road. `u` runs along the road, `v` points away from it.
+ * A forecourt beside a road, climbing with it. `u` runs along the road, `v` points away from it.
  * @param {RoadNetwork} net @param {any} st @returns {Pad}
  */
 export function makePad(net, st) {
@@ -62,8 +59,9 @@ export function makePad(net, st) {
     vz,
     hw: st.w / 2,
     hd,
-    h: st.slope ? (h0 + h1) / 2 : road.heightAt(hit.s - (st.kind === 'hide' ? MOUTH * sign : 0)),
-    rise: st.slope ? (h1 - h0) / st.w : 0,
+    h: (h0 + h1) / 2,
+    rise: (h1 - h0) / st.w,
+    level: st.level,
     surface: 'concrete',
     road,
     s: hit.s,
@@ -81,8 +79,17 @@ export function padDistance(pad, x, z) {
   return Math.hypot(Math.max(a, 0), Math.max(b, 0));
 }
 
-/** The height of a pad under (x, z): level, or climbing with its road (`slope` in the layout). @param {Pad} pad @param {number} x @param {number} z */
-export const padHeight = (pad, x, z) => (pad.rise ? pad.h + pad.rise * ((x - pad.cx) * pad.ux + (z - pad.cz) * pad.uz) : pad.h);
+/**
+ * The height of a pad under (x, z): it climbs with its road. One with a `level` (its `v`, meters from the pad's middle) carries a large
+ * building there and is level from that line on back.
+ * @param {Pad} pad @param {number} x @param {number} z
+ */
+export function padHeight(pad, x, z) {
+  const dx = x - pad.cx;
+  const dz = z - pad.cz;
+  const climb = pad.rise * (dx * pad.ux + dz * pad.uz);
+  return pad.h + (pad.level === undefined ? climb : climb * (1 - smoothstep(-pad.hd, pad.level, dx * pad.vx + dz * pad.vz)));
+}
 
 /** Side of the squares `Ground.at` looks for pads in, meters. */
 const PAD_CELL = 128;
@@ -128,6 +135,7 @@ export class Ground {
     /** Where the city's ground is old asphalt, per height cell. */
     this.town = new Uint8Array(this.hf.n * this.hf.n);
     this.carve();
+    for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
     this.out = { h: 0, surface: 'grass', road: null, pad: null, s: 0, d: 0 };
@@ -178,9 +186,11 @@ export class Ground {
           if (Math.abs(x - pad.cx) > pad.hw + pad.hd + FLAT + BLEND) continue;
           const e = padDistance(pad, x, z);
           const pw = 1 - smoothstep(FLAT, FLAT + BLEND, e);
-          if (pw > w) {
+          if (pw >= w && pw > 0) {
+            // Under a pad and a road at once the ground keeps below both, or one's comes through the other.
+            const floor = padHeight(pad, x, z) - SINK;
+            target = pw > w ? floor : Math.min(target, floor);
             w = pw;
-            target = padHeight(pad, x, z) - SINK;
             if (pad.station?.servicePark && e < FLAT + 4) surf = TERRAIN.dirt;
           }
         }

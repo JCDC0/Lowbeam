@@ -11,7 +11,7 @@
  * left side up.
  */
 
-import { lotFrame, toWorld } from '../world/lots.js';
+import { floorOf, lotFrame, toWorld } from '../world/lots.js';
 import { clearLine } from './sight.js';
 import { createHunterState, stepHunter } from './hunter.js';
 
@@ -84,7 +84,7 @@ export function helipadOf(st) {
   const isHq = st.lot?.model === 'police_hq' || !st.lot;
   const pos = isHq ? HELIPAD : { x: 0, y: 7.5, z: -6 };
   const [x, z] = toWorld(f, pos.x, pos.z);
-  return { x, y: f.y + pos.y, z, yaw: f.yaw };
+  return { x, y: floorOf(f, pos.x) + pos.y, z, yaw: f.yaw };
 }
 
 /**
