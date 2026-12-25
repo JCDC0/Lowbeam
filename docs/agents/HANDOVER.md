@@ -89,6 +89,9 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 
 ## Next
 
+- **0.56.0, the road leftovers: written, not committed yet** (in the working tree of `.worktrees/briefs`). The review found four things to mend first: the stub cut in `kuroshio/layout.js` needs 3.5 m as its lower bound, not 3 (resort-a89 lost its light); in `Roads.query` a road counts as past its `cut` only where the point lies on the road it was given to (a groove of 0.18 m at x-15); `tools/buildbench.mjs` line 46 must look for the new `placeBuildings` call; and, not yet checked by a second reviewer, cars turned back at the end of `shirahama-oki` are hit by those turning onto the ramp (no give-way there). Then tests, full run, push.
+- **0.57.0, Jc 2026-12-25: damage where the car was hit** (`tasks/P27-1-damage-where-it-hits.md`): lamps' light, trails and exhaust flames follow the bent body, and under 50 % damage only the part that was hit is bent.
+- **0.58.0 and 0.59.0, Jc 2026-12-25** (`tasks/P28-1-cabins-dials-and-rounder-cars.md`): cabins built square in the car with the whole wheel in view and detailed dials a car, then no blocky look on any kind of car.
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: one SAKAMACHI street at 11.4 %; 11 small road seam faults (`tools/seamaudit.mjs`), three of them low steps;
 
