@@ -347,7 +347,7 @@ const HEX_POINTS = '20,2.37 37,12.19 37,31.81 20,41.63 3,31.81 3,12.19';
  * Mounts the pursuit HUD into `parent` (and attaches the status ring to `#hud .mapslot` when present so it shares the
  * map's motion).
  * @param {HTMLElement} parent
- * @returns {{ update: (view: PursuitView | null, dt: number, detect?: { level: number } | null) => void, el: HTMLElement }}
+ * @returns {{ update: (view: PursuitView | null, dt: number, detect?: { level: number } | null) => void, hide: () => void, el: HTMLElement }}
  */
 export function pursuitHud(parent) {
   const geom = statusRingGeometry();
@@ -483,6 +483,17 @@ export function pursuitHud(parent) {
     parent.classList?.toggle?.(cls, on);
   };
 
+  const clear = () => {
+    for (const node of [el, policeEl, rightEl]) node.style.display = 'none';
+    for (const cls of ['in-pursuit', 'ph-police-on', 'ph-resupply-on']) setParentClass(cls, false);
+  };
+
+  /** Out of the picture, with everything it knows kept: for the map and the pause, after which the bounty counted up from nothing. */
+  const hide = () => {
+    clear();
+    ringWrap.style.display = 'none';
+  };
+
   /**
    * @param {PursuitView | null} view the pursuit, or null when there is none
    * @param {number} dt
@@ -544,6 +555,7 @@ export function pursuitHud(parent) {
     prevRingMode = ring.mode;
 
     if (!layout) {
+      clear();
       shownBounty = 0;
       prev = null;
       rsFade = 0;
@@ -551,12 +563,6 @@ export function pursuitHud(parent) {
       icons.forEach((_, i) => { icons[i] = { in: false, zero: 0 }; });
       for (const cell of cells) cell.classList.remove('in', 'none', 'glitch', 'fuel-low', 'fuel-out');
       resupplyEl.classList.remove('timed', 'closing');
-      el.style.display = 'none';
-      policeEl.style.display = 'none';
-      rightEl.style.display = 'none';
-      setParentClass('in-pursuit', false);
-      setParentClass('ph-police-on', false);
-      setParentClass('ph-resupply-on', false);
       return;
     }
 
@@ -614,5 +620,5 @@ export function pursuitHud(parent) {
     prev = layout;
   }
 
-  return { update, el };
+  return { update, hide, el };
 }

@@ -41,7 +41,7 @@ export function titleScreen(ui, version) {
     ui,
     'title',
     `<div class="logo"><h1>LOWBEAM</h1><div class="sub-jp">黒潮ナイトラン</div><h2>KUROSHIO NIGHT RUN</h2></div>
-     <div class="press">PRESS ENTER</div>
+     <div class="press">PRESS ENTER OR CLICK</div>
      <div class="foot">v${version} &nbsp; ENGINES, SIRENS AND CRASHES ARE SYNTHESIZED AS YOU DRIVE</div>`
   );
 }
@@ -1101,7 +1101,7 @@ export function pauseScreen(ui) {
         audio.ui('select');
         return /** @type {any} */ (c);
       }
-      if (input.pressed('pause')) {
+      if (input.pressed('pause') || input.pressed('back')) {
         audio.ui('back');
         return 'resume';
       }

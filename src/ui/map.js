@@ -7,6 +7,7 @@
 import { AREA_JP, LAKE, LAKES, RALLY, WORLD_HALF, ZONES } from '../world/layout.js';
 import { COAST, ISLANDS } from '../world/island.js';
 import { clamp, lerp } from '../core/mathx.js';
+import { KEYS, keyLabel } from '../core/input.js';
 import { FONT as FACES } from '../render/fonts.js';
 import { routeTo } from './route.js';
 import {
@@ -1024,6 +1025,7 @@ export class MapScreen {
     const escHit = (input.hit?.has('Escape') || false) || (escDown && !this.wasEscDown);
     this.wasEscDown = escDown;
     const toggleHit = input.pressed?.('map') || false;
+    this.mapKey = keyLabel((input.bindings?.map ?? KEYS.map).find(Boolean) || '');
     const closeHit = escHit || !!pad?.close;
 
     if (this.phase === 'opening') {
@@ -1842,7 +1844,7 @@ export class MapScreen {
     g.font = `9px ${FONT}`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText('TAB/ESC CLOSE   DRAG/WASD PAN   WHEEL/+/- ZOOM   HOME CAR   CLICK/ENTER WAYPOINT   RMB/BKSP CLEAR', w * 0.5, h - FOOTER_H * 0.5);
+    g.fillText(`${this.mapKey ?? 'TAB'}/ESC CLOSE   DRAG/WASD PAN   WHEEL/+/- ZOOM   HOME CAR   CLICK/ENTER WAYPOINT   RMB/BKSP CLEAR`, w * 0.5, h - FOOTER_H * 0.5);
 
     const nX = w - 34;
     const nY = HEADER_H + 34;

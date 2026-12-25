@@ -262,6 +262,10 @@ function renderGarage() {
 let replayDriveHits = { keys: [], pads: [] };
 
 let last = performance.now();
+/** A click anywhere on the title goes on, as ENTER does. */
+let titleClick = false;
+addEventListener('click', () => { titleClick = state === 'title'; });
+
 /** One frame of the game. @param {number} now */
 function step(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
@@ -275,7 +279,8 @@ function step(now) {
   }
   if (state === 'title') {
     garage.update(dt, null);
-    if (input.pressed('confirm')) {
+    if (input.pressed('confirm') || titleClick) {
+      titleClick = false;
       audio.ui('select');
       setState('menu');
     }
@@ -380,7 +385,8 @@ function step(now) {
   rHud.update(tracker, dt);
   // The pursuit HUD belongs to the drive screen: anywhere else (the garage, a menu, the map) it is gone.
   const driving = state === 'drive';
-  pursuit.update(pursuitMock ?? (driving ? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null) : null), dt, driving ? drive?.detect ?? null : null);
+  if (driving || pursuitMock) pursuit.update(pursuitMock ?? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null), dt, drive?.detect ?? null);
+  else pursuit.hide();
   weaponsHud.update(driving ? (drive?.weaponsHudView(state) ?? null) : null, dt);
   input.endFrame();
 }

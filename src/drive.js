@@ -950,6 +950,8 @@ export class Drive {
     sheet.destroyed = (sheet.destroyed || 0) + r.disabled;
     store.set('rapSheet', sheet);
     if (r.result === 'busted') {
+      this.rally?.abort();
+      this.endRally();
       this.loseJob('THE POLICE HAVE IT');
       const s = this.car.state;
       const st = nearestStation(s.x, s.z, this.world.ground.lots, 'police');
@@ -1796,6 +1798,8 @@ export class Drive {
   jobEvent(e) {
     const cargo = e.job && CARGO[/** @type {import('./race/job.js').CargoId} */ (e.job.cargo)];
     const wanted = (/** @type {number} */ heat, /** @type {string} */ why) => {
+      // The end card of a pursuit that is over would swallow the call.
+      if (!this.police.active) this.police.pursuit = null;
       this.police.heat.value = Math.max(this.police.heat.value, heat);
       this.chaseProvoke = true;
       this.provokeWhy = why;
@@ -1847,7 +1851,7 @@ export class Drive {
   /** What the HUD's job readout shows: the job the player has, or the one that waits where they stand. */
   jobPanel() {
     const { job } = this.jobs;
-    const o = job ?? this.jobs.offerAt(this.car.state);
+    const o = job ?? (this.car.state.totaled ? null : this.jobs.offerAt(this.car.state));
     if (!o) return null;
     const cargo = CARGO[o.cargo];
     const pay = payOf(o, job?.condition ?? 1, this.jobs.streak);
@@ -1886,7 +1890,12 @@ export class Drive {
       this.bank.take();
       store.set('atRisk', this.bank.save());
       store.set('chased', this.chased = 0);
+      this.police.heat.wipe();
       this.endRun();
+    }
+    if (dropped) {
+      this.jobs.streak = 0;
+      store.set('jobs', this.jobs.save());
     }
     this.money -= owed;
     store.set('money', this.money);
@@ -1933,6 +1942,7 @@ export class Drive {
     this.parked.clear();
     this.oilRun.clear();
     this.bay = null;
+    this.baySeen = false;
     this.garageAt = -Infinity;
     if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
     this.traffic.agents.length = 0;
@@ -2680,7 +2690,7 @@ export class Drive {
       this.toast(`${this.fueled.toFixed(1)} L FOR ¥${Math.round(this.fueled * ECONOMY.fuelPrice).toLocaleString('en-US')}`, 2.5);
       this.fueled = 0;
     }
-    const towOffer = this.police.active ? '' : `   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(s)).toLocaleString('en-US')}`;
+    const towOffer = this.police.active ? '' : `   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(this.own?.state ?? s)).toLocaleString('en-US')}${this.jobs.job ? '   LOSES THE JOB' : ''}`;
     if (s.totaled) prompt = '';
     else if (s.fuel <= 0 && !pump && !banking) prompt = `OUT OF FUEL${towOffer}`;
     else if (s.blown && !pump && !banking) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}${towOffer}`;
@@ -2689,7 +2699,7 @@ export class Drive {
     // A key still held from taking the job or from the bank does not give the job up: only one pressed while the prompt is there.
     const gave = this.giveUp;
     this.giveUp = input.held('interact') ? -Infinity : 0;
-    const offer = this.duel || this.rally || this.races.joined ? null : this.jobs.offerAt(s);
+    const offer = s.totaled || this.duel || this.rally || this.races.joined ? null : this.jobs.offerAt(s);
     if (offer && !prompt) {
       if (this.police.active) prompt = 'LOSE THE POLICE FIRST';
       else {
@@ -2718,13 +2728,13 @@ export class Drive {
         ? `BOXED IN   ${this.keyOf('weapon2')}  SHOCKWAVE`
         : `BOXED IN   ${this.keyOf('brake')}  REVERSE OUT`;
     }
-    const canJoin = !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
+    const canJoin = !s.totaled && !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
     if (canJoin && !this.police.active && canJoin !== this.toldRace && this.time - this.raceBannerAt >= 45) {
       this.toldRace = canJoin;
       this.raceBannerAt = this.time;
       this.banner('STREET RACE', { sub: `${this.keyOf('challenge')} TO JOIN   ${canJoin.count} RACERS`, tone: 'amber' });
     }
-    if (!prompt) {
+    if (!prompt && !s.totaled) {
       const rival = this.traffic.nearestRival(s, 220, true);
       if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
       else if (rival && !this.races.joined) {
@@ -2734,17 +2744,18 @@ export class Drive {
     }
     // Kuro Pass time attack: stopped on the start line, F begins a run. F is also the
     // refuel key, so it only starts a run when there is nothing else to do.
-    if (!this.rally && !this.jobs.job) {
-      const atStart = this.atRallyStart();
-      if (atStart && !prompt && input.pressed('interact')) this.startRally();
-      else if (atStart && !prompt) prompt = `${this.keyOf('interact')}  ${RALLY.name}`;
+    if (!prompt && !s.totaled && !this.rally && !this.jobs.job && this.atRallyStart()) {
+      // The stage is cleared of traffic for a run, the police with it.
+      if (this.police.active) prompt = 'LOSE THE POLICE FIRST';
+      else if (input.pressed('interact')) this.startRally();
+      else prompt = `${this.keyOf('interact')}  ${RALLY.name}`;
     }
     // A duel with a street racer: the challenge key starts one, the pure Duel runs the
     // gauges and the HUD shows them. The rival agent races at its top speed while duelling.
     if (input.pressed('challenge') && canJoin && this.races.join(s)) {
       this.banner('YOU ARE IN', { sub: `FIRST OF ${(this.races.active?.count ?? 0) + 1} TO THE FINISH`, tone: 'amber' });
       audio.beep('go');
-    } else if (input.pressed('challenge') && !this.duel && !this.races.joined && !this.jobs.job) {
+    } else if (input.pressed('challenge') && !s.totaled && !this.duel && !this.races.joined && !this.jobs.job) {
       const near = this.traffic.nearestRival(s, 220, true);
       if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
         this.startDuel(near.agent);

@@ -1696,8 +1696,17 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 /* From the driver's seat there is no speedometer under it, only the damage. */
 #ui:has(.no-dials) .ph-right.standalone { bottom: calc(2vh + 84px); }
 /* And the instruments are in the middle: the police stand beside them, the skills under them. */
-#ui:has(.no-dials) #pursuit-hud .ph-police { left: 28.5%; width: 22vw; bottom: 14vh; }
+#ui:has(.no-dials) #pursuit-hud .ph-police { left: 29.3%; width: 22vw; bottom: 14vh; }
+/* Five kinds fit between the map and the dials only if they are smaller in a small window. */
+#ui:has(.no-dials) #pursuit-hud .ph-kind svg { width: clamp(28px, 2.5vw, 48px); height: clamp(14px, 1.25vw, 24px); }
+#ui:has(.no-dials) #pursuit-hud .ph-kind.in { margin: 0 0.3vw; }
+#ui:has(.no-dials) #pursuit-hud .ph-heli-count.in { padding: 0 0.9vw 0 0.4vw; }
+#ui:has(.no-dials) #pursuit-hud .ph-kind em { font-size: 2.6vh; }
 #ui:has(.no-dials) #weapons-hud .wh-cluster { bottom: 0; }
+/* The bonus cards lie where the police row and the prompt are. */
+#ui:has(.draft-panel.in) .ph-police, #ui:has(.draft-panel.in) #hud .prompt { visibility: hidden; }
+/* A toast would be printed over a duel's gauges and the pace notes. */
+#ui:has(#hud .duel[style*='block']) .toast, #ui:has(#hud .rally[style*='block']) .toast { top: 36vh; }
 .ph-bounty-block {
   display: flex;
   flex-direction: column;

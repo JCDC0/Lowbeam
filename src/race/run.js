@@ -45,7 +45,7 @@ export const RARITIES = [
 
 /**
  * @typedef {{
- *   n2oHeat: number,
+ *   n2oTime: number,
  *   charge: number,
  *   bounty: number,
  *   turboTime: number,
@@ -74,10 +74,10 @@ const empBackFor = (n) => (n > 0 ? 0.25 + 0.25 * n : 0);
 export const BONUSES = [
   {
     id: 'coldBottle',
-    name: 'COLD BOTTLE',
+    name: 'NITROUS TANK',
     rarity: 0,
     max: 3,
-    text: (n) => `-${Math.round(10 * n)}% nitrous used and engine heat`,
+    text: (n) => `+${20 * n}% nitrous time`,
   },
   {
     id: 'capacitor',
@@ -170,7 +170,7 @@ const BONUS_BY_ID = new Map(BONUSES.map((b) => [b.id, b]));
  */
 export function noMods() {
   return {
-    n2oHeat: 1,
+    n2oTime: 1,
     charge: 1,
     bounty: 1,
     turboTime: 0,
@@ -195,7 +195,7 @@ export function noMods() {
  */
 function applyMods(mods, stacks) {
   Object.assign(mods, noMods());
-  const cold = stacks.coldBottle || 0;
+  const tank = stacks.coldBottle || 0;
   const cap = stacks.capacitor || 0;
   const cut = stacks.streetCut || 0;
   const burn = stacks.longBurn || 0;
@@ -208,7 +208,7 @@ function applyMods(mods, stacks) {
   const aft = stacks.afterburner || 0;
   const phx = stacks.phoenix || 0;
 
-  if (cold > 0) mods.n2oHeat = 1 - 0.1 * cold;
+  if (tank > 0) mods.n2oTime = 1 + 0.2 * tank;
   if (cap > 0) mods.charge = 1 + 0.15 * cap;
   if (cut > 0) mods.bounty = 1 + 0.15 * cut;
   if (burn > 0) mods.turboTime = 0.6 * burn;

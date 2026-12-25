@@ -207,6 +207,14 @@ export const TAIL = { every: 1, range: 80, over: 1.25, chance: 0.3, max: 1, time
 const BLIND_TIME = 1;
 /** Seconds a unit may be off every road before it is given up. */
 const OFFROAD_TIME = 5;
+/** Seconds of turning round after which a car may cross the edge of its road to get out: knocked against a rail it stood for good. */
+const ASKEW = 8;
+/** Meters to either side of where a ramp joins that a car from it wants free when it gets there. */
+const MERGE_ROOM = 16;
+/** Two lanes that point the same way within this many radians run on into each other. */
+const STRAIGHT = 0.3;
+/** Whether a lane simply goes on in the next one, a little to the side: that is no turn. @param {number} dx @param {number} dz @param {{ tx: number, tz: number }} to @param {number} turn */
+const runsOn = (dx, dz, to, turn) => Math.abs(turn) < STRAIGHT && Math.abs(dx * to.tx + dz * to.tz) < 2 && Math.hypot(dx, dz) < 8;
 /** A unit that has gone home leaves once it is this far from the player. */
 const LEAVE_RANGE = 150;
 /** Meters between two cars that wait in a line. */
@@ -408,7 +416,7 @@ export class TrafficSim {
     /** Road id the player is racing on, so traffic stays off it. Null outside a rally. */
     this.rallyRoad = /** @type {string | null} */ (null);
     this.time = 0;
-    /** @type {{ t: number, x: number, z: number, vx: number, vz: number, speed: number, yaw: number }[]} */
+    /** @type {{ t: number, x: number, y: number, z: number, vx: number, vz: number, speed: number, yaw: number }[]} */
     this.playerHistory = [];
     /** Currently ramming unit id and heat-4+ ram schedule. @type {number | null} */
     this.ramUnitId = null;
@@ -688,7 +696,8 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (this.crowded(lane, s, 30)) continue;
+      // As near as a civilian may appear, no patrol does where the player looks.
+      if (this.crowded(lane, s, 30) || (d < SPAWN_MIN && this.watched(q, player))) continue;
       if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST })) continue;
       const factor = this.rng.range(kind.speed[0], kind.speed[1]);
       const a = /** @type {Agent} */ ({
@@ -1160,6 +1169,7 @@ export class TrafficSim {
     this.playerHistory.push({
       t: this.time,
       x: player.x,
+      y: player.y ?? 0,
       z: player.z,
       vx: pvx,
       vz: pvz,
@@ -1282,8 +1292,8 @@ export class TrafficSim {
       const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
-        || (!a.home && a.leave && far > LEAVE_RANGE)
-        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway' && !a.lane.ends.some((e) => e.lane.cls === 'expressway'))
+        || (!a.home && a.leave && far > LEAVE_RANGE && !this.watched(a, player))
+        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway' && !a.lane.ends.some((e) => e.lane.cls === 'expressway') && !this.watched(a, player))
         || (raceDone && far > RACE.gone);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
@@ -1678,7 +1688,10 @@ export class TrafficSim {
    * @param {Agent} a
    */
   roomAtEnd(a) {
-    return !a.end || !this.crowded(a.end.lane, a.end.toS, 10, 10);
+    if (!a.end) return true;
+    // Off a ramp at speed a narrow gap will do: it still has a lane's width to steer over.
+    const pad = a.speed > 5 && this.linkRadius(a.lane, a.end) === Infinity ? 3 : 10;
+    return !this.crowded(a.end.lane, a.end.toS, pad, pad);
   }
 
   /**
@@ -1749,6 +1762,7 @@ export class TrafficSim {
     if ((rival && (a.duel || racing || a.chase || a.chasedBy != null)) || (a.pursuit && a.pursuit !== 'search')) lead = this.stepPass(a, lane, lead, v0, player);
     // Into a turn no faster than its curve can be driven.
     v0 = Math.min(v0, this.cornerSpeed(a, isCiv ? TURN_GRIP : TURN_GRIP_KEEN));
+    if (a.end && !a.curve) v0 = Math.min(v0, this.mergeSpeed(a));
     // Whoever missed the last way off a street that just stops turns round before its end.
     if (isCiv && lane.out !== undefined && !lane.oneway && !a.curve && a.s > lane.out + 6) {
       const left = lane.length - TURN_ROUND - a.s;
@@ -1762,6 +1776,8 @@ export class TrafficSim {
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
     let acc = idm(a.speed, v0, effAccel, lead.gap, a.speed - lead.v, fast, isCiv ? this.weather : 0);
     if (a.speed > vBreak) acc = Math.min(acc, -clamp((a.speed - vBreak) * 3, 2.0, 9.0));
+    // The following rule alone brakes too gently: racers took hairpins at twice the speed, at 6 g.
+    if (rival && a.speed > vCurve) acc = Math.min(acc, -clamp((a.speed - vCurve) * 3, 0, 9));
     if (rival && lead.gap < Infinity && a.speed > lead.v) {
       const closing = a.speed - lead.v;
       const targetGap = Math.max(3.0, a.kind.length * 0.8);
@@ -1968,6 +1984,19 @@ export class TrafficSim {
   }
 
   /**
+   * How fast it may come to the end of a lane that runs on into another one (a ramp): it lets whoever will be beside it there go first,
+   * or it stopped dead from 55 km/h when its place was taken.
+   * @param {Agent} a
+   */
+  mergeSpeed(a) {
+    const left = this.endAt(a) - a.s - 1;
+    if (left > 60 || this.linkRadius(a.lane, a.end) !== Infinity) return Infinity;
+    const t = Math.max(0, left) / Math.max(5, a.speed);
+    const taken = (this.byLane.get(a.end.lane) || []).some((o) => o !== a && Math.abs(o.s + o.speed * t - a.end.toS) < MERGE_ROOM);
+    return taken || !this.roomAtEnd(a) ? Math.sqrt(2 * TURN_BRAKE * Math.max(0, left)) : Infinity;
+  }
+
+  /**
    * The tightest radius of a link's curve, kept on the link.
    * @param {Lane} lane @param {any} link
    */
@@ -1975,9 +2004,18 @@ export class TrafficSim {
     if (link.radius === undefined) {
       const from = this.net.sample(lane, Math.min(link.at, lane.length), { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
       const to = this.net.sample(link.lane, link.toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
-      link.radius = buildTurn(from, to).minR;
+      link.radius = runsOn(to.x - from.x, to.z - from.z, to, wrapAngle(Math.atan2(from.tx, from.tz) - Math.atan2(to.tx, to.tz))) ? Infinity : buildTurn(from, to).minR;
     }
     return link.radius;
+  }
+
+  /**
+   * Whether the player has a place in view: ahead, this side of the haze and with nothing between. Nothing comes or goes there.
+   * @param {{ x: number, y: number, z: number }} at @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   */
+  watched(at, player) {
+    if (!this.clear || player.yaw === undefined || Math.hypot(at.x - player.x, at.z - player.z) > weatherLook(this.weather).fogFar) return false;
+    return Math.abs(wrapAngle(Math.atan2(at.x - player.x, at.z - player.z) - player.yaw)) <= VIEW_HALF && this.clear(/** @type {any} */ (at), /** @type {any} */ (player));
   }
 
   /** The lane a car that stands askew goes back to: near, and not far to turn. @param {Agent} a @returns {Lane | null} */
@@ -2028,7 +2066,7 @@ export class TrafficSim {
       aim = Math.atan2(to.x - a.x, to.z - a.z);
     }
     const keen = isUnit(a.kind) || this.isRival(a);
-    const done = stepManeuver(a, m, dt, aim, keen ? STEER.keenG : STEER.calmG, (gear, room) => this.roomFor(a, gear, room, lane));
+    const done = stepManeuver(a, m, dt, aim, keen ? STEER.keenG : STEER.calmG, (gear, room) => this.roomFor(a, gear, room, m.age > ASKEW ? undefined : lane));
     if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
     // Turned round but still across from its lane, it drives on toward it, for a while.
     if (!done || (m.back === undefined && aside > 2.6 && m.age < 14)) return;
@@ -3292,7 +3330,7 @@ export class TrafficSim {
       return;
     }
     a.routeTimer = (a.routeTimer ?? 0) - dt;
-    if (a.routeTimer <= 0 || a.routeLane !== a.lane) this.planRoute(a, goals, d);
+    if (a.routeTimer <= 0 || a.routeLane !== a.lane) this.planRoute(a, goals);
     this.stepDrive(a, dt, player);
   }
 
@@ -3546,7 +3584,7 @@ export class TrafficSim {
       a.routeTimer = (a.routeTimer ?? 0) - dt;
       if (a.routeLane !== lane || a.routeTimer <= 0) {
         if (!this.followChaseRoute(a, q.race?.route)) {
-          this.planRoute(a, [{ lane: q.lane, s: q.s }], Math.hypot(q.x - a.x, q.z - a.z));
+          this.planRoute(a, [{ lane: q.lane, s: q.s }]);
           a.routeTimer = 1.2;
         } else {
           a.routeLane = lane;
@@ -3741,16 +3779,17 @@ export class TrafficSim {
   /**
    * Points a unit's next turn along the shortest route to `goals`. A unit with no route for a
    * while, far from the player, is taken off the board for the director to send a better one.
-   * @param {Agent} a @param {{ lane: Lane, s: number }[]} goals @param {number} d its distance to the player
+   * @param {Agent} a @param {{ lane: Lane, s: number }[]} goals
    */
-  planRoute(a, goals, d) {
+  planRoute(a, goals) {
     a.routeTimer = ROUTE_EVERY;
     a.routeLane = a.lane;
     if (!goals.length) return;
     const r = this.net.route(a.lane, a.s, goals, { maxCost: ROUTE_MAX, uturn: UTURN_COST });
     if (!r) {
       a.noRoute = (a.noRoute || 0) + 1;
-      if (a.noRoute > 4 && d > 250) a.fade = 0;
+      const p = this.playerHistory[this.playerHistory.length - 1];
+      if (a.noRoute > 4 && Math.hypot(a.x - p.x, a.z - p.z) > 250 && !this.watched(a, p)) a.fade = 0;
       return;
     }
     a.noRoute = 0;
@@ -3868,7 +3907,7 @@ export class TrafficSim {
     a.routeTimer = (a.routeTimer ?? 0) - dt;
     if (a.routeTimer <= 0) {
       // Too far to find the way: it drives on, and is gone once it is out of the player's sight, not a car length away.
-      this.planRoute(a, h.goals, Math.hypot(a.x - player.x, a.z - player.z));
+      this.planRoute(a, h.goals);
       if (a.noRoute) a.routeTimer = ROUTE_EVERY * 4;
     }
     this.stepDrive(a, dt, player);
@@ -4014,7 +4053,7 @@ export class TrafficSim {
     const headingDiff = Math.abs(wrapAngle(laneYaw - a.yaw));
 
     // Beside its lane, after a hit or a chase, a car steers back onto it, or turns round first when it stands the wrong way.
-    const beside = !sharp && Math.abs(dx * q.tx + dz * q.tz) < 2 && dist < 8;
+    const beside = sharp ? runsOn(dx, dz, q, headingDiff) : Math.abs(dx * q.tx + dz * q.tz) < 2 && dist < 8;
     if (beside && headingDiff > 1) {
       this.turnOnto(a, lane);
       return;
@@ -4653,10 +4692,13 @@ export class TrafficSim {
       if (opts?.fromPlayer) a.playerKnocked = true;
       return;
     }
+    const { curve, changeFromLane } = a;
     a.curve = null;
     a.changeFromLane = null;
     a.pullout = null;
     a.man = null;
+    /** Who stays on its lane stays in its turn: `a.s` is already where that ends. */
+    const driveOn = () => Object.assign(a, { curve, changeFromLane });
     if (a.barrier) {
       a.mode = 'knocked';
       a.knockAge = 0;
@@ -4692,10 +4734,13 @@ export class TrafficSim {
     }
     if (unit && (a.pursuit || a.chase)) {
       if (a.mode === 'drive' && (!a.chase || a.chase.slot < CHASE_FREE)) a.free = true;
+      else if (a.mode === 'drive') driveOn();
       return;
     }
-    if (a.chase?.role === 'racer' && !opts?.fromPlayer && hit < 10) return;
-    if (opts?.noKnock) return;
+    if ((a.chase?.role === 'racer' && !opts?.fromPlayer && hit < 10) || opts?.noKnock) {
+      if (a.mode === 'drive') driveOn();
+      return;
+    }
     if (a.mode !== 'knocked') a.knockAge = 0;
     a.mode = 'knocked';
     a.ex = a.ez = 0;
@@ -5006,8 +5051,10 @@ export class TrafficSim {
     a.speed = a.mode === 'wreck' ? Math.hypot(a.vx, a.vz) : Math.max(0, a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw));
     if (a.mode === 'drive' && a.lane) {
       if (a.curve) {
-        a.curve = null;
-        a.changeFromLane = null;
+        // In a turn `a.s` is already where it ends: the push goes on top of the curve, or the car jumped there.
+        a.ex += a.x - oldX;
+        a.ez += a.z - oldZ;
+        return;
       }
       const q = this.net.sample(a.lane, a.s, this._q);
       const dx = a.x - oldX;

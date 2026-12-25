@@ -1,6 +1,6 @@
-# Findings of the 0.60.0 review, not fixed yet
+# Findings of the 0.60.0 review, all fixed in 0.60.1
 
-Three reviewers (play, traffic, words) read and ran 0.59.0 plus early 0.60.0 edits. Nobody has tried to refute these yet: reproduce each before fixing it. Line numbers are those of 0.59.0.
+Three reviewers (play, traffic, words) read and ran 0.59.0 plus early 0.60.0 edits. They were confirmed in the code before the fixes. Line numbers are those of 0.59.0.
 
 ## [high] Bonus cards opened in a pursuit are covered by the police unit row; out of a pursuit the F prompt runs through the REROLL / SKIP line
 

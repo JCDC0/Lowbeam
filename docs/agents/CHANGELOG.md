@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.60.1 (2026-12-25)
+
+The findings of the 0.60.0 review (`tasks/P21-review-0.60.md`), all 18:
+
+- Cars no longer jerk sideways where the two expressways join, and no longer brake to 15 km/h and hook into the lane at the end of a ramp: they join at about 50 and look ahead for a gap.
+- A car bumped in the middle of a turn no longer jumps to the end of it.
+- Police cars and racers no longer vanish where the player is looking, and patrols no longer appear there nearer than 190 m.
+- Racers brake for hairpins: 2.5 to 3.6 g at worst, before up to 7.
+- A car knocked askew against a mountain rail gets away again instead of shutting the road.
+- A hot car taken right after an escape has the police after it.
+- The time attack cannot be started in a pursuit, where it made the police harmless, and a bust ends it.
+- A burning wreck is offered no duel, race, job or time attack.
+- Leaving a pursuit through the menu costs the heat, and leaving a job the streak, as a bust and a lost job do.
+- Hiding works again after quitting from a bay the police saw.
+- In a customer's car the tow prompt names the right price and says that the job is lost.
+- Menus always go left and right with A, D and the arrows, whatever steering is bound to.
+- ESC, Backspace and B on a pad leave the pause menu, and the map names the key it is bound to.
+- The mouse goes on from the title screen, and out of the garage.
+- The police row no longer lies over the bonus cards, nor a message over a duel's gauges or the pace notes.
+- After the map or a pause the bounty no longer counts up from nothing.
+
+And:
+
+- COLD BOTTLE is NITROUS TANK now: 20 % more nitrous time each, with the same heat and wear a bottle. No bonus has to do with engine heat any more (Jc).
+- The yen sign stands upright on both sides of a coin, and in the cockpit view five kinds of police fit between the map and the dials.
+- The map photo shows the new parks and car parks.
+- `tasks/P29-1-item-boxes-and-weapons.md`: the design for dropped item boxes and weapons with levels (Jc), nothing of it built yet.
+
 ## 0.60.0 (2026-12-25)
 
 - From the driver's seat the picture is mostly road (Jc): the camera sits higher and nearer, the dash, dials and wheel fill about the lowest quarter. The police row and the skills stand clear of the dials.
@@ -9,7 +37,7 @@
 - Parks have a lawn, a path, real hedges and trees, a bench or boulders, and a slide, a swing, spring riders or a flower bed. They were boxes and cones.
 - Sheds come in three makes with a window and a gutter, most workshops have a barrel roof, containers have frames and lock bars, drums are round, planters have leaves.
 - White cars right under a street lamp, and in front of several cars' headlights, no longer burn out to plain white.
-- The findings of a review are written down in `tasks/P21-review-0.60.md`, not fixed yet.
+- The findings of a review are written down in `tasks/P21-review-0.60.md`, fixed in 0.60.1.
 
 ## 0.59.0 (2026-12-25)
 

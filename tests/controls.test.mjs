@@ -184,6 +184,13 @@ test('old save with weapons key and missing weapon3 loads cleanly and D-pad righ
     assert.equal(input.pressed('weapon3'), true);
     assert.equal(input.pressed('right'), true);
     assert.equal(input.drive(1 / 60).steer, 0);
+    // Steering bound to S must not turn a setting on the way down.
+    pad.buttons[15] = { pressed: false, value: 0 };
+    input.poll();
+    input.bindings = { ...input.bindings, left: ['KeyS', ''] };
+    input.hit.add('KeyS');
+    assert.equal(input.pressed('down'), true);
+    assert.equal(input.pressed('left'), false);
   } finally {
     store.set('keys', prevKeys);
     store.set('weapons', prevWeapons);

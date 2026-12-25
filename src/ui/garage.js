@@ -29,8 +29,8 @@ const CAR_JP = {
   suzaku: '朱雀',
 };
 const MONEY_COUNT_SEC = 0.4;
-const HINTS_CAR = '<b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>T</b>TUNING<b>ENTER</b>DRIVE<b>ESC</b>BACK';
-const HINTS_TUNING = '<b>&lt; &gt;</b>CAR<b>^ v</b>PART<b>T</b>CAR<b>ENTER</b>BUY<b>ESC</b>BACK';
+const HINTS_CAR = '<b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>T</b>TUNING<span class="click" data-out="drive"><b>ENTER</b>DRIVE</span><span class="click" data-out="back"><b>ESC</b>BACK</span>';
+const HINTS_TUNING = '<b>&lt; &gt;</b>CAR<b>^ v</b>PART<b>T</b>CAR<b>ENTER</b>BUY<span class="click" data-out="back"><b>ESC</b>BACK</span>';
 
 /** @param {number} yen */
 const fmtYen = (yen) => `¥ ${Math.round(yen).toLocaleString('en-US')}`;
@@ -167,6 +167,8 @@ export class Garage {
         if (next === 'car' || next === 'tuning') this.setTab(next);
         return;
       }
+      const out = /** @type {HTMLElement | null} */ (target.closest('[data-out]'));
+      if (out) this.clicked = out.dataset.out ?? null;
       const partRow = target.closest('[data-part]');
       if (partRow) {
         const idx = Number(/** @type {HTMLElement} */ (partRow).dataset.idx);
@@ -389,11 +391,12 @@ export class Garage {
       if (this.tab === 'tuning') return this.tryBuy();
     }
 
+    const out = this.clicked;
+    this.clicked = null;
     if (input.keyHit?.('KeyT') || input.pressed('camera')) {
       this.setTab(this.tab === 'car' ? 'tuning' : 'car');
-    }
-    if (input.pressed('left')) this.select(this.index - 1);
-    if (input.pressed('right')) this.select(this.index + 1);
+    } else if (input.pressed('left')) this.select(this.index - 1);
+    else if (input.pressed('right')) this.select(this.index + 1);
 
     if (this.tab === 'tuning') {
       const n = UPGRADES.length;
@@ -406,7 +409,7 @@ export class Garage {
         this.fill();
       }
       if (input.pressed('confirm')) return this.tryBuy();
-      if (input.pressed('back')) {
+      if (input.pressed('back') || out === 'back') {
         this.setTab('car');
         return null;
       }
@@ -415,8 +418,8 @@ export class Garage {
 
     if (input.pressed('up')) this.paint(this.model.paintIndex - 1);
     if (input.pressed('down')) this.paint(this.model.paintIndex + 1);
-    if (input.pressed('confirm')) return 'drive';
-    if (input.pressed('back')) return 'back';
+    if (input.pressed('confirm') || out === 'drive') return 'drive';
+    if (input.pressed('back') || out === 'back') return 'back';
     return null;
   }
 

@@ -37,6 +37,9 @@ export const KEYS = {
   down: ['ArrowDown', 'KeyS'],
 };
 
+/** The actions of the menus. Left and right steer too, but the drive reads the bindings itself. */
+const MENU_ACTIONS = new Set(['up', 'down', 'left', 'right', 'confirm', 'back']);
+
 /** The configurable actions in the controls menu. */
 export const CONTROL_ACTIONS = /** @type {const} */ ([
   'throttle',
@@ -324,7 +327,8 @@ export class Input {
   /** One-shot: true on the frame the action was pressed. @param {string} action */
   pressed(action) {
     if (this.padHit.has(action)) return true;
-    const list = this.bindings[action] || KEYS[action] || [];
+    // What only menus ask for keeps its keys: steering bound to S changed every setting on the way down.
+    const list = (MENU_ACTIONS.has(action) ? KEYS[action] : this.bindings[action] || KEYS[action]) || [];
     return list.some((k) => k && this.hit.has(k));
   }
 

@@ -30,6 +30,7 @@ const { RoadNetwork, SKIRT } = await import('../src/world/roads.js');
 const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
+const { KIND_BY_ID, RIVALS } = await import('../src/traffic/kinds.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { placeHighway } = await import('../src/world/highway.js');
 const { EnvMap } = await import('../src/audio/env.js');
@@ -1112,4 +1113,100 @@ test('the pavement of a crossing lies on the ground, also beside the roads', asy
     }
   }
   assert.ok(area < 200 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
+});
+
+/** One car alone on a lane, from `from` m on (or before its end), and what `look` sees of it for some seconds. */
+function alone(id, kind, from, seconds, look) {
+  const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane(id, 1, id === 'kuro' ? 1 : 0);
+  const s = from < 0 ? lane.length + from : from;
+  const q = net.sample(lane, s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const a = sim.spawnUnitOn('police', { lane, s, speed: 18 });
+  a.kind = kind;
+  if (RIVALS.includes(kind)) Object.assign(a, { factor: 1, race: { id: 1, route: { legs: [{ lane, fromS: 0, toS: lane.length }] }, at: 0, place: 1, done: false, count: 3 } });
+  const player = { x: q.x + 300, y: 0, z: q.z, speed: 0, yaw: 0 };
+  for (let t = 0; t < seconds; t += 1 / 60) {
+    const was = { x: a.x, z: a.z, yaw: a.yaw };
+    sim.update(1 / 60, player);
+    look(a, was, lane, sim);
+  }
+}
+const turned = (p, q) => Math.abs(Math.atan2(Math.sin(p - q), Math.cos(p - q)));
+
+test('a car runs on from a ramp into the expressway, without a stop or a hook', () => {
+  for (const id of ['ic-city-fn', 'ic-ohashi-fn', 'ic-umi-fn']) {
+    let slowest = Infinity;
+    let askew = 0;
+    let joined = false;
+    alone(id, KIND_BY_ID.get('sedan'), -120, 12, (a, was, lane) => {
+      if (a.lane === lane && lane.length - a.s > 30) return;
+      joined ||= a.lane !== lane;
+      slowest = Math.min(slowest, a.speed);
+      const u = net.sample(a.lane, a.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+      askew = Math.max(askew, turned(a.yaw, Math.atan2(u.tx, u.tz)));
+    });
+    assert.ok(joined, `${id}: never joined`);
+    assert.ok(slowest > 9, `${id}: down to ${(slowest * 3.6).toFixed(0)} km/h`);
+    assert.ok(askew < 0.25, `${id}: nose ${(askew * 57.3).toFixed(0)} degrees off`);
+  }
+});
+
+test('a racer brakes for a hairpin', () => {
+  let worst = 0;
+  alone('kuro', RIVALS[0], 3700, 40, (a, was, lane) => {
+    if (a.lane !== lane || a.curve) return;
+    worst = Math.max(worst, (Math.hypot(a.x - was.x, a.z - was.z) * 60 * turned(a.yaw, was.yaw) * 60) / 9.81);
+  });
+  assert.ok(worst > 0.5 && worst < 4, `${worst.toFixed(1)} g`);
+});
+
+test('a car pushed in the middle of a turn stays where it is', () => {
+  let pushed = 0;
+  let jump = 0;
+  for (const road of ['chuo', 'minato', 'umi']) {
+    for (let s = 200; s < 2600 && pushed < 12; s += 160) {
+      let done = false;
+      alone(road, KIND_BY_ID.get('sedan'), s, 14, (a, was, lane, sim) => {
+        if (done) jump = Math.max(jump, Math.hypot(a.x - was.x, a.z - was.z));
+        if (done || !a.curve || a.curveProgress > a.curve.length * 0.5) return;
+        done = true;
+        pushed++;
+        // Every other one a racer with the police behind it, hit hard enough to be shoved.
+        if (pushed % 2) Object.assign(a, { kind: RIVALS[0], chase: { role: 'racer' } });
+        sim.applyBody(a, { ...sim.bodyOfAgent(a), x: a.x + 0.2 });
+        if (pushed % 2) sim.shove(a, 5, 1400);
+      });
+    }
+  }
+  assert.ok(pushed >= 5, `${pushed} turns`);
+  assert.ok(jump < 1, `it jumped ${jump.toFixed(1)} m`);
+});
+
+test('no police car comes or goes where the player looks', () => {
+  const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
+  sim.clear = () => true;
+  const lane = net.lane('c1-f', 1, 1);
+  const q = net.sample(lane, 4000, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const player = { x: q.x, y: q.y, z: q.z, speed: 30, yaw: Math.atan2(q.tx, q.tz) };
+  let spawned = 0;
+  for (let i = 0; i < 60; i++) {
+    const a = sim.spawnUnit(player, 'police', 120, 380);
+    if (!a) continue;
+    spawned++;
+    const off = turned(Math.atan2(a.x - player.x, a.z - player.z), player.yaw);
+    assert.ok(off > 0.6 || Math.hypot(a.x - player.x, a.z - player.z) >= 190, 'one appeared close ahead');
+    sim.agents.length = 0;
+  }
+  assert.ok(spawned > 10, `${spawned} spawned`);
+  // One that has lost the way to a racer far off, beside the player.
+  sim.update(1 / 60, player);
+  const a = sim.spawnUnitOn('police', { lane, s: 4030, speed: 20 });
+  a.noRoute = 9;
+  const own = Object.hasOwn(net, 'route');
+  const { route } = net;
+  net.route = () => null;
+  sim.planRoute(a, [{ lane, s: 100 }], 2000);
+  if (own) net.route = route;
+  else delete net.route;
+  assert.equal(a.fade, 1, 'it vanished beside the player');
 });

@@ -978,3 +978,88 @@ test('the headlights stand at their lenses as soon as there is a car: the map of
     assert.ok(car.headlights[0].position.z < z - 0.2, `${spec.id}: a crushed nose takes them along`);
   }
 });
+
+test('a hot car taken right after an escape has the police after it', () => {
+  provoke();
+  drive.police.pursuit.pstate = 'escaped';
+  run(0.1);
+  assert.equal(drive.police.active, false);
+  assert.ok(drive.police.pursuit, 'the end card is up');
+  takeJob('hot');
+  run(0.3);
+  assert.ok(drive.police.active, 'the end card swallowed the call');
+});
+
+test('no time attack begins in a pursuit, and a bust ends one', () => {
+  drive.placeOnRally();
+  run(0.2);
+  drive.traffic.agents.length = 0;
+  drive.chaseProvoke = true;
+  run(0.3);
+  assert.ok(drive.police.active && drive.atRallyStart());
+  run(1 / 60, ['interact']);
+  assert.equal(drive.rally, null);
+  drive.start(CARS[3], 0);
+  drive.placeOnRally();
+  run(0.2);
+  run(1 / 60, ['interact']);
+  assert.ok(drive.rally, 'and without the police it does');
+  drive.endPursuit({ result: 'busted', bounty: 0, time: 1, disabled: 0 });
+  assert.equal(drive.rally, null);
+});
+
+test('a wreck is offered nothing and takes nothing', () => {
+  const said = [];
+  const say = drive.hud.prompt;
+  drive.hud.prompt = (text) => said.push(text);
+  try {
+    meetRacer(40);
+    run(1 / 60);
+    assert.match(said.at(-1), /CHALLENGE/, 'whole, it is offered a duel');
+    drive.car.state.hull = 0;
+    drive.car.state.totaled = true;
+    run(1 / 60, ['challenge']);
+    assert.equal(said.at(-1), '');
+    assert.equal(drive.duel, null);
+    drive.placeOnRally();
+    drive.car.state.totaled = true;
+    run(1 / 60, ['interact']);
+    assert.equal(said.at(-1), '');
+    assert.equal(drive.rally, null);
+    drive.jobs.offerAt = () => ({});
+    assert.equal(drive.jobPanel(), null);
+  } finally {
+    delete drive.jobs.offerAt;
+    drive.hud.prompt = say;
+  }
+});
+
+test('leaving through the menu costs the heat and the streak, as a bust and a lost job do, and forgets the bay', () => {
+  provoke();
+  drive.police.heat.value = 5;
+  drive.jobs.job = { cargo: 'fish' };
+  drive.jobs.streak = 4;
+  drive.baySeen = true;
+  drive.start(CARS[3], 0);
+  assert.equal(drive.police.heat.value, 0);
+  assert.equal(drive.jobs.streak, 0);
+  assert.equal(drive.baySeen, false);
+});
+
+test("in a customer's car the tow prompt names what is charged, for the player's own", () => {
+  const said = [];
+  const say = drive.hud.prompt;
+  takeJob('car');
+  drive.hud.prompt = (text) => said.push(text);
+  try {
+    const s = putOn('c1-f', 3000);
+    Object.assign(s, { hull: 0.4, damage: 0.8, fuel: 0 });
+    run(1 / 60);
+    const named = Number(/TOW {2}¥([\d,]+) {3}LOSES THE JOB/.exec(said.at(-1))?.[1].replace(',', ''));
+    const before = drive.money;
+    run(1 / 60, ['reset']);
+    assert.equal(before - drive.money, named, said.join('|'));
+  } finally {
+    drive.hud.prompt = say;
+  }
+});

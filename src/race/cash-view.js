@@ -39,8 +39,8 @@ export class CashView {
     // The edge takes its color from the picture's corner, which is plain gold.
     const uv = geo.attributes.uv;
     for (let i = geo.groups[0].start; i < geo.groups[0].start + geo.groups[0].count; i++) uv.setXY(/** @type {THREE.BufferAttribute} */ (geo.index).getX(i), 0.03, 0.03);
-    // Its back would stand on its head.
-    for (const i of new Set(Array.from({ length: geo.groups[2].count }, (_, k) => /** @type {THREE.BufferAttribute} */ (geo.index).getX(geo.groups[2].start + k)))) uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
+    // This face would stand on its head, the other does not.
+    for (const i of new Set(Array.from({ length: geo.groups[1].count }, (_, k) => /** @type {THREE.BufferAttribute} */ (geo.index).getX(geo.groups[1].start + k)))) uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
     geo.clearGroups();
     geo.rotateY(-Math.PI / 2);
     geo.rotateX(Math.PI / 2);

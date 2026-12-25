@@ -103,7 +103,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
   ]);
 
   assert.deepEqual(noMods(), {
-    n2oHeat: 1,
+    n2oTime: 1,
     charge: 1,
     bounty: 1,
     turboTime: 0,
@@ -121,7 +121,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
   });
 
   const expected = [
-    ['coldBottle', 'COLD BOTTLE', 0, 3],
+    ['coldBottle', 'NITROUS TANK', 0, 3],
     ['capacitor', 'QUICK CAPACITOR', 0, 4],
     ['streetCut', 'STREET CUT', 0, 4],
     ['longBurn', 'LONG BURN', 1, 3],
@@ -149,7 +149,7 @@ test('RARITIES, BONUSES and noMods match the design table and text length limit'
 
 test('each bonus sets exact mods values for every stack count and payout caps at 1.5', () => {
   const checks = {
-    coldBottle: (n, m) => near(m.n2oHeat, 1 - 0.1 * n),
+    coldBottle: (n, m) => near(m.n2oTime, 1 + 0.2 * n),
     capacitor: (n, m) => near(m.charge, 1 + 0.15 * n),
     streetCut: (n, m) => near(m.bounty, 1 + 0.15 * n),
     longBurn: (n, m) => near(m.turboTime, 0.6 * n),
@@ -426,17 +426,17 @@ test('broken saves drop invalid fields without throwing', () => {
   });
 });
 
-test('A2.1 nitrous hook scales heat and runs afterburner free when pushing', () => {
+test('a nitrous tank lasts longer, and afterburner runs afterburner free when pushing', () => {
   const spec = carById('hayate');
   const plain = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
-  const cooled = { ...plain, run: { n2oHeat: 1 - 0.18 * 2 } };
+  const larger = { ...plain, run: { n2oTime: 1.4 } };
   const tPlain = stepNitrous(plain, spec, true, 1, 5000, 1);
-  const tCooled = stepNitrous(cooled, spec, true, 1, 5000, 1);
-  assert.equal(tPlain, tCooled);
+  const tLarger = stepNitrous(larger, spec, true, 1, 5000, 1);
+  assert.equal(tPlain, tLarger);
   near(plain.temp - 90, NITROUS.heat);
-  near(cooled.temp - 90, NITROUS.heat * 0.64);
-  near(plain.damage, cooled.damage);
-  near((1 - cooled.n2o) / (1 - plain.n2o), 0.64, 1e-9, 'and saves as much of the bottle');
+  near((1 - plain.n2o) / (1 - larger.n2o), 1.4);
+  near((larger.temp - 90) / (1 - larger.n2o), (plain.temp - 90) / (1 - plain.n2o), 1e-9, 'no more heat a bottle');
+  near(larger.damage / (1 - larger.n2o), plain.damage / (1 - plain.n2o), 1e-9, 'and no more wear');
 
   const burnState = {
     n2o: 0,
@@ -447,7 +447,7 @@ test('A2.1 nitrous hook scales heat and runs afterburner free when pushing', () 
     temp: 90,
     damage: 0,
     push: 5,
-    run: { burner: true, n2oHeat: 1 },
+    run: { burner: true, n2oTime: 1 },
   };
   const torque = stepNitrous(burnState, spec, false, 1, spec.engine.redline, 1);
   assert.equal(torque, spec.engine.peakTorque * NITROUS.torque * 2);
