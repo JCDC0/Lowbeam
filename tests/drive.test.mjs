@@ -934,3 +934,34 @@ test('a new player is told the keys and what there is to do, once', () => {
   run(5);
   assert.equal(drive.told, 4);
 });
+
+test('a page loaded again in a pursuit is a bust, and one without a pursuit costs nothing', async () => {
+  const { store } = await import('../src/core/store.js');
+  freshRun({ capacitor: 2 });
+  drive.bank.take();
+  drive.money = 90000;
+  drive.bank.escape(40000);
+  assert.equal(drive.payForLeaving(), '');
+  assert.equal(drive.money, 90000);
+  provoke();
+  run(0.1);
+  const heat = drive.police.level;
+  assert.ok(drive.police.active);
+  assert.equal(store.get('chased', 0), heat);
+  assert.match(drive.payForLeaving(), /FINE/);
+  assert.equal(drive.money, 90000 - 10000 * heat);
+  assert.equal(drive.run.count, 0);
+  assert.equal(store.get('run', null).stacks.capacitor, undefined);
+  assert.equal(drive.bank.carried, 0);
+  assert.equal(drive.payForLeaving(), '', 'only once');
+  // Left through the menu the bounty is gone from the save too, and the pursuit with it.
+  drive.start(CARS[3], 0);
+  drive.bank.escape(40000);
+  store.set('atRisk', drive.bank.save());
+  provoke();
+  run(0.1);
+  drive.start(CARS[3], 0);
+  assert.equal(store.get('chased', 0), 0);
+  assert.deepEqual(store.get('atRisk', null), drive.bank.save());
+  assert.equal(drive.bank.carried, 0);
+});

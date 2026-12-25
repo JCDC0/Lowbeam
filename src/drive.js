@@ -241,6 +241,10 @@ export class Drive {
     this.bank = new BountyBank(store.get('atRisk', null));
     /** The bonuses of this run (race/run.js). */
     this.run = new Run(store.get('run', null), Math.floor(Math.random() * 2 ** 31));
+    /** The heat of the pursuit that is on, 0 without one, also in the save. */
+    this.chased = 0;
+    /** What to tell a player whose last visit ended in a pursuit. */
+    this.caught = this.payForLeaving();
     /** The open pick: its age, what is left of the way back to full pace, the marked card, the calm so far, how the car holds its road. */
     this.draft = { on: false, t: 0, out: 0, focus: -1, calm: 0, hold: /** @type {any} */ (null), badge: '' };
     this.inDraft = false;
@@ -804,6 +808,8 @@ export class Drive {
       this.money = Math.max(0, this.money + orders.money);
       store.set('money', this.money);
     }
+    const chased = this.police.active ? this.police.level : 0;
+    if (chased !== this.chased) store.set('chased', this.chased = chased);
     if (orders.report) {
       store.set('atRisk', this.bank.save());
       this.endPursuit(orders.report);
@@ -1848,6 +1854,21 @@ export class Drive {
     };
   }
 
+  /** A page closed or loaded again in a pursuit is a bust (Jc), or it would save the run, the bounty at risk and the fine. */
+  payForLeaving() {
+    const heat = Number(store.get('chased', 0));
+    if (!(heat > 0)) return '';
+    const fine = Math.min(this.money, fineFor(heat));
+    this.money -= fine;
+    this.bank.take();
+    this.run.reset();
+    store.set('money', this.money);
+    store.set('atRisk', this.bank.save());
+    this.saveRun();
+    store.set('chased', 0);
+    return `YOU LEFT IN A PURSUIT, FINE ¥${fine.toLocaleString('en-US')}`;
+  }
+
   /** What is owed for a drive left through the menu: the fine of a bust (and the bounty at risk) in a pursuit, the tow of a wreck. */
   settle() {
     const s = this.car?.state;
@@ -1860,6 +1881,8 @@ export class Drive {
     const owed = Math.min(this.money, chased ? fineFor(pursuit.heat) : wreck ? ECONOMY.towCost + mendCost(s) : 0);
     if (chased) {
       this.bank.take();
+      store.set('atRisk', this.bank.save());
+      store.set('chased', this.chased = 0);
       this.endRun();
     }
     this.money -= owed;
@@ -1874,6 +1897,8 @@ export class Drive {
    */
   start(spec, paint) {
     this.settle();
+    if (this.caught) this.banner('BUSTED', { sub: this.caught, tone: 'bad', seconds: 5 });
+    this.caught = '';
     this.closeDraft();
     this.rally?.abort();
     this.endRally();

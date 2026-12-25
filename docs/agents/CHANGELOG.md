@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.52.4 (2026-12-25)
+
+- Closing or reloading the page in a pursuit is a bust (Jc: "Count it as a bust"): the fine, the bounty at risk and the run. The next drive says so.
+- Who left a pursuit through the menu got the bounty at risk back by reloading. No more.
+
 ## 0.52.3 (2026-12-25)
 
 - After a transport helicopter that found no gap and flew home with all its cars the next one comes 12 seconds later (Jc: "Yes, sooner"), not after 40 to 60.
