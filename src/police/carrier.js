@@ -66,6 +66,8 @@ export const CARRIER = {
   outFor: 12,
   first: 15,
   retry: 3,
+  /** After one that found no gap and went home with all its cars, seconds from when it is gone (Jc). */
+  again: 12,
   every: /** @type {Record<number, number>} */ ({ 3: 60, 4: 50, 5: 40 }),
   loopRadius: 45,
   loopSpeed: 24,
@@ -1105,6 +1107,8 @@ export class DropSchedule {
     this.timer = 0;
     /** @type {number | null} */
     this.wait = CARRIER.first;
+    /** The transport on its way has given up; cleared by the first car that still lands. */
+    this.missed = false;
   }
 
   /**
@@ -1116,7 +1120,7 @@ export class DropSchedule {
   update(dt, ctx) {
     if (ctx.busy) {
       this.timer = 0;
-      this.wait = null;
+      this.wait = this.missed ? CARRIER.again : null;
       return false;
     }
     if (!ctx.chasing || ctx.heat < 3 || ctx.resupply || ctx.rally) return false;
@@ -1126,6 +1130,7 @@ export class DropSchedule {
     if (this.timer >= need) {
       this.timer = 0;
       this.wait = null;
+      this.missed = false;
       return true;
     }
     return false;
@@ -1139,6 +1144,7 @@ export class DropSchedule {
 
   /** Resets the schedule for the next pursuit. */
   reset() {
+    this.missed = false;
     this.timer = 0;
     this.wait = CARRIER.first;
   }

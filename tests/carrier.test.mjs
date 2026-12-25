@@ -616,3 +616,20 @@ test('it circles until the player is near enough to see the drop, or flies off',
   assert.equal(aborted, 1);
   assert.equal(late.loaded, true);
 });
+
+test('after a transport that went home with all its cars the next one comes soon, after a drop as ever', () => {
+  const wait = (/** @type {boolean} */ missed) => {
+    const s = new DropSchedule();
+    const ctx = { chasing: true, heat: 5, resupply: false, rally: false, busy: false };
+    while (!s.update(0.1, ctx));
+    s.update(0.1, { ...ctx, busy: true });
+    s.missed = missed;
+    s.update(0.1, { ...ctx, busy: true });
+    let t = 0;
+    while (!s.update(0.1, ctx)) t += 0.1;
+    assert.equal(s.missed, false);
+    return t;
+  };
+  assert.ok(Math.abs(wait(true) - CARRIER.again) < 0.3);
+  assert.ok(Math.abs(wait(false) - CARRIER.every[5]) < 0.3);
+});

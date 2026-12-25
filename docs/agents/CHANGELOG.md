@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.52.3 (2026-12-25)
+
+- After a transport helicopter that found no gap and flew home with all its cars the next one comes 12 seconds later (Jc: "Yes, sooner"), not after 40 to 60.
+
 ## 0.52.2 (2026-12-25)
 
 - The headlights no longer burn walls, signs and house fronts white; on the road they are as before.

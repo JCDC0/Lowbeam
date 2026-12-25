@@ -2906,7 +2906,9 @@ export class Drive {
     // Not at the order: two in three find no gap and fly home with their cars.
     if (!wasLowering && this.carrier.state === 'lowering') this.banner('AIR DROP INBOUND', { sub: loadName(this.dropLoad), tone: 'bad' });
     for (const ev of carrierEvents) {
+      if (ev.type === 'aborted') this.police.dropSchedule.missed = true;
       if (ev.type === 'dropped') {
+        this.police.dropSchedule.missed = false;
         for (const a of this.traffic.agents) {
           if (isUnit(a.kind) || this.traffic.isRival(a) || a.barrier || a.mode === 'parked') continue;
           if (Math.hypot(a.x - ev.x, a.z - ev.z) > DROP_CLEAR_CIVIL) continue;
