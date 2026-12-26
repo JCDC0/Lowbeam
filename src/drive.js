@@ -3252,7 +3252,7 @@ export class Drive {
         if (a.kind.id.startsWith('rv-')) this.arsenal.wreckedAt(a.x, a.z, a.id);
       }
     }
-    if (rival && rivalBefore && playerBefore && rival.playerHitAt === this.traffic.time) {
+    if (rival && rivalBefore && playerBefore && rival.touchedAt === this.traffic.time) {
       const who = duelHit(playerBefore, rivalBefore);
       if (who) this.recordDuelHit(who);
     }

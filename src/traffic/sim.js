@@ -51,7 +51,7 @@ import { RACE } from '../race/street-race.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   spasm?: { fits: import('./spasm.js').SpasmFit[], time: number, left: number, from: number } | null,
- *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
+ *   playerHitAt?: number, touchedAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
@@ -5242,6 +5242,7 @@ export class TrafficSim {
           if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT) this.playerHits.push(hit);
         }
         if (hit >= PLAYER_CREDIT_MIN_HIT) {
+          a.touchedAt = this.time;
           // Who wrecks itself on a parked car is nobody's takedown, nor is who runs into them after.
           if (!standing) a.playerHitAt = this.time;
           if (!standing && !isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
