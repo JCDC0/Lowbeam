@@ -7,6 +7,7 @@
 import { makeRng } from '../core/rng.js';
 import { padDistance } from './ground.js';
 import { homeShape, isHome } from './homes.js';
+import { ALPINE } from './alpine.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
 /** @typedef {{ kind: 'gravel' | 'concrete' | 'lawn' | 'soil', x0: number, x1: number, z0: number, z1: number, nx: number, nz: number, y: number[], over?: boolean }} Paving the ground's height over the house's floor at a grid of points, row by row from z0 */
@@ -23,8 +24,10 @@ export const PLOT = { front: 3.5, garden: 22, back: 8, side: 9, walk: 0.55 };
 /** Between houses that stand close the ground belongs to both; a yard at the side begins where there is more, and leaves the next house this much. */
 const CLOSE = 0.6;
 const APART = 0.9;
-const CELL = 20;
+const CELL = 10;
 const STEP = 0.3;
+/** The same for the yards. */
+const STRIDE = 0.6;
 /** The room a small car needs from the back wall of its place to the street line. */
 const CAR_LENGTH = 4.0;
 
@@ -60,9 +63,11 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
   const at = (x, z, y, pad, mine) => (cells.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) ?? []).find((o) => {
     if (o.owner && (!mine || o.owner === mine)) return false;
     if (o.y0 > y + 2.4 || o.y1 < y) return false;
-    const [dx, dz] = [x - o.x, z - o.z];
+    const dx = x - o.x;
+    const dz = z - o.z;
     if (o.r !== undefined) return dx * dx + dz * dz < (o.r + pad) ** 2;
-    const [c, s] = [Math.cos(o.yaw), Math.sin(o.yaw)];
+    const c = Math.cos(o.yaw);
+    const s = Math.sin(o.yaw);
     return Math.abs(dx * c - dz * s) < o.hx + pad && Math.abs(dx * s + dz * c) < o.hz + pad;
   });
   const hit = /** @type {any} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
@@ -79,24 +84,27 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       return Math.max(ground.hf.at(x, z), ground.at(x, z).h) - b.y;
     };
     const level = land(0, hd + 0.4);
+    const pads = ground.flats.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden);
     /** Whether the plot may lie there: 2 yes, 1 yes but a post stands there, 0 no. @param {number} u @param {number} v @param {boolean} [yard] */
     const free = (u, v, yard = false) => {
       const [x, z] = world(u, v);
-      const y = land(u, v);
-      if (Math.abs(y - level) > (yard ? 2.4 : 1) || covers(x, z)) return 0;
+      const y = ground.hf.at(x, z) - b.y;
+      if (Math.abs(y - level) > (yard ? 2.4 : 1)) return 0;
+      const o = at(x, z, b.y + y, 0.12, yard ? b : undefined);
+      if ((o && !(o.r < 0.3)) || covers(x, z)) return 0;
       // The second question also sees the decks and ramps that have left the ground.
       if (ground.roads.influence(x, z, 2, hit) && hit.edge < PLOT.walk) return 0;
       if (ground.roads.carriageway(x, z, 0.9, b.y + y)) return 0;
-      if (ground.flats.some((p) => Math.abs(p.cx - x) + Math.abs(p.cz - z) < p.hw + p.hd + 40 && padDistance(p, x, z) < 1)) return 0;
-      const o = at(x, z, b.y + y, 0.12, yard ? b : undefined);
-      return !o ? 2 : o.r !== undefined && o.r < 0.3 ? 1 : 0;
+      if (pads.some((p) => padDistance(p, x, z) < 1)) return 0;
+      return o ? 1 : 2;
     };
 
     const n = Math.ceil(b.w / 1.2);
     const cols = Array.from({ length: n + 1 }, (_, i) => {
       const u = -hw + 0.05 + ((b.w - 0.1) * i) / n;
       let v = 0;
-      while (v + STEP <= PLOT.garden && free(u, hd + v + STEP, v + STEP > PLOT.front)) v += STEP;
+      while (v + STEP <= PLOT.front && free(u, hd + v + STEP)) v += STEP;
+      if (v + STEP > PLOT.front) while (v + STRIDE <= PLOT.garden && free(u, hd + v + STRIDE, true)) v += STRIDE;
       return v;
     });
     const depth = [...cols].sort((p, q) => p - q)[Math.floor(cols.length * 0.2)];
@@ -114,12 +122,16 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       const open = (/** @type {number} */ d) => [-hd + 0.2, -hd * 0.4, hd * 0.3, hd, hd + depth - 0.2].every((v) => free(side * (hw + d), v, true));
       while (r + STEP <= CLOSE + 1e-6 && open(r + STEP)) r += STEP;
       if (r < CLOSE - 0.05 || i0 !== 0 || i1 !== n) return r;
+      // Asked `APART` ahead: what lies nearer was asked before.
+      if (!open(r + STRIDE) || !open(r + APART)) return r;
       let far = r;
-      while (far + STEP + APART <= PLOT.side + APART && open(far + STEP) && open(far + STEP + APART)) far += STEP;
+      while (far + STRIDE <= PLOT.side && open(far + STRIDE + APART)) far += STRIDE;
       return far > 1.4 ? far : r;
     });
     let back = 0;
-    while (back + STEP <= PLOT.back && [-hw + 0.1, 0, hw - 0.1].every((u) => free(u, -hd - back - STEP, true) === 2 && (back < 0.6 || free(u, -hd - back - STEP - APART, true) === 2))) back += STEP;
+    const behind = (/** @type {number} */ d) => [-hw + 0.1, 0, hw - 0.1].every((u) => free(u, -hd - d, true) === 2);
+    while (back + STEP <= CLOSE + 1e-6 && behind(back + STEP)) back += STEP;
+    if (back >= CLOSE - 0.05 && behind(back + STRIDE) && behind(back + APART)) while (back + STRIDE <= PLOT.back && behind(back + STRIDE + APART)) back += STRIDE;
     // What was felt out along a few lines may still have a street, a post or the next house across a corner: it draws back until its whole rim is free.
     const rim = (/** @type {number} */ side) => {
       const u = side * (hw + flank[side < 0 ? 0 : 1]);
@@ -141,7 +153,8 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     b.plot = plot;
     const flats = b.kind === 'walkup' || shape.kind === 'apartment';
     const front = rng.chance(b.kind === 'house' ? 0.55 : 0.25) ? 'gravel' : 'concrete';
-    const yard = flats ? rng.pick(['concrete', 'gravel', 'lawn']) : rng.pick(['lawn', 'lawn', 'gravel', 'soil']);
+    // Nothing green up where the snow lies.
+    const yard = ALPINE && b.y > 180 ? 'gravel' : flats ? rng.pick(['concrete', 'gravel', 'lawn']) : rng.pick(['lawn', 'lawn', 'gravel', 'soil']);
     const pave = (/** @type {any} */ kind, /** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1) => {
       if (x1 - x0 < 0.25 || z1 - z0 < 0.25) return;
       const [nx, nz] = [Math.max(1, Math.ceil((x1 - x0) / 3)), Math.max(1, Math.ceil((z1 - z0) / 3))];
@@ -178,7 +191,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       const len = Math.hypot(ub - ua, vb - va);
       if (len < 0.45) return;
       const [h, thick] = WALLS[style];
-      const steps = Math.max(1, Math.round(len / 2.4));
+      const steps = Math.max(1, Math.round(len / (style === 'hedge' ? 3 : 2.4)));
       const fall = Array.from({ length: steps + 1 }, (_, i) => land(ua + ((ub - ua) * i) / steps, va + ((vb - va) * i) / steps));
       const pieces = style === 'hedge' || Math.max(...fall) - Math.min(...fall) > 0.12 ? steps : 1;
       let [lo, hi] = [Infinity, -Infinity];
@@ -219,7 +232,10 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     /** @type {[number, number][]} */
     const gaps = [[door - (flats ? 1.3 : 0.7), door + (flats ? 1.3 : 0.7)]];
     if (bay) gaps.push([bay.u0 - 0.1, bay.u1 + 0.1]);
-    if (flats && b.w > 13) gaps.push([-m * (hw - 3.4) - 1.6, -m * (hw - 3.4) + 1.6]);
+    // The bicycles stand on the side the door is not on.
+    const rack = -Math.sign(door || m) * (hw - 3.4);
+    const racked = flats && b.w > 11 && Math.abs(rack - door) > 3.1;
+    if (racked) gaps.push([rack - 1.6, rack + 1.6]);
     for (let u = u0; u <= u1; u += 0.3) if (!clear(u, line, 0.3)) gaps.push([u - 0.3, u + 0.3]);
     gaps.sort((p, q) => p[0] - q[0]);
     if (style !== 'none' && depth >= 1.2) {
@@ -232,7 +248,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       // Back to the house along both flanks, unless the neighbor's wall stands there.
       for (const u of [a, z]) {
         const v0 = Math.abs(u) > hw + CLOSE ? -hd - back + 0.2 : hd - 0.6;
-        if (depth > 1.5 && [0.3, 0.6, 0.9].every((k) => clear(u, v0 + (line - v0) * k - 0.2, 0.12)) && Math.abs(u) >= hw) wall(style, u, v0, u, line - 0.1);
+        if (depth > 1.5 && [0.3, 0.6, 0.9].every((k) => clear(u, v0 + (line - v0) * k - 0.2, 0.12)) && Math.abs(u) >= hw) wall(style === 'hedge' && v0 < 0 ? 'block' : style, u, v0, u, line - 0.1);
       }
     }
     if (!flats && back >= 1.2) wall('block', -hw - flank[0] + 0.1, -hd - back + 0.15, hw + flank[1] - 0.1, -hd - back + 0.15);
@@ -268,15 +284,15 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       if (depth > 0.8 && clear(-door * 0.4, v + 0.2, 0.1)) thing('bench', -door * 0.4, v);
       for (let i = 0; i < 3; i++) thing('pot', door - Math.sign(door) * (0.95 + i * 0.45), hd + 0.3, { n: rng.int(0, 9) });
     } else if (flats) {
-      const u = -m * (hw - 3.4);
-      if (depth >= 2 && b.w > 11) {
+      const u = rack;
+      if (depth >= 2 && racked) {
         const bikes = rng.int(2, 4);
         thing('shelter', u, hd + 0.75, { w: 3.4, d: 1.5, y: Math.max(land(u - 1.7, hd + 0.7), land(u + 1.7, hd + 0.7)) });
         for (let i = 0; i < bikes; i++) thing('bike', u - 1.3 + i * 0.5, hd + 0.8, { turn: Math.PI / 2 + rng.range(-0.12, 0.12), n: rng.int(0, 9) });
         box(u, hd + 0.75, 1.65, 0.75, land(u, hd + 0.7) - 0.2, 2.2);
       }
-      const bin = m * (hw - 1.1);
-      if (depth >= 1.8 && clear(bin, line - 0.8, 0.8)) {
+      const bin = -Math.sign(rack || 1) * (hw - 1.1);
+      if (depth >= 1.8 && Math.abs(bin - door) > 1.6 && clear(bin, line - 0.8, 0.8)) {
         thing('bins', bin, line - 0.75);
         box(bin, line - 0.75, 0.8, 0.4, land(bin, line - 0.75) - 0.2, land(bin, line - 0.75) + 1.05);
       }
@@ -292,7 +308,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
         for (const u of garden) {
           const v = hd + 1.4 + (depth - 2.4) / 2;
           if (yard === 'soil') thing('rows', u, v, { w: 2.4, d: depth - 3 });
-          else for (let i = 0; i < Math.min(8, depth * 0.8); i++) {
+          else if (yard === 'lawn') for (let i = 0; i < Math.min(8, depth * 0.8); i++) {
             const [x, z] = world(u + rng.range(-1.2, 1.2), hd + rng.range(1.6, depth - 0.8));
             plants.push({ kind: 'tuft', x, y: ground.at(x, z).h, z, yaw: rng.range(0, 6), s: rng.range(0.6, 1) });
           }
@@ -330,7 +346,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
         circles.push(trunk);
         index(trunk);
       }
-      if (yard !== 'concrete') for (let i = 0; i < 4; i++) {
+      if (yard === 'lawn') for (let i = 0; i < 4; i++) {
         const [x, z] = world(side * (hw + rng.range(0.4, r - 0.4)), rng.range(-hd, hd));
         plants.push({ kind: 'tuft', x, y: ground.at(x, z).h, z, yaw: rng.range(0, 6), s: rng.range(0.6, 1) });
       }
@@ -338,5 +354,6 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     }
     index({ x: b.x + ((flank[1] - flank[0]) / 2) * c + ((depth - back) / 2) * s, z: b.z - ((flank[1] - flank[0]) / 2) * s + ((depth - back) / 2) * c, hx: hw + (flank[0] + flank[1]) / 2, hz: hd + (depth + back) / 2, yaw: b.yaw });
   }
+  for (const p of plants) p.yard = true;
   return plants;
 }

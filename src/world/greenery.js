@@ -15,9 +15,9 @@ import { hamletAt } from './fields.js';
 import { ALPINE, snowAt } from './alpine.js';
 
 /**
- * Standing on (x, y, z), turned by `yaw`; `s` scales it, `len` stretches a hedge along its local X.
+ * Standing on (x, y, z), turned by `yaw`; `s` scales it, `len` stretches a hedge along its local X, `yard`: it grows at a house (`plots.js`).
  * @typedef {{ kind: 'zelkova' | 'ginkgo' | 'planter' | 'hedge' | 'pot' | 'tuft' | 'pampas' | 'bamboo',
- *   x: number, y: number, z: number, yaw: number, s: number, len?: number }} Plant
+ *   x: number, y: number, z: number, yaw: number, s: number, len?: number, yard?: boolean }} Plant
  */
 
 export const TRUNK = 0.18;

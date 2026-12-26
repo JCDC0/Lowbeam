@@ -32,16 +32,16 @@ const GROUND_FLOOR = 4.2;
 /** Weights of a shop front, a shutter, a garage door and a lobby. */
 const GROUND_DOWNTOWN = [35, 25, 10, 30];
 const GROUND_ELSEWHERE = [45, 30, 15, 10];
-/** Maximum triangle counts from the P6-3 brief. */
+/** Maximum triangle counts from the P6-3 brief; for what people live in (P33-1) with everything that is only drawn near by. */
 export const BUILDING_TRIS = {
   tower: 900,
   block: 500,
-  apartment: 700,
+  apartment: 2600,
   shop: 350,
-  walkup: 450,
-  house: 300,
-  townhouse: 300,
-  machiya: 300,
+  walkup: 1500,
+  house: 500,
+  townhouse: 500,
+  machiya: 550,
   warehouse: 300,
   garage: 700,
   factory: 300,

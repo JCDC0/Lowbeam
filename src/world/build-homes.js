@@ -423,7 +423,7 @@ function house(k, s) {
   if (s.design === 'irimoya') {
     b.walls(V.g, 'plaster', c.ltint, 'klr');
     const { x0, x1, z1 } = V.g;
-    hip(k, V.g, s.top - 3.1, { over: 0.75, tint: c.tint, gablet: true });
+    hip(k, V.g, s.top - 3.1, { over: 0.58, tint: c.tint, gablet: true });
     // A front of paper and glass behind a wooden walk, as deep as the eaves.
     const p = V.porch;
     const lit = rng.next() < k.lit;
@@ -576,7 +576,7 @@ function house(k, s) {
   const { g, dormer } = V;
   const at = g.z0 + (g.z1 - g.z0) * 0.32;
   b.walls(g, c.lower, c.ltint);
-  gable(k, g, s.top - g.y1 - 0.2, { ...roof, at, over: 0.62, wall: c.upper, wtint: c.utint });
+  gable(k, g, s.top - g.y1 - 0.2, { ...roof, at, over: 0.58, wall: c.upper, wtint: c.utint });
   const roofAt = (/** @type {number} */ z) => g.y1 + ((g.z1 - z) / (g.z1 - at)) * (s.top - g.y1 - 0.2);
   const foot = roofAt(dormer.z1);
   b.walls({ ...dormer, y0: foot }, c.upper, c.utint, 'f');
@@ -624,7 +624,7 @@ function townhouse(k, s) {
     b.walls(porch, accent.strip, accent.tint, 'fkr');
     b.wall('r', porch.z1, g.z1, g.x1, 0, L1, accent.strip, accent.tint);
     b.walls(u, c.upper, c.utint);
-    gable(k, u, s.top - high, { ...roof, axis: 'z', over: 0.4, verge: 0.55, strip: c.strip, tint: c.tint });
+    gable(k, u, s.top - high, { ...roof, axis: 'z', over: 0.4, verge: 0.42, strip: c.strip, tint: c.tint });
     b.soffit(porch.x0, porch.x1, porch.z1, g.z1, L1 - 0.18);
     balcony(k, u.x0, u.x1, u.z1, g.z1 + 0.15, L1, rng.pick(['slats', 'frosted', 'solid']), 0xe4e2da);
     const mid = 0;
@@ -686,7 +686,7 @@ function townhouse(k, s) {
     const [[ya, za], [yb, zb]] = [on(p), on(q)];
     b.tile([u.x0 + 0.9, ya, za], [u.x0 + 2.2, ya, za], [u.x0 + 2.2, yb, zb], [u.x0 + 0.9, yb, zb], winTile(k), WHITE);
     rows(u.x0, u.x1, u.z1, L1, u.y1);
-    if (s.floors > 2) balcony(k, u.x0 + 0.25, u.x0 + (u.x1 - u.x0) * 0.62, u.z1, u.z1 + 0.5, L1 + 0.05, 'slats', 0xd8d8d2);
+    if (s.floors > 2) balcony(k, u.x0 + 0.25, u.x0 + (u.x1 - u.x0) * 0.62, u.z1, u.z1 + 0.46, L1 + 0.05, 'slats', 0xd8d8d2);
     for (let y = L1; y < u.y1 - 1; y += FLOOR) { flank(k, 'l', u, y); flank(k, 'r', u, y); }
     d.box(u.x0 - 0.05, u.x1 + 0.05, L1 + FLOOR - 0.1, L1 + FLOOR + 0.02, u.z1, u.z1 + 0.06, DARK, 'fb');
   } else {
@@ -746,7 +746,7 @@ function machiya(k, s) {
   dress(k, g, TRIM, false);
   const [umid, uh] = [(u.x0 + u.x1) / 2, u.y1 - L1];
   if (s.design === 'tsuma') {
-    gable(k, u, s.top - u.y1, { axis: 'z', over: 0.5, verge: 0.6, tint, wall: 'plaster', wtint: plaster });
+    gable(k, u, s.top - u.y1, { axis: 'z', over: 0.5, verge: 0.44, tint, wall: 'plaster', wtint: plaster });
     b.wall('f', u.x0 + 0.5, u.x1 - 0.5, u.z1 + 0.16, L1 + 0.72, u.y1 - 0.15, 'lattice', 0xa8825c, 1, 0.9);
     d.box(u.x0 + 0.42, u.x1 - 0.42, L1 + 0.6, L1 + 0.72, u.z1, u.z1 + 0.24, wood, 'ftb');
     b.box(u.x0 - 0.03, u.x1 + 0.03, u.y1 - 0.1, u.y1 + 0.1, u.z1, u.z1 + 0.1, wood, 'ftb');

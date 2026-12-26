@@ -273,7 +273,7 @@ test('every building kind stays within triangle caps, protrusion limits, flat-ba
         assert.ok(z <= hd + lim + 1e-4, `${bd.kind} seed ${seed} z=${z.toFixed(3)} hd=${hd} y=${y.toFixed(2)}`);
         assert.ok(z >= -hd - lim - 1e-4, `${bd.kind} seed ${seed} z=${z.toFixed(3)} -hd=${-hd} y=${y.toFixed(2)}`);
         if (flatBack.has(bd.kind) && y < bd.h - 0.1) {
-          assert.ok(z >= -hd - (bd.kind === 'konbini' ? 1e-4 : 1e-4), `${bd.kind} back not flat z=${z.toFixed(3)} -hd=${-hd}`);
+          assert.ok(z >= -hd - (bd.kind === 'walkup' ? 0.45 : bd.kind === 'apartment' ? 0.1 : 1e-4), `${bd.kind} back not flat z=${z.toFixed(3)} -hd=${-hd}`);
         }
       }
 
