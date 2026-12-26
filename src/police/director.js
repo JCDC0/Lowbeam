@@ -34,32 +34,35 @@ export const REPORT_TIME = 6;
 const BACKUP_EVERY = 1.5;
 /** Only units within this straight-line distance count toward the pursuit roster. */
 export const ROSTER_RANGE = 450;
-/** Closing-speed catch-up window and bonuses for chasing units behind the player. */
+/**
+ * Closing-speed catch-up window for chasing units behind the player, and by heat (0 to 4 and up) how many m/s faster than the player one may close in and
+ * how far past its own top speed it may go to do so, far off (`CLOSING_CAPS`) and at the player's side (`HOLD_CAPS`). At heat 1 and 2 until 0.68.0 a
+ * car at 210 km/h never saw a police car again; a fast one still gets away on a straight.
+ */
 export const CLOSING_NEAR = 30;
 export const CLOSING_FAR = 60;
-export const CLOSING_BONUS_H3 = 12;
-export const CLOSING_BONUS_H4 = 20;
+export const CLOSING_BONUS = [0, 6, 9, 12, 20];
+export const CLOSING_CAPS = [1, 1.15, 1.22, 1.35, 1.35];
 export const CLOSING_CAP = 1.35;
 export const HOLD_RANGE = 60;
 export const HOLD_BONUS = 3;
-export const HOLD_CAP_H3 = 1.25;
+export const HOLD_CAPS = [1, 1.12, 1.18, 1.25, 1.35];
+const step = (/** @type {number} */ heat) => Math.max(0, Math.min(4, Math.floor(heat)));
 
 /**
  * Minimum top speed (m/s) for a chasing unit within `HOLD_RANGE` of the player so slow kinds
- * that reached the pack hold station up to 1.25x (heat 3) or 1.35x (heats 4 and 5).
+ * that reached the pack hold station.
  * @param {number} baseTop
  * @param {number} heat
  * @param {number} playerSpeed
  */
 export function holdingSpeed(baseTop, heat, playerSpeed) {
-  if (heat < 3) return baseTop;
-  const cap = heat >= 4 ? CLOSING_CAP : HOLD_CAP_H3;
-  return Math.min(baseTop * cap, Math.max(baseTop, playerSpeed + HOLD_BONUS));
+  return Math.max(baseTop, Math.min(baseTop * HOLD_CAPS[step(heat)], playerSpeed + HOLD_BONUS));
 }
 
 /**
- * Maximum speed (m/s) for a chasing unit `behind` meters behind the player at `heat`: from heat 3,
- * past 60 m behind it may go up to player speed plus 12 m/s (20 m/s from heat 4), capped at 1.35
+ * Maximum speed (m/s) for a chasing unit `behind` meters behind the player at `heat`:
+ * past 60 m behind it may go up to player speed plus `CLOSING_BONUS`, capped at `CLOSING_CAPS`
  * times `baseTop`, blending back to `baseTop` between 60 and 30 m. Within `HOLD_RANGE` straight-line
  * distance (`dist`), its cap is at least `holdingSpeed`.
  * @param {number} baseTop
@@ -69,11 +72,10 @@ export function holdingSpeed(baseTop, heat, playerSpeed) {
  * @param {number} [dist]
  */
 export function closingSpeed(baseTop, heat, playerSpeed, behind, dist = Math.abs(behind)) {
-  if (heat < 3) return baseTop;
+  if (heat < 1) return baseTop;
   const hold = dist <= HOLD_RANGE ? holdingSpeed(baseTop, heat, playerSpeed) : baseTop;
   if (behind <= CLOSING_NEAR) return hold;
-  const extra = heat >= 4 ? CLOSING_BONUS_H4 : CLOSING_BONUS_H3;
-  const farTop = Math.min(baseTop * CLOSING_CAP, Math.max(baseTop, playerSpeed + extra));
+  const farTop = Math.max(baseTop, Math.min(baseTop * CLOSING_CAPS[step(heat)], playerSpeed + CLOSING_BONUS[step(heat)]));
   const t = Math.min(1, Math.max(0, (behind - CLOSING_NEAR) / (CLOSING_FAR - CLOSING_NEAR)));
   return Math.max(hold, baseTop + (farTop - baseTop) * t);
 }

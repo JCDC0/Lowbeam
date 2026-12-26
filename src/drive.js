@@ -2626,8 +2626,14 @@ export class Drive {
     }
     const heat = this.police.active && !this.rally ? this.police.level : 0;
     const taken = this.boxes.step(dt, s, { groundAt: this.traffic.groundAt, hitWorld: this.traffic.hitWorld, reach: this.run.mods.reach, heat, ahead: () => this.roadAhead(s, Math.max(120, s.speed * 4)) });
-    if (!s.totaled) for (const b of taken) this.earnBox(b.kind);
-    this.boxView.update(this.boxes, s);
+    if (!s.totaled) {
+      for (const b of taken) {
+        this.earnBox(b.kind);
+        this.boxView.take(b.kind);
+        this.flash(0.18);
+      }
+    }
+    this.boxView.update(this.boxes, s, dt);
   }
 
   /** A box on the player's own road, so many seconds on. @param {string} kind @param {number} seconds */

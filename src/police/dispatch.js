@@ -494,7 +494,7 @@ export class Dispatcher {
     const spot = this.pickNearSpot(player, sight);
     if (!spot) return false;
     let spawnSpot = spot;
-    if (spot.mode === 'behind' && this.police.level >= 3) {
+    if (spot.mode === 'behind') {
       const baseTop = (UNIT_BY_ID.get(call.kind)?.top ?? 160) / 3.6;
       spawnSpot = {
         ...spot,
