@@ -1,61 +1,34 @@
 /**
- * PS1-style weapon effects rendered with fixed pools and at most 5 draw calls.
- * Every material comes from psx.js; update() performs zero allocations per frame.
+ * What weapons look like: bolts and arcs, mines, and the air that shockwaves and blasts bend (`render/warp.js`) with the dust it lifts.
+ * Fixed pools, at most 5 draw calls; every material comes from psx.js; update() performs zero allocations per frame.
  */
 
 import * as THREE from 'three';
 import { TAU, lerp } from '../core/mathx.js';
-import { psxBasic, psxFlare, psxLambert, psxLine } from '../render/psx.js';
+import { psxBasic, psxFlare, psxLambert } from '../render/psx.js';
 import { flareTexture } from '../render/textures.js';
-import { Warps } from '../render/warp.js';
-import {
-  FX,
-  chargeState,
-  empBoltActive,
-  empBoltEpoch,
-  hashSigned,
-  jammerFlickerAlpha,
-  jammerWaveState,
-  mineDomeState,
-  mineLampOn,
-  shockwaveState,
-  stallArcEpoch,
-  stallArcVisible,
-} from './look.js';
+import { Warps, frontAt, gulpAt } from '../render/warp.js';
+import { FX, empBoltActive, empBoltEpoch, hashSigned, jammerFlickerAlpha, mineBlinkHz, stallArcEpoch, stallArcVisible } from './look.js';
 
 /**
  * @typedef {{ x: number, y?: number, z: number }} VecLike
- * @typedef {{ x: number, y?: number, z: number, groundY?: number, armed: boolean, by: 'player' | 'police' | 'racer', heli?: boolean, falling?: boolean }} MineInput
+ * @typedef {{ x: number, y?: number, z: number, vx?: number, vz?: number }} Mover
+ * `near` is how far off the nearest car is, `gx` and `gz` how the road climbs there, `phase` where its lamp is (kept by `update`).
+ * @typedef {{ x: number, y?: number, z: number, groundY?: number, armed: boolean, by: 'player' | 'police' | 'racer', heli?: boolean, falling?: boolean, near?: number, gx?: number, gz?: number, phase?: number }} MineInput
  * @typedef {{
  *   by?: 'player' | 'police' | 'racer',
  *   to?: VecLike,
  *   target?: VecLike,
- *   follow?: VecLike,
+ *   follow?: Mover,
  *   stallTime?: number,
  *   time?: number,
  *   size?: number,
  *   warpScale?: number,
- *   implode?: boolean,
  * }} FxOptions
+ * @typedef {{ active: boolean, inward: boolean, x: number, y: number, z: number, age: number, life: number, size: number, scale: number, follow: Mover | null, done: number }} WaveSlot
  * @typedef {{
  *   active: boolean,
- *   kind: 'shockwave' | 'charge' | 'dome' | 'jammer',
- *   by: 'player' | 'police' | 'racer',
- *   x: number, y: number, z: number,
- *   age: number,
- *   follow: VecLike | null,
- * }} RingSlot
- * @typedef {{
- *   active: boolean,
- *   x: number, y: number, z: number,
- *   vx: number, vy: number, vz: number,
- *   groundY: number,
- *   age: number, life: number,
- *   r: number, g: number, b: number,
- * }} SparkSlot
- * @typedef {{
- *   active: boolean,
- *   mode: 'emp' | 'stall' | 'jam',
+ *   mode: 'emp' | 'tesla' | 'stall' | 'jam',
  *   by: 'player' | 'police' | 'racer',
  *   x: number, y: number, z: number,
  *   tx: number, ty: number, tz: number,
@@ -68,62 +41,11 @@ import {
  * }} ArcSlot
  */
 
-const RING_POOL = FX.pools.rings;
-const SPARK_POOL = FX.pools.sparks;
-const MINE_POOL = Math.max(FX.pools.mines, 32);
+const WAVE_POOL = FX.pools.waves;
+const MINE_POOL = FX.pools.mines;
 const ARC_POOL = FX.pools.arcs;
 
-const FX_MAX_VERTS =
-  RING_POOL * FX.shockwave.segments * 6 +
-  RING_POOL * FX.shockwave.wallQuads * 6 +
-  RING_POOL * FX.charge.segments * 6 +
-  ARC_POOL * FX.emp.segments * 2 * 6 +
-  ARC_POOL * FX.arc.count * FX.arc.segments * 6 +
-  SPARK_POOL * 6;
-
-const WIRE_MAX_VERTS =
-  RING_POOL * (FX.dome.rings * FX.dome.sides + FX.dome.rings * FX.dome.sides) * 2 +
-  MINE_POOL * FX.mine.warnSegments * 2;
-
-const RING_COS = new Float32Array(FX.shockwave.segments + 1);
-const RING_SIN = new Float32Array(FX.shockwave.segments + 1);
-for (let i = 0; i <= FX.shockwave.segments; i++) {
-  const a = (i / FX.shockwave.segments) * TAU;
-  RING_COS[i] = Math.cos(a);
-  RING_SIN[i] = Math.sin(a);
-}
-
-const WALL_COS = new Float32Array(FX.shockwave.wallQuads + 1);
-const WALL_SIN = new Float32Array(FX.shockwave.wallQuads + 1);
-for (let i = 0; i <= FX.shockwave.wallQuads; i++) {
-  const a = (i / FX.shockwave.wallQuads) * TAU;
-  WALL_COS[i] = Math.cos(a);
-  WALL_SIN[i] = Math.sin(a);
-}
-
-const DOME_COS = new Float32Array(FX.dome.sides + 1);
-const DOME_SIN = new Float32Array(FX.dome.sides + 1);
-for (let i = 0; i <= FX.dome.sides; i++) {
-  const a = (i / FX.dome.sides) * TAU;
-  DOME_COS[i] = Math.cos(a);
-  DOME_SIN[i] = Math.sin(a);
-}
-
-const DOME_RING_R = new Float32Array(FX.dome.rings);
-const DOME_RING_Y = new Float32Array(FX.dome.rings);
-for (let r = 0; r < FX.dome.rings; r++) {
-  const elev = (r / FX.dome.rings) * (Math.PI * 0.5);
-  DOME_RING_R[r] = Math.cos(elev);
-  DOME_RING_Y[r] = Math.sin(elev);
-}
-
-const WARN_COS = new Float32Array(FX.mine.warnSegments + 1);
-const WARN_SIN = new Float32Array(FX.mine.warnSegments + 1);
-for (let i = 0; i <= FX.mine.warnSegments; i++) {
-  const a = (i / FX.mine.warnSegments) * TAU;
-  WARN_COS[i] = Math.cos(a);
-  WARN_SIN[i] = Math.sin(a);
-}
+const FX_MAX_VERTS = ARC_POOL * Math.max(FX.emp.segments * 2, FX.arc.count * FX.arc.segments) * 6;
 
 const BOLT_PTS_X = new Float32Array(FX.emp.segments + 1);
 const BOLT_PTS_Y = new Float32Array(FX.emp.segments + 1);
@@ -136,138 +58,113 @@ const ARC_PTS_Z = new Float32Array(FX.arc.segments + 1);
 const C_EMP = new THREE.Color(FX.emp.color);
 const C_EMP_RACER = new THREE.Color(FX.emp.racerColor);
 const C_CORE = new THREE.Color(FX.emp.coreColor);
-const C_SW_PLAYER = new THREE.Color(FX.shockwave.playerColor);
-const C_SW_POLICE = new THREE.Color(FX.shockwave.policeColor);
-const C_SW_RACER = new THREE.Color(FX.shockwave.racerColor);
 const C_JAMMER = new THREE.Color(FX.jammer.color);
-const C_CHARGE = new THREE.Color(FX.charge.color);
-const C_CHARGE_RACER = new THREE.Color(FX.charge.racerColor);
-const C_MINE_PLAYER = new THREE.Color(FX.mine.playerColor);
-const C_MINE_POLICE = new THREE.Color(FX.mine.policeColor);
-const C_MINE_RACER = new THREE.Color(FX.mine.racerColor);
-const C_LAMP_OFF = new THREE.Color(FX.mine.lampOffColor);
-const C_FLARE_PLAYER = new THREE.Color(C_MINE_PLAYER.r * 1.8, C_MINE_PLAYER.g * 1.8, C_MINE_PLAYER.b * 1.8);
-const C_FLARE_POLICE = new THREE.Color(C_MINE_POLICE.r * 1.8, C_MINE_POLICE.g * 1.8, C_MINE_POLICE.b * 1.8);
-const C_FLARE_RACER = new THREE.Color(C_MINE_RACER.r * 1.8, C_MINE_RACER.g * 1.8, C_MINE_RACER.b * 1.8);
+const C_MINE = {
+  player: new THREE.Color(FX.mine.playerColor),
+  police: new THREE.Color(FX.mine.policeColor),
+  racer: new THREE.Color(FX.mine.racerColor),
+};
+/** The road's dust in the air a front stirs up. */
+const HAZE = [0.62, 0.6, 0.57];
+const HAZE_THIN = [0.44, 0.43, 0.42];
 
+const _color = new THREE.Color();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
-const _sparkGravity = 12;
+/** One puff of dust, filled anew for each: nothing is made in `update`. */
+const _puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, alpha: 0, c0: HAZE, c1: HAZE_THIN, groundY: 0, drag: 1.4 };
 
-/** Builds the flat 8-sided mine puck geometry with body and yellow rim vertex colors. */
-function buildMinePuckGeometry() {
-  const sides = FX.mine.sides;
-  const rOuter = FX.mine.radius;
-  const rInner = rOuter * 0.78;
-  const h = FX.mine.height;
-  const rimH = 0.06;
-  const yMid = h - rimH;
-  const body = new THREE.Color(FX.mine.bodyColor);
-  const rim = new THREE.Color(FX.mine.rimColor);
-  const pos = [];
-  const nor = [];
-  const col = [];
-
-  const pushTri = (ax, ay, az, bx, by, bz, cx, cy, cz, c) => {
-    const ux = bx - ax, uy = by - ay, uz = bz - az;
-    const vx = cx - ax, vy = cy - ay, vz = cz - az;
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len;
-    ny /= len;
-    nz /= len;
-    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz);
-    nor.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-    col.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b);
-  };
-  const pushQuad = (a, b, c, d, color) => {
-    pushTri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], color);
-    pushTri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], color);
-  };
-
-  for (let i = 0; i < sides; i++) {
-    const a0 = (i / sides) * TAU;
-    const a1 = ((i + 1) / sides) * TAU;
-    const c0 = Math.cos(a0), s0 = Math.sin(a0);
-    const c1 = Math.cos(a1), s1 = Math.sin(a1);
-    pushQuad(
-      [c0 * rOuter, 0, s0 * rOuter],
-      [c0 * rOuter, yMid, s0 * rOuter],
-      [c1 * rOuter, yMid, s1 * rOuter],
-      [c1 * rOuter, 0, s1 * rOuter],
-      body,
-    );
-    pushQuad(
-      [c0 * rOuter, yMid, s0 * rOuter],
-      [c0 * rOuter, h, s0 * rOuter],
-      [c1 * rOuter, h, s1 * rOuter],
-      [c1 * rOuter, yMid, s1 * rOuter],
-      rim,
-    );
-    pushQuad(
-      [c0 * rOuter, h, s0 * rOuter],
-      [c0 * rInner, h, s0 * rInner],
-      [c1 * rInner, h, s1 * rInner],
-      [c1 * rOuter, h, s1 * rOuter],
-      rim,
-    );
-    pushTri(0, h, 0, c1 * rInner, h, s1 * rInner, c0 * rInner, h, s0 * rInner, body);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(pos.length), 3));
-  geo.computeBoundingSphere();
-  return geo;
+/** White light on the road, even up to the rim, where it ends. */
+function glowTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const light = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  for (const [at, v] of [[0, 1], [0.35, 0.5], [0.8, 0.34], [0.9, 0.42], [1, 0]]) light.addColorStop(at, `rgb(${v * 255}, ${v * 255}, ${v * 255})`);
+  g.fillStyle = light;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
 }
 
 /**
- * Pooled weapon effects renderer: shockwaves, EMP bolts, stall arcs, mines, domes and sparks.
- * Total draw calls stay at most 5 (under the 6 draw call budget).
+ * A mine: a squat iron body bolted to the road by six claws, and over it a dome; `slit` is the glowing gap between its two halves alone.
+ * @returns {{ body: THREE.BufferGeometry, slit: THREE.BufferGeometry }}
  */
+function mineGeometry() {
+  const build = () => ({ pos: /** @type {number[]} */ ([]), nor: /** @type {number[]} */ ([]), col: /** @type {number[]} */ ([]) });
+  const tri = (/** @type {ReturnType<typeof build>} */ g, /** @type {number[]} */ a, /** @type {number[]} */ b, /** @type {number[]} */ c, /** @type {THREE.Color} */ color) => {
+    _x.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    _y.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+    _z.crossVectors(_x, _y).normalize();
+    g.pos.push(...a, ...b, ...c);
+    for (let i = 0; i < 3; i++) {
+      g.nor.push(_z.x, _z.y, _z.z);
+      g.col.push(color.r, color.g, color.b);
+    }
+  };
+  /** Turns an outline of [radius, height] round the middle. */
+  const lathe = (/** @type {ReturnType<typeof build>} */ g, /** @type {number[][]} */ line, /** @type {number} */ sides, /** @type {THREE.Color[]} */ colors) => {
+    const at = (/** @type {number[]} */ p, /** @type {number} */ i) => [Math.cos((i / sides) * TAU) * p[0], p[1], Math.sin((i / sides) * TAU) * p[0]];
+    for (let k = 0; k + 1 < line.length; k++) {
+      for (let i = 0; i < sides; i++) {
+        const [a, b, c, d] = [at(line[k], i), at(line[k + 1], i), at(line[k + 1], i + 1), at(line[k], i + 1)];
+        if (line[k][0] > 0) tri(g, a, b, d, colors[k]);
+        if (line[k + 1][0] > 0) tri(g, b, c, d, colors[k]);
+        else if (line[k][0] > 0) tri(g, a, b, d, colors[k]);
+      }
+    }
+  };
+  const [iron, worn, rust, steel] = [0x141519, 0x222327, 0x2a1810, 0x3c3a38].map((c) => new THREE.Color(c));
+  const body = build();
+  lathe(body, [[0.5, 0], [0.56, 0.07], [0.52, 0.17], [0.36, 0.25], [0.32, 0.25], [0.31, 0.29]], 12, [iron, rust, worn, steel, iron]);
+  lathe(body, [[0.33, 0.35], [0.31, 0.42], [0.2, 0.5], [0.07, 0.53], [0.07, 0.57], [0, 0.57]], 12, [steel, worn, iron, steel, steel]);
+  for (let i = 0; i < 6; i++) {
+    const a = ((i + 0.5) / 6) * TAU;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    // Along a claw: how far out, how high, half its width, its thickness.
+    const joints = [[0.4, 0.2, 0.09, 0.11], [0.66, 0.27, 0.075, 0.1], [0.84, 0.15, 0.05, 0.07], [0.93, -0.04, 0.012, 0.02]];
+    const ring = joints.map(([out, up, w, h]) => [[-w, h / 2], [w, h / 2], [w, -h / 2], [-w, -h / 2]].map(([side, lift]) => [c * out - s * side, up + lift, s * out + c * side]));
+    for (let k = 0; k + 1 < ring.length; k++) {
+      for (let e = 0; e < 4; e++) {
+        const [p, q, r, t] = [ring[k][e], ring[k][(e + 1) % 4], ring[k + 1][(e + 1) % 4], ring[k + 1][e]];
+        tri(body, p, q, t, e ? iron : steel);
+        tri(body, q, r, t, e ? iron : steel);
+      }
+    }
+  }
+  const slit = build();
+  lathe(slit, [[0.3, 0.28], [0.31, 0.36]], 12, [new THREE.Color(1, 1, 1)]);
+  const done = (/** @type {ReturnType<typeof build>} */ g) => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(g.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.nor, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(g.col, 3));
+    geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(g.pos.length), 3));
+    return geo;
+  };
+  return { body: done(body), slit: done(slit) };
+}
+
+/** Pooled weapon effects: bolts, arcs, mines, and the warps and dust of shockwaves. */
 export class WeaponEffects {
-  /** @param {THREE.Object3D | null} [parent] */
-  constructor(parent = null) {
+  /** @param {THREE.Object3D | null} [parent] @param {import('../render/puffs.js').Puffs | null} [puffs] the game's smoke, for the dust */
+  constructor(parent = null, puffs = null) {
     this.group = new THREE.Group();
     this.group.name = 'weapon-effects';
     if (parent) parent.add(this.group);
+    this.puffs = puffs;
 
     this._clock = 0;
     this._frame = 0;
     this._seed = 1;
     this.warps = new Warps();
+    /** Whether the picture bends (WARP under SCREEN FX); without it the dust has to say it all. */
     this.warped = true;
 
-    /** @type {RingSlot[]} */
-    this._rings = Array.from({ length: RING_POOL }, () => ({
-      active: false,
-      kind: 'shockwave',
-      by: 'player',
-      x: 0,
-      y: 0,
-      z: 0,
-      age: 0,
-      follow: null,
-    }));
-    /** @type {SparkSlot[]} */
-    this._sparks = Array.from({ length: SPARK_POOL }, () => ({
-      active: false,
-      x: 0,
-      y: 0,
-      z: 0,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      groundY: 0,
-      age: 0,
-      life: 0.4,
-      r: 1,
-      g: 1,
-      b: 1,
-    }));
+    /** @type {WaveSlot[]} */
+    this._waves = Array.from({ length: WAVE_POOL }, () => ({ active: false, inward: false, x: 0, y: 0, z: 0, age: 0, life: 1, size: 0, scale: 1, follow: null, done: 0 }));
     /** @type {ArcSlot[]} */
     this._arcs = Array.from({ length: ARC_POOL }, () => ({
       active: false,
@@ -313,66 +210,36 @@ export class WeaponEffects {
     this.fxMesh.renderOrder = 4;
     this.fxMesh.visible = false;
 
-    this._wirePos = new Float32Array(WIRE_MAX_VERTS * 3);
-    this._wireCol = new Float32Array(WIRE_MAX_VERTS * 3);
-    this._wirePosAttr = new THREE.BufferAttribute(this._wirePos, 3);
-    this._wireColAttr = new THREE.BufferAttribute(this._wireCol, 3);
-    this._wirePosAttr.setUsage(THREE.DynamicDrawUsage);
-    this._wireColAttr.setUsage(THREE.DynamicDrawUsage);
-    const wireGeo = new THREE.BufferGeometry();
-    wireGeo.setAttribute('position', this._wirePosAttr);
-    wireGeo.setAttribute('color', this._wireColAttr);
-    wireGeo.setDrawRange(0, 0);
-    this._wireMat = psxLine({
-      vertexColors: true,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false,
-    });
-    this.wireMesh = new THREE.LineSegments(wireGeo, this._wireMat);
-    this.wireMesh.name = 'weapon-fx-wire';
-    this.wireMesh.frustumCulled = false;
-    this.wireMesh.renderOrder = 4;
-    this.wireMesh.visible = false;
-
-    this._mineBodyGeo = buildMinePuckGeometry();
-    this._mineBodyMat = psxLambert({ vertexColors: true, baked: true });
-    this.mineBodyMesh = new THREE.InstancedMesh(this._mineBodyGeo, this._mineBodyMat, MINE_POOL);
-    this.mineBodyMesh.name = 'weapon-mines';
-    this.mineBodyMesh.frustumCulled = false;
-    this.mineBodyMesh.count = 0;
-    this.mineBodyMesh.visible = false;
-
-    this._mineLampGeo = new THREE.CylinderGeometry(0.11, 0.14, 0.06, FX.mine.sides);
-    this._mineLampMat = psxBasic({ color: 0xffffff });
-    this.mineLampMesh = new THREE.InstancedMesh(this._mineLampGeo, this._mineLampMat, MINE_POOL);
-    this.mineLampMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MINE_POOL * 3), 3);
-    this.mineLampMesh.name = 'weapon-mine-lamps';
-    this.mineLampMesh.frustumCulled = false;
-    this.mineLampMesh.count = 0;
-    this.mineLampMesh.visible = false;
-
-    this._mineFlareGeo = new THREE.PlaneGeometry(1, 1);
+    const { body, slit } = mineGeometry();
+    const lying = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    const facing = new THREE.PlaneGeometry(1, 1);
     this._mineFlareDir = new THREE.InstancedBufferAttribute(new Float32Array(MINE_POOL * 3), 3);
-    this._mineFlareGeo.setAttribute('aDir', this._mineFlareDir);
-    this._mineFlareMat = psxFlare(flareTexture(), 160);
-    this.mineFlareMesh = new THREE.InstancedMesh(this._mineFlareGeo, this._mineFlareMat, MINE_POOL);
-    this.mineFlareMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MINE_POOL * 3), 3);
-    this.mineFlareMesh.name = 'weapon-mine-flares';
-    this.mineFlareMesh.frustumCulled = false;
-    this.mineFlareMesh.renderOrder = 5;
-    this.mineFlareMesh.count = 0;
-    this.mineFlareMesh.visible = false;
+    facing.setAttribute('aDir', this._mineFlareDir);
+    const pool = (/** @type {string} */ name, /** @type {THREE.BufferGeometry} */ geo, /** @type {THREE.Material} */ mat, /** @type {number} */ order) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, MINE_POOL);
+      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MINE_POOL * 3).fill(1), 3);
+      mesh.name = name;
+      mesh.frustumCulled = false;
+      mesh.renderOrder = order;
+      mesh.count = 0;
+      mesh.visible = false;
+      return mesh;
+    };
+    this.mineBodyMesh = pool('weapon-mines', body, psxLambert({ vertexColors: true, baked: true }), 0);
+    this.mineLampMesh = pool('weapon-mine-lamps', slit, psxBasic({ color: 0xffffff, side: THREE.DoubleSide }), 0);
+    this.mineFlareMesh = pool('weapon-mine-flares', facing, psxFlare(flareTexture(), 160), 5);
+    // The light it throws on the road ends where it goes off.
+    this.mineGlowMesh = pool('weapon-mine-glow', lying, psxBasic({ map: glowTexture(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }), 3);
+    this._mineMeshes = [this.mineBodyMesh, this.mineLampMesh, this.mineFlareMesh, this.mineGlowMesh];
 
-    this.group.add(this.fxMesh, this.wireMesh, this.mineBodyMesh, this.mineLampMesh, this.mineFlareMesh);
+    this.group.add(this.fxMesh, ...this._mineMeshes);
     this._fxVert = 0;
-    this._wireVert = 0;
   }
 
   /**
-   * Starts a pooled weapon effect and returns the requested camera bump (6 for shockwave, 0 otherwise).
-   * @param {'emp' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'stall' | 'jammer'} kind
+   * Starts a pooled weapon effect and returns the requested camera bump (6 for shockwave, 0 otherwise). A mine is here only the air it moves: the
+   * explosion itself is `DamageFx.burst(..., 'mine')`.
+   * @param {'emp' | 'tesla' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'stall' | 'jammer'} kind
    * @param {number} x
    * @param {number} y
    * @param {number} z
@@ -381,13 +248,13 @@ export class WeaponEffects {
    */
   fx(kind, x, y, z, opts = {}) {
     const by = opts.by === 'police' ? 'police' : opts.by === 'racer' ? 'racer' : 'player';
-    if (kind === 'emp') {
+    if (kind === 'emp' || kind === 'tesla') {
       const slot = this._takeArc();
       const to = opts.to;
       const target = opts.target || to;
       const stallDefault = by === 'police' ? FX.emp.policeStallTime : by === 'racer' ? FX.emp.racerStallTime : FX.emp.playerStallTime;
       slot.active = true;
-      slot.mode = 'emp';
+      slot.mode = kind;
       slot.by = by;
       slot.x = x;
       slot.y = y;
@@ -406,119 +273,33 @@ export class WeaponEffects {
       const wx = slot.toRef ? slot.toRef.x : slot.tx;
       const wy = slot.toRef ? (slot.toRef.y ?? slot.ty) : slot.ty;
       const wz = slot.toRef ? slot.toRef.z : slot.tz;
-      this.warps.add('emp', wx, wy, wz, { follow: slot.follow, scale: opts.warpScale ?? 1 });
+      this.warps.add('emp', wx, wy, wz, { follow: slot.follow, scale: opts.warpScale ?? (kind === 'tesla' ? FX.emp.teslaWarp : 1) });
       return 0;
     }
 
     if (kind === 'shockwave') {
-      const slot = this._takeRing();
-      slot.active = true;
-      slot.kind = 'shockwave';
-      slot.by = by;
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.age = 0;
-      slot.follow = opts.follow || null;
-      const defaultSize = by === 'police' ? FX.shockwave.rhinoEndRadius : by === 'racer' ? FX.shockwave.racerEndRadius : FX.shockwave.endRadius;
-      const size = opts.size !== undefined ? opts.size : defaultSize;
-      if (by === 'player' && opts.implode !== false) {
-        this.warps.add('implode', x, y, z, { follow: opts.follow || null });
-      }
-      this.warps.add('shockwave', x, y, z, { size, follow: opts.follow || null, scale: opts.warpScale ?? 1 });
-      const col = by === 'police' ? C_SW_POLICE : by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
-      this._spawnSparks(
-        FX.shockwave.sparks,
-        x,
-        y + 0.35,
-        z,
-        y + 0.05,
-        FX.shockwave.sparkSpeedMin,
-        FX.shockwave.sparkSpeedMax,
-        3.2,
-        6.8,
-        col.r,
-        col.g,
-        col.b,
-      );
+      const size = opts.size ?? (by === 'player' ? FX.shockwave.radius : FX.shockwave.policeRadius);
+      const scale = opts.warpScale ?? 1;
+      this.warps.add('shockwave', x, y, z, { size, follow: opts.follow, scale });
+      this._wave(x, y, z, false, FX.shockwave.life, size, scale, opts.follow);
       return FX.shockwave.cameraBump;
     }
 
     if (kind === 'shockwaveCharge') {
-      const slot = this._takeRing();
-      slot.active = true;
-      slot.kind = 'charge';
-      slot.by = by === 'racer' ? 'racer' : 'police';
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.age = 0;
-      slot.follow = opts.follow || null;
-      if (by === 'police') {
-        this.warps.add('implode', x, y, z, { follow: opts.follow || null });
-      }
+      const life = by === 'racer' ? FX.charge.racerLife : FX.charge.life;
+      this.warps.add('suck', x, y, z, { size: FX.charge.radius, life, follow: opts.follow });
+      this.warps.add('pull', x, y, z, { life, follow: opts.follow });
+      this._wave(x, y, z, true, life, FX.charge.radius, 1, opts.follow);
       return 0;
     }
 
     if (kind === 'mine') {
-      const slot = this._takeRing();
-      slot.active = true;
-      slot.kind = 'dome';
-      slot.by = by;
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.age = 0;
-      slot.follow = null;
-      const size = opts.size !== undefined ? opts.size : FX.dome.endRadius;
-      this.warps.add('mine', x, y, z, { size, scale: opts.warpScale ?? 1 });
-      const col = by === 'police' ? C_MINE_POLICE : by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
-      this._spawnSparks(
-        FX.dome.sparks,
-        x,
-        y + 0.25,
-        z,
-        y + 0.05,
-        7,
-        14,
-        5,
-        10.5,
-        col.r,
-        col.g,
-        col.b,
-      );
-      const target = opts.target || opts.to;
-      const arcSlot = this._takeArc();
-      arcSlot.active = true;
-      arcSlot.mode = 'stall';
-      arcSlot.by = by;
-      arcSlot.x = x;
-      arcSlot.y = y;
-      arcSlot.z = z;
-      arcSlot.tx = x;
-      arcSlot.ty = y;
-      arcSlot.tz = z;
-      arcSlot.cx = target ? target.x : x;
-      arcSlot.cy = target ? (target.y ?? 0) : y;
-      arcSlot.cz = target ? target.z : z;
-      arcSlot.toRef = null;
-      arcSlot.follow = opts.follow || target || null;
-      arcSlot.age = 0;
-      arcSlot.stallTime = opts.stallTime !== undefined ? Math.max(0, opts.stallTime) : FX.arc.mineLife;
-      arcSlot.seed = this._nextSeed();
+      this.warps.add('blast', x, y, z, { size: (opts.size ?? FX.mine.splash) * 1.3, scale: opts.warpScale ?? 1 });
       return 0;
     }
 
     if (kind === 'jammer') {
-      const slot = this._takeRing();
-      slot.active = true;
-      slot.kind = 'jammer';
-      slot.by = 'player';
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.age = 0;
-      slot.follow = opts.follow || null;
+      this.warps.add('emp', x, y, z, { size: FX.jammer.radius, life: FX.jammer.life, follow: opts.follow });
 
       const arcSlot = this._takeArc();
       arcSlot.active = true;
@@ -566,11 +347,10 @@ export class WeaponEffects {
     return 0;
   }
 
-  /** Clears all active rings, sparks and arcs without freeing the pools. */
+  /** Ends every effect without freeing the pools. */
   clear() {
-    for (let i = 0; i < RING_POOL; i++) this._rings[i].active = false;
-    for (let i = 0; i < SPARK_POOL; i++) this._sparks[i].active = false;
-    for (let i = 0; i < ARC_POOL; i++) this._arcs[i].active = false;
+    for (const w of this._waves) w.active = false;
+    for (const a of this._arcs) a.active = false;
     this.warps.clear();
     this._frame = 0;
   }
@@ -586,7 +366,6 @@ export class WeaponEffects {
     this._clock += stepDt;
     if (stepDt > 0) this._frame = (this._frame + 1) | 0;
     this.warps.step(stepDt);
-    const dim = this.warped ? FX.warpDim : 1;
 
     const camX = camera ? camera.position.x : 0;
     const camY = camera ? camera.position.y : 5;
@@ -594,63 +373,8 @@ export class WeaponEffects {
     const arcsVisible = stallArcVisible(this._frame);
 
     this._fxVert = 0;
-    this._wireVert = 0;
 
-    for (let i = 0; i < RING_POOL; i++) {
-      const r = this._rings[i];
-      if (!r.active) continue;
-      r.age += stepDt;
-      if (r.follow) {
-        r.x = r.follow.x;
-        r.y = r.follow.y ?? r.y;
-        r.z = r.follow.z;
-      }
-      if (r.kind === 'shockwave') {
-        const st = shockwaveState(r.age, r.by);
-        if (st.done) {
-          r.active = false;
-          continue;
-        }
-        const col = r.by === 'police' ? C_SW_POLICE : r.by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
-        const inner = Math.max(0.08, st.radius - st.band);
-        const sa = st.alpha * dim;
-        this._emitFlatRing(r.x, r.y + 0.08, r.z, inner, st.radius, col.r * sa, col.g * sa, col.b * sa);
-        const wa = sa * FX.shockwave.wallAlphaScale;
-        this._emitWallRing(r.x, r.y + 0.06, r.z, st.wallRadius, FX.shockwave.wallHeight, col.r * wa, col.g * wa, col.b * wa);
-      } else if (r.kind === 'charge') {
-        const side = r.by === 'racer' ? 'racer' : 'police';
-        const st = chargeState(r.age, side);
-        if (st.done) {
-          r.active = false;
-          continue;
-        }
-        if (st.on) {
-          const inner = Math.max(0.1, st.radius - FX.charge.band);
-          const col = side === 'racer' ? C_CHARGE_RACER : C_CHARGE;
-          const ca = side === 'police' ? dim : 1;
-          this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, col.r * ca, col.g * ca, col.b * ca);
-        }
-      } else if (r.kind === 'jammer') {
-        const st = jammerWaveState(r.age);
-        if (st.done) {
-          r.active = false;
-          continue;
-        }
-        const inner = Math.max(0.08, st.radius - st.band);
-        this._emitStaticRing(r.x, r.y + 0.1, r.z, inner, st.radius, C_JAMMER.r * st.alpha, C_JAMMER.g * st.alpha, C_JAMMER.b * st.alpha, st.t);
-        const wa = st.alpha * FX.jammer.wallAlphaScale;
-        this._emitWallRing(r.x, r.y + 0.08, r.z, st.wallRadius, FX.jammer.wallHeight, C_JAMMER.r * wa, C_JAMMER.g * wa, C_JAMMER.b * wa);
-      } else {
-        const st = mineDomeState(r.age);
-        if (st.done) {
-          r.active = false;
-          continue;
-        }
-        const col = r.by === 'police' ? C_MINE_POLICE : r.by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
-        const da = st.alpha * dim;
-        this._emitDome(r.x, r.y + 0.05, r.z, st.radius, col.r * da, col.g * da, col.b * da);
-      }
-    }
+    for (let i = 0; i < WAVE_POOL; i++) if (this._waves[i].active) this._stepWave(this._waves[i], stepDt);
 
     for (let i = 0; i < ARC_POOL; i++) {
       const a = this._arcs[i];
@@ -666,7 +390,7 @@ export class WeaponEffects {
         a.cy = a.follow.y ?? a.cy;
         a.cz = a.follow.z;
       }
-      if (a.mode === 'emp' && empBoltActive(a.age)) {
+      if ((a.mode === 'emp' || a.mode === 'tesla') && empBoltActive(a.age)) {
         this._emitEmpBolt(a, camX, camY, camZ);
       } else if (a.mode === 'jam') {
         if (a.age >= a.stallTime) {
@@ -678,159 +402,139 @@ export class WeaponEffects {
           this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(a.age), C_JAMMER.r * alpha, C_JAMMER.g * alpha, C_JAMMER.b * alpha, camX, camY, camZ);
         }
       } else {
-        const stallAge = a.mode === 'emp' ? a.age - FX.emp.life : a.age;
+        const stallAge = a.mode === 'stall' ? a.age : a.age - FX.emp.life;
         if (stallAge >= a.stallTime) {
           a.active = false;
           continue;
         }
         if (arcsVisible) {
-          const col = a.by === 'racer' ? C_EMP_RACER : (a.mode === 'stall' && a.by === 'police' ? C_MINE_POLICE : C_EMP);
+          const col = a.by === 'racer' ? C_EMP_RACER : (a.mode === 'stall' && a.by === 'police' ? C_MINE.police : C_EMP);
           this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(stallAge), col.r, col.g, col.b, camX, camY, camZ);
         }
       }
     }
 
-    for (let i = 0; i < SPARK_POOL; i++) {
-      const s = this._sparks[i];
-      if (!s.active) continue;
-      s.age += stepDt;
-      if (s.age >= s.life) {
-        s.active = false;
-        continue;
-      }
-      if (stepDt > 0) {
-        s.x += s.vx * stepDt;
-        s.y += s.vy * stepDt;
-        s.z += s.vz * stepDt;
-        s.vy -= _sparkGravity * stepDt;
-        if (s.y < s.groundY) {
-          s.y = s.groundY;
-          s.vy = Math.abs(s.vy) * 0.25;
-          s.vx *= 0.72;
-          s.vz *= 0.72;
-        }
-      }
-      const alpha = 1 - s.age / s.life;
-      this._emitSpark(s, alpha, camX, camY, camZ);
-    }
-
-    let mineCount = 0;
-    let flareCount = 0;
-    if (mines && mines.length > 0) {
+    let count = 0;
+    let lit = 0;
+    if (mines) {
       const n = Math.min(MINE_POOL, mines.length);
-      const warnR2 = FX.mine.warnRange * FX.mine.warnRange;
       for (let i = 0; i < n; i++) {
         const m = mines[i];
-        const mx = m.x;
         const my = m.y ?? 0;
-        const mz = m.z;
-        const isPolice = m.by === 'police';
-        const isRacer = m.by === 'racer';
-        const mineCol = isPolice ? C_MINE_POLICE : isRacer ? C_MINE_RACER : C_MINE_PLAYER;
-        const flareCol = isPolice ? C_FLARE_POLICE : isRacer ? C_FLARE_RACER : C_FLARE_PLAYER;
-        const lampLit = mineLampOn(this._clock, !!m.armed || !!m.heli);
+        const color = C_MINE[m.by] ?? C_MINE.player;
+        const live = m.armed || !!m.heli;
+        m.phase = (m.phase ?? i * 0.37) + (live ? stepDt * mineBlinkHz(m.near ?? Infinity) : 0);
+        const on = live && m.phase % 1 < FX.mine.lampOn;
 
-        _mat4.makeTranslation(mx, my, mz);
-        this.mineBodyMesh.setMatrixAt(mineCount, _mat4);
-
-        _mat4.makeTranslation(mx, my + FX.mine.height + 0.03, mz);
-        this.mineLampMesh.setMatrixAt(mineCount, _mat4);
-        this.mineLampMesh.setColorAt(
-          mineCount,
-          lampLit ? mineCol : C_LAMP_OFF,
-        );
-        mineCount++;
-
-        if (lampLit) {
-          const fy = my + FX.mine.height + 0.06;
-          _mat4.makeScale(FX.mine.flareSize, FX.mine.flareSize, FX.mine.flareSize).setPosition(mx, fy, mz);
-          this.mineFlareMesh.setMatrixAt(flareCount, _mat4);
-          this.mineFlareMesh.setColorAt(flareCount, flareCol);
-          let dx = camX - mx;
-          let dy = camY - fy;
-          let dz = camZ - mz;
-          const dl = Math.hypot(dx, dy, dz) || 1;
-          this._mineFlareDir.setXYZ(flareCount, dx / dl, dy / dl, dz / dl);
-          flareCount++;
+        // Flat on the road, whichever way that climbs.
+        _x.set(1, m.gx ?? 0, 0).normalize();
+        _z.set(0, m.gz ?? 0, 1).normalize();
+        _y.crossVectors(_z, _x).normalize();
+        _mat4.makeBasis(_x, _y, _z).setPosition(m.x, my, m.z);
+        this.mineBodyMesh.setMatrixAt(count, _mat4);
+        this.mineLampMesh.setMatrixAt(count, _mat4);
+        this.mineLampMesh.setColorAt(count, _color.copy(color).multiplyScalar(on ? 2.4 : live ? FX.mine.lampOff : 0.05));
+        if (!m.falling) {
+          const wide = FX.mine.triggerRadius * 2;
+          _mat4.makeBasis(_x.multiplyScalar(wide), _y, _z.multiplyScalar(wide)).setPosition(m.x, (m.groundY ?? my) + 0.04, m.z);
+          this.mineGlowMesh.setMatrixAt(lit, _mat4);
+          this.mineGlowMesh.setColorAt(lit++, _color.copy(color).multiplyScalar(on ? 2 : live ? 0.8 : 0.2));
         }
-
-        if (isPolice || isRacer) {
-          const dx = mx - camX;
-          const dz = mz - camZ;
-          if (dx * dx + dz * dz <= warnR2) {
-            const k = m.armed ? 0.95 : 0.45;
-            this._emitWarnCircle(mx, (m.groundY ?? my) + 0.05, mz, FX.mine.triggerRadius, mineCol.r * k, mineCol.g * k, mineCol.b * k);
-          }
-        }
+        const fy = my + 0.34;
+        const size = on ? FX.mine.flareSize : 0.001;
+        _mat4.makeScale(size, size, size).setPosition(m.x, fy, m.z);
+        this.mineFlareMesh.setMatrixAt(count, _mat4);
+        this.mineFlareMesh.setColorAt(count, _color.copy(color).multiplyScalar(1.8));
+        const [dx, dy, dz] = [camX - m.x, camY - fy, camZ - m.z];
+        const dl = Math.hypot(dx, dy, dz) || 1;
+        this._mineFlareDir.setXYZ(count, dx / dl, dy / dl, dz / dl);
+        count++;
       }
     }
 
     this.fxMesh.geometry.setDrawRange(0, this._fxVert);
     this.fxMesh.visible = this._fxVert > 0;
-    this._fxPosAttr.needsUpdate = true;
-    this._fxColAttr.needsUpdate = true;
+    if (this._fxVert) this._fxPosAttr.needsUpdate = this._fxColAttr.needsUpdate = true;
 
-    this.wireMesh.geometry.setDrawRange(0, this._wireVert);
-    this.wireMesh.visible = this._wireVert > 0;
-    this._wirePosAttr.needsUpdate = true;
-    this._wireColAttr.needsUpdate = true;
-
-    this.mineBodyMesh.count = mineCount;
-    this.mineBodyMesh.visible = mineCount > 0;
-    this.mineBodyMesh.instanceMatrix.needsUpdate = true;
-
-    this.mineLampMesh.count = mineCount;
-    this.mineLampMesh.visible = mineCount > 0;
-    this.mineLampMesh.instanceMatrix.needsUpdate = true;
-    if (this.mineLampMesh.instanceColor) this.mineLampMesh.instanceColor.needsUpdate = true;
-
-    this.mineFlareMesh.count = flareCount;
-    this.mineFlareMesh.visible = flareCount > 0;
-    this.mineFlareMesh.instanceMatrix.needsUpdate = true;
-    this._mineFlareDir.needsUpdate = true;
-    if (this.mineFlareMesh.instanceColor) this.mineFlareMesh.instanceColor.needsUpdate = true;
+    for (const mesh of this._mineMeshes) {
+      mesh.count = mesh === this.mineGlowMesh ? lit : count;
+      mesh.visible = mesh.count > 0;
+      if (!mesh.visible) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
+    this._mineFlareDir.needsUpdate = count > 0;
   }
 
-  /** Returns the active draw call count of this effects group (always <= 5). */
+  /** @param {number} x @param {number} y @param {number} z @param {boolean} inward @param {number} life @param {number} size @param {number} scale @param {Mover} [follow] */
+  _wave(x, y, z, inward, life, size, scale, follow) {
+    let w = this._waves[0];
+    for (const other of this._waves) {
+      if (!other.active) {
+        w = other;
+        break;
+      }
+      if (other.age > w.age) w = other;
+    }
+    Object.assign(w, { active: true, inward, x, y, z, age: 0, life, size, scale, follow: follow ?? null, done: 0 });
+    this._nextSeed();
+  }
+
+  /** The dust along a front: it lifts behind one that runs out, and is drawn in with one that a car sucks in. @param {WaveSlot} w @param {number} dt */
+  _stepWave(w, dt) {
+    w.age += dt;
+    if (w.follow) {
+      w.x = w.follow.x;
+      w.y = w.follow.y ?? w.y;
+      w.z = w.follow.z;
+    }
+    const k = Math.min(1, w.age / w.life);
+    const how = w.inward ? FX.charge : FX.shockwave;
+    const { puffs: most, alpha } = this.warped ? how.haze : how.bare;
+    const [vx, vz] = [w.follow?.vx ?? 0, w.follow?.vz ?? 0];
+    // Where the front is wide it takes more dust to follow it.
+    const due = this.puffs ? Math.floor(most * (w.inward ? k : frontAt(k) ** 1.5)) : 0;
+    const p = _puff;
+    for (; w.done < due; w.done++) {
+      const a = w.done * 2.39996 + hashSigned(this._seed + w.done * 7) * 0.4;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      const { way, power } = gulpAt(k);
+      const r = w.inward ? w.size * (1 - 0.6 * way) : w.size * frontAt(k) * (0.9 + 0.08 * hashSigned(this._seed + w.done * 13));
+      const out = w.inward ? -r / 0.32 : 2 + 9 * (1 - k);
+      p.x = w.x + c * r;
+      p.y = w.y + (w.inward ? 0.5 + 0.4 * hashSigned(w.done * 31) : 0.6);
+      p.z = w.z + s * r;
+      p.vx = vx * (w.inward ? 1 : 0.55) + c * out;
+      p.vz = vz * (w.inward ? 1 : 0.55) + s * out;
+      p.vy = w.inward ? 0.1 : 0.9 + 0.7 * Math.abs(hashSigned(w.done * 17));
+      p.life = w.inward ? 0.34 : this.warped ? 0.8 : 1.2;
+      p.s0 = w.inward ? 1.5 : 2;
+      p.s1 = w.inward ? 0.6 : 5;
+      p.alpha = alpha * (w.inward ? 0.5 + 0.5 * power : w.scale * (1 - 0.45 * k));
+      p.groundY = w.y;
+      p.drag = w.inward ? 0.2 : 1.6;
+      this.puffs?.smoke(p);
+    }
+    if (k >= 1) w.active = false;
+  }
+
+  /** How many draw calls this group takes now, 5 at most. */
   drawCalls() {
-    let n = 0;
-    if (this.fxMesh.visible) n++;
-    if (this.wireMesh.visible) n++;
-    if (this.mineBodyMesh.visible) n++;
-    if (this.mineLampMesh.visible) n++;
-    if (this.mineFlareMesh.visible) n++;
-    return n;
+    return this._mineMeshes.filter((m) => m.visible).length + (this.fxMesh.visible ? 1 : 0);
   }
 
   /** Removes the group from the scene and disposes geometries and materials. */
   dispose() {
     this.group.parent?.remove(this.group);
-    this.fxMesh.geometry.dispose();
-    this._fxMat.dispose();
-    this.wireMesh.geometry.dispose();
-    this._wireMat.dispose();
-    this._mineBodyGeo.dispose();
-    this._mineBodyMat.dispose();
-    this._mineLampGeo.dispose();
-    this._mineLampMat.dispose();
-    this._mineFlareGeo.dispose();
-    this._mineFlareMat.dispose();
+    for (const mesh of [this.fxMesh, ...this._mineMeshes]) {
+      mesh.geometry.dispose();
+      /** @type {THREE.Material} */ (mesh.material).dispose();
+    }
   }
 
   _nextSeed() {
     this._seed = (this._seed + 101) | 0;
     return this._seed;
-  }
-
-  /** @returns {RingSlot} */
-  _takeRing() {
-    let oldest = this._rings[0];
-    for (let i = 0; i < RING_POOL; i++) {
-      const r = this._rings[i];
-      if (!r.active) return r;
-      if (r.age > oldest.age) oldest = r;
-    }
-    return oldest;
   }
 
   /** @returns {ArcSlot} */
@@ -842,45 +546,6 @@ export class WeaponEffects {
       if (a.age > oldest.age) oldest = a;
     }
     return oldest;
-  }
-
-  /** @returns {SparkSlot} */
-  _takeSpark() {
-    let oldest = this._sparks[0];
-    for (let i = 0; i < SPARK_POOL; i++) {
-      const s = this._sparks[i];
-      if (!s.active) return s;
-      if (s.age > oldest.age) oldest = s;
-    }
-    return oldest;
-  }
-
-  /**
-   * @param {number} count @param {number} x @param {number} y @param {number} z @param {number} groundY
-   * @param {number} vMin @param {number} vMax @param {number} vyMin @param {number} vyMax
-   * @param {number} r @param {number} g @param {number} b
-   */
-  _spawnSparks(count, x, y, z, groundY, vMin, vMax, vyMin, vyMax, r, g, b) {
-    const baseSeed = this._nextSeed();
-    for (let i = 0; i < count; i++) {
-      const s = this._takeSpark();
-      const ang = (i / count) * TAU + hashSigned(baseSeed + i * 17) * 0.22;
-      const spd = lerp(vMin, vMax, hashSigned(baseSeed + i * 31) * 0.5 + 0.5);
-      const vy = lerp(vyMin, vyMax, hashSigned(baseSeed + i * 47) * 0.5 + 0.5);
-      s.active = true;
-      s.x = x + Math.sin(ang) * 0.8;
-      s.y = y;
-      s.z = z + Math.cos(ang) * 0.8;
-      s.vx = Math.sin(ang) * spd;
-      s.vy = vy;
-      s.vz = Math.cos(ang) * spd;
-      s.groundY = groundY;
-      s.age = 0;
-      s.life = lerp(FX.shockwave.sparkLifeMin, FX.shockwave.sparkLifeMax, hashSigned(baseSeed + i * 61) * 0.5 + 0.5);
-      s.r = Math.min(1, r * 0.65 + 0.45);
-      s.g = Math.min(1, g * 0.65 + 0.45);
-      s.b = Math.min(1, b * 0.65 + 0.45);
-    }
   }
 
   _pushFxQuad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, r, g, b) {
@@ -899,94 +564,6 @@ export class WeaponEffects {
       o += 3;
     }
     this._fxVert += 6;
-  }
-
-  _pushWireSeg(ax, ay, az, bx, by, bz, r, g, b) {
-    if (this._wireVert + 2 > WIRE_MAX_VERTS) return;
-    const o = this._wireVert * 3;
-    const p = this._wirePos;
-    const col = this._wireCol;
-    p[o] = ax; p[o + 1] = ay; p[o + 2] = az;
-    p[o + 3] = bx; p[o + 4] = by; p[o + 5] = bz;
-    col[o] = r; col[o + 1] = g; col[o + 2] = b;
-    col[o + 3] = r; col[o + 4] = g; col[o + 5] = b;
-    this._wireVert += 2;
-  }
-
-  _emitStaticRing(cx, cy, cz, rIn, rOut, r, g, b, t) {
-    const segs = FX.shockwave.segments;
-    const epoch = Math.floor(t * FX.jammer.staticHz);
-    for (let i = 0; i < segs; i++) {
-      const n = 0.55 + 0.45 * Math.abs(hashSigned(epoch * 73 + i * 19));
-      const c0 = RING_COS[i], s0 = RING_SIN[i];
-      const c1 = RING_COS[i + 1], s1 = RING_SIN[i + 1];
-      this._pushFxQuad(
-        cx + c0 * rIn, cy, cz + s0 * rIn,
-        cx + c0 * rOut, cy, cz + s0 * rOut,
-        cx + c1 * rOut, cy, cz + s1 * rOut,
-        cx + c1 * rIn, cy, cz + s1 * rIn,
-        r * n, g * n, b * n,
-      );
-    }
-  }
-
-  _emitFlatRing(cx, cy, cz, rIn, rOut, r, g, b) {
-    const segs = FX.shockwave.segments;
-    for (let i = 0; i < segs; i++) {
-      const c0 = RING_COS[i], s0 = RING_SIN[i];
-      const c1 = RING_COS[i + 1], s1 = RING_SIN[i + 1];
-      this._pushFxQuad(
-        cx + c0 * rIn, cy, cz + s0 * rIn,
-        cx + c0 * rOut, cy, cz + s0 * rOut,
-        cx + c1 * rOut, cy, cz + s1 * rOut,
-        cx + c1 * rIn, cy, cz + s1 * rIn,
-        r, g, b,
-      );
-    }
-  }
-
-  _emitWallRing(cx, cy, cz, radius, height, r, g, b) {
-    const segs = FX.shockwave.wallQuads;
-    const y1 = cy + height;
-    for (let i = 0; i < segs; i++) {
-      const c0 = WALL_COS[i], s0 = WALL_SIN[i];
-      const c1 = WALL_COS[i + 1], s1 = WALL_SIN[i + 1];
-      this._pushFxQuad(
-        cx + c0 * radius, cy, cz + s0 * radius,
-        cx + c0 * radius, y1, cz + s0 * radius,
-        cx + c1 * radius, y1, cz + s1 * radius,
-        cx + c1 * radius, cy, cz + s1 * radius,
-        r, g, b,
-      );
-    }
-  }
-
-  _emitDome(cx, cy, cz, radius, r, g, b) {
-    const rings = FX.dome.rings;
-    const sides = FX.dome.sides;
-    for (let k = 0; k < rings; k++) {
-      const rr = DOME_RING_R[k] * radius;
-      const ry = cy + DOME_RING_Y[k] * radius;
-      const nextR = k + 1 < rings ? DOME_RING_R[k + 1] * radius : 0;
-      const nextY = k + 1 < rings ? cy + DOME_RING_Y[k + 1] * radius : cy + radius;
-      for (let i = 0; i < sides; i++) {
-        const c0 = DOME_COS[i], s0 = DOME_SIN[i];
-        const c1 = DOME_COS[i + 1], s1 = DOME_SIN[i + 1];
-        this._pushWireSeg(cx + c0 * rr, ry, cz + s0 * rr, cx + c1 * rr, ry, cz + s1 * rr, r, g, b);
-        this._pushWireSeg(cx + c0 * rr, ry, cz + s0 * rr, cx + c0 * nextR, nextY, cz + s0 * nextR, r, g, b);
-      }
-    }
-  }
-
-  _emitWarnCircle(cx, cy, cz, radius, r, g, b) {
-    const segs = FX.mine.warnSegments;
-    for (let i = 0; i < segs; i++) {
-      this._pushWireSeg(
-        cx + WARN_COS[i] * radius, cy, cz + WARN_SIN[i] * radius,
-        cx + WARN_COS[i + 1] * radius, cy, cz + WARN_SIN[i + 1] * radius,
-        r, g, b,
-      );
-    }
   }
 
   _emitRibbonSeg(ax, ay, az, bx, by, bz, halfW, camX, camY, camZ, r, g, b) {
@@ -1052,7 +629,7 @@ export class WeaponEffects {
       BOLT_PTS_Z[i] = lerp(a.z, a.tz, t) + oz;
     }
 
-    const hwOuter = FX.emp.width * 0.5;
+    const hwOuter = FX.emp.width * 0.5 * (a.mode === 'tesla' ? FX.emp.teslaWidth : 1);
     const hwCore = hwOuter * FX.emp.coreWidthFrac;
     const boltCol = a.by === 'racer' ? C_EMP_RACER : C_EMP;
     for (let i = 0; i < segs; i++) {
@@ -1099,15 +676,5 @@ export class WeaponEffects {
         );
       }
     }
-  }
-
-  /** @param {SparkSlot} s @param {number} alpha @param {number} camX @param {number} camY @param {number} camZ */
-  _emitSpark(s, alpha, camX, camY, camZ) {
-    const vl = Math.hypot(s.vx, s.vy, s.vz) || 1;
-    const len = 0.25 + Math.min(0.65, vl * 0.032);
-    const tailX = s.x - (s.vx / vl) * len;
-    const tailY = s.y - (s.vy / vl) * len;
-    const tailZ = s.z - (s.vz / vl) * len;
-    this._emitRibbonSeg(tailX, tailY, tailZ, s.x, s.y, s.z, 0.045, camX, camY, camZ, s.r * alpha, s.g * alpha, s.b * alpha);
   }
 }

@@ -35,6 +35,7 @@ import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
 import { clamp, wrapAngle } from './core/mathx.js';
 import { createGauges, stepGauges } from './vehicles/gauges.js';
+import { rockRide } from './vehicles/ride.js';
 import { BURN_OUT, repairCost, repairEngine, TEMP_MAX, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
@@ -47,7 +48,7 @@ import { RARITIES } from './race/items.js';
 import { Run } from './race/run.js';
 import { SPIN, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
-import { Arsenal, HELI_MINE, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
+import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
 import { FX, armedTagAlpha } from './weapons/look.js';
@@ -352,7 +353,7 @@ export class Drive {
     this.toldRace = null;
     this.trafficView = new TrafficRenderer(world.root);
     world.shadows.movers.add(this.trafficView.root);
-    this.damageFx = new DamageFx(world.root);
+    this.damageFx = new DamageFx(world.root, (x, z, y) => world.ground.at(x, z, y + 0.5).h);
     this.oil = new OilSlicks();
     this.debris = new Debris();
     this.debrisView = new DebrisView(world.root);
@@ -391,7 +392,7 @@ export class Drive {
     this.arsenal.run = this.run.mods;
     this.arsenal.equip(this.run.slots);
     this.nitrousEarn = new NitrousEarn();
-    this.weaponFx = new WeaponEffects(world.root);
+    this.weaponFx = new WeaponEffects(world.root, this.damageFx.puffs);
     /** @type {Map<number | string, number>} */
     this.nearMissLog = new Map();
     /** @type {import('./weapons/arsenal.js').ArsenalView | null} */
@@ -410,7 +411,7 @@ export class Drive {
     /** @type {{ x: number, y: number, z: number } | null} */
     this.lastLockPos = null;
     this.lastLockTimer = 0;
-    /** @type {{ x: number, y: number, z: number, groundY?: number, armed: boolean, by: 'player' | 'police' | 'racer', heli?: boolean, falling?: boolean }[]} */
+    /** @type {import('./weapons/effects.js').MineInput[]} */
     this.mineViews = [];
     /** @type {import('./ui/weapons-hud.js').ArmedTagView[]} */
     this._tags = [];
@@ -1060,14 +1061,24 @@ export class Drive {
     s.tired = engine.torque;
     const lit = s.engineOn && !s.totaled;
     if (!lit) this.arsenal.quench(s.totaled);
-    s.blast = lit && engine.phase === 'burst';
-    s.sick = lit && engine.phase === 'charge' ? engine.sick : 0;
+    s.blast = lit && engine.phase === 'burst' && !engine.gap;
+    // A broken one trails smoke through its burst too.
+    s.sick = !lit ? 0 : engine.phase === 'charge' ? engine.sick : engine.phase === 'burst' ? 0.55 * engine.sick : 0;
+    s.clutch = lit ? engine.slip : 0;
+    s.revs = engine.revs;
+    if (s.sick) {
+      s.ride.vr += Math.sin(this.time * 47) * 11 * s.sick * dt;
+      s.ride.vy += Math.sin(this.time * 61) * 9 * s.sick * dt;
+    }
     const coughed = engine.coughs !== this.coughs;
     this.coughs = engine.coughs;
     if (coughed && lit) {
       s.fx.pops++;
       s.fx.level = 0.5;
-      this.bump(3);
+      s.fx.gusts++;
+      s.fx.gust = engine.sick;
+      rockRide(s.ride, -9 * engine.sick, (engine.coughs % 2 ? 7 : -7) * engine.sick);
+      this.bump(3 + 2 * engine.sick);
     }
     if (s.engineOn && engine.phase === 'burst') s.temp = Math.min(TEMP_MAX, s.temp + BURST_HEAT * dt);
     if (dumped) {
@@ -1093,7 +1104,14 @@ export class Drive {
       s.fx.pops++;
       s.fx.level = 1;
       this.bump(engine.short ? 12 : 8);
-    } else if (phase === 'tired') this.bump(4);
+    } else if (phase === 'tired') {
+      this.bump(4 + 6 * engine.sick);
+      if (!engine.sick) return;
+      s.fx.pops++;
+      s.fx.level = 1;
+      s.fx.gusts++;
+      s.fx.gust = 0.8 * engine.sick;
+    }
   }
 
   /** SCRAP STORM for the eye: panels fly forward, more of them the more wrecks went in. @param {any} s @param {number} load */
@@ -1416,11 +1434,9 @@ export class Drive {
     };
     let empTarget = null;
     let blindTarget = null;
-    let mineTarget = null;
     for (const e of effects) {
       if (e.type === 'stall' && (e.by === undefined || e.by === 'player')) empTarget = byId.get(e.id) || null;
       else if (e.type === 'heliBlind' && typeof e.id === 'number') blindTarget = activeHelis[e.id] || null;
-      else if (e.type === 'slow' && (e.by === undefined || e.by === 'player')) mineTarget = byId.get(e.id) || null;
     }
 
     const groundAt = (x, z) => this.world.ground.at(x, z, s.y + 1).h;
@@ -1519,7 +1535,7 @@ export class Drive {
         this.fired('radio');
         const rw = this.arsenal.num('radio');
         const rr = Math.min(rw.widest, rw.radius + rw.wider * this.arsenal.wanted);
-        this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s, size: rr, warpScale: 0.6, implode: false }));
+        this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s, size: rr, warpScale: 0.7 }));
         audio.weapon('radio');
       } else if (e.kind === 'ghost') {
         this.fired('ghost');
@@ -1547,16 +1563,19 @@ export class Drive {
         }
       } else if (e.kind === 'mine') {
         const my = groundAt(e.x, e.z);
-        const target = e.to != null ? byId.get(e.to) : (e.by === 'player' ? mineTarget : s);
-        this.weaponFx.fx('mine', e.x, my, e.z, {
-          by: e.by,
-          target: target || undefined,
-          follow: target || undefined,
-          stallTime: e.heli ? FX.arc.mineLife * HELI_MINE.stallScale : undefined,
-          size: e.by === 'player' ? this.arsenal.num('mine').splashRadius : FX.dome.endRadius,
-        });
+        this.weaponFx.fx('mine', e.x, my, e.z, { by: e.by, size: e.by === 'player' ? this.arsenal.num('mine').splashRadius : FX.mine.splash });
+        this.damageFx.burst(e.x, my + 0.2, e.z, 'mine', 1);
         const d = Math.hypot(e.x - s.x, my - s.y, e.z - s.z);
+        if (d < 45) this.bump(15 * (1 - d / 45) ** 2);
         audio.weapon('mine', undefined, { d: e.by === 'player' && d <= 8 ? 0 : d, pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, my, e.z, s) });
+      } else if (/** @type {string} */ (e.kind) === 'tesla') {
+        const from = (e.from != null ? byId.get(e.from) : null) ?? s;
+        const target = e.to != null ? byId.get(e.to) : null;
+        const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
+        this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, target: to, follow: target ?? undefined, stallTime: 0.7 });
+      } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
+        const gy = groundAt(e.x, e.z);
+        this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
       }
     }
 
@@ -1584,18 +1603,14 @@ export class Drive {
       const dropY = m.dropY !== undefined ? Math.max(gy, m.dropY) : gy;
       const f = m.fallFrac ?? 1;
       const y = m.falling ? gy + (dropY - gy) * (1 - f * f) : gy;
-      if (this.mineViews[i]) {
-        this.mineViews[i].x = m.x;
-        this.mineViews[i].y = y;
-        this.mineViews[i].z = m.z;
-        this.mineViews[i].groundY = gy;
-        this.mineViews[i].armed = m.armed;
-        this.mineViews[i].by = m.by;
-        this.mineViews[i].heli = !!m.heli;
-        this.mineViews[i].falling = !!m.falling;
-      } else {
-        this.mineViews[i] = { x: m.x, y, z: m.z, groundY: gy, armed: m.armed, by: m.by, heli: !!m.heli, falling: !!m.falling };
+      const seen = (this.mineViews[i] ??= { x: NaN, y, z: NaN, armed: false, by: m.by, near: Infinity, gx: 0, gz: 0 });
+      if (seen.x !== m.x || seen.z !== m.z) {
+        seen.gx = (groundAt(m.x + 1, m.z) - groundAt(m.x - 1, m.z)) / 2;
+        seen.gz = (groundAt(m.x, m.z + 1) - groundAt(m.x, m.z - 1)) / 2;
       }
+      seen.near = m.by === 'player' ? Infinity : Math.hypot(s.x - m.x, s.z - m.z);
+      for (const a of this.traffic.agents) seen.near = Math.min(seen.near, Math.hypot(a.x - m.x, a.z - m.z));
+      Object.assign(seen, { x: m.x, y, z: m.z, groundY: gy, armed: m.armed, by: m.by, heli: !!m.heli, falling: !!m.falling });
     }
   }
 
@@ -1748,7 +1763,7 @@ export class Drive {
 
   /** The car is done for: the fireball, the wheels, over it goes if the hit was hard enough. @param {any} s @param {number} hit m/s @param {number} side its change of speed to the left */
   playerTotaled(s, hit, side) {
-    this.damageFx.burst(s.x, s.y + 0.6, s.z);
+    this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
     this.bump(20);
     audio.blast(0, 0);
@@ -1832,7 +1847,7 @@ export class Drive {
       this.damageFx.glass(a.x, a.y + 1, a.z, a.vx * 0.5, a.vz * 0.5, 18, a.y);
       for (let k = 0; k < 3; k++) this.oil.drop(a.x + (Math.random() - 0.5) * 3, a.y, a.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 0.9);
       if (b.blast) {
-        this.damageFx.burst(a.x, a.y + 0.5, a.z);
+        this.damageFx.burst(a.x, a.y + 0.5, a.z, /** @type {'car' | 'tank' | 'heavy'} */ (blastKindOf(a.kind.id)), 1, { yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length });
         if (d < 90) this.bump(5 * (1 - d / 90));
       }
       // An explosion covers the crash; with both it rings like a struck plate.
@@ -2671,7 +2686,7 @@ export class Drive {
     s.stallTime = 0;
     s.ignition = true;
     this.lastHull = s.hull;
-    this.damageFx.burst(s.x, s.y + 0.6, s.z);
+    this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
     this.flash(0.6);
     this.bump(14);
     audio.item('phoenix');
@@ -2994,7 +3009,7 @@ export class Drive {
     if (s.blowCount !== this.blowsSeen) {
       this.blowsSeen = s.blowCount;
       this.bump(9);
-      this.damageFx.burst(s.x - Math.sin(s.yaw) * 2, s.y + 0.3, s.z - Math.cos(s.yaw) * 2);
+      this.damageFx.burst(s.x + Math.sin(s.yaw) * 1.5, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.5, 'engine', 1, { yaw: s.yaw, vx: s.vx, vz: s.vz });
       audio.blast(2, 0, 'small');
       this.banner('ENGINE ON FIRE', { sub: 'GET TO A GARAGE BEFORE IT DIES', tone: 'bad', seconds: 3 });
     }

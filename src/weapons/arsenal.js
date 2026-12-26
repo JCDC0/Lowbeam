@@ -286,6 +286,22 @@ const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 
 /** When a broken turbo coughs, in shares of its wind-up. */
 export const COUGHS = [[0.16, 0.26], [0.4, 0.5], [0.62, 0.72]];
+/** What its engine revs up to at each cough and sinks to between them, as shares of the redline, and how fast (s). It catches at `caught` of the wind-up. */
+const REVS = { peaks: [0.7, 0.8, 0.9], low: 0.25, up: 0.1, down: 0.07, caught: 0.75 };
+/** The gaps in the burst of a broken turbo: when, in shares of the burst, at level 1 and at level 2, and how long (s). */
+const GAPS = { worst: [0.3, 0.62], bad: [0.45], long: 0.12 };
+
+/** The revs of an engine that a broken turbo winds up, as a share of the redline. @param {number} gone share of the wind-up @param {number} seconds it lasts */
+export function coughRevs(gone, seconds) {
+  let revs = REVS.low;
+  COUGHS.forEach(([at], i) => {
+    const t = (gone - at) * seconds;
+    if (t < 0) return;
+    const rise = REVS.peaks[i] - REVS.low;
+    revs = Math.max(revs, REVS.low + rise * (t < REVS.up ? t / REVS.up : Math.exp((REVS.up - t) / REVS.down)));
+  });
+  return revs;
+}
 
 /** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'sprint' | 'jammer' | 'oil' | 'dump' | 'chain' | 'radio' | 'ghost' | 'scrap'} WeaponId */
 /** @typedef {'emp' | 'shockwave' | 'mine'} AiWeaponId */
@@ -295,7 +311,8 @@ export const COUGHS = [[0.16, 0.26], [0.4, 0.5], [0.62, 0.72]];
 /**
  * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
  * `phase` is a turbo's, `seconds` how much longer it lasts, `sick` how broken that turbo is, `short` whether it is TURBO SHOT, `coughs` how often it has coughed.
- * @typedef {{ push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', seconds: number, sick: number, short: boolean, coughs: number, oil: { width: number, hold: number } | null }} EngineOrder
+ * `revs` is what the engine turns at, as a share of the redline, while the clutch slips by `slip` (0 to 1); `gap` a hole in the burst of a broken one.
+ * @typedef {{ revs: number, slip: number, gap: boolean, push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', seconds: number, sick: number, short: boolean, coughs: number, oil: { width: number, hold: number } | null }} EngineOrder
  */
 /**
  * @typedef {{
@@ -570,7 +587,7 @@ export class Arsenal {
     this._oilLeft = 0;
     this._dumpLeft = 0;
     /** @type {EngineOrder} */
-    this.engine = { push: 0, torque: 1, leak: 0, phase: '', seconds: 0, sick: 0, short: false, coughs: 0, oil: null };
+    this.engine = { revs: 0, slip: 0, gap: false, push: 0, torque: 1, leak: 0, phase: '', seconds: 0, sick: 0, short: false, coughs: 0, oil: null };
     /** @type {number} */
     this._jamLeft = 0;
     /** @type {Set<number | string>} */
@@ -625,7 +642,7 @@ export class Arsenal {
     this._turboLeft = 0;
     this._turboElapsed = 0;
     this._charge = this._cap = this._tired = this._oilLeft = this._dumpLeft = 0;
-    Object.assign(this.engine, { push: 0, torque: 1, leak: 0, phase: '', oil: null });
+    Object.assign(this.engine, { push: 0, torque: 1, leak: 0, slip: 0, gap: false, phase: '', oil: null });
     this._jamLeft = 0;
     this._jammedHelis.clear();
     this._playerMines = [];
@@ -889,7 +906,8 @@ export class Arsenal {
     const e = this.engine;
     const turbo = this._blown;
     let cough = 0;
-    e.push = e.leak = 0;
+    e.push = e.leak = e.slip = 0;
+    e.gap = false;
     e.phase = '';
     let boost = 0;
     const stalled = this._playerStall > EPS;
@@ -908,6 +926,8 @@ export class Arsenal {
         cough = turbo.sick * (n >= 0 ? 0.85 : gone < 0.75 ? 0.4 : 0);
         if (n >= 0 && n !== this._cough) e.coughs++;
         this._cough = n;
+        e.revs = coughRevs(gone, turbo.charge);
+        e.slip = turbo.sick * clamp(gone / 0.08, 0, 1) * clamp((REVS.caught + 0.06 - gone) / 0.06, 0, 1);
       }
       if (this._charge <= EPS) {
         this._charge = 0;
@@ -918,6 +938,9 @@ export class Arsenal {
     } else if (this._turboLeft > EPS) {
       e.phase = 'burst';
       boost = this._stepTurbo(dt);
+      const holes = turbo.sick > 0.8 ? GAPS.worst : turbo.sick ? GAPS.bad : [];
+      e.gap = holes.some((at) => this._turboElapsed >= at * turbo.duration && this._turboElapsed < at * turbo.duration + GAPS.long);
+      if (e.gap) boost = 0;
       e.push = turbo.push * boost * clamp((this._cap - player.speed) / 6, 0, 1);
       if (this._turboLeft <= EPS) this._tired = this._recovery(turbo.tired);
     } else if (this._tired > EPS) {

@@ -7,19 +7,13 @@ import {
   armedTagAlpha,
   blinkOn,
   chargeBarStates,
-  chargeBlink,
-  chargeState,
-  easeOutCubic,
   empBoltActive,
   empBoltEpoch,
   hashSigned,
   jammerFlickerAlpha,
-  jammerWaveState,
-  mineDomeState,
-  mineLampOn,
+  mineBlinkHz,
   pickEarnReason,
   reticleSize,
-  shockwaveState,
   stallArcEpoch,
   stallArcVisible,
   stallOpacity,
@@ -33,71 +27,14 @@ function near(a, b, tol = 1e-6, msg = '') {
   assert.ok(Math.abs(a - b) <= tol, `${msg} expected ${b}, got ${a}`);
 }
 
-test('shockwave ring grows with ease-out cubic for player and Rhino', () => {
-  const p0 = shockwaveState(0, 'player');
-  near(p0.radius, 1.5, 1e-6, 'player start radius');
-  near(p0.wallRadius, 1.5 * 0.7, 1e-6, 'wall start radius');
-  near(p0.band, 2.2, 1e-6, 'start band');
-  near(p0.alpha, 0.85, 1e-6, 'start alpha');
-  assert.equal(p0.done, false);
-
-  const midT = 0.5;
-  const pMid = shockwaveState(FX.shockwave.life * midT, 'player');
-  near(easeOutCubic(midT), 0.875, 1e-6, 'easeOutCubic(0.5)');
-  near(pMid.radius, 1.5 + (22 - 1.5) * 0.875, 1e-6, 'player mid radius');
-  near(pMid.wallRadius, pMid.radius * 0.7, 1e-6, 'wall mid radius');
-  near(pMid.band, 1.3, 1e-6, 'mid band');
-  near(pMid.alpha, 0.425, 1e-6, 'mid alpha');
-
-  const pEnd = shockwaveState(FX.shockwave.life, 'player');
-  near(pEnd.radius, 22, 1e-6, 'player end radius');
-  near(pEnd.band, 0.4, 1e-6, 'end band');
-  near(pEnd.alpha, 0, 1e-6, 'end alpha');
-  assert.equal(pEnd.done, true);
-
-  const rEnd = shockwaveState(FX.shockwave.life, 'police');
-  near(rEnd.radius, 12, 1e-6, 'rhino end radius');
-  near(rEnd.wallRadius, 8.4, 1e-6, 'rhino wall end radius');
-  assert.equal(rEnd.done, true);
-});
-
-test('charge ring shrinks from 5 to 1.5 and blinks 10 Hz then 20 Hz in last 0.25 s', () => {
-  const c0 = chargeState(0);
-  near(c0.radius, 5, 1e-6);
-  assert.equal(c0.hz, 10);
-  assert.equal(c0.on, true);
-  assert.equal(chargeBlink(0.05), false);
-  assert.equal(chargeBlink(0.1), true);
-  assert.equal(chargeBlink(0.44), true);
-
-  const cFast = chargeState(0.45);
-  assert.equal(cFast.hz, 20);
-  assert.equal(chargeBlink(0.45), false);
-  assert.equal(chargeBlink(0.475), true);
-  assert.equal(chargeBlink(0.5), false);
-
-  const cEnd = chargeState(0.7);
-  near(cEnd.radius, 1.5, 1e-6);
-  assert.equal(cEnd.done, true);
-  assert.equal(cEnd.on, false);
-});
-
-test('mine lamp, dome, emp epochs, stall frames and fixed flicker pattern', () => {
-  assert.equal(mineLampOn(0.02, false), false);
-  assert.equal(mineLampOn(0.0, true), true);
-  assert.equal(mineLampOn(0.09, true), true);
-  assert.equal(mineLampOn(0.1, true), false);
-  assert.equal(mineLampOn(0.49, true), false);
-  assert.equal(mineLampOn(0.5, true), true);
-  assert.equal(mineLampOn(0.6, true), false);
-
-  const d0 = mineDomeState(0);
-  near(d0.radius, 0.6, 1e-6);
-  near(d0.alpha, 1, 1e-6);
-  const dEnd = mineDomeState(0.3);
-  near(dEnd.radius, 6, 1e-6);
-  near(dEnd.alpha, 0, 1e-6);
-  assert.equal(dEnd.done, true);
+test('a mine blinks faster the nearer a car comes, EMP epochs, stall frames and the fixed flicker pattern', () => {
+  const { slow, fast, from } = FX.mine.blink;
+  assert.equal(mineBlinkHz(Infinity), slow);
+  assert.equal(mineBlinkHz(from), slow);
+  near(mineBlinkHz(FX.mine.triggerRadius), fast, 1e-6);
+  assert.equal(mineBlinkHz(0), fast);
+  for (let d = 1; d < 60; d++) assert.ok(mineBlinkHz(d) >= mineBlinkHz(d + 1));
+  assert.ok(mineBlinkHz(12) > 3 * slow, 'soon enough to be seen');
 
   assert.equal(empBoltActive(0), true);
   assert.equal(empBoltActive(0.27), true);
@@ -165,11 +102,7 @@ test('racer visual curves, threat labels, fire timings and armed tag alpha match
   near(HUD.fireFlashTime, 0.12, 1e-6);
   assert.equal(HUD.fireJumpPx, 3);
   assert.equal(FX.emp.racerColor, 0xb060ff);
-  assert.equal(FX.shockwave.racerColor, 0xb060ff);
   assert.equal(FX.mine.racerColor, 0xb060ff);
-  near(shockwaveState(FX.shockwave.life, 'racer').radius, 12, 1e-6);
-  assert.equal(chargeState(0.6, 'racer').done, true);
-  assert.equal(chargeState(0.4, 'racer').hz, 20);
 
   assert.equal(threatLabel({ kind: 'emp', by: 'police' }), 'POLICE EMP');
   assert.equal(threatLabel({ kind: 'emp', by: 'racer' }), 'RACER EMP');
@@ -183,15 +116,7 @@ test('racer visual curves, threat labels, fire timings and armed tag alpha match
   near(armedTagAlpha(80), 0, 1e-6);
 });
 
-test('jammer static wave expands once and flicker stays faint green', () => {
-  const j0 = jammerWaveState(0);
-  near(j0.radius, FX.jammer.startRadius, 1e-6);
-  assert.equal(j0.done, false);
-  assert.ok(j0.alpha > 0 && j0.alpha <= FX.jammer.alphaStart);
-  const jEnd = jammerWaveState(FX.jammer.life);
-  near(jEnd.radius, FX.jammer.endRadius, 1e-6);
-  assert.equal(jEnd.done, true);
-  assert.equal(jEnd.alpha, 0);
+test('the jammer flickers faint green', () => {
   const fa = jammerFlickerAlpha(0.25);
   assert.ok(fa > 0 && fa <= FX.jammer.flickerAlpha);
 });

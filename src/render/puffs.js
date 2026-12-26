@@ -1,7 +1,6 @@
 /**
  * The game's single particle system: lit billowing smoke, additive noise-shaped
- * fire tongues, and rising embers. One draw call per pool (smoke 420, fire 220,
- * embers 80). Smoke stretches along its velocity against the camera above 6 m/s,
+ * fire tongues, and rising embers. One draw call per pool (`PUFF_POOL`). Smoke stretches along its velocity against the camera above 6 m/s,
  * erodes by noise as it ages, takes orange light from below near a fire for its
  * first 15%, and fades softly over the last 0.25 m above its ground height.
  */
@@ -9,7 +8,7 @@
 import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
 
-export const PUFF_POOL = { smoke: 420, fire: 220, embers: 80 };
+export const PUFF_POOL = { smoke: 700, fire: 460, embers: 200 };
 /** Slow shared wind vector of exact magnitude 1.2 m/s. */
 export const WIND = { x: 0.96, z: 0.72 };
 
@@ -366,6 +365,8 @@ export class Puffs {
     this.sGrow = new Float32Array(nSmoke * 2);
     this.sTint = new Float32Array(nSmoke * 6);
     this.sDrag = new Float32Array(nSmoke);
+    this.sBrake = new Float32Array(nSmoke);
+    this.sFall = new Float32Array(nSmoke);
     this.sNext = 0;
 
     this.smokeGeo = new THREE.InstancedBufferGeometry();
@@ -544,8 +545,8 @@ export class Puffs {
    *   vx?: number, vy?: number, vz?: number,
    *   life?: number, s0?: number, s1?: number, alpha?: number,
    *   c0?: number[], c1?: number[], spread?: number,
-   *   groundY?: number, fire?: number, drag?: number
-   * }} o
+   *   groundY?: number, fire?: number, drag?: number, brake?: number, fall?: number
+   * }} o `brake` slows its climb (a share a second), `fall` pulls it down (m/s2)
    */
   smoke(o) {
     const i = this.sNext;
@@ -587,6 +588,8 @@ export class Puffs {
     this.sFloor[i2] = o.groundY ?? (o.y - 10);
     this.sFloor[i2 + 1] = o.fire ?? 0;
     this.sDrag[i] = o.drag ?? 1.05;
+    this.sBrake[i] = o.brake ?? 0;
+    this.sFall[i] = o.fall ?? 0;
     this._smokeDirty = true;
   }
 
@@ -697,6 +700,8 @@ export class Puffs {
     const sGrow = this.sGrow;
     const sTint = this.sTint;
     const sDrag = this.sDrag;
+    const sBrake = this.sBrake;
+    const sFall = this.sFall;
     const sFloor = this.sFloor;
     const wx = WIND.x;
     const wz = WIND.z;
@@ -717,6 +722,7 @@ export class Puffs {
       const k = Math.min(1, sDrag[i] * dt);
       sVel[i3] += (wx - sVel[i3]) * k;
       sVel[i3 + 2] += (wz - sVel[i3 + 2]) * k;
+      if (sBrake[i] || sFall[i]) sVel[i3 + 1] += -sVel[i3 + 1] * Math.min(1, sBrake[i] * dt) - sFall[i] * dt;
       sPos[i3] += sVel[i3] * dt;
       sPos[i3 + 1] += sVel[i3 + 1] * dt;
       sPos[i3 + 2] += sVel[i3 + 2] * dt;
@@ -725,7 +731,8 @@ export class Puffs {
       const i2 = i * 2;
       const su = Math.sqrt(u);
       sParams[i4] = sGrow[i2] + (sGrow[i2 + 1] - sGrow[i2]) * su;
-      const fadeIn = u < 0.12 ? u / 0.12 : 1;
+      // There within a tenth of a second, however long it hangs in the air after.
+      const fadeIn = Math.min(1, Math.max(u / 0.12, sAge[i] / 0.1));
       sParams[i4 + 1] = sBase[i] * fadeIn * (1 - u * u * 0.88);
       sParams[i4 + 2] = u;
       const i6 = i * 6;

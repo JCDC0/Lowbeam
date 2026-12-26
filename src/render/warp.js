@@ -1,83 +1,83 @@
 /**
- * Pure screen-warp state for shockwaves, EMP hits, mines and implosions.
+ * What bends the picture: the fronts of shockwaves and blasts, EMP hits, and the air a car draws in before it fires a shockwave (`suck`, rings that
+ * run inward, and `pull`, all of it that is near).
  * No three.js, no DOM, no randomness.
  */
 
 import { clamp } from '../core/mathx.js';
 
 /** Maximum active or queued warp entries held at once; the weakest gives way. */
-export const MAX_WARPS = 6;
-/** Chromatic red/blue split as a share of the radial push. */
-export const WARP_SPLIT = 0.35;
+export const MAX_WARPS = 8;
+/** Chromatic red/blue split as a share of the push. */
+export const WARP_SPLIT = 0.22;
 
-/** Timing, width, size and push rules per warp kind. */
+/**
+ * Each kind: how long it lasts, its ring's width in meters and what that gains a meter it has run (a thin ring far off bends next to nothing in
+ * the picture), how far it pushes the picture (a share of its height; above 0 what is seen is drawn toward the middle), and how much of the
+ * light it gathers: a bright rim before the ring and dark air behind it.
+ */
 export const WARP_SPECS = {
-  shockwave: { life: 0.75, width: 3.2, push: 0.065, defaultSize: 22, echoDelay: 0.12, echoScale: 0.5 },
-  emp: { life: 0.5, width: 2.4, push: 0.04, defaultSize: 7 },
-  mine: { life: 0.6, width: 2.6, push: 0.05, defaultSize: 6 },
-  implode: { life: 0.22, width: 2, push: -0.03, defaultSize: 5 },
+  shockwave: { life: 1, width: 1.7, spread: 0.13, push: -0.085, light: 1, defaultSize: 22 },
+  blast: { life: 0.42, width: 1.3, spread: 0.12, push: -0.05, light: 0.7, defaultSize: 8 },
+  emp: { life: 0.5, width: 2.4, spread: 0, push: 0.04, light: 0, defaultSize: 7 },
+  suck: { life: 0.7, width: 1.5, spread: 0.12, push: 0.1, light: 0.8, defaultSize: 7 },
+  pull: { life: 0.7, width: 2, spread: 0, push: 0.07, light: 0.35, defaultSize: 2.8 },
 };
 
-/** How much wider a shockwave's ring gets a meter it has run: a thin one far off bends next to nothing in the picture. */
-export const SPREAD = 0.25;
+/** A shockwave's second front: how much later, thinner and weaker it is. */
+export const ECHO = { delay: 0.15, width: 0.45, push: 0.55 };
+/** The least radius of a front, meters. */
+const START = 2.2;
+/** How many rings a car draws in while it charges, each faster and stronger than the one before. */
+export const GULPS = 3;
 
 const EPS = 1e-9;
 
 /**
- * @typedef {'shockwave' | 'emp' | 'mine' | 'implode'} WarpKind
+ * @typedef {keyof typeof WARP_SPECS} WarpKind
  * @typedef {{ x: number, y?: number, z: number }} FollowTarget
- * @typedef {{ size?: number, follow?: FollowTarget | null, scale?: number }} WarpOptions
- * @typedef {{ x: number, y: number, z: number, r: number, width: number, push: number, split: number }} WarpItem
- * @typedef {{
- *   kind: WarpKind,
- *   x: number, y: number, z: number,
- *   size: number,
- *   follow: FollowTarget | null,
- *   scale: number,
- *   age: number,
- *   life: number,
- *   width: number,
- *   basePush: number,
- * }} WarpSlot
+ * @typedef {{ size?: number, follow?: FollowTarget | null, scale?: number, life?: number }} WarpOptions
+ * @typedef {{ x: number, y: number, z: number, r: number, width: number, push: number, split: number, light: number }} WarpItem
+ * @typedef {{ kind: WarpKind, size: number, follow: FollowTarget | null, scale: number, thin: number, age: number, life: number, item: WarpItem }} WarpSlot
  */
 
-/** @param {WarpSlot} slot @returns {number} */
-function slotStrength(slot) {
-  const k = clamp(Math.max(0, slot.age) / slot.life, 0, 1);
-  const base = Math.abs(slot.basePush * slot.scale);
-  if (slot.kind === 'shockwave') return base * Math.pow(1 - k, 1.3);
-  if (slot.kind === 'emp') return base * (1 - k);
-  if (slot.kind === 'mine') return base * Math.pow(1 - k, 1.5);
-  return base;
+/** How far a shockwave's front has run at `k` (0 to 1) of its life, as a share of the whole way: out fast, then ever slower. @param {number} k */
+export const frontAt = (k) => 1 - (1 - clamp(k, 0, 1)) ** 2.4;
+
+/** The share of a charge's way in that its ring is at, and how strong the charge is by then. @param {number} k 0 to 1 @returns {{ way: number, power: number }} */
+export function gulpAt(k) {
+  // Each gulp is shorter than the last.
+  const u = clamp(k, 0, 1) ** 1.45 * GULPS;
+  const n = Math.min(GULPS - 1, Math.floor(u));
+  return { way: Math.min(1, u - n), power: (n + 1) / GULPS };
 }
 
-/** @param {WarpSlot} slot @returns {WarpItem} */
-function evalSlot(slot) {
+/** @param {WarpSlot} slot */
+function evaluate(slot) {
+  const spec = WARP_SPECS[slot.kind];
   const k = clamp(slot.age / slot.life, 0, 1);
-  let r = 0;
-  let push = 0;
-  if (slot.kind === 'shockwave') {
-    r = slot.size * (1 - Math.pow(1 - k, 2.2));
-    push = slot.basePush * slot.scale * Math.pow(1 - k, 1.3);
+  const { item } = slot;
+  let fade = 1 - k;
+  if (slot.kind === 'suck') {
+    const { way, power } = gulpAt(k);
+    item.r = slot.size * (1 - way);
+    fade = power * Math.sin(Math.PI * Math.min(1, way * 1.15 + 0.05));
+  } else if (slot.kind === 'pull') {
+    // It trembles harder the nearer it is to breaking.
+    item.r = slot.size * (1 - 0.45 * k);
+    fade = k * k * (0.8 + 0.2 * Math.sin(70 * slot.age));
   } else if (slot.kind === 'emp') {
-    r = WARP_SPECS.emp.defaultSize * k;
-    push = slot.basePush * slot.scale * (1 - k) * (0.6 + 0.4 * Math.sin(90 * slot.age));
-  } else if (slot.kind === 'mine') {
-    r = slot.size * k;
-    push = slot.basePush * slot.scale * Math.pow(1 - k, 1.5);
+    item.r = slot.size * k;
+    fade *= 0.6 + 0.4 * Math.sin(90 * slot.age);
   } else {
-    r = WARP_SPECS.implode.defaultSize * (1 - k);
-    push = slot.basePush * slot.scale;
+    // It starts at the car's skin: inside it, it would only scramble the car.
+    item.r = slot.size * Math.max(frontAt(k), Math.min(1, START / slot.size));
+    fade **= 0.7;
   }
-  return {
-    x: slot.x,
-    y: slot.y,
-    z: slot.z,
-    r,
-    width: slot.width + (slot.kind === 'shockwave' ? SPREAD * r : 0),
-    push,
-    split: push * WARP_SPLIT,
-  };
+  item.width = (spec.width + spec.spread * item.r) * slot.thin;
+  item.push = spec.push * slot.scale * fade;
+  item.split = item.push * WARP_SPLIT;
+  item.light = spec.light * Math.min(1, slot.scale) * fade;
 }
 
 /** Holds at most `MAX_WARPS` screen warps and evaluates their shader list each frame. */
@@ -90,7 +90,7 @@ export class Warps {
   }
 
   /**
-   * Queues a warp at `(x, y, z)`. Shockwaves add a second echo ring 0.12 s behind at half push.
+   * Starts a warp at `(x, y, z)`. A shockwave has a second, thinner front behind the first.
    * @param {WarpKind} kind
    * @param {number} x
    * @param {number} y
@@ -100,38 +100,19 @@ export class Warps {
   add(kind, x, y, z, o = {}) {
     const spec = WARP_SPECS[kind];
     if (!spec) return;
-    const scale = Number.isFinite(o.scale) ? Math.max(0, o.scale) : 1;
-    const follow = o.follow || null;
-    const wx = follow && Number.isFinite(follow.x) ? follow.x : (Number.isFinite(x) ? x : 0);
-    const wy = follow && Number.isFinite(follow.y) ? follow.y : (Number.isFinite(y) ? y : 0);
-    const wz = follow && Number.isFinite(follow.z) ? follow.z : (Number.isFinite(z) ? z : 0);
-    const size = Number.isFinite(o.size) ? Math.max(0, o.size) : spec.defaultSize;
-    this._insert({
-      kind,
-      x: wx,
-      y: wy,
-      z: wz,
-      size,
-      follow,
-      scale,
-      age: 0,
-      life: spec.life,
-      width: spec.width,
-      basePush: spec.push,
-    });
-    if (kind === 'shockwave') {
+    const finite = (/** @type {any} */ v, /** @type {number} */ other) => (Number.isFinite(v) ? v : other);
+    const f = o.follow;
+    const scale = Math.max(0, finite(o.scale, 1));
+    for (const echo of kind === 'shockwave' ? [false, true] : [false]) {
       this._insert({
         kind,
-        x: wx,
-        y: wy,
-        z: wz,
-        size,
-        follow,
-        scale: scale * WARP_SPECS.shockwave.echoScale,
-        age: -WARP_SPECS.shockwave.echoDelay,
-        life: spec.life,
-        width: spec.width,
-        basePush: spec.push,
+        size: Math.max(0, finite(o.size, spec.defaultSize)),
+        follow: f || null,
+        scale: scale * (echo ? ECHO.push : 1),
+        thin: echo ? ECHO.width : 1,
+        age: echo ? -ECHO.delay : 0,
+        life: Math.max(0.05, finite(o.life, spec.life)),
+        item: { x: finite(f?.x, finite(x, 0)), y: finite(f?.y, finite(y, 0)), z: finite(f?.z, finite(z, 0)), r: 0, width: spec.width, push: 0, split: 0, light: 0 },
       });
     }
     this._sync();
@@ -148,10 +129,11 @@ export class Warps {
       const slot = this._slots[i];
       slot.age += stepDt;
       if (slot.age + EPS >= slot.life) continue;
-      if (slot.follow) {
-        if (Number.isFinite(slot.follow.x)) slot.x = slot.follow.x;
-        if (Number.isFinite(slot.follow.y)) slot.y = slot.follow.y;
-        if (Number.isFinite(slot.follow.z)) slot.z = slot.follow.z;
+      const { follow, item } = slot;
+      if (follow) {
+        if (Number.isFinite(follow.x)) item.x = follow.x;
+        if (Number.isFinite(follow.y)) item.y = /** @type {number} */ (follow.y);
+        if (Number.isFinite(follow.z)) item.z = follow.z;
       }
       this._slots[write++] = slot;
     }
@@ -171,18 +153,10 @@ export class Warps {
       this._slots.push(slot);
       return;
     }
-    let weakestIdx = 0;
-    let weakestVal = slotStrength(this._slots[0]);
-    for (let i = 1; i < this._slots.length; i++) {
-      const v = slotStrength(this._slots[i]);
-      if (v < weakestVal) {
-        weakestVal = v;
-        weakestIdx = i;
-      }
-    }
-    if (slotStrength(slot) >= weakestVal) {
-      this._slots[weakestIdx] = slot;
-    }
+    const strength = (/** @type {WarpSlot} */ s) => Math.abs(WARP_SPECS[s.kind].push) * s.scale * (1 - clamp(s.age / s.life, 0, 1));
+    let weakest = 0;
+    for (let i = 1; i < this._slots.length; i++) if (strength(this._slots[i]) < strength(this._slots[weakest])) weakest = i;
+    if (strength(slot) >= strength(this._slots[weakest])) this._slots[weakest] = slot;
   }
 
   _sync() {
@@ -190,7 +164,8 @@ export class Warps {
     for (let i = 0; i < this._slots.length; i++) {
       const slot = this._slots[i];
       if (slot.age < 0) continue;
-      this.list[out++] = evalSlot(slot);
+      evaluate(slot);
+      this.list[out++] = slot.item;
     }
     this.list.length = out;
   }

@@ -213,7 +213,7 @@ const _localDir = new THREE.Vector3(0.3, 0.85, 0.4).normalize();
 
 function resetAll() {
   damageFx.puffs.clear();
-  damageFx.bursts.length = 0;
+  for (const b of damageFx.bursts) b.live = false;
   damageFx.owed.clear();
   damageFx.emberOwed.clear();
   damageFx.fires.length = 0;
@@ -314,7 +314,7 @@ function updateInfo() {
     '1 backfire  2 nitrous  3 hurt  4 engine fire  5 burning car  6 explosion  7 oil  8 wheel',
     'R restart   T skip burn to 13s   P toss panels   drag orbit   wheel zoom',
     `scene: ${activeScene} (${SCENES[activeScene - 1]})   time: ${sceneClock.toFixed(2)} s`,
-    `puffs: smoke ${c.smoke}/420  fire ${c.fire}/220  embers ${c.embers}/80  step: ${damageFx.puffs.lastStepMs.toFixed(3)} ms`,
+    `puffs: smoke ${c.smoke}/${damageFx.puffs.nSmoke}  fire ${c.fire}/${damageFx.puffs.nFire}  embers ${c.embers}/${damageFx.puffs.nEmber}  step: ${damageFx.puffs.lastStepMs.toFixed(3)} ms`,
     `fires: ${damageFx.fires.length}  oil: ${oil.list.length}  debris: ${debris.list.length}`,
   ].join('\n');
 }

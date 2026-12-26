@@ -7,12 +7,10 @@ import { clamp, lerp } from '../core/mathx.js';
 
 /** Visual dimensions, colors and timings for weapon world effects. */
 export const FX = {
-  warpDim: 0.35,
   pools: {
-    rings: 6,
-    sparks: 48,
-    mines: 8,
-    arcs: 6,
+    waves: 8,
+    mines: 32,
+    arcs: 8,
   },
   emp: {
     segments: 9,
@@ -24,6 +22,9 @@ export const FX = {
     color: 0x7fe4ff,
     racerColor: 0xb060ff,
     coreColor: 0xffffff,
+    /** TESLA COIL's bolt against an EMP's: thinner, and it hardly moves the air. */
+    teslaWidth: 0.4,
+    teslaWarp: 0.45,
     playerStallTime: 3.5,
     policeStallTime: 1.6,
     racerStallTime: 1.4,
@@ -36,85 +37,42 @@ export const FX = {
     maxLen: 0.9,
     jitter: 0.12,
     rethrow: 0.07,
-    mineLife: 0.8,
     color: 0x7fe4ff,
     racerColor: 0xb060ff,
   },
+  /** Shockwaves are air: a warp of the picture (`render/warp.js`) and the road's dust, lifted behind the front. `bare` is the dust with WARP switched off, when it is all there is. */
   shockwave: {
-    segments: 24,
-    startRadius: 1.5,
-    endRadius: 22,
-    rhinoEndRadius: 12,
-    racerEndRadius: 12,
-    life: 0.42,
-    bandStart: 2.2,
-    bandEnd: 0.4,
-    alphaStart: 0.85,
-    alphaEnd: 0,
-    wallHeight: 1.6,
-    wallQuads: 16,
-    wallRadiusFrac: 0.7,
-    wallAlphaScale: 0.65,
-    playerColor: 0xffb347,
-    policeColor: 0xff4a3a,
-    racerColor: 0xb060ff,
-    sparks: 16,
-    sparkSpeedMin: 14,
-    sparkSpeedMax: 22,
-    sparkLifeMin: 0.36,
-    sparkLifeMax: 0.56,
+    radius: 22,
+    policeRadius: 12,
+    life: 0.95,
+    haze: { puffs: 64, alpha: 0.12 },
+    bare: { puffs: 72, alpha: 0.6 },
     cameraBump: 6,
   },
+  /** Air that a police car or a racer sucks in before its shockwave breaks. */
   charge: {
-    segments: 24,
-    startRadius: 5,
-    endRadius: 1.5,
-    band: 0.45,
+    radius: 7,
     life: 0.7,
     racerLife: 0.6,
-    color: 0xff4a3a,
-    racerColor: 0xb060ff,
-    blinkSlowHz: 10,
-    blinkFastHz: 20,
-    fastTail: 0.25,
+    haze: { puffs: 34, alpha: 0.5 },
+    bare: { puffs: 44, alpha: 0.6 },
   },
   mine: {
-    sides: 8,
-    radius: 0.45,
-    height: 0.16,
-    bodyColor: 0x24272c,
-    rimColor: 0xd8a520,
-    lampOffColor: 0x16191e,
-    lampPeriod: 0.5,
-    lampOn: 0.1,
     playerColor: 0x40e0ff,
     policeColor: 0xff3020,
     racerColor: 0xb060ff,
-    flareSize: 1.4,
-    warnRange: 60,
+    flareSize: 1.6,
     triggerRadius: 2.6,
-    warnSegments: 24,
-  },
-  dome: {
-    rings: 5,
-    sides: 10,
-    startRadius: 0.6,
-    endRadius: 6,
-    life: 0.3,
-    sparks: 14,
+    splash: 6,
+    /** Blinks a second with nobody near and with a car on it, and from how far off it gets faster (m). */
+    blink: { slow: 1.6, fast: 14, from: 40 },
+    lampOn: 0.42,
+    lampOff: 0.22,
   },
   jammer: {
     color: 0x59e08a,
-    startRadius: 1.5,
-    endRadius: 24,
+    radius: 24,
     life: 0.65,
-    bandStart: 1.6,
-    bandEnd: 0.35,
-    alphaStart: 0.72,
-    alphaEnd: 0,
-    wallHeight: 1.4,
-    wallRadiusFrac: 0.75,
-    wallAlphaScale: 0.4,
     staticHz: 24,
     flickerAlpha: 0.24,
     duration: 9,
@@ -168,17 +126,6 @@ export const EARN_LABELS = {
 const EPS = 1e-9;
 
 /**
- * Cubic ease-out curve `1 - (1 - t)^3`, clamped to [0, 1].
- * @param {number} t
- * @returns {number}
- */
-export function easeOutCubic(t) {
-  const u = clamp(t, 0, 1);
-  const inv = 1 - u;
-  return 1 - inv * inv * inv;
-}
-
-/**
  * Deterministic signed hash in [-1, 1) from an integer seed.
  * @param {number} seed
  * @returns {number}
@@ -204,48 +151,6 @@ export function blinkOn(time, hz, duty = 0.5) {
 }
 
 /**
- * Shockwave ring geometry and opacity at `age` seconds.
- * @param {number} age
- * @param {'player' | 'police' | 'racer'} [by]
- */
-export function shockwaveState(age, by = 'player') {
-  const cfg = FX.shockwave;
-  const t = clamp(age / cfg.life, 0, 1);
-  const e = easeOutCubic(t);
-  const end = by === 'police' ? cfg.rhinoEndRadius : by === 'racer' ? cfg.racerEndRadius : cfg.endRadius;
-  const radius = lerp(cfg.startRadius, end, e);
-  return {
-    t,
-    radius,
-    wallRadius: radius * cfg.wallRadiusFrac,
-    band: lerp(cfg.bandStart, cfg.bandEnd, t),
-    alpha: lerp(cfg.alphaStart, cfg.alphaEnd, t),
-    done: age + EPS >= cfg.life,
-  };
-}
-
-/**
- * Jammer green static ring geometry and opacity at `age` seconds.
- * @param {number} age
- */
-export function jammerWaveState(age) {
-  const cfg = FX.jammer;
-  const t = clamp(age / cfg.life, 0, 1);
-  const e = easeOutCubic(t);
-  const radius = lerp(cfg.startRadius, cfg.endRadius, e);
-  const staticEpoch = Math.floor((Math.max(0, age) + EPS) * cfg.staticHz);
-  const flicker = 0.7 + 0.3 * Math.abs(hashSigned(staticEpoch * 37 + 11));
-  return {
-    t,
-    radius,
-    wallRadius: radius * cfg.wallRadiusFrac,
-    band: lerp(cfg.bandStart, cfg.bandEnd, t),
-    alpha: lerp(cfg.alphaStart, cfg.alphaEnd, t) * flicker,
-    done: age + EPS >= cfg.life,
-  };
-}
-
-/**
  * Faint pulsing green flicker opacity around the car while the jammer runs.
  * @param {number} time seconds
  * @returns {number}
@@ -255,67 +160,11 @@ export function jammerFlickerAlpha(time) {
   return FX.jammer.flickerAlpha * (0.55 + 0.45 * Math.abs(hashSigned(epoch * 53 + 7)));
 }
 
-/**
- * Charge ring blink pattern: 10 Hz initially, switching cleanly to 20 Hz for the last 0.25 s.
- * @param {number} age
- * @param {'police' | 'racer'} [by]
- * @returns {boolean}
- */
-export function chargeBlink(age, by = 'police') {
-  if (age < 0) return false;
-  const cfg = FX.charge;
-  const life = by === 'racer' ? cfg.racerLife : cfg.life;
-  const switchAt = life - cfg.fastTail;
-  if (age + EPS < switchAt) {
-    return Math.floor((age + EPS) * cfg.blinkSlowHz * 2) % 2 === 0;
-  }
-  return (Math.floor((age - switchAt + EPS) * cfg.blinkFastHz * 2) + 1) % 2 === 0;
-}
-
-/**
- * Charge ring state at `age` seconds for a police Rhino (0.7 s) or racer (0.6 s).
- * @param {number} age
- * @param {'police' | 'racer'} [by]
- */
-export function chargeState(age, by = 'police') {
-  const cfg = FX.charge;
-  const life = by === 'racer' ? cfg.racerLife : cfg.life;
-  const t = clamp(age / life, 0, 1);
-  const left = Math.max(0, life - age);
-  const hz = left <= cfg.fastTail + EPS ? cfg.blinkFastHz : cfg.blinkSlowHz;
-  return {
-    t,
-    radius: lerp(cfg.startRadius, cfg.endRadius, t),
-    hz,
-    on: age >= 0 && age + EPS < life ? chargeBlink(age, by) : false,
-    done: age + EPS >= life,
-  };
-}
-
-/**
- * Mine top lamp state: dark until armed, then on 0.1 s of every 0.5 s.
- * @param {number} time seconds
- * @param {boolean} armed
- * @returns {boolean}
- */
-export function mineLampOn(time, armed) {
-  if (!armed || time < 0) return false;
-  return ((time + EPS) % FX.mine.lampPeriod) < FX.mine.lampOn;
-}
-
-/**
- * Mine detonation wire dome radius and opacity at `age` seconds.
- * @param {number} age
- */
-export function mineDomeState(age) {
-  const cfg = FX.dome;
-  const t = clamp(age / cfg.life, 0, 1);
-  return {
-    t,
-    radius: lerp(cfg.startRadius, cfg.endRadius, t),
-    alpha: 1 - t,
-    done: age + EPS >= cfg.life,
-  };
+/** How often a mine's lamp blinks a second with the nearest car `d` meters away. @param {number} d */
+export function mineBlinkHz(d) {
+  const { slow, fast, from } = FX.mine.blink;
+  const k = clamp((from - d) / (from - FX.mine.triggerRadius), 0, 1);
+  return slow + (fast - slow) * k * k;
 }
 
 /** @param {number} age @returns {boolean} */

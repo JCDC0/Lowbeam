@@ -738,7 +738,16 @@ test('both turbos wind up and leak, burst, are cut off and leave the engine tire
     else {
       assert.ok(Math.min(...of('charge').map((l) => l.torque)) < 0.2 && of('charge').at(-2).torque === 1, 'it nearly dies, and catches in the end');
       assert.equal(a.engine.coughs, 3);
+      // The clutch slips, the engine shoots up three times and sinks back, and holds again when it catches.
+      const revs = of('charge').map((l) => l.revs);
+      const peaks = revs.flatMap((r, i) => (i && i < revs.length - 1 && r > revs[i - 1] && r >= revs[i + 1] ? [r] : []));
+      assert.ok(peaks.length === 3 && peaks[0] > 0.6 && peaks[1] > peaks[0] && peaks[2] > peaks[1] && peaks[2] <= 0.9, peaks.join());
+      assert.ok(Math.max(...of('charge').map((l) => l.slip)) === w.sick && of('charge').at(-3).slip === 0);
+      const holes = of('burst').filter((l) => l.gap);
+      near(holes.length / 60, 0.24, 0.05, 'two gaps in the burst');
+      assert.ok(holes.every((l) => l.push === 0));
     }
+    if (level === 5) assert.ok(log.every((l) => l.slip === 0 && !l.gap));
     assert.equal(Math.max(...of('burst').map((l) => l.push)), WEAPONS[id].push);
     assert.equal(of('burst').at(-3).push, WEAPONS[id].push, 'cut off, not eased out');
     near(Math.min(...of('tired').map((l) => l.torque)), w.weak, 1e-6);
