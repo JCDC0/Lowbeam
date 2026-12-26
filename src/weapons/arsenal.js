@@ -844,6 +844,11 @@ export class Arsenal {
     return { effects, view, playerBoost, jam };
   }
 
+  /** Seconds the car or the engine needs to come round, less with TIRE CREW. @param {number} time */
+  _recovery(time) {
+    return time * (this.run?.recover ?? 1);
+  }
+
   /** The engine is dead: whatever drove it stops, and in a wreck there is nothing left to be tired. @param {boolean} wreck */
   quench(wreck) {
     this._charge = this._turboLeft = this._dumpLeft = 0;
@@ -889,7 +894,7 @@ export class Arsenal {
     let boost = 0;
     const stalled = this._playerStall > EPS;
     // An EMP that hits a turbo is the end of it, wound up or not.
-    if (stalled && this._turboLeft > EPS) this._tired = turbo.tired;
+    if (stalled && this._turboLeft > EPS) this._tired = this._recovery(turbo.tired);
     if (stalled) this._charge = this._turboLeft = 0;
     if (this._charge > EPS) {
       e.phase = 'charge';
@@ -914,7 +919,7 @@ export class Arsenal {
       e.phase = 'burst';
       boost = this._stepTurbo(dt);
       e.push = turbo.push * boost * clamp((this._cap - player.speed) / 6, 0, 1);
-      if (this._turboLeft <= EPS) this._tired = turbo.tired;
+      if (this._turboLeft <= EPS) this._tired = this._recovery(turbo.tired);
     } else if (this._tired > EPS) {
       e.phase = 'tired';
       this._tired = Math.max(0, this._tired - dt);
@@ -1557,9 +1562,10 @@ export class Arsenal {
       this._empCd = POLICE_WEAPONS.emp.cooldown;
       this._policeEmp = null;
     } else if (lock.time + EPS >= POLICE_WEAPONS.emp.lockTime) {
-      effects.push({ type: 'playerStall', time: POLICE_WEAPONS.emp.stallTime, by: 'police' });
+      const time = this._recovery(POLICE_WEAPONS.emp.stallTime);
+      effects.push({ type: 'playerStall', time, by: 'police' });
       effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from: lock.id, to: null });
-      this._playerStall = Math.max(this._playerStall, POLICE_WEAPONS.emp.stallTime);
+      this._playerStall = Math.max(this._playerStall, time);
       this._cancelPlayerLocks();
       this._peace = POLICE_WEAPONS.hitPeace;
       this._empCd = POLICE_WEAPONS.emp.cooldown;
@@ -1771,9 +1777,10 @@ export class Arsenal {
 
     lock.time += stepDt;
     if (lock.time + EPS >= RACER_WEAPONS.emp.lockTime) {
-      effects.push({ type: 'playerStall', time: RACER_WEAPONS.emp.stallTime, by: 'racer' });
+      const time = this._recovery(RACER_WEAPONS.emp.stallTime);
+      effects.push({ type: 'playerStall', time, by: 'racer' });
       effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'racer', from: lock.id, to: null });
-      this._playerStall = Math.max(this._playerStall, RACER_WEAPONS.emp.stallTime);
+      this._playerStall = Math.max(this._playerStall, time);
       this._cancelPlayerLocks();
       this._peace = RACER_WEAPONS.hitPeace;
       this._racerEmpCd.set(lock.id, RACER_WEAPONS.emp.cooldown);

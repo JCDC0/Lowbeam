@@ -1,0 +1,133 @@
+/**
+ * Pure EMP driving-spasm schedules for stalled traffic cars and the player.
+ * Seeded via `makeRng` with no randomness from `Math.random`. No three.js, no DOM.
+ */
+
+import { makeRng } from '../core/rng.js';
+
+/** @typedef {'dead' | 'stuck' | 'locked' | 'twitch'} SpasmKind */
+/** @typedef {{ kind: SpasmKind, from: number, to: number, steer: number }} SpasmFit */
+/** @typedef {SpasmFit | { kind: 'back' }} ActiveFit */
+/** @typedef {'stuck' | 'locked' | 'twitch'} PlayerFitKind */
+/** @typedef {{ kind: PlayerFitKind, from: number, to: number, steer: number }} PlayerFit */
+
+export const SPASM_BACK = 0.6;
+export const SPASM_FIT_MIN = 0.35;
+export const SPASM_FIT_MAX = 0.85;
+export const SPASM_SINGLE_BELOW = 1.2;
+export const SPASM_STEER_MIN = 0.45;
+export const SPASM_FLIP_CHANCE = 0.8;
+
+export const PLAYER_FIT_GAP_MIN = 0.45;
+export const PLAYER_FIT_GAP_MAX = 0.8;
+export const PLAYER_FIT_LENGTH = 0.25;
+export const PLAYER_FIT_SAFE_END = 0.4;
+export const PLAYER_FIT_STEER = 0.3;
+
+const KINDS = /** @type {readonly SpasmKind[]} */ (['dead', 'stuck', 'locked', 'twitch']);
+const FIRST_WEIGHTS = [0.35, 0.25, 0.25, 0.15];
+// Calibrated so excluding the previous kind preserves the 35/25/25/15 stationary shares.
+const NEXT_WEIGHTS = [0.429, 0.226, 0.226, 0.119];
+const PLAYER_KINDS = /** @type {readonly PlayerFitKind[]} */ (['stuck', 'locked', 'twitch']);
+
+/**
+ * Picks one spasm kind from `weights`, skipping `prev` and skipping `stuck` once used twice.
+ * @param {ReturnType<typeof makeRng>} rng
+ * @param {SpasmKind | null} prev
+ * @param {number} stuckCount
+ * @returns {SpasmKind}
+ */
+function pickKind(rng, prev, stuckCount) {
+  const weights = prev === null ? FIRST_WEIGHTS : NEXT_WEIGHTS;
+  let sum = 0;
+  for (let i = 0; i < KINDS.length; i++) {
+    const k = KINDS[i];
+    if (k === prev || (k === 'stuck' && stuckCount >= 2)) continue;
+    sum += weights[i];
+  }
+  let roll = rng.next() * sum;
+  let last = /** @type {SpasmKind} */ ('dead');
+  for (let i = 0; i < KINDS.length; i++) {
+    const k = KINDS[i];
+    if (k === prev || (k === 'stuck' && stuckCount >= 2)) continue;
+    last = k;
+    roll -= weights[i];
+    if (roll <= 0) return k;
+  }
+  return last;
+}
+
+/**
+ * Builds the sequence of driving-spasm fits filling `[0, time - 0.6]` for a stalled vehicle.
+ * @param {number} seed @param {number} time total stall duration in seconds
+ * @returns {SpasmFit[]}
+ */
+export function spasmFor(seed, time) {
+  if (!Number.isFinite(time) || time <= SPASM_BACK) return [];
+  const end = time - SPASM_BACK;
+  const rng = makeRng(seed);
+  /** @type {SpasmFit[]} */
+  const fits = [];
+  /** @type {SpasmKind | null} */
+  let prev = null;
+  let prevSign = 1;
+  let stuckCount = 0;
+  let t = 0;
+  const singleOnly = time < SPASM_SINGLE_BELOW;
+
+  while (t < end - 1e-9) {
+    const remaining = end - t;
+    const dur = singleOnly || remaining <= SPASM_FIT_MAX
+      ? remaining
+      : rng.range(SPASM_FIT_MIN, Math.min(SPASM_FIT_MAX, remaining - SPASM_FIT_MIN));
+    const kind = pickKind(rng, prev, stuckCount);
+    if (kind === 'stuck') stuckCount++;
+    const sign = fits.length === 0 ? (rng.chance(0.5) ? 1 : -1) : (rng.chance(SPASM_FLIP_CHANCE) ? -prevSign : prevSign);
+    const steer = sign * rng.range(SPASM_STEER_MIN, 1);
+    fits.push({ kind, from: t, to: t + dur, steer });
+    prev = kind;
+    prevSign = sign;
+    t += dur;
+    if (singleOnly) break;
+  }
+
+  return fits;
+}
+
+/**
+ * Returns the fit active at elapsed stall time `t`, `{ kind: 'back' }` in the final 0.6 s, or null.
+ * @param {readonly SpasmFit[] | null | undefined} list @param {number} t
+ * @returns {ActiveFit | null}
+ */
+export function fitAt(list, t) {
+  if (!list || !Number.isFinite(t) || t < 0) return null;
+  for (let i = 0; i < list.length; i++) {
+    const f = list[i];
+    if (t >= f.from && t < f.to) return f;
+  }
+  const end = list.length ? list[list.length - 1].to : 0;
+  if (t >= end && t < end + SPASM_BACK) return { kind: 'back' };
+  return null;
+}
+
+/**
+ * Returns the milder player EMP malfunction active at elapsed time `t` of a `time`-second stall, or null.
+ * @param {number} seed @param {number} t @param {number} time
+ * @returns {PlayerFit | null}
+ */
+export function playerFit(seed, t, time) {
+  if (!Number.isFinite(t) || !Number.isFinite(time) || t < 0 || time <= PLAYER_FIT_SAFE_END) return null;
+  const end = time - PLAYER_FIT_SAFE_END;
+  if (t >= end) return null;
+  const rng = makeRng(seed);
+  let at = rng.range(PLAYER_FIT_GAP_MIN, PLAYER_FIT_GAP_MAX);
+  while (at + PLAYER_FIT_LENGTH <= end + 1e-9) {
+    const kind = rng.pick(/** @type {PlayerFitKind[]} */ ([...PLAYER_KINDS]));
+    const steer = kind === 'twitch' ? (rng.chance(0.5) ? PLAYER_FIT_STEER : -PLAYER_FIT_STEER) : 0;
+    const to = at + PLAYER_FIT_LENGTH;
+    if (t >= at && t < to) return { kind, from: at, to, steer };
+    if (t < at) return null;
+    at += rng.range(PLAYER_FIT_GAP_MIN, PLAYER_FIT_GAP_MAX);
+  }
+  return null;
+}

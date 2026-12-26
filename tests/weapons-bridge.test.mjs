@@ -244,27 +244,25 @@ test('near misses count once per oncoming agent per 3 seconds', () => {
   assert.equal(earnScene({ player: p, agents: [agent], time: 4.0, nearMissLog: log }).nearMisses, 1);
 });
 
-test('stalled unit coasts with bar and siren off and half turn rate, then comes back', () => {
+test('a stalled unit has its bar and siren off, turns no tighter than its tires let it, then comes back', () => {
   const net = makeNet();
   const sim = makeSim(net);
   const lane = net.lane('two-way', 1, 0);
   const u = spawnCar(sim, 'police', lane, 100, { x: 0, z: 100, yaw: 0, vx: 0, vz: 25, speed: 25, pursuit: 'chase', free: true });
   const player = makePlayer({ x: 40, z: 120, speed: 25, vx: 0, vz: 25 });
 
-  applyEffects([{ type: 'stall', id: u.id, time: 0.5, by: 'player' }], sim, player);
+  applyEffects([{ type: 'stall', id: u.id, time: 1.5, by: 'player' }], sim, player);
   assert.equal(barOn(u), false);
   assert.equal(sirenVoices([u], player, 1).length, 0);
 
-  const v0 = u.speed;
   const dt = 1 / 30;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 24; i++) {
+    const before = u.speed;
     sim.update(dt, player);
-    assert.equal(u.brake, 0);
+    assert.equal(barOn(u), false);
+    assert.ok(Math.abs(u.speed - before) <= 8.5 * dt + 1e-6 && Math.abs(u.yawRate) <= 8 / Math.max(1, Math.min(u.speed, before)) + 1e-6);
   }
-  assert.ok(u.speed < v0 && u.speed > v0 - 1.5);
-  assert.ok(u.yawRate > 0 && u.yawRate <= (0.5 * 8) / Math.max(1, u.speed) + 1e-6);
-
-  for (let i = 0; i < 20; i++) sim.update(dt, player);
+  for (let i = 0; i < 24; i++) sim.update(dt, player);
   assert.equal(u.stallTime, 0);
   assert.equal(barOn(u), true);
   assert.equal(sirenVoices([u], player, 2).length, 1);

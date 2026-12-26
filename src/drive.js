@@ -29,10 +29,11 @@ import { launch, stepHop } from './traffic/tumble.js';
 import { OilSlicks } from './world/oil.js';
 import { OilView } from './world/oil-view.js';
 import { addPoison, stepPoison } from './vehicles/poison.js';
-import { battered, bodyCost, crash, mendBody, rise, spikeTires } from './vehicles/damage.js';
+import { battered, bodyCost, crash, mendBody, mendTires, rise, spikeTires } from './vehicles/damage.js';
+import { playerFit } from './traffic/spasm.js';
 import { DamageFx } from './traffic/damage-fx.js';
 import { padPoint } from './world/scatter.js';
-import { wrapAngle } from './core/mathx.js';
+import { clamp, wrapAngle } from './core/mathx.js';
 import { createGauges, stepGauges } from './vehicles/gauges.js';
 import { BURN_OUT, repairCost, repairEngine, TEMP_MAX, TEMP_RED } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
@@ -356,6 +357,8 @@ export class Drive {
     this.turboHeard = '';
     this.turboAt = 0;
     this.coughs = 0;
+    /** The EMP that holds the player's car: what its fits are made of. @type {{ seed: number, time: number, left: number } | null} */
+    this.stall = null;
     /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number } | null} */
     this.ghost = null;
     this.sparkTimer = 0;
@@ -2964,9 +2967,16 @@ export class Drive {
     s.wet = (this.world.wet ?? 0) * this.run.mods.slip;
     if (/** @type {any} */ (s).grace > 0) /** @type {any} */ (s).grace -= dt;
     if (/** @type {any} */ (s).stallTime > 0) {
-      /** @type {any} */ (s).stallTime = Math.max(0, /** @type {any} */ (s).stallTime - dt);
+      const st = /** @type {{ stallTime: number }} */ (/** @type {any} */ (s));
+      // More time than was left: it is another hit, with fits of its own.
+      if (!this.stall || st.stallTime > this.stall.left) this.stall = { seed: Math.round(this.time * 1000), time: st.stallTime, left: st.stallTime };
+      const fit = playerFit(this.stall.seed, this.stall.time - st.stallTime, this.stall.time);
+      st.stallTime = this.stall.left = Math.max(0, st.stallTime - dt);
       drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
-    }
+      if (fit?.kind === 'stuck' && s.speed >= 5 && !this.bay && !this.underCover(s)) drive.throttle = Math.max(drive.throttle, 0.8);
+      else if (fit?.kind === 'locked') drive.brake = Math.max(drive.brake, 0.45);
+      else if (fit?.kind === 'twitch') drive.steer = clamp(drive.steer + fit.steer, -1, 1);
+    } else this.stall = null;
     if (s.totaled) drive = { throttle: 0, brake: s.speed > 4 ? 0.25 : 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false };
     // The clock starts at GO, and so does the car (Jc).
     if (this.rally?.state === 'countdown') drive = { ...drive, throttle: 0, brake: 0, handbrake: 1, shiftUp: false, shiftDown: false, nitrous: false };
@@ -3059,8 +3069,13 @@ export class Drive {
     // A hit that shows on the hull throws glass.
     if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
     this.unhit = s.hull < (this.lastHull ?? 1) - 1e-6 ? 0 : this.unhit + dt;
-    const { weld } = this.run.mods;
+    const { weld, crew } = this.run.mods;
     if (weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo) s.hull = Math.min(LOOT.weldTo, s.hull + weld * dt);
+    const mended = mendTires(s, dt, crew);
+    if (mended.length) {
+      this.toast(mended.some((m) => m.to === 'flat') ? 'WHEEL BACK' : 'TIRE FILLED', 1.5);
+      audio.ui('select');
+    }
     if (/** @type {any} */ (s).shieldIn > 0) /** @type {any} */ (s).shieldIn -= dt;
     if (/** @type {any} */ (s).shielded) {
       /** @type {any} */ (s).shielded = false;

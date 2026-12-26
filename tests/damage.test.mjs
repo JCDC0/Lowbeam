@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { battered, bodyCost, crash, dentBy, mendBody, spikeTires, wheelCode, wheelIn, wheelSag } from '../src/vehicles/damage.js';
+import { battered, bodyCost, crash, dentBy, loseTire, mendBody, mendTires, rise, spikeTires, wheelCode, wheelIn, wheelSag } from '../src/vehicles/damage.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { carById } from '../src/vehicles/specs.js';
 
@@ -68,4 +68,42 @@ test('the wheel code packs four states and the car sags on the bad ones', () => 
   assert.deepEqual([0, 1, 2, 3].map((i) => wheelIn(code, i)), [2, 0, 1, 0]);
   const sag = wheelSag(code, 0.33, 2.6, 1.5);
   assert.ok(sag.y < 0 && sag.roll < 0 && sag.pitch < 0, JSON.stringify(sag));
+});
+
+test('mendTires advances per-wheel clocks while not totaled, turning gone to flat then ok', () => {
+  const s = car();
+  s.tires = ['flat', 'ok', 'gone', 'ok'];
+  s.tireRun = [200, 0, 350, 0];
+  const crew = { flat: 14, gone: 30 };
+
+  assert.deepEqual(mendTires(s, 10, null), []);
+  s.totaled = true;
+  assert.deepEqual(mendTires(s, 40, crew), []);
+  assert.deepEqual(s.tireMend, [0, 0, 0, 0]);
+  s.totaled = false;
+
+  assert.deepEqual(mendTires(s, 10, crew), []);
+  assert.equal(s.tireMend[0], 10);
+  assert.equal(s.tireMend[2], 10);
+  assert.deepEqual(mendTires(s, 4, crew), [{ wheel: 0, to: 'ok' }]);
+  assert.equal(s.tires[0], 'ok');
+  assert.equal(s.tireRun[0], 0);
+  assert.equal(s.tireMend[0], 0);
+  assert.equal(s.tires[2], 'gone');
+
+  assert.deepEqual(mendTires(s, 20, crew), [{ wheel: 2, to: 'flat' }]);
+  assert.equal(s.tires[2], 'flat');
+  assert.equal(s.tireRun[2], 0);
+  assert.equal(s.tireMend[2], 0);
+
+  assert.deepEqual(mendTires(s, 14, crew), [{ wheel: 2, to: 'ok' }]);
+  assert.deepEqual(s.tires, ['ok', 'ok', 'ok', 'ok']);
+
+  s.tires[1] = 'flat';
+  mendTires(s, 5, crew);
+  loseTire(s, 1, 'gone');
+  assert.equal(s.tireMend[1], 0);
+  mendTires(s, 5, crew);
+  rise(s, 0.5);
+  assert.deepEqual(s.tireMend, [0, 0, 0, 0]);
 });

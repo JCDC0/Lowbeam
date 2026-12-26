@@ -30,9 +30,9 @@ export const TIRE = {
 const POP = 30;
 const OFF = 44;
 
-/** @returns {{ hull: number, dent: number[], tires: [TireState, TireState, TireState, TireState], tireRun: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
+/** @returns {{ hull: number, dent: number[], tires: [TireState, TireState, TireState, TireState], tireRun: number[], tireMend: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
 export function freshDamage() {
-  return { hull: 1, dent: noDent(), tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], totaled: false, wreckAge: 0, parts: [], shed: new Set() };
+  return { hull: 1, dent: noDent(), tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], tireMend: [0, 0, 0, 0], totaled: false, wreckAge: 0, parts: [], shed: new Set() };
 }
 
 /**
@@ -117,6 +117,7 @@ function shed(s, kind, side = 0) {
 export function loseTire(s, i, to) {
   if (s.tires[i] === 'gone' || s.tires[i] === to) return;
   s.tires[i] = to;
+  if (s.tireMend) s.tireMend[i] = 0;
   if (to === 'gone') s.parts.push({ kind: 'wheel', wheel: i });
 }
 
@@ -250,6 +251,7 @@ export function rise(s, hull) {
   s.wreckAge = 0;
   s.tires = ['ok', 'ok', 'ok', 'ok'];
   s.tireRun = [0, 0, 0, 0];
+  s.tireMend = [0, 0, 0, 0];
   s.gripF = s.gripR = s.tireTop = 1;
   s.tirePull = 0;
   s.blown = false;
@@ -258,6 +260,35 @@ export function rise(s, hull) {
   s.seize = 0;
   s.overrev = 0;
   /** @type {VehicleState & { grace?: number }} */ (s).grace = 3;
+}
+
+/**
+ * Advances each damaged wheel's repair clock while the car is not totaled.
+ * Missing wheels return as flat first, then fill to ok. Returns the wheels that changed.
+ * @param {VehicleState} s @param {number} dt @param {{ flat: number, gone: number } | null | undefined} crew
+ * @returns {{ wheel: number, to: TireState }[]}
+ */
+export function mendTires(s, dt, crew) {
+  /** @type {{ wheel: number, to: TireState }[]} */
+  const changed = [];
+  if (!crew || s.totaled || !(dt > 0)) return changed;
+  const clocks = s.tireMend ?? (s.tireMend = [0, 0, 0, 0]);
+  for (let i = 0; i < 4; i++) {
+    const state = s.tires[i];
+    if (state === 'ok') {
+      clocks[i] = 0;
+      continue;
+    }
+    const need = state === 'gone' ? crew.gone : crew.flat;
+    clocks[i] += dt;
+    if (clocks[i] < need) continue;
+    const to = state === 'gone' ? 'flat' : 'ok';
+    s.tires[i] = to;
+    s.tireRun[i] = 0;
+    clocks[i] = 0;
+    changed.push({ wheel: i, to });
+  }
+  return changed;
 }
 
 /** A whole car again. @param {VehicleState} s */
