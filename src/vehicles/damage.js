@@ -160,6 +160,28 @@ export function crash(s, dvx, dvz, at = null) {
   return true;
 }
 
+/**
+ * Direct blast damage to the hull (e.g. a land mine), passing through grace, FORCE FIELD and armor.
+ * Returns true when it is the hit that kills the car.
+ * @param {VehicleState} s @param {number} amount fraction of the hull, 0 to 1
+ */
+export function blow(s, amount) {
+  if (!(amount > 0) || s.totaled) return false;
+  if ((/** @type {{ grace?: number }} */ (s).grace ?? 0) > 0) return false;
+  const run = /** @type {{ run?: { armor?: number, shield?: number } }} */ (s).run;
+  const shield = /** @type {{ shieldIn?: number, shielded?: boolean }} */ (s);
+  if (run?.shield && !((shield.shieldIn ?? 0) > 0)) {
+    shield.shieldIn = run.shield;
+    shield.shielded = true;
+    return false;
+  }
+  const armor = /** @type {{ tune?: { armor?: number } }} */ (s).tune?.armor ?? 1;
+  s.hull = Math.max(0, s.hull - amount * armor * (run?.armor ?? 1));
+  if (s.hull > 0) return false;
+  total(s);
+  return true;
+}
+
 /** The end of the car: it burns, crushed, on what wheels are left. @param {VehicleState} s */
 export function total(s) {
   s.hull = 0;

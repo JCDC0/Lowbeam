@@ -181,7 +181,7 @@ const START_REASONS = {
 /** What earns a box: an escape's bounty by heat or its length without a police car wrecked (s), the heat from which it is a black case, and what is left of a cargo. */
 const EARNS = { bounty: [15000, 15000, 40000, 60000, 60000], clean: 60, black: 4, cargo: 0.75 };
 /** Seconds between two boxes being opened, seconds and share of the hull of FIELD WELDER, seconds of air that may bring a box, how often at most, and m/s from which BATTERING RAM works. */
-const LOOT = { rest: 0.6, weldAfter: 10, weldTo: 0.6, air: 1, airGap: 30, nose: 200 / 3.6 };
+const LOOT = { rest: 0.6, weldAfter: 4, weldTo: 1, air: 1, airGap: 30, nose: 200 / 3.6 };
 
 /** What a new player is told on the very first drive, and when (s): the keys, then what there is to do. @type {[number, (key: (action: string) => string) => string][]} */
 const FIRST_WORDS = [
@@ -263,6 +263,10 @@ export class Drive {
     this.unhit = 0;
     this.airTime = 0;
     this.airRest = 0;
+    /** When each powerup last worked (drive time, s), whether REPAIR DRONE is active, and seconds of ADRENALINE surge left. @type {Record<string, number>} */
+    this.procs = {};
+    this.welding = false;
+    this.rushLeft = 0;
     /** Set once the player saves and quits; the page goes to the menu then. */
     this.leaving = false;
     this.fueled = 0;
@@ -823,7 +827,10 @@ export class Drive {
     }
 
     for (let i = 0; i < happened.destroyed.length; i++) this.tookDown(s);
-    for (const a of this.traffic.fallen.splice(0)) this.boxes.wrecked(a);
+    for (const a of this.traffic.fallen.splice(0)) {
+      this.arsenal.wreckedAt(a.x, a.z, a.id);
+      this.boxes.wrecked(a);
+    }
     // The money and the end of the pursuit.
     let lost = 0;
     for (const e of orders.events) {
@@ -838,6 +845,7 @@ export class Drive {
         this.endRun();
       }
       if (e.type === 'spiked' && this.run.mods.deflect) {
+        this.proc('tireCrew');
         audio.item('deflector');
         this.toast('SPIKES DEFLECTED', 2.5);
         continue;
@@ -1056,9 +1064,14 @@ export class Drive {
   /** What the turbo and HEAT DUMP do to the engine. @param {number} dt @param {any} s */
   stepEngineWeapons(dt, s) {
     const { engine, dumped } = this.arsenal;
-    s.push = s.engineOn ? engine.push : 0;
-    s.tired = engine.torque;
     const lit = s.engineOn && !s.totaled;
+    let rush = 0;
+    if (this.rushLeft > 0) {
+      this.rushLeft = Math.max(0, this.rushLeft - dt);
+      if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush;
+    }
+    s.push = s.engineOn ? engine.push + rush : 0;
+    s.tired = engine.torque;
     if (!lit) this.arsenal.quench(s.totaled);
     s.blast = lit && engine.phase === 'burst';
     s.sick = lit && engine.phase === 'charge' ? engine.sick : 0;
@@ -1324,6 +1337,8 @@ export class Drive {
     this._tags = [];
     this._reticle = null;
     this.lastEvents = null;
+    this.rushLeft = 0;
+    this.welding = false;
     if (this.car?.state) /** @type {any} */ (this.car.state).stallTime = 0;
     for (const a of this.traffic.agents) {
       if (/** @type {any} */ (a).hostile) /** @type {any} */ (a).hostile = 0;
@@ -1382,9 +1397,16 @@ export class Drive {
       fooled: (a) => this.traffic.fooled(a),
     });
     const { effects, view, jam } = this.arsenal.step(dt, scene);
+    for (const id of this.arsenal.procced) this.proc(id);
     this.stepEngineWeapons(dt, s);
     this.jam = jam;
+    const wasTotaled = s.totaled;
     const { fx } = applyEffects(effects, this.traffic, s, activeHelis);
+    this.checkShield(s);
+    if (!wasTotaled && s.totaled) {
+      if (this.run.mods.phoenix && !this.run.rose) this.riseAgain(s);
+      else this.playerTotaled(s, 11, 0);
+    }
     this.weaponView = view;
     this.prevThreat = view.threat;
     this.lastFired = PLAYER_SLOTS.map(() => false);
@@ -2185,6 +2207,7 @@ export class Drive {
     this.chaseProvoke = false;
     this.provokeWhy = '';
     this.emptyTime = 0;
+    this.procs = {};
     this.resetWeapons();
     this.resetUndercover();
     this.resetRaces();
@@ -2642,30 +2665,51 @@ export class Drive {
     this.saveRun();
   }
 
+  /** Marks that a powerup just worked so the HUD strip can flash its sprite. @param {string} id */
+  proc(id) {
+    this.procs[id] = this.time;
+  }
+
+  /** Consumes the shield flag set by `crash` or `blow` and throws a free shockwave from power 6 on. @param {any} s */
+  checkShield(s) {
+    if (!/** @type {any} */ (s).shielded) return;
+    /** @type {any} */ (s).shielded = false;
+    if (this.run.mods.shieldWave) this.arsenal.wake(false);
+    this.proc('shield');
+    audio.item('shield');
+    this.toast('SHIELD HELD', 1.6);
+    this.flash(0.25);
+  }
+
   /** A police car the player took down: what WRECK SCAVENGER finds in it. @param {any} s */
   tookDown(s) {
     this.arsenal.wrecked();
     const { heal, mend } = this.run.mods;
     if (heal && !s.totaled) {
       s.hull = Math.min(1, s.hull + heal);
+      s.n2o = Math.min(1, s.n2o + heal);
       let left = mend;
       let mended = 0;
-      for (let i = 0; i < 4 && left > 0; i++) {
-        if (s.tires[i] !== 'flat') continue;
-        s.tires[i] = 'ok';
-        s.tireRun[i] = 0;
-        left--;
-        mended++;
+      for (const want of ['flat', 'gone']) {
+        for (let i = 0; i < 4 && left > 0; i++) {
+          if (s.tires[i] !== want) continue;
+          s.tires[i] = 'ok';
+          s.tireRun[i] = 0;
+          if (s.tireMend) s.tireMend[i] = 0;
+          left--;
+          mended++;
+        }
       }
       if (mended > 0) audio.item('tireCrew');
       if (this.police.pursuit) this.police.pursuit.bust = Math.max(0, this.police.pursuit.bust - mend * 0.25);
+      this.proc('scavenger');
     }
   }
 
   /** PHOENIX CHASSIS, once a run: out of its own fireball or a bust that is all but done, with a free shockwave to make room. @param {any} s */
   riseAgain(s) {
     this.run.rose = true;
-    rise(s, Math.max(s.hull, 0.45));
+    rise(s, Math.max(s.hull, this.run.mods.phoenixHull));
     if (this.police.pursuit) this.police.pursuit.bust = 0;
     this.arsenal.wake();
     s.stallTime = 0;
@@ -2674,6 +2718,7 @@ export class Drive {
     this.damageFx.burst(s.x, s.y + 0.6, s.z);
     this.flash(0.6);
     this.bump(14);
+    this.proc('phoenix');
     audio.item('phoenix');
     this.banner('PHOENIX', { sub: 'NOT TODAY', tone: 'good', seconds: 3 });
     this.saveRun();
@@ -3071,6 +3116,7 @@ export class Drive {
       if (wreck && !isUnit(a.kind) && !a.searched) {
         a.searched = true;
         this.boxes.wrecked(a);
+        if (a.kind.id.startsWith('rv-')) this.arsenal.wreckedAt(a.x, a.z, a.id);
       }
     }
     if (rival && rivalBefore && playerBefore && rival.playerHitAt === this.traffic.time) {
@@ -3082,6 +3128,7 @@ export class Drive {
       // Fast enough, the nose of BATTERING RAM feels nothing.
       const nose = this.run.mods.nose && Math.hypot(vx, vz) > LOOT.nose && (this.traffic.playerAt?.[1] ?? 0) > 0.6;
       if (!nose) crash(s, s.vx - vx, s.vz - vz, this.traffic.playerAt);
+      if (bang >= 8 && this.run.mods.ram > 1 && (this.traffic.playerAt?.[1] ?? 0) > 0.3) this.proc('ram');
     }
     if (bang > 2.5) {
       // How hard the player is hit is how much of their own speed it takes: a kei car at 80 is less than a bus at 40.
@@ -3109,7 +3156,10 @@ export class Drive {
     if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
     this.unhit = s.hull < (this.lastHull ?? 1) - 1e-6 ? 0 : this.unhit + dt;
     const { weld, crew } = this.run.mods;
-    if (weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo) {
+    const wasWelding = this.welding;
+    this.welding = !!(weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo);
+    if (this.welding) {
+      if (!wasWelding) this.proc('drone');
       s.hull = Math.min(LOOT.weldTo, s.hull + weld * dt);
       if (this.time >= this.weldSoundAt + 5) {
         audio.item('welder');
@@ -3118,16 +3168,12 @@ export class Drive {
     }
     const mended = mendTires(s, dt, crew);
     if (mended.length) {
+      this.proc('tireCrew');
       this.toast(mended.some((m) => m.to === 'flat') ? 'WHEEL BACK' : 'TIRE FILLED', 1.5);
       audio.item('tireCrew');
     }
     if (/** @type {any} */ (s).shieldIn > 0) /** @type {any} */ (s).shieldIn -= dt;
-    if (/** @type {any} */ (s).shielded) {
-      /** @type {any} */ (s).shielded = false;
-      audio.item('shield');
-      this.toast('SHIELD HELD', 1.6);
-      this.flash(0.25);
-    }
+    this.checkShield(s);
     this.lastHull = s.hull;
     /** @type {any} */ (s).dead = s.blown;
     this.stepWeapons(dt, s);
@@ -3275,7 +3321,12 @@ export class Drive {
           time: this.traffic.time,
           nearMissLog: this.nearMissLog,
         });
-      this.arsenal.earn(scene.nearMisses * this.run.mods.needle);
+      if (scene.passes > 0 && this.run.mods.rush > 0 && !s.totaled) {
+        this.arsenal.earn(scene.passes * this.run.mods.needle);
+        s.n2o = Math.min(1, s.n2o + scene.passes * this.run.mods.rushBottle);
+        this.rushLeft = 1.2;
+        this.proc('adrenaline');
+      }
       const earn = this.nitrousEarn.step(dt, {
         ...scene,
         air: !!s.air,

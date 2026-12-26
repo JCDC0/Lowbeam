@@ -10,7 +10,7 @@ export const TOP_LEVEL = 5;
 export const LEVELS = {
   emp: { lockTime: [0.9, 0.85, 0.75, 0.7, 0.6], stallTime: [3.5, 3.8, 4.2, 4.6, 5], damage: [30, 38, 46, 55, 65], back: [0, 0, 0.25, 0.25, 0.5] },
   shockwave: { radius: [22, 23.5, 25, 27, 30], pushNear: [14, 15, 16, 17.5, 19], damageNear: [45, 52, 60, 70, 80] },
-  mine: { count: [1, 1, 1, 2, 2], maxCount: [4, 4, 5, 6, 6], damage: [35, 42, 50, 55, 65], splashRadius: [6, 6.5, 7, 7.5, 8] },
+  mine: { count: [1, 1, 1, 2, 2], maxCount: [4, 4, 5, 6, 6], damage: [60, 70, 80, 90, 110], splashRadius: [6, 6.5, 7, 7.5, 8] },
   turbo: { charge: [2.4, 2, 1.6, 1.3, 1], duration: [4, 4.8, 5.6, 6.4, 7.2], gain: [16, 19, 22, 25, 28], weak: [0.5, 0.57, 0.65, 0.72, 0.8], tired: [8, 7, 6, 5, 4], leak: [0.45, 0.3, 0, 0, 0], sick: [1, 0.6, 0, 0, 0] },
   sprint: { charge: [1.7, 1.4, 1, 0.8, 0.6], duration: [1.3, 1.4, 1.5, 1.7, 1.9], gain: [24, 27, 30, 33, 36], weak: [0.4, 0.47, 0.55, 0.62, 0.7], tired: [5, 4.5, 4, 3.5, 3], leak: [0.35, 0.22, 0, 0, 0], sick: [1, 0.6, 0, 0, 0] },
   oil: { duration: [1.6, 2, 2.4, 2.8, 3.2], width: [1.9, 2.1, 2.4, 2.7, 3], hold: [4, 5, 6, 7, 8] },
@@ -29,7 +29,7 @@ const sickly = (w) => (w.sick > 0.8 ? 'half broken, leaks oil' : w.sick ? 'cough
 export const WEAPON_INFO = {
   emp: { name: 'EMP', short: 'EMP', color: '#38e1ff', line: 'Locks on and kills the engine of a car ahead', text: (w) => `Lock ${w.lockTime} s, stall ${w.stallTime} s, damage ${w.damage}${w.back ? `, ${w.back} bar back` : ''}` },
   shockwave: { name: 'SHOCKWAVE', short: 'SHOCK', color: '#b48cff', line: 'Throws back everything close to you', text: (w) => `Radius ${w.radius} m, damage ${w.damageNear}` },
-  mine: { name: 'STUN MINE', short: 'MINE', color: '#ffb43c', line: 'Dropped behind you, stops who drives over it', text: (w) => `${w.count > 1 ? `${w.count} at once, ` : ''}damage ${w.damage}, blast ${w.splashRadius} m` },
+  mine: { name: 'LAND MINE', short: 'MINE', color: '#ffb43c', line: 'Dropped behind you, blows up under who drives over it', text: (w) => `${w.count > 1 ? `${w.count} at once, ` : ''}damage ${w.damage}, blast ${w.splashRadius} m` },
   turbo: { name: 'TURBO LONG', short: 'TURBO', color: '#ff6a3d', line: 'Winds up, then a long burst; the engine is weak after', text: (w) => `${w.charge} s to wind up, ${w.duration} s of burst, ${sickly(w)}` },
   sprint: { name: 'TURBO SHOT', short: 'T-SHOT', color: '#ffd23d', line: 'Winds up, then one brutal kick; the engine is weak after', text: (w) => `${w.charge} s to wind up, ${w.duration} s of kick, ${sickly(w)}` },
   oil: { name: 'OIL TRAIL', short: 'OIL', color: '#d8a531', line: 'Pours oil from the bumper', text: (w) => `${w.duration} s, ${(w.width * 2).toFixed(1)} m wide, tires stay slick for ${w.hold} s` },

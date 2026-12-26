@@ -29,13 +29,14 @@ export const ICONS = {
 };
 
 const esc = (/** @type {any} */ v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const icon = (/** @type {{ type: string, id: string }} */ f) => ICONS[f.type === 'weapon' ? f.id : ITEM_BY_ID.get(f.id)?.icon ?? 'star'] ?? ICONS.star;
+const icon = (/** @type {{ type: string, id: string }} */ f) => ICONS[f.type === 'weapon' ? f.id : 'star'] ?? ICONS.star;
 
 /** What the slip says about a prize. @param {import('../race/run.js').Prize} p */
 export function prizeText(p) {
   if (p.type === 'item') {
     const item = /** @type {import('../race/items.js').ItemDef} */ (ITEM_BY_ID.get(p.id));
-    return { name: item.name, text: item.text(p.n), tag: p.n > 1 ? `x ${p.n}` : 'NEW', note: '' };
+    const more = item.more(p.power);
+    return { name: item.name, text: more ? `${item.stat(p.power)}. ${more}` : item.stat(p.power), tag: p.n > 1 ? `x ${p.n}` : 'NEW', note: '' };
   }
   const info = WEAPON_INFO[/** @type {import('../weapons/levels.js').WeaponId} */ (p.id)];
   const now = info.text(levelOf(/** @type {any} */ (p.id), p.n));
@@ -102,7 +103,7 @@ export function runHtml(run, heat) {
     `<div class="run-item"><div class="run-item-top"><span class="run-item-name" style="color:${color}">${esc(name)}</span><span class="run-item-count">${count}</span></div><div class="run-item-text">${esc(text)}</div></div>`;
   const rows = [
     ...run.slots.flatMap((s) => (s ? [row(WEAPON_INFO[s.id].color, WEAPON_INFO[s.id].name, `LV ${s.level}`, WEAPON_INFO[s.id].text(levelOf(s.id, s.level)))] : [])),
-    ...ITEMS.flatMap((i) => (run.stacks[i.id] ? [row(RARITIES[i.rarity].color, i.name, `x ${run.stacks[i.id]}`, i.text(run.stacks[i.id]))] : [])),
+    ...ITEMS.flatMap((i) => (run.stacks[i.id] ? [row('#c8d0dc', i.name, `P ${Number(run.stacks[i.id].toFixed(1))}`, i.more(run.stacks[i.id]) ? `${i.stat(run.stacks[i.id])}. ${i.more(run.stacks[i.id])}` : i.stat(run.stacks[i.id]))] : [])),
   ];
   if (!rows.length) return '';
   const odds = run.odds(heat).map((p, i) => `<span style="color:${RARITIES[i].color}">${RARITIES[i].name} ${(p * 100).toFixed(p < 0.1 ? 1 : 0)} %</span>`).join(' ');

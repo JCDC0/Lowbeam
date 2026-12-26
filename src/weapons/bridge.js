@@ -7,6 +7,7 @@ import { clamp } from '../core/mathx.js';
 import { isUnit } from '../police/units.js';
 import { SWARM_SLOTS } from '../traffic/sim.js';
 import { launch } from '../traffic/tumble.js';
+import { blow } from '../vehicles/damage.js';
 import { EARN } from '../vehicles/nitrous-earn.js';
 import { MAX_BARS, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, racerWeaponOf } from './arsenal.js';
 
@@ -16,6 +17,8 @@ export const ARSENAL_RANGE = 130;
 export const NEAR_MISS_SIDE = 2;
 /** Minimum closing speed for an oncoming near miss, m/s. */
 export const NEAR_MISS_CLOSING = 30;
+/** Minimum extra speed for a same-way pass to count for ADRENALINE, m/s. */
+export const NEAR_MISS_PASS_SPEED = 14;
 /** Cooldown before the same agent can grant another near miss, seconds. */
 export const NEAR_MISS_COOLDOWN = 3;
 /** Vertical separation above which agents are treated as on a different deck, meters. */
@@ -54,7 +57,7 @@ function isRacerAgent(a) {
 /**
  * Builds the `ArsenalScene` for the current frame from game state.
  * @param {{
- *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, temp?: number },
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, temp?: number, n2oOn?: boolean },
  *   agents?: any[],
  *   helis?: any[],
  *   fire?: readonly boolean[],
@@ -107,6 +110,7 @@ export function buildScene(state) {
       quarry,
       chasedBy: a.chasedBy ?? null,
       fooled: !!state.fooled?.(a),
+      ...(Number.isFinite(a.hp) ? { hp: a.hp } : {}),
     });
   }
 
@@ -145,6 +149,7 @@ export function buildScene(state) {
       vz: p.vz ?? 0,
       speed: p.speed ?? Math.hypot(p.vx ?? 0, p.vz ?? 0),
       temp: p.temp ?? 0,
+      n2oOn: !!p.n2oOn,
     },
     fire: PLAYER_SLOTS.map((_, i) => !!state.fire?.[i]),
     cars,
@@ -236,7 +241,7 @@ function oncomingOnNet(net, px, py, pz, fx, fz) {
 /**
  * Builds the `NitrousEarn` scene for the current frame from game state.
  * @param {{
- *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, n2o?: number, n2oOn?: boolean, push?: number, run?: { burner?: boolean } },
+ *   player: { x: number, y?: number, z: number, yaw: number, vx?: number, vz?: number, speed?: number, n2o?: number, n2oOn?: boolean, push?: number },
  *   playerWidth?: number,
  *   playerLength?: number,
  *   agents?: any[],
@@ -247,7 +252,7 @@ function oncomingOnNet(net, px, py, pz, fx, fz) {
  *   time?: number,
  *   nearMissLog?: Map<number | string, number> | null,
  * }} state
- * @returns {import('../vehicles/nitrous-earn.js').Scene}
+ * @returns {import('../vehicles/nitrous-earn.js').Scene & { passes: number }}
  */
 export function earnScene(state) {
   const p = state.player;
@@ -280,6 +285,7 @@ export function earnScene(state) {
   }
 
   let nearMisses = 0;
+  let passes = 0;
   /** @type {import('../vehicles/nitrous-earn.js').DraftTarget | null} */
   let draft = null;
   let bestDraftGap = Infinity;
@@ -308,25 +314,38 @@ export function earnScene(state) {
         const last = log ? log.get(a.id) : undefined;
         if (last === undefined || now < last || now - last >= NEAR_MISS_COOLDOWN) {
           nearMisses++;
+          passes++;
           if (log) log.set(a.id, now);
         }
       }
-    } else if (a.mode === 'drive' && dot > 0 && along > 0 && Math.abs(lat) < EARN.draftOffset) {
-      const gap = along - (pLength + aLength) * 0.5;
-      if (gap >= 0 && gap < bestDraftGap) {
-        bestDraftGap = gap;
-        draft = { gap, offset: lat, speed: aSpeed };
+    } else if (a.mode === 'drive' && dot > 0) {
+      const halfLen = (pLength + aLength) * 0.5;
+      const sideGap = Math.abs(lat) - (pWidth + aWidth) * 0.5;
+      const relFwd = (pvx - avx) * fx + (pvz - avz) * fz;
+      if (Math.abs(along) <= halfLen && sideGap <= NEAR_MISS_SIDE && relFwd >= NEAR_MISS_PASS_SPEED) {
+        const last = log ? log.get(a.id) : undefined;
+        if (last === undefined || now < last || now - last >= NEAR_MISS_COOLDOWN) {
+          passes++;
+          if (log) log.set(a.id, now);
+        }
+      }
+      if (along > 0 && Math.abs(lat) < EARN.draftOffset) {
+        const gap = along - (pLength + aLength) * 0.5;
+        if (gap >= 0 && gap < bestDraftGap) {
+          bestDraftGap = gap;
+          draft = { gap, offset: lat, speed: aSpeed };
+        }
       }
     }
   }
 
   return {
     fill: clamp(p.n2o ?? 0, 0, 1),
-    // The free nitrous of AFTERBURNER costs nothing, so it does not stop the earning either.
-    burning: !!p.n2oOn && !(p.run?.burner && p.push > 0),
+    burning: !!p.n2oOn,
     speed,
     oncoming,
     nearMisses,
+    passes,
     draft,
     hits: state.hits ? state.hits.filter((h) => Number.isFinite(h) && h > 0) : [],
     takedowns: Math.max(0, state.takedowns ?? 0),
@@ -380,6 +399,37 @@ export function applyPlayerMotion(playerState, effect) {
   playerState.vx = Number.isFinite(vx) ? vx : vx0;
   playerState.vz = Number.isFinite(vz) ? vz : vz0;
   playerState.yawRate = Number.isFinite(yr) ? yr : yr0;
+  const sp = Math.hypot(playerState.vx, playerState.vz);
+  playerState.speed = Number.isFinite(sp) ? sp : 0;
+}
+
+/**
+ * Applies a mine blast (`playerBlast`) under the player: hull damage through `blow`,
+ * 94 % of speed kept, 1.5 m/s sideways away from the blast, 2.6 m/s upward into the air,
+ * and a tenth of a turn a second of spin, with no throttle cut.
+ * @param {any} playerState
+ * @param {{ type: 'playerBlast', x: number, z: number, hull: number, by?: string }} effect
+ */
+export function applyPlayerBlast(playerState, effect) {
+  if (!playerState || !effect) return;
+  if (playerState.hull !== undefined) blow(playerState, effect.hull);
+  const vx0 = Number.isFinite(playerState.vx) ? playerState.vx : 0;
+  const vz0 = Number.isFinite(playerState.vz) ? playerState.vz : 0;
+  const vy0 = Number.isFinite(playerState.vy) ? playerState.vy : 0;
+  const yr0 = Number.isFinite(playerState.yawRate) ? playerState.yawRate : 0;
+  const yaw = Number.isFinite(playerState.yaw) ? playerState.yaw : 0;
+  const lx = Math.cos(yaw);
+  const lz = -Math.sin(yaw);
+  const dx = (Number.isFinite(playerState.x) ? playerState.x : effect.x) - effect.x;
+  const dz = (Number.isFinite(playerState.z) ? playerState.z : effect.z) - effect.z;
+  const sideDir = dx * lx + dz * lz >= 0 ? 1 : -1;
+  const vx = vx0 * 0.94 + lx * sideDir * 1.5;
+  const vz = vz0 * 0.94 + lz * sideDir * 1.5;
+  playerState.vx = Number.isFinite(vx) ? vx : vx0;
+  playerState.vz = Number.isFinite(vz) ? vz : vz0;
+  playerState.vy = vy0 + 2.6;
+  playerState.air = true;
+  playerState.yawRate = yr0 + sideDir * 0.2 * Math.PI;
   const sp = Math.hypot(playerState.vx, playerState.vz);
   playerState.speed = Number.isFinite(sp) ? sp : 0;
 }
@@ -448,6 +498,10 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       if (playerState) playerState.stallTime = Math.max(playerState.stallTime ?? 0, e.time);
       continue;
     }
+    if (e.type === 'playerBlast') {
+      applyPlayerBlast(playerState, e);
+      continue;
+    }
     if (e.type === 'playerPush' || e.type === 'playerSlow') {
       applyPlayerMotion(playerState, e);
       continue;
@@ -482,8 +536,8 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       a.yawRate += e.spin;
       a.speed = Math.max(0, a.vx * Math.sin(a.yaw) + a.vz * Math.cos(a.yaw));
       knockAgent(a);
-      // The wave gets under a car: it lifts it as a hit of twice the push would.
-      if (a.kind) launch(a, Math.hypot(e.dvx, e.dvz) * 2, a.kind.mass, e.dvx * Math.cos(a.yaw) - e.dvz * Math.sin(a.yaw), 0);
+      // The wave gets under a car: it lifts it as a hit of twice the push would, unless `lift` sets it.
+      if (a.kind) launch(a, e.lift ?? Math.hypot(e.dvx, e.dvz) * 2, a.kind.mass, e.dvx * Math.cos(a.yaw) - e.dvz * Math.sin(a.yaw), 0);
       if (fromPlayer) {
         if (isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
         if (e.damage > 0) damageUnit(sim, a, e.damage);

@@ -57,7 +57,7 @@ export const WEAPONS = {
   },
   mine: {
     id: /** @type {'mine'} */ ('mine'),
-    name: 'STUN MINE',
+    name: 'LAND MINE',
     cost: 0.5,
     dropBehind: 4,
     armTime: 0.6,
@@ -66,10 +66,11 @@ export const WEAPONS = {
     maxCount: 4,
     triggerRadius: 2.6,
     splashRadius: 6,
-    spin: 4,
-    speedKeep: 0.35,
-    damage: 35,
-    splashDamage: 15,
+    push: 3,
+    splashPush: 7,
+    spin: 1.5,
+    damage: 60,
+    splashDamage: 25,
     rest: 0.4,
   },
   turbo: {
@@ -207,8 +208,7 @@ export const POLICE_WEAPONS = {
     armTime: 0.6,
     life: 25,
     triggerRadius: 2.6,
-    speedKeep: 0.5,
-    spin: 0.6,
+    hull: 0.03,
   },
   shockwave: {
     minHeat: 5,
@@ -229,6 +229,7 @@ export const HELI_MINE = {
   maxCount: 24,
   safeTime: 2.5,
   stallScale: 0.6,
+  hull: 0.018,
 };
 
 /** Street racer weapon definitions and rules. */
@@ -264,10 +265,9 @@ export const RACER_WEAPONS = {
     life: 20,
     maxCount: 2,
     triggerRadius: 2.6,
-    speedKeep: 0.5,
-    spin: 0.6,
-    unitSpeedKeep: 0.35,
-    unitSpin: 4,
+    hull: 0.03,
+    unitPush: 3,
+    unitSpin: 1.5,
     cooldown: 10,
   },
   unmarkedVsRacer: {
@@ -291,7 +291,7 @@ export const COUGHS = [[0.16, 0.26], [0.4, 0.5], [0.62, 0.72]];
 /** @typedef {'emp' | 'shockwave' | 'mine'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
-/** `temp` is the engine's, C. @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number }} PlayerState */
+/** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
 /**
  * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
  * `phase` is a turbo's, `seconds` how much longer it lasts, `sick` how broken that turbo is, `short` whether it is TURBO SHOT, `coughs` how often it has coughed.
@@ -315,6 +315,7 @@ export const COUGHS = [[0.16, 0.26], [0.4, 0.5], [0.62, 0.72]];
  *   quarry?: number | string | null,
  *   chasedBy?: number | string | null,
  *   fooled?: boolean,
+ *   hp?: number,
  * }} CarEntry
  */
 /** @typedef {{ id: number | string, x: number, z: number, clear: boolean }} HeliEntry */
@@ -336,13 +337,14 @@ export const COUGHS = [[0.16, 0.26], [0.4, 0.5], [0.62, 0.72]];
 /**
  * @typedef {(
  *   | { type: 'stall', id: number | string, time: number, by?: ActorSide }
- *   | { type: 'push', id: number | string, dvx: number, dvz: number, spin: number, damage: number, by?: ActorSide }
+ *   | { type: 'push', id: number | string, dvx: number, dvz: number, spin: number, damage: number, lift?: number, by?: ActorSide }
  *   | { type: 'slow', id: number | string, keep: number, spin: number, damage: number, by?: ActorSide }
  *   | { type: 'damage', id: number | string, damage: number, by?: ActorSide }
  *   | { type: 'heliBlind', id: number | string, time: number, by?: ActorSide }
  *   | { type: 'playerStall', time: number, by?: ActorSide }
  *   | { type: 'playerPush', dvx: number, dvz: number, by?: ActorSide }
  *   | { type: 'playerSlow', keep: number, spin: number, by?: ActorSide }
+ *   | { type: 'playerBlast', x: number, z: number, hull: number, by: ActorSide }
  *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean, load?: number, chain?: boolean }
  * )} ArsenalEffect
  */
@@ -542,6 +544,15 @@ export class Arsenal {
     this.haunt = null;
     /** Seconds since each police car the player wrecked lately, for SCRAP STORM. @type {number[]} */
     this.wrecks = [];
+    /** Powerup ids that worked in the last step, for the HUD strip. @type {string[]} */
+    this.procced = [];
+    this._teslaCd = 0;
+    this._flameTick = 0;
+    /** @type {{ x: number, z: number, id?: number | string, delay: number }[]} */
+    this._shrapnelQueue = [];
+    /** @type {Map<number | string, number>} */
+    this._shrapnelIds = new Map();
+    this._powerClock = 0;
     /** The coolant as last seen. */
     this._temp = 0;
     /** Seconds until MIRROR PAINT throws back the next attack. */
@@ -651,6 +662,12 @@ export class Arsenal {
     this.freeWave = false;
     this._mirror = 0;
     this.wrecks = [];
+    this.procced = [];
+    this._teslaCd = 0;
+    this._flameTick = 0;
+    this._shrapnelQueue = [];
+    this._shrapnelIds.clear();
+    this._powerClock = 0;
   }
 
   /** Takes the weapons the run has. A slot whose weapon is another one starts fresh. @param {({ id: WeaponId, level: number } | null)[]} slots */
@@ -669,11 +686,11 @@ export class Arsenal {
   num(id) {
     /** @type {any} */
     const w = { ...WEAPONS[id], ...levelOf(id, this.levels[this.slots.indexOf(id)] || 1) };
-    const { range = 1, time = 1, enemy = 0 } = this.run ?? {};
+    const { range = 1, time = 1, damage = 1, enemy = 0 } = this.run ?? {};
     for (const k of ['range', 'heliRange', 'radius', 'splashRadius', 'triggerRadius', 'jump']) if (w[k]) w[k] *= range;
     if (w.radius) w.radius = Math.min(WEAPONS.radio.widest, w.radius);
     for (const k of ['stallTime', 'heliBlindTime', 'duration']) if (w[k]) w[k] *= time;
-    for (const k of ['damage', 'damageNear', 'damageFar', 'splashDamage', 'perHeat', 'perWreck']) if (w[k]) w[k] *= 1 + enemy * this.heat;
+    for (const k of ['damage', 'damageNear', 'damageFar', 'splashDamage', 'perHeat', 'perWreck']) if (w[k]) w[k] *= damage * (1 + enemy * this.heat);
     return w;
   }
 
@@ -694,6 +711,17 @@ export class Arsenal {
     this.wrecks.push(0);
   }
 
+  /** Every police car or racer the player wrecked, for SHRAPNEL. @param {number} x @param {number} z @param {number | string} [id] */
+  wreckedAt(x, z, id) {
+    if (!this.run?.shrapnel) return;
+    if (id !== undefined) {
+      const until = this._shrapnelIds.get(id);
+      if (until !== undefined && until > this._powerClock) return;
+      this._shrapnelIds.set(id, this._powerClock + 2);
+    }
+    this._shrapnelQueue.push({ x, z, id, delay: 0 });
+  }
+
   /** Police heat for the weapons that grow with it. */
   get wanted() {
     return Math.min(HEAT_COUNTS, Math.max(0, Math.floor(this.heat)));
@@ -703,6 +731,7 @@ export class Arsenal {
   _mirrors() {
     if (!this.run?.mirror || this._mirror > EPS) return false;
     this._mirror = this.run.mirror;
+    this.procced.push('mirrorPaint');
     return true;
   }
 
@@ -737,9 +766,9 @@ export class Arsenal {
     });
   }
 
-  /** Ends the player's stall and throws a shockwave for nothing at the next step. */
-  wake() {
-    this._playerStall = 0;
+  /** Throws a shockwave for nothing at the next step, and ends the player's stall unless `unstall` is false. @param {boolean} [unstall] */
+  wake(unstall = true) {
+    if (unstall) this._playerStall = 0;
     this.freeWave = true;
   }
 
@@ -794,6 +823,11 @@ export class Arsenal {
     const clearPair = scene.clearPair || null;
     this.heat = heat;
     this._temp = player.temp ?? 0;
+    this.procced.length = 0;
+    this._powerClock += stepDt;
+    for (const [id, until] of this._shrapnelIds) {
+      if (until <= this._powerClock) this._shrapnelIds.delete(id);
+    }
     if (this.wrecks.length) this.wrecks = this.wrecks.map((t) => t + stepDt).filter((t) => t < WEAPONS.scrap.fresh);
     this._mirror = Math.max(0, this._mirror - stepDt);
 
@@ -818,6 +852,7 @@ export class Arsenal {
 
     const playerShockwave = this._stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, effects);
     const playerBoost = this._stepEngine(stepDt, player);
+    this._stepPowers(stepDt, player, cars, scene.chase, duel, effects);
     const jam = this._stepJammer(stepDt, player, helis, effects);
 
     if (playerShockwave || jam > 0) {
@@ -842,6 +877,125 @@ export class Arsenal {
 
     const view = this._buildView(playerBoost, jam);
     return { effects, view, playerBoost, jam };
+  }
+
+  /**
+   * Automatic powerup effects: TESLA COIL, AFTERBURNER jet and SHRAPNEL wreck blasts.
+   * Never grant charge bars and never touch civilians.
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
+   * @param {string | boolean | null} chase @param {number | string | null} duel @param {ArsenalEffect[]} effects
+   */
+  _stepPowers(stepDt, player, cars, chase, duel, effects) {
+    this._teslaCd = Math.max(0, this._teslaCd - stepDt);
+    const tesla = this.run?.tesla;
+    if (tesla && this._teslaCd <= EPS) {
+      const chasing = chase === 'pursuit' || chase === 'evading' || chase === 'chase' || chase === true;
+      const eligible = (/** @type {CarEntry} */ c) => (chasing && c.unit && c.quarry == null && !c.fooled) || isRacerHostile(c, duel);
+      let first = null;
+      let bestDist = Infinity;
+      for (const c of cars) {
+        if (!eligible(c) || !c.clear) continue;
+        const d = Math.hypot(c.x - player.x, c.z - player.z);
+        if (d <= tesla.range + EPS && d < bestDist) {
+          bestDist = d;
+          first = c;
+        }
+      }
+      if (first) {
+        this._teslaCd = tesla.cd;
+        this.procced.push('tesla');
+        const left = cars.filter((c) => eligible(c) && c.id !== first.id);
+        /** @type {CarEntry | undefined} */
+        let at = first;
+        /** @type {number | string | undefined} */
+        let from;
+        for (let n = tesla.chains; n > 0 && at; n--) {
+          effects.push({ type: 'stall', id: at.id, time: tesla.stall, by: 'player' });
+          effects.push({ type: 'damage', id: at.id, damage: tesla.damage, by: 'player' });
+          effects.push({ type: 'fx', kind: 'tesla', x: at.x, z: at.z, by: 'player', from, to: at.id });
+          const here = at;
+          from = here.id;
+          const far = (/** @type {CarEntry} */ c) => Math.hypot(c.x - here.x, c.z - here.z);
+          at = left.filter((c) => far(c) <= tesla.jump + EPS).sort((p, q) => far(p) - far(q))[0];
+          if (at) left.splice(left.indexOf(at), 1);
+        }
+      }
+    }
+
+    const flame = this.run?.flame;
+    const burning = !!(player.n2oOn || this._turboLeft > EPS);
+    if (flame && burning) {
+      this._flameTick += stepDt;
+      const fx = Math.sin(player.yaw);
+      const fz = Math.cos(player.yaw);
+      const lx = Math.cos(player.yaw);
+      const lz = -Math.sin(player.yaw);
+      let hitAny = false;
+      while (this._flameTick + EPS >= 0.1) {
+        this._flameTick = Math.max(0, this._flameTick - 0.1);
+        for (const c of cars) {
+          if (!c.unit && !isRacerHostile(c, duel)) continue;
+          const dx = c.x - player.x;
+          const dz = c.z - player.z;
+          const behind = -(dx * fx + dz * fz);
+          const side = Math.abs(dx * lx + dz * lz);
+          if (behind > 0 && behind <= flame.reach + EPS && side <= flame.width + EPS) {
+            effects.push({ type: 'damage', id: c.id, damage: flame.dps * 0.1, by: 'player' });
+            hitAny = true;
+          }
+        }
+      }
+      if (hitAny && !this.procced.includes('afterburner')) this.procced.push('afterburner');
+    } else {
+      this._flameTick = 0;
+    }
+
+    const shrapnel = this.run?.shrapnel;
+    if (!shrapnel) {
+      this._shrapnelQueue.length = 0;
+      return;
+    }
+    if (!this._shrapnelQueue.length) return;
+    /** @type {{ x: number, z: number, id?: number | string, delay: number }[]} */
+    const ready = [];
+    /** @type {{ x: number, z: number, id?: number | string, delay: number }[]} */
+    const next = [];
+    for (const b of this._shrapnelQueue) {
+      b.delay -= stepDt;
+      if (b.delay <= EPS) ready.push(b);
+      else next.push(b);
+    }
+    if (ready.length) {
+      /** @type {Map<number | string, number>} */
+      const hpLeft = new Map();
+      for (const c of cars) if (c.hp !== undefined) hpLeft.set(c.id, c.hp);
+      if (!this.procced.includes('shrapnel')) this.procced.push('shrapnel');
+      for (const b of ready) {
+        effects.push({ type: 'fx', kind: 'shrapnel', x: b.x, z: b.z, by: 'player' });
+        for (const c of cars) {
+          if (!c.unit && !c.racer) continue;
+          if (b.id !== undefined && c.id === b.id) continue;
+          const dx = c.x - b.x;
+          const dz = c.z - b.z;
+          const d = Math.hypot(dx, dz);
+          if (d > shrapnel.range + EPS) continue;
+          const dmg = shrapnel.damage * (1 - 0.5 * clamp(d / shrapnel.range, 0, 1));
+          const ux = d > 1e-6 ? dx / d : Math.sin(player.yaw);
+          const uz = d > 1e-6 ? dz / d : Math.cos(player.yaw);
+          effects.push({ type: 'push', id: c.id, dvx: ux * shrapnel.push, dvz: uz * shrapnel.push, spin: 0, damage: dmg, by: 'player' });
+          const hp = hpLeft.get(c.id);
+          if (hp !== undefined && hp > 0) {
+            const left = hp - dmg;
+            hpLeft.set(c.id, left);
+            if (left <= 0 && (this._shrapnelIds.get(c.id) ?? -Infinity) <= this._powerClock) {
+              this._shrapnelIds.set(c.id, this._powerClock + 2);
+              next.push({ x: c.x, z: c.z, id: c.id, delay: shrapnel.delay });
+            }
+          }
+        }
+      }
+    }
+    this._shrapnelQueue = next;
   }
 
   /** Seconds the car or the engine needs to come round, less with TIRE CREW. @param {number} time */
@@ -1345,18 +1499,38 @@ export class Arsenal {
         if (hit) {
           // Two mines of one press share what it may give back.
           this._landed(cfg.cost / cfg.count);
+          const hdx = hit.x - m.x;
+          const hdz = hit.z - m.z;
+          const hdist = Math.hypot(hdx, hdz);
+          const ux = hdist > 1e-6 ? hdx / hdist : Math.sin(hit.yaw);
+          const uz = hdist > 1e-6 ? hdz / hdist : Math.cos(hit.yaw);
           effects.push({
-            type: 'slow',
+            type: 'push',
             id: hit.id,
-            keep: cfg.speedKeep,
+            dvx: ux * cfg.push,
+            dvz: uz * cfg.push,
             spin: cfg.spin,
             damage: cfg.damage,
+            lift: 11,
             by: 'player',
           });
           for (const c of cars) {
             if (c.id === hit.id || (!c.unit && !c.racer)) continue;
-            if (Math.hypot(c.x - m.x, c.z - m.z) <= cfg.splashRadius + EPS) {
-              effects.push({ type: 'damage', id: c.id, damage: cfg.splashDamage, by: 'player' });
+            const sdx = c.x - m.x;
+            const sdz = c.z - m.z;
+            const sdist = Math.hypot(sdx, sdz);
+            if (sdist <= cfg.splashRadius + EPS) {
+              const sux = sdist > 1e-6 ? sdx / sdist : Math.sin(c.yaw);
+              const suz = sdist > 1e-6 ? sdz / sdist : Math.cos(c.yaw);
+              effects.push({
+                type: 'push',
+                id: c.id,
+                dvx: sux * cfg.splashPush,
+                dvz: suz * cfg.splashPush,
+                spin: 0,
+                damage: cfg.splashDamage,
+                by: 'player',
+              });
             }
           }
           effects.push({ type: 'fx', kind: 'mine', x: m.x, z: m.z, by: 'player', to: hit.id });
@@ -1511,7 +1685,7 @@ export class Arsenal {
 
       const blockedBySafe = m.heli && this._heliMineSafe > EPS;
       if (m.armed && !blockedBySafe && Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
-        effects.push({ type: 'playerSlow', keep: cfg.speedKeep, spin: cfg.spin, by: 'police' });
+        effects.push({ type: 'playerBlast', x: m.x, z: m.z, hull: m.heli ? HELI_MINE.hull : cfg.hull, by: 'police' });
         effects.push({
           type: 'fx',
           kind: 'mine',
@@ -1716,7 +1890,7 @@ export class Arsenal {
 
       if (m.armed) {
         if (Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
-          effects.push({ type: 'playerSlow', keep: cfg.speedKeep, spin: cfg.spin, by: 'racer' });
+          effects.push({ type: 'playerBlast', x: m.x, z: m.z, hull: cfg.hull, by: 'racer' });
           effects.push({ type: 'fx', kind: 'mine', x: m.x, z: m.z, by: 'racer', to: null });
           this._peace = RACER_WEAPONS.hitPeace;
           continue;
@@ -1733,12 +1907,19 @@ export class Arsenal {
           }
         }
         if (hit) {
+          const hdx = hit.x - m.x;
+          const hdz = hit.z - m.z;
+          const hdist = Math.hypot(hdx, hdz);
+          const ux = hdist > 1e-6 ? hdx / hdist : Math.sin(hit.yaw);
+          const uz = hdist > 1e-6 ? hdz / hdist : Math.cos(hit.yaw);
           effects.push({
-            type: 'slow',
+            type: 'push',
             id: hit.id,
-            keep: cfg.unitSpeedKeep,
+            dvx: ux * cfg.unitPush,
+            dvz: uz * cfg.unitPush,
             spin: cfg.unitSpin,
             damage: 0,
+            lift: 11,
             by: 'racer',
           });
           effects.push({ type: 'fx', kind: 'mine', x: m.x, z: m.z, by: 'racer', to: hit.id });

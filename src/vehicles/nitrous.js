@@ -40,22 +40,20 @@ export const NITROUS = {
  * @param {number} accel throttle 0..1 @param {number} rpm @param {number} dt
  */
 export function stepNitrous(s, spec, want, accel, rpm, dt) {
-  const run = /** @type {{ run?: { n2oTime?: number, n2oPush?: number, burner?: boolean } }} */ (s).run;
-  const burner = !!(run?.burner && (/** @type {{ push?: number }} */ (s).push ?? 0) > 0);
+  const run = /** @type {{ run?: { n2oTime?: number, n2oPush?: number, flame?: { half?: boolean } | null } }} */ (s).run;
+  const half = !!(run?.flame?.half && /** @type {{ blast?: boolean }} */ (s).blast);
   if (s.n2o <= 0) s.n2oDry = true;
   else if (s.n2o >= NITROUS.relight) s.n2oDry = false;
-  const flowing = (burner || (!!want && !s.n2oDry)) && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
+  const flowing = !!want && !s.n2oDry && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
   s.n2oOn = flowing;
   if (!flowing) return 0;
-  if (!burner) {
-    const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;
-    // A larger tank only lasts longer: heat and wear are by the bottle, not by the second.
-    const used = dt / (run?.n2oTime ?? 1);
-    s.n2o = Math.max(0, s.n2o - used / bottle);
-    s.temp += NITROUS.heat * used;
-    const near = clamp((rpm / spec.engine.redline - NITROUS.nearLimiter) / (1 - NITROUS.nearLimiter), 0, 1);
-    s.damage = Math.min(1, s.damage + (NITROUS.damage + NITROUS.limiterDamage * near) * used);
-  }
+  const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;
+  // A larger tank only lasts longer: heat and wear are by the bottle, not by the second.
+  const used = (dt * (half ? 0.5 : 1)) / (run?.n2oTime ?? 1);
+  s.n2o = Math.max(0, s.n2o - used / bottle);
+  s.temp += NITROUS.heat * used;
+  const near = clamp((rpm / spec.engine.redline - NITROUS.nearLimiter) / (1 - NITROUS.nearLimiter), 0, 1);
+  s.damage = Math.min(1, s.damage + (NITROUS.damage + NITROUS.limiterDamage * near) * used);
   return spec.engine.peakTorque * (NITROUS.torque + (run?.n2oPush ?? 0));
 }
 

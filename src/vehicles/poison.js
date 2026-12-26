@@ -21,12 +21,13 @@ export function addPoison(s, load) {
  */
 export function stepPoison(s, dt, leak = 0) {
   const run = s.run;
-  // The free nitrous of AFTERBURNER goes with the turbo, which has oil of its own.
-  const own = s.n2oOn && !(run?.burner && s.push > 0);
+  const half = !!(run?.flame?.half && s.blast);
   const bottle = s.tune?.bottle ?? 8;
-  // The garage's three levels last 9.5, 11 and 13 s instead of 8.
-  const level = Math.round((bottle - 8) / 1.6) + (run?.n2oClean ?? 0);
-  const nitrous = own ? (POISON.bottle / (bottle * (run?.n2oTime ?? 1))) * POISON.clean[Math.min(4, Math.max(0, level))] : 0;
+  // The garage's three levels last 9.5, 11 and 13 s instead of 8; n2oClean may be fractional.
+  const lv = Math.min(4, Math.max(0, Math.round((bottle - 8) / 1.6) + (run?.n2oClean ?? 0)));
+  const lo = Math.floor(lv);
+  const clean = POISON.clean[lo] + (POISON.clean[Math.min(4, lo + 1)] - POISON.clean[lo]) * (lv - lo);
+  const nitrous = s.n2oOn ? (POISON.bottle / (bottle * (run?.n2oTime ?? 1))) * (half ? 0.5 : 1) * clean : 0;
   const more = nitrous + leak;
   if (more > 0) addPoison(s, more * dt);
   else s.poison = Math.max(0, (s.poison ?? 0) - POISON.fade * dt);

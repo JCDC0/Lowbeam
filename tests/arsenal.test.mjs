@@ -299,12 +299,18 @@ test('player stun mine placement, arming, cap, life, trigger and splash', () => 
       makeCar('far', { x: 12.2, z: 20 }),
     ],
   }));
-  const slow = boom.effects.find((e) => e.type === 'slow');
-  assert.ok(slow && slow.id === 'hit' && slow.keep === 0.35 && slow.spin === 4 && slow.damage === 35);
-  const splashes = boom.effects.filter((e) => e.type === 'damage');
-  assert.equal(splashes.length, 1);
-  assert.equal(splashes[0].id, 'splash');
-  assert.equal(splashes[0].damage, 15);
+  const pushes = boom.effects.filter((e) => e.type === 'push');
+  const direct = pushes.find((e) => e.id === 'hit');
+  const splash = pushes.find((e) => e.id === 'splash');
+  assert.equal(boom.effects.filter((e) => e.type === 'slow').length, 0);
+  assert.equal(boom.effects.filter((e) => e.type === 'stall').length, 0);
+  assert.ok(direct && direct.damage === 60 && direct.lift === 11 && direct.by === 'player');
+  near(direct.dvx, 3, 1e-6);
+  near(direct.dvz, 0, 1e-6);
+  assert.ok(splash && splash.damage === 25 && splash.by === 'player');
+  near(splash.dvx, 7, 1e-6);
+  near(splash.dvz, 0, 1e-6);
+  assert.equal(pushes.length, 2);
   assert.equal(boom.view.mines.length, 0);
 
   a.reset();
@@ -415,8 +421,9 @@ test('police stun mines obey heat, slot, 45 m or 1.2 s rule, cap, cooldown and p
   a.reset();
   a.step(dt, makeScene({ heat: 4, player: makePlayer({ speed: 0 }), cars: [frontUnit('f1', 50)] }));
   const hit = a.step(0.6, makeScene({ heat: 5, player: makePlayer({ x: 0, z: 46 }), cars: [makeCar('u', { kind: 'police-fast', z: 10 })] }));
-  const slow = hit.effects.find((e) => e.type === 'playerSlow');
-  assert.ok(slow && slow.keep === 0.5 && slow.spin === 0.6 && slow.by === 'police');
+  const blast = hit.effects.find((e) => e.type === 'playerBlast');
+  assert.ok(blast && blast.hull === 0.03 && blast.by === 'police');
+  assert.equal(hit.effects.filter((e) => e.type === 'playerSlow').length, 0);
   assert.equal(hit.view.threat, null);
 
   const peace = stepFor(a, 4.9, 0.1, () => makeScene({ heat: 5, player: makePlayer({ x: 0, z: 46 }), cars: [makeCar('u', { kind: 'police-fast', z: 10 })] }));
@@ -566,8 +573,9 @@ test('racer mines check 30..120 m behind same way, drop 4 m behind, cap 2, live 
   a.reset();
   a.step(dt, makeScene({ chase: null, cars: [mineRacer(5, 60)] }));
   const hit = a.step(0.65, makeScene({ chase: null, player: makePlayer({ z: 56 }), cars: [] }));
-  const slow = hit.effects.find((e) => e.type === 'playerSlow');
-  assert.ok(slow && slow.keep === 0.5 && slow.spin === 0.6 && slow.by === 'racer');
+  const blast = hit.effects.find((e) => e.type === 'playerBlast');
+  assert.ok(blast && blast.hull === 0.03 && blast.by === 'racer');
+  assert.equal(hit.effects.filter((e) => e.type === 'playerSlow').length, 0);
 });
 
 test('one incoming attack at a time and shared hitPeace across police and racers', () => {
@@ -633,8 +641,10 @@ test('racers and police fight each other with no damage or credit', () => {
   assert.equal(drop.view.mines.length, 1);
   assert.equal(drop.view.mines[0].by, 'racer');
   const mineHit = a.step(0.65, makeScene({ chase: null, cars: [mineRacer, { ...chaser, z: 56 }] }));
-  const slow = mineHit.effects.find((e) => e.type === 'slow' && e.id === 23);
-  assert.ok(slow && slow.keep === 0.35 && slow.spin === 4 && slow.damage === 0 && slow.by === 'racer');
+  const mPush = mineHit.effects.find((e) => e.type === 'push' && e.id === 23);
+  assert.ok(mPush && mPush.lift === 11 && mPush.damage === 0 && mPush.by === 'racer');
+  near(Math.hypot(mPush.dvx, mPush.dvz), 3, 1e-6);
+  assert.equal(mineHit.effects.filter((e) => e.type === 'slow').length, 0);
 
   a.reset();
   const unmarked = makeCar(30, { kind: 'police-fast', x: 0, z: 0, yaw: 0, quarry: 5 });
@@ -952,7 +962,7 @@ test('no shot gives back more than half of what it costs', () => {
 
 test('two mines of one press share what they may give back, and an EMP ends a turbo that winds up', () => {
   const mines = shoot('mine', { level: 5, run: { spark: 0.4 }, cars: [makeCar('a', { z: -4 }), makeCar('b', { x: 2.6, z: -4 })], seconds: 3 });
-  assert.equal(mines.hits('slow').length, 2);
+  assert.equal(mines.hits('push').filter((e) => e.lift === 11).length, 2);
   assert.ok(Math.abs(mines.a.bars - 2.75) < 1e-9, `${mines.a.bars}`);
   const a = new Arsenal();
   a.equip([{ id: 'turbo', level: 1 }, null, null, null, null]);
@@ -975,4 +985,108 @@ test('a police car that is after a ghost does not lock on to the player', () => 
   };
   assert.equal(locks(false), true);
   assert.equal(locks(true), false);
+});
+
+test('TESLA COIL arcs automatically, chains at 3.5 and 10, ignores civilians and quiet police, and gives no bars', () => {
+  const mk = (p) => {
+    const a = new Arsenal();
+    a.equip(Array(5).fill(null));
+    a.bars = 0;
+    a.run = { tesla: { cd: 14 / (1 + 0.2 * p), range: 14 + (14 * p) / (p + 8), damage: 18 + (60 * p) / (p + 8), stall: 0.7, chains: p >= 10 ? 3 : p >= 3.5 ? 2 : 1, jump: 16 } };
+    return a;
+  };
+  const cars = [
+    makeCar('civ', { x: 0, z: 5, unit: false, racer: false }),
+    makeCar('c0', { x: 0, z: 10 }),
+    makeCar('c1', { x: 0, z: 22 }),
+    makeCar('c2', { x: 0, z: 34 }),
+  ];
+  const quiet = mk(10);
+  assert.equal(quiet.step(1 / 60, makeScene({ chase: null, cars })).effects.length, 0, 'no tesla outside pursuit unless racer hostile');
+  assert.equal(quiet.step(1 / 60, makeScene({ chase: null, cars: [makeRacer('r0', { x: 0, z: 10, hostile: 5 })] })).effects.filter((e) => e.type === 'fx' && e.kind === 'tesla').length, 1);
+
+  const a1 = mk(1);
+  const r1 = a1.step(1 / 60, makeScene({ cars }));
+  assert.deepEqual(r1.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0']);
+  assert.equal(a1.bars, 0, 'never grants charge');
+  near(r1.effects.find((e) => e.type === 'damage').damage, 18 + 60 / 9, 1e-6);
+
+  const a2 = mk(3.5);
+  const r2 = a2.step(1 / 60, makeScene({ cars }));
+  assert.deepEqual(r2.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0', 'c1']);
+
+  const a3 = mk(10);
+  const r3 = a3.step(1 / 60, makeScene({ cars }));
+  assert.deepEqual(r3.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0', 'c1', 'c2']);
+  assert.deepEqual(r3.effects.filter((e) => e.type === 'fx' && e.kind === 'tesla').map((e) => e.from), [undefined, 'c0', 'c1']);
+});
+
+test('SHRAPNEL blasts nearby police and racers on wreck, falls off to half at the rim, and chains 0.18 s later', () => {
+  const a = new Arsenal();
+  a.equip(Array(5).fill(null));
+  a.bars = 0;
+  const shrapnel = { range: 11, damage: 75, push: 6, delay: 0.18 };
+  a.run = { shrapnel };
+  const cars = [
+    makeCar('civ', { x: 2, z: 0, unit: false, racer: false }),
+    makeCar('c1', { x: 6, z: 0, hp: 40 }),
+    makeCar('rim', { x: 11, z: 0, hp: 100 }),
+    makeCar('c2', { x: 14, z: 0, hp: 20 }),
+  ];
+  a.wreckedAt(0, 0, 'dead');
+  const first = a.step(1 / 60, makeScene({ cars }));
+  assert.equal(first.effects.filter((e) => e.type === 'fx' && e.kind === 'shrapnel').length, 1);
+  const pushes = first.effects.filter((e) => e.type === 'push');
+  assert.equal(pushes.some((e) => e.id === 'civ'), false, 'never touches civilians');
+  assert.equal(pushes.some((e) => e.id === 'c2'), false, 'out of range of first blast');
+  near(pushes.find((e) => e.id === 'c1').damage, 75 * (1 - 0.5 * 6 / 11), 1e-6);
+  near(pushes.find((e) => e.id === 'rim').damage, 37.5, 1e-6, 'half at rim');
+  near(pushes.find((e) => e.id === 'rim').dvx, 6, 1e-6);
+  assert.equal(a.bars, 0, 'never grants charge');
+
+  // c1 (hp 40) died of ~54.5 damage -> chains 0.18 s later and hits c2 (8 m away).
+  const waiting = stepFor(a, 0.15, 1 / 60, () => makeScene({ cars: [cars[3]] }));
+  assert.equal(waiting.effects.filter((e) => e.type === 'fx' && e.kind === 'shrapnel').length, 0);
+  const chained = stepFor(a, 0.05, 1 / 60, () => makeScene({ cars: [cars[3]] }));
+  assert.equal(chained.effects.filter((e) => e.type === 'fx' && e.kind === 'shrapnel').length, 1);
+  assert.ok(chained.effects.some((e) => e.type === 'push' && e.id === 'c2' && e.by === 'player'));
+});
+
+test('AFTERBURNER burns police and hostile racers behind in 0.1 s steps while nitrous or turbo burns', () => {
+  const a = new Arsenal();
+  a.equip(Array(5).fill(null));
+  a.bars = 0;
+  const reach = 5 + (16 * 6) / 12;
+  const dps = (120 * 6) / 12;
+  a.run = { flame: { reach, width: 1.6, dps, half: true } };
+  const cars = [
+    makeCar('hit', { x: 1.2, z: -10 }),
+    makeCar('wide', { x: 2.0, z: -10 }),
+    makeCar('ahead', { x: 0, z: 5 }),
+    makeCar('civ', { x: 0, z: -5, unit: false, racer: false }),
+    makeRacer('calm', { x: 0, z: -6, hostile: 0 }),
+    makeRacer('hostile', { x: -1.0, z: -8, hostile: 10 }),
+  ];
+  const off = stepFor(a, 0.5, 0.05, () => makeScene({ player: makePlayer({ n2oOn: false }), cars }));
+  assert.equal(off.effects.filter((e) => e.type === 'damage').length, 0);
+
+  const on = stepFor(a, 1.0, 0.05, () => makeScene({ player: makePlayer({ n2oOn: true }), cars }));
+  const hits = on.effects.filter((e) => e.type === 'damage');
+  const byId = new Map();
+  for (const h of hits) byId.set(h.id, (byId.get(h.id) ?? 0) + h.damage);
+  near(byId.get('hit'), dps, 1e-6);
+  near(byId.get('hostile'), dps, 1e-6);
+  assert.equal(byId.has('wide'), false);
+  assert.equal(byId.has('ahead'), false);
+  assert.equal(byId.has('civ'), false);
+  assert.equal(byId.has('calm'), false);
+  assert.equal(a.bars, 0, 'never grants charge');
+});
+
+test('helicopter mine deals 0.018 hull via playerBlast', () => {
+  const a = new Arsenal();
+  a.addPoliceMine({ x: 0, z: 0, y: 10, from: 'h0' });
+  const hit = a.step(1.0, makeScene({ heat: 5, player: makePlayer({ x: 0, z: 0 }) }));
+  const blast = hit.effects.find((e) => e.type === 'playerBlast');
+  assert.ok(blast && blast.hull === 0.018 && blast.by === 'police');
 });
