@@ -1426,6 +1426,7 @@ export class Drive {
             target: target || to,
             follow: target || null,
             stallTime: stall ?? this.arsenal.num('emp').stallTime,
+            warpScale: e.chain ? 0.7 : 1,
           });
           audio.weapon('emp');
         } else {
@@ -1454,20 +1455,20 @@ export class Drive {
       } else if (e.kind === 'shockwave') {
         if (e.by === 'player') {
           this.fired('shockwave');
-          const bump = this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s });
+          const bump = this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s, size: this.arsenal.num('shockwave').radius });
           if (bump > 0) this.bump(bump);
           audio.weapon('shockwave');
         } else if (e.by === 'racer') {
           const racer = e.from != null ? byId.get(e.from) : null;
           const ry = racer ? racer.y : groundAt(e.x, e.z);
-          const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'racer', follow: racer || null });
+          const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'racer', follow: racer || null, size: RACER_WEAPONS.shockwave.radius });
           const d = Math.hypot(e.x - s.x, e.z - s.z);
           if (bump > 0 && d < 20) this.bump(bump);
           if (d < 120) audio.weapon('shockwave');
         } else {
           const rhino = (e.from != null ? byId.get(e.from) : null) || findRhino(e.x, e.z);
           const ry = rhino ? rhino.y : groundAt(e.x, e.z);
-          const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'police', follow: rhino || null });
+          const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'police', follow: rhino || null, size: POLICE_WEAPONS.shockwave.radius });
           if (bump > 0 && Math.hypot(e.x - s.x, e.z - s.z) < 30) this.bump(bump);
           audio.weapon('shockwave');
         }
@@ -1475,7 +1476,9 @@ export class Drive {
         this.fired(e.kind);
       } else if (e.kind === 'radio') {
         this.fired('radio');
-        this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s }));
+        const rw = this.arsenal.num('radio');
+        const rr = Math.min(rw.widest, rw.radius + rw.wider * this.arsenal.wanted);
+        this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s, size: rr, warpScale: 0.6, implode: false }));
         audio.weapon('radio');
       } else if (e.kind === 'ghost') {
         this.fired('ghost');
@@ -1507,6 +1510,7 @@ export class Drive {
           target: target || undefined,
           follow: target || undefined,
           stallTime: e.heli ? FX.arc.mineLife * HELI_MINE.stallScale : undefined,
+          size: e.by === 'player' ? this.arsenal.num('mine').splashRadius : FX.dome.endRadius,
         });
         if (e.by === 'player' || target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('mine');
       }
@@ -3354,6 +3358,9 @@ export class Drive {
     this.stage.setSpeedFx(speedEffects && this.car && !this.shot.cut
       ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn || this.car.state.blast), carMask, lens: this.lens() }
       : { vignette: 0, blur: 0, carMask: false });
+    const warpOn = fxOn('warp');
+    this.weaponFx.warped = warpOn;
+    this.stage.setWarps?.(speedEffects && warpOn ? this.weaponFx.warps.list : []);
     this.stage.render(this.world.scene, this.stage.camera);
   }
 }

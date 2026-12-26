@@ -7,6 +7,7 @@ import { clamp, lerp } from '../core/mathx.js';
 
 /** Visual dimensions, colors and timings for weapon world effects. */
 export const FX = {
+  warpDim: 0.35,
   pools: {
     rings: 6,
     sparks: 48,

@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { TAU, lerp } from '../core/mathx.js';
 import { psxBasic, psxFlare, psxLambert, psxLine } from '../render/psx.js';
 import { flareTexture } from '../render/textures.js';
+import { Warps } from '../render/warp.js';
 import {
   FX,
   chargeState,
@@ -32,6 +33,9 @@ import {
  *   follow?: VecLike,
  *   stallTime?: number,
  *   time?: number,
+ *   size?: number,
+ *   warpScale?: number,
+ *   implode?: boolean,
  * }} FxOptions
  * @typedef {{
  *   active: boolean,
@@ -234,6 +238,8 @@ export class WeaponEffects {
     this._clock = 0;
     this._frame = 0;
     this._seed = 1;
+    this.warps = new Warps();
+    this.warped = true;
 
     /** @type {RingSlot[]} */
     this._rings = Array.from({ length: RING_POOL }, () => ({
@@ -397,6 +403,10 @@ export class WeaponEffects {
       slot.age = 0;
       slot.stallTime = opts.stallTime !== undefined ? Math.max(0, opts.stallTime) : stallDefault;
       slot.seed = this._nextSeed();
+      const wx = slot.toRef ? slot.toRef.x : slot.tx;
+      const wy = slot.toRef ? (slot.toRef.y ?? slot.ty) : slot.ty;
+      const wz = slot.toRef ? slot.toRef.z : slot.tz;
+      this.warps.add('emp', wx, wy, wz, { follow: slot.follow, scale: opts.warpScale ?? 1 });
       return 0;
     }
 
@@ -410,6 +420,12 @@ export class WeaponEffects {
       slot.z = z;
       slot.age = 0;
       slot.follow = opts.follow || null;
+      const defaultSize = by === 'police' ? FX.shockwave.rhinoEndRadius : by === 'racer' ? FX.shockwave.racerEndRadius : FX.shockwave.endRadius;
+      const size = opts.size !== undefined ? opts.size : defaultSize;
+      if (by === 'player' && opts.implode !== false) {
+        this.warps.add('implode', x, y, z, { follow: opts.follow || null });
+      }
+      this.warps.add('shockwave', x, y, z, { size, follow: opts.follow || null, scale: opts.warpScale ?? 1 });
       const col = by === 'police' ? C_SW_POLICE : by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
       this._spawnSparks(
         FX.shockwave.sparks,
@@ -438,6 +454,9 @@ export class WeaponEffects {
       slot.z = z;
       slot.age = 0;
       slot.follow = opts.follow || null;
+      if (by === 'police') {
+        this.warps.add('implode', x, y, z, { follow: opts.follow || null });
+      }
       return 0;
     }
 
@@ -451,6 +470,8 @@ export class WeaponEffects {
       slot.z = z;
       slot.age = 0;
       slot.follow = null;
+      const size = opts.size !== undefined ? opts.size : FX.dome.endRadius;
+      this.warps.add('mine', x, y, z, { size, scale: opts.warpScale ?? 1 });
       const col = by === 'police' ? C_MINE_POLICE : by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
       this._spawnSparks(
         FX.dome.sparks,
@@ -550,6 +571,7 @@ export class WeaponEffects {
     for (let i = 0; i < RING_POOL; i++) this._rings[i].active = false;
     for (let i = 0; i < SPARK_POOL; i++) this._sparks[i].active = false;
     for (let i = 0; i < ARC_POOL; i++) this._arcs[i].active = false;
+    this.warps.clear();
     this._frame = 0;
   }
 
@@ -563,6 +585,8 @@ export class WeaponEffects {
     const stepDt = dt > 0 ? dt : 0;
     this._clock += stepDt;
     if (stepDt > 0) this._frame = (this._frame + 1) | 0;
+    this.warps.step(stepDt);
+    const dim = this.warped ? FX.warpDim : 1;
 
     const camX = camera ? camera.position.x : 0;
     const camY = camera ? camera.position.y : 5;
@@ -589,8 +613,9 @@ export class WeaponEffects {
         }
         const col = r.by === 'police' ? C_SW_POLICE : r.by === 'racer' ? C_SW_RACER : C_SW_PLAYER;
         const inner = Math.max(0.08, st.radius - st.band);
-        this._emitFlatRing(r.x, r.y + 0.08, r.z, inner, st.radius, col.r * st.alpha, col.g * st.alpha, col.b * st.alpha);
-        const wa = st.alpha * FX.shockwave.wallAlphaScale;
+        const sa = st.alpha * dim;
+        this._emitFlatRing(r.x, r.y + 0.08, r.z, inner, st.radius, col.r * sa, col.g * sa, col.b * sa);
+        const wa = sa * FX.shockwave.wallAlphaScale;
         this._emitWallRing(r.x, r.y + 0.06, r.z, st.wallRadius, FX.shockwave.wallHeight, col.r * wa, col.g * wa, col.b * wa);
       } else if (r.kind === 'charge') {
         const side = r.by === 'racer' ? 'racer' : 'police';
@@ -602,7 +627,8 @@ export class WeaponEffects {
         if (st.on) {
           const inner = Math.max(0.1, st.radius - FX.charge.band);
           const col = side === 'racer' ? C_CHARGE_RACER : C_CHARGE;
-          this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, col.r, col.g, col.b);
+          const ca = side === 'police' ? dim : 1;
+          this._emitFlatRing(r.x, r.y + 0.09, r.z, inner, st.radius, col.r * ca, col.g * ca, col.b * ca);
         }
       } else if (r.kind === 'jammer') {
         const st = jammerWaveState(r.age);
@@ -621,7 +647,8 @@ export class WeaponEffects {
           continue;
         }
         const col = r.by === 'police' ? C_MINE_POLICE : r.by === 'racer' ? C_MINE_RACER : C_MINE_PLAYER;
-        this._emitDome(r.x, r.y + 0.05, r.z, st.radius, col.r * st.alpha, col.g * st.alpha, col.b * st.alpha);
+        const da = st.alpha * dim;
+        this._emitDome(r.x, r.y + 0.05, r.z, st.radius, col.r * da, col.g * da, col.b * da);
       }
     }
 

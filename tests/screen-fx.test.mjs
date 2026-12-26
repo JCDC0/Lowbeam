@@ -29,7 +29,7 @@ test('the vignette and the blur are nothing when slow, full when fast, smooth be
 });
 
 test('screen effects keep their defaults and toggle', () => {
-  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows']);
+  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows', 'warp']);
   assert.equal(fxOn('lens'), true);
   assert.equal(fxOn('vignette'), true);
   assert.equal(fxOn('blur'), true);
@@ -37,6 +37,7 @@ test('screen effects keep their defaults and toggle', () => {
   assert.equal(fxOn('glow'), true);
   assert.equal(fxOn('bow'), true);
   assert.equal(fxOn('sway'), true);
+  assert.equal(fxOn('warp'), true);
   setFx('blur', false);
   assert.equal(fxOn('blur'), false);
   setFx('blur');
@@ -59,4 +60,8 @@ test('screen effects keep their defaults and toggle', () => {
   assert.equal(fxOn('sway'), false);
   setFx('sway');
   assert.equal(fxOn('sway'), true);
+  setFx('warp', false);
+  assert.equal(fxOn('warp'), false);
+  setFx('warp');
+  assert.equal(fxOn('warp'), true);
 });

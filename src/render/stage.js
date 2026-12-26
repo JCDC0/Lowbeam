@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
 import { NIGHT_GRADE } from './daylight.js';
 import { DEFAULT_CHOICE, farScale, pixelScale, renderLines, savedChoice } from './resolution.js';
+import { MAX_WARPS } from './warp.js';
 
 const BLOOM_DOWNSAMPLES = 4;
 /** Input scale so the fitted ACES curve maps 0.18 middle grey back to 0.18 while highlights reach 1. */
@@ -96,7 +97,7 @@ void main() {
 const FAR_FROM = 26;
 const FAR_WAVER = 14;
 
-const POST_FRAG = /* glsl */ `
+export const POST_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D tColor;
 uniform sampler2D tBloom;
@@ -111,6 +112,13 @@ uniform float uVig;
 uniform float uBlur;
 uniform float uCarMask;
 uniform float uLens;
+uniform int uWarpN;
+uniform vec4 uWarpAt[${MAX_WARPS}];
+uniform vec3 uWarpHow[${MAX_WARPS}];
+uniform vec3 uEye;
+uniform vec3 uRay0;
+uniform vec3 uRayX;
+uniform vec3 uRayY;
 uniform float uExposure;
 uniform float uBloom;
 uniform float uSat;
@@ -182,7 +190,54 @@ void main() {
       rim = smoothstep(0.08, 0.35, bend * m) * far;
     }
   }
-  vec3 lin = texture2D(tColor, at).rgb;
+  vec3 lin;
+  if (uWarpN > 0) {
+    float wm = meters(at);
+    float dist = wm > 9e5 ? 400.0 : wm;
+    vec3 ray = uRay0 + at.x * uRayX + at.y * uRayY;
+    float rayLen = max(length(ray), 0.0001);
+    vec3 rayDir = ray / rayLen;
+    vec3 p = uEye + ray * dist;
+    vec3 fwd = uRay0 + 0.5 * uRayX + 0.5 * uRayY;
+    float rx2 = max(dot(uRayX, uRayX), 0.0001);
+    float ry2 = max(dot(uRayY, uRayY), 0.0001);
+    float aspect = uRes.x / max(uRes.y, 1.0);
+    vec2 shift = vec2(0.0);
+    vec2 chroma = vec2(0.0);
+    for (int i = 0; i < ${MAX_WARPS}; i++) {
+      if (i >= uWarpN) break;
+      vec3 center = uWarpAt[i].xyz;
+      float r = uWarpAt[i].w;
+      float w = max(uWarpHow[i].x, 0.001);
+      float push = uWarpHow[i].y;
+      float split = uWarpHow[i].z;
+      float ed = (distance(p, center) - r) / w;
+      float k = exp(-ed * ed);
+      vec3 toC = center - uEye;
+      float cz = dot(toC, fwd);
+      float proj = dot(toC, rayDir);
+      if (cz > 0.0 && proj > 0.0 && proj < dist * rayLen) {
+        float b = length(toC - rayDir * proj);
+        float eb = (b - r) / w;
+        k = max(k, 0.8 * exp(-eb * eb));
+      }
+      vec2 cUv = cz > 0.01 ? vec2(0.5 + dot(toC, uRayX) / (rx2 * cz), 0.5 + dot(toC, uRayY) / (ry2 * cz)) : vec2(0.5);
+      vec2 delta = (at - cUv) * vec2(aspect, 1.0);
+      float dl = length(delta);
+      vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) : vec2(0.0);
+      shift += dir * (push * k);
+      chroma += dir * (split * k);
+    }
+    // Past the picture's edge it goes back in: the last row alone would smear.
+    at = clamp(1.0 - abs(1.0 - abs(at + shift)), vec2(0.001), vec2(0.999));
+    lin = texture2D(tColor, at).rgb;
+    if (length(chroma) > 0.0005) {
+      lin.r = texture2D(tColor, clamp(at + chroma, vec2(0.001), vec2(0.999))).r;
+      lin.b = texture2D(tColor, clamp(at - chroma, vec2(0.001), vec2(0.999))).b;
+    }
+  } else {
+    lin = texture2D(tColor, at).rgb;
+  }
   if (far > 0.0) {
     // What little there is of a far thing stands out from what is round it.
     vec2 e = uFine / uSpan;
@@ -305,6 +360,13 @@ export function createStage(canvas) {
       uBlur: { value: 0 },
       uCarMask: { value: 0 },
       uLens: { value: 0 },
+      uWarpN: { value: 0 },
+      uWarpAt: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector4()) },
+      uWarpHow: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector3()) },
+      uEye: { value: new THREE.Vector3() },
+      uRay0: { value: new THREE.Vector3() },
+      uRayX: { value: new THREE.Vector3() },
+      uRayY: { value: new THREE.Vector3() },
       uExposure: { value: NIGHT_GRADE.exposure },
       uBloom: { value: bloomStrength },
       uSat: { value: NIGHT_GRADE.sat },
@@ -407,6 +469,19 @@ export function createStage(canvas) {
     last = [sc, cam];
     const lensed = /** @type {THREE.PerspectiveCamera} */ (cam);
     post.uniforms.uClip.value.set(lensed.near, lensed.far);
+    if (post.uniforms.uWarpN.value > 0) {
+      lensed.updateMatrixWorld();
+      const e = lensed.matrixWorld.elements;
+      const rx = e[0], ry = e[1], rz = e[2];
+      const ux = e[4], uy = e[5], uz = e[6];
+      const fx = -e[8], fy = -e[9], fz = -e[10];
+      const tanY = Math.tan(THREE.MathUtils.degToRad(lensed.fov * 0.5)) / (lensed.zoom || 1);
+      const tanX = tanY * lensed.aspect;
+      post.uniforms.uEye.value.set(e[12], e[13], e[14]);
+      post.uniforms.uRay0.value.set(fx - rx * tanX - ux * tanY, fy - ry * tanX - uy * tanY, fz - rz * tanX - uz * tanY);
+      post.uniforms.uRayX.value.set(rx * 2 * tanX, ry * 2 * tanX, rz * 2 * tanX);
+      post.uniforms.uRayY.value.set(ux * 2 * tanY, uy * 2 * tanY, uz * 2 * tanY);
+    }
     renderer.setRenderTarget(target);
     renderer.render(sc, cam);
     if (settings.glow && bloomStrength > 0.001) {
@@ -458,5 +533,21 @@ export function createStage(canvas) {
     post.uniforms.uLens.value = fx.lens ?? 0;
   }
 
-  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade };
+  /**
+   * Fills the screen-warp shader uniforms from the active `Warps.list`.
+   * @param {readonly import('./warp.js').WarpItem[] | null | undefined} list
+   */
+  function setWarps(list) {
+    const n = list ? Math.min(MAX_WARPS, list.length) : 0;
+    post.uniforms.uWarpN.value = n;
+    const atArr = post.uniforms.uWarpAt.value;
+    const howArr = post.uniforms.uWarpHow.value;
+    for (let i = 0; i < n; i++) {
+      const w = list[i];
+      atArr[i].set(w.x, w.y, w.z, w.r);
+      howArr[i].set(w.width, w.push, w.split);
+    }
+  }
+
+  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade, setWarps };
 }

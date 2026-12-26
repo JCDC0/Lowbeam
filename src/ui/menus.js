@@ -2,7 +2,7 @@ import { audio, CHANNELS } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
-const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', pixels: 'PIXEL PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM', shadows: 'SHADOWS' };
+const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', pixels: 'PIXEL PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM', shadows: 'SHADOWS', warp: 'WARP' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { TIME_LABELS, applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { fastLoading, setFastLoading } from '../world/world-cache.js';
@@ -287,11 +287,12 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-info-header">CONFIGURATION HELP</div>
           <div class="ac-info-row"><span class="k">TRANSMISSION</span><span class="v">AUTO / MANUAL</span></div>
           <div class="ac-info-row"><span class="k">DISPLAY TARGET</span><span class="v">PIXELS / NATIVE / 1080 / 720</span></div>
-          <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">PIXELS / BLUR / GLOW / SHADOWS</span></div>
+          <div class="ac-info-row"><span class="k">SCREEN FX</span><span class="v">PIXELS / BLUR / GLOW / WARP / SHADOWS</span></div>
           <div class="ac-info-row"><span class="k">CONTROLS</span><span class="v">KEY BINDINGS</span></div>
           <div class="ac-notice">
             <b>MANUAL MODE:</b> Sequential shifting (N, R, 1..7). The keys to shift up and down are under CONTROLS. The rev limiter cuts ignition at redline. Over-rev downshifts cause money shift damage.<br><br>
             <b>PIXEL PICTURE:</b> Under SCREEN FX, on by default. The world is drawn at about 360 lines in big square pixels with blocky textures, in full color, and what is far away in smaller ones with clean edges; the HUD and the menus stay sharp. Off, everything is smooth.<br><br>
+            <b>WARP:</b> Shockwaves, mines and EMPs bend the picture.<br><br>
             <b>RENDER HEIGHT:</b> The lines of the smooth picture, with PIXEL PICTURE off. NATIVE matches the screen's own resolution; 1080 and 720 cap it.<br><br>
             <b>WEATHER:</b> CHANGING brings a shower now and then. Rain soaks the roads so the lamps shine in them, closes the fog in, streaks the air and takes some of the grip; a storm is the thickest.<br><br>
             <b>TIME OF DAY:</b> EVENING starts as the sun goes down and is night a quarter of an hour later; SUNSET and NIGHT stand still.<br><br>
