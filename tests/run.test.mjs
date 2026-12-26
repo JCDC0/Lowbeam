@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { ITEMS, ITEM_BY_ID, POWER, RARITIES, applyItems, noMods, sat } from '../src/race/items.js';
 import { BOXES, FACES, Run, SLOTS } from '../src/race/run.js';
 import { LEVELS, TOP_LEVEL, WEAPON_IDS, WEAPON_INFO, levelOf } from '../src/weapons/levels.js';
-import { ICONS, SPIN, prizeText, reelAt, runHtml } from '../src/ui/case-view.js';
+import { CaseView, climbAt, fromTo, landsAt, locksAt, prizeText, reelAt, rungAt, runHtml } from '../src/ui/case-view.js';
+import { SPRITES, spriteHtml } from '../src/ui/sprites.js';
+import { PowersHud, powerBar } from '../src/ui/powers-hud.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { chargerPush, createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
@@ -118,7 +120,7 @@ test('all 21 powerups have stat/more that fit, no rarity of their own, no temper
     const combined = `${i.stat(1)} ${i.more(1)}`.replace(/heat level/gi, '');
     assert.ok(!/heat|temp|cool/i.test(combined), `${i.id}: ${combined}`);
   }
-  for (const id of WEAPON_IDS) assert.ok(ICONS[id] && WEAPON_INFO[id], id);
+  for (const id of WEAPON_IDS) assert.ok(SPRITES.includes(id) && WEAPON_INFO[id], id);
 });
 
 test('every powerup at power 1 changes something by 5 % or more, and more power is always better', () => {
@@ -273,16 +275,102 @@ test('the row stops with the prize under the marker, runs one way and has cards 
     const run = new Run(null, seed);
     run.add('parts');
     const p = run.open(1);
-    assert.equal(Math.floor(reelAt(p, SPIN)), p.at);
-    assert.equal(Math.floor(reelAt(p, SPIN + 9)), p.at);
+    assert.equal(Math.floor(reelAt(p, landsAt(p))), p.at);
+    assert.equal(Math.floor(reelAt(p, landsAt(p) + 9)), p.at);
     assert.ok(p.at + 3.5 < FACES && Math.abs(p.off) < 0.4);
   }
-  let last = 0;
-  for (let t = 0; t <= SPIN; t += 0.02) {
-    const a = reelAt({ at: 35, off: 0.2 }, t);
-    assert.ok(a >= last && a > 3.4, 'only one way, and never past its beginning');
-    last = a;
+  for (let rarity = 0; rarity < 5; rarity++) {
+    const p = { rarity, at: 35, off: 0.2 };
+    let last = 0;
+    for (let t = 0; t <= landsAt(p); t += 0.02) {
+      const a = reelAt(p, t);
+      assert.ok(a >= last && a > 3.4, 'only one way, and never past its beginning');
+      if (t < locksAt(p) + 0.44) assert.equal(a, 3.5, 'the row waits for the ladder');
+      last = a;
+    }
+    near(landsAt(p) - locksAt(p), 0.45 + 1.9);
   }
+});
+
+test('the light climbs a rung at a time, each slower than the last, and stays on the rarity', () => {
+  for (let rarity = 0; rarity < 5; rarity++) {
+    let last = -1;
+    for (let t = 0; t < landsAt({ rarity }); t += 0.01) {
+      const h = climbAt({ rarity }, t);
+      assert.ok(h >= last && h <= rarity, 'never back, never higher than the prize');
+      last = h;
+    }
+    assert.equal(climbAt({ rarity }, locksAt({ rarity })), rarity);
+    assert.equal(Math.floor(climbAt({ rarity: 4 }, rungAt(rarity) + 1e-9)), rarity);
+    if (rarity) near(rungAt(rarity) - rungAt(rarity - 1), 0.26 + 0.05 * rarity);
+  }
+  assert.ok(landsAt({ rarity: 4 }) < 5);
+});
+
+/** As much of the page as the case and the strip touch. */
+function fakePage() {
+  const nodes = new Map();
+  const node = () => {
+    const classes = new Set();
+    const el = {
+      vars: {}, style: { setProperty: (/** @type {string} */ k, /** @type {string} */ v) => (el.vars[k] = v) }, dataset: {}, innerHTML: '', kids: [], played: 0,
+      set className(v) { classes.clear(); v.split(' ').forEach((c) => c && classes.add(c)); },
+      get className() { return [...classes].join(' '); },
+      classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)), contains: (c) => classes.has(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
+      appendChild: (/** @type {any} */ c) => el.kids.push(c), animate: () => el.played++,
+      querySelector: (/** @type {string} */ sel) => nodes.get(sel) ?? (nodes.set(sel, node()), nodes.get(sel)),
+      querySelectorAll: () => [4, 3, 2, 1, 0].map(() => node()),
+      get children() { return (el.cells ??= [...el.innerHTML.matchAll(/class="power"/g)].map(node)); },
+    };
+    return el;
+  };
+  return node();
+}
+
+test('the case goes from the ladder to the lock to the row, in the color of the rung the light is on', () => {
+  const had = globalThis.document;
+  globalThis.document = /** @type {any} */ ({ createElement: fakePage });
+  try {
+    const view = new CaseView(/** @type {any} */ (fakePage()));
+    const prize = /** @type {any} */ ({ type: 'weapon', id: 'emp', rarity: 2, box: 'parts', n: 3, was: 0, slot: 0, out: null, at: 1, off: 0, faces: [{ id: 'oil' }, { id: 'emp' }, { id: 'nobody' }] });
+    view.show(prize, { take: '<', leave: 'J', more: 0 });
+    assert.ok(view.slip.innerHTML.includes('&#60;') && !view.slip.innerHTML.includes('<b><'), 'written safely');
+    const seen = [];
+    for (let t = 0; t < landsAt(prize); t += 1 / 60) {
+      view.move(t);
+      const now = `${view.phase} ${view.box.vars['--rarity']}`;
+      if (seen.at(-1) !== now) seen.push(now);
+    }
+    assert.deepEqual(seen, ['climb #5a6170', ...RARITIES.slice(0, 3).map((r) => `climb ${r.color}`), `lock ${RARITIES[2].color}`, `run ${RARITIES[2].color}`]);
+    assert.equal(view.rungs[2].className, 'rung lit');
+    view.land();
+    assert.ok(view.box.classList.contains('landed'));
+    view.hide('taken');
+    view.move(9);
+    assert.ok(!view.box.classList.contains('on'));
+
+    const strip = new PowersHud(/** @type {any} */ (fakePage()));
+    strip.update({ ram: 2, tesla: 0 }, { ram: 5 });
+    assert.equal(strip.cells.length, 1, 'only what the player has');
+    strip.update({ ram: 2 }, { ram: 5 });
+    assert.equal(strip.cells[0].el.played, 0);
+    strip.update({ ram: 2 }, { ram: 8 });
+    strip.update({ ram: 2 }, { ram: 8.1 });
+    assert.equal(strip.cells[0].el.played, 1, 'one jump at a time');
+    strip.update({}, {});
+    assert.equal(strip.el.innerHTML, '');
+  } finally {
+    globalThis.document = had;
+  }
+});
+
+test('every powerup and weapon has a sprite, and a headline says what was there before', () => {
+  assert.equal(new Set(SPRITES).size, 33);
+  assert.ok(spriteHtml('nobody').includes('none'), 'one without a picture does no harm');
+  assert.ok(powerBar(10) > powerBar(1) && powerBar(1000) < 1);
+  assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0%\u00a0>\u00a0+28\u00a0% ENGINE POWER');
+  assert.equal(fromTo('A HIT FREE EVERY 36 S', 'A HIT FREE EVERY 30 S'), 'A HIT FREE EVERY 36\u00a0>\u00a030 S');
+  assert.equal(fromTo('NO SPIKES', 'NO SPIKES'), 'NO SPIKES');
 });
 
 test('nobody goes without a weapon, and powerups obey least, from and needs', () => {
@@ -515,7 +603,7 @@ test('the bank pays 2 % per found item, half more at most, and case-view formats
   const prize = { type: 'item', id: 'supercharger', rarity: 2, box: 'parts', heat: 1, luck: 0, n: 2, was: 1, power: 7, before: 3.5, slot: -1, out: null, faces: [], at: 0, off: 0 };
   const text = prizeText(/** @type {any} */ (prize));
   assert.equal(text.name, 'SUPERCHARGER');
-  assert.ok(text.text.includes('ENGINE POWER'));
+  assert.ok(text.stat.includes('ENGINE POWER') && text.stat.includes('>') && text.more);
 });
 
 test('the powerups change what they say: torque, armor, shield, push, grip, a slower bust', () => {

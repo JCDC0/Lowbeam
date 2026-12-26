@@ -46,7 +46,7 @@ import { Boxes } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
-import { SPIN, reelAt, runHtml } from './ui/case-view.js';
+import { climbAt, landsAt, locksAt, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
@@ -256,8 +256,8 @@ export class Drive {
     this.chased = 0;
     /** What to tell a player whose last visit ended in a pursuit. */
     this.caught = this.payForLeaving();
-    /** The case being opened: whether there is one, for how long, the card that was under the marker last, and the rest before the next. */
-    this.reel = { on: false, t: 0, card: -1, landed: false, rest: 0 };
+    /** The case being opened: whether there is one, for how long, the rung the light is on, the card that was under the marker last, and the rest before the next. */
+    this.reel = { on: false, t: 0, rung: -1, locked: false, card: -1, landed: false, rest: 0 };
     /** @type {import('./ui/case-view.js').CaseView | null} */
     this.caseView = null;
     /** Seconds since the last hit, in the air, and until a jump may bring a box again. */
@@ -2653,7 +2653,7 @@ export class Drive {
       const prize = run.open(this.police.level);
       this.saveRun();
       if (!prize) return;
-      Object.assign(reel, { on: true, t: 0, card: -1, landed: false });
+      Object.assign(reel, { on: true, t: 0, rung: -1, locked: false, card: -1, landed: false });
       audio.draft('open');
       this.caseView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
     }
@@ -2661,12 +2661,18 @@ export class Drive {
     if (!prize) return;
     reel.t += dt;
     if (!reel.landed) {
-      const at = reelAt(prize, reel.t);
-      this.caseView?.move(at);
-      const card = Math.floor(at);
-      if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.faces[card]?.rarity ?? 0);
+      this.caseView?.move(reel.t);
+      const rung = Math.floor(climbAt(prize, reel.t));
+      if (rung > reel.rung) audio.draft('rung', undefined, rung);
+      reel.rung = rung;
+      if (!reel.locked && reel.t >= locksAt(prize)) {
+        reel.locked = true;
+        audio.draft('lock', undefined, prize.rarity);
+      }
+      const card = Math.floor(reelAt(prize, reel.t));
+      if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.rarity);
       reel.card = card;
-      if (reel.t < SPIN) return;
+      if (reel.t < landsAt(prize)) return;
       reel.landed = true;
       this.caseView?.land();
       audio.draft(/** @type {any} */ (RARITIES[prize.rarity].id));

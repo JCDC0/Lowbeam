@@ -706,7 +706,7 @@ test('a box on the road opens while the car drives on, and the key takes the pri
   const { x, z } = s;
   run(1);
   assert.ok(Math.hypot(s.x - x, s.z - z) > 15, 'the world does not slow down');
-  run(2.2);
+  run(3);
   assert.ok(drive.reel.landed);
   assert.equal(drive.run.count, 0, 'nobody is made to take it');
   run(0.05, ['bonus']);
@@ -723,13 +723,13 @@ test('a weapon case arms an empty slot, and what is left alone gives nothing', (
   putOn('c1-f', 3000);
   assert.deepEqual(drive.arsenal.slots, [null, null, null, null, null]);
   drive.earnBox('weapon');
-  run(4.2);
+  run(5);
   run(0.05, ['bonus']);
   const id = drive.run.slots[0]?.id;
   assert.ok(id);
   assert.equal(drive.arsenal.slots[0], id);
   drive.earnBox('weapon');
-  run(4.2);
+  run(5);
   run(0.05, ['reject']);
   assert.equal(drive.run.slots[1], null);
   assert.ok(drive.run.luck > 0, JSON.stringify({ reel: drive.reel, waiting: drive.run.waiting, slots: drive.run.slots, police: drive.police.active, totaled: drive.car.state.totaled }));

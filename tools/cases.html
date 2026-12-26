@@ -1,0 +1,96 @@
+<!doctype html>
+<!--
+  A case being opened, at any moment of it, over a plain dark road; also the strip on the HUD, the pause screen's list and all sprites.
+  tools/cases.html?rarity=3&id=supercharger&t=1.2&more=2&before=3 (t: a number in seconds, `play`, or `slip`), &own=5 (powerups in the strip), &proc=1,
+  &show=sprites, &show=pause, &px=0 (without the HUD's squares)
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<title>Lowbeam cases</title>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: linear-gradient(180deg, #0b1024 0%, #232a4a 40%, #4a3b4c 49%, #15161a 50%, #2a2b30 100%); }
+  .sheet { position: absolute; inset: 0; overflow: auto; background: #1a1d26; padding: 8px; font: 9px var(--font-display); user-select: text; }
+  .sheet > div { display: inline-block; margin: 2px; text-align: center; }
+  .mapslot { width: 220px; height: 220px; border-radius: 50%; background: #0008; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body class="hud-bow">
+<div id="ui"><section id="hud" class="screen on"><div class="mapslot"></div></section></div>
+<script type="module">
+import { CaseView, landsAt, runHtml } from '/src/ui/case-view.js';
+import { PowersHud } from '/src/ui/powers-hud.js';
+import { applyHudPixels } from '/src/ui/pixel-hud.js';
+import { SPRITES, spriteHtml } from '/src/ui/sprites.js';
+import { ITEMS } from '/src/race/items.js';
+import { WEAPON_IDS } from '/src/weapons/levels.js';
+
+const q = new URLSearchParams(location.search);
+const num = (k, or) => (q.has(k) ? Number(q.get(k)) : or);
+const hud = document.getElementById('hud');
+applyHudPixels(q.get('px') !== '0');
+const POWER = [1, 2, 3.5, 6, 10];
+const powers = SPRITES.filter((id) => !WEAPON_IDS.includes(id));
+const rarity = num('rarity', 2);
+const id = q.get('id') ?? 'supercharger';
+const type = WEAPON_IDS.includes(id) ? 'weapon' : 'item';
+const before = num('before', 0);
+
+function prize() {
+  const pool = [...powers, ...WEAPON_IDS];
+  const at = 36;
+  const faces = Array.from({ length: 42 }, (_, i) => ({ id: i === at ? id : pool[(i * 7 + 3) % pool.length], rarity }));
+  const n = type === 'weapon' ? rarity + 1 + before : before ? 2 : 1;
+  return { type, id, rarity, box: q.get('box') ?? 'parts', heat: 1, luck: 0, n, was: type === 'weapon' ? before : n - 1, power: before + POWER[rarity], before, slot: 0, out: null, faces, at, off: 0.12 };
+}
+
+if (q.get('show') === 'sprites') {
+  document.body.insertAdjacentHTML('beforeend', `<div class="sheet">${[96, 48].map((s) => SPRITES.map((k) => `<div style="width:${s}px">${spriteHtml(k)}${s > 50 ? k : ''}</div>`).join('')).join('<hr>')}</div>`);
+} else {
+  const own = Object.fromEntries(powers.slice(0, num('own', 5)).map((k, i) => [k, POWER[i % 5]]));
+  const strip = new PowersHud(hud);
+  strip.update(own);
+  if (q.get('show') === 'pause') {
+    const run = { slots: [{ id: 'emp', level: 3 }, { id: 'mine', level: 1 }], stacks: Object.fromEntries(ITEMS.slice(0, 8).map((i) => [i.id, 3.5])), found: { [ITEMS[0].id]: 2 }, luck: 0.3, mods: { luck: 0.1 }, payout: () => 1.12, odds: () => [0.54, 0.26, 0.13, 0.058, 0.012] };
+    document.body.insertAdjacentHTML('beforeend', `<div class="sheet" style="width:430px"><div style="display:block;text-align:left">${runHtml(run, 2)}</div></div>`);
+  }
+  const view = new CaseView(hud);
+  const p = prize();
+  const lands = landsAt(p);
+  const opened = performance.now();
+  view.show(p, { take: 'U', leave: 'J', more: num('more', 0) });
+  /** The case at this time, with every animation it has begun run on by `late` seconds. */
+  window.at = (t, late = 9) => {
+    view.show(p, { take: 'U', leave: 'J', more: num('more', 0) });
+    for (let s = 0; s <= Math.min(t, lands); s += 0.02) view.move(s);
+    view.move(Math.min(t, lands));
+    if (t >= lands) view.land();
+    for (const a of document.getAnimations()) {
+      a.pause();
+      const lid = a.effect.target.classList?.contains('case-lid');
+      a.currentTime = Math.min((lid ? t : late) * 1000, Number(a.effect.getComputedTiming().endTime));
+    }
+  };
+  window.proc = (late = 0.15) => {
+    strip.update(own, { [powers[1]]: performance.now() });
+    for (const a of document.getAnimations()) if (a.effect.target.className === 'power') { a.pause(); a.currentTime = late * 1000; }
+  };
+  const t = q.get('t') ?? 'play';
+  if (t === 'play') {
+    const frame = () => {
+      const s = (performance.now() - opened) / 1000;
+      view.move(Math.min(s, lands));
+      if (s >= lands) view.land();
+      else requestAnimationFrame(frame);
+    };
+    frame();
+  } else window.at(t === 'slip' ? lands : Number(t), num('late', 9));
+  if (q.has('proc')) window.proc(num('proc', 0.15));
+}
+</script>
+</body>
+</html>
