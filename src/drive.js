@@ -1094,7 +1094,7 @@ export class Drive {
     let rush = 0;
     if (this.rushLeft > 0) {
       this.rushLeft = Math.max(0, this.rushLeft - dt);
-      if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush;
+      if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush * s.throttle;
     }
     s.push = s.engineOn ? engine.push + rush + chargerPush(this.run.mods, this.car.spec, s) : 0;
     s.tired = engine.torque;
@@ -1369,6 +1369,7 @@ export class Drive {
     this.nitrousEarn.reset();
     this.nearMissLog.clear();
     this.weaponFx.clear();
+    this.ghost = this.traffic.ghost = null;
     this.ghostView.clear();
     this.weaponView = null;
     this.weaponReasons = [];
@@ -1624,11 +1625,11 @@ export class Drive {
         const target = e.to != null ? byId.get(e.to) : null;
         const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
         this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, source: from, follow: target, stallTime: 0.7 });
-        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.z - s.z), pan: panOf(s, to.x, to.z) });
+        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.y - s.y, to.z - s.z), pan: panOf(s, to.x, to.z), seen: this.soundClear(to.x, to.y, to.z, s) });
       } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
         const gy = groundAt(e.x, e.z);
         this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
-        audio.blast(Math.hypot(e.x - s.x, e.z - s.z), panOf(s, e.x, e.z), 'small');
+        audio.blast(Math.hypot(e.x - s.x, gy - s.y, e.z - s.z), panOf(s, e.x, e.z), 'small', undefined, { seen: this.soundClear(e.x, gy, e.z, s) });
       }
     }
 
@@ -1669,6 +1670,8 @@ export class Drive {
 
   /** Updates pooled weapon visuals, projects the active lock reticle and collects armed-car tags. @param {number} dt */
   updateWeaponEffects(dt) {
+    // The arcs are ribbons that face the eye, so in the slow shot its camera has to stand already.
+    if (this.shot.cut) this.placeShot();
     this.updatePowers(dt);
     this.weaponFx.update(dt, this.stage.camera, this.mineViews);
     if (this.ghostView.pose.on) this.weaponFx.lights.push(this.ghostView.light);
@@ -1783,7 +1786,7 @@ export class Drive {
       this.weaponFx.aim(1, threat.by ?? 'police', threat.progress, x, from.y + 0.65, z, s.x, s.y + 0.8, s.z);
     }
     const { mods } = this.run;
-    const inside = this.rig.view !== 'chase' && this.rig.view !== 'car';
+    const inside = !this.shot.cut && this.rig.view !== 'chase' && this.rig.view !== 'car';
     this.forceField.update(dt, mods.shield > 0 && !s.totaled, chargeOf(/** @type {any} */ (s).shieldIn ?? 0, mods.shield), this.run.stacks.shield ?? 1, inside);
     this.paintSheen.update(dt, mods.mirror > 0 && this.arsenal._mirror <= 0 && !s.totaled, !!this.traffic.ghost);
     this.ghostView.update(dt, this.traffic.ghost, this.car.lerped);
@@ -2932,6 +2935,13 @@ export class Drive {
     } finally {
       this.inShot = false;
     }
+    this.placeShot();
+    return null;
+  }
+
+  /** The camera of the slow shot, beside the wreck. */
+  placeShot() {
+    const { shot } = this;
     const cam = this.stage.camera;
     const w = /** @type {import('./render/takedown.js').Wreck} */ (shot.wreck);
     cam.position.set(shot.eye.x, shot.eye.y, shot.eye.z);
@@ -2940,7 +2950,7 @@ export class Drive {
     cam.fov = shot.fov;
     cam.near = 0.25;
     cam.updateProjectionMatrix();
-    return null;
+    cam.updateMatrixWorld();
   }
 
   /**

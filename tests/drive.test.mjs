@@ -35,6 +35,15 @@ function meetRacer(ahead) {
   return a;
 }
 
+/** Runs with no other car on the road and no race near: by chance one shoves the player, a patrol ends the run, a race takes the prompt. @param {number} sec */
+const alone = (sec) => {
+  for (let t = 0; t < sec; t += 0.1) {
+    drive.traffic.agents.length = 0;
+    drive.resetRaces();
+    run(0.1);
+  }
+};
+
 const provoke = () => {
   putOn('c1-f', 3000, 30);
   drive.chaseProvoke = true;
@@ -723,13 +732,13 @@ test('a weapon case arms an empty slot, and what is left alone gives nothing', (
   putOn('c1-f', 3000);
   assert.deepEqual(drive.arsenal.slots, [null, null, null, null, null]);
   drive.earnBox('weapon');
-  run(6);
+  alone(6);
   run(0.05, ['bonus']);
   const id = drive.run.slots[0]?.id;
   assert.ok(id);
   assert.equal(drive.arsenal.slots[0], id);
   drive.earnBox('weapon');
-  run(6);
+  alone(6);
   run(0.05, ['reject']);
   assert.equal(drive.run.slots[1], null);
   assert.ok(drive.run.luck > 0, JSON.stringify({ reel: drive.reel, waiting: drive.run.waiting, slots: drive.run.slots, police: drive.police.active, totaled: drive.car.state.totaled }));
@@ -1005,13 +1014,6 @@ test('a weak turbo revs its engine up three times on every dial, and neither the
 
 test('the key held from taking a job does not give it up, a fresh one does', () => {
   putOn('c1-f', 3000);
-  // No car by chance: one that shoves the player moves them on, and the prompt waits for them to stand still.
-  const alone = (/** @type {number} */ sec) => {
-    for (let t = 0; t < sec; t += 0.1) {
-      drive.traffic.agents.length = 0;
-      run(0.1);
-    }
-  };
   alone(0.1);
   const { x, z } = drive.car.state;
   drive.jobs.job = /** @type {any} */ ({ cargo: 'fish', to: { x: x + 900, z, name: 'THERE' }, from: { x, z }, condition: 1, time: 0, yen: 1, km: 1 });
@@ -1332,4 +1334,12 @@ test('a player who stands is arrested, not run over, and nobody wrecks on them f
   assert.equal(drive.police.pursuit?.pstate, 'busted');
   assert.equal(lost.length, 0);
   assert.ok(hardest < 4, `shoved to ${hardest.toFixed(1)} m/s`);
+});
+
+test('a ghost ends with the drive it was in', () => {
+  putOn('c1-f', 3000, 30);
+  drive.ghost = drive.traffic.ghost = /** @type {any} */ ({ x: 0, y: 0, z: 0, yaw: 0, speed: 30, until: Infinity });
+  drive.resetWeapons();
+  assert.equal(drive.ghost, null);
+  assert.equal(drive.traffic.ghost, null);
 });

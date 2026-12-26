@@ -22,6 +22,7 @@ import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
+import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
@@ -2611,7 +2612,7 @@ export class TrafficSim {
         this.ramUnitId = null;
       }
     }
-    if (this.ramUnitId == null && this.time >= this.nextRamAt && (player.speed ?? ARREST.stands) >= ARREST.stands) {
+    if (this.ramUnitId == null && this.time >= this.nextRamAt && (player.speed ?? BUST_SPEED) >= BUST_SPEED) {
       const cands = eligible.filter((a) => {
         if (a.slotId == null || !a.kind.rams) return false;
         const s = SWARM_SLOTS[a.slotId];
@@ -3135,7 +3136,7 @@ export class TrafficSim {
     }
 
     // From whatever side, they stop beside a car that stands, to arrest its driver: until 0.68.0 those that did not come from behind drove into it at full speed.
-    const vStop = chase ? Infinity : stopFor(player.speed, realDist);
+    const vStop = chase || ramming ? Infinity : stopFor(player.speed, realDist);
     if (vStop < v0) v0 = vStop;
 
     const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
@@ -3332,7 +3333,8 @@ export class TrafficSim {
     if (player.yaw !== undefined && Math.cos(wrapAngle(player.yaw - a.yaw)) > 0.7) {
       const [dx, dz, fx, fz] = [a.x - player.x, a.z - player.z, Math.sin(player.yaw), Math.cos(player.yaw)];
       const ahead = dx * fx + dz * fz;
-      if (ahead > 15 && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
+      // Eight seconds of driving off at most: one farther on, or before a player who stands, has to turn round and come.
+      if (ahead > 15 && ahead < player.speed * 8 && player.speed > ARREST.stands && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
     }
     const catchUp = player.speed * (1.1 + 0.05 * h) + clamp(behind / 20, 0, 15);
     return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp));

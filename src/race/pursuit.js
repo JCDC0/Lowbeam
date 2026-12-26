@@ -21,7 +21,7 @@ const COOLDOWN_HEAT = 3;
 const HIDE_FACTOR = 3;
 const HIDE_EVADE = 3;
 /** Below this speed, in m/s (about 10 km/h), a unit alongside can put the cuffs on. */
-const BUST_SPEED = 2.78;
+export const BUST_SPEED = 2.78;
 /** Seconds the bust bar takes to fill when they are on top of you. */
 const BUST_TIME = 5;
 /** How fast the bust bar empties once you pull away. */

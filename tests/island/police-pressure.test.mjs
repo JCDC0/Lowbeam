@@ -879,3 +879,15 @@ test('beside the rail nobody is sent to the door that has no room', () => {
   }
   assert.equal(units.filter((u) => SWARM_SLOTS[u.slotId].role === 'door').length, 1, 'the one door that is free');
 });
+
+test('a unit far ahead of a player who stopped comes back instead of waiting', () => {
+  const sim = new TrafficSim(net, { seed: 72, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const player = playerOn(lane, 1000, 0);
+  const u = sim.spawnUnitOn('police', { lane, s: 1180, speed: 30 });
+  u.pursuit = 'chase';
+  sim.heat = 2;
+  assert.ok(sim.pursuitSpeed(u, player) >= 10, 'it drives on to where it can turn');
+  const moving = { ...player, speed: 50, vx: Math.sin(player.yaw) * 50, vz: Math.cos(player.yaw) * 50 };
+  assert.ok(sim.pursuitSpeed(u, moving) < 50, 'before one who drives it waits');
+});

@@ -1,7 +1,7 @@
 # P32-2: Is everything asked for noticed in play?
 
 Looked at in the running game on 2026-12-27 for 0.68.0, 127 wishes from the owner's messages in few words, one a line; the number is the message.
-Two people did it: an Opus lane the world, the cars and the cabins, the orchestrator the chases, weapons, boxes, HUD and menus. Everything was driven by script
+Two agents did it: an Opus lane the world, the cars and the cabins, the orchestrator the chases, weapons, boxes, HUD and menus. Everything was driven by script
 through the real frame loop and judged from pictures and traces: **nobody has played it by hand, and nobody has listened to it.** Pictures named here are not in the repo.
 
 The measure: a player who is not told about it notices it within a few minutes of ordinary play. Code or a passing test is no evidence.
@@ -12,7 +12,7 @@ What is left: heat 6 to 10 (MISSING), the houses, the sea from the coast roads a
 
 | Message | Wish | Verdict | Evidence |
 |---|---|---|---|
-| 1 | weapons in the chase | SEEN | all twelve fired in scripted chases, eight of them in pictures (`p32-f` strips, a1, a2) |
+| 1 | weapons in the chase | SEEN | EMP, shockwave, mine, both turbos, oil, heat dump, ghost and radio fired today; chain arc by its strip; scrap storm and jammer not today |
 | 1 | helicopters drop off police cars | SEEN | `AIR DROP INBOUND, 4 PATROL CARS` at 36 s of a heat 4 chase; heli.png |
 | 1 | never below 720 lines (see 29: pixelated instead) | OVERRIDDEN by 29 | the picture is in squares near by and fine far off |
 | 1 | cleaner ocean | SEEN (was WEAK, fixed) | was one flat blue slab from the ocean line (`sea2`); now waves, the sky on it, a moon path (`sea3`) |
