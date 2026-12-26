@@ -49,7 +49,7 @@ import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { HideoutDoors } from './world/doors.js';
 import { DoorsView } from './world/doors-view.js';
 import { BountyBank } from './race/bank.js';
-import { Boxes } from './race/boxes.js';
+import { Boxes, FIRST_WEAPON } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
@@ -2736,6 +2736,15 @@ export class Drive {
         this.flash(0.18);
       }
     }
+    const unarmed = this.run.slots.every((sl) => !sl) && !this.run.waiting;
+    const busy = this.races.joined || !!this.duel || !!this.rally || !!this.jobs.job;
+    const ready = unarmed && !busy && !s.totaled && s.speed > FIRST_WEAPON.speed && !!this.world.ground.at(s.x, s.z, s.y).road;
+    if (this.boxes.leadDue(dt, ready, this.run.dropped) && this.dropAhead('weapon', FIRST_WEAPON.ahead)) {
+      this.boxes.lead = 0;
+      this.run.dropped++;
+      this.saveRun();
+      this.toast('WEAPON CASE AHEAD', 3);
+    }
     this.boxView.update(this.boxes, s, dt);
   }
 
@@ -2743,7 +2752,7 @@ export class Drive {
   dropAhead(kind, seconds) {
     const s = this.car.state;
     const at = this.roadAhead(s, Math.max(60, s.speed * seconds));
-    if (at) this.boxes.put(kind, { ...at, y: at.y + 0.55 });
+    return at ? this.boxes.put(kind, { ...at, y: at.y + 0.55 }) : null;
   }
 
   /** The middle of the player's lane some meters on, null off the road or at its end. @param {any} s @param {number} meters */
