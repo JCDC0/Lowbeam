@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.68.0 (2026-12-27)
+
+Powers with punch (Jc's notes of 2026-12-26, `tasks/P32-1-powers-with-punch.md`), built by two Opus and two Antigravity lanes, then played through by script.
+
+- A box first shows how good it is, on a ladder of five rarities, then what it is. The better the rarity, the stronger the powerup. 21 powerups in place of 30 items, with modelled sprites, words that say what they do, and a strip over the map that jumps when one works.
+- Shockwaves are only air that bends. Mines blow up under who drives over them. Cars blow up in five different ways, each with its own sound.
+- An EMP tears the picture and leaves arcs crawling over the car it hit. The ghost can be seen peeling off the car. The force field is a skin of cells that breaks into shards. Mirror paint is chrome.
+- A weak turbo coughs three times: the needle jumps and black smoke swallows the car. HEAT DUMP burns.
+- New tunes for an escape, a bust and a race won. In a pursuit the engine, the sirens and the music step back for what happens.
+- Police keep up from heat 1, and drive beside the player and not inside the camera. They arrest a player who stops and no longer wreck themselves on them.
+- Boxes on the road are larger, stand in a column of light, and leap up when taken.
+- The sea has waves and a moon path, car parks are fuller, garages hold real cars, dents scratch the paint, headlights reach the roadside, strip lamps no longer draw a carpet.
+- Every wish so far was looked at in the running game, with a verdict each (`tasks/P32-2-coverage.md`).
+- An independent review found 17 faults; those in the rules and the picture are fixed here, those in the sound come with 0.69.0 (`tasks/P33-2-sound-review.md`).
+
 ## 0.67.0 (2026-12-26)
 
 The sounds nobody had touched yet (Jc, `tasks/P31-2-sound-overhaul.md`), built by an Antigravity lane.
