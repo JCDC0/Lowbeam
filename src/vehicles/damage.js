@@ -21,18 +21,20 @@ import { noDent } from './crush.js';
 export const HULL = { free: 2.4, dead: 160, power: 1.6 };
 /** What a flat and a missing wheel leave of its axle's grip and of the top speed, and how hard they pull to their side (rad/s2 at speed). */
 export const TIRE = {
-  flat: { grip: 0.6, top: 0.72, pull: 0.5 },
-  gone: { grip: 0.22, top: 0.42, pull: 1.1 },
+  flat: { grip: 0.6, top: 0.72, pull: 2.05 },
+  gone: { grip: 0.22, top: 0.42, pull: 5.5 },
   /** Meters a flat lasts driven faster than `fast` m/s before the wheel comes off. */
   last: 420, fast: 17,
 };
+/** The kick the body gets every turn of a wheel that is missing, from this speed on (m/s). */
+const SHUDDER = { from: 4, vy: 0.55, vr: 0.7 };
 /** Hits (m/s) that burst the tire at the corner they fall on, and that take the wheel off. */
 const POP = 30;
 const OFF = 44;
 
-/** @returns {{ hull: number, dent: number[], tires: [TireState, TireState, TireState, TireState], tireRun: number[], tireMend: number[], totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
+/** @returns {{ hull: number, dent: number[], tires: [TireState, TireState, TireState, TireState], tireRun: number[], tireMend: number[], wheelTurn: number, totaled: boolean, wreckAge: number, parts: LostPart[], shed: Set<string> }} */
 export function freshDamage() {
-  return { hull: 1, dent: noDent(), tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], tireMend: [0, 0, 0, 0], totaled: false, wreckAge: 0, parts: [], shed: new Set() };
+  return { hull: 1, dent: noDent(), tires: ['ok', 'ok', 'ok', 'ok'], tireRun: [0, 0, 0, 0], tireMend: [0, 0, 0, 0], wheelTurn: 0, totaled: false, wreckAge: 0, parts: [], shed: new Set() };
 }
 
 /**
@@ -229,6 +231,9 @@ export function spikeTires(s, spec, strip) {
  * @param {VehicleState} s @param {number} dt
  */
 export function stepTires(s, dt) {
+  const turn = Math.floor((s.wheelAngle || 0) / (Math.PI * 2));
+  const turned = turn !== s.wheelTurn;
+  s.wheelTurn = turn;
   if (!s.tires.some((t) => t !== 'ok')) {
     s.gripF = s.gripR = s.tireTop = 1;
     s.tirePull = 0;
@@ -238,6 +243,8 @@ export function stepTires(s, dt) {
   let pull = 0;
   const grip = [0, 0];
   const fast = /** @type {{ tune?: { wear?: number } }} */ (s).tune?.wear ?? TIRE.fast;
+  const kick = turned && s.contact && s.speed >= SHUDDER.from && s.ride;
+  const dir = turn & 1 ? 1 : -1;
   for (let i = 0; i < 4; i++) {
     const t = s.tires[i];
     const k = t === 'ok' ? null : TIRE[t];
@@ -245,6 +252,10 @@ export function stepTires(s, dt) {
     if (!k) continue;
     top = Math.min(top, k.top);
     pull += (i % 2 ? -1 : 1) * k.pull * (i < 2 ? 1 : 0.5);
+    if (t === 'gone' && kick) {
+      s.ride.vy += dir * SHUDDER.vy;
+      s.ride.vr += dir * (i % 2 ? 1 : -1) * SHUDDER.vr;
+    }
     // TIRE CREW keeps a flat on its rim, or it would be gone before it is filled.
     if (t === 'flat' && s.contact && s.speed > fast && !/** @type {any} */ (s).run?.crew) {
       s.tireRun[i] += s.speed * dt;

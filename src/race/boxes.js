@@ -17,6 +17,8 @@ const LOSES = {
  * heat, `cases` on the map at a time, `again` seconds until a taken one lies somewhere else, and how near and far that may be, `stand` how high over the road one lies.
  */
 export const BOX = { life: 25, max: 12, gap: 12, reach: 4.5, tall: 4, supply: [0, 90, 80, 70, 60, 50], cases: 12, again: 45, near: 150, far: 700, parked: 90, stand: 0.55 };
+/** The weapon case the road lays before a player who has none: seconds of driving to the first and to those after, how many a run, from what speed (m/s), and how many seconds ahead. */
+export const FIRST_WEAPON = { first: 25, again: 45, max: 3, speed: 8, ahead: 5 };
 /** The light a box of each kind has in it, on the road and when it opens. @type {Record<string, number>} */
 export const BOX_LIGHTS = { parts: 0xffb84a, tool: 0xff4a2c, locker: 0x4a8cff, black: 0xffc648, weapon: 0xff3a22 };
 const TOSS = { drag: 0.25, stand: BOX.stand };
@@ -36,6 +38,7 @@ export class Boxes {
     this.dry = 0;
     this.time = 0;
     this.caseIn = 0;
+    this.lead = 0;
     /** The first car wrecked in a run always loses one. */
     this.first = true;
   }
@@ -45,6 +48,7 @@ export class Boxes {
     this.list = this.list.filter((b) => b.place);
     this.since = Infinity;
     this.dry = 0;
+    this.lead = 0;
   }
 
   /**
@@ -55,6 +59,7 @@ export class Boxes {
     this.list.length = 0;
     this.since = Infinity;
     this.dry = 0;
+    this.lead = 0;
     this.first = fresh;
     const near = this.free(player, BOX.near).sort((a, b) => Math.hypot(a.x - player.x, a.z - player.z) - Math.hypot(b.x - player.x, b.z - player.z))[0];
     if (near && fresh) this.lay(near);
@@ -158,6 +163,19 @@ export class Boxes {
       this.layFar(player);
     }
     return got;
+  }
+
+  /**
+   * Counts eligible driving seconds toward an early weapon case for an unarmed player.
+   * @param {number} dt @param {boolean} ready @param {number} dropped
+   */
+  leadDue(dt, ready, dropped) {
+    if (!ready || dropped >= FIRST_WEAPON.max) {
+      if (dropped >= FIRST_WEAPON.max) this.lead = 0;
+      return false;
+    }
+    this.lead += dt;
+    return this.lead >= (dropped === 0 ? FIRST_WEAPON.first : FIRST_WEAPON.again);
   }
 
   /** For the maps. */
