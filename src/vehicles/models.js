@@ -16,7 +16,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { clamp, damp } from '../core/mathx.js';
 import { BAND, RING_POINTS, archStation, insetRing, loftZs, ringOf, roofHeight, stationCurve } from './loft.js';
 import { lensSpots } from '../traffic/wheels.js';
-import { lensShapes } from '../traffic/lens-shapes.js';
+import { lensShapes, streaks } from '../traffic/lens-shapes.js';
 import { rolledOffset } from '../traffic/tumble.js';
 import { crushPoint, noDent, packDent } from './crush.js';
 import { wheelCode, wheelSag } from './damage.js';
@@ -740,7 +740,7 @@ export class CarModel {
     /** The middle of each tail lamp in the car's frame, its left (+x) first. */
     this.tailSpots = tailSpots(this.body, this.mats.tail, spec);
     /** What the light trails are drawn in. */
-    this.tailShapes = lensShapes(this.body.geometry.attributes.position.array, isPart(this.body, this.mats.tail));
+    this.tailShapes = streaks(lensShapes(this.body.geometry.attributes.position.array, isPart(this.body, this.mats.tail)));
     /**
      * The middle of each head lamp lens of a hero body, its left (+x) first, where the headlights
      * shine from (the Hikari's pop-ups stand above the loft's lamp line); null on a lofted body.

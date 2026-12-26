@@ -12,8 +12,11 @@ not touch one: its y1 lies under the ground.
 """
 
 import contextlib
+import json
 import os
 import sys
+
+from mathutils.bvhtree import BVHTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 exec(compile(open(os.path.join(HERE, 'kit.py'), encoding='utf-8').read(), 'kit.py', 'exec'))
@@ -215,54 +218,47 @@ def engine(x, z, yaw=0.0, stand=True):
         cylinder('turbo', paint(0xa89060), -0.3, y + 0.24, 0.1, 0.13, 0.16, 8, axis='z')
 
 
-CAR = [(-2.12, 0.62, 0.72), (-1.95, 0.42, 0.98), (-1.2, 0.3, 1.0), (1.2, 0.3, 0.9), (1.9, 0.36, 0.78), (2.14, 0.5, 0.66)]
-CABIN = [(-1.75, 0.98), (-1.05, 1.36), (0.2, 1.38), (1.0, 0.9)]
+def car_model(name):
+    """A racer's model of the game: its size's half width and the triangles of each material as (name, color, triangles)."""
+    with open(os.path.join(OUT, name + '.json'), encoding='utf-8') as f:
+        m = json.load(f)
+    pts = [tuple(m['position'][i:i + 3]) for i in range(0, len(m['position']), 3)]
+    return [(m['materials'][g['material']], [pts[i:i + 3] for i in range(g['start'], g['start'] + g['count'], 3)]) for g in m['groups']]
 
 
-def car_shell(color, wheels='rims', doors=True, hood=True):
-    """A plain sports coupe along z, nose to +z, 4.3 by 1.7 m, on its wheels, on stands or bare."""
-    body = paint(color)
-    dark = paint(0x141517)
-    hw = 0.84
-    side = [(z, lo) for z, lo, hi in CAR] + [(z, hi) for z, lo, hi in reversed(CAR)]
-    for s in (-1, 1):
-        shell('car-side', body, [[(s * hw, y, z) for z, y in side]], (0, 0.6, 0))
-    for (z0, l0, h0), (z1, l1, h1) in zip(CAR, CAR[1:]):
-        bare = not hood and z0 >= 1.2
-        shell('car-top', dark if bare else body, [[(-hw, h0 - (0.3 if bare else 0), z0), (hw, h0 - (0.3 if bare else 0), z0), (hw, h1 - (0.2 if bare else 0), z1), (-hw, h1 - (0.2 if bare else 0), z1)]], (0, 0, 0))
-        shell('car-floor', dark, [[(-hw, l0, z0), (hw, l0, z0), (hw, l1, z1), (-hw, l1, z1)]], (0, 2, 0))
-    for (z, lo, hi), sgn in ((CAR[0], -1), (CAR[-1], 1)):
-        shell('car-end', body, [[(-hw, lo, z), (hw, lo, z), (hw, hi, z), (-hw, hi, z)]], (0, 0.6, 0))
-        box('car-lamp', paint(0xe8ecec if sgn > 0 else 0x9a1812), -0.56, 0.62 if sgn > 0 else 0.76, z, 0.42, 0.11, 0.05)
-        box('car-lamp', paint(0xe8ecec if sgn > 0 else 0x9a1812), 0.56, 0.62 if sgn > 0 else 0.76, z, 0.42, 0.11, 0.05)
-    glass = paint(0x1c2830)
-    cw = 0.66
-    for i, ((z0, y0), (z1, y1)) in enumerate(zip(CABIN, CABIN[1:])):
-        w0, w1 = (cw + 0.1 if i == 0 else cw), (cw + 0.1 if i == 2 else cw)
-        shell('car-roof', body if i == 1 else glass, [[(-w0, y0, z0), (w0, y0, z0), (w1, y1, z1), (-w1, y1, z1)]], (0, 0, 0))
-    for s in (-1, 1):
-        shell('car-window', glass if doors else dark, [[(s * (cw + 0.1), CABIN[0][1], CABIN[0][0]), (s * cw, CABIN[1][1], CABIN[1][0]), (s * cw, CABIN[2][1], CABIN[2][0]), (s * (cw + 0.1), CABIN[3][1], CABIN[3][0])]], (0, 1, 0))
-        if not doors:
-            shell('car-door-hole', dark, [[(s * (hw + 0.01), 0.42, -0.55), (s * (hw + 0.01), 0.42, 0.75), (s * (hw + 0.01), 0.88, 0.7), (s * (hw + 0.01), 0.94, -0.55)]], (0, 0.6, 0))
-        for z in (-1.3, 1.32):
-            cylinder('car-arch', dark, s * (hw - 0.02), 0.34, z, 0.37, s * 0.035, 9, axis='x')
-            if wheels == 'rims':
-                cylinder('car-wheel', paint(0x17181a), s * (hw - 0.2), 0.31, z, 0.31, s * 0.24, 9, axis='x')
-                cylinder('car-rim', paint(0xc8a040), s * (hw + 0.04), 0.31, z, 0.19, s * 0.02, 6, axis='x')
-            elif wheels == 'stands':
-                box('axle-stand', paint(0xc4281e), s * 0.6, 0, z, 0.2, 0.34, 0.2)
+def car_shell(color, model='rv_v8drift_full', wheels='rims'):
+    """One of the game's own cars along z, nose to +z (boxes stood here before), on its wheels, on stands or bare."""
+    for m, tris in car_model(model):
+        if wheels == 'rims' or m['name'] not in ('tire', 'rim'):
+            poly('car-' + m['name'], paint(color if m['name'] == 'paint' else m['color']), tris)
+    if wheels == 'stands':
+        for x in (-0.6, 0.6):
+            for z in (-1.35, 1.2):
+                beam('axle-stand', paint(0xc4281e), (x - 0.12, 0, z), (x, 0.24, z), 0.07)
+                beam('axle-stand', paint(0xc4281e), (x + 0.12, 0, z), (x, 0.24, z), 0.07)
 
 
-def covered_car(color=0x8c8f86):
-    """A car under a sheet, along z."""
-    sheet_ = paint(color)
-    fold = paint(0x74776f)
-    st = [(-2.3, 0.05, 0.9), (-2.15, 0.94, 0.92), (-1.7, 1.02, 0.94), (-0.95, 1.4, 0.72), (0.25, 1.42, 0.72), (1.05, 0.96, 0.94), (2.05, 0.8, 0.92), (2.25, 0.05, 0.9)]
-    for i, ((z0, y0, w0), (z1, y1, w1)) in enumerate(zip(st, st[1:])):
-        shell('sheet-top', sheet_, [[(-w0, y0, z0), (w0, y0, z0), (w1, y1, z1), (-w1, y1, z1)]], (0, 0, 0))
-        if 0 < i < 6:
-            for s in (-1, 1):
-                shell('sheet-side', fold if i % 2 else sheet_, [[(s * w0, y0, z0), (s * w1, y1, z1), (s * 1.02, 0.04, z1), (s * (1.0 if i % 2 else 0.95), 0.04, z0)]], (0, 0.6, 0))
+def covered_car(color=0x8c8f86, model='rv_hardtop_full'):
+    """The same under a sheet: the cloth lies on the highest there is under it and hangs down to the floor."""
+    tris = [t for m, part in car_model(model) for t in part]
+    tree = BVHTree.FromPolygons([p for t in tris for p in t], [(i, i + 1, i + 2) for i in range(0, len(tris) * 3, 3)])
+    hw, z0, z1 = max(p[0] for t in tris for p in t), min(p[2] for t in tris for p in t), max(p[2] for t in tris for p in t)
+    nx, nz = 14, 26
+    xs = [-hw - 0.12 + (2 * hw + 0.24) * i / nx for i in range(nx + 1)]
+    zs = [z0 - 0.14 + (z1 - z0 + 0.28) * j / nz for j in range(nz + 1)]
+    rim = lambda i, j: i in (0, nx) or j in (0, nz)
+    top = {}
+    for i, x in enumerate(xs):
+        for j, z in enumerate(zs):
+            hit = tree.ray_cast((x, 3, z), (0, -1, 0))[0]
+            top[i, j] = hit[1] + 0.03 if hit and not rim(i, j) else 0.04
+    y = dict(top)
+    near = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+    for _ in range(4):
+        y = {(i, j): v if rim(i, j) else max(top[i, j], sum(y[i + a, j + b] for a, b in near) / 4) for (i, j), v in y.items()}
+    # At the floor the hem runs in folds.
+    p = lambda i, j: (xs[i] + (0.07 * math.sin(j * 2.1) if i in (0, nx) else 0), y[i, j], zs[j] + (0.07 * math.sin(i * 2.3) if j in (0, nz) else 0))
+    poly('sheet', paint(color), [f for i in range(nx) for j in range(nz) for f in ([p(i, j + 1), p(i + 1, j + 1), p(i + 1, j)], [p(i, j + 1), p(i + 1, j), p(i, j)])])
 
 
 def motorbike(x, z, yaw=0.0, color=0x1f6fc0):

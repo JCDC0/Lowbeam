@@ -13,8 +13,8 @@ import { psxUniforms } from './psx.js';
 /** Half the side of each map in meters while driving, and its pixels a side. */
 const NEAR = { half: 38, size: 2048 };
 const FAR = { half: 224, size: 4096 };
-/** The headlights' map: its pixels a side, how far off a surface it looks (meters at one meter, `beamShadow`), and how much wider than one lamp's cone it is, for the two of them. */
-const BEAM = { size: 1024, bias: 0.05, normalBias: 0.03, wider: 0.06 };
+/** The headlights' map: its pixels a side, how far off a surface it looks (meters at one meter, `beamShadow`), how much wider than one lamp's cone it is, for the two of them, and how far under the light it looks from. */
+const BEAM = { low: 1.35, size: 1024, bias: 0.05, normalBias: 0.03, wider: 0.06 };
 /** The light stands this far off the middle while driving: the tallest tower still throws its shadow in from there, and no wood beyond it is drawn. */
 const OFF = 260;
 /** The same on the map screen, whose maps are wide and lie over whole mountains. */
@@ -259,6 +259,8 @@ export class SunShadows {
         eye.position.addScaledVector(l.position, 1 / lights.length);
         eye.target.position.addScaledVector(l.target.position, 1 / lights.length);
       }
+      // The light hangs over the lenses for the road's sake (`HEAD_RAISE` in car.js), at the camera's own height: from up there every shadow hides behind what throws it.
+      eye.position.y -= BEAM.low;
       eye.updateMatrixWorld();
       eye.target.updateMatrixWorld();
     };
@@ -299,7 +301,8 @@ export class SunShadows {
    */
   update(camera, toLight, y, reach) {
     this.reach = reach;
-    if (this.lamp) this.lamp.shadow.needsUpdate = this.lamp.intensity > 0;
+    // A lamp that was never lit needs its map all the same: without one the shaders fail and nothing of the world is drawn.
+    if (this.lamp) this.lamp.shadow.needsUpdate = this.lamp.intensity > 0 || !this.lamp.shadow.map;
     _dir.set(toLight[0], toLight[1], toLight[2]);
     if (_dir.angleTo(this.dir) > TURN) this.dir.copy(_dir);
     this.frame++;

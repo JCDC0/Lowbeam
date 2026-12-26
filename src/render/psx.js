@@ -30,7 +30,7 @@ ${three}
     directLight.color *= beamDark;
     #endif
     // A road takes the headlights at a graze and needs all of them; a wall that faces them burnt out white. Known by their falloff of 1 (\`car.js\`), so the garage's lamps stay.
-    if (spotLight.decay < 1.5) directLight.color *= 0.52 / (saturate(dot(geometryNormal, directLight.direction)) + 0.45);`);
+    if (spotLight.decay < 1.5) directLight.color *= 0.3 / (saturate(dot(geometryNormal, directLight.direction)) + 0.25);`);
 const SUN_SHADOW = /* glsl */ `
 #include <shadowmap_pars_fragment>
 #if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS == 2 || NUM_SPOT_LIGHT_SHADOWS > 0 )
@@ -266,6 +266,16 @@ vec3 poolLight(vec3 p, vec3 n) {
  * What a glossy panel mirrors, in place of an environment map: the road below, a bright horizon, the
  * sky, and the nearest lamp as a highlight. More at a glancing angle, as lacquer does.
  */
+/** Where a panel was pushed in the paint is off in scratches along the car, in the picture's squares: a dent alone does not show on a door from behind the car. `vBent`: the place on the body, and how far it was pushed. */
+const SCUFF = /* glsl */ `
+if (gl_FrontFacing && vBent.w > 0.015) {
+  float torn = fract(sin(dot(floor(vBent.xyz * vec3(9.0, 27.0, 3.0)), vec3(12.99, 78.23, 37.72))) * 43758.55);
+  float patchy = fract(sin(dot(floor(vBent.xyz * vec3(2.0, 6.0, 1.3)), vec3(39.35, 11.14, 83.16))) * 24634.63);
+  float bare = dot(diffuseColor.rgb, vec3(0.33)) > 0.2 ? 0.06 : 0.2;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(bare), 0.8 * step(1.0 - 0.75 * smoothstep(0.015, 0.2, vBent.w) * step(0.5, patchy), torn));
+}
+`;
+
 const GLOSS_FRAGMENT = /* glsl */ `
 {
   vec3 gv = normalize(vViewPosition);
@@ -406,7 +416,8 @@ vPoolN = normalize(mat3(modelMatrix) * poolN);`);
       }
     }
     if (wheels) {
-      vs = 'attribute vec4 aHub;\nattribute vec3 aRoll;\nattribute vec4 aDent;\n' + CRUSH + vs;
+      vs = 'attribute vec4 aHub;\nattribute vec3 aRoll;\nattribute vec4 aDent;\nvarying vec4 vBent;\n' + CRUSH + vs;
+      fs = 'varying vec4 vBent;\n' + fs.replace('#include <color_fragment>', '#include <color_fragment>' + SCUFF);
       vs = vs.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
 mat3 wheelTurn = mat3(1.0);
 if (aHub.w > 0.5) {
@@ -418,6 +429,7 @@ if (aHub.w > 0.5) {
   objectNormal = wheelTurn * objectNormal;
 } else if (aHub.z > 0.0) objectNormal = crushN(objectNormal, position, aHub.xyz, aDent);`);
       vs = vs.replace('#include <begin_vertex>', `#include <begin_vertex>
+vBent = vec4(0.0);
 if (aHub.w > 0.5) {
   float which = (aHub.x > 0.0 ? 1.0 : 3.0) * (aHub.w < 1.5 ? 1.0 : 9.0);
   float tire = mod(floor(aRoll.z / which + 0.001), 3.0);
@@ -426,15 +438,18 @@ if (aHub.w > 0.5) {
   else if (tire > 0.5) transformed.y = max(transformed.y, -aHub.y * 0.72);
   transformed += aHub.xyz;
   if (tire > 0.5) transformed.y -= aHub.y * 0.26;
-} else if (aHub.z > 0.0) transformed = crush(transformed, aHub.xyz, aDent);`);
+} else if (aHub.z > 0.0) {
+  transformed = crush(transformed, aHub.xyz, aDent);
+  vBent = vec4(position, distance(transformed, position));
+}`);
     }
     if (crush) {
       Object.assign(shader.uniforms, crush);
-      vs = 'uniform vec4 uDent;\nuniform vec3 uHalf;\n' + CRUSH + vs;
+      vs = 'uniform vec4 uDent;\nuniform vec3 uHalf;\nvarying vec4 vBent;\n' + CRUSH + vs;
       vs = vs.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = crushN(objectNormal, position, uHalf, uDent);');
-      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crush(transformed, uHalf, uDent);');
-      fs = 'uniform float uBurnt;\n' + fs;
-      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.1, 0.096, 0.094);');
+      vs = vs.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crush(transformed, uHalf, uDent);\nvBent = vec4(position, distance(transformed, position));');
+      fs = 'uniform float uBurnt;\nvarying vec4 vBent;\n' + fs;
+      fs = fs.replace('#include <color_fragment>', '#include <color_fragment>' + SCUFF + '\ndiffuseColor.rgb *= 1.0 - 0.86 * uBurnt;\nif (!gl_FrontFacing) diffuseColor.rgb = vec3(0.1, 0.096, 0.094);');
     }
     if (lamp) {
       vs = 'attribute vec3 lamp;\nattribute float aBrake;\nvarying vec3 vLamp;\n' + vs;

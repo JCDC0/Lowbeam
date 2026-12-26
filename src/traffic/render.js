@@ -27,7 +27,7 @@ import { FX } from '../weapons/look.js';
 import { lampLevel } from './spasm.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
-import { lensShapes } from './lens-shapes.js';
+import { lensShapes, streaks } from './lens-shapes.js';
 import { tailLampsOn, trailGlow } from '../render/tail-lamps.js';
 import { createMotion, stepMotion } from './motion.js';
 import { lensSpots } from './wheels.js';
@@ -128,7 +128,7 @@ function lampSpots(geo, kind) {
     return tail ? pos.getZ(i) <= -kind.length * 0.25 : pos.getZ(i) >= kind.length * 0.25;
   };
   const spots = (/** @type {boolean} */ tail) => lensSpots(pos.array, lens(tail)).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
-  return { head: spots(false), tail: spots(true), shapes: lensShapes(pos.array, lens(true)) };
+  return { head: spots(false), tail: spots(true), shapes: streaks(lensShapes(pos.array, lens(true))) };
 }
 
 /** How bright a car's lamps are after an EMP. @param {import('./sim.js').Agent} a */

@@ -11,11 +11,12 @@ const g = island();
 const models = Object.fromEntries([...new Set(LOTS.map((l) => l.model))].map((m) => [m, JSON.parse(fs.readFileSync(new URL(`../../assets/models/${m}.json`, import.meta.url), 'utf8'))]));
 
 test('every landmark model exists and is a sane low-poly mesh', () => {
+  // A garage holds two of the game's own cars, the hideouts one and two under sheets: with the insides, which are drawn only from near.
   for (const [name, m] of Object.entries(models)) {
     assert.equal(m.position.length, m.normal.length, name);
     assert.equal(m.position.length / 3, m.uv.length / 2, name);
     const verts = m.position.length / 3;
-    assert.ok(verts % 3 === 0 && verts < 24000, `${name} has ${verts} vertices`);
+    assert.ok(verts % 3 === 0 && verts < 34000, `${name} has ${verts} vertices`);
     assert.equal(m.groups.reduce((a, gr) => a + gr.count, 0), verts, name);
     assert.ok(m.colliders.length > 3 && m.lights.length > 0, name);
   }

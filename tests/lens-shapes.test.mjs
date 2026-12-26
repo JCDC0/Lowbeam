@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lensShapes } from '../src/traffic/lens-shapes.js';
+import { lensShapes, streaks } from '../src/traffic/lens-shapes.js';
 import { FLEET, fleetBody } from '../src/vehicles/bodies/fleet.js';
 
 /** @param {any} m */
@@ -28,4 +28,13 @@ test('the player cars: blocks, wide bars, four rounds, one strip from end to end
   assert.ok(hero('hikari_300zr')[0].hw > 0.7);
   assert.deepEqual(['hachi_1600', 'senko_rs', 'suzaku_rz'].map((n) => hero(n).length), [2, 6, 8]);
   assert.ok(hero('hachi_1600').every((q) => q.hw > 2 * q.hh) && hero('senko_rs').every((q) => q.round) && hero('suzaku_rz').every((q) => q.round));
+});
+
+test('a strip from end to end leaves a band at each end and the road between them free; every other lamp keeps its shape', () => {
+  const [strip] = hero('hikari_300zr');
+  const [left, right] = streaks([strip]);
+  assert.ok(Math.abs(left.x + left.hw - (strip.x + strip.hw)) < 1e-9 && Math.abs(right.x - right.hw - (strip.x - strip.hw)) < 1e-9);
+  assert.ok(left.x - left.hw - (right.x + right.hw) > 0.7);
+  const four = hero('tsurugi_gtx');
+  assert.deepEqual(streaks(four), four);
 });

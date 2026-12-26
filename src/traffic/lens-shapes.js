@@ -45,3 +45,11 @@ export function lensShapes(pos, isLens) {
     return { x: (p.x0 + p.x1) / 2, y: (p.y0 + p.y1) / 2, z: p.z / p.area, hw, hh, round: Math.abs(hw / hh - 1) < 0.25 && full < 0.9 };
   }).sort((a, b) => b.x - a.x);
 }
+
+/**
+ * The shapes the light trails are drawn in: a strip from end to end leaves a band at each end, since the whole of it would lie over the lane like a carpet.
+ * @param {LampShape[]} shapes @returns {LampShape[]}
+ */
+export function streaks(shapes) {
+  return shapes.flatMap((q) => (q.hw > 0.5 ? [1, -1].map((side) => ({ ...q, x: q.x + side * q.hw * 0.75, hw: q.hw * 0.25 })) : [q]));
+}
