@@ -1,0 +1,1094 @@
+/**
+ * Weapons, cases and items written sample by sample as noise and narrow resonances, matching the
+ * style of turbo-samples.js. Pure: Node tests and renders them (`tools/render-weapons.mjs`),
+ * weapon-sounds.js builds them during idle time after unlock and plays them through the turbo room.
+ *
+ * Each maker is a generator yielding how many samples are done, so the browser can advance a few
+ * milliseconds at a time without stalling a frame.
+ */
+
+import { clamp, lerp } from '../core/mathx.js';
+import { makeRng } from '../core/rng.js';
+import { SvFilter, TURBO_PEAK, carBlast3, dbToPeak, decay, pole, tankBlast, wanderer } from './damage-samples.js';
+
+export { TURBO_PEAK, dbToPeak };
+
+/** Control-rate step and samples per generator yield. */
+const STEP = 32;
+const SLICE = STEP * 64;
+
+/** Case card and plate parameters by rarity (0 street .. 4 blackline). */
+export const CARD_FREQ = /** @type {const} */ ([2300, 2050, 1800, 1550, 1300]);
+export const STOP_FREQ = /** @type {const} */ ([520, 440, 370, 310, 260]);
+export const STOP_DECAY_MS = /** @type {const} */ ([250, 420, 650, 1000, 1700]);
+export const STOP_DB = /** @type {const} */ ([-12, -10.25, -8.5, -6.75, -5]);
+
+/** Nominal lengths (s) and peak levels (dB vs turbo burst peak). */
+export const WEAPON_SPECS = /** @type {const} */ ({
+  empLock: { length: 0.9, db: -12, startDb: -20 },
+  empDischarge: { length: 0.5, db: -6 },
+  empTarget: { length: 1.0, db: -13 },
+  shockwave: { length: 1.3, db: -3 },
+  mineClunk: { length: 0.25, db: -14 },
+  mineArm: { length: 0.42, db: -20 },
+  chainJump: { length: 0.3, db: -8 },
+  radioBurst: { length: 0.8, db: -7 },
+  ghostSignal: { length: 1.1, db: -13 },
+  scrapStorm: { length: 0.9, db: -6 },
+  oilTrail: { length: 1.0, db: -15, loop: true },
+  heatDump: { length: 1.6, db: -5 },
+  jammer: { length: 3.0, db: -19, loop: true },
+  caseLid: { length: 0.35, db: -14 },
+  caseCard: { length: 0.02, db: -22 },
+  caseTake: { length: 0.2, db: -15 },
+  caseLeave: { length: 0.2, db: -15 },
+  itemShield: { length: 0.8, db: -9 },
+  itemPhoenix: { length: 4.5, db: -2 },
+  itemTireCrew: { length: 0.8, db: -15 },
+  itemDeflector: { length: 0.3, db: -12 },
+  itemWelder: { length: 0.4, db: -21 },
+});
+
+/** Nominal stop length for a rarity (s). @param {number} rarity */
+export const stopLength = (rarity) => Math.max(0.8, 3.2 * (STOP_DECAY_MS[clamp(rarity | 0, 0, 4)] / 1000));
+
+/** Seed spread factors: length in [0.9, 1.1], pitch in [0.95, 1.05]. @param {() => number} rand */
+const spread = (rand) => ({ kLen: 0.9 + 0.2 * rand(), kPitch: 0.95 + 0.1 * rand() });
+
+/** Two stereo channels of `seconds`. @param {number} sr @param {number} seconds */
+export const blank = (sr, seconds) => [0, 1].map(() => new Float32Array(Math.max(1, Math.round(sr * seconds))));
+
+/** Removes DC per channel, tapers tails and scales both ears together to `peak`. @param {Float32Array[]} out @param {number} sr @param {number} peak @param {number} [fadeSec] */
+function finishStereo([l, r], sr, peak, fadeSec = 0.02) {
+  const n = l.length;
+  const kHold = pole(24, sr);
+  const fadeN = fadeSec > 0 ? Math.max(1, Math.min(Math.round(sr * fadeSec), Math.floor(n * 0.25))) : 0;
+  let [hl, hr, m] = [0, 0, 1e-9];
+  for (let i = 0; i < n; i++) {
+    hl += (l[i] - hl) * kHold;
+    hr += (r[i] - hr) * kHold;
+    let yl = l[i] - hl;
+    let yr = r[i] - hr;
+    if (fadeN && i > n - fadeN) {
+      const f = (n - i) / fadeN;
+      yl *= f;
+      yr *= f;
+    }
+    l[i] = yl;
+    r[i] = yr;
+    const ay = Math.max(Math.abs(yl), Math.abs(yr));
+    if (ay > m) m = ay;
+  }
+  const s = peak / m;
+  for (let i = 0; i < n; i++) {
+    l[i] *= s;
+    r[i] *= s;
+  }
+}
+
+/**
+ * Wraps `[l, r]` (length `n + over`) into `n` samples with an equal-power seam crossfade, removes
+ * DC and scales to `peak`.
+ * @param {Float32Array} rawL @param {Float32Array} rawR @param {number} n @param {number} over @param {number} sr @param {number} peak
+ */
+function finishLoop(rawL, rawR, n, over, sr, peak) {
+  const l = rawL.slice(0, n);
+  const r = rawR.slice(0, n);
+  for (let i = 0; i < over; i++) {
+    const k = i / over;
+    const a = Math.sqrt(k);
+    const b = Math.sqrt(1 - k);
+    l[i] = rawL[i] * a + rawL[n + i] * b;
+    r[i] = rawR[i] * a + rawR[n + i] * b;
+  }
+  finishStereo([l, r], sr, peak, 0);
+  return [l, r];
+}
+
+/** Advances a generator to completion and returns `[l, r]`. @param {Generator<number>} gen @param {Float32Array[]} out */
+export function runAll(gen, out) {
+  for (const _ of gen) {
+    // Drain slices until the buffer is filled.
+  }
+  return out;
+}
+
+/**
+ * Builds one stereo buffer synchronously for tests, renders and fallback calls.
+ * @param {number} sr @param {number} seconds @param {(out: Float32Array[]) => Generator<number>} factory
+ */
+export function renderWeapon(sr, seconds, factory) {
+  const out = blank(sr, seconds);
+  return runAll(factory(out), out);
+}
+
+/**
+ * EMP locking crackle: grains of HP 2400 ramping 6 -> 60/s over `seconds`, 3 ms each, -20 -> -12 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [seconds]
+ */
+export function* empLock(out, sr, seed, seconds = WEAPON_SPECS.empLock.length) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kPitch = 0.95 + 0.1 * rand();
+  const hpL = new SvFilter();
+  const hpR = new SvFilter();
+  hpL.tune(2400 * kPitch, 0.85, sr);
+  hpR.tune(2400 * kPitch, 0.85, sr);
+  let [gL, gR, pan, nextAt] = [0, 0, 0.5, 0];
+  const gFall = decay(0.0014, sr);
+  const startAmp = dbToPeak(-20);
+  const endAmp = dbToPeak(-12);
+  const dur = Math.max(0.05, seconds);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const u = clamp(t / dur, 0, 1);
+    const rate = lerp(6, 60, u * u);
+    if (i >= nextAt) {
+      const amp = lerp(startAmp, endAmp, u);
+      const jit = 0.72 + 0.28 * rand();
+      pan = 0.25 + 0.5 * rand();
+      gL = amp * jit * Math.sqrt(1 - pan);
+      gR = amp * jit * Math.sqrt(pan);
+      nextAt = i + Math.max(Math.round(0.004 * sr), Math.round((sr / rate) * (0.65 + 0.7 * rand())));
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    hpL.step(w);
+    hpR.step(v);
+    l[i] = hpL.hp * gL;
+    r[i] = hpR.hp * gR;
+    gL *= gFall;
+    gR *= gFall;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.empLock.db), 0.004);
+  yield n;
+}
+
+/**
+ * Shared EMP discharge core used by `empDischarge` (0.5 s, -6 dB) and `chainJump` (0.3 s, -8 dB - 2*jump).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} pitchMul @param {number} db
+ */
+function* makeEmpDischarge(out, sr, seed, pitchMul, db) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchMul;
+  const tearL = new SvFilter();
+  const tearR = new SvFilter();
+  const slapF = new SvFilter();
+  const resL = new SvFilter();
+  const resR = new SvFilter();
+  slapF.tune(900 * p, 0.75, sr);
+  const wRes = wanderer(rand, 10.5, sr);
+  const dTear = 0.06 * kLen;
+  const dSlap = 0.04 * kLen;
+  const dRes = 0.26 * kLen;
+  let chopPhase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const uTear = clamp(t / dTear, 0, 1);
+      const fTear = (1500 + (6500 - 1500) * uTear) * p;
+      tearL.tune(fTear, 0.8, sr);
+      tearR.tune(fTear * 1.03, 0.8, sr);
+      const uRes = clamp(t / dRes, 0, 1);
+      const fRes = 2100 * (500 / 2100) ** uRes * p * (1 + 0.015 * wRes());
+      resL.tune(fRes, 5, sr);
+      resR.tune(fRes * 1.015, 5, sr);
+    }
+    chopPhase += (140 * p) / sr;
+    const chop = (chopPhase % 1) < 0.55 ? 1 : 0.15;
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    tearL.step(w);
+    tearR.step(v);
+    slapF.step(w + v);
+    resL.step(w);
+    resR.step(v);
+    const tearEnv = Math.exp(-t / (dTear * 1.5)) * (t < dTear * 3 ? 1 : Math.exp(-(t - dTear * 3) / 0.06)) * chop;
+    const slap = slapF.lp * 1.9 * (1 - Math.exp(-t / 0.0005)) * Math.exp(-t / dSlap);
+    const resEnv = Math.min(1, t / 0.004) * Math.exp(-t / (dRes * 0.72));
+    l[i] = Math.tanh(tearL.hp * 1.4 * tearEnv + slap + resL.bp * 2.4 * resEnv);
+    r[i] = Math.tanh(tearR.hp * 1.4 * tearEnv + slap + resR.bp * 2.4 * resEnv);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(db), 0.03);
+  yield n;
+}
+
+/**
+ * EMP discharge: tear HP 1500 > 6500 in 60 ms chopped at 140 Hz, slap LP 900 D 40 ms,
+ * N(2100, 5) > N(500, 5) in 260 ms. 0.5 s, -6 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* empDischarge(out, sr, seed) {
+  yield* makeEmpDischarge(out, sr, seed, 1, WEAPON_SPECS.empDischarge.db);
+}
+
+/**
+ * CHAIN ARC jump: EMP discharge at pitch `1 + 0.08 * jump`, -8 - 2*jump dB, 0.3 s.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [jump]
+ */
+export function* chainJump(out, sr, seed, jump = 0) {
+  yield* makeEmpDischarge(out, sr, seed, 1 + 0.08 * jump, WEAPON_SPECS.chainJump.db - 2 * jump);
+}
+
+/**
+ * EMP target electrics dying: four relays (HP 3000, 2 ms) in 0.4 s, whine N(1400, 24) > N(180, 24)
+ * in 900 ms. 1.0 s, -13 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* empTarget(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const relayF = new SvFilter();
+  const whineL = new SvFilter();
+  const whineR = new SvFilter();
+  relayF.tune(3000 * kPitch, 0.85, sr);
+  const wWhine = wanderer(rand, 9.2, sr);
+  const relays = [0.02, 0.13, 0.24, 0.36].map((at) => (at + 0.025 * (rand() - 0.5)) * kLen);
+  const dWhine = 0.9 * kLen;
+  let relay = 0;
+  let rk = 0;
+  const rFall = decay(0.001, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (rk < relays.length && t >= relays[rk]) {
+      relay = 0.75 + 0.35 * rand();
+      rk++;
+    }
+    if (i % STEP === 0) {
+      const u = clamp(t / dWhine, 0, 1);
+      const f = 1400 * (180 / 1400) ** u * kPitch * (1 + 0.016 * wWhine());
+      whineL.tune(f, 24, sr);
+      whineR.tune(f * 1.008, 24, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    relayF.step(w);
+    whineL.step(w);
+    whineR.step(v);
+    const click = relayF.hp * relay * 1.8;
+    const wEnv = Math.min(1, t / 0.015) * (1 - clamp(t / dWhine, 0, 1)) ** 1.1;
+    l[i] = click + whineL.bp * 3.4 * wEnv;
+    r[i] = click * 0.92 + whineR.bp * 3.4 * wEnv;
+    relay *= rFall;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.empTarget.db), 0.06);
+  yield n;
+}
+
+/**
+ * Shockwave: draw HP 700 rising 0.2 s cut 15 ms before slam, slam LP 320 A 2 D 210 ms and LP 90
+ * D 420 ms, rattle N(1900, 6) and N(2700, 6) at 24 hits/s for 0.5 s. 1.3 s, -3 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* shockwave(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const drawF = new SvFilter();
+  const slamF = new SvFilter();
+  const subF = new SvFilter();
+  const rat1 = new SvFilter();
+  const rat2 = new SvFilter();
+  slamF.tune(320 * kPitch, 0.72, sr);
+  subF.tune(90 * kPitch, 0.75, sr);
+  const wR = wanderer(rand, 11.3, sr);
+  const slamAt = 0.2 * kLen;
+  const drawCut = 0.185 * kLen;
+  const dSlam = 0.21 * kLen;
+  const dSub = 0.42 * kLen;
+  const rattleEnd = slamAt + 0.5 * kLen;
+  let ratHit = 0;
+  let nextRat = slamAt + 0.03 * kLen;
+  const ratFall = decay(0.012 * kLen, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const uDraw = clamp(t / Math.max(0.01, drawCut), 0, 1);
+      drawF.tune((700 + 2200 * uDraw * uDraw) * kPitch, 0.85, sr);
+      const drift = 1 + 0.018 * wR();
+      rat1.tune(1900 * kPitch * drift, 6, sr);
+      rat2.tune(2700 * kPitch * drift, 6, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    let both = 0;
+    let rl = 0;
+    let rr = 0;
+    if (t < drawCut) {
+      drawF.step(w);
+      const env = (t / drawCut) ** 2 * Math.min(1, (drawCut - t) / 0.008);
+      both += drawF.hp * 0.18 * env;
+    }
+    const ts = t - slamAt;
+    if (ts >= 0) {
+      slamF.step(w);
+      subF.step(v);
+      const sEnv = (1 - Math.exp(-ts / 0.002)) * Math.exp(-ts / dSlam);
+      const bEnv = (1 - Math.exp(-ts / 0.006)) * Math.exp(-ts / dSub);
+      both += slamF.lp * 5.6 * sEnv + subF.lp * 10.5 * bEnv;
+      if (t >= nextRat && t < rattleEnd) {
+        ratHit = (0.45 + 0.55 * rand()) * (1 - (t - slamAt) / (0.55 * kLen));
+        nextRat = t + (1 / 24) * (0.7 + 0.6 * rand()) * kLen;
+      }
+      rat1.step(w * ratHit);
+      rat2.step(v * ratHit);
+      rl = rat1.bp * 1.4;
+      rr = rat2.bp * 1.4;
+      ratHit *= ratFall;
+    }
+    l[i] = Math.tanh((both + rl) * 1.3);
+    r[i] = Math.tanh((both + rr) * 1.3);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.shockwave.db), 0.12);
+  yield n;
+}
+
+/**
+ * Mine magnet clunk: N(420, 6) and N(1150, 7), D 45 ms. 0.25 s, -14 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* mineClunk(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  const w1 = wanderer(rand, 8.1, sr);
+  const d = 0.045 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const drift = 1 + 0.015 * w1();
+      f1.tune(420 * kPitch * drift, 6, sr);
+      f2.tune(1150 * kPitch * drift, 7, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(v);
+    const env = (1 - Math.exp(-t / 0.0015)) * Math.exp(-t / d);
+    l[i] = (f1.bp * 1.8 + f2.bp * 1.2) * env;
+    r[i] = (f1.bp * 1.7 + f2.bp * 1.3) * env;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.mineClunk.db), 0.02);
+  yield n;
+}
+
+/**
+ * Mine arming ticks: three HP 3400 ticks, 0.16 s apart. 0.42 s, -20 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* mineArm(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const hp = new SvFilter();
+  hp.tune(3400 * kPitch, 1.2, sr);
+  const ticks = [0.01, 0.17, 0.33].map((at) => at * kLen);
+  let k = 0;
+  let env = 0;
+  const fall = decay(0.0028, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (k < ticks.length && t >= ticks[k]) {
+      env = 0.8 + 0.1 * k;
+      k++;
+    }
+    hp.step(rand() * 2 - 1);
+    const x = hp.hp * env;
+    l[i] = x;
+    r[i] = x * 0.95;
+    env *= fall;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.mineArm.db), 0.01);
+  yield n;
+}
+
+/**
+ * RADIO BURST: static HP 900 opening LP 600 > 9000 in 90 ms, gated by random 20-50 Hz square,
+ * closing in 0.5 s; slap LP 500. 0.8 s, -7 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* radioBurst(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const hpL = new SvFilter();
+  const hpR = new SvFilter();
+  const lpL = new SvFilter();
+  const lpR = new SvFilter();
+  const slapF = new SvFilter();
+  hpL.tune(900 * kPitch, 0.72, sr);
+  hpR.tune(900 * kPitch, 0.72, sr);
+  slapF.tune(500 * kPitch, 0.72, sr);
+  const openT = 0.09 * kLen;
+  const closeT = 0.5 * kLen;
+  let gate = 1;
+  let nextGate = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i >= nextGate) {
+      gate = rand() < 0.65 ? 1 : 0.1;
+      const hz = 20 + 30 * rand();
+      nextGate = i + Math.max(1, Math.round(sr / (hz * 2)));
+    }
+    if (i % STEP === 0) {
+      const fLp = t < openT
+        ? lerp(600, 9000, t / openT)
+        : lerp(9000, 600, clamp((t - openT) / closeT, 0, 1) ** 1.4);
+      lpL.tune(fLp * kPitch, 0.75, sr);
+      lpR.tune(fLp * 1.02 * kPitch, 0.75, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    hpL.step(w);
+    hpR.step(v);
+    lpL.step(hpL.hp);
+    lpR.step(hpR.hp);
+    slapF.step(w);
+    const slap = slapF.lp * 2.2 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / (0.045 * kLen));
+    const door = Math.min(1, t / 0.01) * (t < openT + closeT ? 1 : Math.exp(-(t - (openT + closeT)) / 0.12));
+    l[i] = Math.tanh(lpL.lp * 1.5 * gate * door + slap);
+    r[i] = Math.tanh(lpR.lp * 1.5 * gate * door + slap);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.radioBurst.db), 0.05);
+  yield n;
+}
+
+/**
+ * GHOST SIGNAL: noise through three vowels backwards N(700, 9), N(1100, 10), N(2500, 11) >
+ * N(300, 9), N(2200, 10), N(3000, 11), swelling and cut, through radio BP 400..3400. 1.1 s, -13 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* ghostSignal(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const v1 = new SvFilter();
+  const v2 = new SvFilter();
+  const v3 = new SvFilter();
+  const radioHp = new SvFilter();
+  const radioLp = new SvFilter();
+  radioHp.tune(400, 0.72, sr);
+  radioLp.tune(3400, 0.72, sr);
+  const wV = wanderer(rand, 8.7, sr);
+  const len = n / sr;
+  const cuts = [0.34, 0.68, 0.96].map((u) => u * len);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const u = clamp(t / len, 0, 1);
+    if (i % STEP === 0) {
+      const d = kPitch * (1 + 0.018 * wV());
+      v1.tune(lerp(700, 300, u) * d, 9, sr);
+      v2.tune(lerp(1100, 2200, u) * d, 10, sr);
+      v3.tune(lerp(2500, 3000, u) * d, 11, sr);
+    }
+    // Backwards syllables swell exponentially up to a hard cut.
+    let env = 0.05;
+    let prev = 0;
+    for (const c of cuts) {
+      if (t >= prev && t < c) {
+        const s = (t - prev) / Math.max(0.01, c - prev);
+        const drop = Math.min(1, (c - t) / 0.008);
+        env = (0.06 + 0.94 * s ** 2.6) * drop;
+      }
+      prev = c;
+    }
+    const exc = (rand() * 2 - 1) * env * (0.4 + 0.6 * kLen);
+    v1.step(exc);
+    v2.step(exc);
+    v3.step(exc);
+    const voice = v1.bp * 1.5 + v2.bp * 1.2 + v3.bp * 0.9;
+    radioHp.step(voice);
+    radioLp.step(radioHp.hp);
+    const x = radioLp.lp;
+    l[i] = x;
+    r[i] = x * 0.92 + (rand() * 2 - 1) * 0.01;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.ghostSignal.db), 0.02);
+  yield n;
+}
+
+/**
+ * SCRAP STORM: tear HP 1200 with 30-90 Hz roughness for 0.2 s, five panels N(340..900, 7) D 130 ms
+ * 45 ms apart, air LP 1800 for 0.4 s. 0.9 s, -6 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* scrapStorm(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const tearF = new SvFilter();
+  const airF = new SvFilter();
+  tearF.tune(1200 * kPitch, 0.75, sr);
+  airF.tune(1800 * kPitch, 0.72, sr);
+  const panels = Array.from({ length: 5 }, (_, idx) => ({
+    at: (0.08 + idx * 0.045) * kLen,
+    f: (340 + idx * 140 + 40 * (rand() - 0.5)) * kPitch,
+    sv: new SvFilter(),
+    w: wanderer(rand, 7.5 + idx * 1.2, sr),
+    pan: 0.15 + 0.7 * (idx / 4),
+    env: 0,
+    fired: false,
+  }));
+  const dPanel = 0.13 * kLen;
+  const pFall = decay(dPanel, sr);
+  let roughPhase = 0;
+  let roughHz = 55;
+  let nextRough = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i >= nextRough) {
+      roughHz = 30 + 60 * rand();
+      nextRough = i + Math.round(0.025 * sr);
+    }
+    roughPhase += roughHz / sr;
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    tearF.step(w);
+    airF.step(v);
+    const tearEnv = t < 0.2 * kLen ? Math.min(1, t / 0.004) * (1 - 0.5 * (t / (0.2 * kLen))) : Math.exp(-(t - 0.2 * kLen) / 0.04);
+    const rough = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * roughPhase));
+    const airEnv = t < 0.4 * kLen ? Math.min(1, t / 0.01) * (1 - t / (0.4 * kLen)) ** 0.7 : Math.exp(-(t - 0.4 * kLen) / 0.08);
+    let sl = tearF.hp * 1.15 * tearEnv * rough + airF.lp * 0.75 * airEnv;
+    let srOut = sl;
+    if (i % STEP === 0) {
+      for (const p of panels) p.sv.tune(p.f * (1 + 0.016 * p.w()), 7, sr);
+    }
+    for (const p of panels) {
+      if (!p.fired && t >= p.at) {
+        p.fired = true;
+        p.env = 0.75 + 0.35 * rand();
+      }
+      if (p.env > 1e-4) {
+        p.sv.step(v * p.env);
+        const y = p.sv.bp * 2.1;
+        sl += y * Math.sqrt(1 - p.pan);
+        srOut += y * Math.sqrt(p.pan);
+        p.env *= pFall;
+      }
+    }
+    l[i] = Math.tanh(sl * 1.15);
+    r[i] = Math.tanh(srOut * 1.15);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.scrapStorm.db), 0.08);
+  yield n;
+}
+
+/**
+ * OIL TRAIL loop: gulps N(240 > 420, 5), A 15 D 60 ms, seven a second, over pour LP 900.
+ * Seamless loop of `out[0].length` (1.0 s), -15 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* oilTrail(out, sr, seed) {
+  const n = out[0].length;
+  const over = Math.round(sr * 0.14);
+  const total = n + over;
+  const rawL = new Float32Array(total);
+  const rawR = new Float32Array(total);
+  const rand = makeRng(seed).next;
+  const kPitch = 0.95 + 0.1 * rand();
+  const gulpL = new SvFilter();
+  const gulpR = new SvFilter();
+  const pourL = new SvFilter();
+  const pourR = new SvFilter();
+  pourL.tune(900 * kPitch, 0.72, sr);
+  pourR.tune(900 * kPitch, 0.72, sr);
+  const period = sr / 7;
+  let gulpStart = 0;
+  let nextGulp = 0;
+  for (let i = 0; i < total; i++) {
+    if (i >= nextGulp) {
+      gulpStart = i;
+      nextGulp = i + period * (0.88 + 0.24 * rand());
+    }
+    const tg = (i - gulpStart) / sr;
+    const u = clamp(tg / 0.085, 0, 1);
+    if (i % STEP === 0) {
+      const f = lerp(240, 420, u) * kPitch;
+      gulpL.tune(f, 5, sr);
+      gulpR.tune(f * 1.03, 5, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    gulpL.step(w);
+    gulpR.step(v);
+    pourL.step(v);
+    pourR.step(w);
+    const gEnv = (1 - Math.exp(-tg / 0.015)) * Math.exp(-tg / 0.06);
+    rawL[i] = gulpL.bp * 2.2 * gEnv + pourL.lp * 0.7;
+    rawR[i] = gulpR.bp * 2.2 * gEnv + pourR.lp * 0.7;
+    if ((i + 1) % SLICE === 0) yield Math.min(n, i + 1);
+  }
+  const [l, r] = finishLoop(rawL, rawR, n, over, sr, dbToPeak(WEAPON_SPECS.oilTrail.db));
+  out[0].set(l);
+  out[1].set(r);
+  yield n;
+}
+
+/**
+ * HEAT DUMP: valve N(3100, 14) and N(4650, 12) for 0.25 s, steam HP 1600 > 700 D 900 ms,
+ * thump LP 140. 1.6 s, -5 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* heatDump(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const v1 = new SvFilter();
+  const v2 = new SvFilter();
+  const steamL = new SvFilter();
+  const steamR = new SvFilter();
+  const thumpF = new SvFilter();
+  thumpF.tune(140 * kPitch, 0.72, sr);
+  const wV = wanderer(rand, 12.1, sr);
+  const valveEnd = 0.25 * kLen;
+  const dSteam = 0.9 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const d = kPitch * (1 + 0.015 * wV());
+      v1.tune(3100 * d, 14, sr);
+      v2.tune(4650 * d, 12, sr);
+      const uSteam = clamp(t / (1.2 * kLen), 0, 1);
+      const fSteam = lerp(1600, 700, uSteam) * kPitch;
+      steamL.tune(fSteam, 0.72, sr);
+      steamR.tune(fSteam * 1.02, 0.72, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    v1.step(w);
+    v2.step(v);
+    steamL.step(w);
+    steamR.step(v);
+    thumpF.step(w);
+    const valveEnv = t < valveEnd
+      ? Math.min(1, t / 0.006) * (1 - 0.15 * (t / valveEnd))
+      : Math.exp(-(t - valveEnd) / (0.04 * kLen));
+    const steamEnv = Math.min(1, t / 0.03) * Math.exp(-t / dSteam);
+    const thump = thumpF.lp * 3.8 * (1 - Math.exp(-t / 0.003)) * Math.exp(-t / (0.14 * kLen));
+    const valve = (v1.bp * 1.6 + v2.bp * 1.2) * valveEnv;
+    l[i] = Math.tanh(valve + steamL.hp * 1.15 * steamEnv + thump);
+    r[i] = Math.tanh(valve * 0.9 + steamR.hp * 1.15 * steamEnv + thump);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.heatDump.db), 0.16);
+  yield n;
+}
+
+/**
+ * JAMMER loop: HP 500 noise in two copies beating at 3 Hz (left) and 4.3 Hz (right).
+ * Seamless loop of `out[0].length` (3.0 s), -19 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* jammer(out, sr, seed) {
+  const n = out[0].length;
+  const over = Math.round(sr * 0.25);
+  const total = n + over;
+  const rawL = new Float32Array(total);
+  const rawR = new Float32Array(total);
+  const rand = makeRng(seed).next;
+  const kPitch = 0.95 + 0.1 * rand();
+  const hpL = new SvFilter();
+  const hpR = new SvFilter();
+  hpL.tune(500 * kPitch, 0.72, sr);
+  hpR.tune(500 * kPitch, 0.72, sr);
+  for (let i = 0; i < total; i++) {
+    const t = i / sr;
+    hpL.step(rand() * 2 - 1);
+    hpR.step(rand() * 2 - 1);
+    rawL[i] = hpL.hp * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 3.0 * t)));
+    rawR[i] = hpR.hp * (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * 4.3 * t)));
+    if ((i + 1) % SLICE === 0) yield Math.min(n, i + 1);
+  }
+  const [l, r] = finishLoop(rawL, rawR, n, over, sr, dbToPeak(WEAPON_SPECS.jammer.db));
+  out[0].set(l);
+  out[1].set(r);
+  yield n;
+}
+
+/**
+ * Case lid opening: two latches N(1700, 8) and N(2600, 9), D 18 ms, 90 ms apart; hiss HP 2500
+ * D 160 ms. 0.35 s, -14 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* caseLid(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  const hissF = new SvFilter();
+  hissF.tune(2500 * kPitch, 0.75, sr);
+  const wL = wanderer(rand, 10.2, sr);
+  const latch2At = 0.09 * kLen;
+  const dLatch = 0.018 * kLen;
+  const dHiss = 0.16 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const d = kPitch * (1 + 0.012 * wL());
+      f1.tune(1700 * d, 8, sr);
+      f2.tune(2600 * d, 9, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(v);
+    hissF.step(w);
+    const e1 = Math.exp(-t / dLatch);
+    const dt2 = t - latch2At;
+    const e2 = dt2 > 0 ? Math.exp(-dt2 / dLatch) : 0;
+    const hEnv = dt2 > 0 ? Math.min(1, dt2 / 0.01) * Math.exp(-dt2 / dHiss) : 0;
+    const latch = (f1.bp * 1.9 + f2.bp * 1.5) * (e1 + 0.9 * e2);
+    l[i] = latch + hissF.hp * 0.45 * hEnv;
+    r[i] = latch * 0.92 + hissF.hp * 0.45 * hEnv;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.caseLid.db), 0.02);
+  yield n;
+}
+
+/**
+ * Case card tick: N(f, 7), D 9 ms, `f` 2300/2050/1800/1550/1300 by rarity. 20 ms, -22 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [rarity]
+ */
+export function* caseCard(out, sr, seed, rarity = 0) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f0 = CARD_FREQ[clamp(rarity | 0, 0, 4)] * kPitch;
+  const sv = new SvFilter();
+  sv.tune(f0, 7, sr);
+  const d = 0.009 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    sv.step(rand() * 2 - 1);
+    const y = sv.bp * Math.exp(-t / d);
+    l[i] = y;
+    r[i] = y;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.caseCard.db), 0.002);
+  yield n;
+}
+
+/**
+ * Case stop by rarity: slam LP 260 D 90 ms, plate N(f, 18), N(1.5 f, 18), N(2.02 f, 20),
+ * D 250..1700 ms, f 520..260 Hz, -12 to -5 dB. No triangle waves.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [rarity]
+ */
+export function* caseStop(out, sr, seed, rarity = 0) {
+  const [l, r] = out;
+  const n = l.length;
+  const idx = clamp(rarity | 0, 0, 4);
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const fBase = STOP_FREQ[idx] * kPitch;
+  const dPlate = (STOP_DECAY_MS[idx] / 1000) * kLen;
+  const dSlam = 0.09 * kLen;
+  const slamF = new SvFilter();
+  slamF.tune(260 * kPitch, 0.72, sr);
+  const plates = [
+    { m: 1, q: 18, a: 1, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 7.6, sr) },
+    { m: 1.5, q: 18, a: 0.72, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 9.8, sr) },
+    { m: 2.02, q: 20, a: 0.5, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 11.9, sr) },
+  ];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      for (const p of plates) {
+        const hz = fBase * p.m * (1 + 0.013 * p.w());
+        p.svL.tune(hz, p.q, sr);
+        p.svR.tune(hz * 1.004, p.q, sr);
+      }
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    slamF.step(w);
+    const slam = slamF.lp * 2.4 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / dSlam);
+    const pEnv = Math.min(1, t / 0.006) * Math.exp(-t / dPlate);
+    let pl = 0;
+    let pr = 0;
+    for (const p of plates) {
+      p.svL.step(w);
+      p.svR.step(v);
+      pl += p.svL.bp * p.a;
+      pr += p.svR.bp * p.a;
+    }
+    l[i] = Math.tanh(slam + pl * 2.4 * pEnv);
+    r[i] = Math.tanh(slam + pr * 2.4 * pEnv);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(STOP_DB[idx]), Math.min(0.18, (n / sr) * 0.12));
+  yield n;
+}
+
+/**
+ * Case take: a bolt shot home N(900, 7) and N(380, 6), 55 ms apart. 0.2 s, -15 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* caseTake(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  const wB = wanderer(rand, 9.5, sr);
+  const at2 = 0.055 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const d = kPitch * (1 + 0.015 * wB());
+      f1.tune(900 * d, 7, sr);
+      f2.tune(380 * d, 6, sr);
+    }
+    const w = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(w);
+    const e1 = Math.exp(-t / (0.018 * kLen));
+    const dt2 = t - at2;
+    const e2 = dt2 > 0 ? Math.exp(-dt2 / (0.028 * kLen)) : 0;
+    const y = f1.bp * 1.9 * e1 + f2.bp * 2.2 * e2;
+    l[i] = y;
+    r[i] = y * 0.96;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.caseTake.db), 0.015);
+  yield n;
+}
+
+/**
+ * Case leave: a lid dropped LP 400 D 60 ms. 0.2 s, -15 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* caseLeave(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const lp = new SvFilter();
+  lp.tune(400 * kPitch, 0.72, sr);
+  const d = 0.06 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    lp.step(rand() * 2 - 1);
+    const y = lp.lp * 2.5 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / d);
+    l[i] = y;
+    r[i] = y * 0.95;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.caseLeave.db), 0.02);
+  yield n;
+}
+
+/**
+ * SHIELD: glass bell of noise N(1250, 26), N(1900, 24), N(2950, 22), D 480 ms, with LP 300 hit.
+ * 0.8 s, -9 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* itemShield(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const hitF = new SvFilter();
+  hitF.tune(300 * kPitch, 0.72, sr);
+  const bells = [
+    { f: 1250 * kPitch, q: 26, a: 1, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 7.8, sr) },
+    { f: 1900 * kPitch, q: 24, a: 0.82, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 10.4, sr) },
+    { f: 2950 * kPitch, q: 22, a: 0.6, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 12.6, sr) },
+  ];
+  const dBell = 0.48 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      for (const b of bells) {
+        const hz = b.f * (1 + 0.012 * b.w());
+        b.svL.tune(hz, b.q, sr);
+        b.svR.tune(hz * 1.004, b.q, sr);
+      }
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    hitF.step(w);
+    const hit = hitF.lp * 2.5 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / (0.09 * kLen));
+    const bEnv = Math.min(1, t / 0.005) * Math.exp(-t / dBell);
+    let bl = 0;
+    let br = 0;
+    for (const b of bells) {
+      b.svL.step(w);
+      b.svR.step(v);
+      bl += b.svL.bp * b.a;
+      br += b.svR.bp * b.a;
+    }
+    l[i] = Math.tanh(hit + bl * 3.1 * bEnv);
+    r[i] = Math.tanh(hit + br * 3.1 * bEnv);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemShield.db), 0.06);
+  yield n;
+}
+
+/**
+ * PHOENIX: the tank blast backwards for 0.5 s, then car blast 3. 4.5 s, -2 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* itemPhoenix(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const preN = Math.min(n, Math.round(sr * 0.5));
+  const tank = tankBlast(sr, seed);
+  yield Math.min(n, preN);
+  const blast = carBlast3(sr, seed ^ 0x51a3);
+  for (let i = 0; i < preN; i++) {
+    const src = preN - 1 - i;
+    const swell = (i / preN) ** 1.4;
+    const x = (src < tank.length ? tank[src] : 0) * swell;
+    l[i] = x;
+    r[i] = x;
+  }
+  for (let i = preN; i < n; i++) {
+    const src = i - preN;
+    const x = src < blast.length ? blast[src] : 0;
+    l[i] = x;
+    r[i] = x;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemPhoenix.db), 0.3);
+  yield n;
+}
+
+/**
+ * TIRE CREW: compressor LP 1300 chopped at 26 -> 34 Hz for 0.7 s, then cap N(1500, 8). 0.8 s, -15 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* itemTireCrew(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const fillF = new SvFilter();
+  const capF = new SvFilter();
+  fillF.tune(1300 * kPitch, 0.72, sr);
+  const wC = wanderer(rand, 10.1, sr);
+  const fillEnd = 0.7 * kLen;
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) capF.tune(1500 * kPitch * (1 + 0.015 * wC()), 8, sr);
+    const w = rand() * 2 - 1;
+    fillF.step(w);
+    capF.step(w);
+    let x = 0;
+    if (t < fillEnd) {
+      const u = clamp(t / fillEnd, 0, 1);
+      phase += lerp(26, 34, u) / sr;
+      const chop = 0.2 + 0.8 * ((phase % 1) < 0.5 ? 1 : 0);
+      x = fillF.lp * chop * Math.min(1, t / 0.02);
+    } else {
+      const dt = t - fillEnd;
+      x = capF.bp * 2.6 * (1 - Math.exp(-dt / 0.001)) * Math.exp(-dt / (0.022 * kLen));
+    }
+    l[i] = x;
+    r[i] = x * 0.96;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemTireCrew.db), 0.02);
+  yield n;
+}
+
+/**
+ * SPIKE DEFLECTOR: three steel glances N(1650, 12) and N(2480, 12), 30 ms apart. 0.3 s, -12 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* itemDeflector(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  const wG = wanderer(rand, 11.4, sr);
+  const hits = [0, 0.03, 0.06].map((at) => at * kLen);
+  let k = 0;
+  let env = 0;
+  const fall = decay(0.032 * kLen, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (k < hits.length && t >= hits[k]) {
+      env = Math.max(env, 0.95 - 0.12 * k);
+      k++;
+    }
+    if (i % STEP === 0) {
+      const d = kPitch * (1 + 0.015 * wG());
+      f1.tune(1650 * d, 12, sr);
+      f2.tune(2480 * d, 12, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(v);
+    l[i] = (f1.bp * 1.9 + f2.bp * 1.5) * env;
+    r[i] = (f1.bp * 1.6 + f2.bp * 1.8) * env;
+    env *= fall;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemDeflector.db), 0.04);
+  yield n;
+}
+
+/**
+ * FIELD WELDER: arc HP 2000 chopped at 100 Hz with dropouts. 0.4 s, -21 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* itemWelder(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kPitch } = spread(rand);
+  const hp = new SvFilter();
+  hp.tune(2000 * kPitch, 0.85, sr);
+  let drop = 1;
+  let nextDrop = 0;
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    if (i >= nextDrop) {
+      drop = rand() < 0.72 ? 1 : 0.08;
+      nextDrop = i + Math.round(sr * (0.012 + 0.028 * rand()));
+    }
+    phase += (100 * kPitch) / sr;
+    const chop = (phase % 1) < 0.55 ? 1 : 0.2;
+    hp.step(rand() * 2 - 1);
+    const x = hp.hp * chop * drop;
+    l[i] = x;
+    r[i] = x * 0.96;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemWelder.db), 0.02);
+  yield n;
+}
