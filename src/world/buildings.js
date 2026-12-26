@@ -595,13 +595,13 @@ function makeBuilding(rng, t, x, z, yaw, w, d, h) {
   };
   if (t.kind === 'shop') b.sign = rng.int(0, 7);
   if (t.kind === 'parking') {
-    // Bays 2.5 m wide in rows 5 m deep from the back of the lot; a few of them taken.
+    // Bays 2.5 m wide in rows 5 m deep from the back of the lot; most of them taken.
     b.cars = [];
     const bays = Math.floor((w - 1) / 2.5);
     const rows = Math.min(2, Math.floor((d - 5) / 5));
     for (let r = 0; r < rows; r++) {
       for (let i = 0; i < bays; i++) {
-        if (!rng.chance(0.55)) continue;
+        if (!rng.chance(0.8)) continue;
         b.cars.push({ u: -w / 2 + 0.5 + 2.5 * (i + 0.5), v: -d / 2 + 2.6 + r * 5.5 });
       }
     }
