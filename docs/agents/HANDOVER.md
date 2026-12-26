@@ -4,6 +4,10 @@ Written by Claude (orchestrator) for Jc and for the next session. The plan is in
 `tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
 same branch.
 
+## Under way
+
+Part A of `tasks/P33-1-what-the-playtest-left.md`, houses that are not boxes: branch `overhaul/p33-a`, worktree `opus1`, for 0.70.0. Its last commit says how far it is. After it: look at a town street by day and night, bake the map photo, docs, version.
+
 ## Play it
 
 From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:
@@ -41,6 +45,7 @@ Keys: 1 to 5 are the weapons found so far, U takes what a box holds and J leaves
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Sea views, a wheel that is missed, a first weapon, police lamps, the sound's review (0.69.0) | looked at in the game but for the sound, which nobody has heard |
 | Powers by rarity, sprites, EMP, ghost, force field, explosions, police that keep up and arrest (0.68.0) | looked at in the game, driven by script; every wish has a verdict in `tasks/P32-2-coverage.md`. Nobody has driven or heard it |
 | New sounds, blasts by distance (0.67.0) | measured through the game's own audio graph; nobody has listened to it |
 | Weapons that bend the picture, EMP fits, TIRE CREW (0.66.0) | looked at in the game; not driven by hand |

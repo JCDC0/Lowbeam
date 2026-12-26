@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.69.0 (2026-12-27)
+
+What the playtest and the review of 0.68.0 left, built by two Antigravity lanes.
+
+- The coast roads open to the sea: moon, bridge lamps and the evening sky instead of a wall of trees.
+- A missing wheel pulls the car to its side and jolts it; a flat pulls less.
+- Whoever has no weapon finds a weapon case on the road within the first half minute.
+- Unmarked police cars flash red and blue in the rear window too.
+- Sound: a double explosion is heard when it is seen, no blast sounds like one of the last two, a tune at the end of a pursuit no longer fights the turbo over the music, a pause ends it properly, and weapons are less loud when nobody is after the player.
+
 ## 0.68.0 (2026-12-27)
 
 Powers with punch (Jc's notes of 2026-12-26, `tasks/P32-1-powers-with-punch.md`), built by two Opus and two Antigravity lanes, then played through by script.
