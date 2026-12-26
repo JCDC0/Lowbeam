@@ -853,3 +853,29 @@ test('outer row slots sit at 9 m beside taken bumpers and nearer freed slots fil
   const tookBumper = sim.agents.some((a) => a.slotId === b0.slotId);
   assert.ok(tookBumper, 'freed bumper slot is taken by the unit behind it within 1 s');
 });
+
+test('beside the rail nobody is sent to the door that has no room', () => {
+  const sim = new TrafficSim(net, { seed: 71, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 0);
+  const q = net.sample(lane, 1200, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const road = lane.road;
+  const ps = lane.dir > 0 ? 1200 : road.path.length - 1200;
+  const m = road.path.sample(ps, { x: 0, z: 0, tx: 0, tz: 1 });
+  // The car stands a meter from the edge of the carriageway, on the side its lane is on.
+  const side = Math.sign((q.x - m.x) * m.tz - (q.z - m.z) * m.tx) || 1;
+  const off = side * (road.hwAt(ps) - 1);
+  const player = { x: m.x + m.tz * off, y: q.y, z: m.z - m.tx * off, yaw: Math.atan2(q.tx, q.tz), speed: 40, vx: q.tx * 40, vz: q.tz * 40 };
+  const units = [-14, -20, -26].map((along) => {
+    const u = sim.spawnUnitOn('police', { lane, s: 1200 + along, speed: 40 });
+    u.pursuit = 'chase';
+    return u;
+  });
+  sim.heat = 3;
+  sim.assignSlots(player);
+  const at = net.locate(player.x, player.z, player.yaw, player.y + 0.5, 2);
+  for (const u of units) {
+    const slot = SWARM_SLOTS[u.slotId];
+    if (slot.role === 'door') assert.ok(Math.abs(sim.slotWorld(slot, player, at, 1.9).across) > 2.2, 'room at the door');
+  }
+  assert.equal(units.filter((u) => SWARM_SLOTS[u.slotId].role === 'door').length, 1, 'the one door that is free');
+});

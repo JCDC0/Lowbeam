@@ -1099,7 +1099,8 @@ export class Drive {
     s.push = s.engineOn ? engine.push + rush + chargerPush(this.run.mods, this.car.spec, s) : 0;
     s.tired = engine.torque;
     if (!lit) this.arsenal.quench(s.totaled);
-    s.blast = lit && engine.phase === 'burst' && !engine.gap;
+    // The heat that HEAT DUMP throws out burns behind the car as the turbo's flame does.
+    s.blast = lit && ((engine.phase === 'burst' && !engine.gap) || engine.hot);
     // A broken one trails smoke through its burst too.
     s.sick = !lit ? 0 : engine.phase === 'charge' ? engine.sick : engine.phase === 'burst' ? 0.55 * engine.sick : 0;
     s.clutch = lit ? engine.slip : 0;
@@ -1124,7 +1125,10 @@ export class Drive {
       s.temp = dumped.cool;
       addPoison(s, dumped.load);
       s.fx.pops++;
-      this.bump(6);
+      s.fx.level = 1;
+      s.fx.gusts++;
+      s.fx.gust = 0.7;
+      this.bump(9);
       audio.weapon('dump');
     }
     this.stepGhost(s);
