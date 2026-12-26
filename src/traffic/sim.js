@@ -281,17 +281,18 @@ export const RAM_EVERY_MIN = 4;
 export const RAM_EVERY_MAX = 6;
 /**
  * Swarm slots in the player's heading frame (`along` positive ahead, `across` positive left):
- * two rear bumper, one beside each door, two in front (only units already ahead), two outer row
+ * one beside each door, which fill first since that is where the player sees them, two rear bumper (behind the chase camera, 6.2 to 7.8 m back: until
+ * 0.68.0 they drove right in it and hid the player's car), two in front (only units already ahead), two outer row
  * slots at 9 m behind beside the bumpers (used on wide carriageways), then rows behind from 18 m
  * at 9 m steps, three abreast.
  * @typedef {{ id: number, along: number, across: number, role: 'bumper' | 'door' | 'front' | 'row', front: boolean, tier: number, wide?: boolean }} SwarmSlot
  * @type {SwarmSlot[]}
  */
 export const SWARM_SLOTS = [
-  { id: 0, along: -6.8, across: 1.5, role: 'bumper', front: false, tier: 0 },
-  { id: 1, along: -6.8, across: -1.5, role: 'bumper', front: false, tier: 0 },
-  { id: 2, along: 0, across: 2.8, role: 'door', front: false, tier: 1 },
-  { id: 3, along: 0, across: -2.8, role: 'door', front: false, tier: 1 },
+  { id: 0, along: -11.5, across: 1.5, role: 'bumper', front: false, tier: 1 },
+  { id: 1, along: -11.5, across: -1.5, role: 'bumper', front: false, tier: 1 },
+  { id: 2, along: 0, across: 2.8, role: 'door', front: false, tier: 0 },
+  { id: 3, along: 0, across: -2.8, role: 'door', front: false, tier: 0 },
   { id: 4, along: 8.0, across: 2.0, role: 'front', front: true, tier: 0 },
   { id: 5, along: 8.0, across: -2.0, role: 'front', front: true, tier: 0 },
   { id: 6, along: -9.0, across: 4.1, role: 'row', front: false, tier: 2, wide: true },
@@ -3236,21 +3237,21 @@ export class TrafficSim {
   }
 
   /**
-   * Maximum speed for a chasing unit including the heat-3 closing speed rule.
+   * Maximum speed for a chasing unit including the closing speed rule.
    * @param {Agent} a @param {{ x: number, z: number, speed: number, yaw?: number }} player
    */
   closingTop(a, player) {
     const baseTop = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a));
     const h = a.chase?.role === 'unit' ? a.chase.heat : this.heat;
     const chasing = a.chase?.role === 'unit' || (!!a.pursuit && a.pursuit !== 'search');
-    if (h >= 3 && chasing) {
+    if (h >= 1 && chasing) {
       const dist = Math.hypot(player.x - a.x, player.z - a.z);
       const behind = player.yaw !== undefined
         ? (player.x - a.x) * Math.sin(player.yaw) + (player.z - a.z) * Math.cos(player.yaw)
         : dist;
       let top = closingSpeed(baseTop, h, player.speed, behind, dist);
       // The pack behind a racer keeps up on the expressway too: nobody has to be able to outrun it.
-      if (a.chase) top = Math.max(top, (player.speed + clamp(behind / 12, 2, 20)) * unitHealthScale(health(a)));
+      if (a.chase && h >= 3) top = Math.max(top, (player.speed + clamp(behind / 12, 2, 20)) * unitHealthScale(health(a)));
       a.catchup = top > baseTop + 1e-6;
       return top;
     }
@@ -3303,7 +3304,8 @@ export class TrafficSim {
 
   /**
    * How fast a unit with its sirens on wants to go: chasing, faster than the player (more the
-   * further back it is), never past its allowed closing speed; searching, a brisk patrol.
+   * further back it is), never past its allowed closing speed; ahead of them on the same road, a
+   * little slower, so that they meet instead of leading the player on out of sight; searching, a brisk patrol.
    * @param {Agent} a @param {{ x: number, z: number, speed: number, yaw?: number }} player
    */
   pursuitSpeed(a, player) {
@@ -3312,6 +3314,11 @@ export class TrafficSim {
     const h = a.chase?.role === 'unit' ? a.chase.heat : this.heat;
     const base = a.lane.limit * a.kind.speed[1];
     if (a.pursuit === 'search') return Math.min(top, base);
+    if (player.yaw !== undefined && Math.cos(wrapAngle(player.yaw - a.yaw)) > 0.7) {
+      const [dx, dz, fx, fz] = [a.x - player.x, a.z - player.z, Math.sin(player.yaw), Math.cos(player.yaw)];
+      const ahead = dx * fx + dz * fz;
+      if (ahead > 15 && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
+    }
     const catchUp = player.speed * (1.1 + 0.05 * h) + clamp(behind / 20, 0, 15);
     return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp));
   }

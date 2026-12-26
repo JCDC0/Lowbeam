@@ -1,5 +1,5 @@
 /**
- * What bends the picture: the fronts of shockwaves and blasts, EMP hits, and the air a car draws in before it fires a shockwave (`suck`, rings that
+ * What bends the picture: the fronts of shockwaves and blasts, the jammer's, and the air a car draws in before it fires a shockwave (`suck`, rings that
  * run inward, and `pull`, all of it that is near).
  * No three.js, no DOM, no randomness.
  */
@@ -19,7 +19,7 @@ export const WARP_SPLIT = 0.22;
 export const WARP_SPECS = {
   shockwave: { life: 1, width: 1.7, spread: 0.13, push: -0.085, light: 1, defaultSize: 22 },
   blast: { life: 0.42, width: 1.3, spread: 0.12, push: -0.05, light: 0.7, defaultSize: 8 },
-  emp: { life: 0.5, width: 2.4, spread: 0, push: 0.04, light: 0, defaultSize: 7 },
+  jam: { life: 0.5, width: 2.4, spread: 0, push: 0.04, light: 0, defaultSize: 7 },
   suck: { life: 0.7, width: 1.5, spread: 0.12, push: 0.1, light: 0.8, defaultSize: 7 },
   pull: { life: 0.7, width: 2, spread: 0, push: 0.07, light: 0.35, defaultSize: 2.8 },
 };
@@ -66,7 +66,7 @@ function evaluate(slot) {
     // It trembles harder the nearer it is to breaking.
     item.r = slot.size * (1 - 0.45 * k);
     fade = k * k * (0.8 + 0.2 * Math.sin(70 * slot.age));
-  } else if (slot.kind === 'emp') {
+  } else if (slot.kind === 'jam') {
     item.r = slot.size * k;
     fade *= 0.6 + 0.4 * Math.sin(90 * slot.age);
   } else {

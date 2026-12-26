@@ -18,6 +18,7 @@ import { drawPoiIcon } from './map.js';
 import { jobMarks } from '../race/job.js';
 import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
+import { ghostMark } from './ghost-mark.js';
 import { heliIcon } from './heli-icon.js';
 import { heatColor } from '../police/heat.js';
 import { hudBacking, hudPixels } from './pixel-hud.js';
@@ -326,7 +327,9 @@ export class Minimap {
 
     // Police and helicopters (A13): sight first, under every marker.
     const flash = Math.floor(this.time / 0.2) % 2 === 0;
-    const rawMarkers = (this.getMarkers ? this.getMarkers() : null) || [];
+    const allMarkers = (this.getMarkers ? this.getMarkers() : null) || [];
+    const ghost = allMarkers.find((m) => m.kind === 'ghost');
+    const rawMarkers = ghost ? allMarkers.filter((m) => m !== ghost) : allMarkers;
     const chaseMarkers = rawMarkers
       .filter((m) => m.chase != null)
       .map((m) => ({ m, d: Math.hypot(m.x - x, m.z - z) }))
@@ -457,6 +460,17 @@ export class Minimap {
       g.restore();
     }
     g.restore();
+
+    if (ghost) {
+      // GHOST SIGNAL: what the police take for the player. Never under the player's own arrow, and off the map's edge it waits there.
+      const [gx, gy] = toScreen(ghost.x, ghost.z);
+      const off = Math.max(1, Math.hypot(gx - R, gy - R));
+      const k = Math.min(Math.max(off, 20), R - 11) / off;
+      g.save();
+      g.translate(R + (gx - R) * k, R + (gy - R) * k);
+      ghostMark(g, screenYaw(ghost.yaw), 9, this.time);
+      g.restore();
+    }
 
     // The player's arrow.
     g.fillStyle = '#ffb43c';

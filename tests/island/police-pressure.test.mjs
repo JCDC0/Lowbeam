@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { island, trafficNet } from '../island.mjs';
 import { TrafficSim, RECYCLE_RANGE, RECYCLE_TIME, SWARM_SLOTS, SLOT_RANGE, RAM_DURATION, RAM_EVERY_MIN, RAM_EVERY_MAX, POLICE_GAP, POLICE_HEADWAY, POLICE_HIT_SCALE, POLICE_KNOCK_SPEED, WRECK_HIT_SCALE, ARRIVE_CLOSING, ARRIVE_DECEL, FAN_OUT_RANGE, WRECK_LOOK_TIME, CHASE_BEND_GRIP } from '../../src/traffic/sim.js';
-import { PoliceDirector, ROSTER_RANGE, VIEW_HALF, CLOSING_NEAR, CLOSING_FAR, CLOSING_BONUS_H3, CLOSING_BONUS_H4, CLOSING_CAP, HOLD_RANGE, HOLD_BONUS, HOLD_CAP_H3, backupInterval, closingSpeed, holdingSpeed } from '../../src/police/director.js';
+import { PoliceDirector, ROSTER_RANGE, VIEW_HALF, CLOSING_NEAR, CLOSING_FAR, CLOSING_BONUS, CLOSING_CAP, HOLD_RANGE, HOLD_BONUS, HOLD_CAPS, backupInterval, closingSpeed, holdingSpeed } from '../../src/police/director.js';
 import { StationBoard } from '../../src/police/stations.js';
 import { Dispatcher, STATION_RANGE, SPAWN_MIN, BEHIND_MIN, BEHIND_MAX, BEHIND_FAST_MAX, FAST_EXPRESSWAY_SPEED, SIDE_MIN, SIDE_MAX, AHEAD_MIN, canSpawnAt } from '../../src/police/dispatch.js';
 import { roster, UNIT_BY_ID, unitDamage } from '../../src/police/units.js';
@@ -213,12 +213,14 @@ test('closing speed replaces the 15% rule across heat, distance and 1.35x cap', 
   const baseTop = UNIT_BY_ID.get('police').top / 3.6;
   const v = baseTop + 1;
 
-  assert.equal(closingSpeed(baseTop, 2, 50, 120), baseTop, 'no boost below heat 3');
+  assert.equal(closingSpeed(baseTop, 0, 90, 120), baseTop, 'no boost without heat');
+  assert.ok(closingSpeed(baseTop, 1, v, 120) >= v + 6 - 1e-6, 'a patrol car closes on a player at its own top speed from heat 1');
+  assert.ok(closingSpeed(baseTop, 1, baseTop * 1.3, 120) < baseTop * 1.3, 'a really fast car outruns heat 1');
   assert.equal(closingSpeed(baseTop, 3, v, 30), v + HOLD_BONUS, 'holding speed applies within 60 m at heat 3');
-  assert.equal(closingSpeed(baseTop, 3, v, 60), v + CLOSING_BONUS_H3, 'player + 12 m/s at heat 3 beyond 60 m');
+  assert.equal(closingSpeed(baseTop, 3, v, 60), v + CLOSING_BONUS[3], 'player + 12 m/s at heat 3 beyond 60 m');
   const slow = baseTop - 10;
-  assert.ok(Math.abs(closingSpeed(baseTop, 3, slow, 45) - (baseTop + (slow + CLOSING_BONUS_H3 - baseTop) * 0.5)) < 1e-6, 'blends linearly between 30 and 60 m');
-  assert.equal(closingSpeed(baseTop, 4, v, 80), v + CLOSING_BONUS_H4, 'player + 20 m/s at heat 4');
+  assert.ok(Math.abs(closingSpeed(baseTop, 3, slow, 45) - (baseTop + (slow + CLOSING_BONUS[3] - baseTop) * 0.5)) < 1e-6, 'blends linearly between 30 and 60 m');
+  assert.equal(closingSpeed(baseTop, 4, v, 80), v + CLOSING_BONUS[4], 'player + 20 m/s at heat 4');
   assert.equal(closingSpeed(baseTop, 5, 110, 100), baseTop * CLOSING_CAP, 'capped at 1.35x kind top speed');
 
   const u = sim.spawnUnitOn('police', { lane, s: 900, speed: 40 });
@@ -226,11 +228,11 @@ test('closing speed replaces the 15% rule across heat, distance and 1.35x cap', 
   const qFar = net.sample(lane, 900, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
   const straightPlayer = { x: qFar.x + Math.sin(u.yaw) * 100, y: qFar.y, z: qFar.z + Math.cos(u.yaw) * 100, yaw: u.yaw, speed: v, vx: Math.sin(u.yaw) * v, vz: Math.cos(u.yaw) * v };
   sim.heat = 2;
-  assert.ok(sim.pursuitSpeed(u, straightPlayer) <= baseTop + 1e-6, 'sim honors no boost below heat 3');
+  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS[2])) < 1e-3, 'sim heat 2 closing speed');
   sim.heat = 3;
-  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS_H3)) < 1e-3, 'sim heat 3 closing speed');
+  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS[3])) < 1e-3, 'sim heat 3 closing speed');
   sim.heat = 5;
-  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS_H4)) < 1e-3, 'sim heat 5 closing speed');
+  assert.ok(Math.abs(sim.pursuitSpeed(u, straightPlayer) - (v + CLOSING_BONUS[4])) < 1e-3, 'sim heat 5 closing speed');
   assert.equal(CLOSING_NEAR, 30);
   assert.equal(CLOSING_FAR, 60);
 });
@@ -616,8 +618,8 @@ test('holding speed keeps slow kinds near the player within 60 m up to 1.25x at 
   const rhinoBase = UNIT_BY_ID.get('police-heavy').top / 3.6;
   assert.equal(HOLD_RANGE, 60);
   assert.equal(HOLD_BONUS, 3);
-  assert.equal(HOLD_CAP_H3, 1.25);
-  assert.equal(holdingSpeed(rhinoBase, 2, 50), rhinoBase, 'no hold boost below heat 3');
+  assert.equal(HOLD_CAPS[3], 1.25);
+  assert.equal(holdingSpeed(rhinoBase, 0, 90), rhinoBase, 'no hold boost without heat');
   assert.equal(holdingSpeed(rhinoBase, 3, 65), 68, 'Rhino holds player + 3 at 65 m/s');
   assert.ok(Math.abs(holdingSpeed(rhinoBase, 3, 95) - rhinoBase * 1.25) < 1e-6, 'heat 3 capped at 1.25x');
   assert.ok(Math.abs(holdingSpeed(rhinoBase, 4, 95) - rhinoBase * 1.35) < 1e-6, 'heat 4 capped at 1.35x');
@@ -838,8 +840,8 @@ test('outer row slots sit at 9 m beside taken bumpers and nearer freed slots fil
   const r0 = make(-18, 0);
   sim.heat = 3;
   sim.assignSlots(player);
-  assert.ok([0, 1].includes(b0.slotId) && [0, 1].includes(b1.slotId), 'bumper slots taken first');
-  assert.ok([2, 3].includes(d0.slotId) && [2, 3].includes(d1.slotId), 'door slots taken next');
+  assert.ok([0, 1].includes(b0.slotId) && [0, 1].includes(b1.slotId), 'the two at the bumper keep to it');
+  assert.ok([2, 3].includes(d0.slotId) && [2, 3].includes(d1.slotId), 'the two at the doors keep to them');
   assert.ok([6, 7].includes(w0.slotId) && [6, 7].includes(w1.slotId), 'outer 9 m slots fill once bumpers and doors are taken');
   assert.ok(r0.slotId >= 8, 'next unit takes row 1 at 18 m');
 

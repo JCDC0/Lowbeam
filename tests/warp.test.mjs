@@ -69,29 +69,29 @@ test('the curves stay between start and end', () => {
   }
 });
 
-test('an EMP hit and a blast end in time', () => {
-  for (const kind of ['emp', 'blast']) {
+test('the front of a jammer and a blast end in time', () => {
+  for (const kind of ['jam', 'blast']) {
     const frames = film(kind, { size: 7 });
     near(frames.length * 0.01, WARP_SPECS[kind].life, 0.02);
     assert.ok(frames.at(-1)[0].r > 6 && Math.abs(frames.at(-1)[0].push) < 0.3 * Math.abs(WARP_SPECS[kind].push));
   }
-  assert.equal(film('emp')[5][0].light, 0);
+  assert.equal(film('jam')[5][0].light, 0);
 });
 
 test('never more than MAX_WARPS, and the weakest gives way', () => {
   const warps = new Warps();
-  for (let i = 0; i < 12; i++) warps.add('emp', i, 0, 0);
+  for (let i = 0; i < 12; i++) warps.add('jam', i, 0, 0);
   assert.equal(warps.list.length, MAX_WARPS);
 
   warps.clear();
-  warps.add('emp', 99, 0, 0);
+  warps.add('jam', 99, 0, 0);
   warps.step(0.45);
   for (let i = 0; i < MAX_WARPS - 1; i++) warps.add('blast', i, 0, 0);
   warps.add('blast', -5, 0, 0);
   assert.equal(warps.list.length, MAX_WARPS);
   assert.ok(!warps.list.some((w) => w.x === 99) && warps.list.some((w) => w.x === -5));
 
-  warps.add('emp', 42, 0, 0, { scale: 0.1 });
+  warps.add('jam', 42, 0, 0, { scale: 0.1 });
   assert.ok(!warps.list.some((w) => w.x === 42), 'a weaker one does not get in');
 });
 
@@ -106,7 +106,7 @@ test('a warp goes along with what it follows, its second front too', () => {
   for (const w of warps.list) assert.deepEqual([w.x, w.y, w.z], [30, 4.5, 12]);
 
   warps.clear();
-  warps.add('emp', 0, 3.5, 0, { follow: { x: 7, z: 9 } });
+  warps.add('jam', 0, 3.5, 0, { follow: { x: 7, z: 9 } });
   warps.step(0.05);
   assert.deepEqual([warps.list[0].x, warps.list[0].y, warps.list[0].z], [7, 3.5, 9]);
 });

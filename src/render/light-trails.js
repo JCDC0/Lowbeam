@@ -29,8 +29,9 @@ export class LightTrails {
   /**
    * @param {number} max how many trails at once (one a lamp)
    * @param {number} [far] meters at which they are gone in the fog
+   * @param {THREE.Color} [color]
    */
-  constructor(max, far = 420) {
+  constructor(max, far = 420, color = COLOR) {
     this.max = max;
     /** @type {Map<string | number, Trail>} */
     this.trails = new Map();
@@ -65,7 +66,7 @@ export class LightTrails {
       }
     }
     geo.setIndex(index);
-    this.mesh = new THREE.Mesh(geo, trailMaterial(far));
+    this.mesh = new THREE.Mesh(geo, trailMaterial(far, color));
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
     this.mesh.name = 'light-trails';
@@ -151,10 +152,10 @@ export class LightTrails {
   }
 }
 
-/** @param {number} far */
-function trailMaterial(far) {
+/** @param {number} far @param {THREE.Color} color */
+function trailMaterial(far, color) {
   return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: COLOR }, uFar: { value: far } },
+    uniforms: { uColor: { value: color }, uFar: { value: far } },
     vertexShader: /* glsl */ `
       uniform float uFar;
       uniform vec3 uColor;
