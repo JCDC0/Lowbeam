@@ -22,6 +22,11 @@ export const CARD_FREQ = /** @type {const} */ ([2300, 2050, 1800, 1550, 1300]);
 export const STOP_FREQ = /** @type {const} */ ([520, 440, 370, 310, 260]);
 export const STOP_DECAY_MS = /** @type {const} */ ([250, 420, 650, 1000, 1700]);
 export const STOP_DB = /** @type {const} */ ([-12, -10.25, -8.5, -6.75, -5]);
+/** Case ladder rung and lock parameters by rarity (0 street .. 4 blackline). */
+export const RUNG_FREQ = /** @type {const} */ ([330, 415, 520, 660, 880]);
+export const RUNG_DB = /** @type {const} */ ([-17, -15, -13, -11, -9]);
+export const LOCK_DECAY_MS = /** @type {const} */ ([300, 500, 750, 1050, 1400]);
+export const LOCK_DB = /** @type {const} */ ([-11, -9.5, -8, -6.5, -5]);
 
 /** Nominal lengths (s) and peak levels (dB vs turbo burst peak). */
 export const WEAPON_SPECS = /** @type {const} */ ({
@@ -40,8 +45,21 @@ export const WEAPON_SPECS = /** @type {const} */ ({
   jammer: { length: 3.0, db: -19, loop: true },
   caseLid: { length: 0.35, db: -14 },
   caseCard: { length: 0.02, db: -22 },
+  caseRung: { length: 0.32, db: -9 },
   caseTake: { length: 0.2, db: -15 },
   caseLeave: { length: 0.2, db: -15 },
+  uiMove: { length: 0.06, db: -14.5 },
+  uiSelect: { length: 0.14, db: -14 },
+  uiBack: { length: 0.14, db: -15 },
+  uiError: { length: 0.22, db: -16 },
+  cash: { length: 0.45, db: -23 },
+  beepCount: { length: 0.22, db: -18 },
+  beepGo: { length: 0.58, db: -19 },
+  threatTick: { length: 0.065, db: -20 },
+  breakerWood: { length: 0.55, db: -2 },
+  breakerSteel: { length: 0.6, db: -2 },
+  n2oOpen: { length: 0.12, db: -10 },
+  n2oClose: { length: 0.34, db: -11 },
   itemShield: { length: 0.8, db: -9 },
   itemPhoenix: { length: 4.5, db: -2 },
   itemTireCrew: { length: 0.8, db: -15 },
@@ -51,6 +69,9 @@ export const WEAPON_SPECS = /** @type {const} */ ({
 
 /** Nominal stop length for a rarity (s). @param {number} rarity */
 export const stopLength = (rarity) => Math.max(0.8, 3.2 * (STOP_DECAY_MS[clamp(rarity | 0, 0, 4)] / 1000));
+
+/** Nominal lock length for a rarity (s). @param {number} rarity */
+export const lockLength = (rarity) => Math.max(0.95, 3.0 * (LOCK_DECAY_MS[clamp(rarity | 0, 0, 4)] / 1000));
 
 /** Seed spread factors: length in [0.9, 1.1], pitch in [0.95, 1.05]. @param {() => number} rand */
 const spread = (rand) => ({ kLen: 0.9 + 0.2 * rand(), kPitch: 0.95 + 0.1 * rand() });
@@ -1089,5 +1110,525 @@ export function* itemWelder(out, sr, seed) {
     if ((i + 1) % SLICE === 0) yield i + 1;
   }
   finishStereo(out, sr, dbToPeak(WEAPON_SPECS.itemWelder.db), 0.02);
+  yield n;
+}
+
+/**
+ * Case ladder rung: ratchet click plus short steel tone N(f, 16) with f = 330..880 Hz, D 90 ms,
+ * louder each rung (-17 to -9 dB).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [rarity]
+ */
+export function* caseRung(out, sr, seed, rarity = 0) {
+  const [l, r] = out;
+  const n = l.length;
+  const idx = clamp(rarity | 0, 0, 4);
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const fBase = RUNG_FREQ[idx] * kPitch;
+  const rClick = new SvFilter();
+  const rHp = new SvFilter();
+  const toneL = new SvFilter();
+  const toneR = new SvFilter();
+  const wTone = wanderer(rand, 9.4, sr);
+  rClick.tune(1900 * kPitch, 7, sr);
+  rHp.tune(2600 * kPitch, 0.85, sr);
+  const dTone = 0.09 * kLen;
+  const dClick = 0.005 * kLen;
+  const tooth2 = 0.016 * kLen;
+  const toneGain = 14 * Math.sqrt(330 / fBase);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const hz = fBase * (1 + 0.012 * wTone());
+      toneL.tune(hz, 16, sr);
+      toneR.tune(hz * 1.005, 16, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    rClick.step(w);
+    rHp.step(w);
+    toneL.step(w);
+    toneR.step(v);
+    const e1 = Math.exp(-t / dClick);
+    const dt2 = t - tooth2;
+    const e2 = dt2 > 0 ? 0.35 * Math.exp(-dt2 / dClick) : 0;
+    const ratchet = (rClick.bp * 1.4 + rHp.hp * 0.16) * (e1 + e2);
+    const tEnv = Math.min(1, t / 0.002) * Math.exp(-t / dTone);
+    l[i] = Math.tanh(ratchet + toneL.bp * toneGain * tEnv);
+    r[i] = Math.tanh(ratchet * 0.94 + toneR.bp * toneGain * tEnv);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(RUNG_DB[idx]), 0.025);
+  yield n;
+}
+
+/**
+ * Case ladder lock: bolt slammed home (LP 300 D 110 ms) under the chord f, 1.5 f, 2 f (noise
+ * through resonances, D 300 to 1400 ms by rarity).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [rarity]
+ */
+export function* caseLock(out, sr, seed, rarity = 0) {
+  const [l, r] = out;
+  const n = l.length;
+  const idx = clamp(rarity | 0, 0, 4);
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const fBase = RUNG_FREQ[idx] * kPitch;
+  const dChord = (LOCK_DECAY_MS[idx] / 1000) * kLen;
+  const dBolt = 0.11 * kLen;
+  const boltF = new SvFilter();
+  const snapF = new SvFilter();
+  boltF.tune(300 * kPitch, 0.72, sr);
+  snapF.tune(1800 * kPitch, 0.85, sr);
+  const notes = [
+    { m: 1, q: 18, a: 1, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 7.4, sr) },
+    { m: 1.5, q: 18, a: 0.78, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 9.6, sr) },
+    { m: 2, q: 20, a: 0.62, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 11.7, sr) },
+  ];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      for (const note of notes) {
+        const hz = fBase * note.m * (1 + 0.012 * note.w());
+        note.svL.tune(hz, note.q, sr);
+        note.svR.tune(hz * 1.004, note.q, sr);
+      }
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    boltF.step(w);
+    snapF.step(w);
+    const bolt = boltF.lp * 3.1 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / dBolt)
+      + snapF.hp * 0.32 * Math.exp(-t / (0.006 * kLen));
+    const cEnv = Math.min(1, t / 0.005) * Math.exp(-t / dChord);
+    const chordGain = 15 * Math.sqrt(330 / fBase);
+    let cl = 0;
+    let cr = 0;
+    for (const note of notes) {
+      note.svL.step(w);
+      note.svR.step(v);
+      cl += note.svL.bp * note.a;
+      cr += note.svR.bp * note.a;
+    }
+    l[i] = Math.tanh(bolt + cl * chordGain * cEnv);
+    r[i] = Math.tanh(bolt + cr * chordGain * cEnv);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(LOCK_DB[idx]), Math.min(0.18, (n / sr) * 0.12));
+  yield n;
+}
+
+/**
+ * UI move: single dry relay click N(2400, 9), D 8 ms.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* uiMove(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const f = new SvFilter();
+  f.tune(2400 * kPitch, 9, sr);
+  const d = 0.008 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    f.step(rand() * 2 - 1);
+    const y = Math.tanh(f.bp * 3.8 * (1 - Math.exp(-t / 0.0005)) * Math.exp(-t / d));
+    l[i] = y;
+    r[i] = y * 0.96;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.uiMove.db), 0.005);
+  yield n;
+}
+
+/**
+ * Shared two-click UI relay helper used by `uiSelect` and `uiBack`.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} f1 @param {number} q1 @param {number} f2 @param {number} q2 @param {number} db
+ */
+function* relayPair(out, sr, seed, f1, q1, f2, q2, db) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const sv1 = new SvFilter();
+  const sv2 = new SvFilter();
+  sv1.tune(f1 * kPitch, q1, sr);
+  sv2.tune(f2 * kPitch, q2, sr);
+  const at2 = 0.052 * kLen;
+  const d = 0.01 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    sv1.step(w);
+    sv2.step(w);
+    const e1 = (1 - Math.exp(-t / 0.0005)) * Math.exp(-t / d);
+    const dt2 = t - at2;
+    const e2 = dt2 > 0 ? (1 - Math.exp(-dt2 / 0.0005)) * Math.exp(-dt2 / d) : 0;
+    const y = Math.tanh((sv1.bp * e1 + sv2.bp * e2) * 3.8);
+    l[i] = y;
+    r[i] = y * 0.96;
+  }
+  finishStereo(out, sr, dbToPeak(db), 0.008);
+  yield n;
+}
+
+/**
+ * UI select: two dry relay clicks, N(1500, 8) then N(2300, 9).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* uiSelect(out, sr, seed) {
+  yield* relayPair(out, sr, seed, 1500, 8, 2300, 9, WEAPON_SPECS.uiSelect.db);
+}
+
+/**
+ * UI back: two dry relay clicks downward, N(2300, 9) then N(1500, 8).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* uiBack(out, sr, seed) {
+  yield* relayPair(out, sr, seed, 2300, 9, 1500, 8, WEAPON_SPECS.uiBack.db);
+}
+
+/**
+ * UI error: dull double thud.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* uiError(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const lp = new SvFilter();
+  const res = new SvFilter();
+  lp.tune(260 * kPitch, 0.8, sr);
+  res.tune(170 * kPitch, 4, sr);
+  const at2 = 0.078 * kLen;
+  const d = 0.032 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    lp.step(w);
+    res.step(w);
+    const e1 = (1 - Math.exp(-t / 0.002)) * Math.exp(-t / d);
+    const dt2 = t - at2;
+    const e2 = dt2 > 0 ? 0.88 * (1 - Math.exp(-dt2 / 0.002)) * Math.exp(-dt2 / (d * 1.15)) : 0;
+    const y = Math.tanh((lp.lp * 2.4 + res.bp * 1.8) * (e1 + e2) * 1.8);
+    l[i] = y;
+    r[i] = y * 0.96;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.uiError.db), 0.015);
+  yield n;
+}
+
+/**
+ * Cash coin: N(3150, 40), N(4720, 38), N(7300, 34), D 120 ms, two strikes 60 ms apart.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* cash(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kLen = 0.96 + 0.08 * rand();
+  const kPitch = 0.98 + 0.04 * rand();
+  const at2 = 0.06 * kLen;
+  const d = 0.12 * kLen;
+  const partials = [
+    { f: 3150 * kPitch, q: 40, a: 1.0, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 8.2, sr) },
+    { f: 4720 * kPitch, q: 38, a: 0.82, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 10.6, sr) },
+    { f: 7300 * kPitch, q: 34, a: 0.62, svL: new SvFilter(), svR: new SvFilter(), w: wanderer(rand, 12.1, sr) },
+  ];
+  const clink = new SvFilter();
+  clink.tune(5200 * kPitch, 1.2, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      for (const p of partials) {
+        const hz = p.f * (1 + 0.008 * p.w());
+        p.svL.tune(hz, p.q, sr);
+        p.svR.tune(hz * 1.003, p.q, sr);
+      }
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    const e1 = Math.min(1, t / 0.001) * Math.exp(-t / d);
+    const dt2 = t - at2;
+    const e2 = dt2 > 0 ? 0.86 * Math.min(1, dt2 / 0.001) * Math.exp(-dt2 / d) : 0;
+    const hit1 = Math.exp(-t / 0.004);
+    const hit2 = dt2 > 0 ? 0.8 * Math.exp(-dt2 / 0.004) : 0;
+    clink.step(w * (hit1 + hit2));
+    let bl = 0;
+    let br = 0;
+    for (const p of partials) {
+      p.svL.step(w);
+      p.svR.step(v);
+      bl += p.svL.bp * p.a;
+      br += p.svR.bp * p.a;
+    }
+    const env = e1 + e2;
+    l[i] = bl * 6.5 * env + clink.hp * 0.08;
+    r[i] = br * 6.5 * env + clink.hp * 0.08;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.cash.db), 0.03);
+  yield n;
+}
+
+/**
+ * Shared relay + noise horn used by `beepCount` (N(520,30), N(1040,26), 160 ms) and `beepGo`
+ * (octave up, 500 ms).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} baseHz @param {number} holdSec @param {number} db
+ */
+function* hornBeep(out, sr, seed, baseHz, holdSec, db) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kPitch = 0.98 + 0.04 * rand();
+  const relay = new SvFilter();
+  relay.tune(2200 * kPitch, 5, sr);
+  const h1L = new SvFilter();
+  const h1R = new SvFilter();
+  const h2L = new SvFilter();
+  const h2R = new SvFilter();
+  const w1 = wanderer(rand, 8.8, sr);
+  const w2 = wanderer(rand, 11.2, sr);
+  const endRel = 0.035;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const d1 = kPitch * (1 + 0.008 * w1());
+      const d2 = kPitch * (1 + 0.008 * w2());
+      h1L.tune(baseHz * d1, 30, sr);
+      h1R.tune(baseHz * d1 * 1.003, 30, sr);
+      h2L.tune(baseHz * 2 * d2, 26, sr);
+      h2R.tune(baseHz * 2 * d2 * 1.003, 26, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    relay.step(w);
+    h1L.step(w);
+    h1R.step(v);
+    h2L.step(w);
+    h2R.step(v);
+    const click = relay.bp * 0.9 * Math.exp(-t / 0.004);
+    const hornGain = 6 * Math.sqrt(520 / baseHz);
+    const env = t < holdSec
+      ? Math.min(1, t / 0.005) * (1 - 0.12 * (t / holdSec))
+      : 0.88 * Math.exp(-(t - holdSec) / endRel);
+    l[i] = Math.tanh(click + (h1L.bp + h2L.bp * 0.55) * hornGain * env);
+    r[i] = Math.tanh(click * 0.94 + (h1R.bp + h2R.bp * 0.55) * hornGain * env);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(db), 0.015);
+  yield n;
+}
+
+/**
+ * Countdown beep: relay with horn N(520, 30), N(1040, 26) for 160 ms.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* beepCount(out, sr, seed) {
+  yield* hornBeep(out, sr, seed, 520, 0.16, WEAPON_SPECS.beepCount.db);
+}
+
+/**
+ * Countdown GO: relay with horn an octave up N(1040, 30), N(2080, 26) for 500 ms.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* beepGo(out, sr, seed) {
+  yield* hornBeep(out, sr, seed, 1040, 0.5, WEAPON_SPECS.beepGo.db);
+}
+
+/**
+ * Police lock threat tick: hard buzz N(1900, 14) chopped at 60 Hz for 45 ms; `low` drops a fourth.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {boolean} [low]
+ */
+export function* threatTick(out, sr, seed, low = false) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kPitch = 0.98 + 0.04 * rand();
+  const baseHz = (low ? 1900 * 0.75 : 1900) * kPitch;
+  const svL = new SvFilter();
+  const svR = new SvFilter();
+  const wBuzz = wanderer(rand, 10.3, sr);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const hz = baseHz * (1 + 0.01 * wBuzz());
+      svL.tune(hz, 14, sr);
+      svR.tune(hz * 1.004, 14, sr);
+    }
+    phase += 60 / sr;
+    const chop = (phase % 1) < 0.55 ? 1 : 0.12;
+    const env = t < 0.045 ? Math.min(1, t / 0.002) : Math.exp(-(t - 0.045) / 0.007);
+    svL.step(rand() * 2 - 1);
+    svR.step(rand() * 2 - 1);
+    l[i] = Math.tanh(svL.bp * 4.5 * chop * env);
+    r[i] = Math.tanh(svR.bp * 4.5 * chop * env);
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.threatTick.db), 0.005);
+  yield n;
+}
+
+/**
+ * Wood breaker hit: three knocks N(240, 5), N(610, 6).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* breakerWood(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const knocks = [
+    [0, 1.0],
+    [0.14 * kLen, 0.78],
+    [0.3 * kLen, 0.56],
+  ];
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  const tap = new SvFilter();
+  const wWood = wanderer(rand, 8.6, sr);
+  tap.tune(1100 * kPitch, 1.1, sr);
+  const d = 0.036 * kLen;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const drift = kPitch * (1 + 0.015 * wWood());
+      f1.tune(240 * drift, 5, sr);
+      f2.tune(610 * drift, 6, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(v);
+    tap.step(w);
+    let env = 0;
+    let tEnv = 0;
+    for (const [at, amp] of knocks) {
+      const dt = t - at;
+      if (dt >= 0) {
+        env += amp * (1 - Math.exp(-dt / 0.0018)) * Math.exp(-dt / d);
+        tEnv += amp * Math.exp(-dt / 0.006);
+      }
+    }
+    const y = Math.tanh((f1.bp * 12 + f2.bp * 8) * env + tap.bp * 1.2 * tEnv);
+    l[i] = y;
+    r[i] = y * 0.96;
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.breakerWood.db), 0.04);
+  yield n;
+}
+
+/**
+ * Steel breaker hit: groan N(180 > 110, 9), N(430 > 260, 8) with a crack.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* breakerSteel(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const g1 = new SvFilter();
+  const g2 = new SvFilter();
+  const crackF = new SvFilter();
+  const gritF = new SvFilter();
+  const wG = wanderer(rand, 7.9, sr);
+  crackF.tune(2200 * kPitch, 1.1, sr);
+  gritF.tune(1500 * kPitch, 0.9, sr);
+  const dur = 0.5 * kLen;
+  let grit = 0;
+  const gFall = decay(0.003, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const u = clamp(t / dur, 0, 1);
+      const drift = kPitch * (1 + 0.015 * wG());
+      g1.tune(lerp(180, 110, u) * drift, 9, sr);
+      g2.tune(lerp(430, 260, u) * drift, 8, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    g1.step(w);
+    g2.step(v);
+    crackF.step(w);
+    const crack = crackF.hp * 0.75 * (1 - Math.exp(-t / 0.0005)) * Math.exp(-t / (0.018 * kLen));
+    const groanEnv = Math.min(1, t / 0.025) * (t < dur ? 1 - 0.35 * (t / dur) : Math.exp(-(t - dur) / 0.06));
+    if (t > 0.03 && t < dur * 0.85 && rand() < 36 / sr) grit = 0.3 + 0.7 * rand();
+    grit *= gFall;
+    gritF.step(v * grit);
+    l[i] = Math.tanh(crack + (g1.bp * 18 + g2.bp * 12) * groanEnv + gritF.bp * 0.5);
+    r[i] = Math.tanh(crack * 0.94 + (g1.bp * 17 + g2.bp * 13) * groanEnv + gritF.bp * 0.5);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.breakerSteel.db), 0.04);
+  yield n;
+}
+
+/**
+ * Nitrous solenoid opening: valve slams and hisses open, N(5200, 3) over HP 2500, 90 ms.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* n2oOpen(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kPitch = 0.95 + 0.1 * rand();
+  const slamF = new SvFilter();
+  const clickF = new SvFilter();
+  const bandF = new SvFilter();
+  const hpF = new SvFilter();
+  slamF.tune(320 * kPitch, 0.75, sr);
+  clickF.tune(1500 * kPitch, 2.2, sr);
+  bandF.tune(5200 * kPitch, 3, sr);
+  hpF.tune(2500 * kPitch, 0.72, sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    slamF.step(w);
+    clickF.step(w);
+    bandF.step(w);
+    hpF.step(w);
+    const slam = slamF.lp * 2.8 * (1 - Math.exp(-t / 0.001)) * Math.exp(-t / 0.018)
+      + clickF.bp * 1.4 * Math.exp(-t / 0.005);
+    const hissEnv = Math.min(1, t / 0.004) * (t < 0.09 ? 1 - 0.2 * (t / 0.09) : Math.exp(-(t - 0.09) / 0.015));
+    const hiss = (bandF.bp * 1.2 + hpF.hp * 0.55) * hissEnv;
+    const y = Math.tanh(slam + hiss);
+    l[i] = y;
+    r[i] = y * 0.96;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.n2oOpen.db), 0.01);
+  yield n;
+}
+
+/**
+ * Nitrous solenoid closing: purge that flutters shut in 300 ms (N(5200, 3) over HP 2500).
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* n2oClose(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const kPitch = 0.95 + 0.1 * rand();
+  const bandF = new SvFilter();
+  const hpF = new SvFilter();
+  bandF.tune(5200 * kPitch, 3, sr);
+  hpF.tune(2500 * kPitch, 0.72, sr);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const u = clamp(t / 0.3, 0, 1);
+    phase += lerp(28, 12, u) / sr;
+    const flutter = lerp(1, 0.12, (phase % 1) ** 0.7 * Math.min(1, t / 0.03));
+    const env = Math.min(1, t / 0.005) * (t < 0.3 ? (1 - u) ** 1.15 : Math.exp(-(t - 0.3) / 0.015));
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    bandF.step(w);
+    hpF.step(v);
+    l[i] = Math.tanh((bandF.bp * 1.25 + hpF.hp * 0.5) * flutter * env);
+    r[i] = Math.tanh((bandF.bp * 1.15 + hpF.hp * 0.5) * flutter * env);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.n2oClose.db), 0.02);
   yield n;
 }

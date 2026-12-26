@@ -13,7 +13,7 @@ export const TURBO_PEAK = 0.96;
 /** Target sample peak for a level in dB against the peak of the turbo's burst. @param {number} db */
 export const dbToPeak = (db) => TURBO_PEAK * 10 ** (db / 20);
 
-/** Nominal lengths (s) and levels (dB vs turbo burst peak) for the six explosions. */
+/** Nominal lengths (s) and levels (dB vs turbo burst peak) for the explosions. */
 export const BLAST_SPECS = /** @type {const} */ ({
   car: [
     { length: 3.4, db: -1 },
@@ -23,9 +23,58 @@ export const BLAST_SPECS = /** @type {const} */ ({
   tank: [{ length: 4.6, db: 0 }],
   small: [{ length: 0.9, db: -6 }],
   heavy: [{ length: 5.2, db: 0 }],
+  mine: [{ length: 1.6, db: -3 }],
 });
 
-/** @typedef {'car' | 'tank' | 'small' | 'heavy'} BlastKind */
+/** @typedef {'car' | 'tank' | 'small' | 'heavy' | 'mine'} BlastKind */
+/** @typedef {'snap' | 'whoomp' | 'double' | 'crump' | 'tear' | 'boom'} BodyName */
+/** @typedef {'glass' | 'parts' | 'pops' | 'fire' | 'dirt' | 'slap'} AfterName */
+/** @typedef {{ name: BodyName, delay: number, db: number, pitchMul: number }} PlannedBody */
+/** @typedef {{ name: Exclude<AfterName, 'slap'>, delay: number, db: number }} PlannedAfter */
+/** @typedef {{ kind: BlastKind, db: number, pitch: number, bodies: PlannedBody[], afters: PlannedAfter[], slapDelay: number }} BlastPlan */
+
+export const BODY_NAMES = /** @type {const} */ (['snap', 'whoomp', 'double', 'crump', 'tear', 'boom']);
+export const CAR_BODIES = /** @type {const} */ (['snap', 'whoomp', 'double', 'crump', 'tear']);
+export const AFTER_NAMES = /** @type {const} */ (['glass', 'parts', 'pops', 'fire', 'dirt']);
+export const BODY_LENGTHS = /** @type {Record<BodyName, number>} */ ({
+  snap: 0.7,
+  whoomp: 2.6,
+  double: 2.4,
+  crump: 2.2,
+  tear: 1.6,
+  boom: 4.5,
+});
+export const AFTER_DB = /** @type {Record<AfterName, number>} */ ({
+  glass: -9,
+  parts: -8,
+  pops: -7,
+  fire: -13,
+  dirt: -12,
+  slap: -9,
+});
+export const AFTER_LENGTHS = /** @type {Record<Exclude<AfterName, 'slap'>, number>} */ ({
+  glass: 1.5,
+  parts: 2.2,
+  pops: 1.8,
+  fire: 3.0,
+  dirt: 1.7,
+});
+export const AFTER_STARTS = /** @type {Record<Exclude<AfterName, 'slap'>, readonly [number, number]>} */ ({
+  glass: [0.05, 0.25],
+  parts: [0.35, 0.9],
+  pops: [0.15, 1.4],
+  fire: [0.2, 0.2],
+  dirt: [0.4, 0.7],
+});
+export const SLAP_RANGE = /** @type {const} */ ([0.17, 0.42]);
+export const BLAST_PITCH_RANGE = /** @type {const} */ ([0.82, 1.2]);
+export const BLAST_KIND_DB = /** @type {Record<BlastKind, number>} */ ({
+  car: -1,
+  tank: 0,
+  heavy: 0,
+  mine: -3,
+  small: -6,
+});
 
 /** Control-rate step for pitch wander and filter updates. */
 const STEP = 32;
@@ -459,7 +508,560 @@ export function* heavyBlastSteps(sr, seed) {
   return finish(out, sr, dbToPeak(0), 0.5);
 }
 
-/** Runs one of the generators above to its end. @param {Generator<number, Float32Array>} steps */
+/**
+ * Body `snap`: HP 1500 crack (A 0.2 D 10 ms), dry hard mid LP 5000 > 900 (D 90 ms), `tanh` drive 4,
+ * then nothing: it ends dead. 0.7 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* snapBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const kLen = 0.96 + 0.08 * rand();
+  const p = (0.95 + 0.1 * rand()) * pitchScale;
+  const len = BODY_LENGTHS.snap * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const crackF = new SvFilter();
+  const midF = new SvFilter();
+  crackF.tune(1500 * p, 0.72, sr);
+  const dCrack = 0.01 * kLen;
+  const dMid = 0.09 * kLen;
+  const cutEnd = Math.min(len, 0.42 * kLen);
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    if (t >= cutEnd) continue;
+    if (i % STEP === 0) {
+      const f = (900 + (5000 - 900) * Math.exp(-t / dMid)) * p;
+      midF.tune(f, 0.72, sr);
+    }
+    const w = rand() * 2 - 1;
+    crackF.step(w);
+    midF.step(w);
+    const crack = crackF.hp * 0.55 * (1 - Math.exp(-t / 0.0002)) * Math.exp(-t / dCrack);
+    const mid = midF.lp * 0.72 * (1 - Math.exp(-t / 0.0012)) * Math.exp(-t / dMid);
+    const gate = t > cutEnd - 0.05 ? (cutEnd - t) / 0.05 : 1;
+    out[i] = Math.tanh((crack + mid) * 4) * gate;
+  }
+  return finish(out, sr, dbToPeak(db), 0.04);
+}
+
+/**
+ * Body `whoomp`: no crack; LP 180 > 900 opening over 70 ms, then flame BP 300 to 1400 fluttering
+ * at 7 to 13 Hz, D 900 ms. 2.6 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* whoompBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = BODY_LENGTHS.whoomp * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const openF = new SvFilter();
+  const flameHp = new SvFilter();
+  const flameLp = new SvFilter();
+  flameHp.tune(300 * p, 0.72, sr);
+  flameLp.tune(1400 * p, 0.72, sr);
+  const openT = 0.07 * kLen;
+  const dFlame = 0.9 * kLen;
+  const flutterRate = 7 + 6 * rand();
+  const rateDrift = wanderer(rand, 2.2, sr);
+  let phase = rand();
+  let curRate = flutterRate;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const uOpen = clamp(t / openT, 0, 1);
+      openF.tune((180 + (900 - 180) * uOpen) * p, 0.78, sr);
+      curRate = clamp(flutterRate + 2.5 * rateDrift(), 7, 13);
+    }
+    phase += curRate / sr;
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    openF.step(w);
+    flameHp.step(v);
+    flameLp.step(flameHp.hp);
+    const swell = Math.min(1, t / openT) ** 1.5;
+    const openEnv = swell * Math.exp(-Math.max(0, t - openT) / (0.42 * kLen));
+    const flutter = 0.58 + 0.42 * Math.sin(2 * Math.PI * phase);
+    const flameEnv = Math.min(1, Math.max(0, t - 0.04 * kLen) / 0.12) * Math.exp(-t / dFlame);
+    out[i] = Math.tanh(openF.lp * 2.2 * openEnv + flameLp.lp * 2.8 * flutter * flameEnv);
+  }
+  return finish(out, sr, dbToPeak(db), 0.25);
+}
+
+/**
+ * Body `double`: a small dry pop, a gap of 130 to 220 ms, then the big blast (LP 3200 > 160,
+ * D 300 ms) twice as loud. 2.4 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* doubleBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = BODY_LENGTHS.double * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const popLp = new SvFilter();
+  const popHp = new SvFilter();
+  const bigF = new SvFilter();
+  popHp.tune(1400 * p, 0.72, sr);
+  const gap = (0.13 + 0.09 * rand()) * kLen;
+  const popEnd = Math.min(gap, 0.048 * kLen);
+  const dBig = 0.3 * kLen;
+  const dTail = 0.85 * kLen;
+  const bigBuf = new Float32Array(n);
+  const popBuf = new Float32Array(n);
+  let popPeak = 1e-9;
+  let bigPeak = 1e-9;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    if (t < popEnd) {
+      if (i % STEP === 0) popLp.tune((800 + (2800 - 800) * Math.exp(-t / 0.015)) * p, 0.72, sr);
+      popLp.step(w);
+      popHp.step(w);
+      const pe = (1 - Math.exp(-t / 0.0004)) * Math.exp(-t / (0.014 * kLen)) * Math.min(1, (popEnd - t) / 0.008);
+      const y = Math.tanh((popLp.lp * 1.9 + popHp.hp * 0.9) * pe * 2.2);
+      popBuf[i] = y;
+      const ay = Math.abs(y);
+      if (ay > popPeak) popPeak = ay;
+    }
+    const tb = t - gap;
+    if (tb >= 0) {
+      if (i % STEP === 0) bigF.tune((160 + (3200 - 160) * Math.exp(-tb / dBig)) * p, 0.74, sr);
+      bigF.step(w);
+      const bEnv = (1 - Math.exp(-tb / 0.004)) * Math.exp(-tb / dBig);
+      const tail = Math.exp(-tb / dTail) * 0.22 * Math.min(1, tb / 0.04);
+      const y = Math.tanh(bigF.lp * (2.6 * bEnv + tail) * 1.45);
+      bigBuf[i] = y;
+      const ay = Math.abs(y);
+      if (ay > bigPeak) bigPeak = ay;
+    }
+  }
+  for (let i = 0; i < n; i++) out[i] = (popBuf[i] / popPeak) * 0.5 + bigBuf[i] / bigPeak;
+  return finish(out, sr, dbToPeak(db), 0.22);
+}
+
+/**
+ * Body `crump`: LP 420 D 260 ms driven hard (`tanh` 6) with sub LP 70 D 520 ms, pumping 35 %
+ * quieter from 40 to 110 ms and back after. 2.2 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* crumpBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = BODY_LENGTHS.crump * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const bodyF = new SvFilter();
+  const subF = new SvFilter();
+  bodyF.tune(420 * p, 0.74, sr);
+  subF.tune(70 * p, 0.76, sr);
+  const dBody = 0.26 * kLen;
+  const dSub = 0.52 * kLen;
+  const p0 = 0.04 * kLen;
+  const p1 = 0.11 * kLen;
+  const edge = 0.008;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    bodyF.step(w);
+    subF.step(v);
+    let pump = 1;
+    if (t >= p0 && t < p1) {
+      const dipIn = clamp((t - p0) / edge, 0, 1);
+      const dipOut = clamp((p1 - t) / edge, 0, 1);
+      pump = 1 - 0.35 * Math.min(dipIn, dipOut);
+    }
+    const body = bodyF.lp * 0.9 * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / dBody);
+    const sub = subF.lp * 5.6 * (1 - Math.exp(-t / 0.012)) * Math.exp(-t / dSub);
+    out[i] = Math.tanh((body + sub) * 6 * 0.25) * pump;
+  }
+  return finish(out, sr, dbToPeak(db), 0.22);
+}
+
+/**
+ * Body `tear`: sheet metal torn (BP 900 > 2600 in 180 ms with 35 to 90 Hz roughness) over
+ * LP 700 D 200 ms. 1.6 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* tearBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = BODY_LENGTHS.tear * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const tearF = new SvFilter();
+  const lowF = new SvFilter();
+  lowF.tune(700 * p, 0.72, sr);
+  const sweepT = 0.18 * kLen;
+  const dLow = 0.2 * kLen;
+  const baseRough = 35 + 55 * rand();
+  const roughDrift = wanderer(rand, 9.5, sr);
+  let phase = rand();
+  let roughHz = baseRough;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    if (i % STEP === 0) {
+      const u = clamp(t / sweepT, 0, 1);
+      tearF.tune((900 + (2600 - 900) * u) * p, 1.35, sr);
+      roughHz = clamp(baseRough + 20 * roughDrift(), 35, 90);
+    }
+    phase += roughHz / sr;
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    tearF.step(w);
+    lowF.step(v);
+    const rough = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(2 * Math.PI * phase));
+    const tearEnv = Math.min(1, t / 0.008) * (t < sweepT ? 1 : Math.exp(-(t - sweepT) / (0.14 * kLen)));
+    const lowEnv = (1 - Math.exp(-t / 0.006)) * Math.exp(-t / dLow);
+    out[i] = Math.tanh((tearF.bp * 3.1 * rough * tearEnv + lowF.lp * 0.65 * lowEnv) * 1.15);
+  }
+  return finish(out, sr, dbToPeak(db), 0.18);
+}
+
+/**
+ * Body `boom`: far and large, LP 260 A 14 D 700 ms, rolling away in 3 to 5 swells of random length.
+ * 4.5 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* boomBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = BODY_LENGTHS.boom * kLen;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const f1 = new SvFilter();
+  const f2 = new SvFilter();
+  f1.tune(260 * p, 0.72, sr);
+  f2.tune(260 * p, 0.72, sr);
+  const swellCount = 3 + Math.floor(rand() * 3);
+  const swells = [];
+  let cursor = (0.35 + 0.25 * rand()) * kLen;
+  for (let s = 0; s < swellCount; s++) {
+    const dur = (0.45 + 0.75 * rand()) * kLen;
+    swells.push({ start: cursor, dur, amp: (0.45 + 0.4 * rand()) * Math.exp(-cursor / (2.0 * kLen)) });
+    cursor += dur * (0.55 + 0.45 * rand());
+  }
+  const dBoom = 0.7 * kLen;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    f1.step(w);
+    f2.step(f1.lp);
+    let env = (1 - Math.exp(-t / 0.014)) * Math.exp(-t / dBoom);
+    for (const sw of swells) {
+      const u = (t - sw.start) / sw.dur;
+      if (u > 0 && u < 1) {
+        env += sw.amp * Math.sin(Math.PI * u) ** 1.6;
+      }
+    }
+    out[i] = Math.tanh(f2.lp * 4.4 * env);
+  }
+  return finish(out, sr, dbToPeak(db), 0.42);
+}
+
+/**
+ * After `glass`: HP 4500 grains, 160/s falling to 10/s, each 2 to 7 ms with N(3800..9000, 14).
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* glassAfterSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const p = (0.95 + 0.1 * rand()) * pitchScale;
+  const len = AFTER_LENGTHS.glass;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const hp = new SvFilter();
+  hp.tune(4500 * p, 0.72, sr);
+  const voices = Array.from({ length: 4 }, () => ({ sv: new SvFilter(), env: 0, fall: 0.99 }));
+  let slot = 0;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const rate = 10 + 150 * Math.exp(-t / 0.45);
+    if (rand() < rate / sr) {
+      const v = voices[slot++ % voices.length];
+      v.sv.tune((3800 + 5200 * rand()) * p, 14, sr);
+      v.env = 0.45 + 0.55 * rand();
+      v.fall = decay(0.002 + 0.005 * rand(), sr);
+    }
+    const w = rand() * 2 - 1;
+    let sum = 0;
+    for (const v of voices) {
+      if (v.env > 1e-4) {
+        v.sv.step(w * v.env);
+        sum += v.sv.bp;
+        v.env *= v.fall;
+      }
+    }
+    hp.step(sum);
+    out[i] = hp.hp;
+  }
+  return finish(out, sr, dbToPeak(db), 0.12);
+}
+
+/**
+ * After `parts`: 5 to 9 panels and bolts landing, N(300..1800, 6), D 40 to 130 ms, with gaps that
+ * shorten as each bounces.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* partsAfterSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const p = (0.95 + 0.1 * rand()) * pitchScale;
+  const count = 5 + Math.floor(rand() * 5);
+  let at = 0;
+  let gap = 0.26 + 0.16 * rand();
+  const hits = [];
+  for (let k = 0; k < count; k++) {
+    const f = (300 + 1500 * rand()) * p;
+    const d = 0.04 + 0.09 * rand();
+    hits.push({ at, f, d, amp: (0.45 + 0.55 * rand()) * 0.88 ** k, sv: new SvFilter(), w: wanderer(rand, 8 + 4 * rand(), sr), env: 0, fall: decay(d, sr), started: false });
+    at += gap;
+    gap = Math.max(0.045, gap * (0.68 + 0.14 * rand()));
+  }
+  const len = Math.max(AFTER_LENGTHS.parts, at + 0.35);
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    let sum = 0;
+    for (const h of hits) {
+      if (!h.started && t >= h.at) {
+        h.started = true;
+        h.env = h.amp;
+      }
+      if (h.env > 1e-4) {
+        if (i % STEP === 0) h.sv.tune(h.f * (1 + 0.015 * h.w()), 6, sr);
+        h.sv.step(w * h.env);
+        sum += h.sv.bp;
+        h.env *= h.fall;
+      }
+    }
+    out[i] = sum;
+  }
+  return finish(out, sr, dbToPeak(db), 0.18);
+}
+
+/**
+ * After `pops`: 2 to 5 small `snap`s at 0.3 to 0.6 loudness and 0.8 to 1.6 pitch.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* popsAfterSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const count = 2 + Math.floor(rand() * 4);
+  const span = AFTER_STARTS.pops[1] - AFTER_STARTS.pops[0];
+  const entries = [];
+  let end = 0.8;
+  for (let k = 0; k < count; k++) {
+    const start = rand() * span;
+    const pitch = (0.8 + 0.8 * rand()) * pitchScale;
+    const amp = 0.3 + 0.3 * rand();
+    entries.push({ start, pitch, amp, seed: Math.floor(rand() * 0x7fffffff) });
+    end = Math.max(end, start + 0.55);
+  }
+  const n = Math.max(1, Math.round(sr * end));
+  const out = new Float32Array(n);
+  for (const e of entries) {
+    const snap = yield* snapBodySteps(sr, e.seed, e.pitch, -1);
+    const off = Math.round(e.start * sr);
+    for (let i = 0; i < snap.length && off + i < n; i++) out[off + i] += snap[i] * e.amp;
+  }
+  return finish(out, sr, dbToPeak(db), 0.1);
+}
+
+/**
+ * After `fire`: breathing roar BP 250 to 900 with crackle.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* fireAfterSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const p = (0.95 + 0.1 * rand()) * pitchScale;
+  const len = AFTER_LENGTHS.fire;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const hp = new SvFilter();
+  const lp = new SvFilter();
+  const crackF = new SvFilter();
+  hp.tune(250 * p, 0.72, sr);
+  lp.tune(900 * p, 0.72, sr);
+  crackF.tune(2800 * p, 0.9, sr);
+  const breath = wanderer(rand, 2.1, sr);
+  const lick = wanderer(rand, 6.2, sr);
+  let mod = 0.7;
+  let grain = 0;
+  const gFall = decay(0.0022, sr);
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    if (i % STEP === 0) mod = clamp(0.65 + 0.25 * breath() + 0.15 * lick(), 0.25, 1.15);
+    const w = rand() * 2 - 1;
+    hp.step(w);
+    lp.step(hp.hp);
+    const env = Math.min(1, t / 0.15) * Math.exp(-t / 1.45) * (t > len - 0.55 ? (len - t) / 0.55 : 1);
+    if (rand() < (42 * env) / sr) grain = 0.35 + 0.65 * rand();
+    grain *= gFall;
+    crackF.step((rand() * 2 - 1) * grain);
+    out[i] = lp.lp * 1.4 * mod * env + crackF.hp * 0.45;
+  }
+  return finish(out, sr, dbToPeak(db), 0.35);
+}
+
+/**
+ * After `dirt`: LP 1100 grains raining, 60/s falling to 5/s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* dirtAfterSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const p = (0.95 + 0.1 * rand()) * pitchScale;
+  const len = AFTER_LENGTHS.dirt;
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const lp = new SvFilter();
+  lp.tune(1100 * p, 0.72, sr);
+  let grain = 0;
+  let fall = decay(0.01, sr);
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const t = i / sr;
+    const rate = 5 + 55 * Math.exp(-t / 0.55);
+    if (rand() < rate / sr) {
+      grain = 0.3 + 0.7 * rand();
+      fall = decay(0.005 + 0.013 * rand(), sr);
+    }
+    grain *= fall;
+    lp.step((rand() * 2 - 1) * grain);
+    out[i] = lp.lp;
+  }
+  return finish(out, sr, dbToPeak(db), 0.18);
+}
+
+/**
+ * Generator for one named blast body.
+ * @param {number} sr @param {BodyName} name @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function bodySteps(sr, name, seed, pitchScale = 1, db = -1) {
+  if (name === 'whoomp') return whoompBodySteps(sr, seed, pitchScale, db);
+  if (name === 'double') return doubleBodySteps(sr, seed, pitchScale, db);
+  if (name === 'crump') return crumpBodySteps(sr, seed, pitchScale, db);
+  if (name === 'tear') return tearBodySteps(sr, seed, pitchScale, db);
+  if (name === 'boom') return boomBodySteps(sr, seed, pitchScale, db);
+  return snapBodySteps(sr, seed, pitchScale, db);
+}
+
+/** @param {number} sr @param {BodyName} name @param {number} seed @param {number} [pitchScale] @param {number} [db] */
+export const bodySample = (sr, name, seed, pitchScale, db) => whole(bodySteps(sr, name, seed, pitchScale, db));
+
+/**
+ * Generator for one named after-effect.
+ * @param {number} sr @param {Exclude<AfterName, 'slap'>} name @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function afterSteps(sr, name, seed, pitchScale = 1, db = -1) {
+  if (name === 'glass') return glassAfterSteps(sr, seed, pitchScale, db);
+  if (name === 'parts') return partsAfterSteps(sr, seed, pitchScale, db);
+  if (name === 'pops') return popsAfterSteps(sr, seed, pitchScale, db);
+  if (name === 'fire') return fireAfterSteps(sr, seed, pitchScale, db);
+  return dirtAfterSteps(sr, seed, pitchScale, db);
+}
+
+/** @param {number} sr @param {Exclude<AfterName, 'slap'>} name @param {number} seed @param {number} [pitchScale] @param {number} [db] */
+export const afterSample = (sr, name, seed, pitchScale, db) => whole(afterSteps(sr, name, seed, pitchScale, db));
+
+/** @param {() => number} rand @param {readonly [number, number]} range */
+const between = (rand, [a, b]) => a + (b - a) * rand();
+
+/**
+ * Picks the body(ies), after-effects, pitch and slap delay for one blast. Shared by offline
+ * composition (`blastSteps`) and live playback (`DamageSounds.blast`).
+ * @param {BlastKind} kind @param {() => number} rand @param {readonly BodyName[]} [lastCarBodies]
+ * @param {boolean} [town] @returns {BlastPlan}
+ */
+export function blastPlan(kind, rand, lastCarBodies = [], town = false) {
+  const pitch = between(rand, BLAST_PITCH_RANGE);
+  const slapDelay = town ? between(rand, SLAP_RANGE) : -1;
+  /** @param {Exclude<AfterName, 'slap'>} name @returns {PlannedAfter} */
+  const pickAfter = (name) => ({ name, delay: between(rand, AFTER_STARTS[name]), db: AFTER_DB[name] });
+  if (kind === 'tank') {
+    const body = /** @type {BodyName} */ (rand() < 0.5 ? 'whoomp' : 'double');
+    return {
+      kind,
+      db: BLAST_KIND_DB.tank,
+      pitch,
+      bodies: [
+        { name: body, delay: 0, db: 0, pitchMul: 1 },
+        { name: 'boom', delay: 0.09, db: -1.5, pitchMul: 1 },
+      ],
+      afters: [pickAfter('fire'), pickAfter('pops')],
+      slapDelay,
+    };
+  }
+  if (kind === 'heavy') {
+    return {
+      kind,
+      db: BLAST_KIND_DB.heavy,
+      pitch,
+      bodies: [
+        { name: 'crump', delay: 0, db: -1.8, pitchMul: 1 },
+        { name: 'boom', delay: 0, db: -1.8, pitchMul: 1 },
+      ],
+      afters: [pickAfter('parts'), pickAfter('dirt')],
+      slapDelay,
+    };
+  }
+  if (kind === 'mine') {
+    const body = /** @type {BodyName} */ (rand() < 0.5 ? 'snap' : 'crump');
+    return {
+      kind,
+      db: BLAST_KIND_DB.mine,
+      pitch,
+      bodies: [{ name: body, delay: 0, db: 0, pitchMul: 1.35 }],
+      afters: [pickAfter('dirt')],
+      slapDelay,
+    };
+  }
+  if (kind === 'small') {
+    return {
+      kind,
+      db: BLAST_KIND_DB.small,
+      pitch,
+      bodies: [{ name: 'snap', delay: 0, db: 0, pitchMul: 1 }],
+      afters: [],
+      slapDelay,
+    };
+  }
+  const pool = CAR_BODIES.filter((b) => !lastCarBodies.includes(b));
+  const choices = pool.length ? pool : CAR_BODIES;
+  const body = choices[Math.floor(rand() * choices.length)];
+  const rest = [...AFTER_NAMES];
+  const first = rest.splice(Math.floor(rand() * rest.length), 1)[0];
+  const second = rest[Math.floor(rand() * rest.length)];
+  /** @type {PlannedBody[]} */
+  const bodies = [{ name: body, delay: 0, db: 0, pitchMul: 1 }];
+  if (!town) bodies.push({ name: 'boom', delay: 0, db: -10, pitchMul: 1 });
+  return {
+    kind: 'car',
+    db: BLAST_KIND_DB.car,
+    pitch,
+    bodies,
+    afters: [pickAfter(first), pickAfter(second)],
+    slapDelay,
+  };
+}
+
+/**
+ * Runs one of the generators above to its end. @param {Generator<number, Float32Array>} steps
+ */
 export function whole(steps) {
   let step = steps.next();
   while (!step.done) step = steps.next();
@@ -480,18 +1082,64 @@ export const smallBlast = (sr, seed) => whole(smallBlastSteps(sr, seed));
 export const heavyBlast = (sr, seed) => whole(heavyBlastSteps(sr, seed));
 
 /**
- * One of the six blasts by kind and variant, a piece at a time.
- * @param {number} sr @param {BlastKind} kind @param {number} seed @param {number} [variant] 0..2 for `car`
+ * Composes a complete blast from body(ies), after-effects and optional town slapback.
+ * @param {number} sr @param {BlastKind} kind @param {number} seed
+ * @param {number | { town?: boolean, last?: readonly BodyName[], body?: BodyName }} [variantOrOpts]
  */
-export function blastSteps(sr, kind, seed, variant = 0) {
-  if (kind === 'tank') return tankBlastSteps(sr, seed);
-  if (kind === 'small') return smallBlastSteps(sr, seed);
-  if (kind === 'heavy') return heavyBlastSteps(sr, seed);
-  return [carBlast1Steps, carBlast2Steps, carBlast3Steps][variant % 3](sr, seed);
+export function* blastSteps(sr, kind, seed, variantOrOpts = 0) {
+  const rand = makeRng(seed).next;
+  const opts = typeof variantOrOpts === 'object' && variantOrOpts !== null ? variantOrOpts : {};
+  const plan = blastPlan(kind, rand, opts.last ?? [], !!opts.town);
+  if (typeof variantOrOpts === 'number' && kind === 'car') {
+    plan.bodies[0].name = CAR_BODIES[Math.abs(variantOrOpts | 0) % CAR_BODIES.length];
+  } else if (opts.body) {
+    plan.bodies[0].name = opts.body;
+  }
+  const renderedBodies = [];
+  let maxLen = 1;
+  for (const b of plan.bodies) {
+    const data = yield* bodySteps(sr, b.name, Math.floor(rand() * 0x7fffffff), plan.pitch * b.pitchMul, -1);
+    const off = Math.round(b.delay * sr);
+    renderedBodies.push({ data, off, gain: 10 ** (b.db / 20) });
+    maxLen = Math.max(maxLen, off + data.length);
+  }
+  const renderedAfters = [];
+  for (const a of plan.afters) {
+    const data = yield* afterSteps(sr, a.name, Math.floor(rand() * 0x7fffffff), 1, -1);
+    const off = Math.round(a.delay * sr);
+    renderedAfters.push({ data, off, gain: 10 ** (a.db / 20) });
+    maxLen = Math.max(maxLen, off + data.length);
+  }
+  const slapOff = plan.slapDelay >= 0 ? Math.round(plan.slapDelay * sr) : -1;
+  if (slapOff >= 0 && renderedBodies.length) {
+    maxLen = Math.max(maxLen, slapOff + renderedBodies[0].data.length);
+  }
+  const out = new Float32Array(maxLen);
+  for (const b of renderedBodies) {
+    for (let i = 0; i < b.data.length; i++) out[b.off + i] += b.data[i] * b.gain;
+  }
+  for (const a of renderedAfters) {
+    for (let i = 0; i < a.data.length; i++) out[a.off + i] += a.data[i] * a.gain;
+  }
+  if (slapOff >= 0 && renderedBodies.length) {
+    const lp = new SvFilter();
+    lp.tune(1300, 0.72, sr);
+    const slapGain = 10 ** (AFTER_DB.slap / 20);
+    const main = renderedBodies[0].data;
+    for (let i = 0; i < main.length; i++) {
+      if (i % PIECE === 0) yield i;
+      lp.step(main[i]);
+      out[slapOff + i] += lp.lp * slapGain;
+    }
+  }
+  return finish(out, sr, dbToPeak(plan.db), Math.min(0.45, (maxLen / sr) * 0.1));
 }
 
-/** @param {number} sr @param {BlastKind} kind @param {number} seed @param {number} [variant] */
-export const blastSample = (sr, kind, seed, variant) => whole(blastSteps(sr, kind, seed, variant));
+/**
+ * @param {number} sr @param {BlastKind} kind @param {number} seed
+ * @param {number | { town?: boolean, last?: readonly BodyName[], body?: BodyName }} [variantOrOpts]
+ */
+export const blastSample = (sr, kind, seed, variantOrOpts) => whole(blastSteps(sr, kind, seed, variantOrOpts));
 
 /**
  * A fuel tank going up: delegates to car blast 1 so existing callers and tests stay aligned.

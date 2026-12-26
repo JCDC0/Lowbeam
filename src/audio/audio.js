@@ -644,11 +644,11 @@ export class AudioSystem {
     this.lastThrottle = load;
     const n2o = !!s.n2oOn;
     glide(this.fx.n2o.gain.gain, n2o ? N2O_LEVEL : 0, t, n2o ? 0.03 : 0.08);
-    // The solenoid: a thunk as it opens, a short purge as it closes.
+    // The solenoid: a valve that slams and hisses open, then a fluttering purge as it closes.
     if (n2o !== this.lastN2o) {
       this.lastN2o = n2o;
-      if (n2o) this.noiseBurst(t, { f: 300, q: 0.8, dur: 0.06, gain: 0.5, type: 'lowpass' });
-      else this.noiseBurst(t, { f: 4200, q: 0.9, dur: 0.35, gain: 0.35, type: 'highpass' });
+      if (n2o) this.weapons?.play('n2oOpen', t, { view: true, room: 0.08 });
+      else this.weapons?.play('n2oClose', t, { view: true, room: 0.08 });
     }
 
     const speed = s.speed;
@@ -913,41 +913,13 @@ export class AudioSystem {
   }
 
   /**
-   * Pursuit breaker hit sound (0.5 s): wood knocks for logs, else a crack and metal groan.
+   * Pursuit breaker hit sound: wood knocks for logs, else a crack and steel groan.
    * @param {string} kind @param {number} [at]
    */
   breakerHit(kind, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    const c = this.ctx;
-    if (kind === 'logs') {
-      this.noiseBurst(t, { f: 480, q: 1.4, dur: 0.08, gain: 0.72, dest: this.bus.view });
-      for (const [off, f0, f1, g] of [[0, 190, 80, 0.75], [0.14, 150, 65, 0.58], [0.3, 120, 55, 0.42]]) {
-        this.blip(t + off, { f: f0, f2: f1, dur: 0.14, gain: g, type: 'triangle', dest: this.bus.view });
-      }
-      return;
-    }
-    this.noiseBurst(t, { f: 2400, q: 2.2, dur: 0.09, gain: 0.8, dest: this.bus.view });
-    this.noiseBurst(t + 0.04, { f: 1600, q: 1.2, dur: 0.36, gain: 0.25, dest: this.bus.view, buf: this.crackle });
-    const filt = c.createBiquadFilter();
-    filt.type = 'bandpass';
-    filt.Q.value = 4.5;
-    filt.frequency.setValueAtTime(460, t);
-    filt.frequency.exponentialRampToValueAtTime(260, t + 0.5);
-    const env = c.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.linearRampToValueAtTime(0.32, t + 0.04);
-    env.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
-    filt.connect(env).connect(this.bus.view);
-    for (const [f0, f1] of [[175, 92], [233, 118]]) {
-      const o = c.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f0, t);
-      o.frequency.exponentialRampToValueAtTime(f1, t + 0.5);
-      o.connect(filt);
-      o.start(t);
-      o.stop(t + 0.55);
-    }
+    this.weapons?.play(kind === 'logs' ? 'breakerWood' : 'breakerSteel', t, { view: true, room: 0.18 });
   }
 
   /**
@@ -984,7 +956,7 @@ export class AudioSystem {
   /**
    * A car, tank, mine or breaker blows up `d` meters away.
    * @param {number} d @param {number} pan @param {import('./damage-samples.js').BlastKind | number} [kindOrSize]
-   * @param {number} [at] @param {{ seen?: boolean, size?: number }} [opts]
+   * @param {number} [at] @param {import('./damage-sounds.js').BlastOpts} [opts]
    */
   blast(d, pan, kindOrSize, at, opts) {
     if (this.built) this.damage?.blast(d, pan, kindOrSize, at, opts);
@@ -1003,34 +975,26 @@ export class AudioSystem {
     if (this.built) this.contacts?.pass(ev, at ?? this.ctx.currentTime);
   }
 
-  /** Menu chirps for the screens. @param {'move' | 'select' | 'back' | 'error'} name @param {number} [at] */
+  /** Menu relay clicks for the screens. @param {'move' | 'select' | 'back' | 'error'} name @param {number} [at] */
   ui(name, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    if (name === 'move') this.blip(t, { f: 1320, f2: 1480, dur: 0.045, gain: 0.32 });
-    else if (name === 'select') {
-      this.blip(t, { f: 880, dur: 0.06, gain: 0.34 });
-      this.blip(t + 0.06, { f: 1760, dur: 0.12, gain: 0.34 });
-    } else if (name === 'back') {
-      this.blip(t, { f: 740, dur: 0.05, gain: 0.3 });
-      this.blip(t + 0.05, { f: 494, dur: 0.1, gain: 0.3 });
-    } else this.blip(t, { f: 160, f2: 110, dur: 0.18, gain: 0.4 });
+    const key = name === 'move' ? 'uiMove' : name === 'select' ? 'uiSelect' : name === 'back' ? 'uiBack' : 'uiError';
+    this.weapons?.play(key, t, { ui: true, room: 0 });
   }
 
-  /** Coins grabbed off the road: the clink of metal and two rising notes. @param {number} [at] */
+  /** Coins grabbed off the road: two resonant coin strikes, pitched slightly each time. @param {number} [at] */
   cash(at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
     if (t - (this.cashAt ?? -1) < 0.07) return;
     this.cashAt = t;
-    this.noiseBurst(t, { f: 7800, q: 4, dur: 0.025, gain: 0.2, type: 'bandpass', dest: this.bus.ui });
-    this.blip(t, { f: 1976, dur: 0.07, gain: 0.13, type: 'triangle', dest: this.bus.ui });
-    this.blip(t + 0.07, { f: 2637, dur: 0.26, gain: 0.15, type: 'triangle', dest: this.bus.ui });
+    this.weapons?.play('cash', t, { ui: true, rate: 0.94 + 0.14 * Math.random(), room: 0.06 });
   }
 
   /**
    * Case and draft sounds played through `WeaponSounds` (no triangle waves).
-   * @param {'open' | 'tick' | 'take' | 'skip' | 'leave' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
+   * @param {'open' | 'rung' | 'lock' | 'tick' | 'take' | 'skip' | 'leave' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
    * @param {number} [at] @param {number} [rarity]
    */
   draft(kind, at, rarity = 0) {
@@ -1075,19 +1039,18 @@ export class AudioSystem {
     this.noiseBurst(t, { f: 2400, q: 1.1, dur: 0.008, gain: 0.08 + 0.12 * p, type: 'highpass', dest: this.bus.ui });
   }
 
-  /** Alternating 880/660 Hz warning tone for a police EMP lock. @param {number} freq @param {number} [at] */
+  /** Alternating warning buzz for a police EMP lock; the lower pitch drops a fourth. @param {number} freq @param {number} [at] */
   threatTick(freq, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    this.blip(t, { f: freq, dur: 0.06, gain: 0.28, type: 'square', dest: this.bus.ui });
+    this.weapons?.play(freq < 770 ? 'threatTick:1' : 'threatTick:0', t, { ui: true, room: 0 });
   }
 
   /** Countdown tones for the rally start. @param {'count' | 'go'} kind @param {number} [at] */
   beep(kind, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    if (kind === 'count') this.blip(t, { f: 880, dur: 0.3, gain: 0.5, type: 'sine' });
-    else this.blip(t, { f: 1760, dur: 0.65, gain: 0.5, type: 'sine' });
+    this.weapons?.play(kind === 'count' ? 'beepCount' : 'beepGo', t, { ui: true, room: 0.08 });
   }
 }
 

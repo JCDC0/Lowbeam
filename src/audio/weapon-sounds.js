@@ -9,12 +9,19 @@ import { heardAt } from './hearing.js';
 import { ACTS } from './turbo-sounds.js';
 import {
   WEAPON_SPECS,
+  beepCount,
+  beepGo,
   blank,
+  breakerSteel,
+  breakerWood,
   caseCard,
   caseLeave,
   caseLid,
+  caseLock,
+  caseRung,
   caseStop,
   caseTake,
+  cash,
   chainJump,
   empDischarge,
   empLock,
@@ -27,14 +34,22 @@ import {
   itemTireCrew,
   itemWelder,
   jammer,
+  lockLength,
   mineArm,
   mineClunk,
+  n2oClose,
+  n2oOpen,
   oilTrail,
   radioBurst,
   runAll,
   scrapStorm,
   shockwave,
   stopLength,
+  threatTick,
+  uiBack,
+  uiError,
+  uiMove,
+  uiSelect,
 } from './weapon-samples.js';
 
 /** Matches `ACTS.burst.gain` in turbo-sounds.js so sample dB targets match the turbo burst. */
@@ -46,7 +61,7 @@ const CHAIN_BANKS = 5;
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
 const RARITY_IDX = { street: 0, tuned: 1, works: 2, prototype: 3, blackline: 4 };
 
-/** @typedef {{ pan?: number, d?: number, seen?: boolean, size?: number, room?: number, rate?: number, gain?: number, target?: boolean, targetPan?: number, targetD?: number, targetSeen?: boolean, lockTime?: number, chain?: number, rarity?: number }} WeaponOpts */
+/** @typedef {{ pan?: number, d?: number, seen?: boolean, size?: number, town?: boolean, room?: number, rate?: number, gain?: number, target?: boolean, targetPan?: number, targetD?: number, targetSeen?: boolean, lockTime?: number, chain?: number, rarity?: number }} WeaponOpts */
 /** @typedef {{ name: string, out: Float32Array[], gen: Generator<number> }} Job */
 /** @typedef {{ src: AudioBufferSourceNode, out: GainNode, send?: GainNode }} LoopVoice */
 
@@ -100,10 +115,25 @@ export class WeaponSounds {
     add('caseLid', WEAPON_SPECS.caseLid.length, (o) => caseLid(o, sr, 179));
     for (let r = 0; r < 5; r++) {
       add(`caseCard:${r}`, WEAPON_SPECS.caseCard.length, (o) => caseCard(o, sr, 181 + r * 11, r));
+      add(`caseRung:${r}`, WEAPON_SPECS.caseRung.length, (o) => caseRung(o, sr, 251 + r * 17, r));
+      add(`caseLock:${r}`, lockLength(r), (o) => caseLock(o, sr, 263 + r * 19, r));
       add(`caseStop:${r}`, stopLength(r), (o) => caseStop(o, sr, 193 + r * 13, r));
     }
     add('caseTake', WEAPON_SPECS.caseTake.length, (o) => caseTake(o, sr, 211));
     add('caseLeave', WEAPON_SPECS.caseLeave.length, (o) => caseLeave(o, sr, 223));
+    add('uiMove', WEAPON_SPECS.uiMove.length, (o) => uiMove(o, sr, 271));
+    add('uiSelect', WEAPON_SPECS.uiSelect.length, (o) => uiSelect(o, sr, 277));
+    add('uiBack', WEAPON_SPECS.uiBack.length, (o) => uiBack(o, sr, 281));
+    add('uiError', WEAPON_SPECS.uiError.length, (o) => uiError(o, sr, 283));
+    add('cash', WEAPON_SPECS.cash.length, (o) => cash(o, sr, 293));
+    add('beepCount', WEAPON_SPECS.beepCount.length, (o) => beepCount(o, sr, 307));
+    add('beepGo', WEAPON_SPECS.beepGo.length, (o) => beepGo(o, sr, 311));
+    add('threatTick:0', WEAPON_SPECS.threatTick.length, (o) => threatTick(o, sr, 313, false));
+    add('threatTick:1', WEAPON_SPECS.threatTick.length, (o) => threatTick(o, sr, 317, true));
+    add('breakerWood', WEAPON_SPECS.breakerWood.length, (o) => breakerWood(o, sr, 331));
+    add('breakerSteel', WEAPON_SPECS.breakerSteel.length, (o) => breakerSteel(o, sr, 337));
+    add('n2oOpen', WEAPON_SPECS.n2oOpen.length, (o) => n2oOpen(o, sr, 347));
+    add('n2oClose', WEAPON_SPECS.n2oClose.length, (o) => n2oClose(o, sr, 349));
     add('itemShield', WEAPON_SPECS.itemShield.length, (o) => itemShield(o, sr, 227));
     add('itemPhoenix', WEAPON_SPECS.itemPhoenix.length, (o) => itemPhoenix(o, sr, 229));
     add('itemTireCrew', WEAPON_SPECS.itemTireCrew.length, (o) => itemTireCrew(o, sr, 233));
@@ -147,7 +177,7 @@ export class WeaponSounds {
 
   /**
    * Plays a completed buffer through the shared room and camera/UI bus.
-   * @param {string} name @param {number} t @param {{ gain?: number, pan?: number, d?: number, seen?: boolean, size?: number, room?: number, rate?: number, ui?: boolean }} [opts]
+   * @param {string} name @param {number} t @param {{ gain?: number, pan?: number, d?: number, seen?: boolean, size?: number, room?: number, rate?: number, ui?: boolean, view?: boolean }} [opts]
    */
   play(name, t, opts = {}) {
     const buf = this.get(name);
@@ -178,7 +208,7 @@ export class WeaponSounds {
       p.pan.value = clamp(opts.pan, -1, 1) * 0.85;
       end = end.connect(p);
     }
-    end.connect(opts.ui ? this.au.bus.ui : this.bus);
+    end.connect(opts.ui ? this.au.bus.ui : (opts.view ? this.au.bus.view : this.bus));
     const roomAmt = opts.room !== undefined ? opts.room : (far ? h.room : 0.1);
     if (roomAmt > 0 && this.au.room) {
       const send = this.g(roomAmt);
@@ -284,7 +314,7 @@ export class WeaponSounds {
       this.play('mineClunk', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.12 });
       this.play('mineArm', t + 0.12, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.08 });
     } else if (kind === 'mine') {
-      this.au.damage?.blast(d, pan, 'small', t, { seen });
+      this.au.damage?.blast(d, pan, 'mine', t, { seen, town: opts.town });
     } else if (kind === 'dump') {
       this.play('heatDump', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'radio') {
@@ -301,12 +331,19 @@ export class WeaponSounds {
   }
 
   /**
-   * Plays case lid, card tick, rarity stop, take and leave sounds.
+   * Plays case lid, ladder rung/lock, card tick, rarity stop, take and leave sounds.
    * @param {string} kind @param {number} t @param {number} [rarity]
    */
   draft(kind, t, rarity = 0) {
     if (kind === 'open') {
       this.play('caseLid', t, { ui: true, room: 0.12 });
+    } else if (kind === 'rung') {
+      const r = clamp(rarity | 0, 0, 4);
+      this.play(`caseRung:${r}`, t, { ui: true, room: 0.08 });
+    } else if (kind === 'lock') {
+      const r = clamp(rarity | 0, 0, 4);
+      // The two rarest locks (prototype, blackline) carry through the shared room.
+      this.play(`caseLock:${r}`, t, { ui: true, room: r >= 3 ? 0.5 : 0.08 });
     } else if (kind === 'tick') {
       const r = clamp(rarity | 0, 0, 4);
       this.play(`caseCard:${r}`, t, { ui: true, room: 0 });
