@@ -110,6 +110,20 @@ export function fitAt(list, t) {
   return null;
 }
 
+/** The pulse gets there this long after the shot (s), and what the lamps do from then on: they flare, stutter and die. */
+const LAMPS = { hit: 0.1, flare: 0.16, stutter: 0.4 };
+
+/**
+ * How bright the lamps of a car are that an EMP has hit: 1 as always, more as they flare, 0 dead; they come back with a stutter.
+ * @param {number} since seconds since the shot @param {number} left seconds until it drives again
+ */
+export function lampLevel(since, left) {
+  if (!(left > 0) || since < LAMPS.hit) return 1;
+  if (since < LAMPS.hit + LAMPS.flare) return 2.4;
+  if (since < LAMPS.stutter) return Math.floor(since * 30) % 2 ? 1.3 : 0;
+  return left < SPASM_BACK && Math.floor(left * 18) % 2 === 1 ? 1 : 0;
+}
+
 /**
  * Returns the milder player EMP malfunction active at elapsed time `t` of a `time`-second stall, or null.
  * @param {number} seed @param {number} t @param {number} time

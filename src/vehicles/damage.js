@@ -137,10 +137,11 @@ export function crash(s, dvx, dvz, at = null) {
   const hit = Math.hypot(along, side);
   if (hit < HULL.free) return false;
   const run = /** @type {{ run?: { armor?: number, shield?: number } }} */ (s).run;
-  const shield = /** @type {{ shieldIn?: number, shielded?: boolean }} */ (s);
+  const shield = /** @type {{ shieldIn?: number, shielded?: boolean, shieldAt?: number[] | null }} */ (s);
   if (run?.shield && hit > SHIELD_FROM && !s.totaled && !((shield.shieldIn ?? 0) > 0)) {
     shield.shieldIn = run.shield;
     shield.shielded = true;
+    shield.shieldAt = at;
     return false;
   }
   dentBy(s.dent, along, side, 44, at, 1 - s.hull);
@@ -169,10 +170,11 @@ export function blow(s, amount) {
   if (!(amount > 0) || s.totaled) return false;
   if ((/** @type {{ grace?: number }} */ (s).grace ?? 0) > 0) return false;
   const run = /** @type {{ run?: { armor?: number, shield?: number } }} */ (s).run;
-  const shield = /** @type {{ shieldIn?: number, shielded?: boolean }} */ (s);
+  const shield = /** @type {{ shieldIn?: number, shielded?: boolean, shieldAt?: number[] | null }} */ (s);
   if (run?.shield && !((shield.shieldIn ?? 0) > 0)) {
     shield.shieldIn = run.shield;
     shield.shielded = true;
+    shield.shieldAt = null;
     return false;
   }
   const armor = /** @type {{ tune?: { armor?: number } }} */ (s).tune?.armor ?? 1;

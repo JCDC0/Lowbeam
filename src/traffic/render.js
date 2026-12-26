@@ -23,6 +23,7 @@ import { flareTexture, shadowTexture } from '../render/textures.js';
 import { ALL_KINDS } from './kinds.js';
 import { buildKindGeometry } from './bodies.js';
 import { barFlash, barOn } from '../police/lights.js';
+import { lampLevel } from './spasm.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
 import { lensShapes } from './lens-shapes.js';
@@ -128,6 +129,9 @@ function lampSpots(geo, kind) {
   const spots = (/** @type {boolean} */ tail) => lensSpots(pos.array, lens(tail)).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
   return { head: spots(false), tail: spots(true), shapes: lensShapes(pos.array, lens(true)) };
 }
+
+/** How bright a car's lamps are after an EMP. @param {import('./sim.js').Agent} a */
+const lampsOf = (a) => (a.stallTime ?? 0) > 0 && !a.undercover ? lampLevel(a.spasm ? a.spasm.time - a.spasm.left : 9, a.stallTime ?? 0) : 1;
 
 export class TrafficRenderer {
   /** @param {THREE.Object3D} parent */
@@ -245,7 +249,9 @@ export class TrafficRenderer {
       if (a.destroyed || a.totaled) _c.multiplyScalar(-0.16);
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
-      m.brake.setX(i, a.brake);
+      const lamps = lampsOf(a);
+      // Below zero every lens is dark.
+      m.brake.setX(i, lamps === 1 ? a.brake : lamps ? 1 : -1);
       this.rollWheels(body, a, dt);
       m.roll.setXYZ(i, body.rolled, body.steer, a.wheels || 0);
       if (a.dent) packDent(a.dent, _packed);
@@ -318,15 +324,16 @@ export class TrafficRenderer {
       // An indicator takes over the outer lamp on the side being signalled, at both ends
       // of the car, and blinks about 1.5 Hz with a phase per car.
       const sig = a.signal || 0;
-      const on = sig !== 0 && ((this.time * (1 / (BLINK * 2)) + a.id * 0.37) % 1) < 0.5;
+      const lamps = lampsOf(a);
+      const on = lamps > 0 && sig !== 0 && ((this.time * (1 / (BLINK * 2)) + a.id * 0.37) % 1) < 0.5;
       for (const [spots, color, dir, k] of [[m.lamps.head, HEAD, 1, 1], [m.lamps.tail, a.brake > 0.5 ? TAIL_BRAKE : TAIL, -1, a.brake > 0.5 ? 0.95 : 0.7]]) {
-        for (let i = 0; i < spots.length; i++) {
+        for (let i = 0; lamps > 0 && i < spots.length; i++) {
           const p = spots[i];
           // Local +x is the car's left, and spot 0 is that side.
           const side = i === 0 ? -1 : 1;
           const amber = on && (sig === 2 || sig === side);
           world(p);
-          const grow = amber ? SIGNAL_GROW : 1;
+          const grow = (amber ? SIGNAL_GROW : 1) * lamps;
           _s.set(size * k * grow, size * k * grow, size * k * grow);
           _m.compose(_p, _q.identity(), _s);
           this.flares.setMatrixAt(f, _m);
@@ -383,7 +390,7 @@ export class TrafficRenderer {
       if (beams >= BEAMS) break;
       const m = this.meshes.get(a.kind.id);
       // A car on its side or its roof lights nothing.
-      if (!m || a.hop?.done) continue;
+      if (!m || a.hop?.done || !lampsOf(a)) continue;
       const c = Math.cos(a.yaw);
       const s = Math.sin(a.yaw);
       const h = m.lamps.head;

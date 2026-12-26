@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { psxUniforms } from './psx.js';
 import { NIGHT_GRADE } from './daylight.js';
 import { DEFAULT_CHOICE, farScale, pixelScale, renderLines, savedChoice } from './resolution.js';
+import { MAX_TORN } from './torn.js';
 import { MAX_WARPS } from './warp.js';
 
 const BLOOM_DOWNSAMPLES = 4;
@@ -115,6 +116,12 @@ uniform float uLens;
 uniform int uWarpN;
 uniform vec4 uWarpAt[${MAX_WARPS}];
 uniform vec4 uWarpHow[${MAX_WARPS}];
+uniform int uTornN;
+uniform vec4 uTornAt[${MAX_TORN}];
+uniform vec4 uTornTo[${MAX_TORN}];
+uniform vec3 uTornTint[${MAX_TORN}];
+uniform vec4 uTornAll;
+uniform float uTornBeat;
 uniform vec3 uEye;
 uniform vec3 uRay0;
 uniform vec3 uRayX;
@@ -174,6 +181,46 @@ float wakeAt(float ed) {
   return smoothstep(-2.4, -0.7, ed) * (1.0 - smoothstep(-0.7, 0.45, ed));
 }
 
+float chance(vec2 p) {
+  return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+/** How broken the picture is here (a), in what color, and how far (a share of the width) its strips may slip: all of it, or the balls and lines of interference in the air. */
+vec4 tornHere(float unit, out float slip) {
+  vec4 torn = vec4(uTornAll.rgb, uTornAll.a);
+  slip = 0.09;
+  if (uTornN == 0) return torn;
+  // In blocks: its edge is no circle.
+  vec2 size = vec2(5.0, 2.0) * unit;
+  vec2 block = floor(gl_FragCoord.xy / size);
+  vec2 mid = lens((block + 0.5) * size / uSpan);
+  vec3 look = uRay0 + mid.x * uRayX + mid.y * uRayY;
+  float len = length(look);
+  look /= len;
+  float seen = min(meters(mid), 1e5) * len;
+  float ragged = chance(block + uTornBeat) - 0.5;
+  for (int i = 0; i < ${MAX_TORN}; i++) {
+    if (i >= uTornN) break;
+    // The nearest that the ray and the line (of no length, for a ball) come to each other.
+    float r = uTornAt[i].w;
+    vec3 v = uTornTo[i].xyz - uTornAt[i].xyz;
+    vec3 w = uEye - uTornAt[i].xyz;
+    float b = dot(look, v);
+    float c = dot(v, v);
+    float d = dot(look, w);
+    float t = c > 0.0001 ? clamp((dot(v, w) - b * d) / max(c - b * b, 0.0001), 0.0, 1.0) : 0.0;
+    float s = max(b * t - d, 0.0);
+    float off = length(w + look * s - v * t) / r + ragged * 0.4;
+    if (off > 1.0 || s - r > seen) continue;
+    float k = uTornTo[i].w * smoothstep(1.0, 0.75, off);
+    if (k > torn.a) {
+      torn = vec4(uTornTint[i], k);
+      slip = min(0.8 * r / (max(s, r) * length(uRayX)), 0.12);
+    }
+  }
+  return torn;
+}
+
 void main() {
   vec2 uv = vUv;
   vec2 at = lens(uv);
@@ -202,6 +249,20 @@ void main() {
   vec3 lin;
   vec3 gleam = vec3(0.0);
   float shade = 1.0;
+  vec4 torn = vec4(0.0);
+  float unit = max(uPixel, uSpan.y / 240.0);
+  if (uTornN > 0 || uTornAll.a > 0.0) {
+    float slip;
+    torn = tornHere(unit, slip);
+    if (torn.a > 0.01) {
+      // Strips of two heights slip to the side, more of them and further the more it is broken.
+      float broad = floor(gl_FragCoord.y / (unit * 9.0));
+      float thin = floor(gl_FragCoord.y / (unit * 2.0));
+      float go = (chance(vec2(broad, uTornBeat)) - 0.5) * step(chance(vec2(broad + 31.0, uTornBeat)), torn.a * 0.75);
+      go += (chance(vec2(thin, uTornBeat + 7.0)) - 0.5) * step(chance(vec2(thin + 17.0, uTornBeat)), torn.a * 0.45);
+      at.x = clamp(1.0 - abs(1.0 - abs(at.x + go * 2.0 * slip * torn.a)), 0.001, 0.999);
+    }
+  }
   if (uWarpN > 0) {
     float wm = meters(at);
     float dist = wm > 9e5 ? 400.0 : wm;
@@ -257,7 +318,8 @@ void main() {
       vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) * smoothstep(0.0, cz <= 0.01 ? 0.3 : 0.05, dl) : vec2(0.0);
       // Never past the middle, or the picture would fold over itself.
       shift += dir * max(uWarpHow[i].y * k, -0.55 * dl);
-      chroma += dir * max(uWarpHow[i].z * k, -0.06 * dl);
+      // What stands in the middle, the car it comes from, keeps its colors.
+      chroma += dir * max(uWarpHow[i].z * k, -0.06 * dl) * smoothstep(3.0, 8.0, distance(p, center));
       crest += light * c;
       glance += dir * (light * c);
       wake += light * dark;
@@ -309,6 +371,18 @@ void main() {
   }
   // After the speed blur, which would smear the light of a front away.
   lin = (lin + gleam / (1.0 + 2.5 * dot(lin, LUMA))) * shade;
+  if (torn.a > 0.01) {
+    vec2 split = vec2(3.0 * unit * torn.a / uSpan.x, 0.0);
+    lin.r = mix(lin.r, texture2D(tColor, clamp(at + split, vec2(0.001), vec2(0.999))).r, torn.a);
+    lin.b = mix(lin.b, texture2D(tColor, clamp(at - split, vec2(0.001), vec2(0.999))).b, torn.a);
+    lin = mix(lin, dot(lin, LUMA) * (0.25 + torn.rgb), min(1.0, torn.a * 1.2));
+    // Some blocks are lost, and lines of noise run through it, as bright by day as by night.
+    vec2 lost = floor(gl_FragCoord.xy / (unit * vec2(9.0, 3.0)));
+    lin *= 1.0 - 0.85 * step(chance(lost + uTornBeat * 1.7), torn.a * 0.13);
+    float line = floor(gl_FragCoord.y / unit);
+    float grain = chance(vec2(floor(gl_FragCoord.x / (unit * 2.0)) + uTornBeat * 3.0, line));
+    lin += torn.rgb * step(chance(vec2(line, uTornBeat + 3.0)), torn.a * 0.24) * step(0.4, grain) * grain * 0.5 / uExposure;
+  }
   lin *= uExposure;
   if (uBloom > 0.001) lin += texture2D(tBloom, at).rgb * uBloom;
   lin = filmic(lin);
@@ -414,6 +488,12 @@ export function createStage(canvas) {
       uWarpN: { value: 0 },
       uWarpAt: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector4()) },
       uWarpHow: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector4()) },
+      uTornN: { value: 0 },
+      uTornAt: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector4()) },
+      uTornTo: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector4()) },
+      uTornTint: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector3()) },
+      uTornAll: { value: new THREE.Vector4() },
+      uTornBeat: { value: 0 },
       uEye: { value: new THREE.Vector3() },
       uRay0: { value: new THREE.Vector3() },
       uRayX: { value: new THREE.Vector3() },
@@ -520,7 +600,7 @@ export function createStage(canvas) {
     last = [sc, cam];
     const lensed = /** @type {THREE.PerspectiveCamera} */ (cam);
     post.uniforms.uClip.value.set(lensed.near, lensed.far);
-    if (post.uniforms.uWarpN.value > 0) {
+    if (post.uniforms.uWarpN.value > 0 || post.uniforms.uTornN.value > 0) {
       lensed.updateMatrixWorld();
       const e = lensed.matrixWorld.elements;
       const rx = e[0], ry = e[1], rz = e[2];
@@ -600,5 +680,22 @@ export function createStage(canvas) {
     }
   }
 
-  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade, setWarps };
+  /** Where the picture is broken (`torn.js`); null for nowhere. @param {import('./torn.js').Torn | null} torn */
+  function setTorn(torn) {
+    const u = post.uniforms;
+    const n = torn ? Math.min(MAX_TORN, torn.list.length) : 0;
+    u.uTornN.value = n;
+    u.uTornAll.value.w = torn ? torn.whole : 0;
+    if (!torn) return;
+    u.uTornBeat.value = torn.beat;
+    u.uTornAll.value.set(torn.tint[0], torn.tint[1], torn.tint[2], torn.whole);
+    for (let i = 0; i < n; i++) {
+      const t = torn.list[i];
+      u.uTornAt.value[i].set(t.x, t.y, t.z, t.r);
+      u.uTornTo.value[i].set(t.bx, t.by, t.bz, t.power);
+      u.uTornTint.value[i].set(t.tint[0], t.tint[1], t.tint[2]);
+    }
+  }
+
+  return { renderer, scene, camera, target, post, render, resize, configure, shot, settings, setSpeedFx, setGrade, setWarps, setTorn };
 }

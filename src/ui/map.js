@@ -53,6 +53,7 @@ import {
   zoomAt,
   zoomForHeight,
 } from './map-view.js';
+import { ghostMark } from './ghost-mark.js';
 import { heliIcon } from './heli-icon.js';
 import { jobMarks } from '../race/job.js';
 
@@ -1477,6 +1478,13 @@ export class MapScreen {
       const [mx, my] = toScreen(m.x, m.z, m.y);
       if (mx < -40 || mx > w + 40 || my < -40 || my > h + 40) continue;
 
+      if (m.kind === 'ghost') {
+        g.save();
+        g.translate(mx, my);
+        ghostMark(g, Math.PI - m.yaw, 9, performance.now() / 1000);
+        g.restore();
+        continue;
+      }
       g.save();
       g.translate(mx, my);
       g.rotate(-m.yaw);
