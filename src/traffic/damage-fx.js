@@ -402,6 +402,7 @@ export class DamageFx {
       b.done.fill(0);
       if (!wait) stepBlast(b, 0, this.painter);
     }
+    return plan[0].shape;
   }
 
   /** @param {number} x @param {number} y @param {number} z @param {number} size meters across @param {number} life seconds @param {number} white 0 to 1 */

@@ -28,7 +28,7 @@ export const sat = (max, half, p) => (max * p) / (p + half);
  * @typedef {ReturnType<typeof noMods>} RunMods
  */
 export const noMods = () => ({
-  power: 1,
+  power: 1, lift: 0, over: 0,
   n2oTime: 1, n2oPush: 0, n2oClean: 0, scoop: 1,
   grip: 1, slip: 1,
   rush: 0, needle: 0, rushBottle: 0,
@@ -73,8 +73,8 @@ export const ITEMS = [
   {
     id: 'supercharger', name: 'SUPERCHARGER', tag: 'speed',
     stat: (p) => `+${pct(sat(0.9, 8, p))} ENGINE POWER`,
-    more: () => '',
-    set: (m, p) => { m.power = 1 + sat(0.9, 8, p); },
+    more: (p) => `Pulls harder in every gear${p >= 6 ? ', and past its top speed' : ''}`,
+    set: (m, p) => Object.assign(m, { power: 1 + sat(0.9, 8, p), lift: sat(7, 8, p), over: sat(0.35, 8, p) }),
   },
   {
     id: 'nitroTank', name: 'NITRO TANK', tag: 'speed',

@@ -36,7 +36,10 @@ const FIRE_TONE = 620;
 /** @typedef {import('./damage-samples.js').BodyName} BodyName */
 /** @typedef {'glass' | 'parts' | 'fire' | 'dirt'} BakedAfterName */
 /** @typedef {{ kind: 'body' | 'after', name: string, i: number, steps: Generator<number, Float32Array> }} BlastJob */
-/** @typedef {{ seen?: boolean, size?: number, town?: boolean }} BlastOpts */
+/** `shape` is how it looks, if it is seen (traffic/blasts.js). @typedef {{ seen?: boolean, size?: number, town?: boolean, shape?: import('../traffic/blasts.js').BlastShape }} BlastOpts */
+
+/** What each of the ways a car goes up sounds like. @type {Partial<Record<import('../traffic/blasts.js').BlastShape, BodyName>>} */
+export const SHAPE_BODY = { mushroom: 'crump', jets: 'tear', fountain: 'snap', double: 'double', soot: 'whoomp' };
 
 const BAKED_AFTERS = /** @type {const} */ (['glass', 'parts', 'fire', 'dirt']);
 const TAKES = 2;
@@ -365,7 +368,7 @@ export class DamageSounds {
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const h = heardAt(d, seen, size);
     if (h.gain < 0.004) return;
-    const plan = blastPlan(kind, Math.random, this.lastCarBodies, opts.town ?? this.au.town);
+    const plan = blastPlan(kind, Math.random, this.lastCarBodies, opts.town ?? this.au.town, SHAPE_BODY[opts.shape ?? 'mine']);
     if (kind === 'car') {
       this.lastCarBodies.push(plan.bodies[0].name);
       if (this.lastCarBodies.length > 2) this.lastCarBodies.shift();

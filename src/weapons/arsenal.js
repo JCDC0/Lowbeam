@@ -228,7 +228,6 @@ export const HELI_MINE = {
   life: 11,
   maxCount: 24,
   safeTime: 2.5,
-  stallScale: 0.6,
   hull: 0.018,
 };
 
@@ -360,7 +359,6 @@ export function coughRevs(gone, seconds) {
  *   | { type: 'heliBlind', id: number | string, time: number, by?: ActorSide }
  *   | { type: 'playerStall', time: number, by?: ActorSide }
  *   | { type: 'playerPush', dvx: number, dvz: number, by?: ActorSide }
- *   | { type: 'playerSlow', keep: number, spin: number, by?: ActorSide }
  *   | { type: 'playerBlast', x: number, z: number, hull: number, by: ActorSide }
  *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean, load?: number, chain?: boolean }
  * )} ArsenalEffect

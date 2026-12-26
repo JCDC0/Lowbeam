@@ -1043,7 +1043,7 @@ export class AudioSystem {
 
   /**
    * Weapon effects played through `WeaponSounds` and the shared room.
-   * @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap' | 'jammer'} kind
+   * @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'tesla' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap' | 'jammer'} kind
    * @param {number} [at] @param {import('./weapon-sounds.js').WeaponOpts} [opts]
    */
   weapon(kind, at, opts = {}) {

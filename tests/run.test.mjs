@@ -5,7 +5,7 @@ import { BOXES, FACES, Run, SLOTS } from '../src/race/run.js';
 import { LEVELS, TOP_LEVEL, WEAPON_IDS, WEAPON_INFO, levelOf } from '../src/weapons/levels.js';
 import { ICONS, SPIN, prizeText, reelAt, runHtml } from '../src/ui/case-view.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
-import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
+import { chargerPush, createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
 import { POISON, addPoison, stepPoison } from '../src/vehicles/poison.js';
 import { blow, crash, rise, total, spikeTires } from '../src/vehicles/damage.js';
@@ -875,4 +875,28 @@ test('oil poison interpolates float n2oClean, halves in turbo burst with afterbu
     stepPoison(bad, 1 / 60);
   }
   assert.equal(bad.hull, POISON.floor);
+});
+
+test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from STREET on, and never a blown engine', () => {
+  /** @param {any} spec @param {number} p */
+  const to200 = (spec, p) => {
+    const s = createVehicleState(spec);
+    const ground = () => ({ h: 0, surface: 'asphalt' });
+    placeVehicle(s, spec, 0, 0, 0, ground);
+    const mods = noMods();
+    applyItems(mods, p ? { supercharger: p } : {});
+    /** @type {any} */ (s).run = mods;
+    let t = 0;
+    for (; s.speed < 200 / 3.6 && t < 60; t += DT) {
+      s.push = chargerPush(mods, spec, s);
+      stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0 }, ground, DT);
+    }
+    assert.ok(!s.blown && s.damage < 0.01, spec.id);
+    return t;
+  };
+  for (const id of ['rampart', 'tsurugi', 'hachi']) {
+    const spec = /** @type {any} */ (CARS.find((c) => c.id === id));
+    const [plain, street, black] = [0, 1, 10].map((p) => to200(spec, p));
+    assert.ok(street < plain - 1.5 && black < plain * 0.6, `${id}: ${plain.toFixed(1)}, ${street.toFixed(1)}, ${black.toFixed(1)} s`);
+  }
 });

@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
-import { jolt, DT } from './vehicles/physics.js';
+import { chargerPush, jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { holdRoad } from './vehicles/road-hold.js';
@@ -1071,7 +1071,7 @@ export class Drive {
       this.rushLeft = Math.max(0, this.rushLeft - dt);
       if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush;
     }
-    s.push = s.engineOn ? engine.push + rush : 0;
+    s.push = s.engineOn ? engine.push + rush + chargerPush(this.run.mods, this.car.spec, s) : 0;
     s.tired = engine.torque;
     if (!lit) this.arsenal.quench(s.totaled);
     s.blast = lit && engine.phase === 'burst' && !engine.gap;
@@ -1595,9 +1595,11 @@ export class Drive {
         const target = e.to != null ? byId.get(e.to) : null;
         const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
         this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, target: to, follow: target ?? undefined, stallTime: 0.7 });
+        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.z - s.z), pan: panOf(s, to.x, to.z) });
       } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
         const gy = groundAt(e.x, e.z);
         this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
+        audio.blast(Math.hypot(e.x - s.x, e.z - s.z), panOf(s, e.x, e.z), 'small');
       }
     }
 
@@ -1785,10 +1787,10 @@ export class Drive {
 
   /** The car is done for: the fireball, the wheels, over it goes if the hit was hard enough. @param {any} s @param {number} hit m/s @param {number} side its change of speed to the left */
   playerTotaled(s, hit, side) {
-    this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
+    const shape = this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
     this.bump(20);
-    audio.blast(0, 0);
+    audio.blast(0, 0, 'car', undefined, { shape });
     this.flash(0.5);
     const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
     launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
@@ -1861,17 +1863,16 @@ export class Drive {
     for (const b of this.traffic.takeBreakUps()) {
       const a = b.a;
       const d = Math.hypot(a.x - s.x, a.y - s.y, a.z - s.z);
-      if (b.blast) audio.blast(d, panOf(s, a.x, a.z), blastKindOf(a.kind.id), undefined, { seen: this.soundClear(a.x, a.y, a.z, s) });
+      const kind = /** @type {'car' | 'tank' | 'heavy'} */ (blastKindOf(a.kind.id));
+      const shape = b.blast && near(a) ? this.damageFx.burst(a.x, a.y + 0.5, a.z, kind, 1, { yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length }) : undefined;
+      if (b.blast) audio.blast(d, panOf(s, a.x, a.z), kind, undefined, { seen: this.soundClear(a.x, a.y, a.z, s), shape });
       if (!near(a)) continue;
       const c = { x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length, width: a.kind.width, color: a.paint };
       for (const wheel of b.wheels) this.throwPart({ kind: 'wheel', wheel }, c);
       for (const kind of b.panels) this.throwPart({ kind }, c);
       this.damageFx.glass(a.x, a.y + 1, a.z, a.vx * 0.5, a.vz * 0.5, 18, a.y);
       for (let k = 0; k < 3; k++) this.oil.drop(a.x + (Math.random() - 0.5) * 3, a.y, a.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 0.9);
-      if (b.blast) {
-        this.damageFx.burst(a.x, a.y + 0.5, a.z, /** @type {'car' | 'tank' | 'heavy'} */ (blastKindOf(a.kind.id)), 1, { yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length });
-        if (d < 90) this.bump(5 * (1 - d / 90));
-      }
+      if (b.blast && d < 90) this.bump(5 * (1 - d / 90));
       // An explosion covers the crash; with both it rings like a struck plate.
       if (!b.blast) audio.impact(24, { pan: panOf(s, a.x, a.z), d, seen: this.soundClear(a.x, a.y, a.z, s) });
     }

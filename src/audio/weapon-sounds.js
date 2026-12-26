@@ -328,6 +328,8 @@ export class WeaponSounds {
       this.play('mineArm', t + 0.12, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.08 });
     } else if (kind === 'mine') {
       this.au.damage?.blast(d, pan, 'mine', t, { seen, town: opts.town });
+    } else if (kind === 'tesla') {
+      this.play('chainJump:3', t, { d, pan, seen, gain: 0.7, rate: 1.12 + 0.16 * Math.random() });
     } else if (kind === 'dump') {
       this.play('heatDump', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'radio') {
