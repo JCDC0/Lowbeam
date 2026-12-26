@@ -8,7 +8,7 @@ import { clamp, lerp } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 
 /** Samples between two stops, so that a tune can be made between frames. */
-const PIECE = 4096;
+export const PIECE = 4096;
 const hz = (/** @type {number} */ midi) => 440 * 2 ** ((midi - 69) / 12);
 const pole = (/** @type {number} */ f, /** @type {number} */ sr) => 1 - Math.exp((-2 * Math.PI * f) / sr);
 
@@ -266,12 +266,12 @@ export function* tuneSteps(sr, kind, seed, take = 0) {
     for (const side of out) {
       const whole = side.slice(from);
       for (let i = 0, r = 0; i < whole.length; i++) {
+        if (i % PIECE === 0) yield i;
         const k = Math.max(0, 1 - i / over);
         const j = Math.floor(r);
         side[from + i] = k > 0.02 ? lerp(whole[j] ?? 0, whole[j + 1] ?? 0, r - j) * Math.min(1, k * 4) : 0;
         r += k ** 1.3;
       }
-      yield 0;
     }
   }
 
@@ -279,7 +279,12 @@ export function* tuneSteps(sr, kind, seed, take = 0) {
     // After the band has died: nothing but the door.
     const steel = track();
     yield* door(steel, sr, rand, at(slam));
-    for (let i = 0; i < n; i++) for (const side of out) side[i] += steel[i] * 0.8;
+    for (const side of out) {
+      for (let i = 0; i < n; i++) {
+        if (i % PIECE === 0) yield i;
+        side[i] += steel[i] * 0.8;
+      }
+    }
   }
 
   // It fades with the last chord, and is as loud as the loudest of the other effects.
@@ -287,11 +292,16 @@ export function* tuneSteps(sr, kind, seed, take = 0) {
   let top = 1e-9;
   for (const side of out) {
     for (let i = 0; i < n; i++) {
+      if (i % PIECE === 0) yield i;
       side[i] = Math.tanh(side[i] * 1.3) * Math.min(1, (n - i) / fade) ** 1.5;
       top = Math.max(top, Math.abs(side[i]));
     }
-    yield 0;
   }
-  for (const side of out) for (let i = 0; i < n; i++) side[i] *= 0.9 / top;
+  for (const side of out) {
+    for (let i = 0; i < n; i++) {
+      if (i % PIECE === 0) yield i;
+      side[i] *= 0.9 / top;
+    }
+  }
   return out;
 }

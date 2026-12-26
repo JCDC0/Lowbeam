@@ -199,8 +199,8 @@ export class DamageFx {
     this.tires = new Map();
     /** Explosions (`burst`); a slot is free when it is not `live`. @type {import('./blasts.js').Blast[]} */
     this.bursts = Array.from({ length: BLAST_POOL }, () => ({ live: false, shape: 'mushroom', x: 0, y: 0, z: 0, ground: 0, gx: 0, gz: 0, yaw: 0, size: 1, vx: 0, vz: 0, age: 0, done: new Uint8Array(MOST_PARTS) }));
-    /** How the last car went up. */
-    this.lastShape = '';
+    /** How the last two cars went up. @type {string[]} */
+    this.lastShape = [];
     /** @type {import('./blasts.js').Painter} */
     this.painter = {
       rand: () => this._rand(),
@@ -386,7 +386,10 @@ export class DamageFx {
     const ground = this.groundAt ? this.groundAt(x, z, y) : y - 0.5;
     const [gx, gz] = [(at(x + 2, z, ground) - at(x - 2, z, ground)) / 4, (at(x, z + 2, ground) - at(x, z - 2, ground)) / 4];
     const plan = planBlast(kind, () => this._rand(), this.lastShape, length);
-    if (kind === 'car' || kind === 'heavy') this.lastShape = plan[plan.length - 1].shape;
+    if (kind === 'car' || kind === 'heavy') {
+      this.lastShape.push(plan[plan.length - 1].shape);
+      if (this.lastShape.length > 2) this.lastShape.shift();
+    }
     for (const { shape, along, wait, size: k } of plan) {
       let b = this.bursts[0];
       for (const other of this.bursts) {

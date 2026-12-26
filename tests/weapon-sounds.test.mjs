@@ -134,6 +134,24 @@ test('everything that has a place in the mix has a sample, and what goes on step
   assert.deepEqual(steps, [[-12, 10.5], [-6, 10.7], [0, 11]], 'the deeper one, then the first again, then none');
 });
 
+test('makeRoom recovers slowly instead of snapping fast after a deeper request', () => {
+  const au = new AudioSystem();
+  /** @type {[string, number, number, number][]} */
+  const log = [];
+  const gain = { cancelScheduledValues: (t) => log.push(['cancel', 0, t, 0]), setTargetAtTime: (v, t, tau) => log.push(['to', v, t, tau]) };
+  au.bus = /** @type {any} */ ({ bed: { gain }, loops: { gain: { cancelScheduledValues() {}, setTargetAtTime() {} } } });
+  au.makeRoom(10, 0.55, 0);
+  assert.equal(log.find(([k]) => k === 'to')?.[3], 0.012);
+  log.length = 0;
+  au.makeRoom(2, 0.2, 0.56);
+  const first = log.find(([k]) => k === 'to');
+  assert.ok(first && first[2] === 0.56 && first[3] === 0.12, `expected 0.12 at 0.56, got ${JSON.stringify(first)}`);
+  log.length = 0;
+  au.makeRoom(2, 0.1, 0.6);
+  const same = log.find(([k]) => k === 'to');
+  assert.ok(same && same[2] === 0.6 && same[3] === 0.12, `expected 0.12 when cancelling equal level, got ${JSON.stringify(same)}`);
+});
+
 test('every weapon, case and item sound holds length, level, no DC and no NaN', () => {
   /** @type {[string, number, number, (out: Float32Array[]) => Generator<number>][]} */
   const list = [
@@ -278,22 +296,52 @@ test('ladder rungs, locks, legacy replacements and mine dispatch match the spec'
   assert.ok(rms(cut(nOpen, 0.01, 0.08)) > rms(cut(nOpen, 0.1, 0.12)) * 2, 'n2oOpen ends near 90 ms');
   assert.ok(rms(cut(nClose, 0.05, 0.2)) > 0.02, 'n2oClose sustains flutter to 300 ms');
 
-  // Loudness parity on bus.ui (scaled by 2 * WEAPON_GAIN = 3.4) and bus.view (1.0).
-  const uiScale = 2 * 1.7;
+  // Loudness parity through play() on a stub graph, boost included.
+  const playGainOf = (/** @type {string} */ name, /** @type {number} */ loud, /** @type {boolean} */ ui) => {
+    /** @type {{ gain: { value: number }, connect: (n: any) => any }[]} */
+    const gains = [];
+    const auStub = {
+      loud,
+      ctx: {
+        createBufferSource: () => ({ buffer: null, playbackRate: { value: 1 }, connect: (/** @type {any} */ n) => n, start() {} }),
+        createGain: () => { const n = { gain: { value: 1 }, connect: (/** @type {any} */ x) => x }; gains.push(n); return n; },
+        createBiquadFilter: () => ({ type: '', frequency: { value: 0 }, Q: { value: 0 }, connect: (/** @type {any} */ n) => n }),
+      },
+      bus: { ui: {}, view: {} },
+      room: null,
+      makeRoom() {},
+    };
+    const wsStub = Object.assign(Object.create(WeaponSounds.prototype), {
+      au: auStub,
+      g: (v = 0) => { const n = { gain: { value: v }, connect: (/** @type {any} */ x) => x }; gains.push(n); return n; },
+      bq: () => ({ connect: (/** @type {any} */ n) => n }),
+      bus: {},
+      get: () => ({ duration: 1 }),
+    });
+    wsStub.play(name, 0, { ui });
+    return gains[0].gain.value;
+  };
+  assert.ok(Math.abs(playGainOf('empDischarge', 0, false) - 10 ** (MIX.empDischarge[0] / 3 / 20)) < 1e-6);
+  assert.ok(Math.abs(playGainOf('empDischarge', 1, false) - 10 ** (MIX.empDischarge[0] / 20)) < 1e-6);
+  assert.ok(Math.abs(playGainOf('beepCount', 1, true) - 2 * 1.7 * 10 ** (MIX.beepCount[0] / 3 / 20)) < 1e-6);
+  assert.ok(Math.abs(playGainOf('beepGo', 1, true) - 2 * 1.7 * 10 ** (MIX.beepGo[0] / 3 / 20)) < 1e-6);
+  assert.ok(Math.abs(playGainOf('threatTick:0', 0, true) - 2 * 1.7 * 10 ** (MIX.threatTick[0] / 3 / 20)) < 1e-6);
+  assert.ok(Math.abs(playGainOf('threatTick:0', 1, true) - 2 * 1.7 * 10 ** (MIX.threatTick[0] / 20)) < 1e-6);
+
   const oldBlipRms = (/** @type {number} */ gain, /** @type {number} */ dur, /** @type {number} */ win, /** @type {number} */ crest) => {
     const tau = dur / Math.log(gain / 0.0001);
     const e = (gain * gain / (crest * crest)) * (0.004 / 3 + tau / 2);
     return Math.sqrt(e / win);
   };
-  const checkUiRms = (/** @type {Float32Array} */ a, /** @type {number} */ oldRms, /** @type {string} */ label) => {
-    const r = rms(a) * uiScale;
+  const checkUiRms = (/** @type {string} */ name, /** @type {Float32Array} */ a, /** @type {number} */ oldRms, /** @type {string} */ label) => {
+    const r = rms(a) * playGainOf(name, 0, true);
     const diffDb = 20 * Math.log10(r / oldRms);
     assert.ok(Math.abs(diffDb) <= 3.5, `${label}: ${diffDb.toFixed(2)} dB vs old (${r.toFixed(3)} vs ${oldRms.toFixed(3)})`);
   };
-  checkUiRms(renderWeapon(SR, WEAPON_SPECS.uiMove.length, (o) => uiMove(o, SR, 271))[0], oldBlipRms(0.32, 0.045, 0.06, 1), 'uiMove');
-  checkUiRms(renderWeapon(SR, WEAPON_SPECS.beepCount.length, (o) => beepCount(o, SR, 307))[0], oldBlipRms(0.5, 0.3, 0.22, Math.SQRT2), 'beepCount');
-  checkUiRms(renderWeapon(SR, WEAPON_SPECS.beepGo.length, (o) => beepGo(o, SR, 311))[0], oldBlipRms(0.5, 0.65, 0.58, Math.SQRT2), 'beepGo');
-  checkUiRms(renderWeapon(SR, WEAPON_SPECS.threatTick.length, (o) => threatTick(o, SR, 313, false))[0], oldBlipRms(0.28, 0.06, 0.065, 1), 'threatTick');
+  checkUiRms('uiMove', renderWeapon(SR, WEAPON_SPECS.uiMove.length, (o) => uiMove(o, SR, 271))[0], oldBlipRms(0.32, 0.045, 0.06, 1), 'uiMove');
+  checkUiRms('beepCount', renderWeapon(SR, WEAPON_SPECS.beepCount.length, (o) => beepCount(o, SR, 307))[0], oldBlipRms(0.5, 0.3, 0.22, Math.SQRT2), 'beepCount');
+  checkUiRms('beepGo', renderWeapon(SR, WEAPON_SPECS.beepGo.length, (o) => beepGo(o, SR, 311))[0], oldBlipRms(0.5, 0.65, 0.58, Math.SQRT2), 'beepGo');
+  checkUiRms('threatTick:0', renderWeapon(SR, WEAPON_SPECS.threatTick.length, (o) => threatTick(o, SR, 313, false))[0], oldBlipRms(0.28, 0.06, 0.065, 1), 'threatTick');
 
   /** @type {{ name: string, room?: number, ui?: boolean }[]} */
   const calls = [];

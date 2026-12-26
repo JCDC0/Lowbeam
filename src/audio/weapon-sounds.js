@@ -188,7 +188,7 @@ export class WeaponSounds {
 
   /**
    * Plays a completed buffer through the shared room and camera/UI bus.
-   * @param {string} name @param {number} t @param {{ gain?: number, pan?: number, d?: number, seen?: boolean, size?: number, room?: number, rate?: number, ui?: boolean, view?: boolean }} [opts]
+   * @param {string} name @param {number} t @param {{ gain?: number, pan?: number, d?: number, seen?: boolean, size?: number, room?: number, rate?: number, ui?: boolean, view?: boolean, loud?: number }} [opts]
    */
   play(name, t, opts = {}) {
     const buf = this.get(name);
@@ -198,8 +198,11 @@ export class WeaponSounds {
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const far = d > 0 || !seen;
     const h = far ? heardAt(d, seen, opts.size ?? 1) : { gain: 1, tone: 0, late: 0, room: 0.1 };
-    const [louder, room, hold] = MIX[name.split(':')[0]] ?? [0, 0, 0];
-    const gainVal = (opts.gain ?? 1) * h.gain * 10 ** (louder / 20);
+    const key = name.split(':')[0];
+    const [louder, room, hold] = MIX[key] ?? [0, 0, 0];
+    const loud = opts.loud ?? (this.au.loud ? 1 : 0);
+    const boostScale = key === 'beepCount' || key === 'beepGo' ? 1 / 3 : (loud ? 1 : 1 / 3);
+    const gainVal = (opts.gain ?? 1) * h.gain * 10 ** ((louder * boostScale) / 20);
     if (gainVal < 0.004) return;
     if (room) this.au.makeRoom(room * h.gain ** 0.4, hold, t + h.late);
     const src = c.createBufferSource();
