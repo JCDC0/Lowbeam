@@ -1,0 +1,86 @@
+/**
+ * Plays the tunes of tune-samples.js. One take of each is made between frames after the first key; when it has been played the next take is made in its place, so that the same
+ * one is not heard twice in a row.
+ */
+
+import { SLICE_MS, whenIdle } from './damage-sounds.js';
+import { TUNES, tuneLength, tuneSteps } from './tune-samples.js';
+
+/** @typedef {keyof typeof TUNES} TuneKind */
+
+/** What the music and the engine are turned down to under a tune, and how loud it is. */
+const UNDER = { music: 0.12, engine: 0.6 };
+const LEVEL = { escaped: 0.95, won: 0.85, busted: 0.95 };
+
+export class Tunes {
+  /** @param {import('./audio.js').AudioSystem} au @param {{ g: (v?: number) => GainNode }} kit */
+  constructor(au, { g }) {
+    this.au = au;
+    this.g = g;
+    /** @type {Record<string, AudioBuffer | null>} */
+    this.ready = {};
+    /** @type {{ kind: TuneKind, steps: ReturnType<typeof tuneSteps> }[]} */
+    this.todo = [];
+    /** @type {Record<string, number>} */
+    this.take = {};
+    /** @type {GainNode | null} */
+    this.now = null;
+    for (const kind of /** @type {TuneKind[]} */ (Object.keys(TUNES))) this.order(kind, Math.floor(Math.random() * 6));
+    this.make();
+  }
+
+  /** @param {TuneKind} kind @param {number} take */
+  order(kind, take) {
+    this.take[kind] = take;
+    this.todo.push({ kind, steps: tuneSteps(this.au.ctx.sampleRate, kind, 1 + Math.floor(Math.random() * 1e9), take) });
+  }
+
+  /** Makes them between frames. */
+  make() {
+    if ('startRendering' in this.au.ctx) return;
+    const end = performance.now() + SLICE_MS;
+    while (this.todo.length && performance.now() < end) {
+      const step = this.todo[0].steps.next();
+      if (step.done) this.keep(this.todo[0].kind, step.value);
+    }
+    if (this.todo.length) whenIdle(() => this.make());
+  }
+
+  /** @param {TuneKind} kind @param {Float32Array[]} data */
+  keep(kind, data) {
+    const c = this.au.ctx;
+    const buf = c.createBuffer(2, data[0].length, c.sampleRate);
+    data.forEach((d, i) => buf.getChannelData(i).set(d));
+    this.todo = this.todo.filter((j) => j.kind !== kind);
+    this.ready[kind] = buf;
+    return buf;
+  }
+
+  /** @param {TuneKind} kind @param {number} t */
+  play(kind, t) {
+    let buf = this.ready[kind];
+    if (!buf) {
+      const job = this.todo.find((j) => j.kind === kind);
+      if (!job) return;
+      let step = job.steps.next();
+      while (!step.done) step = job.steps.next();
+      buf = this.keep(kind, step.value);
+    }
+    this.now?.gain.setTargetAtTime(0, t, 0.05);
+    const src = this.au.ctx.createBufferSource();
+    src.buffer = buf;
+    const out = (this.now = this.g(LEVEL[kind]));
+    src.connect(out).connect(this.au.bus.modeFx);
+    if (this.au.room) out.connect(this.g(0.14)).connect(this.au.room.in);
+    src.start(t);
+    const { musicDuck, engineIn } = this.au.bus;
+    const end = t + tuneLength(kind);
+    for (const [node, v] of /** @type {[GainNode, number][]} */ ([[musicDuck, UNDER.music], [engineIn, UNDER.engine]])) {
+      node.gain.cancelScheduledValues(t);
+      node.gain.setTargetAtTime(v, t, 0.08);
+      node.gain.setTargetAtTime(1, end - 1.2, 0.6);
+    }
+    this.order(kind, this.take[kind] + 1);
+    whenIdle(() => this.make());
+  }
+}

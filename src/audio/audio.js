@@ -27,6 +27,7 @@ import { PassBy } from './passby.js';
 import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.js';
 import { rainGains } from './rain.js';
 import { DamageSounds, fade, HEARD } from './damage-sounds.js';
+import { Tunes } from './tunes.js';
 import { TurboSounds } from './turbo-sounds.js';
 import { room as turboRoom } from './turbo-samples.js';
 import { WeaponSounds } from './weapon-sounds.js';
@@ -175,6 +176,8 @@ export class AudioSystem {
     this.turbine = null;
     /** Weapons, cases and items. @type {WeaponSounds | null} */
     this.weapons = null;
+    /** @type {Tunes | null} */
+    this.tunes = null;
     /** Shared convolver room matching the turbo room. @type {{ hall: ConvolverNode, in: GainNode, out: GainNode } | null} */
     this.room = null;
     this.humCrackleAt = 0;
@@ -486,6 +489,7 @@ export class AudioSystem {
     this.contacts = new ContactSounds(this, { g, bq });
     this.turbine = new TurboSounds(this, { g });
     this.weapons = new WeaponSounds(this, { g, bq });
+    this.tunes = new Tunes(this, { g });
 
     this.built = true;
     this.applyChannels(0);
@@ -903,29 +907,9 @@ export class AudioSystem {
     this.damage?.play(this.damage.crunches[0], t, { gain: 1.3, dest: this.bus.view, rate: 0.7 });
   }
 
-  /**
-   * The end of a pursuit as a few bars of brass: rising when the player got away, falling when they did not. @param {boolean} won @param {number} [at]
-   */
-  stinger(won, at) {
-    if (!this.built) return;
-    const t = at ?? this.ctx.currentTime;
-    const brass = (/** @type {number} */ off, /** @type {number[]} */ notes, /** @type {number} */ dur, /** @type {number} */ gain) => {
-      for (const f of notes) {
-        this.blip(t + off, { f, dur, gain, type: 'sawtooth' });
-        this.blip(t + off, { f: f * 1.006, dur: dur * 0.9, gain: gain * 0.6, type: 'sawtooth' });
-      }
-    };
-    if (won) {
-      [[0, 146.8], [0.13, 220], [0.26, 293.7]].forEach(([off, f]) => brass(off, [f, f * 2], 0.2, 0.09));
-      brass(0.42, [146.8, 220, 293.7, 370, 440], 1.5, 0.08);
-      this.blip(t + 0.42, { f: 82, f2: 40, dur: 0.6, gain: 0.7, type: 'sine' });
-      this.noiseBurst(t + 0.42, { f: 6500, q: 0.6, dur: 1.2, gain: 0.12, type: 'highpass', dest: this.bus.ui });
-    } else {
-      [[0, 220], [0.22, 174.6], [0.44, 146.8]].forEach(([off, f]) => brass(off, [f, f / 2], 0.26, 0.1));
-      brass(0.7, [73.4, 87.3, 110], 1.7, 0.11);
-      this.blip(t + 0.7, { f: 70, f2: 30, dur: 1.1, gain: 0.8, type: 'sine' });
-      this.noiseBurst(t + 0.72, { f: 2600, q: 14, dur: 0.5, gain: 0.3, dest: this.bus.ui });
-    }
+  /** The tune at the end of a pursuit or a race. @param {import('./tunes.js').TuneKind} kind @param {number} [at] */
+  stinger(kind, at) {
+    if (this.built) this.tunes?.play(kind, at ?? this.ctx.currentTime);
   }
 
   /**

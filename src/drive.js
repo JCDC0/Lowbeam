@@ -827,7 +827,7 @@ export class Drive {
     // The money and the end of the pursuit.
     let lost = 0;
     for (const e of orders.events) {
-      if (e.type === 'escaped' || e.type === 'busted') audio.stinger(e.type === 'escaped');
+      if (e.type === 'escaped' || e.type === 'busted') audio.stinger(e.type);
       if (e.type === 'escaped') {
         this.bank.escape(e.bounty);
         const { heat, time, disabled } = e.report;
@@ -1191,7 +1191,7 @@ export class Drive {
       this.raceEnd = `${place} OF ${e.total}${e.prize ? `  +¥${e.prize.toLocaleString('en-US')}` : ''}`;
       this.banner(e.place === 1 ? 'RACE WON' : `${place} PLACE`, { sub: e.prize ? `¥${e.prize.toLocaleString('en-US')}` : 'NO PRIZE', tone: e.place === 1 ? 'good' : 'amber' });
       if (e.place === 1) this.earnBox('weapon');
-      if (e.place === 1) audio.stinger(true);
+      if (e.place === 1) audio.stinger('won');
       else audio.beep('go');
     }
     this.finishView.show(this.races.joined ? this.races.active?.route ?? null : null);
@@ -2042,7 +2042,7 @@ export class Drive {
       this.money += e.yen;
       store.set('money', this.money);
       this.banner('DELIVERED', { sub: `¥${e.yen.toLocaleString('en-US')}${e.streak > 1 ? `   ${e.streak} CLEAN IN A ROW` : ''}`, tone: 'good', seconds: 4 });
-      audio.stinger(true);
+      audio.stinger('won');
       if (cargo.lend) this.toast('YOUR OWN CAR IS HERE', 3);
       this.giveBack();
     } else if (e.type === 'failed') {
