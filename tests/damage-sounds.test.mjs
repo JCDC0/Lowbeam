@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DamageSounds, HEARD, fade, fireHeard, wheelsHeard, wrecksHeard } from '../src/audio/damage-sounds.js';
+import { DamageSounds, HEARD, SHAPE_BODY, fade, fireHeard, wheelsHeard, wrecksHeard } from '../src/audio/damage-sounds.js';
 import {
   AFTER_DB,
   AFTER_NAMES,
+  BLAST_PITCH_RANGE,
   BODY_LENGTHS,
   BODY_NAMES,
+  DOUBLE_GAP,
   SLAP_RANGE,
   afterSample,
   blastPlan,
@@ -17,6 +19,7 @@ import {
   pop,
 } from '../src/audio/damage-samples.js';
 import { makeRng } from '../src/core/rng.js';
+import { CAR_SHAPES, planBlast as planShapeBlast } from '../src/traffic/blasts.js';
 import { Debris } from '../src/traffic/debris.js';
 
 const ear = { x: 0, z: 0, yaw: 0 };
@@ -214,7 +217,8 @@ test('the six blast bodies and five after-effects are clean, distinct and hit th
   const wh = bodySample(SR, 'whoomp', 11);
   assert.ok(rms(cut(wh, 0, 0.02)) < rms(cut(wh, 0.06, 0.2)), 'whoomp opens without a crack');
   const dbl = bodySample(SR, 'double', 11);
-  assert.ok(rms(cut(dbl, 0.13, 0.4)) > rms(cut(dbl, 0, 0.05)) * 1.4, 'double second hit is louder');
+  assert.ok(rms(cut(dbl, 0.06, 0.34)) < 0.002, 'double waits before the second hit');
+  assert.ok(rms(cut(dbl, DOUBLE_GAP, DOUBLE_GAP + 0.27)) > rms(cut(dbl, 0, 0.05)) * 1.4, 'double second hit is louder');
 });
 
 test('20 car blasts in a row never repeat the last two bodies and neighbors correlate under 0.9', () => {
@@ -272,6 +276,7 @@ test('tank, heavy, mine and small blast plans follow the spec and DamageSounds h
     place: () => ({}),
     pickTake: () => 0,
     getBody: (/** @type {string} */ n) => ({ id: `body:${n}` }),
+    getDoublePart: (/** @type {string} */ p) => ({ id: `double:${p}` }),
     getAfter: (/** @type {string} */ n) => ({ id: `after:${n}` }),
     play: (/** @type {any} */ buf, /** @type {number} */ _t, /** @type {any} */ o) => plays.push({ buf, tone: o.tone, gain: o.gain, rate: o.rate }),
   });
@@ -285,4 +290,73 @@ test('tank, heavy, mine and small blast plans follow the spec and DamageSounds h
   ds.blast(10, 0, 'mine', 1);
   assert.ok(plays.some((p) => p.rate >= 0.82 * 1.35 - 1e-6 && p.rate <= 1.2 * 1.35 + 1e-6), 'mine pitches up by 1.35');
   assert.ok(plays.some((p) => p.buf.id === 'after:dirt'), 'mine adds dirt');
+});
+
+test('double blast schedules pop and big 0.35 s apart at the lowest and highest playback rate', () => {
+  const { random } = Math;
+  try {
+    for (const [roll, wantRate] of [[0, BLAST_PITCH_RANGE[0]], [0.999999, BLAST_PITCH_RANGE[1]]]) {
+      /** @type {{ id: string, t: number, gain: number, rate: number, tone: number }[]} */
+      const plays = [];
+      const ds = Object.assign(Object.create(DamageSounds.prototype), {
+        au: { ctx: { currentTime: 2 }, makeRoom() {} },
+        lastCarBodies: [],
+        lastTake: {},
+        place: () => ({}),
+        pickTake: () => 0,
+        getBody: (/** @type {string} */ n) => ({ id: `body:${n}` }),
+        getDoublePart: (/** @type {string} */ p) => ({ id: `double:${p}` }),
+        getAfter: (/** @type {string} */ n) => ({ id: `after:${n}` }),
+        play: (/** @type {any} */ buf, /** @type {number} */ t, /** @type {any} */ o) => plays.push({ id: buf.id, t, gain: o.gain, rate: o.rate, tone: o.tone }),
+      });
+      Math.random = () => roll;
+      ds.blast(10, 0, 'car', 2, { shape: 'double', town: true });
+      const p = plays.find((x) => x.id === 'double:pop' && x.tone !== 1300);
+      const b = plays.find((x) => x.id === 'double:big' && x.tone !== 1300);
+      assert.ok(p && b);
+      assert.ok(Math.abs((b.t - p.t) - DOUBLE_GAP) < 1e-9, `rate ${wantRate}: gap ${b.t - p.t}`);
+      assert.ok(Math.abs(p.rate - wantRate) < 1e-3 && Math.abs(b.rate - wantRate) < 1e-3);
+      assert.ok(Math.abs(p.gain - b.gain * 0.5) < 1e-9);
+      const ps = plays.find((x) => x.id === 'double:pop' && x.tone === 1300);
+      const bs = plays.find((x) => x.id === 'double:big' && x.tone === 1300);
+      assert.ok(ps && bs && Math.abs((bs.t - ps.t) - DOUBLE_GAP) < 1e-9);
+    }
+  } finally {
+    Math.random = random;
+  }
+});
+
+test('40 blasts keep the last two shapes so no body repeats within three', () => {
+  const mapped = CAR_SHAPES.map((s) => SHAPE_BODY[s]);
+  assert.equal(new Set(mapped).size, CAR_SHAPES.length);
+  const { next } = makeRng(42);
+  /** @type {string[]} */
+  const lastShapes = [];
+  /** @type {string[]} */
+  const playedBodies = [];
+  /** @type {string[]} */
+  let current = [];
+  const ds = Object.assign(Object.create(DamageSounds.prototype), {
+    au: { ctx: { currentTime: 0 }, makeRoom() {} },
+    lastCarBodies: [],
+    lastTake: {},
+    place: () => ({}),
+    pickTake: () => 0,
+    getBody: (/** @type {string} */ n) => ({ id: `body:${n}` }),
+    getDoublePart: (/** @type {string} */ p) => ({ id: `double:${p}` }),
+    getAfter: (/** @type {string} */ n) => ({ id: `after:${n}` }),
+    play: (/** @type {any} */ buf) => current.push(buf.id),
+  });
+  for (let i = 0; i < 40; i++) {
+    const [{ shape }] = planShapeBlast('car', next, lastShapes, 4.5);
+    lastShapes.push(shape);
+    if (lastShapes.length > 2) lastShapes.shift();
+    current = [];
+    ds.blast(10, 0, 'car', i, { shape, town: true });
+    const first = current[0] === 'double:pop' ? 'double' : current[0].replace('body:', '');
+    assert.equal(first, SHAPE_BODY[shape]);
+    if (i >= 1) assert.notEqual(first, playedBodies[i - 1], `i=${i}`);
+    if (i >= 2) assert.notEqual(first, playedBodies[i - 2], `i=${i}`);
+    playedBodies.push(first);
+  }
 });

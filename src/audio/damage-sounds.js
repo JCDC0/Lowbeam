@@ -5,7 +5,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
-import { AFTER_DB, AFTER_STARTS, BODY_NAMES, afterSteps, blastPlan, bodySteps, crunch, leak, pop, whole } from './damage-samples.js';
+import { AFTER_DB, AFTER_STARTS, BODY_NAMES, DOUBLE_GAP, afterSteps, blastPlan, bodySteps, crunch, doubleBigSteps, doublePopSteps, leak, pop, whole } from './damage-samples.js';
 import { HEAR_OUT, heardAt } from './hearing.js';
 import { panOf } from './traffic-voices.js';
 
@@ -35,7 +35,7 @@ const FIRE_TONE = 620;
 /** @typedef {import('./damage-samples.js').BlastKind} BlastKind */
 /** @typedef {import('./damage-samples.js').BodyName} BodyName */
 /** @typedef {'glass' | 'parts' | 'fire' | 'dirt'} BakedAfterName */
-/** @typedef {{ kind: 'body' | 'after', name: string, i: number, steps: Generator<number, Float32Array> }} BlastJob */
+/** @typedef {{ kind: 'body' | 'after' | 'doublePop' | 'doubleBig', name: string, i: number, steps: Generator<number, Float32Array> }} BlastJob */
 /** `shape` is how it looks, if it is seen (traffic/blasts.js). @typedef {{ seen?: boolean, size?: number, town?: boolean, shape?: import('../traffic/blasts.js').BlastShape }} BlastOpts */
 
 /** What each of the ways a car goes up sounds like. @type {Partial<Record<import('../traffic/blasts.js').BlastShape, BodyName>>} */
@@ -163,6 +163,11 @@ export class DamageSounds {
       tear: [null, null],
       boom: [null, null],
     };
+    /** @type {Record<'pop' | 'big', (AudioBuffer | null)[]>} */
+    this.doubleParts = {
+      pop: [null, null],
+      big: [null, null],
+    };
     /** @type {Record<BakedAfterName, (AudioBuffer | null)[]>} */
     this.afters = {
       glass: [null, null],
@@ -176,13 +181,25 @@ export class DamageSounds {
     this.lastCarBodies = [];
     /** The blast bodies and after-effects still to be made between frames. @type {BlastJob[]} */
     this.blastTodo = [
-      ...BODY_NAMES.flatMap((name) =>
+      ...BODY_NAMES.filter((name) => name !== 'double').flatMap((name) =>
         Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
           kind: 'body',
           name,
           i,
           steps: bodySteps(c.sampleRate, name, 11 + i * 37 + name.charCodeAt(0) * 19, 1, -1),
         }))),
+      ...Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
+        kind: 'doublePop',
+        name: 'double',
+        i,
+        steps: doublePopSteps(c.sampleRate, 11 + i * 37 + 'double'.charCodeAt(0) * 19, 1, -1),
+      })),
+      ...Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
+        kind: 'doubleBig',
+        name: 'double',
+        i,
+        steps: doubleBigSteps(c.sampleRate, (11 + i * 37 + 'double'.charCodeAt(0) * 19) ^ 0x4b1d, 1, -1),
+      })),
       ...BAKED_AFTERS.flatMap((name) =>
         Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
           kind: 'after',
@@ -222,6 +239,8 @@ export class DamageSounds {
     const buf = c.createBuffer(1, data.length, c.sampleRate);
     buf.getChannelData(0).set(data);
     if (job.kind === 'body') this.bodies[/** @type {BodyName} */ (job.name)][job.i] = buf;
+    else if (job.kind === 'doublePop') this.doubleParts.pop[job.i] = buf;
+    else if (job.kind === 'doubleBig') this.doubleParts.big[job.i] = buf;
     else this.afters[/** @type {BakedAfterName} */ (job.name)][job.i] = buf;
     const idx = this.blastTodo.indexOf(job);
     if (idx >= 0) this.blastTodo.splice(idx, 1);
@@ -243,6 +262,17 @@ export class DamageSounds {
     const have = list[i] ?? list.find(Boolean);
     if (have) return have;
     const job = this.blastTodo.find((x) => x.kind === 'body' && x.name === name && x.i === i);
+    if (job) return this.keepBlast(job, whole(job.steps));
+    return this.keepBlast({ kind: 'body', name, i, steps: bodySteps(this.au.ctx.sampleRate, name, 11 + i * 37 + name.charCodeAt(0) * 19, 1, -1) }, whole(bodySteps(this.au.ctx.sampleRate, name, 11 + i * 37 + name.charCodeAt(0) * 19, 1, -1)));
+  }
+
+  /** One take of a part of the `double` blast body. @param {'pop' | 'big'} part @param {number} i @returns {AudioBuffer} */
+  getDoublePart(part, i) {
+    const list = this.doubleParts[part];
+    const have = list[i] ?? list.find(Boolean);
+    if (have) return have;
+    const kind = part === 'pop' ? 'doublePop' : 'doubleBig';
+    const job = this.blastTodo.find((x) => x.kind === kind && x.i === i);
     return this.keepBlast(/** @type {BlastJob} */ (job), whole(/** @type {BlastJob} */ (job).steps));
   }
 
@@ -377,14 +407,23 @@ export class DamageSounds {
     const dest = this.place(d < 4 ? 0 : pan);
     const t0 = at + h.late;
     this.au.makeRoom(ROOM.blast * h.gain ** 0.4, 0.55, t0);
-    /** @type {{ buf: AudioBuffer, gain: number, rate: number } | null} */
+    /** @type {{ parts: { buf: AudioBuffer, off: number, gain: number }[], rate: number } | null} */
     let main = null;
     for (const b of plan.bodies) {
-      const buf = this.getBody(b.name, this.pickTake(`body:${b.name}`));
       const gain = baseGain * 10 ** (b.db / 20);
       const rate = plan.pitch * b.pitchMul;
+      if (b.name === 'double') {
+        const take = this.pickTake('body:double');
+        const popBuf = this.getDoublePart('pop', take);
+        const bigBuf = this.getDoublePart('big', take);
+        this.play(popBuf, t0 + b.delay, { gain: gain * 0.5, dest, rate, tone: h.tone, room: h.room });
+        this.play(bigBuf, t0 + b.delay + DOUBLE_GAP, { gain, dest, rate, tone: h.tone, room: h.room });
+        if (!main) main = { parts: [{ buf: popBuf, off: b.delay, gain: gain * 0.5 }, { buf: bigBuf, off: b.delay + DOUBLE_GAP, gain }], rate };
+        continue;
+      }
+      const buf = this.getBody(b.name, this.pickTake(`body:${b.name}`));
       this.play(buf, t0 + b.delay, { gain, dest, rate, tone: h.tone, room: h.room });
-      if (!main) main = { buf, gain, rate };
+      if (!main) main = { parts: [{ buf, off: b.delay, gain }], rate };
     }
     for (const a of plan.afters) {
       if (a.name === 'pops') {
@@ -415,13 +454,15 @@ export class DamageSounds {
     }
     if (plan.slapDelay >= 0 && main) {
       const slapTone = h.tone > 0 ? Math.min(1300, h.tone) : 1300;
-      this.play(main.buf, t0 + plan.slapDelay, {
-        gain: main.gain * 10 ** (AFTER_DB.slap / 20),
-        dest,
-        rate: main.rate,
-        tone: slapTone,
-        room: h.room,
-      });
+      for (const part of main.parts) {
+        this.play(part.buf, t0 + part.off + plan.slapDelay, {
+          gain: part.gain * 10 ** (AFTER_DB.slap / 20),
+          dest,
+          rate: main.rate,
+          tone: slapTone,
+          room: h.room,
+        });
+      }
     }
   }
 
