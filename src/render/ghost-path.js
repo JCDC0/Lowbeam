@@ -11,11 +11,16 @@ export const GHOST = {
   weak: [0.4, 0.2],
   /** Seconds it takes to break up, and into how many slices. */
   gone: 0.6,
+  /** The color of the picture that breaks as it goes. */
+  tint: [0.35, 0.85, 1.7],
   slices: 9,
-  /** A police car this near to its middle has driven into it (m), once it is on its own way. */
+  /** A police car this near to its middle has driven into it (m), which ends it once it has had this share of its time. */
   touch: 2.3,
+  holds: 0.7,
   /** How much faster than the player's car it was it gets (m/s), so that it pulls away. */
   pull: 7,
+  /** How far to the right of the player's lane it drives where there is no other lane beside it (m). */
+  side: 2.8,
 };
 
 /** Its light flickers, and now and then drops for a moment. @param {number} t */

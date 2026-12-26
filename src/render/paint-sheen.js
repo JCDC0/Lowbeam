@@ -38,19 +38,23 @@ void main() {
   vec3 v = normalize(vSee);
   if (dot(n, v) < 0.0) n = -n;
   float rim = pow(1.0 - max(dot(n, v), 0.0), 2.0);
-  vec3 r = reflect(-v, n);
-  // Chrome: a bright sky over a dark ground with a hard line between them, and streaks that run along the body.
-  float sky = smoothstep(-0.04, 0.05, r.y);
-  float band = smoothstep(0.35, 0.0, abs(r.y - 0.12));
-  float streak = pow(0.5 + 0.5 * sin(vAt.z * 1.7 + vAt.y * 2.5 - uTime * 2.2), 14.0);
-  vec3 env = mix(vec3(0.02, 0.025, 0.035), mix(uEnvHorizon * 1.4 + 0.22, uEnvSky + vec3(0.12, 0.14, 0.18), smoothstep(0.1, 0.8, r.y)), sky);
-  vec3 chrome = env + vec3(0.75, 0.82, 0.95) * (band * 0.5 + rim * 0.35) + vec3(1.0, 1.05, 1.15) * streak * 0.9;
+  // Liquid metal: its skin is never quite still, so what it mirrors runs over it.
+  float flow = uTime * 1.7;
+  vec3 wave = vec3(sin(vAt.z * 3.1 + vAt.y * 5.0 + flow), sin(vAt.z * 2.2 - vAt.x * 4.1 + flow * 0.8), sin(vAt.x * 4.6 + vAt.y * 5.5 - flow));
+  vec3 r = reflect(-v, normalize(n + wave * 0.17));
+  // Chrome as it is painted: white at the horizon, black right under it, and lighter again toward the ground.
+  vec3 ground = mix(vec3(0.003, 0.004, 0.007), vec3(0.13, 0.15, 0.19), smoothstep(-0.12, -0.8, r.y));
+  vec3 sky = mix(vec3(0.62, 0.70, 0.85) + uEnvHorizon * 0.2, vec3(0.008, 0.02, 0.06), smoothstep(0.03, 0.55, r.y));
+  float glint = pow(0.5 + 0.5 * sin(vAt.z * 1.2 + vAt.y * 1.6 - uTime * 2.6), 40.0);
+  // The lamps and the lines of the road rush by in it.
+  float lamps = pow(0.5 + 0.5 * sin((vAt.z + 1.4 * r.x + 0.8 * r.y) * 3.3 + uTime * 8.0), 9.0) * (0.35 + 0.65 * smoothstep(-0.7, 0.1, r.y));
+  vec3 chrome = mix(ground, sky, smoothstep(-0.03, 0.03, r.y)) + vec3(0.75, 0.88, 1.1) * (glint * 0.9 + lamps * 0.3 + rim * 0.12);
   // The shimmer: thin lines that climb the paint, brightest at its edges.
   float lines = step(0.5, fract(vAt.y * 9.0 - uTime * 0.9 + 0.3 * sin(vAt.z * 3.0 + uTime * 2.0)));
   float ghost = uShimmer * (0.05 + 0.5 * rim + 0.10 * lines) * (0.8 + 0.2 * sin(uTime * 31.0));
-  float cover = uChrome * 0.7;
+  float cover = uChrome;
   float day = mix(2.2, 1.0, uLamp);
-  gl_FragColor = vec4(chrome * cover * mix(1.5, 0.8, uLamp) + vec3(0.62, 0.78, 1.0) * ghost * day, cover);
+  gl_FragColor = vec4(chrome * cover * mix(1.0, 0.55, uLamp) + vec3(0.62, 0.78, 1.0) * ghost * day, cover);
 }`;
 
 export class PaintSheen {

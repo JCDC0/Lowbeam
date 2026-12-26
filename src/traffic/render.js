@@ -23,6 +23,7 @@ import { flareTexture, shadowTexture } from '../render/textures.js';
 import { ALL_KINDS } from './kinds.js';
 import { buildKindGeometry } from './bodies.js';
 import { barFlash, barOn } from '../police/lights.js';
+import { FX } from '../weapons/look.js';
 import { lampLevel } from './spasm.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { LightTrails } from '../render/light-trails.js';
@@ -194,6 +195,8 @@ export class TrafficRenderer {
     this.focus = undefined;
     /** Burning cars' lights, nearest first (`DamageFx.fires`). @type {{ x: number, y: number, z: number, power: number }[]} */
     this.fires = [];
+    /** The light of electric arcs (`WeaponEffects.lights`) and of GHOST SIGNAL's car. @type {{ x: number, y: number, z: number, r: number, g: number, b: number }[]} */
+    this.arcs = [];
     this.trails = new LightTrails(RACER_TRAILS * LAMPS);
     this.root.add(this.trails.mesh);
     /** @type {{ a: import('./sim.js').Agent, d: number }[]} */
@@ -384,6 +387,7 @@ export class TrafficRenderer {
       }
     }
     for (const f of this.fires) beam(f.x, f.y + 0.6, f.z, FIRE_LIGHT.range, 0, -1, 0, FIRE_LIGHT.cos, _c.setRGB(1.9 * f.power, 0.72 * f.power, 0.16 * f.power));
+    for (const l of this.arcs) beam(l.x, l.y, l.z, FX.light.range, 0, -1, 0, FIRE_LIGHT.cos, _c.setRGB(l.r, l.g, l.b));
     for (const [x, y, z, col] of bars) beam(x, y, z, BAR_LIGHT.range, 0, -1, 0, BAR_LIGHT.cos, col);
     for (const [x, y, z] of signals) beam(x, y + 0.5, z, SIGNAL_LIGHT.range, 0, -1, 0, SIGNAL_LIGHT.cos, SIGNAL_LIGHT_COLOR);
     for (const { a } of this.near) {

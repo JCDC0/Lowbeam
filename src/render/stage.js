@@ -208,11 +208,15 @@ vec4 tornHere(float unit, out float slip) {
     float b = dot(look, v);
     float c = dot(v, v);
     float d = dot(look, w);
+    // From far off a ball is wider, or nobody would see it.
+    if (c < 0.0001) r *= max(1.0, length(w) * (0.03 + 0.035 * uTornTo[i].w));
     float t = c > 0.0001 ? clamp((dot(v, w) - b * d) / max(c - b * b, 0.0001), 0.0, 1.0) : 0.0;
     float s = max(b * t - d, 0.0);
     float off = length(w + look * s - v * t) / r + ragged * 0.4;
     if (off > 1.0 || s - r > seen) continue;
     float k = uTornTo[i].w * smoothstep(1.0, 0.75, off);
+    // One round the eye itself would hide the road.
+    if (c < 0.0001) k *= mix(0.25, 1.0, smoothstep(0.7, 1.8, length(w) / r));
     if (k > torn.a) {
       torn = vec4(uTornTint[i], k);
       slip = min(0.8 * r / (max(s, r) * length(uRayX)), 0.12);
@@ -376,10 +380,11 @@ void main() {
     lin.r = mix(lin.r, texture2D(tColor, clamp(at + split, vec2(0.001), vec2(0.999))).r, torn.a);
     lin.b = mix(lin.b, texture2D(tColor, clamp(at - split, vec2(0.001), vec2(0.999))).b, torn.a);
     lin = mix(lin, dot(lin, LUMA) * (0.25 + torn.rgb), min(1.0, torn.a * 1.2));
-    // Some blocks are lost, and lines of noise run through it, as bright by day as by night.
-    vec2 lost = floor(gl_FragCoord.xy / (unit * vec2(9.0, 3.0)));
-    lin *= 1.0 - 0.85 * step(chance(lost + uTornBeat * 1.7), torn.a * 0.13);
+    // Long streaks are lost, and lines of noise run through it, as bright by day as by night.
     float line = floor(gl_FragCoord.y / unit);
+    float row = chance(vec2(floor(line / 2.0), uTornBeat + 5.0));
+    float lost = floor(gl_FragCoord.x / (unit * (14.0 + 60.0 * row)) + row * 9.0);
+    lin *= 1.0 - 0.7 * step(chance(vec2(lost, row * 91.0)), torn.a * 0.3);
     float grain = chance(vec2(floor(gl_FragCoord.x / (unit * 2.0)) + uTornBeat * 3.0, line));
     lin += torn.rgb * step(chance(vec2(line, uTornBeat + 3.0)), torn.a * 0.24) * step(0.4, grain) * grain * 0.5 / uExposure;
   }

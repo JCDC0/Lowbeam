@@ -360,16 +360,6 @@ export class Minimap {
       drawSight(g, mx, my, sight.r * s, screenYaw(m.yaw), sight.half, rgb, alpha);
     });
 
-    if (ghost) {
-      // GHOST SIGNAL: what the police take for the player. Off the map's edge it waits there.
-      let [gx, gy] = toScreen(ghost.x, ghost.z);
-      const off = Math.hypot(gx - R, gy - R);
-      if (off > R - 9) [gx, gy] = [R + ((gx - R) / off) * (R - 9), R + ((gy - R) / off) * (R - 9)];
-      g.save();
-      g.translate(gx, gy);
-      ghostMark(g, screenYaw(ghost.yaw), 6.5, this.time);
-      g.restore();
-    }
     const edgeMarkers = [];
     markers.forEach((m, i) => {
       const [mx, my] = toScreen(m.x, m.z);
@@ -470,6 +460,17 @@ export class Minimap {
       g.restore();
     }
     g.restore();
+
+    if (ghost) {
+      // GHOST SIGNAL: what the police take for the player. Never under the player's own arrow, and off the map's edge it waits there.
+      const [gx, gy] = toScreen(ghost.x, ghost.z);
+      const off = Math.max(1, Math.hypot(gx - R, gy - R));
+      const k = Math.min(Math.max(off, 20), R - 11) / off;
+      g.save();
+      g.translate(R + (gx - R) * k, R + (gy - R) * k);
+      ghostMark(g, screenYaw(ghost.yaw), 9, this.time);
+      g.restore();
+    }
 
     // The player's arrow.
     g.fillStyle = '#ffb43c';

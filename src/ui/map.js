@@ -1481,7 +1481,7 @@ export class MapScreen {
       if (m.kind === 'ghost') {
         g.save();
         g.translate(mx, my);
-        ghostMark(g, Math.PI - m.yaw, 9, performance.now() / 1000);
+        ghostMark(g, Math.PI / 2 - m.yaw, 13, performance.now() / 1000);
         g.restore();
         continue;
       }

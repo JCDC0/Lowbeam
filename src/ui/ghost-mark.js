@@ -5,10 +5,10 @@
 export function ghostMark(g, yaw, size, time) {
   const on = (time * 2.6) % 1 < 0.62;
   const wave = (time * 1.3) % 1;
-  g.lineWidth = 1.2;
-  g.strokeStyle = `rgba(201, 222, 255, ${(0.75 * (1 - wave)).toFixed(2)})`;
+  g.lineWidth = size * 0.2;
+  g.strokeStyle = `rgba(120, 200, 255, ${(1 - wave).toFixed(2)})`;
   g.beginPath();
-  g.arc(0, 0, size * (1 + 0.9 * wave), 0, Math.PI * 2);
+  g.arc(0, 0, size * (0.9 + 1.5 * wave), 0, Math.PI * 2);
   g.stroke();
   g.rotate(yaw);
   for (const [back, alpha] of [[size * 0.9, 0.3], [0, on ? 1 : 0.35]]) {
@@ -18,8 +18,8 @@ export function ghostMark(g, yaw, size, time) {
     g.lineTo(-size * 0.35 - back, 0);
     g.lineTo(-size * 0.8 - back, size * 0.75);
     g.closePath();
-    g.fillStyle = `rgba(150, 190, 255, ${(0.35 * alpha).toFixed(2)})`;
-    g.strokeStyle = `rgba(226, 238, 255, ${alpha})`;
+    g.fillStyle = `rgba(90, 170, 255, ${(0.6 * alpha).toFixed(2)})`;
+    g.strokeStyle = `rgba(226, 240, 255, ${alpha})`;
     g.fill();
     g.stroke();
   }

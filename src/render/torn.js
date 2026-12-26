@@ -16,6 +16,8 @@ export const TORN = {
   after: 0.42, hz: 13,
   /** The whole picture: torn for so long, a few lines until then (s). */
   whole: 0.25, lines: 1.3,
+  /** The whole picture as the player's own EMP strikes: how much of it at most, and for how long (s). */
+  jolt: 0.34, jolted: 0.16,
   /** The pattern jumps so often a second. */
   step: 20,
 };
@@ -67,6 +69,7 @@ export class Torn {
     this._clock = 0;
     this._hitAge = Infinity;
     this._hitStall = 0;
+    this._joltAge = Infinity;
   }
 
   /** @returns {TornSlot} */
@@ -106,6 +109,12 @@ export class Torn {
     this._hitStall = stall;
   }
 
+  /** One of the player's own strikes: the picture jumps with it. @param {readonly number[]} tint */
+  jolt(tint) {
+    this._joltAge = 0;
+    if (this._hitAge > this._hitStall) this.tint = tint;
+  }
+
   /** @param {TornSlot} s */
   _show(s) {
     const { item } = s;
@@ -132,7 +141,8 @@ export class Torn {
     this._clock += d;
     this.beat = Math.floor(this._clock * TORN.step) % 997;
     this._hitAge += d;
-    this.whole = clamp(wholeAt(this._hitAge, this._hitStall), 0, 1);
+    this._joltAge += d;
+    this.whole = clamp(Math.max(wholeAt(this._hitAge, this._hitStall), TORN.jolt * (1 - this._joltAge / TORN.jolted)), 0, 1);
     this.list.length = 0;
     for (const s of this._slots) {
       if (!s.on) continue;
@@ -155,7 +165,7 @@ export class Torn {
       s.item.power = 0;
     }
     this.list.length = 0;
-    this._hitAge = Infinity;
+    this._hitAge = this._joltAge = Infinity;
     this.whole = 0;
   }
 }

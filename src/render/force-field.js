@@ -27,6 +27,7 @@ varying float vRim;
 varying float vGlow;
 varying float vShow;
 varying float vSeed;
+varying vec3 vClip;
 vec3 turn(vec3 v, vec3 axis, float a) {
   return v * cos(a) + cross(axis, v) * sin(a) + axis * dot(axis, v) * (1.0 - cos(a));
 }
@@ -69,6 +70,7 @@ void main() {
   vShow = show;
   vSeed = seed;
   gl_Position = projectionMatrix * viewMatrix * world;
+  vClip = gl_Position.xyw;
 }`;
 
 const FRAG = /* glsl */ `
@@ -78,7 +80,6 @@ uniform float uFlash;
 uniform float uBreak;
 uniform float uCharge;
 uniform float uInside;
-uniform vec2 uView;
 uniform float uLamp;
 varying vec3 vN;
 varying vec3 vSee;
@@ -86,26 +87,25 @@ varying float vRim;
 varying float vGlow;
 varying float vShow;
 varying float vSeed;
+varying vec3 vClip;
 void main() {
   if (vShow < 0.02) discard;
   float face = abs(dot(normalize(vN), normalize(vSee)));
-  float rim = pow(1.0 - face, 1.7);
+  float rim = pow(1.0 - face, 2.1);
   float w = fwidth(vRim);
   float edge = smoothstep(0.90 - w * 1.5, 0.95, vRim);
   float ready = uBreak >= 0.0 ? 1.0 : mix(0.55, 1.0, step(1.0, uCharge));
   // Its cells do not all shine alike, and never quite still.
   float alive = 0.75 + 0.25 * sin(uTime * (1.0 + 2.0 * vSeed) + vSeed * 40.0);
-  float line = edge * (0.16 + 0.85 * rim) * (0.7 + 0.5 * uPower);
-  float fill = (0.015 + 0.16 * rim) * alive * (0.6 + 0.8 * uPower) + 0.05 * uPower;
+  float line = edge * (0.045 + 0.11 * uPower + 0.85 * rim) * (0.6 + 0.6 * uPower) * alive;
+  float fill = (0.006 + 0.14 * rim) * alive * (0.6 + 0.8 * uPower) + 0.025 * uPower;
   float light = (line + fill) * ready + (edge * 0.9 + 0.28) * (vGlow + uFlash * 1.6);
-  if (uInside > 0.5) {
-    vec2 q = abs(gl_FragCoord.xy / uView * 2.0 - 1.0);
-    light *= smoothstep(0.62, 1.0, max(q.x, q.y)) * 0.8;
-  }
+  // From the driver's seat only at the edges of the picture.
+  if (uInside > 0.5) light *= smoothstep(0.45, 1.0, max(abs(vClip.x), abs(vClip.y)) / vClip.z) * 0.8;
   light *= vShow;
   vec3 color = mix(vec3(0.10, 0.42, 1.0), vec3(0.62, 0.9, 1.0), clamp(light * 0.55, 0.0, 1.0));
   // By day it has to stand out against a bright road, so it takes some of that away as well.
-  gl_FragColor = vec4(color * light * mix(2.4, 1.0, uLamp), clamp(light * mix(0.55, 0.25, uLamp), 0.0, 0.6));
+  gl_FragColor = vec4(color * light * mix(uBreak >= 0.0 ? 1.3 : 2.2, 1.0, uLamp), clamp(light * mix(0.55, 0.25, uLamp), 0.0, 0.6));
 }`;
 
 export class ForceField {
@@ -113,7 +113,7 @@ export class ForceField {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         uTime: { value: 0 }, uCharge: { value: 0 }, uBreak: { value: -1 }, uHit: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector3() },
-        uPower: { value: 0 }, uFlash: { value: 0 }, uInside: { value: 0 }, uView: { value: new THREE.Vector2(320, 240) }, uLamp: psxUniforms.uLamp,
+        uPower: { value: 0 }, uFlash: { value: 0 }, uInside: { value: 0 }, uLamp: psxUniforms.uLamp,
       },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,

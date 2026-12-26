@@ -1,13 +1,13 @@
 /**
  * The car of GHOST SIGNAL as one sees it: the player's own car as a phantom, bright at its edges and dark within, with two weaker copies
- * behind it, light trails and a faint light on the road. Where it is and how it breaks up is `ghost-path.js`.
+ * behind it, light trails and a cold light on the road. Where it is and how it breaks up is `ghost-path.js`.
  */
 
 import * as THREE from 'three';
 import { hashSigned } from '../weapons/look.js';
 import { GHOST, GhostPose, flickerAt, slipAt } from './ghost-path.js';
 import { LightTrails } from './light-trails.js';
-import { psxBasic, psxUniforms } from './psx.js';
+import { psxUniforms } from './psx.js';
 
 const MOST = Math.max(GHOST.slices, 1 + GHOST.copies.length);
 
@@ -44,8 +44,10 @@ void main() {
   float sweep = exp(-pow((vY - (1.8 - fract(uTime * 0.45) * 2.6)) * 9.0, 2.0));
   float light = (0.07 + 1.25 * rim) * (0.55 + 0.45 * scan) + 0.5 * sweep;
   float shade = vSlice.z * (1.0 - smoothstep(180.0, 320.0, far));
-  vec3 color = mix(vec3(0.30, 0.55, 1.0), vec3(0.80, 0.93, 1.0), clamp(rim * 1.3 + sweep, 0.0, 1.0));
-  gl_FragColor = vec4(color * light * shade * mix(3.2, 1.25, uLamp), clamp((0.5 * (1.0 - rim) + 0.2) * shade, 0.0, 0.7));
+  // From far off it is all edge, or the road would swallow it.
+  light *= 1.0 + 1.2 * smoothstep(10.0, 45.0, far);
+  vec3 color = mix(vec3(0.07, 0.33, 1.0), vec3(0.46, 0.80, 1.0), clamp(rim * 1.1 + sweep, 0.0, 1.0));
+  gl_FragColor = vec4(color * light * shade * mix(2.6, 1.5, uLamp), clamp((0.5 * (1.0 - rim) + 0.25) * shade, 0.0, 0.75));
 }`;
 
 const _m = new THREE.Matrix4();
@@ -56,8 +58,8 @@ const _p = new THREE.Vector3();
 const ONE = new THREE.Vector3(1, 1, 1);
 
 export class GhostView {
-  /** @param {THREE.Object3D} parent @param {THREE.Texture} glow light on the road */
-  constructor(parent, glow) {
+  /** @param {THREE.Object3D} parent */
+  constructor(parent) {
     this.pose = new GhostPose();
     this.group = new THREE.Group();
     this.group.name = 'ghost-signal';
@@ -80,22 +82,16 @@ export class GhostView {
       return mesh;
     });
     this.meshes[1].instanceMatrix = this.meshes[0].instanceMatrix;
-    this.trails = new LightTrails(4, 420, new THREE.Color(0.5, 0.75, 1.25));
+    this.trails = new LightTrails(4, 420, new THREE.Color(0.16, 0.55, 1.6));
     this.trails.mesh.name = 'ghost-trails';
-    this.glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      psxBasic({ map: glow, color: 0x20304a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -12 }),
-    );
-    this.glow.name = 'ghost-glow';
-    this.glow.frustumCulled = false;
-    this.glow.renderOrder = 3;
+    /** What it throws on the road, for the light pools (`TrafficRenderer.arcs`). */
+    this.light = { x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 };
     this.body = new THREE.Group();
-    this.body.add(...this.meshes, this.glow);
+    this.body.add(...this.meshes);
     this.group.add(this.body, this.trails.mesh);
     this.body.visible = false;
     /** @type {import('../traffic/lens-shapes.js').LampShape[]} */
     this.lamps = [];
-    this.size = [1.9, 4.5];
     this.top = 1.3;
     this.clock = 0;
     this.warm = 3;
@@ -110,7 +106,6 @@ export class GhostView {
     this.meshes[0].geometry.dispose();
     for (const m of this.meshes) m.geometry = geo;
     this.lamps = model.tailShapes.slice(0, 4);
-    this.size = [model.spec.width, model.spec.length];
     this.top = 0;
     for (let i = 1; i < position.length; i += 3) this.top = Math.max(this.top, position[i]);
   }
@@ -136,6 +131,7 @@ export class GhostView {
       this.meshes[0].setMatrixAt(0, _m);
       this.slice.setXYZ(0, -1, 9, 1);
       this.show(1, 1);
+      this.trails.mesh.visible = this.warm > 0;
       return;
     }
     const slip = pose.gone ? 0 : slipAt(this.clock);
@@ -172,11 +168,9 @@ export class GhostView {
       });
     }
     const strong = light * (pose.gone ? 1 - pose.gone / GHOST.gone : 1);
-    this.glow.visible = true;
-    this.glow.position.set(pose.x, pose.y + 0.06, pose.z);
-    this.glow.quaternion.setFromEuler(_e.set(-pose.pitch, pose.yaw, 0));
-    this.glow.scale.set(this.size[0] * 3.4, 1, this.size[1] * 2);
-    /** @type {THREE.MeshBasicMaterial} */ (this.glow.material).color.setRGB(0.1 * strong, 0.17 * strong, 0.3 * strong);
+    const { light: l } = this;
+    l.x = pose.x; l.y = pose.y + 1.6; l.z = pose.z;
+    l.r = 0.3 * strong; l.g = 0.9 * strong; l.b = 1.9 * strong;
     this.trails.update(this.clock);
   }
 
@@ -199,8 +193,6 @@ export class GhostView {
     this.meshes[0].geometry.dispose();
     this.material.dispose();
     this.depth.dispose();
-    this.glow.geometry.dispose();
-    /** @type {THREE.Material} */ (this.glow.material).dispose();
     this.trails.dispose();
   }
 }

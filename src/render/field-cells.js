@@ -95,7 +95,8 @@ export function fieldCells(pos) {
   for (let s = 0; s < SIDES.length; s++) {
     const [axis, sign, u, v] = SIDES[s];
     const { w, h, a: raw } = maps[s];
-    let a = widen(widen(raw, w, h, CLOSE, true), w, h, CLOSE, false);
+    // A little further out than the body is, so that the sides meet at its corners.
+    let a = widen(widen(raw, w, h, CLOSE, true), w, h, CLOSE - 1, false);
     for (let i = 0; i < 4; i++) a = soften(a, w, h);
     const height = (/** @type {number} */ pu, /** @type {number} */ pv) => {
       const [gx, gy] = [pu / GRID + (w >> 1), pv / GRID + (h >> 1)];

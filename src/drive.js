@@ -56,7 +56,7 @@ import { Run } from './race/run.js';
 import { climbAt, landsAt, locksAt, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
-import { WeaponEffects, glowTexture } from './weapons/effects.js';
+import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
 import { FX, armedTagAlpha } from './weapons/look.js';
 import { fxOn, speedFx } from './ui/screen-fx.js';
@@ -386,7 +386,7 @@ export class Drive {
     this.coughs = 0;
     /** The EMP that holds the player's car: what its fits are made of. @type {{ seed: number, time: number, left: number } | null} */
     this.stall = null;
-    /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number, from: number } | null} */
+    /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number, from: number, holds: number, side: number } | null} `side` is how far right of its lane it drives (m), `holds` how long it lasts even when it is driven into (s). */
     this.ghost = null;
     this.sparkTimer = 0;
     /** What the car slides along this frame, for the ear. @type {import('./audio/contact-sounds.js').Rub | null} */
@@ -411,7 +411,7 @@ export class Drive {
     this.weaponFx.worn = (on) => this.wornBy(on);
     this.forceField = new ForceField();
     this.paintSheen = new PaintSheen();
-    this.ghostView = new GhostView(world.root, glowTexture());
+    this.ghostView = new GhostView(world.root);
     /** @type {Map<number | string, number>} */
     this.nearMissLog = new Map();
     /** @type {import('./weapons/arsenal.js').ArsenalView | null} */
@@ -1059,7 +1059,9 @@ export class Drive {
         arsenal.takeBack('ghost');
         this.toast('NO ROAD NEAR FOR A GHOST', 2);
       } else {
-        this.ghost = { lane: on.lane, s: on.s, speed: Math.max(25, s.speed), at: traffic.time, from: traffic.time };
+        // In the lane beside the player's, or on a road of one lane beside that: straight ahead one's own car would hide it.
+        const beside = this.trafficNet.lanesAt(s.x, s.z, s.y + 1, 6).find(({ lane }) => lane.road === on.lane.road && lane.dir === on.lane.dir && Math.abs(lane.index - on.lane.index) === 1);
+        this.ghost = { ...(beside ?? { lane: on.lane, s: on.s }), side: beside ? 0 : GHOST.side, speed: Math.max(25, s.speed), at: traffic.time, from: traffic.time, holds: time * GHOST.holds };
         traffic.haunt(s, time, cars);
         if (helis) for (let i = 0; i < this.helisUp; i++) this.helis[i].blindTime = Math.max(this.helis[i].blindTime ?? 0, time);
         audio.weapon('ghost');
@@ -1071,15 +1073,18 @@ export class Drive {
     g.at = traffic.time;
     const age = g.at - g.from;
     const speed = g.speed + GHOST.pull * Math.min(1, age / GHOST.peel[1]);
-    const next = walkForward(g.lane, g.s, speed * dt, (l) => straightNext(l, this.trafficNet));
+    // Where its road ends it turns off.
+    const [turn] = g.lane.ends;
+    const next = walkForward(g.lane, g.s, speed * dt, (l) => straightNext(l, this.trafficNet)) ?? (turn && { lane: turn.lane, s: turn.toS });
     const { ghost } = traffic;
-    if (!next || traffic.time > ghost.until || (age > GHOST.peel[1] && traffic.agents.some((a) => traffic.fooled(a) && drivenInto(ghost, a.x, a.z)))) {
+    if (!next || traffic.time > ghost.until || (age > g.holds && traffic.agents.some((a) => traffic.fooled(a) && drivenInto(ghost, a.x, a.z)))) {
+      this.weaponFx.torn.ball({ x: ghost.x, y: ghost.y, z: ghost.z }, { stall: GHOST.gone, tint: GHOST.tint });
       this.ghost = traffic.ghost = null;
       return;
     }
     Object.assign(g, next);
     const q = this.trafficNet.sample(g.lane, g.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
-    Object.assign(traffic.ghost, { x: q.x, y: q.y, z: q.z, vx: q.tx * speed, vz: q.tz * speed, speed, yaw: Math.atan2(q.tx, q.tz), goals: [{ lane: g.lane, s: g.s }] });
+    Object.assign(traffic.ghost, { x: q.x - q.tz * g.side, y: q.y, z: q.z + q.tx * g.side, vx: q.tx * speed, vz: q.tz * speed, speed, yaw: Math.atan2(q.tx, q.tz), goals: [{ lane: g.lane, s: g.s }] });
   }
 
   /** What the turbo and HEAT DUMP do to the engine. @param {number} dt @param {any} s */
@@ -1662,6 +1667,7 @@ export class Drive {
   updateWeaponEffects(dt) {
     this.updatePowers(dt);
     this.weaponFx.update(dt, this.stage.camera, this.mineViews);
+    if (this.ghostView.pose.on) this.weaponFx.lights.push(this.ghostView.light);
     this._reticle = null;
     this._tags = [];
     const view = this.weaponView;
@@ -3295,6 +3301,7 @@ export class Drive {
     /** @type {any} */ (s).dead = s.blown;
     this.stepWeapons(dt, s);
     this.trafficView.fires = this.damageFx.fires;
+    this.trafficView.arcs = this.weaponFx.lights;
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
     this.parkedView?.update(this.car.state);
     this.stepWreckage(dt, s);

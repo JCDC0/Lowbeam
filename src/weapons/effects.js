@@ -50,11 +50,11 @@ const WAVE_POOL = FX.pools.waves;
 const MINE_POOL = FX.pools.mines;
 const FILAMENTS = FX.pools.filaments;
 const CRAWLS = FX.pools.crawls;
-const { steps: STEPS, forks: FORKS, forkSteps: FORK_STEPS } = FX.emp;
+const { steps: STEPS, forks: FORKS, forkSteps: FORK_STEPS, spikes: SPIKES } = FX.emp;
 const { arcs: ARCS, points: POINTS } = FX.crawl;
 
 /** Six corners a ribbon's piece, two ribbons (the light and its core) everywhere. */
-const FX_MAX_VERTS = 12 * (FILAMENTS * (STEPS + FORKS * FORK_STEPS) + 2 * STEPS + CRAWLS * ARCS * (POINTS - 1) * 2);
+const FX_MAX_VERTS = 12 * (FILAMENTS * (2 * STEPS + (FORKS + SPIKES) * FORK_STEPS) + 2 * STEPS + CRAWLS * ARCS * (POINTS - 1) * 2);
 
 const LINE_X = new Float32Array(STEPS + 1);
 const LINE_Y = new Float32Array(STEPS + 1);
@@ -84,7 +84,7 @@ const _cough = { x: 0, y: 0, z: 0, vx: 0, vy: 1.6, vz: 0, life: 1.3, s0: 0.45, s
 const _puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, alpha: 0, c0: HAZE, c1: HAZE_THIN, groundY: 0, drag: 1.4 };
 
 /** White light on the road, even up to the rim, where it ends. */
-export function glowTexture() {
+function glowTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
@@ -183,6 +183,10 @@ export class WeaponEffects {
     this._crawls = Array.from({ length: CRAWLS }, () => ({ active: false, on: null, age: 0, life: 0, color: TINT.player, jam: false, smoke: 0, beat: -1, seed: 0, scale: 1, paths: new Int16Array(ARCS * POINTS).fill(-1) }));
     /** The filaments that feel for a target while a lock grows: the player's, and the one that is after the player. @type {Aim[]} */
     this._aims = Array.from({ length: 2 }, () => ({ on: false, by: 'player', x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, progress: 0 }));
+
+    /** What the arcs light up now, for the road's light pools: the same objects every frame. @type {{ x: number, y: number, z: number, r: number, g: number, b: number }[]} */
+    this.lights = [];
+    this._lights = Array.from({ length: FX.light.most }, () => ({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 }));
 
     this._fxPos = new Float32Array(FX_MAX_VERTS * 3);
     this._fxCol = new Float32Array(FX_MAX_VERTS * 3);
@@ -303,6 +307,7 @@ export class WeaponEffects {
     for (const a of this._aims) a.on = false;
     this.warps.clear();
     this.torn.clear();
+    this.lights.length = 0;
   }
 
   /**
@@ -334,6 +339,7 @@ export class WeaponEffects {
     const camY = camera ? camera.position.y : 5;
     const camZ = camera ? camera.position.z : -10;
     this._fxVert = 0;
+    this.lights.length = 0;
 
     for (let i = 0; i < WAVE_POOL; i++) if (this._waves[i].active) this._stepWave(this._waves[i], stepDt);
 
@@ -537,11 +543,22 @@ export class WeaponEffects {
     );
   }
 
+  /** Lights up what is round a point for this frame. @param {number} x @param {number} y @param {number} z @param {THREE.Color} color @param {number} power */
+  _shine(x, y, z, color, power) {
+    if (this.lights.length >= FX.light.most) return;
+    const l = this._lights[this.lights.length];
+    l.x = x; l.y = y; l.z = z;
+    l.r = color.r * power; l.g = color.g * power; l.b = color.b * power;
+    this.lights.push(l);
+  }
+
   /** A line that glows: a wide weak ribbon and its white core, never thinner than a pixel or so. */
   _glow(ax, ay, az, bx, by, bz, half, camX, camY, camZ, color, power) {
     const d = Math.hypot(ax - camX, ay - camY, az - camZ);
-    const core = Math.max(half * 0.35, d * 0.0011);
-    this._emitRibbonSeg(ax, ay, az, bx, by, bz, Math.max(half, core * 2.6), camX, camY, camZ, color.r * 0.55 * power, color.g * 0.55 * power, color.b * 0.55 * power);
+    // Close by it stays thin, or one would see the planks it is made of.
+    const wide = Math.min(half, d * 0.011);
+    const core = Math.max(wide * 0.35, d * 0.0015);
+    this._emitRibbonSeg(ax, ay, az, bx, by, bz, Math.max(wide, core * 2.6), camX, camY, camZ, color.r * 0.55 * power, color.g * 0.55 * power, color.b * 0.55 * power);
     const w = 2.2 * power;
     this._emitRibbonSeg(ax, ay, az, bx, by, bz, core, camX, camY, camZ, w * (0.55 + 0.45 * color.r), w * (0.55 + 0.45 * color.g), w * (0.55 + 0.45 * color.b));
   }
@@ -594,6 +611,11 @@ export class WeaponEffects {
     const seed = f.seed + (f.landed ? 997 : 0);
     const stray = Math.min(1.5, 0.25 + d * 0.035) * (f.tesla ? 0.6 : 1);
     const color = TINT[f.by];
+    if (f.landed) this._spikes(f, tx, ty, tz, half, camX, camY, camZ);
+    else {
+      const k = f.age / fly;
+      this._shine(lerp(x, tx, k), lerp(y, ty, k) + 1.6, lerp(z, tz, k), color, FX.light.strike * 0.7 * f.scale);
+    }
     for (const bow of f.tesla ? FX.emp.bows : FX.emp.flat) {
       const own = seed + bow * 100;
       this._lay(x, y, z, tx, ty, tz, STEPS, stray, bow, own);
@@ -601,12 +623,12 @@ export class WeaponEffects {
         const power = filamentAt(f.age, (i + 0.5) / STEPS);
         if (power > 0.02) this._glow(LINE_X[i], LINE_Y[i], LINE_Z[i], LINE_X[i + 1], LINE_Y[i + 1], LINE_Z[i + 1], half, camX, camY, camZ, color, power);
       }
-      if (f.tesla) continue;
+      if (f.tesla || bow !== FX.emp.flat[0]) continue;
       for (let k = 0; k < FORKS; k++) {
         const i = 1 + Math.floor((k + 0.5 + 0.4 * hashSigned(own + k * 7)) * ((STEPS - 2) / FORKS));
         const power = 0.55 * filamentAt(f.age, i / STEPS);
         if (power <= 0.02) continue;
-        const long = Math.min(5, d * 0.16) * (0.6 + 0.4 * hashSigned(own + k * 11));
+        const long = Math.min(7, 1 + d * 0.22) * (0.6 + 0.4 * hashSigned(own + k * 11));
         const [ux, uz] = [(tx - x) / (d || 1), (tz - z) / (d || 1)];
         const turn = (k % 2 ? 1 : -1) * (0.5 + 0.3 * hashSigned(own + k * 13));
         let [px, py, pz] = [LINE_X[i], LINE_Y[i], LINE_Z[i]];
@@ -621,12 +643,36 @@ export class WeaponEffects {
     }
   }
 
+  /** Where it has struck, arcs leap out of the car to all sides and are gone. @param {Filament} f @param {number} x @param {number} y @param {number} z @param {number} half @param {number} camX @param {number} camY @param {number} camZ */
+  _spikes(f, x, y, z, half, camX, camY, camZ) {
+    const k = (f.age - FX.emp.fly) / (FX.emp.stand + FX.emp.fade);
+    const beat = f.seed + Math.floor(f.age * 30) * 311;
+    for (let i = 0; i < SPIKES; i++) {
+      const a = ((i + 0.8 * hashSigned(beat + i * 7)) / SPIKES) * TAU;
+      const long = FX.emp.spike * f.scale * (0.65 + 0.35 * hashSigned(beat + i * 11)) * (0.6 + 0.4 * k);
+      const up = 0.15 + 0.75 * Math.abs(hashSigned(beat + i * 13));
+      let [px, py, pz] = [x, y, z];
+      for (let j = 0; j < FORK_STEPS; j++) {
+        const t = (j + 1) / FORK_STEPS;
+        const jag = 0.3 * long * (j + 1 < FORK_STEPS ? 1 : 0.4);
+        const [qx, qy, qz] = [
+          x + Math.cos(a) * long * t + jag * hashSigned(beat + i * 17 + j * 5) * 0.5,
+          y + up * long * t * (1.2 - 0.7 * t) + jag * hashSigned(beat + i * 19 + j * 3) * 0.5,
+          z + Math.sin(a) * long * t + jag * hashSigned(beat + i * 23 + j * 9) * 0.5,
+        ];
+        this._glow(px, py, pz, qx, qy, qz, half * (1 - 0.7 * t), camX, camY, camZ, TINT[f.by], (1 - k) * (1.1 - 0.7 * t));
+        px = qx; py = qy; pz = qz;
+      }
+    }
+  }
+
   /** A filament strikes: the picture breaks, sparks fly from under the hood and arcs begin to crawl. @param {Filament} f @param {number} x @param {number} y @param {number} z */
   _land(f, x, y, z) {
     f.landed = true;
     const tint = TORN_TINT[f.by];
     if (f.whole) this.torn.hit(tint, f.stall);
-    else this.torn.ball(f.follow ?? { x, y: y - 0.8, z }, { follow: f.follow, stall: f.stall, tint, scale: 0.4 + 0.6 * f.scale });
+    else if (f.by === 'player' && !f.tesla) this.torn.jolt(tint);
+    if (!f.whole) this.torn.ball(f.follow ?? { x, y: y - 0.8, z }, { follow: f.follow, stall: f.stall, tint, scale: 0.4 + 0.6 * f.scale });
     const c = this._crawl(f.follow, f.stall, TINT[f.by], f.scale);
     c.smoke = f.tesla ? 1 : 6;
     if (!this.puffs) return;
@@ -660,7 +706,7 @@ export class WeaponEffects {
     const d = Math.hypot(tx - a.x, tz - a.z);
     this._lay(a.x, a.y, a.z, tx, ty, tz, STEPS, 0.12 + 0.012 * d, 0, beat * 61 + (a.by === 'player' ? 0 : 7));
     for (let i = 0; i < STEPS; i++) {
-      const power = (0.16 + 0.3 * k) * (0.5 + 0.5 * (i / STEPS)) * (0.75 + 0.25 * hashSigned(beat + i));
+      const power = (0.3 + 0.5 * k) * (0.5 + 0.5 * (i / STEPS)) * (0.75 + 0.25 * hashSigned(beat + i));
       this._glow(LINE_X[i], LINE_Y[i], LINE_Z[i], LINE_X[i + 1], LINE_Y[i + 1], LINE_Z[i + 1], FX.emp.width * 0.18, camX, camY, camZ, TINT[a.by], power);
     }
   }
@@ -675,6 +721,12 @@ export class WeaponEffects {
       return;
     }
     const { skin, matrix, dent } = worn;
+    if (!c.jam) {
+      const { strike, arcs, fade } = FX.light;
+      const power = c.scale * (c.age < fade ? lerp(strike, arcs, c.age / fade) : arcs * (0.6 + 0.4 * hashSigned(c.seed + c.beat * 7)));
+      _x.set(0, skin.hy + 1.6, 0).applyMatrix4(matrix);
+      this._shine(_x.x, _x.y, _x.z, c.color, power);
+    }
     if (this.puffs && c.smoke > 0 && c.age > (6 - c.smoke) * 0.09) {
       c.smoke--;
       const at = this._hood(c.on, 0, 0, 0);

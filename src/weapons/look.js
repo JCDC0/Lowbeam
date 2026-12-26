@@ -7,6 +7,8 @@ import { clamp, lerp } from '../core/mathx.js';
 
 /** Visual dimensions, colors and timings for weapon world effects. */
 export const FX = {
+  /** The light an EMP throws round the car it hits: how far (m), and how strong it is as it strikes and while the arcs crawl. */
+  light: { most: 3, range: 26, strike: 3.4, arcs: 0.55, fade: 0.3 },
   pools: {
     waves: 8,
     mines: 32,
@@ -16,19 +18,22 @@ export const FX = {
   /** An EMP: a filament that runs to its target, stands there for a moment and is gone (s). */
   emp: {
     fly: 0.12,
-    stand: 0.05,
-    fade: 0.07,
-    width: 0.16,
+    stand: 0.08,
+    fade: 0.12,
+    width: 0.26,
     steps: 16,
     forks: 6,
     forkSteps: 4,
+    /** Where it strikes, so many of these leap out of the car, this far (m). */
+    spikes: 9,
+    spike: 4.2,
     /** How far to its sides the air is torn (m). */
     air: 0.7,
     color: 0x7fe4ff,
     policeColor: 0xff4030,
     racerColor: 0xb060ff,
-    /** The strands of a filament by how high they leap (m): TESLA COIL's go over the roof, or the car they come from would hide them. */
-    flat: [0],
+    /** The strands of a filament by how high they leap (m): from behind, the car they come from would hide one that runs flat. */
+    flat: [1.25, 0.5],
     bows: [1.7, 0.95],
     teslaScale: 0.45,
     stall: { player: 3.5, police: 1.6, racer: 1.4 },
@@ -37,7 +42,7 @@ export const FX = {
   crawl: {
     arcs: 6,
     points: 9,
-    width: 0.07,
+    width: 0.1,
     off: 0.05,
     beat: 0.045,
     strong: 0.6,
@@ -184,7 +189,7 @@ export function filamentAt(age, t) {
 export function crawlPower(age, life, k, seed) {
   if (age >= life) return 0;
   if (age < FX.crawl.strong) return 1 - 0.3 * (age / FX.crawl.strong);
-  return hashSigned(seed + k * 97) > 0.25 ? 0.6 : 0;
+  return hashSigned(seed + k * 97) > -0.1 ? 0.8 : 0;
 }
 
 /**
