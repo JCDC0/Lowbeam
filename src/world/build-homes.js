@@ -1087,8 +1087,8 @@ function plot(fine, bd, rng) {
   const d = new Pen(fine, 1);
   const k = /** @type {Kit} */ ({ b: d, d, rng, lit: 0 });
   const LIFT = 0.05;
-  for (const [n, f] of p.paving.entries()) {
-    const at = (/** @type {number} */ i, /** @type {number} */ j) => /** @type {V3} */ ([f.x0 + ((f.x1 - f.x0) * i) / f.nx, f.y[j * (f.nx + 1) + i] + LIFT, f.z0 + ((f.z1 - f.z0) * j) / f.nz]);
+  for (const f of p.paving) {
+    const at = (/** @type {number} */ i, /** @type {number} */ j) => /** @type {V3} */ ([f.x0 + ((f.x1 - f.x0) * i) / f.nx, f.y[j * (f.nx + 1) + i] + LIFT + (f.over ? 0.03 : 0), f.z0 + ((f.z1 - f.z0) * j) / f.nz]);
     const [strip, tint] = /** @type {[string, number]} */ ({ gravel: ['gravel', 0xc4c0b4], concrete: ['concrete', 0xc8c6bc], lawn: ['gravel', 0x6e8248], soil: ['gravel', 0x80694e] }[f.kind]);
     for (let j = 0; j < f.nz; j++) for (let i = 0; i < f.nx; i++) {
       const q = [at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j)];
@@ -1097,7 +1097,7 @@ function plot(fine, bd, rng) {
       const c = tone(tint, 1);
       d.face(q, [c, c, c, c], [[u0, v(0)], [u1, v(0)], [u1, v(1)], [u0, v(1)]]);
     }
-    if (n) continue;
+    if (f.over || f.z1 < bd.d / 2 + p.depth - 0.01) continue;
     // The gutter along the street, under its concrete lids.
     for (let i = 0; i < f.nx; i++) {
       const [a, b] = [at(i, f.nz), at(i + 1, f.nz)];

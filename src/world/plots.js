@@ -9,7 +9,7 @@ import { padDistance } from './ground.js';
 import { homeShape, isHome } from './homes.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
-/** @typedef {{ kind: 'gravel' | 'concrete' | 'lawn' | 'soil', x0: number, x1: number, z0: number, z1: number, nx: number, nz: number, y: number[] }} Paving the ground's height over the house's floor at a grid of points, row by row from z0 */
+/** @typedef {{ kind: 'gravel' | 'concrete' | 'lawn' | 'soil', x0: number, x1: number, z0: number, z1: number, nx: number, nz: number, y: number[], over?: boolean }} Paving the ground's height over the house's floor at a grid of points, row by row from z0 */
 /**
  * In the house's own frame. `y` is the ground there over the house's floor, `turn` its turn from the house's yaw.
  * @typedef {{ t: 'wall', style: string, u0: number, v0: number, u1: number, v1: number, y0: number, y1: number, h: number, gate?: boolean }} PlotWall
@@ -18,8 +18,8 @@ import { homeShape, isHome } from './homes.js';
  * @typedef {{ depth: number, paving: Paving[], walls: PlotWall[], things: PlotThing[], cars: PlotCar[] }} Plot
  */
 
-/** How deep a plot is at the most, before the house and behind it, and how near to a sidewalk's outer edge it comes, meters. */
-export const PLOT = { front: 3.5, back: 4.2, side: 4.8, walk: 0.55 };
+/** How deep a plot is at the most: the strip before every house, the garden of one that stands back from its street, behind it and beside it; and how near to a sidewalk's outer edge it comes, meters. */
+export const PLOT = { front: 3.5, garden: 22, back: 8, side: 9, walk: 0.55 };
 /** Between houses that stand close the ground belongs to both; a yard at the side begins where there is more, and leaves the next house this much. */
 const CLOSE = 0.6;
 const APART = 0.9;
@@ -83,7 +83,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     const free = (u, v, yard = false) => {
       const [x, z] = world(u, v);
       const y = land(u, v);
-      if (Math.abs(y - level) > (yard ? 1.6 : 1) || covers(x, z)) return 0;
+      if (Math.abs(y - level) > (yard ? 2.4 : 1) || covers(x, z)) return 0;
       if (ground.roads.influence(x, z, 2, hit) && hit.edge < PLOT.walk) return 0;
       if (ground.flats.some((p) => Math.abs(p.cx - x) + Math.abs(p.cz - z) < p.hw + p.hd + 40 && padDistance(p, x, z) < 1)) return 0;
       const o = at(x, z, b.y + y, 0.12, yard ? b : undefined);
@@ -94,7 +94,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     const cols = Array.from({ length: n + 1 }, (_, i) => {
       const u = -hw + 0.05 + ((b.w - 0.1) * i) / n;
       let v = 0;
-      while (v + STEP <= PLOT.front && free(u, hd + v + STEP)) v += STEP;
+      while (v + STEP <= PLOT.garden && free(u, hd + v + STEP, v + STEP > PLOT.front)) v += STEP;
       return v;
     });
     const depth = [...cols].sort((p, q) => p - q)[Math.floor(cols.length * 0.2)];
@@ -134,7 +134,10 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     };
     const inner = Math.min(...Object.values(shape.vols).filter((v) => v.y0 < 1).map((v) => v.z1));
     const [left, right] = [i0 === 0 ? -hw - flank[0] : u0, i1 === n ? hw + flank[1] : u1];
-    pave(front, left, right, Math.min(inner, shape.bay?.z ?? hd) - 0.1, hd + depth);
+    const foot = Math.min(inner, shape.bay?.z ?? hd) - 0.1;
+    const deep = depth > PLOT.front + 0.5;
+    pave(deep ? yard : front, left, right, deep ? hd + 1.2 : foot, hd + depth);
+    if (deep) pave(front, left, right, foot, hd + 1.2);
     pave(flank[0] > CLOSE ? yard : 'gravel', -hw - flank[0], -hw, -hd, hd - 0.1);
     pave(flank[1] > CLOSE ? yard : 'gravel', hw, hw + flank[1], -hd, hd - 0.1);
     pave(back > 1.2 ? yard : 'gravel', -hw - flank[0], hw + flank[1], -hd - back, -hd);
@@ -187,6 +190,14 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       : b.kind === 'townhouse' ? rng.pick(['none', 'alu', 'low'])
       : rng.pick(['block', 'block', 'hedge', 'alu', 'low', 'none']);
 
+    if (deep) {
+      // Through a garden lead a path to the door and a lane to the car's place.
+      for (const [p, q] of [[door - 0.6, door + 0.6], ...(bay ? [[bay.u0 + 0.1, bay.u1 - 0.1]] : [])]) {
+        pave('concrete', Math.max(p, left), Math.min(q, right), hd + 1.2, hd + depth);
+        plot.paving[plot.paving.length - 1].over = true;
+      }
+    }
+
     // Open to the street: the gate before the door, the car's way in, and wherever a post of the street stands.
     /** @type {[number, number][]} */
     const gaps = [[door - (flats ? 1.3 : 0.7), door + (flats ? 1.3 : 0.7)]];
@@ -218,10 +229,10 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     }
 
     if (bay) {
-      const room = hd + depth - bay.z;
+      const room = hd + Math.min(depth, PLOT.front) - bay.z;
       const mid = (bay.u0 + bay.u1) / 2;
       const sheltered = shape.design === 'overhang' || b.kind === 'townhouse';
-      const [y0, y1] = [land(mid, bay.z + 0.4), land(mid, hd + depth - 0.4)];
+      const [y0, y1] = [land(mid, bay.z + 0.4), land(mid, bay.z + room - 0.4)];
       if (!sheltered && depth > 1.6) {
         const d = Math.min(4.9, room - 0.5);
         thing('port', mid, bay.z + d / 2, { w: bay.u1 - bay.u0 - 0.1, d, y: Math.max(y0, y1, land(mid, bay.z + d / 2)) });
@@ -260,6 +271,16 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
         if (Math.abs(u) < hw) thing('pot', u, hd + 0.3, { n: rng.int(0, 9) });
       }
       const garden = [-hw * 0.6, 0, hw * 0.6].filter((u) => Math.abs(u - door) > 1.7 && !(bay && u > bay.u0 - 0.9 && u < bay.u1 + 0.9) && u > u0 && u < u1);
+      if (deep) {
+        for (const u of garden) {
+          const v = hd + 1.4 + (depth - 2.4) / 2;
+          if (yard === 'soil') thing('rows', u, v, { w: 2.4, d: depth - 3 });
+          else for (let i = 0; i < Math.min(8, depth * 0.8); i++) {
+            const [x, z] = world(u + rng.range(-1.2, 1.2), hd + rng.range(1.6, depth - 0.8));
+            plants.push({ kind: 'tuft', x, y: ground.at(x, z).h, z, yaw: rng.range(0, 6), s: rng.range(0.6, 1) });
+          }
+        }
+      }
       if (garden.length && depth >= 2.2) {
         const u = rng.pick(garden);
         if (shape.floors === 1 || rng.chance(0.3)) thing('wash', u, hd + depth * 0.5, { w: 2, n: rng.int(0, 9) });
