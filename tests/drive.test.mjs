@@ -941,6 +941,9 @@ test('a broken turbo coughs smoke and hardly pulls, then bursts in flames; a goo
     drive.run.slots[0].level = level;
     drive.saveRun();
     const s = putOn('c1-f', 3000, 30);
+    // The one before may still burn.
+    drive.arsenal.reset();
+    s.sick = s.fx.sick = s.fx.turbo = 0;
     drive.arsenal.bars = 3;
     drive.queuedFire[0] = true;
     const seen = { sick: 0, torque: 1, turbo: 0, pops: s.fx.pops, push: 0 };
@@ -960,6 +963,43 @@ test('a broken turbo coughs smoke and hardly pulls, then bursts in flames; a goo
   assert.ok(bad.turbo === 1 && bad.push > 20, JSON.stringify(bad));
   const good = worst(5);
   assert.ok(good.sick === 0 && good.turbo === 1, JSON.stringify(good));
+  freshRun();
+});
+
+test('a weak turbo revs its engine up three times on every dial, and neither the gearbox nor the wear hears of it; from level 3 on it does not', () => {
+  for (const id of ['turbo', 'sprint']) {
+    for (const level of [1, 2, 3]) {
+      freshRun({}, [id]);
+      drive.run.slots[0].level = level;
+      drive.saveRun();
+      const s = putOn('c1-f', 3000, 30);
+      const red = drive.car.spec.engine.redline;
+      drive.arsenal.reset();
+      driver.pedals = { throttle: 0.5 };
+      for (let i = 0; i < 90; i++) {
+        drive.traffic.agents.length = 0;
+        drive.update(1 / 60);
+      }
+      drive.arsenal.bars = 3;
+      drive.queuedFire[0] = true;
+      const before = { gear: s.gear, damage: s.damage, blows: s.blowCount, gusts: s.fx.gusts };
+      const dial = [];
+      for (let i = 0; i < 60 * 3 && (!i || drive.arsenal.engine.phase === 'charge'); i++) {
+        drive.traffic.agents.length = 0;
+        drive.update(1 / 60);
+        assert.equal(drive.gauges.rpm, s.rpm, 'the HUD and the cabin read the same');
+        dial.push(s.rpm / red);
+        assert.equal(s.gear, before.gear, `${id} ${level} shifts`);
+        assert.equal(s.overrev, 0);
+      }
+      const peaks = dial.flatMap((r, i) => (i > 3 && i < dial.length - 1 && r > dial[i - 1] && r >= dial[i + 1] && r - Math.min(...dial.slice(Math.max(0, i - 9), i)) > 0.12 ? [r] : []));
+      assert.equal(peaks.length, level < 3 ? 3 : 0, `${id} ${level}: ${peaks.map((r) => r.toFixed(2))}`);
+      if (level === 1) assert.ok(peaks[0] > 0.6 && peaks[1] > 0.7 && peaks[2] > 0.8 && peaks[2] <= 0.9 && Math.min(...dial) < 0.3, peaks.join());
+      assert.ok(s.damage - before.damage < 1e-3 && s.blowCount === before.blows);
+      assert.equal(s.fx.gusts - before.gusts, level < 3 ? 3 : 0, 'a great cloud with each');
+      driver.pedals = {};
+    }
+  }
   freshRun();
 });
 

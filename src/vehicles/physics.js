@@ -89,6 +89,9 @@ export function createVehicleState(spec) {
     oil: 0, push: 0,
     // Whether a turbo bursts, and how broken the one that winds up is (drive.js; exhaust.js draws it).
     blast: false, sick: 0,
+    // While that one coughs the clutch slips (0 to 1) and the engine turns at `revs` of the redline: `rpm` says so to the dials and the ear, `crank` keeps
+    // what the wheels make of it, which is all that the gearbox, the wear and the pull go by.
+    clutch: 0, revs: 0, crank: 0,
     // Oil poison, 0 to 1 (poison.js), and what a turbo's burst leaves of the torque.
     poison: 0, tired: 1,
     // Road wetness 0..1 (render/weather.js, B3).
@@ -112,6 +115,7 @@ export function placeVehicle(s, spec, x, z, yaw, ground, y = -Infinity) {
   s.steer = 0;
   s.gear = 1;
   s.slip = 0;
+  s.crank = 0;
   s.air = false;
   s.airTime = 0;
   s.aLong = s.aLat = 0;
@@ -266,6 +270,10 @@ function freeRev(s, spec, accel, dt) {
  * @param {number} dt
  */
 export function stepVehicle(s, spec, input, ground, dt = DT) {
+  if (s.crank > 0) {
+    s.rpm = s.crank;
+    s.crank = 0;
+  }
   const m = spec.mass;
   const L = spec.wheelbase;
   const b = spec.cgToFront;
@@ -646,6 +654,10 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   if (s.engineOn) {
     s.fuel -= (0.0012 + spec.fuel.burn * accel * clamp(rpm / eng.redline, 0.2, 1)) * dt;
     if (s.fuel <= 0) s.fuel = 0;
+  }
+  if (s.clutch > 0 && s.engineOn) {
+    s.crank = s.rpm;
+    s.rpm = lerp(s.rpm, s.revs * eng.redline, s.clutch);
   }
   return s;
 }

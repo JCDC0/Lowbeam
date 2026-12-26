@@ -8,7 +8,8 @@
  *  - Player `totaled` burns the same way; `dead` smokes with small hood flames.
  *  - The two nearest fires export `{ x, y, z, power }` in `fires` so the
  *    orchestrator can feed them into the light pools.
- *  - `burst(x, y, z)` triggers a fuel explosion (<= 7 m across).
+ *  - `burst(x, y, z, kind, size)` blows something up; how is in `blasts.js`, what it throws (drops of burning
+ *    fuel, crumbs of asphalt, marks on the road, flashes) is kept here.
  *  - `glass(x, y, z, vx, vz, n)` scatters bright falling shards.
  *  - `scrape(x, y, z, vx, vz)` emits a sheet of bouncing spark streaks.
  */
@@ -17,6 +18,7 @@ import * as THREE from 'three';
 import { Puffs } from '../render/puffs.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
 import { TOPPLE } from './sim.js';
+import { MOST_PARTS, glowOf, planBlast, stepBlast } from './blasts.js';
 import { SkidMarks } from '../render/skids.js';
 import { playerSlide, agentSlide } from '../render/skid-rules.js';
 
@@ -32,9 +34,19 @@ const PLAYER_HALF_TRACK = 0.76;
 const RANGE = 170;
 const BURN_PEAK = 12;
 const BURN_END = 25;
-const GLASS_POOL = 120;
-const SCRAPE_POOL = 160;
-const FLASH_POOL = 4;
+const GLASS_POOL = 240;
+const SCRAPE_POOL = 280;
+const FLASH_POOL = 16;
+const BLAST_POOL = 24;
+const DROP_POOL = 96;
+const SCORCH_POOL = 24;
+/** Seconds a scorch mark stays on the road. */
+const SCORCH_FADE = 45;
+/** A drop of burning fuel falls at this rate (m/s2), and lights a lick of flame as often as this in the air and on the road (s). */
+const DROP_FALL = 14;
+const DROP_LICKS = [0.045, 0.15];
+/** A streak is as long as it flies in so many seconds. */
+const STREAK_TIME = 0.075;
 
 const GREY = [0.36, 0.36, 0.39];
 const GREY_DARK = [0.22, 0.22, 0.25];
@@ -50,13 +62,17 @@ export const fires = [];
 
 const BURST_FLASH_VERT = /* glsl */ `
 attribute vec3 aPos;
-attribute vec2 aParam;
+attribute vec3 aParam;
 varying vec2 vUv;
 varying float vAlpha;
+varying float vWhite;
+varying float vSeed;
 void main() {
   vUv = uv;
   float size = aParam.x;
   vAlpha = aParam.y;
+  vWhite = aParam.z;
+  vSeed = fract(aPos.x * 7.31 + aPos.z * 3.77) * 6.2831853;
   if (vAlpha <= 0.005 || size <= 0.005) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     return;
@@ -71,15 +87,75 @@ void main() {
 const BURST_FLASH_FRAG = /* glsl */ `
 varying vec2 vUv;
 varying float vAlpha;
+varying float vWhite;
+varying float vSeed;
 void main() {
   if (vAlpha <= 0.005) discard;
   float d = length(vUv * 2.0 - 1.0);
   if (d > 1.0) discard;
-  float core = pow(1.0 - d, 2.4);
+  // Ragged: tongues of light of all lengths, never a ball.
+  float turn = atan(vUv.y - 0.5, vUv.x - 0.5);
+  float ray = 0.52 + 0.2 * sin(turn * 5.0 + vSeed) + 0.16 * sin(turn * 11.0 - vSeed * 2.3) + 0.12 * sin(turn * 23.0 + vSeed * 5.1);
+  d = min(1.0, d / max(0.28, ray + 0.12));
+  float core = pow(1.0 - d, 1.7);
   vec3 col = mix(vec3(1.5, 0.55, 0.12), vec3(2.4, 2.1, 1.45), pow(1.0 - d, 3.0));
-  gl_FragColor = vec4(col * core * vAlpha, 1.0);
+  vec3 white = vec3(3.0, 2.9, 2.6) * smoothstep(0.75, 0.3, d) + vec3(1.7, 1.3, 0.8) * core;
+  gl_FragColor = vec4(mix(col * core, white, vWhite) * vAlpha, 1.0);
 }
 `;
+
+const SCORCH_VERT = /* glsl */ `
+attribute vec4 aAt;
+attribute vec4 aHow;
+varying vec2 vAt;
+varying float vAge;
+varying float vSeed;
+void main() {
+  vAt = position.xz;
+  vAge = aHow.z;
+  vSeed = aHow.w;
+  vec2 off = position.xz * aAt.w;
+  vec3 wp = aAt.xyz + vec3(off.x, off.x * aHow.x + off.y * aHow.y + 0.035, off.y);
+  gl_Position = vAge >= 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const SCORCH_FRAG = /* glsl */ `
+varying vec2 vAt;
+varying float vAge;
+varying float vSeed;
+float hash21(vec2 p) {
+  p = fract(p * vec2(127.1, 311.7));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+  float d = length(vAt);
+  if (d > 1.0) discard;
+  float turn = atan(vAt.y, vAt.x);
+  // Rays of soot, thrown out from the middle.
+  float ray = vnoise(vec2(turn * 5.0 + vSeed, d * 1.6)) * 0.6 + vnoise(vAt * 5.0 + vSeed) * 0.4;
+  float soot = smoothstep(0.0, 0.5, 1.0 - d - ray * 0.62 + 0.18) * (1.0 - smoothstep(0.85, 1.0, d));
+  float gone = 1.0 - smoothstep(0.55, 1.0, vAge);
+  // Its cracks glow for the first seconds.
+  float crack = abs(vnoise(vAt * 7.0 + vSeed * 2.0) - 0.5) + 0.5 * abs(vnoise(vAt * 17.0 - vSeed) - 0.5);
+  float hot = exp(-vAge * ${(SCORCH_FADE / 1.2).toFixed(1)}) * (1.0 - smoothstep(0.03, 0.09, crack)) * (1.0 - smoothstep(0.25, 0.7, d));
+  float a = clamp(soot * 0.92 * gone + hot, 0.0, 1.0);
+  if (a < 0.02) discard;
+  gl_FragColor = vec4(mix(vec3(0.012, 0.011, 0.011), vec3(1.6, 0.42, 0.06), hot), a);
+}
+`;
+
+/** A lick of flame on burning fuel, filled anew for each. */
+const LICK = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0.3, w0: 0.5, w1: 0.3, h0: 0.7, h1: 0.4, alpha: 1, tint: [1.05, 0.8, 0.55], groundY: 0 };
+const GLASS = new THREE.Color(0xd8f0ff);
+const CRUMB = new THREE.Color(0x1b1916);
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -99,8 +175,9 @@ function makeGlassGeometry() {
 }
 
 export class DamageFx {
-  /** @param {THREE.Object3D} parent */
-  constructor(parent) {
+  /** @param {THREE.Object3D} parent @param {(x: number, z: number, y: number) => number} [groundAt] the road's height, for what falls and lies on it */
+  constructor(parent, groundAt) {
+    this.groundAt = groundAt;
     this.group = new THREE.Group();
     this.group.name = 'damage-fx';
     parent.add(this.group);
@@ -109,6 +186,10 @@ export class DamageFx {
     this.skids = new SkidMarks(parent);
     /** Up to 2 nearest active fires `{ x, y, z, power }`. @type {{ x: number, y: number, z: number, power: number }[]} */
     this.fires = [];
+    this._nearest = [0, 1].map(() => ({ x: 0, y: 0, z: 0, power: 0, d2: 0 }));
+    this._nFires = 0;
+    this._seen = new Set();
+    this._live = new Set();
 
     /** @type {Map<number | string, number>} emission owed per car */
     this.owed = new Map();
@@ -116,15 +197,30 @@ export class DamageFx {
     this.emberOwed = new Map();
     /** Each car's yaw last frame, for its turn rate, and its tire smoke owed. @type {Map<number | string, { yaw: number, owed: number }>} */
     this.tires = new Map();
-    /** Active fuel explosion timelines (`burst`). @type {{ x: number, y: number, z: number, age: number, flamesDone: number, cloudDone: number }[]} */
-    this.bursts = [];
+    /** Explosions (`burst`); a slot is free when it is not `live`. @type {import('./blasts.js').Blast[]} */
+    this.bursts = Array.from({ length: BLAST_POOL }, () => ({ live: false, shape: 'mushroom', x: 0, y: 0, z: 0, ground: 0, gx: 0, gz: 0, yaw: 0, size: 1, vx: 0, vz: 0, age: 0, done: new Uint8Array(MOST_PARTS) }));
+    /** How the last car went up. */
+    this.lastShape = '';
+    /** @type {import('./blasts.js').Painter} */
+    this.painter = {
+      rand: () => this._rand(),
+      smoke: (o) => this.puffs.smoke(o),
+      fire: (o) => this.puffs.fire(o),
+      ember: (o) => this.puffs.ember(o),
+      flash: (x, y, z, size, life, white) => this._flash(x, y, z, size, life, white),
+      scorch: (b, r) => this._scorch(b, r),
+      streak: (x, y, z, vx, vy, vz, life, b) => this._streak(x, y, z, vx, vy, vz, life, b.ground, STREAK_TIME),
+      crumb: (x, y, z, vx, vy, vz, b) => this._shard(x, y, z, vx, vy, vz, b.ground, 0.8 + 1.2 * this._rand(), CRUMB),
+      drop: (x, y, z, vx, vy, vz, burn, b) => this._drop(x, y, z, vx, vy, vz, burn, b),
+    };
     this.playerBurnAge = 0;
     this.clock = 0;
     this._seed = 0x9e3779b9;
 
     // Explosion flash quads (1 draw call).
     this.fPos = new Float32Array(FLASH_POOL * 3).fill(-1000);
-    this.fParam = new Float32Array(FLASH_POOL * 2);
+    this.fParam = new Float32Array(FLASH_POOL * 3);
+    this.fSize = new Float32Array(FLASH_POOL);
     this.fAge = new Float32Array(FLASH_POOL).fill(99);
     this.fLife = new Float32Array(FLASH_POOL).fill(0.24);
     this.fNext = 0;
@@ -134,7 +230,7 @@ export class DamageFx {
     this.flashGeo.setIndex([0, 1, 2, 2, 1, 3]);
     this.flashGeo.instanceCount = FLASH_POOL;
     this.flashPosAttr = new THREE.InstancedBufferAttribute(this.fPos, 3).setUsage(THREE.DynamicDrawUsage);
-    this.flashParamAttr = new THREE.InstancedBufferAttribute(this.fParam, 2).setUsage(THREE.DynamicDrawUsage);
+    this.flashParamAttr = new THREE.InstancedBufferAttribute(this.fParam, 3).setUsage(THREE.DynamicDrawUsage);
     this.flashGeo.setAttribute('aPos', this.flashPosAttr);
     this.flashGeo.setAttribute('aParam', this.flashParamAttr);
     this.flashMat = new THREE.ShaderMaterial({
@@ -152,7 +248,37 @@ export class DamageFx {
     this.flashMesh.name = 'damage-flash';
     this.group.add(this.flashMesh);
 
-    // Glass shards (1 draw call).
+    // Burning fuel: where each drop is, how it flies, the slope it lands on, and how long it burns there.
+    this.dAt = new Float32Array(DROP_POOL * 3);
+    this.dVel = new Float32Array(DROP_POOL * 3);
+    this.dBurn = new Float32Array(DROP_POOL);
+    this.dNext = new Float32Array(DROP_POOL);
+    this.dDown = new Uint8Array(DROP_POOL);
+    this.dSize = new Float32Array(DROP_POOL);
+    this.dFloor = new Float32Array(DROP_POOL * 3);
+    this.dropNext = 0;
+
+    // Scorch marks (1 draw call).
+    this.oAt = new Float32Array(SCORCH_POOL * 4);
+    this.oHow = new Float32Array(SCORCH_POOL * 4).fill(1);
+    this.scorchNext = 0;
+    this.scorchGeo = new THREE.InstancedBufferGeometry();
+    this.scorchGeo.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0, 1], 3));
+    this.scorchGeo.setIndex([0, 1, 2, 2, 1, 3]);
+    this.scorchGeo.instanceCount = SCORCH_POOL;
+    this.scorchAtAttr = new THREE.InstancedBufferAttribute(this.oAt, 4).setUsage(THREE.DynamicDrawUsage);
+    this.scorchHowAttr = new THREE.InstancedBufferAttribute(this.oHow, 4).setUsage(THREE.DynamicDrawUsage);
+    this.scorchGeo.setAttribute('aAt', this.scorchAtAttr);
+    this.scorchGeo.setAttribute('aHow', this.scorchHowAttr);
+    this.scorchMat = new THREE.ShaderMaterial({ vertexShader: SCORCH_VERT, fragmentShader: SCORCH_FRAG, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 });
+    this.scorchMesh = new THREE.Mesh(this.scorchGeo, this.scorchMat);
+    this.scorchMesh.frustumCulled = false;
+    this.scorchMesh.renderOrder = 1;
+    this.scorchMesh.visible = false;
+    this.scorchMesh.name = 'damage-scorch';
+    this.group.add(this.scorchMesh);
+
+    // Glass shards and crumbs of asphalt (1 draw call).
     this.gPos = new Float32Array(GLASS_POOL * 3);
     this.gVel = new Float32Array(GLASS_POOL * 3);
     this.gRot = new Float32Array(GLASS_POOL * 3);
@@ -161,16 +287,20 @@ export class DamageFx {
     this.gAge = new Float32Array(GLASS_POOL).fill(99);
     this.gLife = new Float32Array(GLASS_POOL).fill(2.4);
     this.gBounced = new Uint8Array(GLASS_POOL);
+    this.gScale = new Float32Array(GLASS_POOL).fill(1);
+    /** @type {THREE.Color[]} */
+    this.gColor = Array(GLASS_POOL).fill(GLASS);
     this.gNext = 0;
     this.glassGeo = makeGlassGeometry();
     this.glassMat = new THREE.MeshBasicMaterial({
-      color: 0xd8f0ff,
+      color: 0xffffff,
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.9,
       fog: true,
     });
     this.glassMesh = new THREE.InstancedMesh(this.glassGeo, this.glassMat, GLASS_POOL);
+    this.glassMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(GLASS_POOL * 3), 3);
     this.glassMesh.frustumCulled = false;
     this.glassMesh.count = 0;
     this.glassMesh.visible = false;
@@ -186,6 +316,8 @@ export class DamageFx {
     this.spMax = new Float32Array(SCRAPE_POOL).fill(1);
     this.spGround = new Float32Array(SCRAPE_POOL);
     this.spBounced = new Uint8Array(SCRAPE_POOL);
+    /** Seconds of its own flight a streak is long; 0 for the sparks of a scrape. */
+    this.spLong = new Float32Array(SCRAPE_POOL);
     this.spNext = 0;
     this.scrapeGeo = new THREE.BufferGeometry();
     this.scrapePosAttr = new THREE.BufferAttribute(this.spPos, 3).setUsage(THREE.DynamicDrawUsage);
@@ -205,9 +337,6 @@ export class DamageFx {
     this.scrapeLines.visible = false;
     this.scrapeLines.name = 'damage-scrape';
     this.group.add(this.scrapeLines);
-
-    /** Reusable candidate buffer to avoid per-frame allocations. @type {{ x: number, y: number, z: number, power: number, d2: number }[]} */
-    this._fireCands = [];
   }
 
   _rand() {
@@ -243,94 +372,142 @@ export class DamageFx {
   }
 
   /**
-   * Fuel explosion when a car goes up: 14 flame sprites in 0.35 s turning into a
-   * rolling black cloud, 20 embers, a ground dust ring, and a bright flash.
-   * Kept within 7 m across (radius <= 3.5 m).
-   * @param {number} x @param {number} y @param {number} z
+   * Blows something up. A car goes up in one of five ways (`CAR_SHAPES`), never the same as the one before it.
+   * @param {number} x @param {number} y the middle of it @param {number} z
+   * @param {import('./blasts.js').BlastKind} [kind] @param {number} [size]
+   * @param {{ yaw?: number, vx?: number, vz?: number, length?: number }} [of] the vehicle it was: which way it points, how fast it goes and how long it is
    */
-  burst(x, y, z) {
-    this.bursts.push({ x, y, z, age: 0, flamesDone: 0, cloudDone: 0 });
-    this._spawnBurstFlames(this.bursts[this.bursts.length - 1], 4);
-
-    // 20 embers rising and spreading outward.
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2 + (this._rand() - 0.5) * 0.35;
-      const spd = 1.6 + 3.4 * this._rand();
-      this.puffs.ember({
-        x: x + Math.cos(a) * 0.4,
-        y: y + 0.7 + this._rand() * 0.7,
-        z: z + Math.sin(a) * 0.4,
-        vx: Math.cos(a) * spd,
-        vy: 3.0 + 3.2 * this._rand(),
-        vz: Math.sin(a) * spd,
-        life: 0.8 + 0.85 * this._rand(),
-        size: 0.08 + 0.06 * this._rand(),
-        spread: 0.35,
-      });
+  burst(x, y, z, kind = 'car', size = 1, { yaw = this._rand() * Math.PI * 2, vx = 0, vz = 0, length = 4.5 } = {}) {
+    const at = (/** @type {number} */ px, /** @type {number} */ pz, /** @type {number} */ other) => {
+      const h = this.groundAt?.(px, pz, y) ?? other;
+      // Beside a deck the ground is somewhere else altogether.
+      return Math.abs(h - other) < 1.5 ? h : other;
+    };
+    const ground = this.groundAt ? this.groundAt(x, z, y) : y - 0.5;
+    const [gx, gz] = [(at(x + 2, z, ground) - at(x - 2, z, ground)) / 4, (at(x, z + 2, ground) - at(x, z - 2, ground)) / 4];
+    const plan = planBlast(kind, () => this._rand(), this.lastShape, length);
+    if (kind === 'car' || kind === 'heavy') this.lastShape = plan[plan.length - 1].shape;
+    for (const { shape, along, wait, size: k } of plan) {
+      let b = this.bursts[0];
+      for (const other of this.bursts) {
+        if (!other.live) {
+          b = other;
+          break;
+        }
+        if (other.age > b.age) b = other;
+      }
+      const [dx, dz] = [Math.sin(yaw) * along, Math.cos(yaw) * along];
+      const climb = gx * dx + gz * dz;
+      Object.assign(b, { live: true, shape, x: x + dx, y: Math.max(y, ground + 0.15) + climb, z: z + dz, ground: ground + climb, gx, gz, yaw, size: k * size, vx: vx * 0.7, vz: vz * 0.7, age: -wait });
+      b.done.fill(0);
+      if (!wait) stepBlast(b, 0, this.painter);
     }
+  }
 
-    // Ring of dust on the ground, damped so diameter never exceeds 7 m.
-    const ringCount = 16;
-    for (let i = 0; i < ringCount; i++) {
-      const a = (i / ringCount) * Math.PI * 2 + (this._rand() - 0.5) * 0.16;
-      const r0 = 1.1;
-      const spd = 2.0 + 0.7 * this._rand();
-      this.puffs.smoke({
-        x: x + Math.cos(a) * r0,
-        y: y + 0.28,
-        z: z + Math.sin(a) * r0,
-        vx: Math.cos(a) * spd,
-        vy: 0.45 + 0.35 * this._rand(),
-        vz: Math.sin(a) * spd,
-        life: 1.2 + 0.4 * this._rand(),
-        s0: 0.75,
-        s1: 1.85,
-        alpha: 0.52,
-        c0: DUST_LIGHT,
-        c1: DUST_DARK,
-        groundY: y,
-        fire: 0.65,
-        drag: 2.6,
-      });
-    }
-
-    // Bright additive flash core.
+  /** @param {number} x @param {number} y @param {number} z @param {number} size meters across @param {number} life seconds @param {number} white 0 to 1 */
+  _flash(x, y, z, size, life, white) {
     const f = this.fNext;
     this.fNext = (this.fNext + 1) % FLASH_POOL;
     this.fPos[f * 3] = x;
-    this.fPos[f * 3 + 1] = y + 1.15;
+    this.fPos[f * 3 + 1] = y;
     this.fPos[f * 3 + 2] = z;
     this.fAge[f] = 0;
-    this.fLife[f] = 0.24;
-    this.fParam[f * 2] = 6.2;
-    this.fParam[f * 2 + 1] = 1.0;
+    this.fLife[f] = life;
+    this.fSize[f] = size;
+    this.fParam[f * 3] = size * 0.7;
+    this.fParam[f * 3 + 1] = 1.2;
+    this.fParam[f * 3 + 2] = white;
     this.flashMesh.visible = true;
   }
 
-  /** @param {{ x: number, y: number, z: number, age: number, flamesDone: number, cloudDone: number }} b @param {number} target */
-  _spawnBurstFlames(b, target) {
-    while (b.flamesDone < target && b.flamesDone < 14) {
-      const k = b.flamesDone++;
-      const a = k * 2.39996 + this._rand() * 0.4;
-      const r = 0.3 + 1.15 * this._rand();
-      const ox = Math.cos(a) * r;
-      const oz = Math.sin(a) * r;
-      this.puffs.fire({
-        x: b.x + ox,
-        y: b.y + 0.35 + 0.6 * this._rand(),
-        z: b.z + oz,
-        vx: ox * 1.1,
-        vy: 2.2 + 2.0 * this._rand(),
-        vz: oz * 1.1,
-        life: 0.4 + 0.22 * this._rand(),
-        w0: 1.55 + 0.65 * this._rand(),
-        w1: 1.0 + 0.45 * this._rand(),
-        h0: 2.0 + 0.9 * this._rand(),
-        h1: 1.5 + 0.65 * this._rand(),
-        alpha: 1.0,
-        groundY: b.y,
-      });
+  /** @param {import('./blasts.js').Blast} b @param {number} r meters */
+  _scorch(b, r) {
+    const i = this.scorchNext * 4;
+    this.scorchNext = (this.scorchNext + 1) % SCORCH_POOL;
+    this.oAt[i] = b.x;
+    this.oAt[i + 1] = b.ground;
+    this.oAt[i + 2] = b.z;
+    this.oAt[i + 3] = r;
+    this.oHow[i] = b.gx;
+    this.oHow[i + 1] = b.gz;
+    this.oHow[i + 2] = 0;
+    this.oHow[i + 3] = this._rand() * 40;
+    this.scorchMesh.visible = true;
+  }
+
+  /** @param {number} x @param {number} y @param {number} z @param {number} vx @param {number} vy @param {number} vz @param {number} burn seconds on the road @param {import('./blasts.js').Blast} b */
+  _drop(x, y, z, vx, vy, vz, burn, b) {
+    const i = this.dropNext;
+    this.dropNext = (i + 1) % DROP_POOL;
+    const i3 = i * 3;
+    this.dAt[i3] = x;
+    this.dAt[i3 + 1] = y;
+    this.dAt[i3 + 2] = z;
+    this.dVel[i3] = vx;
+    this.dVel[i3 + 1] = vy;
+    this.dVel[i3 + 2] = vz;
+    this.dBurn[i] = burn;
+    this.dNext[i] = 0;
+    this.dDown[i] = 0;
+    this.dSize[i] = b.size * (0.7 + 0.8 * this._rand());
+    // The plane of the road under the blast, as height, slopes and place.
+    this.dFloor[i * 3] = b.ground - b.gx * b.x - b.gz * b.z;
+    this.dFloor[i * 3 + 1] = b.gx;
+    this.dFloor[i * 3 + 2] = b.gz;
+  }
+
+  /** Fuel in the air trails fire, falls, and burns down where it lies. @param {number} dt */
+  _stepDrops(dt) {
+    for (let i = 0; i < DROP_POOL; i++) {
+      if (this.dBurn[i] <= 0) continue;
+      const i3 = i * 3;
+      const down = this.dDown[i];
+      if (down) this.dBurn[i] -= dt;
+      else {
+        this.dVel[i3 + 1] -= DROP_FALL * dt;
+        for (let k = 0; k < 3; k++) this.dAt[i3 + k] += this.dVel[i3 + k] * dt;
+        const floor = this.dFloor[i * 3] + this.dFloor[i * 3 + 1] * this.dAt[i3] + this.dFloor[i * 3 + 2] * this.dAt[i3 + 2];
+        if (this.dAt[i3 + 1] <= floor + 0.03) {
+          this.dAt[i3 + 1] = floor + 0.03;
+          this.dDown[i] = 1;
+        }
+      }
+      this.dNext[i] -= dt;
+      if (this.dNext[i] > 0) continue;
+      this.dNext[i] = DROP_LICKS[down] * (0.8 + 0.4 * this._rand());
+      const k = this.dSize[i] * (down ? 0.5 + 0.5 * Math.min(1, this.dBurn[i]) : 1);
+      const l = LICK;
+      l.x = this.dAt[i3];
+      l.y = this.dAt[i3 + 1];
+      l.z = this.dAt[i3 + 2];
+      l.vx = down ? 0 : this.dVel[i3] * 0.25;
+      l.vy = down ? 0.7 : this.dVel[i3 + 1] * 0.25;
+      l.vz = down ? 0 : this.dVel[i3 + 2] * 0.25;
+      l.life = down ? 0.34 : 0.2;
+      l.w0 = (down ? 1.05 : 0.75) * k;
+      l.w1 = (down ? 0.6 : 0.3) * k;
+      l.h0 = (down ? 1.15 : 0.9) * k;
+      l.h1 = (down ? 1.1 : 0.4) * k;
+      l.groundY = l.y - 0.3;
+      this.puffs.fire(l);
     }
+  }
+
+  /** A light for the road, if it is among the two nearest. @param {number} x @param {number} y @param {number} z @param {number} power @param {number} d2 */
+  _light(x, y, z, power, d2) {
+    const [a, b] = this._nearest;
+    let slot = b;
+    if (this._nFires === 0) slot = a;
+    else if (d2 < a.d2) {
+      Object.assign(b, a);
+      slot = a;
+    } else if (this._nFires > 1 && d2 >= b.d2) return;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.power = power;
+    slot.d2 = d2;
+    this._nFires = Math.min(2, this._nFires + 1);
   }
 
   /**
@@ -340,29 +517,55 @@ export class DamageFx {
   glass(x, y, z, vx, vz, n = 14, groundY = y - 1.0) {
     const count = Math.min(n, GLASS_POOL);
     for (let k = 0; k < count; k++) {
-      const i = this.gNext;
-      this.gNext = (this.gNext + 1) % GLASS_POOL;
-      const i3 = i * 3;
       const a = this._rand() * Math.PI * 2;
       const spd = 1.6 + 4.4 * this._rand();
-      this.gPos[i3] = x + (this._rand() - 0.5) * 0.4;
-      this.gPos[i3 + 1] = y + (this._rand() - 0.5) * 0.25;
-      this.gPos[i3 + 2] = z + (this._rand() - 0.5) * 0.4;
-      this.gVel[i3] = vx * 0.5 + Math.cos(a) * spd;
-      this.gVel[i3 + 1] = 1.2 + 2.8 * this._rand();
-      this.gVel[i3 + 2] = vz * 0.5 + Math.sin(a) * spd;
-      this.gRot[i3] = this._rand() * Math.PI * 2;
-      this.gRot[i3 + 1] = this._rand() * Math.PI * 2;
-      this.gRot[i3 + 2] = this._rand() * Math.PI * 2;
-      this.gSpin[i3] = (this._rand() - 0.5) * 16;
-      this.gSpin[i3 + 1] = (this._rand() - 0.5) * 16;
-      this.gSpin[i3 + 2] = (this._rand() - 0.5) * 16;
-      this.gGround[i] = groundY;
-      this.gAge[i] = 0;
-      this.gLife[i] = 2.0 + 1.0 * this._rand();
-      this.gBounced[i] = 0;
+      const px = x + (this._rand() - 0.5) * 0.4;
+      const py = y + (this._rand() - 0.5) * 0.25;
+      const pz = z + (this._rand() - 0.5) * 0.4;
+      this._shard(px, py, pz, vx * 0.5 + Math.cos(a) * spd, 1.2 + 2.8 * this._rand(), vz * 0.5 + Math.sin(a) * spd, groundY, 1, GLASS);
     }
+  }
+
+  /** One bit that tumbles down. @param {number} x @param {number} y @param {number} z @param {number} vx @param {number} vy @param {number} vz @param {number} groundY @param {number} scale @param {THREE.Color} color */
+  _shard(x, y, z, vx, vy, vz, groundY, scale, color) {
+    const i = this.gNext;
+    this.gNext = (this.gNext + 1) % GLASS_POOL;
+    const i3 = i * 3;
+    this.gPos[i3] = x;
+    this.gPos[i3 + 1] = y;
+    this.gPos[i3 + 2] = z;
+    this.gVel[i3] = vx;
+    this.gVel[i3 + 1] = vy;
+    this.gVel[i3 + 2] = vz;
+    for (let k = 0; k < 3; k++) {
+      this.gRot[i3 + k] = this._rand() * Math.PI * 2;
+      this.gSpin[i3 + k] = (this._rand() - 0.5) * 16;
+    }
+    this.gGround[i] = groundY;
+    this.gAge[i] = 0;
+    this.gLife[i] = 2.0 + 1.0 * this._rand();
+    this.gBounced[i] = 0;
+    this.gScale[i] = scale;
+    this.gColor[i] = color;
     this.glassMesh.visible = true;
+  }
+
+  /** One spark or streak. @param {number} x @param {number} y @param {number} z @param {number} vx @param {number} vy @param {number} vz @param {number} life @param {number} groundY @param {number} long */
+  _streak(x, y, z, vx, vy, vz, life, groundY, long) {
+    const i = this.spNext;
+    this.spNext = (this.spNext + 1) % SCRAPE_POOL;
+    const i3 = i * 3;
+    this.spAt[i3] = x;
+    this.spAt[i3 + 1] = y;
+    this.spAt[i3 + 2] = z;
+    this.spVel[i3] = vx;
+    this.spVel[i3 + 1] = vy;
+    this.spVel[i3 + 2] = vz;
+    this.spMax[i] = this.spLife[i] = life;
+    this.spGround[i] = groundY;
+    this.spBounced[i] = 0;
+    this.spLong[i] = long;
+    this.scrapeLines.visible = true;
   }
 
   /**
@@ -375,21 +578,13 @@ export class DamageFx {
     const bz = spd > 0.2 ? -vz / spd : -1;
     const count = 8;
     for (let k = 0; k < count; k++) {
-      const i = this.spNext;
-      this.spNext = (this.spNext + 1) % SCRAPE_POOL;
-      const i3 = i * 3;
       const kick = Math.max(4, spd * 0.55) + 4.5 * this._rand();
-      this.spAt[i3] = x + (this._rand() - 0.5) * 0.14;
-      this.spAt[i3 + 1] = y + 0.05;
-      this.spAt[i3 + 2] = z + (this._rand() - 0.5) * 0.14;
-      this.spVel[i3] = bx * kick + (this._rand() - 0.5) * 3.4;
-      this.spVel[i3 + 1] = 0.7 + 2.4 * this._rand();
-      this.spVel[i3 + 2] = bz * kick + (this._rand() - 0.5) * 3.4;
-      this.spMax[i] = this.spLife[i] = 0.24 + 0.3 * this._rand();
-      this.spGround[i] = y;
-      this.spBounced[i] = 0;
+      this._streak(
+        x + (this._rand() - 0.5) * 0.14, y + 0.05, z + (this._rand() - 0.5) * 0.14,
+        bx * kick + (this._rand() - 0.5) * 3.4, 0.7 + 2.4 * this._rand(), bz * kick + (this._rand() - 0.5) * 3.4,
+        0.24 + 0.3 * this._rand(), y, 0,
+      );
     }
-    this.scrapeLines.visible = true;
   }
 
   /**
@@ -595,9 +790,9 @@ export class DamageFx {
    */
   update(dt, agents, focus) {
     this.clock += dt;
-    const seen = new Set();
-    const cands = this._fireCands;
-    cands.length = 0;
+    const seen = this._seen;
+    seen.clear();
+    this._nFires = 0;
 
     for (const a of agents) {
       const anyA = /** @type {any} */ (a);
@@ -612,7 +807,7 @@ export class DamageFx {
         seen.add(a.id);
         this._emitBurn(a.id, a.x, a.y, a.z, a.yaw, a.kind.length, a.kind.width, a.kind.height, age, dt, false);
         const fade = age < BURN_PEAK ? 1 : 1 - 0.6 * ((age - BURN_PEAK) / (BURN_END - BURN_PEAK));
-        cands.push({ x: a.x, y: a.y + 1.25, z: a.z, power: this._flicker(a.id, 1.0 * fade), d2: dx * dx + dz * dz });
+        this._light(a.x, a.y + 1.25, a.z, this._flicker(a.id, fade), dx * dx + dz * dz);
         continue;
       }
 
@@ -679,7 +874,7 @@ export class DamageFx {
         const effAge = engineOnly ? 0 : pAge;
         this._emitBurn('player-burn', focus.x, py, focus.z, pyaw, 4.4, 1.8, 1.35, effAge, dt, engineOnly);
         const fade = engineOnly ? 0.48 : effAge < BURN_PEAK ? 1 : 1 - 0.6 * ((effAge - BURN_PEAK) / (BURN_END - BURN_PEAK));
-        cands.push({ x: focus.x, y: py + 1.15, z: focus.z, power: this._flicker(999, fade), d2: 0 });
+        this._light(focus.x, py + 1.15, focus.z, this._flicker(999, fade), 0);
       }
     } else {
       this.playerBurnAge = 0;
@@ -688,60 +883,28 @@ export class DamageFx {
     for (const id of this.owed.keys()) if (!seen.has(id)) this.owed.delete(id);
     for (const id of this.emberOwed.keys()) if (!seen.has(id)) this.emberOwed.delete(id);
 
-    // Step active fuel explosions (14 flame sprites across 0.35 s -> rolling black cloud <= 7 m).
-    for (let i = this.bursts.length - 1; i >= 0; i--) {
-      const b = this.bursts[i];
-      b.age += dt;
-      const fTarget = Math.min(14, 4 + Math.floor((b.age / 0.35) * 10));
-      this._spawnBurstFlames(b, fTarget);
-      if (b.age >= 0.14) {
-        const cTarget = Math.min(12, Math.floor(((b.age - 0.14) / 0.5) * 12));
-        while (b.cloudDone < cTarget) {
-          const k = b.cloudDone++;
-          const a = k * 2.39996 + this._rand() * 0.5;
-          const r = 0.25 + 1.0 * this._rand();
-          this.puffs.smoke({
-            x: b.x + Math.cos(a) * r,
-            y: b.y + 1.0 + 0.9 * this._rand(),
-            z: b.z + Math.sin(a) * r,
-            vx: Math.cos(a) * 1.1,
-            vy: 1.9 + 1.1 * this._rand(),
-            vz: Math.sin(a) * 1.1,
-            life: 2.8 + 1.0 * this._rand(),
-            s0: 1.6,
-            s1: 3.4,
-            alpha: 0.9,
-            c0: DARK,
-            c1: DARK_SOOT,
-            spread: 0.65,
-            groundY: b.y,
-            fire: 0.9,
-            drag: 1.6,
-          });
-        }
-      }
-      if (b.age < 0.45) {
-        const dx = b.x - focus.x;
-        const dz = b.z - focus.z;
-        const pwr = 2.6 * (1 - b.age / 0.45);
-        cands.push({ x: b.x, y: b.y + 1.6, z: b.z, power: pwr, d2: dx * dx + dz * dz });
-      }
-      if (b.age >= 0.7) {
-        this.bursts[i] = this.bursts[this.bursts.length - 1];
-        this.bursts.pop();
-      }
+    for (const b of this.bursts) {
+      if (!b.live) continue;
+      b.live = stepBlast(b, dt, this.painter);
+      const glow = b.age < 0 ? 0 : glowOf(b);
+      const dx = b.x - focus.x;
+      const dz = b.z - focus.z;
+      // For its moment an explosion outshines whatever burns nearer by.
+      if (glow > 0.05) this._light(b.x, b.y + 1.4, b.z, glow, (dx * dx + dz * dz) * 0.05);
     }
+    this._stepDrops(dt);
 
-    // Export the 2 nearest flickering orange lights.
-    cands.sort((a, b) => a.d2 - b.d2);
-    this.fires.length = 0;
-    fires.length = 0;
-    const take = Math.min(2, cands.length);
-    for (let i = 0; i < take; i++) {
-      const f = { x: cands[i].x, y: cands[i].y, z: cands[i].z, power: cands[i].power };
-      this.fires.push(f);
-      fires.push(f);
+    this.fires.length = fires.length = this._nFires;
+    for (let i = 0; i < this._nFires; i++) this.fires[i] = fires[i] = this._nearest[i];
+
+    let marks = false;
+    for (let i = 2; i < this.oHow.length; i += 4) {
+      if (this.oHow[i] >= 1) continue;
+      this.oHow[i] += dt / SCORCH_FADE;
+      marks = true;
     }
+    this.scorchMesh.visible = marks;
+    if (marks) this.scorchAtAttr.needsUpdate = this.scorchHowAttr.needsUpdate = true;
 
     // Step explosion flashes.
     let fLive = false;
@@ -750,17 +913,16 @@ export class DamageFx {
       this.fAge[i] += dt;
       const u = this.fAge[i] / this.fLife[i];
       if (u >= 1) {
-        this.fParam[i * 2 + 1] = 0;
+        this.fParam[i * 3 + 1] = 0;
         this.fPos[i * 3 + 1] = -1000;
         continue;
       }
       fLive = true;
-      this.fParam[i * 2] = 4.2 + 2.6 * Math.sqrt(u);
-      this.fParam[i * 2 + 1] = (1 - u) * (1 - u) * 1.4;
+      this.fParam[i * 3] = this.fSize[i] * (0.7 + 0.45 * Math.sqrt(u));
+      this.fParam[i * 3 + 1] = (1 - u) * (1 - u) * 1.4;
     }
     this.flashMesh.visible = fLive;
-    this.flashPosAttr.needsUpdate = true;
-    this.flashParamAttr.needsUpdate = true;
+    if (fLive) this.flashPosAttr.needsUpdate = this.flashParamAttr.needsUpdate = true;
 
     // Step glass shards.
     let gCount = 0;
@@ -793,17 +955,21 @@ export class DamageFx {
         }
       }
       const u = this.gAge[i] / this.gLife[i];
-      const sc = u < 0.75 ? 1 : (1 - u) / 0.25;
+      const sc = this.gScale[i] * (u < 0.75 ? 1 : (1 - u) / 0.25);
       _p.set(this.gPos[i3], this.gPos[i3 + 1], this.gPos[i3 + 2]);
       _e.set(this.gRot[i3], this.gRot[i3 + 1], this.gRot[i3 + 2]);
       _q.setFromEuler(_e);
       _s.set(sc, sc, sc);
       _m.compose(_p, _q, _s);
-      this.glassMesh.setMatrixAt(gCount++, _m);
+      this.glassMesh.setMatrixAt(gCount, _m);
+      this.glassMesh.setColorAt(gCount++, this.gColor[i]);
     }
     this.glassMesh.count = gCount;
     this.glassMesh.visible = gCount > 0;
-    if (gCount > 0) this.glassMesh.instanceMatrix.needsUpdate = true;
+    if (gCount > 0) {
+      this.glassMesh.instanceMatrix.needsUpdate = true;
+      if (this.glassMesh.instanceColor) this.glassMesh.instanceColor.needsUpdate = true;
+    }
 
     // Step scrape spark streaks.
     let spLive = false;
@@ -841,7 +1007,7 @@ export class DamageFx {
       const vy = this.spVel[i3 + 1];
       const vz = this.spVel[i3 + 2];
       const spd = Math.hypot(vx, vy, vz) || 1;
-      const streak = Math.max(0.15, Math.min(0.4, spd * 0.03));
+      const streak = this.spLong[i] ? spd * this.spLong[i] : Math.max(0.15, Math.min(0.4, spd * 0.03));
       const x = this.spAt[i3];
       const y = this.spAt[i3 + 1];
       const z = this.spAt[i3 + 2];
@@ -851,7 +1017,7 @@ export class DamageFx {
       this.spPos[i6 + 3] = x - (vx / spd) * streak;
       this.spPos[i6 + 4] = y - (vy / spd) * streak;
       this.spPos[i6 + 5] = z - (vz / spd) * streak;
-      const k = Math.max(0, this.spLife[i] / this.spMax[i]);
+      const k = Math.max(0, this.spLife[i] / this.spMax[i]) * (this.spLong[i] ? 2.4 : 1);
       this.spCol[i6] = 1.65 * k;
       this.spCol[i6 + 1] = (0.72 + 0.55 * k) * k;
       this.spCol[i6 + 2] = (0.2 + 0.45 * k * k) * k;
@@ -866,7 +1032,8 @@ export class DamageFx {
     }
 
     // Tire marks and smoke.
-    const live = new Set();
+    const live = this._live;
+    live.clear();
     const player = /** @type {any} */ (focus);
     if (dt > 0 && player.yaw !== undefined) {
       live.add('player');
@@ -899,6 +1066,8 @@ export class DamageFx {
     this.skids.dispose();
     this.flashGeo.dispose();
     this.flashMat.dispose();
+    this.scorchGeo.dispose();
+    this.scorchMat.dispose();
     this.glassGeo.dispose();
     this.glassMat.dispose();
     this.scrapeGeo.dispose();

@@ -114,7 +114,7 @@ uniform float uCarMask;
 uniform float uLens;
 uniform int uWarpN;
 uniform vec4 uWarpAt[${MAX_WARPS}];
-uniform vec3 uWarpHow[${MAX_WARPS}];
+uniform vec4 uWarpHow[${MAX_WARPS}];
 uniform vec3 uEye;
 uniform vec3 uRay0;
 uniform vec3 uRayX;
@@ -165,6 +165,15 @@ float layer(float m, float waver) {
   return m > 9e5 ? 2.0 : step(${FAR_FROM.toFixed(1)} + waver * ${FAR_WAVER.toFixed(1)}, m);
 }
 
+/** The bright edge of pressed air a little ahead of a front, and the thin dark air behind it; 0 is the front itself. */
+float crestAt(float ed) {
+  float e = (ed - 0.75) * 3.4;
+  return exp(-e * e);
+}
+float wakeAt(float ed) {
+  return smoothstep(-2.4, -0.7, ed) * (1.0 - smoothstep(-0.7, 0.45, ed));
+}
+
 void main() {
   vec2 uv = vUv;
   vec2 at = lens(uv);
@@ -191,6 +200,8 @@ void main() {
     }
   }
   vec3 lin;
+  vec3 gleam = vec3(0.0);
+  float shade = 1.0;
   if (uWarpN > 0) {
     float wm = meters(at);
     float dist = wm > 9e5 ? 400.0 : wm;
@@ -204,45 +215,75 @@ void main() {
     float aspect = uRes.x / max(uRes.y, 1.0);
     vec2 shift = vec2(0.0);
     vec2 chroma = vec2(0.0);
+    vec2 glance = vec2(0.0);
+    float crest = 0.0;
+    float wake = 0.0;
     for (int i = 0; i < ${MAX_WARPS}; i++) {
       if (i >= uWarpN) break;
       vec3 center = uWarpAt[i].xyz;
       float r = uWarpAt[i].w;
       float w = max(uWarpHow[i].x, 0.001);
-      float push = uWarpHow[i].y;
-      float split = uWarpHow[i].z;
+      // Where the front meets what is seen here, stands in the air before it, or (from within) runs away over the road: k is how much it bends there.
+      float light = uWarpHow[i].w;
       float ed = (distance(p, center) - r) / w;
       float k = exp(-ed * ed);
+      float c = crestAt(ed);
+      float dark = wakeAt(ed);
       vec3 toC = center - uEye;
       float cz = dot(toC, fwd);
+      float along = dot(toC, rayDir);
+      float reach = dist * rayLen;
       // Never behind the eye: with the center beside the camera the picture would tear where the nearest point of the ray gets there.
-      float proj = max(dot(toC, rayDir), 0.0);
-      if (proj < dist * rayLen) {
-        float b = length(toC - rayDir * proj);
-        float eb = (b - r) / w;
-        k = max(k, 0.8 * exp(-eb * eb));
+      float proj = max(along, 0.0);
+      if (proj < reach) {
+        float b = (length(toC - rayDir * proj) - r) / w;
+        k = max(k, 0.85 * exp(-b * b));
+        c = max(c, crestAt(b));
+        dark = max(dark, wakeAt(b));
+      }
+      // Seen from within, the front is a low wall of pressed air: where the ray leaves the ball, and how high over the road.
+      float room = r * r - dot(toC, toC);
+      if (room > 0.0) {
+        float leave = along + sqrt(room + along * along);
+        float high = (uEye.y + rayDir.y * leave - center.y) / (1.2 + 0.09 * r);
+        float wall = 0.9 * exp(-high * high) * step(-0.2, high) * step(leave, reach);
+        k = max(k, wall);
+        c = max(c, wall * crestAt(high * 1.1));
       }
       vec2 cUv = cz > 0.01 ? vec2(0.5 + dot(toC, uRayX) / (rx2 * cz), 0.5 + dot(toC, uRayY) / (ry2 * cz)) : vec2(0.5);
       vec2 delta = (at - cUv) * vec2(aspect, 1.0);
       float dl = length(delta);
-      vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) : vec2(0.0);
-      // Round the picture's own middle it would pinch to a point.
-      if (cz <= 0.01) dir *= smoothstep(0.0, 0.3, dl);
-      shift += dir * (push * k);
-      chroma += dir * (split * k);
+      // Round its own middle it would pinch the picture to a point.
+      vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) * smoothstep(0.0, cz <= 0.01 ? 0.3 : 0.05, dl) : vec2(0.0);
+      // Never past the middle, or the picture would fold over itself.
+      shift += dir * max(uWarpHow[i].y * k, -0.55 * dl);
+      chroma += dir * max(uWarpHow[i].z * k, -0.06 * dl);
+      crest += light * c;
+      glance += dir * (light * c);
+      wake += light * dark;
     }
-    // Past the picture's edge it goes back in: the last row alone would smear.
     // Several at once, or one that starts at the camera, stay within what the eye can follow.
-    shift *= min(1.0, 0.06 / max(length(shift), 0.0001));
-    chroma *= min(1.0, 0.009 / max(length(chroma), 0.0001));
+    shift *= min(1.0, 0.08 / max(length(shift), 0.0001));
+    chroma *= min(1.0, 0.008 / max(length(chroma), 0.0001));
     // The outline of a far thing was found where it stood before.
     rim *= 1.0 - smoothstep(0.0, 0.004, length(shift));
+    // Past the picture's edge it goes back in: the last row alone would smear.
+    vec2 from = at;
     at = clamp(1.0 - abs(1.0 - abs(at + shift)), vec2(0.001), vec2(0.999));
     lin = texture2D(tColor, at).rgb;
     if (length(chroma) > 0.0005) {
       lin.r = texture2D(tColor, clamp(at + chroma, vec2(0.001), vec2(0.999))).r;
       lin.b = texture2D(tColor, clamp(at - chroma, vec2(0.001), vec2(0.999))).b;
     }
+    // Pressed air is a lens: its edge gathers the light of all that is round it, and what is behind the edge goes without.
+    crest = min(crest, 1.2);
+    if (crest > 0.01) {
+      vec2 there = clamp(1.0 - abs(1.0 - abs(from + glance * 0.10)), vec2(0.001), vec2(0.999));
+      vec2 back = clamp(1.0 - abs(1.0 - abs(from - glance * 0.16)), vec2(0.001), vec2(0.999));
+      vec3 bent = min(max(texture2D(tColor, there).rgb, texture2D(tColor, back).rgb), vec3(1.5));
+      gleam = crest * (lin * 1.4 + bent * 0.8 + texture2D(tBloom, from).rgb * 0.8 * step(0.001, uBloom));
+    }
+    shade = 1.0 - 0.6 * min(wake, 1.0);
   } else {
     lin = texture2D(tColor, at).rgb;
   }
@@ -266,6 +307,8 @@ void main() {
       lin = acc / 8.0;
     }
   }
+  // After the speed blur, which would smear the light of a front away.
+  lin = (lin + gleam / (1.0 + 2.5 * dot(lin, LUMA))) * shade;
   lin *= uExposure;
   if (uBloom > 0.001) lin += texture2D(tBloom, at).rgb * uBloom;
   lin = filmic(lin);
@@ -370,7 +413,7 @@ export function createStage(canvas) {
       uLens: { value: 0 },
       uWarpN: { value: 0 },
       uWarpAt: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector4()) },
-      uWarpHow: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector3()) },
+      uWarpHow: { value: Array.from({ length: MAX_WARPS }, () => new THREE.Vector4()) },
       uEye: { value: new THREE.Vector3() },
       uRay0: { value: new THREE.Vector3() },
       uRayX: { value: new THREE.Vector3() },
@@ -553,7 +596,7 @@ export function createStage(canvas) {
     for (let i = 0; i < n; i++) {
       const w = list[i];
       atArr[i].set(w.x, w.y, w.z, w.r);
-      howArr[i].set(w.width, w.push, w.split);
+      howArr[i].set(w.width, w.push, w.split, w.light);
     }
   }
 

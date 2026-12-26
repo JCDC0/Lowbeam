@@ -14,6 +14,7 @@
  *    of a second and dies in a quarter.
  *  - turbo 0 to 1: the long hot flame of a turbo's burst, there at once and gone at once; sick 0 to 1: how much black smoke a broken one
  *    coughs up while it winds up (`stepEngineWeapons` in drive.js says so on the state, `blast` and `sick`).
+ *  - gusts: counter, +1 for every great black cloud it throws out at once; `gust` is the size of the last one.
  */
 
 import { clamp, lerp } from '../core/mathx.js';
@@ -29,7 +30,7 @@ const PUFF_TIME = 1.8;
 
 export function createFx() {
   return {
-    flame: 0, sparks: 0, smoke: 0, pops: 0, level: 0, n2o: 0, turbo: 0, sick: 0,
+    flame: 0, sparks: 0, smoke: 0, pops: 0, level: 0, n2o: 0, turbo: 0, sick: 0, gusts: 0, gust: 0,
     burst: 0, puff: 0, fire: 0, heat: 0, queue: 0, gap: 0, crackle: 0, peak: 0, shifts: 0, blows: 0, seed: 1,
   };
 }
