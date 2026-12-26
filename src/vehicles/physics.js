@@ -439,7 +439,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // the redline into over-rev, and on to the blow limit.
   if (s.shiftTimer <= 0 || dir === 0) torque += stepNitrous(s, spec, !!input.nitrous, accel, rpm, dt);
   else s.n2oOn = false;
-  torque *= thermalDerate(s.temp) * healthScale(s) * s.tired;
+  torque *= thermalDerate(s.temp) * healthScale(s) * s.tired * (/** @type {{ run?: { power?: number } }} */ (s).run?.power ?? 1);
   const wheelForce = (torque * total * spec.efficiency) / r;
   let drive = wheelForce * dir;
   if (dir !== 0 && s.engineOn) {

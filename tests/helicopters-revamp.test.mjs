@@ -359,15 +359,16 @@ test('Arsenal.addPoliceMine keeps cap 24 separate from front slot, falls, arms, 
   assert.equal(preArm.effects.length, 0, 'does not hit before 0.35 s after landing');
 
   const hit1 = a.step(0.1, baseScene(0));
-  assert.ok(hit1.effects.some((e) => e.type === 'playerSlow' && e.by === 'police'));
+  assert.ok(hit1.effects.some((e) => e.type === 'playerBlast' && e.hull === 0.018 && e.by === 'police'));
+  assert.equal(hit1.effects.filter((e) => e.type === 'playerSlow').length, 0);
   assert.ok(hit1.effects.some((e) => e.type === 'fx' && e.kind === 'mine' && e.heli));
   assert.equal(hit1.effects.filter((e) => e.type === 'slow').length, 0, 'never hits traffic/police');
 
   const safe = a.step(2.0, baseScene(0));
-  assert.equal(safe.effects.filter((e) => e.type === 'playerSlow').length, 0, 'safe for 2.5 s after hit');
+  assert.equal(safe.effects.filter((e) => e.type === 'playerBlast').length, 0, 'safe for 2.5 s after hit');
 
   const hit2 = a.step(0.6, baseScene(0));
-  assert.ok(hit2.effects.some((e) => e.type === 'playerSlow'), 'second mine hits after 2.5 s');
+  assert.ok(hit2.effects.some((e) => e.type === 'playerBlast' && e.hull === 0.018), 'second mine hits after 2.5 s');
 
   a.reset();
   a.addPoliceMine({ x: 100, z: 0, y: 9, from: 0 });

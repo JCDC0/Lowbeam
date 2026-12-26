@@ -675,11 +675,14 @@ test('the time attack holds the car on the line until GO', () => {
   assert.ok(drive.car.state.speed > 5, 'and lets go of it');
 });
 
-/** A run with nothing in it, and some items and weapons if asked. */
+/** A run with nothing in it, and some powerups (by power) and weapons if asked. */
 function freshRun(stacks = {}, weapons = []) {
   drive.run.reset();
   drive.run.dry = { works: 0, prototype: 0, blackline: 0, weapon: 0 };
-  Object.assign(drive.run.stacks, stacks);
+  for (const [id, p] of Object.entries(stacks)) {
+    drive.run.stacks[id] = p;
+    drive.run.found[id] = 1;
+  }
   weapons.forEach((id, i) => (drive.run.slots[i] = { id, level: 1 }));
   drive.run.sync();
   drive.newRun();
@@ -707,7 +710,8 @@ test('a box on the road opens while the car drives on, and the key takes the pri
   assert.ok(drive.reel.landed);
   assert.equal(drive.run.count, 0, 'nobody is made to take it');
   run(0.05, ['bonus']);
-  assert.equal(drive.run.stacks[prize.id], 1);
+  assert.equal(drive.run.found[prize.id], 1);
+  assert.ok(drive.run.stacks[prize.id] > 0);
   assert.equal(drive.reel.on, false);
   assert.equal(drive.arsenal.run, drive.run.mods);
   assert.equal(drive.car.state.run, drive.run.mods);
@@ -732,36 +736,45 @@ test('a weapon case arms an empty slot, and what is left alone gives nothing', (
   freshRun();
 });
 
-test('WRECK SCAVENGER finds something in a police car', () => {
-  freshRun({ scavenger: 2 });
+test('WRECK SCAVENGER mends hull, nitrous and tires, and records a proc', () => {
+  freshRun({ scavenger: 3.5 });
   const s = putOn('c1-f', 3000);
   s.hull = 0.5;
+  s.n2o = 0.2;
   s.tires = ['flat', 'flat', 'flat', 'ok'];
   drive.tookDown(s);
-  assert.ok(Math.abs(s.hull - 0.74) < 1e-9);
+  const heal = (0.6 * 3.5) / (3.5 + 6);
+  assert.ok(Math.abs(s.hull - (0.5 + heal)) < 1e-9);
+  assert.ok(Math.abs(s.n2o - (0.2 + heal)) < 1e-9);
   assert.equal(s.tires.filter((t) => t === 'flat').length, 1);
+  assert.equal(drive.procs.scavenger, drive.time);
   freshRun();
 });
 
-test('PHOENIX CHASSIS brings a wrecked car back once a run', () => {
-  freshRun({ phoenix: 1 });
+test('PHOENIX CHASSIS brings a wrecked car back once a run with half or full hull', () => {
+  freshRun({ phoenix: 6 });
   const s = putOn('c1-f', 3000, 20);
   s.hull = 0;
   drive.riseAgain(s);
-  assert.ok(s.hull > 0.4 && !s.totaled && drive.run.rose);
+  assert.ok(s.hull === 0.5 && !s.totaled && drive.run.rose);
+  assert.equal(drive.procs.phoenix, drive.time);
   run(0.5);
   assert.ok(!s.totaled && s.grace > 0);
   run(3);
   assert.ok(s.grace <= 0);
+  freshRun({ phoenix: 10 });
+  s.hull = 0;
+  drive.riseAgain(s);
+  assert.equal(s.hull, 1);
   freshRun();
 });
 
 test('a bust ends the run, a bank pays for what is in it, and a hideout lets the player in while they only search', () => {
-  freshRun({ battery: 2, streetCut: 2 }, ['emp']);
-  assert.equal(drive.run.payout(), 1.08);
+  freshRun({ battery: 2, magnet: 2 }, ['emp']);
+  assert.equal(drive.run.payout(), 1.04);
   drive.endRun();
   assert.equal(drive.run.count, 0);
-  assert.ok(toasts.some((t) => t.includes('4 ITEMS AND 1 WEAPON LOST')), toasts.join());
+  assert.ok(toasts.some((t) => t.includes('2 ITEMS AND 1 WEAPON LOST')), toasts.join());
 
   freshRun({ battery: 2 });
   const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hideout');
@@ -782,19 +795,19 @@ test('a bust ends the run, a bank pays for what is in it, and a hideout lets the
   drive.jobs.offers.length = 0;
   drive.car.state.ignition = false;
   run(0.3);
-  assert.equal(drive.run.count, 2, 'standing there does not end the run');
+  assert.equal(drive.run.count, 1, 'standing there does not end the run');
   run(0.05, ['interact']);
-  assert.equal(drive.money - before, Math.round(carried * 1.04));
-  assert.equal(drive.run.count, 2, 'and the run goes on');
+  assert.equal(drive.money - before, Math.round(carried * 1.02));
+  assert.equal(drive.run.count, 1, 'and the run goes on');
 });
 
 test('what the review found: a burnt engine rises too, and hiding is as good as the item says', () => {
-  freshRun({ phoenix: 1, darkBay: 1 });
+  freshRun({ phoenix: 6, plates: 8 });
   const s = putOn('c1-f', 3000, 0);
   drive.hide = 0;
   s.ignition = false;
   drive.stepHiding(s);
-  assert.ok(Math.abs(drive.hide - 1.6 * 1.35) < 1e-9, `${drive.hide}`);
+  assert.ok(Math.abs(drive.hide - 1.6 * 2) < 1e-9, `${drive.hide}`);
   s.ignition = true;
   Object.assign(s, { blown: true, burn: 99 });
   run(0.05);
@@ -802,11 +815,10 @@ test('what the review found: a burnt engine rises too, and hiding is as good as 
   freshRun();
 });
 
-test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () => {
+test('CAPACITOR at power 6 turns what a full bottle cannot take into charge', () => {
   const gained = (/** @type {Record<string, number>} */ stacks) => {
     freshRun(stacks);
     drive.arsenal.bars = 0;
-    // The same second of road again and again, without traffic: near misses would earn by chance.
     for (let i = 0; i < 480; i++) {
       if (i % 60 === 0) putOn('c1-f', 3000, 60).n2o = 1;
       drive.traffic.agents.length = 0;
@@ -816,7 +828,7 @@ test('KINETIC CAPACITOR turns what a full bottle cannot take into charge', () =>
     drive.coasting = null;
     return drive.arsenal.bars;
   };
-  const [plain, more] = [gained({}), gained({ kinetic: 1 })];
+  const [plain, more] = [gained({}), gained({ battery: 6 })];
   assert.ok(plain > 0 && more > plain * 1.8, `${plain} and ${more}`);
   freshRun();
 });
@@ -871,9 +883,9 @@ test('the bank takes any car that still stands on its wheels, and leaves weapons
   drive.run.add('black');
   const { money } = drive;
   run(0.05, ['interact']);
-  assert.equal(drive.money - money, 52000, 'two percent an item');
+  assert.equal(drive.money - money, 51000, 'two percent per found item');
   assert.equal(drive.run.waiting, 1);
-  assert.equal(drive.owned(), '2 ITEMS AND 2 WEAPONS');
+  assert.equal(drive.owned(), '1 ITEM AND 2 WEAPONS');
   assert.ok(drive.police.level === 3, 'the police do not forget');
   freshRun();
   drive.police.heat.wipe();
@@ -1198,23 +1210,60 @@ test('GHOST SIGNAL sends the pursuers after a car that is not there, and they ca
   freshRun();
 });
 
-test('FIELD WELDER goes on while there is oil poison, HEAT DUMP says when it is ready, and the bank names what it ends', () => {
-  freshRun({ fieldWelder: 3 }, ['dump']);
+test('REPAIR DRONE starts 4 s after the last hit, mends to full and calls proc; HEAT DUMP says when ready', () => {
+  freshRun({ drone: 10 }, ['dump']);
   const s = putOn('c1-f', 3000);
-  s.hull = 0.4;
+  s.hull = 0.7;
   drive.arsenal.bars = 3;
-  for (let i = 0; i < 60 * 20; i++) {
+  for (let i = 0; i < 60 * 10; i++) {
     s.poison = 0.1;
     s.temp = 81;
     drive.traffic.agents.length = 0;
     drive.update(1 / 60);
   }
-  assert.ok(s.hull > 0.45, `${s.hull}`);
+  assert.ok(s.hull > 0.76, `${s.hull}`);
+  assert.ok(drive.procs.drone > 0);
   assert.equal(drive.weaponView.slots[0].ready, false, 'too cool');
   s.temp = 105;
   run(0.05);
   assert.equal(drive.weaponView.slots[0].ready, true);
-  assert.equal(drive.owned(), '3 ITEMS AND 1 WEAPON');
+  assert.equal(drive.owned(), '1 ITEM AND 1 WEAPON');
   freshRun();
   assert.equal(drive.owned(), '');
+});
+
+test('FORCE FIELD at power 6 throws a free shockwave without ending a stall and records a proc', () => {
+  freshRun({ shield: 6 });
+  const s = putOn('c1-f', 3000, 20);
+  drive.arsenal.bars = 2;
+  drive.arsenal._playerStall = 2;
+  const waves = [];
+  const { fx } = drive.weaponFx;
+  drive.weaponFx.fx = (kind, ...rest) => (kind === 'shockwave' && waves.push(kind), fx.call(drive.weaponFx, kind, ...rest));
+  s.shielded = true;
+  run(0.05);
+  assert.ok(waves.length >= 1, 'free shockwave fired');
+  assert.ok(drive.arsenal._playerStall > 1.5, 'stall is not cleared');
+  assert.ok(Math.abs(drive.arsenal.bars - 2) < 0.2, 'free wave costs no charge');
+  assert.ok(drive.procs.shield > 0);
+  delete drive.weaponFx.fx;
+  freshRun();
+});
+
+test('ADRENALINE triggers on a same-way pass for rush, bars, bottle and proc', () => {
+  freshRun({ adrenaline: 6 });
+  const a = meetRacer(0);
+  const s = putOn('c1-f', 3000, 40);
+  s.n2o = 0.5;
+  drive.arsenal.bars = 0;
+  const lane = drive.trafficNet.lane('c1-f', 1, 0);
+  const q = drive.trafficNet.sample(lane, 3000, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  Object.assign(a, { x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: q.tx * 20, vz: q.tz * 20, speed: 20, cap: 20, capUntil: Infinity, ex: 0, ez: 0, mode: 'drive', lane, s: 3000 });
+  drive.traffic.agents = [a];
+  run(0.05);
+  assert.ok(drive.rushLeft > 1.0, 'rush surge active');
+  assert.ok(drive.arsenal.bars >= 0.29, `bars ${drive.arsenal.bars}`);
+  assert.ok(s.n2o >= 0.539, `n2o ${s.n2o}`);
+  assert.ok(drive.procs.adrenaline > 0);
+  freshRun();
 });

@@ -1,11 +1,11 @@
 /**
- * One roguelike run (0.61.0, Jc): the items and weapons the player has, the boxes they have opened, what a case stops on, luck, and the rules
- * against long dry spells. Everything rolled comes from a saved seed, so a reload shows the same prize. Pure: no three.js, no DOM, no Math.random.
+ * One roguelike run (0.61.0, Jc; reworked in P32-1): the rarity is rolled first, then a weapon or powerup eligible at that rarity.
+ * Everything rolled comes from a saved seed, so a reload shows the same prize. Pure: no three.js, no DOM, no Math.random.
  */
 
 import { makeRng } from '../core/rng.js';
 import { TOP_LEVEL, WEAPON_IDS } from '../weapons/levels.js';
-import { ITEMS, ITEM_BY_ID, RARITIES, applyItems, noMods } from './items.js';
+import { ITEMS, ITEM_BY_ID, POWER, RARITIES, applyItems, noMods } from './items.js';
 
 /** The kinds of boxes: the rarity they begin at, and the items they favour (twice as likely). @type {Record<string, { name: string, floor: number, tags?: string[] }>} */
 export const BOXES = {
@@ -35,12 +35,12 @@ const NEW_WEAPON = { empty: 0.7, full: 0.25 };
  * (Jc, 0.65.0: a run had everything but a weapon). Whoever has none gets one.
  */
 const ARMED = { empty: 0.4, full: 0.16, items: 2 };
-/** Levels a weapon case gives by rarity. */
-const LEVELS_FOR = [1, 1, 1, 2, 3];
+/** Levels an owned weapon gains by rarity. */
+const LEVELS_FOR = [1, 1, 2, 2, 3];
 
 /** @typedef {{ id: import('../weapons/arsenal.js').WeaponId, level: number }} Slot */
 /** @typedef {{ type: 'item' | 'weapon', id: string, rarity: number }} Face */
-/** `n` is the stack it makes, or the level the weapon will have; `slot` where a weapon goes, `out` the weapon that has to leave for it; `at` the card it stops on and `off` how far from that card's middle, in cards. @typedef {Face & { box: string, heat: number, luck: number, n: number, was: number, slot: number, out: Slot | null, faces: Face[], at: number, off: number }} Prize */
+/** `n` is how often a powerup is found or the level the weapon will have; `was` the prior count or level; `power` and `before` are the powerup power after and before; `slot` where a weapon goes, `out` the weapon that has to leave for it; `at` the card it stops on and `off` how far from that card's middle, in cards. @typedef {Face & { box: string, heat: number, luck: number, n: number, was: number, power: number, before: number, slot: number, out: Slot | null, faces: Face[], at: number, off: number }} Prize */
 
 const int = (/** @type {any} */ v, /** @type {number} */ or = 0, /** @type {number} */ least = 0) => (Number.isInteger(v) && v >= least ? v : or);
 
@@ -62,8 +62,42 @@ function weighted(rng, list, weight) {
   return list[list.length - 1];
 }
 
-/** The bonuses of the runs before 0.61.0, and what they are now; the two that are gone become luck. @type {Record<string, string>} */
-const OLD = { coldBottle: 'nitroTank', capacitor: 'battery', slickTires: 'rainTires' };
+/** Old v2 item ids (and pre-v2 aliases) mapped to `[newId, oldRarity]`. @type {Record<string, [string, number]>} */
+const OLD_V2 = {
+  nitroTank: ['nitroTank', 0],
+  airScoop: ['nitroTank', 0],
+  coldBottle: ['nitroTank', 0],
+  potentRecipe: ['nitroTank', 1],
+  metalPlate: ['armorPlate', 0],
+  battery: ['battery', 0],
+  capacitor: ['battery', 0],
+  kinetic: ['battery', 3],
+  softRubber: ['slicks', 0],
+  rainTires: ['slicks', 1],
+  slickTires: ['slicks', 1],
+  coinHook: ['magnet', 0],
+  streetCut: ['magnet', 0],
+  luckyCharm: ['luckyCharm', 0],
+  locksmith: ['luckyCharm', 4],
+  shield: ['shield', 1],
+  heavyBumper: ['ram', 1],
+  batteringRam: ['ram', 4],
+  darkBay: ['plates', 1],
+  getaway: ['plates', 1],
+  antenna: ['amplifier', 1],
+  publicEnemy: ['amplifier', 4],
+  longWiring: ['overclock', 2],
+  sparkReturn: ['overclock', 2],
+  scavenger: ['scavenger', 2],
+  breakerLicense: ['scavenger', 3],
+  deflector: ['tireCrew', 2],
+  tireCrew: ['tireCrew', 2],
+  fieldWelder: ['drone', 2],
+  afterburner: ['afterburner', 3],
+  needleEye: ['adrenaline', 3],
+  mirrorPaint: ['mirrorPaint', 3],
+  phoenix: ['phoenix', 4],
+};
 
 export class Run {
   /** @param {any} [saved] @param {number} [seed] */
@@ -71,19 +105,37 @@ export class Run {
     const from = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     this.seed = Number.isFinite(from.seed) ? Math.trunc(from.seed) : Math.trunc(Number.isFinite(seed) ? seed : 1);
     this.mods = noMods();
-    /** @type {Record<string, number>} */
+    /** Power owned per powerup id (may be fractional, e.g. 3.5). @type {Record<string, number>} */
     this.stacks = {};
+    /** How often each powerup id was found. @type {Record<string, number>} */
+    this.found = {};
     this.luck = Number.isFinite(from.luck) && from.luck >= 0 ? from.luck : 0;
-    for (const [was, n] of Object.entries(from.stacks && typeof from.stacks === 'object' ? from.stacks : {})) {
-      const item = ITEM_BY_ID.get(OLD[was] ?? was);
-      if (!int(n)) continue;
-      if (item) this.stacks[item.id] = Math.min(item.max, /** @type {number} */ (n));
-      else if (was === 'longBurn' || was === 'empCharge') this.luck += LUCK_STEP * /** @type {number} */ (n);
+    const rawStacks = from.stacks && typeof from.stacks === 'object' && !Array.isArray(from.stacks) ? from.stacks : {};
+    const rawFound = from.found && typeof from.found === 'object' && !Array.isArray(from.found) ? from.found : {};
+    if (from.v === 3) {
+      for (const [id, p] of Object.entries(rawStacks)) {
+        if (!ITEM_BY_ID.has(id) || !Number.isFinite(p) || /** @type {number} */ (p) <= 0) continue;
+        this.stacks[id] = /** @type {number} */ (p);
+        this.found[id] = int(rawFound[id], 1, 1);
+      }
+    } else {
+      for (const [was, n] of Object.entries(rawStacks)) {
+        if (!int(n, 0, 1)) continue;
+        const count = /** @type {number} */ (n);
+        const mapped = Object.hasOwn(OLD_V2, was) ? OLD_V2[was] : null;
+        if (mapped) {
+          const [id, oldRarity] = mapped;
+          this.stacks[id] = (this.stacks[id] ?? 0) + count * POWER[oldRarity];
+          this.found[id] = (this.found[id] ?? 0) + count;
+        } else if (was === 'longBurn' || was === 'empCharge') {
+          this.luck += LUCK_STEP * count;
+        }
+      }
     }
     /** @type {(Slot | null)[]} */
     this.slots = Array.from({ length: SLOTS }, (_, i) => {
       const s = from.slots?.[i];
-      return s && WEAPON_IDS.includes(s.id) && int(s.level) ? { id: s.id, level: Math.min(TOP_LEVEL, s.level) } : null;
+      return s && WEAPON_IDS.includes(s.id) && int(s.level, 0, 1) ? { id: s.id, level: Math.min(TOP_LEVEL, s.level) } : null;
     });
     /** Boxes that wait. @type {string[]} */
     this.queue = (Array.isArray(from.queue) ? from.queue : []).map((/** @type {any} */ b) => (typeof b === 'number' ? 'parts' : b)).filter((/** @type {any} */ b) => b in BOXES).slice(0, WAITING);
@@ -101,7 +153,7 @@ export class Run {
 
   /** Items owned, and `mods` from them. */
   sync() {
-    this.count = Object.values(this.stacks).reduce((a, b) => a + b, 0);
+    this.count = Object.values(this.found).reduce((a, b) => a + b, 0);
     applyItems(this.mods, this.stacks);
   }
 
@@ -131,7 +183,6 @@ export class Run {
       return true;
     }
     this.luck += LUCK_STEP;
-    // The best ones are not the ones to lose.
     const worst = this.queue.findIndex((b) => BOXES[b].floor < BOXES[box].floor);
     if (worst >= 0) this.queue[worst] = box;
     return false;
@@ -143,33 +194,45 @@ export class Run {
     const box = this.queue.shift();
     if (!box) return null;
     this.prize = this.roll(box, heat);
-    if (!this.prize) {
-      this.luck += LUCK_STEP;
-      // Or the next one would be rolled from the same number, and be as empty.
-      this.opened++;
-    }
     return this.prize;
   }
 
-  /** @param {string} box @param {number} heat @param {number} [luck] as it was when the box was opened: a full queue adds to it while the prize waits @returns {Prize | null} */
+  /** Draws the rarity for a box first, honouring floor, luck, heat, dry spells and `twice`. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {number} luck */
+  _pickRarity(rng, box, heat, luck) {
+    const kind = BOXES[box];
+    let floor = kind.floor;
+    if (this.dry.blackline >= SURE.blackline - 1) floor = 4;
+    else if (this.dry.prototype >= SURE.prototype - 1) floor = Math.max(floor, 3);
+    else if (this.dry.works >= SURE.works - 1) floor = Math.max(floor, 2);
+    const w = this.weights(heat, luck);
+    const allowed = RARITIES.map((_, i) => i).filter((i) => i >= floor);
+    let rarity = weighted(rng, allowed, (i) => w[i]);
+    if (this.mods.twice) rarity = Math.max(rarity, weighted(rng, allowed, (i) => w[i]));
+    return rarity;
+  }
+
+  /** @param {string} box @param {number} heat @param {number} [luck] as it was when the box was opened: a full queue adds to it while the prize waits @returns {Prize} */
   roll(box, heat, luck = this.luck) {
     const rng = makeRng(rollSeed(this.seed, this.opened));
-    const faces = [];
-    for (let i = 0; i < FACES; i++) faces.push(this.face(rng, box, heat, luck));
-    let won = faces[0];
-    if (!won) return null;
-    if (this.mods.twice && faces[1] && faces[1].rarity > won.rarity) won = faces[1];
-    // The other cards are honest: each is a roll like the one that counts.
+    const rarity = this._pickRarity(rng, box, heat, luck);
+    const won = this._faceOf(rng, box, heat, rarity, []);
     const at = rng.int(STOP, STOP + 4);
     const off = rng.next() * 0.76 - 0.38;
-    const rest = faces.slice(2);
-    const row = Array.from({ length: FACES }, (_, i) => (i === at ? won : rest[i % rest.length] ?? won));
+    /** @type {Face[]} */
+    const row = new Array(FACES);
+    row[at] = won;
+    for (let i = 0; i < FACES; i++) {
+      if (i === at) continue;
+      const avoid = [];
+      if (i > 0) avoid.push(row[i - 1].id);
+      if (i === at - 1) avoid.push(won.id);
+      row[i] = this._faceOf(rng, box, heat, rarity, avoid);
+    }
     if (won.type === 'weapon') {
       const have = this.slots.findIndex((s) => s?.id === won.id);
-      const levels = LEVELS_FOR[won.rarity];
       if (have >= 0) {
         const was = /** @type {Slot} */ (this.slots[have]).level;
-        return { ...won, box, heat, luck, n: Math.min(TOP_LEVEL, was + levels), was, slot: have, out: null, faces: row, at, off };
+        return { ...won, box, heat, luck, n: Math.min(TOP_LEVEL, was + LEVELS_FOR[rarity]), was, power: 0, before: 0, slot: have, out: null, faces: row, at, off };
       }
       let slot = this.slots.indexOf(null);
       let out = null;
@@ -177,37 +240,32 @@ export class Run {
         slot = this.slots.reduce((low, s, i) => (/** @type {Slot} */ (s).level < /** @type {Slot} */ (this.slots[low]).level ? i : low), 0);
         out = this.slots[slot];
       }
-      return { ...won, box, heat, luck, n: Math.max(levels, (out?.level ?? 1) - 1), was: 0, slot, out, faces: row, at, off };
+      return { ...won, box, heat, luck, n: rarity + 1, was: 0, power: 0, before: 0, slot, out, faces: row, at, off };
     }
-    const was = this.stacks[won.id] ?? 0;
-    return { ...won, box, heat, luck, n: was + 1, was, slot: -1, out: null, faces: row, at, off };
+    const before = this.stacks[won.id] ?? 0;
+    const was = this.found[won.id] ?? 0;
+    return { ...won, box, heat, luck, n: was + 1, was, power: before + POWER[rarity], before, slot: -1, out: null, faces: row, at, off };
   }
 
-  /** One roll. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {number} luck @returns {Face | null} */
-  face(rng, box, heat, luck) {
+  /** One face of the chosen rarity, excluding `avoid` ids when alternatives exist so neighbors differ. @param {ReturnType<typeof makeRng>} rng @param {string} box @param {number} heat @param {number} rarity @param {string[]} avoid @returns {Face} */
+  _faceOf(rng, box, heat, rarity, avoid) {
     const kind = BOXES[box];
-    let floor = kind.floor;
-    if (this.dry.blackline >= SURE.blackline - 1) floor = 4;
-    else if (this.dry.prototype >= SURE.prototype - 1) floor = Math.max(floor, 3);
-    else if (this.dry.works >= SURE.works - 1) floor = Math.max(floor, 2);
-    const w = this.weights(heat, luck);
-    let rarity = weighted(rng, RARITIES.map((_, i) => i).filter((i) => i >= floor), (i) => w[i]);
     const empty = this.slots.includes(null);
     const due = this.slots.every((s) => !s) || (empty && this.dry.weapon >= ARMED.items);
     if (box === 'weapon' || due || rng.next() < (empty ? ARMED.empty : ARMED.full)) {
       const own = this.slots.filter((s) => s !== null && s.level < TOP_LEVEL).map((s) => /** @type {Slot} */ (s).id);
       const fresh = WEAPON_IDS.filter((id) => !this.slots.some((s) => s?.id === id));
       const isNew = rng.next() < (empty ? NEW_WEAPON.empty : NEW_WEAPON.full);
-      // Five weapons at their best: only a weapon case still asks whether one should go.
       const pool = !empty && !own.length && box !== 'weapon' ? [] : isNew ? (fresh.length ? fresh : own) : own.length ? own : fresh;
-      if (pool.length) return { type: 'weapon', id: rng.pick(pool), rarity };
+      if (pool.length) {
+        let choices = avoid.length ? pool.filter((id) => !avoid.includes(id)) : pool;
+        if (!choices.length && avoid.length) choices = WEAPON_IDS.filter((id) => !avoid.includes(id));
+        return { type: 'weapon', id: rng.pick(choices.length ? choices : pool), rarity };
+      }
     }
-    const open = ITEMS.filter((i) => (this.stacks[i.id] ?? 0) < i.max && heat >= (i.from ?? 0) && (!i.needs || this.slots.some((s) => s && i.needs?.includes(s.id))));
-    if (!open.length) return null;
-    // A rarity with nothing left gives the next one down that has something, or up.
-    const step = [rarity, ...[...Array(5).keys()].filter((r) => r < rarity).reverse(), ...[...Array(5).keys()].filter((r) => r > rarity)];
-    rarity = /** @type {number} */ (step.find((r) => open.some((i) => i.rarity === r)));
-    const item = weighted(rng, open.filter((i) => i.rarity === rarity), (i) => (kind.tags?.includes(i.tag ?? '') ? 2 : 1));
+    const open = ITEMS.filter((i) => rarity >= (i.least ?? 0) && heat >= (i.from ?? 0) && (!i.needs || this.slots.some((s) => s && i.needs?.includes(s.id))));
+    const choices = avoid.length ? open.filter((i) => !avoid.includes(i.id)) : open;
+    const item = weighted(rng, choices.length ? choices : open, (i) => (kind.tags?.includes(i.tag ?? '') ? 2 : 1));
     return { type: 'item', id: item.id, rarity };
   }
 
@@ -225,7 +283,11 @@ export class Run {
     const p = this.prize;
     if (!p) return null;
     if (p.type === 'weapon') this.slots[p.slot] = { id: /** @type {any} */ (p.id), level: p.n };
-    else this.stacks[p.id] = p.n;
+    else {
+      this.stacks[p.id] = p.power;
+      this.found[p.id] = p.n;
+      if (p.id === 'phoenix') this.rose = false;
+    }
     this.close(p);
     this.sync();
     return p;
@@ -248,6 +310,7 @@ export class Run {
   /** A new run: no items, no weapons. What was opened since a good one is kept, and `mods` stays the same object. */
   reset() {
     this.stacks = {};
+    this.found = {};
     this.slots = this.slots.map(() => null);
     this.luck = 0;
     this.queue = [];
@@ -257,7 +320,7 @@ export class Run {
   }
 
   save() {
-    const { seed, stacks, luck, slots, queue, opened, dry, rose } = this;
-    return { v: 2, seed, stacks: { ...stacks }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
+    const { seed, stacks, found, luck, slots, queue, opened, dry, rose } = this;
+    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
   }
 }
