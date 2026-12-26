@@ -56,6 +56,7 @@ import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
 import { HudMotion } from './ui/hud-motion.js';
 import { audio } from './audio/audio.js';
+import { blastKindOf } from './audio/damage-sounds.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
@@ -302,6 +303,21 @@ export class Drive {
     this.gauges = null;
     this.time = 0;
     this.env = new EnvMap(world.scatter.trees);
+    this.humGrid = new Map();
+    const putHum = (x, y, z) => {
+      const k = `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
+      let list = this.humGrid.get(k);
+      if (!list) this.humGrid.set(k, (list = []));
+      list.push(x, y, z);
+    };
+    for (const m of world.scatter.vending || []) putHum(m.x, m.y + 1, m.z);
+    for (const b of world.scatter.buildings || []) {
+      if (b.kind === 'shop' || b.kind === 'konbini' || b.sign >= 0) {
+        putHum(b.x + Math.sin(b.yaw) * (b.d / 2), b.y + 3, b.z + Math.cos(b.yaw) * (b.d / 2));
+      }
+    }
+    this._hearHit = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
+    this.weldSoundAt = -Infinity;
     // 430,000 small records that only the building of the world needed.
     world.scatter.trees = [];
     this.tolls = new TollMeter(world.scatter.highway.plazas, store.get('tollBest', {}));
@@ -822,6 +838,7 @@ export class Drive {
         this.endRun();
       }
       if (e.type === 'spiked' && this.run.mods.deflect) {
+        audio.item('deflector');
         this.toast('SPIKES DEFLECTED', 2.5);
         continue;
       }
@@ -955,7 +972,7 @@ export class Drive {
       }
     } else if (ev.type === 'land') {
       const d = Math.hypot(ev.breaker.x - s.x, ev.breaker.y - s.y, ev.breaker.z - s.z);
-      audio.breakerLand(ev.breaker.kind, d);
+      audio.breakerLand(ev.breaker.kind, d, undefined, this.soundClear(ev.breaker.x, ev.breaker.y, ev.breaker.z, s));
       if (ev.inPursuit) {
         this.banner('PURSUIT BREAKER', { sub: ev.takenOut > 0 ? `${ev.takenOut} TAKEN OUT` : '', tone: 'good' });
         if (ev.takenOut > 0) this.suppressTakedownBanner = true;
@@ -1408,6 +1425,8 @@ export class Drive {
 
     const groundAt = (x, z) => this.world.ground.at(x, z, s.y + 1).h;
     const pHalf = (this.car?.spec?.length ?? 4.4) * 0.5;
+    const hasChain = fx.some((o) => o.kind === 'emp' && o.by === 'player' && o.chain);
+    let chainIdx = 0;
     for (const e of fx) {
       if (e.kind === 'emp') {
         if (e.by === 'player') {
@@ -1431,7 +1450,15 @@ export class Drive {
             stallTime: stall ?? this.arsenal.num('emp').stallTime,
             warpScale: e.chain ? 0.7 : 1,
           });
-          audio.weapon('emp');
+          const td = Math.hypot(to.x - s.x, to.y - s.y, to.z - s.z);
+          const tPan = panOf(s, to.x, to.z);
+          const tSeen = this.soundClear(to.x, to.y, to.z, s);
+          if (e.chain || hasChain) {
+            const j = e.chain ? ++chainIdx : 0;
+            audio.weapon('emp', undefined, { chain: j, d: j ? td : 0, pan: j ? tPan : 0, seen: j ? tSeen : true, target: !j && !!target, targetD: td, targetPan: tPan, targetSeen: tSeen });
+          } else {
+            audio.weapon('emp', undefined, { target: !!target, targetD: td, targetPan: tPan, targetSeen: tSeen });
+          }
         } else {
           const attacker = e.from != null
             ? byId.get(e.from)
@@ -1453,7 +1480,17 @@ export class Drive {
             follow: target || null,
             stallTime,
           });
-          if (target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('emp');
+          const od = Math.hypot(ox - s.x, oy - s.y, oz - s.z);
+          const td = target === s ? 0 : Math.hypot(tx - s.x, ty - s.y, tz - s.z);
+          audio.weapon('emp', undefined, {
+            d: target === s ? 0 : od,
+            pan: panOf(s, ox, oz),
+            seen: this.soundClear(ox, oy, oz, s),
+            target: target === s || td < 120,
+            targetD: td,
+            targetPan: target === s ? 0 : panOf(s, tx, tz),
+            targetSeen: target === s ? true : this.soundClear(tx, ty, tz, s),
+          });
         }
       } else if (e.kind === 'shockwave') {
         if (e.by === 'player') {
@@ -1465,15 +1502,16 @@ export class Drive {
           const racer = e.from != null ? byId.get(e.from) : null;
           const ry = racer ? racer.y : groundAt(e.x, e.z);
           const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'racer', follow: racer || null, size: RACER_WEAPONS.shockwave.radius });
-          const d = Math.hypot(e.x - s.x, e.z - s.z);
+          const d = Math.hypot(e.x - s.x, ry - s.y, e.z - s.z);
           if (bump > 0 && d < 20) this.bump(bump);
-          if (d < 120) audio.weapon('shockwave');
+          audio.weapon('shockwave', undefined, { d, pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, ry, e.z, s) });
         } else {
           const rhino = (e.from != null ? byId.get(e.from) : null) || findRhino(e.x, e.z);
           const ry = rhino ? rhino.y : groundAt(e.x, e.z);
           const bump = this.weaponFx.fx('shockwave', e.x, ry, e.z, { by: 'police', follow: rhino || null, size: POLICE_WEAPONS.shockwave.radius });
-          if (bump > 0 && Math.hypot(e.x - s.x, e.z - s.z) < 30) this.bump(bump);
-          audio.weapon('shockwave');
+          const d = Math.hypot(e.x - s.x, ry - s.y, e.z - s.z);
+          if (bump > 0 && d < 30) this.bump(bump);
+          audio.weapon('shockwave', undefined, { d, pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, ry, e.z, s) });
         }
       } else if (e.kind === 'turbo' || e.kind === 'sprint') {
         this.fired(e.kind);
@@ -1492,7 +1530,6 @@ export class Drive {
         this.fired('dump');
       } else if (e.kind === 'oil') {
         this.fired('oil');
-        audio.weapon('oil');
       } else if (/** @type {string} */ (e.kind) === 'jammer') {
         this.fired('jammer');
         this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: this.arsenal.num('jammer').duration });
@@ -1504,6 +1541,9 @@ export class Drive {
         if (e.by === 'player') {
           this.fired('mine');
           audio.weapon('mineDrop');
+        } else {
+          const my = groundAt(e.x, e.z);
+          audio.weapon('mineDrop', undefined, { d: Math.hypot(e.x - s.x, my - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, my, e.z, s) });
         }
       } else if (e.kind === 'mine') {
         const my = groundAt(e.x, e.z);
@@ -1515,21 +1555,13 @@ export class Drive {
           stallTime: e.heli ? FX.arc.mineLife * HELI_MINE.stallScale : undefined,
           size: e.by === 'player' ? this.arsenal.num('mine').splashRadius : FX.dome.endRadius,
         });
-        if (e.by === 'player' || target === s || Math.hypot(e.x - s.x, e.z - s.z) < 120) audio.weapon('mine');
+        const d = Math.hypot(e.x - s.x, my - s.y, e.z - s.z);
+        audio.weapon('mine', undefined, { d: e.by === 'player' && d <= 8 ? 0 : d, pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, my, e.z, s) });
       }
     }
 
     const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
-    if (activeLock) {
-      this.lockTickTimer -= dt;
-      if (this.lockTickTimer <= 0) {
-        audio.weaponTick(activeLock.progress);
-        const hz = 6 + 8 * Math.min(1, Math.max(0, activeLock.progress));
-        this.lockTickTimer = 1 / hz;
-      }
-    } else {
-      this.lockTickTimer = 0;
-    }
+    audio.empLock(!!activeLock, this.arsenal.num('emp').lockTime);
 
     if (view.threat?.kind === 'emp') {
       this.threatTickTimer -= dt;
@@ -1791,8 +1823,8 @@ export class Drive {
     }
     for (const b of this.traffic.takeBreakUps()) {
       const a = b.a;
-      const d = Math.hypot(a.x - s.x, a.z - s.z);
-      if (b.blast) audio.blast(d, panOf(s, a.x, a.z));
+      const d = Math.hypot(a.x - s.x, a.y - s.y, a.z - s.z);
+      if (b.blast) audio.blast(d, panOf(s, a.x, a.z), blastKindOf(a.kind.id), undefined, { seen: this.soundClear(a.x, a.y, a.z, s) });
       if (!near(a)) continue;
       const c = { x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length, width: a.kind.width, color: a.paint };
       for (const wheel of b.wheels) this.throwPart({ kind: 'wheel', wheel }, c);
@@ -1804,7 +1836,7 @@ export class Drive {
         if (d < 90) this.bump(5 * (1 - d / 90));
       }
       // An explosion covers the crash; with both it rings like a struck plate.
-      if (!b.blast) audio.impact(24 * (1 - d / (DEBRIS_RANGE * 1.5)), { pan: panOf(s, a.x, a.z) });
+      if (!b.blast) audio.impact(24, { pan: panOf(s, a.x, a.z), d, seen: this.soundClear(a.x, a.y, a.z, s) });
     }
 
     // What leaks: a burning or battered engine, and the units about to give up.
@@ -2593,7 +2625,7 @@ export class Drive {
       const at = reelAt(prize, reel.t);
       this.caseView?.move(at);
       const card = Math.floor(at);
-      if (card !== reel.card && reel.card >= 0) audio.draft('tick');
+      if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.faces[card]?.rarity ?? 0);
       reel.card = card;
       if (reel.t < SPIN) return;
       reel.landed = true;
@@ -2604,7 +2636,7 @@ export class Drive {
     if (!take && !input.pressed('reject')) return;
     if (take) run.take();
     else run.reject();
-    audio.draft(take ? 'open' : 'skip');
+    audio.draft(take ? 'take' : 'leave');
     this.caseView?.hide(take ? 'taken' : 'left');
     Object.assign(reel, { on: false, rest: LOOT.rest });
     this.saveRun();
@@ -2617,12 +2649,15 @@ export class Drive {
     if (heal && !s.totaled) {
       s.hull = Math.min(1, s.hull + heal);
       let left = mend;
+      let mended = 0;
       for (let i = 0; i < 4 && left > 0; i++) {
         if (s.tires[i] !== 'flat') continue;
         s.tires[i] = 'ok';
         s.tireRun[i] = 0;
         left--;
+        mended++;
       }
+      if (mended > 0) audio.item('tireCrew');
       if (this.police.pursuit) this.police.pursuit.bust = Math.max(0, this.police.pursuit.bust - mend * 0.25);
     }
   }
@@ -2639,7 +2674,7 @@ export class Drive {
     this.damageFx.burst(s.x, s.y + 0.6, s.z);
     this.flash(0.6);
     this.bump(14);
-    audio.blast(1, 0, 0.7);
+    audio.item('phoenix');
     this.banner('PHOENIX', { sub: 'NOT TODAY', tone: 'good', seconds: 3 });
     this.saveRun();
   }
@@ -2960,7 +2995,7 @@ export class Drive {
       this.blowsSeen = s.blowCount;
       this.bump(9);
       this.damageFx.burst(s.x - Math.sin(s.yaw) * 2, s.y + 0.3, s.z - Math.cos(s.yaw) * 2);
-      audio.blast(2, 0, 0.5);
+      audio.blast(2, 0, 'small');
       this.banner('ENGINE ON FIRE', { sub: 'GET TO A GARAGE BEFORE IT DIES', tone: 'bad', seconds: 3 });
     }
     if (s.temp >= TEMP_RED + 3 && !this.hotWarned && !s.blown) {
@@ -3074,15 +3109,22 @@ export class Drive {
     if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
     this.unhit = s.hull < (this.lastHull ?? 1) - 1e-6 ? 0 : this.unhit + dt;
     const { weld, crew } = this.run.mods;
-    if (weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo) s.hull = Math.min(LOOT.weldTo, s.hull + weld * dt);
+    if (weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo) {
+      s.hull = Math.min(LOOT.weldTo, s.hull + weld * dt);
+      if (this.time >= this.weldSoundAt + 5) {
+        audio.item('welder');
+        this.weldSoundAt = this.time;
+      }
+    }
     const mended = mendTires(s, dt, crew);
     if (mended.length) {
       this.toast(mended.some((m) => m.to === 'flat') ? 'WHEEL BACK' : 'TIRE FILLED', 1.5);
-      audio.ui('select');
+      audio.item('tireCrew');
     }
     if (/** @type {any} */ (s).shieldIn > 0) /** @type {any} */ (s).shieldIn -= dt;
     if (/** @type {any} */ (s).shielded) {
       /** @type {any} */ (s).shielded = false;
+      audio.item('shield');
       this.toast('SHIELD HELD', 1.6);
       this.flash(0.25);
     }
@@ -3118,7 +3160,7 @@ export class Drive {
           }
         } else if (ev.type === 'hunterMine') {
           this.arsenal.addPoliceMine({ x: ev.x, z: ev.z, y: ev.dropY, from: ev.from });
-          if (Math.hypot(ev.x - s.x, ev.z - s.z) < 200) audio.weapon('mineDrop');
+          audio.weapon('mineDrop', undefined, { d: Math.hypot(ev.x - s.x, ev.dropY - s.y, ev.z - s.z), pan: panOf(s, ev.x, ev.z), seen: this.soundClear(ev.x, ev.dropY, ev.z, s) });
         } else if (this.police.active) {
           this.policeEvent(ev);
         }
@@ -3181,7 +3223,7 @@ export class Drive {
         }
         this.damageFx.dust(ev.x, dropped ? dropped.y : ev.y, ev.z, 14);
         const dist = Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z);
-        if (dist <= DROP_SOUND_RANGE) audio.impact(9 * (1 - dist / DROP_SOUND_RANGE), { on: 'ground', pan: panOf(s, ev.x, ev.z) });
+        if (dist <= DROP_SOUND_RANGE) audio.impact(9, { on: 'ground', pan: panOf(s, ev.x, ev.z), d: dist, seen: this.soundClear(ev.x, ev.y, ev.z, s) });
       }
     }
     this.doors.step(dt, this.doorsShut(), s);
@@ -3336,10 +3378,18 @@ export class Drive {
     const sounds = this.traffic.takeSounds();
     const camPos = this.stage.camera.position;
     const underRoof = this.world.rain?.cover ? this.world.rain.cover.at(camPos.x, camPos.z) > camPos.y : false;
+    const units = this.traffic.units().filter((u) => !u.undercover);
+    const sirens = sirenVoices(units, s, this.time).map((v) => {
+      const u = units.find((x) => x.id === v.key);
+      if (!u) return v;
+      const d = Math.hypot(u.x - s.x, u.y - s.y, u.z - s.z);
+      return { ...v, d, seen: this.soundClear(u.x, u.y, u.z, s) };
+    });
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
+      humDist: this.humDist(s.x, s.y, s.z), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
-      sirens: sirenVoices(this.traffic.units().filter((u) => !u.undercover), s, this.time), rotor: this.rotorSound(dt, s), pursuit: this.police.active,
+      sirens, rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,
       weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
       fires: this.damageFx.fires,
@@ -3348,6 +3398,36 @@ export class Drive {
     });
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut() });
     return null;
+  }
+
+  /** Distance (m) to the nearest shop sign or vending machine within 14 m, or Infinity. @param {number} x @param {number} y @param {number} z */
+  humDist(x, y, z) {
+    let best = 14;
+    let found = false;
+    const cx = Math.floor(x / 20);
+    const cz = Math.floor(z / 20);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const list = this.humGrid.get(`${cx + dx},${cz + dz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i += 3) {
+          const d = Math.hypot(list[i] - x, list[i + 1] - y, list[i + 2] - z);
+          if (d < best) {
+            best = d;
+            found = true;
+          }
+        }
+      }
+    }
+    return found ? best : Infinity;
+  }
+
+  /** Whether a sound at `(x, y, z)` has an unobstructed line to the player (buildings, hills and decks). @param {number} x @param {number} y @param {number} z @param {any} s */
+  soundClear(x, y, z, s) {
+    if (Math.hypot(x - s.x, y - s.y, z - s.z) <= 8) return true;
+    if (!clearLine({ x, y, z }, s, this.solid)) return false;
+    if (Math.abs(y - s.y) > 3 && this.world.ground.roads.query((x + s.x) * 0.5, (z + s.z) * 0.5, this._hearHit, 0, Math.min(y, s.y) + 1.5, Math.max(y, s.y) - 0.2)) return false;
+    return true;
   }
 
   /** A hit the player sees and feels: the camera, the lens and the pad. @param {number} hit m/s */

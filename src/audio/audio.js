@@ -28,6 +28,9 @@ import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.j
 import { rainGains } from './rain.js';
 import { DamageSounds, fade, HEARD } from './damage-sounds.js';
 import { TurboSounds } from './turbo-sounds.js';
+import { room as turboRoom } from './turbo-samples.js';
+import { WeaponSounds } from './weapon-sounds.js';
+import { heardAt } from './hearing.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
@@ -170,6 +173,11 @@ export class AudioSystem {
     this.contacts = null;
     /** The turbo weapon. @type {TurboSounds | null} */
     this.turbine = null;
+    /** Weapons, cases and items. @type {WeaponSounds | null} */
+    this.weapons = null;
+    /** Shared convolver room matching the turbo room. @type {{ hall: ConvolverNode, in: GainNode, out: GainNode } | null} */
+    this.room = null;
+    this.humCrackleAt = 0;
     /** Watches the nearby traffic for cars going past the player. */
     this.passby = new PassBy();
     /** Called with each recorded track as it starts, for a "now playing" line. */
@@ -396,40 +404,18 @@ export class AudioSystem {
     amb.crickets = g(0);
     amb.crickets.connect(bus.modeAmb);
     [[4300, 31, 0.19], [4750, 27, 0.27], [5180, 36, 0.11], [5600, 24, 0.35]].forEach(([f, rate, burstRate]) => {
-      const o = c.createOscillator();
-      o.type = 'sine';
-      o.frequency.value = f;
-      o.start();
       const gate = g(0.5);
       lfo('square', rate, 0.5, gate.gain);
       const burst = g(0.5);
       lfo('sine', burstRate, 0.5, burst.gain);
-      o.connect(gate).connect(burst).connect(amb.crickets);
+      loop(white).connect(bq('bandpass', f, 45)).connect(g(10)).connect(gate).connect(burst).connect(amb.crickets);
     });
-    const saw = c.createOscillator();
-    saw.type = 'sawtooth';
-    saw.frequency.value = 100;
-    saw.start();
-    amb.town = g(0);
-    saw.connect(bq('lowpass', 240)).connect(amb.town);
-    const neon = c.createOscillator();
-    neon.type = 'square';
-    neon.frequency.value = 120;
-    neon.start();
-    neon.connect(bq('bandpass', 1900, 3)).connect(amb.town);
-    amb.town.connect(bus.modeAmb);
-    const hum = c.createOscillator();
-    hum.type = 'sine';
-    hum.frequency.value = 120;
-    hum.start();
-    const hum2 = c.createOscillator();
-    hum2.type = 'sine';
-    hum2.frequency.value = 240;
-    hum2.start();
-    amb.pad = g(0);
-    hum.connect(amb.pad);
-    hum2.connect(g(0.4)).connect(amb.pad);
-    amb.pad.connect(bus.modeAmb);
+    amb.town = ambLayer(pink, bq('bandpass', 180, 0.45), 0.7, 0.053, 0.22);
+    amb.hum = g(0);
+    [[100, 1], [200, 0.6], [300, 0.35]].forEach(([f, weight]) => {
+      loop(white).connect(bq('bandpass', f, 30)).connect(g(weight)).connect(amb.hum);
+    });
+    amb.hum.connect(bus.modeAmb);
 
     // Three police sirens: a square and a slightly detuned saw through a band-pass (the horn) into
     // a panner, through the camera low-pass so the cockpit muffles them like the tires.
@@ -443,13 +429,15 @@ export class AudioSystem {
       const horn = bq('bandpass', 1500, 0.8);
       const soft = bq('lowpass', 3600, 0.7);
       const gain = g(0);
+      const roomSend = g(0);
       const pan = c.createStereoPanner ? c.createStereoPanner() : g(1);
       osc.connect(horn);
       osc2.connect(g(0.5)).connect(horn);
       horn.connect(soft).connect(gain).connect(pan).connect(bus.view);
+      soft.connect(roomSend);
       osc.start();
       osc2.start();
-      return { osc, osc2, gain, pan, key: -1 };
+      return { osc, osc2, soft, gain, roomSend, pan, key: -1 };
     });
     // The cars around the player (traffic-voices.js): an engine voice through a low-pass that opens
     // with the revs, and its tires on the road, panned together.
@@ -480,9 +468,24 @@ export class AudioSystem {
       this.rotor = { lfo: lfoOsc, level };
     }
 
+    const ears = turboRoom(c.sampleRate, 7);
+    const roomBuf = c.createBuffer(2, ears[0].length, c.sampleRate);
+    ears.forEach((d, i) => roomBuf.getChannelData(i).set(d));
+    const hall = c.createConvolver();
+    hall.normalize = false;
+    hall.buffer = roomBuf;
+    const roomIn = g(1);
+    const roomOut = g(1);
+    roomIn.connect(hall).connect(roomOut);
+    roomOut.connect(g(0.65)).connect(bus.view);
+    roomOut.connect(g(0.35)).connect(bus.modeFx);
+    this.room = { hall, in: roomIn, out: roomOut };
+    for (const slot of this.sirenSlots) slot.roomSend.connect(roomIn);
+
     this.damage = new DamageSounds(this, { g, bq, loop, lfo, pink, white, crackle });
     this.contacts = new ContactSounds(this, { g, bq });
     this.turbine = new TurboSounds(this, { g });
+    this.weapons = new WeaponSounds(this, { g, bq });
 
     this.built = true;
     this.applyChannels(0);
@@ -506,6 +509,7 @@ export class AudioSystem {
     if (mode === 'title' || mode === 'loading') {
       this.pump(false, t);
       this.turbo('', {}, t);
+      this.weapons?.stopAll(t);
     }
     this.music?.setMode(mode, t);
   }
@@ -584,7 +588,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: ReturnType<typeof import('./siren.js').sirenVoices>, rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, humDist?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -604,6 +608,8 @@ export class AudioSystem {
     for (const k of f.screeches || []) this.screech(k, s, t, wet);
     this.damage?.update(s, f.fires || [], f.wrecks || [], t);
     this.contacts?.rub(f.rub ?? null, f.dt, t);
+    if (f.oilPour !== undefined) this.weapons?.setLoop('oil', 'oilTrail', !!f.oilPour, t, 0.08);
+    if (f.jamming !== undefined) this.weapons?.setLoop('jammer', 'jammer', !!f.jamming, t, 0.08);
 
     const e = this.engine;
     const shifting = s.shiftTimer > 0;
@@ -667,8 +673,21 @@ export class AudioSystem {
     glide(a.trees.gain, (0.05 + env.forest * 0.3) * quiet, t, 0.5);
     glide(a.breeze.gain, 0.12 * quiet, t, 0.5);
     glide(a.water.gain, env.water * 0.65 * quiet, t, 0.5);
-    glide(a.town.gain, env.town * 0.06, t, 0.5);
-    glide(a.pad.gain, f.pad ? 0.05 : 0, t, 0.3);
+    glide(a.town.gain, env.town * 0.22, t, 0.5);
+    const humDist = f.humDist ?? Infinity;
+    const humK = humDist < 14 ? (1 - humDist / 14) ** 1.5 : 0;
+    // Calibrated ~20 dB under engine idle from white noise through Q 30 at 100/200/300 Hz.
+    glide(a.hum.gain, humK * 0.65, t, 0.2);
+    if (humK > 0) {
+      if (this.humCrackleAt === 0) {
+        this.humCrackleAt = t + 3 + Math.random() * 6;
+      } else if (t >= this.humCrackleAt) {
+        this.noiseBurst(t, { f: 2400, q: 1.2, dur: 0.06, gain: humK * 0.14, type: 'highpass', buf: this.crackle, dest: this.bus.modeAmb });
+        this.humCrackleAt = t + 3 + Math.random() * 6;
+      }
+    } else {
+      this.humCrackleAt = 0;
+    }
 
     if (this.rainNodes) {
       const rg = rainGains(weather, { speed, underRoof: !!f.underRoof });
@@ -684,7 +703,7 @@ export class AudioSystem {
   /**
    * The police sirens and the helicopter rotor for this frame. Each siren voice follows one unit
    * (by its key) so a car's sweep does not jump between voices; a voice with no unit fades out.
-   * @param {ReturnType<typeof import('./siren.js').sirenVoices>} voices
+   * @param {(ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[]} voices
    * @param {{ rate: number, gain: number }} rotor @param {number} t
    */
   sirens(voices, rotor, t) {
@@ -697,15 +716,21 @@ export class AudioSystem {
       if (!slot) continue;
       used.add(slot);
       slot.key = v.key;
+      const seen = v.d !== undefined && v.d <= 8 ? true : (v.seen ?? true);
+      const h = v.d !== undefined ? heardAt(v.d, seen, 1) : { gain: 1, tone: 3600, late: 0, room: 0.1 };
+      const occ = seen ? 1 : 0.45;
       glide(slot.osc.frequency, v.pitch, t, 0.012);
       glide(slot.osc2.frequency, v.pitch * 1.006, t, 0.012);
-      glide(slot.gain.gain, v.gain * SIREN_LEVEL, t, 0.05);
+      glide(slot.soft.frequency, Math.min(3600, h.tone), t, 0.08);
+      glide(slot.gain.gain, v.gain * occ * SIREN_LEVEL, t, 0.05);
+      glide(slot.roomSend.gain, v.gain * occ * SIREN_LEVEL * h.room, t, 0.1);
       if ('pan' in slot.pan) glide(slot.pan.pan, v.pan * 0.8, t, 0.05);
     }
     for (const s of slots) {
       if (used.has(s)) continue;
       s.key = -1;
       glide(s.gain.gain, 0, t, 0.15);
+      glide(s.roomSend.gain, 0, t, 0.15);
     }
     glide(this.rotor.lfo.frequency, Math.max(1, rotor.rate), t, 0.2);
     glide(this.rotor.level.gain, rotor.gain * ROTOR_LEVEL, t, 0.2);
@@ -942,31 +967,29 @@ export class AudioSystem {
   }
 
   /**
-   * Pursuit breaker landing sound scaled by distance: dull wood knocks for logs, else a low crash with debris.
-   * @param {string} kind @param {number} [dist] @param {number} [at]
+   * Pursuit breaker landing sound scaled by distance and sight: dull wood knocks for logs, else a
+   * `heavy` explosion.
+   * @param {string} kind @param {number} [dist] @param {number} [at] @param {boolean} [seen]
    */
-  breakerLand(kind, dist = 0, at) {
-    if (!this.built || dist > 180) return;
+  breakerLand(kind, dist = 0, at, seen = true) {
+    if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
-    const att = (1 / (1 + Math.max(0, dist) / 18)) * (1 - Math.max(0, dist) / 180);
-    if (att < 0.02) return;
+    const h = heardAt(dist, dist <= 8 ? true : seen, 1);
+    if (h.gain < 0.015) return;
     if (kind === 'logs') {
-      this.blip(t, { f: 110, f2: 34, dur: 0.35, gain: 0.95 * att, type: 'sine', dest: this.bus.view });
-      for (const [off, f0, f1, nf, g] of [
-        [0.02, 170, 72, 460, 0.72],
-        [0.09, 135, 60, 380, 0.6],
-        [0.17, 205, 90, 580, 0.45],
-        [0.27, 115, 52, 410, 0.38],
+      const att = h.gain;
+      for (const [off, nf, g] of [
+        [0, 320, 0.95],
+        [0.02, 460, 0.72],
+        [0.09, 380, 0.6],
+        [0.17, 580, 0.45],
+        [0.27, 410, 0.38],
       ]) {
-        this.blip(t + off, { f: f0, f2: f1, dur: 0.14, gain: g * att, type: 'triangle', dest: this.bus.view });
-        this.noiseBurst(t + off, { f: nf, q: 1.5, dur: 0.1, gain: 0.42 * g * att, dest: this.bus.view });
+        this.noiseBurst(t + h.late + off, { f: Math.min(nf, h.tone), q: 1.5, dur: 0.12, gain: g * att, dest: this.bus.view });
       }
       return;
     }
-    this.blip(t, { f: 120, f2: 30, dur: 0.55, gain: 1.0 * att, type: 'sine', dest: this.bus.view });
-    this.noiseBurst(t, { f: 620, q: 0.7, dur: 0.48, gain: 0.9 * att, type: 'lowpass', dest: this.bus.view });
-    this.noiseBurst(t + 0.02, { f: 2200, q: 6, dur: 0.45, gain: 0.32 * att, dest: this.bus.view });
-    this.noiseBurst(t + 0.05, { f: 1800, q: 1.1, dur: 0.55, gain: 0.45 * att, dest: this.bus.view, buf: this.crackle });
+    this.damage?.blast(dist, 0, 'heavy', t, { seen });
   }
 
   /** Another car's tires burst `d` meters away. @param {number} d @param {number} pan */
@@ -974,17 +997,21 @@ export class AudioSystem {
     if (this.built) this.damage?.burst(this.ctx.currentTime, pan, fade(d, HEARD.scrape, 14));
   }
 
-  /** A car blows up `d` meters away. @param {number} d @param {number} pan @param {number} [size] @param {number} [at] */
-  blast(d, pan, size, at) {
-    if (this.built) this.damage?.blast(d, pan, size, at);
+  /**
+   * A car, tank, mine or breaker blows up `d` meters away.
+   * @param {number} d @param {number} pan @param {import('./damage-samples.js').BlastKind | number} [kindOrSize]
+   * @param {number} [at] @param {{ seen?: boolean, size?: number }} [opts]
+   */
+  blast(d, pan, kindOrSize, at, opts) {
+    if (this.built) this.damage?.blast(d, pan, kindOrSize, at, opts);
   }
 
   /**
    * A crash, or with `on` 'ground' the car landing. @param {number} speed the closing speed, m/s
-   * @param {{ pan?: number, on?: 'car' | 'wall' | 'ground', at?: number }} [o] `pan` is the side of the car it hit, -1 left to 1 right
+   * @param {{ pan?: number, on?: 'car' | 'wall' | 'ground', at?: number, d?: number, seen?: boolean }} [o] `pan` is the side of the car it hit, -1 left to 1 right
    */
-  impact(speed, { pan = 0, on = 'car', at } = {}) {
-    if (this.built) this.contacts?.crash(speed, pan, on, at ?? this.ctx.currentTime);
+  impact(speed, { pan = 0, on = 'car', at, d = 0, seen = true } = {}) {
+    if (this.built) this.contacts?.crash(speed, pan, on, at ?? this.ctx.currentTime, { d, seen });
   }
 
   /** A car about to go past. @param {PassByEvent} ev @param {number} [at] */
@@ -1018,74 +1045,34 @@ export class AudioSystem {
   }
 
   /**
-   * Run bonus draft UI sounds through the effects channel, quiet like `cash()`.
-   * @param {'open' | 'tick' | 'skip' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
-   * @param {number} [at]
+   * Case and draft sounds played through `WeaponSounds` (no triangle waves).
+   * @param {'open' | 'tick' | 'take' | 'skip' | 'leave' | 'street' | 'tuned' | 'works' | 'prototype' | 'blackline'} kind
+   * @param {number} [at] @param {number} [rarity]
    */
-  draft(kind, at) {
-    if (!this.built) return;
-    const t = at ?? this.ctx.currentTime;
-    if (kind === 'tick') {
-      this.noiseBurst(t, { f: 3100, q: 0.9, dur: 0.02, gain: 0.16, type: 'highpass', dest: this.bus.ui });
-      return;
-    }
-    if (kind === 'open') {
-      this.noiseBurst(t, { f: 2800, q: 0.9, dur: 0.025, gain: 0.24, type: 'highpass', dest: this.bus.ui });
-    } else if (kind === 'skip') {
-      this.noiseBurst(t, { f: 720, q: 1.0, dur: 0.035, gain: 0.18, type: 'lowpass', dest: this.bus.ui });
-      this.blip(t, { f: 220, f2: 140, dur: 0.05, gain: 0.09, type: 'triangle', dest: this.bus.ui });
-    } else if (kind === 'street') {
-      this.blip(t, { f: 220, dur: 0.14, gain: 0.12, type: 'triangle', dest: this.bus.ui });
-      this.blip(t, { f: 330, dur: 0.14, gain: 0.1, type: 'triangle', dest: this.bus.ui });
-    } else if (kind === 'tuned') {
-      this.blip(t, { f: 262, f2: 392, dur: 0.2, gain: 0.14, type: 'triangle', dest: this.bus.ui });
-    } else if (kind === 'works') {
-      this.blip(t, { f: 65, f2: 42, dur: 0.18, gain: 0.2, type: 'sine', dest: this.bus.ui });
-      this.blip(t, { f: 294, dur: 0.11, gain: 0.12, type: 'triangle', dest: this.bus.ui });
-      this.blip(t + 0.07, { f: 440, dur: 0.11, gain: 0.12, type: 'triangle', dest: this.bus.ui });
-      this.blip(t + 0.14, { f: 587, dur: 0.12, gain: 0.13, type: 'triangle', dest: this.bus.ui });
-    } else if (kind === 'prototype') {
-      [330, 494, 659, 988].forEach((f, i) => {
-        this.blip(t + i * 0.075, { f, dur: 0.135, gain: 0.12, type: 'triangle', dest: this.bus.ui });
-      });
-    } else if (kind === 'blackline') {
-      const start = t + 0.11;
-      this.blip(start, { f: 52, f2: 34, dur: 0.26, gain: 0.24, type: 'sine', dest: this.bus.ui });
-      [294, 440, 587, 740, 880].forEach((f) => {
-        this.blip(start + 0.07, { f, dur: 0.52, gain: 0.07, type: 'triangle', dest: this.bus.ui });
-      });
-    }
+  draft(kind, at, rarity = 0) {
+    if (this.built) this.weapons?.draft(kind, at ?? this.ctx.currentTime, rarity);
   }
 
-  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap'} kind @param {number} [at] */
-  weapon(kind, at) {
-    if (!this.built) return;
-    const t = at ?? this.ctx.currentTime;
-    if (kind === 'emp') {
-      this.blip(t, { f: 1400, f2: 90, dur: 0.25, gain: 0.45, type: 'sawtooth', dest: this.bus.view });
-      this.noiseBurst(t, { f: 2800, q: 1.2, dur: 0.25, gain: 0.42, dest: this.bus.view, buf: this.crackle });
-    } else if (kind === 'shockwave') {
-      this.blip(t, { f: 70, f2: 30, dur: 0.5, gain: 0.9, type: 'sine', dest: this.bus.view });
-      this.noiseBurst(t, { f: 380, q: 0.7, dur: 0.45, gain: 0.65, dest: this.bus.view, type: 'lowpass' });
-    } else if (kind === 'mineDrop') {
-      this.noiseBurst(t, { f: 1800, q: 1.5, dur: 0.06, gain: 0.45, dest: this.bus.modeFx });
-    } else if (kind === 'mine') {
-      this.damage?.blast(6, 0, 0.35, t);
-    } else if (kind === 'dump') {
-      this.damage?.blast(9, 0, 0.3, t);
-      this.noiseBurst(t, { f: 2600, q: 0.7, dur: 0.9, gain: 0.4, dest: this.bus.view });
-    } else if (kind === 'radio') {
-      this.blip(t, { f: 2100, f2: 300, dur: 0.4, gain: 0.3, type: 'square', dest: this.bus.view });
-      this.noiseBurst(t, { f: 3200, q: 0.8, dur: 0.6, gain: 0.45, dest: this.bus.view, buf: this.crackle });
-    } else if (kind === 'ghost') {
-      this.blip(t, { f: 620, f2: 1240, dur: 0.5, gain: 0.16, type: 'triangle', dest: this.bus.view });
-      this.blip(t + 0.14, { f: 930, f2: 465, dur: 0.6, gain: 0.12, type: 'triangle', dest: this.bus.view });
-    } else if (kind === 'scrap') {
-      this.damage?.blast(12, 0, 0.25, t);
-      this.noiseBurst(t, { f: 2400, q: 2.2, dur: 0.35, gain: 0.5, dest: this.bus.view });
-    } else if (kind === 'oil') {
-      this.noiseBurst(t, { f: 420, q: 1.1, dur: 0.5, gain: 0.5, dest: this.bus.modeFx, type: 'lowpass' });
-    }
+  /**
+   * Weapon effects played through `WeaponSounds` and the shared room.
+   * @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap' | 'jammer'} kind
+   * @param {number} [at] @param {import('./weapon-sounds.js').WeaponOpts} [opts]
+   */
+  weapon(kind, at, opts = {}) {
+    if (this.built) this.weapons?.weapon(kind, at ?? this.ctx.currentTime, opts);
+  }
+
+  /**
+   * Item activation sound: shield, phoenix, tire crew, spike deflector or field welder.
+   * @param {'shield' | 'phoenix' | 'tireCrew' | 'deflector' | 'welder'} kind @param {number} [at]
+   */
+  item(kind, at) {
+    if (this.built) this.weapons?.item(kind, at ?? this.ctx.currentTime);
+  }
+
+  /** Starts or stops the rising EMP lock crackle. @param {boolean} on @param {number} [lockTime] @param {number} [at] */
+  empLock(on, lockTime = 0.9, at) {
+    if (this.built) this.weapons?.setLock(on, lockTime, at ?? this.ctx.currentTime);
   }
 
   /**
@@ -1096,12 +1083,12 @@ export class AudioSystem {
     if (this.built) this.turbine?.play(phase, order, at ?? this.ctx.currentTime);
   }
 
-  /** Short lock-on tick for the player's EMP lock. @param {number} progress @param {number} [at] */
+  /** Short lock-on crackle grain when called directly outside `empLock`. @param {number} progress @param {number} [at] */
   weaponTick(progress, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
     const p = clamp(progress, 0, 1);
-    this.blip(t, { f: 1200 + 400 * p, dur: 0.025, gain: 0.22, type: 'square', dest: this.bus.ui });
+    this.noiseBurst(t, { f: 2400, q: 1.1, dur: 0.008, gain: 0.08 + 0.12 * p, type: 'highpass', dest: this.bus.ui });
   }
 
   /** Alternating 880/660 Hz warning tone for a police EMP lock. @param {number} freq @param {number} [at] */

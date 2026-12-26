@@ -5,16 +5,16 @@
  */
 
 import { clamp } from '../core/mathx.js';
-import { crunch, explosion, leak, pop } from './damage-samples.js';
+import { blastSample, crunch, leak, pop } from './damage-samples.js';
+import { HEAR_OUT, heardAt } from './hearing.js';
 import { panOf } from './traffic-voices.js';
 
 /** How far each is heard, meters. */
-export const HEARD = { blast: 420, fire: 85, scrape: 120, part: 90 };
-/** Meters a second a blast's sound travels. */
-const SOUND = 343;
+export const HEARD = { blast: HEAR_OUT, fire: 85, scrape: 120, part: 90 };
 /** Seconds between two parts heard landing, so a shower of them stays a clatter. */
 const PART_GAP = 0.045;
-const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 2.6, pop: 1.35, leak: 0.7, part: 1.7 };
+/** Blast gain calibrated so a car blast (-1 dB sample peak) at 10 m matches the previous loudness. */
+const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 3.08, pop: 1.35, leak: 0.7, part: 1.7 };
 /** Seconds after a burst before the flat is heard slapping: first the pop and the whistle. */
 const FLAP_AFTER = 1.1;
 
@@ -23,6 +23,7 @@ const FIRE_TONE = 620;
 
 /** @typedef {{ x: number, y?: number, z: number, power?: number }} Source */
 /** @typedef {{ x: number, z: number, yaw: number }} Ear */
+/** @typedef {import('./damage-samples.js').BlastKind} BlastKind */
 
 /** Loudness by distance: whole within a few meters, nothing at `range`. @param {number} d @param {number} range @param {number} near m at which it is halved */
 export function fade(d, range, near) {
@@ -70,6 +71,13 @@ export function wrecksHeard(wrecks, ear) {
     if (gain > best.gain) best = { gain, pan: panOf(ear, w.x, w.z), speed: w.speed };
   }
   return best;
+}
+
+/** Maps a vehicle kind id to its blast category. @param {string} [kindId] @returns {BlastKind} */
+export function blastKindOf(kindId = '') {
+  if (kindId === 'tanker') return 'tank';
+  if (kindId === 'truck' || kindId === 'semi' || kindId === 'bus' || kindId === 'garbage' || kindId === 'firetruck' || kindId === 'police-heavy') return 'heavy';
+  return 'car';
 }
 
 export class DamageSounds {
@@ -127,6 +135,25 @@ export class DamageSounds {
     this.tickAt = 0;
     this.partAt = -1;
     this.flatAt = -10;
+    /** @type {Record<BlastKind, (AudioBuffer | null)[]>} */
+    this.blasts = {
+      car: [null, null, null],
+      tank: [null, null],
+      small: [null, null],
+      heavy: [null, null],
+    };
+    /** @type {Record<BlastKind, number>} */
+    this.lastBlast = { car: -1, tank: -1, small: -1, heavy: -1 };
+    /** @type {(() => void)[]} */
+    this.blastTodo = [];
+    /** @type {const} */ (['car', 'tank', 'small', 'heavy']).forEach((kind) => {
+      for (let i = 0; i < this.blasts[kind].length; i++) {
+        this.blastTodo.push(() => this.getBlast(kind, i));
+      }
+    });
+    this.getBlast('small', 0);
+    this.getBlast('car', 0);
+    this.scheduleBlasts();
     /** @param {(sr: number, seed: number) => Float32Array} make @param {number} count */
     const bank = (make, count) =>
       Array.from({ length: count }, (_, i) => {
@@ -135,10 +162,39 @@ export class DamageSounds {
         buf.getChannelData(0).set(data);
         return buf;
       });
-    this.explosions = bank(explosion, 3);
     this.pops = bank(pop, 3);
     this.leaks = bank(leak, 2);
     this.crunches = bank(crunch, 4);
+  }
+
+  /** Builds remaining blast buffers a step at a time during idle frames. */
+  scheduleBlasts() {
+    if (!this.blastTodo.length) return;
+    const idle = /** @type {any} */ (globalThis).requestIdleCallback;
+    const next = () => {
+      const job = this.blastTodo.shift();
+      job?.();
+      if (this.blastTodo.length) {
+        if (idle) idle(next, { timeout: 250 });
+        else setTimeout(next, 50);
+      }
+    };
+    if (idle) idle(next, { timeout: 250 });
+    else setTimeout(next, 50);
+  }
+
+  /** @param {BlastKind} kind @param {number} i */
+  getBlast(kind, i) {
+    let buf = this.blasts[kind][i];
+    if (!buf) {
+      const c = this.au.ctx;
+      const seed = 11 + i * 37 + kind.charCodeAt(0) * 19;
+      const data = blastSample(c.sampleRate, kind, seed, i);
+      buf = c.createBuffer(1, data.length, c.sampleRate);
+      buf.getChannelData(0).set(data);
+      this.blasts[kind][i] = buf;
+    }
+    return buf;
   }
 
   /** @param {AudioParam} p @param {number} v @param {number} t @param {number} [tau] */
@@ -211,9 +267,11 @@ export class DamageSounds {
   }
 
   /**
-   * Plays one of the sounds of damage-samples.js. @param {AudioBuffer} buf @param {number} t @param {{ gain: number, dest: AudioNode, rate?: number, tone?: number }} o `tone` is a low-pass, Hz
+   * Plays one of the sounds of damage-samples.js.
+   * @param {AudioBuffer} buf @param {number} t
+   * @param {{ gain: number, dest: AudioNode, rate?: number, tone?: number, room?: number }} o `tone` is a low-pass, Hz
    */
-  play(buf, t, { gain, dest, rate = 1, tone = 0 }) {
+  play(buf, t, { gain, dest, rate = 1, tone = 0, room = 0 }) {
     const c = this.au.ctx;
     const src = c.createBufferSource();
     src.buffer = buf;
@@ -228,20 +286,43 @@ export class DamageSounds {
       src.connect(f).connect(out);
     } else src.connect(out);
     out.connect(dest);
+    if (room > 0 && this.au.room) {
+      const send = c.createGain();
+      send.gain.value = room;
+      out.connect(send).connect(this.au.room.in);
+    }
     src.start(t);
   }
 
   /**
-   * Something blows up. From afar it comes late and dull.
-   * @param {number} d meters away @param {number} pan @param {number} [size] 1 for a car, less for a mine or an engine @param {number} [at]
+   * Something blows up, routed through `hearing.js` and the shared room. Never plays the same
+   * take twice in a row.
+   * @param {number} d meters away @param {number} pan @param {BlastKind | number} [kindOrSize]
+   * @param {number} [at] @param {{ seen?: boolean, size?: number }} [opts]
    */
-  blast(d, pan, size = 1, at = this.au.ctx.currentTime) {
-    const k = fade(d, HEARD.blast, 55) * Math.sqrt(size);
-    if (k < 0.015) return;
-    const clear = 1 - clamp(d / 260, 0, 0.94);
-    // A small one is quicker and higher.
-    const rate = (1 + 0.55 * (1 - size)) * (0.94 + 0.12 * Math.random());
-    this.play(this.explosions[Math.floor(Math.random() * this.explosions.length)], at + d / SOUND, { gain: LEVEL.blast * k, dest: this.place(d < 4 ? 0 : pan), rate, tone: 380 + 15000 * clear * clear });
+  blast(d, pan, kindOrSize = 'car', at = this.au.ctx.currentTime, opts = {}) {
+    /** @type {BlastKind} */
+    let kind = 'car';
+    let size = opts.size ?? 1;
+    if (typeof kindOrSize === 'string') kind = kindOrSize;
+    else if (kindOrSize <= 0.6) kind = 'small';
+    else if (kindOrSize >= 1.3) kind = 'heavy';
+    const seen = d <= 8 ? true : (opts.seen ?? true);
+    const h = heardAt(d, seen, size);
+    if (h.gain < 0.004) return;
+    const list = this.blasts[kind];
+    const prev = this.lastBlast[kind];
+    let pick = Math.floor(Math.random() * list.length);
+    if (list.length > 1 && pick === prev) pick = (pick + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
+    this.lastBlast[kind] = pick;
+    const rate = 0.92 + 0.16 * Math.random();
+    this.play(this.getBlast(kind, pick), at + h.late, {
+      gain: LEVEL.blast * h.gain,
+      dest: this.place(d < 4 ? 0 : pan),
+      rate,
+      tone: h.tone,
+      room: h.room,
+    });
   }
 
   /** A tire bursts: the pop, then its air whistles out. @param {number} t @param {number} pan @param {number} [k] how loud, 1 for the player's own */

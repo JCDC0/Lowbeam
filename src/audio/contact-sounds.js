@@ -7,6 +7,7 @@ import { clamp } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 import { crash, passLead, scrape, whoosh } from './contact-samples.js';
 import { passbyGain } from './passby.js';
+import { heardAt } from './hearing.js';
 
 /** @typedef {{ slide: number, side: number }} Rub how fast the car slides along what it touches, m/s, and on which side: 1 is its left */
 
@@ -90,9 +91,9 @@ export class ContactSounds {
   }
 
   /**
-   * @param {AudioBuffer} buf @param {number} t @param {{ gain: number, rate?: number, pan?: number, tone?: number, from?: number }} o `tone` is a low-pass in Hz, `from` skips the first seconds
+   * @param {AudioBuffer} buf @param {number} t @param {{ gain: number, rate?: number, pan?: number, tone?: number, from?: number, room?: number }} o `tone` is a low-pass in Hz, `from` skips the first seconds
    */
-  play(buf, t, { gain, rate = 1, pan = 0, tone = 0, from = 0 }) {
+  play(buf, t, { gain, rate = 1, pan = 0, tone = 0, from = 0, room = 0 }) {
     const c = this.au.ctx;
     const src = c.createBufferSource();
     src.buffer = buf;
@@ -114,23 +115,47 @@ export class ContactSounds {
       last = last.connect(p);
     }
     last.connect(this.au.bus.view);
+    if (room > 0 && this.au.room) {
+      const send = c.createGain();
+      send.gain.value = room;
+      out.connect(send).connect(this.au.room.in);
+    }
     src.start(t, from);
   }
 
-  /** @param {number} speed m/s @param {number} pan @param {'car' | 'wall' | 'ground'} on @param {number} t */
-  crash(speed, pan, on, t) {
+  /** @param {number} speed m/s @param {number} pan @param {'car' | 'wall' | 'ground'} on @param {number} t @param {{ d?: number, seen?: boolean }} [opts] */
+  crash(speed, pan, on, t, opts = {}) {
     if (t < this.last.at + GAP && speed < this.last.speed * 1.4) return;
+    const d = opts.d ?? 0;
+    const seen = d <= 8 ? true : (opts.seen ?? true);
+    const far = d > 0 || !seen;
+    const h = far ? heardAt(d, seen, 1) : { gain: 1, tone: 0, late: 0, room: 0 };
+    if (h.gain < 0.01) return;
     this.last = { at: t, speed };
     const force = forceOf(speed);
     const take = Math.floor(Math.random() * TAKES);
     const rate = 0.9 + 0.2 * Math.random();
     // A landing is the weight on the springs: the same blow, with the metal kept out.
     if (on === 'ground') {
-      this.play(this.crashOf('wall', FORCES[0], take), t, { gain: LEVEL.land * (0.35 + 0.65 * force), rate: 0.7 * rate, tone: 420 + 900 * force });
+      const baseTone = 420 + 900 * force;
+      this.play(this.crashOf('wall', FORCES[0], take), t + h.late, {
+        gain: LEVEL.land * (0.35 + 0.65 * force) * h.gain,
+        rate: 0.7 * rate,
+        pan: d < 4 ? 0 : pan * 0.7,
+        tone: far ? Math.min(baseTone, h.tone) : baseTone,
+        room: h.room,
+      });
       return;
     }
     const near = nearest(FORCES, force);
-    this.play(this.crashOf(on, near, take), t, { gain: LEVEL.crash * (0.22 + 0.78 * force), rate: rate * (1 + 0.25 * (near - force)), pan: pan * 0.7, tone: 2600 + 15000 * force });
+    const baseTone = 2600 + 15000 * force;
+    this.play(this.crashOf(on, near, take), t + h.late, {
+      gain: LEVEL.crash * (0.22 + 0.78 * force) * h.gain,
+      rate: rate * (1 + 0.25 * (near - force)),
+      pan: d < 4 ? 0 : pan * 0.7,
+      tone: far ? Math.min(baseTone, h.tone) : baseTone,
+      room: h.room,
+    });
   }
 
   /** The car slides along something, or no longer does. @param {Rub | null} rub @param {number} dt @param {number} t */

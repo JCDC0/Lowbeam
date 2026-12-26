@@ -226,6 +226,8 @@ void main() {
       vec2 delta = (at - cUv) * vec2(aspect, 1.0);
       float dl = length(delta);
       vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) : vec2(0.0);
+      // Round the picture's own middle it would pinch to a point.
+      if (cz <= 0.01) dir *= smoothstep(0.0, 0.3, dl);
       shift += dir * (push * k);
       chroma += dir * (split * k);
     }

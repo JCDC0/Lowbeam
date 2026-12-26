@@ -728,7 +728,7 @@ test('a weapon case arms an empty slot, and what is left alone gives nothing', (
   run(4.2);
   run(0.05, ['reject']);
   assert.equal(drive.run.slots[1], null);
-  assert.ok(drive.run.luck > 0);
+  assert.ok(drive.run.luck > 0, JSON.stringify({ reel: drive.reel, waiting: drive.run.waiting, slots: drive.run.slots, police: drive.police.active, totaled: drive.car.state.totaled }));
   freshRun();
 });
 
