@@ -1,5 +1,6 @@
 /**
- * Garage upgrades: five parts per car, three levels each, bought with yen and kept in `store`.
+ * Garage upgrades: five parts per car, three levels each, bought with yen and kept in `store`, and on top of them prestige (0.65.0, Jc): ten ranks
+ * a car whose parts are all full can be raised in, each a little more of everything, for good.
  * Pure except for `savedUpgrades` and `saveUpgrades`, which read and write the `upgrades` key.
  * Traffic racers and police units keep plain `CARS` specs.
  */
@@ -9,7 +10,7 @@ import { CARS } from './specs.js';
 
 /** @typedef {'engine' | 'tires' | 'armor' | 'nitrous' | 'skills'} UpgradeId */
 /** @typedef {{ wear: number, armor: number, bottle: number, charge: number }} Tune */
-/** @typedef {Partial<Record<UpgradeId, number>>} CarUpgrades */
+/** `prestige` is the car's rank. @typedef {Partial<Record<UpgradeId | 'prestige', number>>} CarUpgrades */
 /** @typedef {Record<string, CarUpgrades>} AllUpgrades */
 /** @typedef {import('./specs.js').CarSpec & { tune: Tune }} TunedCarSpec */
 /**
@@ -29,6 +30,10 @@ import { CARS } from './specs.js';
  */
 
 export const MAX_LEVEL = 3;
+
+export const MAX_RANK = 10;
+/** What one rank of prestige adds to what the full parts give: shares of torque, grip and braking, what is left of the damage, seconds of nitrous, weapon charge, and tire life. */
+const RANK = { torque: 0.015, grip: 0.006, brake: 0.01, armor: 0.965, bottle: 0.4, charge: 0.05, wear: 1 };
 
 /** Level-0 values read by `damage.js`, `nitrous.js` and weapon earning in `drive.js`. @type {Readonly<Tune>} */
 export const BASE_TUNE = Object.freeze({ wear: 17, armor: 1, bottle: 8, charge: 1 });
@@ -78,10 +83,19 @@ const CAR_IDS = new Set(CARS.map((c) => c.id));
 /** @type {Record<UpgradeId, UpgradeDef>} */
 const PART_BY_ID = /** @type {Record<UpgradeId, UpgradeDef>} */ (Object.fromEntries(UPGRADES.map((u) => [u.id, u])));
 
-/** @param {unknown} v */
-function cleanLevel(v) {
-  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_LEVEL ? v : 0;
+/** @param {unknown} v @param {number} [most] */
+function cleanLevel(v, most = MAX_LEVEL) {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= most ? v : 0;
 }
+
+/** The prestige of a car. @param {CarUpgrades | null | undefined} levels */
+export const rankOf = (levels) => cleanLevel(levels?.prestige, MAX_RANK);
+
+/** Yen from this rank to the next. @param {number} rank */
+export const rankPrice = (rank) => 150000 + 50000 * rank;
+
+/** Whether every part of the car is full, which prestige asks for. @param {CarUpgrades | null | undefined} levels */
+export const allFitted = (levels) => UPGRADES.every((u) => levelOf(levels, u.id) >= MAX_LEVEL);
 
 /**
  * Cleans saved upgrade data: drops unknown cars and parts, keeps whole numbers 0..3,
@@ -106,7 +120,9 @@ export function cleanUpgrades(raw) {
         hasAny = true;
       }
     }
-    if (hasAny) out[carId] = clean;
+    const rank = rankOf(/** @type {CarUpgrades} */ (parts));
+    if (rank) clean.prestige = rank;
+    if (hasAny || rank) out[carId] = clean;
   }
   return out;
 }
@@ -146,9 +162,10 @@ export function tuned(spec, levels) {
   const nitrousLvl = levelOf(levels, 'nitrous');
   const skillsLvl = levelOf(levels, 'skills');
 
-  const torqueMul = PART_BY_ID.engine.torque[engineLvl];
-  const gripMul = PART_BY_ID.tires.grip[tiresLvl];
-  const brakeMul = PART_BY_ID.tires.brake[tiresLvl];
+  const rank = rankOf(levels);
+  const torqueMul = PART_BY_ID.engine.torque[engineLvl] + RANK.torque * rank;
+  const gripMul = PART_BY_ID.tires.grip[tiresLvl] + RANK.grip * rank;
+  const brakeMul = PART_BY_ID.tires.brake[tiresLvl] + RANK.brake * rank;
 
   return {
     ...spec,
@@ -163,10 +180,10 @@ export function tuned(spec, levels) {
     },
     brake: spec.brake * brakeMul,
     tune: {
-      wear: PART_BY_ID.tires.wear[tiresLvl],
-      armor: PART_BY_ID.armor.armor[armorLvl],
-      bottle: PART_BY_ID.nitrous.bottle[nitrousLvl],
-      charge: PART_BY_ID.skills.charge[skillsLvl],
+      wear: PART_BY_ID.tires.wear[tiresLvl] + RANK.wear * rank,
+      armor: PART_BY_ID.armor.armor[armorLvl] * RANK.armor ** rank,
+      bottle: PART_BY_ID.nitrous.bottle[nitrousLvl] + RANK.bottle * rank,
+      charge: PART_BY_ID.skills.charge[skillsLvl] + RANK.charge * rank,
     },
   };
 }
@@ -199,6 +216,19 @@ export function buy(all, carId, partId, money) {
 }
 
 /**
+ * Pure attempt to raise a car's prestige by one rank: only with all five parts full, and only yen pays for it.
+ * @param {AllUpgrades} all @param {string} carId @param {number} money
+ * @returns {{ ok: boolean, all: AllUpgrades, money: number, cost: number }}
+ */
+export function raise(all, carId, money) {
+  const levels = all?.[carId];
+  const rank = rankOf(levels);
+  const cost = rankPrice(rank);
+  if (!allFitted(levels) || rank >= MAX_RANK || !(money >= cost)) return { ok: false, all, money, cost: 0 };
+  return { ok: true, all: { ...all, [carId]: { ...levels, prestige: rank + 1 } }, money: money - cost, cost };
+}
+
+/**
  * Returns the three garage bars with upgrade bonuses applied, capped at 10 and rounded.
  * @param {import('./specs.js').CarSpec} spec
  * @param {CarUpgrades | null | undefined} levels
@@ -207,10 +237,11 @@ export function buy(all, carId, partId, money) {
 export function barsOf(spec, levels) {
   const engineLvl = levelOf(levels, 'engine');
   const tiresLvl = levelOf(levels, 'tires');
+  const rank = rankOf(levels);
   const clampBar = (/** @type {number} */ v) => Math.min(10, Math.max(0, Math.round(v)));
   return {
-    topSpeed: clampBar(spec.bars.topSpeed + engineLvl * 0.3),
-    handling: clampBar(spec.bars.handling + tiresLvl * 0.4),
-    accel: clampBar(spec.bars.accel + engineLvl * 0.4),
+    topSpeed: clampBar(spec.bars.topSpeed + engineLvl * 0.3 + rank * 0.15),
+    handling: clampBar(spec.bars.handling + tiresLvl * 0.4 + rank * 0.12),
+    accel: clampBar(spec.bars.accel + engineLvl * 0.4 + rank * 0.15),
   };
 }

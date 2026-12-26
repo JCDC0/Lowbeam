@@ -30,15 +30,25 @@ const pct = (/** @type {number} */ v) => `${Math.round(v * 100)}%`;
 const less = (k, n) => 1 / (1 + k * n);
 
 /**
- * `tag` is what a box may favour, `icon` its picture on the wheel, `from` the heat it is of use from, `set` what a stack of n does.
- * @typedef {{ id: string, name: string, rarity: number, max: number, icon: string, tag?: 'speed' | 'armor' | 'weapon', from?: number, text: (n: number) => string, set: (m: RunMods, n: number) => void }} ItemDef
+ * `tag` is what a box may favour, `icon` its picture on the card, `from` the heat it is of use from,
+ * `needs` the weapons one of which it takes to be of any use (Jc, 0.65.0), `set` what a stack of n does.
+ * @typedef {{ id: string, name: string, rarity: number, max: number, icon: string, tag?: 'speed' | 'armor' | 'weapon', from?: number, needs?: readonly import('../weapons/arsenal.js').WeaponId[], text: (n: number) => string, set: (m: RunMods, n: number) => void }} ItemDef
  */
+
+/** Weapons by what an item does to them: any, those that reach somewhere, that last, that hit somebody, and the turbos. @type {Record<string, import('../weapons/arsenal.js').WeaponId[]>} */
+const ARMS = {
+  any: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'scrap'],
+  reach: ['emp', 'shockwave', 'mine', 'chain', 'radio', 'scrap'],
+  last: ['emp', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'ghost'],
+  hit: ['emp', 'shockwave', 'mine', 'chain', 'radio', 'scrap'],
+  turbo: ['turbo', 'sprint'],
+};
 
 /** @type {ItemDef[]} */
 export const ITEMS = [
   { id: 'nitroTank', name: 'NITRO TANK', rarity: 0, max: 4, icon: 'bottle', tag: 'speed', text: (n) => `+${pct(0.2 * n)} nitrous time, and it leaks less oil`, set: (m, n) => Object.assign(m, { n2oTime: 1 + 0.2 * n, n2oClean: m.n2oClean + n }) },
   { id: 'metalPlate', name: 'METAL PLATE', rarity: 0, max: 8, icon: 'plate', tag: 'armor', text: (n) => `${pct(1 - less(0.1, n))} less damage, ${3 * n}% heavier`, set: (m, n) => Object.assign(m, { armor: less(0.1, n), heavy: 1 + 0.03 * n }) },
-  { id: 'battery', name: 'SPARE BATTERY', rarity: 0, max: 6, icon: 'battery', tag: 'weapon', text: (n) => `+${pct(0.12 * n)} weapon charge`, set: (m, n) => (m.charge = 1 + 0.12 * n) },
+  { id: 'battery', name: 'SPARE BATTERY', rarity: 0, max: 6, icon: 'battery', tag: 'weapon', needs: ARMS.any, text: (n) => `+${pct(0.12 * n)} weapon charge`, set: (m, n) => (m.charge = 1 + 0.12 * n) },
   { id: 'softRubber', name: 'SOFT RUBBER', rarity: 0, max: 5, icon: 'tire', tag: 'speed', text: (n) => `+${2 * n}% grip`, set: (m, n) => (m.grip = 1 + 0.02 * n) },
   { id: 'airScoop', name: 'AIR SCOOP', rarity: 0, max: 4, icon: 'scoop', tag: 'speed', text: (n) => `+${pct(0.15 * n)} nitrous earned by driving`, set: (m, n) => (m.scoop = 1 + 0.15 * n) },
   { id: 'coinHook', name: 'COIN HOOK', rarity: 0, max: 4, icon: 'magnet', text: (n) => `Coins and boxes from ${n} m farther`, set: (m, n) => (m.reach = n) },
@@ -51,23 +61,23 @@ export const ITEMS = [
   { id: 'rainTires', name: 'RAIN TIRES', rarity: 1, max: 3, icon: 'tire', tag: 'speed', text: (n) => `${pct(1 - less(0.45, n))} less grip lost on water and oil`, set: (m, n) => (m.slip = less(0.45, n)) },
   { id: 'darkBay', name: 'DARK BAY', rarity: 1, max: 2, icon: 'moon', text: (n) => `Hiding works ${35 * n}% faster`, set: (m, n) => (m.hide = 1 + 0.35 * n) },
   { id: 'getaway', name: 'QUICK GETAWAY', rarity: 1, max: 4, icon: 'cuffs', tag: 'armor', text: (n) => `The police need ${n} s longer to bust you`, set: (m, n) => (m.bust = n) },
-  { id: 'antenna', name: 'WIDE ANTENNA', rarity: 1, max: 4, icon: 'antenna', tag: 'weapon', text: (n) => `Weapons reach ${6 * n}% farther`, set: (m, n) => (m.range = 1 + 0.06 * n) },
+  { id: 'antenna', name: 'WIDE ANTENNA', rarity: 1, max: 4, icon: 'antenna', tag: 'weapon', needs: ARMS.reach, text: (n) => `Weapons reach ${6 * n}% farther`, set: (m, n) => (m.range = 1 + 0.06 * n) },
 
-  { id: 'longWiring', name: 'LONG WIRING', rarity: 2, max: 3, icon: 'coil', tag: 'weapon', text: (n) => `Weapon effects last ${10 * n}% longer`, set: (m, n) => (m.time = 1 + 0.1 * n) },
+  { id: 'longWiring', name: 'LONG WIRING', rarity: 2, max: 3, icon: 'coil', tag: 'weapon', needs: ARMS.last, text: (n) => `Weapon effects last ${10 * n}% longer`, set: (m, n) => (m.time = 1 + 0.1 * n) },
   { id: 'scavenger', name: 'WRECK SCAVENGER', rarity: 2, max: 3, icon: 'wrench', tag: 'armor', text: (n) => `A wrecked police car mends ${12 * n}% and ${Math.min(2, n) === 1 ? 'a tire' : '2 tires'}`, set: (m, n) => Object.assign(m, { heal: 0.12 * n, mend: Math.min(2, n) }) },
   { id: 'deflector', name: 'SPIKE DEFLECTOR', rarity: 2, max: 1, icon: 'spikes', tag: 'armor', from: 3, text: () => 'Spike strips do nothing', set: (m) => (m.deflect = 1) },
-  { id: 'sparkReturn', name: 'SPARK RETURN', rarity: 2, max: 2, icon: 'spark', tag: 'weapon', text: (n) => `A weapon that hits gives ${(0.2 * n).toFixed(1)} bar back`, set: (m, n) => (m.spark = 0.2 * n) },
+  { id: 'sparkReturn', name: 'SPARK RETURN', rarity: 2, max: 2, icon: 'spark', tag: 'weapon', needs: ARMS.hit, text: (n) => `A weapon that hits gives ${(0.2 * n).toFixed(1)} bar back`, set: (m, n) => (m.spark = 0.2 * n) },
   { id: 'fieldWelder', name: 'FIELD WELDER', rarity: 2, max: 3, icon: 'wrench', tag: 'armor', text: (n) => `Not hit for 10 s: mends ${(0.4 * n).toFixed(1)}% a second, up to 60%`, set: (m, n) => (m.weld = 0.004 * n) },
 
-  { id: 'kinetic', name: 'KINETIC CAPACITOR', rarity: 3, max: 2, icon: 'battery', tag: 'weapon', text: (n) => `+${n} weapon ${n === 1 ? 'bar' : 'bars'}, spare nitrous becomes charge`, set: (m, n) => Object.assign(m, { bars: n, overflow: true }) },
-  { id: 'afterburner', name: 'AFTERBURNER', rarity: 3, max: 1, icon: 'flame', tag: 'speed', text: () => 'The turbo burst burns free nitrous', set: (m) => (m.burner = true) },
-  { id: 'needleEye', name: "NEEDLE'S EYE", rarity: 3, max: 2, icon: 'eye', tag: 'weapon', text: (n) => `A near miss with oncoming cars gives ${(0.2 * n).toFixed(1)} bar`, set: (m, n) => (m.needle = 0.2 * n) },
+  { id: 'kinetic', name: 'KINETIC CAPACITOR', rarity: 3, max: 2, icon: 'battery', tag: 'weapon', needs: ARMS.any, text: (n) => `+${n} weapon ${n === 1 ? 'bar' : 'bars'}, spare nitrous becomes charge`, set: (m, n) => Object.assign(m, { bars: n, overflow: true }) },
+  { id: 'afterburner', name: 'AFTERBURNER', rarity: 3, max: 1, icon: 'flame', tag: 'speed', needs: ARMS.turbo, text: () => 'A turbo burst burns free nitrous', set: (m) => (m.burner = true) },
+  { id: 'needleEye', name: "NEEDLE'S EYE", rarity: 3, max: 2, icon: 'eye', tag: 'weapon', needs: ARMS.any, text: (n) => `A near miss with oncoming cars gives ${(0.2 * n).toFixed(1)} bar`, set: (m, n) => (m.needle = 0.2 * n) },
   { id: 'breakerLicense', name: 'BREAKER LICENSE', rarity: 3, max: 1, icon: 'crane', text: () => 'Breakers drop a police locker and stand again sooner', set: (m) => (m.breaker = true) },
   { id: 'mirrorPaint', name: 'MIRROR PAINT', rarity: 3, max: 2, icon: 'mirror', tag: 'armor', from: 3, text: (n) => `A police EMP or shockwave hits its sender, every ${n > 1 ? 12 : 20} s`, set: (m, n) => (m.mirror = n > 1 ? 12 : 20) },
 
   { id: 'phoenix', name: 'PHOENIX CHASSIS', rarity: 4, max: 1, icon: 'flame', text: () => 'Once a run, a wreck or a bust drives on', set: (m) => (m.phoenix = true) },
-  { id: 'locksmith', name: 'LOCKSMITH', rarity: 4, max: 1, icon: 'key', text: () => 'Every box spins twice and keeps the better', set: (m) => (m.twice = true) },
-  { id: 'publicEnemy', name: 'PUBLIC ENEMY', rarity: 4, max: 1, icon: 'siren', tag: 'weapon', text: () => 'Weapons do 8% more damage a heat level', set: (m) => (m.enemy = 0.08) },
+  { id: 'locksmith', name: 'LOCKSMITH', rarity: 4, max: 1, icon: 'key', text: () => 'Every case is drawn twice and keeps the better', set: (m) => (m.twice = true) },
+  { id: 'publicEnemy', name: 'PUBLIC ENEMY', rarity: 4, max: 1, icon: 'siren', tag: 'weapon', needs: ARMS.hit, text: () => 'Weapons do 8% more damage a heat level', set: (m) => (m.enemy = 0.08) },
   { id: 'batteringRam', name: 'BATTERING RAM', rarity: 4, max: 1, icon: 'ram', tag: 'armor', text: () => 'Over 200 km/h your nose hits for free and 50% harder', set: (m) => (m.nose = true) },
 ];
 

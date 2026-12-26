@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.65.0 (2026-12-26)
+
+Jc's playtest of 0.64 (`tasks/P30-1-playtest-cases-prestige-turbo.md`).
+
+- A box opens like a briefcase in CS:GO: the lid lifts, a row of cards runs past a marker, slows down and stops. Take it or leave it, as before.
+- Five new box models, each with a shape of its own and light from within.
+- The first box always holds a weapon, and with an empty slot about four in ten do. Items for weapons only come once the player has such a weapon.
+- The bank pays out and leaves weapons, items and heat alone. Holding the key in a hideout saves and quits.
+- PRESTIGE in the garage: ten ranks for a car whose parts are full, paid with winnings, for good.
+- Two turbos: TURBO LONG, and TURBO SHOT with twice the push for a third of the time. They wind up with a turbine's howl in a large room, burst with a roar and long flames, and are cut off. At levels 1 and 2 they cough, smoke and leak as if broken, and then go off all the same.
+- An empty nitrous bottle gives nothing until 15 % is back.
+- The cockpit camera stands a little farther back: the top half of the wheel is in the picture.
+
 ## 0.64.0 (2026-12-25)
 
 The distance can be read (Jc), with the pixel picture kept.

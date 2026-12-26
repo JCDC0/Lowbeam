@@ -68,6 +68,7 @@ void main() {
 const N2O_FRAG = /* glsl */ `
 uniform float uTime;
 uniform float uBurst;
+uniform float uHot;
 varying vec2 vUv;
 varying float vLevel;
 varying float vPipe;
@@ -94,7 +95,7 @@ void main() {
   float y = vUv.y * 2.0 - 1.0;
 
   float n = vnoise(vec2(u * 8.0 - uTime * 34.0 + vPipe * 2.7, y * 2.6 + vPipe));
-  float ragged = (n - 0.5) * 0.28 * smoothstep(0.05, 0.9, u);
+  float ragged = (n - 0.5) * (0.28 + 0.5 * uHot) * smoothstep(0.05, 0.9, u);
 
   float env = smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.62, 1.0, u));
   float widthShape = mix(0.62, 0.26, pow(u, 0.72)) * (1.0 + 0.42 * uBurst * (1.0 - u * 0.65));
@@ -115,6 +116,12 @@ void main() {
   vec3 cBlue = vec3(0.14, 0.54, 1.75);
   vec3 cDiamond = vec3(0.75, 1.35, 2.2);
   vec3 cViolet = vec3(0.68, 0.18, 1.35);
+
+  // A turbo's flame: white at the pipe, then yellow, orange and a dark red end, and more ragged.
+  cBlue = mix(cBlue, mix(vec3(2.1, 0.95, 0.2), vec3(1.5, 0.28, 0.04), smoothstep(0.15, 0.85, u)), uHot);
+  cDiamond = mix(cDiamond, vec3(2.4, 1.6, 0.6), uHot);
+  cViolet = mix(cViolet, vec3(1.1, 0.16, 0.02), uHot);
+  cWhite = mix(cWhite, vec3(2.5, 2.1, 1.4), uHot);
 
   vec3 col = cBlue * sheath * (0.95 + 0.35 * uBurst);
   col += cDiamond * knot * (1.45 + 0.45 * uBurst);
@@ -169,6 +176,8 @@ const OILY_HOT = [0.5, 0.52, 0.3];
 const OILY_COOL = [0.3, 0.31, 0.21];
 const BLACK_HOT = [0.11, 0.09, 0.09];
 const BLACK_COOL = [0.05, 0.05, 0.06];
+const SOOT_HOT = [0.34, 0.3, 0.25];
+const SOOT_COOL = [0.2, 0.19, 0.18];
 const MIST_A = [0.62, 0.78, 1.0];
 const MIST_B = [0.36, 0.5, 0.78];
 
@@ -240,8 +249,9 @@ export class ExhaustFx {
     this.n2oGeo.setIndex(n2oIndex);
     this.n2oTimeUniform = { value: 0 };
     this.n2oBurstUniform = { value: 0 };
+    this.hotUniform = { value: 0 };
     this.n2oMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: this.n2oTimeUniform, uBurst: this.n2oBurstUniform },
+      uniforms: { uTime: this.n2oTimeUniform, uBurst: this.n2oBurstUniform, uHot: this.hotUniform },
       vertexShader: N2O_VERT,
       fragmentShader: N2O_FRAG,
       transparent: true,
@@ -358,6 +368,7 @@ export class ExhaustFx {
     this.smokeAcc = 0;
     this.fireAcc = 0;
     this.emberAcc = 0;
+    this.sickAcc = 0;
     this.clock = 0;
     this.seed = 7;
   }
@@ -497,7 +508,10 @@ export class ExhaustFx {
     const flame = fx.flame ?? 0;
     const sparks = fx.sparks ?? 0;
     const smoke = fx.smoke ?? 0;
-    const n2o = fx.n2o ?? 0;
+    const hot = fx.turbo ?? 0;
+    const sick = fx.sick ?? 0;
+    // The turbo's flame is drawn by the nitrous' jets, hot and much longer; the nitrous burns in it.
+    const n2o = Math.max(fx.n2o ?? 0, hot);
     const pops = fx.pops ?? 0;
     const fire = fx.fire ?? 0;
     const heat = fx.heat ?? 0;
@@ -518,10 +532,10 @@ export class ExhaustFx {
     else this.n2oTime = 0;
     this.n2oWasOn = wantN2o;
 
-    const needTips = popped || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || oily > 0.02 || this.backfireTimer > 0;
+    const needTips = popped || sick > 0.02 || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || oily > 0.02 || this.backfireTimer > 0;
     if (needTips) this._syncTips();
 
-    if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && fire < 0.25) {
+    if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && fire < 0.25 && hot < 0.5) {
       this._triggerBackfire(s, Math.max(flame, fx.level ?? 0.7), gY);
     }
 
@@ -568,6 +582,34 @@ export class ExhaustFx {
       this.emberAcc = 0;
     }
 
+    // A broken turbo winding up: the whole road behind the car goes black, in gusts.
+    if (sick > 0.02) {
+      this.sickAcc += (40 + 65 * sick) * (0.55 + 0.45 * Math.sin(this.clock * 23)) * dt;
+      while (this.sickAcc >= 1) {
+        this.sickAcc -= 1;
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
+        const kick = 1.5 + 3.5 * this.rand();
+        this.puffs.smoke({
+          x: tp.x + _back.x * 0.1,
+          y: tp.y + 0.05,
+          z: tp.z + _back.z * 0.1,
+          // It hangs on to the car, or it would be behind the camera before anybody sees it.
+          vx: (s.vx ?? 0) * 0.82 + _back.x * kick,
+          vy: 0.9 + 1.6 * this.rand(),
+          vz: (s.vz ?? 0) * 0.82 + _back.z * kick,
+          life: 1.5 + 1.1 * this.rand(),
+          s0: 0.7,
+          s1: 2.8 + 1.8 * sick,
+          alpha: 0.55 + 0.3 * sick,
+          c0: SOOT_HOT,
+          c1: SOOT_COOL,
+          spread: 0.45,
+          groundY: gY,
+          fire: 0.12,
+        });
+      }
+    } else this.sickAcc = 0;
+
     // Smoke: 14 puffs/s dense black with `fire`, thinner grey for a hurt engine or hot load.
     const smokeRate = fire > 0.05 ? SMOKE_FIRE_RATE * Math.max(0.55, fire) : Math.max(oily > 0.02 ? 12 + 26 * oily : 0, smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
     if (smokeRate > 0.05) {
@@ -603,8 +645,8 @@ export class ExhaustFx {
     const burst = wantN2o && this.n2oTime < N2O_BURST_TIME ? 1 - this.n2oTime / N2O_BURST_TIME : 0;
     if (wantN2o) {
       const spd = Math.hypot(s.vx ?? 0, s.vz ?? 0);
-      const len = (0.9 + 0.7 * Math.min(1, spd / 80)) * (0.45 + 0.55 * n2o);
-      const baseHalfW = (0.14 + 0.06 * n2o) * (1 + 0.85 * burst);
+      const len = (0.9 + 0.7 * Math.min(1, spd / 80)) * (0.45 + 0.55 * n2o) * (1 + (2 + 0.45 * this.rand()) * hot);
+      const baseHalfW = (0.14 + 0.06 * n2o) * (1 + 0.85 * burst) * (1 + 1.7 * hot);
       const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
       for (let p = 0; p < this.nPipes; p++) {
         const tp = this._pipe(p);
@@ -633,9 +675,19 @@ export class ExhaustFx {
       this.n2oStyleAttr.needsUpdate = true;
       this.n2oTimeUniform.value = this.clock;
       this.n2oBurstUniform.value = burst;
+      this.hotUniform.value = hot;
       this.n2oMesh.visible = true;
 
-      this.n2oMistAcc += N2O_MIST_RATE * n2o * dt;
+      if (hot > 0.3 && this.rand() < 58 * dt) {
+        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
+        const kick = 5 + 5 * this.rand();
+        this.puffs.fire({
+          x: tp.x + _back.x * len * 0.6, y: tp.y - 0.05, z: tp.z + _back.z * len * 0.6,
+          vx: (s.vx ?? 0) * 0.9 + _back.x * kick, vy: 0.5 + 0.8 * this.rand(), vz: (s.vz ?? 0) * 0.9 + _back.z * kick,
+          life: 0.18 + 0.14 * this.rand(), w0: 0.6, w1: 1.1, h0: 0.65, h1: 1.1, alpha: 0.9, tint: [1.2, 0.75, 0.35], groundY: gY,
+        });
+      }
+      this.n2oMistAcc += N2O_MIST_RATE * n2o * (1 - hot) * dt;
       while (this.n2oMistAcc >= 1) {
         this.n2oMistAcc -= 1;
         const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
@@ -663,9 +715,9 @@ export class ExhaustFx {
 
     // Flashes: white-hot tip ball + orange ground flash (backfire/fire) + blue ground glow (nitrous).
     const bfFade = this.backfireTimer > 0 ? this.backfireTimer / BACKFIRE_DURATION : 0;
-    const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), fire * 0.65, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
-    const orangeGround = Math.max(bfFade * 0.14, fire * 0.2);
-    const blueGround = wantN2o ? n2o * (0.22 + 0.14 * burst) : 0;
+    const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), fire * 0.65, hot * 0.95, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
+    const orangeGround = Math.max(bfFade * 0.14, fire * 0.2, hot * (0.5 + 0.12 * this.rand()));
+    const blueGround = wantN2o && hot < 0.1 ? n2o * (0.22 + 0.14 * burst) : 0;
     this._tipFlashAlpha = tipAmt;
     if (tipAmt > 0.005 || orangeGround > 0.005 || blueGround > 0.005) {
       if (tipAmt <= 0.005) {
@@ -682,7 +734,7 @@ export class ExhaustFx {
       const sideX = -_back.z;
       const sideZ = _back.x;
       if (orangeGround > 0.005) {
-        this._writeQuad(qOrange, _v.x, gY + 0.035, _v.z, sideX * 0.85, 0, sideZ * 0.85, _back.x * 1.1, 0, _back.z * 1.1, [1.45, 0.62, 0.16], orangeGround);
+        this._writeQuad(qOrange, _v.x, gY + 0.035, _v.z, sideX * (0.85 + 0.75 * hot), 0, sideZ * (0.85 + 0.75 * hot), _back.x * (1.1 + 1.5 * hot), 0, _back.z * (1.1 + 1.5 * hot), [1.45, 0.62, 0.16], orangeGround);
       } else this._clearQuad(qOrange);
       if (blueGround > 0.005) {
         _mid.copy(_v).addScaledVector(_back, 0.45);

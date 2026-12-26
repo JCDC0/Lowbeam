@@ -5,6 +5,7 @@
  * driver's eye inside the leaning body, so it rolls and pitches with the car.
  */
 
+import { SEAT } from '../vehicles/cockpit.js';
 import * as THREE from 'three';
 import { damp, wrapAngle, clamp } from '../core/mathx.js';
 import { Impact } from './impact.js';
@@ -22,7 +23,7 @@ const FOLLOW = {
 };
 
 /**
- * The cockpit camera is solved per car in cockpit.js (`cockpitCamera`): above the modeled eye, high
+ * The cockpit camera is solved per car in cockpit.js (`seatCamera`): above the modeled eye, high
  * enough to see the road from about 5 m ahead over the cowl, pitched down so the horizon sits a third
  * of the way down and the binnacle shows under the road.
  */
@@ -107,7 +108,7 @@ export class CameraRig {
       if (view === 'cockpit') {
         const c = car.cockpit.camera;
         _eye.set(c.x, c.y, c.z);
-        fov = 72;
+        fov = SEAT.lens;
         cam.near = 0.08;
       } else if (view === 'hood') {
         const z = def.glass.front[1] + 0.2;
@@ -130,6 +131,8 @@ export class CameraRig {
       cam.lookAt(_look);
       fov += Math.min(8, s.speed * 0.08);
     }
+    // A turbo's burst stretches the view, and lets go of it as suddenly.
+    if (s.blast) fov += 11;
     this.impact.step(dt);
     if (this.impact.trauma > 0) {
       const k = this.impact.shake();
@@ -137,7 +140,7 @@ export class CameraRig {
       cam.translateY(k.y);
       cam.rotateZ(k.roll);
     }
-    this.fov = this.fresh ? fov : damp(this.fov, fov, 4, dt);
+    this.fov = this.fresh ? fov : damp(this.fov, fov, s.blast ? 9 : 4, dt);
     cam.fov = this.fov;
     cam.updateProjectionMatrix();
     this.fresh = false;

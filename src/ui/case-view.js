@@ -1,16 +1,17 @@
 /**
- * The wheel a box spins (0.61.0, Jc): twelve faces in the colors of their rarity, a pointer at the top, and the slip with what it landed on, which
- * waits until the player takes it or leaves it. It stands beside the road and stops nothing. Also the list of the run for the pause screen.
+ * A box being opened (0.65.0, Jc: a briefcase as in CS:GO; before, a wheel): the lid lifts, a row of cards in the colors of their rarity runs past a
+ * marker, slows down and stops, and the slip says what it stopped on and waits until the player takes it or leaves it. It hangs over the road and stops
+ * nothing. Also the list of the run for the pause screen.
  */
 
+import { BOX_LIGHTS } from '../race/boxes.js';
 import { ITEMS, ITEM_BY_ID, RARITIES } from '../race/items.js';
-import { FACES } from '../race/run.js';
 import { WEAPON_INFO, levelOf } from '../weapons/levels.js';
 
-/** Seconds the wheel turns, and its whole turns before the last. */
-export const SPIN = 1.9;
-const TURNS = 3;
-const STEP = 360 / FACES;
+/** Seconds until the row stands, those of them in which the lid opens, and the place in the row it begins at. */
+export const SPIN = 3;
+const LID = 0.3;
+const FIRST = 3.5;
 
 /** Outlines on a 24 square, drawn with a line. @type {Record<string, string>} */
 export const ICONS = {
@@ -24,7 +25,7 @@ export const ICONS = {
   emp: 'M13 3L6 13h5l-1 8 8-11h-5zM4 6a10 10 0 0 0 0 12M20 6a10 10 0 0 1 0 12', shockwave: 'M12 11a1.500 1.500 0 1 0 .1 0M8 8a6 6 0 0 0 0 8M16 8a6 6 0 0 1 0 8M4.500 5a11 11 0 0 0 0 14M19.500 5a11 11 0 0 1 0 14', mine: 'M3 18h18l-2-5H5zM9 13v-2h6v2M12 8V3M8 9L5 5M16 9l3-4',
   chain: 'M3 5l5 5-3 1 5 5M10 16l-3 .5 4 4.500M13 4l3 5-3 1 4 5-3 1 4 5', radio: 'M12 12a1.500 1.500 0 1 0 .1 0M12 13v8M7 8a7 7 0 0 0 0 8M17 8a7 7 0 0 1 0 8M4 5a11 11 0 0 0 0 14M20 5a11 11 0 0 1 0 14', ghost: 'M5 21V11a7 7 0 0 1 14 0v10l-2.300-2-2.300 2-2.400-2-2.400 2-2.300-2zM9.500 11h.1M14.500 11h.1', scrap: 'M4 8l5-3 2 5-5 2zM13 4l6 2-2 5-5-2zM6 15l6-1 1 6-6 1zM15 14l5 1-1 5-4-1z',
   oil: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM9 15a3 3 0 0 0 3 3', dump: 'M4 12h9M9 7l5 5-5 5M16 5c3 2 4 4 4 7s-1 5-4 7M4 7h2M4 17h2',
-  turbo: 'M12 6a6 6 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M18 12h4V5h-9', jammer: 'M12 21v-9M8 21h8M12 9a2 2 0 1 0 .1 0M4 4l16 14M6 13a8 8 0 0 1 0-9M18 13a8 8 0 0 0 0-9',
+  turbo: 'M12 6a6 6 0 1 0 .1 0M12 9a3 3 0 1 0 .1 0M18 12h4V5h-9', sprint: 'M10 7a5 5 0 1 0 .1 0M10 10a2 2 0 1 0 .1 0M15 12h3l-2 4h5l-6 6M13 4l9-1', jammer: 'M12 21v-9M8 21h8M12 9a2 2 0 1 0 .1 0M4 4l16 14M6 13a8 8 0 0 1 0-9M18 13a8 8 0 0 0 0-9',
 };
 
 const esc = (/** @type {any} */ v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -44,63 +45,54 @@ export function prizeText(p) {
   };
 }
 
-/** How far the wheel has turned, degrees, so that face `at` ends under the pointer. @param {number} at @param {number} t seconds */
-export function wheelAngle(at, t) {
-  const k = Math.min(1, Math.max(0, t / SPIN));
-  return -(360 * TURNS + (at + 0.5) * STEP) * (1 - (1 - k) ** 3);
+/** The place in the row, in cards, that lies under the marker so many seconds after the case began to open. @param {{ at: number, off: number }} prize @param {number} t seconds */
+export function reelAt({ at, off }, t) {
+  const k = Math.min(1, Math.max(0, (t - LID) / (SPIN - LID)));
+  return FIRST + (at + 0.5 + off - FIRST) * (1 - (1 - k) ** 3.4);
 }
 
-/** The face under the pointer at an angle. @param {number} angle */
-export const faceAt = (angle) => Math.floor((((-angle % 360) + 360) % 360) / STEP);
-
-const at = (/** @type {number} */ r, /** @type {number} */ deg) => {
-  const a = ((deg - 90) * Math.PI) / 180;
-  return `${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`;
-};
-
-export class WheelView {
+export class CaseView {
   /** @param {HTMLElement} parent */
   constructor(parent) {
     this.el = document.createElement('div');
-    this.el.id = 'wheel-hud';
-    this.el.innerHTML = '<div class="wheel-box bow-l"><svg viewBox="-104 -112 208 216" aria-hidden="true"><g class="wheel-disc"></g><path class="wheel-pin" d="M-9 -110H9L0 -88Z"/></svg><div class="wheel-slip" role="status"></div></div>';
+    this.el.id = 'case-hud';
+    this.el.innerHTML = `<div class="case-box bow-t"><div class="case-body"><div class="case-row"><div class="case-strip"></div></div><i class="case-mark"></i><div class="case-slip" role="status"></div></div>
+      <svg class="case-lid" viewBox="0 0 600 120" preserveAspectRatio="none" aria-hidden="true"><path class="lid-shell" d="M26 0H574L600 26V94L574 120H26L0 94V26Z"/><path class="lid-rib" d="M60 14H214L228 28V92L214 106H60L46 92V28ZM386 14H540L554 28V92L540 106H386L372 92V28Z"/><path class="lid-core" d="M268 24H332L352 60L332 96H268L248 60Z"/><path class="lid-latch" d="M96 92H150V120H96ZM450 92H504V120H450Z"/></svg></div>`;
     parent.appendChild(this.el);
-    this.box = /** @type {HTMLElement} */ (this.el.querySelector('.wheel-box'));
-    this.disc = /** @type {SVGGElement} */ (this.el.querySelector('.wheel-disc'));
-    this.slip = /** @type {HTMLElement} */ (this.el.querySelector('.wheel-slip'));
+    const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (this.el.querySelector(sel));
+    this.box = q('.case-box');
+    this.strip = q('.case-strip');
+    this.slip = q('.case-slip');
   }
 
   /** @param {import('../race/run.js').Prize} prize @param {{ take: string, leave: string, more: number }} info the keys, and how many boxes wait behind this one */
   show(prize, { take, leave, more }) {
-    this.disc.innerHTML = '<circle r="100" fill="#0a0c12" fill-opacity="0.8"/>' + prize.faces.map((f, i) => {
-      const { color } = RARITIES[f.rarity];
-      return `<path d="M0 0L${at(100, i * STEP)}A100 100 0 0 1 ${at(100, (i + 1) * STEP)}Z" fill="${color}" fill-opacity="${i % 2 ? 0.46 : 0.32}" stroke="${color}" stroke-width="1.5"/>`
-        + `<g transform="rotate(${(i + 0.5) * STEP}) translate(-15 -92) scale(1.25)"><path class="wheel-icon" d="${icon(f)}"/></g>`;
-    }).join('') + '<circle r="30" fill="#0a0c12" stroke="#e9edf2" stroke-width="2"/><circle r="7" fill="#e9edf2"/>';
+    this.strip.innerHTML = prize.faces.map((f, i) => `<div class="case-card${i === prize.at ? ' won' : ''}" style="--rarity:${RARITIES[f.rarity].color}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon(f)}"/></svg></div>`).join('');
     const r = RARITIES[prize.rarity];
     const { name, text, tag, note } = prizeText(prize);
+    this.box.style.setProperty('--glow', `#${BOX_LIGHTS[prize.box].toString(16).padStart(6, '0')}`);
     this.slip.style.setProperty('--rarity', r.color);
     this.slip.dataset.rarity = r.id;
-    this.slip.innerHTML = `<div class="wheel-top"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="wheel-icon" d="${icon(prize)}"/></svg><span class="wheel-rarity">${r.name} <i>${r.jp}</i></span><span class="wheel-tag">${esc(tag)}</span></div>`
-      + `<div class="wheel-name heavy">${esc(name)}</div><div class="wheel-text">${esc(text)}</div>${note ? `<div class="wheel-note">${esc(note)}</div>` : ''}`
-      + `<div class="wheel-keys"><b>${esc(take)}</b> TAKE <b>${esc(leave)}</b> LEAVE IT</div>${more ? `<div class="wheel-more">${more} MORE ${more > 1 ? 'BOXES WAIT' : 'BOX WAITS'}</div>` : ''}`;
-    this.box.className = 'wheel-box bow-l on';
-    this.turn(0);
+    this.slip.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icon(prize)}"/></svg>`
+      + `<div class="slip-what"><div class="slip-top"><span class="slip-rarity">${r.name} <i>${r.jp}</i></span><span class="slip-tag">${esc(tag)}</span></div><div class="slip-name heavy">${esc(name)}</div><div class="slip-text">${esc(text)}</div>${note ? `<div class="slip-note">${esc(note)}</div>` : ''}</div>`
+      + `<div class="slip-keys"><span><b>${esc(take)}</b> TAKE</span><span><b>${esc(leave)}</b> LEAVE IT</span>${more ? `<small>${more} MORE ${more > 1 ? 'WAIT' : 'WAITS'}</small>` : ''}</div>`;
+    this.box.className = 'case-box bow-t on';
+    this.move(0);
   }
 
-  /** @param {number} angle */
-  turn(angle) {
-    this.disc.setAttribute('transform', `rotate(${angle.toFixed(1)})`);
+  /** Runs the row on to this place. @param {number} at in cards */
+  move(at) {
+    this.strip.style.setProperty('--at', at.toFixed(3));
   }
 
-  /** The wheel stands: the slip comes up. */
+  /** The row stands: the card it stopped on is held up, then the slip says what it is. */
   land() {
     this.box.classList.add('landed');
   }
 
   /** @param {'taken' | 'left' | ''} [how] */
   hide(how = '') {
-    this.box.className = `wheel-box bow-l ${how}`;
+    this.box.className = `case-box bow-t ${how}`;
   }
 }
 

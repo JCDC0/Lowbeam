@@ -87,12 +87,14 @@ export function createVehicleState(spec) {
     hop: null,
     // Oil under the tires, 0 to 1 (world/oil.js), and the push of a turbo (m/s2).
     oil: 0, push: 0,
+    // Whether a turbo bursts, and how broken the one that winds up is (drive.js; exhaust.js draws it).
+    blast: false, sick: 0,
     // Oil poison, 0 to 1 (poison.js), and what a turbo's burst leaves of the torque.
     poison: 0, tired: 1,
     // Road wetness 0..1 (render/weather.js, B3).
     wet: 0,
     // Nitrous (nitrous.js): the bottle 0..1 and whether it flows this step.
-    n2o: 1, n2oOn: false,
+    n2o: 1, n2oOn: false, n2oDry: false,
   };
 }
 

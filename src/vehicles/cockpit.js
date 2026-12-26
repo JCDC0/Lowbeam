@@ -14,10 +14,15 @@ import { psxBasic, psxLambert, psxPhong } from '../render/psx.js';
 /** Steering wheel turns per radian of front wheel angle. */
 export const STEER_RATIO = 4.5;
 /**
- * The cockpit camera, solved per car (`cockpitCamera`): under the windshield's upper edge (`back` from it, `headroom` under the roof), so that
- * three quarters of the picture are the road and not the car (0.60.0, Jc). The dash's far edge lies `dash` radians under the middle of the picture.
+ * The place the cabin is laid out for, solved per car (`cockpitCamera`): under the windshield's upper edge, `headroom` under the roof. The dash's far edge
+ * lies `dash` radians under the middle of the picture from there. The camera itself (`SEAT`) stands a little behind and under it.
  */
-export const COCKPIT_VIEW = { back: 0, headroom: 0.12, dash: 0.347 };
+export const COCKPIT_VIEW = { headroom: 0.12, dash: 0.347 };
+/**
+ * Where the camera really is (0.65.0, Jc: to see the top and half of the wheel): meters back and down from there, and how far under the middle of the picture
+ * the wheel's hub is, in half heights of the picture. The road still comes first (0.60.0, Jc): two thirds of the picture are outside.
+ */
+export const SEAT = { back: 0.18, drop: 0.06, hub: 0.97, lens: 72 };
 
 /**
  * The binnacle and the wheel stand square in the car, wherever the camera looks: until 0.58.0 they were hung from the picture, the wheel with its top
@@ -27,7 +32,7 @@ export const COCKPIT_VIEW = { back: 0, headroom: 0.12, dash: 0.347 };
  */
 export const BINNACLE = { low: 0.48, z: 0.53, lean: 0.42, scale: 0.56, tunnel: 0.05, run: 0.27 };
 /** The wheel's hub before the driver's head, how far under the middle of the picture the top of its rim is, and how far that leans away from the driver. */
-export const WHEEL = { z: 0.33, low: 0.605, tilt: 0.44 };
+export const WHEEL = { z: 0.33, low: 0.635, tilt: 0.44 };
 
 /**
  * Per-car binnacle housing dimensions (width and height in pod units). The heights keep the hood and
@@ -104,9 +109,19 @@ const CABINS = {
  * @param {number} x @param {number} cowlY @param {number} cowlZ @param {number} roofY @param {number} roofZ
  */
 export function cockpitCamera(x, cowlY, cowlZ, roofY, roofZ) {
-  const [y, z] = [roofY - COCKPIT_VIEW.headroom, roofZ - COCKPIT_VIEW.back];
+  const [y, z] = [roofY - COCKPIT_VIEW.headroom, roofZ];
   const pitch = Math.max(-0.1, Math.min(0.1, Math.atan2(y - cowlY, cowlZ - z) - COCKPIT_VIEW.dash));
   return { x, y, z, pitch, hit: (y * (cowlZ - z)) / Math.max(0.01, y - cowlY) };
+}
+
+/**
+ * The camera, behind and under the place the cabin is laid out for, tilted so that the wheel's hub is at the picture's lower edge in every car.
+ * @param {{ x: number, y: number, z: number }} from @param {{ y: number, z: number }} hub @param {number} cowlY @param {number} cowlZ
+ */
+function seatCamera(from, hub, cowlY, cowlZ) {
+  const [y, z] = [from.y - SEAT.drop, from.z - SEAT.back];
+  const pitch = Math.atan2(y - hub.y, hub.z - z) - Math.atan(SEAT.hub * Math.tan((SEAT.lens * Math.PI) / 360));
+  return { x: from.x, y, z, pitch, hit: (y * (cowlZ - z)) / Math.max(0.01, y - cowlY) };
 }
 
 /**
@@ -834,8 +849,8 @@ export function buildCockpit(model) {
     group,
     wheel: spin,
     eye,
-    /** The camera's place and pitch in body space (`cockpitCamera`). */
-    camera: cam,
+    /** The camera's place and pitch in body space (`seatCamera`). */
+    camera: seatCamera(cam, wheel.position, cowlY, cowlZ),
     /** Moves the needles while the cabin is seen. @param {any} gauges @param {number} dt */
     update(gauges, dt) {
       if (group.visible && gauges) face?.update(gauges, dt);

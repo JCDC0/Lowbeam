@@ -46,7 +46,7 @@ body.hud-bow #ui,
 body.hud-bow #hud,
 body.hud-bow #pursuit-hud,
 body.hud-bow #weapons-hud .wh-layer,
-body.hud-bow #wheel-hud {
+body.hud-bow #case-hud {
   perspective: 900px;
   perspective-origin: 50% 50%;
 }
@@ -306,7 +306,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  height: 44px;
+  height: 41px;
   padding: 0 10px;
   border-left: 2px solid transparent;
   cursor: pointer;
@@ -315,6 +315,12 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   border-left-color: var(--amber);
   background: rgba(255, 255, 255, 0.06);
 }
+#garage .prow { margin-top: 6px; border-top: 1px solid rgba(255, 180, 60, 0.35); }
+#garage .prow .uname { color: var(--amber); }
+#garage .prow .pip { width: 7px; }
+#garage .prow.shut > * { opacity: 0.5; }
+#garage .prestige { margin: 2px 0 6px; font-family: var(--font-display); font-size: 11px; letter-spacing: 0.2em; color: var(--amber); }
+#garage .prestige:empty { display: none; }
 #garage .uinfo {
   min-width: 0;
 }
@@ -2246,8 +2252,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #ui.shot::before, #ui.shot::after { height: 9vh; }
 #ui.shot #hud, #ui.shot #pursuit-hud, #ui.shot .route-hud { opacity: 0; }
 
-/* The wheel of a box and the slip with what it shows, left of the road over the map. */
-#wheel-hud {
+/* A box being opened: a briefcase whose lid lifts, the row of cards in it, and the slip with what it stopped on. */
+#case-hud {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -2255,51 +2261,118 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   color: var(--ink);
   font-family: var(--font-display);
 }
-#wheel-hud .wheel-box {
+#case-hud .case-box {
+  --glow: #ffb84a;
+  --card: clamp(54px, 5.6vw, 104px);
+  --cut: polygon(3.6% 0, 96.4% 0, 100% 20%, 100% 80%, 96.4% 100%, 3.6% 100%, 0 80%, 0 20%);
+  --place: translateX(-50%);
   position: absolute;
-  left: 1.6vw;
-  top: 9vh;
-  width: clamp(190px, 17.5vw, 330px);
+  left: 50%;
+  top: 3.4vh;
+  width: clamp(340px, 39vw, 740px);
+  height: calc(var(--card) * 1.12 + 16px);
   visibility: hidden;
   opacity: 0;
-  transition: opacity 0.18s ease-out, visibility 0s 0.18s;
+  transition: opacity 0.2s ease-out, visibility 0s 0.2s;
 }
-#wheel-hud .wheel-box.on { visibility: inherit; opacity: 1; transition-delay: 0s; }
-#wheel-hud svg { display: block; width: 100%; overflow: visible; }
-#wheel-hud .wheel-box > svg { transition: width 0.22s ease-out, margin 0.22s ease-out; filter: drop-shadow(0 1px 0 #000); }
-#wheel-hud .landed > svg { width: 46%; margin-left: 0; }
-#wheel-hud .wheel-disc > path { paint-order: fill; }
-#wheel-hud .wheel-icon { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#wheel-hud .wheel-pin { fill: var(--amber); stroke: #0a0c12; stroke-width: 3; }
-#wheel-hud .wheel-slip {
+#case-hud .case-box.on { visibility: inherit; opacity: 1; transition-delay: 0s; }
+#case-hud .case-body {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--cut);
+  background: linear-gradient(180deg, #0a0c12f2, #14161df2), var(--glow);
+  box-shadow: inset 0 0 0 2px #2b2f3a;
+}
+#case-hud .case-body::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(60% 120% at 50% 100%, var(--glow), transparent 70%);
+  opacity: 0.34;
+}
+#case-hud .case-row { position: absolute; inset: 8px 12px; overflow: hidden; }
+#case-hud .case-strip { position: absolute; left: 50%; top: 0; bottom: 0; display: flex; transform: translateX(calc(var(--at, 0) * -1 * var(--card))); will-change: transform; }
+#case-hud .case-card {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--card);
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0 solid transparent;
+  border-width: 0 3px;
+  background: linear-gradient(180deg, #232733 0%, #171a22 52%, color-mix(in srgb, var(--rarity) 58%, #11131a) 100%) padding-box;
+  clip-path: polygon(3px 9%, 14% 0, calc(100% - 3px) 0, calc(100% - 3px) 91%, 86% 100%, 3px 100%);
+}
+#case-hud .case-card::after { content: ''; position: absolute; left: 3px; right: 3px; bottom: 0; height: 5px; background: var(--rarity); }
+#case-hud .case-card svg { width: 58%; }
+#case-hud svg path { fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#case-hud .case-mark {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--amber);
+  box-shadow: 0 0 8px var(--amber);
+}
+#case-hud .case-mark::before, #case-hud .case-mark::after { content: ''; position: absolute; left: -7px; border: 8px solid transparent; }
+#case-hud .case-mark::before { top: 0; border-top-color: var(--amber); }
+#case-hud .case-mark::after { bottom: 0; border-bottom-color: var(--amber); }
+#case-hud .case-lid { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transform-origin: 50% 0; }
+#case-hud .on .case-lid { animation: case-lid 0.42s cubic-bezier(0.5, 0, 0.9, 0.6) both; }
+#case-hud .case-lid .lid-shell { fill: #1b1e27; stroke: #4a5162; stroke-width: 3; }
+#case-hud .case-lid .lid-rib { fill: #11131a; stroke: #2f3441; stroke-width: 2; }
+#case-hud .case-lid .lid-core { fill: var(--glow); stroke: #fff6; stroke-width: 2; }
+#case-hud .case-lid .lid-latch { fill: #8d95a5; stroke: #14161c; stroke-width: 3; }
+#case-hud .landed .won { animation: case-won 0.5s ease-out both; z-index: 1; }
+#case-hud .landed .case-card:not(.won) { opacity: 0.3; transition: opacity 0.2s; }
+#case-hud .case-slip {
   --rarity: #c8d0dc;
+  position: absolute;
+  inset: 0;
   display: none;
-  flex-direction: column;
-  gap: 5px;
-  margin-top: 8px;
-  padding: 10px 11px;
-  background: rgba(10, 12, 18, 0.86);
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: clamp(8px, 1vw, 18px);
+  padding: 6px 4.4% 6px 3.6%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rarity) 34%, #0c0e14) 0%, #0c0e14 46%);
   border-top: 3px solid var(--rarity);
   border-bottom: 3px solid var(--rarity);
 }
-#wheel-hud .wheel-slip[data-rarity='blackline'] { border-style: double; border-width: 7px 0; }
-#wheel-hud .landed .wheel-slip { display: flex; animation: wheel-slip 0.2s ease-out both; }
-#wheel-hud .wheel-top { display: flex; align-items: center; gap: 7px; font-size: clamp(10px, 0.86vw, 14px); letter-spacing: 0.08em; }
-#wheel-hud .wheel-top svg { flex: none; width: clamp(20px, 1.8vw, 32px); }
-#wheel-hud .wheel-top .wheel-icon { stroke: var(--rarity); }
-#wheel-hud .wheel-rarity { color: var(--rarity); white-space: nowrap; }
-#wheel-hud .wheel-rarity i { font-family: var(--font-jp); font-style: normal; }
-#wheel-hud .wheel-tag { margin-left: auto; color: var(--amber); white-space: nowrap; }
-#wheel-hud .wheel-name { font-size: clamp(14px, 1.25vw, 22px); line-height: 1.2; color: #fff; }
-#wheel-hud .wheel-text { font-size: clamp(10px, 0.86vw, 14px); line-height: 1.4; color: #d3dae4; }
-#wheel-hud .wheel-note { font-size: clamp(10px, 0.8vw, 13px); color: var(--amber); }
-#wheel-hud .wheel-keys { margin-top: 3px; font-size: clamp(11px, 0.92vw, 15px); letter-spacing: 0.06em; white-space: nowrap; }
-#wheel-hud .wheel-keys b { padding: 0 5px; border: 1px solid currentColor; font-weight: 400; }
-#wheel-hud .wheel-keys b + b, #wheel-hud .wheel-keys b:nth-of-type(2) { margin-left: 8px; }
-#wheel-hud .wheel-more { font-size: clamp(9px, 0.72vw, 12px); color: var(--ink-dim); }
-@keyframes wheel-slip {
-  from { opacity: 0; transform: translateY(-8px); }
-  to { opacity: 1; transform: translateY(0); }
+#case-hud .case-slip[data-rarity='blackline'] { border-style: double; border-width: 7px 0; }
+#case-hud .landed .case-slip { display: grid; animation: case-slip 0.22s 0.42s ease-out both; }
+#case-hud .case-slip > svg { width: calc(var(--card) * 0.62); }
+#case-hud .case-slip > svg path { stroke: var(--rarity); }
+#case-hud .slip-what { min-width: 0; }
+#case-hud .slip-top { display: flex; gap: 12px; font-size: clamp(9px, 0.74vw, 13px); letter-spacing: 0.1em; white-space: nowrap; }
+#case-hud .slip-rarity { color: var(--rarity); }
+#case-hud .slip-rarity i { font-family: var(--font-jp); font-style: normal; }
+#case-hud .slip-tag { color: var(--amber); }
+#case-hud .slip-name { font-size: clamp(14px, 1.25vw, 22px); line-height: 1.25; color: #fff; }
+#case-hud .slip-text { font-size: clamp(9px, 0.76vw, 13px); line-height: 1.35; color: #d3dae4; }
+#case-hud .slip-note { font-size: clamp(9px, 0.7vw, 12px); color: var(--amber); }
+#case-hud .slip-keys { display: flex; flex-direction: column; gap: 6px; font-size: clamp(10px, 0.84vw, 14px); letter-spacing: 0.06em; white-space: nowrap; }
+#case-hud .slip-keys b { display: inline-block; min-width: 1.5em; padding: 0 5px; border: 1px solid currentColor; font-weight: 400; text-align: center; }
+#case-hud .slip-keys small { font-size: clamp(8px, 0.66vw, 11px); color: var(--ink-dim); }
+@keyframes case-lid {
+  0%, 35% { opacity: 1; transform: perspective(700px) rotateX(0); }
+  99% { opacity: 1; transform: perspective(700px) rotateX(88deg); }
+  100% { opacity: 0; transform: perspective(700px) rotateX(90deg); }
 }
+@keyframes case-won {
+  0% { filter: brightness(1); }
+  25% { filter: brightness(2.1); }
+  100% { filter: brightness(1.25); }
+}
+@keyframes case-slip {
+  from { opacity: 0; clip-path: inset(0 50% 0 50%); }
+  to { opacity: 1; clip-path: inset(0); }
+}
+/* A duel, a time attack and the words of a toast stand where the case hangs. */
+#ui:has(#hud .duel[style*='block']) .case-box, #ui:has(#hud .rally[style*='block']) .case-box { top: 21vh; }
+#ui:has(#case-hud .on) .toast { top: 40vh; }
 
 #weapons-hud .wh-seg[data-state='empty'] { opacity: 0.45; }

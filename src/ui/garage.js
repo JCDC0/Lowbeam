@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { CARS } from '../vehicles/specs.js';
 import { CarModel } from '../vehicles/models.js';
-import { MAX_LEVEL, UPGRADES, barsOf, buy, levelOf, saveUpgrades, savedUpgrades, tuned } from '../vehicles/upgrades.js';
+import { MAX_LEVEL, MAX_RANK, UPGRADES, allFitted, barsOf, buy, levelOf, raise, rankOf, rankPrice, saveUpgrades, savedUpgrades, tuned } from '../vehicles/upgrades.js';
 import { ECONOMY } from '../world/layout.js';
 import { MeshBuilder } from '../render/builder.js';
 import { HOURS, skyLook } from '../render/daylight.js';
@@ -34,6 +34,20 @@ const HINTS_TUNING = '<b>&lt; &gt;</b>CAR<b>^ v</b>PART<b>T</b>CAR<b>ENTER</b>BU
 
 /** @param {number} yen */
 const fmtYen = (yen) => `¥ ${Math.round(yen).toLocaleString('en-US')}`;
+
+/** The row under the parts: the winnings go here once they are all full. */
+const PRESTIGE = { id: 'prestige', name: 'PRESTIGE' };
+
+/** @param {number} rank @param {boolean} fitted @param {number} money @param {boolean} sel */
+function prestigeRow(rank, fitted, money, sel) {
+  const full = rank >= MAX_RANK;
+  const cls = full ? 'max' : fitted && money >= rankPrice(rank) ? 'ok' : 'no';
+  const pips = Array.from({ length: MAX_RANK }, (_, i) => `<i class="pip${i < rank ? ' on' : ''}"></i>`).join('');
+  return `<div class="urow prow click${sel ? ' sel' : ''}${fitted ? '' : ' shut'}" data-part="${PRESTIGE.id}" data-idx="${UPGRADES.length}">
+        <div class="uinfo"><div class="uname">${PRESTIGE.name}</div><div class="uline">${fitted ? 'A LITTLE MORE OF ALL FIVE' : 'FILL ALL FIVE PARTS FIRST'}</div></div>
+        <div class="uright"><div class="pips">${pips}</div><div class="uprice ${cls}">${full ? 'MAX' : fmtYen(rankPrice(rank))}</div></div>
+      </div>`;
+}
 
 function buildRoom() {
   const b = new MeshBuilder();
@@ -67,12 +81,14 @@ function buildRoom() {
  *   getMoney?: () => number,
  *   setMoney?: (money: number) => void,
  *   hasDrive?: () => boolean,
+ *   hunted?: () => boolean,
  * }} GarageHooks
  */
 
 export class Garage {
   /** @param {HTMLElement} ui @param {GarageHooks} [hooks] */
   constructor(ui, hooks = {}) {
+    this.hunted = hooks.hunted || (() => false);
     this.getMoney = hooks.getMoney || (() => store.get('money', ECONOMY.startMoney));
     this.setMoney = hooks.setMoney || ((m) => store.set('money', m));
     this.hasDrive = hooks.hasDrive || (() => false);
@@ -143,6 +159,7 @@ export class Garage {
         <div class="maker"></div>
         <div class="name"></div>
         <div class="name-jp"></div>
+        <div class="prestige"></div>
         <div class="tabs">
           <button type="button" class="tab click" data-tab="car">CAR</button>
           <button type="button" class="tab click" data-tab="tuning">TUNING</button>
@@ -246,12 +263,13 @@ export class Garage {
     el.textContent = text;
   }
 
-  /** Attempts to buy the next level of the chosen upgrade row. @returns {'bought' | 'refused'} */
+  /** Attempts to buy the next level of the chosen row: a part's, or a rank of prestige in the last one. @returns {'bought' | 'refused'} */
   tryBuy() {
-    const part = UPGRADES[this.partIndex];
+    const part = UPGRADES[this.partIndex] ?? PRESTIGE;
     const carId = this.spec.id;
     const money = this.getMoney();
-    const res = buy(this.upgrades, carId, part.id, money);
+    // What is spent now would be missing from the fine for leaving the pursuit.
+    const res = this.hunted() ? { ok: false, all: this.upgrades, money, cost: 0 } : part === PRESTIGE ? raise(this.upgrades, carId, money) : buy(this.upgrades, carId, /** @type {any} */ (part.id), money);
     if (!res.ok) {
       const priceEl = /** @type {HTMLElement | null} */ (this.el.querySelector(`.urow[data-part="${part.id}"] .uprice`));
       if (priceEl) {
@@ -269,7 +287,8 @@ export class Garage {
     this.moneyTo = res.money;
     this.moneyAnim = 0;
     if (this.hasDrive()) this.boughtPending = true;
-    const newLevel = levelOf(this.upgrades[carId], part.id);
+    const levels = this.upgrades[carId];
+    const newLevel = part === PRESTIGE ? rankOf(levels) : levelOf(levels, /** @type {any} */ (part.id));
     this.fill();
     const pipEl = /** @type {HTMLElement | null} */ (this.el.querySelector(`.urow[data-part="${part.id}"] .pip:nth-child(${newLevel})`));
     if (pipEl) {
@@ -305,11 +324,14 @@ export class Garage {
     q('.blurb').textContent = s.blurb;
 
     const curBars = barsOf(s, levels);
+    const rank = rankOf(levels);
+    const fitted = allFitted(levels);
     const selPart = UPGRADES[this.partIndex];
-    const selLvl = levelOf(levels, selPart.id);
-    const nextBars = isTuning && selLvl < MAX_LEVEL
-      ? barsOf(s, { ...levels, [selPart.id]: selLvl + 1 })
+    const selLvl = selPart ? levelOf(levels, selPart.id) : rank;
+    const nextBars = isTuning && (selPart ? selLvl < MAX_LEVEL : fitted && rank < MAX_RANK)
+      ? barsOf(s, { ...levels, [selPart ? selPart.id : PRESTIGE.id]: selLvl + 1 })
       : curBars;
+    q('.prestige').textContent = rank ? `PRESTIGE ${rank}` : '';
 
     q('.bars').innerHTML = Object.entries(BAR_LABELS)
       .map(([k, label]) => {
@@ -345,9 +367,11 @@ export class Garage {
         <div class="uinfo"><div class="uname">${u.name}</div><div class="uline">${u.line}</div></div>
         <div class="uright"><div class="pips">${pips}</div><div class="uprice ${priceCls}">${priceText}</div></div>
       </div>`;
-    }).join('');
+    }).join('') + prestigeRow(rank, fitted, money, this.partIndex === UPGRADES.length);
 
-    q('.fitted-note').classList.toggle('on', this.boughtPending && this.hasDrive());
+    const hunted = this.hunted();
+    q('.fitted-note').textContent = hunted ? 'NOTHING IS SOLD DURING A PURSUIT' : 'FITTED AT THE NEXT START';
+    q('.fitted-note').classList.toggle('on', hunted || (this.boughtPending && this.hasDrive()));
     q('.hints').innerHTML = isTuning ? HINTS_TUNING : HINTS_CAR;
   }
 
@@ -399,7 +423,7 @@ export class Garage {
     else if (input.pressed('right')) this.select(this.index + 1);
 
     if (this.tab === 'tuning') {
-      const n = UPGRADES.length;
+      const n = UPGRADES.length + 1;
       if (input.pressed('up')) {
         this.partIndex = (this.partIndex + n - 1) % n;
         this.fill();

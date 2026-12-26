@@ -25,6 +25,8 @@ export const NITROUS = {
   limiterDamage: 0.012,
   /** From this fraction of the redline the limiter damage starts to count. */
   nearLimiter: 0.88,
+  /** What has to be back in a bottle that ran dry before it flows again: at speed it fills by crumbs, and each of them bought a whole step (Jc, 0.65.0). */
+  relight: 0.15,
   /** Yen for a full refill at a pump. */
   price: 6000,
 };
@@ -33,14 +35,16 @@ export const NITROUS = {
  * One step of the bottle. Returns the extra torque (N m) to add to the engine's, 0 when it does not
  * flow: the bottle empty, the key up, the throttle not open, the engine off or blown, or not in a
  * forward gear.
- * @param {{ n2o: number, n2oOn: boolean, engineOn: boolean, blown: boolean, gear: number, temp: number, damage: number }} s
+ * @param {{ n2o: number, n2oOn: boolean, n2oDry?: boolean, engineOn: boolean, blown: boolean, gear: number, temp: number, damage: number }} s
  * @param {import('./specs.js').CarSpec} spec @param {boolean} want the key is held
  * @param {number} accel throttle 0..1 @param {number} rpm @param {number} dt
  */
 export function stepNitrous(s, spec, want, accel, rpm, dt) {
   const run = /** @type {{ run?: { n2oTime?: number, n2oPush?: number, burner?: boolean } }} */ (s).run;
   const burner = !!(run?.burner && (/** @type {{ push?: number }} */ (s).push ?? 0) > 0);
-  const flowing = (burner || (!!want && s.n2o > 0)) && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
+  if (s.n2o <= 0) s.n2oDry = true;
+  else if (s.n2o >= NITROUS.relight) s.n2oDry = false;
+  const flowing = (burner || (!!want && !s.n2oDry)) && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
   s.n2oOn = flowing;
   if (!flowing) return 0;
   if (!burner) {

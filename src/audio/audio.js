@@ -27,6 +27,7 @@ import { PassBy } from './passby.js';
 import { TRAFFIC_VOICES, trafficVoices, hornOf, panOf } from './traffic-voices.js';
 import { rainGains } from './rain.js';
 import { DamageSounds, fade, HEARD } from './damage-sounds.js';
+import { TurboSounds } from './turbo-sounds.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
@@ -167,6 +168,8 @@ export class AudioSystem {
     this.damage = null;
     /** Crashes, scrapes and passing cars. @type {ContactSounds | null} */
     this.contacts = null;
+    /** The turbo weapon. @type {TurboSounds | null} */
+    this.turbine = null;
     /** Watches the nearby traffic for cars going past the player. */
     this.passby = new PassBy();
     /** Called with each recorded track as it starts, for a "now playing" line. */
@@ -301,7 +304,8 @@ export class AudioSystem {
     bus.viewRainGain.connect(bus.modeRain);
     bus.modeFx.connect(bus.effects);
     bus.modeAmb.connect(bus.ambience);
-    bus.musicMode.connect(bus.music);
+    bus.musicDuck = g(1);
+    bus.musicMode.connect(bus.musicDuck).connect(bus.music);
     bus.modeRain.connect(bus.rain);
     bus.ui = g(0.5);
     bus.ui.connect(bus.effects);
@@ -478,6 +482,7 @@ export class AudioSystem {
 
     this.damage = new DamageSounds(this, { g, bq, loop, lfo, pink, white, crackle });
     this.contacts = new ContactSounds(this, { g, bq });
+    this.turbine = new TurboSounds(this, { g });
 
     this.built = true;
     this.applyChannels(0);
@@ -498,7 +503,10 @@ export class AudioSystem {
     glide(this.bus.modeAmb.gain, m.amb, t, 0.4);
     glide(this.bus.musicMode.gain, m.music, t, 0.5);
     glide(this.bus.modeRain.gain, m.rain ?? 0, t, 0.3);
-    if (mode === 'title' || mode === 'loading') this.pump(false, t);
+    if (mode === 'title' || mode === 'loading') {
+      this.pump(false, t);
+      this.turbo('', {}, t);
+    }
     this.music?.setMode(mode, t);
   }
 
@@ -1049,8 +1057,8 @@ export class AudioSystem {
     }
   }
 
-  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'charge' | 'burst' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap'} kind @param {number} [at] @param {number} [long] seconds a turbo winds up */
-  weapon(kind, at, long = 1) {
+  /** Weapon effects routed through the effects channel. @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap'} kind @param {number} [at] */
+  weapon(kind, at) {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
     if (kind === 'emp') {
@@ -1063,12 +1071,6 @@ export class AudioSystem {
       this.noiseBurst(t, { f: 1800, q: 1.5, dur: 0.06, gain: 0.45, dest: this.bus.modeFx });
     } else if (kind === 'mine') {
       this.damage?.blast(6, 0, 0.35, t);
-    } else if (kind === 'charge') {
-      this.blip(t, { f: 260, f2: 1900, dur: long, gain: 0.16, type: 'triangle', dest: this.bus.view });
-      this.noiseBurst(t, { f: 1500, q: 1.4, dur: long, gain: 0.2, dest: this.bus.view });
-    } else if (kind === 'burst') {
-      this.blip(t, { f: 95, f2: 38, dur: 0.6, gain: 0.8, type: 'sine', dest: this.bus.view });
-      this.noiseBurst(t, { f: 900, q: 0.5, dur: 1.1, gain: 0.55, dest: this.bus.view });
     } else if (kind === 'dump') {
       this.damage?.blast(9, 0, 0.3, t);
       this.noiseBurst(t, { f: 2600, q: 0.7, dur: 0.9, gain: 0.4, dest: this.bus.view });
@@ -1084,6 +1086,14 @@ export class AudioSystem {
     } else if (kind === 'oil') {
       this.noiseBurst(t, { f: 420, q: 1.1, dur: 0.5, gain: 0.5, dest: this.bus.modeFx, type: 'lowpass' });
     }
+  }
+
+  /**
+   * The turbo weapon: called once as each act begins, and with '' to end whatever still sounds.
+   * @param {import('./turbo-sounds.js').TurboPhase} phase @param {import('./turbo-sounds.js').TurboOrder} [order] @param {number} [at]
+   */
+  turbo(phase, order = {}, at) {
+    if (this.built) this.turbine?.play(phase, order, at ?? this.ctx.currentTime);
   }
 
   /** Short lock-on tick for the player's EMP lock. @param {number} progress @param {number} [at] */

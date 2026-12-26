@@ -39,8 +39,10 @@ test('most of the picture is the road, with the instruments whole under it and t
     frame.matrix.extractBasis(u, v, n);
     assert.ok(Math.abs(n.x) < 1e-9 && Math.abs(u.y) < 1e-9 && n.z < 0 && n.y > 0, `${id}: the instruments look straight back, and a little up`);
     const face = new THREE.Vector3().setFromMatrixPosition(frame.matrixWorld);
-    const [top, dial] = [seen(rim[18]).y, seen(face).y];
-    assert.ok(dial > top && top > -1, `${id}: the wheel's top shows under the dials: ${[top, dial].map((y) => y.toFixed(2))}`);
+    const [top, dial, hub] = [seen(rim[18]).y, seen(face).y, seen(wheel.position.clone()).y];
+    assert.ok(dial > top && top > -0.55, `${id}: the wheel's top shows under the dials: ${[top, dial].map((y) => y.toFixed(2))}`);
+    // Jc, 0.65.0: the top and half of the wheel.
+    assert.ok(hub > -1 && hub < -0.9 && Math.abs(seen(rim[0]).x) < 0.4, `${id}: the wheel's hub is at ${hub.toFixed(2)}`);
     assert.ok(cockpit.camera.hit < 12, `${id}: the road shows only from ${cockpit.camera.hit.toFixed(1)} m on`);
 
     cockpit.update({ rpm: 1000 }, 0.1);
@@ -52,7 +54,8 @@ test('most of the picture is the road, with the instruments whole under it and t
     const shell = cockpit.group.children[0].geometry.getAttribute('position');
     const cowl = [kit.at(def.glass.front[1])[7], def.glass.front[1]];
     const eyeAt = cockpit.camera;
-    const slope = (cowl[0] - eyeAt.y) / (cowl[1] - eyeAt.z);
+    // The round of the binnacle's hood may rise a little over the car's nose, as in any car: three degrees.
+    const slope = Math.tan(Math.atan((cowl[0] - eyeAt.y) / (cowl[1] - eyeAt.z)) + 0.05);
     const header = kit.at(def.glass.front[0])[7] - 0.075;
     for (let i = 0; i < shell.count; i++) {
       const [y, z] = [shell.getY(i), shell.getZ(i)];
@@ -69,14 +72,14 @@ test('most of the picture is the road, with the instruments whole under it and t
       const p = seen(new THREE.Vector3(x, y, box.max.z).applyMatrix4(frame.matrixWorld));
       assert.ok(Math.abs(p.x) < 1 && p.y > -1, `${id}: the instruments are cut off by the picture's edge`);
     }
-    // Jc, 0.60.0: the outside is what one looks at, not the car.
+    // Jc, 0.60.0: the outside is what one looks at, not the car; with half of the wheel in the picture (0.65.0) it is a little less.
     let free = 0;
     for (let i = 0; i < 24; i++) for (let j = 0; j < 14; j++) {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((i + 0.5) / 12 - 1, (j + 0.5) / 7 - 1), cam);
       if (!ray.intersectObject(cockpit.group, true).length) free++;
     }
-    assert.ok(free / 336 >= 0.68, `${id}: only ${((free / 336) * 100).toFixed(0)} % of the picture is outside`);
+    assert.ok(free / 336 >= 0.54, `${id}: only ${((free / 336) * 100).toFixed(0)} % of the picture is outside`);
     const hidden = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ r) => {
       let n = 0;
       for (let k = 0; k < 9; k++) {

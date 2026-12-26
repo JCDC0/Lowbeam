@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ITEMS, ITEM_BY_ID, RARITIES, applyItems, noMods } from '../src/race/items.js';
 import { BOXES, FACES, Run, SLOTS } from '../src/race/run.js';
 import { LEVELS, TOP_LEVEL, WEAPON_IDS, WEAPON_INFO, levelOf } from '../src/weapons/levels.js';
-import { ICONS, SPIN, faceAt, prizeText, runHtml, wheelAngle } from '../src/ui/wheel.js';
+import { ICONS, SPIN, prizeText, reelAt, runHtml } from '../src/ui/case-view.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
@@ -24,6 +24,9 @@ const flat = () => ({ h: 0, surface: 'asphalt' });
 
 /** A run that owns these items. @param {Record<string, number>} stacks */
 const owning = (stacks, seed = 1) => new Run({ stacks }, seed);
+
+/** Five weapons, all at their best unless told otherwise: nothing is due then. */
+const five = (level = TOP_LEVEL) => ['emp', 'shockwave', 'mine', 'turbo', 'jammer'].map((id) => ({ id, level }));
 
 function makeScene(over = {}) {
   return {
@@ -123,10 +126,11 @@ test('level 1 of a weapon is the weapon as it was, and every level is better', (
   }
 });
 
-test('a box spins the wheel, and its prize is only the players when they take it', () => {
+test('a box is opened, and its prize is only the players when they take it', () => {
   const run = new Run(null, 7);
   assert.equal(run.open(1), null);
   assert.deepEqual(run.slots, Array(SLOTS).fill(null), 'no weapon to begin with');
+  run.slots = five();
   run.add('parts');
   const p = run.open(1);
   assert.equal(p.faces.length, FACES);
@@ -147,17 +151,57 @@ test('a box spins the wheel, and its prize is only the players when they take it
   assert.equal(run.take(), null);
 });
 
-test('the wheel stops with the prize under the pointer', () => {
-  for (let at = 0; at < FACES; at++) {
-    assert.equal(faceAt(wheelAngle(at, SPIN)), at);
-    assert.equal(faceAt(wheelAngle(at, SPIN + 9)), at);
+test('the row stops with the prize under the marker, runs one way and has cards on both sides of it', () => {
+  for (let seed = 1; seed < 300; seed++) {
+    const run = new Run(null, seed);
+    run.add('parts');
+    const p = run.open(1);
+    assert.equal(Math.floor(reelAt(p, SPIN)), p.at);
+    assert.equal(Math.floor(reelAt(p, SPIN + 9)), p.at);
+    assert.ok(p.at + 3.5 < FACES && Math.abs(p.off) < 0.4);
   }
-  let last = 1;
-  for (let t = 0; t <= SPIN; t += 0.05) {
-    const a = wheelAngle(5, t);
-    assert.ok(a <= last, 'only one way');
+  let last = 0;
+  for (let t = 0; t <= SPIN; t += 0.02) {
+    const a = reelAt({ at: 35, off: 0.2 }, t);
+    assert.ok(a >= last && a > 3.4, 'only one way, and never past its beginning');
     last = a;
   }
+});
+
+test('nobody goes without a weapon, and no item comes that has nothing to work on', () => {
+  const share = { armed: 0, full: 0 };
+  let after6 = 0;
+  for (let seed = 1; seed <= 600; seed++) {
+    const run = new Run(null, seed * 17);
+    let row = 0;
+    for (let i = 0; i < 14; i++) {
+      const [had, empty] = [run.slots.filter(Boolean).map((s) => s.id), run.slots.includes(null)];
+      run.add('parts');
+      const p = run.open(1);
+      if (!had.length) assert.equal(p.type, 'weapon', 'the first box arms');
+      row = p.type === 'weapon' ? 0 : row + 1;
+      if (empty) assert.ok(row <= 2, 'never more than two items in a row with an empty slot');
+      for (const f of p.faces) {
+        const { needs } = f.type === 'item' ? ITEM_BY_ID.get(f.id) : {};
+        assert.ok(!needs || needs.some((id) => had.includes(id)), `${f.id} with ${had}`);
+      }
+      run.take();
+      if (i === 5) after6 += run.slots.filter(Boolean).length;
+    }
+    const one = new Run({ slots: [{ id: 'jammer', level: 1 }] }, seed);
+    one.add('parts');
+    if (one.open(1).type === 'weapon') share.armed++;
+    const all = new Run({ slots: five(1) }, seed);
+    all.add('parts');
+    if (all.open(1).type === 'weapon') share.full++;
+    const best = new Run({ slots: five() }, seed);
+    best.add('parts');
+    assert.equal(best.open(1).type, 'item', 'nothing to better');
+  }
+  assert.ok(share.armed > 180 && share.armed < 300, `${share.armed} of 600`);
+  assert.ok(share.full > 60 && share.full < 140, `${share.full} of 600`);
+  assert.ok(after6 / 600 > 2, `${after6 / 600} weapons after six boxes`);
+  for (const i of ITEMS) for (const id of i.needs ?? []) assert.ok(WEAPON_IDS.includes(id), `${i.id} needs ${id}`);
 });
 
 test('weapon cases fill the empty slots, raise what is there and replace the lowest when all are full', () => {
@@ -193,8 +237,6 @@ test('boxes wait their turn, one too many is luck, and the good ones are kept', 
   near(run.luck, 0.1);
   assert.deepEqual(run.queue, ['black', 'parts', 'parts', 'parts']);
   assert.ok(run.open(1).rarity >= 3);
-  run.reset(true);
-  assert.deepEqual(run.queue, ['black', 'parts', 'parts', 'parts'], 'a bank does not throw boxes away');
   run.reset();
   assert.equal(run.waiting, 0);
 });
@@ -203,13 +245,13 @@ test('what a box holds follows its odds, and the dry spells end', () => {
   const seen = [0, 0, 0, 0, 0];
   const N = 20000;
   for (let seed = 1; seed <= N; seed++) {
-    const run = new Run({ opened: seed % 5 }, seed * 131);
+    const run = new Run({ opened: seed % 5, slots: five() }, seed * 131);
     run.add('parts');
     seen[run.open(1).rarity]++;
   }
   new Run(null, 1).odds(1).forEach((p, i) => near(seen[i] / N, p, 0.012, RARITIES[i].id));
   for (let seed = 1; seed < 40; seed++) {
-    const run = new Run(null, seed);
+    const run = new Run({ slots: five() }, seed);
     const dry = [0, 0, 0];
     for (let i = 0; i < 150; i++) {
       run.add('parts');
@@ -228,7 +270,7 @@ test('LOCKSMITH keeps the better of two, and a full collection turns a box into 
   let [one, two] = [0, 0];
   for (let seed = 1; seed < 3000; seed++) {
     for (const [stacks, add] of /** @type {const} */ ([[{}, 0], [{ locksmith: 1 }, 1]])) {
-      const run = owning(stacks, seed);
+      const run = new Run({ stacks, slots: five() }, seed);
       run.add('parts');
       const { rarity } = run.open(1);
       if (add) two += rarity;
@@ -236,9 +278,10 @@ test('LOCKSMITH keeps the better of two, and a full collection turns a box into 
     }
   }
   assert.ok(two > one * 1.4, `${one} and ${two}`);
-  const all = owning(Object.fromEntries(ITEMS.map((i) => [i.id, i.max])));
+  const all = new Run({ stacks: Object.fromEntries(ITEMS.map((i) => [i.id, i.max])), slots: five() }, 1);
   all.add('parts');
   assert.equal(all.open(9), null);
+  assert.equal(all.opened, 1, 'the next one has a number of its own');
   near(all.luck, 0.1);
 });
 
@@ -385,6 +428,22 @@ test('a nitrous tank lasts longer, and afterburner runs afterburner free when pu
   const noPush = { ...burnState, push: 0 };
   assert.equal(stepNitrous(noPush, spec, false, 1, 5000, 1), 0);
   assert.equal(noPush.n2oOn, false);
+});
+
+test('an empty bottle gives nothing until some of it is back, however fast the car goes', () => {
+  const spec = carById('hayate');
+  const s = { n2o: 0.02, n2oOn: false, engineOn: true, blown: false, gear: 5, temp: 90, damage: 0 };
+  let on = 0;
+  for (let i = 0; i < 120 * 3; i++) {
+    if (stepNitrous(s, spec, true, 1, 5000, 1 / 120) > 0) on++;
+    // What driving at 250 km/h earns while it does not flow.
+    if (!s.n2oOn) s.n2o += 0.04 / 120;
+  }
+  assert.ok(on / 120 < 0.25, `${(on / 120).toFixed(2)} s of push out of an empty bottle`);
+  s.n2o = NITROUS.relight;
+  assert.ok(stepNitrous(s, spec, true, 1, 5000, 1 / 120) > 0);
+  s.n2o = 0.05;
+  assert.ok(stepNitrous(s, spec, true, 1, 5000, 1 / 120) > 0, 'one that has not run dry gives its last');
 });
 
 test('A2.2 physics oil hook scales tire slickness and stability hold loss', () => {
@@ -556,7 +615,7 @@ test('a spike deflector is only offered where spike strips lie', () => {
   const seen = (/** @type {number} */ heat) => {
     let n = 0;
     for (let seed = 1; seed < 900; seed++) {
-      const run = new Run({ dry: { works: 7 } }, seed);
+      const run = new Run({ dry: { works: 7 }, slots: five() }, seed);
       run.add('locker');
       if (run.open(heat).id === 'deflector') n++;
     }

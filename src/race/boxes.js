@@ -1,6 +1,6 @@
 /**
  * The boxes on the road (0.61.0, Jc; `tasks/P29-1-item-boxes-and-weapons.md`): who loses one, the supply box the road owes a player who has had none
- * for a while, and the weapon cases that lie about the map. Driving through one puts it on the wheel (`run.js`). Pure: no three.js, no DOM.
+ * for a while, and the weapon cases that lie about the map. Driving through one opens it (`run.js`). Pure: no three.js, no DOM.
  */
 
 import { makeRng } from '../core/rng.js';
@@ -14,10 +14,12 @@ const LOSES = {
 
 /**
  * Seconds a box lies and how many may, `gap` between two that cars lose, meters it is taken from and kept clear above, `supply` seconds without one by
- * heat, `cases` on the map at a time, `again` seconds until a taken one lies somewhere else, and how near and far that may be.
+ * heat, `cases` on the map at a time, `again` seconds until a taken one lies somewhere else, and how near and far that may be, `stand` how high over the road one lies.
  */
-export const BOX = { life: 25, max: 12, gap: 12, reach: 4.5, tall: 4, supply: [0, 90, 80, 70, 60, 50], cases: 12, again: 45, near: 150, far: 700, parked: 90 };
-const TOSS = { drag: 0.25, stand: 0.55 };
+export const BOX = { life: 25, max: 12, gap: 12, reach: 4.5, tall: 4, supply: [0, 90, 80, 70, 60, 50], cases: 12, again: 45, near: 150, far: 700, parked: 90, stand: 0.55 };
+/** The light a box of each kind has in it, on the road and when it opens. @type {Record<string, number>} */
+export const BOX_LIGHTS = { parts: 0xffb84a, tool: 0xff4a2c, locker: 0x4a8cff, black: 0xffc648, weapon: 0xff3a22 };
+const TOSS = { drag: 0.25, stand: BOX.stand };
 const SEEN = 0.35;
 
 /** @typedef {{ kind: string, x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, age: number, down: boolean, place: any }} Box */

@@ -722,23 +722,71 @@ function runEngine(slot, seconds, { level = 1, player = {} } = {}) {
   return { a, log };
 }
 
-test('a turbo winds up and leaks, bursts for longer than before, and leaves the engine tired', () => {
-  for (const level of [1, 5]) {
-    const w = levelOf('turbo', level);
-    const { a, log } = runEngine('turbo', w.charge + w.duration + w.tired + 0.5, { level });
+test('both turbos wind up and leak, burst, are cut off and leave the engine tired', () => {
+  for (const [id, level] of /** @type {const} */ ([['turbo', 1], ['turbo', 5], ['sprint', 1], ['sprint', 5]])) {
+    const w = levelOf(id, level);
+    const { a, log } = runEngine(id, w.charge + w.duration + w.tired + 0.5, { level });
     const of = (phase) => log.filter((l) => l.phase === phase);
     near(of('charge').length / 60, w.charge, 0.05);
     near(of('burst').length / 60, w.duration, 0.05);
     near(of('tired').length / 60, w.tired, 0.05);
     near(log.reduce((sum, l) => sum + l.leak / 60, 0), w.leak, 0.02, 'the oil of a burst');
-    assert.ok(of('charge').every((l) => l.push === 0 && l.torque === 1));
-    assert.equal(Math.max(...of('burst').map((l) => l.push)), WEAPONS.turbo.push);
+    assert.ok(of('charge').every((l) => l.push === 0 && l.short === (id === 'sprint') && l.seconds <= w.charge));
+    near(of('charge')[0].seconds, w.charge, 0.02);
+    if (level === 5) assert.ok(of('charge').every((l) => l.torque === 1 && !l.sick));
+    else {
+      assert.ok(Math.min(...of('charge').map((l) => l.torque)) < 0.2 && of('charge').at(-2).torque === 1, 'it nearly dies, and catches in the end');
+      assert.equal(a.engine.coughs, 3);
+    }
+    assert.equal(Math.max(...of('burst').map((l) => l.push)), WEAPONS[id].push);
+    assert.equal(of('burst').at(-3).push, WEAPONS[id].push, 'cut off, not eased out');
     near(Math.min(...of('tired').map((l) => l.torque)), w.weak, 1e-6);
     assert.equal(log.at(-1).torque, 1, 'and gets over it');
     assert.ok(!of('tired')[3].slot.ready && log.at(-1).slot.rest === 0);
     assert.equal(a.engine.phase, '');
   }
   assert.equal(levelOf('turbo', 5).leak, 0, 'the best one is clean');
+  const gain = (id) => runEngine(id, 12).log.reduce((sum, l) => sum + l.push / 60, 0);
+  assert.ok(WEAPONS.sprint.push > 1.8 * WEAPONS.turbo.push && gain('turbo') > gain('sprint') * 1.2, 'one is hard, the other long');
+});
+
+test('one turbo at a time', () => {
+  const a = new Arsenal();
+  a.equip([{ id: 'turbo', level: 3 }, { id: 'sprint', level: 3 }, null, null, null]);
+  a.bars = 3;
+  a.step(1 / 60, makeScene({ fire: [true, false, false, false, false] }));
+  const { view } = a.step(1 / 60, makeScene({ fire: [false, true, false, false, false] }));
+  assert.ok(!view.slots[1].ready && a.bars === 2 && !a.engine.short);
+  // Nor in the weak phase of the first: that is its price.
+  a._charge = a._turboLeft = 0;
+  a._tired = 3;
+  const { view: weak } = a.step(1 / 60, makeScene({ fire: [false, true, false, false, false] }));
+  assert.ok(!weak.slots[1].ready && a.bars === 2 && a._tired > 2.9 && weak.slots[1].warm < 1);
+});
+
+test('a turbo keeps its level when its slot goes to another weapon, and an EMP or a dead engine ends its burst', () => {
+  const burst = () => {
+    const a = new Arsenal();
+    a.equip([{ id: 'turbo', level: 5 }, null, null, null, null]);
+    a.bars = 3;
+    a.step(1 / 60, makeScene({ fire: [true, false, false, false, false] }));
+    a.equip([{ id: 'emp', level: 1 }, null, null, null, null]);
+    for (let i = 0; i < 90; i++) {
+      a.step(1 / 60, makeScene());
+      assert.equal(a.engine.sick, 0);
+    }
+    assert.equal(a.engine.phase, 'burst');
+    assert.ok(a._turboLeft > 6, `${a._turboLeft}`);
+    return a;
+  };
+  const hit = burst();
+  hit._playerStall = 1;
+  hit.step(1 / 60, makeScene());
+  assert.equal(hit.engine.phase, 'tired');
+  const dead = burst();
+  dead.quench(true);
+  dead.step(1 / 60, makeScene());
+  assert.ok(dead.engine.phase === '' && dead.engine.torque === 1);
 });
 
 test('a burst has a top speed of its own', () => {

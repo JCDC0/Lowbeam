@@ -41,6 +41,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Cases, prestige, two turbos, the bank that keeps the run, the seat (0.65.0) | looked at in the game; the turbo's sound measured, nobody has heard it yet. Not driven by hand |
 | Finer squares and clean edges in the distance (0.64.0) | compared at three places, cost and flicker measured. Not driven by hand |
 | CHAIN ARC, RADIO BURST, GHOST SIGNAL, SCRAP STORM (0.63.0) | seen in the game at heat 5; the balance measured in scripted pursuits (`runbench.mjs` for the boxes). Not driven by hand |
 | Turbo that winds up, oil poison, OIL TRAIL, HEAT DUMP (0.62.0) | seen in the game at night, tested in Node. Not driven by hand: how fast the poison eats and how strong the bursts feel are guesses (`POISON`, `LEVELS`) |
@@ -99,6 +100,7 @@ Keys: 1 to 5 are the skills (EMP, shockwave, mine, turbo, jammer), G stops and s
 ## Next
 
 - **Built, Jc 2026-12-25: item boxes and leveled weapons** (`tasks/P29-1-item-boxes-and-weapons.md`, 0.61.0 to 0.63.0). Waiting for Jc's hands: how many boxes a run brings, how strong the items feel.
+- **Under way, Jc 2026-12-26:** `tasks/P31-1-warp-spasm-and-tire-crew.md` (weapons that bend the picture, EMPs that break the driving, an item that mends tires; two agy lanes), then `tasks/P31-2-sound-overhaul.md`.
 - **0.59.0, Jc 2026-12-25** (`tasks/P28-1-cabins-dials-and-rounder-cars.md`, part C): no blocky look on any kind of car.
 1. Play, then tune the weapons and the heat.
 2. Finish Kuroshio: one SAKAMACHI street at 11.4 %.

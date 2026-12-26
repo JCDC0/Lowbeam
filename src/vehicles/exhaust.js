@@ -12,6 +12,8 @@
  *  - pops: counter, +1 for every bang; `level` is the size of the last one.
  *  - n2o 0 to 1: the long blue flame while nitrous flows (`nitrous.js`); it lights in a tenth
  *    of a second and dies in a quarter.
+ *  - turbo 0 to 1: the long hot flame of a turbo's burst, there at once and gone at once; sick 0 to 1: how much black smoke a broken one
+ *    coughs up while it winds up (`stepEngineWeapons` in drive.js says so on the state, `blast` and `sick`).
  */
 
 import { clamp, lerp } from '../core/mathx.js';
@@ -27,7 +29,7 @@ const PUFF_TIME = 1.8;
 
 export function createFx() {
   return {
-    flame: 0, sparks: 0, smoke: 0, pops: 0, level: 0, n2o: 0,
+    flame: 0, sparks: 0, smoke: 0, pops: 0, level: 0, n2o: 0, turbo: 0, sick: 0,
     burst: 0, puff: 0, fire: 0, heat: 0, queue: 0, gap: 0, crackle: 0, peak: 0, shifts: 0, blows: 0, seed: 1,
   };
 }
@@ -89,6 +91,8 @@ export function stepExhaust(s, spec, dt) {
   }
 
   fx.n2o = s.n2oOn ? Math.min(1, fx.n2o + dt * 10) : Math.max(0, fx.n2o - dt * 4);
+  fx.turbo = s.blast ? Math.min(1, fx.turbo + dt * 14) : Math.max(0, fx.turbo - dt * 12);
+  fx.sick = s.sick || Math.max(0, fx.sick - dt * 2);
   fx.burst = Math.max(0, fx.burst - dt);
   fx.flame = Math.max(0, fx.flame - dt * 9);
   if (fx.burst > 0) fx.flame = Math.max(fx.flame, 0.7 + 0.3 * rand(fx));

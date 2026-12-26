@@ -1,17 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CARS, carById } from '../src/vehicles/specs.js';
-import {
-  BASE_TUNE,
-  MAX_LEVEL,
-  UPGRADES,
-  barsOf,
-  buy,
-  cleanUpgrades,
-  saveUpgrades,
-  savedUpgrades,
-  tuned,
-} from '../src/vehicles/upgrades.js';
+import { BASE_TUNE, MAX_LEVEL, UPGRADES, barsOf, buy, cleanUpgrades, saveUpgrades, savedUpgrades, tuned, MAX_RANK, allFitted, raise, rankOf, rankPrice } from '../src/vehicles/upgrades.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { HULL, crash, stepTires } from '../src/vehicles/damage.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
@@ -328,4 +318,29 @@ test('nitrous bottle lasts 8, 9.5, 11 and 13 s across levels via state.tune or s
     while (stepNitrous(viaState, plain, true, 1, 3000, DT) > 0) tState += DT;
     assert.ok(Math.abs(tState - want) < 0.05, `lvl ${lvl} via state lasted ${tState.toFixed(2)}s`);
   }
+});
+
+test('prestige asks for five full parts, costs more each rank, betters everything and resets nothing', () => {
+  const full = Object.fromEntries(UPGRADES.map((u) => [u.id, MAX_LEVEL]));
+  assert.equal(raise({ hayate: { ...full, armor: 2 } }, 'hayate', 1e9).ok, false);
+  assert.equal(raise({}, 'hayate', 1e9).ok, false);
+  let all = { hayate: full, rampart: { engine: 1 } };
+  let money = 1e9;
+  for (let rank = 0; rank < MAX_RANK; rank++) {
+    assert.equal(raise(all, 'hayate', rankPrice(rank) - 1).ok, false, 'one yen short');
+    const spec = CARS.find((c) => c.id === 'hayate');
+    const [before, was] = [tuned(spec, all.hayate), barsOf(spec, all.hayate)];
+    const r = raise(all, 'hayate', money);
+    assert.ok(r.ok && money - r.money === rankPrice(rank) && (rank === 0 || rankPrice(rank) > rankPrice(rank - 1)));
+    ({ all, money } = r);
+    const now = tuned(spec, all.hayate);
+    assert.ok(now.engine.peakTorque > before.engine.peakTorque && now.tire.mu > before.tire.mu && now.brake > before.brake);
+    assert.ok(now.tune.armor < before.tune.armor && now.tune.bottle > before.tune.bottle && now.tune.charge > before.tune.charge && now.tune.wear > before.tune.wear);
+    assert.ok(Object.entries(barsOf(spec, all.hayate)).every(([k, v]) => v >= was[k]));
+    assert.ok(allFitted(all.hayate) && rankOf(all.hayate) === rank + 1);
+  }
+  assert.equal(raise(all, 'hayate', 1e9).ok, false, 'ten is the top');
+  assert.deepEqual(all.rampart, { engine: 1 }, 'a car at a time');
+  assert.deepEqual(cleanUpgrades(JSON.parse(JSON.stringify(all))), all);
+  assert.equal(rankOf(cleanUpgrades({ hayate: { prestige: 99, engine: 1 } }).hayate), 0);
 });

@@ -44,7 +44,7 @@ import { Boxes } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES } from './race/items.js';
 import { Run } from './race/run.js';
-import { SPIN, faceAt, runHtml, wheelAngle } from './ui/wheel.js';
+import { SPIN, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, HELI_MINE, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
@@ -176,19 +176,16 @@ const START_REASONS = {
   hotCar: 'THE HOT CAR',
 };
 
-/**
- * The pick of a bonus: the world's pace while it is open, seconds to get there, before a key counts and back to full pace, of calm before it opens by itself, and until
- * it closes again in a pursuit (at once when they all but have the player, who needs the wheel then); and what earns one: an escape's bounty by heat or its length without a police car wrecked (s), police cars, what is left of a cargo.
- */
+/** What earns a box: an escape's bounty by heat or its length without a police car wrecked (s), the heat from which it is a black case, and what is left of a cargo. */
 const EARNS = { bounty: [15000, 15000, 40000, 60000, 60000], clean: 60, black: 4, cargo: 0.75 };
-/** Seconds between two boxes on the wheel, seconds and share of the hull of FIELD WELDER, seconds of air that may bring a box, how often at most, and m/s from which BATTERING RAM works. */
-const WHEEL = { rest: 0.6, weldAfter: 10, weldTo: 0.6, air: 1, airGap: 30, nose: 200 / 3.6 };
+/** Seconds between two boxes being opened, seconds and share of the hull of FIELD WELDER, seconds of air that may bring a box, how often at most, and m/s from which BATTERING RAM works. */
+const LOOT = { rest: 0.6, weldAfter: 10, weldTo: 0.6, air: 1, airGap: 30, nose: 200 / 3.6 };
 
 /** What a new player is told on the very first drive, and when (s): the keys, then what there is to do. @type {[number, (key: (action: string) => string) => string][]} */
 const FIRST_WORDS = [
   [3, (k) => `${k('throttle')} ${k('left')} ${k('brake')} ${k('right')}  DRIVE   ${k('handbrake')}  HANDBRAKE   ${k('nitrous')}  NITROUS`],
   [11, (k) => `STOP IN AN AMBER RING FOR A COURIER JOB   ${k('map')}  MAP`],
-  [19, (k) => `RED CASES ON THE MAP, RACES AND JOBS GIVE WEAPONS   ${k('bonus')}  TAKES WHAT THE WHEEL SHOWS`],
+  [19, (k) => `RED CASES ON THE MAP, RACES AND JOBS GIVE WEAPONS   ${k('bonus')}  TAKES WHAT A CASE SHOWS`],
   [27, () => 'OUTRUN THE POLICE, THEN BANK THE BOUNTY IN A HIDEOUT'],
 ];
 
@@ -256,14 +253,16 @@ export class Drive {
     this.chased = 0;
     /** What to tell a player whose last visit ended in a pursuit. */
     this.caught = this.payForLeaving();
-    /** The wheel: whether it shows a box, for how long, the face that was under the pointer last, and the rest before the next box. */
-    this.wheel = { on: false, t: 0, face: -1, landed: false, rest: 0 };
-    /** @type {import('./ui/wheel.js').WheelView | null} */
-    this.wheelView = null;
+    /** The case being opened: whether there is one, for how long, the card that was under the marker last, and the rest before the next. */
+    this.reel = { on: false, t: 0, card: -1, landed: false, rest: 0 };
+    /** @type {import('./ui/case-view.js').CaseView | null} */
+    this.caseView = null;
     /** Seconds since the last hit, in the air, and until a jump may bring a box again. */
     this.unhit = 0;
     this.airTime = 0;
     this.airRest = 0;
+    /** Set once the player saves and quits; the page goes to the menu then. */
+    this.leaving = false;
     this.fueled = 0;
     this.repairTimer = 0;
     this.blowsSeen = 0;
@@ -353,6 +352,10 @@ export class Drive {
     this.pourRun = 0;
     this.oilHeld = 1.1;
     this.turboPhase = '';
+    /** What of it is heard, and when the last step was (ms). @type {import('./audio/turbo-sounds.js').TurboPhase} */
+    this.turboHeard = '';
+    this.turboAt = 0;
+    this.coughs = 0;
     /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number } | null} */
     this.ghost = null;
     this.sparkTimer = 0;
@@ -435,6 +438,8 @@ export class Drive {
     // carries out its orders, the sim drives the units. A call for a car goes to the nearest
     // station (police/stations.js, B5): the unit appears in one of its bays and drives out.
     this.police = new PoliceDirector();
+    this.heatSaved = Math.min(6, Math.max(0, Number(store.get('heat', 0)) || 0));
+    this.police.heat.value = this.heatSaved;
     this.stations = new StationBoard(policeLots.map((p) => ({
       ref: p.lot.id, x: p.cx, z: p.cz, name: p.lot.sign ?? p.lot.name, model: p.lot.model, bays: lotBays(p),
     })));
@@ -835,6 +840,7 @@ export class Drive {
     }
     const chased = this.police.active ? this.police.level : 0;
     if (chased !== this.chased) store.set('chased', this.chased = chased);
+    if (Math.abs(this.police.heat.value - this.heatSaved) > 0.3) this.saveHeat();
     if (orders.report) {
       store.set('atRisk', this.bank.save());
       this.endPursuit(orders.report);
@@ -1032,6 +1038,17 @@ export class Drive {
     const { engine, dumped } = this.arsenal;
     s.push = s.engineOn ? engine.push : 0;
     s.tired = engine.torque;
+    const lit = s.engineOn && !s.totaled;
+    if (!lit) this.arsenal.quench(s.totaled);
+    s.blast = lit && engine.phase === 'burst';
+    s.sick = lit && engine.phase === 'charge' ? engine.sick : 0;
+    const coughed = engine.coughs !== this.coughs;
+    this.coughs = engine.coughs;
+    if (coughed && lit) {
+      s.fx.pops++;
+      s.fx.level = 0.5;
+      this.bump(3);
+    }
     if (s.engineOn && engine.phase === 'burst') s.temp = Math.min(TEMP_MAX, s.temp + BURST_HEAT * dt);
     if (dumped) {
       this.arsenal.dumped = null;
@@ -1042,13 +1059,21 @@ export class Drive {
       audio.weapon('dump');
     }
     this.stepGhost(s);
-    if (engine.phase === this.turboPhase) return;
-    this.turboPhase = engine.phase;
-    if (engine.phase === 'charge') audio.weapon('charge', undefined, this.arsenal.num('turbo').charge);
-    else if (engine.phase === 'burst') {
-      this.bump(7);
-      audio.weapon('burst');
-    }
+    const phase = lit ? engine.phase : '';
+    // The sound runs on real time: in a slow shot, on the map and in a pause it stops, and what is left of the act is made anew after.
+    const now = performance.now();
+    const slow = this.coasting !== null || this.inShot || now - this.turboAt > 500;
+    this.turboAt = now;
+    const heard = slow || !phase ? '' : phase;
+    if (heard !== this.turboHeard && !(heard === 'tired' && this.turboHeard === '')) audio.turbo(heard, { seconds: engine.seconds, sick: engine.sick, short: engine.short });
+    this.turboHeard = heard;
+    if (phase === this.turboPhase) return;
+    this.turboPhase = phase;
+    if (phase === 'burst') {
+      s.fx.pops++;
+      s.fx.level = 1;
+      this.bump(engine.short ? 12 : 8);
+    } else if (phase === 'tired') this.bump(4);
   }
 
   /** SCRAP STORM for the eye: panels fly forward, more of them the more wrecks went in. @param {any} s @param {number} load */
@@ -1446,8 +1471,8 @@ export class Drive {
           if (bump > 0 && Math.hypot(e.x - s.x, e.z - s.z) < 30) this.bump(bump);
           audio.weapon('shockwave');
         }
-      } else if (/** @type {string} */ (e.kind) === 'turbo') {
-        this.fired('turbo');
+      } else if (e.kind === 'turbo' || e.kind === 'sprint') {
+        this.fired(e.kind);
       } else if (e.kind === 'radio') {
         this.fired('radio');
         this.bump(this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s }));
@@ -2027,6 +2052,7 @@ export class Drive {
     store.set('atRisk', this.bank.save());
     this.saveRun();
     store.set('chased', 0);
+    store.set('heat', 0);
     return `YOU LEFT IN A PURSUIT, FINE ¥${fine.toLocaleString('en-US')}`;
   }
 
@@ -2065,8 +2091,8 @@ export class Drive {
     this.settle();
     if (this.caught) this.banner('BUSTED', { sub: this.caught, tone: 'bad', seconds: 5 });
     this.caught = '';
-    this.wheelView?.hide();
-    Object.assign(this.wheel, { on: false, rest: WHEEL.rest });
+    this.caseView?.hide();
+    Object.assign(this.reel, { on: false, rest: LOOT.rest });
     this.rally?.abort();
     this.endRally();
     this.rallyEndTimer = 0;
@@ -2431,18 +2457,20 @@ export class Drive {
     return null;
   }
 
-  /** At a hideout with no pursuit on, by its key: the bounty at risk is paid out, the police forget the heat and the run ends. */
+  /** At a hideout with no pursuit on, by its key: the bounty at risk is paid out. Everything else stays, weapons, items and heat (Jc, 0.65.0; until then it ended the run). */
   bankBounty() {
     if (!this.canBank()) return;
-    const cashed = this.owned();
     const yen = Math.round(this.bank.take() * this.run.payout());
     this.money += yen;
     store.set('money', this.money);
     store.set('atRisk', this.bank.save());
-    this.police.heat.wipe();
-    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}${cashed ? `, ${cashed} GONE` : ''}, HEAT CLEARED`, tone: 'good', seconds: 3 });
-    this.run.reset(true);
-    this.newRun();
+    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}   THE RUN GOES ON`, tone: 'good', seconds: 3 });
+    this.saveRun();
+  }
+
+  /** Whether the player stands in a hideout with nothing going on, to save and quit. */
+  canRest() {
+    return !this.police.active && !this.jobs.job && !this.duel && !this.rally && !this.races.joined && !!this.lotUnder('hideout');
   }
 
   /** The hideouts let nobody in while the police are on the player (Jc): only once they search, or with no pursuit. */
@@ -2463,10 +2491,17 @@ export class Drive {
 
   saveRun() {
     store.set('run', this.run.save());
+    if (this.police) this.saveHeat();
     this.arsenal?.equip(this.run.slots);
   }
 
-  /** A box the player has earned goes straight to the wheel. @param {string} kind of `BOXES` */
+  /** The heat outlives the page, as the run does. */
+  saveHeat() {
+    this.heatSaved = Math.round(this.police.heat.value * 4) / 4;
+    store.set('heat', this.heatSaved);
+  }
+
+  /** A box the player has earned is opened next. @param {string} kind of `BOXES` */
   earnBox(kind) {
     if (!this.run.add(kind)) this.toast('TOO MANY BOXES WAIT   A LITTLE LUCK INSTEAD', 2.5);
     audio.draft('open');
@@ -2480,7 +2515,7 @@ export class Drive {
     return [count && `${count} ${count === 1 ? 'ITEM' : 'ITEMS'}`, armed && `${armed} ${armed === 1 ? 'WEAPON' : 'WEAPONS'}`].filter(Boolean).join(' AND ');
   }
 
-  /** The run is over without a bank: what was found in it is gone. */
+  /** The run is over: what was found in it is gone. */
   endRun() {
     const lost = this.owned();
     if (lost) this.toast(`RUN OVER   ${lost} LOST`, 4);
@@ -2488,10 +2523,10 @@ export class Drive {
     this.newRun();
   }
 
-  /** Everything that starts over with a run: the wheel, the boxes on the road, the cases on the map. */
+  /** Everything that starts over with a run: the case being opened, the boxes on the road, the cases on the map. */
   newRun() {
-    this.wheelView?.hide();
-    Object.assign(this.wheel, { on: false, rest: WHEEL.rest });
+    this.caseView?.hide();
+    Object.assign(this.reel, { on: false, rest: LOOT.rest });
     this.laid = false;
     this.saveRun();
   }
@@ -2505,8 +2540,8 @@ export class Drive {
     this.airRest -= dt;
     if (s.air) this.airTime += dt;
     else {
-      if (this.airTime >= WHEEL.air && this.airRest <= 0 && !s.totaled && Math.abs(s.roll ?? 0) < 1) {
-        this.airRest = WHEEL.airGap;
+      if (this.airTime >= LOOT.air && this.airRest <= 0 && !s.totaled && Math.abs(s.roll ?? 0) < 1) {
+        this.airRest = LOOT.airGap;
         this.dropAhead('parts', 2.5);
       }
       this.airTime = 0;
@@ -2531,30 +2566,31 @@ export class Drive {
     return at ? this.trafficNet.sample(at.lane, at.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 }) : null;
   }
 
-  /** The wheel spins for the oldest box while the player drives on; what it lands on waits for their word (Jc). @param {number} dt */
-  stepWheel(dt) {
-    const { run, wheel, input } = this;
-    if (!wheel.on) {
-      wheel.rest -= dt;
-      if (wheel.rest > 0 || !run.waiting || this.car.state.totaled) return;
+  /** The oldest box opens while the player drives on; what it stops on waits for their word (Jc). @param {number} dt */
+  stepCase(dt) {
+    const { run, reel, input } = this;
+    if (!reel.on) {
+      reel.rest -= dt;
+      if (reel.rest > 0 || !run.waiting || this.car.state.totaled) return;
       const prize = run.open(this.police.level);
       this.saveRun();
       if (!prize) return;
-      Object.assign(wheel, { on: true, t: 0, face: -1, landed: false });
-      this.wheelView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
+      Object.assign(reel, { on: true, t: 0, card: -1, landed: false });
+      audio.draft('open');
+      this.caseView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
     }
     const { prize } = run;
     if (!prize) return;
-    wheel.t += dt;
-    if (!wheel.landed) {
-      const angle = wheelAngle(prize.at, wheel.t);
-      this.wheelView?.turn(angle);
-      const face = faceAt(angle);
-      if (face !== wheel.face) audio.draft('tick');
-      wheel.face = face;
-      if (wheel.t < SPIN) return;
-      wheel.landed = true;
-      this.wheelView?.land();
+    reel.t += dt;
+    if (!reel.landed) {
+      const at = reelAt(prize, reel.t);
+      this.caseView?.move(at);
+      const card = Math.floor(at);
+      if (card !== reel.card && reel.card >= 0) audio.draft('tick');
+      reel.card = card;
+      if (reel.t < SPIN) return;
+      reel.landed = true;
+      this.caseView?.land();
       audio.draft(/** @type {any} */ (RARITIES[prize.rarity].id));
     }
     const take = input.pressed('bonus');
@@ -2562,8 +2598,8 @@ export class Drive {
     if (take) run.take();
     else run.reject();
     audio.draft(take ? 'open' : 'skip');
-    this.wheelView?.hide(take ? 'taken' : 'left');
-    Object.assign(wheel, { on: false, rest: WHEEL.rest });
+    this.caseView?.hide(take ? 'taken' : 'left');
+    Object.assign(reel, { on: false, rest: LOOT.rest });
     this.saveRun();
   }
 
@@ -2729,7 +2765,7 @@ export class Drive {
    */
   update(dt) {
     if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
-    if (this.coasting === null && !this.inShot) this.stepWheel(dt);
+    if (this.coasting === null && !this.inShot) this.stepCase(dt);
     const input = this.input;
     const car = this.car;
     const s = car.state;
@@ -2750,6 +2786,8 @@ export class Drive {
     const pump = s.speed < 0.6 ? this.nearPump() : null;
     if (s.speed < 3) this.slipIn();
     const banking = s.speed < 3 && !s.totaled && this.canBank();
+    // A car with an empty tank or a dead engine may be left in a hideout as well.
+    const resting = !banking && s.speed < 1 && !s.totaled && this.canRest();
     const hurt = s.blown || s.damage > 0.02 || battered(s);
     const tankFull = s.fuel >= spec.fuel.tank - 0.05;
     if (pump && hurt && !s.totaled && (s.blown || tankFull || s.tires.some((t) => t !== 'ok'))) {
@@ -2817,9 +2855,9 @@ export class Drive {
     }
     const towOffer = this.police.active ? '' : `   ${this.keyOf('reset')}  TOW  ¥${(ECONOMY.towCost + mendCost(this.own?.state ?? s)).toLocaleString('en-US')}${this.jobs.job ? '   LOSES THE JOB' : ''}`;
     if (s.totaled) prompt = '';
-    else if (s.fuel <= 0 && !pump && !banking) prompt = `OUT OF FUEL${towOffer}`;
-    else if (s.blown && !pump && !banking) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}${towOffer}`;
-    else if (!s.ignition && !prompt && !banking) prompt = `${this.keyOf('engine')}  START THE ENGINE`;
+    else if (s.fuel <= 0 && !pump && !banking && !resting) prompt = `OUT OF FUEL${towOffer}`;
+    else if (s.blown && !pump && !banking && !resting) prompt = `${s.burn < BURN_OUT ? 'ENGINE ON FIRE   GET TO A GARAGE' : 'ENGINE DEAD'}${towOffer}`;
+    else if (!s.ignition && !prompt && !banking && !resting) prompt = `${this.keyOf('engine')}  START THE ENGINE`;
     this.idle = s.speed < 1 ? this.idle + dt : 0;
     // A key still held from taking the job or from the bank does not give the job up: only one pressed while the prompt is there.
     const gave = this.giveUp;
@@ -2832,9 +2870,8 @@ export class Drive {
         if (input.pressed('interact')) this.jobs.take(offer);
       }
     } else if (banking && !prompt) {
-      const owned = this.owned();
       const yen = Math.round(this.bank.carried * this.run.payout());
-      prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}${owned ? `   ENDS THE RUN, ${owned}` : ''}`;
+      prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}`;
       if (input.pressed('interact')) this.bankBounty();
     } else if (this.jobs.job && !prompt && this.idle > 1.5 && !s.totaled) {
       const { to } = this.jobs.job;
@@ -2842,6 +2879,13 @@ export class Drive {
       prompt = there ? 'LOSE THE POLICE FIRST' : `HOLD ${this.keyOf('interact')} TO GIVE THE JOB UP`;
       this.giveUp = !there && input.held('interact') ? gave + dt : 0;
       if (this.giveUp > 1.2) this.jobs.fail('YOU GAVE IT UP');
+    } else if (!prompt && this.idle > 0.4 && resting) {
+      prompt = `HOLD ${this.keyOf('interact')} TO SAVE AND QUIT${s.blown || s.fuel <= 0 ? towOffer : s.ignition ? '' : `   ${this.keyOf('engine')}  START THE ENGINE`}`;
+      this.giveUp = input.held('interact') ? gave + dt : 0;
+      if (this.giveUp > 0.8) {
+        this.saveRun();
+        this.leaving = true;
+      }
     }
     // Most busts are a car pinned against a wall with a charged weapon nobody thought of.
     if (!prompt && this.police.active && (this.police.pursuit?.bust ?? 0) > 0.12 && !s.totaled) {
@@ -2987,7 +3031,7 @@ export class Drive {
     if (bang > 0) {
       jolt(s, s.vx - vx, s.vz - vz);
       // Fast enough, the nose of BATTERING RAM feels nothing.
-      const nose = this.run.mods.nose && Math.hypot(vx, vz) > WHEEL.nose && (this.traffic.playerAt?.[1] ?? 0) > 0.6;
+      const nose = this.run.mods.nose && Math.hypot(vx, vz) > LOOT.nose && (this.traffic.playerAt?.[1] ?? 0) > 0.6;
       if (!nose) crash(s, s.vx - vx, s.vz - vz, this.traffic.playerAt);
     }
     if (bang > 2.5) {
@@ -3016,7 +3060,7 @@ export class Drive {
     if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
     this.unhit = s.hull < (this.lastHull ?? 1) - 1e-6 ? 0 : this.unhit + dt;
     const { weld } = this.run.mods;
-    if (weld && this.unhit > WHEEL.weldAfter && !s.totaled && s.hull < WHEEL.weldTo) s.hull = Math.min(WHEEL.weldTo, s.hull + weld * dt);
+    if (weld && this.unhit > LOOT.weldAfter && !s.totaled && s.hull < LOOT.weldTo) s.hull = Math.min(LOOT.weldTo, s.hull + weld * dt);
     if (/** @type {any} */ (s).shieldIn > 0) /** @type {any} */ (s).shieldIn -= dt;
     if (/** @type {any} */ (s).shielded) {
       /** @type {any} */ (s).shielded = false;
@@ -3176,7 +3220,7 @@ export class Drive {
         air: !!s.air,
         upright: Math.abs(s.roll ?? 0) < 1.0 && Math.abs(s.pitch ?? 0) < 1.0,
       });
-      applyEarn({ ...earn, amount: earn.charge * this.run.mods.scoop, charge: earn.charge * Math.min(2.5, (/** @type {any} */ (spec).tune?.charge ?? 1) * this.run.mods.charge) }, s, this.arsenal);
+      applyEarn({ ...earn, amount: earn.charge * this.run.mods.scoop, charge: earn.charge * Math.min(3.5, (/** @type {any} */ (spec).tune?.charge ?? 1) * this.run.mods.charge) }, s, this.arsenal);
       this.weaponReasons = earn.reasons;
       if (this.weaponView) {
         this.weaponView.bars = this.arsenal.bars;
@@ -3308,7 +3352,7 @@ export class Drive {
     this.stage.setGrade(lift === 1 ? grade : { ...grade, exposure: grade.exposure * lift });
     const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
     this.stage.setSpeedFx(speedEffects && this.car && !this.shot.cut
-      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn), carMask, lens: this.lens() }
+      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn || this.car.state.blast), carMask, lens: this.lens() }
       : { vignette: 0, blur: 0, carMask: false });
     this.stage.render(this.world.scene, this.stage.camera);
   }

@@ -18,7 +18,7 @@ beforeEach(() => {
   drive.start(CARS[3], 0);
   // What one test earns must not open in the next.
   drive.run.reset();
-  drive.wheel.on = false;
+  drive.reel.on = false;
   toasts.length = 0;
 });
 
@@ -678,15 +678,16 @@ test('the time attack holds the car on the line until GO', () => {
 /** A run with nothing in it, and some items and weapons if asked. */
 function freshRun(stacks = {}, weapons = []) {
   drive.run.reset();
-  drive.run.dry = { works: 0, prototype: 0, blackline: 0 };
+  drive.run.dry = { works: 0, prototype: 0, blackline: 0, weapon: 0 };
   Object.assign(drive.run.stacks, stacks);
   weapons.forEach((id, i) => (drive.run.slots[i] = { id, level: 1 }));
   drive.run.sync();
   drive.newRun();
 }
 
-test('a box on the road spins the wheel while the car drives on, and the key takes the prize', () => {
+test('a box on the road opens while the car drives on, and the key takes the prize', () => {
   freshRun();
+  drive.run.slots = ['emp', 'shockwave', 'mine', 'turbo', 'jammer'].map((id) => ({ id, level: 5 }));
   const s = putOn('c1-f', 3000, 30);
   run(0.1);
   assert.equal(drive.boxes.cases, 12, 'weapon cases on the map');
@@ -695,36 +696,36 @@ test('a box on the road spins the wheel while the car drives on, and the key tak
   run(0.05);
   assert.equal(drive.run.waiting, 1);
   run(0.8);
-  assert.ok(drive.wheel.on && !drive.wheel.landed);
+  assert.ok(drive.reel.on && !drive.reel.landed);
   const { prize } = drive.run;
   run(0.05, ['bonus']);
-  assert.equal(drive.run.count, 0, 'not while it spins');
+  assert.equal(drive.run.count, 0, 'not while the row runs');
   const { x, z } = s;
   run(1);
   assert.ok(Math.hypot(s.x - x, s.z - z) > 15, 'the world does not slow down');
-  run(1.2);
-  assert.ok(drive.wheel.landed);
+  run(2.2);
+  assert.ok(drive.reel.landed);
   assert.equal(drive.run.count, 0, 'nobody is made to take it');
   run(0.05, ['bonus']);
   assert.equal(drive.run.stacks[prize.id], 1);
-  assert.equal(drive.wheel.on, false);
+  assert.equal(drive.reel.on, false);
   assert.equal(drive.arsenal.run, drive.run.mods);
   assert.equal(drive.car.state.run, drive.run.mods);
   freshRun();
 });
 
-test('a weapon case arms an empty slot, and left alone the wheel gives nothing', () => {
+test('a weapon case arms an empty slot, and what is left alone gives nothing', () => {
   freshRun();
   putOn('c1-f', 3000);
   assert.deepEqual(drive.arsenal.slots, [null, null, null, null, null]);
   drive.earnBox('weapon');
-  run(3.2);
+  run(4.2);
   run(0.05, ['bonus']);
   const id = drive.run.slots[0]?.id;
   assert.ok(id);
   assert.equal(drive.arsenal.slots[0], id);
   drive.earnBox('weapon');
-  run(3.2);
+  run(4.2);
   run(0.05, ['reject']);
   assert.equal(drive.run.slots[1], null);
   assert.ok(drive.run.luck > 0);
@@ -755,7 +756,7 @@ test('PHOENIX CHASSIS brings a wrecked car back once a run', () => {
   freshRun();
 });
 
-test('a bust ends the run, a bank cashes it in, and a hideout lets the player in while they only search', () => {
+test('a bust ends the run, a bank pays for what is in it, and a hideout lets the player in while they only search', () => {
   freshRun({ battery: 2, streetCut: 2 }, ['emp']);
   assert.equal(drive.run.payout(), 1.08);
   drive.endRun();
@@ -784,7 +785,7 @@ test('a bust ends the run, a bank cashes it in, and a hideout lets the player in
   assert.equal(drive.run.count, 2, 'standing there does not end the run');
   run(0.05, ['interact']);
   assert.equal(drive.money - before, Math.round(carried * 1.04));
-  assert.equal(drive.run.count, 0);
+  assert.equal(drive.run.count, 2, 'and the run goes on');
 });
 
 test('what the review found: a burnt engine rises too, and hiding is as good as the item says', () => {
@@ -849,14 +850,13 @@ test('a turbo does not blow the engine of a car that is in its top gear already'
   freshRun();
 });
 
-test('the bank takes any car that still stands on its wheels, and boxes nobody has opened outlive the run', () => {
-  const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hideout');
+test('the bank takes any car that still stands on its wheels, and leaves weapons, items, boxes and heat alone', () => {
   const inside = () => {
-    freshRun();
+    freshRun({ battery: 2 }, ['mine', 'emp']);
     drive.bank.take();
-    drive.jobs.offers.length = 0;
-    drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
+    toHideout();
     drive.bank.escape(50000);
+    drive.police.heat.value = 3.4;
     return drive.car.state;
   };
   for (const state of [{ fuel: 0 }, { blown: true, burn: 1 }, { blown: true, burn: 99 }]) {
@@ -869,9 +869,85 @@ test('the bank takes any car that still stands on its wheels, and boxes nobody h
   drive.start(CARS[3], 0);
   inside();
   drive.run.add('black');
+  const { money } = drive;
   run(0.05, ['interact']);
-  assert.equal(drive.bank.carried, 0);
+  assert.equal(drive.money - money, 52000, 'two percent an item');
   assert.equal(drive.run.waiting, 1);
+  assert.equal(drive.owned(), '2 ITEMS AND 2 WEAPONS');
+  assert.ok(drive.police.level === 3, 'the police do not forget');
+  freshRun();
+  drive.police.heat.wipe();
+});
+
+/** Puts the car into a hideout. */
+function toHideout() {
+  const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hideout');
+  drive.jobs.offers.length = 0;
+  drive.car.place(lot.cx, lot.cz, 0, drive.ground, lot.h + 0.5);
+}
+
+test('holding the key in a hideout saves and quits, the press that banked does not', async () => {
+  const { store } = await import('../src/core/store.js');
+  freshRun({ battery: 1 }, ['mine']);
+  drive.bank.take();
+  toHideout();
+  drive.bank.escape(1000);
+  drive.police.heat.value = 2.6;
+  driver.held.add('interact');
+  run(0.05, ['interact']);
+  run(2);
+  assert.equal(drive.leaving, false, 'still the press that banked');
+  driver.held.delete('interact');
+  run(0.2);
+  driver.held.add('interact');
+  run(1);
+  driver.held.delete('interact');
+  assert.ok(drive.leaving);
+  drive.leaving = false;
+  for (const state of [{ ignition: false }, { fuel: 0 }, { blown: true, burn: 99 }]) {
+    drive.start(CARS[3], 0);
+    toHideout();
+    Object.assign(drive.car.state, state);
+    run(0.6);
+    driver.held.add('interact');
+    run(1);
+    driver.held.delete('interact');
+    assert.ok(drive.leaving, JSON.stringify(state));
+    drive.leaving = false;
+  }
+  drive.police.heat.value = 2.6;
+  drive.saveRun();
+  assert.equal(store.get('run', null).slots[0].id, 'mine');
+  assert.ok(Math.abs(store.get('heat', 0) - 2.5) < 0.3, `${store.get('heat', 0)}`);
+  freshRun();
+  drive.police.heat.wipe();
+});
+
+test('a broken turbo coughs smoke and hardly pulls, then bursts in flames; a good one is clean', () => {
+  const worst = (level) => {
+    freshRun({}, ['sprint']);
+    drive.run.slots[0].level = level;
+    drive.saveRun();
+    const s = putOn('c1-f', 3000, 30);
+    drive.arsenal.bars = 3;
+    drive.queuedFire[0] = true;
+    const seen = { sick: 0, torque: 1, turbo: 0, pops: s.fx.pops, push: 0 };
+    for (let i = 0; i < 60 * 3; i++) {
+      drive.traffic.agents.length = 0;
+      drive.update(1 / 60);
+      seen.sick = Math.max(seen.sick, s.fx.sick);
+      if (s.sick) seen.torque = Math.min(seen.torque, s.tired);
+      seen.turbo = Math.max(seen.turbo, s.fx.turbo);
+      seen.push = Math.max(seen.push, s.push);
+    }
+    seen.pops = s.fx.pops - seen.pops;
+    return seen;
+  };
+  const bad = worst(1);
+  assert.ok(bad.sick === 1 && bad.torque < 0.2 && bad.pops >= 4, JSON.stringify(bad));
+  assert.ok(bad.turbo === 1 && bad.push > 20, JSON.stringify(bad));
+  const good = worst(5);
+  assert.ok(good.sick === 0 && good.turbo === 1, JSON.stringify(good));
   freshRun();
 });
 
