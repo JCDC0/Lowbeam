@@ -67,7 +67,8 @@ const garage = new Garage(ui, {
     store.set('money', m);
   },
   hasDrive: () => entered,
-  hunted: () => !!drive?.police.active,
+  // After a reload in a pursuit the fine is taken when the drive begins, so the garage stays shut until then.
+  hunted: () => !!drive?.police.active || Number(store.get('chased', 0)) > 0,
 });
 const menu = mainMenuScreen(ui, garage, input);
 const hud = new Hud(ui);
