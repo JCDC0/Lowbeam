@@ -6,7 +6,7 @@
 
 import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
-import { jolt, DT } from './vehicles/physics.js';
+import { chargerPush, jolt, DT } from './vehicles/physics.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { holdRoad } from './vehicles/road-hold.js';
@@ -53,7 +53,7 @@ import { Boxes } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
-import { SPIN, reelAt, runHtml } from './ui/case-view.js';
+import { climbAt, landsAt, locksAt, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects, glowTexture } from './weapons/effects.js';
@@ -263,8 +263,8 @@ export class Drive {
     this.chased = 0;
     /** What to tell a player whose last visit ended in a pursuit. */
     this.caught = this.payForLeaving();
-    /** The case being opened: whether there is one, for how long, the card that was under the marker last, and the rest before the next. */
-    this.reel = { on: false, t: 0, card: -1, landed: false, rest: 0 };
+    /** The case being opened: whether there is one, for how long, the rung the light is on, the card that was under the marker last, and the rest before the next. */
+    this.reel = { on: false, t: 0, rung: -1, locked: false, card: -1, landed: false, rest: 0 };
     /** @type {import('./ui/case-view.js').CaseView | null} */
     this.caseView = null;
     /** Seconds since the last hit, in the air, and until a jump may bring a box again. */
@@ -1091,7 +1091,7 @@ export class Drive {
       this.rushLeft = Math.max(0, this.rushLeft - dt);
       if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush;
     }
-    s.push = s.engineOn ? engine.push + rush : 0;
+    s.push = s.engineOn ? engine.push + rush + chargerPush(this.run.mods, this.car.spec, s) : 0;
     s.tired = engine.torque;
     if (!lit) this.arsenal.quench(s.totaled);
     s.blast = lit && engine.phase === 'burst' && !engine.gap;
@@ -1615,9 +1615,11 @@ export class Drive {
         const target = e.to != null ? byId.get(e.to) : null;
         const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
         this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, source: from, follow: target, stallTime: 0.7 });
+        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.z - s.z), pan: panOf(s, to.x, to.z) });
       } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
         const gy = groundAt(e.x, e.z);
         this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
+        audio.blast(Math.hypot(e.x - s.x, e.z - s.z), panOf(s, e.x, e.z), 'small');
       }
     }
 
@@ -1871,10 +1873,10 @@ export class Drive {
 
   /** The car is done for: the fireball, the wheels, over it goes if the hit was hard enough. @param {any} s @param {number} hit m/s @param {number} side its change of speed to the left */
   playerTotaled(s, hit, side) {
-    this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
+    const shape = this.damageFx.burst(s.x, s.y + 0.6, s.z, 'car', 1.15, { yaw: s.yaw, vx: s.vx, vz: s.vz });
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 30, s.y);
     this.bump(20);
-    audio.blast(0, 0);
+    audio.blast(0, 0, 'car', undefined, { shape });
     this.flash(0.5);
     const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
     launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
@@ -1947,17 +1949,16 @@ export class Drive {
     for (const b of this.traffic.takeBreakUps()) {
       const a = b.a;
       const d = Math.hypot(a.x - s.x, a.y - s.y, a.z - s.z);
-      if (b.blast) audio.blast(d, panOf(s, a.x, a.z), blastKindOf(a.kind.id), undefined, { seen: this.soundClear(a.x, a.y, a.z, s) });
+      const kind = /** @type {'car' | 'tank' | 'heavy'} */ (blastKindOf(a.kind.id));
+      const shape = b.blast && near(a) ? this.damageFx.burst(a.x, a.y + 0.5, a.z, kind, 1, { yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length }) : undefined;
+      if (b.blast) audio.blast(d, panOf(s, a.x, a.z), kind, undefined, { seen: this.soundClear(a.x, a.y, a.z, s), shape });
       if (!near(a)) continue;
       const c = { x: a.x, y: a.y, z: a.z, yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length, width: a.kind.width, color: a.paint };
       for (const wheel of b.wheels) this.throwPart({ kind: 'wheel', wheel }, c);
       for (const kind of b.panels) this.throwPart({ kind }, c);
       this.damageFx.glass(a.x, a.y + 1, a.z, a.vx * 0.5, a.vz * 0.5, 18, a.y);
       for (let k = 0; k < 3; k++) this.oil.drop(a.x + (Math.random() - 0.5) * 3, a.y, a.z + (Math.random() - 0.5) * 3, 0.8 + Math.random() * 0.9);
-      if (b.blast) {
-        this.damageFx.burst(a.x, a.y + 0.5, a.z, /** @type {'car' | 'tank' | 'heavy'} */ (blastKindOf(a.kind.id)), 1, { yaw: a.yaw, vx: a.vx, vz: a.vz, length: a.kind.length });
-        if (d < 90) this.bump(5 * (1 - d / 90));
-      }
+      if (b.blast && d < 90) this.bump(5 * (1 - d / 90));
       // An explosion covers the crash; with both it rings like a struck plate.
       if (!b.blast) audio.impact(24, { pan: panOf(s, a.x, a.z), d, seen: this.soundClear(a.x, a.y, a.z, s) });
     }
@@ -2742,7 +2743,7 @@ export class Drive {
       const prize = run.open(this.police.level);
       this.saveRun();
       if (!prize) return;
-      Object.assign(reel, { on: true, t: 0, card: -1, landed: false });
+      Object.assign(reel, { on: true, t: 0, rung: -1, locked: false, card: -1, landed: false });
       audio.draft('open');
       this.caseView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
     }
@@ -2750,12 +2751,18 @@ export class Drive {
     if (!prize) return;
     reel.t += dt;
     if (!reel.landed) {
-      const at = reelAt(prize, reel.t);
-      this.caseView?.move(at);
-      const card = Math.floor(at);
-      if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.faces[card]?.rarity ?? 0);
+      this.caseView?.move(reel.t);
+      const rung = Math.floor(climbAt(prize, reel.t));
+      if (rung > reel.rung) audio.draft('rung', undefined, rung);
+      reel.rung = rung;
+      if (!reel.locked && reel.t >= locksAt(prize)) {
+        reel.locked = true;
+        audio.draft('lock', undefined, prize.rarity);
+      }
+      const card = Math.floor(reelAt(prize, reel.t));
+      if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.rarity);
       reel.card = card;
-      if (reel.t < SPIN) return;
+      if (reel.t < landsAt(prize)) return;
       reel.landed = true;
       this.caseView?.land();
       audio.draft(/** @type {any} */ (RARITIES[prize.rarity].id));

@@ -372,35 +372,16 @@ export function applyEarn(res, playerState, arsenal) {
 }
 
 /**
- * Applies `playerPush` or `playerSlow` to the player's vehicle state without leaving NaN.
- * @param {{ vx: number, vz: number, yawRate: number, speed: number }} playerState
- * @param {{ type: 'playerPush', dvx: number, dvz: number } | { type: 'playerSlow', keep: number, spin: number }} effect
+ * Applies `playerPush` to the player's vehicle state without leaving NaN.
+ * @param {{ vx: number, vz: number, speed: number }} playerState @param {{ dvx: number, dvz: number }} effect
  */
 export function applyPlayerMotion(playerState, effect) {
   if (!playerState || !effect) return;
-  const vx0 = Number.isFinite(playerState.vx) ? playerState.vx : 0;
-  const vz0 = Number.isFinite(playerState.vz) ? playerState.vz : 0;
-  const yr0 = Number.isFinite(playerState.yawRate) ? playerState.yawRate : 0;
-  let vx = vx0;
-  let vz = vz0;
-  let yr = yr0;
-  if (effect.type === 'playerPush') {
-    const dvx = Number.isFinite(effect.dvx) ? effect.dvx : 0;
-    const dvz = Number.isFinite(effect.dvz) ? effect.dvz : 0;
-    vx = vx0 + dvx;
-    vz = vz0 + dvz;
-  } else if (effect.type === 'playerSlow') {
-    const keep = Number.isFinite(effect.keep) ? clamp(effect.keep, 0, 1e6) : 1;
-    const spin = Number.isFinite(effect.spin) ? effect.spin : 0;
-    vx = vx0 * keep;
-    vz = vz0 * keep;
-    yr = yr0 + spin;
+  for (const [k, dv] of /** @type {['vx' | 'vz', number][]} */ ([['vx', effect.dvx], ['vz', effect.dvz]])) {
+    const v = Number.isFinite(playerState[k]) ? playerState[k] : 0;
+    playerState[k] = Number.isFinite(v + dv) ? v + dv : v;
   }
-  playerState.vx = Number.isFinite(vx) ? vx : vx0;
-  playerState.vz = Number.isFinite(vz) ? vz : vz0;
-  playerState.yawRate = Number.isFinite(yr) ? yr : yr0;
-  const sp = Math.hypot(playerState.vx, playerState.vz);
-  playerState.speed = Number.isFinite(sp) ? sp : 0;
+  playerState.speed = Math.hypot(playerState.vx, playerState.vz);
 }
 
 /**
@@ -502,7 +483,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       applyPlayerBlast(playerState, e);
       continue;
     }
-    if (e.type === 'playerPush' || e.type === 'playerSlow') {
+    if (e.type === 'playerPush') {
       applyPlayerMotion(playerState, e);
       continue;
     }

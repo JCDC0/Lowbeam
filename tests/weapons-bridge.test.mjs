@@ -394,7 +394,6 @@ test('heliBlind suppresses helicopter sight and player effects never produce NaN
     { type: 'heliBlind', id: 0, time: 6, by: 'player' },
     { type: 'playerStall', time: 1.6, by: 'police' },
     { type: 'playerPush', dvx: 5, dvz: -2, by: 'police' },
-    { type: 'playerSlow', keep: 0.5, spin: 0.6, by: 'police' },
   ], sim, player, [heli]);
 
   heli.update(1 / 60, heliWorld);
@@ -402,7 +401,6 @@ test('heliBlind suppresses helicopter sight and player effects never produce NaN
   assert.equal(player.stallTime, 1.6);
 
   applyPlayerMotion(player, { type: 'playerPush', dvx: NaN, dvz: Infinity });
-  applyPlayerMotion(player, { type: 'playerSlow', keep: NaN, spin: NaN });
   assert.ok(Number.isFinite(player.vx) && Number.isFinite(player.vz) && Number.isFinite(player.speed));
 
   const arsenal = new Arsenal();

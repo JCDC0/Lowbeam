@@ -4,6 +4,16 @@ Written by Claude (orchestrator) for Jc and for the next session. The plan is in
 `tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
 same branch.
 
+## Where 0.68.0 stands (2026-12-26, 19:10; the computer was shut down in the middle)
+
+The brief is `tasks/P32-1-powers-with-punch.md`. The version number is still 0.67.0 on purpose.
+In `overhaul/phase1`: parts A (rules of the powerups, land mines), B (sounds), C (sprites, the ladder, the powerups on the HUD), D (shockwave, mines, explosions, weak turbo) and E (what happens is heard over a chase, the new tunes, a supercharger one feels).
+Not in it yet:
+
+1. Part F, the EMP's new look, a ghost one sees and a force field one sees: on `overhaul/p32-d` (worktree `opus2`), saved as it was; its last commit says what is missing.
+2. The check of everything Jc asked for in the running game: 127 wishes are listed on `overhaul/p32-c` (`tasks/P32-2-coverage.md`, worktree `opus1`), none judged yet. `tools/shots/go68.js` there steps the game by hand; set `drive.__u = drive.update` before `run68`.
+3. After both: an independent review, the docs (ARCHITECTURE, CHANGELOG, this file), version 0.68.0, all tests, push. `tools/mix.html?only=EMP|coin` measures what is heard over a chase; the case's tick is 3.8 dB of the 5 wanted, the EMP 8.6 of 9. Nobody has listened to any of it.
+
 ## Play it
 
 From `.worktrees/briefs`, `node tools/devserver.mjs 8052`, then:

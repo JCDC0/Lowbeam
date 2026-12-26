@@ -809,9 +809,9 @@ const between = (rand, [a, b]) => a + (b - a) * rand();
  * Picks the body(ies), after-effects, pitch and slap delay for one blast. Shared by offline
  * composition (`blastSteps`) and live playback (`DamageSounds.blast`).
  * @param {BlastKind} kind @param {() => number} rand @param {readonly BodyName[]} [lastCarBodies]
- * @param {boolean} [town] @returns {BlastPlan}
+ * @param {boolean} [town] @param {BodyName} [asked] the body of a car's blast that goes with how it looks @returns {BlastPlan}
  */
-export function blastPlan(kind, rand, lastCarBodies = [], town = false) {
+export function blastPlan(kind, rand, lastCarBodies = [], town = false, asked) {
   const pitch = between(rand, BLAST_PITCH_RANGE);
   const slapDelay = town ? between(rand, SLAP_RANGE) : -1;
   /** @param {Exclude<AfterName, 'slap'>} name @returns {PlannedAfter} */
@@ -866,7 +866,7 @@ export function blastPlan(kind, rand, lastCarBodies = [], town = false) {
   }
   const pool = CAR_BODIES.filter((b) => !lastCarBodies.includes(b));
   const choices = pool.length ? pool : CAR_BODIES;
-  const body = choices[Math.floor(rand() * choices.length)];
+  const body = asked ?? choices[Math.floor(rand() * choices.length)];
   const rest = [...AFTER_NAMES];
   const first = rest.splice(Math.floor(rand() * rest.length), 1)[0];
   const second = rest[Math.floor(rand() * rest.length)];

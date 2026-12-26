@@ -245,6 +245,16 @@ function downGear(s, spec, v) {
 }
 
 /**
+ * SUPERCHARGER as a push, m/s2: more torque alone is nothing to a car whose tires or gears are its limit, and most are. It goes with the pedal and ends at a top speed
+ * so much over the one its gears allow. @param {{ lift: number, over: number }} run @param {CarSpec} spec @param {{ throttle: number, gear: number, vLong: number }} s
+ */
+export function chargerPush({ lift, over }, spec, s) {
+  if (!lift || s.gear < 1) return 0;
+  const top = (spec.engine.redline / RPM / (spec.gears[spec.gears.length - 1] * spec.finalDrive)) * spec.wheelRadius;
+  return lift * s.throttle * clamp((top * (1 + over) - s.vLong) / 8, 0, 1);
+}
+
+/**
  * Engine rpm with the gearbox in neutral or the clutch out: the engine spins freely, so
  * it climbs at a rate set by its inertia and falls back to idle on its own friction.
  * A running limiter cut takes the throttle away here too, so free revving bounces off

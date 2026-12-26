@@ -17,6 +17,7 @@ import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
 import { CaseView } from './ui/case-view.js';
+import { PowersHud } from './ui/powers-hud.js';
 import { setBars } from './weapons/bridge.js';
 import { statsOverlay } from './ui/stats.js';
 import { RouteTracker } from './ui/route.js';
@@ -74,6 +75,7 @@ const menu = mainMenuScreen(ui, garage, input);
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
 const caseView = new CaseView(hud.el);
+const powersHud = new PowersHud(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
 const pursuit = pursuitHud(ui);
@@ -395,6 +397,7 @@ function step(now) {
   if (driving || pursuitMock) pursuit.update(pursuitMock ?? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null), dt, drive?.detect ?? null);
   else pursuit.hide();
   weaponsHud.update(driving ? (drive?.weaponsHudView(state) ?? null) : null, dt);
+  if (driving && drive) powersHud.update(drive.run.stacks, drive.procs);
   input.endFrame();
 }
 

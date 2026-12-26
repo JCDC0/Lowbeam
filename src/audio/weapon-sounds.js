@@ -63,10 +63,10 @@ const CHAIN_BANKS = 5;
  * that goes on steps back for it (`AudioSystem.makeRoom`). `tools/mix.html` says whether that is enough to be heard. @type {Record<string, [number, number, number]>}
  */
 export const MIX = {
-  empDischarge: [15, 8, 0.4], chainJump: [14, 8, 0.3], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 4, 0.15], mineArm: [6, 0, 0],
+  empDischarge: [15, 11, 0.4], chainJump: [14, 11, 0.3], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 5.5, 0.15], mineArm: [6, 0, 0],
   heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], scrapStorm: [8, 8, 0.6],
-  itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 6, 0.7], itemDeflector: [16, 6, 0.3], itemWelder: [16, 4, 0.4],
-  caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 1.5, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
+  itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 7, 0.7], itemDeflector: [16, 8, 0.3], itemWelder: [16, 4, 0.4],
+  caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 3, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
   cash: [20, 2, 0.15], beepCount: [8, 4, 0.2], beepGo: [8, 5, 0.5], threatTick: [6, 2, 0.05], breakerWood: [0, 6, 0.4], breakerSteel: [0, 6, 0.4], n2oOpen: [3, 0, 0], n2oClose: [2, 0, 0],
 };
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
@@ -328,6 +328,8 @@ export class WeaponSounds {
       this.play('mineArm', t + 0.12, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.08 });
     } else if (kind === 'mine') {
       this.au.damage?.blast(d, pan, 'mine', t, { seen, town: opts.town });
+    } else if (kind === 'tesla') {
+      this.play('chainJump:3', t, { d, pan, seen, gain: 0.7, rate: 1.12 + 0.16 * Math.random() });
     } else if (kind === 'dump') {
       this.play('heatDump', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'radio') {
