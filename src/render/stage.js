@@ -165,6 +165,15 @@ float layer(float m, float waver) {
   return m > 9e5 ? 2.0 : step(${FAR_FROM.toFixed(1)} + waver * ${FAR_WAVER.toFixed(1)}, m);
 }
 
+/** The bright edge of pressed air a little ahead of a front, and the thin dark air behind it; 0 is the front itself. */
+float crestAt(float ed) {
+  float e = (ed - 0.75) * 3.4;
+  return exp(-e * e);
+}
+float wakeAt(float ed) {
+  return smoothstep(-2.4, -0.7, ed) * (1.0 - smoothstep(-0.7, 0.45, ed));
+}
+
 void main() {
   vec2 uv = vUv;
   vec2 at = lens(uv);
@@ -191,6 +200,8 @@ void main() {
     }
   }
   vec3 lin;
+  vec3 gleam = vec3(0.0);
+  float shade = 1.0;
   if (uWarpN > 0) {
     float wm = meters(at);
     float dist = wm > 9e5 ? 400.0 : wm;
@@ -212,31 +223,32 @@ void main() {
       vec3 center = uWarpAt[i].xyz;
       float r = uWarpAt[i].w;
       float w = max(uWarpHow[i].x, 0.001);
-      // Where the front meets what is seen here, or stands in the air before it: above 0 ahead of it, below 0 behind.
+      // Where the front meets what is seen here, stands in the air before it, or (from within) runs away over the road: k is how much it bends there.
+      float light = uWarpHow[i].w;
       float ed = (distance(p, center) - r) / w;
       float k = exp(-ed * ed);
+      float c = crestAt(ed);
+      float dark = wakeAt(ed);
       vec3 toC = center - uEye;
       float cz = dot(toC, fwd);
+      float along = dot(toC, rayDir);
+      float reach = dist * rayLen;
       // Never behind the eye: with the center beside the camera the picture would tear where the nearest point of the ray gets there.
-      float proj = max(dot(toC, rayDir), 0.0);
-      if (proj < dist * rayLen) {
+      float proj = max(along, 0.0);
+      if (proj < reach) {
         float b = (length(toC - rayDir * proj) - r) / w;
-        float air = 0.85 * exp(-b * b);
-        if (air > k) {
-          k = air;
-          ed = b;
-        }
+        k = max(k, 0.85 * exp(-b * b));
+        c = max(c, crestAt(b));
+        dark = max(dark, wakeAt(b));
       }
-      // From within, a front that runs away over the road is a low wall of pressed air: where the ray leaves the ball, and how high.
-      float inside = r * r - dot(toC, toC) + pow(dot(toC, rayDir), 2.0);
-      float leave = dot(toC, rayDir) + sqrt(max(inside, 0.0));
-      if (dot(toC, toC) < r * r && leave < dist * rayLen) {
+      // Seen from within, the front is a low wall of pressed air: where the ray leaves the ball, and how high over the road.
+      float room = r * r - dot(toC, toC);
+      if (room > 0.0) {
+        float leave = along + sqrt(room + along * along);
         float high = (uEye.y + rayDir.y * leave - center.y) / (1.2 + 0.09 * r);
-        float wall = 0.9 * exp(-high * high) * step(-0.2, high);
-        if (wall > k) {
-          k = wall;
-          ed = high * 1.1;
-        }
+        float wall = 0.9 * exp(-high * high) * step(-0.2, high) * step(leave, reach);
+        k = max(k, wall);
+        c = max(c, wall * crestAt(high * 1.1));
       }
       vec2 cUv = cz > 0.01 ? vec2(0.5 + dot(toC, uRayX) / (rx2 * cz), 0.5 + dot(toC, uRayY) / (ry2 * cz)) : vec2(0.5);
       vec2 delta = (at - cUv) * vec2(aspect, 1.0);
@@ -245,13 +257,10 @@ void main() {
       vec2 dir = dl > 0.0001 ? (delta / dl) / vec2(aspect, 1.0) * smoothstep(0.0, cz <= 0.01 ? 0.3 : 0.05, dl) : vec2(0.0);
       // Never past the middle, or the picture would fold over itself.
       shift += dir * max(uWarpHow[i].y * k, -0.55 * dl);
-      chroma += dir * (uWarpHow[i].z * k);
-      float light = uWarpHow[i].w;
-      float edge = (ed - 0.75) * 3.4;
-      float c = light * exp(-edge * edge);
-      crest += c;
-      glance += dir * c;
-      wake += light * smoothstep(-2.4, -0.7, ed) * (1.0 - smoothstep(-0.7, 0.45, ed));
+      chroma += dir * max(uWarpHow[i].z * k, -0.06 * dl);
+      crest += light * c;
+      glance += dir * (light * c);
+      wake += light * dark;
     }
     // Several at once, or one that starts at the camera, stay within what the eye can follow.
     shift *= min(1.0, 0.08 / max(length(shift), 0.0001));
@@ -272,9 +281,9 @@ void main() {
       vec2 there = clamp(1.0 - abs(1.0 - abs(from + glance * 0.10)), vec2(0.001), vec2(0.999));
       vec2 back = clamp(1.0 - abs(1.0 - abs(from - glance * 0.16)), vec2(0.001), vec2(0.999));
       vec3 bent = min(max(texture2D(tColor, there).rgb, texture2D(tColor, back).rgb), vec3(1.5));
-      lin += crest * (lin * 1.4 + bent * 0.8 + texture2D(tBloom, from).rgb * 0.8 * step(0.001, uBloom));
+      gleam = crest * (lin * 1.4 + bent * 0.8 + texture2D(tBloom, from).rgb * 0.8 * step(0.001, uBloom));
     }
-    lin *= 1.0 - 0.6 * min(wake, 1.0);
+    shade = 1.0 - 0.6 * min(wake, 1.0);
   } else {
     lin = texture2D(tColor, at).rgb;
   }
@@ -298,6 +307,8 @@ void main() {
       lin = acc / 8.0;
     }
   }
+  // After the speed blur, which would smear the light of a front away.
+  lin = (lin + gleam / (1.0 + 2.5 * dot(lin, LUMA))) * shade;
   lin *= uExposure;
   if (uBloom > 0.001) lin += texture2D(tBloom, at).rgb * uBloom;
   lin = filmic(lin);

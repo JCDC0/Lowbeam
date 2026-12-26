@@ -45,7 +45,7 @@ const WAVE_POOL = FX.pools.waves;
 const MINE_POOL = FX.pools.mines;
 const ARC_POOL = FX.pools.arcs;
 
-const FX_MAX_VERTS = ARC_POOL * Math.max(FX.emp.segments * 2, FX.arc.count * FX.arc.segments) * 6;
+const FX_MAX_VERTS = ARC_POOL * Math.max(FX.emp.segments * 4, FX.arc.count * FX.arc.segments) * 6;
 
 const BOLT_PTS_X = new Float32Array(FX.emp.segments + 1);
 const BOLT_PTS_Y = new Float32Array(FX.emp.segments + 1);
@@ -392,6 +392,7 @@ export class WeaponEffects {
       }
       if ((a.mode === 'emp' || a.mode === 'tesla') && empBoltActive(a.age)) {
         this._emitEmpBolt(a, camX, camY, camZ);
+        if (a.mode === 'tesla') this._emitEmpBolt(a, camX, camY, camZ, 4099);
       } else if (a.mode === 'jam') {
         if (a.age >= a.stallTime) {
           a.active = false;
@@ -593,10 +594,12 @@ export class WeaponEffects {
   }
 
   /** @param {ArcSlot} a @param {number} camX @param {number} camY @param {number} camZ */
-  _emitEmpBolt(a, camX, camY, camZ) {
+  _emitEmpBolt(a, camX, camY, camZ, strand = 0) {
     const segs = FX.emp.segments;
     const epoch = empBoltEpoch(a.age);
-    const seed = a.seed + epoch * 997;
+    const seed = a.seed + epoch * 997 + strand;
+    // A tesla's leaps over the roof in a bow, or the car it comes from would hide it.
+    const bow = a.mode === 'tesla' ? FX.emp.teslaBow * (strand ? 0.55 : 1) : 0;
     const fx = a.tx - a.x, fy = a.ty - a.y, fz = a.tz - a.z;
     const fl = Math.hypot(fx, fy, fz) || 1;
     const ux = fx / fl, uy = fy / fl, uz = fz / fl;
@@ -625,7 +628,7 @@ export class WeaponEffects {
         oz = az * ca + bz * sa;
       }
       BOLT_PTS_X[i] = lerp(a.x, a.tx, t) + ox;
-      BOLT_PTS_Y[i] = lerp(a.y, a.ty, t) + oy;
+      BOLT_PTS_Y[i] = lerp(a.y, a.ty, t) + oy + bow * Math.sin(Math.PI * t);
       BOLT_PTS_Z[i] = lerp(a.z, a.tz, t) + oz;
     }
 

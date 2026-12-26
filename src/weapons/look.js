@@ -22,8 +22,9 @@ export const FX = {
     color: 0x7fe4ff,
     racerColor: 0xb060ff,
     coreColor: 0xffffff,
-    /** TESLA COIL's bolt against an EMP's: thinner, and it hardly moves the air. */
-    teslaWidth: 0.4,
+    /** TESLA COIL's bolt against an EMP's: thinner, two strands in a bow of so many meters, and it hardly moves the air. */
+    teslaWidth: 0.6,
+    teslaBow: 1.7,
     teslaWarp: 0.45,
     playerStallTime: 3.5,
     policeStallTime: 1.6,
