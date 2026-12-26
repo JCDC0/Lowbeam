@@ -11,6 +11,7 @@ import { STEER_RATIO, buildCockpit } from './cockpit.js';
 import { createVehicleState, jolt, placeVehicle, stepVehicle, DT } from './physics.js';
 import { ExhaustFx } from './exhaust-fx.js';
 import { crash } from './damage.js';
+import { psxUniforms } from '../render/psx.js';
 import { LightTrails } from '../render/light-trails.js';
 import { trailGlow } from '../render/tail-lamps.js';
 import { lerp, wrapAngle } from '../core/mathx.js';
@@ -21,7 +22,7 @@ import { lerp, wrapAngle } from '../core/mathx.js';
 
 const _lamp = new THREE.Vector3();
 /** With the falloff of 1 below: no brighter on the road before the bumper than a real lamp's falloff, twice as bright at 30 m, where the shadows of posts and cars are seen. */
-const HEAD_CANDELA = 210;
+const HEAD_CANDELA = 260;
 /** The light comes from this much above the lenses (m): from their own height it only grazes the road, which stayed dark while posts shone (0.44.0). */
 const HEAD_RAISE = 1.3;
 
@@ -56,7 +57,7 @@ export class Car {
     const spots = this.model.headSpots || [[x, y, zf], [-x, y, zf]];
     const lights = [];
     for (const [sx, sy, sz] of spots) {
-      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.42, 0.8, 1);
+      const l = new THREE.SpotLight(0xfff0d8, HEAD_CANDELA, 95, 0.6, 0.9, 1);
       this.model.group.add(l, l.target);
       lights.push(l);
     }
@@ -95,9 +96,9 @@ export class Car {
     this.prev.yaw = s.yaw;
   }
 
-  /** The headlights: out with the engine off, and on a wreck. @param {boolean} on */
+  /** The headlights: out with the engine off, and on a wreck; pale by day. @param {boolean} on */
   lit(on) {
-    for (const l of this.headlights) l.intensity = on ? HEAD_CANDELA : 0;
+    for (const l of this.headlights) l.intensity = on ? HEAD_CANDELA * (0.2 + 0.8 * psxUniforms.uLamp.value) : 0;
   }
 
   /**

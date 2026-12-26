@@ -30,7 +30,7 @@ ${three}
     directLight.color *= beamDark;
     #endif
     // A road takes the headlights at a graze and needs all of them; a wall that faces them burnt out white. Known by their falloff of 1 (\`car.js\`), so the garage's lamps stay.
-    if (spotLight.decay < 1.5) directLight.color *= 0.52 / (saturate(dot(geometryNormal, directLight.direction)) + 0.45);`);
+    if (spotLight.decay < 1.5) directLight.color *= 0.3 / (saturate(dot(geometryNormal, directLight.direction)) + 0.25);`);
 const SUN_SHADOW = /* glsl */ `
 #include <shadowmap_pars_fragment>
 #if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS == 2 || NUM_SPOT_LIGHT_SHADOWS > 0 )
