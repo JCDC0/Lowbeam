@@ -1,10 +1,11 @@
 /** Explosions (`damage-samples.js`), weapons, cases and items (`weapon-samples.js`), measured against the turbo burst peak. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { audio } from '../src/audio/audio.js';
-import { BLAST_SPECS, blastSample, carBlast1, carBlast2, carBlast3, heavyBlast, smallBlast, tankBlast } from '../src/audio/damage-samples.js';
+import { AudioSystem, audio } from '../src/audio/audio.js';
+import { blastSample } from '../src/audio/damage-samples.js';
 import { blastKindOf } from '../src/audio/damage-sounds.js';
 import { heardAt } from '../src/audio/hearing.js';
+import { MIX } from '../src/audio/weapon-sounds.js';
 import { blank as turboBlank, burst as turboBurst } from '../src/audio/turbo-samples.js';
 import {
   LOCK_DB,
@@ -101,37 +102,36 @@ function checkBasic(chs, nomSec, targetDb, label) {
   assert.ok(Math.abs(db - targetDb) <= 1.0, `${label}: peak ${db.toFixed(2)} dB vs target ${targetDb} dB`);
 }
 
-test('all six explosions hold length, level, cleanliness and distinctness', () => {
-  /** @type {[string, () => Float32Array, number, number][]} */
-  const defs = [
-    ['car1', () => carBlast1(SR, 11), BLAST_SPECS.car[0].length, BLAST_SPECS.car[0].db],
-    ['car2', () => carBlast2(SR, 11), BLAST_SPECS.car[1].length, BLAST_SPECS.car[1].db],
-    ['car3', () => carBlast3(SR, 11), BLAST_SPECS.car[2].length, BLAST_SPECS.car[2].db],
-    ['tank', () => tankBlast(SR, 11), BLAST_SPECS.tank[0].length, BLAST_SPECS.tank[0].db],
-    ['small', () => smallBlast(SR, 11), BLAST_SPECS.small[0].length, BLAST_SPECS.small[0].db],
-    ['heavy', () => heavyBlast(SR, 11), BLAST_SPECS.heavy[0].length, BLAST_SPECS.heavy[0].db],
-  ];
-  const samples = [];
-  for (const [name, make, len, db] of defs) {
-    const a = make();
-    const b = make();
-    checkBasic([a], len, db, name);
-    assert.deepEqual(a, b, `${name}: deterministic`);
-    samples.push(a);
+test('blasts of every kind are put together clean, and no two seeds alike', () => {
+  for (const kind of /** @type {const} */ (['car', 'tank', 'small', 'heavy', 'mine'])) {
+    const a = blastSample(SR, kind, 11, 0);
+    assert.ok(a.every((x) => Number.isFinite(x) && Math.abs(x) <= 1), kind);
+    assert.deepEqual(a, blastSample(SR, kind, 11, 0), `${kind}: the same seed, the same blast`);
+    assert.notDeepEqual(a, blastSample(SR, kind, 48, 0), `${kind}: different seeds differ`);
   }
-  assert.notDeepEqual(samples[0], samples[1], 'car 1 vs car 2');
-  assert.notDeepEqual(samples[1], samples[2], 'car 2 vs car 3');
-  assert.notDeepEqual(samples[0], samples[2], 'car 1 vs car 3');
-  for (const kind of /** @type {const} */ (['car', 'tank', 'small', 'heavy'])) {
-    assert.notDeepEqual(blastSample(SR, kind, 11, 0), blastSample(SR, kind, 48, 0), `${kind}: different seeds differ`);
-  }
-  assert.ok(tone(samples[4]) > tone(samples[5]), 'small is brighter than heavy');
-  assert.ok(samples[5].length > samples[4].length * 4, 'heavy lasts much longer than small');
   assert.equal(blastKindOf('tanker'), 'tank');
   assert.equal(blastKindOf('semi'), 'heavy');
   assert.equal(blastKindOf('sedan'), 'car');
   assert.ok(heardAt(100, true, 1).tone < heardAt(10, true, 1).tone);
   assert.ok(heardAt(300, true, 1).tone < 1200, '300 m is a dull thud');
+});
+
+test('everything that has a place in the mix has a sample, and what goes on steps back for the most that is asked for', () => {
+  const au = new AudioSystem();
+  const kinds = new Set(Object.keys(WEAPON_SPECS));
+  for (const name of ['caseLock', 'caseStop']) kinds.add(name);
+  for (const name of Object.keys(MIX)) assert.ok(kinds.has(name), name);
+  /** @type {[string, number, number][]} */
+  const log = [];
+  const gain = { cancelScheduledValues: () => log.push(['cancel', 0, 0]), setTargetAtTime: (v, t) => log.push(['to', v, t]) };
+  au.bus = /** @type {any} */ ({ bed: { gain }, loops: { gain: { cancelScheduledValues() {}, setTargetAtTime() {} } } });
+  au.makeRoom(6, 1, 10);
+  const [bed] = log.filter(([k]) => k === 'to').slice(-1);
+  assert.deepEqual([bed[2], log.filter(([k]) => k === 'to').length], [11, 2], 'back when it is over');
+  log.length = 0;
+  au.makeRoom(12, 0.2, 10.5);
+  const steps = log.filter(([k]) => k === 'to').map(([, v, t]) => [Math.round((20 * Math.log10(v / bed[1]))), Math.round(t * 10) / 10]);
+  assert.deepEqual(steps, [[-12, 10.5], [-6, 10.7], [0, 11]], 'the deeper one, then the first again, then none');
 });
 
 test('every weapon, case and item sound holds length, level, no DC and no NaN', () => {

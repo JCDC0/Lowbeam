@@ -24,7 +24,7 @@ const TONE_KNOTS = /** @type {const} */ ([
 ]);
 
 /** Multiplier on gain and cutoff when blocked from sight, and fixed room send while hidden. */
-export const HIDDEN = { gain: 0.45, tone: 0.3, room: 0.5 };
+export const HIDDEN = { gain: 0.6, tone: 0.3, room: 0.5 };
 /** Room send near the listener and far away while in sight. */
 export const ROOM = { near: 0.1, far: 0.6, farAt: 500 };
 

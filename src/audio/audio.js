@@ -127,6 +127,9 @@ const SCREECH_LEVEL = 0.5;
 /** The nitrous hiss while it flows. */
 const N2O_LEVEL = 0.14;
 
+/** How loud what goes on all the time is against what happens. */
+const BED = 0.67;
+
 export class AudioSystem {
   constructor() {
     /** @type {Record<Channel, ChannelSetting>} */
@@ -178,6 +181,10 @@ export class AudioSystem {
     this.weapons = null;
     /** @type {Tunes | null} */
     this.tunes = null;
+    /** What `makeRoom` was asked for lately. @type {{ from: number, to: number, v: number }[]} */
+    this.rooms = [];
+    /** Whether there are houses round the player: a blast comes back from their walls. */
+    this.town = false;
     /** Shared convolver room matching the turbo room. @type {{ hall: ConvolverNode, in: GainNode, out: GainNode } | null} */
     this.room = null;
     this.humCrackleAt = 0;
@@ -290,9 +297,20 @@ export class AudioSystem {
     comp.attack.value = 0.004;
     comp.release.value = 0.2;
     bus.master = g(0);
-    bus.out = comp;
-    bus.master.connect(comp).connect(c.destination);
-    for (const ch of CHANNELS) if (ch !== 'master') (bus[ch] = g(0)).connect(bus.master);
+    // What happens is loud on purpose (`makeRoom`): the last few dB are held here, or they would be cut off square.
+    const limit = c.createDynamicsCompressor();
+    limit.threshold.value = -4;
+    limit.knee.value = 3;
+    limit.ratio.value = 20;
+    limit.attack.value = 0.001;
+    limit.release.value = 0.08;
+    bus.out = limit;
+    bus.master.connect(comp).connect(limit).connect(c.destination);
+    // What goes on all the time, and steps back when something happens (`makeRoom`): the channels in `bed`, the effects that go on in `loops`.
+    bus.bed = g(BED);
+    bus.bed.connect(bus.master);
+    bus.loops = g(BED);
+    for (const ch of CHANNELS) if (ch !== 'master') (bus[ch] = g(0)).connect(ch === 'effects' ? bus.master : bus.bed);
     bus.modeEngine = g(0);
     bus.modeFx = g(0);
     bus.modeAmb = g(0);
@@ -301,6 +319,7 @@ export class AudioSystem {
     bus.view = bq('lowpass', 9000, 0.7);
     bus.viewGain = g(1);
     bus.view.connect(bus.viewGain);
+    bus.loops.connect(bus.view);
     bus.viewGain.connect(bus.modeFx);
     bus.viewE = bq('lowpass', 9000, 0.7);
     bus.viewEGain = g(1);
@@ -335,7 +354,7 @@ export class AudioSystem {
       return s;
     };
     /** Looped noise through a filter into a gain that is returned. */
-    const layer = (buf, filter, dest = bus.view) => {
+    const layer = (buf, filter, dest = bus.loops) => {
       const gain = g(0);
       loop(buf).connect(filter).connect(gain).connect(dest);
       return { gain, filter };
@@ -436,7 +455,7 @@ export class AudioSystem {
       const pan = c.createStereoPanner ? c.createStereoPanner() : g(1);
       osc.connect(horn);
       osc2.connect(g(0.5)).connect(horn);
-      horn.connect(soft).connect(gain).connect(pan).connect(bus.view);
+      horn.connect(soft).connect(gain).connect(pan).connect(bus.loops);
       soft.connect(roomSend);
       osc.start();
       osc2.start();
@@ -454,7 +473,7 @@ export class AudioSystem {
       const tire = g(0);
       const tireFilter = bq('bandpass', 900, 0.7);
       loop(white).connect(tireFilter).connect(tire).connect(pan);
-      pan.connect(bus.view);
+      pan.connect(bus.loops);
       const p = node.parameters;
       return { node, engine: 'i4', rpm: p.get('rpm'), load: p.get('load'), tone, gain, tire, tireFilter, pan, key: -1 };
     });
@@ -467,7 +486,7 @@ export class AudioSystem {
       lfoOsc.connect(g(0.5)).connect(chop.gain);
       lfoOsc.start();
       const level = g(0);
-      loop(pink).connect(bq('lowpass', 170, 0.9)).connect(chop).connect(level).connect(bus.view);
+      loop(pink).connect(bq('lowpass', 170, 0.9)).connect(chop).connect(level).connect(bus.loops);
       this.rotor = { lfo: lfoOsc, level };
     }
 
@@ -671,6 +690,7 @@ export class AudioSystem {
     if (s.landing > 1.5) this.impact(clamp(s.landing * 0.9, 2, 20), { on: 'ground', at: t });
 
     const env = f.env;
+    this.town = env.town > 0.4;
     const a = this.amb;
     const quiet = 1 - clamp(speed / 30, 0, 1) * 0.7;
     glide(a.crickets.gain, 0.07 * (1 - env.town * 0.9) * quiet * (1 - env.forest * 0.15), t, 0.5);
@@ -905,6 +925,26 @@ export class AudioSystem {
     if (!this.built) return;
     const t = at ?? this.ctx.currentTime;
     this.damage?.play(this.damage.crunches[0], t, { gain: 1.3, dest: this.bus.view, rate: 0.7 });
+  }
+
+  /**
+   * The engine, the sirens, the music and the wind step back for something that happens, or it would drown in them (0.68.0: in a pursuit nobody heard most of it).
+   * Where several ask, the most counts. @param {number} db how far @param {number} seconds @param {number} t when it begins
+   */
+  makeRoom(db, seconds, t) {
+    this.rooms = this.rooms.filter((r) => r.to > t - 1);
+    this.rooms.push({ from: t, to: t + seconds, v: 10 ** (-db / 20) });
+    const at = (/** @type {number} */ x) => this.rooms.reduce((v, r) => (x >= r.from && x < r.to ? Math.min(v, r.v) : v), 1);
+    const times = [t, ...this.rooms.flatMap((r) => [r.from, r.to])].filter((x) => x >= t).sort((a, b) => a - b);
+    for (const { gain } of [this.bus.bed, this.bus.loops]) {
+      gain.cancelScheduledValues(t);
+      let was = Infinity;
+      for (const x of times) {
+        const v = at(x) * BED;
+        if (v !== was) gain.setTargetAtTime(v, x, v < was ? 0.012 : 0.12);
+        was = v;
+      }
+    }
   }
 
   /** The tune at the end of a pursuit or a race. @param {import('./tunes.js').TuneKind} kind @param {number} [at] */

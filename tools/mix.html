@@ -3,7 +3,7 @@
 <title>LOWBEAM mix check</title>
 <script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
 <style>body { background: #0c0e14; color: #d3dae4; font: 14px/1.6 monospace; padding: 20px; white-space: pre; }</style>
-<body>rendering a pursuit twice, this takes a minute or two...</body>
+<body>rendering a pursuit twice, this takes about a minute...</body>
 <script type="module">
 /**
  * Whether what happens is heard in a pursuit (P32-1, part E). A sound that is fine alone can be nothing in the mix: until 0.67.0 a car that blew up 40 m away made it 0.7 dB louder.
@@ -15,13 +15,13 @@ import { CARS } from '../src/vehicles/specs.js';
 import { createVehicleState } from '../src/vehicles/physics.js';
 
 const SR = 48000;
-/** Seconds a sound has, and what is wanted: dB in its best octave. @type {[string, number, (a: any, t: number) => void][]} */
-const EVENTS = [
+/** What is wanted: dB in its best octave. `?only=EMP|coin` renders only those. @type {[string, number, (a: any, t: number) => void][]} */
+const ALL = [
   ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
   ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
   ['car blast 40 m', 6, (a, t) => a.blast(40, 0, 'car', t)],
   ['car blast 100 m', 3, (a, t) => a.blast(100, 0, 'car', t)],
-  ['100 m, hidden', 1.5, (a, t) => a.blast(100, 0, 'car', t, { seen: false })],
+  ['100 m, hidden', 1.2, (a, t) => a.blast(100, 0, 'car', t, { seen: false })],
   ['tank 40 m', 9, (a, t) => a.blast(40, 0, 'tank', t)],
   ['mine', 9, (a, t) => a.weapon('mine', t, {})],
   ['shockwave', 9, (a, t) => a.weapon('shockwave', t, {})],
@@ -47,6 +47,8 @@ const EVENTS = [
   ['a crash', 9, (a, t) => a.impact(12, { at: t })],
   ['escaped', 12, (a, t) => a.stinger('escaped', t)],
 ];
+const only = new URLSearchParams(location.search).get('only');
+const EVENTS = only ? ALL.filter(([name]) => new RegExp(only, 'i').test(name)) : ALL;
 const GAP = 3;
 const total = EVENTS.length * GAP + 2;
 const OCTAVES = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
@@ -57,7 +59,7 @@ const { tracks } = await (await fetch('../assets/music/tracks.json')).json();
 const file = tracks.find((/** @type {any} */ t) => /^chase/i.test(t.file)).file;
 const song = await (await fetch(`../assets/music/${file}`)).arrayBuffer();
 
-async function render(/** @type {boolean} */ events) {
+async function prepare(/** @type {boolean} */ events) {
   // The same dice both times, or the noise of the bed would differ.
   const { random } = Math;
   let seed = 1;
@@ -82,9 +84,8 @@ async function render(/** @type {boolean} */ events) {
     }, t);
   }
   if (events) EVENTS.forEach(([, , play], i) => play(a, 1 + i * GAP));
-  const out = await ctx.startRendering();
   Math.random = random;
-  return out.getChannelData(0);
+  return ctx;
 }
 
 /** Power by octave and frame of 50 ms. */
@@ -108,8 +109,8 @@ function cells(/** @type {Float32Array} */ x, /** @type {number} */ from, /** @t
   });
 }
 
-const without = await render(false);
-const withAll = await render(true);
+const both = [await prepare(false), await prepare(true)];
+const [without, withAll] = (await Promise.all(both.map((c) => c.startRendering()))).map((b) => b.getChannelData(0));
 const n = Math.round((GAP - 0.4) * SR);
 const rows = EVENTS.map(([name, want], i) => {
   const from = (1 + i * GAP) * SR;

@@ -21,7 +21,9 @@ export function whenIdle(fn) {
 /** Seconds between two parts heard landing, so a shower of them stays a clatter. */
 const PART_GAP = 0.045;
 /** Blast gain calibrated so a car blast (-1 dB sample peak) at 10 m matches the previous loudness. */
-const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 3.08, pop: 1.35, leak: 0.7, part: 1.7 };
+const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 3.9, pop: 1.35, leak: 0.7, part: 1.7 };
+/** How far the engine and the rest step back for a blast right here, dB. */
+const ROOM = { blast: 10 };
 /** Seconds after a burst before the flat is heard slapping: first the pop and the whistle. */
 const FLAP_AFTER = 1.1;
 
@@ -114,7 +116,7 @@ export class DamageSounds {
     this.firePan = pan();
     loop(pink).connect(this.fireTone).connect(flutter).connect(this.roar).connect(this.firePan);
     loop(crackle).connect(bq('bandpass', 1900, 0.5)).connect(this.crackle).connect(this.firePan);
-    this.firePan.connect(au.bus.view);
+    this.firePan.connect(au.bus.loops);
     // A flat: a saw opens the noise at once and lets it fall, so each turn is a slap.
     const slap = g(0.42);
     this.flapRate = lfo('sawtooth', 8, -0.42, slap.gain);
@@ -363,7 +365,7 @@ export class DamageSounds {
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const h = heardAt(d, seen, size);
     if (h.gain < 0.004) return;
-    const plan = blastPlan(kind, Math.random, this.lastCarBodies, !!opts.town);
+    const plan = blastPlan(kind, Math.random, this.lastCarBodies, opts.town ?? this.au.town);
     if (kind === 'car') {
       this.lastCarBodies.push(plan.bodies[0].name);
       if (this.lastCarBodies.length > 2) this.lastCarBodies.shift();
@@ -371,6 +373,7 @@ export class DamageSounds {
     const baseGain = LEVEL.blast * h.gain * 10 ** ((plan.db + 1) / 20);
     const dest = this.place(d < 4 ? 0 : pan);
     const t0 = at + h.late;
+    this.au.makeRoom(ROOM.blast * h.gain ** 0.4, 0.55, t0);
     /** @type {{ buf: AudioBuffer, gain: number, rate: number } | null} */
     let main = null;
     for (const b of plan.bodies) {

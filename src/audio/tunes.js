@@ -8,8 +8,8 @@ import { TUNES, tuneLength, tuneSteps } from './tune-samples.js';
 
 /** @typedef {keyof typeof TUNES} TuneKind */
 
-/** What the music and the engine are turned down to under a tune, and how loud it is. */
-const UNDER = { music: 0.12, engine: 0.6 };
+/** What the music and the engine are turned down to under a tune, how far everything else steps back (dB), and how loud it is. */
+const UNDER = { music: 0.12, engine: 0.6, rest: 8 };
 const LEVEL = { escaped: 0.95, won: 0.85, busted: 0.95 };
 
 export class Tunes {
@@ -80,6 +80,7 @@ export class Tunes {
       node.gain.setTargetAtTime(v, t, 0.08);
       node.gain.setTargetAtTime(1, end - 1.2, 0.6);
     }
+    this.au.makeRoom(UNDER.rest, end - t - 1.2, t);
     this.order(kind, this.take[kind] + 1);
     whenIdle(() => this.make());
   }

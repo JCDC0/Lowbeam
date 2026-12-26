@@ -11,12 +11,6 @@ import {
   afterSample,
   blastSample,
   bodySample,
-  carBlast1,
-  carBlast2,
-  carBlast3,
-  heavyBlast,
-  smallBlast,
-  tankBlast,
 } from '../src/audio/damage-samples.js';
 import {
   WEAPON_SPECS,
@@ -89,12 +83,6 @@ function writeWav(name, channels) {
   console.log(`${name.padEnd(28)} ${(n / SR).toFixed(2)} s`);
 }
 
-writeWav('blast-car-1.wav', [carBlast1(SR, 11)]);
-writeWav('blast-car-2.wav', [carBlast2(SR, 11)]);
-writeWav('blast-car-3.wav', [carBlast3(SR, 11)]);
-writeWav('blast-tank.wav', [tankBlast(SR, 11)]);
-writeWav('blast-small.wav', [smallBlast(SR, 11)]);
-writeWav('blast-heavy.wav', [heavyBlast(SR, 11)]);
 for (const name of BODY_NAMES) writeWav(`body-${name}.wav`, [bodySample(SR, name, 11)]);
 for (const name of AFTER_NAMES) writeWav(`after-${name}.wav`, [afterSample(SR, name, 29)]);
 writeWav('blast-car-open.wav', [blastSample(SR, 'car', 41, { town: false })]);

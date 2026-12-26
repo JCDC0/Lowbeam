@@ -58,6 +58,17 @@ export const WEAPON_GAIN = ACTS.burst.gain;
 const DIRECT = 0.35;
 /** Pre-generated CHAIN ARC jump variations (further jumps reuse the last with attenuation). */
 const CHAIN_BANKS = 5;
+/**
+ * What each sound gets in the mix of a pursuit, by its name before the colon: louder by so many dB than its sample alone, and how far (dB) and how long (s) everything
+ * that goes on steps back for it (`AudioSystem.makeRoom`). `tools/mix.html` says whether that is enough to be heard. @type {Record<string, [number, number, number]>}
+ */
+export const MIX = {
+  empDischarge: [15, 8, 0.4], chainJump: [14, 8, 0.3], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 4, 0.15], mineArm: [6, 0, 0],
+  heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], scrapStorm: [8, 8, 0.6],
+  itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 6, 0.7], itemDeflector: [16, 6, 0.3], itemWelder: [16, 4, 0.4],
+  caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 1.5, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
+  cash: [20, 2, 0.15], beepCount: [8, 4, 0.2], beepGo: [8, 5, 0.5], threatTick: [6, 2, 0.05], breakerWood: [0, 6, 0.4], breakerSteel: [0, 6, 0.4], n2oOpen: [3, 0, 0], n2oClose: [2, 0, 0],
+};
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
 const RARITY_IDX = { street: 0, tuned: 1, works: 2, prototype: 3, blackline: 4 };
 
@@ -187,8 +198,10 @@ export class WeaponSounds {
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const far = d > 0 || !seen;
     const h = far ? heardAt(d, seen, opts.size ?? 1) : { gain: 1, tone: 0, late: 0, room: 0.1 };
-    const gainVal = (opts.gain ?? 1) * h.gain;
+    const [louder, room, hold] = MIX[name.split(':')[0]] ?? [0, 0, 0];
+    const gainVal = (opts.gain ?? 1) * h.gain * 10 ** (louder / 20);
     if (gainVal < 0.004) return;
+    if (room) this.au.makeRoom(room * h.gain ** 0.4, hold, t + h.late);
     const src = c.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = opts.rate ?? 1;

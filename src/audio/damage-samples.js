@@ -13,19 +13,6 @@ export const TURBO_PEAK = 0.96;
 /** Target sample peak for a level in dB against the peak of the turbo's burst. @param {number} db */
 export const dbToPeak = (db) => TURBO_PEAK * 10 ** (db / 20);
 
-/** Nominal lengths (s) and levels (dB vs turbo burst peak) for the explosions. */
-export const BLAST_SPECS = /** @type {const} */ ({
-  car: [
-    { length: 3.4, db: -1 },
-    { length: 3.0, db: -1 },
-    { length: 4.0, db: -1 },
-  ],
-  tank: [{ length: 4.6, db: 0 }],
-  small: [{ length: 0.9, db: -6 }],
-  heavy: [{ length: 5.2, db: 0 }],
-  mine: [{ length: 1.6, db: -3 }],
-});
-
 /** @typedef {'car' | 'tank' | 'small' | 'heavy' | 'mine'} BlastKind */
 /** @typedef {'snap' | 'whoomp' | 'double' | 'crump' | 'tear' | 'boom'} BodyName */
 /** @typedef {'glass' | 'parts' | 'pops' | 'fire' | 'dirt' | 'slap'} AfterName */
@@ -242,63 +229,6 @@ export function* carBlast1Steps(sr, seed, seconds, pitchScale = 1, db = -1) {
 }
 
 /**
- * Car blast 2: two cracks 38 ms apart, darker body (LP 2600 > 220, D 260 ms), and glass grains
- * (HP 5200, 90 a second) falling for 0.9 s.
- * @param {number} sr @param {number} seed
- */
-export function* carBlast2Steps(sr, seed) {
-  const rand = makeRng(seed).next;
-  const { kLen, kPitch } = spread(rand);
-  const len = 3.0 * kLen;
-  const n = Math.round(sr * len);
-  const out = new Float32Array(n);
-  const crackF = new SvFilter();
-  const bodyF = new SvFilter();
-  const rollF = new SvFilter();
-  const glassF = new SvFilter();
-  crackF.tune(1950 * kPitch, 0.72, sr);
-  rollF.tune(520 * kPitch, 0.75, sr);
-  glassF.tune(5200 * kPitch, 0.85, sr);
-  const gap = 0.038 * kLen;
-  const dCrack = 0.014 * kLen;
-  const dBody = 0.26 * kLen;
-  const dRoll = 0.78 * kLen;
-  const glassEnd = 0.9 * kLen;
-  let swell = 0.65;
-  let aim = 0.65;
-  let nextSwell = 0;
-  let shard = 0;
-  const shardFall = decay(0.0022 * kLen, sr);
-  for (let i = 0; i < n; i++) {
-    if (i % PIECE === 0) yield i;
-    const t = i / sr;
-    const w = rand() * 2 - 1;
-    if (i >= nextSwell) {
-      aim = 0.35 + 0.65 * rand();
-      nextSwell = i + sr * (0.045 + 0.075 * rand()) * kLen;
-    }
-    swell += (aim - swell) * 0.0014;
-    if (i % STEP === 0) {
-      bodyF.tune((220 + (2600 - 220) * Math.exp(-t / dBody)) * kPitch, 0.74, sr);
-    }
-    crackF.step(w);
-    bodyF.step(w);
-    rollF.step(rand() * 2 - 1);
-    const c1 = (1 - Math.exp(-t / 0.0003)) * Math.exp(-t / dCrack);
-    const dt2 = t - gap;
-    const c2 = dt2 > 0 ? 0.9 * (1 - Math.exp(-dt2 / 0.0003)) * Math.exp(-dt2 / dCrack) : 0;
-    const crack = crackF.hp * 1.35 * (c1 + c2);
-    const body = bodyF.lp * 1.65 * (1 - Math.exp(-t / 0.004)) * Math.exp(-t / dBody);
-    const roll = rollF.lp * (2.4 * swell + 0.8) * Math.min(1, t / 0.04) * Math.exp(-t / dRoll);
-    if (t > 0.05 && t < glassEnd && rand() < 90 / sr) shard = (0.3 + 0.7 * rand()) * (1 - 0.5 * (t / glassEnd));
-    shard *= shardFall;
-    glassF.step(w * shard);
-    out[i] = Math.tanh((body + roll) * 1.4) + crack + glassF.hp * 0.55;
-  }
-  return finish(out, sr, dbToPeak(-1), 0.36);
-}
-
-/**
  * Car blast 3: body first (A 9 ms), crack 25 ms later, long low roll (LP 480, D 1300 ms), and
  * metal resonances N(610, 9), N(940, 8), N(1510, 10) at -16 dB.
  * @param {number} sr @param {number} seed
@@ -400,112 +330,6 @@ export function* tankBlastSteps(sr, seed) {
     out[i] = Math.tanh(x * 1.15);
   }
   return finish(out, sr, dbToPeak(0), 0.45);
-}
-
-/**
- * Small blast (mine, blown engine): crack (HP 2600, D 9 ms), body (LP 5200 > 700, D 70 ms), and
- * grit (HP 3000) for 0.4 s.
- * @param {number} sr @param {number} seed
- */
-export function* smallBlastSteps(sr, seed) {
-  const rand = makeRng(seed).next;
-  const { kLen, kPitch } = spread(rand);
-  const len = 0.9 * kLen;
-  const n = Math.round(sr * len);
-  const out = new Float32Array(n);
-  const crackF = new SvFilter();
-  const bodyF = new SvFilter();
-  const gritF = new SvFilter();
-  crackF.tune(2600 * kPitch, 0.72, sr);
-  gritF.tune(3000 * kPitch, 0.75, sr);
-  const dCrack = 0.009 * kLen;
-  const dBody = 0.07 * kLen;
-  const gritEnd = 0.4 * kLen;
-  let grain = 0;
-  const gFall = decay(0.006 * kLen, sr);
-  for (let i = 0; i < n; i++) {
-    if (i % PIECE === 0) yield i;
-    const t = i / sr;
-    const w = rand() * 2 - 1;
-    if (i % STEP === 0) {
-      bodyF.tune((700 + (5200 - 700) * Math.exp(-t / dBody)) * kPitch, 0.72, sr);
-    }
-    crackF.step(w);
-    bodyF.step(w);
-    const crack = crackF.hp * 1.2 * (1 - Math.exp(-t / 0.00025)) * Math.exp(-t / dCrack);
-    const body = bodyF.lp * 1.55 * (1 - Math.exp(-t / 0.002)) * Math.exp(-t / dBody);
-    if (t > 0.02 && t < gritEnd && rand() < (140 * (1 - t / gritEnd)) / sr) grain = 0.35 + 0.65 * rand();
-    grain *= gFall;
-    gritF.step(w * grain);
-    const tail = bodyF.lp * 0.35 * Math.exp(-t / (0.28 * kLen));
-    out[i] = Math.tanh((crack + body + tail) * 1.4) + gritF.hp * 0.65;
-  }
-  return finish(out, sr, dbToPeak(-6), 0.12);
-}
-
-/**
- * Heavy blast (truck, pursuit breaker): body (LP 1500 > 110, A 5 D 480 ms), three later thuds
- * (LP 160) at 0.3, 0.55 and 0.95 s, and steel resonances N(290, 7), N(455, 8), N(720, 9), D 700 ms.
- * @param {number} sr @param {number} seed
- */
-export function* heavyBlastSteps(sr, seed) {
-  const rand = makeRng(seed).next;
-  const { kLen, kPitch } = spread(rand);
-  const len = 5.2 * kLen;
-  const n = Math.round(sr * len);
-  const out = new Float32Array(n);
-  const bodyF = new SvFilter();
-  const thudF = new SvFilter();
-  const rollF = new SvFilter();
-  const steelF = [
-    { f: 290 * kPitch, q: 7, sv: new SvFilter(), w: wanderer(rand, 7.3, sr), amp: 1 },
-    { f: 455 * kPitch, q: 8, sv: new SvFilter(), w: wanderer(rand, 9.6, sr), amp: 0.85 },
-    { f: 720 * kPitch, q: 9, sv: new SvFilter(), w: wanderer(rand, 11.8, sr), amp: 0.7 },
-  ];
-  thudF.tune(160 * kPitch, 0.72, sr);
-  rollF.tune(360 * kPitch, 0.7, sr);
-  const aBody = 0.005 * kLen;
-  const dBody = 0.48 * kLen;
-  const dSteel = 0.7 * kLen;
-  const dRoll = 1.65 * kLen;
-  const thuds = [
-    [0.3 * kLen, 0.95],
-    [0.55 * kLen, 0.78],
-    [0.95 * kLen, 0.6],
-  ];
-  let swell = 0.7;
-  let aim = 0.7;
-  let nextSwell = 0;
-  for (let i = 0; i < n; i++) {
-    if (i % PIECE === 0) yield i;
-    const t = i / sr;
-    const w = rand() * 2 - 1;
-    const v = rand() * 2 - 1;
-    if (i >= nextSwell) {
-      aim = 0.4 + 0.6 * rand();
-      nextSwell = i + sr * (0.06 + 0.1 * rand()) * kLen;
-    }
-    swell += (aim - swell) * 0.0009;
-    if (i % STEP === 0) {
-      bodyF.tune((110 + (1500 - 110) * Math.exp(-t / dBody)) * kPitch, 0.72, sr);
-      for (const m of steelF) m.sv.tune(m.f * (1 + 0.015 * m.w()), m.q, sr);
-    }
-    bodyF.step(w);
-    thudF.step(v);
-    rollF.step(rand() * 2 - 1);
-    const body = bodyF.lp * 2.5 * (1 - Math.exp(-t / aBody)) * Math.exp(-t / dBody);
-    let thud = 0;
-    for (const [at, amp] of thuds) {
-      const dt = t - at;
-      if (dt > 0) thud += amp * (1 - Math.exp(-dt / 0.008)) * Math.exp(-dt / (0.14 * kLen));
-    }
-    const roll = rollF.lp * (2.2 * swell + 0.7) * Math.min(1, t / 0.08) * Math.exp(-t / dRoll);
-    const excite = v * Math.exp(-t / dSteel);
-    let steel = 0;
-    for (const m of steelF) steel += m.sv.step(excite) * m.amp;
-    out[i] = Math.tanh((body + thudF.lp * thud * 3.8 + roll) * 1.3) + steel * 0.45;
-  }
-  return finish(out, sr, dbToPeak(0), 0.5);
 }
 
 /**
@@ -1068,19 +892,6 @@ export function whole(steps) {
   return step.value;
 }
 
-/** @param {number} sr @param {number} seed @param {number} [seconds] @param {number} [pitchScale] @param {number} [db] */
-export const carBlast1 = (sr, seed, seconds, pitchScale, db) => whole(carBlast1Steps(sr, seed, seconds, pitchScale, db));
-/** @param {number} sr @param {number} seed */
-export const carBlast2 = (sr, seed) => whole(carBlast2Steps(sr, seed));
-/** @param {number} sr @param {number} seed */
-export const carBlast3 = (sr, seed) => whole(carBlast3Steps(sr, seed));
-/** @param {number} sr @param {number} seed */
-export const tankBlast = (sr, seed) => whole(tankBlastSteps(sr, seed));
-/** @param {number} sr @param {number} seed */
-export const smallBlast = (sr, seed) => whole(smallBlastSteps(sr, seed));
-/** @param {number} sr @param {number} seed */
-export const heavyBlast = (sr, seed) => whole(heavyBlastSteps(sr, seed));
-
 /**
  * Composes a complete blast from body(ies), after-effects and optional town slapback.
  * @param {number} sr @param {BlastKind} kind @param {number} seed
@@ -1140,14 +951,6 @@ export function* blastSteps(sr, kind, seed, variantOrOpts = 0) {
  * @param {number | { town?: boolean, last?: readonly BodyName[], body?: BodyName }} [variantOrOpts]
  */
 export const blastSample = (sr, kind, seed, variantOrOpts) => whole(blastSteps(sr, kind, seed, variantOrOpts));
-
-/**
- * A fuel tank going up: delegates to car blast 1 so existing callers and tests stay aligned.
- * @param {number} sr @param {number} seed @param {number} [seconds]
- */
-export function explosion(sr, seed, seconds = 3.6) {
-  return carBlast1(sr, seed, seconds, 1, -1);
-}
 
 /**
  * A tire bursting: one dry bang, over in a blink. The air that follows is `leak`.

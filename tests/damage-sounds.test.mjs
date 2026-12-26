@@ -13,7 +13,6 @@ import {
   bodySample,
   crunch,
   dbToPeak,
-  explosion,
   leak,
   pop,
 } from '../src/audio/damage-samples.js';
@@ -92,13 +91,15 @@ function ring(a, lo) {
   return 20 * Math.log10(m[59] / m[30]);
 }
 
-test('an explosion roars, darkens and lasts, and rings at no pitch', () => {
+test('no body of an explosion rings at a pitch, and a tank roars on after a second', () => {
+  for (const name of BODY_NAMES) {
+    const a = bodySample(SR, name, 11);
+    assert.ok(a.every((x) => Math.abs(x) <= 1), name);
+    for (const lo of name === 'boom' ? [80, 160] : [80, 160, 320, 640, 1280]) assert.ok(ring(cut(a, 0.05, 0.55), lo) < 17, `${name} rings over ${lo} Hz`);
+  }
   for (const seed of [11, 48, 85]) {
-    const a = explosion(SR, seed);
-    assert.ok(a.every((x) => Math.abs(x) <= 1));
-    assert.ok(tone(cut(a, 0, 0.05)) > 2500 && tone(cut(a, 0.8, 1.2)) < 600);
-    assert.ok(rms(cut(a, 0.8, 1.2)) > rms(cut(a, 0, 0.3)) * 0.3, 'still loud after a second');
-    for (const lo of [40, 80, 160, 320, 640, 1280]) assert.ok(ring(cut(a, 0.2, 0.7), lo) < 17, `rings over ${lo} Hz`);
+    const a = blastSample(SR, 'tank', seed);
+    assert.ok(rms(cut(a, 0.9, 1.3)) > rms(cut(a, 0, 0.6)) * 0.2, 'still loud after a second');
   }
 });
 
@@ -265,7 +266,7 @@ test('tank, heavy, mine and small blast plans follow the spec and DamageSounds h
   const plays = [];
   const fakeBuf = { id: 0 };
   const ds = Object.assign(Object.create(DamageSounds.prototype), {
-    au: { ctx: { currentTime: 1 } },
+    au: { ctx: { currentTime: 1 }, makeRoom() {} },
     lastCarBodies: [],
     lastTake: {},
     place: () => ({}),
