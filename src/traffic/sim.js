@@ -4044,7 +4044,13 @@ export class TrafficSim {
     }
     if (left > 0) return;
     a.spasm = null;
-    if (!a.free) this.rejoin(a);
+    a.man = null;
+    if (a.free) return;
+    // Its own lane first, not a ramp beside it. Thrown off every road it drives back by itself.
+    const q = this.net.sample(a.lane, a.s, this._q);
+    const own = a.s < a.lane.length - 1 && Math.hypot(q.x - a.x, q.z - a.z) < 6 && Math.sin(a.yaw) * q.tx + Math.cos(a.yaw) * q.tz > 0;
+    if (own) this.moveTo(a, a.lane, a.s, false);
+    else if (!this.rejoin(a)) a.free = true;
   }
 
   /** A slower speed for a tight bend ahead on this lane. @param {Agent} a */

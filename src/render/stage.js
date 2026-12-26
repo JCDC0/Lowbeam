@@ -215,8 +215,9 @@ void main() {
       float k = exp(-ed * ed);
       vec3 toC = center - uEye;
       float cz = dot(toC, fwd);
-      float proj = dot(toC, rayDir);
-      if (cz > 0.0 && proj > 0.0 && proj < dist * rayLen) {
+      // Never behind the eye: with the center beside the camera the picture would tear where the nearest point of the ray gets there.
+      float proj = max(dot(toC, rayDir), 0.0);
+      if (proj < dist * rayLen) {
         float b = length(toC - rayDir * proj);
         float eb = (b - r) / w;
         k = max(k, 0.8 * exp(-eb * eb));
@@ -229,6 +230,11 @@ void main() {
       chroma += dir * (split * k);
     }
     // Past the picture's edge it goes back in: the last row alone would smear.
+    // Several at once, or one that starts at the camera, stay within what the eye can follow.
+    shift *= min(1.0, 0.06 / max(length(shift), 0.0001));
+    chroma *= min(1.0, 0.009 / max(length(chroma), 0.0001));
+    // The outline of a far thing was found where it stood before.
+    rim *= 1.0 - smoothstep(0.0, 0.004, length(shift));
     at = clamp(1.0 - abs(1.0 - abs(at + shift)), vec2(0.001), vec2(0.999));
     lin = texture2D(tColor, at).rgb;
     if (length(chroma) > 0.0005) {

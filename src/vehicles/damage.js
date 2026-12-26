@@ -221,7 +221,8 @@ export function stepTires(s, dt) {
     if (!k) continue;
     top = Math.min(top, k.top);
     pull += (i % 2 ? -1 : 1) * k.pull * (i < 2 ? 1 : 0.5);
-    if (t === 'flat' && s.contact && s.speed > fast) {
+    // TIRE CREW keeps a flat on its rim, or it would be gone before it is filled.
+    if (t === 'flat' && s.contact && s.speed > fast && !/** @type {any} */ (s).run?.crew) {
       s.tireRun[i] += s.speed * dt;
       if (s.tireRun[i] > TIRE.last * (0.8 + 0.1 * i)) loseTire(s, i, 'gone');
     }

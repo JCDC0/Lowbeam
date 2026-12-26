@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.66.0 (2026-12-26)
+
+Jc's notes of 2026-12-26 (`tasks/P31-1-warp-spasm-and-tire-crew.md`), built by two Antigravity lanes.
+
+- Shockwaves, mines and EMPs bend the picture itself: a ring runs out over road, cars and houses, with red and blue at its edge. WARP under SCREEN FX turns it off.
+- A car hit by an EMP is thrown about: its engine dies, its throttle hangs or its brakes lock while the wheel jerks, then it comes round. If it wrecks itself meanwhile, it is the player's.
+- The player's car has short fits of its own under a police or a racer's EMP.
+- New item TIRE CREW: flats fill up, lost wheels come back, and the car recovers faster from EMPs and turbos.
+
 ## 0.65.0 (2026-12-26)
 
 Jc's playtest of 0.64 (`tasks/P30-1-playtest-cases-prestige-turbo.md`).

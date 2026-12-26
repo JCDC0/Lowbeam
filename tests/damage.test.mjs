@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { battered, bodyCost, crash, dentBy, loseTire, mendBody, mendTires, rise, spikeTires, wheelCode, wheelIn, wheelSag } from '../src/vehicles/damage.js';
+import { battered, bodyCost, crash, dentBy, loseTire, mendBody, mendTires, rise, spikeTires, stepTires, wheelCode, wheelIn, wheelSag } from '../src/vehicles/damage.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { carById } from '../src/vehicles/specs.js';
 
@@ -106,4 +106,14 @@ test('mendTires advances per-wheel clocks while not totaled, turning gone to fla
   mendTires(s, 5, crew);
   rise(s, 0.5);
   assert.deepEqual(s.tireMend, [0, 0, 0, 0]);
+
+  s.tires[0] = 'flat';
+  s.speed = 60;
+  s.contact = true;
+  s.run = /** @type {any} */ ({ crew });
+  for (let i = 0; i < 20 * 60; i++) {
+    stepTires(s, 1 / 60);
+    mendTires(s, 1 / 60, crew);
+  }
+  assert.equal(s.tires[0], 'ok', 'filled at 216 km/h too');
 });

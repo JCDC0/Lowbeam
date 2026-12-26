@@ -179,7 +179,8 @@ export class DamageSounds {
         const pan = i % 2 ? 0.45 : -0.45;
         if (now === 'gone') this.wheelOff(t, pan, was === 'ok');
         // Over a strip the wheels go one after the other, the rear ones when they get there.
-        else this.burst(t + (i % 2) * 0.05 + (i > 1 ? 2.6 / Math.max(8, s.speed) : 0), pan);
+        // A wheel that TIRE CREW puts back on is a flat too.
+        else if (was === 'ok') this.burst(t + (i % 2) * 0.05 + (i > 1 ? 2.6 / Math.max(8, s.speed) : 0), pan);
       }
       this.tires[i] = now;
     });
