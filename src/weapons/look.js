@@ -7,39 +7,45 @@ import { clamp, lerp } from '../core/mathx.js';
 
 /** Visual dimensions, colors and timings for weapon world effects. */
 export const FX = {
+  /** The light an EMP throws round the car it hits: how far (m), and how strong it is as it strikes and while the arcs crawl. */
+  light: { most: 3, range: 26, strike: 3.4, arcs: 0.55, fade: 0.3 },
   pools: {
     waves: 8,
     mines: 32,
-    arcs: 8,
+    filaments: 8,
+    crawls: 8,
   },
+  /** An EMP: a filament that runs to its target, stands there for a moment and is gone (s). */
   emp: {
-    segments: 9,
-    width: 0.18,
-    coreWidthFrac: 0.4,
-    jitter: 0.7,
-    rethrow: 0.04,
-    life: 0.28,
+    fly: 0.12,
+    stand: 0.08,
+    fade: 0.12,
+    width: 0.26,
+    steps: 16,
+    forks: 6,
+    forkSteps: 4,
+    /** Where it strikes, so many of these leap out of the car, this far (m). */
+    spikes: 9,
+    spike: 4.2,
+    /** How far to its sides the air is torn (m). */
+    air: 0.7,
     color: 0x7fe4ff,
+    policeColor: 0xff4030,
     racerColor: 0xb060ff,
-    coreColor: 0xffffff,
-    /** TESLA COIL's bolt against an EMP's: thinner, two strands in a bow of so many meters, and it hardly moves the air. */
-    teslaWidth: 0.6,
-    teslaBow: 1.7,
-    teslaWarp: 0.45,
-    playerStallTime: 3.5,
-    policeStallTime: 1.6,
-    racerStallTime: 1.4,
+    /** The strands of a filament by how high they leap (m): from behind, the car they come from would hide one that runs flat. */
+    flat: [1.25, 0.5],
+    bows: [1.7, 0.95],
+    teslaScale: 0.45,
+    stall: { player: 3.5, police: 1.6, racer: 1.4 },
   },
-  arc: {
-    count: 3,
-    segments: 4,
-    width: 0.06,
-    minLen: 0.5,
-    maxLen: 0.9,
-    jitter: 0.12,
-    rethrow: 0.07,
-    color: 0x7fe4ff,
-    racerColor: 0xb060ff,
+  /** The arcs on a body an EMP has hit: how many, over how many points of its skin each, how far off the metal (m), and how often they move on (s). */
+  crawl: {
+    arcs: 6,
+    points: 9,
+    width: 0.1,
+    off: 0.05,
+    beat: 0.045,
+    strong: 0.6,
   },
   /** Shockwaves are air: a warp of the picture (`render/warp.js`) and the road's dust, lifted behind the front. `bare` is the dust with WARP switched off, when it is all there is. */
   shockwave: {
@@ -168,28 +174,22 @@ export function mineBlinkHz(d) {
   return slow + (fast - slow) * k * k;
 }
 
-/** @param {number} age @returns {boolean} */
-export function empBoltActive(age) {
-  return age >= 0 && age + EPS < FX.emp.life;
+/** How bright a filament is `t` (0 to 1) of the way along it, `age` seconds after the shot: a pulse with a tail, then all of it at once. @param {number} age @param {number} t */
+export function filamentAt(age, t) {
+  const { fly, stand, fade } = FX.emp;
+  if (age < 0) return 0;
+  if (age < fly) {
+    const behind = age / fly - t;
+    return behind < 0 ? 0 : Math.max(0.12, 1 - behind / 0.45);
+  }
+  return age < fly + stand ? 1 : clamp(1 - (age - fly - stand) / fade, 0, 1) * 0.6;
 }
 
-/** @param {number} age @returns {number} */
-export function empBoltEpoch(age) {
-  return Math.floor((Math.max(0, age) + EPS) / FX.emp.rethrow);
-}
-
-/** @param {number} age @returns {number} */
-export function stallArcEpoch(age) {
-  return Math.floor((Math.max(0, age) + EPS) / FX.arc.rethrow);
-}
-
-/**
- * Stall arcs show on one frame in two.
- * @param {number} frame
- * @returns {boolean}
- */
-export function stallArcVisible(frame) {
-  return (frame & 1) === 0;
+/** How bright arc `k` of a car is: all of them right after the hit, then now one and now another until it drives again. @param {number} age @param {number} life @param {number} k @param {number} seed */
+export function crawlPower(age, life, k, seed) {
+  if (age >= life) return 0;
+  if (age < FX.crawl.strong) return 1 - 0.3 * (age / FX.crawl.strong);
+  return hashSigned(seed + k * 97) > -0.1 ? 0.8 : 0;
 }
 
 /**

@@ -7,15 +7,13 @@ import {
   armedTagAlpha,
   blinkOn,
   chargeBarStates,
-  empBoltActive,
-  empBoltEpoch,
+  crawlPower,
+  filamentAt,
   hashSigned,
   jammerFlickerAlpha,
   mineBlinkHz,
   pickEarnReason,
   reticleSize,
-  stallArcEpoch,
-  stallArcVisible,
   stallOpacity,
   threatBlinkHz,
   threatInsetPx,
@@ -27,7 +25,7 @@ function near(a, b, tol = 1e-6, msg = '') {
   assert.ok(Math.abs(a - b) <= tol, `${msg} expected ${b}, got ${a}`);
 }
 
-test('a mine blinks faster the nearer a car comes, EMP epochs, stall frames and the fixed flicker pattern', () => {
+test('a mine blinks faster the nearer a car comes, and the fixed flicker pattern', () => {
   const { slow, fast, from } = FX.mine.blink;
   assert.equal(mineBlinkHz(Infinity), slow);
   assert.equal(mineBlinkHz(from), slow);
@@ -36,16 +34,6 @@ test('a mine blinks faster the nearer a car comes, EMP epochs, stall frames and 
   for (let d = 1; d < 60; d++) assert.ok(mineBlinkHz(d) >= mineBlinkHz(d + 1));
   assert.ok(mineBlinkHz(12) > 3 * slow, 'soon enough to be seen');
 
-  assert.equal(empBoltActive(0), true);
-  assert.equal(empBoltActive(0.27), true);
-  assert.equal(empBoltActive(0.28), false);
-  assert.equal(empBoltEpoch(0.03), 0);
-  assert.equal(empBoltEpoch(0.04), 1);
-  assert.equal(stallArcEpoch(0.06), 0);
-  assert.equal(stallArcEpoch(0.07), 1);
-  assert.equal(stallArcVisible(0), true);
-  assert.equal(stallArcVisible(1), false);
-  assert.equal(stallArcVisible(2), true);
 
   for (const op of STALL_PATTERN) {
     assert.ok(op >= 0.25 && op <= 1, `stall opacity ${op} out of [0.25, 1]`);
@@ -59,6 +47,23 @@ test('a mine blinks faster the nearer a car comes, EMP epochs, stall frames and 
   assert.equal(blinkOn(1 / 16, 8), false);
   assert.ok(hashSigned(42) >= -1 && hashSigned(42) < 1);
   assert.equal(hashSigned(42), hashSigned(42));
+});
+
+test('an EMP runs to its target, stands there whole for a moment and is gone', () => {
+  const { fly, stand, fade } = FX.emp;
+  assert.equal(filamentAt(-0.1, 0), 0);
+  assert.equal(filamentAt(fly / 2, 0.9), 0, 'not there yet');
+  assert.ok(filamentAt(fly / 2, 0.45) > filamentAt(fly / 2, 0.1), 'brightest at its head');
+  for (const t of [0, 0.5, 1]) assert.equal(filamentAt(fly + stand / 2, t), 1);
+  near(filamentAt(fly + stand + fade, 0.5), 0);
+});
+
+test('every arc crawls right after the hit, then now one and now another, until the car drives again', () => {
+  for (let k = 0; k < FX.crawl.arcs; k++) assert.ok(crawlPower(0.1, 2, k, 5) > 0.9);
+  let on = 0;
+  for (let seed = 0; seed < 400; seed++) on += crawlPower(1.5, 2, 1, seed) > 0 ? 1 : 0;
+  assert.ok(on > 60 && on < 340, String(on));
+  assert.equal(crawlPower(2, 2, 0, 5), 0);
 });
 
 test('HUD sizing, threat ramp, charge bars and cooldown helpers', () => {

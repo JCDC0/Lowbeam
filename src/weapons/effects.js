@@ -1,5 +1,6 @@
 /**
- * What weapons look like: bolts and arcs, mines, and the air that shockwaves and blasts bend (`render/warp.js`) with the dust it lifts.
+ * What weapons look like: the filaments of EMPs and TESLA COIL and the arcs that crawl over what they hit, with the picture they break
+ * (`render/torn.js`); mines; and the air that shockwaves and blasts bend (`render/warp.js`) with the dust it lifts.
  * Fixed pools, at most 5 draw calls; every material comes from psx.js; update() performs zero allocations per frame.
  */
 
@@ -7,8 +8,11 @@ import * as THREE from 'three';
 import { TAU, lerp } from '../core/mathx.js';
 import { psxBasic, psxFlare, psxLambert } from '../render/psx.js';
 import { flareTexture } from '../render/textures.js';
+import { Torn } from '../render/torn.js';
 import { Warps, frontAt, gulpAt } from '../render/warp.js';
-import { FX, empBoltActive, empBoltEpoch, hashSigned, jammerFlickerAlpha, mineBlinkHz, stallArcEpoch, stallArcVisible } from './look.js';
+import { crushPoint } from '../vehicles/crush.js';
+import { FX, crawlPower, filamentAt, hashSigned, jammerFlickerAlpha, mineBlinkHz } from './look.js';
+import { crawl } from './skin.js';
 
 /**
  * @typedef {{ x: number, y?: number, z: number }} VecLike
@@ -18,46 +22,47 @@ import { FX, empBoltActive, empBoltEpoch, hashSigned, jammerFlickerAlpha, mineBl
  * @typedef {{
  *   by?: 'player' | 'police' | 'racer',
  *   to?: VecLike,
- *   target?: VecLike,
- *   follow?: Mover,
+ *   source?: Mover | null,
+ *   follow?: Mover | null,
  *   stallTime?: number,
+ *   whole?: boolean,
  *   time?: number,
  *   size?: number,
  *   warpScale?: number,
  * }} FxOptions
  * @typedef {{ active: boolean, inward: boolean, x: number, y: number, z: number, age: number, life: number, size: number, scale: number, follow: Mover | null, done: number }} WaveSlot
+ * `x`, `y`, `z` count from the car it comes from (`source`) and `tx`, `ty`, `tz` from what it hits (`follow`), or from the world.
  * @typedef {{
- *   active: boolean,
- *   mode: 'emp' | 'tesla' | 'stall' | 'jam',
- *   by: 'player' | 'police' | 'racer',
- *   x: number, y: number, z: number,
- *   tx: number, ty: number, tz: number,
- *   cx: number, cy: number, cz: number,
- *   follow: VecLike | null,
- *   toRef: VecLike | null,
- *   age: number,
- *   stallTime: number,
- *   seed: number,
- * }} ArcSlot
+ *   active: boolean, tesla: boolean, by: 'player' | 'police' | 'racer',
+ *   x: number, y: number, z: number, tx: number, ty: number, tz: number,
+ *   source: Mover | null, follow: Mover | null,
+ *   age: number, stall: number, whole: boolean, landed: boolean, scale: number, seed: number,
+ *   air: import('../render/torn.js').TornItem | null,
+ * }} Filament
+ * Where a body is: its skin, its place, and the dents it has.
+ * @typedef {{ skin: import('./skin.js').Skin, matrix: THREE.Matrix4, dent: ArrayLike<number> | null }} Worn
+ * Arcs that crawl over a body: each a row of points of its skin that moves on by one with every beat.
+ * @typedef {{ active: boolean, on: any, age: number, life: number, color: THREE.Color, jam: boolean, smoke: number, beat: number, seed: number, scale: number, paths: Int16Array }} Crawl
+ * @typedef {{ on: boolean, by: 'player' | 'police' | 'racer', x: number, y: number, z: number, tx: number, ty: number, tz: number, progress: number }} Aim
  */
 
 const WAVE_POOL = FX.pools.waves;
 const MINE_POOL = FX.pools.mines;
-const ARC_POOL = FX.pools.arcs;
+const FILAMENTS = FX.pools.filaments;
+const CRAWLS = FX.pools.crawls;
+const { steps: STEPS, forks: FORKS, forkSteps: FORK_STEPS, spikes: SPIKES } = FX.emp;
+const { arcs: ARCS, points: POINTS } = FX.crawl;
 
-const FX_MAX_VERTS = ARC_POOL * Math.max(FX.emp.segments * 4, FX.arc.count * FX.arc.segments) * 6;
+/** Six corners a ribbon's piece, two ribbons (the light and its core) everywhere. */
+const FX_MAX_VERTS = 12 * (FILAMENTS * (2 * STEPS + (FORKS + SPIKES) * FORK_STEPS) + 2 * STEPS + CRAWLS * ARCS * (POINTS - 1) * 2);
 
-const BOLT_PTS_X = new Float32Array(FX.emp.segments + 1);
-const BOLT_PTS_Y = new Float32Array(FX.emp.segments + 1);
-const BOLT_PTS_Z = new Float32Array(FX.emp.segments + 1);
+const LINE_X = new Float32Array(STEPS + 1);
+const LINE_Y = new Float32Array(STEPS + 1);
+const LINE_Z = new Float32Array(STEPS + 1);
 
-const ARC_PTS_X = new Float32Array(FX.arc.segments + 1);
-const ARC_PTS_Y = new Float32Array(FX.arc.segments + 1);
-const ARC_PTS_Z = new Float32Array(FX.arc.segments + 1);
-
-const C_EMP = new THREE.Color(FX.emp.color);
-const C_EMP_RACER = new THREE.Color(FX.emp.racerColor);
-const C_CORE = new THREE.Color(FX.emp.coreColor);
+const TINT = { player: new THREE.Color(FX.emp.color), police: new THREE.Color(FX.emp.policeColor), racer: new THREE.Color(FX.emp.racerColor) };
+/** The same for the picture it breaks, as bright as each other. */
+const TORN_TINT = { player: [0.4, 0.95, 1.5], police: [1.7, 0.5, 0.42], racer: [1.05, 0.55, 1.6] };
 const C_JAMMER = new THREE.Color(FX.jammer.color);
 const C_MINE = {
   player: new THREE.Color(FX.mine.playerColor),
@@ -73,6 +78,8 @@ const _x = new THREE.Vector3();
 const _y = new THREE.Vector3();
 const _z = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
+const _spark = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 0.4, size: 0.07, color: [2, 2.2, 2.6], spread: 0.5 };
+const _cough = { x: 0, y: 0, z: 0, vx: 0, vy: 1.6, vz: 0, life: 1.3, s0: 0.45, s1: 2.6, alpha: 0.6, c0: [0.2, 0.2, 0.21], c1: [0.34, 0.34, 0.36], spread: 0.5, groundY: 0, drag: 1.2 };
 /** One puff of dust, filled anew for each: nothing is made in `update`. */
 const _puff = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, life: 1, s0: 1, s1: 1, alpha: 0, c0: HAZE, c1: HAZE_THIN, groundY: 0, drag: 1.4 };
 
@@ -147,7 +154,7 @@ function mineGeometry() {
   return { body: done(body), slit: done(slit) };
 }
 
-/** Pooled weapon effects: bolts, arcs, mines, and the warps and dust of shockwaves. */
+/** Pooled weapon effects: filaments, crawling arcs, mines, and the warps and dust of shockwaves. */
 export class WeaponEffects {
   /** @param {THREE.Object3D | null} [parent] @param {import('../render/puffs.js').Puffs | null} [puffs] the game's smoke, for the dust */
   constructor(parent = null, puffs = null) {
@@ -160,31 +167,26 @@ export class WeaponEffects {
     this._frame = 0;
     this._seed = 1;
     this.warps = new Warps();
+    this.torn = new Torn();
+    /** Where the body of a car is that arcs crawl over; the Drive knows. @type {(on: any) => Worn | null} */
+    this.worn = () => null;
     /** Whether the picture bends (WARP under SCREEN FX); without it the dust has to say it all. */
     this.warped = true;
 
     /** @type {WaveSlot[]} */
     this._waves = Array.from({ length: WAVE_POOL }, () => ({ active: false, inward: false, x: 0, y: 0, z: 0, age: 0, life: 1, size: 0, scale: 1, follow: null, done: 0 }));
-    /** @type {ArcSlot[]} */
-    this._arcs = Array.from({ length: ARC_POOL }, () => ({
-      active: false,
-      mode: 'emp',
-      by: 'player',
-      x: 0,
-      y: 0,
-      z: 0,
-      tx: 0,
-      ty: 0,
-      tz: 0,
-      cx: 0,
-      cy: 0,
-      cz: 0,
-      follow: null,
-      toRef: null,
-      age: 0,
-      stallTime: 0,
-      seed: 0,
+    /** @type {Filament[]} */
+    this._filaments = Array.from({ length: FILAMENTS }, () => ({
+      active: false, tesla: false, by: 'player', x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, source: null, follow: null, age: 0, stall: 0, whole: false, landed: false, scale: 1, seed: 0, air: null,
     }));
+    /** @type {Crawl[]} */
+    this._crawls = Array.from({ length: CRAWLS }, () => ({ active: false, on: null, age: 0, life: 0, color: TINT.player, jam: false, smoke: 0, beat: -1, seed: 0, scale: 1, paths: new Int16Array(ARCS * POINTS).fill(-1) }));
+    /** The filaments that feel for a target while a lock grows: the player's, and the one that is after the player. @type {Aim[]} */
+    this._aims = Array.from({ length: 2 }, () => ({ on: false, by: 'player', x: 0, y: 0, z: 0, tx: 0, ty: 0, tz: 0, progress: 0 }));
+
+    /** What the arcs light up now, for the road's light pools: the same objects every frame. @type {{ x: number, y: number, z: number, r: number, g: number, b: number }[]} */
+    this.lights = [];
+    this._lights = Array.from({ length: FX.light.most }, () => ({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0 }));
 
     this._fxPos = new Float32Array(FX_MAX_VERTS * 3);
     this._fxCol = new Float32Array(FX_MAX_VERTS * 3);
@@ -234,12 +236,16 @@ export class WeaponEffects {
 
     this.group.add(this.fxMesh, ...this._mineMeshes);
     this._fxVert = 0;
+    /** Only what is drawn goes to the graphics card; the same object every frame. */
+    this._fxRange = { start: 0, count: 0 };
+    /** Drawn once with nothing to see, so that no shader is made in the middle of a chase. */
+    this._warm = 3;
   }
 
   /**
    * Starts a pooled weapon effect and returns the requested camera bump (6 for shockwave, 0 otherwise). A mine is here only the air it moves: the
    * explosion itself is `DamageFx.burst(..., 'mine')`.
-   * @param {'emp' | 'tesla' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'stall' | 'jammer'} kind
+   * @param {'emp' | 'tesla' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'jammer'} kind
    * @param {number} x
    * @param {number} y
    * @param {number} z
@@ -249,31 +255,18 @@ export class WeaponEffects {
   fx(kind, x, y, z, opts = {}) {
     const by = opts.by === 'police' ? 'police' : opts.by === 'racer' ? 'racer' : 'player';
     if (kind === 'emp' || kind === 'tesla') {
-      const slot = this._takeArc();
-      const to = opts.to;
-      const target = opts.target || to;
-      const stallDefault = by === 'police' ? FX.emp.policeStallTime : by === 'racer' ? FX.emp.racerStallTime : FX.emp.playerStallTime;
-      slot.active = true;
-      slot.mode = kind;
-      slot.by = by;
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.tx = to ? to.x : x;
-      slot.ty = to ? (to.y ?? y) : y;
-      slot.tz = to ? to.z : z + 25;
-      slot.cx = target ? target.x : slot.tx;
-      slot.cy = target ? (target.y ?? 0) : 0;
-      slot.cz = target ? target.z : slot.tz;
-      slot.toRef = to || null;
-      slot.follow = opts.follow || opts.target || null;
-      slot.age = 0;
-      slot.stallTime = opts.stallTime !== undefined ? Math.max(0, opts.stallTime) : stallDefault;
-      slot.seed = this._nextSeed();
-      const wx = slot.toRef ? slot.toRef.x : slot.tx;
-      const wy = slot.toRef ? (slot.toRef.y ?? slot.ty) : slot.ty;
-      const wz = slot.toRef ? slot.toRef.z : slot.tz;
-      this.warps.add('emp', wx, wy, wz, { follow: slot.follow, scale: opts.warpScale ?? (kind === 'tesla' ? FX.emp.teslaWarp : 1) });
+      const f = this._filaments.reduce((p, q) => (!p.active ? p : !q.active || q.age > p.age ? q : p));
+      const to = opts.to ?? { x, y, z: z + 25 };
+      const [source, follow] = [opts.source ?? null, opts.follow ?? null];
+      Object.assign(f, {
+        active: true, tesla: kind === 'tesla', by, source, follow, age: 0, landed: false, whole: !!opts.whole, seed: this._nextSeed(),
+        x: x - (source?.x ?? 0), y: y - (source?.y ?? 0), z: z - (source?.z ?? 0),
+        tx: to.x - (follow?.x ?? 0), ty: (to.y ?? y) - (follow?.y ?? 0), tz: to.z - (follow?.z ?? 0),
+        scale: opts.warpScale ?? (kind === 'tesla' ? FX.emp.teslaScale : 1),
+        stall: Math.max(0, opts.stallTime ?? FX.emp.stall[by]),
+        air: null,
+      });
+      f.air = this.torn.line(FX.emp.fly + FX.emp.stand, TORN_TINT[by], FX.emp.air * f.scale);
       return 0;
     }
 
@@ -299,48 +292,8 @@ export class WeaponEffects {
     }
 
     if (kind === 'jammer') {
-      this.warps.add('emp', x, y, z, { size: FX.jammer.radius, life: FX.jammer.life, follow: opts.follow });
-
-      const arcSlot = this._takeArc();
-      arcSlot.active = true;
-      arcSlot.mode = 'jam';
-      arcSlot.by = 'player';
-      arcSlot.x = x;
-      arcSlot.y = y;
-      arcSlot.z = z;
-      arcSlot.tx = x;
-      arcSlot.ty = y;
-      arcSlot.tz = z;
-      arcSlot.cx = x;
-      arcSlot.cy = y;
-      arcSlot.cz = z;
-      arcSlot.toRef = null;
-      arcSlot.follow = opts.follow || null;
-      arcSlot.age = 0;
-      arcSlot.stallTime = opts.time !== undefined ? Math.max(0, opts.time) : FX.jammer.duration;
-      arcSlot.seed = this._nextSeed();
-      return 0;
-    }
-
-    if (kind === 'stall') {
-      const slot = this._takeArc();
-      slot.active = true;
-      slot.mode = 'stall';
-      slot.by = by;
-      slot.x = x;
-      slot.y = y;
-      slot.z = z;
-      slot.tx = x;
-      slot.ty = y;
-      slot.tz = z;
-      slot.cx = x;
-      slot.cy = y;
-      slot.cz = z;
-      slot.toRef = null;
-      slot.follow = opts.follow || null;
-      slot.age = 0;
-      slot.stallTime = opts.time !== undefined ? Math.max(0, opts.time) : (by === 'police' ? FX.emp.policeStallTime : FX.emp.playerStallTime);
-      slot.seed = this._nextSeed();
+      this.warps.add('jam', x, y, z, { size: FX.jammer.radius, life: FX.jammer.life, follow: opts.follow });
+      this._crawl(opts.follow ?? null, Math.max(0, opts.time ?? FX.jammer.duration), C_JAMMER, 1).jam = true;
       return 0;
     }
 
@@ -350,9 +303,25 @@ export class WeaponEffects {
   /** Ends every effect without freeing the pools. */
   clear() {
     for (const w of this._waves) w.active = false;
-    for (const a of this._arcs) a.active = false;
+    for (const a of [...this._filaments, ...this._crawls]) a.active = false;
+    for (const a of this._aims) a.on = false;
     this.warps.clear();
-    this._frame = 0;
+    this.torn.clear();
+    this.lights.length = 0;
+  }
+
+  /**
+   * A lock that grows: a thin filament from (x, y, z) that feels its way to (tx, ty, tz), as far as the lock has come. Called each frame.
+   * @param {0 | 1} i 0 for the player's, 1 for the one after the player @param {'player' | 'police' | 'racer'} by @param {number} progress 0 to 1
+   * @param {number} x @param {number} y @param {number} z @param {number} tx @param {number} ty @param {number} tz
+   */
+  aim(i, by, progress, x, y, z, tx, ty, tz) {
+    const a = this._aims[i];
+    a.on = progress > 0;
+    a.by = by;
+    a.progress = Math.min(1, progress);
+    a.x = x; a.y = y; a.z = z;
+    a.tx = tx; a.ty = ty; a.tz = tz;
   }
 
   /**
@@ -364,56 +333,25 @@ export class WeaponEffects {
   update(dt, camera, mines = null) {
     const stepDt = dt > 0 ? dt : 0;
     this._clock += stepDt;
-    if (stepDt > 0) this._frame = (this._frame + 1) | 0;
     this.warps.step(stepDt);
 
     const camX = camera ? camera.position.x : 0;
     const camY = camera ? camera.position.y : 5;
     const camZ = camera ? camera.position.z : -10;
-    const arcsVisible = stallArcVisible(this._frame);
-
     this._fxVert = 0;
+    this.lights.length = 0;
 
     for (let i = 0; i < WAVE_POOL; i++) if (this._waves[i].active) this._stepWave(this._waves[i], stepDt);
 
-    for (let i = 0; i < ARC_POOL; i++) {
-      const a = this._arcs[i];
-      if (!a.active) continue;
-      a.age += stepDt;
-      if (a.toRef) {
-        a.tx = a.toRef.x;
-        a.ty = a.toRef.y ?? a.ty;
-        a.tz = a.toRef.z;
-      }
-      if (a.follow) {
-        a.cx = a.follow.x;
-        a.cy = a.follow.y ?? a.cy;
-        a.cz = a.follow.z;
-      }
-      if ((a.mode === 'emp' || a.mode === 'tesla') && empBoltActive(a.age)) {
-        this._emitEmpBolt(a, camX, camY, camZ);
-        if (a.mode === 'tesla') this._emitEmpBolt(a, camX, camY, camZ, 4099);
-      } else if (a.mode === 'jam') {
-        if (a.age >= a.stallTime) {
-          a.active = false;
-          continue;
-        }
-        const alpha = jammerFlickerAlpha(this._clock);
-        if (alpha > 1e-3 && arcsVisible) {
-          this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(a.age), C_JAMMER.r * alpha, C_JAMMER.g * alpha, C_JAMMER.b * alpha, camX, camY, camZ);
-        }
-      } else {
-        const stallAge = a.mode === 'stall' ? a.age : a.age - FX.emp.life;
-        if (stallAge >= a.stallTime) {
-          a.active = false;
-          continue;
-        }
-        if (arcsVisible) {
-          const col = a.by === 'racer' ? C_EMP_RACER : (a.mode === 'stall' && a.by === 'police' ? C_MINE.police : C_EMP);
-          this._emitStallArcs(a.cx, a.cy, a.cz, a.seed, stallArcEpoch(stallAge), col.r, col.g, col.b, camX, camY, camZ);
-        }
-      }
+    for (let i = 0; i < FILAMENTS; i++) if (this._filaments[i].active) this._stepFilament(this._filaments[i], stepDt, camX, camY, camZ);
+    for (const a of this._aims) {
+      if (!a.on) continue;
+      a.on = false;
+      this._emitAim(a, camX, camY, camZ);
     }
+    for (let i = 0; i < CRAWLS; i++) if (this._crawls[i].active) this._stepCrawl(this._crawls[i], stepDt, camX, camY, camZ);
+    // After the filaments, which move its places.
+    this.torn.step(stepDt);
 
     let count = 0;
     let lit = 0;
@@ -453,9 +391,21 @@ export class WeaponEffects {
       }
     }
 
+    if (this._warm > 0) {
+      this._warm--;
+      // Three corners in one place: nothing to see.
+      this._fxPos.fill(0, 0, 9);
+      this._fxVert = Math.max(3, this._fxVert);
+    }
     this.fxMesh.geometry.setDrawRange(0, this._fxVert);
     this.fxMesh.visible = this._fxVert > 0;
-    if (this._fxVert) this._fxPosAttr.needsUpdate = this._fxColAttr.needsUpdate = true;
+    if (this._fxVert) {
+      this._fxRange.count = this._fxVert * 3;
+      for (const attr of [this._fxPosAttr, this._fxColAttr]) {
+        attr.updateRanges[0] = this._fxRange;
+        attr.needsUpdate = true;
+      }
+    }
 
     for (const mesh of this._mineMeshes) {
       mesh.count = mesh === this.mineGlowMesh ? lit : count;
@@ -538,15 +488,15 @@ export class WeaponEffects {
     return this._seed;
   }
 
-  /** @returns {ArcSlot} */
-  _takeArc() {
-    let oldest = this._arcs[0];
-    for (let i = 0; i < ARC_POOL; i++) {
-      const a = this._arcs[i];
-      if (!a.active) return a;
-      if (a.age > oldest.age) oldest = a;
-    }
-    return oldest;
+  /**
+   * Starts arcs that crawl over a body; on one that has some they start again.
+   * @param {any} on @param {number} life seconds @param {THREE.Color} color @param {number} scale @returns {Crawl}
+   */
+  _crawl(on, life, color, scale) {
+    const c = this._crawls.find((o) => o.active && o.on === on && !o.jam) ?? this._crawls.reduce((p, q) => (!p.active ? p : !q.active || q.age > p.age ? q : p));
+    Object.assign(c, { active: true, on, age: 0, life, color, jam: false, smoke: 0, beat: -1, seed: this._nextSeed(), scale });
+    c.paths.fill(-1);
+    return c;
   }
 
   _pushFxQuad(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz, r, g, b) {
@@ -593,90 +543,238 @@ export class WeaponEffects {
     );
   }
 
-  /** @param {ArcSlot} a @param {number} camX @param {number} camY @param {number} camZ */
-  _emitEmpBolt(a, camX, camY, camZ, strand = 0) {
-    const segs = FX.emp.segments;
-    const epoch = empBoltEpoch(a.age);
-    const seed = a.seed + epoch * 997 + strand;
-    // A tesla's leaps over the roof in a bow, or the car it comes from would hide it.
-    const bow = a.mode === 'tesla' ? FX.emp.teslaBow * (strand ? 0.55 : 1) : 0;
-    const fx = a.tx - a.x, fy = a.ty - a.y, fz = a.tz - a.z;
-    const fl = Math.hypot(fx, fy, fz) || 1;
-    const ux = fx / fl, uy = fy / fl, uz = fz / fl;
+  /** Lights up what is round a point for this frame. @param {number} x @param {number} y @param {number} z @param {THREE.Color} color @param {number} power */
+  _shine(x, y, z, color, power) {
+    if (this.lights.length >= FX.light.most) return;
+    const l = this._lights[this.lights.length];
+    l.x = x; l.y = y; l.z = z;
+    l.r = color.r * power; l.g = color.g * power; l.b = color.b * power;
+    this.lights.push(l);
+  }
 
-    let ax = -uz, ay = 0, az = ux;
-    let al = Math.hypot(ax, ay, az);
-    if (al < 1e-4) {
-      ax = 1; ay = 0; az = 0;
-    } else {
-      ax /= al; az /= al;
-    }
-    const bx = uy * az - uz * ay;
-    const by = uz * ax - ux * az;
-    const bz = ux * ay - uy * ax;
+  /** A line that glows: a wide weak ribbon and its white core, never thinner than a pixel or so. */
+  _glow(ax, ay, az, bx, by, bz, half, camX, camY, camZ, color, power) {
+    const d = Math.hypot(ax - camX, ay - camY, az - camZ);
+    // Close by it stays thin, or one would see the planks it is made of.
+    const wide = Math.min(half, d * 0.011);
+    const core = Math.max(wide * 0.35, d * 0.0015);
+    this._emitRibbonSeg(ax, ay, az, bx, by, bz, Math.max(wide, core * 2.6), camX, camY, camZ, color.r * 0.55 * power, color.g * 0.55 * power, color.b * 0.55 * power);
+    const w = 2.2 * power;
+    this._emitRibbonSeg(ax, ay, az, bx, by, bz, core, camX, camY, camZ, w * (0.55 + 0.45 * color.r), w * (0.55 + 0.45 * color.g), w * (0.55 + 0.45 * color.b));
+  }
 
-    for (let i = 0; i <= segs; i++) {
-      const t = i / segs;
-      let ox = 0, oy = 0, oz = 0;
-      if (i > 0 && i < segs) {
-        const ang = (hashSigned(seed + i * 29) * 0.5 + 0.5) * TAU;
-        const mag = FX.emp.jitter * (0.25 + 0.75 * Math.abs(hashSigned(seed + i * 53)));
-        const ca = Math.cos(ang) * mag;
-        const sa = Math.sin(ang) * mag;
-        ox = ax * ca + bx * sa;
-        oy = ay * ca + by * sa;
-        oz = az * ca + bz * sa;
-      }
-      BOLT_PTS_X[i] = lerp(a.x, a.tx, t) + ox;
-      BOLT_PTS_Y[i] = lerp(a.y, a.ty, t) + oy + bow * Math.sin(Math.PI * t);
-      BOLT_PTS_Z[i] = lerp(a.z, a.tz, t) + oz;
-    }
-
-    const hwOuter = FX.emp.width * 0.5 * (a.mode === 'tesla' ? FX.emp.teslaWidth : 1);
-    const hwCore = hwOuter * FX.emp.coreWidthFrac;
-    const boltCol = a.by === 'racer' ? C_EMP_RACER : C_EMP;
-    for (let i = 0; i < segs; i++) {
-      const x0 = BOLT_PTS_X[i], y0 = BOLT_PTS_Y[i], z0 = BOLT_PTS_Z[i];
-      const x1 = BOLT_PTS_X[i + 1], y1 = BOLT_PTS_Y[i + 1], z1 = BOLT_PTS_Z[i + 1];
-      this._emitRibbonSeg(x0, y0, z0, x1, y1, z1, hwOuter, camX, camY, camZ, boltCol.r, boltCol.g, boltCol.b);
-      this._emitRibbonSeg(x0, y0, z0, x1, y1, z1, hwCore, camX, camY, camZ, C_CORE.r, C_CORE.g, C_CORE.b);
+  /**
+   * Lays a crooked line into LINE_X, LINE_Y and LINE_Z.
+   * @param {number} x @param {number} y @param {number} z @param {number} tx @param {number} ty @param {number} tz @param {number} n pieces
+   * @param {number} stray how far it strays, meters @param {number} bow how high it leaps @param {number} seed
+   */
+  _lay(x, y, z, tx, ty, tz, n, stray, bow, seed) {
+    const l = Math.hypot(tx - x, tz - z) || 1;
+    const [sx, sz] = [-(tz - z) / l, (tx - x) / l];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      // Tied down at both ends; a slow bend with a quick jag on it.
+      const free = Math.min(1, 5 * t, 5 * (1 - t)) * stray;
+      const side = (0.8 * Math.sin(t * 7 + seed) + hashSigned(seed + i * 29)) * free * 0.6;
+      const lift = hashSigned(seed + i * 53) * free * 0.45;
+      LINE_X[i] = lerp(x, tx, t) + sx * side;
+      LINE_Y[i] = lerp(y, ty, t) + lift + bow * Math.sin(Math.PI * t);
+      LINE_Z[i] = lerp(z, tz, t) + sz * side;
     }
   }
 
-  _emitStallArcs(cx, cy, cz, baseSeed, epoch, r, g, b, camX, camY, camZ) {
-    const count = FX.arc.count;
-    const segs = FX.arc.segments;
-    const hw = FX.arc.width * 0.5;
-    for (let k = 0; k < count; k++) {
-      const seed = baseSeed + epoch * 401 + k * 79;
-      const sx = cx + hashSigned(seed + 1) * 0.85;
-      const sy = cy + 0.45 + (hashSigned(seed + 2) * 0.5 + 0.5) * 0.9;
-      const sz = cz + hashSigned(seed + 3) * 1.5;
-      const len = lerp(FX.arc.minLen, FX.arc.maxLen, hashSigned(seed + 4) * 0.5 + 0.5);
-      const yaw = (hashSigned(seed + 5) * 0.5 + 0.5) * TAU;
-      const pitch = hashSigned(seed + 6) * 0.6;
-      const cp = Math.cos(pitch);
-      const dx = Math.sin(yaw) * cp * len;
-      const dy = Math.sin(pitch) * len;
-      const dz = Math.cos(yaw) * cp * len;
-      for (let i = 0; i <= segs; i++) {
-        const t = i / segs;
-        let jx = 0, jy = 0, jz = 0;
-        if (i > 0 && i < segs) {
-          jx = hashSigned(seed + 10 + i * 7) * FX.arc.jitter;
-          jy = hashSigned(seed + 11 + i * 11) * FX.arc.jitter;
-          jz = hashSigned(seed + 12 + i * 13) * FX.arc.jitter;
-        }
-        ARC_PTS_X[i] = sx + dx * t + jx;
-        ARC_PTS_Y[i] = Math.max(cy + 0.15, sy + dy * t + jy);
-        ARC_PTS_Z[i] = sz + dz * t + jz;
+  /** @param {Filament} f @param {number} dt @param {number} camX @param {number} camY @param {number} camZ */
+  _stepFilament(f, dt, camX, camY, camZ) {
+    f.age += dt;
+    const { fly, stand, fade, width } = FX.emp;
+    const { source: s, follow: o } = f;
+    const [x, y, z] = [f.x + (s?.x ?? 0), f.y + (s?.y ?? 0), f.z + (s?.z ?? 0)];
+    const [tx, ty, tz] = [f.tx + (o?.x ?? 0), f.ty + (o?.y ?? 0), f.tz + (o?.z ?? 0)];
+    if (f.air) {
+      const k = Math.min(1, f.age / fly);
+      f.air.x = lerp(x, tx, Math.max(0, k - 0.6));
+      f.air.y = lerp(y, ty, Math.max(0, k - 0.6));
+      f.air.z = lerp(z, tz, Math.max(0, k - 0.6));
+      f.air.bx = lerp(x, tx, k);
+      f.air.by = lerp(y, ty, k);
+      f.air.bz = lerp(z, tz, k);
+    }
+    if (!f.landed && f.age >= fly) this._land(f, tx, ty, tz);
+    if (f.age >= fly + stand + fade) {
+      f.active = false;
+      f.source = f.follow = f.air = null;
+      return;
+    }
+    const d = Math.hypot(tx - x, ty - y, tz - z);
+    const half = (width / 2) * (f.tesla ? 0.6 : 1) * (0.5 + 0.5 * f.scale);
+    // It jumps to another course as it strikes.
+    const seed = f.seed + (f.landed ? 997 : 0);
+    const stray = Math.min(1.5, 0.25 + d * 0.035) * (f.tesla ? 0.6 : 1);
+    const color = TINT[f.by];
+    if (f.landed) this._spikes(f, tx, ty, tz, half, camX, camY, camZ);
+    else {
+      const k = f.age / fly;
+      this._shine(lerp(x, tx, k), lerp(y, ty, k) + 1.6, lerp(z, tz, k), color, FX.light.strike * 0.7 * f.scale);
+    }
+    for (const bow of f.tesla ? FX.emp.bows : FX.emp.flat) {
+      const own = seed + bow * 100;
+      this._lay(x, y, z, tx, ty, tz, STEPS, stray, bow, own);
+      for (let i = 0; i < STEPS; i++) {
+        const power = filamentAt(f.age, (i + 0.5) / STEPS);
+        if (power > 0.02) this._glow(LINE_X[i], LINE_Y[i], LINE_Z[i], LINE_X[i + 1], LINE_Y[i + 1], LINE_Z[i + 1], half, camX, camY, camZ, color, power);
       }
-      for (let i = 0; i < segs; i++) {
-        this._emitRibbonSeg(
-          ARC_PTS_X[i], ARC_PTS_Y[i], ARC_PTS_Z[i],
-          ARC_PTS_X[i + 1], ARC_PTS_Y[i + 1], ARC_PTS_Z[i + 1],
-          hw, camX, camY, camZ, r, g, b,
-        );
+      if (f.tesla || bow !== FX.emp.flat[0]) continue;
+      for (let k = 0; k < FORKS; k++) {
+        const i = 1 + Math.floor((k + 0.5 + 0.4 * hashSigned(own + k * 7)) * ((STEPS - 2) / FORKS));
+        const power = 0.55 * filamentAt(f.age, i / STEPS);
+        if (power <= 0.02) continue;
+        const long = Math.min(7, 1 + d * 0.22) * (0.6 + 0.4 * hashSigned(own + k * 11));
+        const [ux, uz] = [(tx - x) / (d || 1), (tz - z) / (d || 1)];
+        const turn = (k % 2 ? 1 : -1) * (0.5 + 0.3 * hashSigned(own + k * 13));
+        let [px, py, pz] = [LINE_X[i], LINE_Y[i], LINE_Z[i]];
+        for (let j = 0; j < FORK_STEPS; j++) {
+          const jag = turn + 0.7 * hashSigned(own + k * 17 + j * 19);
+          const step = long / FORK_STEPS;
+          const [qx, qy, qz] = [px + (ux - uz * jag) * step, py + hashSigned(own + k * 23 + j * 31) * step * 0.5, pz + (uz + ux * jag) * step];
+          this._glow(px, py, pz, qx, qy, qz, half * 0.5, camX, camY, camZ, color, power * (1 - j / FORK_STEPS));
+          px = qx; py = qy; pz = qz;
+        }
+      }
+    }
+  }
+
+  /** Where it has struck, arcs leap out of the car to all sides and are gone. @param {Filament} f @param {number} x @param {number} y @param {number} z @param {number} half @param {number} camX @param {number} camY @param {number} camZ */
+  _spikes(f, x, y, z, half, camX, camY, camZ) {
+    const k = (f.age - FX.emp.fly) / (FX.emp.stand + FX.emp.fade);
+    const beat = f.seed + Math.floor(f.age * 30) * 311;
+    for (let i = 0; i < SPIKES; i++) {
+      const a = ((i + 0.8 * hashSigned(beat + i * 7)) / SPIKES) * TAU;
+      const long = FX.emp.spike * f.scale * (0.65 + 0.35 * hashSigned(beat + i * 11)) * (0.6 + 0.4 * k);
+      const up = 0.15 + 0.75 * Math.abs(hashSigned(beat + i * 13));
+      let [px, py, pz] = [x, y, z];
+      for (let j = 0; j < FORK_STEPS; j++) {
+        const t = (j + 1) / FORK_STEPS;
+        const jag = 0.3 * long * (j + 1 < FORK_STEPS ? 1 : 0.4);
+        const [qx, qy, qz] = [
+          x + Math.cos(a) * long * t + jag * hashSigned(beat + i * 17 + j * 5) * 0.5,
+          y + up * long * t * (1.2 - 0.7 * t) + jag * hashSigned(beat + i * 19 + j * 3) * 0.5,
+          z + Math.sin(a) * long * t + jag * hashSigned(beat + i * 23 + j * 9) * 0.5,
+        ];
+        this._glow(px, py, pz, qx, qy, qz, half * (1 - 0.7 * t), camX, camY, camZ, TINT[f.by], (1 - k) * (1.1 - 0.7 * t));
+        px = qx; py = qy; pz = qz;
+      }
+    }
+  }
+
+  /** A filament strikes: the picture breaks, sparks fly from under the hood and arcs begin to crawl. @param {Filament} f @param {number} x @param {number} y @param {number} z */
+  _land(f, x, y, z) {
+    f.landed = true;
+    const tint = TORN_TINT[f.by];
+    if (f.whole) this.torn.hit(tint, f.stall);
+    else if (f.by === 'player' && !f.tesla) this.torn.jolt(tint);
+    if (!f.whole) this.torn.ball(f.follow ?? { x, y: y - 0.8, z }, { follow: f.follow, stall: f.stall, tint, scale: 0.4 + 0.6 * f.scale });
+    const c = this._crawl(f.follow, f.stall, TINT[f.by], f.scale);
+    c.smoke = f.tesla ? 1 : 6;
+    if (!this.puffs) return;
+    const at = this._hood(f.follow, x, y, z);
+    const [vx, vz] = [f.follow?.vx ?? 0, f.follow?.vz ?? 0];
+    for (let i = 0; i < (f.tesla ? 8 : 22); i++) {
+      const a = hashSigned(f.seed + i * 41) * Math.PI;
+      const out = 2.5 + 3 * Math.abs(hashSigned(f.seed + i * 43));
+      _spark.x = at.x; _spark.y = at.y; _spark.z = at.z;
+      _spark.vx = vx + Math.cos(a) * out;
+      _spark.vz = vz + Math.sin(a) * out;
+      _spark.vy = 2 + 4 * Math.abs(hashSigned(f.seed + i * 47));
+      _spark.life = 0.25 + 0.35 * Math.abs(hashSigned(f.seed + i * 59));
+      this.puffs.ember(_spark);
+    }
+  }
+
+  /** Where a car's hood shuts, in the world. @param {any} on @param {number} x @param {number} y @param {number} z */
+  _hood(on, x, y, z) {
+    const worn = on && this.worn(on);
+    return worn ? _x.set(0, worn.skin.hy * 0.62, worn.skin.hz * 0.62).applyMatrix4(worn.matrix) : _x.set(x, y, z);
+  }
+
+  /** @param {Aim} a @param {number} camX @param {number} camY @param {number} camZ */
+  _emitAim(a, camX, camY, camZ) {
+    const k = a.progress;
+    // It trembles, and more the nearer it is.
+    const beat = Math.floor(this._clock * 30);
+    const reach = k * (0.94 + 0.06 * hashSigned(beat));
+    const [tx, ty, tz] = [lerp(a.x, a.tx, reach), lerp(a.y, a.ty, reach), lerp(a.z, a.tz, reach)];
+    const d = Math.hypot(tx - a.x, tz - a.z);
+    this._lay(a.x, a.y, a.z, tx, ty, tz, STEPS, 0.12 + 0.012 * d, 0, beat * 61 + (a.by === 'player' ? 0 : 7));
+    for (let i = 0; i < STEPS; i++) {
+      const power = (0.3 + 0.5 * k) * (0.5 + 0.5 * (i / STEPS)) * (0.75 + 0.25 * hashSigned(beat + i));
+      this._glow(LINE_X[i], LINE_Y[i], LINE_Z[i], LINE_X[i + 1], LINE_Y[i + 1], LINE_Z[i + 1], FX.emp.width * 0.18, camX, camY, camZ, TINT[a.by], power);
+    }
+  }
+
+  /** @param {Crawl} c @param {number} dt @param {number} camX @param {number} camY @param {number} camZ */
+  _stepCrawl(c, dt, camX, camY, camZ) {
+    c.age += dt;
+    const worn = c.on && this.worn(c.on);
+    if (c.age >= c.life || !worn || !worn.skin.n) {
+      c.active = false;
+      c.on = null;
+      return;
+    }
+    const { skin, matrix, dent } = worn;
+    if (!c.jam) {
+      const { strike, arcs, fade } = FX.light;
+      const power = c.scale * (c.age < fade ? lerp(strike, arcs, c.age / fade) : arcs * (0.6 + 0.4 * hashSigned(c.seed + c.beat * 7)));
+      _x.set(0, skin.hy + 1.6, 0).applyMatrix4(matrix);
+      this._shine(_x.x, _x.y, _x.z, c.color, power);
+    }
+    if (this.puffs && c.smoke > 0 && c.age > (6 - c.smoke) * 0.09) {
+      c.smoke--;
+      const at = this._hood(c.on, 0, 0, 0);
+      _cough.x = at.x; _cough.y = at.y; _cough.z = at.z;
+      _cough.vx = (c.on.vx ?? 0) * 0.55;
+      _cough.vz = (c.on.vz ?? 0) * 0.55;
+      _cough.groundY = (c.on.y ?? 0) + 0.1;
+      this.puffs.smoke(_cough);
+    }
+    const beat = Math.floor(c.age / FX.crawl.beat);
+    const p = c.paths;
+    if (beat !== c.beat) {
+      c.beat = beat;
+      for (let k = 0; k < ARCS; k++) {
+        const o = k * POINTS;
+        const seed = c.seed + beat * 401 + k * 79;
+        const last = p[o + POINTS - 1];
+        if (last < 0 || hashSigned(seed) > 0.86) {
+          // Somewhere else on the body, at full length at once.
+          p[o] = Math.min(skin.n - 1, Math.floor((hashSigned(seed + 1) * 0.5 + 0.5) * skin.n));
+          for (let i = 1; i < POINTS; i++) p[o + i] = p[o + i - 1] < 0 ? -1 : crawl(skin, i > 1 ? p[o + i - 2] : -1, p[o + i - 1], seed + i * 7);
+        } else {
+          p.copyWithin(o, o + 1, o + POINTS);
+          p[o + POINTS - 1] = crawl(skin, p[o + POINTS - 3], last, seed + 3);
+        }
+      }
+    }
+    const { width, off } = FX.crawl;
+    for (let k = 0; k < ARCS; k++) {
+      const power = (c.jam ? 3 * jammerFlickerAlpha(this._clock + k) * (k < 3 ? 1 : 0) : crawlPower(c.age, c.life, k, c.seed + beat * 13)) * (0.6 + 0.4 * c.scale);
+      if (power <= 0.02) continue;
+      const o = k * POINTS;
+      for (let i = 0; i < POINTS; i++) {
+        const at = p[o + i];
+        if (at < 0) break;
+        const [nx, ny, nz] = [skin.out[at * 3], skin.out[at * 3 + 1], skin.out[at * 3 + 2]];
+        _y.set(skin.at[at * 3], skin.at[at * 3 + 1], skin.at[at * 3 + 2]);
+        if (dent) crushPoint(_y.x, _y.y, _y.z, skin.hx, skin.hy, skin.hz, dent, _y);
+        _y.set(_y.x + nx * off, _y.y + ny * off, _y.z + nz * off).applyMatrix4(matrix);
+        if (i) {
+          // A jag halfway, out from the metal or along it.
+          const jag = 0.09 * hashSigned(c.seed + beat * 17 + k * 5 + i * 3);
+          _z.set((_x.x + _y.x) / 2, (_x.y + _y.y) / 2 + Math.abs(jag), (_x.z + _y.z) / 2 + jag);
+          const w = power * (0.35 + 0.65 * (i / (POINTS - 1)));
+          this._glow(_x.x, _x.y, _x.z, _z.x, _z.y, _z.z, width / 2, camX, camY, camZ, c.color, w);
+          this._glow(_z.x, _z.y, _z.z, _y.x, _y.y, _y.z, width / 2, camX, camY, camZ, c.color, w);
+        }
+        _x.copy(_y);
       }
     }
   }
