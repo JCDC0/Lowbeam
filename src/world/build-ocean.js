@@ -152,6 +152,8 @@ uniform float uSunGlow;
 uniform float uCity;
 varying vec3 vWorldPos;
 
+const vec2 WIND = vec2(${swellDir(SWELL[0].yaw).map((v) => v.toFixed(5)).join(', ')});
+
 ${SKY_HORIZON_GLSL}
 ${SAMPLE_DEPTH_GLSL}
 
@@ -159,6 +161,28 @@ float hash21(vec2 p, float t) {
   vec3 p3 = fract(vec3(p.x, p.y, t) * 0.1031);
   p3 += dot(p3, p3.zyx + 31.32);
   return fract((p3.x + p3.y) * p3.z);
+}
+
+/**
+ * Waves in square texels, 0 to 1: two sheets of noise drawn out along the crests that slide through each other. A sheet whose texels are smaller than
+ * the picture's fades out before it shimmers, and the next one, coarser, goes on: x the waves, z how much of them is left.
+ */
+vec3 waves(vec2 xz, vec2 fw) {
+  vec2 p = vec2(dot(xz, WIND), dot(xz, vec2(-WIND.y, WIND.x)) * 0.36);
+  float f = max(fw.x, fw.y);
+  vec3 sum = vec3(0.0);
+  float left = 1.0;
+  for (int i = 0; i < 3; i++) {
+    float tile = i == 0 ? 38.0 : i == 1 ? 190.0 : 900.0;
+    // Whole tiles in a turn of the clock, so nothing jumps when it starts over.
+    vec3 slid = (i == 0 ? vec3(18.0, 8.0, 5.0) : i == 1 ? vec3(7.0, 3.0, 2.0) : vec3(3.0, 1.0, 1.0)) * uTime / ${TIME_WRAP.toFixed(1)};
+    float seen = left * (1.0 - smoothstep(0.5, 1.6, f * 64.0 / tile));
+    float a = texture2D(uFoamNoise, p / tile - vec2(slid.x, 0.0)).r;
+    float b = texture2D(uFoamNoise, p.yx * vec2(0.8, 1.3) / tile + slid.yz + 0.37).r;
+    sum += vec3(a * b * 2.0, abs(a - b), 1.0) * seen;
+    left -= seen;
+  }
+  return sum;
 }
 
 vec3 smearLight(vec2 p) {
@@ -201,6 +225,7 @@ void main() {
   vec2 rCoord = vWorldPos.xz / ${RAIN_RIPPLE_CELL.toFixed(1)};
   vec2 rDx = dFdx(rCoord);
   vec2 rDy = dFdy(rCoord);
+  vec3 wave = waves(vWorldPos.xz, abs(dFdx(vWorldPos.xz)) + abs(dFdy(vWorldPos.xz)));
 
   vec3 toFrag = vWorldPos - cameraPosition;
   float dist = length(toFrag);
@@ -229,6 +254,13 @@ void main() {
   vec3 keyTint = mix(vec3(1.0), uKeyCol / maxKey, 0.35);
   col *= 1.0 + facet * keyTint;
   col *= mix(1.0, ${RAIN_BAND_DIM.toFixed(2)}, uRain);
+  // Crests catch the light, troughs keep the depth, and the flatter the look over the water the more of the sky lies on it.
+  float crest = smoothstep(0.52, 0.62, wave.x) * wave.z;
+  float trough = (1.0 - smoothstep(0.2, 0.3, wave.x)) * wave.z;
+  col *= 1.0 + (0.34 * crest - 0.22 * trough) * (1.0 - 0.6 * isLake);
+  vec3 sky = skyHorizon(vec3(viewDir.x, abs(viewDir.y), viewDir.z));
+  float graze = pow(1.0 - clamp(-viewDir.y, 0.0, 1.0), 7.0);
+  col = mix(col, sky, graze * (0.34 + 0.3 * crest - 0.2 * trough));
 
   vec3 foamCol = mix(uFoamDay, uFoamNight, uLamp);
   float fDepth = ${FOAM_BASE.toFixed(2)} + ${FOAM_AMP.toFixed(2)} * sin(${((2 * Math.PI) / FOAM_PERIOD).toFixed(6)} * uTime);
@@ -255,6 +287,8 @@ void main() {
   float kLen = length(uKeyDir.xz);
   if (isLake < 0.5 && uRain < 0.01 && uKeyDir.y > 0.0 && dist >= ${GLINT_MIN.toFixed(1)} && dist <= ${GLINT_MAX.toFixed(1)} && vLen > 1.0e-3 && kLen > 1.0e-3) {
     float cosAng = dot(viewDir.xz / vLen, uKeyDir.xz / kLen);
+    float path = smoothstep(${Math.cos((GLINT_DEG * 2 * Math.PI) / 180).toFixed(6)}, 1.0, cosAng);
+    col = mix(col, uGlintCol, 0.5 * crest * path * path * smoothstep(0.1, 0.6, graze));
     if (cosAng >= ${Math.cos((GLINT_DEG * Math.PI) / 180).toFixed(6)}) {
       float gTick = floor(uTime * ${GLINT_HZ.toFixed(1)});
       vec2 gCell = floor(gCoord);
