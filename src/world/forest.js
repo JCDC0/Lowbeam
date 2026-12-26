@@ -71,8 +71,9 @@ const VISTA_CLEAR = 400;
 
 /** Only Kuroshio has hamlets, vistas and fences; the old island, kept for the tests, has none and is open to cars everywhere. */
 const FENCED = HAMLETS.length > 0;
-/** Coast roads of Kuroshio whose seaward wood opens in stretches where the sea is within 110 m. */
+/** Coast roads of Kuroshio whose seaward wood opens wherever the sea is within `reach`: `long` of every `each` meters, long enough that one sees it ahead and not only beside the car. */
 export const SEA_ROADS = ['umi', 'misaki', 'shima', 'ohashi'];
+export const SEA_VIEW = { reach: 150, each: 700, long: 540 };
 const VISTAS = FENCED ? KUROSHIO_VISTAS : [];
 /** Where a police car waits beside the road, on the old island only. */
 const WAITING = FENCED ? [] : STAKEOUTS;
@@ -236,18 +237,18 @@ export function placeForest(ground, buildings, circles, clear, fences) {
         const q = path.sample(s);
         for (const side of [1, -1]) {
           let off = -1;
-          for (let d = 6; d <= 110; d += 6) {
+          for (let d = 6; d <= SEA_VIEW.reach; d += 6) {
             if (inland(q.x + q.tz * (hw + d) * side, q.z - q.tx * (hw + d) * side) < 0) {
               off = d;
               break;
             }
           }
           if (off < 0) continue;
-          const w0 = Math.floor(s / 300);
+          const w0 = Math.floor(s / SEA_VIEW.each);
           let openAt = false;
           for (let w = w0 - 1; w <= w0 + 1; w++) {
-            const start = w * 300 + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3, 131) * 2 - 1) * 25;
-            const end = w * 300 + 170 + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3 + 17.7, 137) * 2 - 1) * 25;
+            const start = w * SEA_VIEW.each + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3, 131) * 2 - 1) * 25;
+            const end = w * SEA_VIEW.each + SEA_VIEW.long + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3 + 17.7, 137) * 2 - 1) * 25;
             if (s >= start && s < end) {
               openAt = true;
               break;
