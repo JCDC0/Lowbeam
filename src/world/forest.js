@@ -71,6 +71,8 @@ const VISTA_CLEAR = 400;
 
 /** Only Kuroshio has hamlets, vistas and fences; the old island, kept for the tests, has none and is open to cars everywhere. */
 const FENCED = HAMLETS.length > 0;
+/** Coast roads of Kuroshio whose seaward wood opens in stretches where the sea is within 110 m. */
+export const SEA_ROADS = ['umi', 'misaki', 'shima', 'ohashi'];
 const VISTAS = FENCED ? KUROSHIO_VISTAS : [];
 /** Where a police car waits beside the road, on the old island only. */
 const WAITING = FENCED ? [] : STAKEOUTS;
@@ -223,6 +225,40 @@ export function placeForest(ground, buildings, circles, clear, fences) {
         // Ragged at its far edge, so the wood does not end in a line.
         const reach = o.reach * (0.7 + 0.5 * valueNoise(q.x * 0.02, q.z * 0.02, 66));
         for (let off = hw; off < reach; off += FCELL / 2) glades.add(cellOf(q.x + q.tz * off * side, q.z - q.tx * off * side));
+      }
+    }
+  }
+  if (FENCED) {
+    for (const { id, path, hw } of ground.roads.roads) {
+      const roadIdx = SEA_ROADS.indexOf(id);
+      if (roadIdx < 0) continue;
+      for (let s = 0; s < path.length; s += FCELL / 2) {
+        const q = path.sample(s);
+        for (const side of [1, -1]) {
+          let off = -1;
+          for (let d = 6; d <= 110; d += 6) {
+            if (inland(q.x + q.tz * (hw + d) * side, q.z - q.tx * (hw + d) * side) < 0) {
+              off = d;
+              break;
+            }
+          }
+          if (off < 0) continue;
+          const w0 = Math.floor(s / 300);
+          let openAt = false;
+          for (let w = w0 - 1; w <= w0 + 1; w++) {
+            const start = w * 300 + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3, 131) * 2 - 1) * 25;
+            const end = w * 300 + 170 + (valueNoise(w * 1.7 + roadIdx * 13.1, side * 5.3 + 17.7, 137) * 2 - 1) * 25;
+            if (s >= start && s < end) {
+              openAt = true;
+              break;
+            }
+          }
+          if (!openAt) continue;
+          for (let d = 0; d <= off; d += FCELL / 2) {
+            glades.add(cellOf(q.x + q.tz * (hw + d) * side, q.z - q.tx * (hw + d) * side));
+          }
+          glades.add(cellOf(q.x + q.tz * (hw + off) * side, q.z - q.tx * (hw + off) * side));
+        }
       }
     }
   }

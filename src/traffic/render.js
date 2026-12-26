@@ -22,7 +22,7 @@ import { psxPhong } from '../render/psx.js';
 import { flareTexture, shadowTexture } from '../render/textures.js';
 import { ALL_KINDS } from './kinds.js';
 import { buildKindGeometry } from './bodies.js';
-import { barFlash, barOn } from '../police/lights.js';
+import { barFlash, barOn, rearStrobes } from '../police/lights.js';
 import { FX } from '../weapons/look.js';
 import { lampLevel } from './spasm.js';
 import { DAMAGE, health, isUnit } from '../police/units.js';
@@ -61,8 +61,8 @@ const MAX_SHADOWS = 64;
 /** The shadow's opacity by day and by night: the sun throws a hard one, the lamps a faint one. */
 const SHADOW_DAY = 0.45;
 const SHADOW_NIGHT = 0.45;
-/** Flares per car: four lamps, two on the roof of a police car with a light bar, and its watch mark. */
-const FLARES_PER_CAR = 7;
+/** Flares per car: four lamps, two on the roof or grille of a police car with a light bar, two in the rear window of a hidden one, and its watch mark. */
+const FLARES_PER_CAR = 9;
 /** The mark over a unit that sees the player before a pursuit: amber, red once the bar is nearly full. */
 const WATCH = new THREE.Color(2.2, 1.3, 0.2);
 const WATCH_HOT = new THREE.Color(2.6, 0.35, 0.15);
@@ -366,6 +366,24 @@ export class TrafficRenderer {
           const fl = Math.hypot(fx, fz) || 1;
           this.flareDir.setXYZ(f, (fx / fl) * 0.85, 0.5, (fz / fl) * 0.85);
           f++;
+        }
+        if (a.kind.hidden) {
+          const rear = rearStrobes(a.kind);
+          for (let i = 0; i < rear.length; i++) {
+            const red = i === 0;
+            const lit = red ? flash.red : flash.blue;
+            world(rear[i]);
+            const k = (lit ? BAR_SIZE : 0.35) * 0.8;
+            _s.set(size * k, size * k, size * k);
+            _m.compose(_p, _q.identity(), _s);
+            this.flares.setMatrixAt(f, _m);
+            this.flares.setColorAt(f, lit ? (red ? BAR_RED : BAR_BLUE) : BAR_OFF);
+            const fx = this.focus ? this.focus.x - _p.x : 0;
+            const fz = this.focus ? this.focus.z - _p.z : 0;
+            const fl = Math.hypot(fx, fz) || 1;
+            this.flareDir.setXYZ(f, (-s * 0.55 + (fx / fl) * 0.45) * 0.85, 0.5, (-c * 0.55 + (fz / fl) * 0.45) * 0.85);
+            f++;
+          }
         }
         if (bars.length < BAR_POOLS) {
           world([0, a.kind.height + BAR_LIGHT.lift, 0]);
