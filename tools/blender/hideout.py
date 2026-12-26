@@ -32,13 +32,13 @@ def den():
         # The island between the doors: a half built car, two covered ones, the motorbike, crates.
         sheet('rug', paint(0x3a3230), -8.6, -6.6, 1.6, 6.4, 0.075)
         with at(-6.6, 1.0, 0.12):
-            car_shell(0x3d6a8c, wheels='stands', doors=False, hood=False)
+            car_shell(0x3d6a8c, 'rv_wedge_full', wheels='stands')
         engine(-5.0, 4.9, 0.9)
         chest(-8.0, 5.0, 0.5, 0xc4281e, 0.95, 0.9)
         with at(-3.2, 0.2, -0.1):
             covered_car(0x8c8f86)
         with at(0.3, 0.7, 0.05):
-            covered_car(0x5d6f7c)
+            covered_car(0x5d6f7c, 'rv_v8drift_full')
         motorbike(-1.3, -4.2, 1.1)
         tires(-4.4, -3.5, 4)
         crate(-3.4, -4.9, 0.9, 0.2)

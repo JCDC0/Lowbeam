@@ -122,11 +122,11 @@ with interior():
                 beam('lift-arm', paint(0xe6b41c), (0, 1.62, z * 0.9), (x, 1.62, z * 0.42), 0.12)
         beam('lift-bridge', blue, (0, 3.66, -1.75), (0, 3.66, 1.75), 0.2)
         with at(0, 0, math.pi / 2, y=1.42):
-            car_shell(0xc8c4b8, wheels='none', doors=False, hood=False)
+            car_shell(0xc8c4b8, 'rv_boxer_full', wheels='none')
         box('drip-tray', paint(0x18191b), 0.9, 0.06, 0, 0.9, 0.08, 0.6)
     # A finished car waiting at the back, and an engine out of it on the crane.
     with at(5.4, -5.2, -0.5):
-        car_shell(0xd8461c, wheels='rims')
+        car_shell(0xd8461c)
     engine(-0.2, 1.3, 0.7)
     with at(1.9, 0.6, 0.4):
         crane = paint(0xd8b020)
