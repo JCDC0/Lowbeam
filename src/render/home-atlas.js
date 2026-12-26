@@ -39,7 +39,8 @@ export function stripV(name, t) {
 /** The rectangle of a tile: u0, v0, u1, v1. @param {string} name @returns {[number, number, number, number]} */
 export function tileUv(name) {
   const [x, y, w, h] = TILES[name];
-  const e = 0.2;
+  // Leaves are laid side by side: no light rim of a neighbor may show between them.
+  const e = name === 'leaves' ? 1.5 : 0.2;
   return [(x + e) / HOME_ATLAS.w, 1 - (y + h - e) / HOME_ATLAS.h, (x + w - e) / HOME_ATLAS.w, 1 - (y + e) / HOME_ATLAS.h];
 }
 

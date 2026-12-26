@@ -1039,6 +1039,26 @@ function apartment(k, s, bd) {
   pipe(k, g.x0 + 0.3, g.z1, 0, g.y1);
 }
 
+/** A clipped hedge: sides that lean in, round shoulders, and a top no gardener gets quite level. @param {Pen} d @param {boolean} along whether it runs along x @param {number} a0 @param {number} a1 @param {number} c where across that it stands @param {import('./plots.js').PlotWall} w @param {Rng} rng */
+function hedge(d, along, a0, a1, c, w, rng) {
+  const n = Math.max(1, Math.round((a1 - a0) / 1.1));
+  const t = WALLS.hedge[1] / 2;
+  const base = Math.min(w.y0, w.y1) - 0.15;
+  const row = Array.from({ length: n + 1 }, (_, i) => ({ a: a0 + ((a1 - a0) * i) / n, y: w.y0 + ((w.y1 - w.y0) * i) / n + w.h - 0.1 + rng.range(-0.07, 0.09), t: t + rng.range(-0.03, 0.05) }));
+  const p = (/** @type {number} */ a, /** @type {number} */ y, /** @type {number} */ o) => /** @type {V3} */ (along ? [a, y, c + o] : [c + o, y, a]);
+  for (let i = 0; i < n; i++) {
+    const [q, r] = [row[i], row[i + 1]];
+    for (const s of [1, -1]) {
+      const flip = (s < 0) !== !along;
+      d.tile(p(q.a, base, s * (q.t + 0.04)), p(r.a, base, s * (r.t + 0.04)), p(r.a, r.y - 0.16, s * r.t), p(q.a, q.y - 0.16, s * q.t), 'leaves', WHITE, 0.6, 1.05, flip);
+      d.tile(p(q.a, q.y - 0.16, s * q.t), p(r.a, r.y - 0.16, s * r.t), p(r.a, r.y, 0), p(q.a, q.y, 0), 'leaves', WHITE, 1.05, 1.4, flip);
+    }
+  }
+  for (const [e, f] of /** @type {[typeof row[0], boolean][]} */ ([[row[0], true], [row[n], false]])) {
+    d.tile(p(e.a, base, e.t), p(e.a, base, -e.t), p(e.a, e.y - 0.12, -e.t * 0.7), p(e.a, e.y - 0.12, e.t * 0.7), 'leaves', WHITE, 0.6, 1, f !== !along);
+  }
+}
+
 /** A pot with something green in it. @param {Pen} d @param {number} x @param {number} y @param {number} z @param {number} n */
 function pot(d, x, y, z, n) {
   const r = 0.12 + (n % 4) * 0.025;
@@ -1115,7 +1135,8 @@ function plot(fine, bd, rng) {
     const ends = along ? 'lr' : 'fk';
     const [a0, a1] = along ? [x0, x1] : [z0, z1];
     const face = (/** @type {Side} */ s) => (s === 'f' ? z1 : s === 'k' ? z0 : s === 'l' ? x0 : x1);
-    if (w.style === 'alu') {
+    if (w.style === 'hedge') hedge(d, along, a0, a1, along ? w.v0 : w.u0, w, rng);
+    else if (w.style === 'alu') {
       const foot = y0 + 0.3 + (y1 - y0 - 0.3) * 0.42;
       for (const s of long) {
         d.wall(s, a0, a1, face(s), y0, foot, 'cblock', block, 0.8, 1);

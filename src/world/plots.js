@@ -37,7 +37,7 @@ export const WALLS = { block: [1.35, 0.16], plaster: [1.55, 0.24], alu: [1.2, 0.
 /**
  * @param {import('./ground.js').Ground} ground @param {Building[]} buildings each house among them gets its `plot`
  * @param {{ circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[], covers?: (x: number, z: number) => boolean }} solid what stands already; walls, posts and bicycles are added
- * @returns {import('./greenery.js').Plant[]} the hedges and the garden trees
+ * @returns {import('./greenery.js').Plant[]} the garden trees and the grass
  */
 export function placePlots(ground, buildings, { circles, boxes, covers = () => false }) {
   /** @type {import('./greenery.js').Plant[]} */
@@ -191,9 +191,9 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       const len = Math.hypot(ub - ua, vb - va);
       if (len < 0.45) return;
       const [h, thick] = WALLS[style];
-      const steps = Math.max(1, Math.round(len / (style === 'hedge' ? 3 : 2.4)));
+      const steps = Math.max(1, Math.round(len / 2.4));
       const fall = Array.from({ length: steps + 1 }, (_, i) => land(ua + ((ub - ua) * i) / steps, va + ((vb - va) * i) / steps));
-      const pieces = style === 'hedge' || Math.max(...fall) - Math.min(...fall) > 0.12 ? steps : 1;
+      const pieces = Math.max(...fall) - Math.min(...fall) > 0.12 ? steps : 1;
       let [lo, hi] = [Infinity, -Infinity];
       for (let i = 0; i < pieces; i++) {
         const [p, q] = [i / pieces, (i + 1) / pieces];
@@ -201,10 +201,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
         [w.y0, w.y1] = [land(w.u0, w.v0), land(w.u1, w.v1)];
         lo = Math.min(lo, w.y0, w.y1);
         hi = Math.max(hi, w.y0, w.y1);
-        if (style === 'hedge') {
-          const [x, z] = world((w.u0 + w.u1) / 2, (w.v0 + w.v1) / 2);
-          plants.push({ kind: 'hedge', x, y: b.y + Math.min(w.y0, w.y1) - 0.05, z, yaw: b.yaw + (va === vb ? 0 : Math.PI / 2), s: 1, len: len / pieces + 0.05 });
-        } else plot.walls.push(w);
+        plot.walls.push(w);
       }
       const along = va === vb;
       box((ua + ub) / 2, (va + vb) / 2, along ? len / 2 : thick / 2, along ? thick / 2 : len / 2, lo - 0.3, hi + h);
