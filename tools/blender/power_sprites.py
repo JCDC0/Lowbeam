@@ -1,10 +1,11 @@
 """
 The sprites of the powerups and weapons (P32-1, part C): 33 small machines, each modelled here, rendered on its own and cut down to a cell of 160 px.
 
-  blender --background --factory-startup --python tools/blender/power_sprites.py [-- [--cells=DIR] [id ...]]
+  blender --background --factory-startup --python tools/blender/power_sprites.py [-- [--cells=DIR] [--lay] [id ...]]
 
 writes assets/ui/powers.png, COLS cells a row in the order of SPRITES (the same as in src/ui/sprites.js). A rendered cell is kept in DIR (default: the
-system's temporary folder), so naming ids redraws only those and lays the rest again as they were.
+system's temporary folder), so naming ids redraws only those and lays the rest again as they were; --lay redraws
+none that is there. All 33 take about five minutes.
 
 Built in game coordinates (x right, y up, z toward the viewer) with the shapes of loot_cases.py; only `solid` is this file's own, since here a part is a
 Blender object with a real material. A color is a number (worn metal) or a string, see `material`.
@@ -166,7 +167,7 @@ def material(key):
         sky = n.ramp(h, [(0.0, dark), (0.4, shade(mid, 0.55)), (0.5, dark), (0.6, shade(mid, 0.8)), (0.76, mid), (0.88, light), (0.94, 0xffffff), (1.0, light)])
         m = n.end(n.add('AddShader', {0: n.add('Emission', {'Color': sky, 'Strength': 0.9}).outputs[0], 1: n.add('BsdfGlossy', {'Color': (0.14, 0.14, 0.14, 1), 'Roughness': 0.12}).outputs[0]}))
     else:
-        m = worn(str(key), key, shade(key, 1.0) | 0x000000 if key > 0xc0c0c0 else 0xc9d2de, 0.55, 0.4)
+        m = worn(str(key), key, 0xc9d2de, 0.55, 0.4)
     materials[key] = m
     return m
 
@@ -225,7 +226,7 @@ def loop(path, section, color, up=(0, 0, 1), **kw):
     put(bm, color, **kw)
 
 
-def ring(r, thick, color, sides=28, section=8, arc=None, **kw):
+def ring(r, thick, color, sides=28, section=8, **kw):
     """A torus round z."""
     loop([(r * math.cos(2 * math.pi * k / sides), r * math.sin(2 * math.pi * k / sides), 0) for k in range(sides)], ngon(section, thick, 180 / section), color, **kw)
 

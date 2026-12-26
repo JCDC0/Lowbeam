@@ -22,6 +22,8 @@ export class PowersHud {
     const key = own.join();
     if (key !== this.key) {
       this.key = key;
+      // Three rows at most, or it would reach the race's panel.
+      this.el.classList.toggle('many', own.length > 10);
       this.el.innerHTML = own.map(([id, power]) => `<div class="power">${spriteHtml(id)}<b style="width:${(powerBar(power) * 100).toFixed(0)}%"></b></div>`).join('');
       this.cells = own.map(([id], i) => ({ id, el: /** @type {HTMLElement} */ (this.el.children[i]), at: procs[id] }));
     }

@@ -2294,6 +2294,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 #case-hud .case-box.on { visibility: inherit; opacity: 1; transition-delay: 0s; }
 #case-hud .case-box.climb { width: calc(var(--card) * 3.5); height: var(--rungs); }
+#case-hud .case-box.lock { width: calc(var(--card) * 6); height: calc(var(--card) * 1.5); }
 #case-hud .case-body {
   position: absolute;
   inset: 0;
@@ -2354,11 +2355,11 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   place-content: center;
   text-align: center;
   color: var(--rarity);
-  font-size: calc(var(--card) * 0.45);
+  font-size: calc(var(--card) * 0.62);
   line-height: 1.1;
   letter-spacing: 0.02em;
 }
-#case-hud .case-name i { display: block; font-family: var(--font-jp); font-style: normal; font-size: 0.6em; letter-spacing: 0.3em; margin-right: -0.3em; color: #fff; -webkit-text-stroke: 0; }
+#case-hud .case-name i { display: block; font-family: var(--font-jp); font-style: normal; font-size: 0.44em; letter-spacing: 0.3em; margin-right: -0.3em; color: #fff; -webkit-text-stroke: 0; }
 #case-hud .lock .case-name { display: grid; animation: name-slam 0.18s cubic-bezier(0.3, 0, 0.7, 1) both; }
 
 /* Shrunk to a column beside the row: five short bars, one of them lit. */
@@ -2424,20 +2425,19 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   border: 3px solid var(--rarity);
   border-width: 3px 0;
 }
-#case-hud .case-slip[data-rarity='blackline'] { border-style: double; border-width: 7px 0; }
+#case-hud .case-slip[data-rarity='blackline'] { border-style: double; border-width: 6px 0; }
 #case-hud .landed .case-slip { display: grid; animation: case-slip 0.2s 0.4s ease-out both; }
 #case-hud .landed .case-body { animation: case-gone 0s 0.6s both; }
 #case-hud .case-slip > .spr { width: calc(var(--card) * 1.42); margin: calc(var(--card) * -0.2) 0; }
 #case-hud .slip-what { min-width: 0; }
-#case-hud .slip-top { display: flex; gap: 12px; font-size: clamp(9px, 0.74vw, 13px); letter-spacing: 0.08em; white-space: nowrap; }
-#case-hud .slip-rarity { color: var(--rarity); }
+#case-hud .slip-rarity { color: var(--rarity); font-size: 0.88em; }
 #case-hud .slip-rarity i { font-family: var(--font-jp); font-style: normal; }
-#case-hud .slip-tag { color: #fff; }
-#case-hud .slip-note { color: var(--amber); }
+#case-hud .slip-tag { margin-left: 12px; font-size: 0.72em; color: var(--rarity); }
+#case-hud .slip-note { color: var(--amber); font-size: clamp(9px, 0.7vw, 12px); }
 #case-hud .slip-name { font-size: clamp(12px, 1.02vw, 19px); line-height: 1.3; color: #fff; }
-#case-hud .slip-stat { font-size: clamp(13px, 1.16vw, 22px); line-height: 1.25; color: var(--rarity); }
+#case-hud .slip-stat { font-size: clamp(13px, 1.16vw, 22px); line-height: 1.2; color: var(--rarity); text-wrap: balance; }
 #case-hud .slip-text { font-size: clamp(9px, 0.74vw, 13px); line-height: 1.3; color: #d3dae4; }
-#case-hud .slip-keys { display: flex; flex-direction: column; gap: 6px; font-size: clamp(10px, 0.84vw, 14px); letter-spacing: 0.04em; white-space: nowrap; }
+#case-hud .slip-keys { display: flex; flex-direction: column; gap: 4px; font-size: clamp(10px, 0.84vw, 14px); letter-spacing: 0.04em; white-space: nowrap; }
 #case-hud .slip-keys b { display: inline-block; min-width: 1.5em; padding: 0 5px; border: 1px solid currentColor; font-weight: 400; text-align: center; }
 #case-hud .slip-keys small { font-size: clamp(8px, 0.66vw, 11px); color: var(--ink-dim); }
 @keyframes case-lid {
@@ -2446,7 +2446,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   100% { opacity: 0; transform: perspective(700px) rotateX(90deg); }
 }
 @keyframes rung-lit {
-  0% { filter: brightness(3); transform: scale(1.07, 1.3); }
+  0% { filter: brightness(4); transform: scale(1.09, 1.5); }
   100% { filter: brightness(1); transform: none; }
 }
 @keyframes rung-falls {
@@ -2488,7 +2488,9 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   gap: 5px 3px;
 }
 #hud .power { position: relative; width: 44px; opacity: 0.86; }
+#hud .powers.many .power { width: 31px; }
 #hud .power .spr { width: 100%; }
-#hud .power b { display: block; height: 4px; min-width: 4px; background: var(--amber); box-shadow: 0 0 0 1px #000a; }
+#hud .power::after { content: ''; position: absolute; inset: auto 2px 0; height: 4px; background: #0008; z-index: -1; }
+#hud .power b { display: block; margin: 0 2px; max-width: calc(100% - 4px); height: 4px; min-width: 4px; background: var(--amber); }
 
 #weapons-hud .wh-seg[data-state='empty'] { opacity: 0.45; }

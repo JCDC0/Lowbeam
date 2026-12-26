@@ -14,7 +14,7 @@
 <style>
   body { background: linear-gradient(180deg, #0b1024 0%, #232a4a 40%, #4a3b4c 49%, #15161a 50%, #2a2b30 100%); }
   .sheet { position: absolute; inset: 0; overflow: auto; background: #1a1d26; padding: 8px; font: 9px var(--font-display); user-select: text; }
-  .sheet div { display: inline-block; margin: 2px; text-align: center; }
+  .sheet > div { display: inline-block; margin: 2px; text-align: center; }
   .mapslot { width: 220px; height: 220px; border-radius: 50%; background: #0008; }
 </style>
 <script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
@@ -71,7 +71,8 @@ if (q.get('show') === 'sprites') {
     if (t >= lands) view.land();
     for (const a of document.getAnimations()) {
       a.pause();
-      a.currentTime = Math.min(late * 1000, Number(a.effect.getComputedTiming().endTime));
+      const lid = a.effect.target.classList?.contains('case-lid');
+      a.currentTime = Math.min((lid ? t : late) * 1000, Number(a.effect.getComputedTiming().endTime));
     }
   };
   window.proc = (late = 0.15) => {

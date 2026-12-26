@@ -198,7 +198,7 @@ function fakePage() {
       vars: {}, style: { setProperty: (/** @type {string} */ k, /** @type {string} */ v) => (el.vars[k] = v) }, dataset: {}, innerHTML: '', kids: [], played: 0,
       set className(v) { classes.clear(); v.split(' ').forEach((c) => c && classes.add(c)); },
       get className() { return [...classes].join(' '); },
-      classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)), contains: (c) => classes.has(c) },
+      classList: { add: (...c) => c.forEach((x) => classes.add(x)), remove: (...c) => c.forEach((x) => classes.delete(x)), contains: (c) => classes.has(c), toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) },
       appendChild: (/** @type {any} */ c) => el.kids.push(c), animate: () => el.played++,
       querySelector: (/** @type {string} */ sel) => nodes.get(sel) ?? (nodes.set(sel, node()), nodes.get(sel)),
       querySelectorAll: () => [4, 3, 2, 1, 0].map(() => node()),
@@ -250,8 +250,8 @@ test('every powerup and weapon has a sprite, and a headline says what was there 
   assert.equal(new Set(SPRITES).size, 33);
   assert.ok(spriteHtml('nobody').includes('none'), 'one without a picture does no harm');
   assert.ok(powerBar(10) > powerBar(1) && powerBar(1000) < 1);
-  assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0% > +28\u00a0% ENGINE POWER');
-  assert.equal(fromTo('A HIT FREE EVERY 36 S', 'A HIT FREE EVERY 30 S'), 'A HIT FREE EVERY 36 > 30 S');
+  assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0%\u00a0>\u00a0+28\u00a0% ENGINE POWER');
+  assert.equal(fromTo('A HIT FREE EVERY 36 S', 'A HIT FREE EVERY 30 S'), 'A HIT FREE EVERY 36\u00a0>\u00a030 S');
   assert.equal(fromTo('NO SPIKES', 'NO SPIKES'), 'NO SPIKES');
 });
 

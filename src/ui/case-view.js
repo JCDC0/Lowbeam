@@ -53,8 +53,8 @@ export function fromTo(was, now) {
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-  const old = a.slice(head, a.length - tail);
-  return [...b.slice(0, head), ...(old.length ? [...old, '>'] : []), ...b.slice(head)].join(' ');
+  const old = a.slice(head, a.length - tail).join(' ');
+  return [...b.slice(0, head), (old ? `${old}\u00a0>\u00a0` : '') + (b[head] ?? ''), ...b.slice(head + 1)].join(' ').trim();
 }
 
 /** What the slip says about a prize. @param {import('../race/run.js').Prize} prize */
@@ -68,7 +68,7 @@ export function prizeText(prize) {
   const info = WEAPON_INFO[/** @type {import('../weapons/levels.js').WeaponId} */ (p.id)];
   const now = info.text(levelOf(p.id, p.n));
   return {
-    name: info.name, stat: p.was ? `LEVEL ${p.was} > ${p.n}` : `LEVEL ${p.n}`, more: p.was ? now : `${info.line}. ${now}`, tag: p.was ? 'UPGRADE' : 'NEW',
+    name: info.name, stat: p.was ? `LEVEL ${p.was} > ${p.n}` : `LEVEL ${p.n}`, more: p.was ? now : info.line, tag: p.was ? 'UPGRADE' : 'NEW',
     note: p.out ? `REPLACES ${WEAPON_INFO[p.out.id].name} LV ${p.out.level}` : p.was ? '' : `WEAPON SLOT ${p.slot + 1}`,
   };
 }
@@ -105,9 +105,9 @@ export class CaseView {
     this.name.innerHTML = `${r.name}<i>${r.jp}</i>`;
     const { name, stat, more: also, tag, note } = prizeText(prize);
     this.slip.dataset.rarity = r.id;
-    this.slip.innerHTML = `${spriteHtml(prize.id)}<div class="slip-what"><div class="slip-top"><span class="slip-rarity">${r.name} <i>${r.jp}</i></span><span class="slip-tag">${esc(tag)}</span>${note ? `<span class="slip-note">${esc(note)}</span>` : ''}</div>`
-      + `<div class="slip-name">${esc(name)}</div><div class="slip-stat heavy">${esc(stat)}</div><div class="slip-text">${esc(also)}</div></div>`
-      + `<div class="slip-keys"><span><b>${esc(take)}</b> TAKE</span><span><b>${esc(leave)}</b> LEAVE IT</span>${more ? `<small>${more} MORE ${more > 1 ? 'WAIT' : 'WAITS'}</small>` : ''}</div>`;
+    this.slip.innerHTML = `${spriteHtml(prize.id)}<div class="slip-what"><div class="slip-name">${esc(name)}<span class="slip-tag">${esc(tag)}</span></div>`
+      + `<div class="slip-stat heavy">${esc(stat)}</div><div class="slip-text">${esc(also)}</div>${note ? `<div class="slip-note">${esc(note)}</div>` : ''}</div>`
+      + `<div class="slip-keys"><span class="slip-rarity">${r.name} <i>${r.jp}</i></span><span><b>${esc(take)}</b> TAKE</span><span><b>${esc(leave)}</b> LEAVE IT</span>${more ? `<small>${more} MORE ${more > 1 ? 'WAIT' : 'WAITS'}</small>` : ''}</div>`;
     this.box.style.setProperty('--glow', `#${BOX_LIGHTS[prize.box].toString(16).padStart(6, '0')}`);
     this.box.style.setProperty('--rarity', '#5a6170');
     this.box.className = 'case-box bow-t on climb';
