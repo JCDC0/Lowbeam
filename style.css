@@ -2481,7 +2481,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #hud .powers {
   position: absolute;
   left: 2.5vw;
-  bottom: calc(3.5vh + 232px);
+  bottom: calc(3.5vh + 260px);
   width: 236px;
   display: flex;
   flex-wrap: wrap-reverse;
