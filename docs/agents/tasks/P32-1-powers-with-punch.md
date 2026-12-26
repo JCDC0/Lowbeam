@@ -142,6 +142,15 @@ Files: `src/weapons/effects.js`, `look.js`, `src/render/warp.js`, `src/render/st
    The burst of a sick turbo is sick as well: it stutters (two gaps of 0.12 s at level 1, one at level 2), trails smoke the whole time and ends in a bang; a clean turbo (level 3 on) has none of this and must feel like another machine. At level 2 all of it at 60 %.
 5. **The new powerups**: `tesla` (a thin bolt with a small warp, no rings), `shrapnel` (above), the afterburner's flame, half again as long and as wide with `run.flame`.
 
+## Part E: Heard in a chase (Claude, after Part B is merged)
+
+Measured on 0.67.0 in a rendered pursuit at heat 4 (engine at 82 % of the redline, three sirens, a rotor, a chase track): the whole mix gets louder by 2.8 dB when a car blows up 10 m away, by 0.7 at 40 m, by 0.1 with an EMP, 1.0 with SHIELD, and by nothing at all with the
+ticks of a case or a coin. The master's compressor holds everything at one level and the bed (engine, music, sirens, wind) fills it. That is why "the sound was not covered" and "there is no variety to explosions": they were there and nobody could hear them.
+
+1. **The bed and the front.** Everything that goes on (engine, music, sirens, rotor, traffic, road, wind, ambience, rain) goes through one `bed`, 3.5 dB lower than it was. What happens (blasts, weapons, items, the case, coins, tunes, crashes) goes past it.
+2. **Room is made.** `AudioSystem.makeRoom(db, seconds, t)`: the bed steps back in 15 ms and comes back over 0.35 s. A blast 9 dB by how loud it arrives, a weapon 6, an item 5, the case's lock and stop 6, its ticks 2, a coin 1.5, a tune 12. The deepest that is asked for counts.
+3. **Levels in the mix, not alone.** `tools/mix.html` renders the pursuit with and without each sound. The whole mix has to rise, or its best octave to stand out by: blast at 10 m 9 dB or more (octave), at 40 m 6, at 100 m 3 (a hidden one 1.5), every weapon 9, every item 8, the case's stop 8, its ticks 5, a coin 6, a tune 12.
+
 ## Afterwards (Claude)
 
 The escape's tune and the bust's; merging; the game driven and looked at with every part in; an independent review; and the list of everything Jc has asked for since 0.60, checked in the running game for whether one notices it.
