@@ -5,14 +5,33 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { carBlast1, carBlast2, carBlast3, heavyBlast, smallBlast, tankBlast } from '../src/audio/damage-samples.js';
+import {
+  AFTER_NAMES,
+  BODY_NAMES,
+  afterSample,
+  blastSample,
+  bodySample,
+  carBlast1,
+  carBlast2,
+  carBlast3,
+  heavyBlast,
+  smallBlast,
+  tankBlast,
+} from '../src/audio/damage-samples.js';
 import {
   WEAPON_SPECS,
+  beepCount,
+  beepGo,
+  breakerSteel,
+  breakerWood,
   caseCard,
   caseLeave,
   caseLid,
+  caseLock,
+  caseRung,
   caseStop,
   caseTake,
+  cash,
   chainJump,
   empDischarge,
   empLock,
@@ -25,14 +44,22 @@ import {
   itemTireCrew,
   itemWelder,
   jammer,
+  lockLength,
   mineArm,
   mineClunk,
+  n2oClose,
+  n2oOpen,
   oilTrail,
   radioBurst,
   renderWeapon,
   scrapStorm,
   shockwave,
   stopLength,
+  threatTick,
+  uiBack,
+  uiError,
+  uiMove,
+  uiSelect,
 } from '../src/audio/weapon-samples.js';
 
 const SR = 48000;
@@ -68,6 +95,13 @@ writeWav('blast-car-3.wav', [carBlast3(SR, 11)]);
 writeWav('blast-tank.wav', [tankBlast(SR, 11)]);
 writeWav('blast-small.wav', [smallBlast(SR, 11)]);
 writeWav('blast-heavy.wav', [heavyBlast(SR, 11)]);
+for (const name of BODY_NAMES) writeWav(`body-${name}.wav`, [bodySample(SR, name, 11)]);
+for (const name of AFTER_NAMES) writeWav(`after-${name}.wav`, [afterSample(SR, name, 29)]);
+writeWav('blast-car-open.wav', [blastSample(SR, 'car', 41, { town: false })]);
+writeWav('blast-car-town.wav', [blastSample(SR, 'car', 41, { town: true })]);
+writeWav('blast-mine.wav', [blastSample(SR, 'mine', 53, { town: false })]);
+writeWav('blast-tank-mix.wav', [blastSample(SR, 'tank', 59, { town: false })]);
+writeWav('blast-heavy-mix.wav', [blastSample(SR, 'heavy', 61, { town: false })]);
 
 /** @type {[string, number, (out: Float32Array[]) => Generator<number>][]} */
 const items = [
@@ -89,6 +123,19 @@ const items = [
   ['case-lid', WEAPON_SPECS.caseLid.length, (o) => caseLid(o, SR, 179)],
   ['case-take', WEAPON_SPECS.caseTake.length, (o) => caseTake(o, SR, 211)],
   ['case-leave', WEAPON_SPECS.caseLeave.length, (o) => caseLeave(o, SR, 223)],
+  ['ui-move', WEAPON_SPECS.uiMove.length, (o) => uiMove(o, SR, 271)],
+  ['ui-select', WEAPON_SPECS.uiSelect.length, (o) => uiSelect(o, SR, 277)],
+  ['ui-back', WEAPON_SPECS.uiBack.length, (o) => uiBack(o, SR, 281)],
+  ['ui-error', WEAPON_SPECS.uiError.length, (o) => uiError(o, SR, 283)],
+  ['cash', WEAPON_SPECS.cash.length, (o) => cash(o, SR, 293)],
+  ['beep-count', WEAPON_SPECS.beepCount.length, (o) => beepCount(o, SR, 307)],
+  ['beep-go', WEAPON_SPECS.beepGo.length, (o) => beepGo(o, SR, 311)],
+  ['threat-tick-hi', WEAPON_SPECS.threatTick.length, (o) => threatTick(o, SR, 313, false)],
+  ['threat-tick-lo', WEAPON_SPECS.threatTick.length, (o) => threatTick(o, SR, 317, true)],
+  ['breaker-wood', WEAPON_SPECS.breakerWood.length, (o) => breakerWood(o, SR, 331)],
+  ['breaker-steel', WEAPON_SPECS.breakerSteel.length, (o) => breakerSteel(o, SR, 337)],
+  ['n2o-open', WEAPON_SPECS.n2oOpen.length, (o) => n2oOpen(o, SR, 347)],
+  ['n2o-close', WEAPON_SPECS.n2oClose.length, (o) => n2oClose(o, SR, 349)],
   ['item-shield', WEAPON_SPECS.itemShield.length, (o) => itemShield(o, SR, 227)],
   ['item-phoenix', WEAPON_SPECS.itemPhoenix.length, (o) => itemPhoenix(o, SR, 229)],
   ['item-tire-crew', WEAPON_SPECS.itemTireCrew.length, (o) => itemTireCrew(o, SR, 233)],
@@ -97,6 +144,8 @@ const items = [
 ];
 for (let r = 0; r < 5; r++) {
   items.push([`case-card-${r}`, WEAPON_SPECS.caseCard.length, (o) => caseCard(o, SR, 181 + r * 11, r)]);
+  items.push([`case-rung-${r}`, WEAPON_SPECS.caseRung.length, (o) => caseRung(o, SR, 251 + r * 17, r)]);
+  items.push([`case-lock-${r}`, lockLength(r), (o) => caseLock(o, SR, 263 + r * 19, r)]);
   items.push([`case-stop-${r}`, stopLength(r), (o) => caseStop(o, SR, 193 + r * 13, r)]);
 }
 for (const [name, seconds, make] of items) writeWav(`${name}.wav`, renderWeapon(SR, seconds, make));

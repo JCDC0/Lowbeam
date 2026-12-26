@@ -5,7 +5,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
-import { blastSteps, crunch, leak, pop, whole } from './damage-samples.js';
+import { AFTER_DB, AFTER_STARTS, BODY_NAMES, afterSteps, blastPlan, bodySteps, crunch, leak, pop, whole } from './damage-samples.js';
 import { HEAR_OUT, heardAt } from './hearing.js';
 import { panOf } from './traffic-voices.js';
 
@@ -31,6 +31,13 @@ const FIRE_TONE = 620;
 /** @typedef {{ x: number, y?: number, z: number, power?: number }} Source */
 /** @typedef {{ x: number, z: number, yaw: number }} Ear */
 /** @typedef {import('./damage-samples.js').BlastKind} BlastKind */
+/** @typedef {import('./damage-samples.js').BodyName} BodyName */
+/** @typedef {'glass' | 'parts' | 'fire' | 'dirt'} BakedAfterName */
+/** @typedef {{ kind: 'body' | 'after', name: string, i: number, steps: Generator<number, Float32Array> }} BlastJob */
+/** @typedef {{ seen?: boolean, size?: number, town?: boolean }} BlastOpts */
+
+const BAKED_AFTERS = /** @type {const} */ (['glass', 'parts', 'fire', 'dirt']);
+const TAKES = 2;
 
 /** Loudness by distance: whole within a few meters, nothing at `range`. @param {number} d @param {number} range @param {number} near m at which it is halved */
 export function fade(d, range, near) {
@@ -142,18 +149,43 @@ export class DamageSounds {
     this.tickAt = 0;
     this.partAt = -1;
     this.flatAt = -10;
-    /** @type {Record<BlastKind, (AudioBuffer | null)[]>} */
-    this.blasts = {
-      car: [null, null, null],
-      tank: [null, null],
-      small: [null, null],
-      heavy: [null, null],
+    /** @type {Record<BodyName, (AudioBuffer | null)[]>} */
+    this.bodies = {
+      snap: [null, null],
+      whoomp: [null, null],
+      double: [null, null],
+      crump: [null, null],
+      tear: [null, null],
+      boom: [null, null],
     };
-    /** @type {Record<BlastKind, number>} */
-    this.lastBlast = { car: -1, tank: -1, small: -1, heavy: -1 };
-    /** The blasts still to be made. */
-    this.blastTodo = /** @type {BlastKind[]} */ (Object.keys(this.blasts)).flatMap((kind) =>
-      this.blasts[kind].map((_, i) => ({ kind, i, steps: blastSteps(c.sampleRate, kind, 11 + i * 37 + kind.charCodeAt(0) * 19, i) })));
+    /** @type {Record<BakedAfterName, (AudioBuffer | null)[]>} */
+    this.afters = {
+      glass: [null, null],
+      parts: [null, null],
+      fire: [null, null],
+      dirt: [null, null],
+    };
+    /** @type {Record<string, number>} */
+    this.lastTake = {};
+    /** Last two body names picked for `car` blasts so neither repeats. @type {BodyName[]} */
+    this.lastCarBodies = [];
+    /** The blast bodies and after-effects still to be made between frames. @type {BlastJob[]} */
+    this.blastTodo = [
+      ...BODY_NAMES.flatMap((name) =>
+        Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
+          kind: 'body',
+          name,
+          i,
+          steps: bodySteps(c.sampleRate, name, 11 + i * 37 + name.charCodeAt(0) * 19, 1, -1),
+        }))),
+      ...BAKED_AFTERS.flatMap((name) =>
+        Array.from({ length: TAKES }, (_, i) => /** @type {BlastJob} */ ({
+          kind: 'after',
+          name,
+          i,
+          steps: afterSteps(c.sampleRate, name, 29 + i * 41 + name.charCodeAt(0) * 23, 1, -1),
+        }))),
+    ];
     this.scheduleBlasts();
     /** @param {(sr: number, seed: number) => Float32Array} make @param {number} count */
     const bank = (make, count) =>
@@ -179,23 +211,43 @@ export class DamageSounds {
     if (this.blastTodo.length) whenIdle(() => this.scheduleBlasts());
   }
 
-  /** @param {{ kind: BlastKind, i: number }} job @param {Float32Array} data */
+  /** @param {BlastJob} job @param {Float32Array} data */
   keepBlast(job, data) {
     const c = this.au.ctx;
     const buf = c.createBuffer(1, data.length, c.sampleRate);
     buf.getChannelData(0).set(data);
-    this.blasts[job.kind][job.i] = buf;
-    this.blastTodo.splice(this.blastTodo.indexOf(/** @type {any} */ (job)), 1);
+    if (job.kind === 'body') this.bodies[/** @type {BodyName} */ (job.name)][job.i] = buf;
+    else this.afters[/** @type {BakedAfterName} */ (job.name)][job.i] = buf;
+    const idx = this.blastTodo.indexOf(job);
+    if (idx >= 0) this.blastTodo.splice(idx, 1);
     return buf;
   }
 
-  /** One take of a blast, any that is there before one that has yet to be made. @param {BlastKind} kind @param {number} i @returns {AudioBuffer} */
-  getBlast(kind, i) {
-    const list = this.blasts[kind];
+  /** Picks one of two takes without repeating the previous take for `key`. @param {string} key */
+  pickTake(key) {
+    const prev = this.lastTake[key] ?? -1;
+    let i = Math.floor(Math.random() * TAKES);
+    if (TAKES > 1 && i === prev) i = (i + 1) % TAKES;
+    this.lastTake[key] = i;
+    return i;
+  }
+
+  /** One take of a blast body, using a ready take before baking a pending one synchronously. @param {BodyName} name @param {number} i @returns {AudioBuffer} */
+  getBody(name, i) {
+    const list = this.bodies[name];
     const have = list[i] ?? list.find(Boolean);
     if (have) return have;
-    const job = this.blastTodo.find((x) => x.kind === kind && x.i === i);
-    return this.keepBlast(/** @type {any} */ (job), whole(/** @type {any} */ (job).steps));
+    const job = this.blastTodo.find((x) => x.kind === 'body' && x.name === name && x.i === i);
+    return this.keepBlast(/** @type {BlastJob} */ (job), whole(/** @type {BlastJob} */ (job).steps));
+  }
+
+  /** One take of a baked after-effect. @param {BakedAfterName} name @param {number} i @returns {AudioBuffer} */
+  getAfter(name, i) {
+    const list = this.afters[name];
+    const have = list[i] ?? list.find(Boolean);
+    if (have) return have;
+    const job = this.blastTodo.find((x) => x.kind === 'after' && x.name === name && x.i === i);
+    return this.keepBlast(/** @type {BlastJob} */ (job), whole(/** @type {BlastJob} */ (job).steps));
   }
 
   /** @param {AudioParam} p @param {number} v @param {number} t @param {number} [tau] */
@@ -296,34 +348,75 @@ export class DamageSounds {
   }
 
   /**
-   * Something blows up, routed through `hearing.js` and the shared room. Never plays the same
-   * take twice in a row.
+   * Something blows up as a body plus after-effects, routed through `hearing.js` and the shared
+   * room. Car blasts never reuse the last two body shapes; `opts.town` switches to a wall slap.
    * @param {number} d meters away @param {number} pan @param {BlastKind | number} [kindOrSize]
-   * @param {number} [at] @param {{ seen?: boolean, size?: number }} [opts]
+   * @param {number} [at] @param {BlastOpts} [opts]
    */
   blast(d, pan, kindOrSize = 'car', at = this.au.ctx.currentTime, opts = {}) {
     /** @type {BlastKind} */
     let kind = 'car';
-    let size = opts.size ?? 1;
+    const size = opts.size ?? 1;
     if (typeof kindOrSize === 'string') kind = kindOrSize;
     else if (kindOrSize <= 0.6) kind = 'small';
     else if (kindOrSize >= 1.3) kind = 'heavy';
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const h = heardAt(d, seen, size);
     if (h.gain < 0.004) return;
-    const list = this.blasts[kind];
-    const prev = this.lastBlast[kind];
-    let pick = Math.floor(Math.random() * list.length);
-    if (list.length > 1 && pick === prev) pick = (pick + 1 + Math.floor(Math.random() * (list.length - 1))) % list.length;
-    this.lastBlast[kind] = pick;
-    const rate = 0.92 + 0.16 * Math.random();
-    this.play(this.getBlast(kind, pick), at + h.late, {
-      gain: LEVEL.blast * h.gain,
-      dest: this.place(d < 4 ? 0 : pan),
-      rate,
-      tone: h.tone,
-      room: h.room,
-    });
+    const plan = blastPlan(kind, Math.random, this.lastCarBodies, !!opts.town);
+    if (kind === 'car') {
+      this.lastCarBodies.push(plan.bodies[0].name);
+      if (this.lastCarBodies.length > 2) this.lastCarBodies.shift();
+    }
+    const baseGain = LEVEL.blast * h.gain * 10 ** ((plan.db + 1) / 20);
+    const dest = this.place(d < 4 ? 0 : pan);
+    const t0 = at + h.late;
+    /** @type {{ buf: AudioBuffer, gain: number, rate: number } | null} */
+    let main = null;
+    for (const b of plan.bodies) {
+      const buf = this.getBody(b.name, this.pickTake(`body:${b.name}`));
+      const gain = baseGain * 10 ** (b.db / 20);
+      const rate = plan.pitch * b.pitchMul;
+      this.play(buf, t0 + b.delay, { gain, dest, rate, tone: h.tone, room: h.room });
+      if (!main) main = { buf, gain, rate };
+    }
+    for (const a of plan.afters) {
+      if (a.name === 'pops') {
+        const count = 2 + Math.floor(Math.random() * 4);
+        const [s0, s1] = AFTER_STARTS.pops;
+        const layerGain = baseGain * 10 ** (AFTER_DB.pops / 20);
+        for (let k = 0; k < count; k++) {
+          const buf = this.getBody('snap', this.pickTake('body:snap'));
+          const amp = (0.3 + 0.3 * Math.random()) / 0.6;
+          this.play(buf, t0 + s0 + (s1 - s0) * Math.random(), {
+            gain: layerGain * amp,
+            dest,
+            rate: 0.8 + 0.8 * Math.random(),
+            tone: h.tone,
+            room: h.room,
+          });
+        }
+        continue;
+      }
+      const buf = this.getAfter(a.name, this.pickTake(`after:${a.name}`));
+      this.play(buf, t0 + a.delay, {
+        gain: baseGain * 10 ** (a.db / 20),
+        dest,
+        rate: 0.92 + 0.16 * Math.random(),
+        tone: h.tone,
+        room: h.room,
+      });
+    }
+    if (plan.slapDelay >= 0 && main) {
+      const slapTone = h.tone > 0 ? Math.min(1300, h.tone) : 1300;
+      this.play(main.buf, t0 + plan.slapDelay, {
+        gain: main.gain * 10 ** (AFTER_DB.slap / 20),
+        dest,
+        rate: main.rate,
+        tone: slapTone,
+        room: h.room,
+      });
+    }
   }
 
   /** A tire bursts: the pop, then its air whistles out. @param {number} t @param {number} pan @param {number} [k] how loud, 1 for the player's own */
