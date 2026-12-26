@@ -84,7 +84,9 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       const [x, z] = world(u, v);
       const y = land(u, v);
       if (Math.abs(y - level) > (yard ? 2.4 : 1) || covers(x, z)) return 0;
+      // The second question also sees the decks and ramps that have left the ground.
       if (ground.roads.influence(x, z, 2, hit) && hit.edge < PLOT.walk) return 0;
+      if (ground.roads.carriageway(x, z, 0.9, b.y + y)) return 0;
       if (ground.flats.some((p) => Math.abs(p.cx - x) + Math.abs(p.cz - z) < p.hw + p.hd + 40 && padDistance(p, x, z) < 1)) return 0;
       const o = at(x, z, b.y + y, 0.12, yard ? b : undefined);
       return !o ? 2 : o.r !== undefined && o.r < 0.3 ? 1 : 0;
@@ -118,6 +120,21 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     });
     let back = 0;
     while (back + STEP <= PLOT.back && [-hw + 0.1, 0, hw - 0.1].every((u) => free(u, -hd - back - STEP, true) === 2 && (back < 0.6 || free(u, -hd - back - STEP - APART, true) === 2))) back += STEP;
+    // What was felt out along a few lines may still have a street, a post or the next house across a corner: it draws back until its whole rim is free.
+    const rim = (/** @type {number} */ side) => {
+      const u = side * (hw + flank[side < 0 ? 0 : 1]);
+      for (let v = -hd - back; v <= hd; v += 0.9) if (!free(u, v, true)) return false;
+      return free(u, -hd - back, true) > 0;
+    };
+    for (const [i, side] of [[0, -1], [1, 1]]) {
+      while (flank[i] > CLOSE && !rim(side)) {
+        if (back > CLOSE) back = Math.max(0, back - 2 * STEP);
+        else flank[i] = flank[i] - 2 * STEP < 1.4 ? CLOSE : flank[i] - 2 * STEP;
+      }
+    }
+    for (let u = -hw - flank[0]; back > 0 && u <= hw + flank[1]; u += 0.9) {
+      while (back > 0 && !free(u, -hd - back, true)) back = Math.max(0, back - STEP);
+    }
 
     /** @type {Plot} */
     const plot = { depth, paving: [], walls: [], things: [], cars: [] };

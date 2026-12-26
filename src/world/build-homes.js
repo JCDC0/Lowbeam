@@ -1189,7 +1189,7 @@ export function addHome(base, fine, bd) {
   const s = homeShape(bd);
   const rng = makeRng(bd.seed);
   /** @type {Kit} */
-  const k = { b: new Pen(base, s.m), d: new Pen(fine, s.m), rng, lit: rng.chance(0.82) ? 0.46 : 0.04 };
+  const k = { b: new Pen(base, s.m), d: new Pen(fine, s.m), rng, lit: rng.chance(0.86) ? 0.58 : 0.06 };
   k.b.under = k.d;
   if (bd.plinth && bd.plinth > 0.05) k.b.box(-bd.w / 2 - 0.1, bd.w / 2 + 0.1, -bd.plinth, 0.02, -bd.d / 2 - 0.1, bd.d / 2 + 0.1, 0x8e8a82, 'fklrt');
   if (s.kind === 'house') house(k, s);
