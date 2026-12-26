@@ -123,6 +123,9 @@ function level(a, peak = 0.95) {
   return a;
 }
 
+/** Samples of a blast between two stops: under a millisecond of work, so that it can be made between frames. */
+const PIECE = 2048;
+
 /** Seed spread factors: length in [0.9, 1.1], pitch in [0.95, 1.05]. @param {() => number} rand */
 const spread = (rand) => ({ kLen: 0.9 + 0.2 * rand(), kPitch: 0.95 + 0.1 * rand() });
 
@@ -132,7 +135,7 @@ const spread = (rand) => ({ kLen: 0.9 + 0.2 * rand(), kPitch: 0.95 + 0.1 * rand(
  * @param {number} sr @param {number} seed @param {number} [seconds] @param {number} [pitchScale]
  * @param {number} [db]
  */
-export function carBlast1(sr, seed, seconds, pitchScale = 1, db = -1) {
+export function* carBlast1Steps(sr, seed, seconds, pitchScale = 1, db = -1) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const p = kPitch * pitchScale;
@@ -161,6 +164,7 @@ export function carBlast1(sr, seed, seconds, pitchScale = 1, db = -1) {
   let grain = 0;
   const gFall = decay(0.011 * kLen, sr);
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     if (i >= nextSwell) {
@@ -193,7 +197,7 @@ export function carBlast1(sr, seed, seconds, pitchScale = 1, db = -1) {
  * (HP 5200, 90 a second) falling for 0.9 s.
  * @param {number} sr @param {number} seed
  */
-export function carBlast2(sr, seed) {
+export function* carBlast2Steps(sr, seed) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const len = 3.0 * kLen;
@@ -217,6 +221,7 @@ export function carBlast2(sr, seed) {
   let shard = 0;
   const shardFall = decay(0.0022 * kLen, sr);
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     if (i >= nextSwell) {
@@ -249,7 +254,7 @@ export function carBlast2(sr, seed) {
  * metal resonances N(610, 9), N(940, 8), N(1510, 10) at -16 dB.
  * @param {number} sr @param {number} seed
  */
-export function carBlast3(sr, seed) {
+export function* carBlast3Steps(sr, seed) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const len = 4.0 * kLen;
@@ -276,6 +281,7 @@ export function carBlast3(sr, seed) {
   let aim = 0.7;
   let nextSwell = 0;
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     const v = rand() * 2 - 1;
@@ -308,11 +314,11 @@ export function carBlast3(sr, seed) {
  * and flames (LP 1100) beating at 11 Hz for 1.6 s.
  * @param {number} sr @param {number} seed
  */
-export function tankBlast(sr, seed) {
+export function* tankBlastSteps(sr, seed) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const len = 4.6 * kLen;
-  const base = carBlast1(sr, seed ^ 0x2f1d, len, 0.85, -1);
+  const base = yield* carBlast1Steps(sr, seed ^ 0x2f1d, len, 0.85, -1);
   const n = base.length;
   const out = new Float32Array(n);
   const whoompF = new SvFilter();
@@ -326,6 +332,7 @@ export function tankBlast(sr, seed) {
   const drift = wanderer(rand, 8, sr);
   let phase = 0;
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     const v = rand() * 2 - 1;
@@ -351,7 +358,7 @@ export function tankBlast(sr, seed) {
  * grit (HP 3000) for 0.4 s.
  * @param {number} sr @param {number} seed
  */
-export function smallBlast(sr, seed) {
+export function* smallBlastSteps(sr, seed) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const len = 0.9 * kLen;
@@ -368,6 +375,7 @@ export function smallBlast(sr, seed) {
   let grain = 0;
   const gFall = decay(0.006 * kLen, sr);
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     if (i % STEP === 0) {
@@ -391,7 +399,7 @@ export function smallBlast(sr, seed) {
  * (LP 160) at 0.3, 0.55 and 0.95 s, and steel resonances N(290, 7), N(455, 8), N(720, 9), D 700 ms.
  * @param {number} sr @param {number} seed
  */
-export function heavyBlast(sr, seed) {
+export function* heavyBlastSteps(sr, seed) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const len = 5.2 * kLen;
@@ -420,6 +428,7 @@ export function heavyBlast(sr, seed) {
   let aim = 0.7;
   let nextSwell = 0;
   for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
     const v = rand() * 2 - 1;
@@ -450,17 +459,39 @@ export function heavyBlast(sr, seed) {
   return finish(out, sr, dbToPeak(0), 0.5);
 }
 
+/** Runs one of the generators above to its end. @param {Generator<number, Float32Array>} steps */
+export function whole(steps) {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/** @param {number} sr @param {number} seed @param {number} [seconds] @param {number} [pitchScale] @param {number} [db] */
+export const carBlast1 = (sr, seed, seconds, pitchScale, db) => whole(carBlast1Steps(sr, seed, seconds, pitchScale, db));
+/** @param {number} sr @param {number} seed */
+export const carBlast2 = (sr, seed) => whole(carBlast2Steps(sr, seed));
+/** @param {number} sr @param {number} seed */
+export const carBlast3 = (sr, seed) => whole(carBlast3Steps(sr, seed));
+/** @param {number} sr @param {number} seed */
+export const tankBlast = (sr, seed) => whole(tankBlastSteps(sr, seed));
+/** @param {number} sr @param {number} seed */
+export const smallBlast = (sr, seed) => whole(smallBlastSteps(sr, seed));
+/** @param {number} sr @param {number} seed */
+export const heavyBlast = (sr, seed) => whole(heavyBlastSteps(sr, seed));
+
 /**
- * Generates one of the six blasts by kind and variant.
+ * One of the six blasts by kind and variant, a piece at a time.
  * @param {number} sr @param {BlastKind} kind @param {number} seed @param {number} [variant] 0..2 for `car`
  */
-export function blastSample(sr, kind, seed, variant = 0) {
-  if (kind === 'tank') return tankBlast(sr, seed);
-  if (kind === 'small') return smallBlast(sr, seed);
-  if (kind === 'heavy') return heavyBlast(sr, seed);
-  const v = ((variant | 0) % 3 + 3) % 3;
-  return v === 0 ? carBlast1(sr, seed) : v === 1 ? carBlast2(sr, seed) : carBlast3(sr, seed);
+export function blastSteps(sr, kind, seed, variant = 0) {
+  if (kind === 'tank') return tankBlastSteps(sr, seed);
+  if (kind === 'small') return smallBlastSteps(sr, seed);
+  if (kind === 'heavy') return heavyBlastSteps(sr, seed);
+  return [carBlast1Steps, carBlast2Steps, carBlast3Steps][variant % 3](sr, seed);
 }
+
+/** @param {number} sr @param {BlastKind} kind @param {number} seed @param {number} [variant] */
+export const blastSample = (sr, kind, seed, variant) => whole(blastSteps(sr, kind, seed, variant));
 
 /**
  * A fuel tank going up: delegates to car blast 1 so existing callers and tests stay aligned.

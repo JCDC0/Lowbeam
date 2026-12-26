@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.67.0 (2026-12-26)
+
+The sounds nobody had touched yet (Jc, `tasks/P31-2-sound-overhaul.md`), built by an Antigravity lane.
+
+- Explosions: cars in three kinds, tankers with a second blast, small ones for mines and engines, heavy ones for trucks and breakers.
+- What is far is quieter, duller and later; what is out of sight is muffled. Explosions, crashes, sirens and the shots of others.
+- New sounds for every weapon, for the case and its row of cards, and for SHIELD, PHOENIX, TIRE CREW, SPIKE DEFLECTOR and FIELD WELDER.
+- The steady buzz in towns is gone. Shop signs and vending machines hum quietly from close by, and crackle now and then.
+
 ## 0.66.0 (2026-12-26)
 
 Jc's notes of 2026-12-26 (`tasks/P31-1-warp-spasm-and-tire-crew.md`), built by two Antigravity lanes.

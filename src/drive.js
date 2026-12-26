@@ -316,7 +316,6 @@ export class Drive {
         putHum(b.x + Math.sin(b.yaw) * (b.d / 2), b.y + 3, b.z + Math.cos(b.yaw) * (b.d / 2));
       }
     }
-    this._hearHit = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
     this.weldSoundAt = -Infinity;
     // 430,000 small records that only the building of the world needed.
     world.scatter.trees = [];
@@ -492,6 +491,9 @@ export class Drive {
       const c = this.colliders.probe(x, z, r, y);
       return c && { nx: c.nx, nz: c.nz, depth: c.depth, px: c.px, pz: c.pz };
     };
+    const deck = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
+    /** Under a deck or in a bay: out of a searchlight, and heard as through a wall. @param {number} x @param {number} z @param {number} y */
+    this.covered = (x, z, y) => (world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5) || !!bayAt(world.ground.lots, x, z);
     if (this.helis.length && this.heliViews[0].ok) {
       this.helis.forEach((h, i) => {
         world.add(this.heliViews[i].group);
@@ -503,13 +505,11 @@ export class Drive {
         return { x: p.cx, z: p.cz, y: p.h, w: m ? m.size[0] : 0, d: m ? m.size[2] : 0, h: m ? m.size[1] : 0 };
       })];
       const hf = world.ground.hf;
-      const deck = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
       this.heliWorld = {
         target: null,
         skyline: new Skyline((x, z) => hf.at(x, z), roofs, WORLD_HALF),
         groundAt: (x, z) => world.ground.at(x, z).h,
-        // A car under a deck is out of the light.
-        covered: (x, z, y) => world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5 || !!bayAt(world.ground.lots, x, z),
+        covered: this.covered,
         stations: stationPads,
         solid: this.solid,
         heat: 3,
@@ -1561,7 +1561,7 @@ export class Drive {
     }
 
     const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
-    audio.empLock(!!activeLock, this.arsenal.num('emp').lockTime);
+    audio.empLock(!!activeLock, this.arsenal.num('emp').lockTime, activeLock?.progress);
 
     if (view.threat?.kind === 'emp') {
       this.threatTickTimer -= dt;
@@ -3426,8 +3426,9 @@ export class Drive {
   soundClear(x, y, z, s) {
     if (Math.hypot(x - s.x, y - s.y, z - s.z) <= 8) return true;
     if (!clearLine({ x, y, z }, s, this.solid)) return false;
-    if (Math.abs(y - s.y) > 3 && this.world.ground.roads.query((x + s.x) * 0.5, (z + s.z) * 0.5, this._hearHit, 0, Math.min(y, s.y) + 1.5, Math.max(y, s.y) - 0.2)) return false;
-    return true;
+    // One of them on a deck, the other under it.
+    const low = y < s.y ? { x, y, z } : s;
+    return Math.abs(y - s.y) < 3 || !this.covered(low.x, low.z, low.y);
   }
 
   /** A hit the player sees and feels: the camera, the lens and the pad. @param {number} hit m/s */

@@ -9,7 +9,7 @@
 
 import { clamp, lerp } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
-import { SvFilter, TURBO_PEAK, carBlast3, dbToPeak, decay, pole, tankBlast, wanderer } from './damage-samples.js';
+import { SvFilter, TURBO_PEAK, carBlast3Steps, dbToPeak, decay, pole, tankBlastSteps, wanderer } from './damage-samples.js';
 
 export { TURBO_PEAK, dbToPeak };
 
@@ -962,9 +962,8 @@ export function* itemPhoenix(out, sr, seed) {
   const [l, r] = out;
   const n = l.length;
   const preN = Math.min(n, Math.round(sr * 0.5));
-  const tank = tankBlast(sr, seed);
-  yield Math.min(n, preN);
-  const blast = carBlast3(sr, seed ^ 0x51a3);
+  const tank = yield* tankBlastSteps(sr, seed);
+  const blast = yield* carBlast3Steps(sr, seed ^ 0x51a3);
   for (let i = 0; i < preN; i++) {
     const src = preN - 1 - i;
     const swell = (i / preN) ** 1.4;

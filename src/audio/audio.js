@@ -1070,9 +1070,9 @@ export class AudioSystem {
     if (this.built) this.weapons?.item(kind, at ?? this.ctx.currentTime);
   }
 
-  /** Starts or stops the rising EMP lock crackle. @param {boolean} on @param {number} [lockTime] @param {number} [at] */
-  empLock(on, lockTime = 0.9, at) {
-    if (this.built) this.weapons?.setLock(on, lockTime, at ?? this.ctx.currentTime);
+  /** Starts or stops the rising EMP lock crackle. @param {boolean} on @param {number} [lockTime] @param {number} [progress] @param {number} [at] */
+  empLock(on, lockTime = 0.9, progress = 0, at) {
+    if (this.built) this.weapons?.setLock(on, lockTime, at ?? this.ctx.currentTime, progress);
   }
 
   /**

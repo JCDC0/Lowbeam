@@ -125,13 +125,15 @@ export class ContactSounds {
 
   /** @param {number} speed m/s @param {number} pan @param {'car' | 'wall' | 'ground'} on @param {number} t @param {{ d?: number, seen?: boolean }} [opts] */
   crash(speed, pan, on, t, opts = {}) {
-    if (t < this.last.at + GAP && speed < this.last.speed * 1.4) return;
     const d = opts.d ?? 0;
     const seen = d <= 8 ? true : (opts.seen ?? true);
     const far = d > 0 || !seen;
     const h = far ? heardAt(d, seen, 1) : { gain: 1, tone: 0, late: 0, room: 0 };
     if (h.gain < 0.01) return;
-    this.last = { at: t, speed };
+    // By how loud they are: one far off must not swallow the player's own.
+    const loud = speed * h.gain;
+    if (t < this.last.at + GAP && loud < this.last.speed * 1.4) return;
+    this.last = { at: t, speed: loud };
     const force = forceOf(speed);
     const take = Math.floor(Math.random() * TAKES);
     const rate = 0.9 + 0.2 * Math.random();

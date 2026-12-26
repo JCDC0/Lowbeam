@@ -4,6 +4,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
+import { SLICE_MS, whenIdle } from './damage-sounds.js';
 import { heardAt } from './hearing.js';
 import { ACTS } from './turbo-sounds.js';
 import {
@@ -40,8 +41,6 @@ import {
 export const WEAPON_GAIN = ACTS.burst.gain;
 /** Share bypassing the camera low-pass, matching turbo-sounds.js. */
 const DIRECT = 0.35;
-/** Idle slice budget in milliseconds. */
-const SLICE_MS = 4;
 /** Pre-generated CHAIN ARC jump variations (further jumps reuse the last with attenuation). */
 const CHAIN_BANKS = 5;
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
@@ -71,10 +70,9 @@ export class WeaponSounds {
     this.oilVoice = null;
     /** @type {LoopVoice | null} */
     this.jamVoice = null;
-    /** @type {LoopVoice | null} */
+    /** `from` is how far the lock was when it was started, at the time `at`. @type {(LoopVoice & { at: number, from: number }) | null} */
     this.lockVoice = null;
     this.chainQueue = [];
-    this.idleTimer = /** @type {any} */ (0);
     this.enqueueAll();
     this.scheduleIdle();
   }
@@ -124,31 +122,17 @@ export class WeaponSounds {
     return buf;
   }
 
-  /** Runs queued generators in small idle slices after the first key press unlocks audio. */
+  /** Runs queued generators between frames, `SLICE_MS` at a time. */
   scheduleIdle() {
-    if (!this.queue.length || 'startRendering' in this.au.ctx) return;
-    const idle = /** @type {any} */ (globalThis).requestIdleCallback;
-    const tick = (/** @type {any} */ deadline) => {
-      const start = performance.now();
-      while (this.queue.length) {
-        const name = this.queue[0];
-        const job = this.pending.get(name);
-        if (!job) {
-          this.queue.shift();
-          continue;
-        }
-        const step = job.gen.next();
-        if (step.done) {
-          this.commit(job);
-          this.queue.shift();
-        }
-        const left = deadline?.timeRemaining ? deadline.timeRemaining() : SLICE_MS - (performance.now() - start);
-        if (left <= 0.5 || performance.now() - start >= SLICE_MS) break;
-      }
-      if (this.queue.length) this.scheduleIdle();
-    };
-    if (idle) this.idleTimer = idle(tick, { timeout: 250 });
-    else this.idleTimer = setTimeout(() => tick(null), 20);
+    if ('startRendering' in this.au.ctx) return;
+    const end = performance.now() + SLICE_MS;
+    while (this.queue.length && performance.now() < end) {
+      const job = this.pending.get(this.queue[0]);
+      if (job && !job.gen.next().done) continue;
+      if (job) this.commit(job);
+      this.queue.shift();
+    }
+    if (this.queue.length) whenIdle(() => this.scheduleIdle());
   }
 
   /** Returns the AudioBuffer for `name`, finishing its generator immediately if idle hasn't yet. @param {string} name */
@@ -178,7 +162,8 @@ export class WeaponSounds {
     const src = c.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = opts.rate ?? 1;
-    const out = this.g(gainVal);
+    // The interface's bus does not have the weapons' level and is at a half.
+    const out = this.g(gainVal * (opts.ui ? 2 * WEAPON_GAIN : 1));
     /** @type {AudioNode} */
     let chain = src;
     if (far && h.tone > 0 && h.tone < 15500) {
@@ -235,28 +220,29 @@ export class WeaponSounds {
     this[key] = { src, out, send };
   }
 
-  /** Rising EMP lock crackle; starts once when `on` turns true and fades cleanly on release. @param {boolean} on @param {number} lockTime @param {number} t */
-  setLock(on, lockTime, t) {
+  /**
+   * Rising EMP lock crackle; it fades on release, and is taken up again where the lock stands after a pause or in a slow shot.
+   * @param {boolean} on @param {number} lockTime @param {number} t @param {number} [progress] of the lock, 0 to 1
+   */
+  setLock(on, lockTime, t, progress = 0) {
     const cur = this.lockVoice;
-    if (!on) {
-      if (!cur) return;
+    const time = Math.max(0.25, lockTime || WEAPON_SPECS.empLock.length);
+    if (on && cur && Math.abs(cur.from + (t - cur.at) / time - progress) < 0.25) return;
+    if (cur) {
       this.lockVoice = null;
       cur.out.gain.cancelScheduledValues(t);
       cur.out.gain.setTargetAtTime(0, t, 0.015);
       cur.src.stop(t + 0.08);
-      return;
     }
-    if (cur) return;
-    const buf = this.get('empLock');
+    const buf = on && this.get('empLock');
     if (!buf) return;
-    const c = this.au.ctx;
-    const src = c.createBufferSource();
+    const src = this.au.ctx.createBufferSource();
     src.buffer = buf;
-    src.playbackRate.value = clamp(WEAPON_SPECS.empLock.length / Math.max(0.25, lockTime || WEAPON_SPECS.empLock.length), 0.4, 2);
+    src.playbackRate.value = clamp(buf.duration / time, 0.4, 2);
     const out = this.g(1);
     src.connect(out).connect(this.bus);
-    src.start(t);
-    this.lockVoice = { src, out };
+    src.start(t, progress * buf.duration);
+    this.lockVoice = { src, out, at: t, from: progress };
   }
 
   /**

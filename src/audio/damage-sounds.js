@@ -5,12 +5,19 @@
  */
 
 import { clamp } from '../core/mathx.js';
-import { blastSample, crunch, leak, pop } from './damage-samples.js';
+import { blastSteps, crunch, leak, pop, whole } from './damage-samples.js';
 import { HEAR_OUT, heardAt } from './hearing.js';
 import { panOf } from './traffic-voices.js';
 
 /** How far each is heard, meters. */
 export const HEARD = { blast: HEAR_OUT, fire: 85, scrape: 120, part: 90 };
+/** Milliseconds a frame may lose to the making of a sound. */
+export const SLICE_MS = 4;
+/** Soon, when the page has nothing better to do; Safari has no requestIdleCallback. @param {() => void} fn */
+export function whenIdle(fn) {
+  if (globalThis.requestIdleCallback) globalThis.requestIdleCallback(fn, { timeout: 50 });
+  else setTimeout(fn, 20);
+}
 /** Seconds between two parts heard landing, so a shower of them stays a clatter. */
 const PART_GAP = 0.045;
 /** Blast gain calibrated so a car blast (-1 dB sample peak) at 10 m matches the previous loudness. */
@@ -144,15 +151,9 @@ export class DamageSounds {
     };
     /** @type {Record<BlastKind, number>} */
     this.lastBlast = { car: -1, tank: -1, small: -1, heavy: -1 };
-    /** @type {(() => void)[]} */
-    this.blastTodo = [];
-    /** @type {const} */ (['car', 'tank', 'small', 'heavy']).forEach((kind) => {
-      for (let i = 0; i < this.blasts[kind].length; i++) {
-        this.blastTodo.push(() => this.getBlast(kind, i));
-      }
-    });
-    this.getBlast('small', 0);
-    this.getBlast('car', 0);
+    /** The blasts still to be made. */
+    this.blastTodo = /** @type {BlastKind[]} */ (Object.keys(this.blasts)).flatMap((kind) =>
+      this.blasts[kind].map((_, i) => ({ kind, i, steps: blastSteps(c.sampleRate, kind, 11 + i * 37 + kind.charCodeAt(0) * 19, i) })));
     this.scheduleBlasts();
     /** @param {(sr: number, seed: number) => Float32Array} make @param {number} count */
     const bank = (make, count) =>
@@ -167,34 +168,34 @@ export class DamageSounds {
     this.crunches = bank(crunch, 4);
   }
 
-  /** Builds remaining blast buffers a step at a time during idle frames. */
+  /** Makes the blasts between frames, `SLICE_MS` at a time. */
   scheduleBlasts() {
-    if (!this.blastTodo.length) return;
-    const idle = /** @type {any} */ (globalThis).requestIdleCallback;
-    const next = () => {
-      const job = this.blastTodo.shift();
-      job?.();
-      if (this.blastTodo.length) {
-        if (idle) idle(next, { timeout: 250 });
-        else setTimeout(next, 50);
-      }
-    };
-    if (idle) idle(next, { timeout: 250 });
-    else setTimeout(next, 50);
+    if ('startRendering' in this.au.ctx) return;
+    const end = performance.now() + SLICE_MS;
+    while (this.blastTodo.length && performance.now() < end) {
+      const step = this.blastTodo[0].steps.next();
+      if (step.done) this.keepBlast(this.blastTodo[0], step.value);
+    }
+    if (this.blastTodo.length) whenIdle(() => this.scheduleBlasts());
   }
 
-  /** @param {BlastKind} kind @param {number} i */
-  getBlast(kind, i) {
-    let buf = this.blasts[kind][i];
-    if (!buf) {
-      const c = this.au.ctx;
-      const seed = 11 + i * 37 + kind.charCodeAt(0) * 19;
-      const data = blastSample(c.sampleRate, kind, seed, i);
-      buf = c.createBuffer(1, data.length, c.sampleRate);
-      buf.getChannelData(0).set(data);
-      this.blasts[kind][i] = buf;
-    }
+  /** @param {{ kind: BlastKind, i: number }} job @param {Float32Array} data */
+  keepBlast(job, data) {
+    const c = this.au.ctx;
+    const buf = c.createBuffer(1, data.length, c.sampleRate);
+    buf.getChannelData(0).set(data);
+    this.blasts[job.kind][job.i] = buf;
+    this.blastTodo.splice(this.blastTodo.indexOf(/** @type {any} */ (job)), 1);
     return buf;
+  }
+
+  /** One take of a blast, any that is there before one that has yet to be made. @param {BlastKind} kind @param {number} i @returns {AudioBuffer} */
+  getBlast(kind, i) {
+    const list = this.blasts[kind];
+    const have = list[i] ?? list.find(Boolean);
+    if (have) return have;
+    const job = this.blastTodo.find((x) => x.kind === kind && x.i === i);
+    return this.keepBlast(/** @type {any} */ (job), whole(/** @type {any} */ (job).steps));
   }
 
   /** @param {AudioParam} p @param {number} v @param {number} t @param {number} [tau] */
