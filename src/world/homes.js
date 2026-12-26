@@ -26,6 +26,20 @@ const SMALL = { w: 14.1, d: 12.1, h: 18.9 };
 /** Whether people live in it. @param {Building} b */
 export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= SMALL.w && b.d <= SMALL.d && b.h <= SMALL.h);
 
+/**
+ * What of a house is solid: its volumes and not its lot, so that one can drive in under an upper floor. The perimeter's fences are told the same:
+ * one that was left out where the lot is would leave a way out under the carport.
+ * @param {Building} b @returns {import('./scatter.js').Box[]}
+ */
+export function homeBoxes(b) {
+  const { m, vols } = homeShape(b);
+  const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  return Object.values(vols).map((v) => {
+    const [u, w] = [(m * (v.x0 + v.x1)) / 2, (v.z0 + v.z1) / 2];
+    return { x: b.x + u * c + w * s, z: b.z - u * s + w * c, hx: (v.x1 - v.x0) / 2, hz: (v.z1 - v.z0) / 2, yaw: b.yaw, y0: b.y + (v.y0 || -(b.plinth || 0)), y1: b.y + v.y1 };
+  });
+}
+
 /** @param {Building} b @returns {HomeShape} */
 export function homeShape(b) {
   const s = b.seed >>> 0;

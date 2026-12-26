@@ -14,6 +14,7 @@ import { placeForest } from './forest.js';
 import { HAMLETS, HOUSE, placeFields } from './fields.js';
 import { placeDeadEndBoards, placeHighway, placeLedgeRails } from './highway.js';
 import { filterVending, placeVending } from './vending.js';
+import { homeBoxes, isHome } from './homes.js';
 import { placePlots } from './plots.js';
 import { placeGreenery } from './greenery.js';
 import { POLE_LAMP, placePoles } from './poles.js';
@@ -215,7 +216,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
       }
       continue;
     }
-    solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
+    if (isHome(b)) solidBoxes.push(...homeBoxes(b));
+    else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z);
