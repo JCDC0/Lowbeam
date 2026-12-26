@@ -255,7 +255,7 @@ export class WeaponsHud {
                     <path class="wh-seg-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
                     <circle class="wh-lock-dot" cx="${seg.x0.toFixed(2)}" cy="${seg.y0.toFixed(2)}" r="4" />
                     <g class="wh-seg-label" transform="translate(${lx.toFixed(2)}, ${ly.toFixed(2)}) rotate(${seg.angleDeg.toFixed(2)})">
-                      <text text-anchor="middle" dominant-baseline="middle"><tspan class="wh-key heavy"></tspan><tspan class="wh-name"></tspan></text>
+                      <text text-anchor="middle" dominant-baseline="middle"><tspan class="wh-key heavy"></tspan><tspan class="wh-name"></tspan><tspan class="wh-level" dx="3"></tspan></text>
                     </g>
                   </g>`;
               }).join('')}
@@ -286,6 +286,7 @@ export class WeaponsHud {
         fg: /** @type {SVGPathElement} */ (root.querySelector('.wh-seg-fg')),
         dot: /** @type {SVGCircleElement} */ (root.querySelector('.wh-lock-dot')),
         key: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-key')),
+        level: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-level')),
         name: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-name')),
       };
     });
@@ -484,7 +485,8 @@ export class WeaponsHud {
       const dashOffset = (1 - fillFrac).toFixed(3);
       const stroke = fired ? '#ffffff' : color;
       const keyText = keys[i] ?? DEFAULT_KEYS[i] ?? '';
-      const labelName = !sv.id ? 'EMPTY' : SKILL_LABELS[sv.id] + (sv.level > 1 ? ` LV${sv.level}` : '');
+      const labelName = !sv.id ? 'EMPTY' : SKILL_LABELS[sv.id];
+      const level = sv.id && sv.level > 1 ? `LV${sv.level}` : '';
       const lockFrac = locking ? clamp(sv.lock.progress, 0, 1) : 0;
       const dotPt = arcPoint(seg, lockFrac);
       const dotX = dotPt.x.toFixed(2);
@@ -494,6 +496,10 @@ export class WeaponsHud {
         els.root.dataset.weapon = sv.id ?? '';
         els.name.textContent = ` ${labelName}`;
         els.glow.style.stroke = color;
+      });
+      this._set(`s${i}lv`, level + color, () => {
+        els.level.textContent = level;
+        els.level.style.fill = color;
       });
       this._set(`s${i}key`, keyText, () => {
         els.key.textContent = keyText;

@@ -30,11 +30,12 @@ function ram(sim, player, a, closing) {
   a.y = player.y;
   a.yaw = Math.PI;
   a.vx = 0;
-  a.vz = -closing;
-  a.speed = closing;
+  // The player moves: who runs into a car that stands is nobody's takedown.
+  a.vz = 3 - closing;
+  a.speed = Math.abs(a.vz);
   if (a.mode !== 'wreck') a.mode = 'drive';
   a.free = false;
-  sim.collideWithPlayer({ ...player, yaw: 0, vx: 0, vz: 0, yawRate: 0 }, car);
+  sim.collideWithPlayer({ ...player, yaw: 0, vx: 0, vz: 3, yawRate: 0 }, car);
 }
 
 test('rams wear a unit down until it is destroyed: a wreck, its bar off, reported by kind', () => {

@@ -80,6 +80,11 @@ export function closingSpeed(baseTop, heat, playerSpeed, behind, dist = Math.abs
   return Math.max(hold, baseTop + (farTop - baseTop) * t);
 }
 
+/** A player slower than `stands` (m/s) is one to arrest, not to ram: the units pull up `at` m from the middle of the car, braking at `decel` m/s². */
+export const ARREST = { stands: 6, at: 6, decel: 6 };
+/** How fast a unit so far (m) from a player who all but stands may still be. @param {number} speed of the player @param {number} dist */
+export const stopFor = (speed, dist) => (speed < ARREST.stands ? speed + Math.sqrt(2 * ARREST.decel * Math.max(0, dist - ARREST.at)) : Infinity);
+
 /**
  * Seconds between backup calls during a pursuit: 1.5 s at heat 1 down to 0.6 s at heat 5.
  * @param {number} heat

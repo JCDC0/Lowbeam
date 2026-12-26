@@ -103,7 +103,7 @@ test('at heat 4 and up a unit aims at the player flank to ram', () => {
     const lane = net.lane('c1-f', 1, 0);
     const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
     net.sample(lane, 1500, q);
-    const player = { x: q.x, z: q.z, speed: 0, vx: 0, vz: 0 };
+    const player = { x: q.x, z: q.z, speed: 15, vx: 0, vz: 15 };
     const a = sim.spawnUnit(player, 'police-heavy', Math.max(10, dist - 5), dist + 60);
     a.x = player.x + 4;
     a.z = player.z - dist;

@@ -2059,6 +2059,9 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #weapons-hud .wh-seg-label .wh-key {
   font-size: 12px;
 }
+#weapons-hud .wh-seg-label .wh-level {
+  font-size: 9px;
+}
 #weapons-hud .wh-reason {
   position: absolute;
   left: 50%;
@@ -2217,7 +2220,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #weapons-hud .wh-threat-label {
   position: absolute;
   left: 50%;
-  top: 30%;
+  top: 35.5%;
   transform: translate(-50%, -50%);
   font-family: var(--font-display);
   font-size: 15px;

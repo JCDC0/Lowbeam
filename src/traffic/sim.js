@@ -21,7 +21,7 @@ import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
-import { VIEW_HALF, closingSpeed } from '../police/director.js';
+import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
@@ -275,6 +275,8 @@ const SLOT_FREE_SWAP = 6;
 const SLOT_PAIR_SWAP = 10;
 /** From this heat on the kinds that ram (`rams`) do, one at a time. */
 const RAM_HEAT = 3;
+/** From this heat on they shut the player in from the front too. */
+const BOX_HEAT = 3;
 /** Duration (s) and start-to-start interval (s) for door/bumper ramming pushes. */
 export const RAM_DURATION = 1.5;
 export const RAM_EVERY_MIN = 4;
@@ -2427,7 +2429,7 @@ export class TrafficSim {
   /**
    * Assigns swarm slots within `SLOT_RANGE` by nearness, preserving existing assignments unless
    * lost or a much closer slot/swap exists, and schedules heat-4+ staggered ramming pushes.
-   * @param {{ x: number, y?: number, z: number, yaw?: number }} player
+   * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    */
   assignSlots(player) {
     let ref = player;
@@ -2473,6 +2475,7 @@ export class TrafficSim {
     const alongOf = (a) => (a.x - ref.x) * fwdX + (a.z - ref.z) * fwdZ;
     const roadHw = pAt ? pAt.lane.road.hwAt(pAt.lane.dir > 0 ? pAt.s : pAt.lane.road.path.length - pAt.s) : Infinity;
     const allowWide = roadHw >= 5.0;
+    const boxes = this.heat >= BOX_HEAT;
     const slotPos = SWARM_SLOTS.map((s) => this.slotWorld(s, ref, pAt, 1.9));
     /** @param {Agent} u @param {Set<number>} taken */
     const bestSlotFor = (u, taken, maxTier = Infinity) => {
@@ -2483,7 +2486,7 @@ export class TrafficSim {
       for (let si = 0; si < SWARM_SLOTS.length; si++) {
         if (taken.has(si)) continue;
         const slot = SWARM_SLOTS[si];
-        if (slot.front && !uAhead) continue;
+        if (slot.front && !(boxes && uAhead)) continue;
         if (slot.wide && !allowWide) continue;
         const tier = slot.tier;
         if (tier > bestTier || tier > maxTier) continue;
@@ -2506,7 +2509,7 @@ export class TrafficSim {
     for (const a of eligible) {
       if (a.slotId == null) continue;
       const slot = SWARM_SLOTS[a.slotId];
-      if (!slot || used.has(slot.id) || (slot.front && alongOf(a) < -3) || (slot.wide && !allowWide)) {
+      if (!slot || used.has(slot.id) || (slot.front && (!boxes || alongOf(a) < -3)) || (slot.wide && !allowWide)) {
         a.slotId = null;
       } else {
         used.add(slot.id);
@@ -2552,7 +2555,7 @@ export class TrafficSim {
       for (let si = 0; si < SWARM_SLOTS.length; si++) {
         if (used.has(si)) continue;
         const cand = SWARM_SLOTS[si];
-        if (cand.front && !uAhead) continue;
+        if (cand.front && !(boxes && uAhead)) continue;
         if (cand.wide && !allowWide) continue;
         if (rankOf(cand) !== curRank) continue;
         const d = Math.hypot(a.x - slotPos[si].x, a.z - slotPos[si].z);
@@ -2603,7 +2606,7 @@ export class TrafficSim {
         this.ramUnitId = null;
       }
     }
-    if (this.ramUnitId == null && this.time >= this.nextRamAt) {
+    if (this.ramUnitId == null && this.time >= this.nextRamAt && (player.speed ?? ARREST.stands) >= ARREST.stands) {
       const cands = eligible.filter((a) => {
         if (a.slotId == null || !a.kind.rams) return false;
         const s = SWARM_SLOTS[a.slotId];
@@ -3126,6 +3129,10 @@ export class TrafficSim {
       v0 = Math.min(v0, Math.max(0, Math.min(approach, 10)));
     }
 
+    // From whatever side, they stop beside a car that stands, to arrest its driver: until 0.68.0 those that did not come from behind drove into it at full speed.
+    const vStop = chase ? Infinity : stopFor(player.speed, realDist);
+    if (vStop < v0) v0 = vStop;
+
     const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
     if (vBreak < v0) v0 = vBreak;
 
@@ -3136,6 +3143,7 @@ export class TrafficSim {
     }
     if (a.speed > vBend) acc = Math.min(acc, -clamp((a.speed - vBend) * 3, 1.5, 9.0));
     if (a.speed > vBreak) acc = Math.min(acc, -clamp((a.speed - vBreak) * 3, 2.0, 9.0));
+    if (a.speed > vStop) acc = Math.min(acc, -clamp((a.speed - vStop) * 3, 2.0, 9.0));
 
     const targetBuffer = 3.5;
     if (nearestObsGap < Infinity) {
@@ -3310,7 +3318,7 @@ export class TrafficSim {
    */
   pursuitSpeed(a, player) {
     const behind = Math.hypot(player.x - a.x, player.z - a.z);
-    const top = this.closingTop(a, player);
+    const top = Math.min(this.closingTop(a, player), a.chase ? Infinity : Math.max(10, stopFor(player.speed, behind)));
     const h = a.chase?.role === 'unit' ? a.chase.heat : this.heat;
     const base = a.lane.limit * a.kind.speed[1];
     if (a.pursuit === 'search') return Math.min(top, base);
@@ -5227,7 +5235,8 @@ export class TrafficSim {
           if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT) this.playerHits.push(hit);
         }
         if (hit >= PLAYER_CREDIT_MIN_HIT) {
-          a.playerHitAt = this.time;
+          // Who wrecks itself on a parked car is nobody's takedown.
+          if (!standing || !isUnit(a.kind)) a.playerHitAt = this.time;
           if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
         }
         this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram() });

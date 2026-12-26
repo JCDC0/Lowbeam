@@ -1005,16 +1005,23 @@ test('a weak turbo revs its engine up three times on every dial, and neither the
 
 test('the key held from taking a job does not give it up, a fresh one does', () => {
   putOn('c1-f', 3000);
-  drive.traffic.agents.length = 0;
+  // No car by chance: one that shoves the player moves them on, and the prompt waits for them to stand still.
+  const alone = (/** @type {number} */ sec) => {
+    for (let t = 0; t < sec; t += 0.1) {
+      drive.traffic.agents.length = 0;
+      run(0.1);
+    }
+  };
+  alone(0.1);
   const { x, z } = drive.car.state;
   drive.jobs.job = /** @type {any} */ ({ cargo: 'fish', to: { x: x + 900, z, name: 'THERE' }, from: { x, z }, condition: 1, time: 0, yen: 1, km: 1 });
   driver.held.add('interact');
-  run(3.5);
+  alone(3.5);
   const kept = !!drive.jobs.job;
   driver.held.delete('interact');
-  run(0.2);
+  alone(0.2);
   driver.held.add('interact');
-  run(1.5);
+  alone(1.5);
   driver.held.delete('interact');
   assert.ok(kept, 'held from before the prompt');
   assert.equal(drive.jobs.job, null);
@@ -1306,4 +1313,23 @@ test('ADRENALINE triggers on a same-way pass for rush, bars, bottle and proc', (
   assert.ok(s.n2o >= 0.539, `n2o ${s.n2o}`);
   assert.ok(drive.procs.adrenaline > 0);
   freshRun();
+});
+
+test('a player who stands is arrested, not run over, and nobody wrecks on them for their profit', () => {
+  putOn('c1-f', 3000);
+  drive.traffic.agents.length = 0;
+  provoke();
+  putOn('c1-f', 3000);
+  const lost = [];
+  const { tookDown } = drive;
+  drive.tookDown = (s) => (lost.push(1), tookDown.call(drive, s));
+  let hardest = 0;
+  for (let i = 0; i < 120 && drive.police.pursuit?.pstate !== 'busted'; i++) {
+    run(0.25);
+    hardest = Math.max(hardest, drive.car.state.speed);
+  }
+  delete drive.tookDown;
+  assert.equal(drive.police.pursuit?.pstate, 'busted');
+  assert.equal(lost.length, 0);
+  assert.ok(hardest < 4, `shoved to ${hardest.toFixed(1)} m/s`);
 });

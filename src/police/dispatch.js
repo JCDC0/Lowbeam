@@ -7,7 +7,7 @@
 
 import { CALL_WAIT } from './stations.js';
 import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
-import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed } from './director.js';
+import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed, stopFor } from './director.js';
 import { UNIT_BY_ID } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
@@ -498,7 +498,7 @@ export class Dispatcher {
       const baseTop = (UNIT_BY_ID.get(call.kind)?.top ?? 160) / 3.6;
       spawnSpot = {
         ...spot,
-        speed: closingSpeed(baseTop, this.police.level, player.speed ?? 0, CLOSING_FAR),
+        speed: Math.min(closingSpeed(baseTop, this.police.level, player.speed ?? 0, CLOSING_FAR), stopFor(player.speed ?? 0, BEHIND_MIN)),
         cap: baseTop * CLOSING_CAP,
       };
     }

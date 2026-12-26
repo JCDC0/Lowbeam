@@ -54,11 +54,11 @@ for (const kind of Object.keys(BOXES)) {
 }
 
 test('without files the boxes are drawn as drums, with them as the models', async () => {
-  globalThis.document ??= /** @type {any} */ ({ createElement: () => ({ getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) });
+  globalThis.document ??= /** @type {any} */ ({ createElement: () => ({ getContext: () => ({ createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} }) }) });
   const boxes = /** @type {any} */ ({ time: 1, list: Object.keys(BOXES).map((kind) => ({ kind, x: 0, y: 1, z: 0, yaw: 1, tip: 0, age: 1, place: null })) });
   const view = new BoxView(new THREE.Group());
   await view.ready;
-  view.update(boxes, { x: 0, z: 0 });
+  view.update(boxes, { x: 0, y: 0, z: 0, yaw: 0 }, 1 / 60);
   const triangles = () => view.pool.slice(0, boxes.list.length).map(({ body }) => body.geometry.getAttribute('position').count / 3);
   assert.ok(triangles().every((t) => t > 12 && t < 100), 'drums');
 
@@ -69,8 +69,19 @@ test('without files the boxes are drawn as drums, with them as the models', asyn
   } finally {
     globalThis.fetch = fetch;
   }
-  view.update(boxes, { x: 0, z: 0 });
+  view.update(boxes, { x: 0, y: 0, z: 0, yaw: 0 }, 1 / 60);
   assert.ok(triangles().every((t) => t >= 1000), 'models');
   for (const { body } of view.pool) assert.ok(body.geometry.getAttribute('normal').array.every(Number.isFinite));
   assert.ok(view.pool.every(({ body }) => body.castShadow && body.material.length === 2));
+});
+
+test('a box that is taken leaps over the hood and is gone after', () => {
+  const view = new BoxView(new THREE.Group());
+  const none = /** @type {any} */ ({ time: 1, list: [] });
+  const player = { x: 10, y: 0, z: 20, yaw: 0 };
+  view.take('locker');
+  view.update(none, player, 0.2);
+  assert.ok(view.leap.body.visible && view.leap.body.position.y > 1.5 && view.leap.body.position.z > 20, 'up and ahead');
+  view.update(none, player, 1);
+  assert.ok(!view.leap.body.visible);
 });
