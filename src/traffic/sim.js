@@ -18,6 +18,7 @@ import { spotOn } from '../vehicles/damage.js';
 import { ROLL_HIT, launch, rightCar, stepHop } from './tumble.js';
 import { TOTAL_HIT, batter, breakUp, flatTop, flatten, flattenUnder } from './break-up.js';
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
+import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { VIEW_HALF, closingSpeed } from '../police/director.js';
@@ -49,6 +50,7 @@ import { RACE } from '../race/street-race.js';
  *   exit?: { x: number, y: number, z: number, lane: Lane, s: number } | null,
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
+ *   spasm?: { fits: import('./spasm.js').SpasmFit[], time: number, left: number, from: number } | null,
  *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
@@ -1244,7 +1246,8 @@ export class TrafficSim {
         a.fade -= dt * 2;
         continue;
       }
-      if (a.stallTime && a.stallTime > 0) a.stallTime = Math.max(0, a.stallTime - dt);
+      const stalled = (a.stallTime ?? 0) > 0;
+      if (stalled) a.stallTime = Math.max(0, /** @type {number} */ (a.stallTime) - dt);
       if (a.mode === 'wreck') this.stepWreck(a, dt);
       else if (a.mode === 'knocked') this.stepKnocked(a, dt);
       else if (a.mode === 'parked') this.stepParked(a);
@@ -1255,7 +1258,7 @@ export class TrafficSim {
         a.yawRate = 0;
         a.brake = 1;
       }
-      else if (a.stallTime && a.stallTime > 0) this.stepStalled(a, dt, player);
+      else if (stalled) this.stepStalled(a, dt, player);
       else if (a.man) this.stepMan(a, dt, player);
       else if (a.helping) this.stepHelp(a, dt);
       else if (a.exit) this.stepExit(a, dt);
@@ -4000,13 +4003,20 @@ export class TrafficSim {
   }
 
   /**
-   * An EMP-stalled unit coasts with no throttle, no brake and half its turn rate until `stallTime` expires.
+   * A car an EMP has hit: one fit after the other (`spasmFor`), then it straightens out, and drives on when `stallTime` is up.
    * @param {Agent} a @param {number} dt @param {{ x: number, z: number, speed: number }} player
    */
   stepStalled(a, dt, player) {
-    a.brake = 0;
-    const drag = 0.35 + 0.0005 * a.speed * a.speed;
-    a.speed = Math.max(0, a.speed - drag * dt);
+    const left = a.stallTime ?? 0;
+    // More time than was left: it has been hit again.
+    if (!a.spasm || left > a.spasm.left) a.spasm = { fits: spasmFor(Math.imul(a.id, 2654435761) ^ Math.round(this.time * 1000), left + dt), time: left + dt, left, from: a.speed };
+    const sp = a.spasm;
+    const fit = fitAt(sp.fits, sp.time - left);
+    sp.left = left;
+    a.brake = fit?.kind === 'locked' ? 1 : 0;
+    if (fit?.kind === 'stuck') a.speed = Math.max(a.speed, Math.min(Math.max(14, sp.from * 1.15), a.speed + 5.5 * dt));
+    else if (fit?.kind === 'locked') a.speed = Math.max(0, a.speed - 8.5 * dt);
+    else if (fit?.kind !== 'back') a.speed = Math.max(0, a.speed - (0.35 + 0.0005 * a.speed * a.speed) * dt);
     let aimYaw = a.yaw;
     if (a.pursuit === 'chase') {
       aimYaw = Math.atan2(player.x - a.x, player.z - a.z);
@@ -4016,9 +4026,10 @@ export class TrafficSim {
       const q = this.net.sample(a.lane, a.s, this._q);
       aimYaw = Math.atan2(q.tx, q.tz);
     }
+    if (fit && fit.kind !== 'back') aimYaw += fit.steer * 0.5;
     const wet = clamp(this.weather || 0, 0, 1);
     const latGrip = 8 * (1 - 0.25 * wet) * (this.time < (a.oilUntil ?? 0) ? 0.45 : 1);
-    const maxTurn = 0.5 * maxYawRate(a.speed, latGrip) * dt;
+    const maxTurn = maxYawRate(a.speed, latGrip) * dt;
     const turn = clamp(wrapAngle(aimYaw - a.yaw), -maxTurn, maxTurn);
     a.yawRate = dt > 0 ? turn / dt : 0;
     a.yaw += turn;
@@ -4031,7 +4042,9 @@ export class TrafficSim {
       const q = this.net.sample(a.lane, a.s, this._q);
       a.s = clamp(a.s + (a.vx * q.tx + a.vz * q.tz) * dt, 0, a.lane.length);
     }
-    if (a.stallTime <= 0 && !a.free) this.rejoin(a);
+    if (left > 0) return;
+    a.spasm = null;
+    if (!a.free) this.rejoin(a);
   }
 
   /** A slower speed for a tight bend ahead on this lane. @param {Agent} a */
@@ -4810,6 +4823,7 @@ export class TrafficSim {
     a.toppled = null;
     a.helping = null;
     a.man = null;
+    a.spasm = null;
     a.pursuit = false;
     a.mode = 'wreck';
     a.wreckAge = 0;

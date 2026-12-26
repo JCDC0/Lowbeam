@@ -23,6 +23,7 @@ export const noMods = () => ({
   armor: 1, heavy: 1, ram: 1, shield: 0, weld: 0, heal: 0, mend: 0, deflect: 0, bust: 0,
   reach: 0, luck: 0, range: 1, time: 1, spark: 0, needle: 0, bars: 0, mirror: 0, enemy: 0,
   overflow: false, burner: false, phoenix: false, breaker: false, twice: false, nose: false,
+  crew: /** @type {{ flat: number, gone: number } | null} */ (null), recover: 1,
 });
 
 const pct = (/** @type {number} */ v) => `${Math.round(v * 100)}%`;
@@ -68,6 +69,7 @@ export const ITEMS = [
   { id: 'deflector', name: 'SPIKE DEFLECTOR', rarity: 2, max: 1, icon: 'spikes', tag: 'armor', from: 3, text: () => 'Spike strips do nothing', set: (m) => (m.deflect = 1) },
   { id: 'sparkReturn', name: 'SPARK RETURN', rarity: 2, max: 2, icon: 'spark', tag: 'weapon', needs: ARMS.hit, text: (n) => `A weapon that hits gives ${(0.2 * n).toFixed(1)} bar back`, set: (m, n) => (m.spark = 0.2 * n) },
   { id: 'fieldWelder', name: 'FIELD WELDER', rarity: 2, max: 3, icon: 'wrench', tag: 'armor', text: (n) => `Not hit for 10 s: mends ${(0.4 * n).toFixed(1)}% a second, up to 60%`, set: (m, n) => (m.weld = 0.004 * n) },
+  { id: 'tireCrew', name: 'TIRE CREW', rarity: 2, max: 3, icon: 'tire', tag: 'armor', text: (n) => `Flats fill in ${[14, 9, 5][n - 1]} s, wheels back in ${[30, 20, 12][n - 1]} s, recovers ${12 * n}% faster`, set: (m, n) => Object.assign(m, { crew: { flat: [14, 9, 5][n - 1], gone: [30, 20, 12][n - 1] }, recover: 1 - 0.12 * n }) },
 
   { id: 'kinetic', name: 'KINETIC CAPACITOR', rarity: 3, max: 2, icon: 'battery', tag: 'weapon', needs: ARMS.any, text: (n) => `+${n} weapon ${n === 1 ? 'bar' : 'bars'}, spare nitrous becomes charge`, set: (m, n) => Object.assign(m, { bars: n, overflow: true }) },
   { id: 'afterburner', name: 'AFTERBURNER', rarity: 3, max: 1, icon: 'flame', tag: 'speed', needs: ARMS.turbo, text: () => 'A turbo burst burns free nitrous', set: (m) => (m.burner = true) },

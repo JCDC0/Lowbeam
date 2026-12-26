@@ -94,8 +94,8 @@ function makeFakeElement() {
 }
 
 test('every item has a rarity, a picture, a text that fits and an effect of its own, and none touches the temperature', () => {
-  assert.equal(ITEMS.length, 29);
-  assert.deepEqual(RARITIES.map((r) => ITEMS.filter((i) => i.rarity === RARITIES.indexOf(r)).length), [8, 7, 5, 5, 4]);
+  assert.equal(ITEMS.length, 30);
+  assert.deepEqual(RARITIES.map((r) => ITEMS.filter((i) => i.rarity === RARITIES.indexOf(r)).length), [8, 7, 6, 5, 4]);
   for (const i of ITEMS) {
     assert.ok(ICONS[i.icon], i.id);
     for (let n = 1; n <= i.max; n++) {
@@ -320,6 +320,15 @@ test('a run saved before the boxes keeps what it had', () => {
 test('the bank pays 2 % an item, half more at most, and the pause screen lists the run', () => {
   assert.equal(owning({ battery: 6 }).payout(), 1.12);
   assert.equal(owning(Object.fromEntries(ITEMS.map((i) => [i.id, i.max]))).payout(), 1.5);
+  const crew1 = owning({ tireCrew: 1 }).mods;
+  const crew2 = owning({ tireCrew: 2 }).mods;
+  const crew3 = owning({ tireCrew: 3 }).mods;
+  assert.deepEqual(crew1.crew, { flat: 14, gone: 30 });
+  assert.deepEqual(crew2.crew, { flat: 9, gone: 20 });
+  assert.deepEqual(crew3.crew, { flat: 5, gone: 12 });
+  near(crew1.recover, 0.88);
+  near(crew2.recover, 0.76);
+  near(crew3.recover, 0.64);
   const run = owning({ battery: 2 });
   run.slots[1] = { id: 'mine', level: 3 };
   const html = runHtml(run, 2);

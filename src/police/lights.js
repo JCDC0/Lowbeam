@@ -5,6 +5,8 @@
  * a roadblock does not flash in unison.
  */
 
+import { SPASM_BACK } from '../traffic/spasm.js';
+
 /** Seconds for one full cycle: red, red, blue, blue. */
 export const FLASH_CYCLE = 0.8;
 /** The pulses in a cycle, as [start, end] fractions, for the red half and the blue half. */
@@ -25,7 +27,7 @@ export function barFlash(t, id) {
 }
 
 /**
- * Whether a unit's bar is running: chasing, searching, parked in a roadblock, or after a racer.
- * @param {{ pursuit?: any, mode?: string, quarry?: any, stallTime?: number }} a
+ * Whether a unit's bar is running: chasing, searching, parked in a roadblock, or after a racer. An EMP puts it out; as the car comes back it flickers, 9 times a second.
+ * @param {{ pursuit?: any, mode?: string, quarry?: any, stallTime?: number, spasm?: any }} a
  */
-export const barOn = (a) => !(a.stallTime > 0) && (!!a.pursuit || a.mode === 'parked' || !!a.quarry);
+export const barOn = (a) => (!(a.stallTime > 0) || (!!a.spasm && a.stallTime < SPASM_BACK && Math.floor(a.stallTime * 18) % 2 === 1)) && (!!a.pursuit || a.mode === 'parked' || !!a.quarry);

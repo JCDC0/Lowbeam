@@ -1,5 +1,6 @@
 import test from 'node:test';
 import { levelOf } from '../src/weapons/levels.js';
+import { noMods } from '../src/race/items.js';
 import assert from 'node:assert/strict';
 import {
   Arsenal,
@@ -780,9 +781,11 @@ test('a turbo keeps its level when its slot goes to another weapon, and an EMP o
     return a;
   };
   const hit = burst();
+  hit.run = /** @type {any} */ ({ ...noMods(), recover: 0.64 });
   hit._playerStall = 1;
   hit.step(1 / 60, makeScene());
   assert.equal(hit.engine.phase, 'tired');
+  near(hit._tired, hit._blown.tired * 0.64, 0.05);
   const dead = burst();
   dead.quench(true);
   dead.step(1 / 60, makeScene());

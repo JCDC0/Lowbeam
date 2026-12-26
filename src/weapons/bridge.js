@@ -474,6 +474,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       }
       a.stallTime = Math.max(a.stallTime ?? 0, e.time);
       a.brake = 0;
+      if (fromPlayer && isUnit(a.kind) && !a.destroyed) a.playerHitAt = sim.time;
       if (fromPlayer && isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
     } else if (e.type === 'push') {
       a.vx += e.dvx;
