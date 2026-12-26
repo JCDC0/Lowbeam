@@ -4,9 +4,15 @@ Written by Claude (orchestrator) for Jc and for the next session. The plan is in
 `tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
 same branch.
 
-## Under way
+## Next: when Jc says "continue" (written 2026-12-27)
 
-Part A of `tasks/P33-1-what-the-playtest-left.md`, houses that are not boxes: branch `overhaul/p33-a`, worktree `opus1`, for 0.70.0. Its last commit says how far it is. After it: look at a town street by day and night, bake the map photo, docs, version.
+Everything is committed; 0.69.0 is pushed. No lane is running. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
+
+1. **0.70.0, the houses** (`tasks/P33-1-what-the-playtest-left.md`, Part A): branch `overhaul/p33-a`, worktree `opus1`, last commit `9018352`, 1,177 of 1,177 tests pass, not merged and not read by anyone yet. To do: read the diff, merge `overhaul/phase1` into it, look at town streets by day, dusk and night (no blank wall over 8 m toward a street, no bare strip deeper than 4 m before a house), measure the triangles (limit 15 % over 0.69.0 in the densest street), bake the map photo, docs, version, push.
+2. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
+3. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1 and 2. Jc may still change the regions.
+
+Worktrees `agy1` and `agy2` are free; how a lane is started stands under "How the lanes run". The play harness for looking at the game by script is in `tools/shots/` of `briefs` (`boot.js`, `play68.js`, `go68.js`, git-ignored): load the page, take one screenshot to wake the hidden pane, evaluate `boot.js`, wait for `ready68()` to say `play`.
 
 ## Play it
 
