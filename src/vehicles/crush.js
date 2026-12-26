@@ -43,7 +43,7 @@ vec3 crush(vec3 p, vec3 h, vec4 d) {
   float k = max(max(f, r), max(max(sl, sr), t));
   p.z += (-f * (0.85 + 0.22 * n) + r * (0.75 + 0.2 * n)) * clamp(h.z / 2.3, 0.6, 1.0);
   p.y += (f + r) * (0.13 * sin(p.z * 6.0 + p.x * 2.0) + 0.05 * n) * smoothstep(0.35, 0.8, p.y);
-  p.x += f * 0.16 * sin(p.z * 3.0 + 1.3) - 0.22 * (f * (a.x - b.x) + r * (a.y - b.y)) - (sl - sr) * (0.42 + 0.16 * n);
+  p.x += f * 0.16 * sin(p.z * 3.0 + 1.3) - 0.22 * (f * (a.x - b.x) + r * (a.y - b.y)) - (sl - sr) * (0.46 + 0.26 * n);
   p.y -= t * (0.4 + 0.14 * n + 0.12 * p.x);
   p.x += t * 0.12 * p.y;
   p += 0.035 * k * n * vec3(sign(p.x), 0.4, sign(p.z));
@@ -55,7 +55,7 @@ vec3 crushN(vec3 n, vec3 p, vec3 h, vec4 d) {
   float w = smoothstep(-0.55, 0.55, p.x / h.x);
   float f = smoothstep(h.z - 1.9, h.z - 0.3, p.z) * mix(b.x, a.x, w);
   float r = smoothstep(h.z - 1.7, h.z - 0.3, -p.z) * mix(b.y, a.y, w);
-  float s = 0.7 * (smoothstep(0.1, h.x, p.x) * a.z + smoothstep(0.1, h.x, -p.x) * b.z);
+  float s = 1.1 * (smoothstep(0.1, h.x, p.x) * a.z + smoothstep(0.1, h.x, -p.x) * b.z);
   float k = max(max(f, r), max(s, d.w * smoothstep(h.y * 0.4, h.y, p.y)));
   return normalize(n + k * 0.85 * vec3(sin(p.z * 9.0 + p.y * 13.0), sin(p.x * 11.0 + p.z * 7.0), sin(p.y * 12.0 - p.x * 9.0)));
 }
@@ -80,7 +80,7 @@ export function crushPoint(x, y, z, hx, hy, hz, dent, out) {
   const k = Math.max(f, r, sl, sr, t);
   z += (-f * (0.85 + 0.22 * n) + r * (0.75 + 0.2 * n)) * clamp(hz / 2.3, 0.6, 1);
   y += (f + r) * (0.13 * Math.sin(z * 6 + x * 2) + 0.05 * n) * smoothstep(0.35, 0.8, y);
-  x += f * 0.16 * Math.sin(z * 3 + 1.3) - 0.22 * (f * (dent[0] - dent[1]) + r * (dent[2] - dent[3])) - (sl - sr) * (0.42 + 0.16 * n);
+  x += f * 0.16 * Math.sin(z * 3 + 1.3) - 0.22 * (f * (dent[0] - dent[1]) + r * (dent[2] - dent[3])) - (sl - sr) * (0.46 + 0.26 * n);
   y -= t * (0.4 + 0.14 * n + 0.12 * x);
   x += t * 0.12 * y;
   out.x = x + 0.035 * k * n * Math.sign(x);
