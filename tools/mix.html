@@ -1,0 +1,137 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LOWBEAM mix check</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<style>body { background: #0c0e14; color: #d3dae4; font: 14px/1.6 monospace; padding: 20px; white-space: pre; }</style>
+<body>rendering a pursuit twice, this takes a minute or two...</body>
+<script type="module">
+/**
+ * Whether what happens is heard in a pursuit (P32-1, part E). A sound that is fine alone can be nothing in the mix: until 0.67.0 a car that blew up 40 m away made it 0.7 dB louder.
+ * Renders the engine at full throttle, three sirens, a rotor and a chase track through the game's own graph, with and without each effect, and says by how much
+ * the whole gets louder, how far the best octave stands out, and whether that is what is wanted. The result is also in `window.__mix`.
+ */
+import { AudioSystem } from '../src/audio/audio.js';
+import { CARS } from '../src/vehicles/specs.js';
+import { createVehicleState } from '../src/vehicles/physics.js';
+
+const SR = 48000;
+/** Seconds a sound has, and what is wanted: dB in its best octave. @type {[string, number, (a: any, t: number) => void][]} */
+const EVENTS = [
+  ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
+  ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
+  ['car blast 40 m', 6, (a, t) => a.blast(40, 0, 'car', t)],
+  ['car blast 100 m', 3, (a, t) => a.blast(100, 0, 'car', t)],
+  ['100 m, hidden', 1.5, (a, t) => a.blast(100, 0, 'car', t, { seen: false })],
+  ['tank 40 m', 9, (a, t) => a.blast(40, 0, 'tank', t)],
+  ['mine', 9, (a, t) => a.weapon('mine', t, {})],
+  ['shockwave', 9, (a, t) => a.weapon('shockwave', t, {})],
+  ['EMP', 9, (a, t) => a.weapon('emp', t, { target: true, targetD: 20 })],
+  ['mine dropped', 6, (a, t) => a.weapon('mineDrop', t, {})],
+  ['radio burst', 9, (a, t) => a.weapon('radio', t, {})],
+  ['scrap storm', 9, (a, t) => a.weapon('scrap', t, {})],
+  ['ghost', 6, (a, t) => a.weapon('ghost', t, {})],
+  ['heat dump', 9, (a, t) => a.weapon('dump', t, {})],
+  ['turbo winds up', 9, (a, t) => a.turbo('charge', { seconds: 2.4, sick: 1 }, t)],
+  ['turbo burst', 9, (a, t) => a.turbo('burst', { seconds: 2, sick: 0 }, t)],
+  ['shield', 8, (a, t) => a.item('shield', t)],
+  ['tire crew', 8, (a, t) => a.item('tireCrew', t)],
+  ['deflector', 8, (a, t) => a.item('deflector', t)],
+  ['welder', 4, (a, t) => a.item('welder', t)],
+  ['case opens', 6, (a, t) => a.draft('open', t)],
+  ['ladder, a rung', 6, (a, t) => a.draft('rung', t, 1)],
+  ['ladder, it locks', 8, (a, t) => a.draft('lock', t, 2)],
+  ['case, a tick', 5, (a, t) => a.draft('tick', t, 2)],
+  ['case stops', 8, (a, t) => a.draft('works', t, 2)],
+  ['case taken', 6, (a, t) => a.draft('take', t)],
+  ['a coin', 6, (a, t) => a.cash(t)],
+  ['a crash', 9, (a, t) => a.impact(12, { at: t })],
+  ['escaped', 12, (a, t) => a.stinger('escaped', t)],
+];
+const GAP = 3;
+const total = EVENTS.length * GAP + 2;
+const OCTAVES = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
+const FRAME = 2400;
+const db = (/** @type {number} */ v) => 10 * Math.log10(v + 1e-12);
+
+const { tracks } = await (await fetch('../assets/music/tracks.json')).json();
+const file = tracks.find((/** @type {any} */ t) => /^chase/i.test(t.file)).file;
+const song = await (await fetch(`../assets/music/${file}`)).arrayBuffer();
+
+async function render(/** @type {boolean} */ events) {
+  // The same dice both times, or the noise of the bed would differ.
+  const { random } = Math;
+  let seed = 1;
+  Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  const ctx = new OfflineAudioContext(2, SR * total, SR);
+  const a = new AudioSystem();
+  await a.unlock(ctx);
+  const spec = CARS.find((c) => c.id === 'tsurugi') ?? CARS[0];
+  a.setCar?.(spec);
+  a.setMode('drive', 0);
+  const src = ctx.createBufferSource();
+  src.buffer = await ctx.decodeAudioData(song.slice(0));
+  Object.assign(src, { loop: true, loopStart: 40, loopEnd: 100 });
+  src.connect(a.bus.musicMode);
+  src.start(0, 40);
+  const state = Object.assign(createVehicleState(spec), { engineOn: true, rpm: spec.engine.redline * 0.82, throttle: 1, speed: 55, gear: 4, contact: true });
+  for (let t = 0.02; t < total; t += 0.25) {
+    a.update({
+      dt: 0.25, state, spec, boost: 0.8, view: 'chase', env: { forest: 0, town: 0.6, water: 0 }, pad: false, pursuit: true,
+      sirens: [0, 1, 2].map((k) => /** @type {any} */ ({ key: k + 1, pitch: 700 + 120 * Math.sin(t * 3 + k), gain: [0.5, 0.35, 0.25][k], pan: [0, -0.6, 0.6][k] })),
+      rotor: { rate: 11, gain: 0.3 },
+    }, t);
+  }
+  if (events) EVENTS.forEach(([, , play], i) => play(a, 1 + i * GAP));
+  const out = await ctx.startRendering();
+  Math.random = random;
+  return out.getChannelData(0);
+}
+
+/** Power by octave and frame of 50 ms. */
+function cells(/** @type {Float32Array} */ x, /** @type {number} */ from, /** @type {number} */ n) {
+  return OCTAVES.map((f) => {
+    const r = Math.exp((-Math.PI * f * 0.7) / SR);
+    const [c, q] = [Math.cos((2 * Math.PI * f) / SR) * r, Math.sin((2 * Math.PI * f) / SR) * r];
+    let [re, im, e] = [0, 0, 0];
+    const row = [];
+    for (let i = 0; i < n; i++) {
+      const v = re * c - im * q + x[from + i];
+      im = re * q + im * c;
+      re = v;
+      e += re * re + im * im;
+      if ((i + 1) % FRAME === 0) {
+        row.push((e * (1 - r) ** 2) / FRAME);
+        e = 0;
+      }
+    }
+    return row;
+  });
+}
+
+const without = await render(false);
+const withAll = await render(true);
+const n = Math.round((GAP - 0.4) * SR);
+const rows = EVENTS.map(([name, want], i) => {
+  const from = (1 + i * GAP) * SR;
+  const [a, b] = [cells(without, from, n), cells(withAll, from, n)];
+  let [best, octave, whole] = [-99, 0, -99];
+  for (let j = 0; j < a[0].length; j++) {
+    whole = Math.max(whole, db(b.reduce((s, r) => s + r[j], 0)) - db(a.reduce((s, r) => s + r[j], 0)));
+    OCTAVES.forEach((f, k) => {
+      const d = db(b[k][j]) - db(a[k][j]);
+      if (d > best) [best, octave] = [d, f];
+    });
+  }
+  return { name, want, best, octave, whole };
+});
+let e = 0;
+let top = 0;
+for (let i = SR; i < 4 * SR; i++) e += without[i] ** 2;
+for (const v of withAll) top = Math.max(top, Math.abs(v));
+const text = [
+  `the bed alone ${db(e / (3 * SR)).toFixed(1)} dBFS, loudest sample with everything ${(20 * Math.log10(top)).toFixed(1)} dBFS`, '',
+  ...rows.map((r) => `${r.best >= r.want ? 'ok     ' : 'TOO LOW'} ${r.name.padEnd(18)} best octave +${r.best.toFixed(1).padStart(4)} dB at ${String(r.octave).padStart(4)} Hz (wanted ${r.want})   whole +${r.whole.toFixed(1)} dB`),
+].join('\n');
+document.body.textContent = text;
+/** @type {any} */ (window).__mix = text;
+</script>
