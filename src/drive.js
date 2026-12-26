@@ -43,7 +43,7 @@ import { DoorsView } from './world/doors-view.js';
 import { BountyBank } from './race/bank.js';
 import { Boxes } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
-import { RARITIES } from './race/items.js';
+import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
 import { SPIN, reelAt, runHtml } from './ui/case-view.js';
 import { fineFor } from './race/pursuit.js';
@@ -3324,7 +3324,7 @@ export class Drive {
       if (scene.passes > 0 && this.run.mods.rush > 0 && !s.totaled) {
         this.arsenal.earn(scene.passes * this.run.mods.needle);
         s.n2o = Math.min(1, s.n2o + scene.passes * this.run.mods.rushBottle);
-        this.rushLeft = 1.2;
+        this.rushLeft = RUSH_TIME;
         this.proc('adrenaline');
       }
       const earn = this.nitrousEarn.step(dt, {

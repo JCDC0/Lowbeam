@@ -17,6 +17,9 @@ export const RARITIES = [
 /** How much power a powerup of each rarity gives. */
 export const POWER = [1, 2, 3.5, 6, 10];
 
+/** Seconds a surge of ADRENALINE lasts. */
+export const RUSH_TIME = 1.2;
+
 /** Diminishing return curve approaching `max`, reaching half of it at `half`. @param {number} max @param {number} half @param {number} p */
 export const sat = (max, half, p) => (max * p) / (p + half);
 
@@ -87,14 +90,14 @@ export const ITEMS = [
   },
   {
     id: 'adrenaline', name: 'ADRENALINE', tag: 'speed',
-    stat: (p) => `+${sat(16, 6, p).toFixed(1)} M/S2 ON MISS`,
-    more: (p) => `+${sat(0.6, 6, p).toFixed(2)} bar and 4 % nitrous on each near miss`,
+    stat: (p) => `+${Math.round(sat(16, 6, p) * RUSH_TIME * 3.6)} KM/H A NEAR MISS`,
+    more: (p) => `Oncoming or passed close: a surge, ${sat(0.6, 6, p).toFixed(2)} bar, some nitrous`,
     set: (m, p) => Object.assign(m, { rush: sat(16, 6, p), needle: sat(0.6, 6, p), rushBottle: 0.04 }),
   },
   {
     id: 'afterburner', name: 'AFTERBURNER', tag: 'speed',
-    stat: (p) => `${Math.round(sat(120, 6, p))} DMG/S JET BEHIND`,
-    more: (p) => `Within ${(5 + sat(16, 6, p)).toFixed(0)} m, half-cost nitrous in turbo burst`,
+    stat: (p) => `BURNS ${Math.round(sat(120, 6, p))} DAMAGE A SECOND`,
+    more: (p) => `Nitrous and turbo burn who is behind you, up to ${(5 + sat(16, 6, p)).toFixed(0)} m`,
     set: (m, p) => { m.flame = { reach: 5 + sat(16, 6, p), width: 1.6, dps: sat(120, 6, p), half: true }; },
   },
   {
@@ -105,20 +108,20 @@ export const ITEMS = [
   },
   {
     id: 'shield', name: 'FORCE FIELD', tag: 'armor',
-    stat: (p) => `BLOCKS 1 HIT / ${sec(45 / (1 + 0.25 * p))} S`,
-    more: (p) => (p >= 6 ? 'Also throws a free shockwave' : 'At power 6: throws a free shockwave'),
+    stat: (p) => `BLOCKS A HIT EVERY ${sec(45 / (1 + 0.25 * p))} S`,
+    more: (p) => (p >= 6 ? 'And throws everybody round you back' : 'From power 6 on it throws everybody round you back'),
     set: (m, p) => Object.assign(m, { shield: 45 / (1 + 0.25 * p), shieldWave: p >= 6 }),
   },
   {
     id: 'drone', name: 'REPAIR DRONE', tag: 'armor',
-    stat: (p) => `+${(sat(0.03, 10, p) * 100).toFixed(1)} % HULL / S`,
-    more: () => '4 s after last hit, mends to full',
+    stat: (p) => `MENDS ${(sat(0.03, 10, p) * 100).toFixed(1)} % A SECOND`,
+    more: () => 'From 4 s after the last hit, until the car is whole',
     set: (m, p) => { m.weld = sat(0.03, 10, p); },
   },
   {
     id: 'tireCrew', name: 'TIRE CREW', tag: 'armor',
-    stat: (p) => `FLATS IN ${sec(16 / (1 + 0.25 * p))} S`,
-    more: (p) => `Wheels ${sec((16 / (1 + 0.25 * p)) * 2.2)} s, ${pct(sat(0.7, 8, p))} faster recovery${p >= 3.5 ? ', ignores spikes' : ''}`,
+    stat: (p) => `FLATS FILL IN ${sec(16 / (1 + 0.25 * p))} S`,
+    more: (p) => `Wheels back in ${sec((16 / (1 + 0.25 * p)) * 2.2)} s, recovers faster${p >= 3.5 ? ', spikes do nothing' : ''}`,
     set: (m, p) => {
       const flat = 16 / (1 + 0.25 * p);
       Object.assign(m, { crew: { flat, gone: flat * 2.2 }, recover: 1 - sat(0.7, 8, p), deflect: p >= 3.5 ? 1 : 0 });
@@ -126,26 +129,26 @@ export const ITEMS = [
   },
   {
     id: 'scavenger', name: 'WRECK SCAVENGER', tag: 'armor',
-    stat: (p) => `+${pct(sat(0.6, 6, p))} HULL ON WRECK`,
-    more: (p) => `+${pct(sat(0.6, 6, p))} nitrous, ${p >= 10 ? 'all' : p >= 3.5 ? '2' : '1'} ${p >= 3.5 ? 'tires' : 'tire'}${p >= 6 ? ', better breakers' : ''}`,
+    stat: (p) => `+${pct(sat(0.6, 6, p))} HULL A TAKEDOWN`,
+    more: (p) => `+${pct(sat(0.6, 6, p))} nitrous, ${p >= 10 ? 'all' : p >= 3.5 ? '2' : '1'} ${p >= 3.5 ? 'tires' : 'tire'}${p >= 6 ? ', breakers drop boxes' : ''}`,
     set: (m, p) => Object.assign(m, { heal: sat(0.6, 6, p), mend: p >= 10 ? 4 : p >= 3.5 ? 2 : 1, breaker: p >= 6 }),
   },
   {
     id: 'phoenix', name: 'PHOENIX CHASSIS', least: 3,
-    stat: (p) => (p >= 10 ? 'RISE WITH FULL HULL' : 'RISE WITH HALF HULL'),
-    more: () => 'Once a run, out of a wreck or bust',
+    stat: (p) => (p >= 10 ? 'BACK FROM THE DEAD, WHOLE' : 'BACK FROM THE DEAD, HALF'),
+    more: () => 'Once a run a wreck or a bust drives on',
     set: (m, p) => Object.assign(m, { phoenix: true, phoenixHull: p >= 10 ? 1 : 0.5 }),
   },
   {
     id: 'ram', name: 'BATTERING RAM', tag: 'armor',
     stat: (p) => `+${pct(sat(3, 8, p))} RAM DAMAGE`,
-    more: (p) => (p >= 6 ? 'Over 200 km/h: nose takes no damage' : 'At power 6: free nose hits over 200 km/h'),
+    more: (p) => (p >= 6 ? 'Over 200 km/h your nose takes no damage' : 'From power 6 on your nose takes no damage over 200 km/h'),
     set: (m, p) => Object.assign(m, { ram: 1 + sat(3, 8, p), nose: p >= 6 }),
   },
   {
     id: 'tesla', name: 'TESLA COIL', tag: 'weapon',
-    stat: (p) => `${Math.round(18 + sat(60, 8, p))} DMG ARC / ${sec(14 / (1 + 0.2 * p))} S`,
-    more: (p) => `Stalls 0.7 s within ${Math.round(14 + sat(14, 8, p))} m${p >= 10 ? ', hits 3 cars' : p >= 3.5 ? ', hits 2 cars' : ''}`,
+    stat: (p) => `ZAPS POLICE EVERY ${sec(14 / (1 + 0.2 * p))} S`,
+    more: (p) => `By itself: ${Math.round(18 + sat(60, 8, p))} damage within ${Math.round(14 + sat(14, 8, p))} m${p >= 10 ? ', 3 cars at once' : p >= 3.5 ? ', 2 cars at once' : ''}`,
     set: (m, p) => {
       m.tesla = {
         cd: 14 / (1 + 0.2 * p),
@@ -159,8 +162,8 @@ export const ITEMS = [
   },
   {
     id: 'shrapnel', name: 'SHRAPNEL', tag: 'weapon',
-    stat: (p) => `${Math.round(sat(150, 8, p))} DMG WRECK BLAST`,
-    more: (p) => `Within ${(7 + sat(8, 8, p)).toFixed(0)} m, pushes 6 m/s, chains`,
+    stat: (p) => `WRECKS EXPLODE FOR ${Math.round(sat(150, 8, p))}`,
+    more: (p) => `Police you wreck hurt the others within ${(7 + sat(8, 8, p)).toFixed(0)} m, one after another`,
     set: (m, p) => { m.shrapnel = { range: 7 + sat(8, 8, p), damage: sat(150, 8, p), push: 6, delay: 0.18 }; },
   },
   {
@@ -186,20 +189,20 @@ export const ITEMS = [
   },
   {
     id: 'mirrorPaint', name: 'MIRROR PAINT', tag: 'armor', least: 2, from: 3,
-    stat: (p) => `REFLECTS 1 HIT / ${sec(24 / (1 + 0.15 * p))} S`,
-    more: () => 'Throws police EMP and shockwave back',
+    stat: (p) => `REFLECTS EVERY ${sec(24 / (1 + 0.15 * p))} S`,
+    more: () => 'Police EMPs and shockwaves hit their sender',
     set: (m, p) => { m.mirror = 24 / (1 + 0.15 * p); },
   },
   {
     id: 'magnet', name: 'COIN MAGNET',
-    stat: (p) => `+${sat(22, 6, p).toFixed(1)} M PULL REACH`,
-    more: (p) => `Coins and boxes, +${pct(sat(1.5, 8, p))} bounty`,
+    stat: (p) => `COINS FROM ${sat(22, 6, p).toFixed(0)} M FARTHER`,
+    more: (p) => `Boxes too, and +${pct(sat(1.5, 8, p))} bounty`,
     set: (m, p) => Object.assign(m, { reach: sat(22, 6, p), bounty: 1 + sat(1.5, 8, p) }),
   },
   {
     id: 'luckyCharm', name: 'LUCKY CHARM',
     stat: (p) => `+${(0.12 * p).toFixed(2)} LUCK`,
-    more: (p) => (p >= 10 ? 'Every box rolls rarity twice' : 'At power 10: rolls rarity twice'),
+    more: (p) => (p >= 10 ? 'Every box climbs twice, the better one counts' : 'From power 10 on every box climbs twice'),
     set: (m, p) => Object.assign(m, { luck: 0.12 * p, twice: p >= 10 }),
   },
   {
