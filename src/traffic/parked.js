@@ -20,13 +20,16 @@ const MIX = ['sedan', 'sedan', 'hatch', 'hatch', 'kei', 'kei', 'wagon', 'minivan
  * @typedef {{ x: number, y: number, z: number, yaw: number, pitch: number, roll: number, kind: import('./kinds.js').Kind, paint: number, state: 'far' | 'near' | 'hit', agent: import('./sim.js').Agent | null }} Slot
  */
 
-/** @param {ReturnType<typeof makeRng>} rng @param {Pick<Slot, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>} at @returns {Slot} */
-function slot(rng, at) {
-  const kind = /** @type {import('./kinds.js').Kind} */ (KIND_BY_ID.get(rng.pick(MIX)));
+/** What fits under a carport (`world/plots.js`). */
+const SMALL = ['kei', 'kei', 'keivan', 'keivan', 'keitruck', 'hatch'];
+
+/** @param {ReturnType<typeof makeRng>} rng @param {Pick<Slot, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'roll'>} at @param {string[]} [mix] @returns {Slot} */
+function slot(rng, at, mix = MIX) {
+  const kind = /** @type {import('./kinds.js').Kind} */ (KIND_BY_ID.get(rng.pick(mix)));
   return { ...at, kind, paint: rng.pick(kind.paint), state: 'far', agent: null };
 }
 
-/** The cars in the marked bays, most of them backed in. @param {import('../world/buildings.js').Building[]} buildings @returns {Slot[]} */
+/** The cars in the marked bays, most of them backed in, and the small ones at the houses. @param {import('../world/buildings.js').Building[]} buildings @returns {Slot[]} */
 export function lotSlots(buildings) {
   const rng = makeRng(6060);
   const out = [];
@@ -39,6 +42,8 @@ export function lotSlots(buildings) {
       out.push(slot(rng, { x: b.x + u * c + v * s, y: leanAt(b, u, v) + 0.32, z: b.z - u * s + v * c, yaw: b.yaw + (turned ? Math.PI : 0), pitch: Math.atan(dv), roll: Math.atan(du) }));
     }
   }
+  const home = makeRng(6062);
+  for (const b of buildings) for (const at of b.plot?.cars ?? []) out.push(slot(home, at, SMALL));
   return out;
 }
 

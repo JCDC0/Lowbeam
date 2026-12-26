@@ -1,5 +1,5 @@
 /**
- * Planting: street trees and planters on the city arterials, hedges before houses, potted plants by
+ * Planting: street trees and planters on the city arterials, potted plants by
  * shop doors, and grass, pampas and bamboo beside the country roads. Placed after everything else,
  * off every carriageway and clear of junctions, forecourts and what already stands. Only tree
  * trunks and planters are solid. Pure.
@@ -183,28 +183,16 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     }
   }
 
-  // Hedges before the houses and pots by the shop doors, in the building's own frame.
+  // Pots by the shop doors, in the building's own frame (what grows round a house is its plot's, `plots.js`).
   for (const b of buildings) {
-    if (b.kind !== 'house' && b.kind !== 'shop') continue;
+    if (b.kind !== 'shop') continue;
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     const at = (/** @type {number} */ u, /** @type {number} */ v) => ({ x: b.x + u * c + v * s, z: b.z - u * s + v * c });
     /** Off every road at its own height. */
     const open = (/** @type {{ x: number, z: number }} */ w, /** @type {number} */ y, /** @type {number} */ r) =>
       !ground.roads.carriageway(w.x, w.z, r, y) && !nearPad(w.x, w.z);
-    if (b.kind === 'house') {
-      if (b.seed % 2 || street >= MAX_STREET || (cityStyle(b.x, b.z) !== 'residential' && !hamletAt(b.x, b.z))) continue;
-      const len = b.w - 2.5;
-      // The gate is at one end.
-      const u = (b.seed % 4 ? 1 : -1) * 1.25;
-      const v = b.d / 2 + 1.2;
-      const mid = at(u, v);
-      const y = ground.at(mid.x, mid.z).h;
-      const ends = [-len / 2, 0, len / 2].map((e) => at(u + e, v));
-      if (!ends.every((w) => open(w, y, 0.4) && !taken(w.x, w.z, 0.3))) continue;
-      out.push({ kind: 'hedge', x: mid.x, y, z: mid.z, yaw: b.yaw, s: 1, len });
-      street++;
-    } else if (b.seed % 3 === 0) {
+    if (b.seed % 3 === 0) {
       const side = b.seed % 2 ? 1 : -1;
       for (let i = 0; i < 2 + (b.seed % 7) % 3; i++) {
         const w = at(side * (b.w / 2 - 0.4 - i * 0.45), b.d / 2 + 0.3);

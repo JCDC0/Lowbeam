@@ -14,6 +14,7 @@ import { placeForest } from './forest.js';
 import { HAMLETS, HOUSE, placeFields } from './fields.js';
 import { placeDeadEndBoards, placeHighway, placeLedgeRails } from './highway.js';
 import { filterVending, placeVending } from './vending.js';
+import { placePlots } from './plots.js';
 import { placeGreenery } from './greenery.js';
 import { POLE_LAMP, placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
@@ -44,7 +45,7 @@ import { SKIRT, ELEVATED } from './roads.js';
  * `kind` is block, tower, apartment, house, konbini, warehouse, garage, factory, garden, store or yard; `roof` is flat,
  * pitched, shed or saw.
  * @typedef {{ x: number, z: number, y: number, yaw: number, w: number, d: number, h: number, kind: string, roof: string, seed: number, sign: number,
- *   plinth?: number, lean?: number[], sides?: [boolean, boolean],
+ *   plinth?: number, lean?: number[], sides?: [boolean, boolean], plot?: import('./plots.js').Plot,
  *   cars?: { u: number, v: number }[],
  *   trees?: { u: number, v: number, s: number, kind: number }[],
  *   bench?: { u: number, v: number, alongZ: boolean },
@@ -232,7 +233,9 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const bridges = placeBridges(ground, circles, boxes);
   const highway = placeHighway(ground, boxes, circles, lights, deadEnds);
   if (kuroshio) placeLedgeRails(ground, fences.steps, highway.rails, boxes);
+  const plants = placePlots(ground, buildings, { circles, boxes, covers });
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
+  greenery.push(...plants);
   const breakers = placeBreakers(ground);
   for (const b of breakers) {
     const [fx, fz] = [Math.sin(b.yaw), Math.cos(b.yaw)];

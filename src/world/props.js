@@ -9,8 +9,11 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
+import { homeAtlas } from '../render/home-atlas.js';
 import { playAt } from './buildings.js';
-import { SHOP_SIGN_ATLAS, awningTexture, latticeTexture, metalTexture, parkingTexture, shopSignAtlas, shopfrontAtlas, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
+import { addHome } from './build-homes.js';
+import { isHome } from './homes.js';
+import { SHOP_SIGN_ATLAS, awningTexture, metalTexture, parkingTexture, shopSignAtlas, shopfrontAtlas, shutterTexture, signAtlas, windowTextures } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
 import { cityStyle } from './layout.js';
@@ -315,8 +318,6 @@ export function buildLamps(lamps, grid) {
 }
 
 const WALL_TINTS = [0xd8d2c4, 0xc9cdd2, 0xbfb4a2, 0xd6cbb8, 0xa9b0b6, 0xe2ddd2, 0xb8a990];
-const HOUSE_TINTS = [0xe4ddcc, 0xd2cab6, 0xc8ccc8, 0xbcae96, 0xe8e2d6, 0xa8a69c];
-const ROOF_TINTS = [0x3a3d44, 0x4a3530, 0x34404a, 0x575a5e, 0x5c3f2c];
 const METAL_TINTS = [0xc4cacd, 0xa9b4b8, 0x8fa3a8, 0xb8b0a0, 0x9ca88f, 0x7f97b0];
 const AWNING_TINTS = [0xc0281e, 0x1f7a3e, 0x1d4fa6, 0xd8781e, 0x6a3a22, 0x2a2c30];
 const SHOP_TINTS = [0xfff4e0, 0xe6f2ff, 0xffe8d8, 0xf4ffe8];
@@ -324,27 +325,37 @@ const TILE_LO = new THREE.Color(0xb5a48e);
 const TILE_HI = new THREE.Color(0x8d9a94);
 const _tile = new THREE.Color();
 const TOWN_CELL = 320;
+/** What is only seen from near by, window frames, gutters, washing and the plots, lies in squares of its own and is drawn up to here (from a square's middle), meters. */
+const FINE_CELL = 160;
+const FINE_FAR = 280;
 
 /** @param {ReturnType<typeof makeRng>} rng */
 const tileTint = (rng) => _tile.lerpColors(TILE_LO, TILE_HI, rng.next()).getHex();
 
 /**
- * Builds the town merged per 320 m cell with no new materials or draw calls.
+ * Builds the town merged per 320 m cell, and the fine things of its houses per 160 m.
  * @param {Building[]} buildings
  * @param {import('../render/bake.js').LightGrid} grid
- * @returns {THREE.Group}
+ * @returns {THREE.Group} its `userData`: `plots`, the group of the fine things, and `chunks`, the squares of both
  */
 export function buildTown(buildings, grid) {
   /** @type {Map<string, { b: MeshBuilder, x: number, z: number, n: number }>} */
   const cells = new Map();
-  for (const bd of buildings) {
-    const key = `${Math.floor(bd.x / TOWN_CELL)},${Math.floor(bd.z / TOWN_CELL)}`;
-    let cell = cells.get(key);
-    if (!cell) cells.set(key, (cell = { b: new MeshBuilder(), x: 0, z: 0, n: 0 }));
+  /** @type {typeof cells} */
+  const fine = new Map();
+  /** @param {typeof cells} map @param {number} size @param {Building} bd */
+  const cellOf = (map, size, bd) => {
+    const key = `${Math.floor(bd.x / size)},${Math.floor(bd.z / size)}`;
+    let cell = map.get(key);
+    if (!cell) map.set(key, (cell = { b: new MeshBuilder(), x: 0, z: 0, n: 0 }));
     cell.x += bd.x;
     cell.z += bd.z;
     cell.n++;
-    addBuilding(cell.b, bd);
+    return cell.b;
+  };
+  for (const bd of buildings) {
+    const b = cellOf(cells, TOWN_CELL, bd);
+    addBuilding(b, bd, isHome(bd) ? cellOf(fine, FINE_CELL, bd) : b);
   }
   const front = (/** @type {import('../render/textures.js').Front} */ kind) => {
     const t = windowTextures(kind);
@@ -352,11 +363,13 @@ export function buildTown(buildings, grid) {
   };
   const signTex = signAtlas(SIGN_COLORS);
   const shopSignTex = shopSignAtlas();
+  const homes = homeAtlas();
   const mats = {
     wall: front('wall'),
     wallBand: front('wallBand'),
     wallTile: front('wallTile'),
     wallFlat: front('wallFlat'),
+    home: psxLambert({ map: homes.map, emissiveMap: homes.emissive, emissive: 0xffffff, vertexColors: true, baked: true }),
     roof: psxLambert({ vertexColors: true, baked: true }),
     metal: psxLambert({ map: metalTexture(), vertexColors: true, baked: true }),
     shutter: psxLambert({ map: shutterTexture(), vertexColors: true, baked: true }),
@@ -366,20 +379,24 @@ export function buildTown(buildings, grid) {
     shopfront: psxBasic({ map: shopfrontAtlas(), vertexColors: true }),
     shopsign: psxLambert({ map: shopSignTex, emissiveMap: shopSignTex, emissive: 0xb0b0b0, baked: true }),
     awning: psxLambert({ map: awningTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
-    timber: psxLambert({ map: latticeTexture(), vertexColors: true, baked: true }),
     lot: psxLambert({ map: parkingTexture(), baked: true }),
   };
   const group = new THREE.Group();
   group.name = 'town';
-  /** @type {{ mesh: THREE.Mesh, x: number, z: number }[]} */
+  const plots = new THREE.Group();
+  plots.name = 'plots';
+  group.userData.plots = plots;
+  /** @type {{ mesh: THREE.Mesh, x: number, z: number, far?: number }[]} */
   const chunks = [];
   group.userData.chunks = chunks;
-  for (const [key, cell] of cells) {
-    const mesh = cell.b.mesh(mats);
-    bakeGeometry(mesh.geometry, grid);
-    mesh.name = `town-${key}`;
-    group.add(mesh);
-    chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n });
+  for (const [list, to, far] of /** @type {[typeof cells, THREE.Group, number | undefined][]} */ ([[cells, group, undefined], [fine, plots, FINE_FAR]])) {
+    for (const [key, cell] of list) {
+      const mesh = cell.b.mesh(mats);
+      bakeGeometry(mesh.geometry, grid);
+      mesh.name = `${to.name}-${key}`;
+      to.add(mesh);
+      chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n, ...(far ? { far } : {}) });
+    }
   }
   return group;
 }
@@ -415,8 +432,16 @@ function walls(b, key, hw, hd, h, uv, base, opts = {}) {
 
 const _lean = new THREE.Matrix4();
 
-/** @param {MeshBuilder} b @param {Building} bd */
-function addBuilding(b, bd) {
+/** @param {MeshBuilder} b @param {Building} bd @param {MeshBuilder} [fine] where a house's fine things go */
+function addBuilding(b, bd, fine = b) {
+  if (isHome(bd)) {
+    b.push(bd.x, bd.y, bd.z, bd.yaw);
+    if (fine !== b) fine.push(bd.x, bd.y, bd.z, bd.yaw);
+    addHome(b, fine, bd);
+    if (fine !== b) fine.pop();
+    b.pop();
+    return;
+  }
   const rng = makeRng(bd.seed);
   const hw = bd.w / 2;
   const hd = bd.d / 2;
@@ -427,12 +452,8 @@ function addBuilding(b, bd) {
   }
   const kind = bd.kind;
   if (kind === 'warehouse' || kind === 'garage' || kind === 'factory') shed(b, rng, bd, hw, hd);
-  else if (kind === 'house') house(b, rng, bd, hw, hd);
   else if (kind === 'konbini') konbiniBox(b, bd, hw, hd);
   else if (kind === 'shop') shophouse(b, rng, bd, hw, hd);
-  else if (kind === 'walkup') walkup(b, rng, bd, hw, hd);
-  else if (kind === 'townhouse') townhouse(b, rng, bd, hw, hd);
-  else if (kind === 'machiya') machiya(b, rng, bd, hw, hd);
   else if (kind === 'parking') parking(b, rng, bd, hw, hd);
   else if (kind === 'garden') garden(b, rng, bd, hw, hd);
   else if (kind === 'store') store(b, rng, bd, hw, hd);
@@ -937,167 +958,6 @@ function office(b, rng, bd, hw, hd) {
 }
 
 /**
- * Draws a hipped or gabled roof with 0.6 m eaves (fascia and gutter included inside 0.60 m)
- * and a tiled ridge beam.
- * @param {MeshBuilder} b @param {number} hw @param {number} hd @param {number} h
- * @param {boolean} hipped @param {number} roofColor @param {number} wallColor @param {boolean} [alongZ]
- */
-function pitchedRoof(b, hw, hd, h, hipped, roofColor, wallColor, alongZ = false) {
-  const e = 0.54;
-  const o = 0.6;
-  const ridgeH = h + Math.min(alongZ ? hw : hd, 4) * (alongZ ? 0.72 : 0.6);
-  const rc = shadeRgb(roofColor, 1.0);
-  const rcHi = shadeRgb(roofColor, 1.15);
-  const rcDark = shadeRgb(roofColor, 0.75);
-  const fas = shadeRgb(0x3a3732, 0.95);
-  const gut = shadeRgb(0x28292c, 0.9);
-
-  if (alongZ) {
-    if (hipped) {
-      const rz = Math.max(0.6, hd - hw * 0.65);
-      vquad(b, 'roof', [-hw - e, h - 0.15, -hd - e], [-hw - e, h - 0.15, hd + e], [0, ridgeH, rz], [0, ridgeH, -rz], rc, rc, rcHi, rcHi);
-      vquad(b, 'roof', [hw + e, h - 0.15, hd + e], [hw + e, h - 0.15, -hd - e], [0, ridgeH, -rz], [0, ridgeH, rz], rc, rc, rcHi, rcHi);
-      b.setColor(roofColor);
-      b.tri('roof', [-hw - e, h - 0.15, hd + e], [hw + e, h - 0.15, hd + e], [0, ridgeH, rz]);
-      b.tri('roof', [hw + e, h - 0.15, -hd - e], [-hw - e, h - 0.15, -hd - e], [0, ridgeH, -rz]);
-      boxFaces(b, 'roof', 0, ridgeH + 0.08, 0, 0.24, 0.18, rz * 2 + 0.2, { bottom: false, base: 0x2c2e32 });
-    } else {
-      vquad(b, 'roof', [-hw - e, h - 0.15, -hd - e], [-hw - e, h - 0.15, hd + e], [0, ridgeH, hd + e], [0, ridgeH, -hd - e], rc, rc, rcHi, rcHi);
-      vquad(b, 'roof', [hw + e, h - 0.15, hd + e], [hw + e, h - 0.15, -hd - e], [0, ridgeH, -hd - e], [0, ridgeH, hd + e], rc, rc, rcHi, rcHi);
-      b.setColor(wallColor);
-      b.tri('roof', [-hw, h, hd], [hw, h, hd], [0, ridgeH, hd]);
-      b.tri('roof', [hw, h, -hd], [-hw, h, -hd], [0, ridgeH, -hd]);
-      boxFaces(b, 'roof', 0, ridgeH + 0.08, 0, 0.24, 0.18, (hd + e) * 2, { bottom: false, base: 0x2c2e32 });
-    }
-    vquad(b, 'roof', [-hw - o, h - 0.28, hd + e], [-hw - o, h - 0.28, -hd - e], [-hw - o, h - 0.14, -hd - e], [-hw - o, h - 0.14, hd + e], fas, fas, fas, fas);
-    vquad(b, 'roof', [hw + o, h - 0.28, -hd - e], [hw + o, h - 0.28, hd + e], [hw + o, h - 0.14, hd + e], [hw + o, h - 0.14, -hd - e], fas, fas, fas, fas);
-    vquad(b, 'roof', [-hw - o, h - 0.34, hd + e], [-hw - o, h - 0.34, -hd - e], [-hw - e, h - 0.28, -hd - e], [-hw - e, h - 0.28, hd + e], gut, gut, gut, gut);
-    vquad(b, 'roof', [hw + e, h - 0.28, hd + e], [hw + e, h - 0.28, -hd - e], [hw + o, h - 0.34, -hd - e], [hw + o, h - 0.34, hd + e], gut, gut, gut, gut);
-    return;
-  }
-
-  if (hipped) {
-    const rx = Math.max(0.6, hw - hd * 0.65);
-    vquad(b, 'roof', [-hw - e, h - 0.18, hd + e], [hw + e, h - 0.18, hd + e], [rx, ridgeH, 0], [-rx, ridgeH, 0], rc, rc, rcHi, rcHi);
-    vquad(b, 'roof', [hw + e, h - 0.18, -hd - e], [-hw - e, h - 0.18, -hd - e], [-rx, ridgeH, 0], [rx, ridgeH, 0], rc, rc, rcHi, rcHi);
-    b.setColor(roofColor);
-    b.tri('roof', [hw + e, h - 0.18, hd + e], [hw + e, h - 0.18, -hd - e], [rx, ridgeH, 0]);
-    b.tri('roof', [-hw - e, h - 0.18, -hd - e], [-hw - e, h - 0.18, hd + e], [-rx, ridgeH, 0]);
-    boxFaces(b, 'roof', 0, ridgeH + 0.08, 0, rx * 2 + 0.2, 0.18, 0.24, { bottom: false, base: 0x2c2e32 });
-  } else {
-    vquad(b, 'roof', [-hw - e, h - 0.18, hd + e], [hw + e, h - 0.18, hd + e], [hw + e, ridgeH, 0], [-hw - e, ridgeH, 0], rc, rc, rcHi, rcHi);
-    vquad(b, 'roof', [hw + e, h - 0.18, -hd - e], [-hw - e, h - 0.18, -hd - e], [-hw - e, ridgeH, 0], [hw + e, ridgeH, 0], rc, rc, rcHi, rcHi);
-    b.setColor(wallColor);
-    b.tri('roof', [hw, h, hd], [hw, h, -hd], [hw, ridgeH, 0]);
-    b.tri('roof', [-hw, h, -hd], [-hw, h, hd], [-hw, ridgeH, 0]);
-    boxFaces(b, 'roof', 0, ridgeH + 0.08, 0, (hw + e) * 2, 0.18, 0.24, { bottom: false, base: 0x2c2e32 });
-  }
-  vquad(b, 'roof', [-hw - e, h - 0.18, hd], [hw + e, h - 0.18, hd], [hw + e, h - 0.18, hd + e], [-hw - e, h - 0.18, hd + e], rcDark, rcDark, rcDark, rcDark);
-  vquad(b, 'roof', [hw + e, h - 0.18, -hd], [-hw - e, h - 0.18, -hd], [-hw - e, h - 0.18, -hd - e], [hw + e, h - 0.18, -hd - e], rcDark, rcDark, rcDark, rcDark);
-  vquad(b, 'roof', [-hw - e, h - 0.3, hd + o], [hw + e, h - 0.3, hd + o], [hw + e, h - 0.16, hd + o], [-hw - e, h - 0.16, hd + o], fas, fas, fas, fas);
-  vquad(b, 'roof', [hw + e, h - 0.3, -hd - o], [-hw - e, h - 0.3, -hd - o], [-hw - e, h - 0.16, -hd - o], [hw + e, h - 0.16, -hd - o], fas, fas, fas, fas);
-  vquad(b, 'roof', [-hw - e, h - 0.36, hd + e], [hw + e, h - 0.36, hd + e], [hw + e, h - 0.3, hd + o], [-hw - e, h - 0.3, hd + o], gut, gut, gut, gut);
-  vquad(b, 'roof', [-hw - e, h - 0.36, -hd - e], [hw + e, h - 0.36, -hd - e], [hw + e, h - 0.3, -hd - o], [-hw - e, h - 0.3, -hd - o], gut, gut, gut, gut);
-}
-
-/**
- * Adds a low garden wall with coping and a gate gap along `+Z`, keeping outer face at `hd + 0.56`.
- * @param {MeshBuilder} b @param {number} hw @param {number} hd @param {number} gateX @param {number} gateW
- */
-function gardenWall(b, hw, hd, gateX, gateW) {
-  const z = hd + 0.48;
-  const g0 = Math.max(-hw + 0.4, gateX - gateW / 2);
-  const g1 = Math.min(hw - 0.4, gateX + gateW / 2);
-  const wallBase = 0xb4afa4;
-  if (g0 - -hw > 0.35) {
-    boxFaces(b, 'roof', (-hw + g0) / 2, 0.5, z, g0 - -hw, 1.0, 0.16, { bottom: false, base: wallBase, topK: 1.12 });
-    boxFaces(b, 'roof', g0 - 0.12, 0.62, z, 0.24, 1.24, 0.18, { bottom: false, base: 0x908c84 });
-  }
-  if (hw - g1 > 0.35) {
-    boxFaces(b, 'roof', (g1 + hw) / 2, 0.5, z, hw - g1, 1.0, 0.16, { bottom: false, base: wallBase, topK: 1.12 });
-    boxFaces(b, 'roof', g1 + 0.12, 0.62, z, 0.24, 1.24, 0.18, { bottom: false, base: 0x908c84 });
-  }
-}
-
-/**
- * A two-storey house: hipped or gabled by seed, 0.6 m eaves with fascia and gutter, tiled ridge,
- * lean-to over the door, one bay window or balcony, and a low garden wall with a gate gap.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
- */
-function house(b, rng, bd, hw, hd) {
-  const h = Math.max(3, bd.h - 2.2);
-  const wallCol = rng.pick(HOUSE_TINTS);
-  const roofCol = rng.pick(ROOF_TINTS);
-  const u0 = rng.int(0, 7) / 8;
-  const v0 = rng.int(0, 7) / 8;
-  walls(b, 'wall', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE], wallCol, { underShade: true });
-  pitchedRoof(b, hw, hd, h, bd.seed % 2 === 0, roofCol, wallCol, false);
-
-  const doorSide = rng.chance(0.5) ? 1 : -1;
-  const dx = doorSide * Math.min(1.6, hw - 1.1);
-  b.setColor(0x5e4028);
-  b.quad('roof', [dx - 0.45, 0.04, hd + 0.03], [dx + 0.45, 0.04, hd + 0.03], [dx + 0.45, 2.05, hd + 0.03], [dx - 0.45, 2.05, hd + 0.03]);
-  b.setColor(0xfff0c8);
-  b.box('band', dx, 2.2, hd + 0.09, 0.2, 0.16, 0.12);
-  vquad(b, 'roof', [dx - 0.72, 2.52, hd], [dx + 0.72, 2.52, hd], [dx + 0.72, 2.34, hd + 0.55], [dx - 0.72, 2.34, hd + 0.55], shadeRgb(roofCol, 0.9), shadeRgb(roofCol, 0.9), shadeRgb(roofCol, 1.05), shadeRgb(roofCol, 1.05));
-  vquad(b, 'roof', [dx - 0.72, 2.34, hd + 0.55], [dx + 0.72, 2.34, hd + 0.55], [dx + 0.72, 2.48, hd], [dx - 0.72, 2.48, hd], shadeRgb(0x3a322a, 0.7), shadeRgb(0x3a322a, 0.7), shadeRgb(0x3a322a, 0.7), shadeRgb(0x3a322a, 0.7));
-  for (const bx of [dx - 0.62, dx + 0.62]) {
-    boxFaces(b, 'roof', bx, 2.15, hd + 0.2, 0.08, 0.42, 0.08, { top: false, bottom: false, base: 0x463a30 });
-  }
-
-  const fx = -doorSide * Math.min(1.5, hw - 1.2);
-  const fy = Math.min(h - 1.0, 2.7);
-  if (bd.seed % 3 === 0) {
-    boxFaces(b, 'roof', fx, fy, hd + 0.27, 2.1, 0.14, 0.54, { back: false, base: 0xd0cbc0, bottomK: 0.7 });
-    boxFaces(b, 'roof', fx, fy + 0.48, hd + 0.52, 2.1, 0.85, 0.08, { back: false, bottom: false, base: 0x4e5258 });
-  } else {
-    boxFaces(b, 'roof', fx, fy - 0.55, hd + 0.27, 1.75, 1.25, 0.54, { back: false, base: wallCol, bottomK: 0.7 });
-    b.setColor(0x283440);
-    b.quad('roof', [fx - 0.72, fy - 1.0, hd + 0.55], [fx + 0.72, fy - 1.0, hd + 0.55], [fx + 0.72, fy - 0.08, hd + 0.55], [fx - 0.72, fy - 0.08, hd + 0.55]);
-  }
-  gardenWall(b, hw, hd, dx, 1.3);
-}
-
-/**
- * A narrow townhouse: hipped or gabled by seed, 0.6 m eaves with fascia and gutter, tiled ridge,
- * recessed carport, door with lean-to, bay window or balcony, and a low garden wall with a gate gap.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
- */
-function townhouse(b, rng, bd, hw, hd) {
-  const h = Math.max(5, bd.h - 1.8);
-  const tint = rng.pick(HOUSE_TINTS);
-  const roofCol = rng.pick(ROOF_TINTS);
-  const u0 = rng.int(0, 7) / 8;
-  const v0 = rng.int(0, 7) / 8;
-  walls(b, 'wall', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE], tint, { underShade: true });
-  pitchedRoof(b, hw, hd, h, bd.seed % 2 === 0, roofCol, tint, true);
-
-  const left = rng.chance(0.5) ? 1 : -1;
-  const z = hd + 0.02;
-  const cp0 = left > 0 ? -hw + 0.3 : 0.25;
-  const cp1 = left > 0 ? 0.45 : hw - 0.3;
-  b.setColor(0x1c1e22);
-  b.quad('roof', [cp0, 0.02, z], [cp1, 0.02, z], [cp1, 2.3, z], [cp0, 2.3, z]);
-  vquad(b, 'roof', [cp0, 2.3, hd - 0.5], [cp1, 2.3, hd - 0.5], [cp1, 2.3, hd], [cp0, 2.3, hd], [0.06, 0.06, 0.07], [0.06, 0.06, 0.07], [0.1, 0.1, 0.11], [0.1, 0.1, 0.11]);
-  const dx = left > 0 ? hw - 0.9 : -hw + 0.9;
-  b.setColor(0x6a4a30);
-  b.quad('roof', [dx - 0.42, 0.02, z], [dx + 0.42, 0.02, z], [dx + 0.42, 2.08, z], [dx - 0.42, 2.08, z]);
-  b.setColor(0xfff0c8);
-  b.box('band', dx, 2.28, hd + 0.09, 0.18, 0.18, 0.12);
-  vquad(b, 'roof', [dx - 0.6, 2.48, hd], [dx + 0.6, 2.48, hd], [dx + 0.6, 2.32, hd + 0.55], [dx - 0.6, 2.32, hd + 0.55], shadeRgb(roofCol, 0.9), shadeRgb(roofCol, 0.9), shadeRgb(roofCol, 1.05), shadeRgb(roofCol, 1.05));
-
-  if (bd.seed % 3 === 0) {
-    boxFaces(b, 'roof', 0, 3.3, hd + 0.27, hw * 1.4, 0.16, 0.54, { back: false, base: 0xcfcac0, bottomK: 0.7 });
-    boxFaces(b, 'roof', 0, 3.82, hd + 0.51, hw * 1.4, 0.88, 0.08, { back: false, bottom: false, base: 0x4c5056 });
-  } else {
-    boxFaces(b, 'roof', 0, 3.7, hd + 0.26, Math.min(2.1, hw * 1.15), 1.25, 0.52, { back: false, base: tint, bottomK: 0.7 });
-    b.setColor(0x283440);
-    b.quad('roof', [-0.75, 3.25, hd + 0.53], [0.75, 3.25, hd + 0.53], [0.75, 4.18, hd + 0.53], [-0.75, 4.18, hd + 0.53]);
-  }
-  gardenWall(b, hw, hd, dx, 1.1);
-}
-
-/**
  * Warehouses, sheds, garages and factories: ribs every 5 m on front and first 6 m of sides,
  * door frames 0.25 m proud with canopies, downpipes, and roof vents.
  * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
@@ -1378,126 +1238,6 @@ function shophouse(b, rng, bd, hw, hd) {
     }
   }
   if (h > 9) rooftop(b, rng, hw, hd, h);
-}
-
-/**
- * Walk-up apartment block: open corridors as real 1.0 m deep recesses with rail and doors,
- * and an outside stair with landings inside the footprint.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
- */
-function walkup(b, rng, bd, hw, hd) {
-  const floors = Math.max(2, Math.round(bd.h / 3));
-  const h = floors * 3 + 0.5;
-  const cd = 1.0;
-  const tint = rng.pick(HOUSE_TINTS);
-  const wallCol = tileTint(rng);
-  const u0 = rng.int(0, 7) / 8;
-
-  b.push(0, 0, -cd / 2);
-  walls(b, 'wallTile', hw, hd - cd / 2, h, (len, hh) => [u0, 0, u0 + len / FACADE, hh / FACADE], wallCol, { underShade: true });
-  b.setColor(0x4a4c50);
-  b.quad('roof', [hw, h, -hd + cd / 2], [-hw, h, -hd + cd / 2], [-hw, h, hd - cd / 2], [hw, h, hd - cd / 2]);
-  if (h > 9) rooftop(b, rng, hw, hd - cd / 2, h);
-  b.pop();
-
-  const fz = hd - cd;
-  const stairW = 2.4;
-  const sx0 = -hw;
-  const sx1 = -hw + stairW;
-  const corrX0 = sx1;
-  const corrW = bd.w - stairW;
-  const corrMid = (corrX0 + hw) / 2;
-
-  boxFaces(b, 'roof', sx0 + 0.14, h / 2, hd - 0.14, 0.28, h, 0.28, { bottom: false, base: tint });
-  boxFaces(b, 'roof', sx1 - 0.14, h / 2, hd - 0.14, 0.28, h, 0.28, { bottom: false, base: tint });
-  vquad(b, 'roof', [hw, 0, fz], [hw, 0, hd], [hw, h, hd], [hw, h, fz], shadeRgb(tint, 0.72), shadeRgb(tint, 0.72), shadeRgb(tint, 0.96), shadeRgb(tint, 0.96));
-  vquad(b, 'roof', [-hw, 0, hd], [-hw, 0, fz], [-hw, h, fz], [-hw, h, hd], shadeRgb(tint, 0.72), shadeRgb(tint, 0.72), shadeRgb(tint, 0.96), shadeRgb(tint, 0.96));
-  boxFaces(b, 'roof', corrMid, 0.08, hd - cd / 2, corrW, 0.16, cd - 0.04, { back: false, bottom: false, left: false, right: false, base: 0x62605a });
-
-  for (let k = 0; k < floors; k++) {
-    const y = k * 3;
-    if (k > 0) {
-      boxFaces(b, 'roof', corrMid, y - 0.09, hd - cd / 2, corrW, 0.18, cd, { back: false, left: false, right: false, base: 0xc8c4bc, bottomK: 0.68 });
-      boxFaces(b, 'roof', corrMid, y + 0.5, hd - 0.06, corrW, 1.0, 0.12, { bottom: false, left: false, right: false, base: 0xe4e2dc });
-      boxFaces(b, 'roof', (sx0 + sx1) / 2, y - 0.08, hd - cd / 2, stairW, 0.16, cd, { back: false, left: false, right: false, base: 0xb4b0a8, bottomK: 0.68 });
-    }
-    if (k < floors - 1) {
-      const halfY = y + 1.5;
-      boxFaces(b, 'roof', (sx0 + sx1) / 2, halfY - 0.08, fz + 0.35, stairW * 0.9, 0.16, 0.68, { left: false, right: false, base: 0x9c9890, bottomK: 0.7 });
-      vquad(b, 'roof', [sx0 + 0.3, y, hd - 0.08], [sx0 + 0.3, halfY, fz + 0.35], [sx1 - 0.3, halfY, fz + 0.35], [sx1 - 0.3, y, hd - 0.08], shadeRgb(0x6e7074, 0.85), shadeRgb(0x6e7074, 0.9), shadeRgb(0x6e7074, 0.9), shadeRgb(0x6e7074, 0.85));
-      vquad(b, 'roof', [sx1 - 0.3, halfY, fz + 0.35], [sx0 + 0.3, halfY, fz + 0.35], [sx0 + 0.3, y + 3, hd - 0.08], [sx1 - 0.3, y + 3, hd - 0.08], shadeRgb(0x7c7e82, 0.9), shadeRgb(0x7c7e82, 0.9), shadeRgb(0x7c7e82, 1), shadeRgb(0x7c7e82, 1));
-    }
-    for (let x = sx1 + 1.8; x < hw - 0.8; x += 3.2) {
-      b.setColor(0x3a3530);
-      b.quad('roof', [x - 0.45, y + 0.05, fz + 0.02], [x + 0.45, y + 0.05, fz + 0.02], [x + 0.45, y + 2.08, fz + 0.02], [x - 0.45, y + 2.08, fz + 0.02]);
-      b.setColor(0x8c8880);
-      b.quad('roof', [x - 0.52, y + 2.08, fz + 0.02], [x + 0.52, y + 2.08, fz + 0.02], [x + 0.52, y + 2.18, fz + 0.02], [x - 0.52, y + 2.18, fz + 0.02]);
-      if (rng.chance(0.7)) {
-        b.setColor(0xfff0c0);
-        const ly = y + 2.74;
-        const lx = x + 0.88;
-        const lz = fz + 0.3;
-        b.quad('band', [lx - 0.12, ly, lz - 0.12], [lx + 0.12, ly, lz - 0.12], [lx + 0.12, ly, lz + 0.12], [lx - 0.12, ly, lz + 0.12]);
-      }
-    }
-  }
-  boxFaces(b, 'roof', 0, h - 0.25, hd - 0.06, bd.w, 0.5, 0.12, { left: false, right: false, base: 0xe4e2dc, bottomK: 0.72 });
-  vquad(b, 'roof', [-hw, h - 0.5, fz], [hw, h - 0.5, fz], [hw, h - 0.5, hd], [-hw, h - 0.5, hd], [0.09, 0.09, 0.1], [0.09, 0.09, 0.1], [0.14, 0.14, 0.15], [0.14, 0.14, 0.15]);
-}
-
-/**
- * Machiya: proud timber lattice front (+0.15 m), deep lower eave (0.58 m) with rafter ends,
- * and an upper floor stepped back 0.55 m with its own slatted lattice window.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
- */
-function machiya(b, rng, bd, hw, hd) {
-  const h = Math.max(5.5, bd.h - 1.6);
-  const lowH = 3.1;
-  const step = 0.55;
-  const plaster = 0xe2dacb;
-  const woodDark = 0x543a26;
-
-  walls(b, 'wall', hw, hd, lowH, (len, hh) => [0, 0.5, len / FACADE, 0.5 + hh / FACADE], plaster, { underShade: true });
-  b.setColor(woodDark);
-  b.quad('timber', [-hw, 0, hd + 0.02], [hw, 0, hd + 0.02], [hw, lowH, hd + 0.02], [-hw, lowH, hd + 0.02], [0.015, 0.5, 0.016, 0.501]);
-
-  const lx0 = -hw + 0.25;
-  const lx1 = hw - 1.45;
-  b.setColor(0x9e7d5a);
-  b.quad('timber', [lx0, 0.18, hd + 0.15], [lx1, 0.18, hd + 0.15], [lx1, 2.68, hd + 0.15], [lx0, 2.68, hd + 0.15], [0, 0, (lx1 - lx0) / 1.2, 2.5 / 1.2]);
-  b.setColor(woodDark);
-  b.quad('roof', [lx1, 0.18, hd + 0.15], [lx1, 0.18, hd], [lx1, 2.68, hd], [lx1, 2.68, hd + 0.15]);
-  b.quad('roof', [lx0, 0.18, hd], [lx0, 0.18, hd + 0.15], [lx0, 2.68, hd + 0.15], [lx0, 2.68, hd]);
-  b.quad('roof', [lx0, 2.68, hd + 0.15], [lx1, 2.68, hd + 0.15], [lx1, 2.68, hd], [lx0, 2.68, hd]);
-  b.quad('roof', [lx0, 0.18, hd], [lx1, 0.18, hd], [lx1, 0.18, hd + 0.15], [lx0, 0.18, hd + 0.15]);
-
-  const door = hw - 0.72;
-  b.setColor(0x1d2a4a);
-  b.quad('awning', [door - 0.56, 1.5, hd + 0.16], [door + 0.56, 1.5, hd + 0.16], [door + 0.56, 2.48, hd + 0.16], [door - 0.56, 2.48, hd + 0.16], [0, 0, 0.3, 1]);
-  if (bd.seed % 3 === 0) {
-    b.setColor(0xff3a1e);
-    b.box('band', Math.max(-hw + 0.35, door - 0.85), 2.0, hd + 0.36, 0.36, 0.56, 0.36);
-  }
-
-  vquad(b, 'roof', [-hw - 0.25, 3.55, hd], [hw + 0.25, 3.55, hd], [hw + 0.25, 3.0, hd + 0.58], [-hw - 0.25, 3.0, hd + 0.58], shadeRgb(0x3a3d44, 0.9), shadeRgb(0x3a3d44, 0.9), shadeRgb(0x3a3d44, 1.08), shadeRgb(0x3a3d44, 1.08));
-  vquad(b, 'roof', [-hw - 0.25, 2.98, hd + 0.58], [hw + 0.25, 2.98, hd + 0.58], [hw + 0.25, 3.45, hd], [-hw - 0.25, 3.45, hd], shadeRgb(0x322820, 0.65), shadeRgb(0x322820, 0.65), shadeRgb(0x322820, 0.65), shadeRgb(0x322820, 0.65));
-  const rafters = Math.max(4, Math.min(7, Math.round(bd.w / 1.3)));
-  for (let i = 0; i < rafters; i++) {
-    const rx = -hw + 0.35 + (i / (rafters - 1)) * (bd.w - 0.7);
-    boxFaces(b, 'roof', rx, 3.04, hd + 0.44, 0.08, 0.1, 0.22, { back: false, top: false, base: 0x4c3420 });
-  }
-
-  const ud = hd - step / 2;
-  b.push(0, lowH, -step / 2);
-  const uh = h - lowH;
-  walls(b, 'wall', hw, ud, uh, (len, hh) => [0, 0.5, len / FACADE, 0.5 + hh / FACADE], plaster, { underShade: true });
-  b.setColor(0x9a7a58);
-  b.quad('timber', [-hw * 0.72, 0.55, ud + 0.15], [hw * 0.72, 0.55, ud + 0.15], [hw * 0.72, Math.min(uh - 0.3, 1.75), ud + 0.15], [-hw * 0.72, Math.min(uh - 0.3, 1.75), ud + 0.15], [0, 0, (hw * 1.44) / 1.2, 1.2 / 1.2]);
-  b.setColor(woodDark);
-  b.quad('roof', [-hw * 0.72, 0.55, ud], [hw * 0.72, 0.55, ud], [hw * 0.72, 0.55, ud + 0.15], [-hw * 0.72, 0.55, ud + 0.15]);
-  b.quad('roof', [-hw * 0.72, Math.min(uh - 0.3, 1.75), ud + 0.15], [hw * 0.72, Math.min(uh - 0.3, 1.75), ud + 0.15], [hw * 0.72, Math.min(uh - 0.3, 1.75), ud], [-hw * 0.72, Math.min(uh - 0.3, 1.75), ud]);
-  pitchedRoof(b, hw, ud, uh, false, 0x3a3d44, plaster, false);
-  b.pop();
 }
 
 /**

@@ -73,12 +73,12 @@ const SQUARE = 256;
 /** From the middle of a piece of the world to its far corner, for the live map, which draws only what its camera sees. */
 const CHUNK_REACH = 240;
 
-/** Groups that take shadows and throw none: they lie on the ground. A tree's near shapes are made as the player comes and see to themselves (`build-trees.js`). */
-const FLAT_LYING = new Set(['terrain', 'roads', 'laybys']);
+/** Groups that take shadows and throw none: they lie on the ground, or are too small to be missed. A tree's near shapes are made as the player comes and see to themselves (`build-trees.js`). */
+const FLAT_LYING = new Set(['terrain', 'roads', 'laybys', 'plots']);
 const LIT_ONLY = new Set(['ocean', 'range', 'lamp-glow']);
 
 /** Groups whose meshes never change once built. */
-const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending', 'lamps']);
+const STILL = new Set(['terrain', 'roads', 'bridges', 'highway', 'fences', 'town', 'plots', 'fields', 'laybys', 'harbors', 'poles', 'guide-signs', 'vending', 'lamps']);
 
 /** Groups that also stay where they are put, though their arrays are read again. */
 const PLACED = new Set(['lots', 'stations', 'range']);
@@ -189,6 +189,7 @@ export class World {
     w.addChunks(poles.userData.chunks, SMALL.poles);
     const town = buildTown(w.scatter.buildings, w.grid);
     w.add(town);
+    w.add(town.userData.plots);
     w.groundChunks.push(...town.userData.chunks);
     const lots = buildLots(w.ground.lots, models, w.scatter.lights);
     w.add(lots);
