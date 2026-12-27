@@ -113,7 +113,7 @@ export function mapDataOf(world) {
         points.push([r.path.x[i], r.path.z[i], r.h?.[i]]);
       }
       if (r.path.closed) points.push([r.path.x[0], r.path.z[0], r.h?.[0]]);
-      const isRally = r.surface === 'gravel';
+      const isRally = r.surface === 'gravel' || r.surface === 'riverbed' || r.surface === 'ford';
       const isExpressway = r.hw >= 5 && !isRally;
       const isMountain = r.id === 'ss1' || r.id.startsWith('pass');
       const cls = r.def?.cls || (isRally ? 'rally' : isExpressway ? 'expressway' : isMountain ? 'mountain' : 'road');

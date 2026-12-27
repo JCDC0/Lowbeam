@@ -161,7 +161,7 @@ const DECK_RESET = 12;
 const PUMP_REACH = 3.6;
 const MAX_STEPS = 12;
 /** How well a place hides the player: a bay with a roof and walls, a deck overhead or a hideout's yard, and what a dead silent engine adds. */
-const HIDE = { bay: 4, cover: 2.5, silent: 1.6 };
+const HIDE = { bay: 4, cover: 2.5, gorge: 1.75, silent: 1.6 };
 /** A searching or patrolling unit makes out a dark, silent, standing car from this near (m): in the open, and in a bay. */
 const DARK_SEEN = { open: 16, bay: 5 };
 /** Seconds the starter turns, and a garage's rest between two repairs. */
@@ -1878,6 +1878,11 @@ export class Drive {
     return !!this.heliWorld?.covered(s.x, s.z, s.y);
   }
 
+  /** True inside the SUGI GORGE riverbed, which hides half as strongly as a deck overhead. @param {any} s */
+  inGorge(s) {
+    return this.world.ground.at(s.x, s.z, s.y + 1).road?.surface === 'riverbed';
+  }
+
   /**
    * How well the player is hidden (1 not at all): a bay counts for most (a roadside pit, open to the road, no more than a deck), but not one the police saw them drive into, and a stopped
    * engine adds to it anywhere.
@@ -1890,7 +1895,7 @@ export class Drive {
     if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
     if (!wasSeen && this.baySeen) this.toast('THEY SAW YOU GO IN', 2.5);
     this.bay = bay;
-    const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : 1;
+    const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : this.inGorge(s) ? HIDE.gorge : 1;
     const hidden = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
     this.hide = hidden > 1 ? hidden * this.run.mods.hide : 1;
   }
@@ -3712,7 +3717,7 @@ export class Drive {
       this.resetToRoad();
       this.toast('PULLED OUT OF THE WATER', 2.5);
     }
-    if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford') && s.speed > 1 && this.damageFx?.puffs) {
+    if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford' || s.surfFront === 'riverbed' || s.surfRear === 'riverbed') && s.speed > 1 && this.damageFx?.puffs) {
       const rate = Math.min(26, 6 + s.speed * 1.1);
       this.fordSpray = (this.fordSpray || 0) + rate * dt;
       const fx = Math.sin(s.yaw);
@@ -3795,7 +3800,7 @@ export class Drive {
     }
     this.hudAcc.vx = s.vx;
     this.hudAcc.vz = s.vz;
-    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford';
+    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford' || surf === 'riverbed';
     const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
     if (fxOn('sway')) {
       this.hudMotion.step(dt, { lat: this.hudAcc.lat, hit: this.hudAcc.hit, rough, speed: s.speed });

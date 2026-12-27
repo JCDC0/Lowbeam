@@ -372,7 +372,8 @@ export class Ground {
           // A lifted road stops shaping the ground once it is clear of it: that is the viaduct.
           if ((inf.lift || 0) > 0.5) w *= 1 - smoothstep(ELEVATED, ELEVATED + 1.6, inf.h - h);
           target = Math.min(inf.h, inf.low ?? Infinity) - SINK;
-          if (inf.road.surface === 'gravel' && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
+          if (heightFn === baseHeight && RIVERS.length && inf.road.def.ford && target > h && /** @type {any} */ (baseHeight)(x, z, true) - h > 0.05) w = 0;
+          if ((inf.road.surface === 'gravel' || inf.road.surface === 'riverbed' || inf.road.surface === 'ford') && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
         }
         for (const pad of flats) {
           if (Math.abs(x - pad.cx) > pad.hw + pad.hd + FLAT + BLEND) continue;

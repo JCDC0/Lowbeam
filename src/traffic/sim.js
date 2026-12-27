@@ -769,7 +769,7 @@ export class TrafficSim {
       if (d < min || d > max) continue;
       // As near as a civilian may appear, no patrol does where the player looks.
       if (this.crowded(lane, s, 30) || (d < SPAWN_MIN && this.watched(q, player))) continue;
-      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST, chutes: canTakeChute(kind), alleys: canTakeAlley(kind) })) continue;
+      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST, chutes: canTakeChute(kind), alleys: canTakeAlley(kind), fords: canTakeChute(kind) })) continue;
       const factor = this.rng.range(kind.speed[0], kind.speed[1]);
       const a = /** @type {Agent} */ ({
         id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: lane.limit * factor * 0.9, factor,
@@ -4036,7 +4036,7 @@ export class TrafficSim {
     a.routeTimer = ROUTE_EVERY;
     a.routeLane = a.lane;
     if (!goals.length) return;
-    const ways = { chutes: canTakeChute(a.kind), alleys: canTakeAlley(a.kind) };
+    const ways = { chutes: canTakeChute(a.kind), alleys: canTakeAlley(a.kind), fords: canTakeChute(a.kind) };
     const mouths = goals.every((g) => !mayTake(a.kind, g.lane.road.def)) ? this.mouths(a.kind, goals) : [];
     a.outside = mouths.length > 0 && !!goals[0].lane.road.def.alley;
     const r = this.net.route(a.lane, a.s, mouths.length ? mouths : goals, { maxCost: ROUTE_MAX, uturn: a.outside ? MOUTH_TURN : UTURN_COST, ...ways });

@@ -95,7 +95,7 @@ export function createVehicleState(spec) {
     // Oil poison, 0 to 1 (poison.js), and what a turbo's burst leaves of the torque.
     poison: 0, tired: 1,
     // Road wetness 0..1 (render/weather.js, B3), and seconds of wet brakes left after leaving a ford.
-    wet: 0, wetBrakes: 0,
+    wet: 0, wetBrakes: 0, wetBrakeScale: 0.6,
     // Nitrous (nitrous.js): the bottle 0..1 and whether it flows this step.
     n2o: 1, n2oOn: false, n2oDry: false,
   };
@@ -316,6 +316,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   s.surfFront = gp.surfF;
   s.surfRear = gp.surfR;
   const inFord = s.surfFront === 'ford' || s.surfRear === 'ford';
+  const inRiverbed = !inFord && (s.surfFront === 'riverbed' || s.surfRear === 'riverbed');
   const follow = climb(vF, gp.pitch) + climb(vL, gp.roll);
   s.landing = 0;
   if (!s.air) {
@@ -346,8 +347,12 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   }
   // Short hops keep the tires working: the suspension has some droop.
   s.contact = !s.air || s.y - gp.y < 0.12;
-  if (s.contact && inFord) s.wetBrakes = 3;
-  else s.wetBrakes = Math.max(0, s.wetBrakes - dt);
+  if (s.contact && (inFord || inRiverbed)) {
+    s.wetBrakes = 3;
+    s.wetBrakeScale = inRiverbed ? 0.5 : 0.6;
+  } else {
+    s.wetBrakes = Math.max(0, s.wetBrakes - dt);
+  }
   s.airTime = s.air ? s.airTime + dt : 0;
   if (s.air) s.press = 0;
   if (s.contact) {
@@ -530,7 +535,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   let brakeF = 0;
   let brakeR = 0;
   if (s.braking) {
-    const fb = spec.brake * brakeIn * Math.sign(vF) * wetFactor(sfF, s.wet) * (s.wetBrakes > 0 ? 0.6 : 1);
+    const fb = spec.brake * brakeIn * Math.sign(vF) * wetFactor(sfF, s.wet) * (s.wetBrakes > 0 ? (s.wetBrakeScale ?? 0.6) : 1);
     brakeF = -fb * 0.62;
     brakeR = -fb * 0.38;
   }
@@ -588,6 +593,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     const roll = ((sfF.roll + sfR.roll) / 2) * spec.rolling * W;
     Ff -= roll * clamp(vF / 0.5, -1, 1);
     if (inFord && Math.abs(vF) > 20) Ff -= Math.sign(vF) * m * (Math.abs(vF) - 20) * 2.4;
+    else if (inRiverbed && Math.abs(vF) > 27.5) Ff -= Math.sign(vF) * m * (Math.abs(vF) - 27.5) * 0.8;
     Ff -= W * Math.sin(s.pitch);
     Fl -= W * Math.sin(s.roll);
   }

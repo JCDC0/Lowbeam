@@ -363,12 +363,63 @@ const runOn = ([x, z], [nx, nz]) => {
   return [x + ((x - nx) / l) * MOUTH, z + ((z - nz) / l) * MOUTH];
 };
 
-const shortcuts = /** @type {RoadDef[]} */ (D.SHORTCUTS.map((s) => ({
-  ...SHORTCUT_BASE,
-  ...s,
-  points: [runOn(s.points[0], s.points[1]), ...s.points.slice(1, -1), runOn(s.points[s.points.length - 1], s.points[s.points.length - 2])],
-  surface: /** @type {'gravel'} */ (s.surface),
-})));
+/**
+ * Builds the SUGI GORGE riverbed road directly from `sugi-river` points so road and water stay aligned.
+ * Heights stay 0.21 to 0.49 m below water while easing the 1.6 m drops under 14 % grade.
+ * @returns {RoadDef}
+ */
+function buildSugiSawa() {
+  const river = D.RIVERS.find((r) => r.id === 'sugi-river');
+  const i0 = river.points.findIndex((p) => p[0] === 1147 && p[1] === -1943);
+  const i1 = river.points.findIndex((p) => p[0] === 2311 && p[1] === -1521);
+  const span = river.points.slice(i0, i1 + 1);
+  const points = span.map((p) => [p[0], p[1]]);
+  const levels = span.map((p) => p[2]);
+  const path = pathOf(points);
+  const ss = points.map(([x, z]) => path.nearest(x, z).s);
+  const h = levels.map((lv) => lv - 0.35);
+  const maxG = 0.135;
+  for (let pass = 0; pass < 16; pass++) {
+    for (let i = 0; i + 1 < h.length; i++) {
+      const lim = Math.max(0.01, (ss[i + 1] - ss[i]) * maxG);
+      const diff = h[i] - h[i + 1];
+      if (Math.abs(diff) > lim) {
+        const push = (Math.abs(diff) - lim) * 0.5 * Math.sign(diff);
+        h[i] -= push;
+        h[i + 1] += push;
+      }
+    }
+    for (let i = 0; i < h.length; i++) {
+      h[i] = Math.max(levels[i] - 0.49, Math.min(levels[i] - 0.21, h[i]));
+    }
+  }
+  return {
+    ...SHORTCUT_BASE,
+    shortcut: false,
+    id: 'sugi-sawa',
+    name: 'SUGI GORGE',
+    jp: '杉沢',
+    from: 'sugi-upper',
+    to: 'sugi-lower',
+    surface: 'riverbed',
+    hw: 4,
+    ford: true,
+    priority: 2.37,
+    points,
+    elev: ss.map((s, i) => [s, h[i]]),
+  };
+}
+
+const shortcuts = /** @type {RoadDef[]} */ ([
+  ...D.SHORTCUTS.map((s) => ({
+    ...SHORTCUT_BASE,
+    ...s,
+    shortcut: !(/** @type {any} */ (s).ford),
+    points: /** @type {any} */ (s).lowBridge ? s.points : [runOn(s.points[0], s.points[1]), ...s.points.slice(1, -1), runOn(s.points[s.points.length - 1], s.points[s.points.length - 2])],
+    surface: s.surface,
+  })),
+  buildSugiSawa(),
+]);
 
 export const TOLLS = D.TOLLS.map((t) => {
   const q = centerPath.sample(t.s);
@@ -740,7 +791,11 @@ export function cityStyle(x, z) {
 }
 
 /** @type {Record<string, string>} */
-export const AREA_JP = {};
+export const AREA_JP = {
+  'SUGI GORGE': '杉沢',
+  'INAHO LEVEE': '稲穂土手',
+  'OKU FORD': '奥川渡り',
+};
 for (const group of [
   [D.MAP, D.EXPRESSWAY, D.LOOP],
   D.INTERCHANGES,

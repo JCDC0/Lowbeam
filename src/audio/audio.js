@@ -785,7 +785,7 @@ export class AudioSystem {
       if (fx.wetTire) glide(fx.wetTire.gain.gain, rg.wetTire, t, 0.1);
     }
     if (fx.fordHiss) {
-      const inFord = s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford') && speed > 0.5;
+      const inFord = s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford' || s.surfFront === 'riverbed' || s.surfRear === 'riverbed') && speed > 0.5;
       glide(fx.fordHiss.gain.gain, inFord ? clamp(speed / 12, 0.18, 1) * 0.65 : 0, t, 0.08);
       if (inFord) glide(fx.fordHiss.filter.frequency, 1500 + speed * 110, t, 0.08);
     }

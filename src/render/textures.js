@@ -675,6 +675,40 @@ export function gravelTexture() {
   });
 }
 
+/** Wet riverbed stones and coarse gravel with no ruts, lines or asphalt. */
+export function riverbedTexture() {
+  return cached('riverbed', () => {
+    const S = 128;
+    const t = makeCanvas(S, S);
+    const g = t.getContext('2d');
+    const rng = makeRng(31);
+    const mottle = tileNoise(S, S, 8, 8, rng);
+    const specks = [[74, 78, 76], [62, 66, 68], [86, 84, 78], [52, 58, 62]];
+    const img = g.createImageData(S, S);
+    const data = img.data;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        const [r, gg, b] = rng.next() < 0.7 ? rng.pick(specks) : [68, 72, 74];
+        const k = 1 + mottle(x, y) * 0.28 + (rng.next() - 0.5) * 0.16;
+        const o = (y * S + x) * 4;
+        data[o] = clampByte(r * k);
+        data[o + 1] = clampByte(gg * k);
+        data[o + 2] = clampByte(b * k);
+        data[o + 3] = 255;
+      }
+    }
+    g.putImageData(img, 0, 0);
+    for (let i = 0; i < 110; i++) {
+      const r = rng.range(1.2, 3.4);
+      g.fillStyle = rng.chance(0.5) ? 'rgba(98,104,102,0.52)' : 'rgba(42,48,52,0.55)';
+      g.beginPath();
+      g.arc(rng.range(0, S), rng.range(0, S), r, 0, Math.PI * 2);
+      g.fill();
+    }
+    return canvasTexture(t, { repeat: true, smooth: true });
+  });
+}
+
 /**
  * Shared 256 px concrete base: cloudy `0x8f8a7e`, form lines every 2 m, recessed tie holes
  * and dark streaks running down from the top edge.

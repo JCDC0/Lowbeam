@@ -204,12 +204,12 @@ export class TrafficNet {
    * link to take, a U-turn, or null when the goal is straight ahead on this lane. Null when no
    * goal is within `maxCost`.
    * @param {Lane} lane @param {number} s @param {{ lane: Lane, s: number }[]} goals
-   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean, alleys?: boolean }} [opts]
+   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean, alleys?: boolean, fords?: boolean }} [opts]
    * @returns {{ cost: number, first: null | { link: Link } | { uturn: Lane, s: number } } | null}
    */
-  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false, alleys = true } = {}) {
+  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false, alleys = true, fords = false } = {}) {
     if (!goals.length) return null;
-    const shut = (/** @type {import('../world/layout.js').RoadDef} */ to, /** @type {import('../world/layout.js').RoadDef} */ from) => (!chutes && to.chute && !from.chute) || (!alleys && to.alley && !from.alley);
+    const shut = (/** @type {import('../world/layout.js').RoadDef} */ to, /** @type {import('../world/layout.js').RoadDef} */ from) => (!chutes && to.chute && !from.chute) || (!alleys && to.alley && !from.alley) || (!fords && to.ford && !from.ford);
     // No way is shorter than the straight line.
     const { x, z } = this.sample(lane, s, _ra);
     if (goals.every((g) => Math.hypot(this.sample(g.lane, g.s, _rb).x - x, _rb.z - z) > maxCost + 60)) return null;
@@ -437,7 +437,7 @@ export class TrafficNet {
             const on = this.lane(across.road.id, away, Math.min(lane.index, this.inner(/** @type {Lane} */ (this.lane(across.road.id, away, 0)))));
             if (on && !lane.ends.some((e) => e.lane === on)) {
               /** @type {Link} */
-              const over = { lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur || across.road.def.chute ? 0 : 1 };
+              const over = { lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur || across.road.def.chute || across.road.def.ford ? 0 : 1 };
               if (across.road.def.cls === 'ramp') lane.ends.unshift({ ...over, top: CROSS_TOP });
               else lane.ends.push(over);
             }
@@ -451,14 +451,14 @@ export class TrafficNet {
             const departLane = this.lane(road.id, back, this.turnLane(depart0, right));
             if (!departLane || tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) continue;
             const mid = Math.max(0, throughS - 2);
-            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && !road.def.chute && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
+            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && !road.def.chute && !road.def.ford && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
           }
         } else if (!this.betweenEnds(road, other, pEnd)) {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
           for (const t of this.joinTargets(other, hit.s, arrive, turnLimit)) {
             // Two roads that meet at a corner: round it, not through its point.
             const ends = cls !== 'ramp' && other.def.cls !== 'ramp' ? this.turnEnds(lane, lane.length, t.lane, t.s, Math.max(0, lane.length - TURN_EARLY)) : { at: lane.length, toS: t.s };
-            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur || other.def.chute ? 0 : 1 });
+            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur || other.def.chute || other.def.ford ? 0 : 1 });
           }
         }
       }
@@ -558,7 +558,7 @@ export class TrafficNet {
             if (Math.abs(A[0] - C[0]) > 20 || Math.abs(A[1] - C[1]) > 20 || !cross(A, B, C, D)) continue;
             const hitA = ra.path.nearest(A[0], A[1], undefined, Math.round((A[2] - 12) / 2), Math.round((A[2] + 20) / 2));
             const hitB = rb.path.nearest(C[0], C[1], undefined, Math.round((C[2] - 12) / 2), Math.round((C[2] + 20) / 2));
-            if (ra.liftAt(hitA.s) > 2 || rb.liftAt(hitB.s) > 2) continue;
+            if (ra.liftAt(hitA.s) > 2 || rb.liftAt(hitB.s) > 2 || Math.abs(ra.heightAt(hitA.s) - rb.heightAt(hitB.s)) > 3) continue;
             if ((ra.bores.length && ra.boreAt(hitA.s)) || (rb.bores.length && rb.boreAt(hitB.s))) continue;
             intersections.push({ ra, sa: hitA.s, rb, sb: hitB.s, x: hitA.x, z: hitA.z });
           }
