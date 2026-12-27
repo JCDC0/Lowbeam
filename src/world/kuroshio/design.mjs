@@ -1131,7 +1131,7 @@ const ALLEY = /** @type {const} */ ({
 });
 /** Planks on piles, 1.9 m over the sea and on the beach where that is higher. No rail: the sea is the wall. */
 const PLANKS = /** @type {const} */ ({
-  name: 'TALA PLANK WAY', jp: 'タラ板橋', cls: 'street', surface: 'wood', hw: 2.8, walk: 0, lanes: 2, limit: 20, priority: 2.35, smooth: 10, maxGrade: 0.1, lines: 'none', tight: true,
+  name: 'TALA PLANK WAY', jp: 'タラ板橋', cls: 'street', surface: 'wood', hw: 2.8, walk: 0, lanes: 2, limit: 20, priority: 2.35, smooth: 10, maxGrade: 0.1, lines: 'none', tight: true, spur: true,
   deck: [[-1, 1.9], [999, 1.9]],
 });
 /** @type {[string, number[][]][]} */
@@ -1162,16 +1162,16 @@ export const QUARTER_ROADS = [
     ],
   },
   ...TALA_ALLEYS.map(([id, points]) => ({ ...ALLEY, id, name: 'TALA', jp: 'タラ', points })),
-  // The plank ways: from the port's road out over the water and back to the coast road, and the piece that closes the ring. The first may
-  // carry tricycles, for it leads through; nobody turns into the second of his own accord.
+  // The plank ways: from the port's road out over the water and back to the coast road, and the piece that closes the ring. Nobody but the
+  // police comes here: a tricycle that turned round at an end stood across the main road for it.
   {
-    ...PLANKS, id: 'tala-planks', traffic: [['tricycle', 1]],
+    ...PLANKS, id: 'tala-planks',
     points: [
       [-2265.2, 3026.6], [-2228, 3045], [-2187.6, 3065], [-2167.5, 3074.4], [-2151.6, 3088.5], [-2131.1, 3088.4], [-2104.9, 3073.8], [-2095.8, 3057.3],
       [-2101.1, 3037.4], [-2107.5, 3015.8], [-2112.6, 2982], [-2123.1, 2898.3],
     ],
   },
-  { ...PLANKS, id: 'tala-planks-ring', priority: 2.3, spur: true, points: [[-2167.4, 3071.7], [-2136, 3053.4], [-2104.4, 3035.1]] },
+  { ...PLANKS, id: 'tala-planks-ring', priority: 1.5, points: [[-2168.2, 3072.2], [-2136, 3053.4], [-2104.4, 3035.1]] },
 ];
 
 /** The city between and round its districts: built up as midtown, inland only. */
@@ -1307,7 +1307,7 @@ LOTS.push(
   { id: 'hide-tala-containers', kind: 'hide', model: 'hide_containers', name: 'TALA STACKS', road: 'tala-2', near: [-2008.6, 2680.4], side: 'right', w: 30, d: 14 },
   { id: 'hide-tala-boatshed', kind: 'hide', model: 'hide_boatshed', name: 'TALA BOAT SHED', road: 'tala-11', near: [-1948.4, 2708.8], side: 'right', w: 30, d: 14 },
 );
-LOTS.push({ id: 'pit-tala', kind: 'garage', model: 'garage_pit', name: 'VULCANIZING', sign: 'VULCANIZING', road: 'tala-ave', near: [-2171, 2808], side: 'left', w: 34, d: 10, slope: true });
+LOTS.push({ id: 'pit-tala', kind: 'garage', model: 'garage_pit', name: 'VULCANIZING', sign: 'VULCANIZING', road: 'tala-ave', near: [-2171, 2808], side: 'left', w: 34, d: 10, slope: true, tires: 0.5 });
 LOTS.push(...PITS.flatMap(([road, ...places]) => places.map(([x, z, side], i) => (
   { id: `pit-${road}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', road, near: [x, z], side: side === 'l' ? 'left' : 'right', w: 34, d: 10, slope: true }
 ))));

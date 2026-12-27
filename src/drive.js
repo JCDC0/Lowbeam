@@ -206,8 +206,8 @@ const FIRST_WORDS = [
 /** Liters in the tank of a car that was towed, at least. */
 const TOW_FUEL = 8;
 
-/** What everything on the car costs to mend, yen. @param {any} s */
-const mendCost = (s) => repairCost(s) + bodyCost(s);
+/** What everything on the car costs to mend, yen. @param {any} s @param {{ tires?: number }} [lot] the garage it stands in, which may have cheap tires */
+const mendCost = (s, lot) => repairCost(s) + bodyCost(s, lot?.tires);
 
 /** Whether a racer is in a street race or police chase now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
 const racesNow = (a) => (!!a.race && !a.race.done) || !!a.chase;
@@ -1884,14 +1884,16 @@ export class Drive {
   /** Through a garage, in a chase too: what is broken is mended on the way, for what the player has. @param {any} s */
   stepGarage(s) {
     if (this.bay?.kind !== 'garage' || s.totaled || this.time < this.garageAt + GARAGE_REST || !(s.blown || s.damage > 0.02 || battered(s))) return;
-    const cost = Math.min(this.money, mendCost(s));
+    const { lot } = this.bay;
+    const cost = Math.min(this.money, mendCost(s, lot));
+    const deal = (lot.tires ?? 1) < 1 && s.tires.some((/** @type {string} */ t) => t !== 'ok') ? '   TIRES HALF PRICE' : '';
     this.garageAt = this.time;
     this.money -= cost;
     store.set('money', this.money);
     this.mend(s);
     this.damageFx.dust(s.x, s.y, s.z, 10);
     audio.beep('go');
-    this.banner('REPAIRED', { sub: `¥${Math.round(cost).toLocaleString('en-US')}`, tone: 'good', seconds: 1.8 });
+    this.banner('REPAIRED', { sub: `¥${Math.round(cost).toLocaleString('en-US')}${deal}`, tone: 'good', seconds: 1.8 });
   }
 
   /** The key: stops the engine to hide and cool down, or starts it again. A push on the throttle, let go since, starts it too. @param {any} s @param {any} drive */
@@ -3537,7 +3539,7 @@ export class Drive {
 
     if (s.surfFront === 'water' && s.y < WATER_LEVEL - 0.5) {
       this.resetToRoad();
-      this.toast('PULLED OUT OF THE LAKE', 2.5);
+      this.toast('PULLED OUT OF THE WATER', 2.5);
     }
 
     // An EMP makes its own headlights stutter, too, though they come back at once.

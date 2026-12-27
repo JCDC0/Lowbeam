@@ -6,7 +6,7 @@ same branch.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 
-Everything is committed; 0.73.0 is pushed. No lane runs: the Helium quota ended on 2026-12-27 at about 18:25. Of P34-2 Part C there is still to do: the plank ways over the water, a hideout and a race through the alleys, tires for half the price at VULCANIZING, and that Rhinos keep out of the alleys. Then JIUWAN, UMINCHU and GATE TWO (Parts D and E). A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
+Everything is committed; 0.74.0 completes TALA (P34-2 Part C). No lane runs: the Helium quota ended on 2026-12-27 at about 18:25. Next Jc playtests; then the three towns in the city (`tasks/P34-3-three-towns.md`), then JIUWAN, UMINCHU and GATE TWO (P34-2, Parts D and E). A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
 
 1. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
 2. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1. Jc confirmed the regions on 2026-12-27. Part B (things that fly when hit) depends on nothing and runs beside 0.71.0.
@@ -51,6 +51,7 @@ Keys: 1 to 5 are the weapons found so far, U takes what a box holds and J leaves
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| TALA's planks, hiding spots, alley races, Rhinos kept out (0.74.0) | by script and tests. Not seen in the browser yet, not driven by hand |
 | TALA (0.73.0) | looked at by dusk and night, a heat 4 chase through it by script; it costs less a frame than downtown. Not driven by hand |
 | Three fishing ports (0.72.0) | looked at by dusk and night, a heat 4 chase through each by script. Not driven by hand |
 | Tunnels, mountain roads, chutes (0.71.0) | looked at by day, dusk, night and in a storm; a heat 5 chase through OKUYU by script, nobody left the tunnel. Not driven by hand, the echo not heard |

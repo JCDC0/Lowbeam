@@ -8,7 +8,7 @@
 import { CALL_WAIT } from './stations.js';
 import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
 import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed, stopFor } from './director.js';
-import { UNIT_BY_ID, canTakeChute } from './units.js';
+import { UNIT_BY_ID, canTakeAlley, canTakeChute, mayTake } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
 import { TOLLS } from '../world/layout.js';
@@ -71,6 +71,12 @@ export function canSpawnAt(spot, player, { fogFar, clear, minDist = SPAWN_MIN, v
   return false;
 }
 
+/** What a route may use for a kind; one not known yet may use all of it. @param {string} [kindId] */
+const routeOf = (kindId) => {
+  const kind = /** @type {any} */ (kindId && UNIT_BY_ID.get(kindId));
+  return { chutes: !kind || canTakeChute(kind), alleys: !kind || canTakeAlley(kind) };
+};
+
 export class Dispatcher {
   /**
    * @param {{
@@ -126,7 +132,6 @@ export class Dispatcher {
    */
   findStation(player, sight, kindId) {
     const net = this.traffic.net;
-    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
     const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
     if (!goals.length) return null;
     for (const st of this.stations.near(player)) {
@@ -137,7 +142,7 @@ export class Dispatcher {
         if (!canSpawnAt(bay, player, sight)) continue;
         const exit = this.traffic.roadOut(bay.x, bay.y, bay.z, bay.yaw);
         if (!exit) continue;
-        const route = net.route(exit.lane, exit.s, goals, { maxCost: STATION_RANGE, uturn: 45, chutes: allowChute });
+        const route = net.route(exit.lane, exit.s, goals, { maxCost: STATION_RANGE, uturn: 45, ...routeOf(kindId) });
         if (route && route.cost <= STATION_RANGE) return st;
       }
     }
@@ -216,7 +221,7 @@ export class Dispatcher {
    */
   pickBehind(player, playerLane, playerS, sight, kindId) {
     const net = this.traffic.net;
-    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
+    const allowed = (/** @type {import('../world/layout.js').RoadDef} */ def) => !kindId || mayTake(/** @type {any} */ (UNIT_BY_ID.get(kindId)), def);
     const yaw = player.yaw ?? 0;
     const viewYaw = sight.viewYaw ?? yaw;
     const fwdX = Math.sin(yaw);
@@ -238,7 +243,7 @@ export class Dispatcher {
       }
       return true;
     };
-    if (playerLane && (allowChute || !playerLane.road.def.chute)) {
+    if (playerLane && allowed(playerLane.road.def)) {
       const siblings = (net.byRoad.get(playerLane.road.id) || []).filter((l) => l.dir === playerLane.dir);
       for (let t = 0; t < 18; t++) {
         const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
@@ -257,7 +262,7 @@ export class Dispatcher {
       }
     }
     const ring = this.piecesInRing(player, BEHIND_MIN, behindMax)
-      .filter(({ p }) => (allowChute || !p.lane.road.def.chute) && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
+      .filter(({ p }) => allowed(p.lane.road.def) && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
     for (let t = 0; t < Math.min(16, ring.length); t++) {
       const { p } = ring[Math.floor(this.rand() * ring.length)];
       if (this.traffic.rallyRoad && p.lane.road.id === this.traffic.rallyRoad) continue;
@@ -284,7 +289,7 @@ export class Dispatcher {
    */
   pickSide(player, playerLane, sight, kindId) {
     const net = this.traffic.net;
-    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
+    const allowed = (/** @type {import('../world/layout.js').RoadDef} */ def) => !kindId || mayTake(/** @type {any} */ (UNIT_BY_ID.get(kindId)), def);
     const yaw = player.yaw ?? 0;
     const fwdX = Math.sin(yaw);
     const fwdZ = Math.cos(yaw);
@@ -292,7 +297,7 @@ export class Dispatcher {
     const twinId = playerLane?.road.def.twin ?? '';
     const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
     const all = this.piecesInRing(player, SIDE_MIN, SIDE_MAX)
-      .filter(({ p }) => (allowChute || !p.lane.road.def.chute) && p.lane.road.id !== ownId && p.lane.road.id !== twinId
+      .filter(({ p }) => allowed(p.lane.road.def) && p.lane.road.id !== ownId && p.lane.road.id !== twinId
         && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ > 0);
     if (!all.length) return null;
     const ramps = all.filter(({ p }) => p.lane.cls === 'ramp');
@@ -308,7 +313,7 @@ export class Dispatcher {
         if (d < SIDE_MIN || d > SIDE_MAX) continue;
         if (this.traffic.crowded(p.lane, s, 20)) continue;
         if (!canSpawnAt(q, player, sight)) continue;
-        if (goals.length && !net.route(p.lane, s, goals, { maxCost: 600, uturn: 45, chutes: allowChute })) continue;
+        if (goals.length && !net.route(p.lane, s, goals, { maxCost: 600, uturn: 45, ...routeOf(kindId) })) continue;
         return { lane: p.lane, s, speed: p.lane.limit, mode: 'side' };
       }
     }
@@ -326,7 +331,7 @@ export class Dispatcher {
    */
   pickOncoming(player, playerLane, sight, kindId) {
     if (!playerLane || playerLane.oneway) return null;
-    if (kindId && !canTakeChute(UNIT_BY_ID.get(kindId)) && playerLane.road.def.chute) return null;
+    if (kindId && !mayTake(/** @type {any} */ (UNIT_BY_ID.get(kindId)), playerLane.road.def)) return null;
     const net = this.traffic.net;
     const yaw = player.yaw ?? 0;
     const fwdX = Math.sin(yaw);
@@ -693,7 +698,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
 
   /** @param {import('../traffic/net.js').Lane} lane @param {number} s */
   const blocked = (lane, s) => {
-    if (lane.cls === 'ramp') return true;
+    if (lane.cls === 'ramp' || lane.road.def.alley) return true;
     const q = net.sample(lane, s, sampleBuf);
     if (police.roadblock && Math.hypot(q.x - police.roadblock.x, q.z - police.roadblock.z) <= DROP_BLOCK_RANGE) {
       return true;
@@ -733,7 +738,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
     for (const t of probes) {
       if (t > lookTime + 1e-6) continue;
       const loc = walkForward(lane, s, Math.max(0, speed) * t, next);
-      if (!loc || loc.lane.cls === 'ramp') return false;
+      if (!loc || loc.lane.cls === 'ramp' || loc.lane.road.def.alley) return false;
       const q = net.sample(loc.lane, loc.s, probeBuf);
       // It lets the cars go right over the lanes, on a viaduct too: only a deck above them is in the way.
       if (covered && covered(q.x, q.z, q.y)) return false;

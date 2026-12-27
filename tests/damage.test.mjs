@@ -47,6 +47,15 @@ test('a blow from the left dents the left side and bursts a tire on it', () => {
   assert.ok(d[5] > 0 && d[4] === 0);
 });
 
+test('a garage with cheap tires takes less for the tires and the same for the panels', () => {
+  const s = car();
+  s.hull = 0.5;
+  const panels = bodyCost(s);
+  s.tires = ['flat', 'gone', 'gone', 'flat'];
+  assert.equal(bodyCost(s, 0.5) - panels, (bodyCost(s) - panels) / 2);
+  assert.equal(bodyCost(s, 1), bodyCost(s));
+});
+
 test('a strip bursts the wheels that cross it; a flat car is slower, grips less, pulls aside and loses the wheel if driven on', () => {
   const s = car();
   spikeTires(s, spec, { x: 0.9, z: 0, nx: 1, nz: 0, len: 1.4 });

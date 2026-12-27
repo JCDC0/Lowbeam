@@ -298,7 +298,7 @@ export function buildLamps(lamps, grid) {
   for (const l of lamps) {
     const H = l.h ?? LAMP_HEIGHT;
     const reach = Math.hypot(l.hx - l.x, l.hz - l.z) || LAMP_REACH;
-    const tint = lensTint(l.c);
+    const tint = l.dark ? 0x23231f : lensTint(l.c);
     b.push(l.x, l.y, l.z, l.yaw);
     b.setColor(0xffffff);
     b.cylinder('pole', 0, H / 2, 0, 0.11, H, 6, 'y', { caps: false });

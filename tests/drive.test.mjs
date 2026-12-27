@@ -218,6 +218,28 @@ test('evading banner waits for heat 2, throttles to 20 s, and resets on start', 
   }
 });
 
+test('a garage with cheap tires says so and takes the lower price, for tires only', () => {
+  const s = drive.car.state;
+  const banners = [];
+  const { banner, bay, money } = drive;
+  drive.banner = (title, opts) => banners.push(opts.sub);
+  const visit = (lot, tires) => {
+    s.tires = tires;
+    s.hull = 0.9;
+    drive.money = 50000;
+    drive.garageAt = -Infinity;
+    drive.bay = { kind: 'garage', lot };
+    drive.stepGarage(s);
+    return 50000 - drive.money;
+  };
+  const flats = () => ['gone', 'gone', 'ok', 'ok'];
+  const full = visit({}, flats());
+  assert.equal(full - visit({ tires: 0.5 }, flats()), 2500);
+  visit({ tires: 0.5 }, ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(banners.map((b) => b.includes('TIRES HALF PRICE')), [false, true, false]);
+  Object.assign(drive, { banner, bay, money });
+});
+
 test('stepHiding toasts once when baySeen turns true', () => {
   const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hide' || p.lot.kind === 'hideout');
   assert.ok(lot, 'map has a lot with a bay');
@@ -1428,4 +1450,24 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
   driveAlong(35);
   assert.equal(weaponToasts(), 0, 'reloaded run at cap drops nothing');
   freshRun();
+});
+
+/** Guards that the police come after the player on planks without a rail, and do not cut across the sea: every one of them used to end up on its bed. */
+test('police follow onto the plank ways of TALA and stay out of the water', () => {
+  drive.start(CARS[3], 0);
+  drive.run.reset();
+  const s = putOn('tala-planks', 160);
+  drive.chaseProvoke = true;
+  driver.pedals = {};
+  let nearest = Infinity;
+  let deepest = Infinity;
+  for (let t = 0; t < 60 && (t < 1 || drive.police.active); t += 0.1) {
+    run(0.1);
+    for (const a of drive.traffic.agents.filter((o) => o.pursuit)) {
+      nearest = Math.min(nearest, Math.hypot(a.x - s.x, a.z - s.z));
+      deepest = Math.min(deepest, a.y);
+    }
+  }
+  assert.ok(nearest < 12, `the nearest came to ${nearest.toFixed(0)} m`);
+  assert.ok(deepest > 1, `one was at ${deepest.toFixed(1)} m`);
 });

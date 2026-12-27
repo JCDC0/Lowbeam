@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.74.0 (2026-12-27)
+
+The rest of TALA.
+
+- Plank ways on piles, 435 m, out over the sea and back to the coast road, without a rail. They rattle, and they are slippery in rain. The police follow you there and stay on them.
+- TALA BOATYARD is a hideout, and there are four hiding spots between the houses.
+- Street races through the alleys: two or three rounds in light cars, for twice the usual prize a kilometer. They start only while you are near.
+- Rhinos do not fit into the alleys. They wait at the way out.
+- VULCANIZING mends tires for half the price. Three street lamps in four in TALA are broken.
+- A tricycle that was bumped at the end of its street no longer drives off along the main road.
+
 ## 0.73.0 (2026-12-27)
 
 TALA (Jc: a slum area, a region other than Japan), a Filipino quarter on the hill over its port.

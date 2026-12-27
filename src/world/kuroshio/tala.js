@@ -6,6 +6,7 @@
 
 import { makeRng } from '../../core/rng.js';
 import { isTalaHome } from '../homes.js';
+import { hidesLot } from '../lots.js';
 import { banderitas, church, court, laundry } from '../street-life.js';
 import { QUARTERS } from './design.mjs';
 
@@ -36,8 +37,12 @@ export function placeTala(ground, buildings, { circles, boxes, solidBoxes, light
     const h = o.path.nearest(x, z);
     return Math.hypot(h.x - x, h.z - z) < o.hw + CROSSING;
   });
-  // A car swings into a pit from 40 m away.
-  const byLot = (/** @type {number} */ x, /** @type {number} */ z) => ground.lots.some((l) => Math.hypot(l.cx - x, l.cz - z) < 50);
+  // A car swings into a pit from 40 m away; into a yard between the houses it turns off the alley, and an empty alley would give it away.
+  const byLot = (/** @type {number} */ x, /** @type {number} */ z) => ground.lots.some((l) => {
+    const [dx, dz] = [x - l.cx, z - l.cz];
+    if (l.lot.kind === 'garage') return Math.hypot(dx, dz) < 50;
+    return hidesLot([l], x, z) || (Math.abs(dx * l.ux + dz * l.uz) < l.hw + 2 && Math.abs(dx * l.vx + dz * l.vz) < l.hd + 2);
+  });
   const [hill, field] = [QUARTERS[0].keep[0], QUARTERS[0].keep[1]];
   const avenue = /** @type {import('../roads.js').Road} */ (ground.roads.byId.get('tala-ave'));
   const facing = (/** @type {number} */ x, /** @type {number} */ z) => {

@@ -271,10 +271,10 @@ export function stepTires(s, dt) {
 /** Whether there is anything to mend besides the engine. @param {VehicleState} s */
 export const battered = (s) => s.hull < 0.995 || s.tires.some((t) => t !== 'ok');
 
-/** What new tires and straight panels cost, yen. @param {VehicleState} s */
-export function bodyCost(s) {
+/** What new tires and straight panels cost, yen. @param {VehicleState} s @param {number} [tires] the share of the usual price that tires cost here */
+export function bodyCost(s, tires = 1) {
   const wheels = s.tires.reduce((n, t) => n + (t === 'gone' ? 2500 : t === 'flat' ? 900 : 0), 0);
-  return Math.round(((1 - s.hull) * 9000 + wheels) / 100) * 100;
+  return Math.round(((1 - s.hull) * 9000 + wheels * tires) / 100) * 100;
 }
 
 /**

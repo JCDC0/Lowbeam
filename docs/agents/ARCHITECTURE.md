@@ -272,13 +272,17 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.73.0)
+## Current state (0.74.0)
 
-1247 tests pass; the type check is clean. By area:
+1264 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
 `kuroshio/tala.js` (pure) hangs flags and washing, sets church and court, and lays what flies at the road's edge (`clutter`), clear of crossings and pits. `traffic` on its roads names jeepney and tricycle; such roads are five times as full (`QUARTER_DENSITY`). An alley is cover: out of sight the police lose the player as fast as under a deck. The pit there is VULCANIZING.
+
+**TALA's planks and rules (0.74.0).** `tala-planks` and `tala-planks-ring` (surface `wood`, `deck` at 1.9 m, `hw` 2.8, no rail, `spur`: no traffic) go from the port's road out over the sea and back to the coast road. The police follow in their lanes there and never cut across (`shutOut` in `stepPursuit`). Wood holds a little less than concrete, far less when wet, and rattles (`plankKnocks`).
+A hideout (TALA BOATYARD) and four hiding spots stand among the houses. A police unit 2 m wide and over 1.5 m high (the Rhino) keeps out of alleys: `mayTake` in `police/units.js`, the `alleys` option of `net.route`, `mouths` in `sim.js` for where it waits.
+`RACE.alley` is a second class of street race, two or three rounds of one ring in light cars, only with the player within 300 m; the route never leads two ways at one place, and a race nobody gets on with for 20 s is called off. `Lot.tires` is the share of the usual price a garage takes for tires (0.5 at VULCANIZING). `Lamp.dark`: a broken street lamp, three in four in TALA.
 
 **Fishing ports (0.72.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part A), Kuroshio only.** `PORTS` in `kuroshio/design.mjs`: GYOKO (`legacy`, as it was) and TALA (420 m, 26 outriggers, a market, a boatyard), SHIOMI (small, in the north) and NISHIURA (trawlers, a wreck, a net loft). `harbors.js` makes quay, curb, pier heads, lamps, houses, racks, breakwaters and boats of each in its own frame (`u` along, `v` to the sea). The curb holds no car.
 Each has a road (`port-*`) that runs beside the quay, so it must be straight before the quay begins: a spline that swings wide there runs across the houses. And a second way out of gravel (`sc-*`). Ports are places on both maps, for courier jobs and for a weapon case. Boats are instanced by kind (`boat-models.js`) and rock in the vertex shader.
