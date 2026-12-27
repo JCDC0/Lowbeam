@@ -156,10 +156,10 @@ test('a Rhino is never sent into the chase from an alley, a cruiser is', () => {
   assert.ok(came.police > 20, `only ${came.police} cruisers`);
 });
 
-test('nobody lays a roadblock across an alley', () => {
+test('nobody lays a roadblock across an alley, a plank way or a chute, where nobody gets by', () => {
   const plan = (id) => planRoadblock({ lane: net.lane(id, 1, 0), s: -240, sample: (l, s, o) => net.sample(l, s, o) }, 5, () => 0.3);
   assert.ok(plan('tala-ave'));
-  assert.equal(plan('tala-9'), null);
+  for (const id of ['tala-9', 'tala-planks', 'sc-yuki1', 'sc-shiomi']) assert.ok(!plan(id), id);
 });
 
 test('a race goes round the alleys while the player is near, and most of its cars come home whole', () => {

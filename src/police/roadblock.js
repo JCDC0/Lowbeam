@@ -11,6 +11,8 @@ const NEAR = 250;
 const FAR = 400;
 /** Meters before a bore's entry portal where a roadblock may stand instead of inside it. */
 const PORTAL_BACK = 40;
+/** Half the width of a road (m) from which on a car fits by one that stands across it. */
+const NARROW = 3.6;
 /** How many units across a roadblock (the road is split into this many slots plus the gap). */
 const ACROSS = [2, 3];
 /** A roadblock is not set up where the player could watch it happen. */
@@ -30,8 +32,8 @@ const STRIP_DEPTH = 1.4;
 export function planRoadblock(ctx, heat, rand = Math.random) {
   if (heat < 4) return null;
   const { lane, s, sample } = ctx;
-  // Nobody parks across an alley: it has no room for a gap beside a car, and no Rhino goes in.
-  if (!lane || lane.road?.def?.alley) return null;
+  // Nobody parks across an alley, a plank way, a chute or a track: there is no room for a gap beside a car, and no Rhino goes into an alley.
+  if (!lane || lane.road.hw < NARROW) return null;
   let ahead = s + NEAR + rand() * (FAR - NEAR);
   if (lane.closed) ahead %= lane.length;
   else if (ahead >= lane.length - 20) return null;
