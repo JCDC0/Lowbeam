@@ -381,7 +381,7 @@ export class WatersView {
 
   /** The columns of basalt that stand along a gorge, a mesh every 160 m of it. @param {import('../render/bake.js').LightGrid} grid */
   addGorges(grid) {
-    const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+    const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide, skin: 'stone' });
     /** @type {Map<string, import('./basalt.js').Column[]>} */
     const parts = new Map();
     for (const k of this.waters.gorge) {
@@ -423,7 +423,7 @@ export class WatersView {
   addRiverStones() {
     const list = this.waters.riverStones || [];
     if (!list.length) return;
-    const mat = psxLambert({});
+    const mat = psxLambert({ skin: 'stone' });
     const mesh = buildRockInstances(this.rockGeo, mat, list, 'river-bank-stones');
     this.stats.triangles += triCount(this.rockGeo) * list.length;
     this.group.add(mesh);
@@ -467,8 +467,8 @@ export class WatersView {
 
   /** @param {import('../render/bake.js').LightGrid} grid */
   addFalls(grid) {
-    const rockMat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
-    const instRockMat = psxLambert({});
+    const rockMat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide, skin: 'stone' });
+    const instRockMat = psxLambert({ skin: 'stone' });
     const denseMat = makeFallWaterMaterial(this.fallDenseMap, this.uScroll, 1.0, 1.0, 'psx-fall-water-dense');
     const thinMat = makeFallWaterMaterial(this.fallThinMap, this.uScroll, 1.4, 0.92, 'psx-fall-water-thin');
     const poolMat = psxLambert({ map: this.waterMap, vertexColors: true, baked: true, wet: true, mirror: true, side: THREE.DoubleSide });

@@ -70,7 +70,7 @@ const SKY_IN_IT = /* glsl */ `
 
 /** @param {{ value: number }} uFlowT */
 export function makeRiverMaterial(uFlowT) {
-  const mat = psxLambert({ baked: true, wet: true, side: THREE.DoubleSide });
+  const mat = psxLambert({ baked: true, wet: true, skin: false, side: THREE.DoubleSide });
   const base = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     base.call(mat, shader, renderer);
