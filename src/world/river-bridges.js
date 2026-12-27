@@ -38,6 +38,7 @@ const cellKey = (/** @type {number} */ cx, /** @type {number} */ cz) => cx * HAS
  *   riverDir: [number, number],
  *   kind: 'beam' | 'low',
  *   crossingId: string,
+ *   face0?: number, face1?: number,
  * }} RiverSpan
  *
  * @typedef {{

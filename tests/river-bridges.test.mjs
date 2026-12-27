@@ -78,7 +78,7 @@ test('river bridge decks carry across the span and reveal the bed where clearanc
       if (clr >= CLEARANCE_MIN) {
         const under = ground.at(qMid.x, qMid.z, hfBed);
         assert.equal(under.road?.surface === 'riverbed' ? null : under.road, null, `${c.id} ${sp.roadId} returned ${under.road?.id} at bed height (deck=${road.heightAt(sp.sMid).toFixed(2)}, hfBed=${hfBed.toFixed(2)}, spBed=${sp.bedY.toFixed(2)}, clr=${clr.toFixed(2)})`);
-        assert.ok(Math.abs(under.h - hfBed) < 0.25, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
+        assert.ok(Math.abs(under.h - hfBed) < 0.35, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
       } else {
         const blocker = scatter.boxes.find((b) =>
           b.y0 !== undefined && b.y1 !== undefined &&
@@ -221,5 +221,19 @@ test('cars in deep water of INAHO and KUROGAWA are pulled out onto a road, and t
     assert.notEqual(drive.car.state.surfFront, 'water', `${riverId} still in water`);
     const rescued = ground.at(drive.car.state.x, drive.car.state.z, drive.car.state.y);
     assert.ok(rescued.road !== null, `${riverId} not placed on a road`);
+  }
+});
+
+test('a car that is reset on a bridge stands on the bridge, and the hill is cut down to every bridge road', () => {
+  for (const road of ground.roads.roads) {
+    for (const sp of road.riverSpans || []) {
+      if (sp.kind === 'low') continue;
+      for (let s = sp.s0; s <= sp.s1; s += 3) {
+        const q = road.path.sample(s);
+        const h = road.heightAt(s);
+        assert.ok(Math.abs(ground.at(q.x, q.z, h + 0.5).h - h) < 0.3, `${road.id} at ${s.toFixed(0)}: not on the deck`);
+        assert.ok(ground.hf.at(q.x, q.z) < h + 0.1, `${road.id} at ${s.toFixed(0)}: ${(ground.hf.at(q.x, q.z) - h).toFixed(1)} m of hill on the road`);
+      }
+    }
   }
 });

@@ -12,6 +12,7 @@ import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { curtains } from './basalt.js';
 import { buildRiver, makeRiverMaterial } from './build-rivers.js';
+import { mapReach } from './build-trees.js';
 
 /** @typedef {import('./waters.js').Waters} Waters */
 /** @typedef {import('./waters.js').FallWater} FallWater */
@@ -19,6 +20,8 @@ import { buildRiver, makeRiverMaterial } from './build-rivers.js';
 /** @typedef {import('./waters.js').CulvertArch} CulvertArch */
 
 const NEAR = 620;
+/** Water is seen as far as the air is clear: without it a lake is a pit. */
+const FAR = 1700;
 const DEEP = new THREE.Color(0x35565a);
 const LAKE_DEEP = new THREE.Color(0x28474c);
 const LAKE_EDGE = new THREE.Color(0x4f7276);
@@ -373,11 +376,11 @@ export class WatersView {
   }
 
   /** @param {THREE.Object3D} mesh @param {number[][]} spots */
-  put(mesh, spots) {
+  put(mesh, spots, near = NEAR) {
     const xs = spots.map((p) => p[0]);
     const zs = spots.map((p) => p[1]);
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    this.parts.push({ mesh, x: (x0 + x1) / 2, z: (z0 + z1) / 2, reach: Math.hypot(x1 - x0, z1 - z0) / 2 });
+    this.parts.push({ mesh, x: (x0 + x1) / 2, z: (z0 + z1) / 2, reach: near + Math.hypot(x1 - x0, z1 - z0) / 2 });
     this.group.add(mesh);
   }
 
@@ -389,7 +392,7 @@ export class WatersView {
       const mesh = buildRiver(w, mat, grid);
       this.stats.rivers++;
       this.stats.triangles += triCount(mesh.geometry);
-      this.put(mesh, w.points.map((p) => [p.x, p.z]));
+      this.put(mesh, w.points.map((p) => [p.x, p.z]), FAR);
     }
     this.addGorges(grid);
   }
@@ -442,9 +445,16 @@ export class WatersView {
     const list = this.waters.riverStones || [];
     if (!list.length) return;
     const mat = psxLambert({ skin: 'stone' });
-    const mesh = buildRockInstances(this.rockGeo, mat, list, 'river-bank-stones');
+    /** @type {Map<string, any[]>} */
+    const cells = new Map();
+    for (const st of list) {
+      const key = `${Math.floor(st.x / 240)},${Math.floor(st.z / 240)}`;
+      const cell = cells.get(key);
+      if (cell) cell.push(st);
+      else cells.set(key, [st]);
+    }
+    for (const cell of cells.values()) this.put(buildRockInstances(this.rockGeo, mat, cell, 'river-bank-stones'), cell.map((st) => [st.x, st.z]), 260);
     this.stats.triangles += triCount(this.rockGeo) * list.length;
-    this.group.add(mesh);
   }
 
   /** @param {import('../render/bake.js').LightGrid} grid */
@@ -479,7 +489,7 @@ export class WatersView {
       mesh.name = `lake-${lake.id || 'basin'}`;
       this.stats.lakes++;
       this.stats.triangles += triCount(geo);
-      this.put(mesh, ring);
+      this.put(mesh, ring, FAR);
     }
   }
 
@@ -855,7 +865,8 @@ export class WatersView {
   /** Per frame. @param {THREE.Camera} camera @param {ReturnType<typeof import('../render/daylight.js').skyLook>} look */
   update(camera, look) {
     const eye = camera.position;
-    for (const p of this.parts) p.mesh.visible = Math.hypot(p.x - eye.x, p.z - eye.z) < NEAR + p.reach;
+    const map = mapReach(camera);
+    for (const p of this.parts) p.mesh.visible = Math.hypot(p.x - eye.x, p.z - eye.z) < Math.max(p.reach, map && map + p.reach - NEAR);
     if (!this.mist) return;
     const dt = this._dtPending;
     this._dtPending = 0;

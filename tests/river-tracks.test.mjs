@@ -257,3 +257,17 @@ test('the low bridge of INAHO LEVEE has its slab under it', () => {
   const road = ground.roads.byId.get('inaho-dote-bridge');
   assert.ok(road.riverSpans?.some((/** @type {any} */ s) => s.kind === 'low'), 'no slab over INAHO RIVER');
 });
+
+test('nothing stands higher than SUGI GORGE in its own way: no ground, no boulder', () => {
+  const road = ground.roads.byId.get('sugi-sawa');
+  let worst = 0;
+  for (let s = 8; s < road.path.length - 8; s += 4) {
+    const q = road.path.sample(s);
+    for (const d of [-3.5, -1.8, 0, 1.8, 3.5]) worst = Math.max(worst, ground.hf.at(q.x + q.tz * d, q.z - q.tx * d) - road.heightAt(s));
+  }
+  assert.ok(worst < 0.12, `${worst.toFixed(2)} m of ground over the track`);
+  for (const st of ground.waters.riverStones) {
+    const h = road.path.nearest(st.x, st.z);
+    assert.ok(Math.hypot(h.x - st.x, h.z - st.z) > road.hw + st.sx / 2 || h.s < 1 || h.s > road.path.length - 1, `a stone in the track at ${st.x.toFixed(0)}, ${st.z.toFixed(0)}`);
+  }
+});

@@ -549,7 +549,7 @@ export class Drive {
     };
     const deck = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
     /** Under a deck, in a bore or in a bay: out of a searchlight, and heard as through a wall. @param {number} x @param {number} z @param {number} y */
-    this.covered = (x, z, y) => (roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5) || (roads.hasBores && !!roads.boreAt(x, z, y)) || !!bayAt(world.ground.lots, x, z);
+    this.covered = (x, z, y) => (roads.query(x, z, deck, 0, -Infinity, Infinity) && ((deck.lift || 0) > 2 || !!deck.road?.riverSpanAt(deck.s)) && deck.h > y + 2.5) || (roads.hasBores && !!roads.boreAt(x, z, y)) || !!bayAt(world.ground.lots, x, z);
     if (this.helis.length && this.heliViews[0].ok) {
       this.helis.forEach((h, i) => {
         world.add(this.heliViews[i].group);
@@ -1855,7 +1855,7 @@ export class Drive {
     const p = h.road.path.sample(h.s);
     let heading = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(heading - yaw)) > Math.PI / 2) heading += Math.PI;
-    this.car.place(p.x, p.z, heading, this.ground);
+    this.car.place(p.x, p.z, heading, this.ground, h.road.heightAt(h.s) + 0.5);
     this.rig.snap();
   }
 
@@ -2576,7 +2576,9 @@ export class Drive {
     // And from the sea the way back is up, to a bridge if that is nearest.
     const sea = this.world.ground.hf.at(s.x, s.z) < this.world.ground.waterLevelAt(s.x, s.z);
     const bore = roads.hasBores ? roads.boreAt(s.x, s.z, s.y) : null;
-    const deck = !bore && roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1) && (h.lift || 0) > 2;
+    // A track in the water shapes no ground, so `influence` does not know it.
+    const deck = !bore && roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1)
+      && ((h.lift || 0) > 2 || !!h.road.riverSpanAt(h.s) || h.road.surface === 'riverbed' || h.road.surface === 'ford');
     if (bore) {
       h.road = bore.road;
       h.s = bore.s;
@@ -2584,7 +2586,7 @@ export class Drive {
     const p = h.road.path.sample(h.s);
     let yaw = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(yaw - s.yaw)) > Math.PI / 2) yaw += Math.PI;
-    this.car.place(p.x, p.z, yaw, this.ground, bore || deck || sea ? h.road.heightAt(h.s) + 0.5 : -Infinity);
+    this.car.place(p.x, p.z, yaw, this.ground, h.road.heightAt(h.s) + 0.5);
     this.rig.snap();
   }
 

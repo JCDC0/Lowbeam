@@ -156,6 +156,10 @@ export function placeWaterside(ground) {
   lamp(SHED, 0, shedY + 2.75, SHED.deep + 1.1, [3.4, 1.25, 0.5], 17);
   /** The ground under both ends of each trunk. */
   const drift = DRIFT.map(([x, z, turn, long]) => [-0.5, 0.5].map((k) => hf.at(...spot(JETTY, x + Math.sin(turn) * long * k, z + Math.cos(turn) * long * k))));
+  DRIFT.forEach(([dx, dz, turn, long, thick], i) => {
+    const [x, z] = spot(JETTY, dx, dz);
+    boxes.push({ x, z, hx: thick / 2, hz: long / 2, yaw: JETTY.yaw + turn, y0: Math.min(...drift[i]) - 0.4, y1: Math.max(...drift[i]) + thick * 0.8 });
+  });
   /** Stones along the water's edge: [x, z, ground, size, turn]. @type {number[][]} */
   const stones = [];
   for (let i = 0; i < 46; i++) {

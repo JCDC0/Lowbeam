@@ -474,7 +474,7 @@ export function buildRiverBankProps(hf, rivers, roads = null) {
         if (drop > 0.08 && rng.chance(0.7)) {
           const u = rng.range(-0.75, 0.75) * Math.min(p.half[0], p.half[1]);
           const big = rng.range(0.9, 2.6);
-          stones.push({ x: p.x + p.nx * u, y: p.y - big * 0.1, z: p.z + p.nz * u, sx: big, sy: big * rng.range(0.6, 0.9), sz: big * rng.range(0.7, 1), yaw: rng.range(0, 6.28), pitch: rng.range(-0.3, 0.3), roll: rng.range(-0.3, 0.3), tint: rng.range(0.6, 0.95), wet: 1 });
+          if (!onRoad(p.x + p.nx * u, p.z + p.nz * u, p.y, big / 2 + 0.6)) stones.push({ x: p.x + p.nx * u, y: p.y - big * 0.1, z: p.z + p.nz * u, sx: big, sy: big * rng.range(0.6, 0.9), sz: big * rng.range(0.7, 1), yaw: rng.range(0, 6.28), pitch: rng.range(-0.3, 0.3), roll: rng.range(-0.3, 0.3), tint: rng.range(0.6, 0.95), wet: 1 });
         }
         nextStone += rng.range(3.6, 4.4) * (drop > 0.08 ? 0.5 : 1);
       }

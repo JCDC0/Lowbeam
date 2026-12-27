@@ -991,7 +991,7 @@ export const SHORTCUTS = [
   {
     id: 'oku-ford-e', name: 'OKU FORD', jp: '奥川渡り', from: 'oku', to: 'oku-ford', surface: 'gravel', hw: 3.4, ford: true,
     points: [[-2670, -2674], [-2666, -2636], [-2702, -2607], [-2748, -2602]],
-    elev: [[0, 161.6], [12, 161], [60, 155.9], [128, 148.7], [137, 148.58]],
+    elev: [[0, 161.6], [12, 161], [60, 155.7], [112, 150.4], [127, 149.2], [137, 148.58]],
     why: 'from OKU between onsen and ropeway down to the river ford',
   },
   {

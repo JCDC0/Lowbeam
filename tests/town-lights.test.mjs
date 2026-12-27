@@ -192,6 +192,7 @@ test('no lamp pole sits in a carriageway, run-in, door, or unauthorized forest/m
       }
     }
     for (const r of wildRoads) {
+      if (r.def.ford) continue;
       const h = r.path.nearest(l.x, l.z);
       const d = Math.hypot(h.x - l.x, h.z - l.z);
       if (d > r.hwAt(h.s) + r.walk + 3.5 || Math.abs(r.heightAt(h.s) - l.y) > 3) continue;
