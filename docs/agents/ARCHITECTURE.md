@@ -77,7 +77,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
   `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`, `clutter-view`, `boat-models`; `src/vehicles/{specs,upgrades,surfaces,
   physics,gauges,thermal,exhaust,damage,crush,poison,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{tune-samples,turbo-samples,weapon-samples,hearing,engine-dsp,engine-gas,damage-samples,env,songs,
-  soundtrack,library-rules,passby,contact-samples,siren,traffic-voices}.js`, `src/render/{resolution,takedown,warp,torn,ghost-path,field-cells,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
+  soundtrack,library-rules,passby,contact-samples,siren,traffic-voices}.js`, `src/render/{resolution,surface,takedown,warp,torn,ghost-path,field-cells,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*` (but the `-view` files), `src/traffic/{blasts,net,sim,kinds,manners,debris,break-up,parked,spasm}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
   `src/ui/pursuit.js`, `src/weapons/{arsenal,levels,look,skin,bridge}.js`. Tests import only pure modules (and the canvas painters with a mock context), but for `tests/drive.test.mjs`: it runs the real `Drive` with stand-ins for the page (`tests/drive-rig.mjs`), for what goes wrong between the parts.
 - A test that needs the island (the ground, the traffic net, the scatter) takes it from
@@ -91,6 +91,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
 - New models are close to ULTRAKILL's design and never blocky or cube-like (Jc, 0.65.0): chamfered, tapered, six or eight sided or round bodies, clamps, ribs, pipes, worn dark metal, one
   strong light from within, a silhouette known at once. Our own shapes, no copies.
 - Every material comes from `src/render/psx.js` (light pools, blocky texels).
+- No model has one flat shade (Jc, 0.77.0): 32 by 32 texels at least, on the level of the trees. A material without a `map` gets a surface by itself (`skin` in `psx.js`: chosen from its color, or 'stone', 'metal', 'wood', 'cloth', or false for what has to be plain).
 - Every typeface comes from `FONT` in `src/render/fonts.js` (canvas) or the `--font-*` variables in
   `style.css` (DOM). Never name a family directly, never fall back to a system font.
 - Code style: no single-line explanatory comments; doc comments on exported APIs and comments that
@@ -167,6 +168,11 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/build-resort.js`, `kuroshio/resort.js` | Hoshi Island's circuit (kerbs, grid, gantry, stands, pits) and its Ferris wheel |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js`, `boat-models.js` | Kuroshio's bridge cables, container port apron, the fishing ports with their houses, breakwaters and boats |
 | `src/world/waters.js`, `basalt.js`, `build-waters.js` | Rivers, lakes, fords and falls with their cliff of basalt (pure), and their meshes |
+| `src/world/build-rivers.js` | How running water looks: flow, foam, rapids in steps |
+| `src/world/river-bridges.js` | Where roads cross rivers, and the decks there (pure) |
+| `src/world/kuroshio/waterside.js`, `src/world/build-waterside.js` | Weir, beach, jetty, drowned village, footbridge, sluice gate (pure), and their meshes |
+| `src/render/surface.js` | The tile of four surfaces that models without a picture wear (pure) |
+| `tools/model-kit.mjs`, `make-police.mjs`, `make-squid-boat.mjs` | Models written as code: lofts, bent tubes, turned bodies, houses with round corners; each `make-*` writes its files in `assets/models/` |
 | `src/world/kuroshio/quarter.js`, `ryumon.js`, `temple.js`, `src/world/build-temple.js` | What the streets of a quarter have in common, the Chinatown's, its temple (pure) and its mesh |
 | `src/race/firecrackers.js` | Firecrackers across a street and their smoke (pure) |
 | `src/world/kuroshio/tala.js` | What hangs, stands and lies in TALA's streets (pure) |
@@ -275,7 +281,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.76.0)
+## Current state (0.77.0)
 
 1296 tests pass; the type check is clean. By area:
 
@@ -285,6 +291,10 @@ reads the evaluated mesh, so modifiers count as they appear.
 
 **Waters (0.76.0, Jc, `tasks/P34-4-rivers-falls-and-landforms.md`), Kuroshio only.** `waters.js` (pure) has rivers (`RIVERS`), lakes with a `level` of their own (`LAKES`) and falls (`FALLS`); `build-waters.js` draws them. Ask `ground.waterLevelAt(x, z)` for the height of the water, never `WATER_LEVEL`, inland.
 Up to 0.5 m deep the ground is `ford`: little grip, 25 m/s at most, spray, wet brakes for 3 s; civilians keep off roads with `ford`. TAKI FALLS stand beside SORA DOWNHILL at 2,380 m: two horseshoes (`bowls`) cut into the mountain (`inBowl` in `basalt.js`, asked by `terrain-shape.js`), basalt columns in the cut (`basaltColumns`), folded sheets of water (`curtains`). `sightWedge` keeps trees, houses, fences and signs out of the view from the road.
+
+**Rivers to the sea (0.77.0, Jc, `tasks/P34-5-rivers-to-the-sea.md`), Kuroshio only.** A river's points are x, z, the height of its water and half its width; the bed is cut into the land after the roads' own cuttings, so a road over it needs a deck: `riverCrossings` (`river-bridges.js`) finds every crossing, `road.riverSpanAt(s)` and `ground.riverBridges` say where, `scatter.js` puts abutments, piers and parapets there.
+Below a deck ask with a height (`ground.at(x, z, y)`), or you get the deck. `scours` deepen the bed where the 8 m cells would show through steep water. `gorge: true` lines a river with columns (`gorgeColumns`) and lamps; the fence there is solid but not drawn (`bare`).
+Roads in the water have `ford: true`: surface `ford` (25 m/s) or `riverbed` (34 m/s, SUGI GORGE), their height from `elev` as it stands; only what `canTakeChute` says follows there, no civilian and no racer. `lowBridge` is a slab 0.35 m over the water without a rail. In the gorge the evade bar fills 1.75 times as fast (`HIDE.gorge`).
 
 **RYUMON, the Chinatown (0.75.0, Jc, `tasks/P34-3-three-towns.md`), Kuroshio only.** A quarter without roads of its own: x -2742 to -2455, z 2290 to 2610. Houses `tang` in six designs (`homes.js`), a corner house has two fronts; gates, lanterns, signs (`ryumon.js`, `street-life.js`), a temple (`temple.js`, `build-temple.js`) in its `keep`. Each quarter has a random sequence of its own, so a change in one moves nothing in another. `placeQuarter` (`quarter.js`) lays what TALA's streets and these have in common.
 `race/firecrackers.js` (pure): four strings across the streets; who drives through sets one off, and for 7 s no police car sees through its smoke (`Drive.sightSolid`).
