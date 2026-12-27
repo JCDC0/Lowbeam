@@ -566,6 +566,8 @@ export class TrafficNet {
     }
 
     for (const ix of intersections) {
+      // Nobody hangs a traffic light where two alleys meet: who comes out of one gives way.
+      if (ix.ra.def.alley && ix.rb.def.alley) continue;
       let node = this.nodes.find((n) => Math.hypot(n.x - ix.x, n.z - ix.z) < 26);
       if (!node) {
         node = {
