@@ -120,6 +120,24 @@ export class Cash {
   }
 
   /**
+   * Drops a single coin into the world, for example when roadside clutter breaks.
+   * @param {number} x @param {number} y @param {number} z @param {number} [vx] @param {number} [vz]
+   */
+  drop(x, y, z, vx = 0, vz = 0) {
+    const way = this.rng.next() * Math.PI * 2;
+    const out = 1 + this.rng.next() * 2.5;
+    this.coins.push({
+      x, y, z,
+      vx: vx * 0.4 + Math.sin(way) * out,
+      vy: 4 + this.rng.next() * 2.5,
+      vz: vz * 0.4 + Math.cos(way) * out,
+      yaw: way, tip: 0, spin: (this.rng.next() - 0.5) * 16,
+      age: 0, down: false, from: null,
+    });
+    if (this.coins.length > CASH.max) this.coins.splice(0, this.coins.length - CASH.max);
+  }
+
+  /**
    * Lets the coins fall and gives them to whoever is there.
    * @param {number} dt @param {((x: number, z: number, y: number) => number) | null} groundAt
    * @param {{ x: number, y: number, z: number }} player @param {any[]} agents

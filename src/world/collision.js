@@ -22,9 +22,9 @@ const ABOVE = 0.3;
 const sameLevel = (shape, y) => (shape.y0 === undefined || y >= shape.y0 - BELOW) && (shape.y1 === undefined || y <= shape.y1 + ABOVE);
 /** @typedef {import('../vehicles/specs.js').CarSpec} CarSpec */
 
-const CELL = 16;
-const OFF = WORLD_HALF + 100;
-const W = Math.ceil((OFF * 2) / CELL);
+export const CELL = 16;
+export const OFF = WORLD_HALF + 100;
+export const W = Math.ceil((OFF * 2) / CELL);
 const RESTITUTION = 0.22;
 const FRICTION = 0.35;
 const EDGE = WORLD_HALF - 12;

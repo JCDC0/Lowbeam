@@ -1040,6 +1040,15 @@ export class AudioSystem {
     if (this.built) this.contacts?.crash(speed, pan, on, at ?? this.ctx.currentTime, { d, seen });
   }
 
+  /**
+   * A roadside clutter break sound (tin, wood or plastic) through `heardAt`.
+   * @param {import('./clutter-samples.js').ClutterSoundKind} kind
+   * @param {{ pan?: number, speed?: number, at?: number, d?: number, seen?: boolean }} [o]
+   */
+  clutter(kind, { pan = 0, speed = 15, at, d = 0, seen = true } = {}) {
+    if (this.built) this.contacts?.clutter(kind, pan, speed, at ?? this.ctx.currentTime, { d, seen });
+  }
+
   /** A car about to go past. @param {PassByEvent} ev @param {number} [at] */
   passbyVoice(ev, at) {
     if (this.built) this.contacts?.pass(ev, at ?? this.ctx.currentTime);

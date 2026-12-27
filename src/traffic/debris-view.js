@@ -19,7 +19,7 @@ const _s = new THREE.Vector3();
 const _c = new THREE.Color();
 
 /** Adds a 4x4 Bayer-dithered `aFade` dissolve on top of an already-patched PSX material. @param {THREE.Material} mat */
-function addFadeDither(mat) {
+export function addFadeDither(mat) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
   mat.onBeforeCompile = (shader, renderer) => {
