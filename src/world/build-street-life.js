@@ -309,6 +309,8 @@ export function buildStreetLife(items, grid = null) {
   const crossGlows = [];
   /** @type {{ mesh: THREE.Mesh, light: BakeLight | null, flare: THREE.InstancedMesh | null }[]} */
   const welders = [];
+  /** @type {Map<number, THREE.Group>} */
+  const firecrackerGroups = new Map();
   /** @type {THREE.Material[]} */
   const disposablesMat = [];
   /** @type {THREE.BufferGeometry[]} */
@@ -335,7 +337,22 @@ export function buildStreetLife(items, grid = null) {
       else normalGlows.push(g);
     }
 
+    const itemSolidHung = item.kind === 'firecrackers' ? bucket() : null;
+    const itemLineHung = item.kind === 'firecrackers' ? bucket() : null;
+
     for (const s of item.shapes) {
+      if (s.hung && itemSolidHung && itemLineHung) {
+        if (s.type === 'cyl') kindTris += addCyl(itemSolidHung, s, _itemM);
+        else if (s.type === 'box') kindTris += addBox(itemSolidHung, s, _itemM);
+        else if (s.type === 'line' && s.a && s.b) {
+          _col.setHex(s.color);
+          _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);
+          _vB.set(s.b[0], s.b[1], s.b[2]).applyMatrix4(_itemM);
+          pushVert(itemLineHung, _vA, _nrm.set(0, 1, 0), _col.r, _col.g, _col.b, 0, 0, _swayDir.x, _swayDir.y);
+          pushVert(itemLineHung, _vB, _nrm.set(0, 1, 0), _col.r, _col.g, _col.b, 0, 0, _swayDir.x, _swayDir.y);
+        }
+        continue;
+      }
       if (s.type === 'sign' && s.text) {
         const frame = { ...s, type: /** @type {const} */ ('box'), color: s.bg ? 0x581412 : 0x262c34 };
         kindTris += addBox(solidB, frame, _itemM);
@@ -412,6 +429,26 @@ export function buildStreetLife(items, grid = null) {
         pushQuad(target, _vA, _vB, _vC, _vD, s.color, s.phase ?? 0, s.sway);
         kindTris += 2;
       }
+    }
+    if (itemSolidHung && itemLineHung && (itemSolidHung.pos.length || itemLineHung.pos.length)) {
+      const hg = new THREE.Group();
+      hg.name = `firecrackers-${item.firecrackerId ?? item.seed}`;
+      if (itemSolidHung.pos.length) {
+        const geo = grid ? bakeGeometry(makeGeometry(itemSolidHung, false), grid) : noBake(makeGeometry(itemSolidHung, false));
+        const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+        hg.add(new THREE.Mesh(geo, mat));
+        disposablesGeo.push(geo);
+        disposablesMat.push(mat);
+      }
+      if (itemLineHung.pos.length) {
+        const geo = makeGeometry(itemLineHung, false);
+        const mat = psxLine({ vertexColors: true });
+        hg.add(new THREE.LineSegments(geo, mat));
+        disposablesGeo.push(geo);
+        disposablesMat.push(mat);
+      }
+      group.add(hg);
+      firecrackerGroups.set(item.firecrackerId ?? item.seed, hg);
     }
     trisByKind[item.kind] = (trisByKind[item.kind] ?? 0) + kindTris;
   }
@@ -494,11 +531,17 @@ export function buildStreetLife(items, grid = null) {
     }
   }
 
+  /** @param {number} id @param {boolean} hung */
+  function setFirecrackerHung(id, hung) {
+    const hg = firecrackerGroups.get(id);
+    if (hg) hg.visible = hung;
+  }
+
   function dispose() {
     group.parent?.remove(group);
     for (const g of disposablesGeo) g.dispose();
     for (const m of disposablesMat) m.dispose();
   }
 
-  return { group, update, trisByKind, lights, boxes, circles, dispose };
+  return { group, update, setFirecrackerHung, trisByKind, lights, boxes, circles, dispose };
 }

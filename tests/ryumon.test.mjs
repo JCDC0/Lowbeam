@@ -13,8 +13,11 @@ const { hidesLot } = await import('../src/world/lots.js');
 const { banderitas, church, court, laundry, GATE_CLEAR, GATE_HEIGHT, RYUMON_GATE_TEXT, RYUMON_SIDE_SIGNS, gate, lanterns } = await import('../src/world/street-life.js');
 const { TANG_DESIGNS, TANG_SIGNS, homeBoxes, homeLights, homeShape, isHome, isTalaHome, isTangHome } = await import('../src/world/homes.js');
 const { addHome } = await import('../src/world/build-homes.js');
-const { HOME_ATLAS, STRIPS, TILES, TANG_SIGN_TEXTS } = await import('../src/render/home-atlas.js');
+const { HOME_ATLAS, STRIPS, TILES, TANG_SIGN_TEXTS, WALL_SIGN_TEXTS, tileUv } = await import('../src/render/home-atlas.js');
 const { MeshBuilder } = await import('../src/render/builder.js');
+const { buildTemple } = await import('../src/world/build-temple.js');
+const { Firecrackers, FIRECRACKER_RULES } = await import('../src/race/firecrackers.js');
+const { placeBuildings } = await import('../src/world/buildings.js');
 
 const names = [...new Set([...LOTS, ...LANDMARK_MODELS].map((l) => l.model))];
 const models = Object.fromEntries(names.map((m) => [m, JSON.parse(readFileSync(new URL(`../assets/models/${m}.json`, import.meta.url), 'utf8'))]));
@@ -116,7 +119,28 @@ function houseTris(b) {
     tris: ((base.parts.get('home')?.pos.length ?? 0) + (fine.parts.get('home')?.pos.length ?? 0)) / 9,
     keys: [...base.parts.keys(), ...fine.parts.keys()],
     pos: [...(base.parts.get('home')?.pos ?? []), ...(fine.parts.get('home')?.pos ?? [])],
+    uv: [...(base.parts.get('home')?.uv ?? []), ...(fine.parts.get('home')?.uv ?? [])],
   };
+}
+
+function talaChecksum(buildings) {
+  let count = 0;
+  let hash = 2166136261;
+  const mix = (n) => {
+    const v = Math.round(n * 100);
+    hash = Math.imul(hash ^ (v & 0xffffffff), 16777619) >>> 0;
+  };
+  for (const b of buildings) {
+    if (!isTalaHome(b)) continue;
+    count++;
+    mix(b.x);
+    mix(b.y);
+    mix(b.z);
+    mix(b.w);
+    mix(b.d);
+    mix(b.yaw * 100);
+  }
+  return { count, hash };
 }
 
 function footprintOverlap(a, b) {
@@ -253,27 +277,156 @@ test('RYUMON lantern strings emit one pool light every third lantern, plus stack
   assert.equal(sample.lights.length, Math.floor((n + 1) / 3));
 });
 
-test('every tang design stays inside 1.5x a TALA house triangle average and lot bounds', () => {
+test('every tang design stays inside 2x a TALA house triangle average and lot bounds', () => {
   const talaHomes = w.buildings.filter(isTalaHome);
   let talaSum = 0;
   for (const b of talaHomes) talaSum += houseTris(b).tris;
   const talaAvg = talaSum / talaHomes.length;
-  const limit = talaAvg * 1.5;
+  const limit = talaAvg * 2.0;
 
   for (const design of TANG_DESIGNS.tang) {
     for (const mirror of [0, 1]) {
       let seed = 10 + mirror;
       while (homeShape({ kind: 'tang', w: 7.4, d: 9.6, h: 9, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat' }).design !== design) seed += 2;
-      const b = { kind: 'tang', w: 7.4, d: 9.6, h: 9, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat' };
+      const b = { kind: 'tang', w: 7.4, d: 9.6, h: 9, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat', corner: /** @type {[boolean, boolean]} */ ([false, false]) };
       b.h = homeShape(b).top;
       const built = houseTris(b);
       assert.ok(built.keys.every((k) => k === 'home'));
-      assert.ok(built.tris > 120 && built.tris <= limit, `${design} tris=${built.tris} > 1.5x talaAvg (${limit.toFixed(1)})`);
+      assert.ok(built.tris > 120 && built.tris <= limit, `${design} tris=${built.tris} > 2x talaAvg (${limit.toFixed(1)})`);
       for (let i = 0; i < built.pos.length; i += 3) {
         assert.ok(Math.abs(built.pos[i]) <= b.w / 2 + 1e-3, `${design} x=${built.pos[i]}`);
         assert.ok(Math.abs(built.pos[i + 2]) <= b.d / 2 + 1e-3, `${design} z=${built.pos[i + 2]}`);
       }
     }
+  }
+});
+
+test('TALA houses stay identical when RYUMON is removed from QUARTERS', () => {
+  const withRyu = talaChecksum(placeBuildings(g, [], [], [[1, 1, 1]]));
+  const idx = QUARTERS.findIndex((q) => q.id === 'ryumon');
+  assert.ok(idx >= 0);
+  const [removed] = QUARTERS.splice(idx, 1);
+  let withoutRyu;
+  try {
+    withoutRyu = talaChecksum(placeBuildings(g, [], [], [[1, 1, 1]]));
+  } finally {
+    QUARTERS.splice(idx, 0, removed);
+  }
+  assert.equal(withRyu.count, withoutRyu.count);
+  assert.equal(withRyu.hash, withoutRyu.hash);
+});
+
+test('every tang side and back has windows and corner houses are detected in RYUMON', () => {
+  const winRanges = ['tangWinDark', 'tangWinWarm', 'tangWinShut'].map((k) => tileUv(k));
+  const isWinUv = (u, v) => winRanges.some(([u0, v0, u1, v1]) => u >= u0 - 1e-4 && u <= u1 + 1e-4 && v >= v0 - 1e-4 && v <= v1 + 1e-4);
+  for (const design of TANG_DESIGNS.tang) {
+    let seed = 10;
+    while (homeShape({ kind: 'tang', w: 7.4, d: 9.6, h: 9, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat' }).design !== design) seed += 1;
+    for (const corner of /** @type {[boolean, boolean][]} */ ([[false, false], [true, false], [false, true]])) {
+      const b = { kind: 'tang', w: 7.4, d: 9.6, h: 9, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat', corner };
+      b.h = homeShape(b).top;
+      const built = houseTris(b);
+      let left = false;
+      let right = false;
+      let back = false;
+      for (let i = 0; i < built.pos.length; i += 9) {
+        const u = (built.uv[(i / 3) * 2] + built.uv[(i / 3 + 1) * 2] + built.uv[(i / 3 + 2) * 2]) / 3;
+        const v = (built.uv[(i / 3) * 2 + 1] + built.uv[(i / 3 + 1) * 2 + 1] + built.uv[(i / 3 + 2) * 2 + 1]) / 3;
+        if (!isWinUv(u, v)) continue;
+        const x0 = built.pos[i];
+        const x1 = built.pos[i + 3];
+        const x2 = built.pos[i + 6];
+        const z0 = built.pos[i + 2];
+        const z1 = built.pos[i + 5];
+        const z2 = built.pos[i + 8];
+        if (Math.abs(x0 - x1) < 0.01 && Math.abs(x1 - x2) < 0.01) {
+          if (x0 < -b.w * 0.35) left = true;
+          if (x0 > b.w * 0.35) right = true;
+        }
+        if (Math.abs(z0 - z1) < 0.01 && Math.abs(z1 - z2) < 0.01 && z0 < -b.d * 0.35) back = true;
+      }
+      assert.ok(left && right && back, `${design} corner=${corner} missing window face (L=${left} R=${right} B=${back})`);
+    }
+  }
+  const tang = w.buildings.filter(isTangHome);
+  assert.ok(tang.some((b) => b.corner?.[0] || b.corner?.[1]), 'no corner tang houses found');
+});
+
+test('RYUMON western edge sits at -2742 and oldtown-b19 has tang houses on both sides', () => {
+  const ryu = QUARTERS.find((q) => q.id === 'ryumon');
+  const minX = Math.min(...ryu.polygon.map((p) => p[0]));
+  assert.equal(minX, -2742);
+  assert.equal(zoneAt(-2720, 2480)?.id, 'ryumon');
+  const road = g.roads.byId.get('oldtown-b19');
+  assert.ok(road, 'oldtown-b19 missing');
+  let posSide = 0;
+  let negSide = 0;
+  for (const b of w.buildings.filter(isTangHome)) {
+    const h = road.path.nearest(b.x, b.z);
+    if (Math.hypot(h.x - b.x, h.z - b.z) > road.hw + 22) continue;
+    const q = road.path.sample(h.s);
+    const side = (b.x - q.x) * q.tz - (b.z - q.z) * q.tx;
+    if (side > 0) posSide++;
+    else negSide++;
+  }
+  assert.ok(posSide > 0 && negSide > 0, `oldtown-b19 sides pos=${posSide} neg=${negSide}`);
+});
+
+test('RYUMON temple fits inside keep disc (-2618, 2481) r 18, clear of roads, solid, <= 14000 tris', () => {
+  const temple = w.harbors.temple;
+  assert.ok(temple, 'temple missing');
+  assert.equal(temple.x, -2618);
+  assert.equal(temple.z, 2481);
+  assert.ok(temple.radius <= 18);
+  assert.ok(temple.boxes.length >= 1 && temple.circles.length >= 30);
+  const built = buildTemple(temple, null);
+  assert.ok(built.triangles > 1000 && built.triangles <= 14000, `temple triangles=${built.triangles}`);
+  for (const child of built.group.children) {
+    const pos = /** @type {any} */ (child).geometry.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) {
+      const d = Math.hypot(pos[i] - temple.x, pos[i + 2] - temple.z);
+      assert.ok(d <= 18.01, `temple vertex outside disc r=${d.toFixed(2)}`);
+      assert.equal(g.roads.carriageway(pos[i], pos[i + 2], 0.05, temple.y), false, `temple vertex on road at ${pos[i].toFixed(1)},${pos[i + 2].toFixed(1)}`);
+    }
+  }
+});
+
+test('firecrackers pure rule: set off once, sight blocked 7 s in 14 m disc, back after 300 m', () => {
+  const fc = new Firecrackers([{ id: 0, x: 10, y: 2, z: 20, yaw: 0, hw: 5 }]);
+  assert.equal(fc.stateOf(0), 'hung');
+  assert.equal(fc.blocksAt(10, 20, 3), false);
+  assert.equal(fc.trigger(0), true);
+  assert.equal(fc.trigger(0), false);
+  assert.equal(fc.stateOf(0), 'burning');
+  assert.equal(fc.blocksAt(10 + FIRECRACKER_RULES.smokeRadius - 0.5, 20, 3), true);
+  assert.equal(fc.blocksAt(10 + FIRECRACKER_RULES.smokeRadius + 0.5, 20, 3), false);
+  assert.equal(fc.blocksLine({ x: -10, y: 3, z: 20 }, { x: 30, y: 3, z: 20 }), true);
+  fc.step(3.1, { x: 10, z: 20 });
+  assert.equal(fc.stateOf(0), 'smoking');
+  assert.equal(fc.blocksAt(10, 20, 3), true);
+  fc.step(4.0, { x: 10, z: 20 });
+  assert.equal(fc.stateOf(0), 'spent');
+  assert.equal(fc.blocksAt(10, 20, 3), false);
+  fc.step(0.1, { x: 200, z: 20 });
+  assert.equal(fc.stateOf(0), 'spent');
+  fc.step(0.1, { x: 320, z: 20 });
+  assert.equal(fc.stateOf(0), 'hung');
+  assert.equal(fc.trigger(0), true);
+});
+
+test('RYUMON places 4 firecracker strings with 1 matching clutter shape each, away from crossings and gates', () => {
+  const ryu = QUARTERS.find((q) => q.id === 'ryumon');
+  const fcData = w.harbors.firecrackers;
+  const fcLife = w.harbors.streetLife.filter((l) => l.kind === 'firecrackers');
+  const fcClutter = w.harbors.clutter.filter((c) => c.kind === 'firecrackers');
+  const gates = w.harbors.streetLife.filter((l) => l.kind === 'gate');
+  assert.equal(fcData.length, 4);
+  assert.equal(fcLife.length, 4);
+  assert.equal(fcClutter.length, 4);
+  for (const fc of fcData) {
+    assert.ok(inPolygon(ryu.polygon, fc.x, fc.z));
+    for (const gt of gates) assert.ok(Math.hypot(gt.x - fc.x, gt.z - fc.z) >= 22, 'firecracker too close to gate');
+    assert.ok(fcClutter.some((c) => Math.hypot(c.x - fc.x, c.z - fc.z) < 0.1), 'missing matching clutter shape');
   }
 });
 
@@ -283,6 +436,7 @@ test('every RYUMON sign text uses only characters covered by M PLUS 1p in assets
   const allTexts = [
     RYUMON_GATE_TEXT,
     ...Object.values(TANG_SIGN_TEXTS),
+    ...Object.values(WALL_SIGN_TEXTS),
     ...RYUMON_SIDE_SIGNS,
   ];
   for (const text of allTexts) {

@@ -1710,21 +1710,61 @@ function addTalaHome(base, fine, bd) {
 
 const TANG_RED = 0x9e1c1a;
 const TANG_GOLD = 0xe2b636;
+const TANG_EAVE_LIGHT = 0xe8d8b0;
 const TANG_STONE = 0xb4afa4;
 const TANG_DARK_WOOD = 0x3b2216;
+const TANG_PIPE = 0x5c6468;
 const TANG_RIDGE_GREEN = 0x1e6644;
 const TANG_RIDGE_GOLD = 0xc89624;
+const TANG_CHAMFER = 0.15;
+const TANG_WALL_IN = 0.15;
+const TANG_WALL_SIGNS = ['wallSign0', 'wallSign1', 'wallSign2', 'wallSign3', 'wallSign4', 'wallSign5', 'wallSign6', 'wallSign7'];
 
-/**
- * Eight-sided vertical column between `y0` and `y1`.
- * @param {Pen} p @param {number} x @param {number} z @param {number} y0 @param {number} y1 @param {number} r @param {number} tint @param {boolean} [foot]
- */
+/** @param {Vol} v @param {number} hw @param {number} hd @returns {Vol} */
+function tangInsetVol(v, hw, hd) {
+  return {
+    x0: v.x0 <= -hw + 0.05 ? v.x0 + TANG_WALL_IN : v.x0,
+    x1: v.x1 >= hw - 0.05 ? v.x1 - TANG_WALL_IN : v.x1,
+    z0: v.z0 <= -hd + 0.05 ? v.z0 + TANG_WALL_IN : v.z0,
+    z1: v.z1,
+    y0: v.y0,
+    y1: v.y1,
+  };
+}
+
+/** @param {Pen} p @param {Vol} v @param {string} strip @param {number} tint @param {string} [sides] @param {number} [y0] @param {number} [y1] */
+function tangChamferWalls(p, v, strip, tint, sides = 'fklr', y0 = v.y0, y1 = v.y1) {
+  const ch = Math.min(TANG_CHAMFER, (v.x1 - v.x0) * 0.12, (v.z1 - v.z0) * 0.12);
+  const lo = y0 < 0.5 ? 0.72 : 0.94;
+  const hi = 0.84;
+  const hasF = sides.includes('f');
+  const hasK = sides.includes('k');
+  const hasL = sides.includes('l');
+  const hasR = sides.includes('r');
+  if (hasF) p.wall('f', v.x0 + (hasL ? ch : 0), v.x1 - (hasR ? ch : 0), v.z1, y0, y1, strip, tint, lo, hi);
+  if (hasK) p.wall('k', v.x0 + (hasL ? ch : 0), v.x1 - (hasR ? ch : 0), v.z0, y0, y1, strip, tint, lo, hi);
+  if (hasL) p.wall('l', v.z0 + (hasK ? ch : 0), v.z1 - (hasF ? ch : 0), v.x0, y0, y1, strip, tint, lo, hi);
+  if (hasR) p.wall('r', v.z0 + (hasK ? ch : 0), v.z1 - (hasF ? ch : 0), v.x1, y0, y1, strip, tint, lo, hi);
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, (y1 - y0) / STRIPS[strip][2]));
+  const cLo = tone(tint, lo * 0.94);
+  const cHi = tone(tint, hi * 0.96);
+  const bevel = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz) => {
+    p.face([[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]], [cLo, cLo, cHi, cHi], [[0, va], [0.05, va], [0.05, vb], [0, vb]]);
+  };
+  if (hasF && hasL) bevel(v.x0, v.z1 - ch, v.x0 + ch, v.z1);
+  if (hasF && hasR) bevel(v.x1 - ch, v.z1, v.x1, v.z1 - ch);
+  if (hasK && hasR) bevel(v.x1, v.z0 + ch, v.x1 - ch, v.z0);
+  if (hasK && hasL) bevel(v.x0 + ch, v.z0, v.x0, v.z0 + ch);
+}
+
+/** @param {Pen} p @param {number} x @param {number} z @param {number} y0 @param {number} y1 @param {number} r @param {number} tint @param {boolean} [foot] */
 function octCol(p, x, z, y0, y1, r, tint, foot = false) {
   const baseY = foot ? y0 + 0.24 : y0;
-  if (foot) p.box(x - r * 1.45, x + r * 1.45, y0, baseY, z - r * 1.45, z + r * 1.45, TANG_STONE, 'fklrt');
-  for (let i = 0; i < 8; i++) {
-    const a0 = (i / 8) * Math.PI * 2;
-    const a1 = ((i + 1) / 8) * Math.PI * 2;
+  if (foot) p.box(x - r * 1.45, x + r * 1.45, y0, baseY, z - r * 1.45, z + r * 1.45, TANG_STONE, 'flrt');
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i / 6) * Math.PI * 2;
+    const a1 = ((i + 1) / 6) * Math.PI * 2;
     const shade = 0.72 + 0.34 * Math.abs(Math.cos(a0 - 0.6));
     const c = tone(tint, shade);
     const [x0, z0] = [x + Math.cos(a0) * r, z + Math.sin(a0) * r];
@@ -1733,10 +1773,7 @@ function octCol(p, x, z, y0, y1, r, tint, foot = false) {
   }
 }
 
-/**
- * Four-sided tubular tile ridge segment connecting `a` and `b`.
- * @param {Pen} p @param {V3} a @param {V3} b @param {number} r @param {number} tint
- */
+/** @param {Pen} p @param {V3} a @param {V3} b @param {number} r @param {number} tint */
 function ridgeTube(p, a, b, r, tint) {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -1767,22 +1804,25 @@ function ridgeTube(p, a, b, r, tint) {
   }
 }
 
-/**
- * Curved Chinese roof strip with at least 5 segments along the slope, upturned flared corners,
- * and round tile ridges along the crest and front corner hips.
- * @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
- * @param {number} yEave @param {number} yRidge @param {string} strip @param {number} ridgeCol
- * @param {{ double?: boolean, flare?: number, segs?: number, cols?: number }} [opts]
- */
+/** @param {Pen} p @param {V3} a @param {V3} b @param {boolean} flip */
+function eaveBandSeg(p, a, b, flip) {
+  const fTop = tone(TANG_RED, 0.74);
+  const fBot = tone(TANG_EAVE_LIGHT, 0.98);
+  const u = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  p.face([[a[0], a[1] - 0.23, a[2]], [b[0], b[1] - 0.23, b[2]], b, a], [fTop, fTop, fTop, fTop], /** @type {[number, number][]} */ (u), flip);
+  p.face([[a[0], a[1] - 0.35, a[2]], [b[0], b[1] - 0.35, b[2]], [b[0], b[1] - 0.23, b[2]], [a[0], a[1] - 0.23, a[2]]], [fBot, fBot, fBot, fBot], /** @type {[number, number][]} */ (u), flip);
+}
+
+/** @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} yEave @param {number} yRidge @param {string} strip @param {number} ridgeCol @param {{ double?: boolean, flare?: number, segs?: number, cols?: number, cornerL?: boolean, cornerR?: boolean }} [opts] */
 function tangCurvedRoof(p, x0, x1, z0, z1, yEave, yRidge, strip, ridgeCol, opts = {}) {
   const segs = Math.max(5, opts.segs ?? 5);
-  const cols = opts.cols ?? (opts.double === false ? 3 : 4);
+  const cols = opts.cols ?? 2;
   const flare = opts.flare ?? 0.34;
-  const rx0 = x0 + 0.07;
-  const rx1 = x1 - 0.07;
-  const rz0 = opts.double === false ? z0 : z0 + 0.07;
-  const rz1 = z1 - 0.07;
-  const zMid = opts.double === false ? rz0 : (rz0 + rz1) / 2;
+  const rx0 = x0 + 0.04;
+  const rx1 = x1 - 0.04;
+  const rz0 = opts.double === false ? z0 : z0 + 0.04;
+  const rz1 = z1 - 0.04;
+  const zMid = opts.double === false ? rz0 + 0.16 : (rz0 + rz1) / 2;
   const spanX = Math.max(0.1, rx1 - rx0);
   const ptAt = (/** @type {number} */ ix, /** @type {number} */ it, /** @type {number} */ edgeZ, /** @type {number} */ cCount) => {
     const fx = ix / cCount;
@@ -1810,38 +1850,79 @@ function tangCurvedRoof(p, x0, x1, z0, z1, yEave, yRidge, strip, ridgeCol, opts 
         p.face([a, b, c, d], [ca, ca, cb, cb], [[ua, va], [ub, va], [ub, vb], [ua, vb]], flip);
       }
     }
-    const fCol = tone(TANG_RED, 0.72);
-    for (let ix = 0; ix < cCount; ix++) {
-      const a = ptAt(ix, 0, edgeZ, cCount);
-      const b = ptAt(ix + 1, 0, edgeZ, cCount);
-      p.face([[a[0], a[1] - 0.1, a[2]], [b[0], b[1] - 0.1, b[2]], b, a], [fCol, fCol, fCol, fCol], [[0, 0], [1, 0], [1, 1], [0, 1]], flip);
-    }
+    for (let ix = 0; ix < cCount; ix++) eaveBandSeg(p, ptAt(ix, 0, edgeZ, cCount), ptAt(ix + 1, 0, edgeZ, cCount), flip);
   };
   drawSlope(rz1, cols, false);
   if (opts.double !== false) drawSlope(rz0, 2, true);
-  ridgeTube(p, [rx0 + 0.04, yRidge + 0.09, zMid], [rx1 - 0.04, yRidge + 0.09, zMid], 0.085, ridgeCol);
-  for (const s of [0, 1]) {
-    const cx = s === 0 ? 0 : cols;
-    const midPt = ptAt(cx, 2, rz1, cols);
-    const tipPt = ptAt(cx, 0, rz1, cols);
-    const topPt = ptAt(cx, segs, rz1, cols);
-    ridgeTube(p, [topPt[0], topPt[1] + 0.05, topPt[2]], [midPt[0], midPt[1] + 0.05, midPt[2]], 0.055, ridgeCol);
-    ridgeTube(p, [midPt[0], midPt[1] + 0.05, midPt[2]], [tipPt[0], tipPt[1] + 0.12, tipPt[2]], 0.06, ridgeCol);
+  const gCol = tone(0xded0b0, 0.88);
+  const gUv = /** @type {[number, number][]} */ ([[0, 0], [1, 0], [1, 1]]);
+  const closeGable = (/** @type {number} */ ix, /** @type {number} */ edgeZ, /** @type {number} */ cCount, /** @type {boolean} */ flip) => {
+    const x = ix === 0 ? rx0 : rx1;
+    const base = /** @type {V3} */ ([x, yEave, zMid]);
+    for (let it = 0; it < segs; it++) {
+      const a = ptAt(ix, it, edgeZ, cCount);
+      const b = ptAt(ix, it + 1, edgeZ, cCount);
+      p.face([base, a, b], [gCol, gCol, gCol], gUv, flip);
+    }
+    const e0 = ptAt(ix, 0, edgeZ, cCount);
+    p.face([base, [x, yEave, edgeZ], e0], [gCol, gCol, gCol], gUv, flip);
+  };
+  closeGable(0, rz1, cols, false);
+  closeGable(cols, rz1, cols, true);
+  if (opts.double !== false) {
+    closeGable(0, rz0, 2, true);
+    closeGable(2, rz0, 2, false);
+  }
+  const rMain = opts.double === false ? 0.11 : 0.15;
+  ridgeTube(p, [rx0 + 0.04, yRidge + rMain * 0.85, zMid], [rx1 - 0.04, yRidge + rMain * 0.85, zMid], rMain, ridgeCol);
+  if (opts.double !== false) {
+    for (const s of [0, 1]) {
+      const cx = s === 0 ? 0 : cols;
+      const tipPt = ptAt(cx, 0, rz1, cols);
+      const topPt = ptAt(cx, segs, rz1, cols);
+      ridgeTube(p, [topPt[0], topPt[1] + 0.06, topPt[2]], [tipPt[0], tipPt[1] + 0.1, tipPt[2]], 0.075, ridgeCol);
+    }
+  }
+  if (opts.cornerL) tangCornerEave(p, rx0, rz0, rz1, yEave, flare, strip, 'l');
+  if (opts.cornerR) tangCornerEave(p, rx1, rz0, rz1, yEave, flare, strip, 'r');
+}
+
+/** @param {Pen} p @param {number} edgeX @param {number} z0 @param {number} z1 @param {number} yEave @param {number} flare @param {string} strip @param {'l' | 'r'} side */
+function tangCornerEave(p, edgeX, z0, z1, yEave, flare, strip, side) {
+  const dir = side === 'l' ? -1 : 1;
+  const xIn = edgeX - dir * 0.18;
+  const xOut = edgeX + dir * 0.02;
+  const midZ = (z0 + z1) / 2;
+  const lenZ = Math.max(0.2, z1 - z0);
+  const liftZ = (/** @type {number} */ z) => {
+    const u = Math.min(1, Math.abs(z - midZ) / (lenZ * 0.5));
+    return flare * u * u;
+  };
+  const segs = 3;
+  for (let i = 0; i < segs; i++) {
+    const za = z0 + (lenZ * i) / segs;
+    const zb = z0 + (lenZ * (i + 1)) / segs;
+    const a = /** @type {V3} */ ([xOut, yEave + liftZ(za), za]);
+    const b = /** @type {V3} */ ([xOut, yEave + liftZ(zb), zb]);
+    const c = /** @type {V3} */ ([xIn, yEave + 0.28 + liftZ(zb) * 0.35, zb]);
+    const d = /** @type {V3} */ ([xIn, yEave + 0.28 + liftZ(za) * 0.35, za]);
+    const va = stripV(strip, 0);
+    const vb = stripV(strip, 0.35);
+    const ca = tone(WHITE, 0.84);
+    const cb = tone(WHITE, 1.0);
+    p.face([a, b, c, d], [ca, ca, cb, cb], [[0, va], [0.4, va], [0.4, vb], [0, vb]], side === 'r');
+    eaveBandSeg(p, a, b, side === 'r');
   }
 }
 
-/**
- * Four-sided curved hipped roof with 5 segments per slope and upturned corners for the restaurant tower.
- * @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
- * @param {number} yEave @param {number} yTop @param {string} strip @param {number} ridgeCol
- */
+/** @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} yEave @param {number} yTop @param {string} strip @param {number} ridgeCol */
 function tangTowerRoof(p, x0, x1, z0, z1, yEave, yTop, strip, ridgeCol) {
   const segs = 5;
   const flare = 0.34;
-  const rx0 = x0 + 0.07;
-  const rx1 = x1 - 0.07;
-  const rz0 = z0 + 0.07;
-  const rz1 = z1 - 0.07;
+  const rx0 = x0 + 0.04;
+  const rx1 = x1 - 0.04;
+  const rz0 = z0 + 0.04;
+  const rz1 = z1 - 0.04;
   const mx = (rx0 + rx1) / 2;
   const mz = (rz0 + rz1) / 2;
   const corners = /** @type {[number, number][]} */ ([[rx0, rz1], [rx1, rz1], [rx1, rz0], [rx0, rz0]]);
@@ -1865,24 +1946,24 @@ function tangTowerRoof(p, x0, x1, z0, z1, yEave, yTop, strip, ridgeCol) {
       const d = ptAt(ax, az, it + 1);
       p.face([a, b, c, d], [ca, ca, cb, cb], [[0, va], [0.45, va], [0.45, vb], [0, vb]]);
     }
-    const mid = ptAt(ax, az, 2);
+    eaveBandSeg(p, ptAt(ax, az, 0), ptAt(bx, bz, 0), false);
     const tip = ptAt(ax, az, 0);
-    ridgeTube(p, [mx, yTop + 0.05, mz], [mid[0], mid[1] + 0.04, mid[2]], 0.048, ridgeCol);
-    ridgeTube(p, [mid[0], mid[1] + 0.04, mid[2]], [tip[0], tip[1] + 0.1, tip[2]], 0.055, ridgeCol);
+    ridgeTube(p, [mx, yTop + 0.06, mz], [tip[0], tip[1] + 0.09, tip[2]], 0.075, ridgeCol);
   }
+  ridgeTube(p, [mx - 0.12, yTop + 0.1, mz], [mx + 0.12, yTop + 0.1, mz], 0.15, ridgeCol);
 }
 
 /** @param {Pen} p @param {number} x @param {number} y @param {number} z */
 function tangLantern(p, x, y, z) {
-  p.box(x - 0.015, x + 0.015, y + 0.22, y + 0.42, z - 0.015, z + 0.015, TANG_DARK_WOOD, 'flr');
-  p.box(x - 0.08, x + 0.08, y - 0.24, y - 0.19, z - 0.08, z + 0.08, TANG_GOLD, 'fklr');
-  p.box(x - 0.08, x + 0.08, y + 0.19, y + 0.24, z - 0.08, z + 0.08, TANG_GOLD, 'fklr');
+  p.box(x - 0.015, x + 0.015, y + 0.22, y + 0.42, z - 0.015, z + 0.015, TANG_DARK_WOOD, 'f');
+  p.box(x - 0.08, x + 0.08, y - 0.24, y - 0.19, z - 0.08, z + 0.08, TANG_GOLD, 'flr');
+  p.box(x - 0.08, x + 0.08, y + 0.19, y + 0.24, z - 0.08, z + 0.08, TANG_GOLD, 'flr');
   const r = 0.2;
   const [u0, v0, u1, v1] = tileOf('tangLantern');
   const c = tone(WHITE, 1.05);
-  for (let i = 0; i < 6; i++) {
-    const a0 = (i / 6) * Math.PI * 2;
-    const a1 = ((i + 1) / 6) * Math.PI * 2;
+  for (let i = 0; i < 4; i++) {
+    const a0 = (i / 4) * Math.PI * 2;
+    const a1 = ((i + 1) / 4) * Math.PI * 2;
     p.face(
       [[x + Math.cos(a1) * r, y - 0.19, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y - 0.19, z + Math.sin(a0) * r], [x + Math.cos(a0) * r, y + 0.19, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, y + 0.19, z + Math.sin(a1) * r]],
       [c, c, c, c], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
@@ -1901,11 +1982,84 @@ function tangSign(p, x, y, z, w, h, tile) {
   p.face([[x - w / 2, y, z + 0.015], [x + w / 2, y, z + 0.015], [x + w / 2, y + h, z + 0.015], [x - w / 2, y + h, z + 0.015]], [c, c, c, c], uv);
 }
 
+/** @param {Pen} p @param {Side} side @param {number} mid @param {number} y0 @param {number} w @param {number} h @param {number} at @param {boolean} lit @param {boolean} [shutter] @param {boolean} [sill] */
+function tangWinAt(p, side, mid, y0, w, h, at, lit, shutter = false, sill = true) {
+  const tile = shutter ? 'tangWinShut' : lit ? 'tangWinWarm' : 'tangWinDark';
+  p.pane(side, mid, y0, w, h, at, tile);
+  if (sill) p.proud(side, mid - w / 2 - 0.05, mid + w / 2 + 0.05, y0 - 0.06, y0, at, 0.08, TANG_RED, 'ft');
+}
+
 /** @param {Pen} p @param {number} x @param {number} y0 @param {number} w @param {number} h @param {number} z @param {boolean} lit @param {boolean} [shutter] */
 function tangWin(p, x, y0, w, h, z, lit, shutter = false) {
-  const tile = shutter ? 'tangWinShut' : lit ? 'tangWinWarm' : 'tangWinDark';
-  p.pane('f', x, y0, w, h, z, tile);
-  p.proud('f', x - w / 2 - 0.06, x + w / 2 + 0.06, y0 - 0.06, y0, z, 0.1, TANG_RED, 'ft');
+  tangWinAt(p, 'f', x, y0, w, h, z, lit, shutter, true);
+}
+
+/** @param {Pen} p @param {Pen} d @param {Side} side @param {number} mid @param {number} y @param {number} at */
+function tangAc(p, d, side, mid, y, at) {
+  p.proud(side, mid - 0.34, mid + 0.34, y, y + 0.44, at, 0.14, 0xd8d6ce, 'ft', 'ac');
+  const bc = tone(TANG_PIPE, 0.9);
+  const uv = /** @type {[number, number][]} */ ([[0, 0], [1, 0], [1, 1]]);
+  const out = side === 'f' || side === 'r' ? 0.12 : -0.12;
+  for (const off of [-0.22, 0.22]) {
+    if (side === 'f' || side === 'k') {
+      d.face([[mid + off, y, at], [mid + off, y - 0.14, at], [mid + off, y, at + out]], [bc, bc, bc], uv, side === 'k');
+    } else {
+      d.face([[at, y, mid + off], [at, y - 0.14, mid + off], [at + out, y, mid + off]], [bc, bc, bc], uv, side === 'l');
+    }
+  }
+}
+
+/** @param {Pen} p @param {Pen} d @param {Side} side @param {number} a0 @param {number} a1 @param {number} at @param {number} y0 @param {number} y1 @param {number} gH @param {string} strip @param {boolean} corner @param {boolean} wallSign @param {number} seed @param {Rng} rng */
+function dressTangFace(p, d, side, a0, a1, at, y0, y1, gH, strip, corner, wallSign, seed, rng) {
+  const span = a1 - a0;
+  const height = y1 - y0;
+  if (span < 1.8 || height < 2.4) return;
+  if (corner) {
+    const shopTile = side === 'l' ? 'shopGoods0' : (seed & 1) ? 'shopDucks' : 'tangHerbShelf';
+    p.pane(side, (a0 + a1) / 2, 0.65, Math.min(3.2, span - 1.2), Math.min(2.05, gH - 0.9), at, shopTile);
+    p.wall(side, a0 + 0.25, a1 - 0.25, at + (side === 'r' ? 0.06 : -0.06), gH + 0.02, gH + 0.85, 'redLattice', WHITE, 0.92, 1.04);
+    for (let fy = gH + 1.0; fy < y1 - 1.3; fy += 2.65) {
+      const cols = Math.max(2, Math.floor((span - 0.8) / 2.2));
+      for (let i = 0; i < cols; i++) {
+        const mid = a0 + 0.7 + ((span - 1.4) * (i + 0.5)) / cols;
+        tangWinAt(p, side, mid, fy, Math.min(1.1, (span - 1.4) / cols - 0.35), 1.25, at, rng.chance(0.68), rng.chance(0.28), true);
+      }
+    }
+    tangCornerEave(p, at, a0, a1, gH - 0.05, 0.26, strip, /** @type {'l' | 'r'} */ (side));
+    return;
+  }
+  for (let ly = gH; ly < y1 - 0.6; ly += 2.75) {
+    p.proud(side, a0 + 0.16, a1 - 0.16, ly - 0.07, ly + 0.07, at, 0.08, 0xd8cdb4, 'ftb');
+  }
+  const pipePos = rng.chance(0.5) ? a0 + 0.35 : a1 - 0.35;
+  d.proud(side, pipePos - 0.04, pipePos + 0.04, y0, y1 - 0.12, at, 0.08, TANG_PIPE, 'f');
+  const nCols = span > 5.8 && rng.chance(0.55) ? 3 : 2;
+  const colPos = [];
+  for (let i = 0; i < nCols; i++) {
+    const base = a0 + 0.85 + ((span - 1.7) * (i + 0.5)) / nCols;
+    const jitter = rng.range(-0.32, 0.32);
+    colPos.push(Math.max(a0 + 0.85, Math.min(a1 - 0.85, base + jitter)));
+  }
+  for (let fy = y0 + 1.05; fy < y1 - 1.15; fy += 2.7) {
+    for (let i = 0; i < colPos.length; i++) {
+      if (fy < gH && i === 0 && nCols === 3 && rng.chance(0.35)) continue;
+      tangWinAt(p, side, colPos[i], fy, 0.92, 1.08, at, rng.chance(0.55), rng.chance(0.2), false);
+    }
+  }
+  const nAc = span >= 10 ? rng.int(2, 5) : 2;
+  for (let i = 0; i < nAc; i++) {
+    const ax = a0 + 0.75 + rng.next() * Math.max(0.2, span - 1.5);
+    const ay = Math.min(y1 - 0.8, y0 + 1.85 + rng.next() * Math.max(0.4, height - 2.9));
+    tangAc(p, d, side, ax, ay, at);
+  }
+  if (wallSign && height >= 4.2 && span >= 3.6) {
+    const signTile = TANG_WALL_SIGNS[(seed + (side === 'k' ? 0 : side === 'l' ? 2 : 5)) % TANG_WALL_SIGNS.length];
+    const sz = Math.min(2.6, span * 0.38, height * 0.36);
+    const sx = a0 + sz * 0.65 + rng.next() * Math.max(0.1, span - sz * 1.3);
+    const sy = Math.min(y1 - sz - 0.4, gH + 0.5 + rng.next() * Math.max(0.2, height - gH - sz - 1.0));
+    const off = side === 'f' || side === 'r' ? 0.02 : -0.02;
+    p.tile(...p.rect(side, sx - sz / 2, sx + sz / 2, at + off, sy, sy + sz), signTile, WHITE);
+  }
 }
 
 /** @param {MeshBuilder} base @param {MeshBuilder} fine @param {Building} bd */
@@ -1916,6 +2070,9 @@ function addTangHome(base, fine, bd) {
   const d = new Pen(fine, s.m);
   p.under = d;
   const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const cornerL = !!(bd.corner && (s.m > 0 ? bd.corner[0] : bd.corner[1]));
+  const cornerR = !!(bd.corner && (s.m > 0 ? bd.corner[1] : bd.corner[0]));
+  const wallSign = (bd.seed >>> 0) % 3 === 0;
   const V = s.vols;
   const rStrip = s.roofStrip ?? 'greenTile';
   const rCol = rStrip === 'goldTile' ? TANG_RIDGE_GOLD : TANG_RIDGE_GREEN;
@@ -1926,12 +2083,12 @@ function addTangHome(base, fine, bd) {
   if (bd.plinth && bd.plinth > 0.05) p.box(-hw, hw, -bd.plinth, 0.02, -hd, hd, TANG_STONE, 'fklrt');
 
   if (s.design === 'teahouse') {
-    const g = V.g;
-    const u = V.u;
-    p.walls(g, wStrip, WHITE);
-    p.walls(u, wStrip, WHITE);
-    p.box(-hw, hw, g.y1 - 0.14, g.y1 + 0.06, -hd, hd - 0.14, TANG_RED, 'flrt');
-    p.wall('f', -hw + 0.1, hw - 0.1, hd - 0.14, g.y1 + 0.06, g.y1 + 1.02, 'redLattice', WHITE, 0.95, 1.05);
+    const g = tangInsetVol(V.g, hw, hd);
+    const u = tangInsetVol(V.u, hw, hd);
+    tangChamferWalls(p, g, wStrip, WHITE);
+    tangChamferWalls(p, u, wStrip, WHITE);
+    p.box(-hw + TANG_WALL_IN, hw - TANG_WALL_IN, g.y1 - 0.14, g.y1 + 0.06, -hd + TANG_WALL_IN, hd - 0.14, TANG_RED, 'flrt');
+    p.wall('f', -hw + 0.15, hw - 0.15, hd - 0.14, g.y1 + 0.06, g.y1 + 1.02, 'redLattice', WHITE, 0.95, 1.05);
     for (const cx of [-hw + 0.24, -hw * 0.34, hw * 0.34, hw - 0.24]) {
       octCol(p, cx, hd - 0.24, 0, g.y1, 0.16, TANG_RED, true);
       octCol(d, cx, hd - 0.24, g.y1 + 0.06, u.y1 - 0.1, 0.11, TANG_RED);
@@ -1943,8 +2100,11 @@ function addTangHome(base, fine, bd) {
       tangWin(p, fx, g.y1 + 1.05, 1.18, 1.32, u.z1, lit());
       tangWin(p, fx, g.y1 + 3.05, 1.18, 1.25, u.z1, lit());
     }
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.38, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.05, s.top - 0.12, rStrip, rCol, { flare: 0.36 });
+    dressTangFace(p, d, 'k', g.x0, g.x1, g.z0, 0, u.y1, g.y1, rStrip, false, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'l', g.z0, u.z1, g.x0, 0, u.y1, g.y1, rStrip, cornerL, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'r', g.z0, u.z1, g.x1, 0, u.y1, g.y1, rStrip, cornerR, wallSign, bd.seed, rng);
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.38, rStrip, rCol, { double: false, flare: 0.24, cols: 2 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.05, s.top - 0.18, rStrip, rCol, { flare: 0.36, cornerL, cornerR });
     tangSign(p, 0, g.y1 + 0.14, hd - 0.08, Math.min(3.0, bd.w * 0.48), 0.72, signTile);
     tangLantern(d, -hw * 0.58, 2.6, hd - 0.2);
     tangLantern(d, hw * 0.58, 2.6, hd - 0.2);
@@ -1952,18 +2112,18 @@ function addTangHome(base, fine, bd) {
   }
 
   if (s.design === 'pawnshop') {
-    const g = V.g;
-    p.walls(g, 'creamPlaster', WHITE);
+    const g = tangInsetVol(V.g, hw, hd);
+    tangChamferWalls(p, g, 'creamPlaster', WHITE);
     const steps = 4;
     for (const side of [-1, 1]) {
-      const sx0 = side < 0 ? -hw + 0.02 : g.x1;
-      const sx1 = side < 0 ? g.x0 : hw - 0.02;
+      const sx0 = side < 0 ? -hw + TANG_WALL_IN : g.x1;
+      const sx1 = side < 0 ? g.x0 : hw - TANG_WALL_IN;
       for (let i = 0; i < steps; i++) {
-        const zA = -hd + 0.1 + ((g.z1 + hd - 0.1) * i) / steps;
-        const zB = -hd + 0.1 + ((g.z1 + hd - 0.1) * (i + 1)) / steps;
+        const zA = -hd + TANG_WALL_IN + ((g.z1 + hd - TANG_WALL_IN) * i) / steps;
+        const zB = -hd + TANG_WALL_IN + ((g.z1 + hd - TANG_WALL_IN) * (i + 1)) / steps;
         const hStep = g.y1 + 0.45 + (steps - 1 - i) * 0.32 - (i === 0 ? 0.3 : 0);
         p.box(sx0, sx1, g.y1 - 0.15, hStep, zA, zB, 0xded0b0, 'fklr');
-        p.box(sx0 - 0.02, sx1 + 0.02, hStep, hStep + 0.12, zA - 0.04, zB + 0.04, TANG_RIDGE_GREEN, 'fklrt');
+        p.box(sx0 - 0.02, sx1 + 0.02, hStep, hStep + 0.12, zA - 0.02, zB + 0.02, TANG_RIDGE_GREEN, 'fklrt');
       }
     }
     for (const cx of [-1.25, 1.25]) octCol(p, cx, hd - 0.26, 0, 3.0, 0.16, TANG_RED, true);
@@ -1972,8 +2132,11 @@ function addTangHome(base, fine, bd) {
       tangWin(p, -hw * 0.32, wy, 1.0, 1.15, g.z1, lit());
       tangWin(p, hw * 0.32, wy, 1.0, 1.15, g.z1, lit());
     }
-    tangCurvedRoof(p, g.x0 + 0.02, g.x1 - 0.02, g.z1 - 0.2, hd - 0.06, 2.95, 3.45, rStrip, rCol, { double: false, flare: 0.2, cols: 3 });
-    tangCurvedRoof(p, g.x0 + 0.01, g.x1 - 0.01, -hd + 0.06, hd - 0.08, g.y1 - 0.05, s.top - 0.14, rStrip, rCol, { flare: 0.28, cols: 3 });
+    dressTangFace(p, d, 'k', g.x0, g.x1, g.z0, 0, g.y1, 3.1, rStrip, false, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'l', g.z0, g.z1, g.x0, 0, g.y1, 3.1, rStrip, cornerL, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'r', g.z0, g.z1, g.x1, 0, g.y1, 3.1, rStrip, cornerR, wallSign, bd.seed, rng);
+    tangCurvedRoof(p, g.x0 + 0.02, g.x1 - 0.02, g.z1 - 0.2, hd - 0.06, 2.95, 3.45, rStrip, rCol, { double: false, flare: 0.2, cols: 2 });
+    tangCurvedRoof(p, g.x0 + 0.01, g.x1 - 0.01, -hd + 0.06, hd - 0.08, g.y1 - 0.05, s.top - 0.2, rStrip, rCol, { flare: 0.28, cols: 2, cornerL, cornerR });
     tangSign(p, 0, 3.55, hd - 0.1, Math.min(2.6, (g.x1 - g.x0) * 0.52), 0.72, signTile);
     tangLantern(d, -1.65, 2.55, hd - 0.2);
     tangLantern(d, 1.65, 2.55, hd - 0.2);
@@ -1981,13 +2144,13 @@ function addTangHome(base, fine, bd) {
   }
 
   if (s.design === 'restaurant') {
-    const g = V.g;
-    const u = V.u;
-    const tw = V.tower;
-    p.walls(g, 'redPlaster', WHITE);
-    p.walls(u, 'redPlaster', WHITE);
-    p.walls(tw, 'redPlaster', WHITE);
-    p.box(u.x0, u.x1, g.y1 - 0.1, g.y1 + 0.12, -hd, hd - 0.3, TANG_GOLD, 'flrt');
+    const g = tangInsetVol(V.g, hw, hd);
+    const u = tangInsetVol(V.u, hw, hd);
+    const tw = tangInsetVol(V.tower, hw, hd);
+    tangChamferWalls(p, g, 'redPlaster', WHITE);
+    tangChamferWalls(p, u, 'redPlaster', WHITE);
+    tangChamferWalls(p, tw, 'redPlaster', WHITE);
+    p.box(u.x0, u.x1, g.y1 - 0.1, g.y1 + 0.12, -hd + TANG_WALL_IN, hd - 0.3, TANG_GOLD, 'flrt');
     p.wall('f', u.x0 + 0.1, u.x1 - 0.06, u.z1 + 0.04, g.y1 + 0.12, g.y1 + 0.96, 'redLattice', WHITE, 0.95, 1.05);
     for (const cx of [-hw + 0.24, u.x1 - 0.1, hw - 0.24]) octCol(p, cx, hd - 0.24, 0, g.y1, 0.16, TANG_RED, true);
     p.pane('f', (u.x1 + hw) / 2 - 0.1, 0.55, Math.min(2.6, tw.x1 - tw.x0 - 0.5), 2.1, g.z1, 'shopDucks');
@@ -1997,9 +2160,12 @@ function addTangHome(base, fine, bd) {
       tangWin(p, (tw.x0 + tw.x1) / 2, wy, 1.15, 1.3, tw.z1, lit());
     }
     tangWin(p, (tw.x0 + tw.x1) / 2, u.y1 + 0.3, 1.25, 1.15, tw.z1, true);
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.12, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
-    tangCurvedRoof(p, u.x0 + 0.02, u.x1 + 0.08, -hd + 0.04, hd - 0.08, u.y1 - 0.05, u.y1 + 1.15, rStrip, rCol, { flare: 0.3, cols: 3 });
-    tangTowerRoof(p, tw.x0 - 0.08, hw - 0.02, -hd + 0.06, hd - 0.04, tw.y1 - 0.08, s.top - 0.1, 'goldTile', TANG_RIDGE_GOLD);
+    dressTangFace(p, d, 'k', g.x0, g.x1, g.z0, 0, u.y1, g.y1, rStrip, false, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'l', g.z0, u.z1, g.x0, 0, u.y1, g.y1, rStrip, cornerL, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'r', g.z0, tw.z1, g.x1, 0, tw.y1, g.y1, 'goldTile', cornerR, wallSign, bd.seed, rng);
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.12, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 2 });
+    tangCurvedRoof(p, u.x0 + 0.02, u.x1 + 0.08, -hd + 0.04, hd - 0.08, u.y1 - 0.05, u.y1 + 1.15, rStrip, rCol, { flare: 0.3, cols: 2, cornerL });
+    tangTowerRoof(p, tw.x0 - 0.08, hw - 0.02, -hd + 0.06, hd - 0.04, tw.y1 - 0.08, s.top - 0.16, 'goldTile', TANG_RIDGE_GOLD);
     tangSign(p, (u.x0 + u.x1) / 2, g.y1 + 0.16, hd - 0.22, Math.min(2.8, (u.x1 - u.x0) * 0.72), 0.74, signTile);
     tangLantern(d, -hw * 0.65, 2.55, hd - 0.22);
     tangLantern(d, tw.x0 - 0.2, 2.55, hd - 0.22);
@@ -2007,17 +2173,20 @@ function addTangHome(base, fine, bd) {
   }
 
   if (s.design === 'herbalist') {
-    const g = V.g;
-    const u = V.u;
-    p.walls(g, wStrip, WHITE);
-    p.walls(u, 'creamPlaster', WHITE);
+    const g = tangInsetVol(V.g, hw, hd);
+    const u = tangInsetVol(V.u, hw, hd);
+    tangChamferWalls(p, g, wStrip, WHITE);
+    tangChamferWalls(p, u, 'creamPlaster', WHITE);
     for (const cx of [-hw + 0.28, 0, hw - 0.28]) octCol(p, cx, hd - 0.26, 0, g.y1, 0.16, TANG_RED, true);
     p.pane('f', -hw * 0.45, 0.72, Math.min(2.2, bd.w * 0.32), 1.9, g.z1, 'tangHerbShelf');
     p.pane('f', hw * 0.45, 0.72, Math.min(2.2, bd.w * 0.32), 1.9, g.z1, 'shopGoods0');
     p.pane('f', s.door.x, 0.04, 1.25, 2.38, g.z1, 'tangDoorOpen');
     for (const fx of [-hw * 0.5, 0, hw * 0.5]) tangWin(p, fx, g.y1 + 0.7, 1.15, 1.32, u.z1, false, true);
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.04, g.y1 - 0.22, g.y1 + 0.42, rStrip, rCol, { double: false, flare: 0.34, cols: 3 });
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.06, s.top - 0.12, rStrip, rCol, { flare: 0.38 });
+    dressTangFace(p, d, 'k', g.x0, g.x1, g.z0, 0, u.y1, g.y1, rStrip, false, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'l', g.z0, g.z1, g.x0, 0, u.y1, g.y1, rStrip, cornerL, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'r', g.z0, g.z1, g.x1, 0, u.y1, g.y1, rStrip, cornerR, wallSign, bd.seed, rng);
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.04, g.y1 - 0.22, g.y1 + 0.42, rStrip, rCol, { double: false, flare: 0.34, cols: 2 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.06, s.top - 0.18, rStrip, rCol, { flare: 0.38, cornerL, cornerR });
     tangSign(p, 0, g.y1 + 0.12, hd - 0.2, Math.min(2.8, bd.w * 0.48), 0.7, signTile);
     tangLantern(d, -hw * 0.56, 2.48, hd - 0.24);
     tangLantern(d, hw * 0.56, 2.48, hd - 0.24);
@@ -2025,10 +2194,10 @@ function addTangHome(base, fine, bd) {
   }
 
   if (s.design === 'guildhall') {
-    const main = V.main;
+    const main = tangInsetVol(V.main, hw, hd);
     const pt = V.portico;
-    p.walls(main, 'redPlaster', WHITE);
-    p.walls(pt, 'redPlaster', WHITE, 'flr');
+    tangChamferWalls(p, main, 'redPlaster', WHITE);
+    tangChamferWalls(p, pt, 'redPlaster', WHITE, 'flr');
     for (const cx of [pt.x0 + 0.18, pt.x0 + (pt.x1 - pt.x0) * 0.34, pt.x1 - (pt.x1 - pt.x0) * 0.34, pt.x1 - 0.18]) {
       octCol(p, cx, hd - 0.26, 0, 3.35, 0.16, TANG_RED, true);
     }
@@ -2041,31 +2210,37 @@ function addTangHome(base, fine, bd) {
       tangWin(p, (main.x0 + pt.x0) / 2, wy, 1.1, 1.25, main.z1, lit());
       tangWin(p, (pt.x1 + main.x1) / 2, wy, 1.1, 1.25, main.z1, lit());
     }
-    tangCurvedRoof(p, pt.x0 - 0.12, pt.x1 + 0.12, main.z1, hd - 0.04, pt.y1 - 0.06, pt.y1 + 0.95, 'goldTile', TANG_RIDGE_GOLD, { double: false, flare: 0.34, cols: 3 });
-    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.12, main.y1 - 0.04, s.top - 0.12, 'goldTile', TANG_RIDGE_GOLD, { flare: 0.36 });
+    dressTangFace(p, d, 'k', main.x0, main.x1, main.z0, 0, main.y1, 3.25, 'goldTile', false, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'l', main.z0, main.z1, main.x0, 0, main.y1, 3.25, 'goldTile', cornerL, wallSign, bd.seed, rng);
+    dressTangFace(p, d, 'r', main.z0, main.z1, main.x1, 0, main.y1, 3.25, 'goldTile', cornerR, wallSign, bd.seed, rng);
+    tangCurvedRoof(p, pt.x0 - 0.12, pt.x1 + 0.12, main.z1, hd - 0.04, pt.y1 - 0.06, pt.y1 + 0.95, 'goldTile', TANG_RIDGE_GOLD, { double: false, flare: 0.34, cols: 2 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.12, main.y1 - 0.04, s.top - 0.18, 'goldTile', TANG_RIDGE_GOLD, { flare: 0.36, cornerL, cornerR });
     tangSign(p, 0, 3.45, pt.z1 + 0.14, Math.min(2.9, (pt.x1 - pt.x0) * 0.85), 0.76, signTile);
     tangLantern(d, pt.x0 - 0.18, 2.7, hd - 0.2);
     tangLantern(d, pt.x1 + 0.18, 2.7, hd - 0.2);
     return;
   }
 
-  const g = V.g;
-  const u = V.u;
-  const rear = V.rear;
-  p.walls(g, wStrip, WHITE);
-  p.walls(u, wStrip, WHITE);
-  p.walls(rear, 'creamPlaster', WHITE);
-  p.box(-hw, hw, u.y1 - 0.08, u.y1 + 0.08, -hd, hd - 0.04, TANG_STONE, 'fklrt');
-  p.wall('f', -hw + 0.06, hw - 0.06, hd - 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
-  p.wall('l', rear.z1, hd - 0.06, -hw + 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
-  p.wall('r', rear.z1, hd - 0.06, hw - 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  const g = tangInsetVol(V.g, hw, hd);
+  const u = tangInsetVol(V.u, hw, hd);
+  const rear = tangInsetVol(V.rear, hw, hd);
+  tangChamferWalls(p, g, wStrip, WHITE);
+  tangChamferWalls(p, u, wStrip, WHITE);
+  tangChamferWalls(p, rear, 'creamPlaster', WHITE);
+  p.box(-hw + TANG_WALL_IN, hw - TANG_WALL_IN, u.y1 - 0.08, u.y1 + 0.08, -hd + TANG_WALL_IN, hd - 0.04, TANG_STONE, 'fklrt');
+  p.wall('f', -hw + TANG_WALL_IN, hw - TANG_WALL_IN, hd - 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  p.wall('l', rear.z1, hd - 0.06, -hw + TANG_WALL_IN, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  p.wall('r', rear.z1, hd - 0.06, hw - TANG_WALL_IN, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
   for (const cx of [-hw + 0.24, hw - 0.24]) octCol(p, cx, hd - 0.24, 0, g.y1, 0.15, TANG_RED, true);
   p.pane('f', -hw * 0.22, 0.85, Math.min(2.8, bd.w * 0.42), 1.9, g.z1, 'shopGoods0');
   p.box(-hw + 0.45, hw * 0.08, 0, 0.85, g.z1, g.z1 + 0.18, WHITE, 'f', 'tangCounter');
   p.pane('f', s.door.x, 0.04, 1.25, 2.38, g.z1, 'tangDoorOpen');
   for (const fx of [-hw * 0.42, 0, hw * 0.42]) tangWin(p, fx, g.y1 + 0.72, 1.15, 1.28, u.z1, lit());
-  tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
-  tangCurvedRoof(p, rear.x0, rear.x1, rear.z0, rear.z1 + 0.1, rear.y1 - 0.04, s.top - 0.1, rStrip, rCol, { flare: 0.28, cols: 3 });
+  dressTangFace(p, d, 'k', g.x0, g.x1, g.z0, 0, rear.y1, g.y1, rStrip, false, wallSign, bd.seed, rng);
+  dressTangFace(p, d, 'l', g.z0, g.z1, g.x0, 0, u.y1, g.y1, rStrip, cornerL, wallSign, bd.seed, rng);
+  dressTangFace(p, d, 'r', g.z0, g.z1, g.x1, 0, u.y1, g.y1, rStrip, cornerR, wallSign, bd.seed, rng);
+  tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 2 });
+  tangCurvedRoof(p, rear.x0, rear.x1, rear.z0, rear.z1 + 0.1, rear.y1 - 0.04, s.top - 0.16, rStrip, rCol, { flare: 0.28, cols: 2, cornerL, cornerR });
   for (const px of [-hw + 0.35, -hw * 0.3, hw * 0.3, hw - 0.35]) octCol(p, px, hd - 0.3, u.y1 + 0.08, u.y1 + 2.15, 0.06, TANG_RED);
   p.tile([-hw + 0.16, u.y1 + 2.02, hd - 0.14], [hw - 0.16, u.y1 + 2.02, hd - 0.14], [hw - 0.16, u.y1 + 2.52, rear.z1 + 0.04], [-hw + 0.16, u.y1 + 2.52, rear.z1 + 0.04], 'tangAwning', WHITE, 0.92, 1.06);
   tangSign(p, 0, g.y1 + 0.12, hd - 0.16, Math.min(2.8, bd.w * 0.48), 0.7, signTile);

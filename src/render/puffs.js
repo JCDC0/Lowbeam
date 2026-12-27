@@ -591,6 +591,16 @@ export class Puffs {
     this.sBrake[i] = o.brake ?? 0;
     this.sFall[i] = o.fall ?? 0;
     this._smokeDirty = true;
+    return i;
+  }
+
+  /** @param {number} i */
+  killSmoke(i) {
+    if (i < 0 || i >= this.nSmoke) return;
+    this.sAge[i] = this.sLife[i];
+    this.sParams[i * 4 + 1] = 0;
+    this.sPos[i * 3 + 1] = -1000;
+    this._smokeDirty = true;
   }
 
   /**

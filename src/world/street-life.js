@@ -14,7 +14,8 @@ import { makeRng } from '../core/rng.js';
 /**
  * @typedef {{
  *   x: number, y: number, z: number, yaw?: number, seed?: number,
- *   hw?: number, walk?: number, side?: number, rows?: number, sag?: number, span?: number, alleyHw?: number
+ *   hw?: number, walk?: number, side?: number, rows?: number, sag?: number, span?: number, alleyHw?: number,
+ *   firecrackerId?: number
  * }} LifePlace
  */
 /** @typedef {{ x: number, y: number, z: number, size: number, color: number[], far: number, welder?: boolean }} LifeGlow */
@@ -28,19 +29,19 @@ import { makeRng } from '../core/rng.js';
  *   r?: number, r2?: number, len?: number, sides?: number, axis?: 'x' | 'y' | 'z',
  *   a?: V3, b?: V3, c?: V3, d?: V3, sway?: number[], phase?: number, text?: string,
  *   bg?: string, border?: string, ink?: string, vertical?: boolean, double?: boolean,
- *   rotX?: number, rotY?: number, rotZ?: number
+ *   rotX?: number, rotY?: number, rotZ?: number, hung?: boolean
  * }} LifeShape
  */
 /**
  * @typedef {{
- *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs',
+ *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs' | 'firecrackers',
  *   x: number, y: number, z: number, yaw: number, seed: number,
  *   shapes: LifeShape[], circles: Circle[], boxes: Box[], lights: BakeLight[],
- *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number
+ *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number, firecrackerId?: number
  * }} PlacedLife
  */
 
-export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs']);
+export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs', 'firecrackers']);
 export const BANDERITAS_COLORS = [0xe63028, 0xf5c418, 0x1e78d6, 0x26a856, 0xe84ca2];
 export const CHURCH_CROSS_RANGE = 600;
 export const RYUMON_GATE_TEXT = '龍門街';
@@ -823,6 +824,55 @@ export function signs(place) {
   return out;
 }
 
+/** @param {LifePlace} place @returns {PlacedLife} */
+export function firecrackers(place) {
+  const out = blank(place, 'firecrackers');
+  out.firecrackerId = place.firecrackerId ?? out.seed;
+  const hw = place.hw ?? 6;
+  const poleX = hw + 0.65;
+  const poleH = 5.05;
+  const endY = 4.85;
+  const midY = 4.4;
+  const sag = endY - midY;
+  const span = poleX * 2;
+  const ropeY = (/** @type {number} */ x) => {
+    const t = (x + poleX) / span;
+    return endY - 4 * sag * t * (1 - t);
+  };
+
+  for (const side of [-1, 1]) {
+    const px = side * poleX;
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: 0x6e1a18, x: px, y: poleH * 0.5, z: 0, r: 0.08, r2: 0.11, len: poleH, sides: 8, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: 0x9c968c, x: px, y: 0.22, z: 0, r: 0.16, r2: 0.2, len: 0.44, sides: 8, axis: 'y' },
+    );
+    out.circles.push(worldCircle(place, px, 0, 0, 0.16, 0, poleH));
+  }
+
+  const segs = 10;
+  for (let i = 0; i < segs; i++) {
+    const x0 = -poleX + (span * i) / segs;
+    const x1 = -poleX + (span * (i + 1)) / segs;
+    out.shapes.push({ type: 'line', part: 'line', color: 0x3b2618, a: [x0, ropeY(x0), 0], b: [x1, ropeY(x1), 0], hung: true });
+    if (i > 0 && i < segs) {
+      out.shapes.push({ type: 'cyl', part: 'solid', color: 0xc81e18, x: x0, y: ropeY(x0) - 0.16, z: 0, r: 0.08, r2: 0.08, len: 0.28, sides: 6, axis: 'y', hung: true });
+    }
+  }
+
+  for (const frac of [-0.62, -0.25, 0.25, 0.62]) {
+    const x = frac * hw;
+    const topY = ropeY(x);
+    out.shapes.push({ type: 'line', part: 'line', color: 0x3b2618, a: [x, topY, 0], b: [x, 1.1, 0], hung: true });
+    for (let y = 1.24; y < topY - 0.28; y += 0.34) {
+      out.shapes.push(
+        { type: 'cyl', part: 'solid', color: y < 1.7 ? 0xe0281c : 0xc01a16, x, y, z: 0, r: 0.09, r2: 0.1, len: 0.28, sides: 6, axis: 'y', hung: true },
+        { type: 'cyl', part: 'solid', color: 0xe2b636, x, y: y - 0.13, z: 0, r: 0.095, r2: 0.095, len: 0.04, sides: 6, axis: 'y', hung: true },
+      );
+    }
+  }
+  return out;
+}
+
 /** Convenience dispatcher by name. @param {string} kind @param {LifePlace} place @returns {PlacedLife} */
 export function placeStreetLife(kind, place) {
   if (kind === 'banderitas') return banderitas(place);
@@ -834,5 +884,6 @@ export function placeStreetLife(kind, place) {
   if (kind === 'gate') return gate(place);
   if (kind === 'lanterns') return lanterns(place);
   if (kind === 'signs') return signs(place);
+  if (kind === 'firecrackers') return firecrackers(place);
   throw new Error(`unknown street-life kind: ${kind}`);
 }

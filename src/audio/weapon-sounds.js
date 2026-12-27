@@ -26,6 +26,7 @@ import {
   empDischarge,
   empLock,
   empTarget,
+  firecrackers,
   ghostSignal,
   heatDump,
   itemDeflector,
@@ -67,7 +68,7 @@ export const MIX = {
   heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], scrapStorm: [8, 8, 0.6],
   itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 7, 0.7], itemDeflector: [16, 8, 0.3], itemWelder: [16, 4, 0.4],
   caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 3, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
-  cash: [20, 2, 0.15], beepCount: [8, 4, 0.2], beepGo: [8, 5, 0.5], threatTick: [6, 2, 0.05], breakerWood: [0, 6, 0.4], breakerSteel: [0, 6, 0.4], n2oOpen: [3, 0, 0], n2oClose: [2, 0, 0],
+  cash: [20, 2, 0.15], beepCount: [8, 4, 0.2], beepGo: [8, 5, 0.5], threatTick: [6, 2, 0.05], breakerWood: [0, 6, 0.4], breakerSteel: [0, 6, 0.4], firecrackers: [8, 7, 0.5], n2oOpen: [3, 0, 0], n2oClose: [2, 0, 0],
 };
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
 const RARITY_IDX = { street: 0, tuned: 1, works: 2, prototype: 3, blackline: 4 };
@@ -143,6 +144,7 @@ export class WeaponSounds {
     add('threatTick:1', WEAPON_SPECS.threatTick.length, (o) => threatTick(o, sr, 317, true));
     add('breakerWood', WEAPON_SPECS.breakerWood.length, (o) => breakerWood(o, sr, 331));
     add('breakerSteel', WEAPON_SPECS.breakerSteel.length, (o) => breakerSteel(o, sr, 337));
+    add('firecrackers', WEAPON_SPECS.firecrackers.length, (o) => firecrackers(o, sr, 341));
     add('n2oOpen', WEAPON_SPECS.n2oOpen.length, (o) => n2oOpen(o, sr, 347));
     add('n2oClose', WEAPON_SPECS.n2oClose.length, (o) => n2oClose(o, sr, 349));
     add('itemShield', WEAPON_SPECS.itemShield.length, (o) => itemShield(o, sr, 227));

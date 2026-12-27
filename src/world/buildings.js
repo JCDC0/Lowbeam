@@ -48,6 +48,7 @@ const TOWER_CAP = 34;
 const TOWER_NEAR = 35;
 const STREET_GRID = 32;
 const SHED_SIDE_DIST = 14;
+const CORNER_SIDE_DIST = 14;
 const OFFICE_SIDE_DIST = 6;
 const CONTAINER_TINTS = [0x9c3a2c, 0x2f5f8f, 0x3f7355, 0xb98630, 0xc3c4bd];
 const CONTAINER_LEN = 6.1;
@@ -307,6 +308,8 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
     return false;
   };
   const rng = makeRng(SEED ^ 0xb11d);
+  const quarters = /** @type {{ id: string, style: string, polygon: number[][], keep: number[][] }[]} */ (/** @type {any} */ (layout).QUARTERS || []);
+  const quarterRowRngs = new Map(quarters.map((q) => [q.style, makeRng(SEED ^ 0xb11d ^ hashId(q.id))]));
   const mask = new RoadMask(ground);
   /** @type {Building[]} */
   const out = [];
@@ -445,82 +448,103 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
     boxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   };
 
-  for (const road of ground.roads.roads) {
-    const cls = road.def.cls || 'street';
-    if (road.surface !== 'asphalt' || cls === 'expressway' || cls === 'ramp') continue;
-    const p = road.path;
-    const country = cls === 'mountain' || !road.walk;
-    for (const side of [1, -1]) {
-      let prev1 = '';
-      let prev2 = '';
-      for (let s = 8; s < p.length - 8;) {
-        if (road.liftAt(s) > 0.5 || (road.bores.length && road.boreAt(s))) {
-          s += 10;
-          continue;
-        }
-        const q = p.sample(s);
-        const lx = q.tz * side;
-        const lz = -q.tx * side;
-        const edge = road.hwAt(s) + road.walk + (road.def.tight ? TIGHT + 0.3 : SKIRT + SETBACK + MASK_CELL);
-        const style = cityStyle(q.x + lx * (edge + 10), q.z + lz * (edge + 10)) ?? (country ? 'country' : null);
-        // A hamlet's houses are counted out below.
-        if (!style || (style === 'country' && (road.def.wild || hamletAt(q.x, q.z) || hamletAt(q.x + lx * (edge + 10), q.z + lz * (edge + 10))))) {
-          s += 20;
-          continue;
-        }
-        const rules = STYLES[style];
-        const gap = style === 'tala' ? 0.25 : style === 'ryumon' ? 0.06 : GAP;
-        let type = pickType(rng, rules.types, konbini < 14);
-        if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rng, rules.types, konbini < 14);
-        // At the shore the houses stand on piles.
-        if (style === 'tala' && type.kind !== 'sari' && ground.hf.at(q.x + lx * (edge + 7), q.z + lz * (edge + 7)) < SHORE) type = STILT;
-        const w = type.kind === 'konbini' ? 16 : rng.range(type.w[0], type.w[1]);
-        s += w / 2;
-        if (rng.chance(rules.skip)) {
-          s += w / 2 + gap;
-          continue;
-        }
-        const at = p.sample(Math.min(s, p.length - 1));
-        const ax = at.tz * side;
-        const az = -at.tx * side;
-        const d = rng.range(type.d[0], type.d[1]);
-        const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
-        const h = heightFor(rng, type, core);
-        const front = makeBuilding(rng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
-        if (style === 'ryumon' && cityStyle(front.x, front.z) !== 'ryumon') {
-          s += w / 2 + gap;
-          continue;
-        }
-        // The mask is coarse: on a tight road a house comes as near as it lets it.
-        let ok = fits(front);
-        for (let i = 0; road.def.tight && !ok && i < 5; i++) {
-          front.x += ax * 0.6;
-          front.z += az * 0.6;
-          ok = fits(front);
-        }
-        if (ok) {
-          add(front);
-          prev2 = prev1;
-          prev1 = front.kind;
-          if (front.kind === 'konbini') konbini++;
-          light(front, ax, az, lights, signColors);
-          if (rng.chance(rules.back)) {
-            // Behind the street front: the same mix by weight, without what only makes sense on a street.
-            const back = pickType(rng, rules.types.filter((t) => !FRONT_ONLY.has(t.kind)), false);
-            const d2 = rng.range(back.d[0], back.d[1]);
-            const w2 = Math.min(w + rng.range(-4, 6), back.w[1]);
-            const off = edge + d + (style === 'ryumon' ? 1.4 : gap) + d2 / 2 + rng.range(0, 3);
-            const rear = makeBuilding(rng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rng, back, core) * (style === 'downtown' ? 1.15 : 1));
-            if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon')) {
-              add(rear);
-              if (rear.kind === 'warehouse') light(rear, ax, az, lights, signColors);
+  const quarterStyles = new Set(quarters.map((q) => q.style));
+  const hidePads = ground.lots.filter((l) => l.lot.kind === 'hide');
+  const nearHide = (/** @type {number} */ x, /** @type {number} */ z) => hidePads.some((p) => Math.hypot(x - p.cx, z - p.cz) < Math.hypot(p.hw, p.hd) + 12);
+  const isolated = new Set(quarters.filter((q) => ground.roads.roads.some((r) => {
+    if (!r.def.tight) return false;
+    const mid = r.path.sample(r.path.length / 2);
+    return inPolygon(q.polygon, mid.x, mid.z);
+  })).map((q) => q.style));
+  /** @type {Building[]} */
+  const quarterOut = [];
+  const placeRows = (/** @type {(style: string) => boolean} */ accept, /** @type {Building[]} */ dst) => {
+    for (const road of ground.roads.roads) {
+      const cls = road.def.cls || 'street';
+      if (road.surface !== 'asphalt' || cls === 'expressway' || cls === 'ramp') continue;
+      const p = road.path;
+      const country = cls === 'mountain' || !road.walk;
+      for (const side of [1, -1]) {
+        let prev1 = '';
+        let prev2 = '';
+        for (let s = 8; s < p.length - 8;) {
+          if (road.liftAt(s) > 0.5 || (road.bores.length && road.boreAt(s))) {
+            s += 10;
+            continue;
+          }
+          const q = p.sample(s);
+          const lx = q.tz * side;
+          const lz = -q.tx * side;
+          const edge = road.hwAt(s) + road.walk + (road.def.tight ? TIGHT + 0.3 : SKIRT + SETBACK + MASK_CELL);
+          const style = cityStyle(q.x + lx * (edge + 10), q.z + lz * (edge + 10)) ?? (country ? 'country' : null);
+          if (!style || !accept(style) || (style === 'country' && (road.def.wild || hamletAt(q.x, q.z) || hamletAt(q.x + lx * (edge + 10), q.z + lz * (edge + 10))))) {
+            s += 20;
+            continue;
+          }
+          const rules = STYLES[style];
+          const rowRng = quarterRowRngs.get(style) ?? rng;
+          const gap = style === 'tala' ? 0.25 : style === 'ryumon' ? 0.06 : GAP;
+          let type = pickType(rowRng, rules.types, konbini < 14);
+          if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rowRng, rules.types, konbini < 14);
+          if (style === 'tala' && type.kind !== 'sari' && ground.hf.at(q.x + lx * (edge + 7), q.z + lz * (edge + 7)) < SHORE) type = STILT;
+          const w = type.kind === 'konbini' ? 16 : rowRng.range(type.w[0], type.w[1]);
+          const s0 = s;
+          s += w / 2;
+          if (rowRng.chance(rules.skip)) {
+            s += w / 2 + gap;
+            continue;
+          }
+          const at = p.sample(Math.min(s, p.length - 1));
+          const ax = at.tz * side;
+          const az = -at.tx * side;
+          const d = rowRng.range(type.d[0], type.d[1]);
+          const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
+          const h = heightFor(rowRng, type, core);
+          const front = makeBuilding(rowRng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
+          if (style === 'ryumon' && cityStyle(front.x, front.z) !== 'ryumon') {
+            s += w / 2 + gap;
+            continue;
+          }
+          let ok = fits(front);
+          for (let i = 0; road.def.tight && !ok && i < 5; i++) {
+            front.x += ax * 0.6;
+            front.z += az * 0.6;
+            ok = fits(front);
+          }
+          if (ok) {
+            dst.push(front);
+            const hk = hkey(Math.floor(front.x / HASH), Math.floor(front.z / HASH));
+            if (!hash.has(hk)) hash.set(hk, []);
+            /** @type {Building[]} */ (hash.get(hk)).push(front);
+            prev2 = prev1;
+            prev1 = front.kind;
+            if (front.kind === 'konbini') konbini++;
+            light(front, ax, az, lights, signColors);
+            if (rowRng.chance(rules.back)) {
+              const back = pickType(rowRng, rules.types.filter((t) => !FRONT_ONLY.has(t.kind)), false);
+              const d2 = rowRng.range(back.d[0], back.d[1]);
+              const w2 = Math.min(w + rowRng.range(-4, 6), back.w[1]);
+              const off = edge + d + (style === 'ryumon' ? 1.4 : gap) + d2 / 2 + rowRng.range(0, 3);
+              const rear = makeBuilding(rowRng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rowRng, back, core) * (style === 'downtown' ? 1.15 : 1));
+              if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon')) {
+                dst.push(rear);
+                const rk = hkey(Math.floor(rear.x / HASH), Math.floor(rear.z / HASH));
+                if (!hash.has(rk)) hash.set(rk, []);
+                /** @type {Building[]} */ (hash.get(rk)).push(rear);
+                if (rear.kind === 'warehouse') light(rear, ax, az, lights, signColors);
+              }
             }
+            s += w / 2 + gap + (country && style !== 'tala' ? rowRng.range(30, 120) : 0);
+          } else {
+            s = style === 'tala' && nearHide(front.x, front.z) ? s0 + 1.0 : s + w / 2 + gap + (country && style !== 'tala' ? rowRng.range(30, 120) : 0);
           }
         }
-        s += w / 2 + gap + (country && style !== 'tala' ? rng.range(30, 120) : 0);
       }
     }
-  }
+  };
+  for (const q of quarters) if (isolated.has(q.style)) placeRows((style) => style === q.style, quarterOut);
+  placeRows((style) => !isolated.has(style), out);
+  out.push(...quarterOut);
   placeHamlets(ground, fits, (b, ax, az) => {
     add(b);
     light(b, ax, az, lights, signColors);
@@ -562,7 +586,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
   }
 
   const streets = buildStreetIndex(ground);
-  fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors);
+  fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors, isolated);
   placeStilts();
   for (const b of out) {
     if (b.kind === 'tower' && b.h > TOWER_CAP) {
@@ -571,8 +595,10 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         b.h = TOWER_CAP;
       }
     }
-    if (isHome(b)) b.h = homeShape(b).top;
-    else if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
+    if (isHome(b)) {
+      b.h = homeShape(b).top;
+      if (isTangHome(b)) b.corner = cornerSides(b, streets, neighbors, CORNER_SIDE_DIST);
+    } else if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
     else if (OFFICE_KINDS.has(b.kind)) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
     addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
@@ -839,7 +865,7 @@ function buildStreetIndex(ground) {
    * Nearest street point within `maxDist` of `(x, z)` (by centerline for `yaw`, or by edge when `byEdge`).
    * @param {number} x @param {number} z @param {number} maxDist @param {boolean} [byEdge]
    */
-  const nearest = (x, z, maxDist, byEdge = false) => {
+  const nearest = (x, z, maxDist, byEdge = false, nx = 0, nz = 0, minDot = -2) => {
     const cx = Math.floor(x / STREET_GRID);
     const cz = Math.floor(z / STREET_GRID);
     const maxR = Math.ceil((maxDist + (byEdge ? 10 : 0)) / STREET_GRID);
@@ -854,7 +880,11 @@ function buildStreetIndex(ground) {
           const list = cells.get(key(cx + dx, cz + dz));
           if (!list) continue;
           for (let i = 0; i < list.length; i += 3) {
-            const d = Math.hypot(list[i] - x, list[i + 1] - z) - (byEdge ? list[i + 2] : 0);
+            const ddx = list[i] - x;
+            const ddz = list[i + 1] - z;
+            const raw = Math.hypot(ddx, ddz);
+            if (minDot > -1 && raw > 1e-4 && (ddx * nx + ddz * nz) / raw <= minDot) continue;
+            const d = raw - (byEdge ? list[i + 2] : 0);
             if (d < best) {
               best = d;
               bx = list[i];
@@ -869,6 +899,61 @@ function buildStreetIndex(ground) {
     return found ? { x: bx, z: bz, dist: best } : null;
   };
   return { nearest };
+}
+
+/** @param {string} s */
+function hashId(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+/** @param {Building} b @param {number} x @param {number} z */
+function containsPoint(b, x, z) {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  const dx = x - b.x;
+  const dz = z - b.z;
+  return Math.abs(dx * c - dz * s) <= b.w / 2 + 0.05 && Math.abs(dx * s + dz * c) <= b.d / 2 + 0.05;
+}
+
+/** @param {Building} b @param {ReturnType<typeof buildStreetIndex>} streets @param {(x: number, z: number, r: number) => Building[]} neighbors @param {number} maxDist @returns {[boolean, boolean]} */
+function cornerSides(b, streets, neighbors, maxDist) {
+  const c = Math.cos(b.yaw);
+  const s = Math.sin(b.yaw);
+  /** @param {number} side */
+  const check = (side) => {
+    const u = side * (b.w / 2);
+    const nx = side * c;
+    const nz = -side * s;
+    for (const frac of [-0.25, 0, 0.25]) {
+      const v = frac * b.d;
+      const sx = b.x + u * c + v * s;
+      const sz = b.z - u * s + v * c;
+      const near = streets.nearest(sx, sz, maxDist, true, nx, nz, 0.65);
+      if (!near) continue;
+      const dx = near.x - sx;
+      const dz = near.z - sz;
+      const len = Math.hypot(dx, dz);
+      if (len < 1e-4) return true;
+      const ux = dx / len;
+      const uz = dz / len;
+      const reach = Math.max(0.5, near.dist);
+      const nearBuildings = neighbors(sx + ux * reach * 0.5, sz + uz * reach * 0.5, maxDist + 20);
+      let blocked = false;
+      for (let t = 0.6; t < reach; t += 0.8) {
+        const px = sx + ux * t;
+        const pz = sz + uz * t;
+        if (nearBuildings.some((o) => o !== b && !FLAT_KINDS.has(o.kind) && containsPoint(o, px, pz))) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return true;
+    }
+    return false;
+  };
+  return [check(-1), check(1)];
 }
 
 /** @param {Building} b @param {ReturnType<typeof buildStreetIndex>} streets @param {number} maxDist @returns {[boolean, boolean]} */
@@ -894,57 +979,85 @@ function streetSides(b, streets, maxDist) {
  * @param {ReturnType<typeof buildStreetIndex>} streets
  * @param {(b: Building, maxSlope?: number) => boolean} fits
  * @param {(b: Building) => void} add @param {(x: number, z: number, r: number) => Building[]} neighbors
- * @param {BakeLight[]} lights @param {number[][]} signColors
+ * @param {BakeLight[]} lights @param {number[][]} signColors @param {Set<string>} isolated
  */
-function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors) {
-  const rng = makeRng(SEED ^ 0xf111);
-  /** @type {{ x: number, z: number, style: string, yaw: number }[]} */
-  const cands = [];
-  for (let z = -WORLD_HALF; z <= WORLD_HALF; z += FILL_CELL) {
-    for (let x = -WORLD_HALF; x <= WORLD_HALF; x += FILL_CELL) {
-      if (!ground.pavedAt(x, z)) continue;
-      const px = x + rng.range(-FILL_JITTER, FILL_JITTER);
-      const pz = z + rng.range(-FILL_JITTER, FILL_JITTER);
-      if (!ground.pavedAt(px, pz) || mask.at(px, pz)) continue;
-      const style = cityStyle(px, pz);
-      if (!style) continue;
-      if (rng.chance(FILL_EMPTY)) continue;
-      const near = streets.nearest(px, pz, FILL_STREET_MAX);
-      if (!near) continue;
-      cands.push({ x: px, z: pz, style, yaw: Math.atan2(near.x - px, near.z - pz) });
-    }
-  }
-  for (let i = cands.length - 1; i > 0; i--) {
-    const j = rng.int(0, i);
-    const tmp = cands[i];
-    cands[i] = cands[j];
-    cands[j] = tmp;
-  }
-  let added = 0;
-  for (const cand of cands) {
-    if (added >= FILL_CAP) break;
-    const pool = [...(FILL_STYLES[cand.style] || FILL_STYLES.residential)];
-    for (let attempt = 0; attempt < 3 && pool.length; attempt++) {
-      const pick = pickType(rng, pool, false);
-      pool.splice(pool.indexOf(pick), 1);
-      const w = rng.range(pick.w[0], pick.w[1]);
-      const d = pick.kind === 'garden' ? w : rng.range(pick.d[0], pick.d[1]);
-      const h = rng.range(pick.h[0], pick.h[1]);
-      const b = makeBuilding(rng, pick, cand.x, cand.z, cand.yaw, w, d, h);
-      b.sign = -1;
-      if (pick.kind === 'store') {
-        // A shed belongs to a house: close to one and square with it, never alone in the open.
-        const owner = neighbors(b.x, b.z, 30).find((o) => o.kind !== 'store' && !FLAT_KINDS.has(o.kind) && Math.hypot(o.x - b.x, o.z - b.z) < Math.max(o.w, o.d) / 2 + 6);
-        if (!owner) continue;
-        b.yaw = owner.yaw;
+function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors, isolated) {
+  const quarters = /** @type {{ id: string, style: string, polygon: number[][], keep: number[][] }[]} */ (/** @type {any} */ (layout).QUARTERS || []);
+  const quarterStyles = new Set(quarters.map((q) => q.style));
+  const runFill = (rng, x0, x1, z0, z1, accept) => {
+    /** @type {{ x: number, z: number, style: string, yaw: number }[]} */
+    const cands = [];
+    for (let z = z0; z <= z1; z += FILL_CELL) {
+      for (let x = x0; x <= x1; x += FILL_CELL) {
+        if (!ground.pavedAt(x, z)) continue;
+        const pre = cityStyle(x, z);
+        if (pre && !accept(pre)) continue;
+        const px = x + rng.range(-FILL_JITTER, FILL_JITTER);
+        const pz = z + rng.range(-FILL_JITTER, FILL_JITTER);
+        if (!ground.pavedAt(px, pz) || mask.at(px, pz)) continue;
+        const style = cityStyle(px, pz);
+        if (!style || !accept(style)) continue;
+        if (rng.chance(FILL_EMPTY)) continue;
+        const near = streets.nearest(px, pz, FILL_STREET_MAX);
+        if (!near) continue;
+        cands.push({ x: px, z: pz, style, yaw: Math.atan2(near.x - px, near.z - pz) });
       }
-      if (!fits(b, pick.kind === 'garden' ? 0.45 : pick.kind === 'house' ? 3 : FILL_SLOPE)) continue;
-      add(b);
-      if (b.kind === 'yard' || b.kind === 'garden') light(b, -Math.sin(b.yaw), -Math.cos(b.yaw), lights, signColors);
-      added++;
-      break;
     }
-  }
+    for (let i = cands.length - 1; i > 0; i--) {
+      const j = rng.int(0, i);
+      const tmp = cands[i];
+      cands[i] = cands[j];
+      cands[j] = tmp;
+    }
+    let added = 0;
+    for (const cand of cands) {
+      if (added >= FILL_CAP) break;
+      const pool = [...(FILL_STYLES[cand.style] || FILL_STYLES.residential)];
+      for (let attempt = 0; attempt < 3 && pool.length; attempt++) {
+        const pick = pickType(rng, pool, false);
+        pool.splice(pool.indexOf(pick), 1);
+        const w = rng.range(pick.w[0], pick.w[1]);
+        const d = pick.kind === 'garden' ? w : rng.range(pick.d[0], pick.d[1]);
+        const h = rng.range(pick.h[0], pick.h[1]);
+        const b = makeBuilding(rng, pick, cand.x, cand.z, cand.yaw, w, d, h);
+        b.sign = -1;
+        if (pick.kind === 'store') {
+          const owner = neighbors(b.x, b.z, 30).find((o) => o.kind !== 'store' && !FLAT_KINDS.has(o.kind) && Math.hypot(o.x - b.x, o.z - b.z) < Math.max(o.w, o.d) / 2 + 6);
+          if (!owner) continue;
+          b.yaw = owner.yaw;
+        }
+        if (!fits(b, pick.kind === 'garden' ? 0.45 : pick.kind === 'house' ? 3 : FILL_SLOPE)) continue;
+        add(b);
+        if (b.kind === 'yard' || b.kind === 'garden') light(b, -Math.sin(b.yaw), -Math.cos(b.yaw), lights, signColors);
+        added++;
+        break;
+      }
+    }
+  };
+  const fillQuarter = (/** @type {{ id: string, style: string, polygon: number[][], keep: number[][] }} */ q) => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const [px, pz] of q.polygon) {
+      if (px < minX) minX = px;
+      if (px > maxX) maxX = px;
+      if (pz < minZ) minZ = pz;
+      if (pz > maxZ) maxZ = pz;
+    }
+    const snap = (v, floor) => -WORLD_HALF + (floor ? Math.floor((v + WORLD_HALF) / FILL_CELL) : Math.ceil((v + WORLD_HALF) / FILL_CELL)) * FILL_CELL;
+    runFill(
+      makeRng(SEED ^ 0xf111 ^ hashId(q.id)),
+      snap(minX - FILL_JITTER - FILL_CELL, true),
+      snap(maxX + FILL_JITTER + FILL_CELL, false),
+      snap(minZ - FILL_JITTER - FILL_CELL, true),
+      snap(maxZ + FILL_JITTER + FILL_CELL, false),
+      (style) => style === q.style,
+    );
+  };
+  for (const q of quarters) if (isolated.has(q.style)) fillQuarter(q);
+  runFill(makeRng(SEED ^ 0xf111), -WORLD_HALF, WORLD_HALF, -WORLD_HALF, WORLD_HALF, (style) => !quarterStyles.has(style));
+  for (const q of quarters) if (!isolated.has(q.style)) fillQuarter(q);
 }
 
 /** The light a building throws on the street: a konbini's front, a sign's glow, a garage's lamp. */

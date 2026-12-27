@@ -9,7 +9,7 @@ import { makeRng } from '../core/rng.js';
 import { FONT, heavyText } from './fonts.js';
 
 /** Blocks across and down, and texels in a block. */
-export const HOME_ATLAS = { w: 128, h: 1024, block: 4, span: 8 };
+export const HOME_ATLAS = { w: 128, h: 1088, block: 4, span: 8 };
 
 /** Strips: first row and rows, in blocks, and how many meters of wall, slope or ground their height is. @type {Record<string, [number, number, number]>} */
 export const STRIPS = {
@@ -45,6 +45,19 @@ export const TILES = {
   signTangTea: [0, 960, 64, 21], signTangPawn: [64, 960, 64, 21],
   signTangDuck: [0, 981, 64, 21], signTangHerb: [64, 981, 64, 21],
   signTangGuild: [0, 1002, 64, 21], signTangNoodle: [64, 1002, 64, 21],
+  wallSign0: [0, 1024, 32, 32], wallSign1: [32, 1024, 32, 32], wallSign2: [64, 1024, 32, 32], wallSign3: [96, 1024, 32, 32],
+  wallSign4: [0, 1056, 32, 32], wallSign5: [32, 1056, 32, 32], wallSign6: [64, 1056, 32, 32], wallSign7: [96, 1056, 32, 32],
+};
+
+export const WALL_SIGN_TEXTS = {
+  wallSign0: '茶',
+  wallSign1: '酒',
+  wallSign2: '福',
+  wallSign3: '麵',
+  wallSign4: '藥堂',
+  wallSign5: '當押',
+  wallSign6: '烤鴨',
+  wallSign7: '龍門',
 };
 
 export const TANG_SIGN_TEXTS = {
@@ -831,4 +844,49 @@ function paintTala(g, ge) {
   paintTangSign('signTangHerb', TANG_SIGN_TEXTS.signTangHerb, '#144c34', '#e2b838', '#ffe074', '#186844');
   paintTangSign('signTangGuild', TANG_SIGN_TEXTS.signTangGuild, '#d8a62a', '#7c1410', '#580c08', '#d49a22');
   paintTangSign('signTangNoodle', TANG_SIGN_TEXTS.signTangNoodle, '#9c1c14', '#f2c844', '#fff4cc', '#cc2e1a');
+
+  const wallRng = makeRng(0x5a119);
+  const paintWallSign = (name, text, bg, ink, border) => {
+    const [x0, y0, w, h] = TILES[name];
+    const px = x0 * B;
+    const py = y0 * B;
+    const pw = w * B;
+    const ph = h * B;
+    g.fillStyle = bg;
+    g.fillRect(px, py, pw, ph);
+    g.strokeStyle = border;
+    g.globalAlpha = 0.65;
+    g.lineWidth = 4;
+    g.strokeRect(px + 8, py + 8, pw - 16, ph - 16);
+    g.globalAlpha = 0.82;
+    g.save();
+    g.font = `700 ${text.length === 1 ? 82 : 52}px ${FONT.jp}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = ink;
+    if (text.length === 2) {
+      g.fillText(text[0], px + pw / 2, py + ph * 0.31, pw - 24);
+      g.fillText(text[1], px + pw / 2, py + ph * 0.71, pw - 24);
+    } else {
+      g.fillText(text, px + pw / 2, py + ph / 2 + 2, pw - 22);
+    }
+    g.restore();
+    for (let i = 0; i < 42; i++) {
+      g.fillStyle = bg;
+      g.globalAlpha = wallRng.range(0.12, 0.45);
+      g.fillRect(px + wallRng.int(0, pw - 8), py + wallRng.int(0, ph - 6), wallRng.int(3, 12), wallRng.int(2, 6));
+    }
+    g.globalAlpha = 1;
+    ge.fillStyle = '#000000';
+    ge.fillRect(px, py, pw, ph);
+  };
+
+  paintWallSign('wallSign0', WALL_SIGN_TEXTS.wallSign0, '#d2c6b0', '#8c2820', '#8c2820');
+  paintWallSign('wallSign1', WALL_SIGN_TEXTS.wallSign1, '#8e3028', '#e6dfd0', '#e6dfd0');
+  paintWallSign('wallSign2', WALL_SIGN_TEXTS.wallSign2, '#cfc2aa', '#96241e', '#96241e');
+  paintWallSign('wallSign3', WALL_SIGN_TEXTS.wallSign3, '#7c2a24', '#e4d8c4', '#e4d8c4');
+  paintWallSign('wallSign4', WALL_SIGN_TEXTS.wallSign4, '#cfc6b4', '#86261e', '#86261e');
+  paintWallSign('wallSign5', WALL_SIGN_TEXTS.wallSign5, '#7e3026', '#e6dfd0', '#e6dfd0');
+  paintWallSign('wallSign6', WALL_SIGN_TEXTS.wallSign6, '#d4c8b2', '#942820', '#942820');
+  paintWallSign('wallSign7', WALL_SIGN_TEXTS.wallSign7, '#8a2e26', '#e8dfd0', '#e8dfd0');
 }

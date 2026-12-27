@@ -845,6 +845,21 @@ function buildBarrel() {
   ];
 }
 
+function buildFirecrackers() {
+  /** @type {PartTemplate[]} */
+  const parts = [];
+  const colors = [0xd82218, 0xe83820, 0xb81a14, 0xf2c638, 0xc82018, 0xe2321e];
+  for (let i = 0; i < 6; i++) {
+    const b = new MeshBuilder();
+    const ox = (i - 2.5) * 0.45;
+    const oy = 1.6 + (i % 3) * 0.7;
+    b.setColor(colors[i]);
+    b.quad('s', [ox - 0.06, oy - 0.09, 0], [ox + 0.06, oy - 0.09, 0.02], [ox + 0.05, oy + 0.09, 0.01], [ox - 0.05, oy + 0.09, -0.01], [0, 0, 1, 1]);
+    parts.push(finishPart(b));
+  }
+  return parts;
+}
+
 /** @type {Record<string, () => PartTemplate[]>} */
 const BUILDERS = {
   stall: buildStall,
@@ -858,6 +873,7 @@ const BUILDERS = {
   neon: buildNeon,
   trash: buildTrash,
   barrel: buildBarrel,
+  firecrackers: buildFirecrackers,
 };
 
 /** Cached part templates by clutter kind. @type {Record<string, PartTemplate[]> | null} */
@@ -943,7 +959,7 @@ export class ClutterView {
     let sCount = 0;
     let gCount = 0;
     for (const it of items) {
-      if (it.broken) continue;
+      if (it.broken || it.kind === 'firecrackers') continue;
       const list = this.templates[it.kind];
       if (!list) continue;
       for (const p of list) {
@@ -1003,7 +1019,7 @@ export class ClutterView {
     };
 
     for (const it of items) {
-      if (it.broken) continue;
+      if (it.broken || it.kind === 'firecrackers') continue;
       const list = this.templates[it.kind];
       if (!list) continue;
       const cosY = Math.cos(it.yaw);

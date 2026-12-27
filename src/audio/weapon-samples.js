@@ -58,6 +58,7 @@ export const WEAPON_SPECS = /** @type {const} */ ({
   threatTick: { length: 0.065, db: -20 },
   breakerWood: { length: 0.55, db: -2 },
   breakerSteel: { length: 0.6, db: -2 },
+  firecrackers: { length: 3.0, db: -4 },
   n2oOpen: { length: 0.12, db: -10 },
   n2oClose: { length: 0.34, db: -11 },
   itemShield: { length: 0.8, db: -9 },
@@ -1630,5 +1631,51 @@ export function* n2oClose(out, sr, seed) {
     if ((i + 1) % SLICE === 0) yield i + 1;
   }
   finishStereo(out, sr, dbToPeak(WEAPON_SPECS.n2oClose.db), 0.02);
+  yield n;
+}
+
+/** @param {Float32Array[]} out @param {number} sr @param {number} seed */
+export function* firecrackers(out, sr, seed) {
+  const [l, r] = out;
+  const n = l.length;
+  const rand = makeRng(seed).next;
+  const hpL = new SvFilter();
+  const bpL = new SvFilter();
+  const hpR = new SvFilter();
+  const bpR = new SvFilter();
+  hpL.tune(2100, 0.85, sr);
+  bpL.tune(1450, 2.2, sr);
+  hpR.tune(2400, 0.85, sr);
+  bpR.tune(1750, 2.4, sr);
+  let snapL = 0;
+  let snapR = 0;
+  let nextGap = Math.floor(0.01 * sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const density = t < 0.2 ? 0.6 : t < 2.2 ? 1.0 : Math.max(0.15, (3.0 - t) / 0.8);
+    if (i >= nextGap && t < 2.94) {
+      const gap = (0.014 + rand() * 0.052) / Math.max(0.25, density);
+      nextGap = i + Math.floor(gap * sr);
+      const amp = 0.45 + 0.55 * rand();
+      const pan = rand();
+      snapL = Math.max(snapL, amp * (0.5 + 0.5 * pan));
+      snapR = Math.max(snapR, amp * (1.0 - 0.5 * pan));
+      bpL.tune(1100 + rand() * 1900, 1.8 + rand() * 1.4, sr);
+      bpR.tune(1200 + rand() * 1800, 1.8 + rand() * 1.4, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    hpL.step(w * snapL);
+    bpL.step(w * snapL);
+    hpR.step(v * snapR);
+    bpR.step(v * snapR);
+    snapL *= Math.exp(-1 / (0.0045 * sr));
+    snapR *= Math.exp(-1 / (0.0045 * sr));
+    const tail = t < 2.9 ? 1 : Math.exp(-(t - 2.9) / 0.04);
+    l[i] = Math.tanh((hpL.hp * 1.65 + bpL.bp * 1.15) * tail);
+    r[i] = Math.tanh((hpR.hp * 1.65 + bpR.bp * 1.15) * tail);
+    if ((i + 1) % SLICE === 0) yield i + 1;
+  }
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.firecrackers.db), 0.02);
   yield n;
 }
