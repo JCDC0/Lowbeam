@@ -35,6 +35,15 @@ function meetRacer(ahead) {
   return a;
 }
 
+/** Runs with no other car on the road and no race near: by chance one shoves the player, a patrol ends the run, a race takes the prompt. @param {number} sec */
+const alone = (sec) => {
+  for (let t = 0; t < sec; t += 0.1) {
+    drive.traffic.agents.length = 0;
+    drive.resetRaces();
+    run(0.1);
+  }
+};
+
 const provoke = () => {
   putOn('c1-f', 3000, 30);
   drive.chaseProvoke = true;
@@ -723,13 +732,13 @@ test('a weapon case arms an empty slot, and what is left alone gives nothing', (
   putOn('c1-f', 3000);
   assert.deepEqual(drive.arsenal.slots, [null, null, null, null, null]);
   drive.earnBox('weapon');
-  run(6);
+  alone(6);
   run(0.05, ['bonus']);
   const id = drive.run.slots[0]?.id;
   assert.ok(id);
   assert.equal(drive.arsenal.slots[0], id);
   drive.earnBox('weapon');
-  run(6);
+  alone(6);
   run(0.05, ['reject']);
   assert.equal(drive.run.slots[1], null);
   assert.ok(drive.run.luck > 0, JSON.stringify({ reel: drive.reel, waiting: drive.run.waiting, slots: drive.run.slots, police: drive.police.active, totaled: drive.car.state.totaled }));
@@ -1005,13 +1014,6 @@ test('a weak turbo revs its engine up three times on every dial, and neither the
 
 test('the key held from taking a job does not give it up, a fresh one does', () => {
   putOn('c1-f', 3000);
-  // No car by chance: one that shoves the player moves them on, and the prompt waits for them to stand still.
-  const alone = (/** @type {number} */ sec) => {
-    for (let t = 0; t < sec; t += 0.1) {
-      drive.traffic.agents.length = 0;
-      run(0.1);
-    }
-  };
   alone(0.1);
   const { x, z } = drive.car.state;
   drive.jobs.job = /** @type {any} */ ({ cargo: 'fish', to: { x: x + 900, z, name: 'THERE' }, from: { x, z }, condition: 1, time: 0, yen: 1, km: 1 });
@@ -1332,4 +1334,92 @@ test('a player who stands is arrested, not run over, and nobody wrecks on them f
   assert.equal(drive.police.pursuit?.pstate, 'busted');
   assert.equal(lost.length, 0);
   assert.ok(hardest < 4, `shoved to ${hardest.toFixed(1)} m/s`);
+});
+
+test('a ghost ends with the drive it was in', () => {
+  putOn('c1-f', 3000, 30);
+  drive.ghost = drive.traffic.ghost = /** @type {any} */ ({ x: 0, y: 0, z: 0, yaw: 0, speed: 30, until: Infinity });
+  drive.resetWeapons();
+  assert.equal(drive.ghost, null);
+  assert.equal(drive.traffic.ghost, null);
+});
+
+test('an unarmed player gets a weapon case ahead after 25 s of driving, not with a weapon or in a race, three at most, saved across reloads', async () => {
+  const { Run } = await import('../src/race/run.js');
+  const { store } = await import('../src/core/store.js');
+  const driveAlong = (seconds, dt = 1 / 20) => {
+    for (let t = 0; t < seconds; t += dt) {
+      drive.traffic.agents.length = 0;
+      drive.coasting = { speed: 25, left: null };
+      drive.coast(dt);
+    }
+    drive.coasting = null;
+  };
+  const weaponToasts = () => toasts.filter((t) => t === 'WEAPON CASE AHEAD').length;
+  const looseWeapons = () => drive.boxes.list.filter((b) => !b.place && b.kind === 'weapon');
+
+  freshRun();
+  putOn('c1-f', 1000, 25);
+  driveAlong(24);
+  assert.equal(weaponToasts(), 0);
+  assert.equal(looseWeapons().length, 0);
+  driveAlong(2);
+  assert.equal(weaponToasts(), 1, 'drops between 25 and 30 s');
+  assert.equal(drive.run.dropped, 1);
+  assert.equal(store.get('run', null).dropped, 1);
+  assert.ok(looseWeapons().length >= 1, 'weapon case laid ahead on the road');
+
+  const saved = drive.run.save();
+  assert.equal(saved.dropped, 1);
+  const reloaded = new Run(JSON.parse(JSON.stringify(saved)), 999);
+  assert.equal(reloaded.dropped, 1);
+
+  for (const b of looseWeapons()) b.y += 20;
+  driveAlong(40);
+  assert.equal(weaponToasts(), 1, 'waits 45 s for the second drop');
+  driveAlong(6);
+  assert.equal(weaponToasts(), 2);
+  assert.equal(drive.run.dropped, 2);
+  for (const b of looseWeapons()) b.y += 20;
+  driveAlong(46);
+  assert.equal(weaponToasts(), 3);
+  assert.equal(drive.run.dropped, 3);
+  for (const b of looseWeapons()) b.y += 20;
+  driveAlong(60);
+  assert.equal(weaponToasts(), 3, 'three at most per run');
+
+  toasts.length = 0;
+  freshRun({}, ['emp']);
+  putOn('c1-f', 1000, 25);
+  driveAlong(35);
+  assert.equal(weaponToasts(), 0, 'never with a weapon in a slot');
+  assert.equal(drive.run.dropped, 0);
+
+  toasts.length = 0;
+  freshRun();
+  drive.run.add('parts');
+  putOn('c1-f', 1000, 25);
+  driveAlong(35);
+  assert.equal(weaponToasts(), 0, 'never with a box in the queue');
+  assert.equal(drive.run.dropped, 0);
+
+  toasts.length = 0;
+  freshRun();
+  putOn('c1-f', 1000, 25);
+  Object.defineProperty(drive.races, 'joined', { configurable: true, get: () => true });
+  try {
+    driveAlong(35);
+    assert.equal(weaponToasts(), 0, 'never in a race');
+    assert.equal(drive.run.dropped, 0);
+  } finally {
+    delete drive.races.joined;
+  }
+
+  toasts.length = 0;
+  freshRun();
+  drive.run.dropped = 3;
+  putOn('c1-f', 1000, 25);
+  driveAlong(35);
+  assert.equal(weaponToasts(), 0, 'reloaded run at cap drops nothing');
+  freshRun();
 });

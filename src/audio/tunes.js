@@ -25,6 +25,11 @@ export class Tunes {
     this.take = {};
     /** @type {GainNode | null} */
     this.now = null;
+    /** @type {AudioBufferSourceNode | null} */
+    this.nowSrc = null;
+    this.nowEnd = 0;
+    /** @type {{ from: number, to: number, v: number } | null} */
+    this.roomEntry = null;
     for (const kind of /** @type {TuneKind[]} */ (Object.keys(TUNES))) this.order(kind, Math.floor(Math.random() * 6));
     this.make();
   }
@@ -66,22 +71,57 @@ export class Tunes {
       while (!step.done) step = job.steps.next();
       buf = this.keep(kind, step.value);
     }
-    this.now?.gain.setTargetAtTime(0, t, 0.05);
+    if (this.now && t < this.nowEnd) {
+      this.now.gain.cancelScheduledValues(t);
+      this.now.gain.setTargetAtTime(0, t, 0.05);
+      if (this.nowSrc?.stop) this.nowSrc.stop(Math.min(this.nowEnd, t + 0.4));
+      this.au.endRoom(this.roomEntry, t);
+    }
     const src = this.au.ctx.createBufferSource();
     src.buffer = buf;
     const out = (this.now = this.g(LEVEL[kind]));
+    this.nowSrc = src;
     src.connect(out).connect(this.au.bus.modeFx);
     if (this.au.room) out.connect(this.g(0.14)).connect(this.au.room.in);
     src.start(t);
-    const { musicDuck, engineIn } = this.au.bus;
+    const { musicTune, engineTune } = this.au.bus;
     const end = t + tuneLength(kind);
-    for (const [node, v] of /** @type {[GainNode, number][]} */ ([[musicDuck, UNDER.music], [engineIn, UNDER.engine]])) {
+    this.nowEnd = end;
+    for (const [node, v] of /** @type {[GainNode, number][]} */ ([[musicTune, UNDER.music], [engineTune, UNDER.engine]])) {
       node.gain.cancelScheduledValues(t);
       node.gain.setTargetAtTime(v, t, 0.08);
       node.gain.setTargetAtTime(1, end - 1.2, 0.6);
     }
-    this.au.makeRoom(UNDER.rest, end - t - 1.2, t);
+    this.roomEntry = this.au.makeRoom(UNDER.rest, end - t - 1.2, t);
     this.order(kind, this.take[kind] + 1);
     whenIdle(() => this.make());
+  }
+
+  /** Fades out a playing tune, releases its gains and ends its room. @param {number} [t] */
+  stop(t = this.au.ctx.currentTime) {
+    if (!this.now || t >= this.nowEnd) {
+      if (this.now && t >= this.nowEnd) {
+        this.now = null;
+        this.nowSrc = null;
+        this.roomEntry = null;
+      }
+      return;
+    }
+    const out = this.now;
+    const src = this.nowSrc;
+    const room = this.roomEntry;
+    const end = this.nowEnd;
+    this.now = null;
+    this.nowSrc = null;
+    this.roomEntry = null;
+    out.gain.cancelScheduledValues(t);
+    out.gain.setTargetAtTime(0, t, 0.05);
+    if (src?.stop) src.stop(Math.min(end, t + 0.4));
+    const { musicTune, engineTune } = this.au.bus;
+    for (const node of /** @type {GainNode[]} */ ([musicTune, engineTune])) {
+      node.gain.cancelScheduledValues(t);
+      node.gain.setTargetAtTime(1, t, 0.1);
+    }
+    this.au.endRoom(room, t);
   }
 }

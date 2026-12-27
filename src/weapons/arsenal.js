@@ -311,7 +311,7 @@ export function coughRevs(gone, seconds) {
  * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
  * `phase` is a turbo's, `seconds` how much longer it lasts, `sick` how broken that turbo is, `short` whether it is TURBO SHOT, `coughs` how often it has coughed.
  * `revs` is what the engine turns at, as a share of the redline, while the clutch slips by `slip` (0 to 1); `gap` a hole in the burst of a broken one.
- * @typedef {{ revs: number, slip: number, gap: boolean, push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', seconds: number, sick: number, short: boolean, coughs: number, oil: { width: number, hold: number } | null }} EngineOrder
+ * @typedef {{ revs: number, slip: number, gap: boolean, push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', seconds: number, sick: number, short: boolean, coughs: number, hot: boolean, oil: { width: number, hold: number } | null }} EngineOrder
  */
 /**
  * @typedef {{
@@ -596,7 +596,7 @@ export class Arsenal {
     this._oilLeft = 0;
     this._dumpLeft = 0;
     /** @type {EngineOrder} */
-    this.engine = { revs: 0, slip: 0, gap: false, push: 0, torque: 1, leak: 0, phase: '', seconds: 0, sick: 0, short: false, coughs: 0, oil: null };
+    this.engine = { revs: 0, slip: 0, gap: false, push: 0, torque: 1, leak: 0, phase: '', seconds: 0, sick: 0, short: false, coughs: 0, hot: false, oil: null };
     /** @type {number} */
     this._jamLeft = 0;
     /** @type {Set<number | string>} */
@@ -1102,7 +1102,8 @@ export class Arsenal {
     // It comes back by degrees, as an engine does that cools down.
     e.torque = this._tired > EPS ? 1 - (1 - turbo.weak) * clamp(this._tired / (turbo.tired * 0.5), 0, 1) : 1 - cough;
     Object.assign(e, { sick: turbo.sick, short: this._turbo === 'sprint', seconds: e.phase === 'charge' ? this._charge : e.phase === 'burst' ? this._turboLeft : this._tired });
-    if (this._dumpLeft > EPS) {
+    e.hot = this._dumpLeft > EPS;
+    if (e.hot) {
       this._dumpLeft = Math.max(0, this._dumpLeft - dt);
       e.push = Math.max(e.push, this.num('dump').push * clamp(this._dumpLeft / 0.4, 0, 1));
     }

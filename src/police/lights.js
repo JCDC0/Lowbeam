@@ -31,3 +31,15 @@ export function barFlash(t, id) {
  * @param {{ pursuit?: any, mode?: string, quarry?: any, stallTime?: number, spasm?: any }} a
  */
 export const barOn = (a) => (!(a.stallTime > 0) || (!!a.spasm && a.stallTime < SPASM_BACK && Math.floor(a.stallTime * 18) % 2 === 1)) && (!!a.pursuit || a.mode === 'parked' || !!a.quarry);
+
+/**
+ * Places of the rear window strobe flares on a hidden police unit, red (left) then blue (right).
+ * @param {{ hidden?: boolean, length: number, height: number }} kind
+ * @returns {[number, number, number][]}
+ */
+export function rearStrobes(kind) {
+  if (!kind.hidden) return [];
+  const y = kind.height - 0.16;
+  const z = -kind.length * 0.27;
+  return [[0.28, y, z], [-0.28, y, z]];
+}

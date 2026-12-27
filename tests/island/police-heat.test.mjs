@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { TrafficSim } from '../../src/traffic/sim.js';
 import { KINDS, RIVALS, ALL_KINDS, KIND_BY_ID, UNIT_KINDS, isUnit } from '../../src/traffic/kinds.js';
 import { UNIT_BY_ID, roster, unitFor } from '../../src/police/units.js';
+import { rearStrobes } from '../../src/police/lights.js';
 import { Heat, HEAT_MAX, HEAT_STEP, HEAT_COOL, CALM_TIME, NOTICE_TIME, noticesSpeeding, noticesTrap } from '../../src/police/heat.js';
 import { buildKindGeometry } from '../../src/traffic/bodies.js';
 import { island, trafficNet } from '../island.mjs';
@@ -137,4 +138,22 @@ test('unitsNear finds the police within range and leaves the rest', () => {
   assert.equal(near.length, 1, 'the unit beside the player is found');
   assert.equal(near[0].agent, a);
   assert.equal(sim.unitsNear({ x: a.x + 5000, z: a.z }, 60).length, 0, 'and none when it is far away');
+});
+
+test('rearStrobes places flares inside the body of hidden units only', () => {
+  const unmarked = UNIT_BY_ID.get('police-fast');
+  const spots = rearStrobes(unmarked);
+  assert.equal(spots.length, 2);
+  assert.equal(spots[0][0], 0.28);
+  assert.equal(spots[1][0], -0.28);
+  for (const [x, y, z] of spots) {
+    assert.ok(Math.abs(x) < unmarked.width / 2, `x=${x} outside width ${unmarked.width}`);
+    assert.ok(y > 0 && y < unmarked.height, `y=${y} outside height ${unmarked.height}`);
+    assert.ok(z < 0 && Math.abs(z) < unmarked.length / 2, `z=${z} outside length ${unmarked.length}`);
+  }
+  assert.equal(spots[0][1], unmarked.height - 0.16);
+  assert.equal(spots[0][2], -unmarked.length * 0.27);
+  for (const id of ['police', 'police-heavy', 'police-muscle', 'police-int']) {
+    assert.deepEqual(rearStrobes(UNIT_BY_ID.get(id)), [], `${id} is not hidden`);
+  }
 });

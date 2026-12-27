@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.69.0 (2026-12-27)
+
+What the playtest and the review of 0.68.0 left, built by two Antigravity lanes.
+
+- The coast roads open to the sea: moon, bridge lamps and the evening sky instead of a wall of trees.
+- A missing wheel pulls the car to its side and jolts it; a flat pulls less.
+- Whoever has no weapon finds a weapon case on the road within the first half minute.
+- Unmarked police cars flash red and blue in the rear window too.
+- Sound: a double explosion is heard when it is seen, no blast sounds like one of the last two, a tune at the end of a pursuit no longer fights the turbo over the music, a pause ends it properly, and weapons are less loud when nobody is after the player.
+
+## 0.68.0 (2026-12-27)
+
+Powers with punch (Jc's notes of 2026-12-26, `tasks/P32-1-powers-with-punch.md`), built by two Opus and two Antigravity lanes, then played through by script.
+
+- A box first shows how good it is, on a ladder of five rarities, then what it is. The better the rarity, the stronger the powerup. 21 powerups in place of 30 items, with modelled sprites, words that say what they do, and a strip over the map that jumps when one works.
+- Shockwaves are only air that bends. Mines blow up under who drives over them. Cars blow up in five different ways, each with its own sound.
+- An EMP tears the picture and leaves arcs crawling over the car it hit. The ghost can be seen peeling off the car. The force field is a skin of cells that breaks into shards. Mirror paint is chrome.
+- A weak turbo coughs three times: the needle jumps and black smoke swallows the car. HEAT DUMP burns.
+- New tunes for an escape, a bust and a race won. In a pursuit the engine, the sirens and the music step back for what happens.
+- Police keep up from heat 1, and drive beside the player and not inside the camera. They arrest a player who stops and no longer wreck themselves on them.
+- Boxes on the road are larger, stand in a column of light, and leap up when taken.
+- The sea has waves and a moon path, car parks are fuller, garages hold real cars, dents scratch the paint, headlights reach the roadside, strip lamps no longer draw a carpet.
+- Every wish so far was looked at in the running game, with a verdict each (`tasks/P32-2-coverage.md`).
+- An independent review found 17 faults; those in the rules and the picture are fixed here, those in the sound come with 0.69.0 (`tasks/P33-2-sound-review.md`).
+
 ## 0.67.0 (2026-12-26)
 
 The sounds nobody had touched yet (Jc, `tasks/P31-2-sound-overhaul.md`), built by an Antigravity lane.

@@ -15,28 +15,30 @@ import { CARS } from '../src/vehicles/specs.js';
 import { createVehicleState } from '../src/vehicles/physics.js';
 
 const SR = 48000;
-/** What is wanted: dB in its best octave. `?only=EMP|coin` renders only those. @type {[string, number, (a: any, t: number) => void][]} */
+/** What is wanted: dB in its best octave. `?only=EMP|coin` renders only those. @type {[string, number, (a: any, t: number) => void, string?][]} */
 const ALL = [
   ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
   ['car blast 10 m', 9, (a, t) => a.blast(10, 0, 'car', t)],
   ['car blast 40 m', 6, (a, t) => a.blast(40, 0, 'car', t)],
   ['car blast 100 m', 3, (a, t) => a.blast(100, 0, 'car', t)],
-  ['100 m, hidden', 1.2, (a, t) => a.blast(100, 0, 'car', t, { seen: false })],
+  ['100 m, hidden', 1.5, (a, t) => a.blast(100, 0, 'car', t, { seen: false })],
   ['tank 40 m', 9, (a, t) => a.blast(40, 0, 'tank', t)],
   ['mine', 9, (a, t) => a.weapon('mine', t, {})],
   ['shockwave', 9, (a, t) => a.weapon('shockwave', t, {})],
   ['EMP', 9, (a, t) => a.weapon('emp', t, { target: true, targetD: 20 })],
-  ['mine dropped', 6, (a, t) => a.weapon('mineDrop', t, {})],
+  ['tesla', 9, (a, t) => a.weapon('tesla', t, {})],
+  ['mine dropped', 6, (a, t) => a.weapon('mineDrop', t, {}), 'quiet on purpose'],
   ['radio burst', 9, (a, t) => a.weapon('radio', t, {})],
   ['scrap storm', 9, (a, t) => a.weapon('scrap', t, {})],
-  ['ghost', 6, (a, t) => a.weapon('ghost', t, {})],
+  ['ghost', 6, (a, t) => a.weapon('ghost', t, {}), 'quiet on purpose'],
   ['heat dump', 9, (a, t) => a.weapon('dump', t, {})],
   ['turbo winds up', 9, (a, t) => a.turbo('charge', { seconds: 2.4, sick: 1 }, t)],
   ['turbo burst', 9, (a, t) => a.turbo('burst', { seconds: 2, sick: 0 }, t)],
   ['shield', 8, (a, t) => a.item('shield', t)],
+  ['phoenix', 8, (a, t) => a.item('phoenix', t)],
   ['tire crew', 8, (a, t) => a.item('tireCrew', t)],
   ['deflector', 8, (a, t) => a.item('deflector', t)],
-  ['welder', 4, (a, t) => a.item('welder', t)],
+  ['welder', 4, (a, t) => a.item('welder', t), 'quiet on purpose'],
   ['case opens', 6, (a, t) => a.draft('open', t)],
   ['ladder, a rung', 6, (a, t) => a.draft('rung', t, 1)],
   ['ladder, it locks', 8, (a, t) => a.draft('lock', t, 2)],
@@ -44,8 +46,11 @@ const ALL = [
   ['case stops', 8, (a, t) => a.draft('works', t, 2)],
   ['case taken', 6, (a, t) => a.draft('take', t)],
   ['a coin', 6, (a, t) => a.cash(t)],
+  ['threatTick', 6, (a, t) => a.threatTick(880, t)],
   ['a crash', 9, (a, t) => a.impact(12, { at: t })],
   ['escaped', 12, (a, t) => a.stinger('escaped', t)],
+  ['won', 12, (a, t) => a.stinger('won', t)],
+  ['busted', 12, (a, t) => a.stinger('busted', t)],
 ];
 const only = new URLSearchParams(location.search).get('only');
 const EVENTS = only ? ALL.filter(([name]) => new RegExp(only, 'i').test(name)) : ALL;
@@ -112,7 +117,7 @@ function cells(/** @type {Float32Array} */ x, /** @type {number} */ from, /** @t
 const both = [await prepare(false), await prepare(true)];
 const [without, withAll] = (await Promise.all(both.map((c) => c.startRendering()))).map((b) => b.getChannelData(0));
 const n = Math.round((GAP - 0.4) * SR);
-const rows = EVENTS.map(([name, want], i) => {
+const rows = EVENTS.map(([name, want, , note = ''], i) => {
   const from = (1 + i * GAP) * SR;
   const [a, b] = [cells(without, from, n), cells(withAll, from, n)];
   let [best, octave, whole] = [-99, 0, -99];
@@ -123,7 +128,7 @@ const rows = EVENTS.map(([name, want], i) => {
       if (d > best) [best, octave] = [d, f];
     });
   }
-  return { name, want, best, octave, whole };
+  return { name, want, best, octave, whole, note };
 });
 let e = 0;
 let top = 0;
@@ -131,7 +136,7 @@ for (let i = SR; i < 4 * SR; i++) e += without[i] ** 2;
 for (const v of withAll) top = Math.max(top, Math.abs(v));
 const text = [
   `the bed alone ${db(e / (3 * SR)).toFixed(1)} dBFS, loudest sample with everything ${(20 * Math.log10(top)).toFixed(1)} dBFS`, '',
-  ...rows.map((r) => `${r.best >= r.want ? 'ok     ' : 'TOO LOW'} ${r.name.padEnd(18)} best octave +${r.best.toFixed(1).padStart(4)} dB at ${String(r.octave).padStart(4)} Hz (wanted ${r.want})   whole +${r.whole.toFixed(1)} dB`),
+  ...rows.map((r) => `${r.best >= r.want ? 'ok     ' : 'TOO LOW'} ${r.name.padEnd(18)} best octave +${r.best.toFixed(1).padStart(4)} dB at ${String(r.octave).padStart(4)} Hz (wanted ${r.want})   whole +${r.whole.toFixed(1)} dB${r.note ? `   (${r.note})` : ''}`),
 ].join('\n');
 document.body.textContent = text;
 /** @type {any} */ (window).__mix = text;

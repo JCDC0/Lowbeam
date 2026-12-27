@@ -23,14 +23,16 @@ function film(shape, size = 1, seed = 3) {
 }
 const of = (list, what) => list.filter((o) => o.what === what);
 
-test('no car goes up as the one before it, and all five ways come up', () => {
+test('no car repeats the last two shapes, and all five ways come up', () => {
   const { next } = rng(5);
   const seen = new Set();
-  let last = '';
+  const last = [];
   for (let i = 0; i < 200; i++) {
     const [{ shape, size }, ...more] = planBlast('car', next, last, 4.5);
-    assert.ok(shape !== last && !more.length && size >= 0.85 && size <= 1.25);
-    seen.add((last = shape));
+    assert.ok(!last.includes(shape) && !more.length && size >= 0.85 && size <= 1.25);
+    seen.add(shape);
+    last.push(shape);
+    if (last.length > 2) last.shift();
   }
   assert.equal(seen.size, CAR_SHAPES.length);
 });
@@ -38,9 +40,10 @@ test('no car goes up as the one before it, and all five ways come up', () => {
 test('a truck goes up in three places one after the other, no two alike; a tanker is twice the size and leaves burning fuel', () => {
   const { next } = rng(9);
   for (let i = 0; i < 50; i++) {
-    const three = planBlast('heavy', next, CAR_SHAPES[i % 5], 10);
+    const last = [CAR_SHAPES[i % 5], CAR_SHAPES[(i + 1) % 5]];
+    const three = planBlast('heavy', next, last, 10);
     assert.equal(new Set(three.map((b) => b.shape)).size, 3);
-    assert.notEqual(three[0].shape, CAR_SHAPES[i % 5]);
+    assert.ok(!last.includes(three[0].shape));
     assert.ok(three[0].wait < three[1].wait && three[1].wait < three[2].wait && Math.abs(three[0].along - three[2].along) > 5);
   }
   const tank = planBlast('tank', next, '', 10);

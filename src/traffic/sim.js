@@ -22,6 +22,7 @@ import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
 import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
+import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
@@ -51,7 +52,7 @@ import { RACE } from '../race/street-race.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   spasm?: { fits: import('./spasm.js').SpasmFit[], time: number, left: number, from: number } | null,
- *   playerHitAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
+ *   playerHitAt?: number, touchedAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
@@ -277,6 +278,8 @@ const SLOT_PAIR_SWAP = 10;
 const RAM_HEAT = 3;
 /** From this heat on they shut the player in from the front too. */
 const BOX_HEAT = 3;
+/** Meters to the side a unit needs from the middle of the player's car to drive at its door. */
+const DOOR_ROOM = 2.3;
 /** Duration (s) and start-to-start interval (s) for door/bumper ramming pushes. */
 export const RAM_DURATION = 1.5;
 export const RAM_EVERY_MIN = 4;
@@ -2423,6 +2426,7 @@ export class TrafficSim {
     return {
       x: player.x + fwdX * slot.along + leftX * across,
       z: player.z + fwdZ * slot.along + leftZ * across,
+      across,
     };
   }
 
@@ -2477,6 +2481,8 @@ export class TrafficSim {
     const allowWide = roadHw >= 5.0;
     const boxes = this.heat >= BOX_HEAT;
     const slotPos = SWARM_SLOTS.map((s) => this.slotWorld(s, ref, pAt, 1.9));
+    // No room between the player and the rail: whoever took that door drove at the player's bumper, right before the chase camera.
+    const shut = SWARM_SLOTS.map((s, i) => s.role === 'door' && Math.abs(slotPos[i].across) < DOOR_ROOM);
     /** @param {Agent} u @param {Set<number>} taken */
     const bestSlotFor = (u, taken, maxTier = Infinity) => {
       const uAhead = alongOf(u) > 0;
@@ -2484,7 +2490,7 @@ export class TrafficSim {
       let bestTier = maxTier + 1;
       let bestD = Infinity;
       for (let si = 0; si < SWARM_SLOTS.length; si++) {
-        if (taken.has(si)) continue;
+        if (taken.has(si) || shut[si]) continue;
         const slot = SWARM_SLOTS[si];
         if (slot.front && !(boxes && uAhead)) continue;
         if (slot.wide && !allowWide) continue;
@@ -2509,7 +2515,7 @@ export class TrafficSim {
     for (const a of eligible) {
       if (a.slotId == null) continue;
       const slot = SWARM_SLOTS[a.slotId];
-      if (!slot || used.has(slot.id) || (slot.front && (!boxes || alongOf(a) < -3)) || (slot.wide && !allowWide)) {
+      if (!slot || used.has(slot.id) || shut[slot.id] || (slot.front && (!boxes || alongOf(a) < -3)) || (slot.wide && !allowWide)) {
         a.slotId = null;
       } else {
         used.add(slot.id);
@@ -2553,7 +2559,7 @@ export class TrafficSim {
       let bestSi = -1;
       let bestD = curD - SLOT_FREE_SWAP;
       for (let si = 0; si < SWARM_SLOTS.length; si++) {
-        if (used.has(si)) continue;
+        if (used.has(si) || shut[si]) continue;
         const cand = SWARM_SLOTS[si];
         if (cand.front && !(boxes && uAhead)) continue;
         if (cand.wide && !allowWide) continue;
@@ -2606,7 +2612,7 @@ export class TrafficSim {
         this.ramUnitId = null;
       }
     }
-    if (this.ramUnitId == null && this.time >= this.nextRamAt && (player.speed ?? ARREST.stands) >= ARREST.stands) {
+    if (this.ramUnitId == null && this.time >= this.nextRamAt && (player.speed ?? BUST_SPEED) >= BUST_SPEED) {
       const cands = eligible.filter((a) => {
         if (a.slotId == null || !a.kind.rams) return false;
         const s = SWARM_SLOTS[a.slotId];
@@ -3130,7 +3136,7 @@ export class TrafficSim {
     }
 
     // From whatever side, they stop beside a car that stands, to arrest its driver: until 0.68.0 those that did not come from behind drove into it at full speed.
-    const vStop = chase ? Infinity : stopFor(player.speed, realDist);
+    const vStop = chase || ramming ? Infinity : stopFor(player.speed, realDist);
     if (vStop < v0) v0 = vStop;
 
     const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
@@ -3195,7 +3201,9 @@ export class TrafficSim {
       acc = Math.min(acc, idm(a.speed, v0, a.kind.accel * 1.6, Math.max(0.2, gap), a.speed - pAlong, true));
     }
 
-    if (!a.kind.rams && toward > 0.9) {
+    // Only behind the player: who comes up beside them, to their door, has room.
+    const beside = Math.abs((player.x - a.x) * cosYaw - (player.z - a.z) * sinYaw) > a.kind.width / 2 + 1.1;
+    if (!a.kind.rams && toward > 0.9 && !beside) {
       const gap = realDist - a.kind.length / 2 - PLAYER_HALF - KEEP_OFF;
       const closing = a.speed - Math.max(0, (player.vx ?? 0) * sinYaw + (player.vz ?? 0) * cosYaw);
       const need = gap <= 0.3 ? 11 : (closing * closing) / (2 * gap);
@@ -3325,7 +3333,8 @@ export class TrafficSim {
     if (player.yaw !== undefined && Math.cos(wrapAngle(player.yaw - a.yaw)) > 0.7) {
       const [dx, dz, fx, fz] = [a.x - player.x, a.z - player.z, Math.sin(player.yaw), Math.cos(player.yaw)];
       const ahead = dx * fx + dz * fz;
-      if (ahead > 15 && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
+      // Eight seconds of driving off at most: one farther on, or before a player who stands, has to turn round and come.
+      if (ahead > 15 && ahead < player.speed * 8 && player.speed > ARREST.stands && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
     }
     const catchUp = player.speed * (1.1 + 0.05 * h) + clamp(behind / 20, 0, 15);
     return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp));
@@ -5235,11 +5244,12 @@ export class TrafficSim {
           if (!a.destroyed && hit >= PLAYER_CREDIT_MIN_HIT) this.playerHits.push(hit);
         }
         if (hit >= PLAYER_CREDIT_MIN_HIT) {
-          // Who wrecks itself on a parked car is nobody's takedown.
-          if (!standing || !isUnit(a.kind)) a.playerHitAt = this.time;
-          if (!isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
+          a.touchedAt = this.time;
+          // Who wrecks itself on a parked car is nobody's takedown, nor is who runs into them after.
+          if (!standing) a.playerHitAt = this.time;
+          if (!standing && !isUnit(a.kind) && !a.barrier && a.mode === 'wreck') a.playerKnocked = true;
         }
-        this.knock(a, hit, me.mass, { fromPlayer: true, scale: ram() });
+        this.knock(a, hit, me.mass, { fromPlayer: !standing, scale: ram() });
         if (!standing && !a.barrier) this.struck.push({ a, hit });
       }
     }

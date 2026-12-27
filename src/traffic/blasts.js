@@ -216,17 +216,18 @@ export const RECIPES = {
 };
 
 /**
- * What one explosion of a kind is made of: shapes, each some meters along the vehicle, later, and larger or smaller. `last` is the shape a car
- * blew up in before and is not drawn again.
- * @param {BlastKind} kind @param {() => number} rand @param {string} last @param {number} length of the vehicle, meters
+ * What one explosion of a kind is made of: shapes, each some meters along the vehicle, later, and larger or smaller. `last` is the shape or shapes a car
+ * blew up in before and are not drawn again.
+ * @param {BlastKind} kind @param {() => number} rand @param {string | readonly string[]} last @param {number} length of the vehicle, meters
  * @returns {{ shape: BlastShape, along: number, wait: number, size: number }[]}
  */
 export function planBlast(kind, rand, last, length) {
-  const one = (/** @type {string} */ not) => {
-    const deck = CAR_SHAPES.filter((s) => s !== not);
+  const skip = typeof last === 'string' ? (last ? [last] : []) : last;
+  const one = (/** @type {readonly string[]} */ not) => {
+    const deck = CAR_SHAPES.filter((s) => !not.includes(s));
     return deck[Math.min(deck.length - 1, Math.floor(rand() * deck.length))];
   };
-  if (kind === 'car') return [{ shape: one(last), along: 0, wait: 0, size: 0.85 + 0.4 * rand() }];
+  if (kind === 'car') return [{ shape: one(skip), along: 0, wait: 0, size: 0.85 + 0.4 * rand() }];
   if (kind === 'tank') {
     return [
       { shape: 'mushroom', along: 0, wait: 0, size: 1.7 + 0.3 * rand() },
@@ -236,7 +237,7 @@ export function planBlast(kind, rand, last, length) {
   }
   if (kind === 'heavy') {
     // Three along it, no two alike.
-    const first = CAR_SHAPES.indexOf(one(last));
+    const first = CAR_SHAPES.indexOf(one(skip));
     const step = rand() < 0.5 ? 1 : 2;
     const shape = (/** @type {number} */ i) => CAR_SHAPES[(first + i * step) % CAR_SHAPES.length];
     return [

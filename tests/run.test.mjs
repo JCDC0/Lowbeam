@@ -988,3 +988,16 @@ test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from
     assert.ok(street < plain - 1.5 && black < plain * 0.6, `${id}: ${plain.toFixed(1)}, ${street.toFixed(1)}, ${black.toFixed(1)} s`);
   }
 });
+
+test('SUPERCHARGER pushes no harder than its engine runs', () => {
+  const spec = CARS[0];
+  const mods = new Run(1).mods;
+  Object.assign(mods, { lift: 7, over: 0.3 });
+  const s = createVehicleState(spec);
+  Object.assign(s, { throttle: 1, gear: 2, vLong: 20 });
+  const well = chargerPush(mods, spec, s);
+  s.tired = 0.5;
+  assert.ok(Math.abs(chargerPush(mods, spec, s) - well / 2) < 1e-6, 'tired');
+  Object.assign(s, { tired: 1, blown: true, burn: 6 });
+  assert.ok(chargerPush(mods, spec, s) < well * 0.7, 'burning');
+});

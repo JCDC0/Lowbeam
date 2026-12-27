@@ -29,8 +29,11 @@ export class PowersHud {
     }
     for (const c of this.cells) {
       // The afterburner works ten times a second: one jump at a time.
-      if (procs[c.id] === c.at || procs[c.id] - /** @type {number} */ (c.at) < 0.9) continue;
-      c.at = procs[c.id];
+      const at = procs[c.id];
+      // A new drive has forgotten all of them.
+      if (at === undefined) c.at = at;
+      if (at === c.at || at - /** @type {number} */ (c.at) < 0.9) continue;
+      c.at = at;
       c.el.animate(
         [
           { transform: 'translateY(0) scale(1)', filter: 'brightness(1)', opacity: 1 },

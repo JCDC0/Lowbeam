@@ -49,7 +49,7 @@ import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { HideoutDoors } from './world/doors.js';
 import { DoorsView } from './world/doors-view.js';
 import { BountyBank } from './race/bank.js';
-import { Boxes } from './race/boxes.js';
+import { Boxes, FIRST_WEAPON } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
@@ -1094,12 +1094,13 @@ export class Drive {
     let rush = 0;
     if (this.rushLeft > 0) {
       this.rushLeft = Math.max(0, this.rushLeft - dt);
-      if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush;
+      if (lit && this.run.mods.rush > 0) rush = this.run.mods.rush * s.throttle;
     }
     s.push = s.engineOn ? engine.push + rush + chargerPush(this.run.mods, this.car.spec, s) : 0;
     s.tired = engine.torque;
     if (!lit) this.arsenal.quench(s.totaled);
-    s.blast = lit && engine.phase === 'burst' && !engine.gap;
+    // The heat that HEAT DUMP throws out burns behind the car as the turbo's flame does.
+    s.blast = lit && ((engine.phase === 'burst' && !engine.gap) || engine.hot);
     // A broken one trails smoke through its burst too.
     s.sick = !lit ? 0 : engine.phase === 'charge' ? engine.sick : engine.phase === 'burst' ? 0.55 * engine.sick : 0;
     s.clutch = lit ? engine.slip : 0;
@@ -1124,7 +1125,10 @@ export class Drive {
       s.temp = dumped.cool;
       addPoison(s, dumped.load);
       s.fx.pops++;
-      this.bump(6);
+      s.fx.level = 1;
+      s.fx.gusts++;
+      s.fx.gust = 0.7;
+      this.bump(9);
       audio.weapon('dump');
     }
     this.stepGhost(s);
@@ -1365,6 +1369,7 @@ export class Drive {
     this.nitrousEarn.reset();
     this.nearMissLog.clear();
     this.weaponFx.clear();
+    this.ghost = this.traffic.ghost = null;
     this.ghostView.clear();
     this.weaponView = null;
     this.weaponReasons = [];
@@ -1620,11 +1625,11 @@ export class Drive {
         const target = e.to != null ? byId.get(e.to) : null;
         const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
         this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, source: from, follow: target, stallTime: 0.7 });
-        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.z - s.z), pan: panOf(s, to.x, to.z) });
+        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.y - s.y, to.z - s.z), pan: panOf(s, to.x, to.z), seen: this.soundClear(to.x, to.y, to.z, s) });
       } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
         const gy = groundAt(e.x, e.z);
         this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
-        audio.blast(Math.hypot(e.x - s.x, e.z - s.z), panOf(s, e.x, e.z), 'small');
+        audio.blast(Math.hypot(e.x - s.x, gy - s.y, e.z - s.z), panOf(s, e.x, e.z), 'small', undefined, { seen: this.soundClear(e.x, gy, e.z, s) });
       }
     }
 
@@ -1665,6 +1670,8 @@ export class Drive {
 
   /** Updates pooled weapon visuals, projects the active lock reticle and collects armed-car tags. @param {number} dt */
   updateWeaponEffects(dt) {
+    // The arcs are ribbons that face the eye, so in the slow shot its camera has to stand already.
+    if (this.shot.cut) this.placeShot();
     this.updatePowers(dt);
     this.weaponFx.update(dt, this.stage.camera, this.mineViews);
     if (this.ghostView.pose.on) this.weaponFx.lights.push(this.ghostView.light);
@@ -1779,7 +1786,7 @@ export class Drive {
       this.weaponFx.aim(1, threat.by ?? 'police', threat.progress, x, from.y + 0.65, z, s.x, s.y + 0.8, s.z);
     }
     const { mods } = this.run;
-    const inside = this.rig.view !== 'chase' && this.rig.view !== 'car';
+    const inside = !this.shot.cut && this.rig.view !== 'chase' && this.rig.view !== 'car';
     this.forceField.update(dt, mods.shield > 0 && !s.totaled, chargeOf(/** @type {any} */ (s).shieldIn ?? 0, mods.shield), this.run.stacks.shield ?? 1, inside);
     this.paintSheen.update(dt, mods.mirror > 0 && this.arsenal._mirror <= 0 && !s.totaled, !!this.traffic.ghost);
     this.ghostView.update(dt, this.traffic.ghost, this.car.lerped);
@@ -2729,6 +2736,15 @@ export class Drive {
         this.flash(0.18);
       }
     }
+    const unarmed = this.run.slots.every((sl) => !sl) && !this.run.waiting;
+    const busy = this.races.joined || !!this.duel || !!this.rally || !!this.jobs.job;
+    const ready = unarmed && !busy && !s.totaled && s.speed > FIRST_WEAPON.speed && !!this.world.ground.at(s.x, s.z, s.y).road;
+    if (this.boxes.leadDue(dt, ready, this.run.dropped) && this.dropAhead('weapon', FIRST_WEAPON.ahead)) {
+      this.boxes.lead = 0;
+      this.run.dropped++;
+      this.saveRun();
+      this.toast('WEAPON CASE AHEAD', 3);
+    }
     this.boxView.update(this.boxes, s, dt);
   }
 
@@ -2736,7 +2752,7 @@ export class Drive {
   dropAhead(kind, seconds) {
     const s = this.car.state;
     const at = this.roadAhead(s, Math.max(60, s.speed * seconds));
-    if (at) this.boxes.put(kind, { ...at, y: at.y + 0.55 });
+    return at ? this.boxes.put(kind, { ...at, y: at.y + 0.55 }) : null;
   }
 
   /** The middle of the player's lane some meters on, null off the road or at its end. @param {any} s @param {number} meters */
@@ -2928,6 +2944,13 @@ export class Drive {
     } finally {
       this.inShot = false;
     }
+    this.placeShot();
+    return null;
+  }
+
+  /** The camera of the slow shot, beside the wreck. */
+  placeShot() {
+    const { shot } = this;
     const cam = this.stage.camera;
     const w = /** @type {import('./render/takedown.js').Wreck} */ (shot.wreck);
     cam.position.set(shot.eye.x, shot.eye.y, shot.eye.z);
@@ -2936,7 +2959,7 @@ export class Drive {
     cam.fov = shot.fov;
     cam.near = 0.25;
     cam.updateProjectionMatrix();
-    return null;
+    cam.updateMatrixWorld();
   }
 
   /**
@@ -3248,7 +3271,7 @@ export class Drive {
         if (a.kind.id.startsWith('rv-')) this.arsenal.wreckedAt(a.x, a.z, a.id);
       }
     }
-    if (rival && rivalBefore && playerBefore && rival.playerHitAt === this.traffic.time) {
+    if (rival && rivalBefore && playerBefore && rival.touchedAt === this.traffic.time) {
       const who = duelHit(playerBefore, rivalBefore);
       if (who) this.recordDuelHit(who);
     }

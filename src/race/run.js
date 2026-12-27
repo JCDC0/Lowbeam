@@ -144,6 +144,7 @@ export class Run {
     this.dry = { works: int(from.dry?.works), prototype: int(from.dry?.prototype), blackline: int(from.dry?.blackline), weapon: int(from.dry?.weapon) };
     /** Whether PHOENIX CHASSIS has been used up. */
     this.rose = from.rose === true;
+    this.dropped = int(from.dropped);
     /** What the case has stopped on, until it is taken or rejected. @type {Prize | null} */
     this.prize = null;
     this.count = 0;
@@ -316,11 +317,12 @@ export class Run {
     this.queue = [];
     this.prize = null;
     this.rose = false;
+    this.dropped = 0;
     this.sync();
   }
 
   save() {
-    const { seed, stacks, found, luck, slots, queue, opened, dry, rose } = this;
-    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
+    const { seed, stacks, found, luck, slots, queue, opened, dry, rose, dropped } = this;
+    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, dropped, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
   }
 }

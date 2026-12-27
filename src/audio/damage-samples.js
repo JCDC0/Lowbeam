@@ -415,57 +415,74 @@ export function* whoompBodySteps(sr, seed, pitchScale = 1, db = -1) {
   return finish(out, sr, dbToPeak(db), 0.25);
 }
 
+export const DOUBLE_GAP = 0.35;
+
 /**
- * Body `double`: a small dry pop, a gap of 130 to 220 ms, then the big blast (LP 3200 > 160,
- * D 300 ms) twice as loud. 2.4 s.
+ * First pop of body `double`, scheduled separately from the big blast so playback rate does not shift the gap.
  * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
  */
-export function* doubleBodySteps(sr, seed, pitchScale = 1, db = -1) {
+export function* doublePopSteps(sr, seed, pitchScale = 1, db = -1) {
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
   const p = kPitch * pitchScale;
-  const len = BODY_LENGTHS.double * kLen;
-  const n = Math.max(1, Math.round(sr * len));
+  const popEnd = 0.048 * kLen;
+  const n = Math.max(1, Math.round(sr * popEnd));
   const out = new Float32Array(n);
   const popLp = new SvFilter();
   const popHp = new SvFilter();
-  const bigF = new SvFilter();
   popHp.tune(1400 * p, 0.72, sr);
-  const gap = (0.13 + 0.09 * rand()) * kLen;
-  const popEnd = Math.min(gap, 0.048 * kLen);
-  const dBig = 0.3 * kLen;
-  const dTail = 0.85 * kLen;
-  const bigBuf = new Float32Array(n);
-  const popBuf = new Float32Array(n);
-  let popPeak = 1e-9;
-  let bigPeak = 1e-9;
   for (let i = 0; i < n; i++) {
     if (i % PIECE === 0) yield i;
     const t = i / sr;
     const w = rand() * 2 - 1;
-    if (t < popEnd) {
-      if (i % STEP === 0) popLp.tune((800 + (2800 - 800) * Math.exp(-t / 0.015)) * p, 0.72, sr);
-      popLp.step(w);
-      popHp.step(w);
-      const pe = (1 - Math.exp(-t / 0.0004)) * Math.exp(-t / (0.014 * kLen)) * Math.min(1, (popEnd - t) / 0.008);
-      const y = Math.tanh((popLp.lp * 1.9 + popHp.hp * 0.9) * pe * 2.2);
-      popBuf[i] = y;
-      const ay = Math.abs(y);
-      if (ay > popPeak) popPeak = ay;
-    }
-    const tb = t - gap;
-    if (tb >= 0) {
-      if (i % STEP === 0) bigF.tune((160 + (3200 - 160) * Math.exp(-tb / dBig)) * p, 0.74, sr);
-      bigF.step(w);
-      const bEnv = (1 - Math.exp(-tb / 0.004)) * Math.exp(-tb / dBig);
-      const tail = Math.exp(-tb / dTail) * 0.22 * Math.min(1, tb / 0.04);
-      const y = Math.tanh(bigF.lp * (2.6 * bEnv + tail) * 1.45);
-      bigBuf[i] = y;
-      const ay = Math.abs(y);
-      if (ay > bigPeak) bigPeak = ay;
-    }
+    if (i % STEP === 0) popLp.tune((800 + (2800 - 800) * Math.exp(-t / 0.015)) * p, 0.72, sr);
+    popLp.step(w);
+    popHp.step(w);
+    const pe = (1 - Math.exp(-t / 0.0004)) * Math.exp(-t / (0.014 * kLen)) * Math.min(1, (popEnd - t) / 0.008);
+    out[i] = Math.tanh((popLp.lp * 1.9 + popHp.hp * 0.9) * pe * 2.2);
   }
-  for (let i = 0; i < n; i++) out[i] = (popBuf[i] / popPeak) * 0.5 + bigBuf[i] / bigPeak;
+  return finish(out, sr, dbToPeak(db), 0.008);
+}
+
+/**
+ * Big second hit of body `double`, placed `DOUBLE_GAP` seconds after the pop.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* doubleBigSteps(sr, seed, pitchScale = 1, db = -1) {
+  const rand = makeRng(seed).next;
+  const { kLen, kPitch } = spread(rand);
+  const p = kPitch * pitchScale;
+  const len = Math.max(0.4, BODY_LENGTHS.double * kLen - DOUBLE_GAP);
+  const n = Math.max(1, Math.round(sr * len));
+  const out = new Float32Array(n);
+  const bigF = new SvFilter();
+  const dBig = 0.3 * kLen;
+  const dTail = 0.85 * kLen;
+  for (let i = 0; i < n; i++) {
+    if (i % PIECE === 0) yield i;
+    const tb = i / sr;
+    const w = rand() * 2 - 1;
+    if (i % STEP === 0) bigF.tune((160 + (3200 - 160) * Math.exp(-tb / dBig)) * p, 0.74, sr);
+    bigF.step(w);
+    const bEnv = (1 - Math.exp(-tb / 0.004)) * Math.exp(-tb / dBig);
+    const tail = Math.exp(-tb / dTail) * 0.22 * Math.min(1, tb / 0.04);
+    out[i] = Math.tanh(bigF.lp * (2.6 * bEnv + tail) * 1.45);
+  }
+  return finish(out, sr, dbToPeak(db), 0.22);
+}
+
+/**
+ * Body `double`: a small dry pop, a fixed gap of `DOUBLE_GAP` (0.35 s, matching `RECIPES.double`),
+ * then the big blast (LP 3200 > 160, D 300 ms) twice as loud. 2.4 s.
+ * @param {number} sr @param {number} seed @param {number} [pitchScale] @param {number} [db]
+ */
+export function* doubleBodySteps(sr, seed, pitchScale = 1, db = -1) {
+  const pop = yield* doublePopSteps(sr, seed, pitchScale, db);
+  const big = yield* doubleBigSteps(sr, seed ^ 0x4b1d, pitchScale, db);
+  const off = Math.round(DOUBLE_GAP * sr);
+  const out = new Float32Array(Math.max(pop.length, off + big.length));
+  for (let i = 0; i < pop.length; i++) out[i] += pop[i] * 0.5;
+  for (let i = 0; i < big.length; i++) out[off + i] += big[i];
   return finish(out, sr, dbToPeak(db), 0.22);
 }
 

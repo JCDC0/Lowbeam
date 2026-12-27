@@ -823,12 +823,14 @@ test('HEAT DUMP needs a hot engine, and turns its heat and tiredness into speed 
   const cold = runEngine('dump', 0.5, { player: { temp: 86 } });
   assert.ok(cold.log.every((l) => l.push === 0 && !l.slot.ready) && !cold.a.dumped);
   assert.equal(cold.a.bars, 1, 'and costs nothing');
+  assert.ok(cold.log.every((l) => !l.hot), 'nothing burns');
   const warm = runEngine('dump', 3, { player: { temp: 100 } });
   const hot = runEngine('dump', 3, { player: { temp: 118 } });
   const pushed = (r) => r.log.reduce((sum, l) => sum + l.push / 60, 0);
   assert.ok(pushed(hot) > pushed(warm) * 1.5 && pushed(warm) > 8, `${pushed(warm)} and ${pushed(hot)}`);
   assert.equal(hot.a.dumped.cool, WEAPONS.dump.cool);
   near(hot.a.dumped.load, 0.5);
+  assert.ok(hot.log.some((l) => l.hot) && !hot.log.at(-1).hot, 'its flame lasts as long as the push');
   const a = new Arsenal();
   a.equip([{ id: 'turbo', level: 1 }, { id: 'dump', level: 1 }, null, null, null]);
   a._tired = 6;

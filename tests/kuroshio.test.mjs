@@ -32,6 +32,7 @@ const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
 const { KIND_BY_ID, RIVALS } = await import('../src/traffic/kinds.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
+const { SEA_ROADS, TREE } = await import('../src/world/forest.js');
 const { placeHighway } = await import('../src/world/highway.js');
 const { EnvMap } = await import('../src/audio/env.js');
 const { auditSeams, byKind } = await import('../tools/seamaudit.mjs');
@@ -1209,4 +1210,80 @@ test('no police car comes or goes where the player looks', () => {
   if (own) net.route = route;
   else delete net.route;
   assert.equal(a.fade, 1, 'it vanished beside the player');
+});
+
+test('the wood opens to the sea along the coast roads', () => {
+  assert.deepEqual(SEA_ROADS, ['umi', 'misaki', 'shima', 'ohashi']);
+  const cell = 16;
+  /** @type {Map<number, { x: number, z: number }[]>} */
+  const trunks = new Map();
+  for (const t of fencedWorld.trees) {
+    if (t.kind === TREE.shrub) continue;
+    const key = Math.floor(t.x / cell) * 100003 + Math.floor(t.z / cell);
+    const list = trunks.get(key);
+    if (list) list.push(t);
+    else trunks.set(key, [t]);
+  }
+  const hasTrunkNear = (ax, az, bx, bz, lim) => {
+    const ux = bx - ax;
+    const uz = bz - az;
+    const l2 = ux * ux + uz * uz || 1;
+    const i0 = Math.floor((Math.min(ax, bx) - lim) / cell);
+    const i1 = Math.floor((Math.max(ax, bx) + lim) / cell);
+    const j0 = Math.floor((Math.min(az, bz) - lim) / cell);
+    const j1 = Math.floor((Math.max(az, bz) + lim) / cell);
+    for (let i = i0; i <= i1; i++) {
+      for (let j = j0; j <= j1; j++) {
+        const list = trunks.get(i * 100003 + j);
+        if (!list) continue;
+        for (const t of list) {
+          const u = Math.min(1, Math.max(0, ((t.x - ax) * ux + (t.z - az) * uz) / l2));
+          if (Math.hypot(t.x - ax - ux * u, t.z - az - uz * u) < lim) return true;
+        }
+      }
+    }
+    return false;
+  };
+  let total = 0;
+  let clear = 0;
+  let landTotal = 0;
+  let landClear = 0;
+  /** @type {string[]} */
+  const parts = [];
+  for (const id of SEA_ROADS) {
+    const r = byId(id);
+    let rTotal = 0;
+    let rClear = 0;
+    for (let s = 0; s < r.path.length; s += 8) {
+      const q = r.path.sample(s);
+      for (const side of [1, -1]) {
+        let off = -1;
+        for (let d = 6; d <= 110; d += 6) {
+          if (inland(q.x + q.tz * (r.hw + d) * side, q.z - q.tx * (r.hw + d) * side) < 0) {
+            off = d;
+            break;
+          }
+        }
+        if (off < 0) continue;
+        rTotal++;
+        const ax = q.x + q.tz * r.hw * side;
+        const az = q.z - q.tx * r.hw * side;
+        const bx = q.x + q.tz * (r.hw + off) * side;
+        const bz = q.z - q.tx * (r.hw + off) * side;
+        const ok = !hasTrunkNear(ax, az, bx, bz, 4);
+        if (ok) rClear++;
+        if (inland(ax, az) >= 14) {
+          landTotal++;
+          if (ok) landClear++;
+        }
+      }
+    }
+    total += rTotal;
+    clear += rClear;
+    parts.push(`${id}: ${rClear}/${rTotal} (${rTotal ? ((rClear / rTotal) * 100).toFixed(1) : '0.0'}%)`);
+  }
+  const pct = total ? (clear / total) * 100 : 0;
+  const landPct = landTotal ? (landClear / landTotal) * 100 : 0;
+  const before = 'before 948/1398 (67.8%) [umi: 367/384 (95.6%), misaki: 131/470 (27.9%), shima: 244/325 (75.1%), ohashi: 206/219 (94.1%)]';
+  assert.ok(pct >= 80 && landPct >= 65, `${clear}/${total} (${pct.toFixed(1)}%) clear, where trees could stand ${landPct.toFixed(1)}% [${parts.join(', ')}]; ${before}`);
 });
