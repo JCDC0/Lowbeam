@@ -41,6 +41,7 @@ import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
 import { buildTemple } from './build-temple.js';
+import { WatersideView } from './build-waterside.js';
 import { OkuyamaView } from './build-okuyama.js';
 import { WatersView } from './build-waters.js';
 import { ResortView } from './build-resort.js';
@@ -188,7 +189,7 @@ export class World {
     lamps.name = 'lamps';
     lamps.add(buildLamps(w.scatter.lamps, w.grid));
     w.addCut(lamps, SMALL.lamps);
-    w.lampGlow = new LampGlow([...w.scatter.lamps.filter((l) => !l.dark), ...w.scatter.poles.poles.flatMap((p) => p.lamp ?? [])]);
+    w.lampGlow = new LampGlow([...w.scatter.lamps.filter((l) => !l.dark), ...w.scatter.poles.poles.flatMap((p) => p.lamp ?? []), ...(w.scatter.waterside?.lamps ?? [])]);
     w.add(w.lampGlow.mesh);
     w.addCut(buildVending(w.scatter.vending, w.grid), SMALL.vending);
     w.addCut(buildGuideSigns(w.scatter.guides, w.grid), SMALL.signs);
@@ -217,6 +218,11 @@ export class World {
         w.temple = buildTemple(w.scatter.harbors.temple, w.grid);
         w.add(w.temple.group);
       }
+    }
+    if (w.scatter.waterside) {
+      w.waterside = new WatersideView(w.scatter.waterside, w.grid);
+      w.add(w.waterside.group);
+      w.groundChunks.push(...w.waterside.places);
     }
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.ground.waters && (w.ground.waters.rivers.length || w.ground.waters.lakes.length || w.ground.waters.falls.length)) {
@@ -331,6 +337,8 @@ export class World {
     this.boats = null;
     /** @type {ReturnType<typeof buildStreetLife> | null} */
     this.streetLife = null;
+    /** @type {WatersideView | null} */
+    this.waterside = null;
     /** @type {ReturnType<typeof buildTemple> | null} */
     this.temple = null;
     /** @type {BreakerView | null} */
@@ -487,6 +495,7 @@ export class World {
     this.landmarks?.step(dt);
     this.okuyama?.step(dt);
     this.waters?.step(dt);
+    this.waterside?.step(dt);
     this.resort?.step(dt);
   }
 
