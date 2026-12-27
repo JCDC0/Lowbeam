@@ -570,8 +570,8 @@ function addBeach(f, glow, wires, data) {
     f.at(JETTY.x, 0, JETTY.z, JETTY.yaw);
     const post = afloat ? new THREE.Vector3(Math.sign(bx) * 1.05, y + 0.4, bz + 1.6).applyMatrix4(f.frame) : null;
     const c = new THREE.Vector3(bx, 0, bz).applyMatrix4(f.frame);
-    f.at(c.x, data.boatsAt[i] + (afloat ? -0.16 : 0.55), c.z, JETTY.yaw + turn, afloat ? 0 : 0.03, afloat ? 0.03 * Math.sign(bx) : Math.PI - 0.12);
-    addBoat(f, afloat ? RED_DARK : 0x3d5a66);
+    f.at(c.x, data.boatsAt[i] + (afloat ? -0.16 : 0.62), c.z, JETTY.yaw + turn, afloat ? 0 : 0.03, afloat ? 0.03 * Math.sign(bx) : Math.PI - 0.12);
+    addBoat(f, afloat ? 0x94301f : i % 2 ? 0x9fb0ae : 0xa8412c);
     if (post) {
       const bow = new THREE.Vector3(0, 0.62, 2).applyMatrix4(f.frame);
       f.at(0, 0, 0);
@@ -640,6 +640,8 @@ function addBoat(f, hex) {
   const rings = ribs.map(([z, w, keel, rim]) => /** @type {V3[]} */ ([[-w, rim, z], [-w * 0.8, (keel + rim) / 2, z], [-w * 0.3, keel, z], [w * 0.3, keel, z], [w * 0.8, (keel + rim) / 2, z], [w, rim, z]]));
   f.loft(rings, TEX.paint, hex, { closed: false, cap: false, lo: 0.85 });
   f.quad(rings[0][5], rings[0][0], rings[0][2], rings[0][3], TEX.wood, WOOD_DARK, 0.9, 0.6);
+  f.beam(ribs.map(([z, , keel]) => /** @type {V3} */ ([0, keel - 0.05, z])), 0.12, 0.16, TEX.wood, WOOD, { sides: 4 });
+  for (const m of [1, 4]) f.beam(rings.map((r) => /** @type {V3} */ ([r[m][0] * 1.03, r[m][1], r[m][2]])), 0.06, 0.1, TEX.wood, WOOD, { sides: 4, cap: false });
   for (const m of [0, 5]) f.beam(rings.map((r) => r[m]), 0.09, 0.09, TEX.wood, WOOD, { sides: 4, cap: false });
   for (let k = 0; k + 2 < ribs.length; k++) f.quad([-ribs[k][1] * 0.72, 0.25, ribs[k][0]], [ribs[k][1] * 0.72, 0.25, ribs[k][0]], [ribs[k + 1][1] * 0.72, 0.25, ribs[k + 1][0]], [-ribs[k + 1][1] * 0.72, 0.25, ribs[k + 1][0]], TEX.wood, WOOD_DARK, 0.9);
   for (const [z, w] of [[-1.3, 0.62], [0, 0.72], [1.1, 0.56]]) f.beam([[-w, 0.36, z], [w, 0.36, z]], 0.26, 0.05, TEX.wood, WOOD);
