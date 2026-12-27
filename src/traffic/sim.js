@@ -399,6 +399,8 @@ export class TrafficSim {
     this.clear = null;
     /** @type {((x: number, z: number, y: number) => number) | null} */
     this.groundAt = null;
+    /** Water surface level at `(x, z)` (inland rivers, lakes, fall pools, or sea level). @type {((x: number, z: number) => number) | null} */
+    this.waterLevelAt = null;
     /**
      * The deepest contact of a circle with the world's walls, barriers and posts at height y, or
      * null (`Colliders.probe`). With it set, every car off its lane (a wreck, a unit driving free)
@@ -1347,7 +1349,10 @@ export class TrafficSim {
         if (a.hop?.done && a.mode === 'wreck' && !a.toppled) this.ruin(a, false);
       }
       if (this.hitWorld && (a.mode === 'wreck' || a.mode === 'knocked' || a.free || a.mode === 'drive')) this.collideWorld(a, dt);
-      if ((a.mode === 'drive' || a.mode === 'knocked') && !a.barrier && a.y < WATER_LEVEL - SEA.deep) this.sink(a);
+      if ((a.mode === 'drive' || a.mode === 'knocked') && !a.barrier) {
+        const water = this.waterLevelAt ? this.waterLevelAt(a.x, a.z) : WATER_LEVEL;
+        if (a.y < water - SEA.deep) this.sink(a);
+      }
     }
     this.collideAgents();
     const driver = /** @type {any} */ (player);
@@ -3406,7 +3411,9 @@ export class TrafficSim {
 
   /** Whether there is deep water at a place, for a car at height `y` by the shore. @param {number} x @param {number} z @param {number} y */
   inSea(x, z, y) {
-    return !!this.groundAt && y < WATER_LEVEL + SEA.low && this.groundAt(x, z, y) < WATER_LEVEL - SEA.deep;
+    if (!this.groundAt) return false;
+    const water = this.waterLevelAt ? this.waterLevelAt(x, z) : WATER_LEVEL;
+    return y < water + SEA.low && this.groundAt(x, z, y) < water - SEA.deep;
   }
 
   /** Maximum speed (m/s) for a car off its lane with the sea straight ahead. @param {Agent} a */

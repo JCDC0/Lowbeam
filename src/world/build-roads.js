@@ -172,7 +172,8 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       : [-(hw + skirtL), -hw, -hw / 2, 0, hw / 2, hw, hw + skirtR];
     const cL = wL ? CURB : 0;
     const cR = wR ? CURB : 0;
-    if (!inBore && road.liftAt(s) <= 1.2) {
+    const onRiverBridge = road.riverSpans !== null && road.riverSpanAt(s) !== null;
+    if (!inBore && !onRiverBridge && road.liftAt(s) <= 1.2) {
       if (skirtL > 0) {
         const dL = cols[0];
         const thL = ground.hf.at(x + lx * dL, z + lz * dL);
@@ -218,7 +219,7 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
     // Beside a deck or a bridge (or an embankment 0.6 m or higher) there is no dirt: that strip is concrete.
     const s0 = (r0 + r) * p.step;
     const s1 = s0 + p.step;
-    const isDeck = road.liftAt(s0) > 0.5;
+    const isDeck = road.liftAt(s0) > 0.5 || (road.riverSpans !== null && road.riverSpanAt(s0) !== null);
     const whollyInJunction = !!(inJunction && inJunction.some(([a, b]) => s0 >= a && s1 <= b));
     for (let c = 0; c < nc - 1; c++) {
       if (whollyInJunction && c >= lane0 && c < lane1) continue;

@@ -104,7 +104,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
             const z = q.z + lz * off;
             const y = road.heightAt(at, side * off) + 0.16 + 0.012 * road.priority;
             const reach = what === 'planter' ? PLANTER.w / 2 : 0.6;
-            if (nearJunction(x, z, 7) || nearPad(x, z) || taken(x, z, reach + 0.2) || (what !== 'planter' && hidesBreaker(ground, x, z))) continue;
+            if (nearJunction(x, z, 7) || nearPad(x, z) || ground.waters?.covers(x, z) || taken(x, z, reach + 0.2) || (what !== 'planter' && hidesBreaker(ground, x, z))) continue;
             if (ground.roads.query(x, z, hit, 0.2) && hit.road !== road) continue;
             if (ground.roads.carriageway(x, z, what === 'planter' ? PLANTER.d / 2 + 0.2 : 0.5, road.heightAt(at))) continue;
             const yaw = Math.atan2(lx, lz);
@@ -197,7 +197,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
       for (let i = 0; i < 2 + (b.seed % 7) % 3; i++) {
         const w = at(side * (b.w / 2 - 0.4 - i * 0.45), b.d / 2 + 0.3);
         const y = ground.at(w.x, w.z).h;
-        if (open(w, y, 0.3)) out.push({ kind: 'pot', x: w.x, y, z: w.z, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.7, 1.3) });
+        if (open(w, y, 0.3) && !ground.waters?.covers(w.x, w.z)) out.push({ kind: 'pot', x: w.x, y, z: w.z, yaw: rng.range(0, Math.PI * 2), s: rng.range(0.7, 1.3) });
       }
     }
   }

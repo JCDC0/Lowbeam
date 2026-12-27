@@ -215,9 +215,9 @@ function addReflector(mb, key, x, y, z, nx, nz, r = 0.075) {
  * @param {MeshBuilder} solid @param {FenceStep} st
  * @param {number} x @param {number} y @param {number} z
  * @param {number} nx @param {number} nz
- * @param {boolean} thick @param {number} lean @param {boolean} reflector
+ * @param {boolean} thick @param {number} lean @param {boolean} reflector @param {number} [foot]
  */
-function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
+function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector, foot = y) {
   const yaw = Math.atan2(st.bx - st.ax, st.bz - st.az);
   const k = st.kind;
   const mul = thick ? 1.8 : 1.0;
@@ -243,7 +243,7 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector) {
   }
   if (k === 'net') {
     solid.setColor(COLORS.netPost);
-    addPost(solid, 'solid', x, y - 0.3, y + FENCE_HEIGHT.net + (thick ? 0.08 : 0), z, 0.065 * mul, 4, yaw, nx * 0.26, nz * 0.26);
+    addPost(solid, 'solid', x, Math.min(foot, y) - 0.3, y + FENCE_HEIGHT.net + (thick ? 0.08 : 0), z, 0.065 * mul, 4, yaw, nx * 0.26, nz * 0.26);
     return;
   }
   if (k === 'rail') {
@@ -398,8 +398,8 @@ export function buildFences(fences, grid, saved = null) {
       continue;
     }
 
-    if (st.postA) drawPost(solid, st, ax, ay, az, nxA, nzA, st.thickA, st.leanA, st.reflectorA);
-    if (st.postB) drawPost(solid, st, bx, by, bz, nxB, nzB, st.thickB, st.leanB, st.reflectorB);
+    if (st.postA) drawPost(solid, st, ax, ay, az, nxA, nzA, st.thickA, st.leanA, st.reflectorA, st.footA);
+    if (st.postB) drawPost(solid, st, bx, by, bz, nxB, nzB, st.thickB, st.leanB, st.reflectorB, st.footB);
 
     if (kind === 'net') {
       solid.setColor(COLORS.netRail);

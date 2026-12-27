@@ -541,6 +541,7 @@ export class Drive {
     this.sightSolid = (x, z, y) => this.solid(x, z, y) || this.firecrackers.blocksAt(x, z, y);
     this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.sightSolid, roads);
     this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, roads.hasBores && roads.boreAt(x, z, y) ? y : y + 1).h;
+    this.traffic.waterLevelAt = (x, z) => world.ground.waterLevelAt(x, z);
     this.oilView = new OilView(world.root, this.traffic.groundAt);
     this.traffic.hitWorld = (x, z, r, y) => {
       const c = this.colliders.probe(x, z, r, y);

@@ -87,7 +87,7 @@ export function placeVending(ground, circles, boxes, lights = []) {
         spots.push({ x, z });
       }
       const clear = spots.every(({ x, z }) => {
-        if (nearPost(x, z) || nearJunction(x, z) || nearPad(x, z)) return false;
+        if (nearPost(x, z) || nearJunction(x, z) || nearPad(x, z) || ground.waters?.covers(x, z)) return false;
         // On its own sidewalk and on no other road.
         if (ground.roads.query(x, z, hit, 0.2) && hit.road !== road) return false;
         // Nor in the carriageway of a road that crosses its sidewalk at a slant.
@@ -120,7 +120,7 @@ export function placeVending(ground, circles, boxes, lights = []) {
         const x = q.x + q.tz * off;
         const z = q.z - q.tx * off;
         const y = ground.at(x, z).h;
-        if (nearPost(x, z) || nearJunction(x, z) || nearPad(x, z) || ground.roads.carriageway(x, z, 0.8, y)) continue;
+        if (nearPost(x, z) || nearJunction(x, z) || nearPad(x, z) || ground.waters?.covers(x, z) || ground.roads.carriageway(x, z, 0.8, y)) continue;
         const yaw = Math.atan2(-q.tz, q.tx);
         out.push({ x, y, z, yaw, design: Math.floor(rng.next() * VENDING.designs), hamlet: true });
         boxes.push({ x, z, hx: VENDING.w / 2, hz: VENDING.d / 2, yaw, y0: y - 0.2, y1: y + VENDING.h });
