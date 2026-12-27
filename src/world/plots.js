@@ -73,6 +73,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
   });
   const hit = /** @type {any} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
 
+  const ramps = ground.roads.roads.filter((r) => r.def.cls === 'ramp').flatMap((r) => [0, r.path.length].map((s) => ({ ...r.path.sample(s) })));
   for (const b of buildings) {
     if (!isHome(b) || isTalaHome(b) || isTangHome(b)) continue;
     const rng = makeRng(b.seed ^ 0x9107);
@@ -87,6 +88,8 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     const level = land(0, hd + 0.4);
     const pads = ground.flats.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden);
     const lots = ground.lots.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden + 30);
+    // Into a ramp and out of it a car swings wider than the asphalt's edge.
+    const swing = ramps.filter((q) => Math.hypot(q.x - b.x, q.z - b.z) < 90);
     /** Whether the plot may lie there: 2 yes, 1 yes but a post stands there, 0 no. @param {number} u @param {number} v @param {boolean} [yard] */
     const free = (u, v, yard = false) => {
       const [x, z] = world(u, v);
@@ -96,7 +99,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       if ((o && !(o.r < 0.3)) || covers(x, z)) return 0;
       // The second question also sees the decks and ramps that have left the ground.
       if (ground.roads.influence(x, z, 2, hit) && hit.edge < PLOT.walk) return 0;
-      if (ground.roads.carriageway(x, z, 0.9, b.y + y)) return 0;
+      if (ground.roads.carriageway(x, z, swing.some((q) => Math.hypot(q.x - x, q.z - z) < 45) ? 3 : 0.9, b.y + y)) return 0;
       if (pads.some((p) => padDistance(p, x, z) < 1) || lots.some((p) => inRunIn(p, x, z))) return 0;
       return o ? 1 : 2;
     };
