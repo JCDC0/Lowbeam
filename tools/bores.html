@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam bore viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info { position: fixed; left: 8px; top: 6px; color: #cbd5e1; background: rgba(0,0,0,0.45); padding: 6px 8px; font: 12px monospace; white-space: pre; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+// Dev tool: a made-up hill with one straight 400 m road and a 300 m bore through it, built with
+// the real Ground code and buildBores. Query params: ?s=meters and ?day=1.
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxLambert, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { WORLD_HALF } from '/src/world/layout.js';
+import { RoadNetwork } from '/src/world/roads.js';
+import { Ground, nearPortal } from '/src/world/ground.js';
+import { buildTerrain } from '/src/world/build-terrain.js';
+import { buildRoads } from '/src/world/build-roads.js';
+import { buildBores } from '/src/world/build-bores.js';
+import { BORE_DARK, boreEyeAdapt, boreLightFactor, collectBoreLights } from '/src/world/bores.js';
+import { makeRng } from '/src/core/rng.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let sPos = Number(params.get('s'));
+if (!Number.isFinite(sPos)) sPos = 15;
+let isDay = params.get('day') === '1';
+
+const ROAD_Y = 10;
+const ROAD_LEN = 400;
+const BORE_FROM = 50;
+const BORE_TO = 350;
+
+const def = {
+  id: 'kasumi-demo',
+  name: 'KASUMI TUNNEL',
+  jp: '霞トンネル',
+  surface: 'asphalt',
+  hw: 6.4,
+  priority: 2,
+  smooth: 20,
+  cls: 'mountain',
+  lanes: 4,
+  limit: 80,
+  lines: 'lanes',
+  points: [[-200, 0], [0, 0], [200, 0]],
+  bores: [{ from: BORE_FROM, to: BORE_TO }],
+};
+
+const roads = new RoadNetwork([def]);
+const road = roads.roads[0];
+road.h.fill(ROAD_Y);
+road.bank.fill(0);
+
+const hill = (x, z) => {
+  const along = Math.max(0, 1 - Math.abs(x) / 178);
+  const across = Math.max(0, 1 - Math.abs(z) / 165);
+  const hump = along <= 0 ? 0 : 38 * Math.min(1, (along / 0.14) ** 0.75);
+  return ROAD_Y + hump * Math.pow(across, 0.85);
+};
+
+const ground = new Ground({
+  roads,
+  stations: [],
+  lots: [],
+  aprons: [],
+  baseHeight: hill,
+  cityStyle: () => null,
+});
+
+const boreLights = collectBoreLights(ground, [], WORLD_HALF + 100);
+const grid = new LightGrid(boreLights);
+installPools(boreLights, WORLD_HALF + 100);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x070a14);
+scene.fog = new THREE.Fog(0x070a14, 120, 750);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x4a5a82, 0x20232c, 1.3);
+const key = new THREE.DirectionalLight(0xa4b6e0, 1.4);
+scene.add(hemi, key, key.target);
+
+const outside = new THREE.Group();
+outside.name = 'outside';
+scene.add(outside);
+
+const terrain = buildTerrain(ground, grid);
+for (const c of terrain.userData.chunks) {
+  if (Math.abs(c.x) < 340 && Math.abs(c.z) < 340) outside.add(c.mesh);
+}
+
+const roadGroup = buildRoads(ground, grid, []);
+for (const c of roadGroup.userData.chunks) {
+  if (Math.abs(c.x) < 340 && Math.abs(c.z) < 340) outside.add(c.mesh);
+}
+
+// Simple conifers framing both portals right up to the 22 m clearance line.
+{
+  const rng = makeRng(77);
+  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.36, 4.5, 6);
+  const crownGeo = new THREE.ConeGeometry(2.6, 9.5, 6);
+  const trunkMat = psxLambert({ color: 0x3b2c20, baked: true });
+  const crownMat = psxLambert({ color: 0x2c3c22, baked: true });
+  const spots = [];
+  for (let x = -220; x <= 220; x += 9) {
+    for (let z = -120; z <= 120; z += 9) {
+      const px = x + rng.range(-3, 3);
+      const pz = z + rng.range(-3, 3);
+      if (Math.abs(pz) < 12 && Math.abs(px) >= 145) continue;
+      if (Math.abs(pz) < 20.5 && Math.abs(px) > 130 && Math.abs(px) < 162) continue;
+      if (nearPortal(ground.portals, px, pz)) continue;
+      spots.push([px, ground.hf.at(px, pz), pz, rng.range(0.75, 1.35)]);
+    }
+  }
+  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, spots.length);
+  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, spots.length);
+  const m = new THREE.Matrix4();
+  spots.forEach(([x, y, z, s], i) => {
+    m.makeScale(s, s, s).setPosition(x, y + 2.1 * s, z);
+    trunks.setMatrixAt(i, m);
+    m.makeScale(s, s, s).setPosition(x, y + 6.8 * s, z);
+    crowns.setMatrixAt(i, m);
+  });
+  outside.add(trunks, crowns);
+}
+
+const bores = buildBores(ground, grid);
+scene.add(bores.group);
+
+let lookYaw = Math.PI / 2;
+let lookPitch = -0.02;
+let eyeOffset = 1.5;
+let exposure = 1;
+let lastTime = performance.now();
+const keys = new Set();
+
+function applyAtmosphere(dt) {
+  const hour = isDay ? HOURS.day : HOURS.night;
+  const look = skyLook(hour, 0);
+  const st = boreLightFactor(ground.roads, camera.position.x, camera.position.z, camera.position.y);
+  exposure = boreEyeAdapt(exposure, st.inBore, dt);
+  const f = st.light;
+  skyView.update(look, dt);
+  skyView.group.position.copy(camera.position);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi * f;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity * f;
+  key.position.set(...look.lightDir).multiplyScalar(120).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, look.fog);
+  setSrgb(scene.fog.color, look.fog);
+  scene.background.multiplyScalar(f);
+  scene.fog.color.multiplyScalar(f);
+  setSrgb(psxUniforms.uEnvSky.value, look.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, look.below);
+  psxUniforms.uEnvSky.value.multiplyScalar(f);
+  psxUniforms.uEnvHorizon.value.multiplyScalar(f);
+  psxUniforms.uEnvRoad.value.multiplyScalar(f);
+  const lampMix = f < 1 ? (1 - f) / (1 - BORE_DARK.minLight) : 0;
+  psxUniforms.uLamp.value = Math.max(look.lamp, lampMix);
+  stage.setGrade({ ...look.grade, exposure: look.grade.exposure * exposure });
+  const viewState = bores.update(camera);
+  outside.visible = !viewState.hideOutside;
+  return { ...st, hideOutside: viewState.hideOutside };
+}
+
+function placeCamera() {
+  const clamped = Math.max(0, Math.min(ROAD_LEN, sPos));
+  sPos = clamped;
+  const q = road.path.sample(sPos);
+  const y = road.heightAt(sPos) + eyeOffset;
+  camera.position.set(q.x, y, q.z);
+  const cp = Math.cos(lookPitch);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(q.x + Math.sin(lookYaw) * cp * 20, y + Math.sin(lookPitch) * 20, q.z + Math.cos(lookYaw) * cp * 20);
+  camera.updateMatrixWorld();
+}
+
+function updateHud(st) {
+  const tris = bores.entries.reduce((sum, e) => sum + e.triangles, 0);
+  document.getElementById('info').textContent = [
+    `s=${sPos.toFixed(1)} m / ${ROAD_LEN} m   bore=[${BORE_FROM}, ${BORE_TO}]   ${isDay ? 'DAY' : 'NIGHT'} (Space toggles)`,
+    `inBore=${st.inBore}   depth=${st.depth.toFixed(1)} m   light=${(st.light * 100).toFixed(0)}%   exp=${exposure.toFixed(2)}   outside=${!st.hideOutside}`,
+    `portal+interior triangles=${tris}   lights=${boreLights.length}   W/S drive, A/D or drag look, Q/E height`,
+  ].join('\n');
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 60 : 18) * dt;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) sPos += speed;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) sPos -= speed;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) lookYaw += 1.5 * dt;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) lookYaw -= 1.5 * dt;
+  if (keys.has('KeyQ')) eyeOffset = Math.max(0.5, eyeOffset - 6 * dt);
+  if (keys.has('KeyE')) eyeOffset = Math.min(35, eyeOffset + 6 * dt);
+  placeCamera();
+  const st = applyAtmosphere(dt);
+  updateHud(st);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  lookYaw -= (e.clientX - drag[0]) * 0.006;
+  lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch - (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    isDay = !isDay;
+    return;
+  }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+placeCamera();
+updateHud(applyAtmosphere(0));
+requestAnimationFrame(frame);
+
+window.__bores = {
+  stage,
+  ground,
+  bores,
+  setS(m) { sPos = m; placeCamera(); updateHud(applyAtmosphere(0)); stage.render(); },
+  setDay(on) { isDay = !!on; placeCamera(); updateHud(applyAtmosphere(0)); stage.render(); },
+  view(s, y, p) { sPos = s; if (y !== undefined) lookYaw = y; if (p !== undefined) lookPitch = p; placeCamera(); updateHud(applyAtmosphere(0)); stage.render(); },
+  shot(name) { placeCamera(); updateHud(applyAtmosphere(0)); return stage.shot(name); },
+};
+</script>
+</body>
+</html>

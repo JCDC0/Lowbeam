@@ -70,6 +70,7 @@ import { blastKindOf } from './audio/damage-sounds.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
+import { boreLampTicks } from './world/bores.js';
 import { Duel, canChallenge, COUNTDOWN, duelHit } from './race/duel.js';
 import { EMPTY_RANGE, EMPTY_TIME, JOIN, StreetRaces } from './race/street-race.js';
 import { WorldChases } from './race/world-chase.js';
@@ -319,7 +320,9 @@ export class Drive {
     /** @type {ReturnType<typeof createGauges> | null} */
     this.gauges = null;
     this.time = 0;
-    this.env = new EnvMap(world.scatter.trees);
+    this.env = new EnvMap(world.scatter.trees, undefined, world.ground.roads);
+    this.lastBoreKey = '';
+    this.lastBoreS = 0;
     this.humGrid = new Map();
     const putHum = (x, y, z) => {
       const k = `${Math.floor(x / 20)},${Math.floor(z / 20)}`;
@@ -3613,7 +3616,19 @@ export class Drive {
     this.hud.racePanel(this.racePanel());
     this.hud.jobPanel(this.jobPanel());
     audio.pump(refueling);
-    const around = this.env.at(s.x, s.z);
+    const around = this.env.at(s.x, s.z, s.y);
+    let lampTicks = 0;
+    if (this.world.ground.roads.hasBores) {
+      const bh = this.world.ground.roads.boreAt(s.x, s.z, s.y);
+      if (bh) {
+        const key = `${bh.road.id}:${bh.bore.from}`;
+        if (key === this.lastBoreKey) lampTicks = boreLampTicks(this.lastBoreS, bh.s, bh.bore.from, bh.bore.to, s.speed * 3.6);
+        this.lastBoreKey = key;
+        this.lastBoreS = bh.s;
+      } else {
+        this.lastBoreKey = '';
+      }
+    }
     const sounds = this.traffic.takeSounds();
     const camPos = this.stage.camera.position;
     const underRoof = this.world.rain?.cover ? this.world.rain.cover.at(camPos.x, camPos.z) > camPos.y : false;
@@ -3626,7 +3641,7 @@ export class Drive {
     });
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
-      humDist: this.humDist(s.x, s.y, s.z), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
+      humDist: this.humDist(s.x, s.y, s.z), lampTicks, oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
       sirens, rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,

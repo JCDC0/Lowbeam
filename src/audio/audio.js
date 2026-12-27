@@ -29,7 +29,8 @@ import { rainGains } from './rain.js';
 import { DamageSounds, fade, HEARD } from './damage-sounds.js';
 import { Tunes } from './tunes.js';
 import { TurboSounds } from './turbo-sounds.js';
-import { room as turboRoom } from './turbo-samples.js';
+import { boreRoom, room as turboRoom } from './turbo-samples.js';
+import { BORE_AUDIO } from './env.js';
 import { WeaponSounds } from './weapon-sounds.js';
 import { heardAt } from './hearing.js';
 import { weatherLook } from '../render/weather.js';
@@ -189,6 +190,8 @@ export class AudioSystem {
     this.loud = 0;
     /** Shared convolver room matching the turbo room. @type {{ hall: ConvolverNode, in: GainNode, out: GainNode } | null} */
     this.room = null;
+    /** Deep concrete room created on first entry into a bore. @type {{ hall: ConvolverNode, in: GainNode, out: GainNode } | null} */
+    this.boreRoom = null;
     this.humCrackleAt = 0;
     /** Watches the nearby traffic for cars going past the player. */
     this.passby = new PassBy();
@@ -327,8 +330,12 @@ export class AudioSystem {
     bus.viewEGain = g(1);
     bus.engineIn = g(1);
     bus.engineTune = g(1);
+    bus.boreE = bq('lowpass', 12000, 0.7);
+    bus.boreEGain = g(1);
+    bus.boreEngineSend = g(0);
     bus.engineIn.connect(bus.engineTune).connect(bus.modeEngine);
-    bus.modeEngine.connect(bus.viewE);
+    bus.modeEngine.connect(bus.boreE).connect(bus.boreEGain).connect(bus.viewE);
+    bus.modeEngine.connect(bus.boreEngineSend);
     bus.viewE.connect(bus.viewEGain);
     bus.viewEGain.connect(bus.engine);
     bus.viewRain = bq('lowpass', 9500, 0.7);
@@ -456,14 +463,16 @@ export class AudioSystem {
       const soft = bq('lowpass', 3600, 0.7);
       const gain = g(0);
       const roomSend = g(0);
+      const boreSend = g(0);
       const pan = c.createStereoPanner ? c.createStereoPanner() : g(1);
       osc.connect(horn);
       osc2.connect(g(0.5)).connect(horn);
       horn.connect(soft).connect(gain).connect(pan).connect(bus.loops);
       soft.connect(roomSend);
+      soft.connect(boreSend);
       osc.start();
       osc2.start();
-      return { osc, osc2, soft, gain, roomSend, pan, key: -1 };
+      return { osc, osc2, soft, gain, roomSend, boreSend, pan, key: -1 };
     });
     // The cars around the player (traffic-voices.js): an engine voice through a low-pass that opens
     // with the revs, and its tires on the road, panned together.
@@ -520,6 +529,24 @@ export class AudioSystem {
     if (this.spec) this.setCar(this.spec);
     this.music = new MusicPlayer(this);
     this.music.setMode(this.mode, 0);
+  }
+
+  /** Lazily builds the 1.8 s concrete bore reverb room on first tunnel entry. */
+  ensureBoreRoom() {
+    if (this.boreRoom || !this.ctx || !this.bus) return;
+    const c = this.ctx;
+    const ears = boreRoom(c.sampleRate, 13, BORE_AUDIO.tail);
+    const buf = c.createBuffer(2, ears[0].length, c.sampleRate);
+    ears.forEach((d, i) => buf.getChannelData(i).set(d));
+    const hall = c.createConvolver();
+    hall.normalize = false;
+    hall.buffer = buf;
+    const input = c.createGain();
+    const out = c.createGain();
+    input.connect(hall).connect(out).connect(this.bus.view);
+    this.bus.boreEngineSend.connect(input);
+    for (const slot of this.sirenSlots || []) slot.boreSend.connect(input);
+    this.boreRoom = { hall, in: input, out };
   }
 
   /** @param {Mode} mode @param {number} [at] */
@@ -617,7 +644,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number }, pad: boolean, humDist?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -630,8 +657,20 @@ export class AudioSystem {
     this.setView(/** @type {any} */ (f.view), t);
     this.music?.setSpeed(f.state.speed * 3.6, t);
     this.music?.setScene(!!f.mountain, f.rival ?? Infinity, !!f.pursuit);
+    const env = f.env;
+    const inBore = (env.bore || 0) > 0.5;
+    if (inBore) this.ensureBoreRoom();
+    glide(this.bus.boreEGain.gain, inBore ? BORE_AUDIO.boostGain : 1, t, 0.08);
+    glide(this.bus.boreE.frequency, inBore ? BORE_AUDIO.engineLp : 12000, t, 0.08);
+    glide(this.bus.boreEngineSend.gain, inBore && this.boreRoom ? 0.85 : 0, t, 0.12);
     this.loud = f.pursuit ? 1 : 0;
-    this.sirens(f.sirens || [], f.rotor || { rate: 0, gain: 0 }, t);
+    this.sirens(f.sirens || [], f.rotor || { rate: 0, gain: 0 }, t, inBore);
+    if (inBore && (f.lampTicks || 0) > 0) {
+      const n = Math.min(3, f.lampTicks || 0);
+      for (let k = 0; k < n; k++) {
+        this.noiseBurst(t + k * 0.04, { f: 650, q: 1.4, dur: 0.025, gain: 0.06, dest: this.bus.view });
+      }
+    }
     if (f.traffic) for (const ev of this.passby.update(s, f.traffic)) this.passbyVoice(ev, t);
     this.trafficEngines(f.traffic ? trafficVoices(f.traffic, s, wet) : [], t);
     for (const h of f.horns || []) this.horn(h, s, t);
@@ -696,7 +735,6 @@ export class AudioSystem {
     glide(fx.squeal2.filter.frequency, pitch * 1.63, t, 0.08);
     if (s.landing > 1.5) this.impact(clamp(s.landing * 0.9, 2, 20), { on: 'ground', at: t });
 
-    const env = f.env;
     this.town = env.town > 0.4;
     const a = this.amb;
     const quiet = 1 - clamp(speed / 30, 0, 1) * 0.7;
@@ -721,7 +759,7 @@ export class AudioSystem {
     }
 
     if (this.rainNodes) {
-      const rg = rainGains(weather, { speed, underRoof: !!f.underRoof });
+      const rg = inBore ? { bed: 0, patter: 0, roof: 0, wetTire: 0, filterFreq: 1200 } : rainGains(weather, { speed, underRoof: !!f.underRoof });
       const rn = this.rainNodes;
       glide(rn.bedGain.gain, rg.bed, t, 0.25);
       glide(rn.bedFilter.frequency, rg.filterFreq, t, 0.25);
@@ -737,10 +775,11 @@ export class AudioSystem {
    * @param {(ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[]} voices
    * @param {{ rate: number, gain: number }} rotor @param {number} t
    */
-  sirens(voices, rotor, t) {
+  sirens(voices, rotor, t, inBore = false) {
     const slots = this.sirenSlots;
     if (!slots) return;
     const used = new Set();
+    const boost = inBore ? BORE_AUDIO.boostGain : 1;
     for (const v of voices) {
       let slot = slots.find((s) => s.key === v.key);
       if (!slot) slot = slots.find((s) => !used.has(s) && !voices.some((w) => w.key === s.key));
@@ -750,11 +789,13 @@ export class AudioSystem {
       const seen = v.d !== undefined && v.d <= 8 ? true : (v.seen ?? true);
       const h = v.d !== undefined ? heardAt(v.d, seen, 1) : { gain: 1, tone: 3600, late: 0, room: 0.1 };
       const occ = seen ? 1 : 0.45;
+      const cutoff = inBore ? Math.min(3600, h.tone, BORE_AUDIO.sirenLp) : Math.min(3600, h.tone);
       glide(slot.osc.frequency, v.pitch, t, 0.012);
       glide(slot.osc2.frequency, v.pitch * 1.006, t, 0.012);
-      glide(slot.soft.frequency, Math.min(3600, h.tone), t, 0.08);
-      glide(slot.gain.gain, v.gain * occ * SIREN_LEVEL, t, 0.05);
-      glide(slot.roomSend.gain, v.gain * occ * SIREN_LEVEL * h.room, t, 0.1);
+      glide(slot.soft.frequency, cutoff, t, 0.08);
+      glide(slot.gain.gain, v.gain * occ * SIREN_LEVEL * boost, t, 0.05);
+      glide(slot.roomSend.gain, inBore ? 0 : v.gain * occ * SIREN_LEVEL * h.room, t, 0.1);
+      glide(slot.boreSend.gain, inBore && this.boreRoom ? v.gain * occ * SIREN_LEVEL * boost * 0.9 : 0, t, 0.1);
       if ('pan' in slot.pan) glide(slot.pan.pan, v.pan * 0.8, t, 0.05);
     }
     for (const s of slots) {
@@ -762,6 +803,7 @@ export class AudioSystem {
       s.key = -1;
       glide(s.gain.gain, 0, t, 0.15);
       glide(s.roomSend.gain, 0, t, 0.15);
+      glide(s.boreSend.gain, 0, t, 0.15);
     }
     glide(this.rotor.lfo.frequency, Math.max(1, rotor.rate), t, 0.2);
     glide(this.rotor.level.gain, rotor.gain * ROTOR_LEVEL, t, 0.2);

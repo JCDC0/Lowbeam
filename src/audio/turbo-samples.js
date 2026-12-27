@@ -359,5 +359,39 @@ export function room(sr, seed) {
   });
 }
 
+/**
+ * Impulse response for a concrete mountain bore: deeper and darker than an open space, with
+ * fluttering early wall reflections and a `tail`-second decay (default 1.8 s), normalized to unit
+ * energy.
+ * @param {number} sr @param {number} seed @param {number} [tail] @returns {Float32Array[]}
+ */
+export function boreRoom(sr, seed, tail = 1.8) {
+  const rand = makeRng(seed).next;
+  const n = Math.max(1, Math.round(sr * tail));
+  const wait = Math.round(sr * 0.01);
+  return [0, 1].map(() => {
+    const a = new Float32Array(n);
+    let [lp, hp, k, g, sum] = [0, 0, 1, 1, 0];
+    const kHp = pole(120, sr);
+    for (let i = wait; i < n; i++) {
+      const t = (i - wait) / sr;
+      if ((i - wait) % STEP === 0) {
+        k = pole(550 + 3600 * Math.exp(-t / 0.35), sr);
+        g = Math.exp((-6.9 * t) / tail) * Math.min(1, t / 0.018) * Math.min(1, (n - i) / (0.08 * sr));
+      }
+      lp += (rand() * 2 - 1 - lp) * k;
+      hp += (lp - hp) * kHp;
+      a[i] = (lp - hp) * g;
+    }
+    for (let j = 0, at = wait; j < 10 && at < n; j++, at += Math.round(sr * (0.006 + 0.01 * rand()))) {
+      a[at] += (rand() < 0.5 ? -1 : 1) * 1.25 * 0.84 ** j;
+    }
+    for (const x of a) sum += x * x;
+    const level = sum > 0 ? 1 / Math.sqrt(sum) : 1;
+    for (let i = 0; i < n; i++) a[i] *= level;
+    return a;
+  });
+}
+
 /** Two channels of `seconds`. @param {number} sr @param {number} seconds */
 export const blank = (sr, seconds) => [0, 1].map(() => new Float32Array(Math.max(1, Math.round(sr * seconds))));

@@ -18,6 +18,8 @@ import { buildRange } from './build-range.js';
 import { ALPINE } from './alpine.js';
 import { buildRoads } from './build-roads.js';
 import { buildBridges } from './build-bridges.js';
+import { buildBores } from './build-bores.js';
+import { BORE_DARK, boreEyeAdapt, boreLightFactor, collectBoreLights } from './bores.js';
 import { buildHighway } from './build-highway.js';
 import { buildFences, fencePieces } from './build-fences.js';
 import { modelKey, packMap, readMap, writeMap } from './world-cache.js';
@@ -55,6 +57,7 @@ import { CoverGrid, coverAt, placeRoofs } from './rain-cover.js';
 import { AIR_DRY, WeatherFront, weatherLook } from '../render/weather.js';
 
 const _dir = new THREE.Vector3();
+const _eye = new THREE.Vector3();
 
 export const FOG = { color: 0x070a14, ...AIR_DRY };
 /** Over the mountains the air is thin (`uHigh` in psx.js): from the first height to the second, how much thinner the fog, and how much of a far peak it leaves to see on a dry day. */
@@ -147,8 +150,10 @@ export class World {
     if (!saved) w.net = new TrafficNet(w.ground.roads);
     w.scatter = saved ? saved.scatter : scatterWorld(w.ground, { models, signals: w.net ? placeSignals(w.net, w.ground) : [] });
     w.stakeouts = placeStakeouts(w.ground);
-    w.grid = new LightGrid(w.scatter.lights);
-    installPools(w.scatter.lights, WORLD_HALF + 100);
+    const boreLights = w.ground.roads.hasBores ? collectBoreLights(w.ground, w.scatter.lights, WORLD_HALF + 100) : [];
+    const allLights = boreLights.length ? [...w.scatter.lights, ...boreLights] : w.scatter.lights;
+    w.grid = new LightGrid(allLights);
+    installPools(allLights, WORLD_HALF + 100);
     w.rain.setCover(new CoverGrid(coverAt(w.ground, [...placeRoofs(w.scatter.stations, w.scatter.highway.plazas), ...lotRoofs(w.ground.lots, models)])));
     await step('CUTTING THE TERRAIN');
     const terrain = buildTerrain(w.ground, w.grid);
@@ -220,6 +225,11 @@ export class World {
     const all = [...w.treeChunks, ...w.groundChunks];
     for (const { mesh } of all) users.set(/** @type {any} */ (mesh).geometry, (users.get(/** @type {any} */ (mesh).geometry) ?? 0) + 1);
     for (const c of all) measure(c, users.get(/** @type {any} */ (c.mesh).geometry) === 1);
+    if (w.ground.roads.hasBores) {
+      w.outsideGroups = [...w.root.children];
+      w.bores = buildBores(w.ground, w.grid);
+      if (w.bores) w.root.add(w.bores.group);
+    }
     w.horizon = new Horizon((x, z) => w.ground.hf.at(x, z));
     for (const g of w.root.children) {
       if (STILL.has(g.name)) leaveToCard(g);
@@ -299,6 +309,17 @@ export class World {
     this.breakers = null;
     /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */
     this.range = null;
+    /** @type {ReturnType<typeof buildBores>} */
+    this.bores = null;
+    this.boreLight = 1;
+    this.boreIn = false;
+    this.boreExposure = 1;
+    this.boreLampMix = 0;
+    this.outsideHidden = false;
+    /** @type {THREE.Object3D[]} */
+    this.outsideGroups = [];
+    /** @type {THREE.Vector3 | null} */
+    this.eyePos = null;
   }
 
   /** @param {{ mesh: THREE.Object3D, x: number, z: number }[]} chunks @param {number} far how far off they are drawn, meters */
@@ -382,20 +403,31 @@ export class World {
    * @param {number} [dt] seconds, for the clouds' drift
    */
   applySky(dt = 0) {
+    const f = this.boreLight;
     const look = skyLook(this.hour, this.cloud);
-    this.look = look;
+    this.look = this.boreExposure === 1 ? look : { ...look, grade: { ...look.grade, exposure: look.grade.exposure * this.boreExposure } };
     this.skyView.update(look, dt);
     setSrgb(this.hemi.color, look.hemiSky);
     setSrgb(this.hemi.groundColor, look.hemiGround);
-    this.hemi.intensity = look.hemi;
+    this.hemi.intensity = look.hemi * f;
     setSrgb(this.key.color, look.keyColor);
-    this.key.intensity = look.keyIntensity;
+    this.key.intensity = look.keyIntensity * f;
     setSrgb(/** @type {THREE.Color} */ (this.scene.background), look.fog);
     setSrgb(/** @type {THREE.Fog} */ (this.scene.fog).color, look.fog);
-    psxUniforms.uLamp.value = look.lamp;
+    if (f < 1) {
+      /** @type {THREE.Color} */ (this.scene.background).multiplyScalar(f);
+      /** @type {THREE.Fog} */ (this.scene.fog).color.multiplyScalar(f);
+    }
+    this.boreLampMix = f < 1 ? (1 - f) / (1 - BORE_DARK.minLight) : 0;
+    psxUniforms.uLamp.value = Math.max(look.lamp, this.boreLampMix);
     setSrgb(psxUniforms.uEnvSky.value, look.mid);
     setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
     setSrgb(psxUniforms.uEnvRoad.value, look.below);
+    if (f < 1) {
+      psxUniforms.uEnvSky.value.multiplyScalar(f);
+      psxUniforms.uEnvHorizon.value.multiplyScalar(f);
+      psxUniforms.uEnvRoad.value.multiplyScalar(f);
+    }
     psxUniforms.uWindows.value = look.windows;
     this.ocean?.setLook(look, this.weather);
   }
@@ -407,6 +439,12 @@ export class World {
     if (this.cycling) {
       this.hour = advanceClock(this.hour, dt);
       if (this.hour >= HOURS.night) this.cycling = false;
+    }
+    if (this.ground?.roads?.hasBores && this.eyePos) {
+      const st = boreLightFactor(this.ground.roads, this.eyePos.x, this.eyePos.z, this.eyePos.y);
+      this.boreIn = st.inBore;
+      this.boreLight = st.light;
+      this.boreExposure = boreEyeAdapt(this.boreExposure, this.boreIn, dt);
     }
     this.applySky(dt);
     this.ocean?.step(dt);
@@ -437,12 +475,38 @@ export class World {
   update(camera, focus) {
     const p = camera.position;
     this.sky.position.copy(p);
+    const reach = mapReach(camera);
+    if (this.bores) {
+      this.eyePos = _eye.copy(p);
+      const bState = this.bores.update(camera);
+      const prevLight = this.boreLight;
+      this.boreLight = bState.light;
+      this.boreIn = bState.inBore;
+      if (bState.light !== prevLight) this.applySky(0);
+      const hideOutside = bState.hideOutside && !reach;
+      if (hideOutside !== this.outsideHidden) {
+        this.outsideHidden = hideOutside;
+        for (const g of this.outsideGroups) g.visible = !hideOutside;
+        this.rain.lines.visible = !hideOutside;
+      }
+      if (hideOutside) {
+        if (focus) {
+          sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
+          psxUniforms.uLocalColor.value.multiplyScalar(Math.max(this.look.lamp, this.boreLampMix));
+          addBeamLight(focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
+          const near = psxUniforms.uLocalColor.value;
+          const most = Math.max(near.r, near.g, near.b);
+          if (most > 1.1) near.multiplyScalar((1.1 + (most - 1.1) * 0.33) / most);
+          psxUniforms.uLocalDir.value.copy(_dir).transformDirection(camera.matrixWorldInverse);
+        }
+        return;
+      }
+    }
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
     this.resort?.update(camera);
-    const reach = mapReach(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);
     if (this.range) this.range.visible = !reach;
@@ -464,7 +528,7 @@ export class World {
     }
     if (focus) {
       sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
-      psxUniforms.uLocalColor.value.multiplyScalar(this.look.lamp);
+      psxUniforms.uLocalColor.value.multiplyScalar(Math.max(this.look.lamp, this.boreLampMix));
       addBeamLight(focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
       // Right under a lamp white paint burnt out: over 1.1 only a third counts.
       const near = psxUniforms.uLocalColor.value;

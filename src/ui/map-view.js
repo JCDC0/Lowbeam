@@ -39,7 +39,7 @@ export const TOP_DOWN_QUAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 /** @typedef {{ width: number, height: number, camX: number, camZ: number, zoom: number, lens?: MapLens | null }} MapView */
 /** @typedef {{ pos: [number, number, number], quat: [number, number, number, number], fov: number, near: number, far: number, fogNear: number, fogFar: number }} CameraPose */
 /** @typedef {{ kind: string, name?: string, brand?: string, x: number, z: number }} MapPoi */
-/** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][] }} MapRoad */
+/** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][], open?: number[][][], bores?: number[][][] }} MapRoad */
 /** @typedef {{ key: string, cx: number, cz: number, x0: number, z0: number, x1: number, z1: number, cls: RoadDrawClass, runs: number[][][] }} RoadCell */
 /** @typedef {{ text: string, jp: string, x: number, z: number, angle: number, cls: RoadDrawClass }} RoadLabel */
 /** @typedef {{ kind: 'poi' | 'road' | 'ground', x: number, z: number, sx: number, sy: number, name: string, distPx: number, poi?: MapPoi, road?: MapRoad }} SnapResult */
@@ -620,19 +620,28 @@ function bucketPolyline(map, cls, pts, cellSize) {
 }
 
 /**
- * Buckets ground and lifted road polylines into `(class, 1 km cell)` chunks for fast culling and `Path2D` caching.
+ * Buckets ground, lifted, and bore road polylines into `(class, 1 km cell)` chunks for fast culling and `Path2D` caching.
  * @param {readonly MapRoad[]} roads
  * @param {number} [cellSize]
- * @returns {{ cells: RoadCell[], liftedCells: RoadCell[] }}
+ * @returns {{ cells: RoadCell[], liftedCells: RoadCell[], boreCells: RoadCell[] }}
  */
 export function buildRoadCells(roads, cellSize = ROAD_CELL_SIZE) {
   /** @type {Map<string, RoadCell>} */
   const ground = new Map();
   /** @type {Map<string, RoadCell>} */
   const lifted = new Map();
+  /** @type {Map<string, RoadCell>} */
+  const boreMap = new Map();
   for (const r of roads) {
     const cls = roadDrawClass(r);
-    if (r.points && r.points.length >= 2) {
+    if (r.bores && r.bores.length) {
+      for (const run of r.open || []) {
+        if (run && run.length >= 2) bucketPolyline(ground, cls, simplifyPolyline(run, 0.35), cellSize);
+      }
+      for (const run of r.bores) {
+        if (run && run.length >= 2) bucketPolyline(boreMap, cls, simplifyPolyline(run, 0.35), cellSize);
+      }
+    } else if (r.points && r.points.length >= 2) {
       bucketPolyline(ground, cls, simplifyPolyline(r.points, 0.35), cellSize);
     }
     if (r.lifted && r.lifted.length) {
@@ -644,7 +653,21 @@ export function buildRoadCells(roads, cellSize = ROAD_CELL_SIZE) {
   return {
     cells: [...ground.values()],
     liftedCells: [...lifted.values()],
+    boreCells: [...boreMap.values()],
   };
+}
+
+/**
+ * Projection height for the player's marker on the live map: when inside a bore, project onto
+ * the mountain surface above it so the marker stays on top of the dashed bore line.
+ * @param {any} ground
+ * @param {{ x: number, y: number, z: number }} state
+ */
+export function playerMapY(ground, state) {
+  if (ground?.roads?.hasBores && ground.roads.boreAt(state.x, state.z, state.y)) {
+    return Math.max(state.y, ground.hf.at(state.x, state.z));
+  }
+  return state.y;
 }
 
 /**

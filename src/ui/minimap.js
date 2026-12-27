@@ -21,6 +21,7 @@ import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { ghostMark } from './ghost-mark.js';
 import { heliIcon } from './heli-icon.js';
 import { heatColor } from '../police/heat.js';
+import { splitRoadByBores } from '../world/bores.js';
 import { hudBacking, hudPixels } from './pixel-hud.js';
 
 const SIZE = 220;
@@ -159,7 +160,8 @@ export class Minimap {
       for (let i = 0; i < r.path.n; i += 3) pts.push(r.path.x[i], r.path.z[i]);
       if (r.path.closed) pts.push(r.path.x[0], r.path.z[0]);
       else pts.push(r.path.x[r.path.n - 1], r.path.z[r.path.n - 1]);
-      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel', cls: r.def.cls };
+      const boreSplit = r.bores?.length ? splitRoadByBores(r) : null;
+      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
     });
     this.pads = ground.pads.map((p) => ({
       corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p.cx + p.ux * a * p.hw + p.vx * b * p.hd, p.cz + p.uz * a * p.hw + p.vz * b * p.hd]),
@@ -667,7 +669,7 @@ export function nearRoads(roads, x, z, r) {
  * Draws roads onto any 2D canvas context. `style` 'map' is the Tab map's bright roads, 'radar' the
  * minimap's greys.
  * @param {CanvasRenderingContext2D} g
- * @param {Array<{ pts?: number[], points?: number[][], w?: number, hw?: number, gravel?: boolean, cls?: string, lifted?: number[][][] }>} roads
+ * @param {Array<{ pts?: number[], points?: number[][], w?: number, hw?: number, gravel?: boolean, cls?: string, lifted?: number[][][], open?: number[][][], bores?: number[][][] }>} roads
  * @param {number} [minWidth]
  * @param {'map' | 'radar'} [style]
  */
@@ -687,6 +689,30 @@ export function drawRoads(g, roads, minWidth = 0, style = 'map') {
     }
     const baseW = r.w ?? (r.hw ? r.hw * 2 : 6);
     g.lineWidth = Math.max(baseW, minWidth);
+    if (r.bores && r.bores.length) {
+      if (g.setLineDash) g.setLineDash([]);
+      for (const run of r.open || []) {
+        if (!run || run.length < 2) continue;
+        g.beginPath();
+        for (let i = 0; i < run.length; i++) {
+          if (i) g.lineTo(run[i][0], run[i][1]);
+          else g.moveTo(run[i][0], run[i][1]);
+        }
+        g.stroke();
+      }
+      if (g.setLineDash) g.setLineDash([Math.max(8, minWidth * 2.4), Math.max(6, minWidth * 1.8)]);
+      for (const run of r.bores) {
+        if (!run || run.length < 2) continue;
+        g.beginPath();
+        for (let i = 0; i < run.length; i++) {
+          if (i) g.lineTo(run[i][0], run[i][1]);
+          else g.moveTo(run[i][0], run[i][1]);
+        }
+        g.stroke();
+      }
+      if (g.setLineDash) g.setLineDash([]);
+      continue;
+    }
     g.beginPath();
     if (r.pts) {
       for (let i = 0; i < r.pts.length; i += 2) {

@@ -9,6 +9,7 @@ import { COAST, ISLANDS } from '../world/island.js';
 import { clamp, lerp } from '../core/mathx.js';
 import { KEYS, keyLabel } from '../core/input.js';
 import { FONT as FACES } from '../render/fonts.js';
+import { splitRoadByBores } from '../world/bores.js';
 import { routeTo } from './route.js';
 import {
   CLOSE_DURATION,
@@ -43,6 +44,7 @@ import {
   liveFov,
   panDelta,
   photoAlpha,
+  playerMapY,
   roadWidthPx,
   screenToWorld,
   snapCursor,
@@ -117,6 +119,10 @@ export function mapDataOf(world) {
       const cls = r.def?.cls || (isRally ? 'rally' : isExpressway ? 'expressway' : isMountain ? 'mountain' : 'road');
       const name = r.name || r.id.toUpperCase();
       const lifted = liftedRunsOf(r);
+      const boreSplit = r.bores?.length ? splitRoadByBores(r) : null;
+      const boreRuns = boreSplit && world?.ground?.hf
+        ? boreSplit.bores.map((run) => run.map((pt) => [pt[0], pt[1], Math.max(pt[2] ?? 0, world.ground.hf.at(pt[0], pt[1]))]))
+        : boreSplit?.bores;
       roads.push({
         id: r.id,
         name,
@@ -127,6 +133,8 @@ export function mapDataOf(world) {
         gravel: isRally,
         hw: r.hw,
         lifted: lifted.length ? lifted : undefined,
+        open: boreSplit?.open,
+        bores: boreRuns,
       });
     }
   }
@@ -331,6 +339,8 @@ export class MapScreen {
     this.cellsByClass = { street: [], dirt: [], avenue: [], ramp: [], expressway: [] };
     /** @type {(import('./map-view.js').RoadCell & { path?: Path2D | null })[]} */
     this.liftedCells = [];
+    /** @type {(import('./map-view.js').RoadCell & { path?: Path2D | null })[]} */
+    this.boreCells = [];
     /** @type {import('./map-view.js').RoadLabel[]} */
     this.roadLabels = [];
     /** @type {{ kind: string, label: string }[]} */
@@ -614,15 +624,19 @@ export class MapScreen {
   buildVectors() {
     this.cellsByClass = { street: [], dirt: [], avenue: [], ramp: [], expressway: [] };
     this.liftedCells = [];
+    this.boreCells = [];
     if (!this.data) return;
 
-    const { cells, liftedCells } = buildRoadCells(this.data.roads || []);
+    const { cells, liftedCells, boreCells } = buildRoadCells(this.data.roads || []);
     for (const c of cells) {
       const entry = { ...c, path: pathOfRuns(c.runs) };
       this.cellsByClass[c.cls].push(entry);
     }
     for (const c of liftedCells) {
       this.liftedCells.push({ ...c, path: pathOfRuns(c.runs) });
+    }
+    for (const c of boreCells) {
+      this.boreCells.push({ ...c, path: pathOfRuns(c.runs) });
     }
     this.roadLabels = buildRoadLabels(this.data.roads || [], AREA_JP);
     this.legend = [...legendKinds(this.data.pois || []), { kind: 'job', label: 'COURIER JOB' }, { kind: 'weapon', label: 'WEAPON CASE' }];
@@ -1515,7 +1529,7 @@ export class MapScreen {
 
     if (car) {
       const s = car.state;
-      const [px, py] = toScreen(s.x, s.z, s.y);
+      const [px, py] = toScreen(s.x, s.z, playerMapY(this.worldRef?.ground, s));
       const heading = s.yaw;
       const canvasHeading = Math.atan2(Math.cos(heading), Math.sin(heading));
 
@@ -1685,6 +1699,22 @@ export class MapScreen {
         g.lineWidth = fillPx / z;
         strokeCell(g, cell, view);
       }
+    }
+
+    const bores = visibleCells(this.boreCells, view, view.lens ? 200 : 12);
+    if (bores.length) {
+      for (const cell of bores) {
+        const style = ROAD_STYLES[cell.cls];
+        const fillPx = roadWidthPx(style.widthM, z);
+        g.strokeStyle = style.casing;
+        g.lineWidth = (fillPx + 2.2) / z;
+        if (g.setLineDash) g.setLineDash([8 / z, 6 / z]);
+        strokeCell(g, cell, view);
+        g.strokeStyle = style.color;
+        g.lineWidth = fillPx / z;
+        strokeCell(g, cell, view);
+      }
+      if (g.setLineDash) g.setLineDash([]);
     }
     g.restore();
   }
