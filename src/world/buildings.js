@@ -191,10 +191,12 @@ export class RoadMask {
     for (const road of ground.roads.roads) {
       const p = road.path;
       for (let i = 0; i < p.n; i++) {
+        if (road.bores.length && road.boreAt(i * p.step)) continue;
         const r = road.hwAt(i * p.step) + road.walk + SKIRT + margin;
         this.disc(p.x[i], p.z[i], r);
       }
     }
+    for (const pt of ground.portals || []) this.disc(pt.x, pt.z, 22);
     for (const pad of ground.flats) {
       const r = Math.hypot(pad.hw, pad.hd) + 4;
       for (let z = pad.cz - r; z <= pad.cz + r; z += MASK_CELL) {
@@ -416,7 +418,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
       let prev1 = '';
       let prev2 = '';
       for (let s = 8; s < p.length - 8;) {
-        if (road.liftAt(s) > 0.5) {
+        if (road.liftAt(s) > 0.5 || (road.bores.length && road.boreAt(s))) {
           s += 10;
           continue;
         }
@@ -539,7 +541,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         if (cls === 'expressway' || cls === 'ramp') continue;
         for (let s = 8; s < road.path.length - 8; s += 13) {
           const q = road.path.sample(s);
-          if (road.liftAt(s) > 0.5 || Math.hypot(q.x - hamlet.at[0], q.z - hamlet.at[1]) >= hamlet.r) continue;
+          if (road.liftAt(s) > 0.5 || (road.bores.length && road.boreAt(s)) || Math.hypot(q.x - hamlet.at[0], q.z - hamlet.at[1]) >= hamlet.r) continue;
           for (const side of [1, -1]) plots.push({ road, s, x: q.x, z: q.z, ax: q.tz * side, az: -q.tx * side, key: rng.next() });
         }
       }

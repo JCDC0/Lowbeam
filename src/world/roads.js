@@ -16,6 +16,8 @@ export const SINK = 0.25;
 export const ELEVATED = 2.0;
 /** A car at height y can use a deck whose surface is at most this far above y. */
 const DECK_REACH = 1.6;
+/** Geometry of a mountain road bore: roof height, wall thickness past `hw`, and minimum natural cover. */
+export const BORE = { roof: 5.8, wall: 0.9, cover: 9 };
 
 const CELL = 16;
 const OFF = WORLD_HALF + 100;
@@ -33,7 +35,8 @@ const STREET_CURV = 0.076;
 export const WIDEN = { flat: 18, taper: 60 };
 
 /** @typedef {import('./layout.js').RoadDef} RoadDef */
-/** @typedef {{ road: Road, s: number, d: number, h: number, edge: number, lift?: number }} RoadHit */
+/** @typedef {{ from: number, to: number }} BoreSpan */
+/** @typedef {{ road: Road, s: number, d: number, h: number, edge: number, lift?: number, bore?: boolean }} RoadHit */
 
 export class Road {
   /** @param {RoadDef} def @param {number} index */
@@ -60,7 +63,25 @@ export class Road {
     this.onto = [-1, -1];
     /** @type {{ s: number, by: number }[]} */
     this.widen = (def.widen || []).map((w) => ({ s: this.path.nearest(w.x, w.z).s, by: w.by }));
+    /** @type {BoreSpan[]} */
+    this.bores = (def.bores || []).map((b) => ({ from: b.from, to: b.to }));
     if (this.widen.length) this.displace();
+  }
+
+  /** Whether arc length `s` lies inside one of this road's bores. @param {number} s */
+  boreAt(s) {
+    if (!this.bores.length) return false;
+    const at = this.path.closed ? this.path.wrapS(s) : s;
+    for (const b of this.bores) if (at >= b.from && at <= b.to) return true;
+    return false;
+  }
+
+  /** The bore span containing arc length `s`, or null. @param {number} s */
+  boreSpanAt(s) {
+    if (!this.bores.length) return null;
+    const at = this.path.closed ? this.path.wrapS(s) : s;
+    for (const b of this.bores) if (at >= b.from && at <= b.to) return b;
+    return null;
   }
 
   /**
@@ -191,6 +212,7 @@ export class RoadNetwork {
     /** Indices of the roads a query found near the point, so it never walks every road. */
     this._touched = new Int32Array(this.roads.length);
     this._hit = { s: 0, d: 0, x: 0, z: 0, i: 0 };
+    this.hasBores = this.roads.some((r) => r.bores.length > 0);
 
     for (const r of this.roads) this.buildProfile(r);
     for (const r of this.roads) if (r.def.twin) this.copyTwin(r, /** @type {Road} */ (this.byId.get(r.def.twin)));
@@ -701,6 +723,7 @@ export class RoadNetwork {
     let foundD = 0;
     let foundS = 0;
     let foundDeck = false;
+    let foundBore = false;
     let foundPast = false;
     let foundAd = 0;
     for (let t = 0; t < nt; t++) {
@@ -711,20 +734,35 @@ export class RoadNetwork {
       // Past the end of an open road only the true distance counts, not its sideways part.
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       const hw = r.hwAt(h.s) + r.walk;
-      if (ad > hw + SKIRT + extra) continue;
-      const deck = r.lifted && r.liftAt(h.s) > ELEVATED;
+      const bore = r.bores.length > 0 && r.boreAt(h.s);
+      if (bore) {
+        if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
+      } else if (ad > hw + SKIRT + extra) continue;
+      const deck = !bore && r.lifted && r.liftAt(h.s) > ELEVATED;
       if (deck && r.heightAt(h.s) > y + DECK_REACH) continue;
       // Cut where it comes onto another road, it still has its own edge that lies beside that one.
       const end = h.s < r.cut[0] ? 0 : h.s > r.cut[1] ? 1 : -1;
       const past = pastTip(r, h.s, x, z) || (end >= 0 && this.reaches(r.onto[end], x, z));
-      const onR = ad <= hw;
-      const onFound = found ? foundAd <= found.hwAt(foundS) + found.walk : false;
-      const better = !found || (deck && !foundDeck) || (deck === foundDeck && (onR !== onFound ? onR : past !== foundPast ? foundPast : (r.priority > found.priority || (r.priority === found.priority && ad < foundAd))));
+      const onR = bore ? ad <= r.hwAt(h.s) + BORE.wall : ad <= hw;
+      const onFound = found ? (foundBore ? foundAd <= found.hwAt(foundS) + BORE.wall : foundAd <= found.hwAt(foundS) + found.walk) : false;
+      let better;
+      if (!found) better = true;
+      else if (bore !== foundBore) {
+        // Keep an underground bore from losing to a surface road passing over the mountain above it.
+        const rH = r.heightAt(h.s);
+        const fH = found.heightAt(foundS);
+        if (bore && fH > y + BORE.roof) better = true;
+        else if (foundBore && rH > y + BORE.roof) better = false;
+        else better = onR !== onFound ? onR : past !== foundPast ? foundPast : (r.priority > found.priority || (r.priority === found.priority && ad < foundAd));
+      } else {
+        better = (deck && !foundDeck) || (deck === foundDeck && (onR !== onFound ? onR : past !== foundPast ? foundPast : (r.priority > found.priority || (r.priority === found.priority && ad < foundAd))));
+      }
       if (better) {
         found = r;
         foundD = h.d;
         foundS = h.s;
         foundDeck = deck;
+        foundBore = bore;
         foundPast = past;
         foundAd = ad;
       }
@@ -736,8 +774,114 @@ export class RoadNetwork {
     out.d = foundD;
     out.edge = edge;
     out.lift = found.liftAt(foundS);
-    out.h = found.heightAt(foundS, foundD) - (edge > 0 ? Math.min(1, edge / SKIRT) * SINK : 0);
+    out.h = found.heightAt(foundS, foundD) - (!foundBore && edge > 0 ? Math.min(1, edge / SKIRT) * SINK : 0);
+    if (this.hasBores) out.bore = foundBore;
     return true;
+  }
+
+  /**
+   * The bore containing `(x, z, y)` (below its roof, within its walls, and not far below its floor),
+   * or null. Returns null immediately when no road on the map has bores.
+   * @param {number} x @param {number} z @param {number} y
+   * @returns {{ road: Road, bore: BoreSpan, s: number, d: number, h: number, hw: number } | null}
+   */
+  boreAt(x, z, y) {
+    if (!this.hasBores || y === -Infinity) return null;
+    const best = this._best;
+    const bestI = this._bestI;
+    const touched = this._touched;
+    let nt = 0;
+    const cx = Math.floor((x + OFF) / CELL);
+    const cz = Math.floor((z + OFF) / CELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ix = cx + dx;
+        const iz = cz + dz;
+        if (ix < 0 || iz < 0 || ix >= W || iz >= W) continue;
+        const list = this.cells[iz * W + ix];
+        for (let k = 0; k < list.length; k += 2) {
+          const r = this.roads[list[k]];
+          if (!r.bores.length) continue;
+          const i = list[k + 1];
+          const ex = r.path.x[i] - x;
+          const ez = r.path.z[i] - z;
+          const d2 = ex * ex + ez * ez;
+          if (d2 < best[r.index]) {
+            if (best[r.index] === Infinity) touched[nt++] = r.index;
+            best[r.index] = d2;
+            bestI[r.index] = i;
+          }
+        }
+      }
+    }
+    let found = null;
+    let bestAd = Infinity;
+    for (let t = 0; t < nt; t++) {
+      const r = this.roads[touched[t]];
+      const bi = bestI[r.index];
+      best[r.index] = Infinity;
+      const h = r.path.refine(bi, x, z, this._hit);
+      const bore = r.boreSpanAt(h.s);
+      if (!bore) continue;
+      const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
+      const hw = r.hwAt(h.s);
+      if (ad > hw + BORE.wall) continue;
+      const rh = r.heightAt(h.s, h.d);
+      if (y > rh + BORE.roof || y < rh - 1) continue;
+      if (ad < bestAd) {
+        bestAd = ad;
+        found = { road: r, bore, s: h.s, d: h.d, h: rh, hw };
+      }
+    }
+    return found;
+  }
+
+  /**
+   * Highest bore roof over `(x, z)` regardless of caller height, or `-Infinity` if none.
+   * @param {number} x @param {number} z
+   */
+  boreRoofAt(x, z) {
+    if (!this.hasBores) return -Infinity;
+    const best = this._best;
+    const bestI = this._bestI;
+    const touched = this._touched;
+    let nt = 0;
+    const cx = Math.floor((x + OFF) / CELL);
+    const cz = Math.floor((z + OFF) / CELL);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const ix = cx + dx;
+        const iz = cz + dz;
+        if (ix < 0 || iz < 0 || ix >= W || iz >= W) continue;
+        const list = this.cells[iz * W + ix];
+        for (let k = 0; k < list.length; k += 2) {
+          const r = this.roads[list[k]];
+          if (!r.bores.length) continue;
+          const i = list[k + 1];
+          const ex = r.path.x[i] - x;
+          const ez = r.path.z[i] - z;
+          const d2 = ex * ex + ez * ez;
+          if (d2 < best[r.index]) {
+            if (best[r.index] === Infinity) touched[nt++] = r.index;
+            best[r.index] = d2;
+            bestI[r.index] = i;
+          }
+        }
+      }
+    }
+    let top = -Infinity;
+    for (let t = 0; t < nt; t++) {
+      const r = this.roads[touched[t]];
+      const bi = bestI[r.index];
+      best[r.index] = Infinity;
+      const h = r.path.refine(bi, x, z, this._hit);
+      if (!r.boreAt(h.s)) continue;
+      const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
+      if (ad > r.hwAt(h.s) + BORE.wall) continue;
+      const roof = r.heightAt(h.s) + BORE.roof;
+      if (roof > top) top = roof;
+    }
+    return top;
   }
 
   /** Whether (x, z) lies on road number `i`, its sidewalks included. @param {number} i @param {number} x @param {number} z */
@@ -791,7 +935,9 @@ export class RoadNetwork {
       if (on || r === skip || (skip && r.def.twin === skip.id)) continue;
       const h = r.path.refine(bi, x, z, this._hit);
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
-      if (ad > r.hwAt(h.s) + margin) continue;
+      if (r.bores.length > 0 && r.boreAt(h.s)) {
+        if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
+      } else if (ad > r.hwAt(h.s) + margin) continue;
       if (r.lifted && r.liftAt(h.s) > ELEVATED && Math.abs(r.heightAt(h.s) - y) > 4) continue;
       if (level < Infinity && Math.abs(r.heightAt(h.s) - y) > level) continue;
       on = true;
@@ -844,6 +990,7 @@ export class RoadNetwork {
       const bi = bestI[r.index];
       best[r.index] = Infinity;
       const h = r.path.refine(bi, x, z, this._hit);
+      if (r.bores.length > 0 && r.boreAt(h.s)) continue;
       // Past the end of an open road `d` is only the sideways part of the distance, which would
       // carve a trench at the end road's height straight on into the land beyond it.
       const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hwAt(h.s) - r.walk;

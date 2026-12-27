@@ -6,7 +6,7 @@
 
 import { findJunctions, junctionSpans } from './junctions.js';
 import { Heightfield, baseHeight } from './heightfield.js';
-import { ELEVATED, RoadNetwork, SINK } from './roads.js';
+import { BORE, ELEVATED, RoadNetwork, SINK } from './roads.js';
 import * as layout from './layout.js';
 import { lerp, smoothstep } from '../core/mathx.js';
 import { valueNoise } from '../core/rng.js';
@@ -20,6 +20,118 @@ const TOWN_REACH = /** @type {any} */ (layout).TOWN_REACH || 0;
 export const FLAT = 9.5;
 /** Then it blends back to nature over this distance. */
 export const BLEND = 26;
+/** Portal cutout rectangle (meters out, in, extra past `hw`) and prop clearance radius. */
+export const PORTAL = { out: 8, in: 12, side: 2, clear: 22 };
+
+/** @typedef {{ x: number, z: number, h: number, yaw: number, hw: number, road: import('./roads.js').Road, s: number }} Portal */
+
+/**
+ * Portal openings for every bore end in `roads`, with `yaw` pointing out of the mountain.
+ * @param {RoadNetwork} roads
+ * @returns {Portal[]}
+ */
+export function buildPortals(roads) {
+  if (!roads.hasBores) return [];
+  /** @type {Portal[]} */
+  const out = [];
+  for (const road of roads.roads) {
+    for (const b of road.bores) {
+      const pf = road.path.sample(b.from);
+      out.push({ x: pf.x, z: pf.z, h: road.heightAt(b.from), yaw: Math.atan2(-pf.tx, -pf.tz), hw: road.hwAt(b.from), road, s: b.from });
+      const pt = road.path.sample(b.to);
+      out.push({ x: pt.x, z: pt.z, h: road.heightAt(b.to), yaw: Math.atan2(pt.tx, pt.tz), hw: road.hwAt(b.to), road, s: b.to });
+    }
+  }
+  return out;
+}
+
+/**
+ * Heightfield cell indices (`j * hf.n + i`) touching each portal rectangle (8 m before to 12 m
+ * behind the portal, `hw + 2` to each side).
+ * @param {Portal[]} portals @param {Heightfield} hf
+ * @returns {Set<number>}
+ */
+export function buildHoles(portals, hf) {
+  /** @type {Set<number>} */
+  const holes = new Set();
+  if (!portals.length) return holes;
+  const maxCell = hf.n - 2;
+  const halfCell = hf.cell * 0.5;
+  for (const pt of portals) {
+    const fx = Math.sin(pt.yaw);
+    const fz = Math.cos(pt.yaw);
+    const rx = Math.cos(pt.yaw);
+    const rz = -Math.sin(pt.yaw);
+    const hw = pt.hw + PORTAL.side;
+    const midOff = (PORTAL.out - PORTAL.in) * 0.5;
+    const hLen = (PORTAL.out + PORTAL.in) * 0.5;
+    const mx = pt.x + fx * midOff;
+    const mz = pt.z + fz * midOff;
+    const extX = Math.abs(fx) * hLen + Math.abs(rx) * hw;
+    const extZ = Math.abs(fz) * hLen + Math.abs(rz) * hw;
+    const i0 = Math.max(0, Math.floor((mx - extX + hf.half) / hf.cell));
+    const i1 = Math.min(maxCell, Math.floor((mx + extX + hf.half) / hf.cell));
+    const j0 = Math.max(0, Math.floor((mz - extZ + hf.half) / hf.cell));
+    const j1 = Math.min(maxCell, Math.floor((mz + extZ + hf.half) / hf.cell));
+    for (let j = j0; j <= j1; j++) {
+      const cz = hf.vz(j) + halfCell;
+      for (let i = i0; i <= i1; i++) {
+        const cx = hf.vx(i) + halfCell;
+        const dx = cx - mx;
+        const dz = cz - mz;
+        const rf = Math.abs(rx) * halfCell + Math.abs(rz) * halfCell;
+        const ff = Math.abs(fx) * halfCell + Math.abs(fz) * halfCell;
+        if (Math.abs(dx * rx + dz * rz) > hw + rf) continue;
+        if (Math.abs(dx * fx + dz * fz) > hLen + ff) continue;
+        holes.add(j * hf.n + i);
+      }
+    }
+  }
+  return holes;
+}
+
+/** Whether `(x, z)` lies within `dist` meters of any portal center. @param {Portal[] | undefined} portals @param {number} x @param {number} z @param {number} [dist] */
+export function nearPortal(portals, x, z, dist = PORTAL.clear) {
+  if (!portals || !portals.length) return false;
+  const d2 = dist * dist;
+  for (const p of portals) {
+    const dx = x - p.x;
+    const dz = z - p.z;
+    if (dx * dx + dz * dz < d2) return true;
+  }
+  return false;
+}
+
+/**
+ * Checks that natural ground above a bore and across each portal has at least `BORE.cover` meters.
+ * @param {RoadNetwork} roads @param {(x: number, z: number) => number} naturalH
+ * @returns {{ ok: boolean, minCover: number, worst: { road: string, s: number, d: number, cover: number } | null }}
+ */
+export function checkBoreCover(roads, naturalH) {
+  let minCover = Infinity;
+  let worst = null;
+  for (const road of roads.roads) {
+    for (const b of road.bores) {
+      const steps = Math.max(1, Math.ceil((b.to - b.from) / 4));
+      for (let k = 0; k <= steps; k++) {
+        const s = b.from + ((b.to - b.from) * k) / steps;
+        const q = road.path.sample(s);
+        const h = road.heightAt(s);
+        const hw = road.hwAt(s);
+        const edge = k === 0 || k === steps;
+        const across = edge ? [-hw, -hw * 0.5, 0, hw * 0.5, hw] : [-hw, 0, hw];
+        for (const d of across) {
+          const cover = naturalH(q.x + q.tz * d, q.z - q.tx * d) - h;
+          if (cover < minCover) {
+            minCover = cover;
+            worst = { road: road.id, s, d, cover };
+          }
+        }
+      }
+    }
+  }
+  return { ok: minCover >= BORE.cover, minCover, worst };
+}
 
 /** Terrain surface codes stored per heightfield vertex. */
 /** Terrain surfaces. `paved` is the town's ground between the sidewalks and the buildings: lots, yards, car parks. */
@@ -117,31 +229,47 @@ function padCells(pads) {
 }
 
 export class Ground {
-  constructor() {
-    this.roads = new RoadNetwork(ROADS);
+  /**
+   * @param {{
+   *   roads?: RoadNetwork,
+   *   stations?: any[],
+   *   lots?: any[],
+   *   aprons?: any[],
+   *   hf?: Heightfield,
+   *   baseHeight?: (x: number, z: number) => number,
+   *   cityStyle?: (x: number, z: number) => string | null,
+   * }} [opts]
+   */
+  constructor(opts = {}) {
+    this.roads = opts.roads || new RoadNetwork(ROADS);
     /** @type {Pad[]} */
-    this.pads = STATIONS.map((st) => makePad(this.roads, st));
+    this.pads = (opts.stations ?? STATIONS).map((st) => makePad(this.roads, st));
     /** Landmark lots (police headquarters, garages, hideouts): pads with a `lot` instead of a station. */
-    this.lots = LOTS.map((lot) => Object.assign(makePad(this.roads, lot), { station: null, lot }));
+    this.lots = (opts.lots ?? LOTS).map((lot) => Object.assign(makePad(this.roads, lot), { station: null, lot }));
     /** Everything the ground is flattened and paved for: forecourts and lots. */
-    this.aprons = APRONS.map((a) => Object.assign(makePad(this.roads, a), { station: null, breaker: a.breaker, layby: !!a.layby }));
+    this.aprons = (opts.aprons ?? APRONS).map((a) => Object.assign(makePad(this.roads, a), { station: null, breaker: a.breaker, layby: !!a.layby }));
     this.flats = [...this.pads, ...this.lots, ...this.aprons];
     this.flatCells = padCells(this.flats);
     /** Where surface roads cross or meet at a T (junctions.js), and the stretches of road inside them. */
     this.junctions = findJunctions(this.roads.roads);
     this.junctionSpans = junctionSpans(this.junctions);
-    this.hf = new Heightfield();
+    this.hf = opts.hf || new Heightfield();
+    /** @type {Portal[]} */
+    this.portals = buildPortals(this.roads);
+    /** Heightfield cell indices (`j * hf.n + i`) left open at bore portals. @type {Set<number>} */
+    this.holes = buildHoles(this.portals, this.hf);
     this.surface = new Uint8Array(this.hf.n * this.hf.n);
     /** Where the city's ground is old asphalt, per height cell. */
     this.town = new Uint8Array(this.hf.n * this.hf.n);
-    this.carve();
+    this.carve(opts.baseHeight, opts.cityStyle);
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
     this.out = { h: 0, surface: 'grass', road: null, pad: null, s: 0, d: 0 };
   }
 
-  carve() {
+  /** @param {(x: number, z: number) => number} [heightFn] @param {(x: number, z: number) => string | null} [styleFn] */
+  carve(heightFn = baseHeight, styleFn = cityStyle) {
     const hf = this.hf;
     const n = hf.n;
     const inf = { road: null, s: 0, d: 0, h: 0, edge: 0, low: Infinity };
@@ -152,6 +280,7 @@ export class Ground {
       const r = road.hw + road.walk + FLAT + BLEND + hf.cell * 1.5 + road.widen.reduce((a, w) => a + w.by, 0);
       const rc = Math.ceil(r / hf.cell);
       for (let k = 0; k < p.n; k += 4) {
+        if (road.bores.length && road.boreAt(k * p.step)) continue;
         const ci = Math.round((p.x[k] + hf.half) / hf.cell);
         const cj = Math.round((p.z[k] + hf.half) / hf.cell);
         for (let dj = -rc; dj <= rc; dj++) {
@@ -171,7 +300,7 @@ export class Ground {
       const flats = this.flats.filter((pad) => Math.abs(z - pad.cz) <= pad.hw + pad.hd + FLAT + BLEND);
       for (let i = 0; i < n; i++) {
         const x = hf.vx(i);
-        let h = baseHeight(x, z);
+        let h = heightFn(x, z);
         let w = 0;
         let target = h;
         let surf = TERRAIN.grass;
@@ -196,7 +325,7 @@ export class Ground {
         }
         h = lerp(h, target, w);
         // Town ground is paved: all of it in the dense districts, the front yards in the residential ones.
-        const zone = cityStyle(x, z);
+        const zone = styleFn(x, z);
         const style = built && !built[j * n + i] && zone !== 'port' ? null : zone;
         if (style) this.town[j * n + i] = 1;
         if (surf === TERRAIN.grass) {
@@ -247,6 +376,16 @@ export class Ground {
     return out;
   }
 
+  /** Whether `(x, z)` lies in a heightfield cell left out at a bore portal. @param {number} x @param {number} z */
+  inHole(x, z) {
+    if (!this.holes || !this.holes.size) return false;
+    const hf = this.hf;
+    const i = Math.floor((x + hf.half) / hf.cell);
+    const j = Math.floor((z + hf.half) / hf.cell);
+    if (i < 0 || j < 0 || i >= hf.n - 1 || j >= hf.n - 1) return false;
+    return this.holes.has(j * hf.n + i);
+  }
+
   /** Whether the ground at (x, z) is the city's old asphalt. @param {number} x @param {number} z */
   pavedAt(x, z) {
     const { hf } = this;
@@ -276,7 +415,7 @@ export class Ground {
     o.pad = null;
     const onRoad = this.roads.query(x, z, this._hit, 0, -Infinity, y);
     // A pad beats the sloped road skirt it overlaps, never the road surface itself.
-    if (!onRoad || this._hit.edge > 0) {
+    if (!onRoad || (this._hit.edge > 0 && !this._hit.bore)) {
       for (const pad of this.flatCells.get(padKey(Math.floor(x / PAD_CELL), Math.floor(z / PAD_CELL))) ?? NONE) {
         if (padDistance(pad, x, z) <= 0) {
           o.h = padHeight(pad, x, z);

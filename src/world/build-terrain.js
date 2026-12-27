@@ -128,8 +128,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, bareColor * 0.84, max(0.85 * smoothstep
         }
       }
       const idx = [];
+      const holes = ground.holes && ground.holes.size ? ground.holes : null;
       for (let j = 0; j < nj - 1; j++) {
         for (let i = 0; i < ni - 1; i++) {
+          if (holes && holes.has((cj + j) * n + (ci + i))) continue;
           const a00 = j * ni + i;
           const a10 = a00 + 1;
           const a01 = a00 + ni;

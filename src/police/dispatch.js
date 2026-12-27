@@ -664,6 +664,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
   /** @param {number} x @param {number} z @param {number} y */
   const isCovered = (x, z, y) => {
     if (covered && covered(x, z, y)) return true;
+    if (ground.roads.hasBores && ground.roads.boreAt(x, z, y)) return true;
     return ground.roads.query(x, z, deckHit, 0, -Infinity, Infinity) && (deckHit.lift || 0) > DROP_DECK_LIFT;
   };
 
@@ -729,6 +730,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
       const q = net.sample(loc.lane, loc.s, probeBuf);
       // It lets the cars go right over the lanes, on a viaduct too: only a deck above them is in the way.
       if (covered && covered(q.x, q.z, q.y)) return false;
+      if (ground.roads.hasBores && ground.roads.boreAt(q.x, q.z, q.y)) return false;
       // The cars hang under the belly for the first 1.6 s and touch the road after 2.6: only there the road counts.
       if (t >= 2 && bad(q.x, q.z)) return false;
       // The transport comes down to where the signs over the road hang.

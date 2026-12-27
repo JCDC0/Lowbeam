@@ -11,7 +11,7 @@
  */
 
 import * as layout from './layout.js';
-import { TERRAIN, padDistance } from './ground.js';
+import { TERRAIN, nearPortal, padDistance } from './ground.js';
 
 const LAYOUT = /** @type {any} */ (layout);
 
@@ -636,6 +636,7 @@ function buildRoadIndex(roads) {
       best[ri] = Infinity;
       const road = roads[ri];
       const h = road.path.refine(bi, x, z, tmp);
+      if (road.bores.length && road.boreAt(h.s)) continue;
       const dist = Math.hypot(x - h.x, z - h.z);
       const edge = dist - road.hwAt(h.s);
       if (dist <= reach + road.hw + road.walk + 6) {
@@ -736,12 +737,15 @@ function buildAreaField(ground, yards, lots = []) {
     const step = p.step <= 2.1 ? 1 : 0;
     if (step) {
       for (let i = 0; i < p.n; i++) {
+        if (road.bores.length && road.boreAt(i * p.step)) continue;
         stampCircle(p.x[i], p.z[i], road.hwAt(i * p.step) + road.walk + margin);
       }
     } else {
       for (let s = 0; s <= p.length; s += 2) {
-        const q = p.sample(Math.min(s, p.length));
-        stampCircle(q.x, q.z, road.hwAt(Math.min(s, p.length)) + road.walk + margin);
+        const at = Math.min(s, p.length);
+        if (road.bores.length && road.boreAt(at)) continue;
+        const q = p.sample(at);
+        stampCircle(q.x, q.z, road.hwAt(at) + road.walk + margin);
       }
     }
   }
@@ -1111,7 +1115,7 @@ export function placeFences(ground, boxes, opts = {}) {
         continue;
       }
       const yMid = (ay + by) * 0.5;
-      if (solidTest(ax, az, bx, bz, yMid)) {
+      if (nearPortal(ground.portals, (ax + bx) * 0.5, (az + bz) * 0.5) || solidTest(ax, az, bx, bz, yMid)) {
         droppedSolid++;
         raw[i] = null;
         continue;

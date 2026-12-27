@@ -39,7 +39,8 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   taper?: { from: number, to: number, s0: number, s1: number },
  *   spur?: boolean,
  *   slip?: import('./merge.js').SlipMeta, walk?: number, widen?: Widen[],
- *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[]
+ *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[],
+ *   bores?: { from: number, to: number }[]
  * }} RoadDef
  *   `fence` is the kind that lines it, `wild` keeps single houses off it, `open` keeps the wood off one side for its view: meters along it, and out from it
  * @typedef {{ x: number, z: number, by: number }} Widen a stretch around (x, z) where the road is

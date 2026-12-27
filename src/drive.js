@@ -502,18 +502,19 @@ export class Drive {
     world.add(this.pursuitView3d.group);
     // The units see through what the player can see through, and drive on the ground.
     const terrain = world.ground.hf;
-    /** Whether a point hides a car: inside a building, or under the hillside. @param {number} x @param {number} z @param {number} y */
-    this.solid = (x, z, y) => this.colliders.solidAt(x, z, y) || terrain.at(x, z) > y + 0.5;
-    this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.solid);
-    this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, y + 1).h;
+    const roads = world.ground.roads;
+    /** Whether a point hides a car: inside a building, or under the hillside (outside a bore or portal hole). @param {number} x @param {number} z @param {number} y */
+    this.solid = (x, z, y) => this.colliders.solidAt(x, z, y) || (terrain.at(x, z) > y + 0.5 && !(roads.hasBores && (roads.boreAt(x, z, y) || world.ground.inHole(x, z))));
+    this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.solid, roads);
+    this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, roads.hasBores && roads.boreAt(x, z, y) ? y : y + 1).h;
     this.oilView = new OilView(world.root, this.traffic.groundAt);
     this.traffic.hitWorld = (x, z, r, y) => {
       const c = this.colliders.probe(x, z, r, y);
       return c && { nx: c.nx, nz: c.nz, depth: c.depth, px: c.px, pz: c.pz };
     };
     const deck = { road: null, s: 0, d: 0, h: 0, edge: 0, lift: 0 };
-    /** Under a deck or in a bay: out of a searchlight, and heard as through a wall. @param {number} x @param {number} z @param {number} y */
-    this.covered = (x, z, y) => (world.ground.roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5) || !!bayAt(world.ground.lots, x, z);
+    /** Under a deck, in a bore or in a bay: out of a searchlight, and heard as through a wall. @param {number} x @param {number} z @param {number} y */
+    this.covered = (x, z, y) => (roads.query(x, z, deck, 0, -Infinity, Infinity) && (deck.lift || 0) > 2 && deck.h > y + 2.5) || (roads.hasBores && !!roads.boreAt(x, z, y)) || !!bayAt(world.ground.lots, x, z);
     if (this.helis.length && this.heliViews[0].ok) {
       this.helis.forEach((h, i) => {
         world.add(this.heliViews[i].group);
@@ -1207,7 +1208,7 @@ export class Drive {
         const dz = z - s.z;
         if (Math.hypot(dx, dz) >= fogFar) return false;
         if (Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw)) > VIEW_HALF) return false;
-        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid);
+        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid, this.world.ground.roads);
       },
     };
   }
@@ -1305,7 +1306,7 @@ export class Drive {
         const dz = z - s.z;
         if (Math.hypot(dx, dz) >= fogFar) return false;
         if (Math.abs(wrapAngle(Math.atan2(dx, dz) - yaw)) > VIEW_HALF) return false;
-        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid);
+        return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid, this.world.ground.roads);
       },
     };
   }
@@ -1442,7 +1443,7 @@ export class Drive {
       rally: !!this.rally,
       duel: this.duelAgent ? this.duelAgent.id : null,
       duelTime: this.duel ? this.duel.time : 0,
-      clear: (a, b) => clearLine(a, b, this.solid),
+      clear: (a, b) => clearLine(a, b, this.solid, this.world.ground.roads),
       fooled: (a) => this.traffic.fooled(a),
     });
     const { effects, view, jam } = this.arsenal.step(dt, scene);
@@ -1492,7 +1493,7 @@ export class Drive {
       else if (e.type === 'heliBlind' && typeof e.id === 'number') blindTarget = activeHelis[e.id] || null;
     }
 
-    const groundAt = (x, z) => this.world.ground.at(x, z, s.y + 1).h;
+    const groundAt = (x, z) => this.world.ground.at(x, z, this.world.ground.roads.hasBores && this.world.ground.roads.boreAt(x, z, s.y) ? s.y : s.y + 1).h;
     const hasChain = fx.some((o) => o.kind === 'emp' && o.by === 'player' && o.chain);
     let chainIdx = 0;
     for (const e of fx) {
@@ -1823,9 +1824,21 @@ export class Drive {
     this.rig.snap();
   }
 
-  /** Whether the car is somewhere the police lose you: a hideout's yard or under a deck. @param {any} s */
+  /** Whether the car is somewhere the police lose you: a hideout's yard, under a deck, or in a bore with no unit in it. @param {any} s */
   underCover(s) {
     for (const p of this.world.ground.lots) if (p.lot.kind === 'hideout' && Math.hypot(p.cx - s.x, p.cz - s.z) < 30) return true;
+    const roads = this.world.ground.roads;
+    if (roads.hasBores) {
+      const bore = roads.boreAt(s.x, s.z, s.y);
+      if (bore) {
+        for (const u of this.traffic.units()) {
+          if (u.mode === 'wreck') continue;
+          const ub = roads.boreAt(u.x, u.z, u.y);
+          if (ub && ub.road === bore.road && ub.bore === bore.bore) return false;
+        }
+        return true;
+      }
+    }
     return !!this.heliWorld?.covered(s.x, s.z, s.y);
   }
 
@@ -2362,12 +2375,16 @@ export class Drive {
     // On a deck (a viaduct, the Kurogane Line) the car goes back on the deck, not the road below it.
     // And from the sea the way back is up, to a bridge if that is nearest.
     const sea = this.world.ground.hf.at(s.x, s.z) < WATER_LEVEL;
-    const deck = roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1) && (h.lift || 0) > 2;
-    if (!deck && !roads.influence(s.x, s.z, 600, h, sea ? Infinity : -Infinity)) return;
+    const bore = roads.hasBores ? roads.boreAt(s.x, s.z, s.y) : null;
+    const deck = !bore && roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1) && (h.lift || 0) > 2;
+    if (bore) {
+      h.road = bore.road;
+      h.s = bore.s;
+    } else if (!deck && !roads.influence(s.x, s.z, 600, h, sea ? Infinity : -Infinity)) return;
     const p = h.road.path.sample(h.s);
     let yaw = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(yaw - s.yaw)) > Math.PI / 2) yaw += Math.PI;
-    this.car.place(p.x, p.z, yaw, this.ground, deck || sea ? h.road.heightAt(h.s) + 0.5 : -Infinity);
+    this.car.place(p.x, p.z, yaw, this.ground, bore || deck || sea ? h.road.heightAt(h.s) + 0.5 : -Infinity);
     this.rig.snap();
   }
 
@@ -3200,7 +3217,8 @@ export class Drive {
       this.toast('ENGINE OVERHEATING   EASE OFF', 2.5);
     } else if (s.temp < TEMP_RED - 6) this.hotWarned = false;
 
-    s.wet = (this.world.wet ?? 0) * this.run.mods.slip;
+    const dry = this.world.ground.roads.hasBores && !!this.world.ground.roads.boreAt(s.x, s.z, s.y);
+    s.wet = dry ? 0 : (this.world.wet ?? 0) * this.run.mods.slip;
     if (/** @type {any} */ (s).grace > 0) /** @type {any} */ (s).grace -= dt;
     if (/** @type {any} */ (s).stallTime > 0) {
       const st = /** @type {{ stallTime: number }} */ (/** @type {any} */ (s));
@@ -3451,7 +3469,7 @@ export class Drive {
       spec,
       sim: this.traffic,
       pursuit: this.police.active,
-      clear: (a, b) => clearLine(a, b, this.solid),
+      clear: (a, b) => clearLine(a, b, this.solid, this.world.ground.roads),
       playerHandled: true,
       sooner: this.run.mods.breaker,
     });
@@ -3631,7 +3649,7 @@ export class Drive {
   /** Whether a sound at `(x, y, z)` has an unobstructed line to the player (buildings, hills and decks). @param {number} x @param {number} y @param {number} z @param {any} s */
   soundClear(x, y, z, s) {
     if (Math.hypot(x - s.x, y - s.y, z - s.z) <= 8) return true;
-    if (!clearLine({ x, y, z }, s, this.solid)) return false;
+    if (!clearLine({ x, y, z }, s, this.solid, this.world.ground.roads)) return false;
     // One of them on a deck, the other under it.
     const low = y < s.y ? { x, y, z } : s;
     return Math.abs(y - s.y) < 3 || !this.covered(low.x, low.z, low.y);

@@ -250,10 +250,13 @@ export class TrafficNet {
         if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
       }
       if (uturn && !L.oneway) {
-        const back = this.lane(L.road.id, L.dir > 0 ? -1 : 1, 0);
-        if (back) {
-          const bs = L.length - st.s;
-          heap.push(cost + uturn, { lane: back, s: bs, first: st.first || { uturn: back, s: bs }, done: false });
+        const ps = L.dir > 0 ? st.s : (L.closed ? (L.length - st.s) % L.length : L.length - st.s);
+        if (!L.road.bores.length || !L.road.boreAt(ps)) {
+          const back = this.lane(L.road.id, L.dir > 0 ? -1 : 1, 0);
+          if (back) {
+            const bs = L.length - st.s;
+            heap.push(cost + uturn, { lane: back, s: bs, first: st.first || { uturn: back, s: bs }, done: false });
+          }
         }
       }
     }
@@ -553,6 +556,7 @@ export class TrafficNet {
             const hitA = ra.path.nearest(A[0], A[1], undefined, Math.round((A[2] - 12) / 2), Math.round((A[2] + 20) / 2));
             const hitB = rb.path.nearest(C[0], C[1], undefined, Math.round((C[2] - 12) / 2), Math.round((C[2] + 20) / 2));
             if (ra.liftAt(hitA.s) > 2 || rb.liftAt(hitB.s) > 2) continue;
+            if ((ra.bores.length && ra.boreAt(hitA.s)) || (rb.bores.length && rb.boreAt(hitB.s))) continue;
             intersections.push({ ra, sa: hitA.s, rb, sb: hitB.s, x: hitA.x, z: hitA.z });
           }
         }

@@ -156,7 +156,8 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       skirtL = skirtR = 0;
       dropL = dropR = 0;
     }
-    if (inJunction && inJunction.some(([a, b]) => s >= a && s <= b)) {
+    const inBore = road.bores.length > 0 && road.boreAt(s);
+    if (inBore || (inJunction && inJunction.some(([a, b]) => s >= a && s <= b))) {
       skirtL = skirtR = 0;
       dropL = dropR = 0;
       wL = wR = 0;
@@ -171,7 +172,7 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       : [-(hw + skirtL), -hw, -hw / 2, 0, hw / 2, hw, hw + skirtR];
     const cL = wL ? CURB : 0;
     const cR = wR ? CURB : 0;
-    if (road.liftAt(s) <= 1.2) {
+    if (!inBore && road.liftAt(s) <= 1.2) {
       if (skirtL > 0) {
         const dL = cols[0];
         const thL = ground.hf.at(x + lx * dL, z + lz * dL);

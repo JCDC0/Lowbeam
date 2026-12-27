@@ -93,7 +93,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
       for (const side of [1, -1]) {
         for (let s = 10, k = 0; s < p.length - 10; s += TREE_EVERY, k++) {
           for (const [at, what] of /** @type {const} */ ([[s, kind], [s + TREE_EVERY / 2, 'planter']])) {
-            if (street >= MAX_STREET || road.liftAt(at) > 0.3 || at > p.length - 10) continue;
+            if (street >= MAX_STREET || road.liftAt(at) > 0.3 || (road.bores.length && road.boreAt(at)) || at > p.length - 10) continue;
             p.sample(at, q);
             const style = cityStyle(q.x, q.z);
             if (what === 'planter' ? style !== 'downtown' || k % 3 !== 0 : style !== 'downtown' && style !== 'midtown') continue;
@@ -121,7 +121,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     if (road.walk) continue;
     /** A spot `off` meters past the road's edge where something may grow, or null. */
     const verge = (/** @type {number} */ at, /** @type {number} */ side, /** @type {number} */ off, /** @type {number} */ clear) => {
-      if (at < 0 || at > p.length || road.liftAt(at) > 0.3) return null;
+      if (at < 0 || at > p.length || road.liftAt(at) > 0.3 || (road.bores.length && road.boreAt(at))) return null;
       p.sample(at, q);
       const reach = (road.hwAt(at) + off) * side;
       const x = q.x + q.tz * reach;

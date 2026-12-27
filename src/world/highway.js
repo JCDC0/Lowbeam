@@ -234,7 +234,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const half = median + fwd.hwAt(mid);
       const mx = q.x - q.tz * half;
       const mz = q.z + q.tx * half;
-      if (!inPlaza(mx, mz, PLAZA.reach) && !intoCross(fwd, s, mx, mz, y, q.tx, q.tz)) {
+      if (!inPlaza(mx, mz, PLAZA.reach) && !intoCross(fwd, s, mx, mz, y, q.tx, q.tz) && !(fwd.bores.length && fwd.boreAt(mid))) {
         barrier.push({ x: mx, z: mz, y, yaw, len: SEGMENT, chunk, rise: riseAt(fwd, mid) });
         boxes.push({ x: mx, z: mz, hx: BARRIER.halfBase, hz: SEGMENT / 2, yaw, y0: y - 0.4, y1: y + BARRIER.height });
       }
@@ -246,13 +246,15 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const rz = q.z + lz * edge;
       // On a viaduct the deck's parapet takes the rail's place.
       const onDeck = fwd.lifted && fwd.liftAt(mid) > 1.2;
-      fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1, undefined, riseAt(fwd, mid)));
+      const inBoreF = fwd.bores.length > 0 && fwd.boreAt(mid);
+      fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inBoreF || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1, undefined, riseAt(fwd, mid)));
       const rp = rev.path.nearest(mx - q.tz * (median + rev.hw), mz + q.tx * (median + rev.hw));
       rev.path.sample(rp.s, q);
       const rEdge = rev.hwAt(rp.s) + RAIL.offset;
       const ox = q.x + q.tz * rEdge;
       const oz = q.z - q.tx * rEdge;
-      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1, undefined, riseAt(rev, rp.s)));
+      const inBoreR = rev.bores.length > 0 && rev.boreAt(rp.s);
+      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inBoreR || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1, undefined, riseAt(rev, rp.s)));
     }
     commitTrack(fwdSlots, p.closed);
     revSlots.reverse();
@@ -303,7 +305,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
         const mid = s + SEGMENT / 2;
         p.sample(mid, q);
-        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2);
+        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2) || (road.bores.length > 0 && road.boreAt(mid));
         const y = road.heightAt(mid, side * edge);
         const yaw = Math.atan2(q.tx, q.tz);
         const chunk = chunkBase + chunkOf(mid) + (side > 0 ? 0 : 100);
@@ -519,7 +521,7 @@ export function placeLedgeRails(ground, fence, rails, boxes) {
         const y = road.heightAt(s, side * edge);
         const below = ground.at(q.x + lx * (edge + 1.35), q.z + lz * (edge + 1.35), y + 0.3);
         const [x, z] = [q.x + lx * (edge - LEDGE.in), q.z + lz * (edge - LEDGE.in)];
-        const open = y - below.h < LEDGE.drop || below.pad || road.liftAt(s) > 1.2 || spans.some(([a, b]) => s > a - 2 && s < b + 2)
+        const open = (road.bores.length > 0 && road.boreAt(s)) || y - below.h < LEDGE.drop || below.pad || road.liftAt(s) > 1.2 || spans.some(([a, b]) => s > a - 2 && s < b + 2)
           || (below.road && below.road !== road) || [-3, 0, 3].some((u) => [-3, 0, 3].some((v) => fenced.has(key(x + u, z + v))));
         if (open) {
           last = null;

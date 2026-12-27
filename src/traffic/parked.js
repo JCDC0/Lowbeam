@@ -55,6 +55,7 @@ export function kerbSlots(ground, hit, taken) {
   for (const road of ground.roads.roads) {
     if (!road.walk || road.def.deck || (road.def.cls && road.def.cls !== 'street' && road.def.cls !== 'arterial')) continue;
     for (let s = 20; s < road.path.length - 20; s += PARKED.step) {
+      if (road.bores.length && road.boreAt(s)) continue;
       for (const side of [1, -1]) {
         if (!rng.chance(PARKED.share)) continue;
         const q = road.path.sample(s);

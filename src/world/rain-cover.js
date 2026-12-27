@@ -68,6 +68,8 @@ export function coverAt(ground, roofs) {
       if (Math.abs(dx * r.ax + dz * r.az) <= r.ha && Math.abs(dx * r.bx + dz * r.bz) <= r.hb && r.top > top) top = r.top;
     }
     if (ground.roads.query(x, z, hit, 0, -Infinity, Infinity) && hit.lift > ELEVATED && hit.edge <= 0 && hit.h > top) top = hit.h;
+    const boreTop = ground.roads.boreRoofAt(x, z);
+    if (boreTop > top) top = boreTop;
     return top;
   };
 }
