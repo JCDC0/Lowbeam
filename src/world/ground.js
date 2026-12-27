@@ -325,6 +325,7 @@ export class Ground {
     this.dredgeFallPools();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
     this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads, (x, z) => /** @type {any} */ (baseHeight)(x, z, true));
+    this.bareGorges();
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -480,6 +481,19 @@ export class Ground {
           hf.h[k] = lerp(hf.h[k], target, w);
           if (hf.h[k] < WATER_LEVEL - 0.5) this.surface[k] = TERRAIN.sand;
         }
+      }
+    }
+  }
+
+  /** The foot of a gorge's columns is bare rock, not lawn. */
+  bareGorges() {
+    const { hf } = this;
+    for (const c of this.waters.gorge) {
+      const [i, j] = [Math.round((c.x + hf.half) / hf.cell), Math.round((c.z + hf.half) / hf.cell)];
+      for (let q = 0; q < 9; q++) {
+        const [a, b] = [i - 1 + (q % 3), j - 1 + Math.floor(q / 3)];
+        const k = b * hf.n + a;
+        if (a >= 0 && b >= 0 && a < hf.n && b < hf.n && this.surface[k] === TERRAIN.grass) this.surface[k] = TERRAIN.rock;
       }
     }
   }

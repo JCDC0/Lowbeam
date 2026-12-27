@@ -3718,7 +3718,7 @@ export class Drive {
       this.toast('PULLED OUT OF THE WATER', 2.5);
     }
     if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford' || s.surfFront === 'riverbed' || s.surfRear === 'riverbed') && s.speed > 1 && this.damageFx?.puffs) {
-      const rate = Math.min(26, 6 + s.speed * 1.1);
+      const rate = Math.min(44, 8 + s.speed * 1.7);
       this.fordSpray = (this.fordSpray || 0) + rate * dt;
       const fx = Math.sin(s.yaw);
       const fz = Math.cos(s.yaw);
@@ -3736,10 +3736,10 @@ export class Drive {
             vx: s.vx * 0.25 + lx * side * sprayV,
             vy: 1.4 + Math.min(3.5, s.speed * 0.14),
             vz: s.vz * 0.25 + lz * side * sprayV,
-            life: 0.48,
-            s0: 0.35,
-            s1: 1.45,
-            alpha: 0.52,
+            life: 0.34,
+            s0: 0.16,
+            s1: 0.85,
+            alpha: 0.36,
             c0: [0.84, 0.91, 0.95],
             c1: [0.92, 0.95, 0.98],
             groundY: s.y,

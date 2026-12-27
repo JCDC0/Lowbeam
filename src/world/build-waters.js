@@ -277,6 +277,21 @@ function pushColorQuad(pos, clr, a, b, c, d, col) {
 }
 
 /** Axis-aligned box in local frame transformed into world arrays. @param {number[]} pos @param {number[]} clr @param {(lx:number,ly:number,lz:number)=>number[]} toW @param {number} cx @param {number} cy @param {number} cz @param {number} sx @param {number} sy @param {number} sz @param {THREE.Color} col */
+const TURN = 2 * Math.PI;
+
+/** A round floodlight on its bracket: a barrel with cooling ribs that looks along +z. @param {number[]} pos @param {number[]} clr @param {(x: number, y: number, z: number) => number[]} toW */
+function pushFlood(pos, clr, toW) {
+  const PROFILE = [[0.1, -0.3], [0.2, -0.24], [0.15, -0.2], [0.21, -0.15], [0.16, -0.11], [0.22, -0.06], [0.23, 0.12], [0.27, 0.2], [0.21, 0.16]];
+  for (let i = 1; i < PROFILE.length; i++) {
+    for (let k = 0; k < 10; k++) {
+      const at = (/** @type {number[]} */ p, /** @type {number} */ q) => toW(p[0] * Math.cos((q / 10) * TURN), -0.06 + p[0] * Math.sin((q / 10) * TURN), p[1]);
+      pushColorQuad(pos, clr, at(PROFILE[i - 1], k), at(PROFILE[i - 1], k + 1), at(PROFILE[i], k + 1), at(PROFILE[i], k), LAMP_BODY);
+    }
+  }
+  for (const s of [-1, 1]) pushLocalBox(pos, clr, toW, s * 0.27, -0.26, 0, 0.035, 0.46, 0.09, LAMP_BODY);
+  pushLocalBox(pos, clr, toW, 0, -0.49, 0, 0.58, 0.05, 0.24, LAMP_BODY);
+}
+
 function pushLocalBox(pos, clr, toW, cx, cy, cz, sx, sy, sz, col) {
   const x0 = cx - sx * 0.5;
   const x1 = cx + sx * 0.5;
@@ -394,9 +409,12 @@ export class WatersView {
       for (const fl of this.waters.gorgeLamps) {
         const [f, r] = [[fl.tx, fl.tz], [fl.tz, -fl.tx]];
         const toW = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => [fl.x + r[0] * x + f[0] * z, fl.y + y, fl.z + r[1] * x + f[1] * z];
-        pushLocalBox(pos, clr, toW, 0, -0.2, -0.1, 0.7, 0.5, 0.36, LAMP_BODY);
+        pushFlood(pos, clr, toW);
         const c = new THREE.Color(...fl.c).multiplyScalar(1 / Math.max(...fl.c));
-        pushColorQuad(pos, clr, toW(-0.3, -0.38, 0.1), toW(0.3, -0.38, 0.1), toW(0.3, 0.02, 0.1), toW(-0.3, 0.02, 0.1), c);
+        for (let k = 0; k < 10; k++) {
+          const rim = (/** @type {number} */ i) => toW(0.21 * Math.cos((i / 10) * TURN), -0.06 + 0.21 * Math.sin((i / 10) * TURN), 0.16);
+          pushColorQuad(pos, clr, toW(0, -0.06, 0.19), rim(k), rim(k + 1), toW(0, -0.06, 0.19), c);
+        }
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

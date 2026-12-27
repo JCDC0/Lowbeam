@@ -47,7 +47,7 @@ export const YARD = { minLen: 700, a: 15, b: 30, maxMove: 150, moveStep: 15, max
  *   inx: number, inz: number, nxA: number, nzA: number, nxB: number, nzB: number,
  *   len: number, kind: FenceKind, gateOf?: BaseFenceKind, postA: boolean, postB: boolean,
  *   thickA: boolean, thickB: boolean, leanA: number, leanB: number,
- *   reflectorA: boolean, reflectorB: boolean, chainId: number
+ *   reflectorA: boolean, reflectorB: boolean, chainId: number, bare?: boolean
  * }} FenceStep
  */
 /** @typedef {{ steps: number, ms: number, holesFilled: number, droppedSea: number, droppedSolid: number, pushed: number, subdivided: number }} FenceStats */
@@ -1269,6 +1269,14 @@ export function placeFences(ground, boxes, opts = {}) {
   }
 
   markGates(steps, boxes, fenceBoxStart, opts.buildings || []);
+  // In a gorge the rock is what one sees: the boxes stay, the fence is not drawn.
+  const rock = new Set((ground.waters?.gorge ?? []).map((k) => `${Math.floor(k.x / 6)},${Math.floor(k.z / 6)}`));
+  if (rock.size) {
+    for (const st of steps) {
+      const [i, j] = [Math.floor((st.ax + st.bx) / 12), Math.floor((st.az + st.bz) / 12)];
+      for (let q = 0; q < 9 && !st.bare; q++) st.bare = rock.has(`${i - 1 + (q % 3)},${j - 1 + Math.floor(q / 3)}`);
+    }
+  }
 
   return {
     steps,

@@ -344,6 +344,7 @@ export function buildFences(fences, grid, saved = null) {
   const steps = fences.steps;
   for (let i = 0; i < steps.length; i++) {
     const st = steps[i];
+    if (st.bare) continue;
     const mx = (st.ax + st.bx) * 0.5;
     const mz = (st.az + st.bz) * 0.5;
     const cell = cellOf(mx, mz);
