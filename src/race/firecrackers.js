@@ -96,7 +96,7 @@ export class Firecrackers {
         else if (e.smokeLeft > 0) e.state = 'smoking';
         else e.state = 'spent';
       }
-      if (player && e.state !== 'hung') {
+      if (player && e.state === 'spent') {
         const dx = player.x - e.x;
         const dz = player.z - e.z;
         if (dx * dx + dz * dz >= r2) {

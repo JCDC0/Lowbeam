@@ -316,6 +316,9 @@ export function buildStreetLife(items, grid = null) {
   /** @type {THREE.BufferGeometry[]} */
   const disposablesGeo = [];
 
+  /** @type {Map<THREE.Texture, { pos: number[], nrm: number[], uv: number[] }>} */
+  const signFaces = new Map();
+
   const weldMat = psxBasic({ color: 0xe4f4ff });
   disposablesMat.push(weldMat);
 
@@ -356,21 +359,20 @@ export function buildStreetLife(items, grid = null) {
       if (s.type === 'sign' && s.text) {
         const frame = { ...s, type: /** @type {const} */ ('box'), color: s.bg ? 0x581412 : 0x262c34 };
         kindTris += addBox(solidB, frame, _itemM);
-        const geo = new THREE.PlaneGeometry(s.sx ?? 2.8, s.sy ?? 0.65);
-        const mat = psxBasic({ map: signTexture(s), lit: false, side: THREE.DoubleSide });
+        const map = signTexture(s);
+        let faces = signFaces.get(map);
+        if (!faces) signFaces.set(map, (faces = { pos: [], nrm: [], uv: [] }));
         const szOff = (s.sz ?? 0.1) * 0.56;
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + szOff).applyMatrix4(_itemM);
-        mesh.rotation.y = item.yaw + (s.rotY ?? 0);
-        group.add(mesh);
-        disposablesGeo.push(geo);
-        disposablesMat.push(mat);
-        kindTris += 2;
-        if (s.double) {
-          const back = new THREE.Mesh(geo, mat);
-          back.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) - szOff).applyMatrix4(_itemM);
-          back.rotation.y = item.yaw + (s.rotY ?? 0) + Math.PI;
-          group.add(back);
+        for (const side of s.double ? [1, -1] : [1]) {
+          _vA.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + szOff * side).applyMatrix4(_itemM);
+          const yaw = item.yaw + (s.rotY ?? 0) + (side < 0 ? Math.PI : 0);
+          const [hw, hh] = [(s.sx ?? 2.8) / 2, (s.sy ?? 0.65) / 2];
+          for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+            const x = (u * 2 - 1) * hw;
+            faces.pos.push(_vA.x + x * Math.cos(yaw), _vA.y + (v * 2 - 1) * hh, _vA.z - x * Math.sin(yaw));
+            faces.nrm.push(Math.sin(yaw), 0, Math.cos(yaw));
+            faces.uv.push(u, v);
+          }
           kindTris += 2;
         }
         continue;
@@ -451,6 +453,20 @@ export function buildStreetLife(items, grid = null) {
       firecrackerGroups.set(item.firecrackerId ?? item.seed, hg);
     }
     trisByKind[item.kind] = (trisByKind[item.kind] ?? 0) + kindTris;
+  }
+
+  // One mesh a picture: the boards of a quarter are some 400 faces with 18 pictures.
+  for (const [map, f] of signFaces) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(f.pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(f.nrm, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(f.uv, 2));
+    const mat = psxBasic({ map, lit: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-signs';
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
   }
 
   /** @param {THREE.BufferGeometry} geo */

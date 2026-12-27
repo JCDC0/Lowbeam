@@ -5,7 +5,7 @@
 Water (Jc), its first part.
 
 - TAKI FALLS beside SORA DOWNHILL: 41 m in two steps over basalt columns, seen from the road both ways, lit at night. The river goes on under the road and down to a tarn.
-- Rivers, lakes with a height of their own and shallow water one can drive through, with spray and wet brakes. A ford on OKU RIVER.
+- Rivers, lakes with a height of their own and shallow water one can drive through, with spray and wet brakes: so far at the edge of the pool of TAKI FALLS. The ford laid out in OKU RIVER has no road yet.
 - Stones and reeds at the rivers' edges.
 
 ## 0.75.0 (2026-12-28)
@@ -23,6 +23,8 @@ What a hunt for bugs in 0.70 to 0.74 found, each with a test.
 - A car half over the edge of a quay or the planks falls; it was thrown 300 m into the air.
 - A car that scrapes along a tunnel's mouth no longer lands on the mountain.
 - No job and no weapon case waits on the quay of GYOKO, where no road leads.
+- No roadblock on planks, chutes and tracks, where nobody could get by. The end of a race is not shown in the next drive.
+- Things a car broke far from the player come back after 10 s at the earliest, not under the car that broke them.
 
 ## 0.74.0 (2026-12-27)
 

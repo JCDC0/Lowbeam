@@ -56,6 +56,7 @@ export const CLUTTER_RULES = {
   life: 21,
   fade: 1,
   respawnDist: 300,
+  respawnAfter: 10,
   coinEvery: 10,
   unitHits: 3,
   unitWindow: 2,
@@ -70,7 +71,7 @@ const ABOVE = 0.3;
 const DEFAULT_CAR_MASS = 1200;
 
 /** @typedef {{ kind: string, x: number, y: number, z: number, yaw: number }} ClutterPlace */
-/** @typedef {{ id: number, kind: string, x: number, y: number, z: number, yaw: number, broken: boolean, chunkKey: string }} ClutterItem */
+/** @typedef {{ id: number, kind: string, x: number, y: number, z: number, yaw: number, broken: boolean, brokenAt: number, chunkKey: string }} ClutterItem */
 /**
  * @typedef {{
  *   kind: string, partIdx: number,
@@ -283,7 +284,7 @@ export class Clutter {
       if (!spec) continue;
       const id = this.items.length;
       const chunkKey = clutterChunkKey(p.x, p.z);
-      const item = { id, kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, broken: false, chunkKey };
+      const item = { id, kind: p.kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, broken: false, brokenAt: 0, chunkKey };
       this.items.push(item);
       visitCells(item.x, item.z, Math.hypot(spec.w, spec.d) * 0.5, (k) => {
         let list = this.cells.get(k);
@@ -460,6 +461,7 @@ export class Clutter {
       if (!hit) continue;
 
       item.broken = true;
+      item.brokenAt = this.time;
       this.broken.push(item);
       this.dirtyChunks.add(item.chunkKey);
       this._spawnParts(item, cvx, cvz, curSpeed);
@@ -529,7 +531,7 @@ export class Clutter {
 
   /**
    * Advances flying parts, checks traffic/police (and player unless `playerHandled`), prunes unit
-   * hit windows, and respawns broken items once the player is `300` m away.
+   * hit windows, and respawns broken items after 10 s once the player is `300` m away.
    * @param {number} dt
    * @param {{ x: number, y?: number, z: number, vx?: number, vz?: number, speed?: number, yaw?: number } | null} player
    * @param {any[]} [agents]
@@ -556,7 +558,8 @@ export class Clutter {
         const it = this.broken[i];
         const dx = player.x - it.x;
         const dz = player.z - it.z;
-        if (dx * dx + dz * dz >= r2) {
+        // Put back while the car that broke it still stands in it, it would break again every step.
+        if (dx * dx + dz * dz >= r2 && this.time - it.brokenAt > CLUTTER_RULES.respawnAfter) {
           it.broken = false;
           this.dirtyChunks.add(it.chunkKey);
           this.broken[i] = this.broken[this.broken.length - 1];

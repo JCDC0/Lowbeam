@@ -1593,3 +1593,18 @@ test('the end of a race is not shown in the next drive', () => {
   drive.start(CARS[3], 0);
   assert.equal(drive.racePanel(), null);
 });
+
+test('a police car in a yard, held up by a wall, does not vanish before a player who waits', () => {
+  const s = drive.car.state;
+  const y = drive.ground(-1793, 2141).h;
+  drive.car.place(-1793, 2141, 0, drive.ground, y);
+  const { traffic } = drive;
+  traffic.heat = 1;
+  const unit = traffic.spawnUnitOn('police', { lane: traffic.net.lanes.find((l) => l.length > 60), s: 20, speed: 0 });
+  Object.assign(unit, { pursuit: 'chase', free: true, x: -1758, z: 2139, y: drive.ground(-1758, 2139).h, yaw: -Math.PI / 2 });
+  for (let t = 0; t < 20; t += 1 / 60) {
+    traffic.agents.splice(0, Infinity, unit);
+    traffic.update(1 / 60, s);
+    assert.ok(!(unit.fade < 0.5), `gone after ${t.toFixed(1)} s, ${Math.hypot(unit.x - s.x, unit.z - s.z).toFixed(0)} m away`);
+  }
+});

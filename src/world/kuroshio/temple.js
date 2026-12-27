@@ -72,6 +72,8 @@ export function placeTemple(ground, quarter) {
   const [hx, hz] = toWorld(kx, kz, yaw, 0, TEMPLE_HALL.zOff);
   boxes.push({ x: hx, z: hz, hx: 6.0, hz: 4.0, yaw, y0: y - 1.0, y1: y + 7.4 });
 
+  boxes.push({ x: hx, z: hz, hx: 8.4, hz: 6.1, yaw, y0: y - 1.0, y1: y + 1.0 });
+
   const [sx, sz] = toWorld(kx, kz, yaw, 0, 5.2);
   boxes.push({ x: sx, z: sz, hx: 2.3, hz: 1.5, yaw, y0: y - 0.5, y1: y + 1.0 });
 
@@ -100,6 +102,11 @@ export function placeTemple(ground, quarter) {
     const lz = Math.cos(ang) * TEMPLE_WALL_R;
     const [wx, wz] = toWorld(kx, kz, yaw, lx, lz);
     circles.push({ x: wx, z: wz, r: 0.65, y0: y - 0.8, y1: y + 1.9 });
+  }
+
+  for (const lx of [-2.05, 2.05]) {
+    const [wx, wz] = toWorld(kx, kz, yaw, lx, TEMPLE_WALL_R);
+    circles.push({ x: wx, z: wz, r: 0.55, y0: y - 0.8, y1: y + 3.7 });
   }
 
   for (const lz of [TEMPLE_HALL.zOff + 4.2, TEMPLE_HALL.zOff - 4.2]) {

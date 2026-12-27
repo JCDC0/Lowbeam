@@ -213,6 +213,7 @@ test('RYUMON has at least 90 tang houses along its streets, none on roads or ove
     const s = homeShape(b);
     designs.add(s.design);
     assert.equal(homeBoxes(b).length, Object.keys(s.vols).length);
+    assert.ok(homeBoxes(b).some((q) => (q.x - b.x) * Math.sin(b.yaw) + (q.z - b.z) * Math.cos(b.yaw) + q.hz > b.d / 2 - 0.1), 'its pillars are not solid');
     assert.equal(homeLights(b).length, 1);
     const c = Math.cos(b.yaw);
     const sn = Math.sin(b.yaw);
@@ -379,6 +380,7 @@ test('RYUMON temple fits inside keep disc (-2618, 2481) r 18, clear of roads, so
   assert.equal(temple.z, 2481);
   assert.ok(temple.radius <= 18);
   assert.ok(temple.boxes.length >= 1 && temple.circles.length >= 30);
+  assert.ok(temple.boxes.some((b) => b.hx >= 8.3 && b.hz >= 6), 'its terrace is not solid');
   const built = buildTemple(temple, null);
   assert.ok(built.triangles > 1000 && built.triangles <= 14000, `temple triangles=${built.triangles}`);
   for (const child of built.group.children) {
@@ -412,6 +414,8 @@ test('firecrackers pure rule: set off once, sight blocked 7 s in 14 m disc, back
   fc.step(0.1, { x: 320, z: 20 });
   assert.equal(fc.stateOf(0), 'hung');
   assert.equal(fc.trigger(0), true);
+  fc.step(0.1, { x: 320, z: 20 });
+  assert.equal(fc.trigger(0), false, 'hung up again under the car that set it off');
 });
 
 test('RYUMON places 4 firecracker strings with 1 matching clutter shape each, away from crossings and gates', () => {

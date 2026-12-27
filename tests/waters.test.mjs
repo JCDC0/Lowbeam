@@ -154,6 +154,7 @@ test('TAKI FALLS: its columns stand in the ground and off the road, its pool, ar
   const poolH = ground.hf.at(fall.poolX, fall.poolZ);
   assert.ok(poolH < fall.foot - 0.3, `pool bed ${poolH.toFixed(2)} not below foot ${fall.foot}`);
   assert.equal(fall.boulders.length, 14, 'expected 14 pool boulders');
+  for (const k of [...fall.columns, ...fall.boulders]) assert.ok(scatter.circles.some((q) => q.x === k.x && q.z === k.z), 'rock one drives through');
   for (const b of fall.boulders) assert.ok(b.sx >= 0.6 && b.sx <= 2.4, `boulder size ${b.sx}`);
 
   assert.equal(fall.arches.length, 2, 'expected 2 culvert arches');

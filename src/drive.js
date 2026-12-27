@@ -2148,6 +2148,7 @@ export class Drive {
       if (ev.type === 'triggered') {
         this.world.streetLife?.setFirecrackerHung(ev.id, false);
         audio.firecrackers(Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z), panOf(s, ev.x, ev.z), this.soundClear(ev.x, ev.y, ev.z, s));
+        if (Math.hypot(ev.x - s.x, ev.z - s.z) > 160) continue;
         for (let i = 0; i < 8; i++) {
           const ang = Math.random() * Math.PI * 2;
           const r = Math.random() * 6;

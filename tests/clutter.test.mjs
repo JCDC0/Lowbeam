@@ -83,6 +83,8 @@ test('hits below 3 m/s do not break clutter, and broken items stand again after 
   clutter.step(1 / 60, { x: 0, y: 0, z: 299 }, [], flat, null, { playerHandled: true });
   assert.equal(clutter.items[0].broken, true);
   clutter.step(1 / 60, { x: 0, y: 0, z: 300 }, [], flat, null, { playerHandled: true });
+  assert.equal(clutter.items[0].broken, true, 'back at once, in the car that broke it');
+  for (let i = 0; i < 11; i++) clutter.step(1, { x: 0, y: 0, z: 300 }, [], flat, null, { playerHandled: true });
   assert.equal(clutter.items[0].broken, false);
 });
 

@@ -4096,8 +4096,10 @@ export class TrafficSim {
     if (this.time < (a.cutAt ?? 0)) return !!a.cut;
     a.cutAt = this.time + 0.3;
     const far = Math.hypot(to.x - a.x, to.z - a.z);
-    a.cut = far > STUCK.past && this.time < (a.barred ?? 0);
-    if (this.net.lanesAt(a.x, a.z, a.y + 0.5, 6)[0]?.lane.road === road) return a.cut;
+    const here = this.net.lanesAt(a.x, a.z, a.y + 0.5, 6)[0];
+    // In a yard or a car park there is no road to come round by: held back there it would only be given up, before the player's eyes.
+    a.cut = !!here && far > STUCK.past && this.time < (a.barred ?? 0);
+    if (here?.lane.road === road) return a.cut;
     const n = Math.ceil(far / 5);
     for (let i = 1; i < n && !a.cut; i++) {
       const x = a.x + ((to.x - a.x) * i) / n;

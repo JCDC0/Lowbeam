@@ -16,6 +16,8 @@ Jc, 2026-12-27: "we dont have any rivers, waterfalls, or any landforms other tha
 
 ## Part B: The rivers, by the slope of the land (measured: water let run from each place)
 
+**Also:** a gravel track with `ford: true` from OKU through the ford at (-2750, -2582); without one the fence keeps everybody 70 m from it.
+
 | River | From | Course | To the sea |
 |---|---|---|---|
 | **TAKI RIVER** 滝川 | the spring under SHIRAMINE, x -2437 z -471, 224 m, where WATERFALL CUT is | x -2572 z 304 (157 m), x -2571 z 818 (110), x -2675 z 1098 (55), x -2799 z 1353 (33), x -3079 z 1633 (15), north of SAKAMACHI | x -3730 z 1779, beside NISHIURA PORT |

@@ -85,9 +85,12 @@ export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= 
 export function homeBoxes(b) {
   const { m, vols } = homeShape(b);
   const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const pillars = isTangHome(b);
   return Object.values(vols).map((v) => {
-    const [u, w] = [(m * (v.x0 + v.x1)) / 2, (v.z0 + v.z1) / 2];
-    return { x: b.x + u * c + w * s, z: b.z - u * s + w * c, hx: (v.x1 - v.x0) / 2, hz: (v.z1 - v.z0) / 2, yaw: b.yaw, y0: b.y + (v.y0 || -(b.plinth || 0)), y1: b.y + v.y1 };
+    // Before a Chinatown house stand its pillars, up to the edge of its lot.
+    const z1 = pillars && v.y0 === 0 ? b.d / 2 - 0.08 : v.z1;
+    const [u, w] = [(m * (v.x0 + v.x1)) / 2, (v.z0 + z1) / 2];
+    return { x: b.x + u * c + w * s, z: b.z - u * s + w * c, hx: (v.x1 - v.x0) / 2, hz: (z1 - v.z0) / 2, yaw: b.yaw, y0: b.y + (v.y0 || -(b.plinth || 0)), y1: b.y + v.y1 };
   });
 }
 
