@@ -44,7 +44,7 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   nextChange: number, inertia: number,
  *   brake: number, fade: number, pursuit?: boolean | 'chase' | 'search',
  *   free?: boolean, blind?: number, offroad?: number, routeTimer?: number, routeLane?: Lane | null,
- *   outside?: boolean, cut?: boolean, cutAt?: number, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
+ *   outside?: boolean, cut?: boolean, cutAt?: number, astray?: boolean, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
  *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, ghostUntil?: number, pullout?: { yaw: number, dist: number } | null,
@@ -222,6 +222,8 @@ export const TOPPLE = { hit: 13, side: 5, range: 130, lift: 1.1, burn: 14, giveU
 const TURN_BRAKE = 3.5;
 /** The same for a racer or a chasing unit (m/s2). */
 const TURN_BRAKE_KEEN = 5;
+/** Meters from its place on its lane from which on a car that drives free is not there any more. */
+const ASTRAY = 12;
 /** Farthest a unit will drive to reach the player before it is sent somewhere better. */
 const ROUTE_MAX = 2000;
 /** The same for a unit that may not follow into an alley: it drives on to the next mouth, or it would turn round before the same one for good. */
@@ -723,6 +725,7 @@ export class TrafficSim {
    */
   crowded(lane, s, gap, racerGap = 140) {
     for (const o of this.agents) {
+      if (o.astray) continue;
       const isSameLane = o.lane === lane;
       const isChangingNear = o.changeDuration > 0 && o.lane && o.lane.road === lane.road && o.lane.dir === lane.dir;
       if (!isSameLane && !isChangingNear) continue;
@@ -1426,6 +1429,13 @@ export class TrafficSim {
           a.s = at.s;
         }
       }
+      // A unit driving free keeps the place on the lane it left: whoever follows would stop there behind nobody, and no one could turn in.
+      a.astray = false;
+      if (a.free) {
+        const q = this.net.sample(a.lane, a.s, this._q);
+        a.astray = Math.hypot(q.x - a.x, q.z - a.z) > ASTRAY;
+        if (a.astray) continue;
+      }
       let list = this.byLane.get(a.lane);
       if (!list) this.byLane.set(a.lane, (list = []));
       list.push(a);
@@ -1544,9 +1554,6 @@ export class TrafficSim {
       let ds = o.s - a.s;
       if (lane.closed && ds < 0) ds += lane.length;
       if (ds <= 0) continue;
-      // A unit that went into the alley free still counts on the lane it left, and shut the avenue there for a Rhino.
-      // shortcut: only for those who wait outside, for all units it would change every pursuit; then it belongs in `stepChase`, where a free unit's lane goes stale.
-      if (a.outside && o.free && Math.abs(Math.hypot(o.x - a.x, o.z - a.z) - ds) > 8) continue;
       const s0 = this.isRival(a) ? 1.0 : MIN_GAP;
       const reach = o.mode === 'parked' ? Math.max(o.kind.length, o.kind.width) / 2 : o.kind.length / 2;
       const physicalDist = ds - half - reach;

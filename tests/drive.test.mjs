@@ -1471,3 +1471,18 @@ test('police follow onto the plank ways of TALA and stay out of the water', () =
   assert.ok(nearest < 12, `the nearest came to ${nearest.toFixed(0)} m`);
   assert.ok(deepest > 1, `one was at ${deepest.toFixed(1)} m`);
 });
+
+test('a unit that drives free leaves no ghost on the lane behind it', () => {
+  drive.start(CARS[3], 0);
+  const { traffic } = drive;
+  const lane = traffic.net.byRoad.get('kuro').find((l) => l.dir > 0);
+  traffic.agents.length = 0;
+  const gone = traffic.spawnUnitOn('police', { lane, s: 340, speed: 0 });
+  const next = traffic.spawnUnitOn('police', { lane, s: 300, speed: 0 });
+  traffic.sortLanes();
+  assert.ok(traffic.crowded(lane, 345, 10) && traffic.leader(next, drive.car.state).gap < 40);
+  Object.assign(gone, { free: true, x: gone.x + 80 });
+  traffic.sortLanes();
+  assert.ok(!traffic.crowded(lane, 345, 10), 'nobody can turn in');
+  assert.ok(traffic.leader(next, drive.car.state).gap > 40, 'one stops behind nobody');
+});
