@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { CRUSH } from '../vehicles/crush.js';
+import { SURFACE, surfaceTexels } from './surface.js';
 
 /** Headlight beams the world shader takes from moving cars. */
 export const BEAMS = 16;
@@ -353,6 +354,53 @@ vec4 blocky(sampler2D t, vec2 uv) {
 const BLOCKY_MAP = THREE.ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'blocky(map, vMapUv)');
 const BLOCKY_EMISSIVE = THREE.ShaderChunk.emissivemap_fragment.replace('texture2D( emissiveMap, vEmissiveMapUv )', 'blocky(emissiveMap, vEmissiveMapUv)');
 
+/** @type {THREE.DataTexture | null} */
+let skinTile = null;
+
+/** The four materials of `surface.js`, made when the first model asks. */
+function skinTexture() {
+  if (skinTile) return skinTile;
+  skinTile = new THREE.DataTexture(surfaceTexels(), SURFACE.size, SURFACE.size, THREE.RGBAFormat);
+  skinTile.wrapS = skinTile.wrapT = THREE.RepeatWrapping;
+  skinTile.magFilter = THREE.NearestFilter;
+  skinTile.minFilter = THREE.LinearMipmapLinearFilter;
+  skinTile.generateMipmaps = true;
+  skinTile.anisotropy = 4;
+  skinTile.needsUpdate = true;
+  return skinTile;
+}
+
+/**
+ * A model without a picture gets its surface from the tile, laid on from the side it faces (in its own meters, so it moves with it). What it is made
+ * of goes by its color unless `skin` names it: brown is wood, green and dark soft things are cloth, grey is stone, the rest painted metal with rust.
+ */
+const SKIN_VERTEX = `#include <begin_vertex>
+vSkinP = position;
+vSkinN = normal;
+#ifdef USE_INSTANCING
+vSkinP *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+vSkinP += fract(instanceMatrix[3].xzx * 0.137) * ${SURFACE.meters.toFixed(1)};
+#endif`;
+const SKIN_FRAGMENT = /* glsl */ `
+{
+  vec3 side = abs(vSkinN);
+  vec2 lie = side.y > max(side.x, side.z) * 1.02 ? vSkinP.xz : side.x > side.z ? vSkinP.zy : vSkinP.xy;
+  vec4 made = texture2D(uSkin, lie / ${SURFACE.meters.toFixed(1)});
+  float wide = texture2D(uSkin, lie / ${(SURFACE.meters * 7.3).toFixed(2)} + 0.31).r - 0.5;
+  vec3 c = diffuseColor.rgb;
+  float top = max(c.r, max(c.g, c.b)) + 1e-4;
+  float full = (top - min(c.r, min(c.g, c.b))) / top;
+  float brown = step(c.b, c.g) * step(c.g, c.r) * smoothstep(0.30, 0.42, full) * (1.0 - smoothstep(0.80, 0.92, full)) * (1.0 - smoothstep(0.22, 0.34, top));
+  float green = step(c.r, c.g) * step(c.b, c.g) * smoothstep(0.22, 0.4, full) * (1.0 - smoothstep(0.2, 0.3, top));
+  float grey = 1.0 - smoothstep(0.14, 0.26, full);
+  vec4 is = vec4(grey, 0.0, brown, green * (1.0 - brown));
+  is.y = max(0.0, 1.0 - is.x - is.z - is.w);
+  is = mix(is, uSkinIs, step(0.5, uSkinIs.x + uSkinIs.y + uSkinIs.z + uSkinIs.w));
+  float mark = dot(made, is) / max(dot(is, vec4(1.0)), 0.001) - 0.5;
+  diffuseColor.rgb *= max(0.0, 1.0 + uSkinOn * (1.75 * mark + 0.5 * wide));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.052, 0.024) * (0.7 + made.r * 0.6), uSkinOn * uSkinOn * is.y * smoothstep(0.17, 0.33, -mark) * 0.7);
+}`;
+
 /** How many texels of a material's texture make one block at the most (a tile keeps 128 of them across, or a shutter would lose its slats): surfaces that tile are drawn finer than signs and pictures; 0 for one that is square already. @param {any} mat */
 function texelBlock(mat) {
   const t = mat.map || mat.emissiveMap;
@@ -362,7 +410,7 @@ function texelBlock(mat) {
 
 /**
  * @param {THREE.Material} mat
- * @param {{ baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean, crush?: { uDent: { value: THREE.Vector4 }, uHalf: { value: THREE.Vector3 }, uBurnt: { value: number } } | null }} opts
+ * @param {{ baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, lit?: boolean, gloss?: number, leaf?: boolean, wheels?: boolean, mirror?: boolean, crush?: { uDent: { value: THREE.Vector4 }, uHalf: { value: THREE.Vector3 }, uBurnt: { value: number } } | null, skin?: string | false }} opts `skin` is what a model without a `map` is made of ('stone', 'metal', 'wood', 'cloth'; by its color if left out, `false` for none).
  *   `lit` is for a light that goes out by day (a street lamp's lens, a shop window): it dims to 12 %
  *   with `uLamp`. `mirror` (with `wet`) is still water, which shows the sky in any weather. `wet` (with `baked`) makes the surface darken and shine in the rain: it mirrors every light in
  *   it, sharply in puddles (`uWet`). `lamp` reads a `lamp` vertex color that is added as emissive light, scaled up on red
@@ -375,7 +423,8 @@ function texelBlock(mat) {
  *   gone is not drawn), and crushes the rest by the instanced `aDent`; there `aHub` holds the half sizes of the body. `crush` does that for one car,
  *   by uniforms, chars it, and shows the back of its panels (the cabin's pillars and roof) as dark trim, which does not shine.
  */
-export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null } = {}) {
+export function patchPsx(mat, { baked = false, local = false, lamp = false, paint = false, wet = false, lit = false, gloss = 0, leaf = false, wheels = false, mirror = false, crush = null, skin = 'auto' } = {}) {
+  const made = skin && !mat.map && !mat.transparent && !leaf && /** @type {any} */ (mat).isMeshBasicMaterial !== true ? skin : '';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uHigh = psxUniforms.uHigh;
     shader.uniforms.uWideMap = psxUniforms.uWideMap;
@@ -489,29 +538,38 @@ if (aHub.w > 0.5) {
       extra = '\ntotalEmissiveRadiance *= uWindows;' + extra;
     }
     fs = fs.replace('#include <emissivemap_fragment>', (block ? BLOCKY_EMISSIVE : '#include <emissivemap_fragment>') + extra);
+    if (made) {
+      const is = [0, 0, 0, 0];
+      if (made !== 'auto') is[/** @type {any} */ (SURFACE)[made]] = 1;
+      shader.uniforms.uSkin = { value: skinTexture() };
+      shader.uniforms.uSkinIs = { value: new THREE.Vector4(...is) };
+      shader.uniforms.uSkinOn = { value: gloss ? 0.3 : 1 };
+      vs = 'varying vec3 vSkinP;\nvarying vec3 vSkinN;\n' + vs.replace('#include <begin_vertex>', SKIN_VERTEX);
+      fs = 'uniform sampler2D uSkin;\nuniform vec4 uSkinIs;\nuniform float uSkinOn;\nvarying vec3 vSkinP;\nvarying vec3 vSkinN;\n' + fs.replace('#include <color_fragment>', '#include <color_fragment>' + SKIN_FRAGMENT);
+    }
     shader.vertexShader = vs;
     shader.fragmentShader = fs;
   };
-  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? `-local${Number(local)}` : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${mat.emissiveMap ? '-win' : ''}-${texelBlock(mat)}`;
+  mat.customProgramCacheKey = () => `psx${baked ? '-baked' : ''}${local ? `-local${Number(local)}` : ''}${lamp ? '-lamp' : ''}${paint ? '-paint' : ''}${wet ? '-wet' : ''}${mirror ? '-mirror' : ''}${lit ? '-lit' : ''}${leaf ? '-leaf' : ''}${wheels ? '-wheels' : ''}${gloss ? '-gloss' : ''}${crush ? '-crush' : ''}${made ? '-skin' : ''}${mat.emissiveMap ? '-win' : ''}-${texelBlock(mat)}`;
   return mat;
 }
 
 /**
  * Lambert material with the PSX patch.
- * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean, crush?: any }} params
+ * @param {THREE.MeshLambertMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, wet?: boolean, leaf?: boolean, mirror?: boolean, crush?: any, skin?: string | false }} params
  */
 export function psxLambert(params = {}) {
-  const { baked, local, lamp, paint, wet, leaf, mirror, crush, ...rest } = params;
-  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf, mirror, crush });
+  const { baked, local, lamp, paint, wet, leaf, mirror, crush, skin, ...rest } = params;
+  return patchPsx(new THREE.MeshLambertMaterial(rest), { baked, local, lamp, paint, wet, leaf, mirror, crush, skin });
 }
 
 /**
  * Phong material with the PSX patch, for car paint, glass and chrome.
- * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean, crush?: any }} params
+ * @param {THREE.MeshPhongMaterialParameters & { baked?: boolean, local?: boolean | number, lamp?: boolean, paint?: boolean, gloss?: number, wheels?: boolean, crush?: any, skin?: string | false }} params
  */
 export function psxPhong(params = {}) {
-  const { baked, local, lamp, paint, gloss, wheels, crush, ...rest } = params;
-  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss, wheels, crush });
+  const { baked, local, lamp, paint, gloss, wheels, crush, skin, ...rest } = params;
+  return patchPsx(new THREE.MeshPhongMaterial(rest), { baked, local, lamp, paint, gloss, wheels, crush, skin });
 }
 
 /**

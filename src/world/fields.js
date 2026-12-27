@@ -94,8 +94,12 @@ export function placeFields(ground, buildings, circles, clear) {
     }
     return false;
   };
+  const waters = ground.waters;
+  const dry = (/** @type {number} */ x, /** @type {number} */ z) =>
+    !waters || (!waters.covers(x, z) && !waters.covers(x + 2, z) && !waters.covers(x - 2, z) && !waters.covers(x, z + 2) && !waters.covers(x, z - 2));
   const free = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ slope) =>
     hf.at(x, z) > layout.WATER_LEVEL + 0.6 &&
+    dry(x, z) &&
     Math.hypot(hf.at(x + 3, z) - hf.at(x - 3, z), hf.at(x, z + 3) - hf.at(x, z - 3)) / 6 <= slope &&
     !built(x, z) && clear(x, z, 5);
 

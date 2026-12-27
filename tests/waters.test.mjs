@@ -345,6 +345,18 @@ test('every river point is clear of roads (unless bridged or forded), lots, hous
         const ok = hit.road.def.ford || dh > 0.5;
         assert.ok(ok, `${w.id} hits road ${hit.road.id} at ${p.x.toFixed(0)}, ${p.z.toFixed(0)} (dh=${dh.toFixed(2)})`);
       }
+      if (ground.roads.query(p.x, p.z, hit, 0, -Infinity, Infinity) && !hit.road.def.ford) {
+        const bed = ground.hf.at(p.x, p.z);
+        assert.ok(bed < p.y - 0.3, `${w.id} bed ${bed.toFixed(2)} not below water ${p.y.toFixed(2)} under deck ${hit.road.id}`);
+      }
+    }
+  }
+  for (const c of ground.riverBridges) {
+    for (const sp of c.spans) {
+      const road = ground.roads.byId.get(sp.roadId);
+      const q = road.path.sample(sp.sMid);
+      const bed = ground.hf.at(q.x, q.z);
+      assert.ok(bed < sp.level - 0.25, `${c.id} bed ${bed.toFixed(2)} raised above water ${sp.level.toFixed(2)} under ${sp.roadId}`);
     }
   }
   for (const b of scatter.buildings) {
@@ -356,6 +368,8 @@ test('every river point is clear of roads (unless bridged or forded), lots, hous
     return !onDeck && waters.covers(lm.x, lm.z);
   }).length, 0, 'lamp in water');
   assert.equal(scatter.poles.poles.filter((pl) => waters.covers(pl.x, pl.z)).length, 0, 'pole in water');
+  assert.equal(scatter.vending.filter((vm) => waters.covers(vm.x, vm.z)).length, 0, 'vending in water');
+  assert.equal(scatter.clutter.filter((cl) => waters.covers(cl.x, cl.z)).length, 0, 'clutter in water');
 });
 
 test('lakes with their own level and world-cache prototype restore work', () => {
@@ -441,7 +455,10 @@ test('OKU RIVER ford surface, 25 m/s limit, wet brakes at 60 % for 3 s, and civi
 
   const civil = KINDS.find((k) => !k.id.startsWith('rv-') && !k.id.startsWith('police'));
   assert.equal(mayTake(civil, { ford: true }), false);
-  assert.equal(mayTake(UNIT_BY_ID.get('police'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police'), { ford: true }), false);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-heavy'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-muscle'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-int'), { ford: true }), true);
 });
 
 test('a car in deep water high in the mountains is put back on the road', () => {

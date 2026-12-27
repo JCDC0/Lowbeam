@@ -200,6 +200,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
   const rawRails = [];
   /** @type {Segment[]} */
   const rails = [];
+  const onBridge = (road, s) => (road.lifted && road.liftAt(s) > 1.2) || (road.riverSpans !== null && road.riverSpanAt(s) !== null);
   const chunkOf = (s) => Math.floor(s / 180);
   const riseAt = (/** @type {import('./roads.js').Road} */ road, /** @type {number} */ s) => {
     const [a, b] = road.path.closed ? [s - SEGMENT / 2, s + SEGMENT / 2] : [Math.max(0, s - SEGMENT / 2), Math.min(road.path.length, s + SEGMENT / 2)];
@@ -245,7 +246,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const rx = q.x + lx * edge;
       const rz = q.z + lz * edge;
       // On a viaduct the deck's parapet takes the rail's place.
-      const onDeck = fwd.lifted && fwd.liftAt(mid) > 1.2;
+      const onDeck = onBridge(fwd, mid);
       const inBoreF = fwd.bores.length > 0 && fwd.boreAt(mid);
       fwdSlots.push(makeRailSlot(ground, hit, rx, rz, y, yaw, chunk, true, onDeck || inBoreF || inPlaza(rx, rz, PLAZA.openRail) || rampOpen(`${exp}-f`, mid) || intoCross(fwd, s, rx, rz, y, q.tx, q.tz), 1, undefined, riseAt(fwd, mid)));
       const rp = rev.path.nearest(mx - q.tz * (median + rev.hw), mz + q.tx * (median + rev.hw));
@@ -254,7 +255,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       const ox = q.x + q.tz * rEdge;
       const oz = q.z - q.tx * rEdge;
       const inBoreR = rev.bores.length > 0 && rev.boreAt(rp.s);
-      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, (rev.lifted && rev.liftAt(rp.s) > 1.2) || inBoreR || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1, undefined, riseAt(rev, rp.s)));
+      revSlots.push(makeRailSlot(ground, hit, ox, oz, rev.heightAt(rp.s), Math.atan2(q.tx, q.tz), chunk + 10000, true, onBridge(rev, rp.s) || inBoreR || inPlaza(ox, oz, PLAZA.openRail) || rampOpen(`${exp}-r`, rp.s), 1, undefined, riseAt(rev, rp.s)));
     }
     commitTrack(fwdSlots, p.closed);
     revSlots.reverse();
@@ -293,6 +294,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
   let ruralRoadIndex = 0;
   for (const road of ground.roads.roads) {
     if (road.def.cls !== 'mountain' && road.def.cls !== 'forest' && road.def.cls !== 'arterial') continue;
+    if (road.def.ford || road.surface === 'riverbed' || road.surface === 'ford' || road.def.lowBridge) continue;
     const p = road.path;
     const hw = road.hw;
     const edge = hw + RAIL.offset;
@@ -305,7 +307,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
         const mid = s + SEGMENT / 2;
         p.sample(mid, q);
-        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2) || (road.bores.length > 0 && road.boreAt(mid)) || !!ground.waters?.inParapetSpan(road.id, mid);
+        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || onBridge(road, mid) || (road.bores.length > 0 && road.boreAt(mid)) || !!ground.waters?.inParapetSpan(road.id, mid);
         const y = road.heightAt(mid, side * edge);
         const yaw = Math.atan2(q.tx, q.tz);
         const chunk = chunkBase + chunkOf(mid) + (side > 0 ? 0 : 100);
@@ -335,7 +337,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
     const slots = [];
     for (let s = s0; s < s1 - SEGMENT / 2; s += SEGMENT) {
       const mid = s + SEGMENT / 2;
-      const onDeck = road.lifted && road.liftAt(mid) > 1.2;
+      const onDeck = onBridge(road, mid);
       p.sample(mid, q);
       const edge = road.hwAt(mid) + RAIL.offset;
       const rx = q.x + q.tz * edge;
@@ -521,7 +523,7 @@ export function placeLedgeRails(ground, fence, rails, boxes) {
         const y = road.heightAt(s, side * edge);
         const below = ground.at(q.x + lx * (edge + 1.35), q.z + lz * (edge + 1.35), y + 0.3);
         const [x, z] = [q.x + lx * (edge - LEDGE.in), q.z + lz * (edge - LEDGE.in)];
-        const open = (road.bores.length > 0 && road.boreAt(s)) || y - below.h < LEDGE.drop || below.pad || road.liftAt(s) > 1.2 || spans.some(([a, b]) => s > a - 2 && s < b + 2)
+        const open = (road.bores.length > 0 && road.boreAt(s)) || y - below.h < LEDGE.drop || below.pad || road.liftAt(s) > 1.2 || (road.riverSpans !== null && road.riverSpanAt(s) !== null) || spans.some(([a, b]) => s > a - 2 && s < b + 2)
           || (below.road && below.road !== road) || [-3, 0, 3].some((u) => [-3, 0, 3].some((v) => fenced.has(key(x + u, z + v))));
         if (open) {
           last = null;
@@ -576,7 +578,7 @@ export function placeDeadEndBoards(ground) {
     if (road.path.closed) continue;
     if (road.def.spur && road.def.taper) ends.push([road, road.path.length, 1]);
     // On the old map hundreds of streets end short of the next one on purpose.
-    else if (/** @type {any} */ (layout).FENCED && road.surface !== 'gravel' && !['expressway', 'ramp'].includes(road.def.cls)) {
+    else if (/** @type {any} */ (layout).FENCED && road.surface !== 'gravel' && road.surface !== 'riverbed' && road.surface !== 'ford' && !['expressway', 'ramp'].includes(road.def.cls)) {
       for (const dir of [-1, 1]) if (bareEnd(ground, road, dir)) bare.push([road, dir > 0 ? road.path.length : 0, dir]);
     }
   }

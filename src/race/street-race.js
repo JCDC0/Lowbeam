@@ -99,7 +99,7 @@ const CLASS_RANK = { expressway: 3, arterial: 2, mountain: 1 };
 function allowedLane(lane, rallyRoad) {
   if (!lane || !lane.road) return false;
   if (lane.cls === 'street' || lane.cls === 'ramp' || lane.cls === 'forest') return false;
-  if (lane.road.surface === 'gravel' || lane.road.def.tight) return false;
+  if (lane.road.surface === 'gravel' || lane.road.surface === 'riverbed' || lane.road.surface === 'ford' || lane.road.def.ford || lane.road.def.tight) return false;
   if (rallyRoad && lane.road.id === rallyRoad) return false;
   return true;
 }

@@ -343,7 +343,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         const v = -b.d / 2 + (iv / nv) * b.d;
         const x = b.x + u * c + v * s;
         const z = b.z - u * s + v * c;
-        if (mask.at(x, z)) return false;
+        if (mask.at(x, z) || ground.waters?.covers(x, z)) return false;
         const h = ground.hf.at(x, z);
         lo = Math.min(lo, h);
         hi = Math.max(hi, h);

@@ -74,7 +74,7 @@ export function findJunctions(roads) {
         const tag = `${Math.min(A.r, B.r)}:${Math.max(A.r, B.r)}:${Math.round(hit.x / 4)}:${Math.round(hit.z / 4)}`;
         if (seen.has(tag)) continue;
         seen.add(tag);
-        if (ra.liftAt(sa) > LIFTED || rb.liftAt(sb) > LIFTED) continue;
+        if (ra.liftAt(sa) > LIFTED || rb.liftAt(sb) > LIFTED || Math.abs(ra.heightAt(sa) - rb.heightAt(sb)) > 3) continue;
         if ((ra.bores.length && ra.boreAt(sa)) || (rb.bores.length && rb.boreAt(sb))) continue;
         points.push({ x: hit.x, z: hit.z, hits: [{ road: ra, s: sa }, { road: rb, s: sb }], tee: false });
       }
@@ -93,7 +93,7 @@ export function findJunctions(roads) {
         const h = other.path.nearest(q.x, q.z);
         const d = Math.abs(h.d);
         const atEnd = !other.path.closed && (h.s < 6 || h.s > other.path.length - 6);
-        if (d > other.hwAt(h.s) + 3 || atEnd || other.liftAt(h.s) > LIFTED || (other.bores.length && other.boreAt(h.s))) continue;
+        if (d > other.hwAt(h.s) + 3 || atEnd || other.liftAt(h.s) > LIFTED || Math.abs(road.heightAt(s) - other.heightAt(h.s)) > 3 || (other.bores.length && other.boreAt(h.s))) continue;
         if (!best || d < best.d) best = { other, s: h.s, d };
       }
       if (best) {

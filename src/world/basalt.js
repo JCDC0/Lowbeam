@@ -108,3 +108,75 @@ export function curtains(fall, before = 0) {
   }
   return out;
 }
+
+/** Where a gorge has columns: from this height of its banks on, meters. And the rows of one side, off the bed's edge. */
+const GORGE_FROM = 4.5;
+const GORGE_ROWS = [-0.3, 0.9, 2.5, 4.2];
+
+/**
+ * Columns along both sides of a river that has cut itself deep into the land, so that its banks are walls: broken ones at the water, the high ones
+ * behind them up to the rim. @param {import('./waters.js').RiverWater} river @param {(x: number, z: number) => number} ground
+ * @param {any} [roads] what crosses it stays free
+ * @returns {Column[]}
+ */
+export function gorgeColumns(river, ground, roads = null) {
+  const rng = makeRng(7717);
+  /** @type {Column[]} */
+  const out = [];
+  const pts = river.points;
+  let s = 0;
+  const next = GORGE_ROWS.map(() => [0, 0]);
+  for (let i = 1; i < pts.length; i++) {
+    const [a, b] = [pts[i - 1], pts[i]];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    for (const side of [0, 1]) {
+      GORGE_ROWS.forEach((off, row) => {
+        while (next[row][side] < s + len) {
+          const t = Math.max(0, (next[row][side] - s) / len);
+          next[row][side] += rng.range(1.8, 2.15);
+          const sign = side ? 1 : -1;
+          const [nx, nz] = [lerp(a.nx, b.nx, t) * sign, lerp(a.nz, b.nz, t) * sign];
+          const bed = Math.min(lerp(a.half[side], b.half[side], t), 6.2);
+          const place = (/** @type {number} */ d) => ({ x: lerp(a.x, b.x, t) + nx * d, z: lerp(a.z, b.z, t) + nz * d });
+          const level = lerp(a.y, b.y, t);
+          const top = place(bed + (river.bank ?? 9) + 1);
+          const high = ground(top.x, top.z) - level;
+          if (high < GORGE_FROM) continue;
+          const wave = 0.5 + 0.5 * Math.sin((s + len * t) * 0.045 + side * 2.1) * Math.sin((s + len * t) * 0.017 + 1.3);
+          if (row === 0 && !rng.chance(0.62)) continue;
+          if (row === 1 && wave < 0.1) continue;
+          const share = row === 0 ? rng.range(0.05, 0.24) : row === 1 ? 0.34 + 0.5 * wave : row === 2 ? 0.68 + 0.3 * wave : 0.97;
+          const at = place(bed + 1.35 + off + rng.range(-0.25, 0.25));
+          const y1 = level + high * share + rng.range(-0.8, 0.8);
+          const land = ground(at.x, at.z);
+          if (y1 < land + 0.4 || y1 < level + 0.5) continue;
+          if (roads?.carriageway(at.x, at.z, 2.2, y1) || roads?.carriageway(at.x, at.z, 1.2)) continue;
+          out.push({ ...at, y0: Math.min(land, level) - 1, y1, r: rng.range(1.05, 1.28), yaw: Math.atan2(-nx, -nz) + rng.range(-0.15, 0.15), tint: rng.range(0.85, 1.35), wet: clamp(1 - (y1 - level) / 5, 0, 0.7) });
+        }
+      });
+    }
+    s += len;
+  }
+  return out;
+}
+
+/** Flood lamps on the ground of a gorge, every 48 m, now left and now right, that throw their light up the wall across: warm and cold by turns. @param {import('./waters.js').RiverWater} river @param {(x: number, z: number) => number} ground @returns {import('./waters.js').FloodLight[]} */
+export function gorgeLamps(river, ground) {
+  /** @type {import('./waters.js').FloodLight[]} */
+  const out = [];
+  let next = 0;
+  let s = 0;
+  river.points.forEach((p, i) => {
+    if (i) s += Math.hypot(p.x - river.points[i - 1].x, p.z - river.points[i - 1].z);
+    if (s < next) return;
+    const side = out.length & 1;
+    const sign = side ? 1 : -1;
+    const bed = Math.min(p.half[side], 6.2);
+    const rim = (/** @type {number} */ k) => ground(p.x + p.nx * k * (bed + 10), p.z + p.nz * k * (bed + 10)) - p.y;
+    if (Math.min(rim(1), rim(-1)) < GORGE_FROM + 1) return;
+    next = s + 48;
+    const [x, z] = [p.x + p.nx * sign * (bed + 0.4), p.z + p.nz * sign * (bed + 0.4)];
+    out.push({ x, y: Math.max(ground(x, z), p.y) + 0.6, z, c: out.length % 4 < 2 ? [4.6, 2.9, 1.4] : [2.3, 3.4, 4.4], range: 26, spot: 0, tx: -p.nx * sign, ty: 0.6, tz: -p.nz * sign });
+  });
+  return out;
+}

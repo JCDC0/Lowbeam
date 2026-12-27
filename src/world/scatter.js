@@ -21,7 +21,8 @@ import { POLE_LAMP, placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { placeFences } from './fences.js';
 import { hidesBreaker, placeBreakers } from './breakers.js';
-import { SKIRT, ELEVATED, BORE } from './roads.js';
+import { SKIRT, ELEVATED, BORE, SINK } from './roads.js';
+import { CLEARANCE_MIN, LOW_SLAB, SLAB_DROP } from './river-bridges.js';
 
 /** @typedef {import('./ground.js').Ground} Ground */
 /** @typedef {import('./ground.js').Pad} Pad */
@@ -203,6 +204,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   lights.push(...lot.lights);
   if (ground.waters?.floodLights?.length) lights.push(...ground.waters.floodLights);
   if (ground.waters?.parapetBoxes?.length) boxes.push(...ground.waters.parapetBoxes);
+  for (const k of ground.waters?.gorge ?? []) circles.push({ x: k.x, z: k.z, r: k.r, y0: k.y0, y1: k.y1 });
   for (const f of ground.waters?.falls ?? []) {
     for (const k of f.columns ?? []) circles.push({ x: k.x, z: k.z, r: k.r, y0: k.y0, y1: k.y1 });
     for (const b of f.boulders ?? []) circles.push({ x: b.x, z: b.z, r: Math.max(b.sx, b.sz) * 0.45, y0: b.y - b.sy / 2, y1: b.y + b.sy / 2 });
@@ -405,7 +407,8 @@ const WALL_SEGMENT = 6;
  *
  * @typedef {{ x: number, z: number, top: number, bottom: number, yaw: number,
  *   legs?: { x: number, z: number, bottom: number }[], span?: number }} Pier
- * @typedef {{ road: import('./roads.js').Road, i0: number, i1: number, piers: Pier[], open: boolean[][] }} Bridge
+ * @typedef {{ road: import('./roads.js').Road, i0: number, i1: number, piers: Pier[], open: boolean[][],
+ *   river?: boolean, kind?: 'beam' | 'low', level?: number, riverSpans?: import('./river-bridges.js').RiverSpan[] }} Bridge
  *   `open` is, for the left side and then the right, whether each path step from `i0` has no wall
  * @param {Ground} ground @param {Circle[]} circles @param {Box[]} boxes
  * @returns {Bridge[]}
@@ -415,18 +418,59 @@ function placeBridges(ground, circles, boxes) {
   const out = [];
   const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
   for (const road of ground.roads.roads) {
-    if (!road.lifted) continue;
+    if (!road.lifted && !road.riverSpans) continue;
     const p = road.path;
     let start = -1;
+    let hasRiver = false;
+    let hasLift = false;
+    let allLow = true;
+    let lowLevel = -Infinity;
+    /** @type {Set<import('./river-bridges.js').RiverSpan>} */
+    const spans = new Set();
     for (let i = 0; i <= p.n; i++) {
-      const up = i < p.n && road.lift[i] > WALL_LIFT;
-      if (up && start < 0) start = i;
+      const isLift = i < p.n && road.lifted && road.lift[i] > WALL_LIFT;
+      const rSpan = i < p.n && road.riverSpans ? road.riverSpanAt(i * p.step) : null;
+      const up = isLift || rSpan !== null;
+      if (up && start < 0) {
+        start = i;
+        hasRiver = false;
+        hasLift = false;
+        allLow = true;
+        lowLevel = -Infinity;
+        spans.clear();
+      }
+      if (up) {
+        if (isLift) hasLift = true;
+        if (rSpan) {
+          hasRiver = true;
+          spans.add(rSpan);
+          if (rSpan.kind !== 'low') allLow = false;
+          else lowLevel = Math.max(lowLevel, rSpan.level);
+        }
+      }
       if (start >= 0 && !up) {
-        out.push({ road, i0: start, i1: i - 1, piers: [], open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side)) });
+        const kind = hasRiver && !hasLift && allLow ? 'low' : 'beam';
+        out.push({
+          road,
+          i0: start,
+          i1: i - 1,
+          piers: [],
+          open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side)),
+          ...(hasRiver ? { river: true, kind, ...(lowLevel > -Infinity ? { level: lowLevel } : {}), riverSpans: [...spans] } : {}),
+        });
         start = -1;
       }
     }
   }
+  const inSugiBed = (/** @type {number} */ x, /** @type {number} */ z, /** @type {import('./river-bridges.js').RiverSpan[] | undefined} */ spans) => {
+    for (const sp of spans || []) {
+      if (sp.river !== 'sugi-river') continue;
+      const dx = x - sp.riverCenter[0];
+      const dz = z - sp.riverCenter[1];
+      if (Math.abs(dx * -sp.riverDir[1] + dz * sp.riverDir[0]) < sp.riverHalf + 1.2) return true;
+    }
+    return false;
+  };
   for (const b of out) {
     const { road } = b;
     // Planks have no walls, and their piles are drawn with them: nobody drives between those.
@@ -435,38 +479,45 @@ function placeBridges(ground, circles, boxes) {
     const q = { x: 0, z: 0, tx: 0, tz: 1 };
     const a = { ...q };
     const c = { ...q };
-    for (let s = b.i0 * p.step; s < b.i1 * p.step; s += WALL_SEGMENT) {
-      // The last segment stops at the deck's end instead of reaching past it into the next road.
-      const half = Math.min(WALL_SEGMENT, b.i1 * p.step - s) / 2;
-      if (half < 0.4) continue;
-      const mid = s + half;
-      p.sample(mid, q);
-      const top = road.heightAt(mid);
-      // On a tight bend a straight 6 m wall cuts the corner into the lane, so it is laid step by step.
-      p.sample(s, a);
-      p.sample(s + half * 2, c);
-      const bent = (Math.acos(Math.min(1, a.tx * c.tx + a.tz * c.tz)) * half) / 4 > WALL_BOW;
-      for (const side of [1, -1]) {
-        // A carriageway's median side is decked over to the other carriageway, with the barrier.
-        if (side < 0 && road.def.median) continue;
-        const wall = (/** @type {number} */ at, /** @type {number} */ hz) => {
-          if (at !== mid) p.sample(at, q);
-          const off = road.hwAt(at) + WALL_OFF;
-          boxes.push({ x: q.x + q.tz * off * side, z: q.z - q.tx * off * side, hx: WALL_HALF, hz, yaw: Math.atan2(q.tx, q.tz), y0: top - 0.3, y1: top + 1.0 });
-        };
-        const steps = b.open[side > 0 ? 0 : 1];
-        const first = Math.round(s / p.step) - b.i0;
-        const count = Math.round((half * 2) / p.step);
-        if (!bent && !steps.slice(first, first + count).includes(true)) {
-          wall(mid, half);
-          continue;
-        }
-        for (let k = 0; k < count; k++) if (!steps[first + k]) wall(s + (k + 0.5) * p.step, p.step / 2);
+    if (b.kind !== 'low') {
+      for (let s = b.i0 * p.step; s < b.i1 * p.step; s += WALL_SEGMENT) {
+        // The last segment stops at the deck's end instead of reaching past it into the next road.
+        const half = Math.min(WALL_SEGMENT, b.i1 * p.step - s) / 2;
+        if (half < 0.4) continue;
+        const mid = s + half;
         p.sample(mid, q);
+        const top = road.heightAt(mid);
+        // On a tight bend a straight 6 m wall cuts the corner into the lane, so it is laid step by step.
+        p.sample(s, a);
+        p.sample(s + half * 2, c);
+        const bent = (Math.acos(Math.min(1, a.tx * c.tx + a.tz * c.tz)) * half) / 4 > WALL_BOW;
+        const tapered = Math.abs(road.hwAt(s) - road.hwAt(s + half * 2)) > 0.04;
+        for (const side of [1, -1]) {
+          // A carriageway's median side is decked over to the other carriageway, with the barrier.
+          if (side < 0 && road.def.median) continue;
+          const wall = (/** @type {number} */ at, /** @type {number} */ hz) => {
+            if (at !== mid) p.sample(at, q);
+            const maxHw = Math.max(road.hwAt(Math.max(0, at - hz)), road.hwAt(at), road.hwAt(Math.min(p.length, at + hz)));
+            const off = maxHw + WALL_OFF;
+            boxes.push({ x: q.x + q.tz * off * side, z: q.z - q.tx * off * side, hx: WALL_HALF, hz, yaw: Math.atan2(q.tx, q.tz), y0: top - 0.3, y1: top + 1.0 });
+          };
+          const steps = b.open[side > 0 ? 0 : 1];
+          const first = Math.round(s / p.step) - b.i0;
+          const count = Math.round((half * 2) / p.step);
+          if (!bent && !tapered && !steps.slice(first, first + count).includes(true)) {
+            wall(mid, half);
+            continue;
+          }
+          for (let k = 0; k < count; k++) if (!steps[first + k]) wall(s + (k + 0.5) * p.step, p.step / 2);
+          p.sample(mid, q);
+        }
       }
     }
     const spots = [];
-    for (let s = b.i0 * p.step; s < b.i1 * p.step; s += PIER_EVERY) spots.push(s);
+    for (let s = b.i0 * p.step; s < b.i1 * p.step; s += PIER_EVERY) {
+      if (b.riverSpans?.some((sp) => s >= sp.s0 - 4 && s <= sp.s1 + 4)) continue;
+      spots.push(s);
+    }
     // One under the middle of every lift, which is where the road it crosses has its median.
     for (const L of road.def.lifts || []) {
       const mid = p.nearest(L.at[0], L.at[1]).s;
@@ -491,6 +542,78 @@ function placeBridges(ground, circles, boxes) {
       if (ground.roads.carriageway(q.x, q.z, 1.2, bottom, road)) continue;
       b.piers.push({ x: q.x, z: q.z, top, bottom, yaw: Math.atan2(q.tx, q.tz) });
       circles.push({ x: q.x, z: q.z, r: 0.9, y1: top - 0.8 });
+    }
+    for (const sp of b.riverSpans || []) {
+      const spLen = sp.s1 - sp.s0;
+      const midS = (sp.s0 + sp.s1) * 0.5;
+      p.sample(sp.sMid, q);
+      const slabThick = sp.kind === 'low' ? LOW_SLAB : SLAB_DROP;
+      const minTop = Math.min(road.heightAt(sp.s0), road.heightAt(sp.sMid), road.heightAt(sp.s1));
+      const underside = minTop - slabThick;
+      const bed = Math.min(sp.bedY, ground.hf.at(q.x, q.z));
+      if (underside - bed < CLEARANCE_MIN) {
+        p.sample(midS, q);
+        boxes.push({
+          x: q.x,
+          z: q.z,
+          hx: road.hwAt(midS) + SKIRT,
+          hz: Math.max(1, spLen * 0.5),
+          yaw: Math.atan2(q.tx, q.tz),
+          y0: bed - 1.0,
+          y1: underside,
+        });
+      }
+      if (sp.kind === 'low') continue;
+      for (const sEnd of [sp.s0, sp.s1]) {
+        p.sample(sEnd, q);
+        const top = road.heightAt(sEnd);
+        const foot = Math.min(ground.hf.at(q.x, q.z), sp.bedY) - 0.5;
+        const y1 = top - 0.35;
+        if (y1 - foot > 0.3) {
+          boxes.push({ x: q.x, z: q.z, hx: road.hwAt(sEnd) + SKIRT, hz: 0.6, yaw: Math.atan2(q.tx, q.tz), y0: foot, y1 });
+        }
+      }
+      if (spLen < 16) continue;
+      /** @type {number[]} */
+      const riverPiers = [];
+      if (sp.river === 'sugi-river') {
+        p.sample(sp.sMid, q);
+        const sinAngle = Math.max(0.35, Math.abs(q.tx * -sp.riverDir[1] + q.tz * sp.riverDir[0]));
+        const flank = (sp.riverHalf + 2.2) / sinAngle;
+        for (const dir of [-1, 1]) {
+          const at = sp.sMid + dir * flank;
+          if (at > sp.s0 + 3 && at < sp.s1 - 3) riverPiers.push(at);
+        }
+      } else {
+        for (let at = sp.s0 + 11; at <= sp.s1 - 8; at += PIER_EVERY) riverPiers.push(at);
+        if (!riverPiers.length) riverPiers.push(midS);
+      }
+      let placedPiers = 0;
+      for (const s of riverPiers) {
+        p.sample(s, q);
+        const top = road.heightAt(s);
+        const bottom = ground.hf.at(q.x, q.z);
+        if (top - SLAB_DROP - bottom < 0.5) continue;
+        if (inSugiBed(q.x, q.z, b.riverSpans)) continue;
+        if (ground.roads.carriageway(q.x, q.z, 1.2, bottom, road)) continue;
+        b.piers.push({ x: q.x, z: q.z, top, bottom, yaw: Math.atan2(q.tx, q.tz) });
+        circles.push({ x: q.x, z: q.z, r: 0.9, y0: bottom - 0.5, y1: top - 0.8 });
+        placedPiers++;
+      }
+      if (!placedPiers && sp.river !== 'sugi-river') {
+        for (const off of [0, -6, 6, -10, 10]) {
+          const s = sp.sMid + off;
+          if (s <= sp.s0 + 3 || s >= sp.s1 - 3) continue;
+          p.sample(s, q);
+          const top = road.heightAt(s);
+          const bottom = ground.hf.at(q.x, q.z);
+          if (top - SLAB_DROP - bottom < 0.5) continue;
+          if (ground.roads.carriageway(q.x, q.z, 1.2, bottom, road)) continue;
+          b.piers.push({ x: q.x, z: q.z, top, bottom, yaw: Math.atan2(q.tx, q.tz) });
+          circles.push({ x: q.x, z: q.z, r: 0.9, y0: bottom - 0.5, y1: top - 0.8 });
+          break;
+        }
+      }
     }
   }
   return out;

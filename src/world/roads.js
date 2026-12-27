@@ -72,7 +72,17 @@ export class Road {
     this.widen = (def.widen || []).map((w) => ({ s: this.path.nearest(w.x, w.z).s, by: w.by }));
     /** @type {BoreSpan[]} */
     this.bores = (def.bores || []).map((b) => ({ from: b.from, to: b.to }));
+    /** @type {import('./river-bridges.js').RiverSpan[] | null} */
+    this.riverSpans = null;
     if (this.widen.length) this.displace();
+  }
+
+  /** The river bridge span containing arc length `s`, or null. @param {number} s */
+  riverSpanAt(s) {
+    if (!this.riverSpans) return null;
+    const at = this.path.closed ? this.path.wrapS(s) : s;
+    for (const sp of this.riverSpans) if (at >= sp.s0 && at <= sp.s1) return sp;
+    return null;
   }
 
   /** Whether arc length `s` lies inside one of this road's bores. @param {number} s */
@@ -347,6 +357,18 @@ export class RoadNetwork {
   buildProfile(r) {
     const p = r.path;
     const n = p.n;
+    const elev = /** @type {number[][] | undefined} */ (/** @type {any} */ (r.def).elev);
+    if ((r.surface === 'riverbed' || r.surface === 'ford' || r.def.lowBridge) && elev?.length) {
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const s = i * p.step;
+        while (k + 2 < elev.length && s > elev[k + 1][0]) k++;
+        const [a, b] = [elev[k], elev[k + 1]];
+        const t = Math.max(0, Math.min(1, (s - a[0]) / Math.max(1e-6, b[0] - a[0])));
+        r.h[i] = a[1] + (b[1] - a[1]) * t;
+      }
+      return;
+    }
     const raw = new Float32Array(n);
     for (let i = 0; i < n; i++) raw[i] = blurredHeight(p.x[i], p.z[i]);
     const k = Math.max(1, Math.round((r.def.smooth || 20) / p.step));
@@ -506,7 +528,9 @@ export class RoadNetwork {
       // Underground stretches never snap to surface roads crossing the mountain above them.
       if (r.bores.length && r.boreAt(i * p.step)) continue;
       if (this.query(p.x[i], p.z[i], hit, 1.5, r.priority) && hit.road !== r) {
-        if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i])) continue;
+        const bedSnap = hit.road.surface === 'riverbed' && !r.def.ford && Math.abs(hit.road.heightAt(hit.s) - r.h[i]) > 3;
+        const bedAvoid = r.surface === 'riverbed' && Math.abs(hit.road.heightAt(hit.s) - r.h[i]) > 3;
+        if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i]) || bedSnap || bedAvoid) continue;
         delta[i] = hit.road.heightAt(hit.s) - r.h[i];
         fixed[i] = 1;
         if (hit.edge <= -hit.road.walk) hard[i] = 1;
@@ -856,8 +880,9 @@ export class RoadNetwork {
       if (bore) {
         if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
       } else if (ad > hw + r.skirt + extra) continue;
-      const deck = !bore && r.lifted && r.liftAt(h.s) > ELEVATED;
-      if (deck && r.heightAt(h.s) > y + DECK_REACH) continue;
+      const riverSpan = r.riverSpans ? r.riverSpanAt(h.s) : null;
+      const deck = !bore && ((r.lifted && r.liftAt(h.s) > ELEVATED) || riverSpan !== null);
+      if (deck && r.heightAt(h.s) > y + (riverSpan ? 1.5 : DECK_REACH)) continue;
       // Cut where it comes onto another road, it still has its own edge that lies beside that one.
       const end = h.s < r.cut[0] ? 0 : h.s > r.cut[1] ? 1 : -1;
       const past = pastTip(r, h.s, x, z) || (end >= 0 && this.reaches(r.onto[end], x, z));
@@ -1056,7 +1081,7 @@ export class RoadNetwork {
       if (r.bores.length > 0 && r.boreAt(h.s)) {
         if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
       } else if (ad > r.hwAt(h.s) + margin) continue;
-      if (r.lifted && r.liftAt(h.s) > ELEVATED && Math.abs(r.heightAt(h.s) - y) > 4) continue;
+      if (((r.lifted && r.liftAt(h.s) > ELEVATED) || (r.riverSpans && r.riverSpanAt(h.s))) && Math.abs(r.heightAt(h.s) - y) > 4) continue;
       if (level < Infinity && Math.abs(r.heightAt(h.s) - y) > level) continue;
       on = true;
     }
@@ -1070,9 +1095,9 @@ export class RoadNetwork {
    * `out.low` is the lowest surface of any road whose edge is within `flat` meters, so terrain
    * shaped to the nearest road never rises through another one close by on a hillside.
    * @param {number} x @param {number} z @param {number} reach @param {RoadHit & { low?: number }} out
-   * @param {number} [groundH] @param {number} [flat]
+   * @param {number} [groundH] @param {number} [flat] @param {boolean} [skipBridges]
    */
-  influence(x, z, reach, out, groundH = -Infinity, flat = 0) {
+  influence(x, z, reach, out, groundH = -Infinity, flat = 0, skipBridges = false) {
     const rc = Math.ceil(reach / CELL);
     const cx = Math.floor((x + OFF) / CELL);
     const cz = Math.floor((z + OFF) / CELL);
@@ -1109,6 +1134,8 @@ export class RoadNetwork {
       best[r.index] = Infinity;
       const h = r.path.refine(bi, x, z, this._hit);
       if (r.bores.length > 0 && r.boreAt(h.s)) continue;
+      if (r.def.lowBridge || r.surface === 'ford' || r.surface === 'riverbed') continue;
+      if (skipBridges && r.riverSpans && r.riverSpanAt(h.s)) continue;
       // Past the end of an open road `d` is only the sideways part of the distance, which would
       // carve a trench at the end road's height straight on into the land beyond it.
       const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hwAt(h.s) - r.walk;

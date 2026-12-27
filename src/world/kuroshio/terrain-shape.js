@@ -59,7 +59,7 @@ function buildBenchCells() {
   const { every } = TERRAIN.bench;
   /** @type {Map<number, number[]>} */
   const map = new Map();
-  for (const road of [EXPRESSWAY, ...LOOP.shores, ...ROADS, ...SHORTCUTS.filter((s) => !/** @type {any} */ (s).chute)]) {
+  for (const road of [EXPRESSWAY, ...LOOP.shores, ...ROADS, ...SHORTCUTS.filter((s) => !/** @type {any} */ (s).chute && s.surface !== 'ford' && s.surface !== 'riverbed' && !/** @type {any} */ (s).lowBridge)]) {
     const path = new Path(road.points, { step: 2 });
     const n = Math.ceil(path.length / every);
     for (let i = 0; i <= n; i++) {

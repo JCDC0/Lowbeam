@@ -148,7 +148,7 @@ export function placeQuarter(ground, _buildings, quarterOrId, into, opts = {}) {
           const q = p.sample(s);
           const d = side * off;
           const [x, z] = [q.x + q.tz * d, q.z - q.tx * d];
-          if (!inside(x, z) || crossing(road, x, z) || byLot(x, z)) continue;
+          if (!inside(x, z) || ground.waters?.covers(x, z) || crossing(road, x, z) || byLot(x, z)) continue;
           const item = opts.sideLife.make({ x, y: road.heightAt(s), z, yaw: Math.atan2(q.tx, q.tz), side, hw: road.hw, seed: 500 + i * 11 + road.index * 3 + (side > 0 ? 1 : 0), road, i });
           if (item) life.push(item);
         }
@@ -165,7 +165,7 @@ export function placeQuarter(ground, _buildings, quarterOrId, into, opts = {}) {
           const q = p.sample(s);
           const d = side * (road.hw - inset);
           const [x, z] = [q.x + q.tz * d, q.z - q.tx * d];
-          if (!inside(x, z) || crossing(road, x, z) || byLot(x, z)) continue;
+          if (!inside(x, z) || ground.waters?.covers(x, z) || crossing(road, x, z) || byLot(x, z)) continue;
           const kind = opts.clutter.pick(rng, road);
           if (kind) clutter.push({ kind, x, y: road.heightAt(s), z, yaw: Math.atan2(-q.tz * side, q.tx * side) + rng.range(-0.2, 0.2) });
         }

@@ -47,7 +47,7 @@ export const YARD = { minLen: 700, a: 15, b: 30, maxMove: 150, moveStep: 15, max
  *   inx: number, inz: number, nxA: number, nzA: number, nxB: number, nzB: number,
  *   len: number, kind: FenceKind, gateOf?: BaseFenceKind, postA: boolean, postB: boolean,
  *   thickA: boolean, thickB: boolean, leanA: number, leanB: number,
- *   reflectorA: boolean, reflectorB: boolean, chainId: number
+ *   reflectorA: boolean, reflectorB: boolean, chainId: number, bare?: boolean, overRiver?: boolean, footA?: number, footB?: number
  * }} FenceStep
  */
 /** @typedef {{ steps: number, ms: number, holesFilled: number, droppedSea: number, droppedSolid: number, pushed: number, subdivided: number }} FenceStats */
@@ -1104,6 +1104,65 @@ const inMouth = (portals, x, z, y) => portals.some((p) => {
 });
 
 /**
+ * Expands every `net` span crossing a river outward along `chain` until it reaches at least
+ * `minLen` meters so `enforceMinKindRun` keeps river nets intact without leaving short runs.
+ * @param {FenceStep[]} chain @param {boolean} closed @param {number} minLen
+ */
+function padRiverNet(chain, closed, minLen) {
+  const n = chain.length;
+  if (!n || !chain.some((s) => s.overRiver)) return;
+  let total = 0;
+  for (const s of chain) total += s.len;
+  if (total < minLen) {
+    for (const s of chain) s.kind = 'net';
+    return;
+  }
+  const visited = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!chain[i].overRiver || visited[i]) continue;
+    let start = i;
+    let end = i;
+    let len = chain[i].len;
+    let count = 1;
+    visited[i] = 1;
+    while (count < n) {
+      const prev = (start - 1 + n) % n;
+      if ((!closed && start === 0) || !chain[prev].overRiver || visited[prev]) break;
+      start = prev;
+      visited[prev] = 1;
+      len += chain[prev].len;
+      count++;
+    }
+    while (count < n) {
+      const next = (end + 1) % n;
+      if ((!closed && end === n - 1) || !chain[next].overRiver || visited[next]) break;
+      end = next;
+      visited[next] = 1;
+      len += chain[next].len;
+      count++;
+    }
+    let flip = false;
+    while (len < minLen && count < n) {
+      const canL = closed || start > 0;
+      const canR = closed || end < n - 1;
+      if (!canL && !canR) break;
+      const takeL = canL && (!canR || flip);
+      flip = !flip;
+      if (takeL) {
+        start = (start - 1 + n) % n;
+        chain[start].kind = 'net';
+        len += chain[start].len;
+      } else {
+        end = (end + 1) % n;
+        chain[end].kind = 'net';
+        len += chain[end].len;
+      }
+      count++;
+    }
+  }
+}
+
+/**
  * Generates perimeter fences, solid fence boxes and dirt yards for the world.
  * Returns empty lists when the active map is not fenced unless `opts.enabled` is true.
  * @param {Ground} ground
@@ -1176,14 +1235,18 @@ export function placeFences(ground, boxes, opts = {}) {
       const [bx, bz] = loop[j];
       const ay = ys[i];
       const by = ys[j];
-      if (ay < water - SEA_DROP && by < water - SEA_DROP) {
+      const yMid = (ay + by) * 0.5;
+      const midX = (ax + bx) * 0.5;
+      const midZ = (az + bz) * 0.5;
+      const wMid = ground.waters ? ground.waters.levelAt(midX, midZ) : -Infinity;
+      const wA = ground.waters ? ground.waters.levelAt(ax, az) : -Infinity;
+      const wB = ground.waters ? ground.waters.levelAt(bx, bz) : -Infinity;
+      const overRiver = wMid > -Infinity && (wMid > Math.min(ay, by) - 0.1 || wA > ay - 0.1 || wB > by - 0.1);
+      if (!overRiver && ay < water - SEA_DROP && by < water - SEA_DROP) {
         droppedSea++;
         raw[i] = null;
         continue;
       }
-      const yMid = (ay + by) * 0.5;
-      const midX = (ax + bx) * 0.5;
-      const midZ = (az + bz) * 0.5;
       if (inMouth(ground.portals, midX, midZ, yMid) || solidTest(ax, az, bx, bz, yMid)) {
         droppedSolid++;
         raw[i] = null;
@@ -1196,19 +1259,24 @@ export function placeFences(ground, boxes, opts = {}) {
         raw[i] = null;
         continue;
       }
-      const mx = (ax + bx) * 0.5;
-      const mz = (az + bz) * 0.5;
+      const stepAy = overRiver ? Math.max(ay, wA > -Infinity ? wA : wMid) : ay;
+      const stepBy = overRiver ? Math.max(by, wB > -Infinity ? wB : wMid) : by;
+      const footA = overRiver && stepAy > ay ? ay : undefined;
+      const footB = overRiver && stepBy > by ? by : undefined;
       raw[i] = {
-        ax, ay, az, bx, by, bz,
+        ax, ay: stepAy, az, bx, by: stepBy, bz,
         inx: dz / len, inz: -dx / len,
         nxA: nx[i], nzA: nz[i], nxB: nx[j], nzB: nz[j],
         len,
-        kind: classify(mx, mz),
+        kind: overRiver ? 'net' : classify(midX, midZ),
         postA: true, postB: false,
         thickA: false, thickB: false,
         leanA: 0, leanB: 0,
         reflectorA: false, reflectorB: false,
         chainId: 0,
+        ...(overRiver ? { overRiver: true } : {}),
+        ...(footA !== undefined ? { footA } : {}),
+        ...(footB !== undefined ? { footB } : {}),
       };
     }
 
@@ -1233,6 +1301,7 @@ export function placeFences(ground, boxes, opts = {}) {
     }
 
     for (const { chain, closed } of chains) {
+      padRiverNet(chain, closed, MIN_KIND_RUN);
       enforceMinKindRun(chain, closed, MIN_KIND_RUN);
       const id = chainId++;
       for (let k = 0; k < chain.length; k++) {
@@ -1253,7 +1322,7 @@ export function placeFences(ground, boxes, opts = {}) {
         const mz = (st.az + st.bz) * 0.5;
         const dx = st.bx - st.ax;
         const dz = st.bz - st.az;
-        const yLo = Math.min(st.ay, st.by);
+        const yLo = Math.min(st.ay, st.by, st.footA ?? st.ay, st.footB ?? st.by);
         const yHi = Math.max(st.ay, st.by);
         const yMid = (st.ay + st.by) * 0.5;
         boxes.push({
@@ -1272,6 +1341,14 @@ export function placeFences(ground, boxes, opts = {}) {
   }
 
   markGates(steps, boxes, fenceBoxStart, opts.buildings || []);
+  // In a gorge the rock is what one sees: the boxes stay, the fence is not drawn.
+  const rock = new Set((ground.waters?.gorge ?? []).map((k) => `${Math.floor(k.x / 6)},${Math.floor(k.z / 6)}`));
+  if (rock.size) {
+    for (const st of steps) {
+      const [i, j] = [Math.floor((st.ax + st.bx) / 12), Math.floor((st.az + st.bz) / 12)];
+      for (let q = 0; q < 9 && !st.bare; q++) st.bare = rock.has(`${i - 1 + (q % 3)},${j - 1 + Math.floor(q / 3)}`);
+    }
+  }
 
   return {
     steps,

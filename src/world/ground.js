@@ -11,6 +11,7 @@ import * as layout from './layout.js';
 import { lerp, smoothstep } from '../core/mathx.js';
 import { valueNoise } from '../core/rng.js';
 import { buildWaters, fallSpec } from './waters.js';
+import { attachRiverBridges, riverCrossings } from './river-bridges.js';
 
 const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
 /** Kuroshio's own: paved ground beside a road that is no lot, and how far from a street its city is paved. */
@@ -317,6 +318,10 @@ export class Ground {
     this.portals = buildPortals(this.roads);
     /** Heightfield cell indices (`j * hf.n + i`) left open at bore portals. @type {Set<number>} */
     this.holes = buildHoles(this.portals, this.hf);
+    /** Crossings where a road passes over a river (`river-bridges.js`). */
+    this.riverBridges = riverCrossings(this.roads, RIVERS);
+    /** 16 m cell set covering all river bridge decks for fast rejection away from rivers. */
+    this.riverBridgeCells = attachRiverBridges(this.roads, this.riverBridges);
     this.surface = new Uint8Array(this.hf.n * this.hf.n);
     /** Where the city's ground is old asphalt, per height cell. */
     this.town = new Uint8Array(this.hf.n * this.hf.n);
@@ -326,6 +331,7 @@ export class Ground {
     this.gravelBeaches();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
     this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads, (x, z) => /** @type {any} */ (baseHeight)(x, z, true));
+    this.bareGorges();
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -358,6 +364,38 @@ export class Ground {
       }
     }
     const built = this.streetReach();
+    /** @type {Uint8Array | null} */
+    let riverBed = null;
+    if (RIVERS.length) {
+      riverBed = new Uint8Array(n * n);
+      for (const r of RIVERS) {
+        const pts = r.points;
+        if (!pts || pts.length < 2) continue;
+        for (let m = 0; m + 1 < pts.length; m++) {
+          const [ax, az, , aw = 0] = pts[m];
+          const [bx, bz, , bw = 0] = pts[m + 1];
+          const reach = Math.max(aw, bw) + 3;
+          const x0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach + hf.half) / hf.cell));
+          const x1 = Math.min(n - 1, Math.ceil((Math.max(ax, bx) + reach + hf.half) / hf.cell));
+          const z0 = Math.max(0, Math.floor((Math.min(az, bz) - reach + hf.half) / hf.cell));
+          const z1 = Math.min(n - 1, Math.ceil((Math.max(az, bz) + reach + hf.half) / hf.cell));
+          const sx = bx - ax;
+          const sz = bz - az;
+          const len2 = sx * sx + sz * sz || 1;
+          for (let j = z0; j <= z1; j++) {
+            const z = hf.vz(j);
+            for (let i = x0; i <= x1; i++) {
+              const x = hf.vx(i);
+              const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / len2));
+              const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+              if (d > aw + (bw - aw) * t + 3) continue;
+              if (r.fords?.some((f) => Math.hypot(x - f.at[0], z - f.at[1]) <= f.half)) continue;
+              riverBed[j * n + i] = 1;
+            }
+          }
+        }
+      }
+    }
     for (let j = 0; j < n; j++) {
       const z = hf.vz(j);
       // A lot far from this row shapes none of it: a million vertices need not ask every lot.
@@ -368,12 +406,15 @@ export class Ground {
         let w = 0;
         let target = h;
         let surf = TERRAIN.grass;
-        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT)) {
+        let fordRoad = false;
+        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT, true)) {
           w = 1 - smoothstep(FLAT, FLAT + BLEND, inf.edge);
           // A lifted road stops shaping the ground once it is clear of it: that is the viaduct.
           if ((inf.lift || 0) > 0.5) w *= 1 - smoothstep(ELEVATED, ELEVATED + 1.6, inf.h - h);
           target = Math.min(inf.h, inf.low ?? Infinity) - SINK;
-          if (inf.road.surface === 'gravel' && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
+          fordRoad = !!inf.road.def.ford;
+          if (heightFn === baseHeight && RIVERS.length && fordRoad && target > h && /** @type {any} */ (baseHeight)(x, z, true) - h > 0.05) w = 0;
+          if ((inf.road.surface === 'gravel' || inf.road.surface === 'riverbed' || inf.road.surface === 'ford') && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
         }
         for (const pad of flats) {
           if (Math.abs(x - pad.cx) > pad.hw + pad.hd + FLAT + BLEND) continue;
@@ -384,8 +425,14 @@ export class Ground {
             const floor = padHeight(pad, x, z) - SINK;
             target = pw > w ? floor : Math.min(target, floor);
             w = pw;
+            fordRoad = false;
             if (pad.station?.servicePark && e < FLAT + 4) surf = TERRAIN.dirt;
           }
+        }
+        // Keep river beds clear of dams raised by oblique crossings or nearby approaches outside [s0, s1].
+        if (riverBed && riverBed[j * n + i] && !fordRoad && target > h) {
+          w = 0;
+          surf = TERRAIN.grass;
         }
         h = lerp(h, target, w);
         // Town ground is paved: all of it in the dense districts, the front yards in the residential ones.
@@ -480,6 +527,19 @@ export class Ground {
           hf.h[k] = lerp(hf.h[k], target, w);
           if (hf.h[k] < WATER_LEVEL - 0.5) this.surface[k] = TERRAIN.sand;
         }
+      }
+    }
+  }
+
+  /** The foot of a gorge's columns is bare rock, not lawn. */
+  bareGorges() {
+    const { hf } = this;
+    for (const c of this.waters.gorge) {
+      const [i, j] = [Math.round((c.x + hf.half) / hf.cell), Math.round((c.z + hf.half) / hf.cell)];
+      for (let q = 0; q < 9; q++) {
+        const [a, b] = [i - 1 + (q % 3), j - 1 + Math.floor(q / 3)];
+        const k = b * hf.n + a;
+        if (a >= 0 && b >= 0 && a < hf.n && b < hf.n && this.surface[k] === TERRAIN.grass) this.surface[k] = TERRAIN.rock;
       }
     }
   }

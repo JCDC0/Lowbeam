@@ -11,7 +11,7 @@
  * ring. A helicopter is drawn from above with its rotors turning (`heli-icon.js`), and its searchlight's circle.
  */
 
-import { RALLY, COAST, LAKES } from '../world/layout.js';
+import { RALLY, COAST, LAKES, RIVERS } from '../world/layout.js';
 import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
@@ -161,7 +161,7 @@ export class Minimap {
       if (r.path.closed) pts.push(r.path.x[0], r.path.z[0]);
       else pts.push(r.path.x[r.path.n - 1], r.path.z[r.path.n - 1]);
       const boreSplit = r.bores?.length ? splitRoadByBores(r) : null;
-      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel' || r.surface === 'wood', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
+      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel' || r.surface === 'wood' || r.surface === 'riverbed' || r.surface === 'ford', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
     });
     this.pads = ground.pads.map((p) => ({
       corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p.cx + p.ux * a * p.hw + p.vx * b * p.hd, p.cz + p.uz * a * p.hw + p.vz * b * p.hd]),
@@ -237,6 +237,15 @@ export class Minimap {
       g.beginPath();
       g.arc(lake.x, lake.z, lake.r, 0, Math.PI * 2);
       g.fill();
+    }
+    g.strokeStyle = 'rgba(30, 92, 128, 0.9)';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const r of /** @type {{ points: number[][] }[]} */ (RIVERS)) {
+      g.lineWidth = Math.max(5 / s, r.points[r.points.length >> 1][3] * 2.2);
+      g.beginPath();
+      r.points.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
+      g.stroke();
     }
     g.fillStyle = 'rgba(120, 128, 142, 0.3)';
     for (const p of this.pads) {

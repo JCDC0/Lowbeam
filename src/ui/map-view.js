@@ -260,7 +260,7 @@ export function roadWidthPx(widthM, zoom) {
  * @returns {RoadDrawClass}
  */
 export function roadDrawClass(road) {
-  if (road.gravel || road.surface === 'gravel' || road.surface === 'wood' || road.cls === 'rally' || road.cls === 'forest') return 'dirt';
+  if (road.gravel || road.surface === 'gravel' || road.surface === 'wood' || road.surface === 'riverbed' || road.surface === 'ford' || road.cls === 'rally' || road.cls === 'forest') return 'dirt';
   if (road.cls === 'expressway') return 'expressway';
   if (road.cls === 'ramp') return 'ramp';
   if (road.cls === 'street') return 'street';

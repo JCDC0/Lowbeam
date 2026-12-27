@@ -161,7 +161,7 @@ const DECK_RESET = 12;
 const PUMP_REACH = 3.6;
 const MAX_STEPS = 12;
 /** How well a place hides the player: a bay with a roof and walls, a deck overhead or a hideout's yard, and what a dead silent engine adds. */
-const HIDE = { bay: 4, cover: 2.5, silent: 1.6 };
+const HIDE = { bay: 4, cover: 2.5, gorge: 1.75, silent: 1.6 };
 /** A searching or patrolling unit makes out a dark, silent, standing car from this near (m): in the open, and in a bay. */
 const DARK_SEEN = { open: 16, bay: 5 };
 /** Seconds the starter turns, and a garage's rest between two repairs. */
@@ -541,6 +541,7 @@ export class Drive {
     this.sightSolid = (x, z, y) => this.solid(x, z, y) || this.firecrackers.blocksAt(x, z, y);
     this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.sightSolid, roads);
     this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, roads.hasBores && roads.boreAt(x, z, y) ? y : y + 1).h;
+    this.traffic.waterLevelAt = (x, z) => world.ground.waterLevelAt(x, z);
     this.oilView = new OilView(world.root, this.traffic.groundAt);
     this.traffic.hitWorld = (x, z, r, y) => {
       const c = this.colliders.probe(x, z, r, y);
@@ -1878,6 +1879,11 @@ export class Drive {
     return !!this.heliWorld?.covered(s.x, s.z, s.y);
   }
 
+  /** True inside the SUGI GORGE riverbed, which hides half as strongly as a deck overhead. @param {any} s */
+  inGorge(s) {
+    return this.world.ground.at(s.x, s.z, s.y + 1).road?.surface === 'riverbed';
+  }
+
   /**
    * How well the player is hidden (1 not at all): a bay counts for most (a roadside pit, open to the road, no more than a deck), but not one the police saw them drive into, and a stopped
    * engine adds to it anywhere.
@@ -1890,7 +1896,7 @@ export class Drive {
     if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
     if (!wasSeen && this.baySeen) this.toast('THEY SAW YOU GO IN', 2.5);
     this.bay = bay;
-    const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : 1;
+    const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : this.inGorge(s) ? HIDE.gorge : 1;
     const hidden = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
     this.hide = hidden > 1 ? hidden * this.run.mods.hide : 1;
   }
@@ -3712,8 +3718,8 @@ export class Drive {
       this.resetToRoad();
       this.toast('PULLED OUT OF THE WATER', 2.5);
     }
-    if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford') && s.speed > 1 && this.damageFx?.puffs) {
-      const rate = Math.min(26, 6 + s.speed * 1.1);
+    if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford' || s.surfFront === 'riverbed' || s.surfRear === 'riverbed') && s.speed > 1 && this.damageFx?.puffs) {
+      const rate = Math.min(44, 8 + s.speed * 1.7);
       this.fordSpray = (this.fordSpray || 0) + rate * dt;
       const fx = Math.sin(s.yaw);
       const fz = Math.cos(s.yaw);
@@ -3731,10 +3737,10 @@ export class Drive {
             vx: s.vx * 0.25 + lx * side * sprayV,
             vy: 1.4 + Math.min(3.5, s.speed * 0.14),
             vz: s.vz * 0.25 + lz * side * sprayV,
-            life: 0.48,
-            s0: 0.35,
-            s1: 1.45,
-            alpha: 0.52,
+            life: 0.34,
+            s0: 0.16,
+            s1: 0.85,
+            alpha: 0.36,
             c0: [0.84, 0.91, 0.95],
             c1: [0.92, 0.95, 0.98],
             groundY: s.y,
@@ -3795,7 +3801,7 @@ export class Drive {
     }
     this.hudAcc.vx = s.vx;
     this.hudAcc.vz = s.vz;
-    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford';
+    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford' || surf === 'riverbed';
     const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
     if (fxOn('sway')) {
       this.hudMotion.step(dt, { lat: this.hudAcc.lat, hit: this.hudAcc.hit, rough, speed: s.speed });
@@ -3855,7 +3861,11 @@ export class Drive {
       return { ...v, d, seen: this.soundClear(u.x, u.y, u.z, s) };
     });
     const fallNear = this.world.ground.waters?.nearestFall(s.x, s.y, s.z);
-    const fall = fallNear && fallNear.d < 260 ? { d: fallNear.d, seen: this.soundClear(fallNear.fall.poolX, (fallNear.fall.top + fallNear.fall.foot) * 0.5, fallNear.fall.poolZ, s) } : null;
+    const river = this.world.ground.waters?.heardFrom(s.x, s.y, s.z);
+    let fall = fallNear && fallNear.d < 260 ? { d: fallNear.d, seen: this.soundClear(fallNear.fall.poolX, (fallNear.fall.top + fallNear.fall.foot) * 0.5, fallNear.fall.poolZ, s) } : null;
+    // A rapid is a small fall: heard as one from twice as far.
+    if (river?.at && river.wild < 110 && 20 + river.wild * 2 < (fall?.d ?? Infinity)) fall = { d: 20 + river.wild * 2, seen: this.soundClear(river.at.x, river.at.y + 1, river.at.z, s) };
+    if (river && river.near < 45) around.water = Math.max(around.water, 0.8 * (1 - river.near / 45));
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
       humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
