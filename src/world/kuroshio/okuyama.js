@@ -91,9 +91,10 @@ function edges(ground) {
       const reach = (road.hw + off) * side;
       const x = q.x + q.tz * reach;
       const z = q.z - q.tx * reach;
-      if (road.liftAt(s) > 0.3 || (ground.roads.query(x, z, hit, 2.5) && hit.edge < off - 0.4)) return null;
+      const y = ground.hf.at(x, z);
+      if (road.liftAt(s) > 0.3 || (ground.roads.query(x, z, hit, 2.5) && hit.edge < off - 0.4) || ground.roads.carriageway(x, z, 1.5, y)) return null;
       if (ground.flats.some((pad) => Math.hypot(pad.cx - x, pad.cz - z) < pad.hw + pad.hd && Math.abs((x - pad.cx) * pad.ux + (z - pad.cz) * pad.uz) < pad.hw + 3 && Math.abs((x - pad.cx) * pad.vx + (z - pad.cz) * pad.vz) < pad.hd + 3)) return null;
-      return { x, y: ground.hf.at(x, z), z, yaw: Math.atan2(q.tx, q.tz) };
+      return { x, y, z, yaw: Math.atan2(q.tx, q.tz) };
     };
     let last = -99;
     for (let s = 12; s < p.length - 12; s += 2) {

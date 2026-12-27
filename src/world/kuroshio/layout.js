@@ -88,7 +88,7 @@ export const EXPRESSWAY_SIGNS = {
 };
 
 /**
- * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, spur?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
+ * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, chute?: boolean, snow?: boolean, spur?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
  * @typedef {import('../layout.js').Lot} Lot
  * @typedef {import('../layout.js').Zone} Zone
  */
@@ -360,10 +360,10 @@ const runOn = ([x, z], [nx, nz]) => {
 };
 
 const shortcuts = /** @type {RoadDef[]} */ (D.SHORTCUTS.map((s) => ({
+  ...SHORTCUT_BASE,
   ...s,
   points: [runOn(s.points[0], s.points[1]), ...s.points.slice(1, -1), runOn(s.points[s.points.length - 1], s.points[s.points.length - 2])],
   surface: /** @type {'gravel'} */ (s.surface),
-  ...SHORTCUT_BASE,
 })));
 
 export const TOLLS = D.TOLLS.map((t) => {

@@ -8,7 +8,7 @@
 import { CALL_WAIT } from './stations.js';
 import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
 import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed, stopFor } from './director.js';
-import { UNIT_BY_ID } from './units.js';
+import { UNIT_BY_ID, canTakeChute } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
 import { TOLLS } from '../world/layout.js';
@@ -122,9 +122,11 @@ export class Dispatcher {
    * meters to the player.
    * @param {{ x: number, y?: number, z: number, yaw?: number }} player
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @param {string} [kindId]
    */
-  findStation(player, sight) {
+  findStation(player, sight, kindId) {
     const net = this.traffic.net;
+    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
     const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
     if (!goals.length) return null;
     for (const st of this.stations.near(player)) {
@@ -135,7 +137,7 @@ export class Dispatcher {
         if (!canSpawnAt(bay, player, sight)) continue;
         const exit = this.traffic.roadOut(bay.x, bay.y, bay.z, bay.yaw);
         if (!exit) continue;
-        const route = net.route(exit.lane, exit.s, goals, { maxCost: STATION_RANGE, uturn: 45 });
+        const route = net.route(exit.lane, exit.s, goals, { maxCost: STATION_RANGE, uturn: 45, chutes: allowChute });
         if (route && route.cost <= STATION_RANGE) return st;
       }
     }
@@ -212,8 +214,9 @@ export class Dispatcher {
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    * @returns {NearSpot | null}
    */
-  pickBehind(player, playerLane, playerS, sight) {
+  pickBehind(player, playerLane, playerS, sight, kindId) {
     const net = this.traffic.net;
+    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
     const yaw = player.yaw ?? 0;
     const viewYaw = sight.viewYaw ?? yaw;
     const fwdX = Math.sin(yaw);
@@ -235,7 +238,7 @@ export class Dispatcher {
       }
       return true;
     };
-    if (playerLane) {
+    if (playerLane && (allowChute || !playerLane.road.def.chute)) {
       const siblings = (net.byRoad.get(playerLane.road.id) || []).filter((l) => l.dir === playerLane.dir);
       for (let t = 0; t < 18; t++) {
         const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
@@ -254,7 +257,7 @@ export class Dispatcher {
       }
     }
     const ring = this.piecesInRing(player, BEHIND_MIN, behindMax)
-      .filter(({ p }) => (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
+      .filter(({ p }) => (allowChute || !p.lane.road.def.chute) && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ < 0);
     for (let t = 0; t < Math.min(16, ring.length); t++) {
       const { p } = ring[Math.floor(this.rand() * ring.length)];
       if (this.traffic.rallyRoad && p.lane.road.id === this.traffic.rallyRoad) continue;
@@ -279,8 +282,9 @@ export class Dispatcher {
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    * @returns {NearSpot | null}
    */
-  pickSide(player, playerLane, sight) {
+  pickSide(player, playerLane, sight, kindId) {
     const net = this.traffic.net;
+    const allowChute = !kindId || canTakeChute(UNIT_BY_ID.get(kindId));
     const yaw = player.yaw ?? 0;
     const fwdX = Math.sin(yaw);
     const fwdZ = Math.cos(yaw);
@@ -288,7 +292,7 @@ export class Dispatcher {
     const twinId = playerLane?.road.def.twin ?? '';
     const goals = net.lanesAt(player.x, player.z, (player.y ?? -Infinity) + 0.5, 40);
     const all = this.piecesInRing(player, SIDE_MIN, SIDE_MAX)
-      .filter(({ p }) => p.lane.road.id !== ownId && p.lane.road.id !== twinId
+      .filter(({ p }) => (allowChute || !p.lane.road.def.chute) && p.lane.road.id !== ownId && p.lane.road.id !== twinId
         && (p.x - player.x) * fwdX + (p.z - player.z) * fwdZ > 0);
     if (!all.length) return null;
     const ramps = all.filter(({ p }) => p.lane.cls === 'ramp');
@@ -304,7 +308,7 @@ export class Dispatcher {
         if (d < SIDE_MIN || d > SIDE_MAX) continue;
         if (this.traffic.crowded(p.lane, s, 20)) continue;
         if (!canSpawnAt(q, player, sight)) continue;
-        if (goals.length && !net.route(p.lane, s, goals, { maxCost: 600, uturn: 45 })) continue;
+        if (goals.length && !net.route(p.lane, s, goals, { maxCost: 600, uturn: 45, chutes: allowChute })) continue;
         return { lane: p.lane, s, speed: p.lane.limit, mode: 'side' };
       }
     }
@@ -317,10 +321,12 @@ export class Dispatcher {
    * @param {{ x: number, y?: number, z: number, yaw?: number }} player
    * @param {import('../traffic/net.js').Lane | null} playerLane
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @param {string} [kindId]
    * @returns {NearSpot | null}
    */
-  pickOncoming(player, playerLane, sight) {
+  pickOncoming(player, playerLane, sight, kindId) {
     if (!playerLane || playerLane.oneway) return null;
+    if (kindId && !canTakeChute(UNIT_BY_ID.get(kindId)) && playerLane.road.def.chute) return null;
     const net = this.traffic.net;
     const yaw = player.yaw ?? 0;
     const fwdX = Math.sin(yaw);
@@ -397,9 +403,10 @@ export class Dispatcher {
    * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    * @param {'behind' | 'side' | 'oncoming' | 'ahead'} [forceMode]
+   * @param {string} [kindId]
    * @returns {NearSpot | null}
    */
-  pickNearSpot(player, sight, forceMode) {
+  pickNearSpot(player, sight, forceMode, kindId) {
     const net = this.traffic.net;
     const py = (player.y ?? -Infinity) + 0.5;
     const at = (player.yaw !== undefined ? net.locate(player.x, player.z, player.yaw, py, 40) : null)
@@ -427,10 +434,10 @@ export class Dispatcher {
     }
     for (const mode of modes) {
       let spot = null;
-      if (mode === 'behind') spot = this.pickBehind(player, playerLane, playerS, sight);
-      else if (mode === 'side') spot = this.pickSide(player, playerLane, sight);
+      if (mode === 'behind') spot = this.pickBehind(player, playerLane, playerS, sight, kindId);
+      else if (mode === 'side') spot = this.pickSide(player, playerLane, sight, kindId);
       else if (mode === 'ahead') spot = this.pickAhead(player, playerLane, playerS, sight);
-      else spot = this.pickOncoming(player, playerLane, sight);
+      else spot = this.pickOncoming(player, playerLane, sight, kindId);
       if (spot) {
         if (!forceMode) {
           this.turn = fastExpressway
@@ -453,7 +460,7 @@ export class Dispatcher {
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    */
   dispatchCall(call, player, sight) {
-    const fromStation = call.ref ? this.stations.station(call.ref) : this.findStation(player, sight);
+    const fromStation = call.ref ? this.stations.station(call.ref) : this.findStation(player, sight, call.kind);
     if (call.ref) {
       const target = fromStation && fromStation.stock > 0 ? fromStation : this.stations.near(player)[0];
       if (!target) return false;
@@ -491,7 +498,7 @@ export class Dispatcher {
         }
       }
     }
-    const spot = this.pickNearSpot(player, sight);
+    const spot = this.pickNearSpot(player, sight, undefined, call.kind);
     if (!spot) return false;
     let spawnSpot = spot;
     if (spot.mode === 'behind') {

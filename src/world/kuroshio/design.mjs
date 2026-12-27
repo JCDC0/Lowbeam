@@ -590,25 +590,25 @@ export const ROADS = [
     id: 'port-tala', name: 'TALA PORT ROAD', jp: 'タラ港通り', cls: 'arterial', surface: 'asphalt',
     hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
     points: [
-      [-2172.5, 2900.2], [-2215, 2945], [-2290, 2995], [-2348, 3070], [-2556.5, 3095], [-2765, 3120],
+      [-2172.5, 2900.2], [-2208, 2940], [-2238, 2990], [-2272, 3040], [-2318, 3066.4], [-2378, 3073.6], [-2450, 3082.2], [-2556.5, 3095], [-2765, 3120],
     ],
-    elev: [[0, 4.16], [152, 2.7], [247, 1.8], [667, 1.8]],
+    elev: [[0, 4.16], [130, 2.7], [215, 1.8], [680, 1.8]],
   },
   {
     id: 'port-shiomi', name: 'SHIOMI PORT ROAD', jp: '潮見港通り', cls: 'arterial', surface: 'asphalt',
     hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
     points: [
-      [2410, -2999.1], [2402, -3110], [2400, -3230], [2396, -3340], [2372, -3424], [2320, -3424], [2268, -3424],
+      [2410, -2999.1], [2402, -3110], [2404, -3230], [2412, -3340], [2412, -3394], [2403.2, -3415.2], [2382, -3424], [2350, -3424], [2320, -3424], [2268, -3424],
     ],
-    elev: [[0, 29.3], [111, 22.1], [231, 14.4], [341, 7.3], [429, 1.8], [533, 1.8]],
+    elev: [[0, 29.3], [111, 22.1], [231, 14.4], [341, 7.3], [410, 1.8], [560, 1.8]],
   },
   {
     id: 'port-nishiura', name: 'NISHIURA PORT ROAD', jp: '西浦港通り', cls: 'arterial', surface: 'asphalt',
     hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
     points: [
-      [-3204.7, 1892], [-3360, 1860], [-3540, 1895], [-3720, 1914], [-3720, 1832], [-3720, 1750],
+      [-3214.3, 1888], [-3360, 1860], [-3520, 1900], [-3620, 1942], [-3690, 1954], [-3711.2, 1945.2], [-3720, 1924], [-3720, 1890], [-3720, 1832], [-3720, 1750],
     ],
-    elev: [[0, 9.2], [523, 1.8], [687, 1.8]],
+    elev: [[0, 9.2], [500, 1.8], [740, 1.8]],
   },
 ];
 
@@ -857,15 +857,63 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-shiomi', name: 'SHIOMI CLIFF TRACK', jp: '潮見坂道', from: 'port-shiomi', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[2268, -3424], [2210, -3270], [2130, -3100], [2110, -2995], [2150, -2909.6]],
+    points: [[2268, -3424], [2210, -3270], [2130, -3100], [2110, -2995], [2147, -2914.1]],
     elev: [[0, 1.8], [165, 12.5], [353, 24.7], [460, 31.7], [554, 37.8]],
     why: 'second way out of SHIOMI fishing port to TOUGE PASS',
   },
   {
     id: 'sc-nishiura', name: 'NISHIURA SHORE TRACK', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'gravel', hw: 3.2,
-    points: [[-3720, 1750], [-3550, 1670], [-3360, 1600], [-3180, 1580], [-3072.3, 1647.9]],
+    points: [[-3720, 1750], [-3550, 1670], [-3360, 1600], [-3180, 1580], [-3077.7, 1643.9]],
     elev: [[0, 1.8], [699, 15.4]],
     why: 'second way out of NISHIURA fishing port to MINATO-DORI',
+  },
+  {
+    id: 'sc-kiri3', name: 'KIRI CHUTE', jp: '霧の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
+    chute: true, maxGrade: 0.24,
+    bumps: [{ at: [-2614.0, 727.0], height: 1.5, half: 13 }],
+    points: [[-2630.0, 968.3], [-2548.2, 886.0], [-2641.9, 800.7], [-2588.0, 659.1]],
+    elev: [[0, 71.0], [114, 89.0], [239, 108.8], [391, 131.1]],
+    why: 'cuts straight across the first three hairpins of KUROSHIO PASS',
+  },
+  {
+    id: 'sc-kasumi', name: 'KASUMI CHUTE', jp: '霞の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
+    chute: true, maxGrade: 0.24,
+    bumps: [{ at: [-2408.0, -851.0], height: 1.5, half: 13 }],
+    points: [[-2448.0, -594.2], [-2422.0, -761.5], [-2396.0, -928.7]],
+    elev: [[0, 222.5], [104, 238.0], [194, 249.0], [339, 265.0]],
+    why: 'drops straight across the upper hairpins east of KASUMI TUNNEL',
+  },
+  {
+    id: 'sc-yuki1', name: 'YUKI UPPER CHUTE', jp: '雪の上直下', from: 'shiramine', to: 'shiramine', surface: 'gravel', hw: 3.2,
+    chute: true, snow: true, maxGrade: 0.24,
+    bumps: [{ at: [-3007.5, -1934.9], height: 1.5, half: 13 }],
+    points: [[-2965.0, -1834.3], [-3080.0, -1904.7], [-2935.0, -1965.0], [-3070.0, -2028.7], [-2945.0, -2089.3], [-3072.0, -2151.4]],
+    elev: [[0, 317.1], [135, 297.6], [292, 281.7], [441, 263.2], [580, 248.6], [722, 232.0]],
+    why: 'cuts across the upper snow hairpins of SHIRAMINE PASS',
+  },
+  {
+    id: 'sc-yuki2', name: 'YUKI LOWER CHUTE', jp: '雪の下直下', from: 'shiramine', to: 'shiramine', surface: 'gravel', hw: 3.2,
+    chute: true, snow: true, maxGrade: 0.24,
+    bumps: [{ at: [-3012.5, -2236.2], height: 1.5, half: 13 }],
+    points: [[-2992.0, -2145.7], [-3080.0, -2203.8], [-2945.0, -2268.5], [-3070.0, -2326.7], [-2925.0, -2389.8], [-3045.0, -2451.8]],
+    elev: [[0, 237.7], [106, 225.8], [255, 206.8], [393, 190.6], [551, 176.3], [686, 157.7]],
+    why: 'cuts across the lower snow hairpins of SHIRAMINE PASS',
+  },
+  {
+    id: 'sc-kaze2', name: 'KAZE CHUTE', jp: '風の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
+    chute: true, maxGrade: 0.24,
+    bumps: [{ at: [987.8, -2731.6], height: 1.5, half: 13 }],
+    points: [[925.0, -2768.2], [1050.5, -2695.0], [1117.3, -2637.0], [1242.0, -2692.2]],
+    elev: [[0, 125.4], [145, 112.8], [234, 105.1], [370, 87.9]],
+    why: 'cuts across the east hairpins of KUROSHIO PASS above the pits',
+  },
+  {
+    id: 'sc-dam1', name: 'DAM CHUTE', jp: 'ダム直下', from: 'dam', to: 'dam', surface: 'gravel', hw: 3.2,
+    chute: true, maxGrade: 0.24,
+    bumps: [{ at: [-810.0, -2021.5], height: 1.5, half: 13 }],
+    points: [[-802.4, -2127.9], [-725.0, -2083.6], [-895.0, -1959.3], [-788.0, -1876.8]],
+    elev: [[0, 204.0], [89, 192.0], [300, 154.0], [435, 126.0]],
+    why: 'cuts leg by leg across the upper switchbacks of DAM ROAD',
   },
 ];
 

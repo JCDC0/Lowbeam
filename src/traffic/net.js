@@ -204,10 +204,10 @@ export class TrafficNet {
    * link to take, a U-turn, or null when the goal is straight ahead on this lane. Null when no
    * goal is within `maxCost`.
    * @param {Lane} lane @param {number} s @param {{ lane: Lane, s: number }[]} goals
-   * @param {{ maxCost?: number, uturn?: number }} [opts]
+   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean }} [opts]
    * @returns {{ cost: number, first: null | { link: Link } | { uturn: Lane, s: number } } | null}
    */
-  route(lane, s, goals, { maxCost = 2500, uturn = 0 } = {}) {
+  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false } = {}) {
     if (!goals.length) return null;
     // No way is shorter than the straight line.
     const { x, z } = this.sample(lane, s, _ra);
@@ -242,10 +242,12 @@ export class TrafficNet {
         if (ds >= -3) heap.push(cost + Math.max(0, ds), { lane: L, s: gs, first: st.first, done: true });
       }
       for (const link of L.mids) {
+        if (!chutes && link.lane.road.def.chute && !L.road.def.chute) continue;
         const ds = ahead(link.at);
         if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
       }
       for (const link of L.ends) {
+        if (!chutes && link.lane.road.def.chute && !L.road.def.chute) continue;
         const ds = ahead(link.at);
         if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
       }
@@ -434,7 +436,7 @@ export class TrafficNet {
             const on = this.lane(across.road.id, away, Math.min(lane.index, this.inner(/** @type {Lane} */ (this.lane(across.road.id, away, 0)))));
             if (on && !lane.ends.some((e) => e.lane === on)) {
               /** @type {Link} */
-              const over = { lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur ? 0 : 1 };
+              const over = { lane: on, ...this.turnEnds(lane, lane.length, on, 0, stopS), kind: 'turn', weight: across.road.def.spur || across.road.def.chute ? 0 : 1 };
               if (across.road.def.cls === 'ramp') lane.ends.unshift({ ...over, top: CROSS_TOP });
               else lane.ends.push(over);
             }
@@ -448,14 +450,14 @@ export class TrafficNet {
             const departLane = this.lane(road.id, back, this.turnLane(depart0, right));
             if (!departLane || tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) continue;
             const mid = Math.max(0, throughS - 2);
-            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
+            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && !road.def.chute && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
           }
         } else if (!this.betweenEnds(road, other, pEnd)) {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
           for (const t of this.joinTargets(other, hit.s, arrive, turnLimit)) {
             // Two roads that meet at a corner: round it, not through its point.
             const ends = cls !== 'ramp' && other.def.cls !== 'ramp' ? this.turnEnds(lane, lane.length, t.lane, t.s, Math.max(0, lane.length - TURN_EARLY)) : { at: lane.length, toS: t.s };
-            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur ? 0 : 1 });
+            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur || other.def.chute ? 0 : 1 });
           }
         }
       }

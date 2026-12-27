@@ -43,6 +43,88 @@ function walls(b, key, s) {
   }
 }
 
+/** @typedef {import('./kuroshio/harbors.js').RectStruct} RectStruct */
+
+/** The four of a house's posts and the like that stand mirrored. @param {(sx: number, sz: number) => void} f */
+const corners = (f) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) f(sx, sz); };
+
+/**
+ * A working house on a quay: stone foot, battened walls, a gabled tin roof with eaves, lit windows to the road, to the sea a roller door
+ * under an awning.
+ * @param {MeshBuilder} b @param {RectStruct} s @param {{ wall: string, frame: string, roof: string, glow: string }} look materials
+ */
+function hall(b, s, { wall, frame, roof, glow }) {
+  const [hw, hd] = [s.w / 2, s.d / 2];
+  const eave = s.h * 0.74;
+  const ridge = s.h * 1.14;
+  const [ox, oz] = [hw + 0.4, hd + 0.35];
+  const low = eave - ((ridge - eave) * 0.35) / hd;
+  b.push(s.x, s.y, s.z, s.yaw);
+  b.box('stone', 0, 0.28, 0, s.w + 0.16, 0.56, s.d + 0.16, { uvScale: 1 / REPEAT });
+  b.box(wall, 0, (0.56 + eave) / 2, 0, s.w, eave - 0.56, s.d);
+  for (const sx of [-1, 1]) b.tri(wall, [sx * hw, eave, sx * hd], [sx * hw, eave, -sx * hd], [sx * hw, ridge - 0.06, 0]);
+  corners((sx, sz) => b.box(frame, sx * hw, eave / 2, sz * hd, 0.2, eave, 0.2));
+  const n = Math.round(s.w / 1.3);
+  for (let i = 1; i < n; i++) b.box(frame, -hw + (s.w * i) / n, (0.56 + eave) / 2, -hd - 0.03, 0.09, eave - 0.56, 0.08);
+  for (const sz of [-1, 1]) {
+    b.quad(roof, [-sz * ox, low, sz * oz], [sz * ox, low, sz * oz], [sz * ox, ridge, 0], [-sz * ox, ridge, 0], [0, 0, s.w / 2, 1]);
+    b.quad(frame, [sz * ox, low - 0.05, sz * oz], [-sz * ox, low - 0.05, sz * oz], [-sz * ox, ridge - 0.05, 0], [sz * ox, ridge - 0.05, 0], [0, 0, 1, 1]);
+    b.box(frame, 0, low - 0.06, sz * oz, ox * 2, 0.16, 0.08, { bottom: true });
+    for (let i = 0; i <= n; i++) {
+      const x = -ox + 0.08 + ((ox * 2 - 0.16) * i) / n;
+      b.quad('steel', [x - sz * 0.05, low + 0.05, sz * oz], [x + sz * 0.05, low + 0.05, sz * oz], [x + sz * 0.05, ridge + 0.05, 0], [x - sz * 0.05, ridge + 0.05, 0], [0, 0, 1, 1]);
+    }
+  }
+  b.box('steel', 0, ridge + 0.02, 0, ox * 2, 0.12, 0.3, { bottom: true });
+  for (let i = 0; i < 3; i++) {
+    const x = (i - 1) * s.w * 0.29;
+    b.box(frame, x, eave - 0.85, -hd - 0.05, 1.3, 0.86, 0.1, { bottom: true });
+    b.box(i === 1 ? frame : glow, x, eave - 0.85, -hd - 0.09, 1.08, 0.64, 0.08, { bottom: true });
+    b.box(frame, x, eave - 0.85, -hd - 0.13, 0.06, 0.64, 0.05, { bottom: true });
+  }
+  const door = -s.w * 0.16;
+  b.box(frame, door, 1.4, hd + 0.05, s.w * 0.42 + 0.3, 2.8, 0.12);
+  for (let i = 0; i < 7; i++) b.box('steel', door, 0.32 + i * 0.36, hd + 0.1 + (i % 2) * 0.03, s.w * 0.42, 0.33, 0.08, { bottom: true });
+  b.box(glow, s.w * 0.27, 1.7, hd + 0.06, s.w * 0.2, 1.1, 0.1, { bottom: true });
+  for (const sx of [-1, 1]) b.box('steel', door + sx * s.w * 0.24, 1.36, hd + 1.35, 0.1, 2.72, 0.1);
+  b.quad(roof, [door - s.w * 0.28, 2.66, hd + 1.55], [door + s.w * 0.28, 2.66, hd + 1.55], [door + s.w * 0.28, 3.0, hd], [door - s.w * 0.28, 3.0, hd], [0, 0, 1, 1]);
+  b.quad(frame, [door + s.w * 0.28, 2.63, hd + 1.55], [door - s.w * 0.28, 2.63, hd + 1.55], [door - s.w * 0.28, 2.97, hd], [door + s.w * 0.28, 2.97, hd], [0, 0, 1, 1]);
+  b.cylinder('steel', hw * 0.55, ridge + 0.3, -hd * 0.4, 0.2, 1.1, 8, 'y');
+  b.cylinder('steel', hw * 0.55, ridge + 0.92, -hd * 0.4, 0.34, 0.16, 8, 'y');
+  b.cylinder('steel', hw + 0.12, eave / 2, -hd * 0.55, 0.07, eave, 6, 'y');
+  b.pop();
+}
+
+/** The chute the ice slides down to the boats, and the cooler on the roof. @param {MeshBuilder} b @param {RectStruct} s */
+function iceChute(b, s) {
+  b.push(s.x, s.y, s.z, s.yaw);
+  const [x, z0, z1] = [s.w * 0.36, s.d / 2 - 0.1, s.d / 2 + 3.1];
+  const [y0, y1] = [s.h * 0.7, 1.5];
+  for (const [dx, up, key] of /** @type {[number, number, string][]} */ ([[-0.32, 0.3, 'steel'], [0.32, 0.3, 'steel']])) {
+    b.quad(key, [x + dx, y1, z1], [x + dx, y0, z0], [x + dx, y0 + up, z0], [x + dx, y1 + up, z1], [0, 0, 1, 1]);
+    b.quad(key, [x + dx, y0, z0], [x + dx, y1, z1], [x + dx, y1 + up, z1], [x + dx, y0 + up, z0], [0, 0, 1, 1]);
+  }
+  b.quad('iceglow', [x - 0.32, y1 + 0.06, z1], [x + 0.32, y1 + 0.06, z1], [x + 0.32, y0 + 0.06, z0], [x - 0.32, y0 + 0.06, z0], [0, 0, 1, 1]);
+  b.quad('steel', [x + 0.32, y1, z1], [x - 0.32, y1, z1], [x - 0.32, y0, z0], [x + 0.32, y0, z0], [0, 0, 1, 1]);
+  for (const dx of [-0.3, 0.3]) b.box('steel', x + dx, 0.8, z1 - 0.3, 0.08, 1.6, 0.08);
+  b.box('steel', -s.w * 0.24, s.h * 1.14 + 0.35, 0, 1.7, 0.8, 1.1);
+  for (const dx of [-0.42, 0.42]) b.cylinder('trim', -s.w * 0.24 + dx, s.h * 1.14 + 0.8, 0, 0.34, 0.12, 10, 'y');
+  b.pop();
+}
+
+/** The net loft's upper gallery, its beam and the net that hangs from it to dry. @param {MeshBuilder} b @param {RectStruct} s */
+function hoist(b, s) {
+  b.push(s.x, s.y, s.z, s.yaw);
+  const [hd, y] = [s.d / 2, 3.3];
+  b.box('timber', 0, y, hd + 0.75, s.w, 0.14, 1.5, { bottom: true });
+  b.box('timber', 0, y + 1.0, hd + 1.44, s.w, 0.1, 0.08, { bottom: true });
+  for (let i = 0; i <= 8; i++) b.box('timber', -s.w / 2 + 0.05 + ((s.w - 0.1) * i) / 8, y + 0.5, hd + 1.44, 0.08, 1, 0.08);
+  for (const sx of [-1, 1]) b.box('trim', sx * (s.w / 2 - 0.1), y / 2, hd + 1.4, 0.18, y, 0.18);
+  b.box('steel', s.w * 0.3, s.h * 0.72, hd + 0.9, 0.2, 0.24, 2.6, { bottom: true });
+  for (let i = 0; i < 5; i++) b.box('netting', -s.w * 0.36 + i * s.w * 0.12, y + 0.55 - (i % 2) * 0.12, hd + 1.52, s.w * 0.1, 0.95 + (i % 3) * 0.2, 0.07, { bottom: true });
+  b.pop();
+}
+
 /** One block of the breakwater: four blunt legs from a middle, turned any way. */
 function tetrapod(b, x, y, z, r, rng) {
   const e = new THREE.Euler(rng.next() * 6.3, rng.next() * 6.3, rng.next() * 6.3);
@@ -129,31 +211,13 @@ function buildPortGeometry(b, p, rng) {
     b.pop();
   }
   if (p.iceHouse) {
-    const ih = p.iceHouse;
-    b.push(ih.x, ih.y, ih.z, ih.yaw);
-    b.box('concrete', 0, ih.h * 0.5, 0, ih.w, ih.h, ih.d, { bottom: true, uvScale: 1 / REPEAT });
-    b.box('steel', 0, ih.h + 0.18, 0, ih.w + 0.8, 0.36, ih.d + 0.9, { bottom: true });
-    b.box('iceglow', 0, 1.45, ih.d * 0.5 + 0.05, ih.w * 0.48, 2.3, 0.1, { bottom: true });
-    b.box('trim', 0, ih.h - 0.35, ih.d * 0.5 + 0.08, ih.w * 0.85, 0.55, 0.12, { bottom: true });
-    b.pop();
+    hall(b, p.iceHouse, { wall: 'plaster', frame: 'trim', roof: 'tin', glow: 'iceglow' });
+    iceChute(b, p.iceHouse);
   }
-  if (p.shed) {
-    const sh = p.shed;
-    b.push(sh.x, sh.y, sh.z, sh.yaw);
-    b.box('timber', 0, sh.h * 0.5, 0, sh.w, sh.h, sh.d, { bottom: true });
-    b.box('tin', 0, sh.h + 0.15, 0, sh.w + 0.7, 0.26, sh.d + 0.8, { bottom: true });
-    b.box('steel', -sh.w * 0.18, 1.15, sh.d * 0.5 + 0.05, sh.w * 0.34, 2.1, 0.1, { bottom: true });
-    b.pop();
-  }
+  if (p.shed) hall(b, p.shed, { wall: 'timber', frame: 'wood', roof: 'rust', glow: 'warm' });
   if (p.netLoft) {
-    const nl = p.netLoft;
-    b.push(nl.x, nl.y, nl.z, nl.yaw);
-    b.box('timber', 0, nl.h * 0.5, 0, nl.w, nl.h, nl.d, { bottom: true });
-    b.box('tin', 0, nl.h + 0.22, 0, nl.w + 0.9, 0.44, nl.d + 1.0, { bottom: true });
-    b.box('steel', 0, nl.h - 0.4, nl.d * 0.5 + 0.45, 0.26, 0.26, 1.1, { bottom: true });
-    b.box('warm', 0, nl.h * 0.68, nl.d * 0.5 + 0.06, 2.8, 1.4, 0.1, { bottom: true });
-    b.box('steel', -nl.w * 0.22, 1.4, nl.d * 0.5 + 0.05, 3.2, 2.6, 0.1, { bottom: true });
-    b.pop();
+    hall(b, p.netLoft, { wall: 'timber', frame: 'wood', roof: 'tin', glow: 'warm' });
+    hoist(b, p.netLoft);
   }
   for (const nr of p.netRacks) {
     b.push(nr.x, nr.y, nr.z, nr.yaw);
@@ -268,6 +332,8 @@ export function buildHarbors(h, grid, oceanUniforms = null) {
     timber: psxLambert({ color: 0x5c4632, baked: true }),
     wood: psxLambert({ color: 0x8a6842, baked: true }),
     tin: psxLambert({ color: 0x5a6268, baked: true }),
+    rust: psxLambert({ color: 0x8c4a34, baked: true }),
+    plaster: psxLambert({ map: concreteTexture(), color: 0xe2dccb, baked: true }),
     trim: psxLambert({ color: 0x2c6096, baked: true }),
     netting: psxLambert({ color: 0x284038, baked: true }),
     kelp: psxLambert({ color: 0x22381c, baked: true }),

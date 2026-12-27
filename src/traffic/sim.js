@@ -20,7 +20,7 @@ import { TOTAL_HIT, batter, breakUp, flatTop, flatten, flattenUnder } from './br
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
-import { DAMAGE, health, unitDamage, unitHealthScale } from '../police/units.js';
+import { DAMAGE, canTakeChute, health, unitDamage, unitHealthScale } from '../police/units.js';
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
 import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
@@ -689,7 +689,7 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (lane.road.def.spur || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
+      if (lane.road.def.spur || lane.road.def.chute || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
       // Nor in a crossing somebody else is driving through.
       if (this.agents.some((o) => o.lane?.road !== lane.road && Math.hypot(o.x - q.x, o.z - q.z) < CROSS_ROOM && Math.abs(o.y - q.y) < 3)) continue;
       const kind = lane.road.def.traffic?.length ? this.pickKindForRoad(lane.cls, lane.road.def.traffic) : this.pickKind(lane.cls);
@@ -753,12 +753,13 @@ export class TrafficSim {
       const lane = pick ? pick.lane : this.pickLane();
       const s = pick ? pick.s : this.rng.next() * lane.length;
       if (this.rallyRoad && lane.road.id === this.rallyRoad) continue;
+      if (lane.road.def.chute && !canTakeChute(kind)) continue;
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
       // As near as a civilian may appear, no patrol does where the player looks.
       if (this.crowded(lane, s, 30) || (d < SPAWN_MIN && this.watched(q, player))) continue;
-      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST })) continue;
+      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST, chutes: canTakeChute(kind) })) continue;
       const factor = this.rng.range(kind.speed[0], kind.speed[1]);
       const a = /** @type {Agent} */ ({
         id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: lane.limit * factor * 0.9, factor,
@@ -1192,7 +1193,8 @@ export class TrafficSim {
     a.end = null;
     const isLong = a.kind.length > 12;
     const stay = !!a.kind.stayOnTraffic;
-    const ends = a.lane.ends.filter((e) => (!isLong || !keepsOff(e.lane)) && (!stay || allowsKind(e.lane, a.kind.id)));
+    const allowChute = isUnit(a.kind) && canTakeChute(a.kind);
+    const ends = a.lane.ends.filter((e) => (!isLong || !keepsOff(e.lane)) && (!stay || allowsKind(e.lane, a.kind.id)) && (allowChute || !e.lane.road.def.chute));
     if (ends.length) {
       let t = this.rng.next() * ends.reduce((x, e) => x + e.weight, 0);
       a.end = ends[ends.length - 1];
@@ -1211,11 +1213,13 @@ export class TrafficSim {
     a.plan = null;
     const isLong = a.kind.length > 12;
     const stay = !!a.kind.stayOnTraffic;
+    const allowChute = isUnit(a.kind) && canTakeChute(a.kind);
     // Street racers stay on the loop.
     for (const m of this.isRival(a) ? [] : a.lane.mids) {
       if (m.at <= a.s) continue;
       if (isLong && keepsOff(m.lane)) continue;
       if (stay && !allowsKind(m.lane, a.kind.id)) continue;
+      if (!allowChute && m.lane.road.def.chute) continue;
       if (this.rng.chance(m.weight)) {
         a.plan = m;
         break;
@@ -3503,8 +3507,9 @@ export class TrafficSim {
     }
     const d = Math.hypot(player.x - a.x, player.z - a.z);
     const level = player.y === undefined || Math.abs(a.y - player.y) < 3;
+    const blockChute = goals.length > 0 && goals.every((g) => g.lane.road.def.chute) && !canTakeChute(a.kind);
     if (a.dropped && d < CHASE_RANGE) a.dropped = false;
-    if (!search && (d < CHASE_RANGE || a.dropped) && (level || a.dropped)) {
+    if (!search && !blockChute && (d < CHASE_RANGE || a.dropped) && (level || a.dropped)) {
       const clear = !this.clear || this.clear(a, player);
       a.blind = clear ? 0 : (a.blind || 0) + dt;
       if (clear || (a.free && a.blind < BLIND_TIME)) {
@@ -3980,7 +3985,23 @@ export class TrafficSim {
     a.routeTimer = ROUTE_EVERY;
     a.routeLane = a.lane;
     if (!goals.length) return;
-    const r = this.net.route(a.lane, a.s, goals, { maxCost: ROUTE_MAX, uturn: UTURN_COST });
+    const allowChute = canTakeChute(a.kind);
+    let targets = goals;
+    if (!allowChute && targets.every((g) => g.lane.road.def.chute)) {
+      const exits = [];
+      const seen = new Set();
+      for (const g of targets) {
+        for (const l of this.net.byRoad.get(g.lane.road.id) || []) {
+          for (const e of l.ends) {
+            if (e.lane.road.def.chute || seen.has(e.lane)) continue;
+            seen.add(e.lane);
+            exits.push({ lane: e.lane, s: e.toS });
+          }
+        }
+      }
+      if (exits.length) targets = exits;
+    }
+    const r = this.net.route(a.lane, a.s, targets, { maxCost: ROUTE_MAX, uturn: UTURN_COST, chutes: allowChute });
     if (!r) {
       a.noRoute = (a.noRoute || 0) + 1;
       const p = this.playerHistory[this.playerHistory.length - 1];

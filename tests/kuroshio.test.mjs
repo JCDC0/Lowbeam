@@ -250,9 +250,9 @@ test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('34 gravel shortcuts all meet asphalt at both ends', () => {
+test('40 gravel shortcuts all meet asphalt at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.equal(shortcuts.length, 34, `expected 34 shortcuts, got ${shortcuts.length}`);
+  assert.equal(shortcuts.length, 40, `expected 40 shortcuts, got ${shortcuts.length}`);
   for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);
@@ -284,7 +284,7 @@ test('5 jumps on the roads and one in the yard of every long track, with clear r
     }
   }
   console.log(`jumps (${jumps.length}):`, jumps);
-  assert.equal(jumps.length, 19, `expected 19 jumps, got ${jumps.length}`);
+  assert.equal(jumps.length, 25, `expected 25 jumps, got ${jumps.length}`);
 });
 
 test('at least 60 percent of kuroshio has open sea within 250 m on the sea side', () => {

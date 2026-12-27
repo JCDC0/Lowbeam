@@ -338,9 +338,9 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
   };
 
   if (def.style === 'tala') {
-    port.iceHouse = addStruct(42, 3.2, 9.2, 5.2, 4.4);
+    port.iceHouse = addStruct(42, 3.7, 9.2, 5.2, 4.4);
     lights.push({ x: port.iceHouse.x + vx * 3.8, y: top + 2.8, z: port.iceHouse.z + vz * 3.8, c: [1.4, 2.0, 2.5], range: 18, spot: 0 });
-    port.shed = addStruct(92, 3.0, 10.4, 4.8, 3.8);
+    port.shed = addStruct(92, 3.6, 10.4, 4.8, 3.8);
     for (const u of [192, 206, 308, 322]) port.netRacks.push(addStruct(u, 2.3, 6.2, 1.2, 2.5));
     for (const u of [58, 108, 174, 232, 290, 344]) port.crateStacks.push(addStruct(u, 2.2, 2.4, 1.6, 1.25));
     const [slx, slz] = qpt(port, 372, depth);
@@ -357,20 +357,20 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
       lights.push(...life.lights);
     }
   } else if (def.style === 'shiomi') {
-    port.iceHouse = addStruct(20, 2.3, 7.0, 4.0, 3.8);
+    port.iceHouse = addStruct(20, 2.9, 7.0, 4.0, 3.8);
     lights.push({ x: port.iceHouse.x + vx * 3.0, y: top + 2.4, z: port.iceHouse.z + vz * 3.0, c: [1.3, 1.85, 2.2], range: 16, spot: 0 });
-    port.shed = addStruct(44, 2.2, 7.6, 3.8, 3.3);
+    port.shed = addStruct(44, 2.8, 7.6, 3.8, 3.3);
     port.netRacks.push(addStruct(62, 1.9, 5.2, 1.1, 2.3));
     for (const u of [74, 82, 90]) port.seaweedRacks.push(addStruct(u, 2.0, 4.4, 1.0, 2.1));
     for (const u of [32, 54]) port.crateStacks.push(addStruct(u, 1.9, 2.0, 1.3, 1.1));
     const [slx, slz] = qpt(port, 90, depth);
     port.slip = { x: slx, z: slz, yaw: yawSea, w: 9, len: 11, top, bottom: -0.9 };
   } else if (def.style === 'nishiura') {
-    port.netLoft = addStruct(28, 3.1, 12.0, 5.6, 6.4);
+    port.netLoft = addStruct(28, 3.7, 12.0, 5.6, 6.4);
     lights.push({ x: port.netLoft.x + vx * 4.0, y: top + 3.8, z: port.netLoft.z + vz * 4.0, c: [1.7, 1.3, 0.78], range: 19, spot: 0 });
-    port.iceHouse = addStruct(64, 2.7, 8.6, 4.6, 4.2);
+    port.iceHouse = addStruct(64, 3.2, 8.6, 4.6, 4.2);
     lights.push({ x: port.iceHouse.x + vx * 3.4, y: top + 2.6, z: port.iceHouse.z + vz * 3.4, c: [1.4, 1.95, 2.4], range: 18, spot: 0 });
-    port.shed = addStruct(94, 2.6, 9.2, 4.4, 3.8);
+    port.shed = addStruct(94, 3.1, 9.2, 4.4, 3.8);
     for (const u of [114, 128]) port.netRacks.push(addStruct(u, 2.1, 5.8, 1.1, 2.5));
     for (const u of [46, 80, 138]) port.crateStacks.push(addStruct(u, 2.0, 2.2, 1.4, 1.2));
     const [slx, slz] = qpt(port, 148, depth);

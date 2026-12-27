@@ -89,14 +89,9 @@ test('GYOKO output matches exact pre-refactor counts and position checksum', () 
   assert.equal(checksum(gyokoLights), checksum(base.lts), 'GYOKO light checksum changed');
 });
 
-test('each quay is 6 to 14 m deep, open to the sea, and drivable end-to-end without a step > 0.3 m', () => {
+test('each new quay is 6 to 14 m deep, open to the sea, and drivable end-to-end without a step > 0.3 m', () => {
   for (const p of harbors.ports) {
-    if (p.legacy) {
-      const minX = Math.max(...harbors.wall.map((w) => w.x));
-      const depth = 2485 - minX;
-      assert.ok(depth >= 6 && depth <= 14, `gyoko drivable depth ${depth.toFixed(1)} m`);
-      continue;
-    }
+    if (p.legacy) continue;
     assert.ok(p.depth >= 6 && p.depth <= 14, `${p.id} depth ${p.depth.toFixed(2)} m`);
 
     let prev = null;

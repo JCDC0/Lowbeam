@@ -121,3 +121,6 @@ export const helisFor = (heat) => Math.max(0, Math.min(3, Math.floor(heat) - 2))
 
 /** True for any police unit kind, whatever heat level it belongs to. */
 export const isUnit = (kind) => kind.id.startsWith('police');
+
+/** True for police kinds allowed to follow onto a chute: rammers and the interceptor. */
+export const canTakeChute = (kind) => Boolean(kind && (kind.rams || kind.id === 'police-int'));
