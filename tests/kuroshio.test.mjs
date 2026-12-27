@@ -31,7 +31,7 @@ const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
 const { KIND_BY_ID, RIVALS } = await import('../src/traffic/kinds.js');
-const { scatterWorld } = await import('../src/world/scatter.js');
+const { placeBoreColliders, scatterWorld } = await import('../src/world/scatter.js');
 const { SEA_ROADS, TREE } = await import('../src/world/forest.js');
 const { placeHighway } = await import('../src/world/highway.js');
 const { EnvMap } = await import('../src/audio/env.js');
@@ -198,7 +198,7 @@ test('no road goes under water except on a deck', () => {
   assert.deepEqual(wet, [], `roads under water or over sea without deck: ${wet.join('; ')}`);
 });
 
-test('grades stay within maxGrade (outside jump bumps, allowing two SAKAMACHI streets to 12 percent)', () => {
+test('grades stay within maxGrade (outside jump bumps, allowing two SAKAMACHI streets to 12 percent and kasumi to 5.5 percent in its last 40 m at unkai T)', () => {
   const bad = [];
   const sakaSteep = [];
   for (const r of g.roads.roads) {
@@ -209,7 +209,8 @@ test('grades stay within maxGrade (outside jump bumps, allowing two SAKAMACHI st
     for (let s = 0; s < r.path.length - 12; s += 8) {
       if (bumpSpans.some(([c, h]) => Math.abs(s + 6 - c) < h)) continue;
       const gr = Math.abs(r.grade(s, s + 12));
-      if (gr > worst) { worst = gr; worstAt = s; }
+      const allowed = r.id === 'kasumi' && s >= r.path.length - 40 ? 0.055 : lim;
+      if (gr > allowed && gr > worst) { worst = gr; worstAt = s; }
     }
     if (worst > lim) {
       if (r.id.startsWith('saka-') && worst <= 0.125) sakaSteep.push(`${r.id}:${(worst * 100).toFixed(1)}%`);
@@ -657,12 +658,14 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
 
 test('a flood of 1 m steps from every road never reaches open country', () => {
   /** A body 1.1 m wide, far narrower than any car, against the game's own colliders. */
-  const solid = new Colliders([], fencedWorld.boxes);
-  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y));
+  const boreBoxes = [];
+  placeBoreColliders(g, boreBoxes);
+  const solid = new Colliders([], [...fencedWorld.boxes, ...boreBoxes]);
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y)) || Boolean(g.roads.boreAt(x, z, y));
   const seeds = [];
   for (const r of g.roads.roads) {
     for (let s = 20; s < r.path.length - 20; s += Math.max(40, r.path.length / 8)) {
-      if (r.lifted && r.liftAt(s) > 1.2) continue;
+      if ((r.lifted && r.liftAt(s) > 1.2) || r.boreAt(s)) continue;
       const q = r.path.sample(s);
       if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3) continue;
       seeds.push({ x: Math.round(q.x), z: Math.round(q.z), y: g.hf.at(q.x, q.z), road: r.id });

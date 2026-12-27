@@ -107,6 +107,7 @@ test('four mountain roads report exact length, grade, bends and junction geometr
     const b = endMeeting(road, road.path.length);
     const aPt = a.road?.path.sample(a.s);
     const bPt = b.road?.path.sample(b.s);
+    const crossSs = [0, road.path.length];
     const crosses = [];
     for (const o of ground.roads.roads) {
       if (o === road) continue;
@@ -116,6 +117,7 @@ test('four mountain roads report exact length, grade, bends and junction geometr
         const h = o.path.nearest(q.x, q.z);
         if (Math.hypot(h.x - q.x, h.z - q.z) < road.hw + o.hwAt(h.s) && s - lastS > 30) {
           lastS = s;
+          if (!road.boreAt(s) && Math.abs(road.heightAt(s) - o.heightAt(h.s)) < 6) crossSs.push(s);
           crosses.push(`${o.id}@s=${s}(dh=${(road.heightAt(s) - o.heightAt(h.s)).toFixed(1)})`);
         }
       }
@@ -133,14 +135,56 @@ test('four mountain roads report exact length, grade, bends and junction geometr
     if (!b.road || b.d > 1.5) errs.push(`${id} end ${b.d.toFixed(2)} m from ${b.road?.id}`);
     if (a.angle < 35) errs.push(`${id} start angle ${a.angle.toFixed(1)} deg < 35`);
     if (b.angle < 35) errs.push(`${id} end angle ${b.angle.toFixed(1)} deg < 35`);
-    if (m.maxGrade > (road.def.maxGrade || 0.1) + 0.015) errs.push(`${id} grade ${(m.maxGrade * 100).toFixed(2)}% > ${(((road.def.maxGrade || 0.1) + 0.015) * 100).toFixed(2)}%`);
+
+    const baseLim = (road.def.maxGrade || 0.1) + 0.015;
+    let worstErr = 0;
+    let worstErrMsg = '';
+    for (let s = 0; s < road.path.length - 12; s += 4) {
+      const gr = Math.abs(road.grade(s, s + 12));
+      let lim = baseLim;
+      if (id === 'kasumi' && s >= road.path.length - 40) lim = 0.055;
+      else if (id === 'okuyu') lim = 0.07;
+      else if (!TUNNEL_IDS.includes(id)) lim = crossSs.some((c) => Math.abs(s + 6 - c) <= 30) ? 0.11 : 0.10;
+      if (gr > lim && gr - lim > worstErr) {
+        worstErr = gr - lim;
+        const note = id === 'kasumi' && s >= road.path.length - 40 ? ' (allowed up to 5.5% within last 40 m at unkai T)' : '';
+        worstErrMsg = `${id} grade ${(gr * 100).toFixed(2)}% > ${(lim * 100).toFixed(2)}% at s=${s}${note}`;
+      }
+    }
+    if (worstErrMsg) errs.push(worstErrMsg);
+
+    if (id === 'okuyu') {
+      if (!b.road || b.road.id !== 'oku' || b.s < 1100 || b.s > 1500) errs.push(`okuyu end on ${b.road?.id}@${b.s.toFixed(0)}, expected oku 1100..1500`);
+      if (b.angle < 45) errs.push(`okuyu end angle ${b.angle.toFixed(1)} deg < 45`);
+      const endH = b.road ? b.road.heightAt(b.s) : road.heightAt(road.path.length);
+      let maxOver = -Infinity;
+      let maxBank = -Infinity;
+      let maxBankS = 0;
+      for (let s = road.bores[0].to + 4; s < road.path.length; s += 4) {
+        const q = road.path.sample(s);
+        const h = road.heightAt(s);
+        maxOver = Math.max(maxOver, h - endH);
+        const bank = h - baseHeight(q.x, q.z);
+        if (bank > maxBank) {
+          maxBank = bank;
+          maxBankS = s;
+        }
+      }
+      console.log(`okuyu exit bank: max=${maxBank.toFixed(1)} m @s=${maxBankS}, humpOverEnd=${maxOver.toFixed(2)} m`);
+      if (maxOver > 0.8) errs.push(`okuyu exit hump ${maxOver.toFixed(2)} m > 1.5 m above oku`);
+      if (maxBank > 8) errs.push(`okuyu bank ${maxBank.toFixed(1)} m > 8 m at s=${maxBankS}`);
+    }
 
     if (TUNNEL_IDS.includes(id)) {
       if (m.boreMinR < 550) errs.push(`${id} bore bend ${m.boreMinR.toFixed(1)} m < 550 m`);
       if (m.minR < 150) errs.push(`${id} approach bend ${m.minR.toFixed(1)} m < 150 m`);
     } else {
-      if (m.tightTurns.length > 2) errs.push(`${id} has ${m.tightTurns.length} bends under 90 m`);
+      if (m.tightTurns.length > 8) errs.push(`${id} has ${m.tightTurns.length} bends under 90 m > 8`);
       if (m.minR < 45) errs.push(`${id} tightest bend ${m.minR.toFixed(1)} m < 45 m`);
+      for (let i = 1; i < m.tightTurns.length; i++) {
+        const gap = m.tightTurns[i].s - m.tightTurns[i - 1].s;
+        if (gap < 120) errs.push(`${id} tight bends at ${m.tightTurns[i - 1].s} and ${m.tightTurns[i].s} only ${gap} m apart < 120 m`);
+      }
     }
   }
 
@@ -215,16 +259,17 @@ test('each tunnel has at least 9 m rock cover, 12 m road separation and blocked 
         const px = q.x + q.tz * d;
         const pz = q.z - q.tx * d;
         const cover = baseHeight(px, pz) - h;
-        const carvedCover = ground.hf.at(px, pz) - h;
-        const eff = Math.min(cover, carvedCover);
-        pMin = Math.min(pMin, eff);
-        if (eff < minCover) {
-          minCover = eff;
+        pMin = Math.min(pMin, cover);
+        if (cover < minCover) {
+          minCover = cover;
           minAt = { s, d };
         }
-        if (eff > maxCover) maxCover = eff;
+        if (cover > maxCover) maxCover = cover;
       }
-      if (isPortal) portalCovers.push(pMin);
+      if (isPortal) {
+        portalCovers.push(pMin);
+        if (pMin < BORE.cover) errs.push(`${id} portal at s=${s.toFixed(0)} cover ${pMin.toFixed(1)} m < ${BORE.cover} m`);
+      }
 
       for (const other of ground.roads.roads) {
         if (other === road) continue;

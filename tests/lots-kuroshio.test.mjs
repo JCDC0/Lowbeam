@@ -147,6 +147,7 @@ test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a 
     const reach = ((PACE[r.def.cls] ?? 40) * 20) / 2;
     const near = [...GARAGES, ...PITS].filter((p) => (r.def.cls === 'expressway' ? p.road === r : p.road.def.cls !== 'expressway'));
     for (let s = 0; s < r.path.length; s += 25) {
+      if (r.boreAt(s)) continue;
       const q = { ...r.path.sample(s) };
       all++;
       if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 1.1)) far++;
