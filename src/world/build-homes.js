@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 import { HOME_ATLAS, stripV, STRIPS, tileUv } from '../render/home-atlas.js';
-import { FLAT_FLOOR, FLOOR, GROUND, L1, homeShape } from './homes.js';
+import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, homeShape, isTalaHome } from './homes.js';
 import { WALLS } from './plots.js';
 
 /** @typedef {import('../render/builder.js').MeshBuilder} MeshBuilder */
@@ -1207,6 +1207,10 @@ function plot(fine, bd, rng) {
  * @param {MeshBuilder} base what makes its shape @param {MeshBuilder} fine what is seen from near by @param {Building} bd
  */
 export function addHome(base, fine, bd) {
+  if (isTalaHome(bd)) {
+    addTalaHome(base, fine, bd);
+    return;
+  }
   const s = homeShape(bd);
   const rng = makeRng(bd.seed);
   /** @type {Kit} */
@@ -1219,4 +1223,483 @@ export function addHome(base, fine, bd) {
   else if (s.kind === 'walkup') walkup(k, s, bd);
   else apartment(k, s, bd);
   plot(fine, bd, makeRng(bd.seed ^ 0x51));
+}
+
+const TALA_TIMBER = 0x5e442c;
+const TALA_DARK_IRON = 0x262a30;
+const TALA_BARRELS = [0x2a6aa8, 0x2e7d5e, 0x9c462e, 0x6c7278];
+const TALA_TARPS = [0x2c6db5, 0xd4682a, 0x2a8860];
+
+/** @param {Kit} k @param {Side} side @param {number} mid @param {number} y @param {number} w @param {number} h @param {number} at @param {number} maxOut @param {boolean} [bars] */
+function talaWin(k, side, mid, y, w, h, at, maxOut, bars = true) {
+  const tile = k.rng.next() < k.lit ? 'talaWinWarm' : k.rng.pick(['talaWinDark0', 'talaWinDark1', 'talaWinJalousie']);
+  const off = Math.min(0.035, Math.max(0.01, maxOut - 0.01));
+  const pos = at + (side === 'f' || side === 'r' ? off : -off);
+  k.b.tile(...k.b.rect(side, mid - w / 2, mid + w / 2, pos, y, y + h), tile, WHITE);
+  const out = Math.min(0.16, Math.max(0, maxOut - 0.02));
+  if (out > 0.03) {
+    k.d.proud(side, mid - w / 2 - 0.05, mid + w / 2 + 0.05, y - 0.07, y, at, Math.min(0.1, out), 0x483828, 'ft');
+    k.d.proud(side, mid - w / 2 - 0.08, mid + w / 2 + 0.08, y + h, y + h + 0.07, at, out, 0x5c4632, 'ftb');
+    if (bars && side === 'f' && out > 0.06) {
+      const bz = at + 0.055;
+      for (const frac of [-0.28, 0.28]) {
+        const bx = mid + w * frac;
+        k.b.box(bx - 0.02, bx + 0.02, y, y + h, bz, bz + 0.025, TALA_DARK_IRON, 'flr');
+      }
+      k.b.box(mid - w / 2, mid + w / 2, y + h * 0.48, y + h * 0.48 + 0.035, bz, bz + 0.025, TALA_DARK_IRON, 'ftb');
+    }
+  }
+}
+
+/** @param {Kit} k @param {number} x @param {number} z @param {number} y0 @param {number} maxOut */
+function talaDoor(k, x, z, y0, maxOut) {
+  const tile = k.rng.pick(['talaDoorWood', 'talaDoorPly', 'talaDoorCurtain', 'talaDoorGrille']);
+  const off = Math.min(0.035, Math.max(0.01, maxOut - 0.01));
+  k.b.tile(...k.b.rect('f', x - 0.46, x + 0.46, z + off, y0 + 0.06, y0 + 1.98), tile, WHITE);
+  if (maxOut > 0.1) {
+    const step = Math.min(0.32, maxOut - 0.02);
+    if (y0 < 0.1) k.d.box(x - 0.56, x + 0.56, 0, 0.12, z, z + step, 0x8e8a80, 'ftlr');
+    k.d.box(x - 0.54, x + 0.54, y0 + 1.98, y0 + 2.08, z, z + Math.min(0.24, step), 0x4a3828, 'ftb');
+  }
+}
+
+/**
+ * Tilted corrugated tin roof slab held strictly inside `[x0, x1] x [z0, z1]`, returning its height at `(x, z)`.
+ * @param {Kit} k @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
+ * @param {number} yBack @param {number} yFront @param {number} tilt @param {number} tint
+ * @returns {(x: number, z: number) => number}
+ */
+function tinSheet(k, x0, x1, z0, z1, yBack, yFront, tilt, tint) {
+  const mx = (x0 + x1) / 2;
+  const h = (/** @type {number} */ x, /** @type {number} */ z) => {
+    const t = (z - z0) / Math.max(0.1, z1 - z0);
+    return yBack + (yFront - yBack) * t + (x - mx) * tilt;
+  };
+  const q = /** @type {V3[]} */ ([[x0, h(x0, z1), z1], [x1, h(x1, z1), z1], [x1, h(x1, z0), z0], [x0, h(x0, z0), z0]]);
+  const thick = 0.08;
+  k.b.slope(q.map(([x, y, z]) => /** @type {V3} */ ([x, y + thick, z])), 'tin', tint, 0.88, 1.08);
+  k.d.tile(q[3], q[2], q[1], q[0], 'plain', 0x3b3530, 0.52);
+  for (let i = 0; i < 4; i++) {
+    const [p, r] = [q[i], q[(i + 1) % 4]];
+    k.b.tile([p[0], p[1] - 0.02, p[2]], [r[0], r[1] - 0.02, r[2]], [r[0], r[1] + thick, r[2]], [p[0], p[1] + thick, p[2]], 'plain', tint, 0.62, 0.78);
+  }
+  return h;
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} [r] @param {number} [h] */
+function roofTire(k, x, y, z, r = 0.28, h = 0.17) {
+  const sides = 6;
+  const [u0, v0, u1, v1] = tileOf('talaTire');
+  const bot = [];
+  const top = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    bot.push(/** @type {V3} */ ([x + Math.cos(a) * r, y + 0.06, z + Math.sin(a) * r]));
+    top.push(/** @type {V3} */ ([x + Math.cos(a) * r, y + 0.06 + h, z + Math.sin(a) * r]));
+  }
+  const c = tone(WHITE, 0.9);
+  const cTop = tone(WHITE, 1.05);
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    k.d.face([bot[j], bot[i], top[i], top[j]], [c, c, cTop, cTop], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  }
+  const hole = tone(0x101214, 1);
+  for (let i = 1; i < sides - 1; i++) {
+    k.d.face([top[0], top[i + 1], top[i]], [hole, cTop, cTop], [[u0, v0], [u1, v0], [u0, v1]]);
+  }
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} s */
+function roofStone(k, x, y, z, s = 0.18) {
+  const c = 0x8a867e;
+  k.d.box(x - s, x + s, y + 0.05, y + 0.05 + s * 0.9, z - s * 0.8, z + s * 0.8, c, 'fklrt');
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} tint */
+function waterBarrel(k, x, y, z, tint) {
+  const sides = 8;
+  const r = 0.27;
+  const h = 0.84;
+  const [u0, v0, u1, v1] = tileOf('talaBarrel');
+  for (let i = 0; i < sides; i++) {
+    const a0 = (i / sides) * Math.PI * 2;
+    const a1 = ((i + 1) / sides) * Math.PI * 2;
+    const p0 = /** @type {V3} */ ([x + Math.cos(a0) * r, y, z + Math.sin(a0) * r]);
+    const p1 = /** @type {V3} */ ([x + Math.cos(a1) * r, y, z + Math.sin(a1) * r]);
+    const p2 = /** @type {V3} */ ([x + Math.cos(a1) * r, y + h, z + Math.sin(a1) * r]);
+    const p3 = /** @type {V3} */ ([x + Math.cos(a0) * r, y + h, z + Math.sin(a0) * r]);
+    const s0 = u0 + ((u1 - u0) * i) / sides;
+    const s1 = u0 + ((u1 - u0) * (i + 1)) / sides;
+    const lo = tone(tint, 0.78);
+    const hi = tone(tint, 1.08);
+    k.d.face([p1, p0, p3, p2], [lo, lo, hi, hi], [[s1, v0], [s0, v0], [s0, v1], [s1, v1]]);
+  }
+  const lid = tone(tint, 0.6);
+  const mid = /** @type {V3} */ ([x, y + h + 0.02, z]);
+  for (let i = 0; i < sides; i++) {
+    const a0 = (i / sides) * Math.PI * 2;
+    const a1 = ((i + 1) / sides) * Math.PI * 2;
+    k.d.face([[x + Math.cos(a1) * (r + 0.02), y + h, z + Math.sin(a1) * (r + 0.02)], [x + Math.cos(a0) * (r + 0.02), y + h, z + Math.sin(a0) * (r + 0.02)], mid], [lid, lid, tone(tint, 0.85)], [[u0, v0], [u1, v0], [u0, v1]]);
+  }
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z */
+function satelliteDish(k, x, y, z) {
+  k.d.box(x - 0.03, x + 0.03, y - 0.05, y + 0.45, z - 0.03, z + 0.03, 0x70767c, 'fklr');
+  const cx = x;
+  const cy = y + 0.56;
+  const cz = z + 0.08;
+  const r = 0.3;
+  const [u0, v0, u1, v1] = tileOf('talaDish');
+  const center = /** @type {V3} */ ([cx, cy, cz - 0.06]);
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i / 6) * Math.PI * 2;
+    const a1 = ((i + 1) / 6) * Math.PI * 2;
+    const p0 = /** @type {V3} */ ([cx + Math.cos(a0) * r, cy + Math.sin(a0) * r, cz + 0.04]);
+    const p1 = /** @type {V3} */ ([cx + Math.cos(a1) * r, cy + Math.sin(a1) * r, cz + 0.04]);
+    k.d.face([center, p0, p1], [tone(WHITE, 0.9), tone(WHITE, 1.05), tone(WHITE, 1.0)], [[(u0 + u1) / 2, (v0 + v1) / 2], [u0, v0], [u1, v1]]);
+    k.d.face([center, p1, p0], [tone(0x52585e, 0.7), tone(0x62686e, 0.8), tone(0x62686e, 0.8)], [[u0, v0], [u1, v0], [u0, v1]]);
+  }
+  k.d.box(cx - 0.02, cx + 0.02, cy - 0.14, cy - 0.1, cz + 0.02, cz + 0.24, 0x484e54, 'ftlr');
+  k.d.box(cx - 0.04, cx + 0.04, cy - 0.1, cy - 0.02, cz + 0.2, cz + 0.28, 0xc8ccd0, 'fklrt');
+}
+
+/** @param {Kit} k @param {number} x @param {number} y0 @param {number} y1 @param {number} z @param {number} mastTop @param {number} wireToX */
+function wireDrop(k, x, y0, y1, z, mastTop, wireToX) {
+  k.d.box(x - 0.035, x + 0.035, y0, y1, z, z + 0.06, 0x484c52, 'flr');
+  k.d.box(x - 0.09, x + 0.09, y0 + 1.35, y0 + 1.65, z, z + 0.1, WHITE, 'ftlr', 'meter');
+  k.d.box(x - 0.025, x + 0.025, y1 - 0.1, mastTop, z - 0.02, z + 0.04, METAL, 'fklr');
+  const wx = wireToX;
+  k.d.tile([x, mastTop - 0.1, z], [wx, mastTop - 0.35, z - 0.12], [wx, mastTop - 0.32, z - 0.12], [x, mastTop - 0.07, z], 'plain', 0x1a1c20, 1);
+  k.d.tile([wx, mastTop - 0.35, z - 0.12], [x, mastTop - 0.1, z], [x, mastTop - 0.07, z], [wx, mastTop - 0.32, z - 0.12], 'plain', 0x1a1c20, 1);
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z */
+function bareBulb(k, x, y, z) {
+  k.d.box(x - 0.015, x + 0.015, y + 0.07, y + 0.24, z - 0.015, z + 0.015, 0x202226, 'fklr');
+  k.b.box(x - 0.065, x + 0.065, y - 0.06, y + 0.07, z - 0.065, z + 0.065, WHITE, 'fklrb', 'talaBulbWarm');
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} w @param {'green' | 'pink'} color */
+function shopTube(k, x, y, z, w, color) {
+  const tile = color === 'green' ? 'talaTubeGreen' : 'talaTubePink';
+  k.b.box(x - w / 2, x + w / 2, y + 0.04, y + 0.09, z - 0.05, z + 0.05, 0x3a3e44, 'ftlr');
+  k.b.box(x - w / 2 + 0.04, x + w / 2 - 0.04, y - 0.025, y + 0.04, z - 0.035, z + 0.035, WHITE, 'fklrb', tile);
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} w @param {number} h @param {string} signTile */
+function talaSignBoard(k, x, y, z, w, h, signTile) {
+  k.b.box(x - w / 2 - 0.04, x + w / 2 + 0.04, y - 0.04, y + h + 0.04, z - 0.06, z, 0x2b241e, 'fklrtb');
+  const [u0, v0, u1, v1] = tileOf(signTile);
+  const c = tone(WHITE, 1);
+  const uv = k.b.m < 0
+    ? /** @type {[number, number][]} */ ([[u1, v0], [u0, v0], [u0, v1], [u1, v1]])
+    : /** @type {[number, number][]} */ ([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  k.b.face([[x - w / 2, y, z + 0.01], [x + w / 2, y, z + 0.01], [x + w / 2, y + h, z + 0.01], [x - w / 2, y + h, z + 0.01]], [c, c, c, c], uv);
+}
+
+/** @param {Kit} k @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number} z0 @param {number} z1 */
+function outsideStair(k, x0, x1, y0, y1, z0, z1) {
+  const steel = 0x525860;
+  const stepN = 6;
+  const midX = (x0 + x1) / 2;
+  const run0 = z1 - 0.1;
+  const run1 = z0 + 0.7;
+  k.b.tile([x0 + 0.04, y0 - 0.06, run0], [x0 + 0.04, y1 - 0.06, run1], [x0 + 0.04, y1 + 0.1, run1], [x0 + 0.04, y0 + 0.1, run0], 'plain', steel, 0.9, 1);
+  k.b.tile([x1 - 0.04, y0 - 0.06, run0], [x1 - 0.04, y1 - 0.06, run1], [x1 - 0.04, y1 + 0.1, run1], [x1 - 0.04, y0 + 0.1, run0], 'plain', steel, 0.9, 1, true);
+  for (let i = 0; i < stepN; i++) {
+    const t = (i + 0.5) / stepN;
+    const sy = y0 + (y1 - y0) * t;
+    const sz = run0 + (run1 - run0) * t;
+    k.b.tile([x0 + 0.06, sy, sz + 0.14], [x1 - 0.06, sy, sz + 0.14], [x1 - 0.06, sy, sz - 0.14], [x0 + 0.06, sy, sz - 0.14], 'plain', 0x7c7468, 0.95);
+  }
+  k.b.box(x0, x1, y1 - 0.1, y1, z0, run1, 0x8a8278, 'flrtb');
+  k.d.tile([x1 - 0.03, y0 + 0.85, run0], [x1 - 0.03, y1 + 0.85, run1], [x1 - 0.03, y1 + 0.91, run1], [x1 - 0.03, y0 + 0.91, run0], 'plain', 0x3a3e44, 1);
+  for (const t of [0.05, 0.5, 0.95]) {
+    const sy = y0 + (y1 - y0) * t;
+    const sz = run0 + (run1 - run0) * t;
+    k.d.box(x1 - 0.05, x1 - 0.01, sy, sy + 0.9, sz - 0.02, sz + 0.02, 0x3a3e44, 'flr');
+  }
+  k.d.box(midX - 0.05, midX + 0.05, y0, y1 - 0.08, run1 - 0.05, run1 + 0.05, 0x484e54, 'fklr');
+}
+
+/** @param {Kit} k @param {number} x @param {number} zBot @param {number} zTop @param {number} yDeck */
+function stiltLadder(k, x, zBot, zTop, yDeck) {
+  for (const s of [-0.22, 0.22]) {
+    k.b.tile([x + s - 0.03, 0, zBot], [x + s - 0.03, yDeck + 0.1, zTop], [x + s + 0.03, yDeck + 0.1, zTop], [x + s + 0.03, 0, zBot], 'plain', TALA_TIMBER, 0.85, 0.85, false);
+    k.b.tile([x + s + 0.03, 0, zBot], [x + s + 0.03, yDeck + 0.1, zTop], [x + s - 0.03, yDeck + 0.1, zTop], [x + s - 0.03, 0, zBot], 'plain', TALA_TIMBER, 0.7, 0.7, true);
+  }
+  for (let i = 0; i < 5; i++) {
+    const t = (i + 0.6) / 5.4;
+    const ry = yDeck * t;
+    const rz = zBot + (zTop - zBot) * t;
+    k.b.box(x - 0.22, x + 0.22, ry, ry + 0.045, rz - 0.035, rz + 0.035, 0x8a6a48, 'fkt');
+  }
+}
+
+/** @param {Kit} k @param {number} x @param {number} z @param {number} hullLen @param {number} tint */
+function bangkaBoat(k, x, z, hullLen, tint) {
+  const hl = hullLen / 2;
+  const hw = 0.28;
+  const y0 = 0.04;
+  const y1 = 0.34;
+  k.b.box(x - hl * 0.72, x + hl * 0.72, y0, y1, z - hw, z + hw, tint, 'fklrt');
+  k.b.face([[x + hl * 0.72, y0, z + hw], [x + hl, y1 + 0.1, z], [x + hl * 0.72, y1, z + hw]], [tone(tint, 0.85), tone(tint, 1.05), tone(tint, 1)], [[0, 0], [1, 0], [0, 1]]);
+  k.b.face([[x + hl * 0.72, y1, z - hw], [x + hl, y1 + 0.1, z], [x + hl * 0.72, y0, z - hw]], [tone(tint, 0.9), tone(tint, 1.05), tone(tint, 0.8)], [[0, 0], [1, 0], [0, 1]]);
+  k.b.face([[x + hl * 0.72, y1, z + hw], [x + hl, y1 + 0.1, z], [x + hl * 0.72, y1, z - hw]], [tone(tint, 1.05), tone(tint, 1.1), tone(tint, 1.05)], [[0, 0], [1, 0], [0, 1]]);
+  k.b.face([[x - hl * 0.72, y0, z - hw], [x - hl, y1 + 0.08, z], [x - hl * 0.72, y1, z - hw]], [tone(tint, 0.85), tone(tint, 1.0), tone(tint, 0.95)], [[0, 0], [1, 0], [0, 1]]);
+  k.b.face([[x - hl * 0.72, y1, z + hw], [x - hl, y1 + 0.08, z], [x - hl * 0.72, y0, z + hw]], [tone(tint, 0.9), tone(tint, 1.0), tone(tint, 0.8)], [[0, 0], [1, 0], [0, 1]]);
+  k.b.face([[x - hl * 0.72, y1, z - hw], [x - hl, y1 + 0.08, z], [x - hl * 0.72, y1, z + hw]], [tone(tint, 1.05), tone(tint, 1.1), tone(tint, 1.05)], [[0, 0], [1, 0], [0, 1]]);
+  for (const bx of [-hl * 0.32, hl * 0.32]) k.d.box(x + bx - 0.03, x + bx + 0.03, y1, y1 + 0.04, z - 0.85, z + 0.85, 0xa88c5c, 'lrt');
+  for (const s of [-0.82, 0.82]) k.d.box(x - hl * 0.65, x + hl * 0.65, 0.06, 0.12, z + s - 0.04, z + s + 0.04, 0xc0a068, 'fklrt');
+}
+
+/** @param {Kit} k @param {number} x @param {number} y @param {number} z @param {number} w */
+function woodBench(k, x, y, z, w = 1.25) {
+  k.b.box(x - w / 2, x + w / 2, y + 0.38, y + 0.44, z - 0.18, z + 0.18, 0x8a643e, 'fklrt');
+  for (const s of [-w * 0.38, w * 0.38]) {
+    k.b.box(x + s - 0.05, x + s + 0.05, y, y + 0.38, z - 0.14, z + 0.14, TALA_TIMBER, 'fklr');
+  }
+}
+
+/** @param {Kit} k @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number} z */
+function sachetRow(k, x0, x1, y0, y1, z) {
+  const n = Math.max(2, Math.round((x1 - x0) / 0.34));
+  for (let i = 0; i < n; i++) {
+    const a = x0 + ((x1 - x0) * i) / n + 0.03;
+    const b = x0 + ((x1 - x0) * (i + 1)) / n - 0.03;
+    const len = y0 + (i % 2) * 0.18;
+    k.b.sheet(a, b, len, y1, z, i % 2 ? 'sachets1' : 'sachets0', WHITE);
+  }
+}
+
+/** @param {Kit} k @param {Vol} v @param {number} maxX @param {number} maxZ @param {boolean} [rearWin] */
+function dressTalaWalls(k, v, maxX, maxZ, rearWin = true) {
+  const { b, d } = k;
+  const cx = [v.x0 + 0.06, v.x1 - 0.06];
+  for (const x of cx) d.box(x - 0.05, x + 0.05, v.y0, v.y1, v.z1 - 0.05, v.z1 + 0.02, TALA_TIMBER, 'flr');
+  const mid = (v.x0 + v.x1) / 2;
+  if (v.z1 - v.z0 > 3) {
+    if (v.x0 > -maxX + 0.06) talaWin(k, 'l', (v.z0 + v.z1) / 2, v.y0 + 0.9, Math.min(1.2, (v.z1 - v.z0) * 0.34), 0.92, v.x0, Math.min(0.1, v.x0 - (-maxX)), false);
+    if (v.x1 < maxX - 0.06) talaWin(k, 'r', (v.z0 + v.z1) / 2, v.y0 + 0.9, Math.min(1.2, (v.z1 - v.z0) * 0.34), 0.92, v.x1, Math.min(0.1, maxX - v.x1), false);
+  }
+  if (rearWin && v.x1 - v.x0 > 2.4 && v.z0 > -maxZ + 0.06) {
+    talaWin(k, 'k', mid, v.y0 + 0.95, 1.15, 0.9, v.z0, Math.min(0.08, v.z0 - (-maxZ)), false);
+  }
+  b.box(v.x0, v.x1, v.y0, v.y0 + 0.14, v.z0, v.z1, 0x76726a, 'fklr');
+}
+
+/** @param {Kit} k @param {Vol} u @param {number} underZ @param {number} hd */
+function overhangBraces(k, u, underZ, hd) {
+  const { b } = k;
+  const frontWall = Math.min(u.z1 - 0.14, hd + 0.44);
+  b.soffit(u.x0, u.x1, Math.min(underZ, hd), frontWall, u.y0);
+  const count = Math.max(3, Math.round((u.x1 - u.x0) / 1.8));
+  for (let i = 0; i < count; i++) {
+    const bx = u.x0 + 0.35 + ((u.x1 - u.x0 - 0.7) * i) / Math.max(1, count - 1);
+    b.box(bx - 0.06, bx + 0.06, u.y0 - 0.14, u.y0 + 0.04, Math.min(underZ, hd), frontWall, TALA_TIMBER, 'flrb');
+    if (underZ <= hd) {
+      b.tile([bx - 0.04, u.y0 - 0.56, underZ - 0.02], [bx - 0.04, u.y0 - 0.14, Math.min(hd, underZ + 0.36)], [bx + 0.04, u.y0 - 0.14, Math.min(hd, underZ + 0.36)], [bx + 0.04, u.y0 - 0.56, underZ - 0.02], 'plain', TALA_TIMBER, 0.85, 0.85, false);
+      b.tile([bx + 0.04, u.y0 - 0.56, underZ - 0.02], [bx + 0.04, u.y0 - 0.14, Math.min(hd, underZ + 0.36)], [bx - 0.04, u.y0 - 0.14, Math.min(hd, underZ + 0.36)], [bx - 0.04, u.y0 - 0.56, underZ - 0.02], 'plain', TALA_TIMBER, 0.75, 0.75, true);
+    }
+  }
+}
+
+/** @param {MeshBuilder} base @param {MeshBuilder} fine @param {Building} bd */
+function addTalaHome(base, fine, bd) {
+  const s = homeShape(bd);
+  const rng = makeRng(bd.seed ^ 0x7a1a);
+  /** @type {Kit} */
+  const k = { b: new Pen(base, s.m), d: new Pen(fine, s.m), rng, lit: rng.chance(0.84) ? 0.62 : 0.12 };
+  k.b.under = k.d;
+  const { b, d } = k;
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const V = s.vols;
+  const rCol = s.roofColor ?? 0x9c4d32;
+  const rCol2 = s.roofColor2 ?? 0x2e6496;
+  const wCol = s.wallColor ?? 0x4e8ea8;
+  const bCol = s.blockColor ?? 0xb6b4ac;
+  const tilt = s.roofTilt ?? 0.04;
+  const yDeck = s.yDeck ?? 0;
+  const barrelCol = rng.pick(TALA_BARRELS);
+  const tarpCol = rng.pick(TALA_TARPS);
+
+  if (bd.plinth && bd.plinth > 0.05 && yDeck === 0) {
+    b.box(-hw, hw, -bd.plinth, 0.02, -hd, hd, 0x827e76, 'fklrt');
+  }
+
+  if (s.kind === 'stilt') {
+    const pileBottom = -(bd.plinth || 0.25);
+    const px = [-hw + 0.28, 0, hw - 0.28];
+    const pz = [-hd + 0.3, hd - 0.3];
+    for (const x of px) for (const z of pz) {
+      b.box(x - 0.11, x + 0.11, pileBottom, yDeck, z - 0.11, z + 0.11, 0x5c4632, 'fklr');
+    }
+    b.tile([px[0], 0.3, pz[1]], [px[1], yDeck - 0.15, pz[1]], [px[1], yDeck - 0.05, pz[1]], [px[0], 0.4, pz[1]], 'plain', 0x4c3a28, 0.8, 0.8, false);
+    b.tile([px[2], 0.3, pz[1]], [px[1], yDeck - 0.15, pz[1]], [px[1], yDeck - 0.05, pz[1]], [px[2], 0.4, pz[1]], 'plain', 0x4c3a28, 0.8, 0.8, true);
+    b.box(-hw + 0.08, hw - 0.08, yDeck - 0.16, yDeck, -hd + 0.08, hd - 0.08, 0x7c6042, 'fklrtb');
+    const cab = V.cabin ?? V.g;
+    b.walls(cab, 'planks', wCol);
+    dressTalaWalls(k, cab, hw, hd);
+    const deckFront = hd - 0.12;
+    const ladX = cab.x0 + 0.65;
+    stiltLadder(k, ladX, deckFront - 0.05, cab.z1 + 0.4, yDeck);
+    bangkaBoat(k, 0, -0.1, Math.min(bd.w - 0.6, 4.4), rng.pick([0x2e88a8, 0xd86238, 0x46985a, 0xdcb43c]));
+    for (const [rx0, rx1] of [[cab.x0, ladX - 0.32], [ladX + 0.32, cab.x1]]) {
+      if (rx1 - rx0 > 0.4) b.wall('f', rx0, rx1, deckFront, yDeck, yDeck + 0.9, 'slats', 0x9c7e58, 0.95, 1);
+    }
+    talaDoor(k, s.door.x, cab.z1, yDeck, hd - cab.z1);
+    talaWin(k, 'f', (cab.x0 + s.door.x - 0.55) / 2, yDeck + 0.85, Math.min(1.25, Math.max(0.8, s.door.x - cab.x0 - 1.1)), 0.95, cab.z1, Math.min(0.14, hd - cab.z1));
+    waterBarrel(k, Math.min(hw - 0.45, cab.x1 - 0.42), yDeck, cab.z1 + 0.36, barrelCol);
+
+    if (V.u) {
+      const u = V.u;
+      const uw = { ...u, z1: u.z1 - 0.14 };
+      b.walls(uw, 'plywood', rng.pick([0x5c96aa, 0xc4a264, 0x529274, 0xbd6e54]));
+      dressTalaWalls(k, uw, hw, hd);
+      overhangBraces(k, u, cab.z1, hd);
+      const uMid = (uw.x0 + uw.x1) / 2;
+      talaWin(k, 'f', uMid - (uw.x1 - uw.x0) * 0.24, uw.y0 + 0.72, 1.25, 0.96, uw.z1, u.z1 - uw.z1);
+      talaWin(k, 'f', uMid + (uw.x1 - uw.x0) * 0.24, uw.y0 + 0.72, 1.15, 0.96, uw.z1, u.z1 - uw.z1);
+      if (s.design === 'watch') {
+        outsideStair(k, cab.x1 + 0.04, hw - 0.04, yDeck, uw.y0, -0.8, hd - 0.2);
+      }
+      const rf = tinSheet(k, -hw + 0.04, hw - 0.04, -hd + 0.04, u.z1, uw.y1 + 0.45, uw.y1 + 0.02, tilt, rCol);
+      roofTire(k, -hw * 0.35, rf(-hw * 0.35, 0), 0);
+      roofStone(k, hw * 0.38, rf(hw * 0.38, 0.5), 0.5, 0.17);
+      satelliteDish(k, hw - 0.55, rf(hw - 0.55, -0.4), -0.4);
+      wireDrop(k, -hw + 0.14, yDeck, uw.y1, Math.min(uw.z1, hd - 0.12), uw.y1 + 0.95, hw - 0.2);
+    } else {
+      const rf = tinSheet(k, -hw + 0.04, hw - 0.04, -hd + 0.04, hd - 0.04, cab.y1 + 0.44, cab.y1 - 0.02, tilt, rCol);
+      if (s.design === 'longleg' || s.design === 'netloft') {
+        b.wall('f', cab.x0, cab.x1, hd - 0.08, cab.y1 - 0.65, cab.y1 - 0.05, 'tarp', tarpCol, 0.95, 1);
+      }
+      roofTire(k, 0, rf(0, -0.2), -0.2);
+      roofStone(k, -hw * 0.45, rf(-hw * 0.45, 0.3), 0.3, 0.16);
+      roofStone(k, hw * 0.45, rf(hw * 0.45, -0.4), -0.4, 0.16);
+      satelliteDish(k, -hw + 0.58, rf(-hw + 0.58, -0.6), -0.6);
+      wireDrop(k, hw - 0.14, yDeck, cab.y1, cab.z1, cab.y1 + 0.85, -hw + 0.2);
+    }
+    if (s.bulbAt) bareBulb(k, s.bulbAt.x, s.bulbAt.y, s.bulbAt.z);
+    return;
+  }
+
+  const g = V.g ?? V.left;
+  const wallStrip = s.kind === 'shanty' && (s.design === 'shed' || s.design === 'double') ? 'planks' : 'hollow';
+  if (V.left && V.right) {
+    b.walls(V.left, 'hollow', bCol);
+    b.walls(V.right, 'planks', wCol);
+    dressTalaWalls(k, V.left, hw, hd);
+    dressTalaWalls(k, V.right, hw, hd);
+  } else {
+    b.walls(g, wallStrip, wallStrip === 'hollow' ? bCol : wCol);
+    dressTalaWalls(k, g, hw, hd);
+  }
+  if (V.back) {
+    b.walls(V.back, 'hollow', bCol, 'fkr');
+    waterBarrel(k, (V.back.x0 + V.back.x1) / 2, 0, Math.min(hd - 0.31, V.back.z1 + 0.42), barrelCol);
+  } else if (s.kind !== 'sari' && hd - g.z1 > 0.62) {
+    waterBarrel(k, g.x0 + 0.36, 0, Math.min(hd - 0.31, g.z1 + 0.32), barrelCol);
+  } else if (s.kind === 'sari') {
+    waterBarrel(k, g.x0 + 0.34, 0, Math.min(hd - 0.31, g.z1 + 0.32), barrelCol);
+  } else {
+    waterBarrel(k, (g.x1 + hw) / 2, 0, 0, barrelCol);
+  }
+
+  if (s.kind === 'sari') {
+    const gz = g.z1;
+    const shopLeft = g.x0 + 0.72;
+    const shopRight = Math.max(shopLeft + 1.2, s.door.x - 0.54);
+    const shopMid = (shopLeft + shopRight) / 2;
+    const shopW = Math.min(2.4, shopRight - shopLeft);
+    b.tile(...b.rect('f', shopMid - shopW / 2, shopMid + shopW / 2, gz + 0.03, 0.88, 2.38), 'sariGrille', WHITE);
+    b.box(shopMid - shopW / 2 - 0.08, shopMid + shopW / 2 + 0.08, 0.82, 0.9, gz, gz + 0.28, 0x8a643e, 'ftlr');
+    sachetRow(k, shopMid - shopW / 2, shopMid + shopW / 2, 1.56, 2.34, gz + 0.32);
+    talaDoor(k, s.door.x, gz, 0, hd - gz);
+    woodBench(k, shopMid, 0, Math.min(hd - 0.22, gz + 0.46), Math.min(1.4, shopW));
+    if (s.design === 'vulcan') {
+      roofTire(k, Math.min(hw - 0.36, s.door.x + 0.05), 0.02, Math.min(hd - 0.34, gz + 0.34), 0.26, 0.2);
+      roofTire(k, Math.min(hw - 0.36, s.door.x + 0.05), 0.22, Math.min(hd - 0.34, gz + 0.34), 0.25, 0.19);
+    } else if (s.design === 'market') {
+      b.box(Math.max(s.door.x + 0.52, hw - 0.72), hw - 0.08, 0, 0.56, gz + 0.06, Math.min(hd - 0.06, gz + 0.52), 0x266ab0, 'fklrt');
+    }
+    const signW = Math.min(2.8, (V.u ? V.u.x1 - V.u.x0 : g.x1 - g.x0) - 0.6);
+    // On the front of the floor above: under it the joists hide half the letters.
+    const signZ = V.u ? V.u.z1 + 0.02 : hd - 0.09;
+    const signY = V.u ? V.u.y0 + 0.36 : Math.max(2.7, g.y1 - 0.14);
+    if (s.sign) talaSignBoard(k, 0, signY, signZ, signW, 0.56, s.sign);
+    if (s.bulbAt && s.tube) shopTube(k, s.bulbAt.x, s.bulbAt.y, s.bulbAt.z, Math.min(1.6, signW * 0.65), s.tube);
+    if (s.design === 'bida') outsideStair(k, g.x1 + 0.04, hw - 0.04, 0, 2.8, -0.6, hd - 0.16);
+  } else {
+    talaDoor(k, s.door.x, g.z1, 0, hd - g.z1);
+    const winX = s.door.x > 0 ? g.x0 + (s.door.x - 0.55 - g.x0) * 0.5 : (s.door.x + 0.55 + g.x1) * 0.5;
+    const winMax = s.door.x > 0 ? s.door.x - 0.65 - g.x0 : g.x1 - (s.door.x + 0.65);
+    if (winMax > 0.7) talaWin(k, 'f', winX, 0.96, Math.min(1.4, winMax), 1.05, g.z1, Math.min(0.14, hd - g.z1));
+    if (s.design === 'patchwork' || s.design === 'staircase') {
+      outsideStair(k, g.x1 + 0.04, hw - 0.04, 0, 2.8, -0.6, hd - 0.16);
+    }
+    if (s.sign) {
+      talaSignBoard(k, -hw * 0.22, 2.28, Math.min(hd - 0.08, g.z1 + 0.36), Math.min(2.2, bd.w * 0.5), 0.46, s.sign);
+    }
+    if (s.bulbAt) bareBulb(k, s.bulbAt.x, s.bulbAt.y, s.bulbAt.z);
+  }
+
+  if (V.u || V.ul) {
+    const upperList = V.ul && V.ur ? [V.ul, V.ur] : [V.u];
+    upperList.forEach((u, idx) => {
+      const uw = { ...u, z1: u.z1 - 0.14 };
+      const uCol = idx === 1 ? rng.pick(TALA_WALLS) : wCol;
+      b.walls(uw, idx === 1 ? 'plywood' : 'planks', uCol);
+      dressTalaWalls(k, uw, hw, hd);
+      overhangBraces(k, u, g.z1, hd);
+      const uwW = uw.x1 - uw.x0;
+      const mid = (uw.x0 + uw.x1) / 2;
+      if (uwW > 3.2) {
+        talaWin(k, 'f', mid - uwW * 0.24, uw.y0 + 0.76, 1.25, 0.98, uw.z1, u.z1 - uw.z1);
+        talaWin(k, 'f', mid + uwW * 0.24, uw.y0 + 0.76, 1.1, 0.98, uw.z1, u.z1 - uw.z1);
+      } else {
+        talaWin(k, 'f', mid, uw.y0 + 0.76, Math.min(1.2, uwW - 0.8), 0.98, uw.z1, u.z1 - uw.z1);
+      }
+      if (s.design === 'unfinished' && idx === 0) {
+        for (const rx of [uw.x0 + 0.2, uw.x1 - 0.2]) {
+          d.box(rx - 0.025, rx + 0.025, uw.y1, uw.y1 + 0.42, uw.z1 - 0.08, uw.z1 - 0.02, 0x5c3c2c, 'fklr');
+        }
+      }
+      const xA = idx === 0 ? uw.x0 + 0.03 : uw.x0 + 0.01;
+      const xB = idx === 0 && upperList.length > 1 ? uw.x1 - 0.01 : uw.x1 - 0.03;
+      const rf = tinSheet(k, xA, xB, -hd + 0.04, u.z1, uw.y1 + 0.46, uw.y1 + 0.02, idx ? -tilt * 1.1 : tilt, idx ? rCol2 : rCol);
+      roofTire(k, (xA + xB) / 2 - 0.4 * (idx ? -1 : 1), rf((xA + xB) / 2, 0), 0);
+      roofStone(k, (xA + xB) / 2 + 0.65 * (idx ? -1 : 1), rf((xA + xB) / 2, 0.4), 0.4, 0.16);
+      if (idx === 0) {
+        satelliteDish(k, xB - 0.55, rf(xB - 0.55, -0.5), -0.5);
+        wireDrop(k, xA + 0.12, 0, uw.y1, Math.min(uw.z1, hd - 0.12), uw.y1 + 0.92, xB - 0.2);
+      }
+    });
+    if (V.loft) {
+      b.walls(V.loft, 'plywood', 0xb58656);
+      talaWin(k, 'f', (V.loft.x0 + V.loft.x1) / 2, V.loft.y0 + 0.12, 0.85, 0.34, V.loft.z1, 0.08, false);
+      const rf = tinSheet(k, V.loft.x0 - 0.06, V.loft.x1 + 0.06, V.loft.z0 - 0.06, V.loft.z1 + 0.12, V.loft.y1 + 0.24, V.loft.y1 + 0.02, -tilt, rCol2);
+      roofStone(k, (V.loft.x0 + V.loft.x1) / 2, rf(0, 0), 0, 0.15);
+    }
+  } else if (V.left && V.right) {
+    const rf1 = tinSheet(k, V.left.x0 + 0.03, V.left.x1, -hd + 0.04, hd - 0.02, V.left.y1 + 0.38, V.left.y1 - 0.02, tilt, rCol);
+    const rf2 = tinSheet(k, V.right.x0, V.right.x1 - 0.03, -hd + 0.04, hd - 0.02, V.right.y1 + 0.34, V.right.y1 - 0.02, -tilt * 1.15, rCol2);
+    roofTire(k, (V.left.x0 + V.left.x1) / 2, rf1((V.left.x0 + V.left.x1) / 2, 0), 0);
+    roofStone(k, (V.right.x0 + V.right.x1) / 2, rf2((V.right.x0 + V.right.x1) / 2, 0.2), 0.2, 0.17);
+    satelliteDish(k, V.left.x0 + 0.55, rf1(V.left.x0 + 0.55, -0.4), -0.4);
+    wireDrop(k, V.right.x1 - 0.14, 0, V.right.y1, V.right.z1, V.right.y1 + 0.85, V.left.x0 + 0.2);
+    b.slope([[V.left.x0 + 0.1, 2.52, hd - 0.04], [V.right.x1 - 0.1, 2.52, hd - 0.04], [V.right.x1 - 0.1, 2.74, V.right.z1], [V.left.x0 + 0.1, 2.74, V.right.z1]], 'tarp', tarpCol, 0.92, 1.05);
+  } else {
+    const awning = tinSheet(k, -hw + 0.04, hw - 0.04, g.z1 - 0.05, hd - 0.02, g.y1 - 0.04, Math.max(2.68, g.y1 - 0.24), tilt * 0.5, rCol2);
+    const rf = tinSheet(k, -hw + 0.04, hw - 0.04, -hd + 0.04, g.z1 + 0.2, g.y1 + 0.44, g.y1 + 0.04, tilt, rCol);
+    for (const px of [-hw + 0.18, hw - 0.18]) b.box(px - 0.06, px + 0.06, 0, Math.max(2.62, g.y1 - 0.22), hd - 0.16, hd - 0.04, TALA_TIMBER, 'fklr');
+    roofTire(k, -hw * 0.32, rf(-hw * 0.32, -0.2), -0.2);
+    roofStone(k, hw * 0.36, rf(hw * 0.36, 0.1), 0.1, 0.17);
+    roofStone(k, 0, awning(0, hd - 0.32), hd - 0.32, 0.14);
+    satelliteDish(k, hw - 0.56, rf(hw - 0.56, -0.5), -0.5);
+    wireDrop(k, -hw + 0.14, 0, g.y1, g.z1, g.y1 + 0.85, hw - 0.2);
+    if (s.kind === 'sari') {
+      b.slope([[-hw + 0.25, 2.46, hd - 0.08], [hw - 0.25, 2.46, hd - 0.08], [hw - 0.25, 2.66, g.z1], [-hw + 0.25, 2.66, g.z1]], 'tarp', tarpCol, 0.9, 1.05);
+    }
+  }
 }

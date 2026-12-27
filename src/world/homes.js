@@ -6,10 +6,13 @@
  */
 
 /** @typedef {import('./scatter.js').Building} Building */
+/** @typedef {import('./scatter.js').BakeLight} BakeLight */
 /** @typedef {{ x0: number, x1: number, z0: number, z1: number, y0: number, y1: number }} Vol */
 /**
  * @typedef {{ kind: string, design: string, m: 1 | -1, vols: Record<string, Vol>, door: { x: number, z: number }, bay: { x0: number, x1: number, z: number } | null,
- *   floors: number, top: number }} HomeShape `bay` is the open place under the house or beside it where a car stands, `z` its back wall
+ *   floors: number, top: number, overhang?: number, yDeck?: number, roofTilt?: number, roofColor?: number, roofColor2?: number, wallColor?: number,
+ *   blockColor?: number, sign?: string | null, tube?: 'green' | 'pink' | null, bulbAt?: { x: number, y: number, z: number } }} HomeShape
+ *   `bay` is the open place under the house or beside it where a car stands, `z` its back wall
  */
 
 export const GROUND = 0.3;
@@ -19,9 +22,38 @@ export const FLOOR = 2.6;
 /** The floors of walk-ups and apartment houses. */
 export const FLAT_FLOOR = 3;
 
-const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment']);
+export const TALA_KINDS = ['shanty', 'stilt', 'blockhouse', 'sari'];
+export const TALA_DESIGNS = {
+  shanty: ['lean', 'patchwork', 'shed', 'tower', 'loft', 'double'],
+  stilt: ['fisher', 'veranda', 'longleg', 'twin', 'netloft', 'watch'],
+  blockhouse: ['cantilever', 'staircase', 'unfinished', 'bunk', 'stepped', 'cornerblock'],
+  sari: ['corner', 'kiosk', 'market', 'vulcan', 'mabuhay', 'bida'],
+};
+export const TALA_SIGNS = ['signMabuhay', 'signTindahan', 'signIsda', 'signVulcanizing', 'signLoadDito', 'signBida'];
+export const TALA_OVERHANG = 0.6;
+export const TALA_BULB_Y = 2.6;
+
+const TALA_SET = new Set(TALA_KINDS);
+const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS]);
 /** A block this small is an apartment house too. */
 const SMALL = { w: 14.1, d: 12.1, h: 18.9 };
+
+const TALA_ROOFS = [0x9c4d32, 0x2e6496, 0x2f7556, 0x8a3d28, 0x3b78ab, 0x3b8a64, 0xb05f3a, 0x2a547a, 0x296348];
+export const TALA_WALLS = [0x4e8ea8, 0x3f8f72, 0xd49c42, 0xc9624c, 0x7b96b0, 0xb58656, 0xc4b082, 0x5c7c4e];
+const TALA_BLOCKS = [0xb6b4ac, 0xc4bfb2, 0xa4a8aa, 0xc8b8a4, 0xa8b0a8];
+const SARI_SIGN_BY_DESIGN = /** @type {Record<string, string>} */ ({
+  corner: 'signTindahan',
+  kiosk: 'signLoadDito',
+  market: 'signIsda',
+  vulcan: 'signVulcanizing',
+  mabuhay: 'signMabuhay',
+  bida: 'signBida',
+});
+const PHI = 0.6180339887498949;
+const frac = (/** @type {number} */ v) => v - Math.floor(v);
+
+/** Whether a lot is one of the TALA harbor house kinds. @param {Building} b */
+export const isTalaHome = (b) => TALA_SET.has(b.kind);
 
 /** Whether people live in it. @param {Building} b */
 export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= SMALL.w && b.d <= SMALL.d && b.h <= SMALL.h);
@@ -40,8 +72,188 @@ export function homeBoxes(b) {
   });
 }
 
+/**
+ * The lights hanging under a house's roof in the same `BakeLight` format as `buildings.js`.
+ * @param {Building} b @returns {BakeLight[]}
+ */
+export function homeLights(b) {
+  if (!isTalaHome(b)) return [];
+  const s = talaShape(b);
+  if (!s.bulbAt) return [];
+  const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+  const [u, w] = [s.m * s.bulbAt.x, s.bulbAt.z];
+  const color = s.tube === 'green' ? [0.42, 1.45, 0.72] : s.tube === 'pink' ? [1.45, 0.45, 0.92] : [1.18, 0.76, 0.38];
+  const range = s.tube ? 7.5 : 6.5;
+  const out = [{
+    x: b.x + u * c + w * sn,
+    y: b.y + s.bulbAt.y,
+    z: b.z - u * sn + w * c,
+    c: color,
+    range,
+    spot: 0,
+    ...(s.tube || ((b.seed >>> 0) % 5 === 0) ? { flicker: (b.seed >>> 0) % 7 === 0 } : {}),
+  }];
+  return out;
+}
+
+/** @param {Building} b @returns {HomeShape} */
+function talaShape(b) {
+  const s = b.seed >>> 0;
+  const m = s & 1 ? 1 : -1;
+  const [hw, hd] = [b.w / 2, b.d / 2];
+  const vol = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {number} */ y0, /** @type {number} */ y1) => ({ x0, x1, z0, z1, y0, y1 });
+  const list = TALA_DESIGNS[/** @type {keyof typeof TALA_DESIGNS} */ (b.kind)];
+  const design = list[(s >> 1) % list.length];
+  const spread = frac((s + 1) * PHI);
+  const spread2 = frac((s * 0.3141592653589793) + 0.17);
+  const roofIdx = Math.floor(frac(s * 0.7548776662) * TALA_ROOFS.length);
+  const roofColor = TALA_ROOFS[roofIdx];
+  const roofColor2 = TALA_ROOFS[(roofIdx + 1 + (s % 2)) % TALA_ROOFS.length];
+  const wallColor = TALA_WALLS[(s >> 3) % TALA_WALLS.length];
+  const blockColor = TALA_BLOCKS[(s >> 2) % TALA_BLOCKS.length];
+  const signDir = ((s >> 4) & 1) ? 1 : -1;
+  const roofTilt = signDir * (0.032 + spread2 * 0.038);
+  const L = 2.8;
+  const overZ = hd + TALA_OVERHANG;
+
+  if (b.kind === 'shanty') {
+    if (design === 'shed') {
+      const top = 3.3 + spread * 1.08;
+      const gTop = top - 0.52;
+      return { kind: b.kind, design, m, floors: 1, top, overhang: 0, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: (s % 6 === 0) ? TALA_SIGNS[s % TALA_SIGNS.length] : null, tube: null,
+        door: { x: hw * 0.25, z: hd - 0.9 }, bay: null, bulbAt: { x: -0.35, y: TALA_BULB_Y, z: hd - 0.45 },
+        vols: { g: vol(-hw, hw, -hd, hd - 0.9, 0, gTop) } };
+    }
+    if (design === 'double') {
+      const split = -hw + b.w * 0.48;
+      const top = 3.32 + spread * 1.12;
+      const leftTop = top - 0.42;
+      const rightTop = Math.max(2.9, leftTop - 0.34);
+      return { kind: b.kind, design, m, floors: 1, top, overhang: 0, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: split + (hw - split) * 0.5, z: hd - 0.55 }, bay: null, bulbAt: { x: split, y: TALA_BULB_Y, z: hd - 0.32 },
+        vols: { left: vol(-hw, split, -hd, hd - 0.72, 0, leftTop), right: vol(split, hw, -hd, hd - 0.55, 0, rightTop) } };
+    }
+    const top = 5.75 + spread * 1.4;
+    const uTop = top - 0.58;
+    if (design === 'patchwork') {
+      const stairX = hw - 1.05;
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: (-hw + stairX) / 2, z: hd - 0.2 }, bay: null, bulbAt: { x: -hw * 0.25, y: TALA_BULB_Y, z: hd + 0.22 },
+        vols: { g: vol(-hw, stairX, -hd, hd - 0.2, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+    }
+    if (design === 'tower') {
+      const uTop2 = uTop - 0.4;
+      const loftX = Math.max(1.2, hw * 0.58);
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: -hw * 0.28, z: hd - 0.64 }, bay: null, bulbAt: { x: 0.25, y: TALA_BULB_Y, z: hd + 0.22 },
+        vols: { g: vol(-hw, hw, -hd, hd - 0.64, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop2), loft: vol(-loftX, loftX * 0.85, -hd + 0.6, hd - 0.6, uTop2, top - 0.35) } };
+    }
+    if (design === 'loft') {
+      const nook = hw - 1.35;
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: (-hw + nook) * 0.45, z: hd - 0.2 }, bay: null, bulbAt: { x: -0.2, y: TALA_BULB_Y, z: hd + 0.2 },
+        vols: { g: vol(-hw, nook, -hd, hd - 0.2, 0, L), back: vol(nook, hw, -hd, hd - 1.25, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+    }
+    return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+      sign: null, tube: null,
+      door: { x: hw * 0.32, z: hd - 0.64 }, bay: null, bulbAt: { x: 0.1, y: TALA_BULB_Y, z: hd + 0.22 },
+      vols: { g: vol(-hw, hw, -hd, hd - 0.64, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+  }
+
+  if (b.kind === 'stilt') {
+    const yDeck = 1.55 + spread2 * 0.35;
+    if (design === 'fisher' || design === 'longleg' || design === 'netloft') {
+      const deckBase = design === 'longleg' ? Math.max(1.82, yDeck) : yDeck;
+      const top = 4.48 + spread * 1.18;
+      const cabTop = top - 0.56;
+      const setback = design === 'netloft' ? 1.15 : 0.92;
+      return { kind: b.kind, design, m, floors: 1, top, overhang: 0, yDeck: deckBase, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: hw * 0.22, z: hd - setback }, bay: null, bulbAt: { x: -0.2, y: Math.max(TALA_BULB_Y, cabTop - 0.18), z: hd - setback * 0.45 },
+        vols: { cabin: vol(-hw + 0.18, hw - 0.18, -hd + 0.18, hd - setback, deckBase, cabTop) } };
+    }
+    const top = 7.35 + spread * 1.28;
+    const midY = yDeck + 2.55;
+    const uTop = top - 0.58;
+    if (design === 'watch') {
+      const side = hw - 0.95;
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: -hw * 0.2, z: hd - 0.85 }, bay: null, bulbAt: { x: -0.25, y: midY - 0.22, z: hd + 0.18 },
+        vols: { g: vol(-hw + 0.15, side, -hd + 0.18, hd - 0.85, yDeck, midY), u: vol(-hw, hw, -hd + 0.1, overZ, midY, uTop) } };
+    }
+    return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+      sign: null, tube: null,
+      door: { x: hw * 0.25, z: hd - 0.85 }, bay: null, bulbAt: { x: 0.15, y: midY - 0.22, z: hd + 0.18 },
+      vols: { g: vol(-hw + 0.15, hw - 0.15, -hd + 0.18, hd - 0.85, yDeck, midY), u: vol(-hw, hw, -hd + 0.1, overZ, midY, uTop) } };
+  }
+
+  if (b.kind === 'blockhouse') {
+    if (design === 'bunk') {
+      const top = 3.46 + spread * 1.08;
+      const gTop = top - 0.55;
+      return { kind: b.kind, design, m, floors: 1, top, overhang: 0, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: hw * 0.34, z: hd - 0.66 }, bay: null, bulbAt: { x: 0, y: TALA_BULB_Y, z: hd - 0.28 },
+        vols: { g: vol(-hw, hw, -hd, hd - 0.66, 0, gTop) } };
+    }
+    const top = 6.06 + spread * 1.32;
+    const uTop = top - 0.56;
+    if (design === 'staircase') {
+      const sx = hw - 1.1;
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: (-hw + sx) * 0.5, z: hd - 0.15 }, bay: null, bulbAt: { x: -0.35, y: TALA_BULB_Y, z: hd + 0.22 },
+        vols: { g: vol(-hw, sx, -hd, hd - 0.15, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+    }
+    if (design === 'stepped') {
+      const split = -hw + b.w * 0.52;
+      const leftTop = uTop;
+      const rightTop = Math.max(L + 1.85, uTop - 0.45);
+      return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+        sign: null, tube: null,
+        door: { x: hw * 0.28, z: hd - 0.64 }, bay: null, bulbAt: { x: split * 0.5, y: TALA_BULB_Y, z: hd + 0.2 },
+        vols: { g: vol(-hw, hw, -hd, hd - 0.64, 0, L), ul: vol(-hw, split, -hd, overZ, L, leftTop), ur: vol(split, hw, -hd, overZ, L, rightTop) } };
+    }
+    return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+      sign: design === 'cornerblock' && (s % 4 === 0) ? 'signMabuhay' : null, tube: null,
+      door: { x: hw * 0.3, z: hd - 0.64 }, bay: null, bulbAt: { x: 0.2, y: TALA_BULB_Y, z: hd + 0.22 },
+      vols: { g: vol(-hw, hw, -hd, hd - 0.64, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+  }
+
+  const sign = SARI_SIGN_BY_DESIGN[design] ?? 'signTindahan';
+  const tube = /** @type {'green' | 'pink'} */ (((s >> 2) & 1) ? 'pink' : 'green');
+  if (design === 'kiosk' || design === 'vulcan') {
+    const top = 3.4 + spread * 1.02;
+    const gTop = top - 0.54;
+    return { kind: b.kind, design, m, floors: 1, top, overhang: 0, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+      sign, tube,
+      door: { x: hw * 0.42, z: hd - 0.85 }, bay: null, bulbAt: { x: -0.1, y: TALA_BULB_Y, z: hd - 0.42 },
+      vols: { g: vol(-hw, hw, -hd, hd - 0.85, 0, gTop) } };
+  }
+  const top = 5.92 + spread * 1.26;
+  const uTop = top - 0.56;
+  if (design === 'bida') {
+    const sx = hw - 1.05;
+    return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+      sign, tube,
+      door: { x: sx - 0.62, z: hd - 0.72 }, bay: null, bulbAt: { x: -0.35, y: TALA_BULB_Y, z: hd + 0.18 },
+      vols: { g: vol(-hw, sx, -hd, hd - 0.72, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+  }
+  return { kind: b.kind, design, m, floors: 2, top, overhang: TALA_OVERHANG, yDeck: 0, roofTilt, roofColor, roofColor2, wallColor, blockColor,
+    sign, tube,
+    door: { x: hw * 0.36, z: hd - 0.72 }, bay: null, bulbAt: { x: 0, y: TALA_BULB_Y, z: hd + 0.18 },
+    vols: { g: vol(-hw, hw, -hd, hd - 0.72, 0, L), u: vol(-hw, hw, -hd, overZ, L, uTop) } };
+}
+
 /** @param {Building} b @returns {HomeShape} */
 export function homeShape(b) {
+  if (TALA_SET.has(b.kind)) return talaShape(b);
   const s = b.seed >>> 0;
   const m = s & 1 ? 1 : -1;
   const [hw, hd] = [b.w / 2, b.d / 2];

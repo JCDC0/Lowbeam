@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam TALA houses viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+    color: #cbd5e1;
+    background: rgba(0, 0, 0, 0.58);
+    padding: 6px 10px;
+    font: 12px/1.35 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+  #info .bad { color: #ff6a50; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxLambert, psxBasic, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid, bakeGeometry } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { homeAtlas } from '/src/render/home-atlas.js';
+import { MeshBuilder } from '/src/render/builder.js';
+import { TALA_DESIGNS, TALA_KINDS, homeBoxes, homeLights, homeShape } from '/src/world/homes.js';
+import { addHome } from '/src/world/build-homes.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let isDay = params.get('day') === '1';
+const kindParam = params.get('kind');
+const kinds = TALA_KINDS.includes(kindParam) ? [kindParam] : [...TALA_KINDS];
+
+function findSeedFor(kind, design, base) {
+  for (let s = base; s < base + 64; s++) {
+    const b = { kind, w: 5.5, d: 6.4, h: 6, x: 0, y: 0, z: 0, yaw: 0, seed: s, sign: -1, roof: 'flat' };
+    if (homeShape(b).design === design) return s;
+  }
+  return base;
+}
+
+const STREET_W = 6;
+const list = [];
+let slot = 0;
+for (const kind of kinds) {
+  for (const design of TALA_DESIGNS[kind]) {
+    const seed = findSeedFor(kind, design, 100 + slot * 13);
+    const w = 4.6 + ((slot * 0.73) % 2.1);
+    const d = 5.8 + ((slot * 0.57) % 1.8);
+    const bd = { kind, w: +w.toFixed(2), d: +d.toFixed(2), h: 6, x: 0, y: 0, z: 0, yaw: 0, seed, sign: -1, roof: 'flat' };
+    bd.h = homeShape(bd).top;
+    list.push({ bd, shape: homeShape(bd) });
+    slot++;
+  }
+}
+
+const rows = [[], []];
+list.forEach((entry, i) => rows[i % 2].push(entry));
+for (let r = 0; r < 2; r++) {
+  const row = rows[r];
+  let cursor = 0;
+  for (let i = 0; i < row.length; i++) {
+    const e = row[i];
+    const gap = i === 0 ? 0 : (i % 3 === 0 ? 0.55 : i % 2 === 0 ? 0 : 0.2);
+    cursor += gap;
+    e.cx = cursor + e.bd.w / 2;
+    cursor += e.bd.w;
+  }
+  const half = cursor / 2;
+  for (const e of row) {
+    e.bd.x = e.cx - half;
+    const zSign = r === 0 ? -1 : 1;
+    e.bd.z = zSign * (STREET_W / 2 + e.bd.d / 2);
+    e.bd.yaw = r === 0 ? 0 : Math.PI;
+  }
+}
+
+const allLights = [];
+const boxes = [];
+const baseBuilder = new MeshBuilder();
+const fineBuilder = new MeshBuilder();
+const report = [];
+
+for (const e of list) {
+  const oneBase = new MeshBuilder();
+  const oneFine = new MeshBuilder();
+  addHome(oneBase, oneFine, e.bd);
+  const bTris = (oneBase.parts.get('home')?.pos.length ?? 0) / 9;
+  const fTris = (oneFine.parts.get('home')?.pos.length ?? 0) / 9;
+  e.tris = Math.round(bTris + fTris);
+  report.push(e);
+
+  baseBuilder.push(e.bd.x, e.bd.y, e.bd.z, e.bd.yaw);
+  fineBuilder.push(e.bd.x, e.bd.y, e.bd.z, e.bd.yaw);
+  addHome(baseBuilder, fineBuilder, e.bd);
+  fineBuilder.pop();
+  baseBuilder.pop();
+
+  allLights.push(...homeLights(e.bd));
+  boxes.push(...homeBoxes(e.bd));
+}
+
+const streetLen = Math.max(28, ...rows.map((row) => row.length ? Math.max(...row.map((e) => Math.abs(e.bd.x) + e.bd.w / 2)) * 2 + 12 : 20));
+for (let x = -streetLen * 0.4; x <= streetLen * 0.4; x += 22) {
+  allLights.push({ x, y: 5.8, z: 0, c: [1.5, 1.1, 0.72], range: 16, spot: 1 });
+}
+
+const grid = new LightGrid(allLights);
+installPools(allLights, 200);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x060812);
+scene.fog = new THREE.Fog(0x060812, 55, 220);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x3a4968, 0x161820, 0.85);
+const key = new THREE.DirectionalLight(0x889bc8, 0.9);
+scene.add(hemi, key, key.target);
+
+const groundMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(streetLen + 60, 80),
+  psxLambert({ color: 0x26282a, baked: true }),
+);
+groundMesh.rotation.x = -Math.PI / 2;
+groundMesh.position.y = -0.04;
+scene.add(groundMesh);
+
+const waterSpots = list.filter((e) => e.bd.kind === 'stilt');
+for (const e of waterSpots) {
+  const w = new THREE.Mesh(
+    new THREE.PlaneGeometry(e.bd.w + 0.6, e.bd.d + 0.6),
+    psxLambert({ color: 0x0e2a38, baked: true }),
+  );
+  w.rotation.x = -Math.PI / 2;
+  w.position.set(e.bd.x, -0.015, e.bd.z);
+  scene.add(w);
+}
+
+const roadMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(streetLen + 20, STREET_W),
+  psxLambert({ color: 0x3b3936, baked: true }),
+);
+roadMesh.rotation.x = -Math.PI / 2;
+roadMesh.position.y = 0;
+scene.add(roadMesh);
+
+const homes = homeAtlas();
+const homeMat = psxLambert({
+  map: homes.map,
+  emissiveMap: homes.emissive,
+  emissive: 0xffffff,
+  vertexColors: true,
+  baked: true,
+});
+
+const baseMesh = baseBuilder.mesh({ home: homeMat });
+const fineMesh = fineBuilder.mesh({ home: homeMat });
+bakeGeometry(baseMesh.geometry, grid);
+bakeGeometry(fineMesh.geometry, grid);
+scene.add(baseMesh, fineMesh);
+
+const boxGroup = new THREE.Group();
+boxGroup.visible = false;
+for (const bx of boxes) {
+  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(bx.hx * 2, bx.y1 - bx.y0, bx.hz * 2));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40ff60 }));
+  wire.position.set(bx.x, (bx.y0 + bx.y1) / 2, bx.z);
+  wire.rotation.y = bx.yaw;
+  boxGroup.add(wire);
+}
+scene.add(boxGroup);
+
+const bulbMarkers = new THREE.Group();
+const markGeo = new THREE.SphereGeometry(0.11, 6, 4);
+for (const l of allLights) {
+  if (l.spot) continue;
+  const m = Math.max(l.c[0], l.c[1], l.c[2], 1);
+  const col = new THREE.Color(l.c[0] / m, l.c[1] / m, l.c[2] / m);
+  const s = new THREE.Mesh(markGeo, psxBasic({ color: col }));
+  s.position.set(l.x, l.y, l.z);
+  bulbMarkers.add(s);
+}
+bulbMarkers.visible = false;
+scene.add(bulbMarkers);
+
+let camX = -streetLen * 0.34;
+let camY = 2.6;
+let camZ = 0;
+let lookYaw = Math.PI / 2;
+let lookPitch = 0.03;
+let lastTime = performance.now();
+const keys = new Set();
+
+function applyAtmosphere(dt) {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night, 0);
+  const dim = isDay ? 1 : 0.72;
+  skyView.update(look, dt);
+  skyView.group.position.copy(camera.position);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi * dim;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity * dim;
+  key.position.set(...look.lightDir).multiplyScalar(90).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, look.fog);
+  setSrgb(scene.fog.color, look.fog);
+  setSrgb(psxUniforms.uEnvSky.value, look.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, look.below);
+  psxUniforms.uLamp.value = look.lamp;
+  psxUniforms.uWindows.value = look.lamp;
+  stage.setGrade(look.grade);
+}
+
+function placeCamera() {
+  camera.position.set(camX, camY, camZ);
+  const cp = Math.cos(lookPitch);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camX + Math.sin(lookYaw) * cp * 18, camY + Math.sin(lookPitch) * 18, camZ + Math.cos(lookYaw) * cp * 18);
+  camera.updateMatrixWorld();
+}
+
+function renderHud() {
+  const total = report.reduce((a, e) => a + e.tris, 0);
+  const over = report.filter((e) => e.tris > 900).length;
+  const header = `TALA (${report.length} houses, ${isDay ? 'DAY' : 'NIGHT'}, Space toggles)  total=${total} tris  materials=1  calls=2  over900=${over}\nWASD move, drag look, Q/E height, C boxes (${boxGroup.visible ? 'ON' : 'off'}), L lights (${bulbMarkers.visible ? 'ON' : 'off'})\n`;
+  const lines = report.map((e) => {
+    const label = `${e.bd.kind.padEnd(10)} ${e.shape.design.padEnd(11)} ${e.bd.w.toFixed(1)}x${e.bd.d.toFixed(1)}  top=${e.shape.top.toFixed(2)}  ov=${(e.shape.overhang || 0).toFixed(1)}  ${String(e.tris).padStart(3)} tris`;
+    return e.tris > 900 ? `<span class="bad">${label}</span>` : label;
+  });
+  document.getElementById('info').innerHTML = header + lines.join('\n');
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  const spd = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 18 : 8) * dt;
+  const fx = Math.sin(lookYaw);
+  const fz = Math.cos(lookYaw);
+  const rx = -fz;
+  const rz = fx;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) { camX += fx * spd; camZ += fz * spd; }
+  if (keys.has('KeyS') || keys.has('ArrowDown')) { camX -= fx * spd; camZ -= fz * spd; }
+  if (keys.has('KeyD') || keys.has('ArrowRight')) { camX += rx * spd; camZ += rz * spd; }
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) { camX -= rx * spd; camZ -= rz * spd; }
+  if (keys.has('KeyQ')) camY = Math.max(0.8, camY - 5 * dt);
+  if (keys.has('KeyE')) camY = Math.min(28, camY + 5 * dt);
+  placeCamera();
+  applyAtmosphere(dt);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  lookYaw -= (e.clientX - drag[0]) * 0.006;
+  lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch - (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { isDay = !isDay; renderHud(); return; }
+  if (e.code === 'KeyC') { boxGroup.visible = !boxGroup.visible; renderHud(); return; }
+  if (e.code === 'KeyL') { bulbMarkers.visible = !bulbMarkers.visible; renderHud(); return; }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+placeCamera();
+applyAtmosphere(0);
+renderHud();
+requestAnimationFrame(frame);
+
+window.__tala = {
+  stage,
+  houses: report.map((e) => ({ kind: e.bd.kind, design: e.shape.design, w: e.bd.w, d: e.bd.d, top: e.shape.top, overhang: e.shape.overhang || 0, tris: e.tris })),
+  lights: allLights,
+  setDay(on) { isDay = !!on; placeCamera(); applyAtmosphere(0); renderHud(); stage.render(); },
+  boxes(on) { boxGroup.visible = !!on; renderHud(); stage.render(); },
+  view(x, y, z, yaw, pitch) { camX = x; camY = y; camZ = z; lookYaw = yaw; lookPitch = pitch; placeCamera(); applyAtmosphere(0); stage.render(); },
+  shot(name) { placeCamera(); applyAtmosphere(0); return stage.shot(name); },
+};
+</script>
+</body>
+</html>
