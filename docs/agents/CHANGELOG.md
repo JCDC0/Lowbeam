@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.73.0 (2026-12-27)
+
+TALA (Jc: a slum area, a region other than Japan), a Filipino quarter on the hill over its port.
+
+- TALA AVENUE over the hill and ten alleys down to the coast road, with 550 houses wall on wall: shacks, block houses with an upper floor over the street, corner shops, houses on piles at the shore.
+- Flags over the avenue, washing across the alleys, a church with a blue cross, a court, stalls and crates that fly when one drives through.
+- Jeepneys that stop at the curb and tricycles that fly far, here and nowhere else.
+- In an alley, out of sight, the police lose you as fast as under a bridge. The garage is called VULCANIZING.
+
 ## 0.72.0 (2026-12-27)
 
 Three fishing ports (Jc), built by a Helium lane and finished by Claude.

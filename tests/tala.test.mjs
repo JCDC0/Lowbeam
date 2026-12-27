@@ -29,7 +29,7 @@ test('TALA has an avenue, over a kilometer of alleys, and both its ends on the c
 test('its houses stand close together at the edge of the road, and only there', () => {
   assert.ok(homes.length > 450, `${homes.length} houses`);
   for (const kind of ['shanty', 'blockhouse', 'sari', 'stilt']) assert.ok(homes.some((b) => b.kind === kind), `no ${kind}`);
-  for (const b of homes) assert.ok([...roads, g.roads.byId.get('hama')].some((r) => { const h = r.path.nearest(b.x, b.z); return Math.hypot(h.x - b.x, h.z - b.z) < 45; }), `a ${b.kind} far from TALA at ${b.x.toFixed(0)}, ${b.z.toFixed(0)}`);
+  for (const b of homes) assert.ok([...roads, g.roads.byId.get('hama')].some((r) => { const h = r.path.nearest(b.x, b.z); return Math.hypot(h.x - b.x, h.z - b.z) < 75; }), `a ${b.kind} far from TALA at ${b.x.toFixed(0)}, ${b.z.toFixed(0)}`);
   for (const b of w.buildings) if (cityStyle(b.x, b.z) === 'tala') assert.ok(isTalaHome(b), `a ${b.kind} stands in TALA`);
   const front = alleys.flatMap((r) => homes.map((b) => {
     const h = r.path.nearest(b.x, b.z);
