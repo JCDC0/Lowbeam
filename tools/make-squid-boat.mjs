@@ -2,67 +2,14 @@
  * Writes assets/models/kuro_squid_boat.json: an 18.6 m squid boat, its origin at the waterline, the bow to +z. Lofted, turned and bent parts only
  * (P35-1: no blocks). Run: node tools/make-squid-boat.mjs
  */
-import fs from 'node:fs';
-
-/** @typedef {number[]} V */
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unit = (a) => { const l = Math.hypot(...a) || 1; return a.map((v) => v / l); };
-const lerp = (a, b, t) => a + (b - a) * t;
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+import { clamp, lerp, makeKit } from './model-kit.mjs';
 
 const MATS = {
   hull: { color: 0xdfe2e0 }, stripe: { color: 0x24508f }, red: { color: 0x7a2a22 }, rail: { color: 0x2a2624 }, deck: { color: 0x5a4a38 }, cabin: { color: 0xe6e6e0 }, trim: { color: 0x2f6f8f },
   glass: { color: 0x14222b }, steel: { color: 0x565e63 }, dark: { color: 0x26292c }, rope: { color: 0xa88a58 }, net: { color: 0x2f5a4c }, orange: { color: 0xd8602a }, buoy: { color: 0xe0b040 },
   beacon: { color: 0xff2a18, emissive: true }, bulb: { color: 0xf4fff6, emissive: true }, port: { color: 0xff4030, emissive: true }, star: { color: 0x40ff80, emissive: true },
 };
-const parts = Object.fromEntries(Object.keys(MATS).map((k) => [k, { p: [], n: [] }]));
-function tri(m, a, b, c, na, nb, nc) {
-  const n = unit(cross(sub(b, a), sub(c, a)));
-  if (!Number.isFinite(n[0]) || Math.hypot(...cross(sub(b, a), sub(c, a))) < 1e-7) return;
-  parts[m].p.push(...a, ...b, ...c);
-  parts[m].n.push(...(na || n), ...(nb || n), ...(nc || n));
-}
-const quad = (m, a, b, c, d, na, nb, nc, nd) => { tri(m, a, b, c, na, nb, nc); tri(m, a, c, d, na, nc, nd); };
-
-/** A surface over u and v in 0..1, smooth; `mat(u, v)` names the material of a patch. */
-function sheet(mat, f, nu, nv, flip = false) {
-  const e = 1e-3;
-  const at = (u, v) => f(u, v);
-  const nrm = (u, v) => { const du = sub(at(Math.min(1, u + e), v), at(Math.max(0, u - e), v)); const dv = sub(at(u, Math.min(1, v + e)), at(u, Math.max(0, v - e))); const n = unit(cross(du, dv)); return flip ? n.map((x) => -x) : n; };
-  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
-    const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => [a / nu, b / nv]);
-    if (flip) q.reverse();
-    const m = typeof mat === 'string' ? mat : mat((i + 0.5) / nu, (j + 0.5) / nv);
-    if (m) quad(m, ...q.map(([u, v]) => at(u, v)), ...q.map(([u, v]) => nrm(u, v)));
-  }
-}
-/** A bent tube through points. */
-function tube(m, pts, r, sides = 8) {
-  const rings = pts.map((p, i) => {
-    const t = unit(sub(pts[Math.min(pts.length - 1, i + 1)], pts[Math.max(0, i - 1)]));
-    const s = unit(cross(Math.abs(t[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0], t));
-    const u = cross(t, s);
-    return Array.from({ length: sides }, (_, k) => { const a = (k / sides) * 2 * Math.PI; const n = [0, 1, 2].map((q) => s[q] * Math.cos(a) + u[q] * Math.sin(a)); return { p: [0, 1, 2].map((q) => p[q] + n[q] * r), n }; });
-  });
-  for (let i = 1; i < rings.length; i++) for (let k = 0; k < sides; k++) { const l = (k + 1) % sides; const [a, b, c, d] = [rings[i - 1][k], rings[i - 1][l], rings[i][l], rings[i][k]]; quad(m, a.p, b.p, c.p, d.p, a.n, b.n, c.n, d.n); }
-  for (const [ring, way] of [[rings[0], 1], [rings[rings.length - 1], -1]]) for (let k = 1; k + 1 < sides; k++) way > 0 ? tri(m, ring[0].p, ring[k + 1].p, ring[k].p) : tri(m, ring[0].p, ring[k].p, ring[k + 1].p);
-}
-/** A turned body: [radius, height] from below, about an axis through `o`; `axis` 'x' lays it on its side. */
-function lathe(m, o, prof, sides = 12, axis = 'y') {
-  const put = (r, y, a) => axis === 'y' ? [o[0] + r * Math.cos(a), o[1] + y, o[2] - r * Math.sin(a)] : [o[0] + y, o[1] + r * Math.cos(a), o[2] + r * Math.sin(a)];
-  for (let i = 1; i < prof.length; i++) for (let k = 0; k < sides; k++) { const [a0, a1] = [(k / sides) * 2 * Math.PI, ((k + 1) / sides) * 2 * Math.PI]; const [p, q] = [prof[i - 1], prof[i]]; const mm = Array.isArray(m) ? m[i - 1] : m; const s = unit([q[1] - p[1], p[0] - q[0], 0]); const nn = (a) => sub(put(s[0], s[1], a), put(0, 0, a)); quad(mm, put(p[0], p[1], a0), put(p[0], p[1], a1), put(q[0], q[1], a1), put(q[0], q[1], a0), nn(a0), nn(a1), nn(a1), nn(a0)); }
-}
-function torus(m, o, R, r, face, n = 14, k = 7) {
-  sheet(m, (u, v) => { const [a, b] = [u * 2 * Math.PI, v * 2 * Math.PI]; const q = (R + r * Math.cos(b)); const h = r * Math.sin(b); return face === 'x' ? [o[0] + h, o[1] + q * Math.cos(a), o[2] + q * Math.sin(a)] : face === 'y' ? [o[0] + q * Math.sin(a), o[1] + h, o[2] + q * Math.cos(a)] : [o[0] + q * Math.cos(a), o[1] + q * Math.sin(a), o[2] + h]; }, n, k);
-}
-/** A house with round corners: rings of [y, half width, z back, z front, corner radius], a material for each storey between them. */
-function house(rings, mats, seg = 6) {
-  const ring = ([y, w, z0, z1, r]) => { const out = []; for (const [cx, cz, a0] of [[w - r, z1 - r, 0], [-w + r, z1 - r, 90], [-w + r, z0 + r, 180], [w - r, z0 + r, 270]]) for (let i = 0; i <= seg; i++) { const a = ((a0 + (i / seg) * 90) * Math.PI) / 180; out.push({ p: [cx + r * Math.cos(a), y, cz + r * Math.sin(a)], n: [Math.cos(a), 0.12, Math.sin(a)] }); } return out; };
-  const R = rings.map(ring);
-  for (let i = 1; i < R.length; i++) { const n = R[i].length; for (let k = 0; k < n; k++) { const l = (k + 1) % n; const mat = typeof mats[i - 1] === 'function' ? mats[i - 1](k, n) : mats[i - 1]; quad(mat, R[i - 1][l].p, R[i - 1][k].p, R[i][k].p, R[i][l].p, R[i - 1][l].n, R[i - 1][k].n, R[i][k].n, R[i][l].n); } }
-  const top = R[R.length - 1]; const c = [0, top[0].p[1] + 0.06, (rings[rings.length - 1][2] + rings[rings.length - 1][3]) / 2]; for (let k = 0; k < top.length; k++) tri(mats[mats.length - 1] === 'glass' ? 'cabin' : mats[mats.length - 1], c, top[(k + 1) % top.length].p, top[k].p);
-}
+const { quad, sheet, tube, lathe, torus, house, save } = makeKit(MATS);
 
 // The hull.
 const zOf = (u) => lerp(-9, 8.7, u);
@@ -148,16 +95,5 @@ sheet('net', (u, v) => { const [a, r] = [u * 2 * Math.PI, v]; const lump = 0.62 
 for (const [x, y, z] of [[0.1, 1.42, -7.75], [-0.7, 1.4, -8.2], [-1.05, 1.24, -7.6]]) sheet('buoy', (u, v) => { const [a, b] = [u * 2 * Math.PI, v * Math.PI]; return [x + 0.17 * Math.sin(b) * Math.cos(a), y + 0.17 * Math.cos(b), z + 0.17 * Math.sin(b) * Math.sin(a)]; }, 10, 7);
 for (const s of [1, -1]) for (const z of [-7.4, -4.8, -2.2, 0.6]) { const p = side(s)((z + 9) / 17.7, 0.72); torus('dark', [p[0] + s * 0.13, p[1] - 0.12, z], 0.27, 0.11, 'x', 16, 8); tube('rope', [[p[0] + s * 0.12, p[1] + 0.2, z], [p[0] + s * 0.04, sheer(z) + 0.05, z]], 0.018, 4); }
 
-const out = { name: 'kuro_squid_boat', size: [5.6, 9.45, 18.9], materials: [], groups: [], position: [], normal: [], uv: [], colliders: [{ x: 0, z: 0, hx: 2.15, hz: 9, y0: -1, y1: 5 }],
-  lights: [{ x: 0, y: 4.6, z: 3, c: [2, 2.2, 2], range: 24, spot: 0 }, { x: 0, y: 4.6, z: -6.5, c: [1.6, 1.8, 1.65], range: 20, spot: 0 }] };
-const r3 = (v) => Math.round(v * 1000) / 1000;
-for (const [k, m] of Object.entries(MATS)) {
-  const q = parts[k];
-  if (!q.p.length) continue;
-  out.groups.push({ material: out.materials.length, start: out.position.length / 3, count: q.p.length / 3 });
-  out.materials.push({ name: k, color: m.color, tex: '', emissive: !!m.emissive });
-  for (let i = 0; i < q.p.length; i++) { out.position.push(r3(q.p[i])); out.normal.push(Math.round(q.n[i] * 100) / 100); }
-  for (let i = 0; i < q.p.length; i += 3) out.uv.push(0, 0);
-}
-fs.writeFileSync(new URL('../assets/models/kuro_squid_boat.json', import.meta.url), JSON.stringify(out));
-console.log('triangles', out.position.length / 9, 'materials', out.materials.length);
+save('kuro_squid_boat', { size: [5.6, 9.45, 18.9], colliders: [{ x: 0, z: 0, hx: 2.15, hz: 9, y0: -1, y1: 5 }],
+  lights: [{ x: 0, y: 4.6, z: 3, c: [2, 2.2, 2], range: 24, spot: 0 }, { x: 0, y: 4.6, z: -6.5, c: [1.6, 1.8, 1.65], range: 20, spot: 0 }]});
