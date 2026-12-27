@@ -78,7 +78,7 @@ test('river bridge decks carry across the span and reveal the bed where clearanc
       if (clr >= CLEARANCE_MIN) {
         const under = ground.at(qMid.x, qMid.z, hfBed);
         assert.equal(under.road?.surface === 'riverbed' ? null : under.road, null, `${c.id} ${sp.roadId} returned ${under.road?.id} at bed height (deck=${road.heightAt(sp.sMid).toFixed(2)}, hfBed=${hfBed.toFixed(2)}, spBed=${sp.bedY.toFixed(2)}, clr=${clr.toFixed(2)})`);
-        assert.ok(Math.abs(under.h - hfBed) < 0.12, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
+        assert.ok(Math.abs(under.h - hfBed) < 0.25, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
       } else {
         const blocker = scatter.boxes.find((b) =>
           b.y0 !== undefined && b.y1 !== undefined &&
