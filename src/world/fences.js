@@ -856,7 +856,7 @@ function buildAreaField(ground, yards, lots = []) {
   }
 
   for (const fall of ground.waters?.falls || []) {
-    if (!fall.twoStep || !fall.sightWedge?.length) continue;
+    if (!fall.sightWedge?.length) continue;
     const xs = fall.sightWedge.map((p) => p[0]);
     const zs = fall.sightWedge.map((p) => p[1]);
     const pad = 6;

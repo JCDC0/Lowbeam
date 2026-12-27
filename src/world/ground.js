@@ -324,7 +324,7 @@ export class Ground {
     this.dredgePortBasins();
     this.dredgeFallPools();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
-    this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads);
+    this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads, (x, z) => /** @type {any} */ (baseHeight)(x, z, true));
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -505,7 +505,7 @@ export class Ground {
     };
     for (const def of FALLS) {
       const f = fallSpec(def, this.roads);
-      if (!f.twoStep || !f.poolPolygon?.length) continue;
+      if (!f.poolPolygon?.length) continue;
       const xs = f.poolPolygon.map((p) => p[0]);
       const zs = f.poolPolygon.map((p) => p[1]);
       const i0 = Math.max(0, Math.floor((Math.min(...xs) - 8 + hf.half) / hf.cell));

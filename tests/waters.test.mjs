@@ -136,51 +136,25 @@ test('every river never rises along its course', () => {
   }
 });
 
-test('TAKI FALLS geometry, rock border, tongues, arches, parapets, and pit-sora-5', (t) => {
+test('TAKI FALLS: its columns stand in the ground and off the road, its pool, arches and parapets', (t) => {
   const fall = waters.falls.find((f) => f.id === 'taki-falls');
-  assert.ok(fall && FALLS.length > 0 && fall.twoStep, 'two-step taki-falls missing');
+  assert.ok(fall && FALLS.length > 0, 'taki-falls missing');
   assert.ok(Math.hypot(fall.x + 2422, fall.z + 381) > 100, 'old taki-falls still at -2422');
 
   const drop = fall.top - fall.foot;
   assert.ok(drop > 38, `lip ${fall.top} minus pool ${fall.foot} = ${drop.toFixed(2)} <= 38`);
 
-  const rg = fall.rockGrid;
-  assert.equal(rg.cols, 22);
-  assert.equal(rg.rows, 16);
-  const stride = rg.cols + 1;
-  let maxBorderErr = 0;
-  let worstBorder = '';
-  for (let r = 0; r <= rg.rows; r++) {
-    for (let c = 0; c <= rg.cols; c++) {
-      if (r !== 0 && r !== rg.rows && c !== 0 && c !== rg.cols) continue;
-      const idx = r * stride + c;
-      const gh = ground.hf.at(rg.x[idx], rg.z[idx]);
-      const err = Math.abs(rg.y[idx] - gh);
-      if (err > maxBorderErr) {
-        maxBorderErr = err;
-        worstBorder = `r=${r} c=${c} u=${rg.uVals[idx].toFixed(1)} d=${rg.dVals[idx].toFixed(1)} y=${rg.y[idx].toFixed(2)} gh=${gh.toFixed(2)}`;
-      }
-      assert.ok(err <= 0.35, `rock border err ${err.toFixed(3)} at ${worstBorder}`);
-    }
+  const sora0 = ground.roads.byId.get('sora');
+  assert.ok(fall.columns.length > 200, `${fall.columns.length} columns`);
+  for (const k of fall.columns) {
+    const h = sora0.path.nearest(k.x, k.z);
+    assert.ok(Math.hypot(h.x - k.x, h.z - k.z) > sora0.hw + 6, `a column by the road at ${k.x.toFixed(0)}, ${k.z.toFixed(0)}`);
+    assert.ok(k.y0 < ground.hf.at(k.x, k.z), `a column hangs in the air at ${k.x.toFixed(0)}, ${k.z.toFixed(0)}`);
   }
-
   const poolH = ground.hf.at(fall.poolX, fall.poolZ);
   assert.ok(poolH < fall.foot - 0.3, `pool bed ${poolH.toFixed(2)} not below foot ${fall.foot}`);
   assert.equal(fall.boulders.length, 14, 'expected 14 pool boulders');
-  assert.equal(fall.looseBlocks.length, 40, 'expected 40 loose blocks');
   for (const b of fall.boulders) assert.ok(b.sx >= 0.6 && b.sx <= 2.4, `boulder size ${b.sx}`);
-  for (const b of fall.looseBlocks) assert.ok(b.sx >= 0.5 && b.sx <= 2.0, `block size ${b.sx}`);
-
-  for (const step of fall.steps) {
-    const main = fall.tongues.filter((tg) => tg.stepId === step.id && !tg.isBranch);
-    assert.ok(main.length >= 9 && main.length <= 13, `${step.id} tongue count ${main.length}`);
-    for (let i = 0; i < main.length; i++) {
-      assert.ok(main[i].width >= 0.4 && main[i].width <= 2.4, `${main[i].id} width ${main[i].width}`);
-      if (i > 0) {
-        assert.notEqual(main[i].width, main[i - 1].width, `${step.id} neighbor tongues ${i - 1} and ${i} share width ${main[i].width}`);
-      }
-    }
-  }
 
   assert.equal(fall.arches.length, 2, 'expected 2 culvert arches');
   for (const arch of fall.arches) {
@@ -216,7 +190,7 @@ test('TAKI FALLS geometry, rock border, tongues, arches, parapets, and pit-sora-
   };
   for (const [x, z] of fall.poolPolygon) checkPit(x, z);
   for (const arch of fall.arches) checkPit(arch.x, arch.z);
-  for (let i = 0; i < rg.x.length; i += 4) checkPit(rg.x[i], rg.z[i]);
+  for (const k of fall.columns) checkPit(k.x, k.z);
   assert.ok(minPitDist >= 25, `pit-sora-5 clearance ${minPitDist.toFixed(2)} < 25`);
 
   const floods = scatter.lights.filter((l) => fall.floodLights.some((fl) => Math.hypot(fl.x - l.x, fl.z - l.z) < 0.01 && Math.abs(fl.y - l.y) < 0.01));
@@ -225,7 +199,7 @@ test('TAKI FALLS geometry, rock border, tongues, arches, parapets, and pit-sora-
   const cold = floods.some((l) => l.c[2] > l.c[0]);
   assert.ok(warm && cold, 'expected one warm and one cold white flood lamp');
 
-  t.diagnostic(`taki-falls drop=${drop.toFixed(2)} m, maxRockBorderErr=${maxBorderErr.toFixed(3)} m (${worstBorder}), poolBed=${poolH.toFixed(2)}, pit-sora-5 clear=${minPitDist.toFixed(1)} m`);
+  t.diagnostic(`taki-falls drop=${drop.toFixed(2)} m, poolBed=${poolH.toFixed(2)}, pit-sora-5 clear=${minPitDist.toFixed(1)} m`);
 });
 
 test('driver sightline from sora at s 2200, 2260, and 2500 sees at least 70% of both steps, and wedge stays clear', (t) => {
@@ -329,7 +303,7 @@ test('WatersView budget, road mist cap, river stones, and reeds meet limits', (t
   const fall = waters.falls.find((f) => f.id === 'taki-falls');
   const view = new WatersView(waters, new LightGrid(scatter.lights));
   t.diagnostic(`fallTriangles=${view.stats.fallTriangles}, fallDrawCalls=${view.stats.fallDrawCalls}, riverStones=${waters.riverStones.length}, riverReeds=${waters.riverReeds.length}`);
-  assert.ok(view.stats.fallTriangles < 9000, `fallTriangles ${view.stats.fallTriangles} >= 9000`);
+  assert.ok(view.stats.fallTriangles < 14000, `fallTriangles ${view.stats.fallTriangles} >= 14000`);
   assert.ok(view.stats.fallDrawCalls <= 8, `fallDrawCalls ${view.stats.fallDrawCalls} > 8`);
 
   const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);

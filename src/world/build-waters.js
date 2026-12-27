@@ -10,7 +10,7 @@ import { psxBasic, psxLambert } from '../render/psx.js';
 import { Puffs } from '../render/puffs.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
-import { fallArc, fallWallProfile } from './waters.js';
+import { curtains } from './basalt.js';
 
 /** @typedef {import('./waters.js').Waters} Waters */
 /** @typedef {import('./waters.js').FallWater} FallWater */
@@ -27,6 +27,8 @@ const FALL_PALE = new THREE.Color(0xa9c0c8);
 const ROCK_WET = new THREE.Color(0x1b2226);
 const ROCK_MOSS = new THREE.Color(0x435036);
 const ROCK_DRY = new THREE.Color(0x5c574d);
+const BASALT = new THREE.Color(0x23282d);
+const BASALT_BROWN = new THREE.Color(0x37322d);
 const STONE_CUT = new THREE.Color(0x706c62);
 const STONE_DARK = new THREE.Color(0x524e47);
 const ARCH_VOID = new THREE.Color(0x0b0d10);
@@ -62,7 +64,11 @@ function fallSheetTexture(sparse, seed) {
   const g = c.getContext('2d');
   g.clearRect(0, 0, w, h);
   const rng = makeRng(seed);
-  const count = sparse ? 165 : 290;
+  if (!sparse) {
+    g.fillStyle = 'rgb(206,221,226)';
+    g.fillRect(12, 0, w - 24, h);
+  }
+  const count = sparse ? 165 : 460;
   for (let i = 0; i < count; i++) {
     const cx = rng.range(6, w - 6);
     const edgeFade = 1 - Math.pow(Math.abs((cx / w) * 2 - 1), 1.9);
@@ -76,7 +82,7 @@ function fallSheetTexture(sparse, seed) {
     for (const oy of [-h, 0, h]) g.fillRect(cx - sw * 0.5, sy + oy, sw, sl);
   }
   g.globalCompositeOperation = 'destination-out';
-  const holes = sparse ? 95 : 58;
+  const holes = sparse ? 95 : 0;
   for (let i = 0; i < holes; i++) {
     const hx = rng.range(0, w);
     const hy = rng.range(0, h);
@@ -193,7 +199,7 @@ function makeFallWaterMaterial(map, uScroll, speed, opacity, cacheKey) {
     map,
     vertexColors: true,
     baked: true,
-    emissive: 0x10171a,
+    emissive: 0x2a3438,
     alphaTest: 0.4,
     opacity,
     side: THREE.DoubleSide,
@@ -212,11 +218,11 @@ function makeFallWaterMaterial(map, uScroll, speed, opacity, cacheKey) {
       )
       .replace(
         'blocky(map, vMapUv)',
-        'blocky(map, vec2(vMapUv.x, vMapUv.y - uScroll * uLayerSpeed * (0.068 + 0.046 * vFallT)))',
+        'blocky(map, vec2(vMapUv.x, vMapUv.y + uScroll * uLayerSpeed * 0.12))',
       )
       .replace(
         'texture2D( map, vMapUv )',
-        'texture2D( map, vec2(vMapUv.x, vMapUv.y - uScroll * uLayerSpeed * (0.068 + 0.046 * vFallT)) )',
+        'texture2D( map, vec2(vMapUv.x, vMapUv.y + uScroll * uLayerSpeed * 0.12) )',
       );
   };
   mat.customProgramCacheKey = () => cacheKey;
@@ -397,7 +403,7 @@ export class WatersView {
   addRiverStones() {
     const list = this.waters.riverStones || [];
     if (!list.length) return;
-    const mat = psxLambert({ vertexColors: true });
+    const mat = psxLambert({});
     const mesh = buildRockInstances(this.rockGeo, mat, list, 'river-bank-stones');
     this.stats.triangles += triCount(this.rockGeo) * list.length;
     this.group.add(mesh);
@@ -442,7 +448,7 @@ export class WatersView {
   /** @param {import('../render/bake.js').LightGrid} grid */
   addFalls(grid) {
     const rockMat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
-    const instRockMat = psxLambert({ vertexColors: true });
+    const instRockMat = psxLambert({});
     const denseMat = makeFallWaterMaterial(this.fallDenseMap, this.uScroll, 1.0, 1.0, 'psx-fall-water-dense');
     const thinMat = makeFallWaterMaterial(this.fallThinMap, this.uScroll, 1.4, 0.92, 'psx-fall-water-thin');
     const poolMat = psxLambert({ map: this.waterMap, vertexColors: true, baked: true, wet: true, mirror: true, side: THREE.DoubleSide });
@@ -450,29 +456,22 @@ export class WatersView {
     const lensMat = psxBasic({ vertexColors: true, lit: true, side: THREE.DoubleSide });
 
     for (const fall of this.waters.falls) {
-      if (fall.twoStep) {
-        this.addTwoStepFall(fall, { rockMat, instRockMat, denseMat, thinMat, poolMat, foamMat, lensMat }, grid);
-      } else {
-        const legacyStrand = psxLambert({ map: this.fallDenseMap, vertexColors: true, emissive: 0x10171a, alphaTest: 0.4, side: THREE.DoubleSide });
-        this.addFallWall(fall, rockMat, grid);
-        this.addFallStrands(fall, legacyStrand);
-        this.addFallPool(fall, poolMat, foamMat, grid);
-      }
+      this.addFall(fall, { rockMat, instRockMat, denseMat, thinMat, poolMat, foamMat, lensMat }, grid);
       this.stats.falls++;
     }
-    if (this.mist && this.waters.falls.some((f) => f.twoStep)) {
+    if (this.mist && this.waters.falls.length) {
       this.stats.fallDrawCalls += 1;
       this.stats.fallTriangles += this.mist.nSmoke * 2;
     }
   }
 
   /**
-   * Adds a complete road-anchored two-step fall within 8 draw calls and under 9,000 triangles.
+   * A fall of two steps in a horseshoe of basalt, in 8 draw calls.
    * @param {FallWater} fall
    * @param {{ rockMat: THREE.Material, instRockMat: THREE.Material, denseMat: THREE.Material, thinMat: THREE.Material, poolMat: THREE.Material, foamMat: THREE.Material, lensMat: THREE.Material }} mats
    * @param {import('../render/bake.js').LightGrid} grid
    */
-  addTwoStepFall(fall, mats, grid) {
+  addFall(fall, mats, grid) {
     const spots = [
       [fall.roadX - 30, fall.roadZ - 30],
       [fall.roadX + 30, fall.roadZ + 30],
@@ -489,16 +488,16 @@ export class WatersView {
     const solidMesh = this.buildFallSolid(fall, mats.rockMat, grid);
     addMesh(solidMesh, triCount(solidMesh.geometry));
 
-    const rocks = [...(fall.looseBlocks || []), ...(fall.boulders || [])];
+    const rocks = fall.boulders || [];
     if (rocks.length) {
       const rockInst = buildRockInstances(this.rockGeo, mats.instRockMat, rocks, `fall-rocks-${fall.id}`);
       addMesh(rockInst, triCount(this.rockGeo) * rocks.length);
     }
 
-    const denseMesh = this.buildFallWaterMesh(fall, 0, mats.denseMat, grid, `fall-water-dense-${fall.id}`);
+    const denseMesh = this.buildCurtains(fall, 0, mats.denseMat, grid);
     addMesh(denseMesh, triCount(denseMesh.geometry));
 
-    const thinMesh = this.buildFallWaterMesh(fall, 0.5, mats.thinMat, grid, `fall-water-thin-${fall.id}`);
+    const thinMesh = this.buildCurtains(fall, 0.7, mats.thinMat, grid);
     addMesh(thinMesh, triCount(thinMesh.geometry));
 
     const poolMesh = this.buildUnevenPoolMesh(fall, mats.poolMat, grid);
@@ -512,73 +511,13 @@ export class WatersView {
   }
 
   /**
-   * Draw call 1: rock skin with flat normals + ledge rim + stone culvert arches & rims + stone parapets + flood lamp housings.
+   * The basalt, the stone arches under the road with their parapets, and the housings of the lamps.
    * @param {FallWater} fall @param {THREE.Material} mat @param {import('../render/bake.js').LightGrid} grid
    */
   buildFallSolid(fall, mat, grid) {
     const pos = [];
     const clr = [];
-    const rg = fall.rockGrid;
-    const stride = rg.cols + 1;
-    const col = new THREE.Color();
-    const a = new THREE.Vector3();
-    const b = new THREE.Vector3();
-    const c = new THREE.Vector3();
-    const ab = new THREE.Vector3();
-    const ac = new THREE.Vector3();
-    const nrm = new THREE.Vector3();
-
-    const addRockTri = (i0, i1, i2, seed) => {
-      a.set(rg.x[i0], rg.y[i0], rg.z[i0]);
-      b.set(rg.x[i1], rg.y[i1], rg.z[i1]);
-      c.set(rg.x[i2], rg.y[i2], rg.z[i2]);
-      ab.subVectors(b, a);
-      ac.subVectors(c, a);
-      nrm.crossVectors(ab, ac).normalize();
-      if (nrm.y < 0 && Math.abs(nrm.y) > 0.7) nrm.negate();
-      const mu = (rg.uVals[i0] + rg.uVals[i1] + rg.uVals[i2]) / 3;
-      const md = (rg.dVals[i0] + rg.dVals[i1] + rg.dVals[i2]) / 3;
-      const upperWet = Math.abs(mu) < 6.4 && md >= 47 && md <= 68;
-      const lowerWet = Math.abs(mu) < 8.4 && md >= 30 && md <= 49;
-      const poolWet = md <= 36 && Math.abs(mu) < 14;
-      const wet = upperWet ? 0.92 : lowerWet ? 0.88 : poolWet ? 0.7 : 0;
-      const moss = Math.max(0, Math.min(1, (nrm.y - 0.58) * 2.4)) * (1 - wet * 0.65);
-      col.copy(ROCK_DRY).lerp(ROCK_MOSS, moss).lerp(ROCK_WET, wet);
-      const shade = 0.84 + (jitter(mu, md, seed) + 0.5) * 0.3;
-      col.multiplyScalar(shade);
-      pushColorTri(pos, clr, [a.x, a.y, a.z], [b.x, b.y, b.z], [c.x, c.y, c.z], col);
-    };
-
-    for (let r = 0; r < rg.rows; r++) {
-      for (let c0 = 0; c0 < rg.cols; c0++) {
-        const i00 = r * stride + c0;
-        const i10 = i00 + 1;
-        const i01 = i00 + stride;
-        const i11 = i01 + 1;
-        addRockTri(i00, i10, i11, 17);
-        addRockTri(i00, i11, i01, 29);
-      }
-    }
-
-    const toRoadW = (u, y, d) => [fall.roadX + fall.tx * u + fall.lx * d, y, fall.roadZ + fall.tz * u + fall.lz * d];
-
-    if (fall.ledge) {
-      const l = fall.ledge;
-      const hw = l.width * 0.5;
-      const segs = 7;
-      for (let i = 0; i < segs; i++) {
-        const u0 = -hw + (l.width * i) / segs;
-        const u1 = -hw + (l.width * (i + 1)) / segs;
-        const bump = (jitter(i, 3, 41) + 0.5) * 0.5;
-        const topY = l.yRim + bump * 0.35;
-        const fD = l.dFront + (jitter(i, 5, 43) * 0.7);
-        col.copy(ROCK_WET).lerp(ROCK_MOSS, 0.25 + jitter(i, 7, 47) * 0.2);
-        pushColorQuad(pos, clr, toRoadW(u0, l.yBed - 1.2, fD - 0.8), toRoadW(u1, l.yBed - 1.2, fD - 0.8), toRoadW(u1, topY, fD), toRoadW(u0, topY, fD), col);
-        pushColorQuad(pos, clr, toRoadW(u0, topY, fD), toRoadW(u1, topY, fD), toRoadW(u1, topY, fD + 1.2), toRoadW(u0, topY, fD + 1.2), col);
-        pushColorQuad(pos, clr, toRoadW(u0, l.yBed, l.dBack), toRoadW(u1, l.yBed, l.dBack), toRoadW(u1, l.yBed, fD + 0.8), toRoadW(u0, l.yBed, fD + 0.8), ROCK_WET);
-      }
-    }
-
+    this.appendColumns(pos, clr, fall.columns || []);
     for (const arch of fall.arches || []) this.appendStoneArch(pos, clr, fall, arch);
     for (const p of fall.parapets || []) this.appendStoneParapet(pos, clr, p);
 
@@ -600,6 +539,31 @@ export class WatersView {
     const mesh = new THREE.Mesh(bakeGeometry(geo, grid), mat);
     mesh.name = `fall-solid-${fall.id}`;
     return mesh;
+  }
+
+  /**
+   * Six sided columns of basalt, each in two pieces that do not quite lie on each other. Sides that look back into the mountain are left out.
+   * @param {number[]} pos @param {number[]} clr @param {import('./basalt.js').Column[]} columns
+   */
+  appendColumns(pos, clr, columns) {
+    const col = new THREE.Color();
+    const cap = new THREE.Color();
+    columns.forEach((k, n) => {
+      const cut = k.y0 + (k.y1 - k.y0) * (0.35 + (jitter(n, 3, 5) + 0.5) * 0.45);
+      for (const [y0, y1, piece] of [[k.y0, cut, 0], [cut, k.y1, 1]]) {
+        const [ox, oz, r] = [jitter(n, piece, 7) * 0.16, jitter(n, piece, 9) * 0.16, k.r * (1 + jitter(n, piece, 13) * 0.08)];
+        const at = (/** @type {number} */ i, /** @type {number} */ y) => {
+          const a = k.yaw + ((i + 0.5) * Math.PI) / 3;
+          return [k.x + ox + Math.sin(a) * r, y, k.z + oz + Math.cos(a) * r];
+        };
+        for (let i = -3; i < 2; i++) {
+          col.copy(BASALT).lerp(BASALT_BROWN, 0.5 + jitter(n, i, 17)).lerp(ROCK_WET, k.wet * 0.85).multiplyScalar(k.tint * (0.86 + (jitter(n, i + piece * 7, 21) + 0.5) * 0.28));
+          pushColorQuad(pos, clr, at(i, y0), at(i + 1, y0), at(i + 1, y1), at(i, y1), col);
+        }
+        cap.copy(BASALT_BROWN).lerp(ROCK_MOSS, (0.75 + jitter(n, 1, 23) * 0.5) * (1 - k.wet)).multiplyScalar(k.tint);
+        for (let i = 0; i < 4; i++) pushColorTri(pos, clr, at(0, y1), at(i + 1, y1), at(i + 2, y1), cap);
+      }
+    });
   }
 
   /**
@@ -691,106 +655,24 @@ export class WatersView {
   }
 
   /**
-   * Builds either the dense inner water layer (frontOff = 0) or the thin faster front layer (frontOff = 0.5).
-   * @param {FallWater} fall @param {number} frontOff @param {THREE.Material} mat @param {import('../render/bake.js').LightGrid} grid @param {string} name
+   * The sheets of water over both lips; with `before` a second, thinner layer in front of them.
+   * @param {FallWater} fall @param {number} before @param {THREE.Material} mat @param {import('../render/bake.js').LightGrid} grid
    */
-  buildFallWaterMesh(fall, frontOff, mat, grid, name) {
-    const pos = [];
-    const clr = [];
-    const uv = [];
-    const fallT = [];
-    const idx = [];
+  buildCurtains(fall, before, mat, grid) {
+    const [pos, clr, uv, fallT, idx] = /** @type {number[][]} */ ([[], [], [], [], []]);
     const col = new THREE.Color();
-    const toW = (u, y, d) => [fall.roadX + fall.tx * u + fall.lx * (d - frontOff), y, fall.roadZ + fall.tz * u + fall.lz * (d - frontOff)];
-    const stepById = new Map((fall.steps || []).map((st) => [st.id, st]));
-
-    const pushVert = (u, y, d, vColor, uu, vv, tVal) => {
-      const w = toW(u, y, d);
-      pos.push(w[0], w[1], w[2]);
-      clr.push(vColor.r, vColor.g, vColor.b);
-      uv.push(uu, vv);
-      fallT.push(tVal);
-    };
-
-    for (const sh of fall.sheets || []) {
-      const rows = sh.rows;
+    for (const c of curtains(fall, before)) {
       const base = pos.length / 3;
-      const cols = rows[0].length;
-      const st = stepById.get(sh.stepId);
-      const drop = st ? st.yLip - st.yFoot : 20;
-      for (let r = 0; r < rows.length; r++) {
-        const f = r / (rows.length - 1);
-        for (let c = 0; c < cols; c++) {
-          const pt = rows[r][c];
-          col.copy(FALL_PALE).lerp(FALL_WHITE, 0.55 + 0.35 * f);
-          const uTile = c / (cols - 1);
-          const vTile = ((st ? st.yLip : pt.y) - pt.y) / 11;
-          pushVert(pt.u, pt.y, pt.d, col, uTile * 2.2, vTile, Math.max(0, Math.min(1, ((st ? st.yLip : pt.y) - pt.y) / drop)));
-        }
-      }
-      for (let r = 0; r < rows.length - 1; r++) {
-        for (let c = 0; c < cols - 1; c++) {
-          const a = base + r * cols + c;
-          const b = a + 1;
-          const d = a + cols;
-          const e = d + 1;
-          idx.push(a, b, e, a, e, d);
-        }
-      }
+      c.points.forEach((p, i) => {
+        pos.push(p.x, p.y, p.z);
+        col.copy(FALL_WHITE).lerp(FALL_PALE, Math.max(0, 0.5 + jitter(i % (c.cols + 1), 1, 31)) * (1 - p.t * 0.6));
+        clr.push(col.r, col.g, col.b);
+        uv.push(p.u + (before ? 0.4 : 0), (-p.t * c.drop) / 9);
+        fallT.push(p.t);
+      });
+      const w = c.cols + 1;
+      for (let r = 0; r < c.rows; r++) for (let k = 0; k < c.cols; k++) idx.push(base + r * w + k, base + r * w + k + 1, base + (r + 1) * w + k, base + r * w + k + 1, base + (r + 1) * w + k + 1, base + (r + 1) * w + k);
     }
-
-    for (const tg of fall.tongues || []) {
-      const st = stepById.get(tg.stepId);
-      const drop = st ? st.yLip - st.yFoot : 20;
-      const isLower = tg.stepId === 'lower';
-      const base = pos.length / 3;
-      const uSeed = hashPhase(tg.id);
-      for (let i = 0; i < tg.pts.length; i++) {
-        const pt = tg.pts[i];
-        const f = i / Math.max(1, tg.pts.length - 1);
-        const tVal = st ? Math.max(0, Math.min(1, (st.yLip - pt.y) / drop)) : f;
-        const hw = tg.width * 0.5 * (0.85 + 0.38 * f) * (frontOff > 0 ? 1.08 : 1.0);
-        const bulge = isLower ? 0.14 : 0.2;
-        col.copy(FALL_PALE).lerp(FALL_WHITE, Math.min(1, 0.38 + tVal * 0.58 + (frontOff > 0 ? 0.12 : 0)));
-        const vTile = ((st ? st.yLip : pt.y) - pt.y) / 11;
-        pushVert(pt.u - hw, pt.y, pt.d, col, uSeed, vTile, tVal);
-        pushVert(pt.u, pt.y, pt.d - bulge, col, uSeed + 0.5, vTile, tVal);
-        pushVert(pt.u + hw, pt.y, pt.d, col, uSeed + 1.0, vTile, tVal);
-        if (i > 0) {
-          const r0 = base + (i - 1) * 3;
-          const r1 = base + i * 3;
-          idx.push(r0, r0 + 1, r1 + 1, r0, r1 + 1, r1);
-          idx.push(r0 + 1, r0 + 2, r1 + 2, r0 + 1, r1 + 2, r1 + 1);
-        }
-      }
-    }
-
-    if (frontOff === 0) {
-      if (fall.ledge) {
-        const l = fall.ledge;
-        const hw = l.width * 0.5;
-        const base = pos.length / 3;
-        col.copy(FALL_PALE).lerp(FALL_WHITE, 0.45);
-        pushVert(-hw, l.yWater, l.dFront, col, 0, 0, 0.2);
-        pushVert(hw, l.yWater, l.dFront, col, 2.0, 0, 0.2);
-        pushVert(hw, l.yWater, l.dBack, col, 2.0, 1.0, 0.05);
-        pushVert(-hw, l.yWater, l.dBack, col, 0, 1.0, 0.05);
-        idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      }
-
-      for (const fan of fall.fans || []) {
-        const base = pos.length / 3;
-        const hw = fan.width * 0.5;
-        col.copy(FALL_WHITE);
-        pushVert(fan.u - hw * 0.25, fan.y + 0.4, fan.d, col, 0.2, 0, 0.5);
-        pushVert(fan.u + hw * 0.25, fan.y + 0.4, fan.d, col, 0.8, 0, 0.5);
-        pushVert(fan.u - hw, fan.y - fan.height, fan.d - fan.flare, col, 0, 0.65, 0.85);
-        pushVert(fan.u, fan.y - fan.height * 0.85, fan.d - fan.flare * 1.15, col, 0.5, 0.65, 0.85);
-        pushVert(fan.u + hw, fan.y - fan.height, fan.d - fan.flare, col, 1, 0.65, 0.85);
-        idx.push(base, base + 1, base + 3, base, base + 3, base + 2, base + 1, base + 4, base + 3);
-      }
-    }
-
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
@@ -799,7 +681,7 @@ export class WatersView {
     geo.setIndex(idx);
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(bakeGeometry(geo, grid), mat);
-    mesh.name = name;
+    mesh.name = `fall-water-${before ? 'thin' : 'dense'}-${fall.id}`;
     return mesh;
   }
 
@@ -922,134 +804,6 @@ export class WatersView {
     return mesh;
   }
 
-  /** @param {FallWater} fall @param {THREE.Material} mat @param {import('../render/bake.js').LightGrid} grid */
-  addFallWall(fall, mat, grid) {
-    const profile = fallWallProfile(fall);
-    const cols = 12;
-    const rows = profile.steps.length;
-    const pos = [];
-    const clr = [];
-    const idx = [];
-    const col = new THREE.Color();
-    const toWorld = (lx, ly, lz) => [fall.x + fall.rx * lx + fall.fx * lz, fall.foot + ly, fall.z + fall.rz * lx + fall.fz * lz];
-    for (let r = 0; r < rows; r++) {
-      const step = profile.steps[r];
-      const vNorm = r / (rows - 1);
-      for (let c = 0; c <= cols; c++) {
-        const uNorm = c / cols - 0.5;
-        const lx = uNorm * profile.halfW * 2;
-        const edge = Math.abs(uNorm) * 2;
-        const wing = edge * edge * 4.4;
-        const jz = jitter(c, r, fall.x) * (r === rows - 1 ? 0.6 : 1.7);
-        const jy = r === 0 || r === rows - 1 ? 0 : jitter(c, r, fall.z + 7) * 0.85;
-        const centerCut = Math.max(0, 1 - edge * 1.45) * (1 - Math.abs(vNorm - 0.35) * 1.6);
-        const lz = step.z + wing - Math.max(0, centerCut) * 1.8 + jz;
-        const [wx, wy, wz] = toWorld(lx, step.y + jy, lz);
-        pos.push(wx, wy, wz);
-        const wet = Math.max(0, Math.min(1, 1 - edge * 0.75)) * (1 - Math.max(0, vNorm - 0.65) * 1.4);
-        col.copy(ROCK_DRY).lerp(ROCK_MOSS, Math.max(0, Math.min(1, 0.35 + edge * 0.45))).lerp(ROCK_WET, wet);
-        const shade = 0.84 + (jitter(c, r, 19) + 0.5) * 0.28;
-        clr.push(col.r * shade, col.g * shade, col.b * shade);
-      }
-    }
-    const stride = cols + 1;
-    for (let r = 0; r < rows - 1; r++) {
-      for (let c = 0; c < cols; c++) {
-        const a = r * stride + c;
-        idx.push(a, a + 1, a + stride + 1, a, a + stride + 1, a + stride);
-      }
-    }
-    let geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-    geo.setIndex(idx);
-    geo = geo.toNonIndexed();
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(bakeGeometry(geo, grid), mat);
-    mesh.name = `fall-wall-${fall.id}`;
-    this.stats.triangles += triCount(geo);
-    this.put(mesh, [[fall.x - profile.halfW, fall.z - 12], [fall.x + profile.halfW, fall.z + 6]]);
-  }
-
-  /** @param {FallWater} fall @param {THREE.Material} mat */
-  addFallStrands(fall, mat) {
-    const pos = [];
-    const clr = [];
-    const uv = [];
-    const idx = [];
-    const col = new THREE.Color();
-    let base = 0;
-    for (let s = 0; s < fall.strands; s++) {
-      const arc = fallArc(fall, s, 14);
-      for (let i = 0; i < arc.length; i++) {
-        const pt = arc[i];
-        col.copy(FALL_PALE).lerp(FALL_WHITE, Math.min(1, pt.t * 1.15));
-        for (let k = -1; k <= 1; k++) {
-          const out = k * pt.w * 0.5;
-          pos.push(pt.x + fall.rx * out, pt.y, pt.z + fall.rz * out);
-          clr.push(col.r, col.g, col.b);
-          uv.push(s * 0.37 + (k + 1) * 0.45, pt.t * 2.8);
-        }
-        if (i > 0) {
-          const r0 = base + (i - 1) * 3;
-          const r1 = base + i * 3;
-          for (const k of [0, 1]) idx.push(r0 + k, r1 + k, r1 + k + 1, r0 + k, r1 + k + 1, r0 + k + 1);
-        }
-      }
-      base += arc.length * 3;
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.name = `fall-strands-${fall.id}`;
-    this.stats.triangles += triCount(geo);
-    this.put(mesh, [[fall.x, fall.z], [fall.poolX, fall.poolZ]]);
-  }
-
-  /** @param {FallWater} fall @param {THREE.Material} poolMat @param {THREE.Material} foamMat @param {import('../render/bake.js').LightGrid} grid */
-  addFallPool(fall, poolMat, foamMat, grid) {
-    const segs = 24;
-    const pos = [fall.poolX, fall.foot + 0.04, fall.poolZ];
-    const clr = [WHITE_WATER.r, WHITE_WATER.g, WHITE_WATER.b];
-    const uv = [0, 0];
-    const idx = [];
-    const col = new THREE.Color();
-    for (let ring = 1; ring <= 2; ring++) {
-      const r = fall.poolRadius * (ring === 1 ? 0.48 : 1);
-      col.copy(ring === 1 ? WHITE_WATER : DEEP);
-      for (let i = 0; i < segs; i++) {
-        const a = (i / segs) * Math.PI * 2;
-        const x = fall.poolX + Math.cos(a) * r;
-        const z = fall.poolZ + Math.sin(a) * r;
-        pos.push(x, fall.foot + 0.04, z);
-        clr.push(col.r, col.g, col.b);
-        uv.push((x - fall.poolX) / 14, (z - fall.poolZ) / 14);
-      }
-    }
-    for (let i = 0; i < segs; i++) {
-      const next = (i + 1) % segs;
-      idx.push(0, 1 + i, 1 + next);
-      idx.push(1 + i, 1 + segs + i, 1 + segs + next, 1 + i, 1 + segs + next, 1 + next);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    const n = geo.getAttribute('normal');
-    for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
-    const pool = new THREE.Mesh(bakeGeometry(geo, grid), poolMat);
-    pool.name = `fall-pool-${fall.id}`;
-    this.stats.triangles += triCount(geo);
-    this.put(pool, [[fall.poolX - fall.poolRadius, fall.poolZ - fall.poolRadius], [fall.poolX + fall.poolRadius, fall.poolZ + fall.poolRadius]]);
-    void foamMat;
-  }
-
   /** @param {number} dt */
   step(dt) {
     this._time += dt;
@@ -1076,7 +830,7 @@ export class WatersView {
       active = true;
       const sx = fall.strikeX ?? fall.x + fall.fx * Math.min(fall.poolRadius * 0.65, 6.2);
       const sz = fall.strikeZ ?? fall.z + fall.fz * Math.min(fall.poolRadius * 0.65, 6.2);
-      this._mistDebt += dt * 11;
+      this._mistDebt += dt * 14;
       while (this._mistDebt >= 1) {
         this._mistDebt -= 1;
         this.mist.smoke({
@@ -1096,12 +850,12 @@ export class WatersView {
           drag: 1.25,
         });
       }
-      if (fall.twoStep && fall.ledge && fall.roadX !== undefined && fall.roadZ !== undefined) {
-        this._ledgeDebt += dt * 4.5;
+      if (fall.ledge) {
+        this._ledgeDebt += dt * 7;
         while (this._ledgeDebt >= 1) {
           this._ledgeDebt -= 1;
           const lu = (Math.random() - 0.5) * 9.0;
-          const ld = 49.5 + (Math.random() - 0.5) * 2.5;
+          const ld = 56 + (Math.random() - 0.5) * 3;
           this.mist.smoke({
             x: fall.roadX + fall.tx * lu + fall.lx * ld,
             y: fall.ledge.yWater + 0.4 + Math.random() * 0.5,

@@ -5,7 +5,8 @@
  */
 
 import { lerp, smoothstep } from '../core/mathx.js';
-import { makeRng, valueNoise } from '../core/rng.js';
+import { makeRng } from '../core/rng.js';
+import { basaltColumns } from './basalt.js';
 
 export const PIECE = 7;
 export const BANK = 20;
@@ -19,39 +20,31 @@ const HASH_STRIDE = 100003;
  * @typedef {{ x: number, y: number, z: number, nx: number, nz: number, half: number[], fall: number }} WaterPoint
  * @typedef {{ id?: string, name?: string, depth?: number, bank?: number, points: WaterPoint[] }} RiverWater
  * @typedef {{ id?: string, name?: string, level: number, x?: number, z?: number, r?: number, polygon?: number[][], beach?: any }} LakeWater
- * @typedef {{ id: string, dLip: number, dFoot: number, yLip: number, yFoot: number, width: number, tongues: number }} FallStepDef
+ * @typedef {{ id: string, dLip: number, dFoot: number, yLip: number, yFoot: number, width: number }} FallStepDef
  * @typedef {{ id: string, name?: string, jp?: string, road?: string, s?: number, at: number[], yaw: number, top: number, foot: number, width: number,
- *   strands?: number, poolRadius?: number, poolAt?: number[],
+ *   bowls: import('./basalt.js').Bowl[],
  *   rock?: { width: number, cols: number, dMin: number, dMax: number, rows: number },
- *   steps?: FallStepDef[],
+ *   steps: FallStepDef[],
  *   ledge?: { dFront: number, dBack: number, width: number, yWater: number, yRim: number, yBed: number },
  *   pool?: { dMin: number, dMax: number, width: number, length: number, level: number, depth: number },
  *   arches?: { poolD: number, farD: number, width: number, height: number, floor: number },
  *   parapet?: { length: number, height: number, thick: number, offset: number },
  *   sightReach?: number }} FallDef
- * @typedef {{ u: number, d: number, y: number }} FallSample
- * @typedef {{ id: string, stepId: string, width: number, isBranch?: boolean, pts: FallSample[] }} FallTongue
- * @typedef {{ stepId: string, u: number, d: number, y: number, width: number, height: number, flare: number }} FallFan
- * @typedef {{ stepId: string, yTop: number, yBot: number, dTop: number, dBot: number, width: number, rows: FallSample[][] }} FallSheet
- * @typedef {{ cols: number, rows: number, width: number, dMin: number, dMax: number,
- *   uVals: number[], dVals: number[], x: number[], y: number[], z: number[],
- *   groundY: number[], push: number[], border: boolean[] }} FallRockGrid
  * @typedef {{ x: number, y: number, z: number, sx: number, sy: number, sz: number, yaw: number, pitch: number, roll: number, tint: number, wet: number }} RockInstance
  * @typedef {{ kind: 'pampas' | 'tuft', x: number, y: number, z: number, yaw: number, s: number }} ReedInstance
  * @typedef {{ id: string, d: number, x: number, z: number, yFloor: number, width: number, height: number, outX: number, outZ: number }} CulvertArch
  * @typedef {{ x: number, z: number, hx: number, hz: number, yaw: number, y0: number, y1: number, road: string, s0: number, s1: number }} ParapetBox
  * @typedef {{ x: number, y: number, z: number, c: number[], range: number, spot: number, tx: number, ty: number, tz: number }} FloodLight
  * @typedef {{ x: number, z: number, y: number, top: number, foot: number, width: number, yaw: number, fx: number, fz: number, rx: number, rz: number,
- *   poolX: number, poolZ: number, poolRadius: number, strands: number, id: string, name?: string, jp?: string,
- *   twoStep?: boolean, road?: string, s?: number, roadX?: number, roadZ?: number, roadY?: number, roadHw?: number,
- *   tx?: number, tz?: number, lx?: number, lz?: number,
+ *   poolX: number, poolZ: number, poolRadius: number, id: string, name?: string, jp?: string,
+ *   road?: string, s?: number, roadX: number, roadZ: number, roadY: number, roadHw?: number,
+ *   tx: number, tz: number, lx: number, lz: number,
  *   rockDef?: { width: number, cols: number, dMin: number, dMax: number, rows: number },
- *   steps?: FallStepDef[],
+ *   steps: FallStepDef[],
  *   ledge?: { dFront: number, dBack: number, width: number, yWater: number, yRim: number, yBed: number },
  *   poolPolygon?: number[][], poolDepth?: number, poolCenterD?: number,
  *   arches?: CulvertArch[], parapets?: ParapetBox[], sightReach?: number, sightWedge?: number[][],
- *   rockGrid?: FallRockGrid, sheets?: FallSheet[], tongues?: FallTongue[], fans?: FallFan[],
- *   boulders?: RockInstance[], looseBlocks?: RockInstance[], floodLights?: FloodLight[],
+ *   bowls: import('./basalt.js').Bowl[], columns?: import('./basalt.js').Column[], boulders?: RockInstance[], floodLights?: FloodLight[],
  *   strikeX?: number, strikeZ?: number }} FallWater
  * @typedef {{ l0x: number, l0z: number, r0x: number, r0z: number, l1x: number, l1z: number, r1x: number, r1z: number, y0: number, y1: number }} QuadSeg
  */
@@ -69,7 +62,7 @@ function hash01(a, b, seed) {
  * Builds a river ribbon matching the original okuyama.js formula so OKU RIVER
  * and its pond keep the exact same points and bank reach.
  * @param {{ at: (x: number, z: number) => number }} hf
- * @param {{ id?: string, name?: string, depth?: number, bank?: number, points: number[][] }} river
+ * @param {{ id?: string, name?: string, depth?: number, bank?: number, spread?: number, points: number[][] }} river
  * @returns {RiverWater}
  */
 export function ribbon(hf, river) {
@@ -95,7 +88,7 @@ export function ribbon(hf, river) {
     const bed = p.half[0];
     p.half = [-1, 1].map((side) => {
       let d = bed;
-      while (d < bed + BANK && hf.at(p.x + p.nx * d * side, p.z + p.nz * d * side) < p.y + 0.15) d++;
+      while (d < bed + (river.spread ?? BANK) && hf.at(p.x + p.nx * d * side, p.z + p.nz * d * side) < p.y + 0.15) d++;
       return d;
     });
   });
@@ -198,160 +191,116 @@ function buildSightWedge(f, roads, roadX, roadZ, tx, tz, lx, lz, halfRockW, dMin
  * @returns {FallWater}
  */
 export function fallSpec(f, roads = null) {
-  const twoStep = !!(f.steps && f.steps.length >= 2);
-  if (twoStep) {
-    const upper = f.steps[0];
-    const roadObj = f.road && roads?.byId?.get(f.road);
-    let roadX = 0;
-    let roadZ = 0;
-    let roadY = 190.0;
-    let roadHw = 6.4;
-    let tx = 0;
-    let tz = 1;
-    let lx = 1;
-    let lz = 0;
-    if (roadObj && f.s !== undefined) {
-      const q = roadObj.path.sample(f.s);
-      roadX = q.x;
-      roadZ = q.z;
-      roadY = roadObj.heightAt(f.s);
-      roadHw = roadObj.hwAt(f.s);
-      tx = q.tx;
-      tz = q.tz;
-      lx = q.tz;
-      lz = -q.tx;
-    } else {
-      const fx0 = Math.sin(f.yaw);
-      const fz0 = Math.cos(f.yaw);
-      lx = -fx0;
-      lz = -fz0;
-      tx = fz0;
-      tz = -fx0;
-      roadX = f.at[0] - lx * upper.dLip;
-      roadZ = f.at[1] - lz * upper.dLip;
-    }
-    const fx = -lx;
-    const fz = -lz;
-    const rx = tx;
-    const rz = tz;
-    const yaw = Math.atan2(fx, fz);
-    const lipX = roadX + lx * upper.dLip;
-    const lipZ = roadZ + lz * upper.dLip;
-    const poolDef = f.pool ?? { dMin: 15, dMax: 34, width: 26, length: 16, level: f.foot, depth: 1.6 };
-    const poolPolygon = buildUnevenPoolPolygon(roadX, roadZ, tx, tz, lx, lz, poolDef);
-    const poolCenterD = (poolDef.dMin + poolDef.dMax) * 0.5;
-    const poolX = roadX + lx * poolCenterD;
-    const poolZ = roadZ + lz * poolCenterD;
-    const poolRadius = Math.max(poolDef.width, poolDef.length) * 0.5;
-    const rockDef = f.rock ?? { width: 58, cols: 22, dMin: 30, dMax: 72, rows: 16 };
-    const archDef = f.arches ?? { poolD: 14, farD: -14, width: 4, height: 2.6, floor: 187.2 };
-    /** @type {CulvertArch[]} */
-    const arches = [
-      {
-        id: `${f.id}-arch-pool`,
-        d: archDef.poolD,
-        x: roadX + lx * archDef.poolD,
-        z: roadZ + lz * archDef.poolD,
-        yFloor: archDef.floor,
-        width: archDef.width,
-        height: archDef.height,
-        outX: lx,
-        outZ: lz,
-      },
-      {
-        id: `${f.id}-arch-far`,
-        d: archDef.farD,
-        x: roadX + lx * archDef.farD,
-        z: roadZ + lz * archDef.farD,
-        yFloor: archDef.floor,
-        width: archDef.width,
-        height: archDef.height,
-        outX: fx,
-        outZ: fz,
-      },
-    ];
-    const pDef = f.parapet ?? { length: 12, height: 0.9, thick: 0.65, offset: 0.95 };
-    const pYaw = Math.atan2(tx, tz);
-    const pDist = roadHw + pDef.offset;
-    /** @type {ParapetBox[]} */
-    const parapets = [1, -1].map((side) => ({
-      x: roadX + lx * pDist * side,
-      z: roadZ + lz * pDist * side,
-      hx: pDef.thick * 0.5,
-      hz: pDef.length * 0.5,
-      yaw: pYaw,
-      y0: roadY - 0.5,
-      y1: roadY + pDef.height,
-      road: f.road || '',
-      s0: (f.s ?? 0) - pDef.length * 0.5,
-      s1: (f.s ?? 0) + pDef.length * 0.5,
-    }));
-    const sightWedge = buildSightWedge(f, roads, roadX, roadZ, tx, tz, lx, lz, rockDef.width * 0.5, rockDef.dMin, rockDef.dMax);
-    const lower = f.steps[1];
-    const strikeD = lower.dFoot - 2.0;
-    return {
-      id: f.id,
-      name: f.name,
-      jp: f.jp,
-      twoStep: true,
-      road: f.road,
-      s: f.s,
-      roadX,
-      roadZ,
-      roadY,
-      roadHw,
-      tx,
-      tz,
-      lx,
-      lz,
-      x: lipX,
-      z: lipZ,
-      y: f.foot,
-      top: upper.yLip,
-      foot: poolDef.level,
-      width: upper.width,
-      yaw,
-      fx,
-      fz,
-      rx,
-      rz,
-      poolX,
-      poolZ,
-      poolRadius,
-      poolCenterD,
-      poolPolygon,
-      poolDepth: poolDef.depth,
-      strands: upper.tongues,
-      rockDef,
-      steps: f.steps,
-      ledge: f.ledge,
-      arches,
-      parapets,
-      sightReach: f.sightReach ?? 180,
-      sightWedge,
-      strikeX: roadX + lx * strikeD,
-      strikeZ: roadZ + lz * strikeD,
-    };
+  const upper = f.steps[0];
+  const roadObj = f.road && roads?.byId?.get(f.road);
+  let roadX = 0;
+  let roadZ = 0;
+  let roadY = 190.0;
+  let roadHw = 6.4;
+  let tx = 0;
+  let tz = 1;
+  let lx = 1;
+  let lz = 0;
+  if (roadObj && f.s !== undefined) {
+    const q = roadObj.path.sample(f.s);
+    roadX = q.x;
+    roadZ = q.z;
+    roadY = roadObj.heightAt(f.s);
+    roadHw = roadObj.hwAt(f.s);
+    tx = q.tx;
+    tz = q.tz;
+    lx = q.tz;
+    lz = -q.tx;
+  } else {
+    const fx0 = Math.sin(f.yaw);
+    const fz0 = Math.cos(f.yaw);
+    lx = -fx0;
+    lz = -fz0;
+    tx = fz0;
+    tz = -fx0;
+    roadX = f.at[0] - lx * upper.dLip;
+    roadZ = f.at[1] - lz * upper.dLip;
   }
-  const fx = Math.sin(f.yaw);
-  const fz = Math.cos(f.yaw);
-  const rx = fz;
-  const rz = -fx;
-  const poolRadius = f.poolRadius ?? Math.max(9, f.width * 1.15);
-  const poolX = f.poolAt ? f.poolAt[0] : f.at[0] + fx * (poolRadius * 0.85);
-  const poolZ = f.poolAt ? f.poolAt[1] : f.at[1] + fz * (poolRadius * 0.85);
-  const strands = Math.max(3, Math.min(7, f.strands ?? 5));
+  const fx = -lx;
+  const fz = -lz;
+  const rx = tx;
+  const rz = tz;
+  const yaw = Math.atan2(fx, fz);
+  const lipX = roadX + lx * upper.dLip;
+  const lipZ = roadZ + lz * upper.dLip;
+  const poolDef = f.pool ?? { dMin: 15, dMax: 34, width: 26, length: 16, level: f.foot, depth: 1.6 };
+  const poolPolygon = buildUnevenPoolPolygon(roadX, roadZ, tx, tz, lx, lz, poolDef);
+  const poolCenterD = (poolDef.dMin + poolDef.dMax) * 0.5;
+  const poolX = roadX + lx * poolCenterD;
+  const poolZ = roadZ + lz * poolCenterD;
+  const poolRadius = Math.max(poolDef.width, poolDef.length) * 0.5;
+  const rockDef = f.rock ?? { width: 58, cols: 22, dMin: 30, dMax: 72, rows: 16 };
+  const archDef = f.arches ?? { poolD: 14, farD: -14, width: 4, height: 2.6, floor: 187.2 };
+  /** @type {CulvertArch[]} */
+  const arches = [
+    {
+      id: `${f.id}-arch-pool`,
+      d: archDef.poolD,
+      x: roadX + lx * archDef.poolD,
+      z: roadZ + lz * archDef.poolD,
+      yFloor: archDef.floor,
+      width: archDef.width,
+      height: archDef.height,
+      outX: lx,
+      outZ: lz,
+    },
+    {
+      id: `${f.id}-arch-far`,
+      d: archDef.farD,
+      x: roadX + lx * archDef.farD,
+      z: roadZ + lz * archDef.farD,
+      yFloor: archDef.floor,
+      width: archDef.width,
+      height: archDef.height,
+      outX: fx,
+      outZ: fz,
+    },
+  ];
+  const pDef = f.parapet ?? { length: 12, height: 0.9, thick: 0.65, offset: 0.95 };
+  const pYaw = Math.atan2(tx, tz);
+  const pDist = roadHw + pDef.offset;
+  /** @type {ParapetBox[]} */
+  const parapets = [1, -1].map((side) => ({
+    x: roadX + lx * pDist * side,
+    z: roadZ + lz * pDist * side,
+    hx: pDef.thick * 0.5,
+    hz: pDef.length * 0.5,
+    yaw: pYaw,
+    y0: roadY - 0.5,
+    y1: roadY + pDef.height,
+    road: f.road || '',
+    s0: (f.s ?? 0) - pDef.length * 0.5,
+    s1: (f.s ?? 0) + pDef.length * 0.5,
+  }));
+  const sightWedge = buildSightWedge(f, roads, roadX, roadZ, tx, tz, lx, lz, rockDef.width * 0.5, rockDef.dMin, rockDef.dMax);
+  const lower = f.steps[1];
+  const strikeD = lower.dFoot - 2.0;
   return {
     id: f.id,
     name: f.name,
     jp: f.jp,
-    x: f.at[0],
-    z: f.at[1],
+    road: f.road,
+    s: f.s,
+    roadX,
+    roadZ,
+    roadY,
+    roadHw,
+    tx,
+    tz,
+    lx,
+    lz,
+    x: lipX,
+    z: lipZ,
     y: f.foot,
-    top: f.top,
-    foot: f.foot,
-    width: f.width,
-    yaw: f.yaw,
+    top: upper.yLip,
+    foot: poolDef.level,
+    width: upper.width,
+    yaw,
     fx,
     fz,
     rx,
@@ -359,334 +308,22 @@ export function fallSpec(f, roads = null) {
     poolX,
     poolZ,
     poolRadius,
-    strands,
+    poolCenterD,
+    poolPolygon,
+    poolDepth: poolDef.depth,
+    bowls: f.bowls,
+    rockDef,
+    steps: f.steps,
+    ledge: f.ledge,
+    arches,
+    parapets,
+    sightReach: f.sightReach ?? 180,
+    sightWedge,
+    strikeX: roadX + lx * strikeD,
+    strikeZ: roadZ + lz * strikeD,
   };
 }
 
-/**
- * Ballistic arc centerline for one strand leaving the lip of a waterfall.
- * @param {FallWater} fall
- * @param {number} index
- * @param {number} [segments]
- * @returns {{ x: number, y: number, z: number, w: number, t: number }[]}
- */
-export function fallArc(fall, index, segments = 12) {
-  const n = fall.strands;
-  const u = n === 1 ? 0 : index / (n - 1) - 0.5;
-  const seed = Math.abs(Math.sin((index + 1) * 12.9898 + fall.x * 0.017) * 43758.5453) % 1;
-  const across = u * (fall.width * 0.86) + (seed - 0.5) * 0.65;
-  const w0 = (fall.width / n) * (0.48 + seed * 0.34);
-  const drop = Math.max(1, fall.top - fall.foot);
-  const reach = Math.min(fall.poolRadius * 0.88, 3.2 + Math.sqrt(drop) * (0.9 + seed * 0.45));
-  const lipOut = 0.35 + seed * 0.35;
-  const out = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const fwd = lipOut + reach * t * (0.55 + 0.45 * (1 - t * 0.2));
-    const y = fall.top - drop * (t * t) - 0.1 * t;
-    const spread = w0 * (0.85 + 0.72 * t);
-    out.push({
-      x: fall.x + fall.rx * across + fall.fx * fwd,
-      y,
-      z: fall.z + fall.rz * across + fall.fz * fwd,
-      w: spread,
-      t,
-    });
-  }
-  return out;
-}
-
-/**
- * Stepped and undercut cliff profile behind a waterfall, in local coordinates.
- * @param {FallWater} fall
- */
-export function fallWallProfile(fall) {
-  const h = Math.max(2, fall.top - fall.foot);
-  const halfW = fall.width * 0.5 + 8;
-  return {
-    height: h,
-    halfW,
-    steps: [
-      { y: -3.0, z: -2.6 },
-      { y: h * 0.16, z: -4.2 },
-      { y: h * 0.38, z: -4.9 },
-      { y: h * 0.58, z: -3.6 },
-      { y: h * 0.76, z: -1.6 },
-      { y: h * 0.92, z: -0.35 },
-      { y: h + 0.15, z: 0.15 },
-      { y: h + 0.85, z: -3.2 },
-      { y: h + 1.15, z: -11.5 },
-    ],
-  };
-}
-
-/**
- * Builds the 22x16 rock skin over the real ground heights across the fall.
- * Border vertices keep zero push and sink 0.3 m beneath the terrain.
- * @param {{ at: (x: number, z: number) => number }} hf
- * @param {FallWater} fall
- * @returns {FallRockGrid}
- */
-export function buildFallRockGrid(hf, fall) {
-  const def = fall.rockDef ?? { width: 58, cols: 22, dMin: 30, dMax: 72, rows: 16 };
-  const cols = def.cols;
-  const rows = def.rows;
-  const uVals = [];
-  const dVals = [];
-  const x = [];
-  const y = [];
-  const z = [];
-  const groundY = [];
-  const push = [];
-  const border = [];
-  const upper = fall.steps?.[0];
-  const lower = fall.steps?.[1];
-  const roadX = fall.roadX ?? fall.x;
-  const roadZ = fall.roadZ ?? fall.z;
-  const tx = fall.tx ?? fall.rx;
-  const tz = fall.tz ?? fall.rz;
-  const lx = fall.lx ?? -fall.fx;
-  const lz = fall.lz ?? -fall.fz;
-
-  for (let r = 0; r <= rows; r++) {
-    const fv = r / rows;
-    const d = lerp(def.dMin, def.dMax, fv);
-    const fadeV = r === 0 || r === rows ? 0 : smoothstep(0, 0.16, Math.min(fv, 1 - fv));
-    for (let c = 0; c <= cols; c++) {
-      const fu = c / cols;
-      const u = (fu - 0.5) * def.width;
-      const fadeU = c === 0 || c === cols ? 0 : smoothstep(0, 0.16, Math.min(fu, 1 - fu));
-      const isBorder = r === 0 || r === rows || c === 0 || c === cols;
-      const fade = isBorder ? 0 : fadeU * fadeV;
-
-      const gx = roadX + tx * u + lx * d;
-      const gz = roadZ + tz * u + lz * d;
-      const gh = hf.at(gx, gz);
-
-      const breakShift = (valueNoise(u * 0.11, gh * 0.08, 31) - 0.5) * 2.8;
-      const bandPeriod = 3.2 + valueNoise(u * 0.07, 1.3, 47) * 1.6;
-      const hBand = (gh + breakShift) / bandPeriod;
-      const frac = hBand - Math.floor(hBand);
-      const breakMask = smoothstep(0.18, 0.72, valueNoise(u * 0.16, Math.floor(hBand) * 0.9, 59));
-      let strata = 0.6 + 1.2 * smoothstep(0.12, 0.62, frac) * (0.45 + 0.55 * breakMask);
-      strata += (hash01(c, r, 103) - 0.5) * 0.42;
-
-      if (upper) {
-        const uw = 1 - smoothstep(upper.width * 0.38, upper.width * 0.68, Math.abs(u));
-        const lipBoost = uw * Math.exp(-(((d - upper.dLip) / 3.2) ** 2)) * 1.5;
-        const cutBand = uw * smoothstep(upper.yFoot + 2.0, upper.yFoot + 6.5, gh) * (1 - smoothstep(upper.yLip - 5.5, upper.yLip - 1.5, gh));
-        strata = strata * (1 - cutBand * 0.85) + lipBoost;
-      }
-      if (lower) {
-        const lw = 1 - smoothstep(lower.width * 0.4, lower.width * 0.68, Math.abs(u));
-        const rimBoost = lw * Math.exp(-(((d - lower.dLip) / 2.8) ** 2)) * 1.4;
-        const cutBand = lw * smoothstep(lower.yFoot + 1.8, lower.yFoot + 5.0, gh) * (1 - smoothstep(lower.yLip - 4.0, lower.yLip - 1.2, gh));
-        strata = strata * (1 - cutBand * 0.85) + rimBoost;
-      }
-      const p = isBorder ? 0 : Math.max(0.08, strata) * fade;
-      const wx = gx + fall.fx * p;
-      const wz = gz + fall.fz * p;
-      const wy = isBorder ? gh - 0.3 : gh - 0.3 * (1 - fade) + (smoothstep(0.1, 0.5, frac) - 0.5) * 0.28 * fade;
-
-      uVals.push(u);
-      dVals.push(d);
-      x.push(wx);
-      y.push(wy);
-      z.push(wz);
-      groundY.push(gh);
-      push.push(p);
-      border.push(isBorder);
-    }
-  }
-  return { cols, rows, width: def.width, dMin: def.dMin, dMax: def.dMax, uVals, dVals, x, y, z, groundY, push, border };
-}
-
-/**
- * Returns the furthest-forward (smallest `d`) rock face position at cross-offset `u` and height `queryY`.
- * @param {FallRockGrid} grid @param {number} u @param {number} queryY
- */
-export function sampleRockGridD(grid, u, queryY) {
-  const { cols, rows, width, uVals, dVals, y, push } = grid;
-  const stride = cols + 1;
-  const fu = Math.max(0, Math.min(1, u / width + 0.5));
-  const c0 = Math.min(cols - 1, Math.floor(fu * cols));
-  const c1 = c0 + 1;
-  const tu = fu * cols - c0;
-
-  let best = Infinity;
-  for (let r = 0; r < rows; r++) {
-    const i00 = r * stride + c0;
-    const i10 = r * stride + c1;
-    const i01 = (r + 1) * stride + c0;
-    const i11 = (r + 1) * stride + c1;
-    const ya = lerp(y[i00], y[i10], tu);
-    const yb = lerp(y[i01], y[i11], tu);
-    const lo = Math.min(ya, yb);
-    const hi = Math.max(ya, yb);
-    if (queryY >= lo && queryY <= hi) {
-      const tv = Math.abs(yb - ya) > 1e-4 ? (queryY - ya) / (yb - ya) : 0.5;
-      const da = lerp(dVals[i00] - push[i00], dVals[i10] - push[i10], tu);
-      const db = lerp(dVals[i01] - push[i01], dVals[i11] - push[i11], tu);
-      const d = lerp(da, db, tv);
-      if (d < best) best = d;
-    }
-  }
-  if (best < Infinity) return best;
-  const col = Math.min(cols, Math.max(0, Math.round(fu * cols)));
-  let nearI = col;
-  let nearErr = Infinity;
-  for (let r = 0; r <= rows; r++) {
-    const idx = r * stride + col;
-    const err = Math.abs(y[idx] - queryY);
-    if (err < nearErr) {
-      nearErr = err;
-      nearI = idx;
-    }
-  }
-  return uVals[nearI] !== undefined ? dVals[nearI] - push[nearI] : 45;
-}
-
-const UPPER_WIDTHS = [0.54, 1.48, 0.82, 2.18, 0.62, 1.88, 1.12, 2.28, 0.74, 1.56, 0.46];
-const LOWER_WIDTHS = [0.44, 1.30, 0.60, 1.92, 0.90, 0.42, 1.66, 0.76, 2.14, 0.54, 1.42, 0.78];
-
-/**
- * Generates lip sheets, 9 to 13 varied wandering tongues per step, branch splits/joins,
- * and outcrop strike fans hugging the rock grid without clipping behind it.
- * @param {FallWater} fall @param {FallRockGrid} grid
- * @returns {{ sheets: FallSheet[], tongues: FallTongue[], fans: FallFan[] }}
- */
-export function buildFallTongues(fall, grid) {
-  /** @type {FallSheet[]} */
-  const sheets = [];
-  /** @type {FallTongue[]} */
-  const tongues = [];
-  /** @type {FallFan[]} */
-  const fans = [];
-  const steps = fall.steps || [];
-
-  for (let si = 0; si < steps.length; si++) {
-    const st = steps[si];
-    const isLower = si === 1;
-    const drop = st.yLip - st.yFoot;
-    const halfW = st.width * 0.5;
-    const sheetCols = isLower ? 14 : 12;
-    const sheetDrop = isLower ? 2.4 : 3.2;
-    /** @type {FallSample[][]} */
-    const rows = [];
-    for (let r = 0; r <= 2; r++) {
-      const f = r / 2;
-      /** @type {FallSample[]} */
-      const row = [];
-      for (let c = 0; c <= sheetCols; c++) {
-        const u = lerp(-halfW, halfW, c / sheetCols);
-        const tear = f === 1 ? (hash01(c, si, 11) - 0.5) * 0.9 : f === 2 ? (hash01(c, si, 23) - 0.5) * 1.4 : 0;
-        const yy = f === 0 ? st.yLip + 0.08 : st.yLip - sheetDrop * f + tear;
-        const baseD = f === 0 ? st.dLip + 0.9 : st.dLip - 0.65 * f - (isLower ? 0.35 : 0.45) * f;
-        const rockD = sampleRockGridD(grid, u, yy);
-        const d = Math.min(baseD, rockD - 0.48);
-        row.push({ u, d, y: yy });
-      }
-      rows.push(row);
-    }
-    sheets.push({
-      stepId: st.id,
-      yTop: st.yLip + 0.08,
-      yBot: st.yLip - sheetDrop,
-      dTop: st.dLip + 0.9,
-      dBot: st.dLip - 1.0,
-      width: st.width,
-      rows,
-    });
-
-    const widths = isLower ? LOWER_WIDTHS : UPPER_WIDTHS;
-    const count = Math.max(9, Math.min(13, st.tongues || widths.length));
-    const outcrops = isLower ? [0.34, 0.72] : [0.28, 0.56, 0.80];
-
-    /** @type {FallTongue[]} */
-    const mainTongues = [];
-    for (let i = 0; i < count; i++) {
-      const w = widths[i % widths.length];
-      const uNorm = count === 1 ? 0 : i / (count - 1) - 0.5;
-      const baseU = uNorm * (st.width - Math.min(w, 1.4)) + (hash01(i, si, 37) - 0.5) * (isLower ? 0.52 : 0.34);
-      const tStart = i % 3 === 0 ? 0.0 : lerp(0.03, isLower ? 0.24 : 0.18, hash01(i, si, 41));
-      const tEnd = i % 4 === 2 ? lerp(isLower ? 0.82 : 0.86, 0.97, hash01(i, si, 43)) : 1.0;
-      const segs = isLower ? 9 : 11;
-      const wanderAmp = (0.28 + hash01(i, si, 53) * 0.48);
-      const phase = hash01(i, si, 61) * Math.PI * 2;
-      const freq = 1.6 + hash01(i, si, 67) * 1.4;
-      /** @type {FallSample[]} */
-      const pts = [];
-      for (let k = 0; k <= segs; k++) {
-        const f = k / segs;
-        const t = lerp(tStart, tEnd, f);
-        const y = st.yLip - drop * t;
-        const env = Math.sin(f * Math.PI);
-        const wander = Math.max(-0.78, Math.min(0.78, Math.sin(t * Math.PI * freq + phase) * wanderAmp * (0.35 + 0.65 * env)));
-        const u = Math.max(-halfW + 0.2, Math.min(halfW - 0.2, baseU + wander));
-        let kick = 0;
-        for (const oc of outcrops) {
-          const dt = Math.abs(t - oc);
-          if (dt < 0.11) kick += (1 - dt / 0.11) * (isLower ? 0.72 : 0.88);
-        }
-        const curveD = lerp(st.dLip - 0.45, st.dFoot - (isLower ? 2.2 : 0.6), Math.pow(t, isLower ? 0.88 : 0.92)) - Math.sin(t * Math.PI) * (isLower ? 1.15 : 1.45) - kick;
-        const rockD = sampleRockGridD(grid, u, y);
-        const d = Math.min(curveD, rockD - 0.45);
-        pts.push({ u, d, y });
-      }
-      const tongue = { id: `${st.id}-t${i}`, stepId: st.id, width: w, pts };
-      mainTongues.push(tongue);
-      tongues.push(tongue);
-    }
-
-    for (let oi = 0; oi < outcrops.length; oi++) {
-      const oc = outcrops[oi];
-      const yHit = st.yLip - drop * oc;
-      const fanIndices = isLower ? [2, 6, 9] : [1, 5, 8];
-      const ti = fanIndices[oi % fanIndices.length] % mainTongues.length;
-      const ref = mainTongues[ti];
-      const sIdx = Math.min(ref.pts.length - 1, Math.max(0, Math.round(oc * (ref.pts.length - 1))));
-      const pt = ref.pts[sIdx];
-      fans.push({
-        stepId: st.id,
-        u: pt.u,
-        d: pt.d - 0.22,
-        y: yHit,
-        width: ref.width * 1.9 + 1.1,
-        height: 2.2 + (oi % 2) * 0.7,
-        flare: 0.9 + (oi % 2) * 0.35,
-      });
-    }
-
-    const splitPairs = isLower ? [[1, 2, 0.25, 0.74], [6, 7, 0.36, 0.82]] : [[3, 4, 0.22, 0.68], [7, 6, 0.34, 0.84]];
-    for (let bi = 0; bi < splitPairs.length; bi++) {
-      const [aIdx, bIdx, t0, t1] = splitPairs[bi];
-      const src = mainTongues[aIdx];
-      const dst = mainTongues[bIdx];
-      /** @type {FallSample[]} */
-      const pts = [];
-      const bSegs = 5;
-      for (let k = 0; k <= bSegs; k++) {
-        const f = k / bSegs;
-        const t = lerp(t0, t1, f);
-        const y = st.yLip - drop * t;
-        const ia = Math.min(src.pts.length - 1, Math.round(f * (src.pts.length - 1)));
-        const ib = Math.min(dst.pts.length - 1, Math.round(f * (dst.pts.length - 1)));
-        const u = lerp(src.pts[ia].u, dst.pts[ib].u, smoothstep(0, 1, f));
-        const dLine = lerp(src.pts[ia].d, dst.pts[ib].d, f) - 0.14;
-        const rockD = sampleRockGridD(grid, u, y);
-        pts.push({ u, d: Math.min(dLine, rockD - 0.48), y });
-      }
-      tongues.push({
-        id: `${st.id}-b${bi}`,
-        stepId: st.id,
-        width: 0.52 + bi * 0.18,
-        isBranch: true,
-        pts,
-      });
-    }
-  }
-  return { sheets, tongues, fans };
-}
 
 /**
  * 14 boulders of 0.6 to 2.4 m diameter round and in the pool, two right where the water strikes.
@@ -733,51 +370,9 @@ export function buildFallBoulders(hf, fall) {
       pitch: rng.range(-0.18, 0.18),
       roll: rng.range(-0.18, 0.18),
       tint: rng.range(0.78, 1.12),
-      wet: wet ? 1 : 0.35,
+      wet: wet ? 0.45 : 0.1,
     };
   });
-}
-
-/**
- * 40 loose blocks of 0.5 to 2.0 m at the foot of the rock skin and on its ledges.
- * @param {{ at: (x: number, z: number) => number }} hf @param {FallWater} fall @param {FallRockGrid} grid
- * @returns {RockInstance[]}
- */
-export function buildFallLooseBlocks(hf, fall, grid) {
-  const rng = makeRng(911);
-  const roadX = fall.roadX ?? fall.x;
-  const roadZ = fall.roadZ ?? fall.z;
-  const tx = fall.tx ?? fall.rx;
-  const tz = fall.tz ?? fall.rz;
-  const lx = fall.lx ?? -fall.fx;
-  const lz = fall.lz ?? -fall.fz;
-  /** @type {RockInstance[]} */
-  const out = [];
-  for (let i = 0; i < 40; i++) {
-    const onLedge = i >= 22;
-    const u = onLedge
-      ? (i % 2 === 0 ? -1 : 1) * rng.range(7.2, 23.0)
-      : rng.range(-23.0, 23.0);
-    const d = onLedge ? rng.range(45.5, 56.5) : rng.range(30.5, 36.2);
-    const diam = rng.range(0.5, 2.0);
-    const sx = diam;
-    const sy = diam * rng.range(0.55, 0.85);
-    const sz = diam * rng.range(0.75, 1.1);
-    const baseY = hf.at(roadX + tx * u + lx * d, roadZ + tz * u + lz * d);
-    const rockD = onLedge ? Math.min(d, sampleRockGridD(grid, u, baseY) + 0.15) : d;
-    const x = roadX + tx * u + lx * rockD;
-    const z = roadZ + tz * u + lz * rockD;
-    const y = hf.at(x, z) + sy * 0.2;
-    out.push({
-      x, y, z, sx, sy, sz,
-      yaw: rng.range(0, Math.PI * 2),
-      pitch: rng.range(-0.25, 0.25),
-      roll: rng.range(-0.25, 0.25),
-      tint: rng.range(0.76, 1.12),
-      wet: Math.abs(u) < 9 ? 0.9 : 0.2,
-    });
-  }
-  return out;
 }
 
 /**
@@ -786,7 +381,6 @@ export function buildFallLooseBlocks(hf, fall, grid) {
  * @returns {FloodLight[]}
  */
 export function buildFallFloodLights(fall) {
-  if (!fall.twoStep || !fall.steps) return [];
   const roadX = fall.roadX ?? fall.x;
   const roadZ = fall.roadZ ?? fall.z;
   const tx = fall.tx ?? fall.rx;
@@ -808,8 +402,8 @@ export function buildFallFloodLights(fall) {
     return { x, y: rimY, z, c: color, range, spot: 0, tx: dx / len, ty: dy / len, tz: dz / len };
   };
   return [
-    mk(-6.8, 16.5, [5.5, 3.6, 1.9], 68, lower.dLip, (lower.yLip + lower.yFoot) * 0.5),
-    mk(6.8, 16.5, [4.2, 5.0, 6.2], 96, upper.dLip, (upper.yLip + upper.yFoot) * 0.5),
+    mk(-6.8, 16.5, [4.2, 2.8, 1.5], 68, lower.dLip, (lower.yLip + lower.yFoot) * 0.5),
+    mk(6.8, 16.5, [3.2, 3.9, 4.8], 96, upper.dLip, (upper.yLip + upper.yFoot) * 0.5),
   ];
 }
 
@@ -1000,7 +594,7 @@ export class Waters {
    */
   inSightWedge(x, z, margin = 0) {
     for (const f of this.falls) {
-      if (!f.twoStep || !f.sightWedge) continue;
+      if (!f.sightWedge) continue;
       if (f.rockDef && f.roadX !== undefined && f.roadZ !== undefined) {
         const dx = x - f.roadX;
         const dz = z - f.roadZ;
@@ -1119,7 +713,7 @@ export class Waters {
  * @param {{ rivers?: any[], lakes?: any[], falls?: FallDef[] }} defs
  * @param {any} [roads]
  */
-export function buildWaters(hf, { rivers = [], lakes = [], falls = [] } = {}, roads = null) {
+export function buildWaters(hf, { rivers = [], lakes = [], falls = [] } = {}, roads = null, natural = (x, z) => hf.at(x, z)) {
   const builtRivers = rivers.map((r) => ribbon(hf, r));
   const builtLakes = lakes.filter((l) => l.level !== undefined).map(lakeSheet);
   const builtFalls = falls.map((f) => fallSpec(f, roads));
@@ -1195,48 +789,25 @@ export function buildWaters(hf, { rivers = [], lakes = [], falls = [] } = {}, ro
   }
 
   for (const fall of builtFalls) {
-    if (fall.twoStep) {
-      const rockGrid = buildFallRockGrid(hf, fall);
-      const { sheets, tongues, fans } = buildFallTongues(fall, rockGrid);
-      fall.rockGrid = rockGrid;
-      fall.sheets = sheets;
-      fall.tongues = tongues;
-      fall.fans = fans;
-      fall.boulders = buildFallBoulders(hf, fall);
-      fall.looseBlocks = buildFallLooseBlocks(hf, fall, rockGrid);
-      fall.floodLights = buildFallFloodLights(fall);
-      floodLights.push(...fall.floodLights);
-      if (fall.parapets) parapetBoxes.push(...fall.parapets);
-      const px0 = Math.min(...fall.poolPolygon.map((p) => p[0]));
-      const px1 = Math.max(...fall.poolPolygon.map((p) => p[0]));
-      const pz0 = Math.min(...fall.poolPolygon.map((p) => p[1]));
-      const pz1 = Math.max(...fall.poolPolygon.map((p) => p[1]));
-      insertBox(poolCells, px0, px1, pz0, pz1, fall);
-      for (let x = px0 - 3; x <= px1 + 3; x += 3) {
-        for (let z = pz0 - 3; z <= pz1 + 3; z += 3) {
-          if (inPoly(fall.poolPolygon, x, z)) wet.add(wetKey(x, z));
-        }
-      }
-      const rd = fall.rockDef;
-      for (let u = -rd.width * 0.5; u <= rd.width * 0.5; u += 3) {
-        for (let d = rd.dMin; d <= rd.dMax; d += 3) {
-          wet.add(wetKey(fall.roadX + fall.tx * u + fall.lx * d, fall.roadZ + fall.tz * u + fall.lz * d));
-        }
-      }
-      continue;
-    }
-    const r = fall.poolRadius;
-    insertBox(poolCells, fall.poolX - r, fall.poolX + r, fall.poolZ - r, fall.poolZ + r, fall);
-    const wr = r + 4;
-    for (let a = -wr; a <= wr; a += 3) {
-      for (let b = -wr; b <= wr; b += 3) {
-        if (a * a + b * b <= wr * wr) wet.add(wetKey(fall.poolX + a, fall.poolZ + b));
+    fall.columns = basaltColumns(fall, natural, (x, z) => hf.at(x, z));
+    fall.boulders = buildFallBoulders(hf, fall);
+    fall.floodLights = buildFallFloodLights(fall);
+    floodLights.push(...fall.floodLights);
+    if (fall.parapets) parapetBoxes.push(...fall.parapets);
+    const px0 = Math.min(...fall.poolPolygon.map((p) => p[0]));
+    const px1 = Math.max(...fall.poolPolygon.map((p) => p[0]));
+    const pz0 = Math.min(...fall.poolPolygon.map((p) => p[1]));
+    const pz1 = Math.max(...fall.poolPolygon.map((p) => p[1]));
+    insertBox(poolCells, px0, px1, pz0, pz1, fall);
+    for (let x = px0 - 3; x <= px1 + 3; x += 3) {
+      for (let z = pz0 - 3; z <= pz1 + 3; z += 3) {
+        if (inPoly(fall.poolPolygon, x, z)) wet.add(wetKey(x, z));
       }
     }
-    const wallHalf = fall.width * 0.5 + 8;
-    for (let across = -wallHalf; across <= wallHalf; across += 3) {
-      for (let along = -12; along <= 3; along += 3) {
-        wet.add(wetKey(fall.x + fall.rx * across + fall.fx * along, fall.z + fall.rz * across + fall.fz * along));
+    const rd = fall.rockDef;
+    for (let u = -rd.width * 0.5; u <= rd.width * 0.5; u += 3) {
+      for (let d = rd.dMin; d <= rd.dMax; d += 3) {
+        wet.add(wetKey(fall.roadX + fall.tx * u + fall.lx * d, fall.roadZ + fall.tz * u + fall.lz * d));
       }
     }
   }
