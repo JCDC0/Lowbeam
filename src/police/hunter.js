@@ -53,6 +53,8 @@ export const HUNTER = {
   corridorLook: 1.2,
   corridorStep: 0.2,
   groundPad: 2,
+  /** How far its skids hang under its middle: they went through a ridge that the middle passed over. */
+  belly: 1.5,
   slowSpeed: 12,
   orbitR: 30,
   orbitV: 18,
@@ -251,7 +253,7 @@ export function corridorFree(h, w, targetY, vx, vz, dirX, dirZ, lane = null, s =
       const px = h.x + hlx * off;
       const pz = h.z + hlz * off;
       if (w.solid) {
-        if (w.solid(px, pz, h.y)) return false;
+        if (w.solid(px, pz, h.y - HUNTER.belly)) return false;
       } else if (w.skyline && w.skyline.at(px, pz) > h.y + 0.5) {
         return false;
       }
@@ -288,7 +290,7 @@ export function corridorFree(h, w, targetY, vx, vz, dirX, dirZ, lane = null, s =
         const px = cx + lx * off;
         const pz = cz + lz * off;
         if (w.solid) {
-          if (w.solid(px, pz, cy)) return false;
+          if (w.solid(px, pz, cy - HUNTER.belly)) return false;
         } else if (w.skyline && w.skyline.at(px, pz) > cy + 0.5) {
           return false;
         }

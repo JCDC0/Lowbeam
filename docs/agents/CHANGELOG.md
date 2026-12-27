@@ -10,6 +10,8 @@ The rest of TALA.
 - Rhinos do not fit into the alleys. They wait at the way out.
 - VULCANIZING mends tires for half the price. Three street lamps in four in TALA are broken.
 - A tricycle that was bumped at the end of its street no longer drives off along the main road.
+- The light of lamps on the sea breaks up on the waves near by; it lay there as a flat strip.
+- The hunter helicopter keeps its skids off the roofs.
 
 ## 0.73.0 (2026-12-27)
 

@@ -51,7 +51,7 @@ Keys: 1 to 5 are the weapons found so far, U takes what a box holds and J leaves
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
-| TALA's planks, hiding spots, alley races, Rhinos kept out (0.74.0) | by script and tests. Not seen in the browser yet, not driven by hand |
+| TALA's planks, hiding spots, alley races, Rhinos kept out (0.74.0) | looked at by dusk, night and rain; a heat 4 chase over the planks and an alley race joined and won, by script. Not driven by hand |
 | TALA (0.73.0) | looked at by dusk and night, a heat 4 chase through it by script; it costs less a frame than downtown. Not driven by hand |
 | Three fishing ports (0.72.0) | looked at by dusk and night, a heat 4 chase through each by script. Not driven by hand |
 | Tunnels, mountain roads, chutes (0.71.0) | looked at by day, dusk, night and in a storm; a heat 5 chase through OKUYU by script, nobody left the tunnel. Not driven by hand, the echo not heard |

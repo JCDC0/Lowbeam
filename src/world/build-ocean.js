@@ -185,8 +185,9 @@ vec3 waves(vec2 xz, vec2 fw) {
   return sum;
 }
 
-vec3 smearLight(vec2 p) {
-  vec3 best = vec3(0.0);
+/** The light on the water at p from the lamps beyond it, and how strong: thinner toward the viewer, and next to nothing of a lamp one stands beside. */
+vec4 smearLight(vec2 p) {
+  vec4 best = vec4(0.0);
   if (uSmearsOn < 0.5 || uLamp < 0.01) return best;
   vec2 scf = floor((p - uSmearGrid.xy) / uSmearGrid.z);
   int dims = int(uSmearGrid.w);
@@ -211,7 +212,8 @@ vec3 smearLight(vec2 p) {
       float a = dot(toLamp, hv);
       float c = abs(toLamp.x * hv.y - toLamp.y * hv.x);
       if (a >= 0.0 && a <= ${SMEAR_LENGTH.toFixed(1)} && c <= ${(SMEAR_WIDTH * 0.5).toFixed(2)}) {
-        best = max(best, vec3(s0.z, s0.w, s1.x));
+        float k = (1.0 - 0.85 * a / ${SMEAR_LENGTH.toFixed(1)}) * smoothstep(6.0, 45.0, vl) * (1.0 - smoothstep(0.2, 1.0, c / ${(SMEAR_WIDTH * 0.5).toFixed(2)}));
+        if (k > best.a) best = vec4(s0.z, s0.w, s1.x, k);
       }
     }
   }
@@ -278,9 +280,11 @@ void main() {
   }
   col = mix(col, foamCol, foam);
 
-  vec3 smear = smearLight(vWorldPos.xz);
-  if (smear.r + smear.g + smear.b > 0.001) {
-    col = mix(col, smear, ${SMEAR_ALPHA.toFixed(2)} * uLamp);
+  vec4 smear = smearLight(vWorldPos.xz);
+  if (smear.a > 0.001) {
+    // Near by one sees the waves break it up.
+    float broken = mix(smoothstep(0.3, 0.55, wave.x), 1.0, smoothstep(40.0, 120.0, dist));
+    col = mix(col, smear.rgb, ${SMEAR_ALPHA.toFixed(2)} * uLamp * smear.a * broken);
   }
 
   float vLen = length(viewDir.xz);
