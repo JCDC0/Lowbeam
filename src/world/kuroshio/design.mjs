@@ -753,8 +753,8 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-kohama', name: 'LAKE BEACH TRACK', jp: '湖浜道', from: 'sc-kohan', to: 'dam', surface: 'gravel', hw: 3.2,
-    points: [[-456, -1113], [-505, -1137], [-550, -1155], [-578, -1157], [-598, -1140], [-604, -1114], [-597, -1080], [-579, -1026], [-557, -968]],
-    elev: [[0, 24.4], [116, 10.2], [180, 9.1], [240, 9.6], [300, 13.4], [339, 14.1]],
+    points: [[-458.4, -1114], [-505, -1137], [-550, -1155], [-578, -1157], [-598, -1140], [-604, -1114], [-597, -1080], [-579, -1026], [-557, -968]],
+    elev: [[0, 24.2], [114, 10.2], [178, 9.1], [238, 9.6], [298, 13.4], [337, 14.1]],
     why: 'down to the beach of the reservoir and past its weir, from the lakeside track to DAM ROAD',
   },
   {
@@ -1177,12 +1177,13 @@ export const APRONS = [
 
 /**
  * Lakes with a water level of their own. The polygon lies in the slope a little over the level, so the water's edge is where the land comes up
- * through it. `beach` is a flat gravel shore: `grade` meters down for each meter out within `r` of its middle.
+ * through it. `beach` is a flat gravel shore: `grade` meters down for each meter out within `r` of its middle;
+ * the perimeter fence goes round its `open` circles, [x, z, radius].
  */
 export const LAKES = [
   {
     id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', x: -780, z: -1330, r: 212, level: 8, depth: 4,
-    beach: { x: -608, z: -1206, r: 50, grade: 0.095 },
+    beach: { x: -608, z: -1206, r: 50, grade: 0.095, open: [[-608, -1206, 50], [-594, -1168, 28]] },
     polygon: [
       [-780, -1100], [-752, -1099], [-724, -1101], [-698, -1113], [-677, -1129], [-660, -1139], [-652, -1157], [-638, -1169], [-624, -1191], [-606, -1210],
       [-582, -1232], [-568, -1253], [-553, -1277], [-547, -1302], [-552, -1330], [-557, -1357], [-564, -1383], [-576, -1407], [-590, -1430], [-606, -1450],

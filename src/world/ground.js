@@ -587,7 +587,7 @@ export class Ground {
     }
   }
 
-  /** The flat shores of the lakes are gravel, from a little under the water to two meters over it. */
+  /** The flat shores of the lakes are gravel, up to three meters over the water. */
   gravelBeaches() {
     const { hf } = this;
     for (const { level, beach } of LAKES) {
@@ -597,7 +597,7 @@ export class Ground {
       for (let j = at(beach.z - r); j <= at(beach.z + r); j++) {
         for (let i = at(beach.x - r); i <= at(beach.x + r); i++) {
           const k = j * hf.n + i;
-          if (Math.hypot(hf.vx(i) - beach.x, hf.vz(j) - beach.z) < r && hf.h[k] < level + 2.2) this.surface[k] = TERRAIN.dirt;
+          if (Math.hypot(hf.vx(i) - beach.x, hf.vz(j) - beach.z) < r && hf.h[k] < level + 3.2) this.surface[k] = TERRAIN.dirt;
         }
       }
     }

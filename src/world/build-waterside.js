@@ -11,7 +11,7 @@ import { FONT } from '../render/fonts.js';
 import { psxBasic, psxLambert, psxLine } from '../render/psx.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
-import { BOATS, FOOTBRIDGE, GATE, JETTY, LANTERNS, POLES, RAMP, ROOFS, TORII, WATCH, WEIR, deckAt, onArc, walkAt } from './kuroshio/waterside.js';
+import { BOATS, DRIFT, FOOTBRIDGE, GATE, JETTY, LANTERNS, POLES, RAMP, ROOFS, SHED, TORII, WATCH, WEIR, deckAt, onArc, walkAt } from './kuroshio/waterside.js';
 
 /** @typedef {import('./kuroshio/waterside.js').WatersideData} WatersideData */
 /** @typedef {[number, number, number]} V3 */
@@ -578,6 +578,46 @@ function addBeach(f, glow, wires, data) {
       wires.run(f, hang([post.x, post.y, post.z], [bow.x, bow.y, bow.z], 0.25, 4));
     }
   });
+  DRIFT.forEach(([x, z, turn, long, thick], i) => {
+    const [a, b] = data.drift[i];
+    f.at(JETTY.x, 0, JETTY.z, JETTY.yaw);
+    const c = new THREE.Vector3(x, (a + b) / 2, z).applyMatrix4(f.frame);
+    f.at(c.x, c.y, c.z, JETTY.yaw + turn, Math.atan2(a - b, long), i);
+    f.beam([[0.1, 0.1, -long / 2], [-0.08, 0.06, -long / 5], [0.12, 0.12, long / 5], [0, 0.2, long / 2]], thick, thick, TEX.wood, 0xa39a88, { sides: 7, lo: 0.8, end: 0.45 });
+    for (let k = 0; k < 6; k++) f.beam([[0.08, 0.1, -long / 2 + 0.1], [Math.cos(k * 1.05) * thick * 1.2, 0.1 + Math.sin(k * 1.05) * thick * 1.2, -long / 2 - 0.35 - (k % 3) * 0.12]], thick * 0.42, thick * 0.42, TEX.wood, 0x8a8070, { sides: 5, end: 0.3 });
+    f.beam([[0, 0.12, long * 0.1], [0.3, 0.75, long * 0.22]], thick * 0.4, thick * 0.4, TEX.wood, 0xa39a88, { sides: 5, end: 0.4 });
+  });
+  for (const [x, z, y, r, turn] of data.stones) {
+    f.at(x, y, z, turn);
+    f.loft([[1, -0.3], [1.1, 0.12], [0.8, 0.5], [0.35, 0.66]].map(([k, h], j) => Array.from({ length: 7 }, (_, i) => {
+      const a = (i / 7) * Math.PI * 2;
+      const w = r * k * (1 + 0.16 * Math.sin(i * 2.7 + turn + j));
+      return /** @type {V3} */ ([Math.cos(a) * w * 1.35, h * r, Math.sin(a) * w]);
+    })), TEX.stone, STONE_DARK, { lo: 0.7 });
+  }
+
+  f.at(SHED.x, data.shedY, SHED.z, SHED.yaw);
+  const { half, deep, eave } = SHED;
+  for (const u of [-1, 1]) {
+    for (const v of [-1, 0, 1]) {
+      f.turned(u * half, v * deep, [[0.42, -1.6], [0.4, 0.12], [0.3, 0.3]], 8, TEX.stone, STONE_DARK, { lo: 0.6 });
+      f.beam([[u * half, 0.2, v * deep], [u * (half - 0.05), eave, v * deep]], 0.34, 0.34, TEX.wood, WOOD, { lo: 0.7 });
+      if (v < 1) f.beam([[u * half, 0.9, v * deep + 0.2], [u * half, eave - 0.2, (v + 1) * deep - 0.2]], 0.12, 0.2, TEX.wood, WOOD_DARK);
+      f.beam([[u * half, eave - 1.1, v * deep], [u * (half - 1.1), eave, v * deep]], 0.16, 0.2, TEX.wood, WOOD_DARK);
+    }
+    f.beam([[u * half, eave, -deep - 1.2], [u * half, eave, deep + 1.2]], 0.32, 0.4, TEX.wood, WOOD);
+    // Oars and a net hang along its walls.
+    for (const k of [0, 1, 2]) f.beam([[u * (half - 0.25), 0.35, -deep + 0.6 + k * 0.4], [u * (half - 0.3), 2.7, -deep + 0.9 + k * 0.4]], 0.06, 0.06, TEX.wood, WOOD, { sides: 5 });
+    f.beam(hang([u * (half - 0.2), 2.6, 0.4], [u * (half - 0.2), 2.6, deep - 0.4], 0.5, 6), 0.28, 0.5, TEX.rope, WOOD, { sides: 6 });
+  }
+  for (const v of [-1, 0, 1]) f.beam([[-half - 0.7, eave + 0.32, v * deep], [half + 0.7, eave + 0.32, v * deep]], 0.3, 0.36, TEX.wood, WOOD);
+  f.at(SHED.x, data.shedY + eave + 0.25, SHED.z, SHED.yaw);
+  addThatch(f, { w: 2 * half + 3.4, d: 2 * deep + 3.4, h: 3.5 }, false);
+  f.quad([-half - 1.6, 0.05, -deep - 1.6], [half + 1.6, 0.05, -deep - 1.6], [half + 1.6, 0.05, deep + 1.6], [-half - 1.6, 0.05, deep + 1.6], TEX.thatch, WOOD_DARK, 0.6);
+  f.at(SHED.x, data.shedY, SHED.z, SHED.yaw);
+  f.beam([[0, eave + 0.1, deep], [0, eave + 0.1, deep + 1.35]], 0.12, 0.16, TEX.wood, WOOD_DARK);
+  lantern(f, glow, 0, 2.7, deep + 1.1, 0.42, 0xff7a3a);
+
   f.at(RAMP.x, 0, RAMP.z, RAMP.yaw);
   const step = RAMP.length / (data.ramp.length - 1);
   const h = RAMP.half;
@@ -679,7 +719,7 @@ function addVillage(f, glow, wires, data) {
   }
 }
 
-/** A farmhouse's hipped roof of thatch, its ridge along x, a hole with bare rafters in the one that stands highest. @param {Forge} f @param {typeof ROOFS[number]} r @param {boolean} torn */
+/** A farmhouse's hipped roof of thatch, its ridge along x, a hole with bare rafters in the one that stands highest. @param {Forge} f @param {{ w: number, d: number, h: number }} r @param {boolean} torn */
 function addThatch(f, r, torn) {
   const [hw, hd] = [r.w / 2, r.d / 2];
   const cols = 22;

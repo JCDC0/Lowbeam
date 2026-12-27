@@ -20,6 +20,12 @@ export const RAMP = { x: -629, z: -1173, yaw: JETTY.yaw, length: 24, half: 2.9 }
 /** Rowing boats in the jetty's frame: [x, z, turn, afloat]. */
 export const BOATS = [[2.3, 17, 0.06, 1], [-2.35, 21.5, -0.09, 1], [2.45, 25.5, -0.04, 1], [-7.5, -1.5, 1.1, 0], [-9.8, 0.6, 1.35, 0]];
 
+/** The boathouse on the beach, open toward the lake and wide enough to drive through: posts at `half` and `deep`. */
+export const SHED = { x: -583, z: -1201, yaw: JETTY.yaw, half: 3.9, deep: 3.4, eave: 3.3 };
+
+/** What the lake left along its edge, half in the gravel: trunks [x, z, yaw, length, thickness] in the jetty's frame. */
+export const DRIFT = [[8, -5, 1.2, 5.5, 0.42], [-12.5, -7, 1.75, 4.2, 0.34], [19, 3.5, 1.42, 6.5, 0.5], [-22, 1, 0.9, 3.4, 0.3]];
+
 /** The drowned village: the torii faces the beach, the roofs and the fire watch tower stand round it, the poles walk in from the shore. */
 export const TORII = { x: -668, z: -1226, yaw: Math.atan2(56, 30), half: 4.4 };
 export const ROOFS = [
@@ -39,7 +45,7 @@ export const GATE = { x: -892.95, z: 1823.5, yaw: Math.atan2(2, 17), half: 10.3,
 
 /**
  * @typedef {{
- *   level: number, low: number, ramp: number[][], jettyFeet: number[], boatsAt: number[], poles: { x: number, z: number, y0: number, y1: number, lean: number }[],
+ *   level: number, low: number, ramp: number[][], jettyFeet: number[], shedY: number, boatsAt: number[], drift: number[][], stones: number[][], poles: { x: number, z: number, y0: number, y1: number, lean: number }[],
  *   bridge: { deck: number, feet: [number, number], anchors: [number, number] },
  *   circles: import('../scatter.js').Circle[], boxes: import('../scatter.js').Box[], lights: import('../scatter.js').BakeLight[],
  *   lamps: { hx: number, hy: number, hz: number, c: number[] }[], keep: number[][],
@@ -116,6 +122,8 @@ export function placeWaterside(ground) {
     const [kx, kz] = spot(WEIR, side * 14, 5);
     keep.push([kx, kz, 13]);
   }
+  // Down the river from the road's bridge one looks at the weir.
+  for (const [x, z] of [[-592, -986], [-604, -996], [-601, -1012], [-606, -1028], [-611, -1044], [-632, -1042], [-629, -1022]]) keep.push([x, z, 10]);
   for (const a of WEIR.piers) {
     const [px, pz] = onArc(R + 0.75, a);
     post(WEIR, px, pz, 0.6, low - 3, walkAt(a));
@@ -142,6 +150,20 @@ export function placeWaterside(ground) {
     const y = afloat ? level : hf.at(x, z);
     boatsAt.push(y);
     boxes.push({ x, z, hx: 0.75, hz: 2.1, yaw: JETTY.yaw + turn, y0: y - 0.4, y1: y + 0.65 });
+  }
+  const shedY = Math.max(...[-1, 1].flatMap((u) => [-1, 1].map((v) => hf.at(...spot(SHED, u * SHED.half, v * SHED.deep)))));
+  for (const u of [-1, 1]) for (const v of [-1, 0, 1]) post(SHED, u * SHED.half, v * SHED.deep, 0.28, shedY - 2, shedY + SHED.eave);
+  lamp(SHED, 0, shedY + 2.75, SHED.deep + 1.1, [3.4, 1.25, 0.5], 17);
+  /** The ground under both ends of each trunk. */
+  const drift = DRIFT.map(([x, z, turn, long]) => [-0.5, 0.5].map((k) => hf.at(...spot(JETTY, x + Math.sin(turn) * long * k, z + Math.cos(turn) * long * k))));
+  /** Stones along the water's edge: [x, z, ground, size, turn]. @type {number[][]} */
+  const stones = [];
+  for (let i = 0; i < 46; i++) {
+    const [u, v] = [Math.sin(i * 12.9898) * 43758.5453, Math.sin(i * 78.233) * 24634.6345].map((s) => s - Math.floor(s));
+    const [x, z] = spot(JETTY, u * 84 - 40, v * 9 - 2.5);
+    const [rx, rz] = [Math.abs((x - RAMP.x) * Math.cos(RAMP.yaw) - (z - RAMP.z) * Math.sin(RAMP.yaw)), Math.abs(u * 84 - 40)];
+    const h = hf.at(x, z);
+    if (rx > RAMP.half + 0.8 && rz > JETTY.half + 0.5 && Math.abs(h - level) < 0.55) stones.push([x, z, h, 0.14 + 0.3 * u * v + 0.12 * v, i * 2.4]);
   }
   /** The ramp's concrete lies on the ground: its height across and along it. @type {number[][]} */
   const ramp = [];
@@ -199,9 +221,11 @@ export function placeWaterside(ground) {
     keep.push([kx, kz, 11]);
     lamp(G, side * 4.2, G.floor - 0.75, 2.75, [4.6, 3.7, 2.3], 24, true, 1);
   }
+  // And at the gate from the expressway.
+  for (const [x, z] of [[-924, 1816], [-912, 1810], [-900, 1804], [-882, 1804], [-870, 1800], [-914, 1822]]) keep.push([x, z, 10]);
   box(G, 0, 0, G.half - 1.6, 0.8, G.sill - 0.6, G.leaf);
   lamp(G, 0, G.leaf + 2.4, 5, [3.0, 2.3, 1.3], 13, false);
   lamp(G, -G.half, G.top + 5.1, 0, [2.6, 0.16, 0.1], 7, false);
 
-  return { level, low, ramp, jettyFeet, boatsAt, poles, bridge: { deck, feet: [a[0], b[0]], anchors }, circles, boxes, lights, lamps, keep };
+  return { level, low, ramp, jettyFeet, shedY, boatsAt, drift, stones, poles, bridge: { deck, feet: [a[0], b[0]], anchors }, circles, boxes, lights, lamps, keep };
 }
