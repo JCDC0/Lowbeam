@@ -75,7 +75,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   the task. When `main` has moved, prepare the branch against `main` and run the checks again before it
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
-  `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`, `clutter-view`; `src/vehicles/{specs,upgrades,surfaces,
+  `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`, `clutter-view`, `boat-models`; `src/vehicles/{specs,upgrades,surfaces,
   physics,gauges,thermal,exhaust,damage,crush,poison,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{tune-samples,turbo-samples,weapon-samples,hearing,engine-dsp,engine-gas,damage-samples,env,songs,
   soundtrack,library-rules,passby,contact-samples,siren,traffic-voices}.js`, `src/render/{resolution,takedown,warp,torn,ghost-path,field-cells,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*` (but the `-view` files), `src/traffic/{blasts,net,sim,kinds,manners,debris,break-up,parked,spasm}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
@@ -165,7 +165,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/landmarks.js`, `build-landmarks.js`, `kuroshio/landmarks.js` | Landmark models that stand on no lot (Kuroshio's lighthouse, bridge towers, torii, cranes, boats): placing, drawing, the lighthouse beam; the old island's list is empty |
 | `src/world/alpine.js`, `build-range.js`, `kuroshio/okuyama.js`, `build-okuyama.js` | Snow, treeline and ski runs (pure); the mountains on the horizon; OKUYAMA's river, ropes, steam and boards (pure) and their meshes |
 | `src/world/build-resort.js`, `kuroshio/resort.js` | Hoshi Island's circuit (kerbs, grid, gantry, stands, pits) and its Ferris wheel |
-| `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
+| `src/world/build-harbors.js`, `kuroshio/harbors.js`, `boat-models.js` | Kuroshio's bridge cables, container port apron, the fishing ports with their houses, breakwaters and boats |
+| `src/world/street-life.js`, `build-street-life.js` | Flags, laundry, court, church, market, boatyard (pure) and their meshes |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
 | `src/world/homes.js`, `build-homes.js`, `src/render/home-atlas.js` | What people live in: its design, volumes and door (pure), how it is drawn, the one picture all of it is painted from |
@@ -267,12 +268,17 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.71.0)
+## Current state (0.72.0)
 
-1222 tests pass; the type check is clean. By area:
+1242 tests pass; the type check is clean. By area:
+
+**Fishing ports (0.72.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part A), Kuroshio only.** `PORTS` in `kuroshio/design.mjs`: GYOKO (`legacy`, as it was) and TALA (420 m, 26 outriggers, a market, a boatyard), SHIOMI (small, in the north) and NISHIURA (trawlers, a wreck, a net loft). `harbors.js` makes quay, curb, pier heads, lamps, houses, racks, breakwaters and boats of each in its own frame (`u` along, `v` to the sea). The curb holds no car.
+Each has a road (`port-*`) that runs beside the quay, so it must be straight before the quay begins: a spline that swings wide there runs across the houses. And a second way out of gravel (`sc-*`). Ports are places on both maps, for courier jobs and for a weapon case. Boats are instanced by kind (`boat-models.js`) and rock in the vertex shader.
+
+**TALA's houses and street life, on no map yet.** Kinds `shanty`, `stilt`, `blockhouse`, `sari` in `homes.js` (`tools/tala.html`), jeepney and tricycle in `kinds.js` (`onlyNamed`: they come only on a road whose `traffic` names them), flags, laundry, court, church, market and boatyard in `street-life.js` (`tools/tala-life.html`).
 
 **The mountain has more than one way (0.71.0, Jc, `tasks/P34-1-mountain-roads-and-tunnels.md`), Kuroshio only.** KASUMI TUNNEL (0.9 km, bore 0.7 km) and OKUYU TUNNEL (1.7 km, bore 1.4 km) go through the mountain, SORA DOWNHILL (4.1 km) and KAEDE LINE (3.5 km) down it, 45 m bends at least, 14 pits.
 A road's `bores: [{ from, to }]` lie inside the mountain (`BORE` in `roads.js`; at least 9 m of rock over them, `checkBoreCover`). Such roads stand in `TUNNELS` and not in `ROADS`, or `terrain-shape.js` benches the mountain down to them. The terrain is the mountain over a bore, so **ask with a height**: `ground.at(x, z, y)`, `roads.boreAt(x, z, y)`; without one you get the mountain. The floor counts up to 3 m into the rock and 8.5 m up, or a corner of a car in the wall finds its ground 200 m higher.

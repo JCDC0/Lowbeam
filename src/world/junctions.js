@@ -261,7 +261,7 @@ export function junctionSpans(junctions) {
 }
 
 /**
- * Where an expressway or a ramp ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
+ * Where an expressway, a ramp or a gravel track ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
  * junction of `junctions.js`, and the curb ran on across the lanes.
  * @param {Road[]} roads
  */
@@ -269,7 +269,7 @@ export function walkGaps(roads) {
   /** @type {Map<Road, { side: 1 | -1, a: number, b: number }[]>} */
   const out = new Map();
   for (const road of roads) {
-    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp')) continue;
+    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp' && road.surface !== 'gravel')) continue;
     for (const s of [0, road.path.length]) {
       const q = { ...road.path.sample(s) };
       for (const other of roads) {
@@ -279,8 +279,10 @@ export function walkGaps(roads) {
         if (d > other.hw + other.walk + 2) continue;
         const at = other.path.sample(h.s);
         const half = road.hwAt(s) + 1;
+        // The end itself may lie on the other road's middle: where it comes from tells the side.
+        const from = road.path.sample(s ? s - other.hw - 6 : other.hw + 6);
         if (!out.has(other)) out.set(other, []);
-        out.get(other).push({ side: (q.x - at.x) * at.tz - (q.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
+        out.get(other).push({ side: (from.x - at.x) * at.tz - (from.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
       }
     }
   }

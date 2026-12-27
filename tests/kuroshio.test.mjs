@@ -499,7 +499,8 @@ test("the two expressways' city ends run on into each other over the lights, wit
     const line = lane.stops.find((s) => s.box && Math.abs(s.s - net.laneS(lane, at)) < 45);
     for (const s of near) assert.ok(line.s < net.laneS(lane, s) - 4 && line.s + line.box > net.laneS(lane, s) + 4, `${lane.id} waits in the way`);
   }
-  let [hits, through] = [0, 0];
+  // A street racer runs the lights and now and then hits somebody there; the others among themselves hardly ever.
+  let [hits, raced, through] = [0, 0, 0];
   for (const seed of [3, 4, 6, 7]) {
     const sim = new TrafficSim(net, { seed });
     const was = new Map();
@@ -509,13 +510,16 @@ test("the two expressways' city ends run on into each other over the lights, wit
         const before = was.get(a.id);
         was.set(a.id, { mode: a.mode, road: a.lane.road.id });
         if (!before || Math.hypot(a.x - p.x, a.z - p.z) > 40) continue;
-        if (before.mode === 'drive' && a.mode !== 'drive') hits++;
+        if (before.mode === 'drive' && a.mode !== 'drive') {
+          if (sim.agents.some((o) => sim.isRival(o) && Math.hypot(o.x - a.x, o.z - a.z) < 12)) raced++;
+          else hits++;
+        }
         if (['c1-r', 'c2-f'].includes(before.road) && a.lane.road.id !== before.road) through++;
       }
     }
   }
   assert.ok(through >= 60, `only ${through} cars came off the expressways`);
-  assert.ok(hits / through < 0.08, `${hits} cars knocked of ${through} that came through`);
+  assert.ok(hits / through < 0.03 && raced / through < 0.15, `${hits} cars knocked, and ${raced} by racers, of ${through} that came through`);
 });
 
 test('a car left to hold its road while the map is open stays on it and stops behind another', async () => {

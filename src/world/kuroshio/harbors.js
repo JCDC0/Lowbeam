@@ -303,9 +303,11 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
     clutterCount: 0,
   };
 
-  for (const u of [0.4, len - 0.4]) {
-    const [wx, wz] = qpt(port, u, depth * 0.5);
-    const eb = { x: wx, z: wz, hx: 0.45, hz: depth * 0.5 + 0.5, yaw: yawSea, y0: -6, y1: top + 0.9 };
+  // A block 2.7 m wide on the outside of each end, up to the fence, or a car is pushed into the gap between the two. From 2.4 m off the
+  // road, whose lane still swings in there, to just past the curb.
+  for (const u of [-0.7, len + 0.7]) {
+    const [wx, wz] = qpt(port, u, (depth + 2.9) / 2);
+    const eb = { x: wx, z: wz, hx: 1.35, hz: (depth - 1.9) / 2, yaw: yawSea, y0: -6, y1: top + 0.9 };
     port.endWalls.push(eb);
     boxes.push(eb);
     solidBoxes.push(eb);

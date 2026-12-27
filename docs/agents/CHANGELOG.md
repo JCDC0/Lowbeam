@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.72.0 (2026-12-27)
+
+Three fishing ports (Jc), built by a Helium lane and finished by Claude.
+
+- TALA PORT south of the city with 26 outriggers, a fish market and a boatyard, SHIOMI under the cape, NISHIURA in the west with trawlers and a half sunk wreck. Ice houses with a chute, sheds, a net loft, racks, crates that fly, lit breakwaters.
+- Each has its own road and a second way out of gravel. They are on both maps, in the courier jobs, and each holds a weapon case.
+- The sidewalk of a road opens where a gravel track ends on it.
+- Houses, jeepneys, tricycles and street life for the quarter of TALA are made and wait for its streets.
+
 ## 0.71.0 (2026-12-27)
 
 The mountain has more than one way (Jc), built by two Helium lanes.
