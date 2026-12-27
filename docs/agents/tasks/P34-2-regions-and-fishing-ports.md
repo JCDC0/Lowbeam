@@ -62,4 +62,4 @@ GATE TWO: a strip of 700 m, four lanes and a middle lane, `hw` 9, flat and strai
 
 `npm test`, `npm run check`, propaudit, seamaudit, clipbench; four-lane rule does not hold for alleys (say so in `net.js` by class). World build at most 1.5 s longer in all, downtown's frame time is the limit in TALA too. New models after Jc's rule: close to ULTRAKILL, never blocky. Bake the map photo. Contact sheets by dusk, night and rain from the car, and one heat 4 chase through each place.
 
-**For Jc to change if it is not what you meant:** the regions (Philippines, Taiwan, Okinawa with an American strip). Each part stands alone: another region can take a site without touching the rest.
+**Decided (Jc, 2026-12-27):** the regions stay as written here: Philippines, Taiwan, Okinawa with an American strip.
