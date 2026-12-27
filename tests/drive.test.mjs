@@ -1569,3 +1569,19 @@ test('a car can drive from every place of a job, and of a weapon case, to a road
     assert.ok(out, `${p.name} has no way out`);
   }
 });
+
+test('a police car with a rail or a parked car between it and the player comes round by road', () => {
+  const s = putOn('port-shiomi', 420);
+  drive.car.place(2346, -3438, 0.5, drive.ground, 2.2);
+  drive.chaseProvoke = true;
+  run(0.1);
+  const unit = drive.traffic.spawnUnitOn('police', { lane: drive.traffic.net.byRoad.get('sc-shiomi').find((l) => l.dir > 0), s: 0, speed: 0 });
+  Object.assign(unit, { pursuit: 'chase', free: true, x: 2261.8, y: 2.9, z: -3388.9, yaw: 2.1 });
+  let nearest = Infinity;
+  for (let t = 0; t < 40 && nearest > 15; t += 0.1) {
+    drive.traffic.agents.splice(0, Infinity, unit);
+    run(0.1);
+    nearest = Math.min(nearest, Math.hypot(unit.x - s.x, unit.z - s.z));
+  }
+  assert.ok(nearest <= 15, `it came to ${nearest.toFixed(0)} m`);
+});
