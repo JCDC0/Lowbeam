@@ -15,8 +15,19 @@ import { BARRIER, PLAZA_PARTS, RAIL } from './highway.js';
 import { AREA_JP, PLAZA_ISLAND } from './layout.js';
 import { FONT, heavyText } from '../render/fonts.js';
 import { buildGantries } from './build-gantries.js';
+import { taperedPost } from './fittings.js';
 
 const CANOPY_Y = 5.9;
+/** W-beam cross-section from bottom to top: [offsetTowardBack, y], 6 points. */
+const W_BEAM = /** @type {const} */ ([
+  [0.015, 0.55],
+  [-0.045, 0.61],
+  [0.012, 0.705],
+  [-0.045, 0.8],
+  [0.015, 0.85],
+  [0.032, 0.86],
+]);
+const W_SHADE = [0x9ea6ac, 0xb8c0c6, 0x7c848a, 0xb8c0c6, 0xaab2b8];
 
 /** How far barriers and posts go below the road's edge: the ground beside it lies up to 0.4 m lower, and they hung in the air. */
 const FOOT = 0.45;
@@ -36,10 +47,10 @@ export function buildHighway(highway, grid) {
   const chunks = [];
   group.userData.chunks = chunks;
 
-  const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide });
-  const barrier = psxLambert({ map: barrierConcreteTexture(), baked: true, side: THREE.DoubleSide });
-  const steel = psxLambert({ color: 0xaab2b8, baked: true, side: THREE.DoubleSide });
-  const post = psxLambert({ color: 0x555a60, baked: true });
+  const concrete = psxLambert({ map: concreteTexture(), baked: true, side: THREE.DoubleSide, skin: 'stone' });
+  const barrier = psxLambert({ map: barrierConcreteTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide, skin: 'stone' });
+  const steel = psxLambert({ color: 0xffffff, vertexColors: true, baked: true, side: THREE.DoubleSide, skin: 'metal' });
+  const post = psxLambert({ color: 0x555a60, baked: true, skin: 'metal' });
   const mats = { c: concrete, barrier, steel, post };
 
   /** @type {Map<number, { b: MeshBuilder, x: number, z: number, n: number }>} */
@@ -54,46 +65,98 @@ export function buildHighway(highway, grid) {
   };
 
   const { halfBase: hb, halfTop: ht, height: H } = BARRIER;
+  /** New Jersey barrier profile, 6 points per side from bottom-left over the top to bottom-right. */
+  const nj = /** @type {const} */ ([
+    [-hb, -FOOT], [-hb, 0], [-hb, 0.08], [-0.19, 0.33], [-ht, 0.78], [-ht + 0.02, H],
+    [ht - 0.02, H], [ht, 0.78], [0.19, 0.33], [hb, 0.08], [hb, 0], [hb, -FOOT],
+  ]);
+  /** @param {MeshBuilder} b @param {number} z0 @param {number} z1 @param {number} pad @param {number} u0 @param {number} u1 */
+  const drawNj = (b, z0, z1, pad, u0, u1) => {
+    for (let i = 0; i < nj.length - 1; i++) {
+      if (pad && (i === 0 || i === 10)) continue;
+      const [x0, y0] = nj[i];
+      const [x1, y1] = nj[i + 1];
+      const s0 = x0 < 0 ? -1 : x0 > 0 ? 1 : 0;
+      const s1 = x1 < 0 ? -1 : x1 > 0 ? 1 : 0;
+      const px0 = x0 + s0 * pad;
+      const py0 = y0 + (y0 >= H - 0.01 ? pad : 0);
+      const px1 = x1 + s1 * pad;
+      const py1 = y1 + (y1 >= H - 0.01 ? pad : 0);
+      b.quad('barrier', [px0, py0, z0], [px0, py0, z1], [px1, py1, z1], [px1, py1, z0], [u0, i / 11, u1, (i + 1) / 11]);
+    }
+  };
+  let runDist = 0;
+  let prevB = null;
   for (const s of highway.barrier) {
+    if (!prevB || Math.hypot(s.x - prevB.x, s.z - prevB.z) > s.len * 1.6) runDist = 0;
     const b = of(s.chunk, s.x, s.z);
     const L = s.len / 2;
     b.pushMatrix(slant(s));
-    const u = s.len / 4;
-    b.quad('barrier', [-hb, -FOOT, -L], [-hb, -FOOT, L], [-ht, H, L], [-ht, H, -L], [0, 0, u, 1]);
-    b.quad('barrier', [-ht, H, -L], [-ht, H, L], [ht, H, L], [ht, H, -L], [0, 0.02, u, 0.18]);
-    b.quad('barrier', [ht, H, -L], [ht, H, L], [hb, -FOOT, L], [hb, -FOOT, -L], [0, 1, u, 0]);
+    b.setColor(0xffffff);
+    drawNj(b, -L, L, 0, 0, s.len / 4);
+    b.setColor(0x52524e);
+    const firstJ = Math.ceil(runDist / 4) * 4;
+    for (let jd = firstJ; jd < runDist + s.len; jd += 4) {
+      const jz = -L + (jd - runDist);
+      if (jz > -L + 0.05 && jz < L - 0.05) drawNj(b, jz - 0.025, jz + 0.025, 0.006, 0, 0.05);
+    }
+    b.setColor(0x282824);
+    b.quad('barrier', [-hb - 0.008, 0.01, -0.24], [-hb - 0.008, 0.01, 0.24], [-hb - 0.008, 0.09, 0.24], [-hb - 0.008, 0.09, -0.24]);
+    b.quad('barrier', [hb + 0.008, 0.01, 0.24], [hb + 0.008, 0.01, -0.24], [hb + 0.008, 0.09, -0.24], [hb + 0.008, 0.09, 0.24]);
+    const firstR = Math.ceil(runDist / 12) * 12;
+    for (let rd = firstR; rd < runDist + s.len; rd += 12) {
+      const rz = -L + (rd - runDist);
+      b.setColor(0xffb428);
+      taperedPost(b, 'steel', 0, H, rz, H + 0.1, 0.055, 0.032, 4, { capTop: true, yaw: Math.PI / 4 });
+    }
+    b.setColor(0xffffff);
     b.pop();
+    runDist += s.len;
+    prevB = s;
   }
+  /** @param {MeshBuilder} b @param {number} z0 @param {number} yS0 @param {number} z1 @param {number} yS1 @param {number} out */
+  const wSpan = (b, z0, yS0, z1, yS1, out) => {
+    for (let i = 0; i < W_BEAM.length - 1; i++) {
+      const [ox0, y0] = W_BEAM[i];
+      const [ox1, y1] = W_BEAM[i + 1];
+      b.setColor(W_SHADE[i]);
+      const p0a = [out * ox0, y0 * yS0, z0];
+      const p0b = [out * ox0, y0 * yS1, z1];
+      const p1b = [out * ox1, y1 * yS1, z1];
+      const p1a = [out * ox1, y1 * yS0, z0];
+      if (out >= 0) b.quad('steel', p0a, p0b, p1b, p1a);
+      else b.quad('steel', p0b, p0a, p1a, p1b);
+    }
+  };
+  /** @param {MeshBuilder} b @param {number} z @param {number} out @param {number} dir */
+  const endCap = (b, z, out, dir) => {
+    b.setColor(0xf2c51c);
+    b.box('steel', out * 0.01, 0.075, z + dir * -0.1, 0.09, 0.15, 0.2, { top: true, bottom: false });
+    b.setColor(0x1c1e22);
+    b.box('steel', out * 0.01, 0.075, z + dir * -0.26, 0.094, 0.154, 0.12, { top: true, bottom: false });
+  };
   for (const s of highway.rails) {
     const b = of(s.chunk + 100000, s.x, s.z);
     const L = s.len / 2;
+    const out = s.outDir || 1;
     b.pushMatrix(slant(s));
-    b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, s.len, { top: true });
-    b.box('post', 0.06, (RAIL.high - 0.05 - FOOT) / 2, -L, 0.14, RAIL.high - 0.05 + FOOT, 0.14);
-    if (s.ends) {
-      const out = s.outDir || 1;
-      for (const [bit, dirZ] of [[1, -1], [2, 1]]) {
-        if (!(s.ends & bit)) continue;
-        const R = 0.9;
-        const z0 = dirZ * L;
-        const segs = 4;
-        for (let k = 0; k < segs; k++) {
-          const a0 = (k / segs) * (Math.PI / 2);
-          const a1 = ((k + 1) / segs) * (Math.PI / 2);
-          const x0 = out * R * (1 - Math.cos(a0));
-          const zp0 = z0 + dirZ * R * Math.sin(a0);
-          const x1 = out * R * (1 - Math.cos(a1));
-          const zp1 = z0 + dirZ * R * Math.sin(a1);
-          const mx = (x0 + x1) / 2;
-          const mz = (zp0 + zp1) / 2;
-          const cl = Math.hypot(x1 - x0, zp1 - zp0);
-          b.push(mx, 0, mz, Math.atan2(x1 - x0, zp1 - zp0));
-          b.box('steel', 0, (RAIL.low + RAIL.high) / 2, 0, 0.07, RAIL.high - RAIL.low, cl, { top: true });
-          b.pop();
-          if (k === segs - 1) b.box('post', x1, (RAIL.high - 0.05 - FOOT) / 2, zp1, 0.14, RAIL.high - 0.05 + FOOT, 0.14);
-        }
-      }
+    const ends = s.ends || 0;
+    const rLen = ends === 3 ? Math.min(1.6, s.len * 0.35) : Math.min(4, s.len);
+    const zFlat0 = ends & 1 ? -L + rLen : -L;
+    const zFlat1 = ends & 2 ? L - rLen : L;
+    if (zFlat1 > zFlat0 + 0.02) wSpan(b, zFlat0, 1, zFlat1, 1, out);
+    if (ends & 1) {
+      wSpan(b, -L, 0.06, -L + rLen * 0.55, 0.72, out);
+      wSpan(b, -L + rLen * 0.55, 0.72, -L + rLen, 1, out);
+      endCap(b, -L, out, -1);
     }
+    if (ends & 2) {
+      wSpan(b, L - rLen, 1, L - rLen * 0.55, 0.72, out);
+      wSpan(b, L - rLen * 0.55, 0.72, L, 0.06, out);
+      endCap(b, L, out, 1);
+    }
+    b.setColor(0xffffff);
+    taperedPost(b, 'post', out * 0.06, -FOOT, -L, RAIL.high - 0.04, 0.072, 0.068, 6, { capTop: true, topTilt: -out * 0.032 });
     b.pop();
   }
   for (const [, e] of builders) {

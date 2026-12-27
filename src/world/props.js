@@ -17,6 +17,7 @@ import { SHOP_SIGN_ATLAS, awningTexture, metalTexture, parkingTexture, shopSignA
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
 import { cityStyle } from './layout.js';
+import { bentTube, boltRing, loftRings, taperedPost } from './fittings.js';
 
 /** @typedef {import('./scatter.js').Lamp} Lamp */
 /** @typedef {import('./scatter.js').Building} Building */
@@ -280,15 +281,117 @@ function sidePier(b, key, xWall, side, cz, w, depth, y0, y1, base) {
  */
 export function buildLamps(lamps, grid) {
   const b = new MeshBuilder();
-  const arm = (reach, h, k, tint) => {
-    b.setColor(0xffffff);
-    b.box('pole', 0, h - 0.05, reach / 2, 0.09, 0.09, reach);
-    b.box('pole', 0, h - 0.12 * k, reach, 0.38 * k, 0.14 * k, 0.82 * k);
-    const y = h - 0.195 * k;
-    const w = 0.15 * k;
-    const l = 0.36 * k;
+  const STEEL = 0x6c7076;
+  const DARK = 0x454a50;
+  const DOWNTOWN_STEEL = 0x808790;
+  const BELL = 0x363e3a;
+  /** @param {number} reach @param {number} h @param {number} k */
+  const bendPts = (reach, h, k) => {
+    const y0 = h - 0.92;
+    const y1 = h - 0.095 * k;
+    const z1 = Math.max(0.2, reach - 0.24 * k);
+    /** @type {V3[]} */
+    const pts = [];
+    for (let i = 0; i <= 5; i++) {
+      const t = i / 5;
+      const s = 1 - t;
+      pts.push([0, s * s * y0 + 2 * s * t * y1 + t * t * y1, 2 * s * t * (z1 * 0.06) + t * t * z1]);
+    }
+    return pts;
+  };
+  /** @param {number} reach @param {number} h @param {number} k @param {number | THREE.Color} tint @param {boolean} withRibs */
+  const dropHead = (reach, h, k, tint, withRibs) => {
+    const yRim = h - 0.205 * k;
+    const yLens = h - 0.195 * k;
+    const ySo = h - 0.185 * k;
+    /** @param {number} z @param {number} hw @param {number} hh @returns {V3[]} */
+    const sec = (z, hw, hh) => [
+      [hw * 0.56, ySo + hh, z],
+      [-hw * 0.56, ySo + hh, z],
+      [-hw, ySo + hh * 0.28, z],
+      [-hw * 0.72, yRim, z],
+      [hw * 0.72, yRim, z],
+      [hw, ySo + hh * 0.28, z],
+    ];
+    const rings = [
+      sec(reach - 0.43 * k, 0.095 * k, 0.085 * k),
+      sec(reach - 0.06 * k, 0.17 * k, 0.12 * k),
+      sec(reach + 0.43 * k, 0.068 * k, 0.052 * k),
+    ];
+    loftRings(b, 'pole', rings, { capStart: true, capEnd: true });
+    if (withRibs) {
+      b.setColor(DARK);
+      for (const rx of [-0.045 * k, 0.045 * k]) {
+        const y0 = ySo + 0.115 * k;
+        b.tri('pole', [rx, y0, reach - 0.28 * k], [rx, y0 + 0.032 * k, reach - 0.06 * k], [rx, y0 - 0.04 * k, reach + 0.22 * k]);
+      }
+      const rx = 0;
+      b.tri('pole', [rx, ySo + 0.12 * k, reach - 0.26 * k], [rx, ySo + 0.042 * k, reach - 0.05 * k], [rx, ySo - 0.035 * k, reach + 0.24 * k]);
+    }
+    const w = 0.125 * k;
+    const l = 0.34 * k;
     b.setColor(tint);
-    b.quad('lens', [-w, y, reach - l], [w, y, reach - l], [w, y, reach + l], [-w, y, reach + l]);
+    b.quad('lens', [-w, yLens, reach - l], [w, yLens, reach - l], [w, yLens, reach + l], [-w, yLens, reach + l]);
+  };
+  /** @param {number} reach @param {number} h @param {number} k @param {number | THREE.Color} tint @param {'plain' | 'downtown' | 'old' | 'port'} style */
+  const drawArm = (reach, h, k, tint, style) => {
+    if (style === 'downtown') {
+      b.setColor(DOWNTOWN_STEEL);
+      const pts = bendPts(reach, h, k);
+      for (const sx of [-0.052 * k, 0.052 * k]) {
+        const shifted = /** @type {V3[]} */ (pts.map((p) => [p[0] + sx, p[1], p[2]]));
+        bentTube(b, 'pole', shifted, [0.032, 0.03, 0.028, 0.026, 0.024, 0.022], 3);
+      }
+      dropHead(reach, h, k, tint, false);
+      return;
+    }
+    if (style === 'old') {
+      b.setColor(DARK);
+      const topY = h + 0.22 * k;
+      const pts = /** @type {V3[]} */ ([
+        [0, h - 0.55, 0],
+        [0, h - 0.18, reach * 0.12],
+        [0, topY, reach * 0.34],
+        [0, topY + 0.03, reach * 0.62],
+        [0, topY, reach * 0.85],
+        [0, topY - 0.06, reach],
+      ]);
+      bentTube(b, 'pole', pts, [0.044, 0.04, 0.036, 0.034, 0.032, 0.028], 4);
+      bentTube(b, 'pole', [[0, h - 0.72, 0], [0, h - 0.25, reach * 0.38], [0, topY - 0.03, reach * 0.66]], 0.02, 3);
+      bentTube(b, 'pole', [[0, topY - 0.06, reach], [0, h + 0.07 * k, reach]], 0.016, 3);
+      b.setColor(BELL);
+      const rim = (y, r) => /** @type {V3[]} */ (Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2;
+        return [Math.cos(a) * r, y, reach + Math.sin(a) * r];
+      }));
+      loftRings(b, 'pole', [rim(h + 0.07 * k, 0.055 * k), rim(h - 0.05 * k, 0.175 * k), rim(h - 0.205 * k, 0.25 * k)], { capStart: true });
+      const lr = 0.23 * k;
+      const ly = h - 0.195 * k;
+      const lpts = /** @type {V3[]} */ (Array.from({ length: 6 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 2;
+        return [Math.cos(a) * lr, ly, reach + Math.sin(a) * lr];
+      }));
+      b.setColor(tint);
+      for (let i = 1; i < 5; i++) b.tri('lens', lpts[0], lpts[i], lpts[i + 1]);
+      return;
+    }
+    if (style === 'port') {
+      b.setColor(STEEL);
+      bentTube(b, 'pole', bendPts(reach, h, k), [0.078, 0.072, 0.065, 0.06, 0.054, 0.048], 4);
+      taperedPost(b, 'pole', 0, h - 0.35, 0, h + 0.55, 0.06, 0, 4);
+      dropHead(reach, h, k, tint, false);
+      b.setColor(DARK);
+      const cw = 0.23 * k;
+      const cl = 0.48 * k;
+      const cy = h - 0.14 * k;
+      const z0 = reach - cl;
+      const z1 = reach + cl;
+      bentTube(b, 'pole', [[-cw, cy, z0], [cw, cy, z0], [cw, cy, z1], [-cw, cy, z1], [-cw, cy, z0]], 0.014, 3);
+      return;
+    }
+    b.setColor(STEEL);
+    bentTube(b, 'pole', bendPts(reach, h, k), [0.075, 0.068, 0.062, 0.056, 0.05, 0.044], 6);
+    dropHead(reach, h, k, tint, true);
   };
   const lensTint = (c) => {
     if (!c || c[0] > c[1] * 1.6) return 0xffb24c;
@@ -299,19 +402,34 @@ export function buildLamps(lamps, grid) {
     const H = l.h ?? LAMP_HEIGHT;
     const reach = Math.hypot(l.hx - l.x, l.hz - l.z) || LAMP_REACH;
     const tint = l.dark ? 0x23231f : lensTint(l.c);
+    const cs = cityStyle(l.x, l.z);
+    const style = cs === 'downtown' ? 'downtown' : cs === 'ryumon' ? 'old' : cs === 'port' ? 'port' : 'plain';
+    const postTop = style === 'old' ? H - 0.52 : H - 0.9;
     b.push(l.x, l.y, l.z, l.yaw);
-    b.setColor(0xffffff);
-    b.cylinder('pole', 0, H / 2, 0, 0.11, H, 6, 'y', { caps: false });
-    arm(reach, H, 1, tint);
+    b.setColor(DARK);
+    taperedPost(b, 'pole', 0, 0, 0, 0.045, 0.22, 0.21, 6, { capTop: true });
+    boltRing(b, 'pole', 0, 0.045, 0, 0.165, 4, 0.022, 0.024, 6, { cap: true });
+    b.setColor(style === 'downtown' ? DOWNTOWN_STEEL : STEEL);
+    taperedPost(b, 'pole', 0, 0.045, 0, postTop, 0.13, 0.075, 8);
+    b.setColor(DARK);
+    b.box('pole', 0, 0.9, 0.118, 0.095, 0.24, 0.02, { top: true, bottom: true });
+    if (style === 'downtown') {
+      b.setColor(tint);
+      b.quad('lens', [-0.022, 1.8, 0.112], [0.022, 1.8, 0.112], [0.022, postTop - 0.25, 0.088], [-0.022, postTop - 0.25, 0.088]);
+    }
+    drawArm(reach, H, 1, tint, style);
     b.pop();
     if (l.back) {
       b.push(l.x, l.y, l.z, l.yaw + Math.PI);
       const backH = l.back.hy - l.y;
-      arm(l.back.reach, backH, l.back.reach < LAMP_REACH ? 0.7 : 1, tint);
+      drawArm(l.back.reach, backH, l.back.reach < LAMP_REACH ? 0.7 : 1, tint, style);
       b.pop();
     }
   }
-  const mesh = b.mesh({ pole: psxLambert({ color: 0x6c7076, baked: true }), lens: psxBasic({ color: 0xffffff, vertexColors: true, lit: true }) });
+  const mesh = b.mesh({
+    pole: psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'metal' }),
+    lens: psxBasic({ color: 0xffffff, vertexColors: true, lit: true }),
+  });
   bakeGeometry(mesh.geometry, grid);
   mesh.name = 'lamps';
   return mesh;

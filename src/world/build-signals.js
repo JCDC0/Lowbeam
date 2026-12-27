@@ -11,6 +11,7 @@ import { psxBasic, psxFlare, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, flareTexture, makeCanvas } from '../render/textures.js';
 import { SIGNAL, litLamp } from './signals.js';
+import { bentTube, boltRing, capsulePlate, halfTubeHood, taperedPost } from './fittings.js';
 
 const CHUNK = 700;
 /** The lamps from the driver's left: blue-green, amber, red; lit and dark. */
@@ -60,18 +61,61 @@ export class SignalView {
       const ps = s.poleSide ?? 1;
       const L = ps * (s.arm - H / 2);
       const foot = s.py - s.y;
-      const x0 = Math.min(L, -H / 2 - 0.1);
-      const x1 = Math.max(L, H / 2 + 0.1);
-      b.box('pole', L, (foot + 0.55) / 2, 0, SIGNAL.pole * 2, 0.55 - foot, SIGNAL.pole * 2);
-      b.box('pole', (x0 + x1) / 2, 0.42, 0, x1 - x0, 0.1, 0.1, { bottom: true });
-      for (const u of [-H / 3, H / 3]) b.box('pole', u, 0.32, 0, 0.05, 0.2, 0.05);
-      b.box('housing', 0, 0, 0, H, 0.42, 0.3, { bottom: true });
-      for (const u of LAMP_X) b.box('housing', u, 0.19, -0.26, 0.34, 0.03, 0.22, { bottom: true });
+      const groundY = foot + 0.4;
+      const poleTop = 0.92;
+      const bendY = -0.22;
+      const armY = 0.42;
+      const xTip = -ps * (H / 2 + 0.08);
+      const rAt = (y) => 0.16 + ((0.105 - 0.16) * (y - foot)) / Math.max(0.5, poleTop - foot);
+
+      b.setColor(0x6e747a);
+      taperedPost(b, 'pole', L, groundY, 0, groundY + 0.06, 0.24, 0.22, 8, { capTop: true });
+      boltRing(b, 'pole', L, groundY + 0.06, 0, 0.185, 4, 0.02, 0.026, 6, { cap: true });
+
+      b.setColor(0x9aa0a6);
+      taperedPost(b, 'pole', L, foot, 0, poleTop, 0.16, 0.105, 8, { capTop: true });
+
+      const span = Math.abs(L - xTip);
+      const dir = xTip >= L ? 1 : -1;
+      const bendEnd = L + dir * Math.min(0.85, span * 0.45);
+      const armPts = /** @type {[number, number, number][]} */ ([
+        [L, bendY, 0],
+        [L + (bendEnd - L) * 0.16, bendY + 0.36, 0],
+        [L + (bendEnd - L) * 0.45, bendY + 0.56, 0],
+        [bendEnd, armY, 0],
+        [xTip, armY, 0],
+      ]);
+      bentTube(b, 'pole', armPts, [rAt(bendY) * 0.72, 0.072, 0.064, 0.056, 0.048], 6, { capEnd: true });
+
+      const tieX = span > 0.6 ? L + dir * Math.min(span * 0.72, Math.abs(L) + 0.1) : xTip;
+      bentTube(b, 'pole', [[L, poleTop - 0.06, 0], [tieX, armY, 0]], 0.02, 3);
+      for (const u of [-H / 3, H / 3]) {
+        bentTube(b, 'pole', [[u, 0.18, 0], [u, armY, 0]], 0.028, 3);
+      }
+
+      b.setColor(0x22262a);
+      const cabEnd = ps * Math.min(H * 0.35, Math.abs(L));
+      const cabPts = /** @type {[number, number, number][]} */ ([
+        [L - ps * 0.08, 0.68, 0.05],
+        [L + (cabEnd - L) * 0.35, 0.3, 0.06],
+        [L + (cabEnd - L) * 0.7, 0.24, 0.06],
+        [cabEnd, 0.2, 0.06],
+      ]);
+      bentTube(b, 'pole', cabPts, 0.015, 3);
+
+      b.setColor(0x22262a);
+      capsulePlate(b, 'housing', 0, 0, 0.145, H + 0.16, 0.56, 0.03, 2);
+      b.setColor(0x34383c);
+      capsulePlate(b, 'housing', 0, 0, -0.005, H, 0.42, 0.27, 6);
+      for (const u of LAMP_X) {
+        halfTubeHood(b, 'housing', u, 0.02, -0.14, 0.16, 0.28, 6, { dir: -1, thick: 0.014, taper: 0.58 });
+      }
+      b.setColor(0xffffff);
       b.pop();
     }
     const mats = {
-      pole: psxLambert({ color: 0x9aa0a6, baked: true }),
-      housing: psxLambert({ color: 0x34383c, baked: true }),
+      pole: psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'metal' }),
+      housing: psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'metal' }),
     };
     for (const e of cells.values()) {
       const geo = e.b.geometry(['pole', 'housing']);

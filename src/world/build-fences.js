@@ -11,6 +11,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { cachedTexture, canvasTexture, makeCanvas } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { FENCE_CHUNK, FENCE_HEIGHT } from './fences.js';
+import { taperedPost } from './fittings.js';
 
 /** @typedef {import('./fences.js').FenceStep} FenceStep */
 
@@ -248,7 +249,7 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector, foot = y) 
   }
   if (k === 'rail') {
     solid.setColor(COLORS.railPost);
-    addPost(solid, 'solid', x, y - 0.3, y + (thick ? 1.05 : 0.94), z, 0.075 * mul, 4, yaw);
+    taperedPost(solid, 'solid', x, y - 0.3, z, y + (thick ? 1.02 : 0.91), 0.072 * mul, 0.068 * mul, 6, { capTop: true, topTilt: 0.03, yaw });
     if (reflector) {
       solid.setColor(COLORS.reflector);
       addReflector(solid, 'solid', x, y + 0.96, z, nx, nz);
@@ -414,24 +415,39 @@ export function buildFences(fences, grid, saved = null) {
         [ax + nxA * 0.26, ay + FENCE_HEIGHT.net - 0.04, az + nzA * 0.26],
         [0, 0, len / 0.8, 2.12 / 0.8]);
     } else if (kind === 'rail') {
-      solid.setColor(COLORS.railBeamOut);
-      solid.quad('solid',
-        [ax + nxA * 0.08, ay + 0.56, az + nzA * 0.08],
-        [bx + nxB * 0.08, by + 0.56, bz + nzB * 0.08],
-        [bx + nxB * 0.13, by + 0.68, bz + nzB * 0.13],
-        [ax + nxA * 0.13, ay + 0.68, az + nzA * 0.13]);
-      solid.setColor(COLORS.railBeamIn);
-      solid.quad('solid',
-        [ax + nxA * 0.13, ay + 0.68, az + nzA * 0.13],
-        [bx + nxB * 0.13, by + 0.68, bz + nzB * 0.13],
-        [bx + nxB * 0.06, by + 0.82, bz + nzB * 0.06],
-        [ax + nxA * 0.06, ay + 0.82, az + nzA * 0.06]);
-      solid.setColor(COLORS.railBeamOut);
-      solid.quad('solid',
-        [ax + nxA * 0.06, ay + 0.82, az + nzA * 0.06],
-        [bx + nxB * 0.06, by + 0.82, bz + nzB * 0.06],
-        [bx + nxB * 0.13, by + 0.94, bz + nzB * 0.13],
-        [ax + nxA * 0.13, ay + 0.94, az + nzA * 0.13]);
+      const prev = i > 0 && steps[i - 1].chainId === st.chainId ? steps[i - 1] : null;
+      const next = i + 1 < steps.length && steps[i + 1].chainId === st.chainId ? steps[i + 1] : null;
+      const endA = !prev || prev.kind !== 'rail';
+      const endB = !next || next.kind !== 'rail';
+      const sA = endA ? 0.06 : 1;
+      const sB = endB ? 0.06 : 1;
+      const wProf = [
+        [0.075, 0.55, COLORS.railBeamIn],
+        [0.135, 0.61, COLORS.railBeamOut],
+        [0.07, 0.705, COLORS.railBeamIn],
+        [0.135, 0.8, COLORS.railBeamOut],
+        [0.075, 0.85, COLORS.railBeamIn],
+        [0.058, 0.86, COLORS.railBeamOut],
+      ];
+      for (let w = 0; w < wProf.length - 1; w++) {
+        const [o0, y0, col] = wProf[w];
+        const [o1, y1] = wProf[w + 1];
+        solid.setColor(col);
+        solid.quad('solid',
+          [bx + nxB * o0, by + y0 * sB, bz + nzB * o0],
+          [ax + nxA * o0, ay + y0 * sA, az + nzA * o0],
+          [ax + nxA * o1, ay + y1 * sA, az + nzA * o1],
+          [bx + nxB * o1, by + y1 * sB, bz + nzB * o1]);
+      }
+      if (endA || endB) {
+        const px = endA ? ax + nxA * 0.1 : bx + nxB * 0.1;
+        const py = endA ? ay : by;
+        const pz = endA ? az + nzA * 0.1 : bz + nzB * 0.1;
+        solid.setColor(0xf2c51c);
+        taperedPost(solid, 'solid', px, py, pz, py + 0.12, 0.065, 0.055, 4, { capTop: true });
+        solid.setColor(0x1c1e22);
+        taperedPost(solid, 'solid', px, py + 0.12, pz, py + 0.2, 0.058, 0.048, 4, { capTop: true });
+      }
     } else if (kind === 'timber') {
       solid.setColor(COLORS.timberLog);
       addLog(solid, 'solid', st, 0.5, 0.075, 5);

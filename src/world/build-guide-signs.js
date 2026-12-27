@@ -12,6 +12,7 @@ import { bakeGeometry } from '../render/bake.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { FONT } from '../render/fonts.js';
 import { GUIDE } from './guide-signs.js';
+import { bentTube, boltRing, taperedPost } from './fittings.js';
 
 const TW = 256;
 const TH = 176;
@@ -41,10 +42,25 @@ export function buildGuideSigns(signs, grid) {
     const L = s.arm - w / 2;
     const foot = s.py - s.y;
     const top = h / 2 + 0.35;
-    b.box('steel', L, (foot + top) / 2, 0.2, pole * 2, top - foot, pole * 2);
-    b.box('steel', (L - w / 2) / 2, h / 2 + 0.15, 0.2, L + w / 2, 0.14, 0.14, { bottom: true });
-    b.box('steel', (L - w / 2) / 2, -h / 4, 0.2, L + w / 2, 0.1, 0.1, { bottom: true });
-    b.box('back', 0, 0, 0.1, w, h, 0.08);
+    b.setColor(0x6e747a);
+    taperedPost(b, 'steel', L, foot, 0.2, foot + 0.08, 0.27, 0.25, 8, { capTop: true });
+    boltRing(b, 'steel', L, foot + 0.08, 0.2, 0.215, 4, 0.022, 0.028, 6, { cap: true });
+    b.setColor(0x9aa0a6);
+    taperedPost(b, 'steel', L, foot + 0.08, 0.2, top, 0.18, 0.135, 8, { capTop: true });
+    b.setColor(0x6e747a);
+    taperedPost(b, 'steel', L, top - 0.02, 0.2, top + 0.06, 0.16, 0.12, 8, { capTop: true });
+    b.setColor(0x9aa0a6);
+    bentTube(b, 'steel', [[L, h / 2 + 0.15, 0.2], [-w / 2, h / 2 + 0.15, 0.2]], 0.075, 6, { capEnd: true });
+    bentTube(b, 'steel', [[L, -h / 4, 0.2], [-w / 2, -h / 4, 0.2]], 0.058, 6, { capEnd: true });
+    bentTube(b, 'steel', [[L, -h / 4, 0.2], [Math.max(0, L - 1.2), h / 2 + 0.15, 0.2]], 0.036, 4);
+    b.setColor(0xffffff);
+    b.box('back', 0, 0, 0.09, w, h, 0.08);
+    const rim = 0.05;
+    b.box('back', 0, h / 2 + rim / 2, 0.08, w + rim * 2, rim, 0.1, { bottom: true });
+    b.box('back', 0, -h / 2 - rim / 2, 0.08, w + rim * 2, rim, 0.1, { bottom: true });
+    b.box('back', w / 2 + rim / 2, 0, 0.08, rim, h, 0.1, { bottom: true });
+    b.box('back', -w / 2 - rim / 2, 0, 0.08, rim, h, 0.1, { bottom: true });
+    for (const sy of [h * 0.28, -h * 0.28]) b.box('back', 0, sy, 0.16, w - 0.1, 0.09, 0.07, { bottom: true });
     const x = w / 2;
     const y = h / 2;
     b.quad('sign', [x, -y, 0.04], [-x, -y, 0.04], [-x, y, 0.04], [x, y, 0.04], uv);
@@ -52,8 +68,8 @@ export function buildGuideSigns(signs, grid) {
   });
   const map = canvasTexture(c);
   const mats = {
-    steel: psxLambert({ color: 0x9aa0a6, baked: true }),
-    back: psxLambert({ color: 0x4a5056, baked: true }),
+    steel: psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'metal' }),
+    back: psxLambert({ color: 0x4a5056, baked: true, skin: 'metal' }),
     sign: psxLambert({ map, emissiveMap: map, emissive: 0x6a6a6a, baked: true, side: THREE.DoubleSide }),
   };
   const geo = b.geometry(['steel', 'back', 'sign']);

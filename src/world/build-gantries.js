@@ -13,6 +13,7 @@ import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { FONT, heavyText } from '../render/fonts.js';
 import { GANTRY } from './gantries.js';
 import { EXPRESSWAY_SIGNS } from './layout.js';
+import { bentTube, boltRing, taperedPost } from './fittings.js';
 
 const SIGN_W = 512;
 const SIGN_H = 256;
@@ -45,8 +46,8 @@ export function buildGantries(gantries, grid, group, chunks) {
   const atlas = canvasTexture(c);
   /** @type {Record<string, THREE.Material>} */
   const mats = {
-    steel: psxLambert({ color: 0x8e979e, baked: true }),
-    back: psxLambert({ color: 0x4a5056, baked: true }),
+    steel: psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'metal' }),
+    back: psxLambert({ color: 0x4a5056, baked: true, skin: 'metal' }),
     sign: psxLambert({ map: atlas, emissiveMap: atlas, emissive: 0x8c8c8c, baked: true, side: THREE.DoubleSide }),
     lamp: psxBasic({ color: 0xf4f6ff, lit: true }),
   };
@@ -58,15 +59,42 @@ export function buildGantries(gantries, grid, group, chunks) {
     const outer = gt.hw + post;
     const inner = -gt.median;
     const span = outer - inner;
-    const mid = (outer + inner) / 2;
     const top = high + 0.35;
-    const footW = post < 1 ? 0.56 : 0.9;
+    const footR = post < 1 ? 0.28 : 0.4;
+    const zF = 0.26;
+    const zB = 0.72;
+    const yLo = low + 0.55;
+    const yHi = high - 0.35;
     for (const [u, drop] of [[outer, gt.outer], [inner, gt.inner]]) {
-      b.box('steel', u, (top - drop) / 2, 0.45, 0.42, top + drop, 0.42);
-      b.box('back', u, -drop + 0.15, 0.45, footW, 0.3, footW);
+      b.setColor(0xffffff);
+      taperedPost(b, 'back', u, -drop, 0.49, -drop + 0.18, footR, footR * 0.94, 8, { capTop: true });
+      b.setColor(0x646b72);
+      boltRing(b, 'steel', u, -drop + 0.18, 0.49, footR * 0.76, 6, 0.025, 0.036, 6, { cap: true });
+      b.setColor(0x8e979e);
+      taperedPost(b, 'steel', u, -drop + 0.18, 0.49, top, 0.22, 0.19, 8, { capTop: true });
+      b.setColor(0x646b72);
+      taperedPost(b, 'steel', u, top - 0.02, 0.49, top + 0.09, 0.225, 0.17, 8, { capTop: true });
     }
-    for (const y of [low + 0.55, high - 0.35]) b.box('steel', mid, y, 0.45, span, 0.22, 0.22);
-    for (let u = inner + 0.9; u < outer - 0.5; u += 1.3) b.box('steel', u, (low + high) / 2 + 0.1, 0.45, 0.08, high - low - 0.9, 0.08);
+    b.setColor(0x8e979e);
+    for (const y of [yLo, yHi]) {
+      for (const z of [zF, zB]) {
+        bentTube(b, 'steel', [[inner, y, z], [outer, y, z]], 0.09, 6);
+      }
+    }
+    const bays = Math.max(4, Math.round(span / 2.2));
+    for (let k = 0; k < bays; k++) {
+      const u0 = inner + (k / bays) * span;
+      const u1 = inner + ((k + 1) / bays) * span;
+      const up = (k & 1) === 0;
+      for (const z of [zF, zB]) {
+        bentTube(b, 'steel', [[u0, up ? yLo : yHi, z], [u1, up ? yHi : yLo, z]], 0.04, 4);
+      }
+      if (k > 0) {
+        bentTube(b, 'steel', [[u0, yLo, zF], [u0, yLo, zB]], 0.036, 4);
+        bentTube(b, 'steel', [[u0, yHi, zF], [u0, yHi, zB]], 0.036, 4);
+      }
+    }
+    b.setColor(0xffffff);
     const lane = (gt.hw * 2) / 3;
     // The exit sign hangs over the left lanes (over the exit lane itself at the near gantry), the
     // loop's sign over the right ones.
@@ -76,13 +104,22 @@ export function buildGantries(gantries, grid, group, chunks) {
     const lu = Math.min(eu - ew / 2 - lw / 2 - 0.4, -gt.hw + lw / 2 + 0.5);
     /** @type {[number, number, number[]][]} */
     const panels = [[eu, ew, uv(i)], [lu, lw, uv(gantries.length + loops.indexOf(gt.loop.en))]];
+    const rim = 0.05;
     for (const [u, w, r] of panels) {
       const h = w / 2;
-      b.box('back', u, high - h / 2, 0.12, w, h, 0.1);
+      const ym = high - h / 2;
+      b.box('back', u, ym, 0.11, w, h, 0.09);
+      b.box('back', u, high + rim / 2, 0.1, w + rim * 2, rim, 0.11, { bottom: true });
+      b.box('back', u, high - h - rim / 2, 0.1, w + rim * 2, rim, 0.11, { bottom: true });
+      b.box('back', u + w / 2 + rim / 2, ym, 0.1, rim, h, 0.11, { bottom: true });
+      b.box('back', u - w / 2 - rim / 2, ym, 0.1, rim, h, 0.11, { bottom: true });
+      for (const sx of [-w * 0.28, w * 0.28]) {
+        b.box('back', u + sx, ym, 0.2, 0.09, h - 0.08, 0.1, { bottom: true });
+      }
       const l = u - w / 2;
       const rr = u + w / 2;
       b.quad('sign', [rr, high - h, 0.06], [l, high - h, 0.06], [l, high, 0.06], [rr, high, 0.06], r);
-      for (let k = -1; k <= 1; k++) b.box('lamp', u + (k * w) / 3, high - h - 0.12, 0.0, 0.5, 0.08, 0.16);
+      for (let k = -1; k <= 1; k++) b.box('lamp', u + (k * w) / 3, high - h - 0.14, 0.0, 0.5, 0.08, 0.16);
     }
     b.pop();
     const geo = b.geometry(['steel', 'back', 'sign', 'lamp']);

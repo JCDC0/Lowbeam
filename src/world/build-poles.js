@@ -9,10 +9,20 @@ import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert, psxLine } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { POLE, SAG, WIRES } from './poles.js';
+import { bentTube, chamferBox, taperedPost } from './fittings.js';
 
 const CHUNK = 700;
 /** Straight pieces per wire per span. */
 const PIECES = 6;
+const CONCRETE = 0x8c8a84;
+const STEEL = 0x767c84;
+const BAND_Y = 0xe2b620;
+const BAND_K = 0x202226;
+const PORCELAIN = 0xd6dad8;
+const DRUM = 0x5c6460;
+const CABLE = 0x2f3338;
+const POLE_R0 = 0.19;
+const POLE_R1 = 0.11;
 
 /**
  * @param {import('./poles.js').PoleLine} line
@@ -35,7 +45,13 @@ export function buildPoles(line, grid) {
     if (!e) cells.set(k, (e = { b: new MeshBuilder(), wires: [], x: 0, z: 0, n: 0 }));
     return e;
   };
-  for (const pole of poles) {
+  const deg = new Uint8Array(poles.length);
+  for (const [i, j] of spans) {
+    deg[i]++;
+    deg[j]++;
+  }
+  const rAt = (y) => Math.min(0.22, POLE_R0 + ((POLE_R1 - POLE_R0) * y) / POLE.h);
+  poles.forEach((pole, idx) => {
     const e = cellAt(pole.x, pole.z);
     e.x += pole.x;
     e.z += pole.z;
@@ -43,22 +59,76 @@ export function buildPoles(line, grid) {
     const b = e.b;
     b.push(pole.x, pole.y, pole.z, pole.yaw);
     const foot = (pole.foot ?? pole.y) - pole.y;
-    b.box('pole', 0, (foot + POLE.h * 0.6) / 2, 0, POLE.r * 2, POLE.h * 0.6 - foot, POLE.r * 2);
-    b.box('pole', 0, POLE.h * 0.8, 0, POLE.r * 1.6, POLE.h * 0.4, POLE.r * 1.6);
-    b.box('pole', 0, POLE.arm, 0, 1.9, 0.12, 0.12, { bottom: true });
-    for (const [wx, wy] of WIRES.slice(0, 3)) b.box('pole', wx, wy - 0.12, 0, 0.08, 0.16, 0.08);
-    b.box('pole', 0.12, POLE.phone, 0, 0.3, 0.08, 0.08, { bottom: true });
-    if (pole.transformer) b.box('pole', -0.42, POLE.arm - 1.6, 0, 0.55, 0.9, 0.55, { bottom: true });
+    const bands = /** @type {const} */ ([
+      [foot, 0.4, CONCRETE, false],
+      [0.4, 0.8, BAND_Y, false],
+      [0.8, 1.2, BAND_K, false],
+      [1.2, 1.6, BAND_Y, false],
+      [1.6, POLE.h, CONCRETE, true],
+    ]);
+    for (const [y0, y1, col, capTop] of bands) {
+      b.setColor(col);
+      taperedPost(b, 'pole', 0, y0, 0, y1, rAt(y0), rAt(y1), 8, { capTop });
+    }
+    b.setColor(STEEL);
+    for (let k = 0; k < 7; k++) {
+      const sy = 2.0 + k * 1.2;
+      const side = k & 1 ? -1 : 1;
+      const r0 = rAt(sy) - 0.01;
+      bentTube(b, 'pole', [[side * r0, sy, 0], [side * (r0 + 0.115), sy, 0]], 0.015, 3, { capEnd: true });
+    }
+    chamferBox(b, 'pole', 0, POLE.arm, 0, 1.92, 0.11, 0.11, 0.025, { top: true, bottom: true });
+    for (const s of [-1, 1]) {
+      bentTube(b, 'pole', [[0, POLE.arm - 0.56, 0], [s * 0.62, POLE.arm - 0.05, 0]], 0.019, 3);
+    }
+    b.setColor(PORCELAIN);
+    for (const [wx, wy] of WIRES.slice(0, 3)) {
+      for (let k = 0; k < 3; k++) {
+        taperedPost(b, 'pole', wx, wy - 0.19 + k * 0.055, 0, wy - 0.125 + k * 0.055, 0.072, 0, 6);
+      }
+    }
+    b.setColor(STEEL);
+    b.box('pole', 0.14, POLE.phone, 0, 0.32, 0.075, 0.075, { bottom: true });
+    if (deg[idx] === 1) {
+      b.setColor(CABLE);
+      bentTube(b, 'pole', [[0.28, POLE.phone - 0.28, -0.18], [0.28, POLE.phone - 0.28, 0.18]], 0.12, 6, { capStart: true, capEnd: true });
+      bentTube(b, 'pole', [[0.28, POLE.phone - 0.28, 0.15], [0.28, POLE.phone - 0.28, 0.2]], 0.16, 6, { capEnd: true });
+    }
+    if (pole.transformer) {
+      const tx = -0.42;
+      const ty = POLE.arm - 1.6;
+      b.setColor(STEEL);
+      bentTube(b, 'pole', [[0, ty + 0.15, 0], [tx + 0.2, ty + 0.15, 0]], 0.032, 3);
+      b.setColor(DRUM);
+      taperedPost(b, 'pole', tx, ty - 0.4, 0, ty + 0.36, 0.25, 0.26, 8, { capBottom: true, capTop: true });
+      b.setColor(STEEL);
+      taperedPost(b, 'pole', tx, ty + 0.35, 0, ty + 0.46, 0.29, 0.24, 6, { capTop: true });
+      b.setColor(DRUM);
+      for (const a of [Math.PI * 0.65, Math.PI, Math.PI * 1.35]) {
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        b.push(tx + ca * 0.26, ty - 0.02, sa * 0.26, -a);
+        b.box('pole', 0, 0, 0, 0.08, 0.56, 0.025, { top: true, bottom: true });
+        b.pop();
+      }
+      b.setColor(PORCELAIN);
+      for (const bx of [-0.1, 0.1]) {
+        taperedPost(b, 'pole', tx + bx, ty + 0.45, 0, ty + 0.6, 0.036, 0, 4);
+      }
+    }
     if (pole.lamp) {
       const { arm, dir, hy } = pole.lamp;
       const lh = hy - pole.y;
       const hx = dir * arm;
+      b.setColor(STEEL);
       b.box('pole', dir * (arm / 2), lh + 0.05, 0, arm, 0.06, 0.06);
       b.box('pole', hx, lh + 0.035, 0, 0.45, 0.07, 0.16, { bottom: false });
+      b.setColor(0xffffff);
       b.quad('lens', [hx - 0.21, lh - 0.002, -0.07], [hx + 0.21, lh - 0.002, -0.07], [hx + 0.21, lh - 0.002, 0.07], [hx - 0.21, lh - 0.002, 0.07]);
     }
+    b.setColor(0xffffff);
     b.pop();
-  }
+  });
   const local = (pole, wx, wy) => {
     const c = Math.cos(pole.yaw);
     const s = Math.sin(pole.yaw);
@@ -80,7 +150,7 @@ export function buildPoles(line, grid) {
       }
     }
   }
-  const mat = psxLambert({ color: 0x8c8a84, baked: true });
+  const mat = psxLambert({ color: 0xffffff, vertexColors: true, baked: true, skin: 'stone' });
   const lensMat = psxBasic({ color: 0xd9ecff, lit: true });
   // A shade lighter than the night sky, as wires look lit by the street below; black ones vanish.
   const wireMat = psxLine({ color: 0x4a4f5a });
