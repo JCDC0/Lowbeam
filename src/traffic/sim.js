@@ -2325,7 +2325,8 @@ export class TrafficSim {
     a.stuck = stands ? (a.stuck || 0) + dt : 0;
     const behind = Math.abs(diff) > 1.9 && a.speed < 4 && dist > 5;
     if ((a.stuck || 0) > (police < 4 ? STUCK.jam : STUCK.after)) {
-      a.man = beginManeuver(a.speed, { gear: -1 });
+      // Without `back` it was over at once for a car with its nose at the wall, which is the one that is stuck.
+      a.man = beginManeuver(a.speed, { gear: -1, back: BACK_OFF.by });
       // A rail or a house stands between them: by road, for a while.
       a.barred = this.time + STUCK.road;
     }
