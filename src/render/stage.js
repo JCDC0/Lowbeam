@@ -497,7 +497,7 @@ export function createStage(canvas) {
       uTornAt: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector4()) },
       uTornTo: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector4()) },
       uTornTint: { value: Array.from({ length: MAX_TORN }, () => new THREE.Vector3()) },
-      uTornAll: { value: new THREE.Vector4() },
+      uTornAll: { value: new THREE.Vector4(0, 0, 0, 0) },
       uTornBeat: { value: 0 },
       uEye: { value: new THREE.Vector3() },
       uRay0: { value: new THREE.Vector3() },
