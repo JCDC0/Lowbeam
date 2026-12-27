@@ -255,7 +255,7 @@ function buildInterchange(ic, fwd, rev, roadById, way = D.EXPRESSWAY) {
 }
 
 const X = D.EXPRESSWAY;
-const mainRoads = /** @type {RoadDef[]} */ (D.ROADS.map((r) => ({ ...r, points: r.points })));
+const mainRoads = /** @type {RoadDef[]} */ ([...D.ROADS, ...D.TUNNELS].map((r) => ({ ...r, points: r.points })));
 const roadById = new Map(mainRoads.map((r) => [r.id, r]));
 
 const C1 = /** @type {RoadDef[]} */ (dualCarriageway(X.points, {
@@ -740,6 +740,7 @@ for (const group of [
   D.INTERCHANGES,
   D.LOOP.ics,
   D.ROADS,
+  D.TUNNELS,
   D.SHORTCUTS,
   D.LAKES,
   D.DISTRICTS,

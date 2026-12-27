@@ -387,6 +387,8 @@ export class RoadNetwork {
     const hit = /** @type {RoadHit} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
     let any = false;
     for (let i = 0; i < n; i++) {
+      // Underground stretches never snap to surface roads crossing the mountain above them.
+      if (r.bores.length && r.boreAt(i * p.step)) continue;
       if (this.query(p.x[i], p.z[i], hit, 1.5, r.priority) && hit.road !== r) {
         if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i])) continue;
         delta[i] = hit.road.heightAt(hit.s) - r.h[i];
@@ -533,7 +535,7 @@ export class RoadNetwork {
     let any = false;
     if (r.def.cls === 'ramp') return;
     for (let i = 0; i < n; i++) {
-      if (r.lift[i] > 0.01) continue;
+      if (r.lift[i] > 0.01 || (r.bores.length && r.boreAt(i * p.step))) continue;
       const s = i * p.step;
       const hw = r.hwAt(s);
       const end = r.onto[0] >= 0 && s < r.cut[0] + REACH_ON ? 0 : r.onto[1] >= 0 && s > r.cut[1] - REACH_ON ? 1 : -1;
