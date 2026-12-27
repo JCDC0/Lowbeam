@@ -1585,3 +1585,11 @@ test('a police car with a rail or a parked car between it and the player comes r
   }
   assert.ok(nearest <= 15, `it came to ${nearest.toFixed(0)} m`);
 });
+
+test('the end of a race is not shown in the next drive', () => {
+  drive.races.news.push({ type: 'out', reason: 'OFF THE ROUTE' });
+  drive.stepRace(0.01);
+  assert.ok(drive.racePanel()?.end);
+  drive.start(CARS[3], 0);
+  assert.equal(drive.racePanel(), null);
+});

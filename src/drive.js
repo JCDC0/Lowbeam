@@ -2368,6 +2368,7 @@ export class Drive {
     this.resetWeapons();
     this.resetUndercover();
     this.resetRaces();
+    this.raceEndTimer = 0;
     this.duelEndTimer = 0;
     this.duelEnd = '';
     this.duelHitAt = { player: -Infinity, rival: -Infinity };
