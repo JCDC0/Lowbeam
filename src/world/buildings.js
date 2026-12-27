@@ -18,6 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
+import { homeBoxes, homeShape, isHome } from './homes.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 import { STAKEOUTS } from './stakeouts.js';
@@ -404,6 +405,10 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
       }
       return;
     }
+    if (isHome(b)) {
+      boxes.push(...homeBoxes(b));
+      return;
+    }
     boxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   };
 
@@ -518,7 +523,8 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         b.h = TOWER_CAP;
       }
     }
-    if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
+    if (isHome(b)) b.h = homeShape(b).top;
+    else if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
     else if (OFFICE_KINDS.has(b.kind)) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
     addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
