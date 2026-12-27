@@ -26,11 +26,11 @@ const FALL_WHITE = new THREE.Color(0xe8f2f4);
 const FALL_PALE = new THREE.Color(0xa9c0c8);
 const ROCK_WET = new THREE.Color(0x1b2226);
 const ROCK_MOSS = new THREE.Color(0x435036);
-const ROCK_DRY = new THREE.Color(0x5c574d);
+const ROCK_DRY = new THREE.Color(0x97907f);
 const BASALT = new THREE.Color(0x23282d);
 const BASALT_BROWN = new THREE.Color(0x37322d);
-const STONE_CUT = new THREE.Color(0x706c62);
-const STONE_DARK = new THREE.Color(0x524e47);
+const STONE_CUT = new THREE.Color(0xb3ac9c);
+const STONE_DARK = new THREE.Color(0x8f897b);
 const ARCH_VOID = new THREE.Color(0x0b0d10);
 const LAMP_BODY = new THREE.Color(0x2c3036);
 
