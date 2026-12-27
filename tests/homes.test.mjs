@@ -12,7 +12,7 @@ const lot = (kind, seed, more = {}) => ({ kind, w: SIZES[kind][0], d: SIZES[kind
 
 /** Flat ground 0.3 m over the floors, a sidewalk's outer edge at z = `walk`. @param {number} walk @returns {any} */
 const flatGround = (walk) => ({
-  hf: { at: () => 0.3 }, at: () => ({ h: 0.3 }), flats: [],
+  hf: { at: () => 0.3 }, at: () => ({ h: 0.3 }), flats: [], lots: [],
   roads: {
     influence: (/** @type {number} */ _x, /** @type {number} */ z, /** @type {number} */ reach, /** @type {any} */ out) => (out.edge = walk - z) < reach,
     carriageway: (/** @type {number} */ _x, /** @type {number} */ z, /** @type {number} */ margin) => z > walk + 2 - margin,

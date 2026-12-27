@@ -3,7 +3,7 @@ import test from 'node:test';
 import { BORE, RoadNetwork } from '../src/world/roads.js';
 import { Ground, PORTAL, buildHoles, buildPortals, checkBoreCover, nearPortal } from '../src/world/ground.js';
 import { Colliders } from '../src/world/collision.js';
-import { placeBoreColliders, placeLamps } from '../src/world/scatter.js';
+import { footOverBores, placeBoreColliders, placeLamps } from '../src/world/scatter.js';
 import { coverAt } from '../src/world/rain-cover.js';
 import { clearLine } from '../src/police/sight.js';
 import { planRoadblock } from '../src/police/roadblock.js';
@@ -295,7 +295,7 @@ test('a tree on the mountain is not in the way of who drives under it', () => {
   const over = ground.hf.at(mid.x, mid.z);
   const tree = /** @type {import('../src/world/scatter.js').Circle} */ ({ x: mid.x, z: mid.z, r: 0.5 });
   const beside = { x: mid.x + mid.tz * 40, z: mid.z - mid.tx * 40, r: 0.5 };
-  placeBoreColliders(ground, [], [tree, beside]);
+  footOverBores(ground, [tree, beside]);
   const hit = (/** @type {number} */ y) => new Colliders([tree], []).probe(mid.x + 0.4, mid.z, 1, y);
   assert.ok(tree.y0 > road.heightAt(400) + 6, 'its foot is on the mountain');
   assert.equal(beside.y0, undefined, 'one that stands over no bore is as before');

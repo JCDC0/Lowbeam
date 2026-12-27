@@ -722,7 +722,8 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
     const [x, z] = [(k % N) - H, Math.floor(k / N) - H];
     if ([[18, 0], [-18, 0], [0, 18], [0, -18], [13, 13], [-13, 13], [13, -13], [-13, -13]].every(([dx, dz]) => open.has(k + dz * N + dx)) && !underDeck(x, z)) leaks.push(`${x}, ${z}`);
   }
-  assert.deepEqual(leaks, [], `the fences leak at ${leaks.slice(0, 10).join('; ')}`);
+  // Never deepEqual here: of two long lists Node draws a diff that took 120 GB and the computer with it.
+  assert.equal(leaks.length, 0, `the fences leak at ${leaks.slice(0, 10).join('; ')}`);
 });
 
 test('every gravel track mouth is open for a 2 m car and no fence crosses any road or track', () => {

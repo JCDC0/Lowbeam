@@ -6,6 +6,7 @@
 
 import { makeRng } from '../core/rng.js';
 import { padDistance } from './ground.js';
+import { inRunIn } from './lots.js';
 import { homeShape, isHome } from './homes.js';
 import { ALPINE } from './alpine.js';
 
@@ -85,6 +86,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
     };
     const level = land(0, hd + 0.4);
     const pads = ground.flats.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden);
+    const lots = ground.lots.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden + 30);
     /** Whether the plot may lie there: 2 yes, 1 yes but a post stands there, 0 no. @param {number} u @param {number} v @param {boolean} [yard] */
     const free = (u, v, yard = false) => {
       const [x, z] = world(u, v);
@@ -95,7 +97,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       // The second question also sees the decks and ramps that have left the ground.
       if (ground.roads.influence(x, z, 2, hit) && hit.edge < PLOT.walk) return 0;
       if (ground.roads.carriageway(x, z, 0.9, b.y + y)) return 0;
-      if (pads.some((p) => padDistance(p, x, z) < 1)) return 0;
+      if (pads.some((p) => padDistance(p, x, z) < 1) || lots.some((p) => inRunIn(p, x, z))) return 0;
       return o ? 1 : 2;
     };
 
