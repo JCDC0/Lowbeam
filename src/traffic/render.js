@@ -22,6 +22,7 @@ import { psxPhong } from '../render/psx.js';
 import { flareTexture, shadowTexture } from '../render/textures.js';
 import { ALL_KINDS } from './kinds.js';
 import { buildKindGeometry } from './bodies.js';
+import { jeepneyBoardGeometry, jeepneyBoardMaterial } from './jeepney-art.js';
 import { barFlash, barOn, rearStrobes } from '../police/lights.js';
 import { FX } from '../weapons/look.js';
 import { lampLevel } from './spasm.js';
@@ -168,6 +169,17 @@ export class TrafficRenderer {
       this.root.add(mesh);
       this.meshes.set(kind.id, { mesh, brake, roll, dent, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
     }
+    const boardMax = this.meshes.get('jeepney')?.max ?? 28;
+    const boardGeo = jeepneyBoardGeometry();
+    this.jeepneyBoardRow = new THREE.InstancedBufferAttribute(new Float32Array(boardMax), 1);
+    boardGeo.setAttribute('aRow', this.jeepneyBoardRow);
+    this.jeepneyBoards = new THREE.InstancedMesh(boardGeo, jeepneyBoardMaterial(), boardMax);
+    this.jeepneyBoards.frustumCulled = false;
+    this.jeepneyBoards.visible = false;
+    this.jeepneyBoards.count = 0;
+    this.jeepneyBoards.name = 'jeepney-boards';
+    this.root.add(this.jeepneyBoards);
+    this.jeepneyBoardCount = 0;
     const flat = new THREE.PlaneGeometry(1, 1);
     flat.rotateX(-Math.PI / 2);
     this.shadows = new THREE.InstancedMesh(flat, psxBasic({ map: shadowTexture(), transparent: true, depthWrite: false, color: 0xffffff }), MAX_SHADOWS);
@@ -221,6 +233,7 @@ export class TrafficRenderer {
     this.near.length = 0;
     this.racers.length = 0;
     let shadows = 0;
+    let boardN = 0;
     for (const a of agents) {
       const m = this.meshes.get(a.kind.id);
       if (!m || m.n >= m.max) continue;
@@ -246,6 +259,11 @@ export class TrafficRenderer {
       _m.compose(_p, _q, _s);
       m.mesh.setMatrixAt(i, _m);
       body.m.copy(_m);
+      if (a.kind.id === 'jeepney' && boardN < this.jeepneyBoards.instanceMatrix.count) {
+        this.jeepneyBoards.setMatrixAt(boardN, _m);
+        this.jeepneyBoardRow.setX(boardN, a.id % 3);
+        boardN++;
+      }
       _c.set(a.paint);
       // A destroyed car is burnt black, all of it: below zero the color counts for every part and not for the paint alone (psx.js).
       // A badly hurt unit is dulled by smoke and dents.
@@ -291,6 +309,11 @@ export class TrafficRenderer {
       m.roll.needsUpdate = true;
       m.dent.needsUpdate = true;
     }
+    this.jeepneyBoardCount = boardN;
+    this.jeepneyBoards.count = boardN;
+    this.jeepneyBoards.visible = boardN > 0;
+    this.jeepneyBoards.instanceMatrix.needsUpdate = true;
+    this.jeepneyBoardRow.needsUpdate = true;
   }
 
   /**
@@ -475,6 +498,9 @@ export class TrafficRenderer {
       m.mesh.geometry.dispose();
       m.mesh.dispose();
     }
+    this.jeepneyBoards.geometry.dispose();
+    /** @type {THREE.Material} */ (this.jeepneyBoards.material).dispose();
+    this.jeepneyBoards.dispose();
     this.material.dispose();
     this.flares.geometry.dispose();
     /** @type {THREE.Material} */ (this.flares.material).dispose();

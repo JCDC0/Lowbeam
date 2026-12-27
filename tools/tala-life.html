@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam TALA life viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+    color: #cbd5e1;
+    background: rgba(0, 0, 0, 0.58);
+    padding: 6px 10px;
+    font: 12px/1.35 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+  #info .bad { color: #ff6a50; }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxBasic, psxFlare, psxLambert, psxPhong, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { flareTexture } from '/src/render/textures.js';
+import { KIND_BY_ID } from '/src/traffic/kinds.js';
+import { buildKindGeometry } from '/src/traffic/bodies.js';
+import { jeepneyBoardGeometry, jeepneyBoardMaterial } from '/src/traffic/jeepney-art.js';
+import { lensSpots } from '/src/traffic/wheels.js';
+import { STREET_LIFE_KINDS, placeStreetLife } from '/src/world/street-life.js';
+import { buildStreetLife } from '/src/world/build-street-life.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let isDay = params.get('day') === '1';
+const only = params.get('only');
+
+const VEHICLE_IDS = ['jeepney', 'tricycle'];
+const showVehicles = !only ? VEHICLE_IDS : VEHICLE_IDS.includes(only) ? [only] : [];
+const showLife = !only ? [...STREET_LIFE_KINDS] : STREET_LIFE_KINDS.includes(only) ? [only] : [];
+
+const layout = {
+  banderitas: { x: -46, z: -24, opts: { hw: 6, rows: 1 } },
+  laundry: { x: -30, z: -24, opts: { hw: 3.4 } },
+  court: { x: -14, z: -24, opts: {} },
+  church: { x: 4, z: -24, opts: {} },
+  market: { x: 22, z: -24, opts: {} },
+  boatyard: { x: 41, z: -24, opts: {} },
+};
+
+const placedLife = showLife.map((kind, i) => {
+  const slot = only ? { x: 0, z: 0, opts: layout[kind].opts } : layout[kind];
+  return placeStreetLife(kind, { x: slot.x, y: 0, z: slot.z, yaw: 0, seed: 200 + i * 17, ...slot.opts });
+});
+
+const allLights = [];
+for (const item of placedLife) allLights.push(...item.lights);
+
+const vehicleEntries = [];
+if (showVehicles.includes('jeepney')) {
+  const kind = KIND_BY_ID.get('jeepney');
+  kind.paint.forEach((paint, i) => vehicleEntries.push({ kind, paint, row: i % 3 }));
+}
+if (showVehicles.includes('tricycle')) {
+  const kind = KIND_BY_ID.get('tricycle');
+  kind.paint.forEach((paint, i) => vehicleEntries.push({ kind, paint, row: i % 3 }));
+}
+
+const spacing = { jeepney: 3.2, tricycle: 2.6 };
+let rowW = 0;
+vehicleEntries.forEach((e, i) => {
+  if (i > 0) rowW += spacing[e.kind.id] * 0.5 + spacing[vehicleEntries[i - 1].kind.id] * 0.5;
+  e.x = rowW;
+});
+const rowHalf = rowW / 2;
+vehicleEntries.forEach((e) => {
+  e.x -= rowHalf;
+  e.z = only ? 0 : 2;
+  e.yaw = 0.25;
+});
+
+for (let x = -48; x <= 48; x += 24) {
+  allLights.push({ x, y: 6.2, z: only ? 6 : 8, c: [1.3, 1.05, 0.72], range: 20, spot: 1 });
+}
+
+const grid = new LightGrid(allLights);
+installPools(allLights, 240);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x060812);
+scene.fog = new THREE.Fog(0x060812, 80, 900);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x3a4968, 0x161820, 0.85);
+const key = new THREE.DirectionalLight(0x889bc8, 0.9);
+scene.add(hemi, key, key.target);
+
+const groundMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(220, 220),
+  psxLambert({ color: 0x242628, baked: true }),
+);
+groundMesh.rotation.x = -Math.PI / 2;
+groundMesh.position.y = -0.02;
+scene.add(groundMesh);
+
+if (showLife.includes('banderitas')) {
+  const b = placedLife.find((p) => p.kind === 'banderitas');
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(12, 24),
+    psxLambert({ color: 0x353538, baked: true }),
+  );
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(b.x, -0.006, b.z);
+  scene.add(strip);
+}
+if (showLife.includes('laundry')) {
+  const l = placedLife.find((p) => p.kind === 'laundry');
+  const strip = new THREE.Mesh(
+    new THREE.PlaneGeometry(6.8, 20),
+    psxLambert({ color: 0x3d3a36, baked: true }),
+  );
+  strip.rotation.x = -Math.PI / 2;
+  strip.position.set(l.x, -0.006, l.z);
+  scene.add(strip);
+}
+
+const life = buildStreetLife(placedLife, grid);
+scene.add(life.group);
+
+const vehicleMat = psxPhong({
+  vertexColors: true,
+  local: true,
+  lamp: true,
+  paint: true,
+  wheels: true,
+  gloss: 0.5,
+  specular: 0x303030,
+  shininess: 34,
+  side: THREE.DoubleSide,
+});
+const boardMat = jeepneyBoardMaterial();
+const vehGroup = new THREE.Group();
+scene.add(vehGroup);
+
+const vehicleTris = {};
+const flareList = [];
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Vector3();
+const _s = new THREE.Vector3(1, 1, 1);
+const _up = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color();
+
+for (const id of showVehicles) {
+  const entries = vehicleEntries.filter((e) => e.kind.id === id);
+  if (!entries.length) continue;
+  const kind = entries[0].kind;
+  const geo = buildKindGeometry(kind);
+  vehicleTris[id] = Math.round(geo.attributes.position.count / 3);
+  const max = entries.length;
+  geo.setAttribute('aBrake', new THREE.InstancedBufferAttribute(new Float32Array(max), 1));
+  geo.setAttribute('aRoll', new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3));
+  geo.setAttribute('aDent', new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4));
+  const hub = geo.getAttribute('aHub');
+  for (let i = 0; i < hub.count; i++) if (hub.getW(i) < 0.5) hub.setXYZW(i, kind.width / 2, kind.height, kind.length / 2, 0);
+  if (!geo.getAttribute('aGloss')) geo.setAttribute('aGloss', geo.getAttribute('aPaint'));
+
+  const mesh = new THREE.InstancedMesh(geo, vehicleMat, max);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+
+  let boards = null;
+  let boardRow = null;
+  if (id === 'jeepney') {
+    const bGeo = jeepneyBoardGeometry();
+    boardRow = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
+    bGeo.setAttribute('aRow', boardRow);
+    boards = new THREE.InstancedMesh(bGeo, boardMat, max);
+    vehGroup.add(boards);
+  }
+
+  const pos = geo.attributes.position;
+  const lamp = geo.attributes.lamp;
+  const findLens = (tail) => (i) => {
+    const r = lamp.getX(i);
+    const g = lamp.getY(i);
+    const b = lamp.getZ(i);
+    if (r + g + b < 0.3 || (r - g - b > 0.2) !== tail) return false;
+    return tail ? pos.getZ(i) <= -kind.length * 0.25 : pos.getZ(i) >= kind.length * 0.25;
+  };
+  const heads = lensSpots(pos.array, findLens(false));
+  const tails = lensSpots(pos.array, findLens(true));
+
+  entries.forEach((e, i) => {
+    _q.setFromAxisAngle(_up, e.yaw);
+    _p.set(e.x, 0, e.z);
+    _m.compose(_p, _q, _s);
+    mesh.setMatrixAt(i, _m);
+    _c.setHex(e.paint);
+    mesh.setColorAt(i, _c);
+    if (boards) {
+      boards.setMatrixAt(i, _m);
+      boardRow.setX(i, e.row);
+    }
+    const sy = Math.sin(e.yaw);
+    const cy = Math.cos(e.yaw);
+    for (const spot of heads) {
+      if (!spot) continue;
+      flareList.push({
+        x: e.x + spot[0] * cy + spot[2] * sy,
+        y: spot[1],
+        z: e.z - spot[0] * sy + spot[2] * cy,
+        dx: sy, dy: 0, dz: cy,
+        size: 0.72,
+        color: [0.9, 0.84, 0.62],
+      });
+    }
+    for (const spot of tails) {
+      if (!spot) continue;
+      flareList.push({
+        x: e.x + spot[0] * cy + spot[2] * sy,
+        y: spot[1],
+        z: e.z - spot[0] * sy + spot[2] * cy,
+        dx: -sy, dy: 0, dz: -cy,
+        size: 0.56,
+        color: [0.95, 0.14, 0.08],
+      });
+    }
+  });
+  vehGroup.add(mesh);
+}
+
+if (flareList.length) {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const dirs = new Float32Array(flareList.length * 3);
+  quad.setAttribute('aDir', new THREE.InstancedBufferAttribute(dirs, 3));
+  const flares = new THREE.InstancedMesh(quad, psxFlare(flareTexture(), 420), flareList.length);
+  flareList.forEach((f, i) => {
+    _m.makeScale(f.size, f.size, f.size).setPosition(f.x, f.y, f.z);
+    flares.setMatrixAt(i, _m);
+    _c.setRGB(f.color[0], f.color[1], f.color[2]);
+    flares.setColorAt(i, _c);
+    dirs[i * 3] = f.dx;
+    dirs[i * 3 + 1] = f.dy;
+    dirs[i * 3 + 2] = f.dz;
+  });
+  flares.renderOrder = 2;
+  flares.frustumCulled = false;
+  vehGroup.add(flares);
+}
+
+const colGroup = new THREE.Group();
+colGroup.visible = false;
+for (const bx of life.boxes) {
+  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(bx.hx * 2, bx.y1 - bx.y0, bx.hz * 2));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40ff60 }));
+  wire.position.set(bx.x, (bx.y0 + bx.y1) / 2, bx.z);
+  wire.rotation.y = bx.yaw;
+  colGroup.add(wire);
+}
+for (const c of life.circles) {
+  const h = (c.y1 ?? 4) - (c.y0 ?? 0);
+  const geo = new THREE.EdgesGeometry(new THREE.CylinderGeometry(c.r, c.r, h, 8));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40e0ff }));
+  wire.position.set(c.x, (c.y0 ?? 0) + h / 2, c.z);
+  colGroup.add(wire);
+}
+scene.add(colGroup);
+
+const bulbMarkers = new THREE.Group();
+const markGeo = new THREE.SphereGeometry(0.16, 6, 4);
+for (const l of life.lights) {
+  const m = Math.max(l.c[0], l.c[1], l.c[2], 1);
+  const s = new THREE.Mesh(markGeo, psxBasic({ color: new THREE.Color(l.c[0] / m, l.c[1] / m, l.c[2] / m) }));
+  s.position.set(l.x, l.y, l.z);
+  bulbMarkers.add(s);
+}
+bulbMarkers.visible = false;
+scene.add(bulbMarkers);
+
+const presets = {
+  all: [0, 9.2, 34, Math.PI, -0.2],
+  jeepney: [12, 2.5, 16, Math.PI + 0.62, -0.06],
+  tricycle: [7, 1.9, 10, Math.PI + 0.6, -0.08],
+  banderitas: [0, 4.2, 16, Math.PI, 0.08],
+  laundry: [0, 3.6, 12, Math.PI, 0.06],
+  court: [9, 5.8, 12, Math.PI + 0.64, -0.28],
+  church: [5.5, 5.5, 22, Math.PI + 0.24, 0.08],
+  market: [5.2, 3.0, 12, Math.PI + 0.4, -0.08],
+  boatyard: [5.8, 3.4, 11.5, Math.PI + 0.46, -0.14],
+};
+let [camX, camY, camZ, lookYaw, lookPitch] = presets[only] ?? presets.all;
+let lastTime = performance.now();
+const keys = new Set();
+
+function applyAtmosphere(dt) {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night, 0);
+  const dim = isDay ? 1 : 0.78;
+  skyView.update(look, dt);
+  skyView.group.position.copy(camera.position);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi * dim;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity * dim;
+  key.position.set(...look.lightDir).multiplyScalar(90).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, look.fog);
+  setSrgb(scene.fog.color, look.fog);
+  setSrgb(psxUniforms.uEnvSky.value, look.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, look.below);
+  if (isDay) {
+    psxUniforms.uLocalColor.value.setRGB(0.28, 0.26, 0.22);
+    psxUniforms.uLocalDir.value.set(0.3, 0.85, 0.4).normalize();
+  } else {
+    psxUniforms.uLocalColor.value.setRGB(0.55, 0.46, 0.34);
+    psxUniforms.uLocalDir.value.set(0.2, 0.7, 0.68).normalize();
+  }
+  psxUniforms.uLamp.value = look.lamp;
+  psxUniforms.uWindows.value = look.lamp;
+  stage.setGrade(look.grade);
+}
+
+function placeCamera() {
+  camera.position.set(camX, camY, camZ);
+  const cp = Math.cos(lookPitch);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camX + Math.sin(lookYaw) * cp * 20, camY + Math.sin(lookPitch) * 20, camZ + Math.cos(lookYaw) * cp * 20);
+  camera.updateMatrixWorld();
+}
+
+function renderHud() {
+  const lines = [`TALA LIFE (${only ?? 'all'}, ${isDay ? 'DAY' : 'NIGHT'}, Space toggles)`, `WASD move, drag look, Q/E height, C colliders (${colGroup.visible ? 'ON' : 'off'}), L lights (${bulbMarkers.visible ? 'ON' : 'off'})`];
+  const budgets = { jeepney: 1400, tricycle: 900 };
+  for (const [id, tris] of Object.entries(vehicleTris)) {
+    const cap = budgets[id];
+    const row = `  ${id.padEnd(10)} ${String(tris).padStart(4)} / ${cap} tris`;
+    lines.push(tris > cap ? `<span class="bad">${row}</span>` : row);
+  }
+  for (const [k, tris] of Object.entries(life.trisByKind)) {
+    lines.push(`  ${k.padEnd(10)} ${String(tris).padStart(4)} tris`);
+  }
+  document.getElementById('info').innerHTML = lines.join('\n');
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  const spd = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 28 : 10) * dt;
+  const fx = Math.sin(lookYaw);
+  const fz = Math.cos(lookYaw);
+  const rx = -fz;
+  const rz = fx;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) { camX += fx * spd; camZ += fz * spd; }
+  if (keys.has('KeyS') || keys.has('ArrowDown')) { camX -= fx * spd; camZ -= fz * spd; }
+  if (keys.has('KeyD') || keys.has('ArrowRight')) { camX += rx * spd; camZ += rz * spd; }
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) { camX -= rx * spd; camZ -= rz * spd; }
+  if (keys.has('KeyQ')) camY = Math.max(0.6, camY - 6 * dt);
+  if (keys.has('KeyE')) camY = Math.min(40, camY + 6 * dt);
+  placeCamera();
+  life.update(dt);
+  applyAtmosphere(dt);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  lookYaw -= (e.clientX - drag[0]) * 0.006;
+  lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch - (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { isDay = !isDay; renderHud(); return; }
+  if (e.code === 'KeyC') { colGroup.visible = !colGroup.visible; renderHud(); return; }
+  if (e.code === 'KeyL') { bulbMarkers.visible = !bulbMarkers.visible; renderHud(); return; }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+placeCamera();
+life.update(0);
+applyAtmosphere(0);
+renderHud();
+requestAnimationFrame(frame);
+
+window.__life = {
+  stage,
+  vehicles: vehicleTris,
+  items: life.trisByKind,
+  lights: life.lights,
+  setDay(on) { isDay = !!on; placeCamera(); applyAtmosphere(0); renderHud(); stage.render(); },
+  boxes(on) { colGroup.visible = !!on; renderHud(); stage.render(); },
+  view(x, y, z, yaw, pitch) { camX = x; camY = y; camZ = z; lookYaw = yaw; lookPitch = pitch; placeCamera(); life.update(0); applyAtmosphere(0); stage.render(); },
+  shot(name) { placeCamera(); life.update(0); applyAtmosphere(0); return stage.shot(name); },
+};
+</script>
+</body>
+</html>

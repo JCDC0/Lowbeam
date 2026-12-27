@@ -36,7 +36,7 @@ export function wheelHubs(pos, isWheel) {
           hi[c] = Math.max(hi[c], pos[own[k] * 3 + c]);
         }
       }
-      for (let k = a; k < b; k++) out.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, first ? 1 : 2], own[k] * 4);
+      for (let k = a; k < b; k++) out.set([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2, first && (lo[2] + hi[2]) / 2 > 0 ? 1 : 2], own[k] * 4);
       first = false;
       a = b;
     }

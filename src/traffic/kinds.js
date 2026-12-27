@@ -16,7 +16,8 @@ import { UNIT_KINDS, isUnit } from '../police/units.js';
  *   id: string, name: string, length: number, width: number, height: number, mass: number,
  *   accel: number, speed: [number, number], weights: Record<string, number>,
  *   paint: number[], wheels?: number, model?: string, accent?: number, lightBar?: boolean,
- *   hidden?: boolean, headOn?: boolean, rams?: boolean, top?: number, hp?: number, bounty?: number
+ *   hidden?: boolean, headOn?: boolean, rams?: boolean, top?: number, hp?: number, bounty?: number,
+ *   onlyNamed?: boolean, stopsAtCurb?: boolean, stayOnTraffic?: boolean
  * }} Kind
  * `top` is a police unit's own top speed in km/h: in a chase it drives as fast as the chase needs
  * up to this, whatever the road's limit.
@@ -49,6 +50,8 @@ export const KINDS = [
   { id: 'offroad', name: 'Four-wheel drive', length: 4.4, width: 1.84, height: 1.8, mass: 1900, accel: 2.1, speed: [0.82, 1.05], paint: [0xf29a2e, 0x3b5a46, 0xe8e8e6, 0x2a2d33, 0x8a1c22], weights: { expressway: 1, arterial: 1.5, street: 1, ramp: 1, mountain: 4 } },
   { id: 'coupe', name: 'Coupe', length: 4.5, width: 1.8, height: 1.32, mass: 1450, accel: 2.8, speed: [0.9, 1.15], paint: BRIGHT.concat(MUTED), weights: { expressway: 2.5, arterial: 2, street: 1.5, ramp: 2, mountain: 2.5 } },
   { id: 'limo', name: 'Limousine', length: 6.2, width: 1.9, height: 1.45, mass: 2600, accel: 2.0, speed: [0.85, 1.05], paint: [0x111317, 0x1b1d22, 0xe8e8e6], weights: { expressway: 0.4, arterial: 0.6, street: 0.3, ramp: 0.3, mountain: 0 } },
+  { id: 'jeepney', name: 'Jeepney', length: 5.5, width: 1.92, height: 2.38, mass: 2600, accel: 2.0, top: 80, speed: [0.75, 0.98], paint: [0xc92228, 0xf2b705, 0x1659b8, 0x1a8f52, 0xe85d1a, 0x8a228c, 0x1199a8, 0xeae8de], onlyNamed: true, stopsAtCurb: true, weights: { expressway: 0, arterial: 0, street: 0, ramp: 0, mountain: 0, forest: 0 } },
+  { id: 'tricycle', name: 'Tricycle', length: 2.45, width: 1.48, height: 1.72, mass: 260, accel: 1.8, top: 45, speed: [0.75, 0.98], paint: [0xd83228, 0x1e6ec4, 0xf2b824, 0x24945a, 0xe86c20], onlyNamed: true, stayOnTraffic: true, weights: { expressway: 0, arterial: 0, street: 0, ramp: 0, mountain: 0, forest: 0 } },
 ];
 
 /** Roadblock barrier obstacle kind. @type {Kind} */

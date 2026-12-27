@@ -1,0 +1,444 @@
+/**
+ * Three.js builder for TALA street life descriptors from `street-life.js`.
+ * Builds vertex-colored meshes, wind-swaying cloth and lines, an ISDA market sign,
+ * a fog-free church neon cross with 600 m flares, and a flickering boatyard welder.
+ */
+
+import * as THREE from 'three';
+import { bakeGeometry, noBake } from '../render/bake.js';
+import { FONT, heavyText } from '../render/fonts.js';
+import { setPoolLight } from '../render/pools.js';
+import { psxBasic, psxFlare, psxLambert, psxLine } from '../render/psx.js';
+import { canvasTexture, flareTexture, makeCanvas } from '../render/textures.js';
+
+/** @typedef {import('./street-life.js').PlacedLife} PlacedLife */
+/** @typedef {import('./street-life.js').LifeShape} LifeShape */
+/** @typedef {import('./street-life.js').LifeGlow} LifeGlow */
+/** @typedef {import('./scatter.js').BakeLight} BakeLight */
+/** @typedef {import('./scatter.js').Circle} Circle */
+/** @typedef {import('./scatter.js').Box} Box */
+
+const _col = new THREE.Color();
+const _vA = new THREE.Vector3();
+const _vB = new THREE.Vector3();
+const _vC = new THREE.Vector3();
+const _vD = new THREE.Vector3();
+const _e1 = new THREE.Vector3();
+const _e2 = new THREE.Vector3();
+const _nrm = new THREE.Vector3();
+const _itemM = new THREE.Matrix4();
+const _shapeM = new THREE.Matrix4();
+const _axisM = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _e = new THREE.Euler();
+const _pos = new THREE.Vector3();
+const _scale = new THREE.Vector3(1, 1, 1);
+const _nm = new THREE.Matrix3();
+const _swayDir = new THREE.Vector2();
+
+const BOX_FACES = [
+  { verts: [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], n: [0, 0, 1] },
+  { verts: [[1, -1, -1], [-1, -1, -1], [-1, 1, -1], [1, 1, -1]], n: [0, 0, -1] },
+  { verts: [[1, -1, 1], [1, -1, -1], [1, 1, -1], [1, 1, 1]], n: [1, 0, 0] },
+  { verts: [[-1, -1, -1], [-1, -1, 1], [-1, 1, 1], [-1, 1, -1]], n: [-1, 0, 0] },
+  { verts: [[-1, 1, 1], [1, 1, 1], [1, 1, -1], [-1, 1, -1]], n: [0, 1, 0] },
+  { verts: [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]], n: [0, -1, 0] },
+];
+
+/** @type {Map<string, THREE.Texture>} */
+const signTexCache = new Map();
+
+/** @param {string} text */
+function marketSignTexture(text) {
+  const hit = signTexCache.get(text);
+  if (hit) return hit;
+  const c = makeCanvas(512, 128);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.fillStyle = '#144c7c';
+  g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#f2c844';
+  g.lineWidth = 10;
+  g.strokeRect(8, 8, c.width - 16, c.height - 16);
+  g.fillStyle = '#fff6dc';
+  g.font = `72px ${FONT.display}`;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  heavyText(g, text, c.width / 2, c.height / 2 + 2, 72, c.width - 56);
+  const tex = canvasTexture(c, { smooth: true });
+  signTexCache.set(text, tex);
+  return tex;
+}
+
+/** @returns {{ pos: number[], nrm: number[], col: number[], sway: number[] }} */
+function bucket() {
+  return { pos: [], nrm: [], col: [], sway: [] };
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p @param {THREE.Vector3} n @param {number} r @param {number} g @param {number} bl @param {number} phase @param {number} amp @param {number} dx @param {number} dz */
+function pushVert(b, p, n, r, g, bl, phase, amp, dx, dz) {
+  b.pos.push(p.x, p.y, p.z);
+  b.nrm.push(n.x, n.y, n.z);
+  b.col.push(r, g, bl);
+  b.sway.push(phase, amp, dx, dz);
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {number} color @param {number} [phase] @param {number[]} [sw] */
+function pushTri(b, p0, p1, p2, color, phase = 0, sw = [0, 0, 0]) {
+  _col.setHex(color);
+  _e1.subVectors(p1, p0);
+  _e2.subVectors(p2, p0);
+  _nrm.crossVectors(_e1, _e2);
+  if (_nrm.lengthSq() < 1e-12) return;
+  _nrm.normalize();
+  pushVert(b, p0, _nrm, _col.r, _col.g, _col.b, phase, sw[0] ?? 0, _swayDir.x, _swayDir.y);
+  pushVert(b, p1, _nrm, _col.r, _col.g, _col.b, phase, sw[1] ?? 0, _swayDir.x, _swayDir.y);
+  pushVert(b, p2, _nrm, _col.r, _col.g, _col.b, phase, sw[2] ?? 0, _swayDir.x, _swayDir.y);
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {THREE.Vector3} p3 @param {number} color @param {number} [phase] @param {number[]} [sw] */
+function pushQuad(b, p0, p1, p2, p3, color, phase = 0, sw = [0, 0, 0, 0]) {
+  pushTri(b, p0, p1, p2, color, phase, [sw[0] ?? 0, sw[1] ?? 0, sw[2] ?? 0]);
+  pushTri(b, p0, p2, p3, color, phase, [sw[0] ?? 0, sw[2] ?? 0, sw[3] ?? 0]);
+}
+
+/** @param {LifeShape} s @param {THREE.Matrix4} itemM */
+function shapeMatrix(s, itemM) {
+  _e.set(s.rotX ?? 0, s.rotY ?? 0, s.rotZ ?? 0);
+  _q.setFromEuler(_e);
+  _pos.set(s.x ?? 0, s.y ?? 0, s.z ?? 0);
+  _shapeM.compose(_pos, _q, _scale);
+  if (s.type === 'cyl') {
+    _axisM.identity();
+    if (s.axis === 'z') _axisM.makeRotationX(Math.PI / 2);
+    else if (s.axis === 'x') _axisM.makeRotationZ(-Math.PI / 2);
+    _shapeM.multiply(_axisM);
+  }
+  _shapeM.premultiply(itemM);
+  _nm.getNormalMatrix(_shapeM);
+  return _shapeM;
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+function addBox(b, s, itemM) {
+  const m = shapeMatrix(s, itemM);
+  const hx = (s.sx ?? 1) * 0.5;
+  const hy = (s.sy ?? 1) * 0.5;
+  const hz = (s.sz ?? 1) * 0.5;
+  _col.setHex(s.color);
+  for (const f of BOX_FACES) {
+    _nrm.set(f.n[0], f.n[1], f.n[2]).applyMatrix3(_nm).normalize();
+    _vA.set(f.verts[0][0] * hx, f.verts[0][1] * hy, f.verts[0][2] * hz).applyMatrix4(m);
+    _vB.set(f.verts[1][0] * hx, f.verts[1][1] * hy, f.verts[1][2] * hz).applyMatrix4(m);
+    _vC.set(f.verts[2][0] * hx, f.verts[2][1] * hy, f.verts[2][2] * hz).applyMatrix4(m);
+    _vD.set(f.verts[3][0] * hx, f.verts[3][1] * hy, f.verts[3][2] * hz).applyMatrix4(m);
+    pushVert(b, _vA, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+    pushVert(b, _vB, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+    pushVert(b, _vC, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+    pushVert(b, _vA, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+    pushVert(b, _vC, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+    pushVert(b, _vD, _nrm, _col.r, _col.g, _col.b, 0, 0, 0, 0);
+  }
+  return 12;
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+function addCyl(b, s, itemM) {
+  const m = shapeMatrix(s, itemM);
+  const rBot = s.r ?? 0.2;
+  const rTop = s.r2 ?? rBot;
+  const hy = (s.len ?? 1) * 0.5;
+  const sides = Math.max(4, s.sides ?? 6);
+  let tris = 0;
+  for (let i = 0; i < sides; i++) {
+    const a0 = (i / sides) * Math.PI * 2;
+    const a1 = ((i + 1) / sides) * Math.PI * 2;
+    const c0 = Math.cos(a0);
+    const s0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const s1 = Math.sin(a1);
+    _vA.set(c0 * rBot, -hy, s0 * rBot).applyMatrix4(m);
+    _vB.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
+    _vC.set(c1 * rTop, hy, s1 * rTop).applyMatrix4(m);
+    _vD.set(c0 * rTop, hy, s0 * rTop).applyMatrix4(m);
+    pushQuad(b, _vA, _vC, _vB, _vD, s.color);
+    _vA.set(0, hy, 0).applyMatrix4(m);
+    _vB.set(c0 * rTop, hy, s0 * rTop).applyMatrix4(m);
+    _vC.set(c1 * rTop, hy, s1 * rTop).applyMatrix4(m);
+    pushTri(b, _vA, _vC, _vB, s.color);
+    _vA.set(0, -hy, 0).applyMatrix4(m);
+    _vB.set(c0 * rBot, -hy, s0 * rBot).applyMatrix4(m);
+    _vC.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
+    pushTri(b, _vA, _vB, _vC, s.color);
+    tris += 4;
+  }
+  return tris;
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {boolean} withSway */
+function makeGeometry(b, withSway) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+  if (withSway) g.setAttribute('aSway', new THREE.Float32BufferAttribute(b.sway, 4));
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
+ * Patches a PSX material with vertex-shader wind sway perpendicular to each string.
+ * @param {THREE.Material} mat @param {{ value: number }} windTime @param {string} key
+ */
+function patchWind(mat, windTime, key) {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.uWindTime = windTime;
+    shader.vertexShader = `uniform float uWindTime;\nattribute vec4 aSway;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>',
+      `#include <begin_vertex>
+      float sw = sin(uWindTime * 2.1 + aSway.x + transformed.x * 0.45 + transformed.z * 0.45) * aSway.y * 0.22;
+      float sw2 = sin(uWindTime * 3.7 + aSway.x * 1.3 + transformed.x * 0.7) * aSway.y * 0.08;
+      transformed.x += aSway.z * sw;
+      transformed.z += aSway.w * sw;
+      transformed.y += abs(sw) * 0.14 + sw2;`,
+    );
+  };
+  mat.customProgramCacheKey = () => key;
+}
+
+/** @param {LifeGlow[]} glows @param {number} far @param {string} name */
+function makeFlareMesh(glows, far, name) {
+  if (!glows.length) return null;
+  const quad = new THREE.PlaneGeometry(1, 1);
+  const mat = psxFlare(flareTexture(), far);
+  mat.vertexShader = mat.vertexShader
+    .replace('attribute vec3 aDir;\n', '')
+    .replace(/float facing = [^;]+;/, 'float facing = 1.0;');
+  const mesh = new THREE.InstancedMesh(quad, mat, glows.length);
+  const m = new THREE.Matrix4();
+  const c = new THREE.Color();
+  glows.forEach((g, i) => {
+    m.makeScale(g.size, g.size, g.size).setPosition(g.x, g.y, g.z);
+    mesh.setMatrixAt(i, m);
+    c.setRGB(g.color[0], g.color[1], g.color[2]);
+    mesh.setColorAt(i, c);
+  });
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  mesh.name = name;
+  return mesh;
+}
+
+/**
+ * Builds Three.js meshes, wind animations, omnidirectional flares and flickering welder lights
+ * for a list of placed street-life descriptors.
+ * @param {PlacedLife[]} items @param {import('../render/bake.js').LightGrid | null} [grid]
+ */
+export function buildStreetLife(items, grid = null) {
+  const group = new THREE.Group();
+  group.name = 'street-life';
+  const windTime = { value: 0 };
+  const solidB = bucket();
+  const clothB = bucket();
+  const glowB = bucket();
+  const crossB = bucket();
+  const lineB = bucket();
+  /** @type {Record<string, number>} */
+  const trisByKind = {};
+  /** @type {BakeLight[]} */
+  const lights = [];
+  /** @type {Circle[]} */
+  const circles = [];
+  /** @type {Box[]} */
+  const boxes = [];
+  /** @type {LifeGlow[]} */
+  const normalGlows = [];
+  /** @type {LifeGlow[]} */
+  const crossGlows = [];
+  /** @type {{ mesh: THREE.Mesh, light: BakeLight | null, flare: THREE.InstancedMesh | null }[]} */
+  const welders = [];
+  /** @type {THREE.Material[]} */
+  const disposablesMat = [];
+  /** @type {THREE.BufferGeometry[]} */
+  const disposablesGeo = [];
+
+  const weldMat = psxBasic({ color: 0xe4f4ff });
+  disposablesMat.push(weldMat);
+
+  for (const item of items) {
+    _e.set(0, item.yaw, 0);
+    _q.setFromEuler(_e);
+    _pos.set(item.x, item.y, item.z);
+    _itemM.compose(_pos, _q, _scale);
+    _swayDir.set(-Math.sin(item.yaw), Math.cos(item.yaw));
+
+    let kindTris = 0;
+    const itemLights = item.lights;
+    lights.push(...itemLights);
+    circles.push(...item.circles);
+    boxes.push(...item.boxes);
+    for (const g of item.glows) {
+      if (g.welder) continue;
+      if (g.far >= 600) crossGlows.push(g);
+      else normalGlows.push(g);
+    }
+
+    for (const s of item.shapes) {
+      if (s.type === 'sign' && s.text) {
+        const frame = { ...s, type: /** @type {const} */ ('box'), color: 0x262c34 };
+        kindTris += addBox(solidB, frame, _itemM);
+        const geo = new THREE.PlaneGeometry(s.sx ?? 2.8, s.sy ?? 0.65);
+        const mat = psxBasic({ map: marketSignTexture(s.text), lit: false, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + (s.sz ?? 0.1) * 0.56).applyMatrix4(_itemM);
+        mesh.rotation.y = item.yaw + (s.rotY ?? 0);
+        group.add(mesh);
+        disposablesGeo.push(geo);
+        disposablesMat.push(mat);
+        kindTris += 2;
+        continue;
+      }
+      if (s.type === 'weld') {
+        const geo = new THREE.OctahedronGeometry((s.sx ?? 0.22) * 0.65, 0);
+        const mesh = new THREE.Mesh(geo, weldMat);
+        mesh.position.set(s.x ?? 0, s.y ?? 0, s.z ?? 0).applyMatrix4(_itemM);
+        group.add(mesh);
+        disposablesGeo.push(geo);
+        const spot = item.welders[0];
+        const light = spot ? (itemLights[spot.lightIndex] ?? null) : null;
+        const wGlow = item.glows.find((g) => g.welder);
+        const flare = wGlow ? makeFlareMesh([wGlow], wGlow.far, 'welder-flare') : null;
+        if (flare) {
+          group.add(flare);
+          disposablesGeo.push(flare.geometry);
+          disposablesMat.push(/** @type {THREE.Material} */ (flare.material));
+        }
+        welders.push({ mesh, light, flare });
+        kindTris += 8;
+        continue;
+      }
+      const target = s.part === 'cloth'
+        ? clothB
+        : s.part === 'cross'
+          ? crossB
+          : s.part === 'glow'
+            ? glowB
+            : s.part === 'line'
+              ? lineB
+              : solidB;
+
+      if (s.type === 'box') kindTris += addBox(target, s, _itemM);
+      else if (s.type === 'cyl') kindTris += addCyl(target, s, _itemM);
+      else if (s.type === 'line' && s.a && s.b) {
+        _col.setHex(s.color);
+        _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);
+        _vB.set(s.b[0], s.b[1], s.b[2]).applyMatrix4(_itemM);
+        const sw = s.sway ?? [0, 0];
+        const ph = s.phase ?? 0;
+        pushVert(lineB, _vA, _nrm.set(0, 1, 0), _col.r, _col.g, _col.b, ph, sw[0] ?? 0, _swayDir.x, _swayDir.y);
+        pushVert(lineB, _vB, _nrm.set(0, 1, 0), _col.r, _col.g, _col.b, ph, sw[1] ?? 0, _swayDir.x, _swayDir.y);
+      } else if ((s.type === 'tri' || s.type === 'flag') && s.a && s.b && s.c) {
+        _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);
+        _vB.set(s.b[0], s.b[1], s.b[2]).applyMatrix4(_itemM);
+        _vC.set(s.c[0], s.c[1], s.c[2]).applyMatrix4(_itemM);
+        pushTri(target, _vA, _vB, _vC, s.color, s.phase ?? 0, s.sway);
+        kindTris += 1;
+      } else if (s.type === 'quad' && s.a && s.b && s.c && s.d) {
+        _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);
+        _vB.set(s.b[0], s.b[1], s.b[2]).applyMatrix4(_itemM);
+        _vC.set(s.c[0], s.c[1], s.c[2]).applyMatrix4(_itemM);
+        _vD.set(s.d[0], s.d[1], s.d[2]).applyMatrix4(_itemM);
+        pushQuad(target, _vA, _vB, _vC, _vD, s.color, s.phase ?? 0, s.sway);
+        kindTris += 2;
+      }
+    }
+    trisByKind[item.kind] = (trisByKind[item.kind] ?? 0) + kindTris;
+  }
+
+  /** @param {THREE.BufferGeometry} geo */
+  const bake = (geo) => (grid ? bakeGeometry(geo, grid) : noBake(geo));
+
+  if (solidB.pos.length) {
+    const geo = bake(makeGeometry(solidB, false));
+    const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-solid';
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (clothB.pos.length) {
+    const geo = bake(makeGeometry(clothB, true));
+    const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+    patchWind(mat, windTime, 'psx-life-cloth');
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-cloth';
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (glowB.pos.length) {
+    const geo = makeGeometry(glowB, false);
+    const mat = psxBasic({ vertexColors: true, lit: true, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-glow';
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (crossB.pos.length) {
+    const geo = makeGeometry(crossB, false);
+    const mat = psxBasic({ vertexColors: true, fog: false, side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-cross';
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (lineB.pos.length) {
+    const geo = makeGeometry(lineB, true);
+    const mat = psxLine({ vertexColors: true });
+    patchWind(mat, windTime, 'psx-life-line');
+    const lines = new THREE.LineSegments(geo, mat);
+    lines.name = 'street-life-lines';
+    lines.frustumCulled = false;
+    group.add(lines);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+
+  const normalFlares = makeFlareMesh(normalGlows, 420, 'street-life-flares');
+  if (normalFlares) {
+    group.add(normalFlares);
+    disposablesGeo.push(normalFlares.geometry);
+    disposablesMat.push(/** @type {THREE.Material} */ (normalFlares.material));
+  }
+  const crossFlares = makeFlareMesh(crossGlows, 1400, 'street-life-cross-flares');
+  if (crossFlares) {
+    group.add(crossFlares);
+    disposablesGeo.push(crossFlares.geometry);
+    disposablesMat.push(/** @type {THREE.Material} */ (crossFlares.material));
+  }
+
+  /** @param {number} dt */
+  function update(dt) {
+    windTime.value += dt;
+    const t = windTime.value;
+    const on = Math.sin(t * 1.3) > -0.2 && Math.sin(t * 47) + Math.sin(t * 31) > -0.7;
+    for (const w of welders) {
+      w.mesh.visible = on;
+      if (w.flare) w.flare.visible = on;
+      if (w.light) setPoolLight(w.light, on);
+    }
+  }
+
+  function dispose() {
+    group.parent?.remove(group);
+    for (const g of disposablesGeo) g.dispose();
+    for (const m of disposablesMat) m.dispose();
+  }
+
+  return { group, update, trisByKind, lights, boxes, circles, dispose };
+}

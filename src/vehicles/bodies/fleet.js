@@ -13,6 +13,7 @@
  */
 
 import { HEAVY } from './heavy.js';
+import { TALA_BODIES } from './tala.js';
 
 /**
  * @typedef {{
@@ -211,7 +212,7 @@ export function spokedWheel(f, x, z, r, width, spokes) {
  * @param {string} id @returns {{ name: string, size: number[], materials: { name: string, color: number, tex: string, emissive: boolean }[], groups: { material: number, start: number, count: number }[], position: number[], normal: number[], uv: number[], colliders: any[], lights: any[] } | null}
  */
 export function fleetBody(id) {
-  const made = TRUCKS[id] ?? HEAVY[id];
+  const made = TRUCKS[id] ?? HEAVY[id] ?? TALA_BODIES[id];
   if (made) return made();
   const s = FLEET[id];
   if (!s) return null;
