@@ -568,16 +568,18 @@ function placeBridges(ground, circles, boxes) {
         p.sample(sEnd, q);
         const top = road.heightAt(sEnd);
         const foot = Math.min(ground.hf.at(q.x, q.z), sp.bedY) - 0.5;
-        const y1 = top - SLAB_DROP;
         // The wall stands where the way under the slab gets lower than a car: from there one climbed the bank up through the road.
         const way = sEnd === sp.s0 ? 1 : -1;
         let deep = 0;
+        let low = top;
         while (deep < spLen * 0.4) {
           p.sample(sEnd + way * (deep + 0.5), a);
           const high = [-0.8, 0, 0.8].map((k) => ground.hf.at(a.x + a.tz * k * road.hwAt(sEnd), a.z - a.tx * k * road.hwAt(sEnd)));
           if (road.heightAt(sEnd + way * (deep + 0.5)) - SLAB_DROP - Math.max(...high) > 2.2) break;
           deep += 0.5;
+          low = Math.min(low, road.heightAt(sEnd + way * (deep + 0.6)));
         }
+        const y1 = low - SLAB_DROP;
         sp[way > 0 ? 'face0' : 'face1'] = sEnd + way * deep;
         if (y1 - foot > 0.3) {
           p.sample(sEnd + (way * deep) / 2, q);
