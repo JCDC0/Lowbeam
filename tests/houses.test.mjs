@@ -7,7 +7,9 @@ const { scatterWorld } = await import('../src/world/scatter.js');
 const { WATER_LEVEL, WORLD_HALF, cityStyle } = await import('../src/world/layout.js');
 const { SKIRT } = await import('../src/world/roads.js');
 const { FENCE_HEIGHT } = await import('../src/world/fences.js');
-const { BUILDING_TRIS, buildBuilding } = await import('../src/world/props.js');
+const { BUILDING_TRIS, buildBuilding, buildBuildingSplit } = await import('../src/world/props.js');
+const { isHome } = await import('../src/world/homes.js');
+const { BLOCK_PLANS, TOWER_PLANS, buildingPlanKind, edgeNormal, inKernel, makePlan, planCenter, ringArea } = await import('../src/world/building-plans.js');
 
 const t0 = performance.now();
 const ground = new Ground();
@@ -271,4 +273,125 @@ test('towers beside konbini or shop stay <= 34 m and the small kinds within thei
   console.log(`total town tris=${totalTris} (no sides/plinth=${plainTotalTris}, sideDelta=${sideDeltaTotal}, plinthDelta=${plinthDeltaTotal}), max tris by kind:`, maxTris);
   console.log('busiest 320m town cells:', topCells);
   console.log('downtown 320m cells (approx base vs after):', dtCells);
+});
+
+test('city blocks, apartments and towers keep caps, finite vertices, bounds, outward winding and all plans', () => {
+  const checked = new Set(['tower', 'block', 'apartment']);
+  const seenBlockPlans = new Set();
+  const seenTowerPlans = new Set();
+  let worstTower = 0;
+  let worstBlock = 0;
+  let worstApt = 0;
+  let fineTotal = 0;
+  let mainTotal = 0;
+
+  for (const b of world.buildings) {
+    if (!checked.has(b.kind) || isHome(b)) continue;
+    if (b.kind === 'tower') seenTowerPlans.add(buildingPlanKind(b.seed, true));
+    else seenBlockPlans.add(buildingPlanKind(b.seed, false));
+    const built = buildBuilding(b);
+    const split = buildBuildingSplit(b);
+    mainTotal += split.main.tris;
+    fineTotal += split.fine.tris;
+    assert.ok(split.fine.tris > 0, `${b.kind} seed ${b.seed} emitted no fine geometry`);
+    assert.equal(split.main.tris + split.fine.tris, built.tris, `${b.kind} split sum matches combined build`);
+    assert.ok(built.tris <= BUILDING_TRIS[b.kind], `${b.kind} seed ${b.seed}: ${built.tris} tris > ${BUILDING_TRIS[b.kind]}`);
+    if (b.kind === 'tower') worstTower = Math.max(worstTower, built.tris);
+    if (b.kind === 'block') worstBlock = Math.max(worstBlock, built.tris);
+    if (b.kind === 'apartment') worstApt = Math.max(worstApt, built.tris);
+    const pos = built.geometry.attributes.position;
+    const norm = built.geometry.attributes.normal;
+    const col = built.geometry.attributes.color;
+    const hw = b.w * 0.5;
+    const hd = b.d * 0.5;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      assert.ok(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z), `${b.kind} non-finite pos`);
+      assert.ok(Number.isFinite(norm.getX(i)) && Number.isFinite(norm.getY(i)) && Number.isFinite(norm.getZ(i)), `${b.kind} non-finite normal`);
+      assert.ok(Number.isFinite(col.getX(i)) && Number.isFinite(col.getY(i)) && Number.isFinite(col.getZ(i)), `${b.kind} non-finite color`);
+      const lim = y < 4.5 - 1e-4 ? 0.6 : 1.1;
+      assert.ok(Math.abs(x) <= hw + lim + 1e-4, `${b.kind} seed ${b.seed} x=${x.toFixed(3)} hw=${hw} y=${y.toFixed(2)} lim=${lim}`);
+      assert.ok(z <= hd + lim + 1e-4, `${b.kind} seed ${b.seed} z=${z.toFixed(3)} hd=${hd} y=${y.toFixed(2)} lim=${lim}`);
+      assert.ok(z >= -hd - lim - 1e-4, `${b.kind} seed ${b.seed} z=${z.toFixed(3)} -hd=${-hd} y=${y.toFixed(2)} lim=${lim}`);
+    }
+    built.geometry.dispose();
+    split.main.geometry.dispose();
+    split.fine.geometry.dispose();
+  }
+
+  for (const kind of BLOCK_PLANS) assert.ok(seenBlockPlans.has(kind), `missing block/apartment plan ${kind}`);
+  for (const kind of TOWER_PLANS) assert.ok(seenTowerPlans.has(kind), `missing tower plan ${kind}`);
+
+  const synth = [
+    { kind: 'tower', w: 30, d: 28, h: 130, roof: 'flat', sign: 2, x: 0, y: 0, z: 0, yaw: 0, sides: [true, true] },
+    { kind: 'block', w: 26, d: 24, h: 42, roof: 'flat', sign: 1, x: 0, y: 0, z: 0, yaw: 0, sides: [true, true] },
+    { kind: 'block', w: 16, d: 14, h: 6, roof: 'flat', sign: -1, x: 0, y: 0, z: 0, yaw: 0 },
+  ];
+  for (const base of synth) {
+    for (let seed = 0; seed < 60; seed++) {
+      const bd = { ...base, seed };
+      const built = buildBuilding(bd);
+      assert.ok(built.tris <= BUILDING_TRIS[bd.kind], `synth ${bd.kind} seed ${seed}: ${built.tris} tris > ${BUILDING_TRIS[bd.kind]}`);
+      const pos = built.geometry.attributes.position;
+      const hw = bd.w * 0.5;
+      const hd = bd.d * 0.5;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const lim = y < 4.5 - 1e-4 ? 0.6 : 1.1;
+        assert.ok(Math.abs(x) <= hw + lim + 1e-4, `synth ${bd.kind} seed ${seed} x=${x.toFixed(3)} hw=${hw} y=${y.toFixed(2)}`);
+        assert.ok(z <= hd + lim + 1e-4, `synth ${bd.kind} seed ${seed} z=${z.toFixed(3)} hd=${hd} y=${y.toFixed(2)}`);
+        assert.ok(z >= -hd - lim - 1e-4, `synth ${bd.kind} seed ${seed} z=${z.toFixed(3)} -hd=${-hd} y=${y.toFixed(2)}`);
+      }
+      built.geometry.dispose();
+    }
+  }
+
+  for (const isTower of [false, true]) {
+    for (let seed = 0; seed < 16; seed++) {
+      const p = makePlan(10, 8, seed, { isTower, upper: true });
+      assert.ok(ringArea(p.pts) > 0, `plan ${p.kind} seed ${seed} has positive CCW area`);
+      const [cx, cz] = planCenter(p);
+      assert.ok(inKernel(p.pts, cx, cz), `plan ${p.kind} seed ${seed} center must lie in kernel`);
+      for (let i = 0; i < p.pts.length; i++) {
+        const a = p.pts[i];
+        const b = p.pts[(i + 1) % p.pts.length];
+        const [nx, nz] = edgeNormal(a, b);
+        const mx = (a[0] + b[0]) * 0.5 - cx;
+        const mz = (a[1] + b[1]) * 0.5 - cz;
+        assert.ok(nx * mx + nz * mz > 0, `plan ${p.kind} edge ${i} outward normal`);
+      }
+    }
+  }
+
+  for (const seed of [0, 1, 2, 3, 4, 8, 12]) {
+    const bd = { kind: 'block', w: 18, d: 14, h: 6, roof: 'flat', sign: -1, x: 99999, y: 0, z: 99999, yaw: 0, seed };
+    const split = buildBuildingSplit(bd);
+    const pos = split.main.geometry.attributes.position;
+    const groups = split.main.geometry.groups;
+    const wallGroups = groups.filter((g) => split.main.keys[g.materialIndex] === 'wall' || split.main.keys[g.materialIndex] === 'wallBand' || split.main.keys[g.materialIndex] === 'wallTile');
+    assert.ok(wallGroups.length > 0, `seed ${seed} has main wall group`);
+    for (const g of wallGroups) {
+      for (let i = g.start; i < g.start + g.count; i += 3) {
+        const ax = pos.getX(i), ay = pos.getY(i), az = pos.getZ(i);
+        const bx = pos.getX(i + 1), by = pos.getY(i + 1), bz = pos.getZ(i + 1);
+        const cx = pos.getX(i + 2), cy = pos.getY(i + 2), cz = pos.getZ(i + 2);
+        const ux = bx - ax, uy = by - ay, uz = bz - az;
+        const vx = cx - ax, vy = cy - ay, vz = cz - az;
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        const mx = (ax + bx + cx) / 3;
+        const mz = (az + bz + cz) / 3;
+        assert.ok(nx * mx + nz * mz > 0 || Math.abs(ny) > 1e-4, `seed ${seed} wall tri ${i / 3} wound inward`);
+      }
+    }
+    split.main.geometry.dispose();
+    split.fine.geometry.dispose();
+  }
+
+  console.log(`part A summary: worst tower=${worstTower}/${BUILDING_TRIS.tower}, block=${worstBlock}/${BUILDING_TRIS.block}, apt=${worstApt}/${BUILDING_TRIS.apartment}, mainTris=${mainTotal}, fineTris=${fineTotal}`);
 });
