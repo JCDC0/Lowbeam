@@ -252,3 +252,8 @@ test('SUGI GORGE gives cover half as strong as a deck overhead, and junctions ig
     assert.ok(Math.max(...hs) - Math.min(...hs) <= 3.01, `junction at (${j.x.toFixed(0)}, ${j.z.toFixed(0)}) spans ${(Math.max(...hs) - Math.min(...hs)).toFixed(2)} m`);
   }
 });
+
+test('the low bridge of INAHO LEVEE has its slab under it', () => {
+  const road = ground.roads.byId.get('inaho-dote-bridge');
+  assert.ok(road.riverSpans?.some((/** @type {any} */ s) => s.kind === 'low'), 'no slab over INAHO RIVER');
+});
