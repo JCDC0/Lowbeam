@@ -79,7 +79,7 @@ function makeCurvedBore() {
 }
 
 test('Bore constants, boreAt, query visibility and untouched mountain ground', () => {
-  assert.deepEqual(BORE, { roof: 5.8, wall: 0.9, cover: 9 });
+  assert.deepEqual(BORE, { roof: 5.8, wall: 0.9, cover: 9, rock: 3 });
   const { roads, road, ground, ridge } = makeStraightBore();
 
   assert.equal(road.boreAt(199), false);
@@ -94,7 +94,7 @@ test('Bore constants, boreAt, query visibility and untouched mountain ground', (
 
   assert.equal(roads.query(mid.x, mid.z, hit), false);
   assert.equal(roads.query(mid.x, mid.z, hit, 0, -Infinity, -Infinity), false);
-  assert.equal(roads.query(mid.x, mid.z, hit, 0, -Infinity, mh + BORE.roof + 0.01), false);
+  assert.equal(roads.query(mid.x, mid.z, hit, 0, -Infinity, mh + BORE.cover), false);
   assert.equal(roads.query(mid.x, mid.z, hit, 0, -Infinity, mh + BORE.roof), true);
   assert.equal(hit.bore, true);
   assert.equal(hit.road, road);
@@ -104,8 +104,8 @@ test('Bore constants, boreAt, query visibility and untouched mountain ground', (
   assert.equal(roads.query(left, leftZ, hit, 0, -Infinity, mh + 1), true);
   assert.equal(hit.h, mh);
 
-  const past = mid.x + mid.tz * (HW + BORE.wall + 0.1);
-  const pastZ = mid.z - mid.tx * (HW + BORE.wall + 0.1);
+  const past = mid.x + mid.tz * (HW + BORE.wall + BORE.rock + 0.1);
+  const pastZ = mid.z - mid.tx * (HW + BORE.wall + BORE.rock + 0.1);
   assert.equal(roads.query(past, pastZ, hit, 0, -Infinity, mh + 1), false);
 
   const inf = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0, low: Infinity };
@@ -300,4 +300,15 @@ test('a tree on the mountain is not in the way of who drives under it', () => {
   assert.ok(tree.y0 > road.heightAt(400) + 6, 'its foot is on the mountain');
   assert.equal(beside.y0, undefined, 'one that stands over no bore is as before');
   assert.ok(!hit(road.heightAt(400)) && hit(over));
+});
+
+test('a car pressed into a tunnel wall or knocked into the air stays in the tunnel', () => {
+  const { ground, road } = makeStraightBore();
+  const p = road.path.sample(400);
+  const h = road.heightAt(400);
+  for (const [d, up] of [[road.hw + BORE.wall + 1.5, 0.95], [-road.hw - BORE.wall - 1.5, 0], [0, 6.5]]) {
+    const at = ground.at(p.x + p.tz * d, p.z - p.tx * d, h + up);
+    assert.ok(Math.abs(at.h - h) < 0.5, `${d.toFixed(1)} m aside and ${up} m up the ground is ${(at.h - h).toFixed(1)} m over the road`);
+  }
+  assert.ok(ground.at(p.x, p.z, ground.hf.at(p.x, p.z) + 0.5).h > h + 15, 'on the mountain one stands on the mountain');
 });

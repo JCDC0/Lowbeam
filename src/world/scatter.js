@@ -244,6 +244,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     lights.push({ x: b.x + fx * 1.5, y: b.y + 1.6, z: b.z + fz * 1.5, c: [1.5, 0.75, 0.14], range: 10, spot: 0 });
     if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
   }
+  placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
   return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, lights, circles, boxes };
@@ -256,7 +257,8 @@ export function footOverBores(ground, things) {
 }
 
 const BORE_WALL_STEP = 12;
-const BORE_WALL_HALF = 0.5;
+/** Half the thickness of a bore's wall, meters: behind the lining is rock, and a Rhino pushed cars through a wall of one meter. */
+const BORE_WALL_HALF = 4;
 const BORE_HEADWALL_OUT = 14;
 const BORE_HEADWALL_HALF = 1.0;
 
@@ -273,8 +275,9 @@ export function placeBoreColliders(ground, boxes) {
       const count = Math.max(1, Math.ceil(len / BORE_WALL_STEP));
       const step = len / count;
       for (let k = 0; k < count; k++) {
-        const s0 = b.from + k * step;
-        const s1 = b.from + (k + 1) * step;
+        // Each reaches into the next, so that whoever is deep in the wall is pushed out of it and not along it.
+        const s0 = Math.max(b.from, b.from + k * step - BORE_WALL_HALF);
+        const s1 = Math.min(b.to, b.from + (k + 1) * step + BORE_WALL_HALF);
         const p0 = road.path.sample(s0);
         const p1 = road.path.sample(s1);
         const off0 = road.hwAt(s0) + BORE.wall + BORE_WALL_HALF;

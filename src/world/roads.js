@@ -16,8 +16,12 @@ export const SINK = 0.25;
 export const ELEVATED = 2.0;
 /** A car at height y can use a deck whose surface is at most this far above y. */
 const DECK_REACH = 1.6;
-/** Geometry of a mountain road bore: roof height, wall thickness past `hw`, and minimum natural cover. */
-export const BORE = { roof: 5.8, wall: 0.9, cover: 9 };
+/**
+ * Geometry of a mountain road bore: roof height, wall thickness past `hw`, and minimum natural cover. Up to `rock` beyond the lining, and as
+ * far up as the cover is sure to reach, the floor still counts: the corner of a car pressed into the wall used to find the mountain's top.
+ */
+export const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
+const BORE_TOP = BORE.cover - 0.5;
 
 const CELL = 16;
 const OFF = WORLD_HALF + 100;
@@ -738,7 +742,7 @@ export class RoadNetwork {
       const hw = r.hwAt(h.s) + r.walk;
       const bore = r.bores.length > 0 && r.boreAt(h.s);
       if (bore) {
-        if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
+        if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
       } else if (ad > hw + SKIRT + extra) continue;
       const deck = !bore && r.lifted && r.liftAt(h.s) > ELEVATED;
       if (deck && r.heightAt(h.s) > y + DECK_REACH) continue;
@@ -827,9 +831,9 @@ export class RoadNetwork {
       if (!bore) continue;
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       const hw = r.hwAt(h.s);
-      if (ad > hw + BORE.wall) continue;
+      if (ad > hw + BORE.wall + BORE.rock) continue;
       const rh = r.heightAt(h.s, h.d);
-      if (y > rh + BORE.roof || y < rh - 1) continue;
+      if (y > rh + BORE_TOP || y < rh - 1) continue;
       if (ad < bestAd) {
         bestAd = ad;
         found = { road: r, bore, s: h.s, d: h.d, h: rh, hw };
@@ -938,7 +942,7 @@ export class RoadNetwork {
       const h = r.path.refine(bi, x, z, this._hit);
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       if (r.bores.length > 0 && r.boreAt(h.s)) {
-        if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
+        if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
       } else if (ad > r.hwAt(h.s) + margin) continue;
       if (r.lifted && r.liftAt(h.s) > ELEVATED && Math.abs(r.heightAt(h.s) - y) > 4) continue;
       if (level < Infinity && Math.abs(r.heightAt(h.s) - y) > level) continue;

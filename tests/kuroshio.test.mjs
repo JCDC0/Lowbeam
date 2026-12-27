@@ -656,18 +656,37 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
   assert.deepEqual(bad, [], `open fence ends: ${bad.slice(0, 10).join('; ')}`);
 });
 
+test('a tunnel has walls in the game, all the way, and nothing else stands in it', () => {
+  const solid = new Colliders(fencedWorld.circles, fencedWorld.boxes);
+  for (const r of g.roads.roads) {
+    for (const { from, to } of r.bores) {
+      for (let s = from + 10; s < to - 10; s += 5) {
+        const q = r.path.sample(s);
+        const at = (d) => solid.probe(q.x + q.tz * d, q.z - q.tx * d, 0.9, r.heightAt(s));
+        for (const d of [-r.hw + 0.9, 0, r.hw - 0.9]) assert.equal(at(d), null, `${r.id} at ${s}, ${d} m aside`);
+        for (const d of [-r.hw - 2, r.hw + 2, -r.hw - 4, r.hw + 4]) {
+          const c = at(d);
+          assert.ok(c && (c.nx * q.tz - c.nz * q.tx) * d < 0, `${r.id} at ${s}: the wall ${d} m aside pushes back onto the road`);
+        }
+      }
+    }
+  }
+});
+
 test('a flood of 1 m steps from every road never reaches open country', () => {
   /** A body 1.1 m wide, far narrower than any car, against the game's own colliders. */
   const solid = new Colliders([], fencedWorld.boxes);
   // The flood walks on the ground. In a tunnel that is the mountain over it, where nobody gets from the road.
   const inTunnel = (x, z) => g.roads.boreRoofAt(x, z) > -Infinity;
   const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
+  /** What nobody drives up, meters of rise in one step of 1 m: the rock over a tunnel's mouth. */
+  const CLIFF = 3;
   const seeds = [];
   for (const r of g.roads.roads) {
     for (let s = 20; s < r.path.length - 20; s += Math.max(40, r.path.length / 8)) {
       if (r.lifted && r.liftAt(s) > 1.2) continue;
       const q = r.path.sample(s);
-      if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3 || r.boreAt(s)) continue;
+      if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3 || r.boreAt(s) || g.hf.at(q.x, q.z) > r.heightAt(s) + CLIFF) continue;
       seeds.push({ x: Math.round(q.x), z: Math.round(q.z), y: g.hf.at(q.x, q.z), road: r.id });
     }
   }
@@ -711,7 +730,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
     for (const [dx, dz] of dirs) {
       const [nx, nz] = [cx + dx, cz + dz];
       if (Math.abs(nx) >= H || Math.abs(nz) >= H || seen[(nz + H) * N + nx + H]) continue;
-      if (!blocked(nx, nz, cy)) stack.push(nx, nz);
+      if (g.hf.at(nx, nz) < cy + CLIFF && !blocked(nx, nz, cy)) stack.push(nx, nz);
     }
   }
   /** The ground under a raised road is inside the fences too. */
