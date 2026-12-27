@@ -461,6 +461,7 @@ export const LANDMARK_MODELS = [];
  */
 export const placeHarbors = null;
 export const placeTala = null;
+export const placeRyumon = null;
 /** Nor any high country (`kuroshio/okuyama.js`). @type {typeof import('./kuroshio/okuyama.js').placeOkuyama | null} */
 export const placeOkuyama = null;
 /** Nor a resort (`kuroshio/resort.js`). @type {typeof import('./kuroshio/resort.js').placeResort | null} */
@@ -581,7 +582,7 @@ const STREETS = cityStreets({
  * out to the expressway and beyond, `port` and `industrial` warehouses and yards, or null for
  * the countryside.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | null}
  */
 export function cityStyle(x, z) {
   if (inNaikan(x, z, 30)) return 'downtown';

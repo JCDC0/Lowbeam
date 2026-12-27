@@ -15,6 +15,7 @@ export { COAST, ISLANDS } from './coast.js';
 export { LANDMARK_MODELS } from './landmarks.js';
 export { placeHarbors } from './harbors.js';
 export { placeTala } from './tala.js';
+export { placeRyumon } from './ryumon.js';
 export { placeOkuyama } from './okuyama.js';
 export { placeResort } from './resort.js';
 
@@ -725,10 +726,10 @@ export const LOT_ROADS = ROADS.map((r) => r.id);
  * Building style at (x, z): the first district polygon that contains the point, else midtown inside
  * the city hull, else null.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | null}
  */
 export function cityStyle(x, z) {
-  for (const q of D.QUARTERS) if (inPolygon(q.polygon, x, z)) return /** @type {'tala'} */ (q.style);
+  for (const q of D.QUARTERS) if (inPolygon(q.polygon, x, z)) return /** @type {'tala' | 'ryumon'} */ (q.style);
   for (const d of D.DISTRICTS) {
     if (inPolygon(d.polygon, x, z)) {
       return /** @type {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial'} */ (d.style);

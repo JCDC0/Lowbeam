@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeTala } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeRyumon, placeTala } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -46,7 +46,7 @@ import { SKIRT, ELEVATED, BORE } from './roads.js';
  * `kind` is block, tower, apartment, house, konbini, warehouse, garage, factory, garden, store or yard; `roof` is flat,
  * pitched, shed or saw.
  * @typedef {{ x: number, z: number, y: number, yaw: number, w: number, d: number, h: number, kind: string, roof: string, seed: number, sign: number,
- *   plinth?: number, lean?: number[], sides?: [boolean, boolean], plot?: import('./plots.js').Plot,
+ *   plinth?: number, lean?: number[], sides?: [boolean, boolean], corner?: [boolean, boolean], plot?: import('./plots.js').Plot,
  *   cars?: { u: number, v: number }[],
  *   trees?: { u: number, v: number, s: number, kind: number }[],
  *   bench?: { u: number, v: number, alongZ: boolean },
@@ -210,6 +210,13 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   if (tala && harbors) {
     harbors.streetLife.push(...tala.life);
     harbors.clutter.push(...tala.clutter);
+  }
+  const ryumon = placeRyumon && harbors ? placeRyumon(ground, buildings, { circles, boxes, solidBoxes, lights }) : null;
+  if (ryumon && harbors) {
+    harbors.streetLife.push(...ryumon.life);
+    harbors.clutter.push(...ryumon.clutter);
+    harbors.temple = ryumon.temple;
+    harbors.firecrackers = ryumon.firecrackers;
   }
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) {

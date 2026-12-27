@@ -31,6 +31,8 @@ import { OilSlicks } from './world/oil.js';
 import { OilView } from './world/oil-view.js';
 import { Clutter } from './world/clutter.js';
 import { ClutterView } from './world/clutter-view.js';
+import { Firecrackers } from './race/firecrackers.js';
+import { homeShape, isTangHome } from './world/homes.js';
 import { addPoison, stepPoison } from './vehicles/poison.js';
 import { battered, bodyCost, crash, mendBody, mendTires, rise, spikeTires } from './vehicles/damage.js';
 import { playerFit } from './traffic/spasm.js';
@@ -241,6 +243,26 @@ export class Drive {
     this.clutter = new Clutter(world.scatter.clutter || []);
     this.clutterView = new ClutterView(world.root, this.clutter);
     world.add(this.clutterView.group);
+    this.firecrackers = new Firecrackers(world.scatter.harbors?.firecrackers || []);
+    /** @type {{ x: number, y: number, z: number, wait: number }[]} */
+    this.steamVents = [];
+    let steamIdx = 0;
+    for (const b of world.scatter.buildings || []) {
+      if (!isTangHome(b)) continue;
+      const design = homeShape(b).design;
+      if (design !== 'restaurant' && design !== 'noodle') continue;
+      if (steamIdx++ % 2 !== 0) continue;
+      this.steamVents.push({
+        x: b.x + Math.sin(b.yaw) * (b.d * 0.5 + 0.15),
+        y: b.y + 2.4,
+        z: b.z + Math.cos(b.yaw) * (b.d * 0.5 + 0.15),
+        wait: (steamIdx * 0.37) % 1.4,
+      });
+    }
+    /** @type {{ slot: number, x: number, z: number, left: number }[]} */
+    this.steamPuffs = [];
+    this.incenseWait = 0;
+    this.fcFxWait = 0;
     this.breakerProvoke = false;
     this.suppressTakedownBanner = false;
     this.suppressStartBanner = false;
@@ -516,7 +538,8 @@ export class Drive {
     const roads = world.ground.roads;
     /** Whether a point hides a car: inside a building, or under the hillside (outside a bore or portal hole). @param {number} x @param {number} z @param {number} y */
     this.solid = (x, z, y) => this.colliders.solidAt(x, z, y) || (terrain.at(x, z) > y + 0.5 && !(roads.hasBores && (roads.boreAt(x, z, y) || world.ground.inHole(x, z))));
-    this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.solid, roads);
+    this.sightSolid = (x, z, y) => this.solid(x, z, y) || this.firecrackers.blocksAt(x, z, y);
+    this.traffic.clear = (a, b) => clearLine(a, { x: b.x, y: b.y ?? a.y, z: b.z }, this.sightSolid, roads);
     this.traffic.groundAt = (x, z, y) => world.ground.at(x, z, roads.hasBores && roads.boreAt(x, z, y) ? y : y + 1).h;
     this.oilView = new OilView(world.root, this.traffic.groundAt);
     this.traffic.hitWorld = (x, z, r, y) => {
@@ -731,7 +754,7 @@ export class Drive {
     const seenAt = dark ? DARK_SEEN[this.bay && !this.bay.lot.slope ? 'bay' : 'open'] : sightRange * (1 - this.arsenal.num('jammer').blind * this.jam);
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
-      const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && !this.traffic.fooled(a) && clearLine(a, s, this.solid);
+      const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && !this.traffic.fooled(a) && clearLine(a, s, this.sightSolid);
       return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
@@ -2093,10 +2116,17 @@ export class Drive {
     this.debrisView.update(this.debris);
     this.clutter.step(dt, s, this.traffic.agents, this.traffic.groundAt, this.traffic.hitWorld, { playerHandled: true, playerSpec: spec });
     for (const ev of this.clutter.takeEvents()) {
+      if (ev.kind === 'firecrackers') {
+        this.firecrackers.triggerNear(ev.x, ev.z, 10);
+        if (ev.by === 'player') this.bump(1.2);
+        continue;
+      }
       if (ev.coin) this.cash.drop(ev.x, ev.y + 0.6, ev.z, ev.vx, ev.vz);
       audio.clutter(ev.sound, { pan: panOf(s, ev.x, ev.z), speed: ev.speed, d: Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z), seen: this.soundClear(ev.x, ev.y, ev.z, s) });
       if (ev.by === 'player') this.bump(Math.min(4, 1.5 + ev.loss * 40));
     }
+    this.stepFirecrackers(dt, s);
+    this.stepSteam(dt, s);
     this.clutterView.update(this.clutter);
     const found = this.cash.step(dt, this.traffic.groundAt, s, this.traffic.agents, this.traffic.hitWorld, this.run.mods.reach);
     this.cashView.update(this.cash);
@@ -2108,6 +2138,139 @@ export class Drive {
       audio.cash();
     }
     this.oilView.update(this.oil);
+  }
+
+  /** @param {number} dt @param {any} s */
+  stepFirecrackers(dt, s) {
+    this.firecrackers.step(dt, s);
+    const puffs = this.damageFx.puffs;
+    for (const ev of this.firecrackers.takeEvents()) {
+      if (ev.type === 'triggered') {
+        this.world.streetLife?.setFirecrackerHung(ev.id, false);
+        audio.firecrackers(Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z), panOf(s, ev.x, ev.z), this.soundClear(ev.x, ev.y, ev.z, s));
+        for (let i = 0; i < 8; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const r = Math.random() * 6;
+          puffs.smoke({
+            x: ev.x + Math.cos(ang) * r,
+            y: ev.y + 1.2 + Math.random() * 1.4,
+            z: ev.z + Math.sin(ang) * r,
+            vy: 0.45 + Math.random() * 0.4,
+            life: 2.8,
+            alpha: 0.56,
+            s0: 1.8,
+            s1: 5.0,
+            c0: [0.84, 0.84, 0.86],
+            c1: [0.72, 0.72, 0.76],
+            groundY: ev.y,
+          });
+        }
+      } else if (ev.type === 'respawn') {
+        this.world.streetLife?.setFirecrackerHung(ev.id, true);
+      }
+    }
+    this.fcFxWait -= dt;
+    if (this.fcFxWait > 0) return;
+    this.fcFxWait = 0.08;
+    for (const fc of this.firecrackers.active()) {
+      if (Math.hypot(fc.x - s.x, fc.z - s.z) > 160) continue;
+      if (fc.burnLeft > 0) {
+        for (let i = 0; i < 3; i++) {
+          const spread = (Math.random() - 0.5) * fc.hw * 1.2;
+          const ox = fc.x + Math.cos(fc.yaw) * spread;
+          const oz = fc.z - Math.sin(fc.yaw) * spread;
+          const paper = i === 0;
+          puffs.ember({
+            x: ox,
+            y: fc.y + 1.2 + Math.random() * 2.8,
+            z: oz,
+            vx: (Math.random() - 0.5) * 4.5,
+            vy: paper ? 1.2 + Math.random() * 2.0 : 2.2 + Math.random() * 3.0,
+            vz: (Math.random() - 0.5) * 4.5,
+            life: paper ? 0.9 : 0.45,
+            size: paper ? 0.14 : 0.09,
+            color: paper ? [1.7, 0.14, 0.08] : [2.0, 1.35, 0.4],
+          });
+        }
+      }
+      if (fc.smokeLeft > 0) {
+        const ang = Math.random() * Math.PI * 2;
+        const r = Math.random() * 11;
+        puffs.smoke({
+          x: fc.x + Math.cos(ang) * r,
+          y: fc.y + 0.9 + Math.random() * 1.6,
+          z: fc.z + Math.sin(ang) * r,
+          vy: 0.45 + Math.random() * 0.35,
+          life: 2.2,
+          alpha: 0.52,
+          s0: 1.6,
+          s1: 4.8,
+          c0: [0.85, 0.85, 0.88],
+          c1: [0.74, 0.74, 0.78],
+          groundY: fc.y,
+        });
+      }
+    }
+  }
+
+  /** @param {number} dt @param {any} s */
+  stepSteam(dt, s) {
+    const puffs = this.damageFx.puffs;
+    for (let i = this.steamPuffs.length - 1; i >= 0; i--) {
+      const p = this.steamPuffs[i];
+      p.left -= dt;
+      if (p.left <= 0 || Math.hypot(p.x - s.x, p.z - s.z) > 90) {
+        puffs.killSmoke(p.slot);
+        this.steamPuffs[i] = this.steamPuffs[this.steamPuffs.length - 1];
+        this.steamPuffs.pop();
+      }
+    }
+    for (const v of this.steamVents) {
+      if (Math.hypot(v.x - s.x, v.z - s.z) > 90) continue;
+      v.wait -= dt;
+      if (v.wait > 0 || this.steamPuffs.length >= 14) continue;
+      const slot = puffs.smoke({
+        x: v.x,
+        y: v.y,
+        z: v.z,
+        vx: 0,
+        vy: 0.55,
+        vz: 0,
+        life: 2.6,
+        alpha: 0.3,
+        s0: 0.32,
+        s1: 1.35,
+        c0: [0.94, 0.96, 0.98],
+        c1: [0.86, 0.88, 0.92],
+        drag: 0.7,
+        groundY: v.y - 2.4,
+      });
+      this.steamPuffs.push({ slot, x: v.x, z: v.z, left: 3.4 });
+      v.wait = 1.6 + Math.random() * 0.9;
+    }
+    const burner = this.world.scatter.harbors?.temple?.burnerAt;
+    if (burner && Math.hypot(burner[0] - s.x, burner[2] - s.z) <= 90) {
+      this.incenseWait -= dt;
+      if (this.incenseWait <= 0) {
+        this.incenseWait = 0.9;
+        puffs.smoke({
+          x: burner[0],
+          y: burner[1],
+          z: burner[2],
+          vx: 0,
+          vy: 0.65,
+          vz: 0,
+          life: 2.8,
+          alpha: 0.22,
+          s0: 0.16,
+          s1: 0.85,
+          c0: [0.92, 0.92, 0.95],
+          c1: [0.8, 0.8, 0.84],
+          drag: 0.75,
+          groundY: burner[1] - 1.5,
+        });
+      }
+    }
   }
 
   /** Takes the player's car out of the world. */
@@ -2331,6 +2494,10 @@ export class Drive {
     this.debris.clear();
     this.clutter.reset();
     this.clutterView.update(this.clutter);
+    this.firecrackers.reset();
+    for (const fc of this.firecrackers.list) this.world.streetLife?.setFirecrackerHung(fc.id, true);
+    for (const p of this.steamPuffs) this.damageFx.puffs.killSmoke(p.slot);
+    this.steamPuffs.length = 0;
     this.cash.clear();
     this.boxes.clear();
     if (!this.parked) {

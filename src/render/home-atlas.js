@@ -9,13 +9,14 @@ import { makeRng } from '../core/rng.js';
 import { FONT, heavyText } from './fonts.js';
 
 /** Blocks across and down, and texels in a block. */
-export const HOME_ATLAS = { w: 128, h: 768, block: 4, span: 8 };
+export const HOME_ATLAS = { w: 128, h: 1088, block: 4, span: 8 };
 
 /** Strips: first row and rows, in blocks, and how many meters of wall, slope or ground their height is. @type {Record<string, [number, number, number]>} */
 export const STRIPS = {
   plaster: [0, 28, 3], siding: [28, 32, 3], boards: [60, 32, 3], stone: [92, 32, 3], kawara: [124, 36, 5], seam: [160, 24, 5],
   lattice: [184, 28, 2.5], cblock: [212, 20, 1.5], slats: [232, 16, 1], gravel: [248, 16, 2], concrete: [264, 16, 2], drain: [280, 8, 0.5], glass: [494, 17, 1],
   tin: [512, 24, 3], plywood: [536, 24, 3], hollow: [560, 20, 2], planks: [580, 24, 3], tarp: [604, 12, 1.5],
+  greenTile: [768, 24, 3], goldTile: [792, 24, 3], redLattice: [816, 22, 2.2], redPlaster: [838, 20, 3], creamPlaster: [858, 20, 3],
 };
 
 /** Tiles: column, row, columns and rows, in blocks. @type {Record<string, [number, number, number, number]>} */
@@ -37,6 +38,35 @@ export const TILES = {
   signMabuhay: [0, 708, 64, 20], signTindahan: [64, 708, 64, 20],
   signIsda: [0, 728, 64, 20], signVulcanizing: [64, 728, 64, 20],
   signLoadDito: [0, 748, 64, 20], signBida: [64, 748, 64, 20],
+  shopGoods0: [0, 878, 64, 36], shopDucks: [64, 878, 64, 36],
+  tangWinDark: [0, 914, 32, 30], tangWinWarm: [32, 914, 32, 30], tangWinShut: [64, 914, 32, 30],
+  tangDoorRed: [96, 914, 16, 30], tangDoorOpen: [112, 914, 16, 30],
+  tangLantern: [0, 944, 16, 16], tangAwning: [16, 944, 48, 16], tangHerbShelf: [64, 944, 32, 16], tangCounter: [96, 944, 32, 16],
+  signTangTea: [0, 960, 64, 21], signTangPawn: [64, 960, 64, 21],
+  signTangDuck: [0, 981, 64, 21], signTangHerb: [64, 981, 64, 21],
+  signTangGuild: [0, 1002, 64, 21], signTangNoodle: [64, 1002, 64, 21],
+  wallSign0: [0, 1024, 32, 32], wallSign1: [32, 1024, 32, 32], wallSign2: [64, 1024, 32, 32], wallSign3: [96, 1024, 32, 32],
+  wallSign4: [0, 1056, 32, 32], wallSign5: [32, 1056, 32, 32], wallSign6: [64, 1056, 32, 32], wallSign7: [96, 1056, 32, 32],
+};
+
+export const WALL_SIGN_TEXTS = {
+  wallSign0: '茶',
+  wallSign1: '酒',
+  wallSign2: '福',
+  wallSign3: '麵',
+  wallSign4: '藥堂',
+  wallSign5: '當押',
+  wallSign6: '烤鴨',
+  wallSign7: '龍門',
+};
+
+export const TANG_SIGN_TEXTS = {
+  signTangTea: '福春茶樓',
+  signTangPawn: '老王當押',
+  signTangDuck: '中華酒家',
+  signTangHerb: '廣東藥堂',
+  signTangGuild: '龍門會館',
+  signTangNoodle: '香味麵館',
 };
 
 /** Where a strip's height `t` (0 its foot, 1 its top) lies in the texture. @param {string} name @param {number} t */
@@ -605,4 +635,258 @@ function paintTala(g, ge) {
   paintSign('signVulcanizing', 'VULCANIZING', '#bf3722', '#f2c630', '#f7f3ea', '#3c100a', '#e05030', 'tire');
   paintSign('signLoadDito', 'LOAD DITO', '#1a8446', '#ffe458', '#fff4b0', '#0c3a20', '#2cc46c', 'bars');
   paintSign('signBida', 'BIDA', '#982060', '#ffe066', '#fff8ee', '#3c0b24', '#de4092');
+
+  const colorStrip = (name, f) => {
+    const [y0, rows] = STRIPS[name];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < HOME_ATLAS.w; x++) on(g, f(x, y, rows), x, y0 + y, 1, 1);
+  };
+  const rgb = (r, gr, bl) => `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(gr)))},${Math.max(0, Math.min(255, Math.round(bl)))})`;
+  const rrng = makeRng(888);
+
+  colorStrip('greenTile', (x, y) => {
+    const rib = [1.14, 1.32, 0.88, 0.56][x % 4];
+    const course = y % 4 === 3 ? 0.52 : y % 4 === 0 ? 1.12 : 0.94;
+    const glaze = x % 4 === 1 && y % 4 === 0 ? 34 : 0;
+    const n = rrng.range(-5, 5);
+    return rgb(26 * rib * course + glaze + n, 118 * rib * course + glaze + n, 76 * rib * course + glaze * 0.7 + n);
+  });
+  colorStrip('goldTile', (x, y) => {
+    const rib = [1.12, 1.3, 0.86, 0.58][x % 4];
+    const course = y % 4 === 3 ? 0.54 : y % 4 === 0 ? 1.1 : 0.94;
+    const glaze = x % 4 === 1 && y % 4 === 0 ? 28 : 0;
+    const n = rrng.range(-6, 6);
+    return rgb(206 * rib * course + glaze + n, 152 * rib * course + glaze * 0.8 + n, 38 * rib * course + glaze * 0.4 + n);
+  });
+  colorStrip('redLattice', (x, y, rows) => {
+    if (y < 2 || y >= rows - 2 || y === Math.floor(rows / 2)) return rgb(158, 28, 24);
+    const dx = x % 8;
+    const dy = (y - 2) % 8;
+    const bar = dx === 0 || dy === 0 || Math.abs(dx - dy) === 0 || dx + dy === 7;
+    if (bar) return rgb(172 + rrng.range(-8, 8), 32, 26);
+    return rgb(38, 12, 12);
+  });
+  colorStrip('redPlaster', (x, y, rows) => {
+    const dado = y > rows - 4 ? 0.74 : 1;
+    const band = y === 0 ? 1.14 : y === rows - 4 ? 0.82 : 1;
+    const n = rrng.range(-7, 7);
+    const stain = y > rows - 6 && (x * 7) % 19 === 0 ? -16 : 0;
+    return rgb((156 + n + stain) * dado * band, (38 + n * 0.5) * dado * band, (32 + n * 0.4) * dado * band);
+  });
+  colorStrip('creamPlaster', (x, y, rows) => {
+    const dado = y > rows - 4 ? 0.76 : 1;
+    const band = y === rows - 4 ? 0.86 : 1;
+    const n = rrng.range(-6, 6);
+    return rgb((228 + n) * dado * band, (206 + n) * dado * band, (166 + n) * dado * band);
+  });
+
+  tile('shopGoods0', (put, lit, w, h) => {
+    put('#5c1614', 0, 0, w, h);
+    put('#321c12', 2, 2, w - 4, h - 4);
+    lit('#d49644', 2, 2, w - 4, h - 4);
+    const jars = ['#c82820', '#d8a62a', '#268468', '#2c649c', '#f2e8ce', '#b84220'];
+    for (const sy of [11, 21, 30]) {
+      put('#7a3e22', 2, sy, w - 4, 2);
+      lit('#000000', 2, sy, w - 4, 2);
+      for (let x = 4; x < w - 5; x += 5) {
+        const jh = 4 + (x % 3);
+        const col = jars[(x + sy) % jars.length];
+        put(col, x, sy - jh, 3, jh);
+        put('#f4d87a', x, sy - jh, 3, 1);
+        ge.globalAlpha = 0.25;
+        lit(col, x, sy - jh, 3, jh);
+        ge.globalAlpha = 1;
+      }
+    }
+    put('#d8a62a', 20, 2, 2, h - 4);
+    put('#d8a62a', 42, 2, 2, h - 4);
+    lit('#000000', 20, 2, 2, h - 4);
+    lit('#000000', 42, 2, 2, h - 4);
+    put('#8e1a18', 0, 0, w, 2);
+    put('#8e1a18', 0, h - 2, w, 2);
+    lit('#000000', 0, 0, w, 2);
+    lit('#000000', 0, h - 2, w, 2);
+  });
+
+  tile('shopDucks', (put, lit, w, h) => {
+    put('#6e1612', 0, 0, w, h);
+    put('#2e1a12', 2, 2, w - 4, h - 4);
+    lit('#ffb458', 2, 2, w - 4, h - 4);
+    put('#d0d4d8', 2, 6, w - 4, 2);
+    lit('#000000', 2, 6, w - 4, 2);
+    for (let x = 6; x < w - 7; x += 9) {
+      put('#d0d4d8', x + 2, 8, 1, 4);
+      put('#8a2c12', x + 1, 12, 4, 3);
+      put('#b84418', x, 14, 6, 9);
+      put('#d96822', x + 1, 16, 3, 5);
+      put('#7a220c', x + 2, 23, 2, 4);
+      lit('#b84818', x, 14, 6, 9);
+    }
+    put('#8c6844', 2, 29, w - 4, 5);
+    lit('#000000', 2, 29, w - 4, 5);
+    put('#e2c8a2', 8, 28, 12, 2);
+    put('#e2c8a2', 28, 28, 12, 2);
+    put('#e2c8a2', 46, 28, 12, 2);
+    put('#8e1a18', 2, 2, 1, h - 4);
+    put('#8e1a18', w - 3, 2, 1, h - 4);
+    put('#d8a62a', 31, 2, 2, h - 4);
+    lit('#000000', 31, 2, 2, h - 4);
+  });
+
+  const tangWin = (name, litCol, shutters = false) => tile(name, (put, lit, w, h) => {
+    put('#7c1814', 0, 0, w, h);
+    if (shutters) {
+      for (const sx of [2, 17]) {
+        put('#5c341e', sx, 2, 13, h - 4);
+        for (let y = 4; y < h - 4; y += 3) {
+          put('#7c4c2e', sx + 1, y, 11, 1);
+          put('#341c10', sx + 1, y + 1, 11, 1);
+        }
+      }
+      put('#2a160c', 15, 2, 2, h - 4);
+      return;
+    }
+    put(litCol ? '#8c5e28' : '#1c2026', 2, 2, w - 4, h - 4);
+    if (litCol) lit(litCol, 2, 2, w - 4, h - 4);
+    for (let x = 2; x < w - 2; x += 6) { put('#8c1e18', x, 2, 1, h - 4); lit('#000000', x, 2, 1, h - 4); }
+    for (let y = 2; y < h - 2; y += 6) { put('#8c1e18', 2, y, w - 4, 1); lit('#000000', 2, y, w - 4, 1); }
+    put('#a6261e', 15, 1, 2, h - 2);
+    lit('#000000', 15, 1, 2, h - 2);
+  });
+  tangWin('tangWinDark', '', false);
+  tangWin('tangWinWarm', '#ffad4c', false);
+  tangWin('tangWinShut', '', true);
+
+  tile('tangDoorRed', (put, _lit, w, h) => {
+    put('#4a1210', 0, 0, w, h);
+    put('#9c1e1a', 1, 1, w - 2, h - 1);
+    put('#4a1210', 7, 1, 2, h - 1);
+    for (const x of [3, 5, 10, 12]) for (const y of [4, 8, 22, 26]) put('#e8c03c', x, y, 1, 1);
+    put('#e8c03c', 4, 15, 2, 2);
+    put('#e8c03c', 10, 15, 2, 2);
+  });
+  tile('tangDoorOpen', (put, lit, w, h) => {
+    put('#7c1614', 0, 0, w, h);
+    put('#28160c', 2, 2, w - 4, h - 2);
+    lit('#ffb85c', 2, 4, w - 4, h - 10);
+    put('#b8241c', 2, 2, w - 4, 5);
+    lit('#000000', 2, 2, w - 4, 5);
+    put('#e8c03c', 3, 4, 10, 1);
+    put('#6e3a20', 2, h - 9, w - 4, 9);
+    lit('#000000', 2, h - 9, w - 4, 9);
+  });
+  tile('tangLantern', (put, lit, w, h) => {
+    put('#c81c14', 0, 0, w, h);
+    lit('#ff3e18', 0, 0, w, h);
+    for (let x = 2; x < w; x += 3) {
+      put('#8c120c', x, 0, 1, h);
+      lit('#b81e0c', x, 0, 1, h);
+    }
+    put('#e8be34', 0, 0, w, 2);
+    put('#e8be34', 0, h - 2, w, 2);
+  });
+  tile('tangAwning', (put, _lit, w, h) => {
+    for (let x = 0; x < w; x += 6) {
+      put('#b81e18', x, 0, 4, h);
+      put('#e4b838', x + 4, 0, 2, h);
+    }
+    put('#8e1410', 0, h - 2, w, 2);
+  });
+  tile('tangHerbShelf', (put, lit, w, h) => {
+    put('#3a2012', 0, 0, w, h);
+    lit('#7a4822', 1, 1, w - 2, h - 2);
+    for (let y = 1; y < h - 1; y += 3) for (let x = 1; x < w - 1; x += 4) {
+      put('#6a3c20', x, y, 3, 2);
+      put('#e0c482', x + 1, y, 1, 1);
+    }
+  });
+  tile('tangCounter', (put, _lit, w, h) => {
+    put('#5c1614', 0, 0, w, h);
+    put('#8a201a', 1, 2, w - 2, h - 4);
+    put('#e2b838', 1, 2, w - 2, 1);
+    put('#e2b838', 1, h - 3, w - 2, 1);
+    for (let x = 8; x < w; x += 8) put('#5c1614', x, 2, 1, h - 4);
+  });
+
+  const paintTangSign = (name, text, bg, border, ink, glow) => {
+    const [x0, y0, w, h] = TILES[name];
+    const px = x0 * B;
+    const py = y0 * B;
+    const pw = w * B;
+    const ph = h * B;
+    g.fillStyle = bg;
+    g.fillRect(px, py, pw, ph);
+    g.strokeStyle = border;
+    g.lineWidth = 5;
+    g.strokeRect(px + 4, py + 4, pw - 8, ph - 8);
+    g.save();
+    g.font = `700 42px ${FONT.jp}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = ink;
+    g.fillText(text, px + pw / 2, py + ph / 2 + 2, pw - 28);
+    g.restore();
+    ge.fillStyle = glow;
+    ge.globalAlpha = 0.28;
+    ge.fillRect(px + 4, py + 4, pw - 8, ph - 8);
+    ge.globalAlpha = 1;
+    ge.save();
+    ge.font = `700 42px ${FONT.jp}`;
+    ge.textAlign = 'center';
+    ge.textBaseline = 'middle';
+    ge.fillStyle = ink;
+    ge.fillText(text, px + pw / 2, py + ph / 2 + 2, pw - 28);
+    ge.restore();
+  };
+
+  paintTangSign('signTangTea', TANG_SIGN_TEXTS.signTangTea, '#8c1414', '#e8be38', '#ffe074', '#b82018');
+  paintTangSign('signTangPawn', TANG_SIGN_TEXTS.signTangPawn, '#1c1816', '#e2b838', '#ffd85c', '#584018');
+  paintTangSign('signTangDuck', TANG_SIGN_TEXTS.signTangDuck, '#a81814', '#ffd854', '#fff0a4', '#d82e18');
+  paintTangSign('signTangHerb', TANG_SIGN_TEXTS.signTangHerb, '#144c34', '#e2b838', '#ffe074', '#186844');
+  paintTangSign('signTangGuild', TANG_SIGN_TEXTS.signTangGuild, '#d8a62a', '#7c1410', '#580c08', '#d49a22');
+  paintTangSign('signTangNoodle', TANG_SIGN_TEXTS.signTangNoodle, '#9c1c14', '#f2c844', '#fff4cc', '#cc2e1a');
+
+  const wallRng = makeRng(0x5a119);
+  const paintWallSign = (name, text, bg, ink, border) => {
+    const [x0, y0, w, h] = TILES[name];
+    const px = x0 * B;
+    const py = y0 * B;
+    const pw = w * B;
+    const ph = h * B;
+    g.fillStyle = bg;
+    g.fillRect(px, py, pw, ph);
+    g.strokeStyle = border;
+    g.globalAlpha = 0.65;
+    g.lineWidth = 4;
+    g.strokeRect(px + 8, py + 8, pw - 16, ph - 16);
+    g.globalAlpha = 0.82;
+    g.save();
+    g.font = `700 ${text.length === 1 ? 82 : 52}px ${FONT.jp}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = ink;
+    if (text.length === 2) {
+      g.fillText(text[0], px + pw / 2, py + ph * 0.31, pw - 24);
+      g.fillText(text[1], px + pw / 2, py + ph * 0.71, pw - 24);
+    } else {
+      g.fillText(text, px + pw / 2, py + ph / 2 + 2, pw - 22);
+    }
+    g.restore();
+    for (let i = 0; i < 42; i++) {
+      g.fillStyle = bg;
+      g.globalAlpha = wallRng.range(0.12, 0.45);
+      g.fillRect(px + wallRng.int(0, pw - 8), py + wallRng.int(0, ph - 6), wallRng.int(3, 12), wallRng.int(2, 6));
+    }
+    g.globalAlpha = 1;
+    ge.fillStyle = '#000000';
+    ge.fillRect(px, py, pw, ph);
+  };
+
+  paintWallSign('wallSign0', WALL_SIGN_TEXTS.wallSign0, '#d2c6b0', '#8c2820', '#8c2820');
+  paintWallSign('wallSign1', WALL_SIGN_TEXTS.wallSign1, '#8e3028', '#e6dfd0', '#e6dfd0');
+  paintWallSign('wallSign2', WALL_SIGN_TEXTS.wallSign2, '#cfc2aa', '#96241e', '#96241e');
+  paintWallSign('wallSign3', WALL_SIGN_TEXTS.wallSign3, '#7c2a24', '#e4d8c4', '#e4d8c4');
+  paintWallSign('wallSign4', WALL_SIGN_TEXTS.wallSign4, '#cfc6b4', '#86261e', '#86261e');
+  paintWallSign('wallSign5', WALL_SIGN_TEXTS.wallSign5, '#7e3026', '#e6dfd0', '#e6dfd0');
+  paintWallSign('wallSign6', WALL_SIGN_TEXTS.wallSign6, '#d4c8b2', '#942820', '#942820');
+  paintWallSign('wallSign7', WALL_SIGN_TEXTS.wallSign7, '#8a2e26', '#e8dfd0', '#e8dfd0');
 }

@@ -40,6 +40,7 @@ import { lotRoofs } from './lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
+import { buildTemple } from './build-temple.js';
 import { OkuyamaView } from './build-okuyama.js';
 import { WatersView } from './build-waters.js';
 import { ResortView } from './build-resort.js';
@@ -212,6 +213,10 @@ export class World {
         w.streetLife = buildStreetLife(w.scatter.harbors.streetLife, w.grid);
         w.add(w.streetLife.group);
       }
+      if (w.scatter.harbors.temple) {
+        w.temple = buildTemple(w.scatter.harbors.temple, w.grid);
+        w.add(w.temple.group);
+      }
     }
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.ground.waters && (w.ground.waters.rivers.length || w.ground.waters.lakes.length || w.ground.waters.falls.length)) {
@@ -326,6 +331,8 @@ export class World {
     this.boats = null;
     /** @type {ReturnType<typeof buildStreetLife> | null} */
     this.streetLife = null;
+    /** @type {ReturnType<typeof buildTemple> | null} */
+    this.temple = null;
     /** @type {BreakerView | null} */
     this.breakers = null;
     /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */

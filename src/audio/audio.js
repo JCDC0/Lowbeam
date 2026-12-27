@@ -1206,6 +1206,12 @@ export class AudioSystem {
     const t = at ?? this.ctx.currentTime;
     this.weapons?.play(kind === 'count' ? 'beepCount' : 'beepGo', t, { ui: true, room: 0.08 });
   }
+
+  /** @param {number} d @param {number} pan @param {boolean} seen @param {number} [at] */
+  firecrackers(d, pan, seen, at) {
+    if (!this.built) return;
+    this.weapons?.play('firecrackers', at ?? this.ctx.currentTime, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.25 });
+  }
 }
 
 export const audio = new AudioSystem();

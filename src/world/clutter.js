@@ -33,6 +33,7 @@ export const CLUTTER = {
   neon: { mass: 18, w: 0.85, h: 1.65, d: 0.65, parts: 5, sound: 'tin' },
   trash: { mass: 6, w: 1.0, h: 0.75, d: 0.85, parts: 4, sound: 'plastic' },
   barrel: { mass: 44, w: 0.62, h: 0.92, d: 0.62, parts: 4, sound: 'tin' },
+  firecrackers: { mass: 2, w: 12, h: 4.4, d: 0.6, parts: 6, sound: 'plastic' },
 };
 
 /** @typedef {keyof typeof CLUTTER} ClutterKind */

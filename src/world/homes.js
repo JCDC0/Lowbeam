@@ -11,7 +11,8 @@
 /**
  * @typedef {{ kind: string, design: string, m: 1 | -1, vols: Record<string, Vol>, door: { x: number, z: number }, bay: { x0: number, x1: number, z: number } | null,
  *   floors: number, top: number, overhang?: number, yDeck?: number, roofTilt?: number, roofColor?: number, roofColor2?: number, wallColor?: number,
- *   blockColor?: number, sign?: string | null, tube?: 'green' | 'pink' | null, bulbAt?: { x: number, y: number, z: number } }} HomeShape
+ *   blockColor?: number, sign?: string | null, tube?: 'green' | 'pink' | null, bulbAt?: { x: number, y: number, z: number },
+ *   roofStrip?: 'greenTile' | 'goldTile', wallStrip?: 'redPlaster' | 'creamPlaster' }} HomeShape
  *   `bay` is the open place under the house or beside it where a car stands, `z` its back wall
  */
 
@@ -33,8 +34,23 @@ export const TALA_SIGNS = ['signMabuhay', 'signTindahan', 'signIsda', 'signVulca
 export const TALA_OVERHANG = 0.6;
 export const TALA_BULB_Y = 2.6;
 
+export const RYUMON_KINDS = ['tang'];
+export const TANG_DESIGNS = {
+  tang: ['teahouse', 'pawnshop', 'restaurant', 'herbalist', 'guildhall', 'noodle'],
+};
+export const TANG_SIGNS = ['signTangTea', 'signTangPawn', 'signTangDuck', 'signTangHerb', 'signTangGuild', 'signTangNoodle'];
+const TANG_SIGN_BY_DESIGN = /** @type {Record<string, string>} */ ({
+  teahouse: 'signTangTea',
+  pawnshop: 'signTangPawn',
+  restaurant: 'signTangDuck',
+  herbalist: 'signTangHerb',
+  guildhall: 'signTangGuild',
+  noodle: 'signTangNoodle',
+});
+const TANG_SET = new Set(RYUMON_KINDS);
+
 const TALA_SET = new Set(TALA_KINDS);
-const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS]);
+const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS, ...RYUMON_KINDS]);
 /** A block this small is an apartment house too. */
 const SMALL = { w: 14.1, d: 12.1, h: 18.9 };
 
@@ -54,6 +70,9 @@ const frac = (/** @type {number} */ v) => v - Math.floor(v);
 
 /** Whether a lot is one of the TALA harbor house kinds. @param {Building} b */
 export const isTalaHome = (b) => TALA_SET.has(b.kind);
+
+/** Whether a lot is a RYUMON Chinatown house. @param {Building} b */
+export const isTangHome = (b) => TANG_SET.has(b.kind);
 
 /** Whether people live in it. @param {Building} b */
 export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= SMALL.w && b.d <= SMALL.d && b.h <= SMALL.h);
@@ -77,6 +96,21 @@ export function homeBoxes(b) {
  * @param {Building} b @returns {BakeLight[]}
  */
 export function homeLights(b) {
+  if (isTangHome(b)) {
+    const s = tangShape(b);
+    if (!s.bulbAt) return [];
+    const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const [u, w] = [s.m * s.bulbAt.x, s.bulbAt.z];
+    const warm = (b.seed >>> 0) % 3 === 0 ? [1.72, 0.48, 0.24] : [1.62, 0.88, 0.34];
+    return [{
+      x: b.x + u * c + w * sn,
+      y: b.y + s.bulbAt.y,
+      z: b.z - u * sn + w * c,
+      c: warm,
+      range: 5.5,
+      spot: 0,
+    }];
+  }
   if (!isTalaHome(b)) return [];
   const s = talaShape(b);
   if (!s.bulbAt) return [];
@@ -252,7 +286,104 @@ function talaShape(b) {
 }
 
 /** @param {Building} b @returns {HomeShape} */
+function tangShape(b) {
+  const s = b.seed >>> 0;
+  const m = s & 1 ? 1 : -1;
+  const [hw, hd] = [b.w / 2, b.d / 2];
+  const vol = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {number} */ y0, /** @type {number} */ y1) => ({ x0, x1, z0, z1, y0, y1 });
+  const design = TANG_DESIGNS.tang[(s >> 1) % TANG_DESIGNS.tang.length];
+  const spread = frac((s + 1) * PHI);
+  const roofStrip = ((s >> 2) % 3 === 0) ? 'goldTile' : 'greenTile';
+  const wallStrip = design === 'pawnshop' || ((s >> 3) & 1) ? 'creamPlaster' : 'redPlaster';
+  const sign = TANG_SIGN_BY_DESIGN[design] ?? 'signTangTea';
+  const gH = 3.2;
+
+  if (design === 'teahouse') {
+    const f2 = gH + 2.75 + 2.65 + spread * 0.25;
+    const top = f2 + 1.35;
+    return {
+      kind: 'tang', design, m, floors: 3, top, roofStrip, wallStrip, sign, bay: null,
+      door: { x: hw * 0.35, z: hd - 0.65 },
+      bulbAt: { x: 0, y: 2.9, z: hd - 0.22 },
+      vols: {
+        g: vol(-hw, hw, -hd, hd - 0.65, 0, gH),
+        u: vol(-hw, hw, -hd, hd - 0.95, gH, f2),
+      },
+    };
+  }
+  if (design === 'pawnshop') {
+    const f3 = 3.0 + 2.55 + 2.55 + 2.45 + spread * 0.25;
+    const top = f3 + 1.45;
+    const sideIn = Math.min(0.45, Math.max(0.18, b.w * 0.06));
+    return {
+      kind: 'tang', design, m, floors: 4, top, roofStrip, wallStrip: 'creamPlaster', sign, bay: null,
+      door: { x: 0, z: hd - 0.5 },
+      bulbAt: { x: 0, y: 2.75, z: hd - 0.18 },
+      vols: {
+        g: vol(-hw + sideIn, hw - sideIn, -hd, hd - 0.5, 0, f3),
+      },
+    };
+  }
+  if (design === 'restaurant') {
+    const mainTop = gH + 2.75 + 2.65 + spread * 0.2;
+    const towerTop = mainTop + 1.95;
+    const top = towerTop + 1.45;
+    const tx0 = hw - Math.min(3.3, b.w * 0.44);
+    return {
+      kind: 'tang', design, m, floors: 3, top, roofStrip, wallStrip: 'redPlaster', sign, bay: null,
+      door: { x: -hw * 0.32, z: hd - 0.62 },
+      bulbAt: { x: -hw * 0.2, y: 2.9, z: hd - 0.2 },
+      vols: {
+        g: vol(-hw, hw, -hd, hd - 0.62, 0, gH),
+        u: vol(-hw, tx0, -hd, hd - 0.62, gH, mainTop),
+        tower: vol(tx0, hw, -hd, hd - 0.45, gH, towerTop),
+      },
+    };
+  }
+  if (design === 'herbalist') {
+    const f1 = 3.1 + 2.65 + spread * 0.25;
+    const top = f1 + 1.4;
+    return {
+      kind: 'tang', design, m, floors: 2, top, roofStrip, wallStrip, sign, bay: null,
+      door: { x: 0, z: hd - 0.9 },
+      bulbAt: { x: 0, y: 2.8, z: hd - 0.35 },
+      vols: {
+        g: vol(-hw, hw, -hd, hd - 0.9, 0, 3.1),
+        u: vol(-hw, hw, -hd, hd - 0.6, 3.1, f1),
+      },
+    };
+  }
+  if (design === 'guildhall') {
+    const f2 = 3.25 + 2.75 + 2.7 + spread * 0.22;
+    const top = f2 + 1.45;
+    const bx = Math.min(2.15, b.w * 0.28);
+    return {
+      kind: 'tang', design, m, floors: 3, top, roofStrip: 'goldTile', wallStrip: 'redPlaster', sign, bay: null,
+      door: { x: 0, z: hd - 0.25 },
+      bulbAt: { x: 0, y: 3.0, z: hd - 0.08 },
+      vols: {
+        main: vol(-hw, hw, -hd, hd - 0.8, 0, f2),
+        portico: vol(-bx, bx, hd - 0.8, hd - 0.25, 0, f2 - 0.2),
+      },
+    };
+  }
+  const f1 = 3.15 + 2.65 + spread * 0.2;
+  const top = f1 + 2.25;
+  return {
+    kind: 'tang', design: 'noodle', m, floors: 2, top, roofStrip, wallStrip, sign, bay: null,
+    door: { x: hw * 0.32, z: hd - 0.6 },
+    bulbAt: { x: 0, y: 2.85, z: hd - 0.2 },
+    vols: {
+      g: vol(-hw, hw, -hd, hd - 0.6, 0, 3.15),
+      u: vol(-hw, hw, -hd, hd - 0.6, 3.15, f1),
+      rear: vol(-hw + 0.1, hw - 0.1, -hd + 0.1, -hd + Math.min(3.4, b.d * 0.42), f1, f1 + 1.9),
+    },
+  };
+}
+
+/** @param {Building} b @returns {HomeShape} */
 export function homeShape(b) {
+  if (TANG_SET.has(b.kind)) return tangShape(b);
   if (TALA_SET.has(b.kind)) return talaShape(b);
   const s = b.seed >>> 0;
   const m = s & 1 ? 1 : -1;
