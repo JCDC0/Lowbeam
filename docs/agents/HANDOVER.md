@@ -6,7 +6,7 @@ same branch.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 
-Everything is committed; 0.70.0 is pushed. 0.71.0 comes together on `overhaul/p34-try` (worktree `opus2`): the tunnels and their look, looked at in the game. Two Helium lanes run: `overhaul/p34-roads` (`agy1`) finishes the four mountain roads (grades, bends, pits), `overhaul/p34-tala` (`agy2`) builds the houses of TALA for 0.72.0. The lanes do not commit, so look at `git diff` there. A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
+Everything is committed; 0.71.0 is pushed. No lane runs: the Helium quota ended on 2026-12-27 in the middle of the three fishing ports of 0.72.0 (P34-2 Part A). What it wrote is the WIP commit on `overhaul/p34-ports` (worktree `agy2`; brief: Part A, still to do: its tests, a look at it in the game), on top of `overhaul/p34-tala`, where TALA's houses, jeepneys, tricycles and street life lie finished and on no map. After it: TALA's streets (Part C point 1 and 6). The lanes do not commit, so look at `git diff` there. A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
 
 1. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
 2. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1. Jc confirmed the regions on 2026-12-27. Part B (things that fly when hit) depends on nothing and runs beside 0.71.0.
@@ -50,6 +50,7 @@ Keys: 1 to 5 are the weapons found so far, U takes what a box holds and J leaves
 | Garage upgrades (0.27.0) | bought by script, the page seen; the prices are a guess |
 | The takedown camera (0.28.0), police that drive back to their lane (0.28.1) | seen on three roads by script |
 | Fixes from two reviews (0.48.1) | each has a test on the real Drive in Node or was measured; the banners' turns not seen on screen. Leaving through the menu stays free until the roguelike (Jc) |
+| Tunnels, mountain roads, chutes (0.71.0) | looked at by day, dusk, night and in a storm; a heat 5 chase through OKUYU by script, nobody left the tunnel. Not driven by hand, the echo not heard |
 | Houses with a shape and a plot (0.70.0) | looked at from the car in six streets by dusk and night |
 | Sea views, a wheel that is missed, a first weapon, police lamps, the sound's review (0.69.0) | looked at in the game but for the sound, which nobody has heard |
 | Powers by rarity, sprites, EMP, ghost, force field, explosions, police that keep up and arrest (0.68.0) | looked at in the game, driven by script; every wish has a verdict in `tasks/P32-2-coverage.md`. Nobody has driven or heard it |

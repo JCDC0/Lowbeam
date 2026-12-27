@@ -75,7 +75,7 @@ Kuroshio's are in `tasks/P1-5-design.md` and `tasks/P3-2-places.md`.
   the task. When `main` has moved, prepare the branch against `main` and run the checks again before it
   is merged.
 - Pure modules never import `three` or touch the DOM: `src/core/{mathx,rng}.js`, everything in
-  `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`; `src/vehicles/{specs,upgrades,surfaces,
+  `src/world/` except `build-*`, `props`, `gas-station`, `world`, `world-cache`, `clutter-view`; `src/vehicles/{specs,upgrades,surfaces,
   physics,gauges,thermal,exhaust,damage,crush,poison,nitrous,nitrous-earn,road-hold}.js`, `src/vehicles/bodies/*`, `src/audio/{tune-samples,turbo-samples,weapon-samples,hearing,engine-dsp,engine-gas,damage-samples,env,songs,
   soundtrack,library-rules,passby,contact-samples,siren,traffic-voices}.js`, `src/render/{resolution,takedown,warp,torn,ghost-path,field-cells,pool-grid,skid-rules,weather,daylight,tail-lamps}.js`, `src/police/{heli,units,heat,roadblock,director,sight,lights,dispatch,carrier}.js`,
   `src/race/*` (but the `-view` files), `src/traffic/{blasts,net,sim,kinds,manners,debris,break-up,parked,spasm}.js`, `src/ui/{route,radar}.js`, `layoutPursuit` in
@@ -169,7 +169,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
 | `src/world/homes.js`, `build-homes.js`, `src/render/home-atlas.js` | What people live in: its design, volumes and door (pure), how it is drawn, the one picture all of it is painted from |
-| `src/world/plots.js` | What stands round a house: walls, gates, hedges, carports, washing (pure) |
+| `src/world/plots.js` | What stands round a house: walls, gates, hedges, carports, washing (pure); never in the way into a lot |
+| `src/world/bores.js`, `build-bores.js` | Tunnels: lamps, darkness, the eye, fixtures (pure) and their meshes; `tools/bores.html` shows one |
+| `src/world/clutter.js`, `clutter-view.js` | Small things that fly apart when a car goes through them: rules and parts (pure), drawing |
 | `src/world/scatter.js` | Pure placement: lamps, trees, buildings, station furniture, lights, colliders |
 | `src/world/highway.js`, `build-highway.js`, `toll.js` | Barriers, rails, toll plazas, the toll meter |
 | `src/world/gantries.js`, `build-gantries.js` | Route 1's sign gantries before every exit and their green guide signs |
@@ -265,12 +267,19 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/import-glb.mjs`, `fbx.mjs` | Outside low poly models (.glb, or binary .fbx through `fbx.mjs`) into the game's model JSON: flat color per triangle from the model's palette texture or its material, flat normals, parts by hue and place or by material name (`paint`, `glass`, `lamp`, `tail`, `tire`, `rim`, `plate`, `trim`, `under`; a lamp's two halves kept together), scaled to a traffic kind with round wheels |
 | `assets/fonts/`, `tools/vendor-fonts.mjs` | The bundled OFL faces and the script that vendors them |
 | `assets/music/` | The recorded soundtrack in folders (Chase, Chill, LeisureRacing: a folder is a playlist) and `tracks.json`, the list the game plays from (the folders with the moods each plays for; each track's title, measured loudness, vocal flag) |
-| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
+| `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.70.0)
+## Current state (0.71.0)
 
-1203 tests pass; the type check is clean. By area:
+1222 tests pass; the type check is clean. By area:
+
+**The mountain has more than one way (0.71.0, Jc, `tasks/P34-1-mountain-roads-and-tunnels.md`), Kuroshio only.** KASUMI TUNNEL (0.9 km, bore 0.7 km) and OKUYU TUNNEL (1.7 km, bore 1.4 km) go through the mountain, SORA DOWNHILL (4.1 km) and KAEDE LINE (3.5 km) down it, 45 m bends at least, 14 pits.
+A road's `bores: [{ from, to }]` lie inside the mountain (`BORE` in `roads.js`; at least 9 m of rock over them, `checkBoreCover`). Such roads stand in `TUNNELS` and not in `ROADS`, or `terrain-shape.js` benches the mountain down to them. The terrain is the mountain over a bore, so **ask with a height**: `ground.at(x, z, y)`, `roads.boreAt(x, z, y)`; without one you get the mountain. The floor counts up to 3 m into the rock and 8.5 m up, or a corner of a car in the wall finds its ground 200 m higher.
+What stands on the mountain over a bore needs a foot (`footOverBores`), the walls are boxes 8 m thick (`placeBoreColliders`), fences leave only the mouth open (`inMouth`), sight ends at the rock (`clearLine`). `bores.js` (pure) and `build-bores.js` draw portal, vault, tiles, lamps, fans and phones; inside, the world's light sinks to 8 %, the eye adapts, engine and sirens ring (`BORE_AUDIO`), and both maps dash the road.
+Six chutes (`chute: true` in `SHORTCUTS`): gravel, `hw` 3.2, up to 24 %, straight through the zigzags with 12 m of flat where they cross a leg (`shapeChute`) and a jump; SHIRAMINE's two are white (`snow`). Only what `canTakeChute` says follows there: Rhino, Charger and interceptor; no civilian and no racer does.
+
+**Things that fly when they are hit (0.71.0), on no map yet.** `clutter.js` (pure) and `clutter-view.js`: stalls, carts, crates, barrels, laundry, neon signs, chairs, tables. A car goes through and loses little; `scatter.clutter` is the list, `__lowbeam.clutter('stall', 10)` puts some before the car.
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.71.0 (2026-12-27)
+
+The mountain has more than one way (Jc), built by two Helium lanes.
+
+- Two tunnels through the mountain: KASUMI and OKUYU, with lit portals, tiled walls, fans, emergency phones, darkness the eye gets used to and an echo. The police follow, and see nobody through rock.
+- Two fast roads down it, SORA DOWNHILL and KAEDE LINE, with seven pits each.
+- Six dirt chutes straight through the zigzags, with jumps, two of them in snow. Only interceptors and the heavy police cars follow there.
+- No garden wall stands in the way into a pit any more, and the picture is not torn before the first drive.
+- A test that compared a long list with an empty one took 120 GB of memory and the computer with it: never `deepEqual` a list that can be long.
+
 ## 0.70.0 (2026-12-27)
 
 Houses that are not boxes (Jc), built by an Opus lane.

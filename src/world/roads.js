@@ -1051,7 +1051,7 @@ export class RoadNetwork {
       const h = r.path.refine(bi, x, z, this._hit);
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       if (r.bores.length > 0 && r.boreAt(h.s)) {
-        if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
+        if (y === -Infinity || y > r.heightAt(h.s) + BORE.roof || ad > r.hwAt(h.s) + BORE.wall) continue;
       } else if (ad > r.hwAt(h.s) + margin) continue;
       if (r.lifted && r.liftAt(h.s) > ELEVATED && Math.abs(r.heightAt(h.s) - y) > 4) continue;
       if (level < Infinity && Math.abs(r.heightAt(h.s) - y) > level) continue;
