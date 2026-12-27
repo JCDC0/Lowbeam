@@ -10,6 +10,7 @@ Everything is committed; 0.73.0 is pushed. No lane runs: the Helium quota ended 
 
 1. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
 2. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1. Jc confirmed the regions on 2026-12-27. Part B (things that fly when hit) depends on nothing and runs beside 0.71.0.
+2b. **0.75.0, three towns in the city** (`tasks/P34-3-three-towns.md`; Jc, 2026-12-27): RYUMON (Chinatown), HANBIT (Koreatown) and HANAMACHI (an old Japanese town), as quarters on streets that exist. After Jc has playtested 0.74.0, and before JIUWAN, UMINCHU and GATE TWO.
 
 How a lane is started stands under "How the lanes run". The play harness for looking at the game by script is in `tools/shots/` of `briefs` (`boot.js`, `play68.js`, `go68.js`, git-ignored): load the page, take one screenshot to wake the hidden pane, evaluate `boot.js`, wait for `ready68()` to say `play`.
 
