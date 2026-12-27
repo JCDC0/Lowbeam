@@ -26,7 +26,7 @@ export function placeTala(ground, buildings, { circles, boxes, solidBoxes, light
   const life = [];
   /** @type {import('../clutter.js').ClutterPlace[]} */
   const clutter = [];
-  const roads = ground.roads.roads.filter((r) => r.def.tight);
+  const roads = ground.roads.roads.filter((r) => r.def.tight && r.surface !== 'wood');
   if (!roads.length) return { life, clutter };
   const rng = makeRng(0x7a1a);
   const homes = buildings.filter(isTalaHome);

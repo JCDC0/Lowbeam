@@ -579,6 +579,40 @@ export function laneAsphaltTexture(lanes, twoWay = false) {
   });
 }
 
+/** Weathered boards laid across the way, forty to the tile, each its own gray brown, with gaps, nails and two paler wheel tracks. */
+export function plankTexture() {
+  return cached('planks', () => {
+    const [W, H, N] = [256, 640, 40];
+    const t = makeCanvas(W, H);
+    const g = t.getContext('2d');
+    const rng = makeRng(77);
+    const tall = H / N;
+    for (let i = 0; i < N; i++) {
+      const y = i * tall;
+      const k = rng.range(0.78, 1.14);
+      g.fillStyle = `rgb(${Math.round(124 * k)},${Math.round(102 * k)},${Math.round(78 * k)})`;
+      g.fillRect(0, y, W, tall);
+      for (let j = 0; j < 9; j++) {
+        g.fillStyle = rng.chance(0.5) ? 'rgba(46,34,24,0.2)' : 'rgba(190,172,146,0.14)';
+        g.fillRect(rng.range(-30, W), y + rng.range(2, tall - 2), rng.range(30, 130), 1);
+      }
+      g.fillStyle = 'rgba(16,11,8,0.9)';
+      g.fillRect(0, y, W, 2);
+      if (rng.chance(0.3)) g.fillRect(rng.range(60, W - 60), y, 2, tall);
+      for (const x of [14, 86, 170, 242]) g.fillRect(x, y + tall / 2, 2, 2);
+    }
+    for (const x of [64, 192]) {
+      const worn = g.createLinearGradient(x - 26, 0, x + 26, 0);
+      worn.addColorStop(0, 'rgba(206,192,168,0)');
+      worn.addColorStop(0.5, 'rgba(206,192,168,0.22)');
+      worn.addColorStop(1, 'rgba(206,192,168,0)');
+      g.fillStyle = worn;
+      g.fillRect(x - 26, 0, 52, H);
+    }
+    return canvasTexture(t, { repeat: true, smooth: true });
+  });
+}
+
 /** Loose gravel (128 px) with two darker wheel ruts, loose-stone crown, pebbles and oil spots. */
 export function gravelTexture() {
   return cached('gravel', () => {

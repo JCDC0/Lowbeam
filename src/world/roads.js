@@ -10,6 +10,7 @@ import { WORLD_HALF } from './layout.js';
 
 /** Width of the sloped edge between the road top and the carved terrain beside it. */
 export const SKIRT = 1.2;
+const PLANK_SKIRT = 0.25;
 /** How far the carved terrain sits below the road surface. */
 export const SINK = 0.25;
 /** A road lifted more than this above its natural profile is on a deck, not on the ground. */
@@ -53,6 +54,8 @@ export class Road {
     this.hw = def.hw;
     /** Sidewalk width beside each edge; the ground counts it as road (flat at road height). */
     this.walk = def.walk || 0;
+    /** Width of the sloped edge: planks end where one sees them end. */
+    this.skirt = def.surface === 'wood' ? PLANK_SKIRT : SKIRT;
     this.priority = def.priority;
     this.path = new Path(def.points, { closed: !!def.closed, step: 2 });
     this.h = new Float32Array(this.path.n);
@@ -852,7 +855,7 @@ export class RoadNetwork {
       const bore = r.bores.length > 0 && r.boreAt(h.s);
       if (bore) {
         if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
-      } else if (ad > hw + SKIRT + extra) continue;
+      } else if (ad > hw + r.skirt + extra) continue;
       const deck = !bore && r.lifted && r.liftAt(h.s) > ELEVATED;
       if (deck && r.heightAt(h.s) > y + DECK_REACH) continue;
       // Cut where it comes onto another road, it still has its own edge that lies beside that one.
@@ -889,7 +892,7 @@ export class RoadNetwork {
     out.d = foundD;
     out.edge = edge;
     out.lift = found.liftAt(foundS);
-    out.h = found.heightAt(foundS, foundD) - (!foundBore && edge > 0 ? Math.min(1, edge / SKIRT) * SINK : 0);
+    out.h = found.heightAt(foundS, foundD) - (!foundBore && edge > 0 ? Math.min(1, edge / found.skirt) * SINK : 0);
     if (this.hasBores) out.bore = foundBore;
     return true;
   }

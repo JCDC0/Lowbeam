@@ -549,6 +549,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
 
   const streets = buildStreetIndex(ground);
   fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, signColors);
+  placeStilts();
   for (const b of out) {
     if (b.kind === 'tower' && b.h > TOWER_CAP) {
       const r = Math.hypot(b.w, b.d) / 2 + TOWER_NEAR + 16;
@@ -562,6 +563,54 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
     addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
   return out;
+
+  /** Houses on piles along the plank ways, their floors at the height of the planks, wherever the sea or the beach has room for one. */
+  function placeStilts() {
+    const rng = makeRng(SEED ^ 0x571);
+    for (const road of ground.roads.roads) {
+      if (road.surface !== 'wood') continue;
+      for (const side of [1, -1]) {
+        for (let s = 8; s < road.path.length - 8;) {
+          const w = rng.range(STILT.w[0], STILT.w[1]);
+          const d = rng.range(STILT.d[0], STILT.d[1]);
+          const q = road.path.sample(s + w / 2);
+          const [ax, az] = [q.tz * side, -q.tx * side];
+          const off = road.hw + TIGHT + 0.3 + d / 2;
+          const b = makeBuilding(rng, STILT, q.x + ax * off, q.z + az * off, Math.atan2(-ax, -az), w, d, STILT.h[0]);
+          // Around a bend the mask wants it a little farther out.
+          let ok = false;
+          for (let i = 0; !ok && i < 4; i++) {
+            ok = afloat(b) || fits(b);
+            if (!ok) [b.x, b.z] = [b.x + ax * 0.6, b.z + az * 0.6];
+          }
+          if (ok) {
+            add(b);
+            light(b, ax, az, lights, signColors);
+          }
+          s += ok ? w + rng.range(0.6, 5) : 3;
+        }
+      }
+    }
+  }
+
+  /** Whether a house stands all over water clear of everything else; puts it at the waterline with its piles down to the bed. @param {Building} b */
+  function afloat(b) {
+    const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    let bed = Infinity;
+    // Every 2 m or less, as the mask is.
+    for (const u of [-0.5, -0.25, 0, 0.25, 0.5]) {
+      for (const v of [-0.5, -0.25, 0, 0.25, 0.5]) {
+        const [x, z] = [b.x + u * b.w * c + v * b.d * s, b.z - u * b.w * s + v * b.d * c];
+        const h = ground.hf.at(x, z);
+        if (mask.at(x, z) || h > WATER_LEVEL - 0.3) return false;
+        bed = Math.min(bed, h);
+      }
+    }
+    if (neighbors(b.x, b.z, 45).some((o) => overlap(o, b))) return false;
+    b.y = WATER_LEVEL + 0.05;
+    b.plinth = b.y - bed + 0.4;
+    return true;
+  }
 
   /**
    * Each hamlet's count of houses on shuffled plots along the roads inside its circle.

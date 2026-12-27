@@ -15,7 +15,7 @@ export const SIDE_SLIP = [1.5, 6];
 /** Lateral acceleration (m/s2) of a driving car's turn where marks start and where full. @type {[number, number]} */
 export const TURN_GRIP = [6.5, 10];
 /** Surfaces that take a mark; gravel, dirt and grass throw dust instead. */
-export const MARKED = new Set(['asphalt', 'concrete']);
+export const MARKED = new Set(['asphalt', 'concrete', 'wood']);
 
 /** @param {number} v @param {[number, number]} r */
 const ramp = (v, [a, b]) => Math.max(0, Math.min(1, (v - a) / (b - a)));

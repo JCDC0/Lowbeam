@@ -161,7 +161,7 @@ export class Minimap {
       if (r.path.closed) pts.push(r.path.x[0], r.path.z[0]);
       else pts.push(r.path.x[r.path.n - 1], r.path.z[r.path.n - 1]);
       const boreSplit = r.bores?.length ? splitRoadByBores(r) : null;
-      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
+      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel' || r.surface === 'wood', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
     });
     this.pads = ground.pads.map((p) => ({
       corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p.cx + p.ux * a * p.hw + p.vx * b * p.hd, p.cz + p.uz * a * p.hw + p.vz * b * p.hd]),

@@ -2198,15 +2198,15 @@ export class TrafficSim {
     return Math.abs(wrapAngle(Math.atan2(at.x - player.x, at.z - player.z) - player.yaw)) <= VIEW_HALF && this.clear(/** @type {any} */ (at), /** @type {any} */ (player));
   }
 
-  /** The lane a car that stands askew goes back to: near, and not far to turn. @param {Agent} a @returns {Lane | null} */
+  /** The lane a car that stands askew goes back to: near, and not far to turn. One that keeps to its quarter looks farther, and at no other. @param {Agent} a @returns {Lane | null} */
   laneNear(a) {
     const q = this._r;
     const stay = !!a.kind.stayOnTraffic;
-    const found = this.net.lanesAt(a.x, a.z, a.y + 0.5, 10);
+    const found = this.net.lanesAt(a.x, a.z, a.y + 0.5, stay ? 25 : 10);
     const pool = stay ? found.filter((c) => allowsKind(c.lane, a.kind.id)) : found;
     let best = null;
     let least = Infinity;
-    for (const c of pool.length ? pool : found) {
+    for (const c of pool) {
       this.net.sample(c.lane, c.s, q);
       const cost = Math.hypot(q.x - a.x, q.z - a.z) + Math.abs(wrapAngle(Math.atan2(q.tx, q.tz) - a.yaw)) * 3;
       if (cost < least) {
@@ -5092,7 +5092,8 @@ export class TrafficSim {
     a.s = clamp(a.s + (a.vx * q.tx + a.vz * q.tz) * dt, 0, a.lane.length);
     if (Math.abs(vL) < KNOCK.slide && Math.abs(a.yawRate) < 0.35 && a.knockAge > 0.8) {
       const at = this.net.locate(a.x, a.z, a.yaw, a.y + 0.5, 2);
-      if (at) {
+      // A tricycle bumped at the mouth of its alley does not go on along the main road.
+      if (at && (!a.kind.stayOnTraffic || allowsKind(at.lane, a.kind.id))) {
         this.net.sample(at.lane, at.s, q);
         if (q.tx * fx + q.tz * fz > 0.8) {
           a.mode = 'drive';

@@ -651,7 +651,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // Filtered accelerations feed load transfer and body roll.
   s.aLong = lerp(s.aLong, s.contact ? aF + G * Math.sin(s.pitch) : 0, 0.15);
   s.aLat = lerp(s.aLat, s.contact ? aL : 0, 0.15);
-  const rough = sfF.loose || sfR.loose ? BUMPS.loose : BUMPS.smooth;
+  const rough = sfF.loose || sfR.loose ? BUMPS.loose : s.surfRear === 'wood' ? BUMPS.planks : BUMPS.smooth;
   stepRide(s.ride, s.aLong, s.aLat, s.contact ? s.press : 0, s.contact ? roughness(s.x, s.z) * rough * clamp(sp / 18, 0, 1.4) : 0, dt);
   s.vLong = vF;
   s.vLat = vL;

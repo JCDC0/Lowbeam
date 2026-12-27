@@ -80,9 +80,10 @@ export function auditSeams(ground) {
   const inSpan = (/** @type {Road} */ road, /** @type {number} */ s) => (spans.get(road) || []).some(([a, b]) => s >= a && s <= b);
   /** Pairs that meet on purpose: a slip road and its carriageway, and two slip roads off one carriageway. */
   const slipOf = (/** @type {Road} */ r) => r.def.slip?.carriageId;
-  /** Whether (x, z) is at the tip of a ramp that opens into the edge of another road: its mouth, laid over that road's edge line on purpose. */
+  /** Whether (x, z) is at the tip of a plank way, or of a ramp that opens into the edge of another road: its mouth, laid over that road's edge line on purpose. */
   const mouth = (/** @type {Road} */ a, /** @type {Road} */ b, /** @type {number} */ x, /** @type {number} */ z) =>
-    [a, b].some((r, k) => r.def.cls === 'ramp' && [a, b][1 - k].def.cls !== 'ramp' && [0, r.path.length].some((s) => {
+    // Planks end square against each other's edge: only the round reach of their tip, which nobody draws, lies on the other.
+    [a, b].some((r, k) => ((a.surface === 'wood' && b.surface === 'wood') || (r.def.cls === 'ramp' && [a, b][1 - k].def.cls !== 'ramp')) && [0, r.path.length].some((s) => {
       const q = r.path.sample(s);
       return Math.hypot(q.x - x, q.z - z) < MOUTH;
     }));
@@ -227,7 +228,7 @@ export function auditSeams(ground) {
         const pz = z + lz * hw * f;
         if (inPatch(px, pz, h)) continue;
         cover(px, pz, h, road, (other, inside) => {
-          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'gravel') === (other.surface === 'gravel')) note('overlap', road, other.id, s, px, pz, h, inside);
+          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'asphalt') === (other.surface === 'asphalt')) note('overlap', road, other.id, s, px, pz, h, inside);
         });
       }
     }

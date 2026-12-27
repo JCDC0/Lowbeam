@@ -186,7 +186,8 @@ test('no road goes under water except on a deck', () => {
         wet.push(`${r.id} s=${s} h=${h.toFixed(2)} lift=${r.liftAt(s).toFixed(2)} (${q.x.toFixed(0)},${q.z.toFixed(0)})`);
         break;
       }
-      if (r.liftAt(Math.min(s, r.path.length)) < 1.0) {
+      // Planks lie 1.9 m high from the beach on, wherever the sea begins under them.
+      if (r.surface !== 'wood' && r.liftAt(Math.min(s, r.path.length)) < 1.0) {
         const q = r.path.sample(Math.min(s, r.path.length));
         if (inland(q.x, q.z) < 0) {
           wet.push(`${r.id} off-deck over sea s=${s} inland=${inland(q.x, q.z).toFixed(1)} (${q.x.toFixed(0)},${q.z.toFixed(0)})`);

@@ -9,6 +9,8 @@
  * carriageway's slab runs on under the median to the far edge of the reverse one, the median is
  * decked over, and neither carriageway has a parapet or a slab face on its median side. Where a slip
  * road runs along a deck there is no parapet between the two (`Bridge.open`, from the scatter).
+ *
+ * A plank way (surface `wood`) has none of this: two beams under its edges and a pair of piles every few meters.
  */
 
 import * as THREE from 'three';
@@ -22,6 +24,10 @@ import { SKIRT, SINK, ELEVATED } from './roads.js';
 const SLAB = 1.25;
 const PARAPET_HEIGHT = 0.95;
 const PARAPET_THICK = 0.45;
+/** A plank way's edge beams (m down from the planks), the path steps between two pairs of piles, and a pile's radius. */
+const BEAM = 0.4;
+const PILES = 2;
+const PILE = 0.15;
 
 /**
  * @param {import('./scatter.js').Bridge[]} bridges
@@ -37,6 +43,7 @@ export function buildBridges(bridges, ground, grid) {
   // under one point down, away from it. A faint glow, the city's light thrown back up, keeps it
   // reading as a ceiling over the avenue instead of a hole in the sky.
   const under = psxLambert({ map: concreteTexture(), color: 0x8a8a8a, emissive: 0x1c1c22, side: THREE.DoubleSide });
+  const wood = psxLambert({ color: 0x55442f, baked: true, side: THREE.DoubleSide });
   const b = new MeshBuilder();
   const below = (x, z) => ground.at(x, z).h;
 
@@ -49,6 +56,23 @@ export function buildBridges(bridges, ground, grid) {
     const top = (i) => road.h[i] + lift;
     const at = (i, d, y) => [p.x[i] + p.tz[i] * d, y, p.z[i] - p.tx[i] * d];
     const groundAt = (i, d) => below(p.x[i] + p.tz[i] * d, p.z[i] - p.tx[i] * d);
+    if (road.surface === 'wood') {
+      for (let i = br.i0; i < br.i1; i++) {
+        const j = i + 1;
+        for (const d of [-width(i), width(i)]) {
+          b.quad('w', at(i, d, top(i) - BEAM), at(j, d, top(j) - BEAM), at(j, d, top(j) - 0.03), at(i, d, top(i) - 0.03));
+          if ((i - br.i0) % PILES) continue;
+          const [x, y, z] = at(i, d * 0.94, top(i) - 0.05);
+          const foot = groundAt(i, d * 0.94) - 0.5;
+          b.cylinder('w', x, (y + foot) / 2, z, PILE, y - foot, 6, 'y', { caps: false });
+        }
+        if ((i - br.i0) % PILES) continue;
+        b.push(p.x[i], top(i) - BEAM - 0.1, p.z[i], Math.atan2(p.tx[i], p.tz[i]));
+        b.box('w', 0, 0, 0, width(i) * 2 + 0.3, 0.2, 0.24, { bottom: true });
+        b.pop();
+      }
+      continue;
+    }
     for (let i = br.i0; i < br.i1; i++) {
       const j = i + 1;
       const elevated = road.lift[i] > ELEVATED - 0.3 || road.lift[j] > ELEVATED - 0.3;
@@ -104,9 +128,9 @@ export function buildBridges(bridges, ground, grid) {
     }
   }
   if (b.isEmpty()) return group;
-  const built = b.geometry(['c', 'u']);
+  const built = b.geometry(['c', 'u', 'w']);
   const geo = bakeGeometry(built.geometry, grid, { wrap: 0.6 });
-  const mesh = new THREE.Mesh(geo, built.keys.map((k) => (k === 'u' ? under : mat)));
+  const mesh = new THREE.Mesh(geo, built.keys.map((k) => ({ c: mat, u: under, w: wood })[k]));
   mesh.name = 'bridge-concrete';
   group.add(mesh);
   return group;

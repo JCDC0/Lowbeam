@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
 import { chargerPush, jolt, DT } from './vehicles/physics.js';
+import { plankKnocks } from './vehicles/surfaces.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { holdRoad } from './vehicles/road-hold.js';
@@ -322,6 +323,8 @@ export class Drive {
     this.time = 0;
     this.env = new EnvMap(world.scatter.trees, undefined, world.ground.roads);
     this.lastBoreKey = '';
+    /** Meters driven on planks, for their rattle. */
+    this.onPlanks = 0;
     this.lastBoreS = 0;
     this.humGrid = new Map();
     const putHum = (x, y, z) => {
@@ -3585,7 +3588,7 @@ export class Drive {
     }
     this.hudAcc.vx = s.vx;
     this.hudAcc.vz = s.vz;
-    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb';
+    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood';
     const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
     if (fxOn('sway')) {
       this.hudMotion.step(dt, { lat: this.hudAcc.lat, hit: this.hudAcc.hit, rough, speed: s.speed });
@@ -3632,6 +3635,8 @@ export class Drive {
         this.lastBoreKey = '';
       }
     }
+    const planks = this.onPlanks;
+    if (s.contact && s.surfRear === 'wood') this.onPlanks += s.speed * dt;
     const sounds = this.traffic.takeSounds();
     const camPos = this.stage.camera.position;
     const underRoof = this.world.rain?.cover ? this.world.rain.cover.at(camPos.x, camPos.z) > camPos.y : false;
@@ -3644,7 +3649,7 @@ export class Drive {
     });
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
-      humDist: this.humDist(s.x, s.y, s.z), lampTicks, oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
+      humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
       sirens, rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,

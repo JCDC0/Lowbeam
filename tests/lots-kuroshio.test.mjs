@@ -128,11 +128,19 @@ function drive(pad, path, speed, stop) {
   return { hit, x: s.x, z: s.z };
 }
 
-test('12 garages, 10 hideouts and 51 hiding spots, 10 of them by the ocean line, none within 500 m of another of its kind', () => {
-  assert.deepEqual([GARAGES.length, HIDEOUTS.length, HIDES.length], [12, 10, 51]);
+// TALA is a quarter to hide in: its own places stand closer together than those of the open country.
+const inTala = (p) => p.id.startsWith('hide-tala') || p.id === 'hideout-tala';
+
+test('12 garages, 10 hideouts and 51 hiding spots, 10 of them by the ocean line, none within 500 m of another of its kind, and TALA has five more', () => {
+  const [hideouts, hides] = [HIDEOUTS, HIDES].map((l) => l.filter((p) => !inTala(p)));
+  assert.deepEqual([GARAGES.length, hideouts.length, hides.length], [12, 10, 51]);
+  const tala = HIDES.filter(inTala);
+  assert.deepEqual([HIDEOUTS.length - hideouts.length, tala.length], [1, 4]);
+  assert.ok(tala.filter((p) => p.road.def.alley).length >= 2);
+  for (const a of tala) for (const b of tala) if (a !== b) assert.ok(Math.hypot(a.cx - b.cx, a.cz - b.cz) >= 60, `${a.id} and ${b.id}`);
   assert.equal(HIDES.filter((p) => /-oki$|^marina|^c2/.test(p.road.id)).length, 10);
   assert.ok(new Set(HIDES.map((p) => p.lot.model)).size >= 6);
-  for (const list of [GARAGES, HIDEOUTS, HIDES]) {
+  for (const list of [GARAGES, hideouts, hides]) {
     for (const a of list) for (const b of list) if (a !== b) assert.ok(Math.hypot(a.cx - b.cx, a.cz - b.cz) >= 500, `${a.id} and ${b.id}`);
   }
 });

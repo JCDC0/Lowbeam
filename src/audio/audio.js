@@ -644,7 +644,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, plankTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -670,6 +670,9 @@ export class AudioSystem {
       for (let k = 0; k < n; k++) {
         this.noiseBurst(t + k * 0.04, { f: 650, q: 1.4, dur: 0.025, gain: 0.06, dest: this.bus.view });
       }
+    }
+    for (let k = 0; k < Math.min(3, f.plankTicks || 0); k++) {
+      this.noiseBurst(t + k * 0.03, { f: 190 + Math.random() * 130, q: 2.2, dur: 0.05, gain: 0.16, dest: this.bus.view });
     }
     if (f.traffic) for (const ev of this.passby.update(s, f.traffic)) this.passbyVoice(ev, t);
     this.trafficEngines(f.traffic ? trafficVoices(f.traffic, s, wet) : [], t);

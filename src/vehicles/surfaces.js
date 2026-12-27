@@ -12,6 +12,7 @@ import { smoothstep } from '../core/mathx.js';
 export const SURFACES = {
   asphalt: { mu: 1.38, peak: 0.1, shape: 1.3, roll: 1.0, loose: false, slipPeak: 0.12, slipEnd: 0.45, slide: 0.92, wetGrip: 0.85 },
   concrete: { mu: 1.34, peak: 0.1, shape: 1.3, roll: 1.0, loose: false, slipPeak: 0.12, slipEnd: 0.45, slide: 0.92, wetGrip: 0.85 },
+  wood: { mu: 1.18, peak: 0.11, shape: 1.35, roll: 1.2, loose: false, slipPeak: 0.13, slipEnd: 0.5, slide: 0.9, wetGrip: 0.68 },
   gravel: { mu: 0.7, peak: 0.17, shape: 1.45, roll: 1.8, loose: true, slipPeak: 0.22, slipEnd: 0.7, slide: 0.9, wetGrip: 1.0 },
   dirt: { mu: 0.64, peak: 0.18, shape: 1.45, roll: 2.4, loose: true, slipPeak: 0.22, slipEnd: 0.7, slide: 0.9, wetGrip: 1.0 },
   grass: { mu: 0.55, peak: 0.16, shape: 1.5, roll: 3.5, loose: true, slipPeak: 0.25, slipEnd: 0.7, slide: 0.88, wetGrip: 1.0 },
@@ -19,6 +20,12 @@ export const SURFACES = {
   rock: { mu: 0.75, peak: 0.12, shape: 1.4, roll: 2.0, loose: true, slipPeak: 0.2, slipEnd: 0.6, slide: 0.88, wetGrip: 1.0 },
   water: { mu: 0.35, peak: 0.2, shape: 1.6, roll: 14, loose: true, slipPeak: 0.3, slipEnd: 0.8, slide: 0.8, wetGrip: 1.0 },
 };
+
+/** Meters of planks between two knocks of the wheels. */
+const PLANKS = 1.6;
+
+/** How many knocks a car hears on planks on its way from `from` to `to`, meters driven. @param {number} from @param {number} to */
+export const plankKnocks = (from, to) => Math.floor(to / PLANKS) - Math.floor(from / PLANKS);
 
 /**
  * Surface properties for the tire model, scaled by wetness on tarmac.

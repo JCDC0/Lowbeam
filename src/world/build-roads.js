@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
-import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, plankTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { padHeight } from './ground.js';
 import { SKIRT, SINK } from './roads.js';
@@ -136,8 +136,8 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
     // A dirt track opens like a funnel where it leaves the asphalt.
     const end = road.def.cls === 'forest' ? Math.max(0, 1 - Math.min(s, p.length - s) / FUNNEL) : 0;
     const hw = road.hwAt(s) * (1 + 0.9 * end * end);
-    let skirtL = SKIRT;
-    let skirtR = SKIRT;
+    let skirtL = road.skirt;
+    let skirtR = road.skirt;
     let dropL = SINK - 0.02;
     let dropR = SINK - 0.02;
     let wL = walk;
@@ -532,6 +532,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   const mats = {
     asphalt: psxLambert({ map: asphaltTexture(), baked: true, wet: true }),
     gravel: psxLambert({ map: gravelTexture(), baked: true }),
+    wood: psxLambert({ map: plankTexture(), baked: true, wet: true, side: THREE.DoubleSide }),
     snowGravel: psxLambert({ map: snowGravelTexture(), baked: true }),
   };
   const laneMats = new Map();
@@ -564,7 +565,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
       const mid = ((r0 + r1) >> 1) % p.n;
       const key = `${Math.floor(p.x[mid] / MERGE_CELL)},${Math.floor(p.z[mid] / MERGE_CELL)},${surface.uuid}`;
       let bucket = buckets.get(key);
-      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: [surface, shoulder, walkMat, concrete], x: 0, z: 0, n: 0 }));
+      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: surface === mats.wood ? Array(4).fill(surface) : [surface, shoulder, walkMat, concrete], x: 0, z: 0, n: 0 }));
       bucket.geos.push(geo);
       bucket.x += p.x[mid];
       bucket.z += p.z[mid];

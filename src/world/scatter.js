@@ -377,6 +377,8 @@ function placeBridges(ground, circles, boxes) {
   }
   for (const b of out) {
     const { road } = b;
+    // Planks have no walls, and their piles are drawn with them: nobody drives between those.
+    if (road.surface === 'wood') continue;
     const p = road.path;
     const q = { x: 0, z: 0, tx: 0, tz: 1 };
     const a = { ...q };
