@@ -6,7 +6,7 @@ same branch.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 
-Everything is committed; 0.70.0 is pushed. Two Helium lanes run: `overhaul/p34-roads` (worktree `agy1`, Part C of the mountain) and `overhaul/p34-look` (`agy2`, its Part B); Part A and the things that fly when hit are merged. The lanes do not commit, so look at `git diff` there. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
+Everything is committed; 0.70.0 is pushed. 0.71.0 comes together on `overhaul/p34-try` (worktree `opus2`): the tunnels and their look, looked at in the game. Two Helium lanes run: `overhaul/p34-roads` (`agy1`) finishes the four mountain roads (grades, bends, pits), `overhaul/p34-tala` (`agy2`) builds the houses of TALA for 0.72.0. The lanes do not commit, so look at `git diff` there. A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
 
 1. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
 2. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1. Jc confirmed the regions on 2026-12-27. Part B (things that fly when hit) depends on nothing and runs beside 0.71.0.
