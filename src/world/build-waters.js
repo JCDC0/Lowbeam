@@ -11,6 +11,7 @@ import { Puffs } from '../render/puffs.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { curtains } from './basalt.js';
+import { buildRiver, makeRiverMaterial } from './build-rivers.js';
 
 /** @typedef {import('./waters.js').Waters} Waters */
 /** @typedef {import('./waters.js').FallWater} FallWater */
@@ -333,6 +334,7 @@ export class WatersView {
     this.rockGeo = facetedRockGeometry();
     this.uScroll = { value: 0 };
     this.uFoam = { value: 0 };
+    this.uFlowT = { value: 0 };
     this.mist = waters.falls.length ? new Puffs(this.group, { smoke: 60, fire: 0, embers: 0 }) : null;
     this._mistDebt = 0;
     this._ledgeDebt = 0;
@@ -366,37 +368,55 @@ export class WatersView {
 
   /** @param {import('../render/bake.js').LightGrid} grid */
   addRivers(grid) {
-    const mat = psxLambert({ map: this.waterMap, vertexColors: true, baked: true, wet: true, mirror: true, side: THREE.DoubleSide });
+    if (!this.waters.rivers.length) return;
+    const mat = makeRiverMaterial(this.uFlowT);
     for (const w of this.waters.rivers) {
-      const pos = [];
-      const clr = [];
-      const uv = [];
-      const idx = [];
-      let v = 0;
-      const col = new THREE.Color();
-      w.points.forEach((p, i) => {
-        if (i) v += Math.hypot(p.x - w.points[i - 1].x, p.y - w.points[i - 1].y, p.z - w.points[i - 1].z) / 22;
-        col.copy(DEEP).lerp(WHITE_WATER, Math.min(1, Math.max(0, (p.fall - 0.05) * 3.2)));
-        for (const out of [-p.half[0], 0, p.half[1]]) {
-          pos.push(p.x + p.nx * out, p.y, p.z + p.nz * out);
-          clr.push(col.r, col.g, col.b);
-          uv.push(out / 9, v);
-        }
-        if (i) for (const k of [0, 1]) idx.push(i * 3 + k - 3, i * 3 + k, i * 3 + k + 1, i * 3 + k - 3, i * 3 + k + 1, i * 3 + k - 2);
-      });
+      const mesh = buildRiver(w, mat, grid);
+      this.stats.rivers++;
+      this.stats.triangles += triCount(mesh.geometry);
+      this.put(mesh, w.points.map((p) => [p.x, p.z]));
+    }
+    this.addGorges(grid);
+  }
+
+  /** The columns of basalt that stand along a gorge, a mesh every 160 m of it. @param {import('../render/bake.js').LightGrid} grid */
+  addGorges(grid) {
+    const mat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+    /** @type {Map<string, import('./basalt.js').Column[]>} */
+    const parts = new Map();
+    for (const k of this.waters.gorge) {
+      const key = `${Math.floor(k.x / 160)},${Math.floor(k.z / 160)}`;
+      if (!parts.has(key)) parts.set(key, []);
+      parts.get(key)?.push(k);
+    }
+    if (this.waters.gorgeLamps.length) {
+      const [pos, clr] = /** @type {number[][]} */ ([[], []]);
+      for (const fl of this.waters.gorgeLamps) {
+        const [f, r] = [[fl.tx, fl.tz], [fl.tz, -fl.tx]];
+        const toW = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => [fl.x + r[0] * x + f[0] * z, fl.y + y, fl.z + r[1] * x + f[1] * z];
+        pushLocalBox(pos, clr, toW, 0, -0.2, -0.1, 0.7, 0.5, 0.36, LAMP_BODY);
+        const c = new THREE.Color(...fl.c).multiplyScalar(1 / Math.max(...fl.c));
+        pushColorQuad(pos, clr, toW(-0.3, -0.38, 0.1), toW(0.3, -0.38, 0.1), toW(0.3, 0.02, 0.1), toW(-0.3, 0.02, 0.1), c);
+      }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      geo.setIndex(idx);
       geo.computeVertexNormals();
-      const n = geo.getAttribute('normal');
-      for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+      const mesh = new THREE.Mesh(geo, psxBasic({ vertexColors: true, lit: true, side: THREE.DoubleSide }));
+      mesh.name = 'gorge-lamps';
+      this.put(mesh, this.waters.gorgeLamps.map((l) => [l.x, l.z]));
+    }
+    for (const list of parts.values()) {
+      const [pos, clr] = /** @type {number[][]} */ ([[], []]);
+      this.appendColumns(pos, clr, list, 1.9);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
+      geo.computeVertexNormals();
       const mesh = new THREE.Mesh(bakeGeometry(geo, grid), mat);
-      mesh.name = `river-${w.id || 'stream'}`;
-      this.stats.rivers++;
+      mesh.name = 'gorge-basalt';
       this.stats.triangles += triCount(geo);
-      this.put(mesh, w.points.map((p) => [p.x, p.z]));
+      this.put(mesh, list.map((k) => [k.x, k.z]));
     }
   }
 
@@ -543,9 +563,9 @@ export class WatersView {
 
   /**
    * Six sided columns of basalt, each in two pieces that do not quite lie on each other. Sides that look back into the mountain are left out.
-   * @param {number[]} pos @param {number[]} clr @param {import('./basalt.js').Column[]} columns
+   * @param {number[]} pos @param {number[]} clr @param {import('./basalt.js').Column[]} columns @param {number} [light] how pale the stone is
    */
-  appendColumns(pos, clr, columns) {
+  appendColumns(pos, clr, columns, light = 1) {
     const col = new THREE.Color();
     const cap = new THREE.Color();
     columns.forEach((k, n) => {
@@ -557,10 +577,10 @@ export class WatersView {
           return [k.x + ox + Math.sin(a) * r, y, k.z + oz + Math.cos(a) * r];
         };
         for (let i = -3; i < 2; i++) {
-          col.copy(BASALT).lerp(BASALT_BROWN, 0.5 + jitter(n, i, 17)).lerp(ROCK_WET, k.wet * 0.85).multiplyScalar(k.tint * (0.86 + (jitter(n, i + piece * 7, 21) + 0.5) * 0.28));
+          col.copy(BASALT).lerp(BASALT_BROWN, 0.5 + jitter(n, i, 17)).lerp(ROCK_WET, k.wet * 0.85).multiplyScalar(light * k.tint * (0.86 + (jitter(n, i + piece * 7, 21) + 0.5) * 0.28));
           pushColorQuad(pos, clr, at(i, y0), at(i + 1, y0), at(i + 1, y1), at(i, y1), col);
         }
-        cap.copy(BASALT_BROWN).lerp(ROCK_MOSS, (0.75 + jitter(n, 1, 23) * 0.5) * (1 - k.wet)).multiplyScalar(k.tint);
+        cap.copy(BASALT_BROWN).lerp(ROCK_MOSS, (0.75 + jitter(n, 1, 23) * 0.5) * (1 - k.wet)).multiplyScalar(light * k.tint);
         for (let i = 0; i < 4; i++) pushColorTri(pos, clr, at(0, y1), at(i + 1, y1), at(i + 2, y1), cap);
       }
     });
@@ -809,6 +829,7 @@ export class WatersView {
     this._time += dt;
     this.waterMap.offset.y = (this.waterMap.offset.y - dt * 0.16) % 1;
     this.uScroll.value += dt * 9.0;
+    this.uFlowT.value = (this.uFlowT.value + dt) % 4096;
     this.uFoam.value = (this.uFoam.value + dt * 0.36) % 1;
     this._dtPending = Math.min(0.1, this._dtPending + dt);
   }

@@ -6,7 +6,7 @@
 
 import { lerp, smoothstep } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
-import { basaltColumns } from './basalt.js';
+import { basaltColumns, gorgeColumns, gorgeLamps } from './basalt.js';
 
 export const PIECE = 7;
 export const BANK = 20;
@@ -454,7 +454,8 @@ export function buildRiverBankProps(hf, rivers, roads = null) {
         for (const side of [-1, 1]) {
           const e = edgeAt(p, side);
           if (onRoad(e.x, e.z, p.y, 1.4)) continue;
-          const diam = rng.range(0.3, 1.1);
+          const wild = Math.min(1, Math.max(0, (a.y - b.y) / seg / 0.3));
+          const diam = rng.range(0.3, 1.1) + wild * rng.range(0.4, 2.2);
           stones.push({
             x: e.x,
             y: p.y,
@@ -469,7 +470,13 @@ export function buildRiverBankProps(hf, rivers, roads = null) {
             wet: 0.75,
           });
         }
-        nextStone += rng.range(3.6, 4.4);
+        const drop = (a.y - b.y) / seg;
+        if (drop > 0.08 && rng.chance(0.7)) {
+          const u = rng.range(-0.75, 0.75) * Math.min(p.half[0], p.half[1]);
+          const big = rng.range(0.9, 2.6);
+          stones.push({ x: p.x + p.nx * u, y: p.y - big * 0.1, z: p.z + p.nz * u, sx: big, sy: big * rng.range(0.6, 0.9), sz: big * rng.range(0.7, 1), yaw: rng.range(0, 6.28), pitch: rng.range(-0.3, 0.3), roll: rng.range(-0.3, 0.3), tint: rng.range(0.6, 0.95), wet: 1 });
+        }
+        nextStone += rng.range(3.6, 4.4) * (drop > 0.08 ? 0.5 : 1);
       }
       while (dist + seg >= nextReed) {
         const t = Math.max(0, Math.min(1, (nextReed - dist) / seg));
@@ -567,7 +574,7 @@ export class Waters {
    * @param {Map<number, QuadSeg[]>} segCells
    * @param {Map<number, LakeWater[]>} lakeCells
    * @param {Map<number, FallWater[]>} poolCells
-   * @param {{ floodLights?: FloodLight[], parapetBoxes?: ParapetBox[], riverStones?: RockInstance[], riverReeds?: ReedInstance[] }} [extras]
+   * @param {{ floodLights?: FloodLight[], parapetBoxes?: ParapetBox[], riverStones?: RockInstance[], riverReeds?: ReedInstance[], gorge?: import('./basalt.js').Column[], gorgeLamps?: FloodLight[] }} [extras]
    */
   constructor(rivers, lakes, falls, wet, segCells, lakeCells, poolCells, extras = {}) {
     this.rivers = rivers;
@@ -581,6 +588,8 @@ export class Waters {
     this.parapetBoxes = extras.parapetBoxes ?? [];
     this.riverStones = extras.riverStones ?? [];
     this.riverReeds = extras.riverReeds ?? [];
+    this.gorge = extras.gorge ?? [];
+    this.gorgeLamps = extras.gorgeLamps ?? [];
   }
 
   /** Whether `(x, z)` is under water or within the bank clearance margin (used for trees, lamps, poles). @param {number} x @param {number} z */
@@ -813,11 +822,17 @@ export function buildWaters(hf, { rivers = [], lakes = [], falls = [] } = {}, ro
   }
 
   const bankProps = buildRiverBankProps(hf, builtRivers, roads);
+  const deep = builtRivers.filter((_, i) => rivers[i].gorge);
+  const gorge = deep.flatMap((r) => gorgeColumns(r, (x, z) => hf.at(x, z), roads));
+  const lamps = deep.flatMap((r) => gorgeLamps(r, (x, z) => hf.at(x, z)));
+  floodLights.push(...lamps);
 
   return new Waters(builtRivers, builtLakes, builtFalls, wet, segCells, lakeCells, poolCells, {
     floodLights,
     parapetBoxes,
     riverStones: bankProps.stones,
     riverReeds: bankProps.reeds,
+    gorge,
+    gorgeLamps: lamps,
   });
 }
