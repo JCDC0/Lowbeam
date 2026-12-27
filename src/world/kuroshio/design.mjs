@@ -562,6 +562,56 @@ export const ROADS = [
     ],
   },
   // End of OKUYAMA.
+  {
+    id: 'sora', name: 'SORA DOWNHILL', jp: '空下り', cls: 'mountain', surface: 'asphalt', fence: 'rail',
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.61, smooth: 30, maxGrade: 0.085, lines: 'lanes',
+    points: [
+      [-2505, -1079], [-2620, -1075], [-2690, -910], [-2675, -720], [-2740, -545], [-2781, -385],
+      [-2909, -321], [-3069, -449], [-3261, -577], [-3389, -481], [-3293, -321], [-3101, -193],
+      [-2909, -193], [-2717, -257], [-2557, -193], [-2557, -33], [-2557, 159], [-2461, 319],
+      [-2269, 383], [-2141, 319], [-1981, 255], [-1800, 240], [-1690, 220], [-1629, 120],
+    ],
+    elev: [[0, 272], [580, 250], [1480, 215], [2920, 160], [3900, 108.5]],
+  },
+  {
+    id: 'kaede', name: 'KAEDE LINE', jp: '楓ライン', cls: 'mountain', surface: 'asphalt', fence: 'rail',
+    hw: 6.4, lanes: 4, limit: 70, priority: 2.6, smooth: 30, maxGrade: 0.085, lines: 'lanes',
+    points: [
+      [110, -2366], [200, -2265], [325, -2245], [310, -2155], [206, -2069], [78, -1973],
+      [206, -1877], [366, -1941], [460, -1960], [540, -1890], [558, -1781], [462, -1685],
+      [302, -1525], [302, -1333], [462, -1173], [590, -1109], [686, -1013], [558, -917],
+      [366, -853], [174, -917], [-18, -981], [-210, -1045], [-430, -1020], [-525, -943],
+    ],
+    elev: [[0, 186], [700, 134], [1250, 96], [1740, 62], [2300, 28], [2600, 18], [3740, 14]],
+  },
+];
+
+/**
+ * Mountain tunnel roads. Kept outside `ROADS` so `terrain-shape.js` does not bench the mountain
+ * down to road height over their bores; `layout.js` merges them into its exported `ROADS`.
+ */
+export const TUNNELS = [
+  {
+    id: 'kasumi', name: 'KASUMI TUNNEL', jp: '霞トンネル', cls: 'mountain', surface: 'asphalt', fence: 'rail',
+    hw: 6.4, lanes: 4, limit: 80, priority: 2.63, smooth: 30, maxGrade: 0.017, lines: 'lanes',
+    points: [
+      [-2575.8, -562.3], [-2670.9, -593.4], [-2838.1, -661.2], [-3000.5, -727.4],
+      [-3170.8, -769.9], [-3345.7, -813.9], [-3440.9, -845.0],
+    ],
+    elev: [[0, 218.1], [913, 231.9]],
+    bores: [{ from: 100, to: 734 }],
+  },
+  {
+    id: 'okuyu', name: 'OKUYU TUNNEL', jp: '奥湯トンネル', cls: 'mountain', surface: 'asphalt', fence: 'rail',
+    hw: 6.4, lanes: 4, limit: 80, priority: 2.62, smooth: 30, maxGrade: 0.062, lines: 'lanes',
+    lifts: [{ at: [-2240, -2580], height: 1.6, half: 68, flat: 24 }],
+    points: [
+      [-1022.6, -1823.2], [-1083.5, -1857.8], [-1346.7, -2021.9], [-1610.0, -2186.0],
+      [-1885.7, -2328.4], [-2160.0, -2470.0], [-2240.0, -2580.0], [-2300.0, -2699.0],
+    ],
+    elev: [[0, 103.3], [1320, 189], [1580, 189.6]],
+    bores: [{ from: 64, to: 1350 }],
+  },
 ];
 
 /**
