@@ -674,6 +674,11 @@ export class Waters {
     return best;
   }
 
+  /** Whether `(x, z)` with its bed at `bedH` is so deep in a lake that a car there is pulled out: no fence stands in it. @param {number} x @param {number} z @param {number} bedH */
+  deepInLake(x, z, bedH) {
+    return this.lakes.some((l) => l.level - WATER_MIN_DEPTH > bedH && (l.polygon ? inPoly(l.polygon, x, z) : Math.hypot(x - l.x, z - l.z) <= l.r));
+  }
+
   /**
    * Inland water depth over bed height `bedH`, or `0` if dry.
    * @param {number} x @param {number} z @param {number} bedH

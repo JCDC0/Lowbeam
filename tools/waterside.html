@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam waterside viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+</style>
+<script type="importmap">{ "imports": {
+  "three": "/vendor/three.module.js",
+  "/src/world/layout.js": "/src/world/kuroshio/layout.js",
+  "/src/world/coast.js": "/src/world/kuroshio/coast.js",
+  "/src/world/terrain-shape.js": "/src/world/kuroshio/terrain-shape.js"
+} }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+/**
+ * What stands at Kuroshio's water, on the bare land with no road, tree or fence: quick to load while a model is worked on.
+ * `__waterside.view(x, y, z, tx, ty, tz)`, `.hour(h)`, `.wet(0..1)`, `.boxes(on)`, `.shot(name)`.
+ */
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxLambert, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid, bakeGeometry } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { terrainTexture } from '/src/render/textures.js';
+import { LampGlow } from '/src/world/build-lamp-glow.js';
+import { LAKES, RIVERS } from '/src/world/layout.js';
+import { baseHeight } from '/src/world/terrain-shape.js';
+import { buildWaters } from '/src/world/waters.js';
+import { WatersView } from '/src/world/build-waters.js';
+import { placeWaterside } from '/src/world/kuroshio/waterside.js';
+import { WatersideView } from '/src/world/build-waterside.js';
+
+await loadFonts();
+const CELL = 8;
+const at = (x, z) => {
+  const [i, j] = [Math.floor(x / CELL), Math.floor(z / CELL)];
+  const [u, v] = [x / CELL - i, z / CELL - j];
+  const h = (a, b) => baseHeight((i + a) * CELL, (j + b) * CELL);
+  return u > v ? h(0, 0) + u * (h(1, 0) - h(0, 0)) + v * (h(1, 1) - h(1, 0)) : h(0, 0) + v * (h(0, 1) - h(0, 0)) + u * (h(1, 1) - h(0, 1));
+};
+const hf = { at };
+const waters = buildWaters(hf, { rivers: RIVERS.filter((r) => /inaho|kuro|sugi/.test(r.id)), lakes: LAKES.slice(0, 1) });
+const data = placeWaterside({ waters, hf });
+const grid = new LightGrid(data.lights);
+installPools(data.lights, 2400);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0);
+scene.fog = new THREE.Fog(0, 65, 420);
+const sky = new SkyView();
+scene.add(sky.group);
+const hemi = new THREE.HemisphereLight();
+const key = new THREE.DirectionalLight();
+scene.add(hemi, key, key.target);
+
+const land = psxLambert({ map: terrainTexture(), vertexColors: true, baked: true });
+for (const [cx, cz, r] of [[-690, -1180, 176], [1381, -1664, 96], [-893, 1824, 96]]) {
+  const n = (2 * r) / CELL;
+  const geo = new THREE.PlaneGeometry(2 * r, 2 * r, n, n).rotateX(-Math.PI / 2).translate(Math.round(cx / CELL) * CELL, 0, Math.round(cz / CELL) * CELL);
+  const p = geo.getAttribute('position');
+  const uv = geo.getAttribute('uv');
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    p.setY(i, baseHeight(p.getX(i), p.getZ(i)));
+    uv.setXY(i, p.getX(i) / 24, p.getZ(i) / 24);
+    col.set([0.13, 0.15, 0.08], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.computeVertexNormals();
+  scene.add(new THREE.Mesh(bakeGeometry(geo, grid), land));
+}
+const water = new WatersView(waters, grid);
+const view = new WatersideView(data, grid);
+const glow = new LampGlow(data.lamps);
+scene.add(water.group, view.group, glow.mesh);
+
+const solid = new THREE.Group();
+solid.visible = false;
+const green = new THREE.LineBasicMaterial({ color: 0x40ff60 });
+const wire = (geo, x, y, z, yaw) => {
+  const w = new THREE.LineSegments(new THREE.EdgesGeometry(geo), green);
+  w.position.set(x, y, z);
+  w.rotation.y = yaw;
+  solid.add(w);
+};
+for (const b of data.boxes) wire(new THREE.BoxGeometry(b.hx * 2, b.y1 - b.y0, b.hz * 2), b.x, (b.y0 + b.y1) / 2, b.z, b.yaw);
+for (const c of data.circles) wire(new THREE.CylinderGeometry(c.r, c.r, c.y1 - c.y0, 8), c.x, (c.y0 + c.y1) / 2, c.z, 0);
+scene.add(solid);
+
+let hour = HOURS.dusk;
+let look = [-590, 11, -1130, -626, 9, -1064];
+function draw(dt = 0) {
+  const l = skyLook(hour, 0);
+  camera.position.set(look[0], look[1], look[2]);
+  camera.lookAt(look[3], look[4], look[5]);
+  camera.updateMatrixWorld();
+  sky.update(l, dt);
+  sky.group.position.copy(camera.position);
+  setSrgb(hemi.color, l.hemiSky);
+  setSrgb(hemi.groundColor, l.hemiGround);
+  hemi.intensity = l.hemi;
+  setSrgb(key.color, l.keyColor);
+  key.intensity = l.keyIntensity;
+  key.position.set(...l.lightDir).multiplyScalar(90).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, l.fog);
+  setSrgb(scene.fog.color, l.fog);
+  setSrgb(psxUniforms.uEnvSky.value, l.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, l.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, l.below);
+  psxUniforms.uLamp.value = l.lamp;
+  psxUniforms.uWindows.value = l.lamp;
+  stage.setGrade(l.grade);
+  glow.update(l.lamp, psxUniforms.uWet.value);
+  view.step(dt);
+  water.step(dt);
+  stage.render();
+}
+setInterval(() => draw(0.05), 50);
+window.__waterside = {
+  data, view: (...v) => { look = v; draw(); }, hour: (h) => { hour = typeof h === 'number' ? h : HOURS[h]; draw(); }, wet: (w) => { psxUniforms.uWet.value = w; draw(); },
+  boxes: (on) => { solid.visible = on; draw(); }, triangles: view.triangles, info: () => ({ ...stage.renderer.info.render }), shot: (name) => { draw(); return stage.shot(name); },
+};
+</script>
+</body>
+</html>

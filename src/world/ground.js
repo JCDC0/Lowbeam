@@ -328,6 +328,7 @@ export class Ground {
     this.carve(opts.baseHeight, opts.cityStyle);
     this.dredgePortBasins();
     this.dredgeFallPools();
+    this.gravelBeaches();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
     this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads, (x, z) => /** @type {any} */ (baseHeight)(x, z, true));
     this.bareGorges();
@@ -641,6 +642,22 @@ export class Ground {
           const w = 1 - smoothstep(halfW, halfW + pad, minD);
           const k = j * n + i;
           hf.h[k] = lerp(hf.h[k], Math.min(hf.h[k], level - r.depth), w);
+        }
+      }
+    }
+  }
+
+  /** The flat shores of the lakes are gravel, up to three meters over the water. */
+  gravelBeaches() {
+    const { hf } = this;
+    for (const { level, beach } of LAKES) {
+      if (!beach) continue;
+      const at = (/** @type {number} */ v) => Math.round((v + hf.half) / hf.cell);
+      const r = beach.r + 12;
+      for (let j = at(beach.z - r); j <= at(beach.z + r); j++) {
+        for (let i = at(beach.x - r); i <= at(beach.x + r); i++) {
+          const k = j * hf.n + i;
+          if (Math.hypot(hf.vx(i) - beach.x, hf.vz(j) - beach.z) < r && hf.h[k] < level + 3.2) this.surface[k] = TERRAIN.dirt;
         }
       }
     }

@@ -826,6 +826,9 @@ function buildAreaField(ground, yards, lots = []) {
     }
   }
 
+  // A lake's beach is open to drive on; the fence round it goes down into the water at both ends.
+  for (const lake of LAYOUT.LAKES || []) for (const [x, z, r] of lake.beach?.open || []) stampCircle(x, z, r);
+
   const hf = ground.hf;
   const hfHalf = hf.cell * 0.5;
   const marginC = FENCE_MARGINS.concrete;
@@ -1239,7 +1242,8 @@ export function placeFences(ground, boxes, opts = {}) {
       const wA = ground.waters ? ground.waters.levelAt(ax, az) : -Infinity;
       const wB = ground.waters ? ground.waters.levelAt(bx, bz) : -Infinity;
       const overRiver = wMid > -Infinity && (wMid > Math.min(ay, by) - 0.1 || wA > ay - 0.1 || wB > by - 0.1);
-      if (!overRiver && ay < water - SEA_DROP && by < water - SEA_DROP) {
+      const inLake = !!ground.waters?.deepInLake(ax, az, ay) && ground.waters.deepInLake(bx, bz, by);
+      if (inLake || (!overRiver && ay < water - SEA_DROP && by < water - SEA_DROP)) {
         droppedSea++;
         raw[i] = null;
         continue;
