@@ -178,7 +178,12 @@ export class WorldChases {
       }
       if (!allowedLane(lane, null) || lane.index !== 0) continue;
       for (let s0 = 0; s0 < lane.length; s0 += PIECE) {
-        net.sample(lane, Math.min(lane.length, s0 + PIECE / 2), q);
+        const midS = Math.min(lane.length, s0 + PIECE / 2);
+        if (lane.road.bores?.length) {
+          const ps = lane.dir > 0 ? midS : (lane.closed ? (lane.length - midS) % lane.length : lane.length - midS);
+          if (lane.road.boreAt(ps)) continue;
+        }
+        net.sample(lane, midS, q);
         const key = cellKey(Math.floor(q.x / PIECE_CELL), Math.floor(q.z / PIECE_CELL));
         let list = this.pieces.get(key);
         if (!list) this.pieces.set(key, (list = []));
@@ -300,6 +305,10 @@ export class WorldChases {
     const lane = piece.lane;
     const s = Math.min(lane.length - 12, piece.s0 + this.rand() * PIECE);
     if (s < 0) return null;
+    if (lane.road.bores?.length) {
+      const ps = lane.dir > 0 ? s : (lane.closed ? (lane.length - s) % lane.length : lane.length - s);
+      if (lane.road.boreAt(ps)) return null;
+    }
     const q = this._q;
     this.net.sample(lane, s, q);
     const dist = Math.hypot(q.x - scene.player.x, q.z - scene.player.z);
@@ -324,6 +333,10 @@ export class WorldChases {
       const spotLane = sameDir[col];
       const spotS = s + (rows - 1 - row) * GRID_SPACING;
       if (spotS < 0 || spotS > spotLane.length - 10) return null;
+      if (spotLane.road.bores?.length) {
+        const ps = spotLane.dir > 0 ? spotS : (spotLane.closed ? (spotLane.length - spotS) % spotLane.length : spotLane.length - spotS);
+        if (spotLane.road.boreAt(ps)) return null;
+      }
       if (sim.crowded(spotLane, spotS, 12, 12)) return null;
       this.net.sample(spotLane, spotS, q);
       if (scene.seen && scene.seen(q.x, q.y, q.z)) return null;

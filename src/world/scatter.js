@@ -21,7 +21,7 @@ import { POLE_LAMP, placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { placeFences } from './fences.js';
 import { hidesBreaker, placeBreakers } from './breakers.js';
-import { SKIRT, ELEVATED } from './roads.js';
+import { SKIRT, ELEVATED, BORE } from './roads.js';
 
 /** @typedef {import('./ground.js').Ground} Ground */
 /** @typedef {import('./ground.js').Pad} Pad */
@@ -245,7 +245,79 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
   }
   for (const b of fenceBoxes) boxes.push(b);
+  placeBoreColliders(ground, boxes);
   return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, lights, circles, boxes };
+}
+
+const BORE_WALL_STEP = 12;
+const BORE_WALL_HALF = 0.5;
+const BORE_HEADWALL_OUT = 14;
+const BORE_HEADWALL_HALF = 1.0;
+
+/**
+ * Adds bore wall boxes (every 12 m following the curve, inner face at `hw + BORE.wall`, spanning
+ * `h - 1` to `h + BORE.roof`) and portal headwall boxes beside each opening, never across it.
+ * @param {Ground} ground @param {Box[]} boxes
+ */
+export function placeBoreColliders(ground, boxes) {
+  if (!ground.roads.hasBores) return;
+  for (const road of ground.roads.roads) {
+    for (const b of road.bores) {
+      const len = b.to - b.from;
+      const count = Math.max(1, Math.ceil(len / BORE_WALL_STEP));
+      const step = len / count;
+      for (let k = 0; k < count; k++) {
+        const s0 = b.from + k * step;
+        const s1 = b.from + (k + 1) * step;
+        const p0 = road.path.sample(s0);
+        const p1 = road.path.sample(s1);
+        const off0 = road.hwAt(s0) + BORE.wall + BORE_WALL_HALF;
+        const off1 = road.hwAt(s1) + BORE.wall + BORE_WALL_HALF;
+        const y0 = Math.min(road.heightAt(s0), road.heightAt(s1)) - 1;
+        const y1 = Math.max(road.heightAt(s0), road.heightAt(s1)) + BORE.roof;
+        for (const side of [1, -1]) {
+          const ax = p0.x + p0.tz * side * off0;
+          const az = p0.z - p0.tx * side * off0;
+          const bx = p1.x + p1.tz * side * off1;
+          const bz = p1.z - p1.tx * side * off1;
+          const dx = bx - ax;
+          const dz = bz - az;
+          const segLen = Math.hypot(dx, dz);
+          if (segLen < 1e-4) continue;
+          boxes.push({
+            x: (ax + bx) * 0.5,
+            z: (az + bz) * 0.5,
+            hx: BORE_WALL_HALF,
+            hz: segLen * 0.5 + 0.15,
+            yaw: Math.atan2(dx, dz),
+            y0,
+            y1,
+          });
+        }
+      }
+    }
+  }
+  for (const pt of ground.portals || []) {
+    const fx = Math.sin(pt.yaw);
+    const fz = Math.cos(pt.yaw);
+    const rx = Math.cos(pt.yaw);
+    const rz = -Math.sin(pt.yaw);
+    const wingW = BORE_HEADWALL_OUT - BORE.wall;
+    const hx = wingW * 0.5;
+    const along = -BORE_HEADWALL_HALF;
+    for (const side of [1, -1]) {
+      const across = side * (pt.hw + BORE.wall + hx);
+      boxes.push({
+        x: pt.x + rx * across + fx * along,
+        z: pt.z + rz * across + fz * along,
+        hx,
+        hz: BORE_HEADWALL_HALF,
+        yaw: pt.yaw,
+        y0: pt.h - 1,
+        y1: pt.h + BORE.roof + 2,
+      });
+    }
+  }
 }
 
 /** Lift (m) from which a road gets side walls, and from which it counts as a deck with piers. */
@@ -797,7 +869,7 @@ function placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signa
  * @param {Building[]} buildings @param {import('./signals.js').Signal[]} signals
  * @param {import('./vending.js').Machine[]} [vending]
  */
-function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
+export function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
   /** @type {Lamp[]} */
   const lamps = [];
   const kuroshio = HAMLETS.length > 0;
@@ -819,6 +891,7 @@ function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
           const onDeck = road.liftAt(s) > 0.6;
           if (onDeck && !(median && road.def.median)) continue;
           const sw = p.wrapS(s);
+          if (road.bores.length && road.boreAt(sw)) continue;
           if (spans.some(([a, b]) => sw > a - 6 && sw < b + 6)) continue;
           const q = p.sample(s);
           const side = run.side || (k % 2 === 0 ? 1 : -1);
@@ -917,6 +990,7 @@ function placeLamps(ground, lights, circles, buildings, signals, vending = []) {
         const rawS = s + shift;
         if (!p.closed && (rawS < 2 || rawS > p.length - 2)) continue;
         const sw = p.wrapS(rawS);
+        if (road.bores.length && road.boreAt(sw)) continue;
         if (spans.some(([a, b]) => sw > a - spanPad && sw < b + spanPad)) continue;
         if (road.def.spur && road.def.taper && sw > road.def.taper.s0 - 2) continue;
         const onDeck = road.liftAt(sw) > 0.6;

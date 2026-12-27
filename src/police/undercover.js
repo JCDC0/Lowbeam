@@ -54,6 +54,7 @@ export function laybySpots(ground) {
   for (const pad of ground?.aprons || []) {
     if (!pad.layby) continue;
     const road = pad.road;
+    if (road.bores?.length && road.boreAt(pad.s)) continue;
     const p = road.path.sample(pad.s);
     const side = /** @type {1 | -1} */ (pad.vx * p.tz - pad.vz * p.tx >= 0 ? 1 : -1);
     const dir = road.def?.oneway ? 1 : side;

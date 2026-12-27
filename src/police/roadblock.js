@@ -9,6 +9,8 @@
 /** A roadblock goes in this far to `far` meters ahead of the player, along their lane. */
 const NEAR = 250;
 const FAR = 400;
+/** Meters before a bore's entry portal where a roadblock may stand instead of inside it. */
+const PORTAL_BACK = 40;
 /** How many units across a roadblock (the road is split into this many slots plus the gap). */
 const ACROSS = [2, 3];
 /** A roadblock is not set up where the player could watch it happen. */
@@ -32,6 +34,21 @@ export function planRoadblock(ctx, heat, rand = Math.random) {
   let ahead = s + NEAR + rand() * (FAR - NEAR);
   if (lane.closed) ahead %= lane.length;
   else if (ahead >= lane.length - 20) return null;
+  const bores = lane.road?.bores;
+  if (bores?.length) {
+    const psOf = (/** @type {number} */ ls) => (lane.dir > 0 ? ls : (lane.closed ? (lane.length - ls) % lane.length : lane.length - ls));
+    const lsOf = (/** @type {number} */ ps) => (lane.dir > 0 ? ps : (lane.closed ? (lane.length - ps) % lane.length : lane.length - ps));
+    const ps = psOf(ahead);
+    const inBore = bores.find((/** @type {{ from: number, to: number }} */ b) => (lane.dir > 0 ? ps >= b.from - PORTAL_BACK && ps <= b.to : ps >= b.from && ps <= b.to + PORTAL_BACK));
+    if (inBore) {
+      const targetPs = lane.dir > 0 ? inBore.from - PORTAL_BACK : inBore.to + PORTAL_BACK;
+      ahead = lsOf(targetPs);
+      if (lane.closed) ahead = ((ahead % lane.length) + lane.length) % lane.length;
+      else if (ahead < 0 || ahead >= lane.length - 20 || ahead <= s) return null;
+      const checkPs = psOf(ahead);
+      if (bores.some((/** @type {{ from: number, to: number }} */ b) => checkPs >= b.from && checkPs <= b.to)) return null;
+    }
+  }
   const q = sample(lane, ahead, {});
   if (!q || q.tx === undefined) return null;
   // The lane sample sits `offset` to the left of the road's center: step back to the center.

@@ -99,6 +99,7 @@ export function jobPlaces({ ground }, free) {
     ...ground.aprons.filter((p) => p.name && !p.breaker && !p.layby).map((pad) => ({ pad, kind: 'apron', name: pad.name })),
   ];
   return yards.flatMap(({ pad, kind, name }) => {
+    if (pad.road?.bores?.length && pad.road.boreAt(pad.s)) return [];
     for (const u of ALONG) {
       if (Math.abs(u) > pad.hw - 4) continue;
       const v = Math.min(0, INSET - pad.hd);
