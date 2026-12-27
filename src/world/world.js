@@ -226,7 +226,6 @@ export class World {
     for (const { mesh } of all) users.set(/** @type {any} */ (mesh).geometry, (users.get(/** @type {any} */ (mesh).geometry) ?? 0) + 1);
     for (const c of all) measure(c, users.get(/** @type {any} */ (c.mesh).geometry) === 1);
     if (w.ground.roads.hasBores) {
-      w.outsideGroups = [...w.root.children];
       w.bores = buildBores(w.ground, w.grid);
       if (w.bores) w.root.add(w.bores.group);
     }
@@ -315,9 +314,6 @@ export class World {
     this.boreIn = false;
     this.boreExposure = 1;
     this.boreLampMix = 0;
-    this.outsideHidden = false;
-    /** @type {THREE.Object3D[]} */
-    this.outsideGroups = [];
     /** @type {THREE.Vector3 | null} */
     this.eyePos = null;
   }
@@ -483,24 +479,6 @@ export class World {
       this.boreLight = bState.light;
       this.boreIn = bState.inBore;
       if (bState.light !== prevLight) this.applySky(0);
-      const hideOutside = bState.hideOutside && !reach;
-      if (hideOutside !== this.outsideHidden) {
-        this.outsideHidden = hideOutside;
-        for (const g of this.outsideGroups) g.visible = !hideOutside;
-        this.rain.lines.visible = !hideOutside;
-      }
-      if (hideOutside) {
-        if (focus) {
-          sampleLight(this.grid, focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
-          psxUniforms.uLocalColor.value.multiplyScalar(Math.max(this.look.lamp, this.boreLampMix));
-          addBeamLight(focus.x, focus.y + 0.8, focus.z, psxUniforms.uLocalColor.value, _dir);
-          const near = psxUniforms.uLocalColor.value;
-          const most = Math.max(near.r, near.g, near.b);
-          if (most > 1.1) near.multiplyScalar((1.1 + (most - 1.1) * 0.33) / most);
-          psxUniforms.uLocalDir.value.copy(_dir).transformDirection(camera.matrixWorldInverse);
-        }
-        return;
-      }
     }
     this.ocean?.update(camera, this.look, this.weather);
     this.lampGlow?.update(this.look.lamp, psxUniforms.uWet.value);

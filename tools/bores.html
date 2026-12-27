@@ -182,9 +182,8 @@ function applyAtmosphere(dt) {
   const lampMix = f < 1 ? (1 - f) / (1 - BORE_DARK.minLight) : 0;
   psxUniforms.uLamp.value = Math.max(look.lamp, lampMix);
   stage.setGrade({ ...look.grade, exposure: look.grade.exposure * exposure });
-  const viewState = bores.update(camera);
-  outside.visible = !viewState.hideOutside;
-  return { ...st, hideOutside: viewState.hideOutside };
+  bores.update(camera);
+  return st;
 }
 
 function placeCamera() {
@@ -203,7 +202,7 @@ function updateHud(st) {
   const tris = bores.entries.reduce((sum, e) => sum + e.triangles, 0);
   document.getElementById('info').textContent = [
     `s=${sPos.toFixed(1)} m / ${ROAD_LEN} m   bore=[${BORE_FROM}, ${BORE_TO}]   ${isDay ? 'DAY' : 'NIGHT'} (Space toggles)`,
-    `inBore=${st.inBore}   depth=${st.depth.toFixed(1)} m   light=${(st.light * 100).toFixed(0)}%   exp=${exposure.toFixed(2)}   outside=${!st.hideOutside}`,
+    `inBore=${st.inBore}   depth=${st.depth.toFixed(1)} m   light=${(st.light * 100).toFixed(0)}%   exp=${exposure.toFixed(2)}`,
     `portal+interior triangles=${tris}   lights=${boreLights.length}   W/S drive, A/D or drag look, Q/E height`,
   ].join('\n');
 }

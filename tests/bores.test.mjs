@@ -288,3 +288,16 @@ test('Traffic, lamps, parked cars, stakeouts, jobs, races, roadblocks and cache 
   assert.equal(unpacked.ground.holes.size, ground.holes.size);
   assert.equal(unpacked.ground.portals[0].road, unpacked.ground.roads.roads[0]);
 });
+
+test('a tree on the mountain is not in the way of who drives under it', () => {
+  const { ground, road } = makeStraightBore();
+  const mid = road.path.sample(400);
+  const over = ground.hf.at(mid.x, mid.z);
+  const tree = /** @type {import('../src/world/scatter.js').Circle} */ ({ x: mid.x, z: mid.z, r: 0.5 });
+  const beside = { x: mid.x + mid.tz * 40, z: mid.z - mid.tx * 40, r: 0.5 };
+  placeBoreColliders(ground, [], [tree, beside]);
+  const hit = (/** @type {number} */ y) => new Colliders([tree], []).probe(mid.x + 0.4, mid.z, 1, y);
+  assert.ok(tree.y0 > road.heightAt(400) + 6, 'its foot is on the mountain');
+  assert.equal(beside.y0, undefined, 'one that stands over no bore is as before');
+  assert.ok(!hit(road.heightAt(400)) && hit(over));
+});

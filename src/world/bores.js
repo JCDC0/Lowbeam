@@ -66,7 +66,6 @@ export const BORE_LIGHTS = {
 export const BORE_DARK = {
   minLight: 0.08,
   fadeDist: 40,
-  hideOutsideDist: 80,
   drawDist: 350,
   expMax: 1.35,
   adaptIn: 1.2,

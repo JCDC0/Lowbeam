@@ -599,7 +599,7 @@ export const TUNNELS = [
       [-3170.8, -769.9], [-3345.7, -813.9], [-3440.9, -845.0],
     ],
     elev: [[0, 218.1], [913, 231.9]],
-    bores: [{ from: 100, to: 734 }],
+    bores: [{ from: 76, to: 764 }],
   },
   {
     id: 'okuyu', name: 'OKUYU TUNNEL', jp: '奥湯トンネル', cls: 'mountain', surface: 'asphalt', fence: 'rail',
@@ -610,7 +610,7 @@ export const TUNNELS = [
       [-1885.7, -2328.4], [-2160.0, -2470.0], [-2240.0, -2580.0], [-2300.0, -2699.0],
     ],
     elev: [[0, 103.3], [1320, 189], [1580, 189.6]],
-    bores: [{ from: 64, to: 1350 }],
+    bores: [{ from: 72, to: 1404 }],
   },
 ];
 

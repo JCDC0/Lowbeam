@@ -731,74 +731,36 @@ function buildPortal(b, pt, bore, ground, plateKey, lenSignKey, flareList, flare
   b.pop();
 }
 
+/** The cells left out at a portal are laid again in squares this wide, meters, without those the opening needs. */
+const CAP_STEP = 1;
+
 /**
- * Seals any omitted heightfield cell in `ground.holes` that lies outside the tunnel opening so no
- * diagonal gap at the cut boundary can ever reveal sky or sea.
+ * Lays the mountain again round each opening: the heightfield's cells are far wider than what has to stay open.
  * @param {MeshBuilder} b @param {Ground} ground @param {Portal[]} portals
  */
 function capHolePerimeter(b, ground, portals) {
   if (!ground.holes || !ground.holes.size) return;
-  const hf = ground.hf;
-  const n = hf.n;
+  const { hf } = ground;
+  const at = (/** @type {number} */ x, /** @type {number} */ z) => /** @type {V3} */ ([x, hf.at(x, z) - 0.03, z]);
   for (const key of ground.holes) {
-    const j = Math.floor(key / n);
-    const i = key - j * n;
-    const x0 = hf.vx(i);
-    const x1 = hf.vx(i + 1);
-    const z0 = hf.vz(j);
-    const z1 = hf.vz(j + 1);
-    const mx = (x0 + x1) * 0.5;
-    const mz = (z0 + z1) * 0.5;
-    let best = portals[0];
-    let bestD = Infinity;
-    for (const pt of portals) {
-      const d = Math.hypot(mx - pt.x, mz - pt.z);
-      if (d < bestD) {
-        bestD = d;
-        best = pt;
+    const x0 = hf.vx(key % hf.n);
+    const z0 = hf.vz(Math.floor(key / hf.n));
+    const away = (/** @type {Portal} */ p) => Math.hypot(x0 + hf.cell / 2 - p.x, z0 + hf.cell / 2 - p.z);
+    const pt = portals.reduce((a, c) => (away(c) < away(a) ? c : a));
+    const [fx, fz] = [Math.sin(pt.yaw), Math.cos(pt.yaw)];
+    const wide = pt.hw + BORE.wall + 0.4;
+    for (let x = x0; x < x0 + hf.cell - 1e-6; x += CAP_STEP) {
+      for (let z = z0; z < z0 + hf.cell - 1e-6; z += CAP_STEP) {
+        const mid = at(x + CAP_STEP / 2, z + CAP_STEP / 2);
+        const [dx, dz] = [mid[0] - pt.x, mid[2] - pt.z];
+        // Over the lining it may lie, before the portal nothing hangs over the road.
+        if (Math.abs(dx * fz - dz * fx) < wide && (dx * fx + dz * fz > -0.5 || mid[1] < pt.h + BORE.roof + 1)) continue;
+        const [p00, p10, p01, p11] = [at(x, z), at(x + CAP_STEP, z), at(x, z + CAP_STEP), at(x + CAP_STEP, z + CAP_STEP)];
+        const uv = (/** @type {V3} */ p) => /** @type {[number, number]} */ ([p[0] / 6, p[2] / 6]);
+        b.tri('cap', p00, p11, p10, uv(p00), uv(p11), uv(p10));
+        b.tri('cap', p00, p01, p11, uv(p00), uv(p01), uv(p11));
       }
     }
-    const fx = Math.sin(best.yaw);
-    const fz = Math.cos(best.yaw);
-    const rx = Math.cos(best.yaw);
-    const rz = -Math.sin(best.yaw);
-    const w = best.hw + BORE.wall;
-    const h00 = hf.h[j * n + i];
-    const h10 = hf.h[j * n + i + 1];
-    const h01 = hf.h[(j + 1) * n + i];
-    const h11 = hf.h[(j + 1) * n + i + 1];
-    const corners = [
-      [x0, h00, z0],
-      [x1, h10, z0],
-      [x0, h01, z1],
-      [x1, h11, z1],
-    ];
-    let insideOpening = true;
-    for (const [cx, cy, cz] of corners) {
-      const dx = cx - best.x;
-      const dz = cz - best.z;
-      const along = dx * fx + dz * fz;
-      const across = Math.abs(dx * rx + dz * rz);
-      if (along > 0.1 || across >= w - 0.25 || cy >= best.h + BORE.roof) {
-        insideOpening = false;
-        break;
-      }
-    }
-    if (insideOpening) continue;
-    const p00 = /** @type {V3} */ ([x0, h00 - 0.03, z0]);
-    const p10 = /** @type {V3} */ ([x1, h10 - 0.03, z0]);
-    const p01 = /** @type {V3} */ ([x0, h01 - 0.03, z1]);
-    const p11 = /** @type {V3} */ ([x1, h11 - 0.03, z1]);
-    const d0 = Math.abs((mx - best.x) * rx + (mz - best.z) * rz);
-    const along = (mx - best.x) * fx + (mz - best.z) * fz;
-    if (along >= 0 && d0 < best.hw) {
-      p00[1] = Math.min(p00[1], best.h - 0.08);
-      p10[1] = Math.min(p10[1], best.h - 0.08);
-      p01[1] = Math.min(p01[1], best.h - 0.08);
-      p11[1] = Math.min(p11[1], best.h - 0.08);
-    }
-    b.tri('cap', p00, p11, p10, [x0 / 6, z0 / 6], [x1 / 6, z1 / 6], [x1 / 6, z0 / 6]);
-    b.tri('cap', p00, p01, p11, [x0 / 6, z0 / 6], [x0 / 6, z1 / 6], [x1 / 6, z1 / 6]);
   }
 }
 
@@ -948,7 +910,7 @@ export function buildBores(ground, grid) {
         if (show) anyVisible = true;
       }
       if (capMesh) capMesh.visible = anyVisible;
-      return { ...state, hideOutside: state.inBore && state.depth > BORE_DARK.hideOutsideDist };
+      return state;
     },
   };
 }

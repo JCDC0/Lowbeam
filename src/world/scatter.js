@@ -245,7 +245,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     if (b.kind === 'sign') lights.push((b.light = { x: b.x + fx * 3, y: b.y + 5, z: b.z + fz * 3, c: [3.4, 0.7, 1.9], range: 22, spot: 0 }));
   }
   for (const b of fenceBoxes) boxes.push(b);
-  placeBoreColliders(ground, boxes);
+  placeBoreColliders(ground, boxes, circles);
   return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, lights, circles, boxes };
 }
 
@@ -257,10 +257,12 @@ const BORE_HEADWALL_HALF = 1.0;
 /**
  * Adds bore wall boxes (every 12 m following the curve, inner face at `hw + BORE.wall`, spanning
  * `h - 1` to `h + BORE.roof`) and portal headwall boxes beside each opening, never across it.
- * @param {Ground} ground @param {Box[]} boxes
+ * What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it.
+ * @param {Ground} ground @param {Box[]} boxes @param {Circle[]} [circles]
  */
-export function placeBoreColliders(ground, boxes) {
+export function placeBoreColliders(ground, boxes, circles = []) {
   if (!ground.roads.hasBores) return;
+  for (const c of [...circles, ...boxes]) if (c.y0 === undefined && ground.roads.boreRoofAt(c.x, c.z) > -Infinity) c.y0 = ground.hf.at(c.x, c.z) - 1;
   for (const road of ground.roads.roads) {
     for (const b of road.bores) {
       const len = b.to - b.from;
