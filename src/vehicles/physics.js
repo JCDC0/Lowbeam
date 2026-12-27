@@ -170,6 +170,11 @@ function groundAt(s, spec, ground) {
   return _gp;
 }
 
+/** Steeper than this (rad) the ground under the wheels is an edge, a quay's or a plank way's, and no slope. */
+const EDGE = 0.6;
+/** How fast the ground rises under a car, m/s. It falls off an edge, but one does not throw it up: half on the planks it flew 300 m high. @param {number} v @param {number} slope rad */
+const climb = (v, slope) => (Math.abs(slope) > EDGE ? Math.min(0, v * Math.tan(slope)) : v * Math.tan(slope));
+
 /** Change of speed (m/s) a hit lifts the player's car off the road at. */
 export const LIFT_HIT = 7;
 
@@ -310,7 +315,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const gp = groundAt(s, spec, ground);
   s.surfFront = gp.surfF;
   s.surfRear = gp.surfR;
-  const follow = vF * Math.tan(gp.pitch) + vL * Math.tan(gp.roll);
+  const follow = climb(vF, gp.pitch) + climb(vL, gp.roll);
   s.landing = 0;
   if (!s.air) {
     const need = (follow - s.vy) / dt;
