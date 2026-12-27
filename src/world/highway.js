@@ -305,7 +305,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
       for (let s = 0; s < p.length - SEGMENT / 2; s += SEGMENT) {
         const mid = s + SEGMENT / 2;
         p.sample(mid, q);
-        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2) || (road.bores.length > 0 && road.boreAt(mid));
+        const blocked = (road.def.cls === 'arterial' && inTown(q.x, q.z)) || (road.lifted && road.liftAt(mid) > 1.2) || (road.bores.length > 0 && road.boreAt(mid)) || !!ground.waters?.inParapetSpan(road.id, mid);
         const y = road.heightAt(mid, side * edge);
         const yaw = Math.atan2(q.tx, q.tz);
         const chunk = chunkBase + chunkOf(mid) + (side > 0 ? 0 : 100);

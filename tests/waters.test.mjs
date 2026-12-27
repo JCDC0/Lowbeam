@@ -1,10 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as THREE from 'three';
 import { drive, ground, run, toasts } from './drive-rig.mjs';
 
 const { FALLS, RIVERS } = await import('../src/world/layout.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
-const { Waters, buildWaters, fallArc, fallWallProfile, ribbonChecksum } = await import('../src/world/waters.js');
+const { Waters, buildWaters, ribbonChecksum } = await import('../src/world/waters.js');
+const { WatersView } = await import('../src/world/build-waters.js');
+const { LightGrid } = await import('../src/render/bake.js');
+const { TREE_REACH, TREE_TALL } = await import('../src/world/forest.js');
 const { packMap, unpackMap } = await import('../src/world/world-cache.js');
 const { createVehicleState, placeVehicle, stepVehicle, DT } = await import('../src/vehicles/physics.js');
 const { CARS } = await import('../src/vehicles/specs.js');
@@ -48,6 +52,57 @@ function legacyRibbon(hf, river) {
   return { points };
 }
 
+function rayHitsOrientedBox(ox, oy, oz, dx, dy, dz, b) {
+  const cos = Math.cos(b.yaw);
+  const sin = Math.sin(b.yaw);
+  const rx = ox - b.x;
+  const rz = oz - b.z;
+  const loX = rx * cos - rz * sin;
+  const loZ = rx * sin + rz * cos;
+  const ldX = dx * cos - dz * sin;
+  const ldZ = dx * sin + dz * cos;
+  const hx = b.hx ?? b.w * 0.5;
+  const hz = b.hz ?? b.d * 0.5;
+  const y0 = b.y0 ?? (b.y - (b.plinth || 0));
+  const y1 = b.y1 ?? (b.y + b.h);
+  let tMin = 0;
+  let tMax = 1;
+  const slab = (p0, pd, mn, mx) => {
+    if (Math.abs(pd) < 1e-8) return p0 >= mn && p0 <= mx;
+    let a = (mn - p0) / pd;
+    let c = (mx - p0) / pd;
+    if (a > c) {
+      const tmp = a;
+      a = c;
+      c = tmp;
+    }
+    tMin = Math.max(tMin, a);
+    tMax = Math.min(tMax, c);
+    return tMin <= tMax;
+  };
+  if (!slab(loX, ldX, -hx, hx)) return false;
+  if (!slab(oy, dy, y0, y1)) return false;
+  if (!slab(loZ, ldZ, -hz, hz)) return false;
+  return tMax > 0.02 && tMin < 0.98;
+}
+
+function rayHitsTree(ox, oy, oz, dx, dy, dz, tr) {
+  const tall = TREE_TALL[tr.kind] * tr.s;
+  const reach = TREE_REACH[tr.kind] * tr.s;
+  const cx = tr.x - ox;
+  const cz = tr.z - oz;
+  const len2 = dx * dx + dz * dz;
+  if (len2 < 1e-8) return false;
+  const t = Math.max(0.02, Math.min(0.98, (cx * dx + cz * dz) / len2));
+  const px = ox + dx * t;
+  const py = oy + dy * t;
+  const pz = oz + dz * t;
+  if (py < tr.y || py > tr.y + tall) return false;
+  const hFrac = (py - tr.y) / tall;
+  const rAt = hFrac < 0.25 ? Math.max(0.45, reach * 0.35) : reach * (1 - 0.35 * (hFrac - 0.25));
+  return Math.hypot(px - tr.x, pz - tr.z) < rAt;
+}
+
 test('OKU RIVER and its pond keep the exact same point count and checksum', (t) => {
   for (const id of ['okugawa', 'oku-pond']) {
     const def = RIVERS.find((r) => r.id === id);
@@ -58,9 +113,16 @@ test('OKU RIVER and its pond keep the exact same point count and checksum', (t) 
     assert.equal(ribbonChecksum(actual), ribbonChecksum(expected), `${id} checksum`);
     t.diagnostic(`${id}: ${actual.points.length} pts, checksum ${ribbonChecksum(actual)}`);
   }
+  const stream = waters.rivers.find((r) => r.id === 'taki-stream');
   const taki = waters.rivers.find((r) => r.id === 'taki-river');
+  const tarn = waters.lakes.find((l) => l.id === 'taki-tarn');
+  assert.ok(stream, 'taki-stream missing');
   assert.ok(taki, 'taki-river missing');
-  t.diagnostic(`taki-river: ${taki.points.length} pts, checksum ${ribbonChecksum(taki)}`);
+  assert.ok(tarn, 'taki-tarn missing');
+  assert.ok(Math.hypot(taki.points[0].x + 2421, taki.points[0].z + 381) > 100, 'old taki-river still at -2421');
+  t.diagnostic(`taki-stream: ${stream.points.length} pts, start=(${stream.points[0].x.toFixed(1)}, ${stream.points[0].z.toFixed(1)}, y=${stream.points[0].y.toFixed(1)})`);
+  t.diagnostic(`taki-river: ${taki.points.length} pts, start=(${taki.points[0].x.toFixed(1)}, ${taki.points[0].z.toFixed(1)}, y=${taki.points[0].y.toFixed(1)}), end=(${taki.points.at(-1).x.toFixed(1)}, ${taki.points.at(-1).z.toFixed(1)}, y=${taki.points.at(-1).y.toFixed(1)})`);
+  t.diagnostic(`taki-tarn: level=${tarn.level}, center=(${tarn.x}, ${tarn.z}), verts=${tarn.polygon?.length ?? 0}`);
 });
 
 test('every river never rises along its course', () => {
@@ -74,32 +136,222 @@ test('every river never rises along its course', () => {
   }
 });
 
-test('TAKI FALLS top and foot lie on the land, and strands clear the undercut wall', (t) => {
+test('TAKI FALLS geometry, rock border, tongues, arches, parapets, and pit-sora-5', (t) => {
   const fall = waters.falls.find((f) => f.id === 'taki-falls');
-  assert.ok(fall && FALLS.length > 0, 'taki-falls missing');
-  const lipBehindX = fall.x - fall.fx * 8;
-  const lipBehindZ = fall.z - fall.fz * 8;
-  const lipH = ground.hf.at(lipBehindX, lipBehindZ);
-  const poolH = ground.hf.at(fall.poolX, fall.poolZ);
-  const riverTris = waters.rivers.reduce((sum, w) => sum + (w.points.length - 1) * 4, 0);
-  const fallTris = waters.falls.reduce((sum, f) => sum + 224 + f.strands * 14 * 4 + 72 + 32, 0);
-  t.diagnostic(`taki-falls lip=${lipH.toFixed(2)} (top=${fall.top}), pool=${poolH.toFixed(2)} (foot=${fall.foot}), pool=(${fall.poolX.toFixed(1)}, ${fall.poolZ.toFixed(1)})`);
-  t.diagnostic(`water mesh tris: rivers=${riverTris}, falls=${fallTris}, total=${riverTris + fallTris}`);
-  assert.ok(Math.abs(lipH - fall.top) < 3.5, `lip height ${lipH} vs top ${fall.top}`);
-  assert.ok(poolH < fall.foot - 0.3, `pool bed ${poolH} not below foot ${fall.foot}`);
-  assert.ok(fall.strands >= 3 && fall.strands <= 7, `strands ${fall.strands}`);
-  const profile = fallWallProfile(fall);
-  for (let s = 0; s < fall.strands; s++) {
-    const arc = fallArc(fall, s, 12);
-    assert.ok(Math.abs(arc[0].y - fall.top) < 0.01);
-    assert.ok(arc[arc.length - 1].y <= fall.foot);
-    for (let i = 1; i < arc.length; i++) {
-      assert.ok(arc[i].y <= arc[i - 1].y, `strand ${s} rises`);
+  assert.ok(fall && FALLS.length > 0 && fall.twoStep, 'two-step taki-falls missing');
+  assert.ok(Math.hypot(fall.x + 2422, fall.z + 381) > 100, 'old taki-falls still at -2422');
+
+  const drop = fall.top - fall.foot;
+  assert.ok(drop > 38, `lip ${fall.top} minus pool ${fall.foot} = ${drop.toFixed(2)} <= 38`);
+
+  const rg = fall.rockGrid;
+  assert.equal(rg.cols, 22);
+  assert.equal(rg.rows, 16);
+  const stride = rg.cols + 1;
+  let maxBorderErr = 0;
+  let worstBorder = '';
+  for (let r = 0; r <= rg.rows; r++) {
+    for (let c = 0; c <= rg.cols; c++) {
+      if (r !== 0 && r !== rg.rows && c !== 0 && c !== rg.cols) continue;
+      const idx = r * stride + c;
+      const gh = ground.hf.at(rg.x[idx], rg.z[idx]);
+      const err = Math.abs(rg.y[idx] - gh);
+      if (err > maxBorderErr) {
+        maxBorderErr = err;
+        worstBorder = `r=${r} c=${c} u=${rg.uVals[idx].toFixed(1)} d=${rg.dVals[idx].toFixed(1)} y=${rg.y[idx].toFixed(2)} gh=${gh.toFixed(2)}`;
+      }
+      assert.ok(err <= 0.35, `rock border err ${err.toFixed(3)} at ${worstBorder}`);
     }
-    const mid = arc[Math.floor(arc.length / 2)];
-    const fwd = (mid.x - fall.x) * fall.fx + (mid.z - fall.z) * fall.fz;
-    assert.ok(fwd > profile.steps[2].z + 2, `strand ${s} clears undercut`);
   }
+
+  const poolH = ground.hf.at(fall.poolX, fall.poolZ);
+  assert.ok(poolH < fall.foot - 0.3, `pool bed ${poolH.toFixed(2)} not below foot ${fall.foot}`);
+  assert.equal(fall.boulders.length, 14, 'expected 14 pool boulders');
+  assert.equal(fall.looseBlocks.length, 40, 'expected 40 loose blocks');
+  for (const b of fall.boulders) assert.ok(b.sx >= 0.6 && b.sx <= 2.4, `boulder size ${b.sx}`);
+  for (const b of fall.looseBlocks) assert.ok(b.sx >= 0.5 && b.sx <= 2.0, `block size ${b.sx}`);
+
+  for (const step of fall.steps) {
+    const main = fall.tongues.filter((tg) => tg.stepId === step.id && !tg.isBranch);
+    assert.ok(main.length >= 9 && main.length <= 13, `${step.id} tongue count ${main.length}`);
+    for (let i = 0; i < main.length; i++) {
+      assert.ok(main[i].width >= 0.4 && main[i].width <= 2.4, `${main[i].id} width ${main[i].width}`);
+      if (i > 0) {
+        assert.notEqual(main[i].width, main[i - 1].width, `${step.id} neighbor tongues ${i - 1} and ${i} share width ${main[i].width}`);
+      }
+    }
+  }
+
+  assert.equal(fall.arches.length, 2, 'expected 2 culvert arches');
+  for (const arch of fall.arches) {
+    assert.equal(arch.width, 4);
+    assert.equal(arch.height, 2.6);
+  }
+
+  const sora = ground.roads.byId.get('sora');
+  assert.equal(fall.parapets.length, 2, 'expected 2 parapets');
+  for (const p of fall.parapets) {
+    const near = sora.path.nearest(p.x, p.z);
+    const dx = p.x - near.x;
+    const dz = p.z - near.z;
+    const dist = Math.hypot(dx, dz);
+    const hw = sora.hwAt(near.s);
+    assert.ok(dist - p.hx > hw, `parapet encroaches carriageway: dist=${dist.toFixed(2)}, hx=${p.hx}, hw=${hw.toFixed(2)}`);
+    assert.ok(Math.abs(p.hz * 2 - 12) < 0.05, `parapet length ${p.hz * 2}`);
+    assert.ok(Math.abs(p.y1 - sora.heightAt(near.s) - 0.9) < 0.25, `parapet height ${(p.y1 - sora.heightAt(near.s)).toFixed(2)}`);
+    const solidMatch = scatter.boxes.find((b) => Math.hypot(b.x - p.x, b.z - p.z) < 0.1 && Math.abs(b.hz - p.hz) < 0.05);
+    assert.ok(solidMatch, 'parapet box missing from scatter.boxes');
+  }
+
+  const pit = ground.lots.find((pad) => pad.id === 'pit-sora-5');
+  assert.ok(pit, 'pit-sora-5 missing from ground.lots');
+  let minPitDist = Infinity;
+  const checkPit = (x, z) => {
+    const dx = x - pit.cx;
+    const dz = z - pit.cz;
+    const u = Math.max(0, Math.abs(dx * pit.ux + dz * pit.uz) - pit.hw);
+    const v = Math.max(0, Math.abs(dx * pit.vx + dz * pit.vz) - pit.hd);
+    const d = Math.hypot(u, v);
+    if (d < minPitDist) minPitDist = d;
+  };
+  for (const [x, z] of fall.poolPolygon) checkPit(x, z);
+  for (const arch of fall.arches) checkPit(arch.x, arch.z);
+  for (let i = 0; i < rg.x.length; i += 4) checkPit(rg.x[i], rg.z[i]);
+  assert.ok(minPitDist >= 25, `pit-sora-5 clearance ${minPitDist.toFixed(2)} < 25`);
+
+  const floods = scatter.lights.filter((l) => fall.floodLights.some((fl) => Math.hypot(fl.x - l.x, fl.z - l.z) < 0.01 && Math.abs(fl.y - l.y) < 0.01));
+  assert.equal(floods.length, 2, 'expected 2 flood lamps in scatter.lights');
+  const warm = floods.some((l) => l.c[0] > l.c[2]);
+  const cold = floods.some((l) => l.c[2] > l.c[0]);
+  assert.ok(warm && cold, 'expected one warm and one cold white flood lamp');
+
+  t.diagnostic(`taki-falls drop=${drop.toFixed(2)} m, maxRockBorderErr=${maxBorderErr.toFixed(3)} m (${worstBorder}), poolBed=${poolH.toFixed(2)}, pit-sora-5 clear=${minPitDist.toFixed(1)} m`);
+});
+
+test('driver sightline from sora at s 2200, 2260, and 2500 sees at least 70% of both steps, and wedge stays clear', (t) => {
+  const fall = waters.falls.find((f) => f.id === 'taki-falls');
+  const sora = ground.roads.byId.get('sora');
+  const targets = [];
+  for (const st of fall.steps) {
+    for (let iu = 0; iu < 5; iu++) {
+      const u = -st.width * 0.42 + (st.width * 0.84 * iu) / 4;
+      for (let iy = 0; iy < 3; iy++) {
+        const f = 0.15 + (0.7 * iy) / 2;
+        const y = st.yLip - (st.yLip - st.yFoot) * f;
+        const d = st.dLip - (st.dLip - st.dFoot) * f;
+        targets.push({
+          step: st.id,
+          x: fall.roadX + fall.tx * u + fall.lx * d,
+          y,
+          z: fall.roadZ + fall.tz * u + fall.lz * d,
+        });
+      }
+    }
+  }
+
+  const nearTrees = scatter.trees.filter((tr) => Math.hypot(tr.x - fall.roadX, tr.z - fall.roadZ) < 280);
+  const nearBldgs = scatter.buildings.filter((b) => b.kind !== 'parking' && b.kind !== 'garden' && Math.hypot(b.x - fall.roadX, b.z - fall.roadZ) < 280);
+
+  for (const tr of nearTrees) {
+    assert.ok(!waters.inSightWedge(tr.x, tr.z), `tree inside sight wedge at (${tr.x.toFixed(1)}, ${tr.z.toFixed(1)})`);
+  }
+  for (const st of scatter.fences.steps) {
+    const mx = (st.ax + st.bx) * 0.5;
+    const mz = (st.az + st.bz) * 0.5;
+    assert.ok(!waters.inSightWedge(mx, mz), `fence step inside sight wedge at (${mx.toFixed(1)}, ${mz.toFixed(1)})`);
+  }
+  for (const gd of scatter.guides) {
+    assert.ok(!waters.inSightWedge(gd.px, gd.pz), `guide sign inside sight wedge at (${gd.px.toFixed(1)}, ${gd.pz.toFixed(1)})`);
+  }
+  for (const bd of scatter.okuyama?.boards || []) {
+    assert.ok(!waters.inSightWedge(bd.x, bd.z), `okuyama board inside sight wedge at (${bd.x.toFixed(1)}, ${bd.z.toFixed(1)})`);
+  }
+
+  for (const s of [2200, 2260, 2500]) {
+    const q = sora.path.sample(s);
+    const ox = q.x;
+    const oz = q.z;
+    const oy = sora.heightAt(s) + 1.2;
+    let seen = 0;
+    let blockTerrain = 0;
+    let blockTree = 0;
+    let blockBldg = 0;
+    const notes = [];
+    for (const tg of targets) {
+      const dx = tg.x - ox;
+      const dy = tg.y - oy;
+      const dz = tg.z - oz;
+      const dist = Math.hypot(dx, dz);
+      let hit = '';
+      const steps = Math.max(20, Math.ceil(dist / 3));
+      for (let i = 2; i < steps - 2; i++) {
+        const u = i / steps;
+        const px = ox + dx * u;
+        const py = oy + dy * u;
+        const pz = oz + dz * u;
+        const gh = ground.hf.at(px, pz);
+        if (gh > py + 0.15) {
+          hit = 'terrain';
+          if (notes.length < 4) notes.push(`terrain(${px.toFixed(0)},${pz.toFixed(0)} h=${gh.toFixed(1)}>${py.toFixed(1)})`);
+          break;
+        }
+      }
+      if (!hit) {
+        for (const tr of nearTrees) {
+          if (rayHitsTree(ox, oy, oz, dx, dy, dz, tr)) {
+            hit = 'tree';
+            if (notes.length < 4) notes.push(`tree(${tr.x.toFixed(0)},${tr.z.toFixed(0)} h=${(tr.y + TREE_TALL[tr.kind] * tr.s).toFixed(1)})`);
+            break;
+          }
+        }
+      }
+      if (!hit) {
+        for (const b of nearBldgs) {
+          if (rayHitsOrientedBox(ox, oy, oz, dx, dy, dz, b)) {
+            hit = 'building';
+            if (notes.length < 4) notes.push(`bldg(${b.kind} ${b.x.toFixed(0)},${b.z.toFixed(0)})`);
+            break;
+          }
+        }
+      }
+      if (!hit) seen++;
+      else if (hit === 'terrain') blockTerrain++;
+      else if (hit === 'tree') blockTree++;
+      else blockBldg++;
+    }
+    const pct = (seen / targets.length) * 100;
+    t.diagnostic(`sora s=${s}: ${seen}/${targets.length} seen (${pct.toFixed(1)}%), blocked terrain=${blockTerrain} tree=${blockTree} bldg=${blockBldg}`);
+    assert.ok(pct >= 70, `sora s=${s} only sees ${pct.toFixed(1)}% (terrain=${blockTerrain}, tree=${blockTree}, bldg=${blockBldg}; ${notes.join(', ')})`);
+  }
+});
+
+test('WatersView budget, road mist cap, river stones, and reeds meet limits', (t) => {
+  const fall = waters.falls.find((f) => f.id === 'taki-falls');
+  const view = new WatersView(waters, new LightGrid(scatter.lights));
+  t.diagnostic(`fallTriangles=${view.stats.fallTriangles}, fallDrawCalls=${view.stats.fallDrawCalls}, riverStones=${waters.riverStones.length}, riverReeds=${waters.riverReeds.length}`);
+  assert.ok(view.stats.fallTriangles < 9000, `fallTriangles ${view.stats.fallTriangles} >= 9000`);
+  assert.ok(view.stats.fallDrawCalls <= 8, `fallDrawCalls ${view.stats.fallDrawCalls} > 8`);
+
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+  cam.position.set(fall.roadX, fall.roadY + 2, fall.roadZ);
+  const look = { lightDir: new THREE.Vector3(0, 1, 0), keyColor: new THREE.Color(1, 1, 1) };
+  for (let i = 0; i < 120; i++) {
+    view.step(0.1);
+    view.update(cam, look);
+    assert.ok(view.roadMistCount <= 6, `roadMistCount ${view.roadMistCount} > 6 at step ${i}`);
+  }
+
+  assert.ok(waters.riverStones.length > 0, 'expected river bank stones');
+  for (const st of waters.riverStones) {
+    assert.ok(st.sx >= 0.3 && st.sx <= 1.1, `river stone size ${st.sx}`);
+  }
+  assert.ok(waters.riverReeds.length > 0, 'expected river bank reeds');
+  for (const rd of waters.riverReeds) {
+    assert.ok(rd.y < 250.8, `reed above 250 m at y=${rd.y.toFixed(1)}`);
+    assert.ok(rd.kind === 'pampas' || rd.kind === 'tuft', `unexpected reed kind ${rd.kind}`);
+  }
+  const inGreenery = scatter.greenery.filter((g) => g.kind === 'pampas' || g.kind === 'tuft').length;
+  assert.ok(inGreenery >= waters.riverReeds.length, 'river reeds missing from scatter.greenery');
 });
 
 test('every river point is clear of roads (unless bridged or forded), lots, houses, trees, lamps, and poles', () => {

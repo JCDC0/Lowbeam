@@ -1006,8 +1006,26 @@ export const RIVERS = [
       [-3060, -2546, 129, 9], [-3200, -2500, 118, 9], [-3310, -2424, 106, 10], [-3420, -2370, 92, 11], [-3540, -2314, 50, 11], [-3620, -2280, 6, 12], [-3700, -2290, -1.4, 16]],
     fords: [{ at: [-2750, -2582], half: 14, depth: 0.42 }] },
   { id: 'oku-pond', name: 'OKUYAMA INTAKE', jp: '奥山取水堰', depth: 5, bank: 22, points: [[-1450, -2572, 239, 26], [-1520, -2590, 239, 34], [-1614, -2606, 239, 28]] },
-  { id: 'taki-river', name: 'TAKI RIVER', jp: '滝川', depth: 1.5, bank: 22,
-    points: [[-2421, -381, 196, 8], [-2418, -365, 195, 6], [-2410, -295, 191, 5.5], [-2395, -195, 186, 6], [-2370, -90, 181, 6], [-2355, -10, 177, 6.5]] },
+  { id: 'taki-stream', name: 'TAKI STREAM', jp: '滝上川', depth: 1.0, bank: 10,
+    points: [
+      [-2719.0, -345.0, 233.0, 2.5],
+      [-2734.0, -334.0, 232.2, 2.5],
+      [-2753.0, -331.0, 231.4, 2.5],
+      [-2768.0, -324.0, 230.6, 2.5],
+      [-2775.6, -314.8, 230.0, 3.8],
+    ] },
+  { id: 'taki-river', name: 'TAKI RIVER', jp: '滝川', depth: 1.2, bank: 10,
+    points: [
+      [-2748.4, -239.6, 188.2, 2.5],
+      [-2744.0, -218.0, 185.8, 2.5],
+      [-2743.0, -192.0, 176.5, 2.5],
+      [-2746.0, -162.0, 159.0, 2.5],
+      [-2753.0, -130.0, 139.0, 2.5],
+      [-2762.0, -98.0, 125.0, 2.5],
+      [-2770.0, -68.0, 116.5, 2.5],
+      [-2775.0, -44.0, 112.8, 2.5],
+      [-2778.0, -30.0, 112.0, 2.5],
+    ] },
 ];
 
 /**
@@ -1099,11 +1117,37 @@ export const APRONS = [
 ];
 
 /** Water stands at sea level everywhere (one sheet), so the reservoir is a basin at the valley head. */
-export const LAKES = [{ id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', x: -780, z: -1330, r: 185 }];
+export const LAKES = [
+  { id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', x: -780, z: -1330, r: 185 },
+  {
+    id: 'taki-tarn', name: 'TAKI TARN', jp: '滝壺', x: -2778, z: -30, r: 17, level: 112, depth: 2.2,
+    polygon: [
+      [-2761.0, -30.0], [-2762.8, -24.5], [-2767.0, -20.2], [-2773.2, -18.8],
+      [-2779.0, -19.6], [-2785.5, -20.8], [-2791.2, -23.6], [-2795.0, -28.2],
+      [-2794.2, -33.8], [-2789.5, -38.6], [-2783.0, -41.0], [-2776.2, -40.4],
+      [-2769.4, -39.2], [-2764.0, -35.6],
+    ],
+  },
+];
 
-/** Waterfalls: lip coordinates, heading downstream (`yaw`, 0 is +Z), lip height `top`, plunge pool height `foot`, and sheet width. */
+/** Waterfalls: lip coordinates, heading downstream (`yaw`, 0 is +Z), lip height `top`, plunge pool height `foot`, sheet width, and optional road-anchored two-step geometry. */
 export const FALLS = [
-  { id: 'taki-falls', name: 'TAKI FALLS', jp: '滝', at: [-2422, -390], yaw: Math.atan2(12, 95), top: 212, foot: 196, width: 10 },
+  {
+    id: 'taki-falls', name: 'TAKI FALLS', jp: '滝',
+    road: 'sora', s: 2380,
+    at: [-2775.6, -314.8], yaw: 0.3471299474,
+    top: 230, foot: 188.6, width: 9,
+    rock: { width: 58, cols: 22, dMin: 30, dMax: 72, rows: 16 },
+    steps: [
+      { id: 'upper', dLip: 66, dFoot: 50, yLip: 230.0, yFoot: 206.0, width: 9, tongues: 11 },
+      { id: 'lower', dLip: 46, dFoot: 34, yLip: 205.5, yFoot: 188.6, width: 13, tongues: 12 },
+    ],
+    ledge: { dFront: 46, dBack: 52, width: 14, yWater: 205.75, yRim: 205.5, yBed: 204.8 },
+    pool: { dMin: 15, dMax: 34, width: 26, length: 16, level: 188.6, depth: 1.6 },
+    arches: { poolD: 14, farD: -14, width: 4, height: 2.6, floor: 186.4 },
+    parapet: { length: 12, height: 0.9, thick: 0.65, offset: 0.95 },
+    sightReach: 200,
+  },
 ];
 
 /** In the form citygen.js takes; `inside` is inPolygon(polygon) and inland(x, z) > 45. */

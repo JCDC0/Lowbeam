@@ -77,9 +77,9 @@ const benchCells = buildBenchCells();
 const benchReach = Math.ceil(TERRAIN.bench.radius / BENCH_CELL);
 const benchRadiusSq = TERRAIN.bench.radius * TERRAIN.bench.radius;
 
-/** The square round each of a list of chains or peaks that its shape can reach. @param {{ points?: number[][], x?: number, z?: number }[]} list @param {number[]} reach */
+/** The square round each of a list of chains or peaks that its shape can reach. @param {{ points?: number[][], polygon?: number[][], x?: number, z?: number }[]} list @param {number[]} reach */
 const boundsOf = (list, reach) => list.map((s, i) => {
-  const pts = s.points || [[s.x, s.z]];
+  const pts = s.points || s.polygon || [[s.x, s.z]];
   const xs = pts.map((p) => p[0]);
   const zs = pts.map((p) => p[1]);
   return [Math.min(...xs) - reach[i], Math.max(...xs) + reach[i], Math.min(...zs) - reach[i], Math.max(...zs) + reach[i]];
@@ -88,8 +88,12 @@ const shapeBounds = boundsOf(TERRAIN.shapes, TERRAIN.shapes.map((s) => s.core + 
 const riverBounds = boundsOf(RIVERS, RIVERS.map((r) => Math.max(...r.points.map((p) => p[3])) + r.bank));
 const leveledLakes = /** @type {any[]} */ (LAKES.filter((l) => /** @type {any} */ (l).level !== undefined));
 const lakeBounds = boundsOf(leveledLakes, leveledLakes.map((l) => (l.r ?? 200) + (l.beach ? 90 : 30)));
-const fallShapes = FALLS.map(fallSpec);
+const fallShapes = FALLS.map((f) => fallSpec(f));
 const fallBounds = fallShapes.map((f) => {
+  if (f.twoStep) {
+    const reach = 90;
+    return [f.roadX - reach, f.roadX + reach, f.roadZ - reach, f.roadZ + reach];
+  }
   const reach = Math.max(f.poolRadius + 16, f.width * 0.5 + 24);
   return [f.x - reach, f.x + reach, f.z - reach, f.z + reach];
 });
@@ -263,6 +267,21 @@ export function baseHeight(x, z, dry = false) {
   if (sw) h = lerp(shSum / sw, h, smoothstep(bench.core, bench.core + bench.fall, Math.sqrt(best)));
   if (dry) return h;
   if (h > SHELF && inland(x, z) > 0) h = fallAway(x, z, h);
+  for (let i = 0; i < fallShapes.length; i++) {
+    const q = fallBounds[i];
+    if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+    const f = fallShapes[i];
+    if (!f.twoStep) continue;
+    const dx = x - f.roadX;
+    const dz = z - f.roadZ;
+    const d = dx * f.lx + dz * f.lz;
+    const u = Math.abs(dx * f.tx + dz * f.tz);
+    if (d >= 64 && d <= 80 && u <= 18) {
+      const dW = smoothstep(64, 67, d) * (1 - smoothstep(73, 80, d));
+      const uW = 1 - smoothstep(8, 18, u);
+      h = lerp(h, f.top, dW * uW);
+    }
+  }
   for (let i = 0; i < RIVERS.length; i++) {
     const q = riverBounds[i];
     if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
@@ -295,6 +314,41 @@ export function baseHeight(x, z, dry = false) {
     const q = fallBounds[i];
     if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
     const f = fallShapes[i];
+    if (f.twoStep) {
+      const dx = x - f.roadX;
+      const dz = z - f.roadZ;
+      const d = dx * f.lx + dz * f.lz;
+      const u = Math.abs(dx * f.tx + dz * f.tz);
+      if (f.poolPolygon?.length && d >= 10 && d <= 40 && u <= 22) {
+        const sd = polySignedDist(f.poolPolygon, x, z);
+        if (sd < 7) {
+          const bed = f.foot - f.poolDepth;
+          const w = 1 - smoothstep(-1.5, 7, sd);
+          h = Math.min(h, lerp(bed, h, 1 - w));
+        }
+      }
+      if (d >= 12 && d <= 20 && u <= 4.5) {
+        const w = (1 - smoothstep(1.8, 4.5, u)) * smoothstep(11.5, 13.5, d) * (1 - smoothstep(17.5, 20, d));
+        h = Math.min(h, lerp(f.foot - f.poolDepth, h, 1 - w));
+      }
+      if (d >= 32 && d <= 65 && u <= 16) {
+        const uW = 1 - smoothstep(8, 16, u);
+        if (d >= 46 && d <= 53) {
+          const dW = smoothstep(45, 47, d) * (1 - smoothstep(51.5, 53.5, d));
+          const target = f.ledge ? f.ledge.yBed : 204.8;
+          h = lerp(h, Math.min(h, target), dW * uW);
+        } else if (d >= 34 && d < 46) {
+          const t = (d - 34) / 12;
+          const slopeTarget = lerp(f.foot - 0.5, 202.0, t * t);
+          h = lerp(h, Math.min(h, slopeTarget), uW);
+        } else if (d > 53 && d <= 65) {
+          const t = (d - 53) / 12;
+          const slopeTarget = lerp(206.5, 226.5, t);
+          h = lerp(h, Math.min(h, slopeTarget), uW);
+        }
+      }
+      continue;
+    }
     const pd = Math.hypot(x - f.poolX, z - f.poolZ);
     if (pd < f.poolRadius + 12) {
       h = Math.min(h, lerp(f.foot - 2.0, h, smoothstep(f.poolRadius * 0.65, f.poolRadius + 12, pd)));

@@ -10,7 +10,7 @@ import { BORE, ELEVATED, RoadNetwork, SINK } from './roads.js';
 import * as layout from './layout.js';
 import { lerp, smoothstep } from '../core/mathx.js';
 import { valueNoise } from '../core/rng.js';
-import { buildWaters } from './waters.js';
+import { buildWaters, fallSpec } from './waters.js';
 
 const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
 /** Kuroshio's own: paved ground beside a road that is no lot, and how far from a street its city is paved. */
@@ -322,8 +322,9 @@ export class Ground {
     this.town = new Uint8Array(this.hf.n * this.hf.n);
     this.carve(opts.baseHeight, opts.cityStyle);
     this.dredgePortBasins();
+    this.dredgeFallPools();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
-    this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS });
+    this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads);
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -477,6 +478,109 @@ export class Ground {
           const target = Math.min(hf.h[k], depth);
           hf.h[k] = lerp(hf.h[k], target, w);
           if (hf.h[k] < WATER_LEVEL - 0.5) this.surface[k] = TERRAIN.sand;
+        }
+      }
+    }
+  }
+
+  /** Dredges two-step waterfall pools, culvert aprons, and near-road river segments without altering roads. */
+  dredgeFallPools() {
+    const hf = this.hf;
+    const n = hf.n;
+    const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+    const polyDist = (/** @type {number[][]} */ poly, /** @type {number} */ x, /** @type {number} */ z) => {
+      let inside = false;
+      let minD = Infinity;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const [ax, az] = poly[j];
+        const [bx, bz] = poly[i];
+        if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz + 1e-12) + bx) inside = !inside;
+        const sx = bx - ax;
+        const sz = bz - az;
+        const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz || 1)));
+        const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+        if (d < minD) minD = d;
+      }
+      return inside ? -minD : minD;
+    };
+    for (const def of FALLS) {
+      const f = fallSpec(def, this.roads);
+      if (!f.twoStep || !f.poolPolygon?.length) continue;
+      const xs = f.poolPolygon.map((p) => p[0]);
+      const zs = f.poolPolygon.map((p) => p[1]);
+      const i0 = Math.max(0, Math.floor((Math.min(...xs) - 8 + hf.half) / hf.cell));
+      const i1 = Math.min(n - 1, Math.ceil((Math.max(...xs) + 8 + hf.half) / hf.cell));
+      const j0 = Math.max(0, Math.floor((Math.min(...zs) - 8 + hf.half) / hf.cell));
+      const j1 = Math.min(n - 1, Math.ceil((Math.max(...zs) + 8 + hf.half) / hf.cell));
+      const poolBed = f.foot - f.poolDepth;
+      for (let j = j0; j <= j1; j++) {
+        const z = hf.vz(j);
+        for (let i = i0; i <= i1; i++) {
+          const x = hf.vx(i);
+          if (this.roads.influence(x, z, 2.5, hit, -Infinity)) continue;
+          const sd = polyDist(f.poolPolygon, x, z);
+          if (sd >= 5.5) continue;
+          const w = 1 - smoothstep(-0.5, 5.5, sd);
+          const k = j * n + i;
+          hf.h[k] = lerp(hf.h[k], Math.min(hf.h[k], poolBed), w);
+        }
+      }
+      for (const arch of f.arches || []) {
+        const ai0 = Math.max(0, Math.floor((arch.x - 9 + hf.half) / hf.cell));
+        const ai1 = Math.min(n - 1, Math.ceil((arch.x + 9 + hf.half) / hf.cell));
+        const aj0 = Math.max(0, Math.floor((arch.z - 9 + hf.half) / hf.cell));
+        const aj1 = Math.min(n - 1, Math.ceil((arch.z + 9 + hf.half) / hf.cell));
+        const bed = f.foot - 1.4;
+        for (let j = aj0; j <= aj1; j++) {
+          const z = hf.vz(j);
+          for (let i = ai0; i <= ai1; i++) {
+            const x = hf.vx(i);
+            if (this.roads.influence(x, z, 2.5, hit, -Infinity)) continue;
+            const dx = x - f.roadX;
+            const dz = z - f.roadZ;
+            const u = Math.abs(dx * f.tx + dz * f.tz);
+            const dd = Math.abs(dx * f.lx + dz * f.lz - arch.d);
+            if (u >= 6 || dd >= 6.5) continue;
+            const w = (1 - smoothstep(2.6, 6, u)) * (1 - smoothstep(2.5, 6.5, dd));
+            const k = j * n + i;
+            hf.h[k] = lerp(hf.h[k], Math.min(hf.h[k], bed), w);
+          }
+        }
+      }
+    }
+    for (const r of RIVERS) {
+      if (r.id !== 'taki-stream' && r.id !== 'taki-river') continue;
+      const pts = r.points;
+      const pad = r.bank;
+      const i0 = Math.max(0, Math.floor((Math.min(...pts.map((p) => p[0])) - pad + hf.half) / hf.cell));
+      const i1 = Math.min(n - 1, Math.ceil((Math.max(...pts.map((p) => p[0])) + pad + hf.half) / hf.cell));
+      const j0 = Math.max(0, Math.floor((Math.min(...pts.map((p) => p[1])) - pad + hf.half) / hf.cell));
+      const j1 = Math.min(n - 1, Math.ceil((Math.max(...pts.map((p) => p[1])) + pad + hf.half) / hf.cell));
+      for (let j = j0; j <= j1; j++) {
+        const z = hf.vz(j);
+        for (let i = i0; i <= i1; i++) {
+          const x = hf.vx(i);
+          if (this.roads.influence(x, z, 2.5, hit, -Infinity)) continue;
+          let minD = Infinity;
+          let level = 0;
+          let halfW = 2.5;
+          for (let m = 0; m + 1 < pts.length; m++) {
+            const [ax, az, ah, aw] = pts[m];
+            const [bx, bz, bh, bw] = pts[m + 1];
+            const sx = bx - ax;
+            const sz = bz - az;
+            const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz || 1)));
+            const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+            if (d < minD) {
+              minD = d;
+              level = ah + (bh - ah) * t;
+              halfW = aw + (bw - aw) * t;
+            }
+          }
+          if (minD >= halfW + pad) continue;
+          const w = 1 - smoothstep(halfW, halfW + pad, minD);
+          const k = j * n + i;
+          hf.h[k] = lerp(hf.h[k], Math.min(hf.h[k], level - r.depth), w);
         }
       }
     }

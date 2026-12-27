@@ -67,6 +67,7 @@ export function placeGuideSigns(ground, circles) {
         const side = hw + road.walk * 0.6;
         const px = q.x + lx * side;
         const pz = q.z + lz * side;
+        if (ground.waters?.inSightWedge(px, pz)) continue;
         if (ground.roads.query(px, pz, hit, 0) && hit.road !== road) continue;
         if (circles.some((c) => Math.abs(c.x - px) < 2 && Math.abs(c.z - pz) < 2 && Math.hypot(c.x - px, c.z - pz) < c.r + 1.2)) continue;
         const head = Math.max(hw * 0.5, GUIDE.w / 2 + 0.3);

@@ -163,7 +163,22 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const circles = [];
   /** @type {Box[]} */
   const boxes = [];
-  const buildings = placeBuildings(ground, lights, boxes, SIGN_COLORS, signals.map((s) => ({ x: s.px, z: s.pz })));
+  const bLights = /** @type {BakeLight[]} */ ([]);
+  const bBoxes = /** @type {Box[]} */ ([]);
+  const rawBuildings = placeBuildings(ground, bLights, bBoxes, SIGN_COLORS, signals.map((s) => ({ x: s.px, z: s.pz })));
+  const droppedBuildings = rawBuildings.filter((b) => ground.waters?.inSightWedge(b.x, b.z, Math.max(b.w, b.d) * 0.5));
+  const buildings = droppedBuildings.length ? rawBuildings.filter((b) => !droppedBuildings.includes(b)) : rawBuildings;
+  const nearDropped = (x, z, y, pad) => droppedBuildings.some((b) => {
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const dx = x - b.x;
+    const dz = z - b.z;
+    const u = dx * c - dz * s;
+    const v = dx * s + dz * c;
+    return Math.abs(u) <= b.w * 0.5 + pad && Math.abs(v) <= b.d * 0.5 + pad && y >= b.y - (b.plinth || 0) - 2 && y <= b.y + b.h + 5;
+  });
+  for (const bl of bLights) if (!droppedBuildings.length || !nearDropped(bl.x, bl.z, bl.y, 4)) lights.push(bl);
+  for (const bb of bBoxes) if (!droppedBuildings.length || !nearDropped(bb.x, bb.z, bb.y0 ?? 0, 1)) boxes.push(bb);
   const kuroshio = HAMLETS.length > 0;
   let vending = kuroshio ? filterVending(placeVending(ground, signals.map((s) => ({ x: s.px, z: s.pz, r: 0.1 })), boxes, lights), buildings, ground, boxes, lights) : [];
   const lamps = placeLamps(ground, lights, circles, buildings, signals, vending);
@@ -186,6 +201,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const lot = lotContents(ground.lots, models);
   boxes.push(...lot.boxes);
   lights.push(...lot.lights);
+  if (ground.waters?.floodLights?.length) lights.push(...ground.waters.floodLights);
+  if (ground.waters?.parapetBoxes?.length) boxes.push(...ground.waters.parapetBoxes);
   const solidBoxes = [...lot.boxes];
   const harbors = placeHarbors ? placeHarbors(ground, circles, boxes, lights) : null;
   if (harbors?.solidBoxes?.length) solidBoxes.push(...harbors.solidBoxes);
@@ -246,6 +263,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const plants = placePlots(ground, buildings, { circles, boxes, covers });
   const greenery = placeGreenery(ground, { circles, boxes, buildings, covers });
   greenery.push(...plants);
+  if (ground.waters?.riverReeds?.length) greenery.push(...ground.waters.riverReeds);
   const breakers = placeBreakers(ground);
   for (const b of breakers) {
     const [fx, fz] = [Math.sin(b.yaw), Math.cos(b.yaw)];
@@ -1030,7 +1048,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         if (opts.styleCheck && !opts.styleCheck(cityStyle(x, z))) continue;
         const y = onDeck ? road.heightAt(sw) : ground.at(x, z).h;
         if (!onDeck) {
-          if (ground.waters?.covers(x, z)) continue;
+          if (ground.waters?.covers(x, z) || ground.waters?.inSightWedge(x, z)) continue;
           const margin = opts.margin ?? (median ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5);
           if (!clearRoadOnly(x, z, margin)) continue;
           if (inAnyFlat(x, z, Math.max(0.5, margin)) || hidesLot(sightLots(x, z), x, z) || inAnyRunIn(x, z)) continue;

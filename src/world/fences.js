@@ -692,6 +692,23 @@ function cutTips(loop) {
   return loop;
 }
 
+/** Signed distance from `(x, z)` to a polygon edge, negative inside. @param {number[][]} poly @param {number} x @param {number} z */
+function polySignedDist(poly, x, z) {
+  let inside = false;
+  let minD = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[j];
+    const [bx, bz] = poly[i];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz + 1e-12) + bx) inside = !inside;
+    const sx = bx - ax;
+    const sz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz || 1)));
+    const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+    if (d < minD) minD = d;
+  }
+  return inside ? -minD : minD;
+}
+
 /**
  * Builds the `field` signed distance grid around roads, ends, lots/pads, paved/concrete ground,
  * and yards.
@@ -835,6 +852,26 @@ function buildAreaField(ground, yards, lots = []) {
     for (let gi = 0; gi < hf.n; gi++) {
       const k = gj * hf.n + gi;
       if (ground.surface[k] === TERRAIN.paved || ground.town[k]) stampSquare(hf.vx(gi), hf.vz(gj));
+    }
+  }
+
+  for (const fall of ground.waters?.falls || []) {
+    if (!fall.twoStep || !fall.sightWedge?.length) continue;
+    const xs = fall.sightWedge.map((p) => p[0]);
+    const zs = fall.sightWedge.map((p) => p[1]);
+    const pad = 6;
+    const i0 = Math.max(0, Math.floor((Math.min(...xs) - pad + half) / cell));
+    const i1 = Math.min(n - 1, Math.ceil((Math.max(...xs) + pad + half) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(...zs) - pad + half) / cell));
+    const j1 = Math.min(n - 1, Math.ceil((Math.max(...zs) + pad + half) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const wz = -half + j * cell;
+      const row = j * n;
+      for (let i = i0; i <= i1; i++) {
+        const wx = -half + i * cell;
+        const d = polySignedDist(fall.sightWedge, wx, wz) - 2.0;
+        if (d < field[row + i]) field[row + i] = d;
+      }
     }
   }
 
@@ -1142,7 +1179,9 @@ export function placeFences(ground, boxes, opts = {}) {
         continue;
       }
       const yMid = (ay + by) * 0.5;
-      if (inMouth(ground.portals, (ax + bx) * 0.5, (az + bz) * 0.5, yMid) || solidTest(ax, az, bx, bz, yMid)) {
+      const midX = (ax + bx) * 0.5;
+      const midZ = (az + bz) * 0.5;
+      if (inMouth(ground.portals, midX, midZ, yMid) || solidTest(ax, az, bx, bz, yMid)) {
         droppedSolid++;
         raw[i] = null;
         continue;

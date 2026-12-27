@@ -272,6 +272,7 @@ export function placeForest(ground, buildings, circles, clear, fences) {
   /** The height of the ground at a spot where something may grow, or null. */
   const open = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ d, /** @type {number} */ offRoad) => {
     if (d < offRoad - 7 || inland(x, z) < 14) return null;
+    if (ground.waters?.inSightWedge(x, z, 3)) return null;
     if (nearPortal(ground.portals, x, z)) return null;
     const h = hf.at(x, z);
     const surface = ground.terrainSurface(x, z);

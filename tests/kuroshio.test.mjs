@@ -706,6 +706,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
     if (g.hf.at(x, z) < WATER_LEVEL - 0.5) return false;
     if (g.pavedAt(x, z) || g.terrainSurface(x, z) === 'concrete') return false;
     if (inYard(x, z)) return false;
+    if (g.waters?.inSightWedge(x, z)) return false;
     const h = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     if (g.roads.influence(x, z, 12, h, g.hf.at(x, z))) return false;
     for (const p of g.flats) {
