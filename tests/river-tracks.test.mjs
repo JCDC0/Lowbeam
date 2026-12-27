@@ -11,18 +11,6 @@ const { AREA_JP, RIVERS } = await import('../src/world/layout.js');
 const { findJunctions } = await import('../src/world/junctions.js');
 const { buildRaceRoute } = await import('../src/race/street-race.js');
 
-/**
- * Un-bridged crossing spans over `sugi-sawa` that still fill the river bed until Lane A's
- * bridge decks merge: road id, nominal arc length, and half-span (m) to skip when sampling ground.
- */
-const WAITS_FOR_BRIDGES = [
-  { road: 'sc-ryoshi', s: 915, at: [1729, -1561], half: 26 },
-  { road: 'c1-f', s: 7411, at: [2271, -1538], half: 34 },
-  { road: 'c1-r', s: 1772, at: [2285, -1532], half: 34 },
-  { road: 'ic-gyoko-fn', s: null, at: [2256, -1542], half: 28 },
-  { road: 'ic-gyoko-rx', s: null, at: [2300, -1526], half: 28 },
-];
-
 const RIVER_TRACKS = [
   'sugi-sawa',
   'sugi-upper',
@@ -40,8 +28,6 @@ const RIVER_TRACKS = [
   'oku-ford',
   'oku-ford-n',
 ];
-
-const inWaitedBridge = (x, z) => WAITS_FOR_BRIDGES.some((b) => Math.hypot(x - b.at[0], z - b.at[1]) <= b.half);
 
 const wrapAngle = (a) => {
   while (a > Math.PI) a -= Math.PI * 2;
@@ -129,11 +115,9 @@ test('SUGI GORGE tracks sugi-river within 1.5 m, at least 8 m wide, 0.2 to 0.5 m
     maxDepth = Math.max(maxDepth, depth);
     assert.ok(d <= 1.5, `s=${s} deviates ${d.toFixed(2)} m from sugi-river`);
     assert.ok(depth >= 0.2 && depth <= 0.5, `s=${s} depth ${depth.toFixed(3)} m outside [0.2, 0.5]`);
-    if (!inWaitedBridge(q.x, q.z)) {
-      const hit = ground.at(q.x, q.z, y + 0.3);
-      assert.equal(hit.surface, 'riverbed', `s=${s} (${q.x.toFixed(0)}, ${q.z.toFixed(0)}) surface=${hit.surface}`);
-      assert.ok(Math.abs(hit.h - y) < 0.05, `s=${s} ground h=${hit.h.toFixed(2)} vs road y=${y.toFixed(2)}`);
-    }
+    const hit = ground.at(q.x, q.z, y + 0.3);
+    assert.equal(hit.surface, 'riverbed', `s=${s} (${q.x.toFixed(0)}, ${q.z.toFixed(0)}) surface=${hit.surface}`);
+    assert.ok(Math.abs(hit.h - y) < 0.05, `s=${s} ground h=${hit.h.toFixed(2)} vs road y=${y.toFixed(2)}`);
   }
   assert.ok(maxLat <= 1.5 && minDepth >= 0.2 && maxDepth <= 0.5);
 });

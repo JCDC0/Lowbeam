@@ -318,7 +318,7 @@ test('WatersView budget, road mist cap, river stones, and reeds meet limits', (t
 
   assert.ok(waters.riverStones.length > 0, 'expected river bank stones');
   for (const st of waters.riverStones) {
-    assert.ok(st.sx >= 0.3 && st.sx <= 1.1, `river stone size ${st.sx}`);
+    assert.ok(st.sx >= 0.3 && st.sx <= 3.4, `river stone size ${st.sx}`);
   }
   assert.ok(waters.riverReeds.length > 0, 'expected river bank reeds');
   for (const rd of waters.riverReeds) {

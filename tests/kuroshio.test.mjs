@@ -367,7 +367,7 @@ test('every landmark is placed, its trees cleared and its colliders off every la
 
 test('a slip road and the deck it leaves have no wall between them, and keep their outer walls', () => {
   const w = scatterWorld(g);
-  const deck = (id) => w.bridges.find((b) => b.road.id === id && b.open.flat().some(Boolean));
+  const deck = (id) => w.bridges.find((b) => b.road.id === id && !b.riverSpans?.length && b.open.flat().some(Boolean));
   for (const id of ['ic-city-fx', 'ic-city-fn', 'ic-city-rx', 'ic-city-rn']) {
     const b = deck(id);
     assert.ok(b, `${id} opens to its carriageway`);

@@ -448,7 +448,7 @@ function placeBridges(ground, circles, boxes) {
           i0: start,
           i1: i - 1,
           piers: [],
-          open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side)),
+          open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side, hasLift ? WALL_HALF : 2)),
           ...(hasRiver ? { river: true, kind, ...(lowLevel > -Infinity ? { level: lowLevel } : {}), riverSpans: [...spans] } : {}),
         });
         start = -1;
@@ -561,7 +561,7 @@ function placeBridges(ground, circles, boxes) {
         p.sample(sEnd, q);
         const top = road.heightAt(sEnd);
         const foot = Math.min(ground.hf.at(q.x, q.z), sp.bedY) - 0.5;
-        const y1 = top - 0.35;
+        const y1 = top - SLAB_DROP;
         if (y1 - foot > 0.3) {
           boxes.push({ x: q.x, z: q.z, hx: road.hwAt(sEnd) + SKIRT, hz: 0.6, yaw: Math.atan2(q.tx, q.tz), y0: foot, y1 });
         }
@@ -626,12 +626,12 @@ const SAME_DECK = 2;
  * @param {Ground} ground @param {import('./roads.js').Road} road
  * @param {number} i0 @param {number} i1 @param {number} side
  */
-function openSteps(ground, road, i0, i1, side) {
+function openSteps(ground, road, i0, i1, side, clear = WALL_HALF) {
   const p = road.path;
   const blocked = [];
   for (let i = i0; i <= i1; i++) {
     const off = (road.hwAt(i * p.step) + WALL_OFF) * side;
-    blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, WALL_HALF, road.h[i], road, SAME_DECK));
+    blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, clear, road.h[i], road, SAME_DECK));
   }
   return blocked.slice(1).map((b, k) => b || blocked[k]);
 }
