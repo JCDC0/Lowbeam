@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.78.0 (2026-12-28)
+
+A city without cartons (Jc: nothing blocky).
+
+- Offices and towers have cut or round corners, a round street corner with shop glass, bays or a stepped front, set backs with a terrace, windows with sills and reveals, roofs with tanks, pipes and lift houses.
+- Street lamps are bent over in one curve and differ by district; utility poles are tapered, with their warning band, insulators and transformers; traffic lights, signs and gantries stand on round posts with foot plates.
+- Vending machines have cut edges, a glass set in, a tray, and now and then a bin beside them. Guard rails have the profile of real ones and end turned down into the ground, barriers that of a New Jersey wall.
+
 ## 0.77.0 (2026-12-28)
 
 Rivers to the sea (Jc), and no model with one flat shade any more (Jc).
