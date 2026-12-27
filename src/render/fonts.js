@@ -51,7 +51,7 @@ const JP_TEXT = 'ラーメン居酒屋薬局書店喫茶理容酒寿司カラオ
   'きつね石油ほしセルフレギュラーハイオク軽油入口出口タイヤオイルバッテリー洗車コーティング' +
   '警察本部黒鉄外回り内回り国道18号港通り西通り東通り東工業地帯北町西町都心湾岸線黒鉄線' +
   '銀座町新町港町東町浜町埠頭中央通り内環状線外環状線森林地帯黒峠花崎岬北海岸上池' +
-  '安全第一パチンコ黒潮町水道';
+  '安全第一パチンコ黒潮町水道タラ港潮見西浦漁本マグロ';
 
 /** Resolves once both faces are loaded (or after `timeout` ms, so a missing file never blocks the game). */
 export async function loadFonts(timeout = 4000) {

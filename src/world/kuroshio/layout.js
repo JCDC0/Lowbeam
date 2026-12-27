@@ -72,6 +72,7 @@ export const FENCED = true;
 /** City ground is paved this far from a street, meters; behind that it is open ground. */
 export const TOWN_REACH = 46;
 export const ZONES = D.ZONES;
+export const PORTS = D.PORTS;
 /** Where snow lies in OKUYAMA and the wood gives out (`alpine.js`). */
 export const SNOW = D.SNOW;
 export const RIVERS = D.RIVERS;
@@ -749,6 +750,7 @@ for (const group of [
   D.STATIONS,
   D.TOLLS,
   D.LANDMARKS,
+  D.PORTS,
   D.ZONES,
 ]) {
   for (const entry of group) {

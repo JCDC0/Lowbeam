@@ -177,6 +177,18 @@ export function mapDataOf(world) {
     }
   }
 
+  if (world?.ground?.quays) {
+    for (const q of world.ground.quays) {
+      pois.push({
+        kind: 'port',
+        name: q.name,
+        jp: q.jp || AREA_JP[q.name] || '',
+        x: q.x0 + q.ux * (q.len * 0.5) + q.vx * (q.depth * 0.5),
+        z: q.z0 + q.uz * (q.len * 0.5) + q.vz * (q.depth * 0.5),
+      });
+    }
+  }
+
   if (world?.scatter?.breakers) {
     for (const b of world.scatter.breakers) {
       pois.push({
@@ -1387,13 +1399,20 @@ export class MapScreen {
         g.arc(px, py, 12, 0, Math.PI * 2);
         g.stroke();
       }
-      if (poi.name && ((poi.kind !== 'breaker' && (z >= 0.22 || poi.kind === 'start')) || (snap.kind === 'poi' && snap.poi === poi))) {
+      if (poi.name && ((poi.kind !== 'breaker' && (z >= 0.22 || poi.kind === 'start' || poi.kind === 'port')) || (snap.kind === 'poi' && snap.poi === poi))) {
         g.font = `9px ${FONT}`;
         g.textAlign = 'center';
         g.fillStyle = 'rgba(4, 6, 12, 0.85)';
         g.fillText(poi.name, px + 1, py + 15);
         g.fillStyle = poi.kind === 'start' ? AMBER : INK;
         g.fillText(poi.name, px, py + 14);
+        if (poi.jp) {
+          g.font = `9px ${FONT_JP}`;
+          g.fillStyle = 'rgba(4, 6, 12, 0.85)';
+          g.fillText(poi.jp, px + 1, py + 25);
+          g.fillStyle = '#9fd8ec';
+          g.fillText(poi.jp, px, py + 24);
+        }
       }
     }
 
@@ -2121,7 +2140,7 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     }
     return;
   }
-  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', job: '#e8981c', drop: '#1fae62', weapon: '#d8412a', box: '#8f7434' }[kind] ?? '#6b7280';
+  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', port: '#1888a8', job: '#e8981c', drop: '#1fae62', weapon: '#d8412a', box: '#8f7434' }[kind] ?? '#6b7280';
   g.save();
   g.translate(px, py);
   g.beginPath();
@@ -2196,6 +2215,20 @@ export function drawPoiIcon(g, kind, px, py, brand) {
   } else if (kind === 'toll') {
     g.fillRect(-4.5, -1, 9, 2);
     g.fillRect(-4.5, -4, 2, 8);
+  } else if (kind === 'port') {
+    g.lineWidth = 1.4;
+    g.beginPath();
+    g.moveTo(0, -4.4);
+    g.lineTo(0, 3.8);
+    g.moveTo(-2.6, -2.1);
+    g.lineTo(2.6, -2.1);
+    g.stroke();
+    g.beginPath();
+    g.arc(0, 0.8, 3.4, 0.15 * Math.PI, 0.85 * Math.PI);
+    g.stroke();
+    g.beginPath();
+    g.arc(0, -4.5, 1.0, 0, Math.PI * 2);
+    g.fill();
   } else {
     g.beginPath();
     g.arc(0, 0, 2.5, 0, Math.PI * 2);

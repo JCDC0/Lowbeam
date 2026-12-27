@@ -11,7 +11,7 @@
  */
 
 import * as layout from './layout.js';
-import { TERRAIN, padDistance } from './ground.js';
+import { TERRAIN, padDistance, quayDistance } from './ground.js';
 import { BORE } from './roads.js';
 
 const LAYOUT = /** @type {any} */ (layout);
@@ -763,6 +763,26 @@ function buildAreaField(ground, yards, lots = []) {
       for (let i = i0; i <= i1; i++) {
         const wx = -half + i * cell;
         const d = lotDistance(pad, wx, wz) - FENCE_MARGINS.pad;
+        if (d < field[row + i]) field[row + i] = d;
+      }
+    }
+  }
+
+  for (const q of ground.quays || []) {
+    if (q.legacy) continue;
+    const r = Math.hypot(q.len, q.depth) / 2 + FENCE_MARGINS.pad + STAMP_PAD;
+    const cx = q.x0 + q.ux * (q.len / 2) + q.vx * (q.depth / 2);
+    const cz = q.z0 + q.uz * (q.len / 2) + q.vz * (q.depth / 2);
+    const i0 = Math.max(0, Math.floor((cx - r + half) / cell));
+    const i1 = Math.min(n - 1, Math.ceil((cx + r + half) / cell));
+    const j0 = Math.max(0, Math.floor((cz - r + half) / cell));
+    const j1 = Math.min(n - 1, Math.ceil((cz + r + half) / cell));
+    for (let j = j0; j <= j1; j++) {
+      const wz = -half + j * cell;
+      const row = j * n;
+      for (let i = i0; i <= i1; i++) {
+        const wx = -half + i * cell;
+        const d = quayDistance(q, wx, wz) - FENCE_MARGINS.pad;
         if (d < field[row + i]) field[row + i] = d;
       }
     }

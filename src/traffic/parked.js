@@ -89,6 +89,47 @@ export function kerbSlots(ground, hit, taken) {
   return out;
 }
 
+/**
+ * Cars parked on each fishing port quay (4 to 8 per port), clear of buildings, clutter and road.
+ * @param {any} harbors @param {import('../world/ground.js').Ground} ground
+ * @returns {Slot[]}
+ */
+export function portSlots(harbors, ground) {
+  const ports = harbors?.ports || [];
+  if (!ports.length) return [];
+  const rng = makeRng(6063);
+  const clutter = harbors.clutter || [];
+  /** @type {Slot[]} */
+  const out = [];
+  const portMix = ['keitruck', 'keivan', 'pickup', 'van', 'kei', 'wagon', 'hatch', 'offroad'];
+  for (const p of ports) {
+    /** @type {[number, number, number][]} */
+    const spots = p.legacy
+      ? [[2474.6, -1165, 0], [2474.8, -1151, 0], [2474.6, -1134, 0], [2474.8, -1100, 0], [2474.6, -1075, 0]]
+      : p.style === 'tala'
+        ? [12, 62, 114, 170, 218, 276, 336, 386].map((u) => [p.x0 + p.ux * u + p.vx * 11.4, p.z0 + p.uz * u + p.vz * 11.4, Math.atan2(p.ux, p.uz)])
+        : p.style === 'shiomi'
+          ? [10, 30, 42, 65].map((u) => [p.x0 + p.ux * u + p.vx * 5.4, p.z0 + p.uz * u + p.vz * 5.4, Math.atan2(p.ux, p.uz)])
+          : [10, 44, 72, 103, 129, 152].map((u) => [p.x0 + p.ux * u + p.vx * 6.8, p.z0 + p.uz * u + p.vz * 6.8, Math.atan2(p.ux, p.uz)]);
+    let added = 0;
+    for (const [x, z, yaw] of spots) {
+      if (clutter.some((/** @type {any} */ c) => Math.hypot(c.x - x, c.z - z) < 3.0)) continue;
+      const y = ground ? ground.at(x, z).h : p.top;
+      out.push(slot(rng, { x, y, z, yaw: yaw + (rng.chance(0.4) ? Math.PI : 0), pitch: 0, roll: 0 }, portMix));
+      added++;
+    }
+    if (added < 4) {
+      for (let k = added; k < 4; k++) {
+        const u = p.legacy ? -1052 - k * 24 : 18 + k * 20;
+        const [x, z] = p.legacy ? [2475.5, u] : [p.x0 + p.ux * u + p.vx * (p.depth - 2.6), p.z0 + p.uz * u + p.vz * (p.depth - 2.6)];
+        const y = ground ? ground.at(x, z).h : p.top;
+        out.push(slot(rng, { x, y, z, yaw: p.legacy ? 0 : Math.atan2(p.ux, p.uz), pitch: 0, roll: 0 }, portMix));
+      }
+    }
+  }
+  return out;
+}
+
 export class ParkedCars {
   /** @param {Slot[]} slots */
   constructor(slots) {

@@ -39,6 +39,7 @@ import { buildLots, loadModels } from './build-lots.js';
 import { lotRoofs } from './lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
+import { buildStreetLife } from './build-street-life.js';
 import { OkuyamaView } from './build-okuyama.js';
 import { ResortView } from './build-resort.js';
 import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
@@ -199,7 +200,18 @@ export class World {
     const lots = buildLots(w.ground.lots, models, w.scatter.lights);
     w.add(lots);
     for (const mesh of lots.children) w.groundChunks.push({ mesh, x: mesh.position.x, z: mesh.position.z, far: mesh.userData.far });
-    if (w.scatter.harbors) w.addCut(buildHarbors(w.scatter.harbors, w.grid));
+    if (w.scatter.harbors) {
+      const hg = buildHarbors(w.scatter.harbors, w.grid, w.ocean?.uniforms);
+      if (hg.userData.boats) {
+        w.boats = hg.userData.boats;
+        w.add(w.boats);
+      }
+      w.addCut(hg);
+      if (w.scatter.harbors.streetLife?.length) {
+        w.streetLife = buildStreetLife(w.scatter.harbors.streetLife, w.grid);
+        w.add(w.streetLife.group);
+      }
+    }
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.scatter.resort) w.add((w.resort = new ResortView(w.scatter.resort, w.grid)).group);
     if (w.scatter.landmarks.length) {
@@ -304,6 +316,10 @@ export class World {
     this.okuyama = null;
     /** @type {ReturnType<typeof buildOcean> | null} */
     this.ocean = null;
+    /** @type {THREE.Group | null} */
+    this.boats = null;
+    /** @type {ReturnType<typeof buildStreetLife> | null} */
+    this.streetLife = null;
     /** @type {BreakerView | null} */
     this.breakers = null;
     /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */
@@ -426,6 +442,16 @@ export class World {
     }
     psxUniforms.uWindows.value = look.windows;
     this.ocean?.setLook(look, this.weather);
+    if (this.boats) {
+      const fog = /** @type {THREE.Fog} */ (this.scene.fog);
+      for (const child of this.boats.children) {
+        const u = /** @type {any} */ (child).material?.uniforms;
+        if (!u) continue;
+        u.uFogColor.value.copy(fog.color);
+        u.uFogNear.value = fog.near;
+        u.uFogFar.value = fog.far;
+      }
+    }
   }
 
   /**
@@ -444,6 +470,7 @@ export class World {
     }
     this.applySky(dt);
     this.ocean?.step(dt);
+    this.streetLife?.update(dt);
     this.landmarks?.step(dt);
     this.okuyama?.step(dt);
     this.resort?.step(dt);

@@ -170,6 +170,11 @@ export class Minimap {
       brand: p.station.brand,
     }));
     this.lots = (ground.lots ?? []).map((p) => ({ x: p.cx, z: p.cz, kind: p.lot.kind }));
+    this.ports = (ground.quays ?? []).map((q) => ({
+      x: q.x0 + q.ux * (q.len * 0.5) + q.vx * (q.depth * 0.5),
+      z: q.z0 + q.uz * (q.len * 0.5) + q.vz * (q.depth * 0.5),
+      jp: q.jp,
+    }));
     const ss1 = ground.roads.byId.get(RALLY.road);
     const start = ss1 ? ss1.path.sample(RALLY.startS) : null;
     this.flag = start ? { x: start.x, z: start.z } : null;
@@ -306,6 +311,23 @@ export class Minimap {
       drawPoiIcon(g, m.kind, 0, 0);
       g.restore();
     });
+    for (const port of this.ports) {
+      const [px, py] = toScreen(port.x, port.z);
+      if (Math.hypot(px - R, py - R) > R + 12) continue;
+      g.save();
+      g.translate(px, py);
+      g.scale(LOT_ICON, LOT_ICON);
+      drawPoiIcon(g, 'port', 0, 0);
+      g.restore();
+      if (port.jp) {
+        g.font = `8px ${FONT.jp}`;
+        g.textAlign = 'center';
+        g.fillStyle = 'rgba(4, 6, 12, 0.85)';
+        g.fillText(port.jp, px + 1, py + 13);
+        g.fillStyle = '#9fd8ec';
+        g.fillText(port.jp, px, py + 12);
+      }
+    }
     if (this.flag) {
       const [sx, sy] = toScreen(this.flag.x, this.flag.z);
       if (Math.hypot(sx - R, sy - R) <= R + 12) {

@@ -100,7 +100,7 @@ import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { DAMAGE, health } from './police/units.js';
 import { kindModel } from './traffic/bodies.js';
-import { ParkedCars, kerbSlots, lotSlots } from './traffic/parked.js';
+import { ParkedCars, kerbSlots, lotSlots, portSlots } from './traffic/parked.js';
 import { ParkedView } from './traffic/parked-view.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
@@ -2328,7 +2328,8 @@ export class Drive {
     this.boxes.clear();
     if (!this.parked) {
       const lots = lotSlots(this.world.scatter.buildings);
-      this.parked = new ParkedCars([...lots, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), lots)]);
+      const ports = portSlots(this.world.scatter.harbors, this.world.ground);
+      this.parked = new ParkedCars([...lots, ...ports, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), [...lots, ...ports])]);
       this.parkedView = new ParkedView(this.world.root, this.parked.slots, this.trafficView.material);
     }
     this.parked.clear();

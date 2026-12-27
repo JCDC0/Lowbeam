@@ -586,6 +586,30 @@ export const ROADS = [
     ],
     elev: [[0, 186], [2250, 27.5], [2360, 26.5], [2600, 18.0], [3600, 14.0]],
   },
+  {
+    id: 'port-tala', name: 'TALA PORT ROAD', jp: 'タラ港通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
+    points: [
+      [-2172.5, 2900.2], [-2215, 2945], [-2290, 2995], [-2348, 3070], [-2556.5, 3095], [-2765, 3120],
+    ],
+    elev: [[0, 4.16], [152, 2.7], [247, 1.8], [667, 1.8]],
+  },
+  {
+    id: 'port-shiomi', name: 'SHIOMI PORT ROAD', jp: '潮見港通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
+    points: [
+      [2410, -2999.1], [2402, -3110], [2400, -3230], [2396, -3340], [2372, -3424], [2320, -3424], [2268, -3424],
+    ],
+    elev: [[0, 29.3], [111, 22.1], [231, 14.4], [341, 7.3], [429, 1.8], [533, 1.8]],
+  },
+  {
+    id: 'port-nishiura', name: 'NISHIURA PORT ROAD', jp: '西浦港通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
+    points: [
+      [-3204.7, 1892], [-3360, 1860], [-3540, 1895], [-3720, 1914], [-3720, 1832], [-3720, 1750],
+    ],
+    elev: [[0, 9.2], [523, 1.8], [687, 1.8]],
+  },
 ];
 
 /**
@@ -824,6 +848,24 @@ export const SHORTCUTS = [
     points: [[-545, 434.3], [-420, 505], [-260, 530], [-90, 470], [65.3, 345.6]],
     elev: [[0, 12.1], [330, 14], [688, 31.9]],
     why: 'from the valley road to the hill of the bridge road, behind MIZUHO',
+  },
+  {
+    id: 'sc-tala', name: 'TALA BACK TRACK', jp: 'タラ裏道', from: 'port-tala', to: 'minato', surface: 'gravel', hw: 3.2,
+    points: [[-2765, 3120], [-2772, 3082], [-2780, 3043.6]],
+    elev: [[0, 1.8], [78, 4.07]],
+    why: 'second way out of TALA fishing port to MINATO-DORI',
+  },
+  {
+    id: 'sc-shiomi', name: 'SHIOMI CLIFF TRACK', jp: '潮見坂道', from: 'port-shiomi', to: 'kuro', surface: 'gravel', hw: 3.2,
+    points: [[2268, -3424], [2210, -3270], [2130, -3100], [2110, -2995], [2150, -2909.6]],
+    elev: [[0, 1.8], [165, 12.5], [353, 24.7], [460, 31.7], [554, 37.8]],
+    why: 'second way out of SHIOMI fishing port to TOUGE PASS',
+  },
+  {
+    id: 'sc-nishiura', name: 'NISHIURA SHORE TRACK', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'gravel', hw: 3.2,
+    points: [[-3720, 1750], [-3550, 1670], [-3360, 1600], [-3180, 1580], [-3072.3, 1647.9]],
+    elev: [[0, 1.8], [699, 15.4]],
+    why: 'second way out of NISHIURA fishing port to MINATO-DORI',
   },
 ];
 
@@ -1207,9 +1249,60 @@ export const FIELDS = [
   { id: 'canal-orchard', crop: 'orchard', at: [-560, 960], size: [170, 230], road: 'tanada' },
 ];
 
+export const PORTS = [
+  {
+    id: 'gyoko', name: 'GYOKO HARBOR', jp: '漁港', legacy: true,
+    quay: [[2450, -1178], [2485, -1178], [2485, -1044], [2450, -1044]],
+    top: 1.8,
+    wall: [[2450, -1178], [2450, -1044]],
+    breakwater: [[2466, -1202], [2510, -1206], [2552, -1192], [2580, -1162]],
+    bollard: 11, segment: 6,
+    style: 'gyoko', boats: 3, stalls: 0,
+  },
+  {
+    id: 'tala', name: 'TALA PORT', jp: 'タラ港',
+    quay: [[-2347.29, 3075.96], [-2764.29, 3125.96], [-2762.62, 3139.86], [-2345.62, 3089.86]],
+    top: 1.8,
+    wall: [],
+    breakwater: [[-2775, 3175], [-2715, 3238], [-2635, 3255], [-2555, 3252]],
+    breakwaterEast: [[-2330, 3140], [-2370, 3198], [-2425, 3228]],
+    road: 'port-tala', exit: 'sc-tala',
+    bollard: 12, segment: 6,
+    style: 'tala', boats: 26, stalls: 6,
+    basin: { depth: -4.0, reach: 240, pad: 14, inner: 6.0, seaZ: 3380 },
+  },
+  {
+    id: 'shiomi', name: 'SHIOMI PORT', jp: '潮見',
+    quay: [[2372, -3430], [2268, -3430], [2268, -3440], [2372, -3440]],
+    top: 1.8,
+    wall: [],
+    breakwater: [[2250, -3478], [2275, -3522], [2315, -3532]],
+    breakwaterEast: [[2392, -3472], [2378, -3508]],
+    road: 'port-shiomi', exit: 'sc-shiomi',
+    bollard: 11, segment: 6,
+    style: 'shiomi', boats: 4, stalls: 0,
+    basin: { depth: -3.6, reach: 200, pad: 14, inner: 4.5 },
+  },
+  {
+    id: 'nishiura', name: 'NISHIURA PORT', jp: '西浦',
+    quay: [[-3726, 1914], [-3726, 1750], [-3738, 1750], [-3738, 1914]],
+    top: 1.8,
+    wall: [],
+    breakwater: [[-3780, 1938], [-3848, 1922], [-3874, 1872]],
+    breakwaterEast: [[-3774, 1726], [-3834, 1742], [-3858, 1785]],
+    road: 'port-nishiura', exit: 'sc-nishiura',
+    bollard: 11, segment: 6,
+    style: 'nishiura', boats: 4, wreck: 1, stalls: 0,
+    basin: { depth: -4.2, reach: 210, pad: 16, inner: 5.5 },
+  },
+];
+
 export const ZONES = [
   { id: 'city', name: 'MINATO CITY', jp: '湊市', kind: 'city', rect: { x0: -3350, x1: -1550, z0: 1450, z1: 3120 } },
   { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', kind: 'harbor', rect: { x0: -3400, x1: -2300, z0: 2780, z1: 3480 } },
+  { id: 'tala-port', name: 'TALA PORT', jp: 'タラ港', kind: 'harbor', rect: { x0: -2790, x1: -2320, z0: 3060, z1: 3260 } },
+  { id: 'shiomi-port', name: 'SHIOMI PORT', jp: '潮見', kind: 'harbor', rect: { x0: 2220, x1: 2420, z0: -3550, z1: -3400 } },
+  { id: 'nishiura-port', name: 'NISHIURA PORT', jp: '西浦', kind: 'harbor', rect: { x0: -3890, x1: -3700, z0: 1710, z1: 1950 } },
   { id: 'shirahama', name: 'SHIRAHAMA BEACH', jp: '白浜', kind: 'coast', circle: { x: -800, z: 1960, r: 420 } },
   { id: 'okuyama', name: 'OKUYAMA', jp: '奥山', kind: 'mountain', rect: { x0: -3800, x1: -2640, z0: -3800, z1: 700 } },
   { id: 'okuyama-east', name: 'OKUYAMA', jp: '奥山', kind: 'mountain', rect: { x0: -2640, x1: -1200, z0: -3800, z1: -2420 } },

@@ -186,6 +186,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   lights.push(...lot.lights);
   const solidBoxes = [...lot.boxes];
   const harbors = placeHarbors ? placeHarbors(ground, circles, boxes, lights) : null;
+  if (harbors?.solidBoxes?.length) solidBoxes.push(...harbors.solidBoxes);
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) {
     if (!models[l.model]) continue;
@@ -247,7 +248,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
 }
 
 /** What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it. @param {Ground} ground @param {(Box | Circle)[]} things */

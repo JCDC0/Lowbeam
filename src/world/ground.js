@@ -14,6 +14,7 @@ import { valueNoise } from '../core/rng.js';
 const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
 /** Kuroshio's own: paved ground beside a road that is no lot, and how far from a street its city is paved. */
 const APRONS = /** @type {any} */ (layout).APRONS || [];
+const PORTS = /** @type {any[]} */ (/** @type {any} */ (layout).PORTS || []);
 const TOWN_REACH = /** @type {any} */ (layout).TOWN_REACH || 0;
 
 /** Terrain within this distance of a road edge is flattened to the road. Must exceed CELL * sqrt(2). */
@@ -181,7 +182,59 @@ export function makePad(net, st) {
   };
 }
 
-/** Signed distance from (x, z) to the pad rectangle; negative inside. @param {Pad} pad */
+/**
+ * @typedef {{
+ *   id: string, name: string, jp: string, legacy?: boolean, top: number,
+ *   x0: number, z0: number, ux: number, uz: number, vx: number, vz: number, len: number, depth: number,
+ *   basin?: { depth: number, reach: number, pad: number, inner: number, seaZ?: number },
+ * }} Quay
+ */
+
+/**
+ * Local frame of a port quay polygon `[A0, B0, B1, A1]` where `A0 -> B0` is the landward edge
+ * and `A0 -> A1` points seaward.
+ * @param {any} p @returns {Quay}
+ */
+export function makeQuay(p) {
+  const [a0, b0, , a1] = p.quay;
+  const dx = b0[0] - a0[0];
+  const dz = b0[1] - a0[1];
+  const len = Math.hypot(dx, dz) || 1;
+  const ux = dx / len;
+  const uz = dz / len;
+  const vx0 = a1[0] - a0[0];
+  const vz0 = a1[1] - a0[1];
+  const depth = Math.hypot(vx0, vz0) || 1;
+  return {
+    id: p.id, name: p.name, jp: p.jp, legacy: !!p.legacy, top: p.top,
+    x0: a0[0], z0: a0[1], ux, uz, vx: vx0 / depth, vz: vz0 / depth, len, depth,
+    basin: p.basin,
+  };
+}
+
+/**
+ * Signed distance from `(x, z)` to a quay slab rectangle; negative inside.
+ * @param {Quay} q @param {number} x @param {number} z
+ */
+export function quayDistance(q, x, z) {
+  const dx = x - q.x0;
+  const dz = z - q.z0;
+  const a = Math.abs(dx * q.ux + dz * q.uz - q.len / 2) - q.len / 2;
+  const b = Math.abs(dx * q.vx + dz * q.vz - q.depth / 2) - q.depth / 2;
+  if (a <= 0 && b <= 0) return Math.max(a, b);
+  return Math.hypot(Math.max(a, 0), Math.max(b, 0));
+}
+
+/** Whether `(x, z)` lies inside a quay slab with optional margin `m`. @param {Quay} q @param {number} x @param {number} z @param {number} [m] */
+export function inQuay(q, x, z, m = 0) {
+  const dx = x - q.x0;
+  const dz = z - q.z0;
+  const u = dx * q.ux + dz * q.uz;
+  const v = dx * q.vx + dz * q.vz;
+  return u >= -m && u <= q.len + m && v >= -m && v <= q.depth + m;
+}
+
+/** @param {Pad} pad */
 export function padDistance(pad, x, z) {
   const dx = x - pad.cx;
   const dz = z - pad.cz;
@@ -250,6 +303,8 @@ export class Ground {
     this.aprons = (opts.aprons ?? APRONS).map((a) => Object.assign(makePad(this.roads, a), { station: null, breaker: a.breaker, layby: !!a.layby }));
     this.flats = [...this.pads, ...this.lots, ...this.aprons];
     this.flatCells = padCells(this.flats);
+    /** @type {Quay[]} */
+    this.quays = PORTS.map(makeQuay);
     /** Where surface roads cross or meet at a T (junctions.js), and the stretches of road inside them. */
     this.junctions = findJunctions(this.roads.roads);
     this.junctionSpans = junctionSpans(this.junctions);
@@ -262,6 +317,7 @@ export class Ground {
     /** Where the city's ground is old asphalt, per height cell. */
     this.town = new Uint8Array(this.hf.n * this.hf.n);
     this.carve(opts.baseHeight, opts.cityStyle);
+    this.dredgePortBasins();
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -376,6 +432,50 @@ export class Ground {
     return out;
   }
 
+  /** Dredges seabed basins seaward of non-legacy fishing ports without undercutting adjacent roads. */
+  dredgePortBasins() {
+    const hf = this.hf;
+    const n = hf.n;
+    const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+    for (const q of this.quays) {
+      if (q.legacy || !q.basin) continue;
+      const { depth, reach, pad, inner } = q.basin;
+      const sideBlend = 18;
+      const maxU = q.len + pad + sideBlend;
+      const minU = -pad - sideBlend;
+      const maxV = q.depth + reach + 32;
+      const xs = [q.x0 + q.ux * minU, q.x0 + q.ux * maxU, q.x0 + q.ux * minU + q.vx * maxV, q.x0 + q.ux * maxU + q.vx * maxV];
+      const zs = [q.z0 + q.uz * minU, q.z0 + q.uz * maxU, q.z0 + q.uz * minU + q.vz * maxV, q.z0 + q.uz * maxU + q.vz * maxV];
+      const i0 = Math.max(0, Math.floor((Math.min(...xs) + hf.half) / hf.cell));
+      const i1 = Math.min(n - 1, Math.ceil((Math.max(...xs) + hf.half) / hf.cell));
+      const j0 = Math.max(0, Math.floor((Math.min(...zs) + hf.half) / hf.cell));
+      const j1 = Math.min(n - 1, Math.ceil((Math.max(...zs) + hf.half) / hf.cell));
+      for (let j = j0; j <= j1; j++) {
+        const z = hf.vz(j);
+        for (let i = i0; i <= i1; i++) {
+          const x = hf.vx(i);
+          const dx = x - q.x0;
+          const dz = z - q.z0;
+          const u = dx * q.ux + dz * q.uz;
+          const v = dx * q.vx + dz * q.vz;
+          if (v <= inner || v >= maxV) continue;
+          const edgePad = v < q.depth + 4 ? 6 : pad;
+          const uOut = Math.max(0, -edgePad - u, u - (q.len + edgePad));
+          if (uOut >= sideBlend) continue;
+          if (this.roads.influence(x, z, 2.0, hit, -Infinity)) continue;
+          const wV = smoothstep(inner, q.depth - 0.5, v) * (1 - smoothstep(q.depth + reach, maxV, v));
+          const wU = 1 - smoothstep(0, sideBlend, uOut);
+          const w = wV * wU;
+          if (w <= 0) continue;
+          const k = j * n + i;
+          const target = Math.min(hf.h[k], depth);
+          hf.h[k] = lerp(hf.h[k], target, w);
+          if (hf.h[k] < WATER_LEVEL - 0.5) this.surface[k] = TERRAIN.sand;
+        }
+      }
+    }
+  }
+
   /** Whether `(x, z)` lies in a heightfield cell left out at a bore portal. @param {number} x @param {number} z */
   inHole(x, z) {
     if (!this.holes || !this.holes.size) return false;
@@ -432,6 +532,13 @@ export class Ground {
       o.s = this._hit.s;
       o.d = this._hit.d;
       return o;
+    }
+    for (const q of this.quays) {
+      if ((y === -Infinity || y >= q.top - 1.5) && inQuay(q, x, z, 0)) {
+        o.h = q.top;
+        o.surface = 'concrete';
+        return o;
+      }
     }
     o.h = this.hf.at(x, z);
     o.surface = o.h < WATER_LEVEL - 0.35 ? 'water' : this.terrainSurface(x, z);

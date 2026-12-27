@@ -21,7 +21,7 @@ import { clamp } from '../core/mathx.js';
  */
 export const CARGO = {
   glass: { name: 'SHOP WINDOWS', jp: '板ガラス', rule: 'EASY ON THE CORNERS, NO BUMPS', bar: 'GLASS', rate: 6500, at: ['garage', 'apron', 'station'] },
-  fish: { name: 'FRESH TUNA', jp: '本マグロ', rule: 'IT SPOILS BY THE MINUTE', bar: 'FRESHNESS', rate: 6500, at: ['apron', 'station'] },
+  fish: { name: 'FRESH TUNA', jp: '本マグロ', rule: 'IT SPOILS BY THE MINUTE', bar: 'FRESHNESS', rate: 6500, at: ['port', 'apron', 'station'], to: ['port', 'apron', 'station'] },
   crate: { name: 'SEALED CRATE', jp: '封印箱', rule: 'NO QUESTIONS. LOSE THE POLICE FIRST', bar: 'SEAL', rate: 8500, at: ['hideout', 'station'], to: ['hideout', 'apron'] },
   car: { name: "CUSTOMER'S CAR", jp: '納車', rule: 'PAID BY THE STATE IT ARRIVES IN', bar: 'BODY', rate: 7000, at: ['garage'], to: ['garage', 'station', 'apron'], lend: true },
   hot: { name: 'HOT CAR', jp: '盗難車', rule: 'THE POLICE KNOW. BRING IT TO THE HIDEOUT', bar: 'BODY', rate: 11000, at: ['garage', 'station'], to: ['hideout'], lend: true, heat: 3 },
@@ -98,6 +98,17 @@ export function jobPlaces({ ground }, free) {
     ...ground.pads.map((pad) => ({ pad, kind: 'station', name: pad.name })),
     ...ground.aprons.filter((p) => p.name && !p.breaker && !p.layby).map((pad) => ({ pad, kind: 'apron', name: pad.name })),
   ];
+  const ports = (ground.quays || []).flatMap((q) => {
+    const spots = q.legacy
+      ? [[2477, -1120], [2477, -1090], [2477, -1150]]
+      : [0.5, 0.25, 0.75, 0.12, 0.88].map((t) => [q.x0 + q.ux * (q.len * t) + q.vx * (q.depth - 2.0), q.z0 + q.uz * (q.len * t) + q.vz * (q.depth - 2.0)]);
+    for (const [x, z] of spots) {
+      const y = ground.at(x, z).h;
+      if (!free(x, z, y)) continue;
+      return [{ id: `port-${q.id}`, name: q.name, kind: 'port', x, z, y, lean: [0, 0] }];
+    }
+    return [];
+  });
   return yards.flatMap(({ pad, kind, name }) => {
     if (pad.road?.bores?.length && pad.road.boreAt(pad.s)) return [];
     for (const u of ALONG) {
@@ -111,7 +122,7 @@ export function jobPlaces({ ground }, free) {
       return [{ id: pad.id, name: String(name), kind, x, z, y, lean }];
     }
     return [];
-  });
+  }).concat(ports);
 }
 
 export class JobBoard {
@@ -151,15 +162,28 @@ export class JobBoard {
     const id = /** @type {CargoId} */ (pick(Object.keys(CARGO).filter((k) => !this.offers.some((o) => o.cargo === k))));
     if (!id) return null;
     const cargo = /** @type {{ rate: number, at: string[], to?: string[] }} */ (CARGO[id]);
-    const from = pick(this.places.filter((p) => {
+    const hasPorts = id === 'fish' && this.places.some((p) => p.kind === 'port');
+    let from = hasPorts ? pick(this.places.filter((p) => {
       const d = Math.hypot(p.x - player.x, p.z - player.z);
-      return cargo.at.includes(p.kind) && d > JOB.near && d < JOB.far && !this.offers.some((o) => o.from === p);
-    }));
+      return p.kind === 'port' && d > JOB.near && d < JOB.far && !this.offers.some((o) => o.from === p);
+    })) : null;
+    if (!from) {
+      from = pick(this.places.filter((p) => {
+        const d = Math.hypot(p.x - player.x, p.z - player.z);
+        return cargo.at.includes(p.kind) && d > JOB.near && d < JOB.far && !this.offers.some((o) => o.from === p);
+      }));
+    }
     if (!from) return null;
-    const to = pick(this.places.filter((p) => {
+    let to = (hasPorts && from.kind === 'port') ? pick(this.places.filter((p) => {
       const d = Math.hypot(p.x - from.x, p.z - from.z);
-      return (!cargo.to || cargo.to.includes(p.kind)) && d > JOB.way[0] && d < JOB.way[1];
-    }));
+      return p.kind === 'port' && p !== from && d > JOB.way[0] && d < JOB.way[1];
+    })) : null;
+    if (!to) {
+      to = pick(this.places.filter((p) => {
+        const d = Math.hypot(p.x - from.x, p.z - from.z);
+        return (!cargo.to || cargo.to.includes(p.kind)) && p !== from && d > JOB.way[0] && d < JOB.way[1];
+      }));
+    }
     const length = to && this.wayOf(from, to);
     if (!length || length > JOB.longest) return null;
     const offer = { id: this.nextId++, cargo: id, from, to, length, pay: round(JOB.base + (length / 1000) * cargo.rate), par: length / JOB.pace + JOB.slack, car: Math.floor(this.rand() * 1000), ends: this.time + JOB.lasts };
