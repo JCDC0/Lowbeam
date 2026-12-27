@@ -229,7 +229,7 @@ test('ports are map POIs, fish job endpoints, weapon case places, and hold 4 to 
 
   const places = jobPlaces({ ground }, (x, z, y) => !col.probe(x, z, 2.2, y + 0.6));
   const portPlaces = places.filter((p) => p.kind === 'port');
-  assert.equal(portPlaces.length, 4, 'all 4 ports must be job places');
+  assert.equal(portPlaces.length, 3, 'all ports with a road onto the quay must be job places');
   assert.ok(CARGO.fish.at.includes('port') && CARGO.fish.to.includes('port'));
 
   const board = new JobBoard(portPlaces, (a, b) => Math.hypot(a.x - b.x, a.z - b.z) * 1.2, () => 0.25);

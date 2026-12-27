@@ -1545,3 +1545,27 @@ test('whoever scrapes along the mouth of a tunnel stays beside its wing wall and
     }
   }
 });
+
+test('a car can drive from every place of a job, and of a weapon case, to a road', () => {
+  const step = 1.5;
+  for (const p of drive.jobs.places) {
+    const seen = new Set(['0,0']);
+    const next = [[0, 0]];
+    let out = false;
+    while (next.length && !out) {
+      const [i, j] = /** @type {number[]} */ (next.shift());
+      const [x, z] = [p.x + i * step, p.z + j * step];
+      const { h, road, s, d } = ground.at(x, z, p.y + 2);
+      out = !!road && Math.abs(d) < road.hwAt(s) - 1.2;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [nx, nz, key] = [x + di * step, z + dj * step, `${i + di},${j + dj}`];
+        if (seen.has(key) || seen.size > 5000) continue;
+        const to = ground.at(nx, nz, h + 1).h;
+        if (to < WATER_LEVEL - 0.3 || to - h > 1 || drive.colliders.probe(nx, nz, 0.9, to + 0.4)) continue;
+        seen.add(key);
+        next.push([i + di, j + dj]);
+      }
+    }
+    assert.ok(out, `${p.name} has no way out`);
+  }
+});
