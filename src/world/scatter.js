@@ -35,9 +35,9 @@ import { SKIRT, ELEVATED, BORE } from './roads.js';
 /**
  * A street lamp: the pole at (x, y, z), its main head (hx, hy, hz) over the road, its color `c`
  * and height `h`, and optionally a second head on the other arm (`back`), over the far carriageway
- * for a pole in a median or over the sidewalk for a pole beside the road.
+ * for a pole in a median or over the sidewalk for a pole beside the road. A `dark` one is broken: a pole without light or glow.
  * @typedef {{ hx: number, hy: number, hz: number, reach: number }} LampHead
- * @typedef {{ x: number, z: number, y: number, yaw: number, hx: number, hy: number, hz: number, c: number[], h: number, back?: LampHead | null }} Lamp
+ * @typedef {{ x: number, z: number, y: number, yaw: number, hx: number, hy: number, hz: number, c: number[], h: number, back?: LampHead | null, dark?: boolean }} Lamp
  */
 /** @typedef {import('./forest.js').Tree} Tree */
 /**
@@ -77,6 +77,8 @@ const LAMP_RANGE = 22;
 const LAMP_BACK_RANGE = 15;
 const NO_DOOR_KINDS = new Set(['parking', 'garden', 'yard']);
 const STREET_LAMP_EVERY = 34;
+/** In TALA one street lamp in this many works; the poles stand this far from the asphalt, in what room the houses leave (m). */
+const TALA_LAMPS = { lit: 4, off: 0.4 };
 const JCT_LAMP_BACK = 9;
 const ARTERIAL_JCT_BACK = 12;
 const DECK_EDGE_OFF = 0.9;
@@ -987,7 +989,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
    * @param {import('./roads.js').Road} road @param {number} s @param {number} preferredSide
    * @param {{ c: number[], backC: number[], h?: number, reach?: number, back?: boolean, median?: boolean, offset?: number,
    *   deckEdge?: boolean, allowOnDeck?: boolean, styleCheck?: (style: string | null) => boolean,
-   *   spans?: [number, number][], spanPad?: number, shifts?: number[], flip?: boolean, sameDist?: number, otherDist?: number, offExtra?: number }} opts
+   *   spans?: [number, number][], spanPad?: number, shifts?: number[], flip?: boolean, sameDist?: number, otherDist?: number, offExtra?: number, margin?: number, dark?: boolean }} opts
    */
   const tryPlaceLamp = (road, s, preferredSide, opts) => {
     const p = road.path;
@@ -1025,7 +1027,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         if (opts.styleCheck && !opts.styleCheck(cityStyle(x, z))) continue;
         const y = onDeck ? road.heightAt(sw) : ground.at(x, z).h;
         if (!onDeck) {
-          const margin = median ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5;
+          const margin = opts.margin ?? (median ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5);
           if (!clearRoadOnly(x, z, margin)) continue;
           if (inAnyFlat(x, z, Math.max(0.5, margin)) || hidesLot(sightLots(x, z), x, z) || inAnyRunIn(x, z)) continue;
           if (hitsBuildingOrDoor(x, z, y) || hitsSignal(x, z, y) || hitsVending(x, z, y)) continue;
@@ -1040,8 +1042,8 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         const back = opts.back === false
           ? null
           : { hx: x + lx * (median ? reach : LAMP_BACK), hy: median ? hy : hy - LAMP_BACK_DROP, hz: z + lz * (median ? reach : LAMP_BACK), reach: median ? reach : LAMP_BACK };
-        lamps.push({ x, y, z, yaw, hx, hy, hz, c: opts.c, h, back });
-        lights.push({ x: hx, y: hy, z: hz, c: opts.c, range: LAMP_RANGE, spot: 1 });
+        lamps.push({ x, y, z, yaw, hx, hy, hz, c: opts.c, h, back, ...(opts.dark && { dark: true }) });
+        if (!opts.dark) lights.push({ x: hx, y: hy, z: hz, c: opts.c, range: LAMP_RANGE, spot: 1 });
         if (back) lights.push({ x: back.hx, y: back.hy, z: back.hz, c: median ? opts.c : opts.backC, range: median ? LAMP_RANGE : LAMP_BACK_RANGE, spot: 1 });
         circles.push(onDeck ? { x, z, r: 0.22, y0: y - 0.5, y1: y + h } : { x, z, r: 0.22 });
         recordLamp(x, y, z, road);
@@ -1118,7 +1120,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
     if (nonForest.size < 2) continue;
     for (const arm of j.arms) {
       const road = arm.road;
-      if (road.def.cls !== 'arterial' || road.walk > 0 || road.def.spur) continue;
+      if (road.def.cls !== 'arterial' || road.walk > 0 || road.def.spur || road.def.tight) continue;
       const targetS = arm.s + arm.dir * ARTERIAL_JCT_BACK;
       if (!road.path.closed && (targetS < 2 || targetS > road.path.length - 2)) continue;
       const sw = road.path.wrapS(targetS);
@@ -1190,7 +1192,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
     const jY = j.arms[0].road.heightAt(j.arms[0].s);
     if (litAt(j.x, jY, j.z)) continue;
     const candidates = j.arms
-      .filter((a) => a.road.def.cls !== 'forest' && a.road.def.cls !== 'mountain' && !a.road.def.spur)
+      .filter((a) => a.road.def.cls !== 'forest' && a.road.def.cls !== 'mountain' && !a.road.def.spur && !a.road.def.tight)
       .sort((a, b) => (a.road.def.cls === 'arterial' ? 0 : 1) - (b.road.def.cls === 'arterial' ? 0 : 1));
     for (const arm of candidates) {
       const road = arm.road;
@@ -1211,6 +1213,28 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
       if (!placed) continue;
       for (let i = beforeCount; i < lights.length; i++) addLightCell(lights[i]);
       if (litAt(j.x, jY, j.z)) break;
+    }
+  }
+
+  let poles = 0;
+  for (const road of ground.roads.roads) {
+    if (!road.def.tight) continue;
+    const spans = spansOf(road);
+    for (const slot of planRunPositions(road, 4, road.path.length - 4, STREET_LAMP_EVERY, undefined, spans, jctSByRoad.get(road) || [])) {
+      const placed = tryPlaceLamp(road, slot.s, slot.side, {
+        c: SODIUM,
+        backC: SODIUM_BACK,
+        back: false,
+        spans,
+        spanPad: 1,
+        offset: road.hw + TALA_LAMPS.off,
+        margin: TALA_LAMPS.off - 0.1 - SKIRT,
+        shifts: [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8],
+        sameDist: 16,
+        otherDist: 9,
+        dark: poles % TALA_LAMPS.lit !== 0,
+      });
+      if (placed) poles++;
     }
   }
 

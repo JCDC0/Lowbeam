@@ -16,7 +16,7 @@ import { RIVALS } from '../traffic/kinds.js';
  * @typedef {{
  *   id: number, lanes: Lane[], legs: RouteLeg[], length: number,
  *   points: [number, number][], finish: { x: number, z: number, yaw: number },
- *   roadName: string, startLane: Lane, startS: number,
+ *   roadName: string, startLane: Lane, startS: number, alley?: boolean,
  * }} RaceRoute
  * @typedef {{
  *   player: { x: number, y?: number, z: number, speed?: number, yaw?: number },
@@ -40,6 +40,8 @@ import { RIVALS } from '../traffic/kinds.js';
 /**
  * Up to `most` races run at once (`beside` while the police are after the player): one `min` to `max` m from the player, the others `far` m away round the map. The next starts `every` s after the
  * last one did. A race `lose` m away ends unseen, a car that is home goes past `gone` m.
+ * `alley` is the second class, a lap of TALA in light cars (`mass` kg at most): it starts only with the player within `near` m of the quarter, can
+ * be joined with `left` m to go, and pays more a kilometer, since it is short.
  */
 export const RACE = {
   most: 4,
@@ -57,6 +59,7 @@ export const RACE = {
   gone: 700,
   time: 150,
   police: 0.6,
+  alley: { near: 300, min: 80, max: 450, racers: [2, 3], length: [1000, 1600], mass: 1300, time: 240, off: 30, every: [60, 120], left: 400, prizes: [18000, 8000, 3000] },
 };
 
 /**
@@ -86,6 +89,10 @@ const PIECE_CELL = 160;
 const MAX_LEGS = 32;
 const CROSS_CLUSTER = 18;
 const MIN_ENTRY_ROOM = 15;
+/** The shortest piece of road between two turns of a race in the alleys (m), the sharpest turn, and how many ways its search tries. */
+const ALLEY_LEG = 30;
+const ALLEY_TURN = (105 * Math.PI) / 180;
+const ALLEY_TRIES = 500;
 const CLASS_RANK = { expressway: 3, arterial: 2, mountain: 1 };
 
 /** @param {Lane} lane @param {string | null} rallyRoad */
@@ -248,7 +255,53 @@ export function buildRaceRoute(net, startLane, startS, targetLen, rand = Math.ra
   }
 
   if (total < MIN_ROUTE || !legs.length) return null;
+  return laidOut(net, legs, total, id);
+}
 
+/**
+ * A race round the quarter from `(startLane, startS)` back to it over its avenue and alleys (`tight`). Its rings are about 500 m, so it takes two or
+ * three, and no piece of road is driven both ways. Null when there is none from here.
+ * @param {import('../traffic/net.js').TrafficNet} net @param {Lane} startLane @param {number} startS @param {() => number} [rand] @param {number} [id]
+ * @returns {RaceRoute | null}
+ */
+export function buildAlleyRoute(net, startLane, startS, rand = Math.random, id = 0) {
+  const [least, most] = RACE.alley.length;
+  /** @type {RouteLeg[]} */
+  const legs = [];
+  let tries = ALLEY_TRIES;
+  const against = (/** @type {Lane} */ lane, /** @type {number} */ from, /** @type {number} */ to) => legs.some((l) => l.lane.road === lane.road && l.lane.dir !== lane.dir
+    && Math.min(to, lane.length - l.fromS) - Math.max(from, lane.length - l.toS) > 5);
+  /** @param {Lane} lane @param {number} s @param {number} total @returns {boolean} */
+  const walk = (lane, s, total) => {
+    if (--tries < 0) return false;
+    const home = total + startS - s;
+    if (lane === startLane && startS - s > ALLEY_LEG && home >= least && home <= most && !against(lane, s, startS)) {
+      legs.push({ lane, fromS: s, toS: startS, len: startS - s, after: 0, link: null });
+      return true;
+    }
+    const ways = [...lane.mids, ...lane.ends].filter((l) => {
+      if (!l.lane.road.def.tight || l.at - s < ALLEY_LEG || l.lane.length - l.toS < ALLEY_LEG || total + l.at - s > most || against(lane, s, l.at)) return false;
+      const [a, b] = [net.sample(lane, l.at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 }), net.sample(l.lane, l.toS, { x: 0, z: 0, tx: 0, tz: 1, y: 0 })];
+      return Math.abs(wrapAngle(Math.atan2(b.tx, b.tz) - Math.atan2(a.tx, a.tz))) <= ALLEY_TURN;
+    }).map((link) => ({ link, by: rand() })).sort((a, b) => a.by - b.by);
+    for (const { link } of ways) {
+      legs.push({ lane, fromS: s, toS: link.at, len: link.at - s, after: 0, link });
+      if (walk(link.lane, link.toS, total + link.at - s)) return true;
+      legs.pop();
+    }
+    return false;
+  };
+  return walk(startLane, startS, 0) ? { .../** @type {RaceRoute} */ (laidOut(net, legs, legs.reduce((sum, l) => sum + l.len, 0), id)), alley: true } : null;
+}
+
+/**
+ * The route along these legs: how far it is from each to the finish, its line on the map and where it ends. Null when that is in a tunnel.
+ * @param {import('../traffic/net.js').TrafficNet} net @param {RouteLeg[]} legs @param {number} length @param {number} id
+ * @returns {RaceRoute | null}
+ */
+function laidOut(net, legs, length, id) {
+  const qa = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+  const { lane: startLane, fromS: startS } = legs[0];
   let after = 0;
   for (let k = legs.length - 1; k >= 0; k--) {
     legs[k].after = after;
@@ -277,7 +330,7 @@ export function buildRaceRoute(net, startLane, startS, targetLen, rand = Math.ra
     id,
     lanes: legs.map((l) => l.lane),
     legs,
-    length: total,
+    length,
     points,
     finish: { x: qa.x, z: qa.z, yaw: Math.atan2(qa.tx, qa.tz) },
     roadName: startLane.road.name || startLane.road.id.toUpperCase(),
@@ -299,6 +352,12 @@ function routePassesNear(route, x, z, maxDist) {
   }
   return false;
 }
+
+/**
+ * Up to which leg a car on leg `at` may be found again. A race in the alleys comes by the same place more than once, so there only the next one counts.
+ * @param {RaceRoute} route @param {number} at
+ */
+export const legsTo = (route, at) => (route.alley ? Math.min(at + 2, route.legs.length) : route.legs.length);
 
 /** Whether a car is still racing. @param {Agent} a */
 function racing(a) {
@@ -329,7 +388,7 @@ function remaining(a) {
  */
 export function progressOn(net, route, p, from = 0) {
   let best = null;
-  for (let k = from; k < route.legs.length; k++) {
+  for (let k = from; k < legsTo(route, from); k++) {
     const leg = route.legs[k];
     const { road } = leg.lane;
     const near = road.path.nearest(p.x, p.z);
@@ -369,13 +428,17 @@ export class StreetRaces {
     this.list = [];
     /** @type {Agent[]} */
     this.leaving = [];
+    /** Where a race of the alleys may start, and the seconds to the next. @type {{ lane: Lane, s0: number, x: number, z: number }[]} */
+    this.alleys = [];
+    this.alleyWait = 0;
     this._q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 
     /** @type {Map<number, { lane: Lane, s0: number, x: number, z: number }[]>} */
     this.pieces = new Map();
     const q = this._q;
     for (const lane of net?.lanes ?? []) {
-      if (!allowedLane(lane, null)) continue;
+      const tight = !!lane.road.def.tight;
+      if (!tight && !allowedLane(lane, null)) continue;
       if (lane.index !== 0) continue;
       for (let s0 = 0; s0 < lane.length; s0 += PIECE) {
         const midS = Math.min(lane.length, s0 + PIECE / 2);
@@ -384,6 +447,10 @@ export class StreetRaces {
           if (lane.road.boreAt(ps)) continue;
         }
         net.sample(lane, midS, q);
+        if (tight) {
+          this.alleys.push({ lane, s0, x: q.x, z: q.z });
+          continue;
+        }
         const key = cellKey(Math.floor(q.x / PIECE_CELL), Math.floor(q.z / PIECE_CELL));
         let list = this.pieces.get(key);
         if (!list) this.pieces.set(key, (list = []));
@@ -406,6 +473,7 @@ export class StreetRaces {
     this.tryCount = 0;
     this.wantNear = null;
     this.pendingFallback = null;
+    this.alleyWait = 0;
   }
 
   /** Whether the player is in the race that is on. */
@@ -422,17 +490,23 @@ export class StreetRaces {
   joinable(player) {
     if (this.joined) return null;
     return this.list.find((race) => {
-      if (!race.cars.some((a) => racing(a) && Math.hypot(a.x - player.x, a.z - player.z) < JOIN.range)) return false;
-      const on = progressOn(this.net, race.route, player);
-      return !!on && on.left > JOIN.left;
+      const on = this.beside(race, player);
+      return !!on && on.left > (race.route.alley ? RACE.alley.left : JOIN.left);
     }) ?? null;
+  }
+
+  /** Where the player is on the route of a race with a racing car near them, or null. @param {ActiveRace} race @param {RaceScene['player']} player */
+  beside(race, player) {
+    const near = race.cars.filter((a) => racing(a) && Math.hypot(a.x - player.x, a.z - player.z) < JOIN.range);
+    if (!near.length) return null;
+    return progressOn(this.net, race.route, player, race.route.alley ? Math.min(...near.map((a) => a.race?.at ?? 0)) : 0);
   }
 
   /** Puts the player in the race. @param {RaceScene['player']} player */
   join(player) {
     const race = this.joinable(player);
     if (!race) return false;
-    const on = /** @type {{ at: number, left: number }} */ (progressOn(this.net, race.route, player));
+    const on = /** @type {{ at: number, left: number }} */ (this.beside(race, player));
     race.player = { ...on, off: 0, place: race.count + 1, gap: 0 };
     race.placeTimer = 0;
     return true;
@@ -450,7 +524,7 @@ export class StreetRaces {
     } else me.off += dt;
     if (on && on.left < 0.05) {
       const place = race.finishOrder.length + 1;
-      const prize = Math.round(((JOIN.prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
+      const prize = Math.round((((race.route.alley ? RACE.alley : JOIN).prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
       this.news.push({ type: 'finish', place, total: race.count + 1, prize });
       this.leave(race);
       return;
@@ -509,9 +583,9 @@ export class StreetRaces {
    * @param {number} count
    * @param {string | null} rallyRoad
    * @param {number} id
-   * @param {number[]} ring meters from the player
+   * @param {number[]} ring meters from the player @param {boolean} [alley] a race of the alleys
    */
-  tryCandidate(piece, sim, scene, count, rallyRoad, id, ring) {
+  tryCandidate(piece, sim, scene, count, rallyRoad, id, ring, alley = false) {
     const lane = piece.lane;
     const s = Math.min(lane.length - 12, piece.s0 + this.rand() * PIECE);
     if (s < 0) return null;
@@ -525,8 +599,7 @@ export class StreetRaces {
     if (dist < ring[0] || dist > ring[1]) return null;
     if (scene.seen && scene.seen(q.x, q.y, q.z)) return null;
 
-    const targetLen = this.range(RACE.length[0], RACE.length[1]);
-    const route = buildRaceRoute(this.net, lane, s, targetLen, this.rand, rallyRoad, id);
+    const route = alley ? buildAlleyRoute(this.net, lane, s, this.rand, id) : buildRaceRoute(this.net, lane, s, this.range(RACE.length[0], RACE.length[1]), this.rand, rallyRoad, id);
     if (!route) return null;
 
     const sameDir = (this.net.byRoad.get(lane.road.id) || [])
@@ -568,7 +641,7 @@ export class StreetRaces {
    */
   spawnRace(sim, pick) {
     const count = pick.slots.length;
-    const pool = [...RIVALS];
+    const pool = RIVALS.filter((k) => !pick.route.alley || k.mass < RACE.alley.mass);
     /** @type {Agent[]} */
     const cars = [];
     for (let i = 0; i < count; i++) {
@@ -699,6 +772,46 @@ export class StreetRaces {
   }
 
   /**
+   * Starts a race of the alleys when it is time for one and the player is near them. With as many races on as there may be, the farthest makes room.
+   * @param {number} dt @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene @param {number} limit
+   * @returns {ActiveRace | null}
+   */
+  stepAlley(dt, sim, scene, limit) {
+    this.alleyWait -= dt;
+    const { near, min, max, racers, every } = RACE.alley;
+    const { player } = scene;
+    if (this.alleyWait > 0 || this.list.some((r) => r.route.alley) || !this.alleys.some((p) => Math.hypot(p.x - player.x, p.z - player.z) < near)) return null;
+    const full = this.list.length >= limit ? this.list[this.list.length - 1] : null;
+    if (full && (scene.pursuit || full.player || full.away < RACE.near)) return null;
+    this.alleyWait = 0.5;
+    const count = racers[0] + Math.floor(this.rand() * (racers[1] - racers[0] + 1));
+    const pick = this.tryCandidate(this.alleys[Math.floor(this.rand() * this.alleys.length)], sim, scene, count, null, this.nextId, [min, max], true);
+    if (!pick) return null;
+    this.nextId++;
+    if (full) this.retire(full, sim, scene);
+    const { timer } = this;
+    const race = this.spawnRace(sim, pick);
+    // The races on the other roads keep their own time.
+    this.timer = timer;
+    this.alleyWait = this.range(every[0], every[1]);
+    return race;
+  }
+
+  /** Takes a race off the list; its cars go once nobody sees them. @param {ActiveRace} race @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene */
+  retire(race, sim, scene) {
+    for (const a of race.cars) {
+      if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
+      if (a.race && !a.race.done) {
+        a.race.done = true;
+        if (!scene.seen || !scene.seen(a.x, a.y, a.z)) a.fade = 0;
+        else this.leaving.push(a);
+      }
+    }
+    const idx = this.list.indexOf(race);
+    if (idx >= 0) this.list.splice(idx, 1);
+  }
+
+  /**
    * Forces a race start now for tests and debug checks; with one on it gives the nearest.
    * @param {import('../traffic/sim.js').TrafficSim} sim
    * @param {RaceScene} scene
@@ -744,6 +857,8 @@ export class StreetRaces {
       this.tryBudget = 0;
       return null;
     }
+    const lap = this.stepAlley(dt, sim, scene, limit);
+    if (lap) return lap;
     const evict = scene.near && !scene.pursuit && this.list.length >= limit ? this.list[this.list.length - 1] : null;
     if (this.list.length >= limit && !(evict && !evict.player && evict.away > EMPTY_RANGE)) {
       this.tryBudget = 0;
@@ -757,18 +872,7 @@ export class StreetRaces {
     if (tries < 1) return null;
     this.tryBudget -= tries;
     const started = this.trySpawn(sim, scene, tries);
-    if (started && evict) {
-      for (const a of evict.cars) {
-        if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
-        if (a.race && !a.race.done) {
-          a.race.done = true;
-          if (!scene.seen || !scene.seen(a.x, a.y, a.z)) a.fade = 0;
-          else this.leaving.push(a);
-        }
-      }
-      const idx = this.list.indexOf(evict);
-      if (idx >= 0) this.list.splice(idx, 1);
-    }
+    if (started && evict) this.retire(evict, sim, scene);
     return started;
   }
 
@@ -788,7 +892,7 @@ export class StreetRaces {
       if (!a.race.done) {
         let onRoute = false;
         if (a.lane) {
-          for (let k = Math.max(0, a.race.at); k < race.route.legs.length; k++) {
+          for (let k = Math.max(0, a.race.at); k < legsTo(race.route, a.race.at); k++) {
             const leg = race.route.legs[k];
             if (leg.lane.road === a.lane.road && leg.lane.dir === a.lane.dir) {
               onRoute = true;
@@ -801,7 +905,12 @@ export class StreetRaces {
           raceState.off = 0;
         } else {
           raceState.off = (raceState.off || 0) + dt;
-          if (raceState.off >= RACER_OFF) {
+          // Knocked across the avenue or into the wrong alley, it drives back: a lap has no other way on.
+          if (race.route.alley && a.mode === 'drive' && !a.man && !a.curve && (a.routeTimer = (a.routeTimer ?? 0) - dt) <= 0) {
+            const leg = race.route.legs[Math.min(a.race.at, lastIdx)];
+            sim.planRoute(a, [{ lane: leg.lane, s: leg.toS - 1 }]);
+          }
+          if (raceState.off >= (race.route.alley ? RACE.alley.off : RACER_OFF)) {
             a.race = null;
             continue;
           }
@@ -849,7 +958,7 @@ export class StreetRaces {
       }
     }
 
-    if (!race.patrolAsked && race.time >= PATROL_AFTER && race.away < RACE.near && !scene.pursuit) {
+    if (!race.patrolAsked && !race.route.alley && race.time >= PATROL_AFTER && race.away < RACE.near && !scene.pursuit) {
       race.patrolAsked = true;
       const hasPatrol = sim.units().some((u) => {
         if (u.mode === 'wreck' || u.undercover) return false;
@@ -868,7 +977,7 @@ export class StreetRaces {
     }
 
     this.stepPlayer(dt, race, scene.player);
-    if (!race.player && (alive === 0 || race.time >= RACE.time || (present > 0 && allFar))) {
+    if (!race.player && (alive === 0 || race.time >= (race.route.alley ? RACE.alley.time : RACE.time) || (present > 0 && allFar))) {
       for (const a of race.cars) {
         if (!sim.agents.includes(a) || a.mode === 'wreck' || a.fade <= 0) continue;
         if (a.race && !a.race.done) {

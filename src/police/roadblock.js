@@ -30,7 +30,8 @@ const STRIP_DEPTH = 1.4;
 export function planRoadblock(ctx, heat, rand = Math.random) {
   if (heat < 4) return null;
   const { lane, s, sample } = ctx;
-  if (!lane) return null;
+  // Nobody parks across an alley: it has no room for a gap beside a car, and no Rhino goes in.
+  if (!lane || lane.road?.def?.alley) return null;
   let ahead = s + NEAR + rand() * (FAR - NEAR);
   if (lane.closed) ahead %= lane.length;
   else if (ahead >= lane.length - 20) return null;

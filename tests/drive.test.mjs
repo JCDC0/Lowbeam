@@ -218,6 +218,28 @@ test('evading banner waits for heat 2, throttles to 20 s, and resets on start', 
   }
 });
 
+test('a garage with cheap tires says so and takes the lower price, for tires only', () => {
+  const s = drive.car.state;
+  const banners = [];
+  const { banner, bay, money } = drive;
+  drive.banner = (title, opts) => banners.push(opts.sub);
+  const visit = (lot, tires) => {
+    s.tires = tires;
+    s.hull = 0.9;
+    drive.money = 50000;
+    drive.garageAt = -Infinity;
+    drive.bay = { kind: 'garage', lot };
+    drive.stepGarage(s);
+    return 50000 - drive.money;
+  };
+  const flats = () => ['gone', 'gone', 'ok', 'ok'];
+  const full = visit({}, flats());
+  assert.equal(full - visit({ tires: 0.5 }, flats()), 2500);
+  visit({ tires: 0.5 }, ['ok', 'ok', 'ok', 'ok']);
+  assert.deepEqual(banners.map((b) => b.includes('TIRES HALF PRICE')), [false, true, false]);
+  Object.assign(drive, { banner, bay, money });
+});
+
 test('stepHiding toasts once when baySeen turns true', () => {
   const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hide' || p.lot.kind === 'hideout');
   assert.ok(lot, 'map has a lot with a bay');

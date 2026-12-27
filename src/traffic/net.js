@@ -204,11 +204,12 @@ export class TrafficNet {
    * link to take, a U-turn, or null when the goal is straight ahead on this lane. Null when no
    * goal is within `maxCost`.
    * @param {Lane} lane @param {number} s @param {{ lane: Lane, s: number }[]} goals
-   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean }} [opts]
+   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean, alleys?: boolean }} [opts]
    * @returns {{ cost: number, first: null | { link: Link } | { uturn: Lane, s: number } } | null}
    */
-  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false } = {}) {
+  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false, alleys = true } = {}) {
     if (!goals.length) return null;
+    const shut = (/** @type {import('../world/layout.js').RoadDef} */ to, /** @type {import('../world/layout.js').RoadDef} */ from) => (!chutes && to.chute && !from.chute) || (!alleys && to.alley && !from.alley);
     // No way is shorter than the straight line.
     const { x, z } = this.sample(lane, s, _ra);
     if (goals.every((g) => Math.hypot(this.sample(g.lane, g.s, _rb).x - x, _rb.z - z) > maxCost + 60)) return null;
@@ -242,12 +243,12 @@ export class TrafficNet {
         if (ds >= -3) heap.push(cost + Math.max(0, ds), { lane: L, s: gs, first: st.first, done: true });
       }
       for (const link of L.mids) {
-        if (!chutes && link.lane.road.def.chute && !L.road.def.chute) continue;
+        if (shut(link.lane.road.def, L.road.def)) continue;
         const ds = ahead(link.at);
         if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
       }
       for (const link of L.ends) {
-        if (!chutes && link.lane.road.def.chute && !L.road.def.chute) continue;
+        if (shut(link.lane.road.def, L.road.def)) continue;
         const ds = ahead(link.at);
         if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
       }

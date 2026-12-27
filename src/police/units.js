@@ -124,3 +124,9 @@ export const isUnit = (kind) => kind.id.startsWith('police');
 
 /** True for police kinds allowed to follow onto a chute: rammers and the interceptor. */
 export const canTakeChute = (kind) => Boolean(kind && (kind.rams || kind.id === 'police-int'));
+
+/** False for a police truck as wide as a lane of an alley (the Rhino): it would shut the player in there. @param {Kind} kind */
+export const canTakeAlley = (kind) => !(kind && isUnit(kind) && kind.width >= 2 && kind.height > 1.5);
+
+/** Whether a police kind may turn into a road, by what the road is. @param {Kind} kind @param {{ chute?: boolean, alley?: boolean }} def */
+export const mayTake = (kind, def) => (!def.chute || canTakeChute(kind)) && (!def.alley || canTakeAlley(kind));
