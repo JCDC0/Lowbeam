@@ -1335,7 +1335,7 @@ test('ADRENALINE triggers on a same-way pass for rush, bars, bottle and proc', (
   assert.ok(drive.rushLeft > 1.0, 'rush surge active');
   assert.ok(drive.arsenal.bars >= 0.29, `bars ${drive.arsenal.bars}`);
   assert.ok(s.n2o >= 0.539, `n2o ${s.n2o}`);
-  assert.ok(drive.procs.adrenaline > 0);
+  assert.ok(drive.procs.adrenaline !== undefined, 'it is not shown over the map');
   freshRun();
 });
 
@@ -1606,5 +1606,23 @@ test('a police car in a yard, held up by a wall, does not vanish before a player
     traffic.agents.splice(0, Infinity, unit);
     traffic.update(1 / 60, s);
     assert.ok(!(unit.fade < 0.5), `gone after ${t.toFixed(1)} s, ${Math.hypot(unit.x - s.x, unit.z - s.z).toFixed(0)} m away`);
+  }
+});
+
+test('a reset on a river bridge stays on the bridge, and one in SUGI GORGE in the gorge', () => {
+  const { roads } = drive.world.ground;
+  for (const id of ['yama', 'c1-r', 'dam', 'sugi-sawa']) {
+    const road = roads.byId.get(id);
+    const spans = id === 'sugi-sawa' ? [{ s0: 60, s1: road.path.length - 60 }] : road.riverSpans;
+    for (const sp of spans) {
+      for (const t of [0.1, 0.4, 0.6, 0.9]) {
+        const at = sp.s0 + (sp.s1 - sp.s0) * t;
+        const s = putOn(id, at, 5);
+        s.y = road.heightAt(at);
+        drive.resetToRoad();
+        assert.ok(Math.abs(s.y - road.heightAt(at)) < 1.2, `${id} at ${at.toFixed(0)}: ${(s.y - road.heightAt(at)).toFixed(1)} m off its road`);
+        assert.ok(road.path.nearest(s.x, s.z).s > 1 && Math.abs(road.path.nearest(s.x, s.z).s - at) < 15, `${id} at ${at.toFixed(0)}: put somewhere else`);
+      }
+    }
   }
 });

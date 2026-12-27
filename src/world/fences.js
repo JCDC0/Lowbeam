@@ -826,6 +826,9 @@ function buildAreaField(ground, yards, lots = []) {
     }
   }
 
+  // A lake's beach is open to drive on; the fence round it goes down into the water at both ends.
+  for (const lake of LAYOUT.LAKES || []) for (const [x, z, r] of lake.beach?.open || []) stampCircle(x, z, r);
+
   const hf = ground.hf;
   const hfHalf = hf.cell * 0.5;
   const marginC = FENCE_MARGINS.concrete;
@@ -1239,7 +1242,8 @@ export function placeFences(ground, boxes, opts = {}) {
       const wA = ground.waters ? ground.waters.levelAt(ax, az) : -Infinity;
       const wB = ground.waters ? ground.waters.levelAt(bx, bz) : -Infinity;
       const overRiver = wMid > -Infinity && (wMid > Math.min(ay, by) - 0.1 || wA > ay - 0.1 || wB > by - 0.1);
-      if (!overRiver && ay < water - SEA_DROP && by < water - SEA_DROP) {
+      const inLake = !!ground.waters?.deepInLake(ax, az, ay) && ground.waters.deepInLake(bx, bz, by);
+      if (inLake || (!overRiver && ay < water - SEA_DROP && by < water - SEA_DROP)) {
         droppedSea++;
         raw[i] = null;
         continue;
@@ -1339,11 +1343,22 @@ export function placeFences(ground, boxes, opts = {}) {
 
   markGates(steps, boxes, fenceBoxStart, opts.buildings || []);
   // In a gorge the rock is what one sees: the boxes stay, the fence is not drawn.
-  const rock = new Set((ground.waters?.gorge ?? []).map((k) => `${Math.floor(k.x / 6)},${Math.floor(k.z / 6)}`));
+  /** @type {Map<string, { x: number, z: number, y1: number }[]>} */
+  const rock = new Map();
+  for (const k of ground.waters?.gorge ?? []) {
+    const key = `${Math.floor(k.x / 6)},${Math.floor(k.z / 6)}`;
+    const cell = rock.get(key);
+    if (cell) cell.push(k);
+    else rock.set(key, [k]);
+  }
   if (rock.size) {
     for (const st of steps) {
-      const [i, j] = [Math.floor((st.ax + st.bx) / 12), Math.floor((st.az + st.bz) / 12)];
-      for (let q = 0; q < 9 && !st.bare; q++) st.bare = rock.has(`${i - 1 + (q % 3)},${j - 1 + Math.floor(q / 3)}`);
+      if (st.overRiver) continue;
+      const [x, z] = [(st.ax + st.bx) / 2, (st.az + st.bz) / 2];
+      const [i, j] = [Math.floor(x / 6), Math.floor(z / 6)];
+      for (let q = 0; q < 9 && !st.bare; q++) {
+        st.bare = rock.get(`${i - 1 + (q % 3)},${j - 1 + Math.floor(q / 3)}`)?.some((k) => Math.hypot(k.x - x, k.z - z) < 2.4 && k.y1 > Math.max(st.ay, st.by) + 1);
+      }
     }
   }
 

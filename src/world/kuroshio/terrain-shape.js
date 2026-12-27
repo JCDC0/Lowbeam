@@ -112,6 +112,9 @@ function polySignedDist(poly, x, z) {
   return inside ? -minD : minD;
 }
 
+/** How much of a lake's flat gravel shore is at (x, z), 0 to 1. @param {any} lake @param {number} x @param {number} z */
+const onBeach = (lake, x, z) => 1 - smoothstep(lake.beach.r, lake.beach.r + 30, Math.hypot(x - lake.beach.x, z - lake.beach.z));
+
 /** Meters of level verge from a road's middle before its drop begins, how far out the drop reaches and how it eases in and out along the road. */
 const VERGE = 11;
 const DROP_REACH = 280;
@@ -300,11 +303,11 @@ export function baseHeight(x, z, dry = false) {
     const sd = l.polygon?.length ? polySignedDist(l.polygon, x, z) : Math.hypot(x - l.x, z - l.z) - l.r;
     if (sd < 0) {
       const deep = l.depth ?? 4;
-      const bed = l.level - deep * smoothstep(0, Math.min(24, (l.r ?? 40) * 0.4), -sd);
+      let bed = l.level - deep * smoothstep(0, Math.min(24, (l.r ?? 40) * 0.4), -sd);
+      if (l.beach) bed = lerp(bed, l.level + l.beach.grade * sd, onBeach(l, x, z));
       h = Math.min(h, bed);
-    } else if (l.beach && sd < 90) {
-      const shore = l.level + 0.12 * sd;
-      h = Math.min(h, lerp(shore, h, smoothstep(45, 90, sd)));
+    } else if (l.beach) {
+      h = Math.min(h, lerp(h, l.level + l.beach.grade * sd, onBeach(l, x, z)));
     }
   }
   for (let i = 0; i < fallShapes.length; i++) {

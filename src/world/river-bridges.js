@@ -38,6 +38,7 @@ const cellKey = (/** @type {number} */ cx, /** @type {number} */ cz) => cx * HAS
  *   riverDir: [number, number],
  *   kind: 'beam' | 'low',
  *   crossingId: string,
+ *   face0?: number, face1?: number,
  * }} RiverSpan
  *
  * @typedef {{
@@ -167,7 +168,7 @@ export function riverCrossings(roadsOrNet, rivers) {
   const allSpans = [];
 
   for (const road of roads) {
-    if (road.def?.ford) continue;
+    if (road.def?.ford && !road.def.lowBridge) continue;
     const p = road.path;
     const step = p.step;
     const kind = road.def?.lowBridge && road.surface === 'gravel' ? 'low' : 'beam';

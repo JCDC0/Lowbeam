@@ -74,7 +74,7 @@ export function canSpawnAt(spot, player, { fogFar, clear, minDist = SPAWN_MIN, v
 /** What a route may use for a kind; one not known yet may use all of it. @param {string} [kindId] */
 const routeOf = (kindId) => {
   const kind = /** @type {any} */ (kindId && UNIT_BY_ID.get(kindId));
-  return { chutes: !kind || canTakeChute(kind), alleys: !kind || canTakeAlley(kind) };
+  return { chutes: !kind || canTakeChute(kind), alleys: !kind || canTakeAlley(kind), fords: !kind || canTakeChute(kind) };
 };
 
 export class Dispatcher {

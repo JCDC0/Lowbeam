@@ -1095,9 +1095,9 @@ export class RoadNetwork {
    * `out.low` is the lowest surface of any road whose edge is within `flat` meters, so terrain
    * shaped to the nearest road never rises through another one close by on a hillside.
    * @param {number} x @param {number} z @param {number} reach @param {RoadHit & { low?: number }} out
-   * @param {number} [groundH] @param {number} [flat] @param {boolean} [skipBridges]
+   * @param {number} [groundH] @param {number} [flat]
    */
-  influence(x, z, reach, out, groundH = -Infinity, flat = 0, skipBridges = false) {
+  influence(x, z, reach, out, groundH = -Infinity, flat = 0) {
     const rc = Math.ceil(reach / CELL);
     const cx = Math.floor((x + OFF) / CELL);
     const cz = Math.floor((z + OFF) / CELL);
@@ -1135,7 +1135,6 @@ export class RoadNetwork {
       const h = r.path.refine(bi, x, z, this._hit);
       if (r.bores.length > 0 && r.boreAt(h.s)) continue;
       if (r.def.lowBridge || r.surface === 'ford' || r.surface === 'riverbed') continue;
-      if (skipBridges && r.riverSpans && r.riverSpanAt(h.s)) continue;
       // Past the end of an open road `d` is only the sideways part of the distance, which would
       // carve a trench at the end road's height straight on into the land beyond it.
       const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hwAt(h.s) - r.walk;

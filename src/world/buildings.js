@@ -505,7 +505,8 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
             s += w / 2 + gap;
             continue;
           }
-          let ok = fits(front);
+          // The row along the edge of TALA belongs to the city, but not what would stand in it.
+          let ok = fits(front) && (style === 'tala' || cityStyle(front.x, front.z) !== 'tala');
           for (let i = 0; road.def.tight && !ok && i < 5; i++) {
             front.x += ax * 0.6;
             front.z += az * 0.6;
@@ -526,7 +527,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
               const w2 = Math.min(w + rowRng.range(-4, 6), back.w[1]);
               const off = edge + d + (style === 'ryumon' ? 1.4 : gap) + d2 / 2 + rowRng.range(0, 3);
               const rear = makeBuilding(rowRng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rowRng, back, core) * (style === 'downtown' ? 1.15 : 1));
-              if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon')) {
+              if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon') && (style === 'tala' || cityStyle(rear.x, rear.z) !== 'tala')) {
                 dst.push(rear);
                 const rk = hkey(Math.floor(rear.x / HASH), Math.floor(rear.z / HASH));
                 if (!hash.has(rk)) hash.set(rk, []);

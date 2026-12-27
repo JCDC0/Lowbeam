@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeRyumon, placeTala } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeRyumon, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -224,6 +224,13 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     harbors.temple = ryumon.temple;
     harbors.firecrackers = ryumon.firecrackers;
   }
+  const waterside = placeWaterside ? placeWaterside(ground) : null;
+  if (waterside) {
+    circles.push(...waterside.circles);
+    boxes.push(...waterside.boxes);
+    solidBoxes.push(...waterside.boxes);
+    lights.push(...waterside.lights);
+  }
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) {
     if (!models[l.model]) continue;
@@ -258,7 +265,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
@@ -286,7 +293,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, waterside, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
 }
 
 /** What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it. @param {Ground} ground @param {(Box | Circle)[]} things */
@@ -562,8 +569,19 @@ function placeBridges(ground, circles, boxes) {
         const top = road.heightAt(sEnd);
         const foot = Math.min(ground.hf.at(q.x, q.z), sp.bedY) - 0.5;
         const y1 = top - SLAB_DROP;
+        // The wall stands where the way under the slab gets lower than a car: from there one climbed the bank up through the road.
+        const way = sEnd === sp.s0 ? 1 : -1;
+        let deep = 0;
+        while (deep < spLen * 0.4) {
+          p.sample(sEnd + way * (deep + 0.5), a);
+          const high = [-0.8, 0, 0.8].map((k) => ground.hf.at(a.x + a.tz * k * road.hwAt(sEnd), a.z - a.tx * k * road.hwAt(sEnd)));
+          if (road.heightAt(sEnd + way * (deep + 0.5)) - SLAB_DROP - Math.max(...high) > 2.2) break;
+          deep += 0.5;
+        }
+        sp[way > 0 ? 'face0' : 'face1'] = sEnd + way * deep;
         if (y1 - foot > 0.3) {
-          boxes.push({ x: q.x, z: q.z, hx: road.hwAt(sEnd) + SKIRT, hz: 0.6, yaw: Math.atan2(q.tx, q.tz), y0: foot, y1 });
+          p.sample(sEnd + (way * deep) / 2, q);
+          boxes.push({ x: q.x, z: q.z, hx: road.hwAt(sEnd) + SKIRT, hz: 0.6 + deep / 2, yaw: Math.atan2(q.tx, q.tz), y0: foot, y1 });
         }
       }
       if (spLen < 16) continue;

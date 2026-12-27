@@ -328,6 +328,7 @@ export class Ground {
     this.carve(opts.baseHeight, opts.cityStyle);
     this.dredgePortBasins();
     this.dredgeFallPools();
+    this.gravelBeaches();
     /** Inland rivers, lakes with explicit level, and waterfalls. */
     this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS }, this.roads, (x, z) => /** @type {any} */ (baseHeight)(x, z, true));
     this.bareGorges();
@@ -406,14 +407,16 @@ export class Ground {
         let target = h;
         let surf = TERRAIN.grass;
         let fordRoad = false;
-        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT, true)) {
+        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT)) {
           w = 1 - smoothstep(FLAT, FLAT + BLEND, inf.edge);
           // A lifted road stops shaping the ground once it is clear of it: that is the viaduct.
           if ((inf.lift || 0) > 0.5) w *= 1 - smoothstep(ELEVATED, ELEVATED + 1.6, inf.h - h);
           target = Math.min(inf.h, inf.low ?? Infinity) - SINK;
           fordRoad = !!inf.road.def.ford;
           if (heightFn === baseHeight && RIVERS.length && fordRoad && target > h && /** @type {any} */ (baseHeight)(x, z, true) - h > 0.05) w = 0;
-          if ((inf.road.surface === 'gravel' || inf.road.surface === 'riverbed' || inf.road.surface === 'ford') && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
+          // Under a bridge the hill is cut down to the road like anywhere, but the river is not filled up to it.
+          if (inf.road.riverSpans && inf.road.riverSpanAt(inf.s) && target > h) w = 0;
+          else if (inf.road.surface === 'gravel' && inf.edge < FLAT + 3) surf = TERRAIN.dirt;
         }
         for (const pad of flats) {
           if (Math.abs(x - pad.cx) > pad.hw + pad.hd + FLAT + BLEND) continue;
@@ -446,6 +449,7 @@ export class Ground {
         this.surface[j * n + i] = surf;
       }
     }
+    this.cutFords();
     // Steep, untouched ground reads as rock.
     for (let j = 1; j < n - 1; j++) {
       for (let i = 1; i < n - 1; i++) {
@@ -454,6 +458,32 @@ export class Ground {
         const gx = (hf.h[k + 1] - hf.h[k - 1]) / (2 * hf.cell);
         const gz = (hf.h[k + n] - hf.h[k - n]) / (2 * hf.cell);
         if (gx * gx + gz * gz > 0.75) this.surface[k] = TERRAIN.rock;
+      }
+    }
+  }
+
+  /** A track in the water lies in the bed as its author drew it: whatever of the coarse ground stands higher than it is cut away, nothing is filled. */
+  cutFords() {
+    const { hf } = this;
+    const [q, n] = [{ x: 0, z: 0, tx: 0, tz: 1 }, hf.n];
+    for (const road of this.roads.roads) {
+      if (road.surface !== 'riverbed' && road.surface !== 'ford') continue;
+      const reach = road.hw + hf.cell;
+      for (let s = 0; s <= road.path.length; s += hf.cell / 2) {
+        road.path.sample(s, q);
+        const floor = road.heightAt(s) - SINK;
+        const [i0, j0] = [Math.floor((q.x - reach + hf.half) / hf.cell), Math.floor((q.z - reach + hf.half) / hf.cell)];
+        for (let j = j0; j * hf.cell - hf.half <= q.z + reach + hf.cell; j++) {
+          for (let i = i0; i * hf.cell - hf.half <= q.x + reach + hf.cell; i++) {
+            const [dx, dz] = [hf.vx(i) - q.x, hf.vz(j) - q.z];
+            if (Math.abs(dx * q.tx + dz * q.tz) > hf.cell / 2) continue;
+            const d = Math.abs(dx * q.tz - dz * q.tx);
+            const k = j * n + i;
+            if (d > reach || hf.h[k] <= floor) continue;
+            hf.h[k] = Math.min(hf.h[k], floor + 0.55 * Math.max(0, d - road.hw - hf.cell * 0.45));
+            this.surface[k] = TERRAIN.dirt;
+          }
+        }
       }
     }
   }
@@ -641,6 +671,22 @@ export class Ground {
           const w = 1 - smoothstep(halfW, halfW + pad, minD);
           const k = j * n + i;
           hf.h[k] = lerp(hf.h[k], Math.min(hf.h[k], level - r.depth), w);
+        }
+      }
+    }
+  }
+
+  /** The flat shores of the lakes are gravel, up to three meters over the water. */
+  gravelBeaches() {
+    const { hf } = this;
+    for (const { level, beach } of LAKES) {
+      if (!beach) continue;
+      const at = (/** @type {number} */ v) => Math.round((v + hf.half) / hf.cell);
+      const r = beach.r + 12;
+      for (let j = at(beach.z - r); j <= at(beach.z + r); j++) {
+        for (let i = at(beach.x - r); i <= at(beach.x + r); i++) {
+          const k = j * hf.n + i;
+          if (Math.hypot(hf.vx(i) - beach.x, hf.vz(j) - beach.z) < r && hf.h[k] < level + 3.2) this.surface[k] = TERRAIN.dirt;
         }
       }
     }

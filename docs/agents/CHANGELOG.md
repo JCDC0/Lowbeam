@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.77.0 (2026-12-28)
+
+Rivers to the sea (Jc), and no model with one flat shade any more (Jc).
+
+- Three rivers run down to the sea: INAHO RIVER from the pass through the rice, KUROGAWA from the dam past MINORI, SUGI RIVER through the cedars. White water where it is steep, slow water in the plain; they are heard, and stand on the minimap and the map.
+- Every road crosses them on a bridge. What falls into deep water is fetched out as from the sea.
+- SUGI GORGE: 1.4 km of flat river bed to drive in, under walls of basalt with lamps at their foot, two bridges overhead. Wet brakes, little grip, 120 km/h at most, and hard to see from the air. Two ways out to the bank.
+- INAHO LEVEE: a dirt round with two fords and a bridge without a rail. OKU FORD joins OKUYU and SHIRAMINE through the river.
+- KUROSHIO DAM is a lake: a beach to drive on, a jetty with boats, a boathouse, a weir in three steps, and the roofs and the torii of the village it drowned. A red footbridge over the gorge, a red sluice gate at INAHO's mouth.
+- Every model that had one flat shade has a surface of stone, painted metal, wood or cloth (a tile of 256 texels over 3.2 m). That was 1,039 materials.
+- The police stations, the headquarters and the squid boats are new, with round corners and windows that have depth.
+
 ## 0.76.0 (2026-12-28)
 
 Water (Jc), its first part.

@@ -16,6 +16,7 @@ export { LANDMARK_MODELS } from './landmarks.js';
 export { placeHarbors } from './harbors.js';
 export { placeTala } from './tala.js';
 export { placeRyumon } from './ryumon.js';
+export { placeWaterside } from './waterside.js';
 export { placeOkuyama } from './okuyama.js';
 export { placeResort } from './resort.js';
 

@@ -132,7 +132,7 @@ export function buildBridges(bridges, ground, grid) {
       }
     }
     for (const sp of br.riverSpans || []) {
-      for (const sEnd of [sp.s0, sp.s1]) {
+      for (const sEnd of [sp.face0 ?? sp.s0, sp.face1 ?? sp.s1]) {
         const k = Math.max(0, Math.min(p.n - 1, Math.round(sEnd / p.step)));
         const yTop = top(k) - SINK - SLAB;
         const yBot = Math.min(groundAt(k, 0), yTop) - 2.0;

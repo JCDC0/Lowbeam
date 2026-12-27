@@ -251,9 +251,9 @@ test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('40 gravel shortcuts all meet asphalt at both ends', () => {
+test('41 gravel shortcuts all meet asphalt at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.equal(shortcuts.length, 40, `expected 40 shortcuts, got ${shortcuts.length}`);
+  assert.equal(shortcuts.length, 41, `expected 41 shortcuts, got ${shortcuts.length}`);
   for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);
@@ -641,7 +641,7 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
     }
   }
   const validEnd = (x, z, y) => {
-    if (y < WATER_LEVEL - 0.9 || g.hf.at(x, z) < WATER_LEVEL - 0.9) return true;
+    if (y < WATER_LEVEL - 0.9 || g.hf.at(x, z) < WATER_LEVEL - 0.9 || g.waters.deepInLake(x, z, g.hf.at(x, z))) return true;
     const list = boxesAt.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
     for (const b of list) {
       if (b.y0 !== undefined && y < b.y0 - 0.2) continue;
@@ -683,7 +683,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
   const solid = new Colliders([], fencedWorld.boxes);
   // The flood walks on the ground. In a tunnel that is the mountain over it, where nobody gets from the road.
   const inTunnel = (x, z) => g.roads.boreRoofAt(x, z) > -Infinity;
-  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || g.waters.deepInLake(x, z, g.hf.at(x, z)) || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
   /** What nobody drives up, meters of rise in one step of 1 m: the rock over a tunnel's mouth. */
   const CLIFF = 3;
   const seeds = [];
@@ -707,6 +707,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
     if (g.pavedAt(x, z) || g.terrainSurface(x, z) === 'concrete') return false;
     if (inYard(x, z)) return false;
     if (g.waters?.inSightWedge(x, z)) return false;
+    if (g.waters?.lakes.some((l) => l.beach?.open.some((c) => Math.hypot(x - c[0], z - c[1]) < c[2] + 4))) return false;
     const h = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     if (g.roads.influence(x, z, 12, h, g.hf.at(x, z))) return false;
     for (const p of g.flats) {
