@@ -8,10 +8,10 @@ import { clamp } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 
 /** One pole low-pass coefficient. @param {number} f Hz @param {number} sr */
-const pole = (f, sr) => 1 - Math.exp((-2 * Math.PI * Math.min(f, sr * 0.45)) / sr);
+export const pole = (f, sr) => 1 - Math.exp((-2 * Math.PI * Math.min(f, sr * 0.45)) / sr);
 
 /** Scales to a peak. @param {Float32Array} a @param {number} [peak] */
-function level(a, peak = 0.95) {
+export function level(a, peak = 0.95) {
   let m = 1e-9;
   for (const x of a) m = Math.max(m, Math.abs(x));
   for (let i = 0; i < a.length; i++) a[i] *= peak / m;
@@ -22,7 +22,7 @@ function level(a, peak = 0.95) {
  * Sheet metal: many resonances close together, each gone in hundredths of a second, struck by whatever is fed in.
  * @param {() => number} rand @param {number} sr @param {{ count: number, from: number, to: number, short: number, long: number }} o Hz and seconds
  */
-function sheet(rand, sr, { count, from, to, short, long }) {
+export function sheet(rand, sr, { count, from, to, short, long }) {
   const modes = Array.from({ length: count }, (_, i) => {
     const f = from * (to / from) ** ((i + 0.8 * (rand() - 0.5)) / (count - 1));
     const r = Math.exp(-1 / ((short + (long - short) * rand()) * sr));

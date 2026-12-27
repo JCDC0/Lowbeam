@@ -28,6 +28,8 @@ import { DebrisView } from './traffic/debris-view.js';
 import { launch, stepHop } from './traffic/tumble.js';
 import { OilSlicks } from './world/oil.js';
 import { OilView } from './world/oil-view.js';
+import { Clutter } from './world/clutter.js';
+import { ClutterView } from './world/clutter-view.js';
 import { addPoison, stepPoison } from './vehicles/poison.js';
 import { battered, bodyCost, crash, mendBody, mendTires, rise, spikeTires } from './vehicles/damage.js';
 import { playerFit } from './traffic/spasm.js';
@@ -234,6 +236,9 @@ export class Drive {
     this.shutToldAt = -Infinity;
     this.ground = world.ground.fn;
     this.breakers = new Breakers(world.scatter.breakers || []);
+    this.clutter = new Clutter(world.scatter.clutter || []);
+    this.clutterView = new ClutterView(world.root, this.clutter);
+    world.add(this.clutterView.group);
     this.breakerProvoke = false;
     this.suppressTakedownBanner = false;
     this.suppressStartBanner = false;
@@ -2063,6 +2068,13 @@ export class Drive {
     this.debris.step(dt, this.traffic.groundAt, this.traffic.hitWorld);
     for (const h of this.debris.takeHits()) audio.damage?.part(h.kind, h.hit, Math.hypot(h.x - s.x, h.z - s.z), panOf(s, h.x, h.z));
     this.debrisView.update(this.debris);
+    this.clutter.step(dt, s, this.traffic.agents, this.traffic.groundAt, this.traffic.hitWorld, { playerHandled: true, playerSpec: spec });
+    for (const ev of this.clutter.takeEvents()) {
+      if (ev.coin) this.cash.drop(ev.x, ev.y + 0.6, ev.z, ev.vx, ev.vz);
+      audio.clutter(ev.sound, { pan: panOf(s, ev.x, ev.z), speed: ev.speed, d: Math.hypot(ev.x - s.x, ev.y - s.y, ev.z - s.z), seen: this.soundClear(ev.x, ev.y, ev.z, s) });
+      if (ev.by === 'player') this.bump(Math.min(4, 1.5 + ev.loss * 40));
+    }
+    this.clutterView.update(this.clutter);
     const found = this.cash.step(dt, this.traffic.groundAt, s, this.traffic.agents, this.traffic.hitWorld, this.run.mods.reach);
     this.cashView.update(this.cash);
     this.stepBoxes(dt, s);
@@ -2294,6 +2306,8 @@ export class Drive {
     /** @type {any} */ (this.car.state).tune = /** @type {any} */ (spec).tune;
     this.oil.clear();
     this.debris.clear();
+    this.clutter.reset();
+    this.clutterView.update(this.clutter);
     this.cash.clear();
     this.boxes.clear();
     if (!this.parked) {
@@ -3239,6 +3253,7 @@ export class Drive {
         this.bump(bHit);
         audio.impact(bHit, { on: 'wall' });
       }
+      this.clutter.collidePlayer(s, spec);
       if (this.duel && Math.max(impact, bHit) > 6) this.recordDuelHit('player');
       if (s.landing > 2.4) this.bump(s.landing * 0.8);
       this.acc -= DT;
@@ -3665,5 +3680,10 @@ export class Drive {
     this.stage.setWarps?.(speedEffects && warpOn ? this.weaponFx.warps.list : []);
     this.stage.setTorn?.(speedEffects && warpOn ? this.weaponFx.torn : null);
     this.stage.render(this.world.scene, this.stage.camera);
+  }
+
+  /** Disposes dynamic views owned by the drive. */
+  dispose() {
+    this.clutterView?.dispose();
   }
 }

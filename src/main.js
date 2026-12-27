@@ -34,6 +34,7 @@ import { HOURS, NIGHT_GRADE } from './render/daylight.js';
 import { applyTime, applyWeather, currentTime, currentWeather } from './ui/weather-setting.js';
 import { placeSignals, signalCircles } from './world/signals.js';
 import { SignalView } from './world/build-signals.js';
+import { CLUTTER } from './world/clutter.js';
 
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 const ui = /** @type {HTMLElement} */ (document.getElementById('ui'));
@@ -444,6 +445,32 @@ window.__lowbeam = {
   },
   get breakers() {
     return drive?.breakers ?? null;
+  },
+  /**
+   * Lays `n` clutter items of `kind` on the road ahead of the player, 12 m apart.
+   * @param {string} [kind] @param {number} [n]
+   */
+  clutter(kind = 'stall', n = 10) {
+    if (!drive?.car || !drive.clutter || !(kind in CLUTTER)) return [];
+    const s = drive.car.state;
+    const count = Math.max(0, Math.floor(n));
+    const places = [];
+    for (let i = 0; i < count; i++) {
+      const dist = 12 * (i + 1);
+      const q = drive.roadAhead(s, dist);
+      if (q) {
+        places.push({ kind, x: q.x, y: q.y, z: q.z, yaw: Math.atan2(-q.tx, -q.tz) });
+      } else {
+        const fx = Math.sin(s.yaw);
+        const fz = Math.cos(s.yaw);
+        const x = s.x + fx * dist;
+        const z = s.z + fz * dist;
+        places.push({ kind, x, y: drive.ground(x, z, s.y + 1).h, z, yaw: Math.atan2(-fx, -fz) });
+      }
+    }
+    const added = drive.clutter.add(places);
+    drive.clutterView.update(drive.clutter);
+    return added;
   },
   get undercover() { return drive?.undercover ?? null; },
   races: {

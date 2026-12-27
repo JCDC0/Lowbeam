@@ -6,12 +6,15 @@
 import { clamp } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 import { crash, passLead, scrape, whoosh } from './contact-samples.js';
+import { clutterSample } from './clutter-samples.js';
 import { passbyGain } from './passby.js';
 import { heardAt } from './hearing.js';
 
 /** @typedef {{ slide: number, side: number }} Rub how fast the car slides along what it touches, m/s, and on which side: 1 is its left */
 
-const LEVEL = { crash: 1.75, scrape: 1.15, pass: 1.6, land: 1.1 };
+const LEVEL = { crash: 1.75, scrape: 1.15, pass: 1.6, land: 1.1, clutter: 0.95 };
+const CLUTTER_KINDS = /** @type {const} */ (['tin', 'wood', 'plastic']);
+const CLUTTER_GAP = 0.04;
 /** How hard the crashes kept ready are, and how many of each. */
 const FORCES = [0.1, 0.5, 1];
 const TAKES = 2;
@@ -44,6 +47,7 @@ export class ContactSounds {
     for (const on of ['car', 'wall']) for (const force of FORCES) for (let k = 0; k < TAKES; k++) this.todo.push(() => this.crashOf(on, force, k));
     for (const speed of SPEEDS) for (const dist of DISTANCES) this.todo.push(() => this.passOf(speed, dist, false, 0));
     for (const speed of SPEEDS) for (const dist of DISTANCES) this.todo.push(() => this.passOf(speed, dist, true, 0));
+    for (const kind of CLUTTER_KINDS) for (let k = 0; k < TAKES; k++) this.todo.push(() => this.clutterOf(kind, k));
     const next = () => {
       this.todo.shift()?.();
       if (this.todo.length) setTimeout(next, PREPARE);
@@ -57,6 +61,7 @@ export class ContactSounds {
     this.src = null;
     this.level = 0;
     this.last = { at: -1, speed: 0 };
+    this.clutterAt = -1;
   }
 
   /** @param {string} name @param {() => Float32Array[]} make */
@@ -74,6 +79,36 @@ export class ContactSounds {
   /** @param {string} on @param {number} force @param {number} take */
   crashOf(on, force, take) {
     return this.keep(`crash ${on} ${force} ${take}`, () => [crash(this.au.ctx.sampleRate, 11 + take * 37 + force * 100, force, on === 'wall')]);
+  }
+
+  /** @param {import('./clutter-samples.js').ClutterSoundKind} kind @param {number} take */
+  clutterOf(kind, take) {
+    return this.keep(`clutter ${kind} ${take}`, () => [clutterSample(this.au.ctx.sampleRate, 307 + take * 53 + kind.charCodeAt(0) * 19, kind)]);
+  }
+
+  /**
+   * Plays a noise-based clutter break sound through `heardAt`.
+   * @param {import('./clutter-samples.js').ClutterSoundKind} kind @param {number} pan @param {number} speed @param {number} t
+   * @param {{ d?: number, seen?: boolean }} [opts]
+   */
+  clutter(kind, pan, speed, t, opts = {}) {
+    if (t < this.clutterAt + CLUTTER_GAP) return;
+    const d = opts.d ?? 0;
+    const seen = d <= 8 ? true : (opts.seen ?? true);
+    const far = d > 0 || !seen;
+    const h = far ? heardAt(d, seen, 1) : { gain: 1, tone: 0, late: 0, room: 0.08 };
+    if (h.gain < 0.01) return;
+    this.clutterAt = t;
+    const take = Math.floor(Math.random() * TAKES);
+    const intensity = clamp(0.45 + speed / 35, 0.45, 1.0);
+    const rate = 0.9 + 0.2 * Math.random();
+    this.play(this.clutterOf(kind, take), t + h.late, {
+      gain: LEVEL.clutter * intensity * h.gain,
+      rate,
+      pan: d < 4 ? 0 : pan * 0.75,
+      tone: far ? h.tone : 0,
+      room: h.room,
+    });
   }
 
   /** @param {number} speed @param {number} dist @param {boolean} heavy @param {1 | -1 | 0} side 0 only makes it, for both sides */
