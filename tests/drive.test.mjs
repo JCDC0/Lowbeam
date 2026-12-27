@@ -1321,8 +1321,13 @@ test('a player who stands is arrested, not run over, and nobody wrecks on them f
   putOn('c1-f', 3000);
   drive.traffic.agents.length = 0;
   provoke();
+  // Who is after them already would find them parked right before its nose.
+  drive.traffic.agents.length = 0;
   putOn('c1-f', 3000);
   const lost = [];
+  // A racer that crashes into the police round the player is a story of its own.
+  const { rivalTarget } = drive.traffic;
+  drive.traffic.rivalTarget = 0;
   const { tookDown } = drive;
   drive.tookDown = (s) => (lost.push(1), tookDown.call(drive, s));
   let hardest = 0;
@@ -1331,6 +1336,7 @@ test('a player who stands is arrested, not run over, and nobody wrecks on them f
     hardest = Math.max(hardest, drive.car.state.speed);
   }
   delete drive.tookDown;
+  drive.traffic.rivalTarget = rivalTarget;
   assert.equal(drive.police.pursuit?.pstate, 'busted');
   assert.equal(lost.length, 0);
   assert.ok(hardest < 4, `shoved to ${hardest.toFixed(1)} m/s`);

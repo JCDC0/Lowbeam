@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.70.0 (2026-12-27)
+
+Houses that are not boxes (Jc), built by an Opus lane.
+
+- Houses, townhouses, old merchant houses, walk-ups and apartment houses in four to six designs a kind: gabled and hipped roofs with eaves, upper floors that stand out or back, porches, balconies, outside stairs, open galleries.
+- Round them walls, gates, hedges, carports with a small car, bicycles, pots, washing and gardens, up to the sidewalk, in place of bare grey ground.
+- One can drive in under an upper floor or a carport.
+- Street racers see a car that stands in their lane along the road, not only straight ahead: behind a gentle bend they used to run into the player at 150 km/h.
+- Who crashes into a player shoved about while they stand pays them nothing.
+
 ## 0.69.0 (2026-12-27)
 
 What the playtest and the review of 0.68.0 left, built by two Antigravity lanes.

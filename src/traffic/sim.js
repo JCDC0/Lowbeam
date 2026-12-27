@@ -406,6 +406,8 @@ export class TrafficSim {
     this.rub = { slide: 0, side: 1 };
     /** The cars the player struck in the last `collideWithPlayer`, for the money that flies out of them. @type {{ a: Agent, hit: number }[]} */
     this.struck = [];
+    /** When the player last stood. */
+    this.stoodAt = -Infinity;
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
@@ -1206,6 +1208,8 @@ export class TrafficSim {
       this.playerHistory.shift();
     }
     this.sortLanes();
+    /** Where the player is on the lanes. */
+    this.playerOn = this.net.locate(player.x, player.z, player.yaw ?? 0, (player.y ?? 0) + 0.5);
     let chasing = false;
     let searching = false;
     for (const a of this.agents) {
@@ -1585,8 +1589,15 @@ export class TrafficSim {
     const pz = player.z - a.z;
     const tx = Math.sin(a.yaw);
     const tz = Math.cos(a.yaw);
-    const ahead = px * tx + pz * tz;
-    const side = px * tz - pz * tx;
+    let ahead = px * tx + pz * tz;
+    let side = px * tz - pz * tx;
+    // Along the road and not straight on, or whoever comes fast sees a car that stands behind a gentle bend when it is too late to brake.
+    const on = this.playerOn;
+    if (ahead > 40 && on && on.lane.road === lane.road && on.lane.dir === lane.dir && on.s > a.s) {
+      const q = this.net.sample(lane, on.s, this._q);
+      ahead = on.s - a.s;
+      side = (player.x - q.x) * q.tz - (player.z - q.z) * q.tx;
+    }
     if (Math.abs((player.y ?? a.y) - a.y) < 4 && !(a.pursuit && a.kind.rams) && ahead > 0 && ahead < scanDist && Math.abs(side) < 2.3) {
       const g = ahead - half - 2.2;
       if (g < gap) {
@@ -5195,7 +5206,9 @@ export class TrafficSim {
       return spotOn(state.x + fx, state.z + fz, state.yaw, spec.width, spec.length, touched.x, touched.z)[1] > 0.3 ? run.ram * nose : 1;
     };
     // A unit after a racer that runs into a standing player did it itself.
-    const standing = Math.hypot(state.vx, state.vz) < 2;
+    // Shoved by one it is still not driving when the next one comes.
+    if (Math.hypot(state.vx, state.vz) < 2) this.stoodAt = this.time;
+    const standing = this.time - this.stoodAt < 1;
     for (const a of this.agents) {
       if (Math.abs(a.x - state.x) > 14 || Math.abs(a.z - state.z) > 14) continue;
       if (Math.abs(a.y - state.y) > 2.5) continue;

@@ -168,6 +168,8 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/build-harbors.js`, `kuroshio/harbors.js` | Kuroshio's bridge cables, container port apron, fishing quay and breakwater |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
 | `src/world/buildings.js`, `props.js` | Building placement and the building kinds |
+| `src/world/homes.js`, `build-homes.js`, `src/render/home-atlas.js` | What people live in: its design, volumes and door (pure), how it is drawn, the one picture all of it is painted from |
+| `src/world/plots.js` | What stands round a house: walls, gates, hedges, carports, washing (pure) |
 | `src/world/scatter.js` | Pure placement: lamps, trees, buildings, station furniture, lights, colliders |
 | `src/world/highway.js`, `build-highway.js`, `toll.js` | Barriers, rails, toll plazas, the toll meter |
 | `src/world/gantries.js`, `build-gantries.js` | Route 1's sign gantries before every exit and their green guide signs |
@@ -266,9 +268,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.69.0)
+## Current state (0.70.0)
 
-1183 tests pass; the type check is clean. By area:
+1203 tests pass; the type check is clean. By area:
 
 **The ocean line (0.39.0; a closed loop from 0.37.0 until Jc had its west and north taken away), Kuroshio only.** KUROSHIO OCEAN LINE (`LOOP` in `kuroshio/design.mjs`, roads `c2-f` toward the port and `c2-r`): an open expressway, three lanes each way, limit 120, no bend under 270 m, no climb over 6.8 %. It begins on the pass road at the cape and ends on MINATO-DORI, each time opposite an end of the coast expressway, so that the two make one ring over two lit crossings (`ends`, `shores`). It runs 16 m over the sea, rises to 30 m under cable-stayed gates (`crests`, `placeGates` in `harbors.js`) and comes down to the ground at eight `rests` with a pit for each way, seven of them on made islands. Three interchanges: `hoshi-oki` and `marina` on Hoshi, `shirahama-oki` at sea (`isle`).
 A road's `deck` is its height as knots of distance and meters (`deckProfile` in `roads.js`), whatever the land below does; `coast.js` draws the made islands, and `madeLand` keeps the mountains' shapes off them. `shirahama-oki` stops 60 m past its last ramp: `LAST_RAMP` in `net.js` sends every car off before that.
@@ -392,6 +394,9 @@ tower, a water tank or a log stack. The player's car at 12 m/s or more brings on
 sees it starts a pursuit. `breaker-view.js` draws them from `breaker.t` alone. The guard rail opens for a lot and comes back in from the fence over 24 m (`flare` in `highway.js`), and the fence tapers at both ends of a lot, so a car
 leaves it at speed. Red triangles on the minimap in a pursuit and always on the map screen. Trees keep out of the
 line to them (`hidesBreaker`). Every track over 700 m has a jump in its yard, and air time of 0.6 s or more earns nitrous and charge (`air`).
+
+**Houses with a shape and a plot (0.70.0, Jc, `tasks/P33-1-what-the-playtest-left.md`).** Houses, townhouses, machiya, walk-ups, apartment houses and small blocks (`isHome`) have four to six designs a kind, both ways round, as volumes (`homeShape`). What is drawn, what is solid (`homeBoxes`, so one drives in under an upper floor) and the plot all ask it: never use a home's `w` and `d` as its walls.
+A home's height is its design's (`b.h = homeShape(b).top`). `placePlots` fills the ground up to the sidewalk, clear of doors, posts and roads; small cars under the carports are parked cars. What is only seen from near by is the group `plots`, a mesh a square of 160 m, drawn to 280 m, without shadows. In the densest street it is 6 to 13 % more triangles and no more draw calls.
 
 **The sea from the coast roads (0.69.0), Kuroshio only.** Along `SEA_ROADS` the wood is open to the sea for 540 of every 700 m where the sea is within 150 m (`SEA_VIEW` in `forest.js`). Shorter gaps do nothing: the driver looks ahead, not beside the car.
 
@@ -704,7 +709,7 @@ straight-line distance, `holdingSpeed` guarantees at least player speed plus 3 m
 (heat 3) or 1.35x (heats 4 and 5).
 **Where one sees them (0.68.0).** They keep up from heat 1 (`CLOSING_BONUS`, `CLOSING_CAPS` and `HOLD_CAPS` in `director.js`, by heat): at 209 km/h and heat 1 a police car was in the picture 13 % of the time before, about 60 % since. The places at the player's doors are filled first, the bumper's lie 11.5 m back, outside the chase camera; a door with no room beside it, along a rail, is given to nobody (`DOOR_ROOM`).
 Who is ahead on the same road waits for the player, for eight seconds of driving at most and never for one who stands. Below heat 3 nobody boxes the player in from the front (`BOX_HEAT`).
-**A player who stands is arrested (0.68.0).** `stopFor` lets units stop 6 m away from any side (`ARREST`); nobody rams below `BUST_SPEED`, and what crashes into a player who stands is nobody's takedown. It takes 10 to 23 s.
+**A player who stands is arrested (0.68.0).** `stopFor` lets units stop 6 m away from any side (`ARREST`); nobody rams below `BUST_SPEED`, and what crashes into a player who stands, or stood a second ago, is nobody's takedown. It takes 10 to 23 s.
 **Losing them (0.42.0, `tasks/P19-2-chase-rules.md`).** Out of sight the evade bar fills in 6 s and 2 more a heat, a place to hide up to three times faster; after 15 s of pursuit no unit joins while the player is out of sight, and otherwise one every 3 s. In 74 scripted chases at heat 3 to 5 before that, one got away by driving; heat 5 still wants a hiding place.
 OUT OF SIGHT, HIDE NOW comes as soon as they lose sight (heat 2 up, once in 20 s), HIDDEN xN shows while evading too, and a toast says when they saw the car go into a bay. Bounty at risk keeps the nearest hideout at the minimap's rim. Only a hit of 2 m/s or more on a unit that still drives pays (100 yen a m/s).
 Since 0.44.0 calls that were still waiting are dropped while the player is lost (`lost` in `Dispatcher.step`), nothing is dropped from the air then, and the resupply clock no longer counts as being seen. A car that is boxed in is told which key frees it (`BOXED IN`).

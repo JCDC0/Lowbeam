@@ -104,3 +104,21 @@ test('a Rhino takes about three times the rams a cruiser does', () => {
   const ratio = rhino / cruiser;
   assert.ok(ratio > 2.5 && ratio < 3.5, `${rhino} rams for the Rhino, ${cruiser} for a cruiser: ${ratio.toFixed(2)} times`);
 });
+
+test('who is shoved while they stand is not driving yet when the next one runs into them', () => {
+  const sim = new TrafficSim(net, { seed: 77, target: 0, rivals: 0, patrols: 0 });
+  const lane = net.lane('c1-f', 1, 1);
+  const p = net.sample(lane, 900, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const hitBy = (/** @type {number} */ shove, /** @type {number} */ wait) => {
+    const player = { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(p.tx, p.tz), vx: p.tx * shove, vz: p.tz * shove, yawRate: 0 };
+    sim.time += wait;
+    sim.agents.length = 0;
+    const u = sim.spawnUnitOn('police', { lane, s: 900 - 4.2, speed: 20 });
+    Object.assign(u, { pursuit: 'chase', free: true, vx: p.tx * 20, vz: p.tz * 20, speed: 20 });
+    assert.ok(sim.collideWithPlayer(player, car) > 2, 'they touch');
+    return u;
+  };
+  hitBy(0, 1);
+  assert.equal(hitBy(3, 0.4).playerHitAt, undefined, 'shoved to 3 m/s');
+  assert.ok(hitBy(3, 4).playerHitAt !== undefined, 'driving at 3 m/s');
+});

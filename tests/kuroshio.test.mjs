@@ -1287,3 +1287,27 @@ test('the wood opens to the sea along the coast roads', () => {
   const before = 'before 948/1398 (67.8%) [umi: 367/384 (95.6%), misaki: 131/470 (27.9%), shima: 244/325 (75.1%), ohashi: 206/219 (94.1%)]';
   assert.ok(pct >= 80 && landPct >= 65, `${clear}/${total} (${pct.toFixed(1)}%) clear, where trees could stand ${landPct.toFixed(1)}% [${parts.join(', ')}]; ${before}`);
 });
+
+test('a racer at full speed stops for a player who stands behind a bend of the expressway', () => {
+  const sim = new TrafficSim(net, { seed: 8, target: 0, rivals: 0, patrols: 0 });
+  let tested = 0;
+  for (let at = 1500; at < 8000; at += 650) {
+    const lane = net.lane('c1-f', 1, 1);
+    const p = net.sample(lane, at, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+    const player = { x: p.x, y: p.y, z: p.z, yaw: Math.atan2(p.tx, p.tz), vx: 0, vz: 0, speed: 0 };
+    sim.agents.length = 0;
+    const a = sim.spawnUnitOn('police', { lane, s: at - 420, speed: 63 });
+    // Only its kind makes it a racer.
+    a.kind = RIVALS[0];
+    let near = Infinity;
+    for (let i = 0; i < 30 * 14; i++) {
+      sim.update(1 / 30, player);
+      const [dx, dz] = [a.x - p.x, a.z - p.z];
+      if (Math.abs(dx * p.tx + dz * p.tz) < 5 && Math.abs(dx * p.tz - dz * p.tx) < 1.9) near = Math.min(near, a.speed);
+      else if (dx * p.tx + dz * p.tz > 6) break;
+    }
+    tested++;
+    assert.ok(near === Infinity || near < 3, `at ${at} m it comes to the player at ${near.toFixed(1)} m/s`);
+  }
+  assert.ok(tested > 8);
+});
