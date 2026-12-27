@@ -166,6 +166,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/alpine.js`, `build-range.js`, `kuroshio/okuyama.js`, `build-okuyama.js` | Snow, treeline and ski runs (pure); the mountains on the horizon; OKUYAMA's river, ropes, steam and boards (pure) and their meshes |
 | `src/world/build-resort.js`, `kuroshio/resort.js` | Hoshi Island's circuit (kerbs, grid, gantry, stands, pits) and its Ferris wheel |
 | `src/world/build-harbors.js`, `kuroshio/harbors.js`, `boat-models.js` | Kuroshio's bridge cables, container port apron, the fishing ports with their houses, breakwaters and boats |
+| `src/world/waters.js`, `basalt.js`, `build-waters.js` | Rivers, lakes, fords and falls with their cliff of basalt (pure), and their meshes |
+| `src/world/kuroshio/quarter.js`, `ryumon.js`, `temple.js`, `src/world/build-temple.js` | What the streets of a quarter have in common, the Chinatown's, its temple (pure) and its mesh |
+| `src/race/firecrackers.js` | Firecrackers across a street and their smoke (pure) |
 | `src/world/kuroshio/tala.js` | What hangs, stands and lies in TALA's streets (pure) |
 | `src/world/street-life.js`, `build-street-life.js` | Flags, laundry, court, church, market, boatyard (pure) and their meshes |
 | `src/world/citygen.js`, `junctions.js`, `merge.js`, `roadgen.js` | City streets, junctions, slip roads, generated road shapes |
@@ -272,13 +275,19 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.74.0)
+## Current state (0.76.0)
 
-1264 tests pass; the type check is clean. By area:
+1294 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
 `kuroshio/tala.js` (pure) hangs flags and washing, sets church and court, and lays what flies at the road's edge (`clutter`), clear of crossings and pits. `traffic` on its roads names jeepney and tricycle; such roads are five times as full (`QUARTER_DENSITY`). An alley is cover: out of sight the police lose the player as fast as under a deck. The pit there is VULCANIZING.
+
+**Waters (0.76.0, Jc, `tasks/P34-4-rivers-falls-and-landforms.md`), Kuroshio only.** `waters.js` (pure) has rivers (`RIVERS`), lakes with a `level` of their own (`LAKES`) and falls (`FALLS`); `build-waters.js` draws them. Ask `ground.waterLevelAt(x, z)` for the height of the water, never `WATER_LEVEL`, inland.
+Up to 0.5 m deep the ground is `ford`: little grip, 25 m/s at most, spray, wet brakes for 3 s; civilians keep off roads with `ford`. TAKI FALLS stand beside SORA DOWNHILL at 2,380 m: two horseshoes (`bowls`) cut into the mountain (`inBowl` in `basalt.js`, asked by `terrain-shape.js`), basalt columns in the cut (`basaltColumns`), folded sheets of water (`curtains`). `sightWedge` keeps trees, houses, fences and signs out of the view from the road.
+
+**RYUMON, the Chinatown (0.75.0, Jc, `tasks/P34-3-three-towns.md`), Kuroshio only.** A quarter without roads of its own: x -2742 to -2455, z 2290 to 2610. Houses `tang` in six designs (`homes.js`), a corner house has two fronts; gates, lanterns, signs (`ryumon.js`, `street-life.js`), a temple (`temple.js`, `build-temple.js`) in its `keep`. Each quarter has a random sequence of its own, so a change in one moves nothing in another. `placeQuarter` (`quarter.js`) lays what TALA's streets and these have in common.
+`race/firecrackers.js` (pure): four strings across the streets; who drives through sets one off, and for 7 s no police car sees through its smoke (`Drive.sightSolid`).
 
 **TALA's planks and rules (0.74.0).** `tala-planks` and `tala-planks-ring` (surface `wood`, `deck` at 1.9 m, `hw` 2.8, no rail, `spur`: no traffic) go from the port's road out over the sea and back to the coast road. The police follow in their lanes there and never cut across (`shutOut` in `stepPursuit`). Wood holds a little less than concrete, far less when wet, and rattles (`plankKnocks`).
 A hideout (TALA BOATYARD) and four hiding spots stand among the houses. A police unit 2 m wide and over 1.5 m high (the Rhino) keeps out of alleys: `mayTake` in `police/units.js`, the `alleys` option of `net.route`, `mouths` in `sim.js` for where it waits.

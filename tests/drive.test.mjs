@@ -1471,3 +1471,117 @@ test('police follow onto the plank ways of TALA and stay out of the water', () =
   assert.ok(nearest < 12, `the nearest came to ${nearest.toFixed(0)} m`);
   assert.ok(deepest > 1, `one was at ${deepest.toFixed(1)} m`);
 });
+
+test('the police brake for the edge of a quay, and what is pushed over it is gone', () => {
+  drive.start(CARS[3], 0);
+  drive.run.reset();
+  const s = putOn('port-nishiura', 700);
+  drive.police.heat.value = 4;
+  drive.chaseProvoke = true;
+  driver.pedals = {};
+  run(0.1);
+  drive.traffic.agents.length = 0;
+  const { net } = drive.traffic;
+  const from = net.byRoad.get('sc-nishiura').find((l) => l.dir < 0);
+  const unit = drive.traffic.spawnUnitOn('police-heavy', { lane: from, s: 480, speed: 45 });
+  unit.pursuit = 'chase';
+  Object.assign(s, { yaw: 0, vx: 0, vz: 20, speed: 20 });
+  driver.pedals = { throttle: 0.4 };
+  let deepest = Infinity;
+  for (let t = 0; t < 8; t += 0.1) {
+    drive.traffic.agents.splice(0, Infinity, unit);
+    run(0.1);
+    deepest = Math.min(deepest, unit.y);
+  }
+  const nose = (/** @type {number} */ yaw) => drive.traffic.shoreSpeedCap(/** @type {any} */ ({ x: -3714, y: 1.8, z: 1850, yaw, speed: 30 }));
+  assert.ok(nose(-Math.PI / 2) < 22, 'straight at the water it brakes');
+  assert.equal(nose(0), Infinity);
+  assert.ok(deepest > 1, `it was at ${deepest.toFixed(1)} m`);
+  assert.ok(unit.z > 1765, 'and it went after the player');
+  Object.assign(unit, { mode: 'knocked', knockAge: 0, x: -3745, z: 1850, vx: 0, vz: 0, speed: 0 });
+  run(0.1);
+  assert.equal(unit.mode, 'wreck');
+  run(4);
+  assert.ok(!drive.traffic.agents.includes(unit), 'it is still there');
+  drive.police.heat.wipe();
+});
+
+test('a unit that drives free leaves no ghost on the lane behind it', () => {
+  drive.start(CARS[3], 0);
+  const { traffic } = drive;
+  const lane = traffic.net.byRoad.get('kuro').find((l) => l.dir > 0);
+  traffic.agents.length = 0;
+  const gone = traffic.spawnUnitOn('police', { lane, s: 340, speed: 0 });
+  const next = traffic.spawnUnitOn('police', { lane, s: 300, speed: 0 });
+  // Or a light in the way counts.
+  next.pursuit = 'chase';
+  traffic.sortLanes();
+  assert.ok(traffic.crowded(lane, 345, 10) && traffic.leader(next, drive.car.state).gap < 40);
+  Object.assign(gone, { free: true, x: gone.x + 80 });
+  traffic.sortLanes();
+  assert.ok(!traffic.crowded(lane, 345, 10), 'nobody can turn in');
+  assert.ok(traffic.leader(next, drive.car.state).gap > 40, 'one stops behind nobody');
+});
+
+test('whoever scrapes along the mouth of a tunnel stays beside its wing wall and does not land on the mountain', () => {
+  const s = drive.car.state;
+  for (const p of ground.portals) {
+    const [rx, rz, fx, fz] = [Math.cos(p.yaw), -Math.sin(p.yaw), Math.sin(p.yaw), Math.cos(p.yaw)];
+    for (const side of [1, -1]) {
+      const wing = side * (p.hw + 3.6);
+      assert.ok(drive.colliders.probe(p.x + fx * 12 + rx * wing, p.z + fz * 12 + rz * wing, 0.05, p.h + 0.5), 'one drives through the wing wall');
+      for (const [d, v] of [[5.5, 12], [7, 30]]) {
+        drive.car.place(p.x + fx * 24 + rx * d * side, p.z + fz * 24 + rz * d * side, p.yaw + Math.PI - 0.15 * side, drive.ground, p.h + 1.5);
+        Object.assign(s, { vx: Math.sin(s.yaw) * v, vz: Math.cos(s.yaw) * v, speed: v, hull: 1 });
+        driver.pedals = { throttle: 0.6 };
+        let last = s.y;
+        for (let i = 0; i < 90; i++) {
+          drive.traffic.agents.length = 0;
+          run(1 / 60);
+          assert.ok(Math.abs(s.y - last) < 1, `${p.road.id} ${p.s.toFixed(0)}, ${d * side} m off at ${v} m/s: from ${last.toFixed(1)} to ${s.y.toFixed(1)} m`);
+          last = s.y;
+        }
+      }
+    }
+  }
+});
+
+test('a car can drive from every place of a job, and of a weapon case, to a road', () => {
+  const step = 1.5;
+  for (const p of drive.jobs.places) {
+    const seen = new Set(['0,0']);
+    const next = [[0, 0]];
+    let out = false;
+    while (next.length && !out) {
+      const [i, j] = /** @type {number[]} */ (next.shift());
+      const [x, z] = [p.x + i * step, p.z + j * step];
+      const { h, road, s, d } = ground.at(x, z, p.y + 2);
+      out = !!road && Math.abs(d) < road.hwAt(s) - 1.2;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const [nx, nz, key] = [x + di * step, z + dj * step, `${i + di},${j + dj}`];
+        if (seen.has(key) || seen.size > 5000) continue;
+        const to = ground.at(nx, nz, h + 1).h;
+        if (to < WATER_LEVEL - 0.3 || to - h > 1 || drive.colliders.probe(nx, nz, 0.9, to + 0.4)) continue;
+        seen.add(key);
+        next.push([i + di, j + dj]);
+      }
+    }
+    assert.ok(out, `${p.name} has no way out`);
+  }
+});
+
+test('a police car with a rail or a parked car between it and the player comes round by road', () => {
+  const s = putOn('port-shiomi', 420);
+  drive.car.place(2346, -3438, 0.5, drive.ground, 2.2);
+  drive.chaseProvoke = true;
+  run(0.1);
+  const unit = drive.traffic.spawnUnitOn('police', { lane: drive.traffic.net.byRoad.get('sc-shiomi').find((l) => l.dir > 0), s: 0, speed: 0 });
+  Object.assign(unit, { pursuit: 'chase', free: true, x: 2261.8, y: 2.9, z: -3388.9, yaw: 2.1 });
+  let nearest = Infinity;
+  for (let t = 0; t < 40 && nearest > 15; t += 0.1) {
+    drive.traffic.agents.splice(0, Infinity, unit);
+    run(0.1);
+    nearest = Math.min(nearest, Math.hypot(unit.x - s.x, unit.z - s.z));
+  }
+  assert.ok(nearest <= 15, `it came to ${nearest.toFixed(0)} m`);
+});

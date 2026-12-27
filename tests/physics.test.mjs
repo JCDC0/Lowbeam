@@ -560,3 +560,21 @@ test('a car that comes out of a spin in too low a gear keeps its engine', () => 
     }
   }
 });
+
+test('the edge of a quay does not throw a car up that comes down half on it', () => {
+  const spec = CARS[0];
+  const quay = (/** @type {number} */ x) => ({ h: x > 0 ? 2 : -6, surface: 'concrete' });
+  for (const v of [8, 20]) {
+    for (const yaw of [0, 0.7, Math.PI / 2]) {
+      const s = createVehicleState(spec);
+      placeVehicle(s, spec, -4, 0, yaw, quay);
+      Object.assign(s, { y: 1.5, air: true, vx: v });
+      let top = -Infinity;
+      for (let i = 0; i < 240; i++) {
+        stepVehicle(s, spec, { throttle: 0, brake: 0, steer: 0, handbrake: 0 }, quay);
+        top = Math.max(top, s.y);
+      }
+      assert.ok(top < 4, `at ${v} m/s and ${yaw} rad it flew ${top.toFixed(0)} m high`);
+    }
+  }
+});

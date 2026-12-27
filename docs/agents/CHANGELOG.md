@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.76.0 (2026-12-28)
+
+Water (Jc), its first part.
+
+- TAKI FALLS beside SORA DOWNHILL: 41 m in two steps over basalt columns, seen from the road both ways, lit at night. The river goes on under the road and down to a tarn.
+- Rivers, lakes with a height of their own and shallow water one can drive through, with spray and wet brakes. A ford on OKU RIVER.
+- Stones and reeds at the rivers' edges.
+
+## 0.75.0 (2026-12-28)
+
+RYUMON (Jc: a Chinatown), in the south east of FURUMACHI.
+
+- Six kinds of houses, four red gates, lanterns over every street, signs one above the other, a temple with two dragons on its roof, steam from the kitchens.
+- Firecrackers hang across four streets. Drive through and the police see nothing through the smoke for 7 seconds.
+
+## 0.74.1 (2026-12-28)
+
+What a hunt for bugs in 0.70 to 0.74 found, each with a test.
+
+- A police car that leaves its lane no longer stops those behind it. The police brake for the sea, and a car pushed into it is gone. Those stuck behind a rail or a parked car come round by road.
+- A car half over the edge of a quay or the planks falls; it was thrown 300 m into the air.
+- A car that scrapes along a tunnel's mouth no longer lands on the mountain.
+- No job and no weapon case waits on the quay of GYOKO, where no road leads.
+
 ## 0.74.0 (2026-12-27)
 
 The rest of TALA.

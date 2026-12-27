@@ -294,6 +294,8 @@ const BORE_WALL_STEP = 12;
 const BORE_WALL_HALF = 4;
 const BORE_HEADWALL_OUT = 14;
 const BORE_HEADWALL_HALF = 1.0;
+/** Meters a wing wall reaches out from the mouth, and by how much it leaves the road on the way. */
+const BORE_WING = { out: 15, away: 2.5, half: 0.4 };
 
 /**
  * Adds bore wall boxes (every 12 m following the curve, inner face at `hw + BORE.wall`, spanning
@@ -357,6 +359,18 @@ export function placeBoreColliders(ground, boxes) {
         yaw: pt.yaw,
         y0: pt.h - 1,
         y1: pt.h + BORE.roof + 2,
+      });
+      // The wing wall runs out from the mouth and a little away from the road (`buildPortal`).
+      const from = pt.hw + BORE.wall + 0.3 + BORE_WING.half;
+      const mid = side * (from + BORE_WING.away / 2);
+      boxes.push({
+        x: pt.x + rx * mid + (fx * BORE_WING.out) / 2,
+        z: pt.z + rz * mid + (fz * BORE_WING.out) / 2,
+        hx: BORE_WING.half,
+        hz: Math.hypot(BORE_WING.out, BORE_WING.away) / 2,
+        yaw: pt.yaw + side * Math.atan2(BORE_WING.away, BORE_WING.out),
+        y0: pt.h - 1,
+        y1: pt.h + 3,
       });
     }
   }
