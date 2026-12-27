@@ -694,7 +694,7 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (lane.road.def.spur || lane.road.def.chute || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
+      if (lane.road.def.spur || lane.road.def.chute || lane.road.def.ford || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
       // Nor in a crossing somebody else is driving through.
       if (this.agents.some((o) => o.lane?.road !== lane.road && Math.hypot(o.x - q.x, o.z - q.z) < CROSS_ROOM && Math.abs(o.y - q.y) < 3)) continue;
       const kind = lane.road.def.traffic?.length ? this.pickKindForRoad(lane.cls, lane.road.def.traffic) : this.pickKind(lane.cls);

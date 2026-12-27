@@ -78,6 +78,7 @@ export const PORTS = D.PORTS;
 /** Where snow lies in OKUYAMA and the wood gives out (`alpine.js`). */
 export const SNOW = D.SNOW;
 export const RIVERS = D.RIVERS;
+export const FALLS = D.FALLS;
 export const FIELDS = D.FIELDS;
 /** The words on the expressway's gantries; an exit is named after its interchange. */
 export const EXPRESSWAY_SIGNS = {
@@ -748,6 +749,7 @@ for (const group of [
   D.QUARTER_ROADS,
   D.SHORTCUTS,
   D.LAKES,
+  D.FALLS,
   D.DISTRICTS,
   D.HAMLETS,
   D.LOTS,

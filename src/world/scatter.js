@@ -228,7 +228,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
@@ -861,6 +861,7 @@ function placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signa
     for (const [u, v] of candidates) {
       const pt = padPoint(pad, u, v);
       const y = ground.at(pt.x, pt.z).h;
+      if (ground.waters?.covers(pt.x, pt.z)) continue;
       if (!checks.clearRoadOnly(pt.x, pt.z, margin)) continue;
       if (checks.inAnyFlat(pt.x, pt.z, Math.max(0.5, margin), pad)) continue;
       if (hidesLot(checks.sightLots(pt.x, pt.z), pt.x, pt.z) || checks.inAnyRunIn(pt.x, pt.z)) continue;
@@ -1029,6 +1030,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         if (opts.styleCheck && !opts.styleCheck(cityStyle(x, z))) continue;
         const y = onDeck ? road.heightAt(sw) : ground.at(x, z).h;
         if (!onDeck) {
+          if (ground.waters?.covers(x, z)) continue;
           const margin = opts.margin ?? (median ? -0.2 : road.walk ? 0.4 - road.walk - SKIRT : 0.5);
           if (!clearRoadOnly(x, z, margin)) continue;
           if (inAnyFlat(x, z, Math.max(0.5, margin)) || hidesLot(sightLots(x, z), x, z) || inAnyRunIn(x, z)) continue;

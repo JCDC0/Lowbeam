@@ -6,12 +6,10 @@
 
 import { APRONS, LANDMARKS, RIVERS } from './design.mjs';
 import { toWorld } from '../lots.js';
+import { buildWaters } from '../waters.js';
 
 const landmark = (/** @type {string} */ id) => /** @type {any} */ (LANDMARKS.find((l) => l.id === id));
 
-/** Water reaches out from the bed until the bank stands over it, this far at most, and is laid in pieces this long. */
-const BANK = 20;
-const PIECE = 7;
 /** The ropeway: where the cable leaves a station (`oku_station`), how far apart its two ropes run, the pylons' saddles, their places along the line and its sag. */
 export const ROPE = { model: 'oku_station', mouth: [6.4, 1.6], half: 1.9, saddle: 19.8, at: [0.2, 0.52, 0.8], sag: 0.028, turn: 95 };
 /** The ski lift: chairs every so many meters on ropes `half` off the middle, over poles. */
@@ -23,41 +21,10 @@ const POLE = { every: 34, off: 3.6, from: 190 };
 /**
  * @typedef {{ x: number, y: number, z: number, yaw: number }} Post
  * @typedef {{ a: number[], b: number[] }} Span one free length of rope, from saddle to saddle
- * @typedef {{ points: { x: number, y: number, z: number, nx: number, nz: number, half: number[], fall: number }[] }} Water a ribbon: middle, the way across, how far it reaches against it and along it, how steep it falls
+ * @typedef {import('../waters.js').RiverWater} Water
  * @typedef {{ waters: Water[], rope: { spans: Span[], pylons: Post[], sag: number, half: number, yaw: number }, lift: { spans: Span[], poles: Post[], sag: number, half: number, yaw: number },
  *   steam: number[][], boards: (Post & { left: boolean })[], poles: Post[], yards: import('../ground.js').Pad[], covers: (x: number, z: number) => boolean }} Okuyama
  */
-
-/** A river's chain as a ribbon of water. @param {import('../ground.js').Ground} ground @param {typeof RIVERS[number]} river @returns {Water} */
-function ribbon(ground, river) {
-  /** @type {Water['points']} */
-  const points = [];
-  const pts = river.points;
-  for (let i = 0; i + 1 < pts.length; i++) {
-    const [ax, az, ah, aw] = pts[i];
-    const [bx, bz, bh, bw] = pts[i + 1];
-    const n = Math.ceil(Math.hypot(bx - ax, bz - az) / PIECE);
-    const fall = (ah - bh) / Math.hypot(bx - ax, bz - az);
-    for (let k = i ? 1 : 0; k <= n; k++) {
-      const t = k / n;
-      points.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, y: ah + (bh - ah) * t, nx: 0, nz: 0, half: [aw + (bw - aw) * t, 0], fall });
-    }
-  }
-  points.forEach((p, i) => {
-    const a = points[Math.max(0, i - 2)];
-    const b = points[Math.min(points.length - 1, i + 2)];
-    const l = Math.hypot(b.x - a.x, b.z - a.z) || 1;
-    p.nx = (b.z - a.z) / l;
-    p.nz = -(b.x - a.x) / l;
-    const bed = p.half[0];
-    p.half = [-1, 1].map((side) => {
-      let d = bed;
-      while (d < bed + BANK && ground.hf.at(p.x + p.nx * d * side, p.z + p.nz * d * side) < p.y + 0.15) d++;
-      return d;
-    });
-  });
-  return { points };
-}
 
 /**
  * A rope line from one station to another over supports standing on the ground.
@@ -160,23 +127,14 @@ export function placeOkuyama(ground, circles, boxes, lights, landmarks) {
     steam.push([x, ground.hf.at(x, z) + 0.2, z, 1.5]);
   }
 
-  const waters = RIVERS.map((r) => ribbon(ground, r));
-  /** The cells under water and just beside it. */
-  const wet = new Set();
-  const cell = (/** @type {number} */ x, /** @type {number} */ z) => Math.floor(x / 4) * 100003 + Math.floor(z / 4);
-  for (const { points } of waters) {
-    for (const p of points) {
-      const r = Math.max(...p.half) + 3;
-      for (let a = -r; a <= r; a += 3) for (let b = -r; b <= r; b += 3) if (a * a + b * b <= r * r) wet.add(cell(p.x + a, p.z + b));
-    }
-  }
+  const waterIndex = buildWaters(ground.hf, { rivers: RIVERS });
   return {
-    waters,
+    waters: waterIndex.rivers,
     rope: { spans: rope.spans, pylons: rope.posts, sag: ROPE.sag, half: ROPE.half, yaw: rope.yaw },
     lift: { spans: lift.spans, poles: lift.posts, sag: LIFT.sag, half: LIFT.half, yaw: lift.yaw },
     steam,
     ...edges(ground),
     yards: ground.aprons.filter((a) => a.id.startsWith('ap-') && APRONS.some((d) => d.id === a.id)),
-    covers: (x, z) => wet.has(cell(x, z)),
+    covers: (x, z) => waterIndex.covers(x, z),
   };
 }

@@ -20,6 +20,10 @@ export { COAST } from './island.js';
 
 /** Lakes: Kami-ike in the forest. */
 export const LAKES = [{ id: 'kami', name: 'KAMI-IKE', x: 950, z: -1450, r: 190 }];
+/** @type {any[]} */
+export const RIVERS = [];
+/** @type {any[]} */
+export const FALLS = [];
 /** The bay: everything south of this line, between x = -SEA.xMax and SEA.xMax, is sea. */
 export const SEA = { z: 2470, xMax: 2300 };
 
@@ -42,7 +46,7 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[],
  *   bores?: { from: number, to: number }[],
  *   traffic?: (string | { id: string, weight: number } | [string, number])[],
- *   chute?: boolean, snow?: boolean, tight?: boolean, alley?: boolean
+ *   chute?: boolean, snow?: boolean, tight?: boolean, alley?: boolean, ford?: boolean
  * }} RoadDef
  *   `tight` lets houses stand at its very edge, `alley` is a lane of TALA's; `fence` is the kind that lines it, `wild` keeps single houses off it, `open` keeps the wood off one side for its view: meters along it, and out from it
  * @typedef {{ x: number, z: number, by: number }} Widen a stretch around (x, z) where the road is

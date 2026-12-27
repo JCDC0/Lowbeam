@@ -1003,8 +1003,11 @@ export const SNOW = {
 export const RIVERS = [
   { id: 'okugawa', name: 'OKU RIVER', jp: '奥川', depth: 1.6, bank: 26,
     points: [[-1622, -2606, 226, 6], [-1900, -2582, 207, 7], [-2120, -2556, 192, 7], [-2330, -2598, 177, 8], [-2540, -2556, 163, 8], [-2750, -2582, 149, 9], [-2899, -2562, 139, 9],
-      [-3060, -2546, 129, 9], [-3200, -2500, 118, 9], [-3310, -2424, 106, 10], [-3420, -2370, 92, 11], [-3540, -2314, 50, 11], [-3620, -2280, 6, 12], [-3700, -2290, -1.4, 16]] },
+      [-3060, -2546, 129, 9], [-3200, -2500, 118, 9], [-3310, -2424, 106, 10], [-3420, -2370, 92, 11], [-3540, -2314, 50, 11], [-3620, -2280, 6, 12], [-3700, -2290, -1.4, 16]],
+    fords: [{ at: [-2750, -2582], half: 14, depth: 0.42 }] },
   { id: 'oku-pond', name: 'OKUYAMA INTAKE', jp: '奥山取水堰', depth: 5, bank: 22, points: [[-1450, -2572, 239, 26], [-1520, -2590, 239, 34], [-1614, -2606, 239, 28]] },
+  { id: 'taki-river', name: 'TAKI RIVER', jp: '滝川', depth: 1.5, bank: 22,
+    points: [[-2421, -381, 196, 8], [-2418, -365, 195, 6], [-2410, -295, 191, 5.5], [-2395, -195, 186, 6], [-2370, -90, 181, 6], [-2355, -10, 177, 6.5]] },
 ];
 
 /**
@@ -1097,6 +1100,11 @@ export const APRONS = [
 
 /** Water stands at sea level everywhere (one sheet), so the reservoir is a basin at the valley head. */
 export const LAKES = [{ id: 'reservoir', name: 'KUROSHIO DAM', jp: '黒潮ダム', x: -780, z: -1330, r: 185 }];
+
+/** Waterfalls: lip coordinates, heading downstream (`yaw`, 0 is +Z), lip height `top`, plunge pool height `foot`, and sheet width. */
+export const FALLS = [
+  { id: 'taki-falls', name: 'TAKI FALLS', jp: '滝', at: [-2422, -390], yaw: Math.atan2(12, 95), top: 212, foot: 196, width: 10 },
+];
 
 /** In the form citygen.js takes; `inside` is inPolygon(polygon) and inland(x, z) > 45. */
 export const DISTRICTS = [

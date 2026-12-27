@@ -177,7 +177,7 @@ export function placeYards(ground, buildings = []) {
           const slope = Math.hypot(gx, gz);
           if (slope > maxSlope) maxSlope = slope;
           if (slope > YARD.maxSlope) ok = false;
-          if (h < water + 0.5 || nearBuilding(px, pz, 4) || ground.roads.carriageway(px, pz, 4, h, road)) {
+          if (h < water + 0.5 || ground.waters?.covers(px, pz) || nearBuilding(px, pz, 4) || ground.roads.carriageway(px, pz, 4, h, road)) {
             ok = false;
             badClear = true;
           }

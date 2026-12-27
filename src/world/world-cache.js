@@ -9,6 +9,7 @@ import { Ground } from './ground.js';
 import { Heightfield } from './heightfield.js';
 import { Road, RoadNetwork } from './roads.js';
 import { Path } from './spline.js';
+import { Waters } from './waters.js';
 import { store } from '../core/store.js';
 
 /** @typedef {ReturnType<typeof import('./scatter.js').scatterWorld>} Scatter */
@@ -64,6 +65,7 @@ export function packMap(ground, scatter) {
 export function unpackMap({ ground, scatter }) {
   Object.setPrototypeOf(ground, Ground.prototype);
   Object.setPrototypeOf(ground.hf, Heightfield.prototype);
+  if (ground.waters) Object.setPrototypeOf(ground.waters, Waters.prototype);
   Object.setPrototypeOf(ground.roads, RoadNetwork.prototype);
   for (const r of ground.roads.roads) {
     Object.setPrototypeOf(r, Road.prototype);

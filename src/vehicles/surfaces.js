@@ -18,6 +18,7 @@ export const SURFACES = {
   grass: { mu: 0.55, peak: 0.16, shape: 1.5, roll: 3.5, loose: true, slipPeak: 0.25, slipEnd: 0.7, slide: 0.88, wetGrip: 1.0 },
   sand: { mu: 0.5, peak: 0.2, shape: 1.5, roll: 6, loose: true, slipPeak: 0.3, slipEnd: 0.8, slide: 0.88, wetGrip: 1.0 },
   rock: { mu: 0.75, peak: 0.12, shape: 1.4, roll: 2.0, loose: true, slipPeak: 0.2, slipEnd: 0.6, slide: 0.88, wetGrip: 1.0 },
+  ford: { mu: 0.55, peak: 0.2, shape: 1.55, roll: 9, loose: true, slipPeak: 0.28, slipEnd: 0.78, slide: 0.85, wetGrip: 1.0 },
   water: { mu: 0.35, peak: 0.2, shape: 1.6, roll: 14, loose: true, slipPeak: 0.3, slipEnd: 0.8, slide: 0.8, wetGrip: 1.0 },
 };
 

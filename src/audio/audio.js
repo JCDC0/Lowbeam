@@ -33,6 +33,7 @@ import { boreRoom, room as turboRoom } from './turbo-samples.js';
 import { BORE_AUDIO } from './env.js';
 import { WeaponSounds } from './weapon-sounds.js';
 import { heardAt } from './hearing.js';
+import { fallHeard, waterfallLoop } from './water-samples.js';
 import { weatherLook } from '../render/weather.js';
 
 /** @typedef {string} Channel */
@@ -382,6 +383,8 @@ export class AudioSystem {
       n2o: layer(white, bq('highpass', 3400, 0.7)),
       // Wet tire hiss on tarmac at speed.
       wetTire: layer(white, bq('highpass', 3200, 0.7)),
+      // Splash hiss from wheels driving through a ford.
+      fordHiss: layer(white, bq('bandpass', 2600, 0.8)),
     };
 
     // Rain bed, stationary patter and roof drumming (under shelter).
@@ -514,8 +517,19 @@ export class AudioSystem {
     roomIn.connect(hall).connect(roomOut);
     roomOut.connect(g(0.65)).connect(bus.view);
     roomOut.connect(g(0.35)).connect(bus.modeFx);
+    const fallRaw = waterfallLoop(c.sampleRate, 91, 4.0);
+    const fallBuf = c.createBuffer(1, fallRaw.length, c.sampleRate);
+    fallBuf.getChannelData(0).set(fallRaw);
+    const fallFilter = bq('lowpass', 12000, 0.7);
+    const fallGain = g(0);
+    const fallRoomSend = g(0);
+    loop(fallBuf).connect(fallFilter).connect(fallGain).connect(bus.modeAmb);
+    fallGain.connect(fallRoomSend);
+    this.fallVoice = { filter: fallFilter, gain: fallGain, roomSend: fallRoomSend };
+
     this.room = { hall, in: roomIn, out: roomOut };
     for (const slot of this.sirenSlots) slot.roomSend.connect(roomIn);
+    fallRoomSend.connect(roomIn);
 
     this.damage = new DamageSounds(this, { g, bq, loop, lfo, pink, white, crackle });
     this.contacts = new ContactSounds(this, { g, bq });
@@ -644,7 +658,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, plankTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, plankTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null, fall?: { d: number, seen?: boolean } | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -769,6 +783,22 @@ export class AudioSystem {
       glide(rn.patterGain.gain, rg.patter, t, 0.2);
       glide(rn.roofGain.gain, rg.roof, t, 0.25);
       if (fx.wetTire) glide(fx.wetTire.gain.gain, rg.wetTire, t, 0.1);
+    }
+    if (fx.fordHiss) {
+      const inFord = s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford') && speed > 0.5;
+      glide(fx.fordHiss.gain.gain, inFord ? clamp(speed / 12, 0.18, 1) * 0.65 : 0, t, 0.08);
+      if (inFord) glide(fx.fordHiss.filter.frequency, 1500 + speed * 110, t, 0.08);
+    }
+    if (this.fallVoice) {
+      if (f.fall && f.fall.d < 250) {
+        const fh = fallHeard(f.fall.d, f.fall.seen ?? true);
+        glide(this.fallVoice.gain.gain, fh.gain * 0.72, t, 0.18);
+        glide(this.fallVoice.filter.frequency, Math.min(12000, fh.tone), t, 0.18);
+        glide(this.fallVoice.roomSend.gain, fh.room * 0.5, t, 0.2);
+      } else {
+        glide(this.fallVoice.gain.gain, 0, t, 0.25);
+        glide(this.fallVoice.roomSend.gain, 0, t, 0.25);
+      }
     }
   }
 

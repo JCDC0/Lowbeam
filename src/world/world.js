@@ -41,6 +41,7 @@ import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
 import { OkuyamaView } from './build-okuyama.js';
+import { WatersView } from './build-waters.js';
 import { ResortView } from './build-resort.js';
 import { HELI_MODELS, HUNTER_MODELS } from '../police/heli-view.js';
 import { CARRIER_MODELS } from '../police/carrier-view.js';
@@ -213,6 +214,9 @@ export class World {
       }
     }
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
+    if (w.ground.waters && (w.ground.waters.rivers.length || w.ground.waters.lakes.length || w.ground.waters.falls.length)) {
+      w.root.add((w.waters = new WatersView(w.ground.waters, w.grid)).group);
+    }
     if (w.scatter.resort) w.add((w.resort = new ResortView(w.scatter.resort, w.grid)).group);
     if (w.scatter.landmarks.length) {
       w.landmarks = new LandmarkView(w.scatter.landmarks, models);
@@ -312,8 +316,10 @@ export class World {
     this.landmarks = null;
     /** Hoshi Island's circuit and wheel. @type {ResortView | null} */
     this.resort = null;
-    /** The high country's river, ropes and steam. @type {OkuyamaView | null} */
+    /** The high country's ropes and steam. @type {OkuyamaView | null} */
     this.okuyama = null;
+    /** Rivers, elevated lakes, and waterfalls. @type {WatersView | null} */
+    this.waters = null;
     /** @type {ReturnType<typeof buildOcean> | null} */
     this.ocean = null;
     /** @type {THREE.Group | null} */
@@ -473,6 +479,7 @@ export class World {
     this.streetLife?.update(dt);
     this.landmarks?.step(dt);
     this.okuyama?.step(dt);
+    this.waters?.step(dt);
     this.resort?.step(dt);
   }
 
@@ -511,6 +518,7 @@ export class World {
     this.lampGlow?.update(this.look.lamp, psxUniforms.uWet.value);
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
+    this.waters?.update(camera, this.look);
     this.resort?.update(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);

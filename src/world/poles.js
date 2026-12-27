@@ -8,7 +8,7 @@
  */
 
 import { makeRng } from '../core/rng.js';
-import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
+import { cityStyle, SEED } from './layout.js';
 import { nearPortal, padDistance } from './ground.js';
 import { hamletAt } from './fields.js';
 import { inRunIn } from './lots.js';
@@ -202,7 +202,7 @@ export function placePoles(ground, circles, avoid = []) {
           if (nearPortal(ground.portals, cx, cz) || taken(cx, cz, 1.8) || blockedByLot(cx, cz, off > hw + road.walk)) continue;
           if (ground.roads.query(cx, cz, hit, 0) && hit.road !== road) continue;
           const gh = ground.hf.at(cx, cz);
-          if (off > hw + road.walk && gh < WATER_LEVEL) continue;
+          if (off > hw + road.walk && (gh < ground.waterLevelAt(cx, cz) || ground.waters?.covers(cx, cz))) continue;
           const cy = road.walk ? road.heightAt(ps) + 0.16 : ground.at(cx, cz).h;
           if (ground.roads.carriageway(cx, cz, POLE.r + 0.3, cy)) continue;
           spot = { x: cx, y: cy, z: cz, foot: Math.min(cy, gh) - 0.2 };

@@ -10,12 +10,16 @@ import { BORE, ELEVATED, RoadNetwork, SINK } from './roads.js';
 import * as layout from './layout.js';
 import { lerp, smoothstep } from '../core/mathx.js';
 import { valueNoise } from '../core/rng.js';
+import { buildWaters } from './waters.js';
 
 const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
 /** Kuroshio's own: paved ground beside a road that is no lot, and how far from a street its city is paved. */
 const APRONS = /** @type {any} */ (layout).APRONS || [];
 const PORTS = /** @type {any[]} */ (/** @type {any} */ (layout).PORTS || []);
 const TOWN_REACH = /** @type {any} */ (layout).TOWN_REACH || 0;
+const RIVERS = /** @type {any[]} */ (/** @type {any} */ (layout).RIVERS || []);
+const LAKES = /** @type {any[]} */ (/** @type {any} */ (layout).LAKES || []);
+const FALLS = /** @type {any[]} */ (/** @type {any} */ (layout).FALLS || []);
 
 /** Terrain within this distance of a road edge is flattened to the road. Must exceed CELL * sqrt(2). */
 export const FLAT = 9.5;
@@ -318,6 +322,8 @@ export class Ground {
     this.town = new Uint8Array(this.hf.n * this.hf.n);
     this.carve(opts.baseHeight, opts.cityStyle);
     this.dredgePortBasins();
+    /** Inland rivers, lakes with explicit level, and waterfalls. */
+    this.waters = buildWaters(this.hf, { rivers: RIVERS, lakes: LAKES, falls: FALLS });
     for (const j of this.junctions) j.hf = this.hf;
     this._hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     /** Shared result object. Read it before the next call. */
@@ -503,6 +509,12 @@ export class Ground {
     return TERRAIN_NAMES[this.surface[j * hf.n + i]];
   }
 
+  /** Water surface height at `(x, z)`: inland river, elevated lake or fall pool level, else sea level. @param {number} x @param {number} z */
+  waterLevelAt(x, z) {
+    const inland = this.waters ? this.waters.levelAt(x, z) : -Infinity;
+    return inland > -Infinity ? inland : WATER_LEVEL;
+  }
+
   /**
    * Height and surface under (x, z). Roads win, then pads, then terrain. `y` is the height
    * of whatever is asking: a car on an overpass passes its own height and gets the deck, a
@@ -541,7 +553,9 @@ export class Ground {
       }
     }
     o.h = this.hf.at(x, z);
-    o.surface = o.h < WATER_LEVEL - 0.35 ? 'water' : this.terrainSurface(x, z);
+    const inland = this.waters ? this.waters.surfaceAt(x, z, o.h) : null;
+    if (inland) o.surface = inland;
+    else o.surface = o.h < WATER_LEVEL - 0.35 ? 'water' : this.terrainSurface(x, z);
     return o;
   }
 

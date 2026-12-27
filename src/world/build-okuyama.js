@@ -30,24 +30,7 @@ function hang(s, t, sag, out) {
   return out.set(s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t - 4 * sag * len * t * (1 - t), s.a[2] + (s.b[2] - s.a[2]) * t);
 }
 
-/** Streaks of foam on dark water, running along v. */
-function waterTexture() {
-  const [w, h] = [64, 256];
-  const c = makeCanvas(w, h);
-  const g = c.getContext('2d');
-  g.fillStyle = '#8f9a9a';
-  g.fillRect(0, 0, w, h);
-  const rng = makeRng(41);
-  for (let i = 0; i < 260; i++) {
-    const x = rng.range(0, w);
-    const y = rng.range(0, h);
-    const l = rng.range(8, 60);
-    g.fillStyle = rng.chance(0.5) ? `rgba(240,248,250,${rng.range(0.1, 0.5)})` : `rgba(40,58,64,${rng.range(0.1, 0.4)})`;
-    for (const oy of [-h, 0, h]) g.fillRect(x, y + oy, rng.range(1, 3), l);
-  }
-  return canvasTexture(c, { repeat: true, smooth: true });
-}
-
+/** Streaks of foam on dark water were moved to build-waters.js. */
 /** A soft puff. */
 function puffTexture() {
   const c = makeCanvas(64, 64);
@@ -74,9 +57,6 @@ function boardTexture() {
   return canvasTexture(c, { smooth: true });
 }
 
-const DEEP = new THREE.Color(0x35565a);
-const WHITE_WATER = new THREE.Color(0xe2eef0);
-
 export class OkuyamaView {
   /**
    * @param {Okuyama} o @param {Record<string, import('./lots.js').ModelData>} models @param {import('../render/bake.js').LightGrid} grid
@@ -88,7 +68,6 @@ export class OkuyamaView {
     this.time = 0;
     /** What is hidden by distance. @type {{ mesh: THREE.Object3D, x: number, z: number, reach: number }[]} */
     this.parts = [];
-    this.addWater(grid);
     this.addYards(grid);
     this.addRopes();
     this.addPosts(o.rope.pylons, models.oku_pylon);
@@ -106,42 +85,6 @@ export class OkuyamaView {
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     this.parts.push({ mesh, x: (x0 + x1) / 2, z: (z0 + z1) / 2, reach: Math.hypot(x1 - x0, z1 - z0) / 2 });
     this.group.add(mesh);
-  }
-
-  /** @param {import('../render/bake.js').LightGrid} grid */
-  addWater(grid) {
-    this.waterMap = waterTexture();
-    const mat = psxLambert({ map: this.waterMap, vertexColors: true, baked: true, wet: true, mirror: true, side: THREE.DoubleSide });
-    for (const w of this.o.waters) {
-      const pos = [];
-      const clr = [];
-      const uv = [];
-      const idx = [];
-      let v = 0;
-      const col = new THREE.Color();
-      w.points.forEach((p, i) => {
-        if (i) v += Math.hypot(p.x - w.points[i - 1].x, p.y - w.points[i - 1].y, p.z - w.points[i - 1].z) / 22;
-        col.copy(DEEP).lerp(WHITE_WATER, Math.min(1, Math.max(0, (p.fall - 0.05) * 3.2)));
-        for (const out of [-p.half[0], 0, p.half[1]]) {
-          pos.push(p.x + p.nx * out, p.y, p.z + p.nz * out);
-          clr.push(col.r, col.g, col.b);
-          uv.push(out / 9, v);
-        }
-        if (i) for (const k of [0, 1]) idx.push(i * 3 + k - 3, i * 3 + k, i * 3 + k + 1, i * 3 + k - 3, i * 3 + k + 1, i * 3 + k - 2);
-      });
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(clr, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      geo.setIndex(idx);
-      geo.computeVertexNormals();
-      // The ribbon's winding follows the river: its light always comes from above.
-      const n = geo.getAttribute('normal');
-      for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
-      const mesh = new THREE.Mesh(bakeGeometry(geo, grid), mat);
-      mesh.name = 'river';
-      this.put(mesh, w.points.map((p) => [p.x, p.z]));
-    }
   }
 
   /** The yards: asphalt from the road's edge to the back, white bays along it. @param {import('../render/bake.js').LightGrid} grid */
@@ -310,7 +253,6 @@ export class OkuyamaView {
   /** @param {number} dt */
   step(dt) {
     this.time += dt;
-    this.waterMap.offset.y = (this.waterMap.offset.y - dt * 0.16) % 1;
   }
 
   /** Per frame. @param {THREE.Camera} camera @param {ReturnType<typeof import('../render/daylight.js').skyLook>} look */

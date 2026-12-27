@@ -9,7 +9,8 @@ import { fbm, valueNoise } from '../../core/rng.js';
 import { inland } from '../island.js';
 import { Path } from '../spline.js';
 import { madeLand } from './coast.js';
-import { DROPS, EXPRESSWAY, LOOP, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
+import { DROPS, EXPRESSWAY, FALLS, LAKES, LOOP, RIVERS, ROADS, SHORTCUTS, TERRAIN } from './design.mjs';
+import { fallSpec } from '../waters.js';
 
 const BENCH_CELL = 50;
 const BENCH_STRIDE = 4096;
@@ -85,6 +86,30 @@ const boundsOf = (list, reach) => list.map((s, i) => {
 });
 const shapeBounds = boundsOf(TERRAIN.shapes, TERRAIN.shapes.map((s) => s.core + s.fall));
 const riverBounds = boundsOf(RIVERS, RIVERS.map((r) => Math.max(...r.points.map((p) => p[3])) + r.bank));
+const leveledLakes = /** @type {any[]} */ (LAKES.filter((l) => /** @type {any} */ (l).level !== undefined));
+const lakeBounds = boundsOf(leveledLakes, leveledLakes.map((l) => (l.r ?? 200) + (l.beach ? 90 : 30)));
+const fallShapes = FALLS.map(fallSpec);
+const fallBounds = fallShapes.map((f) => {
+  const reach = Math.max(f.poolRadius + 16, f.width * 0.5 + 24);
+  return [f.x - reach, f.x + reach, f.z - reach, f.z + reach];
+});
+
+/** Signed distance to a polygon edge (negative inside). @param {number[][]} poly @param {number} x @param {number} z */
+function polySignedDist(poly, x, z) {
+  let inside = false;
+  let minD = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, az] = poly[j];
+    const [bx, bz] = poly[i];
+    if ((bz > z) !== (az > z) && x < ((ax - bx) * (z - bz)) / (az - bz + 1e-12) + bx) inside = !inside;
+    const sx = bx - ax;
+    const sz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz || 1)));
+    const d = Math.hypot(x - ax - sx * t, z - az - sz * t);
+    if (d < minD) minD = d;
+  }
+  return inside ? -minD : minD;
+}
 
 /** Meters of level verge from a road's middle before its drop begins, how far out the drop reaches and how it eases in and out along the road. */
 const VERGE = 11;
@@ -241,9 +266,47 @@ export function baseHeight(x, z, dry = false) {
   for (let i = 0; i < RIVERS.length; i++) {
     const q = riverBounds[i];
     if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
-    const r = RIVERS[i];
+    const r = /** @type {any} */ (RIVERS[i]);
     const c = chain(r.points, x, z);
-    if (c.d < c.w + r.bank) h = Math.min(h, lerp(c.v - r.depth, h, smoothstep(c.w, c.w + r.bank, c.d)));
+    let depth = r.depth;
+    if (r.fords) {
+      for (const f of r.fords) {
+        const fw = 1 - smoothstep(f.half, f.half + (f.fade ?? 8), Math.hypot(x - f.at[0], z - f.at[1]));
+        if (fw > 0) depth = lerp(depth, f.depth, fw);
+      }
+    }
+    if (c.d < c.w + r.bank) h = Math.min(h, lerp(c.v - depth, h, smoothstep(c.w, c.w + r.bank, c.d)));
+  }
+  for (let i = 0; i < leveledLakes.length; i++) {
+    const q = lakeBounds[i];
+    if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+    const l = leveledLakes[i];
+    const sd = l.polygon?.length ? polySignedDist(l.polygon, x, z) : Math.hypot(x - l.x, z - l.z) - l.r;
+    if (sd < 0) {
+      const deep = l.depth ?? 4;
+      const bed = l.level - deep * smoothstep(0, Math.min(24, (l.r ?? 40) * 0.4), -sd);
+      h = Math.min(h, bed);
+    } else if (l.beach && sd < 90) {
+      const shore = l.level + 0.12 * sd;
+      h = Math.min(h, lerp(shore, h, smoothstep(45, 90, sd)));
+    }
+  }
+  for (let i = 0; i < fallShapes.length; i++) {
+    const q = fallBounds[i];
+    if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
+    const f = fallShapes[i];
+    const pd = Math.hypot(x - f.poolX, z - f.poolZ);
+    if (pd < f.poolRadius + 12) {
+      h = Math.min(h, lerp(f.foot - 2.0, h, smoothstep(f.poolRadius * 0.65, f.poolRadius + 12, pd)));
+    }
+    const along = (x - f.x) * f.fx + (z - f.z) * f.fz;
+    const across = Math.abs((x - f.x) * f.rx + (z - f.z) * f.rz);
+    if (along <= 0.5 && along >= -18 && across <= f.width * 0.5 + 14) {
+      const backW = smoothstep(-18, -6, along) * (1 - smoothstep(-0.5, 0.5, along));
+      const sideW = 1 - smoothstep(f.width * 0.5 + 3, f.width * 0.5 + 14, across);
+      const w = backW * sideW;
+      if (w > 0) h = lerp(h, f.top, w);
+    }
   }
   return h;
 }

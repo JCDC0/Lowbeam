@@ -2399,7 +2399,7 @@ export class Drive {
     const roads = this.world.ground.roads;
     // On a deck (a viaduct, the Kurogane Line) the car goes back on the deck, not the road below it.
     // And from the sea the way back is up, to a bridge if that is nearest.
-    const sea = this.world.ground.hf.at(s.x, s.z) < WATER_LEVEL;
+    const sea = this.world.ground.hf.at(s.x, s.z) < this.world.ground.waterLevelAt(s.x, s.z);
     const bore = roads.hasBores ? roads.boreAt(s.x, s.z, s.y) : null;
     const deck = !bore && roads.query(s.x, s.z, h, DECK_RESET, -Infinity, s.y + 1) && (h.lift || 0) > 2;
     if (bore) {
@@ -3537,9 +3537,45 @@ export class Drive {
       }
     }
 
-    if (s.surfFront === 'water' && s.y < WATER_LEVEL - 0.5) {
+    const waterTop = this.world.ground.waterLevelAt(s.x, s.z);
+    const waterDeep = waterTop !== WATER_LEVEL ? 0.9 : 0.5;
+    if (s.surfFront === 'water' && s.y < waterTop - waterDeep) {
       this.resetToRoad();
       this.toast('PULLED OUT OF THE WATER', 2.5);
+    }
+    if (s.contact && (s.surfFront === 'ford' || s.surfRear === 'ford') && s.speed > 1 && this.damageFx?.puffs) {
+      const rate = Math.min(26, 6 + s.speed * 1.1);
+      this.fordSpray = (this.fordSpray || 0) + rate * dt;
+      const fx = Math.sin(s.yaw);
+      const fz = Math.cos(s.yaw);
+      const lx = fz;
+      const lz = -fx;
+      const halfT = spec.track * 0.5;
+      const sprayV = Math.min(8, 1.8 + s.speed * 0.25);
+      while (this.fordSpray >= 1) {
+        this.fordSpray -= 1;
+        for (const side of [1, -1]) {
+          this.damageFx.puffs.smoke({
+            x: s.x + lx * side * (halfT + 0.15) + fx * 0.8,
+            y: s.y + 0.18,
+            z: s.z + lz * side * (halfT + 0.15) + fz * 0.8,
+            vx: s.vx * 0.25 + lx * side * sprayV,
+            vy: 1.4 + Math.min(3.5, s.speed * 0.14),
+            vz: s.vz * 0.25 + lz * side * sprayV,
+            life: 0.48,
+            s0: 0.35,
+            s1: 1.45,
+            alpha: 0.52,
+            c0: [0.84, 0.91, 0.95],
+            c1: [0.92, 0.95, 0.98],
+            groundY: s.y,
+            drag: 1.8,
+            fall: 4.5,
+          });
+        }
+      }
+    } else {
+      this.fordSpray = 0;
     }
 
     // An EMP makes its own headlights stutter, too, though they come back at once.
@@ -3590,7 +3626,7 @@ export class Drive {
     }
     this.hudAcc.vx = s.vx;
     this.hudAcc.vz = s.vz;
-    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood';
+    const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford';
     const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
     if (fxOn('sway')) {
       this.hudMotion.step(dt, { lat: this.hudAcc.lat, hit: this.hudAcc.hit, rough, speed: s.speed });
@@ -3649,6 +3685,8 @@ export class Drive {
       const d = Math.hypot(u.x - s.x, u.y - s.y, u.z - s.z);
       return { ...v, d, seen: this.soundClear(u.x, u.y, u.z, s) };
     });
+    const fallNear = this.world.ground.waters?.nearestFall(s.x, s.y, s.z);
+    const fall = fallNear && fallNear.d < 260 ? { d: fallNear.d, seen: this.soundClear(fallNear.fall.poolX, (fallNear.fall.top + fallNear.fall.foot) * 0.5, fallNear.fall.poolZ, s) } : null;
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
       humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
@@ -3658,6 +3696,7 @@ export class Drive {
       weather: this.world.weather ?? 0, wet: this.world.wet ?? 0, underRoof,
       fires: this.damageFx.fires,
       rub: this.rub,
+      fall,
       wrecks: this.traffic.agents.filter((a) => a.wheels && !a.hop && a.mode === 'wreck').map((a) => ({ x: a.x, z: a.z, speed: Math.hypot(a.vx, a.vz) })),
     });
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut() });
