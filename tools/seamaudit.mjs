@@ -23,6 +23,8 @@
 import { junctionOutline, junctionPatch, patchHeight, walkGaps } from '../src/world/junctions.js';
 
 const CELL = 16;
+/** Where dirt runs into dirt or into a ford there is no edge line and no patch: the tracks lie into each other on purpose. */
+const LOOSE = new Set(['gravel', 'ford', 'riverbed']);
 /** Two surfaces closer in height than this are at the same level (m). */
 const LEVEL = 0.6;
 /** A carriageway reaching less than this into another is a shared edge, not an overlap (m). */
@@ -228,7 +230,7 @@ export function auditSeams(ground) {
         const pz = z + lz * hw * f;
         if (inPatch(px, pz, h)) continue;
         cover(px, pz, h, road, (other, inside) => {
-          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'asphalt') === (other.surface === 'asphalt')) note('overlap', road, other.id, s, px, pz, h, inside);
+          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'asphalt') === (other.surface === 'asphalt') && !(LOOSE.has(road.surface) && LOOSE.has(other.surface))) note('overlap', road, other.id, s, px, pz, h, inside);
         });
       }
     }

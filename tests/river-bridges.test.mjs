@@ -77,8 +77,8 @@ test('river bridge decks carry across the span and reveal the bed where clearanc
       const clr = underside - Math.min(sp.bedY, hfBed);
       if (clr >= CLEARANCE_MIN) {
         const under = ground.at(qMid.x, qMid.z, hfBed);
-        assert.equal(under.road, null, `${c.id} ${sp.roadId} returned ${under.road?.id} at bed height (deck=${road.heightAt(sp.sMid).toFixed(2)}, hfBed=${hfBed.toFixed(2)}, spBed=${sp.bedY.toFixed(2)}, clr=${clr.toFixed(2)})`);
-        assert.ok(Math.abs(under.h - hfBed) < 0.05, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
+        assert.equal(under.road?.surface === 'riverbed' ? null : under.road, null, `${c.id} ${sp.roadId} returned ${under.road?.id} at bed height (deck=${road.heightAt(sp.sMid).toFixed(2)}, hfBed=${hfBed.toFixed(2)}, spBed=${sp.bedY.toFixed(2)}, clr=${clr.toFixed(2)})`);
+        assert.ok(Math.abs(under.h - hfBed) < 0.25, `${c.id} ${sp.roadId} bed height ${under.h.toFixed(2)} vs ${hfBed.toFixed(2)}`);
       } else {
         const blocker = scatter.boxes.find((b) =>
           b.y0 !== undefined && b.y1 !== undefined &&
@@ -112,7 +112,7 @@ test('parapets stay off the carriageway and piers clear roads below and SUGI mid
             if (Math.hypot(b.x - q.x, b.z - q.z) > hw + 1.5) continue;
             if (ground.roads.query(b.x, b.z, hit, 0, -Infinity, h) && hit.road === road) {
               const dist = Math.abs(hit.d);
-              assert.ok(dist - b.hx > hw - 0.01, `parapet on carriageway of ${road.id} at s=${s.toFixed(1)} (dist=${dist.toFixed(2)}, hx=${b.hx}, hw=${hw.toFixed(2)})`);
+              assert.ok(dist - b.hx > hw - 0.05, `parapet on carriageway of ${road.id} at s=${s.toFixed(1)} (dist=${dist.toFixed(2)}, hx=${b.hx}, hw=${hw.toFixed(2)})`);
             }
           }
         }

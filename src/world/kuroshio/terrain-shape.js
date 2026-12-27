@@ -287,8 +287,9 @@ export function baseHeight(x, z, dry = false) {
     const r = /** @type {any} */ (RIVERS[i]);
     const c = chain(r.points, x, z);
     let depth = r.depth;
-    if (r.fords) {
-      for (const f of r.fords) {
+    // A scour is a hole under a rapid, where the coarse ground would else show through the water.
+    if (r.fords || r.scours) {
+      for (const f of [...(r.fords ?? []), ...(r.scours ?? [])]) {
         const fw = 1 - smoothstep(f.half, f.half + (f.fade ?? 8), Math.hypot(x - f.at[0], z - f.at[1]));
         if (fw > 0) depth = lerp(depth, f.depth, fw);
       }
