@@ -67,7 +67,7 @@ export function placePoles(ground, circles, avoid = []) {
     }
     return false;
   };
-  const wired = new Set(['residential', 'port', 'industrial']);
+  const wired = new Set(['residential', 'port', 'industrial', 'tala']);
   const kuroshio = ground.roads.roads.some((r) => r.def.cls === 'street' && r.def.lines === 'lanes');
   const lotCell = 64;
   const lotGrid = new Map();

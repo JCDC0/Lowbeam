@@ -18,7 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
-import { homeBoxes, homeShape, isHome } from './homes.js';
+import { homeBoxes, homeShape, isHome, homeLights, isTalaHome } from './homes.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 import { STAKEOUTS } from './stakeouts.js';
@@ -33,6 +33,8 @@ const MASK_OFF = WORLD_HALF + 50;
 const MASK_N = Math.ceil((MASK_OFF * 2) / MASK_CELL);
 /** Gap kept between a building and a road's outer edge (sidewalk included), meters. */
 const SETBACK = 0.8;
+/** The same on a road with `tight`, from the edge of its asphalt. */
+const TIGHT = 0.5;
 /** Gap between neighboring buildings. */
 const GAP = 1.2;
 const HASH = 48;
@@ -52,7 +54,7 @@ const CONTAINER_LEN = 6.1;
 const CONTAINER_WID = 2.44;
 const CONTAINER_H = 2.6;
 /** Kinds that only stand on the street front, never in the row behind it. */
-const FRONT_ONLY = new Set(['konbini', 'shop', 'parking', 'machiya']);
+const FRONT_ONLY = new Set(['konbini', 'shop', 'parking', 'machiya', 'sari']);
 /** How far the ground may stand over a house's floor at one end of its front (m). */
 const FRONT_DEEP = 0.95;
 /** Kinds that stay flush on the ground with no plinth. */
@@ -138,6 +140,15 @@ const STYLES = {
       { kind: 'shop', w: [6, 9], d: [9, 12], h: [6, 9], weight: 0.1 },
     ],
   },
+  tala: {
+    back: 0.85,
+    skip: 0.04,
+    types: [
+      { kind: 'shanty', w: [4.2, 6.2], d: [5, 7.2], h: [5, 6], weight: 0.52 },
+      { kind: 'blockhouse', w: [5, 6.6], d: [5.8, 7.2], h: [6, 7], weight: 0.28 },
+      { kind: 'sari', w: [5, 6.4], d: [5.8, 7.2], h: [6, 7], weight: 0.2 },
+    ],
+  },
   country: {
     back: 0,
     skip: 0.9,
@@ -150,8 +161,16 @@ const STYLES = {
   },
 };
 
+const STILT = /** @type {LotType} */ ({ kind: 'stilt', w: [4.6, 6.2], d: [6, 7.4], h: [5, 7], weight: 1 });
+/** Ground below this, in TALA, is shore. */
+const SHORE = 3.45;
+
 /** @type {Record<string, LotType[]>} */
 const FILL_STYLES = {
+  tala: [
+    { kind: 'shanty', w: [4.2, 6], d: [5, 7], h: [5, 6], weight: 0.7 },
+    { kind: 'blockhouse', w: [5, 6.4], d: [5.8, 7], h: [6, 7], weight: 0.3 },
+  ],
   downtown: [
     { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.35 },
     { kind: 'block', w: [10, 14], d: [9, 12], h: [8, 18], weight: 0.25 },
@@ -191,13 +210,15 @@ export class RoadMask {
     this.m = new Uint8Array(MASK_N * MASK_N);
     for (const road of ground.roads.roads) {
       const p = road.path;
+      const rim = road.def.tight ? TIGHT : SKIRT + margin;
       for (let i = 0; i < p.n; i++) {
         if (road.bores.length && road.boreAt(i * p.step)) continue;
-        const r = road.hwAt(i * p.step) + road.walk + SKIRT + margin;
+        const r = road.hwAt(i * p.step) + road.walk + rim;
         this.disc(p.x[i], p.z[i], r);
       }
     }
     for (const pt of ground.portals || []) this.disc(pt.x, pt.z, 22);
+    for (const q of /** @type {any} */ (layout).QUARTERS || []) for (const [x, z, r] of q.keep) this.disc(x, z, r);
     for (const pad of ground.flats) {
       const r = Math.hypot(pad.hw, pad.hd) + 4;
       for (let z = pad.cz - r; z <= pad.cz + r; z += MASK_CELL) {
@@ -430,7 +451,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         const q = p.sample(s);
         const lx = q.tz * side;
         const lz = -q.tx * side;
-        const edge = road.hwAt(s) + road.walk + SKIRT + SETBACK + MASK_CELL;
+        const edge = road.hwAt(s) + road.walk + (road.def.tight ? TIGHT + 0.3 : SKIRT + SETBACK + MASK_CELL);
         const style = cityStyle(q.x + lx * (edge + 10), q.z + lz * (edge + 10)) ?? (country ? 'country' : null);
         // A hamlet's houses are counted out below.
         if (!style || (style === 'country' && (road.def.wild || hamletAt(q.x, q.z) || hamletAt(q.x + lx * (edge + 10), q.z + lz * (edge + 10))))) {
@@ -438,12 +459,15 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
           continue;
         }
         const rules = STYLES[style];
+        const gap = style === 'tala' ? 0.25 : GAP;
         let type = pickType(rng, rules.types, konbini < 14);
         if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rng, rules.types, konbini < 14);
+        // At the shore the houses stand on piles.
+        if (style === 'tala' && type.kind !== 'sari' && ground.hf.at(q.x + lx * (edge + 7), q.z + lz * (edge + 7)) < SHORE) type = STILT;
         const w = type.kind === 'konbini' ? 16 : rng.range(type.w[0], type.w[1]);
         s += w / 2;
         if (rng.chance(rules.skip)) {
-          s += w / 2 + GAP;
+          s += w / 2 + gap;
           continue;
         }
         const at = p.sample(Math.min(s, p.length - 1));
@@ -453,7 +477,14 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
         const h = heightFor(rng, type, core);
         const front = makeBuilding(rng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
-        if (fits(front)) {
+        // The mask is coarse: on a tight road a house comes as near as it lets it.
+        let ok = fits(front);
+        for (let i = 0; road.def.tight && !ok && i < 5; i++) {
+          front.x += ax * 0.6;
+          front.z += az * 0.6;
+          ok = fits(front);
+        }
+        if (ok) {
           add(front);
           prev2 = prev1;
           prev1 = front.kind;
@@ -464,7 +495,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
             const back = pickType(rng, rules.types.filter((t) => !FRONT_ONLY.has(t.kind)), false);
             const d2 = rng.range(back.d[0], back.d[1]);
             const w2 = Math.min(w + rng.range(-4, 6), back.w[1]);
-            const off = edge + d + GAP + d2 / 2 + rng.range(0, 3);
+            const off = edge + d + gap + d2 / 2 + rng.range(0, 3);
             const rear = makeBuilding(rng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rng, back, core) * (style === 'downtown' ? 1.15 : 1));
             if (fits(rear)) {
               add(rear);
@@ -472,7 +503,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
             }
           }
         }
-        s += w / 2 + GAP + (country ? rng.range(30, 120) : 0);
+        s += w / 2 + gap + (country && style !== 'tala' ? rng.range(30, 120) : 0);
       }
     }
   }
@@ -855,6 +886,10 @@ function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, sig
 
 /** The light a building throws on the street: a konbini's front, a sign's glow, a garage's lamp. */
 function light(b, ax, az, lights, signColors) {
+  if (isTalaHome(b)) {
+    lights.push(...homeLights(b));
+    return;
+  }
   const fx = b.x - ax * (b.d / 2 + 1.2);
   const fz = b.z - az * (b.d / 2 + 1.2);
   if (b.kind === 'konbini') lights.push({ x: fx, y: b.y + 2.5, z: fz, c: [1.8, 2.0, 2.0], range: 15 });

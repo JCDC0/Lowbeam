@@ -14,6 +14,7 @@ import { inland } from '../island.js';
 export { COAST, ISLANDS } from './coast.js';
 export { LANDMARK_MODELS } from './landmarks.js';
 export { placeHarbors } from './harbors.js';
+export { placeTala } from './tala.js';
 export { placeOkuyama } from './okuyama.js';
 export { placeResort } from './resort.js';
 
@@ -62,6 +63,7 @@ export const TOWN = CITY;
 export const PLAZA_ISLAND = 1.3;
 export const LOT_MARGIN = 14;
 export const HAMLETS = D.HAMLETS;
+export const QUARTERS = D.QUARTERS;
 export const CITY_HULL = D.CITY_HULL;
 export const LANDMARKS = D.LANDMARKS;
 export const STATIONS = D.STATIONS;
@@ -256,7 +258,7 @@ function buildInterchange(ic, fwd, rev, roadById, way = D.EXPRESSWAY) {
 }
 
 const X = D.EXPRESSWAY;
-const mainRoads = /** @type {RoadDef[]} */ ([...D.ROADS, ...D.TUNNELS].map((r) => ({ ...r, points: r.points })));
+const mainRoads = /** @type {RoadDef[]} */ ([...D.ROADS, ...D.TUNNELS, ...D.QUARTER_ROADS].map((r) => ({ ...r, points: r.points })));
 const roadById = new Map(mainRoads.map((r) => [r.id, r]));
 
 const C1 = /** @type {RoadDef[]} */ (dualCarriageway(X.points, {
@@ -722,9 +724,10 @@ export const LOT_ROADS = ROADS.map((r) => r.id);
  * Building style at (x, z): the first district polygon that contains the point, else midtown inside
  * the city hull, else null.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | null}
  */
 export function cityStyle(x, z) {
+  for (const q of D.QUARTERS) if (inPolygon(q.polygon, x, z)) return /** @type {'tala'} */ (q.style);
   for (const d of D.DISTRICTS) {
     if (inPolygon(d.polygon, x, z)) {
       return /** @type {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial'} */ (d.style);
@@ -742,6 +745,7 @@ for (const group of [
   D.LOOP.ics,
   D.ROADS,
   D.TUNNELS,
+  D.QUARTER_ROADS,
   D.SHORTCUTS,
   D.LAKES,
   D.DISTRICTS,

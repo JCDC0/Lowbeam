@@ -7,7 +7,7 @@
 import { makeRng } from '../core/rng.js';
 import { padDistance } from './ground.js';
 import { inRunIn } from './lots.js';
-import { homeShape, isHome } from './homes.js';
+import { homeShape, isHome, isTalaHome } from './homes.js';
 import { ALPINE } from './alpine.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
@@ -74,7 +74,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
   const hit = /** @type {any} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
 
   for (const b of buildings) {
-    if (!isHome(b)) continue;
+    if (!isHome(b) || isTalaHome(b)) continue;
     const rng = makeRng(b.seed ^ 0x9107);
     const shape = homeShape(b);
     const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];

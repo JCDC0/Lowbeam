@@ -188,6 +188,8 @@ const allowsKind = (lane, id) => roadTrafficEntries(lane.road.def.traffic).some(
 const STEER = { near: 7, calm: 1.25, keen: 0.8, radius: 7, calmG: 3.2, keenG: 8, nose: 0.35, slow: 6, slowKeen: 20 };
 
 const CLASS_DENSITY = { expressway: 4.5, arterial: 1.6, street: 1, ramp: 0.35, mountain: 0.5, forest: 0.4 };
+/** How much fuller the streets of a quarter with vehicles of its own are than others of their class. */
+const QUARTER_DENSITY = 5;
 
 /** Within this many meters a pursuing unit stops following its lane and drives at the player. */
 const CHASE_RANGE = 120;
@@ -472,7 +474,7 @@ export class TrafficSim {
     /** @type {WeakMap<import('./net.js').LightNode, Map<number, { lane: Lane, at: number }[]>>} */
     this.crossCache = new WeakMap();
     // A null net makes a sim with no traffic, for testing orders alone.
-    const weights = (net?.lanes ?? []).map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7));
+    const weights = (net?.lanes ?? []).map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7) * (l.road.def.traffic ? QUARTER_DENSITY : 1));
     this.laneWeights = weights;
     this.weightSum = weights.reduce((a, b) => a + b, 0);
     /**

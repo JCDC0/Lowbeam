@@ -42,9 +42,9 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[],
  *   bores?: { from: number, to: number }[],
  *   traffic?: (string | { id: string, weight: number } | [string, number])[],
- *   chute?: boolean, snow?: boolean
+ *   chute?: boolean, snow?: boolean, tight?: boolean, alley?: boolean
  * }} RoadDef
- *   `fence` is the kind that lines it, `wild` keeps single houses off it, `open` keeps the wood off one side for its view: meters along it, and out from it
+ *   `tight` lets houses stand at its very edge, `alley` is a lane of TALA's; `fence` is the kind that lines it, `wild` keeps single houses off it, `open` keeps the wood off one side for its view: meters along it, and out from it
  * @typedef {{ x: number, z: number, by: number }} Widen a stretch around (x, z) where the road is
  *   `by` meters wider on its left (`Road.shiftAt`): a carriageway opening out to a toll plaza
  */
@@ -456,6 +456,7 @@ export const LANDMARK_MODELS = [];
  * @type {((ground: import('./ground.js').Ground, circles: import('./scatter.js').Circle[], boxes: import('./scatter.js').Box[], lights: import('./scatter.js').BakeLight[]) => import('./kuroshio/harbors.js').Harbors) | null}
  */
 export const placeHarbors = null;
+export const placeTala = null;
 /** Nor any high country (`kuroshio/okuyama.js`). @type {typeof import('./kuroshio/okuyama.js').placeOkuyama | null} */
 export const placeOkuyama = null;
 /** Nor a resort (`kuroshio/resort.js`). @type {typeof import('./kuroshio/resort.js').placeResort | null} */
@@ -576,7 +577,7 @@ const STREETS = cityStreets({
  * out to the expressway and beyond, `port` and `industrial` warehouses and yards, or null for
  * the countryside.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | null}
  */
 export function cityStyle(x, z) {
   if (inNaikan(x, z, 30)) return 'downtown';

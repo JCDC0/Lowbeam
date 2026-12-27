@@ -1115,6 +1115,50 @@ export const DISTRICTS = [
   { id: 'hotels', name: 'HOSHI HEIGHTS', jp: '星島高台', style: 'midtown', center: [3560, 1880], angle: 0.1, spacing: [104, 84], bend: 9, breaks: 0.35, hw: 6, walk: 1.6,
     polygon: [[2880, 1650], [3480, 1700], [4130, 1750], [4180, 1960], [4175, 2290], [3640, 2290], [3380, 2110], [3140, 1990], [2880, 1950]] },
 ];
+/**
+ * Quarters with streets of their own: a style of houses (`STYLES` in `buildings.js`) inside a polygon, and places kept free of them as
+ * `[x, z, radius]`.
+ */
+export const QUARTERS = [
+  { id: 'tala', style: 'tala',
+    polygon: [[-2250, 2705], [-2236, 2640], [-2200, 2570], [-2120, 2520], [-2060, 2470], [-1980, 2430], [-1900, 2395], [-1800, 2395], [-1795, 2470], [-1850, 2590], [-1885, 2740], [-1990, 2835], [-2080, 2885], [-2190, 2890], [-2240, 2850]],
+    keep: [[-2166, 2652, 17], [-1996, 2636, 15]] },
+];
+
+const ALLEY = /** @type {const} */ ({
+  cls: 'street', surface: 'asphalt', hw: 3.4, walk: 0, lanes: 2, limit: 25, priority: 2.4, smooth: 10, maxGrade: 0.16, lines: 'none', tight: true, alley: true,
+  traffic: [['tricycle', 5], ['kei', 1]],
+});
+/** @type {[string, number[][]][]} */
+const TALA_ALLEYS = [
+  ['tala-1', [[-2148, 2720], [-2108, 2738], [-2076, 2764], [-2029, 2779]]],
+  ['tala-2', [[-2110, 2650], [-2072, 2672], [-2036, 2668], [-1982, 2696.5]]],
+  ['tala-3', [[-2072, 2590], [-2040, 2612], [-2004, 2604], [-1972, 2580], [-1952, 2553]]],
+  ['tala-4', [[-2020, 2540], [-1992, 2562], [-1952, 2553], [-1914, 2576]]],
+  ['tala-5', [[-1960, 2490], [-1938, 2514], [-1906, 2506], [-1874, 2517]]],
+  ['tala-6', [[-2072, 2672], [-2086, 2704], [-2076, 2764]]],
+  ['tala-7', [[-2004, 2604], [-2022, 2636], [-2036, 2668]]],
+  ['tala-9', [[-2148, 2720], [-2190, 2694], [-2200, 2642], [-2160, 2604], [-2118, 2606], [-2072, 2590]]],
+  ['tala-10', [[-2020, 2540], [-2048, 2512], [-2016, 2472], [-1966, 2452], [-1905, 2455]]],
+  ['tala-11', [[-2029, 2779], [-1994, 2794], [-1950, 2766], [-1930, 2722], [-1982, 2696.5]]],
+];
+/**
+ * TALA, on the hill between the coast road and the expressway: an avenue over it, and alleys a car and a half wide, bent, joined to each
+ * other, down to the coast road and in two loops on the hill's back. Outside `ROADS`, for they lie on the land as it is.
+ */
+export const QUARTER_ROADS = [
+  {
+    id: 'tala-ave', name: 'TALA AVENUE', jp: 'タラ通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6, lanes: 2, limit: 40, priority: 2.58, smooth: 18, maxGrade: 0.1, lines: 'center', tight: true,
+    traffic: [['jeepney', 4], ['tricycle', 4], ['kei', 1], ['keivan', 1]],
+    points: [
+      [-2185, 2897.4], [-2183, 2850], [-2166, 2790], [-2148, 2720], [-2110, 2650], [-2072, 2590], [-2020, 2540], [-1960, 2490], [-1905, 2455],
+      [-1862, 2448], [-1822, 2452.5],
+    ],
+  },
+  ...TALA_ALLEYS.map(([id, points]) => ({ ...ALLEY, id, name: 'TALA', jp: 'タラ', points })),
+];
+
 /** The city between and round its districts: built up as midtown, inland only. */
 export const CITY_HULL = [[-3340, 1940], [-2980, 1920], [-2490, 1920], [-2090, 1815], [-1805, 1640], [-1520, 1520], [-1480, 1700], [-1480, 2200], [-2200, 2800], [-2600, 3110], [-3340, 3110]];
 
@@ -1239,6 +1283,7 @@ const PITS = /** @type {[string, ...[number, number, string][]][]} */ ([
   ['sora', [-2682.5, -815.0, 'r'], [-2760.5, -465.0, 'r'], [-3165.0, -513.0, 'r'], [-3197.0, -257.0, 'r'], [-2813.0, -225.0, 'r'], [-2557.0, 60.0, 'r'], [-2061.0, 287.0, 'r']],
   ['kaede', [175.5, -2089.4, 'l'], [286.0, -1909.0, 'r'], [382.0, -1605.0, 'r'], [382.0, -1253.0, 'l'], [477.0, -898.7, 'r'], [78.0, -949.0, 'l'], [-320.0, -1032.5, 'r']],
 ]);
+LOTS.push({ id: 'pit-tala', kind: 'garage', model: 'garage_pit', name: 'VULCANIZING', sign: 'VULCANIZING', road: 'tala-ave', near: [-2171, 2808], side: 'left', w: 34, d: 10, slope: true });
 LOTS.push(...PITS.flatMap(([road, ...places]) => places.map(([x, z, side], i) => (
   { id: `pit-${road}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', road, near: [x, z], side: side === 'l' ? 'left' : 'right', w: 34, d: 10, slope: true }
 ))));
@@ -1346,6 +1391,7 @@ export const PORTS = [
 ];
 
 export const ZONES = [
+  { id: 'tala', name: 'TALA', jp: 'タラ', kind: 'city', circle: { x: -2045, z: 2640, r: 225 } },
   { id: 'city', name: 'MINATO CITY', jp: '湊市', kind: 'city', rect: { x0: -3350, x1: -1550, z0: 1450, z1: 3120 } },
   { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', kind: 'harbor', rect: { x0: -3400, x1: -2300, z0: 2780, z1: 3480 } },
   { id: 'tala-port', name: 'TALA PORT', jp: 'タラ港', kind: 'harbor', rect: { x0: -2790, x1: -2320, z0: 3060, z1: 3260 } },

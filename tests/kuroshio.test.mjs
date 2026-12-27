@@ -950,9 +950,10 @@ test('18 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m
 });
 
 test('nearly every crossing has four ways, the ends of the expressway among them, and the main ones have lights', () => {
-  const three = g.junctions.filter((j) => j.arms.length === 3);
+  // TALA's alleys grew by themselves: there a lane ends on the next.
+  const three = g.junctions.filter((j) => j.arms.length === 3 && !j.arms.some((a) => a.road.def.alley));
   assert.ok(three.length / g.junctions.length < 0.08, `${three.length} of ${g.junctions.length} junctions are three-way`);
-  const dark = g.junctions.filter((j) => !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
+  const dark = g.junctions.filter((j) => !j.arms.some((a) => a.road.def.alley) && !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
   assert.ok(dark.length <= 12, `${dark.length} junctions without lights`);
   for (const j of dark) assert.ok(j.arms.every((a) => a.road.def.cls === 'street') || j.arms.length === 3, `no lights at ${Math.round(j.x)}, ${Math.round(j.z)}`);
   for (const id of ['c1-f', 'c1-r']) {

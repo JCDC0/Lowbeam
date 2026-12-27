@@ -1847,6 +1847,8 @@ export class Drive {
         return true;
       }
     }
+    // In TALA's alleys the roofs all but meet.
+    if (this.world.ground.at(s.x, s.z, s.y + 1).road?.def.alley) return true;
     return !!this.heliWorld?.covered(s.x, s.z, s.y);
   }
 
