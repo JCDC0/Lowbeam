@@ -222,7 +222,10 @@ export class RoadNetwork {
     for (const r of this.roads) if (r.def.twin) this.copyTwin(r, /** @type {Road} */ (this.byId.get(r.def.twin)));
     // Lower priority roads take the height of anything they cross, so junctions are flush.
     const order = [...this.roads].sort((a, b) => b.priority - a.priority);
-    for (const r of order) this.blendJunctions(r);
+    for (const r of order) {
+      if (r.def.chute) this.shapeChute(r);
+      else this.blendJunctions(r);
+    }
     for (const r of this.roads) if (r.def.slip && !r.def.lifts) this.easeSlip(r);
     // Lifts come last: junctions blend the natural profiles, then an overpass climbs from there.
     for (const r of this.roads) this.applyLifts(r);
@@ -371,10 +374,116 @@ export class RoadNetwork {
         }
       }
     }
+    if (!r.def.chute) {
+      for (const b of r.def.bumps || []) {
+        const hit = p.nearest(b.at[0], b.at[1]);
+        for (let i = 0; i < n; i++) {
+          const u = (i * p.step - hit.s) / b.half;
+          if (Math.abs(u) < 1) r.h[i] += b.height * 0.5 * (1 + Math.cos(Math.PI * u));
+        }
+      }
+    }
+  }
+
+  /**
+   * Builds a chute's vertical profile: meets every higher-priority road leg it crosses at that
+   * road's height, holds a 12 m flat beyond each edge of every intermediate crossing, linearly
+   * ramps between crossings, eases the outer 8 m corners when grade headroom allows, then adds bumps.
+   * @param {Road} r
+   */
+  shapeChute(r) {
+    const p = r.path;
+    const n = p.n;
+    const step = p.step;
+    const hit = /** @type {RoadHit} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
+    /** @type {{ road: Road, i0: number, i1: number, sMid: number, h: number, end: boolean }[]} */
+    const groups = [];
+    let cur = null;
+    for (let i = 0; i < n; i++) {
+      const on = this.query(p.x[i], p.z[i], hit, 0, r.priority)
+        && hit.road !== r
+        && hit.road.def.cls !== 'ramp'
+        && !pastEnd(hit.road, hit.s, p.x[i], p.z[i])
+        && hit.edge <= 0;
+      if (on) {
+        if (cur && cur.road === hit.road && i - cur.i1 <= Math.ceil(16 / step)) {
+          cur.i1 = i;
+          cur.hs.push(hit.road.heightAt(hit.s));
+        } else {
+          if (cur) groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
+          cur = { road: hit.road, i0: i, i1: i, hs: [hit.road.heightAt(hit.s)] };
+        }
+      } else if (cur && i - cur.i1 > Math.ceil(16 / step)) {
+        groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
+        cur = null;
+      }
+    }
+    if (cur) groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
+    if (!groups.length) return;
+    for (const g of groups) {
+      if (g.i0 <= Math.ceil(10 / step) || g.i1 >= n - 1 - Math.ceil(10 / step)) g.end = true;
+    }
+    const fixed = new Uint8Array(n);
+    const flatPad = Math.ceil(12 / step);
+    /** @type {{ i0: number, i1: number, h: number }[]} */
+    const spans = [];
+    for (const g of groups) {
+      const a = g.end ? Math.max(0, g.i0) : Math.max(0, g.i0 - flatPad);
+      const b = g.end ? Math.min(n - 1, g.i1) : Math.min(n - 1, g.i1 + flatPad);
+      if (spans.length && a <= spans[spans.length - 1].i1) {
+        spans[spans.length - 1].i1 = Math.max(spans[spans.length - 1].i1, b);
+      } else {
+        spans.push({ i0: a, i1: b, h: g.h });
+      }
+    }
+    for (const sp of spans) {
+      for (let i = sp.i0; i <= sp.i1; i++) {
+        r.h[i] = sp.h;
+        fixed[i] = 1;
+      }
+    }
+    if (spans[0].i0 > 0) {
+      for (let i = 0; i < spans[0].i0; i++) r.h[i] = spans[0].h;
+    }
+    const lastSp = spans[spans.length - 1];
+    if (lastSp.i1 < n - 1) {
+      for (let i = lastSp.i1 + 1; i < n; i++) r.h[i] = lastSp.h;
+    }
+    for (let k = 0; k + 1 < spans.length; k++) {
+      const a = spans[k].i1;
+      const b = spans[k + 1].i0;
+      const len = b - a;
+      if (len <= 1) continue;
+      const h0 = spans[k].h;
+      const h1 = spans[k + 1].h;
+      const dh = h1 - h0;
+      const dist = len * step;
+      const maxG = r.def.maxGrade || 0.24;
+      const easeLen = Math.min(10, dist * 0.18);
+      const canEase = easeLen >= 4 && Math.abs(dh) / Math.max(1, dist - easeLen) <= maxG - 0.004;
+      for (let i = a + 1; i < b; i++) {
+        const u = (i - a) / len;
+        if (canEase) {
+          const d = (i - a) * step;
+          const e = easeLen;
+          const totalArea = dist - e;
+          let frac;
+          if (d < e) frac = (0.5 * d * d / e) / totalArea;
+          else if (d > dist - e) {
+            const rem = dist - d;
+            frac = 1 - (0.5 * rem * rem / e) / totalArea;
+          } else frac = (d - 0.5 * e) / totalArea;
+          r.h[i] = h0 + dh * frac;
+        } else {
+          r.h[i] = h0 + dh * u;
+        }
+      }
+    }
     for (const b of r.def.bumps || []) {
-      const hit = p.nearest(b.at[0], b.at[1]);
+      const bh = p.nearest(b.at[0], b.at[1]);
       for (let i = 0; i < n; i++) {
-        const u = (i * p.step - hit.s) / b.half;
+        if (fixed[i]) continue;
+        const u = (i * step - bh.s) / b.half;
         if (Math.abs(u) < 1) r.h[i] += b.height * 0.5 * (1 + Math.cos(Math.PI * u));
       }
     }
@@ -605,7 +714,7 @@ export class RoadNetwork {
     };
     r.bank.fill(0);
     near(lean, BANK_FADE, r.bank);
-    near(rise, JUNCTION_BLEND, r.h);
+    if (!r.def.chute) near(rise, JUNCTION_BLEND, r.h);
     // Between two crossings too close for that, only their carriageways hold their height, with a sample beside them if it can be.
     if (r.def.cls === 'street' && this.capStreetGrade(r, hard) > 0.1 && this.capStreetGrade(r, core) > 0.1) this.capStreetGrade(r, lane);
   }

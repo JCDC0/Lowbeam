@@ -429,6 +429,101 @@ function mergeGroups(geos, groups) {
   return geo;
 }
 
+function snowGravelTexture() {
+  const S = 128;
+  const c = makeCanvas(S, S);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const rng = makeRng(411);
+  g.fillStyle = '#dfe6ee';
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 600; i++) {
+    const x = rng.range(0, S);
+    const y = rng.range(0, S);
+    const w = rng.range(1, 3.5);
+    const h = rng.range(1, 3.5);
+    const r = rng.next();
+    g.fillStyle = r < 0.3 ? 'rgba(250,252,255,0.75)' : r < 0.65 ? 'rgba(176,188,200,0.45)' : 'rgba(128,124,116,0.38)';
+    g.fillRect(x, y, w, h);
+  }
+  g.fillStyle = 'rgba(155,164,174,0.28)';
+  g.fillRect(26, 0, 18, S);
+  g.fillRect(84, 0, 18, S);
+  return canvasTexture(c, { repeat: true, smooth: true });
+}
+
+function chuteSignTexture() {
+  const S = 64;
+  const c = makeCanvas(S, S);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.fillStyle = '#e6b422';
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = '#202226';
+  g.lineWidth = 4;
+  g.strokeRect(4, 4, S - 8, S - 8);
+  g.fillStyle = '#202226';
+  g.beginPath();
+  g.moveTo(14, 16);
+  g.lineTo(50, 44);
+  g.lineTo(50, 34);
+  g.lineTo(22, 12);
+  g.closePath();
+  g.fill();
+  g.fillRect(14, 46, 36, 5);
+  return canvasTexture(c, { smooth: true });
+}
+
+function buildChuteMouths(ground, grid) {
+  const b = new MeshBuilder();
+  const q = { x: 0, z: 0, tx: 0, tz: 1 };
+  let count = 0;
+  for (const road of ground.roads.roads) {
+    if (!road.def.chute || road.path.length < 30) continue;
+    for (const [s, outDir] of /** @type {[number, number][]} */ ([[12, -1], [road.path.length - 12, 1]])) {
+      road.path.sample(s, q);
+      const y = road.heightAt(s);
+      const fx = q.tx * outDir;
+      const fz = q.tz * outDir;
+      const yaw = Math.atan2(fx, fz);
+      const lx = q.tz;
+      const lz = -q.tx;
+      const off = road.hw + 0.75;
+      for (const side of [1, -1]) {
+        const px = q.x + lx * off * side;
+        const pz = q.z + lz * off * side;
+        const foot = Math.min(y, ground.hf.at(px, pz)) - 0.4;
+        const baseY = foot - y;
+        b.push(px, y, pz, yaw);
+        b.setColor(0xe6e4de);
+        b.box('post', 0, (baseY + 0.95) * 0.5, 0, 0.14, 0.95 - baseY, 0.14);
+        b.setColor(0xd96818);
+        b.box('post', 0, 0.72, 0, 0.155, 0.22, 0.155);
+        b.setColor(0xe6e4de);
+        b.box('post', 0, 1.0, 0, 0.15, 0.1, 0.15);
+        if (side === (outDir > 0 ? -1 : 1)) {
+          b.setColor(0x555a60);
+          b.box('post', 0, 1.25, 0, 0.08, 0.55, 0.08);
+          b.setColor(0x3a3e44);
+          b.box('post', 0, 1.48, -0.02, 0.58, 0.46, 0.04);
+          b.setColor(0xffffff);
+          b.quad('sign', [0.28, 1.26, 0.01], [-0.28, 1.26, 0.01], [-0.28, 1.7, 0.01], [0.28, 1.7, 0.01], [0, 0, 1, 1]);
+          b.quad('sign', [-0.28, 1.26, -0.05], [0.28, 1.26, -0.05], [0.28, 1.7, -0.05], [-0.28, 1.7, -0.05], [0, 0, 1, 1]);
+        }
+        b.pop();
+      }
+      count++;
+    }
+  }
+  if (!count) return null;
+  const built = b.geometry(['post', 'sign']);
+  const mats = {
+    post: psxLambert({ vertexColors: true, baked: true }),
+    sign: psxLambert({ map: chuteSignTexture(), emissiveMap: chuteSignTexture(), emissive: 0x2a2a24, baked: true, side: THREE.DoubleSide }),
+  };
+  const mesh = new THREE.Mesh(bakeGeometry(built.geometry, grid, { wrap: 0.6 }), built.keys.map((k) => mats[k]));
+  mesh.name = 'chute-mouths';
+  return mesh;
+}
+
 /** Meters over which a dirt track widens toward its mouth. */
 const FUNNEL = 11;
 
@@ -437,9 +532,11 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   const mats = {
     asphalt: psxLambert({ map: asphaltTexture(), baked: true, wet: true }),
     gravel: psxLambert({ map: gravelTexture(), baked: true }),
+    snowGravel: psxLambert({ map: snowGravelTexture(), baked: true }),
   };
   const laneMats = new Map();
   const surfaceOf = (road) => {
+    if (road.def.snow) return mats.snowGravel;
     if (road.surface !== 'asphalt' || !road.def.lanes || road.def.lines === 'center' || !road.def.lines) return mats[road.surface] || mats.asphalt;
     const lanes = road.def.lines === 'none' ? 0 : road.def.lanes;
     const twoWay = !road.def.oneway && lanes % 2 === 0;
@@ -519,6 +616,8 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   if (deadEnds) group.add(deadEnds);
   const deadEndLamps = buildDeadEndLamps(boards);
   if (deadEndLamps) group.add(deadEndLamps);
+  const chuteMouths = buildChuteMouths(ground, grid);
+  if (chuteMouths) group.add(chuteMouths);
 
   return group;
 }
