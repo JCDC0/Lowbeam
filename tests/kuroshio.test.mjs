@@ -641,7 +641,7 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
     }
   }
   const validEnd = (x, z, y) => {
-    if (y < WATER_LEVEL - 0.9 || g.hf.at(x, z) < WATER_LEVEL - 0.9) return true;
+    if (y < WATER_LEVEL - 0.9 || g.hf.at(x, z) < WATER_LEVEL - 0.9 || g.waters.deepInLake(x, z, g.hf.at(x, z))) return true;
     const list = boxesAt.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
     for (const b of list) {
       if (b.y0 !== undefined && y < b.y0 - 0.2) continue;
@@ -683,7 +683,7 @@ test('a flood of 1 m steps from every road never reaches open country', () => {
   const solid = new Colliders([], fencedWorld.boxes);
   // The flood walks on the ground. In a tunnel that is the mountain over it, where nobody gets from the road.
   const inTunnel = (x, z) => g.roads.boreRoofAt(x, z) > -Infinity;
-  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || g.waters.deepInLake(x, z, g.hf.at(x, z)) || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
   /** What nobody drives up, meters of rise in one step of 1 m: the rock over a tunnel's mouth. */
   const CLIFF = 3;
   const seeds = [];

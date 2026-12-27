@@ -458,8 +458,9 @@ function addWeir(f, glow, wet, data) {
     // Before the crest the lake comes on to the arc from the straight line where the river's own water ends.
     const [ax, az] = onArc(R, a);
     const [bx, bz] = onArc(R, b);
-    wet.face([[ax, level + 0.02, az], [bx, level + 0.02, bz], [bx, level + 0.01, -7.2], [ax, level + 0.01, -7.2]], [[0.55, 0], [0.6, 0], [0.6, 0.8], [0.55, 0.8]], CALM, 1, 1);
+    wet.face([[ax, level + 0.02, az], [bx, level + 0.02, bz], [bx, level + 0.02, -7.9], [ax, level + 0.02, -7.9]], [[0.55, 0], [0.6, 0], [0.6, 0.8], [0.55, 0.8]], CALM, 1, 1);
   }
+  for (const m of [-1, 1]) wet.face([[m * 13.3, level + 0.02, 0.4], [m * 17, level + 0.02, 0.4], [m * 17, level + 0.02, -7.9], [m * 13.3, level + 0.02, -7.9]], [[0.55, 0], [0.61, 0], [0.61, 0.8], [0.55, 0.8]], CALM, 1, 1);
   for (let s = 0; s < steps; s++) {
     const r = R - tread * s;
     const y = level - drop * s;
