@@ -6,7 +6,7 @@ same branch.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 
-Everything is committed; 0.70.0 is pushed. Two Helium lanes run: `overhaul/p34-a` (worktree `agy1`, Part A of the mountain) and `overhaul/p34-clutter` (`agy2`, Part B of the places); they do not commit, so look at `git diff` there. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
+Everything is committed; 0.70.0 is pushed. Two Helium lanes run: `overhaul/p34-roads` (worktree `agy1`, Part C of the mountain) and `overhaul/p34-look` (`agy2`, its Part B); Part A and the things that fly when hit are merged. The lanes do not commit, so look at `git diff` there. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
 
 1. **0.71.0, the mountain** (`tasks/P34-1-mountain-roads-and-tunnels.md`): Part A to one Helium lane first; then B and C at the same time; then D.
 2. **0.72.0, TALA and the fishing ports**, and **0.73.0, JIUWAN, UMINCHU and GATE TWO** (`tasks/P34-2-regions-and-fishing-ports.md`): after 1. Jc confirmed the regions on 2026-12-27. Part B (things that fly when hit) depends on nothing and runs beside 0.71.0.
