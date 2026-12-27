@@ -4,7 +4,7 @@
  * controls, waypoint routing, police/helicopter/racer markers and dynamic legend.
  */
 
-import { AREA_JP, LAKE, LAKES, RALLY, WORLD_HALF, ZONES } from '../world/layout.js';
+import { AREA_JP, FALLS, LAKE, LAKES, RALLY, RIVERS, WORLD_HALF, ZONES } from '../world/layout.js';
 import { COAST, ISLANDS } from '../world/island.js';
 import { clamp, lerp } from '../core/mathx.js';
 import { KEYS, keyLabel } from '../core/input.js';
@@ -221,6 +221,13 @@ export function mapDataOf(world) {
       ? { name: zn.name, jp, x: zn.circle.x, z: zn.circle.z, r: zn.circle.r }
       : { name: zn.name, jp, x: (zn.rect.x0 + zn.rect.x1) / 2, z: (zn.rect.z0 + zn.rect.z1) / 2, r: Math.min(zn.rect.x1 - zn.rect.x0, zn.rect.z1 - zn.rect.z0) / 2 };
   });
+
+  // Rivers and falls carry their names on the map as the districts do.
+  for (const r of /** @type {any[]} */ (RIVERS)) {
+    const [x, z] = r.points[r.points.length >> 1];
+    if (r.name) zones.push({ name: r.name, jp: r.jp, x, z, r: 90 });
+  }
+  for (const f of /** @type {any[]} */ (FALLS)) zones.push({ name: f.name, jp: f.jp, x: f.at[0], z: f.at[1], r: 90 });
 
   const half = world?.ground?.roads?.half || WORLD_HALF;
   return {

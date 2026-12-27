@@ -714,6 +714,28 @@ export class Waters {
     }
     return best ? { fall: best, d: bestD } : null;
   }
+
+  /**
+   * What a river sounds like from here: the nearest white water, and how far the nearest running water is (`Infinity` where there is none).
+   * @param {number} x @param {number} y @param {number} z
+   */
+  heardFrom(x, y, z) {
+    let near = Infinity;
+    let wild = Infinity;
+    /** @type {WaterPoint | null} */
+    let at = null;
+    for (const r of this.rivers) {
+      for (const p of r.points) {
+        const d = Math.hypot(p.x - x, p.y - y, p.z - z);
+        if (d < near) near = d;
+        if (p.fall > 0.12 && d < wild) {
+          wild = d;
+          at = p;
+        }
+      }
+    }
+    return { near, wild, at };
+  }
 }
 
 /**

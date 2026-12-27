@@ -203,6 +203,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   lights.push(...lot.lights);
   if (ground.waters?.floodLights?.length) lights.push(...ground.waters.floodLights);
   if (ground.waters?.parapetBoxes?.length) boxes.push(...ground.waters.parapetBoxes);
+  for (const k of ground.waters?.gorge ?? []) circles.push({ x: k.x, z: k.z, r: k.r, y0: k.y0, y1: k.y1 });
   for (const f of ground.waters?.falls ?? []) {
     for (const k of f.columns ?? []) circles.push({ x: k.x, z: k.z, r: k.r, y0: k.y0, y1: k.y1 });
     for (const b of f.boulders ?? []) circles.push({ x: b.x, z: b.z, r: Math.max(b.sx, b.sz) * 0.45, y0: b.y - b.sy / 2, y1: b.y + b.sy / 2 });

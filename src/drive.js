@@ -3855,7 +3855,11 @@ export class Drive {
       return { ...v, d, seen: this.soundClear(u.x, u.y, u.z, s) };
     });
     const fallNear = this.world.ground.waters?.nearestFall(s.x, s.y, s.z);
-    const fall = fallNear && fallNear.d < 260 ? { d: fallNear.d, seen: this.soundClear(fallNear.fall.poolX, (fallNear.fall.top + fallNear.fall.foot) * 0.5, fallNear.fall.poolZ, s) } : null;
+    const river = this.world.ground.waters?.heardFrom(s.x, s.y, s.z);
+    let fall = fallNear && fallNear.d < 260 ? { d: fallNear.d, seen: this.soundClear(fallNear.fall.poolX, (fallNear.fall.top + fallNear.fall.foot) * 0.5, fallNear.fall.poolZ, s) } : null;
+    // A rapid is a small fall: heard as one from twice as far.
+    if (river?.at && river.wild < 110 && 20 + river.wild * 2 < (fall?.d ?? Infinity)) fall = { d: 20 + river.wild * 2, seen: this.soundClear(river.at.x, river.at.y + 1, river.at.z, s) };
+    if (river && river.near < 45) around.water = Math.max(around.water, 0.8 * (1 - river.near / 45));
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
       humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,

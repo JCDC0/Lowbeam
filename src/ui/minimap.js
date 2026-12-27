@@ -11,7 +11,7 @@
  * ring. A helicopter is drawn from above with its rotors turning (`heli-icon.js`), and its searchlight's circle.
  */
 
-import { RALLY, COAST, LAKES } from '../world/layout.js';
+import { RALLY, COAST, LAKES, RIVERS } from '../world/layout.js';
 import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
 import { drawPoiIcon } from './map.js';
@@ -237,6 +237,15 @@ export class Minimap {
       g.beginPath();
       g.arc(lake.x, lake.z, lake.r, 0, Math.PI * 2);
       g.fill();
+    }
+    g.strokeStyle = 'rgba(30, 92, 128, 0.9)';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    for (const r of /** @type {{ points: number[][] }[]} */ (RIVERS)) {
+      g.lineWidth = Math.max(5 / s, r.points[r.points.length >> 1][3] * 2.2);
+      g.beginPath();
+      r.points.forEach(([px, pz], i) => (i ? g.lineTo(px, pz) : g.moveTo(px, pz)));
+      g.stroke();
     }
     g.fillStyle = 'rgba(120, 128, 142, 0.3)';
     for (const p of this.pads) {
