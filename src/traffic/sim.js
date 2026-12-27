@@ -24,7 +24,7 @@ import { DAMAGE, canTakeAlley, canTakeChute, health, mayTake, unitDamage, unitHe
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
 import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
-import { TOLLS } from '../world/layout.js';
+import { TOLLS, WATER_LEVEL } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
 import { RACE, legsTo } from '../race/street-race.js';
 
@@ -44,7 +44,7 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   nextChange: number, inertia: number,
  *   brake: number, fade: number, pursuit?: boolean | 'chase' | 'search',
  *   free?: boolean, blind?: number, offroad?: number, routeTimer?: number, routeLane?: Lane | null,
- *   outside?: boolean, cut?: boolean, cutAt?: number, astray?: boolean, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
+ *   outside?: boolean, cut?: boolean, cutAt?: number, shore?: number, shoreAt?: number, astray?: boolean, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
  *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, ghostUntil?: number, pullout?: { yaw: number, dist: number } | null,
@@ -228,6 +228,8 @@ const ASTRAY = 12;
 const ROUTE_MAX = 2000;
 /** The same for a unit that may not follow into an alley: it drives on to the next mouth, or it would turn round before the same one for good. */
 const MOUTH_TURN = 400;
+/** No car drives through water deeper than `deep` (m). One up to `low` over it has no rail beside it and minds the shore: it brakes for it at `brake` m/s2, `edge` m before it, looked up every `every` s. */
+const SEA = { deep: 1, low: 4, brake: 8, edge: 7, step: 6, every: 0.25 };
 /**
  * Patrols chasing street racers, while no pursuit of the player is on. Every `every` seconds a patrol
  * with a racer in sight within `range` m, going faster than `over` times the limit, takes it up with
@@ -1345,6 +1347,7 @@ export class TrafficSim {
         if (a.hop?.done && a.mode === 'wreck' && !a.toppled) this.ruin(a, false);
       }
       if (this.hitWorld && (a.mode === 'wreck' || a.mode === 'knocked' || a.free || a.mode === 'drive')) this.collideWorld(a, dt);
+      if ((a.mode === 'drive' || a.mode === 'knocked') && !a.barrier && a.y < WATER_LEVEL - SEA.deep) this.sink(a);
     }
     this.collideAgents();
     const driver = /** @type {any} */ (player);
@@ -2488,7 +2491,7 @@ export class TrafficSim {
     if (Math.abs(nose) > STEER.nose) {
       a.s = Math.max(0, a.s - v * (1 - Math.cos(nose)) * dt);
       // A racer or a police car catches it at speed; only far across the road does it have to slow right down.
-      a.cap = keen && Math.abs(nose) < 0.8 ? STEER.slowKeen : STEER.slow;
+      a.cap = keen ? Math.min(Math.abs(nose) < 0.8 ? STEER.slowKeen : STEER.slow, this.shoreSpeedCap(a)) : STEER.slow;
       a.capUntil = this.time + (keen ? 0.1 : 0.3);
     }
     a.ex = q.tz * e + q.tx * along;
@@ -3308,7 +3311,7 @@ export class TrafficSim {
     const vStop = chase || ramming ? Infinity : stopFor(player.speed, realDist);
     if (vStop < v0) v0 = vStop;
 
-    const vBreak = this.breakerSpeedCap(a, Math.max(120, a.speed * 4));
+    const vBreak = Math.min(this.breakerSpeedCap(a, Math.max(120, a.speed * 4)), onRoadAim && uAt?.lane.road === pAt?.lane.road ? Infinity : this.shoreSpeedCap(a));
     if (vBreak < v0) v0 = vBreak;
 
     let acc = idm(a.speed, v0, a.kind.accel * 1.6, Infinity, 0, true);
@@ -3394,6 +3397,30 @@ export class TrafficSim {
     a.x += a.vx * dt;
     a.z += a.vz * dt;
     if (this.groundAt) a.y = this.groundAt(a.x, a.z, a.y);
+  }
+
+  /** Whether there is deep water at a place, for a car at height `y` by the shore. @param {number} x @param {number} z @param {number} y */
+  inSea(x, z, y) {
+    return !!this.groundAt && y < WATER_LEVEL + SEA.low && this.groundAt(x, z, y) < WATER_LEVEL - SEA.deep;
+  }
+
+  /** Maximum speed (m/s) for a car off its lane with the sea straight ahead. @param {Agent} a */
+  shoreSpeedCap(a) {
+    if (this.time >= (a.shoreAt ?? 0)) {
+      a.shoreAt = this.time + SEA.every;
+      a.shore = Infinity;
+      const far = (a.speed * a.speed) / (2 * SEA.brake) + a.speed * SEA.every + SEA.edge;
+      for (let d = SEA.step; d < far && a.shore === Infinity; d += SEA.step) if (this.inSea(a.x + Math.sin(a.yaw) * d, a.z + Math.cos(a.yaw) * d, a.y)) a.shore = d;
+    }
+    const left = /** @type {number} */ (a.shore) - a.speed * (SEA.every - (a.shoreAt - this.time)) - SEA.edge;
+    return Math.sqrt(2 * SEA.brake * Math.max(0, left));
+  }
+
+  /** A car that went into the sea does not come back. @param {Agent} a */
+  sink(a) {
+    if (isUnit(a.kind)) this.destroy(a, false);
+    else Object.assign(a, { mode: 'wreck', free: false, curve: null, man: null, changeFromLane: null, ex: 0, ez: 0, changeDuration: 0 });
+    a.wreckAge = WRECK_TIME - 3;
   }
 
   /**
@@ -3524,7 +3551,7 @@ export class TrafficSim {
     const d = Math.hypot(player.x - a.x, player.z - a.z);
     const level = player.y === undefined || Math.abs(a.y - player.y) < 3;
     // On planks without a rail it stays in its lane: whoever cuts across lands in the sea.
-    const shutOut = goals.length > 0 && (goals[0].lane.road.surface === 'wood' || a.lane.road.surface === 'wood' || goals.every((g) => !mayTake(a.kind, g.lane.road.def)) || (d < CHASE_RANGE && this.alleyBetween(a, player, goals[0].lane.road)));
+    const shutOut = goals.length > 0 && (goals[0].lane.road.surface === 'wood' || a.lane.road.surface === 'wood' || goals.every((g) => !mayTake(a.kind, g.lane.road.def)) || (d < CHASE_RANGE && this.cutOff(a, player, goals[0].lane.road)));
     if (a.dropped && d < CHASE_RANGE) a.dropped = false;
     if (!search && !shutOut && (d < CHASE_RANGE || a.dropped) && (level || a.dropped)) {
       const clear = !this.clear || this.clear(a, player);
@@ -4056,17 +4083,20 @@ export class TrafficSim {
   }
 
   /**
-   * Whether the straight way of a unit to somebody on another road goes through an alley it may not take, looked up three times a second.
+   * Whether the straight way of a unit to somebody on another road goes through deep water or an alley it may not take, looked up three times a second.
    * @param {Agent} a @param {{ x: number, z: number }} to @param {import('../world/roads.js').Road} road the road they are on
    */
-  alleyBetween(a, to, road) {
-    if (canTakeAlley(a.kind)) return false;
+  cutOff(a, to, road) {
     if (this.time < (a.cutAt ?? 0)) return !!a.cut;
     a.cutAt = this.time + 0.3;
     a.cut = false;
     if (this.net.lanesAt(a.x, a.z, a.y + 0.5, 6)[0]?.lane.road === road) return false;
     const n = Math.ceil(Math.hypot(to.x - a.x, to.z - a.z) / 5);
-    for (let i = 1; i < n && !a.cut; i++) a.cut = !!this.net.lanesAt(a.x + ((to.x - a.x) * i) / n, a.z + ((to.z - a.z) * i) / n, a.y + 0.5)[0]?.lane.road.def.alley;
+    for (let i = 1; i < n && !a.cut; i++) {
+      const x = a.x + ((to.x - a.x) * i) / n;
+      const z = a.z + ((to.z - a.z) * i) / n;
+      a.cut = this.inSea(x, z, a.y) || (!canTakeAlley(a.kind) && !!this.net.lanesAt(x, z, a.y + 0.5)[0]?.lane.road.def.alley);
+    }
     return a.cut;
   }
 
@@ -5064,9 +5094,9 @@ export class TrafficSim {
    * A unit with no hit points left: it is a wreck and its bar and siren die with it. It burns
    * where it stops (`damage-fx.js`); only takedowns within the credit window pay the player and
    * count as lost, while self wrecks go into `selfWrecks` so their slot returns to the pool.
-   * @param {Agent} a
+   * @param {Agent} a @param {boolean} [blast] not in the sea
    */
-  destroy(a) {
+  destroy(a, blast = true) {
     a.hp = 0;
     a.destroyed = true;
     a.toppled = null;
@@ -5082,9 +5112,9 @@ export class TrafficSim {
     a.pullout = null;
     a.ex = a.ez = 0;
     a.changeDuration = 0;
-    this.ruin(a, true);
+    this.ruin(a, blast);
     // It goes up as it blows.
-    launch(a, ROLL_HIT + 5, a.kind.mass * 2, (a.id % 5) - 2, 0, this.time - (a.playerHitAt ?? -Infinity) <= TAKEDOWN_CREDIT_WINDOW);
+    if (blast) launch(a, ROLL_HIT + 5, a.kind.mass * 2, (a.id % 5) - 2, 0, this.time - (a.playerHitAt ?? -Infinity) <= TAKEDOWN_CREDIT_WINDOW);
     if (!a.chase) this.lost++;
     if (this.isPlayerTakedown(a)) {
       this.destroyed.push(a.kind.id);

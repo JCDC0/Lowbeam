@@ -1472,6 +1472,40 @@ test('police follow onto the plank ways of TALA and stay out of the water', () =
   assert.ok(deepest > 1, `one was at ${deepest.toFixed(1)} m`);
 });
 
+test('the police brake for the edge of a quay, and what is pushed over it is gone', () => {
+  drive.start(CARS[3], 0);
+  drive.run.reset();
+  const s = putOn('port-nishiura', 700);
+  drive.police.heat.value = 4;
+  drive.chaseProvoke = true;
+  driver.pedals = {};
+  run(0.1);
+  drive.traffic.agents.length = 0;
+  const { net } = drive.traffic;
+  const from = net.byRoad.get('sc-nishiura').find((l) => l.dir < 0);
+  const unit = drive.traffic.spawnUnitOn('police-heavy', { lane: from, s: 480, speed: 45 });
+  unit.pursuit = 'chase';
+  Object.assign(s, { yaw: 0, vx: 0, vz: 20, speed: 20 });
+  driver.pedals = { throttle: 0.4 };
+  let deepest = Infinity;
+  for (let t = 0; t < 8; t += 0.1) {
+    drive.traffic.agents.splice(0, Infinity, unit);
+    run(0.1);
+    deepest = Math.min(deepest, unit.y);
+  }
+  const nose = (/** @type {number} */ yaw) => drive.traffic.shoreSpeedCap(/** @type {any} */ ({ x: -3714, y: 1.8, z: 1850, yaw, speed: 30 }));
+  assert.ok(nose(-Math.PI / 2) < 22, 'straight at the water it brakes');
+  assert.equal(nose(0), Infinity);
+  assert.ok(deepest > 1, `it was at ${deepest.toFixed(1)} m`);
+  assert.ok(unit.z > 1765, 'and it went after the player');
+  Object.assign(unit, { mode: 'knocked', knockAge: 0, x: -3745, z: 1850, vx: 0, vz: 0, speed: 0 });
+  run(0.1);
+  assert.equal(unit.mode, 'wreck');
+  run(4);
+  assert.ok(!drive.traffic.agents.includes(unit), 'it is still there');
+  drive.police.heat.wipe();
+});
+
 test('a unit that drives free leaves no ghost on the lane behind it', () => {
   drive.start(CARS[3], 0);
   const { traffic } = drive;
@@ -1479,6 +1513,8 @@ test('a unit that drives free leaves no ghost on the lane behind it', () => {
   traffic.agents.length = 0;
   const gone = traffic.spawnUnitOn('police', { lane, s: 340, speed: 0 });
   const next = traffic.spawnUnitOn('police', { lane, s: 300, speed: 0 });
+  // Or a light in the way counts.
+  next.pursuit = 'chase';
   traffic.sortLanes();
   assert.ok(traffic.crowded(lane, 345, 10) && traffic.leader(next, drive.car.state).gap < 40);
   Object.assign(gone, { free: true, x: gone.x + 80 });
