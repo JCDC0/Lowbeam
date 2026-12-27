@@ -18,7 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
-import { homeBoxes, homeShape, isHome, homeLights, isTalaHome } from './homes.js';
+import { homeBoxes, homeShape, isHome, homeLights, isTalaHome, isTangHome } from './homes.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 import { STAKEOUTS } from './stakeouts.js';
@@ -149,6 +149,13 @@ const STYLES = {
       { kind: 'sari', w: [5, 6.4], d: [5.8, 7.2], h: [6, 7], weight: 0.2 },
     ],
   },
+  ryumon: {
+    back: 0.85,
+    skip: 0.02,
+    types: [
+      { kind: 'tang', w: [6, 9], d: [8, 12], h: [6.5, 13], weight: 1 },
+    ],
+  },
   country: {
     back: 0,
     skip: 0.9,
@@ -170,6 +177,9 @@ const FILL_STYLES = {
   tala: [
     { kind: 'shanty', w: [4.2, 6], d: [5, 7], h: [5, 6], weight: 0.7 },
     { kind: 'blockhouse', w: [5, 6.4], d: [5.8, 7], h: [6, 7], weight: 0.3 },
+  ],
+  ryumon: [
+    { kind: 'tang', w: [6, 8.8], d: [8, 11], h: [6.5, 11], weight: 1 },
   ],
   downtown: [
     { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.35 },
@@ -459,7 +469,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
           continue;
         }
         const rules = STYLES[style];
-        const gap = style === 'tala' ? 0.25 : GAP;
+        const gap = style === 'tala' ? 0.25 : style === 'ryumon' ? 0.06 : GAP;
         let type = pickType(rng, rules.types, konbini < 14);
         if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rng, rules.types, konbini < 14);
         // At the shore the houses stand on piles.
@@ -477,6 +487,10 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
         const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
         const h = heightFor(rng, type, core);
         const front = makeBuilding(rng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
+        if (style === 'ryumon' && cityStyle(front.x, front.z) !== 'ryumon') {
+          s += w / 2 + gap;
+          continue;
+        }
         // The mask is coarse: on a tight road a house comes as near as it lets it.
         let ok = fits(front);
         for (let i = 0; road.def.tight && !ok && i < 5; i++) {
@@ -495,9 +509,9 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
             const back = pickType(rng, rules.types.filter((t) => !FRONT_ONLY.has(t.kind)), false);
             const d2 = rng.range(back.d[0], back.d[1]);
             const w2 = Math.min(w + rng.range(-4, 6), back.w[1]);
-            const off = edge + d + gap + d2 / 2 + rng.range(0, 3);
+            const off = edge + d + (style === 'ryumon' ? 1.4 : gap) + d2 / 2 + rng.range(0, 3);
             const rear = makeBuilding(rng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rng, back, core) * (style === 'downtown' ? 1.15 : 1));
-            if (fits(rear)) {
+            if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon')) {
               add(rear);
               if (rear.kind === 'warehouse') light(rear, ax, az, lights, signColors);
             }
@@ -939,6 +953,10 @@ function light(b, ax, az, lights, signColors) {
     lights.push(...homeLights(b));
     return;
   }
+  if (isTangHome(b)) {
+    if ((b.seed >>> 0) % 3 === 0) lights.push(...homeLights(b));
+    return;
+  }
   const fx = b.x - ax * (b.d / 2 + 1.2);
   const fz = b.z - az * (b.d / 2 + 1.2);
   if (b.kind === 'konbini') lights.push({ x: fx, y: b.y + 2.5, z: fz, c: [1.8, 2.0, 2.0], range: 15 });
@@ -960,14 +978,15 @@ function light(b, ax, az, lights, signColors) {
 
 /** Do two oriented footprints overlap (with the gap between buildings)? @param {Building} a @param {Building} b */
 function overlap(a, b) {
-  if (Math.hypot(a.x - b.x, a.z - b.z) > (Math.hypot(a.w, a.d) + Math.hypot(b.w, b.d)) / 2 + GAP) return false;
+  const pad = a.kind === 'tang' && b.kind === 'tang' ? 0.02 : GAP;
+  if (Math.hypot(a.x - b.x, a.z - b.z) > (Math.hypot(a.w, a.d) + Math.hypot(b.w, b.d)) / 2 + pad) return false;
   for (const box of [a, b]) {
     const c = Math.cos(box.yaw);
     const s = Math.sin(box.yaw);
     for (const [ux, uz] of [[c, -s], [s, c]]) {
       const pa = project(a, ux, uz);
       const pb = project(b, ux, uz);
-      if (pa[1] + GAP / 2 <= pb[0] - GAP / 2 || pb[1] + GAP / 2 <= pa[0] - GAP / 2) return false;
+      if (pa[1] + pad / 2 <= pb[0] - pad / 2 || pb[1] + pad / 2 <= pa[0] - pad / 2) return false;
     }
   }
   return true;

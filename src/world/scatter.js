@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeTala } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeRyumon, placeTala } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -193,6 +193,11 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   if (tala && harbors) {
     harbors.streetLife.push(...tala.life);
     harbors.clutter.push(...tala.clutter);
+  }
+  const ryumon = placeRyumon && harbors ? placeRyumon(ground, buildings, { circles, boxes, solidBoxes, lights }) : null;
+  if (ryumon && harbors) {
+    harbors.streetLife.push(...ryumon.life);
+    harbors.clutter.push(...ryumon.clutter);
   }
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) {

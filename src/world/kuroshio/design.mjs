@@ -1123,6 +1123,9 @@ export const QUARTERS = [
   { id: 'tala', style: 'tala',
     polygon: [[-2250, 2705], [-2236, 2640], [-2200, 2570], [-2120, 2520], [-2060, 2470], [-1980, 2430], [-1900, 2395], [-1800, 2395], [-1795, 2470], [-1850, 2590], [-1885, 2740], [-1990, 2835], [-2080, 2885], [-2190, 2890], [-2240, 2850]],
     keep: [[-2166, 2652, 17], [-1996, 2636, 15]] },
+  { id: 'ryumon', style: 'ryumon',
+    polygon: [[-2700, 2300], [-2455, 2290], [-2455, 2560], [-2490, 2600], [-2700, 2610]],
+    keep: [[-2618, 2481, 18]] },
 ];
 
 const ALLEY = /** @type {const} */ ({
@@ -1416,6 +1419,7 @@ export const PORTS = [
 
 export const ZONES = [
   { id: 'tala', name: 'TALA', jp: 'タラ', kind: 'city', circle: { x: -2045, z: 2640, r: 225 } },
+  { id: 'ryumon', name: 'RYUMON', jp: '龍門街', kind: 'city', rect: { x0: -2700, x1: -2455, z0: 2290, z1: 2610 } },
   { id: 'city', name: 'MINATO CITY', jp: '湊市', kind: 'city', rect: { x0: -3350, x1: -1550, z0: 1450, z1: 3120 } },
   { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', kind: 'harbor', rect: { x0: -3400, x1: -2300, z0: 2780, z1: 3480 } },
   { id: 'tala-port', name: 'TALA PORT', jp: 'タラ港', kind: 'harbor', rect: { x0: -2790, x1: -2320, z0: 3060, z1: 3260 } },

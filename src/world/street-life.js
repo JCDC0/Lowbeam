@@ -14,34 +14,39 @@ import { makeRng } from '../core/rng.js';
 /**
  * @typedef {{
  *   x: number, y: number, z: number, yaw?: number, seed?: number,
- *   hw?: number, rows?: number, sag?: number, span?: number, alleyHw?: number
+ *   hw?: number, walk?: number, side?: number, rows?: number, sag?: number, span?: number, alleyHw?: number
  * }} LifePlace
  */
 /** @typedef {{ x: number, y: number, z: number, size: number, color: number[], far: number, welder?: boolean }} LifeGlow */
 /** @typedef {{ x: number, y: number, z: number, lightIndex: number }} WelderSpot */
 /**
  * @typedef {{
- *   type: 'box' | 'cyl' | 'quad' | 'tri' | 'line' | 'flag' | 'sign' | 'weld',
+ *   type: 'box' | 'cyl' | 'sphere' | 'quad' | 'tri' | 'line' | 'flag' | 'sign' | 'weld',
  *   part: 'solid' | 'glow' | 'cross' | 'cloth' | 'sign' | 'weld' | 'line' | 'ground',
  *   color: number,
  *   x?: number, y?: number, z?: number, sx?: number, sy?: number, sz?: number,
  *   r?: number, r2?: number, len?: number, sides?: number, axis?: 'x' | 'y' | 'z',
  *   a?: V3, b?: V3, c?: V3, d?: V3, sway?: number[], phase?: number, text?: string,
+ *   bg?: string, border?: string, ink?: string, vertical?: boolean, double?: boolean,
  *   rotX?: number, rotY?: number, rotZ?: number
  * }} LifeShape
  */
 /**
  * @typedef {{
- *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard',
+ *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs',
  *   x: number, y: number, z: number, yaw: number, seed: number,
  *   shapes: LifeShape[], circles: Circle[], boxes: Box[], lights: BakeLight[],
  *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number
  * }} PlacedLife
  */
 
-export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard']);
+export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs']);
 export const BANDERITAS_COLORS = [0xe63028, 0xf5c418, 0x1e78d6, 0x26a856, 0xe84ca2];
 export const CHURCH_CROSS_RANGE = 600;
+export const RYUMON_GATE_TEXT = '龍門街';
+export const RYUMON_SIDE_SIGNS = ['茶樓', '酒家', '麵館', '藥堂', '當押', '烤鴨', '點心', '中華', '金軒', '順昌', '隆興', '福記', '粥粉', '肉軒', '新園', '廣東'];
+export const GATE_HEIGHT = 9.0;
+export const GATE_CLEAR = 5.65;
 const LAUNDRY_COLORS = [0xf2f0ea, 0xd8e4f0, 0xc96256, 0x4e74a8, 0xede0a8, 0x689e82, 0xe08ea4, 0x4a5260];
 
 /** Transforms a local point into world space using `(place.x, place.y, place.z, place.yaw)`. @param {LifePlace} p @param {number} lx @param {number} ly @param {number} lz @returns {V3} */
@@ -78,7 +83,7 @@ function worldGlow(p, lx, ly, lz, size, color, far, welder = false) {
   return welder ? { x, y, z, size, color, far, welder: true } : { x, y, z, size, color, far };
 }
 
-/** @param {LifePlace} p @param {'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard'} kind @returns {PlacedLife} */
+/** @param {LifePlace} p @param {PlacedLife['kind']} kind @returns {PlacedLife} */
 function blank(p, kind) {
   return {
     kind, x: p.x, y: p.y, z: p.z, yaw: p.yaw ?? 0, seed: p.seed ?? 1,
@@ -601,6 +606,223 @@ export function boatyard(place) {
   return out;
 }
 
+/**
+ * Appends a curved green-tiled Chinese roof with turned-up corners (5 slope segments) and round ridges.
+ * @param {LifeShape[]} shapes @param {number} x0 @param {number} x1 @param {number} zHalf
+ * @param {number} yEave @param {number} yRidge @param {number} flare
+ */
+function addPaifangRoof(shapes, x0, x1, zHalf, yEave, yRidge, flare) {
+  const segs = 5;
+  const cols = 6;
+  const spanX = x1 - x0;
+  const tiles = [0x1b6844, 0x257e54, 0x155236];
+  const ptAt = (/** @type {number} */ ix, /** @type {number} */ it, /** @type {number} */ sgn) => {
+    const fx = ix / cols;
+    const t = it / segs;
+    const x = x0 + spanX * fx;
+    const z = sgn * zHalf * (1 - t);
+    const u = Math.abs(fx * 2 - 1);
+    const lift = flare * u * u * (1 - t * 0.72);
+    const y = yEave + (yRidge - yEave) * (t * 0.42 + 0.58 * t * t) + lift;
+    return /** @type {V3} */ ([x, y, z]);
+  };
+  for (const sgn of [1, -1]) {
+    for (let it = 0; it < segs; it++) {
+      for (let ix = 0; ix < cols; ix++) {
+        const a = ptAt(ix, it, sgn);
+        const b = ptAt(ix + 1, it, sgn);
+        const c = ptAt(ix + 1, it + 1, sgn);
+        const d = ptAt(ix, it + 1, sgn);
+        shapes.push({
+          type: 'quad', part: 'solid', color: tiles[(ix + (it % 2)) % tiles.length],
+          a: sgn > 0 ? a : b, b: sgn > 0 ? b : a, c: sgn > 0 ? c : d, d: sgn > 0 ? d : c,
+        });
+      }
+    }
+    for (let ix = 0; ix < cols; ix++) {
+      const a = ptAt(ix, 0, sgn);
+      const b = ptAt(ix + 1, 0, sgn);
+      shapes.push({
+        type: 'quad', part: 'solid', color: 0x8e1a18,
+        a: [a[0], a[1] - 0.14, a[2]], b: [b[0], b[1] - 0.14, b[2]], c: b, d: a,
+      });
+    }
+  }
+  shapes.push({
+    type: 'cyl', part: 'solid', color: 0xd4a42c,
+    x: (x0 + x1) / 2, y: yRidge + 0.08, z: 0, r: 0.12, r2: 0.12, len: spanX + 0.1, sides: 8, axis: 'x',
+  });
+  for (const s of [-1, 1]) {
+    const px = s < 0 ? x0 : x1;
+    shapes.push(
+      { type: 'cyl', part: 'solid', color: 0xd4a42c, x: px, y: yRidge + 0.2, z: 0, r: 0.06, r2: 0.14, len: 0.34, sides: 6, axis: 'y' },
+    );
+    for (const sgn of [-1, 1]) {
+      const tip = ptAt(s < 0 ? 0 : cols, 0, sgn);
+      const mid = ptAt(s < 0 ? 0 : cols, 2, sgn);
+      const top = ptAt(s < 0 ? 0 : cols, segs, sgn);
+      const dy = (tip[1] - mid[1]) * sgn;
+      const dz = Math.abs(tip[2] - mid[2]);
+      const tilt = -Math.atan2(dy, dz);
+      shapes.push(
+        { type: 'line', part: 'line', color: 0xe2b636, a: top, b: mid },
+        { type: 'cyl', part: 'solid', color: 0xe2b636, x: (mid[0] + tip[0]) / 2, y: (mid[1] + tip[1]) / 2 + 0.06, z: (mid[2] + tip[2]) / 2, r: 0.075, r2: 0.06, len: Math.hypot(tip[0] - mid[0], tip[1] - mid[1], tip[2] - mid[2]) + 0.08, sides: 6, axis: 'z', rotX: tilt },
+      );
+    }
+  }
+}
+
+/**
+ * Chinatown paifang gate: four eight-sided red posts on round stone feet standing on the sidewalks,
+ * three curved green-tiled roofs with turned-up corners, and a gold board reading 龍門街.
+ * 9 m tall with >= 5.5 m clearance over the carriageway.
+ * @param {LifePlace} place
+ * @returns {PlacedLife}
+ */
+export function gate(place) {
+  const out = blank(place, 'gate');
+  const hw = place.hw ?? 6;
+  const innerX = hw + 0.62;
+  const outerX = innerX + 1.55;
+  const red = 0xa81c1a;
+  const gold = 0xe2b636;
+  const stone = 0xbcb6aa;
+  const posts = [
+    { x: -outerX, h: 6.15 },
+    { x: -innerX, h: 8.1 },
+    { x: innerX, h: 8.1 },
+    { x: outerX, h: 6.15 },
+  ];
+
+  for (const post of posts) {
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: stone, x: post.x, y: 0.34, z: 0, r: 0.36, r2: 0.44, len: 0.68, sides: 12, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: 0xa29c90, x: post.x, y: 0.78, z: 0, r: 0.3, r2: 0.34, len: 0.22, sides: 12, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: red, x: post.x, y: 0.88 + (post.h - 0.88) / 2, z: 0, r: 0.25, r2: 0.27, len: post.h - 0.88, sides: 8, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: gold, x: post.x, y: post.h - 0.42, z: 0, r: 0.31, r2: 0.31, len: 0.16, sides: 8, axis: 'y' },
+    );
+    out.circles.push(worldCircle(place, post.x, 0, 0, 0.38, 0, post.h));
+  }
+
+  out.shapes.push(
+    { type: 'box', part: 'solid', color: red, x: 0, y: GATE_CLEAR + 0.2, z: 0, sx: innerX * 2 + 0.6, sy: 0.4, sz: 0.44 },
+    { type: 'box', part: 'solid', color: 0x1e6644, x: 0, y: GATE_CLEAR + 0.48, z: 0, sx: innerX * 2 + 0.4, sy: 0.16, sz: 0.5 },
+    { type: 'box', part: 'solid', color: red, x: 0, y: 7.45, z: 0, sx: innerX * 2 + 0.9, sy: 0.42, sz: 0.54 },
+    { type: 'box', part: 'solid', color: gold, x: 0, y: 7.72, z: 0, sx: innerX * 2 + 1.0, sy: 0.12, sz: 0.6 },
+    { type: 'sign', part: 'sign', text: RYUMON_GATE_TEXT, color: 0xffe27a, bg: '#e4b22c', border: '#7c1410', ink: '#640c08', double: true, x: 0, y: 6.72, z: 0, sx: 4.8, sy: 1.08, sz: 0.18 },
+  );
+  for (const s of [-1, 1]) {
+    const mid = s * (innerX + outerX) / 2;
+    out.shapes.push(
+      { type: 'box', part: 'solid', color: red, x: mid, y: 5.5, z: 0, sx: outerX - innerX + 0.8, sy: 0.34, sz: 0.36 },
+      { type: 'sphere', part: 'glow', color: 0xe8281c, x: s * (hw + 0.45), y: 5.45, z: 0.55, sx: 0.22, sy: 0.26, sz: 0.22 },
+      { type: 'cyl', part: 'solid', color: gold, x: s * (hw + 0.45), y: 5.72, z: 0.55, r: 0.09, r2: 0.09, len: 0.08, sides: 8, axis: 'y' },
+    );
+    out.glows.push(worldGlow(place, s * (hw + 0.45), 5.45, 0.55, 1.3, [1.0, 0.36, 0.16], 240));
+    out.lights.push(worldLight(place, s * (hw * 0.55), 5.4, 0, [1.9, 1.05, 0.36], 11, 0));
+  }
+
+  addPaifangRoof(out.shapes, -innerX - 0.65, innerX + 0.65, 1.25, 7.72, GATE_HEIGHT - 0.05, 0.65);
+  addPaifangRoof(out.shapes, -outerX - 0.95, -innerX + 0.15, 0.95, 5.72, 6.72, 0.48);
+  addPaifangRoof(out.shapes, innerX - 0.15, outerX + 0.95, 0.95, 5.72, 6.72, 0.48);
+  return out;
+}
+
+/**
+ * String of round red lanterns with gold caps and tassels hung across a street.
+ * Emits a small pool light only on every third lantern.
+ * @param {LifePlace} place
+ * @returns {PlacedLife}
+ */
+export function lanterns(place) {
+  const out = blank(place, 'lanterns');
+  const hw = place.hw ?? 6;
+  const poleX = hw + 0.72;
+  const poleH = 7.25;
+  const ropeY = 7.05;
+  const sag = place.sag ?? 0.68;
+
+  for (const side of [-1, 1]) {
+    const px = side * poleX;
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: 0x6e1a18, x: px, y: poleH * 0.5, z: 0, r: 0.09, r2: 0.12, len: poleH, sides: 8, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: 0x9c968c, x: px, y: 0.25, z: 0, r: 0.18, r2: 0.22, len: 0.5, sides: 8, axis: 'y' },
+    );
+    out.circles.push(worldCircle(place, px, 0, 0, 0.16, 0, poleH));
+  }
+
+  const segs = 12;
+  const span = poleX * 2;
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    out.shapes.push({
+      type: 'line', part: 'line', color: 0x2a1c18,
+      a: [-poleX + span * t0, ropeY - 4 * sag * t0 * (1 - t0), 0],
+      b: [-poleX + span * t1, ropeY - 4 * sag * t1 * (1 - t1), 0],
+    });
+  }
+
+  const count = Math.max(6, Math.round((span - 1.6) / 1.4));
+  for (let i = 0; i < count; i++) {
+    const t = (i + 0.5) / count;
+    const x = -poleX + 0.8 + (span - 1.6) * t;
+    const tn = (x + poleX) / span;
+    const ry = ropeY - 4 * sag * tn * (1 - tn);
+    const ly = ry - 0.34;
+    out.shapes.push(
+      { type: 'line', part: 'line', color: 0x221814, a: [x, ry, 0], b: [x, ly + 0.24, 0] },
+      { type: 'cyl', part: 'solid', color: 0xe2b636, x, y: ly + 0.25, z: 0, r: 0.08, r2: 0.08, len: 0.06, sides: 6, axis: 'y' },
+      { type: 'sphere', part: 'glow', color: 0xee2a1c, x, y: ly, z: 0, sx: 0.23, sy: 0.27, sz: 0.23 },
+      { type: 'cyl', part: 'solid', color: 0xe2b636, x, y: ly - 0.25, z: 0, r: 0.07, r2: 0.07, len: 0.06, sides: 6, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: 0xe2b636, x, y: ly - 0.42, z: 0, r: 0.015, r2: 0.04, len: 0.28, sides: 5, axis: 'y' },
+    );
+    out.glows.push(worldGlow(place, x, ly, 0, 0.9, [1.0, 0.34, 0.14], 210));
+    if (i % 3 === 1) {
+      out.lights.push(worldLight(place, x, ly - 0.1, 0, [1.62, 0.44, 0.18], 6.0, 0));
+    }
+  }
+  return out;
+}
+
+/**
+ * Stacked projecting Chinese shop signs extending over the sidewalk away from the carriageway.
+ * @param {LifePlace} place
+ * @returns {PlacedLife}
+ */
+export function signs(place) {
+  const out = blank(place, 'signs');
+  const dir = place.side ?? 1;
+  const seed = place.seed ?? 1;
+  const palette = [
+    { bg: '#9e1c1a', border: '#e8be38', ink: '#ffe47a' },
+    { bg: '#d8a62a', border: '#7c1410', ink: '#580c08' },
+    { bg: '#165236', border: '#e8be38', ink: '#ffe47a' },
+    { bg: '#201816', border: '#e2b636', ink: '#ffd85c' },
+  ];
+  out.shapes.push(
+    { type: 'cyl', part: 'solid', color: 0x3b221a, x: 0, y: 3.45, z: 0, r: 0.07, r2: 0.09, len: 6.9, sides: 6, axis: 'y' },
+  );
+  out.circles.push(worldCircle(place, 0, 0, 0, 0.14, 0, 6.9));
+  const ys = [3.15, 4.55, 5.95];
+  for (let i = 0; i < ys.length; i++) {
+    const y = ys[i];
+    const pal = palette[(seed + i) % palette.length];
+    const text = RYUMON_SIDE_SIGNS[(seed + i * 5) % RYUMON_SIDE_SIGNS.length];
+    const px = dir * 0.52;
+    out.shapes.push(
+      { type: 'box', part: 'solid', color: 0x261a14, x: dir * 0.28, y: y + 0.44, z: 0, sx: 0.56, sy: 0.06, sz: 0.06 },
+      { type: 'box', part: 'solid', color: 0x261a14, x: dir * 0.28, y: y - 0.44, z: 0, sx: 0.56, sy: 0.06, sz: 0.06 },
+      {
+        type: 'sign', part: 'sign', text, color: 0xffffff,
+        bg: pal.bg, border: pal.border, ink: pal.ink, vertical: true, double: true,
+        x: px, y, z: 0, sx: 0.62, sy: 1.15, sz: 0.08,
+      },
+    );
+  }
+  return out;
+}
+
 /** Convenience dispatcher by name. @param {string} kind @param {LifePlace} place @returns {PlacedLife} */
 export function placeStreetLife(kind, place) {
   if (kind === 'banderitas') return banderitas(place);
@@ -609,5 +831,8 @@ export function placeStreetLife(kind, place) {
   if (kind === 'church') return church(place);
   if (kind === 'market') return market(place);
   if (kind === 'boatyard') return boatyard(place);
+  if (kind === 'gate') return gate(place);
+  if (kind === 'lanterns') return lanterns(place);
+  if (kind === 'signs') return signs(place);
   throw new Error(`unknown street-life kind: ${kind}`);
 }

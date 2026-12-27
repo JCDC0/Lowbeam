@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 import { HOME_ATLAS, stripV, STRIPS, tileUv } from '../render/home-atlas.js';
-import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, homeShape, isTalaHome } from './homes.js';
+import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, homeShape, isTalaHome, isTangHome } from './homes.js';
 import { WALLS } from './plots.js';
 
 /** @typedef {import('../render/builder.js').MeshBuilder} MeshBuilder */
@@ -1207,6 +1207,10 @@ function plot(fine, bd, rng) {
  * @param {MeshBuilder} base what makes its shape @param {MeshBuilder} fine what is seen from near by @param {Building} bd
  */
 export function addHome(base, fine, bd) {
+  if (isTangHome(bd)) {
+    addTangHome(base, fine, bd);
+    return;
+  }
   if (isTalaHome(bd)) {
     addTalaHome(base, fine, bd);
     return;
@@ -1702,4 +1706,370 @@ function addTalaHome(base, fine, bd) {
       b.slope([[-hw + 0.25, 2.46, hd - 0.08], [hw - 0.25, 2.46, hd - 0.08], [hw - 0.25, 2.66, g.z1], [-hw + 0.25, 2.66, g.z1]], 'tarp', tarpCol, 0.9, 1.05);
     }
   }
+}
+
+const TANG_RED = 0x9e1c1a;
+const TANG_GOLD = 0xe2b636;
+const TANG_STONE = 0xb4afa4;
+const TANG_DARK_WOOD = 0x3b2216;
+const TANG_RIDGE_GREEN = 0x1e6644;
+const TANG_RIDGE_GOLD = 0xc89624;
+
+/**
+ * Eight-sided vertical column between `y0` and `y1`.
+ * @param {Pen} p @param {number} x @param {number} z @param {number} y0 @param {number} y1 @param {number} r @param {number} tint @param {boolean} [foot]
+ */
+function octCol(p, x, z, y0, y1, r, tint, foot = false) {
+  const baseY = foot ? y0 + 0.24 : y0;
+  if (foot) p.box(x - r * 1.45, x + r * 1.45, y0, baseY, z - r * 1.45, z + r * 1.45, TANG_STONE, 'fklrt');
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i / 8) * Math.PI * 2;
+    const a1 = ((i + 1) / 8) * Math.PI * 2;
+    const shade = 0.72 + 0.34 * Math.abs(Math.cos(a0 - 0.6));
+    const c = tone(tint, shade);
+    const [x0, z0] = [x + Math.cos(a0) * r, z + Math.sin(a0) * r];
+    const [x1, z1] = [x + Math.cos(a1) * r, z + Math.sin(a1) * r];
+    p.face([[x1, baseY, z1], [x0, baseY, z0], [x0, y1, z0], [x1, y1, z1]], [c, c, c, c], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
+}
+
+/**
+ * Four-sided tubular tile ridge segment connecting `a` and `b`.
+ * @param {Pen} p @param {V3} a @param {V3} b @param {number} r @param {number} tint
+ */
+function ridgeTube(p, a, b, r, tint) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const dz = b[2] - a[2];
+  const len = Math.hypot(dx, dy, dz) || 1;
+  const [tx, ty, tz] = [dx / len, dy / len, dz / len];
+  const up = Math.abs(ty) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let ux = ty * up[2] - tz * up[1];
+  let uy = tz * up[0] - tx * up[2];
+  let uz = tx * up[1] - ty * up[0];
+  const ul = Math.hypot(ux, uy, uz) || 1;
+  [ux, uy, uz] = [ux / ul, uy / ul, uz / ul];
+  const vx = ty * uz - tz * uy;
+  const vy = tz * ux - tx * uz;
+  const vz = tx * uy - ty * ux;
+  const ring = (/** @type {V3} */ q) => [0, 1, 2, 3].map((i) => {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const ca = Math.cos(ang) * r;
+    const sa = Math.sin(ang) * r;
+    return /** @type {V3} */ ([q[0] + ux * ca + vx * sa, q[1] + uy * ca + vy * sa, q[2] + uz * ca + vz * sa]);
+  });
+  const ra = ring(a);
+  const rb = ring(b);
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const c = tone(tint, [1.14, 0.88, 0.62, 0.92][i]);
+    p.face([ra[i], ra[j], rb[j], rb[i]], [c, c, c, c], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  }
+}
+
+/**
+ * Curved Chinese roof strip with at least 5 segments along the slope, upturned flared corners,
+ * and round tile ridges along the crest and front corner hips.
+ * @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
+ * @param {number} yEave @param {number} yRidge @param {string} strip @param {number} ridgeCol
+ * @param {{ double?: boolean, flare?: number, segs?: number, cols?: number }} [opts]
+ */
+function tangCurvedRoof(p, x0, x1, z0, z1, yEave, yRidge, strip, ridgeCol, opts = {}) {
+  const segs = Math.max(5, opts.segs ?? 5);
+  const cols = opts.cols ?? (opts.double === false ? 3 : 4);
+  const flare = opts.flare ?? 0.34;
+  const rx0 = x0 + 0.07;
+  const rx1 = x1 - 0.07;
+  const rz0 = opts.double === false ? z0 : z0 + 0.07;
+  const rz1 = z1 - 0.07;
+  const zMid = opts.double === false ? rz0 : (rz0 + rz1) / 2;
+  const spanX = Math.max(0.1, rx1 - rx0);
+  const ptAt = (/** @type {number} */ ix, /** @type {number} */ it, /** @type {number} */ edgeZ, /** @type {number} */ cCount) => {
+    const fx = ix / cCount;
+    const t = it / segs;
+    const x = rx0 + spanX * fx;
+    const z = edgeZ + (zMid - edgeZ) * t;
+    const u = Math.abs(fx * 2 - 1);
+    const lift = flare * u * u * (1 - t * 0.78);
+    const y = yEave + (yRidge - yEave) * (t * 0.42 + 0.58 * t * t) + lift;
+    return /** @type {V3} */ ([x, y, z]);
+  };
+  const drawSlope = (/** @type {number} */ edgeZ, /** @type {number} */ cCount, /** @type {boolean} */ flip) => {
+    for (let it = 0; it < segs; it++) {
+      const va = stripV(strip, it / segs);
+      const vb = stripV(strip, (it + 1) / segs);
+      const ca = tone(WHITE, 0.8 + (it / segs) * 0.3);
+      const cb = tone(WHITE, 0.8 + ((it + 1) / segs) * 0.3);
+      for (let ix = 0; ix < cCount; ix++) {
+        const a = ptAt(ix, it, edgeZ, cCount);
+        const b = ptAt(ix + 1, it, edgeZ, cCount);
+        const c = ptAt(ix + 1, it + 1, edgeZ, cCount);
+        const d = ptAt(ix, it + 1, edgeZ, cCount);
+        const ua = (ix / cCount) * (spanX / HOME_ATLAS.span);
+        const ub = ((ix + 1) / cCount) * (spanX / HOME_ATLAS.span);
+        p.face([a, b, c, d], [ca, ca, cb, cb], [[ua, va], [ub, va], [ub, vb], [ua, vb]], flip);
+      }
+    }
+    const fCol = tone(TANG_RED, 0.72);
+    for (let ix = 0; ix < cCount; ix++) {
+      const a = ptAt(ix, 0, edgeZ, cCount);
+      const b = ptAt(ix + 1, 0, edgeZ, cCount);
+      p.face([[a[0], a[1] - 0.1, a[2]], [b[0], b[1] - 0.1, b[2]], b, a], [fCol, fCol, fCol, fCol], [[0, 0], [1, 0], [1, 1], [0, 1]], flip);
+    }
+  };
+  drawSlope(rz1, cols, false);
+  if (opts.double !== false) drawSlope(rz0, 2, true);
+  ridgeTube(p, [rx0 + 0.04, yRidge + 0.09, zMid], [rx1 - 0.04, yRidge + 0.09, zMid], 0.085, ridgeCol);
+  for (const s of [0, 1]) {
+    const cx = s === 0 ? 0 : cols;
+    const midPt = ptAt(cx, 2, rz1, cols);
+    const tipPt = ptAt(cx, 0, rz1, cols);
+    const topPt = ptAt(cx, segs, rz1, cols);
+    ridgeTube(p, [topPt[0], topPt[1] + 0.05, topPt[2]], [midPt[0], midPt[1] + 0.05, midPt[2]], 0.055, ridgeCol);
+    ridgeTube(p, [midPt[0], midPt[1] + 0.05, midPt[2]], [tipPt[0], tipPt[1] + 0.12, tipPt[2]], 0.06, ridgeCol);
+  }
+}
+
+/**
+ * Four-sided curved hipped roof with 5 segments per slope and upturned corners for the restaurant tower.
+ * @param {Pen} p @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
+ * @param {number} yEave @param {number} yTop @param {string} strip @param {number} ridgeCol
+ */
+function tangTowerRoof(p, x0, x1, z0, z1, yEave, yTop, strip, ridgeCol) {
+  const segs = 5;
+  const flare = 0.34;
+  const rx0 = x0 + 0.07;
+  const rx1 = x1 - 0.07;
+  const rz0 = z0 + 0.07;
+  const rz1 = z1 - 0.07;
+  const mx = (rx0 + rx1) / 2;
+  const mz = (rz0 + rz1) / 2;
+  const corners = /** @type {[number, number][]} */ ([[rx0, rz1], [rx1, rz1], [rx1, rz0], [rx0, rz0]]);
+  const ptAt = (/** @type {number} */ cx, /** @type {number} */ cz, /** @type {number} */ it) => {
+    const t = it / segs;
+    const lift = flare * (1 - t * 0.85);
+    const y = yEave + (yTop - yEave) * (t * 0.4 + 0.6 * t * t) + lift;
+    return /** @type {V3} */ ([cx + (mx - cx) * t, y, cz + (mz - cz) * t]);
+  };
+  for (let side = 0; side < 4; side++) {
+    const [ax, az] = corners[side];
+    const [bx, bz] = corners[(side + 1) % 4];
+    for (let it = 0; it < segs; it++) {
+      const va = stripV(strip, it / segs);
+      const vb = stripV(strip, (it + 1) / segs);
+      const ca = tone(WHITE, 0.78 + (it / segs) * 0.32);
+      const cb = tone(WHITE, 0.78 + ((it + 1) / segs) * 0.32);
+      const a = ptAt(ax, az, it);
+      const b = ptAt(bx, bz, it);
+      const c = ptAt(bx, bz, it + 1);
+      const d = ptAt(ax, az, it + 1);
+      p.face([a, b, c, d], [ca, ca, cb, cb], [[0, va], [0.45, va], [0.45, vb], [0, vb]]);
+    }
+    const mid = ptAt(ax, az, 2);
+    const tip = ptAt(ax, az, 0);
+    ridgeTube(p, [mx, yTop + 0.05, mz], [mid[0], mid[1] + 0.04, mid[2]], 0.048, ridgeCol);
+    ridgeTube(p, [mid[0], mid[1] + 0.04, mid[2]], [tip[0], tip[1] + 0.1, tip[2]], 0.055, ridgeCol);
+  }
+}
+
+/** @param {Pen} p @param {number} x @param {number} y @param {number} z */
+function tangLantern(p, x, y, z) {
+  p.box(x - 0.015, x + 0.015, y + 0.22, y + 0.42, z - 0.015, z + 0.015, TANG_DARK_WOOD, 'flr');
+  p.box(x - 0.08, x + 0.08, y - 0.24, y - 0.19, z - 0.08, z + 0.08, TANG_GOLD, 'fklr');
+  p.box(x - 0.08, x + 0.08, y + 0.19, y + 0.24, z - 0.08, z + 0.08, TANG_GOLD, 'fklr');
+  const r = 0.2;
+  const [u0, v0, u1, v1] = tileOf('tangLantern');
+  const c = tone(WHITE, 1.05);
+  for (let i = 0; i < 6; i++) {
+    const a0 = (i / 6) * Math.PI * 2;
+    const a1 = ((i + 1) / 6) * Math.PI * 2;
+    p.face(
+      [[x + Math.cos(a1) * r, y - 0.19, z + Math.sin(a1) * r], [x + Math.cos(a0) * r, y - 0.19, z + Math.sin(a0) * r], [x + Math.cos(a0) * r, y + 0.19, z + Math.sin(a0) * r], [x + Math.cos(a1) * r, y + 0.19, z + Math.sin(a1) * r]],
+      [c, c, c, c], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]],
+    );
+  }
+}
+
+/** @param {Pen} p @param {number} x @param {number} y @param {number} z @param {number} w @param {number} h @param {string} tile */
+function tangSign(p, x, y, z, w, h, tile) {
+  p.box(x - w / 2 - 0.05, x + w / 2 + 0.05, y - 0.04, y + h + 0.04, z - 0.07, z, TANG_GOLD, 'fklrtb');
+  const [u0, v0, u1, v1] = tileOf(tile);
+  const c = tone(WHITE, 1);
+  const uv = p.m < 0
+    ? /** @type {[number, number][]} */ ([[u1, v0], [u0, v0], [u0, v1], [u1, v1]])
+    : /** @type {[number, number][]} */ ([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  p.face([[x - w / 2, y, z + 0.015], [x + w / 2, y, z + 0.015], [x + w / 2, y + h, z + 0.015], [x - w / 2, y + h, z + 0.015]], [c, c, c, c], uv);
+}
+
+/** @param {Pen} p @param {number} x @param {number} y0 @param {number} w @param {number} h @param {number} z @param {boolean} lit @param {boolean} [shutter] */
+function tangWin(p, x, y0, w, h, z, lit, shutter = false) {
+  const tile = shutter ? 'tangWinShut' : lit ? 'tangWinWarm' : 'tangWinDark';
+  p.pane('f', x, y0, w, h, z, tile);
+  p.proud('f', x - w / 2 - 0.06, x + w / 2 + 0.06, y0 - 0.06, y0, z, 0.1, TANG_RED, 'ft');
+}
+
+/** @param {MeshBuilder} base @param {MeshBuilder} fine @param {Building} bd */
+function addTangHome(base, fine, bd) {
+  const s = homeShape(bd);
+  const rng = makeRng(bd.seed ^ 0x8a91);
+  const p = new Pen(base, s.m);
+  const d = new Pen(fine, s.m);
+  p.under = d;
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const V = s.vols;
+  const rStrip = s.roofStrip ?? 'greenTile';
+  const rCol = rStrip === 'goldTile' ? TANG_RIDGE_GOLD : TANG_RIDGE_GREEN;
+  const wStrip = s.wallStrip ?? 'redPlaster';
+  const lit = () => rng.chance(0.72);
+  const signTile = s.sign ?? 'signTangTea';
+
+  if (bd.plinth && bd.plinth > 0.05) p.box(-hw, hw, -bd.plinth, 0.02, -hd, hd, TANG_STONE, 'fklrt');
+
+  if (s.design === 'teahouse') {
+    const g = V.g;
+    const u = V.u;
+    p.walls(g, wStrip, WHITE);
+    p.walls(u, wStrip, WHITE);
+    p.box(-hw, hw, g.y1 - 0.14, g.y1 + 0.06, -hd, hd - 0.14, TANG_RED, 'flrt');
+    p.wall('f', -hw + 0.1, hw - 0.1, hd - 0.14, g.y1 + 0.06, g.y1 + 1.02, 'redLattice', WHITE, 0.95, 1.05);
+    for (const cx of [-hw + 0.24, -hw * 0.34, hw * 0.34, hw - 0.24]) {
+      octCol(p, cx, hd - 0.24, 0, g.y1, 0.16, TANG_RED, true);
+      octCol(d, cx, hd - 0.24, g.y1 + 0.06, u.y1 - 0.1, 0.11, TANG_RED);
+    }
+    p.pane('f', -hw * 0.22, 0.85, Math.min(3.0, bd.w * 0.44), 1.9, g.z1, 'shopGoods0');
+    p.box(-hw + 0.45, Math.min(hw - 1.35, -hw * 0.22 + 1.5), 0, 0.85, g.z1, g.z1 + 0.18, WHITE, 'f', 'tangCounter');
+    p.pane('f', s.door.x, 0.05, 1.25, 2.35, g.z1, 'tangDoorOpen');
+    for (const fx of [-hw * 0.45, hw * 0.05, hw * 0.5]) {
+      tangWin(p, fx, g.y1 + 1.05, 1.18, 1.32, u.z1, lit());
+      tangWin(p, fx, g.y1 + 3.05, 1.18, 1.25, u.z1, lit());
+    }
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.38, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.05, s.top - 0.12, rStrip, rCol, { flare: 0.36 });
+    tangSign(p, 0, g.y1 + 0.14, hd - 0.08, Math.min(3.0, bd.w * 0.48), 0.72, signTile);
+    tangLantern(d, -hw * 0.58, 2.6, hd - 0.2);
+    tangLantern(d, hw * 0.58, 2.6, hd - 0.2);
+    return;
+  }
+
+  if (s.design === 'pawnshop') {
+    const g = V.g;
+    p.walls(g, 'creamPlaster', WHITE);
+    const steps = 4;
+    for (const side of [-1, 1]) {
+      const sx0 = side < 0 ? -hw + 0.02 : g.x1;
+      const sx1 = side < 0 ? g.x0 : hw - 0.02;
+      for (let i = 0; i < steps; i++) {
+        const zA = -hd + 0.1 + ((g.z1 + hd - 0.1) * i) / steps;
+        const zB = -hd + 0.1 + ((g.z1 + hd - 0.1) * (i + 1)) / steps;
+        const hStep = g.y1 + 0.45 + (steps - 1 - i) * 0.32 - (i === 0 ? 0.3 : 0);
+        p.box(sx0, sx1, g.y1 - 0.15, hStep, zA, zB, 0xded0b0, 'fklr');
+        p.box(sx0 - 0.02, sx1 + 0.02, hStep, hStep + 0.12, zA - 0.04, zB + 0.04, TANG_RIDGE_GREEN, 'fklrt');
+      }
+    }
+    for (const cx of [-1.25, 1.25]) octCol(p, cx, hd - 0.26, 0, 3.0, 0.16, TANG_RED, true);
+    p.pane('f', 0, 0.04, 1.5, 2.45, g.z1, 'tangDoorRed');
+    for (const wy of [3.9, 6.45, 8.95]) {
+      tangWin(p, -hw * 0.32, wy, 1.0, 1.15, g.z1, lit());
+      tangWin(p, hw * 0.32, wy, 1.0, 1.15, g.z1, lit());
+    }
+    tangCurvedRoof(p, g.x0 + 0.02, g.x1 - 0.02, g.z1 - 0.2, hd - 0.06, 2.95, 3.45, rStrip, rCol, { double: false, flare: 0.2, cols: 3 });
+    tangCurvedRoof(p, g.x0 + 0.01, g.x1 - 0.01, -hd + 0.06, hd - 0.08, g.y1 - 0.05, s.top - 0.14, rStrip, rCol, { flare: 0.28, cols: 3 });
+    tangSign(p, 0, 3.55, hd - 0.1, Math.min(2.6, (g.x1 - g.x0) * 0.52), 0.72, signTile);
+    tangLantern(d, -1.65, 2.55, hd - 0.2);
+    tangLantern(d, 1.65, 2.55, hd - 0.2);
+    return;
+  }
+
+  if (s.design === 'restaurant') {
+    const g = V.g;
+    const u = V.u;
+    const tw = V.tower;
+    p.walls(g, 'redPlaster', WHITE);
+    p.walls(u, 'redPlaster', WHITE);
+    p.walls(tw, 'redPlaster', WHITE);
+    p.box(u.x0, u.x1, g.y1 - 0.1, g.y1 + 0.12, -hd, hd - 0.3, TANG_GOLD, 'flrt');
+    p.wall('f', u.x0 + 0.1, u.x1 - 0.06, u.z1 + 0.04, g.y1 + 0.12, g.y1 + 0.96, 'redLattice', WHITE, 0.95, 1.05);
+    for (const cx of [-hw + 0.24, u.x1 - 0.1, hw - 0.24]) octCol(p, cx, hd - 0.24, 0, g.y1, 0.16, TANG_RED, true);
+    p.pane('f', (u.x1 + hw) / 2 - 0.1, 0.55, Math.min(2.6, tw.x1 - tw.x0 - 0.5), 2.1, g.z1, 'shopDucks');
+    p.pane('f', s.door.x, 0.04, 1.35, 2.45, g.z1, 'tangDoorOpen');
+    for (const wy of [g.y1 + 1.05, g.y1 + 3.15]) {
+      tangWin(p, (u.x0 + u.x1) / 2, wy, 1.45, 1.3, u.z1, lit());
+      tangWin(p, (tw.x0 + tw.x1) / 2, wy, 1.15, 1.3, tw.z1, lit());
+    }
+    tangWin(p, (tw.x0 + tw.x1) / 2, u.y1 + 0.3, 1.25, 1.15, tw.z1, true);
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.12, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
+    tangCurvedRoof(p, u.x0 + 0.02, u.x1 + 0.08, -hd + 0.04, hd - 0.08, u.y1 - 0.05, u.y1 + 1.15, rStrip, rCol, { flare: 0.3, cols: 3 });
+    tangTowerRoof(p, tw.x0 - 0.08, hw - 0.02, -hd + 0.06, hd - 0.04, tw.y1 - 0.08, s.top - 0.1, 'goldTile', TANG_RIDGE_GOLD);
+    tangSign(p, (u.x0 + u.x1) / 2, g.y1 + 0.16, hd - 0.22, Math.min(2.8, (u.x1 - u.x0) * 0.72), 0.74, signTile);
+    tangLantern(d, -hw * 0.65, 2.55, hd - 0.22);
+    tangLantern(d, tw.x0 - 0.2, 2.55, hd - 0.22);
+    return;
+  }
+
+  if (s.design === 'herbalist') {
+    const g = V.g;
+    const u = V.u;
+    p.walls(g, wStrip, WHITE);
+    p.walls(u, 'creamPlaster', WHITE);
+    for (const cx of [-hw + 0.28, 0, hw - 0.28]) octCol(p, cx, hd - 0.26, 0, g.y1, 0.16, TANG_RED, true);
+    p.pane('f', -hw * 0.45, 0.72, Math.min(2.2, bd.w * 0.32), 1.9, g.z1, 'tangHerbShelf');
+    p.pane('f', hw * 0.45, 0.72, Math.min(2.2, bd.w * 0.32), 1.9, g.z1, 'shopGoods0');
+    p.pane('f', s.door.x, 0.04, 1.25, 2.38, g.z1, 'tangDoorOpen');
+    for (const fx of [-hw * 0.5, 0, hw * 0.5]) tangWin(p, fx, g.y1 + 0.7, 1.15, 1.32, u.z1, false, true);
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.04, g.y1 - 0.22, g.y1 + 0.42, rStrip, rCol, { double: false, flare: 0.34, cols: 3 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.04, u.y1 - 0.06, s.top - 0.12, rStrip, rCol, { flare: 0.38 });
+    tangSign(p, 0, g.y1 + 0.12, hd - 0.2, Math.min(2.8, bd.w * 0.48), 0.7, signTile);
+    tangLantern(d, -hw * 0.56, 2.48, hd - 0.24);
+    tangLantern(d, hw * 0.56, 2.48, hd - 0.24);
+    return;
+  }
+
+  if (s.design === 'guildhall') {
+    const main = V.main;
+    const pt = V.portico;
+    p.walls(main, 'redPlaster', WHITE);
+    p.walls(pt, 'redPlaster', WHITE, 'flr');
+    for (const cx of [pt.x0 + 0.18, pt.x0 + (pt.x1 - pt.x0) * 0.34, pt.x1 - (pt.x1 - pt.x0) * 0.34, pt.x1 - 0.18]) {
+      octCol(p, cx, hd - 0.26, 0, 3.35, 0.16, TANG_RED, true);
+    }
+    p.pane('f', 0, 0.04, 1.55, 2.55, pt.z1, 'tangDoorRed');
+    p.pane('f', (main.x0 + pt.x0) / 2, 0.72, Math.min(1.6, pt.x0 - main.x0 - 0.35), 1.85, main.z1, 'shopGoods0');
+    p.pane('f', (pt.x1 + main.x1) / 2, 0.72, Math.min(1.6, main.x1 - pt.x1 - 0.35), 1.85, main.z1, 'shopGoods0');
+    p.wall('f', pt.x0 + 0.05, pt.x1 - 0.05, pt.z1 + 0.04, 3.3, 4.18, 'redLattice', WHITE, 0.95, 1.05);
+    for (const wy of [4.2, 6.75]) {
+      tangWin(p, 0, wy, 1.45, 1.35, pt.z1, lit());
+      tangWin(p, (main.x0 + pt.x0) / 2, wy, 1.1, 1.25, main.z1, lit());
+      tangWin(p, (pt.x1 + main.x1) / 2, wy, 1.1, 1.25, main.z1, lit());
+    }
+    tangCurvedRoof(p, pt.x0 - 0.12, pt.x1 + 0.12, main.z1, hd - 0.04, pt.y1 - 0.06, pt.y1 + 0.95, 'goldTile', TANG_RIDGE_GOLD, { double: false, flare: 0.34, cols: 3 });
+    tangCurvedRoof(p, -hw + 0.02, hw - 0.02, -hd + 0.04, hd - 0.12, main.y1 - 0.04, s.top - 0.12, 'goldTile', TANG_RIDGE_GOLD, { flare: 0.36 });
+    tangSign(p, 0, 3.45, pt.z1 + 0.14, Math.min(2.9, (pt.x1 - pt.x0) * 0.85), 0.76, signTile);
+    tangLantern(d, pt.x0 - 0.18, 2.7, hd - 0.2);
+    tangLantern(d, pt.x1 + 0.18, 2.7, hd - 0.2);
+    return;
+  }
+
+  const g = V.g;
+  const u = V.u;
+  const rear = V.rear;
+  p.walls(g, wStrip, WHITE);
+  p.walls(u, wStrip, WHITE);
+  p.walls(rear, 'creamPlaster', WHITE);
+  p.box(-hw, hw, u.y1 - 0.08, u.y1 + 0.08, -hd, hd - 0.04, TANG_STONE, 'fklrt');
+  p.wall('f', -hw + 0.06, hw - 0.06, hd - 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  p.wall('l', rear.z1, hd - 0.06, -hw + 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  p.wall('r', rear.z1, hd - 0.06, hw - 0.06, u.y1 + 0.08, u.y1 + 0.92, 'redLattice', WHITE, 0.95, 1.05);
+  for (const cx of [-hw + 0.24, hw - 0.24]) octCol(p, cx, hd - 0.24, 0, g.y1, 0.15, TANG_RED, true);
+  p.pane('f', -hw * 0.22, 0.85, Math.min(2.8, bd.w * 0.42), 1.9, g.z1, 'shopGoods0');
+  p.box(-hw + 0.45, hw * 0.08, 0, 0.85, g.z1, g.z1 + 0.18, WHITE, 'f', 'tangCounter');
+  p.pane('f', s.door.x, 0.04, 1.25, 2.38, g.z1, 'tangDoorOpen');
+  for (const fx of [-hw * 0.42, 0, hw * 0.42]) tangWin(p, fx, g.y1 + 0.72, 1.15, 1.28, u.z1, lit());
+  tangCurvedRoof(p, -hw + 0.02, hw - 0.02, g.z1 - 0.1, hd - 0.06, g.y1 - 0.1, g.y1 + 0.36, rStrip, rCol, { double: false, flare: 0.24, cols: 3 });
+  tangCurvedRoof(p, rear.x0, rear.x1, rear.z0, rear.z1 + 0.1, rear.y1 - 0.04, s.top - 0.1, rStrip, rCol, { flare: 0.28, cols: 3 });
+  for (const px of [-hw + 0.35, -hw * 0.3, hw * 0.3, hw - 0.35]) octCol(p, px, hd - 0.3, u.y1 + 0.08, u.y1 + 2.15, 0.06, TANG_RED);
+  p.tile([-hw + 0.16, u.y1 + 2.02, hd - 0.14], [hw - 0.16, u.y1 + 2.02, hd - 0.14], [hw - 0.16, u.y1 + 2.52, rear.z1 + 0.04], [-hw + 0.16, u.y1 + 2.52, rear.z1 + 0.04], 'tangAwning', WHITE, 0.92, 1.06);
+  tangSign(p, 0, g.y1 + 0.12, hd - 0.16, Math.min(2.8, bd.w * 0.48), 0.7, signTile);
+  tangLantern(d, -hw * 0.55, 2.55, hd - 0.22);
+  tangLantern(d, 0, u.y1 + 1.72, hd - 0.28);
+  tangLantern(d, hw * 0.55, 2.55, hd - 0.22);
 }

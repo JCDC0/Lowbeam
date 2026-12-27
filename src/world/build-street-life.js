@@ -48,24 +48,41 @@ const BOX_FACES = [
 /** @type {Map<string, THREE.Texture>} */
 const signTexCache = new Map();
 
-/** @param {string} text */
-function marketSignTexture(text) {
-  const hit = signTexCache.get(text);
+/** @param {LifeShape} s */
+function signTexture(s) {
+  const text = s.text ?? '';
+  const vertical = !!s.vertical;
+  const key = `${text}|${s.bg ?? ''}|${s.border ?? ''}|${s.ink ?? ''}|${vertical ? 'v' : 'h'}`;
+  const hit = signTexCache.get(key);
   if (hit) return hit;
-  const c = makeCanvas(512, 128);
+  const c = vertical ? makeCanvas(128, 256) : makeCanvas(512, 128);
   const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
-  g.fillStyle = '#144c7c';
+  g.fillStyle = s.bg ?? '#144c7c';
   g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = '#f2c844';
+  g.strokeStyle = s.border ?? '#f2c844';
   g.lineWidth = 10;
   g.strokeRect(8, 8, c.width - 16, c.height - 16);
-  g.fillStyle = '#fff6dc';
-  g.font = `72px ${FONT.display}`;
+  g.fillStyle = s.ink ?? '#fff6dc';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  heavyText(g, text, c.width / 2, c.height / 2 + 2, 72, c.width - 56);
+  if (s.bg) {
+    if (vertical) {
+      const chars = [...text];
+      const step = (c.height - 44) / Math.max(1, chars.length);
+      const px = Math.min(82, Math.floor(step * 0.88));
+      g.font = `700 ${px}px ${FONT.jp}`;
+      chars.forEach((ch, i) => g.fillText(ch, c.width / 2, 22 + step * (i + 0.5)));
+    } else {
+      const px = Math.min(82, Math.floor((c.width - 64) / Math.max(1, [...text].length)));
+      g.font = `700 ${px}px ${FONT.jp}`;
+      g.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 48);
+    }
+  } else {
+    g.font = `72px ${FONT.display}`;
+    heavyText(g, text, c.width / 2, c.height / 2 + 2, 72, c.width - 56);
+  }
   const tex = canvasTexture(c, { smooth: true });
-  signTexCache.set(text, tex);
+  signTexCache.set(key, tex);
   return tex;
 }
 
@@ -170,6 +187,40 @@ function addCyl(b, s, itemM) {
     _vC.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
     pushTri(b, _vA, _vB, _vC, s.color);
     tris += 4;
+  }
+  return tris;
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+function addSphere(b, s, itemM) {
+  const m = shapeMatrix(s, itemM);
+  const rx = s.sx ?? s.r ?? 0.22;
+  const ry = s.sy ?? s.r ?? 0.26;
+  const rz = s.sz ?? s.r ?? 0.22;
+  const segs = 8;
+  const rings = 4;
+  let tris = 0;
+  const pt = (/** @type {number} */ i, /** @type {number} */ j) => {
+    const phi = (j / rings) * Math.PI - Math.PI / 2;
+    const th = (i / segs) * Math.PI * 2;
+    const cp = Math.cos(phi);
+    return new THREE.Vector3(cp * Math.cos(th) * rx, Math.sin(phi) * ry, cp * Math.sin(th) * rz).applyMatrix4(m);
+  };
+  for (let j = 0; j < rings; j++) {
+    for (let i = 0; i < segs; i++) {
+      const a = pt(i, j);
+      const b1 = pt(i + 1, j);
+      const c = pt(i + 1, j + 1);
+      const d = pt(i, j + 1);
+      if (j > 0) {
+        pushTri(b, a, c, b1, s.color);
+        tris++;
+      }
+      if (j < rings - 1) {
+        pushTri(b, a, d, c, s.color);
+        tris++;
+      }
+    }
   }
   return tris;
 }
@@ -286,17 +337,25 @@ export function buildStreetLife(items, grid = null) {
 
     for (const s of item.shapes) {
       if (s.type === 'sign' && s.text) {
-        const frame = { ...s, type: /** @type {const} */ ('box'), color: 0x262c34 };
+        const frame = { ...s, type: /** @type {const} */ ('box'), color: s.bg ? 0x581412 : 0x262c34 };
         kindTris += addBox(solidB, frame, _itemM);
         const geo = new THREE.PlaneGeometry(s.sx ?? 2.8, s.sy ?? 0.65);
-        const mat = psxBasic({ map: marketSignTexture(s.text), lit: false, side: THREE.DoubleSide });
+        const mat = psxBasic({ map: signTexture(s), lit: false, side: THREE.DoubleSide });
+        const szOff = (s.sz ?? 0.1) * 0.56;
         const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + (s.sz ?? 0.1) * 0.56).applyMatrix4(_itemM);
+        mesh.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + szOff).applyMatrix4(_itemM);
         mesh.rotation.y = item.yaw + (s.rotY ?? 0);
         group.add(mesh);
         disposablesGeo.push(geo);
         disposablesMat.push(mat);
         kindTris += 2;
+        if (s.double) {
+          const back = new THREE.Mesh(geo, mat);
+          back.position.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) - szOff).applyMatrix4(_itemM);
+          back.rotation.y = item.yaw + (s.rotY ?? 0) + Math.PI;
+          group.add(back);
+          kindTris += 2;
+        }
         continue;
       }
       if (s.type === 'weld') {
@@ -330,6 +389,7 @@ export function buildStreetLife(items, grid = null) {
 
       if (s.type === 'box') kindTris += addBox(target, s, _itemM);
       else if (s.type === 'cyl') kindTris += addCyl(target, s, _itemM);
+      else if (s.type === 'sphere') kindTris += addSphere(target, s, _itemM);
       else if (s.type === 'line' && s.a && s.b) {
         _col.setHex(s.color);
         _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);
