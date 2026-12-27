@@ -657,15 +657,11 @@ export class Ground {
       }
     }
     o.h = this.hf.at(x, z);
-<<<<<<< HEAD
+    // Before a tunnel's mouth the mountain is cut away beside the road, so a wheel off its edge there stands level with it and not on the hillside.
+    if (y > -Infinity && this.inHole(x, z) && this.roads.influence(x, z, PORTAL.out, this._hit) && y < this._hit.h + 3) o.h = Math.min(o.h, this._hit.h);
     const inland = this.waters ? this.waters.surfaceAt(x, z, o.h) : null;
     if (inland) o.surface = inland;
     else o.surface = o.h < WATER_LEVEL - 0.35 ? 'water' : this.terrainSurface(x, z);
-=======
-    // Before a tunnel's mouth the mountain is cut away beside the road, so a wheel off its edge there stands level with it and not on the hillside.
-    if (y > -Infinity && this.inHole(x, z) && this.roads.influence(x, z, PORTAL.out, this._hit) && y < this._hit.h + 3) o.h = Math.min(o.h, this._hit.h);
-    o.surface = o.h < WATER_LEVEL - 0.35 ? 'water' : this.terrainSurface(x, z);
->>>>>>> overhaul/p34-try
     return o;
   }
 

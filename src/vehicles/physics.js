@@ -315,12 +315,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const gp = groundAt(s, spec, ground);
   s.surfFront = gp.surfF;
   s.surfRear = gp.surfR;
-<<<<<<< HEAD
   const inFord = s.surfFront === 'ford' || s.surfRear === 'ford';
-  const follow = vF * Math.tan(gp.pitch) + vL * Math.tan(gp.roll);
-=======
   const follow = climb(vF, gp.pitch) + climb(vL, gp.roll);
->>>>>>> overhaul/p34-try
   s.landing = 0;
   if (!s.air) {
     const need = (follow - s.vy) / dt;
