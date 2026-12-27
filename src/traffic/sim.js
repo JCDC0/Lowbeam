@@ -44,7 +44,7 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   nextChange: number, inertia: number,
  *   brake: number, fade: number, pursuit?: boolean | 'chase' | 'search',
  *   free?: boolean, blind?: number, offroad?: number, routeTimer?: number, routeLane?: Lane | null,
- *   outside?: boolean, cut?: boolean, cutAt?: number, shore?: number, shoreAt?: number, astray?: boolean, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
+ *   outside?: boolean, cut?: boolean, cutAt?: number, shore?: number, shoreAt?: number, astray?: boolean, barred?: number, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
  *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, ghostUntil?: number, pullout?: { yaw: number, dist: number } | null,
@@ -212,8 +212,8 @@ const TIGHTEST = 2.2;
 const TURN_BACK_SPEED = 9;
 /** A car held up by something that will not move backs off after `after` s, by `by` m, and not again for `rest` s. */
 const BACK_OFF = { after: 4, look: 11, by: 5.5, rest: 9 };
-/** A chasing unit that stands this long (s) with the target farther than `far` m backs up. */
-const STUCK = { after: 2.5, far: 9, jam: 4 };
+/** A chasing unit that stands this long (s) with the target farther than `far` m backs up, and comes by road for `road` s or until it is `past` m from it. */
+const STUCK = { after: 2.5, far: 9, jam: 4, road: 8, past: 20 };
 /**
  * A police car the player puts on its side or its roof (a hit of `hit` m/s, `side` of it sideways) lies there. A colleague within `range` m comes and
  * bumps it back up, which takes `lift` s and hurts neither; after `burn` s nobody has, and it blows up.
@@ -2324,7 +2324,12 @@ export class TrafficSim {
     const stands = a.speed < 0.6 && dist > STUCK.far;
     a.stuck = stands ? (a.stuck || 0) + dt : 0;
     const behind = Math.abs(diff) > 1.9 && a.speed < 4 && dist > 5;
-    if ((a.stuck || 0) > (police < 4 ? STUCK.jam : STUCK.after)) a.man = beginManeuver(a.speed, { gear: -1 });
+    if ((a.stuck || 0) > (police < 4 ? STUCK.jam : STUCK.after)) {
+      // Without `back` it was over at once for a car with its nose at the wall, which is the one that is stuck.
+      a.man = beginManeuver(a.speed, { gear: -1, back: BACK_OFF.by });
+      // A rail or a house stands between them: by road, for a while.
+      a.barred = this.time + STUCK.road;
+    }
     else if (behind) a.man = beginManeuver(a.speed, { gear: this.roomFor(a, 1, 6) ? 1 : -1 });
   }
 
@@ -4083,15 +4088,17 @@ export class TrafficSim {
   }
 
   /**
-   * Whether the straight way of a unit to somebody on another road goes through deep water or an alley it may not take, looked up three times a second.
+   * Whether a unit has to come by road: it just got stuck, or its straight way to somebody on another road goes through deep water or an alley it may not
+   * take. Looked up three times a second.
    * @param {Agent} a @param {{ x: number, z: number }} to @param {import('../world/roads.js').Road} road the road they are on
    */
   cutOff(a, to, road) {
     if (this.time < (a.cutAt ?? 0)) return !!a.cut;
     a.cutAt = this.time + 0.3;
-    a.cut = false;
-    if (this.net.lanesAt(a.x, a.z, a.y + 0.5, 6)[0]?.lane.road === road) return false;
-    const n = Math.ceil(Math.hypot(to.x - a.x, to.z - a.z) / 5);
+    const far = Math.hypot(to.x - a.x, to.z - a.z);
+    a.cut = far > STUCK.past && this.time < (a.barred ?? 0);
+    if (this.net.lanesAt(a.x, a.z, a.y + 0.5, 6)[0]?.lane.road === road) return a.cut;
+    const n = Math.ceil(far / 5);
     for (let i = 1; i < n && !a.cut; i++) {
       const x = a.x + ((to.x - a.x) * i) / n;
       const z = a.z + ((to.z - a.z) * i) / n;
