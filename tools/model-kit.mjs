@@ -16,7 +16,11 @@ export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
  */
 export function makeKit(MATS) {
   const parts = Object.fromEntries(Object.keys(MATS).map((k) => [k, { p: [], n: [], uv: [] }]));
+  let [ox, oz] = [0, 0];
+  /** Everything after it stands that much farther on. */
+  const shift = (x, z) => { ox += x; oz += z; };
   function tri(m, a, b, c, na, nb, nc, uv) {
+    if (ox || oz) [a, b, c] = [a, b, c].map((p) => [p[0] + ox, p[1], p[2] + oz]);
     const n = unit(cross(sub(b, a), sub(c, a)));
     if (!Number.isFinite(n[0]) || Math.hypot(...cross(sub(b, a), sub(c, a))) < 1e-7) return;
     parts[m].p.push(...a, ...b, ...c);
@@ -59,11 +63,11 @@ export function makeKit(MATS) {
     sheet(m, (u, v) => { const [a, b] = [u * 2 * Math.PI, v * 2 * Math.PI]; const q = (R + r * Math.cos(b)); const h = r * Math.sin(b); return face === 'x' ? [o[0] + h, o[1] + q * Math.cos(a), o[2] + q * Math.sin(a)] : face === 'y' ? [o[0] + q * Math.sin(a), o[1] + h, o[2] + q * Math.cos(a)] : [o[0] + q * Math.cos(a), o[1] + q * Math.sin(a), o[2] + h]; }, n, k);
   }
   /** A house with round corners: rings of [y, half width, z back, z front, corner radius], a material for each storey between them. */
-  function house(rings, mats, seg = 6) {
-    const ring = ([y, w, z0, z1, r]) => { const out = []; for (const [cx, cz, a0] of [[w - r, z1 - r, 0], [-w + r, z1 - r, 90], [-w + r, z0 + r, 180], [w - r, z0 + r, 270]]) for (let i = 0; i <= seg; i++) { const a = ((a0 + (i / seg) * 90) * Math.PI) / 180; out.push({ p: [cx + r * Math.cos(a), y, cz + r * Math.sin(a)], n: [Math.cos(a), 0.12, Math.sin(a)] }); } return out; };
+  function house(rings, mats, seg = 6, x = 0) {
+    const ring = ([y, w, z0, z1, r]) => { const out = []; for (const [cx, cz, a0] of [[w - r, z1 - r, 0], [-w + r, z1 - r, 90], [-w + r, z0 + r, 180], [w - r, z0 + r, 270]]) for (let i = 0; i <= seg; i++) { const a = ((a0 + (i / seg) * 90) * Math.PI) / 180; out.push({ p: [x + cx + r * Math.cos(a), y, cz + r * Math.sin(a)], n: [Math.cos(a), 0.12, Math.sin(a)] }); } return out; };
     const R = rings.map(ring);
     for (let i = 1; i < R.length; i++) { const n = R[i].length; for (let k = 0; k < n; k++) { const l = (k + 1) % n; const mat = typeof mats[i - 1] === 'function' ? mats[i - 1](k, n) : mats[i - 1]; quad(mat, R[i - 1][l].p, R[i - 1][k].p, R[i][k].p, R[i][l].p, R[i - 1][l].n, R[i - 1][k].n, R[i][k].n, R[i][l].n); } }
-    const top = R[R.length - 1]; const c = [0, top[0].p[1] + 0.06, (rings[rings.length - 1][2] + rings[rings.length - 1][3]) / 2]; for (let k = 0; k < top.length; k++) tri(mats[mats.length - 1] === 'glass' ? 'cabin' : mats[mats.length - 1], c, top[(k + 1) % top.length].p, top[k].p);
+    const top = R[R.length - 1]; const c = [x, top[0].p[1] + 0.06, (rings[rings.length - 1][2] + rings[rings.length - 1][3]) / 2]; for (let k = 0; k < top.length; k++) tri(mats[mats.length - 1] === 'glass' ? 'cabin' : mats[mats.length - 1], c, top[(k + 1) % top.length].p, top[k].p);
   }
 
   /** A picture on a board: from below left, against the clock. */
@@ -85,6 +89,7 @@ export function makeKit(MATS) {
       if (s < 0) f.reverse();
       quad(m, ...f);
     }
+    if (c <= 0) return;
     for (let q = 0; q < 3; q++) for (const s of [1, -1]) for (const t of [1, -1]) {
       const [u, v] = [(q + 1) % 3, (q + 2) % 3];
       const at = (e, inU) => { const p = [0, 0, 0]; p[q] = e * (H[q] - c); p[u] = s * (H[u] - (inU ? 0 : c)); p[v] = t * (H[v] - (inU ? c : 0)); return put(p); };
@@ -116,5 +121,5 @@ export function makeKit(MATS) {
     console.log(name, 'triangles', out.position.length / 9, 'materials', out.materials.length);
   }
 
-  return { tri, quad, sheet, tube, lathe, torus, house, face, block, save };
+  return { shift, tri, quad, sheet, tube, lathe, torus, house, face, block, save };
 }
