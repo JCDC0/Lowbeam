@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { MeshBuilder } from '../render/builder.js';
-import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, plankTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
+import { asphaltTexture, concreteTexture, drawAsphaltBase, drawDustEdges, drawWornPaint, gravelTexture, laneAsphaltTexture, plainAsphaltTexture, plankTexture, riverbedTexture, shoulderTexture, sidewalkTexture, makeCanvas, canvasTexture } from '../render/textures.js';
 import { makeRng } from '../core/rng.js';
 import { padHeight } from './ground.js';
 import { SKIRT, SINK } from './roads.js';
@@ -134,7 +134,7 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
     const h = road.h[i] + lift;
     const bank = road.bank[i];
     // A dirt track opens like a funnel where it leaves the asphalt.
-    const end = road.def.cls === 'forest' ? Math.max(0, 1 - Math.min(s, p.length - s) / FUNNEL) : 0;
+    const end = road.def.cls === 'forest' && road.surface === 'gravel' ? Math.max(0, 1 - Math.min(s, p.length - s) / FUNNEL) : 0;
     const hw = road.hwAt(s) * (1 + 0.9 * end * end);
     let skirtL = road.skirt;
     let skirtR = road.skirt;
@@ -172,7 +172,8 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
       : [-(hw + skirtL), -hw, -hw / 2, 0, hw / 2, hw, hw + skirtR];
     const cL = wL ? CURB : 0;
     const cR = wR ? CURB : 0;
-    if (!inBore && road.liftAt(s) <= 1.2) {
+    const inBed = road.surface === 'riverbed' || road.surface === 'ford';
+    if (!inBore && !inBed && road.liftAt(s) <= 1.2) {
       if (skirtL > 0) {
         const dL = cols[0];
         const thL = ground.hf.at(x + lx * dL, z + lz * dL);
@@ -529,11 +530,14 @@ const FUNNEL = 11;
 
 export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   const shoulder = psxLambert({ map: shoulderTexture(), baked: true });
+  const bedMat = psxLambert({ map: riverbedTexture(), baked: true, wet: true });
   const mats = {
     asphalt: psxLambert({ map: asphaltTexture(), baked: true, wet: true }),
     gravel: psxLambert({ map: gravelTexture(), baked: true }),
     wood: psxLambert({ map: plankTexture(), baked: true, wet: true, side: THREE.DoubleSide }),
     snowGravel: psxLambert({ map: snowGravelTexture(), baked: true }),
+    riverbed: bedMat,
+    ford: bedMat,
   };
   const laneMats = new Map();
   const surfaceOf = (road) => {
@@ -565,7 +569,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
       const mid = ((r0 + r1) >> 1) % p.n;
       const key = `${Math.floor(p.x[mid] / MERGE_CELL)},${Math.floor(p.z[mid] / MERGE_CELL)},${surface.uuid}`;
       let bucket = buckets.get(key);
-      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: surface === mats.wood ? Array(4).fill(surface) : [surface, shoulder, walkMat, concrete], x: 0, z: 0, n: 0 }));
+      if (!bucket) buckets.set(key, (bucket = { geos: [], mats: surface === mats.wood || surface === bedMat ? Array(4).fill(surface) : [surface, shoulder, walkMat, concrete], x: 0, z: 0, n: 0 }));
       bucket.geos.push(geo);
       bucket.x += p.x[mid];
       bucket.z += p.z[mid];

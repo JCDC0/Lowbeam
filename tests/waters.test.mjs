@@ -441,7 +441,10 @@ test('OKU RIVER ford surface, 25 m/s limit, wet brakes at 60 % for 3 s, and civi
 
   const civil = KINDS.find((k) => !k.id.startsWith('rv-') && !k.id.startsWith('police'));
   assert.equal(mayTake(civil, { ford: true }), false);
-  assert.equal(mayTake(UNIT_BY_ID.get('police'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police'), { ford: true }), false);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-heavy'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-muscle'), { ford: true }), true);
+  assert.equal(mayTake(UNIT_BY_ID.get('police-int'), { ford: true }), true);
 });
 
 test('a car in deep water high in the mountains is put back on the road', () => {

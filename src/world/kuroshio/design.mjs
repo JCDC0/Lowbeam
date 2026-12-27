@@ -915,6 +915,91 @@ export const SHORTCUTS = [
     elev: [[0, 204.0], [89, 192.0], [300, 154.0], [435, 126.0]],
     why: 'cuts leg by leg across the upper switchbacks of DAM ROAD',
   },
+  {
+    id: 'sugi-upper', name: 'SUGI GORGE', jp: '杉沢', from: 'sc-ryoshi', to: 'sugi-sawa', surface: 'gravel', hw: 4, ford: true,
+    points: [[1740, -1700], [1630, -1690], [1490, -1710], [1360, -1810], [1255, -1910], [1190, -1975], [1142, -1968], [1147, -1943]],
+    elev: [[0, 23.4], [110, 21.0], [251, 18.0], [415, 14.5], [560, 11.2], [692, 8.95]],
+    why: 'gravel entry down from sc-ryoshi into the head of SUGI GORGE',
+  },
+  {
+    id: 'sugi-lower', name: 'SUGI GORGE', jp: '杉沢', from: 'sugi-sawa', to: 'misaki', surface: 'gravel', hw: 4, ford: true,
+    points: [[2311, -1521], [2332, -1539], [2353.5, -1555.7]],
+    elev: [[0, 5.05], [55, 5.0]],
+    why: 'gravel exit from SUGI GORGE past the expressway to MISAKI',
+  },
+  {
+    id: 'sugi-bank-1', name: 'SUGI GORGE', jp: '杉沢', from: 'sugi-sawa', to: 'sugi-sawa', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[1466, -1600], [1495, -1618], [1535, -1624], [1575, -1612], [1610, -1575]],
+    elev: [[0, 8.95], [34, 10.6], [75, 11.1], [116, 10.5], [167, 8.95]],
+    why: 'bank escape 2 m above the middle bend of SUGI GORGE and back',
+  },
+  {
+    id: 'sugi-bank-2', name: 'SUGI GORGE', jp: '杉沢', from: 'sugi-sawa', to: 'sugi-sawa', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[1980, -1551], [2015, -1580], [2060, -1588], [2105, -1580], [2131, -1551]],
+    elev: [[0, 7.25], [45, 8.8], [91, 9.35], [137, 8.7], [176, 7.25]],
+    why: 'bank escape 2 m above the lower bend of SUGI GORGE and back',
+  },
+  {
+    id: 'inaho-dote-1', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'tani', to: 'inaho-ford-1', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-1230, 1160], [-1192, 1192], [-1163, 1219]],
+    elev: [[0, 9.8], [45, 9.9], [89, 7.18]],
+    why: 'west approach from TANI to the upper INAHO ford',
+  },
+  {
+    id: 'inaho-ford-1', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-dote-1', to: 'inaho-dote-2', surface: 'ford', hw: 3.6, ford: true, priority: 2.37,
+    points: [[-1163, 1219], [-1141.5, 1207.5], [-1120, 1196]],
+    elev: [[0, 7.18], [49, 7.18]],
+    why: 'upper ford across INAHO RIVER',
+  },
+  {
+    id: 'inaho-dote-2', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-ford-1', to: 'inaho-ford-2', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-1120, 1196], [-1100, 1225], [-1088, 1265], [-1082, 1300], [-1082, 1313]],
+    elev: [[0, 7.18], [35, 10.1], [77, 10.1], [112, 9.2], [125, 7.18]],
+    why: '2.5 m levee along the left bank of INAHO RIVER between both fords',
+  },
+  {
+    id: 'inaho-ford-2', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-dote-2', to: 'inaho-dote-3', surface: 'ford', hw: 3.6, ford: true, priority: 2.37,
+    points: [[-1082, 1313], [-1106.5, 1318.5], [-1131, 1324]],
+    elev: [[0, 7.18], [50, 7.18]],
+    why: 'lower ford across INAHO RIVER',
+  },
+  {
+    id: 'inaho-dote-3', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-ford-2', to: 'inaho-dote-bridge', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-1131, 1324], [-1128, 1368], [-1115, 1418], [-1095, 1460], [-1073, 1472], [-1053.1, 1462.2]],
+    elev: [[0, 7.18], [44, 9.8], [96, 10.1], [142, 9.4], [167, 8.6], [189, 7.95]],
+    why: 'right bank approach down to the low bridge above the meeting',
+  },
+  {
+    id: 'inaho-dote-bridge', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-dote-3', to: 'inaho-dote-4', surface: 'gravel', hw: 3.4, ford: true, lowBridge: true, priority: 2.38,
+    deck: [[-1, 7.95], [40, 7.95]],
+    points: [[-1053.1, 1462.2], [-1040.5, 1454.0], [-1027.9, 1445.8]],
+    elev: [[0, 7.95], [30, 7.95]],
+    why: 'low slab bridge over INAHO RIVER above the river meeting',
+  },
+  {
+    id: 'inaho-dote-4', name: 'INAHO LEVEE', jp: '稲穂土手', from: 'inaho-dote-bridge', to: 'tani', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-1027.9, 1445.8], [-1026, 1412], [-1018, 1362], [-1012, 1301], [-1012, 1240], [-1018, 1180], [-1024, 1120], [-1026, 1060], [-1038, 1010], [-1056, 988.8]],
+    elev: [[0, 7.95], [34, 10.2], [85, 10.2], [146, 10.2], [207, 10.3], [267, 10.3], [327, 10.3], [387, 10.3], [439, 10.4], [467, 10.4]],
+    why: '2.5 m levee back along KUROGAWA to TANI',
+  },
+  {
+    id: 'oku-ford-e', name: 'OKU FORD', jp: '奥川渡り', from: 'oku', to: 'oku-ford', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-2670, -2674], [-2678, -2632], [-2712, -2612], [-2748, -2602]],
+    elev: [[0, 143.0], [43, 146.8], [82, 148.2], [120, 148.58]],
+    why: 'from OKU between onsen and ropeway down to the river ford',
+  },
+  {
+    id: 'oku-ford', name: 'OKU FORD', jp: '奥川渡り', from: 'oku-ford-e', to: 'oku-ford-n', surface: 'ford', hw: 3.6, ford: true, priority: 2.37,
+    points: [[-2748, -2602], [-2750, -2582], [-2752, -2562]],
+    elev: [[0, 148.58], [40, 148.58]],
+    why: 'across OKU RIVER at the authored ford',
+  },
+  {
+    id: 'oku-ford-n', name: 'OKU FORD', jp: '奥川渡り', from: 'oku-ford', to: 'shiramine', surface: 'gravel', hw: 3.4, ford: true,
+    points: [[-2752, -2562], [-2765, -2526], [-2815, -2505], [-2875, -2486], [-2958, -2468]],
+    elev: [[0, 148.58], [38, 149.0], [92, 149.2], [155, 149.4], [240, 151.4]],
+    why: 'along the north bank of OKU RIVER up to SHIRAMINE PASS',
+  },
 ];
 
 /** Notes on the bumps above: the landing is clear and near straight for 120 m either way. */
@@ -1025,6 +1110,10 @@ export const RIVERS = [
       [-2778.0, -30.0, 112.0, 2.5],
     ] },
   { id: 'inaho-river', name: 'INAHO RIVER', jp: '稲穂川', depth: 1.3, bank: 12, spread: 3,
+    fords: [
+      { at: [-1141.5, 1207.5], half: 14, depth: 0.42 },
+      { at: [-1106.5, 1318.5], half: 14, depth: 0.42 },
+    ],
     points: [
       [-2150, -146, 169.4, 5], [-2126, -127, 149.5, 5], [-2101, -108, 140.3, 5], [-2073, -89, 135.2, 5], [-2047, -76, 131.7, 5], [-2019, -64, 129.3, 5],
       [-1990, -54, 128.2, 5], [-1961, -45, 128.1, 5], [-1933, -38, 127.8, 5], [-1904, -35, 127.1, 5], [-1868, -33, 125.6, 5], [-1839, -28, 124.5, 5],

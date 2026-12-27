@@ -347,6 +347,18 @@ export class RoadNetwork {
   buildProfile(r) {
     const p = r.path;
     const n = p.n;
+    const elev = /** @type {number[][] | undefined} */ (/** @type {any} */ (r.def).elev);
+    if ((r.surface === 'riverbed' || r.surface === 'ford' || r.def.lowBridge) && elev?.length) {
+      let k = 0;
+      for (let i = 0; i < n; i++) {
+        const s = i * p.step;
+        while (k + 2 < elev.length && s > elev[k + 1][0]) k++;
+        const [a, b] = [elev[k], elev[k + 1]];
+        const t = Math.max(0, Math.min(1, (s - a[0]) / Math.max(1e-6, b[0] - a[0])));
+        r.h[i] = a[1] + (b[1] - a[1]) * t;
+      }
+      return;
+    }
     const raw = new Float32Array(n);
     for (let i = 0; i < n; i++) raw[i] = blurredHeight(p.x[i], p.z[i]);
     const k = Math.max(1, Math.round((r.def.smooth || 20) / p.step));
@@ -506,7 +518,9 @@ export class RoadNetwork {
       // Underground stretches never snap to surface roads crossing the mountain above them.
       if (r.bores.length && r.boreAt(i * p.step)) continue;
       if (this.query(p.x[i], p.z[i], hit, 1.5, r.priority) && hit.road !== r) {
-        if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i])) continue;
+        const bedSnap = hit.road.surface === 'riverbed' && !r.def.ford && Math.abs(hit.road.heightAt(hit.s) - r.h[i]) > 3;
+        const bedAvoid = r.surface === 'riverbed' && Math.abs(hit.road.heightAt(hit.s) - r.h[i]) > 3;
+        if (hit.road.def.cls === 'ramp' || pastEnd(hit.road, hit.s, p.x[i], p.z[i]) || bedSnap || bedAvoid) continue;
         delta[i] = hit.road.heightAt(hit.s) - r.h[i];
         fixed[i] = 1;
         if (hit.edge <= -hit.road.walk) hard[i] = 1;
@@ -1109,6 +1123,7 @@ export class RoadNetwork {
       best[r.index] = Infinity;
       const h = r.path.refine(bi, x, z, this._hit);
       if (r.bores.length > 0 && r.boreAt(h.s)) continue;
+      if (r.def.lowBridge || r.surface === 'ford' || r.surface === 'riverbed') continue;
       // Past the end of an open road `d` is only the sideways part of the distance, which would
       // carve a trench at the end road's height straight on into the land beyond it.
       const edge = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z)) - r.hwAt(h.s) - r.walk;
