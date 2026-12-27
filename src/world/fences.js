@@ -1037,10 +1037,10 @@ function enforceLaneClearance(loops, roadIndex) {
   return { pushed, subdivided };
 }
 
-/** Whether a step of fence would stand across a tunnel's mouth. All others stay, up to the headwall, or one drives round it and off into the country. @param {import('./ground.js').Portal[]} portals @param {number} x @param {number} z */
-const inMouth = (portals, x, z) => portals.some((p) => {
+/** Whether a step of fence would stand across a tunnel's mouth. All others stay, up to the headwall, or one drives round it and off into the country. On the mountain over it the fence runs on. @param {import('./ground.js').Portal[]} portals @param {number} x @param {number} z @param {number} y */
+const inMouth = (portals, x, z, y) => portals.some((p) => {
   const [dx, dz, fx, fz] = [x - p.x, z - p.z, Math.sin(p.yaw), Math.cos(p.yaw)];
-  return Math.abs(dx * fx + dz * fz) < 14 && Math.abs(dx * fz - dz * fx) < p.hw + BORE.wall + 0.5;
+  return y < p.h + BORE.roof && Math.abs(dx * fx + dz * fz) < 14 && Math.abs(dx * fz - dz * fx) < p.hw + BORE.wall + 0.5;
 });
 
 /**
@@ -1122,7 +1122,7 @@ export function placeFences(ground, boxes, opts = {}) {
         continue;
       }
       const yMid = (ay + by) * 0.5;
-      if (inMouth(ground.portals, (ax + bx) * 0.5, (az + bz) * 0.5) || solidTest(ax, az, bx, bz, yMid)) {
+      if (inMouth(ground.portals, (ax + bx) * 0.5, (az + bz) * 0.5, yMid) || solidTest(ax, az, bx, bz, yMid)) {
         droppedSolid++;
         raw[i] = null;
         continue;
