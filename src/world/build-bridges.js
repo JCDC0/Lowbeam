@@ -19,9 +19,10 @@ import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { concreteTexture } from '../render/textures.js';
 import { SKIRT, SINK, ELEVATED } from './roads.js';
+import { LOW_SLAB, SLAB_DROP } from './river-bridges.js';
 
 /** Thickness of the slab under the road surface. */
-const SLAB = 1.25;
+export const SLAB = SLAB_DROP - SINK;
 const PARAPET_HEIGHT = 0.95;
 const PARAPET_THICK = 0.45;
 /** A plank way's edge beams (m down from the planks), the path steps between two pairs of piles, and a pile's radius. */
@@ -73,9 +74,32 @@ export function buildBridges(bridges, ground, grid) {
       }
       continue;
     }
+    if (br.kind === 'low') {
+      const edge = (k) => width(k) + 0.5;
+      for (let i = br.i0; i < br.i1; i++) {
+        const j = i + 1;
+        const uA = (i * p.step) / 4;
+        const uB = (j * p.step) / 4;
+        b.quad('c', at(i, -edge(i), top(i) + 0.008), at(j, -edge(j), top(j) + 0.008), at(j, edge(j), top(j) + 0.008), at(i, edge(i), top(i) + 0.008), [uA, 0, uB, 1]);
+        b.quad('u', at(i, -edge(i), top(i) - LOW_SLAB), at(j, -edge(j), top(j) - LOW_SLAB), at(j, edge(j), top(j) - LOW_SLAB), at(i, edge(i), top(i) - LOW_SLAB), [uA, 0, uB, 1]);
+        for (const side of [1, -1]) {
+          const dTop = (k) => side * edge(k);
+          const dBot = (k) => side * (edge(k) + 0.2);
+          b.quad('c', at(i, dBot(i), top(i) - LOW_SLAB), at(j, dBot(j), top(j) - LOW_SLAB), at(j, dTop(j), top(j) + 0.008), at(i, dTop(i), top(i) + 0.008), [uA, 0, uB, 0.3]);
+        }
+        if ((i - br.i0) % 4 === 0 && i > br.i0) {
+          const foot = Math.min(groundAt(i, 0), top(i) - LOW_SLAB) - 0.5;
+          const mid = (top(i) - LOW_SLAB + foot) * 0.5;
+          b.push(p.x[i], mid, p.z[i], Math.atan2(p.tx[i], p.tz[i]));
+          b.box('c', 0, 0, 0, width(i) * 1.8, top(i) - LOW_SLAB - foot, 0.7);
+          b.pop();
+        }
+      }
+      continue;
+    }
     for (let i = br.i0; i < br.i1; i++) {
       const j = i + 1;
-      const elevated = road.lift[i] > ELEVATED - 0.3 || road.lift[j] > ELEVATED - 0.3;
+      const elevated = road.lift[i] > ELEVATED - 0.3 || road.lift[j] > ELEVATED - 0.3 || !!br.river;
       const uA = (i * p.step) / 4;
       const uB = (j * p.step) / 4;
       const median = road.def.median || 0;
@@ -95,8 +119,8 @@ export function buildBridges(bridges, ground, grid) {
         const lowJ = Math.max(groundAt(j, dEdge(j)) - 0.15, top(j) - SINK - SLAB);
         b.quad('c', at(i, dEdge(i), lowI), at(j, dEdge(j), lowJ), at(j, dEdge(j), top(j) - SINK), at(i, dEdge(i), top(i) - SINK), [uA, 0, uB, 1]);
         if (br.open[side > 0 ? 0 : 1][i - br.i0]) continue;
-        const dOut = (k) => side * (width(k) + 0.05);
-        const dIn = (k) => side * (width(k) + 0.05 - PARAPET_THICK);
+        const dOut = (k) => side * (width(k) + (br.river ? 0.05 + PARAPET_THICK : 0.05));
+        const dIn = (k) => side * (width(k) + (br.river ? 0.05 : 0.05 - PARAPET_THICK));
         b.quad('c', at(i, dOut(i), top(i)), at(j, dOut(j), top(j)), at(j, dOut(j), top(j) + PARAPET_HEIGHT), at(i, dOut(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
         b.quad('c', at(i, dIn(i), top(i)), at(j, dIn(j), top(j)), at(j, dIn(j), top(j) + PARAPET_HEIGHT), at(i, dIn(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.4]);
         b.quad('c', at(i, dIn(i), top(i) + PARAPET_HEIGHT), at(j, dIn(j), top(j) + PARAPET_HEIGHT), at(j, dOut(j), top(j) + PARAPET_HEIGHT), at(i, dOut(i), top(i) + PARAPET_HEIGHT), [uA, 0, uB, 0.2]);
@@ -105,6 +129,18 @@ export function buildBridges(bridges, ground, grid) {
         const d0 = (k) => (twin ? far(k) : -(width(k) + SKIRT));
         const d1 = (k) => width(k) + SKIRT;
         b.quad('u', at(i, d0(i), top(i) - SINK - SLAB), at(j, d0(j), top(j) - SINK - SLAB), at(j, d1(j), top(j) - SINK - SLAB), at(i, d1(i), top(i) - SINK - SLAB), [uA, 0, uB, 1]);
+      }
+    }
+    for (const sp of br.riverSpans || []) {
+      for (const sEnd of [sp.s0, sp.s1]) {
+        const k = Math.max(0, Math.min(p.n - 1, Math.round(sEnd / p.step)));
+        const yTop = top(k) - SINK - SLAB;
+        const yBot = Math.min(groundAt(k, 0), yTop) - 2.0;
+        const h = yTop - yBot;
+        if (h < 0.3) continue;
+        b.push(p.x[k], yBot + h * 0.5, p.z[k], Math.atan2(p.tx[k], p.tz[k]));
+        b.box('c', 0, 0, 0, (width(k) + SKIRT) * 2, h, 1.2);
+        b.pop();
       }
     }
     for (const pier of br.piers) {
