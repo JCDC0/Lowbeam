@@ -590,7 +590,7 @@ export const ROADS = [
     id: 'port-tala', name: 'TALA PORT ROAD', jp: 'タラ港通り', cls: 'arterial', surface: 'asphalt',
     hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
     points: [
-      [-2185, 2897.4], [-2210, 2942], [-2238, 2990], [-2272, 3040], [-2318, 3066.4], [-2378, 3073.6], [-2450, 3082.2], [-2556.5, 3095], [-2765, 3120],
+      [-2185, 2897.4], [-2214, 2940], [-2240, 2982], [-2266, 3022], [-2290, 3050], [-2318, 3066.4], [-2378, 3073.6], [-2450, 3082.2], [-2556.5, 3095], [-2765, 3120],
     ],
     elev: [[0, 4.16], [130, 2.7], [215, 1.8], [680, 1.8]],
   },
@@ -863,9 +863,9 @@ export const SHORTCUTS = [
   },
   {
     id: 'sc-nishiura', name: 'NISHIURA SHORE TRACK', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'gravel', hw: 3.2,
-    points: [[-3720, 1750], [-3560, 1690], [-3380, 1690], [-3270, 1725], [-3206, 1751]],
-    elev: [[0, 1.8], [540, 10.9]],
-    why: 'second way out of NISHIURA fishing port, to the side streets of MINATO-DORI',
+    points: [[-3720, 1750], [-3560, 1690], [-3400, 1640], [-3260, 1615], [-3176, 1660], [-3116, 1699]],
+    elev: [[0, 1.8], [640, 13.1]],
+    why: 'second way out of NISHIURA fishing port to MINATO-DORI',
   },
   {
     id: 'sc-kiri3', name: 'KIRI CHUTE', jp: '霧の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
