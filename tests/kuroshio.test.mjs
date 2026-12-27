@@ -658,13 +658,15 @@ test('every fence line is closed or ends at sea below -0.9 m or inside a solid b
 test('a flood of 1 m steps from every road never reaches open country', () => {
   /** A body 1.1 m wide, far narrower than any car, against the game's own colliders. */
   const solid = new Colliders([], fencedWorld.boxes);
-  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y));
+  // The flood walks on the ground. In a tunnel that is the mountain over it, where nobody gets from the road.
+  const inTunnel = (x, z) => g.roads.boreRoofAt(x, z) > -Infinity;
+  const blocked = (x, z, y) => g.hf.at(x, z) < WATER_LEVEL - 0.9 || Boolean(solid.probe(x, z, 0.55, y)) || inTunnel(x, z);
   const seeds = [];
   for (const r of g.roads.roads) {
     for (let s = 20; s < r.path.length - 20; s += Math.max(40, r.path.length / 8)) {
       if (r.lifted && r.liftAt(s) > 1.2) continue;
       const q = r.path.sample(s);
-      if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3) continue;
+      if (g.hf.at(q.x, q.z) < WATER_LEVEL - 0.3 || r.boreAt(s)) continue;
       seeds.push({ x: Math.round(q.x), z: Math.round(q.z), y: g.hf.at(q.x, q.z), road: r.id });
     }
   }
