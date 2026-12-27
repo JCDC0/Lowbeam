@@ -8,7 +8,6 @@ TALA (Jc: a slum area, a region other than Japan), a Filipino quarter on the hil
 - Flags over the avenue, washing across the alleys, a church with a blue cross, a court, stalls and crates that fly when one drives through.
 - Jeepneys that stop at the curb and tricycles that fly far, here and nowhere else.
 - In an alley, out of sight, the police lose you as fast as under a bridge. The garage is called VULCANIZING.
-- The pavement of a crossing goes down to the land right at the road's edge, on the whole map: a fifth less of it hangs over the ground.
 
 ## 0.72.0 (2026-12-27)
 
