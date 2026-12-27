@@ -1522,3 +1522,26 @@ test('a unit that drives free leaves no ghost on the lane behind it', () => {
   assert.ok(!traffic.crowded(lane, 345, 10), 'nobody can turn in');
   assert.ok(traffic.leader(next, drive.car.state).gap > 40, 'one stops behind nobody');
 });
+
+test('whoever scrapes along the mouth of a tunnel stays beside its wing wall and does not land on the mountain', () => {
+  const s = drive.car.state;
+  for (const p of ground.portals) {
+    const [rx, rz, fx, fz] = [Math.cos(p.yaw), -Math.sin(p.yaw), Math.sin(p.yaw), Math.cos(p.yaw)];
+    for (const side of [1, -1]) {
+      const wing = side * (p.hw + 3.6);
+      assert.ok(drive.colliders.probe(p.x + fx * 12 + rx * wing, p.z + fz * 12 + rz * wing, 0.05, p.h + 0.5), 'one drives through the wing wall');
+      for (const [d, v] of [[5.5, 12], [7, 30]]) {
+        drive.car.place(p.x + fx * 24 + rx * d * side, p.z + fz * 24 + rz * d * side, p.yaw + Math.PI - 0.15 * side, drive.ground, p.h + 1.5);
+        Object.assign(s, { vx: Math.sin(s.yaw) * v, vz: Math.cos(s.yaw) * v, speed: v, hull: 1 });
+        driver.pedals = { throttle: 0.6 };
+        let last = s.y;
+        for (let i = 0; i < 90; i++) {
+          drive.traffic.agents.length = 0;
+          run(1 / 60);
+          assert.ok(Math.abs(s.y - last) < 1, `${p.road.id} ${p.s.toFixed(0)}, ${d * side} m off at ${v} m/s: from ${last.toFixed(1)} to ${s.y.toFixed(1)} m`);
+          last = s.y;
+        }
+      }
+    }
+  }
+});
