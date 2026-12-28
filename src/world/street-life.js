@@ -6,6 +6,8 @@
  */
 
 import { makeRng } from '../core/rng.js';
+import { bentTube, capsulePlate, chamferBox, taperedPost } from './fittings.js';
+import { HANBIT_NAME, HANBIT_SIDE_SIGNS, HANBIT_TENT_SIGNS } from './kuroshio/hanbit-signs.js';
 
 /** @typedef {import('./scatter.js').Circle} Circle */
 /** @typedef {import('./scatter.js').Box} Box */
@@ -22,26 +24,31 @@ import { makeRng } from '../core/rng.js';
 /** @typedef {{ x: number, y: number, z: number, lightIndex: number }} WelderSpot */
 /**
  * @typedef {{
- *   type: 'box' | 'cyl' | 'sphere' | 'quad' | 'tri' | 'line' | 'flag' | 'sign' | 'weld',
+ *   type: 'box' | 'cyl' | 'sphere' | 'quad' | 'tri' | 'line' | 'flag' | 'sign' | 'weld' | 'tube' | 'capsule' | 'chamfer' | 'mesh',
  *   part: 'solid' | 'glow' | 'cross' | 'cloth' | 'sign' | 'weld' | 'line' | 'ground',
  *   color: number,
  *   x?: number, y?: number, z?: number, sx?: number, sy?: number, sz?: number,
  *   r?: number, r2?: number, len?: number, sides?: number, axis?: 'x' | 'y' | 'z',
  *   a?: V3, b?: V3, c?: V3, d?: V3, sway?: number[], phase?: number, text?: string,
  *   bg?: string, border?: string, ink?: string, vertical?: boolean, double?: boolean,
- *   rotX?: number, rotY?: number, rotZ?: number, hung?: boolean
+ *   rotX?: number, rotY?: number, rotZ?: number, hung?: boolean,
+ *   pts?: V3[], radii?: number | number[], caps?: boolean,
+ *   ch?: number, topBevel?: number, bottomBevel?: number, top?: boolean, bottom?: boolean, steps?: number,
+ *   tris?: number[], rounded?: number, frameColor?: number, litFrame?: boolean, framePart?: 'solid' | 'glow',
+ *   front?: boolean, back?: boolean, showSides?: boolean
  * }} LifeShape
  */
 /**
  * @typedef {{
- *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs' | 'firecrackers',
+ *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs' | 'firecrackers' | 'hansigns' | 'tent' | 'wires' | 'claws' | 'arch',
  *   x: number, y: number, z: number, yaw: number, seed: number,
  *   shapes: LifeShape[], circles: Circle[], boxes: Box[], lights: BakeLight[],
- *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number, firecrackerId?: number
+ *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number, firecrackerId?: number,
+ *   smoke?: V3[]
  * }} PlacedLife
  */
 
-export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs', 'firecrackers']);
+export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs', 'firecrackers', 'hansigns', 'tent', 'wires', 'claws', 'arch']);
 export const BANDERITAS_COLORS = [0xe63028, 0xf5c418, 0x1e78d6, 0x26a856, 0xe84ca2];
 export const CHURCH_CROSS_RANGE = 600;
 export const RYUMON_GATE_TEXT = '龍門街';
@@ -873,6 +880,769 @@ export function firecrackers(place) {
   return out;
 }
 
+/**
+ * Returns a CCW rounded rectangle outline in the XY plane (seen from +Z).
+ * @param {number} w @param {number} h @param {number} radius @param {number} [steps]
+ * @returns {[number, number][]}
+ */
+export function roundedRectOutline(w, h, radius, steps = 4) {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const r = Math.max(0.005, Math.min(radius, hw * 0.48, hh * 0.48));
+  /** @type {[number, number, number][]} */
+  const corners = [
+    [hw - r, -hh + r, -Math.PI * 0.5],
+    [hw - r, hh - r, 0],
+    [-hw + r, hh - r, Math.PI * 0.5],
+    [-hw + r, -hh + r, Math.PI],
+  ];
+  /** @type {[number, number][]} */
+  const pts = [];
+  for (const [cx, cy, a0] of corners) {
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + (i / steps) * (Math.PI * 0.5);
+      pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+    }
+  }
+  return pts;
+}
+
+/**
+ * Emits a closed rounded-rectangle prism centered at `(cx, cy, cz)` with outward winding.
+ * @param {import('./fittings.js').Builder} b @param {string} key
+ * @param {number} cx @param {number} cy @param {number} cz
+ * @param {number} w @param {number} h @param {number} d @param {number} radius @param {number} [steps]
+ */
+function roundedRectPrism(b, key, cx, cy, cz, w, h, d, radius, steps = 4) {
+  const outline = roundedRectOutline(w, h, radius, steps);
+  const z0 = cz - d * 0.5;
+  const z1 = cz + d * 0.5;
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const p0 = outline[i];
+    const p1 = outline[(i + 1) % n];
+    b.quad(key, [cx + p0[0], cy + p0[1], z0], [cx + p1[0], cy + p1[1], z0], [cx + p1[0], cy + p1[1], z1], [cx + p0[0], cy + p0[1], z1]);
+    b.tri(key, [cx, cy, z1], [cx + p0[0], cy + p0[1], z1], [cx + p1[0], cy + p1[1], z1]);
+    b.tri(key, [cx, cy, z0], [cx + p1[0], cy + p1[1], z0], [cx + p0[0], cy + p0[1], z0]);
+  }
+}
+
+/** @returns {import('./fittings.js').Builder & { tris: number[] }} */
+function triCollector() {
+  /** @type {number[]} */
+  const tris = [];
+  return {
+    tris,
+    color: 0xffffff,
+    setColor() {
+      return this;
+    },
+    tri(_k, a, b, c) {
+      tris.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+      return this;
+    },
+    quad(_k, a, b, c, d) {
+      tris.push(
+        a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+        a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2],
+      );
+      return this;
+    },
+  };
+}
+
+/**
+ * Tessellates a pure fitting `LifeShape` (`tube`, `capsule`, `chamfer`, `mesh`, or rounded `sign` frame)
+ * into flat outward-wound triangles `[ax,ay,az, bx,by,bz, cx,cy,cz, ...]` in shape-local space.
+ * @param {LifeShape} s
+ * @returns {number[]}
+ */
+export function shapeTris(s) {
+  if (s.type === 'mesh') return s.tris ?? [];
+  const col = triCollector();
+  if (s.type === 'tube' && s.pts && s.pts.length >= 2) {
+    bentTube(col, 'k', s.pts, s.radii ?? s.r ?? 0.05, s.sides ?? 10, {
+      capStart: s.caps !== false,
+      capEnd: s.caps !== false,
+    });
+    return col.tris;
+  }
+  if (s.type === 'capsule') {
+    capsulePlate(col, 'k', 0, 0, 0, s.sx ?? 1, s.sy ?? 0.4, s.sz ?? 0.16, s.steps ?? 6, {
+      front: s.front !== false,
+      back: s.back !== false,
+      sides: s.showSides !== false,
+    });
+    return col.tris;
+  }
+  if (s.type === 'chamfer') {
+    chamferBox(col, 'k', 0, 0, 0, s.sx ?? 1, s.sy ?? 1, s.sz ?? 1, s.ch ?? 0.04, {
+      top: s.top !== false,
+      bottom: s.bottom !== false,
+      topBevel: s.topBevel ?? 0,
+      bottomBevel: s.bottomBevel ?? 0,
+    });
+    return col.tris;
+  }
+  if (s.type === 'sign' && s.rounded) {
+    roundedRectPrism(col, 'k', 0, 0, 0, s.sx ?? 0.8, s.sy ?? 1.5, s.sz ?? 0.22, s.rounded, s.steps ?? 4);
+    return col.tris;
+  }
+  return col.tris;
+}
+
+/** @param {LifeShape[]} shapes @param {'solid' | 'glow'} part @param {number} color @param {V3[]} pts @param {number} r @param {number} [sides] @param {boolean} [caps] */
+function addTube(shapes, part, color, pts, r, sides = 10, caps = true) {
+  shapes.push({ type: 'tube', part, color, pts, r, sides, caps });
+}
+
+/** @param {LifeShape[]} shapes @param {'solid' | 'glow'} part @param {number} color @param {number} x @param {number} y @param {number} z @param {number} y1 @param {number} r0 @param {number} r1 @param {number} [sides] @param {boolean} [capTop] */
+function addTaperedPost(shapes, part, color, x, y, z, y1, r0, r1, sides = 10, capTop = false) {
+  const col = triCollector();
+  taperedPost(col, 'k', x, y, z, y1, r0, r1, sides, { capBottom: false, capTop });
+  shapes.push({ type: 'mesh', part, color, tris: col.tris });
+}
+
+/** Adds a low-poly rounded plush blob (10 sides around, 2 height bands) for claw machines. @param {LifeShape[]} shapes @param {number} color @param {number} cx @param {number} cy @param {number} cz @param {number} r */
+function addPlush(shapes, color, cx, cy, cz, r) {
+  const tris = /** @type {number[]} */ ([]);
+  const sides = 10;
+  /** @type {V3} */
+  const top = [cx, cy + r * 1.15, cz];
+  /** @type {V3} */
+  const bot = [cx, cy - r * 0.72, cz];
+  /** @type {V3[]} */
+  const ring = [];
+  for (let i = 0; i < sides; i++) {
+    const a = (i / sides) * Math.PI * 2;
+    ring.push([cx + Math.cos(a) * r, cy, cz + Math.sin(a) * r]);
+  }
+  for (let i = 0; i < sides; i++) {
+    const j = (i + 1) % sides;
+    tris.push(...ring[j], ...ring[i], ...top, ...ring[i], ...ring[j], ...bot);
+  }
+  shapes.push({ type: 'mesh', part: 'glow', color, tris });
+}
+
+/** @param {number[]} tris @param {V3} a @param {V3} b @param {V3} c @param {V3} d */
+function pushQuadArr(tris, a, b, c, d) {
+  tris.push(
+    a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2],
+    a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2],
+  );
+}
+
+const HANBIT_SIGN_PALETTES = [
+  { bg: '#ff2a8a', border: '#ffd4eb', ink: '#180610', glow: 0xff469c },
+  { bg: '#160b18', border: '#ff2e90', ink: '#ff70ba', glow: 0xff3b94 },
+  { bg: '#14e0f4', border: '#c6fbff', ink: '#061c24', glow: 0x3ef0ff },
+  { bg: '#081e28', border: '#1ee6ff', ink: '#74f4ff', glow: 0x24e8ff },
+  { bg: '#ffe028', border: '#fff6b8', ink: '#1e1404', glow: 0xffe44a },
+  { bg: '#221506', border: '#ffda24', ink: '#ffe660', glow: 0xffd838 },
+  { bg: '#f6f8fc', border: '#263448', ink: '#d61c24', glow: 0xe8f2ff },
+  { bg: '#e6242c', border: '#ffd8da', ink: '#fffaf4', glow: 0xff4a52 },
+  { bg: '#f6f4ee', border: '#ff2b8a', ink: '#10141c', glow: 0xfff8f0 },
+  { bg: '#d81c28', border: '#ffde40', ink: '#1a0608', glow: 0xff3840 },
+];
+
+/**
+ * Stacked illuminated HANBIT sidewalk sign tower: 3 to 5 rounded lightboxes (0.8 x 1.5 m)
+ * starting at 3.2 m clear height up to at most 12 m on a tapered steel post with brackets.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function hansigns(place) {
+  const out = blank(place, 'hansigns');
+  const rng = makeRng((place.seed ?? 1) ^ 0x4a11b7);
+  const dir = place.side ?? 1;
+  const count = rng.int(3, 5);
+  const sy = 1.5;
+  const sx = 0.8;
+  const sz = 0.22;
+  const minBottom = 3.2;
+  const maxTop = 12.0;
+  const step = count === 5 ? 1.825 : count === 4 ? 1.98 : 2.1;
+  const postTop = Math.min(maxTop, minBottom + (count - 1) * step + sy) + 0.35;
+
+  addTaperedPost(out.shapes, 'solid', 0x3b424c, 0, 0, 0, postTop, 0.115, 0.068, 10);
+  out.shapes.push(
+    { type: 'cyl', part: 'solid', color: 0x5c646e, x: 0, y: 0.16, z: 0, r: 0.21, r2: 0.15, len: 0.32, sides: 12, axis: 'y' },
+    { type: 'cyl', part: 'solid', color: 0x525a66, x: 0, y: postTop + 0.04, z: 0, r: 0.085, r2: 0.04, len: 0.1, sides: 10, axis: 'y', caps: false },
+  );
+  out.circles.push(worldCircle(place, 0, 0, 0, 0.17, 0, postTop));
+
+  const palStart = rng.int(0, HANBIT_SIGN_PALETTES.length - 1);
+  const textStart = rng.int(0, HANBIT_SIDE_SIGNS.length - 1);
+  let litColor = [1.0, 0.4, 0.72];
+
+  for (let i = 0; i < count; i++) {
+    const cy = Math.min(maxTop - sy * 0.5, minBottom + sy * 0.5 + i * step);
+    const pal = HANBIT_SIGN_PALETTES[(palStart + i * 3) % HANBIT_SIGN_PALETTES.length];
+    const text = HANBIT_SIDE_SIGNS[(textStart + i * 5) % HANBIT_SIDE_SIGNS.length];
+    const px = dir * 0.64;
+
+    if (i === 1) {
+      const hex = pal.glow;
+      litColor = [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
+    }
+
+    for (const dy of [-0.46, 0.46]) {
+      const by = cy + dy;
+      addTube(out.shapes, 'solid', 0x454d58, [
+        [0, by, 0],
+        [dir * 0.28, by, 0],
+      ], 0.032, 10, false);
+    }
+
+    out.shapes.push({
+      type: 'sign',
+      part: 'sign',
+      text,
+      color: 0xffffff,
+      bg: pal.bg,
+      border: pal.border,
+      ink: pal.ink,
+      frameColor: pal.glow,
+      framePart: 'glow',
+      rounded: 0.12,
+      steps: 2,
+      vertical: true,
+      double: true,
+      x: px,
+      y: cy,
+      z: 0,
+      sx,
+      sy,
+      sz,
+    });
+  }
+
+  if (place.lit !== false) {
+    out.lights.push(worldLight(
+      place,
+      dir * 0.85,
+      Math.min(7.5, minBottom + sy + 1.1),
+      0,
+      [litColor[0] * 1.9, litColor[1] * 1.9, litColor[2] * 1.9],
+      11,
+      0,
+    ));
+  }
+  return out;
+}
+
+/**
+ * Korean street food tent (pojangmacha): 5 x 3 m footprint, orange or red sagging tarp roof on
+ * bent 10-sided steel poles, rolled-up front curtain, glowing translucent vinyl side panels,
+ * counter with two 16-sided steaming pots, six round stools, sagging bulb wire, and a sign from
+ * `HANBIT_TENT_SIGNS`. Local `+Z` faces the road; solid as a whole.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function tent(place) {
+  const out = blank(place, 'tent');
+  const rng = makeRng((place.seed ?? 1) ^ 0x7e47a1);
+  const hw = 2.5;
+  const hd = 1.5;
+  const eaveBack = 2.28;
+  const eaveFront = 2.4;
+  const ridgeY = 2.88;
+  const isOrange = rng.chance(0.68);
+  const tarpMain = isOrange ? 0xe85c18 : 0xc82820;
+  const tarpAlt = isOrange ? 0xd44a12 : 0xb21e18;
+  const tarpUnder = isOrange ? 0xff9e52 : 0xe86452;
+  const signText = HANBIT_TENT_SIGNS[rng.int(0, HANBIT_TENT_SIGNS.length - 1)];
+
+  const ribXs = [-2.4, -0.8, 0.8, 2.4];
+  const steel = 0x5d6670;
+  const darkSteel = 0x353b42;
+
+  const roofAt = (/** @type {number} */ x, /** @type {number} */ v) => {
+    const z = -hd + v * (hd * 2);
+    const eave = eaveBack + (eaveFront - eaveBack) * v;
+    const arch = Math.sin(v * Math.PI) * (ridgeY - eave);
+    const bayPos = ((x + 2.4) / 1.6) % 1;
+    const bp = bayPos < 0 ? bayPos + 1 : bayPos;
+    const sag = -0.1 * Math.sin(bp * Math.PI) * Math.sin(v * Math.PI);
+    return /** @type {V3} */ ([x, eave + arch + sag, z]);
+  };
+
+  for (const rx of ribXs) {
+    /** @type {V3[]} */
+    const ribPts = [];
+    ribPts.push([rx, 0, -hd + 0.08]);
+    ribPts.push([rx, eaveBack - 0.1, -hd + 0.08]);
+    const isOuter = rx === -2.4 || rx === 2.4;
+    const archSteps = isOuter ? 4 : 2;
+    for (let j = 0; j <= archSteps; j++) {
+      const p = roofAt(rx, j / archSteps);
+      ribPts.push([p[0], p[1] - 0.035, p[2]]);
+    }
+    ribPts.push([rx, eaveFront - 0.1, hd - 0.08]);
+    if (isOuter) ribPts.push([rx, 0, hd - 0.08]);
+    addTube(out.shapes, 'solid', steel, ribPts, 0.034, 10, false);
+  }
+  addTube(out.shapes, 'solid', darkSteel, [[-2.46, ridgeY - 0.04, 0], [2.46, ridgeY - 0.04, 0]], 0.028, 10, false);
+  addTube(out.shapes, 'solid', darkSteel, [[-2.46, eaveFront - 0.06, hd - 0.08], [2.46, eaveFront - 0.06, hd - 0.08]], 0.026, 10, false);
+  addTube(out.shapes, 'solid', darkSteel, [[-2.46, eaveBack - 0.06, -hd + 0.08], [2.46, eaveBack - 0.06, -hd + 0.08]], 0.026, 10, false);
+
+  /** @type {number[]} */
+  const roofOutA = [];
+  /** @type {number[]} */
+  const roofOutB = [];
+  /** @type {number[]} */
+  const roofIn = [];
+  const nx = 6;
+  const nz = 3;
+  for (let i = 0; i < nx; i++) {
+    const x0 = -hw + (i / nx) * (hw * 2);
+    const x1 = -hw + ((i + 1) / nx) * (hw * 2);
+    const dst = Math.floor(i / 2) % 2 === 0 ? roofOutA : roofOutB;
+    for (let j = 0; j < nz; j++) {
+      const v0 = j / nz;
+      const v1 = (j + 1) / nz;
+      const a = roofAt(x0, v0);
+      const b = roofAt(x1, v0);
+      const c = roofAt(x1, v1);
+      const d = roofAt(x0, v1);
+      pushQuadArr(dst, d, c, b, a);
+      pushQuadArr(roofIn, [a[0], a[1] - 0.02, a[2]], [b[0], b[1] - 0.02, b[2]], [c[0], c[1] - 0.02, c[2]], [d[0], d[1] - 0.02, d[2]]);
+    }
+  }
+  out.shapes.push(
+    { type: 'mesh', part: 'solid', color: tarpMain, tris: roofOutA },
+    { type: 'mesh', part: 'solid', color: tarpAlt, tris: roofOutB },
+    { type: 'mesh', part: 'glow', color: tarpUnder, tris: roofIn },
+  );
+
+  /** @type {number[]} */
+  const backTarp = [];
+  for (let i = 0; i < nx; i++) {
+    const x0 = -hw + (i / nx) * (hw * 2);
+    const x1 = -hw + ((i + 1) / nx) * (hw * 2);
+    const top0 = roofAt(x0, 0);
+    const top1 = roofAt(x1, 0);
+    const fold0 = Math.sin(i * 1.4) * 0.04;
+    const fold1 = Math.sin((i + 1) * 1.4) * 0.04;
+    pushQuadArr(backTarp, [x1, 0.06, -hd + fold1], [x0, 0.06, -hd + fold0], top0, top1);
+    pushQuadArr(backTarp, [x0, 0.06, -hd + fold0 + 0.015], [x1, 0.06, -hd + fold1 + 0.015], [top1[0], top1[1], top1[2] + 0.015], [top0[0], top0[1], top0[2] + 0.015]);
+  }
+  out.shapes.push({ type: 'mesh', part: 'solid', color: tarpAlt, tris: backTarp });
+
+  // The sides: a skirt of the tarp, over it clear vinyl in panels, bright under the bulbs and dim at the counter, with the shadows of who eats inside.
+  const vinyl = isOrange ? [0x9c5420, 0xc47a34, 0xeaa854] : [0x9c4a2a, 0xc46c40, 0xe89a60];
+  const bands = [0.27, 0.5, 0.75, 1];
+  /** @type {number[][]} */
+  const glass = [[], [], []];
+  /** @type {number[]} */
+  const seams = [];
+  /** @type {number[]} */
+  const shades = [];
+  for (const side of [-1, 1]) {
+    const at = (/** @type {number} */ v, /** @type {number} */ t, /** @type {number} */ out_ = 0) => {
+      const top = roofAt(side * hw, v);
+      return /** @type {V3} */ ([side * (hw - 0.04 + out_ + Math.sin(v * Math.PI) * Math.sin(t * Math.PI) * 0.09), 0.08 + (top[1] - 0.08) * t, top[2]]);
+    };
+    const panel = (/** @type {number[]} */ dst, /** @type {number} */ v0, /** @type {number} */ v1, /** @type {number} */ t0, /** @type {number} */ t1, /** @type {number} */ out_, /** @type {boolean} */ both) => {
+      const [a, b, c, d] = [at(v0, t0, out_), at(v1, t0, out_), at(v1, t1, out_), at(v0, t1, out_)];
+      if (side > 0) pushQuadArr(dst, b, a, d, c);
+      else pushQuadArr(dst, a, b, c, d);
+      if (!both) return;
+      for (const p of [a, b, c, d]) p[0] -= side * 0.02;
+      if (side > 0) pushQuadArr(dst, a, b, c, d);
+      else pushQuadArr(dst, b, a, d, c);
+    };
+    for (let j = 0; j < 4; j++) {
+      const [v0, v1] = [j / 4, (j + 1) / 4];
+      panel(seams, v0, v1, 0, bands[0], 0.004, true);
+      for (let q = 0; q < 3; q++) panel(glass[q], v0, v1, bands[q], bands[q + 1], 0, true);
+      panel(seams, v0, v1, bands[2] - 0.012, bands[2] + 0.012, 0.012, false);
+      if (j) panel(seams, v0 - 0.012, v0 + 0.012, bands[0], 1, 0.012, false);
+    }
+    for (const [v, y] of [[0.36 + rng.range(-0.05, 0.05), 1.3], [0.66 + rng.range(-0.05, 0.05), 1.22]]) {
+      const z = -hd + v * hd * 2;
+      const x = side * (hw + 0.045);
+      /** A flat shape on the vinyl, its middle first. @param {[number, number][]} pts */
+      const cut = (pts) => {
+        for (let q = 0; q < pts.length; q++) {
+          const [a, b] = [pts[q], pts[(q + 1) % pts.length]];
+          const [m, p, r] = [[x, pts.reduce((e, w) => e + w[1], 0) / pts.length, pts.reduce((e, w) => e + w[0], 0) / pts.length], [x, a[1], a[0]], [x, b[1], b[0]]];
+          if (side > 0) shades.push(...m, ...r, ...p);
+          else shades.push(...m, ...p, ...r);
+        }
+      };
+      cut(Array.from({ length: 9 }, (_, q) => [z + Math.cos((q / 9) * Math.PI * 2) * 0.12, y + 0.18 + Math.sin((q / 9) * Math.PI * 2) * 0.15]));
+      cut([[z + 0.27, y - 0.62], [z + 0.26, y - 0.12], [z + 0.15, y + 0.02], [z - 0.15, y + 0.02], [z - 0.26, y - 0.12], [z - 0.27, y - 0.62]]);
+    }
+    const apron = [];
+    for (let j = 0; j < nz; j++) {
+      const v0 = j / nz;
+      const v1 = (j + 1) / nz;
+      const p0 = roofAt(side * hw, v0);
+      const p1 = roofAt(side * hw, v1);
+      if (side > 0) pushQuadArr(apron, [p1[0], p1[1] - 0.24, p1[2]], [p0[0], p0[1] - 0.24, p0[2]], p0, p1);
+      else pushQuadArr(apron, [p0[0], p0[1] - 0.24, p0[2]], [p1[0], p1[1] - 0.24, p1[2]], p1, p0);
+    }
+    out.shapes.push({ type: 'mesh', part: 'solid', color: tarpMain, tris: apron });
+  }
+  glass.forEach((tris, q) => out.shapes.push({ type: 'mesh', part: 'glow', color: vinyl[q], tris }));
+  out.shapes.push({ type: 'mesh', part: 'solid', color: tarpAlt, tris: seams }, { type: 'mesh', part: 'glow', color: 0x4a2410, tris: shades });
+
+  addTube(out.shapes, 'solid', tarpAlt, [[-hw + 0.06, eaveFront - 0.14, hd + 0.03], [hw - 0.06, eaveFront - 0.14, hd + 0.03]], 0.13, 12, true);
+  for (const bx of [-1.85, 0, 1.85]) {
+    out.shapes.push({ type: 'cyl', part: 'solid', color: 0x3b2820, x: bx, y: eaveFront - 0.14, z: hd + 0.03, r: 0.142, r2: 0.142, len: 0.06, sides: 12, axis: 'x', caps: false });
+  }
+
+  out.shapes.push({
+    type: 'sign',
+    part: 'sign',
+    text: signText,
+    color: 0xffffff,
+    bg: isOrange ? '#ff8818' : '#d82020',
+    border: '#fff0b8',
+    ink: '#240b04',
+    frameColor: isOrange ? 0xffa640 : 0xff5a4a,
+    framePart: 'glow',
+    rounded: 0.09,
+    steps: 2,
+    double: false,
+    x: 0,
+    y: eaveFront + 0.18,
+    z: hd + 0.11,
+    sx: 2.8,
+    sy: 0.54,
+    sz: 0.08,
+  });
+
+  const counterZ = -0.35;
+  out.shapes.push(
+    { type: 'chamfer', part: 'solid', color: 0x9c6e42, x: 0, y: 0.87, z: counterZ, sx: 4.1, sy: 0.08, sz: 0.72, ch: 0.04 },
+    { type: 'chamfer', part: 'solid', color: 0x734e2c, x: 0, y: 0.44, z: counterZ + 0.25, sx: 3.85, sy: 0.76, sz: 0.06, ch: 0.02 },
+  );
+  for (const lx of [-1.88, 1.88]) {
+    addTaperedPost(out.shapes, 'solid', 0x4c3420, lx, 0, counterZ + 0.22, 0.84, 0.045, 0.036, 10);
+    addTaperedPost(out.shapes, 'solid', 0x4c3420, lx, 0, counterZ - 0.24, 0.84, 0.045, 0.036, 10);
+  }
+
+  /** @type {V3[]} */
+  const smoke = [];
+  for (const [potX, potColor] of /** @type {[number, number][]} */ ([[-0.92, 0xbec8d0], [0.56, 0xcbd2d6]])) {
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: potColor, x: potX, y: 1.09, z: counterZ - 0.06, r: 0.22, r2: 0.25, len: 0.3, sides: 16, axis: 'y', caps: false },
+      { type: 'cyl', part: 'glow', color: 0xffd27a, x: potX, y: 1.245, z: counterZ - 0.06, r: 0.22, r2: 0.22, len: 0.02, sides: 16, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: 0x9aa4ac, x: potX + 0.06, y: 1.29, z: counterZ - 0.12, r: 0.24, r2: 0.22, len: 0.04, sides: 16, axis: 'y', rotZ: -0.28 },
+    );
+    smoke.push(toWorld(place, potX, 1.32, counterZ - 0.06));
+  }
+  out.smoke = smoke;
+
+  for (let i = 0; i < 6; i++) {
+    const sx = -1.75 + i * 0.7;
+    const sz = 0.56 + (i % 2) * 0.14;
+    const col = i % 2 === 0 ? 0xd82824 : 0x2464c0;
+    const dark = i % 2 === 0 ? 0x9c1816 : 0x1a468c;
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: col, x: sx, y: 0.45, z: sz, r: 0.15, r2: 0.17, len: 0.055, sides: 12, axis: 'y' },
+    );
+    for (let li = 0; li < 4; li++) {
+      const a = (li / 4) * Math.PI * 2 + Math.PI * 0.25;
+      addTube(out.shapes, 'solid', dark, [
+        [sx + Math.cos(a) * 0.12, 0.43, sz + Math.sin(a) * 0.12],
+        [sx + Math.cos(a) * 0.19, 0.0, sz + Math.sin(a) * 0.19],
+      ], 0.02, 10, false);
+    }
+  }
+
+  const wireZ = 0.45;
+  const wireY0 = 2.34;
+  const wireSag = 0.16;
+  for (let i = 0; i < 8; i++) {
+    const t0 = i / 8;
+    const t1 = (i + 1) / 8;
+    const x0 = -2.35 + 4.7 * t0;
+    const x1 = -2.35 + 4.7 * t1;
+    out.shapes.push({
+      type: 'line',
+      part: 'line',
+      color: 0x222024,
+      a: [x0, wireY0 - 4 * wireSag * t0 * (1 - t0), wireZ],
+      b: [x1, wireY0 - 4 * wireSag * t1 * (1 - t1), wireZ],
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    const t = (i + 0.5) / 5;
+    const bx = -2.1 + 4.2 * t;
+    const tn = (bx + 2.35) / 4.7;
+    const wy = wireY0 - 4 * wireSag * tn * (1 - tn);
+    out.shapes.push(
+      { type: 'line', part: 'line', color: 0x201c1c, a: [bx, wy, wireZ], b: [bx, wy - 0.14, wireZ] },
+      { type: 'cyl', part: 'glow', color: 0xffe49e, x: bx, y: wy - 0.21, z: wireZ, r: 0.06, r2: 0.04, len: 0.13, sides: 10, axis: 'y' },
+    );
+    out.glows.push(worldGlow(place, bx, wy - 0.21, wireZ, 0.85, [1.0, 0.72, 0.36], 180));
+  }
+
+  out.boxes.push(worldBox(place, 0, 0, hw, hd, 0, ridgeY));
+  if (place.lit !== false) {
+    out.lights.push(worldLight(place, 0, 2.05, 0.25, [3.0, 1.62, 0.68], 10.5, 0));
+  }
+  return out;
+}
+
+/**
+ * Overhead utility wire bundle spanning a side street: 5 to 7 lines sagging differently from
+ * >= 5.6 m clear, two tapered 10-sided poles on the sidewalks, a junction box and a hanging coil.
+ * @param {LifePlace} place
+ * @returns {PlacedLife}
+ */
+export function wires(place) {
+  const out = blank(place, 'wires');
+  const rng = makeRng((place.seed ?? 1) ^ 0x51a3e2);
+  const hw = place.hw ?? 6;
+  const poleX = hw + 0.72;
+  const poleH = 7.7;
+  const boxSide = rng.chance(0.5) ? -1 : 1;
+  const coilSide = -boxSide;
+
+  for (const side of [-1, 1]) {
+    const px = side * poleX;
+    addTaperedPost(out.shapes, 'solid', 0x484d54, px, 0, 0, poleH, 0.135, 0.088, 10);
+    addTube(out.shapes, 'solid', 0x3b4048, [
+      [px, 7.05, -0.34],
+      [px, 7.05, 0.34],
+    ], 0.032, 10, false);
+    out.circles.push(worldCircle(place, px, 0, 0, 0.17, 0, poleH));
+  }
+
+  const bx = boxSide * (poleX - 0.18);
+  out.shapes.push(
+    { type: 'chamfer', part: 'solid', color: 0x7c848c, x: bx, y: 4.35, z: 0, sx: 0.28, sy: 0.56, sz: 0.38, ch: 0.035 },
+  );
+  addTube(out.shapes, 'solid', 0x282c32, [
+    [bx, 4.63, 0.06],
+    [boxSide * (poleX - 0.08), 6.9, 0.08],
+  ], 0.024, 10, false);
+
+  const cx = coilSide * (poleX - 0.24);
+  const coilPts = /** @type {V3[]} */ ([]);
+  const loops = 6;
+  for (let i = 0; i <= loops; i++) {
+    const a = (i / loops) * Math.PI * 2;
+    coilPts.push([cx, 6.26 + Math.sin(a) * 0.24, Math.cos(a) * 0.2]);
+  }
+  addTube(out.shapes, 'solid', 0x1e2026, coilPts, 0.026, 10, false);
+
+  const lineCount = rng.int(5, 7);
+  const segs = 10;
+  for (let li = 0; li < lineCount; li++) {
+    const zOff = (li - (lineCount - 1) * 0.5) * 0.095 + rng.range(-0.02, 0.02);
+    const yL = 6.72 + (li % 3) * 0.24 + rng.range(-0.04, 0.08);
+    const yR = 6.72 + ((li + 1) % 3) * 0.24 + rng.range(-0.04, 0.08);
+    const sag = 0.36 + rng.next() * 0.68;
+    const tone = li % 2 === 0 ? 0x1a1c22 : 0x282b34;
+    for (let i = 0; i < segs; i++) {
+      const t0 = i / segs;
+      const t1 = (i + 1) / segs;
+      const x0 = -poleX + poleX * 2 * t0;
+      const x1 = -poleX + poleX * 2 * t1;
+      const y0 = yL + (yR - yL) * t0 - 4 * sag * t0 * (1 - t0);
+      const y1 = yL + (yR - yL) * t1 - 4 * sag * t1 * (1 - t1);
+      out.shapes.push({ type: 'line', part: 'line', color: tone, a: [x0, y0, zOff], b: [x1, y1, zOff] });
+    }
+  }
+  return out;
+}
+
+/**
+ * Row of 2 or 3 street-side claw machines with round domed canopies, lit showcase interiors,
+ * colored plush lumps inside, coin doors and joysticks. Local `+Z` faces the road.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function claws(place) {
+  const out = blank(place, 'claws');
+  const rng = makeRng((place.seed ?? 1) ^ 0xc1a45);
+  const count = rng.chance(0.55) ? 3 : 2;
+  const mw = 0.82;
+  const md = 0.76;
+  const step = 0.88;
+  const cabPalette = [
+    { body: 0xff469c, dark: 0xb81c68, glow: 0xffb2da, light: [1.55, 0.56, 1.1] },
+    { body: 0x1cc8ee, dark: 0x0c789c, glow: 0xb4f4ff, light: [0.46, 1.35, 1.65] },
+    { body: 0xf4c824, dark: 0xb8860c, glow: 0xfff0a8, light: [1.65, 1.32, 0.45] },
+  ];
+  const plushCols = [0xff88b8, 0xffe066, 0x80e8c4, 0xf6f0e4, 0xc89cff, 0xff9a54];
+  const startPal = rng.int(0, cabPalette.length - 1);
+
+  for (let i = 0; i < count; i++) {
+    const cx = (i - (count - 1) * 0.5) * step;
+    const pal = cabPalette[(startPal + i) % cabPalette.length];
+
+    out.shapes.push(
+      { type: 'chamfer', part: 'solid', color: pal.body, x: cx, y: 0.42, z: 0, sx: mw, sy: 0.84, sz: md, ch: 0.05 },
+      { type: 'chamfer', part: 'solid', color: 0x262a32, x: cx, y: 0.34, z: md * 0.5 + 0.01, sx: 0.34, sy: 0.32, sz: 0.04, ch: 0.02 },
+      { type: 'chamfer', part: 'solid', color: pal.dark, x: cx, y: 0.88, z: 0.08, sx: mw + 0.03, sy: 0.1, sz: md + 0.18, ch: 0.04 },
+      { type: 'cyl', part: 'glow', color: 0xff2848, x: cx - 0.14, y: 0.99, z: md * 0.5 + 0.07, r: 0.022, r2: 0.038, len: 0.11, sides: 10, axis: 'y', caps: false },
+      { type: 'cyl', part: 'glow', color: 0xffe84a, x: cx + 0.1, y: 0.94, z: md * 0.5 + 0.07, r: 0.042, r2: 0.042, len: 0.04, sides: 10, axis: 'y', caps: false },
+      { type: 'chamfer', part: 'solid', color: pal.body, x: cx, y: 1.38, z: -md * 0.44, sx: mw, sy: 0.94, sz: 0.1, ch: 0.03 },
+      { type: 'quad', part: 'glow', color: pal.glow, a: [cx - mw * 0.44, 0.95, -md * 0.36], b: [cx + mw * 0.44, 0.95, -md * 0.36], c: [cx + mw * 0.44, 1.82, -md * 0.36], d: [cx - mw * 0.44, 1.82, -md * 0.36] },
+    );
+
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        out.shapes.push({
+          type: 'cyl', part: 'solid', color: 0xf4f6fa,
+          x: cx + sx * (mw * 0.46), y: 1.38, z: sz * (md * 0.42),
+          r: 0.034, r2: 0.034, len: 0.96, sides: 10, axis: 'y', caps: false,
+        });
+      }
+    }
+
+    for (let p = 0; p < 4; p++) {
+      const px = cx + ((p % 2) * 2 - 1) * 0.18 + rng.range(-0.04, 0.04);
+      const pz = (p < 2 ? 0.1 : -0.14) + rng.range(-0.04, 0.04);
+      const col = plushCols[(startPal * 2 + i + p) % plushCols.length];
+      addPlush(out.shapes, col, px, 1.04, pz, 0.11);
+    }
+
+    out.shapes.push(
+      { type: 'line', part: 'line', color: 0xc8d0da, a: [cx, 1.82, 0.02], b: [cx, 1.56, 0.02] },
+      { type: 'cyl', part: 'solid', color: 0xd0d6dc, x: cx, y: 1.54, z: 0.02, r: 0.055, r2: 0.03, len: 0.05, sides: 10, axis: 'y', caps: false },
+    );
+
+    const archPts = /** @type {V3[]} */ ([]);
+    const domeTris = /** @type {number[]} */ ([]);
+    const segs = 6;
+    const rx = mw * 0.5;
+    const ry = 0.26;
+    const baseY = 1.85;
+    for (let s = 0; s <= segs; s++) {
+      const a = (s / segs) * Math.PI;
+      archPts.push([cx + Math.cos(a) * rx, baseY + Math.sin(a) * ry, md * 0.45]);
+    }
+    for (let s = 0; s < segs; s++) {
+      const a0 = (s / segs) * Math.PI;
+      const a1 = ((s + 1) / segs) * Math.PI;
+      const x0 = cx + Math.cos(a0) * rx;
+      const y0 = baseY + Math.sin(a0) * ry;
+      const x1 = cx + Math.cos(a1) * rx;
+      const y1 = baseY + Math.sin(a1) * ry;
+      pushQuadArr(domeTris, [x0, y0, md * 0.45], [x0, y0, -md * 0.45], [x1, y1, -md * 0.45], [x1, y1, md * 0.45]);
+      domeTris.push(cx, baseY, md * 0.45, x0, y0, md * 0.45, x1, y1, md * 0.45);
+      domeTris.push(cx, baseY, -md * 0.45, x1, y1, -md * 0.45, x0, y0, -md * 0.45);
+    }
+    out.shapes.push({ type: 'mesh', part: 'glow', color: pal.body, tris: domeTris });
+    addTube(out.shapes, 'glow', pal.glow, archPts, 0.032, 10, false);
+  }
+
+  out.boxes.push(worldBox(place, 0, 0, count * step * 0.5, md * 0.54, 0, 2.12));
+  if (place.lit !== false) {
+    const p = cabPalette[startPal % cabPalette.length];
+    out.lights.push(worldLight(place, 0, 1.45, md * 0.5 + 0.5, p.light, 6.5, 0));
+  }
+  return out;
+}
+
+/**
+ * Light arch spanning a HANBIT side street from sidewalk to sidewalk: 7 m clear,
+ * twin sweeping bent neon tubes in pink and cyan, steel cross-rings, and a double-sided
+ * central rounded signboard showing `HANBIT_NAME`.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function arch(place) {
+  const out = blank(place, 'arch');
+  const hw = place.hw ?? 6;
+  const postX = hw + 0.72;
+  const pylonTop = 7.45;
+  const steel = 0x2d333c;
+  const steelHi = 0x4b5462;
+  const pink = 0xff2e94;
+  const cyan = 0x1ce6ff;
+
+  for (const side of [-1, 1]) {
+    const px = side * postX;
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: 0x6c7076, x: px, y: 0.35, z: 0, r: 0.42, r2: 0.34, len: 0.7, sides: 16, axis: 'y' },
+      { type: 'cyl', part: 'solid', color: steelHi, x: px, y: 0.78, z: 0, r: 0.36, r2: 0.3, len: 0.18, sides: 12, axis: 'y' },
+    );
+    addTaperedPost(out.shapes, 'solid', steel, px, 0.85, 0, pylonTop, 0.28, 0.19, 12);
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: steelHi, x: px, y: pylonTop + 0.1, z: 0, r: 0.24, r2: 0.16, len: 0.24, sides: 12, axis: 'y' },
+    );
+    addTube(out.shapes, 'glow', side < 0 ? pink : cyan, [
+      [px - side * 0.26, 2.2, 0.22],
+      [px - side * 0.26, 4.8, 0.22],
+      [px - side * 0.18, 6.95, 0.22],
+    ], 0.048, 10, true);
+    addTube(out.shapes, 'glow', side < 0 ? cyan : pink, [
+      [px - side * 0.26, 2.2, -0.22],
+      [px - side * 0.26, 4.8, -0.22],
+      [px - side * 0.18, 6.95, -0.22],
+    ], 0.048, 10, true);
+    out.circles.push(worldCircle(place, px, 0, 0, 0.36, 0, pylonTop));
+  }
+
+  const segs = 12;
+  /** @type {V3[]} */
+  const pinkPts = [];
+  /** @type {V3[]} */
+  const cyanPts = [];
+  /** @type {V3[]} */
+  const spinePts = [];
+  for (let i = 0; i <= segs; i++) {
+    const u = i / segs;
+    const x = -postX + postX * 2 * u;
+    const bump = Math.sin(u * Math.PI);
+    pinkPts.push([x, 7.12 + bump * 2.38, 0.36]);
+    cyanPts.push([x, 7.12 + bump * 2.98, -0.36]);
+    spinePts.push([x, 7.06 + bump * 1.98, 0]);
+  }
+  addTube(out.shapes, 'glow', pink, pinkPts, 0.11, 12, true);
+  addTube(out.shapes, 'glow', cyan, cyanPts, 0.11, 12, true);
+  addTube(out.shapes, 'solid', steel, spinePts, 0.095, 10, true);
+
+  for (let i = 2; i <= segs - 2; i += 2) {
+    addTube(out.shapes, 'solid', steelHi, [pinkPts[i], spinePts[i], cyanPts[i]], 0.045, 10, false);
+  }
+
+  out.shapes.push({
+    type: 'sign',
+    part: 'sign',
+    text: HANBIT_NAME,
+    color: 0xffffff,
+    bg: '#120820',
+    border: '#ff2e94',
+    ink: '#76f6ff',
+    frameColor: pink,
+    framePart: 'glow',
+    rounded: 0.16,
+    steps: 2,
+    double: true,
+    x: 0,
+    y: 7.72,
+    z: 0,
+    sx: 4.6,
+    sy: 1.12,
+    sz: 0.28,
+  });
+
+  for (const frac of [0.22, 0.5, 0.78]) {
+    const idx = Math.round(frac * segs);
+    out.glows.push(
+      worldGlow(place, pinkPts[idx][0], pinkPts[idx][1], pinkPts[idx][2], 2.2, [1.0, 0.25, 0.65], 340),
+      worldGlow(place, cyanPts[idx][0], cyanPts[idx][1], cyanPts[idx][2], 2.2, [0.15, 0.9, 1.0], 340),
+    );
+  }
+
+  if (place.lit !== false) {
+    out.lights.push(
+      worldLight(place, -hw * 0.35, 7.6, 0, [2.2, 0.48, 1.35], 12.5, 0),
+      worldLight(place, hw * 0.35, 7.6, 0, [0.42, 1.85, 2.2], 12.5, 0),
+    );
+  }
+  return out;
+}
+
 /** Convenience dispatcher by name. @param {string} kind @param {LifePlace} place @returns {PlacedLife} */
 export function placeStreetLife(kind, place) {
   if (kind === 'banderitas') return banderitas(place);
@@ -885,5 +1655,10 @@ export function placeStreetLife(kind, place) {
   if (kind === 'lanterns') return lanterns(place);
   if (kind === 'signs') return signs(place);
   if (kind === 'firecrackers') return firecrackers(place);
+  if (kind === 'hansigns') return hansigns(place);
+  if (kind === 'tent') return tent(place);
+  if (kind === 'wires') return wires(place);
+  if (kind === 'claws') return claws(place);
+  if (kind === 'arch') return arch(place);
   throw new Error(`unknown street-life kind: ${kind}`);
 }

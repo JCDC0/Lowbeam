@@ -170,11 +170,11 @@ function buildPortGeometry(b, p, rng) {
   }
   const uvEnd = /** @type {[number, number, number, number]} */ ([0, 0, p.depth / REPEAT, (topY - FOOT) / REPEAT]);
   if (flip) {
-    b.quad('stone', [a1[0], FOOT, a1[2]], [a0[0], FOOT, a0[2]], [a0[0], topY, a0[2]], [a1[0], topY, a1[2]], uvEnd);
-    b.quad('stone', [b0[0], FOOT, b0[2]], [b1[0], FOOT, b1[2]], [b1[0], topY, b1[2]], [b0[0], topY, b0[2]], uvEnd);
+    b.quad('stone', [a1[0], FOOT, a1[1]], [a0[0], FOOT, a0[1]], [a0[0], topY, a0[1]], [a1[0], topY, a1[1]], uvEnd);
+    b.quad('stone', [b0[0], FOOT, b0[1]], [b1[0], FOOT, b1[1]], [b1[0], topY, b1[1]], [b0[0], topY, b0[1]], uvEnd);
   } else {
-    b.quad('stone', [a0[0], FOOT, a0[2]], [a1[0], FOOT, a1[2]], [a1[0], topY, a1[2]], [a0[0], topY, a0[2]], uvEnd);
-    b.quad('stone', [b1[0], FOOT, b1[2]], [b0[0], FOOT, b0[2]], [b0[0], topY, b0[2]], [b1[0], topY, b1[2]], uvEnd);
+    b.quad('stone', [a0[0], FOOT, a0[1]], [a1[0], FOOT, a1[1]], [a1[0], topY, a1[1]], [a0[0], topY, a0[1]], uvEnd);
+    b.quad('stone', [b1[0], FOOT, b1[1]], [b0[0], FOOT, b0[1]], [b0[0], topY, b0[1]], [b1[0], topY, b1[1]], uvEnd);
   }
 
   if (p.curb) {
@@ -278,16 +278,7 @@ export function buildHarbors(h, grid, oceanUniforms = null) {
     b.box('steel', m.x, m.y + m.h, m.z, 3.4, 0.4, 0.6, { bottom: true });
     for (const dx of [-1.2, 0, 1.2]) for (const dz of [-0.45, 0.45]) b.box('flood', m.x + dx, m.y + m.h - 0.1, m.z + dz, 0.8, 0.5, 0.3, { bottom: true });
   }
-  top(b, 'stone', h.quay);
-  walls(b, 'stone', h.quay);
-  const { quay } = h;
-  b.box('concrete', quay.x1 - 0.35, quay.top + 0.1, (quay.z0 + quay.z1) / 2, 0.7, 0.2, quay.z1 - quay.z0, { uvScale: 1 / REPEAT });
   for (const w of h.curb) b.box('concrete', w.x, h.apron.top + 0.45, w.z, w.hx * 2, 0.9, w.hz * 2, { uvScale: 1 / REPEAT });
-  for (const w of h.wall) b.box('stone', w.x, (w.y1 + quay.top - 1) / 2, w.z, w.hx * 2, w.y1 - quay.top + 1, w.hz * 2, { uvScale: 1 / REPEAT });
-  for (const [x, y, z] of h.bollards) {
-    b.cylinder('steel', x, y + 0.35, z, 0.2, 0.7, 6, 'y');
-    b.box('steel', x, y + 0.72, z, 0.62, 0.16, 0.34, { bottom: true });
-  }
   for (const g of h.gates) {
     b.push(g.x, 0, g.z, g.yaw);
     for (const side of [1, -1]) {
@@ -300,26 +291,8 @@ export function buildHarbors(h, grid, oceanUniforms = null) {
     b.pop();
   }
   const rng = makeRng(77);
-  const line = h.breakwater;
-  for (let i = 0; i + 1 < line.length; i++) {
-    const [[ax, az], [bx, bz]] = [line[i], line[i + 1]];
-    const len = Math.hypot(bx - ax, bz - az);
-    const [nx, nz] = [(bz - az) / len, -(bx - ax) / len];
-    for (let s = 0; s < len; s += 3.0) {
-      for (const d of [-3.4, -1.2, 1.2, 3.4]) {
-        const e = d + (rng.next() - 0.5) * 0.9;
-        const y = 0.35 - Math.abs(d) * 0.28 + (rng.next() - 0.5) * 0.3;
-        tetrapod(b, ax + ((bx - ax) * s) / len + nx * e, y, az + ((bz - az) * s) / len + nz * e, 2.2, rng);
-      }
-    }
-  }
-  const [tx, tz] = line[line.length - 1];
-  b.box('concrete', tx, 0.2, tz, 2.6, 2.8, 2.6);
-  b.box('steel', tx, 2.6, tz, 0.35, 2.2, 0.35);
-  b.box('beacon', tx, 3.9, tz, 0.6, 0.6, 0.6, { bottom: true });
-
   for (const p of h.ports || []) {
-    if (!p.legacy) buildPortGeometry(b, p, rng);
+    buildPortGeometry(b, p, rng);
   }
 
   /** @type {Record<string, THREE.Material>} */

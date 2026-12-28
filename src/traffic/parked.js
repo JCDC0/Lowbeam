@@ -17,7 +17,8 @@ const MIX = ['sedan', 'sedan', 'hatch', 'hatch', 'kei', 'kei', 'wagon', 'minivan
 
 /**
  * A place with its car. `pitch` is how much its nose stands higher, `roll` its left side, radians. `state`: a picture, a body, or a body that was hit.
- * @typedef {{ x: number, y: number, z: number, yaw: number, pitch: number, roll: number, kind: import('./kinds.js').Kind, paint: number, state: 'far' | 'near' | 'hit', agent: import('./sim.js').Agent | null }} Slot
+ * `crew` is one of the racers on HANBIT SQUARE.
+ * @typedef {{ crew?: boolean, x: number, y: number, z: number, yaw: number, pitch: number, roll: number, kind: import('./kinds.js').Kind, paint: number, state: 'far' | 'near' | 'hit', agent: import('./sim.js').Agent | null }} Slot
  */
 
 /** What fits under a carport (`world/plots.js`). */
@@ -104,13 +105,11 @@ export function portSlots(harbors, ground) {
   const portMix = ['keitruck', 'keivan', 'pickup', 'van', 'kei', 'wagon', 'hatch', 'offroad'];
   for (const p of ports) {
     /** @type {[number, number, number][]} */
-    const spots = p.legacy
-      ? [[2474.6, -1165, 0], [2474.8, -1151, 0], [2474.6, -1134, 0], [2474.8, -1100, 0], [2474.6, -1075, 0]]
-      : p.style === 'tala'
+    const spots = p.style === 'tala'
         ? [12, 62, 114, 170, 218, 276, 336, 386].map((u) => [p.x0 + p.ux * u + p.vx * 11.4, p.z0 + p.uz * u + p.vz * 11.4, Math.atan2(p.ux, p.uz)])
         : p.style === 'shiomi'
           ? [10, 30, 42, 65].map((u) => [p.x0 + p.ux * u + p.vx * 5.4, p.z0 + p.uz * u + p.vz * 5.4, Math.atan2(p.ux, p.uz)])
-          : [10, 44, 72, 103, 129, 152].map((u) => [p.x0 + p.ux * u + p.vx * 6.8, p.z0 + p.uz * u + p.vz * 6.8, Math.atan2(p.ux, p.uz)]);
+          : [10, 44, 72, 103, 129, 152].filter((u) => u < p.len).map((u) => [p.x0 + p.ux * u + p.vx * 6.8, p.z0 + p.uz * u + p.vz * 6.8, Math.atan2(p.ux, p.uz)]);
     let added = 0;
     for (const [x, z, yaw] of spots) {
       if (clutter.some((/** @type {any} */ c) => Math.hypot(c.x - x, c.z - z) < 3.0)) continue;
@@ -120,14 +119,20 @@ export function portSlots(harbors, ground) {
     }
     if (added < 4) {
       for (let k = added; k < 4; k++) {
-        const u = p.legacy ? -1052 - k * 24 : 18 + k * 20;
-        const [x, z] = p.legacy ? [2475.5, u] : [p.x0 + p.ux * u + p.vx * (p.depth - 2.6), p.z0 + p.uz * u + p.vz * (p.depth - 2.6)];
+        const u = 18 + k * 20;
+        const [x, z] = [p.x0 + p.ux * u + p.vx * (p.depth - 2.6), p.z0 + p.uz * u + p.vz * (p.depth - 2.6)];
         const y = ground ? ground.at(x, z).h : p.top;
-        out.push(slot(rng, { x, y, z, yaw: p.legacy ? 0 : Math.atan2(p.ux, p.uz), pitch: 0, roll: 0 }, portMix));
+        out.push(slot(rng, { x, y, z, yaw: Math.atan2(p.ux, p.uz), pitch: 0, roll: 0 }, portMix));
       }
     }
   }
   return out;
+}
+
+/** The racers' cars on HANBIT SQUARE. @param {import('../world/kuroshio/screen.js').ScreenPlace | null | undefined} place @param {string[]} kinds @returns {Slot[]} */
+export function crewSlots(place, kinds) {
+  const rng = makeRng(6064);
+  return (place?.bays ?? []).map((at, k) => ({ ...slot(rng, { ...at, pitch: 0, roll: 0 }, [kinds[k]]), crew: true }));
 }
 
 export class ParkedCars {
@@ -142,6 +147,16 @@ export class ParkedCars {
       s.state = 'far';
       s.agent = null;
     }
+  }
+
+  /** The crew's cars that still stand in their bays unhurt, as bodies. @returns {import('./sim.js').Agent[]} */
+  crew() {
+    return this.slots.flatMap((s) => (s.crew && s.state === 'near' && s.agent?.mode === 'parked' && !s.agent.destroyed ? [s.agent] : []));
+  }
+
+  /** These of the crew drive off: their bays are empty until the player is far away. @param {import('./sim.js').Agent[]} gone */
+  release(gone) {
+    for (const s of this.slots) if (s.agent && gone.includes(s.agent)) Object.assign(s, { state: 'hit', agent: null });
   }
 
   /** Makes the cars round the player bodies, and pictures of those left behind. @param {import('./sim.js').TrafficSim} sim @param {{ x: number, z: number }} player */

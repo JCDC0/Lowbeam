@@ -96,10 +96,10 @@ export function jobPlaces({ ground }, free) {
   const yards = [
     ...ground.lots.filter((p) => p.lot.model === 'garage' || p.lot.kind === 'hideout').map((pad) => ({ pad, kind: pad.lot.kind, name: pad.lot.name })),
     ...ground.pads.map((pad) => ({ pad, kind: 'station', name: pad.name })),
-    ...ground.aprons.filter((p) => p.name && !p.breaker && !p.layby).map((pad) => ({ pad, kind: 'apron', name: pad.name })),
+    // Where racers meet nothing else stands in the way.
+    ...ground.aprons.filter((p) => p.name && !p.breaker && !p.layby && !p.id.startsWith('meet-')).map((pad) => ({ pad, kind: 'apron', name: pad.name })),
   ];
-  // GYOKO has no road onto its quay: nobody could load or deliver there.
-  const ports = (ground.quays || []).filter((q) => !q.legacy).flatMap((q) => {
+  const ports = (ground.quays || []).flatMap((q) => {
     const spots = [0.5, 0.25, 0.75, 0.12, 0.88].map((t) => [q.x0 + q.ux * (q.len * t) + q.vx * (q.depth - 2.0), q.z0 + q.uz * (q.len * t) + q.vz * (q.depth - 2.0)]);
     for (const [x, z] of spots) {
       const y = ground.at(x, z).h;

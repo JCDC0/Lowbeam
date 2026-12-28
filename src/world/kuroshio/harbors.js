@@ -16,8 +16,6 @@ const CABLE = { every: 12, foot: 1.3, edge: 0.4, sag: 8, pair: 0.35 };
 const MASTS = [-3045, -2972, -2900, -2830].map((x) => ({ x, z: 3345 }));
 const MAST = { h: 18, r: 0.3 };
 const GATE = { apart: 130, leg: 16.6, foot: -15, top: 74, stays: 9, step: 13, head: 1.6 };
-const QUAY = { x0: 2450, x1: 2485, z0: -1178, z1: -1044, top: 1.8, bollard: 11, segment: 6 };
-const BREAKWATER = [[2466, -1202], [2510, -1206], [2552, -1192], [2580, -1162]];
 
 const BANGKA_COLORS = [0xe03e2f, 0x1e86d4, 0xf2c226, 0x24a65f, 0xeb6e24, 0x25b2b8, 0xd94e94, 0xebe8df];
 
@@ -30,7 +28,7 @@ const BANGKA_COLORS = [0xe03e2f, 0x1e86d4, 0xf2c226, 0x24a65f, 0xeb6e24, 0x25b2b
  * @typedef {{ points: number[][], light: { x: number, y: number, z: number, color: 'red' | 'green' } }} PortWall
  * @typedef {{ x: number, y: number, z: number, yaw: number, h: number, lit: boolean }} PortLamp
  * @typedef {{
- *   id: string, name: string, jp: string, legacy: boolean, style: string, road?: string, exit?: string,
+ *   id: string, name: string, jp: string, style: string, road?: string, exit?: string,
  *   top: number, x0: number, z0: number, ux: number, uz: number, vx: number, vz: number, len: number, depth: number,
  *   quay: number[][], bollardPositions: number[][], curb: { x0: number, z0: number, x1: number, z1: number, top: number } | null,
  *   endWalls: import('../scatter.js').Box[], lamps: PortLamp[], slip: SlipData | null,
@@ -40,8 +38,8 @@ const BANGKA_COLORS = [0xe03e2f, 0x1e86d4, 0xf2c226, 0x24a65f, 0xeb6e24, 0x25b2b
  * }} PortData
  * @typedef {{
  *   cables: number[], gates: Gate[], apron: Slab, curb: import('../scatter.js').Box[], bays: Slab[], rails: Slab[],
- *   masts: { x: number, y: number, z: number, h: number }[], quay: Slab, wall: import('../scatter.js').Box[],
- *   bollards: number[][], breakwater: number[][], ports: PortData[], boats: Boat[],
+ *   masts: { x: number, y: number, z: number, h: number }[],
+ *   ports: PortData[], boats: Boat[],
  *   streetLife: import('../street-life.js').PlacedLife[], clutter: import('../clutter.js').ClutterPlace[],
  *   solidBoxes: import('../scatter.js').Box[],
  *   temple?: import('./temple.js').TempleData | null,
@@ -207,8 +205,9 @@ function placeBoats(ground, port, def, allBoats, rng) {
       }, u, v);
       if (ok) placed++;
     }
-  } else if (def.style === 'shiomi') {
-    const spots = [[20, 26], [40, 32], [60, 27], [80, 33]];
+  } else if (def.style === 'shiomi' || def.style === 'gyoko') {
+    // GYOKO's squid boats lie at the quay (`landmarks.js`), its skiffs behind them.
+    const spots = def.style === 'gyoko' ? [[22, 46], [58, 50], [104, 44]] : [[20, 26], [40, 32], [60, 27], [80, 33]];
     let placed = 0;
     for (const [u, v] of spots) {
       if (placed >= def.boats) break;
@@ -224,7 +223,7 @@ function placeBoats(ground, port, def, allBoats, rng) {
         kind: 'skiff', port: port.id, x: 0, y: 0, z: 0,
         yaw: yawSea + (rng.next() - 0.5) * 0.6,
         scale: 1.0, tint: 0xd8d6ce, roll: 0, pitch: 0, radius: 4.8,
-      }, 14 + rng.next() * (port.len - 28), 24 + rng.next() * 80);
+      }, 14 + rng.next() * (port.len - 28), (def.style === 'gyoko' ? 42 : 24) + rng.next() * 60);
       if (ok) placed++;
     }
   } else if (def.style === 'nishiura') {
@@ -258,7 +257,7 @@ function placeBoats(ground, port, def, allBoats, rng) {
 }
 
 /**
- * Builds one non-legacy fishing port (`tala`, `shiomi`, `nishiura`).
+ * Builds one fishing port.
  * @param {any} def @param {import('../ground.js').Ground} ground
  * @param {import('../scatter.js').Circle[]} circles @param {import('../scatter.js').Box[]} boxes
  * @param {import('../scatter.js').Box[]} solidBoxes @param {import('../scatter.js').BakeLight[]} lights
@@ -285,7 +284,7 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
 
   /** @type {PortData} */
   const port = {
-    id: def.id, name: def.name, jp: def.jp, legacy: false, style: def.style,
+    id: def.id, name: def.name, jp: def.jp, style: def.style,
     road: def.road, exit: def.exit, top,
     x0: a0[0], z0: a0[1], ux, uz, vx, vz, len, depth,
     quay: def.quay,
@@ -381,6 +380,18 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
     port.slip = { x: slx, z: slz, yaw: yawSea, w: 10, len: 12, top, bottom: -0.9 };
   }
 
+  if (def.style === 'gyoko') {
+    port.netLoft = addStruct(112, 3.7, 12.4, 5.6, 6.2);
+    lights.push({ x: port.netLoft.x + vx * 4.0, y: top + 3.8, z: port.netLoft.z + vz * 4.0, c: [1.7, 1.3, 0.78], range: 19, spot: 0 });
+    port.iceHouse = addStruct(64, 3.2, 8.6, 4.6, 4.2);
+    lights.push({ x: port.iceHouse.x + vx * 3.4, y: top + 2.6, z: port.iceHouse.z + vz * 3.4, c: [1.4, 1.95, 2.4], range: 18, spot: 0 });
+    port.shed = addStruct(40, 3.1, 9.2, 4.4, 3.8);
+    for (const u of [20, 92]) port.netRacks.push(addStruct(u, 2.1, 5.8, 1.1, 2.5));
+    for (const u of [28, 56, 86]) port.crateStacks.push(addStruct(u, 2.0, 2.2, 1.4, 1.2));
+    const [slx, slz] = qpt(port, 9, depth);
+    port.slip = { x: slx, z: slz, yaw: yawSea, w: 9, len: 11, top, bottom: -0.9 };
+  }
+
   const [rtx, rtz] = def.breakwater[def.breakwater.length - 1];
   port.breakwaters.push({ points: def.breakwater, light: { x: rtx, y: 4, z: rtz, color: 'red' } });
   lights.push({ x: rtx, y: 4, z: rtz, c: [1.6, 0.15, 0.1], range: 13, spot: 0 });
@@ -414,10 +425,11 @@ function buildPort(def, ground, circles, boxes, solidBoxes, lights, allBoats, st
           ['barrel', 76, 9.4], ['barrel', 90, 9.4], ['barrel', 118, 9.4], ['barrel', 134, 9.4],
         ];
   for (const [kind, u, v] of clutterSpots) {
+    if (u > len - 6) continue;
     const [cx, cz] = qpt(port, u, v);
     clutter.push({ kind, x: cx, y: top, z: cz, yaw: yawAlong + (rng.next() - 0.5) * 0.45 });
   }
-  port.clutterCount = clutterSpots.length;
+  port.clutterCount = clutterSpots.filter(([, u]) => u <= len - 6).length;
 
   return port;
 }
@@ -449,22 +461,6 @@ export function placeHarbors(ground, circles, boxes, lights) {
     lights.push({ x: m.x, y: top + 11, z: m.z, c: [2.3, 2.6, 3.0], range: 32, spot: 0 });
   }
 
-  const quay = { x0: QUAY.x0, x1: QUAY.x1, z0: QUAY.z0, z1: QUAY.z1, top: QUAY.top };
-  const seawall = [];
-  for (let z = QUAY.z0; z < QUAY.z1 - 1; z += QUAY.segment) {
-    const half = Math.min(QUAY.segment, QUAY.z1 - z) / 2;
-    let x = QUAY.x0;
-    while (x < QUAY.x1 - 12 && ground.hf.at(x, z + half) > QUAY.top + 0.1) x += 0.5;
-    seawall.push({ ...wall(x, z + half, 0.3, half + 0.4, QUAY.top + 0.9) });
-  }
-  boxes.push(...seawall);
-  for (const z of [QUAY.z0 + 0.5, QUAY.z1 - 0.5]) boxes.push(wall((QUAY.x0 + QUAY.x1) / 2, z, (QUAY.x1 - QUAY.x0) / 2, 0.5, QUAY.top));
-  const bollards = [];
-  for (let z = QUAY.z0 + 6; z < QUAY.z1; z += QUAY.bollard) bollards.push([QUAY.x1 - 0.8, QUAY.top, z]);
-  const [tipX, tipZ] = BREAKWATER[BREAKWATER.length - 1];
-  lights.push({ x: tipX, y: 4, z: tipZ, c: [1.6, 0.15, 0.1], range: 13, spot: 0 });
-  lights.push({ x: QUAY.x1 - 14, y: 7, z: -1130, c: [1.3, 1.35, 1.3], range: 22, spot: 0 });
-
   /** @type {Boat[]} */
   const boats = [];
   /** @type {import('../street-life.js').PlacedLife[]} */
@@ -476,37 +472,14 @@ export function placeHarbors(ground, circles, boxes, lights) {
   /** @type {PortData[]} */
   const ports = [];
 
-  for (const def of PORTS) {
-    if (def.legacy) {
-      /** @type {[string, number, number][]} */
-      const gyokoClutter = [
-        ['crate', 2478.2, -1170], ['crate', 2478.8, -1158], ['barrel', 2479.5, -1148], ['crate', 2478.4, -1138],
-        ['barrel', 2480.2, -1126], ['crate', 2479.0, -1116], ['crate', 2478.5, -1104], ['barrel', 2479.8, -1094],
-        ['crate', 2478.6, -1084], ['barrel', 2480.0, -1074], ['crate', 2478.4, -1066], ['barrel', 2479.6, -1058],
-        ['crate', 2481.2, -1164], ['barrel', 2481.6, -1110], ['crate', 2481.4, -1088], ['barrel', 2481.2, -1052],
-      ];
-      for (const [kind, cx, cz] of gyokoClutter) {
-        clutter.push({ kind, x: cx, y: QUAY.top, z: cz, yaw: 0.2 });
-      }
-      ports.push({
-        id: def.id, name: def.name, jp: def.jp, legacy: true, style: def.style, top: QUAY.top,
-        x0: QUAY.x0, z0: QUAY.z0, ux: 1, uz: 0, vx: 0, vz: 1, len: QUAY.x1 - QUAY.x0, depth: QUAY.z1 - QUAY.z0,
-        quay: def.quay, bollardPositions: bollards, curb: null, endWalls: [], lamps: [], slip: null,
-        iceHouse: null, shed: null, netLoft: null, netRacks: [], seaweedRacks: [], crateStacks: [],
-        breakwaters: [{ points: BREAKWATER, light: { x: tipX, y: 4, z: tipZ, color: 'red' } }],
-        boats: [], clutterCount: gyokoClutter.length,
-      });
-    } else {
-      ports.push(buildPort(def, ground, circles, boxes, solidBoxes, lights, boats, streetLife, clutter));
-    }
-  }
+  for (const def of PORTS) ports.push(buildPort(def, ground, circles, boxes, solidBoxes, lights, boats, streetLife, clutter));
 
   const cables = bridgeCables(ground.roads.byId.get('ohashi'), [landmark('bridge-tower-w').at, landmark('bridge-tower-e').at]);
   return {
     gates: placeGates(ground, boxes, cables), cables,
-    apron, curb, bays, rails, masts, quay, wall: seawall, bollards, breakwater: BREAKWATER,
+    apron, curb, bays, rails, masts,
     ports, boats, streetLife, clutter, solidBoxes,
-    covers: (x, z) => within(apron, x, z, 4) || within(quay, x, z, 1) || ports.some((p) => !p.legacy && insidePort(p, x, z, 1.5)),
+    covers: (x, z) => within(apron, x, z, 4) || ports.some((p) => insidePort(p, x, z, 1.5)),
     floorAt: (x, z) => (within(apron, x, z, 0) ? top : null),
   };
 }

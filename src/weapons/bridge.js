@@ -102,7 +102,7 @@ export function buildScene(state) {
       yaw: a.yaw ?? 0,
       mass: a.kind?.mass ?? 1500,
       unit: !!a.kind && isUnit(a.kind),
-      racer: kindId.startsWith('rv-'),
+      racer: kindId.startsWith('rv-') && !a.empty,
       kind: kindId,
       slot: slotRoleOf(a),
       clear,

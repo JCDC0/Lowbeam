@@ -252,9 +252,9 @@ test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('41 gravel shortcuts all meet asphalt at both ends', () => {
+test('42 gravel shortcuts all meet asphalt at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.equal(shortcuts.length, 41, `expected 41 shortcuts, got ${shortcuts.length}`);
+  assert.equal(shortcuts.length, 42, `expected 42 shortcuts, got ${shortcuts.length}`);
   for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);

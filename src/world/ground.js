@@ -190,7 +190,7 @@ export function makePad(net, st) {
 
 /**
  * @typedef {{
- *   id: string, name: string, jp: string, legacy?: boolean, top: number,
+ *   id: string, name: string, jp: string, top: number,
  *   x0: number, z0: number, ux: number, uz: number, vx: number, vz: number, len: number, depth: number,
  *   basin?: { depth: number, reach: number, pad: number, inner: number, seaZ?: number },
  * }} Quay
@@ -212,7 +212,7 @@ export function makeQuay(p) {
   const vz0 = a1[1] - a0[1];
   const depth = Math.hypot(vx0, vz0) || 1;
   return {
-    id: p.id, name: p.name, jp: p.jp, legacy: !!p.legacy, top: p.top,
+    id: p.id, name: p.name, jp: p.jp, top: p.top,
     x0: a0[0], z0: a0[1], ux, uz, vx: vx0 / depth, vz: vz0 / depth, len, depth,
     basin: p.basin,
   };
@@ -518,13 +518,13 @@ export class Ground {
     return out;
   }
 
-  /** Dredges seabed basins seaward of non-legacy fishing ports without undercutting adjacent roads. */
+  /** Dredges seabed basins seaward of the fishing ports without undercutting adjacent roads. */
   dredgePortBasins() {
     const hf = this.hf;
     const n = hf.n;
     const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
     for (const q of this.quays) {
-      if (q.legacy || !q.basin) continue;
+      if (!q.basin) continue;
       const { depth, reach, pad, inner } = q.basin;
       const sideBlend = 18;
       const maxU = q.len + pad + sideBlend;

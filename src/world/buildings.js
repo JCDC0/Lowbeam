@@ -18,7 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
-import { homeBoxes, homeShape, isHome, homeLights, isTalaHome, isTangHome } from './homes.js';
+import { homeBoxes, homeShape, isHome, homeLights, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 import { STAKEOUTS } from './stakeouts.js';
@@ -157,6 +157,14 @@ const STYLES = {
       { kind: 'tang', w: [6, 9], d: [8, 12], h: [6.5, 13], weight: 1 },
     ],
   },
+  hanbit: {
+    back: 0.8,
+    skip: 0.02,
+    types: [
+      { kind: 'sangga', w: [8, 13], d: [9, 12], h: [12, 18], weight: 0.62 },
+      { kind: 'villa', w: [9, 13], d: [9, 12], h: [8.4, 14], weight: 0.38 },
+    ],
+  },
   country: {
     back: 0,
     skip: 0.9,
@@ -168,6 +176,11 @@ const STYLES = {
     ],
   },
 };
+
+/** Meters between two houses of a row, where it is not `GAP`. */
+const ROW_GAP = /** @type {Record<string, number>} */ ({ tala: 0.25, ryumon: 0.06, hanbit: 0.45 });
+/** Quarters on the streets of others: their houses stand inside and nowhere else. */
+const INSIDE = new Set(['ryumon', 'hanbit']);
 
 const STILT = /** @type {LotType} */ ({ kind: 'stilt', w: [4.6, 6.2], d: [6, 7.4], h: [5, 7], weight: 1 });
 /** Ground below this, in TALA, is shore. */
@@ -181,6 +194,10 @@ const FILL_STYLES = {
   ],
   ryumon: [
     { kind: 'tang', w: [6, 8.8], d: [8, 11], h: [6.5, 11], weight: 1 },
+  ],
+  hanbit: [
+    { kind: 'villa', w: [9, 12], d: [9, 12], h: [8.4, 14], weight: 0.78 },
+    { kind: 'sangga', w: [8, 12], d: [9, 12], h: [12, 18], weight: 0.22 },
   ],
   downtown: [
     { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.35 },
@@ -483,7 +500,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
           }
           const rules = STYLES[style];
           const rowRng = quarterRowRngs.get(style) ?? rng;
-          const gap = style === 'tala' ? 0.25 : style === 'ryumon' ? 0.06 : GAP;
+          const gap = ROW_GAP[style] ?? GAP;
           let type = pickType(rowRng, rules.types, konbini < 14);
           if (prev1 && type.kind === prev1 && type.kind === prev2) type = pickType(rowRng, rules.types, konbini < 14);
           if (style === 'tala' && type.kind !== 'sari' && ground.hf.at(q.x + lx * (edge + 7), q.z + lz * (edge + 7)) < SHORE) type = STILT;
@@ -501,7 +518,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
           const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
           const h = heightFor(rowRng, type, core);
           const front = makeBuilding(rowRng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
-          if (style === 'ryumon' && cityStyle(front.x, front.z) !== 'ryumon') {
+          if (INSIDE.has(style) && cityStyle(front.x, front.z) !== style) {
             s += w / 2 + gap;
             continue;
           }
@@ -527,7 +544,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
               const w2 = Math.min(w + rowRng.range(-4, 6), back.w[1]);
               const off = edge + d + (style === 'ryumon' ? 1.4 : gap) + d2 / 2 + rowRng.range(0, 3);
               const rear = makeBuilding(rowRng, back, at.x + ax * off, at.z + az * off, Math.atan2(-ax, -az), Math.max(back.w[0], w2), d2, heightFor(rowRng, back, core) * (style === 'downtown' ? 1.15 : 1));
-              if (fits(rear) && (style !== 'ryumon' || cityStyle(rear.x, rear.z) === 'ryumon') && (style === 'tala' || cityStyle(rear.x, rear.z) !== 'tala')) {
+              if (fits(rear) && (!INSIDE.has(style) || cityStyle(rear.x, rear.z) === style) && (style === 'tala' || cityStyle(rear.x, rear.z) !== 'tala')) {
                 dst.push(rear);
                 const rk = hkey(Math.floor(rear.x / HASH), Math.floor(rear.z / HASH));
                 if (!hash.has(rk)) hash.set(rk, []);
@@ -1063,6 +1080,10 @@ function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, sig
 
 /** The light a building throws on the street: a konbini's front, a sign's glow, a garage's lamp. */
 function light(b, ax, az, lights, signColors) {
+  if (isHanbitHome(b)) {
+    lights.push(...homeLights(b));
+    return;
+  }
   if (isTalaHome(b)) {
     lights.push(...homeLights(b));
     return;

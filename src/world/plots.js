@@ -7,7 +7,7 @@
 import { makeRng } from '../core/rng.js';
 import { padDistance } from './ground.js';
 import { inRunIn } from './lots.js';
-import { homeShape, isHome, isTalaHome, isTangHome } from './homes.js';
+import { homeShape, isHanbitHome, isHome, isTalaHome, isTangHome } from './homes.js';
 import { ALPINE } from './alpine.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
@@ -85,6 +85,29 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
       const [x, z] = world(u, v);
       return Math.max(ground.hf.at(x, z), ground.at(x, z).h) - b.y;
     };
+    if (isHanbitHome(b)) {
+      if (shape.bay) {
+        const m = shape.m;
+        const u0 = Math.min(m * shape.bay.x0, m * shape.bay.x1);
+        const u1 = Math.max(m * shape.bay.x0, m * shape.bay.x1);
+        const mid = (u0 + u1) / 2;
+        const room = hd - shape.bay.z;
+        const [y0, y1] = [land(mid, shape.bay.z + 0.4), land(mid, hd - 0.4)];
+        if (u1 - u0 >= 2.2 && room > CAR_LENGTH && Math.max(y0, y1) < 0.95 && rng.chance(0.55)) {
+          const v = shape.bay.z + 0.35 + 1.85;
+          const [x, z] = world(mid, v);
+          const e = 1.2;
+          b.plot = {
+            depth: 0,
+            paving: [],
+            walls: [],
+            things: [],
+            cars: [{ x, y: b.y + land(mid, v) + 0.03, z, yaw: b.yaw, pitch: Math.atan((land(mid, v + e) - land(mid, v - e)) / (2 * e)), roll: Math.atan((land(mid + 0.7, v) - land(mid - 0.7, v)) / 1.4) }],
+          };
+        }
+      }
+      continue;
+    }
     const level = land(0, hd + 0.4);
     const pads = ground.flats.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden);
     const lots = ground.lots.filter((p) => Math.hypot(p.cx - b.x, p.cz - b.z) < p.hw + p.hd + b.w + b.d + PLOT.garden + 30);

@@ -12,7 +12,9 @@
  * @typedef {{ kind: string, design: string, m: 1 | -1, vols: Record<string, Vol>, door: { x: number, z: number }, bay: { x0: number, x1: number, z: number } | null,
  *   floors: number, top: number, overhang?: number, yDeck?: number, roofTilt?: number, roofColor?: number, roofColor2?: number, wallColor?: number,
  *   blockColor?: number, sign?: string | null, tube?: 'green' | 'pink' | null, bulbAt?: { x: number, y: number, z: number },
- *   roofStrip?: 'greenTile' | 'goldTile', wallStrip?: 'redPlaster' | 'creamPlaster' }} HomeShape
+ *   roofStrip?: 'greenTile' | 'goldTile', wallStrip?: 'redPlaster' | 'creamPlaster',
+ *   floorH?: number, shopSign?: string, wallTint?: number, brickTint?: number, tankColor?: number, lightColor?: number[],
+ *   wingSplit?: number, stepBack?: number, recess?: number, neonColors?: [number, number] }} HomeShape
  *   `bay` is the open place under the house or beside it where a car stands, `z` its back wall
  */
 
@@ -49,8 +51,37 @@ const TANG_SIGN_BY_DESIGN = /** @type {Record<string, string>} */ ({
 });
 const TANG_SET = new Set(RYUMON_KINDS);
 
+export const HANBIT_KINDS = ['sangga', 'villa'];
+export const HANBIT_DESIGNS = {
+  sangga: ['corner', 'slab', 'twin', 'terrace', 'karaoke', 'clinic'],
+  villa: ['arch', 'bay', 'split', 'gable', 'balcony', 'court'],
+};
+export const HANBIT_SHOP_TILES = ['hbShop0', 'hbShop1', 'hbShop2', 'hbShop3', 'hbShop4', 'hbShop5'];
+export const HANBIT_FLOOR_TILES = Array.from({ length: 16 }, (_, i) => `hbFloor${i}`);
+const HANBIT_SHOP_BY_DESIGN = /** @type {Record<string, string>} */ ({
+  corner: 'hbShop0',
+  slab: 'hbShop1',
+  twin: 'hbShop2',
+  terrace: 'hbShop3',
+  karaoke: 'hbShop4',
+  clinic: 'hbShop5',
+});
+const HANBIT_SHOP_LIGHTS = /** @type {Record<string, number[]>} */ ({
+  corner: [1.65, 1.72, 1.85],
+  slab: [1.8, 0.95, 0.55],
+  twin: [1.72, 1.48, 1.1],
+  terrace: [1.82, 1.42, 0.9],
+  karaoke: [1.85, 0.48, 1.28],
+  clinic: [0.55, 1.68, 1.78],
+});
+const HANBIT_BRICKS = [0xb85642, 0x8d6248, 0xd8c8a8];
+const HANBIT_SANGGA_WALLS = [0xe8e6de, 0xcbd2d6, 0xddd4c4, 0xbfcad0];
+const HANBIT_TANKS = [0xe6bc2c, 0x2c7ac4];
+const HANBIT_SET = new Set(HANBIT_KINDS);
+const SANGGA_RECESS = 0.8;
+
 const TALA_SET = new Set(TALA_KINDS);
-const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS, ...RYUMON_KINDS]);
+const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS, ...RYUMON_KINDS, ...HANBIT_KINDS]);
 /** A block this small is an apartment house too. */
 const SMALL = { w: 14.1, d: 12.1, h: 18.9 };
 
@@ -74,6 +105,9 @@ export const isTalaHome = (b) => TALA_SET.has(b.kind);
 /** Whether a lot is a RYUMON Chinatown house. @param {Building} b */
 export const isTangHome = (b) => TANG_SET.has(b.kind);
 
+/** Whether a lot is a HANBIT Koreatown house (`sangga` or `villa`). @param {Building} b */
+export const isHanbitHome = (b) => HANBIT_SET.has(b.kind);
+
 /** Whether people live in it. @param {Building} b */
 export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= SMALL.w && b.d <= SMALL.d && b.h <= SMALL.h);
 
@@ -85,9 +119,9 @@ export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= 
 export function homeBoxes(b) {
   const { m, vols } = homeShape(b);
   const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];
-  const pillars = isTangHome(b);
+  const pillars = isTangHome(b) || b.kind === 'sangga';
   return Object.values(vols).map((v) => {
-    // Before a Chinatown house stand its pillars, up to the edge of its lot.
+    // Before a Chinatown house and before a Korean house of shops stand its pillars, up to the edge of its lot.
     const z1 = pillars && v.y0 === 0 ? b.d / 2 - 0.08 : v.z1;
     const [u, w] = [(m * (v.x0 + v.x1)) / 2, (v.z0 + z1) / 2];
     return { x: b.x + u * c + w * s, z: b.z - u * s + w * c, hx: (v.x1 - v.x0) / 2, hz: (z1 - v.z0) / 2, yaw: b.yaw, y0: b.y + (v.y0 || -(b.plinth || 0)), y1: b.y + v.y1 };
@@ -99,6 +133,20 @@ export function homeBoxes(b) {
  * @param {Building} b @returns {BakeLight[]}
  */
 export function homeLights(b) {
+  if (isHanbitHome(b)) {
+    const s = hanbitShape(b);
+    if (!s.bulbAt || !s.lightColor) return [];
+    const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const [u, w] = [s.m * s.bulbAt.x, s.bulbAt.z];
+    return [{
+      x: b.x + u * c + w * sn,
+      y: b.y + s.bulbAt.y,
+      z: b.z - u * sn + w * c,
+      c: s.lightColor.map((v) => v * (b.kind === 'sangga' ? 1.25 : 1.1)),
+      range: b.kind === 'sangga' ? 8.5 : 6.5,
+      spot: 0,
+    }];
+  }
   if (isTangHome(b)) {
     const s = tangShape(b);
     if (!s.bulbAt) return [];
@@ -385,7 +433,145 @@ function tangShape(b) {
 }
 
 /** @param {Building} b @returns {HomeShape} */
+function hanbitShape(b) {
+  const s = b.seed >>> 0;
+  const m = s & 1 ? 1 : -1;
+  const [hw, hd] = [b.w / 2, b.d / 2];
+  const vol = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {number} */ y0, /** @type {number} */ y1) => ({ x0, x1, z0, z1, y0, y1 });
+  const list = HANBIT_DESIGNS[/** @type {keyof typeof HANBIT_DESIGNS} */ (b.kind)];
+  const design = list[(s >> 1) % list.length];
+  const spread = frac((s + 1) * PHI);
+
+  if (b.kind === 'sangga') {
+    const floorH = 3.0;
+    const floors = design === 'slab' ? 5 : Math.max(4, Math.min(6, Math.round(b.h / floorH)));
+    const top = floors * floorH;
+    const wallTint = design === 'clinic' ? 0xf2f6f4 : design === 'karaoke' ? 0x3b404c : HANBIT_SANGGA_WALLS[(s >> 3) % HANBIT_SANGGA_WALLS.length];
+    const tankColor = HANBIT_TANKS[(s >> 2) % HANBIT_TANKS.length];
+    const shopSign = HANBIT_SHOP_BY_DESIGN[design] ?? HANBIT_SHOP_TILES[0];
+    const lightColor = HANBIT_SHOP_LIGHTS[design] ?? [1.65, 1.72, 1.85];
+    const fz = hd - 0.12;
+    const gz = fz - SANGGA_RECESS;
+    if (design === 'twin') {
+      const splitX = -hw + b.w * 0.5;
+      const stepBack = 0.45;
+      const fzR = fz - stepBack;
+      const floorsR = Math.max(3, floors - 1);
+      return {
+        kind: 'sangga', design, m, floors, floorH, top, recess: SANGGA_RECESS, shopSign, wallTint, tankColor, lightColor,
+        wingSplit: splitX, stepBack,
+        door: { x: (splitX + hw - 0.1) * 0.5, z: fzR - SANGGA_RECESS },
+        bay: null,
+        bulbAt: { x: -hw * 0.35, y: 2.75, z: fz + 0.15 },
+        vols: {
+          gL: vol(-hw + 0.1, splitX - 0.06, -hd + 0.1, gz, 0, floorH),
+          uL: vol(-hw + 0.1, splitX - 0.06, -hd + 0.1, fz, floorH, top),
+          gR: vol(splitX + 0.06, hw - 0.1, -hd + 0.1, fzR - SANGGA_RECESS, 0, floorH),
+          uR: vol(splitX + 0.06, hw - 0.1, -hd + 0.1, fzR, floorH, floorsR * floorH),
+        },
+      };
+    }
+    if (design === 'terrace') {
+      /** @type {Record<string, Vol>} */
+      const vols = {
+        g: vol(-hw + 0.1, hw - 0.1, -hd + 0.1, gz, 0, floorH),
+        f1: vol(-hw + 0.1, hw - 0.1, -hd + 0.1, fz, floorH, floorH * 2),
+      };
+      for (let fl = 2; fl < floors; fl++) {
+        const back = Math.min(1.2 * (fl - 1), (b.d - 3.8));
+        vols[`f${fl}`] = vol(-hw + 0.1, hw - 0.1, -hd + 0.1, fz - back, fl * floorH, (fl + 1) * floorH);
+      }
+      return {
+        kind: 'sangga', design, m, floors, floorH, top, recess: SANGGA_RECESS, shopSign, wallTint, tankColor, lightColor,
+        door: { x: hw * 0.22, z: gz },
+        bay: null,
+        bulbAt: { x: 0, y: 2.75, z: fz + 0.15 },
+        vols,
+      };
+    }
+    return {
+      kind: 'sangga', design, m, floors, floorH, top, recess: SANGGA_RECESS, shopSign, wallTint, tankColor, lightColor,
+      neonColors: design === 'karaoke' ? [0xff3ea8, 0x38ecff] : undefined,
+      door: { x: hw * 0.22, z: gz },
+      bay: null,
+      bulbAt: { x: 0, y: 2.75, z: fz + 0.15 },
+      vols: {
+        g: vol(-hw + 0.1, hw - 0.1, -hd + 0.1, gz, 0, floorH),
+        u: vol(-hw + 0.1, hw - 0.1, -hd + 0.1, fz, floorH, top),
+      },
+    };
+  }
+
+  const floorH = 2.8;
+  const floors = Math.max(3, Math.min(5, Math.round(b.h / floorH)));
+  const brickTint = HANBIT_BRICKS[(s >> 3) % HANBIT_BRICKS.length];
+  const lightColor = ((s >> 4) & 1) ? [1.55, 1.38, 1.05] : [1.45, 1.56, 1.72];
+  if (design === 'court') {
+    const top = floors * floorH;
+    const coreW = Math.min(2.6, Math.max(2.2, b.w * 0.24));
+    const coreD = Math.min(3.2, Math.max(2.6, b.d * 0.28));
+    const coreX0 = -coreW * 0.5;
+    const coreX1 = coreW * 0.5;
+    const coreZ1 = -hd + 0.15 + coreD;
+    const cutZ = hd - 0.15 - Math.min(2.2, b.d * 0.22);
+    return {
+      kind: 'villa', design, m, floors, floorH, top, brickTint, tankColor: 0xe6bc2c, lightColor,
+      door: { x: 0, z: coreZ1 },
+      bay: { x0: coreX1 + 0.15, x1: hw - 0.45, z: coreZ1 + 0.2 },
+      bulbAt: { x: 0, y: floorH - 0.22, z: cutZ - 0.1 },
+      vols: {
+        core: vol(coreX0, coreX1, -hd + 0.15, coreZ1, 0, floorH),
+        uL: vol(-hw + 0.15, coreX0, -hd + 0.15, hd - 0.15, floorH, top),
+        uMid: vol(coreX0, coreX1, -hd + 0.15, cutZ, floorH, top),
+        uR: vol(coreX1, hw - 0.15, -hd + 0.15, hd - 0.15, floorH, top),
+      },
+    };
+  }
+  if (design === 'split') {
+    const splitX = -hw + b.w * 0.5;
+    const topL = floors * floorH;
+    const topR = Math.max(floorH * 2.5, topL - floorH * 0.5);
+    const coreW = Math.min(3.3, Math.max(2.6, b.w * 0.28));
+    const coreD = Math.min(3.2, Math.max(2.7, b.d * 0.29));
+    const coreX0 = -hw + 0.15;
+    const coreX1 = coreX0 + coreW;
+    const coreZ1 = -hd + 0.15 + coreD;
+    return {
+      kind: 'villa', design, m, floors, floorH, top: topL, brickTint, tankColor: 0xe6bc2c, lightColor,
+      wingSplit: splitX,
+      door: { x: (coreX0 + coreX1) / 2, z: coreZ1 },
+      bay: { x0: Math.min(coreX1 + 0.25, hw - 3.15), x1: hw - 0.55, z: coreZ1 + 0.2 },
+      bulbAt: { x: Math.min(0, -hw * 0.15 + spread * 0.4), y: floorH - 0.22, z: hd - 1.2 },
+      vols: {
+        core: vol(coreX0, coreX1, -hd + 0.15, coreZ1, 0, floorH),
+        uL: vol(-hw + 0.15, splitX, -hd + 0.15, hd - 0.15, floorH, topL),
+        uR: vol(splitX, hw - 0.15, -hd + 0.15, hd - 0.15, floorH, topR),
+      },
+    };
+  }
+  const top = floors * floorH;
+  const coreW = Math.min(3.4, Math.max(2.7, b.w * 0.28));
+  const coreD = Math.min(3.3, Math.max(2.8, b.d * 0.3));
+  const coreX0 = -hw + 0.15;
+  const coreX1 = coreX0 + coreW;
+  const coreZ1 = -hd + 0.15 + coreD;
+  const bayX0 = coreX1 + 0.25;
+  const bayX1 = hw - 0.55;
+  return {
+    kind: 'villa', design, m, floors, floorH, top, brickTint, tankColor: 0xe6bc2c, lightColor,
+    door: { x: (coreX0 + coreX1) / 2, z: coreZ1 },
+    bay: { x0: Math.min(bayX0, bayX1 - 2.6), x1: bayX1, z: coreZ1 + 0.2 },
+    bulbAt: { x: Math.min(0, -hw * 0.15 + spread * 0.4), y: floorH - 0.22, z: hd - 1.2 },
+    vols: {
+      core: vol(coreX0, coreX1, -hd + 0.15, coreZ1, 0, floorH),
+      u: vol(-hw + 0.15, hw - 0.15, -hd + 0.15, hd - 0.15, floorH, top),
+    },
+  };
+}
+
+/** @param {Building} b @returns {HomeShape} */
 export function homeShape(b) {
+  if (HANBIT_SET.has(b.kind)) return hanbitShape(b);
   if (TANG_SET.has(b.kind)) return tangShape(b);
   if (TALA_SET.has(b.kind)) return talaShape(b);
   const s = b.seed >>> 0;

@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeTala, placeWaterside } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanbit, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -224,12 +224,23 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     harbors.temple = ryumon.temple;
     harbors.firecrackers = ryumon.firecrackers;
   }
+  const hanbit = placeHanbit && harbors ? placeHanbit(ground, buildings, { circles, boxes, solidBoxes, lights }) : null;
+  if (hanbit && harbors) {
+    harbors.streetLife.push(...hanbit.life);
+    harbors.clutter.push(...hanbit.clutter);
+  }
   const waterside = placeWaterside ? placeWaterside(ground) : null;
   if (waterside) {
     circles.push(...waterside.circles);
     boxes.push(...waterside.boxes);
     solidBoxes.push(...waterside.boxes);
     lights.push(...waterside.lights);
+  }
+  /** @type {import('./kuroshio/screen.js').ScreenPlace | null} */
+  const screen = placeScreen ? placeScreen(ground) : null;
+  if (screen) {
+    circles.push(...screen.circles);
+    lights.push(...screen.lights);
   }
   const landforms = placeLandforms ? placeLandforms(ground) : null;
   if (landforms) {
@@ -302,7 +313,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, waterside, landforms, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, screen, waterside, landforms, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
 }
 
 /** What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it. @param {Ground} ground @param {(Box | Circle)[]} things */

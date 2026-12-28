@@ -39,7 +39,7 @@ globalThis.__bt = (name, fn) => {
 /** Exact-string wraps: file, text found in the source, text put in its place. */
 const WRAPS = [
   ['citygen.js', 'export function cityStreets(', 'function __cityStreets(', 'export function cityStreets(a) { return globalThis.__bt("streets", () => __cityStreets(a)); }'],
-  ['ground.js', 'this.roads = new RoadNetwork(ROADS);', 'this.roads = globalThis.__bt("roadnet", () => new RoadNetwork(ROADS));'],
+  ['ground.js', 'this.roads = opts.roads || new RoadNetwork(ROADS);', 'this.roads = opts.roads || globalThis.__bt("roadnet", () => new RoadNetwork(ROADS));'],
   ['ground.js', 'this.junctions = findJunctions(this.roads.roads);', 'this.junctions = globalThis.__bt("junctions", () => findJunctions(this.roads.roads));'],
   ['ground.js', 'this.hf = new Heightfield();', 'this.hf = globalThis.__bt("heightfield", () => new Heightfield());'],
   ['ground.js', '    this.carve();\n', '    globalThis.__bt("carve", () => this.carve());\n'],

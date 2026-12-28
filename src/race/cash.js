@@ -36,7 +36,7 @@ const TOSS = { stand: 0.36, drag: 0.9 };
 /** @typedef {{ x: number, y: number, z: number, vx: number, vy: number, vz: number, yaw: number, tip: number, spin: number, age: number, down: boolean, from: any }} Coin */
 
 /** @param {{ kind: any, empty?: boolean }} a */
-export const cashKind = (a) => (a.kind.id.startsWith('rv-') ? CASH.racer : a.kind.id.startsWith('police') ? CASH.police : a.empty ? CASH.parked : CASH.civilian);
+export const cashKind = (a) => (a.empty ? CASH.parked : a.kind.id.startsWith('rv-') ? CASH.racer : a.kind.id.startsWith('police') ? CASH.police : CASH.civilian);
 
 /** The coins a car carries. @param {any} a */
 export const walletOf = (a) => a.wallet ?? cashKind(a).wallet;

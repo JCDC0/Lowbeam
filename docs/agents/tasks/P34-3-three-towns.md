@@ -2,6 +2,8 @@
 
 Jc, 2026-12-27: "three regions like chinatown, koreatown, and a japan style town".
 
+**Built so far:** RYUMON in 0.75.0, HANBIT in 0.80.0 (`P34-7-hanbit.md`). HANAMACHI is left.
+
 **The idea.** Three quarters inside MINATO CITY, each known from 200 m away by one landmark, one light color and one kind of roof. The city has the streets already: a quarter is a polygon with its own houses (`QUARTERS` in `design.mjs`, `cityStyle`), so **no road, junction or lane changes**. That keeps traffic, races and the audits as they are, and is why these three come before JIUWAN, UMINCHU and GATE TWO (`P34-2`, Parts D and E), which need new ground.
 
 All names are made up and no real street is copied. JIUWAN stays apart from the Chinatown: that one is a hill town with terraces and an arcade, this one is flat, red and gold, with gates.

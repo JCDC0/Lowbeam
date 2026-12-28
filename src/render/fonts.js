@@ -5,14 +5,22 @@
  *
  * - `display`: Lowbeam Display (Michroma), for Latin letters and digits.
  * - `jp`: M PLUS 1p, for Japanese text on signs and in the UI.
+ * - `kr`: Do Hyeon, for the Korean signs in HANBIT. Nothing of the HUD or the menus uses it.
  */
+
+import { HANBIT_TEXT } from '../world/kuroshio/hanbit-signs.js';
 
 const JP_STACK = '"M PLUS 1p", "Yu Gothic", "Meiryo", "MS Gothic", "Noto Sans CJK JP", sans-serif';
 
 export const FONT = {
   display: `"Lowbeam Display", "Michroma", ${JP_STACK}`,
   jp: JP_STACK,
+  /** For the signs of HANBIT only (`signFont`). */
+  kr: `"Do Hyeon", ${JP_STACK}`,
 };
+
+/** The typeface a sign is painted in: Hangul has its own. @param {string} text @param {number} px */
+export const signFont = (text, px) => (/[\u1100-\u11ff\uac00-\ud7a3]/.test(text) ? `400 ${Math.round(px * 1.08)}px ${FONT.kr}` : `700 ${px}px ${FONT.jp}`);
 
 /**
  * Draws bold text on a canvas by stroking 0.045 em under the fill in the current fill color,
@@ -54,13 +62,14 @@ const JP_TEXT = 'ラーメン居酒屋薬局書店喫茶理容酒寿司カラオ
   '安全第一パチンコ黒潮町水道タラ港潮見西浦漁本マグロ' +
   '龍門街福春茶樓老王當押中華酒家廣東藥堂會館香味麵烤鴨點心金軒順昌隆興記粥粉肉新園';
 
-/** Resolves once both faces are loaded (or after `timeout` ms, so a missing file never blocks the game). */
+/** Resolves once the faces are loaded (or after `timeout` ms, so a missing file never blocks the game). */
 export async function loadFonts(timeout = 4000) {
   if (typeof document === 'undefined' || !document.fonts) return;
   const want = [
     ['400 32px "Lowbeam Display"', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'],
     ['400 32px "M PLUS 1p"', `ABC${JP_TEXT}`],
     ['700 32px "M PLUS 1p"', `ABC${JP_TEXT}`],
+    ['400 32px "Do Hyeon"', HANBIT_TEXT],
   ];
   const all = Promise.all(want.map(([font, text]) => document.fonts.load(font, text).catch(() => [])));
   await Promise.race([all, new Promise((r) => setTimeout(r, timeout))]);

@@ -786,7 +786,6 @@ function buildAreaField(ground, yards, lots = []) {
   }
 
   for (const q of ground.quays || []) {
-    if (q.legacy) continue;
     const r = Math.hypot(q.len, q.depth) / 2 + FENCE_MARGINS.pad + STAMP_PAD;
     const cx = q.x0 + q.ux * (q.len / 2) + q.vx * (q.depth / 2);
     const cz = q.z0 + q.uz * (q.len / 2) + q.vz * (q.depth / 2);

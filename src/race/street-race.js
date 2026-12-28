@@ -830,6 +830,40 @@ export class StreetRaces {
   }
 
   /**
+   * Starts a race from a square beside a road: its parked cars drive off as the racers, and the player is one of them.
+   * @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene @param {Agent[]} crew @param {{ road: string, dir: 1 | -1 }} from which way they leave
+   * @returns {ActiveRace | null}
+   */
+  startMeet(sim, scene, crew, from) {
+    if (this.joined || !crew.length) return null;
+    const lane = (this.net.byRoad.get(from.road) || []).find((l) => l.dir === from.dir && l.index === 0);
+    if (!lane) return null;
+    const at = crew.map((a) => this.net.laneS(lane, lane.road.path.nearest(a.x, a.z).s));
+    const start = Math.min(...at);
+    const turn = at.map((s) => at.filter((o) => o > s).length);
+    let route = null;
+    for (let k = 0; k < 12 && !route; k++) route = buildRaceRoute(this.net, lane, start, this.range(RACE.length[0], RACE.length[1]), this.rand, sim.rallyRoad, this.nextId);
+    if (!route) return null;
+    this.nextId++;
+    if (this.list.length >= RACE.most) this.retire(this.list[this.list.length - 1], sim, scene);
+    crew.forEach((a, i) => {
+      const q = this.net.sample(lane, at[i], this._q);
+      // They stand off their lane, and steer onto it as any car does that a hit has thrown off.
+      Object.assign(a, { empty: false, mode: 'drive', lane, s: at[i], ex: a.x - q.x, ez: a.z - q.z, speed: 0, factor: a.kind.speed[1], brake: 0,
+        // One after the other, the foremost first, and each in the lane it comes to: together they would run into each other.
+        cap: 0, capUntil: sim.time + turn[i] * 0.9, nextChange: sim.time + 7, race: { id: route.id, route, at: 0, place: i + 1, done: false, count: crew.length } });
+      sim.choose(a);
+    });
+    const race = {
+      id: route.id, roadName: route.roadName, route, cars: crew, count: crew.length, time: 0, distance: 0, finishOrder: [], placeTimer: 0, patrolAsked: false,
+      // From the square it takes a moment to be on the route.
+      player: { at: 0, left: route.length, off: -JOIN.off, place: crew.length + 1, gap: 0 }, waiting: 0, away: 0,
+    };
+    this.list.unshift(race);
+    return race;
+  }
+
+  /**
    * Advances timers, spawns a race when due, updates places, requests a patrol at 15 s,
    * and fades finished racers when out of sight. Returns the newly started race if one began.
    * @param {number} dt

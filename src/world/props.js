@@ -404,7 +404,7 @@ export function buildLamps(lamps, grid) {
     const reach = Math.hypot(l.hx - l.x, l.hz - l.z) || LAMP_REACH;
     const tint = l.dark ? 0x23231f : lensTint(l.c);
     const cs = cityStyle(l.x, l.z);
-    const style = cs === 'downtown' ? 'downtown' : cs === 'ryumon' ? 'old' : cs === 'port' ? 'port' : 'plain';
+    const style = cs === 'downtown' || cs === 'hanbit' ? 'downtown' : cs === 'ryumon' ? 'old' : cs === 'port' ? 'port' : 'plain';
     const postTop = style === 'old' ? H - 0.52 : H - 0.9;
     b.push(l.x, l.y, l.z, l.yaw);
     b.setColor(DARK);

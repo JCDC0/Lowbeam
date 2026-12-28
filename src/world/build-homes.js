@@ -6,8 +6,9 @@
 
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
-import { HOME_ATLAS, stripV, STRIPS, tileUv } from '../render/home-atlas.js';
-import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, homeShape, isTalaHome, isTangHome } from './homes.js';
+import { HOME_ATLAS, stripV, STRIPS, TILES, tileUv } from '../render/home-atlas.js';
+import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, HANBIT_FLOOR_TILES, homeShape, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
+import { bentTube, capsulePlate, loftRings, taperedPost } from './fittings.js';
 import { WALLS } from './plots.js';
 
 /** @typedef {import('../render/builder.js').MeshBuilder} MeshBuilder */
@@ -1207,6 +1208,10 @@ function plot(fine, bd, rng) {
  * @param {MeshBuilder} base what makes its shape @param {MeshBuilder} fine what is seen from near by @param {Building} bd
  */
 export function addHome(base, fine, bd) {
+  if (isHanbitHome(bd)) {
+    addHanbitHome(base, fine, bd);
+    return;
+  }
   if (isTangHome(bd)) {
     addTangHome(base, fine, bd);
     return;
@@ -2247,4 +2252,929 @@ function addTangHome(base, fine, bd) {
   tangLantern(d, -hw * 0.55, 2.55, hd - 0.22);
   tangLantern(d, 0, u.y1 + 1.72, hd - 0.28);
   tangLantern(d, hw * 0.55, 2.55, hd - 0.22);
+}
+
+const HB_SIGN_END_COLORS = [
+  0xff3898, 0x0e8eb8, 0xf0ca28, 0xf2f4f6, 0xc82436, 0x1e8a58, 0x1e2444, 0xf06a24,
+];
+const HB_SHOP_END_COLORS = [
+  0x1d5fb8, 0xd42c38, 0x54284e, 0xf0b828, 0x18182e, 0xf2f6f8,
+];
+const HB_METAL = 0x7a828a;
+const HB_DARK = 0x323840;
+const HB_STONE = 0xdad5c9;
+/** Tarred roofs, darker than the walls. */
+const HB_ROOF = 0x84827c;
+const HB_CONC = 0x9aa0a4;
+const HB_BANNER_TILES = ['hbBanner0', 'hbBanner1', 'hbBanner2', 'hbBanner3'];
+
+/**
+ * Wraps a `Pen` so pure `fittings.js` helpers inherit mirroring, CCW flip and textured atlas UVs.
+ * @param {Pen} pen @param {string} uvKey @param {number} tint @param {number} [bright]
+ */
+function hbFit(pen, uvKey, tint, bright = 1) {
+  let color = tint;
+  const rect = uvKey in TILES ? tileOf(uvKey) : /** @type {[number, number, number, number]} */ ([0, stripV(uvKey, 0), 0.5, stripV(uvKey, 1)]);
+  const [u0, v0, u1, v1] = rect;
+  const mapUv = (/** @type {[number, number] | undefined} */ uv) => /** @type {[number, number]} */ ([
+    u0 + (uv ? uv[0] : 0.5) * (u1 - u0),
+    v0 + (uv ? uv[1] : 0.5) * (v1 - v0),
+  ]);
+  const shade = (/** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    const k = bright * (0.74 + Math.max(0, ny / len) * 0.22 + Math.max(0, (nz * 0.72 + nx * 0.42) / len) * 0.14);
+    return tone(color, k);
+  };
+  return {
+    setColor(/** @type {number} */ c) { color = c; return this; },
+    tri(/** @type {string} */ _key, /** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c, /** @type {[number, number]} */ ua = [0.5, 0.5], /** @type {[number, number]} */ ub = [0.5, 0.5], /** @type {[number, number]} */ uc = [0.5, 0.5]) {
+      const col = shade(a, b, c);
+      pen.face([a, b, c], [col, col, col], [mapUv(ua), mapUv(ub), mapUv(uc)]);
+      return this;
+    },
+    quad(/** @type {string} */ _key, /** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c, /** @type {V3} */ d, /** @type {number[] | undefined} */ uv) {
+      const col = shade(a, b, c);
+      const q = uv || [0, 0, 1, 1];
+      pen.face([a, b, c, d], [col, col, col, col], [mapUv([q[0], q[1]]), mapUv([q[2], q[1]]), mapUv([q[2], q[3]]), mapUv([q[0], q[3]])]);
+      return this;
+    },
+  };
+}
+
+/**
+ * Draws a tile quad on `side` that stays un-mirrored and upright regardless of `pen.m`.
+ * @param {Pen} pen @param {Side} side @param {number} mid @param {number} y0 @param {number} w @param {number} h @param {number} at @param {string} tile @param {number} [tint]
+ */
+function hbSignQuad(pen, side, mid, y0, w, h, at, tile, tint = WHITE) {
+  const [u0, v0, u1, v1] = tileOf(tile);
+  const c = tone(tint, 1);
+  const pts = pen.rect(side, mid - w / 2, mid + w / 2, at, y0, y0 + h);
+  const uv = pen.m < 0
+    ? /** @type {[number, number][]} */ ([[u1, v0], [u0, v0], [u0, v1], [u1, v1]])
+    : /** @type {[number, number][]} */ ([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  pen.face(pts, [c, c, c, c], uv);
+}
+
+/** @param {Pen} pen @param {Vol} v @param {string} strip @param {number} tint @param {number} [ch] @param {string} [sides] */
+function hbChamferShell(pen, v, strip, tint, ch = 0.22, sides = 'fklr') {
+  const c = Math.min(ch, (v.x1 - v.x0) * 0.14, (v.z1 - v.z0) * 0.14);
+  const lo = v.y0 < 0.5 ? 0.78 : 0.94;
+  const hi = 0.96;
+  const hasF = sides.includes('f'), hasK = sides.includes('k'), hasL = sides.includes('l'), hasR = sides.includes('r');
+  if (hasF) pen.wall('f', v.x0 + (hasL ? c : 0), v.x1 - (hasR ? c : 0), v.z1, v.y0, v.y1, strip, tint, lo, hi);
+  if (hasK) pen.wall('k', v.x0 + (hasL ? c : 0), v.x1 - (hasR ? c : 0), v.z0, v.y0, v.y1, strip, tint, lo, hi);
+  if (hasL) pen.wall('l', v.z0 + (hasK ? c : 0), v.z1 - (hasF ? c : 0), v.x0, v.y0, v.y1, strip, tint, lo, hi);
+  if (hasR) pen.wall('r', v.z0 + (hasK ? c : 0), v.z1 - (hasF ? c : 0), v.x1, v.y0, v.y1, strip, tint, lo, hi);
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, (v.y1 - v.y0) / STRIPS[strip][2]));
+  const cLo = tone(tint, lo * 0.92);
+  const cHi = tone(tint, hi * 0.96);
+  const bevel = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz) => {
+    pen.face([[ax, v.y0, az], [bx, v.y0, bz], [bx, v.y1, bz], [ax, v.y1, az]], [cLo, cLo, cHi, cHi], [[0, va], [0.06, va], [0.06, vb], [0, vb]]);
+  };
+  if (hasF && hasL) bevel(v.x0, v.z1 - c, v.x0 + c, v.z1);
+  if (hasF && hasR) bevel(v.x1 - c, v.z1, v.x1, v.z1 - c);
+  if (hasK && hasR) bevel(v.x1, v.z0 + c, v.x1 - c, v.z0);
+  if (hasK && hasL) bevel(v.x0 + c, v.z0, v.x0, v.z0 + c);
+}
+
+/**
+ * Textured axis-aligned ledge/trim box emitting only visible faces (`fklrtb`), no flat `plain` tile.
+ * @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number} z0 @param {number} z1
+ * @param {string} strip @param {number} tint @param {string} [faces]
+ */
+function hbLedge(pen, x0, x1, y0, y1, z0, z1, strip, tint, faces = 'flrtb') {
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, Math.max(0.25, (y1 - y0) / STRIPS[strip][2])));
+  const vc = stripV(strip, Math.min(1, Math.max(0.25, (z1 - z0) / STRIPS[strip][2])));
+  const uv = (/** @type {number} */ len, /** @type {number} */ v1) => /** @type {[number, number][]} */ ([[0, va], [Math.max(0.08, len / HOME_ATLAS.span), va], [Math.max(0.08, len / HOME_ATLAS.span), v1], [0, v1]]);
+  const c = (/** @type {number} */ k) => { const col = tone(tint, k); return [col, col, col, col]; };
+  for (const s of faces) {
+    if (s === 'f') pen.face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c(0.96), uv(x1 - x0, vb));
+    else if (s === 'k') pen.face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], c(0.84), uv(x1 - x0, vb));
+    else if (s === 'r') pen.face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], c(0.9), uv(z1 - z0, vb));
+    else if (s === 'l') pen.face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], c(0.88), uv(z1 - z0, vb));
+    else if (s === 't') pen.face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], c(1.08), uv(x1 - x0, vc));
+    else if (s === 'b') pen.face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c(0.68), uv(x1 - x0, vc));
+  }
+}
+
+/** @param {Pen} pen @param {number} x @param {number} z @param {number} y0 @param {number} y1 @param {number} r0 @param {number} r1 @param {number} tint @param {string} [strip] */
+function hbPost(pen, x, z, y0, y1, r0, r1, tint, strip = 'hanbitStone') {
+  const f = hbFit(pen, strip, tint);
+  taperedPost(f, 'home', x, y0 + 0.14, z, y1, r0, r1, 10, { capTop: false, capBottom: false });
+  taperedPost(hbFit(pen, 'hanbitConcrete', HB_DARK), 'home', x, y0, z, y0 + 0.14, r0 * 1.22, r0 * 1.02, 10, { capTop: false, capBottom: false });
+}
+
+/** @param {Pen} pen @param {number} cx @param {number} y0 @param {number} cz @param {number} w @param {number} h @param {number} d @param {string} signTile @param {number} endCol */
+function hbRoundSign(pen, cx, y0, cz, w, h, d, signTile, endCol) {
+  const cy = y0 + h * 0.5;
+  const r = h * 0.5;
+  const zMid = cz + d * 0.5;
+  const fh = hbFit(pen, 'hanbitMetal', HB_METAL);
+  capsulePlate(fh, 'home', cx, cy, zMid, w, h, d, 5, { front: false, back: false, sides: true });
+  const glowFit = hbFit(pen, 'hbGlow', endCol, 1.08);
+  const sx = Math.max(0.2, w * 0.5 - r);
+  const zFace = cz + d + 0.008;
+  const endR = r * 0.96;
+  for (const sgn of [-1, 1]) {
+    const ex = cx + sgn * sx;
+    const baseA = sgn > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+    for (let i = 0; i < 5; i++) {
+      const a0 = baseA + (i / 5) * Math.PI;
+      const a1 = baseA + ((i + 1) / 5) * Math.PI;
+      glowFit.tri('home', [ex, cy, zFace], [ex + Math.cos(a0) * endR, cy + Math.sin(a0) * endR, zFace], [ex + Math.cos(a1) * endR, cy + Math.sin(a1) * endR, zFace], [0.5, 0.5], [0.8, 0.5], [0.8, 0.8]);
+    }
+  }
+  hbSignQuad(pen, 'f', cx, y0 + h * 0.04, Math.max(0.4, sx * 2 + 0.06), h * 0.92, zFace + 0.004, signTile);
+}
+
+/** @param {Pen} pen @param {Pen} fine @param {Side} side @param {number} mid @param {number} y @param {number} at @param {boolean} hoseRight */
+function hbAcUnit(pen, fine, side, mid, y, at, hoseRight) {
+  const out = side === 'f' || side === 'r' ? 1 : -1;
+  if (side === 'f' || side === 'k') {
+    const z0 = out > 0 ? at + 0.05 : at - 0.39;
+    const z1 = out > 0 ? at + 0.39 : at - 0.05;
+    hbLedge(pen, mid - 0.37, mid + 0.37, y + 0.01, y + 0.53, z0, z1, 'hanbitMetal', 0xd6d8d2, 'lrtb');
+  } else {
+    const x0 = out > 0 ? at + 0.05 : at - 0.39;
+    const x1 = out > 0 ? at + 0.39 : at - 0.05;
+    hbLedge(pen, x0, x1, y + 0.01, y + 0.53, mid - 0.37, mid + 0.37, 'hanbitMetal', 0xd6d8d2, 'fktb');
+  }
+  pen.tile(...pen.rect(side, mid - 0.37, mid + 0.37, at + out * 0.394, y + 0.01, y + 0.53), 'hbAc', WHITE);
+  const br = hbFit(fine, 'hanbitMetal', HB_DARK);
+  for (const off of [-0.26, 0.26]) {
+    if (side === 'f' || side === 'k') bentTube(br, 'home', [[mid + off, y - 0.2, at], [mid + off, y - 0.01, at + out * 0.34]], 0.022, 4);
+    else bentTube(br, 'home', [[at, y - 0.2, mid + off], [at + out * 0.34, y - 0.01, mid + off]], 0.022, 4);
+  }
+  const hs = hoseRight ? 0.36 : -0.36;
+  const hFit = hbFit(fine, 'hanbitConcrete', 0xc2c4be);
+  if (side === 'f' || side === 'k') {
+    bentTube(hFit, 'home', [[mid + hs, y + 0.14, at + out * 0.14], [mid + hs * 1.15, y - 0.06, at + out * 0.18], [mid + hs * 1.28, y - 0.44, at + out * 0.08]], 0.026, 5, { capEnd: true });
+  } else {
+    bentTube(hFit, 'home', [[at + out * 0.14, y + 0.14, mid + hs], [at + out * 0.18, y - 0.06, mid + hs * 1.15], [at + out * 0.08, y - 0.44, mid + hs * 1.28]], 0.026, 5, { capEnd: true });
+  }
+}
+
+/** @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} r @param {number} h @param {number} tankColor */
+function hbWaterTank(pen, x, y, z, r, h, tankColor) {
+  const legH = 0.85;
+  const legR = r * 0.72;
+  const steel = hbFit(pen, 'hanbitMetal', HB_METAL);
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const lx = x + Math.cos(a) * legR;
+    const lz = z + Math.sin(a) * legR;
+    taperedPost(steel, 'home', lx, y, lz, y + legH, 0.055, 0.042, 10);
+  }
+  const tank = hbFit(pen, 'hanbitTank', tankColor);
+  const ty0 = y + legH;
+  const ty1 = ty0 + h;
+  const rings = [
+    Array.from({ length: 16 }, (_, i) => {
+      const a = (i / 16) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * (r * 0.9), ty0, z + Math.sin(a) * (r * 0.9)]);
+    }),
+    Array.from({ length: 16 }, (_, i) => {
+      const a = (i / 16) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * r, ty0 + 0.14, z + Math.sin(a) * r]);
+    }),
+    Array.from({ length: 16 }, (_, i) => {
+      const a = (i / 16) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * r, ty1 - 0.18, z + Math.sin(a) * r]);
+    }),
+    Array.from({ length: 16 }, (_, i) => {
+      const a = (i / 16) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * (r * 0.72), ty1 + 0.14, z + Math.sin(a) * (r * 0.72)]);
+    }),
+  ];
+  loftRings(tank, 'home', rings, { flip: true, capStart: true, capEnd: true });
+  taperedPost(hbFit(pen, 'hanbitTank', tankColor, 0.9), 'home', x, ty1 + 0.14, z, ty1 + 0.34, r * 0.24, r * 0.21, 10, { capTop: true });
+}
+
+/** @param {Pen} fine @param {number} x @param {number} y @param {number} z */
+function hbAntenna(fine, x, y, z) {
+  const f = hbFit(fine, 'hanbitMetal', HB_METAL);
+  taperedPost(f, 'home', x, y, z, y + 2.35, 0.04, 0.018, 10, { capTop: true });
+  for (const [dy, span] of [[1.4, 0.65], [1.85, 0.5], [2.18, 0.34]]) {
+    bentTube(f, 'home', [[x - span, y + dy, z], [x + span, y + dy, z]], 0.018, 6);
+  }
+}
+
+/** @param {Pen} pen @param {number} x @param {number} z @param {number} y0 @param {number} y1 */
+function hbGasPipe(pen, x, z, y0, y1) {
+  const f = hbFit(pen, 'hanbitMetal', 0xc9b842);
+  bentTube(f, 'home', [
+    [x, y0, z + 0.06],
+    [x, y0 + 1.0, z + 0.06],
+    [x + 0.12, y0 + 1.25, z + 0.14],
+    [x + 0.12, y0 + 2.9, z + 0.14],
+    [x + 0.02, y0 + 3.2, z + 0.08],
+    [x + 0.02, y1 - 0.1, z + 0.08],
+  ], 0.036, 6, { capEnd: true });
+  for (let cy = y0 + 2.2; cy < y1 - 0.4; cy += 4.5) {
+    hbLedge(pen, x - 0.02, x + 0.11, cy - 0.03, cy + 0.03, z, z + 0.14, 'hanbitMetal', HB_DARK, 'flrt');
+  }
+}
+
+/** @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} y @param {string} floorStrip @param {number} wallTint @param {number} [parapetH] */
+function hbRoofParapet(pen, x0, x1, z0, z1, y, floorStrip, wallTint, parapetH = 0.72) {
+  const fu = Math.max(0.5, (x1 - x0) / HOME_ATLAS.span);
+  const fva = stripV(floorStrip, 0);
+  const fvb = stripV(floorStrip, Math.min(1, (z1 - z0) / STRIPS[floorStrip][2]));
+  const fc = tone(WHITE, 1);
+  pen.face([[x0, y, z1], [x1, y, z1], [x1, y, z0], [x0, y, z0]], [fc, fc, fc, fc], [[0, fva], [fu, fva], [fu, fvb], [0, fvb]]);
+  const pt = 0.18;
+  const yt = y + parapetH;
+  hbLedge(pen, x0, x1, y, yt, z1 - pt, z1, 'hanbitConcrete', wallTint, 'fklr');
+  hbLedge(pen, x0, x1, y, yt, z0, z0 + pt, 'hanbitConcrete', wallTint, 'fklr');
+  hbLedge(pen, x0, x0 + pt, y, yt, z0 + pt, z1 - pt, 'hanbitConcrete', wallTint, 'lr');
+  hbLedge(pen, x1 - pt, x1, y, yt, z0 + pt, z1 - pt, 'hanbitConcrete', wallTint, 'lr');
+  hbLedge(pen, x0 - 0.03, x1 + 0.03, yt, yt + 0.09, z1 - pt - 0.04, z1 + 0.04, 'hanbitStone', HB_STONE, 'fklrt');
+  hbLedge(pen, x0 - 0.03, x1 + 0.03, yt, yt + 0.09, z0 - 0.04, z0 + pt + 0.04, 'hanbitStone', HB_STONE, 'fklrt');
+  hbLedge(pen, x0 - 0.04, x0 + pt + 0.04, yt, yt + 0.09, z0 + pt + 0.04, z1 - pt - 0.04, 'hanbitStone', HB_STONE, 'lrt');
+  hbLedge(pen, x1 - pt - 0.04, x1 + 0.04, yt, yt + 0.09, z0 + pt + 0.04, z1 - pt - 0.04, 'hanbitStone', HB_STONE, 'lrt');
+}
+
+/** @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} yTop @param {string} bannerTile */
+function hbVerticalBanner(pen, x, y, z, yTop, bannerTile) {
+  const w = 0.72;
+  const br = hbFit(pen, 'hanbitMetal', HB_DARK);
+  for (const by of [y + 0.2, yTop - 0.2]) {
+    bentTube(br, 'home', [[x - 0.08, by, z], [x + 0.08, by, z + 0.28]], 0.024, 5);
+  }
+  hbLedge(pen, x + 0.08 - w / 2 - 0.04, x + 0.08 + w / 2 + 0.04, y - 0.04, yTop + 0.04, z + 0.25, z + 0.35, 'hanbitMetal', 0x383e48, 'lrtb');
+  hbSignQuad(pen, 'f', x + 0.08, y, w, yTop - y, z + 0.358, bannerTile);
+  const uv = tileOf(bannerTile);
+  const backC = tone(WHITE, 0.92);
+  const bUv = pen.m < 0
+    ? /** @type {[number, number][]} */ ([[uv[2], uv[1]], [uv[0], uv[1]], [uv[0], uv[3]], [uv[2], uv[3]]])
+    : /** @type {[number, number][]} */ ([[uv[0], uv[1]], [uv[2], uv[1]], [uv[2], uv[3]], [uv[0], uv[3]]]);
+  pen.face([[x + 0.08 + w / 2, y, z + 0.242], [x + 0.08 - w / 2, y, z + 0.242], [x + 0.08 - w / 2, yTop, z + 0.242], [x + 0.08 + w / 2, yTop, z + 0.242]], [backC, backC, backC, backC], bUv);
+}
+
+/** @param {Pen} pen @param {number} cx @param {number} cz @param {number} y0 @param {number} y1 @param {number} r @param {number} a0 @param {number} a1 @param {number} segs @param {string} strip @param {number} tint */
+function hbArcWall(pen, cx, cz, y0, y1, r, a0, a1, segs, strip, tint) {
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, (y1 - y0) / STRIPS[strip][2]));
+  const c0 = tone(tint, y0 < 0.5 ? 0.78 : 0.95);
+  const c1 = tone(tint, 0.98);
+  for (let i = 0; i < segs; i++) {
+    const t0 = a0 + ((a1 - a0) * i) / segs;
+    const t1 = a0 + ((a1 - a0) * (i + 1)) / segs;
+    const p0 = /** @type {V3} */ ([cx + Math.cos(t0) * r, y0, cz + Math.sin(t0) * r]);
+    const p1 = /** @type {V3} */ ([cx + Math.cos(t1) * r, y0, cz + Math.sin(t1) * r]);
+    const p2 = /** @type {V3} */ ([cx + Math.cos(t1) * r, y1, cz + Math.sin(t1) * r]);
+    const p3 = /** @type {V3} */ ([cx + Math.cos(t0) * r, y1, cz + Math.sin(t0) * r]);
+    const ua = (i / segs) * 0.45;
+    const ub = ((i + 1) / segs) * 0.45;
+    pen.face([p1, p0, p3, p2], [c0, c0, c1, c1], [[ub, va], [ua, va], [ua, vb], [ub, vb]]);
+  }
+}
+
+/** @param {Pen} pen @param {number} cx @param {number} cz @param {number} y0 @param {number} y1 @param {number} r @param {number} a0 @param {number} a1 @param {number} segs @param {string} tile */
+function hbArcTile(pen, cx, cz, y0, y1, r, a0, a1, segs, tile) {
+  const [u0, v0, u1, v1] = tileOf(tile);
+  const c = tone(WHITE, 1);
+  for (let i = 0; i < segs; i++) {
+    const t0 = a0 + ((a1 - a0) * i) / segs;
+    const t1 = a0 + ((a1 - a0) * (i + 1)) / segs;
+    const p0 = /** @type {V3} */ ([cx + Math.cos(t0) * r, y0, cz + Math.sin(t0) * r]);
+    const p1 = /** @type {V3} */ ([cx + Math.cos(t1) * r, y0, cz + Math.sin(t1) * r]);
+    const p2 = /** @type {V3} */ ([cx + Math.cos(t1) * r, y1, cz + Math.sin(t1) * r]);
+    const p3 = /** @type {V3} */ ([cx + Math.cos(t0) * r, y1, cz + Math.sin(t0) * r]);
+    const ua = u0 + ((u1 - u0) * i) / segs;
+    const ub = u0 + ((u1 - u0) * (i + 1)) / segs;
+    pen.face([p1, p0, p3, p2], [c, c, c, c], [[ub, v0], [ua, v0], [ua, v1], [ub, v1]]);
+  }
+}
+
+/** @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} w @param {number} h @param {boolean} arched @param {string} tile */
+function hbVillaWindow(pen, x, y, z, w, h, arched, tile) {
+  hbLedge(pen, x - w * 0.5 - 0.12, x + w * 0.5 + 0.12, y - 0.12, y, z, z + 0.2, 'hanbitStone', HB_STONE, 'flrtb');
+  hbLedge(pen, x - w * 0.5 - 0.1, x - w * 0.5, y, y + (arched ? h - w * 0.275 : h), z, z + 0.12, 'hanbitStone', HB_STONE, 'flr');
+  hbLedge(pen, x + w * 0.5, x + w * 0.5 + 0.1, y, y + (arched ? h - w * 0.275 : h), z, z + 0.12, 'hanbitStone', HB_STONE, 'flr');
+  if (!arched) {
+    hbLedge(pen, x - w * 0.5 - 0.11, x + w * 0.5 + 0.11, y + h, y + h + 0.1, z, z + 0.17, 'hanbitStone', HB_STONE, 'flrtb');
+    pen.pane('f', x, y, w, h, z, tile);
+    return;
+  }
+  const archR = w * 0.5;
+  const archH = archR * 0.55;
+  const springY = y + h - archH;
+  pen.pane('f', x, y, w, Math.max(0.4, springY - y), z, tile);
+  const [u0, v0, u1, v1] = tileOf(tile);
+  const vc = (v0 + v1) * 0.5;
+  const gCol = tone(WHITE, 1);
+  const segs = 8;
+  const sF = tone(HB_STONE, 1.0);
+  const sOut = tone(HB_STONE, 1.1);
+  const sIn = tone(HB_STONE, 0.72);
+  const uvS = /** @type {[number, number][]} */ ([[0, stripV('hanbitStone', 0)], [0.2, stripV('hanbitStone', 0)], [0.2, stripV('hanbitStone', 0.4)], [0, stripV('hanbitStone', 0.4)]]);
+  for (let i = 0; i < segs; i++) {
+    const a0 = (i / segs) * Math.PI;
+    const a1 = ((i + 1) / segs) * Math.PI;
+    const c0 = Math.cos(a0), sn0 = Math.sin(a0);
+    const c1 = Math.cos(a1), sn1 = Math.sin(a1);
+    const p0 = /** @type {V3} */ ([x + c0 * archR, springY + sn0 * archH, z + 0.035]);
+    const p1 = /** @type {V3} */ ([x + c1 * archR, springY + sn1 * archH, z + 0.035]);
+    pen.face([[x, springY, z + 0.035], p0, p1], [gCol, gCol, gCol], [[(u0 + u1) * 0.5, vc], [u0 + (i / segs) * (u1 - u0), v1], [u0 + ((i + 1) / segs) * (u1 - u0), v1]]);
+    const rO = archR + 0.12;
+    const hO = archH + 0.12;
+    const i0 = /** @type {V3} */ ([x + c0 * archR, springY + sn0 * archH, z + 0.13]);
+    const i1 = /** @type {V3} */ ([x + c1 * archR, springY + sn1 * archH, z + 0.13]);
+    const o0 = /** @type {V3} */ ([x + c0 * rO, springY + sn0 * hO, z + 0.13]);
+    const o1 = /** @type {V3} */ ([x + c1 * rO, springY + sn1 * hO, z + 0.13]);
+    const ob0 = /** @type {V3} */ ([o0[0], o0[1], z]);
+    const ob1 = /** @type {V3} */ ([o1[0], o1[1], z]);
+    const ib0 = /** @type {V3} */ ([i0[0], i0[1], z]);
+    const ib1 = /** @type {V3} */ ([i1[0], i1[1], z]);
+    pen.face([i0, o0, o1, i1], [sF, sF, sF, sF], uvS);
+    pen.face([ob0, ob1, o1, o0], [sOut, sOut, sOut, sOut], uvS);
+    pen.face([ib1, ib0, i0, i1], [sIn, sIn, sIn, sIn], uvS);
+  }
+}
+
+/** @param {Pen} pen @param {number} cx @param {number} y @param {number} zWall @param {number} halfW @param {number} proj @param {boolean} withLaundry */
+function hbRoundBalcony(pen, cx, y, zWall, halfW, proj, withLaundry) {
+  const segs = 6;
+  const rail = hbFit(pen, 'hanbitMetal', HB_DARK);
+  const pts = Array.from({ length: segs + 1 }, (_, i) => {
+    const t = i / segs;
+    const a = Math.PI * (1 - t);
+    return /** @type {V3} */ ([cx + Math.cos(a) * halfW, y, zWall + Math.sin(a) * proj]);
+  });
+  const sCol = tone(HB_STONE, 0.96);
+  const bCol = tone(HB_STONE, 0.65);
+  for (let i = 0; i < segs; i++) {
+    const a = pts[i], b = pts[i + 1];
+    pen.face([[cx, y, zWall], a, b], [sCol, sCol, sCol], [[0, 0], [0.2, 0.1], [0.4, 0.1]]);
+    pen.face([[cx, y - 0.16, zWall], b, a], [bCol, bCol, bCol], [[0, 0], [0.4, 0.1], [0.2, 0.1]]);
+    pen.face([[a[0], y - 0.16, a[2]], [b[0], y - 0.16, b[2]], [b[0], y, b[2]], [a[0], y, a[2]]], [sCol, sCol, sCol, sCol], [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]]);
+    const rc = tone(HB_DARK, 0.94);
+    pen.face([[a[0], y + 0.46, a[2]], [b[0], y + 0.46, b[2]], [b[0], y + 0.52, b[2]], [a[0], y + 0.52, a[2]]], [rc, rc, rc, rc], [[0, 0], [0.2, 0], [0.2, 0.2], [0, 0.2]]);
+  }
+  const topRail = pts.map((p) => /** @type {V3} */ ([p[0], y + 0.96, p[2]]));
+  bentTube(rail, 'home', topRail, 0.032, 4, { capStart: true, capEnd: true });
+  for (let i = 0; i <= segs; i += 2) {
+    taperedPost(rail, 'home', pts[i][0], y, pts[i][2], y + 0.96, 0.022, 0.02, 4);
+  }
+  if (withLaundry) {
+    const lw = Math.min(1.5, halfW * 0.95);
+    const lz = zWall + proj * 0.62;
+    pen.tile([cx - lw / 2, y + 0.24, lz], [cx + lw / 2, y + 0.24, lz], [cx + lw / 2, y + 0.9, lz], [cx - lw / 2, y + 0.9, lz], 'hbLaundry', WHITE);
+    pen.tile([cx + lw / 2, y + 0.24, lz - 0.015], [cx - lw / 2, y + 0.24, lz - 0.015], [cx - lw / 2, y + 0.9, lz - 0.015], [cx + lw / 2, y + 0.9, lz - 0.015], 'hbLaundry', 0xd8d8d8);
+  }
+}
+
+/** @param {Pen} pen @param {Pen} fine @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} y */
+function hbClothesLine(pen, fine, x0, x1, z0, z1, y) {
+  const f = hbFit(pen, 'hanbitMetal', HB_METAL);
+  taperedPost(f, 'home', x0, y, z0, y + 1.85, 0.04, 0.028, 10, { capTop: true });
+  taperedPost(f, 'home', x1, y, z1, y + 1.85, 0.04, 0.028, 10, { capTop: true });
+  const midX = (x0 + x1) / 2;
+  const midZ = (z0 + z1) / 2;
+  bentTube(hbFit(fine, 'hanbitMetal', HB_DARK), 'home', [[x0, y + 1.72, z0], [midX, y + 1.54, midZ], [x1, y + 1.72, z1]], 0.014, 5);
+  pen.tile([x0 + 0.25, y + 0.95, z0], [x1 - 0.25, y + 0.95, z1], [x1 - 0.25, y + 1.58, z1], [x0 + 0.25, y + 1.58, z0], 'hbLaundry', WHITE);
+  pen.tile([x1 - 0.25, y + 0.95, z1 - 0.02], [x0 + 0.25, y + 0.95, z0 - 0.02], [x0 + 0.25, y + 1.58, z0 - 0.02], [x1 - 0.25, y + 1.58, z1 - 0.02], 'hbLaundry', 0xd8d8d8);
+}
+
+/** @param {MeshBuilder} base @param {MeshBuilder} fine @param {Building} bd */
+function addHanbitHome(base, fine, bd) {
+  const s = homeShape(bd);
+  const rng = makeRng(bd.seed ^ 0x4b17);
+  const p = new Pen(base, s.m);
+  const d = new Pen(fine, s.m);
+  p.under = d;
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+
+  if (bd.plinth && bd.plinth > 0.05) {
+    hbChamferShell(p, { x0: -hw + 0.1, x1: hw - 0.1, z0: -hd + 0.1, z1: hd - 0.1, y0: -bd.plinth, y1: 0.02 }, 'hanbitConcrete', 0x909498, 0.12);
+  }
+
+  if (s.kind === 'sangga') addSangga(p, d, bd, s, rng);
+  else addVilla(p, d, bd, s, rng);
+}
+
+/** @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} y0 @param {number} y1 @param {number} r @param {string} strip @param {number} tint */
+function hbRoundedShell(pen, x0, x1, z0, z1, y0, y1, r, strip, tint) {
+  const rad = Math.min(r, (x1 - x0) * 0.25, (z1 - z0) * 0.25);
+  pen.wall('f', x0 + rad, x1 - rad, z1, y0, y1, strip, tint, 0.92, 0.98);
+  pen.wall('k', x0 + rad, x1 - rad, z0, y0, y1, strip, tint, 0.92, 0.98);
+  pen.wall('l', z0 + rad, z1 - rad, x0, y0, y1, strip, tint, 0.92, 0.98);
+  pen.wall('r', z0 + rad, z1 - rad, x1, y0, y1, strip, tint, 0.92, 0.98);
+  hbArcWall(pen, x1 - rad, z1 - rad, y0, y1, rad, 0, Math.PI * 0.5, 4, strip, tint);
+  hbArcWall(pen, x0 + rad, z1 - rad, y0, y1, rad, Math.PI * 0.5, Math.PI, 4, strip, tint);
+  hbArcWall(pen, x0 + rad, z0 + rad, y0, y1, rad, Math.PI, Math.PI * 1.5, 4, strip, tint);
+  hbArcWall(pen, x1 - rad, z0 + rad, y0, y1, rad, Math.PI * 1.5, Math.PI * 2, 4, strip, tint);
+}
+
+/** @param {Pen} pen @param {Pen} fine @param {number} x0 @param {number} x1 @param {number} zBack @param {number} zFront @param {number} y @param {number} floorIdx */
+function hbTerraceFurniture(pen, fine, x0, x1, zBack, zFront, y, floorIdx) {
+  const rail = hbFit(pen, 'hanbitMetal', HB_DARK);
+  const zRail = zFront - 0.08;
+  bentTube(rail, 'home', [[x0 + 0.14, y + 0.96, zRail], [x1 - 0.14, y + 0.96, zRail]], 0.028, 5, { capStart: true, capEnd: true });
+  bentTube(rail, 'home', [[x0 + 0.14, y + 0.5, zRail], [x1 - 0.14, y + 0.5, zRail]], 0.018, 4, { capStart: true, capEnd: true });
+  const posts = Math.max(3, Math.round((x1 - x0) / 2.6));
+  for (let i = 0; i <= posts; i++) {
+    const px = x0 + 0.14 + ((x1 - x0 - 0.28) * i) / posts;
+    taperedPost(rail, 'home', px, y, zRail, y + 0.96, 0.022, 0.02, 5);
+  }
+  const tbl = hbFit(pen, 'hanbitStone', 0xe2dfd4);
+  const leg = hbFit(pen, 'hanbitMetal', HB_DARK);
+  const tZ = (zBack + zFront) * 0.5;
+  const xs = floorIdx <= 3 && x1 - x0 > 6.8 ? [x0 + (x1 - x0) * 0.34, x0 + (x1 - x0) * 0.68] : [(x0 + x1) * 0.5];
+  for (const tx of xs) {
+    taperedPost(leg, 'home', tx, y, tZ, y + 0.72, 0.055, 0.036, 6);
+    taperedPost(tbl, 'home', tx, y + 0.72, tZ, y + 0.78, 0.36, 0.36, 10, { capTop: true, capBottom: false });
+    for (const sgn of [-0.55, 0.55]) {
+      taperedPost(leg, 'home', tx + sgn, y, tZ, y + 0.44, 0.13, 0.14, 10, { capTop: true });
+    }
+  }
+  if (floorIdx <= 3) {
+    const wireY = y + 2.55;
+    const wirePts = Array.from({ length: 5 }, (_, i) => {
+      const t = i / 4;
+      const sag = 0.28 * Math.sin(t * Math.PI);
+      return /** @type {V3} */ ([x0 + 0.2 + (x1 - x0 - 0.4) * t, wireY - sag, zRail]);
+    });
+    bentTube(hbFit(fine, 'hanbitMetal', HB_DARK), 'home', wirePts, 0.014, 4);
+    const bulbFit = hbFit(fine, 'hbGlow', 0xffdf94, 1.15);
+    for (let i = 1; i < wirePts.length - 1; i++) {
+      const bp = wirePts[i];
+      taperedPost(bulbFit, 'home', bp[0], bp[1] - 0.12, bp[2], bp[1] - 0.01, 0.055, 0.02, 6, { capBottom: true });
+    }
+  }
+}
+
+/** @param {Pen} pen @param {number} cx @param {number} cy @param {number} cz */
+function hbClinicCross(pen, cx, cy, cz) {
+  const br = hbFit(pen, 'hanbitMetal', HB_DARK);
+  for (const dy of [-0.28, 0.28]) {
+    bentTube(br, 'home', [[cx - 0.22, cy + dy, cz - 0.28], [cx, cy + dy, cz]], 0.026, 4);
+  }
+  hbLedge(pen, cx - 0.11, cx + 0.23, cy - 0.53, cy + 0.53, cz - 0.04, cz + 0.28, 'hanbitMetal', 0x26322e, 'fklrtb');
+  hbLedge(pen, cx - 0.47, cx + 0.59, cy - 0.17, cy + 0.17, cz - 0.04, cz + 0.28, 'hanbitMetal', 0x26322e, 'fklrtb');
+  const green = hbFit(pen, 'hbCross', 0xffffff, 1.15);
+  const zf = cz + 0.295;
+  const r = 0.065;
+  bentTube(green, 'home', [[cx + 0.06, cy - 0.44, zf], [cx + 0.06, cy + 0.44, zf]], r, 10, { capStart: true, capEnd: true });
+  bentTube(green, 'home', [[cx - 0.38, cy, zf], [cx + 0.5, cy, zf]], r, 10, { capStart: true, capEnd: true });
+}
+
+/**
+ * A side of the house, which shows wherever the next one does not reach so far: windows, a drain, and on a house of shops its signs.
+ * @param {Pen} pen @param {Side} side @param {Vol} v @param {number} F @param {{ next: () => number, chance: (p: number) => boolean }} rng @param {number} seed @param {boolean} shops @param {number} [front] how much of its front end is taken
+ */
+function hbSide(pen, side, v, F, rng, seed, shops, front = 0) {
+  const at = side === 'r' ? v.x1 : v.x0;
+  const out = side === 'r' ? 1 : -1;
+  const [z0, z1] = [v.z0 + 0.5, v.z1 - 0.5 - front];
+  const [first, last] = [Math.ceil((v.y0 + 0.1) / F), Math.floor((v.y1 + 0.2) / F) - 1];
+  const board = shops && z1 - z0 > 4.6 && last - first >= 1;
+  const strip = shops && v.y1 - v.y0 > 7;
+  const room = strip ? z1 - 1.5 : z1;
+  const n = room - z0 > 7.4 ? 3 : 2;
+  for (let fl = first; fl <= last; fl++) {
+    const y = fl * F + (shops ? 1.05 : 0.9);
+    if (y + 1.3 > v.y1) break;
+    if (board && fl === last) {
+      const [mid, w] = [(z0 + room) / 2, Math.min(5.4, room - z0)];
+      const tile = HANBIT_FLOOR_TILES[(seed * 7 + (side === 'r' ? 5 : 0)) % HANBIT_FLOOR_TILES.length];
+      const [a, b] = out > 0 ? [at, at + 0.2] : [at - 0.2, at];
+      hbLedge(pen, a, b, y - 0.08, y + 1.1, mid - w / 2 - 0.08, mid + w / 2 + 0.08, 'hanbitMetal', HB_DARK, 'fktb');
+      hbSignQuad(pen, side, mid, y - 0.06, w + 0.12, 1.14, at + out * 0.205, tile);
+      continue;
+    }
+    for (let i = 0; i < n; i++) {
+      if (rng.chance(0.14)) continue;
+      const mid = z0 + ((room - z0) * (i + 0.5)) / n;
+      pen.pane(side, mid, y, 1.35, 1.25, at, rng.chance(0.5) ? (rng.chance(0.7) ? 'hbWinWarm' : 'hbWinCold') : rng.chance(0.5) ? 'hbWinDark0' : 'hbWinDark1');
+      const [a, b] = out > 0 ? [at, at + 0.13] : [at - 0.13, at];
+      hbLedge(pen, a, b, y - 0.1, y, mid - 0.78, mid + 0.78, 'hanbitStone', HB_STONE, side === 'r' ? 'rt' : 'lt');
+    }
+  }
+  if (strip) {
+    const [mid, y0] = [z1 - 0.62, v.y0 + 0.9];
+    const top = Math.min(v.y1 - 0.5, y0 + 6.2);
+    const [a, b] = out > 0 ? [at, at + 0.17] : [at - 0.17, at];
+    hbLedge(pen, a, b, y0 - 0.07, top + 0.07, mid - 0.6, mid + 0.6, 'hanbitMetal', HB_DARK, 'fktb');
+    hbSignQuad(pen, side, mid, y0 - 0.05, 1.18, top - y0 + 0.1, at + out * 0.175, HB_BANNER_TILES[(seed + (side === 'r' ? 1 : 2)) % HB_BANNER_TILES.length]);
+  }
+  const drain = v.z0 + 0.28;
+  const [a, b] = out > 0 ? [at + 0.02, at + 0.13] : [at - 0.13, at - 0.02];
+  hbLedge(pen, a, b, Math.max(0, v.y0), v.y1, drain - 0.055, drain + 0.055, 'hanbitMetal', HB_METAL, side === 'r' ? 'fkr' : 'fkl');
+}
+
+/** @param {Pen} p @param {Pen} d @param {Building} bd @param {import('./homes.js').HomeShape} s @param {Rng} rng */
+function addSangga(p, d, bd, s, rng) {
+  const F = s.floorH ?? 3.0;
+  const V = s.vols;
+  const shopIdx = Number((s.shopSign ?? 'hbShop0').replace('hbShop', '')) || 0;
+  const shopTile = (bd.seed & 4) ? 'hbShopLit1' : 'hbShopLit0';
+  const doorTile = s.design === 'clinic' ? 'hbDoorClinic' : s.design === 'karaoke' ? 'hbDoorKaraoke' : 'hbDoorGlass';
+
+  if (s.design === 'twin') {
+    const halves = [
+      { g: V.gL, u: V.uL, strip: 'hanbitWhiteTile', tint: 0xe6e4dc, shop: 'hbShop2', shopCol: HB_SHOP_END_COLORS[2], tank: true, seedOff: 0 },
+      { g: V.gR, u: V.uR, strip: 'hanbitGreyTile', tint: 0xc2ccd2, shop: 'hbShop1', shopCol: HB_SHOP_END_COLORS[1], tank: false, seedOff: 5 },
+    ];
+    for (const h of halves) {
+      const hw_ = h.u.x1 - h.u.x0;
+      const mid = (h.u.x0 + h.u.x1) * 0.5;
+      hbChamferShell(p, h.g, 'hanbitStone', 0xd8d6ce, 0.1);
+      p.soffit(h.u.x0, h.u.x1, h.g.z1, h.u.z1, F, 0xa2a09a);
+      hbPost(p, h.u.x0 + 0.24, h.u.z1 - 0.2, 0, F, 0.16, 0.14, 0xd8d5cd);
+      hbPost(p, h.u.x1 - 0.24, h.u.z1 - 0.2, 0, F, 0.16, 0.14, 0xd8d5cd);
+      p.pane('f', mid - 0.3, 0.14, Math.max(1.8, hw_ - 1.5), F - 0.56, h.g.z1, h.tank ? 'hbShopLit0' : 'hbShopLit1');
+      if (!h.tank) p.pane('f', s.door.x, 0.04, 1.25, 2.3, h.g.z1, 'hbDoorGlass');
+      hbRoundSign(p, mid, F - 0.88, h.u.z1 + 0.04, Math.max(2.6, hw_ - 0.4), 0.78, 0.25, h.shop, h.shopCol);
+      hbChamferShell(p, h.u, h.strip, h.tint, 0.18);
+      const flCount = Math.round(h.u.y1 / F);
+      for (let fl = 1; fl < flCount; fl++) {
+        const fy = fl * F;
+        p.pane('f', mid, fy + 1.1, Math.max(2.0, hw_ - 0.9), 1.32, h.u.z1, rng.chance(0.76) ? 'hbBandLit' : 'hbBandDark');
+        const fIdx = (bd.seed + fl * 3 + h.seedOff) % HANBIT_FLOOR_TILES.length;
+        hbRoundSign(p, mid, fy + 0.08, h.u.z1 + 0.02, Math.max(2.6, hw_ - 0.6), 0.88, 0.24, HANBIT_FLOOR_TILES[fIdx], HB_SIGN_END_COLORS[fIdx % HB_SIGN_END_COLORS.length]);
+        if (fl <= 3) hbAcUnit(p, d, 'f', mid + (h.tank ? -0.9 : 0.9), fy + 2.43, h.u.z1, h.tank);
+        p.pane('k', mid, fy + 1.05, Math.max(1.8, hw_ * 0.55), 1.22, h.u.z0, rng.chance(0.5) ? 'hbBandLit' : 'hbBandDark');
+      }
+      hbRoofParapet(p, h.u.x0, h.u.x1, h.u.z0, h.u.z1, h.u.y1, 'hanbitConcrete', HB_ROOF, 0.62);
+      if (h.tank) {
+        const sh = { x0: h.u.x0 + 0.3, x1: h.u.x0 + 2.3, z0: h.u.z0 + 0.4, z1: h.u.z0 + 2.6, y0: h.u.y1, y1: h.u.y1 + 2.2 };
+        hbChamferShell(p, sh, 'hanbitConcrete', h.tint, 0.14);
+        p.pane('f', (sh.x0 + sh.x1) / 2, sh.y0 + 0.08, 0.85, 1.85, sh.z1, 'hbDoorVilla');
+        hbWaterTank(p, h.u.x1 - 1.5, h.u.y1 + 0.04, h.u.z0 + 1.9, 0.85, 1.4, s.tankColor ?? 0xe6bc2c);
+      } else {
+        hbAntenna(d, mid, h.u.y1 + 0.04, h.u.z1 - 1.4);
+      }
+    }
+    hbSide(p, 'l', V.uL, F, rng, bd.seed, true);
+    hbSide(p, 'r', V.uR, F, rng, bd.seed, true);
+    p.wall('f', V.uL.x1 - 0.1, V.uL.x1 + 0.1, V.uR.z1 + 0.02, 0.1, V.uR.y1, 'hanbitGlassBrick', WHITE, 0.9, 1.0);
+    hbGasPipe(d, V.uL.x0 + 0.06, V.uL.z1, 0, V.uL.y1);
+    hbVerticalBanner(p, V.uR.x1 - 0.45, F + 0.6, V.uR.z1, Math.min(V.uR.y1 - 0.4, F + 4.4), HB_BANNER_TILES[bd.seed % HB_BANNER_TILES.length]);
+    return;
+  }
+
+  if (s.design === 'terrace') {
+    const g = V.g;
+    const f1 = V.f1;
+    const w = f1.x1 - f1.x0;
+    const stairW = Math.min(1.75, Math.max(1.3, w * 0.17));
+    const frontX0 = f1.x0 + stairW + 0.12;
+    const frontX1 = f1.x1 - 0.12;
+    const frontMid = (frontX0 + frontX1) * 0.5;
+    const frontW = frontX1 - frontX0;
+    const wallTint = s.wallTint ?? 0xe4e2da;
+    hbChamferShell(p, g, 'hanbitStone', 0xd8d6ce, 0.12);
+    p.soffit(f1.x0, f1.x1, g.z1, f1.z1, F, 0xa8a69e);
+    for (const px of w > 10.2 ? [f1.x0 + 0.28, (f1.x0 + f1.x1) / 2, f1.x1 - 0.28] : [f1.x0 + 0.28, f1.x1 - 0.28]) {
+      hbPost(p, px, f1.z1 - 0.22, 0, F, 0.18, 0.15, 0xd8d5cd);
+    }
+    const doorHalf = 0.72;
+    if (s.door.x - doorHalf - frontX0 > 0.7) p.pane('f', (frontX0 + s.door.x - doorHalf) * 0.5, 0.14, s.door.x - doorHalf - frontX0 - 0.12, F - 0.52, g.z1, shopTile);
+    if (frontX1 - (s.door.x + doorHalf) > 0.7) p.pane('f', (s.door.x + doorHalf + frontX1) * 0.5, 0.14, frontX1 - s.door.x - doorHalf - 0.12, F - 0.52, g.z1, shopTile);
+    p.pane('f', s.door.x, 0.04, 1.35, 2.32, g.z1, doorTile);
+    hbRoundSign(p, frontMid, F - 0.88, f1.z1 + 0.04, Math.min(frontW + 0.4, 5.8), 0.78, 0.25, s.shopSign ?? 'hbShop3', HB_SHOP_END_COLORS[3]);
+    let prevZ = f1.z1;
+    for (let fl = 1; fl < s.floors; fl++) {
+      const fv = V[`f${fl}`];
+      const fy = fl * F;
+      hbChamferShell(p, fv, 'hanbitWhiteTile', wallTint, 0.18);
+      p.wall('f', fv.x0 + 0.1, fv.x0 + stairW - 0.06, fv.z1 + 0.04, fy, fv.y1, 'hanbitGlassBrick', WHITE, 0.92, 1.0);
+      p.pane('f', frontMid, fy + 1.05, Math.min(frontW - 0.3, 6.0), 1.38, fv.z1, rng.chance(0.78) ? 'hbBandLit' : 'hbBandDark');
+      const fIdx = (bd.seed + fl * 3) % HANBIT_FLOOR_TILES.length;
+      hbRoundSign(p, frontMid, fy + 0.08, fv.z1 + 0.02, Math.min(frontW - 0.2, 5.6), 0.88, 0.24, HANBIT_FLOOR_TILES[fIdx], HB_SIGN_END_COLORS[fIdx % HB_SIGN_END_COLORS.length]);
+      if (fl <= 3) hbAcUnit(p, d, 'f', frontMid + (fl % 2 === 0 ? 1.5 : -1.5), fy + 2.43, fv.z1, fl % 2 === 0);
+      p.pane('k', 0, fy + 1.05, Math.min(4.0, w * 0.46), 1.25, fv.z0, rng.chance(0.5) ? 'hbBandLit' : 'hbBandDark');
+      if (fl >= 2 && prevZ - fv.z1 > 0.5) {
+        const fu = Math.max(0.5, (fv.x1 - fv.x0) / HOME_ATLAS.span);
+        const fc = tone(WHITE, 1);
+        p.face([[fv.x0, fy, prevZ], [fv.x1, fy, prevZ], [fv.x1, fy, fv.z1], [fv.x0, fy, fv.z1]], [fc, fc, fc, fc], [[0, stripV('hanbitConcrete', 0)], [fu, stripV('hanbitConcrete', 0)], [fu, stripV('hanbitConcrete', 0.6)], [0, stripV('hanbitConcrete', 0.6)]]);
+        hbTerraceFurniture(p, d, fv.x0 + 0.12, fv.x1 - 0.12, fv.z1, prevZ, fy, fl);
+      }
+      prevZ = fv.z1;
+    }
+    for (let fl = 1; fl < s.floors; fl++) {
+      hbSide(p, 'l', V[`f${fl}`], F, rng, bd.seed + fl, false);
+      hbSide(p, 'r', V[`f${fl}`], F, rng, bd.seed + fl, false);
+    }
+    const topV = V[`f${s.floors - 1}`];
+    p.wall('f', f1.x0 + 0.1, f1.x0 + stairW - 0.06, f1.z1 + 0.04, 0.1, F, 'hanbitGlassBrick', WHITE, 0.92, 1.0);
+    hbGasPipe(d, f1.x0 + 0.06, f1.z1, 0, F * 2);
+    hbVerticalBanner(p, f1.x1 - 0.5, F + 0.4, f1.z1, F * 2 - 0.2, HB_BANNER_TILES[bd.seed % HB_BANNER_TILES.length]);
+    hbRoofParapet(p, topV.x0, topV.x1, topV.z0, topV.z1, topV.y1, 'hanbitConcrete', HB_ROOF, 0.62);
+    hbWaterTank(p, topV.x1 - 1.8, topV.y1 + 0.04, topV.z0 + 1.8, 0.88, 1.4, s.tankColor ?? 0xe6bc2c);
+    hbAntenna(d, topV.x0 + 1.2, topV.y1 + 0.04, topV.z1 - 1.1);
+    return;
+  }
+
+  const g = V.g;
+  const u = V.u;
+  const wallTint = s.wallTint ?? 0xe4e2da;
+  const wallStrip = s.design === 'clinic' ? 'hanbitWhiteTile' : s.design === 'karaoke' ? 'hanbitSanggaDark' : s.design === 'slab' ? 'hanbitGreyTile' : (bd.seed & 2) ? 'hanbitWhiteTile' : 'hanbitGreyTile';
+  const w = u.x1 - u.x0;
+  const stairW = Math.min(1.85, Math.max(1.35, w * 0.18));
+  const stairX0 = u.x0;
+  const stairX1 = u.x0 + stairW;
+  const frontX0 = stairX1 + 0.1;
+  const frontX1 = u.x1 - 0.12;
+  const frontMid = (frontX0 + frontX1) / 2;
+  const frontW = frontX1 - frontX0;
+
+  hbChamferShell(p, g, s.design === 'clinic' ? 'hanbitWhiteTile' : 'hanbitStone', s.design === 'clinic' ? 0xf0f4f2 : 0xd8d6ce, 0.12);
+  p.soffit(u.x0, u.x1, g.z1, u.z1, F, s.design === 'karaoke' ? 0x262834 : 0xa8a69e);
+
+  const postXs = w > 10.2 ? [u.x0 + 0.28, (u.x0 + u.x1) / 2, u.x1 - 0.28] : [u.x0 + 0.28, u.x1 - 0.28];
+  for (const px of postXs) hbPost(p, px, u.z1 - 0.22, 0, F, 0.18, 0.15, s.design === 'karaoke' ? 0x424652 : 0xd8d5cd, s.design === 'karaoke' ? 'hanbitMetal' : 'hanbitStone');
+
+  const doorHalf = 0.72;
+  if (s.door.x - doorHalf - frontX0 > 0.7) {
+    const sw = s.door.x - doorHalf - frontX0;
+    p.pane('f', frontX0 + sw * 0.5, 0.14, sw - 0.12, F - 0.52, g.z1, s.design === 'karaoke' ? 'hbKaraokeGlass' : shopTile);
+  }
+  if (frontX1 - (s.door.x + doorHalf) > 0.7) {
+    const sw = frontX1 - (s.door.x + doorHalf);
+    p.pane('f', s.door.x + doorHalf + sw * 0.5, 0.14, sw - 0.12, F - 0.52, g.z1, s.design === 'karaoke' ? 'hbKaraokeGlass' : shopTile);
+  }
+  p.pane('f', s.door.x, 0.04, 1.35, 2.32, g.z1, doorTile);
+
+  hbRoundSign(p, frontMid, F - 0.88, u.z1 + 0.04, Math.min(frontW + 0.4, 5.8), 0.78, 0.26, s.shopSign ?? 'hbShop0', HB_SHOP_END_COLORS[shopIdx % HB_SHOP_END_COLORS.length]);
+
+  if (s.design === 'clinic') {
+    hbRoundedShell(p, u.x0, u.x1, u.z0, u.z1, F, u.y1, 0.9, 'hanbitWhiteTile', wallTint);
+    hbClinicCross(p, u.x1 - 0.75, F + 2.8, u.z1 + 0.02);
+  } else if (s.design === 'corner') {
+    hbChamferShell(p, u, wallStrip, wallTint, 0.22, 'kl');
+    const rBay = Math.min(2.1, w * 0.24, (u.z1 - u.z0) * 0.24);
+    const cx = u.x1 - rBay;
+    const cz = u.z1 - rBay;
+    p.wall('f', u.x0, cx, u.z1, F, u.y1, wallStrip, wallTint, 0.94, 0.98);
+    p.wall('r', u.z0, cz, u.x1, F, u.y1, wallStrip, wallTint, 0.94, 0.98);
+    hbArcWall(p, cx, cz, F, u.y1, rBay, 0, Math.PI * 0.5, 6, wallStrip, wallTint);
+    for (let fl = 1; fl < s.floors; fl++) {
+      const fy = fl * F;
+      hbArcTile(p, cx, cz, fy + 1.0, fy + 2.42, rBay + 0.035, 0.06, Math.PI * 0.5 - 0.06, 6, rng.chance(0.75) ? 'hbBandLit' : 'hbBandDark');
+      const beltPts = Array.from({ length: 7 }, (_, i) => {
+        const a = (i / 6) * Math.PI * 0.5;
+        return /** @type {V3} */ ([cx + Math.cos(a) * (rBay + 0.06), fy + 0.92, cz + Math.sin(a) * (rBay + 0.06)]);
+      });
+      bentTube(hbFit(p, 'hanbitStone', HB_STONE), 'home', beltPts, 0.065, 6, { capStart: true, capEnd: true });
+    }
+    const cCap = tone(HB_CONC, 1.02);
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i / 6) * Math.PI * 0.5;
+      const a1 = ((i + 1) / 6) * Math.PI * 0.5;
+      p.face([[cx, u.y1, cz], [cx + Math.cos(a1) * rBay, u.y1, cz + Math.sin(a1) * rBay], [cx + Math.cos(a0) * rBay, u.y1, cz + Math.sin(a0) * rBay]], [cCap, cCap, cCap], [[0.1, 0.1], [0.2, 0.1], [0.15, 0.2]]);
+    }
+  } else {
+    hbChamferShell(p, u, wallStrip, wallTint, 0.22);
+  }
+
+  if (s.design === 'slab') {
+    for (const fx of [frontX0 - 0.04, frontX1 + 0.04]) {
+      hbLedge(p, fx - 0.09, fx + 0.09, F, u.y1, u.z1, u.z1 + 0.28, 'hanbitMetal', HB_DARK, 'flrtb');
+    }
+  }
+
+  if (s.design === 'karaoke') {
+    const [nPink, nCyan] = s.neonColors ?? [0xff3ea8, 0x38ecff];
+    const nz = u.z1 + 0.18;
+    const xL = frontX0 + 0.12;
+    const xR = u.x1 - 0.32;
+    const yLo = F + 0.35;
+    const yHi = u.y1 - 0.35;
+    const rc = 0.65;
+    /** @type {V3[]} */
+    const neonPts = [];
+    for (let i = 0; i <= 3; i++) {
+      const a = Math.PI + (i / 3) * Math.PI * 0.5;
+      neonPts.push([xL + rc + Math.cos(a) * rc, yLo + rc + Math.sin(a) * rc, nz]);
+    }
+    for (let i = 0; i <= 3; i++) {
+      const a = -Math.PI * 0.5 + (i / 3) * Math.PI * 0.5;
+      neonPts.push([xR - rc + Math.cos(a) * rc, yLo + rc + Math.sin(a) * rc, nz]);
+    }
+    for (let i = 0; i <= 3; i++) {
+      const a = (i / 3) * Math.PI * 0.5;
+      neonPts.push([xR - rc + Math.cos(a) * rc, yHi - rc + Math.sin(a) * rc, nz]);
+    }
+    for (let i = 0; i <= 3; i++) {
+      const a = Math.PI * 0.5 + (i / 3) * Math.PI * 0.5;
+      neonPts.push([xL + rc + Math.cos(a) * rc, yHi - rc + Math.sin(a) * rc, nz]);
+    }
+    neonPts.push(neonPts[0]);
+    bentTube(hbFit(p, 'hbGlow', nPink, 1.15), 'home', neonPts, 0.068, 8);
+    bentTube(hbFit(p, 'hbGlow', nCyan, 1.15), 'home', [
+      [frontX0 + 0.2, 0.4, u.z1 + 0.14],
+      [frontX0 + 0.2, F - 0.12, u.z1 + 0.14],
+      [u.x1 - 0.42, F - 0.12, u.z1 + 0.14],
+      [u.x1 - 0.42, 0.4, u.z1 + 0.14],
+    ], 0.055, 8, { capStart: true, capEnd: true });
+  }
+
+  p.wall('f', stairX0 + 0.12, stairX1 - 0.06, u.z1 + 0.05, 0.1, u.y1, 'hanbitGlassBrick', WHITE, 0.92, 1.0);
+  hbLedge(p, stairX0, stairX0 + 0.12, 0, u.y1, u.z1, u.z1 + 0.12, 'hanbitMetal', HB_METAL, 'flrt');
+  hbLedge(p, stairX1 - 0.06, stairX1 + 0.06, 0, u.y1, u.z1, u.z1 + 0.12, 'hanbitMetal', HB_METAL, 'flrt');
+
+  const signSpan = Math.min(frontW - (s.design === 'corner' || s.design === 'clinic' ? 1.8 : 0.2), s.design === 'slab' ? 6.8 : 6.2);
+  const signCx = s.design === 'corner' || s.design === 'clinic' ? frontX0 + signSpan * 0.5 + 0.1 : frontMid;
+  for (let fl = 1; fl < s.floors; fl++) {
+    const fy = fl * F;
+    const bandW = s.design === 'karaoke' ? Math.min(2.2, signSpan * 0.42) : Math.min(signSpan, frontW - 0.3);
+    const bandTile = s.design === 'karaoke' ? 'hbKaraokeGlass' : rng.chance(0.76) ? 'hbBandLit' : 'hbBandDark';
+    if (s.design !== 'karaoke' || fl % 2 === 1) {
+      p.pane('f', signCx, fy + 1.08, bandW, 1.38, u.z1, bandTile);
+      hbLedge(d, signCx - bandW * 0.5 - 0.08, signCx + bandW * 0.5 + 0.08, fy + 1.0, fy + 1.08, u.z1, u.z1 + 0.14, 'hanbitMetal', HB_DARK, 'flrtb');
+      hbLedge(d, signCx - bandW * 0.5 - 0.08, signCx + bandW * 0.5 + 0.08, fy + 2.46, fy + 2.54, u.z1, u.z1 + 0.14, 'hanbitMetal', HB_DARK, 'flrtb');
+    }
+    const fIdx = (bd.seed + fl * 3) % HANBIT_FLOOR_TILES.length;
+    hbRoundSign(p, signCx, fy + 0.08, u.z1 + 0.02, Math.max(2.6, signSpan), 0.9, 0.25, HANBIT_FLOOR_TILES[fIdx], HB_SIGN_END_COLORS[fIdx % HB_SIGN_END_COLORS.length]);
+    if (fl <= 4 && s.design !== 'karaoke') hbAcUnit(p, d, 'f', signCx + (fl % 2 === 0 ? 1 : -1) * Math.min(1.6, bandW * 0.3), fy + 2.43, u.z1, fl % 2 === 0);
+  }
+
+  for (let fl = 1; fl < s.floors; fl++) {
+    const fy = fl * F;
+    p.pane('k', 0, fy + 1.05, Math.min(4.2, w * 0.48), 1.25, u.z0, rng.chance(0.55) ? 'hbBandLit' : 'hbBandDark');
+  }
+
+  hbSide(p, 'l', u, F, rng, bd.seed, true, s.design === 'clinic' ? 0.5 : 0);
+  hbSide(p, 'r', u, F, rng, bd.seed, true, s.design === 'corner' ? 2.1 : s.design === 'clinic' ? 0.5 : 0);
+  hbGasPipe(d, stairX0 + 0.06, u.z1, 0, u.y1);
+  hbVerticalBanner(p, u.x1 - 0.55, F + 0.6, u.z1, Math.min(u.y1 - 0.5, F + 4.4), HB_BANNER_TILES[bd.seed % HB_BANNER_TILES.length]);
+
+  hbRoofParapet(p, u.x0, u.x1, u.z0, u.z1, u.y1, 'hanbitConcrete', HB_ROOF, 0.68);
+  const sh = { x0: stairX0 + 0.15, x1: stairX0 + 2.45, z0: u.z0 + 0.5, z1: u.z0 + 3.0, y0: u.y1, y1: u.y1 + 2.35 };
+  hbChamferShell(p, sh, 'hanbitConcrete', wallTint, 0.16);
+  hbLedge(p, sh.x0 - 0.1, sh.x1 + 0.1, sh.y1, sh.y1 + 0.16, sh.z0 - 0.1, sh.z1 + 0.1, 'hanbitConcrete', HB_STONE, 'fklrtb');
+  p.pane('f', (sh.x0 + sh.x1) / 2, sh.y0 + 0.08, 0.9, 1.9, sh.z1, 'hbDoorVilla');
+  hbWaterTank(p, u.x1 - 1.9, u.y1 + 0.04, u.z0 + 2.1, 0.95, 1.5, s.tankColor ?? 0xe6bc2c);
+  hbAntenna(d, u.x1 - 1.2, u.y1 + 0.04, u.z1 - 1.6);
+  void bd;
+}
+
+/** @param {Pen} p @param {Pen} d @param {Building} bd @param {import('./homes.js').HomeShape} s @param {Rng} rng */
+function addVilla(p, d, bd, s, rng) {
+  const F = s.floorH ?? 2.8;
+  const V = s.vols;
+  const core = V.core;
+  const brickTint = s.brickTint ?? 0xb85642;
+  const arched = s.design === 'arch';
+  const winTileOf = () => (rng.next() < 0.55 ? (rng.chance(0.7) ? 'hbWinWarm' : 'hbWinCold') : rng.pick(['hbWinDark0', 'hbWinDark1']));
+
+  const drawPiloti = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {boolean} */ skipLeft) => {
+    p.soffit(x0, x1, z0, z1, F, 0xa2a09a);
+    const xs = skipLeft ? [x1 - 0.36] : [x0 + 0.36, x1 - 0.36];
+    for (const px of xs) {
+      hbPost(p, px, z1 - 0.36, 0, F, 0.22, 0.19, 0xd4d0c4);
+      hbPost(p, px, z0 + 0.36, 0, F, 0.22, 0.19, 0xd4d0c4);
+    }
+    if (s.design === 'court') {
+      hbPost(p, x0 + 0.36, z1 - 0.36, 0, F, 0.22, 0.19, 0xd4d0c4);
+      hbPost(p, x0 + 0.36, z0 + 0.36, 0, F, 0.22, 0.19, 0xd4d0c4);
+    }
+  };
+
+  hbChamferShell(p, core, 'hanbitStone', 0xd6d2c6, 0.14);
+  p.pane('f', s.door.x, 0.05, 1.22, 2.25, core.z1, 'hbDoorVilla');
+
+  if (s.design === 'court') {
+    const { uL, uMid, uR } = V;
+    drawPiloti(uL.x0, uR.x1, uL.z0, uL.z1, true);
+    hbChamferShell(p, uL, 'hanbitBrick', brickTint, 0.18);
+    hbChamferShell(p, uR, 'hanbitBrick', brickTint, 0.18);
+    hbChamferShell(p, uMid, 'hanbitStone', 0xdcd6c8, 0.1, 'fk');
+    p.wall('f', uMid.x0 + 0.15, uMid.x1 - 0.15, uMid.z1 + 0.04, F, uMid.y1, 'hanbitGlassBrick', WHITE, 0.92, 1.0);
+    for (let fl = 1; fl < s.floors; fl++) {
+      const fy = fl * F;
+      for (const wg of [uL, uR]) {
+        const ww = wg.x1 - wg.x0;
+        hbLedge(p, wg.x0 - 0.06, wg.x1 + 0.06, fy - 0.08, fy + 0.12, wg.z0 - 0.06, wg.z1 + 0.06, 'hanbitStone', HB_STONE, 'fklrtb');
+        hbVillaWindow(p, (wg.x0 + wg.x1) / 2, fy + 0.85, wg.z1, Math.min(1.8, ww - 1.1), 1.32, false, winTileOf());
+        p.pane('k', (wg.x0 + wg.x1) / 2, fy + 0.9, Math.min(1.5, ww - 1.2), 1.2, wg.z0, rng.chance(0.45) ? 'hbWinWarm' : 'hbWinDark0');
+      }
+      if (fl >= 2) hbRoundBalcony(p, (uL.x0 + uL.x1) / 2, fy + 0.12, uL.z1, Math.min(1.25, (uL.x1 - uL.x0) * 0.4), 0.56, fl === 2);
+    }
+    hbSide(p, 'l', uL, F, rng, bd.seed, false);
+    hbSide(p, 'r', uR, F, rng, bd.seed, false);
+    hbRoofParapet(p, uL.x0, uL.x1, uL.z0, uL.z1, uL.y1, 'hanbitGreenRoof', 0xdcd6c8, 0.6);
+    hbRoofParapet(p, uR.x0, uR.x1, uR.z0, uR.z1, uR.y1, 'hanbitGreenRoof', 0xdcd6c8, 0.6);
+    hbRoofParapet(p, uMid.x0, uMid.x1, uMid.z0, uMid.z1, uMid.y1, 'hanbitGreenRoof', 0xdcd6c8, 0.6);
+    hbWaterTank(p, uR.x1 - 1.4, uR.y1 + 0.04, uR.z0 + 1.8, 0.85, 1.4, s.tankColor ?? 0xe6bc2c);
+    hbClothesLine(p, d, uL.x0 + 0.7, uL.x1 - 0.7, uL.z1 - 1.6, uL.z1 - 1.6, uL.y1 + 0.04);
+    return;
+  }
+
+  if (s.design === 'split') {
+    const { uL, uR } = V;
+    drawPiloti(uL.x0, uR.x1, uL.z0, uL.z1, false);
+    const halves = [
+      { v: uL, offset: 0, fls: s.floors, tank: true },
+      { v: uR, offset: F * 0.5, fls: Math.max(2, s.floors - 1), tank: false },
+    ];
+    for (const h of halves) {
+      const hv = h.v;
+      const hw_ = hv.x1 - hv.x0;
+      const mid = (hv.x0 + hv.x1) * 0.5;
+      hbChamferShell(p, hv, 'hanbitBrick', brickTint, 0.18);
+      for (let fl = 1; fl <= h.fls; fl++) {
+        const fy = fl * F + h.offset;
+        if (fy >= hv.y1 - 0.6) continue;
+        hbLedge(p, hv.x0 - 0.06, hv.x1 + 0.06, fy - 0.08, fy + 0.12, hv.z0 - 0.06, hv.z1 + 0.06, 'hanbitStone', HB_STONE, 'fklrtb');
+        if (fy + 2.2 <= hv.y1) {
+          hbVillaWindow(p, mid, fy + 0.85, hv.z1, Math.min(2.1, hw_ - 1.6), 1.3, false, winTileOf());
+          p.pane('k', mid, fy + 0.9, Math.min(1.6, hw_ - 1.8), 1.2, hv.z0, winTileOf());
+          if (fl >= 2 && h.tank) hbRoundBalcony(p, mid, fy + 0.12, hv.z1, Math.min(1.35, hw_ * 0.36), 0.58, fl === 2);
+        }
+      }
+      hbRoofParapet(p, hv.x0, hv.x1, hv.z0, hv.z1, hv.y1, 'hanbitGreenRoof', 0xdcd6c8, 0.6);
+      if (h.tank) {
+        const sh = { x0: core.x0, x1: core.x1, z0: core.z0, z1: core.z1, y0: hv.y1, y1: hv.y1 + 2.15 };
+        hbChamferShell(p, sh, 'hanbitBrick', brickTint, 0.14);
+        p.pane('f', (sh.x0 + sh.x1) / 2, sh.y0 + 0.06, 0.9, 1.85, sh.z1, 'hbDoorVilla');
+        hbWaterTank(p, hv.x1 - 1.4, hv.y1 + 0.04, hv.z0 + 1.8, 0.85, 1.4, s.tankColor ?? 0xe6bc2c);
+      } else {
+        hbClothesLine(p, d, hv.x0 + 0.8, hv.x1 - 0.8, hv.z1 - 1.8, hv.z1 - 1.8, hv.y1 + 0.04);
+      }
+    }
+    hbSide(p, 'l', uL, F, rng, bd.seed, false);
+    hbSide(p, 'r', uR, F, rng, bd.seed, false);
+    p.pane('f', (core.x0 + core.x1) / 2, F + 0.4, 0.9, Math.max(2.0, uL.y1 - F - 1.0), uL.z1, 'hbStairLit');
+    return;
+  }
+
+  const u = V.u;
+  const w = u.x1 - u.x0;
+  drawPiloti(u.x0, u.x1, u.z0, u.z1, false);
+  hbChamferShell(p, u, 'hanbitBrick', brickTint, 0.2);
+
+  if (s.design === 'bay') {
+    const rad = Math.min(1.8, w * 0.19);
+    const rBay = Math.min(0.85, rad);
+    const tx = u.x1 - rad - 0.05;
+    const tz = u.z1 - 0.35;
+    const bayH = u.y1 + 0.85;
+    hbArcWall(p, tx, tz, F, bayH, rBay, 0, Math.PI, 10, 'hanbitBrick', brickTint);
+    for (let fl = 1; fl < s.floors; fl++) {
+      const fy = fl * F;
+      hbArcTile(p, tx, tz, fy + 0.85, fy + 2.2, rBay + 0.035, 0.12, Math.PI - 0.12, 10, winTileOf());
+      const beltPts = Array.from({ length: 11 }, (_, i) => {
+        const a = (i / 10) * Math.PI;
+        return /** @type {V3} */ ([tx + Math.cos(a) * (rBay + 0.06), fy + 0.78, tz + Math.sin(a) * (rBay + 0.06)]);
+      });
+      bentTube(hbFit(p, 'hanbitStone', HB_STONE), 'home', beltPts, 0.06, 5, { capStart: true, capEnd: true });
+    }
+    const rRoof = rBay + 0.08;
+    const capC = tone(0x2e8258, 1.05);
+    for (let i = 0; i < 10; i++) {
+      const a0 = (i / 10) * Math.PI;
+      const a1 = ((i + 1) / 10) * Math.PI;
+      p.face([[tx, bayH + 0.75, tz], [tx + Math.cos(a1) * rRoof, bayH, tz + Math.sin(a1) * rRoof], [tx + Math.cos(a0) * rRoof, bayH, tz + Math.sin(a0) * rRoof]], [capC, capC, capC], [[0.2, 0.2], [0.4, 0.1], [0.1, 0.1]]);
+    }
+  }
+
+  for (let fl = 1; fl < s.floors; fl++) {
+    const fy = fl * F;
+    hbLedge(p, u.x0 - 0.07, u.x1 + 0.07, fy - 0.09, fy + 0.13, u.z0 - 0.07, u.z1 + 0.07, 'hanbitStone', HB_STONE, 'fklrtb');
+    const cols = w > 10.6 ? 3 : 2;
+    for (let i = 0; i < cols; i++) {
+      const wx = u.x0 + ((i + 0.5) * w) / cols;
+      if (s.design === 'bay' && wx > u.x1 - 2.6) continue;
+      hbVillaWindow(p, wx, fy + 0.85, u.z1, 1.5, 1.35, arched, winTileOf());
+      p.pane('k', wx, fy + 0.9, 1.35, 1.25, u.z0, rng.chance(0.45) ? 'hbWinWarm' : 'hbWinDark0');
+    }
+    if (s.design === 'balcony' && fl >= 1) {
+      hbRoundBalcony(p, (u.x0 + u.x1) / 2, fy + 0.12, u.z1, Math.min(w * 0.45, 5.2), 0.56, fl === 2);
+    } else if (fl >= 2 && s.design !== 'bay') {
+      hbRoundBalcony(p, (u.x0 + u.x1) / 2 + (fl % 2 === 0 ? -1.4 : 1.4), fy + 0.12, u.z1, 1.45, 0.65, fl === 2);
+    }
+  }
+
+  hbSide(p, 'l', u, F, rng, bd.seed, false);
+  hbSide(p, 'r', u, F, rng, bd.seed, false);
+  p.pane('f', (core.x0 + core.x1) / 2, F + 0.4, 0.95, Math.max(2.2, u.y1 - F - 1.1), u.z1, 'hbStairLit');
+  hbRoofParapet(p, u.x0, u.x1, u.z0, u.z1, u.y1, 'hanbitGreenRoof', 0xdcd6c8, 0.62);
+  const sh = { x0: core.x0, x1: core.x1, z0: core.z0, z1: core.z1, y0: u.y1, y1: u.y1 + 2.25 };
+  hbChamferShell(p, sh, 'hanbitBrick', brickTint, 0.16);
+  if (s.design === 'gable') {
+    const gMid = (sh.x0 + sh.x1) / 2;
+    const gOver = 0.35;
+    const gTop = sh.y1 + 1.55;
+    const rc = tone(0x3a4856, 1.04);
+    p.face([[sh.x0 - gOver, sh.y1 - 0.1, sh.z1 + gOver], [gMid, gTop, sh.z1 + gOver], [gMid, gTop, sh.z0 - gOver], [sh.x0 - gOver, sh.y1 - 0.1, sh.z0 - gOver]], [rc, rc, rc, rc], [[0, stripV('hanbitMetal', 0)], [0.4, stripV('hanbitMetal', 0)], [0.4, stripV('hanbitMetal', 1)], [0, stripV('hanbitMetal', 1)]]);
+    p.face([[gMid, gTop, sh.z1 + gOver], [sh.x1 + gOver, sh.y1 - 0.1, sh.z1 + gOver], [sh.x1 + gOver, sh.y1 - 0.1, sh.z0 - gOver], [gMid, gTop, sh.z0 - gOver]], [rc, rc, rc, rc], [[0, stripV('hanbitMetal', 0)], [0.4, stripV('hanbitMetal', 0)], [0.4, stripV('hanbitMetal', 1)], [0, stripV('hanbitMetal', 1)]]);
+    p.face([[sh.x0, sh.y1, sh.z1], [sh.x1, sh.y1, sh.z1], [gMid, gTop, sh.z1]], [tone(brickTint, 0.96), tone(brickTint, 0.96), tone(brickTint, 1.04)], [[0, 0], [0.4, 0], [0.2, 0.4]]);
+    p.face([[sh.x1, sh.y1, sh.z0], [sh.x0, sh.y1, sh.z0], [gMid, gTop, sh.z0]], [tone(brickTint, 0.9), tone(brickTint, 0.9), tone(brickTint, 1.0)], [[0, 0], [0.4, 0], [0.2, 0.4]]);
+    bentTube(hbFit(p, 'hanbitMetal', HB_DARK), 'home', [[gMid, gTop + 0.05, sh.z0 - gOver], [gMid, gTop + 0.05, sh.z1 + gOver]], 0.07, 6, { capStart: true, capEnd: true });
+  } else {
+    hbLedge(p, sh.x0 - 0.1, sh.x1 + 0.1, sh.y1, sh.y1 + 0.16, sh.z0 - 0.1, sh.z1 + 0.1, 'hanbitConcrete', HB_STONE, 'fklrtb');
+  }
+  p.pane('f', (sh.x0 + sh.x1) / 2, sh.y0 + 0.06, 0.9, 1.85, sh.z1, 'hbDoorVilla');
+  hbWaterTank(p, u.x1 - 1.8, u.y1 + 0.04, u.z0 + 2.0, 0.9, 1.45, s.tankColor ?? 0xe6bc2c);
+  hbClothesLine(p, d, u.x0 + 1.2, u.x1 - 3.6, u.z1 - 1.8, u.z1 - 1.8, u.y1 + 0.04);
+  void bd;
 }

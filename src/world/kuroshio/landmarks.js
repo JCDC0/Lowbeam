@@ -35,7 +35,7 @@ export const LANDMARK_MODELS = [
   // Moored off the beach at GYOKO, bows along the shore.
   { model: 'kuro_squid_boat', x: 2492, z: -1152, yaw: 0.12, y: 'water', clear: 12 },
   { model: 'kuro_squid_boat', x: 2498, z: -1106, yaw: -0.06, y: 'water', clear: 12 },
-  { model: 'kuro_squid_boat', x: 2489, z: -1060, yaw: 3.0, y: 'water', clear: 12 },
+  { model: 'kuro_squid_boat', x: 2489, z: -1073, yaw: 3.0, y: 'water', clear: 12 },
   // OKUYAMA. On a yard x runs along the road and z away from it, both from its middle.
   { model: 'oku_ryokan', pad: 'ap-onsen', x: 0, z: 10, clear: 30 },
   { model: 'oku_lodge', pad: 'ap-lodge', x: 8, z: 12, clear: 18 },

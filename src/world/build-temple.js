@@ -35,7 +35,8 @@ const BRONZE_HI = 0x886a3a;
 const JADE_GOLD = 0xe4b838;
 const EMBER = 0xc84c18;
 
-class GeoAcc {
+/** Gathers triangles with a color a corner. */
+export class GeoAcc {
   constructor() {
     /** @type {number[]} */
     this.pos = [];

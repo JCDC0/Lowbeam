@@ -10,6 +10,7 @@ import { MeshBuilder, smoothNormals } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { addFadeDither } from '../traffic/debris-view.js';
 import { CLUTTER_RULES } from './clutter.js';
+import { bentTube, chamferBox, taperedPost } from './fittings.js';
 
 /**
  * @typedef {{ pos: Float32Array, nrm: Float32Array, col: Float32Array, uv: Float32Array, count: number }} PartLayer
@@ -860,6 +861,159 @@ function buildFirecrackers() {
   return parts;
 }
 
+/** Builds one 10-sided scooter tire, rim and axle hub centered at `(0, y, z)`. @param {MeshBuilder} b @param {number} z @param {number} r @param {number} w */
+function scooterWheel(b, z, r, w) {
+  b.setColor(0x1f2228).cylinder('s', 0, r, z, r, w, 10, 'x', { caps: true });
+  b.setColor(0xb6bec6).cylinder('s', 0, r, z, r * 0.58, w + 0.02, 10, 'x', { caps: true });
+}
+
+/** Builds the 7 parts of a Korean delivery scooter with a rear top box. */
+function buildScooter() {
+  const frontW = new MeshBuilder();
+  scooterWheel(frontW, 0.62, 0.23, 0.11);
+  frontW.setColor(0x4b525c);
+  for (const sx of [-0.085, 0.085]) {
+    bentTube(frontW, 's', [[sx, 0.23, 0.62], [sx, 0.62, 0.48]], 0.022, 10, { capStart: true, capEnd: true });
+  }
+
+  const rearW = new MeshBuilder();
+  scooterWheel(rearW, -0.56, 0.23, 0.13);
+  rearW.setColor(0x383e46);
+  bentTube(rearW, 's', [[-0.095, 0.23, -0.56], [-0.095, 0.28, -0.26]], 0.024, 10, { capStart: true, capEnd: true });
+
+  const body = new MeshBuilder();
+  const bodyGlow = new MeshBuilder();
+  body.setColor(0x262a32);
+  chamferBox(body, 's', 0, 0.3, 0.02, 0.42, 0.09, 0.64, 0.05, { top: true, bottom: true });
+  body.setColor(0xd83228);
+  chamferBox(body, 's', 0, 0.58, 0.4, 0.44, 0.54, 0.22, 0.08, { top: true, bottom: true });
+  chamferBox(body, 's', 0, 0.54, -0.34, 0.44, 0.36, 0.66, 0.08, { top: true, bottom: true });
+  bodyGlow.setColor(0xfff0b8);
+  bodyGlow.cylinder('g', 0, 0.89, 0.46, 0.095, 0.06, 10, 'z', { caps: true });
+  bodyGlow.setColor(0xff2824);
+  chamferBox(bodyGlow, 'g', 0, 0.6, -0.68, 0.2, 0.08, 0.04, 0.02, { top: true, bottom: true });
+
+  const bar = new MeshBuilder();
+  bar.setColor(0x2c323a);
+  bentTube(bar, 's', [
+    [-0.32, 0.94, 0.3],
+    [0, 0.96, 0.38],
+    [0.32, 0.94, 0.3],
+  ], 0.022, 10, { capStart: true, capEnd: true });
+  bar.setColor(0xd83228);
+  chamferBox(bar, 's', 0, 0.91, 0.39, 0.28, 0.14, 0.16, 0.04, { top: true, bottom: true });
+  bar.setColor(0x9ca6b0);
+  for (const sx of [-1, 1]) {
+    bar.cylinder('s', sx * 0.28, 1.15, 0.34, 0.056, 0.028, 10, 'z', { caps: true });
+  }
+
+  const seat = new MeshBuilder();
+  seat.setColor(0x1f2226);
+  chamferBox(seat, 's', 0, 0.76, -0.22, 0.34, 0.12, 0.62, 0.06, { top: true, bottom: true });
+
+  const box = new MeshBuilder();
+  box.setColor(0xf4f2ec);
+  chamferBox(box, 's', 0, 0.98, -0.74, 0.52, 0.48, 0.46, 0.045, { top: true, bottom: true });
+  box.setColor(0xe63628);
+  chamferBox(box, 's', 0, 1.0, -0.74, 0.54, 0.1, 0.48, 0.03, { top: true, bottom: true });
+
+  const pipe = new MeshBuilder();
+  pipe.setColor(0x525860);
+  bentTube(pipe, 's', [
+    [0.14, 0.24, -0.05],
+    [0.22, 0.32, -0.68],
+  ], [0.028, 0.048], 10, { capStart: true, capEnd: true });
+
+  return [
+    finishPart(frontW, null, 45),
+    finishPart(rearW, null, 45),
+    finishPart(body, bodyGlow, 40),
+    finishPart(bar, null, 45),
+    finishPart(seat, null, 45),
+    finishPart(box, null, 35),
+    finishPart(pipe, null, 45),
+  ];
+}
+
+/** Builds the 5 parts of a round Korean BBQ grill on a 16-sided steel drum with glowing embers. */
+function buildGrill() {
+  const r = 0.34;
+  const h = 0.84;
+
+  const drum = new MeshBuilder();
+  drum.setColor(0x3a4048).cylinder('s', 0, h * 0.5, 0, r, h, 16, 'y', { caps: true });
+  drum.setColor(0x626a74).cylinder('s', 0, 0.03, 0, r + 0.025, 0.06, 16, 'y', { caps: true });
+  drum.setColor(0x525a64).cylinder('s', 0, 0.42, 0, r + 0.018, 0.04, 16, 'y', { caps: true });
+
+  const rim = new MeshBuilder();
+  rim.setColor(0x88929c).cylinder('s', 0, h + 0.015, 0, r + 0.03, 0.055, 16, 'y', { caps: true });
+
+  const embers = new MeshBuilder();
+  const embersGlow = new MeshBuilder();
+  embers.setColor(0x2a2420).cylinder('s', 0, h + 0.052, 0, r - 0.04, 0.018, 16, 'y', { caps: true });
+  embersGlow.setColor(0xff6a1a).cylinder('g', 0, h + 0.068, 0, r - 0.1, 0.024, 12, 'y', { caps: true });
+
+  const grate = new MeshBuilder();
+  grate.setColor(0xb8c0c8).cylinder('s', 0, h + 0.088, 0, r - 0.01, 0.014, 16, 'y', { caps: true });
+  for (const off of [-0.14, 0, 0.14]) {
+    const span = Math.sqrt(Math.max(0.02, (r - 0.03) ** 2 - off * off));
+    bentTube(grate, 's', [[-span, h + 0.1, off], [span, h + 0.1, off]], 0.008, 10, { capStart: true, capEnd: true });
+  }
+
+  const handles = new MeshBuilder();
+  handles.setColor(0x6e7680);
+  for (const s of [-1, 1]) {
+    bentTube(handles, 's', [
+      [s * (r - 0.01), h - 0.1, -0.09],
+      [s * (r + 0.08), h - 0.08, 0],
+      [s * (r - 0.01), h - 0.1, 0.09],
+    ], 0.016, 10, { capStart: true, capEnd: true });
+  }
+
+  return [
+    finishPart(drum, null, 50),
+    finishPart(rim, null, 50),
+    finishPart(embers, embersGlow, 40),
+    finishPart(grate, null, 45),
+    finishPart(handles, null, 45),
+  ];
+}
+
+/** Builds the 4 parts of a 16-sided Korean street LPG propane cylinder. */
+function buildGastank() {
+  const r = 0.2;
+
+  const belly = new MeshBuilder();
+  belly.setColor(0x6a7682);
+  taperedPost(belly, 's', 0, 0.08, 0, 0.16, r * 0.72, r, 16, { capBottom: true, capTop: false });
+  belly.cylinder('s', 0, 0.5, 0, r, 0.68, 16, 'y', { caps: false });
+  taperedPost(belly, 's', 0, 0.84, 0, 0.99, r, r * 0.26, 16, { capBottom: false, capTop: true });
+  belly.setColor(0xc8d2da).cylinder('s', 0, 0.62, 0, r + 0.006, 0.08, 16, 'y', { caps: true });
+
+  const foot = new MeshBuilder();
+  foot.setColor(0x404a54).cylinder('s', 0, 0.045, 0, r * 0.9, 0.09, 16, 'y', { caps: true });
+
+  const collar = new MeshBuilder();
+  collar.setColor(0x525e6a);
+  const cPts = /** @type {[number, number, number][]} */ ([]);
+  for (let i = 0; i <= 6; i++) {
+    const a = (i / 6) * Math.PI * 1.65 + 0.35;
+    cPts.push([Math.cos(a) * (r * 0.58), 1.12, Math.sin(a) * (r * 0.58)]);
+  }
+  bentTube(collar, 's', cPts, 0.02, 10, { capStart: true, capEnd: true });
+
+  const valve = new MeshBuilder();
+  valve.setColor(0xd2a438).cylinder('s', 0, 1.03, 0, 0.026, 0.1, 10, 'y', { caps: true });
+  valve.setColor(0x2e363e).cylinder('s', 0, 1.09, 0, 0.06, 0.022, 10, 'y', { caps: true });
+
+  return [
+    finishPart(belly, null, 52),
+    finishPart(foot, null, 45),
+    finishPart(collar, null, 45),
+    finishPart(valve, null, 45),
+  ];
+}
+
 /** @type {Record<string, () => PartTemplate[]>} */
 const BUILDERS = {
   stall: buildStall,
@@ -874,6 +1028,9 @@ const BUILDERS = {
   trash: buildTrash,
   barrel: buildBarrel,
   firecrackers: buildFirecrackers,
+  scooter: buildScooter,
+  grill: buildGrill,
+  gastank: buildGastank,
 };
 
 /** Cached part templates by clutter kind. @type {Record<string, PartTemplate[]> | null} */

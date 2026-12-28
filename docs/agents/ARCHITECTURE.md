@@ -155,7 +155,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/build-lamp-glow.js` | The glow round every street lamp's head, to 1,400 m (all of the map's in one still instanced mesh, off by day, a halo in rain) |
 | `src/world/rain-cover.js` | Where it does not rain: the roof over any point (a deck, a canopy) and the grid of it round the camera the rain shader reads |
 | `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 16 lights per cell |
-| `src/render/fonts.js` | `FONT` (the two typefaces) and `loadFonts`, awaited before any canvas is drawn |
+| `src/render/fonts.js` | `FONT` (the two typefaces, and one for HANBIT's signs), `signFont` and `loadFonts`, awaited before any canvas is drawn |
 | `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
 | `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
 | `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun, exported `SKY_HORIZON_GLSL` shared with the ocean) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
@@ -175,6 +175,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/render/surface.js` | The tile of four surfaces that models without a picture wear (pure) |
 | `tools/model-kit.mjs`, `make-police.mjs`, `make-squid-boat.mjs` | Models written as code: lofts, bent tubes, turned bodies, houses with round corners; each `make-*` writes its files in `assets/models/` |
 | `src/world/kuroshio/quarter.js`, `ryumon.js`, `temple.js`, `src/world/build-temple.js` | What the streets of a quarter have in common, the Chinatown's, its temple (pure) and its mesh |
+| `src/world/kuroshio/hanbit.js`, `hanbit-signs.js`, `screen.js`, `src/world/build-screen.js`, `src/render/big-screen.js` | The Koreatown's streets, all of its Hangul, the house with the screen and the racers' square (pure), its mesh and its pictures |
 | `src/race/firecrackers.js` | Firecrackers across a street and their smoke (pure) |
 | `src/world/kuroshio/tala.js` | What hangs, stands and lies in TALA's streets (pure) |
 | `src/world/street-life.js`, `build-street-life.js` | Flags, laundry, court, church, market, boatyard (pure) and their meshes |
@@ -284,9 +285,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.79.0)
+## Current state (0.80.0)
 
-1337 tests pass; the type check is clean. By area:
+1352 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
@@ -298,6 +299,11 @@ Up to 0.5 m deep the ground is `ford`: little grip, 25 m/s at most, spray, wet b
 **Landforms (0.79.0, Jc, `tasks/P34-6-landforms.md`), Kuroshio only.** `kuroshio/landforms.js` (pure) and `build-landforms.js`, at most 8 draw calls and 45,000 triangles. Its two roads (`LANDFORM_ROADS`) stand in no list that shapes the mountain.
 SEA CAVE TRACK (`sea-cave`, from LIGHTHOUSE ROAD at 3,052 m to 3,438): `cave: true` means its heights are taken as they are and its two bores get rough rock in place of a tunnel's concrete and lamps; between them a ledge 5 m over the sea, before it the arch and five stacks. The ground is cut open at a bore's mouths, and the rock drawn there closes it, so it is drawn as far as the land.
 LANDSLIDE RAMP (`slide-ramp`) beside DAM ROAD at 1,716 to 1,812 m: `rampLift` are its heights as [distance, height], the first two knots along the ground; 1.6 s of air at 90 km/h. It is a `chute` for who may follow, and what lies in the way of the jump is kept free by `flightAt`. The hot pools of OKUYU lie at `HOT_POOLS`, on a bank as steep as their steps.
+
+**HANBIT, the Koreatown (0.80.0, Jc, `tasks/P34-7-hanbit.md`), Kuroshio only.** A quarter on streets that were there, x -1858 to -1562, z 1612 to 1972: houses `villa` (on posts, a car drives in under them) and `sangga` (shops), six designs each. Its houses stand inside the polygon and nowhere else (`INSIDE` in `buildings.js`).
+All Hangul stands in `hanbit-signs.js`, for only the pieces of Do Hyeon with those characters are in the game: after a new word run `tools/vendor-fonts.mjs` (`FONT_MODULES` names another `node_modules`). Signs ask `signFont(text, px)`; `FONT.kr` is for nothing else.
+The house with the screen stands in the quarter's `keep` (`placeScreen`, a circle for the cars). `ScreenView.update` paints 12 pictures a second within 420 m; `Drive.onScreen` says what it tells of a pursuit, then the player's car is filmed into a small target behind the lettering.
+HANBIT SQUARE is an apron (`meet-hanbit`; no job and no case on a yard whose id begins with `meet-`). Its five cars are parked cars with `crew`; `StreetRaces.startMeet` makes them racers where they stand, off their lane, and `steerToLane` brings them onto it, one after the other or they run into each other.
 
 **What a step may cost (0.79.0, `tasks/P35-2-no-stutter.md`).** `net.route` is an A* that never looks twice at what a cheaper state has covered (0.35 ms on average, 1.3 before; it finds ways the old one gave up on); `ROUTES_A_STEP` units look for their way in one step. Broken clutter is hidden in its chunk's buffers, a chunk is built again when half of it is gone, one a frame. `tests/steps.test.mjs` counts the work.
 
@@ -312,7 +318,7 @@ Roads in the water have `ford: true`: surface `ford` (25 m/s) or `riverbed` (34 
 A hideout (TALA BOATYARD) and four hiding spots stand among the houses. A police unit 2 m wide and over 1.5 m high (the Rhino) keeps out of alleys: `mayTake` in `police/units.js`, the `alleys` option of `net.route`, `mouths` in `sim.js` for where it waits.
 `RACE.alley` is a second class of street race, two or three rounds of one ring in light cars, only with the player within 300 m; the route never leads two ways at one place, and a race nobody gets on with for 20 s is called off. `Lot.tires` is the share of the usual price a garage takes for tires (0.5 at VULCANIZING). `Lamp.dark`: a broken street lamp, three in four in TALA.
 
-**Fishing ports (0.72.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part A), Kuroshio only.** `PORTS` in `kuroshio/design.mjs`: GYOKO (`legacy`, as it was) and TALA (420 m, 26 outriggers, a market, a boatyard), SHIOMI (small, in the north) and NISHIURA (trawlers, a wreck, a net loft). `harbors.js` makes quay, curb, pier heads, lamps, houses, racks, breakwaters and boats of each in its own frame (`u` along, `v` to the sea). The curb holds no car.
+**Fishing ports (0.72.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part A), Kuroshio only.** `PORTS` in `kuroshio/design.mjs`: GYOKO (a road and a yard like the others since 0.80.0, Jc) and TALA (420 m, 26 outriggers, a market, a boatyard), SHIOMI (small, in the north) and NISHIURA (trawlers, a wreck, a net loft). `harbors.js` makes quay, curb, pier heads, lamps, houses, racks, breakwaters and boats of each in its own frame (`u` along, `v` to the sea). The curb holds no car.
 Each has a road (`port-*`) that runs beside the quay, so it must be straight before the quay begins: a spline that swings wide there runs across the houses. And a second way out of gravel (`sc-*`). Ports are places on both maps, for courier jobs and for a weapon case. Boats are instanced by kind (`boat-models.js`) and rock in the vertex shader.
 
 **TALA's houses and street life.** Kinds `shanty`, `stilt`, `blockhouse`, `sari` in `homes.js` (`tools/tala.html`), jeepney and tricycle in `kinds.js` (`onlyNamed`: they come only on a road whose `traffic` names them), flags, laundry, court, church, market and boatyard in `street-life.js` (`tools/tala-life.html`).
@@ -361,7 +367,7 @@ FORCE FIELD is seen on the car: calm cells, a ripple where it is hit, then shard
 **Prestige (0.65.0, Jc).** A car whose five garage parts are full can be raised in rank, 1 to 10, for 150,000 yen and 50,000 more each time (`raise`, `RANK`, `rankPrice` in `upgrades.js`; the last row of the garage's TUNING page): a little more torque, grip, brakes, armor, nitrous, weapon charge and tire life each, for good; nothing is reset. It is what the winnings are for. Yen still buys no boxes and no luck.
 **An empty bottle is empty (0.65.0).** Nitrous that ran dry flows again from 15 % on (`NITROUS.relight`, `s.n2oDry`): over 180 km/h it fills by crumbs, and each crumb bought a whole step of push.
 PHOENIX answers a wreck, a burnt engine or a bust at 90 % (`riseAgain`): in 742 scripted chases none ended in a wreck. An item with `from` is only in a box from that heat. Revs that are none of the driver's doing harm no engine until they are down again (`flung` in `thermal.js`): a turbo in top gear, and since 0.52.1 wheels that catch the road after a spin or a jump in too low a gear, which blew one engine in six chases at heat 5. A driver's own downshift too far still does.
-**Hideout doors (0.51.0, Jc).** `world/doors.js` (pure) and `doors-view.js`: the shutters are down as long as the police are on the player (`Drive.doorsShut`) and up when they only search; each has a box in the colliders that rises with it, a red or green lamp, and a red bar on the minimap's badge. A hideout with the player in it stays open, and a shutter still on its way down goes up again for a player within 24 m (it jammed cars). Units shut in are given up by the usual rule once the player is 120 m away.
+**Hideout doors (0.51.0, Jc).** `world/doors.js` (pure) and `doors-view.js`: the shutters are down as long as the police are on the player (`Drive.doorsShut`) and up when they only search; each has a box in the colliders that rises with it, a red or green lamp, and a red bar on the minimap's badge. A hideout with the player in it stays open, and a shutter still on its way down goes up again for a player on its yard (it jammed cars). The road beside a hideout does not count since 0.80.0 (Jc). Units shut in are given up by the usual rule once the player is 120 m away.
 A key held since taking a job or banking does not give the job up (`giveUp`).
 **Heat colors (0.52.0, Jc).** `heatColor` in `police/heat.js`: one color a level, pale gold to deep orange at 5 (ten are laid out), on the HEAT LEVEL banner (`color` of a banner), the minimap's rim and its N HEAT. `node tools/runbench.mjs` measures the odds.
 

@@ -14,8 +14,10 @@ import { inland } from '../island.js';
 export { COAST, ISLANDS } from './coast.js';
 export { LANDMARK_MODELS } from './landmarks.js';
 export { placeHarbors } from './harbors.js';
+export { placeScreen } from './screen.js';
 export { placeTala } from './tala.js';
 export { placeRyumon } from './ryumon.js';
+export { placeHanbit } from './hanbit.js';
 export { placeWaterside } from './waterside.js';
 export { placeLandforms, markLandforms } from './landforms.js';
 import { LANDFORM_ROADS } from './landforms.js';
@@ -781,10 +783,10 @@ export const LOT_ROADS = ROADS.map((r) => r.id);
  * Building style at (x, z): the first district polygon that contains the point, else midtown inside
  * the city hull, else null.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | 'hanbit' | null}
  */
 export function cityStyle(x, z) {
-  for (const q of D.QUARTERS) if (inPolygon(q.polygon, x, z)) return /** @type {'tala' | 'ryumon'} */ (q.style);
+  for (const q of D.QUARTERS) if (inPolygon(q.polygon, x, z)) return /** @type {'tala' | 'ryumon' | 'hanbit'} */ (q.style);
   for (const d of D.DISTRICTS) {
     if (inPolygon(d.polygon, x, z)) {
       return /** @type {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial'} */ (d.style);

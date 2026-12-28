@@ -103,7 +103,7 @@ import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
 import { DAMAGE, health } from './police/units.js';
 import { kindModel } from './traffic/bodies.js';
-import { ParkedCars, kerbSlots, lotSlots, portSlots } from './traffic/parked.js';
+import { ParkedCars, crewSlots, kerbSlots, lotSlots, portSlots } from './traffic/parked.js';
 import { ParkedView } from './traffic/parked-view.js';
 import { weatherLook, FOG_DRY } from './render/weather.js';
 
@@ -211,6 +211,9 @@ const TOW_FUEL = 8;
 /** What everything on the car costs to mend, yen. @param {any} s @param {{ tires?: number }} [lot] the garage it stands in, which may have cheap tires */
 const mendCost = (s, lot) => repairCost(s) + bodyCost(s, lot?.tires);
 
+/** How near to the middle of HANBIT SQUARE the crew takes a challenge (m). */
+const MEET_RANGE = 26;
+
 /** Whether a racer is in a street race or police chase now, so not to be had for a duel. @param {import('./traffic/sim.js').Agent} a */
 const racesNow = (a) => (!!a.race && !a.race.done) || !!a.chase;
 
@@ -259,6 +262,7 @@ export class Drive {
         wait: (steamIdx * 0.37) % 1.4,
       });
     }
+    for (const life of world.scatter.harbors?.streetLife || []) for (const [k, [x, y, z]] of (life.smoke || []).entries()) if (k % 2 === 0) this.steamVents.push({ x, y, z, wait: (steamIdx++ * 0.37) % 1.4 });
     /** @type {{ slot: number, x: number, z: number, left: number }[]} */
     this.steamPuffs = [];
     this.incenseWait = 0;
@@ -1246,6 +1250,26 @@ export class Drive {
         return clearLine({ x: s.x, y: s.y, z: s.z }, { x, y, z }, this.solid, this.world.ground.roads);
       },
     };
+  }
+
+  /** The racers on HANBIT SQUARE who would race the player now, or null. @returns {import('./traffic/sim.js').Agent[] | null} */
+  meet() {
+    const s = this.car.state;
+    const square = this.world.scatter.screen?.square;
+    if (!square || !this.parked || this.police.active || s.totaled || this.duel || this.rally || this.races.joined || this.jobs.job) return null;
+    if (Math.hypot(s.x - square.x, s.z - square.z) > MEET_RANGE || Math.abs(s.speed) > 12) return null;
+    const crew = this.parked.crew();
+    return crew.length >= 2 ? crew.slice(0, 4) : null;
+  }
+
+  /** The crew pulls out and the player with them. @param {import('./traffic/sim.js').Agent[]} crew */
+  startMeet(crew) {
+    const race = this.races.startMeet(this.traffic, this.raceScene(), crew, { road: 'chuo', dir: -1 });
+    if (!race) return false;
+    this.parked?.release(crew);
+    this.banner('HANBIT RUN', { sub: `FIRST OF ${race.count + 1} TO THE FINISH`, tone: 'amber' });
+    audio.beep('go');
+    return true;
   }
 
   /** Shows the street race banner when a race starts nearby outside a pursuit. @param {import('./race/street-race.js').ActiveRace | null} started */
@@ -2511,7 +2535,9 @@ export class Drive {
     if (!this.parked) {
       const lots = lotSlots(this.world.scatter.buildings);
       const ports = portSlots(this.world.scatter.harbors, this.world.ground);
-      this.parked = new ParkedCars([...lots, ...ports, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), [...lots, ...ports])]);
+      const { screen } = this.world.scatter;
+      const crew = crewSlots(screen, screen?.crew ?? []);
+      this.parked = new ParkedCars([...lots, ...ports, ...crew, ...kerbSlots(this.world.ground, (x, z, r, y) => this.colliders.probe(x, z, r, y), [...lots, ...ports, ...crew])]);
       this.parkedView = new ParkedView(this.world.root, this.parked.slots, this.trafficView.material);
     }
     this.parked.clear();
@@ -3367,9 +3393,11 @@ export class Drive {
       this.raceBannerAt = this.time;
       this.banner('STREET RACE', { sub: `${this.keyOf('challenge')} TO JOIN   ${canJoin.count} RACERS`, tone: 'amber' });
     }
+    const racers = canJoin ? null : this.meet();
     if (!prompt && !s.totaled) {
       const rival = this.traffic.nearestRival(s, 220, true);
       if (canJoin) prompt = `${this.keyOf('challenge')}  JOIN THE STREET RACE   ${canJoin.count} RACERS`;
+      else if (racers) prompt = `${this.keyOf('challenge')}  RACE THE HANBIT CREW   ${racers.length} RACERS`;
       else if (rival && !this.races.joined) {
         const duel = !this.duel && !this.jobs.job && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
         if (duel) prompt = `${this.keyOf('challenge')}  CHALLENGE  ${rival.agent.kind.name}   ${Math.round(rival.distance)} M`;
@@ -3388,6 +3416,8 @@ export class Drive {
     if (input.pressed('challenge') && canJoin && this.races.join(s)) {
       this.banner('YOU ARE IN', { sub: `FIRST OF ${(this.races.active?.count ?? 0) + 1} TO THE FINISH`, tone: 'amber' });
       audio.beep('go');
+    } else if (input.pressed('challenge') && racers) {
+      this.startMeet(racers);
     } else if (input.pressed('challenge') && !s.totaled && !this.duel && !this.races.joined && !this.jobs.job) {
       const near = this.traffic.nearestRival(s, 220, true);
       if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
@@ -3951,7 +3981,15 @@ export class Drive {
     this.weaponFx.warped = warpOn;
     this.stage.setWarps?.(speedEffects && warpOn ? this.weaponFx.warps.list : []);
     this.stage.setTorn?.(speedEffects && warpOn ? this.weaponFx.torn : null);
+    this.world.screen?.update(this.stage.renderer, this.stage.camera, this.time, this.onScreen());
     this.stage.render(this.world.scene, this.stage.camera);
+  }
+
+  /** What the big screen in HANBIT tells of the pursuit, or null. */
+  onScreen() {
+    const pursuit = this.police.pursuit;
+    if (!this.police.active || !pursuit) return null;
+    return { model: this.car.model, name: this.car.spec.name, heat: this.police.level, bounty: pursuit.bounty };
   }
 
   /** Disposes dynamic views owned by the drive. */

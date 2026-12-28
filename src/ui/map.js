@@ -4,7 +4,7 @@
  * controls, waypoint routing, police/helicopter/racer markers and dynamic legend.
  */
 
-import { AREA_JP, FALLS, LAKE, LAKES, RALLY, RIVERS, WORLD_HALF, ZONES } from '../world/layout.js';
+import { AREA_JP, FALLS, LAKE, LAKES, QUARTERS, RALLY, RIVERS, WORLD_HALF, ZONES } from '../world/layout.js';
 import { COAST, ISLANDS } from '../world/island.js';
 import { clamp, lerp } from '../core/mathx.js';
 import { KEYS, keyLabel } from '../core/input.js';
@@ -1250,6 +1250,14 @@ export class MapScreen {
       this.renderVectorGround(g, cx, cy, z, dpr);
     }
     g.globalAlpha = alpha;
+
+    // From high up each quarter wears its color; near the ground its own lights tell it.
+    for (const q of photo > 0.001 ? QUARTERS : []) {
+      g.fillStyle = `rgba(${q.tint}, ${0.17 * photo})`;
+      g.beginPath();
+      for (const [x, y] of q.polygon.map(([px, pz]) => toScreen(px, pz))) g.lineTo(x, y);
+      g.fill();
+    }
 
     g.strokeStyle = 'rgba(255, 180, 60, 0.06)';
     g.lineWidth = 1;

@@ -6,10 +6,12 @@
 
 import * as THREE from 'three';
 import { bakeGeometry, noBake } from '../render/bake.js';
-import { FONT, heavyText } from '../render/fonts.js';
+import { FONT, heavyText, signFont } from '../render/fonts.js';
 import { setPoolLight } from '../render/pools.js';
 import { psxBasic, psxFlare, psxLambert, psxLine } from '../render/psx.js';
 import { canvasTexture, flareTexture, makeCanvas } from '../render/textures.js';
+
+import { roundedRectOutline, shapeTris } from './street-life.js';
 
 /** @typedef {import('./street-life.js').PlacedLife} PlacedLife */
 /** @typedef {import('./street-life.js').LifeShape} LifeShape */
@@ -52,7 +54,8 @@ const signTexCache = new Map();
 function signTexture(s) {
   const text = s.text ?? '';
   const vertical = !!s.vertical;
-  const key = `${text}|${s.bg ?? ''}|${s.border ?? ''}|${s.ink ?? ''}|${vertical ? 'v' : 'h'}`;
+  const rounded = !!s.rounded;
+  const key = `${text}|${s.bg ?? ''}|${s.border ?? ''}|${s.ink ?? ''}|${vertical ? 'v' : 'h'}|${rounded ? 'r' : ''}`;
   const hit = signTexCache.get(key);
   if (hit) return hit;
   const c = vertical ? makeCanvas(128, 256) : makeCanvas(512, 128);
@@ -60,8 +63,14 @@ function signTexture(s) {
   g.fillStyle = s.bg ?? '#144c7c';
   g.fillRect(0, 0, c.width, c.height);
   g.strokeStyle = s.border ?? '#f2c844';
-  g.lineWidth = 10;
-  g.strokeRect(8, 8, c.width - 16, c.height - 16);
+  g.lineWidth = rounded ? 12 : 10;
+  if (rounded && typeof g.roundRect === 'function') {
+    g.beginPath();
+    g.roundRect(10, 10, c.width - 20, c.height - 20, vertical ? 20 : 22);
+    g.stroke();
+  } else {
+    g.strokeRect(8, 8, c.width - 16, c.height - 16);
+  }
   g.fillStyle = s.ink ?? '#fff6dc';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -70,11 +79,11 @@ function signTexture(s) {
       const chars = [...text];
       const step = (c.height - 44) / Math.max(1, chars.length);
       const px = Math.min(82, Math.floor(step * 0.88));
-      g.font = `700 ${px}px ${FONT.jp}`;
+      g.font = signFont(text, px);
       chars.forEach((ch, i) => g.fillText(ch, c.width / 2, 22 + step * (i + 0.5)));
     } else {
       const px = Math.min(82, Math.floor((c.width - 64) / Math.max(1, [...text].length)));
-      g.font = `700 ${px}px ${FONT.jp}`;
+      g.font = signFont(text, px);
       g.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 48);
     }
   } else {
@@ -116,6 +125,21 @@ function pushTri(b, p0, p1, p2, color, phase = 0, sw = [0, 0, 0]) {
 function pushQuad(b, p0, p1, p2, p3, color, phase = 0, sw = [0, 0, 0, 0]) {
   pushTri(b, p0, p1, p2, color, phase, [sw[0] ?? 0, sw[1] ?? 0, sw[2] ?? 0]);
   pushTri(b, p0, p2, p3, color, phase, [sw[0] ?? 0, sw[2] ?? 0, sw[3] ?? 0]);
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM @param {number[]} tris @param {number} [colorOverride] */
+function addTris(b, s, itemM, tris, colorOverride) {
+  const m = shapeMatrix(s, itemM);
+  const color = colorOverride ?? s.color;
+  let count = 0;
+  for (let i = 0; i < tris.length; i += 9) {
+    _vA.set(tris[i], tris[i + 1], tris[i + 2]).applyMatrix4(m);
+    _vB.set(tris[i + 3], tris[i + 4], tris[i + 5]).applyMatrix4(m);
+    _vC.set(tris[i + 6], tris[i + 7], tris[i + 8]).applyMatrix4(m);
+    pushTri(b, _vA, _vB, _vC, color);
+    count++;
+  }
+  return count;
 }
 
 /** @param {LifeShape} s @param {THREE.Matrix4} itemM */
@@ -177,16 +201,20 @@ function addCyl(b, s, itemM) {
     _vB.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
     _vC.set(c1 * rTop, hy, s1 * rTop).applyMatrix4(m);
     _vD.set(c0 * rTop, hy, s0 * rTop).applyMatrix4(m);
-    pushQuad(b, _vA, _vC, _vB, _vD, s.color);
-    _vA.set(0, hy, 0).applyMatrix4(m);
-    _vB.set(c0 * rTop, hy, s0 * rTop).applyMatrix4(m);
-    _vC.set(c1 * rTop, hy, s1 * rTop).applyMatrix4(m);
-    pushTri(b, _vA, _vC, _vB, s.color);
-    _vA.set(0, -hy, 0).applyMatrix4(m);
-    _vB.set(c0 * rBot, -hy, s0 * rBot).applyMatrix4(m);
-    _vC.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
-    pushTri(b, _vA, _vB, _vC, s.color);
-    tris += 4;
+    pushQuad(b, _vA, _vD, _vC, _vB, s.color);
+    if (s.caps !== false) {
+      _vA.set(0, hy, 0).applyMatrix4(m);
+      _vB.set(c0 * rTop, hy, s0 * rTop).applyMatrix4(m);
+      _vC.set(c1 * rTop, hy, s1 * rTop).applyMatrix4(m);
+      pushTri(b, _vA, _vC, _vB, s.color);
+      _vA.set(0, -hy, 0).applyMatrix4(m);
+      _vB.set(c0 * rBot, -hy, s0 * rBot).applyMatrix4(m);
+      _vC.set(c1 * rBot, -hy, s1 * rBot).applyMatrix4(m);
+      pushTri(b, _vA, _vB, _vC, s.color);
+      tris += 4;
+    } else {
+      tris += 2;
+    }
   }
   return tris;
 }
@@ -357,23 +385,53 @@ export function buildStreetLife(items, grid = null) {
         continue;
       }
       if (s.type === 'sign' && s.text) {
-        const frame = { ...s, type: /** @type {const} */ ('box'), color: s.bg ? 0x581412 : 0x262c34 };
-        kindTris += addBox(solidB, frame, _itemM);
+        if (s.rounded) {
+          const frameTarget = s.framePart === 'glow' ? glowB : solidB;
+          kindTris += addTris(frameTarget, s, _itemM, shapeTris(s), s.frameColor ?? (s.bg ? 0x581412 : 0x262c34));
+        } else {
+          const frame = { ...s, type: /** @type {const} */ ('box'), color: s.frameColor ?? (s.bg ? 0x581412 : 0x262c34) };
+          kindTris += addBox(s.framePart === 'glow' ? glowB : solidB, frame, _itemM);
+        }
         const map = signTexture(s);
         let faces = signFaces.get(map);
         if (!faces) signFaces.set(map, (faces = { pos: [], nrm: [], uv: [] }));
         const szOff = (s.sz ?? 0.1) * 0.56;
+        const srY = s.rotY ?? 0;
+        const snX = Math.sin(srY);
+        const snZ = Math.cos(srY);
+        const w = s.sx ?? 2.8;
+        const h = s.sy ?? 0.65;
+        const outline = s.rounded ? roundedRectOutline(w * 0.96, h * 0.96, s.rounded * 0.92, s.steps ?? 3) : null;
         for (const side of s.double ? [1, -1] : [1]) {
-          _vA.set(s.x ?? 0, s.y ?? 0, (s.z ?? 0) + szOff * side).applyMatrix4(_itemM);
-          const yaw = item.yaw + (s.rotY ?? 0) + (side < 0 ? Math.PI : 0);
-          const [hw, hh] = [(s.sx ?? 2.8) / 2, (s.sy ?? 0.65) / 2];
-          for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
-            const x = (u * 2 - 1) * hw;
-            faces.pos.push(_vA.x + x * Math.cos(yaw), _vA.y + (v * 2 - 1) * hh, _vA.z - x * Math.sin(yaw));
-            faces.nrm.push(Math.sin(yaw), 0, Math.cos(yaw));
-            faces.uv.push(u, v);
+          _vA.set((s.x ?? 0) + snX * szOff * side, s.y ?? 0, (s.z ?? 0) + snZ * szOff * side).applyMatrix4(_itemM);
+          const yaw = item.yaw + srY + (side < 0 ? Math.PI : 0);
+          const cy = Math.cos(yaw);
+          const sy = Math.sin(yaw);
+          if (outline) {
+            for (let i = 0; i < outline.length; i++) {
+              const p0 = outline[i];
+              const p1 = outline[(i + 1) % outline.length];
+              faces.pos.push(_vA.x, _vA.y, _vA.z);
+              faces.nrm.push(sy, 0, cy);
+              faces.uv.push(0.5, 0.5);
+              faces.pos.push(_vA.x + p0[0] * cy, _vA.y + p0[1], _vA.z - p0[0] * sy);
+              faces.nrm.push(sy, 0, cy);
+              faces.uv.push(p0[0] / w + 0.5, p0[1] / h + 0.5);
+              faces.pos.push(_vA.x + p1[0] * cy, _vA.y + p1[1], _vA.z - p1[0] * sy);
+              faces.nrm.push(sy, 0, cy);
+              faces.uv.push(p1[0] / w + 0.5, p1[1] / h + 0.5);
+              kindTris++;
+            }
+          } else {
+            const [hw, hh] = [w / 2, h / 2];
+            for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]) {
+              const x = (u * 2 - 1) * hw;
+              faces.pos.push(_vA.x + x * cy, _vA.y + (v * 2 - 1) * hh, _vA.z - x * sy);
+              faces.nrm.push(sy, 0, cy);
+              faces.uv.push(u, v);
+            }
+            kindTris += 2;
           }
-          kindTris += 2;
         }
         continue;
       }
@@ -409,6 +467,9 @@ export function buildStreetLife(items, grid = null) {
       if (s.type === 'box') kindTris += addBox(target, s, _itemM);
       else if (s.type === 'cyl') kindTris += addCyl(target, s, _itemM);
       else if (s.type === 'sphere') kindTris += addSphere(target, s, _itemM);
+      else if (s.type === 'tube' || s.type === 'capsule' || s.type === 'chamfer' || s.type === 'mesh') {
+        kindTris += addTris(target, s, _itemM, shapeTris(s));
+      }
       else if (s.type === 'line' && s.a && s.b) {
         _col.setHex(s.color);
         _vA.set(s.a[0], s.a[1], s.a[2]).applyMatrix4(_itemM);

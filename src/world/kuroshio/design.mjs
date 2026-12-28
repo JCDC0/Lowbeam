@@ -27,8 +27,8 @@ export const COAST = [
   [1119, 498], [1150, 478], [1202, 460], [1235, 428], [1251, 385], [1247, 327], [1254, 287], [1311, 148],
   [1346, 78], [1394, 6], [1485, -105], [1556, -168], [1619, -218], [1653, -230], [1716, -223], [1751, -243],
   [1774, -277], [1772, -344], [1789, -380], [1841, -441], [1876, -509], [1901, -575], [1934, -632],
-  [1987, -699], [2046, -764], [2099, -807], [2159, -851], [2226, -894], [2286, -944], [2320, -977],
-  [2373, -1014], [2402, -1058], [2410, -1109], [2395, -1168], [2393, -1210], [2412, -1360], [2436, -1449],
+  [1987, -699], [2046, -764], [2099, -807], [2159, -851], [2226, -894], [2286, -944], [2330, -966],
+  [2418, -986], [2472, -1012], [2492, -1050], [2493, -1110], [2492, -1172], [2474, -1216], [2424, -1272], [2412, -1360], [2436, -1449],
   [2466, -1522], [2555, -1656], [2607, -1711], [2672, -1770], [2705, -1790], [2759, -1806], [2792, -1835],
   [2810, -1876], [2811, -1932], [2820, -1972], [2874, -2093], [2953, -2196], [3067, -2312], [3171, -2411],
   [3259, -2486], [3590, -2820], [3660, -3060], [3630, -3310], [3450, -3480], [3180, -3525], [2900, -3480],
@@ -603,6 +603,12 @@ export const ROADS = [
     elev: [[0, 29.3], [111, 22.1], [231, 14.4], [341, 7.3], [410, 1.8], [560, 1.8]],
   },
   {
+    id: 'port-gyoko', name: 'GYOKO QUAY ROAD', jp: '漁港通り', cls: 'arterial', surface: 'asphalt',
+    hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
+    points: [[2370.9, -1226], [2404, -1225], [2436, -1222], [2455, -1212], [2465, -1194], [2465, -1160], [2465, -1100], [2465, -1036]],
+    elev: [[0, 4.2], [66, 3.4], [100, 1.8], [250, 1.8]],
+  },
+  {
     id: 'port-nishiura', name: 'NISHIURA PORT ROAD', jp: '西浦港通り', cls: 'arterial', surface: 'asphalt',
     hw: 6, lanes: 2, limit: 50, priority: 2.6, smooth: 18, maxGrade: 0.09, lines: 'center',
     points: [
@@ -866,6 +872,12 @@ export const SHORTCUTS = [
     points: [[2268, -3424], [2210, -3270], [2130, -3100], [2110, -2995], [2147, -2914.1]],
     elev: [[0, 1.8], [165, 12.5], [353, 24.7], [460, 31.7], [554, 37.8]],
     why: 'second way out of SHIOMI fishing port to TOUGE PASS',
+  },
+  {
+    id: 'sc-gyoko', name: 'GYOKO SHORE TRACK', jp: '漁港浜道', from: 'port-gyoko', to: 'misaki', surface: 'gravel', hw: 3.2,
+    points: [[2465, -1036], [2460, -1023], [2446, -1016], [2424, -1018], [2392, -1027], [2350.4, -1039.4]],
+    elev: [[0, 1.8], [34, 1.9], [122, 4.2]],
+    why: 'second way out of GYOKO fishing port to MISAKI CAPE ROAD',
   },
   {
     id: 'sc-nishiura', name: 'NISHIURA SHORE TRACK', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'gravel', hw: 3.2,
@@ -1260,6 +1272,7 @@ export const APRONS = [
   { id: 'ap-unkai', name: 'SEA OF CLOUDS LOOKOUT', road: 'unkai', near: [-3466, -979], side: 'left', w: 62, d: 18 },
   { id: 'ap-shrine', name: 'SHIRAMINE SHRINE', road: 'unkai', near: [-2896, -1748.2], side: 'right', w: 40, d: 40 },
   { id: 'ap-market', name: 'MICHI-NO-EKI INAHO', road: 'tani', near: [-659.7, 590.7], side: 'right', w: 64, d: 38 },
+  { id: 'meet-hanbit', name: 'HANBIT SQUARE', road: 'chuo', near: [-1680.5, 1660], side: 'right', w: 34, d: 24 },
   { id: 'ap-elevator', name: 'INAHO GRAIN ELEVATOR', road: 'minori', near: [-2150, 940], side: 'right', w: 62, d: 48 },
   ...BREAKERS,
   ...LAYBYS,
@@ -1340,12 +1353,16 @@ export const DISTRICTS = [
  * `[x, z, radius]`.
  */
 export const QUARTERS = [
-  { id: 'tala', style: 'tala',
+  { id: 'tala', style: 'tala', tint: '240, 176, 64',
     polygon: [[-2250, 2705], [-2236, 2640], [-2200, 2570], [-2120, 2520], [-2060, 2470], [-1980, 2430], [-1900, 2395], [-1800, 2395], [-1795, 2470], [-1850, 2590], [-1885, 2740], [-1990, 2835], [-2080, 2885], [-2190, 2890], [-2240, 2850]],
     keep: [[-2166, 2652, 17], [-1996, 2636, 15]] },
-  { id: 'ryumon', style: 'ryumon',
+  { id: 'ryumon', style: 'ryumon', tint: '236, 66, 46',
     polygon: [[-2742, 2300], [-2455, 2290], [-2455, 2560], [-2490, 2600], [-2742, 2610]],
     keep: [[-2618, 2481, 18], [-2618, 2457, 11]] },
+  // Both sides of CHUO-DORI. The first place is the house with the screen, on its corner.
+  { id: 'hanbit', style: 'hanbit', tint: '255, 84, 196',
+    polygon: [[-1866, 1716], [-1752, 1653], [-1662, 1612], [-1572, 1596], [-1552, 1800], [-1700, 1966], [-1866, 1992]],
+    keep: [[-1710.7, 1694.2, 14.5]] },
 ];
 
 const ALLEY = /** @type {const} */ ({
@@ -1591,13 +1608,16 @@ export const FIELDS = [
 
 export const PORTS = [
   {
-    id: 'gyoko', name: 'GYOKO HARBOR', jp: '漁港', legacy: true,
-    quay: [[2450, -1178], [2485, -1178], [2485, -1044], [2450, -1044]],
+    id: 'gyoko', name: 'GYOKO HARBOR', jp: '漁港',
+    quay: [[2471, -1044], [2471, -1178], [2485, -1178], [2485, -1044]],
     top: 1.8,
-    wall: [[2450, -1178], [2450, -1044]],
-    breakwater: [[2466, -1202], [2510, -1206], [2552, -1192], [2580, -1162]],
+    wall: [],
+    breakwater: [[2480, -1204], [2510, -1208], [2552, -1194], [2580, -1162]],
+    breakwaterEast: [[2494, -1016], [2524, -1012], [2548, -1034]],
+    road: 'port-gyoko', exit: 'sc-gyoko',
     bollard: 11, segment: 6,
     style: 'gyoko', boats: 3, stalls: 0,
+    basin: { depth: -3.6, reach: 120, pad: 12, inner: 6.0 },
   },
   {
     id: 'tala', name: 'TALA PORT', jp: 'タラ港',
@@ -1640,6 +1660,7 @@ export const PORTS = [
 export const ZONES = [
   { id: 'tala', name: 'TALA', jp: 'タラ', kind: 'city', circle: { x: -2045, z: 2640, r: 225 } },
   { id: 'ryumon', name: 'RYUMON', jp: '龍門街', kind: 'city', rect: { x0: -2742, x1: -2455, z0: 2290, z1: 2610 } },
+  { id: 'hanbit', name: 'HANBIT', jp: '한빛거리', kind: 'city', rect: { x0: -1858, x1: -1562, z0: 1612, z1: 1972 } },
   { id: 'city', name: 'MINATO CITY', jp: '湊市', kind: 'city', rect: { x0: -3350, x1: -1550, z0: 1450, z1: 3120 } },
   { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', kind: 'harbor', rect: { x0: -3400, x1: -2300, z0: 2780, z1: 3480 } },
   { id: 'tala-port', name: 'TALA PORT', jp: 'タラ港', kind: 'harbor', rect: { x0: -2790, x1: -2320, z0: 3060, z1: 3260 } },

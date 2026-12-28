@@ -164,10 +164,9 @@ function footprintOverlap(a, b) {
   return true;
 }
 
-test('QUARTERS lists only tala and ryumon, both found by id, with ryumon zone and keep', () => {
+test('QUARTERS lists tala, ryumon and hanbit, found by id, with ryumon zone and keep', () => {
   const ids = QUARTERS.map((q) => q.id);
-  assert.ok(ids.includes('tala') && ids.includes('ryumon'));
-  assert.ok(!ids.includes('hanbit') && !ids.includes('hanamachi'));
+  assert.ok(ids.includes('tala') && ids.includes('ryumon') && ids.includes('hanbit'));
   const ryu = QUARTERS.find((q) => q.id === 'ryumon');
   assert.ok(ryu.keep.length >= 1);
   const [kx, kz] = ryu.keep[0];

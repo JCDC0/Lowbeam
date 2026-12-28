@@ -34,24 +34,6 @@ function checksum(pts) {
   return Math.round(sum);
 }
 
-function gyokoBaseline() {
-  const QUAY = { x0: 2450, x1: 2485, z0: -1178, z1: -1044, top: 1.8, bollard: 11, segment: 6 };
-  const BW = [[2466, -1202], [2510, -1206], [2552, -1192], [2580, -1162]];
-  const wall = [];
-  for (let z = QUAY.z0; z < QUAY.z1 - 1; z += QUAY.segment) {
-    const half = Math.min(QUAY.segment, QUAY.z1 - z) / 2;
-    let x = QUAY.x0;
-    while (x < QUAY.x1 - 12 && ground.hf.at(x, z + half) > QUAY.top + 0.1) x += 0.5;
-    wall.push([x, z + half, 0.3, half + 0.4, -6, QUAY.top + 0.9]);
-  }
-  const ends = [QUAY.z0 + 0.5, QUAY.z1 - 0.5].map((z) => [(QUAY.x0 + QUAY.x1) / 2, z, (QUAY.x1 - QUAY.x0) / 2, 0.5, -6, QUAY.top]);
-  const bollards = [];
-  for (let z = QUAY.z0 + 6; z < QUAY.z1; z += QUAY.bollard) bollards.push([QUAY.x1 - 0.8, QUAY.top, z]);
-  const [tx, tz] = BW[BW.length - 1];
-  const lts = [[tx, 4, tz], [QUAY.x1 - 14, 7, -1130]];
-  return { wall, ends, bollards, BW, lts };
-}
-
 test('PORTS defines GYOKO plus TALA, SHIOMI and NISHIURA with Japanese names', () => {
   assert.equal(PORTS.length, 4);
   const ids = PORTS.map((p) => p.id);
@@ -65,33 +47,8 @@ test('PORTS defines GYOKO plus TALA, SHIOMI and NISHIURA with Japanese names', (
   assert.ok(portZones.length >= 4);
 });
 
-test('GYOKO output matches exact pre-refactor counts and position checksum', () => {
-  const base = gyokoBaseline();
-  assert.equal(harbors.wall.length, base.wall.length);
-  assert.equal(harbors.bollards.length, base.bollards.length);
-  assert.equal(harbors.breakwater.length, base.BW.length);
-
-  const wallPts = harbors.wall.map((w) => [w.x, w.z, w.hx, w.hz, w.y0, w.y1]);
-  assert.equal(checksum(wallPts), checksum(base.wall), 'GYOKO seawall checksum changed');
-  assert.equal(checksum(harbors.bollards), checksum(base.bollards), 'GYOKO bollards checksum changed');
-  assert.equal(checksum(harbors.breakwater), checksum(base.BW), 'GYOKO breakwater checksum changed');
-
-  const endBoxes = boxes
-    .filter((b) => Math.abs(b.x - 2467.5) < 0.01 && (Math.abs(b.z - -1177.5) < 0.01 || Math.abs(b.z - -1044.5) < 0.01))
-    .map((b) => [b.x, b.z, b.hx, b.hz, b.y0, b.y1]);
-  assert.equal(endBoxes.length, 2);
-  assert.equal(checksum(endBoxes), checksum(base.ends), 'GYOKO end box checksum changed');
-
-  const gyokoLights = lights
-    .filter((l) => (Math.abs(l.x - 2580) < 0.01 && Math.abs(l.z - -1162) < 0.01) || (Math.abs(l.x - 2471) < 0.01 && Math.abs(l.z - -1130) < 0.01))
-    .map((l) => [l.x, l.y, l.z]);
-  assert.equal(gyokoLights.length, 2);
-  assert.equal(checksum(gyokoLights), checksum(base.lts), 'GYOKO light checksum changed');
-});
-
 test('each new quay is 6 to 14 m deep, open to the sea, and drivable end-to-end without a step > 0.3 m', () => {
   for (const p of harbors.ports) {
-    if (p.legacy) continue;
     assert.ok(p.depth >= 6 && p.depth <= 14, `${p.id} depth ${p.depth.toFixed(2)} m`);
 
     let prev = null;
@@ -117,7 +74,7 @@ test('each new quay is 6 to 14 m deep, open to the sea, and drivable end-to-end 
 });
 
 test('new ports have two ways out, grades <= 9 %, T junctions >= 45 deg, and TALA leaves its quarter free', () => {
-  for (const p of PORTS.filter((x) => !x.legacy)) {
+  for (const p of PORTS) {
     const road = ground.roads.byId.get(p.road);
     const exit = ground.roads.byId.get(p.exit);
     assert.ok(road && exit, `${p.id} missing road or exit`);
@@ -193,7 +150,7 @@ test('boats sit in water >= 1 m deep, clear of quays and each other, with port-s
 });
 
 test('port lights: red and green breakwaters, 2 in 5 quay lamps on 6 m poles, lit ice houses', () => {
-  for (const p of harbors.ports.filter((x) => !x.legacy)) {
+  for (const p of harbors.ports) {
     const colors = p.breakwaters.map((w) => w.light.color).sort();
     assert.deepEqual(colors, ['green', 'red'], `${p.id} breakwater lights`);
     const litCount = p.lamps.filter((l) => l.lit).length;
@@ -229,7 +186,7 @@ test('ports are map POIs, fish job endpoints, weapon case places, and hold 4 to 
 
   const places = jobPlaces({ ground }, (x, z, y) => !col.probe(x, z, 2.2, y + 0.6));
   const portPlaces = places.filter((p) => p.kind === 'port');
-  assert.equal(portPlaces.length, 3, 'all ports with a road onto the quay must be job places');
+  assert.equal(portPlaces.length, 4, 'every port must be a job place');
   assert.ok(CARGO.fish.at.includes('port') && CARGO.fish.to.includes('port'));
 
   const board = new JobBoard(portPlaces, (a, b) => Math.hypot(a.x - b.x, a.z - b.z) * 1.2, () => 0.25);
@@ -251,12 +208,19 @@ test('ports are map POIs, fish job endpoints, weapon case places, and hold 4 to 
   for (const q of ground.quays) {
     const on = parked.filter((s) => inQuay(q, s.x, s.z, 0.5));
     assert.ok(on.length >= 4 && on.length <= 8, `${q.id} parked cars count ${on.length}`);
+    const port = harbors.ports.find((p) => p.id === q.id);
+    // The awning before an ice house reaches 1.6 m out.
+    if (port.iceHouse) for (const s of on) {
+      const [dx, dz] = [s.x - port.iceHouse.x, s.z - port.iceHouse.z];
+      const [u, v] = [Math.abs(dx * q.ux + dz * q.uz), Math.abs(dx * q.vx + dz * q.vz)];
+      assert.ok(u > port.iceHouse.w / 2 + 1.5 || v > port.iceHouse.d / 2 + 2.6, `a car stands in the ice house of ${q.id}`);
+    }
   }
   const boatInfo = buildBoats(harbors.boats);
   console.log(`ports boats: ${harbors.boats.length} boats, ${boatInfo.draws} draw calls, ${boatInfo.triangles} tris`);
   for (const p of harbors.ports) {
-    const qLen = p.legacy ? 134 : p.len;
-    const qDep = p.legacy ? 2485 - Math.max(...harbors.wall.map((w) => w.x)) : p.depth;
+    const qLen = p.len;
+    const qDep = p.depth;
     const line = [`${p.id}: quay=${qLen.toFixed(1)}x${qDep.toFixed(1)}m clutter=${p.clutterCount} boats=${p.boats.length}`];
     for (const id of [p.road, p.exit].filter(Boolean)) {
       const r = ground.roads.byId.get(id);

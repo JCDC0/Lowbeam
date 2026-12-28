@@ -2228,8 +2228,11 @@ export class TrafficSim {
   laneNear(a) {
     const q = this._r;
     const stay = !!a.kind.stayOnTraffic;
-    const found = this.net.lanesAt(a.x, a.z, a.y + 0.5, stay ? 25 : 10);
-    const pool = stay ? found.filter((c) => allowsKind(c.lane, a.kind.id)) : found;
+    // A racer pushed on the square its race begins at is as far from the road as the square is deep, and goes where the race goes.
+    const run = a.race && !a.race.done ? a.race.route.legs[a.race.at]?.lane : null;
+    const found = this.net.lanesAt(a.x, a.z, a.y + 0.5, stay || run ? 25 : 10);
+    const own = run ? found.filter((c) => c.lane.road === run.road && c.lane.dir === run.dir) : [];
+    const pool = stay ? found.filter((c) => allowsKind(c.lane, a.kind.id)) : own.length ? own : found;
     let best = null;
     let least = Infinity;
     for (const c of pool) {

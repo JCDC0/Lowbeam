@@ -41,6 +41,7 @@ import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
 import { buildTemple } from './build-temple.js';
+import { ScreenView } from './build-screen.js';
 import { WatersideView } from './build-waterside.js';
 import { LandformsView } from './build-landforms.js';
 import { OkuyamaView } from './build-okuyama.js';
@@ -220,6 +221,10 @@ export class World {
         w.add(w.temple.group);
       }
     }
+    if (w.scatter.screen) {
+      w.screen = new ScreenView(w.scatter.screen, w.grid);
+      w.add(w.screen.group);
+    }
     if (w.scatter.waterside) {
       w.waterside = new WatersideView(w.scatter.waterside, w.grid);
       w.add(w.waterside.group);
@@ -348,6 +353,8 @@ export class World {
     this.landforms = null;
     /** @type {ReturnType<typeof buildTemple> | null} */
     this.temple = null;
+    /** @type {ScreenView | null} */
+    this.screen = null;
     /** @type {BreakerView | null} */
     this.breakers = null;
     /** The mountains past the fog (a map without snow has none). @type {THREE.Mesh | null} */

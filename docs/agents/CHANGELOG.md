@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.80.0 (2026-12-28)
+
+HANBIT (Jc: a Koreatown), in the east of MINATO CHUO.
+
+- Brick houses on posts with cars under them and houses of shops with a sign on every floor, six designs each. Orange tents that steam, signs one above the other, light arches, claw machines, wires over the side streets, scooters and grills that fly when they are hit.
+- A round house of glass on the corner of CHUO-DORI with a screen of 14 by 8 m. It shows its own pictures, and in a pursuit the player's car, the heat and the bounty.
+- HANBIT SQUARE beside it: five racers stand there. H starts a race, and they pull out onto the road one after the other.
+- The signs are in Hangul, in a typeface of their own (Do Hyeon). The HUD keeps its two.
+- GYOKO HARBOR has a road along its quay and a gravel way out along the shore (Jc), an ice house, a net loft, lamps and a slip. Courier jobs go there now.
+- The shutters of TALA BOATYARD and NET LOFT come down also when the player stands on the road beside them (Jc). Only who is on the yard keeps them open.
+- TALA, RYUMON and HANBIT wear a color on both maps.
+
 ## 0.79.0 (2026-12-28)
 
 Landforms, and far fewer long frames in a chase (Jc).

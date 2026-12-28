@@ -15,8 +15,8 @@ export const DOORS = {
   /** Seconds to come down and to go up. */
   down: 1.1,
   up: 1.4,
-  /** A player this near to the middle of a hideout keeps it open: nobody is locked in, and nothing comes down on a car (m). */
-  keep: 24,
+  /** A player on a hideout's yard, or this far off it, keeps it open: nobody is locked in, and nothing comes down on a car (m). The road beside it does not count. */
+  keep: 0.3,
   /** Lower than this it stops a car (`BELOW` in collision.js, m). */
   solid: 1.2,
 };
@@ -43,7 +43,9 @@ export class HideoutDoors {
   /** @param {number} dt @param {boolean} shut whether the police are on the player @param {{ x: number, z: number }} player */
   step(dt, shut, player) {
     for (const d of this.list) {
-      const near = Math.hypot(player.x - d.lot.cx, player.z - d.lot.cz) < DOORS.keep;
+      const { lot } = d;
+      const [dx, dz] = [player.x - lot.cx, player.z - lot.cz];
+      const near = Math.abs(dx * lot.ux + dz * lot.uz) < lot.hw + DOORS.keep && Math.abs(dx * lot.vx + dz * lot.vz) < lot.hd + DOORS.keep;
       // One that is already down stays down in front of whoever drives up to it; one still on its way goes up again and lets them through.
       const close = shut && (!near || d.open * d.h < DOORS.solid);
       d.open = Math.min(1, Math.max(0, d.open + (close ? -dt / DOORS.down : dt / DOORS.up)));

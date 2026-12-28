@@ -34,6 +34,9 @@ export const CLUTTER = {
   trash: { mass: 6, w: 1.0, h: 0.75, d: 0.85, parts: 4, sound: 'plastic' },
   barrel: { mass: 44, w: 0.62, h: 0.92, d: 0.62, parts: 4, sound: 'tin' },
   firecrackers: { mass: 2, w: 12, h: 4.4, d: 0.6, parts: 6, sound: 'plastic' },
+  scooter: { mass: 75, w: 0.72, h: 1.32, d: 1.95, parts: 7, sound: 'tin' },
+  grill: { mass: 28, w: 0.78, h: 0.9, d: 0.78, parts: 5, sound: 'tin' },
+  gastank: { mass: 32, w: 0.44, h: 1.18, d: 0.44, parts: 4, sound: 'tin' },
 };
 
 /** @typedef {keyof typeof CLUTTER} ClutterKind */
