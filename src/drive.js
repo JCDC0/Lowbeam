@@ -378,7 +378,7 @@ export class Drive {
     this.own = null;
     /** Where the GPS is told to go and how far it says it is, set by the page. @type {{ to: (at: { x: number, z: number } | null) => void, left: () => number | undefined } | null} */
     this.guide = null;
-    this.jobs = new JobBoard(jobPlaces(world, (x, z, y) => !this.colliders.probe(x, z, 2.2, y + 0.6) && world.scatter.stations.every((st) => st.pumps.every((p) => Math.hypot(p.x - x, p.z - z) > PUMP_REACH + 5))), (from, to) => routeTo(this.trafficNet, { ...from, yaw: 0 }, to)?.length ?? null, Math.random, store.get('jobs', null));
+    this.jobs = new JobBoard(jobPlaces(world, (x, z, y) => !this.colliders.probe(x, z, 2.2, y + 0.6) && world.scatter.stations.every((st) => st.pumps.every((p) => Math.hypot(p.x - x, p.z - z) > PUMP_REACH + 5))), (from, to) => routeTo(this.trafficNet, { ...from, yaw: 0 }, to, { most: JOB.longest })?.length ?? null, Math.random, store.get('jobs', null));
     this.boxes = new Boxes(this.jobs.places, Math.floor(Math.random() * 2 ** 31));
     this.jobs.boxes = this.boxes;
     this.jobView = new JobView();

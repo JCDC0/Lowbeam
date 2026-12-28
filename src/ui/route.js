@@ -267,10 +267,10 @@ const RETRY = 2;
  * @param {TrafficNet} net
  * @param {{ x: number, z: number, yaw?: number } | number[]} from
  * @param {{ x: number, z: number } | number[]} to
- * @param {{ turnCost?: number }} [opts]
+ * @param {{ turnCost?: number, most?: number }} [opts] `most`: no way longer than this is looked for, meters
  * @returns {{ points: [number, number][], length: number, lanes: Lane[], turns: number } | null}
  */
-export function routeTo(net, from, to, { turnCost = GPS_TURN_COST } = {}) {
+export function routeTo(net, from, to, { turnCost = GPS_TURN_COST, most = Infinity } = {}) {
   if (!net || !net.lanes || net.lanes.length === 0) return null;
   const fromYaw = Array.isArray(from) ? undefined : from.yaw;
   const start = snapToLane(net, from, fromYaw);
@@ -309,11 +309,22 @@ export function routeTo(net, from, to, { turnCost = GPS_TURN_COST } = {}) {
   }
 
   let foundGoal = null;
+  /** @type {Map<Lane, number[]>} */
+  const entered = new Map();
 
   while (open.length > 0) {
     const curr = open.pop();
     const currK = nodeKey(curr.lane, curr.s);
     if (curr.g > (bestCost.get(currK) ?? Infinity)) continue;
+    if (!curr.lane.closed) {
+      // Who came onto this lane earlier and farther back drives by here for less: all that is ahead has been looked at.
+      let seen = entered.get(curr.lane);
+      if (!seen) entered.set(curr.lane, (seen = []));
+      let behind = false;
+      for (let i = 0; i < seen.length && !behind; i += 2) behind = seen[i] <= curr.s && seen[i + 1] + curr.s - seen[i] <= curr.g;
+      if (behind) continue;
+      seen.push(curr.s, curr.g);
+    }
 
     const isTargetLane = curr.lane === target.lane;
     const isParallelTarget =
@@ -377,6 +388,7 @@ export function routeTo(net, from, to, { turnCost = GPS_TURN_COST } = {}) {
           lk._wz = sampleBuf.z;
         }
         const h = Math.hypot(lk._wx - targetX, lk._wz - targetZ);
+        if (nextG + h > most) continue;
         open.push({
           lane: nextLane,
           s: nextS,

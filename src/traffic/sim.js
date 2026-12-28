@@ -200,6 +200,8 @@ const CHASE_LEAD = 1.2;
 const CHASE_STEER = 3.4;
 /** Seconds between two route searches for one pursuing unit. */
 const ROUTE_EVERY = 0.6;
+/** Units that look for their way in one step; the others do it in the next: five in one took 35 ms. */
+const ROUTES_A_STEP = 2;
 /** A U-turn on a two-way road counts this many meters in a route. */
 const UTURN_COST = 45;
 /** Side grip a car takes a junction's curve with (m/s2), a racer or a police car, and the slowest it goes for one (m/s). */
@@ -478,6 +480,8 @@ export class TrafficSim {
     this.chaseHit = 0;
     this.nextId = 1;
     this.spawnTimer = 0;
+    /** Ways still looked for in this step. */
+    this.routesLeft = ROUTES_A_STEP;
     /** @type {Map<Lane, Agent[]>} */
     this.byLane = new Map();
     /** @type {WeakMap<import('./net.js').LightNode, Map<number, { lane: Lane, at: number }[]>>} */
@@ -1256,6 +1260,7 @@ export class TrafficSim {
   update(dt, player, weather = this.weather) {
     if (weather !== undefined) this.weather = weather;
     this.time += dt;
+    this.routesLeft = ROUTES_A_STEP;
     const pvx = player.vx ?? (player.speed !== undefined && player.yaw !== undefined ? Math.sin(player.yaw) * player.speed : 0);
     const pvz = player.vz ?? (player.speed !== undefined && player.yaw !== undefined ? Math.cos(player.yaw) * player.speed : 0);
     this.playerHistory.push({
@@ -3586,7 +3591,7 @@ export class TrafficSim {
       return;
     }
     a.routeTimer = (a.routeTimer ?? 0) - dt;
-    if (a.routeTimer <= 0 || a.routeLane !== a.lane) this.planRoute(a, goals);
+    if (this.routesLeft > 0 && (a.routeTimer <= 0 || a.routeLane !== a.lane)) this.planRoute(a, goals);
     this.stepDrive(a, dt, player);
   }
 
@@ -3842,8 +3847,10 @@ export class TrafficSim {
       a.routeTimer = (a.routeTimer ?? 0) - dt;
       if (a.routeLane !== lane || a.routeTimer <= 0) {
         if (!this.followChaseRoute(a, q.race?.route)) {
-          this.planRoute(a, [{ lane: q.lane, s: q.s }]);
-          a.routeTimer = 1.2;
+          if (this.routesLeft > 0) {
+            this.planRoute(a, [{ lane: q.lane, s: q.s }]);
+            a.routeTimer = 1.2;
+          }
         } else {
           a.routeLane = lane;
           a.routeTimer = 0.6;
@@ -4043,6 +4050,7 @@ export class TrafficSim {
     a.routeTimer = ROUTE_EVERY;
     a.routeLane = a.lane;
     if (!goals.length) return;
+    this.routesLeft--;
     const ways = { chutes: canTakeChute(a.kind), alleys: canTakeAlley(a.kind), fords: canTakeChute(a.kind) };
     const mouths = goals.every((g) => !mayTake(a.kind, g.lane.road.def)) ? this.mouths(a.kind, goals) : [];
     a.outside = mouths.length > 0 && !!goals[0].lane.road.def.alley;
@@ -4216,7 +4224,7 @@ export class TrafficSim {
       a.routeTimer = (a.id % 12) * 0.05;
     }
     a.routeTimer = (a.routeTimer ?? 0) - dt;
-    if (a.routeTimer <= 0) {
+    if (a.routeTimer <= 0 && this.routesLeft > 0) {
       // Too far to find the way: it drives on, and is gone once it is out of the player's sight, not a car length away.
       this.planRoute(a, h.goals);
       if (a.noRoute) a.routeTimer = ROUTE_EVERY * 4;

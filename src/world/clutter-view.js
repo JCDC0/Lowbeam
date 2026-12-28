@@ -938,9 +938,39 @@ export class ClutterView {
     this.partsGlow = makeDynamicMesh(CLUTTER_RULES.maxParts * maxGlow, this.partGlowMat, 'clutter-parts-glow');
     this.group.add(this.partsSolid.mesh, this.partsGlow.mesh);
 
-    /** @type {Map<string, { solid: THREE.Mesh | null, glow: THREE.Mesh | null }>} */
+    /** @type {Map<string, { solid: THREE.Mesh | null, glow: THREE.Mesh | null, spans: Map<number, { sOff: number, sCount: number, gOff: number, gCount: number, hidden: boolean }>, builtItems: number, hiddenCount: number }>} */
     this.chunkMeshes = new Map();
-    if (clutter) this.update(clutter);
+    /** @type {Set<string>} */
+    this._rebuildQueue = new Set();
+    if (clutter) this._syncChunks(clutter, true);
+  }
+
+  /**
+   * Collapses one broken item's triangles to zero area inside its existing chunk buffers.
+   * @param {{ solid: THREE.Mesh | null, glow: THREE.Mesh | null, spans: Map<number, { sOff: number, sCount: number, gOff: number, gCount: number, hidden: boolean }>, builtItems: number, hiddenCount: number }} entry
+   * @param {{ sOff: number, sCount: number, gOff: number, gCount: number, hidden: boolean }} span
+   * @param {import('./clutter.js').ClutterItem} item
+   */
+  _hideSpan(entry, span, item) {
+    if (span.hidden) return;
+    span.hidden = true;
+    entry.hiddenCount++;
+    const collapse = (/** @type {THREE.Mesh | null} */ mesh, /** @type {number} */ off, /** @type {number} */ count) => {
+      if (!mesh || !count) return;
+      const attr = /** @type {THREE.BufferAttribute} */ (mesh.geometry.getAttribute('position'));
+      const arr = /** @type {Float32Array} */ (attr.array);
+      const start = off * 3;
+      const end = (off + count) * 3;
+      for (let i = start; i < end; i += 3) {
+        arr[i] = item.x;
+        arr[i + 1] = item.y;
+        arr[i + 2] = item.z;
+      }
+      attr.addUpdateRange(start, count * 3);
+      attr.needsUpdate = true;
+    };
+    collapse(entry.solid, span.sOff, span.sCount);
+    collapse(entry.glow, span.gOff, span.gCount);
   }
 
   /** @param {string} key @param {import('./clutter.js').ClutterItem[]} items */
@@ -1018,12 +1048,17 @@ export class ClutterView {
       return off + layer.count;
     };
 
+    /** @type {Map<number, { sOff: number, sCount: number, gOff: number, gCount: number, hidden: boolean }>} */
+    const spans = new Map();
+    let builtItems = 0;
     for (const it of items) {
       if (it.broken || it.kind === 'firecrackers') continue;
       const list = this.templates[it.kind];
       if (!list) continue;
       const cosY = Math.cos(it.yaw);
       const sinY = Math.sin(it.yaw);
+      const sStart = so;
+      const gStart = go;
       for (const p of list) {
         if (p.solid.count) {
           so = copyLayer(p.solid, p.cx, p.cy, p.cz, cosY, sinY, it.x, it.y, it.z, sPos, sNrm, sCol, sUv, so);
@@ -1032,6 +1067,8 @@ export class ClutterView {
           go = copyLayer(p.glow, p.cx, p.cy, p.cz, cosY, sinY, it.x, it.y, it.z, gPos, gNrm, gCol, gUv, go);
         }
       }
+      spans.set(it.id, { sOff: sStart, sCount: so - sStart, gOff: gStart, gCount: go - gStart, hidden: false });
+      builtItems++;
     }
 
     /** @type {THREE.Mesh | null} */
@@ -1065,18 +1102,50 @@ export class ClutterView {
       this.group.add(glow);
     }
 
-    this.chunkMeshes.set(key, { solid, glow });
+    this.chunkMeshes.set(key, { solid, glow, spans, builtItems, hiddenCount: 0 });
   }
 
-  /** Rebuilds dirty standing chunks and writes all active flying parts. @param {import('./clutter.js').Clutter} clutter */
-  update(clutter) {
+  /**
+   * Hides broken items in place inside their chunk buffers and queues rebuilds when items respawn
+   * or over half of a chunk is gone. Builds at most one queued chunk per call unless `buildAll`.
+   * @param {import('./clutter.js').Clutter} clutter @param {boolean} buildAll
+   */
+  _syncChunks(clutter, buildAll) {
     if (clutter.dirtyChunks.size) {
       for (const key of clutter.dirtyChunks) {
         const items = clutter.chunks.get(key);
-        if (items) this._rebuildChunk(key, items);
+        if (!items) continue;
+        const entry = this.chunkMeshes.get(key);
+        if (!entry) {
+          this._rebuildQueue.add(key);
+          continue;
+        }
+        for (const it of items) {
+          if (it.kind === 'firecrackers') continue;
+          const span = entry.spans.get(it.id);
+          if (it.broken) {
+            if (span && !span.hidden) this._hideSpan(entry, span, it);
+          } else if (!span || span.hidden) {
+            this._rebuildQueue.add(key);
+          }
+        }
+        if (entry.hiddenCount > entry.builtItems * 0.5) this._rebuildQueue.add(key);
       }
       clutter.dirtyChunks.clear();
     }
+    if (this._rebuildQueue.size) {
+      for (const key of this._rebuildQueue) {
+        this._rebuildQueue.delete(key);
+        const items = clutter.chunks.get(key);
+        if (items) this._rebuildChunk(key, items);
+        if (!buildAll) break;
+      }
+    }
+  }
+
+  /** Hides broken standing items in place, rebuilds at most one queued chunk, and writes all active flying parts. @param {import('./clutter.js').Clutter} clutter */
+  update(clutter) {
+    this._syncChunks(clutter, false);
 
     let sOff = 0;
     let gOff = 0;
@@ -1140,6 +1209,7 @@ export class ClutterView {
       pair.glow?.geometry.dispose();
     }
     this.chunkMeshes.clear();
+    this._rebuildQueue.clear();
     this.partsSolid.geo.dispose();
     this.partsGlow.geo.dispose();
     this.solidMat.dispose();
