@@ -1372,25 +1372,26 @@ export function signAtlas(colors) {
 
 /**
  * Price sign panel for a gas station brand, 128 by 256 px.
- * @param {'kitsune' | 'hoshi'} brand
+ * @param {'kitsune' | 'hoshi' | 'kaze' | 'daruma'} brand
  */
 export function brandTexture(brand) {
   return cached(`brand-${brand}`, () => {
     const c = makeCanvas(128, 256);
     const g = c.getContext('2d');
-    const kitsune = brand === 'kitsune';
-    g.fillStyle = kitsune ? '#e2561a' : '#1f4fb8';
+    const bg = brand === 'kitsune' ? '#e2561a' : brand === 'hoshi' ? '#1f4fb8' : brand === 'kaze' ? '#0b7ec8' : '#c82328';
+    const label = brand === 'kitsune' ? 'KITSUNE' : brand === 'hoshi' ? 'HOSHI' : brand === 'kaze' ? 'KAZE' : 'DARUMA';
+    g.fillStyle = bg;
     g.fillRect(0, 0, 128, 256);
-    g.fillStyle = '#ffffff';
-    if (kitsune) {
+    g.fillStyle = brand === 'daruma' ? '#f6efe0' : '#ffffff';
+    if (brand === 'kitsune') {
       g.beginPath();
       g.moveTo(28, 28); g.lineTo(48, 60); g.lineTo(80, 60); g.lineTo(100, 28); g.lineTo(96, 80); g.lineTo(64, 108); g.lineTo(32, 80);
       g.closePath();
       g.fill();
-      g.fillStyle = '#e2561a';
+      g.fillStyle = bg;
       g.fillRect(48, 72, 8, 8);
       g.fillRect(72, 72, 8, 8);
-    } else {
+    } else if (brand === 'hoshi') {
       g.beginPath();
       for (let i = 0; i < 10; i++) {
         const a = -Math.PI / 2 + (i * Math.PI) / 5;
@@ -1399,11 +1400,43 @@ export function brandTexture(brand) {
       }
       g.closePath();
       g.fill();
+    } else if (brand === 'kaze') {
+      g.strokeStyle = '#ffffff';
+      g.lineWidth = 8;
+      g.lineCap = 'round';
+      for (const [y, x0, x1, curl] of [[44, 20, 96, -12], [68, 16, 108, 12], [92, 28, 86, 10]]) {
+        g.beginPath();
+        g.moveTo(x0, y);
+        g.quadraticCurveTo((x0 + x1) * 0.55, y - 8, x1, y);
+        g.quadraticCurveTo(x1 + 8, y + curl, x1 - 10, y + curl);
+        g.stroke();
+      }
+    } else {
+      g.beginPath();
+      g.ellipse(64, 68, 42, 46, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#c82328';
+      g.beginPath();
+      g.ellipse(64, 58, 30, 22, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#f6efe0';
+      g.beginPath();
+      g.ellipse(64, 58, 26, 18, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#181414';
+      g.fillRect(42, 48, 16, 5);
+      g.fillRect(70, 48, 16, 5);
+      g.beginPath();
+      g.arc(50, 60, 5, 0, Math.PI * 2);
+      g.arc(78, 60, 5, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = '#e0b02c';
+      g.fillRect(42, 92, 44, 6);
     }
     g.font = `15px ${FONT.display}`;
     g.textAlign = 'center';
-    g.fillStyle = '#ffffff';
-    heavyText(g, kitsune ? 'KITSUNE' : 'HOSHI', 64, 136, 15, 116);
+    g.fillStyle = brand === 'daruma' ? '#f6efe0' : '#ffffff';
+    heavyText(g, label, 64, 136, 15, 116);
     g.fillStyle = '#101010';
     g.fillRect(12, 156, 104, 84);
     g.font = `19px ${FONT.display}`;
@@ -1530,13 +1563,302 @@ export function shopTexture() {
 }
 
 /**
+ * Draws the 12 new ground-floor tiles (rows 4..15) for Kuroshio's extended `shopfrontAtlas(true)`.
+ * Every tile is 128 by 128 px and wraps cleanly left-to-right.
+ * @param {CanvasRenderingContext2D} g @param {number} S
+ */
+function drawExtendedShopfronts(g, S) {
+  const rng = makeRng(807);
+  const mullions = (oy, col, count = 4, top = 0, bot = S) => {
+    g.fillStyle = col;
+    g.fillRect(0, oy + top, 2, bot - top);
+    g.fillRect(S - 2, oy + top, 2, bot - top);
+    for (let i = 1; i < count; i++) g.fillRect(Math.round((S * i) / count) - 1, oy + top, 2, bot - top);
+  };
+  const sheen = (oy, x0, x1) => {
+    g.save();
+    g.beginPath();
+    g.rect(0, oy, S, S);
+    g.clip();
+    g.strokeStyle = 'rgba(255,255,255,0.16)';
+    g.lineWidth = 7;
+    g.beginPath();
+    g.moveTo(x0, oy);
+    g.lineTo(x1, oy + S);
+    g.stroke();
+    g.restore();
+  };
+
+  // 4: konbini (bright cool white interior, green/white/blue band, shelves & magazines)
+  {
+    const oy = 4 * S;
+    g.fillStyle = '#f2f7fa';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#1aa04a';
+    g.fillRect(0, oy, S, 8);
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, oy + 8, S, 5);
+    g.fillStyle = '#2a6ad8';
+    g.fillRect(0, oy + 13, S, 7);
+    for (const ly of [30, 52]) {
+      g.fillStyle = '#dff2ff';
+      g.fillRect(8, oy + ly, S - 16, 4);
+    }
+    const cols = ['#d8422c', '#2b6ec2', '#e4b82c', '#3c9a4c', '#e6e8ec'];
+    for (const sy of [68, 86, 104]) {
+      g.fillStyle = '#b4c0c8';
+      g.fillRect(4, oy + sy, S - 8, 3);
+      for (let x = 8; x < S - 10; x += 8) {
+        g.fillStyle = cols[rng.int(0, cols.length - 1)];
+        g.fillRect(x, oy + sy - 11, 6, 11);
+      }
+    }
+    g.fillStyle = '#c8d2d8';
+    g.fillRect(0, oy + 108, S, 20);
+    mullions(oy, '#5a646c', 3);
+    sheen(oy, 36, 8);
+  }
+
+  // 5: ramen (warm cream kitchen back, wooden counter, red menu slips)
+  {
+    const oy = 5 * S;
+    g.fillStyle = '#f5e2ba';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#4c2c18';
+    g.fillRect(0, oy, S, 28);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle = i % 2 ? '#fff4d8' : '#d83220';
+      g.fillRect(10 + i * 19, oy + 34, 13, 24);
+      g.fillStyle = i % 2 ? '#2a1a10' : '#fff0c8';
+      g.fillRect(15 + i * 19, oy + 38, 3, 16);
+    }
+    g.fillStyle = '#9a6838';
+    g.fillRect(0, oy + 76, S, 18);
+    g.fillStyle = '#6c4422';
+    g.fillRect(0, oy + 94, S, 34);
+    for (let x = 8; x < S; x += 16) g.fillRect(x, oy + 94, 2, 34);
+    g.fillStyle = '#ffeed0';
+    for (const bx of [22, 58, 94]) g.fillRect(bx, oy + 68, 12, 8);
+    mullions(oy, '#3a2414', 3);
+  }
+
+  // 6: arcade (dark hall, magenta/cyan neon lines, cabinet screens)
+  {
+    const oy = 6 * S;
+    g.fillStyle = '#120f24';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#ff2fa6';
+    g.fillRect(0, oy + 10, S, 6);
+    g.fillStyle = '#1ce8ff';
+    g.fillRect(0, oy + 20, S, 4);
+    for (let i = 0; i < 4; i++) {
+      const cx = 8 + i * 30;
+      g.fillStyle = '#26243d';
+      g.fillRect(cx, oy + 36, 22, 86);
+      g.fillStyle = i % 2 ? '#1ce8ff' : '#ff2fa6';
+      g.fillRect(cx + 3, oy + 40, 16, 8);
+      g.fillStyle = i % 2 ? '#c0faff' : '#ffc0e8';
+      g.fillRect(cx + 3, oy + 54, 16, 22);
+      g.fillStyle = '#3a3758';
+      g.fillRect(cx + 2, oy + 80, 18, 6);
+    }
+    mullions(oy, '#080614', 2);
+  }
+
+  // 7: pachinko (gold frame, glowing jewel rows, dazzling lamps)
+  {
+    const oy = 7 * S;
+    g.fillStyle = '#261408';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#e0b02c';
+    g.fillRect(0, oy, S, 10);
+    g.fillRect(0, oy + S - 8, S, 8);
+    for (let x = 6; x < S; x += 14) {
+      g.fillStyle = x % 28 === 6 ? '#fff2a0' : '#ff5a90';
+      g.fillRect(x, oy + 14, 8, 8);
+    }
+    for (let r = 0; r < 3; r++) {
+      const ry = oy + 32 + r * 28;
+      for (let i = 0; i < 5; i++) {
+        g.fillStyle = '#d49a20';
+        g.fillRect(6 + i * 24, ry, 20, 22);
+        g.fillStyle = (i + r) % 2 ? '#fff0c0' : '#ff90c8';
+        g.fillRect(9 + i * 24, ry + 3, 14, 10);
+      }
+    }
+    sheen(oy, 20, 74);
+  }
+
+  // 8: bank (pale travertine stone, bronze window grille & frosted teller bay)
+  {
+    const oy = 8 * S;
+    g.fillStyle = '#cfc9be';
+    g.fillRect(0, oy, S, S);
+    for (let y = 0; y < S; y += 22) {
+      g.fillStyle = '#b4aea2';
+      g.fillRect(0, oy + y, S, 2);
+    }
+    g.fillStyle = '#2b3238';
+    g.fillRect(10, oy + 20, S - 20, 88);
+    g.fillStyle = '#8fa0a8';
+    g.fillRect(16, oy + 26, S - 32, 46);
+    g.fillStyle = '#7c5d32';
+    g.fillRect(10, oy + 72, S - 20, 8);
+    for (let x = 22; x < S - 16; x += 20) g.fillRect(x, oy + 20, 3, 88);
+    sheen(oy, 30, 12);
+  }
+
+  // 9: lobby (warm architectural glass, dark frames, amber elevator core)
+  {
+    const oy = 9 * S;
+    const bg = g.createLinearGradient(0, oy, 0, oy + S);
+    bg.addColorStop(0, '#443422');
+    bg.addColorStop(0.55, '#d4b47e');
+    bg.addColorStop(1, '#786248');
+    g.fillStyle = bg;
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#ffe9be';
+    g.fillRect(18, oy + 12, 34, 96);
+    g.fillRect(76, oy + 12, 34, 96);
+    g.fillStyle = '#5c4228';
+    g.fillRect(0, oy + 96, S, 32);
+    for (let x = 0; x < S; x += 32) {
+      g.fillStyle = '#262a30';
+      g.fillRect(x, oy, 3, S);
+    }
+    sheen(oy, 44, 6);
+  }
+
+  // 10: carpark (deep dark concrete mouth, yellow/black caution stripe, ceiling tube)
+  {
+    const oy = 10 * S;
+    g.fillStyle = '#121316';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#282a2e';
+    g.fillRect(0, oy, S, 18);
+    g.fillStyle = '#f2c51c';
+    for (let x = 0; x < S; x += 24) g.fillRect(x, oy + 12, 12, 6);
+    g.fillStyle = '#202226';
+    g.fillRect(0, oy + 86, S, 42);
+    g.fillStyle = '#626468';
+    g.fillRect(26, oy + 108, 76, 3);
+    g.fillStyle = '#9aa8b4';
+    g.fillRect(42, oy + 26, 44, 4);
+    g.fillStyle = '#36383e';
+    g.fillRect(0, oy, 8, S);
+    g.fillRect(S - 8, oy, 8, S);
+  }
+
+  // 11: izakaya (dark charred timber slats, glowing warm shoji & bottle wall)
+  {
+    const oy = 11 * S;
+    g.fillStyle = '#241810';
+    g.fillRect(0, oy, S, S);
+    for (let x = 0; x < S; x += 6) {
+      g.fillStyle = x % 12 ? '#342216' : '#1b120b';
+      g.fillRect(x, oy, 5, S);
+    }
+    g.fillStyle = '#ffb85c';
+    g.fillRect(10, oy + 36, 108, 50);
+    g.fillStyle = '#2b1b12';
+    for (let x = 10; x <= 118; x += 18) g.fillRect(x, oy + 36, 3, 50);
+    for (let y = 52; y < 86; y += 17) g.fillRect(10, oy + y, 108, 2);
+    g.fillStyle = '#6c321c';
+    g.fillRect(16, oy + 62, 6, 16);
+    g.fillRect(28, oy + 66, 6, 12);
+    g.fillStyle = '#2e6838';
+    g.fillRect(40, oy + 60, 6, 18);
+    g.fillStyle = '#f0c478';
+    g.fillRect(80, oy + 64, 6, 14);
+  }
+
+  // 12: showroom (bright white auto gallery, glossy floor tiles, overhead strip lights)
+  {
+    const oy = 12 * S;
+    g.fillStyle = '#eef2f6';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#c8d2dc';
+    g.fillRect(0, oy + 88, S, 40);
+    g.fillStyle = '#ffffff';
+    g.fillRect(14, oy + 12, 38, 6);
+    g.fillRect(76, oy + 12, 38, 6);
+    g.fillStyle = '#8fa4b8';
+    for (let x = 0; x < S; x += 32) g.fillRect(x, oy + 88, 2, 40);
+    g.fillStyle = '#2f5a8a';
+    g.fillRect(0, oy + 26, S, 4);
+    mullions(oy, '#9aa8b4', 2);
+    sheen(oy, 60, 18);
+  }
+
+  // 13: pharmacy (bright white/mint wall, green header, neat pill boxes & cross)
+  {
+    const oy = 13 * S;
+    g.fillStyle = '#f2faf6';
+    g.fillRect(0, oy, S, S);
+    g.fillStyle = '#1d7a3a';
+    g.fillRect(0, oy, S, 18);
+    g.fillStyle = '#ffffff';
+    g.fillRect(58, oy + 3, 12, 12);
+    g.fillStyle = '#1d7a3a';
+    g.fillRect(62, oy + 5, 4, 8);
+    g.fillRect(60, oy + 7, 8, 4);
+    const pcols = ['#28a862', '#ffffff', '#3a86d8', '#e86a42'];
+    for (const sy of [46, 70, 94]) {
+      g.fillStyle = '#c8dcd0';
+      g.fillRect(6, oy + sy, S - 12, 3);
+      for (let x = 10; x < S - 12; x += 10) {
+        g.fillStyle = pcols[rng.int(0, pcols.length - 1)];
+        g.fillRect(x, oy + sy - 13, 8, 12);
+      }
+    }
+    mullions(oy, '#4e7a62', 3);
+    sheen(oy, 24, 2);
+  }
+
+  // 14: service gate (dark louvered steel service door with hazard stripe)
+  {
+    const oy = 14 * S;
+    g.fillStyle = '#484c52';
+    g.fillRect(0, oy, S, S);
+    for (let y = 0; y < S; y += 8) {
+      g.fillStyle = '#32353a';
+      g.fillRect(0, oy + y, S, 2);
+      g.fillStyle = '#5c6066';
+      g.fillRect(0, oy + y + 2, S, 2);
+    }
+    g.fillStyle = '#d4a820';
+    g.fillRect(0, oy + S - 14, S, 8);
+    g.fillStyle = '#1c1d20';
+    for (let x = 0; x < S; x += 16) g.fillRect(x, oy + S - 14, 8, 8);
+  }
+
+  // 15: neutral concrete backing
+  {
+    const oy = 15 * S;
+    g.fillStyle = '#686a6c';
+    g.fillRect(0, oy, S, S);
+    for (let y = 0; y < S; y += 32) {
+      g.fillStyle = '#525456';
+      g.fillRect(0, oy + y, S, 2);
+    }
+    for (let x = 0; x < S; x += 42) {
+      g.fillStyle = '#525456';
+      g.fillRect(x, oy, 2, S);
+    }
+  }
+}
+
+/**
  * Four 128 by 128 shopfront tiles stacked vertically (128 by 512), each seamless left-to-right:
  * 0 shelves, 1 izakaya (0.8 brightness), 2 cafe/barber, 3 closed shutter (0.35 brightness).
+ * When `extended` is true, stacks 16 tiles (128 by 2048) adding Kuroshio's 10 ground-floor fronts and gate.
+ * @param {boolean} [extended]
  */
-export function shopfrontAtlas() {
-  return cached('shopfront-atlas', () => {
+export function shopfrontAtlas(extended = false) {
+  return cached(extended ? 'shopfront-atlas-ex' : 'shopfront-atlas', () => {
     const S = 128;
-    const c = makeCanvas(S, S * 4);
+    const rows = extended ? 16 : 4;
+    const c = makeCanvas(S, S * rows);
     const g = c.getContext('2d');
 
     drawShopShelves(g, 0, true);
@@ -1633,6 +1955,8 @@ export function shopfrontAtlas() {
       g.fillStyle = d('#ffd890');
       g.fillRect(54, oy + 6, 20, 5);
     }
+
+    if (extended) drawExtendedShopfronts(g, S);
 
     const t = canvasTexture(c, { smooth: true });
     t.wrapS = THREE.RepeatWrapping;

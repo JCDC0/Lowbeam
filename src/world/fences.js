@@ -653,7 +653,7 @@ function buildRoadIndex(roads) {
 const LOT_TAPER = 40;
 
 /** Whether a lot narrows to the road at both ends: a breaker's, a lay-by, a roadside pit, and any landmark lot on the expressway. @param {import('./ground.js').Pad & { lot?: import('./layout.js').Lot }} pad */
-const tapers = (pad) => !!pad.breaker || !!pad.layby || (!!pad.lot && (!!pad.lot.slope || pad.road.def.cls === 'expressway'));
+const tapers = (pad) => !!pad.breaker || !!pad.layby || (!!pad.station?.serviceArea && pad.road.def.cls === 'expressway') || (!!pad.lot && (!!pad.lot.slope || pad.road.def.cls === 'expressway'));
 
 /** Signed distance to a lot, taper included. @param {import('./ground.js').Pad} pad @param {number} x @param {number} z */
 function lotDistance(pad, x, z) {

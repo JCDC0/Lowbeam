@@ -964,7 +964,7 @@ test('a weak turbo revs its engine up three times on every dial, and neither the
         assert.equal(s.gear, before.gear, `${id} ${level} shifts`);
         assert.equal(s.overrev, 0);
       }
-      const peaks = dial.flatMap((r, i) => (i > 3 && i < dial.length - 1 && r > dial[i - 1] && r >= dial[i + 1] && r - Math.min(...dial.slice(Math.max(0, i - 9), i)) > 0.12 ? [r] : []));
+      const peaks = dial.flatMap((r, i) => (i > 3 && i < dial.length - 1 && r > dial[i - 1] && r >= dial[i + 1] && r - Math.min(...dial.slice(Math.max(0, i - 9), i)) > 0.12 && r - Math.min(...dial.slice(i, i + 9)) > 0.06 ? [r] : []));
       assert.equal(peaks.length, level < 3 ? 3 : 0, `${id} ${level}: ${peaks.map((r) => r.toFixed(2))}`);
       if (level === 1) assert.ok(peaks[0] > 0.6 && peaks[1] > 0.7 && peaks[2] > 0.8 && peaks[2] <= 0.9 && Math.min(...dial) < 0.3, peaks.join());
       assert.ok(s.damage - before.damage < 1e-3 && s.blowCount === before.blows);

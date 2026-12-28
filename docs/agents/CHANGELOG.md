@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.87.0 (2026-12-29)
+
+Jc's third playtest, second part (`tasks/P37-1-third-playtest.md`, Parts B and C and half of D).
+
+- City buildings have something at their foot: banks, hotel lobbies, showrooms, convenience stores, ramen shops, arcades, izakaya, pharmacies and car parks to the road, and a stone base with doors, louvres and pipes on the other sides.
+- Eighteen gas stations in place of six. Four are service areas beside the expressways, with a food hall and parking.
+- Five islands of the ocean line are places now: a wind farm whose blades turn, a fish market, a shrine in the sea, a ferry port and a seaside park with a Ferris wheel. Lawns, groves and a sea wall in place of the jungle.
+- The small blinking lamps on the landforms are drawn again.
+- A bursting tire is a crack, a thump and slaps of rubber, and its air rushes out with a whoosh, not with a sinking whistle. A worn or strained engine knocks, a battered car drips oil that sizzles on the exhaust, and a smoking one puffs.
+- A police car stuck off the road no longer vanishes beside the player.
+
 ## 0.86.0 (2026-12-29)
 
 Jc's third playtest, first part (`tasks/P37-1-third-playtest.md`).

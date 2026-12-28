@@ -15,6 +15,9 @@ import {
   bodySample,
   crunch,
   dbToPeak,
+  chuff,
+  drip,
+  knock,
   leak,
   pop,
 } from '../src/audio/damage-samples.js';
@@ -106,12 +109,27 @@ test('no body of an explosion rings at a pitch, and a tank roars on after a seco
   }
 });
 
-test('a tire pops at once and its air whistles for a while', () => {
-  const p = pop(SR, 11);
-  assert.ok(rms(cut(p, 0, 0.03)) > rms(cut(p, 0.06, 0.2)) * 8 && tone(p) > 2000);
-  const l = leak(SR, 11);
-  assert.ok(rms(cut(l, 1, 1.4)) > rms(cut(l, 0.1, 0.5)) * 0.2);
-  assert.ok(ring(cut(l, 0.3, 0.6), 2200) > 18, 'a whistle is one pitch');
+test('a tire bursts with a thump, and its air rushes out without a note, darker and weaker', () => {
+  for (const seed of [11, 48, 85]) {
+    const p = pop(SR, seed);
+    assert.ok(rms(cut(p, 0, 0.03)) > rms(cut(p, 0.22, 0.34)) * 8, 'over in a blink');
+    const l = leak(SR, seed);
+    for (const lo of [500, 1000, 2000, 4000]) assert.ok(ring(cut(l, 0.1, 0.5), lo) < 14, `${seed}: a note over ${lo} Hz`);
+    const [early, late] = [cut(l, 0.03, 0.2), cut(l, 0.8, 1.1)];
+    assert.ok(tone(late) < tone(early) * 0.7, `${tone(early).toFixed(0)} to ${tone(late).toFixed(0)} Hz`);
+    assert.ok(rms(late) < rms(early) * 0.45 && rms(late) > rms(early) * 0.02);
+  }
+});
+
+test('knocks, drips and puffs are short, finite, low, and end in silence', () => {
+  for (const [make, most, high] of /** @type {const} */ ([[knock, 0.5, 2000], [drip, 0.7, 6500], [chuff, 0.45, 900]])) {
+    for (const seed of [1, 2, 3, 4]) {
+      const a = make(SR, seed);
+      assert.ok(a.length <= SR * most && a.every(Number.isFinite), `${make.name}`);
+      assert.ok(rms(a) > 0.02 && Math.abs(a[a.length - 1]) < 0.02);
+      assert.ok(tone(a) < high, `${make.name} ${tone(a).toFixed(0)} Hz`);
+    }
+  }
 });
 
 test('a panel crunches without the ring of a can', () => {

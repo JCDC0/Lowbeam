@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam islands viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    color: #d6e0ec;
+    background: rgba(0, 0, 0, 0.62);
+    padding: 6px 10px;
+    font: 12px/1.38 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">{
+  "imports": {
+    "three": "/vendor/three.module.js",
+    "/src/world/layout.js": "/src/world/kuroshio/layout.js",
+    "/src/world/coast.js": "/src/world/kuroshio/coast.js",
+    "/src/world/terrain-shape.js": "/src/world/kuroshio/terrain-shape.js"
+  }
+}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxBasic, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { Ground } from '/src/world/ground.js';
+import { ISLE_DEFS, placeIsles } from '/src/world/kuroshio/isles.js';
+import { buildIsles, hasIsleBuilder } from '/src/world/build-isles.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let selectedId = params.get('isle') || 'wind-farm';
+let isDay = params.get('day') === '1';
+let showColliders = false;
+let showLights = false;
+let forceFar = false;
+
+if (!hasIsleBuilder(selectedId) && ISLE_DEFS.some((d) => d.id === selectedId && d.group === 'west')) {
+  try {
+    await import('/src/world/build-isles-west.js');
+  } catch {
+    // West islands are supplied by build-isles-west.js when present.
+  }
+}
+
+const ground = new Ground();
+const into = { circles: [], boxes: [], solidBoxes: [], lights: [] };
+const data = placeIsles(ground, into);
+const grid = new LightGrid(into.lights);
+installPools(into.lights, 5000);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 540 });
+const { scene, camera } = stage;
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x4a5a82, 0x101012, 1.0);
+const key = new THREE.DirectionalLight(0xa4b6e0, 0.9);
+scene.add(hemi, key);
+scene.fog = new THREE.Fog(0x070a14, 180, 2800);
+
+const oceanMat = new THREE.MeshBasicMaterial({ color: 0x0b2c40 });
+const ocean = new THREE.Mesh(new THREE.PlaneGeometry(14000, 14000), oceanMat);
+ocean.rotation.x = -Math.PI / 2;
+ocean.position.y = 0;
+scene.add(ocean);
+
+const built = buildIsles(data, grid, { uTime: { value: 0 }, uStorm: { value: 0 } });
+scene.add(built.group);
+
+const landDisks = new THREE.Group();
+for (const entry of data.entries) {
+  const shape = new THREE.Shape();
+  entry.shore.forEach(([lx, lz], i) => {
+    if (i === 0) shape.moveTo(lx, -lz);
+    else shape.lineTo(lx, -lz);
+  });
+  shape.closePath();
+  const geo = new THREE.ShapeGeometry(shape);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshLambertMaterial({ color: entry.waterMode === 'basin' ? 0x3b4d30 : 0x465836 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.y = entry.yaw;
+  mesh.position.set(entry.x, entry.waterMode === 'basin' ? entry.y - 0.04 : entry.y - 0.02, entry.z);
+  landDisks.add(mesh);
+}
+scene.add(landDisks);
+
+const colliderGroup = new THREE.Group();
+const lightGroup = new THREE.Group();
+const colMat = new THREE.LineBasicMaterial({ color: 0x44ff70, depthTest: false });
+const markerGeo = new THREE.SphereGeometry(0.9, 6, 4);
+for (const b of into.boxes) {
+  const eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(b.hx * 2, (b.y1 ?? 10) - (b.y0 ?? 0), b.hz * 2));
+  const l = new THREE.LineSegments(eg, colMat);
+  l.position.set(b.x, ((b.y0 ?? 0) + (b.y1 ?? 10)) * 0.5, b.z);
+  l.rotation.y = b.yaw;
+  colliderGroup.add(l);
+}
+for (const c of into.circles) {
+  const cg = new THREE.EdgesGeometry(new THREE.CylinderGeometry(c.r, c.r, (c.y1 ?? 10) - (c.y0 ?? 0), 8));
+  const l = new THREE.LineSegments(cg, colMat);
+  l.position.set(c.x, ((c.y0 ?? 0) + (c.y1 ?? 10)) * 0.5, c.z);
+  colliderGroup.add(l);
+}
+for (const lt of into.lights) {
+  const m = psxBasic({ color: new THREE.Color(lt.c[0], lt.c[1], lt.c[2]) });
+  const s = new THREE.Mesh(markerGeo, m);
+  s.position.set(lt.x, lt.y, lt.z);
+  lightGroup.add(s);
+}
+colliderGroup.visible = false;
+lightGroup.visible = false;
+scene.add(colliderGroup, lightGroup);
+
+function applySky() {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night, 0);
+  skyView.update(look, 0);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity;
+  key.position.set(...look.lightDir);
+  setSrgb(scene.fog.color, look.fog);
+  scene.background = scene.fog.color.clone();
+  oceanMat.color.setHex(isDay ? 0x165a7e : 0x082032);
+  psxUniforms.uLamp.value = look.lamp;
+  psxUniforms.uWindows.value = look.windows;
+}
+
+let yaw = 0.7;
+let pitch = 0.42;
+let dist = 240;
+let activeRec = built.islands.find((r) => r.entry.id === selectedId) || built.islands[0];
+
+function selectIsland(id) {
+  const found = built.islands.find((r) => r.entry.id === id);
+  if (!found) return;
+  activeRec = found;
+  selectedId = id;
+  dist = id === 'seaside-park' ? 320 : 240;
+  updateHud();
+}
+
+function updateHud() {
+  if (!activeRec) return;
+  const e = activeRec.entry;
+  const swPct = ((e.seawallLength / (e.shoreLength || 1)) * 100).toFixed(1);
+  document.getElementById('info').textContent = [
+    `${e.name} (${e.jp}) [${e.id}]`,
+    `near ${activeRec.nearTris} tris | far ${activeRec.farTris} tris | movers ${activeRec.movers.length}`,
+    `lights ${e.lights.length} | glows ${e.glows.length} | boats ${e.boats.length} | seawall ${swPct}%`,
+    `mode ${isDay ? 'DAY' : 'NIGHT'} | dist ${Math.round(dist)}m | far=${forceFar} | active=${activeRec.active}`,
+    '1-5 island | drag orbit | wheel zoom | D day/night | C colliders | L lights | F force-far',
+  ].join('\n');
+}
+
+applySky();
+selectIsland(selectedId);
+
+let dragging = false;
+let lastX = 0;
+let lastY = 0;
+addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
+addEventListener('pointerup', () => { dragging = false; });
+addEventListener('pointermove', (e) => {
+  if (!dragging) return;
+  yaw -= (e.clientX - lastX) * 0.008;
+  pitch = Math.max(0.08, Math.min(1.42, pitch + (e.clientY - lastY) * 0.006));
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+addEventListener('wheel', (e) => {
+  dist = Math.max(40, Math.min(2800, dist * (e.deltaY > 0 ? 1.12 : 0.89)));
+  updateHud();
+}, { passive: true });
+addEventListener('keydown', (e) => {
+  const k = e.key.toLowerCase();
+  if (k === 'd') { isDay = !isDay; applySky(); updateHud(); }
+  else if (k === 'c') { showColliders = !showColliders; colliderGroup.visible = showColliders; }
+  else if (k === 'l') { showLights = !showLights; lightGroup.visible = showLights; }
+  else if (k === 'f') { forceFar = !forceFar; updateHud(); }
+  else if (k >= '1' && k <= '5') selectIsland(ISLE_DEFS[Number(k) - 1].id);
+});
+
+window.__isles = {
+  data,
+  built,
+  selectIsland,
+  setView(y, p, d) { yaw = y; pitch = p; dist = d; updateHud(); },
+};
+
+let prev = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - prev) / 1000);
+  prev = now;
+  if (activeRec) {
+    const cx = activeRec.center.x;
+    const cy = activeRec.center.y + 10;
+    const cz = activeRec.center.z;
+    const d = forceFar ? 1150 : dist;
+    camera.position.set(cx + Math.cos(pitch) * Math.sin(yaw) * d, cy + Math.sin(pitch) * d, cz + Math.cos(pitch) * Math.cos(yaw) * d);
+    camera.lookAt(cx, cy, cz);
+    skyView.group.position.copy(camera.position);
+    built.update(camera, dt);
+    if (forceFar) {
+      activeRec.near.visible = false;
+      activeRec.far.visible = true;
+    }
+  }
+  stage.renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

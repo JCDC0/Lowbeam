@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks, stretched } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanamachi, placeHanbit, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanamachi, placeHanbit, placeHarbors, placeIsles, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -131,6 +131,35 @@ export function stationLayout(pad) {
       vending: [],
       gates: [],
       tires: null,
+      foodHall: null,
+      parking: null,
+      mapBoard: null,
+      benches: [],
+      trees: [],
+    };
+  }
+  if (pad.station.serviceArea) {
+    const kiosk = { u: -10, v: 11.5, w: 14, d: 8, h: 4.2 };
+    const foodHall = { u: 12.5, v: 11.5, w: 15, d: 8, h: 4.0 };
+    return {
+      canopy: { u0: -19, u1: 3, v0: -13.5, v1: 0.5, h: 5.2 },
+      islands: [
+        { u: -8, v: -10.0, len: 13 },
+        { u: -8, v: -3.0, len: 13 },
+      ],
+      pumps: [],
+      kiosk,
+      sign: { u: -24.5, v: -15.5 },
+      tents: [],
+      floods: [],
+      vending: [0, 1, 2, 3].map((i) => ({ u: 6.2 + i * 1.05, v: foodHall.v - foodHall.d / 2 - 0.45, w: 0.95, d: 0.8, h: 1.85 })),
+      tires: { u: kiosk.u - kiosk.w / 2 - 1.2, v: kiosk.v - kiosk.d / 2 + 1.5, w: 1.4, d: 2.6 },
+      gates: [{ u: -20.5, v: -hd + 0.9, text: 'in' }, { u: hw - 2.5, v: -hd + 0.9, text: 'out' }],
+      foodHall,
+      parking: { u: 14.5, v: -2.0, w: 15.0, d: 5.0, bays: 6, cars: [1, 4] },
+      mapBoard: { u: 1.0, v: 7.8, w: 2.6, d: 0.28, h: 2.1 },
+      benches: [{ u: 13.0, v: 6.1 }, { u: 16.5, v: 6.1 }],
+      trees: [{ u: -22.5, v: 11.5 }, { u: 1.0, v: 14.5 }, { u: 23.2, v: 11.5 }],
     };
   }
   const kiosk = { u: hw * 0.45, v: hd - 6, w: 15, d: 9, h: 4.2 };
@@ -145,12 +174,14 @@ export function stationLayout(pad) {
     sign: { u: -hw + 3, v: -hd + 1.5 },
     tents: [],
     floods: [],
-    // Two vending machines against the kiosk's front, by its left corner, and the entrance and exit
-    // boards at the road edge.
     vending: [0, 1].map((i) => ({ u: kiosk.u + kiosk.w / 2 - 0.7 - i * 1.05, v: kiosk.v - kiosk.d / 2 - 0.45, w: 0.95, d: 0.8, h: 1.85 })),
-    // The tire rack beside the service bay at the kiosk's other end.
     tires: { u: kiosk.u - kiosk.w / 2 - 1.0, v: kiosk.v - kiosk.d / 2 + 1.4, w: 1.4, d: 2.6 },
     gates: [{ u: -hw + 8, v: -hd + 0.9, text: 'in' }, { u: hw - 4, v: -hd + 0.9, text: 'out' }],
+    foodHall: null,
+    parking: null,
+    mapBoard: null,
+    benches: [],
+    trees: [],
   };
 }
 
@@ -237,6 +268,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     harbors.clutter.push(...hanamachi.clutter);
     harbors.pagoda = hanamachi.pagoda;
   }
+  const isles = placeIsles && harbors ? placeIsles(ground, { circles, boxes, solidBoxes, lights }) : null;
+  if (isles && harbors) harbors.isles = isles;
   const waterside = placeWaterside ? placeWaterside(ground) : null;
   if (waterside) {
     circles.push(...waterside.circles);
@@ -291,7 +324,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || !!isles?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
@@ -1526,7 +1559,42 @@ function placeStation(ground, pad, lights, circles, boxes) {
     const p = padPoint(pad, L.tires.u, L.tires.v);
     boxes.push({ x: p.x, z: p.z, hx: L.tires.w / 2, hz: L.tires.d / 2, yaw });
   }
-  lights.push({ x: sp.x, y: padHeight(pad, sp.x, sp.z) + 7, z: sp.z, c: pad.station.brand === 'hoshi' ? [0.3, 0.5, 1.0] : [1.0, 0.45, 0.15], range: 10 });
+  if (L.foodHall) {
+    const fh = L.foodHall;
+    const fp = padPoint(pad, fh.u, fh.v);
+    boxes.push({ x: fp.x, z: fp.z, hx: fh.w / 2, hz: fh.d / 2, yaw });
+    const ff = padPoint(pad, fh.u, fh.v - fh.d / 2 - 1.5);
+    lights.push({ x: ff.x, y: padHeight(pad, ff.x, ff.z) + 2.8, z: ff.z, c: [1.7, 1.4, 0.95], range: 13 });
+  }
+  if (L.parking) {
+    const pk = L.parking;
+    const bw = pk.w / pk.bays;
+    for (const idx of pk.cars) {
+      const cu = pk.u - pk.w / 2 + (idx + 0.5) * bw;
+      const p = padPoint(pad, cu, pk.v);
+      boxes.push({ x: p.x, z: p.z, hx: 0.95, hz: 2.2, yaw });
+    }
+  }
+  if (L.mapBoard) {
+    const mp = padPoint(pad, L.mapBoard.u, L.mapBoard.v);
+    boxes.push({ x: mp.x, z: mp.z, hx: L.mapBoard.w / 2, hz: 0.25, yaw });
+  }
+  for (const bn of L.benches) {
+    const p = padPoint(pad, bn.u, bn.v);
+    boxes.push({ x: p.x, z: p.z, hx: 0.85, hz: 0.3, yaw });
+  }
+  for (const tr of L.trees) {
+    const p = padPoint(pad, tr.u, tr.v);
+    boxes.push({ x: p.x, z: p.z, hx: 0.68, hz: 0.68, yaw });
+  }
+  const pylonColor = pad.station.brand === 'hoshi'
+    ? [0.3, 0.5, 1.0]
+    : pad.station.brand === 'kaze'
+      ? [0.35, 0.78, 1.0]
+      : pad.station.brand === 'daruma'
+        ? [1.0, 0.38, 0.25]
+        : [1.0, 0.45, 0.15];
+  lights.push({ x: sp.x, y: padHeight(pad, sp.x, sp.z) + 7, z: sp.z, c: pylonColor, range: 10 });
   for (const t of L.tents) {
     for (const [du, dv] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
       const p = padPoint(pad, t.u + (du * t.w) / 2, t.v + (dv * t.d) / 2);

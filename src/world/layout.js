@@ -478,6 +478,10 @@ export const markLandforms = null;
 export const placeOkuyama = null;
 /** Nor a resort (`kuroshio/resort.js`). @type {typeof import('./kuroshio/resort.js').placeResort | null} */
 export const placeResort = null;
+/** Nor the ocean line's themed islands (`kuroshio/isles.js`). @type {typeof import('./kuroshio/isles.js').placeIsles | null} */
+export const placeIsles = null;
+/** Whether the ground is one of those islands' lawns. @type {((x: number, z: number) => boolean) | null} */
+export const onLawn = null;
 
 /**
  * Landmark lots, modeled in Blender (tools/blender/, assets/models/): the police headquarters on

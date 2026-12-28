@@ -45,6 +45,7 @@ const BANGKA_COLORS = [0xe03e2f, 0x1e86d4, 0xf2c226, 0x24a65f, 0xeb6e24, 0x25b2b
  *   solidBoxes: import('../scatter.js').Box[],
  *   temple?: import('./temple.js').TempleData | null,
  *   pagoda?: import('./pagoda.js').PagodaData | null,
+ *   isles?: import('./isles.js').IslesData | null,
  *   firecrackers?: { id: number, x: number, y: number, z: number, yaw: number, hw: number }[],
  *   covers: (x: number, z: number) => boolean, floorAt: (x: number, z: number) => number | null
  * }} Harbors

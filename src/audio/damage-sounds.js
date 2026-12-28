@@ -5,7 +5,8 @@
  */
 
 import { clamp } from '../core/mathx.js';
-import { AFTER_DB, AFTER_STARTS, BODY_NAMES, DOUBLE_GAP, afterSteps, blastPlan, bodySteps, crunch, doubleBigSteps, doublePopSteps, leak, pop, whole } from './damage-samples.js';
+import { AFTER_DB, AFTER_STARTS, BODY_NAMES, DOUBLE_GAP, afterSteps, blastPlan, bodySteps, chuff, crunch, doubleBigSteps, doublePopSteps, drip, knock, leak, pop, whole } from './damage-samples.js';
+import { leaking } from '../vehicles/strain.js';
 import { HEAR_OUT, heardAt } from './hearing.js';
 import { panOf } from './traffic-voices.js';
 
@@ -21,10 +22,10 @@ export function whenIdle(fn) {
 /** Seconds between two parts heard landing, so a shower of them stays a clatter. */
 const PART_GAP = 0.045;
 /** Blast gain calibrated so a car blast (-1 dB sample peak) at 10 m matches the previous loudness. */
-const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 3.9, pop: 1.35, leak: 0.7, part: 1.7 };
+const LEVEL = { roar: 1.7, crackle: 3.2, flap: 0.8, scrape: 1.25, grind: 0.12, steam: 0.1, blast: 3.9, pop: 1.6, leak: 0.95, knock: 0.62, drip: 0.3, chuff: 0.6, part: 1.7 };
 /** How far the engine and the rest step back for a blast right here, dB. */
 const ROOM = { blast: 10 };
-/** Seconds after a burst before the flat is heard slapping: first the pop and the whistle. */
+/** Seconds after a burst before the flat is heard slapping: first the burst and the rush of air. */
 const FLAP_AFTER = 1.1;
 
 /** How bright a fire's roar is at rest, Hz. */
@@ -219,6 +220,11 @@ export class DamageSounds {
       });
     this.pops = bank(pop, 3);
     this.leaks = bank(leak, 2);
+    this.knocks = bank(knock, 3);
+    this.drips = bank(drip, 3);
+    this.chuffs = bank(chuff, 3);
+    /** When a worn engine knocks, oil drips and smoke puffs next. */
+    this.next = { knocks: 0, drips: 0, chuffs: 0 };
     this.crunches = bank(crunch, 4);
   }
 
@@ -335,6 +341,13 @@ export class DamageSounds {
       else this.keyOff(t);
       this.tickAt = t + 1;
     }
+    // The worse it is, the more often: a worn engine knocks, the more so while it is strained, a battered car drips, a smoking one puffs.
+    const runs = s.engineOn && !s.totaled;
+    const worn = runs ? clamp((s.damage - 0.25) / 0.6, 0, 1) + (s.strain > 0.55 ? 0.35 : 0) : 0;
+    const oil = s.totaled ? 0 : leaking(s);
+    this.now('knocks', t, worn, 1.9, 0.35);
+    this.now('drips', t, oil * (1 - 0.8 * clamp(s.speed / 26, 0, 1)), 2.6, 0.5);
+    this.now('chuffs', t, runs ? clamp(s.fx.smoke, 0, 1) : 0, 1.3, 0.3);
     // Hot metal ticks as it shrinks, slower as it cools.
     const hot = s.ignition || s.blown || s.totaled ? 0 : clamp((s.temp - 81) / 24, 0, 1);
     if (hot > 0 && t >= this.tickAt) {
@@ -343,6 +356,15 @@ export class DamageSounds {
     }
     // A dead engine steams a while.
     this.to(this.steam.gain, s.blown && !s.engineOn && !s.totaled ? LEVEL.steam * clamp(1 - (s.burn - 9) / 20, 0, 1) : 0, t, 0.3);
+  }
+
+  /** One more of a kind, when its time has come. @param {'knocks' | 'drips' | 'chuffs'} kind @param {number} t @param {number} how 0 to 1 @param {number} every seconds between two of them @param {number} least the quickest */
+  now(kind, t, how, every, least) {
+    if (how < 0.02 || t < this.next[kind]) return;
+    this.next[kind] = t + Math.max(least, (every * (0.5 + Math.random())) / (0.35 + 1.6 * how));
+    const list = this[kind];
+    const level = LEVEL[/** @type {'knock' | 'drip' | 'chuff'} */ (kind.slice(0, -1))];
+    this.play(list[Math.floor(Math.random() * list.length)], t, { gain: level * (0.45 + 0.55 * Math.min(1, how)), dest: this.place((Math.random() - 0.5) * 0.3), rate: 0.9 + 0.2 * Math.random() });
   }
 
   /** A gain and a side for one sound, gone by itself. @param {number} pan */

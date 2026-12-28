@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam ground floors viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+    color: #cbd5e1;
+    background: rgba(0, 0, 0, 0.62);
+    padding: 6px 10px;
+    font: 12px/1.35 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxBasic, psxLambert, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid, bakeGeometry } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { awningTexture, metalTexture, shopSignAtlas, shopfrontAtlas, shutterTexture, signAtlas, windowTextures } from '/src/render/textures.js';
+import { CarModel } from '/src/vehicles/models.js';
+import { CARS } from '/src/vehicles/specs.js';
+import { GROUND_FRONT_KINDS } from '/src/world/ground-floors.js';
+import { SIGN_COLORS } from '/src/world/scatter.js';
+import { buildBuildingSplit } from '/src/world/props.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let isDay = params.get('day') === '1';
+
+const specs = [
+  ...GROUND_FRONT_KINDS.map((front, i) => ({
+    label: `block:${front}`,
+    kind: 'block',
+    w: 20,
+    d: 12,
+    h: 34,
+    seed: 101 + i * 17,
+    front,
+    sides: [i % 4 === 0, false],
+  })),
+  { label: 'tower:lobby', kind: 'tower', w: 20, d: 18, h: 48, seed: 701, front: 'lobby', sides: [true, false] },
+  { label: 'shop:izakaya', kind: 'shop', w: 8, d: 10, h: 9, seed: 717, front: 'izakaya', sides: [true, false] },
+];
+
+const frontMat = (kind) => {
+  const t = windowTextures(kind);
+  return psxLambert({ map: t.map, emissiveMap: t.emissive, emissive: 0xffffff, vertexColors: true, baked: true });
+};
+const signTex = signAtlas(SIGN_COLORS);
+const shopSignTex = shopSignAtlas();
+const mats = {
+  wall: frontMat('wall'),
+  wallBand: frontMat('wallBand'),
+  wallTile: frontMat('wallTile'),
+  wallFlat: frontMat('wallFlat'),
+  roof: psxLambert({ vertexColors: true, baked: true }),
+  metal: psxLambert({ map: metalTexture(), vertexColors: true, baked: true }),
+  shutter: psxLambert({ map: shutterTexture(), vertexColors: true, baked: true }),
+  shop: psxBasic({ color: 0xe8f4ff, lit: true }),
+  band: psxBasic({ vertexColors: true }),
+  sign: psxLambert({ map: signTex, emissiveMap: signTex, emissive: 0xb0b0b0, baked: true }),
+  shopfront: psxBasic({ map: shopfrontAtlas(true), vertexColors: true }),
+  shopsign: psxLambert({ map: shopSignTex, emissiveMap: shopSignTex, emissive: 0xb0b0b0, baked: true }),
+  awning: psxLambert({ map: awningTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
+};
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x060812);
+scene.fog = new THREE.Fog(0x060812, 80, 320);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x3a4968, 0x161820, 0.9);
+const key = new THREE.DirectionalLight(0x889bc8, 0.95);
+scene.add(hemi, key, key.target);
+
+const lights = [];
+const lines = ['Ground Floors (drag: orbit, wheel: zoom, arrows: pan, D: day/night)', ''];
+let cursorX = 0;
+const entries = [];
+for (const sp of specs) {
+  const cx = cursorX + sp.w / 2;
+  cursorX += sp.w + 4.5;
+  entries.push({ ...sp, cx });
+  lights.push({ x: cx, y: 4.5, z: sp.d / 2 + 4, c: [1.8, 1.5, 1.1], range: 20, spot: 1 });
+}
+const totalW = cursorX;
+for (const e of entries) e.cx -= totalW / 2;
+
+const grid = new LightGrid(lights);
+installPools(lights, Math.max(200, totalW));
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(totalW + 80, 90),
+  psxLambert({ color: 0x2a2c30, baked: true }),
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = -0.02;
+scene.add(ground);
+
+const matList = Object.values(mats);
+for (const e of entries) {
+  const bd = { x: 0, y: 0, z: 0, yaw: 0, w: e.w, d: e.d, h: e.h, kind: e.kind, roof: 'flat', seed: e.seed, sign: 0, sides: e.sides };
+  const split = buildBuildingSplit(bd, { forceKuroshio: true, extended: true, forceFront: e.front, style: 'downtown', splitGf: true });
+  const g = new THREE.Group();
+  g.position.set(e.cx, 0, -e.d / 2);
+  for (const part of [split.main, split.fine, split.gf]) {
+    if (!part.tris) continue;
+    bakeGeometry(part.geometry, grid);
+    g.add(new THREE.Mesh(part.geometry, part.keys.map((k) => mats[k] || mats.roof)));
+  }
+  scene.add(g);
+  lines.push(`${e.label.padEnd(20)} main:${String(split.main.tris).padStart(4)} fine:${String(split.fine.tris).padStart(4)} gf:${String(split.gf.tris).padStart(4)}`);
+}
+
+const scaleCar = new CarModel(CARS[0], 1, { light: 'baked' });
+scaleCar.group.position.set(0, 0, 5.2);
+scaleCar.group.rotation.y = Math.PI / 2;
+scaleCar.bake(grid);
+scene.add(scaleCar.group);
+
+document.getElementById('info').textContent = lines.join('\n');
+
+let yaw = 0.25;
+let pitch = 0.2;
+let dist = 36;
+const target = new THREE.Vector3(0, 3.2, 0);
+
+function applyLight() {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night);
+  scene.background.setHex(look.fog);
+  scene.fog.color.setHex(look.fog);
+  hemi.intensity = isDay ? 1.2 : 0.7;
+  key.intensity = isDay ? 1.3 : 0.55;
+  key.position.set(30, 50, 45);
+  psxUniforms.uLamp.value = isDay ? 0 : 1;
+  psxUniforms.uWindows.value = isDay ? 0.15 : 1;
+  skyView.update(look, camera);
+}
+
+let dragging = false;
+let lx = 0;
+let ly = 0;
+addEventListener('pointerdown', (ev) => { dragging = true; lx = ev.clientX; ly = ev.clientY; });
+addEventListener('pointerup', () => { dragging = false; });
+addEventListener('pointermove', (ev) => {
+  if (!dragging) return;
+  yaw -= (ev.clientX - lx) * 0.006;
+  pitch = Math.max(0.03, Math.min(1.1, pitch + (ev.clientY - ly) * 0.006));
+  lx = ev.clientX;
+  ly = ev.clientY;
+});
+addEventListener('wheel', (ev) => { dist = Math.max(6, Math.min(160, dist + ev.deltaY * 0.04)); });
+addEventListener('keydown', (ev) => {
+  if (ev.key === 'd' || ev.key === 'D') { isDay = !isDay; applyLight(); }
+  if (ev.key === 'ArrowLeft') target.x -= 4;
+  if (ev.key === 'ArrowRight') target.x += 4;
+  if (ev.key === 'ArrowUp') target.z -= 4;
+  if (ev.key === 'ArrowDown') target.z += 4;
+});
+
+applyLight();
+function frame() {
+  camera.position.set(
+    target.x + Math.sin(yaw) * Math.cos(pitch) * dist,
+    target.y + Math.sin(pitch) * dist,
+    target.z + Math.cos(yaw) * Math.cos(pitch) * dist,
+  );
+  camera.lookAt(target);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

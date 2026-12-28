@@ -65,6 +65,7 @@ export const leanAt = (b, u, v) => b.y + (b.lean ? b.lean[0] * u + b.lean[1] * v
 /** Kinds whose street-facing sides receive full-length relief. */
 const SHED_KINDS = new Set(['warehouse', 'garage', 'factory']);
 const OFFICE_KINDS = new Set(['block', 'tower']);
+const CORNER_SHOP_KINDS = new Set(['apartment', 'shop']);
 
 /**
  * Lot rules per district style: a pick of building types with weights, and whether a second row
@@ -644,7 +645,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
       b.h = homeShape(b).top;
       if (isTangHome(b) || b.kind === 'ochaya') b.corner = cornerSides(b, streets, neighbors, CORNER_SIDE_DIST);
     } else if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
-    else if (OFFICE_KINDS.has(b.kind)) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
+    else if (OFFICE_KINDS.has(b.kind) || (HAMLETS.length > 0 && CORNER_SHOP_KINDS.has(b.kind))) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
     addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
   return out;

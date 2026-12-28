@@ -17,8 +17,24 @@ import { SHOP_SIGN_ATLAS, awningTexture, metalTexture, parkingTexture, shopSignA
 import { edgeNormal, insetArc, insetRing, makePlan, planCenter, ringMiters, scalePlan } from './building-plans.js';
 import { makeRng } from '../core/rng.js';
 import { LAMP_HEIGHT, LAMP_REACH, SIGN_COLORS } from './scatter.js';
-import { cityStyle } from './layout.js';
+import * as layout from './layout.js';
 import { bentTube, boltRing, loftRings, taperedPost } from './fittings.js';
+import {
+  BASE_HEIGHT,
+  FRONT_SPECS,
+  LEDGE_HEIGHT,
+  LEDGE_OUT,
+  MAX_FRONT_OUT,
+  PLINTH_HEIGHT,
+  PLINTH_OUT,
+  SLAB_SHADE,
+  extendedShopfrontUv,
+  planBaseProps,
+  selectGroundFront,
+} from './ground-floors.js';
+
+const { cityStyle } = layout;
+const KUROSHIO = Boolean(/** @type {any} */ (layout).FENCED);
 
 /** @typedef {import('./scatter.js').Lamp} Lamp */
 /** @typedef {import('./scatter.js').Building} Building */
@@ -37,7 +53,7 @@ const GROUND_ELSEWHERE = [45, 30, 15, 10];
 /** Maximum triangle counts from the P6-3 brief; for what people live in (P33-1) with everything that is only drawn near by. */
 export const BUILDING_TRIS = {
   tower: 2600,
-  block: 1900,
+  block: 2280,
   apartment: 4200,
   shop: 350,
   walkup: 1500,
@@ -62,7 +78,7 @@ const SHOP_TILES = [0, 1, 2, 3, 0, 2];
 /** @param {number} seed @param {number} u0 @param {number} u1 */
 function shopfrontUv(seed, u0, u1) {
   const k = SHOP_TILES[((seed | 0) >>> 0) % 6];
-  return [u0, (3 - k) / 4 + 0.002, u1, (4 - k) / 4 - 0.002];
+  return KUROSHIO ? extendedShopfrontUv(k, u0, u1) : [u0, (3 - k) / 4 + 0.002, u1, (4 - k) / 4 - 0.002];
 }
 
 /** @param {number} i @param {number} [span] */
@@ -447,6 +463,7 @@ const TOWN_CELL = 320;
 /** What is only seen from near by, window frames, gutters, washing and the plots, lies in squares of its own and is drawn up to here (from a square's middle), meters. */
 const FINE_CELL = 160;
 const FINE_FAR = 280;
+export const GF_FAR = 190;
 
 /** @param {ReturnType<typeof makeRng>} rng */
 const tileTint = (rng) => _tile.lerpColors(TILE_LO, TILE_HI, rng.next()).getHex();
@@ -462,6 +479,8 @@ export function buildTown(buildings, grid) {
   const cells = new Map();
   /** @type {typeof cells} */
   const fine = new Map();
+  /** @type {typeof cells} */
+  const gfFine = new Map();
   /** @param {typeof cells} map @param {number} size @param {Building} bd */
   const cellOf = (map, size, bd) => {
     const key = `${Math.floor(bd.x / size)},${Math.floor(bd.z / size)}`;
@@ -475,7 +494,8 @@ export function buildTown(buildings, grid) {
   for (const bd of buildings) {
     const b = cellOf(cells, TOWN_CELL, bd);
     const hasFine = isHome(bd) || bd.kind === 'tower' || bd.kind === 'block' || bd.kind === 'apartment';
-    addBuilding(b, bd, hasFine ? cellOf(fine, FINE_CELL, bd) : b);
+    const hasGf = KUROSHIO && (bd.kind === 'tower' || bd.kind === 'block' || bd.kind === 'apartment' || bd.kind === 'shop');
+    addBuilding(b, bd, hasFine ? cellOf(fine, FINE_CELL, bd) : b, hasGf ? cellOf(gfFine, FINE_CELL, bd) : b);
   }
   const front = (/** @type {import('../render/textures.js').Front} */ kind) => {
     const t = windowTextures(kind);
@@ -496,7 +516,7 @@ export function buildTown(buildings, grid) {
     shop: psxBasic({ color: 0xe8f4ff, lit: true }),
     band: psxBasic({ vertexColors: true }),
     sign: psxLambert({ map: signTex, emissiveMap: signTex, emissive: 0xb0b0b0, baked: true }),
-    shopfront: psxBasic({ map: shopfrontAtlas(), vertexColors: true }),
+    shopfront: psxBasic({ map: shopfrontAtlas(KUROSHIO), vertexColors: true }),
     shopsign: psxLambert({ map: shopSignTex, emissiveMap: shopSignTex, emissive: 0xb0b0b0, baked: true }),
     awning: psxLambert({ map: awningTexture(), vertexColors: true, baked: true, side: THREE.DoubleSide }),
     lot: psxLambert({ map: parkingTexture(), baked: true }),
@@ -509,11 +529,14 @@ export function buildTown(buildings, grid) {
   /** @type {{ mesh: THREE.Mesh, x: number, z: number, far?: number }[]} */
   const chunks = [];
   group.userData.chunks = chunks;
-  for (const [list, to, far] of /** @type {[typeof cells, THREE.Group, number | undefined][]} */ ([[cells, group, undefined], [fine, plots, FINE_FAR]])) {
+  /** @type {[typeof cells, THREE.Group, number | undefined, string][]} */
+  const passes = [[cells, group, undefined, 'town'], [fine, plots, FINE_FAR, 'plots']];
+  if (gfFine.size) passes.push([gfFine, plots, GF_FAR, 'plots-gf']);
+  for (const [list, to, far, prefix] of passes) {
     for (const [key, cell] of list) {
       const mesh = cell.b.mesh(mats);
       bakeGeometry(mesh.geometry, grid);
-      mesh.name = `${to.name}-${key}`;
+      mesh.name = `${prefix}-${key}`;
       to.add(mesh);
       chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n, ...(far ? { far } : {}) });
     }
@@ -525,29 +548,34 @@ export function buildTown(buildings, grid) {
  * Builds one building in its local frame (centered at `(0, 0, 0)`, `+Z` toward the street)
  * for geometry inspection and tests.
  * @param {Building} bd
+ * @param {{ forceFront?: import('./ground-floors.js').GroundFrontKind, forceKuroshio?: boolean, extended?: boolean, style?: string | null }} [opts]
  */
-export function buildBuilding(bd) {
+export function buildBuilding(bd, opts) {
   const b = new MeshBuilder();
   const local = { ...bd, x: 0, y: 0, z: 0, yaw: 0 };
-  addBuilding(b, local);
+  addBuilding(b, local, b, b, opts);
   const { geometry, keys } = b.geometry();
   return { geometry, keys, tris: geometry.attributes.position.count / 3 };
 }
 
 /**
- * Builds one building in its local frame with separate main and fine builders, matching `buildTown`.
+ * Builds one building in its local frame with separate main, fine (280 m), and ground-floor fine (190 m) builders.
  * @param {Building} bd
+ * @param {{ forceFront?: import('./ground-floors.js').GroundFrontKind, forceKuroshio?: boolean, extended?: boolean, style?: string | null, splitGf?: boolean }} [opts]
  */
-export function buildBuildingSplit(bd) {
+export function buildBuildingSplit(bd, opts) {
   const main = new MeshBuilder();
   const fine = new MeshBuilder();
+  const gf = opts?.splitGf ? new MeshBuilder() : fine;
   const local = { ...bd, x: 0, y: 0, z: 0, yaw: 0 };
-  addBuilding(main, local, fine);
+  addBuilding(main, local, fine, gf, opts);
   const mg = main.geometry();
   const fg = fine.geometry();
+  const gfg = opts?.splitGf ? gf.geometry() : new MeshBuilder().geometry();
   return {
     main: { ...mg, tris: mg.geometry.attributes.position.count / 3 },
     fine: { ...fg, tris: fg.geometry.attributes.position.count / 3 },
+    gf: { ...gfg, tris: gfg.geometry.attributes.position.count / 3 },
   };
 }
 
@@ -555,22 +583,32 @@ export function buildBuildingSplit(bd) {
  * Four shaded walls of a box footprint with one material.
  * @param {MeshBuilder} b @param {string} key @param {number} hw @param {number} hd @param {number} h
  * @param {(len: number, h: number) => number[]} uv @param {number} base
- * @param {{ front0?: number, underShade?: boolean, topLight?: boolean }} [opts]
+ * @param {{ front0?: number, all0?: number, underShade?: boolean, topLight?: boolean }} [opts]
  */
 function walls(b, key, hw, hd, h, uv, base, opts = {}) {
-  const { front0 = 0, underShade = false, topLight = false } = opts;
+  const { front0 = 0, all0 = 0, underShade = false, topLight = false } = opts;
+  const f0 = Math.max(front0, all0);
   const f = uv(hw * 2, h);
-  f[1] += front0 / FACADE;
-  shadedWall(b, key, -hw, hd, hw, hd, front0, h, f, base, { groundShade: front0 < 0.2, underShade, topLight });
-  shadedWall(b, key, hw, -hd, -hw, -hd, 0, h, uv(hw * 2, h), base, { groundShade: true, underShade, topLight });
-  shadedWall(b, key, hw, hd, hw, -hd, 0, h, uv(hd * 2, h), base, { groundShade: true, underShade, topLight });
-  shadedWall(b, key, -hw, -hd, -hw, hd, 0, h, uv(hd * 2, h), base, { groundShade: true, underShade, topLight });
+  f[1] += f0 / FACADE;
+  shadedWall(b, key, -hw, hd, hw, hd, f0, h, f, base, { groundShade: f0 < 0.2, underShade, topLight });
+  const bk = uv(hw * 2, h);
+  bk[1] += all0 / FACADE;
+  shadedWall(b, key, hw, -hd, -hw, -hd, all0, h, bk, base, { groundShade: all0 < 0.2, underShade, topLight });
+  const rt = uv(hd * 2, h);
+  rt[1] += all0 / FACADE;
+  shadedWall(b, key, hw, hd, hw, -hd, all0, h, rt, base, { groundShade: all0 < 0.2, underShade, topLight });
+  const lt = uv(hd * 2, h);
+  lt[1] += all0 / FACADE;
+  shadedWall(b, key, -hw, -hd, -hw, hd, all0, h, lt, base, { groundShade: all0 < 0.2, underShade, topLight });
 }
 
 const _lean = new THREE.Matrix4();
 
-/** @param {MeshBuilder} b @param {Building} bd @param {MeshBuilder} [fine] where a house's fine things go */
-function addBuilding(b, bd, fine = b) {
+/**
+ * @param {MeshBuilder} b @param {Building} bd @param {MeshBuilder} [fine] @param {MeshBuilder} [gf]
+ * @param {{ forceFront?: import('./ground-floors.js').GroundFrontKind, forceKuroshio?: boolean, extended?: boolean, style?: string | null }} [opts]
+ */
+function addBuilding(b, bd, fine = b, gf = fine, opts = undefined) {
   if (isHome(bd)) {
     b.push(bd.x, bd.y, bd.z, bd.yaw);
     if (fine !== b) fine.push(bd.x, bd.y, bd.z, bd.yaw);
@@ -582,32 +620,37 @@ function addBuilding(b, bd, fine = b) {
   const rng = makeRng(bd.seed);
   const hw = bd.w / 2;
   const hd = bd.d / 2;
-  b.push(bd.x, bd.y, bd.z, bd.yaw);
-  if (bd.lean) b.pushMatrix(_lean.makeShear(bd.lean[0], 0, 0, 0, 0, bd.lean[1]));
+  const pushXform = (/** @type {MeshBuilder} */ m) => {
+    m.push(bd.x, bd.y, bd.z, bd.yaw);
+    if (bd.lean) m.pushMatrix(_lean.makeShear(bd.lean[0], 0, 0, 0, 0, bd.lean[1]));
+  };
+  const popXform = (/** @type {MeshBuilder} */ m) => {
+    if (bd.lean) m.pop();
+    m.pop();
+  };
+  pushXform(b);
   if (bd.plinth && bd.plinth > 0.05 && bd.kind !== 'parking' && bd.kind !== 'garden' && bd.kind !== 'yard') {
     boxFaces(b, 'roof', 0, -bd.plinth / 2, 0, bd.w + 0.2, bd.plinth, bd.d + 0.2, { bottom: false, base: 0x828078, topK: 1.05, sideK: 0.88 });
   }
   const kind = bd.kind;
   if (kind === 'warehouse' || kind === 'garage' || kind === 'factory') shed(b, rng, bd, hw, hd);
   else if (kind === 'konbini') konbiniBox(b, bd, hw, hd);
-  else if (kind === 'shop') shophouse(b, rng, bd, hw, hd);
-  else if (kind === 'parking') parking(b, rng, bd, hw, hd);
+  else if (kind === 'shop') {
+    if (gf !== b) pushXform(gf);
+    shophouse(b, gf, rng, bd, hw, hd, opts);
+    if (gf !== b) popXform(gf);
+  } else if (kind === 'parking') parking(b, rng, bd, hw, hd);
   else if (kind === 'garden') garden(b, rng, bd, hw, hd);
   else if (kind === 'store') store(b, rng, bd, hw, hd);
   else if (kind === 'yard') yard(b, rng, bd);
   else {
-    if (fine !== b) {
-      fine.push(bd.x, bd.y, bd.z, bd.yaw);
-      if (bd.lean) fine.pushMatrix(_lean.makeShear(bd.lean[0], 0, 0, 0, 0, bd.lean[1]));
-    }
-    office(b, fine, rng, bd, hw, hd);
-    if (fine !== b) {
-      if (bd.lean) fine.pop();
-      fine.pop();
-    }
+    if (fine !== b) pushXform(fine);
+    if (gf !== b && gf !== fine) pushXform(gf);
+    office(b, fine, gf, rng, bd, hw, hd, opts);
+    if (gf !== b && gf !== fine) popXform(gf);
+    if (fine !== b) popXform(fine);
   }
-  if (bd.lean) b.pop();
-  b.pop();
+  popXform(b);
 }
 
 /**
@@ -670,6 +713,389 @@ function recessedGroundFloor(b, rng, xLeft, xRight, hd, setback, top, downtown, 
     b.setColor(0x1c2733);
     if (lintelY0 > 2.9) inner('roof', midX - dw, midX + dw, 2.9, lintelY0);
   }
+}
+
+const _edgeM = new THREE.Matrix4();
+const _ex = new THREE.Vector3();
+const _ey = new THREE.Vector3(0, 1, 0);
+const _ez = new THREE.Vector3();
+
+/**
+ * Pushes a right-handed frame anchored at `a`, with local +X toward `c`, +Y up, and +Z outward.
+ * @param {MeshBuilder} m @param {V2} a @param {V2} c
+ */
+function pushEdge(m, a, c) {
+  const dx = c[0] - a[0];
+  const dz = c[1] - a[1];
+  const len = Math.hypot(dx, dz) || 1;
+  const tx = dx / len;
+  const tz = dz / len;
+  _ex.set(tx, 0, tz);
+  _ez.set(-tz, 0, tx);
+  _edgeM.makeBasis(_ex, _ey, _ez).setPosition(a[0], 0, a[1]);
+  m.pushMatrix(_edgeM);
+  return len;
+}
+
+/**
+ * Draws one non-solid ground-floor base detail part in edge-local coordinates (z = 0 wall, +z out <= 0.34 m).
+ * @param {MeshBuilder} gf @param {import('./ground-floors.js').BasePropKind} kind
+ * @param {number} u @param {number} w @param {number} d @param {number} baseH
+ */
+function drawBaseProp(gf, kind, u, w, d, baseH) {
+  const z0 = 0.035;
+  const zOut = Math.min(0.34, d);
+  const hw = w * 0.5;
+  if (kind === 'door') {
+    const dh = Math.min(2.1, baseH - 1.2);
+    vquad(gf, 'roof', [u - hw, PLINTH_HEIGHT, z0 + 0.01], [u + hw, PLINTH_HEIGHT, z0 + 0.01], [u + hw, PLINTH_HEIGHT + dh, z0 + 0.01], [u - hw, PLINTH_HEIGHT + dh, z0 + 0.01], shadeRgb(0x282c32, 0.85), shadeRgb(0x282c32, 0.85), shadeRgb(0x282c32, 0.9), shadeRgb(0x282c32, 0.9));
+    boxFaces(gf, 'roof', u, PLINTH_HEIGHT + dh * 0.5, z0 + 0.055, w - 0.16, dh - 0.08, 0.08, { back: false, bottom: false, base: 0x5c646c });
+    boxFaces(gf, 'roof', u + hw - 0.2, PLINTH_HEIGHT + 0.98, z0 + 0.12, 0.12, 0.06, 0.06, { back: false, base: 0xc2c6ca });
+    boxFaces(gf, 'band', u, PLINTH_HEIGHT + dh + 0.18, z0 + 0.09, 0.34, 0.12, 0.12, { back: false, base: 0xffd896, topK: 1, sideK: 1, bottomK: 0.9 });
+  } else if (kind === 'louvre') {
+    const y0 = 1.65;
+    const h = Math.min(1.2, baseH - y0 - 0.4);
+    vquad(gf, 'roof', [u - hw, y0, z0 + 0.01], [u + hw, y0, z0 + 0.01], [u + hw, y0 + h, z0 + 0.01], [u - hw, y0 + h, z0 + 0.01], [0.06, 0.07, 0.08], [0.06, 0.07, 0.08], [0.06, 0.07, 0.08], [0.06, 0.07, 0.08]);
+    for (let i = 0; i < 3; i++) {
+      const sy = y0 + 0.18 + i * (h / 3.2);
+      const col = shadeRgb(0x6e747c, 1.0);
+      const bot = shadeRgb(0x3a3e44, 0.72);
+      vquad(gf, 'roof', [u - hw + 0.06, sy + 0.08, z0 + 0.03], [u + hw - 0.06, sy + 0.08, z0 + 0.03], [u + hw - 0.06, sy, z0 + 0.14], [u - hw + 0.06, sy, z0 + 0.14], col, col, col, col);
+      vquad(gf, 'roof', [u - hw + 0.06, sy, z0 + 0.14], [u + hw - 0.06, sy, z0 + 0.14], [u + hw - 0.06, sy - 0.03, z0 + 0.03], [u - hw + 0.06, sy - 0.03, z0 + 0.03], bot, bot, bot, bot);
+    }
+    frontLedge(gf, 'roof', u - hw - 0.04, u + hw + 0.04, y0 + h + 0.04, 0.08, z0, 0.12, 0x4c5056);
+  } else if (kind === 'shutter') {
+    const sh = Math.min(2.7, baseH - PLINTH_HEIGHT - 0.45);
+    gf.setColor(0xa6aaae);
+    vquad(gf, 'shutter', [u - hw, PLINTH_HEIGHT, z0 + 0.05], [u + hw, PLINTH_HEIGHT, z0 + 0.05], [u + hw, PLINTH_HEIGHT + sh, z0 + 0.05], [u - hw, PLINTH_HEIGHT + sh, z0 + 0.05], shadeRgb(0xa6aaae, 0.85), shadeRgb(0xa6aaae, 0.85), shadeRgb(0xa6aaae, 0.95), shadeRgb(0xa6aaae, 0.95), [0, 0, Math.max(1, Math.round(w / 3)), 1]);
+    boxFaces(gf, 'roof', u, PLINTH_HEIGHT + sh + 0.11, z0 + 0.08, w + 0.14, 0.22, 0.14, { back: false, base: 0x4e5258 });
+    frontPier(gf, 'roof', u - hw - 0.06, z0, 0.12, 0.11, PLINTH_HEIGHT, PLINTH_HEIGHT + sh, 0x4e5258);
+    frontPier(gf, 'roof', u + hw + 0.06, z0, 0.12, 0.11, PLINTH_HEIGHT, PLINTH_HEIGHT + sh, 0x4e5258);
+  } else if (kind === 'meters') {
+    for (const dx of [-0.34, 0.34]) {
+      boxFaces(gf, 'roof', u + dx, 1.55, z0 + 0.11, 0.46, 0.72, 0.2, { back: false, base: 0xb2b6ba });
+    }
+    const px = u - 0.1;
+    const py1 = Math.min(3.75, baseH - 0.3);
+    boxFaces(gf, 'roof', px, (PLINTH_HEIGHT + py1) * 0.5, z0 + 0.09, 0.06, py1 - PLINTH_HEIGHT, 0.06, { back: false, bottom: false, base: 0x62686e });
+    boxFaces(gf, 'roof', px + 0.2, (PLINTH_HEIGHT + py1) * 0.5, z0 + 0.09, 0.06, py1 - PLINTH_HEIGHT, 0.06, { back: false, bottom: false, base: 0x72787e });
+    frontLedge(gf, 'roof', u - 0.68, u + 0.68, 2.02, 0.08, z0, 0.24, 0x52565c);
+  } else if (kind === 'poster') {
+    const ph = Math.min(1.45, baseH - 1.7);
+    boxFaces(gf, 'roof', u, 1.2 + ph * 0.5, z0 + 0.055, w, ph, 0.09, { back: false, base: 0x26282e });
+    vquad(gf, 'band', [u - hw + 0.08, 1.28, z0 + 0.11], [u + hw - 0.08, 1.28, z0 + 0.11], [u + hw - 0.08, 1.2 + ph - 0.08, z0 + 0.11], [u - hw + 0.08, 1.2 + ph - 0.08, z0 + 0.11], [0.95, 0.85, 0.55], [0.95, 0.85, 0.55], [0.45, 0.85, 0.98], [0.45, 0.85, 0.98]);
+  } else if (kind === 'barred') {
+    const y0 = Math.min(2.45, baseH - 1.35);
+    const wh = 0.85;
+    vquad(gf, 'roof', [u - hw, y0, z0 + 0.015], [u + hw, y0, z0 + 0.015], [u + hw, y0 + wh, z0 + 0.015], [u - hw, y0 + wh, z0 + 0.015], [0.08, 0.11, 0.14], [0.08, 0.11, 0.14], [0.14, 0.18, 0.22], [0.14, 0.18, 0.22]);
+    frontLedge(gf, 'roof', u - hw - 0.06, u + hw + 0.06, y0 - 0.03, 0.07, z0, 0.13, 0x565a60);
+    frontLedge(gf, 'roof', u - hw - 0.06, u + hw + 0.06, y0 + wh + 0.03, 0.07, z0, 0.13, 0x565a60);
+    for (const bx of [-hw * 0.55, 0, hw * 0.55]) {
+      boxFaces(gf, 'roof', u + bx, y0 + wh * 0.5, z0 + 0.08, 0.04, wh, 0.04, { back: false, bottom: false, top: false, base: 0x383c42 });
+    }
+  } else if (kind === 'bikes') {
+    vquad(gf, 'roof', [u - hw, PLINTH_HEIGHT, z0 + 0.015], [u + hw, PLINTH_HEIGHT, z0 + 0.015], [u + hw, PLINTH_HEIGHT + 1.05, z0 + 0.015], [u - hw, PLINTH_HEIGHT + 1.05, z0 + 0.015], [0.12, 0.13, 0.14], [0.12, 0.13, 0.14], [0.16, 0.17, 0.19], [0.16, 0.17, 0.19]);
+    boxFaces(gf, 'roof', u, PLINTH_HEIGHT + 0.05, z0 + 0.19, w - 0.12, 0.08, 0.22, { back: false, bottom: false, base: 0x62666c });
+    for (const rx of [-0.62, 0, 0.62]) {
+      boxFaces(gf, 'roof', u + rx, PLINTH_HEIGHT + 0.42, z0 + Math.min(0.28, zOut - 0.05), 0.05, 0.66, 0.06, { back: false, base: 0x90969e });
+    }
+    boxFaces(gf, 'roof', u, PLINTH_HEIGHT + 0.74, z0 + Math.min(0.28, zOut - 0.05), 1.32, 0.05, 0.06, { back: false, base: 0x90969e });
+  } else if (kind === 'airunit') {
+    const ay = Math.min(2.3, baseH - 1.1);
+    const aw = 0.82;
+    const ah = 0.54;
+    const ad = Math.min(0.28, zOut - z0 - 0.01);
+    boxFaces(gf, 'roof', u, ay, z0 + ad * 0.5 + 0.01, aw, ah, ad, { back: false, base: 0xd0d0c8 });
+    for (const bx of [-0.28, 0.28]) {
+      boxFaces(gf, 'roof', u + bx, ay - ah * 0.5 - 0.04, z0 + ad * 0.5, 0.05, 0.08, ad, { back: false, base: 0x484c52 });
+    }
+    const fz = z0 + ad + 0.02;
+    const fx = u - 0.14;
+    const part = gf.part('roof');
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i / 6) * Math.PI * 2;
+      const a1 = ((i + 1) / 6) * Math.PI * 2;
+      for (const p of [[fx, ay, fz], [fx + Math.cos(a0) * 0.19, ay + Math.sin(a0) * 0.19, fz], [fx + Math.cos(a1) * 0.19, ay + Math.sin(a1) * 0.19, fz]]) {
+        _v.set(p[0], p[1], p[2]).applyMatrix4(gf.matrix);
+        part.pos.push(_v.x, _v.y, _v.z);
+        part.col.push(0.08, 0.09, 0.1);
+        part.uv.push(0, 0);
+      }
+    }
+  } else {
+    const cd = Math.min(0.28, zOut - z0);
+    boxFaces(gf, 'roof', u - 0.34, PLINTH_HEIGHT + 0.24, z0 + cd * 0.5, 0.62, 0.48, cd, { back: false, bottom: false, base: 0x9c7b50 });
+    boxFaces(gf, 'roof', u + 0.32, PLINTH_HEIGHT + 0.24, z0 + cd * 0.5, 0.62, 0.48, cd, { back: false, bottom: false, base: 0x3b648c });
+    boxFaces(gf, 'roof', u - 0.22, PLINTH_HEIGHT + 0.72, z0 + cd * 0.48, 0.54, 0.46, cd * 0.94, { back: false, base: 0xb28e5c });
+  }
+}
+
+/**
+ * Draws the 0..4.2 m Kuroshio stone plinth, darkened wall slabs, shadow ledge, and non-solid props
+ * along one straight non-front edge from `a` to `c`.
+ * @param {MeshBuilder} b @param {MeshBuilder} gf @param {V2} a @param {V2} c
+ * @param {number} height @param {number} wallBase @param {number} seed @param {number} edgeIdx
+ * @param {number} maxProps @returns {number} props emitted
+ */
+function drawBaseSegment(b, gf, a, c, height, wallBase, seed, edgeIdx, maxProps) {
+  const len = pushEdge(b, a, c);
+  if (gf !== b) pushEdge(gf, a, c);
+  const plinthH = Math.min(PLINTH_HEIGHT, height * 0.3);
+  const slabTop = Math.max(plinthH + 0.1, height - LEDGE_HEIGHT);
+  const plinthCol = shadeRgb(0x3a3c42, 0.92);
+  const plinthLo = shadeRgb(0x282a2e, 0.78);
+  vquad(b, 'roof', [0, 0, PLINTH_OUT], [len, 0, PLINTH_OUT], [len, plinthH, PLINTH_OUT], [0, plinthH, PLINTH_OUT], plinthLo, plinthLo, plinthCol, plinthCol);
+  vquad(b, 'roof', [0, plinthH, PLINTH_OUT], [len, plinthH, PLINTH_OUT], [len, plinthH, 0.03], [0, plinthH, 0.03], plinthCol, plinthCol, plinthCol, plinthCol);
+
+  const panels = Math.max(1, Math.min(4, Math.round(len / 4.8)));
+  const pw = len / panels;
+  for (let i = 0; i < panels; i++) {
+    const x0 = i * pw;
+    const x1 = x0 + pw;
+    const v = 0.94 + (((seed + i * 7 + edgeIdx * 3) >>> 0) % 5) * 0.025;
+    const colLo = shadeRgb(wallBase, SLAB_SHADE * v * 0.94);
+    const colHi = shadeRgb(wallBase, SLAB_SHADE * v * 0.72);
+    vquad(b, 'roof', [x0, plinthH, 0.03], [x1, plinthH, 0.03], [x1, slabTop, 0.03], [x0, slabTop, 0.03], colLo, colLo, colHi, colHi);
+  }
+
+  const ledgeBot = shadeRgb(wallBase, SLAB_SHADE * 0.62);
+  const ledgeMid = shadeRgb(0x6e6f74, 0.95);
+  const ledgeTop = shadeRgb(0x8c8d92, 1.08);
+  vquad(b, 'roof', [0, slabTop, LEDGE_OUT], [len, slabTop, LEDGE_OUT], [len, height, LEDGE_OUT], [0, height, LEDGE_OUT], ledgeMid, ledgeMid, ledgeTop, ledgeTop);
+  vquad(b, 'roof', [0, height, LEDGE_OUT], [len, height, LEDGE_OUT], [len, height, 0], [0, height, 0], ledgeTop, ledgeTop, ledgeTop, ledgeTop);
+  vquad(b, 'roof', [0, slabTop, 0.03], [len, slabTop, 0.03], [len, slabTop, LEDGE_OUT], [0, slabTop, LEDGE_OUT], ledgeBot, ledgeBot, ledgeBot, ledgeBot);
+
+  let used = 0;
+  if (height >= 3.2 && maxProps > 0) {
+    const items = planBaseProps(len, seed, edgeIdx, maxProps);
+    for (const item of items) {
+      drawBaseProp(gf, item.kind, item.u, item.width, item.depth, height);
+      used++;
+    }
+  }
+  if (gf !== b) gf.pop();
+  b.pop();
+  return used;
+}
+
+/**
+ * Draws one of Kuroshio's 12 recessed shopfront kinds in edge-local coordinates (`zFace = 0`, outward `+Z`).
+ * Structural shell goes on `b` (always visible); interior props, canopies, awnings and blade signs go on `gf` (190 m).
+ * @param {MeshBuilder} b @param {MeshBuilder} gf @param {import('./ground-floors.js').GroundFrontKind} kind
+ * @param {number} len @param {number} top @param {number} wallBase @param {number} seed @param {boolean} useEx
+ */
+function recessedFrontEx(b, gf, kind, len, top, wallBase, seed, useEx) {
+  const spec = FRONT_SPECS[kind];
+  const pierW = Math.min(0.46, len * 0.12);
+  const ix0 = pierW;
+  const ix1 = len - pierW;
+  const span = ix1 - ix0;
+  const lintelY0 = Math.min(kind === 'lobby' ? 3.72 : 3.5, top - 0.55);
+  const depth = spec.depth;
+  const zBack = -depth;
+  const stepH = 0.14;
+  if (span < 0.9) {
+    drawBaseSegment(b, gf, [0, 0], [len, 0], top, wallBase, seed, 99, 0);
+    return;
+  }
+  const midX = (ix0 + ix1) * 0.5;
+  const pLo = shadeRgb(wallBase, 0.56);
+  const pHi = shadeRgb(wallBase, 0.78);
+  vquad(b, 'roof', [0, 0, 0.04], [ix0, 0, 0.04], [ix0, lintelY0, 0.04], [0, lintelY0, 0.04], pLo, pLo, pHi, pHi);
+  vquad(b, 'roof', [ix1, 0, 0.04], [len, 0, 0.04], [len, lintelY0, 0.04], [ix1, lintelY0, 0.04], pLo, pLo, pHi, pHi);
+  vquad(b, 'roof', [0, lintelY0, 0.04], [len, lintelY0, 0.04], [len, top, 0.04], [0, top, 0.04], shadeRgb(wallBase, 0.68), shadeRgb(wallBase, 0.68), shadeRgb(wallBase, 0.88), shadeRgb(wallBase, 0.88));
+  vquad(b, 'roof', [ix0, lintelY0, zBack], [ix1, lintelY0, zBack], [ix1, lintelY0, 0.04], [ix0, lintelY0, 0.04], [0.06, 0.06, 0.07], [0.06, 0.06, 0.07], [0.09, 0.09, 0.1], [0.09, 0.09, 0.1]);
+  const rev = shadeRgb(wallBase, 0.56);
+  vquad(b, 'roof', [ix0, stepH, 0.04], [ix0, stepH, zBack], [ix0, lintelY0, zBack], [ix0, lintelY0, 0.04], rev, rev, rev, rev);
+  vquad(b, 'roof', [ix1, stepH, zBack], [ix1, stepH, 0.04], [ix1, lintelY0, 0.04], [ix1, lintelY0, zBack], rev, rev, rev, rev);
+  boxFaces(b, 'roof', midX, stepH * 0.5, zBack * 0.5, span, stepH, depth + 0.04, { back: false, bottom: false, left: false, right: false, base: 0x52504c, topK: 0.92, sideK: 0.7 });
+
+  const backUv = useEx ? extendedShopfrontUv(spec.tile, 0, Math.max(1, span / 4)) : shopfrontUv(spec.tile % 4, 0, Math.max(1, span / 4));
+  if (kind === 'shutter') {
+    vquad(b, 'shutter', [ix0, stepH, zBack], [ix1, stepH, zBack], [ix1, lintelY0, zBack], [ix0, lintelY0, zBack], shadeRgb(0x9a9ea4, 0.8), shadeRgb(0x9a9ea4, 0.8), shadeRgb(0x9a9ea4, 0.9), shadeRgb(0x9a9ea4, 0.9), [0, 0, Math.max(1, Math.round(span / 3)), 1]);
+  } else {
+    const tint = kind === 'carpark' ? 0.65 : 0.95;
+    vquad(b, 'shopfront', [ix0, stepH, zBack], [ix1, stepH, zBack], [ix1, lintelY0, zBack], [ix0, lintelY0, zBack], shadeRgb(0xffffff, tint), shadeRgb(0xffffff, tint), shadeRgb(0xffffff, tint * 0.92), shadeRgb(0xffffff, tint * 0.92), backUv);
+  }
+
+  const outCap = Math.min(0.54, MAX_FRONT_OUT);
+  const addBlade = (/** @type {number} */ bx, /** @type {number} */ col, /** @type {number} */ row) => {
+    const z1 = Math.min(0.52, outCap);
+    const y0 = Math.max(2.35, lintelY0 - 0.95);
+    const y1 = Math.min(top - 0.08, y0 + 1.05);
+    gf.setColor(col);
+    gf.quad('band', [bx + 0.03, y0, z1], [bx + 0.03, y0, 0.1], [bx + 0.03, y1, 0.1], [bx + 0.03, y1, z1]);
+    gf.quad('band', [bx - 0.03, y0, 0.1], [bx - 0.03, y0, z1], [bx - 0.03, y1, z1], [bx - 0.03, y1, 0.1]);
+    gf.setColor(0xffffff);
+    const uv = shopSignUv(row);
+    gf.quad('shopsign', [bx + 0.04, y0 + 0.1, z1 - 0.02], [bx + 0.04, y0 + 0.1, 0.12], [bx + 0.04, y1 - 0.1, 0.12], [bx + 0.04, y1 - 0.1, z1 - 0.02], uv);
+  };
+  const addCanopy = (/** @type {number} */ col, /** @type {number} */ proj = 0.48, /** @type {boolean} */ sloped = false) => {
+    const z1 = Math.min(outCap, proj);
+    const cy = lintelY0 + 0.04;
+    if (sloped) {
+      gf.setColor(col);
+      gf.quad('awning', [ix0, cy, 0.04], [ix1, cy, 0.04], [ix1, cy - 0.34, z1], [ix0, cy - 0.34, z1], [0, 0, Math.max(1, span / 2), 1]);
+      gf.quad('awning', [ix0, cy - 0.34, z1], [ix1, cy - 0.34, z1], [ix1, cy - 0.56, z1], [ix0, cy - 0.56, z1], [0, 0, Math.max(1, span / 2), 0.3]);
+    } else {
+      boxFaces(gf, 'roof', midX, cy, 0.04 + z1 * 0.5, span + 0.4, 0.16, z1, { back: false, base: col, bottomK: 0.65 });
+    }
+  };
+
+  if (kind === 'konbini') {
+    const stripes = [[0x1aa04a, 0], [0xf4f4f4, 0.14], [0x2a6ad8, 0.28]];
+    for (const [col, dy] of stripes) {
+      vquad(gf, 'band', [ix0, lintelY0 + 0.1 + dy, 0.5], [ix1, lintelY0 + 0.1 + dy, 0.5], [ix1, lintelY0 + 0.24 + dy, 0.5], [ix0, lintelY0 + 0.24 + dy, 0.5], shadeRgb(col, 1), shadeRgb(col, 1), shadeRgb(col, 1), shadeRgb(col, 1));
+    }
+    addCanopy(0xdce2e6, 0.48, false);
+    const rw = Math.min(2.6, span * 0.55);
+    boxFaces(gf, 'roof', midX, stepH + 0.48, zBack + 0.34, rw, 0.92, 0.32, { back: false, bottom: false, base: 0xe6eaee });
+    boxFaces(gf, 'band', midX, stepH + 0.72, zBack + 0.52, rw - 0.16, 0.28, 0.04, { back: false, base: 0xe8a832 });
+  } else if (kind === 'ramen') {
+    addCanopy(0xc0281e, 0.52, true);
+    const panels = Math.min(4, Math.max(2, Math.floor(span / 1.8)));
+    const nw = Math.min(1.05, (span - 0.4) / panels - 0.12);
+    for (let i = 0; i < panels; i++) {
+      const nx = ix0 + ((i + 0.5) / panels) * span;
+      gf.setColor(0xb8241e);
+      gf.quad('awning', [nx - nw * 0.5, lintelY0 - 0.85, -0.08], [nx + nw * 0.5, lintelY0 - 0.85, -0.08], [nx + nw * 0.5, lintelY0 - 0.12, -0.08], [nx - nw * 0.5, lintelY0 - 0.12, -0.08]);
+    }
+    gf.setColor(0xff4228);
+    gf.cylinder('band', ix0 + 0.36, 2.25, 0.26, 0.18, 0.44, 6, 'y', { caps: true });
+    for (let i = 0; i < Math.min(3, Math.floor(span / 2.0)); i++) {
+      const sx = ix0 + 0.9 + i * 1.1;
+      gf.setColor(0x6e4424);
+      gf.cylinder('roof', sx, stepH + 0.36, zBack + 0.48, 0.17, 0.08, 6, 'y', { caps: true });
+      gf.cylinder('roof', sx, stepH + 0.18, zBack + 0.48, 0.04, 0.34, 4, 'y', { caps: false });
+    }
+    addBlade(ix1 + 0.1, spec.blade, spec.signRow);
+  } else if (kind === 'arcade') {
+    addCanopy(0x201a38, 0.46, false);
+    vquad(gf, 'band', [ix0, lintelY0 + 0.06, 0.5], [ix1, lintelY0 + 0.06, 0.5], [ix1, lintelY0 + 0.22, 0.5], [ix0, lintelY0 + 0.22, 0.5], shadeRgb(0xff2fa6, 1), shadeRgb(0x1ce8ff, 1), shadeRgb(0x1ce8ff, 1), shadeRgb(0xff2fa6, 1));
+    const cabs = Math.min(4, Math.max(2, Math.floor(span / 1.5)));
+    for (let i = 0; i < cabs; i++) {
+      const cx = ix0 + ((i + 0.5) / cabs) * span;
+      boxFaces(gf, 'roof', cx, stepH + 0.85, zBack + 0.32, 0.62, 1.65, 0.5, { back: false, bottom: false, base: 0x222038 });
+      vquad(gf, 'band', [cx - 0.23, stepH + 1.0, zBack + 0.59], [cx + 0.23, stepH + 1.0, zBack + 0.59], [cx + 0.23, stepH + 1.45, zBack + 0.59], [cx - 0.23, stepH + 1.45, zBack + 0.59], shadeRgb(i % 2 ? 0x1ce8ff : 0xff2fa6, 1), shadeRgb(i % 2 ? 0x1ce8ff : 0xff2fa6, 1), shadeRgb(0xf0f8ff, 1), shadeRgb(0xf0f8ff, 1));
+    }
+    addBlade(ix0 - 0.1, spec.blade, spec.signRow);
+  } else if (kind === 'pachinko') {
+    addCanopy(0xc89a24, 0.5, false);
+    frontPier(gf, 'roof', ix0 + 0.12, 0.04, 0.24, 0.24, stepH, lintelY0 + 0.18, 0xd4a428);
+    frontPier(gf, 'roof', ix1 - 0.12, 0.04, 0.24, 0.24, stepH, lintelY0 + 0.18, 0xd4a428);
+    const bulbs = Math.min(6, Math.max(3, Math.floor(span / 1.4)));
+    for (let i = 0; i < bulbs; i++) {
+      const bx = ix0 + ((i + 0.5) / bulbs) * span;
+      boxFaces(gf, 'band', bx, lintelY0 + 0.18, 0.52, 0.22, 0.18, 0.08, { back: false, base: i % 2 ? 0xfff090 : 0xff5a9e, topK: 1, sideK: 1, bottomK: 1 });
+    }
+    addBlade(ix1 + 0.1, spec.blade, spec.signRow);
+  } else if (kind === 'bank') {
+    addCanopy(0xc6c0b4, 0.46, false);
+    const cols = span >= 9 ? 4 : 2;
+    for (let i = 0; i < cols; i++) {
+      const cx = ix0 + (i / (cols - 1)) * (span - 0.6) + 0.3;
+      gf.setColor(0xd8d2c6);
+      gf.cylinder('roof', cx, lintelY0 * 0.5, -0.05, 0.22, lintelY0, 6, 'y', { caps: false });
+    }
+    boxFaces(gf, 'roof', midX, stepH + 1.25, zBack + 0.12, Math.min(2.2, span * 0.4), 2.45, 0.18, { back: false, bottom: false, base: 0x6f5129 });
+    boxFaces(gf, 'roof', midX, stepH + 1.25, zBack + 0.22, 0.06, 2.45, 0.06, { back: false, bottom: false, base: 0xa68046 });
+  } else if (kind === 'lobby') {
+    addCanopy(0x2e3238, 0.52, false);
+    const dw = Math.min(2.8, span * 0.42);
+    boxFaces(gf, 'roof', midX - span * 0.14, stepH + 0.52, zBack + 0.62, dw, 1.0, 0.56, { back: false, bottom: false, base: 0x5c422c });
+    vquad(gf, 'band', [midX - span * 0.14 - dw * 0.44, stepH + 0.35, zBack + 0.92], [midX - span * 0.14 + dw * 0.44, stepH + 0.35, zBack + 0.92], [midX - span * 0.14 + dw * 0.44, stepH + 0.72, zBack + 0.92], [midX - span * 0.14 - dw * 0.44, stepH + 0.72, zBack + 0.92], shadeRgb(0xffe6b2, 1), shadeRgb(0xffe6b2, 1), shadeRgb(0xfff4d6, 1), shadeRgb(0xfff4d6, 1));
+    const px = ix1 - 0.55;
+    gf.setColor(0x6e5e4a);
+    gf.cylinder('roof', px, stepH + 0.26, zBack + 0.56, 0.24, 0.48, 6, 'y', { caps: true });
+    gf.setColor(0x3a6e38);
+    gf.cone('roof', px, stepH + 0.5, zBack + 0.56, 0.36, 0.95, 6);
+  } else if (kind === 'carpark') {
+    addCanopy(0x32363c, 0.42, false);
+    const bw = Math.max(1.2, span - 0.6);
+    boxFaces(gf, 'roof', ix0 + 0.22, stepH + 0.55, -0.35, 0.22, 1.05, 0.22, { back: false, bottom: false, base: 0xd8a820 });
+    boxFaces(gf, 'band', ix0 + 0.22 + bw * 0.46, stepH + 0.96, -0.35, bw * 0.92, 0.11, 0.08, { back: false, base: 0xf2c51c, topK: 1, sideK: 1, bottomK: 0.9 });
+    gf.setColor(0xffffff);
+    const puv = shopSignUv(8);
+    gf.quad('shopsign', [ix0 - 0.04, 2.2, 0.14], [ix0 + 0.6, 2.2, 0.14], [ix0 + 0.6, 2.9, 0.14], [ix0 - 0.04, 2.9, 0.14], puv);
+    gf.setColor(0xdcd8c0);
+    gf.cylinder('roof', ix1 - 0.14, 2.0, 0.12, 0.26, 0.08, 8, 'z', { caps: true });
+  } else if (kind === 'izakaya') {
+    addCanopy(0x4a2818, 0.5, true);
+    boxFaces(gf, 'roof', midX, stepH + 0.48, zBack + 0.38, Math.max(1.2, span - 0.6), 0.9, 0.42, { back: false, bottom: false, base: 0x4d2f1a });
+    for (let i = 0; i < 3; i++) {
+      const bx = midX - 0.6 + i * 0.6;
+      boxFaces(gf, 'roof', bx, stepH + 1.05, zBack + 0.42, 0.08, 0.26, 0.08, { back: false, bottom: false, base: i === 1 ? 0x2a6e3e : 0xa05a22 });
+    }
+    const ln = Math.min(3, Math.max(2, Math.floor(span / 2.2)));
+    for (let i = 0; i < ln; i++) {
+      const lx = ix0 + ((i + 0.5) / ln) * span;
+      gf.setColor(i % 2 ? 0xffaa44 : 0xff4628);
+      gf.cylinder('band', lx, lintelY0 - 0.55, 0.22, 0.14, 0.38, 6, 'y', { caps: true });
+    }
+  } else if (kind === 'showroom') {
+    addCanopy(0xdce2e8, 0.48, false);
+    const rad = Math.min(0.54, Math.max(0.4, depth * 0.45));
+    const cz = zBack + depth * 0.5;
+    gf.setColor(0xbac2ca);
+    gf.cylinder('roof', midX, stepH + 0.09, cz, rad, 0.14, 10, 'y', { caps: true });
+    const cw = Math.min(3.2, span * 0.55);
+    const col = [0x2f6ec4, 0xc82828, 0xd8dce0][seed % 3];
+    boxFaces(gf, 'roof', midX, stepH + 0.48, cz, cw, 0.48, Math.min(0.74, rad * 1.38), { back: false, base: col });
+    boxFaces(gf, 'roof', midX - 0.15, stepH + 0.88, cz, cw * 0.56, 0.34, Math.min(0.6, rad * 1.12), { back: false, base: 0x1c2834 });
+    vquad(gf, 'band', [midX + cw * 0.505, stepH + 0.38, cz - 0.22], [midX + cw * 0.505, stepH + 0.38, cz + 0.22], [midX + cw * 0.505, stepH + 0.52, cz + 0.22], [midX + cw * 0.505, stepH + 0.52, cz - 0.22], [1, 0.96, 0.82], [1, 0.96, 0.82], [1, 0.96, 0.82], [1, 0.96, 0.82]);
+    addBlade(ix0 - 0.1, spec.blade, spec.signRow);
+  } else if (kind === 'pharmacy') {
+    addCanopy(0x1d7a3a, 0.52, true);
+    boxFaces(gf, 'band', ix1 - 0.08, 2.55, 0.32, 0.1, 0.56, 0.18, { back: false, base: 0x22d864, topK: 1, sideK: 1, bottomK: 1 });
+    boxFaces(gf, 'band', ix1 - 0.08, 2.55, 0.32, 0.1, 0.18, 0.48, { back: false, base: 0x22d864, topK: 1, sideK: 1, bottomK: 1 });
+    const bn = Math.min(2, Math.max(1, Math.floor(span / 2.6)));
+    for (let i = 0; i < bn; i++) {
+      const bx = ix0 + 0.9 + i * 1.45;
+      boxFaces(gf, 'roof', bx, stepH + 0.26, 0.16, 0.92, 0.52, 0.36, { back: false, bottom: false, base: i ? 0x3b8a62 : 0xd8b83c });
+    }
+    addBlade(ix0 - 0.1, spec.blade, spec.signRow);
+  } else if (kind === 'gate') {
+    boxFaces(gf, 'roof', midX, lintelY0 + 0.1, 0.16, span + 0.3, 0.2, 0.26, { back: false, base: 0x42464c });
+    boxFaces(gf, 'roof', ix0 + 0.15, stepH + 0.45, 0.12, 0.14, 0.9, 0.14, { back: false, bottom: false, base: 0xe6b420 });
+  } else {
+    boxFaces(gf, 'roof', midX, lintelY0 + 0.1, 0.12, span + 0.2, 0.2, 0.2, { back: false, base: 0x4e5256 });
+  }
+}
+
+/**
+ * Applies Kuroshio ground floors around every edge of a plan: recessed fronts on the road side
+ * and open corner sides, plinth + darkened slabs + shadow ledge + deterministic props everywhere else.
+ * @param {MeshBuilder} b @param {MeshBuilder} gf @param {import('./building-plans.js').Plan} plan
+ * @param {number} top @param {number} wallBase @param {number} seed @param {string | null | undefined} style
+ * @param {[boolean, boolean] | undefined} sides @param {import('./ground-floors.js').GroundFrontKind | undefined} forceFront
+ * @param {boolean} useEx
+ */
+function buildKuroshioGround(b, gf, plan, top, wallBase, seed, style, sides, forceFront, useEx) {
+  const { pts, edges, round } = plan;
+  const n = pts.length;
+  let propBudget = 8;
+  for (let i = 0; i < n; i++) {
+    if (round[i]) continue;
+    const a = pts[i];
+    const c = pts[(i + 1) % n];
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < 0.25) continue;
+    const edge = edges[i];
+    const isCorner = (edge === 'left' && !!sides?.[0] && len >= 4.0) || (edge === 'right' && !!sides?.[1] && len >= 4.0);
+    if (edge === 'front' || isCorner) {
+      const faceIdx = edge === 'front' ? 0 : edge === 'left' ? 1 : 2;
+      const kind = forceFront ?? selectGroundFront(seed, style, faceIdx);
+      pushEdge(b, a, c);
+      if (gf !== b) pushEdge(gf, a, c);
+      recessedFrontEx(b, gf, kind, len, top, wallBase, seed + faceIdx * 31, useEx);
+      if (gf !== b) gf.pop();
+      b.pop();
+    } else {
+      const maxHere = len >= 4.0 ? Math.min(propBudget, len > 18 ? 3 : 2) : 0;
+      propBudget -= drawBaseSegment(b, gf, a, c, top, wallBase, seed, i, maxHere);
+    }
+  }
+  for (const arc of plan.cornerArcs) curvedGroundCorner(b, arc, top, wallBase, seed);
 }
 
 /**
@@ -1005,10 +1431,10 @@ function capRing(b, key, pts, y, base, up = true, center, open = false) {
  * and optional curved corner shopfronts.
  * @param {MeshBuilder} b @param {string} key @param {import('./building-plans.js').Plan} plan
  * @param {number} y0 @param {number} y1 @param {number} u0 @param {number} v0 @param {number} base
- * @param {{ front0?: number, skipRoundGround?: boolean, capTop?: boolean, topColor?: number, underShade?: boolean }} [opts]
+ * @param {{ front0?: number, all0?: number, skipRoundGround?: boolean, capTop?: boolean, topColor?: number, underShade?: boolean }} [opts]
  */
 function extrudePlan(b, key, plan, y0, y1, u0, v0, base, opts = {}) {
-  const { front0 = 0, skipRoundGround = false, capTop = true, topColor = 0x4a4c50, underShade = false } = opts;
+  const { front0 = 0, all0 = 0, skipRoundGround = false, capTop = true, topColor = 0x4a4c50, underShade = false } = opts;
   const pts = plan.pts;
   let acc = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -1017,8 +1443,8 @@ function extrudePlan(b, key, plan, y0, y1, u0, v0, base, opts = {}) {
     const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
     if (len > 1e-4) {
       const edge = plan.edges[i];
-      const openGround = y0 < 0.05 && front0 > 0 && (edge === 'front' || (skipRoundGround && plan.round[i]));
-      const sy0 = openGround ? front0 : y0;
+      const openGround = y0 < 0.05 && (all0 > 0 || (front0 > 0 && (edge === 'front' || (skipRoundGround && plan.round[i]))));
+      const sy0 = openGround ? (all0 > 0 ? all0 : front0) : y0;
       const uv = [u0 + acc / FACADE, v0 + sy0 / FACADE, u0 + (acc + len) / FACADE, v0 + y1 / FACADE];
       shadedWall(b, key, a[0], a[1], c[0], c[1], sy0, y1, uv, base, { groundShade: sy0 < 0.2, underShade, topLight: false });
     }
@@ -1372,8 +1798,9 @@ function tubeSeg(b, key, a, c, r0, r1, sides, base, opts = {}) {
  * Rounded 6-step apartment stair tower front with a lit vertical glass strip and roof cap.
  * @param {MeshBuilder} b @param {MeshBuilder} fine @param {number} sx @param {number} sw
  * @param {number} zWall @param {number} y0 @param {number} y1 @param {number} out @param {number} wallBase
+ * @param {boolean} [cap] @param {string} [wallKey]
  */
-function roundStairTower(b, fine, sx, sw, zWall, y0, y1, out, wallBase, cap = false) {
+function roundStairTower(b, fine, sx, sw, zWall, y0, y1, out, wallBase, cap = false, wallKey = 'wallFlat') {
   const steps = 6;
   const hw = sw * 0.5;
   /** @type {V2[]} */
@@ -1388,7 +1815,7 @@ function roundStairTower(b, fine, sx, sw, zWall, y0, y1, out, wallBase, cap = fa
     const c = arc[i + 1];
     const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
     const uv = [3 / 8 + acc / FACADE, y0 / FACADE, 3 / 8 + (acc + len) / FACADE, y1 / FACADE];
-    shadedWall(b, 'wallFlat', a[0], a[1], c[0], c[1], y0, y1, uv, wallBase, { groundShade: y0 < 0.2, topLight: true });
+    shadedWall(b, wallKey, a[0], a[1], c[0], c[1], y0, y1, uv, wallBase, { groundShade: y0 < 0.2, topLight: true });
     acc += len;
   }
   const lit = shadeRgb(0xffe8b4, 1.0);
@@ -1659,35 +2086,45 @@ function towerCrown(b, design, plan, y, base, sides) {
 
 /**
  * Unified body shell for towers, blocks and apartments using `Plan` rings.
- * @param {MeshBuilder} b @param {string} key @param {import('./building-plans.js').Plan} groundPlan
+ * @param {MeshBuilder} b @param {MeshBuilder} gf @param {string} key @param {import('./building-plans.js').Plan} groundPlan
  * @param {import('./building-plans.js').Plan} upperPlan @param {number} y0 @param {number} y1
  * @param {number} u0 @param {number} v0 @param {number} wallBase @param {number} floor0
  * @param {boolean} downtown @param {ReturnType<typeof makeRng>} rng @param {number} seed
+ * @param {{ useKuroshio?: boolean, extended?: boolean, style?: string | null, sides?: [boolean, boolean], forceFront?: import('./ground-floors.js').GroundFrontKind }} [gfOpts]
  */
-function body(b, key, groundPlan, upperPlan, y0, y1, u0, v0, wallBase, floor0, downtown, rng, seed) {
+function body(b, gf, key, groundPlan, upperPlan, y0, y1, u0, v0, wallBase, floor0, downtown, rng, seed, gfOpts) {
   const splitY = upperPlan.bay ? 4.5 : upperPlan.step ? GROUND_FLOOR : 0;
   const hasSplit = y0 < 0.05 && splitY > 0 && y1 > splitY + 0.1;
+  const useGf = !!gfOpts?.useKuroshio && y0 < 0.05 && floor0 > 0;
+  const all0 = useGf ? floor0 : 0;
   if (hasSplit) {
-    extrudePlan(b, key, groundPlan, y0, splitY, u0, v0, wallBase, { front0: floor0, skipRoundGround: floor0 > 0, capTop: false, underShade: true });
+    extrudePlan(b, key, groundPlan, y0, splitY, u0, v0, wallBase, { front0: floor0, all0, skipRoundGround: floor0 > 0, capTop: false, underShade: true });
     extrudePlan(b, key, upperPlan, splitY, y1, u0, v0, wallBase, { capTop: true, underShade: true });
     if (upperPlan.bay) baySoffit(b, upperPlan, splitY, wallBase);
     if (upperPlan.step) stepTerrace(b, upperPlan, splitY, 0x585a5e);
   } else {
-    extrudePlan(b, key, groundPlan, y0, y1, u0, v0, wallBase, { front0: floor0, skipRoundGround: floor0 > 0, capTop: true, underShade: true });
+    extrudePlan(b, key, groundPlan, y0, y1, u0, v0, wallBase, { front0: floor0, all0, skipRoundGround: floor0 > 0, capTop: true, underShade: true });
   }
   if (y0 < 0.05 && floor0 > 0) {
-    recessedGroundFloor(b, rng, groundPlan.frontStraight[0], groundPlan.frontStraight[1], groundPlan.frontZ, 0.55, floor0, downtown, wallBase, 0.45, seed);
-    for (const arc of groundPlan.cornerArcs) curvedGroundCorner(b, arc, floor0, wallBase, seed);
+    if (useGf) {
+      buildKuroshioGround(b, gf, groundPlan, floor0, wallBase, seed, gfOpts?.style, gfOpts?.sides, gfOpts?.forceFront, gfOpts?.extended ?? KUROSHIO);
+    } else {
+      recessedGroundFloor(b, rng, groundPlan.frontStraight[0], groundPlan.frontStraight[1], groundPlan.frontZ, 0.55, floor0, downtown, wallBase, 0.45, seed);
+      for (const arc of groundPlan.cornerArcs) curvedGroundCorner(b, arc, floor0, wallBase, seed);
+    }
   }
 }
 
 /**
  * Offices, apartment blocks and towers with shaped plans, setbacks, relief, balconies, fire stairs and crowns.
- * @param {MeshBuilder} b @param {MeshBuilder} fine @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
+ * @param {MeshBuilder} b @param {MeshBuilder} fine @param {MeshBuilder} gf @param {ReturnType<typeof makeRng>} rng
+ * @param {Building} bd @param {number} hw @param {number} hd
+ * @param {{ forceFront?: import('./ground-floors.js').GroundFrontKind, forceKuroshio?: boolean, extended?: boolean, style?: string | null }} [opts]
  */
-function office(b, fine, rng, bd, hw, hd) {
+function office(b, fine, gf, rng, bd, hw, hd, opts) {
   const h = Math.max(2, Math.round(bd.h / 3)) * 3 + 0.4;
-  const style = cityStyle(bd.x, bd.z);
+  const style = opts?.style !== undefined ? opts.style : cityStyle(bd.x, bd.z);
+  const useKuroshio = opts?.forceKuroshio ?? KUROSHIO;
   const tower = bd.kind === 'tower';
   const apt = bd.kind === 'apartment';
   const half = bd.seed % 2 === 0;
@@ -1700,15 +2137,16 @@ function office(b, fine, rng, bd, hw, hd) {
   const u0 = rng.int(0, 7) / 8;
   const v0 = rng.int(0, 7) / 8;
   const inTown = style !== null || (bd.x === 0 && bd.z === 0 && bd.y === 0);
-  const floor0 = inTown ? Math.min(GROUND_FLOOR, h) : 0;
+  const floor0 = inTown ? Math.min(useKuroshio ? BASE_HEIGHT : GROUND_FLOOR, h) : 0;
   const downtown = style === 'downtown';
+  const gfOpts = { useKuroshio, extended: opts?.extended ?? KUROSHIO, style, sides: bd.sides, forceFront: opts?.forceFront };
 
   if (tower) {
     const plan = makePlan(hw, hd, bd.seed, { isTower: true });
     const y1 = Math.max(floor0 + 3, Math.round((h * 0.55) / 3) * 3 + 0.4);
     const y2 = Math.max(y1 + 3, Math.round((h * 0.82) / 3) * 3 + 0.4);
     const baseH = y1 < h - 3 ? y1 : h;
-    body(b, front, plan, plan, 0, baseH, u0, v0, wallBase, floor0, downtown, rng, bd.seed);
+    body(b, gf, front, plan, plan, 0, baseH, u0, v0, wallBase, floor0, downtown, rng, bd.seed, gfOpts);
 
     const spanF = plan.frontStraight[1] - plan.frontStraight[0];
     const np = Math.max(2, Math.floor(spanF / 6) + 1);
@@ -1748,7 +2186,7 @@ function office(b, fine, rng, bd, hw, hd) {
     if (baseH < h && y2 > baseH) {
       b.push(0, baseH, 0);
       fine.push(0, baseH, 0);
-      body(b, front, tier2Plan, tier2Plan, 0, midH, u0, v0, tint(), 0, downtown, rng, bd.seed);
+      body(b, gf, front, tier2Plan, tier2Plan, 0, midH, u0, v0, tint(), 0, downtown, rng, bd.seed);
       const t2Poly = planVisiblePolyline(tier2Plan, bd.sides);
       const t2Step = midH > 30 ? 12 : 9;
       for (let y = t2Step; y < midH - 0.5; y += t2Step) ringLedge(fine, 'roof', t2Poly, y, 0.22, 0.15, trimBase, false, false);
@@ -1762,7 +2200,7 @@ function office(b, fine, rng, bd, hw, hd) {
     fine.push(0, topY, 0);
     const crownY = baseH < h ? (topY === baseH ? h - baseH : topH) : baseH;
     if (baseH < h) {
-      body(b, front, topPlan, topPlan, 0, crownY, u0, v0, tint(), 0, downtown, rng, bd.seed);
+      body(b, gf, front, topPlan, topPlan, 0, crownY, u0, v0, tint(), 0, downtown, rng, bd.seed);
       const t3Poly = planVisiblePolyline(topPlan, bd.sides);
       for (let y = 12; y < crownY - 0.5; y += 12) ringLedge(fine, 'roof', t3Poly, y, 0.22, 0.15, trimBase, false, false);
     }
@@ -1793,9 +2231,9 @@ function office(b, fine, rng, bd, hw, hd) {
       bounds: { x0: sx0, x1: sx1, z0: -hd, z1: sz1 },
     })
     : null;
-  body(b, front, groundPlan, upperPlan, 0, lowerH, u0, v0, wallBase, floor0, downtown, rng, bd.seed);
+  body(b, gf, front, groundPlan, upperPlan, 0, lowerH, u0, v0, wallBase, floor0, downtown, rng, bd.seed, gfOpts);
   if (setPlan) {
-    body(b, front, setPlan, setPlan, lowerH, base, u0, v0, wallBase, 0, downtown, rng, bd.seed);
+    body(b, gf, front, setPlan, setPlan, lowerH, base, u0, v0, wallBase, 0, downtown, rng, bd.seed);
     terraceDetails(fine, upperPlan, setPlan, lowerH, bd.seed, bd.sides);
   }
 
@@ -1810,9 +2248,17 @@ function office(b, fine, rng, bd, hw, hd) {
     const x1 = sx + sw / 2;
     const lowOut = 0.52;
     const hiOut = upperPlan.bay ? 0.28 : 0.85;
-    roundStairTower(b, fine, sx, sw, hd, 0, Math.min(4.5, lowerH), lowOut, wallBase, lowerH <= 4.5);
-    if (lowerH > 4.5) {
-      roundStairTower(b, fine, sx, sw, fz, 4.5, lowerH + 1.1, hiOut, wallBase, true);
+    if (useKuroshio && floor0 > 0) {
+      const stairBaseTop = Math.min(floor0, lowerH);
+      roundStairTower(b, fine, sx, sw, hd, 0, stairBaseTop, lowOut, _c.set(wallBase).multiplyScalar(SLAB_SHADE).getHex(), lowerH <= floor0, 'roof');
+      if (lowerH > floor0) {
+        roundStairTower(b, fine, sx, sw, fz, floor0, lowerH + 1.1, hiOut, wallBase, true, 'wallFlat');
+      }
+    } else {
+      roundStairTower(b, fine, sx, sw, hd, 0, Math.min(4.5, lowerH), lowOut, wallBase, lowerH <= 4.5);
+      if (lowerH > 4.5) {
+        roundStairTower(b, fine, sx, sw, fz, 4.5, lowerH + 1.1, hiOut, wallBase, true);
+      }
     }
     if (upperPlan.kind === 'round' || upperPlan.kind === 'corner') {
       const aPoly = planVisiblePolyline(upperPlan, bd.sides);
@@ -2311,36 +2757,70 @@ function sign(b, rng, bd, hw, hd, h, tight = false) {
 /**
  * A narrow shophouse: ground floor set back 0.6 m under a lintel with side piers, box signboard
  * 0.3 m deep on brackets, awning with drop front and side cheeks, and a first-floor balcony on
- * one in three.
- * @param {MeshBuilder} b @param {ReturnType<typeof makeRng>} rng @param {Building} bd @param {number} hw @param {number} hd
+ * one in three. On Kuroshio, uses the extended recessed fronts and corner side fronts.
+ * @param {MeshBuilder} b @param {MeshBuilder} gf @param {ReturnType<typeof makeRng>} rng @param {Building} bd
+ * @param {number} hw @param {number} hd
+ * @param {{ forceFront?: import('./ground-floors.js').GroundFrontKind, forceKuroshio?: boolean, extended?: boolean, style?: string | null }} [opts]
  */
-function shophouse(b, rng, bd, hw, hd) {
+function shophouse(b, gf, rng, bd, hw, hd, opts) {
   const h = Math.max(6, Math.round(bd.h / 3) * 3) + 0.4;
   const wallCol = tileTint(rng);
   const u0 = rng.int(0, 7) / 8;
   const v0 = rng.int(0, 7) / 8;
-  walls(b, 'wallTile', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE], wallCol, { front0: 4.2, underShade: true });
+  const useKuroshio = opts?.forceKuroshio ?? KUROSHIO;
+  const useEx = opts?.extended ?? KUROSHIO;
+  const style = opts?.style !== undefined ? opts.style : cityStyle(bd.x, bd.z);
+  walls(b, 'wallTile', hw, hd, h, (len, hh) => [u0, v0, u0 + len / FACADE, v0 + hh / FACADE], wallCol, { front0: 4.2, all0: useKuroshio ? 4.2 : 0, underShade: true });
   b.setColor(0x4a4c50);
   b.quad('roof', [hw, h, -hd], [-hw, h, -hd], [-hw, h, hd], [hw, h, hd]);
 
-  recessedGroundFloor(b, rng, -hw, hw, hd, 0.6, 4.2, false, wallCol, 0.42, bd.seed);
+  if (useKuroshio) {
+    const fKind = opts?.forceFront ?? selectGroundFront(bd.seed, style, 0);
+    pushEdge(b, [-hw, hd], [hw, hd]);
+    if (gf !== b) pushEdge(gf, [-hw, hd], [hw, hd]);
+    recessedFrontEx(b, gf, fKind, bd.w, 4.2, wallCol, bd.seed, useEx);
+    if (gf !== b) gf.pop();
+    b.pop();
+    /** @type {[V2, V2, boolean | undefined, number][]} */
+    const other = [
+      [[hw, hd], [hw, -hd], bd.sides?.[1], 2],
+      [[hw, -hd], [-hw, -hd], false, 3],
+      [[-hw, -hd], [-hw, hd], bd.sides?.[0], 1],
+    ];
+    for (const [ea, ec, corner, fi] of other) {
+      if (corner) {
+        const ck = opts?.forceFront ?? selectGroundFront(bd.seed, style, fi);
+        pushEdge(b, ea, ec);
+        if (gf !== b) pushEdge(gf, ea, ec);
+        recessedFrontEx(b, gf, ck, Math.hypot(ec[0] - ea[0], ec[1] - ea[1]), 4.2, wallCol, bd.seed + fi * 31, useEx);
+        if (gf !== b) gf.pop();
+        b.pop();
+      } else {
+        drawBaseSegment(b, gf, ea, ec, 4.2, wallCol, bd.seed, fi, 0);
+      }
+    }
+  } else {
+    recessedGroundFloor(b, rng, -hw, hw, hd, 0.6, 4.2, false, wallCol, 0.42, bd.seed);
+  }
 
   const i = Math.max(0, bd.sign) % 8;
-  const sw = Math.min(bd.w - 0.7, 6.2) / 2;
-  for (const bx of [-sw * 0.7, sw * 0.7]) {
-    boxFaces(b, 'roof', bx, 3.65, hd + 0.11, 0.1, 0.1, 0.22, { back: false, base: 0x383a3e });
-  }
-  boxFaces(b, 'roof', 0, 3.72, hd + 0.33, sw * 2, 0.78, 0.3, { front: false, base: 0x303236 });
-  b.setColor(0xffffff);
-  b.quad('shopsign', [-sw, 3.33, hd + 0.49], [sw, 3.33, hd + 0.49], [sw, 4.11, hd + 0.49], [-sw, 4.11, hd + 0.49], shopSignUv(i));
+  if (!useKuroshio) {
+    const sw = Math.min(bd.w - 0.7, 6.2) / 2;
+    for (const bx of [-sw * 0.7, sw * 0.7]) {
+      boxFaces(b, 'roof', bx, 3.65, hd + 0.11, 0.1, 0.1, 0.22, { back: false, base: 0x383a3e });
+    }
+    boxFaces(b, 'roof', 0, 3.72, hd + 0.33, sw * 2, 0.78, 0.3, { front: false, base: 0x303236 });
+    b.setColor(0xffffff);
+    b.quad('shopsign', [-sw, 3.33, hd + 0.49], [sw, 3.33, hd + 0.49], [sw, 4.11, hd + 0.49], [-sw, 4.11, hd + 0.49], shopSignUv(i));
 
-  const aw0 = -hw + 0.42;
-  const aw1 = hw - 0.42;
-  b.setColor(rng.pick(AWNING_TINTS));
-  b.quad('awning', [aw0, 3.05, hd], [aw1, 3.05, hd], [aw1, 2.72, hd + 0.58], [aw0, 2.72, hd + 0.58], [0, 0, bd.w / 2, 1]);
-  b.quad('awning', [aw0, 2.72, hd + 0.58], [aw1, 2.72, hd + 0.58], [aw1, 2.42, hd + 0.58], [aw0, 2.42, hd + 0.58], [0, 0, bd.w / 2, 0.35]);
-  b.tri('awning', [aw0, 3.05, hd], [aw0, 2.72, hd + 0.58], [aw0, 2.42, hd], [0, 0], [1, 0], [0, 1]);
-  b.tri('awning', [aw1, 3.05, hd], [aw1, 2.42, hd], [aw1, 2.72, hd + 0.58], [0, 0], [0, 1], [1, 0]);
+    const aw0 = -hw + 0.42;
+    const aw1 = hw - 0.42;
+    b.setColor(rng.pick(AWNING_TINTS));
+    b.quad('awning', [aw0, 3.05, hd], [aw1, 3.05, hd], [aw1, 2.72, hd + 0.58], [aw0, 2.72, hd + 0.58], [0, 0, bd.w / 2, 1]);
+    b.quad('awning', [aw0, 2.72, hd + 0.58], [aw1, 2.72, hd + 0.58], [aw1, 2.42, hd + 0.58], [aw0, 2.42, hd + 0.58], [0, 0, bd.w / 2, 0.35]);
+    b.tri('awning', [aw0, 3.05, hd], [aw0, 2.72, hd + 0.58], [aw0, 2.42, hd], [0, 0], [1, 0], [0, 1]);
+    b.tri('awning', [aw1, 3.05, hd], [aw1, 2.42, hd], [aw1, 2.72, hd + 0.58], [0, 0], [0, 1], [1, 0]);
+  }
 
   if (bd.seed % 3 === 0 && h > 6) {
     const bw = Math.min(bd.w - 0.8, 5.2);
@@ -2356,12 +2836,14 @@ function shophouse(b, rng, bd, hw, hd) {
     b.quad('sign', [sx + 0.03, 4.55, hd + 0.75], [sx + 0.03, 4.55, hd + 0.15], [sx + 0.03, Math.min(h - 0.2, 6.95), hd + 0.15], [sx + 0.03, Math.min(h - 0.2, 6.95), hd + 0.75], signUv(n));
     b.quad('sign', [sx - 0.03, 4.55, hd + 0.15], [sx - 0.03, 4.55, hd + 0.75], [sx - 0.03, Math.min(h - 0.2, 6.95), hd + 0.75], [sx - 0.03, Math.min(h - 0.2, 6.95), hd + 0.15], signUv(n));
   }
-  if (i === 1) {
-    b.setColor(0xff3a1e);
-    for (const sx of [-hw + 0.65, hw - 0.65]) b.box('band', sx, 2.0, hd + 0.34, 0.36, 0.52, 0.34);
-  } else if (bd.seed % 4 === 2) {
-    b.setColor(0xd8402a);
-    for (const sx of [-0.8, 0.8]) b.box('band', sx, 1.9, hd + 0.26, 0.3, 0.45, 0.3);
+  if (!useKuroshio) {
+    if (i === 1) {
+      b.setColor(0xff3a1e);
+      for (const sx of [-hw + 0.65, hw - 0.65]) b.box('band', sx, 2.0, hd + 0.34, 0.36, 0.52, 0.34);
+    } else if (bd.seed % 4 === 2) {
+      b.setColor(0xd8402a);
+      for (const sx of [-0.8, 0.8]) b.box('band', sx, 1.9, hd + 0.26, 0.3, 0.45, 0.3);
+    }
   }
   let ac = 0;
   for (let y = 4.9; y < h - 1.5 && ac < 3; y += 3) {

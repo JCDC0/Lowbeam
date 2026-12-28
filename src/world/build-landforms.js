@@ -6,7 +6,7 @@
  */
 
 import * as THREE from 'three';
-import { psxBasic, psxLambert } from '../render/psx.js';
+import { psxBasic, psxLambert, psxUniforms } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { FOLIAGE_TILES, foliageAtlas, foliageUv } from '../render/foliage.js';
 import { canvasTexture, makeCanvas } from '../render/textures.js';
@@ -322,11 +322,14 @@ function buildGlowMesh(glows) {
   mat.onBeforeCompile = (shader, renderer) => {
     origPatch.call(mat, shader, renderer);
     shader.uniforms.uLandformTime = uTime;
+    // Only a `lit` material brings the lamps' light along.
+    const bare = !/uniform float uLamp;/.test(shader.fragmentShader);
+    shader.uniforms.uLamp = psxUniforms.uLamp;
     shader.vertexShader = `attribute vec2 aBlink;\nvarying vec2 vBlink;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
       '#include <begin_vertex>\nvBlink = aBlink;',
     );
-    shader.fragmentShader = `uniform float uLandformTime;\nvarying vec2 vBlink;\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `${bare ? 'uniform float uLamp;\n' : ''}uniform float uLandformTime;\nvarying vec2 vBlink;\n${shader.fragmentShader}`.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
         diffuseColor.rgb *= mix(0.28, 1.0, uLamp);

@@ -457,13 +457,13 @@ function besideLot(pad, x, z) {
   const dx = x - pad.cx;
   const dz = z - pad.cz;
   const u = dx * pad.ux + dz * pad.uz;
-  return Math.abs(dx * pad.vx + dz * pad.vz) < pad.hd + 3 && u > -pad.hw - (pad.lot?.slope ? PIT_IN : LOT_IN) && u < pad.hw + LOT_OUT;
+  return Math.abs(dx * pad.vx + dz * pad.vz) < pad.hd + 3 && u > -pad.hw - (pad.lot?.slope || pad.station?.serviceArea ? PIT_IN : LOT_IN) && u < pad.hw + LOT_OUT;
 }
 
 /** Turns the first rails after a breaker's lot in from the fence. @param {RailSlot} slot @param {import('./ground.js').Pad[]} aprons */
 function flare(slot, aprons) {
   for (const pad of aprons) {
-    if (!pad.breaker && !('lot' in pad && pad.road.def.cls === 'expressway')) continue;
+    if (!pad.breaker && !('lot' in pad && pad.road.def.cls === 'expressway') && !(pad.station?.serviceArea && pad.road.def.cls === 'expressway')) continue;
     const dx = slot.x - pad.cx;
     const dz = slot.z - pad.cz;
     const t = (dx * pad.ux + dz * pad.uz - pad.hw - LOT_OUT) / FLARE.run;
@@ -488,13 +488,13 @@ function flare(slot, aprons) {
 function makeRailSlot(ground, hit, x, z, y, yaw, chunk, want, open, outDir, own, rise = 0) {
   let blocked = open;
   if (!blocked) {
-    blocked = ground.pads.some((pad) => padDistance(pad, x, z) < 7) || ground.aprons.some((pad) => besideLot(pad, x, z)) || ground.lots.some((pad) => (pad.road.def.cls === 'expressway' ? besideLot(pad, x, z) : padDistance(pad, x, z) < 2));
+    blocked = ground.pads.some((pad) => (pad.road.def.cls === 'expressway' ? besideLot(pad, x, z) : padDistance(pad, x, z) < 7)) || ground.aprons.some((pad) => besideLot(pad, x, z)) || ground.lots.some((pad) => (pad.road.def.cls === 'expressway' ? besideLot(pad, x, z) : padDistance(pad, x, z) < 2));
   }
   if (!blocked) {
     const nz = ground.roads.query(x, z, hit, SKIRT);
     if (nz && hit.road !== own && hit.road.def.cls !== 'expressway') blocked = true;
   }
-  return flare(flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir, rise }, ground.aprons), ground.lots);
+  return flare(flare(flare({ x, z, y, yaw, len: SEGMENT, chunk, want, blocked, outDir, rise }, ground.aprons), ground.lots), ground.pads);
 }
 
 /** A sidewalk's edge gets a rail where the ground beside it lies more than `drop` meters lower, in pieces of `len`. */

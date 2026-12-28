@@ -57,7 +57,7 @@ export function packMap(ground, scatter) {
   const { fields, harbors, okuyama, resort, fences } = scatter;
   return {
     ground: { ...ground },
-    scatter: { ...scatter, trees, fields: plain(fields), harbors: plain(harbors), okuyama: plain(okuyama), resort: plain(resort), fences: { ...fences, steps: [] } },
+    scatter: { ...scatter, trees, fields: plain(fields), harbors: harbors && { ...plain(harbors), isles: plain(harbors.isles) }, okuyama: plain(okuyama), resort: plain(resort), fences: { ...fences, steps: [] } },
   };
 }
 

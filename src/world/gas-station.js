@@ -16,7 +16,7 @@ import * as THREE from 'three';
 import { MeshBuilder } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
-import { canvasTexture, makeCanvas, shopTexture } from '../render/textures.js';
+import { canvasTexture, makeCanvas, parkingTexture, shopTexture } from '../render/textures.js';
 import { FONT, heavyText } from '../render/fonts.js';
 import { CarModel } from '../vehicles/models.js';
 import { CARS } from '../vehicles/specs.js';
@@ -26,8 +26,10 @@ import { padPoint } from './scatter.js';
 /** @typedef {[number, number, number]} V3 */
 
 const BRAND = {
-  kitsune: { color: 0xe2561a, css: '#e2561a', dark: '#8a2e0a', name: 'KITSUNE', jp: 'きつね石油' },
-  hoshi: { color: 0x1f4fb8, css: '#1f4fb8', dark: '#0d2a66', name: 'HOSHI', jp: 'ほし石油' },
+  kitsune: { color: 0xe2561a, css: '#e2561a', dark: '#8a2e0a', fasciaBg: '#f2f4f6', name: 'KITSUNE', jp: 'きつね石油' },
+  hoshi: { color: 0x1f4fb8, css: '#1f4fb8', dark: '#0d2a66', fasciaBg: '#f2f4f6', name: 'HOSHI', jp: 'ほし石油' },
+  kaze: { color: 0x0b7ec8, css: '#0b7ec8', dark: '#064775', fasciaBg: '#f4f8fc', name: 'KAZE', jp: 'かぜ石油' },
+  daruma: { color: 0xc82328, css: '#c82328', dark: '#751014', fasciaBg: '#f6efe0', name: 'DARUMA', jp: 'だるま石油' },
 };
 const TENT = [0xc8202a, 0xe8e8e8, 0x1d4fb0];
 const JP = FONT.jp;
@@ -50,8 +52,48 @@ function uvOf(name) {
   return [x / ATLAS, 1 - (y + h) / ATLAS, (x + w) / ATLAS, 1 - y / ATLAS];
 }
 
-/** The brand's emblem: a fox head or a star. @param {CanvasRenderingContext2D} g */
+/** The brand's emblem: fox head, star, wind gust, or daruma face. @param {CanvasRenderingContext2D} g */
 function emblem(g, brand, cx, cy, s) {
+  if (brand === 'kaze') {
+    g.save();
+    g.strokeStyle = g.fillStyle;
+    g.lineWidth = Math.max(2, s * 0.14);
+    g.lineCap = 'round';
+    for (const [ry, x0, x1, curl] of [[-0.28, -0.56, 0.44, -0.2], [0.02, -0.62, 0.58, 0.22], [0.32, -0.44, 0.34, 0.16]]) {
+      g.beginPath();
+      g.moveTo(cx + x0 * s, cy + ry * s);
+      g.quadraticCurveTo(cx + (x0 + x1) * 0.5 * s, cy + (ry - 0.08) * s, cx + x1 * s, cy + ry * s);
+      g.quadraticCurveTo(cx + (x1 + 0.14) * s, cy + (ry + curl) * s, cx + (x1 - 0.12) * s, cy + (ry + curl) * s);
+      g.stroke();
+    }
+    g.restore();
+    return;
+  }
+  if (brand === 'daruma') {
+    const face = g.fillStyle;
+    g.beginPath();
+    g.ellipse(cx, cy, s * 0.54, s * 0.6, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = BRAND.daruma.css;
+    g.beginPath();
+    g.ellipse(cx, cy - s * 0.06, s * 0.4, s * 0.29, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#f6efe0';
+    g.beginPath();
+    g.ellipse(cx, cy - s * 0.06, s * 0.34, s * 0.23, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#1b1616';
+    g.fillRect(cx - s * 0.24, cy - s * 0.18, s * 0.18, s * 0.06);
+    g.fillRect(cx + s * 0.06, cy - s * 0.18, s * 0.18, s * 0.06);
+    g.beginPath();
+    g.arc(cx - s * 0.15, cy - s * 0.02, s * 0.07, 0, Math.PI * 2);
+    g.arc(cx + s * 0.15, cy - s * 0.02, s * 0.07, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#e0b02c';
+    g.fillRect(cx - s * 0.24, cy + s * 0.34, s * 0.48, s * 0.07);
+    g.fillStyle = face;
+    return;
+  }
   g.beginPath();
   if (brand === 'kitsune') {
     for (const [x, y] of [[-0.55, -0.6], [-0.25, -0.1], [0.25, -0.1], [0.55, -0.6], [0.5, 0.15], [0, 0.6], [-0.5, 0.15]]) g.lineTo(cx + x * s, cy + y * s);
@@ -269,10 +311,10 @@ function brandTextures(brand) {
   }
   const atlas = canvasTexture(c);
 
-  // The fascia band: white, a brand stripe along the bottom, the emblem and the name every 9 m.
+  // The fascia band: white (or cream for daruma), a brand stripe along the bottom, emblem and name every 9 m.
   const f = makeCanvas(256, 64);
   const fg = /** @type {CanvasRenderingContext2D} */ (f.getContext('2d'));
-  fg.fillStyle = '#f2f4f6';
+  fg.fillStyle = B.fasciaBg;
   fg.fillRect(0, 0, 256, 64);
   fg.fillStyle = B.css;
   fg.fillRect(0, 46, 256, 18);
@@ -361,6 +403,58 @@ function band(b, key, x0, x1, z0, z1, y0, y1, out = 0.03) {
   facing(b, key, (x0 + x1) / 2, y0, y1, z1 + out, w, 1, [0, 0, w / 9, 1]);
   sideways(b, key, x1 + out, y0, y1, z0, z1, 1, [0, 0, d / 9, 1]);
   sideways(b, key, x0 - out, y0, y1, z0, z1, -1, [0, 0, d / 9, 1]);
+}
+
+/** Shared 256 by 128 canvas texture for service-area food hall signs and coastal map board. */
+let saTex = null;
+function serviceAreaTexture() {
+  if (saTex) return saTex;
+  const c = makeCanvas(256, 128);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  // Top half: food hall sign
+  g.fillStyle = '#242220';
+  g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#e8962c';
+  g.fillRect(0, 52, 256, 12);
+  g.fillStyle = '#fff4dc';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `bold 24px ${JP}`;
+  g.fillText('フードコート', 92, 27);
+  g.font = `12px ${FONT.display}`;
+  heavyText(g, 'FOOD HALL', 202, 28, 12, 92);
+  // Bottom half: coastal area map panel
+  g.fillStyle = '#1b3a5c';
+  g.fillRect(0, 64, 256, 64);
+  g.fillStyle = '#3d6b42';
+  g.beginPath();
+  g.moveTo(16, 118);
+  g.lineTo(24, 78);
+  g.lineTo(132, 72);
+  g.lineTo(188, 92);
+  g.lineTo(162, 118);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#4e7a4f';
+  g.beginPath();
+  g.arc(198, 108, 18, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = '#f2c51c';
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(28, 106);
+  g.quadraticCurveTo(96, 86, 168, 98);
+  g.stroke();
+  g.fillStyle = '#ff4430';
+  g.beginPath();
+  g.arc(112, 94, 4, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = '#ffffff';
+  g.font = `9px ${FONT.display}`;
+  g.textAlign = 'right';
+  g.fillText('AREA MAP', 246, 78);
+  saTex = canvasTexture(c);
+  return saTex;
 }
 
 /**
@@ -544,6 +638,58 @@ function buildStation(st, grid) {
     b.quad('lamp', [fx - 0.5, 8.9, f.v + dir * 0.26], [fx + 0.5, 8.9, f.v + dir * 0.26], [fx + 0.5, 9.3, f.v + dir * 0.26], [fx - 0.5, 9.3, f.v + dir * 0.26]);
     b.quad('lamp', [fx + 0.5, 8.9, f.v + dir * 0.26], [fx - 0.5, 8.9, f.v + dir * 0.26], [fx - 0.5, 9.3, f.v + dir * 0.26], [fx + 0.5, 9.3, f.v + dir * 0.26]);
   }
+  if (L.foodHall) {
+    const fh = L.foodHall;
+    const fx = U(fh.u);
+    const ffz = fh.v - fh.d / 2;
+    b.box('white', fx, fh.h / 2, fh.v, fh.w, fh.h, fh.d);
+    b.box('wood', fx, fh.h * 0.48, ffz - 0.04, fh.w - 0.4, 0.26, 0.12);
+    facing(b, 'shop', fx, 0.15, fh.h - 1.15, ffz - 0.05, fh.w - 1.4, -1, [0, 0, (fh.w - 1.4) / 4, 1]);
+    for (let x = -fh.w / 2 + 0.7; x <= fh.w / 2 - 0.65; x += (fh.w - 1.4) / 4) {
+      b.box('dark', fx + x, (fh.h - 1.0) / 2, ffz - 0.07, 0.14, fh.h - 1.0, 0.1);
+    }
+    b.box('wood', fx, fh.h - 0.6, ffz - 0.65, fh.w + 0.4, 0.24, 1.3);
+    b.box('dark', fx, fh.h + 0.36, fh.v, fh.w + 0.3, 0.72, fh.d + 0.3);
+    facing(b, 'sa', fx, fh.h + 0.02, fh.h + 0.68, ffz - 0.18, Math.min(8.4, fh.w - 1.2), -1, [0, 0.5, 1, 1]);
+    b.box('steel', fx - fh.w * 0.22, fh.h + 1.0, fh.v + 0.9, 1.8, 0.62, 1.2);
+  }
+  if (L.parking) {
+    const pk = L.parking;
+    const px = U(pk.u);
+    const x0 = px - pk.w / 2;
+    const x1 = px + pk.w / 2;
+    const z0 = pk.v - pk.d / 2;
+    const z1 = pk.v + pk.d / 2;
+    b.quad('lot', [x0, 0.04, z1], [x1, 0.04, z1], [x1, 0.04, z0], [x0, 0.04, z0], [0, 0, pk.bays, 1]);
+  }
+  if (L.mapBoard) {
+    const mb = L.mapBoard;
+    const mx = U(mb.u);
+    for (const dx of [-mb.w * 0.38, mb.w * 0.38]) {
+      b.cylinder('steel', mx + dx, mb.h * 0.5, mb.v, 0.08, mb.h, 6, 'y', { caps: false });
+    }
+    b.box('dark', mx, 1.45, mb.v, mb.w, 1.25, mb.d);
+    b.box('wood', mx, 2.15, mb.v, mb.w + 0.3, 0.14, mb.d + 0.24);
+    for (const f of [-1, 1]) facing(b, 'sa', mx, 0.88, 2.02, mb.v + f * (mb.d / 2 + 0.02), mb.w - 0.14, f, [0, 0, 1, 0.5]);
+  }
+  for (const bn of L.benches) {
+    const bx = U(bn.u);
+    b.box('wood', bx, 0.45, bn.v, 1.7, 0.08, 0.44);
+    b.box('wood', bx, 0.74, bn.v + 0.2, 1.7, 0.26, 0.06);
+    for (const dx of [-0.66, 0.66]) {
+      b.box('dark', bx + dx, 0.22, bn.v, 0.08, 0.44, 0.4);
+      b.box('dark', bx + dx, 0.58, bn.v + 0.2, 0.06, 0.48, 0.06);
+    }
+  }
+  for (const tr of L.trees) {
+    const tx = U(tr.u);
+    b.box('curb', tx, 0.38, tr.v, 1.32, 0.76, 1.32);
+    b.box('dark', tx, 0.75, tr.v, 1.12, 0.06, 1.12);
+    b.cylinder('wood', tx, 1.6, tr.v, 0.12, 1.7, 6, 'y', { caps: false });
+    b.cone('foliage', tx, 2.25, tr.v, 1.05, 1.35, 7);
+    b.cone('foliage', tx, 3.05, tr.v, 0.82, 1.25, 7);
+    b.cone('foliage', tx, 3.75, tr.v, 0.56, 0.95, 7);
+  }
   b.pop();
 
   const B = BRAND[brand];
@@ -559,6 +705,10 @@ function buildStation(st, grid) {
     steel: psxLambert({ color: 0x8a8e94, baked: true }),
     dark: psxLambert({ color: 0x2c2f33, baked: true }),
     curb: psxLambert({ color: 0xc4c0b4, baked: true }),
+    wood: psxLambert({ color: 0x7c5332, baked: true, skin: 'wood' }),
+    foliage: psxLambert({ color: 0x3b6636, baked: true, skin: 'cloth' }),
+    lot: psxLambert({ map: parkingTexture(), baked: true }),
+    sa: psxLambert({ map: serviceAreaTexture(), emissiveMap: serviceAreaTexture(), emissive: 0x909090, baked: true }),
     yellow: psxLambert({ color: 0xf2c51c, baked: true }),
     hose: psxLambert({ color: 0x141518, baked: true }),
     red: psxLambert({ color: 0xe02a20, emissive: 0xe02a20, emissiveIntensity: 0.75, baked: true }),
@@ -586,8 +736,21 @@ export function buildStations(stations, grid) {
     if (st.pad.station.servicePark) {
       st.layout.tents.slice(0, 2).forEach((t, i) => {
         const spec = CARS[(i + 1) % CARS.length];
-        const car = new CarModel(spec, 2 + i, { light: 'baked' });
+        const car = new CarModel(spec, (2 + i) % spec.paints.length, { light: 'baked' });
         const p = padPoint(st.pad, t.u, t.v);
+        car.group.position.set(p.x, padHeight(st.pad, p.x, p.z), p.z);
+        car.group.rotation.y = st.yaw + Math.PI;
+        car.bake(grid);
+        group.add(car.group);
+      });
+    } else if (st.layout.parking) {
+      const pk = st.layout.parking;
+      const bw = pk.w / pk.bays;
+      pk.cars.forEach((bayIdx, i) => {
+        const spec = CARS[(i + st.pad.id.charCodeAt(st.pad.id.length - 1)) % CARS.length];
+        const car = new CarModel(spec, (i + 3) % spec.paints.length, { light: 'baked' });
+        const cu = pk.u - pk.w / 2 + (bayIdx + 0.5) * bw;
+        const p = padPoint(st.pad, cu, pk.v);
         car.group.position.set(p.x, padHeight(st.pad, p.x, p.z), p.z);
         car.group.rotation.y = st.yaw + Math.PI;
         car.bake(grid);

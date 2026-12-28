@@ -1563,6 +1563,20 @@ export const STATIONS = [
   { id: 'g4', name: 'HOSHI GAS MISAKI', brand: 'hoshi', road: 'kuro', near: [2559, -3047.3], side: 'left', w: 54, d: 36 },
   { id: 'g5', name: 'KITSUNE OIL OKUYAMA', brand: 'kitsune', road: 'oku', near: [-2380, -2696], side: 'left', w: 54, d: 36 },
   { id: 'g6', name: 'HOSHI GAS RESORT', brand: 'hoshi', road: 'shima', near: [4154.1, 2474.9], side: 'left', w: 54, d: 36 },
+  // Found by tools/stationsearch.mjs (0.87.0).
+  { id: 'g7', name: 'UMIHOTARU SERVICE AREA', brand: 'kaze', road: 'c2-r', near: [43.8, 2990.6], side: 'left', w: 54, d: 36, serviceArea: true },
+  { id: 'g8', name: 'GYOKO OKI SERVICE AREA', brand: 'daruma', road: 'c2-f', near: [3623.8, -1540.8], side: 'left', w: 54, d: 36, serviceArea: true },
+  { id: 'g9', name: 'MISAKI SERVICE AREA', brand: 'kaze', road: 'c2-r', near: [4040, -3733.1], side: 'left', w: 54, d: 36, serviceArea: true },
+  { id: 'g10', name: 'LIGHTHOUSE SERVICE AREA', brand: 'kitsune', road: 'c1-f', near: [2904.9, -2435.7], side: 'left', w: 54, d: 36, serviceArea: true },
+  { id: 'g11', name: 'CAPE NORTH SERVICE AREA', brand: 'daruma', road: 'c1-r', near: [3218.8, -2962.2], side: 'left', w: 54, d: 36, serviceArea: true },
+  { id: 'g12', name: 'DARUMA OIL SHIMA', brand: 'daruma', road: 'shima', near: [769.6, 2642.2], side: 'left', w: 54, d: 36 },
+  { id: 'g13', name: 'KAZE FUEL SORA', brand: 'kaze', road: 'kuro', near: [-2373.2, -609.2], side: 'right', w: 54, d: 36 },
+  { id: 'g14', name: 'DARUMA OIL TOGE', brand: 'daruma', road: 'kuro', near: [371.9, -2501.8], side: 'left', w: 54, d: 36 },
+  { id: 'g15', name: 'HOSHI GAS GYOKO', brand: 'hoshi', road: 'misaki', near: [1825.4, -495.2], side: 'left', w: 54, d: 36 },
+  { id: 'g16', name: 'KITSUNE OIL INAHO', brand: 'kitsune', road: 'minori', near: [-1947.9, 469.1], side: 'left', w: 54, d: 36 },
+  { id: 'g17', name: 'KAZE FUEL HOSHIMI', brand: 'kaze', road: 'hoshimi', near: [2957.8, 3107.7], side: 'left', w: 54, d: 36 },
+  { id: 'g18', name: 'KITSUNE OIL UNKAI', brand: 'kitsune', road: 'unkai', near: [-3483.8, 326], side: 'right', w: 54, d: 36 },
+  // Found by tools/stationsearch.mjs (0.87.0).
 ];
 /** One plaza across both carriageways, between the TANADA and HOSHI BRIDGE interchanges. */
 export const TOLLS = [{ id: 'toll-kuroshio', name: 'KUROSHIO TOLL', jp: '黒潮料金所', road: 'c1', s: 3730, at: [92.1, 1401], fee: 600 }];

@@ -42,6 +42,7 @@ import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
 import { buildPagoda } from './build-pagoda.js';
 import { buildTemple } from './build-temple.js';
+import { buildIsles } from './build-isles.js';
 import { ScreenView } from './build-screen.js';
 import { WatersideView } from './build-waterside.js';
 import { LandformsView } from './build-landforms.js';
@@ -222,6 +223,10 @@ export class World {
         w.add(w.temple.group);
       }
       if (w.scatter.harbors.pagoda) w.add(buildPagoda(w.scatter.harbors.pagoda, w.grid).group);
+      if (w.scatter.harbors.isles) {
+        w.isles = buildIsles(w.scatter.harbors.isles, w.grid, w.ocean?.uniforms);
+        w.add(w.isles.group);
+      }
     }
     if (w.scatter.screen) {
       w.screen = new ScreenView(w.scatter.screen, w.grid);
@@ -355,6 +360,8 @@ export class World {
     this.landforms = null;
     /** @type {ReturnType<typeof buildTemple> | null} */
     this.temple = null;
+    /** @type {ReturnType<typeof buildIsles> | null} */
+    this.isles = null;
     /** @type {ScreenView | null} */
     this.screen = null;
     /** @type {BreakerView | null} */
@@ -479,14 +486,17 @@ export class World {
     }
     psxUniforms.uWindows.value = look.windows;
     this.ocean?.setLook(look, this.weather);
-    if (this.boats) {
+    if (this.boats || this.isles?.boats) {
       const fog = /** @type {THREE.Fog} */ (this.scene.fog);
-      for (const child of this.boats.children) {
-        const u = /** @type {any} */ (child).material?.uniforms;
-        if (!u) continue;
-        u.uFogColor.value.copy(fog.color);
-        u.uFogNear.value = fog.near;
-        u.uFogFar.value = fog.far;
+      for (const grp of [this.boats, this.isles?.boats]) {
+        if (!grp) continue;
+        for (const child of grp.children) {
+          const u = /** @type {any} */ (child).material?.uniforms;
+          if (!u) continue;
+          u.uFogColor.value.copy(fog.color);
+          u.uFogNear.value = fog.near;
+          u.uFogFar.value = fog.far;
+        }
       }
     }
   }
@@ -514,6 +524,7 @@ export class World {
     this.waterside?.step(dt);
     this.landforms?.step(dt);
     this.resort?.step(dt);
+    this.isles?.step(dt);
   }
 
   /**
@@ -554,6 +565,7 @@ export class World {
     this.waters?.update(camera, this.look);
     this.landforms?.update(camera, this.look);
     this.resort?.update(camera);
+    this.isles?.update(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);
     if (this.range) this.range.visible = !reach;

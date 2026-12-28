@@ -52,7 +52,7 @@ const MAIN_IDS = [
 const byId = (id) => g.roads.byId.get(id);
 
 test('build timings and core lists run cleanly', () => {
-  assert.equal(STATIONS.length, 6);
+  assert.equal(STATIONS.length, 18);
   assert.equal(TOLLS.length, 1);
   assert.ok(LOTS.some((l) => l.kind === 'police'));
   assert.ok(LOTS.some((l) => l.kind === 'garage'));

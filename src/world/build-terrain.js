@@ -12,7 +12,7 @@ import { terrainTexture } from '../render/textures.js';
 import { fbm } from '../core/rng.js';
 import { WATER_LEVEL } from './layout.js';
 import { TERRAIN } from './ground.js';
-import { cityStyle } from './layout.js';
+import { cityStyle, onLawn } from './layout.js';
 import { ALPINE, bareAt, snowAt } from './alpine.js';
 
 /** Cells per chunk side. */
@@ -26,6 +26,8 @@ const OLD_ASPHALT = new THREE.Color(0x6a6a68);
 /** Behind houses: trodden earth, and the grass that grows in it. */
 const YARD_EARTH = new THREE.Color(0x605a4c);
 const YARD_GRASS = new THREE.Color(0x54563a);
+/** What somebody mows. */
+const LAWN = new THREE.Color(0x5c6b38);
 /** Autumn warmth blended into green vertex colors. */
 const AUTUMN = new THREE.Color(0xd8c49a);
 /** The high country: tawny grass over the tree line, grey rock, snow. */
@@ -111,7 +113,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, bareColor * 0.84, max(0.85 * smoothstep
           const paved = (surf === TERRAIN.grass || surf === TERRAIN.dirt) && ground.town[gj * n + gi] === 1;
           if (paved && surf === TERRAIN.grass && cityStyle(x, z) === 'residential') col.copy(YARD_EARTH).lerp(YARD_GRASS, Math.min(1, Math.max(0, fbm(x * 0.06, z * 0.06, 47, 2) * 2.4 - 0.7)));
           else col.copy(paved ? OLD_ASPHALT : SURFACE_COLORS[surf]);
-          if (!paved && col.g > col.r && col.g > col.b) {
+          const lawn = !paved && surf !== TERRAIN.sand && !!onLawn?.(x, z);
+          if (lawn) col.copy(LAWN);
+          if (!lawn && !paved && col.g > col.r && col.g > col.b) {
             autumn.copy(col).multiply(AUTUMN);
             col.lerp(autumn, 0.45);
           }

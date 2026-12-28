@@ -2270,6 +2270,11 @@ export class TrafficSim {
     return Math.abs(wrapAngle(Math.atan2(at.x - player.x, at.z - player.z) - player.yaw)) <= VIEW_HALF && this.clear(/** @type {any} */ (at), /** @type {any} */ (player));
   }
 
+  /** Whether a car may go without a trace: neither in view nor near enough to be missed. @param {Agent} a @param {{ x: number, y?: number, z: number, yaw?: number }} player */
+  unseen(a, player) {
+    return Math.hypot(a.x - player.x, a.z - player.z) > 60 && !this.watched(a, player);
+  }
+
   /** The lane a car that stands askew goes back to: near, and not far to turn. One that keeps to its quarter looks farther, and at no other. @param {Agent} a @returns {Lane | null} */
   laneNear(a) {
     const q = this._r;
@@ -3635,7 +3640,7 @@ export class TrafficSim {
     if (a.free && !this.rejoin(a)) {
       // Off every road (it followed the player through a car park): keep after them a while.
       a.offroad = (a.offroad || 0) + dt;
-      if (a.offroad > OFFROAD_TIME) {
+      if (a.offroad > OFFROAD_TIME && this.unseen(a, player)) {
         a.fade = 0;
         this.lost++;
       } else this.stepChase(a, dt, player);
@@ -4065,7 +4070,7 @@ export class TrafficSim {
       if (chase.slot >= CHASE_FREE) {
         if (a.free && !this.rejoin(a)) {
           a.offroad = (a.offroad || 0) + dt;
-          if (a.offroad > OFFROAD_TIME) a.fade = 0;
+          if (a.offroad > OFFROAD_TIME && this.unseen(a, player)) a.fade = 0;
           else this.stepChase(a, dt, q);
           return;
         }

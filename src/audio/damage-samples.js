@@ -970,58 +970,127 @@ export function* blastSteps(sr, kind, seed, variantOrOpts = 0) {
 export const blastSample = (sr, kind, seed, variantOrOpts) => whole(blastSteps(sr, kind, seed, variantOrOpts));
 
 /**
- * A tire bursting: one dry bang, over in a blink. The air that follows is `leak`.
+ * A tire bursting (0.88.0, Jc: a burst, not a turbo running down): a crack, the thump of the carcass and two slaps of torn rubber. The air that follows is `leak`.
  * @param {number} sr @param {number} seed
  */
 export function pop(sr, seed) {
   const rand = makeRng(seed).next;
-  const n = Math.round(sr * 0.22);
+  const n = Math.round(sr * 0.36);
   const out = new Float32Array(n);
-  let lo = 0;
-  let body = 0;
-  let base = 0;
+  const slaps = [0.075 + 0.02 * rand(), 0.14 + 0.03 * rand()];
+  const deep = 88 + 16 * rand();
+  let [lo, body, base, turn] = [0, 0, 0, 0];
   for (let i = 0; i < n; i++) {
     const t = i / sr;
     const w = rand() * 2 - 1;
-    lo += (w - lo) * pole(5200, sr);
-    body += (w - body) * pole(1300, sr);
-    base += (body - base) * pole(260, sr);
-    const x = lo * 2.4 * Math.exp(-t / 0.0045) + (body - base) * 2.6 * Math.exp(-t / 0.016) + (w - lo) * 0.12 * Math.exp(-t / 0.05);
-    out[i] = Math.tanh(x * 1.8) * (1 - Math.exp(-t / 0.00015));
+    lo += (w - lo) * pole(5600, sr);
+    body += (w - body) * pole(1100, sr);
+    base += (body - base) * pole(190, sr);
+    turn += (deep * (0.55 + 0.45 * Math.exp(-t / 0.05))) / sr;
+    let x = lo * 2.6 * Math.exp(-t / 0.004) + (body - base) * 2.4 * Math.exp(-t / 0.018) + Math.sin(2 * Math.PI * turn) * 1.1 * Math.exp(-t / 0.075);
+    for (const at of slaps) if (t > at) x += (body - base) * 1.3 * Math.exp(-(t - at) / 0.014);
+    out[i] = Math.tanh(x * 1.7) * (1 - Math.exp(-t / 0.00015));
   }
   return level(out);
 }
 
 /**
- * Air whistling out of the holes: a hiss with two thin whistles in it that sink and sputter as the pressure goes.
+ * The air rushing out: a broad whoosh without a note in it that grows darker as the pressure goes, torn by its own turbulence, and the rubber's lips blubber at the end.
  * @param {number} sr @param {number} seed @param {number} [seconds]
  */
-export function leak(sr, seed, seconds = 2.4) {
+export function leak(sr, seed, seconds = 1.5) {
   const rand = makeRng(seed).next;
   const n = Math.round(sr * seconds);
   const out = new Float32Array(n);
-  const whistles = [{ f: 2900 + 700 * rand(), g: 1, x1: 0, x2: 0 }, { f: 4300 + 900 * rand(), g: 0.5, x1: 0, x2: 0 }];
-  let lp = 0;
-  let wander = 0;
-  let turn = 0;
+  let [a, b, low, gust, lips] = [0, 0, 0, 0, 0];
   for (let i = 0; i < n; i++) {
     const t = i / sr;
     const u = t / seconds;
+    const p = Math.exp(-t / (seconds * 0.34));
     const w = rand() * 2 - 1;
-    lp += (w - lp) * pole(3400, sr);
-    wander += ((rand() * 2 - 1) - wander) * 0.0006;
-    turn += (11 - 5 * u) / sr;
-    const round = 0.62 + 0.38 * Math.sin(2 * Math.PI * turn);
-    let x = (w - lp) * 0.34;
-    for (const v of whistles) {
-      const f = v.f * (1 - 0.5 * u) * (1 + 1.2 * wander);
-      const r = 1 - (Math.PI * 45) / sr;
-      const y = w * 0.012 + 2 * r * Math.cos((2 * Math.PI * f) / sr) * v.x1 - r * r * v.x2;
-      v.x2 = v.x1;
-      v.x1 = y;
-      x += y * v.g * 1.5;
+    const cut = pole(700 + 7600 * p, sr);
+    a += (w - a) * cut;
+    b += (a - b) * cut;
+    low += (b - low) * pole(180 + 320 * p, sr);
+    gust += (rand() * 2 - 1 - gust) * pole(26, sr);
+    lips += (13 + 9 * u) / sr;
+    const flap = clamp01((u - 0.45) / 0.3);
+    const lip = 1 - flap * (0.5 + 0.5 * Math.sign(Math.sin(2 * Math.PI * lips) + 0.2));
+    out[i] = (b - low) * (1 + 9 * gust) * (0.35 + 0.65 * lip) * Math.min(1, t / 0.006) * p ** 0.75 * Math.min(1, (1 - u) / 0.12);
+  }
+  return level(out);
+}
+
+const clamp01 = (/** @type {number} */ v) => Math.min(1, Math.max(0, v));
+
+/** A worn engine: a rod that knocks two or three times, unevenly, each a dull blow on iron, and a misfire's cough after it. @param {number} sr @param {number} seed */
+export function knock(sr, seed) {
+  const rand = makeRng(seed).next;
+  const n = Math.round(sr * 0.46);
+  const out = new Float32Array(n);
+  const blows = [0, 0.075 + 0.02 * rand(), ...(rand() < 0.6 ? [0.17 + 0.03 * rand()] : [])].map((at, k) => ({ at, g: k ? 0.5 + 0.4 * rand() : 1 }));
+  const iron = [[212, 0.05, 1], [430, 0.034, 0.8], [905, 0.02, 0.5], [1580, 0.012, 0.28]].map(([f, d, g]) => ({ f: f * (0.93 + 0.14 * rand()), d, g }));
+  const cough = 0.24 + 0.05 * rand();
+  let [lo, base] = [0, 0];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    lo += (w - lo) * pole(760, sr);
+    base += (lo - base) * pole(90, sr);
+    let x = 0;
+    for (const { at, g } of blows) {
+      if (t < at) continue;
+      const v = t - at;
+      for (const m of iron) x += g * m.g * Math.sin(2 * Math.PI * m.f * v) * Math.exp(-v / m.d) * 0.6;
+      x += g * (lo - base) * 2 * Math.exp(-v / 0.01);
     }
-    out[i] = x * round * Math.min(1, t / 0.02) * (1 - u) ** 1.4;
+    if (t > cough) x += (lo - base) * 2.6 * Math.min(1, (t - cough) / 0.006) * Math.exp(-(t - cough) / 0.05);
+    out[i] = Math.tanh(x * 1.3) * Math.min(1, (n - i) / (sr * 0.03));
+  }
+  return level(out);
+}
+
+/** Oil out of a hole: two or three thick drops, each a bubble whose note jumps up, and their sizzle on the hot exhaust. @param {number} sr @param {number} seed */
+export function drip(sr, seed) {
+  const rand = makeRng(seed).next;
+  const n = Math.round(sr * 0.62);
+  const out = new Float32Array(n);
+  const drops = Array.from({ length: 2 + Math.floor(rand() * 2) }, (_, k) => ({ at: k * (0.09 + 0.06 * rand()), f: 190 + 160 * rand(), g: 0.6 + 0.4 * rand(), turn: 0 }));
+  let [lo, spit] = [0, 0];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    lo += (w - lo) * pole(3600, sr);
+    if (rand() < 90 / sr) spit = 0.5 + 0.5 * rand();
+    spit *= 1 - pole(130, sr);
+    let x = 0;
+    for (const d of drops) {
+      if (t < d.at) continue;
+      const v = t - d.at;
+      d.turn += (d.f * (1 + 1.9 * (1 - Math.exp(-v / 0.022)))) / sr;
+      x += d.g * Math.sin(2 * Math.PI * d.turn) * Math.min(1, v / 0.003) * Math.exp(-v / 0.03);
+      if (v > 0.03) x += (w - lo) * d.g * (0.14 + 0.5 * spit) * Math.exp(-(v - 0.03) / 0.13);
+    }
+    out[i] = x * Math.min(1, (n - i) / (sr * 0.05));
+  }
+  return level(out);
+}
+
+/** A puff of smoke from a sick engine: soft and low, more felt than heard, with a breath over it. @param {number} sr @param {number} seed */
+export function chuff(sr, seed) {
+  const rand = makeRng(seed).next;
+  const n = Math.round(sr * 0.42);
+  const out = new Float32Array(n);
+  let [a, b, base, air] = [0, 0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    const w = rand() * 2 - 1;
+    const cut = pole(170 + 520 * Math.exp(-t / 0.07), sr);
+    a += (w - a) * cut;
+    b += (a - b) * cut;
+    base += (b - base) * pole(45, sr);
+    air += (w - air) * pole(2200, sr);
+    out[i] = ((b - base) * 5 + (air - a) * 0.07) * (1 - Math.exp(-t / 0.018)) * Math.exp(-t / 0.095);
   }
   return level(out);
 }
