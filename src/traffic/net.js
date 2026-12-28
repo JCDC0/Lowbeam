@@ -15,7 +15,7 @@ import { crossClear } from '../world/junctions.js';
 
 /** @typedef {import('../world/roads.js').Road} Road */
 /**
- * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number, top?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Link
+ * @typedef {{ lane: Lane, at: number, toS: number, kind: 'end' | 'exit' | 'turn', weight: number, x?: number, z?: number, top?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Link
  * @typedef {{
  *   id: string, road: Road, dir: 1 | -1, index: number, offset: number, length: number, limit: number,
  *   cls: string, oneway: boolean, closed: boolean, width: number,
@@ -198,7 +198,7 @@ export class TrafficNet {
   }
 
   /**
-   * The shortest drive on the lanes from (lane, s) to any of `goals`: Dijkstra over the links (a
+   * The shortest drive on the lanes from (lane, s) to any of `goals`: A* over the links (a
    * turn, an exit, the end of a lane), with a U-turn onto the other direction of a two-way road
    * costing `uturn` meters when it is given. Returns the cost in meters and the first move: the
    * link to take, a U-turn, or null when the goal is straight ahead on this lane. Null when no
@@ -220,45 +220,80 @@ export class TrafficNet {
       if (list) list.push(g.s);
       else goalAt.set(g.lane, [g.s]);
     }
+    // What is at least still to drive: most of the straight line to the circle round the goals. Without it a search over 2 km looked at every
+    // lane within 2 km and took 5 ms, twice in some steps of a pursuit.
+    let gx = 0;
+    let gz = 0;
+    for (const g of goals) {
+      this.sample(g.lane, g.s, _rb);
+      gx += _rb.x / goals.length;
+      gz += _rb.z / goals.length;
+    }
+    let round = SHORT_CUT;
+    for (const g of goals) round = Math.max(round, SHORT_CUT + Math.hypot(this.sample(g.lane, g.s, _rb).x - gx, _rb.z - gz));
+    const left = (/** @type {number} */ px, /** @type {number} */ pz) => Math.max(0, STRAIGHT * Math.hypot(px - gx, pz - gz) - round);
     const heap = new MinHeap();
     /** @type {Map<number, number>} */
     const best = new Map();
-    heap.push(0, { lane, s, first: null, done: false });
+    /** @type {Map<Lane, number[]>} */
+    const entered = new Map();
+    // Asked before a state is put on the heap: without it four in five that came off it were old news.
+    const cheaper = (/** @type {Lane} */ l, /** @type {number} */ at, /** @type {number} */ g) => {
+      const key = this.order.get(l) * 4096 + Math.round(at / 15);
+      if ((best.get(key) ?? Infinity) <= g) return false;
+      best.set(key, g);
+      return true;
+    };
+    const take = (/** @type {Link} */ link, /** @type {number} */ g, /** @type {any} */ first) => {
+      if (link.x === undefined) {
+        this.sample(link.lane, link.toS, _rb);
+        link.x = _rb.x;
+        link.z = _rb.z;
+      }
+      const h = left(link.x, /** @type {number} */ (link.z));
+      if (g + h <= maxCost && cheaper(link.lane, link.toS, g)) heap.push(g + h, { lane: link.lane, s: link.toS, g, h, first: first || { link }, done: false });
+    };
+    heap.push(0, { lane, s, g: 0, h: left(x, z), first: null, done: false });
     let pops = 0;
     while (heap.size && pops++ < ROUTE_POPS) {
-      const [cost, st] = heap.pop();
-      if (cost > maxCost) return null;
-      if (st.done) return { cost, first: st.first };
+      const st = heap.pop()[1];
+      const cost = st.g;
+      if (st.done) return cost > maxCost ? null : { cost, first: st.first };
       const L = st.lane;
-      const key = this.order.get(L) * 4096 + Math.round(st.s / 15);
-      if ((best.get(key) ?? Infinity) <= cost) continue;
-      best.set(key, cost);
+      if (/** @type {number} */ (best.get(this.order.get(L) * 4096 + Math.round(st.s / 15))) < cost) continue;
+      // Who came onto this lane earlier and farther back drives by here for less: everything ahead is theirs, only turning round here is not.
+      let seen = entered.get(L);
+      if (!seen) entered.set(L, (seen = []));
+      let behind = false;
+      if (!L.closed) for (let i = 0; i < seen.length && !behind; i += 2) behind = seen[i] <= st.s && seen[i + 1] + st.s - seen[i] <= cost;
+      if (!behind) seen.push(st.s, cost);
       const ahead = (at) => {
         let ds = at - st.s;
         if (L.closed && ds < 0) ds += L.length;
         return ds;
       };
-      for (const gs of goalAt.get(L) || []) {
+      for (const gs of (!behind && goalAt.get(L)) || []) {
         const ds = ahead(gs);
-        if (ds >= -3) heap.push(cost + Math.max(0, ds), { lane: L, s: gs, first: st.first, done: true });
+        const g = cost + Math.max(0, ds);
+        if (ds >= -3) heap.push(g, { lane: L, s: gs, g, h: 0, first: st.first, done: true });
       }
-      for (const link of L.mids) {
+      for (const link of behind ? [] : L.mids) {
         if (shut(link.lane.road.def, L.road.def)) continue;
         const ds = ahead(link.at);
-        if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
+        if (ds >= 0) take(link, cost + ds + TURN_COST, st.first);
       }
-      for (const link of L.ends) {
+      for (const link of behind ? [] : L.ends) {
         if (shut(link.lane.road.def, L.road.def)) continue;
         const ds = ahead(link.at);
-        if (ds >= 0) heap.push(cost + ds + TURN_COST, { lane: link.lane, s: link.toS, first: st.first || { link }, done: false });
+        if (ds >= 0) take(link, cost + ds + TURN_COST, st.first);
       }
       if (uturn && !L.oneway) {
         const ps = L.dir > 0 ? st.s : (L.closed ? (L.length - st.s) % L.length : L.length - st.s);
         if (!L.road.bores.length || !L.road.boreAt(ps)) {
           const back = this.lane(L.road.id, L.dir > 0 ? -1 : 1, 0);
-          if (back) {
-            const bs = L.length - st.s;
-            heap.push(cost + uturn, { lane: back, s: bs, first: st.first || { uturn: back, s: bs }, done: false });
+          const bs = L.length - st.s;
+          if (back && cheaper(back, bs, cost + uturn)) {
+            heap.push(cost + uturn + st.h, { lane: back, s: bs, g: cost + uturn, h: st.h, first: st.first || { uturn: back, s: bs }, done: false });
           }
         }
       }
@@ -691,8 +726,11 @@ const TURN_WIDEST = 18;
 
 /** Meters a turn costs on top of its length, so a route does not zigzag for nothing. */
 const TURN_COST = 8;
+/** The share of the straight line a way takes at least, and the meters a link may jump ahead for free: what keeps a route's search honest. */
+const STRAIGHT = 0.95;
+const SHORT_CUT = 30;
 /** States a route search may expand before it gives up. */
-const ROUTE_POPS = 6000;
+const ROUTE_POPS = 2000;
 
 /** A binary min-heap of [cost, item] pairs. */
 class MinHeap {
