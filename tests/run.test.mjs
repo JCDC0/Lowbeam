@@ -9,7 +9,7 @@ import { PowersHud, powerBar } from '../src/ui/powers-hud.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { chargerPush, createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
-import { POISON, addPoison, stepPoison } from '../src/vehicles/poison.js';
+import { BURNER, POISON, addPoison, stepPoison } from '../src/vehicles/poison.js';
 import { blow, crash, rise, total, spikeTires } from '../src/vehicles/damage.js';
 import { Arsenal, MAX_BARS, WEAPONS } from '../src/weapons/arsenal.js';
 import { applyEarn, applyEffects, earnScene, setBars } from '../src/weapons/bridge.js';
@@ -95,11 +95,11 @@ function makeFakeElement() {
   return el;
 }
 
-test('all 21 powerups have stat/more that fit, no rarity of their own, no temperature effect, and scale with power', () => {
+test('all 22 powerups have stat/more that fit, no rarity of their own, no temperature effect, and scale with power', () => {
   assert.deepEqual(POWER, [1, 2, 3.5, 6, 10]);
-  assert.equal(ITEMS.length, 21);
+  assert.equal(ITEMS.length, 22);
   const expectedIds = [
-    'supercharger', 'nitroTank', 'slicks', 'adrenaline', 'afterburner',
+    'supercharger', 'nitroTank', 'burner', 'slicks', 'adrenaline', 'afterburner',
     'armorPlate', 'shield', 'drone', 'tireCrew', 'scavenger', 'phoenix', 'ram',
     'tesla', 'shrapnel', 'amplifier', 'battery', 'overclock',
     'mirrorPaint', 'magnet', 'luckyCharm', 'plates',
@@ -365,7 +365,7 @@ test('the case goes from the ladder to the lock to the row, in the color of the 
 });
 
 test('every powerup and weapon has a sprite, and a headline says what was there before', () => {
-  assert.equal(new Set(SPRITES).size, 33);
+  assert.equal(new Set(SPRITES).size, 34);
   assert.ok(spriteHtml('nobody').includes('none'), 'one without a picture does no harm');
   assert.ok(powerBar(10) > powerBar(1) && powerBar(1000) < 1);
   assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0%\u00a0>\u00a0+28\u00a0% ENGINE POWER');
@@ -1000,4 +1000,35 @@ test('SUPERCHARGER pushes no harder than its engine runs', () => {
   assert.ok(Math.abs(chargerPush(mods, spec, s) - well / 2) < 1e-6, 'tired');
   Object.assign(s, { tired: 1, blown: true, burn: 6 });
   assert.ok(chargerPush(mods, spec, s) < well * 0.7, 'burning');
+});
+
+test('OIL BURNER drinks the poison: more pull, the engine pays and the hull does not, and it waits until there was some', () => {
+  const step = (burn, poison) => {
+    const s = { poison, hull: 0.8, damage: 0, throttle: 1, run: { burn }, n2oOn: false };
+    for (let i = 0; i < 60; i++) stepPoison(s, 1 / 60);
+    return s;
+  };
+  const [with_, without] = [step(0.35, 0.8), step(0, 0.8)];
+  assert.ok(with_.smoke > 0.2 && with_.hull === 0.8 && with_.damage > 0.01);
+  assert.ok(!without.smoke && without.hull < 0.8 && without.damage === 0);
+  assert.equal(step(0.35, 0).smoke, 0);
+  const worn = { poison: 1, hull: 1, damage: BURNER.worst, throttle: 1, run: { burn: 0.5 } };
+  for (let i = 0; i < 600; i++) stepPoison(worn, 1 / 60, 0.2);
+  assert.equal(worn.damage, BURNER.worst);
+  assert.equal(new Run().oily, false);
+  assert.equal(ITEMS.find((i) => i.id === 'burner')?.oily, true);
+});
+
+test('a reload shows the same case also when OIL BURNER may be in it, or could not yet', () => {
+  for (const [then, now] of [[true, true], [false, true]]) {
+    for (let seed = 1; seed < 120; seed++) {
+      const run = new Run({ v: 3, seed, queue: ['parts'], slots: ['emp', 'mine', 'oil', 'chain', 'radio'].map((id) => ({ id, level: 1 })) });
+      run.oily = then;
+      const { id } = /** @type {any} */ (run.open(3));
+      run.oily = now;
+      const again = new Run(JSON.parse(JSON.stringify(run.save())));
+      assert.equal(again.prize?.id, id, `seed ${seed}`);
+      assert.equal(again.oily, now);
+    }
+  }
 });

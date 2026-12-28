@@ -60,7 +60,7 @@ export class CashView {
     coins.forEach((b, i) => {
       _o.position.set(b.x, b.y, b.z);
       _o.rotation.set(b.tip, b.yaw, 0, 'YXZ');
-      _o.scale.setScalar(Math.max(0.01, Math.min(1, CASH.life - b.age)));
+      _o.scale.setScalar(b.to ? 1.15 : Math.max(0.01, Math.min(1, CASH.life - b.age)));
       _o.updateMatrix();
       this.mesh.setMatrixAt(i, _o.matrix);
     });

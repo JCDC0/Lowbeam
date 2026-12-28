@@ -8,7 +8,7 @@ import { AREA_JP } from '../world/layout.js';
 
 /**
  * Pure car status readout for the speedometer's hull arc, tire icon and engine text.
- * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, tired?: boolean } | null | undefined} state
+ * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, smoke?: number, tired?: boolean } | null | undefined} state
  */
 export function statusView(state) {
   const hull = clamp(state?.hull ?? 1, 0, 1);
@@ -25,11 +25,12 @@ export function statusView(state) {
   const hullBlink = showHull && hull < 0.3;
   const hullPctText = `${Math.round(hull * 100)}%`;
   const showTires = tires.some((t) => t !== 'ok');
-  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : poison > 0.02 ? 'OIL POISON' : state?.tired ? 'ENGINE TIRED' : '';
-  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : poison > 0.02 ? POISON_COLOR : state?.tired ? '#ffb43c' : '';
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : poison > 0.02 ? ((state?.smoke ?? 0) > 0.01 ? `BURNS OIL +${Math.round((state?.smoke ?? 0) * 100)}%` : `OIL POISON ${Math.round(poison * 100)}%`) : state?.tired ? 'ENGINE TIRED' : '';
+  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : poison > 0.02 ? ((state?.smoke ?? 0) > 0.01 ? '#ff8a1e' : POISON_COLOR) : state?.tired ? '#ffb43c' : '';
   return {
     hull,
     poison,
+    burning: poison > 0.02 && (state?.smoke ?? 0) > 0.01,
     showHull,
     hullColor,
     hullBlink,
@@ -43,8 +44,9 @@ export function statusView(state) {
 }
 
 const HULL_ARC_D = 'M 172 396 A 106 106 0 0 1 172 184';
-/** Just inside the hull's, since it eats the hull. */
-const POISON_ARC_D = 'M 172 391 A 101 101 0 0 1 172 189';
+/** A band of its own left of the hull's arc, off the dial's marks, with a drop of oil on top. */
+const POISON_ARC_D = 'M 89 374 A 118 118 0 0 1 61 250';
+const DROP_D = 'M 0 -11 C 5 -4 7 0 7 4 A 7 7 0 0 1 -7 4 C -7 0 -5 -4 0 -11 Z';
 const POISON_COLOR = '#b4d334';
 
 export class Hud {
@@ -196,7 +198,11 @@ export class Hud {
       <svg viewBox="0 0 300 400" aria-hidden="true">
         <path class="hs-track" d="${HULL_ARC_D}" />
         <path class="hs-fill" d="${HULL_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
-        <path class="hs-poison" d="${POISON_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+        <g class="hs-oil">
+          <path class="hs-oil-track" d="${POISON_ARC_D}" />
+          <path class="hs-poison" d="${POISON_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
+          <g transform="translate(64, 236)"><path class="hs-drop" d="${DROP_D}" /><path class="hs-shine" d="M -3.4 4 A 3.6 3.6 0 0 0 -0.6 7.4" /></g>
+        </g>
         <text class="hs-pct heavy" x="126" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
         <g class="hs-tires" transform="translate(46, 372) scale(1.5)">
           <rect class="hs-tire" data-tire="0" x="0" y="0" width="4" height="8" rx="0.8" />
@@ -204,12 +210,13 @@ export class Hud {
           <rect class="hs-tire" data-tire="2" x="0" y="12" width="4" height="8" rx="0.8" />
           <rect class="hs-tire" data-tire="3" x="10" y="12" width="4" height="8" rx="0.8" />
         </g>
-        <text class="hs-engine heavy" x="172" y="394" text-anchor="middle" dominant-baseline="middle" font-size="8.5"></text>
+        <text class="hs-engine heavy" x="134" y="409" text-anchor="start" dominant-baseline="middle" font-size="10"></text>
       </svg>`;
     this.clusterSlot.appendChild(svg);
     this.statusEl = svg;
     this.statusTrackEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-track'));
     this.statusFillEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-fill'));
+    this.statusOilEl = svg.querySelector('.hs-oil');
     this.statusPoisonEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-poison'));
     this.statusPctEl = /** @type {SVGTextElement | null} */ (svg.querySelector('.hs-pct'));
     this.statusTiresEl = /** @type {SVGGElement | null} */ (svg.querySelector('.hs-tires'));
@@ -222,7 +229,7 @@ export class Hud {
 
   /**
    * Updates the car's hull arc, flat/gone tire diagram and engine status beside/inside the dial.
-   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, tired?: boolean } | null} state
+   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, smoke?: number, tired?: boolean } | null} state
    */
   status(state) {
     const v = statusView(state);
@@ -245,6 +252,11 @@ export class Hud {
     const poisonStr = (1 - v.poison).toFixed(2);
     cache('poison', poisonStr, () => {
       this.statusPoisonEl?.setAttribute('stroke-dashoffset', poisonStr);
+      this.statusOilEl?.classList?.toggle?.('on', v.poison > 0.02);
+      this.statusOilEl?.classList?.toggle?.('bad', v.poison > 0.55);
+    });
+    cache('burning', v.burning ? '1' : '0', () => {
+      this.statusOilEl?.classList?.toggle?.('burning', v.burning);
     });
     cache('hullColor', v.hullColor, () => {
       if (this.statusFillEl) this.statusFillEl.style.stroke = v.hullColor;

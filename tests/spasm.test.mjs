@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitAt, playerFit, spasmFor } from '../src/traffic/spasm.js';
+import { fitAt, PLAYER_EMP, playerEmp, playerFit, spasmFor } from '../src/traffic/spasm.js';
 import { TrafficNet } from '../src/traffic/net.js';
 import { TrafficSim } from '../src/traffic/sim.js';
 import { UNIT_BY_ID } from '../src/traffic/kinds.js';
@@ -276,4 +276,25 @@ test('a police car that runs into a wall during its fits counts for the player w
   sim.collideWorld(a, 1 / 60);
   assert.equal(a.destroyed, true);
   assert.deepEqual(sim.destroyed, ['police']);
+});
+
+test('an EMP on the player kills the engine, lets it cough and gives it back bit by bit', () => {
+  for (const time of [3.4, 1.2]) {
+    const k = time / 3.4;
+    const at = (t) => playerEmp(t * k, time);
+    assert.equal(at(0.1).throttle, 0);
+    assert.equal(at(PLAYER_EMP.dead - 0.05).throttle, 0);
+    let [coughs, was] = [0, false];
+    for (let t = 0; t < 3.4; t += 0.01) {
+      const now = at(t);
+      if (now.cough && !was) coughs++;
+      was = now.cough;
+      assert.ok(now.throttle >= 0 && now.throttle <= 1 && now.steer >= PLAYER_EMP.steer && now.steer <= 1);
+    }
+    assert.ok(coughs >= 1, `${coughs} coughs in ${time} s`);
+    // The last step back to a whole engine is none that one feels as a switch.
+    assert.ok(at(3.35).throttle > 0.9 && at(3.35).steer > 0.95);
+  }
+  assert.equal(playerEmp(4, 3.4).throttle, 1);
+  assert.equal(playerEmp(0, 0).throttle, 1);
 });

@@ -9,6 +9,9 @@
  */
 export const POISON = { fade: 0.055, hurt: 0.014, floor: 0.1, bottle: 0.4, clean: [1, 0.7, 0.45, 0.2, 0] };
 
+/** OIL BURNER (Jc): the engine drinks the smoke. `wear` is the engine health a full load takes a second, `worst` the damage it stops at. */
+export const BURNER = { wear: 0.022, worst: 0.75 };
+
 /** @param {any} s vehicle state @param {number} load */
 export function addPoison(s, load) {
   if (load > 0 && !s.totaled) s.poison = Math.min(1, (s.poison ?? 0) + load);
@@ -31,6 +34,10 @@ export function stepPoison(s, dt, leak = 0) {
   const more = nitrous + leak;
   if (more > 0) addPoison(s, more * dt);
   else s.poison = Math.max(0, (s.poison ?? 0) - POISON.fade * dt);
-  if (s.poison > 0 && !s.totaled && s.hull > POISON.floor) s.hull = Math.max(POISON.floor, s.hull - POISON.hurt * s.poison * dt);
+  // With OIL BURNER it is the engine that pays, and only while it pulls.
+  const drinks = run?.burn && s.poison > 0.02 && !s.totaled && !s.blown;
+  s.smoke = drinks && (s.throttle ?? 1) > 0.3 ? run.burn * s.poison : 0;
+  if (s.smoke > 0) s.damage = Math.max(s.damage ?? 0, Math.min(BURNER.worst, (s.damage ?? 0) + BURNER.wear * s.poison * dt));
+  if (!drinks && s.poison > 0 && !s.totaled && s.hull > POISON.floor) s.hull = Math.max(POISON.floor, s.hull - POISON.hurt * s.poison * dt);
   return Math.min(1, more / 0.05);
 }

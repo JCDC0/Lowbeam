@@ -32,23 +32,24 @@ export const HELI = {
   spotterWeaveW: 40, spotterWeaveL: 24, spotterWeaveT: 9,
   spotterSlowSpeed: 12, spotterOrbitR: 38, spotterOrbitV: 20,
   lightRange: 190, spotR: 7, spotFollow: 2.2,
-  fuel: 115, fuelBreak: 15, refuelTime: 40,
+  fuel: 115, fuelBreak: 15, refuelTime: 40, fuelEarly: 12, fuelSign: 6,
 };
 const SUBSTEP_HZ = 120;
 const TAU = Math.PI * 2;
 
 /**
  * The HUD's fuel warning for the helicopters of a pursuit (C7): `'leaving'` once any of them has
- * broken off to refuel, `'low'` while any has under `HELI.fuelBreak` seconds of fuel left, null
+ * turned away to refuel within `HELI.fuelSign` s, `'low'` in the last `HELI.fuelEarly` s before one does, null
  * otherwise. A helicopter on its way home to refuel is the more urgent of the two.
- * @param {{ fuel: number, refueling: boolean }[]} helis
+ * @param {{ fuel: number, refueling: boolean, awayFor?: number }[]} helis
  * @returns {'low' | 'leaving' | null}
  */
 export function fuelWarning(helis) {
   let low = false;
   for (const h of helis) {
-    if (h.refueling) return 'leaving';
-    if (h.fuel < HELI.fuelBreak) low = true;
+    if (h.refueling) {
+      if ((h.awayFor ?? 0) < HELI.fuelSign) return 'leaving';
+    } else if (h.fuel < HELI.fuelBreak + HELI.fuelEarly) low = true;
   }
   return low ? 'low' : null;
 }
@@ -189,6 +190,8 @@ export class Heli {
     this.fuel = fuel;
     this.refuelTimer = 0;
     this.refueling = false;
+    /** Seconds since it turned away to refuel. */
+    this.awayFor = 0;
     this.x = pad.x;
     this.y = pad.y;
     this.z = pad.z;
@@ -267,11 +270,13 @@ export class Heli {
    */
   stepSub(dt, w, events) {
     this.time += dt;
+    if (this.refueling) this.awayFor += dt;
     if (this.blindTime > 0) this.blindTime = Math.max(0, this.blindTime - dt);
     if (this.state === 'chase') {
       this.fuel = Math.max(0, this.fuel - dt);
       if (this.fuel <= HELI.fuelBreak && !this.refueling) {
         this.refueling = true;
+        this.awayFor = 0;
         this.state = 'return';
         events.push({ type: 'heliLeaving' });
         if (w.stations && w.stations.length) {

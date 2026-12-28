@@ -32,7 +32,101 @@ const BLUE = [43, 127, 255];
 const AMBER = '#ffa62b';
 const VIOLET = '#b060ff';
 const CHASE_RADAR_MAX = 14;
+const BOX_PULSE_PERIOD = 1.4;
+const BOX_RIM_RANGE = 900;
+const WEAPON_RIM_FALLBACK = 1500;
+const BOX_RIM_MAX = 3;
+const DEFAULT_BOX_COLOR = { box: '#ffb84a', weapon: '#ff3a22' };
 const lowbeam = () => /** @type {any} */ (globalThis).window?.__lowbeam;
+
+/**
+ * Selects road boxes and weapon cases to draw on the minimap: all inside the disc, plus
+ * nearby off-screen marks clamped to the rim (at most `BOX_RIM_MAX` per kind within
+ * `BOX_RIM_RANGE`, and always the nearest weapon case within `WEAPON_RIM_FALLBACK`). Pure.
+ * @param {readonly { x: number, z: number, kind: string, color?: string }[]} marks
+ * @param {number} px @param {number} pz
+ * @param {(wx: number, wz: number) => [number, number]} toScreen
+ * @param {number} [radius]
+ * @returns {{ x: number, z: number, sx: number, sy: number, kind: string, color: string, edge: boolean, d: number }[]}
+ */
+export function minimapBoxes(marks, px, pz, toScreen, radius = R) {
+  const edgeR = radius - 10;
+  /** @type {{ x: number, z: number, sx: number, sy: number, kind: string, color: string, edge: boolean, d: number }[]} */
+  const out = [];
+  /** @type {{ x: number, z: number, sx: number, sy: number, kind: string, color: string, edge: boolean, d: number }[]} */
+  const sorted = [];
+  for (const m of marks || []) {
+    if (m.kind !== 'box' && m.kind !== 'weapon') continue;
+    const [sx, sy] = toScreen(m.x, m.z);
+    const d = Math.hypot(m.x - px, m.z - pz);
+    sorted.push({
+      x: m.x,
+      z: m.z,
+      sx,
+      sy,
+      kind: m.kind,
+      color: m.color || DEFAULT_BOX_COLOR[m.kind],
+      edge: false,
+      d,
+    });
+  }
+  sorted.sort((a, b) => a.d - b.d);
+  let rimBox = 0;
+  let rimWeapon = 0;
+  for (const m of sorted) {
+    const off = Math.hypot(m.sx - radius, m.sy - radius);
+    if (off <= edgeR) {
+      out.push(m);
+      continue;
+    }
+    if (m.kind === 'box') {
+      if (m.d > BOX_RIM_RANGE || rimBox >= BOX_RIM_MAX) continue;
+      rimBox++;
+    } else {
+      const keep = rimWeapon === 0 ? m.d <= WEAPON_RIM_FALLBACK : (m.d <= BOX_RIM_RANGE && rimWeapon < BOX_RIM_MAX);
+      if (!keep) continue;
+      rimWeapon++;
+    }
+    out.push({
+      ...m,
+      sx: radius + ((m.sx - radius) / off) * edgeR,
+      sy: radius + ((m.sy - radius) / off) * edgeR,
+      edge: true,
+    });
+  }
+  return out;
+}
+
+/**
+ * Draws a box or weapon case badge with an outward-pulsing ring in its color.
+ * @param {CanvasRenderingContext2D} g
+ * @param {{ x: number, z: number, sx: number, sy: number, kind: string, color: string, edge: boolean }} m
+ * @param {number} time
+ */
+function drawPulsingBox(g, m, time) {
+  const phase = ((m.x * 0.017 + m.z * 0.013) % 1 + 1) % 1;
+  const p = (time / BOX_PULSE_PERIOD + phase) % 1;
+  const r = (m.edge ? 4.5 : 6) + p * (m.edge ? 4.5 : 13);
+  const alpha = (1 - p) * (1 - p) * 0.92;
+  g.save();
+  g.translate(m.sx, m.sy);
+  g.globalAlpha = alpha * 0.55;
+  g.strokeStyle = '#05080e';
+  g.lineWidth = 3.2 - p * 1.1;
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.stroke();
+  g.globalAlpha = alpha;
+  g.strokeStyle = m.color;
+  g.lineWidth = 2.0 - p * 0.7;
+  g.beginPath();
+  g.arc(0, 0, r, 0, Math.PI * 2);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.scale(LOT_ICON, LOT_ICON);
+  drawPoiIcon(g, m.kind, 0, 0, m.color);
+  g.restore();
+}
 
 /** A red bar over the badge of a hideout that is shut. @param {CanvasRenderingContext2D} g */
 function shutBar(g) {
@@ -311,8 +405,9 @@ export class Minimap {
       if (lot.kind === 'hideout' && heat.shut) shutBar(g);
       g.restore();
     }
-    // The courier jobs and the boxes: the nearest one of a kind stays on the rim when it is out of the picture.
-    const jobs = jobMarks(this.getJobs()).map((m) => ({ ...m, d: Math.hypot(m.x - x, m.z - z) })).sort((a, b) => a.d - b.d);
+    // The courier jobs and the boxes: boxes pulse outward in their color, inside and on the rim.
+    const allJobMarks = jobMarks(this.getJobs());
+    const jobs = allJobMarks.filter((m) => m.kind !== 'box' && m.kind !== 'weapon').map((m) => ({ ...m, d: Math.hypot(m.x - x, m.z - z) })).sort((a, b) => a.d - b.d);
     jobs.forEach((m) => {
       let [sx, sy] = toScreen(m.x, m.z);
       const off = Math.hypot(sx - R, sy - R);
@@ -326,6 +421,10 @@ export class Minimap {
       drawPoiIcon(g, m.kind, 0, 0);
       g.restore();
     });
+    const boxMarks = minimapBoxes(allJobMarks, x, z, toScreen, R);
+    for (const m of boxMarks) {
+      if (!m.edge) drawPulsingBox(g, m, this.time);
+    }
     for (const port of this.ports) {
       const [px, py] = toScreen(port.x, port.z);
       if (Math.hypot(px - R, py - R) > R + 12) continue;
@@ -543,6 +642,9 @@ export class Minimap {
       g.beginPath();
       g.arc(R, R, R - 3, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
       g.stroke();
+    }
+    for (const m of boxMarks) {
+      if (m.edge) drawPulsingBox(g, m, this.time);
     }
     // North is world -Z; put an N on the ring in that direction.
     const nl = Math.hypot(cc, d) || 1;

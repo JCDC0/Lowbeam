@@ -194,8 +194,7 @@ export const POLICE_WEAPONS = {
     coneDeg: 14,
     grace: 0.3,
     cooldown: 14,
-    stallTime: 1.6,
-    throttleScale: 0.4,
+    stallTime: 3.4,
   },
   mine: {
     minHeat: 4,
@@ -245,7 +244,7 @@ export const RACER_WEAPONS = {
     lockTime: 1.6,
     grace: 0.3,
     cooldown: 14,
-    stallTime: 1.4,
+    stallTime: 3.4,
     unitStallTime: 2.5,
   },
   shockwave: {
@@ -306,7 +305,7 @@ export function coughRevs(gone, seconds) {
 /** @typedef {'emp' | 'shockwave' | 'mine'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
-/** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
+/** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, y?: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
 /**
  * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
  * `phase` is a turbo's, `seconds` how much longer it lasts, `sick` how broken that turbo is, `short` whether it is TURBO SHOT, `coughs` how often it has coughed.
@@ -367,7 +366,7 @@ export function coughRevs(gone, seconds) {
 /** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null, work: number, warm: number }} SlotView */
 /** @typedef {{ kind: 'emp' | 'shockwave', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
 /** @typedef {{ id: number | string, kind: 'emp' | 'shockwave', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
-/** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number }} MineView */
+/** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number, dropX?: number, dropZ?: number, floor?: number }} MineView */
 /**
  * @typedef {{
  *   bars: number,
@@ -384,7 +383,7 @@ export function coughRevs(gone, seconds) {
  */
 /** @typedef {{ id: number | string, kind: 'car' | 'heli', time: number, out: number }} PlayerLock */
 /** @typedef {{ rest: number, lock: PlayerLock | null }} SlotState */
-/** @typedef {{ x: number, z: number, age: number, armed: boolean, by: ActorSide, heli?: boolean, dropY?: number, from?: number | string, fallTime?: number, armTime?: number, life?: number }} MineState */
+/** @typedef {{ x: number, z: number, age: number, armed: boolean, by: ActorSide, heli?: boolean, dropY?: number, dropX?: number, dropZ?: number, floor?: number, from?: number | string, fallTime?: number, armTime?: number, life?: number }} MineState */
 /** @typedef {{ id: number | string, time: number, out: number }} EmpLockState */
 /** @typedef {{ id: number | string, targetId: number | string, time: number, out: number }} PairEmpState */
 /** @typedef {{ id: number | string, time: number }} ShockChargeState */
@@ -753,9 +752,10 @@ export class Arsenal {
   /**
    * Adds a helicopter-dropped police stun mine without consuming the front-slot car mine cap.
    * Caps helicopter mines at `HELI_MINE.maxCount`.
-   * @param {{ x: number, z: number, y?: number, from?: number | string }} mine
+   * `floor` is the height of the road it falls on, `dropX`, `dropZ` where the helicopter is.
+   * @param {{ x: number, z: number, y?: number, floor?: number, dropX?: number, dropZ?: number, from?: number | string }} mine
    */
-  addPoliceMine({ x, z, y = 0, from = 'heli' }) {
+  addPoliceMine({ x, z, y = 0, floor, dropX = x, dropZ = z, from = 'heli' }) {
     let heliCount = 0;
     let firstHeli = -1;
     for (let i = 0; i < this._policeMines.length; i++) {
@@ -774,6 +774,9 @@ export class Arsenal {
       by: 'police',
       heli: true,
       dropY: y,
+      dropX,
+      dropZ,
+      floor,
       from,
       fallTime: HELI_MINE.fallTime,
       armTime: HELI_MINE.armTime,
@@ -1706,7 +1709,9 @@ export class Arsenal {
       if (m.age + EPS >= expireAt) continue;
 
       const blockedBySafe = m.heli && this._heliMineSafe > EPS;
-      if (m.armed && !blockedBySafe && Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
+      // One on a viaduct does nothing to who drives below it.
+      const level = m.floor === undefined || player.y === undefined || Math.abs(player.y - m.floor) < 3;
+      if (level && m.armed && !blockedBySafe && Math.hypot(player.x - m.x, player.z - m.z) <= cfg.triggerRadius + EPS) {
         effects.push({ type: 'playerBlast', x: m.x, z: m.z, hull: m.heli ? HELI_MINE.hull : cfg.hull, by: 'police' });
         effects.push({
           type: 'fx',
@@ -2315,6 +2320,9 @@ export class Arsenal {
           falling: m.age + EPS < fall,
           fallFrac,
           dropY: m.dropY,
+          dropX: m.dropX,
+          dropZ: m.dropZ,
+          floor: m.floor,
         });
       } else {
         mines.push({ x: m.x, z: m.z, armed: m.armed, by: m.by });

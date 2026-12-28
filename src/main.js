@@ -17,6 +17,7 @@ import { mapScreen } from './ui/map.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
 import { CaseView } from './ui/case-view.js';
+import { DamageNumbersView } from './ui/damage-numbers-view.js';
 import { PowersHud } from './ui/powers-hud.js';
 import { setBars } from './weapons/bridge.js';
 import { statsOverlay } from './ui/stats.js';
@@ -76,6 +77,7 @@ const menu = mainMenuScreen(ui, garage, input);
 const hud = new Hud(ui);
 const weaponsHud = new WeaponsHud(hud.el);
 const caseView = new CaseView(hud.el);
+const damageNumbersView = new DamageNumbersView(hud.el);
 const powersHud = new PowersHud(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
@@ -118,7 +120,7 @@ function setState(next) {
   controls.show(state === 'controls');
   loading.show(state === 'loading');
   hud.show(state === 'drive' || state === 'pause');
-  rHud.show(state === 'drive' || state === 'pause');
+  rHud.show(state === 'drive' || state === 'pause', state === 'drive');
   if (state === 'pause') pause.run(drive?.runHtml() ?? '');
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
@@ -161,9 +163,11 @@ function buildWorld() {
     await paint();
     drive = new Drive({ world, stage, input, hud, toast, banner, flash });
     drive.caseView = caseView;
+    drive.damageNumbersView = damageNumbersView;
     drive.guide = {
       to: (at) => (at ? tracker.setDestination({ x: at.x, z: at.z }) : tracker.clear()),
       left: () => (tracker.route ? tracker.distance : undefined),
+      info: () => (tracker.route ? { route: tracker.route, along: tracker.along } : null),
     };
     signals = new SignalView(placeSignals(drive.trafficNet, world.ground), world.grid);
     world.add(signals.group);
@@ -392,9 +396,9 @@ function step(now) {
     if (state === 'drive' || state === 'free') world.stepSky(dt);
   }
   if (drive?.car) tracker.update(drive.car, dt);
-  rHud.update(tracker, dt);
   // The pursuit HUD belongs to the drive screen: anywhere else (the garage, a menu, the map) it is gone.
   const driving = state === 'drive';
+  rHud.update(tracker, dt, { showTurn: driving && !(drive?.races?.joined || drive?.rally || drive?.duel), carYaw: drive?.car?.state?.yaw });
   if (driving || pursuitMock) pursuit.update(pursuitMock ?? withKinds(/** @type {any} */ (drive)?.pursuitView?.() ?? null), dt, drive?.detect ?? null);
   else pursuit.hide();
   weaponsHud.update(driving ? (drive?.weaponsHudView(state) ?? null) : null, dt);

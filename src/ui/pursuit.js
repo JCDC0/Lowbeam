@@ -32,6 +32,7 @@ import { clamp, lerp } from '../core/mathx.js';
  *   seen?: string[],
  *   resupply?: number | null,
  *   heliFuel?: 'low' | 'leaving' | null,
+ *   coming?: number,
  *   hide?: { strength?: number } | null,
  * }} PursuitView
  *
@@ -322,6 +323,13 @@ export function layoutPursuit(view) {
     fuel: view.heliFuel === 'low' || view.heliFuel === 'leaving' ? view.heliFuel : null,
     assignedText: view.assigned == null ? '--' : String(Math.max(0, Math.round(view.assigned))),
     reinforcements: !!view.reinforcements,
+    /** The four numbers over the speedometer; null is not shown. */
+    tally: {
+      coming: typeof view.resupply === 'number' && view.coming ? view.coming : null,
+      ready: view.assigned == null ? null : Math.max(0, Math.min(99, Math.round(view.assigned))),
+      scene: Math.min(99, view.units || 0),
+      kills: Math.min(99, view.disabled || 0),
+    },
     bountyText,
     fineText: yen(view.report?.fine || 0),
     timeText,
@@ -342,6 +350,30 @@ const KIND_ICONS = {
 };
 
 const HEX_POINTS = '20,2.37 37,12.19 37,31.81 20,41.63 3,31.81 3,12.19';
+
+const CAR_D = 'M3 17v-4l5-1.5 3.5-4.5h9l4 4.5 4.5 1.5v4z';
+const WHEELS = '<circle cx="9.5" cy="17.4" r="2.3" /><circle cx="22.5" cy="17.4" r="2.3" />';
+
+/** The police in numbers, from left to right: what comes, what waits, what is here, what is no more. Each has its color in style.css. */
+const TALLIES = [
+  { id: 'coming', label: 'COMING', icon: `<path d="${CAR_D}" />${WHEELS}<path class="x" d="M16 -9v10M11 -4h10" />` },
+  { id: 'ready', label: 'READY', icon: `<path d="${CAR_D}" />${WHEELS}<path class="x" d="M5 -3l11 5 11 -5" />` },
+  { id: 'scene', label: 'ON SCENE', icon: `<path d="${CAR_D}" />${WHEELS}<path class="b" d="M10 -1h5.4v5H10z" /><path class="r" d="M16.6 -1H22v5h-5.4z" />` },
+  { id: 'kills', label: 'WRECKED', icon: `<path d="${CAR_D}" />${WHEELS}<path class="x" d="M9 2.5l14 12M23 2.5L9 14.5" />` },
+];
+
+/** @param {(typeof TALLIES)[number]} t */
+const tallyHtml = ({ id, label, icon }) => `
+      <div class="ph-count ph-${id}" aria-label="${label}">
+        <em class="heavy">0</em>
+        <span class="ph-hex"><svg viewBox="0 0 40 44" aria-hidden="true">
+          <polygon class="ph-hex-back" points="${HEX_POINTS}" />
+          <polygon class="ph-hex-burst" points="${HEX_POINTS}" />
+          <polygon class="ph-hex-rim" points="${HEX_POINTS}" pathLength="1" />
+          <g class="ph-hex-car" transform="translate(8.8, 15.2) scale(0.7)">${icon}</g>
+        </svg></span>
+        <small>${label}</small>
+      </div>`;
 
 /**
  * Mounts the pursuit HUD into `parent` (and attaches the status ring to `#hud .mapslot` when present so it shares the
@@ -401,21 +433,7 @@ export function pursuitHud(parent) {
       <div class="ph-bounty-val heavy">¥ 0</div>
       <div class="ph-bounty-lbl">PURSUIT BOUNTY</div>
     </div>
-    <div class="ph-kills">
-      <em class="ph-out heavy">0</em>
-      <span class="ph-hex" aria-label="DESTROYED">
-        <svg viewBox="0 0 40 44" aria-hidden="true">
-          <polygon class="ph-hex-burst" points="${HEX_POINTS}" />
-          <polygon class="ph-hex-rim" points="${HEX_POINTS}" />
-          <g class="ph-hex-car" transform="translate(8.8, 15.2) scale(0.7)">
-            <path d="M3 17v-4l5-1.5 3.5-4.5h9l4 4.5 4.5 1.5v4z" />
-            <circle cx="9.5" cy="17.4" r="2.3" />
-            <circle cx="22.5" cy="17.4" r="2.3" />
-            <path class="x" d="M9 2.5l14 12M23 2.5L9 14.5" />
-          </g>
-        </svg>
-      </span>
-    </div>
+    <div class="ph-tally">${TALLIES.map(tallyHtml).join('')}</div>
     <div class="ph-time">00:00:00</div>
   `;
   // Over the speedometer, but not in it: its numbers must stay readable when the dial shakes.
@@ -426,9 +444,11 @@ export function pursuitHud(parent) {
   const policeEl = q(el, '.ph-police');
   const bountyEl = q(rightEl, '.ph-bounty-val');
   const timeEl = q(rightEl, '.ph-time');
-  const outEl = q(rightEl, '.ph-out');
-  const killsEl = q(rightEl, '.ph-kills');
-  const hexBurstEl = /** @type {SVGPolygonElement} */ (rightEl.querySelector('.ph-hex-burst'));
+  const tallyEls = TALLIES.map(({ id }) => {
+    const root = q(rightEl, `.ph-${id}`);
+    return { id, root, num: q(root, 'em'), burst: q(root, '.ph-hex-burst'), was: /** @type {number | null} */ (null) };
+  });
+  const comingRim = q(rightEl, '.ph-coming .ph-hex-rim');
   const kindEls = KIND_ROW.map((k) => /** @type {HTMLElement} */ (el.querySelector(`.ph-kind[data-kind="${k}"]`)));
   const heliCountEl = q(el, '.ph-heli-count');
   const fuelEl = q(el, '.ph-fuel');
@@ -454,8 +474,10 @@ export function pursuitHud(parent) {
       else /** @type {HTMLElement} */ (e.target).classList.remove('pop');
     });
   }
-  killsEl.addEventListener?.('animationend', () => killsEl.classList.remove('bump'));
-  hexBurstEl.addEventListener?.('animationend', () => hexBurstEl.classList.remove('go'));
+  for (const { root, burst } of tallyEls) {
+    root.addEventListener?.('animationend', () => root.classList.remove('bump'));
+    burst.addEventListener?.('animationend', () => burst.classList.remove('go'));
+  }
   fuelEl.addEventListener?.('animationend', () => fuelEl.classList.remove('pop-in'));
   leftFill.addEventListener?.('animationend', () => leftFill.classList.remove('flash'));
   rightFill.addEventListener?.('animationend', () => rightFill.classList.remove('flash'));
@@ -577,7 +599,19 @@ export function pursuitHud(parent) {
     if (Math.abs(target - shownBounty) < 1) shownBounty = target;
     bountyEl.textContent = yen(shownBounty);
     timeEl.textContent = layout.timeText;
-    outEl.textContent = layout.destroyedText;
+    for (const t of tallyEls) {
+      const n = layout.tally[/** @type {keyof typeof layout.tally} */ (t.id)];
+      t.root.classList.toggle('off', n === null);
+      if (n === t.was) continue;
+      if (n !== null) t.num.textContent = `${t.id === 'coming' ? '+' : ''}${n}`;
+      // Cars that arrive or fall are worth a look, cars that leave the yard one by one are not.
+      if (prev && n !== null && n > (t.was ?? 0)) {
+        play(t.root, 'bump');
+        play(t.burst, 'go');
+      }
+      t.was = n;
+    }
+    comingRim.style.strokeDashoffset = String(1 - (layout.resupply?.fill ?? 1));
 
     const counts = [...layout.kinds.map((k) => ({ n: k.n, seen: k.seen })), { n: layout.helis, seen: layout.heliSeen }];
     counts.forEach(({ n, seen }, i) => {
@@ -589,10 +623,6 @@ export function pursuitHud(parent) {
     });
     for (const kind of lostKinds(prev, layout)) play(kindEls[KIND_ROW.indexOf(kind)], 'glitch');
     for (const id of risenKinds(prev, layout)) play(/** @type {HTMLElement} */ (cells[CELL_IDS.indexOf(id)].querySelector('em')), 'pop');
-    if (prev && layout.destroyed > prev.destroyed) {
-      play(killsEl, 'bump');
-      play(hexBurstEl, 'go');
-    }
 
     heliCountEl.classList.toggle('fuel-low', layout.fuel === 'low');
     heliCountEl.classList.toggle('fuel-out', layout.fuel === 'leaving');

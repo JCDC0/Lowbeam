@@ -1137,6 +1137,14 @@ export class AudioSystem {
     this.weapons?.play(key, t, { ui: true, room: 0 });
   }
 
+  /** The engine catches for a moment and dies again: what an EMP leaves of it. @param {number} [at] */
+  cough(at) {
+    if (!this.built) return;
+    const t = at ?? this.ctx.currentTime;
+    this.noiseBurst(t, { f: 170, q: 0.7, dur: 0.2, gain: 0.9, type: 'lowpass' });
+    this.noiseBurst(t + 0.05, { f: 900, q: 0.8, dur: 0.09, gain: 0.22 });
+  }
+
   /** Coins grabbed off the road: two resonant coin strikes, pitched slightly each time. @param {number} [at] */
   cash(at) {
     if (!this.built) return;

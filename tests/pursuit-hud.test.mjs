@@ -299,3 +299,10 @@ test('statusRingState shows HIDDEN xN with hidden tone while evading and hide st
   assert.equal(open.upperLeftTone, 'busted');
   assert.equal(open.lowerRightText, 'ESCAPE');
 });
+
+test('the four numbers: coming only while the clock runs, ready only when the pool is known, on scene and wrecked always', () => {
+  const base = { state: 'pursuit', heat: 3, evade: 0, cooldown: 0, bust: 0, units: 7, heli: false, bounty: 0, time: 0 };
+  assert.deepEqual(layoutPursuit(base).tally, { coming: null, ready: null, scene: 7, kills: 0 });
+  assert.deepEqual(layoutPursuit({ ...base, assigned: 27.6, coming: 9, disabled: 3 }).tally, { coming: null, ready: 28, scene: 7, kills: 3 });
+  assert.equal(layoutPursuit({ ...base, assigned: 2, coming: 9, resupply: 41 }).tally.coming, 9);
+});

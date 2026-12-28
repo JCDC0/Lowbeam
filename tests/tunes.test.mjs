@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PIECE, TUNES, tuneLength, tuneSteps } from '../src/audio/tune-samples.js';
-import { Tunes } from '../src/audio/tunes.js';
+import { Tunes, LEVEL } from '../src/audio/tunes.js';
 import { TurboSounds } from '../src/audio/turbo-sounds.js';
 import { AudioSystem } from '../src/audio/audio.js';
 
@@ -50,7 +50,7 @@ test('every tune is as long as it says, clean, and dies away', () => {
       assert.notDeepEqual(l.slice(30000, 30100), r.slice(30000, 30100), 'wide');
     }
   }
-  assert.ok(tuneLength('escaped') < 8 && tuneLength('won') < 4);
+  assert.ok(tuneLength('escaped') <= 1.8 && tuneLength('won') <= 1.8 && tuneLength('busted') <= 1.8, 'each jingle fits in 1.8 s');
 });
 
 test('the escape ends in major, the lead is in tune, and no two takes are the same', () => {
@@ -58,11 +58,11 @@ test('the escape ends in major, the lead is in tune, and no two takes are the sa
   const at = (/** @type {number} */ b) => pickup + (b * 60) / bpm;
   const scale = Array.from({ length: 14 }, (_, i) => 72 + i);
   const [a] = whole('escaped', 0);
-  assert.equal(loudest(a, at(8.6), 0.4, scale), 78, 'F sharp over D');
-  const [beat, note] = leads[0][5];
-  assert.equal(loudest(a, at(beat) + 0.1, 0.3, scale), note);
+  assert.equal(loudest(a, at(3.6), 0.25, scale), 78, 'F sharp over D');
+  const [beat, note] = leads[0][4];
+  assert.equal(loudest(a, at(beat) + 0.02, 0.12, scale), note);
   const [b] = whole('escaped', 1);
-  assert.notDeepEqual(a.slice(120000, 120100), b.slice(120000, 120100));
+  assert.notDeepEqual(a.slice(24000, 24100), b.slice(24000, 24100));
 });
 
 test('without a page no tune sounds and nothing breaks', () => {
@@ -151,6 +151,14 @@ test('a tune and the turbo use separate ducking gains so turbo ending leaves the
   assert.equal(bus.engineTune.gain.log[1].v, 0.6);
   assert.equal(bus.musicDuck.gain.log.slice(-1)[0].v, 1);
   assert.equal(bus.engineIn.gain.log.slice(-1)[0].v, 1);
+  const expectedCut = 10 ** (-7 / 20);
+  assert.ok(Math.abs(LEVEL.escaped - 0.95 * expectedCut) < 1e-6);
+  assert.ok(Math.abs(LEVEL.won - 0.85 * expectedCut) < 1e-6);
+  assert.ok(Math.abs(LEVEL.busted - 0.95 * expectedCut) < 1e-6);
+  const len = tuneLength('escaped');
+  const restore = bus.musicTune.gain.log[2];
+  assert.equal(restore.v, 1);
+  assert.ok(restore.t >= 10 && restore.t + restore.tau * 3 <= 10 + len, 'duck ends with the jingle');
 });
 
 test('setMode with fx 0 stops an active tune, restores its gains and ends its room, and ignores ended tunes', () => {

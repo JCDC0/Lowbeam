@@ -143,6 +143,7 @@ export function buildScene(state) {
   return {
     player: {
       x: px,
+      y: p.y,
       z: pz,
       yaw: p.yaw,
       vx: p.vx ?? 0,

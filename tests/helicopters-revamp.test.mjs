@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Heli, HELI, HELI_PARTS, HUNTER_PARTS, Skyline } from '../src/police/heli.js';
+import { fuelWarning, Heli, HELI, HELI_PARTS, HUNTER_PARTS, Skyline } from '../src/police/heli.js';
+import { AIR_STRIP, AirStrips } from '../src/police/air-strip.js';
 import { HUNTER, pickMineLane } from '../src/police/hunter.js';
 import { CARRIER, Carrier, planRunningDrop } from '../src/police/carrier.js';
 import { Arsenal, HELI_MINE, POLICE_WEAPONS } from '../src/weapons/arsenal.js';
@@ -155,7 +156,7 @@ test('hunter lays a line within 14 s of arriving, scales mine count by heat, and
   for (const [heat, wantCount] of [[3, 5], [4, 6], [5, 7]]) {
     const { net, road } = makeRoad('exp', 3, 5.25, true, 10000);
     const target = makeMovingCar(net, 'exp', 40, 1000);
-    const h = new Heli({ x: target.x + 14, y: 15, z: target.z - 26, yaw: 0 }, { slot: 0, sky: true, role: 'hunter' });
+    const h = new Heli({ x: target.x + 14, y: 15, z: target.z - 26, yaw: 0 }, { slot: 2, sky: true, role: 'hunter' });
     h.launch();
     h.vx = target.vx;
     h.vz = target.vz;
@@ -206,7 +207,7 @@ test('hunter lays a line within 14 s of arriving, scales mine count by heat, and
   assert.ok(clearSideWidth >= 1.5, `one-lane road leaves ${clearSideWidth.toFixed(2)} m beside mine`);
 });
 
-test('hunter circles stopped player at 30 m / 18 m/s / 14 m and drops a mine every 2.5 s', () => {
+test('hunter circles stopped player at 30 m / 18 m/s / 14 m and drops mines only from over the road', () => {
   const { net, road } = makeRoad('r', 4, 6.4, false, 4000);
   const still = makeMovingCar(net, 'r', 0, 1000);
   const h = new Heli({ x: still.x + 30, y: still.y + 14, z: still.z, yaw: 0 }, { slot: 0, sky: true, role: 'hunter' });
@@ -221,9 +222,9 @@ test('hunter circles stopped player at 30 m / 18 m/s / 14 m and drops a mine eve
   let minH = Infinity;
   let maxH = -Infinity;
   let n = 0;
-  for (let t = 0; t < 6; t += DT) {
+  for (let t = 0; t < 24; t += DT) {
     const evs = h.update(DT, w);
-    for (const e of evs) if (e.type === 'hunterMine') drops.push({ t, e });
+    for (const e of evs) if (e.type === 'hunterMine') drops.push({ t, e, off: Math.hypot(h.x - e.x, h.z - e.z) });
     if (t >= 2) {
       const r = Math.hypot(h.x - still.x, h.z - still.z);
       minR = Math.min(minR, r);
@@ -237,11 +238,8 @@ test('hunter circles stopped player at 30 m / 18 m/s / 14 m and drops a mine eve
   avgH /= n;
   assert.ok(minR > 22 && maxR < 38, `hunter orbit radius ${minR.toFixed(1)}..${maxR.toFixed(1)} m`);
   assert.ok(Math.abs(avgH - (still.y + HUNTER.orbitH)) < 2, `hunter orbit height avg=${avgH.toFixed(1)} min=${minH.toFixed(1)} max=${maxH.toFixed(1)} targetY=${still.y}`);
-  assert.equal(drops.length, 2, `expected 2 mines in 6 s, got ${drops.length}`);
-  for (const d of drops) {
-    const ahead = d.e.z - still.z;
-    assert.ok(ahead >= 11.9 && ahead <= 18.1, `mine dropped ${ahead.toFixed(1)} m ahead`);
-  }
+  assert.ok(drops.length >= 3 && drops.length <= 9, `${drops.length} mines in 24 s`);
+  for (const d of drops) assert.ok(d.off <= HUNTER.under, `a mine came down ${d.off.toFixed(1)} m beside the helicopter`);
 });
 
 test('hunter climbs and aborts run when corridor is blocked or EMP-blinded', () => {
@@ -451,4 +449,80 @@ test('ahead drop never has carrier under 10 m/s before releasing', () => {
   }
   assert.ok(dropped, 'ahead drop released');
   assert.ok(minSpeed >= 10, `carrier dropped to ${minSpeed.toFixed(2)} m/s`);
+});
+
+test('a run lays its mines under the helicopter, also when it cannot keep up, and never where none is', () => {
+  for (const slow of [1, 0.55]) {
+    const { net, road } = makeRoad('exp', 3, 5.25, true, 12000);
+    const target = makeMovingCar(net, 'exp', 52, 1000);
+    const h = new Heli({ x: target.x + 14, y: 15, z: target.z - 26, yaw: 0 }, { slot: 2, sky: true, role: 'hunter' });
+    h.launch();
+    h.vx = target.vx;
+    h.vz = target.vz;
+    h.fuel = 1000;
+    const w = flatWorld(target, road, { heat: 5, solid: () => false });
+    let n = 0;
+    for (let t = 0; t < 40; t += DT) {
+      target.move(DT);
+      const [x, z] = [h.x, h.z];
+      const evs = h.update(DT, w);
+      // Something holds it back: wind, a hit, a bend it cannot fly.
+      if (h.phase === 'run') {
+        h.x = x + (h.x - x) * slow;
+        h.z = z + (h.z - z) * slow;
+      }
+      for (const e of evs) {
+        if (e.type === 'hunterMine') {
+          n++;
+          assert.ok(Math.hypot(e.x - h.x, e.z - h.z) < HUNTER.under + 8, `a mine ${Math.hypot(e.x - h.x, e.z - h.z).toFixed(1)} m from the helicopter`);
+          assert.ok(h.y - e.y <= HUNTER.over + 1);
+        }
+        if (e.type === 'hunterStrip') {
+          n++;
+          const across = Math.abs((h.x - e.strip.x) * e.strip.nx + (h.z - e.strip.z) * e.strip.nz);
+          assert.ok(across < 12, 'the strip is under it');
+          assert.ok(e.strip.len < 3 * 5.25 * 2 - 3, `a lane stays free beside ${e.strip.len.toFixed(1)} m of strip`);
+        }
+      }
+    }
+    if (slow === 1) assert.ok(n > 3, `it laid ${n}`);
+  }
+});
+
+test('a strip from the air falls, catches the player once at its own height, and is gone after its time', () => {
+  const strips = new AirStrips();
+  strips.drop({ x: 0, y: 5, z: 0, nx: 1, nz: 0, len: 6, yaw: 0 }, { x: 1, y: 14, z: -3 });
+  assert.equal(strips.step(0.3, { x: 0, y: 5, z: 0 }), null, 'still in the air');
+  assert.equal(strips.step(0.4, { x: 0, y: -1, z: 0 }), null, 'under the bridge');
+  assert.ok(strips.step(0.1, { x: 1, y: 5, z: 0 }));
+  assert.equal(strips.step(0.1, { x: 1, y: 5, z: 0 }), null, 'once');
+  strips.step(AIR_STRIP.life + 1, { x: 90, y: 5, z: 0 });
+  assert.equal(strips.list.length, 0);
+});
+
+test('the fuel sign comes before a helicopter retires and goes when it is off, not while it refuels at home', () => {
+  assert.equal(fuelWarning([{ fuel: HELI.fuelBreak + HELI.fuelEarly + 1, refueling: false }]), null);
+  assert.equal(fuelWarning([{ fuel: HELI.fuelBreak + 1, refueling: false }]), 'low');
+  assert.equal(fuelWarning([{ fuel: 10, refueling: true, awayFor: 1 }]), 'leaving');
+  assert.equal(fuelWarning([{ fuel: 10, refueling: true, awayFor: HELI.fuelSign + 1 }]), null);
+});
+
+test('from heat 4 the leading hunter opens with a strip that leaves a lane, its wingman with mines', () => {
+  const first = (slot, heat) => {
+    const { net, road } = makeRoad('exp', 3, 5.25, true, 12000);
+    const target = makeMovingCar(net, 'exp', 40, 1000);
+    const h = new Heli({ x: target.x + 14, y: 15, z: target.z - 26, yaw: 0 }, { slot, sky: true, role: 'hunter' });
+    h.launch();
+    Object.assign(h, { vx: target.vx, vz: target.vz, fuel: 1000 });
+    const w = flatWorld(target, road, { heat, solid: () => false });
+    for (let t = 0; t < 25; t += DT) {
+      target.move(DT);
+      const e = h.update(DT, w).find((x) => x.type === 'hunterMine' || x.type === 'hunterStrip');
+      if (e) return e;
+    }
+    return null;
+  };
+  assert.equal(first(0, 4)?.type, 'hunterStrip');
+  assert.equal(first(2, 4)?.type, 'hunterMine');
+  assert.equal(first(0, 3)?.type, 'hunterMine');
 });

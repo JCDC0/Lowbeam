@@ -48,6 +48,7 @@ export const noMods = () => ({
   mirror: 0,
   reach: 0, bounty: 1,
   luck: 0, twice: false,
+  burn: 0,
   hide: 1, bust: 0,
 });
 
@@ -58,8 +59,8 @@ const less = (k, p) => 1 / (1 + k * p);
 
 /**
  * `tag` is what a box may favour, `least` the lowest rarity it drops at, `from` the heat it is of use from,
- * `needs` the weapons one of which it takes to be of any use, `stat` the headline, `more` what else it does, `set` what power `p` does.
- * @typedef {{ id: string, name: string, tag?: 'speed' | 'armor' | 'weapon', least?: number, from?: number, needs?: readonly import('../weapons/arsenal.js').WeaponId[], stat: (p: number) => string, more: (p: number) => string, set: (m: RunMods, p: number) => void }} ItemDef
+ * `oily` is in no box before the player's engine had oil poison in this run, `needs` the weapons one of which it takes to be of any use, `stat` the headline, `more` what else it does, `set` what power `p` does.
+ * @typedef {{ id: string, name: string, tag?: 'speed' | 'armor' | 'weapon', least?: number, from?: number, oily?: boolean, needs?: readonly import('../weapons/arsenal.js').WeaponId[], stat: (p: number) => string, more: (p: number) => string, set: (m: RunMods, p: number) => void }} ItemDef
  */
 
 /** Weapons by what an item does to them: any, and those that last or hit. @type {Record<string, import('../weapons/arsenal.js').WeaponId[]>} */
@@ -81,6 +82,12 @@ export const ITEMS = [
     stat: (p) => `+${pct(sat(3, 8, p))} NITROUS TIME`,
     more: (p) => `+${pct(sat(0.5, 8, p))} push, +${pct(sat(2, 8, p))} earned, ${p >= 10 ? 'no oil leak' : 'less oil'}`,
     set: (m, p) => Object.assign(m, { n2oTime: 1 + sat(3, 8, p), n2oPush: sat(0.5, 8, p), scoop: 1 + sat(2, 8, p), n2oClean: 0.4 * p }),
+  },
+  {
+    id: 'burner', name: 'OIL BURNER', tag: 'speed', oily: true,
+    stat: (p) => `+${pct(sat(0.7, 6, p))} POWER ON OIL POISON`,
+    more: () => 'The engine drinks the smoke. It wears for it, the car does not',
+    set: (m, p) => { m.burn = sat(0.7, 6, p); },
   },
   {
     id: 'slicks', name: 'RACING SLICKS', tag: 'speed',

@@ -219,7 +219,9 @@ export class JobBoard {
     const { job } = this;
     if (!job) {
       this.offers = this.offers.filter((o) => o.ends > this.time);
-      if (this.offers.length < JOB.offers) this.offer(w);
+      // Looking for a way costs a few milliseconds: after one that led nowhere the next try waits a little.
+      this.pause = Math.max(0, (this.pause ?? 0) - w.dt);
+      if (this.offers.length < JOB.offers && !this.pause && !this.offer(w)) this.pause = 0.2;
       return;
     }
     job.time += w.dt;

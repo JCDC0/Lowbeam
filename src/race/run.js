@@ -40,7 +40,7 @@ const LEVELS_FOR = [1, 1, 2, 2, 3];
 
 /** @typedef {{ id: import('../weapons/arsenal.js').WeaponId, level: number }} Slot */
 /** @typedef {{ type: 'item' | 'weapon', id: string, rarity: number }} Face */
-/** `n` is how often a powerup is found or the level the weapon will have; `was` the prior count or level; `power` and `before` are the powerup power after and before; `slot` where a weapon goes, `out` the weapon that has to leave for it; `at` the card it stops on and `off` how far from that card's middle, in cards. @typedef {Face & { box: string, heat: number, luck: number, n: number, was: number, power: number, before: number, slot: number, out: Slot | null, faces: Face[], at: number, off: number }} Prize */
+/** `n` is how often a powerup is found or the level the weapon will have; `was` the prior count or level; `power` and `before` are the powerup power after and before; `slot` where a weapon goes, `out` the weapon that has to leave for it; `at` the card it stops on and `off` how far from that card's middle, in cards. @typedef {Face & { box: string, heat: number, luck: number, n: number, was: number, power: number, before: number, slot: number, out: Slot | null, faces: Face[], at: number, off: number, oily?: boolean }} Prize */
 
 const int = (/** @type {any} */ v, /** @type {number} */ or = 0, /** @type {number} */ least = 0) => (Number.isInteger(v) && v >= least ? v : or);
 
@@ -102,6 +102,8 @@ const OLD_V2 = {
 export class Run {
   /** @param {any} [saved] @param {number} [seed] */
   constructor(saved = null, seed = 1) {
+    /** Whether the engine had oil poison in this run. */
+    this.oily = false;
     const from = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
     this.seed = Number.isFinite(from.seed) ? Math.trunc(from.seed) : Math.trunc(Number.isFinite(seed) ? seed : 1);
     this.mods = noMods();
@@ -149,7 +151,11 @@ export class Run {
     this.prize = null;
     this.count = 0;
     this.sync();
+    // The case that was open stopped on what the engine had been through by then.
+    this.oily = (from.prize?.oily ?? from.oily) === true;
     if (BOXES[from.prize?.box]) this.prize = this.roll(from.prize.box, int(from.prize.heat, 1), Number.isFinite(from.prize.luck) ? from.prize.luck : this.luck);
+    if (this.prize) this.prize.oily = this.oily;
+    this.oily = from.oily === true;
   }
 
   /** Items owned, and `mods` from them. */
@@ -195,6 +201,7 @@ export class Run {
     const box = this.queue.shift();
     if (!box) return null;
     this.prize = this.roll(box, heat);
+    this.prize.oily = this.oily;
     return this.prize;
   }
 
@@ -264,7 +271,7 @@ export class Run {
         return { type: 'weapon', id: rng.pick(choices.length ? choices : pool), rarity };
       }
     }
-    const open = ITEMS.filter((i) => rarity >= (i.least ?? 0) && heat >= (i.from ?? 0) && (!i.needs || this.slots.some((s) => s && i.needs?.includes(s.id))));
+    const open = ITEMS.filter((i) => rarity >= (i.least ?? 0) && heat >= (i.from ?? 0) && (!i.oily || this.oily) && (!i.needs || this.slots.some((s) => s && i.needs?.includes(s.id))));
     const choices = avoid.length ? open.filter((i) => !avoid.includes(i.id)) : open;
     const item = weighted(rng, choices.length ? choices : open, (i) => (kind.tags?.includes(i.tag ?? '') ? 2 : 1));
     return { type: 'item', id: item.id, rarity };
@@ -310,6 +317,7 @@ export class Run {
 
   /** A new run: no items, no weapons. What was opened since a good one is kept, and `mods` stays the same object. */
   reset() {
+    this.oily = false;
     this.stacks = {};
     this.found = {};
     this.slots = this.slots.map(() => null);
@@ -323,6 +331,6 @@ export class Run {
 
   save() {
     const { seed, stacks, found, luck, slots, queue, opened, dry, rose, dropped } = this;
-    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, dropped, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck } };
+    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, dropped, oily: this.oily, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck, oily: this.prize.oily } };
   }
 }

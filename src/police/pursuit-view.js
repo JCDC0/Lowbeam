@@ -6,6 +6,9 @@
 
 import * as THREE from 'three';
 import { meshOf } from './heli-view.js';
+import { AIR_STRIP, AirStrips } from './air-strip.js';
+import { psxBasic } from '../render/psx.js';
+import { canvasTexture, makeCanvas } from '../render/textures.js';
 
 /** The models World.create loads for it. */
 export const PURSUIT_MODELS = ['spike_strip', 'police_barrier'];
@@ -13,6 +16,32 @@ export const PURSUIT_MODELS = ['spike_strip', 'police_barrier'];
 /** The strip model's length across the road, meters (G1: 4.0). */
 const STRIP_LENGTH = 4;
 const BARRIER_WIDTH = 2.4;
+
+/** The light over a strip: a red curtain with arrow heads that point down at it. A strip itself is a few dark pixels from the wheel, and light flat on the road one line. */
+function stripLight() {
+  const c = makeCanvas(256, 64);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const up = g.createLinearGradient(0, 0, 0, 64);
+  up.addColorStop(0, '#000');
+  up.addColorStop(0.45, '#4a0d06');
+  up.addColorStop(1, '#ff3a1c');
+  g.fillStyle = up;
+  g.fillRect(0, 0, 256, 64);
+  g.strokeStyle = '#ffb08a';
+  g.lineWidth = 8;
+  for (let x = 26; x < 250; x += 41) {
+    g.beginPath();
+    g.moveTo(x - 13, 20);
+    g.lineTo(x, 36);
+    g.lineTo(x + 13, 20);
+    g.stroke();
+  }
+  // Two posts of light say where it ends.
+  g.fillStyle = '#ffd0b0';
+  g.fillRect(0, 6, 5, 58);
+  g.fillRect(251, 6, 5, 58);
+  return canvasTexture(c);
+}
 
 export class PursuitView {
   /** @param {Record<string, import('../world/lots.js').ModelData>} models */
@@ -33,6 +62,14 @@ export class PursuitView {
     }
     this.strip.visible = false;
     this.group.add(this.strip);
+
+    /** The strips from the air, falling, lying or still under a helicopter. @type {THREE.Object3D[]} */
+    this.airMeshes = [];
+    /** The light over them, made with the first one. @type {any} */
+    this.lightMat = null;
+    /** @type {any} */
+    this.lightGeo = null;
+    this.at = { x: 0, y: 0, z: 0 };
 
     this.barrierGroup = new THREE.Group();
     this.barrierGroup.name = 'barriers';
@@ -55,6 +92,35 @@ export class PursuitView {
     this.strip.scale.set(strip.len / STRIP_LENGTH, 1, 1);
   }
 
+  /** @param {import('./air-strip.js').AirStrip[]} strips @param {{ x: number, y: number, z: number, yaw: number }[]} carried by helicopters on their way to drop one */
+  setAirStrips(strips, carried) {
+    const n = strips.length + carried.length;
+    if (n && !this.lightMat) {
+      this.lightGeo = new THREE.PlaneGeometry(1, 1.4).translate(0, 0.7, 0);
+      this.lightMat = psxBasic({ map: stripLight(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    }
+    while (this.airMeshes.length < n) {
+      const mesh = this.strip.clone();
+      const light = new THREE.Mesh(this.lightGeo, this.lightMat);
+      light.name = 'light';
+      light.scale.x = STRIP_LENGTH;
+      mesh.add(light);
+      this.airMeshes.push(mesh);
+      this.group.add(mesh);
+    }
+    this.airMeshes.forEach((mesh, i) => {
+      mesh.visible = i < n;
+      if (i >= n) return;
+      const s = strips[i];
+      const at = s ? AirStrips.at(s, this.at) : carried[i - strips.length];
+      const lies = !!s && s.age >= AIR_STRIP.fall;
+      mesh.position.set(at.x, at.y + (s ? (lies ? 0.01 : 0.1) : -2.1), at.z);
+      mesh.rotation.set(0, s ? s.yaw : carried[i - strips.length].yaw, lies ? 0 : 0.16);
+      mesh.scale.set((s ? s.len : 6) / STRIP_LENGTH, 1, 1);
+      mesh.children[mesh.children.length - 1].visible = lies;
+    });
+  }
+
   /**
    * Draws barriers from the police_barrier model and flashes the lamp on top at ~2 Hz.
    * @param {number} dt
@@ -63,6 +129,7 @@ export class PursuitView {
   step(dt, barriers = []) {
     this.time += dt;
     const lit = (this.time * 2) % 1 < 0.5;
+    this.lightMat?.color.setScalar(this.time * 3 % 1 < 0.5 ? 1.6 : 0.55);
     this.stripLamp?.color.setHex((this.time * 4) % 1 < 0.5 ? 0xff2a14 : 0x2a0600);
 
     while (this.barrierMeshes.length < barriers.length) {

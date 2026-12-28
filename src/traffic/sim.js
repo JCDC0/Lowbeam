@@ -450,6 +450,11 @@ export class TrafficSim {
     this.ghost = null;
     /** The same cars themselves, for what they lose; the Drive empties it. @type {Agent[]} */
     this.fallen = [];
+    this.damaged = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._damageA = this.damaged;
+    this._damageB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._poolA = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._poolB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
     this.destroyed = [];
     /** @type {string[]} */
     /** Cars that came apart since the last `takeBreakUps`, and the dice for them: apart from the traffic's own, so a run stays as it was. @type {import('./break-up.js').BreakUp[]} */
@@ -1063,6 +1068,11 @@ export class TrafficSim {
     this.policeHit = 0;
     this.playerHits = [];
     this.civilWrecks = 0;
+    this.damaged = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._damageA = this.damaged;
+    this._damageB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._poolA = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
+    this._poolB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
     this.destroyed = [];
     this.selfWrecks = [];
     this.putAway = [];
@@ -5008,12 +5018,20 @@ export class TrafficSim {
   knock(a, hit, other, opts = undefined) {
     // Bumping a colleague back onto its wheels hurts neither.
     if (!opts?.fromPlayer && hit < TOPPLE.gentle && (a.helping || a.toppled || this.time < (a.gentleUntil ?? 0))) return;
+    const rival = !isUnit(a.kind) && this.isRival(a);
+    const wasWreck = a.mode === 'wreck';
+    const wornBefore = rival ? (a.worn ?? 0) : 0;
     this.shove(a, hit, other, opts);
     // A racer rammed by the player fights back for a while (weapons/arsenal.js).
     if (opts?.fromPlayer && hit >= RACER_WEAPONS.ramSpeed && this.isRival(a)) a.hostile = RACER_WEAPONS.hostileTime;
     // Only the player throws cars about: what they do to each other rocks them at most.
     if (opts?.fromPlayer && isUnit(a.kind) && a.mode === 'drive' && !a.destroyed && hit > TOPPLE.hit && Math.abs(a.hitSide ?? 0) > TOPPLE.side) this.topple(a);
     if (hit >= 3) batter(a, a.hitAlong ?? -hit, a.hitSide ?? 0, a.hitAt);
+    if (rival && (opts?.fromPlayer || a.chainHitAt === this.time)) {
+      const totaled = !wasWreck && a.mode === 'wreck';
+      const lost = ((a.worn ?? 0) - wornBefore) * 100;
+      if (lost > 0 || totaled) this.noteDamage(a, lost, totaled);
+    }
     if (!a.barrier && a.mode !== 'parked') launch(a, hit, other, a.hitSide ?? 0, a.hitAlong ?? 0, !!opts?.fromPlayer);
   }
 
@@ -5091,12 +5109,43 @@ export class TrafficSim {
   }
 
   /**
+   * Records hit points (or a takedown) the player took off a police unit or racer.
+   * @param {Agent} a @param {number} amount @param {boolean} [totaled]
+   */
+  noteDamage(a, amount, totaled = false) {
+    if (a.barrier || a.empty || (!isUnit(a.kind) && !this.isRival(a))) return;
+    if (!(amount > 0) && !totaled) return;
+    const i = this.damaged.length;
+    if (i >= 24) return;
+    const pool = this.damaged === this._damageA ? this._poolA : this._poolB;
+    const entry = pool[i] ?? (pool[i] = { id: 0, x: 0, y: 0, z: 0, amount: 0, totaled: false });
+    entry.id = a.id;
+    entry.x = a.x;
+    entry.y = a.y + (a.kind.height ?? 1.4) + 0.35;
+    entry.z = a.z;
+    entry.amount = Math.max(0, amount);
+    entry.totaled = totaled;
+    this.damaged.push(entry);
+  }
+
+  /** Returns the damage events recorded since the last call without allocating. */
+  takeDamaged() {
+    const out = this.damaged;
+    this.damaged = out === this._damageA ? this._damageB : this._damageA;
+    this.damaged.length = 0;
+    return out;
+  }
+
+  /**
    * Takes `damage` hit points from a unit. True when that leaves none.
    * @param {Agent} a @param {number} damage
    */
   hurt(a, damage) {
     if (a.destroyed) return false;
-    a.hp = (a.hp ?? a.kind.hp ?? 100) - damage;
+    const before = a.hp ?? a.kind.hp ?? 100;
+    a.hp = before - damage;
+    const lost = Math.min(before, Math.max(0, damage));
+    if (lost > 0 && (a.playerHitAt === this.time || a.chainHitAt === this.time)) this.noteDamage(a, lost, false);
     return a.hp <= 0;
   }
 
@@ -5150,6 +5199,7 @@ export class TrafficSim {
     if (this.isPlayerTakedown(a)) {
       this.destroyed.push(a.kind.id);
       this.fallen.push(a);
+      this.noteDamage(a, 0, true);
     }
     else if (!a.chase) this.selfWrecks.push(a.kind.id);
   }

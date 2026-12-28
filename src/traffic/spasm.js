@@ -124,6 +124,27 @@ export function lampLevel(since, left) {
   return left < SPASM_BACK && Math.floor(left * 18) % 2 === 1 ? 1 : 0;
 }
 
+/** What an EMP leaves the player's engine: dead for `dead` s, then coughs, and in the last `back` s it comes back (Jc: it was over before one felt it). */
+export const PLAYER_EMP = { dead: 1, back: 1.6, cough: 0.24, steer: 0.55 };
+
+/**
+ * The share of the throttle that gets through, how far the wheel still turns the car, and whether the engine coughs in this moment.
+ * @param {number} t seconds since the hit @param {number} time how long it holds in all
+ */
+export function playerEmp(t, time) {
+  if (!(time > 0) || t >= time) return { throttle: 1, steer: 1, cough: false };
+  // A short one, by TIRE CREW, has the same three parts, each shorter.
+  const k = Math.min(1, time / 3.4);
+  const [dead, back] = [PLAYER_EMP.dead * k, PLAYER_EMP.back * k];
+  if (t < dead) return { throttle: 0, steer: PLAYER_EMP.steer, cough: false };
+  const beat = Math.floor((t - dead) / PLAYER_EMP.cough);
+  const catches = beat % 3 === 1;
+  if (t < time - back) return { throttle: catches ? 0.55 : 0.08, steer: PLAYER_EMP.steer + 0.1, cough: catches };
+  const r = 1 - (time - t) / back;
+  const hiccup = beat % 4 === 2 && r < 0.75;
+  return { throttle: hiccup ? 0.15 : 0.25 + 0.75 * r * r, steer: PLAYER_EMP.steer + (1 - PLAYER_EMP.steer) * r, cough: hiccup };
+}
+
 /**
  * Returns the milder player EMP malfunction active at elapsed time `t` of a `time`-second stall, or null.
  * @param {number} seed @param {number} t @param {number} time

@@ -132,7 +132,7 @@ function createEndLinkNet() {
   return { lanes: [start, target, straight, shortcut] };
 }
 
-/** The lane ids the three island pairs took before the turn cost (recorded again at 0.23.0, turns from the right lane). */
+/** The lane ids the three island pairs take with turnCost 0 (G2 and G3 updated for A9 all-lane changes and two-way endings). */
 const OLD_ROUTES = [
   {
     name: 'G1 to the police HQ',
@@ -150,20 +150,15 @@ const OLD_ROUTES = [
     to: LOTS.find((l) => l.id === 'police-kita'),
     lanes: [
       'c1-f:f0', 'east-ramp-fx:f0', 'east:r1', 'minato-a103:r0', 'minato-b84:r0',
-      'minato-a100:r0', 'minato-b76:r0', 'minato-a98:r0', 'sotokan:r0', 'kitaw-a150:r0',
-      'r18:f1',
+      'minato-a100:r0', 'minato-b76:r0', 'minato-a98:r0', 'sotokan:r0', 'sotokan:r1',
+      'kitaw-a150:r0', 'r18:f1',
     ],
   },
   {
     name: 'G3 to Kuro Pass police station',
     from: STATIONS[2],
     to: LOTS.find((l) => l.id === 'police-toge'),
-    lanes: [
-      'kita:f0', 'r18:r0', 'kitaw-b139:f0', 'sotokan:r1', 'sotokan:r0',
-      'shin-b42:f0', 'shin-a51:r0', 'shin-b34:f0', 'shin-a52:r0', 'shin-b28:f0',
-      'shin-a54:r0', 'kitaw-b130:f0', 'west:r1', 'west:r0', 'nishi-a349:r0',
-      'nishi-b332:r0', 'kuro:r0',
-    ],
+    lanes: ['kita:f0', 'kuro:f0'],
   },
 ];
 

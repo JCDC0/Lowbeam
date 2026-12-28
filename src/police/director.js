@@ -537,6 +537,7 @@ export class PoliceDirector {
       ...base,
       assigned: this.assigned,
       resupply: this.resupply > 0 ? this.resupply : null,
+      coming: this.batch(),
       seen: [...this.seenKinds],
       heliFuel: w.heliFuel ?? null,
     };
@@ -586,6 +587,11 @@ export class PoliceDirector {
     return out;
   }
 
+  /** How many cars a station sends at the heat there is. */
+  batch() {
+    return Math.round(ASSIGNED_BY_HEAT[Math.max(1, Math.min(5, Math.floor(this.heat.level)))] * 0.25);
+  }
+
   /**
    * 0:00: the station the Drive names sends 25 % of the heat's pool, one car every `BACKUP_EVERY`
    * from its bays. The pool gains that many and the batch's arrivals gate the next clock.
@@ -593,7 +599,7 @@ export class PoliceDirector {
    */
   dispatchResupply(w, out) {
     const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
-    const count = Math.round(ASSIGNED_BY_HEAT[level] * 0.25);
+    const count = this.batch();
     const station = w.pickStation ? w.pickStation(w.player) : null;
     this.resupplyStation = station?.ref ?? '';
     this.resupplyDue = count;

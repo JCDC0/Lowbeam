@@ -7,6 +7,7 @@
  * Frame matches heli.js: yaw 0 faces +Z, forward is (sin yaw, cos yaw), left is (cos yaw, -sin yaw).
  */
 
+import { planAirStrip } from './air-strip.js';
 import { TAU, clamp, wrapAngle } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 import { walkForward } from './carrier.js';
@@ -60,8 +61,16 @@ export const HUNTER = {
   orbitV: 18,
   orbitH: 14,
   orbitMineEvery: 2.5,
-  orbitMineMin: 12,
-  orbitMineMax: 18,
+  /** Nearest and farthest from a player who stands that a mine falls (m). */
+  orbitMineMin: 9,
+  orbitMineMax: 45,
+  /** A mine falls from the belly: only with the road's middle of its lane within `under` m of it and `over` m below. A run that is `lost` s without that ends. */
+  under: 8,
+  over: 25,
+  lost: 1.2,
+  /** From this heat on every second run lays a spike strip, `stripAhead` m before the player at least. */
+  stripHeat: 4,
+  stripAhead: 40,
   empAbortTime: 6,
   fallTime: 0.55,
   armTime: 0.35,
@@ -80,6 +89,8 @@ export const HUNTER = {
  *   breakMin: number,
  *   empCooldown: number,
  *   minesLeft: number,
+ *   load: 'mines' | 'strip',
+ *   lostFor: number,
  *   mineTimer: number,
  *   mineAlt: number,
  *   orbitTimer: number,
@@ -122,6 +133,8 @@ export function createHunterState(slot = 0, rand = null) {
     breakMin: HUNTER.breakMinByHeat[3],
     empCooldown: 0,
     minesLeft: 0,
+    load: 'mines',
+    lostFor: 0,
     mineTimer: 0,
     mineAlt: 0,
     orbitTimer: HUNTER.orbitMineEvery,
@@ -315,6 +328,13 @@ function enterBreak(h, w, hs, heat, lx, lz) {
   hs.breakMin = breakMinForHeat(heat);
   hs.minesLeft = 0;
   hs.runLane = null;
+  if (hs.runCount > 0) hs.load = heat >= HUNTER.stripHeat && hs.load === 'mines' ? 'strip' : 'mines';
+}
+
+/** The lane a strip leaves open: the free one if it is at an edge, else the outer one next to it. @param {any[]} sibs @param {number} free */
+function outerIndex(sibs, free) {
+  const all = sibs.map((l) => l.index ?? 0).sort((a, b) => a - b);
+  return free === all[0] || free === all[all.length - 1] ? free : all[0];
 }
 
 /**
@@ -415,14 +435,22 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     if (h.blindTime <= 0 && hs.empCooldown <= 0 && road) {
       hs.orbitTimer -= dt;
       if (hs.orbitTimer <= 0) {
-        hs.orbitTimer = HUNTER.orbitMineEvery;
         const pRoad = locatePlayerRoad(t, road);
-        if (pRoad) {
-          const dist = HUNTER.orbitMineMin + hs.rng.next() * (HUNTER.orbitMineMax - HUNTER.orbitMineMin);
-          const mLoc = walkForward(pRoad.lane, pRoad.s, dist, road.next);
-          if (mLoc) {
+        // It waits until its circle takes it over the road itself.
+        const mLoc = pRoad ? road.locate(h.x, h.z, Math.atan2(h.vx, h.vz), (t.y ?? 0) + 0.5, HUNTER.under) : null;
+        const off = Math.hypot(h.x - t.x, h.z - t.z);
+        hs.orbitTimer = 0;
+        if (mLoc && off >= HUNTER.orbitMineMin && off <= HUNTER.orbitMineMax) {
+          hs.orbitTimer = HUNTER.orbitMineEvery;
+          if (mLoc.lane) {
             const sibs = road.siblings(mLoc.lane);
-            const drop = pickMineLane(sibs, mLoc.lane, mLoc.s, road.sample, mineLanes, hs.mineAlt++, hs.runCount);
+            // Of the lanes that may have one, that under it.
+            const drop = sibs.map((_, k) => pickMineLane(sibs, mLoc.lane, mLoc.s, road.sample, mineLanes, k, hs.runCount))
+              .reduce((best, d) => (Math.hypot(d.x - h.x, d.z - h.z) < Math.hypot(best.x - h.x, best.z - h.z) ? d : best));
+            if (Math.hypot(drop.x - h.x, drop.z - h.z) > HUNTER.under) {
+              hs.orbitTimer = 0;
+              return;
+            }
             if (hs.runCount === 0) {
               hs.runCount++;
               events.push({ type: 'hunterRun' });
@@ -433,6 +461,8 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
               y: drop.y,
               z: drop.z,
               dropY: Math.max(h.y, drop.y + 1),
+              dropX: h.x,
+              dropZ: h.z,
               from: h.slot ?? 0,
               fallTime: HUNTER.fallTime,
               armTime: HUNTER.armTime,
@@ -479,6 +509,8 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       const runY = (aheadCheck ? road.sample(aheadCheck.lane, aheadCheck.s, _buf).y : gyRoad - HUNTER.stalkHeight) + HUNTER.runHeight;
       if (aheadCheck && corridorFree(h, w, runY, fx * sp, fz * sp, fx, fz, pRoad.lane, pRoad.s)) {
         hs.phase = 'pass';
+      // The first run is the one a player is sure to see: the leader opens with a strip, its wingman with mines.
+      if (!hs.runCount) hs.load = heat >= HUNTER.stripHeat && !h.slot ? 'strip' : 'mines';
         hs.phaseTime = 0;
         hs.passLane = pRoad.lane;
         hs.passS = pRoad.s;
@@ -539,10 +571,11 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       hs.phaseTime = 0;
       hs.runLane = startLoc.lane;
       hs.runS = startLoc.s;
-      hs.minesLeft = minesForHeat(heat);
+      hs.minesLeft = hs.load === 'strip' ? 1 : minesForHeat(heat);
       hs.mineTimer = 0;
+      hs.lostFor = 0;
       hs.runCount++;
-      events.push({ type: 'hunterRun' });
+      events.push({ type: 'hunterRun', load: hs.load });
     }
     return;
   }
@@ -570,6 +603,11 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     const rlx = rtz;
     const rlz = -rtx;
     const latOff = (h.x - hereQ.x) * rlx + (h.z - hereQ.z) * rlz;
+    // The point on the lane goes with the helicopter and not by itself, or mines came down where none was.
+    const lonOff = (h.x - hereQ.x) * rtx + (h.z - hereQ.z) * rtz;
+    hs.runS = clamp(hs.runS + clamp(lonOff, -runSpeed * dt, runSpeed * dt), 0, hs.runLane.length ?? Infinity);
+    const above = Math.abs(latOff) <= HUNTER.under / 2 && Math.abs(lonOff) <= HUNTER.under && h.y - hereQ.y <= HUNTER.over;
+    hs.lostFor = above ? 0 : hs.lostFor + dt;
     const vLat = clamp(-latOff * 1.8, -16, 16);
     const wvx = rtx * runSpeed + rlx * vLat;
     const wvz = rtz * runSpeed + rlz * vLat;
@@ -590,17 +628,29 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     });
 
     hs.mineTimer -= dt;
-    if (hs.minesLeft > 0 && hs.mineTimer <= 0) {
+    if (hs.lostFor > HUNTER.lost) {
+      enterBreak(h, w, hs, heat, lx, lz);
+      return;
+    }
+    if (hs.minesLeft > 0 && hs.mineTimer <= 0 && above && (hs.load !== 'strip' || along >= HUNTER.stripAhead)) {
       hs.minesLeft--;
-      hs.mineTimer += HUNTER.mineEvery;
+      hs.mineTimer = HUNTER.mineEvery;
       const sibs = road.siblings(hs.runLane);
       const drop = pickMineLane(sibs, hs.runLane, hs.runS, road.sample, mineLanes, hs.mineAlt++, hs.runCount);
+      const strip = hs.load === 'strip' ? planAirStrip([...sibs].sort((a, b) => (a.index ?? 0) - (b.index ?? 0)), hs.runS, outerIndex(sibs, drop.freeIndex), road.sample) : null;
+      if (strip) {
+        events.push({ type: 'hunterStrip', strip, from: h.slot ?? 0 });
+        enterBreak(h, w, hs, heat, lx, lz);
+        return;
+      }
       events.push({
         type: 'hunterMine',
         x: drop.x,
         y: drop.y,
         z: drop.z,
         dropY: Math.max(h.y, drop.y + 1),
+        dropX: h.x,
+        dropZ: h.z,
         from: h.slot ?? 0,
         fallTime: HUNTER.fallTime,
         armTime: HUNTER.armTime,

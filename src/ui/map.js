@@ -1440,7 +1440,7 @@ export class MapScreen {
       g.save();
       g.translate(jx, jy - 19);
       g.scale(1.4, 1.4);
-      drawPoiIcon(g, m.kind, 0, 0);
+      drawPoiIcon(g, m.kind, 0, 0, /** @type {any} */ (m).color);
       g.restore();
     }
 
@@ -2155,7 +2155,9 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     }
     return;
   }
-  const colour = { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', port: '#1888a8', job: '#e8981c', drop: '#1fae62', weapon: '#d8412a', box: '#8f7434' }[kind] ?? '#6b7280';
+  const colour = (kind === 'box' || kind === 'weapon') && brand
+    ? brand
+    : { station: brand === 'hoshi' ? '#2f6fe0' : '#ef6a1f', police: '#2456c8', garage: '#21a564', hideout: '#8a4fd8', toll: '#e09a20', port: '#1888a8', job: '#e8981c', drop: '#1fae62', weapon: '#d8412a', box: '#8f7434' }[kind] ?? '#6b7280';
   g.save();
   g.translate(px, py);
   g.beginPath();

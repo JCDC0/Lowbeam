@@ -1,11 +1,11 @@
 """
-The sprites of the powerups and weapons (P32-1, part C): 33 small machines, each modelled here, rendered on its own and cut down to a cell of 160 px.
+The sprites of the powerups and weapons (P32-1, part C): 34 small machines, each modelled here, rendered on its own and cut down to a cell of 160 px.
 
   blender --background --factory-startup --python tools/blender/power_sprites.py [-- [--cells=DIR] [--lay] [id ...]]
 
 writes assets/ui/powers.png, COLS cells a row in the order of SPRITES (the same as in src/ui/sprites.js). A rendered cell is kept in DIR (default: the
 system's temporary folder), so naming ids redraws only those and lays the rest again as they were; --lay redraws
-none that is there. All 33 take about five minutes.
+none that is there. All 34 take about five minutes.
 
 Built in game coordinates (x right, y up, z toward the viewer) with the shapes of loot_cases.py; only `solid` is this file's own, since here a part is a
 Blender object with a real material. A color is a number (worn metal) or a string, see `material`.
@@ -1271,6 +1271,32 @@ def scrap():
         lathe('z', [(-0.09, 0.15), (0.09, 0.15)], GOLD, 6)
         lathe('z', [(0.08, 0.07), (0.1, 0.07)], DARK, 10)
     lamp(0.9, 0.2, 1.0, 0xff7a1e, 10)
+
+
+@sprite(az=-30, el=20, glow=0xff8a1e)
+def burner():
+    ink = 'm:030304,14110f,5c6a14'
+    # A furnace of an engine: it swallows oil at the top and has fire behind its bars.
+    lathe('y', [(-0.98, 0.5), (-0.94, 0.6), (-0.8, 0.62), (-0.74, 0.7), (0.1, 0.78), (0.2, 0.74), (0.34, 0.5), (0.42, 0.42)], IRON, 30, wear=0.03)
+    for y, r in ((-0.72, 0.72), (0.08, 0.8)):
+        lathe('y', [(y - 0.06, r - 0.04), (y - 0.03, r + 0.03), (y + 0.03, r + 0.03), (y + 0.06, r - 0.04)], COPPER, 30)
+    with at(move(0, -0.32, 0.62)):
+        slab(cut(0.86, 0.62, 0.14), 0.12, DARK, bow=0.85)
+        slab(cut(0.7, 0.46, 0.1), 0.14, 'g:ff6a10', bow=0.95)
+        for k in range(5):
+            with at(move(-0.26 + k * 0.13, 0, 0.15)):
+                lathe('y', [(-0.26, 0.03), (0.26, 0.03)], STEEL, 8)
+    lathe('y', [(0.4, 0.2), (0.56, 0.2), (0.62, 0.26), (0.98, 0.56), (1.04, 0.56), (1.02, 0.5), (0.7, 0.2)], CHROME, 28)
+    lathe('y', [(0.9, 0.46), (0.94, 0.46)], ink, 24, wear=0)
+    horn([(-0.06, 1.72, 0.0), (0.02, 1.5, 0.05), (-0.02, 1.24, 0.0), (0, 0.92, 0)], [0.05, 0.17, 0.12, 0.2], ink, 16, wear=0)
+    for f in both('x'):
+        with f:
+            tube(bend([(0.66, -0.1, -0.1), (1.0, -0.1, -0.1), (1.04, 0.5, -0.1)], 0.2, 5), 0.12, CHROME, 14)
+            with at(move(1.04, 0.46, -0.1)):
+                lathe('y', [(0, 0.12), (0.03, 0.17), (0.12, 0.17), (0.14, 0.12)], COPPER, 16)
+                flame(0.95, 0.19, 'f:ff7a12', 6, 5)
+    lamp(0, -0.3, 1.2, 0xff7a1e, 16)
+    lamp(0, 1.2, 0.7, 0xb4d334, 5)
 
 
 # Taking the pictures

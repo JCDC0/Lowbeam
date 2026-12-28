@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.81.0 (2026-12-28)
+
+What Jc's second playtest found, first half (`tasks/P36-1-second-playtest.md`, Part A).
+
+- Helicopter mines leave the helicopter or do not fall at all. Before, their places ran on along the road by themselves and they came down where no helicopter was, on a viaduct even under its deck. A mine on a viaduct does nothing to who drives below it.
+- From heat 4 the leading helicopter opens with a spike strip across all lanes but one. It hangs under it in sight, falls 70 m ahead, and a curtain of red light shows which lanes are closed.
+- The yellow pump beside the helicopter's count pulses in its last seconds of fuel and red while it turns away, then goes. It stood there as long as any helicopter refuelled at home.
+- An EMP is felt: 3.4 s in place of 1.5. The engine is dead for a second, coughs with a thump, smoke and a torn picture, and comes back over a second and a half. The wheel is heavy all along.
+- Oil poison has a gauge of its own beside the speedometer, with a drop and its percentage. New powerup OIL BURNER: the engine drinks the smoke, for up to 70 % more power, and wears for it in place of the car. It is in boxes once the engine had oil poison.
+- Coins that are picked up shoot up, hang a moment and fall into the car, one after the other, and count when they arrive. Other drivers' coins fly to them as well.
+- The police in numbers, in the kills' row and make: coming (with the clock as its rim), ready, on scene, wrecked.
+- Numbers fly up from police cars and racers the player hurts, hits in quick succession in one, and TOTALED when one is done for.
+- A case that has stopped slows the world to 15 % and shows the item large in the middle with what it does. After 7 s it is taken by itself; only a weapon that would push out another one is left.
+- The tunes of an escape, a bust and a race won are 7 dB quieter and under two seconds long.
+- The GPS turns round and crosses the middle line of a two-way road, so it leads round no block any more. A blue ribbon with running arrows lies on the road, and the next turn stands at the top of the picture like a rally's note.
+- Boxes and weapon cases pulse on the minimap.
+
 ## 0.80.0 (2026-12-28)
 
 HANBIT (Jc: a Koreatown), in the east of MINATO CHUO.

@@ -360,7 +360,7 @@ test('police EMP heat, cone, threat, shockwave break, stall, peace and cooldown'
   a.step(dt, makeScene({ heat: 3, fire: [true, false, false], cars: [makeCar('t', { z: 30 }), u1] }));
   const hit = stepFor(a, 1.8, dt, () => makeScene({ heat: 3, cars: [makeCar('t', { z: 30 }), u1] }));
   const pStall = hit.effects.find((e) => e.type === 'playerStall');
-  assert.ok(pStall && pStall.time === 1.6 && pStall.by === 'police');
+  assert.ok(pStall && pStall.time === 3.4 && pStall.by === 'police');
   assert.equal(hit.view.stalled, true);
   assert.equal(hit.view.slots[0].lock, null);
   assert.equal(hit.view.slots[0].ready, false);
@@ -370,11 +370,11 @@ test('police EMP heat, cone, threat, shockwave break, stall, peace and cooldown'
   const blocked = a.step(dt, makeScene({ heat: 3, fire: [false, true, false], cars: [makeCar('t', { z: 30 })] }));
   assert.equal(blocked.effects.filter((e) => e.type === 'push').length, 0);
 
-  const afterStall = stepFor(a, 1.7, dt, () => makeScene({ heat: 3, cars: [u1] }));
+  const afterStall = stepFor(a, 3.5, dt, () => makeScene({ heat: 3, cars: [u1] }));
   assert.equal(afterStall.view.stalled, false);
   assert.equal(afterStall.view.threat, null);
 
-  const cdRun = stepFor(a, 12.1, 0.1, () => makeScene({ heat: 3, cars: [u1] }));
+  const cdRun = stepFor(a, 10.3, 0.1, () => makeScene({ heat: 3, cars: [u1] }));
   assert.equal(cdRun.view.threat, null);
   const relock = a.step(0.3, makeScene({ heat: 3, cars: [u1] }));
   assert.equal(relock.view.threat?.kind, 'emp');
@@ -505,7 +505,7 @@ test('racer weapons follow id % 3 and racer EMP checks hostility, range, cone, l
   a.reset();
   const hit = stepFor(a, 1.65, dt, () => makeScene({ chase: null, cars: [empRacer()] }));
   const stall = hit.effects.find((e) => e.type === 'playerStall');
-  assert.ok(stall && stall.time === 1.4 && stall.by === 'racer');
+  assert.ok(stall && stall.time === 3.4 && stall.by === 'racer');
   const fx = hit.effects.find((e) => e.type === 'fx' && e.kind === 'emp');
   assert.ok(fx && fx.by === 'racer');
   assert.equal(hit.view.stalled, true);

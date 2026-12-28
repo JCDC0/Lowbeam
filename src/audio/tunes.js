@@ -8,9 +8,10 @@ import { TUNES, tuneLength, tuneSteps } from './tune-samples.js';
 
 /** @typedef {keyof typeof TUNES} TuneKind */
 
-/** What the music and the engine are turned down to under a tune, how far everything else steps back (dB), and how loud it is. */
+/** What the music and the engine are turned down to under a tune, how far everything else steps back (dB), and how loud it is (7 dB quieter than 0.80.0). */
 const UNDER = { music: 0.12, engine: 0.6, rest: 8 };
-const LEVEL = { escaped: 0.95, won: 0.85, busted: 0.95 };
+const CUT_7DB = 10 ** (-7 / 20);
+export const LEVEL = { escaped: 0.95 * CUT_7DB, won: 0.85 * CUT_7DB, busted: 0.95 * CUT_7DB };
 
 export class Tunes {
   /** @param {import('./audio.js').AudioSystem} au @param {{ g: (v?: number) => GainNode }} kit */
@@ -85,14 +86,16 @@ export class Tunes {
     if (this.au.room) out.connect(this.g(0.14)).connect(this.au.room.in);
     src.start(t);
     const { musicTune, engineTune } = this.au.bus;
-    const end = t + tuneLength(kind);
+    const len = tuneLength(kind);
+    const end = t + len;
+    const hold = Math.max(0, len - 0.45);
     this.nowEnd = end;
     for (const [node, v] of /** @type {[GainNode, number][]} */ ([[musicTune, UNDER.music], [engineTune, UNDER.engine]])) {
       node.gain.cancelScheduledValues(t);
-      node.gain.setTargetAtTime(v, t, 0.08);
-      node.gain.setTargetAtTime(1, end - 1.2, 0.6);
+      node.gain.setTargetAtTime(v, t, 0.04);
+      node.gain.setTargetAtTime(1, t + hold, 0.12);
     }
-    this.roomEntry = this.au.makeRoom(UNDER.rest, end - t - 1.2, t);
+    this.roomEntry = this.au.makeRoom(UNDER.rest, hold, t);
     this.order(kind, this.take[kind] + 1);
     whenIdle(() => this.make());
   }

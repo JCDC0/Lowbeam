@@ -157,7 +157,8 @@ test('Cash.drop spawns a collectible coin from broken clutter', () => {
   }
   assert.equal(got, 0);
   const c = cash.coins[0];
-  got += cash.step(1 / 60, flat, { x: c.x, y: 0, z: c.z }, []);
+  const player = { x: c.x, y: 0, z: c.z };
+  for (let t = 0; t < 1.2; t += 1 / 60) got += cash.step(1 / 60, flat, player, []);
   assert.equal(got, COIN);
   assert.equal(cash.coins.length, 0);
 });

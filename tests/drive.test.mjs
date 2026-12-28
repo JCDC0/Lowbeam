@@ -1626,3 +1626,96 @@ test('a reset on a river bridge stays on the bridge, and one in SUGI GORGE in th
     }
   }
 });
+
+test('damage numbers collect police hits, racer wear and TOTALED from the sim', () => {
+  const s = putOn('c1-f', 3000, 30);
+  const lane = drive.trafficNet.lane('c1-f', 1, 1);
+  const q = drive.trafficNet.sample(lane, 3004, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
+  const cop = drive.traffic.spawnUnitOn('police', { lane, s: 3004, speed: 5 });
+  Object.assign(cop, { x: q.x, y: q.y, z: q.z, yaw: s.yaw, vx: q.tx * 5, vz: q.tz * 5, hp: 50 });
+  drive.traffic.agents = [cop];
+  drive.damageNumbers.reset();
+  drive.traffic.takeDamaged();
+  cop.playerHitAt = drive.traffic.time;
+  assert.equal(drive.traffic.hurt(cop, 20), false);
+  const h1 = drive.traffic.takeDamaged();
+  assert.equal(h1.length, 1);
+  assert.equal(h1[0].id, cop.id);
+  assert.ok(Math.abs(h1[0].amount - 20) < 1e-6);
+  assert.equal(h1[0].totaled, false);
+
+  cop.playerHitAt = drive.traffic.time;
+  assert.equal(drive.traffic.hurt(cop, 60), true);
+  drive.traffic.destroy(cop);
+  const h2 = drive.traffic.takeDamaged();
+  assert.equal(h2.length, 2);
+  assert.ok(Math.abs(h2[0].amount - 30) < 1e-6);
+  assert.equal(h2[1].totaled, true);
+
+  const rival = meetRacer(20);
+  rival.worn = 0;
+  rival.hitAlong = -22;
+  rival.hitSide = 0;
+  drive.traffic.knock(rival, 22, drive.car.spec.mass, { fromPlayer: true });
+  const hr = drive.traffic.takeDamaged();
+  assert.equal(hr.length, 1);
+  assert.equal(hr[0].id, rival.id);
+  assert.ok(hr[0].amount > 0);
+  assert.equal(hr[0].totaled, true);
+});
+
+test('case reveal slows the world to 15 %, chains waiting boxes without speeding up, and auto-resolves at 7 s', () => {
+  freshRun({}, ['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
+  drive.run.slots = ['emp', 'shockwave', 'mine', 'turbo', 'jammer'].map((id) => ({ id, level: 5 }));
+  drive.saveRun();
+  const s = putOn('c1-f', 3000, 30);
+  drive.earnBox('parts');
+  drive.earnBox('parts');
+  drive.reveal.reset();
+  drive.reel.rest = 0;
+  run(0.05);
+  assert.ok(drive.reel.on && !drive.reel.landed);
+  assert.equal(drive.reveal.scale, 1, 'normal speed while first box spins');
+  while (!drive.reel.landed) alone(0.05);
+  run(0.2);
+  assert.ok(Math.abs(drive.reveal.scale - 0.15) < 0.01, `scale ${drive.reveal.scale}`);
+  const x0 = s.x;
+  const z0 = s.z;
+  drive.traffic.agents.length = 0;
+  run(0.5);
+  const moved = Math.hypot(s.x - x0, s.z - z0);
+  assert.ok(moved < 6, `world did not slow: moved ${moved.toFixed(1)} m`);
+
+  run(0.05, ['bonus']);
+  assert.equal(drive.reveal.phase, 'between');
+  assert.ok(Math.abs(drive.reveal.scale - 0.15) < 0.01, 'stays at 15 % between waiting boxes');
+  run(0.35);
+  assert.ok(drive.reel.on && !drive.reel.landed, 'second box opened');
+  assert.ok(Math.abs(drive.reveal.scale - 0.15) < 0.01, 'stays at 15 % while second box spins');
+  while (!drive.reel.landed) alone(0.05);
+  assert.ok(Math.abs(drive.reveal.scale - 0.15) < 0.01);
+
+  const countBefore = drive.run.count;
+  drive.traffic.agents.length = 0;
+  run(7.1);
+  assert.equal(drive.run.count, countBefore + 1, 'powerup auto-taken after 7 s');
+  run(0.5);
+  assert.equal(drive.reveal.phase, 'idle');
+  assert.equal(drive.reveal.scale, 1, 'resumes normal speed after last box');
+
+  freshRun({}, ['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
+  drive.run.slots.forEach((sl) => { if (sl) sl.level = 1; });
+  drive.run.prize = {
+    type: 'weapon', id: 'chain', rarity: 2, box: 'weapon', heat: 1, luck: 0,
+    n: 3, was: 0, power: 0, before: 0, slot: 0, out: { id: 'emp', level: 1 }, faces: [], at: 0, off: 0,
+  };
+  Object.assign(drive.reel, { on: true, t: 9, rung: 2, locked: true, card: 0, landed: true, rest: 0 });
+  drive.reveal.startSpin(false);
+  drive.reveal.land();
+  const luckBefore = drive.run.luck;
+  drive.traffic.agents.length = 0;
+  run(7.2);
+  assert.equal(drive.run.slots[0].id, 'emp', 'replacing weapon auto-left after 7 s');
+  assert.ok(drive.run.luck > luckBefore, 'leaving granted luck');
+  freshRun();
+});

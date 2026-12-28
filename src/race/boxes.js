@@ -21,6 +21,7 @@ export const BOX = { life: 25, max: 12, gap: 12, reach: 4.5, tall: 4, supply: [0
 export const FIRST_WEAPON = { first: 25, again: 45, max: 3, speed: 8, ahead: 5 };
 /** The light a box of each kind has in it, on the road and when it opens. @type {Record<string, number>} */
 export const BOX_LIGHTS = { parts: 0xffb84a, tool: 0xff4a2c, locker: 0x4a8cff, black: 0xffc648, weapon: 0xff3a22 };
+const BOX_HEX = Object.fromEntries(Object.entries(BOX_LIGHTS).map(([k, v]) => [k, `#${v.toString(16).padStart(6, '0')}`]));
 const TOSS = { drag: 0.25, stand: BOX.stand };
 const SEEN = 0.35;
 
@@ -180,6 +181,12 @@ export class Boxes {
 
   /** For the maps. */
   marks() {
-    return this.list.map((b) => ({ x: b.x, z: b.z, kind: b.place ? /** @type {const} */ ('weapon') : /** @type {const} */ ('box') }));
+    return this.list.map((b) => ({
+      x: b.x,
+      z: b.z,
+      kind: b.place ? /** @type {const} */ ('weapon') : /** @type {const} */ ('box'),
+      boxKind: b.kind,
+      color: BOX_HEX[b.kind] ?? BOX_HEX.parts,
+    }));
   }
 }

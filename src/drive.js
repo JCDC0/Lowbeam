@@ -35,7 +35,7 @@ import { Firecrackers } from './race/firecrackers.js';
 import { homeShape, isTangHome } from './world/homes.js';
 import { addPoison, stepPoison } from './vehicles/poison.js';
 import { battered, bodyCost, crash, mendBody, mendTires, rise, spikeTires } from './vehicles/damage.js';
-import { playerFit } from './traffic/spasm.js';
+import { playerEmp, playerFit } from './traffic/spasm.js';
 import { boxSkin, buildSkin } from './weapons/skin.js';
 import { carShape } from './render/car-shape.js';
 import { chargeOf } from './render/field-cells.js';
@@ -59,6 +59,8 @@ import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
 import { Run } from './race/run.js';
 import { climbAt, landsAt, locksAt, reelAt, runHtml } from './ui/case-view.js';
+import { CaseReveal, REVEAL } from './ui/case-reveal.js';
+import { DamageNumbers } from './ui/damage-numbers.js';
 import { fineFor } from './race/pursuit.js';
 import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from './weapons/arsenal.js';
 import { WeaponEffects } from './weapons/effects.js';
@@ -81,6 +83,7 @@ import { FinishView } from './race/finish-view.js';
 import { CARGO, JOB, JobBoard, jobPlaces, payOf } from './race/job.js';
 import { JobView } from './race/job-view.js';
 import { routeTo } from './ui/route.js';
+import { WayRibbon } from './render/way-ribbon.js';
 import { CARS } from './vehicles/specs.js';
 import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police/director.js';
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
@@ -88,6 +91,7 @@ import { StationBoard } from './police/stations.js';
 import { Dispatcher, createDropPlanner, onDropRoute, straightNext } from './police/dispatch.js';
 import { hitSpikes, planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
+import { AIR_STRIP, AirStrips } from './police/air-strip.js';
 import { PursuitView } from './police/pursuit-view.js';
 import { bayAt, lotBays } from './world/lots.js';
 import { pursuitClockText } from './ui/pursuit.js';
@@ -298,8 +302,14 @@ export class Drive {
     this.caught = this.payForLeaving();
     /** The case being opened: whether there is one, for how long, the rung the light is on, the card that was under the marker last, and the rest before the next. */
     this.reel = { on: false, t: 0, rung: -1, locked: false, card: -1, landed: false, rest: 0 };
+    this.reveal = new CaseReveal();
     /** @type {import('./ui/case-view.js').CaseView | null} */
     this.caseView = null;
+    this.damageNumbers = new DamageNumbers();
+    /** @type {import('./ui/damage-numbers-view.js').DamageNumbersView | null} */
+    this.damageNumbersView = null;
+    this._dmgPt = { x: 0, y: 0 };
+    this._projectDmg = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => this.projectPointInto(x, y, z, this._dmgPt);
     /** Seconds since the last hit, in the air, and until a jump may bring a box again. */
     this.unhit = 0;
     this.airTime = 0;
@@ -380,8 +390,9 @@ export class Drive {
     world.add(this.finishView.group);
     /** The player's own car while they drive a customer's (`borrow`). @type {Car | null} */
     this.own = null;
-    /** Where the GPS is told to go and how far it says it is, set by the page. @type {{ to: (at: { x: number, z: number } | null) => void, left: () => number | undefined } | null} */
+    /** Where the GPS is told to go and how far it says it is, set by the page. @type {{ to: (at: { x: number, z: number } | null) => void, left: () => number | undefined, info?: () => { route: any, along: number } | null } | null} */
     this.guide = null;
+    this.wayRibbon = new WayRibbon(world.root);
     this.jobs = new JobBoard(jobPlaces(world, (x, z, y) => !this.colliders.probe(x, z, 2.2, y + 0.6) && world.scatter.stations.every((st) => st.pumps.every((p) => Math.hypot(p.x - x, p.z - z) > PUMP_REACH + 5))), (from, to) => routeTo(this.trafficNet, { ...from, yaw: 0 }, to, { most: JOB.longest })?.length ?? null, Math.random, store.get('jobs', null));
     this.boxes = new Boxes(this.jobs.places, Math.floor(Math.random() * 2 ** 31));
     this.jobs.boxes = this.boxes;
@@ -421,7 +432,7 @@ export class Drive {
     this.turboHeard = '';
     this.turboAt = 0;
     this.coughs = 0;
-    /** The EMP that holds the player's car: what its fits are made of. @type {{ seed: number, time: number, left: number } | null} */
+    /** The EMP that holds the player's car: what its fits are made of. @type {{ seed: number, time: number, left: number, cough?: boolean } | null} */
     this.stall = null;
     /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number, from: number, holds: number, side: number } | null} `side` is how far right of its lane it drives (m), `holds` how long it lasts even when it is driven into (s). */
     this.ghost = null;
@@ -536,6 +547,7 @@ export class Drive {
     /** The speed and place on the road the car holds while the map is open, null while the player drives. @type {{ speed: number, left: number | null } | null} */
     this.coasting = null;
     this.pursuitView3d = new PursuitView(world.models || {});
+    this.airStrips = new AirStrips();
     world.add(this.pursuitView3d.group);
     // The units see through what the player can see through, and drive on the ground.
     const terrain = world.ground.hf;
@@ -873,6 +885,9 @@ export class Drive {
     }
     this.blockBarriers = this.blockBarriers.filter((b) => this.traffic.agents.includes(b));
     this.pursuitView3d.setStrip(this.police.spikes);
+    const run = this.airStrips.step(dt, s);
+    if (run && this.overSpikes(run)) this.policeEvent({ type: 'spiked', strip: run });
+    this.pursuitView3d.setAirStrips(this.airStrips.list, this.helis.filter((h) => h.state === 'chase' && h.hunter?.load === 'strip' && (h.phase === 'pass' || h.phase === 'run')));
     this.pursuitView3d.step(dt, this.blockBarriers);
 
     // One helicopter goes up at heat 3, two at 4, three at 5; they go home when the pursuit ends.
@@ -902,16 +917,7 @@ export class Drive {
         lost = this.bank.take();
         this.endRun();
       }
-      if (e.type === 'spiked' && this.run.mods.deflect) {
-        this.proc('tireCrew');
-        audio.item('deflector');
-        this.toast('SPIKES DEFLECTED', 2.5);
-        continue;
-      }
-      if (e.type === 'spiked') {
-        spikeTires(s, this.car.spec, e.strip);
-        this.bump(6);
-      }
+      if (e.type === 'spiked' && !this.overSpikes(e.strip)) continue;
       this.policeEvent(e, lost);
     }
     this.suppressTakedownBanner = false;
@@ -1142,7 +1148,7 @@ export class Drive {
     // The heat that HEAT DUMP throws out burns behind the car as the turbo's flame does.
     s.blast = lit && ((engine.phase === 'burst' && !engine.gap) || engine.hot);
     // A broken one trails smoke through its burst too.
-    s.sick = !lit ? 0 : engine.phase === 'charge' ? engine.sick : engine.phase === 'burst' ? 0.55 * engine.sick : 0;
+    s.sick = this.stall?.cough ? 0.8 : !lit ? 0 : engine.phase === 'charge' ? engine.sick : engine.phase === 'burst' ? 0.55 * engine.sick : 0;
     s.clutch = lit ? engine.slip : 0;
     s.revs = engine.revs;
     if (s.sick) {
@@ -1175,7 +1181,7 @@ export class Drive {
     const phase = lit ? engine.phase : '';
     // The sound runs on real time: in a slow shot, on the map and in a pause it stops, and what is left of the act is made anew after.
     const now = performance.now();
-    const slow = this.coasting !== null || this.inShot || now - this.turboAt > 500;
+    const slow = this.coasting !== null || this.inShot || this.reveal.slowing || now - this.turboAt > 500;
     this.turboAt = now;
     const heard = slow || !phase ? '' : phase;
     if (heard !== this.turboHeard && !(heard === 'tired' && this.turboHeard === '')) audio.turbo(heard, { seconds: engine.seconds, sick: engine.sick, short: engine.short });
@@ -1426,6 +1432,7 @@ export class Drive {
   /** Resets arsenal, earn timers, weapon effects and player stall state. */
   resetWeapons() {
     this.arsenal.reset();
+    this.airStrips.reset();
     this.nitrousEarn.reset();
     this.nearMissLog.clear();
     this.weaponFx.clear();
@@ -1468,18 +1475,32 @@ export class Drive {
     return null;
   }
 
-  /** Projects a world point into viewport pixels, returning null when behind the camera. @param {number} x @param {number} y @param {number} z */
-  projectPoint(x, y, z) {
+  /** Projects a world point into viewport pixels inside `out`, returning null when behind the camera. @param {number} x @param {number} y @param {number} z @param {{ x: number, y: number }} out */
+  projectPointInto(x, y, z, out) {
     const cam = this.stage.camera;
-    cam.updateMatrixWorld();
     this._viewPos.set(x, y, z).applyMatrix4(cam.matrixWorldInverse);
     if (this._viewPos.z >= -cam.near) return null;
     this._proj.set(x, y, z).project(cam);
     if (this._proj.z < -1 || this._proj.z > 1) return null;
-    return {
-      x: (this._proj.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-this._proj.y * 0.5 + 0.5) * window.innerHeight,
-    };
+    out.x = (this._proj.x * 0.5 + 0.5) * window.innerWidth;
+    out.y = (-this._proj.y * 0.5 + 0.5) * window.innerHeight;
+    return out;
+  }
+
+  /** Collects player damage events from the sim and draws the floating damage overlay. @param {number} dt */
+  stepDamageNumbers(dt) {
+    const hits = this.traffic.takeDamaged();
+    for (let i = 0; i < hits.length; i++) this.damageNumbers.add(hits[i]);
+    this.damageNumbers.step(dt);
+    if (!this.damageNumbersView) return;
+    if (this.damageNumbers.activeCount) this.stage.camera.updateMatrixWorld();
+    this.damageNumbersView.draw(this.damageNumbers, this._projectDmg, this.coasting === null, this.inShot);
+  }
+
+  /** Projects a world point into viewport pixels, returning null when behind the camera. @param {number} x @param {number} y @param {number} z */
+  projectPoint(x, y, z) {
+    this.stage.camera.updateMatrixWorld();
+    return this.projectPointInto(x, y, z, { x: 0, y: 0 });
   }
 
   /** Advances Arsenal, applies effects to agents/helis/player, triggers effects and weapon audio. @param {number} dt @param {any} s */
@@ -1713,7 +1734,8 @@ export class Drive {
     this.mineViews.length = view.mines.length;
     for (let i = 0; i < view.mines.length; i++) {
       const m = view.mines[i];
-      const gy = groundAt(m.x, m.z);
+      // By the road it was laid on, not by the player's height: on a viaduct over them it lay under the deck.
+      const gy = m.floor !== undefined ? this.world.ground.at(m.x, m.z, m.floor + 0.5).h : groundAt(m.x, m.z);
       const dropY = m.dropY !== undefined ? Math.max(gy, m.dropY) : gy;
       const f = m.fallFrac ?? 1;
       const y = m.falling ? gy + (dropY - gy) * (1 - f * f) : gy;
@@ -1724,7 +1746,8 @@ export class Drive {
       }
       seen.near = m.by === 'player' ? Infinity : Math.hypot(s.x - m.x, s.z - m.z);
       for (const a of this.traffic.agents) seen.near = Math.min(seen.near, Math.hypot(a.x - m.x, a.z - m.z));
-      Object.assign(seen, { x: m.x, y, z: m.z, groundY: gy, armed: m.armed, by: m.by, heli: !!m.heli, falling: !!m.falling });
+      const [mx, mz] = m.falling ? [m.dropX + (m.x - m.dropX) * f, m.dropZ + (m.z - m.dropZ) * f] : [m.x, m.z];
+      Object.assign(seen, { x: mx, y, z: mz, groundY: gy, armed: m.armed, by: m.by, heli: !!m.heli, falling: !!m.falling });
     }
   }
 
@@ -2072,6 +2095,7 @@ export class Drive {
     if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
     const whole = s.hull;
     const drip = stepPoison(s, dt, this.arsenal.engine.leak);
+    if (s.poison > 0.1) this.run.oily = true;
     // The poison is no hit: FIELD WELDER goes on against it.
     this.lastHull = (this.lastHull ?? 1) - (whole - s.hull);
     const far = Math.max(1, s.speed) * dt;
@@ -2093,12 +2117,12 @@ export class Drive {
         this.oil.drop(s.x - sx * at, s.y, s.z - sz * at, pour.width, 1, pour.hold);
       }
     } else this.pourRun = DRIP.pour;
-    const strip = this.police.spikes;
+    const strips = this.police.spikes ? [this.police.spikes, ...this.airStrips.list] : this.airStrips.list;
     for (const a of this.traffic.agents) {
       if (!near(a) || a.barrier) continue;
       if (isUnit(a.kind) && !a.destroyed && a.mode !== 'parked' && health(a) < DAMAGE.limp) leak(a.id, a, 0.45, a.kind.length * 0.55);
       // A strip has spikes for a few cars, not for a whole column.
-      if (strip && (strip.cars ?? 0) < STRIP_CARS && Math.abs(a.y - strip.y) < 2 && hitSpikes(strip, a) && this.traffic.spike(a, strip)) {
+      for (const strip of strips) if ((strip.age ?? 9) > AIR_STRIP.fall && (strip.cars ?? 0) < STRIP_CARS && Math.abs(a.y - strip.y) < 2 && hitSpikes(strip, a) && this.traffic.spike(a, strip)) {
         strip.cars = (strip.cars ?? 0) + 1;
         if (isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
         audio.burst(Math.hypot(a.x - s.x, a.z - s.z), panOf(s, a.x, a.z));
@@ -2502,6 +2526,9 @@ export class Drive {
     if (this.caught) this.banner('BUSTED', { sub: this.caught, tone: 'bad', seconds: 5 });
     this.caught = '';
     this.caseView?.hide();
+    this.reveal.reset();
+    this.damageNumbers.reset();
+    this.traffic.takeDamaged();
     Object.assign(this.reel, { on: false, rest: LOOT.rest });
     this.rally?.abort();
     this.endRally();
@@ -2961,6 +2988,7 @@ export class Drive {
   /** Everything that starts over with a run: the case being opened, the boxes on the road, the cases on the map. */
   newRun() {
     this.caseView?.hide();
+    this.reveal.reset();
     Object.assign(this.reel, { on: false, rest: LOOT.rest });
     this.laid = false;
     this.saveRun();
@@ -3016,21 +3044,54 @@ export class Drive {
     return at ? this.trafficNet.sample(at.lane, at.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 }) : null;
   }
 
-  /** The oldest box opens while the player drives on; what it stops on waits for their word (Jc). @param {number} dt */
+  /** Opens the next queued box, staying slowed when chained directly after a prior reveal. @param {boolean} chained */
+  openNextCase(chained) {
+    const { run, reel, reveal } = this;
+    const prize = run.open(this.police.level);
+    this.saveRun();
+    if (!prize) {
+      reveal.reset();
+      this.caseView?.setSlow?.(false);
+      return 1;
+    }
+    Object.assign(reel, { on: true, t: 0, rung: -1, locked: false, card: -1, landed: false });
+    reveal.startSpin(chained);
+    audio.draft('open');
+    this.caseView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
+    this.caseView?.setSlow?.(chained);
+    return reveal.scale;
+  }
+
+  /**
+   * Steps the active box reel and center reveal using real-time `dt`; returns the world speed scale.
+   * @param {number} dt
+   */
   stepCase(dt) {
-    const { run, reel, input } = this;
+    const { run, reel, input, reveal } = this;
     if (!reel.on) {
+      if (reveal.phase === 'between') {
+        if (!run.waiting || this.car.state.totaled) {
+          reveal.reset();
+          this.caseView?.setSlow?.(false);
+          return 1;
+        }
+        const st = reveal.step(dt);
+        if (!st.openNext) return st.scale;
+        return this.openNextCase(true);
+      }
+      const st = reveal.step(dt);
+      if (!reveal.slowing) this.caseView?.setSlow?.(false);
       reel.rest -= dt;
-      if (reel.rest > 0 || !run.waiting || this.car.state.totaled) return;
-      const prize = run.open(this.police.level);
-      this.saveRun();
-      if (!prize) return;
-      Object.assign(reel, { on: true, t: 0, rung: -1, locked: false, card: -1, landed: false });
-      audio.draft('open');
-      this.caseView?.show(prize, { take: this.keyOf('bonus'), leave: this.keyOf('reject'), more: run.queue.length });
+      if (reel.rest > 0 || !run.waiting || this.car.state.totaled) return st.scale;
+      return this.openNextCase(reveal.slowing);
     }
     const { prize } = run;
-    if (!prize) return;
+    if (!prize) {
+      reveal.reset();
+      this.caseView?.setSlow?.(false);
+      reel.on = false;
+      return 1;
+    }
     reel.t += dt;
     if (!reel.landed) {
       this.caseView?.move(reel.t);
@@ -3044,19 +3105,41 @@ export class Drive {
       const card = Math.floor(reelAt(prize, reel.t));
       if (card !== reel.card && reel.card >= 0) audio.draft('tick', undefined, prize.rarity);
       reel.card = card;
-      if (reel.t < landsAt(prize)) return;
+      if (reel.t < landsAt(prize)) return reveal.step(dt, prize).scale;
       reel.landed = true;
+      reveal.land();
       this.caseView?.land();
+      this.caseView?.revealTick?.(reveal.left, reveal.progress);
       audio.draft(/** @type {any} */ (RARITIES[prize.rarity].id));
+      return reveal.scale;
     }
-    const take = input.pressed('bonus');
-    if (!take && !input.pressed('reject')) return;
-    if (take) run.take();
+    const st = reveal.step(dt, prize);
+    this.caseView?.revealTick?.(reveal.left, reveal.progress);
+    const pressed = input.pressed('bonus') ? 'take' : input.pressed('reject') ? 'leave' : null;
+    const action = pressed ?? st.action;
+    if (!action) return st.scale;
+    if (action === 'take') run.take();
     else run.reject();
-    audio.draft(take ? 'take' : 'leave');
-    this.caseView?.hide(take ? 'taken' : 'left');
-    Object.assign(reel, { on: false, rest: LOOT.rest });
+    audio.draft(action);
+    const hasMore = run.queue.length > 0;
+    this.caseView?.hide(action === 'take' ? 'taken' : 'left', hasMore);
+    reveal.answer(hasMore);
+    Object.assign(reel, { on: false, rest: hasMore ? REVEAL.rest : LOOT.rest });
     this.saveRun();
+    return reveal.scale;
+  }
+
+  /** The player's car over a spike strip: its tires go, or TIRE CREW turns the spikes away. @param {any} strip @returns {boolean} whether they went */
+  overSpikes(strip) {
+    if (this.run.mods.deflect) {
+      this.proc('tireCrew');
+      audio.item('deflector');
+      this.toast('SPIKES DEFLECTED', 2.5);
+      return false;
+    }
+    spikeTires(this.car.state, this.car.spec, strip);
+    this.bump(6);
+    return true;
   }
 
   /** Marks that a powerup just worked so the HUD strip can flash its sprite. @param {string} id */
@@ -3165,7 +3248,7 @@ export class Drive {
   /** Looks for the car just wrecked and a place to watch it from. */
   startShot() {
     const s = this.car.state;
-    if (!fxOn('takedown') || s.totaled || s.air || this.rally || this.duel || this.coasting) return;
+    if (!fxOn('takedown') || s.totaled || s.air || this.rally || this.duel || this.coasting || this.reveal.slowing) return;
     const far = (/** @type {any} */ a) => Math.hypot(a.x - s.x, a.z - s.z);
     const wreck = this.traffic.agents.filter((a) => a.destroyed && a.mode === 'wreck' && a.wreckAge < 0.8 && far(a) < SHOT.range).sort((a, b) => far(a) - far(b))[0];
     if (!wreck) return;
@@ -3258,7 +3341,10 @@ export class Drive {
    */
   update(dt) {
     if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
-    if (this.coasting === null && !this.inShot) this.stepCase(dt);
+    if (this.coasting === null && !this.inShot) {
+      const scale = this.stepCase(dt);
+      if (scale < 1) dt *= scale;
+    }
     const input = this.input;
     const car = this.car;
     const s = car.state;
@@ -3467,7 +3553,14 @@ export class Drive {
       if (!this.stall || st.stallTime > this.stall.left) this.stall = { seed: Math.round(this.time * 1000), time: st.stallTime, left: st.stallTime };
       const fit = playerFit(this.stall.seed, this.stall.time - st.stallTime, this.stall.time);
       st.stallTime = this.stall.left = Math.max(0, st.stallTime - dt);
-      drive = { ...drive, throttle: drive.throttle * POLICE_WEAPONS.emp.throttleScale, nitrous: false };
+      const now = playerEmp(this.stall.time - st.stallTime, this.stall.time);
+      drive = { ...drive, throttle: drive.throttle * now.throttle, steer: drive.steer * now.steer, nitrous: false };
+      if (now.cough && !this.stall.cough) {
+        this.weaponFx.torn.jolt([0.6, 0.85, 1]);
+        audio.cough();
+        this.bump(2);
+      }
+      this.stall.cough = now.cough;
       if (fit?.kind === 'stuck' && s.speed >= 5 && !this.bay && !this.underCover(s)) drive.throttle = Math.max(drive.throttle, 0.8);
       else if (fit?.kind === 'locked') drive.brake = Math.max(drive.brake, 0.45);
       else if (fit?.kind === 'twitch') drive.steer = clamp(drive.steer + fit.steer, -1, 1);
@@ -3615,10 +3708,14 @@ export class Drive {
         if (ev.type === 'hunterRun') {
           if (this.police.active && !this.hunterWarned) {
             this.hunterWarned = true;
-            this.banner('HELICOPTER MINES', { tone: 'bad' });
+            this.banner(ev.load === 'strip' ? 'SPIKES FROM THE AIR' : 'HELICOPTER MINES', { tone: 'bad' });
           }
+        } else if (ev.type === 'hunterStrip') {
+          this.airStrips.drop(ev.strip, h);
+          this.banner('SPIKES FROM THE AIR', { sub: 'KEEP TO THE OPEN LANE', tone: 'bad' });
+          audio.weapon('mineDrop', undefined, { d: Math.hypot(ev.strip.x - s.x, h.y - s.y, ev.strip.z - s.z), pan: panOf(s, ev.strip.x, ev.strip.z), seen: true });
         } else if (ev.type === 'hunterMine') {
-          this.arsenal.addPoliceMine({ x: ev.x, z: ev.z, y: ev.dropY, from: ev.from });
+          this.arsenal.addPoliceMine({ x: ev.x, z: ev.z, y: ev.dropY, floor: ev.y, dropX: ev.dropX, dropZ: ev.dropZ, from: ev.from });
           audio.weapon('mineDrop', undefined, { d: Math.hypot(ev.x - s.x, ev.dropY - s.y, ev.z - s.z), pan: panOf(s, ev.x, ev.z), seen: this.soundClear(ev.x, ev.dropY, ev.z, s) });
         } else if (this.police.active) {
           this.policeEvent(ev);
@@ -3801,6 +3898,7 @@ export class Drive {
     this.rig.update(car, this.ground, dt);
     this.world.breakers?.update(dt, this.stage.camera);
     this.updateWeaponEffects(dt);
+    this.stepDamageNumbers(dt);
     this.time += dt;
     if (this.told < FIRST_WORDS.length && !this.police.active) {
       this.driven += dt;
@@ -3864,7 +3962,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
-    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', poison: s.poison, tired: s.tired < 0.99 });
+    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', poison: s.poison, smoke: /** @type {any} */ (s).smoke, tired: s.tired < 0.99 });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     this.hud.prompt(prompt, cockpit);
     this.stepDuel(dt);
@@ -3919,6 +4017,8 @@ export class Drive {
       fall,
       wrecks: this.traffic.agents.filter((a) => a.wheels && !a.hop && a.mode === 'wreck').map((a) => ({ x: a.x, z: a.z, speed: Math.hypot(a.vx, a.vz) })),
     });
+    const hideWay = this.coasting !== null || this.inShot || this.races.joined || !!this.rally;
+    this.wayRibbon.update(hideWay ? null : (this.guide?.info?.() ?? null), car.lerped, this.time);
     this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut() });
     return null;
   }
@@ -3995,5 +4095,7 @@ export class Drive {
   /** Disposes dynamic views owned by the drive. */
   dispose() {
     this.clutterView?.dispose();
+    this.damageNumbersView?.dispose();
+    this.wayRibbon?.dispose();
   }
 }
