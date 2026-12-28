@@ -1143,9 +1143,12 @@ export class ClutterView {
     }
   }
 
-  /** Hides broken standing items in place, rebuilds at most one queued chunk, and writes all active flying parts. @param {import('./clutter.js').Clutter} clutter */
-  update(clutter) {
-    this._syncChunks(clutter, false);
+  /**
+   * Hides broken standing items in place, rebuilds at most one queued chunk, and writes all active flying parts.
+   * @param {import('./clutter.js').Clutter} clutter @param {boolean} [all] builds every chunk that waits at once: for a start, where nobody sees a long frame
+   */
+  update(clutter, all = false) {
+    this._syncChunks(clutter, all);
 
     let sOff = 0;
     let gOff = 0;

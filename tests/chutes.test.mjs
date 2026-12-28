@@ -38,7 +38,7 @@ const fenceCount = world.fences.stats.steps;
 const fenceBoxes = world.boxes.slice(world.boxes.length - fenceCount);
 const fenceCol = new Colliders([], fenceBoxes);
 
-const chutes = ground.roads.roads.filter((r) => /** @type {any} */ (r.def).chute);
+const chutes = ground.roads.roads.filter((r) => /** @type {any} */ (r.def).chute && !(/** @type {any} */ (r.def).rampLift));
 
 function nearestOther(road, sAt) {
   const q = road.path.sample(sAt);

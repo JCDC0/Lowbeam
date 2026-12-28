@@ -294,7 +294,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
   let ruralRoadIndex = 0;
   for (const road of ground.roads.roads) {
     if (road.def.cls !== 'mountain' && road.def.cls !== 'forest' && road.def.cls !== 'arterial') continue;
-    if (road.def.ford || road.surface === 'riverbed' || road.surface === 'ford' || road.def.lowBridge) continue;
+    if (road.def.ford || road.surface === 'riverbed' || road.surface === 'ford' || road.def.lowBridge || /** @type {any} */ (road.def).rampLift) continue;
     const p = road.path;
     const hw = road.hw;
     const edge = hw + RAIL.offset;

@@ -65,9 +65,11 @@ export class TrafficNet {
     this.nodes = [];
     /** @type {{ through: Road, s: number, lanes: { lane: Lane, s: number }[] }[]} */
     this.mouthsAt = [];
-    for (const road of network.roads) this.addLanes(road);
-    for (const road of network.roads) this.linkRoadEnds(road);
-    for (const road of network.roads) if (road.def.link) this.linkRamp(road);
+    /** Every road one can drive along: a jump beside another road is none, who stands on it stands on that road (`lanesAt`). */
+    this.roads = network.roads.filter((r) => !(/** @type {any} */ (r.def).rampLift));
+    for (const road of this.roads) this.addLanes(road);
+    for (const road of this.roads) this.linkRoadEnds(road);
+    for (const road of this.roads) if (road.def.link) this.linkRamp(road);
     this.linkCrossings();
     for (const lane of this.lanes) if (!lane.closed && !lane.ends.length && !lane.road.def.spur) this.lastWayOut(lane);
     // Nor does anybody turn into the piece behind it.
@@ -170,8 +172,9 @@ export class TrafficNet {
    */
   lanesAt(x, z, y = -Infinity, reach = 0) {
     if (!this.network.query(x, z, _hit, reach, -Infinity, y)) return [];
-    const ps = _hit.s;
-    return (this.byRoad.get(_hit.road.id) || []).map((lane) => ({ lane, s: this.laneS(lane, ps) }));
+    const jump = /** @type {any} */ (_hit.road.def).rampLift && this.network.byId.get(/** @type {any} */ (_hit.road.def).slideParent);
+    const ps = jump ? jump.path.nearest(x, z).s : _hit.s;
+    return (this.byRoad.get((jump || _hit.road).id) || []).map((lane) => ({ lane, s: this.laneS(lane, ps) }));
   }
 
   /**
@@ -404,7 +407,7 @@ export class TrafficNet {
    * @returns {{ road: Road, far: boolean } | null} `far` when it is that road's end and not its beginning
    */
   facing(road, at, arrive) {
-    for (const other of this.network.roads) {
+    for (const other of this.roads) {
       const starts = road.def.cls === 'expressway' && other.def.cls === 'ramp' && other.def.link?.to.s === 0;
       if (other === road || other.path.closed || !(starts || LIT.has(other.def.cls || 'street')) || other.surface !== 'asphalt') continue;
       for (const far of [false, true]) {
@@ -419,7 +422,7 @@ export class TrafficNet {
   /** Whether a through road runs between the ends of two roads that face each other: cars go over it, not past it. @param {Road} road @param {Road} other @param {{ x: number, z: number }} at */
   betweenEnds(road, other, at) {
     if (!LIT.has(other.def.cls || 'street') || !(LIT.has(road.def.cls || 'street') || road.def.cls === 'expressway')) return false;
-    return this.network.roads.some((r) => {
+    return this.roads.some((r) => {
       if (r === road || r === other || !LIT.has(r.def.cls || 'street')) return false;
       const h = r.path.nearest(at.x, at.z);
       return Math.hypot(h.x - at.x, h.z - at.z) < JOIN && h.s >= JOIN && r.path.length - h.s >= JOIN && Math.abs(r.heightAt(h.s) - road.heightAt(road.path.nearest(at.x, at.z).s)) <= 2;
@@ -439,7 +442,7 @@ export class TrafficNet {
       const endS = lane.dir > 0 ? road.path.length : 0;
       const pEnd = road.path.sample(endS, _q2);
       const hEnd = road.heightAt(endS);
-      for (const other of this.network.roads) {
+      for (const other of this.roads) {
         if (other === road || other.id === road.def.twin || other.def.cls === 'expressway') continue;
         if (cls === 'ramp' && road.def.link && other.id === road.def.link.from.id) continue;
         const hit = other.path.nearest(pEnd.x, pEnd.z);
@@ -559,7 +562,7 @@ export class TrafficNet {
 
   /** Turns and traffic lights where city streets and surface arterials cross. */
   linkCrossings() {
-    const surfaceRoads = this.network.roads.filter(
+    const surfaceRoads = this.roads.filter(
       (r) => !r.def.oneway && LIT.has(r.def.cls || 'street')
     );
     const pts = surfaceRoads.map((r) => {

@@ -189,7 +189,8 @@ test('no road goes under water except on a deck', () => {
       // Planks lie 1.9 m high from the beach on, wherever the sea begins under them.
       if (r.surface !== 'wood' && r.liftAt(Math.min(s, r.path.length)) < 1.0) {
         const q = r.path.sample(Math.min(s, r.path.length));
-        if (inland(q.x, q.z) < 0) {
+        // The ledge of the sea cave is rock 5 m high outside of the drawn coast.
+        if (inland(q.x, q.z) < 0 && g.hf.at(q.x, q.z) < WATER_LEVEL + 3) {
           wet.push(`${r.id} off-deck over sea s=${s} inland=${inland(q.x, q.z).toFixed(1)} (${q.x.toFixed(0)},${q.z.toFixed(0)})`);
           break;
         }
@@ -762,7 +763,8 @@ test('every gravel track mouth is open for a 2 m car and no fence crosses any ro
     if (r.surface !== 'gravel') continue;
     for (let s = 0; s <= r.path.length; s += 2) {
       const q = r.path.sample(Math.min(s, r.path.length));
-      const y = g.hf.at(q.x, q.z);
+      // A fence may run on the hill over a hole.
+      const y = r.boreAt(s) ? r.heightAt(s) : g.hf.at(q.x, q.z);
       if (col.probe(q.x, q.z, 1.0, y)) {
         badMouths.push(`${r.id} s=${s} (${q.x.toFixed(1)}, ${q.z.toFixed(1)})`);
         break;

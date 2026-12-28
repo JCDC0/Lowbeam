@@ -4068,11 +4068,15 @@ export class TrafficSim {
       return;
     }
     if ('uturn' in f) {
-      a.routeLane = null;
       if (a.speed > TURN_BACK_SPEED) {
+        // It brakes first. Asked again in every step until then, it took the others' turns to ask.
+        a.routeTimer = ROUTE_EVERY / 2;
         a.cap = TURN_BACK_SPEED - 1;
         a.capUntil = this.time + ROUTE_EVERY * 1.5;
-      } else this.turnOnto(a, f.uturn);
+      } else {
+        a.routeLane = null;
+        this.turnOnto(a, f.uturn);
+      }
       return;
     }
     if (f.link.kind === 'end') {

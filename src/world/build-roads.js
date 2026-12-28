@@ -492,6 +492,7 @@ function buildChuteMouths(ground, grid) {
       for (const side of [1, -1]) {
         const px = q.x + lx * off * side;
         const pz = q.z + lz * off * side;
+        if (ground.roads.carriageway(px, pz, 0.3, y)) continue;
         const foot = Math.min(y, ground.hf.at(px, pz)) - 0.4;
         const baseY = foot - y;
         b.push(px, y, pz, yaw);

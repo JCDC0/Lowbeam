@@ -1852,6 +1852,7 @@ export class Drive {
   placeOnRoadNear(x, z, yaw) {
     const h = this.hit;
     if (!this.world.ground.roads.influence(x, z, 600, h)) return;
+    this.offJump(h, x, z);
     const p = h.road.path.sample(h.s);
     let heading = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(heading - yaw)) > Math.PI / 2) heading += Math.PI;
@@ -2500,7 +2501,7 @@ export class Drive {
     this.oil.clear();
     this.debris.clear();
     this.clutter.reset();
-    this.clutterView.update(this.clutter);
+    this.clutterView.update(this.clutter, true);
     this.firecrackers.reset();
     for (const fc of this.firecrackers.list) this.world.streetLife?.setFirecrackerHung(fc.id, true);
     for (const p of this.steamPuffs) this.damageFx.puffs.killSmoke(p.slot);
@@ -2567,6 +2568,13 @@ export class Drive {
     this.rig.snap();
   }
 
+  /** Nobody is put onto a jump, but onto the road beside it. @param {any} h a place on a road @param {number} x @param {number} z */
+  offJump(h, x, z) {
+    if (!h.road.def.rampLift) return;
+    h.road = this.world.ground.roads.byId.get(h.road.def.slideParent);
+    h.s = h.road.path.nearest(x, z).s;
+  }
+
   /** Puts the car back on the centerline of the nearest road, facing the way it was going. */
   resetToRoad() {
     const s = this.car.state;
@@ -2583,6 +2591,7 @@ export class Drive {
       h.road = bore.road;
       h.s = bore.s;
     } else if (!deck && !roads.influence(s.x, s.z, 600, h, sea ? Infinity : -Infinity)) return;
+    this.offJump(h, s.x, s.z);
     const p = h.road.path.sample(h.s);
     let yaw = Math.atan2(p.tx, p.tz);
     if (Math.abs(wrapAngle(yaw - s.yaw)) > Math.PI / 2) yaw += Math.PI;

@@ -206,7 +206,20 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   assert.ok(!ramp.def.ford, 'ramp must not set ford');
   assert.ok(!/** @type {any} */ (ramp.def).shortcut, 'ramp must not set shortcut');
   assert.ok(Math.abs(sl.lip.height - SLIDE_LIP_HEIGHT) < 0.25, `lip height=${sl.lip.height.toFixed(2)}`);
-  for (const lane of net.lanes) assert.ok(!lane.ends.concat(lane.mids).some((l) => l.lane.road.id === SLIDE_RAMP_ID && l.weight > 0), 'no civilian takes the ramp');
+  assert.ok(!net.byRoad.has(SLIDE_RAMP_ID), 'no lane leads over it');
+  const dam = ground.roads.byId.get('dam');
+  for (let s = 4; s < ramp.path.length; s += 6) {
+    const p = ramp.path.sample(s);
+    assert.ok(net.lanesAt(p.x, p.z, ramp.heightAt(s) + 0.5).every((l) => l.lane.road === dam), 'who stands on it is found on DAM ROAD');
+  }
+  for (let s = 1780; s < 1815; s += 2) {
+    for (const d of [-4.8, -1.6, 1.6, 4.8]) {
+      const p = dam.path.sample(s);
+      assert.equal(ground.at(p.x + p.tz * d, p.z - p.tx * d, dam.heightAt(s) + 0.5).road, dam, `the ramp does not reach into the lane at ${s}, ${d}`);
+    }
+  }
+  const end = ramp.path.sample(ramp.path.length);
+  assert.ok(ground.at(end.x + end.tx * 1.5, end.z + end.tz * 1.5, sl.lip.y + 0.5).h < sl.lip.y - 1.5, 'behind the lip is air');
 
   // Bare earth scar cells marked as dirt or rock.
   const sc = sl.scar;
@@ -252,6 +265,23 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   assert.ok(launched && maxAir >= 0.9, `jump did not launch cleanly (launched=${launched}, maxAir=${maxAir.toFixed(2)})`);
   assert.ok(landDist >= 15 && landDist <= 50, `jump landing dist=${landDist.toFixed(1)} m`);
   assert.ok(landRoad === parent, `jump landed off parent road (${landRoad?.id})`);
+
+  // Nothing is in the way of the jump across the width of the ramp, from 80 km/h on.
+  const solid = (({ circles, boxes }) => new Colliders(circles, boxes))(scatterWorld(ground));
+  for (const v of [22, 25, 35]) {
+    for (const d of [-2, -1, 0, 1, 2]) {
+      // Slow and at the outer edge it meets the fence, as high as one sees it.
+      if (v < 25 && d > 1) continue;
+      const vy = v * sl.lip.slope;
+      for (let t = 0.05; t < 1.5; t += 0.03) {
+        const x = end.x + end.tx * v * t + end.tz * d;
+        const z = end.z + end.tz * v * t - end.tx * d;
+        const y = sl.lip.y + vy * t - 4.9 * t * t;
+        if (y < ground.at(x, z, y + 0.5).h + 0.2) break;
+        assert.ok(!solid.probe(x, z, 0.9, y), `something at ${v} m/s, ${d} m beside the middle, ${t.toFixed(2)} s`);
+      }
+    }
+  }
 
   const slGeo = buildLandslideGeometryData(sl);
   assert.ok(slGeo.rock.pos.length / 9 > 500);

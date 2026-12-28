@@ -61,6 +61,7 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
  *   rampPts: { x: number, y: number, z: number, tx: number, tz: number, s: number, hw: number, base: number }[],
  *   lip: { x: number, y: number, z: number, tx: number, tz: number, height: number, slope: number },
  *   landS: number,
+ *   under: number[][],
  * }} LandslideData
  */
 /** @typedef {{ x: number, y: number, z: number, step: number, rx: number, rz: number, rimH: number, waterY: number, baseY: number, seed: number }} HotPoolSpec */
@@ -93,7 +94,8 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
 
 export const STACK_HEIGHTS = /** @type {const} */ ([12, 16, 19, 23, 28]);
 export const ARCH_SPEC = /** @type {const} */ ({ clearGap: 9, height: 17, thick: 5, footR: 4.1, bend: 2.6 });
-export const LANDFORM_DRAW = /** @type {const} */ ({ stacks: 1200, near: 500 });
+/** How far they are drawn. The rock also closes the ground cut open at the cave's mouths: it goes as far as the land does. */
+export const LANDFORM_DRAW = /** @type {const} */ ({ stacks: 1600, rock: 1800, near: 500 });
 export const LANDFORM_BUDGET = /** @type {const} */ ({ tris: 45000, drawCalls: 8 });
 
 /** @returns {TriBuf} */
@@ -618,6 +620,9 @@ export function buildCaveGeometryData(cave) {
     const ring = (/** @type {number} */ r, /** @type {number} */ y) => ({ at: /** @type {V3} */ ([l.x, l.y + y, l.z]), pts: Array.from({ length: 6 }, (_, j) => /** @type {V3} */ ([l.x + Math.cos(j * 1.047) * r, l.y + y, l.z + Math.sin(j * 1.047) * r])) });
     skinRings(detail, [ring(0.05, 0.5), ring(0.09, 0.4), ring(0.27, 0.22), ring(0.29, 0.17)], () => iron);
     skinRings(detail, [ring(0.2, -0.2), ring(0.24, -0.25), ring(0.12, -0.32)], () => iron);
+    const rod = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => ({ at: /** @type {V3} */ ([l.x + x, l.y + y, l.z + z]), pts: Array.from({ length: 4 }, (_, j) => /** @type {V3} */ ([l.x + x + Math.cos(j * 1.571) * 0.022, l.y + y, l.z + z + Math.sin(j * 1.571) * 0.022])) });
+    for (let i = 0; i < 6; i++) skinRings(detail, [rod(Math.cos(i * 1.047) * 0.2, Math.sin(i * 1.047) * 0.2, -0.22), rod(Math.cos(i * 1.047) * 0.2, Math.sin(i * 1.047) * 0.2, 0.2)], () => iron);
+    skinRings(detail, [rod(0, 0, 0.45), rod(0, 0, 2.6)], () => iron);
   }
   const pool = hexRgb('#16313a');
   for (const p of cave.pools) {
@@ -732,9 +737,9 @@ function placeLandslide(ground, circles, boxes, lights, glows, keep) {
   const before = rampPts[rampPts.length - 2];
   const lip = { x: p.x, y: p.y, z: p.z, tx: p.tx, tz: p.tz, height: p.y - p.base, slope: (p.y - before.y) / Math.max(0.1, p.s - before.s) };
   // What holds the ramp up is solid from below, so nobody drives in under its lip.
-  for (const [back, y] of [[1.7, 1.05], [5, 1.05]]) {
+  for (let back = 1.4; back < 14; back += 2.6) {
     const q = ramp.path.sample(ramp.path.length - back);
-    boxes.push({ x: q.x, z: q.z, hx: ramp.hw - 0.1, hz: 1.6, yaw: Math.atan2(q.tx, q.tz), y0: p.base - 2, y1: ramp.heightAt(ramp.path.length - back) - y });
+    boxes.push({ x: q.x, z: q.z, hx: ramp.hw - 0.05, hz: 1.3, yaw: Math.atan2(q.tx, q.tz), y0: p.base - 2, y1: ramp.heightAt(ramp.path.length - back) - 0.75 });
   }
   const at = (/** @type {number} */ s, /** @type {number} */ d) => {
     const q = parent.path.sample(s);
@@ -761,7 +766,7 @@ function placeLandslide(ground, circles, boxes, lights, glows, keep) {
   const free = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r, /** @type {number} */ s, /** @type {number} */ d) => {
     const near = ramp.path.nearest(x, z);
     if (Math.hypot(near.x - x, near.z - z) < ramp.hw + r + 0.8) return false;
-    if (s > SLIDE_RAMP.slideLipS - 4 && s < SLIDE_RAMP.slideLipS + 50 && d - r < flightAt(s) + 2.4) return false;
+    if (s > SLIDE_RAMP.slideLipS - 4 && s < SLIDE_RAMP.slideLipS + 50 && d - r < flightAt(s) + 4.4) return false;
     return !boulders.some((b) => Math.hypot(b.x - x, b.z - z) < (b.r + r) * 0.72);
   };
   for (let i = 0, tries = 0; i < 80 && tries < 3000; tries++) {
@@ -777,7 +782,8 @@ function placeLandslide(ground, circles, boxes, lights, glows, keep) {
     circles.push({ x: q.x, z: q.z, r: r * 0.9, y0: y - 0.6, y1: y + h });
     i++;
   }
-  return { roadId: ramp.id, parentId: parent.id, side, scar: { x: sc.x, z: sc.z, tx: sc.tx, tz: sc.tz, ux, uz, hw, width, upLen, baseY: sc.baseY }, boulders, barriers, rampPts, lip, landS: SLIDE_RAMP.slideLipS + 30 };
+  const under = Array.from({ length: 8 }, (_, i) => at(SLIDE_RAMP.slideLipS + i * 8, flightAt(SLIDE_RAMP.slideLipS + i * 8) + 2)).map((q) => [q.x, q.z, 8]);
+  return { under, roadId: ramp.id, parentId: parent.id, side, scar: { x: sc.x, z: sc.z, tx: sc.tx, tz: sc.tz, ux, uz, hw, width, upLen, baseY: sc.baseY }, boulders, barriers, rampPts, lip, landS: SLIDE_RAMP.slideLipS + 30 };
 }
 
 /**

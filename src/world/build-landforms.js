@@ -428,7 +428,7 @@ export class LandformsView {
       const mat = psxLambert({ vertexColors: true, baked: true, skin: 'stone' });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'landforms-rock';
-      this.addPart(mesh, nearAnchors, LANDFORM_DRAW.near);
+      this.addPart(mesh, nearAnchors, LANDFORM_DRAW.rock);
     }
     if (nearDetail.pos.length) {
       const geo = bakeGeometry(triBufToGeo(nearDetail), grid, { wrap: 0.7 });

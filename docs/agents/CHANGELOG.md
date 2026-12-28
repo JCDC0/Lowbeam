@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.79.0 (2026-12-28)
+
+Landforms, and no more long frames in a chase (Jc).
+
+- SEA CAVE TRACK leaves LIGHTHOUSE ROAD, goes down through the rock and comes out on a ledge over the sea, with a stone arch right ahead and five sea stacks beside it, then climbs back through a second hole. The police lose sight of a car in the rock.
+- A landslide on DAM ROAD: bare earth, eighty boulders, blinking barriers, and a ramp of earth over its foot. Taken at 90 km/h it is a jump of a second and a half back onto the road.
+- Terraced hot pools steam beside the ryokan of OKUYU, with a wooden walk and stone lanterns.
+- The police find their way four times faster, at most two cars a step: single steps of up to 35 ms in a pursuit are gone. They also find ways they gave up on before.
+- A broken market stall no longer has its whole street built again, and the GPS and the courier board need less time for a route.
+
 ## 0.78.0 (2026-12-28)
 
 A city without cartons (Jc: nothing blocky).

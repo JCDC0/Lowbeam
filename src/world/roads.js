@@ -891,6 +891,8 @@ export class RoadNetwork {
       // Past the end of an open road only the true distance counts, not its sideways part.
       const ad = Math.max(Math.abs(h.d), Math.hypot(x - h.x, z - h.z));
       const hw = r.hwAt(h.s) + r.walk;
+      // A jump of earth is there where one stands on it, and ends at its lip in the air.
+      if (/** @type {any} */ (r.def).rampLift && (ad > hw || h.s > r.path.length - 0.05)) continue;
       const bore = r.bores.length > 0 && r.boreAt(h.s);
       if (bore) {
         if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;

@@ -277,6 +277,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   /** @type {Box[]} */
   const fenceBoxes = [];
   const fences = placeFences(ground, fenceBoxes, { solidBoxes, buildings });
+  // Fences are solid far above what one sees of them. Under the jump over the landslide they are as high as they look.
+  for (const [x, z, r] of landforms?.slide?.under || []) for (const b of fenceBoxes) if (Math.hypot(b.x - x, b.z - z) < r && b.sight !== undefined) b.y1 = b.sight;
   // Asked for every tree: only the lots near it. The wedges kept open reach `LOT_SIGHT` at most.
   const aprons = indexPads(ground.aprons || [], LOT_SIGHT + 10);
   const lots = indexPads(ground.lots, LOT_SIGHT + 10);

@@ -469,7 +469,7 @@ window.__lowbeam = {
       }
     }
     const added = drive.clutter.add(places);
-    drive.clutterView.update(drive.clutter);
+    drive.clutterView.update(drive.clutter, true);
     return added;
   },
   get undercover() { return drive?.undercover ?? null; },

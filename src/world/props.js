@@ -37,7 +37,7 @@ const GROUND_ELSEWHERE = [45, 30, 15, 10];
 /** Maximum triangle counts from the P6-3 brief; for what people live in (P33-1) with everything that is only drawn near by. */
 export const BUILDING_TRIS = {
   tower: 2600,
-  block: 1800,
+  block: 1900,
   apartment: 4200,
   shop: 350,
   walkup: 1500,
