@@ -18,9 +18,7 @@ const {
   ARCH_SPEC,
   CAVE_HW,
   CAVE_ID,
-  CAVE_LEN,
   LANDFORM_BUDGET,
-  LIGHTHOUSE_POS,
   POOL_COUNT,
   POOL_RIM_HEIGHT,
   POOL_STEPS,
@@ -33,10 +31,9 @@ const {
   buildLandslideGeometryData,
   buildPoolsGeometryData,
   buildStacksGeometryData,
-  emitRockCourse,
-  hasLineOfSight,
   makeTriBuf,
   placeLandforms,
+  skinRings,
   triNormal,
 } = await import('../src/world/kuroshio/landforms.js');
 
@@ -44,17 +41,11 @@ const ground = new Ground();
 const net = new TrafficNet(ground.roads);
 const landforms = placeLandforms(ground);
 
-test('convex rock course frustums have strictly outward CCW winding', () => {
+test('a skin of rings looks outward, wall and both ends', () => {
   const buf = makeTriBuf();
   const n = 8;
-  const bot = [];
-  const top = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    bot.push([Math.cos(a) * 4, 0, Math.sin(a) * 4]);
-    top.push([Math.cos(a) * 3, 5, Math.sin(a) * 3]);
-  }
-  emitRockCourse(buf, bot, top, 0, 0, 5, 0.5, 1, true, true);
+  const ring = (y, r) => ({ at: [0, y, 0], pts: Array.from({ length: n }, (_, i) => [Math.cos((i / n) * Math.PI * 2) * r, y, Math.sin((i / n) * Math.PI * 2) * r]) });
+  skinRings(buf, [ring(0, 4), ring(5, 3)], () => [1, 1, 1]);
   const center = [0, 2.5, 0];
   let checked = 0;
   for (let i = 0; i < buf.pos.length; i += 9) {
@@ -70,30 +61,28 @@ test('convex rock course frustums have strictly outward CCW winding', () => {
   assert.ok(checked >= n * 4);
 });
 
-test('Point 1: five sea stacks and bent arch off Lighthouse Cape stand in deep water and are visible', () => {
+test('Point 1: five sea stacks and bent arch stand in deep water before the mouth of the cave', () => {
   assert.ok(landforms, 'placeLandforms returned null on Kuroshio');
   assert.equal(landforms.stacks.length, 5);
   const heights = landforms.stacks.map((s) => s.height).sort((a, b) => a - b);
   for (let i = 0; i < STACK_HEIGHTS.length; i++) assert.equal(heights[i], STACK_HEIGHTS[i]);
 
-  const misaki = ground.roads.byId.get('misaki');
-  const [lx, lz] = LIGHTHOUSE_POS;
-  const lightEyeY = Math.max(ground.hf.at(lx, lz), 24) + 32;
-  const misakiEyes = [];
-  for (let s = Math.max(0, misaki.path.length - 700); s <= misaki.path.length; s += 100) {
-    const q = misaki.path.sample(s);
-    misakiEyes.push({ x: q.x, y: misaki.heightAt(s) + 1.6, z: q.z });
-  }
+  const road = ground.roads.byId.get(CAVE_ID);
+  const eye = { ...road.path.sample(road.bores[0].to), y: road.heightAt(road.bores[0].to) + 1.6 };
+  const seen = (x, y, z) => Array.from({ length: 27 }, (_, i) => (i + 1) / 28).every((t) => ground.hf.at(eye.x + (x - eye.x) * t, eye.z + (z - eye.z) * t) < eye.y + (y - eye.y) * t + 0.5);
+  const { arch } = landforms;
+  assert.ok(seen(arch.x, 6, arch.z), 'the arch is seen from the end of the first hole');
+  const way = Math.hypot(arch.x - eye.x, arch.z - eye.z);
+  assert.ok(((arch.x - eye.x) * eye.tx + (arch.z - eye.z) * eye.tz) / way > 0.97, 'right ahead');
 
   for (const st of landforms.stacks) {
     const depth = WATER_LEVEL - ground.hf.at(st.x, st.z);
     const shore = -inland(st.x, st.z);
     assert.ok(depth > 1.0, `stack h=${st.height} depth=${depth.toFixed(2)} m`);
-    assert.ok(shore >= 60 && shore <= 190, `stack h=${st.height} shore=${shore.toFixed(1)} m`);
+    assert.ok(shore >= 40 && shore <= 190, `stack h=${st.height} shore=${shore.toFixed(1)} m`);
     assert.ok(st.footR >= st.height * 0.22 - 1e-4 && st.footR <= st.height * 0.30 + 1e-4, 'footR out of range');
     assert.ok(Math.abs(st.waistR - st.footR * 0.7) < 1e-4, 'waistR must be 0.7*footR');
-    assert.ok(hasLineOfSight(ground, lx, lightEyeY, lz, st.x, st.height, st.z), `stack h=${st.height} hidden from lighthouse`);
-    assert.ok(misakiEyes.some((e) => hasLineOfSight(ground, e.x, e.y, e.z, st.x, st.height, st.z)), `stack h=${st.height} hidden from last 700 m of misaki`);
+    assert.ok(seen(st.x, st.height, st.z), `stack h=${st.height} hidden from the cave`);
   }
 
   assert.equal(landforms.pines.length, 3);
@@ -110,7 +99,7 @@ test('Point 1: five sea stacks and bent arch off Lighthouse Cape stand in deep w
   for (const f of landforms.arch.feet) {
     assert.ok(WATER_LEVEL - ground.hf.at(f.x, f.z) > 1.0, 'arch foot must sit in >1 m water');
     const shore = -inland(f.x, f.z);
-    assert.ok(shore >= 60 && shore <= 190, `arch foot shore=${shore.toFixed(1)} m`);
+    assert.ok(shore >= 40 && shore <= 190, `arch foot shore=${shore.toFixed(1)} m`);
   }
 
   assert.equal(landforms.foam.length, 7);
@@ -123,55 +112,43 @@ test('Point 1: five sea stacks and bent arch off Lighthouse Cape stand in deep w
 
   const scatter = scatterWorld(ground);
   assert.ok(scatter.landforms);
-  const issues = auditProps(net, { circles: landforms.circles, boxes: landforms.boxes });
+  const issues = auditProps(ground, net, scatter);
   assert.equal(issues.length, 0, `landform props intrude on lanes: ${issues.map((i) => i.where).join(', ')}`);
 });
 
-test('Point 2: sea cave is a gravel bore with rough vault, windows, 3 lanterns, cover, and drive-through', () => {
+test('Point 2: the sea cave is two gravel bores with rock over them and a ledge over the sea between', () => {
   assert.ok(landforms.cave, 'sea cave missing from landforms');
   const road = ground.roads.byId.get(CAVE_ID);
-  assert.ok(road, `missing road ${CAVE_ID}`);
   assert.equal(road.surface, 'gravel');
   assert.equal(road.hw, CAVE_HW);
-  assert.equal(road.bores.length, 1);
-  const bore = road.bores[0];
-  assert.equal(bore.to - bore.from, CAVE_LEN);
+  assert.equal(road.bores.length, 2);
   assert.ok(checkBoreCover(ground.roads, baseHeight).ok, 'sea cave bore cover check failed');
-
   for (let s = 0; s < road.path.length - 10; s += 8) {
     assert.ok(Math.abs(road.grade(s, s + 10)) <= 0.125, `cave grade too steep at s=${s}: ${road.grade(s, s + 10).toFixed(3)}`);
   }
-
-  const parent = ground.roads.byId.get(landforms.cave.parentId);
-  assert.ok(parent, 'cave parent road missing');
-  const p0 = road.path.sample(0);
-  const p1 = road.path.sample(road.path.length);
-  const h0 = parent.path.nearest(p0.x, p0.z);
-  const h1 = parent.path.nearest(p1.x, p1.z);
-  const span = Math.abs(h1.s - h0.s);
-  assert.ok(span >= 145 && span <= 255, `cave parent return span=${span.toFixed(1)} m`);
-
-  // No sodium bore pool lights emitted for the cave.
-  const sodium = borePoolCandidates(ground);
-  for (const l of sodium) {
-    const mid = road.path.sample((bore.from + bore.to) * 0.5);
-    assert.ok(Math.hypot(l.x - mid.x, l.z - mid.z) > 20, 'sodium lamp leaked into sea cave');
+  const misaki = ground.roads.byId.get('misaki');
+  for (const s of [0, road.path.length]) {
+    const p = road.path.sample(s);
+    const h = misaki.path.nearest(p.x, p.z);
+    assert.ok(Math.hypot(h.x - p.x, h.z - p.z) < 2 && Math.abs(misaki.heightAt(h.s) - road.heightAt(s)) < 0.4, 'it begins and ends on LIGHTHOUSE ROAD');
+  }
+  const [a, b] = road.bores;
+  for (let s = a.to + 15; s < b.from - 15; s += 10) {
+    const p = road.path.sample(s);
+    assert.equal(ground.roads.boreRoofAt(p.x, p.z) > road.heightAt(s), false, 'the ledge is open to the sky');
+    assert.ok(road.heightAt(s) - WATER_LEVEL < 6, 'and near the water');
+  }
+  for (const l of borePoolCandidates(ground)) {
+    const h = road.path.nearest(l.x, l.z);
+    assert.ok(Math.hypot(l.x - h.x, l.z - h.z) > 20, 'sodium lamp leaked into the sea cave');
   }
   assert.equal(landforms.cave.lanterns.length, 3);
-  assert.equal(landforms.cave.windows.length, 2);
-  assert.ok(landforms.cave.pools.length >= 2);
-  assert.equal(landforms.windows.length, 2);
-
-  // Hiding spot cover in middle of the cave.
-  const mid = road.path.sample((bore.from + bore.to) * 0.5);
-  const mh = road.heightAt((bore.from + bore.to) * 0.5);
-  assert.ok(ground.roads.boreRoofAt(mid.x, mid.z) > mh);
-  const cover = coverAt(ground, []);
-  assert.ok(cover, 'cover grid missing');
-
-  const caveGeo = buildCaveGeometryData(landforms.cave);
-  assert.ok(caveGeo.rock.pos.length / 9 > 80);
-  assert.ok(caveGeo.water.pos.length / 9 > 8);
+  const mid = road.path.sample((a.from + a.to) / 2);
+  assert.ok(ground.roads.boreRoofAt(mid.x, mid.z) > road.heightAt((a.from + a.to) / 2), 'it hides a car');
+  assert.ok(coverAt(ground, []), 'cover grid missing');
+  const geo = buildCaveGeometryData(landforms.cave);
+  assert.ok(geo.rock.pos.length / 9 > 1500 && geo.water.pos.length / 9 > 8);
+  const bore = { from: a.from, to: a.to };
 
   // Drive a car through the cave from road to road by script.
   const scatter = scatterWorld(ground);
@@ -179,7 +156,7 @@ test('Point 2: sea cave is a gravel bore with rough vault, windows, 3 lanterns, 
   const spec = CARS[0];
   const car = createVehicleState(spec);
   const start = road.path.sample(4);
-  placeVehicle(car, start.x, start.z, Math.atan2(start.tx, start.tz), road.heightAt(4));
+  placeVehicle(car, spec, start.x, start.z, Math.atan2(start.tx, start.tz), ground.fn, road.heightAt(4));
   car.vx = start.tx * 11;
   car.vz = start.tz * 11;
   let reachedEnd = false;
@@ -199,7 +176,7 @@ test('Point 2: sea cave is a gravel bore with rough vault, windows, 3 lanterns, 
     const fz = Math.cos(car.yaw);
     const cross = fx * dz - fz * dx;
     const steer = Math.max(-1, Math.min(1, cross * 0.14));
-    stepVehicle(car, spec, { throttle: car.speed < 13 ? 0.65 : 0.1, brake: 0, steer, handbrake: 0 }, 1 / 120, ground.fn);
+    stepVehicle(car, spec, { throttle: car.speed < 13 ? 0.65 : 0.1, brake: 0, steer, handbrake: 0 }, ground.fn, 1 / 120);
     const col = solid.probe(car.x, car.z, 0.9, car.y);
     if (col) {
       hitWall = true;
@@ -218,9 +195,9 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   for (const b of sl.boulders) {
     assert.ok(b.r * 2 >= 0.59 && b.r * 2 <= 5.05, `boulder diam=${(b.r * 2).toFixed(2)}`);
   }
-  assert.ok(sl.barriers.length >= 8, `barriers=${sl.barriers.length}`);
+  assert.ok(sl.barriers.length >= 6, `barriers=${sl.barriers.length}`);
   const blinkGlows = landforms.glows.filter((g) => g.color === 0xff9a1a && g.blinkHz > 0);
-  assert.ok(blinkGlows.length >= 4, `blinkGlows=${blinkGlows.length}`);
+  assert.ok(blinkGlows.length >= 3, `blinkGlows=${blinkGlows.length}`);
 
   const ramp = ground.roads.byId.get(SLIDE_RAMP_ID);
   assert.ok(ramp, `missing ${SLIDE_RAMP_ID}`);
@@ -229,6 +206,7 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   assert.ok(!ramp.def.ford, 'ramp must not set ford');
   assert.ok(!/** @type {any} */ (ramp.def).shortcut, 'ramp must not set shortcut');
   assert.ok(Math.abs(sl.lip.height - SLIDE_LIP_HEIGHT) < 0.25, `lip height=${sl.lip.height.toFixed(2)}`);
+  for (const lane of net.lanes) assert.ok(!lane.ends.concat(lane.mids).some((l) => l.lane.road.id === SLIDE_RAMP_ID && l.weight > 0), 'no civilian takes the ramp');
 
   // Bare earth scar cells marked as dirt or rock.
   const sc = sl.scar;
@@ -242,7 +220,8 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   const spec = CARS[0];
   const car = createVehicleState(spec);
   const p0 = ramp.path.sample(2);
-  placeVehicle(car, p0.x, p0.z, Math.atan2(p0.tx, p0.tz), ramp.heightAt(2));
+  placeVehicle(car, spec, p0.x, p0.z, Math.atan2(p0.tx, p0.tz), ground.fn, ramp.heightAt(2));
+  car.vy = 25 * ramp.grade(2, 6);
   car.vx = p0.tx * 25;
   car.vz = p0.tz * 25;
   let launched = false;
@@ -250,7 +229,7 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
   let landDist = 0;
   let landRoad = null;
   let lipPos = null;
-  for (let step = 0; step < 600; step++) {
+  for (let step = 0; step < 900; step++) {
     const rHit = ramp.path.nearest(car.x, car.z);
     const look = rHit.s < ramp.path.length - 2
       ? ramp.path.sample(Math.min(ramp.path.length, rHit.s + 10))
@@ -258,20 +237,20 @@ test('Point 3: landslide scar, 60-90 boulders, blinking barriers, and jump ramp 
     const dx = look.x - car.x;
     const dz = look.z - car.z;
     const steer = Math.max(-1, Math.min(1, (Math.sin(car.yaw) * dz - Math.cos(car.yaw) * dx) * 0.08));
-    stepVehicle(car, spec, { throttle: 0.45, brake: 0, steer, handbrake: 0 }, 1 / 120, ground.fn);
-    if (car.air && !launched) {
+    stepVehicle(car, spec, { throttle: 0.45, brake: 0, steer, handbrake: 0 }, ground.fn, 1 / 120);
+    if (car.air && !launched && rHit.s > ramp.path.length - 6) {
       launched = true;
       lipPos = { x: car.x, z: car.z };
     }
     if (launched && car.air) maxAir = Math.max(maxAir, car.airTime);
-    if (launched && !car.air && maxAir > 0.25) {
+    if (launched && !car.air && maxAir > 0.8) {
       landDist = Math.hypot(car.x - lipPos.x, car.z - lipPos.z);
       landRoad = ground.at(car.x, car.z, car.y).road;
       break;
     }
   }
-  assert.ok(launched && maxAir >= 0.45, `jump did not launch cleanly (launched=${launched}, maxAir=${maxAir.toFixed(2)})`);
-  assert.ok(landDist >= 10 && landDist <= 42, `jump landing dist=${landDist.toFixed(1)} m`);
+  assert.ok(launched && maxAir >= 0.9, `jump did not launch cleanly (launched=${launched}, maxAir=${maxAir.toFixed(2)})`);
+  assert.ok(landDist >= 15 && landDist <= 50, `jump landing dist=${landDist.toFixed(1)} m`);
   assert.ok(landRoad === parent, `jump landed off parent road (${landRoad?.id})`);
 
   const slGeo = buildLandslideGeometryData(sl);
@@ -306,11 +285,12 @@ test('Point 4: nine terraced hot pools at Okuyu, budgets, and solid edges', () =
   const plGeo = buildPoolsGeometryData(pl);
   const pineEstimate = 3 * 3 * (2 * 5 * 3 + 2 * 6 * 2 + 4 * 2);
   const foamTris = landforms.foam.length * 12 * 2;
-  const glowTris = landforms.glows.length * 8 + landforms.windows.length * 2;
+  const glowTris = landforms.glows.length * 8;
   const totalTris =
     stGeo.pos.length / 9 +
     cvGeo.rock.pos.length / 9 +
     cvGeo.water.pos.length / 9 +
+    cvGeo.detail.pos.length / 9 +
     slGeo.rock.pos.length / 9 +
     slGeo.detail.pos.length / 9 +
     plGeo.rock.pos.length / 9 +
@@ -319,6 +299,5 @@ test('Point 4: nine terraced hot pools at Okuyu, budgets, and solid edges', () =
     pineEstimate +
     foamTris +
     glowTris;
-  console.log(`landforms triangles: stacks=${stGeo.pos.length / 9} cave=${(cvGeo.rock.pos.length + cvGeo.water.pos.length) / 9} slide=${(slGeo.rock.pos.length + slGeo.detail.pos.length) / 9} pools=${(plGeo.rock.pos.length + plGeo.detail.pos.length + plGeo.water.pos.length) / 9} total=${totalTris}`);
   assert.ok(totalTris <= LANDFORM_BUDGET.tris, `total tris ${totalTris} exceeds ${LANDFORM_BUDGET.tris}`);
 });

@@ -6,11 +6,9 @@
  */
 
 import { MAP } from './design.mjs';
-import { Path } from '../spline.js';
-import { baseHeight } from './terrain-shape.js';
 import { inland } from '../island.js';
-import { makeRng } from '../../core/rng.js';
-import { lerp, smoothstep } from '../../core/mathx.js';
+import { makeRng, valueNoise } from '../../core/rng.js';
+import { lerp, wrapAngle } from '../../core/mathx.js';
 
 const WATER_LEVEL = MAP.waterLevel;
 const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
@@ -27,7 +25,7 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
 /**
  * @typedef {{
  *   x: number, z: number, height: number, footR: number, waistR: number, topR: number,
- *   baseY: number, seed: number, sides: number, courses: number,
+ *   baseY: number, seed: number, sides: number,
  *   outermost?: boolean, tallest?: boolean,
  * }} StackSpec
  */
@@ -41,16 +39,15 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
 /** @typedef {{ x: number, z: number, y: number, scale: number, leanYaw: number, lean: number, seed: number }} PineSpec */
 /** @typedef {{ x: number, z: number, r: number, y: number, seed: number }} FoamRing */
 /** @typedef {{ x: number, y: number, z: number, color: number, blinkHz: number, phase: number, size: number }} GlowPoint */
-/** @typedef {{ corners: [V3, V3, V3, V3], color: number }} WindowQuad */
 /** @typedef {{ p00: V3, p10: V3, p01: V3, p11: V3, my: number }} CapQuad */
 /**
  * @typedef {{
- *   roadId: string, parentId: string, from: number, to: number, hw: number, seaSide: number,
- *   windows: [number, number][],
- *   lanterns: { x: number, y: number, z: number, side: number, s: number }[],
- *   pools: { s0: number, s1: number, side: number, width: number }[],
+ *   roadId: string, hw: number,
+ *   holes: { x: number, y: number, z: number, tx: number, tz: number, s: number }[][],
+ *   floors: { x: number, y: number, z: number, tx: number, tz: number, s: number }[][],
+ *   lanterns: { x: number, y: number, z: number, side: number, s: number, tx: number, tz: number }[],
+ *   pools: { hole: number, s0: number, s1: number, side: number, width: number }[],
  *   capQuads: CapQuad[],
- *   roadPts: { x: number, y: number, z: number, tx: number, tz: number, s: number }[],
  * }} SeaCaveData
  */
 /** @typedef {{ x: number, y: number, z: number, r: number, h: number, yaw: number, seed: number }} BoulderSpec */
@@ -61,7 +58,7 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
  *   scar: { x: number, z: number, tx: number, tz: number, ux: number, uz: number, hw: number, width: number, upLen: number, baseY: number },
  *   boulders: BoulderSpec[],
  *   barriers: BarrierSpec[],
- *   rampPts: { x: number, y: number, z: number, tx: number, tz: number, s: number, hw: number }[],
+ *   rampPts: { x: number, y: number, z: number, tx: number, tz: number, s: number, hw: number, base: number }[],
  *   lip: { x: number, y: number, z: number, tx: number, tz: number, height: number, slope: number },
  *   landS: number,
  * }} LandslideData
@@ -87,7 +84,6 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
  *   slide: LandslideData | null,
  *   pools: TerracedPoolsData | null,
  *   glows: GlowPoint[],
- *   windows: WindowQuad[],
  *   circles: Circle[],
  *   boxes: Box[],
  *   lights: BakeLight[],
@@ -97,7 +93,6 @@ const BORE = { roof: 5.8, wall: 0.9, cover: 9, rock: 3 };
 
 export const STACK_HEIGHTS = /** @type {const} */ ([12, 16, 19, 23, 28]);
 export const ARCH_SPEC = /** @type {const} */ ({ clearGap: 9, height: 17, thick: 5, footR: 4.1, bend: 2.6 });
-export const LIGHTHOUSE_POS = /** @type {const} */ ([3600, -3190]);
 export const LANDFORM_DRAW = /** @type {const} */ ({ stacks: 1200, near: 500 });
 export const LANDFORM_BUDGET = /** @type {const} */ ({ tris: 45000, drawCalls: 8 });
 
@@ -177,481 +172,203 @@ export function triNormal(a, b, c) {
   return [nx / l, ny / l, nz / l];
 }
 
-/**
- * Emits a closed convex 7-to-9-sided rock course frustum with outward CCW winding, usable for
- * winding tests on individual convex parts.
- * @param {TriBuf} buf @param {V3[]} bot @param {V3[]} top
- * @param {number} wetY @param {number} h0 @param {number} h1 @param {number} frac @param {number} shade
- * @param {boolean} [capBot] @param {boolean} [capTop]
- */
-export function emitRockCourse(buf, bot, top, wetY, h0, h1, frac, shade, capBot = true, capTop = true) {
-  const n = bot.length;
-  const uvScale = 1 / 6;
-  /** @type {V3} */
-  let cb = [0, 0, 0];
-  /** @type {V3} */
-  let ct = [0, 0, 0];
-  for (let i = 0; i < n; i++) {
-    cb[0] += bot[i][0]; cb[1] += bot[i][1]; cb[2] += bot[i][2];
-    ct[0] += top[i][0]; ct[1] += top[i][1]; ct[2] += top[i][2];
+/** Directions of a ball cut into 80 or 320 triangles, as triples of unit vectors. @param {number} detail @returns {V3[][]} */
+function ballFaces(detail) {
+  const g = (1 + Math.sqrt(5)) / 2;
+  const v = /** @type {V3[]} */ ([[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]]).map(unit);
+  let faces = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]].map((f) => f.map((i) => v[i]));
+  const half = (/** @type {V3} */ a, /** @type {V3} */ b) => unit([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+  for (let k = 0; k < detail; k++) {
+    faces = faces.flatMap(([a, b, c]) => {
+      const [ab, bc, ca] = [half(a, b), half(b, c), half(c, a)];
+      return [[a, ab, ca], [ab, b, bc], [ca, bc, c], [ab, bc, ca]];
+    });
   }
-  cb = [cb[0] / n, cb[1] / n, cb[2] / n];
-  ct = [ct[0] / n, ct[1] / n, ct[2] / n];
-  let perim = 0;
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    const a = bot[i], b = top[i], c = top[j], d = bot[j];
-    const seg = Math.hypot(d[0] - a[0], d[2] - a[2]);
-    const nrm = triNormal(a, b, c);
-    const col = rockColor((h0 + h1) * 0.5, wetY, nrm[1], frac, shade * (0.93 + 0.14 * ((i * 7 + 3) % 5) / 4));
-    const u0 = perim * uvScale;
-    const u1 = (perim + seg) * uvScale;
-    perim += seg;
-    pushQuad(buf, a, b, c, d, [u0, h0 * uvScale], [u0, h1 * uvScale], [u1, h1 * uvScale], [u1, h0 * uvScale], col);
-    if (capTop) {
-      const tc = rockColor(ct[1], wetY, 1, frac, shade * 1.04);
-      pushTri(buf, ct, c, b, [0.5, 0.5], [c[0] * uvScale, c[2] * uvScale], [b[0] * uvScale, b[2] * uvScale], tc);
-    }
-    if (capBot) {
-      const bc = rockColor(cb[1], wetY, -1, frac * 0.5, shade * 0.8);
-      pushTri(buf, cb, a, d, [0.5, 0.5], [a[0] * uvScale, a[2] * uvScale], [d[0] * uvScale, d[2] * uvScale], bc);
-    }
-  }
+  return faces;
+}
+
+/** @param {V3} a @returns {V3} */
+function unit(a) {
+  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
 }
 
 /**
- * Generates one stacked basalt sea-stack mesh (5-9 courses, 7-9 sides, twist ~0.2 rad, shift up
- * to 0.12*r, waist at h/3 = 0.7*footR, ledges between courses).
+ * A closed skin over rings of points, each quad turned to look away from its ring's middle, both ends closed.
+ * @param {TriBuf} buf @param {{ at: V3, pts: V3[] }[]} rings
+ * @param {(mid: V3, ny: number, k: number, i: number) => V3} paint
+ */
+export function skinRings(buf, rings, paint) {
+  const n = rings[0].pts.length;
+  const tri = (/** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c, /** @type {V3} */ from, /** @type {number} */ k, /** @type {number} */ i) => {
+    const mid = /** @type {V3} */ ([(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3]);
+    let nrm = triNormal(a, b, c);
+    if (nrm[0] * (mid[0] - from[0]) + nrm[1] * (mid[1] - from[1]) + nrm[2] * (mid[2] - from[2]) < 0) {
+      [b, c] = [c, b];
+      nrm = [-nrm[0], -nrm[1], -nrm[2]];
+    }
+    const flat = Math.abs(nrm[1]) > 0.75;
+    const uv = (/** @type {V3} */ p) => /** @type {V2} */ (flat ? [p[0] / 5, p[2] / 5] : [(Math.abs(nrm[0]) > Math.abs(nrm[2]) ? p[2] : p[0]) / 5, p[1] / 5]);
+    pushTri(buf, a, b, c, uv(a), uv(b), uv(c), paint(mid, nrm[1], k, i));
+  };
+  for (let k = 0; k + 1 < rings.length; k++) {
+    const p = rings[k];
+    const q = rings[k + 1];
+    const from = /** @type {V3} */ ([(p.at[0] + q.at[0]) / 2, (p.at[1] + q.at[1]) / 2, (p.at[2] + q.at[2]) / 2]);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      tri(p.pts[i], q.pts[i], q.pts[j], from, k, i);
+      tri(p.pts[i], q.pts[j], p.pts[j], from, k, i);
+    }
+  }
+  for (const [end, near] of [[0, 1], [rings.length - 1, rings.length - 2]]) {
+    const { at, pts } = rings[end];
+    for (let i = 0; i < n; i++) tri(at, pts[i], pts[(i + 1) % n], rings[near].at, end, i);
+  }
+}
+
+/** Noise round a body: the angle goes in as a circle, so that it closes. @param {number} a @param {number} y @param {number} fine @param {number} seed */
+const roundNoise = (a, y, fine, seed) => valueNoise(Math.cos(a) * fine + y * 0.61 + 40, Math.sin(a) * fine - y * 0.37 + 40, seed) * 2 - 1;
+
+/** How far out a rock of `m` split faces reaches at angle `a`, 1 at its corners. @param {number} a @param {number} m */
+const splitFace = (a, m) => {
+  const w = (Math.PI * 2) / m;
+  const t = ((a % w) + w) % w - w / 2;
+  return Math.cos(w / 2) / Math.cos(t);
+};
+
+/** Layers of a rock from foot to top: each stands a little farther out or in than the one below. @param {number} seed @param {number} tall @returns {{ y: number, out: number }[]} */
+function strata(seed, tall) {
+  const rng = makeRng(seed);
+  const out = [];
+  for (let y = 0; y < tall;) {
+    out.push({ y, out: rng.range(0.92, 1.09) });
+    y += rng.range(1.1, 2.7);
+  }
+  return out;
+}
+
+const STACK_SIDES = 22;
+
+/**
+ * A sea stack: layers of stone with ledges between them on a worn waist, split into faces, with cracks from top to bottom, grass on top.
  * @param {TriBuf} buf @param {StackSpec} spec @param {number} [wetY]
  */
 export function appendSeaStack(buf, spec, wetY = WATER_LEVEL) {
   const rng = makeRng(spec.seed);
-  const sides = Math.max(7, Math.min(9, spec.sides));
-  const courses = Math.max(5, Math.min(9, spec.courses));
-  const footY = spec.baseY - 0.8;
-  const totalH = spec.height + (WATER_LEVEL - footY);
-  /** @param {number} yAboveWater */
-  const radiusAt = (yAboveWater) => {
-    const h = spec.height;
-    const t = Math.max(0, Math.min(1, yAboveWater / h));
-    if (t <= 1 / 3) {
-      const u = t * 3;
-      return lerp(spec.footR * 1.08, spec.waistR, u);
-    }
-    const u = (t - 1 / 3) / (2 / 3);
-    const bulge = Math.sin(u * Math.PI) * 0.16 * spec.footR;
-    return lerp(spec.waistR, spec.topR, u * u * 0.8 + u * 0.2) + bulge;
+  const foot = spec.baseY - 0.8;
+  const top = WATER_LEVEL + spec.height;
+  const layers = strata(spec.seed + 1, top - foot);
+  const cracks = Array.from({ length: 4 }, () => ({ a: rng.range(0, Math.PI * 2), deep: rng.range(0.1, 0.2) }));
+  const turn = rng.range(0, 6);
+  const lean = rng.range(0, Math.PI * 2);
+  const faces = spec.sides - 2;
+  const wide = (/** @type {number} */ y) => {
+    const t = Math.max(0, (y - WATER_LEVEL) / spec.height);
+    if (t < 1 / 3) return lerp(spec.footR * 1.06, spec.waistR, Math.sin(t * 1.5 * Math.PI));
+    const u = (t - 1 / 3) * 1.5;
+    return lerp(spec.waistR, spec.topR, u * u) + Math.sin(u * Math.PI) * 0.2 * spec.footR;
   };
-  /** @type {{ y: number, r: number, cx: number, cz: number, twist: number, radii: number[] }[]} */
+  const ring = (/** @type {number} */ y, /** @type {number} */ out) => {
+    const r = wide(y) * out;
+    const t = (y - foot) / (top - foot);
+    const at = /** @type {V3} */ ([spec.x + Math.cos(lean) * t * t * spec.topR * 0.45, y, spec.z + Math.sin(lean) * t * t * spec.topR * 0.45]);
+    const pts = Array.from({ length: STACK_SIDES }, (_, i) => {
+      const a = turn + (i / STACK_SIDES) * Math.PI * 2;
+      let k = splitFace(a + t * 0.5, faces) * (1 + 0.1 * roundNoise(a, y * 0.35, 1.7, spec.seed) + 0.05 * roundNoise(a, y, 4, spec.seed + 5));
+      for (const c of cracks) k -= c.deep * Math.max(0, 1 - Math.abs(wrapAngle(a - c.a - t * 0.4)) * 3.4);
+      return /** @type {V3} */ ([at[0] + Math.cos(a) * r * k, y + 0.16 * roundNoise(a, y, 2, spec.seed + 9), at[2] + Math.sin(a) * r * k]);
+    });
+    return { at, pts };
+  };
   const rings = [];
-  let cx = spec.x;
-  let cz = spec.z;
-  let twist = rng.range(0, Math.PI * 2);
-  for (let k = 0; k <= courses; k++) {
-    const frac = k / courses;
-    const y = footY + totalH * frac;
-    const yWater = y - WATER_LEVEL;
-    const r = radiusAt(yWater);
-    if (k > 0) {
-      const maxShift = 0.12 * r;
-      cx = spec.x + rng.range(-maxShift, maxShift);
-      cz = spec.z + rng.range(-maxShift, maxShift);
-      twist += rng.range(0.16, 0.24) * (rng.chance(0.5) ? 1 : -1);
-    }
-    const radii = Array.from({ length: sides }, () => r * rng.range(0.84, 1.16));
-    rings.push({ y, r, cx, cz, twist, radii });
-  }
-  const makeRing = (/** @type {number} */ k, /** @type {number} */ scaleR, /** @type {number} */ yOff = 0) => {
-    const rg = rings[k];
-    /** @type {V3[]} */
-    const pts = [];
-    for (let i = 0; i < sides; i++) {
-      const a = rg.twist + (i / sides) * Math.PI * 2;
-      const rad = rg.radii[i] * scaleR;
-      pts.push([rg.cx + Math.cos(a) * rad, rg.y + yOff, rg.cz + Math.sin(a) * rad]);
-    }
-    return pts;
-  };
-  for (let k = 0; k < courses; k++) {
-    const isTop = k === courses - 1;
-    const isBot = k === 0;
-    const ledge = k > 0 && k < courses - 1 && (k % 2 === 1) ? 1.07 : 1.0;
-    const bot = makeRing(k, ledge);
-    const top = makeRing(k + 1, ledge > 1 ? 0.96 : 1.0);
-    emitRockCourse(buf, bot, top, wetY, rings[k].y, rings[k + 1].y, (k + 0.5) / courses, rng.range(0.86, 1.1), isBot, isTop || ledge > 1);
-  }
-  // Small shoulder buttress rocks around the base for an unmistakable coastal silhouette.
-  const butts = 2;
-  for (let b = 0; b < butts; b++) {
-    const a = (b / butts) * Math.PI * 2 + rng.range(0, 2.2);
-    const br = spec.footR * rng.range(0.45, 0.62);
-    const bh = spec.height * rng.range(0.18, 0.34);
-    const bx = spec.x + Math.cos(a) * spec.footR * 0.62;
-    const bz = spec.z + Math.sin(a) * spec.footR * 0.62;
-    const bs = 7;
-    /** @type {V3[]} */
-    const b0 = [];
-    /** @type {V3[]} */
-    const b1 = [];
-    const tw = rng.range(0, Math.PI * 2);
-    for (let i = 0; i < bs; i++) {
-      const ang = tw + (i / bs) * Math.PI * 2;
-      const rr = br * rng.range(0.85, 1.15);
-      b0.push([bx + Math.cos(ang) * rr, footY, bz + Math.sin(ang) * rr]);
-      b1.push([bx + Math.cos(ang + 0.2) * rr * 0.58, WATER_LEVEL + bh, bz + Math.sin(ang + 0.2) * rr * 0.58]);
-    }
-    emitRockCourse(buf, b0, b1, wetY, footY, WATER_LEVEL + bh, 0.25, rng.range(0.82, 1.04), true, true);
-  }
+  layers.forEach((l, k) => {
+    const y0 = foot + l.y;
+    const y1 = foot + (layers[k + 1]?.y ?? top - foot);
+    rings.push(ring(y0 + 0.06, l.out));
+    if (y1 - y0 > 1.7) rings.push(ring((y0 + y1) / 2, l.out * rng.range(0.96, 1.02)));
+    rings.push(ring(y1 - 0.06, l.out * 0.97));
+  });
+  const cap = rings[rings.length - 1];
+  cap.at = [cap.at[0], cap.at[1] + 0.7, cap.at[2]];
+  rings[rings.length - 1] = { at: cap.at, pts: cap.pts.map((p) => /** @type {V3} */ ([lerp(cap.at[0], p[0], 0.86), p[1] + 0.25, lerp(cap.at[2], p[2], 0.86)])) };
+  skinRings(buf, rings, (m, ny, k, i) => rockColor(m[1], wetY, ny, (m[1] - WATER_LEVEL) / spec.height, shadeOf(k, i, spec.seed)));
 }
 
+/** A little lighter or darker by layer and by face. @param {number} k @param {number} i @param {number} seed */
+const shadeOf = (k, i, seed) => 0.8 + 0.2 * valueNoise(k * 1.7 + 3, seed * 0.01, seed) + 0.16 * valueNoise(i * 0.9 + 7, k * 0.8 + 5, seed + 3);
+
 /**
- * Generates the bent sea arch: two rough stepped piers spaced so clear water between them is
- * `arch.clearGap` (9 m), rising to `arch.height` (17 m) with a bent bridge `arch.thick` (5 m) thick.
+ * The arch: one body from foot over the top to foot, thick and split like the stacks, `arch.clearGap` free between its feet.
  * @param {TriBuf} buf @param {ArchSpec} arch @param {number} [wetY]
  */
 export function appendSeaArch(buf, arch, wetY = WATER_LEVEL) {
-  const rng = makeRng(arch.seed);
-  const ux = Math.cos(arch.yaw);
-  const uz = -Math.sin(arch.yaw);
-  const vx = Math.sin(arch.yaw);
-  const vz = Math.cos(arch.yaw);
-  const toWorld = (/** @type {number} */ lx, /** @type {number} */ ly, /** @type {number} */ lz) => /** @type {V3} */ ([
-    arch.x + ux * lx + vx * lz,
-    ly,
-    arch.z + uz * lx + vz * lz,
-  ]);
-  const halfSpan = arch.span * 0.5;
-  const footY = arch.baseY - 0.8;
-  const springY = arch.height - arch.thick - 3.6;
-
-  // Two piers built from 5 rock courses with ~0.2 rad twist and ledges.
-  for (const side of [-1, 1]) {
-    const px = side * halfSpan;
-    const sides = 8;
-    const courses = 5;
-    let tw = rng.range(0, Math.PI * 2);
-    /** @type {V3[][]} */
-    const rings = [];
-    const ys = [];
-    for (let k = 0; k <= courses; k++) {
-      const f = k / courses;
-      const y = lerp(footY, springY + 0.4, f);
-      ys.push(y);
-      const r = lerp(arch.footR, arch.footR * 0.78, f * 0.75);
-      const sx = px + (k > 0 ? rng.range(-0.1, 0.1) * r : 0);
-      const sz = k > 0 ? rng.range(-0.1, 0.1) * r : 0;
-      if (k > 0) tw += 0.2 * side;
-      /** @type {V3[]} */
-      const ring = [];
-      for (let i = 0; i < sides; i++) {
-        const a = tw + (i / sides) * Math.PI * 2;
-        const rr = r * rng.range(0.88, 1.12);
-        // Clamp inner face outward so clear opening stays >= arch.clearGap.
-        let lx = sx + Math.cos(a) * rr;
-        const lz = sz + Math.sin(a) * rr;
-        if (side < 0 && lx > -arch.clearGap * 0.5) lx = -arch.clearGap * 0.5;
-        if (side > 0 && lx < arch.clearGap * 0.5) lx = arch.clearGap * 0.5;
-        ring.push(toWorld(lx, y, lz));
-      }
-      rings.push(ring);
+  const n = 18;
+  const steps = 40;
+  const half = arch.span / 2;
+  const foot = arch.baseY - 0.8;
+  const spring = WATER_LEVEL + arch.height * 0.42;
+  const rise = WATER_LEVEL + arch.height - arch.thick / 2 - spring;
+  const up = spring - foot;
+  const long = up * 2 + Math.PI * Math.sqrt((half * half + rise * rise) / 2);
+  const cy = Math.cos(arch.yaw);
+  const sy = Math.sin(arch.yaw);
+  const place = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => /** @type {V3} */ ([arch.x + cy * x + sy * z, y, arch.z - sy * x + cy * z]);
+  const layers = strata(arch.seed, long);
+  const rings = [];
+  for (let k = 0; k <= steps; k++) {
+    const s = (long * k) / steps;
+    let x = -half;
+    let y = foot + s;
+    let nx = 1;
+    let ny = 0;
+    if (s > long - up) [x, y, nx] = [half, foot + long - s, -1];
+    else if (s > up) {
+      const a = Math.PI * (1 - (s - up) / (long - up * 2));
+      [x, y] = [half * Math.cos(a), spring + rise * Math.sin(a)];
+      [nx, ny] = [-Math.cos(a), -Math.sin(a)];
     }
-    for (let k = 0; k < courses; k++) {
-      emitRockCourse(buf, rings[k], rings[k + 1], wetY, ys[k], ys[k + 1], (k + 0.5) / courses, rng.range(0.86, 1.08), k === 0, k === courses - 1);
-    }
+    const over = Math.max(0, Math.min(1, (y - foot) / (spring + rise - foot)));
+    const r = lerp(arch.footR * 1.12, arch.thick / 2, Math.pow(over, 0.8));
+    const deep = r * lerp(1, 1.25, over);
+    const bend = arch.bend * Math.sin((Math.PI * s) / long);
+    const out = layers.reduce((o, l) => (l.y <= s ? l.out : o), 1);
+    const pts = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * Math.PI * 2;
+      const q = out * splitFace(a + s * 0.05, 7) * (1 + 0.11 * roundNoise(a, s * 0.4, 1.8, arch.seed) + 0.05 * roundNoise(a, s, 4, arch.seed + 2));
+      const inn = Math.cos(a) * r * q;
+      let px = x + nx * inn;
+      if (y < spring) px = x < 0 ? Math.min(px, -arch.clearGap / 2) : Math.max(px, arch.clearGap / 2);
+      return place(px, y + ny * inn, bend + Math.sin(a) * deep * q);
+    });
+    rings.push({ at: place(x, y, bend), pts });
   }
-
-  // Bent stone bridge over the gap: 9 sections arching vertically and curving horizontally in plan.
-  const segs = 9;
-  const ringSides = 8;
-  const halfGap = halfSpan;
-  const soffitBase = springY - 0.2;
-  const soffitApex = arch.height - arch.thick;
-  /** @type {V3[][]} */
-  const slices = [];
-  const sliceMidY = [];
-  for (let k = 0; k <= segs; k++) {
-    const t = k / segs;
-    const u = t * 2 - 1;
-    const lx = u * halfGap;
-    const arc = 1 - u * u;
-    const lz = Math.sin(t * Math.PI) * arch.bend;
-    const botY = lerp(soffitBase, soffitApex, arc);
-    const thick = arch.thick * lerp(0.92, 1.08, arc);
-    const cy = botY + thick * 0.5;
-    sliceMidY.push(cy);
-    const ry = thick * 0.5;
-    const rz = lerp(arch.footR * 0.85, arch.footR * 0.68, arc);
-    const twist = k * 0.14;
-    /** @type {V3[]} */
-    const pts = [];
-    for (let i = 0; i < ringSides; i++) {
-      const a = twist + (i / ringSides) * Math.PI * 2;
-      const jit = rng.range(0.92, 1.08);
-      pts.push(toWorld(lx, cy + Math.sin(a) * ry * jit, lz + Math.cos(a) * rz * jit));
-    }
-    slices.push(pts);
-  }
-  const uvScale = 1 / 6;
-  for (let k = 0; k < segs; k++) {
-    const s0 = slices[k];
-    const s1 = slices[k + 1];
-    const shade = rng.range(0.88, 1.08);
-    for (let i = 0; i < ringSides; i++) {
-      const j = (i + 1) % ringSides;
-      // Local tangent points +u (left pier to right pier); check CCW normal against slice center.
-      const a = s0[i], b = s0[j], c = s1[j], d = s1[i];
-      const nrm = triNormal(a, b, c);
-      const mid = /** @type {V3} */ ([(a[0] + b[0] + c[0] + d[0]) * 0.25, (a[1] + b[1] + c[1] + d[1]) * 0.25, (a[2] + b[2] + c[2] + d[2]) * 0.25]);
-      const col = rockColor(mid[1], wetY, nrm[1], 0.85, shade);
-      const u0 = k * 0.45;
-      const u1 = (k + 1) * 0.45;
-      const v0 = (i / ringSides) * 2.2;
-      const v1 = ((i + 1) / ringSides) * 2.2;
-      // Compute outward radial direction from bridge axis to keep winding strictly outward.
-      const ax = arch.x + ux * ((k / segs) * 2 - 1) * halfGap + vx * Math.sin((k / segs) * Math.PI) * arch.bend;
-      const az = arch.z + uz * ((k / segs) * 2 - 1) * halfGap + vz * Math.sin((k / segs) * Math.PI) * arch.bend;
-      const ay = (sliceMidY[k] + sliceMidY[k + 1]) * 0.5;
-      const outDot = nrm[0] * (mid[0] - ax) + nrm[1] * (mid[1] - ay) + nrm[2] * (mid[2] - az);
-      if (outDot >= 0) pushQuad(buf, a, b, c, d, [u0, v0], [u0, v1], [u1, v1], [u1, v0], col);
-      else pushQuad(buf, a, d, c, b, [u0, v0], [u1, v0], [u1, v1], [u0, v1], col);
-    }
-    if (k === 0 || k === segs - 1) {
-      const capRing = k === 0 ? s0 : s1;
-      const cMid = capRing.reduce((acc, p) => /** @type {V3} */ ([acc[0] + p[0], acc[1] + p[1], acc[2] + p[2]]), /** @type {V3} */ ([0, 0, 0]));
-      cMid[0] /= ringSides; cMid[1] /= ringSides; cMid[2] /= ringSides;
-      const outDirX = (k === 0 ? -1 : 1) * ux;
-      const outDirZ = (k === 0 ? -1 : 1) * uz;
-      const col = rockColor(cMid[1], wetY, 0.2, 0.75, 0.9);
-      for (let i = 0; i < ringSides; i++) {
-        const j = (i + 1) % ringSides;
-        const nrm = triNormal(cMid, capRing[i], capRing[j]);
-        if (nrm[0] * outDirX + nrm[2] * outDirZ >= 0) {
-          pushTri(buf, cMid, capRing[i], capRing[j], [0.5, 0.5], [capRing[i][1] * uvScale, capRing[i][0] * uvScale], [capRing[j][1] * uvScale, capRing[j][0] * uvScale], col);
-        } else {
-          pushTri(buf, cMid, capRing[j], capRing[i], [0.5, 0.5], [capRing[j][1] * uvScale, capRing[j][0] * uvScale], [capRing[i][1] * uvScale, capRing[i][0] * uvScale], col);
-        }
-      }
-    }
-  }
+  skinRings(buf, rings, (m, ny, k, i) => rockColor(m[1], wetY, ny, (m[1] - WATER_LEVEL) / arch.height, shadeOf(k * 0.5, i, arch.seed)));
 }
 
-/**
- * Checks whether a straight ray from `(ax, ay, az)` to `(bx, by, bz)` clears the terrain heightfield
- * above a margin.
- * @param {Ground} ground @param {number} ax @param {number} ay @param {number} az
- * @param {number} bx @param {number} by @param {number} bz @param {number} [steps]
- */
-export function hasLineOfSight(ground, ax, ay, az, bx, by, bz, steps = 28) {
-  for (let i = 1; i < steps; i++) {
-    const t = i / steps;
-    const x = lerp(ax, bx, t);
-    const y = lerp(ay, by, t);
-    const z = lerp(az, bz, t);
-    if (ground.hf.at(x, z) > y + 0.5) return false;
-  }
-  return true;
-}
+/** Where the stacks stand and the arch, whose gap is what one sees of the sea from inside the cave's first hole: x, z, foot over height. */
+const STACKS = [[3676, -2838, 0.28], [3706, -2688, 0.24], [3592, -2652, 0.25], [3672, -2778, 0.26], [3608, -2768, 0.27]];
+const ARCH_AT = { x: 3646, z: -2713, yaw: -1.38 };
 
 /**
- * Finds five sea stacks (12, 16, 19, 23, 28 m) and one bent arch off Lighthouse Cape: every foot
- * stands in water >1 m deep, 60-190 m offshore, clear of roads/quays/other islands, and visible
- * from both the last 700 m of `misaki` and the lighthouse at `[3600, -3190]`.
+ * The landforms: the sea stacks and the arch before the ledge of the sea cave, the cave, the landslide on DAM ROAD, the hot pools of OKUYU.
  * @param {Ground} ground @returns {LandformsData | null}
  */
 export function placeLandforms(ground) {
-  const misaki = ground.roads.byId.get('misaki');
-  if (!misaki) return null;
+  if (!ground.roads.byId.has(CAVE_ID)) return null;
   const rng = makeRng(34061);
-  const [lx, lz] = LIGHTHOUSE_POS;
-  const lightEyeY = Math.max(ground.hf.at(lx, lz), 24) + 32;
-  const misakiLen = misaki.path.length;
-  /** @type {{ x: number, y: number, z: number }[]} */
-  const misakiEyes = [];
-  for (let s = Math.max(0, misakiLen - 700); s <= misakiLen; s += 100) {
-    const q = misaki.path.sample(s);
-    misakiEyes.push({ x: q.x, y: misaki.heightAt(s) + 1.6, z: q.z });
-  }
-
-  /** @param {number} x @param {number} z @param {number} footR */
-  const validSeaSpot = (x, z, footR) => {
-    if (Math.abs(x) > ground.hf.half - 60 || Math.abs(z) > ground.hf.half - 60) return false;
-    const shoreDist = -inland(x, z);
-    if (shoreDist < 60 || shoreDist > 190) return false;
-    const depth = WATER_LEVEL - ground.hf.at(x, z);
-    if (depth <= 1.0) return false;
-    const hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
-    if (ground.roads.query(x, z, hit, footR + 12, -Infinity, Infinity)) return false;
-    return true;
-  };
-
-  /** @param {number} x @param {number} z @param {number} topY */
-  const misakiViews = (x, z, topY) => {
-    let seenCount = 0;
-    for (const e of misakiEyes) {
-      if (hasLineOfSight(ground, e.x, e.y, e.z, x, topY, z)) seenCount++;
-    }
-    return seenCount;
-  };
-
-  /** @param {number} x @param {number} z @param {number} topY */
-  const visibleFromCape = (x, z, topY) =>
-    hasLineOfSight(ground, lx, lightEyeY, lz, x, topY, z) && misakiViews(x, z, topY) >= 1;
-
-  // Search full northern and eastern arcs off Lighthouse Cape for the anchor cluster center.
-  /** @type {{ x: number, z: number, tx: number, tz: number, nx: number, nz: number, score: number } | null} */
-  let anchor = null;
-  for (let deg = -165; deg <= 25; deg += 5) {
-    const a = (deg * Math.PI) / 180;
-    const ox = Math.cos(a);
-    const oz = Math.sin(a);
-    for (let dist = 160; dist <= 720; dist += 16) {
-      const x = 3320 + ox * dist;
-      const z = -3220 + oz * dist;
-      if (!validSeaSpot(x, z, 8)) continue;
-      if (!hasLineOfSight(ground, lx, lightEyeY, lz, x, 12, z)) continue;
-      const views = misakiViews(x, z, 12);
-      if (views < 1) continue;
-      const shoreDist = -inland(x, z);
-      const midScore = -Math.abs(shoreDist - 125);
-      const score = midScore + views * 80 - Math.hypot(x - lx, z - lz) * 0.05;
-      if (!anchor || score > anchor.score) {
-        const tx = -oz;
-        const tz = ox;
-        anchor = { x, z, tx, tz, nx: ox, nz: oz, score };
-      }
-    }
-  }
-  if (!anchor) return null;
-
-  /** @param {number} ax @param {number} az @param {number} footR @param {number} topY @param {number} minClear @param {number} maxR @param {{ x: number, z: number, r: number }[]} placed */
-  const refineSpot = (ax, az, footR, topY, minClear, maxR, placed) => {
-    for (let r = 0; r <= maxR; r += 10) {
-      const tries = r === 0 ? 1 : 16;
-      for (let i = 0; i < tries; i++) {
-        const ang = (i / tries) * Math.PI * 2;
-        const x = ax + Math.cos(ang) * r;
-        const z = az + Math.sin(ang) * r;
-        if (!validSeaSpot(x, z, footR)) continue;
-        if (!visibleFromCape(x, z, topY)) continue;
-        if (placed.some((p) => Math.hypot(x - p.x, z - p.z) < p.r + footR + minClear)) continue;
-        return { x, z };
-      }
-    }
-    return null;
-  };
-
-  // Layout along the offshore tangent: tallest inner-center, outermost stack farthest seaward,
-  // arch framing the seaward channel between stacks.
-  const offsets = [
-    { h: STACK_HEIGHTS[4], u: -18, v: -6, rMul: 0.27, tallest: true },
-    { h: STACK_HEIGHTS[3], u: 30, v: 6, rMul: 0.26 },
-    { h: STACK_HEIGHTS[2], u: -52, v: 8, rMul: 0.25 },
-    { h: STACK_HEIGHTS[1], u: 58, v: -14, rMul: 0.24 },
-    { h: STACK_HEIGHTS[0], u: 6, v: 36, rMul: 0.28, outermost: true },
-  ];
-
+  const tallest = STACKS.length - 1;
   /** @type {StackSpec[]} */
-  const stacks = [];
-  /** @type {{ x: number, z: number, r: number }[]} */
-  const placed = [];
-  for (let i = 0; i < offsets.length; i++) {
-    const o = offsets[i];
-    const footR = o.h * o.rMul;
-    const rawX = anchor.x + anchor.tx * o.u + anchor.nx * o.v;
-    const rawZ = anchor.z + anchor.tz * o.u + anchor.nz * o.v;
-    const spot = refineSpot(rawX, rawZ, footR, o.h, 8, 90, placed)
-      || refineSpot(anchor.x, anchor.z, footR, o.h, 3, 220, placed);
-    if (!spot) continue;
-    placed.push({ x: spot.x, z: spot.z, r: footR });
-    stacks.push({
-      x: spot.x,
-      z: spot.z,
-      height: o.h,
-      footR,
-      waistR: footR * 0.7,
-      topR: o.tallest ? footR * 0.56 : footR * 0.42,
-      baseY: ground.hf.at(spot.x, spot.z),
-      seed: 9101 + i * 313,
-      sides: 7 + (i % 3),
-      courses: 6 + (i % 3),
-      outermost: !!o.outermost,
-      tallest: !!o.tallest,
-    });
-  }
-  if (stacks.length < 5) return null;
-
-  // Pick the stack farthest from shore as the buoy carrier.
-  let outIdx = 0;
-  let maxShore = -Infinity;
-  for (let i = 0; i < stacks.length; i++) {
-    const sd = -inland(stacks[i].x, stacks[i].z);
-    if (sd > maxShore) {
-      maxShore = sd;
-      outIdx = i;
-    }
-    stacks[i].outermost = false;
-  }
-  stacks[outIdx].outermost = true;
-
-  // Place the bent sea arch so both feet sit 60-190 m offshore in >1 m water, facing the cape.
-  const archSpan = ARCH_SPEC.clearGap + ARCH_SPEC.footR * 2;
-  const baseYaw = Math.atan2(anchor.nx, anchor.nz);
-  /** @type {ArchSpec | null} */
-  let arch = null;
-  outerArch:
-  for (const yawOff of [0, 0.45, -0.45, Math.PI * 0.5]) {
-    const archYaw = baseYaw + yawOff;
-    const ux = Math.cos(archYaw);
-    const uz = -Math.sin(archYaw);
-    for (let u = -140; u <= 140; u += 20) {
-      for (let v = -40; v <= 40; v += 20) {
-        const ax = anchor.x + anchor.tx * u + anchor.nx * v;
-        const az = anchor.z + anchor.tz * u + anchor.nz * v;
-        const f0 = { x: ax - ux * archSpan * 0.5, z: az - uz * archSpan * 0.5 };
-        const f1 = { x: ax + ux * archSpan * 0.5, z: az + uz * archSpan * 0.5 };
-        if (!validSeaSpot(f0.x, f0.z, ARCH_SPEC.footR) || !validSeaSpot(f1.x, f1.z, ARCH_SPEC.footR)) continue;
-        if (placed.some((p) => Math.hypot(f0.x - p.x, f0.z - p.z) < p.r + ARCH_SPEC.footR + 3 || Math.hypot(f1.x - p.x, f1.z - p.z) < p.r + ARCH_SPEC.footR + 3)) continue;
-        if (!visibleFromCape(ax, az, ARCH_SPEC.height)) continue;
-        arch = {
-          x: ax,
-          z: az,
-          yaw: archYaw,
-          clearGap: ARCH_SPEC.clearGap,
-          span: archSpan,
-          height: ARCH_SPEC.height,
-          thick: ARCH_SPEC.thick,
-          bend: ARCH_SPEC.bend,
-          baseY: Math.min(ground.hf.at(f0.x, f0.z), ground.hf.at(f1.x, f1.z)),
-          footR: ARCH_SPEC.footR,
-          seed: 9803,
-          feet: [f0, f1],
-        };
-        break outerArch;
-      }
-    }
-  }
-  if (!arch) {
-    const ux = Math.cos(baseYaw);
-    const uz = -Math.sin(baseYaw);
-    const ax = anchor.x + anchor.nx * 14;
-    const az = anchor.z + anchor.nz * 14;
-    const f0 = { x: ax - ux * archSpan * 0.5, z: az - uz * archSpan * 0.5 };
-    const f1 = { x: ax + ux * archSpan * 0.5, z: az + uz * archSpan * 0.5 };
-    arch = {
-      x: ax,
-      z: az,
-      yaw: baseYaw,
-      clearGap: ARCH_SPEC.clearGap,
-      span: archSpan,
-      height: ARCH_SPEC.height,
-      thick: ARCH_SPEC.thick,
-      bend: ARCH_SPEC.bend,
-      baseY: Math.min(ground.hf.at(f0.x, f0.z), ground.hf.at(f1.x, f1.z)),
-      footR: ARCH_SPEC.footR,
-      seed: 9803,
-      feet: [f0, f1],
-    };
-  }
+  const stacks = STACKS.map(([x, z, share], i) => {
+    const footR = STACK_HEIGHTS[i] * share;
+    return { x, z, height: STACK_HEIGHTS[i], footR, waistR: footR * 0.7, topR: footR * (i === tallest ? 0.56 : 0.42), baseY: ground.hf.at(x, z), seed: 9101 + i * 313, sides: 7 + (i % 3), outermost: i === 1, tallest: i === tallest };
+  });
+  const outIdx = 1;
+  const { x, z, yaw } = ARCH_AT;
+  const span = ARCH_SPEC.clearGap + ARCH_SPEC.footR * 2;
+  const feet = /** @type {ArchSpec['feet']} */ ([-0.5, 0.5].map((k) => ({ x: x + Math.cos(yaw) * span * k, z: z - Math.sin(yaw) * span * k })));
+  /** @type {ArchSpec} */
+  const arch = { x, z, yaw, ...ARCH_SPEC, span, baseY: Math.min(...feet.map((f) => ground.hf.at(f.x, f.z))), seed: 9803, feet };
 
   /** @type {Circle[]} */
   const circles = [];
@@ -708,612 +425,223 @@ export function placeLandforms(ground) {
   const buoy = { x: outer.x, y: WATER_LEVEL + outer.height - 0.2, z: outer.z, postH: 3.4 };
   const ly = buoy.y + buoy.postH;
   glows.push({ x: buoy.x, y: ly, z: buoy.z, color: 0xff2820, blinkHz: 0.45, phase: 0, size: 0.55 });
-  lights.push({ x: buoy.x, y: ly, z: buoy.z, c: [4.2, 0.55, 0.4], range: 26, spot: 0 });
+  lights.push({ x: buoy.x, y: ly, z: buoy.z, c: [1.5, 0.16, 0.12], range: 13, spot: 0 });
 
-  /** @type {WindowQuad[]} */
-  const windows = [];
-  const cave = placeSeaCave(ground, lights, glows, windows, keep);
+  const cave = placeSeaCave(ground, lights, glows, keep);
   const slide = placeLandslide(ground, circles, boxes, lights, glows, keep);
   const pools = placeTerracedPools(ground, circles, boxes, lights, glows, keep);
 
-  return { stacks, arch, pines, foam, buoy, cave, slide, pools, glows, windows, circles, boxes, lights, keep };
+  return { stacks, arch, pines, foam, buoy, cave, slide, pools, glows, circles, boxes, lights, keep };
 }
 
 export const CAVE_ID = 'sea-cave';
 export const CAVE_HW = 3.4;
-export const CAVE_LEN = 60;
-const CAVE_NOISE = 0.5;
 
 /**
- * Finds and builds the gravel sea-cave loop road (`hw: 3.4`, grade <=12%, 60 m bore through rock,
- * returning 150-250 m along the same road). Searches west coast roads first (`unkai`, `oku`,
- * `minato`), falling back to `misaki` on the south/outer side of Lighthouse Cape.
- * @param {any[]} mainRoads
- * @param {any[]} avoidPlaces lots, stations, aprons, landmarks
- * @returns {any | null}
+ * A track from LIGHTHOUSE ROAD down through the rock, out onto a ledge over the sea and up again through a second hole. It stands in no list that
+ * shapes the mountain, and its heights are taken as they are (`cave` in `roads.js`): 5 m over the sea on the ledge, 11 % at most.
  */
-export function buildSeaCaveRoad(mainRoads, avoidPlaces = []) {
-  const byId = new Map(mainRoads.map((r) => [r.id, r]));
-  const avoid = avoidPlaces.map((p) => {
-    const pos = p.near || p.at;
-    return pos ? { x: pos[0], z: pos[1], r: Math.max(p.w || 30, p.d || 30) * 0.6 + 24 } : null;
-  }).filter(Boolean);
-  const candidates = ['unkai', 'oku', 'minato', 'misaki'];
+const SEA_CAVE = {
+  id: CAVE_ID, name: 'SEA CAVE TRACK', jp: '海蝕洞道', cls: 'forest', surface: 'gravel', hw: CAVE_HW, lanes: 2, limit: 45, lines: 'none', priority: 2.36,
+  smooth: 10, maxGrade: 0.12, cave: true, spur: true,
+  points: [
+    [3293.1, -2607.7], [3307.9, -2610.3], [3328.2, -2619], [3349.4, -2635.3], [3371.8, -2653.4], [3393.9, -2664.1], [3420.6, -2671.3], [3447.6, -2676.1], [3470.7, -2684.5],
+    [3490.8, -2700.8], [3507.2, -2722.8], [3515.2, -2745.8], [3514.7, -2769.4], [3511.2, -2794.6], [3510.1, -2820.3], [3514.7, -2846.8], [3521.5, -2871], [3525.5, -2889],
+    [3525.6, -2905], [3522.5, -2917.7],
+  ],
+  elev: [
+    [0, 14.8], [10, 14.6], [20, 13.9], [94, 6.4], [104, 5.6], [120, 5.05], [140, 4.9], [300, 4.9], [308, 5.05], [316, 5.4], [337, 7.25], [349, 8.6], [426, 17], [438, 17.4], [452, 17.5],
+  ],
+  bores: [{ from: 102, to: 144 }, { from: 308, to: 336 }],
+};
 
-  /** @param {number} x @param {number} z @param {number} extra */
-  const isClear = (x, z, extra) => {
-    for (const a of avoid) {
-      if (Math.hypot(x - a.x, z - a.z) < a.r + extra) return false;
-    }
-    if (Math.hypot(x - LIGHTHOUSE_POS[0], z - LIGHTHOUSE_POS[1]) < 65 + extra) return false;
-    return true;
-  };
+/** The jump of the landslide on DAM ROAD: along its outer edge downhill, then 2.6 m up over the slide's foot and back onto the road in the air. */
+const SLIDE_RAMP = {
+  id: 'slide-ramp', name: 'LANDSLIDE RAMP', jp: '土砂ランプ', cls: 'forest', surface: 'gravel', hw: 3.2, lanes: 1, oneway: true, limit: 90, lines: 'none', priority: 2.34,
+  smooth: 6, maxGrade: 0.24, noBridge: true, noCarve: true, chute: true, spur: true, slideParent: 'dam', slideSide: 1, slideMidS: 1822, slideLipS: 1812,
+  points: [[-1008, -1800.6], [-993.8, -1800.6], [-979.4, -1800.5], [-964.7, -1799.4], [-950.4, -1796.7], [-937.1, -1792.7], [-926.2, -1788.8], [-913.4, -1784]],
+  rampLift: [[0, 100.79], [69.05, 94.92], [73.05, 94.57], [77.05, 94.31], [81.05, 94.17], [85.05, 94.13], [89.05, 94.2], [93.05, 94.39], [97.05, 94.69]],
+};
 
-  /**
-   * @param {any} parent @param {Path} pp @param {number} s0 @param {number} span
-   * @param {number} side @param {number} bulge
-   */
-  const tryLoop = (parent, pp, s0, span, side, bulge) => {
-    const s1 = s0 + span;
-    if (s0 < 120 || s1 > pp.length - 120) return null;
-    const sMid = (s0 + s1) * 0.5;
-    const halfBore = CAVE_LEN * 0.5;
-    /** @type {number[][]} */
-    const ctrl = [
-      [0, 0],
-      [0.14 * span, bulge * 0.28],
-      [0.30 * span, bulge * 0.86],
-      [sMid - s0 - halfBore, bulge],
-      [sMid - s0, bulge],
-      [sMid - s0 + halfBore, bulge],
-      [0.70 * span, bulge * 0.86],
-      [0.86 * span, bulge * 0.28],
-      [span, 0],
-    ];
-    /** @type {number[][]} */
-    const pts = ctrl.map(([ds, d]) => {
-      const q = pp.sample(s0 + ds);
-      return [q.x + q.tz * side * d, q.z - q.tx * side * d];
-    });
-    for (let i = 1; i < pts.length - 1; i++) {
-      const [x, z] = pts[i];
-      if (!isClear(x, z, 12)) return null;
-      if (inland(x, z) < 12) return null;
-    }
-    const lp = new Path(pts, { step: 2 });
-    for (let s = 10; s < lp.length - 10; s += 8) {
-      const q = lp.sample(s);
-      if (inland(q.x, q.z) < 10) return null;
-      if (s > 24 && s < lp.length - 24) {
-        const hp = pp.nearest(q.x, q.z);
-        if (Math.hypot(hp.x - q.x, hp.z - q.z) < parent.hw + CAVE_HW + 8) return null;
-      }
-      if (!isClear(q.x, q.z, 6)) return null;
-    }
-
-    const pMid = lp.sample(lp.length * 0.5);
-    const bFrom = Math.round((lp.length * 0.5 - halfBore) / 2) * 2;
-    const bTo = bFrom + CAVE_LEN;
-    if (bFrom < 52 || lp.length - bTo < 52) return null;
-    if (inland(pMid.x, pMid.z) > 220) return null;
-
-    let minNat = Infinity;
-    for (let s = bFrom; s <= bTo; s += 4) {
-      const q = lp.sample(s);
-      for (const d of [-CAVE_HW, 0, CAVE_HW]) {
-        const h = baseHeight(q.x + q.tz * d, q.z - q.tx * d);
-        if (h < minNat) minNat = h;
-      }
-    }
-    const q0 = lp.sample(0);
-    const q1 = lp.sample(lp.length);
-    const h0 = baseHeight(q0.x, q0.z, true);
-    const h1 = baseHeight(q1.x, q1.z, true);
-    const targetMax = minNat - (BORE.cover + 0.45);
-    if (targetMax < WATER_LEVEL + 1.2) return null;
-
-    const app0 = bFrom;
-    const app1 = lp.length - bTo;
-    const ease = 3;
-    const maxDrop0 = Math.max(0, app0 - ease) * 0.116;
-    const maxDrop1 = Math.max(0, app1 - ease) * 0.116;
-    const minReachable = Math.max(h0 - maxDrop0, h1 - maxDrop1, WATER_LEVEL + 1.2);
-    if (minReachable > targetMax) return null;
-    const caveH = Math.max(WATER_LEVEL + 1.2, Math.min(targetMax, minNat - BORE.cover - 0.8));
-    const grade0 = Math.abs(h0 - caveH) / Math.max(1, app0 - ease * 0.5);
-    const grade1 = Math.abs(h1 - caveH) / Math.max(1, app1 - ease * 0.5);
-    if (grade0 > 0.118 || grade1 > 0.118) return null;
-
-    // Ensure no other road crosses near the loop.
-    for (const other of mainRoads) {
-      if (other.id === parent.id) continue;
-      if (other.points.length < 2) continue;
-      for (let i = 0; i < other.points.length; i += Math.max(1, Math.floor(other.points.length / 40))) {
-        const ox = other.points[i][0];
-        const oz = other.points[i][1];
-        if (Math.hypot(ox - pMid.x, oz - pMid.z) < 160) {
-          const op = new Path(other.points, { step: 8 });
-          for (let s = 0; s <= lp.length; s += 16) {
-            const q = lp.sample(s);
-            const h = op.nearest(q.x, q.z);
-            if (Math.hypot(h.x - q.x, h.z - q.z) < (other.hw || 6) + CAVE_HW + 10) return null;
-          }
-          break;
-        }
-      }
-    }
-
-    /** @type {number[][]} */
-    const elev = [];
-    for (let s = 0; s <= lp.length; s += 10) {
-      const at = Math.min(s, lp.length);
-      let h = caveH;
-      if (at < bFrom) h = lerp(h0, caveH, smoothstep(0, bFrom, at) * 0.25 + (at / bFrom) * 0.75);
-      else if (at > bTo) h = lerp(caveH, h1, smoothstep(bTo, lp.length, at) * 0.25 + ((at - bTo) / (lp.length - bTo)) * 0.75);
-      elev.push([at, +h.toFixed(2)]);
-    }
-    if (elev[elev.length - 1][0] < lp.length) elev.push([lp.length, +h1.toFixed(2)]);
-    for (let i = 1; i < elev.length; i++) {
-      const g = Math.abs(elev[i][1] - elev[i - 1][1]) / Math.max(1e-3, elev[i][0] - elev[i - 1][0]);
-      if (g > 0.118) return null;
-    }
-
-    const score = (parent.id === 'misaki' ? 0 : 500) + (minNat - caveH) * 5 - Math.abs(span - 220) * 0.2;
-    return {
-      score,
-      def: {
-        id: CAVE_ID,
-        name: 'SEA CAVE TRACK',
-        jp: '海蝕洞道',
-        cls: 'forest',
-        surface: 'gravel',
-        hw: CAVE_HW,
-        lanes: 2,
-        limit: 45,
-        lines: 'none',
-        priority: 2.36,
-        smooth: 10,
-        maxGrade: 0.12,
-        cave: true,
-        seaSide: side,
-        parentId: parent.id,
-        points: pts,
-        elev,
-        bores: [{ from: bFrom, to: bTo }],
-      },
-    };
-  };
-
-  /** @type {{ score: number, def: any } | null} */
-  let best = null;
-  for (const id of candidates) {
-    const parent = byId.get(id);
-    if (!parent) continue;
-    const pp = new Path(parent.points, { step: 2 });
-    for (let s0 = 140; s0 < pp.length - 360; s0 += 20) {
-      const q = pp.sample(s0 + 115);
-      const inL = inland(q.x + q.tz * 50, q.z - q.tx * 50);
-      const inR = inland(q.x - q.tz * 50, q.z + q.tx * 50);
-      const side = inL < inR ? 1 : -1;
-      for (const span of [248, 240, 224, 200]) {
-        for (const bulge of [56, 48, 40, 34, 68, 82]) {
-          const hit = tryLoop(parent, pp, s0, span, side, bulge);
-          if (hit && (!best || hit.score > best.score)) best = hit;
-        }
-      }
-    }
-    if (best) break;
-  }
-  return best ? best.def : null;
-}
+/** The tracks that belong to the landforms. */
+export const LANDFORM_ROADS = [SEA_CAVE, SLIDE_RAMP];
 
 /**
- * Extracts runtime rendering metadata for the sea cave road from `ground`.
- * @param {Ground} ground
- * @param {BakeLight[]} lights
- * @param {GlowPoint[]} glows
- * @param {WindowQuad[]} windows
- * @param {number[][]} keep
+ * What the cave's view needs: the two holes point by point, lanterns, pools, and the ground over the mouths.
+ * @param {Ground} ground @param {BakeLight[]} lights @param {GlowPoint[]} glows @param {number[][]} keep
  * @returns {SeaCaveData | null}
  */
-function placeSeaCave(ground, lights, glows, windows, keep) {
+function placeSeaCave(ground, lights, glows, keep) {
   const road = ground.roads.byId.get(CAVE_ID);
   if (!road || !road.bores.length) return null;
-  const bore = road.bores[0];
-  const seaSide = /** @type {any} */ (road.def).seaSide || 1;
-  const hw = road.hw;
-  /** @type {SeaCaveData['roadPts']} */
-  const roadPts = [];
-  for (let s = bore.from; s <= bore.to + 0.01; s += 3) {
-    const at = Math.min(s, bore.to);
-    const q = road.path.sample(at);
-    roadPts.push({ x: q.x, y: road.heightAt(at), z: q.z, tx: q.tx, tz: q.tz, s: at });
-  }
-  const midPt = roadPts[Math.floor(roadPts.length / 2)];
-  keep.push([midPt.x, midPt.z, 40]);
-
-  /** @type {[number, number][]} */
-  const winSpans = [
-    [bore.from + 17.5, bore.from + 22.5],
-    [bore.from + 37.5, bore.from + 42.5],
-  ];
-  for (const [w0, w1] of winSpans) {
-    const q0 = road.path.sample(w0);
-    const q1 = road.path.sample(w1);
-    const h0 = road.heightAt(w0);
-    const h1 = road.heightAt(w1);
-    const out = hw + BORE.wall + 2.1;
-    const lx0 = q0.tz * seaSide * out;
-    const lz0 = -q0.tx * seaSide * out;
-    const lx1 = q1.tz * seaSide * out;
-    const lz1 = -q1.tx * seaSide * out;
-    /** @type {V3} */
-    const a = [q0.x + lx0, h0 + 0.75, q0.z + lz0];
-    /** @type {V3} */
-    const b = [q1.x + lx1, h1 + 0.75, q1.z + lz1];
-    /** @type {V3} */
-    const c = [q1.x + lx1, h1 + 4.1, q1.z + lz1];
-    /** @type {V3} */
-    const d = [q0.x + lx0, h0 + 4.1, q0.z + lz0];
-    // Orient quad to face inward toward the road centerline.
-    const nrm = triNormal(a, b, c);
-    const toIn = -(q0.tz * seaSide) * nrm[0] - (-q0.tx * seaSide) * nrm[2];
-    windows.push({ corners: toIn >= 0 ? [a, b, c, d] : [b, a, d, c], color: 0x6ec6e2 });
-  }
-
-  // Three warm lanterns spaced along the 60 m cave.
+  const { hw } = road;
+  const at = (/** @type {number} */ s) => {
+    const q = road.path.sample(s);
+    return { x: q.x, y: road.heightAt(s), z: q.z, tx: q.tx, tz: q.tz, s };
+  };
+  /** @type {SeaCaveData['holes']} */
+  const holes = [];
+  /** @type {SeaCaveData['floors']} */
+  const floors = [];
   /** @type {SeaCaveData['lanterns']} */
   const lanterns = [];
-  for (const [idx, off] of [[0, 12], [1, 30], [2, 48]]) {
-    const s = bore.from + off;
-    const q = road.path.sample(s);
-    const h = road.heightAt(s);
-    const side = idx === 1 ? -seaSide : seaSide;
-    const d = (hw + 0.25) * side;
-    const x = q.x + q.tz * d;
-    const z = q.z - q.tx * d;
-    const y = h + 3.1;
-    lanterns.push({ x, y, z, side, s });
-    glows.push({ x, y, z, color: 0xffa852, blinkHz: 0, phase: 0, size: 0.26 });
-    lights.push({ x: x - q.tz * side * 0.6, y: y - 0.1, z: z + q.tx * side * 0.6, c: [3.2, 1.9, 0.85], range: 15, spot: 0 });
-  }
-
-  const pools = [
-    { s0: bore.from + 4, s1: bore.from + 28, side: seaSide, width: 0.85 },
-    { s0: bore.from + 22, s1: bore.from + 54, side: -seaSide, width: 0.9 },
-    { s0: bore.from + 34, s1: bore.from + 56, side: seaSide, width: 0.8 },
-  ];
+  /** @type {SeaCaveData['pools']} */
+  const pools = [];
+  road.bores.forEach((b, k) => {
+    const steps = Math.ceil((b.to - b.from) / 1.6);
+    holes.push(Array.from({ length: steps + 1 }, (_, i) => at(b.from + ((b.to - b.from) * i) / steps)));
+    floors.push(Array.from({ length: 2 * Math.ceil((b.to - b.from) / 4) + 11 }, (_, i, a = b.from - 10) => at(a + 2 * i)));
+    const n = k ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const side = i % 2 ? -1 : 1;
+      const p = at(b.from + ((b.to - b.from) * (i + 0.5)) / n);
+      const d = (hw + 0.2) * side;
+      const l = { x: p.x + p.tz * d, y: p.y + 2.9, z: p.z - p.tx * d, side, s: p.s, tx: p.tx, tz: p.tz };
+      lanterns.push(l);
+      glows.push({ x: l.x, y: l.y, z: l.z, color: 0xffa852, blinkHz: 0, phase: 0, size: 0.17 });
+      lights.push({ x: l.x - p.tz * side * 0.6, y: l.y - 0.1, z: l.z + p.tx * side * 0.6, c: [3.4, 2, 0.9], range: 17, spot: 0 });
+    }
+    pools.push({ hole: k, s0: b.from + 6, s1: b.from + 20, side: k ? -1 : 1, width: 0.9 });
+    if (!k) pools.push({ hole: k, s0: b.from + 22, s1: b.to - 3, side: -1, width: 0.8 });
+  });
+  for (let s = 90; s < road.path.length - 90; s += 30) keep.push([at(s).x, at(s).z, 11]);
 
   /** @type {CapQuad[]} */
   const capQuads = [];
-  const capStep = 1.5;
+  const { hf } = ground;
+  const step = hf.cell / 6;
   const portals = (ground.portals || []).filter((p) => p.road === road);
   for (const key of ground.holes || []) {
-    const i = key % ground.hf.n;
-    const j = Math.floor(key / ground.hf.n);
-    const x0 = ground.hf.vx(i);
-    const z0 = ground.hf.vz(j);
-    const cx = x0 + ground.hf.cell * 0.5;
-    const cz = z0 + ground.hf.cell * 0.5;
-    const pt = portals.find((p) => Math.hypot(p.x - cx, p.z - cz) < 28);
+    const x0 = hf.vx(key % hf.n);
+    const z0 = hf.vz(Math.floor(key / hf.n));
+    const near = (/** @type {any} */ p) => Math.hypot(p.x - x0 - hf.cell / 2, p.z - z0 - hf.cell / 2);
+    const pt = portals.reduce((/** @type {any} */ a, p) => (near(p) < 28 && (!a || near(p) < near(a)) ? p : a), null);
     if (!pt) continue;
     const fx = Math.sin(pt.yaw);
     const fz = Math.cos(pt.yaw);
     const wide = pt.hw + BORE.wall + 0.3;
-    for (let x = x0; x < x0 + ground.hf.cell - 1e-6; x += capStep) {
-      for (let z = z0; z < z0 + ground.hf.cell - 1e-6; z += capStep) {
-        const mx = x + capStep * 0.5;
-        const mz = z + capStep * 0.5;
-        const my = ground.hf.at(mx, mz) - 0.04;
-        const dx = mx - pt.x;
-        const dz = mz - pt.z;
-        if (Math.abs(dx * fz - dz * fx) < wide && (dx * fx + dz * fz > -0.5 || my < pt.h + BORE.roof + 1.0)) continue;
-        capQuads.push({
-          p00: [x, ground.hf.at(x, z) - 0.04, z],
-          p10: [x + capStep, ground.hf.at(x + capStep, z) - 0.04, z],
-          p01: [x, ground.hf.at(x, z + capStep) - 0.04, z + capStep],
-          p11: [x + capStep, ground.hf.at(x + capStep, z + capStep) - 0.04, z + capStep],
-          my,
-        });
+    for (let i = 0; i < 6; i++) {
+      for (let j = 0; j < 6; j++) {
+        const x = x0 + i * step;
+        const z = z0 + j * step;
+        const my = hf.at(x + step / 2, z + step / 2) - 0.04;
+        const dx = x + step / 2 - pt.x;
+        const dz = z + step / 2 - pt.z;
+        if (Math.abs(dx * fz - dz * fx) < wide && (dx * fx + dz * fz > -0.5 || my < pt.h + BORE.roof + 1)) continue;
+        const p = (/** @type {number} */ px, /** @type {number} */ pz) => /** @type {V3} */ ([px, hf.at(px, pz) - 0.04, pz]);
+        capQuads.push({ p00: p(x, z), p10: p(x + step, z), p01: p(x, z + step), p11: p(x + step, z + step), my });
       }
     }
   }
-
-  return {
-    roadId: road.id,
-    parentId: /** @type {any} */ (road.def).parentId || '',
-    from: bore.from,
-    to: bore.to,
-    hw,
-    seaSide,
-    windows: winSpans,
-    lanterns,
-    pools,
-    capQuads,
-    roadPts,
-  };
+  return { roadId: road.id, hw, holes, floors, lanterns, pools, capQuads };
 }
 
-/**
- * Emits a quad oriented so its normal points toward `target`.
- * @param {TriBuf} buf @param {V3} a @param {V3} b @param {V3} c @param {V3} d
- * @param {V3} target @param {V3} col @param {number} [us] @param {number} [vs]
- */
-function pushFacingQuad(buf, a, b, c, d, target, col, us = 1, vs = 1) {
+/** @param {TriBuf} buf @param {V3} a @param {V3} b @param {V3} c @param {V3} d @param {V3} to what it looks at @param {V3} col */
+function pushFacing(buf, a, b, c, d, to, col) {
   const nrm = triNormal(a, b, c);
-  const mx = (a[0] + b[0] + c[0] + d[0]) * 0.25;
-  const my = (a[1] + b[1] + c[1] + d[1]) * 0.25;
-  const mz = (a[2] + b[2] + c[2] + d[2]) * 0.25;
-  const dot = nrm[0] * (target[0] - mx) + nrm[1] * (target[1] - my) + nrm[2] * (target[2] - mz);
-  if (dot >= 0) pushQuad(buf, a, b, c, d, [0, 0], [us, 0], [us, vs], [0, vs], col);
-  else pushQuad(buf, a, d, c, b, [0, 0], [0, vs], [us, vs], [us, 0], col);
+  const flip = nrm[0] * (to[0] - a[0]) + nrm[1] * (to[1] - a[1]) + nrm[2] * (to[2] - a[2]) < 0;
+  const uv = (/** @type {V3} */ p) => /** @type {V2} */ (Math.abs(nrm[1]) > 0.7 ? [p[0] / 4, p[2] / 4] : [(p[0] + p[2]) / 4, p[1] / 4]);
+  if (flip) pushQuad(buf, a, d, c, b, uv(a), uv(d), uv(c), uv(b), col);
+  else pushQuad(buf, a, b, c, d, uv(a), uv(b), uv(c), uv(d), col);
 }
 
+const VAULT_POINTS = 15;
+
 /**
- * Builds rock vault (rings of 9 points with +-0.5 m noise, carved for two 5 m sea windows), window
- * reveals, mouth rock caps, and shining edge-pool quads for the sea cave.
+ * The cave's rock: rough vaults with teeth of stone, a broken collar round each mouth, and the pools at their edges.
  * @param {SeaCaveData} cave
  */
 export function buildCaveGeometryData(cave) {
-  const rng = makeRng(24601);
   const rock = makeTriBuf();
+  const detail = makeTriBuf();
   const water = makeTriBuf();
-  const pts = cave.roadPts;
-  const ringN = 9;
-  const wallR = cave.hw + BORE.wall;
-  const vaultH = BORE.roof;
-  const inWindow = (/** @type {number} */ s) => cave.windows.some(([a, b]) => s >= a && s <= b);
-
-  /** @type {V3[][]} */
-  const rings = [];
-  for (let k = 0; k < pts.length; k++) {
-    const p = pts[k];
-    /** @type {V3[]} */
-    const ring = [];
-    for (let i = 0; i < ringN; i++) {
-      const t = i / (ringN - 1);
-      const theta = t * Math.PI;
-      const noiseR = i === 0 || i === ringN - 1 ? 0 : rng.range(-CAVE_NOISE, CAVE_NOISE);
-      const noiseY = i === 0 || i === ringN - 1 ? 0 : rng.range(-CAVE_NOISE, CAVE_NOISE);
-      // Keep the clearance box over the carriageway safe.
-      const baseD = Math.cos(theta) * (wallR + 0.35);
-      const d = baseD + Math.sign(baseD || 1) * noiseR * 0.65;
-      const safeD = Math.abs(d) < cave.hw + 0.35 ? Math.sign(baseD || 1) * (cave.hw + 0.35) : d;
-      const rawY = Math.sin(theta) * vaultH + noiseY;
-      const y = i === 0 || i === ringN - 1 ? -0.15 : Math.max(4.65 * Math.sin(theta), rawY);
-      ring.push([p.x + p.tz * safeD, p.y + y, p.z - p.tx * safeD]);
+  const wide = cave.hw + BORE.wall + 0.25;
+  const rng = makeRng(24601);
+  /** A point of the vault: `t` from 0 (left foot) over the roof to 1. @param {any} p @param {number} t @param {number} grow @param {number} k */
+  const vault = (p, t, grow, k) => {
+    const a = t * Math.PI;
+    const rough = 0.42 * (valueNoise(t * 7 + 20, k * 0.55 + 20, 77) * 2 - 1) + 0.24 * (valueNoise(t * 17 + 9, k * 1.3 + 9, 78) * 2 - 1);
+    const d = Math.cos(a) * (wide + 0.2 + rough * 0.7 + grow);
+    const y = t === 0 || t === 1 ? -0.4 : Math.pow(Math.sin(a), 0.72) * (BORE.roof - 0.35 + rough + grow);
+    return /** @type {V3} */ ([p.x + p.tz * d, p.y + y, p.z - p.tx * d]);
+  };
+  cave.holes.forEach((pts, h) => {
+    const rows = pts.map((p, k) => Array.from({ length: VAULT_POINTS }, (_, i) => vault(p, i / (VAULT_POINTS - 1), 0, k + h * 90)));
+    for (let k = 0; k + 1 < rows.length; k++) {
+      const to = /** @type {V3} */ ([pts[k].x, pts[k].y + 2, pts[k].z]);
+      for (let i = 0; i + 1 < VAULT_POINTS; i++) {
+        const [a, b, c, d] = [rows[k][i], rows[k][i + 1], rows[k + 1][i + 1], rows[k + 1][i]];
+        const damp = 0.16 * Math.abs((i + 0.5) / (VAULT_POINTS - 1) - 0.5) * 2;
+        pushFacing(rock, a, b, c, d, to, rockColor(9, 0, 0, 0.25, 0.8 - damp + 0.36 * valueNoise(k * 0.9 + 2, i * 0.8 + 2, 5)));
+      }
+      if (k % 3 === 1 && k + 2 < rows.length) {
+        const i = 4 + Math.floor(rng.next() * (VAULT_POINTS - 8));
+        const top = rows[k][i];
+        const r = rng.range(0.16, 0.34);
+        const long = rng.range(0.5, 1.1);
+        const ring = (/** @type {number} */ q, /** @type {number} */ y) => ({ at: /** @type {V3} */ ([top[0], y, top[2]]), pts: Array.from({ length: 6 }, (_, j) => /** @type {V3} */ ([top[0] + Math.cos(j * 1.047) * q, y, top[2] + Math.sin(j * 1.047) * q])) });
+        skinRings(rock, [ring(r, top[1] + 0.25), ring(r * 0.55, top[1] - long * 0.45), ring(0.03, top[1] - long)], () => rockColor(9, 0, 0, 0.3, 0.8));
+      }
     }
-    rings.push(ring);
-  }
-
-  const uvScale = 1 / 5;
-  for (let k = 0; k < pts.length - 1; k++) {
-    const sMid = (pts[k].s + pts[k + 1].s) * 0.5;
-    const isWin = inWindow(sMid);
-    const p0 = pts[k];
-    const p1 = pts[k + 1];
-    const r0 = rings[k];
-    const r1 = rings[k + 1];
-    const cx = (p0.x + p1.x) * 0.5;
-    const cy = (p0.y + p1.y) * 0.5 + 2.2;
-    const cz = (p0.z + p1.z) * 0.5;
-    for (let i = 0; i < ringN - 1; i++) {
-      // Skip lower seaward segments across the two 5 m sea windows.
-      const seaFace = cave.seaSide > 0 ? i < 2 : i >= ringN - 3;
-      if (isWin && seaFace) continue;
-      const a = r0[i], b = r0[i + 1], c = r1[i + 1], d = r1[i];
-      const mid = /** @type {V3} */ ([(a[0] + b[0] + c[0] + d[0]) * 0.25, (a[1] + b[1] + c[1] + d[1]) * 0.25, (a[2] + b[2] + c[2] + d[2]) * 0.25]);
-      const nrm = triNormal(a, d, b);
-      const col = rockColor(mid[1], p0.y, nrm[1], 0.35 + 0.35 * (i / (ringN - 1)), rng.range(0.76, 1.04));
-      const inDot = nrm[0] * (cx - mid[0]) + nrm[1] * (cy - mid[1]) + nrm[2] * (cz - mid[2]);
-      const u0 = p0.s * uvScale;
-      const u1 = p1.s * uvScale;
-      const v0 = i * 0.35;
-      const v1 = (i + 1) * 0.35;
-      if (inDot >= 0) pushQuad(rock, a, d, c, b, [u0, v0], [u1, v0], [u1, v1], [u0, v1], col);
-      else pushQuad(rock, a, b, c, d, [u0, v0], [u0, v1], [u1, v1], [u1, v0], col);
+    for (const [k, way] of [[0, -1], [pts.length - 1, 1]]) {
+      const p = pts[k];
+      const to = /** @type {V3} */ ([p.x + p.tx * way * 30, p.y + 4, p.z + p.tz * way * 30]);
+      const edge = (/** @type {number} */ i, /** @type {number} */ grow, /** @type {number} */ along) => {
+        const v = i / (VAULT_POINTS - 1);
+        const q = vault(p, v, grow, k + h * 90);
+        const j = grow ? (valueNoise(i * 1.7 + grow * 5, k + 3, 91) - 0.5) * grow : 0;
+        return /** @type {V3} */ ([q[0] + p.tx * way * along, Math.max(q[1] + j, p.y - 0.5), q[2] + p.tz * way * along]);
+      };
+      for (let i = 0; i + 1 < VAULT_POINTS; i++) {
+        const shade = 0.8 + 0.3 * valueNoise(i * 1.1 + 4, k + 6, 12);
+        for (const [g0, a0, g1, a1] of [[0, 0, 0.5, 0.9], [0.5, 0.9, 1.7, 0.5], [1.7, 0.5, 3.4, -1.4]]) {
+          pushFacing(rock, edge(i, g0, a0), edge(i + 1, g0, a0), edge(i + 1, g1, a1), edge(i, g1, a1), to, rockColor(9, 0, 0.2, 0.55, shade));
+        }
+      }
+    }
+  });
+  // The ground is cut open under a hole and a little before it: what lies between the track and the walls.
+  for (const pts of cave.floors) {
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const v = (/** @type {number} */ j, /** @type {number} */ d) => /** @type {V3} */ ([pts[j].x + pts[j].tz * d, pts[j].y - 0.09 - Math.max(0, Math.abs(d) - 3) * 0.05, pts[j].z - pts[j].tx * d]);
+      for (const [a, b] of [[-6, -3], [-3, 3], [3, 6]]) pushFacing(rock, v(k, a), v(k, b), v(k + 1, b), v(k + 1, a), [pts[k].x, pts[k].y + 50, pts[k].z], mixRgb(EARTH_DARK, DARK_ROCK, valueNoise(k * 0.8 + 2, a + 9, 31)));
     }
   }
-
-  // Deep rock reveals framing each 5 m sea window.
-  for (const [w0, w1] of cave.windows) {
-    const k0 = pts.findIndex((p) => p.s >= w0);
-    const k1 = pts.findIndex((p) => p.s >= w1);
-    const pA = pts[Math.max(0, k0)];
-    const pB = pts[Math.min(pts.length - 1, Math.max(k0 + 1, k1))];
-    const inner = wallR + 0.1;
-    const outer = wallR + 2.2;
-    const sgn = cave.seaSide;
-    const ptAt = (/** @type {typeof pA} */ p, /** @type {number} */ d, /** @type {number} */ y) => /** @type {V3} */ ([p.x + p.tz * sgn * d, p.y + y, p.z - p.tx * sgn * d]);
-    const ai = ptAt(pA, inner, 0.7), bi = ptAt(pB, inner, 0.7), ci = ptAt(pB, inner, 4.1), di = ptAt(pA, inner, 4.1);
-    const ao = ptAt(pA, outer, 0.7), bo = ptAt(pB, outer, 0.7), co = ptAt(pB, outer, 4.1), do0 = ptAt(pA, outer, 4.1);
-    const wc = rockColor(pA.y + 1.0, pA.y, 0.2, 0.25, 0.85);
-    /** @type {V3} */
-    const center = [
-      (ai[0] + bi[0] + co[0] + do0[0]) * 0.25,
-      pA.y + 2.4,
-      (ai[2] + bi[2] + co[2] + do0[2]) * 0.25,
-    ];
-    pushFacingQuad(rock, ai, ao, bo, bi, center, wc, 0.5, 1);
-    pushFacingQuad(rock, di, ci, co, do0, center, wc, 1, 0.5);
-    pushFacingQuad(rock, ai, di, do0, ao, center, wc, 0.5, 1);
-    pushFacingQuad(rock, bi, bo, co, ci, center, wc, 0.5, 1);
-  }
-
-  // Rough stone mouth caps over the heightfield holes left open at the cave portals.
   for (const q of cave.capQuads) {
-    const col = rockColor(q.my, -99, 0.75, 0.6, rng.range(0.84, 1.06));
-    pushTri(rock, q.p00, q.p11, q.p10, [q.p00[0] / 6, q.p00[2] / 6], [q.p11[0] / 6, q.p11[2] / 6], [q.p10[0] / 6, q.p10[2] / 6], col);
-    pushTri(rock, q.p00, q.p01, q.p11, [q.p00[0] / 6, q.p00[2] / 6], [q.p01[0] / 6, q.p01[2] / 6], [q.p11[0] / 6, q.p11[2] / 6], col);
+    const col = mixRgb(EARTH_DARK, DARK_ROCK, rng.range(0.1, 0.6));
+    const uv = (/** @type {V3} */ p) => /** @type {V2} */ ([p[0] / 6, p[2] / 6]);
+    pushTri(rock, q.p00, q.p11, q.p10, uv(q.p00), uv(q.p11), uv(q.p10), col);
+    pushTri(rock, q.p00, q.p01, q.p11, uv(q.p00), uv(q.p01), uv(q.p11), col);
   }
-
-  // Shining edge pools hugging the inner rock walls.
-  const poolCol = hexRgb('#1f4552');
-  for (const pool of cave.pools) {
-    const segs = pts.filter((p) => p.s >= pool.s0 && p.s <= pool.s1);
-    for (let k = 0; k < segs.length - 1; k++) {
-      const p0 = segs[k];
-      const p1 = segs[k + 1];
-      const dIn = (cave.hw - pool.width) * pool.side;
-      const dOut = (cave.hw + 0.5) * pool.side;
-      const y0 = p0.y + 0.045;
-      const y1 = p1.y + 0.045;
-      /** @type {V3} */
-      const a = [p0.x + p0.tz * dIn, y0, p0.z - p0.tx * dIn];
-      /** @type {V3} */
-      const b = [p0.x + p0.tz * dOut, y0, p0.z - p0.tx * dOut];
-      /** @type {V3} */
-      const c = [p1.x + p1.tz * dOut, y1, p1.z - p1.tx * dOut];
-      /** @type {V3} */
-      const d = [p1.x + p1.tz * dIn, y1, p1.z - p1.tx * dIn];
-      const nrm = triNormal(a, b, c);
-      if (nrm[1] >= 0) pushQuad(water, a, b, c, d, [0, 0], [1, 0], [1, 1], [0, 1], poolCol);
-      else pushQuad(water, a, d, c, b, [0, 0], [0, 1], [1, 1], [1, 0], poolCol);
+  const iron = hexRgb('#2a2622');
+  for (const l of cave.lanterns) {
+    const ring = (/** @type {number} */ r, /** @type {number} */ y) => ({ at: /** @type {V3} */ ([l.x, l.y + y, l.z]), pts: Array.from({ length: 6 }, (_, j) => /** @type {V3} */ ([l.x + Math.cos(j * 1.047) * r, l.y + y, l.z + Math.sin(j * 1.047) * r])) });
+    skinRings(detail, [ring(0.05, 0.5), ring(0.09, 0.4), ring(0.27, 0.22), ring(0.29, 0.17)], () => iron);
+    skinRings(detail, [ring(0.2, -0.2), ring(0.24, -0.25), ring(0.12, -0.32)], () => iron);
+  }
+  const pool = hexRgb('#16313a');
+  for (const p of cave.pools) {
+    const pts = cave.holes[p.hole].filter((q) => q.s >= p.s0 && q.s <= p.s1);
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const n = pts.length - 1;
+      const inn = (/** @type {number} */ j) => (cave.hw + 0.4 - p.width * (0.3 + Math.sin((Math.PI * j) / n)) * (0.85 + 0.3 * valueNoise(j * 1.3, p.s0, 4))) * p.side;
+      const out = (cave.hw + 0.9) * p.side;
+      const v = (/** @type {any} */ q, /** @type {number} */ d) => /** @type {V3} */ ([q.x + q.tz * d, q.y + 0.045, q.z - q.tx * d]);
+      pushFacing(water, v(pts[k], inn(k)), v(pts[k], out), v(pts[k + 1], out), v(pts[k + 1], inn(k + 1)), [pts[k].x, pts[k].y + 50, pts[k].z], pool);
     }
   }
-
-  return { rock, water };
+  return { rock, detail, water };
 }
 
-export const SLIDE_RAMP_ID = 'slide-ramp';
-export const SLIDE_HW = 3.2;
+export const SLIDE_RAMP_ID = SLIDE_RAMP.id;
+export const SLIDE_HW = SLIDE_RAMP.hw;
 export const SLIDE_LIP_HEIGHT = 2.6;
-export const SLIDE_SLOPE = 0.16;
-export const SLIDE_SCAR_WIDTH = 40;
-export const SLIDE_SCAR_UP = 70;
+export const SLIDE_SCAR_WIDTH = 64;
+export const SLIDE_SCAR_UP = 74;
 const SURF_DIRT = 1;
 const SURF_ROCK = 2;
 const EARTH_DARK = hexRgb('#5c4632');
 const EARTH_MID = hexRgb('#73583c');
-
-/**
- * Finds a straightish stretch on `kuro` or `unkai` with an uphill bank >= 25 degrees and builds
- * the gravel jump ramp track over the slide's foot (`hw: 3.2`, 16% grade up to +2.6 m lip).
- * @param {any[]} mainRoads
- * @param {any[]} avoidPlaces
- * @returns {any | null}
- */
-export function buildLandslideRampRoad(mainRoads, avoidPlaces = []) {
-  const byId = new Map(mainRoads.map((r) => [r.id, r]));
-  const avoid = avoidPlaces.map((p) => {
-    const pos = p.near || p.at;
-    return pos ? { x: pos[0], z: pos[1], r: Math.max(p.w || 30, p.d || 30) * 0.6 + 34 } : null;
-  }).filter(Boolean);
-  const tan25 = Math.tan((25 * Math.PI) / 180);
-
-  /** @type {{ score: number, def: any } | null} */
-  let best = null;
-  for (const id of ['kuro', 'unkai']) {
-    const parent = byId.get(id);
-    if (!parent) continue;
-    const pp = new Path(parent.points, { step: 2 });
-    const elev = parent.elev || [];
-    const elevAt = (/** @type {number} */ s) => {
-      if (!elev.length) {
-        const q = pp.sample(s);
-        return baseHeight(q.x, q.z, true);
-      }
-      let k = 0;
-      while (k + 2 < elev.length && s > elev[k + 1][0]) k++;
-      const [a, b] = [elev[k], elev[k + 1]];
-      return lerp(a[1], b[1], Math.max(0, Math.min(1, (s - a[0]) / Math.max(1e-6, b[0] - a[0]))));
-    };
-
-    for (let sMid = 180; sMid < pp.length - 180; sMid += 20) {
-      const q0 = pp.sample(sMid - 36);
-      const qM = pp.sample(sMid);
-      const q1 = pp.sample(sMid + 36);
-      const turn = Math.abs(Math.atan2(q0.tx * q1.tz - q0.tz * q1.tx, q0.tx * q1.tx + q0.tz * q1.tz));
-      if (turn > 0.34) continue;
-      if (avoid.some((a) => Math.hypot(qM.x - a.x, qM.z - a.z) < a.r + 45)) continue;
-      const hM = elevAt(sMid);
-      const hAhead = elevAt(sMid + 24);
-      const roadGrade = (hAhead - hM) / 24;
-      if (roadGrade < -0.05 || roadGrade > 0.095) continue;
-
-      let crossRoad = false;
-      for (const other of mainRoads) {
-        if (other.id === id) continue;
-        if (other.points.length < 2) continue;
-        if (other.points.some((pt) => Math.hypot(pt[0] - qM.x, pt[1] - qM.z) < 95)) {
-          const op = new Path(other.points, { step: 8 });
-          const oh = op.nearest(qM.x, qM.z);
-          if (Math.hypot(oh.x - qM.x, oh.z - qM.z) < 55) {
-            crossRoad = true;
-            break;
-          }
-        }
-      }
-      if (crossRoad) continue;
-
-      // Measure uphill bank angle on left (+1) and right (-1).
-      for (const side of [1, -1]) {
-        const ux = qM.tz * side;
-        const uz = -qM.tx * side;
-        if (inland(qM.x + ux * 70, qM.z + uz * 70) < 40) continue;
-        const h12 = baseHeight(qM.x + ux * 12, qM.z + uz * 12);
-        const h55 = baseHeight(qM.x + ux * 55, qM.z + uz * 55);
-        const h70 = baseHeight(qM.x + ux * 70, qM.z + uz * 70);
-        const slopeFull = (h70 - hM) / 70;
-        const slopeBank = (h55 - h12) / 43;
-        const slopeOuter = (h70 - h12) / 58;
-        const bank = Math.max(slopeFull, slopeBank, slopeOuter);
-        if (bank < tan25) continue;
-        const score = bank * 40 - turn * 80 - Math.abs(roadGrade - 0.04) * 50 + (id === 'kuro' ? 4 : 0);
-        if (!best || score > best.score) {
-          const sStart = sMid - 34;
-          const sClimb = sMid - 18.25;
-          const sLip = sMid - 2;
-          const dOff = side * 3.1;
-          const samplePt = (/** @type {number} */ s, /** @type {number} */ d) => {
-            const q = pp.sample(s);
-            return [q.x + q.tz * d, q.z - q.tx * d];
-          };
-          const pts = [
-            samplePt(sStart, side * 2.2),
-            samplePt(sClimb, dOff),
-            samplePt(sLip - 8, dOff),
-            samplePt(sLip, dOff),
-          ];
-          const lp = new Path(pts, { step: 2 });
-          const len = lp.length;
-          const run = SLIDE_LIP_HEIGHT / SLIDE_SLOPE;
-          const climbS = Math.max(4, len - run);
-          const h0 = elevAt(sStart);
-          const hBase = elevAt(sStart + climbS);
-          const hLip = elevAt(sLip) + SLIDE_LIP_HEIGHT;
-          best = {
-            score,
-            def: {
-              id: SLIDE_RAMP_ID,
-              name: 'LANDSLIDE RAMP',
-              jp: '土砂ランプ',
-              cls: 'forest',
-              surface: 'gravel',
-              hw: SLIDE_HW,
-              lanes: 1,
-              oneway: true,
-              limit: 90,
-              lines: 'none',
-              priority: 2.34,
-              smooth: 6,
-              maxGrade: 0.24,
-              noBridge: true,
-              noCarve: true,
-              slideParent: id,
-              slideSide: side,
-              slideMidS: sMid,
-              slideLipS: sLip,
-              points: pts,
-              rampLift: [[0, h0], [climbS, hBase], [len, hLip]],
-            },
-          };
-        }
-      }
-    }
-  }
-  return best ? best.def : null;
-}
 
 /**
  * Computes the bare-earth scar polygon parameters from the placed landslide ramp road.
@@ -1377,15 +705,13 @@ export function markLandforms(ground) {
   }
 }
 
+/** How far from the road's middle the jump passes at `s` on the road, behind its lip. @param {number} s */
+const flightAt = (s) => 10.2 - Math.max(0, s - SLIDE_RAMP.slideLipS) * 0.17;
+
 /**
- * Places 76 boulders (0.6-5 m), 45 m of hazard barriers with blinking amber lamps, and the jump
- * ramp metadata. All solid colliders stay >= 0.65 m clear of civilian traffic lanes (`propaudit`).
- * @param {Ground} ground
- * @param {Circle[]} circles
- * @param {Box[]} boxes
- * @param {BakeLight[]} lights
- * @param {GlowPoint[]} glows
- * @param {number[][]} keep
+ * The landslide on DAM ROAD: boulders on the bank and at its foot, barriers with lamps between road and ramp. Nothing solid stands within 0.65 m of a lane or
+ * in the way of the jump.
+ * @param {Ground} ground @param {Circle[]} circles @param {Box[]} boxes @param {BakeLight[]} lights @param {GlowPoint[]} glows @param {number[][]} keep
  * @returns {LandslideData | null}
  */
 function placeLandslide(ground, circles, boxes, lights, glows, keep) {
@@ -1393,188 +719,169 @@ function placeLandslide(ground, circles, boxes, lights, glows, keep) {
   if (!sc) return null;
   const rng = makeRng(34063);
   const { ramp, parent, side, sMid, ux, uz, hw, width, upLen } = sc;
-  keep.push([sc.x + ux * 28, sc.z + uz * 28, 38]);
-
+  for (let v = 16; v < upLen; v += 18) for (const u of [-24, 0, 24]) keep.push([sc.x + ux * v + sc.tx * u, sc.z + uz * v + sc.tz * u, 15]);
   /** @type {LandslideData['rampPts']} */
   const rampPts = [];
   for (let s = 0; s <= ramp.path.length + 0.01; s += 2) {
     const at = Math.min(s, ramp.path.length);
     const q = ramp.path.sample(at);
-    rampPts.push({ x: q.x, y: ramp.heightAt(at), z: q.z, tx: q.tx, tz: q.tz, s: at, hw: ramp.hwAt(at) });
+    const on = parent.path.nearest(q.x, q.z);
+    rampPts.push({ x: q.x, y: ramp.heightAt(at), z: q.z, tx: q.tx, tz: q.tz, s: at, hw: ramp.hwAt(at), base: parent.heightAt(on.s) });
   }
-  const lipP = rampPts[rampPts.length - 1];
-  const prevP = rampPts[Math.max(0, rampPts.length - 2)];
-  const lipSlope = (lipP.y - prevP.y) / Math.max(0.1, lipP.s - prevP.s);
-  const lipRoadH = parent.heightAt(parent.path.nearest(lipP.x, lipP.z).s);
-  const lip = {
-    x: lipP.x,
-    y: lipP.y,
-    z: lipP.z,
-    tx: lipP.tx,
-    tz: lipP.tz,
-    height: lipP.y - lipRoadH,
-    slope: lipSlope,
+  const p = rampPts[rampPts.length - 1];
+  const before = rampPts[rampPts.length - 2];
+  const lip = { x: p.x, y: p.y, z: p.z, tx: p.tx, tz: p.tz, height: p.y - p.base, slope: (p.y - before.y) / Math.max(0.1, p.s - before.s) };
+  // What holds the ramp up is solid from below, so nobody drives in under its lip.
+  for (const [back, y] of [[1.7, 1.05], [5, 1.05]]) {
+    const q = ramp.path.sample(ramp.path.length - back);
+    boxes.push({ x: q.x, z: q.z, hx: ramp.hw - 0.1, hz: 1.6, yaw: Math.atan2(q.tx, q.tz), y0: p.base - 2, y1: ramp.heightAt(ramp.path.length - back) - y });
+  }
+  const at = (/** @type {number} */ s, /** @type {number} */ d) => {
+    const q = parent.path.sample(s);
+    return { x: q.x + q.tz * d * side, z: q.z - q.tx * d * side, yaw: Math.atan2(q.tx, q.tz) };
   };
-
-  // 45 m of hazard barriers along the inner shoulder, staying >= 0.68 m outside the traffic lane.
   /** @type {BarrierSpec[]} */
   const barriers = [];
-  const barSpan = 45;
-  const barCount = 13;
-  for (let i = 0; i < barCount; i++) {
-    const u = -barSpan * 0.5 + (barSpan * i) / (barCount - 1);
-    const s = sMid + u;
-    const q = parent.path.sample(s);
-    const bSideD = (hw + 1.05) * side;
-    const bx = q.x + q.tz * bSideD;
-    const bz = q.z - q.tx * bSideD;
-    // Skip barriers that would cross into the ramp track mouth.
-    const rp = ramp.path.nearest(bx, bz);
-    if (Math.hypot(rp.x - bx, rp.z - bz) < ramp.hw + 1.1) continue;
-    const by = Math.max(parent.heightAt(s), ground.hf.at(bx, bz));
-    const yaw = Math.atan2(q.tx, q.tz) + Math.PI * 0.5;
-    barriers.push({ x: bx, y: by, z: bz, yaw, len: 2.2 });
-    boxes.push({ x: bx, z: bz, hx: 1.1, hz: 0.24, yaw, y0: by - 0.3, y1: by + 1.1 });
+  for (let i = 0; i < 14; i++) {
+    const s = sMid - 58 + i * 3.4;
+    const b = at(s, hw + 1.05);
+    const near = ramp.path.nearest(b.x, b.z);
+    if (Math.hypot(near.x - b.x, near.z - b.z) < ramp.hw + 0.7) continue;
+    const y = Math.max(parent.heightAt(s) - 0.1, ground.hf.at(b.x, b.z));
+    const yaw = b.yaw + Math.PI / 2;
+    barriers.push({ x: b.x, y, z: b.z, yaw, len: 2.2 });
+    boxes.push({ x: b.x, z: b.z, hx: 1.1, hz: 0.24, yaw, y0: y - 0.3, y1: y + 1.1 });
     if (i % 2 === 0) {
-      glows.push({ x: bx, y: by + 1.18, z: bz, color: 0xff9a1a, blinkHz: 1.35, phase: (i * 0.27) % 1, size: 0.16 });
-      lights.push({ x: bx, y: by + 1.25, z: bz, c: [2.8, 1.5, 0.35], range: 11, spot: 0 });
+      glows.push({ x: b.x, y: y + 1.24, z: b.z, color: 0xff9a1a, blinkHz: 1.35, phase: (i * 0.27) % 1, size: 0.13 });
+      lights.push({ x: b.x, y: y + 1.35, z: b.z, c: [2.4, 1.3, 0.3], range: 10, spot: 0 });
     }
   }
-
-  // 76 boulders from 0.6 to 5.0 m diameter, largest along the foot behind the barriers.
   /** @type {BoulderSpec[]} */
   const boulders = [];
-  const totalBoulders = 76;
-  for (let i = 0; i < totalBoulders; i++) {
-    const isLarge = i < 16;
-    const diam = isLarge ? rng.range(3.0, 5.0) : i < 42 ? rng.range(1.4, 3.0) : rng.range(0.6, 1.5);
-    const r = diam * 0.5;
-    const h = diam * rng.range(0.62, 0.92);
-    const u = isLarge ? rng.range(-19, 19) : rng.range(-width * 0.48, width * 0.48);
-    const vMin = hw + 0.72 + r + (isLarge ? 0.9 : 2.0);
-    const vMax = isLarge ? hw + 17 : hw + upLen - r - 2;
-    const v = rng.range(vMin, Math.max(vMin + 1, vMax));
-    const s = sMid + u;
-    const q = parent.path.sample(s);
-    const x = q.x + q.tz * side * v;
-    const z = q.z - q.tx * side * v;
-    const rp = ramp.path.nearest(x, z);
-    if (Math.hypot(rp.x - x, rp.z - z) < ramp.hw + r + 1.2) continue;
-    const y = ground.hf.at(x, z) - r * 0.28;
-    boulders.push({ x, y, z, r, h, yaw: rng.range(0, Math.PI * 2), seed: 13000 + i * 97 });
-    circles.push({ x, z, r: r * 0.9, y0: y - 0.6, y1: y + h });
-  }
-
-  return {
-    roadId: ramp.id,
-    parentId: parent.id,
-    side,
-    scar: { x: sc.x, z: sc.z, tx: sc.tx, tz: sc.tz, ux, uz, hw, width, upLen, baseY: sc.baseY },
-    boulders,
-    barriers,
-    rampPts,
-    lip,
-    landS: sMid + 20,
+  const free = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r, /** @type {number} */ s, /** @type {number} */ d) => {
+    const near = ramp.path.nearest(x, z);
+    if (Math.hypot(near.x - x, near.z - z) < ramp.hw + r + 0.8) return false;
+    if (s > SLIDE_RAMP.slideLipS - 4 && s < SLIDE_RAMP.slideLipS + 50 && d - r < flightAt(s) + 2.4) return false;
+    return !boulders.some((b) => Math.hypot(b.x - x, b.z - z) < (b.r + r) * 0.72);
   };
+  for (let i = 0, tries = 0; i < 80 && tries < 3000; tries++) {
+    const big = i < 18;
+    const r = (big ? rng.range(2.6, 5) : i < 46 ? rng.range(1.3, 2.6) : rng.range(0.6, 1.4)) / 2;
+    const s = sMid + rng.range(-width / 2, width / 2);
+    const d = hw + 0.75 + r + (big ? rng.range(0, 24) : rng.next() * rng.next() * (upLen - 10));
+    const q = at(s, d);
+    if (!free(q.x, q.z, r, s, d)) continue;
+    const y = ground.hf.at(q.x, q.z) - r * 0.35;
+    const h = r * 2 * rng.range(0.7, 0.95);
+    boulders.push({ x: q.x, y, z: q.z, r, h, yaw: 0, seed: 13000 + i * 97 });
+    circles.push({ x: q.x, z: q.z, r: r * 0.9, y0: y - 0.6, y1: y + h });
+    i++;
+  }
+  return { roadId: ramp.id, parentId: parent.id, side, scar: { x: sc.x, z: sc.z, tx: sc.tx, tz: sc.tz, ux, uz, hw, width, upLen, baseY: sc.baseY }, boulders, barriers, rampPts, lip, landS: SLIDE_RAMP.slideLipS + 30 };
 }
 
 /**
- * Emits a closed convex faceted boulder (7-8 sides, 2 stacked rock courses) with outward CCW winding.
+ * A boulder as rock breaks: a ball cut flat by some ten planes. The big ones have four times the triangles, so that the cuts have straight edges.
  * @param {TriBuf} buf @param {BoulderSpec} b
  */
 export function appendBoulder(buf, b) {
   const rng = makeRng(b.seed);
-  const sides = rng.chance(0.5) ? 7 : 8;
-  const r0 = b.r;
-  const rMid = b.r * rng.range(0.92, 1.08);
-  const rTop = b.r * rng.range(0.45, 0.72);
-  const y0 = b.y - 0.2;
-  const yMid = b.y + b.h * 0.52;
-  const yTop = b.y + b.h;
-  /** @type {V3[]} */
-  const bot = [];
-  /** @type {V3[]} */
-  const mid = [];
-  /** @type {V3[]} */
-  const top = [];
-  for (let i = 0; i < sides; i++) {
-    const a = b.yaw + (i / sides) * Math.PI * 2;
-    const j0 = rng.range(0.84, 1.12);
-    const j1 = rng.range(0.84, 1.12);
-    const j2 = rng.range(0.8, 1.1);
-    bot.push([b.x + Math.cos(a) * r0 * j0, y0, b.z + Math.sin(a) * r0 * j0]);
-    mid.push([b.x + Math.cos(a + 0.16) * rMid * j1, yMid, b.z + Math.sin(a + 0.16) * rMid * j1]);
-    top.push([b.x + Math.cos(a + 0.32) * rTop * j2, yTop, b.z + Math.sin(a + 0.32) * rTop * j2]);
+  const planes = Array.from({ length: 11 }, () => ({ n: unit([rng.range(-1, 1), rng.range(-0.8, 1), rng.range(-1, 1)]), at: rng.range(0.66, 0.98) }));
+  const reach = (/** @type {V3} */ u) => {
+    let r = 1.12;
+    for (const p of planes) {
+      const c = u[0] * p.n[0] + u[1] * p.n[1] + u[2] * p.n[2];
+      if (c > 0.05) r = Math.min(r, p.at / c);
+    }
+    return r;
+  };
+  const mid = b.y + b.h * 0.42;
+  const at = (/** @type {V3} */ u) => {
+    const r = reach(u);
+    return /** @type {V3} */ ([b.x + u[0] * r * b.r, mid + u[1] * r * b.h * 0.62, b.z + u[2] * r * b.r]);
+  };
+  const shade = rng.range(0.78, 1.08);
+  for (const [u, v, w] of ballFaces(b.r > 1.1 ? 2 : 1)) {
+    let [p, q, r] = [at(u), at(v), at(w)];
+    let n = triNormal(p, q, r);
+    if (n[0] * u[0] + n[1] * u[1] + n[2] * u[2] < 0) {
+      [q, r] = [r, q];
+      n = triNormal(p, q, r);
+    }
+    const uv = (/** @type {V3} */ o) => /** @type {V2} */ (Math.abs(n[1]) > 0.7 ? [o[0] / 3, o[2] / 3] : [(Math.abs(n[0]) > Math.abs(n[2]) ? o[2] : o[0]) / 3, o[1] / 3]);
+    const earth = Math.max(0, 0.75 - (p[1] - b.y) / b.h);
+    pushTri(buf, p, q, r, uv(p), uv(q), uv(r), mixRgb(rockColor(20, -99, n[1] * 0.4, 0.5, shade * (0.9 + n[1] * 0.12)), EARTH_MID, earth * 0.7));
   }
-  const shade = rng.range(0.82, 1.12);
-  emitRockCourse(buf, bot, mid, -99, y0, yMid, 0.35, shade, true, false);
-  emitRockCourse(buf, mid, top, -99, yMid, yTop, 0.78, shade * 1.03, false, true);
 }
 
 /**
- * Builds rock/earth geometry for the landslide boulders + earthen jump ramp wedge, and yellow/steel
- * hazard barrier geometry for `landforms-detail`.
+ * The boulders, the earth under the ramp with stones in its flanks, and the barriers: striped boards on bent legs, a lamp on every second.
  * @param {LandslideData} slide
  */
 export function buildLandslideGeometryData(slide) {
   const rock = makeTriBuf();
   const detail = makeTriBuf();
   for (const b of slide.boulders) appendBoulder(rock, b);
-
-  // Earthen wedge under the gravel jump ramp, tapering into the ground on both flanks.
   const rp = slide.rampPts;
-  for (let k = 0; k < rp.length - 1; k++) {
-    const p0 = rp[k];
-    const p1 = rp[k + 1];
-    const topY0 = p0.y - 0.05;
-    const topY1 = p1.y - 0.05;
-    const baseY0 = Math.min(slide.scar.baseY, p0.y - 0.4);
-    const baseY1 = Math.min(slide.scar.baseY, p1.y - 0.4);
-    const topW0 = p0.hw + 0.25;
-    const topW1 = p1.hw + 0.25;
-    const botW0 = topW0 + 1.8;
-    const botW1 = topW1 + 1.8;
-    const pt = (/** @type {typeof p0} */ p, /** @type {number} */ d, /** @type {number} */ y) => /** @type {V3} */ ([p.x + p.tz * d, y, p.z - p.tx * d]);
-    const tl0 = pt(p0, topW0, topY0), tr0 = pt(p0, -topW0, topY0);
-    const tl1 = pt(p1, topW1, topY1), tr1 = pt(p1, -topW1, topY1);
-    const bl0 = pt(p0, botW0, baseY0), br0 = pt(p0, -botW0, baseY0);
-    const bl1 = pt(p1, botW1, baseY1), br1 = pt(p1, -botW1, baseY1);
-    const midC = mixRgb(EARTH_DARK, EARTH_MID, 0.55);
-    pushQuad(rock, bl0, tl0, tl1, bl1, [p0.s / 6, 0], [p0.s / 6, 1], [p1.s / 6, 1], [p1.s / 6, 0], EARTH_DARK);
-    pushQuad(rock, tr0, br0, br1, tr1, [p0.s / 6, 1], [p0.s / 6, 0], [p1.s / 6, 0], [p1.s / 6, 1], EARTH_DARK);
-    pushQuad(rock, tl0, tr0, tr1, tl1, [p0.s / 6, 0], [p0.s / 6, 1], [p1.s / 6, 1], [p1.s / 6, 0], midC);
-    if (k === rp.length - 2) {
-      pushQuad(rock, br1, bl1, tl1, tr1, [0, 0], [1, 0], [1, 1], [0, 1], EARTH_DARK);
+  const rows = rp.map((p, k) => {
+    const tall = Math.max(0, p.y - p.base);
+    const v = (/** @type {number} */ d, /** @type {number} */ y) => /** @type {V3} */ ([p.x + p.tz * d * slide.side, y, p.z - p.tx * d * slide.side]);
+    const rough = (/** @type {number} */ i) => (valueNoise(k * 0.8 + 3, i * 2.3 + 3, 40) - 0.5) * Math.min(1, tall);
+    const w = p.hw + 0.2;
+    // Toward the road it falls steeply, or it would lie in the lane.
+    return [v(w + 0.7 + tall * 1.1, p.base - 0.4), v(w + 0.4 + tall * 0.5 + rough(1), p.y - tall * 0.45), v(w, p.y - 0.04 + rough(2) * 0.12), v(-w, p.y - 0.04 + rough(3) * 0.12), v(-w - 0.12 + rough(4) * 0.12, p.y - tall * 0.5), v(-w - 0.25, p.base - 0.4)];
+  });
+  const shade = (/** @type {number} */ k, /** @type {number} */ i) => mixRgb(EARTH_DARK, EARTH_MID, 0.2 + 0.8 * valueNoise(k * 0.9 + 1, i * 1.9 + 1, 41));
+  for (let k = 0; k + 1 < rows.length; k++) {
+    const c = rp[k];
+    for (let i = 0; i < 5; i++) {
+      const a = rows[k][i];
+      const out = /** @type {V3} */ (i === 2 ? [c.x, c.y + 40, c.z] : [c.x + (a[0] - c.x) * 9, c.y + 3, c.z + (a[2] - c.z) * 9]);
+      const to = i > 2 ? /** @type {V3} */ ([c.x + (rows[k][5][0] - c.x) * 9, c.y + 3, c.z + (rows[k][5][2] - c.z) * 9]) : out;
+      pushFacing(rock, a, rows[k][i + 1], rows[k + 1][i + 1], rows[k + 1][i], to, shade(k, i));
     }
   }
+  const last = rows[rows.length - 1];
+  const p = rp[rp.length - 1];
+  const ahead = /** @type {V3} */ ([p.x + p.tx * 50, p.y, p.z + p.tz * 50]);
+  pushFacing(rock, last[0], last[1], last[4], last[5], ahead, EARTH_DARK);
+  pushFacing(rock, last[1], last[2], last[3], last[4], ahead, EARTH_DARK);
 
-  // Yellow steel hazard barriers (hits metal channel under `skin: 'auto'`).
   const yellow = hexRgb('#d9a420');
-  const steel = hexRgb('#2d3136');
-  const addBox = (/** @type {V3} */ c, /** @type {number} */ yaw, /** @type {number} */ hx, /** @type {number} */ hy, /** @type {number} */ hz, /** @type {V3} */ col) => {
-    const cs = Math.cos(yaw), sn = Math.sin(yaw);
-    const v = (/** @type {number} */ lx, /** @type {number} */ ly, /** @type {number} */ lz) => /** @type {V3} */ ([
-      c[0] + lx * cs + lz * sn,
-      c[1] + ly,
-      c[2] - lx * sn + lz * cs,
-    ]);
-    const p000 = v(-hx, -hy, -hz), p100 = v(hx, -hy, -hz), p101 = v(hx, -hy, hz), p001 = v(-hx, -hy, hz);
-    const p010 = v(-hx, hy, -hz), p110 = v(hx, hy, -hz), p111 = v(hx, hy, hz), p011 = v(-hx, hy, hz);
-    pushQuad(detail, p001, p101, p111, p011, [0, 0], [1, 0], [1, 1], [0, 1], col);
-    pushQuad(detail, p100, p000, p010, p110, [0, 0], [1, 0], [1, 1], [0, 1], col);
-    pushQuad(detail, p101, p100, p110, p111, [0, 0], [1, 0], [1, 1], [0, 1], col);
-    pushQuad(detail, p000, p001, p011, p010, [0, 0], [1, 0], [1, 1], [0, 1], col);
-    pushQuad(detail, p011, p111, p110, p010, [0, 0], [1, 0], [1, 1], [0, 1], col);
-  };
-  for (const bar of slide.barriers) {
-    addBox([bar.x, bar.y + 0.78, bar.z], bar.yaw, bar.len * 0.5, 0.24, 0.12, yellow);
-    for (const s of [-0.78, 0.78]) {
-      const lx = bar.x + Math.cos(bar.yaw) * s;
-      const lz = bar.z - Math.sin(bar.yaw) * s;
-      addBox([lx, bar.y + 0.45, lz], bar.yaw, 0.08, 0.45, 0.18, steel);
+  const black = hexRgb('#1d1e20');
+  const steel = hexRgb('#8a8f94');
+  for (const b of slide.barriers) {
+    const c = Math.cos(b.yaw);
+    const s = Math.sin(b.yaw);
+    const v = (/** @type {number} */ x, /** @type {number} */ y, /** @type {number} */ z) => /** @type {V3} */ ([b.x + x * c + z * s, b.y + y, b.z - x * s + z * c]);
+    const pipe = (/** @type {V3[]} */ way, /** @type {number} */ r) => skinRings(detail, way.map((at, k) => {
+      const q = way[Math.min(k + 1, way.length - 1)];
+      const o = way[Math.max(k - 1, 0)];
+      const t = unit([q[0] - o[0], q[1] - o[1], q[2] - o[2]]);
+      const e = Math.abs(t[1]) > 0.9 ? unit([c, 0, -s]) : unit([t[2], 0, -t[0]]);
+      const f = /** @type {V3} */ ([t[1] * e[2] - t[2] * e[1], t[2] * e[0] - t[0] * e[2], t[0] * e[1] - t[1] * e[0]]);
+      return { at, pts: Array.from({ length: 6 }, (_, j) => /** @type {V3} */ ([0, 1, 2].map((m) => at[m] + (e[m] * Math.cos(j * 1.047) + f[m] * Math.sin(j * 1.047)) * r))) };
+    }), () => steel);
+    for (const x of [-0.85, 0.85]) {
+      pipe([v(x, 0, -0.34), v(x, 0.5, -0.12), v(x, 1.02, -0.05)], 0.028);
+      pipe([v(x, 0, 0.34), v(x, 0.5, 0.12), v(x, 1.02, 0.05)], 0.028);
     }
+    pipe([v(-1.02, 0.44, 0), v(1.02, 0.44, 0)], 0.03);
+    // Slanted stripes, on both faces of a board with cut corners.
+    const n = 8;
+    for (const z of [-0.1, 0.1]) {
+      const to = v(0, 0.8, z * 200);
+      for (let i = 0; i < n; i++) {
+        const x0 = -1.05 + (2.1 * i) / n;
+        const x1 = x0 + 2.1 / n;
+        const lean = (/** @type {number} */ x) => Math.max(-1.05, Math.min(1.05, x + 0.13));
+        const cut = (/** @type {number} */ x) => (Math.abs(x) > 1.04 ? 0.05 : 0);
+        pushFacing(detail, v(x0, 0.64 + cut(x0), z), v(x1, 0.64 + cut(x1), z), v(lean(x1), 1 - cut(lean(x1)), z), v(lean(x0), 1 - cut(lean(x0)), z), to, i % 2 ? black : yellow);
+      }
+    }
+    pushFacing(detail, v(-1.05, 1, -0.1), v(1.05, 1, -0.1), v(1.05, 1, 0.1), v(-1.05, 1, 0.1), v(0, 50, 0), yellow);
+    skinRings(detail, [0, 0.12, 0.17].map((y, k) => ({ at: v(0, 1 + y, 0), pts: Array.from({ length: 6 }, (_, j) => v(Math.cos(j * 1.047) * [0.1, 0.1, 0.15][k], 1 + y, Math.sin(j * 1.047) * [0.1, 0.1, 0.15][k])) })), () => black);
   }
-
   return { rock, detail };
 }
 
@@ -1582,6 +889,9 @@ export const POOL_COUNT = 9;
 export const POOL_STEPS = 5;
 export const POOL_STEP_RISE = 0.7;
 export const POOL_RIM_HEIGHT = 0.3;
+
+/** Beside the ryokan of OKUYU, where the bank climbs as the five steps do, in sight of the road. */
+const HOT_POOLS = { x: -2521, z: -2703, yaw: Math.PI / 2 };
 
 /**
  * Places nine terraced hot-spring pools in five steps of 0.7 m right beside the OKUYU ryokan
@@ -1596,67 +906,15 @@ export const POOL_RIM_HEIGHT = 0.3;
  * @returns {TerracedPoolsData | null}
  */
 function placeTerracedPools(ground, circles, boxes, lights, glows, keep) {
-  const pad = (ground.aprons || []).find((a) => a.id === 'ap-onsen')
-    || (ground.aprons || []).find((a) => Math.hypot(a.cx + 2577, a.cz + 2661) < 120);
-  if (!pad) return null;
-
-  const hit = { road: /** @type {any} */ (null), s: 0, d: 0, h: 0, edge: 0 };
-  const clearOfAll = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ r) => {
-    if (inland(x, z) < 30) return false;
-    if (ground.roads.query(x, z, hit, r + 4, -Infinity, Infinity)) return false;
-    for (const p of ground.flats) {
-      if (p === pad) {
-        const dx = x - p.cx, dz = z - p.cz;
-        const a = Math.abs(dx * p.ux + dz * p.uz) - p.hw;
-        const b = Math.abs(dx * p.vx + dz * p.vz) - p.hd;
-        if (Math.max(a, b) < r + 2) return false;
-        continue;
-      }
-      const reach = p.hw + p.hd + r + 5;
-      if (Math.abs(x - p.cx) < reach && Math.abs(z - p.cz) < reach) {
-        const dx = x - p.cx, dz = z - p.cz;
-        if (Math.abs(dx * p.ux + dz * p.uz) < p.hw + r + 4 && Math.abs(dx * p.vx + dz * p.vz) < p.hd + r + 4) return false;
-      }
-    }
-    return true;
-  };
-
-  /** @type {{ x: number, z: number, yaw: number, score: number } | null} */
-  let site = null;
-  /** @type {[number, number][]} */
-  const candidates = [
-    [-52, 6], [52, 6], [-56, 14], [56, 14],
-    [0, 38], [-22, 38], [22, 38], [-48, 32], [48, 32],
-    [0, 46], [-66, 4], [66, 4], [-36, 42], [36, 42],
-  ];
-  for (const [u, v] of candidates) {
-    const cx = pad.cx + pad.ux * u + pad.vx * v;
-    const cz = pad.cz + pad.uz * u + pad.vz * v;
-    if (!clearOfAll(cx, cz, 10)) continue;
-    let ok = true;
-    for (const [du, dv] of [[-9, -9], [9, -9], [-9, 9], [9, 9]]) {
-      const tx = cx + pad.ux * du + pad.vx * dv;
-      const tz = cz + pad.uz * du + pad.vz * dv;
-      if (!clearOfAll(tx, tz, 2.5)) { ok = false; break; }
-    }
-    if (!ok) continue;
-    const hFront = ground.hf.at(cx - pad.vx * 9, cz - pad.vz * 9);
-    const hBack = ground.hf.at(cx + pad.vx * 9, cz + pad.vz * 9);
-    const score = (hBack - hFront) * 10 - Math.hypot(cx - pad.cx, cz - pad.cz) * 0.4;
-    if (!site || score > site.score) {
-      site = { x: cx, z: cz, yaw: Math.atan2(pad.vx, pad.vz), score };
-    }
-  }
-  if (!site) return null;
-
+  const site = HOT_POOLS;
   const cs = Math.cos(site.yaw);
   const sn = Math.sin(site.yaw);
   const toWorld = (/** @type {number} */ lx, /** @type {number} */ lz) => /** @type {[number, number]} */ ([
     site.x + lx * cs + lz * sn,
     site.z - lx * sn + lz * cs,
   ]);
-  const baseY = Math.max(ground.hf.at(site.x, site.z) - 0.5, pad.h - 0.4);
-  keep.push([site.x, site.z, 20]);
+  const baseY = ground.hf.at(...toWorld(0, -7)) + 0.1;
+  keep.push([site.x, site.z, 20], [site.x - 5, site.z + 20, 11], [site.x - 9, site.z + 30, 9]);
 
   /** @type {[number, number, number, number, number][]} */
   const layout = [
@@ -1679,7 +937,7 @@ function placeTerracedPools(ground, circles, boxes, lights, glows, keep) {
     const [step, lx, lz, rx, rz] = layout[i];
     const [wx, wz] = toWorld(lx, lz);
     const waterY = baseY + 0.55 + step * POOL_STEP_RISE;
-    const poolBase = Math.min(baseY - 1.2, ground.hf.at(wx, wz) - 1.2);
+    const poolBase = Math.min(...[[-1, 0], [1, 0], [0, -1], [0, 1]].map(([u, v]) => ground.hf.at(...toWorld(lx + u * rx, lz + v * rz)))) - 0.5;
     pools.push({
       x: wx,
       y: waterY,
@@ -1723,17 +981,18 @@ function placeTerracedPools(ground, circles, boxes, lights, glows, keep) {
 
   // Two garden lanterns flanking the bottom entrance and top head pool.
   const lanternDefs = [
-    { lx: -6.4, lz: -8.6, y: baseY + 0.55 },
-    { lx: 5.8, lz: 7.2, y: baseY + 0.55 + 4 * POOL_STEP_RISE + 0.25 },
+    { lx: -5.9, lz: -9.4 },
+    { lx: -5.6, lz: 6.6 },
   ];
   /** @type {TerracedPoolsData['lanterns']} */
   const lanterns = [];
   for (const l of lanternDefs) {
     const [wx, wz] = toWorld(l.lx, l.lz);
-    lanterns.push({ x: wx, y: l.y, z: wz, yaw: site.yaw });
-    circles.push({ x: wx, z: wz, r: 0.48, y0: l.y - 1.2, y1: l.y + 2.4 });
-    glows.push({ x: wx, y: l.y + 1.65, z: wz, color: 0xffb35c, blinkHz: 0, phase: 0, size: 0.22 });
-    lights.push({ x: wx, y: l.y + 1.75, z: wz, c: [3.2, 2.0, 0.9], range: 15, spot: 0 });
+    const y = ground.hf.at(wx, wz);
+    lanterns.push({ x: wx, y, z: wz, yaw: site.yaw });
+    circles.push({ x: wx, z: wz, r: 0.48, y0: y - 1.2, y1: y + 2.2 });
+    glows.push({ x: wx, y: y + 1.52, z: wz, color: 0xffb35c, blinkHz: 0, phase: 0, size: 0.17 });
+    lights.push({ x: wx, y: y + 1.6, z: wz, c: [2.4, 1.5, 0.7], range: 15, spot: 0 });
   }
 
   return { x: site.x, z: site.z, yaw: site.yaw, baseY, pools, walk, lanterns, steam };
@@ -1758,40 +1017,35 @@ export function buildPoolsGeometryData(data) {
   const wood = hexRgb('#6e4f38');
   const woodDark = hexRgb('#503826');
 
-  const segs = 10;
+  const segs = 26;
   for (const p of data.pools) {
-    const rng = makeRng(p.seed);
-    const rimTopY = p.waterY + p.rimH;
-    const outerDrop = p.baseY;
-    /** @type {V3[]} */
-    const outBot = [];
-    /** @type {V3[]} */
-    const outTop = [];
-    /** @type {V3[]} */
-    const inTop = [];
-    /** @type {V3[]} */
-    const inWat = [];
-    for (let i = 0; i < segs; i++) {
+    // Lime runs down the outside in flutes, the lip is round, and the crust is whitest where the water spills over it.
+    const wave = (/** @type {number} */ a) => 1 + 0.1 * Math.sin(a * 2 + p.seed) + 0.06 * Math.cos(a * 3 - p.seed * 0.5) + 0.025 * Math.sin(a * 7 + p.seed);
+    const row = (/** @type {number} */ out, /** @type {number} */ y, /** @type {number} */ flute) => Array.from({ length: segs }, (_, i) => {
       const a = (i / segs) * Math.PI * 2;
-      const wobble = 1 + 0.1 * Math.sin(a * 2 + p.seed) + 0.06 * Math.cos(a * 3 - p.seed * 0.5);
-      const ca = Math.cos(a) * wobble;
-      const sa = Math.sin(a) * wobble;
-      outBot.push([p.x + ca * (p.rx + 0.85), outerDrop, p.z + sa * (p.rz + 0.85)]);
-      outTop.push([p.x + ca * (p.rx + 0.52), rimTopY, p.z + sa * (p.rz + 0.52)]);
-      inTop.push([p.x + ca * p.rx, rimTopY, p.z + sa * p.rz]);
-      inWat.push([p.x + ca * (p.rx + 0.04), p.waterY, p.z + sa * (p.rz + 0.04)]);
+      const f = out + flute * (0.5 + 0.5 * Math.sin(a * 13 + p.seed)) + flute * 0.8 * (valueNoise(i * 0.7 + 3, p.seed * 0.1, 8) - 0.5);
+      return /** @type {V3} */ ([p.x + Math.cos(a) * wave(a) * (p.rx + f), y, p.z + Math.sin(a) * wave(a) * (p.rz + f)]);
+    });
+    const top = p.waterY + p.rimH;
+    const rows = [row(1.15, p.baseY, 0.35), row(0.95, lerp(p.baseY, top, 0.55), 0.3), row(0.66, top - 0.3, 0.2), row(0.52, top - 0.07, 0.06), row(0.34, top, 0.02), row(0.12, top - 0.03, 0), row(0, top - 0.14, 0), row(-0.08, p.waterY - 0.12, 0)];
+    const tint = [travDark, travMid, crustRim, crustTop, crustTop, crustTop, crustRim];
+    for (let k = 0; k + 1 < rows.length; k++) {
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % segs;
+        const out = k < 3 ? 60 : k < 5 ? 0 : -1;
+        const a = rows[k][i];
+        const to = /** @type {V3} */ (out > 0 ? [p.x + (a[0] - p.x) * out, top + 2, p.z + (a[2] - p.z) * out] : [p.x, top + (out ? 1 : 60), p.z]);
+        const s = 0.88 + 0.2 * valueNoise(i * 0.9 + 2, k * 1.7 + p.seed * 0.01, 6);
+        pushFacing(rock, a, rows[k][j], rows[k + 1][j], rows[k + 1][i], to, [Math.min(1, tint[k][0] * s), Math.min(1, tint[k][1] * s), Math.min(1, tint[k][2] * s)]);
+      }
     }
-    /** @type {V3} */
-    const wc = [p.x, p.waterY, p.z];
+    const edge = row(-0.02, p.waterY, 0);
+    const inner = Array.from({ length: segs }, (_, i) => /** @type {V3} */ ([lerp(p.x, edge[i][0], 0.6), p.waterY, lerp(p.z, edge[i][2], 0.6)]));
+    const up = /** @type {V3} */ ([p.x, p.waterY + 50, p.z]);
     for (let i = 0; i < segs; i++) {
       const j = (i + 1) % segs;
-      const shade = rng.range(0.92, 1.06);
-      const sc = mixRgb(travDark, travMid, 0.55);
-      pushQuad(rock, outBot[i], outTop[i], outTop[j], outBot[j], [i * 0.5, 0], [i * 0.5, 1], [(i + 1) * 0.5, 1], [(i + 1) * 0.5, 0], [sc[0] * shade, sc[1] * shade, sc[2] * shade]);
-      pushQuad(rock, outTop[i], inTop[i], inTop[j], outTop[j], [i * 0.4, 0], [i * 0.4, 0.4], [(i + 1) * 0.4, 0.4], [(i + 1) * 0.4, 0], crustTop);
-      pushQuad(rock, inTop[i], inWat[i], inWat[j], inTop[j], [i * 0.4, 0], [i * 0.4, 0.25], [(i + 1) * 0.4, 0.25], [(i + 1) * 0.4, 0], crustRim);
-      const wCol = i % 2 === 0 ? milkyBlue : milkyCenter;
-      pushTri(water, wc, inWat[j], inWat[i], [0.5, 0.5], [0.5 + Math.cos((j / segs) * 6.28) * 0.5, 0.5 + Math.sin((j / segs) * 6.28) * 0.5], [0.5 + Math.cos((i / segs) * 6.28) * 0.5, 0.5 + Math.sin((i / segs) * 6.28) * 0.5], wCol);
+      pushFacing(water, edge[i], edge[j], inner[j], inner[i], up, milkyCenter);
+      pushTri(water, [p.x, p.waterY, p.z], inner[j], inner[i], [p.x / 4, p.z / 4], [inner[j][0] / 4, inner[j][2] / 4], [inner[i][0] / 4, inner[i][2] / 4], milkyBlue);
     }
   }
 
@@ -1823,8 +1077,7 @@ export function buildPoolsGeometryData(data) {
     addLocalBox(detail, 0, y, lz, hw, 0.08, wk.len / (steps * 2) + 0.08, wood);
     if (i % 2 === 0 || i === steps - 1) {
       for (const sx of [-hw + 0.14, hw - 0.14]) {
-        const postBot = data.baseY - 1.2;
-        addLocalBox(detail, sx, (postBot + y + 0.9) * 0.5, lz, 0.09, (y + 0.9 - postBot) * 0.5, 0.09, woodDark);
+        addLocalBox(detail, sx, y - 0.2, lz, 0.08, 1.1, 0.08, woodDark);
       }
     }
   }
@@ -1834,35 +1087,23 @@ export function buildPoolsGeometryData(data) {
   const r2 = wp(-hw + 0.24, wk.h1 + 0.85, railZ1), r3 = wp(-hw + 0.24, wk.h0 + 0.85, railZ0);
   pushQuad(detail, r0, r1, r2, r3, [0, 0], [4, 0], [4, 0.2], [0, 0.2], wood);
 
-  // Two stone-and-wood Japanese garden lanterns.
-  const stoneCap = hexRgb('#8a8880');
+  // Garden lanterns of stone, six-sided: foot, shaft, table, a light box one sees into, a wide roof with lifted corners and its bud.
+  const stone = hexRgb('#8a8880');
   for (const l of data.lanterns) {
-    const bot = [l.x, l.y - 0.6, l.z];
-    const lp = (/** @type {number} */ lx, /** @type {number} */ ly, /** @type {number} */ lz) => /** @type {V3} */ ([l.x + lx, l.y + ly, l.z + lz]);
-    // Tapered stone base + roof in `rock`, dark wooden firebox frame in `detail`.
-    const addPrism = (/** @type {TriBuf} */ buf, /** @type {number} */ y0, /** @type {number} */ y1, /** @type {number} */ r0, /** @type {number} */ r1, /** @type {number} */ sides, /** @type {V3} */ col) => {
-      for (let i = 0; i < sides; i++) {
-        const a0 = (i / sides) * Math.PI * 2;
-        const a1 = ((i + 1) / sides) * Math.PI * 2;
-        const v0 = lp(Math.cos(a0) * r0, y0, Math.sin(a0) * r0);
-        const v1 = lp(Math.cos(a0) * r1, y1, Math.sin(a0) * r1);
-        const v2 = lp(Math.cos(a1) * r1, y1, Math.sin(a1) * r1);
-        const v3 = lp(Math.cos(a1) * r0, y0, Math.sin(a1) * r0);
-        pushQuad(buf, v0, v1, v2, v3, [0, 0], [0, 1], [1, 1], [1, 0], col);
-        pushTri(buf, lp(0, y1, 0), v2, v1, [0.5, 0.5], [1, 0], [0, 0], col);
-      }
-    };
-    void bot;
-    addPrism(rock, -0.6, 0.25, 0.42, 0.32, 6, stoneCap);
-    addPrism(rock, 0.25, 1.32, 0.2, 0.16, 6, travMid);
-    addPrism(rock, 1.92, 2.38, 0.68, 0.12, 6, stoneCap);
-    addPrism(detail, 1.32, 1.4, 0.34, 0.34, 4, woodDark);
-    for (let i = 0; i < 4; i++) {
-      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const px = Math.cos(a) * 0.24;
-      const pz = Math.sin(a) * 0.24;
-      pushQuad(detail, lp(px - 0.03, 1.4, pz), lp(px - 0.03, 1.92, pz), lp(px + 0.03, 1.92, pz), lp(px + 0.03, 1.4, pz), [0, 0], [0, 1], [1, 1], [1, 0], woodDark);
+    const ring = (/** @type {number} */ r, /** @type {number} */ y, lift = 0) => ({ at: /** @type {V3} */ ([l.x, l.y + y, l.z]), pts: Array.from({ length: 12 }, (_, i) => {
+      const a = (i * Math.PI) / 6;
+      const q = r * (i % 2 ? 0.9 : 1);
+      return /** @type {V3} */ ([l.x + Math.cos(a) * q, l.y + y + (i % 2 ? 0 : lift), l.z + Math.sin(a) * q]);
+    }) });
+    const tint = (/** @type {V3} */ mid, /** @type {number} */ ny) => mixRgb(stone, MOSS_ROCK, Math.max(0, ny) * 0.4);
+    skinRings(rock, [ring(0.46, -0.3), ring(0.46, 0.12), ring(0.34, 0.24), ring(0.17, 0.32), ring(0.15, 0.7), ring(0.18, 0.74), ring(0.15, 0.78), ring(0.16, 1.1), ring(0.36, 1.24), ring(0.38, 1.32), ring(0.24, 1.33)], tint);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const [cx, cz] = [l.x + Math.cos(a) * 0.2, l.z + Math.sin(a) * 0.2];
+      const bar = (/** @type {number} */ y) => ({ at: /** @type {V3} */ ([cx, l.y + y, cz]), pts: Array.from({ length: 5 }, (_, k) => /** @type {V3} */ ([cx + Math.cos(k * 1.257) * 0.045, l.y + y, cz + Math.sin(k * 1.257) * 0.045])) });
+      skinRings(rock, [bar(1.32), bar(1.68)], () => stone);
     }
+    skinRings(rock, [ring(0.26, 1.66), ring(0.56, 1.7, 0.1), ring(0.5, 1.78, 0.07), ring(0.2, 1.96), ring(0.09, 2.02), ring(0.12, 2.1), ring(0.03, 2.22)], tint);
   }
 
   return { rock, detail, water };

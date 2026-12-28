@@ -325,7 +325,6 @@ const BORE_WING = { out: 15, away: 2.5, half: 0.4 };
 export function placeBoreColliders(ground, boxes) {
   if (!ground.roads.hasBores) return;
   for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
     for (const b of road.bores) {
       const len = b.to - b.from;
       const count = Math.max(1, Math.ceil(len / BORE_WALL_STEP));
@@ -1090,7 +1089,6 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   const kuroshio = HAMLETS.length > 0;
   if (!kuroshio) {
     for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
       const p = road.path;
       for (const run of road.def.lamps || []) {
         let s0 = 4;
@@ -1254,7 +1252,6 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   };
 
   for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
     const p = road.path;
     const spans = spansOf(road);
     const jctS = jctSByRoad.get(road) || [];
@@ -1296,7 +1293,6 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   }
 
   for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
     if (road.def.cls !== 'street' || !road.walk || road.lifted || road.def.lamps) continue;
     const p = road.path;
     const spans = spansOf(road);
@@ -1344,7 +1340,6 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   }
 
   for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
     const sl = road.def.slip;
     if (!sl) continue;
     const len = road.path.length;
@@ -1421,7 +1416,6 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
 
   let poles = 0;
   for (const road of ground.roads.roads) {
-    if (/** @type {any} */ (road.def).noBridge) continue;
     // No pole on the planks: the houses there have bulbs.
     if (!road.def.tight || road.surface === 'wood') continue;
     const spans = spansOf(road);

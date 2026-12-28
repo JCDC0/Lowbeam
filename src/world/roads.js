@@ -255,23 +255,17 @@ export class RoadNetwork {
    * @param {Road} r
    */
   applyLifts(r) {
-    if (/** @type {any} */ (r.def).rampLift) {
-      const rl = /** @type {number[][]} */ (/** @type {any} */ (r.def).rampLift);
+    // A jump of earth beside a road: its heights as they stand. The first two knots run along the ground, the rest is over it.
+    const ramp = /** @type {number[][] | undefined} */ (/** @type {any} */ (r.def).rampLift);
+    if (ramp) {
+      const fall = (ramp[1][1] - ramp[0][1]) / (ramp[1][0] - ramp[0][0]);
+      let k = 0;
       for (let i = 0; i < r.path.n; i++) {
         const s = i * r.path.step;
-        let target = -Infinity;
-        if (s >= rl[0][0] && s <= rl[rl.length - 1][0]) {
-          let k = 0;
-          while (k + 2 < rl.length && s > rl[k + 1][0]) k++;
-          const [s0, h0] = rl[k];
-          const [s1, h1] = rl[k + 1];
-          const t = (s - s0) / Math.max(1e-6, s1 - s0);
-          target = h0 + (h1 - h0) * t;
-        }
-        if (target > r.h[i]) {
-          r.lift[i] = target - r.h[i];
-          r.h[i] = target;
-        }
+        while (k + 2 < ramp.length && s > ramp[k + 1][0]) k++;
+        const [[s0, h0], [s1, h1]] = [ramp[k], ramp[k + 1]];
+        r.h[i] = h0 + ((h1 - h0) * Math.min(1, (s - s0) / (s1 - s0)));
+        r.lift[i] = Math.max(0, r.h[i] - ramp[0][1] - fall * s);
       }
       r.lifted = true;
       return;

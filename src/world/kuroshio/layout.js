@@ -18,7 +18,7 @@ export { placeTala } from './tala.js';
 export { placeRyumon } from './ryumon.js';
 export { placeWaterside } from './waterside.js';
 export { placeLandforms, markLandforms } from './landforms.js';
-import { buildLandslideRampRoad, buildSeaCaveRoad } from './landforms.js';
+import { LANDFORM_ROADS } from './landforms.js';
 export { placeOkuyama } from './okuyama.js';
 export { placeResort } from './resort.js';
 
@@ -762,9 +762,6 @@ const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
   }
 }
 
-const seaCaveRoad = buildSeaCaveRoad(mainRoads, [...LOTS, ...STATIONS, ...APRONS, ...LANDMARKS]);
-const slideRampRoad = buildLandslideRampRoad(mainRoads, [...LOTS, ...STATIONS, ...APRONS, ...LANDMARKS]);
-
 /** @type {RoadDef[]} */
 export const ROADS = [
   ...C1,
@@ -775,8 +772,7 @@ export const ROADS = [
   ...links,
   ...ramps,
   ...shortcuts,
-  ...(seaCaveRoad ? [seaCaveRoad] : []),
-  ...(slideRampRoad ? [slideRampRoad] : []),
+  .../** @type {any[]} */ (LANDFORM_ROADS),
 ];
 
 export const LOT_ROADS = ROADS.map((r) => r.id);

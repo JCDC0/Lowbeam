@@ -282,21 +282,17 @@ function buildFoamMesh(rings) {
 }
 
 /**
- * Builds one merged glow mesh for buoy beacon, cave lanterns, slide blinking lamps, pool lanterns,
- * and sea cave daylight windows.
+ * Builds one merged glow mesh for buoy beacon, cave lanterns, slide blinking lamps, pool lanterns.
  * @param {import('./kuroshio/landforms.js').GlowPoint[]} glows
- * @param {import('./kuroshio/landforms.js').WindowQuad[]} windows
  */
-function buildGlowMesh(glows, windows) {
-  if (!glows.length && !windows.length) return null;
+function buildGlowMesh(glows) {
+  if (!glows.length) return null;
   /** @type {number[]} */
   const pos = [];
   /** @type {number[]} */
   const col = [];
   /** @type {number[]} */
   const blink = [];
-  /** @type {number[]} */
-  const kind = [];
   /** @type {number[]} */
   const uv = [];
   const c = new THREE.Color();
@@ -308,28 +304,15 @@ function buildGlowMesh(glows, windows) {
       pos.push(g.x + op[i] * g.size, g.y + op[i + 1] * g.size, g.z + op[i + 2] * g.size);
       col.push(c.r, c.g, c.b);
       blink.push(g.blinkHz, g.phase);
-      kind.push(0);
       uv.push(0.5, 0.5);
     }
   }
   oct.dispose();
-  for (const w of windows) {
-    c.setHex(w.color);
-    const [a, b, cPt, d] = w.corners;
-    for (const v of [a, b, cPt, a, cPt, d]) {
-      pos.push(v[0], v[1], v[2]);
-      col.push(c.r, c.g, c.b);
-      blink.push(0, 0);
-      kind.push(1);
-      uv.push(0.5, 0.5);
-    }
-  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
   geo.setAttribute('aBlink', new THREE.BufferAttribute(new Float32Array(blink), 2));
-  geo.setAttribute('aKind', new THREE.BufferAttribute(new Float32Array(kind), 1));
   geo.computeBoundingSphere();
 
   const uTime = { value: 0 };
@@ -339,28 +322,29 @@ function buildGlowMesh(glows, windows) {
   mat.onBeforeCompile = (shader, renderer) => {
     origPatch.call(mat, shader, renderer);
     shader.uniforms.uLandformTime = uTime;
-    shader.vertexShader = `attribute vec2 aBlink;\nattribute float aKind;\nvarying vec2 vBlink;\nvarying float vKind;\n${shader.vertexShader}`.replace(
+    shader.vertexShader = `attribute vec2 aBlink;\nvarying vec2 vBlink;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>',
-      '#include <begin_vertex>\nvBlink = aBlink;\nvKind = aKind;',
+      '#include <begin_vertex>\nvBlink = aBlink;',
     );
-    shader.fragmentShader = `uniform float uLandformTime;\nvarying vec2 vBlink;\nvarying float vKind;\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `uniform float uLandformTime;\nvarying vec2 vBlink;\n${shader.fragmentShader}`.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
-      if (vKind > 0.5) {
-        diffuseColor.rgb *= mix(1.0, 0.16, uLamp);
-      } else {
         diffuseColor.rgb *= mix(0.28, 1.0, uLamp);
         if (vBlink.x > 0.0) {
           float pulse = step(0.45, fract(uLandformTime * vBlink.x + vBlink.y));
           diffuseColor.rgb *= mix(0.18, 1.45, pulse);
-        }
-      }`,
+        }`,
     );
   };
   mat.customProgramCacheKey = () => `${origKey.call(mat)}-landform-glow`;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'landforms-glow';
   return { mesh, uTime };
+}
+
+/** Adds the triangles of one buffer to another. @param {TriBuf} to @param {TriBuf} from */
+function join(to, from) {
+  for (const k of /** @type {const} */ (['pos', 'col', 'uv'])) for (const v of from[k]) to[k].push(v);
 }
 
 /**
@@ -421,36 +405,22 @@ export class LandformsView {
     const nearAnchors = [];
     if (data.cave) {
       const cv = buildCaveGeometryData(data.cave);
-      nearRock.pos.push(...cv.rock.pos);
-      nearRock.col.push(...cv.rock.col);
-      nearRock.uv.push(...cv.rock.uv);
-      nearWater.pos.push(...cv.water.pos);
-      nearWater.col.push(...cv.water.col);
-      nearWater.uv.push(...cv.water.uv);
-      const mid = data.cave.roadPts[Math.floor(data.cave.roadPts.length / 2)];
-      if (mid) nearAnchors.push([mid.x, mid.z]);
+      join(nearRock, cv.rock);
+      join(nearWater, cv.water);
+      join(nearDetail, cv.detail);
+      for (const h of data.cave.holes) nearAnchors.push([h[0].x, h[0].z]);
     }
     if (data.slide) {
       const sl = buildLandslideGeometryData(data.slide);
-      nearRock.pos.push(...sl.rock.pos);
-      nearRock.col.push(...sl.rock.col);
-      nearRock.uv.push(...sl.rock.uv);
-      nearDetail.pos.push(...sl.detail.pos);
-      nearDetail.col.push(...sl.detail.col);
-      nearDetail.uv.push(...sl.detail.uv);
+      join(nearRock, sl.rock);
+      join(nearDetail, sl.detail);
       nearAnchors.push([data.slide.scar.x, data.slide.scar.z]);
     }
     if (data.pools) {
       const pl = buildPoolsGeometryData(data.pools);
-      nearRock.pos.push(...pl.rock.pos);
-      nearRock.col.push(...pl.rock.col);
-      nearRock.uv.push(...pl.rock.uv);
-      nearDetail.pos.push(...pl.detail.pos);
-      nearDetail.col.push(...pl.detail.col);
-      nearDetail.uv.push(...pl.detail.uv);
-      nearWater.pos.push(...pl.water.pos);
-      nearWater.col.push(...pl.water.col);
-      nearWater.uv.push(...pl.water.uv);
+      join(nearRock, pl.rock);
+      join(nearDetail, pl.detail);
+      join(nearWater, pl.water);
       nearAnchors.push([data.pools.x, data.pools.z]);
     }
     if (nearRock.pos.length) {
@@ -475,7 +445,7 @@ export class LandformsView {
       this.addPart(mesh, nearAnchors, LANDFORM_DRAW.near);
     }
 
-    const glow = buildGlowMesh(data.glows, data.windows);
+    const glow = buildGlowMesh(data.glows);
     this.glowTime = glow?.uTime || null;
     if (glow) {
       /** @type {[number, number][]} */
