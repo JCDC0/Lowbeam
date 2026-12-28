@@ -480,6 +480,8 @@ export const placeOkuyama = null;
 export const placeResort = null;
 /** Nor the ocean line's themed islands (`kuroshio/isles.js`). @type {typeof import('./kuroshio/isles.js').placeIsles | null} */
 export const placeIsles = null;
+/** Nor the big buildings one steers by (`kuroshio/wonders.js`). @type {typeof import('./kuroshio/wonders.js').placeWonders | null} */
+export const placeWonders = null;
 /** Whether the ground is one of those islands' lawns. @type {((x: number, z: number) => boolean) | null} */
 export const onLawn = null;
 

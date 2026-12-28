@@ -27,6 +27,7 @@ export { placeResort } from './resort.js';
 import './isles-west.js';
 
 export { onIsleZone as onLawn, placeIsles } from './isles.js';
+export { placeWonders } from './wonders.js';
 
 export const SEED = D.MAP.seed;
 export const WORLD_HALF = D.MAP.half;

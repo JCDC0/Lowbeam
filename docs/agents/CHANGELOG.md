@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.89.0 (2026-12-29)
+
+Jc's third playtest, fourth part (`tasks/P37-1-third-playtest.md`, Part E).
+
+- Seven big buildings one can steer by, each fit for its region: a red and white television tower and a department store with a turning wheel on its roof in MINATO, a baseball dome by the coast road, an aquarium like a whale in GYOKO, a lookout of twisted cedar logs in the forest, a hotel of three towers under one long deck on HOSHI, an observatory on the tea hills.
+- ISLA TALA, the ocean line's eleventh island: huts on stilts, a chapel, a basketball court, outrigger boats, palms and strings of flags.
+
 ## 0.88.0 (2026-12-29)
 
 Jc's third playtest, third part (`tasks/P37-1-third-playtest.md`, Part D done, Part E begun).

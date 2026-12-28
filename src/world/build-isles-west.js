@@ -578,6 +578,103 @@ function marinaBay({ g, glow, farG, farGlow, entry }) {
   }
 }
 
+/** An outrigger boat, its keel at y, along x. @param {GeoAcc} g @param {number} x @param {number} y @param {number} z @param {number} n */
+function bangka(g, x, y, z, n) {
+  const hex = [0x2f8ab0, 0xd84a3a, 0xf0c040, 0x3a9a6a][n % 4];
+  g.loft([[x - 5.6, y + 1.5, z], [x - 4, y + 0.75, z], [x, y + 0.55, z], [x + 4, y + 0.75, z], [x + 5.8, y + 1.9, z]], [0.08, 0.5, 0.66, 0.5, 0.06], 8, hex);
+  box(g, x, y + 1.06, z, 8.4, 0.16, 1.16, 0xe8dcc0);
+  for (const k of [-1, 1]) {
+    g.loft([[x - 4, y + 0.42, z + k * 3.1], [x, y + 0.3, z + k * 3.2], [x + 4.2, y + 0.55, z + k * 3.1]], [0.1, 0.15, 0.08], 5, 0xc8a868);
+    for (const dx of [-2.4, 2.2]) g.loft([[x + dx, y + 1.2, z], [x + dx, y + 1.35, z + k * 1.8], [x + dx, y + 0.42, z + k * 3.15]], [0.09, 0.09, 0.08], 4, 0xb89458);
+  }
+  for (const dx of [-1.8, 1.6]) for (const k of [-1, 1]) bar(g, [x + dx, y + 1, z + k * 0.6], [x + dx, y + 2.7, z + k * 0.6], 0.05, 0xc8a868, 4);
+  g.quad([x - 2.2, y + 2.6, z - 0.9], [x + 2, y + 2.6, z - 0.9], [x + 2, y + 2.85, z], [x - 2.2, y + 2.85, z], [0x3a78b0, 0xe06a3a, 0x4a9a5a][n % 3]);
+  g.quad([x - 2.2, y + 2.85, z], [x + 2, y + 2.85, z], [x + 2, y + 2.6, z + 0.9], [x - 2.2, y + 2.6, z + 0.9], [0x3a78b0, 0xe06a3a, 0x4a9a5a][n % 3], 0.85);
+}
+
+/** @param {Ctx} ctx */
+function islaTala({ g, glow, farG, farGlow, entry }) {
+  const { chapel, court, huts, racks, afloat } = entry.props;
+  for (const [i, [x, z, k]] of huts.entries()) {
+    // Bamboo legs, a floor, walls of woven mat, a steep roof of palm leaves in three layers.
+    for (const dx of [-3, 0, 3]) for (const dz of [-2.6, 2.6]) bar(g, [x + dx, 0, z + dz], [x + dx, 4.6, z + dz], 0.13, 0xb08a50, 5);
+    box(g, x, 1.7, z, 7, 0.2, 6, 0x8a6238);
+    box(g, x, 3, z, 5.8, 2.5, 5, [0xc8a468, 0xb8945a, 0xd0b078][i % 3]);
+    for (let q = 0; q < 6; q++) for (const s of [-1, 1]) box(g, x - 2.5 + q, 3, z + s * 2.54, 0.1, 2.5, 0.06, 0x8a6a3c);
+    for (const s of [-1, 1]) box(glow, x + s * 1.4, 3.1, z + 2.56, 1.1, 1.1, 0.05, 0xffc470);
+    box(glow, x + k * 2.93, 2.9, z, 0.05, 2, 1.2, 0xe8a050);
+    for (let q = 0; q < 5; q++) box(g, x + k * (3.8 + q * 0.42), 1.5 - q * 0.33, z, 0.42, 0.12, 1.5, 0x9a7040);
+    for (let q = 0; q < 3; q++) {
+      const [y0, y1, w0, w1] = [3.9 + q * 1.05, 5.5 + q * 0.95, 4.3 - q * 1.15, 2.7 - q * 1.15];
+      for (const s of [-1, 1]) {
+        g.quad([x - w0, y0, z + s * (3.9 - q * 1.05)], [x + w0, y0, z + s * (3.9 - q * 1.05)], [x + Math.max(0.6, w1), y1, z + s * Math.max(0, 2.2 - q * 1.1)], [x - Math.max(0.6, w1), y1, z + s * Math.max(0, 2.2 - q * 1.1)], 0x8a7444, 0.72 + q * 0.12, 0.95 + q * 0.05, s < 0);
+        g.quad([x + s * w0, y0, z - 3.9 + q * 1.05], [x + s * w0, y0, z + 3.9 - q * 1.05], [x + s * Math.max(0.6, w1), y1, z + Math.max(0, 2.2 - q * 1.1)], [x + s * Math.max(0.6, w1), y1, z - Math.max(0, 2.2 - q * 1.1)], 0x7c683c, 0.72 + q * 0.12, 0.95, s > 0);
+      }
+    }
+    box(farG, x, 3.6, z, 7, 4.6, 6, 0x9a7e48);
+  }
+  if (chapel) {
+    const [x, z] = chapel;
+    for (const acc of [g, farG]) {
+      box(acc, x, 3.6, z + 1, 11, 7.2, 20, 0xe8dcc0);
+      acc.quad([x - 6.2, 6.8, z - 9.4], [x - 6.2, 6.8, z + 11.6], [x, 10.6, z + 11.6], [x, 10.6, z - 9.4], 0xa8483a, 0.85, 1);
+      acc.quad([x + 6.2, 6.8, z + 11.6], [x + 6.2, 6.8, z - 9.4], [x, 10.6, z - 9.4], [x, 10.6, z + 11.6], 0xa8483a, 0.95, 1.08);
+      box(acc, x, 7, z - 10.4, 4.4, 14, 4, 0xe0d2b0);
+      acc.lathe(x, 14, z - 10.4, [[2.9, 0], [2.9, 0.4], [2, 1.4], [0.9, 2.6], [0, 3.2]], acc === g ? 12 : 6, 0xa8483a);
+    }
+    // The stepped front, its round window, the bell in its arch, a cross.
+    for (const [w, y, h] of [[13, 3.9, 7.8], [10, 8.6, 1.8], [7, 10.2, 1.6]]) box(g, x, y, z - 9.5, w, h, 0.9, 0xf0e6cc);
+    for (const k of [-1, 1]) {
+      for (const dx of [2.8, 5.8]) cyl(g, x + k * dx, 0, z - 10.1, 0.42, 0.36, 7.4, 8, 0xd8c8a0);
+      g.lathe(x + k * 6, 7.8, z - 9.5, [[0.5, 0], [0.5, 1], [0, 2.2]], 6, 0xd8c8a0);
+      for (let i = 0; i < 4; i++) { box(glow, x + k * 5.55, 4, z - 4 + i * 4, 0.1, 2.6, 1.2, [0xff9a50, 0x6ac8e0, 0xffd860, 0xe07aa0][i]); box(g, x + k * 5.8, 2.6, z - 6 + i * 4, 0.9, 5.2, 0.8, 0xd8c8a0); }
+    }
+    box(g, x, 1.9, z - 12.5, 2.4, 3.8, 0.2, 0x5a3822);
+    glow.ellipsoid(x, 7.2, z - 12.46, 0.9, 0.9, 0.1, 12, 6, 0xffc860);
+    box(g, x, 11.6, z - 12.45, 1.6, 2.4, 0.1, 0x2a221c);
+    g.lathe(x, 10.8, z - 12.7, [[0.6, 0], [0.42, 0.5], [0.3, 1], [0, 1.2]], 9, 0xb88a3a);
+    box(g, x, 18.4, z - 10.4, 0.2, 2.6, 0.2, 0xf4ecd8);
+    box(g, x, 18.7, z - 10.4, 1.3, 0.2, 0.2, 0xf4ecd8);
+    box(farGlow, x, 4, z + 1, 11.2, 2, 16, 0xe0a050);
+  }
+  if (court) {
+    const [x, z] = court;
+    const mark = (/** @type {number} */ dx, /** @type {number} */ dz, /** @type {number} */ w, /** @type {number} */ d, /** @type {number} */ hex) => flat(g, x + dx, z + dz, w, d, 0.1, hex);
+    mark(0, 0, 14.4, 27, 0x3a7a5a);
+    for (const k of [-1, 1]) {
+      flat(g, x, z + k * 10.6, 4.8, 5.8, 0.12, 0xb84a38);
+      flat(g, x + k * 7.2, z, 0.12, 27, 0.14, WHITE);
+      flat(g, x, z + k * 13.5, 14.4, 0.12, 0.14, WHITE);
+      bar(g, [x, 0, z + k * 14.6], [x, 3.6, z + k * 14.2], 0.16, STEEL, 6);
+      box(g, x, 3.8, z + k * 13.2, 1.9, 1.2, 0.08, WHITE);
+      box(g, x, 3.6, z + k * 13.15, 0.7, 0.5, 0.1, 0xd84a3a);
+      for (let i = 0; i < 10; i++) { const [a, b] = [i * 0.628, (i + 1) * 0.628]; const p = (/** @type {number} */ q, /** @type {number} */ r, /** @type {number} */ y) => /** @type {V3} */ ([x + Math.cos(q) * r, y, z + k * 12.85 + Math.sin(q) * r]); bar(g, p(a, 0.24, 3.3), p(b, 0.24, 3.3), 0.025, 0xff6a2a, 4); bar(g, p(a, 0.24, 3.3), p(b, 0.15, 2.9), 0.012, WHITE, 3); }
+      bar(g, [x + k * 8.6, 0, z], [x + k * 8.6, 8.6, z], 0.14, STEEL, 6);
+      box(glow, x + k * 8.2, 8.6, z, 0.5, 0.3, 1.6, 0xfff6e0);
+      for (let i = 0; i < 3; i++) box(g, x + k * 8.4, 0.4 + i * 0.4, z - 7 + i * 7, 0.7, 0.14, 4.6, 0x9a7040);
+    }
+    flat(g, x, z, 14.4, 0.12, 0.14, WHITE);
+  }
+  racks.forEach((/** @type {[number, number]} */ [x, z], /** @type {number} */ i) => {
+    for (const dx of [-2.6, 2.6]) for (const k of [-1, 1]) bar(g, [x + dx, 0, z + k * 0.8], [x + dx, 1, z - k * 0.4], 0.1, 0x8a6a3c, 4);
+    bangka(g, x, 0.55, z, i);
+  });
+  afloat.forEach((/** @type {[number, number]} */ [x, z], /** @type {number} */ i) => bangka(g, x, -entry.y - 0.35, z, i + 1));
+  // Strings of little flags between the huts.
+  for (let i = 0; i + 1 < huts.length; i++) {
+    const [a, b] = [huts[i], huts[i + 1]];
+    if (Math.sign(a[0]) !== Math.sign(b[0]) || Math.hypot(a[0] - b[0], a[1] - b[1]) > 40) continue;
+    const p = (/** @type {number} */ u) => /** @type {V3} */ ([a[0] + (b[0] - a[0]) * u, 6 - 5 * u * (1 - u), a[1] + (b[1] - a[1]) * u]);
+    for (let j = 0; j < 14; j++) {
+      const [q, r] = [p(j / 14), p((j + 1) / 14)];
+      bar(g, q, r, 0.02, 0x2a2a2a, 3);
+      const m = p((j + 0.5) / 14);
+      g.tri([q[0], q[1], q[2]], [r[0], r[1], r[2]], [m[0], m[1] - 0.6, m[2]], [0xe8483a, 0xf0c040, 0x3a8ac0, 0x4aa860, 0xe87ab0][j % 5]);
+    }
+  }
+}
+
+registerIsleBuilder('isla-tala', islaTala);
 registerIsleBuilder('container-isle', containerIsle);
 registerIsleBuilder('gas-terminal', gasTerminal);
 registerIsleBuilder('umihotaru', umihotaru);

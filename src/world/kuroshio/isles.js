@@ -25,7 +25,7 @@ export const ISLE_LIMITS = /** @type {const} */ ({
 });
 
 /**
- * @typedef {'wind-farm' | 'fish-market' | 'sea-shrine' | 'ferry-port' | 'seaside-park' | 'marina-bay' | 'umihotaru' | 'shirahama-outlets' | 'container-isle' | 'gas-terminal'} IsleId
+ * @typedef {'wind-farm' | 'fish-market' | 'sea-shrine' | 'ferry-port' | 'seaside-park' | 'marina-bay' | 'umihotaru' | 'shirahama-outlets' | 'container-isle' | 'isla-tala' | 'gas-terminal'} IsleId
  * @typedef {{ id: IsleId, name: string, jp: string, at: [number, number], yardNear: [number, number], kind: 'rest' | 'ic', group: 'east' | 'west', waterMode: 'ocean' | 'basin', halfLong: number, halfWide: number, coverRx: number, coverRz: number }} IsleDef
  * @typedef {{ x: number, z: number, r: number, y0?: number, y1?: number }} Circle
  * @typedef {{ x: number, z: number, hx: number, hz: number, yaw: number, y0?: number, y1?: number }} Box
@@ -52,6 +52,7 @@ export const ISLE_LIMITS = /** @type {const} */ ({
  * @typedef {{
  *   entries: IsleEntry[],
  *   west: WestIsleMeta[],
+ *   wonders?: IsleEntry[],
  *   boats: IsleBoat[],
  *   covers: (x: number, z: number) => boolean,
  * }} IslesData
@@ -67,6 +68,7 @@ export const ISLE_DEFS = [
   { id: 'marina-bay', name: 'MARINA BAY', jp: 'マリーナベイ', at: [950, 2950], yardNear: [968, 3062], kind: 'ic', group: 'west', waterMode: 'basin', halfLong: 260, halfWide: 230, coverRx: 220, coverRz: 240 },
   { id: 'umihotaru', name: 'UMIHOTARU SERVICE AREA', jp: '海ほたるSA', at: [-65, 2997], yardNear: [-135, 3019], kind: 'rest', group: 'west', waterMode: 'ocean', halfLong: 265, halfWide: 128, coverRx: 145, coverRz: 280 },
   { id: 'shirahama-outlets', name: 'SHIRAHAMA OUTLETS', jp: '白浜アウトレット', at: [-1080, 3000], yardNear: [-1062, 3112], kind: 'ic', group: 'west', waterMode: 'ocean', halfLong: 350, halfWide: 345, coverRx: 370, coverRz: 370 },
+  { id: 'isla-tala', name: 'ISLA TALA', jp: 'タラの小島', at: [-2151, 3327], yardNear: [-2151, 3327], kind: 'rest', group: 'west', waterMode: 'ocean', halfLong: 265, halfWide: 128, coverRx: 145, coverRz: 280 },
   { id: 'container-isle', name: 'MINATO CONTAINER ISLE', jp: '湊コンテナ島', at: [-3640, 3850], yardNear: [-3715, 3844], kind: 'rest', group: 'west', waterMode: 'ocean', halfLong: 265, halfWide: 128, coverRx: 145, coverRz: 280 },
   { id: 'gas-terminal', name: 'MINATO GAS TERMINAL', jp: '湊ガスターミナル', at: [-4090, 3000], yardNear: [-4090, 3072], kind: 'rest', group: 'west', waterMode: 'ocean', halfLong: 265, halfWide: 128, coverRx: 145, coverRz: 280 },
 ];

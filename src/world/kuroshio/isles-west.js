@@ -235,6 +235,51 @@ function outlets(ground) {
   return s.done();
 }
 
+/** TALA's own island: huts on stilts, a chapel, a court where somebody always plays, boats drawn up, palms. @param {any} ground */
+function islaTala(ground) {
+  const s = site(ground, 'isla-tala', 0x51a716, 2.2, 'harbor');
+  const { e, find, sea } = s;
+  const chapel = find(8, 13, [56, -60]);
+  if (chapel) {
+    addLocalBox(e, chapel[0], chapel[1], 6, 11, 0, e.y - 0.5, e.y + 14);
+    addLocalLight(e, chapel[0], e.y + 5, chapel[1] - 14, [2.4, 2, 1.2], 26);
+  }
+  const court = find(9, 15.5, [-56, 40]);
+  if (court) {
+    e.pads.push({ lx: court[0], lz: court[1], w: 16, d: 29, yaw: 0, y: 0.06, kind: 'concrete' });
+    for (const k of [-1, 1]) { addLocalCircle(e, court[0], court[1] + k * 14.6, 0.4, e.y - 0.3, e.y + 4.5); addLocalLight(e, court[0] + k * 8.6, e.y + 8, court[1], [2.4, 2.4, 2.1], 24, 1); }
+  }
+  /** @type {[number, number, number][]} */
+  const huts = [];
+  for (const w of /** @type {P[]} */ ([[60, 10], [60, 32], [60, 56], [60, 80], [-60, -20], [-60, -44], [-60, -70], [-60, 90], [-60, 112], [60, -110]])) {
+    const p = find(4.4, 4, w);
+    if (!p) continue;
+    huts.push([p[0], p[1], p[0] < 0 ? 1 : -1]);
+    addLocalBox(e, p[0], p[1], 3.4, 3, 0, e.y - 0.5, e.y + 7);
+    if (huts.length % 2) addLocalLight(e, p[0] + (p[0] < 0 ? 5 : -5), e.y + 3.2, p[1], [2.1, 1.5, 0.8], 15);
+  }
+  /** @type {P[]} */
+  const racks = [];
+  for (const w of /** @type {P[]} */ ([[52, 120], [52, 136], [-52, 146], [-52, 162]])) {
+    const p = find(7, 5.4, w);
+    if (!p) continue;
+    racks.push(p);
+    addLocalBox(e, p[0], p[1], 6, 0.8, 0, e.y - 0.5, e.y + 1.7);
+  }
+  house(s, [50, -20], { w: 11, d: 7, h: 3.8, yaw: Math.PI / 2, kind: 'kiosk', wall: 0x4ab0a0, roof: 0xa8483a, trim: 0xf0c040, lit: 0xffd890 });
+  house(s, [-50, 70], { w: 12, d: 7, h: 4, yaw: Math.PI / 2, kind: 'shed', wall: 0xe88a5a, roof: 0x8a8f94, trim: 0x2f7aa0, lit: 0xffe0a0 });
+  lamps(s, [[-44, -60], [-44, 10], [-44, 130], [44, -90], [44, 44], [44, 100]], 5, 0xffe0a8, [1.7, 1.4, 0.8]);
+  plants(s, Array.from({ length: 26 }, (_, i) => /** @type {P} */ ([(i % 2 ? 1 : -1) * (46 + (i % 3) * 14), -170 + (i >> 1) * 28])), 'palm');
+  // Flags from side to side, as for a fiesta.
+  const [q0, q1] = [sea(1, 40), sea(-1, -30)];
+  /** @type {P[]} */
+  const afloat = [];
+  if (q0) afloat.push([q0 + 8, 30], [q0 + 11, 48], [q0 + 7, 66]);
+  if (q1) afloat.push([-q1 - 8, -20], [-q1 - 10, -40]);
+  e.props = { chapel, court, huts, racks, afloat };
+  return s.done();
+}
+
 /** A harbor for yachts, a hotel like a sail, a small lighthouse. @param {any} ground */
 function marinaBay(ground) {
   const s = site(ground, 'marina-bay', 0x51a715, 0.8, 'harbor');
@@ -272,4 +317,4 @@ function marinaBay(ground) {
   return s.done();
 }
 
-registerWestPlacer((/** @type {any} */ ground) => [marinaBay, umihotaru, outlets, containerIsle, gasTerminal].map((make) => make(ground)));
+registerWestPlacer((/** @type {any} */ ground) => [marinaBay, umihotaru, outlets, containerIsle, islaTala, gasTerminal].map((make) => make(ground)));

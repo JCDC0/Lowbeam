@@ -25,7 +25,7 @@ await import('../src/world/build-isles-west.js');
 const { GeoAcc } = await import('../src/world/build-temple.js');
 
 const EAST_IDS = ['wind-farm', 'fish-market', 'sea-shrine', 'ferry-port', 'seaside-park'];
-const WEST_IDS = ['marina-bay', 'umihotaru', 'shirahama-outlets', 'container-isle', 'gas-terminal'];
+const WEST_IDS = ['marina-bay', 'umihotaru', 'shirahama-outlets', 'container-isle', 'isla-tala', 'gas-terminal'];
 
 const ground = new Ground();
 const into = { circles: [], boxes: [], solidBoxes: [], lights: [] };
@@ -55,10 +55,10 @@ function assertMeshFinite(mesh, label) {
   }
 }
 
-test('ISLE_DEFS exposes all 10 islands and west metadata without touching Kurogane', () => {
-  assert.equal(ISLE_DEFS.length, 10);
+test('ISLE_DEFS exposes all 11 islands and west metadata without touching Kurogane', () => {
+  assert.equal(ISLE_DEFS.length, 11);
   assert.deepEqual(data.entries.map((e) => e.id).sort(), [...EAST_IDS, ...WEST_IDS].sort());
-  assert.deepEqual(data.west.map((w) => w.id), WEST_IDS);
+  assert.deepEqual(data.west.map((w) => w.id).sort(), [...WEST_IDS].sort());
   for (const id of EAST_IDS) assert.equal(hasIsleBuilder(id), true);
   for (const id of WEST_IDS) assert.equal(hasIsleBuilder(id), true);
 });
@@ -105,7 +105,7 @@ test('placeIsles is deterministic', () => {
 });
 
 test('every island meets tri, light, glow, seawall, canopy, finiteness and theme rules', () => {
-  assert.equal(built.islands.length, 10);
+  assert.equal(built.islands.length, 11);
   for (const rec of built.islands) {
     const e = rec.entry;
     assert.ok(rec.nearTris > 1000 && rec.nearTris <= ISLE_LIMITS.nearTris, `${e.id} nearTris=${rec.nearTris}`);
@@ -255,6 +255,7 @@ test('every western island got what makes it: nothing was left out for want of r
   assert.ok(p['gas-terminal'].domes.length === 2 && p['gas-terminal'].balls.length >= 5 && p['gas-terminal'].flare && p['gas-terminal'].ship);
   assert.ok(p.umihotaru.liner && p.umihotaru.cutter && p.umihotaru.deck && p.umihotaru.towers.length === 2);
   assert.ok(p['shirahama-outlets'].squares.length === 2 && p['shirahama-outlets'].mall && p['shirahama-outlets'].pylon);
+  assert.ok(p['isla-tala'].chapel && p['isla-tala'].court && p['isla-tala'].huts.length >= 7 && p['isla-tala'].racks.length >= 3 && p['isla-tala'].afloat.length >= 3);
   assert.ok(p['marina-bay'].basin && p['marina-bay'].hotel && p['marina-bay'].light);
   for (const [id, at] of [['container-isle', p['container-isle'].ship], ['gas-terminal', p['gas-terminal'].ship]]) {
     const e = data.entries.find((q) => q.id === id);
@@ -263,4 +264,33 @@ test('every western island got what makes it: nothing was left out for want of r
       assert.ok(ground.hf.at(x, z) < -0.5, `${id}: the ship is aground, ${ground.hf.at(x, z).toFixed(1)}`);
     }
   }
+});
+
+test('the big buildings all find room, on dry and nearly level ground, off every road, and no house stands in them', async () => {
+  const { WONDERS } = await import('../src/world/kuroshio/wonders.js');
+  await import('../src/world/build-wonders.js');
+  const w = scatterWorld(ground);
+  const { wonders } = w.harbors.isles;
+  assert.deepEqual(wonders.map((e) => e.id), WONDERS.map((d) => d.id));
+  for (const e of wonders) {
+    const { hx, hz, foot } = e.props;
+    assert.ok(foot < 8.5, `${e.id} foot ${foot}`);
+    for (const r of ground.roads.roads) {
+      for (const [lx, lz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz], [0, 0], [hx, 0], [-hx, 0], [0, hz], [0, -hz]]) {
+        const [x, z] = isleToWorld(e, lx, lz);
+        const h = r.path.nearest(x, z);
+        assert.ok(Math.hypot(h.x - x, h.z - z) > r.hwAt(h.s) + 2.5, `${e.id} on ${r.id}`);
+      }
+    }
+    for (const list of [w.buildings, w.trees]) {
+      const hit = list.filter((b) => {
+        const [dx, dz] = [b.x - e.x, b.z - e.z];
+        return Math.abs(dx * e.vx + dz * e.vz) < hx && Math.abs(dx * e.ux + dz * e.uz) < hz;
+      });
+      assert.equal(hit.length, 0, `${e.id}: ${hit.length} inside`);
+    }
+  }
+  const b = buildIsles({ entries: [], west: [], boats: [], wonders, covers: () => false }, null, null);
+  assert.ok(b.islands.length === wonders.length && b.islands.every((r) => r.nearTris > 1000 && r.nearTris < 20000 && r.farTris > 50 && r.farTris < 2000));
+  b.dispose();
 });

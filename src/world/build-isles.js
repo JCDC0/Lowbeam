@@ -1451,7 +1451,7 @@ export function buildIsles(data, grid = null, oceanUniforms = null) {
   /** @type {THREE.Texture[]} */
   const ownedTex = [];
 
-  for (const entry of data.entries) {
+  for (const entry of [...data.entries, ...(data.wonders ?? [])]) {
     const fn = BUILDERS[entry.id];
     if (!fn) continue;
     const g = new GeoAcc();

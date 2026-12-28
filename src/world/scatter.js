@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks, stretched } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanamachi, placeHanbit, placeHarbors, placeIsles, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanamachi, placeHanbit, placeHarbors, placeIsles, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside, placeWonders } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -300,6 +300,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const okuyama = placeOkuyama ? placeOkuyama(ground, circles, boxes, lights, landmarks) : null;
   const resort = placeResort ? placeResort(ground, circles, boxes, lights) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
+  // Last of all that is built, since they look for free ground and take houses away.
+  if (placeWonders && isles) isles.wonders = placeWonders(ground, buildings, { circles, boxes, solidBoxes, lights });
   if (kuroshio) placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signals, vending);
   if (!kuroshio) vending = filterVending(vending, buildings, ground, boxes, lights);
   for (const b of buildings) {
@@ -324,7 +326,10 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || !!isles?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || !!isles?.covers(x, z) || !!isles?.wonders?.some((e) => {
+    const [dx, dz] = [x - e.x, z - e.z];
+    return Math.abs(dx * e.vx + dz * e.vz) < e.props.hx + 15 && Math.abs(dx * e.ux + dz * e.uz) < e.props.hz + 15;
+  }) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];

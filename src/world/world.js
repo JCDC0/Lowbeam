@@ -44,6 +44,7 @@ import { buildPagoda } from './build-pagoda.js';
 import { buildTemple } from './build-temple.js';
 import { buildIsles } from './build-isles.js';
 import './build-isles-west.js';
+import './build-wonders.js';
 import { ScreenView } from './build-screen.js';
 import { WatersideView } from './build-waterside.js';
 import { LandformsView } from './build-landforms.js';
