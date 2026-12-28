@@ -18,6 +18,7 @@ const { LOTS, ROADS, STATIONS, WATER_LEVEL, cityStyle } = layout;
 const APRONS = /** @type {any} */ (layout).APRONS || [];
 const PORTS = /** @type {any[]} */ (/** @type {any} */ (layout).PORTS || []);
 const TOWN_REACH = /** @type {any} */ (layout).TOWN_REACH || 0;
+const markLandforms = /** @type {((ground: Ground) => void) | null} */ (/** @type {any} */ (layout).markLandforms || null);
 const RIVERS = /** @type {any[]} */ (/** @type {any} */ (layout).RIVERS || []);
 const LAKES = /** @type {any[]} */ (/** @type {any} */ (layout).LAKES || []);
 const FALLS = /** @type {any[]} */ (/** @type {any} */ (layout).FALLS || []);
@@ -407,7 +408,7 @@ export class Ground {
         let target = h;
         let surf = TERRAIN.grass;
         let fordRoad = false;
-        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT)) {
+        if (near[j * n + i] && this.roads.influence(x, z, FLAT + BLEND, inf, h, FLAT) && !(/** @type {any} */ (inf.road.def).noCarve)) {
           w = 1 - smoothstep(FLAT, FLAT + BLEND, inf.edge);
           // A lifted road stops shaping the ground once it is clear of it: that is the viaduct.
           if ((inf.lift || 0) > 0.5) w *= 1 - smoothstep(ELEVATED, ELEVATED + 1.6, inf.h - h);
@@ -450,6 +451,7 @@ export class Ground {
       }
     }
     this.cutFords();
+    if (markLandforms) markLandforms(this);
     // Steep, untouched ground reads as rock.
     for (let j = 1; j < n - 1; j++) {
       for (let i = 1; i < n - 1; i++) {

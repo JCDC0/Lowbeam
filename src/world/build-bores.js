@@ -747,6 +747,7 @@ function capHolePerimeter(b, ground, portals) {
     const z0 = hf.vz(Math.floor(key / hf.n));
     const away = (/** @type {Portal} */ p) => Math.hypot(x0 + hf.cell / 2 - p.x, z0 + hf.cell / 2 - p.z);
     const pt = portals.reduce((a, c) => (away(c) < away(a) ? c : a));
+    if (/** @type {any} */ (pt.road.def).cave) continue;
     const [fx, fz] = [Math.sin(pt.yaw), Math.cos(pt.yaw)];
     const wide = pt.hw + BORE.wall + 0.4;
     for (let x = x0; x < x0 + hf.cell - 1e-6; x += CAP_STEP) {
@@ -807,6 +808,7 @@ export function buildBores(ground, grid) {
   }
 
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).cave) continue;
     const jp = /** @type {any} */ (road.def).jp || AREA_JP[road.name] || '';
     const lanes = road.def.lanes || 2;
     const twoWay = !road.def.oneway && lanes % 2 === 0;

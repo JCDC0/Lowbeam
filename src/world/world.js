@@ -42,6 +42,7 @@ import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
 import { buildTemple } from './build-temple.js';
 import { WatersideView } from './build-waterside.js';
+import { LandformsView } from './build-landforms.js';
 import { OkuyamaView } from './build-okuyama.js';
 import { WatersView } from './build-waters.js';
 import { ResortView } from './build-resort.js';
@@ -224,6 +225,10 @@ export class World {
       w.add(w.waterside.group);
       w.groundChunks.push(...w.waterside.places);
     }
+    if (w.scatter.landforms) {
+      w.landforms = new LandformsView(w.scatter.landforms, w.grid);
+      w.root.add(w.landforms.group);
+    }
     if (w.scatter.okuyama) w.add((w.okuyama = new OkuyamaView(w.scatter.okuyama, models, w.grid)).group);
     if (w.ground.waters && (w.ground.waters.rivers.length || w.ground.waters.lakes.length || w.ground.waters.falls.length)) {
       w.root.add((w.waters = new WatersView(w.ground.waters, w.grid)).group);
@@ -339,6 +344,8 @@ export class World {
     this.streetLife = null;
     /** @type {WatersideView | null} */
     this.waterside = null;
+    /** @type {LandformsView | null} */
+    this.landforms = null;
     /** @type {ReturnType<typeof buildTemple> | null} */
     this.temple = null;
     /** @type {BreakerView | null} */
@@ -496,6 +503,7 @@ export class World {
     this.okuyama?.step(dt);
     this.waters?.step(dt);
     this.waterside?.step(dt);
+    this.landforms?.step(dt);
     this.resort?.step(dt);
   }
 
@@ -535,6 +543,7 @@ export class World {
     this.landmarks?.update(p, this.look.lamp);
     this.okuyama?.update(camera, this.look);
     this.waters?.update(camera, this.look);
+    this.landforms?.update(camera, this.look);
     this.resort?.update(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);
     else this.key.position.set(...this.look.lightDir).add(this.key.target.position);

@@ -464,6 +464,10 @@ export const placeTala = null;
 export const placeRyumon = null;
 /** Nor anything built at its water (`kuroshio/waterside.js`). @type {typeof import('./kuroshio/waterside.js').placeWaterside | null} */
 export const placeWaterside = null;
+/** Nor coastal and mountain landforms (`kuroshio/landforms.js`). @type {typeof import('./kuroshio/landforms.js').placeLandforms | null} */
+export const placeLandforms = null;
+/** Nor heightfield surface overrides for landform scars. @type {((ground: import('./ground.js').Ground) => void) | null} */
+export const markLandforms = null;
 /** Nor any high country (`kuroshio/okuyama.js`). @type {typeof import('./kuroshio/okuyama.js').placeOkuyama | null} */
 export const placeOkuyama = null;
 /** Nor a resort (`kuroshio/resort.js`). @type {typeof import('./kuroshio/resort.js').placeResort | null} */

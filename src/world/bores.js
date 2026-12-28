@@ -272,6 +272,7 @@ export function borePoolCandidates(ground) {
   /** @type {(BakeLight & { alt: boolean })[]} */
   const out = [];
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).cave) continue;
     for (const b of road.bores) {
       const stations = boreLampStations(b.from, b.to);
       stations.forEach((s, i) => {
@@ -293,6 +294,7 @@ export function borePoolCandidates(ground) {
     }
   }
   for (const pt of ground.portals || []) {
+    if (/** @type {any} */ (pt.road.def).cave) continue;
     const fx = Math.sin(pt.yaw);
     const fz = Math.cos(pt.yaw);
     const rx = Math.cos(pt.yaw);
