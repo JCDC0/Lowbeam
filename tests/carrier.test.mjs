@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CARRIER, Carrier, DropSchedule, LOADS, loadFor, loadName, planDrop, lowerRange } from '../src/police/carrier.js';
+import { CARRIER, Carrier, DropSchedule, LOADS, loadFor, planDrop, lowerRange } from '../src/police/carrier.js';
 import { UNIT_BY_ID } from '../src/police/units.js';
 import { wrapAngle } from '../src/core/mathx.js';
 
@@ -402,8 +402,6 @@ test('the loads grow with the heat, come in turns, and never hold more cars than
   assert.equal(new Set([0, 1, 2].map((n) => loadFor(5, n).join())).size, 3);
   assert.equal(loadFor(5, 3).join(), loadFor(5, 0).join());
   assert.equal(loadFor(3, 0, 2).length, 2);
-  assert.equal(loadName(loadFor(5, 0)), '2 CHARGERS + 2 INTERCEPTORS');
-  assert.equal(loadName(['police']), '1 PATROL CAR');
 });
 
 test('carrier replans once then aborts with the cars still on it', () => {

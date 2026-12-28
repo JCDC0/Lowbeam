@@ -24,22 +24,11 @@ export const LOADS = {
   8: [['police-heavy', 'police-heavy', 'police-int', 'police-int'], ['police-muscle', 'police-muscle', 'police-muscle', 'police-muscle'], ['police-int', 'police-int', 'police-int', 'police-int']],
 };
 
-const LOAD_NAMES = /** @type {Record<string, string>} */ ({ police: 'PATROL CARS', 'police-fast': 'UNMARKED CARS', 'police-int': 'INTERCEPTORS', 'police-muscle': 'CHARGERS', 'police-heavy': 'RHINOS' });
-
 /** The load for a heat and a turn, no more cars than are left. @param {number} heat @param {number} turn @param {number} [left] */
 export function loadFor(heat, turn, left = 4) {
   const h = clamp(Math.floor(heat), 3, 8);
   const list = LOADS[h === 7 ? 6 : h];
   return list[turn % list.length].slice(0, Math.max(0, left));
-}
-
-/** A load in words, for the banner. @param {string[]} load */
-export function loadName(load) {
-  return [...new Set(load)].map((k) => {
-    const n = load.filter((o) => o === k).length;
-    const name = LOAD_NAMES[k] ?? 'CARS';
-    return `${n} ${n === 1 ? name.slice(0, -1) : name}`;
-  }).join(' + ');
 }
 
 /** Tuned flight, planning and scheduling constants for the carrier. */

@@ -5,9 +5,9 @@
 
 /**
  * `fade` is how much of a full load is gone a second while nothing adds to it, `hurt` the hull a full load takes a second, `floor` the hull it leaves,
- * `bottle` the load of a whole bottle of nitrous, and `clean` what is left of that by the levels of the garage's bottle and the nitrous items together.
+ * `bottle` the load of a whole bottle of nitrous at low and at high revs and `revs` the shares of the redline between which it climbs (Jc: only near the redline is it heavy), and `clean` what is left of that by the levels of the garage's bottle and the nitrous items together.
  */
-export const POISON = { fade: 0.055, hurt: 0.014, floor: 0.1, bottle: 0.4, clean: [1, 0.7, 0.45, 0.2, 0] };
+export const POISON = { fade: 0.055, hurt: 0.014, floor: 0.1, bottle: [0.06, 1.2], revs: [0.82, 0.95], clean: [1, 0.7, 0.45, 0.2, 0] };
 
 /** OIL BURNER (Jc): the engine drinks the smoke. `wear` is the engine health a full load takes a second, `worst` the damage it stops at. */
 export const BURNER = { wear: 0.022, worst: 0.75 };
@@ -19,10 +19,10 @@ export function addPoison(s, load) {
 
 /**
  * One step: what the nitrous adds, what fades, what it costs the hull. It never ends the car by itself.
- * @param {any} s vehicle state @param {number} dt @param {number} [leak] load a second from the weapons
+ * @param {any} s vehicle state @param {number} dt @param {number} [leak] load a second from the weapons @param {number} [revs] the engine's, as a share of its redline
  * @returns {number} how hard oil drips from the exhaust now, 0 to 1
  */
-export function stepPoison(s, dt, leak = 0) {
+export function stepPoison(s, dt, leak = 0, revs = 1) {
   const run = s.run;
   const half = !!(run?.flame?.half && s.blast);
   const bottle = s.tune?.bottle ?? 8;
@@ -30,7 +30,9 @@ export function stepPoison(s, dt, leak = 0) {
   const lv = Math.min(4, Math.max(0, Math.round((bottle - 8) / 1.6) + (run?.n2oClean ?? 0)));
   const lo = Math.floor(lv);
   const clean = POISON.clean[lo] + (POISON.clean[Math.min(4, lo + 1)] - POISON.clean[lo]) * (lv - lo);
-  const nitrous = s.n2oOn ? (POISON.bottle / (bottle * (run?.n2oTime ?? 1))) * (half ? 0.5 : 1) * clean : 0;
+  const [low, high] = POISON.bottle;
+  const hot = Math.min(1, Math.max(0, (revs - POISON.revs[0]) / (POISON.revs[1] - POISON.revs[0])));
+  const nitrous = s.n2oOn ? ((low + (high - low) * hot) / (bottle * (run?.n2oTime ?? 1))) * (half ? 0.5 : 1) * clean : 0;
   const more = nitrous + leak;
   if (more > 0) addPoison(s, more * dt);
   else s.poison = Math.max(0, (s.poison ?? 0) - POISON.fade * dt);

@@ -141,14 +141,14 @@ export function takedownBanner(state, bounty, name, now) {
 }
 
 /**
- * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, off?: number, pursuit?: boolean, leave?: boolean, parked?: boolean, quarry?: boolean }} UnitSight
+ * @typedef {{ id: number, x: number, z: number, yaw: number, d: number, clear: boolean, kind?: string, vx?: number, vz?: number, pursuit?: boolean, leave?: boolean, parked?: boolean, quarry?: boolean }} UnitSight
  *   every live unit: its distance to the player, whether nothing stands between them, its velocity,
  *   `off` its angle from the camera's view direction (for `seen`), `pursuit` whether it is in the chase
  * @typedef {{
  *   player: { x: number, z: number, speed: number, vx?: number, vz?: number },
  *   units: UnitSight[],
  *   limit?: number, patrols?: number,
- *   heliSees?: boolean, heliSights?: { d: number, off: number, covered: boolean }[],
+ *   heliSees?: boolean,
  *   heliFuel?: 'low' | 'leaving' | null,
  *   toll?: number | null, duel?: boolean, hitPolice?: number, hitWhy?: string, wrecked?: number, destroyed?: string[],
  *   hiding?: boolean | number, totaled?: boolean, money?: number,
@@ -161,8 +161,7 @@ export function takedownBanner(state, bounty, name, now) {
  *   `toll` is the km/h of a toll gate crossed this frame (one event, not a state), `hitPolice`
  *   yen of damage to police cars this frame, `wrecked` civilians wrecked, `destroyed` the kind of
  *   every unit destroyed this frame (each pays its bounty, counts as taken out and adds a little
- *   heat), `planBlock` plans a roadblock on the player's route (or null), `heliSights` are the
- *   helicopters as the player may see them (distance, view angle, under a roof), `heliFuel` is
+ *   heat), `planBlock` plans a roadblock on the player's route (or null), `heliFuel` is
  *   `fuelWarning` of the pursuit's helicopters and `pickStation` picks the station a resupply
  *   batch leaves from (the Drive's `StationBoard`).
  * @typedef {{
@@ -208,22 +207,8 @@ export const NEAR_MISS = { range: 3.8, speed: 22, oncoming: 2.6 };
 export const ASSIGNED_BY_HEAT = [0, 10, 20, 35, 50, 60, 70, 80, 90, 100, 120];
 /** The minute the resupply takes once the pool runs low (B5): the clock of the pursuit HUD. */
 export const RESUPPLY_TIME = 60;
-/** A unit of a kind within this far of the player, clear of obstructions, counts as seen (C7). */
-export const SEEN_RANGE = 120;
-/** The helicopter counts as seen this far out (C7). */
-export const HELI_SEEN_RANGE = 400;
 /** A thing is in the view within this angle of the camera's direction (C7). */
 export const VIEW_HALF = (70 * Math.PI) / 180;
-
-/**
- * Whether one thing is in the player's sight this frame: near enough, visible (a clear line for a
- * unit, no roof over a helicopter) and inside the camera's view.
- * @param {number} d distance to the player @param {number} off angle from the view direction
- * @param {boolean} visible @param {number} range
- */
-export function inSight(d, off, visible, range) {
-  return visible && d < range && Math.abs(off) <= VIEW_HALF;
-}
 
 export class PoliceDirector {
   /** @param {{ rand?: () => number }} [opts] */
@@ -255,8 +240,6 @@ export class PoliceDirector {
     this.resupplyStation = '';
     /** Whether a low point may start a resupply clock. */
     this.resupplyArmed = true;
-    /** The kinds in the player's sight this pursuit (C7's `seen`). @type {Set<string>} */
-    this.seenKinds = new Set();
     /** @type {any} the standing roadblock. */
     this.roadblock = null;
     /** @type {any} its spike strip. */
@@ -301,7 +284,14 @@ export class PoliceDirector {
     let nearMiss = false;
     let onScene = 0;
     for (const u of w.units) {
-      if (u.quarry) continue;
+      // One that is after a racer has eyes too (Jc): it notices the player like a patrol, and counts for nothing else.
+      if (u.quarry) {
+        if (!unitSees(u, p, 'patrol', weather)) continue;
+        seen = true;
+        out.detect.watchers.push(u.id);
+        if (u.d < nearest) [nearest, watcher] = [u.d, u];
+        continue;
+      }
       onScene++;
       // Shaving past a unit fast enough is as good as hitting it.
       // One that comes the other way in the next lane passes at 3.2 m and is nobody's fault.
@@ -381,16 +371,6 @@ export class PoliceDirector {
       const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });
       if (this.heat.level > before) out.events.push({ type: 'heat', level: this.heat.level });
-      for (const u of w.units) {
-        if (u.quarry) continue;
-        // A unit with no view angle cannot be said to be in the camera's view (the Drive passes one).
-        if (!Number.isFinite(u.off)) continue;
-        if (inSight(u.d, /** @type {number} */ (u.off), !!u.clear, SEEN_RANGE)) this.seenKinds.add(u.kind || 'police');
-      }
-      for (const h of w.heliSights || []) {
-        if (!Number.isFinite(h.off)) continue;
-        if (inSight(h.d, h.off, !h.covered, HELI_SEEN_RANGE)) this.seenKinds.add('heli');
-      }
       // B5's resupply: a low point starts the clock's minute instead of adding cars at once. While
       // it runs one car is held on the player (the pool never counts the last one out) and no
       // patrol is pulled in; at 0:00 the sending station dispatches 25 % of the heat's pool.
@@ -478,7 +458,6 @@ export class PoliceDirector {
     this.resupplyKinds = [];
     this.resupplyStation = '';
     this.resupplyArmed = true;
-    this.seenKinds.clear();
     this.dropSchedule.reset();
     this.dropTurn = 0;
     const ev = /** @type {{ type: string, heat: number, why: string, speed?: number }} */ ({ type: 'start', heat: this.heat.level, why });
@@ -507,7 +486,6 @@ export class PoliceDirector {
     this.resupplyKinds = [];
     this.resupplyStation = '';
     this.resupplyArmed = true;
-    this.seenKinds.clear();
     this.dropSchedule.reset();
     this.dropTurn = 0;
     if (this.roadblock) out.clearRoadblock = true;
@@ -538,7 +516,6 @@ export class PoliceDirector {
       assigned: this.assigned,
       resupply: this.resupply > 0 ? this.resupply : null,
       coming: this.batch(),
-      seen: [...this.seenKinds],
       heliFuel: w.heliFuel ?? null,
     };
   }

@@ -11,7 +11,6 @@ import { damp, wrapAngle, clamp } from '../core/mathx.js';
 import { Impact } from './impact.js';
 
 export const VIEWS = /** @type {const} */ (['chase', 'car', 'hood', 'bumper', 'cockpit']);
-export const VIEW_NAMES = { chase: 'CHASE CAM', car: 'CAR CAM', hood: 'HOOD CAM', bumper: 'BUMPER CAM', cockpit: 'COCKPIT' };
 
 /**
  * The two cameras that follow the car from behind. `lean` is how far the camera swings

@@ -72,14 +72,13 @@ export const STATUS_RING = {
 };
 
 /**
- * One step of an icon's life in the row: it comes in when its kind has been seen and has units, stays
- * while it has units, rests `LEAVE_DELAY` seconds at 0 and then leaves; a kind that comes back with
- * units comes back in.
- * @param {{ in: boolean, zero: number }} state @param {boolean} seen @param {number} n @param {number} dt
+ * One step of an icon's life in the row: it is in while its kind has units, on camera or not (Jc), rests
+ * `LEAVE_DELAY` seconds at 0 and then leaves.
+ * @param {{ in: boolean, zero: number }} state @param {number} n @param {number} dt
  * @returns {{ in: boolean, zero: number }}
  */
-export function iconStep(state, seen, n, dt) {
-  if (n > 0) return { in: state.in || seen, zero: 0 };
+export function iconStep(state, n, dt) {
+  if (n > 0) return { in: true, zero: 0 };
   if (!state.in) return { in: false, zero: 0 };
   const zero = state.zero + dt;
   return zero >= LEAVE_DELAY ? { in: false, zero: 0 } : { in: true, zero };
@@ -316,9 +315,8 @@ export function layoutPursuit(view) {
     destroyedText: String(Math.min(99, view.disabled || 0)),
     kinds: KIND_ROW.map((kind) => {
       const n = Math.max(0, view.byKind?.[kind] ?? 0);
-      return { kind, n, seen: view.seen ? view.seen.includes(kind) : n > 0 };
+      return { kind, n };
     }),
-    heliSeen: view.seen ? view.seen.includes('heli') : (view.helis ?? (view.heli ? 1 : 0)) > 0,
     resupply: typeof view.resupply === 'number' ? { left: view.resupply, fill: clamp(view.resupply / RESUPPLY_SECONDS, 0, 1), text: clockText(view.resupply) } : null,
     fuel: view.heliFuel === 'low' || view.heliFuel === 'leaving' ? view.heliFuel : null,
     assignedText: view.assigned == null ? '--' : String(Math.max(0, Math.round(view.assigned))),
@@ -613,9 +611,8 @@ export function pursuitHud(parent) {
     }
     comingRim.style.strokeDashoffset = String(1 - (layout.resupply?.fill ?? 1));
 
-    const counts = [...layout.kinds.map((k) => ({ n: k.n, seen: k.seen })), { n: layout.helis, seen: layout.heliSeen }];
-    counts.forEach(({ n, seen }, i) => {
-      icons[i] = iconStep(icons[i], seen, n, stepDt);
+    [...layout.kinds.map((k) => k.n), layout.helis].forEach((n, i) => {
+      icons[i] = iconStep(icons[i], n, stepDt);
       const cell = cells[i];
       /** @type {HTMLElement} */ (cell.querySelector('em')).textContent = String(n);
       cell.classList.toggle('in', icons[i].in);

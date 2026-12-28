@@ -62,6 +62,7 @@ test('the dispatcher and the director are of one mind, in every drive', () => {
 });
 
 test('a broken car can leave the pump, and is mended there while F is held', () => {
+  drive.toPump(drive.world.scatter.stations[0]);
   const s = drive.car.state;
   const at = { x: s.x, z: s.z };
   s.tires[0] = 'flat';
@@ -183,41 +184,6 @@ test('police contact damage pays 100 yen per hit', () => {
   assert.equal(drive.police.pursuit.cost - baseCost, 200);
 });
 
-test('evading banner waits for heat 2, throttles to 20 s, and resets on start', () => {
-  const prevHeat = drive.police.heat.value;
-  const banners = [];
-  const orig = drive.banner;
-  drive.banner = (text, opts) => banners.push({ text, opts });
-  try {
-    provoke();
-    banners.length = 0;
-    drive.time = 10;
-    drive.police.heat.value = 1;
-    drive.policeEvent({ type: 'evading' });
-    assert.equal(banners.length, 0, 'no banner below heat 2');
-    drive.police.heat.value = 2;
-    drive.policeEvent({ type: 'evading' });
-    assert.equal(banners.length, 1);
-    assert.equal(banners[0].text, 'OUT OF SIGHT');
-    assert.equal(banners[0].opts.sub, `HIDE NOW, ENGINE OFF (${drive.keyOf('engine')})`);
-    assert.equal(banners[0].opts.tone, 'cool');
-    drive.time = 25;
-    drive.policeEvent({ type: 'evading' });
-    assert.equal(banners.length, 1, 'throttled inside 20 s');
-    drive.time = 30;
-    drive.policeEvent({ type: 'evading' });
-    assert.equal(banners.length, 2, 'shown again after 20 s');
-    drive.start(CARS[3], 0);
-    drive.police.heat.value = 2;
-    drive.time = 35;
-    drive.policeEvent({ type: 'evading' });
-    assert.equal(banners.length, 3, 'start resets the evade banner clock');
-  } finally {
-    drive.banner = orig;
-    drive.police.heat.value = prevHeat;
-  }
-});
-
 test('a garage with cheap tires says so and takes the lower price, for tires only', () => {
   const s = drive.car.state;
   const banners = [];
@@ -240,7 +206,7 @@ test('a garage with cheap tires says so and takes the lower price, for tires onl
   Object.assign(drive, { banner, bay, money });
 });
 
-test('stepHiding toasts once when baySeen turns true', () => {
+test('a car the police saw drive into a bay is not hidden in it', () => {
   const lot = drive.world.ground.lots.find((p) => p.lot.kind === 'hide' || p.lot.kind === 'hideout');
   assert.ok(lot, 'map has a lot with a bay');
   provoke();
@@ -253,34 +219,6 @@ test('stepHiding toasts once when baySeen turns true', () => {
   s.y = lot.h;
   drive.stepHiding(s);
   assert.equal(drive.baySeen, true);
-  assert.deepEqual(toasts.filter((t) => t === 'THEY SAW YOU GO IN'), ['THEY SAW YOU GO IN']);
-  drive.stepHiding(s);
-  assert.deepEqual(toasts.filter((t) => t === 'THEY SAW YOU GO IN'), ['THEY SAW YOU GO IN']);
-});
-
-test('two race starts within 60 s give one banner, none past 250 m, and start resets the clock', () => {
-  const banners = [];
-  const orig = drive.banner;
-  drive.banner = (text, opts) => banners.push({ text, opts });
-  try {
-    drive.time = 10;
-    drive.announceRace({ distance: 260, count: 4, roadName: 'MINATO' });
-    assert.equal(banners.length, 0, 'ignored past 250 m');
-    drive.announceRace({ distance: 250, count: 4, roadName: 'MINATO' });
-    assert.equal(banners.length, 1);
-    drive.time = 40;
-    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
-    assert.equal(banners.length, 1, 'second banner inside 60 s suppressed');
-    drive.time = 70;
-    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
-    assert.equal(banners.length, 2, 'shown again after 60 s');
-    drive.start(CARS[3], 0);
-    drive.time = 75;
-    drive.announceRace({ distance: 100, count: 4, roadName: 'MINATO' });
-    assert.equal(banners.length, 3, 'start resets the race banner clock');
-  } finally {
-    drive.banner = orig;
-  }
 });
 
 /** Takes a job of one kind where it waits. @param {string} cargo */
@@ -1384,16 +1322,16 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
     }
     drive.coasting = null;
   };
-  const weaponToasts = () => toasts.filter((t) => t === 'WEAPON CASE AHEAD').length;
+  const weaponDrops = () => drive.run.dropped;
   const looseWeapons = () => drive.boxes.list.filter((b) => !b.place && b.kind === 'weapon');
 
   freshRun();
   putOn('c1-f', 1000, 25);
   driveAlong(24);
-  assert.equal(weaponToasts(), 0);
+  assert.equal(weaponDrops(), 0);
   assert.equal(looseWeapons().length, 0);
   driveAlong(2);
-  assert.equal(weaponToasts(), 1, 'drops between 25 and 30 s');
+  assert.equal(weaponDrops(), 1, 'drops between 25 and 30 s');
   assert.equal(drive.run.dropped, 1);
   assert.equal(store.get('run', null).dropped, 1);
   assert.ok(looseWeapons().length >= 1, 'weapon case laid ahead on the road');
@@ -1405,23 +1343,23 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
 
   for (const b of looseWeapons()) b.y += 20;
   driveAlong(40);
-  assert.equal(weaponToasts(), 1, 'waits 45 s for the second drop');
+  assert.equal(weaponDrops(), 1, 'waits 45 s for the second drop');
   driveAlong(6);
-  assert.equal(weaponToasts(), 2);
+  assert.equal(weaponDrops(), 2);
   assert.equal(drive.run.dropped, 2);
   for (const b of looseWeapons()) b.y += 20;
   driveAlong(46);
-  assert.equal(weaponToasts(), 3);
+  assert.equal(weaponDrops(), 3);
   assert.equal(drive.run.dropped, 3);
   for (const b of looseWeapons()) b.y += 20;
   driveAlong(60);
-  assert.equal(weaponToasts(), 3, 'three at most per run');
+  assert.equal(weaponDrops(), 3, 'three at most per run');
 
   toasts.length = 0;
   freshRun({}, ['emp']);
   putOn('c1-f', 1000, 25);
   driveAlong(35);
-  assert.equal(weaponToasts(), 0, 'never with a weapon in a slot');
+  assert.equal(weaponDrops(), 0, 'never with a weapon in a slot');
   assert.equal(drive.run.dropped, 0);
 
   toasts.length = 0;
@@ -1429,7 +1367,7 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
   drive.run.add('parts');
   putOn('c1-f', 1000, 25);
   driveAlong(35);
-  assert.equal(weaponToasts(), 0, 'never with a box in the queue');
+  assert.equal(weaponDrops(), 0, 'never with a box in the queue');
   assert.equal(drive.run.dropped, 0);
 
   toasts.length = 0;
@@ -1438,7 +1376,7 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
   Object.defineProperty(drive.races, 'joined', { configurable: true, get: () => true });
   try {
     driveAlong(35);
-    assert.equal(weaponToasts(), 0, 'never in a race');
+    assert.equal(weaponDrops(), 0, 'never in a race');
     assert.equal(drive.run.dropped, 0);
   } finally {
     delete drive.races.joined;
@@ -1449,7 +1387,7 @@ test('an unarmed player gets a weapon case ahead after 25 s of driving, not with
   drive.run.dropped = 3;
   putOn('c1-f', 1000, 25);
   driveAlong(35);
-  assert.equal(weaponToasts(), 0, 'reloaded run at cap drops nothing');
+  assert.equal(weaponDrops(), 3, 'reloaded run at cap drops nothing');
   freshRun();
 });
 
@@ -1883,4 +1821,18 @@ test('run.day advances after a pursuit, a job, and a duel', () => {
   drive.stepDuel(1 / 60);
   assert.equal(drive.run.day, d0 + 3, 'finished duel advances day');
   freshRun();
+});
+
+test('a drive begins inside a hideout, the way out ahead, and the car drives out', () => {
+  drive.start(CARS[3], 0);
+  const s = drive.car.state;
+  assert.equal(drive.lotUnder('hideout')?.lot.kind, 'hideout');
+  const from = [s.x, s.z];
+  drive.traffic.agents.length = 0;
+  drive.coasting = null;
+  driver.pedals = { throttle: 1 };
+  run(2.5);
+  driver.pedals = {};
+  assert.ok(Math.hypot(s.x - from[0], s.z - from[1]) > 8, 'it is not stuck on anything');
+  assert.ok(s.hull > 0.98, `hull ${s.hull}`);
 });

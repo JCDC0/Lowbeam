@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.85.0 (2026-12-28)
+
+Jc's notes on 0.84.0.
+
+- The police by type are back: every kind in the pursuit shows at once with its count (before, only once it had been in front of the camera, and chasing police are behind the car). The numbers are 1.6 times as large and sit closer to their icons.
+- Police who chase a racer notice a player who speeds past within 60 m. The nearest three to six then turn on the player, and more as they pass.
+- Their packs no longer stand in the road: a car that changes lanes stops braking for the lane it leaves, and one that is stuck is given up at once. In heat 5 chases on four roads the share that crawls while the racer races on fell from 14 to 8 %.
+- Nitrous poisons the engine only near the redline, and there heavily: a full load in 7 s. At lower revs next to nothing.
+- Far fewer words: gone are the racers' chases, races one cannot join, the overheating advice, OUT OF SIGHT, reinforcements, helicopters that leave or come back, air drops, camera names, and what items did.
+- A drive begins inside a hideout, its door ahead.
+- Police cars and hunters no longer appear on the dead stubs behind a crossing, where they were gone the next moment.
+
 ## 0.84.0 (2026-12-28)
 
 HANAMACHI (Jc: a Japan style town), in the west of the city below the expressway.

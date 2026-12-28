@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PoliceDirector, RESUPPLY_TIME, SEEN_RANGE, HELI_SEEN_RANGE, VIEW_HALF, inSight } from '../src/police/director.js';
+import { PoliceDirector, RESUPPLY_TIME } from '../src/police/director.js';
 import { UNIT_BY_ID } from '../src/police/units.js';
 import { fuelWarning, HELI } from '../src/police/heli.js';
 import { TrafficSim } from '../src/traffic/sim.js';
@@ -127,29 +127,6 @@ test('the clock does not start again until the new cars have been on the scene',
   assert.equal(events(fresh, 'resupply').length, 1, 'once they have been on the scene a new low starts a new clock');
 });
 
-test('the kinds in the player\'s sight are marked seen, and the mark resets at the end', () => {
-  const dir = new PoliceDirector({ rand: () => 0.3 });
-  run(dir, 3, (t) => world({ x: 0, z: -20 + (170 / 3.6) * t * 0.2, speed: 170 / 3.6 }, [{ x: 8, z: 0, yaw: Math.PI, pursuit: true, kind: 'police-fast' }]));
-  assert.ok(dir.active);
-  const o = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, [
-    { x: 40, z: 0, kind: 'police-heavy', off: 0.2, pursuit: true },
-    { x: 40, z: 500, kind: 'police-int', off: 0, pursuit: true },
-    { x: 50, z: 0, kind: 'police-fast', off: 1.8, pursuit: true },
-  ], { heliSights: [{ d: 200, off: 0.2, covered: false }] }));
-  assert.deepEqual([...o.view.seen].sort(), ['heli', 'police-heavy'], 'only what is in view, and the helicopter');
-  run(dir, 95, () => world({ x: 0, z: 9000, speed: 40 }, [{ x: 0, z: 8000, clear: false, pursuit: true }]));
-  assert.equal(dir.seenKinds.size, 0, 'the sight mark resets when the chase ends');
-});
-
-test('a unit counts as seen within its range, clear of obstructions and in the view', () => {
-  assert.ok(inSight(119, 1, true, SEEN_RANGE));
-  assert.equal(inSight(SEEN_RANGE + 1, 0, true, SEEN_RANGE), false, 'a unit past 120 m is not seen');
-  assert.equal(inSight(50, 0, false, SEEN_RANGE), false, 'behind a building it is not seen');
-  assert.equal(inSight(50, VIEW_HALF + 0.1, true, SEEN_RANGE), false, 'behind the camera it is not seen');
-  assert.ok(inSight(399, 0, true, HELI_SEEN_RANGE), 'the helicopter is seen to 400 m');
-  assert.equal(inSight(200, 0, false, HELI_SEEN_RANGE), false, 'a helicopter under a roof is not seen');
-});
-
 test('a bust in the middle of the clock stops it and the pool is not refilled', () => {
   const dir = new PoliceDirector({ rand: () => 0.3 });
   low(dir, [{ x: 0, z: -30, pursuit: true }], 4);
@@ -159,13 +136,6 @@ test('a bust in the middle of the clock stops it and the pool is not refilled', 
   assert.equal(events(bust, 'reinforcements').length, 0, 'nothing is dispatched');
   assert.equal(dir.resupply, 0, 'the clock is stopped');
   assert.equal(dir.assigned, before, 'and the pool keeps what it had');
-});
-
-test('the kinds in view at the low point are marked seen', () => {
-  const dir = new PoliceDirector({ rand: () => 0.3 });
-  const units = [{ x: 0, z: -30, pursuit: true, off: 0 }, { x: 0, z: -50, pursuit: true, off: 0.4 }];
-  const first = low(dir, units, 4);
-  assert.deepEqual([...first.view.seen].sort(), ['police'], 'the cruisers in view are marked');
 });
 
 test('the pump by the helicopter: low on fuel, then leaving, then nothing', () => {
@@ -246,13 +216,4 @@ test('the HUD still gets the clock and the bar on an emptied road', () => {
   assert.ok(last.view, 'the view stays up while the clock runs');
   assert.equal(last.view.units, 0, 'with every unit gone');
   assert.ok(last.view.resupply > 40 && last.view.resupply < 55, 'and the seconds left on the clock');
-});
-
-test('a kind once in sight stays seen after it leaves the view', () => {
-  const dir = new PoliceDirector({ rand: () => 0.3 });
-  const v = 170 / 3.6;
-  run(dir, 3, (t) => world({ x: 0, z: -20 + v * t * 0.2, speed: v }, [{ x: 40, z: 0, off: 0, pursuit: true, kind: 'police-heavy' }]));
-  assert.ok(dir.active);
-  const gone = dir.update(DT, world({ x: 0, z: 0, speed: 30 }, [{ x: 40, z: 0, off: 3, pursuit: true, kind: 'police-heavy' }]));
-  assert.deepEqual(gone.view.seen, ['police-heavy'], 'the mark stays after the unit leaves the camera');
 });

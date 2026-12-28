@@ -11,7 +11,7 @@ import { plankKnocks } from './vehicles/surfaces.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { holdRoad } from './vehicles/road-hold.js';
-import { CameraRig, VIEW_NAMES } from './render/cameras.js';
+import { CameraRig } from './render/cameras.js';
 import { setPoolLight } from './render/pools.js';
 import { Minimap } from './ui/minimap.js';
 import { store } from './core/store.js';
@@ -48,7 +48,7 @@ import { padPoint } from './world/scatter.js';
 import { clamp, wrapAngle } from './core/mathx.js';
 import { createGauges, stepGauges } from './vehicles/gauges.js';
 import { rockRide } from './vehicles/ride.js';
-import { BURN_OUT, repairCost, repairEngine, TEMP_MAX, TEMP_RED } from './vehicles/thermal.js';
+import { BURN_OUT, repairCost, repairEngine, TEMP_MAX } from './vehicles/thermal.js';
 import { refillCost } from './vehicles/nitrous.js';
 import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { HideoutDoors } from './world/doors.js';
@@ -94,7 +94,7 @@ import { hitSpikes, planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { AIR_STRIP, AirStrips } from './police/air-strip.js';
 import { PursuitView } from './police/pursuit-view.js';
-import { bayAt, lotBays } from './world/lots.js';
+import { bayAt, floorOf, lotBays, lotFrame, toWorld } from './world/lots.js';
 import { pursuitClockText } from './ui/pursuit.js';
 import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
@@ -102,7 +102,7 @@ import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
 import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
-import { Carrier, loadName, planDrop, planRunningDrop, walkForward } from './police/carrier.js';
+import { Carrier, planDrop, planRunningDrop, walkForward } from './police/carrier.js';
 import { heatColor } from './police/heat.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
@@ -325,7 +325,6 @@ export class Drive {
     this.fueled = 0;
     this.repairTimer = 0;
     this.blowsSeen = 0;
-    this.hotWarned = false;
     this.areaTimer = 0;
     this.onPass = false;
     /** @type {Duel | null} the duel in progress, null when none. */
@@ -409,7 +408,6 @@ export class Drive {
     this.raceEnd = '';
     this.raceEndTimer = 0;
     this.raceBannerAt = -Infinity;
-    this.evadeHintAt = -Infinity;
     /** The race the player was last told about. @type {any} */
     this.toldRace = null;
     this.trafficView = new TrafficRenderer(world.root);
@@ -768,24 +766,16 @@ export class Drive {
     // C7's sight: a unit or a helicopter counts as seen inside the camera's view. The chase and
     // car cameras look along the rig's yaw, the others along the car's own.
     const yaw = this.rig.view === 'chase' || this.rig.view === 'car' ? this.rig.yaw : s.yaw;
-    /** Angle of (x, z) from the view direction. @param {number} x @param {number} z */
-    const offOf = (x, z) => wrapAngle(Math.atan2(x - s.x, z - s.z) - yaw);
     // Dark and silent, the player is a shape beside the road for whoever is not after them this moment.
     const dark = !s.ignition && s.speed < 1 && !this.baySeen && !(this.police.active && this.police.pursuit?.pstate === 'pursuit');
     const seenAt = dark ? DARK_SEEN[this.bay && !this.bay.lot.slope ? 'bay' : 'open'] : sightRange * (1 - this.arsenal.num('jammer').blind * this.jam);
-    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover && !a.quarry && !a.chase).map((a) => {
+    const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && !a.undercover).map((a) => {
       const d = Math.hypot(a.x - s.x, a.z - s.z);
       const clear = d < seenAt && Math.abs(a.y - s.y) < 6 && !this.traffic.fooled(a) && clearLine(a, s, this.sightSolid);
-      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, off: offOf(a.x, a.z), clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked' };
+      return { id: a.id, x: a.x, z: a.z, yaw: a.yaw, d, clear, kind: a.kind.id, vx: a.vx, vz: a.vz, leave: !!a.leave, parked: a.mode === 'parked', quarry: !!a.quarry || !!a.chase };
     });
     const road = this.world.ground.at(s.x, s.z, s.y).road;
     const helisUp = this.helis.filter((h, i) => i < this.helisUp);
-    const cover = this.world.rain?.cover;
-    const heliSights = helisUp.map((h) => ({
-      d: Math.hypot(h.x - s.x, h.z - s.z),
-      off: offOf(h.x, h.z),
-      covered: !!cover && cover.at(h.x, h.z) > h.y,
-    }));
 
     const hitWhy = happened.policeHit > 0
       ? 'ram'
@@ -800,7 +790,6 @@ export class Drive {
       limit: road?.def.limit ?? 100,
       patrols: this.traffic.patrolTarget,
       heliSees: helisUp.some((h) => h.spot.sees),
-      heliSights,
       heliFuel: fuelWarning(helisUp),
       toll: this.tollKmh,
       duel: !!this.duel || this.races.joined,
@@ -922,6 +911,7 @@ export class Drive {
         this.dropHunters();
         this.endRun();
       }
+      if (e.type === 'start') this.chases.turn(this.traffic, s);
       if (e.type === 'spiked' && !this.overSpikes(e.strip)) continue;
       this.policeEvent(e, lost);
     }
@@ -987,13 +977,6 @@ export class Drive {
    */
   policeEvent(e, lost = 0) {
     if (e.type === 'start' && this.suppressStartBanner) return;
-    if (e.type === 'evading') {
-      if (this.police.level >= 2 && this.time - this.evadeHintAt >= 20) {
-        this.evadeHintAt = this.time;
-        this.banner('OUT OF SIGHT', { sub: `HIDE NOW, ENGINE OFF (${this.keyOf('engine')})`, tone: 'cool' });
-      }
-      return;
-    }
     if (e.type === 'destroyed') {
       const td = takedownBanner(this.takedownState, e.bounty, e.name, this.time);
       this.takedownState = td.state;
@@ -1014,15 +997,10 @@ export class Drive {
     const banners = {
       start: ['PURSUIT', { sub: startSub, tone: 'police' }],
       heat: [`HEAT LEVEL ${e.level}`, { sub: 'MORE UNITS RESPONDING', tone: 'police', color: heatColor(e.level) }],
-      reinforcements: ['REINFORCEMENTS', { sub: `+${e.count} UNITS ASSIGNED`, tone: 'police' }],
-      cooldown: ['COOLDOWN', { sub: 'FIND A PLACE TO HIDE', tone: 'cool' }],
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
-      roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A GARAGE', tone: 'bad' }],
       escaped: ['ESCAPED', { sub: `${pursuitClockText(escapeTime)}   WANTED FOR ${yen(this.bank.carried)}`, tone: 'good', seconds: 5 }],
       busted: ['BUSTED', { sub: `FINE ${yen(Math.min(e.fine, this.money))}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 5 }],
-      heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
-      heliBack: ['CHOPPER BACK', { sub: 'REFUELED', tone: 'police' }],
     };
     const b = banners[e.type];
     if (b) this.banner(b[0], b[1]);
@@ -1321,19 +1299,10 @@ export class Drive {
     return true;
   }
 
-  /** Shows the street race banner when a race starts nearby outside a pursuit. @param {import('./race/street-race.js').ActiveRace | null} started */
-  announceRace(started) {
-    if (started && !this.police.active && started.distance <= 250 && this.time - this.raceBannerAt >= 60) {
-      this.raceBannerAt = this.time;
-      this.banner('STREET RACE', { sub: `${started.count} RACERS ON ${started.roadName}` });
-    }
-  }
-
   /** Forces a spontaneous street race start now for checks. */
   startRace() {
     if (!this.car) return null;
     const started = this.races.start(this.traffic, this.raceScene());
-    this.announceRace(started);
     return started;
   }
 
@@ -1440,14 +1409,7 @@ export class Drive {
   /** Handles announcements, rewards, end notices and provocation from `WorldChases`. */
   stepChases() {
     for (const e of this.chases.takeNews()) {
-      if (e.type === 'spotted' && this.police.active) this.toast(`THE POLICE ARE AFTER A RACER TOO   HEAT ${e.heat}`, 2.5);
-      else if (e.type === 'spotted') {
-        this.banner('POLICE CHASE', { sub: `HEAT ${e.heat}   ${e.units} UNITS   ${e.roadName}`, tone: 'amber' });
-      } else if (e.type === 'ended') {
-        if (e.dist <= 600 && (e.reason === 'busted' || e.reason === 'escaped')) {
-          this.toast(e.reason === 'busted' ? 'RACER BUSTED' : 'RACER ESCAPED', 3);
-        }
-      } else if (e.type === 'racerStopped') {
+      if (e.type === 'racerStopped') {
         this.money += e.prize;
         store.set('money', this.money);
         this.banner('RACER STOPPED', { sub: `+¥${e.prize.toLocaleString('en-US')}`, tone: 'amber' });
@@ -2022,9 +1984,7 @@ export class Drive {
   stepHiding(s) {
     const bay = bayAt(this.world.ground.lots, s.x, s.z);
     const chased = this.police.active && this.police.pursuit?.pstate === 'pursuit';
-    const wasSeen = this.baySeen;
     if (bay?.pad !== this.bay?.pad) this.baySeen = !!bay && chased;
-    if (!wasSeen && this.baySeen) this.toast('THEY SAW YOU GO IN', 2.5);
     this.bay = bay;
     const place = this.baySeen ? 1 : bay && !bay.lot.slope ? HIDE.bay : bay || this.underCover(s) ? HIDE.cover : this.inGorge(s) ? HIDE.gorge : 1;
     const hidden = place * (!s.ignition && s.speed < 1 && !this.baySeen ? HIDE.silent : 1);
@@ -2176,7 +2136,7 @@ export class Drive {
     };
     if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
     const whole = s.hull;
-    const drip = stepPoison(s, dt, this.arsenal.engine.leak);
+    const drip = stepPoison(s, dt, this.arsenal.engine.leak, s.rpm / spec.engine.redline);
     if (s.poison > 0.1) this.run.oily = true;
     // The poison is no hit: FIELD WELDER goes on against it.
     this.lastHull = (this.lastHull ?? 1) - (whole - s.hull);
@@ -2512,7 +2472,6 @@ export class Drive {
       audio.beep('go');
       if (e.heat) wanted(e.heat, e.job.cargo === 'hot' ? 'hotCar' : 'racing');
     } else if (e.type === 'tip') {
-      this.banner('SOMEBODY TALKED', { sub: 'THE POLICE WANT THE CRATE', tone: 'bad' });
       wanted(2, 'crate');
     } else if (e.type === 'done') {
       if (e.job.condition >= EARNS.cargo) this.earnBox('weapon');
@@ -2520,7 +2479,6 @@ export class Drive {
       store.set('money', this.money);
       this.banner('DELIVERED', { sub: `¥${e.yen.toLocaleString('en-US')}${e.streak > 1 ? `   ${e.streak} CLEAN IN A ROW` : ''}`, tone: 'good', seconds: 4 });
       audio.stinger('won');
-      if (cargo.lend) this.toast('YOUR OWN CAR IS HERE', 3);
       this.giveBack();
     } else if (e.type === 'failed') {
       const fine = Math.min(this.money, e.fine);
@@ -2618,7 +2576,6 @@ export class Drive {
     this.endRally();
     this.rallyEndTimer = 0;
     this.raceBannerAt = -Infinity;
-    this.evadeHintAt = -Infinity;
     this.afterReport = '';
     this.endShot();
     this.shot.reset();
@@ -2658,7 +2615,7 @@ export class Drive {
     this.bay = null;
     this.baySeen = false;
     this.garageAt = -Infinity;
-    if (this.world.scatter.stations.length) this.toPump(this.world.scatter.stations[0]);
+    this.toHideout();
     this.traffic.agents.length = 0;
     // A chase does not outlive the drive it was in; the heat does.
     // The dispatcher and the drop planner hold on to this very director, so it is made new in place (until 0.40.0 they gave orders for the first one, which slept).
@@ -2692,7 +2649,6 @@ export class Drive {
     this.acc = 0;
     this.shiftAsk = { up: false, down: false };
     this.blowsSeen = 0;
-    this.hotWarned = false;
     this.hud.area('');
     this.areaTimer = 0;
   }
@@ -2704,6 +2660,21 @@ export class Drive {
     const pump = st.pumps[0];
     const p = padPoint(pad, pump.u, isl.v - 2.4);
     this.car.place(p.x, p.z, Math.atan2(pad.ux, pad.uz), this.ground);
+    this.rig.snap();
+  }
+
+  /** A drive begins inside the hideout nearest to the first gas station, its door ahead (Jc); on a map without one, at that station. */
+  toHideout() {
+    const st = this.world.scatter.stations[0];
+    const far = (/** @type {any} */ p) => (st ? Math.hypot(p.cx - st.pad.cx, p.cz - st.pad.cz) : 0);
+    const lot = this.world.ground.lots.filter((p) => p.lot.kind === 'hideout').sort((a, b) => far(a) - far(b))[0];
+    if (!lot) {
+      if (st) this.toPump(st);
+      return;
+    }
+    const f = lotFrame(lot);
+    const [x, z] = toWorld(f, 5.5, -1);
+    this.car.place(x, z, f.yaw, this.ground, floorOf(f, 5.5) + 0.3);
     this.rig.snap();
   }
 
@@ -2879,7 +2850,6 @@ export class Drive {
     this.rallyNotes(road);
     this.traffic.rallyRoad = RALLY.road;
     audio.music?.hold('ridge');
-    this.toast(RALLY.name, 2.5);
   }
 
   /** Ends the run, saves a new best and its ghost, and gives the stage back. */
@@ -3117,7 +3087,7 @@ export class Drive {
 
   /** A box the player has earned is opened next. @param {string} kind of `BOXES` */
   earnBox(kind) {
-    if (!this.run.add(kind)) this.toast('TOO MANY BOXES WAIT   A LITTLE LUCK INSTEAD', 2.5);
+    this.run.add(kind);
     audio.draft('open');
     this.saveRun();
   }
@@ -3177,7 +3147,6 @@ export class Drive {
       this.boxes.lead = 0;
       this.run.dropped++;
       this.saveRun();
-      this.toast('WEAPON CASE AHEAD', 3);
     }
     this.boxView.update(this.boxes, s, dt);
   }
@@ -3286,7 +3255,6 @@ export class Drive {
     if (this.run.mods.deflect) {
       this.proc('tireCrew');
       audio.item('deflector');
-      this.toast('SPIKES DEFLECTED', 2.5);
       return false;
     }
     spikeTires(this.car.state, this.car.spec, strip);
@@ -3311,7 +3279,6 @@ export class Drive {
     if (this.run.mods.shieldWave) this.arsenal.wake(false);
     this.proc('shield');
     audio.item('shield');
-    this.toast('SHIELD HELD', 1.6);
     this.flash(0.25);
   }
 
@@ -3506,9 +3473,8 @@ export class Drive {
     const spec = car.spec;
     if (input.pressed('pause')) return 'pause';
     if (input.pressed('camera')) {
-      const v = this.rig.cycle();
+      this.rig.cycle();
       store.set('cameraView', this.rig.view);
-      this.toast(VIEW_NAMES[v], 1.2);
     }
 
     let drive = input.drive(dt);
@@ -3694,10 +3660,6 @@ export class Drive {
       audio.blast(2, 0, 'small');
       this.banner('ENGINE ON FIRE', { sub: 'GET TO A GARAGE BEFORE IT DIES', tone: 'bad', seconds: 3 });
     }
-    if (s.temp >= TEMP_RED + 3 && !this.hotWarned && !s.blown) {
-      this.hotWarned = true;
-      this.toast('ENGINE OVERHEATING   EASE OFF', 2.5);
-    } else if (s.temp < TEMP_RED - 6) this.hotWarned = false;
 
     const dry = this.world.ground.roads.hasBores && !!this.world.ground.roads.boreAt(s.x, s.z, s.y);
     s.wet = dry ? 0 : (this.world.wet ?? 0) * this.run.mods.slip;
@@ -3757,7 +3719,7 @@ export class Drive {
     this.parked?.step(this.traffic, s);
     this.traffic.update(dt, s, this.world.weather ?? 0);
     this.stepEmptyRoad(dt, s);
-    this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
+    this.races.step(dt, this.traffic, this.raceScene());
     this.stepRace(dt);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     this.stepHunters(dt, s);
@@ -3830,7 +3792,6 @@ export class Drive {
     const mended = mendTires(s, dt, crew);
     if (mended.length) {
       this.proc('tireCrew');
-      this.toast(mended.some((m) => m.to === 'flat') ? 'WHEEL BACK' : 'TIRE FILLED', 1.5);
       audio.item('tireCrew');
     }
     if (/** @type {any} */ (s).shieldIn > 0) /** @type {any} */ (s).shieldIn -= dt;
@@ -3895,7 +3856,6 @@ export class Drive {
       this.heliViews[i].update(h);
     }
     const dropCtx = this.carrier.state !== 'gone' && this.carrier.mode === 'running' && this.dropPlanner ? this.dropPlanner(s) : null;
-    const wasLowering = this.carrier.state === 'lowering';
     const carrierEvents = this.carrier.update(dt, {
       player: s,
       fogFar: weatherLook(this.world.weather ?? 0).fogFar,
@@ -3908,8 +3868,6 @@ export class Drive {
       road: this.heliRoad,
       runningClear: dropCtx?.runningClear,
     });
-    // Not at the order: two in three find no gap and fly home with their cars.
-    if (!wasLowering && this.carrier.state === 'lowering') this.banner('AIR DROP INBOUND', { sub: loadName(this.dropLoad), tone: 'bad' });
     for (const ev of carrierEvents) {
       if (ev.type === 'aborted') this.police.dropSchedule.missed = true;
       if (ev.type === 'dropped') {

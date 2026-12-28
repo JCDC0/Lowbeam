@@ -207,9 +207,8 @@ test('other racers are chased while the player is, by a smaller pack; inChaseCou
   }));
   assert.equal(director.inChaseCount({ player, units: unitViews }), 0, 'inChaseCount must ignore quarry units');
   assert.equal(director.rosterLeft({ player, units: unitViews }).length, 3, 'rosterLeft must ignore quarry units');
-  const orders = director.update(0.1, { player, units: unitViews, limit: 100 });
+  director.update(0.1, { player, units: unitViews, limit: 100 });
   assert.equal(director.active, false, 'passive player beside chase must not enter pursuit');
-  assert.equal(orders.detect.watchers.length, 0, 'quarry units must not watch passive player');
 });
 
 test('every agent of a chase is gone or a normal patrol 40 s after it ends', () => {
@@ -309,4 +308,35 @@ test('a chase unit that runs into a standing player provokes nothing, a moving p
     assert.ok(sim.collideWithPlayer(state, CARS[1]) > 6, 'they must touch');
     assert.equal(sim.chaseHit > 0, blamed);
   }
+});
+
+test('police behind a racer notice a player who speeds past, and the nearest of the pack turn on them', () => {
+  const dir = new PoliceDirector({ rand: () => 0.3 });
+  const past = (speed) => {
+    const p = { x: 0, z: 0, yaw: 0, speed, vx: 0, vz: speed };
+    const units = [{ id: 1, x: 0, z: -40, yaw: 0, d: 40, clear: true, kind: 'police', vx: 0, vz: speed, quarry: true }];
+    const events = [];
+    for (let t = 0; t < 3; t += 1 / 30) events.push(...dir.update(1 / 30, { player: p, units, limit: 60, patrols: 0 }).events);
+    return events;
+  };
+  assert.ok(!past(14).some((e) => e.type === 'start'), 'nobody minds a player within the limit');
+  assert.ok(past(40).some((e) => e.type === 'start' && e.why === 'speeding'));
+
+  const player = observerAt('c1-r', 0.35);
+  const sim = makeSim(41, 0);
+  const chases = new WorldChases(net, makeRng(99).next);
+  const scene = { player, pursuit: false, duel: false, rally: false, joined: false, fogFar: 420, viewYaw: player.yaw, seen: () => false, limit: 100 };
+  const chase = chases.start(sim, scene, 3);
+  for (let t = 0; t < 12; t += 1 / 15) {
+    followChase(sim, player, chases.active, 60);
+    sim.update(1 / 15, player);
+    chases.step(1 / 15, sim, scene);
+  }
+  const before = chase.units.length;
+  chases.turn(sim, player);
+  const mine = sim.agents.filter((a) => a.pursuit === 'chase');
+  assert.ok(mine.length >= 3 && mine.length <= 6, `${mine.length} turned`);
+  assert.equal(chase.units.length, before - mine.length);
+  chases.turn(sim, player);
+  assert.equal(sim.agents.filter((a) => a.pursuit === 'chase').length, mine.length, 'only once a chase');
 });

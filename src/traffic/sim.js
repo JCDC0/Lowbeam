@@ -62,7 +62,7 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   stopTimer?: number, stopCooldown?: number,
  *   wayUntil?: number, pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
- *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number } | null
+ *   chase?: { id: number, role: 'unit' | 'racer', heat: number, slot: number, boxed?: boolean, bustTime?: number, paid?: boolean, legAt?: number, crawl?: number } | null
  * }} Agent
  * A police unit's `pursuit` is 'chase' (drive at the player: along the lanes by the shortest
  * route, straight at them once close with a clear line, `free`), 'search' (drive to where they
@@ -780,7 +780,7 @@ export class TrafficSim {
       const lane = pick ? pick.lane : this.pickLane();
       const s = pick ? pick.s : this.rng.next() * lane.length;
       if (this.rallyRoad && lane.road.id === this.rallyRoad) continue;
-      if (!mayTake(kind, lane.road.def)) continue;
+      if (lane.road.def.spur || !mayTake(kind, lane.road.def)) continue;
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
@@ -3912,7 +3912,8 @@ export class TrafficSim {
     const packSpeed = q.speed;
     let lead = this.columnLeader(a, lane, packSpeed, chase.id, player);
     let fromBlocked = false;
-    if (a.changeDuration > 0 && a.changeFromLane) {
+    // Only while it is still half in the lane it leaves.
+    if (a.changeDuration > 0 && a.changeFromLane && Math.hypot(a.ex ?? 0, a.ez ?? 0) > 1.4) {
       const leadFrom = this.columnLeader(a, a.changeFromLane, packSpeed, chase.id, player);
       if (leadFrom.gap < lead.gap) {
         if (lead.gap > 3.5 && (leadFrom.gap >= 0.8 || (a.still || 0) > 0.5)) fromBlocked = true;

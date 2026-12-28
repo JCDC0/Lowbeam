@@ -75,8 +75,11 @@ const ANNOUNCE_RANGE = 450;
 const PROVOKE_HIT = 6;
 const PROVOKE_RANGE = 30;
 const PROVOKE_TIME = 6;
-/** How far behind every racer a unit is given up and another sent (m). */
+/** How far behind every racer a unit is given up and another sent (m); one that crawls (m/s, s) while they race on sooner, or it stands in everybody's way. */
 const STRAGGLER = 330;
+const CRAWL = { speed: 8, after: 2, far: 55 };
+/** The player's pursuit takes over half of a pack, so many at least and at most, from this near (m); while it runs one more turns every so many seconds from this near. */
+const TURN = { min: 3, max: 6, near: 200, every: 3, pass: 45 };
 /** The cars this near ahead of a stuck racer clear the junction (m). */
 const PUSH_RANGE = 28;
 const RACER_STOPPED_PAY = 4000;
@@ -732,8 +735,28 @@ export class WorldChases {
   provokeLastThree(chase, sim) {
     const live = chase.units.filter((u) => liveUnit(sim, u));
     live.sort((a, b) => (b.chase?.slot ?? 0) - (a.chase?.slot ?? 0));
-    const take = live.slice(0, Math.min(3, live.length));
+    const take = live.slice(0, 3);
     if (!take.length) return;
+    this.handOver(chase, take);
+    chase.provoked = true;
+    chase.packTimer = 0;
+    this.news.push({ type: 'provoked', units: take.length });
+  }
+
+  /** A pursuit of the player begins: the nearest of the pack turn on them. @param {import('../traffic/sim.js').TrafficSim} sim @param {{ x: number, z: number }} player */
+  turn(sim, player) {
+    const chase = this._active;
+    if (!chase || chase.provoked) return;
+    const far = (/** @type {Agent} */ u) => Math.hypot(u.x - player.x, u.z - player.z);
+    const near = chase.units.filter((u) => liveUnit(sim, u) && far(u) < TURN.near).sort((a, b) => far(a) - far(b));
+    const take = near.slice(0, clamp(Math.ceil(chase.units.length / 2), TURN.min, TURN.max));
+    this.handOver(chase, take);
+    chase.provoked = take.length > 0;
+    chase.packTimer = 0;
+  }
+
+  /** Units leave the racers for the player. @param {ActiveChase} chase @param {Agent[]} take */
+  handOver(chase, take) {
     const set = new Set(take);
     chase.units = chase.units.filter((u) => !set.has(u));
     for (const u of take) {
@@ -742,9 +765,6 @@ export class WorldChases {
       u.pursuit = 'chase';
       u.routeLane = null;
     }
-    chase.provoked = true;
-    chase.packTimer = 0;
-    this.news.push({ type: 'provoked', units: take.length });
   }
 
   /**
@@ -971,9 +991,16 @@ export class WorldChases {
         chase.quota++;
         continue;
       }
-      if (!liveUnit(sim, u) || u.age < 3 || alive.some((r) => Math.hypot(u.x - r.x, u.z - r.z) < STRAGGLER)) continue;
-      if (!this.hiddenFrom(u, sim, scene)) continue;
-      u.fade = 0;
+      if (!liveUnit(sim, u) || u.age < 3) continue;
+      const slot = /** @type {NonNullable<Agent['chase']>} */ (u.chase);
+      slot.crawl = u.speed < CRAWL.speed && lead.speed > CRAWL.speed * 2 ? (slot.crawl ?? 0) + dt : 0;
+      const stuck = slot.crawl > CRAWL.after;
+      if (alive.some((r) => Math.hypot(u.x - r.x, u.z - r.z) < (stuck ? CRAWL.far : STRAGGLER))) continue;
+      if (this.hiddenFrom(u, sim, scene)) u.fade = 0;
+      else if (stuck) {
+        this.releaseUnit(u, sim);
+        this.leaving.push({ agent: u, hold: 0, isRacer: false, mode: 'escaped' });
+      } else continue;
       chase.quota++;
     }
     this.repack(chase, lead, sim);
@@ -1008,7 +1035,12 @@ export class WorldChases {
     }
 
     if (scene.pursuit) {
-      chase.packTimer = 0;
+      chase.packTimer += dt;
+      const by = chase.packTimer < TURN.every ? null : chase.units.find((u) => liveUnit(sim, u) && Math.hypot(u.x - scene.player.x, u.z - scene.player.z) < TURN.pass);
+      if (by) {
+        this.handOver(chase, [by]);
+        chase.packTimer = 0;
+      }
     } else if (!chase.provoked) {
       const limitKmh = scene.limit ?? lead.lane.limit * 3.6;
       const overLimit = (scene.player.speed ?? 0) * 3.6 > limitKmh;

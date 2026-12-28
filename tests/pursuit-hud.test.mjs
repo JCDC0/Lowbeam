@@ -151,18 +151,6 @@ test('counts are plain numbers: a destroyed tally of none reads 0, not 00', () =
   assert.equal(layoutPursuit({ ...base, disabled: 140 }).destroyedText, '99', 'two digits at most');
 });
 
-test('an icon is seen once its kind has been in sight; an old view counts a kind with units as seen', () => {
-  const view = { state: 'pursuit', heat: 3, evade: 0, cooldown: 0, bust: 0, units: 3, heli: true, helis: 1, bounty: 0, time: 0, byKind: { police: 3, 'police-fast': 0, 'police-int': 0, 'police-heavy': 0 } };
-  const old = layoutPursuit(view);
-  assert.deepEqual(old.kinds.map((k) => k.seen), [true, false, false, false, false]);
-  assert.equal(old.heliSeen, true);
-  const l = layoutPursuit({ ...view, seen: ['police', 'police-heavy'] });
-  assert.deepEqual(l.kinds.map((k) => k.seen), [true, false, false, false, true], 'a seen kind with no units left still shows, at 0');
-  assert.deepEqual(l.kinds.map((k) => k.n), [3, 0, 0, 0, 0]);
-  assert.equal(l.heliSeen, false, 'a helicopter overhead that has not been in sight stays hidden');
-  assert.equal(layoutPursuit({ ...view, seen: ['heli'] }).heliSeen, true);
-});
-
 test('the resupply clock reads seconds and hundredths and drains its bar over a minute', () => {
   assert.equal(clockText(60), '60:00');
   assert.equal(clockText(12.345), '12:34');
@@ -188,20 +176,18 @@ test('a destroyed unit glitches its own icon, and a unit that left does not', ()
   assert.deepEqual(lostKinds(null, at([2, 1, 0, 0], 1)), [], 'nothing to compare on the first frame');
 });
 
-test('an icon comes in when its kind is seen and has units, rests at 0, leaves, and comes back with units', () => {
+test('an icon comes in with the first unit of its kind, rests at 0, leaves, and comes back with units', () => {
   const out = { in: false, zero: 0 };
-  assert.equal(iconStep(out, false, 3, 0.1).in, false, 'units not yet in sight bring no icon');
-  assert.equal(iconStep(out, true, 0, 0.1).in, false, 'a seen kind with no units has no icon to show');
-  let s = iconStep(out, true, 3, 0.1);
+  assert.equal(iconStep(out, 0, 0.1).in, false, 'a kind with no units has no icon to show');
+  let s = iconStep(out, 3, 0.1);
   assert.equal(s.in, true);
-  assert.equal(iconStep(s, false, 3, 0.1).in, true, 'once in, it stays while the kind has units, seen or not');
-  s = iconStep(s, true, 0, LEAVE_DELAY / 2);
+  s = iconStep(s, 0, LEAVE_DELAY / 2);
   assert.equal(s.in, true, 'it rests at 0 while the glitch plays');
-  s = iconStep(s, true, 0, LEAVE_DELAY / 2);
+  s = iconStep(s, 0, LEAVE_DELAY / 2);
   assert.equal(s.in, false, 'then it leaves and the row closes up');
-  assert.equal(iconStep(s, true, 0, 5).in, false, 'it does not come back by itself');
-  assert.equal(iconStep(s, true, 2, 0.1).in, true, 'a seen kind that returns with units does');
-  assert.equal(iconStep({ in: true, zero: LEAVE_DELAY * 0.9 }, true, 1, 0.1).zero, 0, 'a unit arriving cancels the leaving');
+  assert.equal(iconStep(s, 0, 5).in, false, 'it does not come back by itself');
+  assert.equal(iconStep(s, 2, 0.1).in, true, 'a kind that returns with units does');
+  assert.equal(iconStep({ in: true, zero: LEAVE_DELAY * 0.9 }, 1, 0.1).zero, 0, 'a unit arriving cancels the leaving');
 });
 
 test('reinforcements added under their symbols are the counts that rose', () => {

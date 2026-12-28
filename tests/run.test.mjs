@@ -947,11 +947,14 @@ test('oil poison interpolates float n2oClean, halves in turbo burst with afterbu
   };
   const weak = car(noMods());
   assert.ok(bottle(weak) > 0.9);
-  near(weak.poison, POISON.bottle, 0.01);
+  near(weak.poison, 1, 0.01, 'a bottle emptied at the redline is a full load');
+  const calm = car(noMods());
+  for (let i = 0; i < 8 * 60; i++) stepPoison(calm, 1 / 60, 0, POISON.revs[0]);
+  near(calm.poison, POISON.bottle[0], 0.01, 'and at low revs next to nothing');
 
   const partial = car({ n2oClean: 0.4, n2oTime: 1 });
-  bottle(partial);
-  near(partial.poison, POISON.bottle * 0.88, 0.01, 'fractional n2oClean interpolates cleanly');
+  for (let i = 0; i < 4 * 60; i++) stepPoison(partial, 1 / 60);
+  near(partial.poison, (POISON.bottle[1] / 2) * 0.88, 0.01, 'fractional n2oClean interpolates cleanly');
 
   const clean = car(owning({ nitroTank: 10 }).mods);
   assert.equal(bottle(clean), 0);

@@ -1633,7 +1633,7 @@ body.hud-px .turn-then {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 1px;
   max-width: 0;
   margin: 0;
   overflow: hidden;
@@ -1668,30 +1668,16 @@ body.hud-px .turn-then {
 #pursuit-hud .ph-kind em {
   position: relative;
   display: block;
-  padding-top: 5px;
   font-family: var(--font-display);
   font-style: normal;
   font-weight: 400;
-  font-size: 3.3333vh;
-  line-height: 0.9;
-  letter-spacing: 0.02em;
+  font-size: clamp(30px, 5.6vh, 58px);
+  line-height: 0.95;
+  letter-spacing: -0.02em;
   min-width: 1.4ch;
   text-align: center;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-}
-#pursuit-hud .ph-kind em::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 4px;
-  background-image: linear-gradient(#fff, #fff), linear-gradient(#fff, #fff);
-  background-repeat: no-repeat;
-  background-position: 0 0, 0 0;
-  background-size: 1px 4px, calc(100% - 2px) 1px;
-  filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
 #pursuit-hud .ph-heli-count { position: relative; }
 #pursuit-hud .ph-heli-count.in { padding: 0 18px; }
@@ -1816,7 +1802,7 @@ body.hud-px .turn-then {
 #ui:has(.no-dials) #pursuit-hud .ph-kind svg { width: clamp(28px, 2.5vw, 48px); height: clamp(14px, 1.25vw, 24px); }
 #ui:has(.no-dials) #pursuit-hud .ph-kind.in { margin: 0 0.3vw; }
 #ui:has(.no-dials) #pursuit-hud .ph-heli-count.in { padding: 0 0.9vw 0 0.4vw; }
-#ui:has(.no-dials) #pursuit-hud .ph-kind em { font-size: 2.6vh; }
+#ui:has(.no-dials) #pursuit-hud .ph-kind em { font-size: 4.2vh; }
 #ui:has(.no-dials) #weapons-hud .wh-cluster { bottom: 0; }
 /* A toast would be printed over a duel's gauges and the pace notes. */
 #ui:has(#hud .duel[style*='block']) .toast, #ui:has(#hud .rally[style*='block']) .toast { top: 36vh; }
