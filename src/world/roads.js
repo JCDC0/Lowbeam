@@ -255,6 +255,27 @@ export class RoadNetwork {
    * @param {Road} r
    */
   applyLifts(r) {
+    if (/** @type {any} */ (r.def).rampLift) {
+      const rl = /** @type {number[][]} */ (/** @type {any} */ (r.def).rampLift);
+      for (let i = 0; i < r.path.n; i++) {
+        const s = i * r.path.step;
+        let target = -Infinity;
+        if (s >= rl[0][0] && s <= rl[rl.length - 1][0]) {
+          let k = 0;
+          while (k + 2 < rl.length && s > rl[k + 1][0]) k++;
+          const [s0, h0] = rl[k];
+          const [s1, h1] = rl[k + 1];
+          const t = (s - s0) / Math.max(1e-6, s1 - s0);
+          target = h0 + (h1 - h0) * t;
+        }
+        if (target > r.h[i]) {
+          r.lift[i] = target - r.h[i];
+          r.h[i] = target;
+        }
+      }
+      r.lifted = true;
+      return;
+    }
     if (r.def.deck) {
       const at = deckProfile(r.def.deck, r.path.closed ? r.path.length : 0);
       for (let i = 0; i < r.path.n; i++) {
@@ -358,7 +379,7 @@ export class RoadNetwork {
     const p = r.path;
     const n = p.n;
     const elev = /** @type {number[][] | undefined} */ (/** @type {any} */ (r.def).elev);
-    if ((r.surface === 'riverbed' || r.surface === 'ford' || r.def.lowBridge) && elev?.length) {
+    if ((r.surface === 'riverbed' || r.surface === 'ford' || r.def.lowBridge || /** @type {any} */ (r.def).cave) && elev?.length) {
       let k = 0;
       for (let i = 0; i < n; i++) {
         const s = i * p.step;
@@ -881,7 +902,7 @@ export class RoadNetwork {
         if (y === -Infinity || y > r.heightAt(h.s) + BORE_TOP || ad > r.hwAt(h.s) + BORE.wall + BORE.rock) continue;
       } else if (ad > hw + r.skirt + extra) continue;
       const riverSpan = r.riverSpans ? r.riverSpanAt(h.s) : null;
-      const deck = !bore && ((r.lifted && r.liftAt(h.s) > ELEVATED) || riverSpan !== null);
+      const deck = !bore && ((r.lifted && r.liftAt(h.s) > (/** @type {any} */ (r.def).rampLift ? 0.02 : ELEVATED)) || riverSpan !== null);
       if (deck && r.heightAt(h.s) > y + (riverSpan ? 1.5 : DECK_REACH)) continue;
       // Cut where it comes onto another road, it still has its own edge that lies beside that one.
       const end = h.s < r.cut[0] ? 0 : h.s > r.cut[1] ? 1 : -1;

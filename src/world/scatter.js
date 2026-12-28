@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeOkuyama, placeResort, placeRyumon, placeTala, placeWaterside } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -231,6 +231,13 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     solidBoxes.push(...waterside.boxes);
     lights.push(...waterside.lights);
   }
+  const landforms = placeLandforms ? placeLandforms(ground) : null;
+  if (landforms) {
+    circles.push(...landforms.circles);
+    boxes.push(...landforms.boxes);
+    solidBoxes.push(...landforms.boxes);
+    lights.push(...landforms.lights);
+  }
   const landmarks = placeLandmarks(ground, LANDMARK_MODELS, harbors?.floorAt);
   for (const l of landmarks) {
     if (!models[l.model]) continue;
@@ -265,7 +272,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
-  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
+  const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
@@ -293,7 +300,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, waterside, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, waterside, landforms, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
 }
 
 /** What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it. @param {Ground} ground @param {(Box | Circle)[]} things */
@@ -318,6 +325,7 @@ const BORE_WING = { out: 15, away: 2.5, half: 0.4 };
 export function placeBoreColliders(ground, boxes) {
   if (!ground.roads.hasBores) return;
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     for (const b of road.bores) {
       const len = b.to - b.from;
       const count = Math.max(1, Math.ceil(len / BORE_WALL_STEP));
@@ -418,6 +426,7 @@ function placeBridges(ground, circles, boxes) {
   const out = [];
   const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     if (!road.lifted && !road.riverSpans) continue;
     const p = road.path;
     let start = -1;
@@ -1081,6 +1090,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   const kuroshio = HAMLETS.length > 0;
   if (!kuroshio) {
     for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
       const p = road.path;
       for (const run of road.def.lamps || []) {
         let s0 = 4;
@@ -1244,6 +1254,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   };
 
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     const p = road.path;
     const spans = spansOf(road);
     const jctS = jctSByRoad.get(road) || [];
@@ -1285,6 +1296,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   }
 
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     if (road.def.cls !== 'street' || !road.walk || road.lifted || road.def.lamps) continue;
     const p = road.path;
     const spans = spansOf(road);
@@ -1332,6 +1344,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   }
 
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     const sl = road.def.slip;
     if (!sl) continue;
     const len = road.path.length;
@@ -1408,6 +1421,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
 
   let poles = 0;
   for (const road of ground.roads.roads) {
+    if (/** @type {any} */ (road.def).noBridge) continue;
     // No pole on the planks: the houses there have bulbs.
     if (!road.def.tight || road.surface === 'wood') continue;
     const spans = spansOf(road);
