@@ -578,3 +578,24 @@ test('the edge of a quay does not throw a car up that comes down half on it', ()
     }
   }
 });
+
+test('a drift lasts on the throttle, closes with the wheel straight, and gives no speed back', () => {
+  for (const spec of CARS.slice(0, 5)) {
+    const s = createVehicleState(spec);
+    Object.assign(s, { vz: 33, speed: 33, gear: 3, engineOn: true, ignition: true });
+    const drive = (seconds, more) => {
+      for (let i = 0; i < seconds * 120; i++) stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0, ...more }, () => ({ h: 0, surface: 'asphalt' }), 1 / 120);
+      const f = s.vx * Math.sin(s.yaw) + s.vz * Math.cos(s.yaw);
+      const l = s.vx * Math.cos(s.yaw) - s.vz * Math.sin(s.yaw);
+      return { v: Math.hypot(f, l), across: Math.abs(Math.atan2(l, f)) };
+    };
+    drive(0.5, { steer: 0.8 });
+    const began = drive(0.6, { steer: 1, handbrake: 1, throttle: 0.6 });
+    const held = drive(2, { steer: 0.5 });
+    assert.ok(held.across > 0.25 && held.across < 0.6, `${spec.id} slides at ${held.across.toFixed(2)} rad after 2 s`);
+    assert.ok(held.v > began.v * 0.8, `${spec.id} keeps its way: ${began.v.toFixed(0)} to ${held.v.toFixed(0)} m/s`);
+    const quarter = drive(0.4, {});
+    assert.ok(quarter.v < held.v + 2.5, `${spec.id} shoots off: ${held.v.toFixed(1)} to ${quarter.v.toFixed(1)} m/s`);
+    assert.ok(drive(1.2, {}).across < 0.06, `${spec.id} comes straight`);
+  }
+});

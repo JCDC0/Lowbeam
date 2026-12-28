@@ -9,7 +9,7 @@ import { PowersHud, powerBar } from '../src/ui/powers-hud.js';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { chargerPush, createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
-import { BURNER, POISON, addPoison, stepPoison } from '../src/vehicles/poison.js';
+import { BURNER, LEAKS, STRAIN, leaking, stepStrain } from '../src/vehicles/strain.js';
 import { blow, crash, rise, total, spikeTires } from '../src/vehicles/damage.js';
 import { Arsenal, MAX_BARS, WEAPONS } from '../src/weapons/arsenal.js';
 import { applyEarn, applyEffects, earnScene, setBars } from '../src/weapons/bridge.js';
@@ -938,34 +938,22 @@ test('MIRROR PAINT only drops from WORKS up at heat 3+, and PHOENIX only from PR
   }
 });
 
-test('oil poison interpolates float n2oClean, halves in turbo burst with afterburner, and never ends the car', () => {
-  const car = (/** @type {any} */ run, over = {}) => ({ hull: 1, poison: 0, n2oOn: true, blast: false, totaled: false, run, ...over });
-  const bottle = (/** @type {any} */ s) => {
-    let drip = 0;
-    for (let i = 0; i < 8 * 60; i++) drip = Math.max(drip, stepPoison(s, 1 / 60));
-    return drip;
+test('nitrous strains the engine near the redline: a burst is forgiven, too much of it wears the engine for good', () => {
+  const car = (/** @type {any} */ run, over = {}) => ({ hull: 1, strain: 0, damage: 0, n2oOn: true, blast: false, totaled: false, run, ...over });
+  const pull = (/** @type {any} */ s, seconds, revs = 1) => {
+    for (let i = 0; i < seconds * 60; i++) stepStrain(s, 1 / 60, 0, revs);
+    return s;
   };
-  const weak = car(noMods());
-  assert.ok(bottle(weak) > 0.9);
-  near(weak.poison, 1, 0.01, 'a bottle emptied at the redline is a full load');
-  const calm = car(noMods());
-  for (let i = 0; i < 8 * 60; i++) stepPoison(calm, 1 / 60, 0, POISON.revs[0]);
-  near(calm.poison, POISON.bottle[0], 0.01, 'and at low revs next to nothing');
-
-  const partial = car({ n2oClean: 0.4, n2oTime: 1 });
-  for (let i = 0; i < 4 * 60; i++) stepPoison(partial, 1 / 60);
-  near(partial.poison, (POISON.bottle[1] / 2) * 0.88, 0.01, 'fractional n2oClean interpolates cleanly');
-
-  const clean = car(owning({ nitroTank: 10 }).mods);
-  assert.equal(bottle(clean), 0);
-  assert.equal(clean.hull, 1);
-
-  const bad = car(noMods(), { hull: 0.2, n2oOn: false });
-  for (let i = 0; i < 60 * 200; i++) {
-    addPoison(bad, 0.01);
-    stepPoison(bad, 1 / 60);
-  }
-  assert.equal(bad.hull, POISON.floor);
+  assert.equal(pull(car(noMods()), 2.5).damage, 0, 'a burst');
+  const long = pull(car(noMods()), 8);
+  assert.ok(long.damage > 0.08 && long.damage < 0.4, `a whole bottle at the redline: ${long.damage}`);
+  assert.equal(long.hull, 1);
+  const calm = pull(car(noMods()), 8, STRAIN.revs[0]);
+  near(calm.strain, STRAIN.bottle[0], 0.01);
+  assert.equal(calm.damage, 0);
+  near(pull(car({ n2oClean: 0.4, n2oTime: 1 }), 4).strain, (STRAIN.bottle[1] / 2) * 0.88, 0.01, 'fractional n2oClean interpolates cleanly');
+  assert.equal(pull(car(owning({ nitroTank: 10 }).mods), 8).damage, 0);
+  assert.equal(pull(car(noMods()), 400).damage, STRAIN.worst, 'and never kills it by itself');
 });
 
 test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from STREET on, and never a blown engine', () => {
@@ -1005,33 +993,20 @@ test('SUPERCHARGER pushes no harder than its engine runs', () => {
   assert.ok(chargerPush(mods, spec, s) < well * 0.7, 'burning');
 });
 
-test('OIL BURNER drinks the poison: more pull, the engine pays and the hull does not, and it waits until there was some', () => {
-  const step = (burn, poison) => {
-    const s = { poison, hull: 0.8, damage: 0, throttle: 1, run: { burn }, n2oOn: false };
-    for (let i = 0; i < 60; i++) stepPoison(s, 1 / 60);
+test('under 75 % hull a car leaks by how battered it is, and OIL BURNER makes power of it at the engine\'s cost', () => {
+  assert.equal(leaking({ hull: LEAKS }), 0);
+  assert.ok(leaking({ hull: 0.6 }) > 0 && leaking({ hull: 0.2 }) > 2 * leaking({ hull: 0.6 }));
+  const step = (burn, hull) => {
+    const s = { strain: 0, hull, damage: 0, throttle: 1, run: { burn }, n2oOn: false };
+    for (let i = 0; i < 60; i++) stepStrain(s, 1 / 60);
     return s;
   };
-  const [with_, without] = [step(0.35, 0.8), step(0, 0.8)];
-  assert.ok(with_.smoke > 0.2 && with_.hull === 0.8 && with_.damage > 0.01);
-  assert.ok(!without.smoke && without.hull < 0.8 && without.damage === 0);
-  assert.equal(step(0.35, 0).smoke, 0);
-  const worn = { poison: 1, hull: 1, damage: BURNER.worst, throttle: 1, run: { burn: 0.5 } };
-  for (let i = 0; i < 600; i++) stepPoison(worn, 1 / 60, 0.2);
+  const [with_, without] = [step(0.35, 0.3), step(0, 0.3)];
+  assert.ok(with_.smoke > 0.15 && with_.hull === 0.3 && with_.damage > 0.01);
+  assert.ok(!without.smoke && without.damage === 0);
+  assert.equal(step(0.35, 0.9).smoke, 0);
+  const worn = { strain: 0, hull: 0.1, damage: BURNER.worst, throttle: 1, run: { burn: 0.5 } };
+  for (let i = 0; i < 600; i++) stepStrain(worn, 1 / 60);
   assert.equal(worn.damage, BURNER.worst);
-  assert.equal(new Run().oily, false);
-  assert.equal(ITEMS.find((i) => i.id === 'burner')?.oily, true);
 });
 
-test('a reload shows the same case also when OIL BURNER may be in it, or could not yet', () => {
-  for (const [then, now] of [[true, true], [false, true]]) {
-    for (let seed = 1; seed < 120; seed++) {
-      const run = new Run({ v: 3, seed, queue: ['parts'], slots: ['emp', 'mine', 'oil', 'chain', 'radio'].map((id) => ({ id, level: 1 })) });
-      run.oily = then;
-      const { id } = /** @type {any} */ (run.open(3));
-      run.oily = now;
-      const again = new Run(JSON.parse(JSON.stringify(run.save())));
-      assert.equal(again.prize?.id, id, `seed ${seed}`);
-      assert.equal(again.oily, now);
-    }
-  }
-});

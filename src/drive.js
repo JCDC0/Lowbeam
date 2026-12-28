@@ -33,7 +33,7 @@ import { Clutter } from './world/clutter.js';
 import { ClutterView } from './world/clutter-view.js';
 import { Firecrackers } from './race/firecrackers.js';
 import { homeShape, isTangHome } from './world/homes.js';
-import { addPoison, stepPoison } from './vehicles/poison.js';
+import { addStrain, leaking, stepStrain } from './vehicles/strain.js';
 import { battered, bodyCost, crash, mendBody, mendTires, rise, spikeTires } from './vehicles/damage.js';
 import { playerEmp, playerFit } from './traffic/spasm.js';
 import { boxSkin, buildSkin } from './weapons/skin.js';
@@ -67,12 +67,13 @@ import { Arsenal, PLAYER_SLOTS, POLICE_WEAPONS, RACER_WEAPONS, WEAPONS } from '.
 import { WeaponEffects } from './weapons/effects.js';
 import { applyEarn, applyEffects, armedTagInfo, buildScene, earnScene } from './weapons/bridge.js';
 import { FX, armedTagAlpha } from './weapons/look.js';
-import { fxOn, speedFx } from './ui/screen-fx.js';
+import { MOTION, fxOn, speedFx } from './ui/screen-fx.js';
 import { severity } from './render/impact.js';
 import { Cluster } from './ui/cluster.js';
 import { HudMotion } from './ui/hud-motion.js';
 import { audio } from './audio/audio.js';
 import { blastKindOf } from './audio/damage-sounds.js';
+import { AIR, AirCam, CRASH, CrashCam, flightLeft } from './render/crash-cam.js';
 import { SHOT, TakedownShot } from './render/takedown.js';
 import { panOf } from './audio/traffic-voices.js';
 import { EnvMap } from './audio/env.js';
@@ -351,6 +352,10 @@ export class Drive {
     this.hudMotion = new HudMotion();
     /** The slow shot of a police car the player wrecked. */
     this.shot = new TakedownShot();
+    this.crashCam = new CrashCam();
+    this.airCam = new AirCam();
+    /** The hardest blow of this frame: the change of speed (m/s), to the left, and whether a weapon dealt it. */
+    this.blowNow = { hit: 0, side: 0 };
     this.inShot = false;
     /** What `coast` keeps between two frames of a shot. @type {any} */
     this.shotHold = null;
@@ -1154,7 +1159,7 @@ export class Drive {
     if (dumped) {
       this.arsenal.dumped = null;
       s.temp = dumped.cool;
-      addPoison(s, dumped.load);
+      addStrain(s, dumped.load);
       s.fx.pops++;
       s.fx.level = 1;
       s.fx.gusts++;
@@ -1798,7 +1803,7 @@ export class Drive {
   /** Updates pooled weapon visuals, projects the active lock reticle and collects armed-car tags. @param {number} dt */
   updateWeaponEffects(dt) {
     // The arcs are ribbons that face the eye, so in the slow shot its camera has to stand already.
-    if (this.shot.cut) this.placeShot();
+    this.placeCut();
     this.updatePowers(dt);
     this.weaponFx.update(dt, this.stage.camera, this.mineViews);
     if (this.ghostView.pose.on) this.weaponFx.lights.push(this.ghostView.light);
@@ -1913,7 +1918,7 @@ export class Drive {
       this.weaponFx.aim(1, threat.by ?? 'police', threat.progress, x, from.y + 0.65, z, s.x, s.y + 0.8, s.z);
     }
     const { mods } = this.run;
-    const inside = !this.shot.cut && this.rig.view !== 'chase' && this.rig.view !== 'car';
+    const inside = !this.cut && this.rig.view !== 'chase' && this.rig.view !== 'car';
     this.forceField.update(dt, mods.shield > 0 && !s.totaled, chargeOf(/** @type {any} */ (s).shieldIn ?? 0, mods.shield), this.run.stacks.shield ?? 1, inside);
     this.paintSheen.update(dt, mods.mirror > 0 && this.arsenal._mirror <= 0 && !s.totaled, !!this.traffic.ghost);
     this.ghostView.update(dt, this.traffic.ghost, this.car.lerped);
@@ -2134,12 +2139,8 @@ export class Drive {
       const w = (Math.random() - 0.5) * 1.1;
       this.oil.drop(c.x - Math.sin(c.yaw) * back + Math.cos(c.yaw) * w, c.y, c.z - Math.cos(c.yaw) * back - Math.sin(c.yaw) * w, r * (0.7 + 0.6 * Math.random()));
     };
-    if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : s.hull < 0.25)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.5, spec.length * 0.55);
-    const whole = s.hull;
-    const drip = stepPoison(s, dt, this.arsenal.engine.leak, s.rpm / spec.engine.redline);
-    if (s.poison > 0.1) this.run.oily = true;
-    // The poison is no hit: FIELD WELDER goes on against it.
-    this.lastHull = (this.lastHull ?? 1) - (whole - s.hull);
+    if (!s.air && (s.totaled ? s.wreckAge < 12 : s.blown ? s.burn < BURN_OUT + 14 : leaking(s) > 0)) leak(0, s, s.blown || s.totaled ? 1.15 : 0.22 + 0.6 * leaking(s), spec.length * 0.55);
+    const drip = stepStrain(s, dt, this.arsenal.engine.leak, s.rpm / spec.engine.redline);
     const far = Math.max(1, s.speed) * dt;
     if (drip > 0 && s.contact && !s.air) {
       this.dripRun += far * (0.4 + 0.6 * drip);
@@ -2579,6 +2580,8 @@ export class Drive {
     this.afterReport = '';
     this.endShot();
     this.shot.reset();
+    this.crashCam.reset();
+    this.airCam.reset();
     if (this.jobs.job) this.guide?.to(null);
     this.jobs.job = null;
     this.jobs.offers.length = 0;
@@ -2989,7 +2992,7 @@ export class Drive {
       this.bank.pay(yen);
       store.set('atRisk', this.bank.save());
       const coins = Math.max(1, Math.round((yen / 1000) * this.run.payout()));
-      for (let i = 0; i < coins; i++) this.cash.drop(a.x, a.y + 1.2, a.z, a.vx * 0.8, a.vz * 0.8);
+      for (let i = 0; i < coins; i++) this.cash.drop(a.x, a.y + 1.2, a.z, a.vx * 0.8, a.vz * 0.8, 1000);
       this.banner('HUNTER DOWN', { sub: `${a.kind.name}   ¥${(coins * 1000).toLocaleString('en-US')} ON THE ROAD`, tone: 'good', seconds: 3 });
     }
     for (const a of gone) traffic.callOff(a);
@@ -3358,7 +3361,20 @@ export class Drive {
       : (AREA_JP['KUROGANE OUTSKIRTS'] ? 'KUROGANE OUTSKIRTS' : (AREA_JP['KUROSHIO COAST'] ? 'KUROSHIO COAST' : 'OUTSKIRTS'));
   }
 
+  /** Whether the camera is anywhere but with the driver. */
+  get cut() {
+    return this.shot.cut || this.crashCam.on || this.airCam.cut;
+  }
+
+  /** The camera of whichever shot is on. */
+  placeCut() {
+    if (this.shot.cut) this.placeShot();
+    else if (this.crashCam.on || this.airCam.cut) this.placeOwn();
+  }
+
   endShot() {
+    if (this.crashCam.on) this.endCrash();
+    this.airCam.t = this.airCam.over = -1;
     this.shot.end();
     this.shotHold = null;
     this.hud.shot(false);
@@ -3405,6 +3421,126 @@ export class Drive {
     }
     this.placeShot();
     return null;
+  }
+
+  /** A blow this hard throws the car, and its driver watches for five seconds (Jc, after Rivals). @param {any} s @param {boolean} weapon @param {number} hullLost */
+  checkCrash(s, weapon, hullLost) {
+    const { hit, side } = this.blowNow;
+    if (!(weapon ? hit > CRASH.weapon || hullLost > CRASH.hull : hit > CRASH.hit)) return;
+    if (!fxOn('crash') || s.totaled || s.blown || this.inShot || this.coasting || this.rally || this.reveal.slowing || (/** @type {any} */ (s).grace ?? 0) > 0) return;
+    if (!this.crashCam.start(this.time, s.yaw, side)) return;
+    this.shot.end();
+    this.airCam.t = this.airCam.over = -1;
+    s.hull = Math.max(Math.min(s.hull, CRASH.left), s.hull - CRASH.cost);
+    const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
+    launch(/** @type {any} */ (body), clamp(hit + 9, 19, 26), this.car.spec.mass, Math.abs(side) > 1.5 ? side : (side < 0 ? -4 : 4), 0);
+    s.hop = body.hop;
+    this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 24, s.y);
+    this.flash(0.35);
+  }
+
+  /** One frame of a crash: the car goes where it is thrown, nobody steers, nothing more hurts it. @param {number} dt @returns {'pause' | null} */
+  stepCrash(dt) {
+    if (this.input.pressed('pause')) return 'pause';
+    const s = /** @type {any} */ (this.car.state);
+    const scale = this.crashCam.step(dt);
+    if (!scale) {
+      this.endCrash();
+      return null;
+    }
+    this.hud.shot(true);
+    this.inShot = true;
+    const { input } = this;
+    const loose = { throttle: 0, brake: s.speed > 6 ? 0.15 : 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false, nitrous: false };
+    this.input = /** @type {any} */ ({ pressed: () => false, held: () => false, drive: () => loose, rumble: (/** @type {any} */ v) => input.rumble(v), bindings: input.bindings });
+    s.grace = Math.max(s.grace ?? 0, 0.5);
+    if (this.police.pursuit) this.police.pursuit.bust = 0;
+    const { car } = this;
+    try {
+      this.update(dt * scale);
+    } finally {
+      this.input = input;
+      this.inShot = false;
+    }
+    if (this.car === car && !s.totaled) this.placeOwn();
+    else {
+      this.crashCam.t = -1;
+      this.hud.shot(false);
+    }
+    return null;
+  }
+
+  /** The car stands on its road again, dented and rolling. */
+  endCrash() {
+    const s = /** @type {any} */ (this.car.state);
+    this.crashCam.t = -1;
+    this.hud.shot(false);
+    if (s.totaled) return;
+    s.hop = null;
+    this.resetToRoad();
+    s.vx = Math.sin(s.yaw) * CRASH.roll;
+    s.vz = Math.cos(s.yaw) * CRASH.roll;
+    s.speed = CRASH.roll;
+    s.grace = CRASH.grace;
+  }
+
+  /** A jump high enough is watched from beside its landing. @param {any} s */
+  checkAir(s) {
+    if (!s.air || s.airTime < AIR.after || s.vy < -3 || this.airCam.on || this.cut || !fxOn('air') || s.totaled || this.coasting || this.rally || this.reveal.slowing) return;
+    const heightAt = (/** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y) => this.world.ground.at(x, z, y).h;
+    const left = flightLeft(s, heightAt);
+    if (left < AIR.least || s.y + Math.max(0, s.vy) ** 2 / 19.6 - heightAt(s.x + s.vx * left * 0.5, s.z + s.vz * left * 0.5, s.y) < AIR.high) return;
+    this.airCam.start(s, this.time, left, (p) => {
+      const y = heightAt(p.x, p.z, s.y + 1) + 1.1;
+      for (let u = 0; u <= 1; u += 0.1) if (this.colliders.solidAt(p.x + (s.x - p.x) * u, p.z + (s.z - p.z) * u, y + (s.y + 0.6 - y) * u)) return null;
+      return y;
+    });
+  }
+
+  /** A frame of the jump: slow, and the driver still at the wheel. @param {number} dt */
+  stepAir(dt) {
+    const scale = this.airCam.step(dt, this.car.state.air);
+    this.hud.shot(this.airCam.cut);
+    this.inShot = true;
+    try {
+      const ev = this.update(dt * scale);
+      if (ev) {
+        this.airCam.t = this.airCam.over = -1;
+        this.hud.shot(false);
+      } else if (this.airCam.cut) this.placeOwn();
+      return ev;
+    } finally {
+      this.inShot = false;
+    }
+  }
+
+  /** The lens on the player's own car: round it in a crash, beside its landing in a jump. */
+  placeOwn() {
+    const cam = this.stage.camera;
+    const { crashCam, airCam } = this;
+    const p = this.car.lerped;
+    const up = this.car.state.hop?.h ?? 0;
+    let fov = 40;
+    if (crashCam.on) {
+      const lens = crashCam.lens;
+      const [dx, dz] = [Math.sin(crashCam.angle), Math.cos(crashCam.angle)];
+      // Never in a wall: nearer, then higher.
+      let { far } = lens;
+      while (far > 2.6 && this.colliders.solidAt(p.x + dx * far, p.z + dz * far, p.y + 1)) far -= 0.6;
+      const [x, z] = [p.x + dx * far, p.z + dz * far];
+      cam.position.set(x, Math.max(p.y + lens.up + (lens.far - far) * 0.5, this.world.ground.at(x, z, p.y + 2).h + 0.5), z);
+      fov = lens.fov;
+    } else {
+      const eye = /** @type {{ x: number, y: number, z: number }} */ (airCam.eye);
+      cam.position.set(eye.x, eye.y, eye.z);
+      fov = clamp(62 - Math.hypot(eye.x - p.x, eye.z - p.z) * 0.9, 24, 58);
+    }
+    cam.up.set(0, 1, 0);
+    cam.lookAt(p.x, p.y + 0.6 + up * 0.8, p.z);
+    cam.fov = fov;
+    cam.near = 0.25;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
   }
 
   /** The camera of the slow shot, beside the wreck. */
@@ -3462,7 +3598,9 @@ export class Drive {
    * @returns {'pause' | 'loadout' | null}
    */
   update(dt) {
+    if (this.crashCam.on && !this.inShot) return this.stepCrash(dt);
     if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
+    if (this.airCam.on && !this.inShot) return this.stepAir(dt);
     if (this.coasting === null && !this.inShot) {
       const scale = this.stepCase(dt);
       if (scale < 1) dt *= scale;
@@ -3769,12 +3907,16 @@ export class Drive {
         this.playerTotaled(s, Math.hypot(dx, dz), dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw));
       }
       s.wreckAge += dt;
-      if (s.hop) {
-        const body = /** @type {any} */ ({ hop: s.hop, mode: 'wreck' });
-        stepHop(body, dt);
-        s.hop = body.hop;
-      }
     }
+    if (s.hop) {
+      const body = /** @type {any} */ ({ hop: s.hop, mode: 'wreck' });
+      stepHop(body, dt);
+      s.hop = body.hop;
+    }
+    const [bx, bz] = [s.vx - v0.x, s.vz - v0.z];
+    this.blowNow = { hit: Math.hypot(bx, bz), side: bx * Math.cos(s.yaw) - bz * Math.sin(s.yaw) };
+    this.checkCrash(s, false, 0);
+    this.checkAir(s);
     // A hit that shows on the hull throws glass.
     if (s.hull < (this.lastHull ?? 1) - 0.08) this.damageFx.glass(s.x + Math.sin(s.yaw) * 1.6, s.y + 0.8, s.z + Math.cos(s.yaw) * 1.6, s.vx * 0.6, s.vz * 0.6, 10, s.y);
     this.unhit = s.hull < (this.lastHull ?? 1) - 1e-6 ? 0 : this.unhit + dt;
@@ -3798,7 +3940,10 @@ export class Drive {
     this.checkShield(s);
     this.lastHull = s.hull;
     /** @type {any} */ (s).dead = s.blown;
+    const [wx, wz, whole] = [s.vx, s.vz, s.hull];
     this.stepWeapons(dt, s);
+    this.blowNow = { hit: Math.hypot(s.vx - wx, s.vz - wz), side: (s.vx - wx) * Math.cos(s.yaw) - (s.vz - wz) * Math.sin(s.yaw) };
+    this.checkCrash(s, true, whole - s.hull);
     this.trafficView.fires = this.damageFx.fires;
     this.trafficView.arcs = this.weaponFx.lights;
     this.trafficView.update(this.traffic.agents, this.car.state, this.time, this.traffic.groundAt);
@@ -4076,7 +4221,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
-    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', poison: s.poison, smoke: /** @type {any} */ (s).smoke, tired: s.tired < 0.99 });
+    this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', smoke: /** @type {any} */ (s).smoke, tired: s.tired < 0.99 });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     if (this.canLoadout()) {
       const tag = `${this.keyOf('loadout')}  LOADOUT`;
@@ -4192,9 +4337,12 @@ export class Drive {
     const { grade } = this.world.look;
     this.stage.setGrade(lift === 1 ? grade : { ...grade, exposure: grade.exposure * lift });
     const carMask = this.rig.view === 'chase' || this.rig.view === 'car';
-    this.stage.setSpeedFx(speedEffects && this.car && !this.shot.cut
-      ? { ...speedFx(this.car.state.speed * 3.6, undefined, this.car.state.n2oOn || this.car.state.blast), carMask, lens: this.lens() }
-      : { vignette: 0, blur: 0, carMask: false });
+    const speed = this.car.state.speed * 3.6;
+    const motion = fxOn('motion') ? MOTION : 0;
+    this.stage.setSpeedFx(speedEffects && this.car && !this.cut
+      ? { ...speedFx(speed, undefined, this.car.state.n2oOn || this.car.state.blast), carMask, lens: this.lens(), motion }
+      // Over the map and in a shot the edges are dark too.
+      : { vignette: fxOn('vignette') ? (this.cut ? 0.7 : 0.9) : 0, blur: 0, carMask: false, motion: this.cut ? motion * 0.5 : 0 });
     const warpOn = fxOn('warp');
     this.weaponFx.warped = warpOn;
     this.stage.setWarps?.(speedEffects && warpOn ? this.weaponFx.warps.list : []);

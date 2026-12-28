@@ -352,7 +352,7 @@ export function coughRevs(gone, seconds) {
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
 /** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, y?: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
 /**
- * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the oil poison a second.
+ * What the engine weapons do to the player's car this step: the push in m/s2, the share of its torque the engine has and the strain a second (strain.js).
  * `phase` is a turbo's, `seconds` how much longer it lasts, `sick` how broken that turbo is, `short` whether it is TURBO SHOT, `coughs` how often it has coughed.
  * `revs` is what the engine turns at, as a share of the redline, while the clutch slips by `slip` (0 to 1); `gap` a hole in the burst of a broken one.
  * @typedef {{ revs: number, slip: number, gap: boolean, push: number, torque: number, leak: number, phase: '' | 'charge' | 'burst' | 'tired', seconds: number, sick: number, short: boolean, coughs: number, hot: boolean, oil: { width: number, hold: number } | null }} EngineOrder
@@ -693,7 +693,7 @@ export class Arsenal {
     this.heat = 0;
     /** A shockwave PHOENIX CHASSIS gives away, whatever the slots hold. */
     this.freeWave = false;
-    /** What HEAT DUMP does once to the engine, for the Drive to take: the coolant's new temperature and the oil poison. @type {{ cool: number, load: number } | null} */
+    /** What HEAT DUMP does once to the engine, for the Drive to take: the coolant's new temperature and the strain. @type {{ cool: number, load: number } | null} */
     this.dumped = null;
     /** What GHOST SIGNAL asks the Drive for, once: how long, how many cars, and whether helicopters believe it too. @type {{ time: number, cars: number, helis: boolean } | null} */
     this.haunt = null;

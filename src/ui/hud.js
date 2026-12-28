@@ -8,7 +8,7 @@ import { AREA_JP } from '../world/layout.js';
 
 /**
  * Pure car status readout for the speedometer's hull arc, tire icon and engine text.
- * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, smoke?: number, tired?: boolean } | null | undefined} state
+ * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', smoke?: number, tired?: boolean } | null | undefined} state
  */
 export function statusView(state) {
   const hull = clamp(state?.hull ?? 1, 0, 1);
@@ -19,18 +19,16 @@ export function statusView(state) {
     return t === 'flat' || t === 'gone' ? t : 'ok';
   });
   const engine = state?.engine === 'off' || state?.engine === 'dead' ? state.engine : 'on';
-  const poison = clamp(state?.poison ?? 0, 0, 1);
+  const burning = (state?.smoke ?? 0) > 0.01;
   const showHull = hull < 0.98;
   const hullColor = hull > 0.6 ? '#ffffff' : hull >= 0.3 ? '#ffb43c' : '#ff3b2f';
   const hullBlink = showHull && hull < 0.3;
   const hullPctText = `${Math.round(hull * 100)}%`;
   const showTires = tires.some((t) => t !== 'ok');
-  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : poison > 0.02 ? ((state?.smoke ?? 0) > 0.01 ? `BURNS OIL +${Math.round((state?.smoke ?? 0) * 100)}%` : `OIL POISON ${Math.round(poison * 100)}%`) : state?.tired ? 'ENGINE TIRED' : '';
-  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : poison > 0.02 ? ((state?.smoke ?? 0) > 0.01 ? '#ff8a1e' : POISON_COLOR) : state?.tired ? '#ffb43c' : '';
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : burning ? `BURNS OIL +${Math.round((state?.smoke ?? 0) * 100)}%` : state?.tired ? 'ENGINE TIRED' : '';
+  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : burning ? '#ff8a1e' : state?.tired ? '#ffb43c' : '';
   return {
     hull,
-    poison,
-    burning: poison > 0.02 && (state?.smoke ?? 0) > 0.01,
     showHull,
     hullColor,
     hullBlink,
@@ -44,10 +42,6 @@ export function statusView(state) {
 }
 
 const HULL_ARC_D = 'M 172 396 A 106 106 0 0 1 172 184';
-/** A band of its own left of the hull's arc, off the dial's marks, with a drop of oil on top. */
-const POISON_ARC_D = 'M 89 374 A 118 118 0 0 1 61 250';
-const DROP_D = 'M 0 -11 C 5 -4 7 0 7 4 A 7 7 0 0 1 -7 4 C -7 0 -5 -4 0 -11 Z';
-const POISON_COLOR = '#b4d334';
 
 export class Hud {
   /** @param {HTMLElement} ui */
@@ -60,6 +54,7 @@ export class Hud {
       <div class="money display bow-tr"></div>
       <div class="atrisk display bow-tr"></div>
       <div class="gain display bow-tr"></div>
+      <div class="loss heavy"></div>
       <div class="prompt display bow-b"></div>
       <div class="duel bow-t">
         <div class="duelrow"><span class="duelname duelplayer">YOU</span><span class="duelbar duelplayergauge"><i></i></span></div>
@@ -96,6 +91,11 @@ export class Hud {
     this.areaEl = q('.area');
     this.moneyEl = q('.money');
     this.gainEl = q('.gain');
+    this.lossEl = q('.loss');
+    /** The money last shown, what went of it just now, and when. @type {number | undefined} */
+    this.had = undefined;
+    this.lost = 0;
+    this.lostAt = -Infinity;
     this.gained = 0;
     this.gainedAt = 0;
     this.atRiskEl = q('.atrisk');
@@ -198,11 +198,6 @@ export class Hud {
       <svg viewBox="0 0 300 400" aria-hidden="true">
         <path class="hs-track" d="${HULL_ARC_D}" />
         <path class="hs-fill" d="${HULL_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
-        <g class="hs-oil">
-          <path class="hs-oil-track" d="${POISON_ARC_D}" />
-          <path class="hs-poison" d="${POISON_ARC_D}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1" />
-          <g transform="translate(64, 236)"><path class="hs-drop" d="${DROP_D}" /><path class="hs-shine" d="M -3.4 4 A 3.6 3.6 0 0 0 -0.6 7.4" /></g>
-        </g>
         <text class="hs-pct heavy" x="126" y="399" text-anchor="end" dominant-baseline="middle" font-size="12"></text>
         <g class="hs-tires" transform="translate(46, 372) scale(1.5)">
           <rect class="hs-tire" data-tire="0" x="0" y="0" width="4" height="8" rx="0.8" />
@@ -216,8 +211,6 @@ export class Hud {
     this.statusEl = svg;
     this.statusTrackEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-track'));
     this.statusFillEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-fill'));
-    this.statusOilEl = svg.querySelector('.hs-oil');
-    this.statusPoisonEl = /** @type {SVGPathElement | null} */ (svg.querySelector('.hs-poison'));
     this.statusPctEl = /** @type {SVGTextElement | null} */ (svg.querySelector('.hs-pct'));
     this.statusTiresEl = /** @type {SVGGElement | null} */ (svg.querySelector('.hs-tires'));
     this.statusTireEls = svg.querySelectorAll ? Array.from(svg.querySelectorAll('.hs-tire')).map((n) => /** @type {SVGRectElement} */ (n)) : [];
@@ -229,7 +222,7 @@ export class Hud {
 
   /**
    * Updates the car's hull arc, flat/gone tire diagram and engine status beside/inside the dial.
-   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', poison?: number, smoke?: number, tired?: boolean } | null} state
+   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', smoke?: number, tired?: boolean } | null} state
    */
   status(state) {
     const v = statusView(state);
@@ -248,15 +241,6 @@ export class Hud {
     });
     cache('hullOffset', offsetStr, () => {
       this.statusFillEl?.setAttribute('stroke-dashoffset', offsetStr);
-    });
-    const poisonStr = (1 - v.poison).toFixed(2);
-    cache('poison', poisonStr, () => {
-      this.statusPoisonEl?.setAttribute('stroke-dashoffset', poisonStr);
-      this.statusOilEl?.classList?.toggle?.('on', v.poison > 0.02);
-      this.statusOilEl?.classList?.toggle?.('bad', v.poison > 0.55);
-    });
-    cache('burning', v.burning ? '1' : '0', () => {
-      this.statusOilEl?.classList?.toggle?.('burning', v.burning);
     });
     cache('hullColor', v.hullColor, () => {
       if (this.statusFillEl) this.statusFillEl.style.stroke = v.hullColor;
@@ -319,7 +303,24 @@ export class Hud {
 
   /** @param {number} yen */
   money(yen) {
-    this.text(this.moneyEl, 'money', `¥ ${Math.round(yen).toLocaleString('en-US')}`);
+    const now = Math.round(yen);
+    this.text(this.moneyEl, 'money', `¥ ${now.toLocaleString('en-US')}`);
+    // At a pump it runs out by the frame: what goes within a second is one loss.
+    if (this.had !== undefined && now < this.had) {
+      const at = performance.now();
+      const more = at - this.lostAt < 1000;
+      this.lost = (more ? this.lost : 0) + this.had - now;
+      this.lostAt = at;
+      this.lossEl.textContent = `-¥${this.lost.toLocaleString('en-US')}`;
+      if (!more) {
+        for (const [el, cls] of /** @type {[HTMLElement, string][]} */ ([[this.lossEl, 'hit'], [this.moneyEl, 'struck']])) {
+          el.classList.remove(cls);
+          void el.offsetWidth;
+          el.classList.add(cls);
+        }
+      }
+    }
+    this.had = now;
   }
 
   /** Money picked up off the road: what comes within a second and a half is added up. @param {number} yen */

@@ -139,7 +139,7 @@ test('hideout shop stock is deterministic by key and run.day, capped at PROTOTYP
           assert.equal(a[i].level, a[i].rarity + 1);
         } else {
           const def = ITEM_BY_ID.get(a[i].id);
-          assert.ok(def && !def.oily);
+          assert.ok(def);
           assert.ok(a[i].rarity >= (def.least ?? 0));
           assert.equal(a[i].power, POWER[a[i].rarity]);
         }

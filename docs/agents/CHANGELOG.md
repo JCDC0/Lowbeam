@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.86.0 (2026-12-29)
+
+Jc's third playtest, first part (`tasks/P37-1-third-playtest.md`).
+
+- A heavy crash, a hard ram or a weapon that hits home throws the car: five seconds in slow motion from beside it, then it rolls on, 10 % of its hull poorer. A high jump is watched from beside its landing.
+- Money: police and civilians lose coins of 10 to 500 yen, racers bills and coins of 200 to 1,000, each in its own color; picked up they bop up and are drawn into the car. What is spent or taken strikes: a big red figure, and the money jumps.
+- A vignette over the map and from 90 km/h, a trace of motion blur. All of it, and both cameras, are switches in Settings.
+- Oil poison is gone. Too much nitrous near the redline, or turbos one after the other, wear the engine. A car under 75 % of its hull smokes and leaks oil, the worse the more it is battered. OIL BURNER makes power of that oil.
+- Drifts hold: the throttle keeps them, the wheel sets the angle, and at the end the car does not shoot off with grip any more.
+- Boxes and cases pulse with rings three times as wide on the minimap; twelve jobs instead of four, half of them anywhere on the map.
+- On the map the keys move the picture and leave the mouse's cross where it is.
+
 ## 0.85.0 (2026-12-28)
 
 Jc's notes on 0.84.0.

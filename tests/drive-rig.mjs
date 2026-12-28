@@ -52,6 +52,11 @@ const { Ground } = await import('../src/world/ground.js');
 const { scatterWorld } = await import('../src/world/scatter.js');
 const { Drive } = await import('../src/drive.js');
 const { Input, KEYS } = await import('../src/core/input.js');
+const { setFx } = await import('../src/ui/screen-fx.js');
+// Who tests something else keeps the wheel in a crash; the tests of these two switch them on.
+setFx('crash', false);
+setFx('air', false);
+export { setFx };
 
 export const ground = new Ground();
 const root = new THREE.Group();

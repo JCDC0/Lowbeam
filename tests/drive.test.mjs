@@ -1,7 +1,8 @@
 /** The drive as a whole: what goes wrong between its parts, which each have tests of their own. */
 import assert from 'node:assert/strict';
+import { CRASH } from '../src/render/crash-cam.js';
 import { beforeEach, test } from 'node:test';
-import { drive, driver, ground, input, putOn, run, toasts } from './drive-rig.mjs';
+import { drive, driver, ground, input, putOn, run, setFx, toasts } from './drive-rig.mjs';
 
 const { CARS } = await import('../src/vehicles/specs.js');
 const { WATER_LEVEL } = await import('../src/world/layout.js');
@@ -945,6 +946,7 @@ test('a weak turbo revs its engine up three times on every dial, and neither the
       const s = putOn('c1-f', 3000, 30);
       const red = drive.car.spec.engine.redline;
       drive.arsenal.reset();
+      s.strain = 0;
       driver.pedals = { throttle: 0.5 };
       for (let i = 0; i < 90; i++) {
         drive.traffic.agents.length = 0;
@@ -1226,7 +1228,7 @@ test('REPAIR DRONE starts 4 s after the last hit, mends to full and calls proc; 
   s.hull = 0.7;
   drive.arsenal.bars = 3;
   for (let i = 0; i < 60 * 10; i++) {
-    s.poison = 0.1;
+    s.strain = 0.1;
     s.temp = 81;
     drive.traffic.agents.length = 0;
     drive.update(1 / 60);
@@ -1264,6 +1266,8 @@ test('ADRENALINE triggers on a same-way pass for rush, bars, bottle and proc', (
   freshRun({ adrenaline: 6 });
   const a = meetRacer(0);
   const s = putOn('c1-f', 3000, 40);
+  // The racer may be one an earlier test has just passed.
+  drive.nearMissLog.clear();
   s.n2o = 0.5;
   drive.arsenal.bars = 0;
   const lane = drive.trafficNet.lane('c1-f', 1, 0);
@@ -1835,4 +1839,69 @@ test('a drive begins inside a hideout, the way out ahead, and the car drives out
   driver.pedals = {};
   assert.ok(Math.hypot(s.x - from[0], s.z - from[1]) > 8, 'it is not stuck on anything');
   assert.ok(s.hull > 0.98, `hull ${s.hull}`);
+});
+
+test('a heavy crash takes the wheel away for five seconds, costs hull once, and puts the car back on its road, rolling', () => {
+  setFx('crash', true);
+  try {
+    freshRun();
+    const s = putOn('c1-f', 3000, 40);
+    drive.traffic.agents.length = 0;
+    drive.crashCam.reset();
+    s.grace = 0;
+    drive.blowNow = { hit: CRASH.hit - 1, side: 0 };
+    drive.checkCrash(s, false, 0);
+    assert.ok(!drive.crashCam.on, 'a lighter one does not');
+    drive.blowNow = { hit: 22, side: 3 };
+    drive.checkCrash(s, false, 0);
+    assert.ok(drive.crashCam.on);
+    const hull = s.hull;
+    driver.pedals = { throttle: 1, steer: 1 };
+    let rolled = 0;
+    for (let i = 0; i < (CRASH.time - 0.1) * 60; i++) {
+      drive.traffic.agents.length = 0;
+      drive.update(1 / 60);
+      rolled = Math.max(rolled, Math.abs(s.hop?.roll ?? 0));
+    }
+    assert.ok(drive.crashCam.on && rolled > 1.5, `it went over by ${rolled.toFixed(1)} rad`);
+    assert.equal(s.hull, hull, 'nothing more hurts it meanwhile');
+    driver.pedals = {};
+    drive.traffic.agents.length = 0;
+    drive.update(0.2);
+    assert.ok(!drive.crashCam.on && !s.hop && s.hull > 0);
+    assert.ok(Math.abs(s.speed - CRASH.roll) < 1.5 && s.grace > 2);
+    drive.blowNow = { hit: 30, side: 0 };
+    drive.checkCrash(s, false, 0);
+    assert.ok(!drive.crashCam.on, 'not two in a row');
+  } finally {
+    setFx('crash', false);
+    drive.crashCam.reset();
+    driver.pedals = {};
+    freshRun();
+  }
+});
+
+test('a high jump is watched in slow motion until the car lands, a hop is not', () => {
+  setFx('air', true);
+  try {
+    freshRun();
+    const jump = (/** @type {number} */ vy) => {
+      const s = putOn('c1-f', 3000, 40);
+      drive.airCam.reset();
+      Object.assign(s, { vy, y: s.y + 0.4, air: true, contact: false });
+      let seen = 0;
+      for (let i = 0; i < 60 * 5; i++) {
+        drive.traffic.agents.length = 0;
+        drive.update(1 / 60);
+        if (drive.airCam.cut) seen++;
+      }
+      assert.ok(!drive.airCam.on, 'it ends');
+      return seen / 60;
+    };
+    assert.equal(jump(2), 0);
+    assert.ok(jump(8) > 0.8);
+  } finally {
+    setFx('air', false);
+    freshRun();
+  }
 });

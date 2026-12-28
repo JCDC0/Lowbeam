@@ -48,6 +48,13 @@ const DEFAULT_ENGINE_INERTIA = 0.25;
  * `yaw` and `side` a second. The hand brake lets go of it, and it comes back over `back` s; loose ground has `soft` of it.
  */
 const HOLD = { from: 5, yaw: 6.5, side: 5, slide: 0.1, back: 0.9, soft: 0.45 };
+
+/**
+ * A drift: the angle (rad) from which it is one and past which it is a spin, the angles with the wheel turned full against it and full into it, how fast the
+ * car turns to the angle asked for and at most (rad/s), how firmly it is held, the angle the hand brake alone does not turn it past, the share of the speed
+ * lost to sliding that the throttle keeps, and the seconds after it in which sliding costs speed.
+ */
+const DRIFT = { least: 0.09, lost: 1.35, shut: 0.04, open: 0.75, turn: 3.2, spin: 2, hold: 11, caught: 0.7, keep: 0.7, after: 1.4 };
 /** Sideways angle (rad) from which the revs go by the pedal alone, and under which they go by the wheels again, once it turns slower than `turn` (rad/s). */
 const SPUN = { in: 0.6, out: 0.3, turn: 0.9 };
 
@@ -80,7 +87,7 @@ export function createVehicleState(spec) {
     fuel: spec.fuel.tank, engineOn: true, ignition: true, starting: 0,
     handbrake: false, braking: false,
     // How far the stability hold has let go (1 on the hand brake), and whether the revs run free of the wheels in a spin.
-    loose: 0, spun: false,
+    loose: 0, slid: 0, spun: false,
     // The hull, the dents and the wheels (damage.js), what the wheels leave of the grip front and rear and of the top speed, and their pull to the left.
     ...freshDamage(), gripF: 1, gripR: 1, tireTop: 1, tirePull: 0,
     /** Over on its side or roof, for the eye (traffic/tumble.js). @type {import('../traffic/tumble.js').Hop | null} */
@@ -92,8 +99,8 @@ export function createVehicleState(spec) {
     // While that one coughs the clutch slips (0 to 1) and the engine turns at `revs` of the redline: `rpm` says so to the dials and the ear, `crank` keeps
     // what the wheels make of it, which is all that the gearbox, the wear and the pull go by.
     clutch: 0, revs: 0, crank: 0,
-    // Oil poison, 0 to 1 (poison.js), and what a turbo's burst leaves of the torque.
-    poison: 0, tired: 1,
+    // The engine's strain, 0 to 1 (strain.js), and what a turbo's burst leaves of the torque.
+    strain: 0, tired: 1,
     // Road wetness 0..1 (render/weather.js, B3), and seconds of wet brakes left after leaving a ford.
     wet: 0, wetBrakes: 0, wetBrakeScale: 0.6,
     // Nitrous (nitrous.js): the bottle 0..1 and whether it flows this step.
@@ -607,7 +614,27 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   else if (s.tirePull) s.yawRate += s.tirePull * clamp(vF / 14, -1, 1) * dt;
 
   // ── Stability hold ────────────────────────────────────────────────────────
-  s.loose = s.handbrake ? 1 : Math.max(0, s.loose - dt / HOLD.back);
+  // A drift the handbrake began lasts as long as the throttle holds the car across its way; then the tires take hold again bit by bit.
+  const across = speed > HOLD.from && vF > 0 ? Math.atan2(vL, vF) : 0;
+  const drifts = s.contact && s.loose > 0.35 && Math.abs(across) > DRIFT.least && Math.abs(across) < DRIFT.lost && accel > 0.2 && !s.braking && !sfR.loose;
+  s.loose = s.handbrake || drifts ? 1 : Math.max(0, s.loose - dt / HOLD.back);
+  s.slid = s.loose > 0.35 ? 1 : Math.max(0, s.slid - dt / DRIFT.after);
+  if (drifts && (!s.handbrake || Math.abs(across) > DRIFT.caught)) {
+    // The wheel sets the angle: into the bend the tail goes out, straight or against it the car comes round. Its way bends by what the tires hold.
+    const out = -Math.sign(across);
+    const into = clamp(-input.steer * out, -1, 1);
+    const want = -out * (into > 0 ? lerp(DRIFT.shut, DRIFT.open, into) : DRIFT.shut);
+    const bend = (vF * aL - vL * aF) / Math.max(25, speed * speed);
+    const asked = clamp(bend + (across - want) * DRIFT.turn, -DRIFT.spin, DRIFT.spin);
+    s.yawRate += (asked - s.yawRate) * (1 - Math.exp(-DRIFT.hold * dt));
+    // On the throttle a drift keeps most of its way.
+    const lost = -(vF * aF + vL * aL) / speed;
+    if (lost > 0) {
+      const back = (lost * DRIFT.keep * accel * dt) / speed;
+      s.vx += s.vx * back;
+      s.vz += s.vz * back;
+    }
+  }
   if (s.contact && speed > HOLD.from && s.loose < 1) {
     const hold = (1 - s.loose) * (1 - 0.85 * oil) * (sfR.loose ? HOLD.soft : 1) * clamp((speed - HOLD.from) / 5, 0, 1);
     const most = (capF + capR) / m / speed;
@@ -620,7 +647,8 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
     const v = Math.hypot(f, l);
     if (f > 0 && Math.abs(l) > v * HOLD.slide) {
       const l1 = Math.sign(l) * Math.max(v * HOLD.slide, Math.abs(l) * Math.exp(-HOLD.side * hold * dt));
-      const f1 = Math.sqrt(v * v - l1 * l1);
+      // What went sideways in a drift the tires have scrubbed off: it does not come back as speed (Jc).
+      const f1 = lerp(Math.sqrt(v * v - l1 * l1), f, s.slid);
       s.vx = f1 * fx + l1 * lx;
       s.vz = f1 * fz + l1 * lz;
     }

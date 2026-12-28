@@ -30,10 +30,11 @@ export const CARGO = {
 export const JOB = {
   /** Base pay in yen added to every job before distance rate. */
   base: 4000,
-  /** So many offers at once, `near` to `far` m from the player when they come up, each good for so many seconds. */
-  offers: 4,
+  /** So many offers at once, `near` to `far` m from the player when they come up, `afar` of them anywhere on the map (Jc), each good for so many seconds. */
+  offers: 12,
   near: 250,
   far: 2600,
+  afar: 6,
   lasts: 420,
   /** Meters from pickup to drop as the crow flies. */
   way: [1700, 4000],
@@ -158,18 +159,19 @@ export class JobBoard {
   /** Makes one offer near the player, or none this time. @param {{ x: number, z: number }} player */
   offer(player) {
     const pick = (/** @type {any[]} */ list) => list[Math.floor(this.rand() * list.length)];
-    const id = /** @type {CargoId} */ (pick(Object.keys(CARGO).filter((k) => !this.offers.some((o) => o.cargo === k))));
+    const id = /** @type {CargoId} */ (pick(Object.keys(CARGO).filter((k) => this.offers.filter((o) => o.cargo === k).length < Math.ceil(JOB.offers / Object.keys(CARGO).length))));
     if (!id) return null;
     const cargo = /** @type {{ rate: number, at: string[], to?: string[] }} */ (CARGO[id]);
     const hasPorts = id === 'fish' && this.places.some((p) => p.kind === 'port');
+    const reach = this.offers.filter((o) => Math.hypot(o.from.x - player.x, o.from.z - player.z) > JOB.far).length < JOB.afar && this.rand() < 0.5 ? Infinity : JOB.far;
     let from = hasPorts ? pick(this.places.filter((p) => {
       const d = Math.hypot(p.x - player.x, p.z - player.z);
-      return p.kind === 'port' && d > JOB.near && d < JOB.far && !this.offers.some((o) => o.from === p);
+      return p.kind === 'port' && d > JOB.near && d < reach && !this.offers.some((o) => o.from === p);
     })) : null;
     if (!from) {
       from = pick(this.places.filter((p) => {
         const d = Math.hypot(p.x - player.x, p.z - player.z);
-        return cargo.at.includes(p.kind) && d > JOB.near && d < JOB.far && !this.offers.some((o) => o.from === p);
+        return cargo.at.includes(p.kind) && d > JOB.near && d < reach && !this.offers.some((o) => o.from === p);
       }));
     }
     if (!from) return null;

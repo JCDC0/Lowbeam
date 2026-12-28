@@ -106,19 +106,19 @@ export function minimapBoxes(marks, px, pz, toScreen, radius = R) {
 function drawPulsingBox(g, m, time) {
   const phase = ((m.x * 0.017 + m.z * 0.013) % 1 + 1) % 1;
   const p = (time / BOX_PULSE_PERIOD + phase) % 1;
-  const r = (m.edge ? 4.5 : 6) + p * (m.edge ? 4.5 : 13);
-  const alpha = (1 - p) * (1 - p) * 0.92;
+  const r = (m.edge ? 6 : 8) + p * (m.edge ? 14 : 34);
+  const alpha = (1 - p) ** 1.4;
   g.save();
   g.translate(m.sx, m.sy);
   g.globalAlpha = alpha * 0.55;
   g.strokeStyle = '#05080e';
-  g.lineWidth = 3.2 - p * 1.1;
+  g.lineWidth = 5.2 - p * 2;
   g.beginPath();
   g.arc(0, 0, r, 0, Math.PI * 2);
   g.stroke();
   g.globalAlpha = alpha;
   g.strokeStyle = m.color;
-  g.lineWidth = 2.0 - p * 0.7;
+  g.lineWidth = 3.4 - p * 1.4;
   g.beginPath();
   g.arc(0, 0, r, 0, Math.PI * 2);
   g.stroke();

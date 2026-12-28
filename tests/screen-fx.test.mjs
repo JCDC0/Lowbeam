@@ -5,11 +5,11 @@ import { speedFx, fxOn, setFx, SCREEN_FX, VIGNETTE_KMH, BLUR_KMH, NITROUS_BLUR }
 
 test('the vignette and the blur are nothing when slow, full when fast, smooth between and boosted by nitrous', () => {
   const on = { vignette: true, blur: true };
-  assert.deepEqual(VIGNETTE_KMH, [120, 260]);
+  assert.deepEqual(VIGNETTE_KMH, [90, 230]);
   assert.deepEqual(BLUR_KMH, [120, 260]);
   assert.equal(NITROUS_BLUR, 1.5);
   assert.deepEqual(speedFx(60, on), { vignette: 0, blur: 0 });
-  assert.deepEqual(speedFx(120, on, true), { vignette: 0, blur: 0 }, 'no blur at or below 120 km/h even with nitrous');
+  assert.equal(speedFx(120, on, true).blur, 0, 'no blur at or below 120 km/h even with nitrous');
   assert.equal(speedFx(VIGNETTE_KMH[1] + 10, on).vignette, 1);
   assert.equal(speedFx(BLUR_KMH[1] + 10, on).blur, 1);
   assert.equal(speedFx(BLUR_KMH[1] + 10, on, true).blur, 1.5, 'nitrous multiplies full blur by 1.5');
@@ -29,7 +29,7 @@ test('the vignette and the blur are nothing when slow, full when fast, smooth be
 });
 
 test('screen effects keep their defaults and toggle', () => {
-  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'takedown', 'shadows', 'warp']);
+  assert.deepEqual(SCREEN_FX, ['vignette', 'blur', 'pixels', 'glow', 'lens', 'bow', 'sway', 'motion', 'takedown', 'crash', 'air', 'shadows', 'warp']);
   assert.equal(fxOn('lens'), true);
   assert.equal(fxOn('vignette'), true);
   assert.equal(fxOn('blur'), true);

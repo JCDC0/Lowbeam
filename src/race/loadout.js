@@ -201,9 +201,8 @@ export function shopStock(hideoutKey, day) {
       used.add(id);
       offers.push({ type: 'weapon', id, rarity, price: PRICES[rarity], level: rarity + 1, power: 0 });
     } else {
-      // The day's goods are the same for every run, so OIL BURNER, which wants an engine that had oil poison, is never among them.
-      let pool = ITEMS.filter((i) => !i.oily && rarity >= (i.least ?? 0) && !used.has(i.id));
-      if (!pool.length) pool = ITEMS.filter((i) => !i.oily && !used.has(i.id));
+      let pool = ITEMS.filter((i) => rarity >= (i.least ?? 0) && !used.has(i.id));
+      if (!pool.length) pool = ITEMS.filter((i) => !used.has(i.id));
       const item = rng.pick(pool);
       used.add(item.id);
       offers.push({ type: 'item', id: item.id, rarity, price: PRICES[rarity], level: 0, power: POWER[rarity] });

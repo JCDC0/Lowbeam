@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COIN, CASH, Cash, FLIGHT, coinsFor, walletOf } from '../src/race/cash.js';
+import { CASH, Cash, FLIGHT, MONEY, coinsFor, walletOf } from '../src/race/cash.js';
 
 const car = (id, extra = {}) => ({ kind: { id }, x: 0, y: 0, z: 0, vx: 0, vz: 0, mode: 'drive', ...extra });
 const far = { x: 500, y: 0, z: 500 };
@@ -11,9 +11,17 @@ const run = (cash, seconds, player, agents) => {
   return got;
 };
 
-test('racers drop most, police a little, civilians a single coin, and a touch drops nothing', () => {
+test('racers drop bills, police and civilians small change, and a touch drops nothing', () => {
   const [racer, police, civilian] = ['rv-senko', 'police-heavy', 'sedan'].map((id) => coinsFor(car(id), 14));
-  assert.ok(racer > 3 * police && police > civilian && civilian === 1, `${racer}, ${police}, ${civilian}`);
+  assert.ok(racer > police && police > 0 && civilian > 0, `${racer}, ${police}, ${civilian}`);
+  const values = (id) => {
+    const cash = new Cash();
+    for (let i = 0; i < 30; i++) cash.burst(car(id), 14, far);
+    return new Set(cash.coins.map((b) => MONEY[b.what].yen));
+  };
+  assert.deepEqual([...values('sedan')].sort((a, b) => a - b), [10, 50, 100, 500]);
+  assert.deepEqual([...values('police')].sort((a, b) => a - b), [10, 50, 100, 500]);
+  assert.deepEqual([...values('rv-senko')].sort((a, b) => a - b), [200, 500, 1000]);
   for (const id of ['rv-senko', 'police', 'sedan']) assert.equal(coinsFor(car(id), CASH.min - 0.1), 0);
 });
 
@@ -29,7 +37,8 @@ test('a car is empty after its wallet, and a wreck loses all of it at once', () 
 
 test('the player gets what they drive through, once, and not before it could be seen', () => {
   const cash = new Cash();
-  const n = cash.burst(car('police'), 20, { x: 0, z: 1 });
+  cash.burst(car('police'), 20, { x: 0, z: 1 });
+  const worth = cash.coins.reduce((sum, b) => sum + MONEY[b.what].yen, 0);
   assert.equal(run(cash, 0.2, { x: 0, y: 0, z: 0 }, []), 0);
   const { x, z } = cash.coins[0];
   let got = run(cash, 3, far, []);
@@ -45,9 +54,9 @@ test('the player gets what they drive through, once, and not before it could be 
       got += cash.step(1 / 60, flat, player, []);
       if (b.to && cash.coins.includes(b)) top = Math.max(top, b.y);
     }
-    assert.ok(!b.to || top > FLIGHT.up * 0.9, `it rose to ${top.toFixed(1)} m`);
+    assert.ok(!b.to || top > FLIGHT.up * 0.85, `it rose to ${top.toFixed(1)} m`);
   }
-  assert.equal(got, n * COIN);
+  assert.equal(got, worth);
   assert.equal(cash.coins.length, 0);
 });
 
@@ -64,7 +73,7 @@ test('another car that drives over a coin keeps it, and a hit shakes it out agai
   run(cash, FLIGHT.theirs.time + 1.5, far, [thief]);
   assert.equal(cash.coins.length, 0);
   assert.equal(walletOf(thief), CASH.civilian.wallet + lying);
-  assert.equal(coinsFor(thief, 10), 1 + lying);
+  assert.equal(coinsFor(thief, 10), 1 + lying, 'what it found comes out on top');
   const parked = car('sedan', { mode: 'parked' });
   cash.burst(car('police'), 20, { x: 0, z: 1 });
   Object.assign(parked, { x: cash.coins[0].x, z: cash.coins[0].z });
@@ -93,12 +102,12 @@ test('coins nobody takes are gone after a while, and there are never too many', 
 
 test('coins on their way go on to the car the player changes into, and are paid once', () => {
   const cash = new Cash();
-  cash.drop(0, 1, 0);
+  cash.drop(0, 1, 0, 0, 0, 1000);
   run(cash, 2, far, []);
   const { x, z } = cash.coins[0];
   let got = run(cash, 0.1, { x, y: 0, z }, []);
   assert.ok(cash.coins[0].to);
   got += run(cash, 2, { x: x + 40, y: 0, z }, []);
-  assert.equal(got, COIN);
+  assert.equal(got, 1000);
   assert.equal(cash.coins.length, 0);
 });

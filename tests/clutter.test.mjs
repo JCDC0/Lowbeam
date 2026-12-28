@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { CLUTTER, CLUTTER_RULES, Clutter, impactCost } from '../src/world/clutter.js';
 import { clutterSample } from '../src/audio/clutter-samples.js';
-import { Cash, COIN } from '../src/race/cash.js';
+import { Cash, MONEY } from '../src/race/cash.js';
 
 const flat = () => 0;
 
@@ -159,7 +159,7 @@ test('Cash.drop spawns a collectible coin from broken clutter', () => {
   const c = cash.coins[0];
   const player = { x: c.x, y: 0, z: c.z };
   for (let t = 0; t < 1.2; t += 1 / 60) got += cash.step(1 / 60, flat, player, []);
-  assert.equal(got, COIN);
+  assert.ok(MONEY.some((m) => !m.bill && m.yen === got), `${got} yen`);
   assert.equal(cash.coins.length, 0);
 });
 

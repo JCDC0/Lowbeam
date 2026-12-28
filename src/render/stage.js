@@ -111,6 +111,8 @@ uniform sampler2D tDepth;
 uniform float uFade;
 uniform float uVig;
 uniform float uBlur;
+uniform float uMotion;
+uniform mat4 uWas;
 uniform float uCarMask;
 uniform float uLens;
 uniform int uWarpN;
@@ -360,6 +362,15 @@ void main() {
     lin = max(lin * 0.5, lin + (lin - round4) * 0.55 * far);
     lin *= 1.0 - 0.45 * rim;
   }
+  if (uMotion > 0.001) {
+    // Where this point stood a frame ago: what goes by smears a little, what goes along with the camera does not.
+    float z = meters(at);
+    vec4 was = uWas * vec4(uEye + (uRay0 + uRayX * at.x + uRayY * at.y) * z, 1.0);
+    vec2 step4 = (at - (was.xy / max(was.w, 0.01) * 0.5 + 0.5)) * uMotion;
+    step4 *= min(1.0, 0.014 / max(length(step4), 0.00001)) * 0.25;
+    if (uCarMask > 0.5) step4 *= smoothstep(1.0, 1.45, length((at - vec2(0.5, 0.33)) / vec2(0.16, 0.14)));
+    if (length(step4) > 0.0002) lin = (lin * 2.0 + texture2D(tColor, at - step4).rgb + texture2D(tColor, at - step4 * 2.0).rgb + texture2D(tColor, at - step4 * 3.0).rgb) / 5.0;
+  }
   if (uBlur > 0.001) {
     vec2 dir = at - vec2(0.5, 0.45);
     float b = uBlur * smoothstep(0.12, 0.38, length(dir));
@@ -400,7 +411,7 @@ void main() {
   vec3 c = toSRGB(lin);
   if (uVig > 0.001) {
     vec2 d = (uv - 0.5) * vec2(uRes.x / uRes.y, 1.0);
-    c *= 1.0 - uVig * 0.62 * smoothstep(0.32, 0.95, length(d));
+    c *= 1.0 - uVig * 0.78 * smoothstep(0.3, 0.98, length(d));
   }
   c = clamp(c + (ign(gl_FragCoord.xy) * 2.0 - 1.0) / 510.0, 0.0, 1.0);
   c *= uFade;
@@ -473,6 +484,10 @@ export function createStage(canvas) {
   }));
 
   let bloomStrength = NIGHT_GRADE.bloom;
+  /** The motion blur's share of a frame, and the last frame's camera. */
+  let motion = 0;
+  const was = new THREE.Matrix4();
+  const wasAt = new THREE.Vector3();
   const post = new THREE.ShaderMaterial({
     vertexShader: POST_VERT,
     fragmentShader: POST_FRAG,
@@ -488,6 +503,8 @@ export function createStage(canvas) {
       uFade: { value: 1 },
       uVig: { value: 0 },
       uBlur: { value: 0 },
+      uMotion: { value: 0 },
+      uWas: { value: new THREE.Matrix4() },
       uCarMask: { value: 0 },
       uLens: { value: 0 },
       uWarpN: { value: 0 },
@@ -605,9 +622,15 @@ export function createStage(canvas) {
     last = [sc, cam];
     const lensed = /** @type {THREE.PerspectiveCamera} */ (cam);
     post.uniforms.uClip.value.set(lensed.near, lensed.far);
-    if (post.uniforms.uWarpN.value > 0 || post.uniforms.uTornN.value > 0) {
-      lensed.updateMatrixWorld();
-      const e = lensed.matrixWorld.elements;
+    lensed.updateMatrixWorld();
+    const e = lensed.matrixWorld.elements;
+    // A camera that jumped has no way behind it.
+    const jumped = Math.hypot(e[12] - wasAt.x, e[13] - wasAt.y, e[14] - wasAt.z) > 6;
+    wasAt.set(e[12], e[13], e[14]);
+    post.uniforms.uMotion.value = jumped ? 0 : motion;
+    post.uniforms.uWas.value.copy(was);
+    was.multiplyMatrices(lensed.projectionMatrix, lensed.matrixWorldInverse);
+    if (post.uniforms.uWarpN.value > 0 || post.uniforms.uTornN.value > 0 || motion > 0) {
       const rx = e[0], ry = e[1], rz = e[2];
       const ux = e[4], uy = e[5], uz = e[6];
       const fx = -e[8], fy = -e[9], fz = -e[10];
@@ -660,11 +683,12 @@ export function createStage(canvas) {
    * The speed effects for the next frames (`ui/screen-fx.js` decides them). `blur` runs 0 to 1
    * normally and up to 1.5 while nitrous is on; `carMask` keeps the car sharp in chase and car views.
    * `lens` is the bulge of a hit (`render/impact.js`).
-   * @param {{ vignette: number, blur: number, carMask?: boolean | number, lens?: number }} fx
+   * @param {{ vignette: number, blur: number, carMask?: boolean | number, lens?: number, motion?: number }} fx
    */
   function setSpeedFx(fx) {
     post.uniforms.uVig.value = fx.vignette;
     post.uniforms.uBlur.value = fx.blur;
+    motion = fx.motion ?? 0;
     post.uniforms.uCarMask.value = fx.carMask ? 1 : 0;
     post.uniforms.uLens.value = fx.lens ?? 0;
   }

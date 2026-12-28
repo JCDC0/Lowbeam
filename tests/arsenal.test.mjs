@@ -851,7 +851,7 @@ test('a burst has a top speed of its own', () => {
   assert.equal(fast.engine.push, 0);
 });
 
-test('HEAT DUMP needs a hot engine, and turns its heat and tiredness into speed and oil poison', () => {
+test('HEAT DUMP needs a hot engine, and turns its heat and tiredness into speed and strain', () => {
   const cold = runEngine('dump', 0.5, { player: { temp: 86 } });
   assert.ok(cold.log.every((l) => l.push === 0 && !l.slot.ready) && !cold.a.dumped);
   assert.equal(cold.a.bars, 1, 'and costs nothing');

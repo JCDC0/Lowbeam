@@ -331,5 +331,5 @@ export function mendTires(s, dt, crew) {
 export function mendBody(s) {
   Object.assign(s, freshDamage());
   s.hop = null;
-  s.poison = 0;
+  s.strain = 0;
 }

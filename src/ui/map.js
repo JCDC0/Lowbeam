@@ -938,10 +938,7 @@ export class MapScreen {
       || hits.has('ArrowUp') || hits.has('ArrowLeft') || hits.has('ArrowDown') || hits.has('ArrowRight');
     const zoomIn = hits.has('Equal') || hits.has('NumpadAdd');
     const zoomOut = hits.has('Minus') || hits.has('NumpadSubtract');
-    if (panTap || zoomIn || zoomOut) {
-      this.autoZoom = null;
-      this.cursorMode = 'center';
-    }
+    if (panTap || zoomIn || zoomOut) this.autoZoom = null;
     if (zoomIn || zoomOut) {
       const factor = zoomIn ? 1.15 : 1 / 1.15;
       const cp = this.cursorPoint();
@@ -1138,7 +1135,8 @@ export class MapScreen {
     const ix = keyX !== 0 ? keyX : padX;
     const iy = keyY !== 0 ? keyY : padY;
     if (keyX !== 0 || keyY !== 0 || Math.abs(padX) > 0 || Math.abs(padY) > 0) {
-      this.cursorMode = 'center';
+      // The keys move the map under the mouse, which stays where it is (Jc). A stick has no mouse.
+      if (keyX === 0 && keyY === 0) this.cursorMode = 'center';
       this.autoZoom = null;
       this.glideVX = 0;
       this.glideVZ = 0;
@@ -1166,7 +1164,7 @@ export class MapScreen {
     if (pad && Math.abs(pad.zoom) > 0.05) zoomDir += pad.zoom;
     if (zoomDir !== 0) {
       zoomDir = clamp(zoomDir, -1, 1);
-      this.cursorMode = 'center';
+      if (pad && Math.abs(pad.zoom) > 0.05) this.cursorMode = 'center';
       this.autoZoom = null;
       const cp = this.cursorPoint();
       const next = zoomAt(this.view(), cp.x, cp.y, clamp(this.zoom * Math.exp(zoomDir * KEY_ZOOM_RATE * stepDt), MIN_ZOOM, MAX_ZOOM), this.half());

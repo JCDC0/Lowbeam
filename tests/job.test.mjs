@@ -26,11 +26,11 @@ const run = (b, seconds, w) => {
   for (let t = 0; t < seconds && b.job; t += 0.1) b.step(at(away, w));
 };
 
-test('offers come up near the player, each of another kind, and go away again', () => {
+test('offers come up near the player, not too many of a kind, and go away again', () => {
   const b = board();
   for (let i = 0; i < 60; i++) b.step(at({ x: 3000, z: 0 }));
   assert.ok(b.offers.length >= 3 && b.offers.length <= JOB.offers, `${b.offers.length} offers`);
-  assert.equal(new Set(b.offers.map((o) => o.cargo)).size, b.offers.length);
+  for (const c of Object.keys(CARGO)) assert.ok(b.offers.filter((o) => o.cargo === c).length <= 3, `${c} too often`);
   for (const o of b.offers) {
     const cargo = CARGO[o.cargo];
     assert.ok(cargo.at.includes(o.from.kind) && (!cargo.to || cargo.to.includes(o.to.kind)), `${o.cargo} from a ${o.from.kind} to a ${o.to.kind}`);

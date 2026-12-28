@@ -18,6 +18,7 @@
  */
 
 import { clamp, lerp } from '../core/mathx.js';
+import { leaking } from './strain.js';
 import { BURN_OUT } from './thermal.js';
 
 /** @typedef {import('./specs.js').CarSpec} CarSpec */
@@ -104,7 +105,7 @@ export function stepExhaust(s, spec, dt) {
     fx.puff = PUFF_TIME;
   }
   fx.puff = Math.max(0, fx.puff - dt);
-  const steady = s.blown ? 0.85 : Math.max(s.damage > 0.4 ? 0.35 * s.damage : 0, s.hull < 0.4 ? 0.7 * (0.4 - s.hull) : 0);
+  const steady = s.blown ? 0.85 : Math.max(s.damage > 0.4 ? 0.35 * s.damage : 0, 0.95 * leaking(s));
   fx.smoke = (on || s.blown) && !s.totaled ? Math.max(steady, Math.min(1, fx.puff / 0.8)) : 0;
   // The pipes burn as long as the engine pulls, then lick out over a quarter of a minute.
   fx.fire = s.blown && !s.totaled ? clamp(1.25 - Math.max(0, s.burn - BURN_OUT) / 16, 0, 1) : 0;

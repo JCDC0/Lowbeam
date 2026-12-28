@@ -2,7 +2,7 @@ import { audio, CHANNELS } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { SCREEN_FX, fxOn, setFx } from './screen-fx.js';
 
-const FX_LABELS = { vignette: 'VIGNETTE', blur: 'BLUR', pixels: 'PIXEL PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM', shadows: 'SHADOWS', warp: 'WARP' };
+const FX_LABELS = { vignette: 'VIGNETTE', blur: 'SPEED BLUR', pixels: 'PIXEL PICTURE', glow: 'GLOW', lens: 'HIT LENS', bow: 'CURVED HUD', sway: 'HUD MOTION', takedown: 'TAKEDOWN CAM', crash: 'CRASH CAM', air: 'AIRTIME CAM', motion: 'MOTION BLUR', shadows: 'SHADOWS', warp: 'WARP' };
 import { DEFAULT_CHOICE, RENDER_CHOICES, renderLines, savedChoice } from '../render/resolution.js';
 import { TIME_LABELS, applyTime, applyWeather, currentTime, currentWeather, saveTime, saveWeather, nextTime, nextWeather } from './weather-setting.js';
 import { fastLoading, setFastLoading } from '../world/world-cache.js';
