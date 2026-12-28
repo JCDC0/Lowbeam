@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.84.0 (2026-12-28)
+
+HANAMACHI (Jc: a Japan style town), in the west of the city below the expressway.
+
+- Tea houses of dark timber with paper light behind their bars, white storehouses over black tiles set as diamonds, sake breweries with a chimney of brick and a ball of cedar over the door. Fifteen designs, both ways round.
+- Lanterns at the doors, stone lanterns at the crossings, willows and a ditch along the longest street, cut stone at the road's edge, two timber gates. Umbrellas, benches, buckets, barrels and lanterns fly when they are hit. No wires and no neon.
+- A pagoda of 32 m with five curved roofs, lit from below, in a walled yard of gravel. One sees it over the whole quarter.
+
 ## 0.83.0 (2026-12-28)
 
 Wider roads (Jc: more room in chases), `tasks/P36-1-second-playtest.md`, Part C.

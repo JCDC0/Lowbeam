@@ -10,7 +10,7 @@ import { FONT, heavyText, signFont } from './fonts.js';
 import { HANBIT_FLOOR_SIGNS, HANBIT_SHOP_SIGNS, HANBIT_SIDE_SIGNS } from '../world/kuroshio/hanbit-signs.js';
 
 /** Blocks across and down, and texels in a block. */
-export const HOME_ATLAS = { w: 128, h: 1600, block: 4, span: 8 };
+export const HOME_ATLAS = { w: 128, h: 1920, block: 4, span: 8 };
 
 /** Strips: first row and rows, in blocks, and how many meters of wall, slope or ground their height is. @type {Record<string, [number, number, number]>} */
 export const STRIPS = {
@@ -21,6 +21,9 @@ export const STRIPS = {
   hanbitWhiteTile: [1088, 24, 1.5], hanbitGreyTile: [1112, 24, 1.5], hanbitBrick: [1136, 24, 1.5], hanbitStone: [1160, 16, 2],
   hanbitGreenRoof: [1176, 16, 4], hanbitMetal: [1192, 16, 2], hanbitGlassBrick: [1208, 24, 3], hanbitConcrete: [1232, 16, 2],
   hanbitSanggaDark: [1248, 24, 3], hanbitTank: [1272, 16, 2],
+  hmTimber: [1600, 24, 3], hmPlaster: [1624, 24, 3], hmDarkPlaster: [1648, 24, 3], hmTile: [1672, 24, 3],
+  hmNamako: [1696, 24, 2], hmStone: [1720, 16, 1.5], hmSlat: [1736, 24, 2.5], hmBrick: [1760, 24, 2],
+  hmStraw: [1784, 16, 1.5], hmGravel: [1800, 16, 2],
 };
 
 /** Tiles: column, row, columns and rows, in blocks. @type {Record<string, [number, number, number, number]>} */
@@ -70,6 +73,13 @@ export const TILES = {
   hbFloor10: [0, 1550, 64, 14], hbFloor11: [64, 1550, 64, 14],
   hbFloor12: [0, 1564, 64, 14], hbFloor13: [64, 1564, 64, 14],
   hbFloor14: [0, 1578, 64, 14], hbFloor15: [64, 1578, 64, 14],
+  hmShojiLit: [0, 1816, 32, 32], hmShojiDim: [32, 1816, 32, 32], hmShojiDark: [64, 1816, 32, 32], hmSlatLit: [96, 1816, 32, 32],
+  hmMushiko: [0, 1848, 32, 24], hmMushikoLit: [32, 1848, 32, 24], hmSudare: [64, 1848, 32, 24],
+  hmDoorSlide: [96, 1848, 16, 32], hmDoorKura: [112, 1848, 16, 32],
+  hmNoren0: [0, 1872, 32, 24], hmNoren1: [32, 1872, 32, 24], hmNoren2: [64, 1872, 32, 24],
+  hmSakeBarrel: [96, 1880, 32, 24], hmPine: [96, 1904, 16, 16], hmLanternPaper: [112, 1904, 16, 16],
+  hmInuyarai: [0, 1896, 32, 16], hmBarrelEnd: [0, 1912, 8, 8], hmKuraCrate: [8, 1912, 16, 8], hmBrewGlow: [24, 1912, 8, 8],
+  hmCedarBall: [32, 1896, 24, 24], hmWoodDoorWide: [56, 1896, 40, 24],
 };
 
 export const HANBIT_BANNER_TEXTS = {
@@ -1315,4 +1325,382 @@ function paintHanbit(g, ge) {
     g.restore();
     ge.restore();
   }
+  paintHanamachi(g, ge);
+}
+
+/** Paints the HANAMACHI old-town timber, plaster, namako tile, brick, straw, screens, doors, barrels and warm yellow paper lights. @param {CanvasRenderingContext2D} g @param {CanvasRenderingContext2D} ge */
+function paintHanamachi(g, ge) {
+  const B = HOME_ATLAS.block;
+  const rng = makeRng(1884);
+  /** @param {CanvasRenderingContext2D} on @param {string} color @param {number} x @param {number} y @param {number} w @param {number} h */
+  const on = (on, color, x, y, w, h) => {
+    on.fillStyle = color;
+    on.fillRect(x * B, y * B, w * B, h * B);
+  };
+  const rgb = (/** @type {number} */ r, /** @type {number} */ gr, /** @type {number} */ bl) => `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(gr)))},${Math.max(0, Math.min(255, Math.round(bl)))})`;
+  /** @param {string} name @param {(x: number, y: number, rows: number) => string} f */
+  const strip = (name, f) => {
+    const [y0, rows] = STRIPS[name];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < HOME_ATLAS.w; x++) on(g, f(x, y, rows), x, y0 + y, 1, 1);
+  };
+  /** @param {string} name @param {(put: (c: string, x: number, y: number, w: number, h: number) => void, lit: (c: string, x: number, y: number, w: number, h: number) => void, w: number, h: number) => void} f */
+  const tile = (name, f) => {
+    const [x0, y0, w, h] = TILES[name];
+    f((c, x, y, ww, hh) => on(g, c, x0 + x, y0 + y, ww, hh), (c, x, y, ww, hh) => on(ge, c, x0 + x, y0 + y, ww, hh), w, h);
+  };
+
+  const plankTone = Array.from({ length: 32 }, () => rng.range(-12, 12));
+  strip('hmTimber', (x, y, rows) => {
+    const seam = x % 4 === 0;
+    const p = plankTone[Math.floor(x / 4) % 32];
+    const grain = Math.sin(y * 0.65 + p * 0.4) * 5 + rng.range(-5, 5);
+    const damp = y > rows - 6 ? (y - (rows - 6)) * 3.5 : 0;
+    const base = (seam ? 36 : 74 + p) + grain - damp;
+    return rgb(base * 1.12, base * 0.88, base * 0.66);
+  });
+
+  const runs = Array.from({ length: HOME_ATLAS.w }, () => (rng.chance(0.26) ? rng.range(4, 18) : 0));
+  strip('hmPlaster', (x, y, rows) => {
+    const streak = y < runs[x] ? (1 - y / runs[x]) * 18 : 0;
+    const damp = y > rows - 5 ? (y - (rows - 5)) * 7 : 0;
+    const patch = Math.sin(x * 0.19 + y * 0.14) * 6 + rng.range(-6, 6);
+    const v = 224 + patch - streak - damp;
+    return rgb(v, v * 0.96, v * 0.87);
+  });
+
+  strip('hmDarkPlaster', (x, y, rows) => {
+    const damp = y > rows - 5 ? (y - (rows - 5)) * 5 : 0;
+    const patch = Math.sin(x * 0.25 - y * 0.18) * 7 + rng.range(-5, 5);
+    const v = 72 + patch - damp;
+    return rgb(v * 0.96, v * 0.96, v * 1.02);
+  });
+
+  strip('hmTile', (x, y) => {
+    const rib = [1.22, 1.05, 0.72, 0.56][x % 4];
+    const course = y % 4 === 3 ? 0.58 : y % 4 === 0 ? 1.12 : 0.96;
+    const sheen = x % 4 === 0 && y % 4 === 1 ? 14 : 0;
+    const n = rng.range(-4, 4);
+    const v = 78 * rib * course + sheen + n;
+    return rgb(v * 0.92, v * 0.96, v * 1.08);
+  });
+
+  strip('hmNamako', (x, y) => {
+    const u = x % 8;
+    const v = y % 8;
+    const d1 = Math.abs(u - v);
+    const d2 = Math.abs(u + v - 7);
+    const ridge = d1 === 0 || d2 === 0;
+    const shoulder = d1 === 1 || d2 === 1;
+    if (ridge) return rgb(224 + rng.range(-6, 6), 218 + rng.range(-6, 6), 202 + rng.range(-6, 6));
+    if (shoulder) return rgb(156 + rng.range(-8, 8), 152 + rng.range(-8, 8), 144 + rng.range(-8, 8));
+    const wet = y > 18 ? -10 : 0;
+    const s = 44 + wet + rng.range(-5, 5);
+    return rgb(s * 0.95, s * 0.98, s * 1.1);
+  });
+
+  strip('hmStone', (x, y, rows) => {
+    const row = Math.floor(y / 4);
+    const ox = (x + (row % 2) * 8) % 16;
+    const oy = y % 4;
+    if (oy === 3 || ox === 0) return rgb(42, 46, 42);
+    const moss = y > rows - 5 && rng.chance(0.45) ? 1 : 0;
+    const tone = Math.sin(row * 5.2 + Math.floor((x + (row % 2) * 8) / 16) * 3.3) * 14;
+    const damp = y > rows - 6 ? -14 : 0;
+    const v = 104 + tone + damp + rng.range(-7, 7);
+    return moss ? rgb(v * 0.78, v * 0.96, v * 0.72) : rgb(v * 0.98, v * 0.96, v * 0.9);
+  });
+
+  strip('hmSlat', (x, y, rows) => {
+    if (y < 2 || y >= rows - 2) return rgb(72, 50, 34);
+    if (x % 2 === 0) {
+      const n = rng.range(-6, 6);
+      return rgb(92 + n, 64 + n * 0.8, 42 + n * 0.6);
+    }
+    return rgb(30, 22, 16);
+  });
+
+  strip('hmBrick', (x, y) => {
+    const row = Math.floor(y / 3);
+    const ox = (x + (row % 2) * 4) % 8;
+    const oy = y % 3;
+    if (oy === 2 || ox === 0) return rgb(138 + rng.range(-8, 8), 126 + rng.range(-8, 8), 108 + rng.range(-8, 8));
+    const soot = rng.chance(0.14) ? -28 : 0;
+    const shade = Math.sin(row * 4.7 + Math.floor((x + (row % 2) * 4) / 8) * 6.1) * 18;
+    return rgb(136 + shade + soot + rng.range(-8, 8), 72 + shade * 0.6 + soot * 0.6 + rng.range(-6, 6), 54 + shade * 0.4 + soot * 0.5 + rng.range(-5, 5));
+  });
+
+  strip('hmStraw', (x, y, rows) => {
+    const rope = y === 2 || y === 3 || y === rows - 3 || y === rows - 4;
+    if (rope) return rgb(124 + ((x % 2) * 26) + rng.range(-6, 6), 96 + ((x % 2) * 20), 54);
+    const weave = ((x + (y & 1)) % 2 === 0 ? 14 : -14) + Math.sin(x * 0.9) * 8;
+    const base = 186 + weave + rng.range(-8, 8);
+    return rgb(base * 1.04, base * 0.84, base * 0.48);
+  });
+
+  strip('hmGravel', (x, y) => {
+    const rake = Math.sin(y * 1.57) * 18;
+    const v = 132 + rake + rng.range(-12, 12);
+    return rgb(v * 0.96, v * 0.95, v * 0.9);
+  });
+
+  const paintShoji = (name, paper, glow, frameCol) => tile(name, (put, lit, w, h) => {
+    put(frameCol, 0, 0, w, h);
+    for (let cx = 0; cx < 4; cx++) {
+      for (let cy = 0; cy < 5; cy++) {
+        const px = 2 + cx * 7;
+        const py = 2 + cy * 6;
+        if (cy === 4) {
+          put('#4a3424', px, py, 6, 4);
+        } else {
+          put(paper, px, py, 6, 5);
+          if (glow) {
+            ge.globalAlpha = 0.72 + (cy === 1 || cy === 2 ? 0.16 : 0);
+            lit(glow, px, py, 6, 5);
+            ge.globalAlpha = 1;
+          }
+        }
+      }
+    }
+    put('#2c1e14', w / 2 - 1, 0, 2, h);
+    lit('#000000', w / 2 - 1, 0, 2, h);
+  });
+  paintShoji('hmShojiLit', '#e8be7a', '#ffcf8a', '#3d2a1c');
+  paintShoji('hmShojiDim', '#caa062', '#d89b52', '#3d2a1c');
+  paintShoji('hmShojiDark', '#9e8e74', '', '#3d2a1c');
+
+  tile('hmSlatLit', (put, lit, w, h) => {
+    put('#34241a', 0, 0, w, h);
+    for (let x = 0; x < w; x++) {
+      if (x % 2 === 0) {
+        put('#523a28', x, 2, 1, h - 4);
+        lit('#000000', x, 2, 1, h - 4);
+      } else {
+        put('#d8ad6a', x, 2, 1, h - 4);
+        ge.globalAlpha = 0.85;
+        lit('#ffcf8a', x, 2, 1, h - 4);
+        ge.globalAlpha = 1;
+      }
+    }
+    for (const ry of [0, 1, 10, 22, h - 2, h - 1]) {
+      put('#3c291b', 0, ry, w, 1);
+      lit('#000000', 0, ry, w, 1);
+    }
+  });
+
+  const paintMushiko = (name, litCol) => tile(name, (put, lit, w, h) => {
+    put('#ded6c4', 0, 0, w, h);
+    put('#b8ae98', 2, 2, w - 4, h - 4);
+    put('#241c16', 3, 4, w - 6, h - 8);
+    if (litCol) {
+      ge.globalAlpha = 0.72;
+      lit(litCol, 3, 4, w - 6, h - 8);
+      ge.globalAlpha = 1;
+    }
+    for (let x = 4; x < w - 4; x += 3) {
+      put('#8b806c', x, 4, 2, h - 8);
+      put('#d0c6b0', x, 4, 1, h - 8);
+      lit('#000000', x, 4, 2, h - 8);
+    }
+    put('#52483c', 2, h - 3, w - 4, 2);
+  });
+  paintMushiko('hmMushiko', '');
+  paintMushiko('hmMushikoLit', '#ffcf8a');
+
+  tile('hmSudare', (put, lit, w, h) => {
+    for (let y = 0; y < h; y++) {
+      const reed = y % 2 === 0;
+      put(reed ? '#8e6d40' : '#584122', 0, y, w, 1);
+      if (!reed && y > 2 && y < h - 2) {
+        ge.globalAlpha = 0.28;
+        lit('#ffcf8a', 0, y, w, 1);
+        ge.globalAlpha = 1;
+      }
+    }
+    for (const x of [5, 12, 19, 26]) {
+      put('#2c2016', x, 0, 1, h);
+      lit('#000000', x, 0, 1, h);
+    }
+    put('#3a2a1c', 0, 0, w, 2);
+    put('#3a2a1c', 0, h - 1, w, 1);
+  });
+
+  tile('hmDoorSlide', (put, lit, w, h) => {
+    put('#322218', 0, 0, w, h);
+    put('#4a3424', 1, 1, w - 2, h - 2);
+    for (const px of [2, 9]) {
+      put('#d4a766', px, 3, 5, 16);
+      ge.globalAlpha = 0.72;
+      lit('#ffcf8a', px, 3, 5, 16);
+      ge.globalAlpha = 1;
+      for (const x of [px + 1, px + 3]) {
+        put('#3d2a1c', x, 3, 1, 16);
+        lit('#000000', x, 3, 1, 16);
+      }
+      for (const y of [7, 11, 15]) {
+        put('#3d2a1c', px, y, 5, 1);
+        lit('#000000', px, y, 5, 1);
+      }
+      put('#422e1f', px, 21, 5, 9);
+    }
+    put('#261810', 7, 1, 2, h - 2);
+    lit('#000000', 7, 1, 2, h - 2);
+  });
+
+  tile('hmDoorKura', (put, _lit, w, h) => {
+    put('#1e2024', 0, 0, w, h);
+    put('#2c3038', 1, 1, w - 2, h - 2);
+    for (const y of [4, 15, 26]) {
+      put('#14161a', 1, y, w - 2, 2);
+      for (const x of [3, 6, 9, 12]) put('#5c5850', x, y, 1, 1);
+    }
+    put('#b89242', 11, 14, 2, 4);
+    put('#7a6028', 12, 15, 1, 2);
+  });
+
+  const paintNoren = (name, bg, trim, slits, emblem) => tile(name, (put, _lit, w, h) => {
+    put(bg, 0, 0, w, h);
+    put('#3e2b1d', 0, 0, w, 2);
+    for (let y = 2; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if ((x + y) % 5 === 0) {
+          g.globalAlpha = 0.08;
+          put('#000000', x, y, 1, 1);
+          g.globalAlpha = 1;
+        }
+      }
+    }
+    for (const sx of slits) put('#14100d', sx, 5, 1, h - 5);
+    put(trim, 0, h - 2, w, 1);
+    const panelW = w / (slits.length + 1);
+    for (let i = 0; i <= slits.length; i++) {
+      const cx = Math.round((i + 0.5) * panelW);
+      if (emblem === 'ring') {
+        put(trim, cx - 2, 9, 5, 1);
+        put(trim, cx - 2, 14, 5, 1);
+        put(trim, cx - 3, 10, 1, 4);
+        put(trim, cx + 3, 10, 1, 4);
+      } else if (emblem === 'diamond') {
+        put(trim, cx, 8, 1, 7);
+        put(trim, cx - 2, 10, 5, 3);
+        put(trim, cx - 3, 11, 7, 1);
+      } else {
+        put(trim, cx - 2, 9, 5, 1);
+        put(trim, cx - 1, 12, 3, 1);
+        put(trim, cx - 2, 15, 5, 1);
+      }
+    }
+  });
+  paintNoren('hmNoren0', '#1c2b48', '#dcd3bc', [10, 21], 'ring');
+  paintNoren('hmNoren1', '#54261e', '#e2d2b0', [15], 'diamond');
+  paintNoren('hmNoren2', '#26342a', '#d8cfba', [10, 21], 'wave');
+
+  tile('hmSakeBarrel', (put, _lit, w, h) => {
+    put('#c4a464', 0, 0, w, h);
+    for (let y = 0; y < h; y++) {
+      const shade = Math.sin((y / h) * Math.PI) * 18;
+      put(rgb(186 + shade, 150 + shade * 0.85, 92 + shade * 0.6), 0, y, w, 1);
+    }
+    put('#e6dcc4', 4, 4, w - 8, h - 8);
+    put('#241c16', 5, 5, w - 10, 2);
+    put('#241c16', 5, h - 7, w - 10, 2);
+    put('#b23626', 11, 8, 10, 8);
+    put('#e6dcc4', 13, 10, 6, 4);
+    put('#241c16', 15, 11, 2, 2);
+    for (const ry of [1, 2, h - 3, h - 2]) {
+      for (let x = 0; x < w; x += 2) put('#6e522e', x, ry, 1, 1);
+    }
+  });
+
+  tile('hmPine', (put, _lit, w, h) => {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const tuft = rng.pick(['#1c3220', '#244028', '#2c4c30', '#182b1c', '#345636']);
+        put(tuft, x, y, 1, 1);
+      }
+    }
+  });
+
+  tile('hmLanternPaper', (put, lit, w, h) => {
+    put('#e8be7a', 0, 0, w, h);
+    ge.globalAlpha = 0.92;
+    lit('#ffcf8a', 0, 0, w, h);
+    ge.globalAlpha = 1;
+    for (let y = 2; y < h; y += 3) {
+      put('#7a5430', 0, y, w, 1);
+      ge.globalAlpha = 0.48;
+      lit('#000000', 0, y, w, 1);
+      ge.globalAlpha = 1;
+    }
+    put('#2c2018', 0, 0, w, 2);
+    put('#2c2018', 0, h - 2, w, 2);
+    lit('#000000', 0, 0, w, 2);
+    lit('#000000', 0, h - 2, w, 2);
+  });
+
+  tile('hmInuyarai', (put, _lit, w, h) => {
+    put('#2c2014', 0, 0, w, h);
+    for (let x = 0; x < w; x += 2) {
+      const n = rng.range(-10, 12);
+      put(rgb(122 + n, 92 + n * 0.8, 52 + n * 0.5), x, 0, 1, h);
+      put(rgb(88 + n, 64 + n * 0.8, 36 + n * 0.5), x + 1, 0, 1, h);
+    }
+    for (const ry of [1, 5, 11, h - 2]) {
+      put('#1c140e', 0, ry, w, 1);
+    }
+  });
+
+  tile('hmBarrelEnd', (put, _lit, w, h) => {
+    put('#c4a466', 0, 0, w, h);
+    put('#e6dcc4', 1, 1, w - 2, h - 2);
+    put('#b23626', 2, 2, 4, 4);
+    put('#e6dcc4', 3, 3, 2, 2);
+  });
+
+  tile('hmKuraCrate', (put, _lit, w, h) => {
+    put('#6e5032', 0, 0, w, h);
+    for (let y = 1; y < h - 1; y += 2) put('#8e6a44', 1, y, w - 2, 1);
+    put('#4a3420', 0, 0, w, 1);
+    put('#4a3420', 0, h - 1, w, 1);
+    put('#4a3420', 0, 0, 1, h);
+    put('#4a3420', w - 1, 0, 1, h);
+  });
+
+  tile('hmBrewGlow', (put, lit, w, h) => {
+    put('#664628', 0, 0, w, h);
+    put('#b88446', 1, 1, w - 2, h - 2);
+    ge.globalAlpha = 0.65;
+    lit('#d49a52', 1, 1, w - 2, h - 2);
+    ge.globalAlpha = 1;
+    put('#3c2614', 0, 0, w, 1);
+    lit('#000000', 0, 0, w, 1);
+  });
+
+  tile('hmCedarBall', (put, _lit, w, h) => {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const d = Math.hypot(x - cx, y - cy) / (w * 0.5);
+        const shade = Math.max(0.55, 1.15 - d * 0.45);
+        const v = rng.pick([[98, 66, 36], [118, 78, 42], [78, 52, 28], [134, 92, 48]]);
+        put(rgb(v[0] * shade, v[1] * shade, v[2] * shade), x, y, 1, 1);
+      }
+    }
+  });
+
+  tile('hmWoodDoorWide', (put, lit, w, h) => {
+    put('#2c2016', 0, 0, w, h);
+    for (let x = 2; x < w - 2; x += 2) {
+      const n = rng.range(-10, 10);
+      put(rgb(76 + n, 54 + n * 0.75, 36 + n * 0.5), x, 2, 1, h - 4);
+      put(rgb(56 + n, 38 + n * 0.75, 24 + n * 0.5), x + 1, 2, 1, h - 4);
+    }
+    for (const ry of [6, 12, 18]) put('#241a12', 1, ry, w - 2, 1);
+    put('#c49654', w / 2 - 1, 4, 2, h - 6);
+    ge.globalAlpha = 0.55;
+    lit('#ffcf8a', w / 2 - 1, 5, 2, h - 8);
+    ge.globalAlpha = 1;
+    put('#1a1410', 0, 0, w, 2);
+    put('#1a1410', 0, h - 2, w, 2);
+  });
 }

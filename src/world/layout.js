@@ -467,6 +467,7 @@ export const placeRyumon = null;
 /** Nor a house with a screen (`kuroshio/screen.js`). @type {typeof import('./kuroshio/screen.js').placeScreen | null} */
 export const placeScreen = null;
 export const placeHanbit = null;
+export const placeHanamachi = null;
 /** Nor anything built at its water (`kuroshio/waterside.js`). @type {typeof import('./kuroshio/waterside.js').placeWaterside | null} */
 export const placeWaterside = null;
 /** Nor coastal and mountain landforms (`kuroshio/landforms.js`). @type {typeof import('./kuroshio/landforms.js').placeLandforms | null} */
@@ -593,7 +594,7 @@ const STREETS = cityStreets({
  * out to the expressway and beyond, `port` and `industrial` warehouses and yards, or null for
  * the countryside.
  * @param {number} x @param {number} z
- * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | 'hanbit' | null}
+ * @returns {'downtown' | 'midtown' | 'residential' | 'port' | 'industrial' | 'tala' | 'ryumon' | 'hanbit' | 'hanamachi' | null}
  */
 export function cityStyle(x, z) {
   if (inNaikan(x, z, 30)) return 'downtown';

@@ -1,5 +1,7 @@
 # P34-8: HANAMACHI, the old town (P34-3 Part D, for two Helium lanes and Claude, 0.84.0)
 
+**Built in 0.84.0, with these changes.** The pagoda's yard has an opening of 7 m, but nobody drove in yet. Not built: the castle wall, the two hiding spots, pines in the gardens (`greenery.js` plants its usual trees). The street has 75,000 triangles in place of 60,000. The streets are 14 m wide since 0.83.0.
+
 Jc, 2026-12-28: "Go ahead on building Hanamachi as well". It is built after the wider roads (0.83.0), or its houses would be laid twice. HANBIT (`P34-7-hanbit.md`) shows how a quarter hangs in the code: `QUARTERS`, `cityStyle`, `STYLES`, `FILL_STYLES`, `INSIDE`, `homes.js`, `build-homes.js`, `home-atlas.js`, `kuroshio/quarter.js`, `kuroshio/hanbit.js`, `street-life.js`, `clutter.js`, `scatter.js`. Do it the same way.
 
 **Where.** West of FURUMACHI below the expressway: polygon [-3330, 2235], [-3035, 2215], [-3035, 2650], [-3310, 2690], 3.2 km of streets that are there, 19 crossings, 6 to 9 m over the sea. Name 花町.

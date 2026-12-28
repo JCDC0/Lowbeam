@@ -18,7 +18,7 @@ import * as layout from './layout.js';
 import { inPolygon } from './citygen.js';
 import { HAMLETS, hamletAt } from './fields.js';
 import { padDistance } from './ground.js';
-import { homeBoxes, homeShape, isHome, homeLights, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
+import { homeBoxes, homeShape, isHome, homeLights, isHanamachiHome, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
 import { LOT_SIGHT, hidesLot } from './lots.js';
 import { SKIRT } from './roads.js';
 import { STAKEOUTS } from './stakeouts.js';
@@ -165,6 +165,15 @@ const STYLES = {
       { kind: 'villa', w: [9, 13], d: [9, 12], h: [8.4, 14], weight: 0.38 },
     ],
   },
+  hanamachi: {
+    back: 0.72,
+    skip: 0.04,
+    types: [
+      { kind: 'ochaya', w: [6, 9], d: [9, 14], h: [6.8, 7.4], weight: 0.62 },
+      { kind: 'kura', w: [6, 7], d: [6, 7], h: [7.6, 8.2], weight: 0.28 },
+      { kind: 'sakagura', w: [14, 20], d: [10, 14], h: [8.8, 9.4], weight: 0.1 },
+    ],
+  },
   country: {
     back: 0,
     skip: 0.9,
@@ -178,9 +187,9 @@ const STYLES = {
 };
 
 /** Meters between two houses of a row, where it is not `GAP`. */
-const ROW_GAP = /** @type {Record<string, number>} */ ({ tala: 0.25, ryumon: 0.06, hanbit: 0.45 });
+const ROW_GAP = /** @type {Record<string, number>} */ ({ tala: 0.25, ryumon: 0.06, hanbit: 0.45, hanamachi: 0.25 });
 /** Quarters on the streets of others: their houses stand inside and nowhere else. */
-const INSIDE = new Set(['ryumon', 'hanbit']);
+const INSIDE = new Set(['ryumon', 'hanbit', 'hanamachi']);
 
 const STILT = /** @type {LotType} */ ({ kind: 'stilt', w: [4.6, 6.2], d: [6, 7.4], h: [5, 7], weight: 1 });
 /** Ground below this, in TALA, is shore. */
@@ -198,6 +207,11 @@ const FILL_STYLES = {
   hanbit: [
     { kind: 'villa', w: [9, 12], d: [9, 12], h: [8.4, 14], weight: 0.78 },
     { kind: 'sangga', w: [8, 12], d: [9, 12], h: [12, 18], weight: 0.22 },
+  ],
+  hanamachi: [
+    { kind: 'kura', w: [6, 7], d: [6, 7], h: [7.6, 8.2], weight: 0.56 },
+    { kind: 'garden', w: [8, 12], d: [8, 12], h: [0.2, 0.2], weight: 0.36 },
+    { kind: 'ochaya', w: [6, 9], d: [9, 12], h: [6.8, 7.4], weight: 0.08 },
   ],
   downtown: [
     { kind: 'parking', w: [12, 18], d: [11, 15], h: [0.2, 0.2], weight: 0.35 },
@@ -518,8 +532,20 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
           const core = Math.max(0, 1 - Math.hypot(at.x - heart[0], (at.z - heart[1]) * 1.6) / 900);
           const h = heightFor(rowRng, type, core);
           const front = makeBuilding(rowRng, type, at.x + ax * (edge + d / 2), at.z + az * (edge + d / 2), Math.atan2(-ax, -az), w, d, h);
+          if (style === 'hanamachi') {
+            const dName = homeShape(front).design;
+            if (front.kind === 'ochaya' && dName === 'long') front.w = 12;
+            else if (front.kind === 'kura' && dName === 'pair') front.w = Math.max(front.w, 8.6);
+            if (front.w !== w) {
+              s = s0 + front.w / 2;
+              const at2 = p.sample(Math.min(s, p.length - 1));
+              front.x = at2.x + at2.tz * side * (edge + d / 2);
+              front.z = at2.z - at2.tx * side * (edge + d / 2);
+              front.yaw = Math.atan2(-at2.tz * side, at2.tx * side);
+            }
+          }
           if (INSIDE.has(style) && cityStyle(front.x, front.z) !== style) {
-            s += w / 2 + gap;
+            s += front.w / 2 + gap;
             continue;
           }
           // The row along the edge of TALA belongs to the city, but not what would stand in it.
@@ -563,6 +589,7 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
   for (const q of quarters) if (isolated.has(q.style)) placeRows((style) => style === q.style, quarterOut);
   placeRows((style) => !isolated.has(style), out);
   out.push(...quarterOut);
+  ensureHanamachiBreweries();
   placeHamlets(ground, fits, (b, ax, az) => {
     add(b);
     light(b, ax, az, lights, signColors);
@@ -615,12 +642,66 @@ export function placeBuildings(ground, lights, boxes, signColors, posts = []) {
     }
     if (isHome(b)) {
       b.h = homeShape(b).top;
-      if (isTangHome(b)) b.corner = cornerSides(b, streets, neighbors, CORNER_SIDE_DIST);
+      if (isTangHome(b) || b.kind === 'ochaya') b.corner = cornerSides(b, streets, neighbors, CORNER_SIDE_DIST);
     } else if (SHED_KINDS.has(b.kind)) b.sides = streetSides(b, streets, SHED_SIDE_DIST);
     else if (OFFICE_KINDS.has(b.kind)) b.sides = streetSides(b, streets, OFFICE_SIDE_DIST);
     addBoxes(b, underDeck.has(b) ? b.y + 5 : undefined);
   }
   return out;
+
+  /** Guarantees at least three sake breweries in HANAMACHI if random street rolls placed fewer. */
+  function ensureHanamachiBreweries() {
+    const hq = quarters.find((q) => q.style === 'hanamachi');
+    if (!hq) return;
+    let count = out.filter((b) => b.kind === 'sakagura').length;
+    if (count >= 3) return;
+    const hRng = quarterRowRngs.get('hanamachi') ?? rng;
+    const skType = STYLES.hanamachi.types.find((t) => t.kind === 'sakagura');
+    if (!skType) return;
+    const hmHomes = out.filter((b) => isHanamachiHome(b) && b.kind !== 'sakagura');
+    const used = new Set();
+    for (const a of hmHomes) {
+      if (count >= 3) break;
+      if (used.has(a)) continue;
+      const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+      const rx = Math.cos(a.yaw), rz = -Math.sin(a.yaw);
+      const mates = hmHomes.filter((b) => b !== a && !used.has(b) && Math.abs(Math.sin(b.yaw) * fx + Math.cos(b.yaw) * fz) > 0.96);
+      const near = mates
+        .map((b) => ({ b, along: (b.x - a.x) * rx + (b.z - a.z) * rz, perp: Math.abs((b.x - a.x) * fx + (b.z - a.z) * fz) }))
+        .filter((o) => o.perp < 1.8 && Math.abs(o.along) > 5 && Math.abs(o.along) < 16)
+        .sort((p, q) => Math.abs(p.along) - Math.abs(q.along))[0];
+      if (!near) continue;
+      const b = near.b;
+      const cx = (a.x + b.x) * 0.5;
+      const cz = (a.z + b.z) * 0.5;
+      if (cityStyle(cx, cz) !== 'hanamachi') continue;
+      const span = Math.abs(near.along) + (a.w + b.w) * 0.5;
+      const w = Math.min(20, Math.max(14, span));
+      const d = Math.min(14, Math.max(10, Math.min(a.d, b.d) + 1));
+      const cand = makeBuilding(hRng, skType, cx, cz, a.yaw, w, d, hRng.range(skType.h[0], skType.h[1]));
+      const hlist = (pt) => hash.get(hkey(Math.floor(pt.x / HASH), Math.floor(pt.z / HASH))) || [];
+      const remA = hlist(a), remB = hlist(b);
+      const iA = remA.indexOf(a), iB = remB.indexOf(b);
+      if (iA >= 0) remA.splice(iA, 1);
+      if (iB >= 0) remB.splice(iB, 1);
+      if (fits(cand)) {
+        out.splice(out.indexOf(a), 1);
+        out.splice(out.indexOf(b), 1);
+        for (const old of [a, b]) {
+          const idx = lights.findIndex((l) => Math.abs(l.x - old.x) < old.w && Math.abs(l.z - old.z) < old.d && Math.abs(l.y - old.y) < old.h);
+          if (idx >= 0) lights.splice(idx, 1);
+        }
+        add(cand);
+        used.add(a);
+        used.add(b);
+        light(cand, -fx, -fz, lights, signColors);
+        count++;
+      } else {
+        if (iA >= 0) remA.push(a);
+        if (iB >= 0) remB.push(b);
+      }
+    }
+  }
 
   /** Houses on piles along the plank ways, their floors at the height of the planks, wherever the sea or the beach has room for one. */
   function placeStilts() {
@@ -1080,6 +1161,10 @@ function fillBareBlocks(ground, mask, streets, fits, add, neighbors, lights, sig
 
 /** The light a building throws on the street: a konbini's front, a sign's glow, a garage's lamp. */
 function light(b, ax, az, lights, signColors) {
+  if (isHanamachiHome(b)) {
+    lights.push(...homeLights(b));
+    return;
+  }
   if (isHanbitHome(b)) {
     lights.push(...homeLights(b));
     return;

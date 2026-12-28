@@ -1014,6 +1014,218 @@ function buildGastank() {
   ];
 }
 
+/** Builds a closed outward-wound surface of revolution around the Y axis.
+ * @param {MeshBuilder} b @param {string} k @param {[number, number][]} prof
+ * @param {number} sides @param {(seg: number, side: number) => number} colorAt
+ * @param {number} [cx] @param {number} [cy] @param {number} [cz]
+ */
+function lathePart(b, k, prof, sides, colorAt, cx = 0, cy = 0, cz = 0) {
+  for (let s = 0; s < prof.length - 1; s++) {
+    const [r0, y0] = prof[s];
+    const [r1, y1] = prof[s + 1];
+    for (let i = 0; i < sides; i++) {
+      const a0 = (i / sides) * Math.PI * 2;
+      const a1 = ((i + 1) / sides) * Math.PI * 2;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      b.setColor(colorAt(s, i));
+      if (r0 === 0 && r1 > 0) {
+        b.tri(k, [cx, cy + y0, cz], [cx + c0 * r1, cy + y1, cz + s0 * r1], [cx + c1 * r1, cy + y1, cz + s1 * r1]);
+      } else if (r1 === 0 && r0 > 0) {
+        b.tri(k, [cx + c0 * r0, cy + y0, cz + s0 * r0], [cx, cy + y1, cz], [cx + c1 * r0, cy + y0, cz + s1 * r0]);
+      } else if (r0 > 0 || r1 > 0) {
+        b.quad(
+          k,
+          [cx + c0 * r0, cy + y0, cz + s0 * r0],
+          [cx + c0 * r1, cy + y1, cz + s0 * r1],
+          [cx + c1 * r1, cy + y1, cz + s1 * r1],
+          [cx + c1 * r0, cy + y0, cz + s1 * r0],
+        );
+      }
+    }
+  }
+}
+
+/** Builds a closed 4-sided rectangular strip between two points.
+ * @param {MeshBuilder} b @param {string} k @param {[number, number, number]} p0
+ * @param {[number, number, number]} p1 @param {number} hw @param {number} ht
+ */
+function rectBar(b, k, p0, p1, hw, ht) {
+  const dx = p1[0] - p0[0];
+  const dy = p1[1] - p0[1];
+  const dz = p1[2] - p0[2];
+  const len = Math.hypot(dx, dy, dz) || 1e-4;
+  const dir = new THREE.Vector3(dx / len, dy / len, dz / len);
+  const q = new THREE.Quaternion().setFromUnitVectors(_up, dir);
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3((p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5, (p0[2] + p1[2]) * 0.5),
+    q,
+    new THREE.Vector3(1, 1, 1),
+  );
+  b.pushMatrix(m);
+  b.box(k, 0, 0, 0, hw * 2, len, ht * 2, { bottom: true, top: true });
+  b.pop();
+}
+
+/** Builds the 4 parts of an open paper wagasa umbrella in a turned cedar stand. */
+function buildUmbrella() {
+  const stand = new MeshBuilder();
+  lathePart(stand, 's', [
+    [0, 0], [0.22, 0], [0.2, 0.055], [0.14, 0.08], [0.095, 0.14], [0.075, 0.2], [0, 0.2],
+  ], 12, (seg) => (seg < 2 ? 0x2c2017 : 0x3b2a1e));
+
+  const shaft = new MeshBuilder();
+  lathePart(shaft, 's', [
+    [0, 0.14], [0.022, 0.14], [0.018, 1.4], [0.036, 1.41], [0.034, 1.455], [0.018, 1.48], [0, 1.48],
+  ], 10, (seg) => (seg >= 2 ? 0x221712 : 0xa6834c));
+
+  const ribs = new MeshBuilder();
+  lathePart(ribs, 's', [
+    [0, 0.92], [0.044, 0.92], [0.044, 0.98], [0, 0.98],
+  ], 10, () => 0x422d1e);
+  ribs.setColor(0xb89658);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    rectBar(ribs, 's', [Math.cos(a) * 0.038, 0.95, Math.sin(a) * 0.038], [Math.cos(a) * 0.56, 1.11, Math.sin(a) * 0.56], 0.009, 0.006);
+  }
+
+  const canopy = new MeshBuilder();
+  lathePart(canopy, 's', [
+    [0, 1.402], [0.34, 1.272], [0.618, 1.064],
+    [0.62, 1.084], [0.34, 1.292], [0, 1.422],
+  ], 16, (seg, side) => {
+    if (seg === 2) return 0x2a1b14;
+    const base = side % 2 === 0 ? 0xc83224 : 0xf2e4c8;
+    return seg < 2 ? new THREE.Color(base).multiplyScalar(0.84).getHex() : base;
+  });
+
+  return [
+    finishPart(stand, null, 45),
+    finishPart(shaft, null, 45),
+    finishPart(ribs, null, 35),
+    finishPart(canopy, null, 28),
+  ];
+}
+
+/** Builds the 5 parts of a cedar tea-house bench draped with a crimson mosen runner. */
+function buildBench() {
+  const plankF = new MeshBuilder();
+  plankF.setColor(0x6e4b2c);
+  chamferBox(plankF, 's', 0, 0.425, 0.115, 1.74, 0.055, 0.21, 0.015, { top: true, bottom: true });
+
+  const plankB = new MeshBuilder();
+  plankB.setColor(0x624226);
+  chamferBox(plankB, 's', 0, 0.425, -0.115, 1.74, 0.055, 0.21, 0.015, { top: true, bottom: true });
+
+  const mosen = new MeshBuilder();
+  mosen.setColor(0xb5241c);
+  chamferBox(mosen, 's', 0, 0.456, 0, 1.32, 0.018, 0.455, 0.008, { top: true, bottom: true });
+  for (const sz of [-1, 1]) {
+    chamferBox(mosen, 's', 0, 0.39, sz * 0.232, 1.32, 0.14, 0.016, 0.006, { top: true, bottom: true });
+  }
+
+  const makeTrestle = (/** @type {number} */ x, /** @type {boolean} */ withStretcher) => {
+    const b = new MeshBuilder();
+    b.setColor(0x3a281a);
+    chamferBox(b, 's', x, 0.37, 0, 0.08, 0.06, 0.4, 0.012, { top: true, bottom: true });
+    rectBar(b, 's', [x - 0.02, 0.36, -0.14], [x - 0.05, 0.02, -0.19], 0.032, 0.032);
+    rectBar(b, 's', [x - 0.02, 0.36, 0.14], [x - 0.05, 0.02, 0.19], 0.032, 0.032);
+    chamferBox(b, 's', x - 0.04, 0.03, 0, 0.07, 0.06, 0.42, 0.01, { top: true, bottom: true });
+    if (withStretcher) {
+      chamferBox(b, 's', 0, 0.16, 0, 1.3, 0.05, 0.06, 0.01, { top: true, bottom: true });
+    }
+    return finishPart(b, null, 35);
+  };
+
+  return [
+    finishPart(plankF, null, 35),
+    finishPart(plankB, null, 35),
+    finishPart(mosen, null, 35),
+    makeTrestle(-0.66, false),
+    makeTrestle(0.66, true),
+  ];
+}
+
+/** Builds the 6 parts of a pyramid of wooden oke buckets. */
+function buildBucket() {
+  /** @type {PartTemplate[]} */
+  const parts = [];
+  const wood = 0xa87c4a;
+  const woodIn = 0x70502e;
+  const hoop = 0x3b2c20;
+  /** @type {[number, number, number][]} */
+  const spots = [
+    [-0.25, 0, -0.02],
+    [0.0, 0, 0.16],
+    [0.25, 0, -0.02],
+    [-0.13, 0.24, 0.04],
+    [0.13, 0.24, 0.04],
+    [0.0, 0.48, 0.04],
+  ];
+  for (const [bx, by, bz] of spots) {
+    const b = new MeshBuilder();
+    lathePart(b, 's', [
+      [0, 0], [0.115, 0],
+      [0.125, 0.06], [0.134, 0.06], [0.134, 0.088], [0.127, 0.088],
+      [0.138, 0.19], [0.146, 0.19], [0.146, 0.22],
+      [0.142, 0.242], [0.124, 0.242],
+      [0.102, 0.04], [0, 0.04],
+    ], 10, (seg) => {
+      if (seg === 2 || seg === 3 || seg === 4 || seg === 6 || seg === 7) return hoop;
+      return seg >= 9 ? woodIn : wood;
+    }, bx, by, bz);
+    parts.push(finishPart(b, null, 45));
+  }
+  return parts;
+}
+
+/** Builds the 4 parts of a standing wooden paper lantern on a foot. */
+function buildLantern() {
+  const base = new MeshBuilder();
+  base.setColor(0x2e2118);
+  chamferBox(base, 's', 0, 0.04, 0, 0.42, 0.08, 0.42, 0.025, { top: true, bottom: true });
+  lathePart(base, 's', [
+    [0, 0.08], [0.13, 0.08], [0.1, 0.14], [0.085, 0.2], [0, 0.2],
+  ], 12, () => 0x3b2a1e);
+
+  const frame = new MeshBuilder();
+  frame.setColor(0x2c2017);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      rectBar(frame, 's', [sx * 0.145, 0.08, sz * 0.145], [sx * 0.13, 0.88, sz * 0.13], 0.016, 0.016);
+    }
+  }
+  chamferBox(frame, 's', 0, 0.29, 0, 0.31, 0.045, 0.31, 0.012, { top: true, bottom: true });
+
+  const drumSolid = new MeshBuilder();
+  lathePart(drumSolid, 's', [
+    [0, 0.32], [0.125, 0.32], [0.125, 0.355], [0, 0.355],
+  ], 12, () => 0x1e1612);
+  lathePart(drumSolid, 's', [
+    [0, 0.79], [0.125, 0.79], [0.125, 0.825], [0, 0.825],
+  ], 12, () => 0x1e1612);
+  const drumGlow = new MeshBuilder();
+  lathePart(drumGlow, 'g', [
+    [0, 0.355], [0.118, 0.355], [0.128, 0.57], [0.118, 0.79], [0, 0.79],
+  ], 12, () => 0xffcf8a);
+
+  const cap = new MeshBuilder();
+  cap.setColor(0x261b14);
+  chamferBox(cap, 's', 0, 0.9, 0, 0.4, 0.08, 0.4, 0.03, { top: true, bottom: true });
+  lathePart(cap, 's', [
+    [0, 0.94], [0.075, 0.94], [0.06, 1.0], [0.035, 1.045], [0, 1.08],
+  ], 10, (seg) => (seg >= 1 ? 0xc09242 : 0x261b14));
+
+  return [
+    finishPart(base, null, 40),
+    finishPart(frame, null, 35),
+    finishPart(drumSolid, drumGlow, 45),
+    finishPart(cap, null, 40),
+  ];
+}
+
 /** @type {Record<string, () => PartTemplate[]>} */
 const BUILDERS = {
   stall: buildStall,
@@ -1031,6 +1243,10 @@ const BUILDERS = {
   scooter: buildScooter,
   grill: buildGrill,
   gastank: buildGastank,
+  umbrella: buildUmbrella,
+  bench: buildBench,
+  bucket: buildBucket,
+  lantern: buildLantern,
 };
 
 /** Cached part templates by clutter kind. @type {Record<string, PartTemplate[]> | null} */

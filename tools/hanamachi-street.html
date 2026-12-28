@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam HANAMACHI street viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+    color: #cbd5e1;
+    background: rgba(0, 0, 0, 0.65);
+    padding: 6px 10px;
+    font: 12px/1.35 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxLambert, psxBasic, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { andon, chochin, ditch, ishidoro, kabukimon, paving, willow } from '/src/world/street-life.js';
+import { buildStreetLife } from '/src/world/build-street-life.js';
+import { Clutter } from '/src/world/clutter.js';
+import { ClutterView } from '/src/world/clutter-view.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let isDay = params.get('day') === '1';
+
+const STREET_HW = 7;
+const WALK = 1.2;
+
+function edgePavingStrip(side) {
+  const tris = [];
+  const uvs = [];
+  const x0 = side * (STREET_HW - 0.62);
+  const x1 = side * (STREET_HW - 0.02);
+  const xa = Math.min(x0, x1);
+  const xb = Math.max(x0, x1);
+  for (let z = -30; z < 30; z += 4) {
+    const z1 = z + 4;
+    const v0 = (z + 30) / 2.4;
+    const v1 = (z1 + 30) / 2.4;
+    tris.push(xa, 0.02, z, xa, 0.02, z1, xb, 0.02, z1, xa, 0.02, z, xb, 0.02, z1, xb, 0.02, z);
+    uvs.push(0, v0, 0, v1, 1, v1, 0, v0, 1, v1, 1, v0);
+  }
+  return { tris, uvs };
+}
+
+const ditchSamples = [];
+for (let z = -22; z <= 22; z += 4) {
+  ditchSamples.push({ x: STREET_HW + WALK, y: 0.14, z, nx: 1, nz: 0, s: z + 22 });
+}
+const ditchSlabs = [
+  { x: STREET_HW + WALK, y: 0.14, z: -6, yaw: 0, nx: 1, nz: 0, s: 16 },
+  { x: STREET_HW + WALK, y: 0.14, z: 10, yaw: 0, nx: 1, nz: 0, s: 32 },
+];
+
+const lifeItems = [
+  kabukimon({ x: 0, y: 0, z: -18, yaw: 0, hw: STREET_HW, walk: WALK, seed: 2901 }),
+  ditch({ x: STREET_HW + WALK, y: 0.14, z: 0, yaw: 0, samples: ditchSamples, slabs: ditchSlabs, width: 1.2, seed: 4701 }),
+  paving({ x: 0, y: 0, z: 0, yaw: 0, strips: [edgePavingStrip(-1), edgePavingStrip(1)], seed: 5901 }),
+  willow({ x: STREET_HW + WALK + 1.9, y: 0, z: -10, yaw: -Math.PI / 2, seed: 5101 }),
+  willow({ x: STREET_HW + WALK + 1.9, y: 0, z: 4, yaw: -Math.PI / 2, seed: 5124 }),
+  willow({ x: -(STREET_HW + WALK + 1.4), y: 0, z: -2, yaw: Math.PI / 2, seed: 5147 }),
+  chochin({ x: -(STREET_HW + WALK + 1.8), y: 0, z: -10, yaw: Math.PI / 2, seed: 3101 }),
+  chochin({ x: -(STREET_HW + WALK + 1.8), y: 0, z: 8, yaw: Math.PI / 2, seed: 3119 }),
+  ishidoro({ x: -(STREET_HW + 0.72), y: 0, z: -14.5, yaw: 0, seed: 3401 }),
+  ishidoro({ x: STREET_HW + 0.72, y: 0, z: -14.5, yaw: 0, seed: 3402 }),
+  ishidoro({ x: -(STREET_HW + 0.72), y: 0, z: 14, yaw: 0, seed: 3801 }),
+  andon({ x: -(STREET_HW + WALK + 0.55), y: 0, z: -4, yaw: Math.PI / 2, seed: 4201 }),
+  andon({ x: -(STREET_HW + WALK + 0.55), y: 0, z: 4, yaw: Math.PI / 2, seed: 4218 }),
+  andon({ x: STREET_HW + WALK + 1.65, y: 0, z: -6, yaw: -Math.PI / 2, seed: 4235 }),
+];
+
+const clutterPlaces = [
+  { kind: 'umbrella', x: -(STREET_HW + 0.9), y: 0, z: 1.5, yaw: 0.4 },
+  { kind: 'bench', x: -(STREET_HW + 0.72), y: 0, z: -1.5, yaw: Math.PI / 2 },
+  { kind: 'bucket', x: -(STREET_HW + 0.78), y: 0, z: 6.2, yaw: -0.2 },
+  { kind: 'lantern', x: -(STREET_HW + 0.62), y: 0, z: 9.8, yaw: 0.1 },
+  { kind: 'barrel', x: -(STREET_HW + 0.68), y: 0, z: 11.4, yaw: 0.3 },
+];
+
+const allLights = [];
+const boxes = [];
+const circles = [];
+for (const item of lifeItems) {
+  allLights.push(...item.lights);
+  boxes.push(...item.boxes);
+  circles.push(...item.circles);
+}
+
+const grid = new LightGrid(allLights);
+installPools(allLights, 120);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x060812);
+scene.fog = new THREE.Fog(0x060812, 65, 220);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x3a4968, 0x161820, 0.85);
+const key = new THREE.DirectionalLight(0x889bc8, 0.9);
+scene.add(hemi, key, key.target);
+
+const groundMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(80, 90),
+  psxLambert({ color: 0x3b352d, baked: true }),
+);
+groundMesh.rotation.x = -Math.PI / 2;
+groundMesh.position.y = -0.02;
+scene.add(groundMesh);
+
+const walkMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry((STREET_HW + WALK) * 2, 90),
+  psxLambert({ color: 0x4b4741, baked: true }),
+);
+walkMesh.rotation.x = -Math.PI / 2;
+walkMesh.position.y = 0.0;
+scene.add(walkMesh);
+
+const roadMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(STREET_HW * 2, 90),
+  psxLambert({ color: 0x26262a, baked: true }),
+);
+roadMesh.rotation.x = -Math.PI / 2;
+roadMesh.position.y = 0.01;
+scene.add(roadMesh);
+
+const builtLife = buildStreetLife(lifeItems, grid);
+scene.add(builtLife.group);
+
+const clutter = new Clutter(clutterPlaces);
+const clutterView = new ClutterView(scene, clutter);
+clutterView.update(clutter, true);
+
+const boxGroup = new THREE.Group();
+boxGroup.visible = false;
+for (const bx of boxes) {
+  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(bx.hx * 2, bx.y1 - bx.y0, bx.hz * 2));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40ff60 }));
+  wire.position.set(bx.x, (bx.y0 + bx.y1) / 2, bx.z);
+  wire.rotation.y = bx.yaw;
+  boxGroup.add(wire);
+}
+for (const c of circles) {
+  const geo = new THREE.EdgesGeometry(new THREE.CylinderGeometry(c.r, c.r, c.y1 - c.y0, 12));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40ff60 }));
+  wire.position.set(c.x, (c.y0 + c.y1) / 2, c.z);
+  boxGroup.add(wire);
+}
+scene.add(boxGroup);
+
+const bulbMarkers = new THREE.Group();
+const markGeo = new THREE.SphereGeometry(0.14, 8, 6);
+for (const l of allLights) {
+  const m = Math.max(l.c[0], l.c[1], l.c[2], 1);
+  const s = new THREE.Mesh(markGeo, psxBasic({ color: new THREE.Color(l.c[0] / m, l.c[1] / m, l.c[2] / m) }));
+  s.position.set(l.x, l.y, l.z);
+  bulbMarkers.add(s);
+}
+bulbMarkers.visible = false;
+scene.add(bulbMarkers);
+
+let camX = 1.4;
+let camY = 3.2;
+let camZ = 18;
+let lookYaw = Math.PI;
+let lookPitch = 0.04;
+let lastTime = performance.now();
+const keys = new Set();
+
+function applyAtmosphere(dt) {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night, 0);
+  const dim = isDay ? 1 : 0.72;
+  skyView.update(look, dt);
+  skyView.group.position.copy(camera.position);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi * dim;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity * dim;
+  key.position.set(...look.lightDir).multiplyScalar(90).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, look.fog);
+  setSrgb(scene.fog.color, look.fog);
+  setSrgb(psxUniforms.uEnvSky.value, look.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, look.below);
+  psxUniforms.uLamp.value = look.lamp;
+  psxUniforms.uWindows.value = look.lamp;
+  stage.setGrade(look.grade);
+}
+
+function placeCamera() {
+  camera.position.set(camX, camY, camZ);
+  const cp = Math.cos(lookPitch);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camX + Math.sin(lookYaw) * cp * 18, camY + Math.sin(lookPitch) * 18, camZ + Math.cos(lookYaw) * cp * 18);
+  camera.updateMatrixWorld();
+}
+
+function renderHud() {
+  const lines = Object.entries(builtLife.trisByKind).map(([k, v]) => `${k.padEnd(10)} ${String(v).padStart(6)} tris`);
+  const totalLife = Object.values(builtLife.trisByKind).reduce((a, b) => a + b, 0);
+  const tpl = clutterView.templates;
+  const cLines = ['umbrella', 'bench', 'bucket', 'lantern', 'barrel'].map((k) => `${k.padEnd(10)} ${String(Math.round(tpl[k].reduce((s, p) => s + p.solid.count / 3 + (p.glow?.count ?? 0) / 3, 0))).padStart(6)} tris/ea`);
+  document.getElementById('info').textContent =
+    `HANAMACHI STREET (${isDay ? 'DAY' : 'NIGHT'}, Space toggles)\n` +
+    `WASD move, drag look, Q/E height, C boxes (${boxGroup.visible ? 'ON' : 'off'}), L lights (${bulbMarkers.visible ? 'ON' : 'off'})\n` +
+    `lights=${allLights.length}  life=${totalLife} tris\n` +
+    lines.join('\n') + '\n' + cLines.join('\n');
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  const spd = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 18 : 8) * dt;
+  const fx = Math.sin(lookYaw);
+  const fz = Math.cos(lookYaw);
+  const rx = -fz;
+  const rz = fx;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) { camX += fx * spd; camZ += fz * spd; }
+  if (keys.has('KeyS') || keys.has('ArrowDown')) { camX -= fx * spd; camZ -= fz * spd; }
+  if (keys.has('KeyD') || keys.has('ArrowRight')) { camX += rx * spd; camZ += rz * spd; }
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) { camX -= rx * spd; camZ -= rz * spd; }
+  if (keys.has('KeyQ')) camY = Math.max(0.8, camY - 5 * dt);
+  if (keys.has('KeyE')) camY = Math.min(28, camY + 5 * dt);
+  builtLife.update(dt);
+  placeCamera();
+  applyAtmosphere(dt);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  lookYaw -= (e.clientX - drag[0]) * 0.006;
+  lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch - (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { isDay = !isDay; renderHud(); return; }
+  if (e.code === 'KeyC') { boxGroup.visible = !boxGroup.visible; renderHud(); return; }
+  if (e.code === 'KeyL') { bulbMarkers.visible = !bulbMarkers.visible; renderHud(); return; }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+placeCamera();
+applyAtmosphere(0);
+renderHud();
+requestAnimationFrame(frame);
+
+window.__hanamachiStreet = {
+  stage,
+  trisByKind: builtLife.trisByKind,
+  lights: allLights,
+  setDay(on) { isDay = !!on; placeCamera(); applyAtmosphere(0); renderHud(); stage.render(); },
+  boxes(on) { boxGroup.visible = !!on; renderHud(); stage.render(); },
+  view(x, y, z, yaw, pitch) { camX = x; camY = y; camZ = z; lookYaw = yaw; lookPitch = pitch; placeCamera(); applyAtmosphere(0); stage.render(); },
+  shot(name) { placeCamera(); applyAtmosphere(0); return stage.shot(name); },
+};
+</script>
+</body>
+</html>

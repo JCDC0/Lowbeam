@@ -7,7 +7,7 @@
 import { makeRng } from '../core/rng.js';
 import { padDistance } from './ground.js';
 import { inRunIn } from './lots.js';
-import { homeShape, isHanbitHome, isHome, isTalaHome, isTangHome } from './homes.js';
+import { homeShape, isHanamachiHome, isHanbitHome, isHome, isTalaHome, isTangHome } from './homes.js';
 import { ALPINE } from './alpine.js';
 
 /** @typedef {import('./scatter.js').Building} Building */
@@ -75,7 +75,7 @@ export function placePlots(ground, buildings, { circles, boxes, covers = () => f
 
   const ramps = ground.roads.roads.filter((r) => r.def.cls === 'ramp' || r.def.cls === 'arterial').flatMap((r) => [0, r.path.length].map((s) => ({ ...r.path.sample(s) })));
   for (const b of buildings) {
-    if (!isHome(b) || isTalaHome(b) || isTangHome(b)) continue;
+    if (!isHome(b) || isTalaHome(b) || isTangHome(b) || isHanamachiHome(b)) continue;
     const rng = makeRng(b.seed ^ 0x9107);
     const shape = homeShape(b);
     const [c, s] = [Math.cos(b.yaw), Math.sin(b.yaw)];

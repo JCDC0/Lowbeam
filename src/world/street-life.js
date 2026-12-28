@@ -25,7 +25,7 @@ import { HANBIT_NAME, HANBIT_SIDE_SIGNS, HANBIT_TENT_SIGNS } from './kuroshio/ha
 /**
  * @typedef {{
  *   type: 'box' | 'cyl' | 'sphere' | 'quad' | 'tri' | 'line' | 'flag' | 'sign' | 'weld' | 'tube' | 'capsule' | 'chamfer' | 'mesh',
- *   part: 'solid' | 'glow' | 'cross' | 'cloth' | 'sign' | 'weld' | 'line' | 'ground',
+ *   part: 'solid' | 'glow' | 'cross' | 'cloth' | 'sign' | 'weld' | 'line' | 'ground' | 'paving' | 'water' | 'willow',
  *   color: number,
  *   x?: number, y?: number, z?: number, sx?: number, sy?: number, sz?: number,
  *   r?: number, r2?: number, len?: number, sides?: number, axis?: 'x' | 'y' | 'z',
@@ -34,13 +34,13 @@ import { HANBIT_NAME, HANBIT_SIDE_SIGNS, HANBIT_TENT_SIGNS } from './kuroshio/ha
  *   rotX?: number, rotY?: number, rotZ?: number, hung?: boolean,
  *   pts?: V3[], radii?: number | number[], caps?: boolean,
  *   ch?: number, topBevel?: number, bottomBevel?: number, top?: boolean, bottom?: boolean, steps?: number,
- *   tris?: number[], rounded?: number, frameColor?: number, litFrame?: boolean, framePart?: 'solid' | 'glow',
+ *   tris?: number[], uvs?: number[], swayVerts?: number[], rounded?: number, frameColor?: number, litFrame?: boolean, framePart?: 'solid' | 'glow',
  *   front?: boolean, back?: boolean, showSides?: boolean
  * }} LifeShape
  */
 /**
  * @typedef {{
- *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs' | 'firecrackers' | 'hansigns' | 'tent' | 'wires' | 'claws' | 'arch',
+ *   kind: 'banderitas' | 'laundry' | 'court' | 'church' | 'market' | 'boatyard' | 'gate' | 'lanterns' | 'signs' | 'firecrackers' | 'hansigns' | 'tent' | 'wires' | 'claws' | 'arch' | 'andon' | 'chochin' | 'ishidoro' | 'willow' | 'ditch' | 'kabukimon' | 'paving',
  *   x: number, y: number, z: number, yaw: number, seed: number,
  *   shapes: LifeShape[], circles: Circle[], boxes: Box[], lights: BakeLight[],
  *   glows: LifeGlow[], welders: WelderSpot[], crossFar?: number, firecrackerId?: number,
@@ -48,7 +48,8 @@ import { HANBIT_NAME, HANBIT_SIDE_SIGNS, HANBIT_TENT_SIGNS } from './kuroshio/ha
  * }} PlacedLife
  */
 
-export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs', 'firecrackers', 'hansigns', 'tent', 'wires', 'claws', 'arch']);
+export const STREET_LIFE_KINDS = /** @type {const} */ (['banderitas', 'laundry', 'court', 'church', 'market', 'boatyard', 'gate', 'lanterns', 'signs', 'firecrackers', 'hansigns', 'tent', 'wires', 'claws', 'arch', 'andon', 'chochin', 'ishidoro', 'willow', 'ditch', 'kabukimon', 'paving']);
+export const HANAMACHI_GATE_TEXT = '花町';
 export const BANDERITAS_COLORS = [0xe63028, 0xf5c418, 0x1e78d6, 0x26a856, 0xe84ca2];
 export const CHURCH_CROSS_RANGE = 600;
 export const RYUMON_GATE_TEXT = '龍門街';
@@ -1643,6 +1644,703 @@ export function arch(place) {
   return out;
 }
 
+/**
+ * Generates an outward-wound turned body from `[r, y]` profile points ordered bottom to top.
+ * @param {[number, number][]} prof @param {number} segs
+ * @param {number} [cx] @param {number} [cy] @param {number} [cz] @param {number} [angleOffset]
+ * @returns {number[]}
+ */
+function latheTris(prof, segs, cx = 0, cy = 0, cz = 0, angleOffset = 0) {
+  /** @type {number[]} */
+  const tris = [];
+  for (let j = 0; j < prof.length - 1; j++) {
+    const [r0, y0] = prof[j];
+    const [r1, y1] = prof[j + 1];
+    if (r0 <= 1e-6 && r1 <= 1e-6) continue;
+    for (let i = 0; i < segs; i++) {
+      const a0 = angleOffset + (i / segs) * Math.PI * 2;
+      const a1 = angleOffset + ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(a0);
+      const s0 = Math.sin(a0);
+      const c1 = Math.cos(a1);
+      const s1 = Math.sin(a1);
+      const p0 = /** @type {V3} */ ([cx + c0 * r0, cy + y0, cz + s0 * r0]);
+      const p1 = /** @type {V3} */ ([cx + c1 * r0, cy + y0, cz + s1 * r0]);
+      const p2 = /** @type {V3} */ ([cx + c1 * r1, cy + y1, cz + s1 * r1]);
+      const p3 = /** @type {V3} */ ([cx + c0 * r1, cy + y1, cz + s0 * r1]);
+      if (r0 <= 1e-6) {
+        tris.push(...p0, ...p3, ...p2);
+      } else if (r1 <= 1e-6) {
+        tris.push(...p0, ...p2, ...p1);
+      } else {
+        pushQuadArr(tris, p0, p3, p2, p1);
+      }
+    }
+  }
+  return tris;
+}
+
+/**
+ * Standing wooden andon paper lantern, 1.11 m tall, glowing warm paper yellow (`#ffcf8a`).
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function andon(place) {
+  const out = blank(place, 'andon');
+  const cedar = 0x2e2117;
+  const trim = 0x463222;
+  const bronze = 0xa88440;
+  const paper = 0xffcf8a;
+
+  out.shapes.push(
+    { type: 'chamfer', part: 'solid', color: cedar, x: 0, y: 0.045, z: 0, sx: 0.4, sy: 0.09, sz: 0.4, ch: 0.045, topBevel: 0.025, bottom: true },
+  );
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addTaperedPost(out.shapes, 'solid', trim, sx * 0.145, 0.08, sz * 0.145, 1.0, 0.024, 0.018, 10, false);
+    }
+  }
+  const coreTris = latheTris([
+    [0, 0.34], [0.125, 0.34], [0.142, 0.5], [0.142, 0.76], [0.125, 0.92], [0, 0.92],
+  ], 12);
+  out.shapes.push(
+    { type: 'mesh', part: 'glow', color: paper, tris: coreTris },
+    { type: 'cyl', part: 'solid', color: cedar, x: 0, y: 0.35, z: 0, r: 0.138, r2: 0.142, len: 0.036, sides: 12, axis: 'y', caps: true },
+    { type: 'cyl', part: 'solid', color: cedar, x: 0, y: 0.91, z: 0, r: 0.142, r2: 0.138, len: 0.036, sides: 12, axis: 'y', caps: true },
+    { type: 'chamfer', part: 'solid', color: cedar, x: 0, y: 1.035, z: 0, sx: 0.42, sy: 0.075, sz: 0.42, ch: 0.05, topBevel: 0.045, bottom: true },
+  );
+  const finialTris = latheTris([
+    [0, 1.07], [0.048, 1.07], [0.03, 1.09], [0.042, 1.11], [0, 1.12],
+  ], 10);
+  out.shapes.push({ type: 'mesh', part: 'solid', color: bronze, tris: finialTris });
+  out.circles.push(worldCircle(place, 0, 0, 0, 0.22, 0, 1.12));
+  out.glows.push(worldGlow(place, 0, 0.63, 0, 0.7, [1.0, 0.74, 0.38], 170));
+  if (place.lit !== false) {
+    out.lights.push(worldLight(place, 0, 0.68, 0.12, [1.65, 1.06, 0.48], 6.0, 0));
+  }
+  return out;
+}
+
+/**
+ * Row of five round pleated red and warm white chochin lanterns under a curved tiled timber eave.
+ * Local `+Z` faces the street; back mounts at `z = -0.36`.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function chochin(place) {
+  const out = blank(place, 'chochin');
+  const cedar = 0x2c2017;
+  const tileDark = 0x262930;
+  const tileLight = 0x3a3e48;
+  const redPaper = 0xd63424;
+  const whitePaper = 0xffcf8a;
+  const lacquer = 0x1e1612;
+  const eaveHalf = 1.72;
+  const eaveY = 2.86;
+
+  out.shapes.push(
+    { type: 'chamfer', part: 'solid', color: cedar, x: 0, y: eaveY - 0.08, z: -0.31, sx: eaveHalf * 2 - 0.06, sy: 0.14, sz: 0.1, ch: 0.025, top: true, bottom: true },
+  );
+  for (const side of [-1, 1]) {
+    addTube(out.shapes, 'solid', cedar, [
+      [side * 1.24, eaveY - 0.36, -0.36],
+      [side * 1.24, eaveY - 0.12, -0.14],
+      [side * 1.24, eaveY - 0.02, 0.24],
+    ], 0.036, 10, true);
+  }
+  const roofProf = /** @type {[number, number][]} */ ([
+    [-0.38, eaveY + 0.34],
+    [-0.08, eaveY + 0.16],
+    [0.18, eaveY + 0.03],
+    [0.36, eaveY + 0.0],
+  ]);
+  const cols = 6;
+  for (let i = 0; i < cols; i++) {
+    const x0 = -eaveHalf + (i / cols) * (eaveHalf * 2);
+    const x1 = -eaveHalf + ((i + 1) / cols) * (eaveHalf * 2);
+    const col = i % 2 === 0 ? tileDark : tileLight;
+    for (let j = 0; j < roofProf.length - 1; j++) {
+      const [z0, y0] = roofProf[j];
+      const [z1, y1] = roofProf[j + 1];
+      out.shapes.push(
+        { type: 'quad', part: 'solid', color: col, a: [x0, y1, z1], b: [x1, y1, z1], c: [x1, y0, z0], d: [x0, y0, z0] },
+        { type: 'quad', part: 'solid', color: cedar, a: [x1, y1 - 0.05, z1], b: [x0, y1 - 0.05, z1], c: [x0, y0 - 0.05, z0], d: [x1, y0 - 0.05, z0] },
+      );
+    }
+    out.shapes.push(
+      { type: 'quad', part: 'solid', color: tileDark, a: [x0, eaveY - 0.05, 0.36], b: [x1, eaveY - 0.05, 0.36], c: [x1, eaveY, 0.36], d: [x0, eaveY, 0.36] },
+    );
+  }
+  for (const sx of [-1, 1]) {
+    const xg = sx * eaveHalf;
+    for (let j = 0; j < roofProf.length - 1; j++) {
+      const [z0, y0] = roofProf[j];
+      const [z1, y1] = roofProf[j + 1];
+      const a = /** @type {V3} */ ([xg, y0, z0]);
+      const b = /** @type {V3} */ ([xg, y0 - 0.05, z0]);
+      const c = /** @type {V3} */ ([xg, y1 - 0.05, z1]);
+      const d = /** @type {V3} */ ([xg, y1, z1]);
+      out.shapes.push({ type: 'quad', part: 'solid', color: tileDark, a: sx > 0 ? b : a, b: sx > 0 ? a : b, c: sx > 0 ? d : c, d: sx > 0 ? c : d });
+    }
+  }
+  for (let i = 0; i < 6; i++) {
+    const tx = -eaveHalf + 0.28 + i * ((eaveHalf * 2 - 0.56) / 5);
+    out.shapes.push({
+      type: 'cyl', part: 'solid', color: tileLight,
+      x: tx, y: eaveY - 0.015, z: 0.37, r: 0.042, r2: 0.042, len: 0.05, sides: 10, axis: 'z', caps: true,
+    });
+  }
+  const hangZ = 0.08;
+  out.shapes.push({
+    type: 'line', part: 'line', color: 0x1c1410,
+    a: [-1.42, eaveY - 0.16, hangZ], b: [1.42, eaveY - 0.16, hangZ],
+  });
+  for (let i = 0; i < 5; i++) {
+    const lx = (i - 2) * 0.62;
+    const isRed = i % 2 === 0;
+    const bodyCol = isRed ? redPaper : whitePaper;
+    const bodyY = eaveY - 0.44;
+    const lanternTris = latheTris([
+      [0, -0.22], [0.095, -0.21], [0.195, -0.08], [0.195, 0.08], [0.095, 0.21], [0, 0.22],
+    ], 10, lx, bodyY, hangZ);
+    out.shapes.push(
+      { type: 'line', part: 'line', color: 0x1e1612, a: [lx, eaveY - 0.02, hangZ], b: [lx, bodyY + 0.22, hangZ] },
+      { type: 'cyl', part: 'solid', color: lacquer, x: lx, y: bodyY + 0.225, z: hangZ, r: 0.085, r2: 0.088, len: 0.045, sides: 10, axis: 'y', caps: false },
+      { type: 'mesh', part: 'glow', color: bodyCol, tris: lanternTris },
+      { type: 'cyl', part: 'solid', color: lacquer, x: lx, y: bodyY - 0.225, z: hangZ, r: 0.088, r2: 0.082, len: 0.045, sides: 10, axis: 'y', caps: false },
+    );
+    out.glows.push(worldGlow(place, lx, bodyY, hangZ, 0.68, isRed ? [1.0, 0.36, 0.2] : [1.0, 0.78, 0.44], 190));
+  }
+  if (place.lit !== false) {
+    out.lights.push(worldLight(place, 0, eaveY - 0.42, 0.45, [1.85, 0.88, 0.4], 9.5, 0));
+  }
+  return out;
+}
+
+/**
+ * Six-sided weathered granite ishidoro stone lantern, 1.90 m tall, solid and warm-lit.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function ishidoro(place) {
+  const out = blank(place, 'ishidoro');
+  const stone = 0x7e7b74;
+  const stoneDark = 0x626059;
+  const paper = 0xffcf8a;
+
+  const baseTris = latheTris([
+    [0, 0], [0.36, 0], [0.34, 0.12], [0.27, 0.2], [0.22, 0.28], [0.14, 0.3],
+    [0.115, 0.6], [0.145, 0.63], [0.115, 0.66], [0.13, 0.94],
+    [0.25, 1.03], [0.3, 1.12], [0.29, 1.18], [0, 1.18],
+  ], 6);
+  const coreTris = latheTris([
+    [0, 1.18], [0.135, 1.18], [0.135, 1.48], [0, 1.48],
+  ], 6);
+  const roofTris = latheTris([
+    [0, 1.48], [0.23, 1.48], [0.43, 1.5], [0.45, 1.54], [0.31, 1.6], [0.18, 1.68], [0.1, 1.76], [0, 1.76],
+  ], 6);
+  const hojuTris = latheTris([
+    [0, 1.76], [0.085, 1.76], [0.09, 1.8], [0.055, 1.85], [0, 1.9],
+  ], 10);
+
+  out.shapes.push(
+    { type: 'mesh', part: 'solid', color: stone, tris: baseTris },
+    { type: 'mesh', part: 'glow', color: paper, tris: coreTris },
+    { type: 'mesh', part: 'solid', color: stoneDark, tris: roofTris },
+    { type: 'mesh', part: 'solid', color: stone, tris: hojuTris },
+  );
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    addTaperedPost(out.shapes, 'solid', stoneDark, Math.cos(a) * 0.2, 1.16, Math.sin(a) * 0.2, 1.5, 0.036, 0.03, 6, false);
+  }
+  out.circles.push(worldCircle(place, 0, 0, 0, 0.36, 0, 1.9));
+  out.glows.push(worldGlow(place, 0, 1.33, 0, 0.8, [1.0, 0.72, 0.36], 200));
+  if (place.lit !== false) {
+    out.lights.push(worldLight(place, 0, 1.36, 0, [1.75, 1.06, 0.44], 8.5, 0));
+  }
+  return out;
+}
+
+/**
+ * Emits a closed outward-wound rectangular strip along sampled `(x, y, z, nx, nz)` frames
+ * spanning cross-offsets `[d0, d1]` and vertical heights `[y + y0, y + y1]`.
+ * @param {number[]} tris
+ * @param {{ x: number, y: number, z: number, nx: number, nz: number }[]} pts
+ * @param {number} d0 @param {number} d1 @param {number} y0 @param {number} y1
+ */
+function pushExtrudedStrip(tris, pts, d0, d1, y0, y1) {
+  if (pts.length < 2) return;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const fx = b.x - a.x;
+    const fz = b.z - a.z;
+    const crossY = fx * a.nz - fz * a.nx;
+    const dL = crossY <= 0 ? d0 : d1;
+    const dR = crossY <= 0 ? d1 : d0;
+    const l0b = /** @type {V3} */ ([a.x + a.nx * dL, a.y + y0, a.z + a.nz * dL]);
+    const l0t = /** @type {V3} */ ([a.x + a.nx * dL, a.y + y1, a.z + a.nz * dL]);
+    const r0b = /** @type {V3} */ ([a.x + a.nx * dR, a.y + y0, a.z + a.nz * dR]);
+    const r0t = /** @type {V3} */ ([a.x + a.nx * dR, a.y + y1, a.z + a.nz * dR]);
+    const l1b = /** @type {V3} */ ([b.x + b.nx * dL, b.y + y0, b.z + b.nz * dL]);
+    const l1t = /** @type {V3} */ ([b.x + b.nx * dL, b.y + y1, b.z + b.nz * dL]);
+    const r1b = /** @type {V3} */ ([b.x + b.nx * dR, b.y + y0, b.z + b.nz * dR]);
+    const r1t = /** @type {V3} */ ([b.x + b.nx * dR, b.y + y1, b.z + b.nz * dR]);
+    pushQuadArr(tris, l0t, l1t, r1t, r0t);
+    pushQuadArr(tris, r0b, r1b, l1b, l0b);
+    pushQuadArr(tris, r0b, r0t, r1t, r1b);
+    pushQuadArr(tris, l0b, l1b, l1t, l0t);
+    if (i === 0) pushQuadArr(tris, r0b, l0b, l0t, r0t);
+    if (i === pts.length - 2) pushQuadArr(tris, l1b, r1b, r1t, l1t);
+  }
+}
+
+/**
+ * Weeping willow, 7 m tall: 16-sided root flare, bending 12-sided tapered trunk, four 10-sided
+ * arching boughs and 20 curved hanging leaf cards that sway gently in the breeze. Trunk is solid.
+ * @param {LifePlace} place
+ * @returns {PlacedLife}
+ */
+export function willow(place) {
+  const out = blank(place, 'willow');
+  const rng = makeRng((place.seed ?? 1) ^ 0x911109);
+  const barkDark = 0x3b3328;
+  const barkMid = 0x524638;
+  const leafCol = 0x86a674;
+
+  const leanX = rng.range(-0.24, 0.24);
+  const leanZ = 0.58 + rng.range(0, 0.22);
+
+  const flareTris = latheTris([
+    [0, 0], [0.36, 0], [0.31, 0.16], [0.24, 0.4], [0.2, 0.68], [0, 0.68],
+  ], 16);
+  out.shapes.push({ type: 'mesh', part: 'solid', color: barkDark, tris: flareTris });
+
+  /** @type {V3[]} */
+  const trunkPts = [
+    [0, 0.25, 0],
+    [leanX * 0.15, 1.35, leanZ * 0.15],
+    [leanX * 0.45, 2.45, leanZ * 0.45],
+    [leanX * 0.78, 3.35, leanZ * 0.78],
+    [leanX, 3.92, leanZ],
+  ];
+  out.shapes.push({
+    type: 'tube', part: 'solid', color: barkMid,
+    pts: trunkPts, radii: [0.23, 0.195, 0.165, 0.135, 0.105], sides: 12, caps: true,
+  });
+
+  /** @type {number[]} */
+  const cardTris = [];
+  /** @type {number[]} */
+  const cardUvs = [];
+  /** @type {number[]} */
+  const cardSway = [];
+
+  const pushCard = (/** @type {V3} */ top, /** @type {number} */ outX, /** @type {number} */ outZ, /** @type {number} */ len, /** @type {number} */ width) => {
+    const radLen = Math.hypot(outX, outZ) || 1;
+    const rx = outX / radLen;
+    const rz = outZ / radLen;
+    const tx = -rz * width * 0.5;
+    const tz = rx * width * 0.5;
+    const yMid = top[1] - len * 0.48;
+    const yBot = Math.max(1.85, top[1] - len);
+    const p0l = /** @type {V3} */ ([top[0] - tx, top[1], top[2] - tz]);
+    const p0r = /** @type {V3} */ ([top[0] + tx, top[1], top[2] + tz]);
+    const p1l = /** @type {V3} */ ([top[0] + rx * 0.1 - tx, yMid, top[2] + rz * 0.1 - tz]);
+    const p1r = /** @type {V3} */ ([top[0] + rx * 0.1 + tx, yMid, top[2] + rz * 0.1 + tz]);
+    const p2l = /** @type {V3} */ ([top[0] + rx * 0.15 - tx * 0.85, yBot, top[2] + rz * 0.15 - tz * 0.85]);
+    const p2r = /** @type {V3} */ ([top[0] + rx * 0.15 + tx * 0.85, yBot, top[2] + rz * 0.15 + tz * 0.85]);
+    cardTris.push(...p0l, ...p1l, ...p1r, ...p0l, ...p1r, ...p0r);
+    cardUvs.push(0, 1, 0, 0.5, 1, 0.5, 0, 1, 1, 0.5, 1, 1);
+    cardSway.push(0, 0.42, 0.42, 0, 0.42, 0);
+    cardTris.push(...p1l, ...p2l, ...p2r, ...p1l, ...p2r, ...p1r);
+    cardUvs.push(0, 0.5, 0, 0, 1, 0, 0, 0.5, 1, 0, 1, 0.5);
+    cardSway.push(0.42, 1, 1, 0.42, 1, 0.42);
+  };
+
+  const boughBase = trunkPts[4];
+  const angles = [0.05, 1.58, 3.16, 4.72];
+  for (let i = 0; i < 4; i++) {
+    const a = angles[i] + rng.range(-0.22, 0.22);
+    const dx = Math.sin(a);
+    const dz = Math.cos(a);
+    const reach = rng.range(2.1, 2.85) + (dz > 0.3 ? 0.35 : 0);
+    const peakH = 5.95 + rng.range(0, 0.95);
+    /** @type {V3[]} */
+    const pts = [
+      [boughBase[0], boughBase[1] - 0.15, boughBase[2]],
+      [boughBase[0] + dx * reach * 0.36, boughBase[1] + (peakH - boughBase[1]) * 0.78, boughBase[2] + dz * reach * 0.36],
+      [boughBase[0] + dx * reach * 0.72, peakH, boughBase[2] + dz * reach * 0.72],
+      [boughBase[0] + dx * reach, peakH - rng.range(0.55, 1.05), boughBase[2] + dz * reach],
+    ];
+    out.shapes.push({
+      type: 'tube', part: 'solid', color: barkMid,
+      pts, radii: [0.098, 0.072, 0.048, 0.025], sides: 10, caps: true,
+    });
+    for (let k = 0; k < 5; k++) {
+      const f = k / 4;
+      const bi = Math.min(2, Math.floor(f * 2.99));
+      const bt = f * 2.99 - bi;
+      const pA = pts[bi + (k === 0 ? 1 : 0)];
+      const pB = pts[Math.min(3, bi + 1 + (k === 0 ? 1 : 0))];
+      const tx = pA[0] + (pB[0] - pA[0]) * bt + rng.range(-0.16, 0.16);
+      const ty = pA[1] + (pB[1] - pA[1]) * bt;
+      const tz = pA[2] + (pB[2] - pA[2]) * bt + rng.range(-0.16, 0.16);
+      pushCard([tx, ty, tz], dx + rng.range(-0.35, 0.35), dz + rng.range(-0.35, 0.35), rng.range(2.3, 3.4), rng.range(0.62, 0.85));
+    }
+  }
+  out.shapes.push({
+    type: 'mesh', part: 'willow', color: leafCol,
+    tris: cardTris, uvs: cardUvs, swayVerts: cardSway, phase: (place.seed ?? 1) * 0.7,
+  });
+  out.circles.push(worldCircle(place, 0, 0, 0, 0.34, 0, 4.5));
+  return out;
+}
+
+/**
+ * Plain dark-timber kabukimon gate at HANAMACHI ways in: tapered 12-sided posts on 16-sided stone
+ * footings behind both sidewalks, >= 6.0 m clear height under the main beam and board, curved tiled
+ * mini-roof, double-sided signboard reading 花町, and two warm hanging paper lanterns.
+ * @param {LifePlace & { lit?: boolean }} place
+ * @returns {PlacedLife}
+ */
+export function kabukimon(place) {
+  const out = blank(place, 'kabukimon');
+  const hw = place.hw ?? 7;
+  const walk = place.walk ?? 1.2;
+  const postX = hw + Math.max(walk, 1.2) + 0.54;
+  const beamY = 6.26;
+  const topY = 7.58;
+  const cedar = 0x2c2017;
+  const cedarDark = 0x1f1610;
+  const iron = 0x26292e;
+  const stone = 0x76726a;
+  const tileDark = 0x262930;
+  const tileLight = 0x3b4048;
+
+  for (const side of [-1, 1]) {
+    const px = side * postX;
+    const baseTris = latheTris([
+      [0, 0], [0.48, 0], [0.46, 0.22], [0.39, 0.42], [0.34, 0.56], [0, 0.56],
+    ], 16, px, 0, 0);
+    out.shapes.push({ type: 'mesh', part: 'solid', color: stone, tris: baseTris });
+    addTaperedPost(out.shapes, 'solid', cedar, px, 0.52, 0, 7.62, 0.3, 0.25, 12, true);
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: iron, x: px, y: 0.9, z: 0, r: 0.305, r2: 0.305, len: 0.14, sides: 12, axis: 'y', caps: true },
+      { type: 'cyl', part: 'solid', color: iron, x: px, y: beamY, z: 0, r: 0.285, r2: 0.285, len: 0.16, sides: 12, axis: 'y', caps: true },
+    );
+    out.circles.push(worldCircle(place, px, 0, 0, 0.44, 0, 7.6));
+
+    for (const sz of [-1.05, 1.05]) {
+      const buttBase = latheTris([[0, 0], [0.24, 0], [0.2, 0.24], [0, 0.24]], 12, px, 0, sz);
+      out.shapes.push({ type: 'mesh', part: 'solid', color: stone, tris: buttBase });
+      out.shapes.push({
+        type: 'tube', part: 'solid', color: cedarDark,
+        pts: [
+          [px, 0.2, sz],
+          [px, 2.3, sz * 0.8],
+          [px, 4.9, sz * 0.14],
+        ],
+        radii: [0.13, 0.115, 0.095], sides: 10, caps: true,
+      });
+      out.circles.push(worldCircle(place, px, 0, sz, 0.22, 0, 3.2));
+    }
+
+    const lx = px - side * 0.56;
+    addTube(out.shapes, 'solid', iron, [
+      [px - side * 0.18, 5.95, 0],
+      [lx, 5.95, 0],
+      [lx, 5.72, 0],
+    ], 0.032, 10, true);
+    const lanternTris = latheTris([
+      [0, -0.26], [0.095, -0.26], [0.18, -0.15], [0.2, 0], [0.18, 0.15], [0.095, 0.26], [0, 0.26],
+    ], 12, lx, 5.42, 0);
+    out.shapes.push(
+      { type: 'cyl', part: 'solid', color: cedarDark, x: lx, y: 5.7, z: 0, r: 0.1, r2: 0.1, len: 0.05, sides: 12, axis: 'y', caps: true },
+      { type: 'mesh', part: 'glow', color: 0xffcf8a, tris: lanternTris },
+      { type: 'cyl', part: 'solid', color: cedarDark, x: lx, y: 5.14, z: 0, r: 0.1, r2: 0.1, len: 0.05, sides: 12, axis: 'y', caps: true },
+    );
+    out.glows.push(worldGlow(place, lx, 5.42, 0, 1.05, [1.0, 0.74, 0.36], 240));
+    if (place.lit !== false) {
+      out.lights.push(worldLight(place, lx - side * 0.2, 5.3, 0, [1.72, 1.08, 0.48], 10.0, 0));
+    }
+  }
+
+  const beamW = postX * 2 + 2.4;
+  out.shapes.push(
+    { type: 'chamfer', part: 'solid', color: cedar, x: 0, y: beamY, z: 0, sx: beamW, sy: 0.44, sz: 0.5, ch: 0.05, top: true, bottom: true },
+    { type: 'chamfer', part: 'solid', color: iron, x: -beamW * 0.5 - 0.02, y: beamY, z: 0, sx: 0.14, sy: 0.47, sz: 0.54, ch: 0.04, top: true, bottom: true },
+    { type: 'chamfer', part: 'solid', color: iron, x: beamW * 0.5 + 0.02, y: beamY, z: 0, sx: 0.14, sy: 0.47, sz: 0.54, ch: 0.04, top: true, bottom: true },
+    { type: 'chamfer', part: 'solid', color: cedarDark, x: 0, y: topY, z: 0, sx: beamW - 0.8, sy: 0.28, sz: 0.4, ch: 0.04, top: true, bottom: true },
+    {
+      type: 'sign', part: 'sign', text: HANAMACHI_GATE_TEXT, color: 0xffcf8a,
+      bg: '#1c1510', border: '#9e7a3e', ink: '#ffcf8a',
+      frameColor: cedarDark, framePart: 'solid', rounded: 0.08, steps: 2, double: true,
+      x: 0, y: 6.96, z: 0, sx: 3.4, sy: 1.04, sz: 0.24,
+    },
+  );
+  for (const sx of [-1.95, 1.95]) {
+    addTaperedPost(out.shapes, 'solid', cedar, sx, beamY + 0.18, 0, topY - 0.1, 0.12, 0.11, 10, false);
+  }
+
+  const roofHalf = postX + 1.35;
+  const cols = 10;
+  const segs = 3;
+  const roofProf = /** @type {[number, number][]} */ ([
+    [0.0, topY + 0.92],
+    [0.36, topY + 0.52],
+    [0.72, topY + 0.22],
+    [1.06, topY + 0.08],
+  ]);
+  for (const sgn of [1, -1]) {
+    for (let i = 0; i < cols; i++) {
+      const x0 = -roofHalf + (i / cols) * (roofHalf * 2);
+      const x1 = -roofHalf + ((i + 1) / cols) * (roofHalf * 2);
+      const col = i % 2 === 0 ? tileDark : tileLight;
+      for (let j = 0; j < segs; j++) {
+        const z0 = sgn * roofProf[j][0];
+        const y0 = roofProf[j][1];
+        const z1 = sgn * roofProf[j + 1][0];
+        const y1 = roofProf[j + 1][1];
+        const a = /** @type {V3} */ ([x0, y1, z1]);
+        const b = /** @type {V3} */ ([x1, y1, z1]);
+        const c = /** @type {V3} */ ([x1, y0, z0]);
+        const d = /** @type {V3} */ ([x0, y0, z0]);
+        out.shapes.push(
+          { type: 'quad', part: 'solid', color: col, a: sgn > 0 ? a : b, b: sgn > 0 ? b : a, c: sgn > 0 ? c : d, d: sgn > 0 ? d : c },
+          { type: 'quad', part: 'solid', color: cedarDark, a: sgn > 0 ? [b[0], b[1] - 0.08, b[2]] : [a[0], a[1] - 0.08, a[2]], b: sgn > 0 ? [a[0], a[1] - 0.08, a[2]] : [b[0], b[1] - 0.08, b[2]], c: sgn > 0 ? [d[0], d[1] - 0.08, d[2]] : [c[0], c[1] - 0.08, c[2]], d: sgn > 0 ? [c[0], c[1] - 0.08, c[2]] : [d[0], d[1] - 0.08, d[2]] },
+        );
+      }
+      const ex0 = -roofHalf + (i / cols) * (roofHalf * 2);
+      const ex1 = -roofHalf + ((i + 1) / cols) * (roofHalf * 2);
+      const ez = sgn * roofProf[segs][0];
+      const ey = roofProf[segs][1];
+      out.shapes.push({
+        type: 'quad', part: 'solid', color: tileDark,
+        a: sgn > 0 ? [ex0, ey - 0.08, ez] : [ex1, ey - 0.08, ez],
+        b: sgn > 0 ? [ex1, ey - 0.08, ez] : [ex0, ey - 0.08, ez],
+        c: sgn > 0 ? [ex1, ey, ez] : [ex0, ey, ez],
+        d: sgn > 0 ? [ex0, ey, ez] : [ex1, ey, ez],
+      });
+    }
+    for (let i = 0; i < 12; i++) {
+      const tx = -roofHalf + 0.55 + (i / 11) * (roofHalf * 2 - 1.1);
+      out.shapes.push({
+        type: 'cyl', part: 'solid', color: tileLight,
+        x: tx, y: roofProf[segs][1] - 0.03, z: sgn * (roofProf[segs][0] + 0.03),
+        r: 0.055, r2: 0.055, len: 0.07, sides: 10, axis: 'z', caps: true,
+      });
+    }
+  }
+  for (const sx of [-1, 1]) {
+    const xg = sx * roofHalf;
+    for (const sgn of [1, -1]) {
+      for (let j = 0; j < segs; j++) {
+        const z0 = sgn * roofProf[j][0];
+        const y0 = roofProf[j][1];
+        const z1 = sgn * roofProf[j + 1][0];
+        const y1 = roofProf[j + 1][1];
+        const p0 = /** @type {V3} */ ([xg, y0, z0]);
+        const p1 = /** @type {V3} */ ([xg, y0 - 0.08, z0]);
+        const p2 = /** @type {V3} */ ([xg, y1 - 0.08, z1]);
+        const p3 = /** @type {V3} */ ([xg, y1, z1]);
+        const flip = (sx > 0) !== (sgn > 0);
+        out.shapes.push({
+          type: 'quad', part: 'solid', color: tileDark,
+          a: flip ? p0 : p1, b: flip ? p1 : p0, c: flip ? p2 : p3, d: flip ? p3 : p2,
+        });
+      }
+    }
+  }
+  out.shapes.push({
+    type: 'cyl', part: 'solid', color: tileDark,
+    x: 0, y: topY + 0.96, z: 0, r: 0.14, r2: 0.14, len: roofHalf * 2 + 0.16, sides: 12, axis: 'x', caps: true,
+  });
+  for (const sx of [-1, 1]) {
+    out.shapes.push({
+      type: 'cyl', part: 'solid', color: tileLight,
+      x: sx * (roofHalf + 0.04), y: topY + 1.06, z: 0, r: 0.08, r2: 0.15, len: 0.24, sides: 10, axis: 'y', caps: true,
+    });
+  }
+  return out;
+}
+
+/**
+ * Stone-lined roadside ditch (1.2 m wide) with dark water, red railing with bronze caps,
+ * and chamfered stone bridge slabs to doors along a contiguous street run.
+ * @param {LifePlace & {
+ *   samples: { x: number, y: number, z: number, nx: number, nz: number, s: number }[],
+ *   slabs?: { x: number, y: number, z: number, yaw: number, nx: number, nz: number, s: number }[],
+ *   width?: number
+ * }} place
+ * @returns {PlacedLife}
+ */
+export function ditch(place) {
+  const out = blank(place, 'ditch');
+  const width = place.width ?? 1.2;
+  const pts = place.samples.map((p) => ({
+    x: p.x - place.x,
+    y: p.y - place.y,
+    z: p.z - place.z,
+    nx: p.nx,
+    nz: p.nz,
+    s: p.s,
+  }));
+  if (pts.length < 2) return out;
+
+  const stoneDark = 0x5c5a54;
+  const stoneLight = 0x807d76;
+  const red = 0x9e201a;
+  const bronze = 0xc09242;
+
+  /** @type {number[]} */
+  const innerWall = [];
+  /** @type {number[]} */
+  const outerWall = [];
+  /** @type {number[]} */
+  const waterTris = [];
+  /** @type {number[]} */
+  const waterUvs = [];
+
+  pushExtrudedStrip(innerWall, pts, 0.0, 0.14, -0.32, 0.08);
+  pushExtrudedStrip(outerWall, pts, width - 0.14, width, -0.34, 0.1);
+  out.shapes.push(
+    { type: 'mesh', part: 'solid', color: stoneDark, tris: innerWall },
+    { type: 'mesh', part: 'solid', color: stoneLight, tris: outerWall },
+  );
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const fx = b.x - a.x;
+    const fz = b.z - a.z;
+    const crossY = fx * a.nz - fz * a.nx;
+    const dL = crossY <= 0 ? 0.13 : width - 0.13;
+    const dR = crossY <= 0 ? width - 0.13 : 0.13;
+    const l0 = /** @type {V3} */ ([a.x + a.nx * dL, a.y + 0.01, a.z + a.nz * dL]);
+    const l1 = /** @type {V3} */ ([b.x + b.nx * dL, b.y + 0.01, b.z + b.nz * dL]);
+    const r1 = /** @type {V3} */ ([b.x + b.nx * dR, b.y + 0.01, b.z + b.nz * dR]);
+    const r0 = /** @type {V3} */ ([a.x + a.nx * dR, a.y + 0.01, a.z + a.nz * dR]);
+    pushQuadArr(waterTris, l0, l1, r1, r0);
+    const v0 = a.s / 4;
+    const v1 = b.s / 4;
+    waterUvs.push(0, v0, 0, v1, 1, v1, 0, v0, 1, v1, 1, v0);
+  }
+  out.shapes.push({ type: 'mesh', part: 'water', color: 0xffffff, tris: waterTris, uvs: waterUvs });
+
+  const slabs = place.slabs ?? [];
+  const gaps = slabs.map((sl) => [sl.s - 0.72, sl.s + 0.72]).sort((u, v) => u[0] - v[0]);
+
+  for (const sl of slabs) {
+    const lx = sl.x - place.x;
+    const ly = sl.y - place.y;
+    const lz = sl.z - place.z;
+    const dMid = width * 0.5 + 0.14;
+    out.shapes.push({
+      type: 'chamfer', part: 'solid', color: stoneLight,
+      x: lx + sl.nx * dMid, y: ly + 0.1, z: lz + sl.nz * dMid,
+      sx: width + 0.44, sy: 0.14, sz: 1.96, ch: 0.05, rotY: sl.yaw, top: true, bottom: true,
+    });
+  }
+
+  const sMin = pts[0].s;
+  const sMax = pts[pts.length - 1].s;
+  /** @type {[number, number][]} */
+  const railSpans = [];
+  let cur = sMin;
+  for (const [g0, g1] of gaps) {
+    if (g0 > cur + 0.4) railSpans.push([cur, Math.min(g0, sMax)]);
+    cur = Math.max(cur, g1);
+  }
+  if (cur < sMax - 0.4) railSpans.push([cur, sMax]);
+
+  const sampleAtS = (/** @type {number} */ s) => {
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (s <= b.s || i === pts.length - 2) {
+        const span = Math.max(1e-4, b.s - a.s);
+        const t = Math.max(0, Math.min(1, (s - a.s) / span));
+        return {
+          x: a.x + (b.x - a.x) * t,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + (b.z - a.z) * t,
+          nx: a.nx + (b.nx - a.nx) * t,
+          nz: a.nz + (b.nz - a.nz) * t,
+        };
+      }
+    }
+    return pts[0];
+  };
+
+  const dRail = 0.07;
+  for (const [r0, r1] of railSpans) {
+    const segLen = r1 - r0;
+    const count = Math.max(1, Math.ceil(segLen / 4.5));
+    /** @type {V3[]} */
+    const hiPts = [];
+    /** @type {V3[]} */
+    const loPts = [];
+    for (let k = 0; k <= count; k++) {
+      const s = r0 + (k / count) * segLen;
+      const p = sampleAtS(s);
+      const px = p.x + p.nx * dRail;
+      const pz = p.z + p.nz * dRail;
+      const isEnd = k === 0 || k === count;
+      const rad0 = isEnd ? 0.068 : 0.048;
+      const rad1 = isEnd ? 0.058 : 0.04;
+      addTaperedPost(out.shapes, 'solid', red, px, p.y + 0.08, pz, p.y + 0.68, rad0, rad1, 10, false);
+      const capTris = latheTris([
+        [0, p.y + 0.68], [rad1 * 1.15, p.y + 0.715], [rad1 * 0.65, p.y + 0.76], [0, p.y + 0.78],
+      ], 10, px, 0, pz);
+      out.shapes.push({ type: 'mesh', part: 'solid', color: bronze, tris: capTris });
+      hiPts.push([px, p.y + 0.59, pz]);
+      loPts.push([px, p.y + 0.34, pz]);
+      if (isEnd) {
+        out.circles.push({ x: place.x + px, z: place.z + pz, r: 0.14, y0: place.y + p.y - 0.1, y1: place.y + p.y + 0.8 });
+      }
+    }
+    addTube(out.shapes, 'solid', red, hiPts, 0.026, 10, true);
+    addTube(out.shapes, 'solid', red, loPts, 0.024, 10, true);
+    for (let k = 0; k < hiPts.length - 1; k++) {
+      const a = hiPts[k];
+      const b = hiPts[k + 1];
+      const dx = b[0] - a[0];
+      const dz = b[2] - a[2];
+      const l = Math.hypot(dx, dz);
+      if (l < 0.05) continue;
+      out.boxes.push({
+        x: place.x + (a[0] + b[0]) * 0.5,
+        z: place.z + (a[2] + b[2]) * 0.5,
+        hx: 0.09,
+        hz: l * 0.5,
+        yaw: Math.atan2(dx, dz),
+        y0: place.y + Math.min(a[1], b[1]) - 0.7,
+        y1: place.y + Math.max(a[1], b[1]) + 0.15,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Cut-stone street edge rows and crossing perimeter bands laid flush over asphalt.
+ * @param {LifePlace & { strips: { tris: number[], uvs: number[] }[] }} place
+ * @returns {PlacedLife}
+ */
+export function paving(place) {
+  const out = blank(place, 'paving');
+  for (const st of place.strips) {
+    if (!st.tris.length) continue;
+    out.shapes.push({
+      type: 'mesh', part: 'paving', color: 0xffffff,
+      tris: st.tris.map((v, i) => v - (i % 3 === 0 ? place.x : i % 3 === 1 ? place.y : place.z)),
+      uvs: st.uvs,
+    });
+  }
+  return out;
+}
+
 /** Convenience dispatcher by name. @param {string} kind @param {LifePlace} place @returns {PlacedLife} */
 export function placeStreetLife(kind, place) {
   if (kind === 'banderitas') return banderitas(place);
@@ -1660,5 +2358,12 @@ export function placeStreetLife(kind, place) {
   if (kind === 'wires') return wires(place);
   if (kind === 'claws') return claws(place);
   if (kind === 'arch') return arch(place);
+  if (kind === 'andon') return andon(place);
+  if (kind === 'chochin') return chochin(place);
+  if (kind === 'ishidoro') return ishidoro(place);
+  if (kind === 'willow') return willow(place);
+  if (kind === 'ditch') return ditch(/** @type {any} */ (place));
+  if (kind === 'kabukimon') return kabukimon(place);
+  if (kind === 'paving') return paving(/** @type {any} */ (place));
   throw new Error(`unknown street-life kind: ${kind}`);
 }

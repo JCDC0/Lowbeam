@@ -225,7 +225,7 @@ export class GeoAcc {
 }
 
 /** @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1 @param {number} r @param {number} cornerSegs @returns {V3[]} */
-function roundedLoop(x0, x1, z0, z1, r, cornerSegs = 4) {
+export function roundedLoop(x0, x1, z0, z1, r, cornerSegs = 4) {
   const cr = Math.min(r, (x1 - x0) * 0.4, (z1 - z0) * 0.4);
   /** @type {[number, number, number][]} */
   const corners = [

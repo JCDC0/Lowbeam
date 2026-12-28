@@ -37,6 +37,10 @@ export const CLUTTER = {
   scooter: { mass: 75, w: 0.72, h: 1.32, d: 1.95, parts: 7, sound: 'tin' },
   grill: { mass: 28, w: 0.78, h: 0.9, d: 0.78, parts: 5, sound: 'tin' },
   gastank: { mass: 32, w: 0.44, h: 1.18, d: 0.44, parts: 4, sound: 'tin' },
+  umbrella: { mass: 6, w: 1.25, h: 1.48, d: 1.25, parts: 4, sound: 'wood' },
+  bench: { mass: 22, w: 1.75, h: 0.46, d: 0.48, parts: 5, sound: 'wood' },
+  bucket: { mass: 11, w: 0.78, h: 0.72, d: 0.68, parts: 6, sound: 'wood' },
+  lantern: { mass: 9, w: 0.44, h: 1.08, d: 0.44, parts: 4, sound: 'wood' },
 };
 
 /** @typedef {keyof typeof CLUTTER} ClutterKind */

@@ -1363,6 +1363,10 @@ export const QUARTERS = [
   { id: 'hanbit', style: 'hanbit', tint: '255, 84, 196',
     polygon: [[-1866, 1716], [-1752, 1653], [-1662, 1612], [-1572, 1596], [-1552, 1800], [-1700, 1966], [-1866, 1992]],
     keep: [[-1707.7, 1697.2, 14.5]] },
+  // The old town below the expressway. The first place is the pagoda's yard.
+  { id: 'hanamachi', style: 'hanamachi', tint: '255, 207, 138',
+    polygon: [[-3330, 2235], [-3035, 2215], [-3035, 2650], [-3310, 2690]],
+    keep: [[-3290, 2371, 28]] },
 ];
 
 const ALLEY = /** @type {const} */ ({

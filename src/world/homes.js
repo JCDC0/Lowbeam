@@ -80,8 +80,34 @@ const HANBIT_TANKS = [0xe6bc2c, 0x2c7ac4];
 const HANBIT_SET = new Set(HANBIT_KINDS);
 const SANGGA_RECESS = 0.8;
 
+export const HANAMACHI_KINDS = ['ochaya', 'kura', 'sakagura'];
+export const HANAMACHI_DESIGNS = {
+  ochaya: ['lattice', 'gallery', 'corner', 'gate', 'long', 'tower'],
+  kura: ['single', 'pair', 'shop', 'side', 'well'],
+  sakagura: ['chimney', 'yard', 'twin', 'store'],
+};
+const HANAMACHI_LIGHTS = /** @type {Record<string, number[]>} */ ({
+  'ochaya/lattice': [1.28, 0.8, 0.32],
+  'ochaya/gallery': [1.45, 0.9, 0.36],
+  'ochaya/corner': [1.36, 0.85, 0.34],
+  'ochaya/gate': [1.18, 0.74, 0.3],
+  'ochaya/long': [1.42, 0.88, 0.35],
+  'ochaya/tower': [1.5, 0.94, 0.38],
+  'kura/single': [0.95, 0.59, 0.24],
+  'kura/pair': [1.05, 0.65, 0.26],
+  'kura/shop': [1.34, 0.84, 0.33],
+  'kura/side': [0.9, 0.56, 0.22],
+  'kura/well': [1.12, 0.7, 0.28],
+  'sakagura/chimney': [1.48, 0.92, 0.37],
+  'sakagura/yard': [1.52, 0.95, 0.38],
+  'sakagura/twin': [1.38, 0.86, 0.34],
+  'sakagura/store': [1.44, 0.9, 0.36],
+});
+const HANAMACHI_NORENS = ['hmNoren0', 'hmNoren1', 'hmNoren2'];
+const HANAMACHI_SET = new Set(HANAMACHI_KINDS);
+
 const TALA_SET = new Set(TALA_KINDS);
-const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS, ...RYUMON_KINDS, ...HANBIT_KINDS]);
+const KINDS = new Set(['house', 'townhouse', 'machiya', 'walkup', 'apartment', ...TALA_KINDS, ...RYUMON_KINDS, ...HANBIT_KINDS, ...HANAMACHI_KINDS]);
 /** A block this small is an apartment house too. */
 const SMALL = { w: 14.1, d: 12.1, h: 18.9 };
 
@@ -108,6 +134,9 @@ export const isTangHome = (b) => TANG_SET.has(b.kind);
 /** Whether a lot is a HANBIT Koreatown house (`sangga` or `villa`). @param {Building} b */
 export const isHanbitHome = (b) => HANBIT_SET.has(b.kind);
 
+/** Whether a lot is a HANAMACHI old-town building (`ochaya`, `kura`, or `sakagura`). @param {Building} b */
+export const isHanamachiHome = (b) => HANAMACHI_SET.has(b.kind);
+
 /** Whether people live in it. @param {Building} b */
 export const isHome = (b) => KINDS.has(b.kind) || (b.kind === 'block' && b.w <= SMALL.w && b.d <= SMALL.d && b.h <= SMALL.h);
 
@@ -133,6 +162,21 @@ export function homeBoxes(b) {
  * @param {Building} b @returns {BakeLight[]}
  */
 export function homeLights(b) {
+  if (isHanamachiHome(b)) {
+    const s = hanamachiShape(b);
+    if (!s.bulbAt || !s.lightColor) return [];
+    const [c, sn] = [Math.cos(b.yaw), Math.sin(b.yaw)];
+    const [u, w] = [s.m * s.bulbAt.x, s.bulbAt.z];
+    const range = b.kind === 'sakagura' ? 7.4 : b.kind === 'ochaya' ? 5.6 : 4.2;
+    return [{
+      x: b.x + u * c + w * sn,
+      y: b.y + s.bulbAt.y,
+      z: b.z - u * sn + w * c,
+      c: [...s.lightColor],
+      range,
+      spot: 0,
+    }];
+  }
   if (isHanbitHome(b)) {
     const s = hanbitShape(b);
     if (!s.bulbAt || !s.lightColor) return [];
@@ -570,7 +614,146 @@ function hanbitShape(b) {
 }
 
 /** @param {Building} b @returns {HomeShape} */
+function hanamachiShape(b) {
+  const s = b.seed >>> 0;
+  const m = s & 1 ? 1 : -1;
+  const [hw, hd] = [b.w / 2, b.d / 2];
+  const vol = (/** @type {number} */ x0, /** @type {number} */ x1, /** @type {number} */ z0, /** @type {number} */ z1, /** @type {number} */ y0, /** @type {number} */ y1) => ({ x0, x1, z0, z1, y0, y1 });
+  const list = HANAMACHI_DESIGNS[/** @type {keyof typeof HANAMACHI_DESIGNS} */ (b.kind)];
+  const design = list[(s >> 1) % list.length];
+  const spread = frac((s + 1) * PHI);
+  const lightColor = HANAMACHI_LIGHTS[`${b.kind}/${design}`] ?? [1.28, 0.8, 0.32];
+  const shopSign = HANAMACHI_NORENS[(s >> 3) % HANAMACHI_NORENS.length];
+
+  if (b.kind === 'ochaya') {
+    const gH = design === 'long' ? 2.75 : 2.95;
+    const uH = design === 'long' ? 2.1 : 2.35;
+    const gz = hd - 0.5;
+    const uz = hd - 0.15;
+    if (design === 'gate') {
+      const courtD = Math.min(3.4, Math.max(2.6, b.d * 0.28));
+      const hFront = hd - courtD;
+      const top = gH + uH + 1.65 + spread * 0.2;
+      const gGap = 1.1;
+      return {
+        kind: 'ochaya', design, m, floors: 2, floorH: gH, top, recess: 0.5, shopSign, lightColor,
+        door: { x: -0.35, z: hFront - 0.35 },
+        bay: null,
+        bulbAt: { x: 0.0, y: 2.35, z: hd - 0.25 },
+        vols: {
+          wallL: vol(-hw + 0.12, -gGap, hd - 0.38, hd - 0.12, 0, 2.05),
+          wallR: vol(gGap, hw - 0.12, hd - 0.38, hd - 0.12, 0, 2.05),
+          g: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, hFront - 0.35, 0, gH),
+          u: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, hFront, gH, gH + uH),
+        },
+      };
+    }
+    if (design === 'tower') {
+      const baseRidge = gH + uH + 1.55;
+      const tw = Math.min(3.6, b.w * 0.48);
+      const td = Math.min(3.4, b.d * 0.34);
+      const twTop = gH + uH + 2.35;
+      const top = twTop + 1.55 + spread * 0.2;
+      return {
+        kind: 'ochaya', design, m, floors: 3, floorH: gH, top, recess: 0.5, shopSign, lightColor,
+        door: { x: hw * 0.34, z: gz },
+        bay: null,
+        bulbAt: { x: hw * 0.34 - 0.9, y: 2.3, z: hd - 0.18 },
+        vols: {
+          g: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, gz, 0, gH),
+          u: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, uz, gH, gH + uH),
+          lookout: vol(-tw * 0.5, tw * 0.5, uz - td - 0.65, uz - 0.65, baseRidge - 0.85, twTop),
+        },
+      };
+    }
+    const top = design === 'long' ? gH + uH + 1.32 + spread * 0.16 : gH + uH + 1.65 + spread * 0.25;
+    return {
+      kind: 'ochaya', design, m, floors: 2, floorH: gH, top, recess: 0.5, shopSign, lightColor,
+      door: { x: design === 'long' ? -hw * 0.36 : hw * 0.34, z: gz },
+      bay: null,
+      bulbAt: { x: design === 'long' ? 0 : hw * 0.34 - 0.9, y: 2.3, z: hd - 0.18 },
+      vols: {
+        g: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, gz, 0, gH),
+        u: vol(-hw + 0.12, hw - 0.12, -hd + 0.12, uz, gH, gH + uH),
+      },
+    };
+  }
+
+  if (b.kind === 'kura') {
+    const wallTop = 5.55 + spread * 0.2;
+    const top = wallTop + 2.35;
+    if (design === 'pair') {
+      const gap = 0.28;
+      return {
+        kind: 'kura', design, m, floors: 2, floorH: 2.75, top: top + 0.15, shopSign, lightColor,
+        door: { x: -hw * 0.5, z: hd - 0.32 },
+        bay: null,
+        bulbAt: { x: 0, y: 2.35, z: hd - 0.12 },
+        vols: {
+          left: vol(-hw + 0.18, -gap * 0.5, -hd + 0.2, hd - 0.32, 0, wallTop),
+          right: vol(gap * 0.5, hw - 0.18, -hd + 0.2, hd - 0.32, 0, wallTop),
+        },
+      };
+    }
+    if (design === 'well') {
+      const kx1 = hw - Math.min(2.5, b.w * 0.36);
+      return {
+        kind: 'kura', design, m, floors: 2, floorH: 2.75, top, shopSign, lightColor,
+        door: { x: (-hw + 0.18 + kx1) * 0.5, z: hd - 0.32 },
+        bay: null,
+        bulbAt: { x: kx1 + (hw - kx1) * 0.5, y: 2.15, z: 0.2 },
+        vols: {
+          main: vol(-hw + 0.18, kx1, -hd + 0.2, hd - 0.32, 0, wallTop),
+        },
+      };
+    }
+    return {
+      kind: 'kura', design, m, floors: 2, floorH: 2.75, top, shopSign, lightColor,
+      door: { x: 0, z: hd - 0.32 },
+      bay: null,
+      bulbAt: { x: 0, y: 2.35, z: hd - 0.15 },
+      vols: {
+        main: vol(-hw + 0.2, hw - 0.2, -hd + 0.2, hd - 0.32, 0, wallTop),
+      },
+    };
+  }
+
+  const wallTop = 6.2 + spread * 0.3;
+  const top = wallTop + 2.85;
+  if (design === 'yard') {
+    const bayH = 3.9;
+    const bayW = Math.min(5.0, Math.max(4.4, b.w * 0.3));
+    const bx0 = -bayW * 0.5;
+    const bx1 = bayW * 0.5;
+    const bayDepth = Math.min(6.4, Math.max(5.2, b.d * 0.55));
+    const bz = hd - 0.35 - bayDepth;
+    return {
+      kind: 'sakagura', design, m, floors: 2, floorH: 3.1, top, shopSign, lightColor,
+      door: { x: 0, z: bz },
+      bay: { x0: bx0, x1: bx1, z: bz },
+      bulbAt: { x: 0, y: bayH - 0.25, z: hd - 0.15 },
+      vols: {
+        left: vol(-hw + 0.3, bx0, -hd + 0.3, hd - 0.35, 0, bayH),
+        right: vol(bx1, hw - 0.3, -hd + 0.3, hd - 0.35, 0, bayH),
+        back: vol(bx0, bx1, -hd + 0.3, bz, 0, bayH),
+        upper: vol(-hw + 0.3, hw - 0.3, -hd + 0.3, hd - 0.35, bayH, wallTop),
+      },
+    };
+  }
+  return {
+    kind: 'sakagura', design, m, floors: 2, floorH: 3.1, top, shopSign, lightColor,
+    door: { x: design === 'store' ? 0 : -hw * 0.18, z: hd - 0.35 },
+    bay: null,
+    bulbAt: { x: design === 'store' ? 0 : -hw * 0.18, y: 3.3, z: hd - 0.05 },
+    vols: {
+      main: vol(-hw + 0.3, hw - 0.3, -hd + 0.3, hd - 0.35, 0, wallTop),
+    },
+  };
+}
+
+/** @param {Building} b @returns {HomeShape} */
 export function homeShape(b) {
+  if (HANAMACHI_SET.has(b.kind)) return hanamachiShape(b);
   if (HANBIT_SET.has(b.kind)) return hanbitShape(b);
   if (TANG_SET.has(b.kind)) return tangShape(b);
   if (TALA_SET.has(b.kind)) return talaShape(b);

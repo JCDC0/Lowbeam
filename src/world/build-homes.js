@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../core/rng.js';
 import { HOME_ATLAS, stripV, STRIPS, TILES, tileUv } from '../render/home-atlas.js';
-import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, HANBIT_FLOOR_TILES, homeShape, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
+import { FLAT_FLOOR, FLOOR, GROUND, L1, TALA_WALLS, HANBIT_FLOOR_TILES, homeShape, isHanamachiHome, isHanbitHome, isTalaHome, isTangHome } from './homes.js';
 import { bentTube, capsulePlate, loftRings, taperedPost } from './fittings.js';
 import { WALLS } from './plots.js';
 
@@ -63,6 +63,8 @@ class Pen {
     this.m = m;
     /** Who draws what is seen from below only: from afar nobody looks up under an eave. @type {Pen} */
     this.under = this;
+    /** The strip that lies where a part asks for no picture, or none. */
+    this.bare = '';
   }
 
   /** @param {V3} p @param {V3} col @param {number} u @param {number} v */
@@ -84,6 +86,10 @@ class Pen {
 
   /** @param {V3} a @param {V3} b @param {V3} c @param {V3} d @param {string} tile @param {number} tint @param {number} [lo] @param {number} [hi] @param {boolean} [flip] */
   tile(a, b, c, d, tile, tint, lo = 1, hi = lo, flip = false) {
+    if (tile === 'plain' && this.bare) {
+      this.slope([a, b, c, d], this.bare, tint, lo, hi, flip);
+      return;
+    }
     const [u0, v0, u1, v1] = tileOf(tile);
     const [p, q] = [tone(tint, lo), tone(tint, hi)];
     this.face([a, b, c, d], [p, p, q, q], [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], flip);
@@ -1208,6 +1214,10 @@ function plot(fine, bd, rng) {
  * @param {MeshBuilder} base what makes its shape @param {MeshBuilder} fine what is seen from near by @param {Building} bd
  */
 export function addHome(base, fine, bd) {
+  if (isHanamachiHome(bd)) {
+    addHanamachiHome(base, fine, bd);
+    return;
+  }
   if (isHanbitHome(bd)) {
     addHanbitHome(base, fine, bd);
     return;
@@ -3176,5 +3186,1061 @@ function addVilla(p, d, bd, s, rng) {
   p.pane('f', (sh.x0 + sh.x1) / 2, sh.y0 + 0.06, 0.9, 1.85, sh.z1, 'hbDoorVilla');
   hbWaterTank(p, u.x1 - 1.8, u.y1 + 0.04, u.z0 + 2.0, 0.9, 1.45, s.tankColor ?? 0xe6bc2c);
   hbClothesLine(p, d, u.x0 + 1.2, u.x1 - 3.6, u.z1 - 1.8, u.z1 - 1.8, u.y1 + 0.04);
+  void bd;
+}
+
+const HM_TIMBER = 0x5c4636;
+const HM_DARK_WOOD = 0x3b2d22;
+const HM_PLASTER = 0xf2eee4;
+const HM_DARK_PLASTER = 0x4b4e54;
+const HM_TILE = 0x424852;
+const HM_IRON = 0x2a2c30;
+const HM_BAMBOO = 0x8f7248;
+const HM_BRICK = 0xa86452;
+
+/**
+ * Wraps a `Pen` so `fittings.js` helpers emit HANAMACHI atlas UVs with mirroring and shading.
+ * @param {Pen} pen @param {string} uvKey @param {number} tint @param {number} [bright]
+ */
+function hmFit(pen, uvKey, tint, bright = 1) {
+  let color = tint;
+  const rect = uvKey in TILES ? tileOf(uvKey) : /** @type {[number, number, number, number]} */ ([0, stripV(uvKey, 0), 0.5, stripV(uvKey, 1)]);
+  const [u0, v0, u1, v1] = rect;
+  const mapUv = (/** @type {[number, number] | undefined} */ uv) => /** @type {[number, number]} */ ([
+    u0 + (uv ? uv[0] : 0.5) * (u1 - u0),
+    v0 + (uv ? uv[1] : 0.5) * (v1 - v0),
+  ]);
+  const shade = (/** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c) => {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    const k = bright * (0.72 + Math.max(0, ny / len) * 0.24 + Math.max(0, (nz * 0.65 + nx * 0.35) / len) * 0.14);
+    return tone(color, k);
+  };
+  return {
+    setColor(/** @type {number} */ c) { color = c; return this; },
+    tri(/** @type {string} */ _key, /** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c, /** @type {[number, number]} */ ua = [0.5, 0.5], /** @type {[number, number]} */ ub = [0.5, 0.5], /** @type {[number, number]} */ uc = [0.5, 0.5]) {
+      const col = shade(a, b, c);
+      pen.face([a, b, c], [col, col, col], [mapUv(ua), mapUv(ub), mapUv(uc)]);
+      return this;
+    },
+    quad(/** @type {string} */ _key, /** @type {V3} */ a, /** @type {V3} */ b, /** @type {V3} */ c, /** @type {V3} */ d, /** @type {number[] | undefined} */ uv) {
+      const col = shade(a, b, c);
+      const q = uv || [0, 0, 1, 1];
+      pen.face([a, b, c, d], [col, col, col, col], [mapUv([q[0], q[1]]), mapUv([q[2], q[1]]), mapUv([q[2], q[3]]), mapUv([q[0], q[3]])]);
+      return this;
+    },
+  };
+}
+
+/** @param {Pen} pen @param {Side} side @param {number} mid @param {number} y0 @param {number} w @param {number} h @param {number} at @param {string} tile @param {number} [tint] */
+function hmSignQuad(pen, side, mid, y0, w, h, at, tile, tint = WHITE) {
+  const [u0, v0, u1, v1] = tileOf(tile);
+  const c = tone(tint, 1);
+  const pts = pen.rect(side, mid - w / 2, mid + w / 2, at, y0, y0 + h);
+  const uv = pen.m < 0
+    ? /** @type {[number, number][]} */ ([[u1, v0], [u0, v0], [u0, v1], [u1, v1]])
+    : /** @type {[number, number][]} */ ([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  pen.face(pts, [c, c, c, c], uv);
+}
+
+/** @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} y0 @param {number} y1 @param {number} z0 @param {number} z1 @param {string} strip @param {number} tint @param {string} [faces] */
+function hmBox(pen, x0, x1, y0, y1, z0, z1, strip, tint, faces = 'fklrtb') {
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, Math.max(0.22, (y1 - y0) / STRIPS[strip][2])));
+  const vc = stripV(strip, Math.min(1, Math.max(0.22, (z1 - z0) / STRIPS[strip][2])));
+  const uv = (/** @type {number} */ len, /** @type {number} */ v1) => /** @type {[number, number][]} */ ([[0, va], [Math.max(0.08, len / HOME_ATLAS.span), va], [Math.max(0.08, len / HOME_ATLAS.span), v1], [0, v1]]);
+  const c = (/** @type {number} */ k) => { const col = tone(tint, k); return [col, col, col, col]; };
+  for (const s of faces) {
+    if (s === 'f') pen.face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], c(0.95), uv(x1 - x0, vb));
+    else if (s === 'k') pen.face([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], c(0.84), uv(x1 - x0, vb));
+    else if (s === 'r') pen.face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], c(0.88), uv(z1 - z0, vb));
+    else if (s === 'l') pen.face([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], c(0.88), uv(z1 - z0, vb));
+    else if (s === 't') pen.face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], c(1.06), uv(x1 - x0, vc));
+    else if (s === 'b') pen.face([[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]], c(0.64), uv(x1 - x0, vc));
+  }
+}
+
+/** @param {Pen} pen @param {Vol} v @param {string} strip @param {number} tint @param {number} [ch] @param {string} [sides] @param {number} [y0] @param {number} [y1] */
+function hmChamferShell(pen, v, strip, tint, ch = 0.14, sides = 'fklr', y0 = v.y0, y1 = v.y1) {
+  if (y1 - y0 < 0.02) return;
+  const c = Math.min(ch, (v.x1 - v.x0) * 0.12, (v.z1 - v.z0) * 0.12);
+  const lo = y0 < 0.5 ? 0.78 : 0.94;
+  const hi = 0.98;
+  const hasF = sides.includes('f'), hasK = sides.includes('k'), hasL = sides.includes('l'), hasR = sides.includes('r');
+  if (hasF) pen.wall('f', v.x0 + (hasL ? c : 0), v.x1 - (hasR ? c : 0), v.z1, y0, y1, strip, tint, lo, hi);
+  if (hasK) pen.wall('k', v.x0 + (hasL ? c : 0), v.x1 - (hasR ? c : 0), v.z0, y0, y1, strip, tint, lo, hi);
+  if (hasL) pen.wall('l', v.z0 + (hasK ? c : 0), v.z1 - (hasF ? c : 0), v.x0, y0, y1, strip, tint, lo, hi);
+  if (hasR) pen.wall('r', v.z0 + (hasK ? c : 0), v.z1 - (hasF ? c : 0), v.x1, y0, y1, strip, tint, lo, hi);
+  const va = stripV(strip, 0);
+  const vb = stripV(strip, Math.min(1, (y1 - y0) / STRIPS[strip][2]));
+  const cLo = tone(tint, lo * 0.92);
+  const cHi = tone(tint, hi * 0.95);
+  const bevel = (/** @type {number} */ ax, /** @type {number} */ az, /** @type {number} */ bx, /** @type {number} */ bz) => {
+    pen.face([[ax, y0, az], [bx, y0, bz], [bx, y1, bz], [ax, y1, az]], [cLo, cLo, cHi, cHi], [[0, va], [0.06, va], [0.06, vb], [0, vb]]);
+  };
+  if (hasF && hasL) bevel(v.x0, v.z1 - c, v.x0 + c, v.z1);
+  if (hasF && hasR) bevel(v.x1 - c, v.z1, v.x1, v.z1 - c);
+  if (hasK && hasR) bevel(v.x1, v.z0 + c, v.x1 - c, v.z0);
+  if (hasK && hasL) bevel(v.x0 + c, v.z0, v.x0, v.z0 + c);
+}
+
+/** @param {Pen} pen @param {number} x @param {number} z @param {number} y0 @param {number} y1 @param {number} r0 @param {number} r1 @param {number} [tint] @param {number} [sides] */
+function hmPost(pen, x, z, y0, y1, r0, r1, tint = HM_DARK_WOOD, sides = 10) {
+  taperedPost(hmFit(pen, 'hmTimber', tint), 'home', x, y0, z, y1, r0, r1, sides, { capTop: false, capBottom: false });
+}
+
+/**
+ * Row of 10-sided round ceramic end tiles (`nokimaru-gawara`) protruding along an eave.
+ * @param {Pen} pen @param {number} a0 @param {number} a1 @param {number} y @param {number} edge @param {1 | -1} dir @param {'x' | 'z'} along @param {number} step
+ */
+function hmRoundTileRow(pen, a0, a1, y, edge, dir, along, step) {
+  const fit = hmFit(pen, 'hmTile', 0x626a74);
+  const span = a1 - a0;
+  if (span < 0.6) return;
+  const count = Math.max(2, Math.round(span / step));
+  const r = 0.068;
+  const len = 0.1;
+  for (let i = 0; i <= count; i++) {
+    const a = a0 + 0.22 + ((span - 0.44) * i) / count;
+    if (along === 'x') {
+      bentTube(fit, 'home', [[a, y, edge], [a, y - 0.015, edge + dir * len]], r, 10, { capStart: false, capEnd: true });
+    } else {
+      bentTube(fit, 'home', [[edge, y, a], [edge + dir * len, y - 0.015, a]], r, 10, { capStart: false, capEnd: true });
+    }
+  }
+}
+
+/**
+ * Heavy curved ridge beam with upturned ends (`onigawara` caps) along `x` or `z`.
+ * @param {Pen} pen @param {number} a0 @param {number} a1 @param {number} y @param {number} crossAt @param {'x' | 'z'} axis @param {number} [r] @param {number} [lift] @param {number} [tint]
+ */
+function hmUpturnedRidge(pen, a0, a1, y, crossAt, axis, r = 0.14, lift = 0.28, tint = 0x3b4048) {
+  const fit = hmFit(pen, 'hmTile', tint, 0.96);
+  const segs = 4;
+  /** @type {V3[]} */
+  const pts = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const u = (t - 0.5) * 2;
+    const a = a0 + (a1 - a0) * t;
+    const dy = lift * Math.pow(Math.abs(u), 2.8);
+    pts.push(axis === 'x' ? [a, y + dy, crossAt] : [crossAt, y + dy, a]);
+  }
+  bentTube(fit, 'home', pts, [r * 1.15, r * 0.96, r * 0.92, r * 0.96, r * 1.15], 10, { capStart: true, capEnd: true });
+  for (const e of [0, pts.length - 1]) {
+    const ep = pts[e];
+    hmBox(pen, ep[0] - (axis === 'x' ? 0.08 : 0.18), ep[0] + (axis === 'x' ? 0.08 : 0.18), ep[1] - 0.12, ep[1] + 0.26, ep[2] - (axis === 'x' ? 0.18 : 0.08), ep[2] + (axis === 'x' ? 0.18 : 0.08), 'hmDarkPlaster', 0x565b64);
+  }
+}
+
+/**
+ * Curved tiled gable roof made of 3 slope facets per side, thick closed eave fascia, dark timber soffit,
+ * gable tympanum walls, round end-tiles, and upturned ridge beam.
+ * @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
+ * @param {number} yEave @param {number} yRidge @param {object} [o]
+ * @param {'x' | 'z'} [o.axis]
+ * @param {number} [o.eaveStep]
+ * @param {number} [o.ridgeLift]
+ * @param {string} [o.gableStrip]
+ * @param {number} [o.gableTint]
+ * @param {number} [o.tileTint]
+ * @param {boolean} [o.whiteBand]
+ * @param {boolean} [o.roundTiles]
+ * @param {boolean} [o.bothRound]
+ * @param {number} [o.curve]
+ */
+function hmCurvedRoof(pen, x0, x1, z0, z1, yEave, yRidge, o = {}) {
+  const {
+    axis = 'x',
+    eaveStep = 1.05,
+    ridgeLift = 0.28,
+    gableStrip = 'hmDarkPlaster',
+    gableTint = 0x5e5a54,
+    tileTint = 0xffffff,
+    whiteBand = false,
+    roundTiles = true,
+    bothRound = false,
+    curve = 0.42,
+  } = o;
+  const xAlong = axis === 'x';
+  const [a0, a1, c0, c1] = xAlong ? [x0, x1, z0, z1] : [z0, z1, x0, x1];
+  const cm = (c0 + c1) * 0.5;
+  const halfC = (c1 - c0) * 0.5;
+  const rise = yRidge - yEave;
+  const P = (/** @type {number} */ a, /** @type {number} */ y, /** @type {number} */ c) => /** @type {V3} */ (xAlong ? [a, y, c] : [c, y, a]);
+  const curveY = (/** @type {number} */ t) => yEave + rise * ((1 - curve) * t + curve * t * t);
+  const thick = 0.14;
+  const uSpan = Math.max(0.4, (a1 - a0) / HOME_ATLAS.span);
+
+  for (const sgn of [1, -1]) {
+    const cEdge = sgn > 0 ? c1 : c0;
+    const flip = (sgn < 0) !== !xAlong;
+    for (let k = 0; k < 3; k++) {
+      const t0 = k / 3;
+      const t1 = (k + 1) / 3;
+      const ca = cEdge + (cm - cEdge) * t0;
+      const cb = cEdge + (cm - cEdge) * t1;
+      const ya = curveY(t0);
+      const yb = curveY(t1);
+      const colA = tone(tileTint, 0.8 + t0 * 0.22);
+      const colB = tone(tileTint, 0.8 + t1 * 0.22);
+      const va = stripV('hmTile', t0 * 0.9);
+      const vb = stripV('hmTile', t1 * 0.9);
+      pen.face([P(a0, ya, ca), P(a1, ya, ca), P(a1, yb, cb), P(a0, yb, cb)], [colA, colA, colB, colB], [[0, va], [uSpan, va], [uSpan, vb], [0, vb]], flip);
+      const uCol = tone(HM_DARK_WOOD, 0.56 + t0 * 0.08);
+      pen.face([P(a1, ya - thick, ca), P(a0, ya - thick, ca), P(a0, yb - thick, cb), P(a1, yb - thick, cb)], [uCol, uCol, uCol, uCol], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0.4)], [uSpan, stripV('hmTimber', 0.4)]], flip);
+    }
+    const fCol = tone(HM_DARK_WOOD, 0.82);
+    pen.face([P(a0, yEave - thick, cEdge), P(a1, yEave - thick, cEdge), P(a1, yEave, cEdge), P(a0, yEave, cEdge)], [fCol, fCol, fCol, fCol], [[0, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0.25)], [0, stripV('hmTimber', 0.25)]], flip);
+    for (const end of [-1, 1]) {
+      const a = end > 0 ? a1 : a0;
+      const eFlip = (end < 0) !== flip;
+      for (let k = 0; k < 3; k++) {
+        const t0 = k / 3;
+        const t1 = (k + 1) / 3;
+        const ca = cEdge + (cm - cEdge) * t0;
+        const cb = cEdge + (cm - cEdge) * t1;
+        const ya = curveY(t0);
+        const yb = curveY(t1);
+        pen.face([P(a, ya - thick, ca), P(a, yb - thick, cb), P(a, yb, cb), P(a, ya, ca)], [fCol, fCol, fCol, fCol], [[0, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0.2)], [0, stripV('hmTimber', 0.2)]], eFlip);
+      }
+    }
+  }
+
+  for (const end of [-1, 1]) {
+    const a = end > 0 ? a1 : a0;
+    const insetA = a - end * 0.22;
+    const gCol = tone(gableTint, 0.94);
+    const gHi = tone(gableTint, 0.82);
+    const gFlip = (end < 0) !== !xAlong;
+    for (const sgn of [1, -1]) {
+      const cEdge = sgn > 0 ? c1 - 0.16 : c0 + 0.16;
+      const pts = /** @type {V3[]} */ ([
+        P(insetA, yEave - thick, cEdge),
+        P(insetA, yEave - thick, cm),
+        P(insetA, curveY(0.33) - thick, cEdge + (cm - cEdge) * 0.33),
+      ]);
+      const p1 = /** @type {V3[]} */ ([
+        P(insetA, yEave - thick, cm),
+        P(insetA, curveY(0.67) - thick, cEdge + (cm - cEdge) * 0.67),
+        P(insetA, curveY(0.33) - thick, cEdge + (cm - cEdge) * 0.33),
+      ]);
+      const p2 = /** @type {V3[]} */ ([
+        P(insetA, yEave - thick, cm),
+        P(insetA, yRidge - thick, cm),
+        P(insetA, curveY(0.67) - thick, cEdge + (cm - cEdge) * 0.67),
+      ]);
+      const f = (sgn < 0) !== gFlip;
+      const va = stripV(gableStrip, 0);
+      const vb = stripV(gableStrip, 0.6);
+      pen.face(pts, [gCol, gCol, gHi], [[0, va], [0.3, va], [0.15, vb]], f);
+      pen.face(p1, [gCol, gHi, gHi], [[0, va], [0.3, vb], [0.15, vb]], f);
+      pen.face(p2, [gCol, gHi, gHi], [[0, va], [0.2, vb], [0.1, vb]], f);
+    }
+  }
+
+  if (whiteBand) {
+    hmBox(pen, xAlong ? a0 + 0.08 : cm - 0.16, xAlong ? a1 - 0.08 : cm + 0.16, yRidge - 0.08, yRidge + 0.12, xAlong ? cm - 0.16 : a0 + 0.08, xAlong ? cm + 0.16 : a1 - 0.08, 'hmPlaster', HM_PLASTER, 'fklr');
+  }
+  hmUpturnedRidge(pen, a0 - 0.08, a1 + 0.08, yRidge + (whiteBand ? 0.16 : 0.08), cm, axis, 0.13, ridgeLift);
+  if (roundTiles) {
+    hmRoundTileRow(pen, a0, a1, yEave - 0.02, c1, 1, axis, eaveStep);
+    if (bothRound || !xAlong) hmRoundTileRow(pen, a0, a1, yEave - 0.02, c0, -1, axis, eaveStep);
+  }
+  void halfC;
+}
+
+/**
+ * Curved bamboo fender (`inuyarai`) bending smoothly out from the recessed wall foot.
+ * @param {Pen} pen @param {Side} side @param {number} a0 @param {number} a1 @param {number} wallAt @param {number} out @param {number} h
+ */
+function hmInuyarai(pen, side, a0, a1, wallAt, out, h = 1.08) {
+  if (a1 - a0 < 0.5) return;
+  const dir = side === 'f' || side === 'r' ? 1 : -1;
+  const segs = 4;
+  const [u0, v0, u1, v1] = tileOf('hmInuyarai');
+  const uRep = Math.min(u1, u0 + (u1 - u0));
+  for (let i = 0; i < segs; i++) {
+    const t0 = i / segs;
+    const t1 = (i + 1) / segs;
+    const o0 = out * (1 - t0 * t0);
+    const o1 = out * (1 - t1 * t1);
+    const y0 = 0.04 + h * t0;
+    const y1 = 0.04 + h * t1;
+    const c0 = tone(WHITE, 0.72 + t0 * 0.24);
+    const c1 = tone(WHITE, 0.72 + t1 * 0.24);
+    const va = v0 + (v1 - v0) * t0;
+    const vb = v0 + (v1 - v0) * t1;
+    if (side === 'f') pen.face([[a0, y0, wallAt + dir * o0], [a1, y0, wallAt + dir * o0], [a1, y1, wallAt + dir * o1], [a0, y1, wallAt + dir * o1]], [c0, c0, c1, c1], [[u0, va], [uRep, va], [uRep, vb], [u0, vb]]);
+    else if (side === 'k') pen.face([[a1, y0, wallAt + dir * o0], [a0, y0, wallAt + dir * o0], [a0, y1, wallAt + dir * o1], [a1, y1, wallAt + dir * o1]], [c0, c0, c1, c1], [[u0, va], [uRep, va], [uRep, vb], [u0, vb]]);
+    else if (side === 'r') pen.face([[wallAt + dir * o0, y0, a1], [wallAt + dir * o0, y0, a0], [wallAt + dir * o1, y1, a0], [wallAt + dir * o1, y1, a1]], [c0, c0, c1, c1], [[u0, va], [uRep, va], [uRep, vb], [u0, vb]]);
+    else pen.face([[wallAt + dir * o0, y0, a0], [wallAt + dir * o0, y0, a1], [wallAt + dir * o1, y1, a1], [wallAt + dir * o1, y1, a0]], [c0, c0, c1, c1], [[u0, va], [uRep, va], [uRep, vb], [u0, vb]]);
+  }
+  const railFit = hmFit(pen, 'hmTimber', HM_BAMBOO);
+  if (side === 'f' || side === 'k') {
+    bentTube(railFit, 'home', [[a0, 0.06, wallAt + dir * out], [a1, 0.06, wallAt + dir * out]], 0.032, 10, { capStart: true, capEnd: true });
+    for (const end of [a0, a1]) bentTube(railFit, 'home', [[end, 0.06, wallAt + dir * out], [end, h * 0.55 + 0.04, wallAt + dir * out * 0.72], [end, h + 0.04, wallAt]], 0.025, 10);
+  } else {
+    bentTube(railFit, 'home', [[wallAt + dir * out, 0.06, a0], [wallAt + dir * out, 0.06, a1]], 0.032, 10, { capStart: true, capEnd: true });
+    for (const end of [a0, a1]) bentTube(railFit, 'home', [[wallAt + dir * out, 0.06, end], [wallAt + dir * out * 0.72, h * 0.55 + 0.04, end], [wallAt, h + 0.04, end]], 0.025, 10);
+  }
+}
+
+/** @param {Pen} pen @param {Side} side @param {number} mid @param {number} yTop @param {number} w @param {number} h @param {number} at @param {string} norenTile */
+function hmNoren(pen, side, mid, yTop, w, h, at, norenTile) {
+  const rod = hmFit(pen, 'hmTimber', HM_BAMBOO);
+  if (side === 'f' || side === 'k') bentTube(rod, 'home', [[mid - w * 0.58, yTop, at], [mid + w * 0.58, yTop, at]], 0.024, 10, { capStart: true, capEnd: true });
+  else bentTube(rod, 'home', [[at, yTop, mid - w * 0.58], [at, yTop, mid + w * 0.58]], 0.024, 10, { capStart: true, capEnd: true });
+  hmSignQuad(pen, side, mid, yTop - h, w, h, at + (side === 'f' || side === 'r' ? 0.015 : -0.015), norenTile);
+  const [u0, v0, u1, v1] = tileOf(norenTile);
+  const bc = tone(WHITE, 0.74);
+  const bPts = pen.rect(side, mid + w / 2, mid - w / 2, at + (side === 'f' || side === 'r' ? -0.01 : 0.01), yTop - h, yTop);
+  const bUv = pen.m < 0
+    ? /** @type {[number, number][]} */ ([[u1, v0], [u0, v0], [u0, v1], [u1, v1]])
+    : /** @type {[number, number][]} */ ([[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  pen.face(bPts, [bc, bc, bc, bc], bUv);
+}
+
+/** @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} wallZ */
+function hmLantern(pen, x, y, z, wallZ) {
+  const hook = hmFit(pen, 'hmDarkPlaster', HM_IRON);
+  bentTube(hook, 'home', [[x, y + 0.34, wallZ], [x, y + 0.34, z], [x, y + 0.24, z]], 0.016, 10);
+  const body = hmFit(pen, 'hmLanternPaper', WHITE, 1.04);
+  const rings = [
+    Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * 0.11, y - 0.22, z + Math.sin(a) * 0.11]);
+    }),
+    Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * 0.18, y, z + Math.sin(a) * 0.18]);
+    }),
+    Array.from({ length: 10 }, (_, i) => {
+      const a = (i / 10) * Math.PI * 2;
+      return /** @type {V3} */ ([x + Math.cos(a) * 0.11, y + 0.22, z + Math.sin(a) * 0.11]);
+    }),
+  ];
+  loftRings(body, 'home', rings, { flip: true, capStart: false, capEnd: false });
+  taperedPost(hook, 'home', x, y + 0.22, z, y + 0.27, 0.11, 0.08, 10, { capTop: true });
+  taperedPost(hook, 'home', x, y - 0.27, z, y - 0.22, 0.08, 0.11, 10, { capBottom: true });
+}
+
+/** @param {Pen} pen @param {Side} side @param {number} mid @param {number} y @param {number} w @param {number} h @param {number} at @param {boolean} lit */
+function hmMushikoWindow(pen, side, mid, y, w, h, at, lit) {
+  const out = side === 'f' || side === 'r' ? 1 : -1;
+  pen.tile(...pen.rect(side, mid - w / 2, mid + w / 2, at + out * 0.03, y, y + h), lit ? 'hmMushikoLit' : 'hmMushiko', WHITE);
+  const f = 0.06;
+  if (side === 'f' || side === 'k') {
+    const za = out > 0 ? at : at - 0.1;
+    const zb = out > 0 ? at + 0.1 : at;
+    hmBox(pen, mid - w / 2 - f, mid + w / 2 + f, y - f, y, za, zb, 'hmPlaster', HM_PLASTER, 'fklrtb');
+    hmBox(pen, mid - w / 2 - f, mid + w / 2 + f, y + h, y + h + f, za, zb, 'hmPlaster', HM_PLASTER, 'fklrtb');
+  } else {
+    const xa = out > 0 ? at : at - 0.1;
+    const xb = out > 0 ? at + 0.1 : at;
+    hmBox(pen, xa, xb, y - f, y, mid - w / 2 - f, mid + w / 2 + f, 'hmPlaster', HM_PLASTER, 'fklrtb');
+    hmBox(pen, xa, xb, y + h, y + h + f, mid - w / 2 - f, mid + w / 2 + f, 'hmPlaster', HM_PLASTER, 'fklrtb');
+  }
+}
+
+/** @param {Pen} pen @param {Side} side @param {number} mid @param {number} yTop @param {number} w @param {number} h @param {number} at */
+function hmSudareBlind(pen, side, mid, yTop, w, h, at) {
+  const out = side === 'f' || side === 'r' ? 1 : -1;
+  const roll = hmFit(pen, 'hmTimber', HM_BAMBOO);
+  if (side === 'f' || side === 'k') bentTube(roll, 'home', [[mid - w * 0.52, yTop, at + out * 0.08], [mid + w * 0.52, yTop, at + out * 0.08]], 0.038, 10, { capStart: true, capEnd: true });
+  else bentTube(roll, 'home', [[at + out * 0.08, yTop, mid - w * 0.52], [at + out * 0.08, yTop, mid + w * 0.52]], 0.038, 10, { capStart: true, capEnd: true });
+  pen.tile(...pen.rect(side, mid - w / 2, mid + w / 2, at + out * 0.095, yTop - h, yTop - 0.02), 'hmSudare', WHITE);
+}
+
+/**
+ * Curved 3-facet hipped tiled roof for corner tea houses, lookout floors, and wells.
+ * @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} z0 @param {number} z1
+ * @param {number} yEave @param {number} yRidge @param {object} [o]
+ * @param {number} [o.eaveStep]
+ * @param {number} [o.ridgeLift]
+ * @param {boolean} [o.roundFront]
+ * @param {boolean} [o.roundLeft]
+ * @param {boolean} [o.roundRight]
+ * @param {boolean} [o.finial]
+ * @param {number} [o.curve]
+ */
+function hmCurvedHipRoof(pen, x0, x1, z0, z1, yEave, yRidge, o = {}) {
+  const { eaveStep = 1.2, ridgeLift = 0.24, roundFront = true, roundLeft = false, roundRight = false, finial = false, curve = 0.44 } = o;
+  const mx = (x0 + x1) * 0.5;
+  const mz = (z0 + z1) * 0.5;
+  const hw = (x1 - x0) * 0.5;
+  const hd = (z1 - z0) * 0.5;
+  const alongX = hw >= hd;
+  const rLen = Math.max(0.18, Math.abs(hw - hd) * 0.72);
+  const rx0 = alongX ? mx - rLen : mx;
+  const rx1 = alongX ? mx + rLen : mx;
+  const rz0 = alongX ? mz : mz - rLen;
+  const rz1 = alongX ? mz : mz + rLen;
+  const rise = yRidge - yEave;
+  const thick = 0.14;
+  const cY = (/** @type {number} */ t) => yEave + rise * ((1 - curve) * t + curve * t * t);
+  const sides = [
+    { a: /** @type {[number, number]} */ ([x0, z1]), b: /** @type {[number, number]} */ ([x1, z1]), ra: /** @type {[number, number]} */ ([rx1, rz1]), rb: /** @type {[number, number]} */ ([rx0, rz1]) },
+    { a: /** @type {[number, number]} */ ([x1, z1]), b: /** @type {[number, number]} */ ([x1, z0]), ra: /** @type {[number, number]} */ ([rx1, rz0]), rb: /** @type {[number, number]} */ ([rx1, rz1]) },
+    { a: /** @type {[number, number]} */ ([x1, z0]), b: /** @type {[number, number]} */ ([x0, z0]), ra: /** @type {[number, number]} */ ([rx0, rz0]), rb: /** @type {[number, number]} */ ([rx1, rz0]) },
+    { a: /** @type {[number, number]} */ ([x0, z0]), b: /** @type {[number, number]} */ ([x0, z1]), ra: /** @type {[number, number]} */ ([rx0, rz1]), rb: /** @type {[number, number]} */ ([rx0, rz0]) },
+  ];
+  const fCol = tone(HM_DARK_WOOD, 0.82);
+  const sof = tone(HM_DARK_WOOD, 0.56);
+  for (const s of sides) {
+    const uSpan = Math.max(0.35, Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) / HOME_ATLAS.span);
+    for (let k = 0; k < 3; k++) {
+      const t0 = k / 3;
+      const t1 = (k + 1) / 3;
+      const y0 = cY(t0);
+      const y1 = cY(t1);
+      const p0 = /** @type {V3} */ ([s.a[0] + (s.rb[0] - s.a[0]) * t0, y0, s.a[1] + (s.rb[1] - s.a[1]) * t0]);
+      const p1 = /** @type {V3} */ ([s.b[0] + (s.ra[0] - s.b[0]) * t0, y0, s.b[1] + (s.ra[1] - s.b[1]) * t0]);
+      const p2 = /** @type {V3} */ ([s.b[0] + (s.ra[0] - s.b[0]) * t1, y1, s.b[1] + (s.ra[1] - s.b[1]) * t1]);
+      const p3 = /** @type {V3} */ ([s.a[0] + (s.rb[0] - s.a[0]) * t1, y1, s.a[1] + (s.rb[1] - s.a[1]) * t1]);
+      const cA = tone(WHITE, 0.82 + t0 * 0.22);
+      const cB = tone(WHITE, 0.82 + t1 * 0.22);
+      const va = stripV('hmTile', t0 * 0.9);
+      const vb = stripV('hmTile', t1 * 0.9);
+      const topPin = Math.hypot(p2[0] - p3[0], p2[2] - p3[2]) < 1e-4;
+      if (topPin) {
+        pen.face([p0, p1, p2], [cA, cA, cB], [[0, va], [uSpan, va], [uSpan * 0.5, vb]]);
+        pen.face([[p1[0], y0 - thick, p1[2]], [p0[0], y0 - thick, p0[2]], [p2[0], y1 - thick, p2[2]]], [sof, sof, sof], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [uSpan * 0.5, stripV('hmTimber', 0.4)]]);
+      } else {
+        pen.face([p0, p1, p2, p3], [cA, cA, cB, cB], [[0, va], [uSpan, va], [uSpan, vb], [0, vb]]);
+        pen.face([[p1[0], y0 - thick, p1[2]], [p0[0], y0 - thick, p0[2]], [p3[0], y1 - thick, p3[2]], [p2[0], y1 - thick, p2[2]]], [sof, sof, sof, sof], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0.4)], [uSpan, stripV('hmTimber', 0.4)]]);
+      }
+    }
+    pen.face([[s.a[0], yEave - thick, s.a[1]], [s.b[0], yEave - thick, s.b[1]], [s.b[0], yEave, s.b[1]], [s.a[0], yEave, s.a[1]]], [fCol, fCol, fCol, fCol], [[0, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0.2)], [0, stripV('hmTimber', 0.2)]]);
+  }
+  const hipFit = hmFit(pen, 'hmTile', 0x454a52);
+  for (const [cx, cz, rx, rz] of [[x0, z1, rx0, rz1], [x1, z1, rx1, rz1], [x1, z0, rx1, rz0], [x0, z0, rx0, rz0]]) {
+    bentTube(hipFit, 'home', [[rx, yRidge + 0.06, rz], [cx + (rx - cx) * 0.33, cY(0.33) + 0.05, cz + (rz - cz) * 0.33], [cx, yEave + 0.14, cz]], 0.075, 10, { capEnd: true });
+  }
+  if (alongX) hmUpturnedRidge(pen, rx0 - 0.06, rx1 + 0.06, yRidge + 0.08, mz, 'x', 0.12, ridgeLift);
+  else hmUpturnedRidge(pen, rz0 - 0.06, rz1 + 0.06, yRidge + 0.08, mx, 'z', 0.12, ridgeLift);
+  if (roundFront) hmRoundTileRow(pen, x0, x1, yEave - 0.02, z1, 1, 'x', eaveStep);
+  if (roundRight) hmRoundTileRow(pen, z0, z1, yEave - 0.02, x1, 1, 'z', eaveStep);
+  if (roundLeft) hmRoundTileRow(pen, z0, z1, yEave - 0.02, x0, -1, 'z', eaveStep);
+  if (finial) {
+    const brass = hmFit(pen, 'hmStraw', 0xba9548);
+    taperedPost(brass, 'home', mx, yRidge + 0.12, mz, yRidge + 0.58, 0.11, 0.03, 10, { capTop: true });
+    taperedPost(brass, 'home', mx, yRidge + 0.34, mz, yRidge + 0.42, 0.14, 0.14, 10, { capTop: true, capBottom: true });
+  }
+}
+
+/**
+ * Open timber veranda railing along a horizontal span (`x` or `z`).
+ * @param {Pen} pen @param {Side} side @param {number} a0 @param {number} a1 @param {number} y0 @param {number} h @param {number} at
+ */
+function hmRailing(pen, side, a0, a1, y0, h, at) {
+  const span = a1 - a0;
+  if (span < 0.4) return;
+  const wood = hmFit(pen, 'hmTimber', HM_DARK_WOOD);
+  const P = (/** @type {number} */ a, /** @type {number} */ y) => /** @type {V3} */ (side === 'f' || side === 'k' ? [a, y, at] : [at, y, a]);
+  bentTube(wood, 'home', [P(a0, y0 + h), P(a1, y0 + h)], 0.042, 10, { capStart: true, capEnd: true });
+  bentTube(wood, 'home', [P(a0, y0 + h * 0.54), P(a1, y0 + h * 0.54)], 0.026, 10, { capStart: true, capEnd: true });
+  bentTube(wood, 'home', [P(a0, y0 + 0.14), P(a1, y0 + 0.14)], 0.03, 10, { capStart: true, capEnd: true });
+  const posts = Math.max(2, Math.round(span / 1.25));
+  for (let i = 0; i <= posts; i++) {
+    const a = a0 + (span * i) / posts;
+    const pt = P(a, y0);
+    hmPost(pen, pt[0], pt[2], y0, y0 + h, 0.034, 0.028, HM_DARK_WOOD, 10);
+  }
+}
+
+/**
+ * Sculptural Japanese courtyard pine built from a curved tapered trunk and 4 layered 12-sided needle tiers.
+ * @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} [h]
+ */
+function hmPineTree(pen, x, y, z, h = 2.95) {
+  const bark = hmFit(pen, 'hmTimber', 0x523c2c);
+  bentTube(bark, 'home', [
+    [x, y, z],
+    [x + 0.12, y + h * 0.28, z - 0.08],
+    [x - 0.1, y + h * 0.56, z + 0.06],
+    [x + 0.04, y + h * 0.82, z - 0.02],
+  ], [0.14, 0.11, 0.085, 0.055], 10, { capEnd: true });
+  const needles = hmFit(pen, 'hmPine', WHITE, 1.0);
+  const tiers = [
+    { dx: 0.42, dz: 0.1, ry: h * 0.44, rad: 0.72, thick: 0.26 },
+    { dx: -0.34, dz: -0.18, ry: h * 0.62, rad: 0.68, thick: 0.25 },
+    { dx: 0.2, dz: -0.14, ry: h * 0.78, rad: 0.56, thick: 0.24 },
+    { dx: 0.0, dz: 0.0, ry: h * 0.94, rad: 0.48, thick: 0.24 },
+  ];
+  for (const t of tiers) {
+    const cx = x + t.dx, cz = z + t.dz, cy = y + t.ry;
+    const ring = (/** @type {number} */ yy, /** @type {number} */ rr) => Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      const w = 1 + 0.12 * Math.sin(i * 3 + t.ry * 4);
+      return /** @type {V3} */ ([cx + Math.cos(a) * rr * w, yy, cz + Math.sin(a) * rr * w]);
+    });
+    loftRings(needles, 'home', [ring(cy, t.rad * 0.82), ring(cy + t.thick * 0.48, t.rad), ring(cy + t.thick, t.rad * 0.34)], { flip: true, capStart: true, capEnd: true });
+  }
+}
+
+/** @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} zWall @param {number} zOut @param {number} yHi @param {number} yLo @param {boolean} [roundTiles] @param {number} [eaveStep] */
+function hmPentRoof(pen, x0, x1, zWall, zOut, yHi, yLo, roundTiles = true, eaveStep = 1.35) {
+  const uSpan = Math.max(0.4, (x1 - x0) / HOME_ATLAS.span);
+  const ym = (yHi + yLo) * 0.5 - 0.08;
+  const zm = (zWall + zOut) * 0.5;
+  const c0 = tone(WHITE, 0.84);
+  const c1 = tone(WHITE, 0.96);
+  const c2 = tone(WHITE, 1.05);
+  pen.face([[x0, yLo, zOut], [x1, yLo, zOut], [x1, ym, zm], [x0, ym, zm]], [c0, c0, c1, c1], [[0, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0.45)], [0, stripV('hmTile', 0.45)]]);
+  pen.face([[x0, ym, zm], [x1, ym, zm], [x1, yHi, zWall], [x0, yHi, zWall]], [c1, c1, c2, c2], [[0, stripV('hmTile', 0.45)], [uSpan, stripV('hmTile', 0.45)], [uSpan, stripV('hmTile', 0.9)], [0, stripV('hmTile', 0.9)]]);
+  const sof = tone(HM_DARK_WOOD, 0.58);
+  pen.face([[x1, yLo - 0.08, zOut], [x0, yLo - 0.08, zOut], [x0, yHi - 0.08, zWall], [x1, yHi - 0.08, zWall]], [sof, sof, sof, sof], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0.4)], [uSpan, stripV('hmTimber', 0.4)]]);
+  const fac = tone(HM_DARK_WOOD, 0.82);
+  pen.face([[x0, yLo - 0.08, zOut], [x1, yLo - 0.08, zOut], [x1, yLo, zOut], [x0, yLo, zOut]], [fac, fac, fac, fac], [[0, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0)], [uSpan, stripV('hmTimber', 0.2)], [0, stripV('hmTimber', 0.2)]]);
+  pen.face([[x1, yLo - 0.08, zOut], [x1, yHi - 0.08, zWall], [x1, yHi, zWall], [x1, yLo, zOut]], [fac, fac, fac, fac], [[0, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0.2)], [0, stripV('hmTimber', 0.2)]]);
+  pen.face([[x0, yHi - 0.08, zWall], [x0, yLo - 0.08, zOut], [x0, yLo, zOut], [x0, yHi, zWall]], [fac, fac, fac, fac], [[0, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0)], [0.3, stripV('hmTimber', 0.2)], [0, stripV('hmTimber', 0.2)]]);
+  if (roundTiles) hmRoundTileRow(pen, x0, x1, yLo - 0.02, zOut, 1, 'x', eaveStep);
+}
+
+/**
+ * 16-sided straw-wrapped sake barrel (`komodaru`) lying horizontally along `z`, crest facing `+Z`.
+ * @param {Pen} pen @param {number} cx @param {number} cy @param {number} cz @param {number} r @param {number} len
+ */
+function hmSakeBarrel(pen, cx, cy, cz, r, len) {
+  const sides = 16;
+  const h = len * 0.5;
+  const rEnd = r * 0.86;
+  const ring = (/** @type {number} */ z, /** @type {number} */ rad) => Array.from({ length: sides }, (_, i) => {
+    const a = (i / sides) * Math.PI * 2;
+    return /** @type {V3} */ ([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad, z]);
+  });
+  const body = hmFit(pen, 'hmStraw', WHITE, 0.96);
+  loftRings(body, 'home', [ring(cz - h, rEnd), ring(cz, r), ring(cz + h, rEnd)], { capStart: false, capEnd: false });
+  const frontPts = ring(cz + h, rEnd);
+  const backPts = ring(cz - h, rEnd);
+  const [fu0, fv0, fu1, fv1] = tileOf('hmSakeBarrel');
+  const [bu0, bv0, bu1, bv1] = tileOf('hmBarrelEnd');
+  const fCol = tone(WHITE, 1.0);
+  const bCol = tone(WHITE, 0.8);
+  const uvDisk = (/** @type {number} */ i, /** @type {number} */ a0, /** @type {number} */ b0, /** @type {number} */ a1, /** @type {number} */ b1) => {
+    const ang = (i / sides) * Math.PI * 2;
+    const cu = pen.m < 0 ? -Math.cos(ang) : Math.cos(ang);
+    return /** @type {[number, number]} */ ([(a0 + a1) * 0.5 + cu * (a1 - a0) * 0.48, (b0 + b1) * 0.5 + Math.sin(ang) * (b1 - b0) * 0.48]);
+  };
+  for (let i = 1; i < sides - 1; i++) {
+    pen.face([frontPts[0], frontPts[i], frontPts[i + 1]], [fCol, fCol, fCol], [uvDisk(0, fu0, fv0, fu1, fv1), uvDisk(i, fu0, fv0, fu1, fv1), uvDisk(i + 1, fu0, fv0, fu1, fv1)]);
+    pen.face([backPts[0], backPts[i + 1], backPts[i]], [bCol, bCol, bCol], [uvDisk(0, bu0, bv0, bu1, bv1), uvDisk(i + 1, bu0, bv0, bu1, bv1), uvDisk(i, bu0, bv0, bu1, bv1)]);
+  }
+}
+
+/**
+ * Pyramid stack of sake barrels three high under a protective timber lean-to roof.
+ * @param {Pen} pen @param {number} cx @param {number} y0 @param {number} wallZ @param {number} [r] @param {number} [len]
+ */
+function hmBarrelStack(pen, cx, y0, wallZ, r = 0.34, len = 0.64) {
+  const cz = wallZ + len * 0.5 + 0.04;
+  const rows = [3, 2, 1];
+  const dx = r * 2.04;
+  const dy = r * 1.78;
+  for (let ry = 0; ry < rows.length; ry++) {
+    const n = rows[ry];
+    const y = y0 + r + ry * dy;
+    for (let i = 0; i < n; i++) {
+      const bx = cx + (i - (n - 1) * 0.5) * dx;
+      hmSakeBarrel(pen, bx, y, cz, r, len);
+    }
+  }
+  const span = dx * 3.15;
+  const topY = y0 + r * 2 + dy * 2 + 0.16;
+  const zOut = wallZ + len + 0.16;
+  for (const s of [-1, 1]) hmPost(pen, cx + s * (span * 0.46), zOut - 0.1, y0, topY + 0.06, 0.055, 0.045, HM_DARK_WOOD, 8);
+  hmPentRoof(pen, cx - span * 0.52, cx + span * 0.52, wallZ, zOut, topY + 0.38, topY, false);
+}
+
+/**
+ * Shaggy 0.9 m dried cedar-leaf ball (`sugidama`) hung from a timber bracket arm projecting off `wallZ`.
+ * @param {Pen} pen @param {number} x @param {number} y @param {number} z @param {number} [wallZ]
+ */
+function hmSugidama(pen, x, y, z, wallZ = z - 0.34) {
+  const bracket = hmFit(pen, 'hmTimber', HM_DARK_WOOD);
+  bentTube(bracket, 'home', [[x, y + 0.94, wallZ], [x, y + 0.94, z + 0.06]], 0.048, 8, { capEnd: true });
+  bentTube(bracket, 'home', [[x, y + 0.62, wallZ], [x, y + 0.92, z - 0.04]], 0.032, 8);
+  const rope = hmFit(pen, 'hmStraw', 0x6b5030);
+  bentTube(rope, 'home', [[x, y + 0.42, z], [x, y + 0.94, z]], 0.032, 10);
+  const r = 0.45;
+  const lon = 16;
+  const lat = 4;
+  const fit = hmFit(pen, 'hmCedarBall', WHITE, 1.0);
+  /** @type {V3[][]} */
+  const rings = [];
+  for (let j = 0; j <= lat; j++) {
+    const phi = -Math.PI * 0.46 + (j / lat) * Math.PI * 0.92;
+    const rr = Math.cos(phi) * r;
+    const yy = y + Math.sin(phi) * r;
+    rings.push(Array.from({ length: lon }, (_, i) => {
+      const a = (i / lon) * Math.PI * 2;
+      const bump = 1 + 0.07 * Math.sin(i * 5 + j * 3);
+      return /** @type {V3} */ ([x + Math.cos(a) * rr * bump, yy, z + Math.sin(a) * rr * bump]);
+    }));
+  }
+  loftRings(fit, 'home', rings, { flip: true, capStart: true, capEnd: true });
+}
+
+/**
+ * 15 m tapered square brick chimney with chamfered corners and iron bands every 3 m.
+ * @param {Pen} pen @param {number} x @param {number} z @param {number} baseH
+ */
+function hmBrickChimney(pen, x, z, baseH = 15) {
+  const bHalf = 0.96;
+  const tHalf = 0.62;
+  const oct = (/** @type {number} */ y, /** @type {number} */ h, /** @type {number} */ ch) => /** @type {V3[]} */ ([
+    [x - h + ch, y, z + h], [x + h - ch, y, z + h],
+    [x + h, y, z + h - ch], [x + h, y, z - h + ch],
+    [x + h - ch, y, z - h], [x - h + ch, y, z - h],
+    [x - h, y, z - h + ch], [x - h, y, z + h - ch],
+  ]);
+  const brick = hmFit(pen, 'hmBrick', HM_BRICK, 1.0);
+  loftRings(brick, 'home', [oct(0, bHalf, 0.14), oct(baseH - 0.55, tHalf, 0.1), oct(baseH, tHalf + 0.18, 0.12)], { flip: true, capStart: false, capEnd: true });
+  const iron = hmFit(pen, 'hmDarkPlaster', HM_IRON, 1.0);
+  for (let by = 3; by < baseH - 0.5; by += 3) {
+    const t = by / (baseH - 0.55);
+    const h = bHalf + (tHalf - bHalf) * t + 0.045;
+    loftRings(iron, 'home', [oct(by - 0.09, h, 0.11), oct(by + 0.09, h, 0.11)], { flip: true, capStart: true, capEnd: true });
+  }
+}
+
+/**
+ * Raised skylight ridge monitor along a brewery crest with glowing warm paper vents.
+ * @param {Pen} pen @param {number} x0 @param {number} x1 @param {number} zMid @param {number} yBase
+ */
+function hmSkylightRidge(pen, x0, x1, zMid, yBase) {
+  const halfZ = 0.72;
+  hmBox(pen, x0, x1, yBase, yBase + 0.72, zMid - halfZ, zMid + halfZ, 'hmDarkPlaster', HM_DARK_PLASTER, 'fklr');
+  pen.tile([x0 + 0.25, yBase + 0.16, zMid + halfZ + 0.02], [x1 - 0.25, yBase + 0.16, zMid + halfZ + 0.02], [x1 - 0.25, yBase + 0.58, zMid + halfZ + 0.02], [x0 + 0.25, yBase + 0.58, zMid + halfZ + 0.02], 'hmShojiDim', WHITE);
+  pen.tile([x1 - 0.25, yBase + 0.16, zMid - halfZ - 0.02], [x0 + 0.25, yBase + 0.16, zMid - halfZ - 0.02], [x0 + 0.25, yBase + 0.58, zMid - halfZ - 0.02], [x1 - 0.25, yBase + 0.58, zMid - halfZ - 0.02], 'hmShojiDim', WHITE);
+  hmCurvedRoof(pen, x0 - 0.3, x1 + 0.3, zMid - halfZ - 0.25, zMid + halfZ + 0.25, yBase + 0.72, yBase + 1.18, { eaveStep: 1.6, ridgeLift: 0.2, roundTiles: false, curve: 0.25 });
+}
+
+/** @param {MeshBuilder} base @param {MeshBuilder} fine @param {Building} bd */
+function addHanamachiHome(base, fine, bd) {
+  const s = homeShape(bd);
+  const p = new Pen(base, s.m);
+  const d = new Pen(fine, s.m);
+  p.under = d;
+  p.bare = d.bare = 'hmPlaster';
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+
+  if (bd.plinth && bd.plinth > 0.05) {
+    hmChamferShell(p, { x0: -hw + 0.15, x1: hw - 0.15, z0: -hd + 0.15, z1: hd - 0.15, y0: -bd.plinth, y1: 0.04 }, 'hmStone', WHITE, 0.12);
+  }
+
+  if (s.kind === 'ochaya') addOchaya(p, d, bd, s);
+  else if (s.kind === 'kura') addKura(p, d, bd, s);
+  else addSakagura(p, d, bd, s);
+}
+
+/** @param {Pen} p @param {Pen} d @param {Building} bd @param {import('./homes.js').HomeShape} s */
+function addOchaya(p, d, bd, s) {
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const g = s.vols.g;
+  const u = s.vols.u;
+  const norenTile = s.shopSign ?? 'hmNoren0';
+
+  if (s.design === 'gate') {
+    const wl = s.vols.wallL;
+    const wr = s.vols.wallR;
+    p.face([[-hw + 0.12, 0.04, hd - 0.3], [hw - 0.12, 0.04, hd - 0.3], [hw - 0.12, 0.04, g.z1], [-hw + 0.12, 0.04, g.z1]], [tone(WHITE, 0.9), tone(WHITE, 0.9), tone(WHITE, 0.85), tone(WHITE, 0.85)], [[0, stripV('hmGravel', 0)], [1, stripV('hmGravel', 0)], [1, stripV('hmGravel', 1)], [0, stripV('hmGravel', 1)]]);
+    for (const wv of [wl, wr]) {
+      hmChamferShell(p, wv, 'hmStone', WHITE, 0.06, 'fklr', 0, 0.45);
+      hmChamferShell(p, wv, 'hmPlaster', HM_PLASTER, 0.06, 'fklr', 0.45, wv.y1);
+      hmCurvedRoof(p, wv.x0 - 0.08, wv.x1 + 0.08, wv.z0 - 0.18, wv.z1 + 0.18, wv.y1, wv.y1 + 0.34, { axis: 'x', roundTiles: false, ridgeLift: 0.08, curve: 0.25 });
+    }
+    const gzMid = (wl.z0 + wl.z1) * 0.5;
+    for (const px of [wl.x1 + 0.08, wr.x0 - 0.08]) hmPost(p, px, gzMid, 0, 2.55, 0.13, 0.11, HM_DARK_WOOD, 10);
+    hmBox(p, wl.x1 - 0.12, wr.x0 + 0.12, 2.4, 2.66, gzMid - 0.14, gzMid + 0.14, 'hmTimber', HM_DARK_WOOD, 'fklrtb');
+    hmCurvedRoof(p, wl.x1 - 0.34, wr.x0 + 0.34, gzMid - 0.65, gzMid + 0.65, 2.64, 3.38, { axis: 'x', eaveStep: 0.9, ridgeLift: 0.2, curve: 0.4 });
+    hmNoren(d, 'f', 0, 2.26, 1.48, 0.62, gzMid + 0.2, norenTile);
+    hmLantern(d, wr.x0 - 0.24, 2.18, hd - 0.06, wl.z1);
+    hmPineTree(p, Math.max(g.x0 + 1.0, -hw * 0.46), 0.04, (wl.z0 + g.z1) * 0.5, 3.05);
+
+    hmChamferShell(p, g, 'hmStone', WHITE, 0.1, 'fklr', 0, 0.42);
+    hmChamferShell(p, g, 'hmTimber', WHITE, 0.1, 'fklr', 0.42, g.y1);
+    p.soffit(u.x0, u.x1, g.z1, u.z1, g.y1, 0x4c3a2c);
+    p.pane('f', s.door.x, 0.12, 1.48, 2.2, g.z1, 'hmDoorSlide');
+    p.tile(...p.rect('f', g.x0 + 0.35, s.door.x - 0.95, g.z1 + 0.03, 0.5, g.y1 - 0.3), 'hmSlatLit', WHITE);
+    p.tile(...p.rect('f', s.door.x + 0.95, g.x1 - 0.35, g.z1 + 0.03, 0.5, g.y1 - 0.3), 'hmShojiLit', WHITE);
+    hmPentRoof(p, g.x0 - 0.1, g.x1 + 0.1, g.z1, u.z1 + 0.28, g.y1 + 0.52, g.y1 + 0.06);
+    hmChamferShell(p, u, 'hmPlaster', HM_PLASTER, 0.12, 'fklr');
+    hmMushikoWindow(p, 'f', 0, u.y0 + 0.85, Math.min(2.6, (u.x1 - u.x0) * 0.52), 1.05, u.z1, true);
+    hmCurvedRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, u.z1 + 0.46, u.y1 - 0.04, s.top - 0.12, { axis: 'x', eaveStep: 1.2, ridgeLift: 0.28, gableStrip: 'hmTimber', gableTint: 0x625042 });
+    return;
+  }
+
+  hmChamferShell(p, g, 'hmStone', WHITE, 0.1, 'fklr', 0, 0.42);
+  hmChamferShell(p, g, 'hmTimber', WHITE, 0.1, 'fklr', 0.42, g.y1);
+  p.soffit(u.x0, u.x1, g.z1, u.z1, g.y1, 0x4c3a2c);
+
+  if (s.design === 'long') {
+    const d1 = -hw * 0.36;
+    const d2 = hw * 0.36;
+    p.tile(...p.rect('f', g.x0 + 0.22, d1 - 0.88, g.z1 + 0.03, 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+    hmInuyarai(d, 'f', g.x0 + 0.24, d1 - 0.88, g.z1, 0.34, 0.98);
+    p.tile(...p.rect('f', d1 + 0.88, d2 - 0.88, g.z1 + 0.03, 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+    hmInuyarai(d, 'f', d1 + 0.88, d2 - 0.88, g.z1, 0.36, 0.98);
+    p.tile(...p.rect('f', d2 + 0.88, g.x1 - 0.22, g.z1 + 0.03, 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+    hmInuyarai(d, 'f', d2 + 0.88, g.x1 - 0.22, g.z1, 0.34, 0.98);
+    for (const px of [g.x0 + 0.18, d1 - 0.84, d1 + 0.84, d2 - 0.84, d2 + 0.84, g.x1 - 0.18]) hmPost(p, px, hd - 0.14, 0, g.y1, 0.09, 0.08, HM_DARK_WOOD, 8);
+    p.pane('f', d1, 0.1, 1.48, 2.15, g.z1, 'hmDoorSlide');
+    p.pane('f', d2, 0.1, 1.48, 2.15, g.z1, 'hmDoorSlide');
+    hmNoren(d, 'f', d1, 2.28, 1.54, 0.64, g.z1 + 0.26, norenTile);
+    hmNoren(d, 'f', d2, 2.28, 1.54, 0.64, g.z1 + 0.26, norenTile === 'hmNoren0' ? 'hmNoren2' : 'hmNoren0');
+    hmLantern(d, d1 + 0.92, 2.18, hd - 0.14, g.z1);
+    hmLantern(d, d2 - 0.92, 2.18, hd - 0.14, g.z1);
+    hmPentRoof(p, -hw - 0.08, hw + 0.08, g.z1, hd + 0.3, g.y1 + 0.52, g.y1 + 0.06);
+    hmChamferShell(p, u, 'hmDarkPlaster', WHITE, 0.12, 'fklr');
+    const uw = u.x1 - u.x0;
+    for (let i = 0; i < 3; i++) {
+      const mx = u.x0 + 1.0 + ((uw - 2.0) * (i + 0.5)) / 3;
+      const ww = Math.min(2.6, (uw - 1.8) / 3 - 0.4);
+      hmMushikoWindow(p, 'f', mx, u.y0 + 0.72, ww, 0.92, u.z1, i !== 1);
+      if (i === 1) hmSudareBlind(d, 'f', mx, u.y0 + 1.72, ww, 1.0, u.z1 + 0.04);
+    }
+    p.pane('k', 0, u.y0 + 0.7, Math.min(3.4, uw * 0.4), 0.9, u.z0, 'hmMushiko');
+    hmCurvedRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, hd + 0.46, u.y1 - 0.04, s.top - 0.12, { axis: 'x', eaveStep: 1.45, ridgeLift: 0.28, gableStrip: 'hmTimber', gableTint: 0x625042, curve: 0.4 });
+    return;
+  }
+
+  const slatW = s.door.x - 0.85 - (g.x0 + 0.2);
+  if (slatW > 0.9) {
+    const midS = g.x0 + 0.2 + slatW * 0.5;
+    p.tile(...p.rect('f', g.x0 + 0.22, s.door.x - 0.85, g.z1 + 0.03, 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+    hmInuyarai(d, 'f', g.x0 + 0.24, s.door.x - 0.85, g.z1, 0.36, 1.04);
+    for (const px of [g.x0 + 0.18, midS - slatW * 0.5, s.door.x - 0.8]) hmPost(p, px, hd - 0.14, 0, g.y1, 0.095, 0.082, HM_DARK_WOOD, 8);
+  }
+  const rightGap = (g.x1 - 0.2) - (s.door.x + 0.85);
+  if (rightGap > 0.7) {
+    p.tile(...p.rect('f', s.door.x + 0.85, g.x1 - 0.22, g.z1 + 0.03, 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+    hmInuyarai(d, 'f', s.door.x + 0.85, g.x1 - 0.22, g.z1, 0.34, 1.04);
+  }
+  hmPost(p, g.x1 - 0.18, hd - 0.14, 0, g.y1, 0.095, 0.082, HM_DARK_WOOD, 8);
+  p.pane('f', s.door.x, 0.12, 1.48, 2.25, g.z1, 'hmDoorSlide');
+  hmNoren(d, 'f', s.door.x, 2.38, 1.56, 0.66, g.z1 + 0.26, norenTile);
+  hmLantern(d, s.door.x - 0.92, 2.28, hd - 0.14, g.z1);
+
+  if (s.design === 'gallery') {
+    hmPentRoof(p, -hw - 0.08, hw + 0.08, g.z1, hd + 0.3, g.y1 + 0.56, g.y1 + 0.06);
+    const backU = { ...u, z1: u.z1 - 0.48 };
+    hmChamferShell(p, backU, 'hmDarkPlaster', WHITE, 0.12, 'fklr');
+    p.face([[u.x0, u.y0, u.z1], [u.x1, u.y0, u.z1], [u.x1, u.y0, backU.z1], [u.x0, u.y0, backU.z1]], [tone(HM_TIMBER, 0.9), tone(HM_TIMBER, 0.9), tone(HM_TIMBER, 0.8), tone(HM_TIMBER, 0.8)], [[0, stripV('hmTimber', 0)], [1, stripV('hmTimber', 0)], [1, stripV('hmTimber', 0.4)], [0, stripV('hmTimber', 0.4)]]);
+    p.pane('f', 0, u.y0 + 0.08, Math.max(2.6, (u.x1 - u.x0) - 1.2), u.y1 - u.y0 - 0.35, backU.z1, 'hmShojiLit');
+    for (const px of [u.x0 + 0.16, 0, u.x1 - 0.16]) hmPost(p, px, u.z1 - 0.08, u.y0, u.y1, 0.08, 0.07, HM_DARK_WOOD, 8);
+    hmRailing(p, 'f', u.x0 + 0.18, u.x1 - 0.18, u.y0, 0.92, u.z1 - 0.04);
+    hmLantern(d, u.x0 + 0.85, u.y1 - 0.55, u.z1 - 0.02, backU.z1);
+    p.pane('k', 0, u.y0 + 0.82, Math.min(2.2, (u.x1 - u.x0) * 0.4), 1.05, u.z0, 'hmMushiko');
+    hmCurvedRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, hd + 0.48, u.y1 - 0.04, s.top - 0.12, { axis: 'x', eaveStep: 1.05, ridgeLift: 0.3, gableStrip: 'hmTimber', gableTint: 0x625042, curve: 0.45 });
+    return;
+  }
+
+  if (s.design === 'corner') {
+    const cL = !!(bd.corner && (s.m > 0 ? bd.corner[0] : bd.corner[1]));
+    const cR = !!(bd.corner && (s.m > 0 ? bd.corner[1] : bd.corner[0])) || !cL;
+    const drawSideFront = (/** @type {'l' | 'r'} */ side) => {
+      const atX = side === 'r' ? g.x1 : g.x0;
+      const outX = side === 'r' ? hd : -hd;
+      const zMid = (g.z0 + g.z1) * 0.5;
+      p.tile(...p.rect(side, g.z0 + 0.45, g.z1 - 0.45, atX + (side === 'r' ? 0.03 : -0.03), 0.46, g.y1 - 0.28), 'hmSlatLit', WHITE);
+      hmInuyarai(d, side, g.z0 + 0.65, g.z1 - 0.65, atX, 0.3, 1.0);
+      hmNoren(d, side, zMid, 2.34, 1.48, 0.62, atX + (side === 'r' ? 0.24 : -0.24), norenTile === 'hmNoren0' ? 'hmNoren1' : 'hmNoren0');
+      const uAt = side === 'r' ? u.x1 : u.x0;
+      hmMushikoWindow(p, side, zMid, u.y0 + 0.85, Math.min(2.8, (g.z1 - g.z0) * 0.44), 1.02, uAt, true);
+      hmRailing(p, side, g.z0 + 0.4, g.z1 - 0.4, u.y0 + 0.14, 0.78, uAt + (side === 'r' ? 0.18 : -0.18));
+      const ex0 = side === 'r' ? u.x1 : -hw - 0.34;
+      const ex1 = side === 'r' ? hw + 0.34 : u.x0;
+      const uSpan = Math.max(0.4, (g.z1 - g.z0) / HOME_ATLAS.span);
+      const cA = tone(WHITE, 0.85), cB = tone(WHITE, 1.02);
+      const sof = tone(HM_DARK_WOOD, 0.58);
+      if (side === 'r') {
+        p.face([[ex1, g.y1 + 0.06, g.z1], [ex1, g.y1 + 0.06, g.z0], [ex0, g.y1 + 0.54, g.z0], [ex0, g.y1 + 0.54, g.z1]], [cA, cA, cB, cB], [[0, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0.9)], [0, stripV('hmTile', 0.9)]]);
+        p.face([[ex1, g.y1 - 0.02, g.z0], [ex1, g.y1 - 0.02, g.z1], [ex0, g.y1 + 0.46, g.z1], [ex0, g.y1 + 0.46, g.z0]], [sof, sof, sof, sof], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0.4)], [uSpan, stripV('hmTimber', 0.4)]]);
+      } else {
+        p.face([[ex0, g.y1 + 0.06, g.z0], [ex0, g.y1 + 0.06, g.z1], [ex1, g.y1 + 0.54, g.z1], [ex1, g.y1 + 0.54, g.z0]], [cA, cA, cB, cB], [[0, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0)], [uSpan, stripV('hmTile', 0.9)], [0, stripV('hmTile', 0.9)]]);
+        p.face([[ex0, g.y1 - 0.02, g.z1], [ex0, g.y1 - 0.02, g.z0], [ex1, g.y1 + 0.46, g.z0], [ex1, g.y1 + 0.46, g.z1]], [sof, sof, sof, sof], [[uSpan, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0)], [0, stripV('hmTimber', 0.4)], [uSpan, stripV('hmTimber', 0.4)]]);
+      }
+      void outX;
+    };
+    hmPentRoof(p, -hw - 0.08, hw + 0.08, g.z1, hd + 0.3, g.y1 + 0.56, g.y1 + 0.06);
+    hmChamferShell(p, u, 'hmDarkPlaster', WHITE, 0.12, 'fklr');
+    hmMushikoWindow(p, 'f', 0, u.y0 + 0.88, Math.min(2.6, (u.x1 - u.x0) * 0.55), 1.05, u.z1, true);
+    if (cL) drawSideFront('l');
+    if (cR) drawSideFront('r');
+    hmCurvedHipRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, hd + 0.44, u.y1 - 0.04, s.top - 0.12, { eaveStep: cL && cR ? 2.4 : 1.75, ridgeLift: 0.28, roundFront: true, roundLeft: cL, roundRight: cR, curve: 0.45 });
+    return;
+  }
+
+  if (s.design === 'tower') {
+    const lk = s.vols.lookout;
+    hmPentRoof(p, -hw - 0.08, hw + 0.08, g.z1, hd + 0.3, g.y1 + 0.56, g.y1 + 0.06);
+    hmChamferShell(p, u, 'hmDarkPlaster', WHITE, 0.12, 'fklr');
+    const uw = u.x1 - u.x0;
+    hmMushikoWindow(p, 'f', 0, u.y0 + 0.88, Math.min(2.8, uw * 0.58), 1.02, u.z1, true);
+    p.pane('k', 0, u.y0 + 0.82, Math.min(2.2, uw * 0.4), 1.05, u.z0, 'hmMushiko');
+    const mainRidge = u.y1 + 1.5;
+    hmCurvedRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, hd + 0.46, u.y1 - 0.04, mainRidge, { axis: 'x', eaveStep: 1.25, ridgeLift: 0.26, gableStrip: 'hmTimber', gableTint: 0x625042, curve: 0.44 });
+    hmChamferShell(p, lk, 'hmTimber', WHITE, 0.1, 'fklr');
+    const railY = u.y1 + 0.92;
+    p.pane('f', 0, railY, (lk.x1 - lk.x0) - 0.5, lk.y1 - railY - 0.22, lk.z1, 'hmShojiLit');
+    p.pane('k', 0, railY, (lk.x1 - lk.x0) - 0.5, lk.y1 - railY - 0.22, lk.z0, 'hmShojiDim');
+    p.pane('l', (lk.z0 + lk.z1) * 0.5, railY, (lk.z1 - lk.z0) - 0.5, lk.y1 - railY - 0.22, lk.x0, 'hmShojiLit');
+    p.pane('r', (lk.z0 + lk.z1) * 0.5, railY, (lk.z1 - lk.z0) - 0.5, lk.y1 - railY - 0.22, lk.x1, 'hmShojiLit');
+    hmRailing(p, 'f', lk.x0 - 0.14, lk.x1 + 0.14, railY, 0.62, lk.z1 + 0.12);
+    hmCurvedHipRoof(p, lk.x0 - 0.38, lk.x1 + 0.38, lk.z0 - 0.38, lk.z1 + 0.38, lk.y1 - 0.04, s.top - 0.12, { eaveStep: 1.15, ridgeLift: 0.2, roundFront: false, finial: true, curve: 0.42 });
+    return;
+  }
+
+  hmPentRoof(p, -hw - 0.08, hw + 0.08, g.z1, hd + 0.3, g.y1 + 0.56, g.y1 + 0.06);
+  hmChamferShell(p, u, 'hmDarkPlaster', WHITE, 0.12, 'fklr');
+  const uw = u.x1 - u.x0;
+  const cols = uw > 7.4 ? 2 : 1;
+  for (let i = 0; i < cols; i++) {
+    const mx = u.x0 + 1.05 + ((uw - 2.1) * (i + 0.5)) / cols;
+    const ww = Math.min(2.6, (uw - 1.4) / cols - 0.4);
+    hmMushikoWindow(p, 'f', mx, u.y0 + 0.88, ww, 1.05, u.z1, i === 0);
+    if (i === 0) hmSudareBlind(d, 'f', mx, u.y0 + 2.02, ww * 0.96, 1.15, u.z1 + 0.04);
+  }
+  p.pane('k', 0, u.y0 + 0.82, Math.min(2.2, uw * 0.4), 1.05, u.z0, 'hmMushiko');
+  hmCurvedRoof(p, -hw - 0.34, hw + 0.34, -hd - 0.36, hd + 0.48, u.y1 - 0.04, s.top - 0.12, {
+    axis: 'x',
+    eaveStep: 1.05,
+    ridgeLift: 0.3,
+    bothRound: false,
+    gableStrip: 'hmTimber',
+    gableTint: 0x625042,
+    curve: 0.45,
+  });
+  void bd;
+}
+
+/** Draws a thick stepped kura doorway with open iron-studded doors and an optional high shuttered window. @param {Pen} p @param {Pen} d @param {Vol} v @param {number} cx @param {number} dW @param {boolean} wideOpen @param {boolean} shopFill @param {string} norenTile */
+function hmKuraChamber(p, d, v, cx, dW, wideOpen, shopFill, norenTile) {
+  const skirtTop = 2.65;
+  hmChamferShell(p, v, 'hmStone', WHITE, 0.12, 'fklr', 0, 0.45);
+  hmChamferShell(p, v, 'hmNamako', WHITE, 0.12, 'fklr', 0.45, skirtTop);
+  hmChamferShell(p, v, 'hmPlaster', HM_PLASTER, 0.12, 'fklr', skirtTop, v.y1);
+  hmBox(p, v.x0, v.x1, v.y1 - 0.02, v.y1 + 0.06, v.z0, v.z1, 'hmPlaster', HM_PLASTER, 't');
+
+  const dH = 2.38;
+  const fz = v.z1;
+  for (let step = 0; step < 3; step++) {
+    const pad = 0.22 + (2 - step) * 0.12;
+    const dz = fz + step * 0.08;
+    hmBox(p, cx - dW * 0.5 - pad, cx - dW * 0.5 - pad + 0.16, 0.08, dH + pad * 0.6, dz, dz + 0.1, 'hmPlaster', HM_PLASTER, 'flrt');
+    hmBox(p, cx + dW * 0.5 + pad - 0.16, cx + dW * 0.5 + pad, 0.08, dH + pad * 0.6, dz, dz + 0.1, 'hmPlaster', HM_PLASTER, 'flrt');
+    hmBox(p, cx - dW * 0.5 - pad, cx + dW * 0.5 + pad, dH + pad * 0.2, dH + pad * 0.6, dz, dz + 0.1, 'hmPlaster', HM_PLASTER, 'fklrtb');
+  }
+  p.pane('f', cx, 0.12, dW, dH, fz, shopFill ? 'hmShojiLit' : 'hmBrewGlow');
+  const swing = wideOpen ? 0.94 : 0.68;
+  for (const sgn of [-1, 1]) {
+    const hx = cx + sgn * (dW * 0.5 + 0.14);
+    const leafW = dW * 0.48;
+    const xA = hx;
+    const xB = hx + sgn * leafW * (wideOpen ? 0.34 : 0.72);
+    const zB = fz + 0.1 + leafW * swing;
+    const [du0, dv0, du1, dv1] = tileOf('hmDoorKura');
+    p.face(
+      sgn > 0 ? [[xA, 0.14, fz + 0.1], [xB, 0.14, zB], [xB, dH, zB], [xA, dH, fz + 0.1]] : [[xB, 0.14, zB], [xA, 0.14, fz + 0.1], [xA, dH, fz + 0.1], [xB, dH, zB]],
+      [tone(WHITE, 0.92), tone(WHITE, 0.92), tone(WHITE, 0.92), tone(WHITE, 0.92)],
+      [[du0, dv0], [du1, dv0], [du1, dv1], [du0, dv1]],
+    );
+    p.face(
+      sgn > 0 ? [[xB, 0.14, zB], [xA, 0.14, fz + 0.1], [xA, dH, fz + 0.1], [xB, dH, zB]] : [[xA, 0.14, fz + 0.1], [xB, 0.14, zB], [xB, dH, zB], [xA, dH, fz + 0.1]],
+      [tone(HM_PLASTER, 0.85), tone(HM_PLASTER, 0.85), tone(HM_PLASTER, 0.85), tone(HM_PLASTER, 0.85)],
+      [[0, stripV('hmPlaster', 0)], [0.2, stripV('hmPlaster', 0)], [0.2, stripV('hmPlaster', 0.6)], [0, stripV('hmPlaster', 0.6)]],
+    );
+  }
+  if (shopFill) {
+    hmNoren(d, 'f', cx, dH - 0.08, dW * 0.94, 0.56, fz + 0.24, norenTile);
+    for (const [ox, oy, oz, w, h] of [[cx - 0.45, 0.08, fz + 0.36, 0.54, 0.44], [cx - 0.38, 0.52, fz + 0.34, 0.42, 0.36], [cx + 0.42, 0.08, fz + 0.32, 0.56, 0.42]]) {
+      hmBox(d, ox - w * 0.5, ox + w * 0.5, oy, oy + h, oz - 0.22, oz + 0.22, 'hmTimber', 0x9c7b52, 'fklrtb');
+      d.tile(...d.rect('f', ox - w * 0.48, ox + w * 0.48, oz + 0.226, oy + 0.02, oy + h - 0.02), 'hmKuraCrate', WHITE);
+    }
+    hmLantern(d, cx + dW * 0.5 + 0.38, 2.25, fz + 0.26, fz);
+  }
+  const wy = skirtTop + 1.05;
+  p.tile(...p.rect('f', cx - 0.45, cx + 0.45, fz + 0.03, wy, wy + 0.95), shopFill ? 'hmMushikoLit' : 'hmMushiko', WHITE);
+  hmBox(d, cx + 0.45, cx + 0.92, wy - 0.04, wy + 1.0, fz + 0.04, fz + 0.22, 'hmPlaster', HM_PLASTER, 'fklrtb');
+}
+
+/** Roofed stone well with 10-sided curb, tapered timber posts, rope drum and hanging bucket. @param {Pen} p @param {Pen} d @param {number} cx @param {number} cz @param {number} r */
+function hmWell(p, d, cx, cz, r = 0.68) {
+  const stone = hmFit(p, 'hmStone', WHITE, 0.96);
+  const segs = 10;
+  const rIn = r * 0.72;
+  const yTop = 0.86;
+  const ring = (/** @type {number} */ yy, /** @type {number} */ rad) => Array.from({ length: segs }, (_, i) => {
+    const a = (i / segs) * Math.PI * 2;
+    return /** @type {V3} */ ([cx + Math.cos(a) * rad, yy, cz + Math.sin(a) * rad]);
+  });
+  loftRings(stone, 'home', [ring(0.04, r * 1.06), ring(yTop - 0.1, r), ring(yTop, r * 1.05)], { flip: true, capStart: false, capEnd: false });
+  loftRings(hmFit(p, 'hmDarkPlaster', 0x20262a), 'home', [ring(0.2, rIn), ring(yTop, rIn)], { flip: false, capStart: true, capEnd: false });
+  const rimO = ring(yTop, r * 1.05);
+  const rimI = ring(yTop, rIn);
+  const rCol = tone(0xa8a49c, 0.95);
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % segs;
+    p.face([rimO[j], rimO[i], rimI[i], rimI[j]], [rCol, rCol, rCol, rCol], [[0, stripV('hmStone', 0)], [0.2, stripV('hmStone', 0)], [0.2, stripV('hmStone', 0.3)], [0, stripV('hmStone', 0.3)]]);
+  }
+  for (const sgn of [-1, 1]) hmPost(p, cx + sgn * (r + 0.16), cz, 0.04, 2.38, 0.095, 0.078, HM_DARK_WOOD, 10);
+  const beam = hmFit(d, 'hmTimber', HM_TIMBER);
+  bentTube(beam, 'home', [[cx - r - 0.2, 2.02, cz], [cx + r + 0.2, 2.02, cz]], 0.068, 10, { capStart: true, capEnd: true });
+  bentTube(hmFit(d, 'hmStraw', 0x8d6e42), 'home', [[cx, 2.0, cz], [cx, 1.32, cz]], 0.022, 10);
+  taperedPost(hmFit(d, 'hmTimber', 0x7b5c3a), 'home', cx, 1.02, cz, 1.34, 0.14, 0.17, 10, { capBottom: true, capTop: false });
+  hmCurvedHipRoof(p, cx - r - 0.36, cx + r + 0.36, cz - r - 0.36, cz + r + 0.36, 2.32, 3.05, { eaveStep: 1.0, ridgeLift: 0.16, roundFront: false, curve: 0.42 });
+}
+
+/** @param {Pen} p @param {Pen} d @param {Building} bd @param {import('./homes.js').HomeShape} s */
+function addKura(p, d, bd, s) {
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const floatGap = 0.4;
+  const norenTile = s.shopSign ?? 'hmNoren0';
+
+  if (s.design === 'pair') {
+    const vl = s.vols.left;
+    const vr = s.vols.right;
+    hmKuraChamber(p, d, vl, (vl.x0 + vl.x1) * 0.5, Math.min(1.55, (vl.x1 - vl.x0) * 0.46), false, false, norenTile);
+    hmKuraChamber(p, d, vr, (vr.x0 + vr.x1) * 0.5, Math.min(1.55, (vr.x1 - vr.x0) * 0.46), false, false, norenTile);
+    for (const v of [vl, vr]) {
+      for (const sx of [v.x0 + 0.42, v.x1 - 0.42]) {
+        for (const sz of [v.z0 + 0.42, v.z1 - 0.42]) hmPost(p, sx, sz, v.y1 - 0.04, v.y1 + floatGap + 0.1, 0.1, 0.085, HM_DARK_WOOD, 8);
+      }
+    }
+    hmCurvedRoof(p, -hw - 0.4, hw + 0.4, -hd - 0.4, hd + 0.4, vl.y1 + floatGap, s.top - 0.12, {
+      axis: 'x', eaveStep: 1.25, ridgeLift: 0.34, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, whiteBand: true, bothRound: true, curve: 0.44,
+    });
+    return;
+  }
+
+  const v = s.vols.main;
+  if (s.design === 'well') {
+    const cx = (v.x0 + v.x1) * 0.5;
+    hmKuraChamber(p, d, v, cx, Math.min(1.55, (v.x1 - v.x0) * 0.46), false, false, norenTile);
+    for (const sx of [v.x0 + 0.4, v.x1 - 0.4]) {
+      for (const sz of [v.z0 + 0.4, v.z1 - 0.4]) hmPost(p, sx, sz, v.y1 - 0.04, v.y1 + floatGap + 0.1, 0.1, 0.085, HM_DARK_WOOD, 8);
+    }
+    hmCurvedRoof(p, v.x0 - 0.38, v.x1 + 0.38, -hd - 0.38, hd + 0.38, v.y1 + floatGap, s.top - 0.12, {
+      axis: 'z', eaveStep: 1.2, ridgeLift: 0.3, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, whiteBand: true, bothRound: true, curve: 0.44,
+    });
+    p.face([[v.x1, 0.04, hd - 0.25], [hw - 0.12, 0.04, hd - 0.25], [hw - 0.12, 0.04, -hd + 0.25], [v.x1, 0.04, -hd + 0.25]], [tone(WHITE, 0.9), tone(WHITE, 0.9), tone(WHITE, 0.85), tone(WHITE, 0.85)], [[0, stripV('hmGravel', 0)], [0.6, stripV('hmGravel', 0)], [0.6, stripV('hmGravel', 1)], [0, stripV('hmGravel', 1)]]);
+    hmWell(p, d, Math.min(hw - 1.05, (v.x1 + hw) * 0.5), 0.15, Math.min(0.64, (hw - v.x1) * 0.32));
+    return;
+  }
+
+  hmKuraChamber(p, d, v, 0, 1.65, s.design === 'shop', s.design === 'shop', norenTile);
+  for (const sx of [v.x0 + 0.45, 0, v.x1 - 0.45]) {
+    for (const sz of [v.z0 + 0.45, v.z1 - 0.45]) hmPost(p, sx, sz, v.y1 - 0.04, v.y1 + floatGap + 0.1, 0.11, 0.09, HM_DARK_WOOD, 8);
+  }
+  hmCurvedRoof(p, -hw - 0.42, hw + 0.42, -hd - 0.42, hd + 0.42, v.y1 + floatGap, s.top - 0.12, {
+    axis: s.design === 'side' ? 'x' : 'z',
+    eaveStep: 1.1,
+    ridgeLift: 0.34,
+    gableStrip: 'hmPlaster',
+    gableTint: HM_PLASTER,
+    whiteBand: true,
+    bothRound: true,
+    curve: 0.44,
+  });
+  void bd;
+}
+
+/** @param {Pen} p @param {Pen} d @param {Building} bd @param {import('./homes.js').HomeShape} s */
+function addSakagura(p, d, bd, s) {
+  const [hw, hd] = [bd.w / 2, bd.d / 2];
+  const skirtTop = 2.95;
+
+  if (s.design === 'yard' && s.bay) {
+    const { left, right, back, upper } = s.vols;
+    const fz = left.z1;
+    for (const v of [left, right]) {
+      hmChamferShell(p, v, 'hmStone', WHITE, 0.14, 'fklr', 0, 0.48);
+      hmChamferShell(p, v, 'hmNamako', WHITE, 0.14, 'fklr', 0.48, skirtTop);
+      hmChamferShell(p, v, 'hmPlaster', HM_PLASTER, 0.14, 'fklr', skirtTop, v.y1);
+    }
+    hmChamferShell(p, back, 'hmTimber', WHITE, 0.08, 'fklr', 0, back.y1);
+    p.pane('f', 0, 0.1, Math.min(3.4, (s.bay.x1 - s.bay.x0) * 0.72), 2.75, back.z1, 'hmBrewGlow');
+    p.soffit(s.bay.x0, s.bay.x1, back.z1, fz, upper.y0, 0x3b2d22);
+    p.face([[s.bay.x0, 0.04, fz], [s.bay.x1, 0.04, fz], [s.bay.x1, 0.04, back.z1], [s.bay.x0, 0.04, back.z1]], [tone(WHITE, 0.8), tone(WHITE, 0.8), tone(WHITE, 0.65), tone(WHITE, 0.65)], [[0, stripV('hmGravel', 0)], [1, stripV('hmGravel', 0)], [1, stripV('hmGravel', 1)], [0, stripV('hmGravel', 1)]]);
+    hmChamferShell(p, upper, 'hmPlaster', HM_PLASTER, 0.16, 'fklr', upper.y0, upper.y1);
+    hmBox(p, s.bay.x0 - 0.18, s.bay.x1 + 0.18, upper.y0 - 0.12, upper.y0 + 0.24, fz - 0.12, fz + 0.26, 'hmTimber', HM_DARK_WOOD, 'fklrtb');
+    hmSugidama(d, 0, upper.y0 + 1.05, fz + 0.34, fz);
+    hmLantern(d, s.bay.x0 - 0.42, 2.75, fz + 0.24, fz);
+    hmLantern(d, s.bay.x1 + 0.42, 2.75, fz + 0.24, fz);
+    if (left.x1 - left.x0 >= 3.2) hmBarrelStack(p, (left.x0 + left.x1) * 0.5, 0.06, fz, 0.34, 0.62);
+    for (const [wx] of [[(left.x0 + left.x1) * 0.5], [(right.x0 + right.x1) * 0.5]]) {
+      hmMushikoWindow(p, 'f', wx, upper.y0 + 0.72, 1.45, 0.88, fz, true);
+    }
+    hmCurvedRoof(p, -hw - 0.46, hw + 0.46, -hd - 0.46, hd + 0.46, upper.y1 - 0.06, s.top - 0.65, {
+      axis: 'x', eaveStep: 1.45, ridgeLift: 0.36, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, roundTiles: true, curve: 0.42,
+    });
+    hmSkylightRidge(p, -hw + 1.4, hw - 1.4, 0, s.top - 0.72);
+    return;
+  }
+
+  const v = s.vols.main;
+  hmChamferShell(p, v, 'hmStone', WHITE, 0.16, 'fklr', 0, 0.48);
+  hmChamferShell(p, v, 'hmNamako', WHITE, 0.16, 'fklr', 0.48, skirtTop);
+  hmChamferShell(p, v, 'hmPlaster', HM_PLASTER, 0.16, 'fklr', skirtTop, v.y1);
+
+  const dx = s.door.x;
+  const dW = 4.0;
+  const dH = 3.35;
+  p.tile(...p.rect('f', dx - dW * 0.5, dx + dW * 0.5, v.z1 + 0.03, 0.08, dH), 'hmWoodDoorWide', WHITE);
+  hmPost(p, dx - dW * 0.5 - 0.14, v.z1 + 0.1, 0, dH + 0.2, 0.14, 0.12, HM_DARK_WOOD, 8);
+  hmPost(p, dx + dW * 0.5 + 0.14, v.z1 + 0.1, 0, dH + 0.2, 0.14, 0.12, HM_DARK_WOOD, 8);
+  hmBox(p, dx - dW * 0.5 - 0.28, dx + dW * 0.5 + 0.28, dH, dH + 0.24, v.z1, v.z1 + 0.3, 'hmTimber', HM_DARK_WOOD, 'fklrtb');
+  hmSugidama(d, dx, dH + 1.05, v.z1 + 0.34, v.z1);
+
+  if (s.design === 'store') {
+    const stackOff = Math.min((v.x1 - v.x0) * 0.5 - 1.55, dW * 0.5 + 2.15);
+    hmBarrelStack(p, dx - stackOff, 0.06, v.z1, 0.34, 0.62);
+    hmBarrelStack(p, dx + stackOff, 0.06, v.z1, 0.34, 0.62);
+    hmLantern(d, dx - dW * 0.5 - 0.36, 2.75, v.z1 + 0.28, v.z1);
+    hmLantern(d, dx + dW * 0.5 + 0.36, 2.75, v.z1 + 0.28, v.z1);
+    hmCurvedRoof(p, -hw - 0.46, hw + 0.46, -hd - 0.46, hd + 0.46, v.y1 - 0.06, s.top - 0.65, {
+      axis: 'x', eaveStep: 1.85, ridgeLift: 0.36, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, roundTiles: true, curve: 0.42,
+    });
+    hmSkylightRidge(p, -hw + 1.6, hw - 1.6, 0, s.top - 0.72);
+    return;
+  }
+
+  hmBarrelStack(p, Math.min(v.x1 - 1.65, dx + dW * 0.5 + 2.2), 0.06, v.z1, 0.34, 0.64);
+  if (s.design === 'chimney') hmBrickChimney(p, v.x1 - 1.25, v.z0 + 1.25, 15);
+
+  for (let i = 0; i < 3; i++) {
+    const mx = v.x0 + 2.2 + (i * (v.x1 - v.x0 - 4.4)) / 2;
+    if (Math.abs(mx - dx) < 2.2) continue;
+    hmMushikoWindow(p, 'f', mx, skirtTop + 1.15, 1.5, 0.9, v.z1, i === 1);
+  }
+
+  if (s.design === 'twin') {
+    const zMid = 0;
+    hmCurvedRoof(p, -hw - 0.44, hw + 0.44, -hd - 0.44, zMid + 0.14, v.y1 - 0.06, s.top - 0.65, {
+      axis: 'x', eaveStep: 1.6, ridgeLift: 0.3, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, roundTiles: false, curve: 0.42,
+    });
+    hmCurvedRoof(p, -hw - 0.44, hw + 0.44, zMid - 0.14, hd + 0.44, v.y1 - 0.06, s.top - 0.65, {
+      axis: 'x', eaveStep: 1.55, ridgeLift: 0.3, gableStrip: 'hmPlaster', gableTint: HM_PLASTER, roundTiles: true, curve: 0.42,
+    });
+    hmSkylightRidge(p, -hw + 1.5, hw - 1.5, (-hd - 0.44 + zMid) * 0.5, s.top - 0.72);
+    hmSkylightRidge(p, -hw + 1.5, hw - 1.5, (zMid + hd + 0.44) * 0.5, s.top - 0.72);
+    return;
+  }
+
+  hmCurvedRoof(p, -hw - 0.48, hw + 0.48, -hd - 0.48, hd + 0.48, v.y1 - 0.06, s.top - 0.65, {
+    axis: 'x',
+    eaveStep: 1.35,
+    ridgeLift: 0.36,
+    gableStrip: 'hmPlaster',
+    gableTint: HM_PLASTER,
+    whiteBand: false,
+    roundTiles: true,
+    curve: 0.42,
+  });
+  hmSkylightRidge(p, -hw + 1.4, hw - 1.4, 0, s.top - 0.72);
   void bd;
 }

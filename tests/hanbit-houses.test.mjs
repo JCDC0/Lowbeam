@@ -115,7 +115,7 @@ test('HANBIT atlas has no overlaps, preserves JP/TALA/RYUMON rows, and uses only
   for (const t of [...HANBIT_SHOP_TILES, ...HANBIT_FLOOR_TILES]) assert.ok(t in TILES, `${t} missing from TILES`);
   for (const [name, [y]] of Object.entries(STRIPS)) {
     if (name.startsWith('hanbit')) assert.ok(y >= 1088, `${name} intrudes on earlier atlas region`);
-    else assert.ok(y < 1088, `${name} moved into HANBIT region`);
+    else if (!name.startsWith('hm')) assert.ok(y < 1088, `${name} moved into HANBIT region`);
   }
   const allowed = new Set([...HANBIT_TEXT]);
   for (const [name, text] of Object.entries(HANBIT_SIGN_TEXTS)) {

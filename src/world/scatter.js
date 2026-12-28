@@ -7,7 +7,7 @@
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
 import { nearLandmark, placeLandmarks, stretched } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
-import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanbit, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
+import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanamachi, placeHanbit, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
 import { makeRng } from '../core/rng.js';
 import { placeForest } from './forest.js';
@@ -230,6 +230,12 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   if (hanbit && harbors) {
     harbors.streetLife.push(...hanbit.life);
     harbors.clutter.push(...hanbit.clutter);
+  }
+  const hanamachi = placeHanamachi && harbors ? placeHanamachi(ground, buildings, { circles, boxes, solidBoxes, lights }) : null;
+  if (hanamachi && harbors) {
+    harbors.streetLife.push(...hanamachi.life);
+    harbors.clutter.push(...hanamachi.clutter);
+    harbors.pagoda = hanamachi.pagoda;
   }
   const waterside = placeWaterside ? placeWaterside(ground) : null;
   if (waterside) {

@@ -10,6 +10,7 @@ import { FONT, heavyText, signFont } from '../render/fonts.js';
 import { setPoolLight } from '../render/pools.js';
 import { psxBasic, psxFlare, psxLambert, psxLine } from '../render/psx.js';
 import { canvasTexture, flareTexture, makeCanvas } from '../render/textures.js';
+import { makeRng } from '../core/rng.js';
 
 import { roundedRectOutline, shapeTris } from './street-life.js';
 
@@ -95,48 +96,151 @@ function signTexture(s) {
   return tex;
 }
 
-/** @returns {{ pos: number[], nrm: number[], col: number[], sway: number[] }} */
-function bucket() {
-  return { pos: [], nrm: [], col: [], sway: [] };
+/** @type {THREE.Texture | null} */
+let _cutStoneTex = null;
+/** @type {THREE.Texture | null} */
+let _darkWaterTex = null;
+/** @type {THREE.Texture | null} */
+let _willowTex = null;
+
+function cutStoneTexture() {
+  if (_cutStoneTex) return _cutStoneTex;
+  const c = makeCanvas(128, 128);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const rng = makeRng(8411);
+  g.fillStyle = '#24262a';
+  g.fillRect(0, 0, 128, 128);
+  const rows = 4;
+  const rowH = 128 / rows;
+  for (let r = 0; r < rows; r++) {
+    const cols = 4;
+    const colW = 128 / cols;
+    const off = (r % 2) * (colW * 0.5);
+    for (let k = -1; k <= cols; k++) {
+      const x = k * colW + off;
+      const y = r * rowH;
+      const v = rng.int(64, 96);
+      const warm = rng.int(-6, 6);
+      g.fillStyle = `rgb(${v + warm},${v + Math.round(warm * 0.5)},${v - warm})`;
+      g.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      g.fillStyle = `rgba(255,255,255,0.06)`;
+      g.fillRect(x + 2, y + 2, colW - 4, 2);
+      g.fillStyle = `rgba(0,0,0,0.16)`;
+      g.fillRect(x + 2, y + rowH - 4, colW - 4, 2);
+      for (let s = 0; s < 14; s++) {
+        const sp = rng.int(0, 1) ? 'rgba(220,220,214,0.16)' : 'rgba(18,20,24,0.24)';
+        g.fillStyle = sp;
+        g.fillRect(x + 3 + rng.int(0, colW - 8), y + 3 + rng.int(0, rowH - 8), 2, 2);
+      }
+    }
+  }
+  return (_cutStoneTex = canvasTexture(c, { repeat: true, smooth: true }));
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p @param {THREE.Vector3} n @param {number} r @param {number} g @param {number} bl @param {number} phase @param {number} amp @param {number} dx @param {number} dz */
-function pushVert(b, p, n, r, g, bl, phase, amp, dx, dz) {
+function darkWaterTexture() {
+  if (_darkWaterTex) return _darkWaterTex;
+  const c = makeCanvas(128, 128);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const rng = makeRng(8412);
+  g.fillStyle = '#0e1718';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 42; i++) {
+    const x = rng.range(0, 128);
+    const y = rng.range(0, 128);
+    const w = rng.range(16, 46);
+    g.fillStyle = i % 3 === 0 ? 'rgba(54,82,78,0.22)' : 'rgba(24,42,46,0.28)';
+    g.fillRect(x, y, w, rng.range(1, 3));
+    if (x + w > 128) g.fillRect(x - 128, y, w, 2);
+  }
+  for (let i = 0; i < 18; i++) {
+    g.fillStyle = 'rgba(218,174,104,0.08)';
+    g.fillRect(rng.range(8, 100), rng.range(0, 128), rng.range(8, 22), 2);
+  }
+  return (_darkWaterTex = canvasTexture(c, { repeat: true, smooth: true }));
+}
+
+function willowLeafTexture() {
+  if (_willowTex) return _willowTex;
+  const c = makeCanvas(64, 128);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  const rng = makeRng(8413);
+  g.clearRect(0, 0, 64, 128);
+  const stems = [16, 32, 48];
+  for (const sx of stems) {
+    g.strokeStyle = '#334224';
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(sx, 0);
+    g.quadraticCurveTo(sx + rng.range(-5, 5), 64, sx + rng.range(-4, 4), 124);
+    g.stroke();
+    for (let y = 6; y < 120; y += 7) {
+      for (const side of [-1, 1]) {
+        const len = rng.range(10, 18) * (1 - y / 220);
+        const shade = rng.int(0, 2);
+        g.fillStyle = shade === 0 ? '#3f5a2c' : shade === 1 ? '#527038' : '#2f4521';
+        g.beginPath();
+        g.moveTo(sx, y);
+        g.quadraticCurveTo(sx + side * len * 0.55, y + 4, sx + side * len * 0.45, y + 11);
+        g.quadraticCurveTo(sx + side * 2, y + 6, sx, y + 1);
+        g.fill();
+      }
+    }
+  }
+  return (_willowTex = canvasTexture(c, { smooth: true }));
+}
+
+/** @returns {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} */
+function bucket() {
+  return { pos: [], nrm: [], col: [], uv: [], sway: [] };
+}
+
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {THREE.Vector3} p @param {THREE.Vector3} n @param {number} r @param {number} g @param {number} bl @param {number} phase @param {number} amp @param {number} dx @param {number} dz @param {number} [u] @param {number} [v] */
+function pushVert(b, p, n, r, g, bl, phase, amp, dx, dz, u = 0, v = 0) {
   b.pos.push(p.x, p.y, p.z);
   b.nrm.push(n.x, n.y, n.z);
   b.col.push(r, g, bl);
+  b.uv.push(u, v);
   b.sway.push(phase, amp, dx, dz);
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {number} color @param {number} [phase] @param {number[]} [sw] */
-function pushTri(b, p0, p1, p2, color, phase = 0, sw = [0, 0, 0]) {
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {number} color @param {number} [phase] @param {number[]} [sw] @param {number[][]} [uvs] */
+function pushTri(b, p0, p1, p2, color, phase = 0, sw = [0, 0, 0], uvs = [[0, 0], [0, 0], [0, 0]]) {
   _col.setHex(color);
   _e1.subVectors(p1, p0);
   _e2.subVectors(p2, p0);
   _nrm.crossVectors(_e1, _e2);
   if (_nrm.lengthSq() < 1e-12) return;
   _nrm.normalize();
-  pushVert(b, p0, _nrm, _col.r, _col.g, _col.b, phase, sw[0] ?? 0, _swayDir.x, _swayDir.y);
-  pushVert(b, p1, _nrm, _col.r, _col.g, _col.b, phase, sw[1] ?? 0, _swayDir.x, _swayDir.y);
-  pushVert(b, p2, _nrm, _col.r, _col.g, _col.b, phase, sw[2] ?? 0, _swayDir.x, _swayDir.y);
+  pushVert(b, p0, _nrm, _col.r, _col.g, _col.b, phase, sw[0] ?? 0, _swayDir.x, _swayDir.y, uvs[0][0], uvs[0][1]);
+  pushVert(b, p1, _nrm, _col.r, _col.g, _col.b, phase, sw[1] ?? 0, _swayDir.x, _swayDir.y, uvs[1][0], uvs[1][1]);
+  pushVert(b, p2, _nrm, _col.r, _col.g, _col.b, phase, sw[2] ?? 0, _swayDir.x, _swayDir.y, uvs[2][0], uvs[2][1]);
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {THREE.Vector3} p3 @param {number} color @param {number} [phase] @param {number[]} [sw] */
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {THREE.Vector3} p0 @param {THREE.Vector3} p1 @param {THREE.Vector3} p2 @param {THREE.Vector3} p3 @param {number} color @param {number} [phase] @param {number[]} [sw] */
 function pushQuad(b, p0, p1, p2, p3, color, phase = 0, sw = [0, 0, 0, 0]) {
   pushTri(b, p0, p1, p2, color, phase, [sw[0] ?? 0, sw[1] ?? 0, sw[2] ?? 0]);
   pushTri(b, p0, p2, p3, color, phase, [sw[0] ?? 0, sw[2] ?? 0, sw[3] ?? 0]);
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM @param {number[]} tris @param {number} [colorOverride] */
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM @param {number[]} tris @param {number} [colorOverride] */
 function addTris(b, s, itemM, tris, colorOverride) {
   const m = shapeMatrix(s, itemM);
   const color = colorOverride ?? s.color;
+  const uvs = s.uvs;
+  const sw = s.swayVerts;
+  const ph = s.phase ?? 0;
   let count = 0;
   for (let i = 0; i < tris.length; i += 9) {
+    const v0 = i / 3;
+    const u0 = v0 * 2;
     _vA.set(tris[i], tris[i + 1], tris[i + 2]).applyMatrix4(m);
     _vB.set(tris[i + 3], tris[i + 4], tris[i + 5]).applyMatrix4(m);
     _vC.set(tris[i + 6], tris[i + 7], tris[i + 8]).applyMatrix4(m);
-    pushTri(b, _vA, _vB, _vC, color);
+    pushTri(
+      b, _vA, _vB, _vC, color, ph,
+      sw ? [sw[v0] ?? 0, sw[v0 + 1] ?? 0, sw[v0 + 2] ?? 0] : [0, 0, 0],
+      uvs ? [[uvs[u0] ?? 0, uvs[u0 + 1] ?? 0], [uvs[u0 + 2] ?? 0, uvs[u0 + 3] ?? 0], [uvs[u0 + 4] ?? 0, uvs[u0 + 5] ?? 0]] : undefined,
+    );
     count++;
   }
   return count;
@@ -159,7 +263,7 @@ function shapeMatrix(s, itemM) {
   return _shapeM;
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
 function addBox(b, s, itemM) {
   const m = shapeMatrix(s, itemM);
   const hx = (s.sx ?? 1) * 0.5;
@@ -182,7 +286,7 @@ function addBox(b, s, itemM) {
   return 12;
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
 function addCyl(b, s, itemM) {
   const m = shapeMatrix(s, itemM);
   const rBot = s.r ?? 0.2;
@@ -219,7 +323,7 @@ function addCyl(b, s, itemM) {
   return tris;
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {LifeShape} s @param {THREE.Matrix4} itemM */
 function addSphere(b, s, itemM) {
   const m = shapeMatrix(s, itemM);
   const rx = s.sx ?? s.r ?? 0.22;
@@ -253,12 +357,13 @@ function addSphere(b, s, itemM) {
   return tris;
 }
 
-/** @param {{ pos: number[], nrm: number[], col: number[], sway: number[] }} b @param {boolean} withSway */
-function makeGeometry(b, withSway) {
+/** @param {{ pos: number[], nrm: number[], col: number[], uv: number[], sway: number[] }} b @param {boolean} withSway @param {boolean} [withUv] */
+function makeGeometry(b, withSway, withUv = false) {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nrm, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+  if (withUv) g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
   if (withSway) g.setAttribute('aSway', new THREE.Float32BufferAttribute(b.sway, 4));
   g.computeBoundingSphere();
   return g;
@@ -320,6 +425,9 @@ export function buildStreetLife(items, grid = null) {
   const windTime = { value: 0 };
   const solidB = bucket();
   const clothB = bucket();
+  const willowB = bucket();
+  const pavingB = bucket();
+  const waterB = bucket();
   const glowB = bucket();
   const crossB = bucket();
   const lineB = bucket();
@@ -456,13 +564,19 @@ export function buildStreetLife(items, grid = null) {
       }
       const target = s.part === 'cloth'
         ? clothB
-        : s.part === 'cross'
-          ? crossB
-          : s.part === 'glow'
-            ? glowB
-            : s.part === 'line'
-              ? lineB
-              : solidB;
+        : s.part === 'willow'
+          ? willowB
+          : s.part === 'paving'
+            ? pavingB
+            : s.part === 'water'
+              ? waterB
+              : s.part === 'cross'
+                ? crossB
+                : s.part === 'glow'
+                  ? glowB
+                  : s.part === 'line'
+                    ? lineB
+                    : solidB;
 
       if (s.type === 'box') kindTris += addBox(target, s, _itemM);
       else if (s.type === 'cyl') kindTris += addCyl(target, s, _itemM);
@@ -549,6 +663,35 @@ export function buildStreetLife(items, grid = null) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'street-life-cloth';
     mesh.frustumCulled = false;
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (willowB.pos.length) {
+    const geo = bake(makeGeometry(willowB, true, true));
+    const mat = psxLambert({ map: willowLeafTexture(), alphaTest: 0.42, vertexColors: true, baked: true, side: THREE.DoubleSide });
+    patchWind(mat, windTime, 'psx-life-willow');
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-willow';
+    mesh.frustumCulled = false;
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (pavingB.pos.length) {
+    const geo = bake(makeGeometry(pavingB, false, true));
+    const mat = psxLambert({ map: cutStoneTexture(), vertexColors: true, baked: true, wet: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -3 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-paving';
+    group.add(mesh);
+    disposablesGeo.push(geo);
+    disposablesMat.push(mat);
+  }
+  if (waterB.pos.length) {
+    const geo = bake(makeGeometry(waterB, false, true));
+    const mat = psxLambert({ map: darkWaterTexture(), vertexColors: true, baked: true, wet: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = 'street-life-water';
     group.add(mesh);
     disposablesGeo.push(geo);
     disposablesMat.push(mat);

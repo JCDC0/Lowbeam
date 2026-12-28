@@ -40,6 +40,7 @@ import { lotRoofs } from './lots.js';
 import { LandmarkView } from './build-landmarks.js';
 import { buildHarbors } from './build-harbors.js';
 import { buildStreetLife } from './build-street-life.js';
+import { buildPagoda } from './build-pagoda.js';
 import { buildTemple } from './build-temple.js';
 import { ScreenView } from './build-screen.js';
 import { WatersideView } from './build-waterside.js';
@@ -220,6 +221,7 @@ export class World {
         w.temple = buildTemple(w.scatter.harbors.temple, w.grid);
         w.add(w.temple.group);
       }
+      if (w.scatter.harbors.pagoda) w.add(buildPagoda(w.scatter.harbors.pagoda, w.grid).group);
     }
     if (w.scatter.screen) {
       w.screen = new ScreenView(w.scatter.screen, w.grid);

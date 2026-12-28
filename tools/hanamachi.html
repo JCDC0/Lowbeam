@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base href="/">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lowbeam HANAMACHI houses viewer</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; image-rendering: pixelated; }
+  #info {
+    position: fixed;
+    left: 8px;
+    top: 6px;
+    max-height: calc(100vh - 20px);
+    overflow: auto;
+    color: #e8cfa4;
+    background: rgba(12, 10, 8, 0.72);
+    padding: 6px 10px;
+    font: 12px/1.35 monospace;
+    white-space: pre;
+    pointer-events: none;
+  }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="info"></div>
+<script type="module">
+import * as THREE from 'three';
+import { createStage } from '/src/render/stage.js';
+import { psxLambert, psxBasic, psxUniforms } from '/src/render/psx.js';
+import { installPools } from '/src/render/pools.js';
+import { LightGrid, bakeGeometry } from '/src/render/bake.js';
+import { SkyView, setSrgb } from '/src/render/sky.js';
+import { HOURS, skyLook } from '/src/render/daylight.js';
+import { loadFonts } from '/src/render/fonts.js';
+import { homeAtlas } from '/src/render/home-atlas.js';
+import { MeshBuilder } from '/src/render/builder.js';
+import { HANAMACHI_DESIGNS, homeBoxes, homeLights, homeShape } from '/src/world/homes.js';
+import { addHome } from '/src/world/build-homes.js';
+
+await loadFonts();
+
+const params = new URLSearchParams(location.search);
+let isDay = params.get('day') === '1';
+let mirrored = params.get('mirror') === '1';
+
+function dimsFor(kind, design) {
+  if (kind === 'ochaya') return [design === 'long' ? 12 : 8, 11.5, 7];
+  if (kind === 'kura') return [design === 'pair' ? 9.2 : 6.6, 6.6, 8];
+  return [17, 12, 9];
+}
+
+function findSeedFor(kind, design, base, mirror, dims) {
+  const wantM = mirror ? -1 : 1;
+  for (let s = base; s < base + 256; s++) {
+    const b = { kind, w: dims[0], d: dims[1], h: dims[2], x: 0, y: 0, z: 0, yaw: 0, seed: s, sign: -1, roof: 'flat' };
+    const sh = homeShape(b);
+    if (sh.design === design && sh.m === wantM) return s;
+  }
+  return base;
+}
+
+const STREET_HW = 7.0;
+const list = [];
+function addRow(kinds, zRow, yaw) {
+  let cursor = 0;
+  const row = [];
+  for (const kind of kinds) {
+    HANAMACHI_DESIGNS[kind].forEach((design, i) => {
+      const dims = dimsFor(kind, design);
+      const seed = findSeedFor(kind, design, 300 + i * 29, mirrored, dims);
+      const bd = {
+        kind, w: dims[0], d: dims[1], h: dims[2], x: 0, y: 0, z: 0, yaw, seed, sign: -1, roof: 'flat',
+        ...(design === 'corner' ? { corner: [true, false] } : {}),
+      };
+      const sh = homeShape(bd);
+      bd.h = sh.top;
+      const cx = cursor + dims[0] / 2;
+      cursor += dims[0] + 1.2;
+      row.push({ bd, shape: sh, cx });
+    });
+  }
+  const halfRow = cursor / 2;
+  for (const e of row) {
+    e.bd.x = e.cx - halfRow;
+    e.bd.z = zRow + (yaw === 0 ? -e.bd.d / 2 : e.bd.d / 2);
+    list.push(e);
+  }
+  return cursor;
+}
+
+const lenA = addRow(['ochaya'], -(STREET_HW + 1.6), 0);
+const lenB = addRow(['kura', 'sakagura'], STREET_HW + 1.6, Math.PI);
+const streetLen = Math.max(lenA, lenB) + 50;
+
+const allLights = [];
+const boxes = [];
+const baseBuilder = new MeshBuilder();
+const fineBuilder = new MeshBuilder();
+const report = [];
+
+for (const e of list) {
+  const oneBase = new MeshBuilder();
+  const oneFine = new MeshBuilder();
+  addHome(oneBase, oneFine, e.bd);
+  const bTris = (oneBase.parts.get('home')?.pos.length ?? 0) / 9;
+  const fTris = (oneFine.parts.get('home')?.pos.length ?? 0) / 9;
+  e.tris = Math.round(bTris + fTris);
+  report.push(e);
+
+  baseBuilder.push(e.bd.x, e.bd.y, e.bd.z, e.bd.yaw);
+  fineBuilder.push(e.bd.x, e.bd.y, e.bd.z, e.bd.yaw);
+  addHome(baseBuilder, fineBuilder, e.bd);
+  fineBuilder.pop();
+  baseBuilder.pop();
+
+  allLights.push(...homeLights(e.bd));
+  boxes.push(...homeBoxes(e.bd));
+}
+
+const grid = new LightGrid(allLights);
+installPools(allLights, 200);
+
+const stage = createStage(document.getElementById('c'));
+stage.configure({ lines: 720 });
+const { scene, camera } = stage;
+scene.background = new THREE.Color(0x060609);
+scene.fog = new THREE.Fog(0x060609, 90, 290);
+
+const skyView = new SkyView();
+scene.add(skyView.group);
+const hemi = new THREE.HemisphereLight(0x2d3242, 0x101014, 0.72);
+const key = new THREE.DirectionalLight(0x7d839e, 0.65);
+scene.add(hemi, key, key.target);
+
+const groundMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(streetLen + 40, 120),
+  psxLambert({ color: 0x2b2926, baked: true }),
+);
+groundMesh.rotation.x = -Math.PI / 2;
+groundMesh.position.y = -0.04;
+scene.add(groundMesh);
+
+const roadMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(streetLen + 40, STREET_HW * 2),
+  psxLambert({ color: 0x1d1d21, baked: true }),
+);
+roadMesh.rotation.x = -Math.PI / 2;
+roadMesh.position.y = 0;
+scene.add(roadMesh);
+
+const homes = homeAtlas();
+const homeMat = psxLambert({
+  map: homes.map,
+  emissiveMap: homes.emissive,
+  emissive: 0xffffff,
+  vertexColors: true,
+  baked: true,
+});
+
+const baseMesh = baseBuilder.mesh({ home: homeMat });
+const fineMesh = fineBuilder.mesh({ home: homeMat });
+bakeGeometry(baseMesh.geometry, grid);
+bakeGeometry(fineMesh.geometry, grid);
+scene.add(baseMesh, fineMesh);
+
+const boxGroup = new THREE.Group();
+boxGroup.visible = false;
+for (const bx of boxes) {
+  const geo = new THREE.EdgesGeometry(new THREE.BoxGeometry(bx.hx * 2, bx.y1 - bx.y0, bx.hz * 2));
+  const wire = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x40ff60 }));
+  wire.position.set(bx.x, (bx.y0 + bx.y1) / 2, bx.z);
+  wire.rotation.y = bx.yaw;
+  boxGroup.add(wire);
+}
+scene.add(boxGroup);
+
+const bulbMarkers = new THREE.Group();
+const markGeo = new THREE.SphereGeometry(0.16, 10, 8);
+for (const l of allLights) {
+  const m = Math.max(l.c[0], l.c[1], l.c[2], 1);
+  const s = new THREE.Mesh(markGeo, psxBasic({ color: new THREE.Color(l.c[0] / m, l.c[1] / m, l.c[2] / m) }));
+  s.position.set(l.x, l.y, l.z);
+  bulbMarkers.add(s);
+}
+bulbMarkers.visible = false;
+scene.add(bulbMarkers);
+
+const carStandIns = new THREE.Group();
+const carGeo = new THREE.BoxGeometry(1.9, 1.5, 4.2);
+for (const e of list) {
+  if (!e.shape.bay) continue;
+  const sh = e.shape;
+  const mid = (sh.m * (sh.bay.x0 + sh.bay.x1)) / 2;
+  const v = sh.bay.z + 2.4;
+  const c = Math.cos(e.bd.yaw);
+  const sn = Math.sin(e.bd.yaw);
+  const m = new THREE.Mesh(carGeo, new THREE.MeshBasicMaterial({ color: 0xffcf8a, wireframe: true }));
+  m.position.set(e.bd.x + mid * c + v * sn, 0.78, e.bd.z - mid * sn + v * c);
+  m.rotation.y = e.bd.yaw;
+  carStandIns.add(m);
+}
+scene.add(carStandIns);
+
+let camX = -46;
+let camY = 5.2;
+let camZ = 4.0;
+let lookYaw = Math.PI * 0.48;
+let lookPitch = 0.08;
+let lastTime = performance.now();
+const keys = new Set();
+
+function applyAtmosphere(dt) {
+  const look = skyLook(isDay ? HOURS.day : HOURS.night, 0);
+  const dim = isDay ? 1 : 0.62;
+  skyView.update(look, dt);
+  skyView.group.position.copy(camera.position);
+  setSrgb(hemi.color, look.hemiSky);
+  setSrgb(hemi.groundColor, look.hemiGround);
+  hemi.intensity = look.hemi * dim;
+  setSrgb(key.color, look.keyColor);
+  key.intensity = look.keyIntensity * dim;
+  key.position.set(...look.lightDir).multiplyScalar(90).add(camera.position);
+  key.target.position.copy(camera.position);
+  setSrgb(scene.background, look.fog);
+  setSrgb(scene.fog.color, look.fog);
+  setSrgb(psxUniforms.uEnvSky.value, look.mid);
+  setSrgb(psxUniforms.uEnvHorizon.value, look.horizon);
+  setSrgb(psxUniforms.uEnvRoad.value, look.below);
+  psxUniforms.uLamp.value = look.lamp;
+  psxUniforms.uWindows.value = look.lamp;
+  stage.setGrade(look.grade);
+}
+
+function placeCamera() {
+  camera.position.set(camX, camY, camZ);
+  const cp = Math.cos(lookPitch);
+  camera.up.set(0, 1, 0);
+  camera.lookAt(camX + Math.sin(lookYaw) * cp * 20, camY + Math.sin(lookPitch) * 20, camZ + Math.cos(lookYaw) * cp * 20);
+  camera.updateMatrixWorld();
+}
+
+function renderHud() {
+  const total = report.reduce((a, e) => a + e.tris, 0);
+  const avg = Math.round(total / report.length);
+  const header = `HANAMACHI (${report.length} houses, avg=${avg} tris, total=${total} tris, m=${mirrored ? -1 : 1}, ${isDay ? 'DAY' : 'NIGHT'}, Space toggles)\nWASD move, drag look, Q/E height, C boxes (${boxGroup.visible ? 'ON' : 'off'}), L lights (${bulbMarkers.visible ? 'ON' : 'off'}), V brewery car (${carStandIns.visible ? 'ON' : 'off'})\n`;
+  const lines = report.map((e) => `${e.bd.kind.padEnd(8)} ${e.shape.design.padEnd(8)} ${e.shape.floors}F ${e.bd.w.toFixed(1)}x${e.bd.d.toFixed(1)} top=${e.shape.top.toFixed(1)} ${String(e.tris).padStart(4)} tris`);
+  document.getElementById('info').textContent = header + lines.join('\n');
+}
+
+function frame(now) {
+  const dt = Math.min(0.1, (now - lastTime) / 1000);
+  lastTime = now;
+  const spd = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 20 : 9) * dt;
+  const fx = Math.sin(lookYaw);
+  const fz = Math.cos(lookYaw);
+  const rx = -fz;
+  const rz = fx;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) { camX += fx * spd; camZ += fz * spd; }
+  if (keys.has('KeyS') || keys.has('ArrowDown')) { camX -= fx * spd; camZ -= fz * spd; }
+  if (keys.has('KeyD') || keys.has('ArrowRight')) { camX += rx * spd; camZ += rz * spd; }
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) { camX -= rx * spd; camZ -= rz * spd; }
+  if (keys.has('KeyQ')) camY = Math.max(0.8, camY - 6 * dt);
+  if (keys.has('KeyE')) camY = Math.min(36, camY + 6 * dt);
+  placeCamera();
+  applyAtmosphere(dt);
+  stage.render();
+  requestAnimationFrame(frame);
+}
+
+let drag = null;
+addEventListener('pointerdown', (e) => (drag = [e.clientX, e.clientY]));
+addEventListener('pointerup', () => (drag = null));
+addEventListener('pointermove', (e) => {
+  if (!drag) return;
+  lookYaw -= (e.clientX - drag[0]) * 0.006;
+  lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch - (e.clientY - drag[1]) * 0.006));
+  drag = [e.clientX, e.clientY];
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { isDay = !isDay; renderHud(); return; }
+  if (e.code === 'KeyC') { boxGroup.visible = !boxGroup.visible; renderHud(); return; }
+  if (e.code === 'KeyL') { bulbMarkers.visible = !bulbMarkers.visible; renderHud(); return; }
+  if (e.code === 'KeyV') { carStandIns.visible = !carStandIns.visible; renderHud(); return; }
+  keys.add(e.code);
+});
+addEventListener('keyup', (e) => keys.delete(e.code));
+
+placeCamera();
+applyAtmosphere(0);
+renderHud();
+requestAnimationFrame(frame);
+
+window.__hanamachi = {
+  stage,
+  houses: report.map((e) => ({ kind: e.bd.kind, design: e.shape.design, w: e.bd.w, d: e.bd.d, floors: e.shape.floors, top: e.shape.top, tris: e.tris })),
+  lights: allLights,
+  setDay(on) { isDay = !!on; placeCamera(); applyAtmosphere(0); renderHud(); stage.render(); },
+  boxes(on) { boxGroup.visible = !!on; renderHud(); stage.render(); },
+  view(x, y, z, yaw, pitch) { camX = x; camY = y; camZ = z; lookYaw = yaw; lookPitch = pitch; placeCamera(); applyAtmosphere(0); stage.render(); },
+  shot(name) { placeCamera(); applyAtmosphere(0); return stage.shot(name); },
+};
+</script>
+</body>
+</html>
