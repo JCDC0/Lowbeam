@@ -3,8 +3,9 @@
  * No three.js, no DOM, no clock and no randomness.
  */
 
-import { clamp } from '../core/mathx.js';
+import { clamp, wrapAngle } from '../core/mathx.js';
 import { isUnit } from '../police/units.js';
+import { remaining } from '../race/street-race.js';
 import { SWARM_SLOTS } from '../traffic/sim.js';
 import { launch } from '../traffic/tumble.js';
 import { blow } from '../vehicles/damage.js';
@@ -26,6 +27,45 @@ const SAME_LEVEL_Y = 2.5;
 /** Default dimensions when a test passes minimal car or agent objects. */
 const DEFAULT_WIDTH = 1.8;
 const DEFAULT_LENGTH = 4.5;
+const _q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+const _r = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+
+/**
+ * Returns true when `agent` has `dist` m of road ahead with no bend tighter than `minRadius` m.
+ * @param {any} agent
+ * @param {import('../traffic/net.js').TrafficNet | null | undefined} net
+ * @param {number} [dist]
+ * @param {number} [minRadius]
+ */
+export function straightRoadAhead(agent, net, dist = RACER_WEAPONS.turbo.straightDist, minRadius = RACER_WEAPONS.turbo.minBendRadius) {
+  if (!agent?.lane || !net || agent.curve || agent.man) return false;
+  const step = 10;
+  let lane = agent.lane;
+  let s = agent.s ?? 0;
+  let covered = 0;
+  net.sample(lane, s, _q);
+  let prevAng = Math.atan2(_q.tx, _q.tz);
+  while (covered < dist) {
+    const left = lane.length - s;
+    if (left >= step || lane.closed) {
+      s = lane.closed ? (s + step) % lane.length : s + step;
+      covered += step;
+    } else {
+      const next = agent.end && lane.ends.includes(agent.end) ? agent.end : lane.ends[0];
+      if (!next || !next.lane) return false;
+      const carry = step - left;
+      lane = next.lane;
+      s = Math.min(lane.length, next.toS + carry);
+      covered += step;
+    }
+    net.sample(lane, s, _r);
+    const ang = Math.atan2(_r.tx, _r.tz);
+    const dAng = Math.abs(wrapAngle(ang - prevAng));
+    if (dAng > 1e-5 && step / dAng < minRadius) return false;
+    prevAng = ang;
+  }
+  return true;
+}
 
 /**
  * Returns the Arsenal swarm slot role for a traffic agent.
@@ -67,6 +107,7 @@ function isRacerAgent(a) {
  *   rally?: boolean,
  *   duel?: number | string | null,
  *   duelTime?: number,
+ *   net?: import('../traffic/net.js').TrafficNet | null,
  *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
  *   fooled?: (a: any) => boolean,
  *   clearPair?: ((aId: number | string, bId: number | string) => boolean) | null,
@@ -80,11 +121,20 @@ export function buildScene(state) {
   const pz = p.z;
   const pPoint = { x: px, y: py, z: pz };
   const clearFn = state.clear || null;
+  const rawAgents = state.agents || [];
+  /** @type {Map<number, number>} */
+  const raceLeader = new Map();
+  for (const a of rawAgents) {
+    if (!activeAgent(a) || !a.race || a.race.done) continue;
+    const rem = remaining(a);
+    const best = raceLeader.get(a.race.id);
+    if (best === undefined || rem < best) raceLeader.set(a.race.id, rem);
+  }
   /** @type {import('./arsenal.js').CarEntry[]} */
   const cars = [];
   /** @type {Map<number | string, { x: number, y: number, z: number }>} */
   const pts = new Map();
-  for (const a of state.agents || []) {
+  for (const a of rawAgents) {
     if (!activeAgent(a)) continue;
     if (Math.hypot(a.x - px, a.z - pz) > ARSENAL_RANGE) continue;
     const ay = a.y ?? 0;
@@ -92,7 +142,11 @@ export function buildScene(state) {
     pts.set(a.id, pt);
     const clear = clearFn ? !!clearFn(pt, pPoint) : true;
     const kindId = a.kind?.id ?? '';
+    const racer = kindId.startsWith('rv-') && !a.empty;
     const quarry = a.quarry != null ? (typeof a.quarry === 'object' ? a.quarry.id : a.quarry) : null;
+    const raceId = a.race && !a.race.done ? a.race.id : null;
+    const raceGap = raceId != null ? Math.max(0, remaining(a) - (raceLeader.get(raceId) ?? 0)) : 0;
+    const straight = racer && state.net ? straightRoadAhead(a, state.net) : undefined;
     cars.push({
       id: a.id,
       x: a.x,
@@ -102,11 +156,15 @@ export function buildScene(state) {
       yaw: a.yaw ?? 0,
       mass: a.kind?.mass ?? 1500,
       unit: !!a.kind && isUnit(a.kind),
-      racer: kindId.startsWith('rv-') && !a.empty,
+      racer,
       kind: kindId,
       slot: slotRoleOf(a),
       clear,
       hostile: Math.max(0, a.hostile ?? 0),
+      hunts: !!a.hunts,
+      raceId,
+      raceGap,
+      ...(straight !== undefined ? { straight } : {}),
       quarry,
       chasedBy: a.chasedBy ?? null,
       fooled: !!state.fooled?.(a),
@@ -172,9 +230,10 @@ export function buildScene(state) {
  * @param {number} heat
  * @param {number | string | null} duelId
  * @param {import('./arsenal.js').ChargeView | null | undefined} charge
+ * @param {import('./arsenal.js').AiWeaponId} [readyWeapon]
  * @returns {{ weapon: import('./arsenal.js').AiWeaponId, side: 'police' | 'racer', progress: number, timeLeft: number } | null}
  */
-export function armedTagInfo(agent, heat, duelId, charge) {
+export function armedTagInfo(agent, heat, duelId, charge, readyWeapon) {
   if (!activeAgent(agent)) return null;
   if (agent.kind && isUnit(agent.kind)) {
     const chasing = !!agent.pursuit && agent.pursuit !== 'search';
@@ -199,13 +258,14 @@ export function armedTagInfo(agent, heat, duelId, charge) {
     return null;
   }
   if (isRacerAgent(agent)) {
-    const hostile = (duelId != null && agent.id === duelId) || (agent.hostile ?? 0) > 0;
+    const hostile = !!agent.hunts || (duelId != null && agent.id === duelId) || (agent.hostile ?? 0) > 0;
     if (!hostile) return null;
+    const active = charge && charge.by === 'racer' ? charge : null;
     return {
-      weapon: racerWeaponOf(agent.id),
+      weapon: active ? active.kind : (readyWeapon ?? racerWeaponOf(agent.id)),
       side: 'racer',
-      progress: charge && charge.by === 'racer' ? charge.progress : 0,
-      timeLeft: charge && charge.by === 'racer' ? charge.timeLeft : 0,
+      progress: active ? active.progress : 0,
+      timeLeft: active ? active.timeLeft : 0,
     };
   }
   return null;
@@ -453,6 +513,12 @@ export function setBars(arsenal, bars) {
   return arsenal.bars;
 }
 
+/** A racer the player shot shoots back, and what becomes of them in the next seconds is the player's doing. @param {any} a @param {number} time */
+function anger(a, time) {
+  a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+  a.playerHitAt = time;
+}
+
 /**
  * Applies all Arsenal effects from one step onto `sim`, `playerState` and `helis`.
  * Returns any `fx` entries for the renderer and audio layers.
@@ -484,8 +550,18 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       applyPlayerBlast(playerState, e);
       continue;
     }
+    if (e.type === 'playerScrap') {
+      if (playerState) {
+        if (playerState.hull !== undefined) blow(playerState, e.hull);
+        applyPlayerMotion(playerState, e);
+      }
+      continue;
+    }
     if (e.type === 'playerPush') {
       applyPlayerMotion(playerState, e);
+      continue;
+    }
+    if (e.type === 'oil') {
       continue;
     }
     if (e.type === 'heliBlind') {
@@ -511,7 +587,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       a.stallTime = Math.max(a.stallTime ?? 0, e.time);
       a.brake = 0;
       if (fromPlayer && isUnit(a.kind) && !a.destroyed) a.playerHitAt = sim.time;
-      if (fromPlayer && isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+      if (fromPlayer && isRacerAgent(a)) anger(a, sim.time);
     } else if (e.type === 'push') {
       a.vx += e.dvx;
       a.vz += e.dvz;
@@ -521,7 +597,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       // The wave gets under a car: it lifts it as a hit of twice the push would, unless `lift` sets it.
       if (a.kind) launch(a, e.lift ?? Math.hypot(e.dvx, e.dvz) * 2, a.kind.mass, e.dvx * Math.cos(a.yaw) - e.dvz * Math.sin(a.yaw), 0);
       if (fromPlayer) {
-        if (isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+        if (isRacerAgent(a)) anger(a, sim.time);
         if (e.damage > 0) damageUnit(sim, a, e.damage);
       }
     } else if (e.type === 'slow') {
@@ -531,11 +607,13 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       a.yawRate += e.spin;
       knockAgent(a);
       if (fromPlayer) {
-        if (isRacerAgent(a)) a.hostile = Math.max(a.hostile ?? 0, RACER_WEAPONS.hostileTime);
+        if (isRacerAgent(a)) anger(a, sim.time);
         if (e.damage > 0) damageUnit(sim, a, e.damage);
       }
     } else if (e.type === 'damage') {
       if (fromPlayer && e.damage > 0) damageUnit(sim, a, e.damage);
+    } else if (e.type === 'turbo') {
+      a.turbo = e.phase ? { phase: e.phase, factor: e.factor, left: e.time } : null;
     }
   }
 

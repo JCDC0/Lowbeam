@@ -56,6 +56,12 @@ const DUST_LIGHT = [0.68, 0.64, 0.56];
 const DUST_DARK = [0.38, 0.35, 0.31];
 const DARK = [0.06, 0.055, 0.06];
 const DARK_SOOT = [0.035, 0.035, 0.04];
+const TURBO_CORE = [2.5, 2.1, 1.4];
+const TURBO_ORANGE = [2.1, 0.95, 0.2];
+const TURBO_RED = [1.5, 0.28, 0.04];
+const _tSmoke = { x: 0, y: 0, z: 0, vx: 0, vy: 0.4, vz: 0, life: 0.7, s0: 0.22, s1: 0.95, alpha: 0.62, c0: DARK, c1: GREY, spread: 0.14, groundY: 0, drag: 2 };
+const _tFire = { x: 0, y: 0, z: 0, vx: 0, vy: 0.15, vz: 0, life: 0.14, w0: 0.24, w1: 0.1, h0: 0.34, h1: 0.14, alpha: 0.95, tint: TURBO_ORANGE, spread: 0.08, groundY: 0 };
+const _tEmber = { x: 0, y: 0, z: 0, vx: 0, vy: 0.6, vz: 0, life: 0.26, size: 0.07, color: TURBO_RED, spread: 0.14 };
 
 /** Up to 2 nearest active fires `{ x, y, z, power }` mirrored from the active `DamageFx`. @type {{ x: number, y: number, z: number, power: number }[]} */
 export const fires = [];
@@ -813,6 +819,53 @@ export class DamageFx {
         const fade = age < BURN_PEAK ? 1 : 1 - 0.6 * ((age - BURN_PEAK) / (BURN_END - BURN_PEAK));
         this._light(a.x, a.y + 1.25, a.z, this._flicker(a.id, fade), dx * dx + dz * dz);
         continue;
+      }
+
+      if (a.turbo && a.mode === 'drive') {
+        const fx = Math.sin(a.yaw);
+        const fz = Math.cos(a.yaw);
+        const lx = fz;
+        const lz = -fx;
+        const px = a.x - fx * (a.kind.length * 0.52) - lx * (a.kind.width * 0.26);
+        const pz = a.z - fz * (a.kind.length * 0.52) - lz * (a.kind.width * 0.26);
+        const py = a.y + 0.32;
+        if (a.turbo.phase === 'charge') {
+          seen.add(a.id);
+          let owed = (this.owed.get(a.id) || 0) + 18 * dt;
+          while (owed >= 1) {
+            owed -= 1;
+            _tSmoke.x = px; _tSmoke.y = py; _tSmoke.z = pz;
+            _tSmoke.vx = a.vx * 0.35 - fx * 3;
+            _tSmoke.vz = a.vz * 0.35 - fz * 3;
+            _tSmoke.groundY = a.y;
+            this.puffs.smoke(_tSmoke);
+          }
+          this.owed.set(a.id, owed);
+        } else if (a.turbo.phase === 'burst') {
+          seen.add(a.id);
+          let owed = (this.owed.get(a.id) || 0) + 46 * dt;
+          while (owed >= 1) {
+            owed -= 1;
+            const hot = owed < 0.5;
+            _tFire.x = px - fx * (hot ? 0.08 : 0.38);
+            _tFire.y = py;
+            _tFire.z = pz - fz * (hot ? 0.08 : 0.38);
+            _tFire.vx = a.vx * 0.65 - fx * 9;
+            _tFire.vz = a.vz * 0.65 - fz * 9;
+            _tFire.tint = hot ? TURBO_CORE : TURBO_ORANGE;
+            _tFire.groundY = a.y;
+            this.puffs.fire(_tFire);
+            if (hot) {
+              _tEmber.x = px - fx * 0.28;
+              _tEmber.y = py;
+              _tEmber.z = pz - fz * 0.28;
+              _tEmber.vx = a.vx * 0.5 - fx * 11;
+              _tEmber.vz = a.vz * 0.5 - fz * 11;
+              this.puffs.ember(_tEmber);
+            }
+          }
+          this.owed.set(a.id, owed);
+        }
       }
 
       if (!isUnit(a.kind)) continue;

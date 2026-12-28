@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.82.0 (2026-12-28)
+
+What Jc's second playtest found, second half (`tasks/P36-1-second-playtest.md`, Part B).
+
+- A pursuit's bounty is no money any more but the wanted value, a price on the player's head. The higher it is, the more racers come to collect it, three at a time at most. One the player wrecks drops a quarter of it as coins; one that wrecks the player takes all of it. Lying low in a hideout wipes it.
+- Heat goes to 10. Every level has more police, more of the strong ones, faster backup, more helicopter drops and roadblocks. An escape cools it to 5.
+- Racers use turbo, oil, jammer, chain arc and scrap besides EMP, shockwave and mines, against the player, the police and each other.
+- LOADOUT (I) in every garage, pit and hideout: the camera glides to the car, each weapon and powerup says what it does now, and can be sold. Hideouts offer four things a day.
+- Hunters are red on the minimap and the map.
+- Balance, measured in scripted chases (`node tools/balancebench.mjs`): mines do 15 % less, RADIO BURST reaches farther and hits harder, SCRAP STORM does nearly twice as much. Both were hardly better than no weapon at all.
+
 ## 0.81.0 (2026-12-28)
 
 What Jc's second playtest found, first half (`tasks/P36-1-second-playtest.md`, Part A).

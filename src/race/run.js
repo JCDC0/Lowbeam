@@ -147,6 +147,20 @@ export class Run {
     /** Whether PHOENIX CHASSIS has been used up. */
     this.rose = from.rose === true;
     this.dropped = int(from.dropped);
+    /** Hideout shop day counter (advances after each pursuit, race or job) and slots bought today. */
+    this.day = int(from.day);
+    this.shopDay = int(from.shopDay, this.day);
+    /** @type {Record<string, number[]>} */
+    this.shop = {};
+    if (from.shop && typeof from.shop === 'object' && !Array.isArray(from.shop) && this.shopDay === this.day) {
+      for (const [k, list] of Object.entries(from.shop)) {
+        if (!Array.isArray(list)) continue;
+        const clean = [...new Set(list.filter((n) => Number.isInteger(n) && n >= 0 && n < 16))];
+        if (clean.length) this.shop[k] = clean;
+      }
+    } else {
+      this.shopDay = this.day;
+    }
     /** What the case has stopped on, until it is taken or rejected. @type {Prize | null} */
     this.prize = null;
     this.count = 0;
@@ -310,7 +324,7 @@ export class Run {
     return p;
   }
 
-  /** What the bank pays more for the items the player carries. */
+  /** What a wrecked hunter pays more for the items the player carries. */
   payout() {
     return 1 + Math.min(0.5, 0.02 * this.count);
   }
@@ -329,8 +343,18 @@ export class Run {
     this.sync();
   }
 
+  /** Advances the hideout shop day and clears today's purchased slots. */
+  nextDay() {
+    this.day++;
+    this.shopDay = this.day;
+    this.shop = {};
+  }
+
   save() {
-    const { seed, stacks, found, luck, slots, queue, opened, dry, rose, dropped } = this;
-    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, dropped, oily: this.oily, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck, oily: this.prize.oily } };
+    const { seed, stacks, found, luck, slots, queue, opened, dry, rose, dropped, day, shopDay, shop } = this;
+    /** @type {Record<string, number[]>} */
+    const savedShop = {};
+    for (const [k, list] of Object.entries(shop)) if (list.length) savedShop[k] = [...list];
+    return { v: 3, seed, stacks: { ...stacks }, found: { ...found }, luck, slots: slots.map((s) => s && { ...s }), queue: [...queue], opened, dry: { ...dry }, rose, dropped, oily: this.oily, day, shopDay, shop: savedShop, prize: this.prize && { box: this.prize.box, heat: this.prize.heat, luck: this.prize.luck, oily: this.prize.oily } };
   }
 }

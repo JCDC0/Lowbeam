@@ -286,7 +286,7 @@ export function layoutPursuit(view) {
   if (!view) return null;
   const state = view.state || 'pursuit';
   const stateText = state.toUpperCase();
-  const heat = Math.max(1, Math.min(5, view.heat || 1));
+  const heat = Math.max(1, Math.min(10, view.heat || 1));
   const isCooldown = state === 'cooldown';
   const isTerminal = state === 'busted' || state === 'escaped';
 
@@ -431,7 +431,7 @@ export function pursuitHud(parent) {
   rightEl.innerHTML = `
     <div class="ph-bounty-block">
       <div class="ph-bounty-val heavy">¥ 0</div>
-      <div class="ph-bounty-lbl">PURSUIT BOUNTY</div>
+      <div class="ph-bounty-lbl">WANTED VALUE</div>
     </div>
     <div class="ph-tally">${TALLIES.map(tallyHtml).join('')}</div>
     <div class="ph-time">00:00:00</div>

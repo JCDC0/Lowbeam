@@ -9,6 +9,8 @@ Four versions, in this order. Roads come before HANAMACHI, or its houses would h
 | 0.83.0 | Part C, wider roads | Claude the map, one lane the markings and audits |
 | 0.84.0 | Part D, HANAMACHI (`P34-8-hanamachi.md`) | lanes the houses and the street, Claude the landmark |
 
+**Built in 0.82.0, with these changes.** Lying low wipes the wanted value and leaves the heat (Jc, 0.65.0). A shop offer that raises a weapon costs the levels it gains, and a powerup sells by its power without steps, or buying and selling made money. Shop stock holds no OIL BURNER. Balance by `tools/balancebench.mjs`: mines weaker, RADIO BURST and SCRAP STORM stronger. Seen in the game: the loadout; not seen: a hunter at work, the racers with their new weapons, heat 6 to 10.
+
 **What Jc decided (asked on 2026-12-28).** The wanted value: hunters pay (Part B1). Roads: town streets two lanes each way but wider, main roads three each way.
 
 ## Part A: 0.81.0

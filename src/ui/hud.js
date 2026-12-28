@@ -333,9 +333,9 @@ export class Hud {
     this.gainEl.classList.add('pop');
   }
 
-  /** The bounty not banked yet, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */
+  /** The wanted value, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */
   atRisk(yen, multiplier) {
-    this.text(this.atRiskEl, 'atRisk', yen ? `AT RISK ¥ ${yen.toLocaleString('en-US')}, NEXT x${multiplier}` : '');
+    this.text(this.atRiskEl, 'atRisk', yen ? `WANTED ¥ ${yen.toLocaleString('en-US')}, NEXT x${multiplier}` : '');
   }
 
   /**

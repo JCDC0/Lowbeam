@@ -74,12 +74,12 @@ test('ramming a police car starts a pursuit at once', () => {
   assert.equal(h.update(1 / 30, { hitPolice: true }), true);
 });
 
-test('heat climbs a level for every HEAT_STEP of pursuit and tops out at five', () => {
+test('heat climbs a level for every HEAT_STEP of pursuit, faster from five on, and tops out at ten', () => {
   const h = new Heat();
   h.startPursuit();
   for (let t = 0; t < HEAT_STEP + 1; t += 1 / 30) h.update(1 / 30, { pursuit: true });
   assert.equal(h.level, 2, 'one step of pursuit is heat 2');
-  for (let t = 0; t < 60 * 10; t += 1 / 30) h.update(1 / 30, { pursuit: true });
+  for (let t = 0; t < 60 * 18; t += 1 / 30) h.update(1 / 30, { pursuit: true });
   assert.equal(h.level, HEAT_MAX, 'a long pursuit pins the heat at the top');
   assert.ok(h.value < HEAT_MAX + 1, 'and never past it');
   assert.ok(h.pursuitTime > 600, `pursuit clock ${h.pursuitTime}`);

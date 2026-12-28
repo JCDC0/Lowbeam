@@ -54,6 +54,7 @@ import { NitrousEarn } from './vehicles/nitrous-earn.js';
 import { HideoutDoors } from './world/doors.js';
 import { DoorsView } from './world/doors-view.js';
 import { BountyBank } from './race/bank.js';
+import { bountyShare, Hunters, huntersFor } from './race/hunters.js';
 import { Boxes, FIRST_WEAPON } from './race/boxes.js';
 import { BoxView } from './race/box-view.js';
 import { RARITIES, RUSH_TIME } from './race/items.js';
@@ -206,7 +207,7 @@ const FIRST_WORDS = [
   [3, (k) => `${k('throttle')} ${k('left')} ${k('brake')} ${k('right')}  DRIVE   ${k('handbrake')}  HANDBRAKE   ${k('nitrous')}  NITROUS`],
   [11, (k) => `STOP IN AN AMBER RING FOR A COURIER JOB   ${k('map')}  MAP`],
   [19, (k) => `RED CASES ON THE MAP, RACES AND JOBS GIVE WEAPONS   ${k('bonus')}  TAKES WHAT A CASE SHOWS`],
-  [27, () => 'OUTRUN THE POLICE, THEN BANK THE BOUNTY IN A HIDEOUT'],
+  [27, () => 'ESCAPES RAISE YOUR WANTED VALUE: RACERS HUNT YOU FOR IT, AND PAY WHEN WRECKED'],
 ];
 
 /** Liters in the tank of a car that was towed, at least. */
@@ -279,7 +280,7 @@ export class Drive {
     this.undercoverAgents = new Map();
     this.undercoverProvoke = false;
     this.minimap = new Minimap(hud.mapSlot, world.ground, undefined, () => this.raceRoute() ?? /** @type {any} */ (globalThis).window?.__lowbeam?.getRoute?.() ?? null, undefined,
-      () => this.breakers.list, () => (this.races.joined ? this.races.active?.cars.filter((a) => a.mode !== 'wreck' && a.fade > 0) ?? [] : []));
+      () => this.breakers.list, () => [...(this.races.joined ? this.races.active?.cars.filter((a) => a.mode !== 'wreck' && a.fade > 0) ?? [] : []), ...this.traffic.agents.filter((a) => a.hunts && a.mode !== 'wreck' && a.fade > 0)]);
     this.rig = new CameraRig(stage.camera, store.get('cameraView', 'chase'));
     /** @type {Car | null} */
     this.car = null;
@@ -292,8 +293,9 @@ export class Drive {
     this.told = store.get('told', store.get('money', null) === null ? 0 : FIRST_WORDS.length);
     this.driven = 0;
     this.money = store.get('money', ECONOMY.startMoney);
-    /** The bounty at risk until the player banks it at a hideout (race/bank.js). */
+    /** The wanted value (race/bank.js), and the racers who come for it. */
     this.bank = new BountyBank(store.get('atRisk', null));
+    this.hunters = new Hunters();
     /** The items and weapons of this run (race/run.js). */
     this.run = new Run(store.get('run', null), Math.floor(Math.random() * 2 ** 31));
     /** The heat of the pursuit that is on, 0 without one, also in the save. */
@@ -423,6 +425,8 @@ export class Drive {
     world.shadows.movers.add(this.boxView.group);
     /** Meters since the last drop of oil: the player's (0) and the hurt units'. @type {Map<number, number>} */
     this.oilRun = new Map();
+    /** Meters since the last oil trail drop for each racer using oil. @type {Map<number | string, number>} */
+    this.racerOilRun = new Map();
     /** Meters since the exhaust dripped and OIL TRAIL poured, seconds the player's tires stay oily, and what the turbo was doing. */
     this.dripRun = 0;
     this.pourRun = 0;
@@ -912,9 +916,10 @@ export class Drive {
         this.bank.escape(e.bounty);
         const { heat, time, disabled } = e.report;
         if (Math.floor(heat) >= EARNS.black) this.earnBox('black');
-        else if (e.bounty >= EARNS.bounty[Math.round(heat)] || (!disabled && time >= EARNS.clean)) this.earnBox('parts');
+        else if (e.bounty >= EARNS.bounty[Math.min(EARNS.bounty.length - 1, Math.round(heat))] || (!disabled && time >= EARNS.clean)) this.earnBox('parts');
       } else if (e.type === 'busted') {
         lost = this.bank.take();
+        this.dropHunters();
         this.endRun();
       }
       if (e.type === 'spiked' && !this.overSpikes(e.strip)) continue;
@@ -978,7 +983,7 @@ export class Drive {
   /**
    * The banner for what the police just did, and the hit of a unit taken out.
    * @param {{ type: string, [k: string]: any }} e
-   * @param {number} [lost] the yen at risk a bust just took
+   * @param {number} [lost] the wanted value a bust just ended
    */
   policeEvent(e, lost = 0) {
     if (e.type === 'start' && this.suppressStartBanner) return;
@@ -1014,7 +1019,7 @@ export class Drive {
       roadblock: ['ROADBLOCK AHEAD', { sub: e.spikes ? 'SPIKE STRIP' : '', tone: 'bad' }],
       roadblockDodged: ['ROADBLOCK DODGED', { tone: 'good' }],
       spiked: ['TIRES SPIKED', { sub: 'GET TO A GARAGE', tone: 'bad' }],
-      escaped: ['ESCAPED', { sub: `${pursuitClockText(escapeTime)}   ${yen(this.bank.carried)} AT RISK, BANK IT AT A HIDEOUT`, tone: 'good', seconds: 5 }],
+      escaped: ['ESCAPED', { sub: `${pursuitClockText(escapeTime)}   WANTED FOR ${yen(this.bank.carried)}`, tone: 'good', seconds: 5 }],
       busted: ['BUSTED', { sub: `FINE ${yen(Math.min(e.fine, this.money))}${lost ? `, LOST ${yen(lost)}` : ''}`, tone: 'bad', seconds: 5 }],
       heliLeaving: ['CHOPPER BREAKING OFF', { sub: 'LOW ON FUEL', tone: 'good' }],
       heliBack: ['CHOPPER BACK', { sub: 'REFUELED', tone: 'police' }],
@@ -1055,7 +1060,7 @@ export class Drive {
 
   /**
    * The pursuit ended. Busted: the fine is already taken, the car is towed to the nearest police
-   * station, the tires and engine fixed. Escaped: the bounty is already in the bank. The banner says
+   * station, the tires and engine fixed. Escaped: the bounty is already on the wanted value. The banner says
    * which; the rap sheet grows either way.
    * @param {any} r the pursuit report
    */
@@ -1070,6 +1075,8 @@ export class Drive {
     sheet.disabled = Math.max(sheet.disabled, r.disabled);
     sheet.destroyed = (sheet.destroyed || 0) + r.disabled;
     store.set('rapSheet', sheet);
+    this.run.nextDay();
+    this.saveRun();
     if (r.result === 'busted') {
       this.rally?.abort();
       this.endRally();
@@ -1215,6 +1222,42 @@ export class Drive {
     audio.weapon('scrap');
   }
 
+  /** Drops racer oil trail segments into `OilSlicks` using the same spacing rule as the player's oil trail. @param {number} dt @param {any} a @param {any} e */
+  pourRacerOil(dt, a, e) {
+    const yaw = a ? a.yaw : e.yaw;
+    const speed = a ? Math.max(0, a.speed) : Math.max(0, e.speed ?? 0);
+    const x = a ? a.x : e.x;
+    const y = a ? a.y : this.car.state.y;
+    const z = a ? a.z : e.z;
+    const run = (this.racerOilRun.get(e.id) ?? DRIP.pour) + Math.max(4, speed) * dt;
+    const back = (a?.kind?.length ?? 4.5) * 0.5 + e.width * 0.7;
+    const [sx, sz] = [Math.sin(yaw), Math.cos(yaw)];
+    let rem = run;
+    for (; rem >= DRIP.pour; rem -= DRIP.pour) {
+      const at = back + rem - DRIP.pour;
+      this.oil.drop(x - sx * at, y, z - sz * at, e.width, 1, e.hold, 'racer');
+    }
+    this.racerOilRun.set(e.id, rem);
+  }
+
+  /** Visual fan of steel and sound when a racer fires scrap. @param {any} s @param {any} racer @param {any} e */
+  throwRacerScrap(s, racer, e) {
+    const yaw = racer ? racer.yaw : 0;
+    const ox = racer ? racer.x : e.x;
+    const oy = racer ? racer.y : s.y;
+    const oz = racer ? racer.z : e.z;
+    const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
+    const base = racer ? Math.hypot(racer.vx, racer.vz) : 0;
+    for (let i = 0; i < 9; i++) {
+      const ang = (Math.random() - 0.5) * 0.7;
+      const v = base + 26 + 14 * Math.random();
+      this.debris.part('scrap', { x: ox + fx * 2.3, y: oy + 0.7, z: oz + fz * 2.3 }, { x: Math.sin(yaw + ang) * v, y: 1.4 + 2.2 * Math.random(), z: Math.cos(yaw + ang) * v }, { x: 9, y: 6, z: 11 }, 0x6a6e78);
+    }
+    const d = Math.hypot(ox - s.x, oy - s.y, oz - s.z);
+    if (d < 30) this.bump(3.5);
+    audio.weapon('scrap', undefined, { d, pan: panOf(s, ox, oz), seen: this.soundClear(ox, oy, oz, s) });
+  }
+
   /** The line of this weapon on the skill bar flashes. @param {import('./weapons/arsenal.js').WeaponId} id */
   fired(id) {
     const slot = this.arsenal.slots.indexOf(id);
@@ -1319,6 +1362,8 @@ export class Drive {
       if (e.place === 1) this.earnBox('weapon');
       if (e.place === 1) audio.stinger('won');
       else audio.beep('go');
+      this.run.nextDay();
+      this.saveRun();
     }
     this.finishView.show(this.races.joined ? this.races.active?.route ?? null : null);
   }
@@ -1450,6 +1495,7 @@ export class Drive {
     this.lastLockPos = null;
     this.lastLockTimer = 0;
     this.mineViews.length = 0;
+    this.racerOilRun.clear();
     this._tags = [];
     this._reticle = null;
     this.lastEvents = null;
@@ -1523,6 +1569,7 @@ export class Drive {
       rally: !!this.rally,
       duel: this.duelAgent ? this.duelAgent.id : null,
       duelTime: this.duel ? this.duel.time : 0,
+      net: this.trafficNet,
       clear: (a, b) => clearLine(a, b, this.solid, this.world.ground.roads),
       fooled: (a) => this.traffic.fooled(a),
     });
@@ -1571,6 +1618,10 @@ export class Drive {
     for (const e of effects) {
       if (e.type === 'stall' && (e.by === undefined || e.by === 'player')) empTarget = byId.get(e.id) || null;
       else if (e.type === 'heliBlind' && typeof e.id === 'number') blindTarget = activeHelis[e.id] || null;
+      else if (e.type === 'oil') this.pourRacerOil(dt, byId.get(e.id), e);
+    }
+    if (this.racerOilRun.size) {
+      for (const id of this.racerOilRun.keys()) if (!effects.some((e) => e.type === 'oil' && e.id === id)) this.racerOilRun.delete(id);
     }
 
     const groundAt = (x, z) => this.world.ground.at(x, z, this.world.ground.roads.hasBores && this.world.ground.roads.boreAt(x, z, s.y) ? s.y : s.y + 1).h;
@@ -1673,15 +1724,37 @@ export class Drive {
       } else if (e.kind === 'ghost') {
         this.fired('ghost');
       } else if (e.kind === 'scrap') {
-        this.fired('scrap');
-        this.throwScrap(s, e.load ?? 0);
+        if (e.by === 'player') {
+          this.fired('scrap');
+          this.throwScrap(s, e.load ?? 0);
+        } else {
+          const racer = e.from != null ? byId.get(e.from) : null;
+          this.throwRacerScrap(s, racer, e);
+        }
+      } else if (e.kind === 'scrapCharge') {
+        const racer = e.from != null ? byId.get(e.from) : null;
+        if (racer) {
+          const ry = racer.y ?? groundAt(e.x, e.z);
+          this.damageFx.scrape(racer.x + Math.sin(racer.yaw) * 2.1, ry + 0.5, racer.z + Math.cos(racer.yaw) * 2.1, racer.vx * 0.4, racer.vz * 0.4);
+          audio.weapon('scrapRattle', undefined, { d: Math.hypot(racer.x - s.x, ry - s.y, racer.z - s.z), pan: panOf(s, racer.x, racer.z), seen: this.soundClear(racer.x, ry, racer.z, s) });
+        }
+      } else if (e.kind === 'racerOil') {
+        const oy = groundAt(e.x, e.z);
+        audio.weapon('oil', undefined, { d: Math.hypot(e.x - s.x, oy - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, oy, e.z, s) });
       } else if (e.kind === 'dump') {
         this.fired('dump');
       } else if (e.kind === 'oil') {
         this.fired('oil');
       } else if (/** @type {string} */ (e.kind) === 'jammer') {
-        this.fired('jammer');
-        this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: this.arsenal.num('jammer').duration });
+        if (e.by === 'player') {
+          this.fired('jammer');
+          this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: this.arsenal.num('jammer').duration });
+        } else {
+          const racer = e.from != null ? byId.get(e.from) : null;
+          const ry = racer ? racer.y : groundAt(e.x, e.z);
+          this.weaponFx.fx('jammer', e.x, ry, e.z, { by: 'racer', follow: racer || null, time: RACER_WEAPONS.jammer.duration });
+          audio.weapon('racerJam', undefined, { d: Math.hypot(e.x - s.x, ry - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, ry, e.z, s) });
+        }
       } else if (e.kind === 'shockwaveCharge') {
         const actor = (e.from != null ? byId.get(e.from) : null) || (e.by === 'police' ? findRhino(e.x, e.z) : null);
         const ay = actor ? actor.y : groundAt(e.x, e.z);
@@ -1717,7 +1790,7 @@ export class Drive {
     const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
     audio.empLock(!!activeLock, this.arsenal.num('emp').lockTime, activeLock?.progress);
 
-    if (view.threat?.kind === 'emp') {
+    if (view.threat?.kind === 'emp' || view.threat?.kind === 'chain') {
       this.threatTickTimer -= dt;
       if (this.threatTickTimer <= 0) {
         const freq = (this.threatTone & 1) ? 660 : 880;
@@ -1725,6 +1798,15 @@ export class Drive {
         audio.threatTick(freq);
         const hz = 4 + 6 * Math.min(1, Math.max(0, view.threat.progress));
         this.threatTickTimer = 1 / hz;
+      }
+    } else if (view.threat?.kind === 'scrap') {
+      this.threatTickTimer -= dt;
+      if (this.threatTickTimer <= 0) {
+        const from = byId.get(view.threat.from);
+        const d = from ? Math.hypot(from.x - s.x, from.y - s.y, from.z - s.z) : 12;
+        audio.weapon('scrapRattle', undefined, { d, pan: from ? panOf(s, from.x, from.z) : 0, seen: true });
+        if (from) this.damageFx.scrape(from.x + Math.sin(from.yaw) * 2.1, from.y + 0.5, from.z + Math.cos(from.yaw) * 2.1, from.vx * 0.4, from.vz * 0.4);
+        this.threatTickTimer = 0.16;
       }
     } else {
       this.threatTickTimer = 0;
@@ -1790,7 +1872,7 @@ export class Drive {
     for (const a of this.traffic.agents) {
       const dist = Math.hypot(a.x - s.x, a.z - s.z);
       if (dist > 70) continue;
-      const info = armedTagInfo(a, heat, duelId, chargeById.get(a.id));
+      const info = armedTagInfo(a, heat, duelId, chargeById.get(a.id), this.arsenal.tagWeapon(a.id));
       if (!info) continue;
       const p = this.projectPoint(a.x, a.y + (a.kind.height ?? 1.4) + 0.9, a.z);
       if (!p) continue;
@@ -1863,7 +1945,7 @@ export class Drive {
       this.weaponFx.aim(0, 'player', lock.progress, x, s.y + 0.65, z, at.x, at.y, at.z);
     }
     const threat = view?.threat;
-    const from = threat?.kind === 'emp' ? this.traffic.agents.find((a) => a.id === threat.from) : null;
+    const from = (threat?.kind === 'emp' || threat?.kind === 'chain') ? this.traffic.agents.find((a) => a.id === threat.from) : null;
     if (threat && from) {
       const [x, z] = this.edgeToward(from, from.kind, s);
       this.weaponFx.aim(1, threat.by ?? 'police', threat.progress, x, from.y + 0.65, z, s.x, s.y + 0.8, s.z);
@@ -1999,7 +2081,7 @@ export class Drive {
     const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
     launch(/** @type {any} */ (body), Math.min(26, hit + 4), this.car.spec.mass, side || (body.id % 2 ? 4 : -4), 0);
     s.hop = body.hop;
-    this.banner('TOTALED', { sub: this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY', tone: 'bad', seconds: 3.5 });
+    this.banner('TOTALED', { sub: this.claimWanted(s) || (this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY'), tone: 'bad', seconds: 3.5 });
     this.dropDuel();
     if (this.rally) {
       this.rally.abort();
@@ -2141,7 +2223,7 @@ export class Drive {
         if (k > 0.25 && held > 2) a.oilSpin = a.oilUntil;
         const slick = this.traffic.time < (a.oilSpin ?? 0);
         if (k > 0.25 && held <= DRIP.hold) this.traffic.slip(a, 0, true);
-        if (((k > 0.25 && held > DRIP.hold) || slick) && this.traffic.slip(a, Math.max(k, slick ? 0.45 : 0)) && isUnit(a.kind) && a.pursuit) a.playerHitAt = this.traffic.time;
+        if (((k > 0.25 && held > DRIP.hold) || slick) && this.traffic.slip(a, Math.max(k, slick ? 0.45 : 0)) && isUnit(a.kind) && a.pursuit && this.oil.by !== 'racer') a.playerHitAt = this.traffic.time;
       }
     }
     for (const id of this.oilRun.keys()) if (id && !this.traffic.agents.some((a) => a.id === id)) this.oilRun.delete(id);
@@ -2451,6 +2533,8 @@ export class Drive {
     if (e.type === 'done' || e.type === 'failed') {
       this.guide?.to(null);
       store.set('jobs', this.jobs.save());
+      this.run.nextDay();
+      this.saveRun();
     }
   }
 
@@ -2474,7 +2558,7 @@ export class Drive {
     };
   }
 
-  /** A page closed or loaded again in a pursuit is a bust (Jc), or it would save the run, the bounty at risk and the fine. */
+  /** A page closed or loaded again in a pursuit is a bust (Jc), or it would save the run and the fine. */
   payForLeaving() {
     const heat = Number(store.get('chased', 0));
     if (!(heat > 0)) return '';
@@ -2490,7 +2574,7 @@ export class Drive {
     return `YOU LEFT IN A PURSUIT, FINE ¥${fine.toLocaleString('en-US')}`;
   }
 
-  /** What is owed for a drive left through the menu: the fine of a bust (and the bounty at risk) in a pursuit, the tow of a wreck. */
+  /** What is owed for a drive left through the menu: the fine of a bust in a pursuit, the tow of a wreck. */
   settle() {
     const s = this.car?.state;
     const { pursuit } = this.police;
@@ -2558,6 +2642,7 @@ export class Drive {
     for (const p of this.steamPuffs) this.damageFx.puffs.killSmoke(p.slot);
     this.steamPuffs.length = 0;
     this.cash.clear();
+    this.hunters.reset();
     this.boxes.clear();
     if (!this.parked) {
       const lots = lotSlots(this.world.scatter.buildings);
@@ -2569,6 +2654,7 @@ export class Drive {
     }
     this.parked.clear();
     this.oilRun.clear();
+    this.racerOilRun.clear();
     this.bay = null;
     this.baySeen = false;
     this.garageAt = -Infinity;
@@ -2690,6 +2776,8 @@ export class Drive {
       this.duelEnd = 'YOU LOSE';
     }
     this.duelEndTimer = 3;
+    this.run.nextDay();
+    this.saveRun();
   }
 
   /** The duel is off, and nobody won. */
@@ -2824,6 +2912,8 @@ export class Drive {
     this.money += out.prize;
     store.set('money', this.money);
     this.rallyEndTimer = 4;
+    this.run.nextDay();
+    this.saveRun();
   }
 
   /** Advances the run one step, plays the beeps and handles the result. */
@@ -2919,20 +3009,82 @@ export class Drive {
     return null;
   }
 
-  /** At a hideout with no pursuit on, by its key: the bounty at risk is paid out. Everything else stays, weapons, items and heat (Jc, 0.65.0; until then it ended the run). */
+  /** Racers who come for the wanted value: who comes, who was wrecked and pays, who gives up. @param {number} dt @param {any} s */
+  stepHunters(dt, s) {
+    const { hunters, traffic } = this;
+    const { wrecked, gone } = hunters.step(dt, s, traffic.agents, traffic.time);
+    for (const a of wrecked) {
+      const yen = bountyShare(this.bank.carried);
+      if (!yen) continue;
+      this.bank.pay(yen);
+      store.set('atRisk', this.bank.save());
+      const coins = Math.max(1, Math.round((yen / 1000) * this.run.payout()));
+      for (let i = 0; i < coins; i++) this.cash.drop(a.x, a.y + 1.2, a.z, a.vx * 0.8, a.vz * 0.8);
+      this.banner('HUNTER DOWN', { sub: `${a.kind.name}   ¥${(coins * 1000).toLocaleString('en-US')} ON THE ROAD`, tone: 'good', seconds: 3 });
+    }
+    for (const a of gone) traffic.callOff(a);
+    // Whoever hunts is hostile, all the time.
+    for (const h of hunters.list) {
+      const a = h.agent;
+      a.hostile = Math.max(a.hostile ?? 0, 2);
+      if (h.told || h.age < 1) continue;
+      h.told = true;
+      this.banner('HUNTER', { sub: `${a.kind.name} IS AFTER YOUR ¥${this.bank.carried.toLocaleString('en-US')}`, tone: 'bad', seconds: 3 });
+    }
+    const busy = !!this.rally || !!this.duel || !!this.races.joined || !!s.totaled || !!this.bay || !!this.reel.on;
+    if (!hunters.due(dt, this.bank.carried, busy)) return;
+    const a = traffic.spawnHunter(s, 200, 420);
+    if (!a) {
+      hunters.missed();
+      return;
+    }
+    hunters.add(a);
+  }
+
+  /** There is nothing left to hunt for: whoever did drives on as an ordinary racer. */
+  dropHunters() {
+    for (const { agent } of this.hunters.list) this.traffic.callOff(agent);
+    this.hunters.reset();
+  }
+
+  /** The player's car is a wreck: a hunter who did it, or stands by, takes the whole wanted value. @param {any} s */
+  claimWanted(s) {
+    const by = this.hunters.claimant(s, this.traffic.time);
+    if (!by || !this.bank.carried) return '';
+    const yen = this.bank.take();
+    store.set('atRisk', this.bank.save());
+    this.dropHunters();
+    return `${by.kind.name} CLAIMS ¥${yen.toLocaleString('en-US')}`;
+  }
+
+  /** At a hideout with no pursuit on, by its key: the player lies low and nobody wants them any more. Everything else stays, weapons, items and heat (Jc, 0.65.0). */
   bankBounty() {
     if (!this.canBank()) return;
-    const yen = Math.round(this.bank.take() * this.run.payout());
-    this.money += yen;
-    store.set('money', this.money);
+    const yen = this.bank.take();
     store.set('atRisk', this.bank.save());
-    this.banner('BANKED', { sub: `¥${yen.toLocaleString('en-US')}   THE RUN GOES ON`, tone: 'good', seconds: 3 });
+    this.dropHunters();
+    this.banner('LYING LOW', { sub: `¥${yen.toLocaleString('en-US')} WANTED VALUE FORGOTTEN`, tone: 'good', seconds: 3 });
     this.saveRun();
   }
 
   /** Whether the player stands in a hideout with nothing going on, to save and quit. */
   canRest() {
     return !this.police.active && !this.jobs.job && !this.duel && !this.rally && !this.races.joined && !!this.lotUnder('hideout');
+  }
+
+  /** Whether the player stands in a garage lane, a pit, or a hideout with no pursuit on. */
+  canLoadout() {
+    const s = this.car?.state;
+    if (!s || s.totaled || s.speed >= 1 || this.police.active) return false;
+    if (this.duel || this.rally || this.races.joined || this.reel.on || this.reveal.slowing) return false;
+    if (this.bay && (this.bay.kind === 'garage' || this.bay.kind === 'hideout')) return true;
+    return !!this.lotUnder('hideout');
+  }
+
+  /** The hideout lot when standing in one (for the daily shop), or null in a garage or pit. */
+  loadoutLot() {
+    if (this.bay?.kind === 'hideout') return this.bay.lot;
+    return this.lotUnder('hideout')?.lot ?? null;
   }
 
   /** The hideouts let nobody in while the police are on the player (Jc): only once they search, or with no pursuit. */
@@ -2946,7 +3098,7 @@ export class Drive {
     if (this.police.active && pursuit?.pstate === 'cooldown' && this.lotUnder('hideout')) pursuit.cooldown = 1;
   }
 
-  /** Whether the player stands where the bounty at risk can be paid out. */
+  /** Whether the player stands where they can lie low, with a price on their head. */
   canBank() {
     return !this.police.active && this.bank.carried > 0 && !!this.lotUnder('hideout');
   }
@@ -3273,7 +3425,10 @@ export class Drive {
     this.hud.shot(shot.cut);
     this.inShot = true;
     try {
-      if (!shot.cut) return this.update(dt * scale);
+      if (!shot.cut) {
+        const ev = this.update(dt * scale);
+        return ev === 'pause' ? 'pause' : null;
+      }
       this.coasting = this.shotHold;
       this.coast(dt * scale);
       this.shotHold = this.coasting;
@@ -3337,7 +3492,7 @@ export class Drive {
 
   /**
    * @param {number} dt
-   * @returns {'pause' | null}
+   * @returns {'pause' | 'loadout' | null}
    */
   update(dt) {
     if (this.shot.on && !this.inShot) return this.stepTakedown(dt);
@@ -3358,6 +3513,7 @@ export class Drive {
 
     let drive = input.drive(dt);
     this.stepHiding(s);
+    if (this.canLoadout() && input.pressed('loadout')) return 'loadout';
     this.stepGarage(s);
     this.stepKey(s, drive);
     let prompt = '';
@@ -3449,8 +3605,7 @@ export class Drive {
         if (input.pressed('interact')) this.jobs.take(offer);
       }
     } else if (banking && !prompt) {
-      const yen = Math.round(this.bank.carried * this.run.payout());
-      prompt = `${this.keyOf('interact')}  BANK ¥${yen.toLocaleString('en-US')}`;
+      prompt = `${this.keyOf('interact')}  LIE LOW   WIPES ¥${this.bank.carried.toLocaleString('en-US')} WANTED`;
       if (input.pressed('interact')) this.bankBounty();
     } else if (this.jobs.job && !prompt && this.idle > 1.5 && !s.totaled) {
       const { to } = this.jobs.job;
@@ -3605,6 +3760,7 @@ export class Drive {
     this.announceRace(this.races.step(dt, this.traffic, this.raceScene()));
     this.stepRace(dt);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
+    this.stepHunters(dt, s);
     const { vx, vz } = s;
     const rival = this.duel && this.duel.state === 'running' && this.duelAgent && this.traffic.agents.includes(this.duelAgent) ? this.duelAgent : null;
     const rivalBefore = rival && Math.abs(rival.x - s.x) <= 14 && Math.abs(rival.z - s.z) <= 14 && Math.abs(rival.y - s.y) <= 2.5
@@ -3964,6 +4120,10 @@ export class Drive {
     this.hud.money(this.money);
     this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', poison: s.poison, smoke: /** @type {any} */ (s).smoke, tired: s.tired < 0.99 });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
+    if (this.canLoadout()) {
+      const tag = `${this.keyOf('loadout')}  LOADOUT`;
+      prompt = prompt ? `${prompt}   ${tag}` : tag;
+    }
     this.hud.prompt(prompt, cockpit);
     this.stepDuel(dt);
     if (this.duelEndTimer > 0) this.duelEndTimer = Math.max(0, this.duelEndTimer - dt);
@@ -4019,7 +4179,7 @@ export class Drive {
     });
     const hideWay = this.coasting !== null || this.inShot || this.races.joined || !!this.rally;
     this.wayRibbon.update(hideWay ? null : (this.guide?.info?.() ?? null), car.lerped, this.time);
-    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut() });
+    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut(), racerJam: this.weaponView?.racerJam ?? 0 });
     return null;
   }
 

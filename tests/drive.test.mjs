@@ -440,7 +440,7 @@ test('pursuit start banner names the cause and heat, and escaped report includes
     drive.bank.carried = 12345;
     drive.policeEvent({ type: 'escaped', report: { time: 75 } });
     assert.equal(banners[0].text, 'ESCAPED');
-    assert.equal(banners[0].opts.sub, '01:15:00   ¥12,345 AT RISK, BANK IT AT A HIDEOUT');
+    assert.equal(banners[0].opts.sub, '01:15:00   WANTED FOR ¥12,345');
   } finally {
     drive.banner = orig;
     drive.police.heat.value = prevHeat;
@@ -800,7 +800,7 @@ test('PHOENIX CHASSIS brings a wrecked car back once a run with half or full hul
   freshRun();
 });
 
-test('a bust ends the run, a bank pays for what is in it, and a hideout lets the player in while they only search', () => {
+test('a bust ends the run, lying low wipes the wanted value and pays nothing, and a hideout lets the player in while they only search', () => {
   freshRun({ battery: 2, magnet: 2 }, ['emp']);
   assert.equal(drive.run.payout(), 1.04);
   drive.endRun();
@@ -828,7 +828,8 @@ test('a bust ends the run, a bank pays for what is in it, and a hideout lets the
   run(0.3);
   assert.equal(drive.run.count, 1, 'standing there does not end the run');
   run(0.05, ['interact']);
-  assert.equal(drive.money - before, Math.round(carried * 1.02));
+  assert.equal(drive.money - before, 0);
+  assert.ok(carried > 0 && drive.bank.carried === 0);
   assert.equal(drive.run.count, 1, 'and the run goes on');
 });
 
@@ -914,7 +915,7 @@ test('the bank takes any car that still stands on its wheels, and leaves weapons
   drive.run.add('black');
   const { money } = drive;
   run(0.05, ['interact']);
-  assert.equal(drive.money - money, 51000, 'two percent per found item');
+  assert.equal(drive.money, money, 'the wanted value is no money');
   assert.equal(drive.run.waiting, 1);
   assert.equal(drive.owned(), '1 ITEM AND 2 WEAPONS');
   assert.ok(drive.police.level === 3, 'the police do not forget');
@@ -1077,7 +1078,7 @@ test('a new player is told the keys and what there is to do, once', () => {
     drive.traffic.agents.length = 0;
     run(0.25);
   }
-  const said = toasts.filter((t) => /DRIVE {3}|AMBER RING|RED CASES|HIDEOUT$/.test(t));
+  const said = toasts.filter((t) => /DRIVE {3}|AMBER RING|RED CASES|WANTED VALUE/.test(t));
   assert.equal(said.length, 4, toasts.join(' | '));
   run(6);
   assert.equal(drive.told, 4);
@@ -1627,6 +1628,59 @@ test('a reset on a river bridge stays on the bridge, and one in SUGI GORGE in th
   }
 });
 
+test('a racer comes for the wanted value, hunts, and pays when the player wrecks him; one who wrecks the player takes it all', () => {
+  freshRun();
+  drive.start(CARS[3], 0);
+  putOn('c1-f', 2600, 40);
+  drive.bank.take();
+  drive.bank.escape(100000);
+  drive.hunters.timer = 0;
+  for (let t = 0; t < 20 && !drive.hunters.list.length; t += 0.5) run(0.5);
+  const [h] = drive.hunters.list;
+  assert.ok(h, 'one came');
+  const a = h.agent;
+  assert.ok(drive.traffic.isRival(a) && a.hunts && a.pursuit === 'chase' && a.hostile > 0);
+  assert.equal(drive.police.active, false, 'the police have nothing to do with it');
+  const lying = drive.cash.coins.length;
+  a.mode = 'wreck';
+  a.touchedAt = drive.traffic.time;
+  run(1 / 60);
+  assert.equal(drive.bank.carried, 75000);
+  assert.equal(drive.cash.coins.length - lying, 25);
+  assert.equal(drive.hunters.list.length, 0);
+
+  drive.hunters.timer = 0;
+  for (let t = 0; t < 20 && !drive.hunters.list.length; t += 0.5) run(0.5);
+  drive.hunters.list[0].agent.touchedAt = drive.traffic.time;
+  const before = drive.money;
+  assert.match(drive.claimWanted(drive.car.state), /CLAIMS ¥75,000/);
+  assert.equal(drive.bank.carried, 0);
+  assert.equal(drive.money, before);
+  assert.ok(!drive.traffic.agents.some((x) => x.hunts && x.mode !== 'wreck'));
+});
+
+test('a hunter comes and stays in town and in the mountains too, and nobody hunts after a bust', () => {
+  freshRun();
+  for (const [road, at] of /** @type {[string, number][]} */ ([['chuo', 900], ['kuro', 2500]])) {
+    drive.start(CARS[3], 0);
+    putOn(road, at, 0);
+    drive.bank.take();
+    drive.bank.escape(100000);
+    const made = [];
+    for (let i = 0; i < 6; i++) {
+      const a = drive.traffic.spawnHunter(drive.car.state, 200, 420);
+      if (a) made.push(a);
+    }
+    assert.ok(made.length > 2, `${road}: ${made.length} came`);
+    for (const a of made) drive.hunters.add(a);
+    run(2);
+    const left = made.filter((a) => drive.traffic.agents.includes(a));
+    assert.equal(left.length, made.length, `${road}: ${made.length - left.length} were cleared away`);
+    drive.dropHunters();
+    assert.ok(made.every((a) => !a.hunts) && !drive.hunters.list.length);
+  }
+});
+
 test('damage numbers collect police hits, racer wear and TOTALED from the sim', () => {
   const s = putOn('c1-f', 3000, 30);
   const lane = drive.trafficNet.lane('c1-f', 1, 1);
@@ -1717,5 +1771,116 @@ test('case reveal slows the world to 15 %, chains waiting boxes without speeding
   run(7.2);
   assert.equal(drive.run.slots[0].id, 'emp', 'replacing weapon auto-left after 7 s');
   assert.ok(drive.run.luck > luckBefore, 'leaving granted luck');
+  freshRun();
+});
+
+test('loadout opens in garage, pit, and hideout bays, shows I  LOADOUT beside existing prompts, and blocks elsewhere', async () => {
+  const { BAYS, floorOf, lotFrame, toWorld } = await import('../src/world/lots.js');
+  const { KEYS } = await import('../src/core/input.js');
+  const placeInBay = (pad) => {
+    const b = BAYS[pad.lot.model];
+    const f = lotFrame(pad);
+    const [x, z] = toWorld(f, b.x, b.z);
+    drive.car.place(x, z, f.yaw + b.out, drive.ground, floorOf(f, b.x) + 0.3);
+    Object.assign(drive.car.state, { vx: 0, vz: 0, speed: 0, hull: 1, totaled: false });
+    drive.traffic.agents.length = 0;
+  };
+  const garagePad = ground.lots.find((p) => p.lot.model === 'garage');
+  const pitPad = ground.lots.find((p) => p.lot.model === 'garage_pit');
+  const hideoutPad = ground.lots.find((p) => p.lot.kind === 'hideout');
+  const hidePad = ground.lots.find((p) => p.lot.kind === 'hide');
+  assert.ok(garagePad && hideoutPad && hidePad, 'map has garage, hideout, and hide lots');
+
+  const seen = [];
+  const origPrompt = drive.hud.prompt;
+  const origBindings = input.bindings;
+  drive.hud.prompt = (text) => { seen.push(text); };
+  try {
+    for (const pad of [garagePad, pitPad].filter(Boolean)) {
+      placeInBay(pad);
+      run(0.05);
+      assert.equal(drive.canLoadout(), true, pad.lot.model);
+      assert.equal(drive.loadoutLot(), null, pad.lot.model);
+      assert.match(seen.at(-1) ?? '', /I +LOADOUT/, pad.lot.model);
+      input.hit.clear();
+      input.hit.add(KEYS.loadout[0]);
+      assert.equal(drive.update(1 / 60), 'loadout', pad.lot.model);
+      input.hit.clear();
+    }
+
+    input.bindings = { ...origBindings, loadout: ['KeyO', ''] };
+    placeInBay(garagePad);
+    run(0.05);
+    assert.match(seen.at(-1) ?? '', /O +LOADOUT/);
+    input.bindings = origBindings;
+
+    placeInBay(hideoutPad);
+    drive.idle = 1;
+    drive.bank.take();
+    run(0.5);
+    assert.equal(drive.canLoadout(), true, 'hideout');
+    assert.equal(drive.loadoutLot()?.id, hideoutPad.lot.id);
+    assert.match(seen.at(-1) ?? '', /SAVE AND QUIT/);
+    assert.match(seen.at(-1) ?? '', /I +LOADOUT/);
+    drive.bank.escape(5000);
+    run(0.05);
+    assert.match(seen.at(-1) ?? '', /LIE LOW/);
+    assert.match(seen.at(-1) ?? '', /I +LOADOUT/);
+    drive.bank.take();
+    input.hit.clear();
+    input.hit.add(KEYS.loadout[0]);
+    assert.equal(drive.update(1 / 60), 'loadout', 'hideout opens loadout');
+    input.hit.clear();
+
+    Object.assign(drive.car.state, { vx: Math.sin(drive.car.state.yaw) * 10, vz: Math.cos(drive.car.state.yaw) * 10, speed: 10 });
+    input.hit.add(KEYS.loadout[0]);
+    assert.notEqual(drive.update(1 / 60), 'loadout', 'blocked while moving');
+    input.hit.clear();
+    assert.doesNotMatch(seen.at(-1) ?? '', /LOADOUT/);
+
+    placeInBay(hideoutPad);
+    drive.car.state.totaled = true;
+    run(0.05);
+    assert.equal(drive.canLoadout(), false, 'blocked when totaled');
+
+    placeInBay(hidePad);
+    drive.stepHiding(drive.car.state);
+    assert.equal(drive.canLoadout(), false, 'blocked in hide spot');
+
+    provoke();
+    placeInBay(hideoutPad);
+    run(0.05);
+    assert.equal(drive.police.active, true);
+    assert.equal(drive.canLoadout(), false, 'blocked in pursuit');
+    input.hit.add(KEYS.loadout[0]);
+    assert.notEqual(drive.update(1 / 60), 'loadout', 'pursuit blocks loadout key');
+    input.hit.clear();
+    assert.doesNotMatch(seen.at(-1) ?? '', /LOADOUT/);
+  } finally {
+    drive.hud.prompt = origPrompt;
+    input.bindings = origBindings;
+    input.hit.clear();
+  }
+});
+
+test('run.day advances after a pursuit, a job, and a duel', () => {
+  freshRun();
+  drive.bank.take();
+  const d0 = drive.run.day;
+  provoke();
+  drive.endPursuit({ result: 'escaped', bounty: 0, time: 10, disabled: 0 });
+  drive.police.pursuit = null;
+  assert.equal(drive.run.day, d0 + 1, 'pursuit advances day');
+
+  drive.bank.take();
+  const { to } = takeJob('glass');
+  arrive(to);
+  assert.equal(drive.run.day, d0 + 2, 'completed job advances day');
+
+  const rival = meetRacer(40);
+  drive.startDuel(rival);
+  rival.mode = 'wreck';
+  drive.stepDuel(1 / 60);
+  assert.equal(drive.run.day, d0 + 3, 'finished duel advances day');
   freshRun();
 });

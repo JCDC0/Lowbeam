@@ -37,11 +37,11 @@ export const HUNTER = {
   runBonus: 4,
   runMinSpeed: 18,
   mineEvery: 0.28,
-  minesByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 6, 5: 7 }),
+  minesByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 6, 5: 7, 6: 7, 7: 8, 8: 9, 9: 9, 10: 10 }),
   freeHoldDist: 25,
   edgeInset: 0.45,
   breakRadius: 60,
-  breakMinByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 3.5, 5: 2.5 }),
+  breakMinByHeat: /** @type {Record<number, number>} */ ({ 3: 5, 4: 3.5, 5: 2.5, 6: 2.2, 7: 2, 8: 1.6, 9: 1.4, 10: 1.2 }),
   breakProbe: 80,
   climb: 18,
   descend: 12,
@@ -157,13 +157,13 @@ function pickStalkWait(heat, rng) {
 
 /** @param {number} heat */
 function minesForHeat(heat) {
-  const h = Math.max(3, Math.min(5, Math.floor(heat || 3)));
+  const h = Math.max(3, Math.min(10, Math.floor(heat || 3)));
   return HUNTER.minesByHeat[h];
 }
 
 /** @param {number} heat */
 function breakMinForHeat(heat) {
-  const h = Math.max(3, Math.min(5, Math.floor(heat || 3)));
+  const h = Math.max(3, Math.min(10, Math.floor(heat || 3)));
   return HUNTER.breakMinByHeat[h];
 }
 
@@ -362,7 +362,7 @@ function locatePlayerRoad(t, road) {
  */
 export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
   const t = w.target;
-  const heat = Math.max(3, Math.min(5, Math.floor(w.heat ?? 3)));
+  const heat = Math.max(3, Math.min(10, Math.floor(w.heat ?? 3)));
   const sp = Math.hypot(t.vx, t.vz);
   const fx = sp > 3 ? t.vx / sp : Math.sin(t.yaw ?? h.yaw);
   const fz = sp > 3 ? t.vz / sp : Math.cos(t.yaw ?? h.yaw);

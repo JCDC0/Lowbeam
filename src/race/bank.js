@@ -1,7 +1,7 @@
 /**
- * The bounty at risk, in the line of Need for Speed Rivals. An escape does not pay: its bounty is
- * carried, each escape in a row without banking pays more, a bust loses it all, and stopping at a
- * hideout turns it into money. Pure, no three.js.
+ * The wanted value (0.82.0, Jc; until then the bounty at risk, which a hideout turned into money). What a pursuit earns is no money but a price on the
+ * player's head: an escape adds its bounty, more for each escape in a row, racers come for it (`hunters.js`), and who lies low in a hideout, is busted
+ * or is wrecked by a hunter is rid of it. Pure, no three.js.
  */
 
 /** What an escape's bounty is multiplied by, by how many escapes have gone unbanked before it. */
@@ -11,9 +11,9 @@ export class BountyBank {
   /** @param {any} [saved] what `save()` returned, from storage */
   constructor(saved) {
     const ok = saved && Number.isFinite(saved.carried) && saved.carried > 0 && Number.isInteger(saved.escapes) && saved.escapes > 0;
-    /** Yen at risk. */
+    /** The wanted value, yen. */
     this.carried = ok ? Math.round(saved.carried) : 0;
-    /** Escapes since the last banking or bust. */
+    /** Escapes since it was last wiped. */
     this.escapes = ok ? saved.escapes : 0;
   }
 
@@ -30,7 +30,12 @@ export class BountyBank {
     return added;
   }
 
-  /** Empties the bank and returns what was in it: the caller pays it out at a hideout, or drops it on a bust. */
+  /** Pays `yen` of it out for a hunter the player wrecked. @param {number} yen */
+  pay(yen) {
+    this.carried = Math.max(0, this.carried - yen);
+  }
+
+  /** Wipes it and returns what it was. */
   take() {
     const yen = this.carried;
     this.carried = 0;

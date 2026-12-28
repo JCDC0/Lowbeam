@@ -20,13 +20,16 @@ export const LOADS = {
   3: [['police', 'police', 'police', 'police'], ['police-fast', 'police-fast']],
   4: [['police-int', 'police-int'], ['police', 'police', 'police', 'police'], ['police-muscle', 'police-muscle']],
   5: [['police-muscle', 'police-muscle', 'police-int', 'police-int'], ['police-heavy', 'police-heavy'], ['police-int', 'police-int', 'police-int', 'police-int']],
+  6: [['police-int', 'police-int', 'police-int', 'police-int'], ['police-heavy', 'police-heavy'], ['police-muscle', 'police-muscle', 'police-muscle', 'police-muscle']],
+  8: [['police-heavy', 'police-heavy', 'police-int', 'police-int'], ['police-muscle', 'police-muscle', 'police-muscle', 'police-muscle'], ['police-int', 'police-int', 'police-int', 'police-int']],
 };
 
 const LOAD_NAMES = /** @type {Record<string, string>} */ ({ police: 'PATROL CARS', 'police-fast': 'UNMARKED CARS', 'police-int': 'INTERCEPTORS', 'police-muscle': 'CHARGERS', 'police-heavy': 'RHINOS' });
 
 /** The load for a heat and a turn, no more cars than are left. @param {number} heat @param {number} turn @param {number} [left] */
 export function loadFor(heat, turn, left = 4) {
-  const list = LOADS[clamp(Math.floor(heat), 3, 5)];
+  const h = clamp(Math.floor(heat), 3, 8);
+  const list = LOADS[h === 7 ? 6 : h];
   return list[turn % list.length].slice(0, Math.max(0, left));
 }
 
@@ -68,7 +71,7 @@ export const CARRIER = {
   retry: 3,
   /** After one that found no gap and went home with all its cars, seconds from when it is gone (Jc). */
   again: 12,
-  every: /** @type {Record<number, number>} */ ({ 3: 60, 4: 50, 5: 40 }),
+  every: /** @type {Record<number, number>} */ ({ 3: 60, 4: 50, 5: 40, 6: 36, 7: 32, 8: 26, 9: 24, 10: 20 }),
   loopRadius: 45,
   loopSpeed: 24,
   approachSpeed: 12,
@@ -1125,7 +1128,7 @@ export class DropSchedule {
     }
     if (!ctx.chasing || ctx.heat < 3 || ctx.resupply || ctx.rally) return false;
     if (dt > 0) this.timer += dt;
-    const h = Math.min(5, Math.floor(ctx.heat));
+    const h = Math.min(10, Math.floor(ctx.heat));
     const need = this.wait !== null ? this.wait : CARRIER.every[h];
     if (this.timer >= need) {
       this.timer = 0;

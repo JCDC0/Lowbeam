@@ -529,7 +529,7 @@ test('DropSchedule enforces first delay, per-heat intervals, retry, reset and gu
     return null;
   };
 
-  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 50], [4.9, 50], [5, 40], [6, 40]]) {
+  for (const [heat, expected] of [[3, 60], [3.9, 60], [4, 50], [4.9, 50], [5, 40], [6, 36], [8, 26], [10, 20], [12, 20]]) {
     const s = new DropSchedule();
     const base = { heat, chasing: true, resupply: false, rally: false, busy: false };
     assert.equal(runUntil(s, base, 30), CARRIER.first);

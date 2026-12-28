@@ -27,7 +27,7 @@ Three kinds, six, five and four designs, both ways round (`m`), pure in `homes.j
 - **`ishidoro`**: a stone lantern of six sides, 1.9 m, at every crossing's free corner and two at each way in. Solid, small.
 - **`willow`**: a weeping willow, 7 m, its leaves in hanging strands of cards that sway, by the ditch and at corners: twelve. Trunk solid.
 - **`ditch`**: along the longest street, on the side with the wider sidewalk, a ditch of stone 1.2 m wide with dark water, a low red railing with round bronze caps on its posts, a slab to every door. The sidewalk ends before it, nobody can fall in (it is drawn into the sidewalk's outer edge, the colliders are the railing's).
-- **`gate`**: at two ways in, a plain timber gate (`kabukimon`), 8 m clear and 5.6 high, a board with 花町.
+- **`gate`**: at two ways in, a plain timber gate (`kabukimon`), its posts behind the sidewalks (the streets are 14 m wide since 0.83.0, ask `road.hw` and `road.walk`), 6 m clear height, a board with 花町.
 - **`paving`**: the street's asphalt gets rows of cut stone at both edges (0.6 m) and round every crossing.
 - Clutter that flies: `barrel` (as there is), `umbrella` (a paper umbrella that stands open), `bench`, `bucket` (a pyramid of wooden buckets), `lantern` (what stands on a foot).
 

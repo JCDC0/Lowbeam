@@ -345,6 +345,10 @@ export class WeaponSounds {
       this.play('scrapStorm', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'oil') {
       this.play('oilTrail', t, { d, pan, seen, room: 0.08 });
+    } else if (kind === 'racerJam') {
+      this.play('jammer', t, { d, pan, seen, room: 0.12 });
+    } else if (kind === 'scrapRattle') {
+      this.play('mineClunk', t, { d, pan, seen, gain: 0.5, rate: 1.55, room: 0.08 });
     } else if (kind === 'jammer') {
       this.setLoop('jammer', 'jammer', true, t, 0.08);
     }

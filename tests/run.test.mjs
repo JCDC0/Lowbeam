@@ -221,7 +221,7 @@ test('level 1 of a weapon is the weapon as it was, and every level is better', (
     for (const v of Object.values(LEVELS[id])) assert.equal(v.length, TOP_LEVEL);
   }
   assert.equal(WEAPONS.mine.name, 'LAND MINE');
-  assert.deepEqual(LEVELS.mine.damage, [60, 70, 80, 90, 110]);
+  assert.deepEqual(LEVELS.mine.damage, [52, 60, 68, 78, 95]);
 });
 
 test('a box rolls rarity first, fills all 42 faces with that rarity and no equal neighbors, and adds power on take', () => {

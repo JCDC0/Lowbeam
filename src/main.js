@@ -14,6 +14,7 @@ import { loadHeroBodies } from './vehicles/models.js';
 import { Hud } from './ui/hud.js';
 import { bannerer, controlsScreen, flasher, loadingScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
 import { mapScreen } from './ui/map.js';
+import { loadoutScreen } from './ui/loadout.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
 import { CaseView } from './ui/case-view.js';
@@ -81,6 +82,7 @@ const damageNumbersView = new DamageNumbersView(hud.el);
 const powersHud = new PowersHud(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
+const loadout = loadoutScreen(ui);
 const pursuit = pursuitHud(ui);
 const toast = toaster(ui);
 const banner = bannerer(ui);
@@ -106,13 +108,15 @@ let pursuitMock = null;
 let markersMock = null;
 const fly = { x: 0, y: 30, z: 0, yaw: 0, pitch: -0.2 };
 
-/** @typedef {'title' | 'menu' | 'garage' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'free'} State */
+/** @typedef {'title' | 'menu' | 'garage' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'loadout' | 'free'} State */
 /** @type {State} */
 let state = 'title';
 
 /** @param {State} next */
 function setState(next) {
+  const prev = state;
   state = next;
+  if (prev === 'loadout' && next !== 'loadout') loadout.forceClose();
   title.show(state === 'title');
   menu.show(state === 'menu');
   garage.show(state === 'garage');
@@ -124,7 +128,22 @@ function setState(next) {
   if (state === 'pause') pause.run(drive?.runHtml() ?? '');
   pause.show(state === 'pause');
   map.show(state === 'map', drive?.car, state === 'map' ? { drive, world } : undefined);
-  const audioMode = state === 'menu' ? 'title' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
+  if (state === 'loadout' && drive) {
+    const shopLot = drive.loadoutLot();
+    loadout.open({
+      drive,
+      world,
+      shopKey: shopLot?.id ?? null,
+      shopName: shopLot?.name ?? (drive.bay?.lot?.name || ''),
+      onSave: () => drive.saveRun(),
+      getMoney: () => drive.money,
+      setMoney: (m) => {
+        drive.money = m;
+        store.set('money', m);
+      },
+    });
+  }
+  const audioMode = state === 'menu' ? 'title' : state === 'loadout' ? 'pause' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
@@ -277,7 +296,8 @@ addEventListener('click', () => { titleClick = state === 'title'; });
 
 /** One frame of the game. @param {number} now */
 function step(now) {
-  const dt = Math.min(0.1, (now - last) / 1000);
+  // Never less than nothing: a step back in time throws the camera out of the world.
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   input.poll();
   if (replayDriveHits.keys.length || replayDriveHits.pads.length) {
@@ -341,7 +361,9 @@ function step(now) {
       setState('map');
     } else {
       drive.coasting = null;
-      if (drive.update(dt) === 'pause') setState('pause');
+      const ev = drive.update(dt);
+      if (ev === 'pause') setState('pause');
+      else if (ev === 'loadout') setState('loadout');
       drive.render(state === 'drive');
       if (drive.leaving) {
         drive.leaving = false;
@@ -349,6 +371,9 @@ function step(now) {
         setState('menu');
       }
     }
+  } else if (state === 'loadout' && drive) {
+    if (loadout.update(input, dt) === 'closed') setState('drive');
+    drive.render(false);
   } else if (state === 'map') {
     map.stepWorld(dt);
     const ev = map.update(input, drive?.car, dt);
@@ -441,6 +466,7 @@ window.__lowbeam = {
   settings,
   controls,
   map,
+  loadout,
   get world() {
     return world;
   },

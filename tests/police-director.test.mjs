@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PoliceDirector, REPORT_TIME, RESUPPLY_TIME, unitSees, BUST_RANGE } from '../src/police/director.js';
-import { HEAT_STEP } from '../src/police/heat.js';
-import { roster } from '../src/police/units.js';
+import { ASSIGNED_BY_HEAT, backupInterval, PoliceDirector, REPORT_TIME, RESUPPLY_TIME, unitSees, BUST_RANGE } from '../src/police/director.js';
+import { Heat, HEAT_MAX, HEAT_STEP, heatColor } from '../src/police/heat.js';
+import { roster, UNIT_BY_ID } from '../src/police/units.js';
+import { loadFor } from '../src/police/carrier.js';
 
 const DT = 1 / 30;
 
@@ -352,4 +353,33 @@ test('start event records the cause for every pursuit trigger', () => {
   const out = { spawn: [], station: '', chase: 'patrol', search: null, heli: false, helis: 0, airDrop: false, airDropLoad: [], roadblock: null, spikes: null, clearRoadblock: false, release: false, money: 0, report: null, events: [], view: null, detect: { level: 0, watchers: [] }, keep: Infinity, recruit: true };
   known.begin(out, known.heat.cause || (known.heat.value >= 1 ? 'known' : ''));
   assert.equal(out.events[0].why, 'known');
+});
+
+test('heat climbs to 10 in one unbroken pursuit, faster from 5 on, and an escape brings it back to 5', () => {
+  const h = new Heat();
+  h.startPursuit();
+  const at = [];
+  for (let t = 0; t < 1200; t += 0.5) {
+    const was = h.level;
+    h.update(0.5, { pursuit: true });
+    if (h.level > was) at[h.level] = t;
+  }
+  assert.equal(h.level, HEAT_MAX);
+  assert.ok(at[7] - at[6] < at[4] - at[3]);
+  h.update(0.5, { pursuit: false });
+  assert.equal(h.level, 5);
+  h.startPursuit();
+  assert.equal(h.level, 5);
+});
+
+test('every heat level is at least as hard as the one below it', () => {
+  const worth = (heat) => roster(heat).reduce((n, id) => n + UNIT_BY_ID.get(id).hp, 0);
+  for (let l = 2; l <= HEAT_MAX; l++) {
+    assert.ok(worth(l) > worth(l - 1), `roster at ${l}`);
+    assert.ok(roster(l).length <= 20, 'the frame has to bear them');
+    assert.ok(ASSIGNED_BY_HEAT[l] > ASSIGNED_BY_HEAT[l - 1]);
+    assert.ok(backupInterval(l) > 0 && backupInterval(l) <= backupInterval(l - 1));
+    assert.notEqual(heatColor(l), heatColor(l - 1));
+  }
+  for (let l = 3; l <= HEAT_MAX; l++) for (let k = 0; k < 4; k++) assert.ok(loadFor(l, k).length >= 2);
 });

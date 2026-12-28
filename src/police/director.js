@@ -11,7 +11,7 @@
  * the heat kept after an escape and wiped after a bust.
  */
 
-import { Heat, noticesSpeeding, noticesTrap } from './heat.js';
+import { Heat, HEAT_MAX, noticesSpeeding, noticesTrap } from './heat.js';
 import { roster, UNIT_BY_ID, helisFor } from './units.js';
 import { planSpikes, shouldSetRoadblock, tooNearBlock, hitSpikes } from './roadblock.js';
 import { Pursuit } from '../race/pursuit.js';
@@ -86,12 +86,12 @@ export const ARREST = { stands: 6, at: 6, decel: 6 };
 export const stopFor = (speed, dist) => (speed < ARREST.stands ? speed + Math.sqrt(2 * ARREST.decel * Math.max(0, dist - ARREST.at)) : Infinity);
 
 /**
- * Seconds between backup calls during a pursuit: 1.5 s at heat 1 down to 0.6 s at heat 5.
+ * Seconds between backup calls during a pursuit: 1.5 s at heat 1 down to 0.6 s at heat 5 and 0.35 s from 7 on.
  * @param {number} heat
  */
 export function backupInterval(heat) {
-  const h = Math.max(1, Math.min(5, Math.floor(heat)));
-  return 1.5 - ((h - 1) * (1.5 - 0.6)) / 4;
+  const h = Math.max(1, Math.min(HEAT_MAX, Math.floor(heat)));
+  return Math.max(0.35, 1.5 - ((h - 1) * (1.5 - 0.6)) / 4);
 }
 /** Seconds after a roadblock before the next one, and how long one may stand. */
 const BLOCK_EVERY = 35;
@@ -205,7 +205,7 @@ export function unitSees(u, p, mode, weather = 0) {
 export const NEAR_MISS = { range: 3.8, speed: 22, oncoming: 2.6 };
 
 /** Assigned units pool by heat level, from Most Wanted. */
-export const ASSIGNED_BY_HEAT = [0, 10, 20, 35, 50, 60];
+export const ASSIGNED_BY_HEAT = [0, 10, 20, 35, 50, 60, 70, 80, 90, 100, 120];
 /** The minute the resupply takes once the pool runs low (B5): the clock of the pursuit HUD. */
 export const RESUPPLY_TIME = 60;
 /** A unit of a kind within this far of the player, clear of obstructions, counts as seen (C7). */
@@ -413,7 +413,7 @@ export class PoliceDirector {
       }
       // A heat level adds its bigger pool, but not while a station's batch is still landing: those
       // cars are already in the pool, and the next low point is judged before it grows.
-      const newLevel = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
+      const newLevel = Math.max(1, Math.min(HEAT_MAX, Math.floor(this.heat.level)));
       if (newLevel > this.assignedHeat && this.resupplyLanding <= 0) {
         this.assigned += (ASSIGNED_BY_HEAT[newLevel] - ASSIGNED_BY_HEAT[this.assignedHeat]);
         this.assignedHeat = newLevel;
@@ -461,7 +461,7 @@ export class PoliceDirector {
   /** @param {PoliceOrders} out @param {string} [why] @param {number} [speed] km/h for speeding */
   begin(out, why = '', speed = undefined) {
     this.heat.startPursuit();
-    const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
+    const level = Math.max(1, Math.min(HEAT_MAX, Math.floor(this.heat.level)));
     this.assigned = ASSIGNED_BY_HEAT[level] ?? 10;
     this.assignedHeat = level;
     this.pursuit = new Pursuit();
@@ -589,7 +589,7 @@ export class PoliceDirector {
 
   /** How many cars a station sends at the heat there is. */
   batch() {
-    return Math.round(ASSIGNED_BY_HEAT[Math.max(1, Math.min(5, Math.floor(this.heat.level)))] * 0.25);
+    return Math.round(ASSIGNED_BY_HEAT[Math.max(1, Math.min(HEAT_MAX, Math.floor(this.heat.level)))] * 0.25);
   }
 
   /**
@@ -598,7 +598,7 @@ export class PoliceDirector {
    * @param {PoliceWorld} w @param {PoliceOrders} out
    */
   dispatchResupply(w, out) {
-    const level = Math.max(1, Math.min(5, Math.floor(this.heat.level)));
+    const level = Math.max(1, Math.min(HEAT_MAX, Math.floor(this.heat.level)));
     const count = this.batch();
     const station = w.pickStation ? w.pickStation(w.player) : null;
     this.resupplyStation = station?.ref ?? '';
@@ -708,7 +708,7 @@ export class PoliceDirector {
       if (out.clearRoadblock) {
         this.roadblock = null;
         this.spikes = null;
-        this.blockTimer = BLOCK_EVERY;
+        this.blockTimer = this.heat.level >= 7 ? BLOCK_EVERY * 0.5 : BLOCK_EVERY;
       }
       return;
     }

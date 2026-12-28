@@ -371,7 +371,7 @@ function racing(a) {
  * Remaining distance (m) for a racer along its route.
  * @param {Agent} a
  */
-function remaining(a) {
+export function remaining(a) {
   const race = a.race;
   if (!race || race.done) return 0;
   const legs = race.route.legs;

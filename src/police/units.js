@@ -58,18 +58,26 @@ export const UNIT_BY_ID = new Map(UNIT_KINDS.map((k) => [k.id, k]));
 /**
  * The unit kind ids on the road at a heat level, straight from the Most Wanted table: two or
  * three cruisers at 1, more cruisers at 2, unmarked fast units, the first Charger and the helicopter at 3, the
- * Rhinos and roadblocks at 4, and interceptors at 5. The list is what the sim spawns.
- * @param {number} heat 1 to 5
+ * Rhinos and roadblocks at 4, and interceptors at 5; past that hardly more of them, for the frame's sake, but ever worse ones. The list is what the sim spawns.
+ * @param {number} heat 1 to 10
  * @returns {string[]}
  */
 export function roster(heat) {
-  const h = Math.max(1, Math.min(5, Math.round(heat)));
+  const h = Math.max(1, Math.min(10, Math.round(heat)));
+  const of = (/** @type {number} */ cruisers, /** @type {number} */ chargers, /** @type {number} */ unmarked, /** @type {number} */ rhinos, /** @type {number} */ ints) => [
+    ...Array(cruisers).fill('police'), ...Array(chargers).fill('police-muscle'), ...Array(unmarked).fill('police-fast'), ...Array(rhinos).fill('police-heavy'), ...Array(ints).fill('police-int'),
+  ];
   switch (h) {
     case 1: return ['police', 'police', 'police'];
     case 2: return ['police', 'police', 'police', 'police', 'police', 'police'];
     case 3: return ['police', 'police', 'police', 'police', 'police-muscle', 'police-fast', 'police-fast', 'police-fast'];
     case 4: return ['police', 'police', 'police', 'police-muscle', 'police-muscle', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy'];
-    default: return ['police', 'police', 'police', 'police-muscle', 'police-muscle', 'police-fast', 'police-fast', 'police-fast', 'police-heavy', 'police-heavy', 'police-heavy', 'police-int', 'police-int', 'police-int'];
+    case 5: return of(3, 2, 3, 3, 3);
+    case 6: return of(2, 3, 3, 3, 4);
+    case 7: return of(1, 4, 3, 4, 4);
+    case 8: return of(0, 4, 4, 4, 5);
+    case 9: return of(0, 5, 3, 5, 5);
+    default: return of(0, 5, 3, 6, 6);
   }
 }
 

@@ -60,6 +60,9 @@ export const fineFor = (heat) => 10000 * Math.max(1, Math.floor(heat));
  * seen counts as close, as the first tests of this module assume.
  */
 
+/** Past this heat it takes no longer to lose them: who got there has enough on their hands. */
+const LOSING = 6;
+
 /** The pursuit, from the first pair of eyes to the fine or the payout. */
 export class Pursuit extends RaceEvent {
   constructor() {
@@ -99,9 +102,9 @@ export class Pursuit extends RaceEvent {
     this._lastAt = null;
   }
 
-  /** @param {number} heat 1 to 5 @param {boolean} [heli] */
+  /** @param {number} heat 1 to 10 @param {boolean} [heli] */
   setHeat(heat, heli = false) {
-    this.heat = clamp(heat, 0, 5);
+    this.heat = clamp(heat, 0, 10);
     this.heli = heli;
   }
 
@@ -163,7 +166,7 @@ export class Pursuit extends RaceEvent {
         this.evade = clamp(this.evade - EVADE_DRAIN * dt, 0, 1);
         if (this.evade <= 0) this.pstate = 'pursuit';
       } else {
-        const rate = Math.min(HIDE_EVADE, this.hide) / (6 + 2 * this.heat);
+        const rate = Math.min(HIDE_EVADE, this.hide) / (6 + 2 * Math.min(LOSING, this.heat));
         this.evade = clamp(this.evade + rate * dt, 0, 1);
         if (this.evade >= 1) {
           this.pstate = 'cooldown';
@@ -179,7 +182,7 @@ export class Pursuit extends RaceEvent {
         this.evade = 0;
         this.cooldown = 0;
       } else {
-        const rate = this.hide / (COOLDOWN_TIME + COOLDOWN_HEAT * this.heat);
+        const rate = this.hide / (COOLDOWN_TIME + COOLDOWN_HEAT * Math.min(LOSING, this.heat));
         this.cooldown = clamp(this.cooldown + rate * dt, 0, 1);
         this.last.r = 40 + this.cooldown * 160;
         if (this.cooldown >= 1) return this.end('escaped', out);

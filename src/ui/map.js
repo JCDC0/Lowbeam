@@ -1455,8 +1455,9 @@ export class MapScreen {
       g.translate(rx, ry);
       g.rotate(-r.yaw);
       if (seeCars) g.scale(carScale, carScale);
-      g.fillStyle = VIOLET;
-      g.strokeStyle = seeCars ? VIOLET : '#12081c';
+      const color = /** @type {any} */ (r).hunts ? RED : VIOLET;
+      g.fillStyle = color;
+      g.strokeStyle = seeCars ? color : '#12081c';
       g.lineWidth = 1.4;
       g.beginPath();
       g.moveTo(0, 7.5);
@@ -1467,7 +1468,17 @@ export class MapScreen {
       if (!seeCars) g.fill();
       g.stroke();
       g.restore();
-      if (r.chase?.role === 'racer') {
+      if (/** @type {any} */ (r).hunts) {
+        g.save();
+        g.font = `bold 11px ${FONT}`;
+        g.textAlign = 'left';
+        g.textBaseline = 'middle';
+        g.fillStyle = 'rgba(4, 6, 12, 0.9)';
+        g.fillText('HUNTER', rx + 10, ry + 1);
+        g.fillStyle = RED;
+        g.fillText('HUNTER', rx + 9, ry);
+        g.restore();
+      } else if (r.chase?.role === 'racer') {
         g.save();
         g.translate(rx + 12, ry);
         g.fillStyle = AMBER;

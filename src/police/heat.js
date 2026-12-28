@@ -6,7 +6,7 @@
  * its mind, the detection bar: it fills while a unit watches the player speed or race, jumps on a
  * speed trap, fills at once on a ram or a near miss, drains soon after no unit can see the player
  * (but not below what the speed cameras put on it), and a pursuit starts when it is full. `value` is the heat itself, 0 (nobody is looking for you) or 1 to
- * 5.99: a pursuit starts at level 1 or at the level the last one left, climbs a level for every
+ * 10.99: a pursuit starts at level 1 or at the level the last one left (5 at most), climbs a level for every
  * HEAT_STEP seconds of pursuit and a little per infraction, and after an escape it stays for the
  * session, cooling a level for every HEAT_COOL seconds of quiet. A bust wipes it.
  */
@@ -22,9 +22,11 @@ import { clamp } from '../core/mathx.js';
  */
 
 export const HEAT_MIN = 1;
-export const HEAT_MAX = 5;
+export const HEAT_MAX = 10;
+/** The highest level that outlives its pursuit: the five over it are only for who does not let go (Jc: a most, never a start). */
+export const HEAT_KEPT = 5;
 
-/** Every level's color, pale to deep, that tells how bad it is (Jc); past 5 they wait for the levels to come. */
+/** Every level's color, pale to deep, that tells how bad it is (Jc). */
 const HEAT_COLORS = ['#ffe9a8', '#ffd166', '#ffb43c', '#ff922e', '#ff6a2b', '#ff4a3c', '#f02a48', '#d81b6a', '#b01ae0', '#ff2bd6'];
 /** @param {number} level 1 and up */
 export const heatColor = (level) => HEAT_COLORS[clamp(Math.floor(level) || 1, 1, HEAT_COLORS.length) - 1];
@@ -47,6 +49,8 @@ export const UNSEEN_GRACE = 1.5;
 const UNSEEN_DRAIN = 0.4;
 /** Seconds of pursuit per heat level, and the heat each new infraction adds. */
 export const HEAT_STEP = 150;
+/** The same from level 5 on. */
+const HEAT_STEP_HIGH = 80;
 const INFRACTION_HEAT = 0.06;
 /** Seconds of quiet, out of a pursuit, that cool the heat by one level. */
 export const HEAT_COOL = 120;
@@ -72,7 +76,7 @@ export function noticesTrap(speedKmh) {
 /** The police's attention to the player, and the heat once they are after them. */
 export class Heat {
   constructor() {
-    /** 0, or 1 to just under 6 while the police know the player: the level is its floor. */
+    /** 0, or 1 to just under 11 while the police know the player: the level is its floor. */
     this.value = 0;
     /** 0 to 1: a patrol making up its mind; a pursuit starts when it fills. */
     this.attention = 0;
@@ -124,10 +128,11 @@ export class Heat {
     this.calm = noticed ? 0 : this.calm + dt;
     if (e.pursuit) {
       this.pursuitTime += dt;
-      this.value += dt / HEAT_STEP + (e.infractions || 0) * INFRACTION_HEAT;
+      this.value += dt / (this.value < HEAT_KEPT ? HEAT_STEP : HEAT_STEP_HIGH) + (e.infractions || 0) * INFRACTION_HEAT;
       this.attention = 0;
       this.cause = '';
     } else {
+      this.value = Math.min(this.value, HEAT_KEPT + 0.99);
       if (this.calm > CALM_TIME) {
         this.attention -= CALM_FADE * dt;
         this.trapHold = Math.max(0, this.trapHold - CALM_FADE * dt);
@@ -160,7 +165,7 @@ export class Heat {
     this.pursuitTime = 0;
   }
 
-  /** The heat as the HUD wants it: a whole level from 1 to 5, or 0 while nobody is looking. */
+  /** The heat as the HUD wants it: a whole level from 1 to 10, or 0 while nobody is looking. */
   get level() {
     if (this.value < HEAT_MIN) return 0;
     return clamp(Math.floor(this.value), HEAT_MIN, HEAT_MAX);

@@ -52,6 +52,8 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   home?: { ref?: any, x: number, y: number, z: number, yaw: number, goals?: { lane: Lane, s: number }[] } | null, deploying?: boolean,
  *   farTime?: number, catchup?: boolean, slotId?: number | null, ramUntil?: number, stallTime?: number,
  *   spasm?: { fits: import('./spasm.js').SpasmFit[], time: number, left: number, from: number } | null,
+ *   hunts?: boolean,
+ *   turbo?: { phase: 'charge' | 'burst' | 'tired', factor: number, left: number } | null,
  *   playerHitAt?: number, touchedAt?: number, chainHitAt?: number, playerKnocked?: boolean, weaponKnocked?: boolean, landTime?: number, still?: number, steer?: { time: number, yaw: number }, landY?: number, dropped?: boolean,
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
@@ -151,7 +153,8 @@ export const racerPace = (a, lane) => {
   const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
   const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
   const { alley, tight } = lane.road.def;
-  return (alley ? RACER.alley : tight ? RACER.tight : RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise);
+  const turbo = a.turbo ? a.turbo.factor : 1;
+  return (alley ? RACER.alley : tight ? RACER.tight : RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise) * turbo;
 };
 /** The clear time a racer asks of a crossing, less the longer it stands there (s); more out of an alley, where it starts from the wall. @param {Agent} a */
 const raceHold = (a) => Math.max(a.race?.route.alley ? 1.6 : 0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
@@ -369,6 +372,9 @@ function idm(v, v0, accel, gap, closing, rival = false, weather = 0) {
 /** Lane pieces for spawning, and the grid they are filed in, meters. */
 const PIECE = 40;
 const PIECE_CELL = 160;
+
+/** How fast a racer may go that hunts the player, km/h. */
+const HUNTER_TOP = 330;
 
 export class TrafficSim {
   /**
@@ -680,7 +686,7 @@ export class TrafficSim {
     let best = null;
     let bd = range;
     for (const a of this.agents) {
-      if (!this.isRival(a) || a.mode !== 'drive') continue;
+      if (!this.isRival(a) || a.mode !== 'drive' || a.hunts) continue;
       if (sameWay && Math.cos(a.yaw - (player.yaw ?? 0)) <= 0) continue;
       const d = Math.hypot(a.x - player.x, a.z - player.z);
       if (d < bd) {
@@ -796,6 +802,32 @@ export class TrafficSim {
       return a;
     }
     return null;
+  }
+
+  /**
+   * A street racer out of sight who comes for the player as a police car does: by the lanes, then straight at them, and rams.
+   * @param {{ x: number, z: number, y?: number }} player @param {number} min @param {number} max
+   * @returns {Agent | null}
+   */
+  spawnHunter(player, min, max) {
+    // Where few lanes are near, few of its tries find one; then from anywhere near, for a hunter knows the way.
+    const a = this.spawnUnit(player, 'police-fast', min, max, max * 2.5) ?? this.spawnUnit(player, 'police-fast', min, max);
+    if (!a) return null;
+    const kind = this.rng.pick(RIVALS);
+    a.kind = /** @type {any} */ ({ ...kind, top: HUNTER_TOP, rams: true });
+    a.paint = this.rng.pick(kind.paint);
+    a.inertia = kind.mass * (kind.length ** 2 + kind.width ** 2) / 12;
+    a.hunts = true;
+    a.pursuit = 'chase';
+    return a;
+  }
+
+  /** A hunter lets go and drives on as anybody. @param {Agent} a */
+  callOff(a) {
+    a.hunts = false;
+    a.pursuit = false;
+    a.hostile = 0;
+    a.leave = true;
   }
 
   /**
@@ -1337,6 +1369,10 @@ export class TrafficSim {
       }
       const stalled = (a.stallTime ?? 0) > 0;
       if (stalled) a.stallTime = Math.max(0, /** @type {number} */ (a.stallTime) - dt);
+      if (a.turbo) {
+        a.turbo.left -= dt;
+        if (a.turbo.left <= 0 || stalled || a.mode === 'wreck') a.turbo = null;
+      }
       if (a.mode === 'wreck') this.stepWreck(a, dt);
       else if (a.mode === 'knocked') this.stepKnocked(a, dt);
       else if (a.mode === 'parked') this.stepParked(a);
@@ -1404,11 +1440,11 @@ export class TrafficSim {
       // The chase counts the ones that fade and sends others.
       if (jammed && column) a.fade = 0;
       const recycled = recyclable && (a.farTime || 0) >= RECYCLE_TIME;
-      const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase;
+      const answering = a.deploying || a.home || recyclable || !!a.undercover || racing || !!a.chase || !!a.hunts;
       const gone = a.fade <= 0 || recycled || jammed || (!answering && far > KEEP)
         || (a.mode === 'wreck' && a.wreckAge > WRECK_TIME && far > 25)
         || (!a.home && a.leave && far > LEAVE_RANGE && !this.watched(a, player))
-        || (this.isRival(a) && !a.duel && !racing && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway' && !a.lane.ends.some((e) => e.lane.cls === 'expressway') && !this.watched(a, player))
+        || (this.isRival(a) && !a.duel && !racing && !a.hunts && far > LEAVE_RANGE && a.lane && a.lane.cls !== 'expressway' && !a.lane.ends.some((e) => e.lane.cls === 'expressway') && !this.watched(a, player))
         || (raceDone && far > RACE.gone);
       if (!gone) keep.push(a);
       else if (recycled) this.recycled++;
@@ -3060,7 +3096,7 @@ export class TrafficSim {
    */
   stepChase(a, dt, player) {
     const chase = a.chase?.role === 'unit' ? a.chase : null;
-    const heat = chase ? chase.heat : this.heat;
+    const heat = chase ? chase.heat : a.hunts ? Math.max(3, this.heat) : this.heat;
     let est;
     if (a.quarry || this.fooled(a)) {
       const tvx = player.vx ?? (player.speed !== undefined && player.yaw !== undefined ? Math.sin(player.yaw) * player.speed : 0);
@@ -3483,7 +3519,8 @@ export class TrafficSim {
    * @param {Agent} a @param {{ x: number, z: number, speed: number, yaw?: number }} player
    */
   closingTop(a, player) {
-    const baseTop = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a));
+    const turbo = a.hunts && a.turbo ? a.turbo.factor : 1;
+    const baseTop = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a)) * turbo;
     const h = a.chase?.role === 'unit' ? a.chase.heat : this.heat;
     const chasing = a.chase?.role === 'unit' || (!!a.pursuit && a.pursuit !== 'search');
     if (h >= 1 && chasing) {
@@ -3563,7 +3600,8 @@ export class TrafficSim {
       if (!a.outside && ahead > 15 && ahead < player.speed * 8 && player.speed > ARREST.stands && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
     }
     const catchUp = player.speed * (1.1 + 0.05 * h) + clamp(behind / 20, 0, 15);
-    return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp));
+    const turbo = a.hunts && a.turbo ? a.turbo.factor : 1;
+    return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp) * turbo);
   }
 
   /**

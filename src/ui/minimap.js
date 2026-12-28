@@ -20,7 +20,7 @@ import { radarFrame, sightOf, radarBreakers } from './radar.js';
 import { weatherLook, FOG_DRY } from '../render/weather.js';
 import { ghostMark } from './ghost-mark.js';
 import { heliIcon } from './heli-icon.js';
-import { heatColor } from '../police/heat.js';
+import { HEAT_MAX, heatColor } from '../police/heat.js';
 import { splitRoadByBores } from '../world/bores.js';
 import { hudBacking, hudPixels } from './pixel-hud.js';
 
@@ -222,7 +222,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
  *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', chase?: number | null }} Marker
- * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string }} HeatInfo
+ * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string, racerJam?: number }} HeatInfo
  */
 
 export class Minimap {
@@ -233,7 +233,7 @@ export class Minimap {
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {() => HeatInfo | null} [getHeat]
    * @param {() => readonly { x: number, z: number, t: number | null }[]} [getBreakers]
-   * @param {() => readonly { x: number, z: number, yaw: number }[]} [getRacers] the cars the player races
+   * @param {() => readonly { x: number, z: number, yaw: number, hunts?: boolean }[]} [getRacers] the cars the player races, and who hunts them
    */
   constructor(parent, ground, getMarkers, getRoute, getHeat, getBreakers, getRacers) {
     this.getRacers = getRacers ?? (() => []);
@@ -454,12 +454,26 @@ export class Minimap {
     }
 
     for (const r of this.getRacers()) {
-      const [rx, ry] = toScreen(r.x, r.z);
-      if (Math.hypot(rx - R, ry - R) > R - 6) continue;
+      let [rx, ry] = toScreen(r.x, r.z);
+      const out = Math.hypot(rx - R, ry - R) / (R - 12);
+      if (out > 1) {
+        // Who hunts the player stays in sight at the rim.
+        if (!r.hunts) continue;
+        rx = R + (rx - R) / out;
+        ry = R + (ry - R) / out;
+      }
       g.save();
       g.translate(rx, ry);
+      if (r.hunts) {
+        const beat = (this.time * 1.6) % 1;
+        g.strokeStyle = `rgba(${RED}, ${(1 - beat).toFixed(2)})`;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.arc(0, 0, 5 + 8 * beat, 0, Math.PI * 2);
+        g.stroke();
+      }
       g.rotate(screenYaw(r.yaw));
-      chevron(g, VIOLET, 5);
+      chevron(g, r.hunts ? `rgb(${RED})` : VIOLET, r.hunts ? 6 : 5);
       g.restore();
     }
 
@@ -631,7 +645,7 @@ export class Minimap {
     g.arc(R, R, R - 3, 0, Math.PI * 2);
     g.stroke();
     const value = heat.value ?? level;
-    const progress = level >= 5 ? 1 : level > 0 ? Math.max(0, Math.min(1, value - Math.floor(value))) : 0;
+    const progress = level >= HEAT_MAX ? 1 : level > 0 ? Math.max(0, Math.min(1, value - Math.floor(value))) : 0;
     g.strokeStyle = 'rgba(255, 166, 43, 0.28)';
     g.lineWidth = 4;
     g.beginPath();
@@ -646,6 +660,8 @@ export class Minimap {
     for (const m of boxMarks) {
       if (m.edge) drawPulsingBox(g, m, this.time);
     }
+    const jam = heat.racerJam ?? heatArg.racerJam ?? 0;
+    if (jam > 0) drawRadarRush(g, R, SIZE, this.time, jam);
     // North is world -Z; put an N on the ring in that direction.
     const nl = Math.hypot(cc, d) || 1;
     g.fillStyle = '#e9edf2';
@@ -678,6 +694,33 @@ function triangle(g, colour, size) {
   g.closePath();
   g.fill();
   g.stroke();
+}
+
+/** Draws crisp interference bands across the minimap while a racer jammer is within 80 m. @param {CanvasRenderingContext2D} g @param {number} r @param {number} size @param {number} time @param {number} strength */
+function drawRadarRush(g, r, size, time, strength) {
+  const tick = Math.floor(time * 24);
+  g.save();
+  g.beginPath();
+  g.arc(r, r, r - 6, 0, Math.PI * 2);
+  g.clip();
+  for (let i = 0; i < 10; i++) {
+    const h = Math.sin(tick * 12.9898 + i * 78.233) * 43758.5453;
+    const f = h - Math.floor(h);
+    const h2 = Math.sin(tick * 93.989 + i * 19.371) * 19731.137;
+    const f2 = h2 - Math.floor(h2);
+    const y = Math.floor(f * size);
+    const bh = 2 + Math.floor(f2 * 7);
+    const x = Math.floor((f2 - 0.5) * 44);
+    const w = Math.floor(size * (0.45 + 0.55 * f));
+    g.fillStyle = i % 3 === 0
+      ? `rgba(255, 255, 255, ${(0.18 + 0.22 * strength).toFixed(2)})`
+      : `rgba(176, 96, 255, ${(0.22 + 0.28 * strength).toFixed(2)})`;
+    g.fillRect(x, y, w, bh);
+  }
+  const scanY = Math.floor(((time * 3.5) % 1) * size);
+  g.fillStyle = `rgba(216, 176, 255, ${(0.35 * strength).toFixed(2)})`;
+  g.fillRect(0, scanY, size, 3);
+  g.restore();
 }
 
 /** A small arrowhead pointing along +x. @param {CanvasRenderingContext2D} g @param {string} colour @param {number} size */

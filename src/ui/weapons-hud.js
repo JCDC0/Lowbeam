@@ -88,6 +88,11 @@ const TAG_ICONS = {
   emp: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M9.6 7.5A9.5 9.5 0 0 1 24.4 13.5"/><path d="M20.4 22.5A9.5 9.5 0 0 1 5.6 16.5"/><path d="M16.5 7.5L11.2 15.8h4.5L13.5 22.5L18.8 14.2h-4.5z"/></svg>',
   shockwave: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="1.8" fill="currentColor" stroke="none"/><path d="M11 10.5a6.2 6.2 0 0 0 0 9"/><path d="M19 10.5a6.2 6.2 0 0 1 0 9"/><path d="M7.4 7a11 11 0 0 0 0 16"/><path d="M22.6 7a11 11 0 0 1 0 16"/></svg>',
   mine: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M4.5 22.5h21l-2.3-5.2H6.8z"/><path d="M12 17.3v-2h6v2"/><path d="M15 11.8V6.2"/><path d="M9.6 13.2L6.4 9.2"/><path d="M20.4 13.2l3.2-4"/></svg>',
+  turbo: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 5c3.2 4.6 6 7.9 6 12a6 6 0 1 1-12 0c0-3 1.7-5.6 3.2-7.8.4 1.8 1.4 3 2.5 3.6C14.2 10.2 14.4 7.8 15 5z"/></svg>',
+  oil: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 5.5C15 5.5 7.5 14 7.5 19a7.5 7.5 0 0 0 15 0c0-5-7.5-13.5-7.5-13.5z"/></svg>',
+  jammer: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="2.2" fill="currentColor" stroke="none"/><path d="M10.5 10.5a6.5 6.5 0 0 0 0 9"/><path d="M19.5 10.5a6.5 6.5 0 0 1 0 9"/><path d="M6.5 6.5l17 17"/></svg>',
+  chain: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M13 5L7.5 15h5L10.5 25l8-11h-5z"/><path d="M21 9l-2.5 5h3L19 20"/></svg>',
+  scrap: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 22V8"/><path d="M15 22L7 10"/><path d="M15 22l8-12"/><path d="M8 22h14"/></svg>',
 };
 
 const DEFAULT_KEYS = PLAYER_SLOTS.map((_, i) => String(i + 1));
@@ -223,6 +228,7 @@ export class WeaponsHud {
                 <circle class="fg" cx="14" cy="14" r="12" stroke-dasharray="${TAG_RING_CIRC.toFixed(3)}" stroke-dashoffset="${TAG_RING_CIRC.toFixed(3)}" />
               </svg>
               <div class="wh-tag-icon"></div>
+              <div class="wh-tag-name"></div>
             </div>`).join('')}
         </div>
         <div class="wh-threat">
@@ -297,6 +303,7 @@ export class WeaponsHud {
         root,
         ring: /** @type {SVGCircleElement} */ (root.querySelector('.wh-tag-ring .fg')),
         icon: /** @type {HTMLElement} */ (root.querySelector('.wh-tag-icon')),
+        name: /** @type {HTMLElement} */ (root.querySelector('.wh-tag-name')),
       };
     });
 
@@ -662,6 +669,8 @@ export class WeaponsHud {
       });
       this._set(`t${i}w`, t.weapon, () => {
         te.icon.innerHTML = TAG_ICONS[t.weapon] || '';
+        const info = WEAPON_INFO[/** @type {import('../weapons/arsenal.js').WeaponId} */ (t.weapon)];
+        te.name.textContent = info ? info.short : t.weapon.toUpperCase();
       });
       this._set(`t${i}x`, lx, () => {
         te.root.style.left = lx;

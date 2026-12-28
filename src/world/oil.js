@@ -21,7 +21,7 @@ const GRID_STRIDE = 65536;
 /**
  * @typedef {{
  *   x: number, y: number, z: number, r: number,
- *   amount: number, age: number, seed: number, strength: number, hold: number
+ *   amount: number, age: number, seed: number, strength: number, hold: number, by?: 'player' | 'racer'
  * }} OilSlick
  */
 
@@ -59,6 +59,8 @@ export class OilSlicks {
     this.version = 0;
     /** Seconds the tires stay oily after what `at` found last, 0 for nothing: a second for a drip from an exhaust, a little more for a spill, much more for OIL TRAIL. */
     this.held = 0;
+    /** Who laid the strongest slick returned by the last `at` call. @type {'' | 'player' | 'racer'} */
+    this.by = '';
     this._seed = 0x51a7b3c9;
   }
 
@@ -116,9 +118,10 @@ export class OilSlicks {
    * Adds an oil splash of radius `r` (clamped to 0.3..2.6 m). If an existing slick
    * lies within `OIL.merge` of the radius, that slick grows and refreshes instead.
    * @param {number} x @param {number} y @param {number} z @param {number} r @param {number} [amount] @param {number} [hold] seconds the tires stay oily
+   * @param {'player' | 'racer'} [by]
    * @returns {OilSlick | null}
    */
-  drop(x, y, z, r, amount = 1, hold = HOLD) {
+  drop(x, y, z, r, amount = 1, hold = HOLD, by = 'player') {
     if (amount <= 0 || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
     const rad = clamp(r, R_MIN, R_MAX);
     const amt = clamp(amount, 0, 1);
@@ -156,6 +159,7 @@ export class OilSlicks {
       best.amount = Math.min(1, best.amount + amt * 0.5);
       best.age = 0;
       best.hold = Math.max(best.hold, hold);
+      if (by === 'player') best.by = 'player';
       best.strength = best.amount;
       this._indexAdd(best);
       this.version++;
@@ -188,6 +192,7 @@ export class OilSlicks {
       seed: this._rand() * 100,
       strength: amt,
       hold,
+      by,
     };
     this._list.push(slick);
     this._indexAdd(slick);
@@ -201,6 +206,7 @@ export class OilSlicks {
    */
   at(x, z, y = 0) {
     this.held = 0;
+    this.by = '';
     const bucket = this._grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
     if (!bucket) return 0;
     let out = 0;
@@ -213,7 +219,10 @@ export class OilSlicks {
       if (dry <= 0) continue;
       const v = s.amount * dry * edgeFalloff(1 - d / s.r);
       if (v > out) out = v;
-      if (v > 0.2 && s.hold > this.held) this.held = s.hold;
+      if (v > 0.2 && s.hold > this.held) {
+        this.held = s.hold;
+        this.by = s.by ?? 'player';
+      }
     }
     return out > 1 ? 1 : out;
   }

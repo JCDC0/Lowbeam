@@ -6,7 +6,8 @@ import { TrafficSim, SWARM_SLOTS } from '../src/traffic/sim.js';
 import { barOn } from '../src/police/lights.js';
 import { sirenVoices } from '../src/audio/siren.js';
 import { Heli, Skyline } from '../src/police/heli.js';
-import { Arsenal, RACER_WEAPONS, WEAPONS } from '../src/weapons/arsenal.js';
+import { Arsenal, RACER_WEAPONS, WEAPONS, racerHas, racerKit } from '../src/weapons/arsenal.js';
+import { OilSlicks } from '../src/world/oil.js';
 import { NitrousEarn } from '../src/vehicles/nitrous-earn.js';
 import {
   ARSENAL_RANGE,
@@ -17,6 +18,7 @@ import {
   buildScene,
   earnScene,
   setBars,
+  straightRoadAhead,
 } from '../src/weapons/bridge.js';
 
 function makeNet() {
@@ -353,6 +355,7 @@ test('armedTagInfo gates police by heat and slot and racers by hostility or duel
   const front = spawnCar(sim, 'police', lane, 110, { pursuit: 'chase' });
   front.slotId = SWARM_SLOTS.findIndex((s) => s.role === 'front');
   const racer = spawnCiv(sim, lane, 115, { id: 5, kindId: 'rv-hayate', hostile: 0 });
+  const kit = racerKit(5);
 
   assert.equal(armedTagInfo(fast, 2, null, null), null);
   assert.equal(armedTagInfo(fast, 3, null, null)?.weapon, 'emp');
@@ -363,10 +366,12 @@ test('armedTagInfo gates police by heat and slot and racers by hostility or duel
   assert.equal(armedTagInfo(rhino, 5, null, null)?.weapon, 'shockwave');
 
   assert.equal(armedTagInfo(racer, 5, null, null), null);
-  assert.equal(armedTagInfo(racer, 0, 5, null)?.weapon, 'mine');
+  assert.equal(armedTagInfo(racer, 0, 5, null)?.weapon, kit[0]);
+  assert.equal(armedTagInfo(racer, 0, 5, null, kit[1])?.weapon, kit[1]);
   assert.equal(armedTagInfo(racer, 0, 5, null)?.side, 'racer');
   racer.hostile = 10;
   const tag = armedTagInfo(racer, 0, null, { id: 5, kind: 'shockwave', progress: 0.5, timeLeft: 0.3, by: 'racer' });
+  assert.equal(tag?.weapon, 'shockwave');
   assert.equal(tag?.progress, 0.5);
   assert.equal(tag?.timeLeft, 0.3);
 });
@@ -436,4 +441,53 @@ test('collideWithPlayer records playerHits for live units and ignores destroyed 
   p.vz = 10;
   sim.collideWithPlayer(p, /** @type {any} */ (spec));
   assert.equal(sim.takeEvents().playerHits.length, 0);
+});
+
+test('racer turbo applies pace factor, playerScrap respects force field, straightRoadAhead detects bends and racer oil slips police without credit', () => {
+  const net = makeNet();
+  const sim = makeSim(net);
+  const lane = net.lane('two-way', 1, 0);
+  const racer = spawnCiv(sim, lane, 20, { id: 42, kindId: 'rv-hayate', hunts: true });
+  assert.equal(straightRoadAhead(racer, net, 200, 150), true);
+
+  const bendRoads = new RoadNetwork([{
+    id: 'bendy',
+    name: 'Bend Test',
+    cls: 'mountain',
+    surface: 'asphalt',
+    hw: 5,
+    lanes: 2,
+    oneway: false,
+    priority: 1,
+    limit: 60,
+    points: [[0, 0], [0, 80], [80, 120], [160, 120]],
+  }]);
+  const bendNet = new TrafficNet(bendRoads);
+  const bendLane = bendNet.lane('bendy', 1, 0);
+  const bentRacer = spawnCiv(makeSim(bendNet), bendLane, 20, { id: 43, kindId: 'rv-hayate' });
+  assert.equal(straightRoadAhead(bentRacer, bendNet, 200, 150), false);
+
+  const shielded = { ...makePlayer({ x: 0, z: 0, vx: 0, vz: 0, speed: 0 }), hull: 1, grace: 0, shieldIn: 0, run: { shield: 10, armor: 1 } };
+  applyEffects([{ type: 'playerScrap', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, shielded);
+  assert.equal(shielded.hull, 1);
+  assert.ok(shielded.shielded > 0);
+  assert.equal(shielded.vz, 6);
+
+  const unshielded = { ...makePlayer({ x: 0, z: 0, vx: 0, vz: 0, speed: 0 }), hull: 1, grace: 0, shieldIn: 5, run: { shield: 10, armor: 1 } };
+  applyEffects([{ type: 'playerScrap', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, unshielded);
+  assert.ok(Math.abs(unshielded.hull - 0.95) < 1e-6);
+
+  applyEffects([{ type: 'turbo', id: 42, phase: 'burst', factor: 1.35, time: 3, by: 'racer' }], sim, unshielded);
+  assert.equal(racer.turbo?.phase, 'burst');
+  assert.equal(racer.turbo?.factor, 1.35);
+
+  const oil = new OilSlicks();
+  oil.drop(0, 0, 100, 1.9, 1, 3, 'racer');
+  const k = oil.at(0, 100, 0);
+  assert.ok(k > 0.25 && oil.held === 3 && oil.by === 'racer');
+  const cop = spawnCar(sim, 'police', lane, 100, { x: 0, z: 100, speed: 25, pursuit: 'chase' });
+  assert.equal(sim.slip(cop, k), true);
+  assert.equal(cop.mode, 'knocked');
+  assert.equal(cop.playerHitAt, undefined);
+  assert.ok(racerHas(42, racerKit(42)[0]));
 });

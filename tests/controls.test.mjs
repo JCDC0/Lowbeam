@@ -47,6 +47,7 @@ test('CONTROL_ACTIONS contains all configurable driving and menu actions', () =>
     'camera',
     'reset',
     'interact',
+    'loadout',
     'challenge',
     'map',
     'pause',
@@ -208,7 +209,7 @@ test('on a gamepad every driving action has a button of its own', async () => {
   try {
     const input = Object.create(Input.prototype);
     Object.assign(input, { pad: null, padPrev: {}, padHit: new Set(), hit: new Set(), down: new Set(), bindings: KEYS, driveState: { throttle: 0, brake: 0, steer: 0, handbrake: 0 } });
-    const driving = CONTROL_ACTIONS.filter((a) => a !== 'left' && a !== 'right');
+    const driving = CONTROL_ACTIONS.filter((a) => a !== 'left' && a !== 'right' && a !== 'loadout');
     /** @type {Record<string, string[]>} */
     const by = {};
     for (let i = 0; i < 16; i++) {
@@ -230,6 +231,8 @@ test('on a gamepad every driving action has a button of its own', async () => {
     for (const [k, acts] of Object.entries(by)) assert.ok(acts.length <= 1, `${k} does ${acts.join(' and ')}`);
     assert.deepEqual(Object.values(by).flat().sort(), [...driving].sort());
     for (const a of driving) assert.notEqual(PAD_LABELS[a], '--');
+    assert.deepEqual(PAD.loadout, [10]);
+    assert.notEqual(PAD_LABELS.loadout, '--');
   } finally {
     if (had) Object.defineProperty(globalThis, 'navigator', had);
   }

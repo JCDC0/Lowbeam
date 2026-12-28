@@ -203,5 +203,5 @@ export function runHtml(run, heat) {
   ];
   if (!rows.length) return '';
   const odds = run.odds(heat).map((p, i) => `<span style="color:${RARITIES[i].color}">${RARITIES[i].name} ${(p * 100).toFixed(p < 0.1 ? 1 : 0)} %</span>`).join(' ');
-  return `<div class="run-list">${rows.join('')}</div><div class="run-meta">LUCK ${(run.luck + run.mods.luck).toFixed(1)} &nbsp; THE BANK PAYS +${Math.round((run.payout() - 1) * 100)} %</div><div class="run-odds">${odds}</div>`;
+  return `<div class="run-list">${rows.join('')}</div><div class="run-meta">LUCK ${(run.luck + run.mods.luck).toFixed(1)} &nbsp; HUNTERS PAY +${Math.round((run.payout() - 1) * 100)} %</div><div class="run-odds">${odds}</div>`;
 }
