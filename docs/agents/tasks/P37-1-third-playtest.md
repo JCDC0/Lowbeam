@@ -9,7 +9,7 @@ Jc's words, by theme: getting hit must mean something (a crash camera as in Riva
 | 0.88.0 | Part D: the ocean line's islands | lane 2 first, lane 1 after B and C |
 | 0.89.0 | Part E: malls and superstructures in the towns | both lanes after that |
 
-**State.** Part A is in 0.86.0. B, C and the first five islands of D are in 0.87.0. Antigravity's credits ran out on 2026-12-29, so Claude goes on: the five western islands (`registerWestPlacer`, `registerIsleBuilder`), Part E, and Jc's later wishes: roads without dead ends, and a wide curve where a long straight ends in a T.
+**State.** Part A is in 0.86.0. B, C and the first five islands of D are in 0.87.0, the other five in 0.88.0. Antigravity's credits ran out on 2026-12-29, so Claude goes on: Part E (the mall and the sail hotel on the islands stand since 0.88.0; the towns have none yet), and Jc's later wishes: roads without dead ends, and a wide curve where a long straight ends in a T.
 
 **For every model:** a silhouette with depth, never a box with a picture on it; at least 32 by 32 texels of a picture or a grain on every part, never one flat shade; the look is Most Wanted 2005 in Japan with pixels. Warm light at night, a few accents of neon where people have fun. Kuroshio only; the old map goes on working and looks as before.
 

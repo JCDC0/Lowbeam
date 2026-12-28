@@ -87,12 +87,11 @@ const ISLE_FRAMES = ISLE_DEFS.map((def) => ({ def, ...isleFrame(def) }));
 const GROVE = { step: 78, r: 17, off: 24 };
 
 /**
- * True on an island that has its theme (the others keep their wood until they get one): its ground is lawn, and wild trees stand only in groves.
+ * True on the ocean line's islands: their ground is lawn, and wild trees stand only in groves.
  * @param {number} x @param {number} z
  */
 export function onIsleZone(x, z) {
   for (const f of ISLE_FRAMES) {
-    if (f.def.group !== 'east') continue;
     const [dx, dz] = [x - f.x, z - f.z];
     if (Math.abs(dx) > 480 || Math.abs(dz) > 480) continue;
     const lx = dx * f.vx + dz * f.vz;
@@ -128,7 +127,7 @@ export function worldToIsle(f, wx, wz) {
  * @param {any} ground
  * @param {{ x: number, z: number, y: number, yaw: number, ux: number, uz: number, vx: number, vz: number }} frame
  */
-function makeClearChecker(ground, frame) {
+export function makeClearChecker(ground, frame) {
   const nearRoads = ground.roads.roads.filter((/** @type {any} */ r) => {
     const h = r.path.nearest(frame.x, frame.z);
     return Math.hypot(h.x - frame.x, h.z - frame.z) < 620;
@@ -258,7 +257,7 @@ function polyArea(poly) {
  * @param {any} ground @param {IsleEntry} entry @param {ReturnType<typeof makeClearChecker>} clear @param {ReturnType<typeof makeRng>} rng
  * @param {number} [startAngle] @param {number} [fraction]
  */
-function buildSeawall(ground, entry, clear, rng, startAngle = -0.3, fraction = 0.42) {
+export function buildSeawall(ground, entry, clear, rng, startAngle = -0.3, fraction = 0.42) {
   const poly = entry.shore;
   const total = polyLength(poly);
   entry.shoreLength = total;
@@ -309,7 +308,7 @@ function buildSeawall(ground, entry, clear, rng, startAngle = -0.3, fraction = 0
  * Sets a rounded-rectangle basin shoreline centered at `(cx, cz)` for inland themed zones.
  * @param {IsleEntry} entry @param {number} cx @param {number} cz @param {number} hw @param {number} hd
  */
-function setBasinShore(entry, cx, cz, hw, hd) {
+export function setBasinShore(entry, cx, cz, hw, hd) {
   /** @type {[number, number][]} */
   const pts = [];
   for (let i = 0; i < 24; i++) {
@@ -327,7 +326,7 @@ function setBasinShore(entry, cx, cz, hw, hd) {
  * @param {IsleEntry} entry @param {number} lx @param {number} lz @param {number} hx @param {number} hz
  * @param {number} localYaw @param {number} y0 @param {number} y1
  */
-function addLocalBox(entry, lx, lz, hx, hz, localYaw, y0, y1) {
+export function addLocalBox(entry, lx, lz, hx, hz, localYaw, y0, y1) {
   const [wx, wz] = isleToWorld(entry, lx, lz);
   entry.boxes.push({ x: wx, z: wz, hx, hz, yaw: entry.yaw + localYaw, y0, y1 });
 }
@@ -336,7 +335,7 @@ function addLocalBox(entry, lx, lz, hx, hz, localYaw, y0, y1) {
  * Adds a circle collider in island-local coordinates.
  * @param {IsleEntry} entry @param {number} lx @param {number} lz @param {number} r @param {number} y0 @param {number} y1
  */
-function addLocalCircle(entry, lx, lz, r, y0, y1) {
+export function addLocalCircle(entry, lx, lz, r, y0, y1) {
   const [wx, wz] = isleToWorld(entry, lx, lz);
   entry.circles.push({ x: wx, z: wz, r, y0, y1 });
 }
@@ -345,7 +344,7 @@ function addLocalCircle(entry, lx, lz, r, y0, y1) {
  * Adds a baked point light (capped at 30 per island).
  * @param {IsleEntry} entry @param {number} lx @param {number} ly @param {number} lz @param {number[]} c @param {number} range @param {number} [spot]
  */
-function addLocalLight(entry, lx, ly, lz, c, range, spot = 0) {
+export function addLocalLight(entry, lx, ly, lz, c, range, spot = 0) {
   if (entry.lights.length >= ISLE_LIMITS.maxLights) return;
   const [wx, wz] = isleToWorld(entry, lx, lz);
   entry.lights.push({ x: wx, y: ly, z: wz, c, range, spot });
@@ -355,7 +354,7 @@ function addLocalLight(entry, lx, ly, lz, c, range, spot = 0) {
  * Adds a glow marker (capped at 40 per island).
  * @param {IsleEntry} entry @param {number} lx @param {number} ly @param {number} lz @param {number} color @param {number} [size]
  */
-function addLocalGlow(entry, lx, ly, lz, color, size = 0.8) {
+export function addLocalGlow(entry, lx, ly, lz, color, size = 0.8) {
   if (entry.glows.length >= ISLE_LIMITS.maxGlows) return;
   entry.glows.push({ lx, ly, lz, color, size });
 }
@@ -365,7 +364,7 @@ function addLocalGlow(entry, lx, ly, lz, color, size = 0.8) {
  * @param {any} ground @param {IsleEntry} entry @param {ReturnType<typeof makeClearChecker>} clear
  * @param {IsleSign['style']} style
  */
-function placeYardSign(ground, entry, clear, style) {
+export function placeYardSign(ground, entry, clear, style) {
   const def = ISLE_DEFS.find((d) => d.id === entry.id);
   const yard = ground.lots.find((/** @type {any} */ l) => l.lot.kind === 'hide' && def && Math.hypot(l.cx - def.yardNear[0], l.cz - def.yardNear[1]) < 95);
   let baseLx = 34;
@@ -408,7 +407,7 @@ function waterEdgeAt(ground, entry, dirX, lz, startDist = 30) {
 }
 
 /** @param {any} ground @param {IsleDef} def @param {number} [yOffset] @returns {IsleEntry} */
-function baseEntry(ground, def, yOffset = 0.04) {
+export function baseEntry(ground, def, yOffset = 0.04) {
   const f = isleFrame(def);
   let y = 9.0 + yOffset;
   if (ground?.hf) {
@@ -1017,6 +1016,7 @@ export function placeIsles(ground, into) {
   const built = (x, z) => entries.some((e) => {
     if (Math.abs(x - e.x) > 480 || Math.abs(z - e.z) > 480) return false;
     const [lx, lz] = worldToIsle(e, x, z);
+    if (e.props.taken?.some((/** @type {number[]} */ [tx, tz, hx, hz]) => Math.abs(lx - tx) < hx + 4 && Math.abs(lz - tz) < hz + 4)) return true;
     return [...e.pads, ...e.buildings].some((p) => {
       const [c, si] = [Math.cos(p.yaw), Math.sin(p.yaw)];
       const [dx, dz] = [lx - p.lx, lz - p.lz];

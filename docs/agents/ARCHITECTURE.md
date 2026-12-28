@@ -178,7 +178,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/kuroshio/quarter.js`, `ryumon.js`, `temple.js`, `src/world/build-temple.js` | What the streets of a quarter have in common, the Chinatown's, its temple (pure) and its mesh |
 | `src/world/kuroshio/hanbit.js`, `hanbit-signs.js`, `screen.js`, `src/world/build-screen.js`, `src/render/big-screen.js` | The Koreatown's streets, all of its Hangul, the house with the screen and the racers' square (pure), its mesh and its pictures |
 | `src/world/ground-floors.js` | What stands at the foot of a city building (pure): twelve fronts and their weights by district, the things on the other three sides |
-| `src/world/kuroshio/isles.js`, `src/world/build-isles.js` | The ocean line's themed islands: what stands where (pure), their meshes; viewer `tools/isles.html?isle=wind` |
+| `src/world/kuroshio/isles.js`, `isles-west.js`, `src/world/build-isles.js`, `build-isles-west.js` | The ocean line's themed islands: what stands where (pure), their meshes; viewer `tools/isles.html?isle=wind` |
 | `src/world/kuroshio/hanamachi.js`, `pagoda.js`, `src/world/build-pagoda.js` | The old town's streets, its pagoda and yard (pure), the pagoda's mesh |
 | `src/race/firecrackers.js` | Firecrackers across a street and their smoke (pure) |
 | `src/world/kuroshio/tala.js` | What hangs, stands and lies in TALA's streets (pure) |
@@ -295,7 +295,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.87.0)
+## Current state (0.88.0)
 
 1430 tests pass; the type check is clean. By area:
 
@@ -311,8 +311,8 @@ SEA CAVE TRACK (`sea-cave`, from LIGHTHOUSE ROAD at 3,052 m to 3,438): `cave: tr
 LANDSLIDE RAMP (`slide-ramp`) beside DAM ROAD at 1,716 to 1,812 m: `rampLift` are its heights as [distance, height], the first two knots along the ground; 1.6 s of air at 90 km/h. It is a `chute` for who may follow, and what lies in the way of the jump is kept free by `flightAt`. The hot pools of OKUYU lie at `HOT_POOLS`, on a bank as steep as their steps.
 
 **Ground floors (0.87.0, Jc, `tasks/P37-1-third-playtest.md` Part B), Kuroshio only.** Towers and blocks (not what `isHome` says is a home) have a base of 4.2 m on all four sides with a plinth, a ledge and doors, louvres, meters, posters, air units in it, and one of twelve fronts to the road (`FRONT_WEIGHTS`), on both roads at a corner. What is small goes past 190 m (`GF_FAR`). Viewer `tools/ground-floors.html`.
-**Eighteen gas stations (0.87.0, Part C).** Twelve found by `tools/stationsearch.mjs`; two brands more, KAZE and DARUMA. The four on expressways are service areas (`serviceArea`): a food hall, parking, machines, a map.
-**The ocean line's islands (0.87.0, Part D).** Five of ten have a theme (`ISLE_DEFS`, group `east`): wind farm, fish market, sea shrine, ferry port, seaside park. Their ground is lawn (`onLawn`) and wild trees stand in groves only (`inGrove`); the other five keep their wood until `registerWestPlacer` gets a builder for them.
+**Eighteen gas stations (0.87.0, Part C).** Twelve found by `tools/stationsearch.mjs`; two brands more, KAZE and DARUMA. The five on expressways are service areas (`serviceArea`): a food hall, parking, machines, a map.
+**The ocean line's islands (0.87.0, Part D).** All ten have a theme (`ISLE_DEFS`): wind farm, fish market, sea shrine, ferry port, seaside park (`isles.js`), and since 0.88.0 marina and sail hotel, UMIHOTARU, outlets and mall, container isle, gas terminal (`isles-west.js`, `build-isles-west.js`, plugged in with `registerWestPlacer` and `registerIsleBuilder`; `find` there looks for free, level ground near a wish). Their ground is lawn (`onLawn`) and wild trees stand in groves only (`inGrove`); one grain texture lies on all of it (`planarUv`).
 
 **HANAMACHI, the old town (0.84.0, Jc, `tasks/P34-8-hanamachi.md`), Kuroshio only.** A quarter on streets that were there, below the expressway, x -3330 to -3035, z 2215 to 2690. Houses `ochaya` (tea houses, six designs), `kura` (storehouses, five) and `sakagura` (breweries, four; at least three stand); a part of them that asks for no picture gets the plaster's grain (`Pen.bare`).
 `kuroshio/hanamachi.js` lays lanterns (`andon`, `chochin`, `ishidoro`), willows, ditches, cut stone at the road's edge and two timber gates (`kabukimon`) with `street-life.js`: 60 lights and 75,000 triangles at most. No wires, poles, machines or neon.

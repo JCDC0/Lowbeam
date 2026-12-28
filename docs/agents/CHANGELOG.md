@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.88.0 (2026-12-29)
+
+Jc's third playtest, third part (`tasks/P37-1-third-playtest.md`, Part D done, Part E begun).
+
+- The other five islands of the ocean line are places too: MARINA BAY with a yacht harbor, a striped lighthouse and a 116 m hotel like a sail; UMIHOTARU with a rest house like a liner, the turning cutter that dug the tunnel and two striped wind towers in the sea; SHIRAHAMA OUTLETS with two shopping squares, a clock tower and a mall with a glass hall; a container isle with cranes at work and a ship alongside; a gas terminal with round tanks, a flare that burns and a tanker.
+- All ten islands have a grain on every surface.
+
 ## 0.87.0 (2026-12-29)
 
 Jc's third playtest, second part (`tasks/P37-1-third-playtest.md`, Parts B and C and half of D).

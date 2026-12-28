@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import { bakeGeometry } from '../render/bake.js';
 import { FONT } from '../render/fonts.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
-import { canvasTexture, makeCanvas } from '../render/textures.js';
+import { canvasTexture, makeCanvas, noiseCanvas } from '../render/textures.js';
 import { buildBoats } from './boat-models.js';
 import { GeoAcc, roundedLoop } from './build-temple.js';
 import { ISLE_LIMITS } from './kuroshio/isles.js';
@@ -343,6 +343,33 @@ function addIsleBase(ctx) {
   for (const lp of entry.lamps) addIsleLamp(g, glow, lp);
   for (const t of entry.trees) { addIsleTree(g, t, false); addIsleTree(farG, t, true); }
   addSignFrame(g, glow, entry.sign);
+}
+
+/** What every wall, hull and slab of the islands is made of: worn, spotted, with seams. @returns {THREE.Texture | null} */
+function grainTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = noiseCanvas('isle-grain', 64, '#e6e6e4', [[255, 255, 255], [196, 194, 190], [212, 208, 200], [172, 170, 166]], 0.42, 77);
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+  g.fillStyle = 'rgba(60, 58, 54, 0.17)';
+  g.fillRect(0, 0, 64, 1);
+  g.fillRect(0, 0, 1, 32);
+  g.fillRect(32, 32, 1, 32);
+  g.fillRect(0, 32, 64, 1);
+  g.fillStyle = 'rgba(70, 60, 50, 0.1)';
+  for (const [x, w, h] of [[7, 3, 22], [21, 2, 14], [40, 4, 26], [55, 2, 18]]) g.fillRect(x, 1, w, h);
+  return canvasTexture(c, { repeat: true });
+}
+
+/** Lays that on from the side a face looks to, one tile per 4 m. @param {THREE.BufferGeometry} geo */
+function planarUv(geo) {
+  const [p, n] = [geo.getAttribute('position'), geo.getAttribute('normal')];
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const [nx, ny, nz] = [Math.abs(n.getX(i)), Math.abs(n.getY(i)), Math.abs(n.getZ(i))];
+    uv[i * 2] = (ny > nx && ny > nz ? p.getX(i) : nx > nz ? p.getZ(i) : p.getX(i)) / 4;
+    uv[i * 2 + 1] = (ny > nx && ny > nz ? p.getZ(i) : p.getY(i)) / 4;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
 }
 
 /** Turns a local `GeoAcc` into a moving `THREE.Mesh` mounted at `(lx, ly, lz)`. @param {IsleBuildCtx} ctx @param {GeoAcc} acc @param {number} lx @param {number} ly @param {number} lz @param {boolean} [emissive] */
@@ -1414,7 +1441,8 @@ export function buildIsles(data, grid = null, oceanUniforms = null) {
   group.name = 'isles';
   /** @type {{ entry: IsleEntry, root: THREE.Group, near: THREE.Group, far: THREE.Group, center: THREE.Vector3, active: boolean, nearTris: number, farTris: number, movers: { obj: THREE.Object3D, update: (t: number) => void }[] }[]} */
   const records = [];
-  const solidMat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide });
+  const grain = grainTexture();
+  const solidMat = psxLambert({ vertexColors: true, baked: true, side: THREE.DoubleSide, ...(grain ? { map: grain } : {}) });
   const glowMat = psxBasic({ vertexColors: true, lit: true, side: THREE.DoubleSide });
   /** @type {THREE.Material[]} */
   const ownedMats = [solidMat, glowMat];
@@ -1442,6 +1470,8 @@ export function buildIsles(data, grid = null, oceanUniforms = null) {
     const glowGeo = glow.build(matrix, false);
     const farSolidGeo = grid ? bakeGeometry(farG.build(matrix, false), grid) : farG.build(matrix, true);
     const farGlowGeo = farGlow.build(matrix, false);
+    planarUv(solidGeo);
+    planarUv(farSolidGeo);
     ownedGeos.push(solidGeo, glowGeo, farSolidGeo, farGlowGeo);
 
     const root = new THREE.Group();

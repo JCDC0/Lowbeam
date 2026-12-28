@@ -12,7 +12,6 @@ const {
   isleToWorld,
   onIsleZone,
   placeIsles,
-  registerWestPlacer,
 } = await import('../src/world/kuroshio/isles.js');
 const {
   addBox,
@@ -21,8 +20,8 @@ const {
   addTetrapod,
   buildIsles,
   hasIsleBuilder,
-  registerIsleBuilder,
 } = await import('../src/world/build-isles.js');
+await import('../src/world/build-isles-west.js');
 const { GeoAcc } = await import('../src/world/build-temple.js');
 
 const EAST_IDS = ['wind-farm', 'fish-market', 'sea-shrine', 'ferry-port', 'seaside-park'];
@@ -58,10 +57,10 @@ function assertMeshFinite(mesh, label) {
 
 test('ISLE_DEFS exposes all 10 islands and west metadata without touching Kurogane', () => {
   assert.equal(ISLE_DEFS.length, 10);
-  assert.deepEqual(data.entries.map((e) => e.id), EAST_IDS);
+  assert.deepEqual(data.entries.map((e) => e.id).sort(), [...EAST_IDS, ...WEST_IDS].sort());
   assert.deepEqual(data.west.map((w) => w.id), WEST_IDS);
   for (const id of EAST_IDS) assert.equal(hasIsleBuilder(id), true);
-  for (const id of WEST_IDS) assert.equal(hasIsleBuilder(id), false);
+  for (const id of WEST_IDS) assert.equal(hasIsleBuilder(id), true);
 });
 
 test('pure kuroshio/isles.js avoids forbidden imports and three/DOM', () => {
@@ -105,8 +104,8 @@ test('placeIsles is deterministic', () => {
   }
 });
 
-test('every east island meets tri, light, glow, seawall, canopy, finiteness and theme rules', () => {
-  assert.equal(built.islands.length, 5);
+test('every island meets tri, light, glow, seawall, canopy, finiteness and theme rules', () => {
+  assert.equal(built.islands.length, 10);
   for (const rec of built.islands) {
     const e = rec.entry;
     assert.ok(rec.nearTris > 1000 && rec.nearTris <= ISLE_LIMITS.nearTris, `${e.id} nearTris=${rec.nearTris}`);
@@ -211,7 +210,7 @@ test('on the themed islands trees stand in groves only, off the paving', () => {
   const sc = scatterWorld(ground);
   assert.ok(sc.harbors?.isles, 'harbors.isles should be attached');
   const trees = sc.trees.filter((t) => onIsleZone(t.x, t.z));
-  assert.ok(trees.length > 60 && trees.length < 2200, `${trees.length} trees`);
+  assert.ok(trees.length > 60 && trees.length < 5000, `${trees.length} trees`);
   assert.equal(trees.filter((t) => sc.harbors.isles.covers(t.x, t.z)).length, 0);
 });
 
@@ -250,28 +249,18 @@ test('LOD switches at 900 m, hides past 2600 m, and animation sleeps past 1500 m
   assert.equal(wfRec.active, false);
 });
 
-test('west-island registration hooks accept external placers and builders', () => {
-  const customId = 'gas-terminal';
-  registerWestPlacer((_g, west) => {
-    const m = west.find((w) => w.id === customId);
-    if (!m) return [];
-    return [{
-      id: m.id, name: m.name, jp: m.jp, group: 'west', kind: m.kind, waterMode: m.waterMode,
-      x: m.x, y: m.y, z: m.z, yaw: m.yaw, ux: m.ux, uz: m.uz, vx: m.vx, vz: m.vz,
-      halfLong: m.halfLong, halfWide: m.halfWide, landArea: 10000,
-      shore: m.shore, shoreLength: 500, seawallLength: 200,
-      seawall: [], pads: [], buildings: [], lamps: [],
-      sign: { lx: 0, lz: 0, y: 0, yaw: 0, title: m.name, jp: m.jp, style: 'industrial' },
-      trees: [], boats: [], glows: [], lights: [], circles: [], boxes: [], props: {},
-    }];
-  });
-  registerIsleBuilder(customId, ({ g }) => {
-    addBox(g, 0, 5, 0, 8, 10, 8, 0xffffff);
-  });
-  assert.equal(hasIsleBuilder(customId), true);
-  const out = placeIsles(ground, { circles: [], boxes: [], solidBoxes: [], lights: [] });
-  const extBuilt = buildIsles(out, null, null);
-  assert.ok(extBuilt.islands.some((r) => r.entry.id === customId));
-  extBuilt.dispose();
-  built.dispose();
+test('every western island got what makes it: nothing was left out for want of room', () => {
+  const p = Object.fromEntries(data.entries.map((e) => [e.id, e.props]));
+  assert.ok(p['container-isle'].cranes.length === 2 && p['container-isle'].stacks.length >= 7 && p['container-isle'].ship);
+  assert.ok(p['gas-terminal'].domes.length === 2 && p['gas-terminal'].balls.length >= 5 && p['gas-terminal'].flare && p['gas-terminal'].ship);
+  assert.ok(p.umihotaru.liner && p.umihotaru.cutter && p.umihotaru.deck && p.umihotaru.towers.length === 2);
+  assert.ok(p['shirahama-outlets'].squares.length === 2 && p['shirahama-outlets'].mall && p['shirahama-outlets'].pylon);
+  assert.ok(p['marina-bay'].basin && p['marina-bay'].hotel && p['marina-bay'].light);
+  for (const [id, at] of [['container-isle', p['container-isle'].ship], ['gas-terminal', p['gas-terminal'].ship]]) {
+    const e = data.entries.find((q) => q.id === id);
+    for (const k of [-0.5, 0, 0.5]) {
+      const [x, z] = isleToWorld(e, at.lx - at.beam / 2, at.lz + k * at.len);
+      assert.ok(ground.hf.at(x, z) < -0.5, `${id}: the ship is aground, ${ground.hf.at(x, z).toFixed(1)}`);
+    }
+  }
 });

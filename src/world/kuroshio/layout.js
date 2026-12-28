@@ -24,6 +24,8 @@ export { placeLandforms, markLandforms } from './landforms.js';
 import { LANDFORM_ROADS } from './landforms.js';
 export { placeOkuyama } from './okuyama.js';
 export { placeResort } from './resort.js';
+import './isles-west.js';
+
 export { onIsleZone as onLawn, placeIsles } from './isles.js';
 
 export const SEED = D.MAP.seed;
