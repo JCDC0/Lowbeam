@@ -39,6 +39,7 @@ Prologue (`docs/DESIGN.md`).
 | Police pursuit bench | `node tools/chasebench.mjs` (25 s: `c1-r`, `c1-f`, `sotokan` at heats 3 and 5, seeds 1 to 3) |
 | Balance bench | `node tools/balancebench.mjs weapons 3 3` (each weapon or powerup alone in the same chase; one run scatters widely, average several) |
 | Four-way crossings | `node tools/crossings.mjs` (a minute: writes `src/world/kuroshio/crossings.js`) |
+| Curves at T junctions | `node tools/deltas.mjs` (a minute, after `crossings.mjs`: writes `src/world/kuroshio/deltas.js`) |
 | Placement audit | `node tools/propaudit.mjs [n]` (gate 2: every solid shape against every lane and turn curve at the car's height; 6 s with the island) |
 | Road seam audit | `node tools/seamaudit.mjs [n]` (gate 3: sidewalks across carriageways, carriageways over each other, holes and steps at junction patches; 3 s with the island) |
 | World-build bench | `npm run bench` (`node tools/buildbench.mjs`) |
@@ -296,9 +297,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.89.0)
+## Current state (0.90.0)
 
-1431 tests pass; the type check is clean. By area:
+1432 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
@@ -455,7 +456,7 @@ in the way (`shoveAside`); only vehicles from 4 t up are obstacles. Units behind
 **Pace (0.25.0).** `RACER` and `racerPace` in `sim.js` set how fast a racer goes, by the road's class; `stepPass` takes racers and chasing units over the middle of a two-way road; `spread` keeps free units out of each other's lane; behind a racer the first `CHASE_FREE` (10) drive free, the rest as a column, which now brakes for one that a crash slowed.
 A unit of the pack stuck 6 s out of sight is taken away and another sent.
 
-**Crossings (0.35.0), Kuroshio only.** `kuroshio/crossings.js` is written by `node tools/crossings.mjs` (a minute; run it after a change to the roads, lots or land, then bake the photo): `MOVES` bend the last 62 m of a street to the crossing its end belongs to, `LINKS` are roads across from a dead stop, and those with `spur` end in a turning place, where no civilian goes (weight 0 in `net.js`).
+**Crossings (0.35.0), Kuroshio only.** `kuroshio/crossings.js` is written by `node tools/crossings.mjs` (a minute; run it after a change to the roads, lots or land, then bake the photo): `MOVES` bend the last 62 m of a street to the crossing its end belongs to, `LINKS` are roads across from a dead stop. What is left stays a T: the 60 stubs into turning places are gone since 0.90.0 (Jc: no dead ends). Where a road ends after a long straight (160 m on a main road, 400 m in a street) `kuroshio/deltas.js`, written by `node tools/deltas.mjs`, has a short road (`d-…`, `hw` 5.5) that leaves it before the end and swings into the other one, on each side where there is room: 27 curves at 20 roads. The tool says why the others have none (mostly an expressway's ramps, or a wide road that meets the other at a slant).
 About 6 % of the junctions keep three ways (`tests/kuroshio.test.mjs` holds it under 8 %). `facing` and `betweenEnds` in `net.js` join two road ends across a through road; `endLight` puts lights there and at the T's of main roads. `pastEnd` in `roads.js`: a road says nothing about the height past its own end.
 
 **Wide roads (0.83.0, Jc), Kuroshio only.** The sixteen main roads (`arterial`) have three lanes each way (`hw: 10.2, lanes: 6`; MINORI FARM ROAD stays at two), the streets of the city's districts and all crossing links two of 3.5 m (`hw` 7, `STREET_BASE`). SAKAMACHI, GYOKO and Hoshi's two towns keep 6: their streets lie too close together. Mountain roads stay at 6.4.

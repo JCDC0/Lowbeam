@@ -409,7 +409,8 @@ export class TrafficNet {
   facing(road, at, arrive) {
     for (const other of this.roads) {
       const starts = road.def.cls === 'expressway' && other.def.cls === 'ramp' && other.def.link?.to.s === 0;
-      if (other === road || other.path.closed || !(starts || LIT.has(other.def.cls || 'street')) || other.surface !== 'asphalt') continue;
+      // Who turns off by a curve needs no light, and nobody comes at one across it.
+      if (other === road || road.def.delta || other.def.delta || other.path.closed || !(starts || LIT.has(other.def.cls || 'street')) || other.surface !== 'asphalt') continue;
       for (const far of [false, true]) {
         const q = other.path.sample(far ? other.path.length : 0, _q);
         if (Math.hypot(q.x - at.x, q.z - at.z) > FACING) continue;
@@ -456,7 +457,7 @@ export class TrafficNet {
           const stopS = Math.max(0, lane.length - (crossClear(other.hw, road.hw, pEnd.tx * ot.tz - pEnd.tz * ot.tx) + 3.5));
           const mouths = this.mouths(other, hit.s, { lane, s: stopS });
           const across = LIT.has(cls || 'street') || cls === 'expressway' ? this.facing(road, { x: ot.x, z: ot.z }, arrive) : null;
-          const lit = cls === 'expressway' || !!across || (MAIN.has(cls || '') && MAIN.has(other.def.cls || ''));
+          const lit = cls === 'expressway' || !!across || (!road.def.delta && MAIN.has(cls || '') && MAIN.has(other.def.cls || ''));
           if (!lane.stops.some((st) => st.yield && Math.abs(st.s - stopS) < 5)) {
             lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s, mouths }, ...(lit ? this.endLight(road, endS, other, hit.s) : {}) });
           }
@@ -562,8 +563,9 @@ export class TrafficNet {
 
   /** Turns and traffic lights where city streets and surface arterials cross. */
   linkCrossings() {
+    // A curve at a T only joins the two roads: its ends reach their middle and would pass for crossings.
     const surfaceRoads = this.roads.filter(
-      (r) => !r.def.oneway && LIT.has(r.def.cls || 'street')
+      (r) => !r.def.oneway && !r.def.delta && LIT.has(r.def.cls || 'street')
     );
     const pts = surfaceRoads.map((r) => {
       const a = [];

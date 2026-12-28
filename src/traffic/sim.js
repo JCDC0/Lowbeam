@@ -722,8 +722,10 @@ export class TrafficSim {
       if (kind.length > 12 && keepsOff(lane)) continue;
       const [lo, hi] = kind.speed;
       const factor = this.rng.range(lo, hi);
+      // Before the end of a road no faster than it can brake: one that began at full speed ran straight on over a T.
+      const stops = lane.closed || lane.cls === 'expressway' || lane.cls === 'ramp' ? Infinity : 4 + Math.sqrt(6 * Math.max(0, lane.length - s - 10));
       const a = /** @type {Agent} */ ({
-        id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: lane.limit * factor * 0.9, factor,
+        id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: Math.min(stops, lane.limit * factor * 0.9), factor,
         x: q.x, y: q.y, z: q.z, yaw: Math.atan2(q.tx, q.tz), vx: 0, vz: 0, yawRate: 0,
         ex: 0, ez: 0, cap: Infinity, capUntil: 0, plan: null, end: null,
         changeDuration: 0, changeTimer: 0,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.90.0 (2026-12-29)
+
+Jc's third playtest, last part: the roads.
+
+- The 60 short stubs that ended in a turning place are gone.
+- Traffic that appears near the end of a road starts no faster than it can brake.
+- Where a road ends on another one after a long straight, a curve leaves it on either side before the end, so that one turns off without stopping: 27 of them. Traffic and police take them too.
+
 ## 0.89.0 (2026-12-29)
 
 Jc's third playtest, fourth part (`tasks/P37-1-third-playtest.md`, Part E).

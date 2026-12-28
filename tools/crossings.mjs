@@ -1,7 +1,7 @@
 /**
  * Finds the fourth arm of Kuroshio's T junctions and writes `src/world/kuroshio/crossings.js`. A road that stops dead on another one goes on
- * across it: a street bends over to the one that ends opposite, two dead stops are joined by a link road, and what is left gets a short
- * spur into an open turning place. Run it again after a change to the roads, the lots or the land:
+ * across it: a street bends over to the one that ends opposite, two dead stops are joined by a link road. What is left
+ * stays a T: until 0.90.0 it got a short spur into a turning place, and those were dead ends (Jc). Run it again after a change to the roads, the lots or the land:
  *
  *   node tools/crossings.mjs [tries]
  *
@@ -251,7 +251,6 @@ const moves = best.picks.filter((p) => p.kind === 'move').flatMap((p) => p.move)
 let k = 0;
 const links = [
   ...best.picks.filter((p) => p.kind === 'link').map((p) => ({ id: `x-${++k}`, of: p.a.road.id, points: round(p.pts) })),
-  ...best.extra.map((e) => ({ id: `x-${++k}`, of: e.t.road.def.cls === 'expressway' ? e.t.thru.id : e.t.road.id, spur: true, points: round(e.pts) })),
 ];
 console.log(`${best.picks.filter((p) => p.kind === 'move').length} pairs brought together, ${links.filter((l) => !l.spur).length} links, ${links.filter((l) => l.spur).length} spurs, ${best.left} left:`);
 for (const t of best.missing) console.log(`  ${t.road.id} on ${t.thru.id} at ${Math.round(t.x)}, ${Math.round(t.z)}`);

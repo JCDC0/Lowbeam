@@ -5,6 +5,7 @@
 
 import * as D from './design.mjs';
 import { LINKS, MOVES } from './crossings.js';
+import { DELTAS } from './deltas.js';
 import { Path } from '../spline.js';
 import { diamond, dualCarriageway } from '../roadgen.js';
 import { cityStreets, inPolygon } from '../citygen.js';
@@ -102,7 +103,7 @@ export const EXPRESSWAY_SIGNS = {
 };
 
 /**
- * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, chute?: boolean, snow?: boolean, spur?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
+ * @typedef {import('../layout.js').RoadDef & { shortcut?: boolean, delta?: boolean, chute?: boolean, snow?: boolean, spur?: boolean, jp?: string, elev?: number[][], why?: string, from?: string, to?: string }} RoadDef
  * @typedef {import('../layout.js').Lot} Lot
  * @typedef {import('../layout.js').Zone} Zone
  */
@@ -729,15 +730,18 @@ const STUB = 10;
 /** Half the width of the turning place at the end of a spur. */
 const TURN_HW = 11.5;
 
-/** The roads across the T junctions (`tools/crossings.mjs`): each begins, and a link ends, opposite a road that stopped there. */
-const links = /** @type {RoadDef[]} */ (LINKS.map((l) => {
+/**
+ * The roads across the T junctions (`tools/crossings.mjs`): each begins, and a link ends, opposite a road that stopped there. And the
+ * curves by which one turns off a road that ends after a long straight (`tools/deltas.mjs`).
+ */
+const links = /** @type {RoadDef[]} */ (/** @type {{ id: string, of: string, points: number[][], spur?: boolean, delta?: boolean }[]} */ ([...LINKS, ...DELTAS.map((d) => ({ ...d, delta: true }))]).map((l) => {
   const of = /** @type {RoadDef} */ (roadById.get(l.of) || streets.find((r) => r.id === l.of));
   const town = of.cls === 'street';
   const p = pathOf(l.points);
   const long = p.length;
   const mid = p.sample(long / 2);
   const walk = l.spur && !cityStyle(mid.x, mid.z) ? 0 : of.walk;
-  return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
+  return { ...STREET_BASE, id: l.id, name: of.name, points: l.points, spur: !!l.spur, ...(l.delta ? { hw: 5.5, delta: true } : {}), ...(l.spur ? { lines: 'none', taper: { from: STREET_BASE.hw, to: TURN_HW, s0: long - 34, s1: long - 16 } } : {}), priority: 2.45, ...(town ? { walk } : { walk: 0, limit: 50, maxGrade: 0.15 }) };
 }));
 
 // Where one street goes on from another's last meters in the same direction, that one stuck out past the crossing, beside it.

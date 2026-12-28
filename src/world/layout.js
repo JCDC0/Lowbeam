@@ -42,6 +42,7 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   link?: { from: { id: string, s: number }, to: { id: string, s: number } },
  *   taper?: { from: number, to: number, s0: number, s1: number },
  *   spur?: boolean,
+ *   delta?: boolean,
  *   slip?: import('./merge.js').SlipMeta, walk?: number, widen?: Widen[],
  *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[],
  *   bores?: { from: number, to: number }[],

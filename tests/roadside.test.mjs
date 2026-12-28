@@ -347,3 +347,18 @@ test('no sign gantry stands in a lot', () => {
     for (const pad of g.flats) assert.ok(padDistance(pad, x, z) > 0, `the gantry at (${x.toFixed(0)}, ${z.toFixed(0)}) stands in ${pad.id}`);
   }
 });
+
+test('no stub leads nowhere, and a road that ends after a long straight has curves to turn off by', async () => {
+  const { DELTAS } = await import('../src/world/kuroshio/deltas.js');
+  assert.equal(g.roads.roads.filter((r) => r.def.spur && r.def.taper).length, 0);
+  assert.ok(DELTAS.length >= 25, `${DELTAS.length} curves`);
+  for (const d of DELTAS) {
+    const met = g.junctions.filter((j) => j.arms.some((a) => a.road.id === d.id));
+    assert.equal(met.length, 2, `${d.id} meets ${met.length} crossings`);
+    assert.ok(met.some((j) => j.arms.some((a) => a.road.id === d.of)), `${d.id} does not leave ${d.of}`);
+    for (const j of met) assert.ok(j.arms.some((a) => !a.road.def.delta) && !(net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 12)), `${d.id} has a traffic light`);
+    for (const l of net.lanes.filter((q) => q.road.id === d.id)) assert.ok(l.ends.length, `${l.id} leads nowhere`);
+    const r = g.roads.byId.get(d.id);
+    for (let s = 4; s < r.path.length - 4; s += 4) assert.ok(Math.abs(r.heightAt(s + 4) - r.heightAt(s)) / 4 < 0.17, `${d.id} is steep at ${s}`);
+  }
+});
