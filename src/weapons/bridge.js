@@ -28,6 +28,8 @@ const SAME_LEVEL_Y = 2.5;
 const DEFAULT_WIDTH = 1.8;
 const DEFAULT_LENGTH = 4.5;
 const _q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
+/** How far (m) a race's cars drive before they use their weapons. */
+const RACE_HOLD = 80;
 const _r = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
 
 /**
@@ -142,7 +144,8 @@ export function buildScene(state) {
     pts.set(a.id, pt);
     const clear = clearFn ? !!clearFn(pt, pPoint) : true;
     const kindId = a.kind?.id ?? '';
-    const racer = kindId.startsWith('rv-') && !a.empty;
+    // Nobody shoots at a race's start, where they all stand side by side.
+    const racer = kindId.startsWith('rv-') && !a.empty && !(a.race?.route && !a.race.done && a.race.route.length - remaining(a) < RACE_HOLD);
     const quarry = a.quarry != null ? (typeof a.quarry === 'object' ? a.quarry.id : a.quarry) : null;
     const raceId = a.race && !a.race.done ? a.race.id : null;
     const raceGap = raceId != null ? Math.max(0, remaining(a) - (raceLeader.get(raceId) ?? 0)) : 0;

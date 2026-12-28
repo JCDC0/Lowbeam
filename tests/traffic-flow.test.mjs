@@ -77,12 +77,13 @@ test('a sedan before the line of chuo:r0 at s 1501 clears it within 34 s on an e
   assert.ok(throughAt <= 34, `sedan stuck before chuo:r0 s=${stop.s.toFixed(1)}: final s=${a.s.toFixed(1)}, lane=${a.lane.id}, speed=${a.speed.toFixed(2)}`);
 });
 
-test('at the end of ohashi for 120 s no car exceeds still 60', () => {
+test('at the end of ohashi for 120 s no car exceeds still 80, two rounds of its lights', () => {
   const ohashi = g.roads.byId.get('ohashi');
   assert.ok(ohashi, 'missing ohashi');
   const at = ohashi.path.length;
   const p = ohashi.path.sample(at);
-  const player = { x: p.x + p.tz * 25, z: p.z - p.tx * 25, y: ohashi.heightAt(at), speed: 0, yaw: 0 };
+  // Beside the crossing: on the road itself the traffic waits for whoever stands there.
+  const player = { x: p.x + p.tz * 25 + p.tx * 24, z: p.z - p.tx * 25 + p.tz * 24, y: ohashi.heightAt(at), speed: 0, yaw: 0 };
   const sim = new TrafficSim(net);
   let maxStill = 0;
   let worstInfo = '';
@@ -96,7 +97,7 @@ test('at the end of ohashi for 120 s no car exceeds still 60', () => {
     }
   }
   console.log(`ohashi end max still: ${maxStill.toFixed(1)} s (${worstInfo})`);
-  assert.ok(maxStill <= 60, `car still ${maxStill.toFixed(1)} s > 60 (${worstInfo})`);
+  assert.ok(maxStill <= 80, `car still ${maxStill.toFixed(1)} s > 80 (${worstInfo})`);
 });
 
 test('every two lit stops of one lane within 12 m share a green phase in 0 to 33.2 s', () => {

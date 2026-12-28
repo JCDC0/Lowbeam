@@ -5,7 +5,7 @@
  */
 
 import { LOT_SIGHT, addContents, hidesLot, inRunIn, lotContents, lotFrame } from './lots.js';
-import { nearLandmark, placeLandmarks } from './landmarks.js';
+import { nearLandmark, placeLandmarks, stretched } from './landmarks.js';
 import { leanAt, placeBuildings } from './buildings.js';
 import { CITY, LANDMARK_MODELS, SEED, cityStyle, placeHanbit, placeHarbors, placeLandforms, placeOkuyama, placeResort, placeRyumon, placeScreen, placeTala, placeWaterside } from './layout.js';
 import { padDistance, padHeight } from './ground.js';
@@ -75,6 +75,8 @@ const WARM_LED_BACK = WARM_LED.map((v) => +(v * 0.47).toFixed(2));
 export const COOL_LED = POLE_LAMP.c;
 /** Reach of a lamp head's light, meters. */
 const LAMP_RANGE = 22;
+/** Main roads of three lanes each way have longer arms and stronger lamps: from their edge the ordinary ones left the middle of a crossing dark. */
+const WIDE = { from: 8, reach: 3.8, range: 29 };
 const LAMP_BACK_RANGE = 15;
 const NO_DOOR_KINDS = new Set(['parking', 'garden', 'yard']);
 const STREET_LAMP_EVERY = 34;
@@ -253,7 +255,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   for (const l of landmarks) {
     if (!models[l.model]) continue;
     const start = boxes.length;
-    addContents(l, models[l.model], boxes, lights);
+    addContents(l, stretched(l, models[l.model]), boxes, lights);
     for (let i = start; i < boxes.length; i++) solidBoxes.push(boxes[i]);
   }
   const okuyama = placeOkuyama ? placeOkuyama(ground, circles, boxes, lights, landmarks) : null;
@@ -658,19 +660,29 @@ const WALL_OFF = 0.35;
 const WALL_HALF = 0.3;
 /** How far (m) a straight wall segment may bow off its curve before it is cut into steps; it stands 5 cm clear of the lane. */
 const WALL_BOW = 0.04;
+/** Meters a deck's wall ends before a crossing. */
+const MOUTH = 5;
 /** Two roads this close in height are one deck. */
 const SAME_DECK = 2;
 
 /**
  * For each path step of a deck from `i0` to `i1`, whether its wall on `side` would stand in another
- * road at the deck's own height: a slip road beside a carriageway, or the carriageway beside it.
+ * road at the deck's own height: a slip road beside a carriageway, or the carriageway beside it; or in the mouth of a crossing, where cars cut the corner.
  * @param {Ground} ground @param {import('./roads.js').Road} road
  * @param {number} i0 @param {number} i1 @param {number} side
  */
 function openSteps(ground, road, i0, i1, side, clear = WALL_HALF) {
   const p = road.path;
   const blocked = [];
+  const mouths = ground.junctionSpans.get(road) || [];
+  // A road that already climbs where it crosses is not among the junction's own.
+  const near = ground.junctions.filter((j) => Math.abs(j.arms[0].road.heightAt(j.arms[0].s) - road.h[i0]) < SAME_DECK && Math.abs(p.nearest(j.x, j.z).d) < j.r);
   for (let i = i0; i <= i1; i++) {
+    const s = i * p.step;
+    if (mouths.some(([a, b]) => s > a - MOUTH && s < b + MOUTH) || near.some((j) => Math.hypot(p.x[i] - j.x, p.z[i] - j.z) < j.r + MOUTH * 2)) {
+      blocked.push(true);
+      continue;
+    }
     const off = (road.hwAt(i * p.step) + WALL_OFF) * side;
     blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, clear, road.h[i], road, SAME_DECK));
   }
@@ -1204,7 +1216,8 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   const tryPlaceLamp = (road, s, preferredSide, opts) => {
     const p = road.path;
     const h = opts.h ?? LAMP_HEIGHT;
-    const reach = opts.reach ?? LAMP_REACH;
+    const wide = !opts.median && road.hw > WIDE.from && road.def.cls === 'arterial';
+    const reach = opts.reach ?? (wide ? WIDE.reach : LAMP_REACH);
     const median = !!opts.median;
     const spans = opts.spans || [];
     const spanPad = opts.spanPad ?? 5;
@@ -1254,7 +1267,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
           ? null
           : { hx: x + lx * (median ? reach : LAMP_BACK), hy: median ? hy : hy - LAMP_BACK_DROP, hz: z + lz * (median ? reach : LAMP_BACK), reach: median ? reach : LAMP_BACK };
         lamps.push({ x, y, z, yaw, hx, hy, hz, c: opts.c, h, back, ...(opts.dark && { dark: true }) });
-        if (!opts.dark) lights.push({ x: hx, y: hy, z: hz, c: opts.c, range: LAMP_RANGE, spot: 1 });
+        if (!opts.dark) lights.push({ x: hx, y: hy, z: hz, c: opts.c, range: wide ? WIDE.range : LAMP_RANGE, spot: 1 });
         if (back) lights.push({ x: back.hx, y: back.hy, z: back.hz, c: median ? opts.c : opts.backC, range: median ? LAMP_RANGE : LAMP_BACK_RANGE, spot: 1 });
         circles.push(onDeck ? { x, z, r: 0.22, y0: y - 0.5, y1: y + h } : { x, z, r: 0.22 });
         recordLamp(x, y, z, road);
@@ -1284,7 +1297,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
       const backC = isTown ? WARM_LED_BACK : SODIUM_BACK;
       const plan = planRunPositions(road, s0, s1, run.every, run.side, spans, jctS);
       for (const slot of plan) {
-        const shifts = slot.tight ? [0, -slot.toward * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
+        const shifts = slot.tight ? [0, -(slot.toward ?? 0) * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
         tryPlaceLamp(road, slot.s, slot.side, {
           c,
           backC,
@@ -1312,7 +1325,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
     const jctS = jctSByRoad.get(road) || [];
     const plan = planRunPositions(road, 4, p.length - 4, STREET_LAMP_EVERY, undefined, spans, jctS);
     for (const slot of plan) {
-      const shifts = slot.tight ? [0, -slot.toward * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
+      const shifts = slot.tight ? [0, -(slot.toward ?? 0) * 3] : slot.toward ? [0, slot.toward * 3, -slot.toward * 3] : [0, 3, -3];
       tryPlaceLamp(road, slot.s, slot.side, {
         c: WARM_LED,
         backC: WARM_LED_BACK,
@@ -1345,7 +1358,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         h: LAMP_HEIGHT,
         back: false,
         spans: spansOf(road),
-        shifts: [0, arm.dir * 4, arm.dir * 8],
+        shifts: [0, arm.dir * 4, arm.dir * 8, ...(road.hw > WIDE.from ? [arm.dir * 11, arm.dir * 14] : [])],
         sameDist: 8,
         otherDist: 1.5,
       });
@@ -1417,7 +1430,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
         back: false,
         spans: spansOf(road),
         spanPad: 1.5,
-        shifts: [0, arm.dir * 4, arm.dir * 8],
+        shifts: [0, arm.dir * 4, arm.dir * 8, ...(road.hw > WIDE.from ? [arm.dir * 11, arm.dir * 14] : [])],
         sameDist: 6,
         otherDist: 1.5,
       });

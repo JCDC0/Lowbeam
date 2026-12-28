@@ -8,11 +8,11 @@ import { lotFrame } from './lots.js';
 import { WATER_LEVEL } from './layout.js';
 
 /**
- * @typedef {{ model: string, x: number, z: number, yaw?: number | 'road', y?: number | 'ground' | 'water' | 'road', road?: string, pad?: string, clear: number }} LandmarkDef
+ * @typedef {{ model: string, x: number, z: number, yaw?: number | 'road', y?: number | 'ground' | 'water' | 'road', road?: string, pad?: string, wide?: number, clear: number }} LandmarkDef
  *   `yaw` turns the model's +z front, or 'road' lays its z along `road`, whose middle it then stands on; with `pad` it stands on that paved lot, x along
  *   the road and z away from it, its front to the road unless `yaw` says otherwise;
- *   `clear` is the radius no tree grows in
- * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number, rise?: number }} Landmark
+ *   `wide` stretches it along its x, for a gate over a road that is wider than the one it was made for; `clear` is the radius no tree grows in
+ * @typedef {{ model: string, x: number, y: number, z: number, yaw: number, clear: number, rise?: number, wide?: number }} Landmark
  * `rise` is what the floor under it climbs a meter along the model's x: it slants with it, its walls upright (0.55.0)
  */
 
@@ -47,8 +47,15 @@ export function placeLandmarks(ground, defs, floorAt = () => null) {
       if (d.y === 'road') y = road.heightAt(s);
     }
     if (d.y === 'ground') y = floorAt(x, z) ?? ground.at(x, z).h;
-    return { model: d.model, x, y, z, yaw, clear: d.clear, rise };
+    return { model: d.model, x, y, z, yaw, clear: d.clear, rise, ...(d.wide && { wide: d.wide }) };
   });
+}
+
+/** What of a model is solid or shines, stretched as the landmark is. @param {{ wide?: number }} l @param {import('./lots.js').ModelData} model @returns {import('./lots.js').ModelData} */
+export function stretched(l, model) {
+  const k = l.wide;
+  if (!k) return model;
+  return { ...model, colliders: model.colliders.map((c) => ({ ...c, x: c.x * k })), lights: (model.lights || []).map((c) => ({ ...c, x: c.x * k })) };
 }
 
 /**

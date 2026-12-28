@@ -6,12 +6,13 @@
  */
 
 import { LANDMARKS, LOOP, PORTS } from './design.mjs';
+import { TOWER_WIDE } from './landmarks.js';
 import { makeRng } from '../../core/rng.js';
 import { boatyard, market } from '../street-life.js';
 
 const landmark = (/** @type {string} */ id) => /** @type {any} */ (LANDMARKS.find((l) => l.id === id));
 
-const TOWER = { top: 57.2, leg: 11.3 };
+const TOWER = { top: 57.2, leg: 11.3 * TOWER_WIDE };
 const CABLE = { every: 12, foot: 1.3, edge: 0.4, sag: 8, pair: 0.35 };
 const MASTS = [-3045, -2972, -2900, -2830].map((x) => ({ x, z: 3345 }));
 const MAST = { h: 18, r: 0.3 };

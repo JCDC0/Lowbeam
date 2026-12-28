@@ -1861,15 +1861,15 @@ export class TrafficSim {
   }
 
   /**
-   * Whether `a` is the first of its road at a give-way: every lane turns into the same lane, so they go
-   * one at a time, the car furthest on first.
+   * Whether `a` is the first of its road at a give-way: those that go into the same lane go one at a time, the car furthest on first.
+   * Who goes into another lane is not in the way: the outer lane turns left, the inner one right.
    * @param {Agent} a @param {import('./net.js').Lane} lane @param {number} line
    */
   firstOut(a, lane, line) {
     for (const other of this.net.byRoad.get(lane.road.id) || []) {
       if (other === lane || other.dir !== lane.dir) continue;
       for (const o of this.byLane.get(other) || []) {
-        if (o.mode !== 'drive' || o.s < line - 12) continue;
+        if (o.mode !== 'drive' || o.s < line - 12 || (a.end && o.end && a.end.lane !== o.end.lane)) continue;
         if (o.s > a.s || (o.s === a.s && o.id < a.id)) return false;
       }
     }

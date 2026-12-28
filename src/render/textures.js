@@ -564,15 +564,17 @@ export function laneAsphaltTexture(lanes, twoWay = false) {
     const count = Math.max(1, lanes || 2);
     // Skid pairs appear on odd lane counts so roughly half of carriageway variants carry them.
     drawLaneWear(g, W, H, count, 19 + lanes, lanes > 0 && lanes % 2 === 1);
-    drawWornPaint(g, 16, 0, 16, H, 51 + lanes * 3);
-    drawWornPaint(g, 480, 0, 16, H, 52 + lanes * 3);
+    // The picture is stretched over the road: on six lanes a line of the same pixels would be 0.6 m wide.
+    const line = count > 4 ? 11 : 16;
+    drawWornPaint(g, 16, 0, line, H, 51 + lanes * 3);
+    drawWornPaint(g, 496 - line, 0, line, H, 52 + lanes * 3);
     const lane = W / count;
     for (let i = 1; i < lanes; i++) {
       if (twoWay && i * 2 === lanes) {
-        for (const x of [-15, 5]) drawWornPaint(g, W / 2 + x, 0, 10, H, 70 + x, { color: 0xd9a432 });
+        for (const x of count > 4 ? [-10, 3] : [-15, 5]) drawWornPaint(g, W / 2 + x, 0, count > 4 ? 7 : 10, H, 70 + x, { color: 0xd9a432 });
         continue;
       }
-      drawWornPaint(g, Math.round(lane * i) - 8, 64, 16, 320, 60 + lanes * 7 + i);
+      drawWornPaint(g, Math.round(lane * i - line / 2), 64, line, 320, 60 + lanes * 7 + i);
     }
     drawDustEdges(g, W, H, 25);
     return canvasTexture(t, { repeat: true, smooth: true });

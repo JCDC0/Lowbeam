@@ -24,6 +24,7 @@ const { Path } = await import('../src/world/spline.js');
 const { inland } = await import('../src/world/island.js');
 const { makeRng } = await import('../src/core/rng.js');
 const D = await import('../src/world/kuroshio/design.mjs');
+const { HOT_POOLS } = await import('../src/world/kuroshio/landforms.js');
 
 const g = new Ground();
 const roads = g.roads.roads;
@@ -65,6 +66,9 @@ const rounds = [
   ...D.LANDMARKS.map((l) => [l.at[0], l.at[1], Math.min(60, Math.max(...(l.size || [40])) / 2)]),
   ...D.JUMPS.map((l) => [l.at[0], l.at[1], 45]),
   ...D.LAKES.map((l) => [l.x, l.z, l.r + 30]),
+  [HOT_POOLS.x, HOT_POOLS.z, 18],
+  // HANAMACHI's pagoda and its yard.
+  [-3290, 2371, 30],
 ];
 const city = (x, z) => x < -1450 && z > 1150;
 

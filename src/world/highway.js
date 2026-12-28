@@ -590,7 +590,7 @@ export function placeDeadEndBoards(ground) {
     const lx = q.tz;
     const lz = -q.tx;
     // Behind a bare end there is no turning place: whoever turns round there needs the room.
-    for (const back of road.def.spur && road.def.taper ? [D.back, 2.2, 2.8, 3.4] : [8.5, 6]) {
+    for (const back of road.def.spur && road.def.taper ? [D.back, 2.2, 2.8, 3.4].map((b) => b + Math.max(0, road.hw - 6)) : [8.5, 6]) {
       const x = q.x + q.tx * back;
       const z = q.z + q.tz * back;
       const ok = [-D.w / 2, -D.w / 4, 0, D.w / 4, D.w / 2].every((u) => !ground.roads.carriageway(x + lx * u, z + lz * u, 1.0, ry, road));

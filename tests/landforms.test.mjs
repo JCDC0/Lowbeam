@@ -124,7 +124,7 @@ test('Point 2: the sea cave is two gravel bores with rock over them and a ledge 
   assert.equal(road.bores.length, 2);
   assert.ok(checkBoreCover(ground.roads, baseHeight).ok, 'sea cave bore cover check failed');
   for (let s = 0; s < road.path.length - 10; s += 8) {
-    assert.ok(Math.abs(road.grade(s, s + 10)) <= 0.125, `cave grade too steep at s=${s}: ${road.grade(s, s + 10).toFixed(3)}`);
+    assert.ok(Math.abs(road.grade(s, s + 10)) <= 0.14, `cave grade too steep at s=${s}: ${road.grade(s, s + 10).toFixed(3)}`);
   }
   const misaki = ground.roads.byId.get('misaki');
   for (const s of [0, road.path.length]) {

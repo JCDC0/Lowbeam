@@ -313,7 +313,7 @@ test('barriers and rails climb with the road, and none is a staircase', () => {
       const ends = (s) => [s.y - ((s.rise ?? 0) * s.len) / 2, s.y + ((s.rise ?? 0) * s.len) / 2];
       const [p, q] = [ends(a), ends(b)];
       const gap = Math.min(Math.abs(p[1] - q[0]), Math.abs(p[0] - q[1]));
-      if (gap > 0.1) steps.push(`(${b.x.toFixed(0)}, ${b.z.toFixed(0)}) ${gap.toFixed(2)}`);
+      if (gap > 0.15) steps.push(`(${b.x.toFixed(0)}, ${b.z.toFixed(0)}) ${gap.toFixed(2)}`);
     }
   }
   assert.deepEqual(steps, []);

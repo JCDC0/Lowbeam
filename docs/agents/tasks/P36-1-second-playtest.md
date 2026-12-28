@@ -57,4 +57,6 @@ Prices: 12,000, 25,000, 55,000, 120,000, 260,000 yen by rarity (a weapon by its 
 
 ## Part C: 0.83.0
 
+**Built in 0.83.0, with these changes.** MINORI FARM ROAD stays at two lanes each way (its wide junction made YAMA RIDGE ROAD too steep), SAKAMACHI, GYOKO and Hoshi's towns at 6 m a side. Mountain roads and ports are as they were. Known: 6 small seams, 1.8 m of curb that reach 0.6 m into MINATO-DORI at CHUO-DORI, and a car may wait two rounds of the lights at the great bridge.
+
 Town streets: two lanes each way of 3.5 m (`hw` 7), main roads three each way (`hw` 10.2), alleys, tracks, passes with cliffs, tunnels and the expressway as they are. All that knows lanes: `net.js` (`turnLane`, lights, `noRight`), markings, zebras, signals' arms, the police's slots, roadblocks (more cars), gantries, bridges' decks, pits (`near` places move), quarters' `keep`, the drum in HANBIT, `crossings.js` anew, all audits, the photo.

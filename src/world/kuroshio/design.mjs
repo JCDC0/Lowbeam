@@ -133,7 +133,7 @@ export const ROADS = [
   {
     id: 'hoshi-oki', name: 'HOSHI AVENUE', jp: '星島大通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     lamps: [{ all: true, every: 36 }],
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.79, smooth: 40, maxGrade: 0.08, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.79, smooth: 40, maxGrade: 0.08, lines: 'lanes',
     points: [[2102, 1380], [2204.6, 1346.3], [2330, 1322], [2450, 1320], [2560, 1320], [2825, 1320], [3050, 1330], [3350, 1365], [3650, 1420], [3900, 1480], [4117, 1540]],
     elev: [[0, 9], [2100, 9]],
   },
@@ -141,7 +141,7 @@ export const ROADS = [
     id: 'shima', name: 'HOSHI COAST ROAD', jp: '星島海岸線', cls: 'arterial', surface: 'asphalt',
     lamps: [{ from: [4180, 2360], to: [2860, 1250], every: 40, side: -1 }],
     open: [{ side: 'right', from: 1500, to: 2150, reach: 190 }, { side: 'right', from: 3300, to: 4700, reach: 190 }, { side: 'right', from: 5300, to: 8300, reach: 190 }],
-    hw: 6.4, lanes: 4, limit: 80, priority: 2.78, smooth: 50, maxGrade: 0.07, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 80, priority: 2.78, smooth: 50, maxGrade: 0.07, lines: 'lanes',
     points: [
       [1820, 1750], [1760, 1860], [1640, 1965], [1500, 2062], [1370, 2170], [1230, 2320], [1080, 2450], [960, 2527], [840, 2596], [700, 2695], [590, 2810], [555, 2940],
       [610, 3080], [760, 3185], [950, 3260], [1250, 3340], [1600, 3392], [1950, 3420], [2300, 3440], [2650, 3480], [3000, 3500], [3320, 3480], [3600, 3385], [3840, 3215],
@@ -151,7 +151,7 @@ export const ROADS = [
   },
   {
     id: 'marina', name: 'HOSHI MARINA ROAD', jp: '星島マリーナ通り', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.77, smooth: 40, maxGrade: 0.07, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.77, smooth: 40, maxGrade: 0.07, lines: 'lanes',
     points: [[960, 2527], [954, 2700], [950, 2820], [950, 2950], [950, 3080], [950, 3260]],
     elev: [[0, 8.5], [740, 8.5]],
   },
@@ -184,7 +184,7 @@ export const ROADS = [
   },
   {
     id: 'shirahama-oki', name: 'SHIRAHAMA SEA BRIDGE', jp: '白浜海上橋', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 90, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 90, priority: 2.79, smooth: 40, maxGrade: 0.3, lines: 'lanes',
     points: [[-1160, 2199], [-1111, 2286], [-1084, 2400], [-1080, 2600], [-1080, 2800], [-1080, 3000], [-1080, 3265]],
     elev: [[0, 6.2], [20, 5], [60, -5], [150, -14], [380, -14], [450, -5], [485, 3], [540, 9], [1020, 9]],
     deck: [[-1, 5.5], [330, 18], [585, 7.6]],
@@ -192,7 +192,7 @@ export const ROADS = [
   {
     id: 'minato', name: 'MINATO-DORI', jp: '港通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     lamps: [{ all: true, every: 30, town: true }],
-    hw: 6.4, lanes: 4, limit: 60, priority: 2.83, smooth: 50, maxGrade: 0.08, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 60, priority: 2.83, smooth: 50, maxGrade: 0.08, lines: 'lanes',
     points: [
       [-2590, 1230], [-2850, 1400], [-3110, 1690], [-3260, 2010], [-3345, 2400], [-3330, 2740],
       [-3318, 3010], [-3230, 3110], [-3060, 3115], [-2800, 3050], [-2520, 2960], [-2222, 2880],
@@ -204,7 +204,7 @@ export const ROADS = [
   {
     id: 'futo', name: 'FUTO-DORI', jp: '埠頭通り', cls: 'arterial', surface: 'asphalt', walk: 1.5,
     lamps: [{ all: true, every: 30, town: true }],
-    hw: 6.4, lanes: 4, limit: 50, priority: 2.745, smooth: 30, maxGrade: 0.07, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 50, priority: 2.745, smooth: 30, maxGrade: 0.07, lines: 'lanes',
     points: [
       [-3104.5, 3119.8], [-3098, 3170], [-3088, 3225], [-3058, 3256], [-3010, 3262], [-2940, 3262], [-2890, 3260],
       [-2850, 3240], [-2835, 3195], [-2838, 3120], [-2842.1, 3062.3],
@@ -216,7 +216,7 @@ export const ROADS = [
   {
     id: 'ohashi', name: 'HOSHI GREAT BRIDGE', jp: '星島大橋', cls: 'arterial', surface: 'asphalt',
     lamps: [{ all: true, every: 45, deckEdge: true }],
-    hw: 6.4, lanes: 4, limit: 90, priority: 2.82, smooth: 50, maxGrade: 0.075, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 90, priority: 2.82, smooth: 50, maxGrade: 0.075, lines: 'lanes',
     lifts: [
       { at: [521.6, 1059.9], height: 7.4, half: 196, flat: 36 },
       { at: [1121.5, 1455.6], height: 19, half: 480, flat: 60 },
@@ -234,7 +234,7 @@ export const ROADS = [
   },
   {
     id: 'tani', name: 'TANI VALLEY ROAD', jp: '谷街道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 80, priority: 2.8, smooth: 60, maxGrade: 0.07, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 80, priority: 2.8, smooth: 60, maxGrade: 0.07, lines: 'lanes',
     lifts: [
       { at: [-1283, 1981.4], height: 7.4, half: 196, flat: 36 },
       { at: [2137.3, -1162], height: 7.4, half: 196, flat: 36 },
@@ -254,7 +254,7 @@ export const ROADS = [
   },
   {
     id: 'umi', name: 'UMI CAUSEWAY', jp: '海中道路', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 90, priority: 2.79, smooth: 40, maxGrade: 0.075, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 90, priority: 2.79, smooth: 40, maxGrade: 0.075, lines: 'lanes',
     lifts: [
       { at: [1544.8, -460.8], height: 7.4, half: 196, flat: 36 },
       { at: [2083.7, 390.9], height: 5.7, half: 798, flat: 1415 },
@@ -272,7 +272,7 @@ export const ROADS = [
   },
   {
     id: 'hama', name: 'HAMA COAST ROAD', jp: '浜街道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.78, smooth: 40, maxGrade: 0.06, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.78, smooth: 40, maxGrade: 0.06, lines: 'lanes',
     points: [
       [-2470, 1990], [-2445.4, 2358.9], [-2396.2, 2479.2], [-2350.8, 2590.3], [-2305.4, 2701.4],
       [-2261.8, 2807.8], [-2222, 2880], [-2125, 2895], [-1883.7, 2529.7], [-1754.5, 2378.9],
@@ -288,7 +288,7 @@ export const ROADS = [
   },
   {
     id: 'iso', name: 'ISO SHORE ROAD', jp: '磯街道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.76, smooth: 40, maxGrade: 0.06, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.76, smooth: 40, maxGrade: 0.06, lines: 'lanes',
     points: [
       [703.5, 1231.4], [773, 1069.4], [799.1, 900.6], [812.9, 742.5], [875.9, 627.7], [1005.3, 551],
       [1098.7, 486.2], [1206.1, 409.4], [1233.9, 273.6], [1239.9, 136.3], [1264.8, -25.4], [1359.1, -139.7],
@@ -301,7 +301,7 @@ export const ROADS = [
   {
     id: 'chuo', name: 'CHUO-DORI', jp: '中央通り', cls: 'arterial', surface: 'asphalt', walk: 3,
     lamps: [{ all: true, every: 30, town: true }],
-    hw: 6.4, lanes: 4, limit: 60, priority: 2.75, smooth: 50, maxGrade: 0.06, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 60, priority: 2.75, smooth: 50, maxGrade: 0.06, lines: 'lanes',
     points: [
       [-3260, 2010], [-2980, 1990], [-2470, 1990], [-2060, 1880], [-1770, 1700], [-1500, 1590],
     ],
@@ -311,7 +311,7 @@ export const ROADS = [
   },
   {
     id: 'misaki', name: 'MISAKI CAPE ROAD', jp: '岬街道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.74, smooth: 40, maxGrade: 0.07, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.74, smooth: 40, maxGrade: 0.07, lines: 'lanes',
     bumps: [{ at: [2956.9, -2374], height: 1.6, half: 22 }],
     points: [
       [1716.6, -279.1], [1773.3, -397.9], [1838, -521], [1897.8, -669.8], [2006.5, -797.7],
@@ -328,7 +328,7 @@ export const ROADS = [
   },
   {
     id: 'kaze', name: 'KAZE PASS ROAD', jp: '風見道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 70, priority: 2.73, smooth: 36, maxGrade: 0.08, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 70, priority: 2.73, smooth: 36, maxGrade: 0.08, lines: 'lanes',
     lifts: [
       { at: [2564.2, -2003.9], height: 7.4, half: 196, flat: 36 },
     ],
@@ -342,7 +342,7 @@ export const ROADS = [
   },
   {
     id: 'tanada', name: 'TANADA TERRACE ROAD', jp: '棚田道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 60, priority: 2.72, smooth: 36, maxGrade: 0.08, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 60, priority: 2.72, smooth: 36, maxGrade: 0.08, lines: 'lanes',
     lifts: [
       { at: [-408.4, 1622.6], height: 7.4, half: 196, flat: 36 },
     ],
@@ -356,7 +356,7 @@ export const ROADS = [
   },
   {
     id: 'chaya', name: 'CHAYA TEA ROAD', jp: '茶屋街道', cls: 'arterial', surface: 'asphalt',
-    hw: 6.4, lanes: 4, limit: 65, priority: 2.71, smooth: 36, maxGrade: 0.085, lines: 'lanes',
+    hw: 10.2, lanes: 6, limit: 65, priority: 2.71, smooth: 36, maxGrade: 0.085, lines: 'lanes',
     lifts: [
       { at: [995.6, 274.5], height: 7.4, half: 196, flat: 36 },
     ],
@@ -1333,11 +1333,11 @@ export const FALLS = [
 
 /** In the form citygen.js takes; `inside` is inPolygon(polygon) and inland(x, z) > 45. */
 export const DISTRICTS = [
-  { id: 'downtown', name: 'MINATO CHUO', jp: '湊中央', style: 'downtown', center: [-2050, 2140], angle: -0.42, spacing: [118, 92], bend: 4, breaks: 0.2, hw: 6, walk: 2.2,
+  { id: 'downtown', name: 'MINATO CHUO', jp: '湊中央', style: 'downtown', center: [-2050, 2140], angle: -0.42, spacing: [118, 92], bend: 4, breaks: 0.2, walk: 2.2,
     polygon: [[-2440, 2030], [-2060, 1925], [-1760, 1745], [-1560, 1650], [-1500, 1790], [-1700, 2110], [-2130, 2330], [-2390, 2330]] },
-  { id: 'oldtown', name: 'FURUMACHI', jp: '古町', style: 'midtown', center: [-2850, 2350], angle: 0.06, spacing: [96, 78], bend: 14, breaks: 0.4, hw: 6, walk: 1.2,
+  { id: 'oldtown', name: 'FURUMACHI', jp: '古町', style: 'midtown', center: [-2850, 2350], angle: 0.06, spacing: [96, 78], bend: 14, breaks: 0.4, walk: 1.2,
     polygon: [[-3235, 2045], [-2980, 2025], [-2505, 2025], [-2470, 2380], [-2480, 2580], [-2900, 2690], [-3300, 2695], [-3320, 2400]] },
-  { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', style: 'port', center: [-2850, 2900], angle: -0.1, spacing: [190, 130], bend: 2, breaks: 0.35, hw: 6, walk: 1.0,
+  { id: 'port', name: 'KUROSHIO PORT', jp: '黒潮港', style: 'port', center: [-2850, 2900], angle: -0.1, spacing: [190, 130], bend: 2, breaks: 0.35, walk: 1.0,
     polygon: [[-3290, 2790], [-2900, 2785], [-2430, 2700], [-2330, 2860], [-2540, 2930], [-2800, 3015], [-3060, 3075], [-3200, 3065], [-3280, 2980]] },
   { id: 'saka', name: 'SAKAMACHI', jp: '坂町', style: 'residential', center: [-2780, 1720], angle: 0.55, spacing: [120, 96], bend: 10, breaks: 0.45, hw: 6, walk: 0.9,
     polygon: [[-3215, 1960], [-3080, 1720], [-2850, 1450], [-2640, 1300], [-2520, 1500], [-2470, 1780], [-2510, 1955]] },
@@ -1362,7 +1362,7 @@ export const QUARTERS = [
   // Both sides of CHUO-DORI. The first place is the house with the screen, on its corner.
   { id: 'hanbit', style: 'hanbit', tint: '255, 84, 196',
     polygon: [[-1866, 1716], [-1752, 1653], [-1662, 1612], [-1572, 1596], [-1552, 1800], [-1700, 1966], [-1866, 1992]],
-    keep: [[-1710.7, 1694.2, 14.5]] },
+    keep: [[-1707.7, 1697.2, 14.5]] },
 ];
 
 const ALLEY = /** @type {const} */ ({

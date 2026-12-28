@@ -66,7 +66,9 @@ test('town lit crossings, street coverage, and exit noses are lit', () => {
     if (!cityStyle(n.x, n.z)) continue;
     const d = nearestLampDist(n.x, n.z, 200);
     if (d > worstNode) worstNode = d;
-    if (d > 25) {
+    // The lamps of the wide main roads reach 7 m farther.
+    const wide = ground.roads.roads.some((r) => r.hw > 8 && r.def.cls === 'arterial' && Math.abs(r.path.nearest(n.x, n.z).d) < 12 && Math.hypot(r.path.nearest(n.x, n.z).x - n.x, r.path.nearest(n.x, n.z).z - n.z) < 12);
+    if (d > (wide ? 31 : 25)) {
       const roadsNear = ground.roads.roads
         .map((r) => ({ id: r.id, cls: r.def.cls, d: Math.hypot(r.path.nearest(n.x, n.z).x - n.x, r.path.nearest(n.x, n.z).z - n.z) }))
         .filter((r) => r.d < 15)

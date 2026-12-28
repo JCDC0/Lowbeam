@@ -278,11 +278,20 @@ export function walkGaps(roads) {
         const d = Math.hypot(h.x - q.x, h.z - q.z);
         if (d > other.hw + other.walk + 2) continue;
         const at = other.path.sample(h.s);
-        const half = road.hwAt(s) + 1;
+        // It may come in at a slant or on a curve: the opening is as long as all of it from the middle to the sidewalk's outer edge.
+        let a = Infinity;
+        let b = -Infinity;
+        for (let t = 0; t <= other.hw + other.walk + 2; t += 2) {
+          const p = road.path.sample(s ? s - t : t);
+          const on = other.path.nearest(p.x, p.z).s;
+          const half = road.hwAt(s ? s - t : t) + 1;
+          a = Math.min(a, on - half);
+          b = Math.max(b, on + half);
+        }
         // The end itself may lie on the other road's middle: where it comes from tells the side.
         const from = road.path.sample(s ? s - other.hw - 6 : other.hw + 6);
         if (!out.has(other)) out.set(other, []);
-        out.get(other).push({ side: (from.x - at.x) * at.tz - (from.z - at.z) * at.tx > 0 ? 1 : -1, a: h.s - half, b: h.s + half });
+        out.get(other).push({ side: (from.x - at.x) * at.tz - (from.z - at.z) * at.tx > 0 ? 1 : -1, a, b });
       }
     }
   }

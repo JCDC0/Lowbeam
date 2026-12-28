@@ -491,3 +491,14 @@ test('racer turbo applies pace factor, playerScrap respects force field, straigh
   assert.equal(cop.playerHitAt, undefined);
   assert.ok(racerHas(42, racerKit(42)[0]));
 });
+
+test('nobody in a race shoots in its first 80 m, and everybody may after', () => {
+  const lane = { length: 1000, id: 'a', road: {}, dir: 1 };
+  const route = { length: 1000, legs: [{ lane, toS: 1000, len: 1000, after: 0 }] };
+  const at = (/** @type {number} */ s) => {
+    const a = { id: 4, kind: { id: 'rv-boxer', width: 1.8, length: 4.5 }, mode: 'drive', x: 0, z: 20, y: 0, yaw: 0, vx: 0, vz: 0, speed: 0, fade: 1, lane, s, race: { id: 1, route, at: 0, done: false } };
+    return buildScene(/** @type {any} */ ({ agents: [a], playerState: { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0 }, player: { x: 0, y: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0 } })).cars.find((c) => c.id === 4)?.racer;
+  };
+  assert.equal(at(20), false);
+  assert.equal(at(200), true);
+});

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.83.0 (2026-12-28)
+
+Wider roads (Jc: more room in chases), `tasks/P36-1-second-playtest.md`, Part C.
+
+- Sixteen main roads have three lanes each way, 20 m from edge to edge in place of 13. The streets of the city's districts are 14 m wide in place of 12, still two lanes each way. The hill quarter, the fishing town and Hoshi's towns keep their width, for their streets lie too close together.
+- All four-way crossings were laid out anew, and what stands at the road moved with it: lamps with longer arms and stronger light, the bridge towers and the road torii, signs, walls, rails, breakers that fall across all six lanes. No solid thing stands where cars drive (`tools/propaudit.mjs`: 0).
+- Cars at the end of a road that turn into different lanes go together.
+- Racers hold their weapons for the first 80 m of a race. One fired a shockwave on the starting square.
+- The map's photo is new.
+
 ## 0.82.0 (2026-12-28)
 
 What Jc's second playtest found, second half (`tasks/P36-1-second-playtest.md`, Part B).

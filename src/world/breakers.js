@@ -29,7 +29,7 @@ export const TRIGGER_GENEROSITY = 0.5;
 /** Setback (m) from the lot's road-side edge to the standing body's street face. */
 export const EDGE_SETBACK = 0.6;
 /** Maximum reach (m) from the street face across the carriageway. */
-export const MAX_REACH = 16;
+export const MAX_REACH = 24;
 /** Extra half-width (m) added to the fallen hit zone along the road. */
 export const ZONE_MARGIN_X = 1;
 /** Maximum vertical separation (m) for same-level trigger and fall hits. */

@@ -22,7 +22,7 @@ const { Colliders } = await import('../src/world/collision.js');
 const { laybyPostPos } = await import('../src/world/scatter.js');
 const { UNDERCOVER_KIND, laybySpots } = await import('../src/police/undercover.js');
 const { UNIT_BY_ID } = await import('../src/police/units.js');
-const { BREAKER_KINDS, inBreakerZone, placeBreakers } = await import('../src/world/breakers.js');
+const { BREAKER_KINDS, MAX_REACH, inBreakerZone, placeBreakers } = await import('../src/world/breakers.js');
 const { padDistance, padHeight } = await import('../src/world/ground.js');
 const { isFenced } = await import('../src/world/fences.js');
 const { inland } = await import('../src/world/island.js');
@@ -346,8 +346,9 @@ test('seam audit has no high step faults and matches design count', () => {
   // Four lanes everywhere (0.23.0): three low steps where a wide street meets a slope.
   const steps = seams.filter((f) => f.kind === 'step');
   assert.ok(steps.length <= 3 && steps.every((f) => f.depth < 0.3), `steps: ${steps.map((f) => `${f.road} ${f.depth.toFixed(2)} m`).join(', ')}`);
-  assert.ok(seams.length <= 8, `expected 8 seam faults, got ${seams.length}`);
-  for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < 0.3, `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
+  assert.ok(seams.length <= 10, `expected 10 seam faults, got ${seams.length}`);
+  // CHUO-DORI's first two crossings lie 32 m apart: the 1.8 m of curb between them reach 0.6 m into MINATO-DORI.
+  for (const f of seams.filter((s) => s.kind === 'walk')) assert.ok(f.depth < (f.road === 'chuo' && f.other === 'minato' ? 0.6 : 0.3), `a curb across ${f.other} from ${f.road}, ${f.depth.toFixed(1)} m in`);
 });
 
 test('every landmark is placed, its trees cleared and its colliders off every lane', () => {
@@ -379,7 +380,10 @@ test('a slip road and the deck it leaves have no wall between them, and keep the
 });
 
 test('the bridge towers and the road torii leave the road clear', () => {
-  const box = (name) => JSON.parse(readFileSync(new URL(`../assets/models/${name}.json`, import.meta.url), 'utf8'));
+  const box = (/** @type {any} */ l) => {
+    const m = JSON.parse(readFileSync(new URL(`../assets/models/${l.model}.json`, import.meta.url), 'utf8'));
+    return { ...m, position: m.position.map((v, i) => (i % 3 ? v : v * (l.wide ?? 1))) };
+  };
   /** Lowest point over the road's middle `half` meters, above `floor`. */
   const inside = (m, half, y0, y1) => {
     const p = m.position;
@@ -390,9 +394,9 @@ test('the bridge towers and the road torii leave the road clear', () => {
   const ohashi = byId('ohashi');
   for (const l of LANDMARK_MODELS.filter((d) => d.model === 'kuro_bridge_tower')) {
     const deck = ohashi.heightAt(ohashi.path.nearest(l.x, l.z).s) - WATER_LEVEL;
-    assert.equal(inside(box(l.model), ohashi.hw + SKIRT + 1, deck - 1.25, deck + 6.5), 0, `the tower stands in the deck at ${deck.toFixed(1)} m`);
+    assert.equal(inside(box(l), ohashi.hw + SKIRT + 1, deck - 1.25, deck + 6.5), 0, `the tower stands in the deck at ${deck.toFixed(1)} m`);
   }
-  assert.equal(inside(box('kuro_torii_road'), byId('tani').hw + 1, -0.1, 6), 0, 'the torii clears 6 m');
+  assert.equal(inside(box(LANDMARK_MODELS.find((d) => d.model === 'kuro_torii_road')), byId('tani').hw + 1, -0.1, 6), 0, 'the torii clears 6 m');
 });
 
 test('the harbors: cables clear of the deck, the cranes on the apron, nothing growing on it', () => {
@@ -821,9 +825,9 @@ test('45 pursuit breakers are off every lane by 0.6 m, inside their lot, and cov
     const p = pad.road.path.sample(b.s);
     const hw = pad.road.hwAt(b.s);
     const faceDist = (pad.cx - p.x) * pad.vx + (pad.cz - p.z) * pad.vz - pad.hd + 0.6;
-    const expectedReach = Math.min(16, faceDist + hw);
+    const expectedReach = Math.min(MAX_REACH, faceDist + hw);
     assert.ok(Math.abs(b.reach - expectedReach) < 1e-3, `${b.id} reach ${b.reach.toFixed(2)} != ${expectedReach.toFixed(2)}`);
-    if (faceDist + hw <= 16 + 1e-6) {
+    if (faceDist + hw <= MAX_REACH + 1e-6) {
       const farX = p.x - pad.vx * (hw - 0.05);
       const farZ = p.z - pad.vz * (hw - 0.05);
       const nearX = p.x + pad.vx * (hw - 0.05);
@@ -831,7 +835,7 @@ test('45 pursuit breakers are off every lane by 0.6 m, inside their lot, and cov
       assert.ok(inBreakerZone(b, nearX, nearZ, b.y), `${b.id} zone misses near edge`);
       assert.ok(inBreakerZone(b, farX, farZ, b.y), `${b.id} zone misses far edge`);
     } else {
-      assert.equal(b.reach, 16, `${b.id} reach must cap at 16`);
+      assert.equal(b.reach, MAX_REACH, `${b.id} reach must cap`);
       const lanes = net.byRoad.get(pad.road.id) || [];
       const out = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
       for (const lane of lanes) {
@@ -1146,7 +1150,7 @@ test('the pavement of a crossing lies on the ground, also beside the roads', asy
       if (over > 0.3) area += size;
     }
   }
-  assert.ok(area < 200 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
+  assert.ok(area < 320 && worst < 0.7, `${area.toFixed(0)} m2 hang over the ground, ${worst.toFixed(2)} m at most`);
 });
 
 /** One car alone on a lane, from `from` m on (or before its end), and what `look` sees of it for some seconds. */

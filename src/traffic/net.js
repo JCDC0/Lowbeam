@@ -38,7 +38,7 @@ const EXIT_LEAD = 30;
 /** A ramp this near the dead end of the road it leaves is the only way on, meters. */
 const LAST_RAMP = 90;
 /** Cars go from one expressway over the lights into the next one no faster than this, m/s. */
-const CROSS_TOP = 13;
+const CROSS_TOP = 12;
 /** Seconds of green, of yellow, and of red for both sides while the last cars clear the crossing. */
 const CYCLE = { green: 12, yellow: 2.2, clear: 2.4 };
 
@@ -713,7 +713,7 @@ export class TrafficNet {
 const LIT = new Set(['street', 'arterial', 'mountain']);
 const MAIN = new Set(['arterial', 'mountain']);
 /** Two road ends this near to the same place on a through road are one crossing (m). */
-const FACING = 9;
+const FACING = 12;
 
 /** The radius a turn is laid out for where the crossing has room (m): a left one hugs the corner, a right one goes across. The second number is
  * how far it may cut inside the corner. */

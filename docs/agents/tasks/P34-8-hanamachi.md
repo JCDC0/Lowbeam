@@ -35,7 +35,7 @@ No wires, poles, vending machines, billboards or Japanese neon inside the polygo
 
 ## Part 3: The pagoda, the wall and two places to hide (Claude)
 
-- **The pagoda** in the `keep` disc by the west side, 31 m, five roofs that get smaller, each with a curve and turned up corners, brackets in three steps under them, bells, a mast of nine rings. Lit from below by six low lamps, seen from the expressway. Round it a yard of raked gravel (`APRONS`), a wall with a roof, an open gate: a car can go in.
+- **The pagoda** in the `keep` disc by the west side, [-3290, 2371, 28], 31 m, five roofs that get smaller, each with a curve and turned up corners, brackets in three steps under them, bells, a mast of nine rings. Lit from below by six low lamps, seen from the expressway. Round it a yard of raked gravel (`APRONS`), a wall with a roof, an open gate: a car can go in.
 - **The castle wall** at the north end if there is room: slanted stone 7 m high with a corner tower of white plaster.
 - Two hiding spots: the brewery's yard and behind the pagoda.
 - The zone, its name over the map, its tint (`196, 120, 96`), sound: no hum, a wooden clack now and then, water.

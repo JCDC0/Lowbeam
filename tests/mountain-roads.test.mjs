@@ -79,7 +79,8 @@ function endMeeting(road, sAt) {
   const q = road.path.sample(sAt);
   let best = { road: null, s: 0, d: Infinity, angle: 0, dh: 0 };
   for (const o of ground.roads.roads) {
-    if (o === road) continue;
+    // The link or stump across from a T is not the road it meets.
+    if (o === road || o.id.startsWith('x-')) continue;
     const h = o.path.nearest(q.x, q.z);
     const d = Math.hypot(h.x - q.x, h.z - q.z);
     if (d < best.d) {

@@ -897,7 +897,7 @@ export const POOL_STEP_RISE = 0.7;
 export const POOL_RIM_HEIGHT = 0.3;
 
 /** Beside the ryokan of OKUYU, where the bank climbs as the five steps do, in sight of the road. */
-const HOT_POOLS = { x: -2521, z: -2703, yaw: Math.PI / 2 };
+export const HOT_POOLS = { x: -2521, z: -2703, yaw: Math.PI / 2 };
 
 /**
  * Places nine terraced hot-spring pools in five steps of 0.7 m right beside the OKUYU ryokan
