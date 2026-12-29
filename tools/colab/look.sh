@@ -14,7 +14,11 @@ trap 'rm -rf "$tmp"; [ -n "$KEEP" ] || colab stop -s lowbeam' EXIT
 colab status -s lowbeam > /dev/null 2>&1 || colab new -s lowbeam --gpu T4
 w() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 export MSYS_NO_PATHCONV=1
-colab upload -s lowbeam "$(w "$tmp/src.tgz")" /content/src.tgz
+# A new machine's address takes a few seconds to be known.
+for i in 1 2 3 4 5 6; do
+  colab upload -s lowbeam "$(w "$tmp/src.tgz")" /content/src.tgz > "$tmp/up" 2>&1 && break
+  [ $i = 6 ] && { cut -c1-200 "$tmp/up"; exit 1; }; sleep 10
+done
 colab upload -s lowbeam "$(w "$script")" /content/page.js
 colab exec -s lowbeam --timeout 900 -f tools/colab/vm.py
 colab download -s lowbeam /content/shots.tgz "$(w "$tmp/shots.tgz")"

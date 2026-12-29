@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.90.2 (2026-12-30)
+
+- Game pictures come from a Colab T4: `tools/colab/look.sh` works from start to end. Chrome uses the driver Colab already has, over EGL, so nothing is downloaded for it.
+
 ## 0.90.1 (2026-12-29)
 
 The heavy checks no longer run on Jc's PC, which is also the PC Jc plays on.

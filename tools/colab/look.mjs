@@ -6,9 +6,9 @@ import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
 
 const browser = await puppeteer.launch({
-  executablePath: '/usr/bin/google-chrome-stable', headless: true, protocolTimeout: 0,
+  executablePath: '/usr/bin/google-chrome-stable', headless: true, protocolTimeout: 0, userDataDir: '/content/profile',
   defaultViewport: { width: 1280, height: 720 },
-  args: ['--no-sandbox', '--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface', '--ignore-gpu-blocklist'],
+  args: ['--no-sandbox', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--disable-gpu-sandbox'],
 });
 const page = await browser.newPage();
 page.on('pageerror', (e) => console.log('page error:', e.message));

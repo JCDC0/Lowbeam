@@ -133,6 +133,11 @@ Tests prove the rules; the game is verified by looking at it.
   audits), prints the counts, the audits' findings and what failed, and removes the branch. The repository is public:
   scan the commit for secrets before. The audits report and never fail the run, so read them (the six old seam faults
   are known). A time limit in a test must allow for GitHub's slower machines (`process.env.CI`).
+- Pictures: `tools/colab/look.sh` sends the working tree (uncommitted edits too, no music) to a Colab T4, runs a page
+  script in Chrome there and brings `tools/shots/*.png` back. It needs Google's `colab` tool and Jc's sign-in
+  (`colab sessions` in a terminal). The first load builds the world and takes over two minutes, the next on the same machine (`KEEP=1`) 50 s. Put all
+  the pictures of a round in one script, and look once more at `colab sessions` at the end: an open machine burns
+  Jc's compute units. Frame times there say nothing about Jc's card.
 
 ## Blender
 
@@ -304,7 +309,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.90.1)
+## Current state (0.90.2)
 
 1437 tests pass; the type check is clean. By area:
 
