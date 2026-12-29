@@ -236,8 +236,8 @@ it in a browser.
 
 It is the last milestone on purpose. Every push to a repository that publishes with Pages (or that has
 an Actions workflow) makes GitHub run a job, and this repository takes a commit every few minutes
-while the agents work. So until the game is finished there is no `.github/workflows/` and Pages stays
-off; at the milestone, deployment is one manual step (a `workflow_dispatch` workflow, or a push of a
+while the agents work. So until the game is finished Pages stays off, and the one workflow there is
+(`tests.yml`, the test suite) runs only when `tools/ci.sh` asks for it; at the milestone, deployment is one manual step (a `workflow_dispatch` workflow, or a push of a
 release branch by hand), never a job on every commit.
 
 Before it ships:

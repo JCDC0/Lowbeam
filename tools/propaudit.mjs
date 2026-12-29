@@ -234,7 +234,7 @@ export function byKind(list) {
   return n;
 }
 
-if (import.meta.url === new URL(`file:///${process.argv[1].replace(/\\/g, '/')}`).href) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   const { readFileSync } = await import('node:fs');
   const { LANDMARK_MODELS } = await import('../src/world/layout.js');

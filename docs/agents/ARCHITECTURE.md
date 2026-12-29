@@ -33,6 +33,8 @@ Prologue (`docs/DESIGN.md`).
 | Install | `npm install` (dev only: `three` for types, `typescript`, the font packages) |
 | Run | `npm start`, then open http://localhost:8040 |
 | Test | `npm test` (`node --test --test-concurrency=4 tests/*.test.mjs`); one file: `node --test tests/<name>.test.mjs` or `tests/island/<name>.test.mjs` |
+| Test off this PC | `bash tools/ci.sh` (whole suite, type check, audits and the traffic bench on GitHub's machines, for the committed HEAD) |
+| Pictures off this PC | `bash tools/colab/look.sh <page-script.js>` (the game in Chrome on a Colab T4, pictures into `tools/shots/`) |
 | Type-check (the lint step) | `npm run check` (`tsc`, JSDoc types, no emit) |
 | Car tuning bench | `npm run sim` (`node tools/sim.mjs`) |
 | Civilian clipping bench | `node tools/clipbench.mjs` (2 minutes: civilians inside static shapes, and off the carriageway) |
@@ -126,6 +128,11 @@ Tests prove the rules; the game is verified by looking at it.
   (13 s). Building the island costs about 5 s (ground 2 s, traffic net 2.6 s, scatter 1 s), so a
   file run alone (`node --test tests/island/traffic-solid.test.mjs`) takes 5 s or more. While
   working, run only the files your change touches, and never run the suite in a loop.
+- Jc's PC is also the PC Jc plays on, so the heavy checks run elsewhere (2026-12-29). `tools/ci.sh` pushes the
+  committed HEAD to a throwaway `ci/` branch, waits for `.github/workflows/tests.yml` (sixteen shards and four
+  audits), prints the counts, the audits' findings and what failed, and removes the branch. The repository is public:
+  scan the commit for secrets before. The audits report and never fail the run, so read them (the six old seam faults
+  are known). A time limit in a test must allow for GitHub's slower machines (`process.env.CI`).
 
 ## Blender
 
@@ -297,9 +304,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.90.0)
+## Current state (0.90.1)
 
-1432 tests pass; the type check is clean. By area:
+1437 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
@@ -943,7 +950,7 @@ the side a little in bends (never up, down or tilting), tremble over 0.8 g and s
   Kuro Pass 3.3 and 3.4, the coast 1.1 and 2.7. That is up to 1.7 ms (card) and 1.5 ms (processor) more than 0.36.0, which saw 420 m far. With another game
   on the card the same places take three times as long: measure on an idle one.
 - The game is not published. Shipping it to GitHub Pages is the last milestone (`docs/DESIGN.md`
-  section 12), done by hand once, not on every commit: no workflows until then.
+  section 12), done by hand once, not on every commit.
 - Town streets are capped at 10 % over 10 m (W-01, 0.12.53: the worst is 9.80 %); the Route 18
   ramps climb at 6.5 %.
 - The Kurogane Line joins only Route 1's inner carriageway (the outer one would need ramps flying

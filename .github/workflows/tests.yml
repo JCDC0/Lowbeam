@@ -1,0 +1,42 @@
+name: tests
+on:
+  push:
+    branches: ['ci/**']
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: node --test --test-concurrency=4 --test-shard=${{ matrix.shard }}/16 tests/*.test.mjs
+  audits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        run:
+          - npm run check
+          - node --import ./tools/kuroshio-hook.mjs tools/propaudit.mjs 8
+          - node --import ./tools/kuroshio-hook.mjs tools/seamaudit.mjs
+          - node --import ./tools/kuroshio-hook.mjs tools/clipbench.mjs
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - uses: actions/setup-node@v5
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: ${{ matrix.run }}

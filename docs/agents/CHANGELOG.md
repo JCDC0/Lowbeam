@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.90.1 (2026-12-29)
+
+The heavy checks no longer run on Jc's PC, which is also the PC Jc plays on.
+
+- `tools/ci.sh` runs the suite, the type check, the audits and the traffic bench on GitHub's machines for the committed HEAD, through a throwaway `ci/` branch. No job runs on an ordinary push.
+- `propaudit.mjs` and `seamaudit.mjs` start on Linux too. They compared paths in a way only Windows passes, and ended in silence.
+- The fences' time limit allows for GitHub's slower machines.
+- `tools/colab/` takes game pictures in Chrome on a Colab T4. It is written and not yet tried: it needs Jc's Google sign-in.
+
 ## 0.90.0 (2026-12-29)
 
 Jc's third playtest, last part: the roads.
