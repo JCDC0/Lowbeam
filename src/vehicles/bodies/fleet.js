@@ -13,6 +13,7 @@
  */
 
 import { HEAVY } from './heavy.js';
+import { POLICE_BODIES } from './police.js';
 import { TALA_BODIES } from './tala.js';
 
 /**
@@ -70,6 +71,14 @@ const RACERS = {
   'rv-vip': { ...RACER, L: 4.95, W: 1.82, H: 1.38, axles: [1.52, -1.4], r: 0.35, sill: 0.13, nose: 0.7, hood: 0.92, deck: 0.99, tail: 0.95, cabin: [-1.74, -0.96, 0.34, 1.14], roofW: 0.57, pillars: [0.2, 0.53], doors: [0.92, -0.08, -1.08], lamps: 'slim', tails: 'wide', grille: [0.42, 0.2], extra: ['chrome', 'lip', 'pipes'], rim: 0xc8ccd2, spokes: 12 },
 };
 Object.assign(FLEET, RACERS);
+
+/** What chases from heat 7 on: RAIJIN, KAGE and SHOGUN (P38-1, Part E). @type {Record<string, FleetSpec>} */
+const PURSUERS = {
+  'police-gt': { ...RACER, L: 4.8, W: 2.02, H: 1.24, axles: [1.46, -1.34], r: 0.35, nose: 0.58, hood: 0.8, deck: 0.93, tail: 0.92, cabin: [-1.7, -0.5, 0.2, 1.16], roofW: 0.52, tire: 0.31, corner: [0.3, 0.2], pillars: [0.38], doors: [0.86, -0.42], lamps: 'slim', tails: 'wide', grille: [0.44, 0.12], extra: ['livery', 'bars', 'wing', 'flares', 'pipes', 'scoop', 'pushbar'], rim: 0xc8ccd2, spokes: 6 },
+  'police-stealth': { ...RACER, L: 4.6, W: 2.0, H: 1.07, axles: [1.4, -1.28], r: 0.345, sill: 0.13, nose: 0.42, hood: 0.7, deck: 0.92, tail: 0.88, cabin: [-1.56, -0.2, 0.18, 1.34], roofW: 0.44, tire: 0.32, corner: [0.14, 0.1], pillars: [0.46], doors: [0.92, -0.24], lamps: 'popup', tails: 'wide', grille: [0.2, 0.04], extra: ['flares', 'pipes', 'lip', 'undercover'], rim: 0x17181b, spokes: 12 },
+  'police-shogun': { ...RACER, L: 4.9, W: 2.06, H: 1.26, axles: [1.5, -1.36], r: 0.365, nose: 0.62, hood: 0.84, deck: 0.98, tail: 0.95, cabin: [-1.66, -0.56, 0.16, 1.1], roofW: 0.52, tire: 0.33, corner: [0.2, 0.16], pillars: [0.36], doors: [0.84, -0.5], lamps: 'slim', tails: 'wide', grille: [0.5, 0.18], extra: ['livery', 'bar', 'wing', 'flares', 'pipes', 'scoop', 'pushbar', 'chrome', 'stripes'], rim: 0xc9a227, spokes: 5 },
+};
+Object.assign(FLEET, PURSUERS);
 
 const COLORS = {
   paint: 0xf5f5f5, accent: 0x14161c, glass: 0x1a2430, trim: 0x1f1f24, under: 0x0d0d0f, chrome: 0xb4b8be, lamp: 0xfff9d6,
@@ -212,7 +221,7 @@ export function spokedWheel(f, x, z, r, width, spokes) {
  * @param {string} id @returns {{ name: string, size: number[], materials: { name: string, color: number, tex: string, emissive: boolean }[], groups: { material: number, start: number, count: number }[], position: number[], normal: number[], uv: number[], colliders: any[], lights: any[] } | null}
  */
 export function fleetBody(id) {
-  const made = TRUCKS[id] ?? HEAVY[id] ?? TALA_BODIES[id];
+  const made = TRUCKS[id] ?? HEAVY[id] ?? TALA_BODIES[id] ?? POLICE_BODIES[id];
   if (made) return made();
   const s = FLEET[id];
   if (!s) return null;
@@ -538,6 +547,18 @@ export function fleetBody(id) {
     for (const t of [0.32, 0.98]) f.box('trim', [-0.001, nY(t) - 0.03, z - 0.01], [hw * 0.62, nY(t) + 0.03, z + 0.045], 0.014);
   }
   if (has('bar')) lightBar(f, s.H - 0.004, lerp(zB, zC, 0.56), 0.56);
+  if (has('bars')) {
+    lightBar(f, s.H - 0.004, lerp(zB, zC, 0.82), 0.54);
+    lightBar(f, s.H - 0.004, lerp(zB, zC, 0.18), 0.54);
+  }
+  if (has('undercover')) {
+    const both = f.parts;
+    f.parts = {};
+    f.box('lens', [0.08, nY(0.64), half - 0.09], [0.22, nY(0.84), half - 0.01], 0.008);
+    const lens = f.parts.lens;
+    f.parts = both;
+    for (let i = 0; i < lens.length; i += 9) (f.parts[lens[i] + lens[i + 3] + lens[i + 6] > 0 ? 'lens-l' : 'lens-r'] ??= []).push(...lens.slice(i, i + 9));
+  }
 
   return toModel(id, f.parts, s.rim === undefined ? {} : { rim: s.rim });
 }

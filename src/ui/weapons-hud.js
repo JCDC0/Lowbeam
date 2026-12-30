@@ -93,6 +93,7 @@ const TAG_ICONS = {
   jammer: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="2.2" fill="currentColor" stroke="none"/><path d="M10.5 10.5a6.5 6.5 0 0 0 0 9"/><path d="M19.5 10.5a6.5 6.5 0 0 1 0 9"/><path d="M6.5 6.5l17 17"/></svg>',
   chain: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M13 5L7.5 15h5L10.5 25l8-11h-5z"/><path d="M21 9l-2.5 5h3L19 20"/></svg>',
   pulse: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 22V8"/><path d="M15 22L7 10"/><path d="M15 22l8-12"/><path d="M8 22h14"/></svg>',
+  flame: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4.5c4.5 5 7 8.5 7 13a7 7 0 1 1-14 0c0-3.2 1.8-6.4 3.8-8.8.4 2.1 1.5 3.4 2.7 4.2-.6-3 .2-6 .5-8.4z"/></svg>',
 };
 
 const DEFAULT_KEYS = PLAYER_SLOTS.map((_, i) => String(i + 1));

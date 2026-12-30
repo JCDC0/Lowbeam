@@ -29,10 +29,12 @@ export function modelGeometry(data, accent) {
   const n = data.position.length / 3;
   const color = new Float32Array(n * 3);
   const lamp = new Float32Array(n * 3);
+  const lampMask = new Uint8Array(n);
   const paint = new Float32Array(n);
   const gloss = new Float32Array(n);
   const wheel = new Uint8Array(n);
-  const bar = [0, 0, 0, 0];
+  /** @type {{ x: number, y: number, z: number, n: number }[]} */
+  const barClusters = [];
   for (const grp of data.groups) {
     const mat = data.materials[grp.material];
     const name = mat.name;
@@ -47,13 +49,20 @@ export function modelGeometry(data, accent) {
       wheel[i] = name === 'tire' || name === 'rim' ? 1 : 0;
       gloss[i] = GLOSS[name] ?? (name.startsWith('c-') ? 0.6 : 0);
       const z = data.position[i * 3 + 2];
-      const l = name === 'lamp' && z > 0 ? HEAD : name === 'tail' && z < 0 ? TAIL : null;
+      const head = name === 'lamp' && z > 0;
+      const tail = name === 'tail' && z < 0;
+      const l = head ? HEAD : tail ? TAIL : name === 'sign' ? c : null;
       if (l) lamp.set(l, i * 3);
+      lampMask[i] = head ? 1 : tail ? 2 : 0;
       if (name === 'lens-l') {
-        bar[0] += data.position[i * 3];
-        bar[1] += data.position[i * 3 + 1];
-        bar[2] += z;
-        bar[3]++;
+        const px = data.position[i * 3];
+        const py = data.position[i * 3 + 1];
+        let cl = barClusters.find((b) => Math.abs(z - b.z / b.n) <= 0.22);
+        if (!cl) barClusters.push((cl = { x: 0, y: 0, z: 0, n: 0 }));
+        cl.x += px;
+        cl.y += py;
+        cl.z += z;
+        cl.n++;
       }
     }
   }
@@ -66,7 +75,12 @@ export function modelGeometry(data, accent) {
   g.setAttribute('aGloss', new THREE.BufferAttribute(gloss, 1));
   smoothNormals(g, 38);
   g.computeBoundingSphere();
-  if (bar[3]) g.userData.bar = [bar[0] / bar[3], bar[1] / bar[3], bar[2] / bar[3]];
+  g.userData.lampMask = lampMask;
+  if (barClusters.length) {
+    barClusters.sort((a, b) => b.z / b.n - a.z / a.n);
+    g.userData.bars = barClusters.map((b) => [b.x / b.n, b.y / b.n, b.z / b.n]);
+    g.userData.bar = g.userData.bars[0];
+  }
   return g;
 }
 

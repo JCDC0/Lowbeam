@@ -96,7 +96,7 @@ export function wrecksHeard(wrecks, ear) {
 /** Maps a vehicle kind id to its blast category. @param {string} [kindId] @returns {BlastKind} */
 export function blastKindOf(kindId = '') {
   if (kindId === 'tanker') return 'tank';
-  if (kindId === 'truck' || kindId === 'semi' || kindId === 'bus' || kindId === 'garbage' || kindId === 'firetruck' || kindId === 'police-heavy') return 'heavy';
+  if (kindId === 'truck' || kindId === 'semi' || kindId === 'bus' || kindId === 'garbage' || kindId === 'firetruck' || kindId === 'police-heavy' || kindId === 'police-swat' || kindId === 'police-apc') return 'heavy';
   return 'car';
 }
 

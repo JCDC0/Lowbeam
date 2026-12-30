@@ -20,14 +20,17 @@ export const LOADS = {
   3: [['police', 'police', 'police', 'police'], ['police-fast', 'police-fast']],
   4: [['police-int', 'police-int'], ['police', 'police', 'police', 'police'], ['police-muscle', 'police-muscle']],
   5: [['police-muscle', 'police-muscle', 'police-int', 'police-int'], ['police-heavy', 'police-heavy'], ['police-int', 'police-int', 'police-int', 'police-int']],
-  6: [['police-int', 'police-int', 'police-int', 'police-int'], ['police-heavy', 'police-heavy'], ['police-muscle', 'police-muscle', 'police-muscle', 'police-muscle']],
-  8: [['police-heavy', 'police-heavy', 'police-int', 'police-int'], ['police-muscle', 'police-muscle', 'police-muscle', 'police-muscle'], ['police-int', 'police-int', 'police-int', 'police-int']],
+  6: [['police-int', 'police-int', 'police-int', 'police-int'], ['police-swat', 'police-swat'], ['police-muscle', 'police-muscle', 'police-heavy', 'police-heavy']],
+  7: [['police-gt', 'police-gt', 'police-int', 'police-int'], ['police-swat', 'police-swat'], ['police-gt', 'police-gt', 'police-gt', 'police-gt']],
+  8: [['police-stealth', 'police-stealth', 'police-gt', 'police-gt'], ['police-swat', 'police-swat'], ['police-gt', 'police-gt', 'police-gt', 'police-gt']],
+  9: [['police-apc'], ['police-stealth', 'police-stealth', 'police-gt', 'police-gt'], ['police-swat', 'police-swat', 'police-gt', 'police-gt']],
+  10: [['police-apc'], ['police-stealth', 'police-stealth', 'police-gt', 'police-gt'], ['police-swat', 'police-swat', 'police-gt', 'police-gt']],
 };
 
 /** The load for a heat and a turn, no more cars than are left. @param {number} heat @param {number} turn @param {number} [left] */
 export function loadFor(heat, turn, left = 4) {
-  const h = clamp(Math.floor(heat), 3, 8);
-  const list = LOADS[h === 7 ? 6 : h];
+  const h = clamp(Math.floor(heat), 3, 10);
+  const list = LOADS[h] ?? LOADS[6];
   return list[turn % list.length].slice(0, Math.max(0, left));
 }
 
@@ -416,6 +419,8 @@ export class Carrier {
     this.age = 0;
     /** Its height over the road when it began to go down, and when it lets go. */
     this.lowerFrom = CARRIER.hover;
+    /** How far the roofs hang under the belly, for the load it has. */
+    this.under = CARRIER.under;
     this.low = CARRIER.drop;
     /** The lanes its two columns of cars go to. @type {any[]} */
     this.pair = [];
@@ -476,7 +481,9 @@ export class Carrier {
         state: 'held', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, vy: 0, speed: 0, t: 0, lane: null, s: 0, off: 0, offTo: 0,
       };
     });
-    this.low = CARRIER.drop + CARRIER.under + Math.max(0, ...kinds.map((k) => k.height));
+    // When it noses down, the back row of long trucks swings up to the belly: they hang a little lower.
+    this.under = CARRIER.under + (rows > 1 ? Math.max(0, pitch - 5.4) * 0.45 : 0);
+    this.low = CARRIER.drop + this.under + Math.max(0, ...kinds.map((k) => k.height));
     this.placeHeld();
   }
 
@@ -485,7 +492,7 @@ export class Carrier {
     const [fx, fz, cp, sp] = [Math.sin(this.yaw), Math.cos(this.yaw), Math.cos(this.pitch), Math.sin(this.pitch)];
     for (const c of this.cars) {
       if (c.state !== 'held') continue;
-      const down = CARRIER.under + c.height;
+      const down = this.under + c.height;
       const ahead = c.along * cp - down * sp;
       c.x = this.x + fx * ahead + fz * c.side;
       c.z = this.z + fz * ahead - fx * c.side;

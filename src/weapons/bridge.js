@@ -149,7 +149,10 @@ export function buildScene(state) {
     const quarry = a.quarry != null ? (typeof a.quarry === 'object' ? a.quarry.id : a.quarry) : null;
     const raceId = a.race && !a.race.done ? a.race.id : null;
     const raceGap = raceId != null ? Math.max(0, remaining(a) - (raceLeader.get(raceId) ?? 0)) : 0;
-    const straight = racer && state.net ? straightRoadAhead(a, state.net) : undefined;
+    const policeTurbo = kindId === POLICE_WEAPONS.turbo.kind || kindId === POLICE_WEAPONS.shogun.kind;
+    const straight = (racer || policeTurbo) && state.net
+      ? straightRoadAhead(a, state.net, racer ? undefined : 120, racer ? undefined : 90)
+      : undefined;
     cars.push({
       id: a.id,
       x: a.x,
@@ -165,6 +168,7 @@ export function buildScene(state) {
       clear,
       hostile: Math.max(0, a.hostile ?? 0),
       hunts: !!a.hunts,
+      stalled: (a.stallTime ?? 0) > 0 && !a.undercover,
       raceId,
       raceGap,
       ...(straight !== undefined ? { straight } : {}),
@@ -256,6 +260,21 @@ export function armedTagInfo(agent, heat, duelId, charge, readyWeapon) {
       heat >= POLICE_WEAPONS.shockwave.minHeat
     ) {
       return { weapon: 'shockwave', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (agent.kind.id === POLICE_WEAPONS.pulse.kind && heat >= POLICE_WEAPONS.pulse.minHeat) {
+      return { weapon: 'pulse', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (agent.kind.id === POLICE_WEAPONS.chain.kind && heat >= POLICE_WEAPONS.chain.minHeat) {
+      return { weapon: 'chain', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (agent.kind.id === POLICE_WEAPONS.jammer.kind && heat >= POLICE_WEAPONS.jammer.minHeat) {
+      return { weapon: 'jammer', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (agent.kind.id === POLICE_WEAPONS.flame.kind && heat >= POLICE_WEAPONS.flame.minHeat) {
+      return { weapon: 'flame', side: 'police', progress: 0, timeLeft: 0 };
+    }
+    if (agent.kind.id === POLICE_WEAPONS.shogun.kind && heat >= POLICE_WEAPONS.shogun.minHeat) {
+      return { weapon: readyWeapon ?? 'chain', side: 'police', progress: 0, timeLeft: 0 };
     }
     return null;
   }
@@ -557,6 +576,11 @@ export function applyEffects(effects, sim, playerState, helis = []) {
         if (playerState.hull !== undefined) blow(playerState, e.hull);
         applyPlayerMotion(playerState, e);
       }
+      continue;
+    }
+    if (e.type === 'playerFlame') {
+      // A lick of flame does not cost the FORCE FIELD: that is for a blow.
+      if (playerState?.hull !== undefined) blow(playerState, e.hull, true);
       continue;
     }
     if (e.type === 'playerPush') {

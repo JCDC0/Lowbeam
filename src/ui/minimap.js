@@ -223,7 +223,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
  *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', chase?: number | null }} Marker
- * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string, racerJam?: number }} HeatInfo
+ * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string, racerJam?: number, policeJam?: number }} HeatInfo
  */
 
 export class Minimap {
@@ -670,7 +670,7 @@ export class Minimap {
     for (const m of boxMarks) {
       if (m.edge) drawPulsingBox(g, m, this.time);
     }
-    const jam = heat.racerJam ?? heatArg.racerJam ?? 0;
+    const jam = Math.max(heat.racerJam ?? heatArg.racerJam ?? 0, heat.policeJam ?? heatArg.policeJam ?? 0);
     if (jam > 0) drawRadarRush(g, R, SIZE, this.time, jam);
     // North is world -Z; put an N on the ring in that direction.
     const nl = Math.hypot(cc, d) || 1;

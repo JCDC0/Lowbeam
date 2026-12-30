@@ -10,11 +10,12 @@
  */
 
 import { clamp, lerp } from '../core/mathx.js';
+import { isTieredUnit, tierColor, tierFor } from '../police/units.js';
 
 /**
  * @typedef {{
  *   state: 'pursuit' | 'evading' | 'cooldown' | 'busted' | 'escaped',
- *   heat: 1 | 2 | 3 | 4 | 5,
+ *   heat: number,
  *   evade: number,
  *   cooldown: number,
  *   bust: number,
@@ -49,8 +50,19 @@ import { clamp, lerp } from '../core/mathx.js';
 
 const yen = (n) => `¥ ${Math.round(n || 0).toLocaleString('en-US')}`;
 
-/** The unit kinds in the row above the skills, in the sketch's order. */
-export const KIND_ROW = ['police', 'police-fast', 'police-int', 'police-muscle', 'police-heavy'];
+/** The unit kinds in the row above the skills, in heat order. */
+export const KIND_ROW = [
+  'police',
+  'police-fast',
+  'police-int',
+  'police-muscle',
+  'police-heavy',
+  'police-swat',
+  'police-gt',
+  'police-stealth',
+  'police-apc',
+  'police-shogun',
+];
 /** The seconds a resupply takes (B5: `RESUPPLY_TIME`), the full length of the reinforcements' bar. */
 export const RESUPPLY_SECONDS = 60;
 /** Seconds the bar, the clock and the label take to fade out once the clock has run out. */
@@ -297,11 +309,15 @@ export function layoutPursuit(view) {
   const bountyText = yen(view.bounty);
   const timeText = pursuitClockText(view.time || 0);
   const hideStrength = Number(view.hide?.strength ?? 1);
+  const tier = tierFor(heat);
+  const tColor = tierColor(heat);
 
   return {
     state,
     stateText,
     heat,
+    tier,
+    tierColor: tColor,
     barType,
     barFill,
     bustFill,
@@ -315,7 +331,8 @@ export function layoutPursuit(view) {
     destroyedText: String(Math.min(99, view.disabled || 0)),
     kinds: KIND_ROW.map((kind) => {
       const n = Math.max(0, view.byKind?.[kind] ?? 0);
-      return { kind, n };
+      const tiered = isTieredUnit(kind);
+      return { kind, n, tier: tiered ? tier : 0, color: tiered ? tColor : '' };
     }),
     resupply: typeof view.resupply === 'number' ? { left: view.resupply, fill: clamp(view.resupply / RESUPPLY_SECONDS, 0, 1), text: clockText(view.resupply) } : null,
     fuel: view.heliFuel === 'low' || view.heliFuel === 'leaving' ? view.heliFuel : null,
@@ -345,6 +362,11 @@ const KIND_ICONS = {
   'police-int': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M12 3.6h2.4v1.2H12z"/><path class="r" d="M14.4 3.6h2.4v1.2h-2.4z"/><path d="M1.5 11.2V9.4l5-1.6 4-3h7l5.5 3 3.5 1v2.4z"/><circle cx="7.5" cy="11.5" r="1.9"/><circle cx="21" cy="11.5" r="1.9"/></svg>',
   'police-muscle': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M13 2.6h2.6v1.3H13z"/><path class="r" d="M15.6 2.6h2.6v1.3h-2.6z"/><path d="M1.5 11.4V7.2l6-0.6 4-2.7h7l3 2.8 5.2 0.7v4z"/><circle cx="7.6" cy="11.5" r="2.2"/><circle cx="21" cy="11.5" r="2.2"/></svg>',
   'police-heavy': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M10 0.8h3.5v1.4H10z"/><path class="r" d="M13.5 0.8H17v1.4h-3.5z"/><path d="M2 11.4V6.5l3-0.5 2-3.6h13l3 3.6 3 0.5v4.9z"/><circle cx="8" cy="11.6" r="2.2"/><circle cx="20" cy="11.6" r="2.2"/></svg>',
+  'police-swat': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M14.5 1.4h2.5v1.2h-2.5z"/><path class="r" d="M17 1.4h2.5v1.2H17z"/><path d="M9.5 1.2h4l1.2-0.7v2.4l-1.2-0.7h-4z"/><path d="M2 11.4V3h15l3.2 3.2h3.4l2.4 5.2h-2.5l-1-1.2H2z"/><circle cx="7.4" cy="11.6" r="2.2"/><circle cx="19.6" cy="11.6" r="2.2"/></svg>',
+  'police-gt': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M9.6 3.5h2v1.1h-2z"/><path class="r" d="M11.6 3.5h2v1.1h-2z"/><path class="r" d="M14.6 3.5h2v1.1h-2z"/><path class="b" d="M16.6 3.5h2v1.1h-2z"/><path d="M1.2 6.8h3.4l-0.6 1.6h-2.8zM1.6 11.2V8.8l5-1.4 3.6-2.8h7.4l4.8 2.8 4.4 1.1v2.7z"/><circle cx="7.6" cy="11.5" r="2"/><circle cx="21" cy="11.5" r="2"/></svg>',
+  'police-stealth': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="d" d="M1.2 11.2V9.2l7-1.4 4.4-2.6h5.6l6.2 2.9 2.4 1.1v2z"/><path class="b" d="M23.6 9.3h1.6v1h-1.6z"/><path class="r" d="M25.2 9.3h1.5v1h-1.5z"/><circle cx="7.6" cy="11.5" r="1.9"/><circle cx="21" cy="11.5" r="1.9"/></svg>',
+  'police-apc': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M17.5 2.4h2.2v1.1h-2.2z"/><path class="r" d="M19.7 2.4h2.2v1.1h-2.2z"/><path d="M9 3.6V1.8h5.5v0.8h5.2v1H14.5v0.6H9z"/><path d="M1.6 11.2l1.2-6.8h18.4l5.4 3.4-1.2 3.4z"/><circle cx="6.2" cy="11.6" r="2"/><circle cx="14" cy="11.6" r="2"/><circle cx="21.6" cy="11.6" r="2"/></svg>',
+  'police-shogun': '<svg viewBox="0 0 28 14" aria-hidden="true"><path class="b" d="M11.6 2.8h2.6v1.2h-2.6z"/><path class="r" d="M14.2 2.8h2.6v1.2h-2.6z"/><path class="g" d="M1.2 6.6h3.6l-0.6 1.6h-3z"/><path d="M1.6 11.2V8.6l5-1.4 3.6-3h7.6l4.8 3 4.2 1.1v2.9z"/><path class="g" d="M2.2 9.4h23.8v1.2H2.2z"/><circle cx="7.6" cy="11.5" r="2"/><circle cx="21" cy="11.5" r="2"/></svg>',
 };
 
 const HEX_POINTS = '20,2.37 37,12.19 37,31.81 20,41.63 3,31.81 3,12.19';
@@ -617,6 +639,11 @@ export function pursuitHud(parent) {
       /** @type {HTMLElement} */ (cell.querySelector('em')).textContent = String(n);
       cell.classList.toggle('in', icons[i].in);
       cell.classList.toggle('none', n === 0);
+      if (i < layout.kinds.length) {
+        const k = layout.kinds[i];
+        cell.dataset.tier = String(k.tier);
+        cell.style.setProperty('--tier', k.color);
+      }
     });
     for (const kind of lostKinds(prev, layout)) play(kindEls[KIND_ROW.indexOf(kind)], 'glitch');
     for (const id of risenKinds(prev, layout)) play(/** @type {HTMLElement} */ (cells[CELL_IDS.indexOf(id)].querySelector('em')), 'pop');

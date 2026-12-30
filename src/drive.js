@@ -93,7 +93,7 @@ import { PoliceDirector, SIGHT_RANGE, VIEW_HALF, takedownBanner } from './police
 import { UNDERCOVER_KIND, Undercover, laybySpots } from './police/undercover.js';
 import { StationBoard } from './police/stations.js';
 import { Dispatcher, createDropPlanner, onDropRoute, straightNext } from './police/dispatch.js';
-import { hitSpikes, planRoadblock } from './police/roadblock.js';
+import { blockKind, hitSpikes, planRoadblock } from './police/roadblock.js';
 import { clearLine } from './police/sight.js';
 import { AIR_STRIP, AirStrips } from './police/air-strip.js';
 import { PursuitView } from './police/pursuit-view.js';
@@ -111,7 +111,7 @@ import { Carrier, planDrop, planRunningDrop, walkForward } from './police/carrie
 import { heatColor } from './police/heat.js';
 import { CarrierView } from './police/carrier-view.js';
 import { UNIT_BY_ID, isUnit } from './traffic/kinds.js';
-import { DAMAGE, health } from './police/units.js';
+import { DAMAGE, UNIT_KINDS, health } from './police/units.js';
 import { kindModel } from './traffic/bodies.js';
 import { ParkedCars, crewSlots, kerbSlots, lotSlots, portSlots } from './traffic/parked.js';
 import { ParkedView } from './traffic/parked-view.js';
@@ -693,13 +693,9 @@ export class Drive {
     const view = this.policeOrders ? this.policeOrders.view : null;
     if (!view) return null;
     const units = this.traffic.units().filter((a) => a.mode !== 'wreck' && a.pursuit && !a.undercover && !a.quarry);
-    const byKind = {
-      police: 0,
-      'police-fast': 0,
-      'police-int': 0,
-      'police-muscle': 0,
-      'police-heavy': 0,
-    };
+    /** @type {Record<string, number>} */
+    const byKind = {};
+    for (const k of UNIT_KINDS) byKind[k.id] = 0;
     for (const u of units) {
       const k = u.kind?.id ?? 'police';
       if (k in byKind) byKind[k]++;
@@ -929,7 +925,7 @@ export class Drive {
     // The roadblock: park its units, lay the strip; send them after the player when it comes down.
     if (orders.roadblock) {
       const b = orders.roadblock;
-      const kind = this.police.level >= 5 ? 'police-heavy' : 'police';
+      const kind = blockKind(this.police.level, b);
       this.blockUnits = b.units.map((u) => this.traffic.spawnParked(kind, u, b.lane, b.s));
       for (const a of this.blockUnits) this.police.pursuit?.involve();
       for (const a of this.blockBarriers) a.fade = 0;
@@ -1291,7 +1287,8 @@ export class Drive {
     const own = e.by === 'player';
     if (own) this.waveAt = this.time;
     const at = own ? s : from ?? { x: e.x, y: s.y, z: e.z, yaw: 0, vx: 0, vz: 0 };
-    const bump = this.weaponFx.fx('pulse', at.x, at.y, at.z, { by: e.by, source: at, size: own ? this.arsenal.num('pulse').range : RACER_WEAPONS.pulse.maxRange });
+    const range = own ? this.arsenal.num('pulse').range : e.by === 'police' ? POLICE_WEAPONS.pulse.maxRange : RACER_WEAPONS.pulse.maxRange;
+    const bump = this.weaponFx.fx('pulse', at.x, at.y, at.z, { by: e.by, source: at, size: range });
     if (own) {
       this.bump(bump);
       s.ride.vp += 1.2;
@@ -1303,10 +1300,10 @@ export class Drive {
     audio.weapon('pulse', undefined, { d, pan: panOf(s, at.x, at.z), seen: this.soundClear(at.x, at.y, at.z, s) });
   }
 
-  /** The FLAMETHROWER's jet from the front bumper, and fire on whoever it lit. @param {number} dt @param {any} s */
+  /** The FLAMETHROWER's jet from the player or police (KABUTO/SHOGUN), and fire on whoever it lit. @param {number} dt @param {any} s */
   stepFlames(dt, s) {
-    const { on, cars } = this.arsenal.flaming;
-    if (!on && !cars.size) return;
+    const { on, cars, police, playerBurn } = this.arsenal.flaming;
+    if (!on && !cars.size && !police.length && !playerBurn) return;
     const { puffs } = this.damageFx;
     const [fx, fz] = [Math.sin(s.yaw), Math.cos(s.yaw)];
     if (on) {
@@ -1325,6 +1322,34 @@ export class Drive {
         if (Math.random() < 0.07) puffs.smoke({ x: s.x + fx * (nose + 8), y: s.y + 1.4, z: s.z + fz * (nose + 8), vx: s.vx + Math.sin(a) * v * 0.4, vy: 2, vz: s.vz + Math.cos(a) * v * 0.4, life: 1, s0: 0.8, s1: 3, alpha: 0.35, c0: [0.1, 0.09, 0.09], c1: [0.2, 0.2, 0.2], fire: 1, groundY: s.y });
       }
       s.temp = Math.min(TEMP_MAX, s.temp + 1.5 * dt);
+    }
+    if (police.length) {
+      const { reach } = POLICE_WEAPONS.flame;
+      const life = 0.44;
+      const spraySet = new Set(police);
+      const count = Math.min(10, Math.max(1, Math.round(dt * 110)));
+      for (const a of this.traffic.agents) {
+        if (!spraySet.has(a.id) || a.fade <= 0) continue;
+        const apc = a.kind.id === 'police-apc';
+        const nozzleY = apc ? 2.3 : 0.65;
+        const nozzleZ = apc ? 1.5 : a.kind.length * 0.5 + 0.15;
+        const afx = Math.sin(a.yaw);
+        const afz = Math.cos(a.yaw);
+        for (let k = 0; k < count; k++) {
+          const spread = (Math.random() - 0.5) * 1.9;
+          const ang = a.yaw + spread;
+          const v = (reach / life) * (0.65 + 0.4 * Math.random());
+          puffs.fire({
+            x: a.x + afx * nozzleZ, y: a.y + nozzleY, z: a.z + afz * nozzleZ,
+            vx: a.vx * 0.6 + Math.sin(ang) * v, vy: (apc ? -0.4 : 0.6) + 0.9 * Math.random(), vz: a.vz * 0.6 + Math.cos(ang) * v,
+            life: life * (0.7 + 0.4 * Math.random()), w0: 0.32, w1: 2.2, h0: 0.34, h1: 2.0, alpha: 0.9, tint: [1.55, 0.85 + 0.3 * Math.random(), 0.45], groundY: a.y,
+          });
+        }
+      }
+    }
+    if (playerBurn && Math.random() < dt * 22) {
+      const along = (Math.random() - 0.5) * this.car.spec.length * 0.7;
+      puffs.fire({ x: s.x + fx * along, y: s.y + 0.55 + 0.45 * Math.random(), z: s.z + fz * along, vx: s.vx * 0.9, vy: 2.1, vz: s.vz * 0.9, life: 0.42, w0: 0.65, w1: 0.38, spread: 0.85, groundY: s.y });
     }
     for (const a of this.traffic.agents) {
       if (!cars.has(a.id) || a.fade <= 0 || Math.random() > dt * 26) continue;
@@ -1795,8 +1820,8 @@ export class Drive {
           const ty = target ? (target.y ?? groundAt(e.x, e.z)) + 0.85 : groundAt(e.x, e.z) + 0.85;
           const tz = target ? target.z : e.z;
           const stallTime = e.by === 'racer'
-            ? (e.to != null ? RACER_WEAPONS.emp.unitStallTime : RACER_WEAPONS.emp.stallTime)
-            : (e.to != null ? RACER_WEAPONS.unmarkedVsRacer.stallTime : POLICE_WEAPONS.emp.stallTime);
+            ? (e.chain ? RACER_WEAPONS.chain.stallTime : e.to != null ? RACER_WEAPONS.emp.unitStallTime : RACER_WEAPONS.emp.stallTime)
+            : (e.chain ? POLICE_WEAPONS.chain.stallTime : e.to != null ? RACER_WEAPONS.unmarkedVsRacer.stallTime : POLICE_WEAPONS.emp.stallTime);
           this.weaponFx.fx('emp', ox, oy, oz, {
             by: e.by,
             to: { x: tx, y: ty, z: tz },
@@ -1804,10 +1829,12 @@ export class Drive {
             follow: target || null,
             whole: target === s,
             stallTime,
+            warpScale: e.chain ? 0.7 : 1,
           });
           const od = Math.hypot(ox - s.x, oy - s.y, oz - s.z);
           const td = target === s ? 0 : Math.hypot(tx - s.x, ty - s.y, tz - s.z);
           audio.weapon('emp', undefined, {
+            ...(e.chain ? { chain: target === s ? 0 : 1 } : {}),
             d: target === s ? 0 : od,
             pan: panOf(s, ox, oz),
             seen: this.soundClear(ox, oy, oz, s),
@@ -1853,10 +1880,15 @@ export class Drive {
         if (e.by === 'player') this.fired('pulse');
         this.firePulse(s, e.from != null ? byId.get(e.from) : null, e);
       } else if (e.kind === 'pulseCharge') {
-        const racer = e.from != null ? byId.get(e.from) : null;
-        if (racer) this.weaponFx.fx('shockwaveCharge', racer.x, racer.y, racer.z, { by: 'racer', follow: racer });
+        const actor = e.from != null ? byId.get(e.from) : null;
+        if (actor) this.weaponFx.fx('shockwaveCharge', actor.x, actor.y, actor.z, { by: e.by, follow: actor });
       } else if (e.kind === 'flame') {
-        this.fired('flame');
+        if (e.by === 'player') {
+          this.fired('flame');
+        } else {
+          const fy = groundAt(e.x, e.z);
+          audio.weapon('flame', undefined, { d: Math.hypot(e.x - s.x, fy - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, fy, e.z, s) });
+        }
       } else if (e.kind === 'racerOil') {
         const oy = groundAt(e.x, e.z);
         audio.weapon('oil', undefined, { d: Math.hypot(e.x - s.x, oy - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, oy, e.z, s) });
@@ -1869,9 +1901,10 @@ export class Drive {
           this.fired('jammer');
           this.weaponFx.fx('jammer', s.x, s.y, s.z, { follow: s, time: this.arsenal.num('jammer').duration });
         } else {
-          const racer = e.from != null ? byId.get(e.from) : null;
-          const ry = racer ? racer.y : groundAt(e.x, e.z);
-          this.weaponFx.fx('jammer', e.x, ry, e.z, { by: 'racer', follow: racer || null, time: RACER_WEAPONS.jammer.duration });
+          const actor = e.from != null ? byId.get(e.from) : null;
+          const ry = actor ? actor.y : groundAt(e.x, e.z);
+          const dur = e.by === 'police' ? POLICE_WEAPONS.jammer.duration : RACER_WEAPONS.jammer.duration;
+          this.weaponFx.fx('jammer', e.x, ry, e.z, { by: e.by, follow: actor || null, time: dur });
           audio.weapon('racerJam', undefined, { d: Math.hypot(e.x - s.x, ry - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, ry, e.z, s) });
         }
       } else if (e.kind === 'shockwaveCharge') {
@@ -4483,7 +4516,7 @@ export class Drive {
     });
     const hideWay = this.coasting !== null || this.inShot || this.races.joined || !!this.rally;
     this.wayRibbon.update(hideWay ? null : (this.guide?.info?.() ?? null), car.lerped, this.time);
-    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut(), racerJam: this.weaponView?.racerJam ?? 0 });
+    this.minimap.draw(car.lerped.x, car.lerped.z, car.lerped.yaw, s.speed, dt, { level: this.police.level, pursuit: this.police.active, atRisk: this.bank.carried > 0, shut: this.doorsShut(), racerJam: this.weaponView?.racerJam ?? 0, policeJam: this.weaponView?.policeJam ?? 0 });
     return null;
   }
 

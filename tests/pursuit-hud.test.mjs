@@ -135,8 +135,8 @@ test('layoutPursuit counts the scene, the units in sight, the units taken out an
 test('layoutPursuit lays out Jc\'s sketch: the units by kind, assigned and destroyed', () => {
   const view = { state: 'pursuit', heat: 3, evade: 0.2, cooldown: 0, bust: 0, units: 7, heli: true, helis: 1, bounty: 9000, time: 30, disabled: 4, byKind: { police: 4, 'police-fast': 2, 'police-int': 1 }, assigned: 52 };
   const l = layoutPursuit(view);
-  assert.deepEqual(l.kinds.map((k) => k.kind), ['police', 'police-fast', 'police-int', 'police-muscle', 'police-heavy']);
-  assert.deepEqual(l.kinds.map((k) => k.n), [4, 2, 1, 0, 0]);
+  assert.deepEqual(l.kinds.map((k) => k.kind), ['police', 'police-fast', 'police-int', 'police-muscle', 'police-heavy', 'police-swat', 'police-gt', 'police-stealth', 'police-apc', 'police-shogun']);
+  assert.deepEqual(l.kinds.map((k) => k.n), [4, 2, 1, 0, 0, 0, 0, 0, 0, 0]);
   assert.equal(l.assignedText, '52');
   assert.equal(l.destroyedText, '4');
   assert.equal(l.helis, 1);

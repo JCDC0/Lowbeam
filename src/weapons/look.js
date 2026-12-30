@@ -262,13 +262,13 @@ export function chargeBarStates(bars, max = 3) {
 /**
  * Threat label naming the incoming attack type and attacker.
  * @param {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'missile', by?: 'police' | 'racer' }} threat
- * @returns {'MISSILE' | 'POLICE EMP' | 'RACER EMP' | 'RACER CHAIN' | 'RACER PULSE' | 'SHOCKWAVE'}
+ * @returns {'MISSILE' | 'POLICE EMP' | 'RACER EMP' | 'POLICE CHAIN' | 'RACER CHAIN' | 'POLICE PULSE' | 'RACER PULSE' | 'SHOCKWAVE'}
  */
 export function threatLabel(threat) {
   if (threat.kind === 'missile') return 'MISSILE';
   if (threat.kind === 'shockwave') return 'SHOCKWAVE';
-  if (threat.kind === 'chain') return 'RACER CHAIN';
-  if (threat.kind === 'pulse') return 'RACER PULSE';
+  if (threat.kind === 'chain') return threat.by === 'police' ? 'POLICE CHAIN' : 'RACER CHAIN';
+  if (threat.kind === 'pulse') return threat.by === 'police' ? 'POLICE PULSE' : 'RACER PULSE';
   return threat.by === 'racer' ? 'RACER EMP' : 'POLICE EMP';
 }
 

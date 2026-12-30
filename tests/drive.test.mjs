@@ -1211,7 +1211,7 @@ test('STEALTH sends the pursuers after a car that is not there, who is near stil
   assert.ok(traffic.ghost && drive.ghost && !traffic.ghost.shown);
   assert.ok(traffic.fooled(a) && drive.veiled?.hidden && drive.veiled.bonus === 1.5);
   const [ax, az] = [a.x, a.z];
-  Object.assign(a, { x: s.x + 5, z: s.z + 5 });
+  Object.assign(a, { x: s.x + 5, y: s.y, z: s.z + 5 });
   drive.stepGhost(s);
   assert.ok(!traffic.fooled(a) && drive.veiled?.hidden === false, 'one that near sees through it');
   Object.assign(a, { x: ax, z: az });

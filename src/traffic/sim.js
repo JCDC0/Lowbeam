@@ -20,7 +20,7 @@ import { TOTAL_HIT, batter, breakUp, flatTop, flatten, flattenUnder } from './br
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
-import { DAMAGE, canTakeAlley, canTakeChute, canTakeWalk, health, mayTake, unitDamage, unitHealthScale } from '../police/units.js';
+import { DAMAGE, canTakeAlley, canTakeChute, canTakeWalk, health, mayTake, spikeImmune, unitDamage, unitHealthScale, unitMaxHp, unitTier } from '../police/units.js';
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
 import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
@@ -44,7 +44,7 @@ import { RACE, legsTo, walkShortcut } from '../race/street-race.js';
  *   nextChange: number, inertia: number,
  *   brake: number, fade: number, pursuit?: boolean | 'chase' | 'search',
  *   free?: boolean, blind?: number, offroad?: number, routeTimer?: number, routeLane?: Lane | null,
- *   outside?: boolean, cut?: boolean, cutAt?: number, shore?: number, shoreAt?: number, astray?: boolean, barred?: number, noRoute?: number, leave?: boolean, hp?: number, destroyed?: boolean,
+ *   outside?: boolean, cut?: boolean, cutAt?: number, shore?: number, shoreAt?: number, astray?: boolean, barred?: number, noRoute?: number, leave?: boolean, hp?: number, maxHp?: number, tier?: 0 | 1 | 2 | 3, destroyed?: boolean,
  *   quarry?: Agent | null, tailTime?: number, chasedBy?: number | null, shy?: number, shyUntil?: number,
  *   hurry?: number, hurryUntil?: number, playerEst?: { x: number, z: number, vx: number, vz: number, speed?: number, yaw?: number } | null,
  *   barrier?: boolean, flattened?: boolean, undercover?: boolean, empty?: boolean, searched?: boolean, oilUntil?: number, oilSpin?: number, ghostUntil?: number, pullout?: { yaw: number, dist: number } | null,
@@ -802,11 +802,37 @@ export class TrafficSim {
         nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
         brake: 0, fade: 1, pursuit: false,
       });
+      this.initUnit(a);
       this.choose(a);
       this.agents.push(a);
       return a;
     }
     return null;
+  }
+
+  /** Applies current heat tier and scaled HP to a freshly spawned police unit. @param {Agent} a */
+  initUnit(a) {
+    if (!isUnit(a.kind)) return;
+    a.tier = unitTier(a.kind, this.heat);
+    a.maxHp = unitMaxHp(a.kind, this.heat);
+    a.hp = a.maxHp;
+  }
+
+  /** Upgrades live base police units when pursuit heat climbs into a higher tier. */
+  syncUnitTiers() {
+    if (this.heat < 6) return;
+    for (const a of this.agents) {
+      // An undercover car looks like any other until it comes out.
+      if (!isUnit(a.kind) || a.destroyed || a.undercover || a.mode === 'wreck') continue;
+      const next = unitTier(a.kind, this.heat);
+      if (next <= (a.tier ?? 0)) continue;
+      const oldMax = a.maxHp ?? a.kind.hp ?? 100;
+      const newMax = unitMaxHp(a.kind, this.heat);
+      const frac = oldMax > 0 ? Math.max(0, Math.min(1, (a.hp ?? oldMax) / oldMax)) : 1;
+      a.tier = next;
+      a.maxHp = newMax;
+      a.hp = Math.round(newMax * frac);
+    }
   }
 
   /**
@@ -823,6 +849,9 @@ export class TrafficSim {
     a.paint = this.rng.pick(kind.paint);
     a.inertia = kind.mass * (kind.length ** 2 + kind.width ** 2) / 12;
     a.hunts = true;
+    // What the police car had is not a racer's.
+    a.tier = 0;
+    a.hp = a.maxHp = 100;
     a.pursuit = 'chase';
     return a;
   }
@@ -857,6 +886,7 @@ export class TrafficSim {
       nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
       brake: 0, fade: 1, pursuit: false,
     });
+    this.initUnit(a);
     this.choose(a);
     this.agents.push(a);
     return a;
@@ -889,6 +919,7 @@ export class TrafficSim {
       nextChange: this.rng.range(0, CHANGE_EVERY), inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
       brake: speed > 0 ? 0 : 1, fade: 1, pursuit: 'chase', free: true, landTime: LAND_TIME, landY: 0, dropped: true,
     });
+    this.initUnit(a);
     this.choose(a);
     this.agents.push(a);
     return a;
@@ -939,6 +970,7 @@ export class TrafficSim {
       nextChange: 0, inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
       brake: 0, fade: 1, pursuit: false, exit, deploying: true,
     });
+    this.initUnit(a);
     this.agents.push(a);
     return a;
   }
@@ -973,6 +1005,7 @@ export class TrafficSim {
       nextChange: 0, inertia: kind.mass * (kind.length ** 2 + kind.width ** 2) / 12,
       brake: 1, fade: 1, pursuit: false,
     });
+    this.initUnit(a);
     this.agents.push(a);
     return a;
   }
@@ -1033,6 +1066,7 @@ export class TrafficSim {
   spawnUndercover(kindId, spot, lane, s) {
     const a = this.spawnParked(kindId, spot, lane, s);
     a.undercover = true;
+    a.tier = 0;
     a.brake = 0;
     a.stallTime = 1;
     return a;
@@ -1173,10 +1207,12 @@ export class TrafficSim {
 
   /**
    * A car runs over a spike strip: its tires go, it spins, and from there it only limps. True when it was hit.
+   * Base police units at tier 2+ (heats 8 to 10) lose no speed to spikes.
    * @param {Agent} a @param {{ x: number, z: number, nx: number, nz: number, len: number }} strip
    */
   spike(a, strip) {
     if (a.mode !== 'drive' || a.barrier || a.wheels || a.speed < 3) return false;
+    if (spikeImmune(a.kind, this.heat, a.tier)) return false;
     flatten(a, strip);
     this.slip(a, 0.6);
     return true;
@@ -1388,6 +1424,7 @@ export class TrafficSim {
   update(dt, player, weather = this.weather) {
     if (weather !== undefined) this.weather = weather;
     this.time += dt;
+    this.syncUnitTiers();
     this.routesLeft = ROUTES_A_STEP;
     const pvx = player.vx ?? (player.speed !== undefined && player.yaw !== undefined ? Math.sin(player.yaw) * player.speed : 0);
     const pvz = player.vz ?? (player.speed !== undefined && player.yaw !== undefined ? Math.cos(player.yaw) * player.speed : 0);
@@ -1479,7 +1516,7 @@ export class TrafficSim {
       else if (a.pursuit) this.stepPursuit(a, dt, player, a.pursuit === 'search' ? this.searchGoals : this.goals);
       else if (a.quarry) this.stepTail(a, dt, player);
       else this.stepDrive(a, dt, player);
-      if (a.wheels && a.mode === 'drive') a.speed -= Math.min(8, Math.max(0, a.speed - flatTop(a.wheels)) * 1.5) * dt;
+      if (a.wheels && a.mode === 'drive' && !spikeImmune(a.kind, this.heat, a.tier)) a.speed -= Math.min(8, Math.max(0, a.speed - flatTop(a.wheels)) * 1.5) * dt;
       if (a.hop) {
         stepHop(a, dt);
         // Over on its side or roof for good, unless it is a unit a colleague may still right.
@@ -3462,7 +3499,9 @@ export class TrafficSim {
         arriving = true;
       }
     }
-    if (slot && slot.front && aligned && unitAlong > slotAlong + 12) {
+    if (a.kind.waitsAhead && unitAlong > 18 && unitAlong < 180 && player.speed > ARREST.stands) {
+      v0 = Math.min(v0, unitAlong < 32 ? Math.max(2, player.speed * 0.35) : 4);
+    } else if (slot && slot.front && aligned && unitAlong > slotAlong + 12) {
       const waitBlend = clamp((unitAlong - slotAlong - 6) / 24, 0, 1);
       v0 = Math.min(v0, Math.max(0, player.speed * (1 - 0.32 * waitBlend)));
     } else if (ramming) {
@@ -3492,7 +3531,8 @@ export class TrafficSim {
     const vBreak = Math.min(this.breakerSpeedCap(a, Math.max(120, a.speed * 4)), onRoadAim && uAt?.lane.road === pAt?.lane.road ? Infinity : this.shoreSpeedCap(a));
     if (vBreak < v0) v0 = vBreak;
 
-    let acc = idm(a.speed, v0, a.kind.accel * 1.6, Infinity, 0, true);
+    const chaseAccel = a.kind.accel * 1.6 * (a.turbo?.phase === 'burst' ? 1.5 : 1);
+    let acc = idm(a.speed, v0, chaseAccel, Infinity, 0, true);
     if (arriving) {
       const aNeed = (slotClosing * slotClosing) / (2 * Math.max(0.5, alongToSlot));
       acc = Math.min(acc, -Math.min(ARRIVE_DECEL, aNeed));
@@ -3561,7 +3601,7 @@ export class TrafficSim {
     }
 
     a.brake = acc < -1.2 ? 1 : 0;
-    a.speed = Math.max(0, a.speed + clamp(acc, -11, a.kind.accel * 1.6) * dt);
+    a.speed = Math.max(0, a.speed + clamp(acc, -11, chaseAccel) * dt);
     this.watchStuck(a, dt, diff, realDist, nearestPolGap);
     if (nearestObsGap < Infinity && nearestObsSpeed === 0 && a.speed < 0.25 && nearestObsGap <= targetBuffer + 3) {
       a.speed = 0;
@@ -3633,7 +3673,7 @@ export class TrafficSim {
    * @param {Agent} a @param {{ x: number, z: number, speed: number, yaw?: number }} player
    */
   closingTop(a, player) {
-    const turbo = a.hunts && a.turbo ? a.turbo.factor : 1;
+    const turbo = (a.hunts || isUnit(a.kind)) && a.turbo ? a.turbo.factor : 1;
     const baseTop = ((a.kind.top ?? 160) / 3.6) * unitHealthScale(health(a)) * turbo;
     const h = a.chase?.role === 'unit' ? a.chase.heat : this.heat;
     const chasing = a.chase?.role === 'unit' || (!!a.pursuit && a.pursuit !== 'search');
@@ -3710,11 +3750,15 @@ export class TrafficSim {
     if (player.yaw !== undefined && Math.cos(wrapAngle(player.yaw - a.yaw)) > 0.7) {
       const [dx, dz, fx, fz] = [a.x - player.x, a.z - player.z, Math.sin(player.yaw), Math.cos(player.yaw)];
       const ahead = dx * fx + dz * fz;
+      // KABUTO waits ahead on the player's road for an ambush with its flamethrower.
+      if (a.kind.waitsAhead && ahead > 12 && ahead < 260 && player.speed > ARREST.stands && Math.abs(dx * fz - dz * fx) < 40) {
+        return Math.min(top, ahead > 28 ? 4 : Math.max(2, player.speed * 0.25));
+      }
       // Eight seconds of driving off at most: one farther on, or before a player who stands, has to turn round and come.
       if (!a.outside && ahead > 15 && ahead < player.speed * 8 && player.speed > ARREST.stands && Math.abs(dx * fz - dz * fx) < 40) return Math.min(top, Math.max(0, player.speed - clamp((ahead - 10) / 8, 2, 16)));
     }
     const catchUp = player.speed * (1.1 + 0.05 * h) + clamp(behind / 20, 0, 15);
-    const turbo = a.hunts && a.turbo ? a.turbo.factor : 1;
+    const turbo = (a.hunts || isUnit(a.kind)) && a.turbo ? a.turbo.factor : 1;
     return Math.min(top, Math.max(base * (0.95 + 0.1 * h), catchUp) * turbo);
   }
 
@@ -5297,7 +5341,7 @@ export class TrafficSim {
    */
   hurt(a, damage) {
     if (a.destroyed) return false;
-    const before = a.hp ?? a.kind.hp ?? 100;
+    const before = a.hp ?? a.maxHp ?? a.kind.hp ?? 100;
     a.hp = before - damage;
     const lost = Math.min(before, Math.max(0, damage));
     if (lost > 0 && (a.playerHitAt === this.time || a.chainHitAt === this.time)) this.noteDamage(a, lost, false);

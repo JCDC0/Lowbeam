@@ -5,6 +5,8 @@
  * ahead with a gap to aim for; a spike strip lies across that gap and flattens the tires.
  */
 
+import { UNIT_BY_ID } from './units.js';
+
 
 /** A roadblock goes in this far to `far` meters ahead of the player, along their lane. */
 const NEAR = 250;
@@ -19,6 +21,24 @@ const ACROSS = [2, 3];
 const SETUP_RANGE = 150;
 /** Half the depth of a strip along the road, plus a wheel's reach, meters. */
 const STRIP_DEPTH = 1.4;
+
+/** What parks in a roadblock, the worst first: its length (m) and the heat it comes from. */
+const BLOCKERS = /** @type {[string, number][]} */ ([['police-apc', 9], ['police-swat', 6], ['police-heavy', 5]]);
+
+/**
+ * The kind for a planned block: the worst one of the heat that leaves room to drive past, `GAP_LEAST` m, and does not stand in the next car.
+ * @param {number} heat @param {{ units: any[], halfW?: number }} block
+ */
+export function blockKind(heat, block) {
+  const slot = ((block.halfW ?? 6) * 2) / (block.units.length + 1);
+  for (const [id, from] of BLOCKERS) {
+    if (heat < from) continue;
+    const over = /** @type {import('./units.js').Kind} */ (UNIT_BY_ID.get(id)).length - slot;
+    if (id === 'police-heavy' || (slot - over / 2 >= GAP_LEAST && over <= 1.4)) return id;
+  }
+  return 'police';
+}
+const GAP_LEAST = 2.8;
 
 /**
  * Where a roadblock should stand: across the road of the player's lane a few hundred meters

@@ -8,7 +8,7 @@
 import { CALL_WAIT } from './stations.js';
 import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
 import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed, stopFor } from './director.js';
-import { UNIT_BY_ID, canTakeAlley, canTakeChute, canTakeWalk, mayTake } from './units.js';
+import { UNIT_BY_ID, canTakeAlley, canTakeChute, canTakeWalk, mayTake, roster } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
 import { TOLLS } from '../world/layout.js';
@@ -356,16 +356,21 @@ export class Dispatcher {
   }
 
   /**
-   * Picks a lane spot ahead on a one-way expressway carriageway where the player has no clear line
-   * or beyond the fog, starting at 60 to 75 % of the player's speed.
+   * Picks a lane spot ahead on a one-way expressway carriageway (or any allowed road for a unit
+   * that waits ahead, like KABUTO) where the player has no clear line or beyond the fog.
    * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    * @param {import('../traffic/net.js').Lane | null} playerLane
    * @param {number} playerS
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
+   * @param {string} [kindId]
    * @returns {NearSpot | null}
    */
-  pickAhead(player, playerLane, playerS, sight) {
-    if (!playerLane || !playerLane.oneway || playerLane.cls !== 'expressway') return null;
+  pickAhead(player, playerLane, playerS, sight, kindId) {
+    const kind = kindId ? UNIT_BY_ID.get(kindId) : null;
+    const waits = !!kind?.waitsAhead;
+    if (!playerLane) return null;
+    if (!waits && (!playerLane.oneway || playerLane.cls !== 'expressway')) return null;
+    if (kind && !mayTake(kind, playerLane.road.def)) return null;
     const net = this.traffic.net;
     const siblings = (net.byRoad.get(playerLane.road.id) || []).filter((l) => l.dir === playerLane.dir);
     if (!siblings.length) return null;
@@ -377,6 +382,7 @@ export class Dispatcher {
     /** @type {{ lane: import('../traffic/net.js').Lane, s: number, d: number, occluded: boolean }[]} */
     const beyond = [];
     const startOff = this.rand() * 20;
+    const probeSpeed = waits ? 4 : (player.speed ?? 0) * 0.7;
     for (let ahead = AHEAD_MIN + startOff; ahead <= maxArc; ahead += 20) {
       const lane = siblings[Math.floor(this.rand() * siblings.length)] || playerLane;
       if (this.traffic.rallyRoad && lane.road.id === this.traffic.rallyRoad) continue;
@@ -387,7 +393,7 @@ export class Dispatcher {
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < AHEAD_MIN || d > maxDist) continue;
       if (this.traffic.crowded(lane, s, 20)) continue;
-      if (!this.spawnClear(lane, s, (player.speed ?? 0) * 0.7)) continue;
+      if (!this.spawnClear(lane, s, probeSpeed)) continue;
       if (!canSpawnAt(q, player, sight)) continue;
       const hit = { lane, s, d, occluded: d < fogFar };
       if (hit.occluded) occluded.push(hit);
@@ -398,13 +404,14 @@ export class Dispatcher {
     const chosen = occluded.length
       ? pool[Math.floor(this.rand() * Math.min(pool.length, 4))]
       : pool[0];
-    const speed = (player.speed ?? 0) * (0.6 + this.rand() * 0.15);
+    const speed = waits ? Math.min(6, (player.speed ?? 0) * 0.15) : (player.speed ?? 0) * (0.6 + this.rand() * 0.15);
     return { lane: chosen.lane, s: chosen.s, speed, mode: 'ahead' };
   }
 
   /**
    * Picks a near-player join spot rotating through `SPAWN_MODES` (`behind`, `side`, `oncoming`),
-   * or on one-way expressways rotating so roughly one join in three comes from `ahead`.
+   * or on one-way expressways rotating so roughly one join in three comes from `ahead`. Units
+   * that wait ahead (KABUTO) prefer `ahead`, `oncoming` and `side` before `behind`.
    * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    * @param {'behind' | 'side' | 'oncoming' | 'ahead'} [forceMode]
@@ -419,12 +426,15 @@ export class Dispatcher {
       || null;
     const playerLane = at?.lane ?? null;
     const playerS = at?.s ?? 0;
+    const waits = !!(kindId && UNIT_BY_ID.get(kindId)?.waitsAhead);
     const expressway = !!playerLane && playerLane.oneway && playerLane.cls === 'expressway';
     const fastExpressway = expressway && (player.speed ?? 0) > FAST_EXPRESSWAY_SPEED;
     /** @type {('behind' | 'side' | 'oncoming' | 'ahead')[]} */
     let modes;
     if (forceMode) {
       modes = [forceMode];
+    } else if (waits) {
+      modes = ['ahead', 'oncoming', 'side', 'behind'];
     } else if (fastExpressway) {
       modes = this.turn % 2 === 0 ? ['ahead', 'behind', 'side'] : ['behind', 'ahead', 'side'];
     } else if (expressway) {
@@ -441,10 +451,10 @@ export class Dispatcher {
       let spot = null;
       if (mode === 'behind') spot = this.pickBehind(player, playerLane, playerS, sight, kindId);
       else if (mode === 'side') spot = this.pickSide(player, playerLane, sight, kindId);
-      else if (mode === 'ahead') spot = this.pickAhead(player, playerLane, playerS, sight);
+      else if (mode === 'ahead') spot = this.pickAhead(player, playerLane, playerS, sight, kindId);
       else spot = this.pickOncoming(player, playerLane, sight, kindId);
       if (spot) {
-        if (!forceMode) {
+        if (!forceMode && !waits) {
           this.turn = fastExpressway
             ? (this.turn + 1) % 2
             : expressway
@@ -458,13 +468,35 @@ export class Dispatcher {
   }
 
   /**
+   * True when `kind` is unique (SHOGUN) and a live or toppled instance is already on the board.
+   * @param {string} kind
+   */
+  hasUnique(kind) {
+    return !!UNIT_BY_ID.get(kind)?.unique
+      && this.traffic.agents.some((a) => a.kind.id === kind && (a.mode !== 'wreck' || !!a.toppled) && !a.destroyed && a.fade > 0);
+  }
+
+  /** The strongest kind of the roster, but for the unique ones, that is short on the road. */
+  missingKind() {
+    /** @type {Map<string, number>} */
+    const left = new Map();
+    const list = roster(this.police.level).filter((id) => !UNIT_BY_ID.get(id)?.unique);
+    for (const id of list) left.set(id, (left.get(id) ?? 0) + 1);
+    for (const a of this.traffic.units()) if (a.mode !== 'wreck') left.set(a.kind.id, (left.get(a.kind.id) ?? 0) - 1);
+    for (const c of this.calls) left.set(c.kind, (left.get(c.kind) ?? 0) - 1);
+    return [...list].reverse().find((id) => (left.get(id) ?? 0) > 0) ?? list[list.length - 1];
+  }
+
+  /**
    * Attempts to spawn one call: resupply batches always come from their station; regular calls
    * come from a station within `STATION_RANGE` meters by road, otherwise join near the player.
+   * Unique kinds (SHOGUN) never spawn a second live or toppled instance.
    * @param {PoliceCall} call
    * @param {{ x: number, y?: number, z: number, yaw?: number, speed?: number }} player
    * @param {ReturnType<Dispatcher['sightOpts']>} sight
    */
   dispatchCall(call, player, sight) {
+    if (this.hasUnique(call.kind)) return true;
     const fromStation = call.ref ? this.stations.station(call.ref) : this.findStation(player, sight, call.kind);
     if (call.ref) {
       const target = fromStation && fromStation.stock > 0 ? fromStation : this.stations.near(player)[0];
@@ -553,8 +585,11 @@ export class Dispatcher {
         this.callWait = CALL_WAIT;
       }
     }
-    for (const kind of orders.spawn) {
+    for (const wanted of orders.spawn) {
+      let kind = wanted;
       if (this.police.active) {
+        // Its one SHOGUN lies on its roof: the next in line comes instead.
+        if (UNIT_BY_ID.get(kind)?.unique && (this.hasUnique(kind) || this.calls.some((c) => c.kind === wanted))) kind = this.missingKind();
         const call = {
           kind,
           mode: /** @type {'chase' | 'search'} */ (orders.chase === 'search' ? 'search' : 'chase'),

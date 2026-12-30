@@ -9,6 +9,7 @@ import { thrown } from './cash.js';
 /** The chance that a car the player wrecks loses a box, and which. A racer is `rv-`, a parked car `parked`. @type {Record<string, [number, string]>} */
 const LOSES = {
   police: [0.2, 'parts'], 'police-fast': [0.3, 'parts'], 'police-muscle': [0.45, 'locker'], 'police-int': [0.5, 'locker'], 'police-heavy': [1, 'locker'],
+  'police-swat': [1, 'locker'], 'police-gt': [0.6, 'locker'], 'police-stealth': [0.6, 'locker'], 'police-apc': [1, 'locker'], 'police-shogun': [1, 'black'],
   'rv-': [0.6, 'tool'], parked: [0.04, 'parts'],
 };
 

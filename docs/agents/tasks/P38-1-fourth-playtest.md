@@ -2,7 +2,7 @@
 
 Jc played 0.90.2. In short: too many repair stations beside gas stations; the hunter's banner goes, the minimap's ring says it; the jump camera only for large jumps; the dirt shortcuts look out of place, stairs and crossings instead, "do the same to other regions"; SCRAP STORM goes, a weapon to the front comes ("flamethrower or pulse wave that pushes things"); the others' shockwaves never hit; after a crash that ends upright the player goes on as they were; real race events with 2, 4, 8 and 16 cars that pay more than joining; an attack helicopter with EMP missiles, spike strips and mines, and up to about 20 helicopters; police cars that go on getting better from heat 6 to 10.
 
-One Neon XHigh lane took over from two Helium lanes (Jc) and built Part B. Then Antigravity's credits ran out, so Claude goes on with C, D and E. State: A is in 0.91.0, B in 0.92.0, D in 0.94.0 (Claude; the gunship has no hit points, and one carrier flies at a time), C in 0.93.0 (Claude; without the result list of the first five and the fewer civilians in a big field). The jumps that went with the dirt tracks stay away (Jc).
+One Neon XHigh lane took over from two Helium lanes (Jc) and built Part B. Then Antigravity's credits ran out, so Claude goes on with C, D and E. State: done. E is in 0.95.0 (Neon XHigh, its credits were back; reviewed by Claude), a review of all four in 0.94.1; A is in 0.91.0, B in 0.92.0, D in 0.94.0 (Claude; the gunship has no hit points, and one carrier flies at a time), C in 0.93.0 (Claude; without the result list of the first five and the fewer civilians in a big field). The jumps that went with the dirt tracks stay away (Jc).
 
 | Version | What | Who |
 |---|---|---|
@@ -72,10 +72,10 @@ Today the roster stops growing at heat 5. One new unit at every level, each with
 
 | Heat | Kind | What | Numbers | Gear |
 |---|---|---|---|---|
-| 6 | `police-swat` ONI | armored truck with a plow | 5.9 m, 4,200 kg, 225 km/h, 420 hp, rams | PULSE WAVE to the front: 14 m, 9 m/s |
+| 6 | `police-swat` ONI | armored truck with a plow | 6.3 m, 4,200 kg, 225 km/h, 420 hp, rams | PULSE WAVE to the front: 14 m, 9 m/s |
 | 7 | `police-gt` RAIJIN | wide GT coupe, two light bars | 4.8 m, 1,600 kg, 365 km/h, 200 hp | CHAIN ARC: 40 m, lock 1.2 s; a burst of turbo to close up |
 | 8 | `police-stealth` KAGE | matt black wedge, lamps off until 60 m | 4.6 m, 1,450 kg, 380 km/h, 180 hp | jams the minimap for 5 s and an EMP behind that |
-| 9 | `police-apc` KABUTO | six wheels, turret | 6.9 m, 8,500 kg, 205 km/h, 900 hp, waits ahead | FLAMETHROWER to the front and sides, 16 m |
+| 9 | `police-apc` KABUTO | six wheels, turret | 7.35 m, 8,500 kg, 205 km/h, 900 hp, waits ahead | FLAMETHROWER to the front and sides, 16 m |
 | 10 | `police-shogun` SHOGUN | black and gold command car, one at a time | 4.9 m, 1,900 kg, 390 km/h, 650 hp | all of it in turn, 7 s apart; brings a gunship |
 
 - **The bodies are there** (branch `keep/p38-police-bodies`: `bodies/police.js`, `PURSUERS` in `fleet.js`): `fleetBody('police-swat')` and the four others; paint and accent: ONI and RAIJIN white over black as the cruiser, KAGE 0x101216 all over, KABUTO 0xd8dadb over 0x1a1d22, SHOGUN 0x0c0d10 over gold 0xb8922a. ONI's horn and KABUTO's nozzles have a glowing part, `sign`.

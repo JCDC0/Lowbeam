@@ -43,3 +43,13 @@ export function rearStrobes(kind) {
   const z = -kind.length * 0.27;
   return [[0.28, y, z], [-0.28, y, z]];
 }
+
+/**
+ * True when a stealth unit is outside its `stealthRange` (60 m) and runs completely dark.
+ * @param {{ kind?: { stealthRange?: number }, x: number, z: number }} a
+ * @param {{ x: number, z: number } | null | undefined} focus
+ */
+export function stealthDark(a, focus) {
+  const range = a?.kind?.stealthRange ?? 0;
+  return range > 0 && !!focus && Math.hypot(a.x - focus.x, a.z - focus.z) > range;
+}

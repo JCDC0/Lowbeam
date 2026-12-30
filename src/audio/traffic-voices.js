@@ -50,6 +50,7 @@ export const VOICE_OF = {
   ambulance: 'van', firetruck: 'diesel', garbage: 'diesel', limo: 'six', exec: 'six', keivan: 'kei', offroad: 'six', coupe: 'v8',
   'rv-kei': 'kei', 'rv-v8drift': 'v8', 'rv-rampart': 'v8', 'rv-boxer': 'flat', 'rv-hayate': 'flat', 'rv-hachi': 'twincam', 'rv-rotary': 'rotary', 'rv-senko': 'rotary',
   police: 'v8', 'police-heavy': 'v8', 'police-muscle': 'v8', 'police-fast': 'six', 'police-int': 'racer',
+  'police-swat': 'diesel', 'police-gt': 'racer', 'police-stealth': 'rotary', 'police-apc': 'diesel', 'police-shogun': 'v8',
   jeepney: 'diesel', tricycle: 'kei',
 };
 

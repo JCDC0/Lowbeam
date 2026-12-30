@@ -231,6 +231,70 @@ export const POLICE_WEAPONS = {
     radius: 18,
     push: 8,
   },
+  pulse: {
+    minHeat: 6,
+    kind: 'police-swat',
+    minRange: 0,
+    maxRange: 14,
+    coneDeg: 26,
+    chargeTime: 0.45,
+    hull: 0.04,
+    push: 9,
+    cooldown: 13,
+  },
+  chain: {
+    minHeat: 7,
+    kind: 'police-gt',
+    range: 40,
+    lockTime: 1.2,
+    grace: 0.3,
+    stallTime: 1.4,
+    jumpRange: 14,
+    cooldown: 15,
+  },
+  turbo: {
+    minHeat: 7,
+    kind: 'police-gt',
+    minBehind: 35,
+    chargeTime: 0.9,
+    burstTime: 3,
+    burstFactor: 1.35,
+    tiredTime: 4,
+    tiredFactor: 0.92,
+    cooldown: 14,
+  },
+  jammer: {
+    minHeat: 8,
+    kind: 'police-stealth',
+    range: 70,
+    hudRange: 90,
+    duration: 5,
+    cooldown: 18,
+    rest: 20,
+    empWindow: 5,
+    empLockTime: 1.5,
+    empRange: 60,
+    empConeDeg: 22,
+    empGrace: 0.3,
+    empStallTime: 3.4,
+  },
+  flame: {
+    minHeat: 9,
+    kind: 'police-apc',
+    duration: 2.6,
+    reach: 16,
+    coneDeg: 105,
+    dps: 0.045,
+    after: 2.0,
+    afterDps: 0.012,
+    cooldown: 11,
+  },
+  shogun: {
+    minHeat: 10,
+    kind: 'police-shogun',
+    interval: 7,
+    cycle: /** @type {readonly ('pulse' | 'chain' | 'jammer' | 'emp' | 'flame' | 'turbo')[]} */ (['pulse', 'chain', 'jammer', 'emp', 'flame', 'turbo']),
+  },
 };
 
 /** Helicopter-dropped police mine timings, cap and hit immunity window. */
@@ -354,6 +418,8 @@ const FLAME_COS = Math.cos(WEAPONS.flame.coneDeg * DEG);
 const ALL_ROUND = -1;
 const EMP_COS = Math.cos(WEAPONS.emp.coneDeg * DEG);
 const POLICE_EMP_COS = Math.cos(POLICE_WEAPONS.emp.coneDeg * DEG);
+const POLICE_STEALTH_EMP_COS = Math.cos(POLICE_WEAPONS.jammer.empConeDeg * DEG);
+const POLICE_PULSE_COS = Math.cos(POLICE_WEAPONS.pulse.coneDeg * DEG);
 const RACER_EMP_COS = Math.cos(RACER_WEAPONS.emp.coneDeg * DEG);
 const RACER_PULSE_COS = Math.cos(RACER_WEAPONS.pulse.coneDeg * DEG);
 
@@ -377,7 +443,7 @@ export function coughRevs(gone, seconds) {
 }
 
 /** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'sprint' | 'jammer' | 'oil' | 'dump' | 'chain' | 'radio' | 'ghost' | 'pulse' | 'flame'} WeaponId */
-/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'oil' | 'jammer' | 'chain' | 'pulse'} AiWeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'oil' | 'jammer' | 'chain' | 'pulse' | 'flame'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
 /** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, y?: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
@@ -405,6 +471,7 @@ export function coughRevs(gone, seconds) {
  *   hunts?: boolean,
  *   raceId?: number | null,
  *   raceGap?: number,
+ *   stalled?: boolean,
  *   straight?: boolean,
  *   quarry?: number | string | null,
  *   chasedBy?: number | string | null,
@@ -439,7 +506,8 @@ export function coughRevs(gone, seconds) {
  *   | { type: 'playerPush', dvx: number, dvz: number, by?: ActorSide }
  *   | { type: 'playerBlast', x: number, z: number, hull: number, by: ActorSide }
  *   | { type: 'playerPulse', x: number, z: number, hull: number, dvx: number, dvz: number, by: ActorSide }
- *   | { type: 'turbo', id: number | string, phase: '' | 'charge' | 'burst' | 'tired', factor: number, time: number, by: 'racer' }
+ *   | { type: 'playerFlame', x: number, z: number, hull: number, by: ActorSide, from?: number | string }
+ *   | { type: 'turbo', id: number | string, phase: '' | 'charge' | 'burst' | 'tired', factor: number, time: number, by: 'racer' | 'police' }
  *   | { type: 'oil', id: number | string, x: number, z: number, yaw: number, speed: number, width: number, hold: number, by: 'racer' }
  *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean, load?: number, chain?: boolean }
  * )} ArsenalEffect
@@ -447,7 +515,7 @@ export function coughRevs(gone, seconds) {
 /** @typedef {{ id: number | string, progress: number }} LockView */
 /** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null, work: number, warm: number }} SlotView */
 /** @typedef {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'missile', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
-/** @typedef {{ id: number | string, kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'turbo' | 'oil', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
+/** @typedef {{ id: number | string, kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'turbo' | 'oil' | 'flame', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
 /** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number, dropX?: number, dropZ?: number, floor?: number }} MineView */
 /**
  * @typedef {{
@@ -460,6 +528,7 @@ export function coughRevs(gone, seconds) {
  *   stalled: boolean,
  *   jamming: number,
  *   racerJam: number,
+ *   policeJam: number,
  *   playerBoost: number,
  *   jam: number,
  * }} ArsenalView
@@ -467,10 +536,11 @@ export function coughRevs(gone, seconds) {
 /** @typedef {{ id: number | string, kind: 'car' | 'heli', time: number, out: number }} PlayerLock */
 /** @typedef {{ rest: number, lock: PlayerLock | null }} SlotState */
 /** @typedef {{ x: number, z: number, age: number, armed: boolean, by: ActorSide, heli?: boolean, dropY?: number, dropX?: number, dropZ?: number, floor?: number, from?: number | string, fallTime?: number, armTime?: number, life?: number }} MineState */
-/** @typedef {{ id: number | string, time: number, out: number }} EmpLockState */
+/** @typedef {{ id: number | string, time: number, out: number, mode?: 'unmarked' | 'stealth' | 'shogun', lockTime?: number, range?: number, coneDeg?: number, grace?: number, stallTime?: number }} EmpLockState */
 /** @typedef {{ id: number | string, targetId: number | string, time: number, out: number }} PairEmpState */
 /** @typedef {{ id: number | string, time: number }} ShockChargeState */
 /** @typedef {{ phase: 'charge' | 'burst' | 'tired', time: number }} RacerTurboState */
+/** @typedef {{ left: number, tick: number, hit: boolean }} FlameState */
 
 /**
  * Mixes a 32-bit integer uniformly for deterministic racer weapon selection.
@@ -576,6 +646,18 @@ function policeEmpDist(car, target, isClear) {
   const dist = targetInCone(car.x, car.z, car.yaw, target.x, target.z, POLICE_EMP_COS, POLICE_WEAPONS.emp.range);
   if (dist < 0) return -1;
   return inRearCone(target.x, target.z, target.yaw, car.x, car.z, POLICE_EMP_COS) ? dist : -1;
+}
+
+/**
+ * Returns distance if a stealth or command unit meets follow-up EMP lock geometry against `target`.
+ * @param {CarEntry} car
+ * @param {{ x: number, z: number }} target
+ * @param {boolean} isClear
+ * @returns {number}
+ */
+function stealthEmpDist(car, target, isClear) {
+  if (!car.unit || (car.kind !== POLICE_WEAPONS.jammer.kind && car.kind !== POLICE_WEAPONS.shogun.kind) || !isClear) return -1;
+  return targetInCone(car.x, car.z, car.yaw, target.x, target.z, POLICE_STEALTH_EMP_COS, POLICE_WEAPONS.jammer.empRange);
 }
 
 /**
@@ -794,6 +876,38 @@ export class Arsenal {
     this._shockCharge = null;
     /** @type {number} */
     this._shockCd = 0;
+    /** @type {ShockChargeState | null} */
+    this._policePulse = null;
+    /** @type {EmpLockState | null} */
+    this._policeChain = null;
+    /** @type {Map<number | string, number>} */
+    this._policePulseCd = new Map();
+    /** @type {Map<number | string, number>} */
+    this._policeChainCd = new Map();
+    /** @type {Map<number | string, number>} */
+    this._policeTurboCd = new Map();
+    /** @type {Map<number | string, RacerTurboState>} */
+    this._policeTurbos = new Map();
+    /** @type {Map<number | string, number>} */
+    this._policeJamCd = new Map();
+    /** Seconds until any police car may jam again: four KAGE by turns would leave no map at all. */
+    this._jamRest = 0;
+    /** @type {Map<number | string, number>} */
+    this._policeJams = new Map();
+    /** @type {Map<number | string, number>} */
+    this._stealthEmpWindow = new Map();
+    /** @type {Map<number | string, number>} */
+    this._policeFlameCd = new Map();
+    /** @type {Map<number | string, FlameState>} */
+    this._policeFlames = new Map();
+    /** @type {Map<number | string, number>} */
+    this._policeAfire = new Map();
+    /** @type {number} */
+    this._policeAfterTick = 0;
+    /** @type {number} */
+    this._policeJamNear = 0;
+    /** @type {Map<number | string, { cd: number, next: number }>} */
+    this._shogunState = new Map();
     /** @type {EmpLockState | null} */
     this._racerEmp = null;
     /** @type {ShockChargeState | null} */
@@ -871,6 +985,22 @@ export class Arsenal {
     this._mineCd = 0;
     this._shockCharge = null;
     this._shockCd = 0;
+    this._policePulse = null;
+    this._policeChain = null;
+    this._policePulseCd.clear();
+    this._policeChainCd.clear();
+    this._policeTurboCd.clear();
+    this._policeTurbos.clear();
+    this._policeJamCd.clear();
+    this._jamRest = 0;
+    this._policeJams.clear();
+    this._stealthEmpWindow.clear();
+    this._policeFlameCd.clear();
+    this._policeFlames.clear();
+    this._policeAfire.clear();
+    this._policeAfterTick = 0;
+    this._policeJamNear = 0;
+    this._shogunState.clear();
     this._racerEmp = null;
     this._racerShock = null;
     this._racerChain = null;
@@ -1027,15 +1157,35 @@ export class Arsenal {
 
   /** @returns {boolean} */
   _hasIncomingAttack() {
-    return !!(this._policeEmp || this._shockCharge || this._racerEmp || this._racerShock || this._racerChain || this._racerPulse);
+    return !!(
+      this.airLock ||
+      this._policeFlames.size ||
+      this._policeEmp ||
+      this._shockCharge ||
+      this._policeChain ||
+      this._policePulse ||
+      this._racerEmp ||
+      this._racerShock ||
+      this._racerChain ||
+      this._racerPulse
+    );
   }
 
   /**
-   * Returns the weapon name shown on a racer's overhead tag: active/charging weapon, else first ready in kit, else first in kit.
+   * Returns the weapon name shown on an AI car's overhead tag: active/charging weapon, else next ready.
    * @param {number | string} id
    * @returns {AiWeaponId}
    */
   tagWeapon(id) {
+    if (this._policeEmp?.id === id) return 'emp';
+    if (this._shockCharge?.id === id) return 'shockwave';
+    if (this._policeChain?.id === id) return 'chain';
+    if (this._policePulse?.id === id) return 'pulse';
+    if (this._policeFlames.has(id)) return 'flame';
+    if (this._policeJams.has(id)) return 'jammer';
+    if (this._policeTurbos.has(id)) return 'turbo';
+    const shogun = this._shogunState.get(id);
+    if (shogun) return POLICE_WEAPONS.shogun.cycle[shogun.next];
     if (this._racerEmp?.id === id || this._racerUnitEmps.has(id)) return 'emp';
     if (this._racerShock?.id === id || this._racerUnitShocks.has(id)) return 'shockwave';
     if (this._racerChain?.id === id || this._racerUnitChains.has(id)) return 'chain';
@@ -1064,6 +1214,38 @@ export class Arsenal {
   }
 
   /**
+   * Activates a jammer for an AI holder (racer or police stealth/shogun), breaking locks on it.
+   * @param {{ by: 'racer' | 'police', active: Map<number | string, number>, cfg: { duration: number } }} holder
+   * @param {CarEntry} actor
+   * @param {ArsenalEffect[]} effects
+   */
+  _activateJammerHolder(holder, actor, effects) {
+    holder.active.set(actor.id, holder.cfg.duration);
+    if (holder.by === 'police') this._jamRest = POLICE_WEAPONS.jammer.rest;
+    for (const st of this._slotState) {
+      if (st.lock && st.lock.kind === 'car' && st.lock.id === actor.id) {
+        st.lock = null;
+        st.rest = WEAPONS.emp.failRest;
+      }
+    }
+    if (holder.by === 'racer') {
+      for (const [unitId, lock] of this._unitRacerEmps) {
+        if (lock.targetId === actor.id) {
+          this._unitRacerEmpCd.set(unitId, POLICE_WEAPONS.emp.cooldown);
+          this._unitRacerEmps.delete(unitId);
+        }
+      }
+      for (const [otherId, lock] of this._racerUnitChains) {
+        if (lock.targetId === actor.id) {
+          this._racerChainCd.set(otherId, RACER_WEAPONS.chain.cooldown);
+          this._racerUnitChains.delete(otherId);
+        }
+      }
+    }
+    effects.push({ type: 'fx', kind: 'jammer', x: actor.x, z: actor.z, by: holder.by, from: actor.id });
+  }
+
+  /**
    * Triggers a racer's jammer if it carries one and is ready, breaking player and police locks on it.
    * @param {CarEntry} racer
    * @param {ArsenalEffect[]} effects
@@ -1073,26 +1255,23 @@ export class Arsenal {
     if (!racer.racer || !racerHas(racer.id, 'jammer')) return false;
     if (this._racerJams.has(racer.id)) return true;
     if ((this._racerJamCd.get(racer.id) ?? 0) > EPS) return false;
-    this._racerJams.set(racer.id, RACER_WEAPONS.jammer.duration);
-    for (const st of this._slotState) {
-      if (st.lock && st.lock.kind === 'car' && st.lock.id === racer.id) {
-        st.lock = null;
-        st.rest = WEAPONS.emp.failRest;
-      }
-    }
-    for (const [unitId, lock] of this._unitRacerEmps) {
-      if (lock.targetId === racer.id) {
-        this._unitRacerEmpCd.set(unitId, POLICE_WEAPONS.emp.cooldown);
-        this._unitRacerEmps.delete(unitId);
-      }
-    }
-    for (const [otherId, lock] of this._racerUnitChains) {
-      if (lock.targetId === racer.id) {
-        this._racerChainCd.set(otherId, RACER_WEAPONS.chain.cooldown);
-        this._racerUnitChains.delete(otherId);
-      }
-    }
-    effects.push({ type: 'fx', kind: 'jammer', x: racer.x, z: racer.z, by: 'racer', from: racer.id });
+    this._activateJammerHolder({ by: 'racer', active: this._racerJams, cfg: RACER_WEAPONS.jammer }, racer, effects);
+    return true;
+  }
+
+  /**
+   * Triggers a stealth police unit's jammer if it is ready, breaking player locks on it.
+   * @param {CarEntry} unit
+   * @param {number} heat
+   * @param {ArsenalEffect[]} effects
+   * @returns {boolean}
+   */
+  _triggerPoliceJammer(unit, heat, effects) {
+    if (!unit.unit || unit.kind !== POLICE_WEAPONS.jammer.kind || heat < POLICE_WEAPONS.jammer.minHeat) return false;
+    if (this._policeJams.has(unit.id)) return true;
+    if ((this._policeJamCd.get(unit.id) ?? 0) > EPS || this._jamRest > EPS) return false;
+    this._activateJammerHolder({ by: 'police', active: this._policeJams, cfg: POLICE_WEAPONS.jammer }, unit, effects);
+    this._stealthEmpWindow.set(unit.id, POLICE_WEAPONS.jammer.empWindow);
     return true;
   }
 
@@ -1145,6 +1324,14 @@ export class Arsenal {
     this._empCd = Math.max(0, this._empCd - load);
     this._mineCd = Math.max(0, this._mineCd - load);
     this._shockCd = Math.max(0, this._shockCd - load);
+    tickCooldowns(this._policePulseCd, load);
+    tickCooldowns(this._policeChainCd, load);
+    tickCooldowns(this._policeTurboCd, load);
+    tickCooldowns(this._policeJamCd, load);
+    this._jamRest = Math.max(0, this._jamRest - stepDt);
+    tickCooldowns(this._policeFlameCd, load);
+    if (this._peace <= EPS) tickCooldowns(this._stealthEmpWindow, stepDt);
+    for (const st of this._shogunState.values()) st.cd = Math.max(0, st.cd - stepDt);
     tickCooldowns(this._racerEmpCd, stepDt);
     tickCooldowns(this._racerShockCd, stepDt);
     tickCooldowns(this._racerMineCd, stepDt);
@@ -1167,12 +1354,20 @@ export class Arsenal {
 
     if (playerShockwave || jam > 0) {
       if (this._policeEmp) {
+        if (!this._policeEmp.mode || this._policeEmp.mode === 'unmarked') this._empCd = POLICE_WEAPONS.emp.cooldown;
         this._policeEmp = null;
-        this._empCd = POLICE_WEAPONS.emp.cooldown;
+      }
+      if (this._policeChain) {
+        this._policeChainCd.set(this._policeChain.id, POLICE_WEAPONS.chain.cooldown);
+        this._policeChain = null;
       }
       if (jam > 0 && this._shockCharge) {
         this._shockCharge = null;
         this._shockCd = POLICE_WEAPONS.shockwave.cooldown;
+      }
+      if (playerShockwave && this._policePulse) {
+        this._policePulseCd.set(this._policePulse.id, POLICE_WEAPONS.pulse.cooldown);
+        this._policePulse = null;
       }
       if (this._racerEmp) {
         this._racerEmpCd.set(this._racerEmp.id, RACER_WEAPONS.emp.cooldown);
@@ -1195,7 +1390,8 @@ export class Arsenal {
     this._stepPlayerMines(stepDt, cars, effects);
     // Who is after the ghost has no eyes for the player.
     this._takeMissile(player, effects);
-    this._stepPolice(stepDt, player, cars.some((c) => c.fooled) ? cars.filter((c) => !c.fooled) : cars, heat, scene.chase, chaseTime, rally || inDuelGrace, playerShockwave, jam > 0, effects);
+    // Who is fooled or has a dead engine takes no part: what it was at ends.
+    this._stepPolice(stepDt, player, cars.some((c) => c.fooled || c.stalled) ? cars.filter((c) => !c.fooled && !(c.unit && c.stalled)) : cars, heat, scene.chase, chaseTime, rally || inDuelGrace, playerShockwave, jam > 0, effects);
     this._stepRacers(stepDt, player, cars, duel, rally || inDuelGrace, playerShockwave, jam > 0, clearPair, effects);
 
     const view = this._buildView(playerBoost, jam);
@@ -1503,7 +1699,7 @@ export class Arsenal {
         if (id === 'emp' || id === 'chain') {
           const target = this._pickEmpTarget(player, cars, id === 'emp' ? helis : [], heat, duel, id);
           if (target) {
-            const jammed = target.kind === 'car' && cars.find((c) => c.id === target.id && this._triggerRacerJammer(c, effects));
+            const jammed = target.kind === 'car' && cars.find((c) => c.id === target.id && (this._triggerRacerJammer(c, effects) || this._triggerPoliceJammer(c, heat, effects)));
             if (jammed) st.rest = WEAPONS.emp.failRest;
             else st.lock = { id: target.id, kind: target.kind, time: 0, out: 0 };
           } else {
@@ -1539,7 +1735,7 @@ export class Arsenal {
           st.rest = WEAPONS.radio.rest;
         } else if (id === 'pulse') {
           this.bars = Math.max(0, this.bars - WEAPONS.pulse.cost);
-          this._firePulse(player, cars, effects);
+          this._firePulse({ by: 'player', actor: player, cfg: this.num('pulse') }, player, cars, effects);
           st.rest = WEAPONS.pulse.rest;
         } else if (id === 'flame') {
           this.bars = Math.max(0, this.bars - WEAPONS.flame.cost);
@@ -1577,7 +1773,30 @@ export class Arsenal {
         this._advancePlayerLock(stepDt, st, player, cars, helis, heat, effects, /** @type {'emp' | 'chain'} */ (id));
       }
     }
-    this._stepFlame(stepDt, player, cars, stalled, effects);
+    const playerFlameState = { left: this._flameLeft, tick: this._burnTick, hit: this._flamed };
+    this._stepFlame(
+      {
+        by: 'player',
+        state: playerFlameState,
+        afire: this._afire,
+        origin: player,
+        cfg: this.num('flame'),
+        targets: cars.filter((c) => c.unit || c.racer),
+        onDirect: (c, fresh, damage) => {
+          if (c.racer && fresh) effects.push({ type: 'slow', id: c.id, keep: 0.75, spin: 0, damage: 0, by: 'player' });
+          effects.push({ type: 'damage', id: c.id, damage, by: 'player' });
+          if (!playerFlameState.hit) this._landed(this.num('flame').cost);
+        },
+        onAfter: (c, damage) => {
+          effects.push({ type: 'damage', id: c.id, damage, by: 'player' });
+        },
+      },
+      stepDt,
+      stalled,
+    );
+    this._flameLeft = playerFlameState.left;
+    this._burnTick = playerFlameState.tick;
+    this._flamed = playerFlameState.hit;
     this._veilLeft = Math.max(0, this._veilLeft - stepDt);
 
     return firedShockwave;
@@ -1612,7 +1831,7 @@ export class Arsenal {
     let best = null;
 
     for (const c of cars) {
-      if ((!c.unit && !c.racer) || !c.clear || (c.racer && this._racerJams.has(c.id))) continue;
+      if ((!c.unit && !c.racer) || !c.clear || (c.racer && this._racerJams.has(c.id)) || (c.unit && this._policeJams.has(c.id))) continue;
       const d = targetInCone(player.x, player.z, player.yaw, c.x, c.z, (id === 'chain' ? ALL_ROUND : EMP_COS), range);
       if (d >= 0 && d < bestDist) {
         bestDist = d;
@@ -1645,7 +1864,7 @@ export class Arsenal {
 
     if (lock.kind === 'car') {
       const target = cars.find((c) => c.id === lock.id && (c.unit || c.racer));
-      if (!target || (target.racer && this._racerJams.has(target.id))) {
+      if (!target || (target.racer && this._racerJams.has(target.id)) || (target.unit && this._policeJams.has(target.id))) {
         st.lock = null;
         st.rest = WEAPONS.emp.failRest;
         return;
@@ -1748,23 +1967,284 @@ export class Arsenal {
     if (landed) this._landed(sw.cost);
   }
 
+  /**
+   * CHAIN ARC shared by player, racers and police (RAIJIN, SHOGUN) through a holder.
+   * @param {{
+   *   by: ActorSide,
+   *   actor?: { id?: number | string },
+   *   cfg: { stallTime: number, jumpRange: number, maxHops?: number, damage?: number },
+   *   hitPeace?: number,
+   *   canJump: (c: CarEntry, first: CarEntry | null) => boolean,
+   *   canJumpPlayer?: boolean,
+   * }} holder
+   * @param {CarEntry | null} first @param {boolean} hitPlayer
+   * @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _fireChainHolder(holder, first, hitPlayer, player, cars, effects) {
+    const { by, cfg } = holder;
+    if (by === 'player') {
+      if (!first) return;
+      const left = cars.filter((c) => holder.canJump(c, first) && c.id !== first.id);
+      /** @type {CarEntry | undefined} */
+      let at = first;
+      /** @type {number | string | undefined} */
+      let from;
+      for (let n = cfg.maxHops ?? 1; n > 0 && at; n--) {
+        effects.push({ type: 'stall', id: at.id, time: cfg.stallTime, by: 'player' });
+        if (cfg.damage) effects.push({ type: 'damage', id: at.id, damage: cfg.damage, by: 'player' });
+        effects.push({ type: 'fx', kind: 'emp', x: at.x, z: at.z, by: 'player', from, to: at.id, chain: true });
+        const here = at;
+        from = here.id;
+        const far = (/** @type {CarEntry} */ c) => Math.hypot(c.x - here.x, c.z - here.z);
+        at = left.filter((c) => far(c) <= cfg.jumpRange).sort((p, q) => far(p) - far(q))[0];
+        if (at) left.splice(left.indexOf(at), 1);
+      }
+      return;
+    }
+
+    const actorId = holder.actor?.id;
+    const stallTime = this._recovery(cfg.stallTime);
+    if (hitPlayer) {
+      effects.push({ type: 'playerStall', time: stallTime, by });
+      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by, from: actorId, to: null, chain: true });
+      this._playerStall = Math.max(this._playerStall, stallTime);
+      this._cancelPlayerLocks();
+      this._peace = holder.hitPeace ?? POLICE_WEAPONS.hitPeace;
+    } else if (first) {
+      effects.push({ type: 'stall', id: first.id, time: cfg.stallTime, by });
+      effects.push({ type: 'fx', kind: 'emp', x: first.x, z: first.z, by, from: actorId, to: first.id, chain: true });
+    }
+    const ax = hitPlayer ? player.x : first.x;
+    const az = hitPlayer ? player.z : first.z;
+    const fromId = hitPlayer ? undefined : first.id;
+    let bestDist = Infinity;
+    /** @type {CarEntry | null} */
+    let jump = null;
+    for (const c of cars) {
+      if (c.id === actorId || (!hitPlayer && first && c.id === first.id)) continue;
+      if (!holder.canJump(c, first)) continue;
+      const d = Math.hypot(c.x - ax, c.z - az);
+      if (d <= cfg.jumpRange + EPS && d < bestDist) {
+        bestDist = d;
+        jump = c;
+      }
+    }
+    if (!hitPlayer && holder.canJumpPlayer && this._peace <= EPS) {
+      const pd = Math.hypot(player.x - ax, player.z - az);
+      if (pd <= cfg.jumpRange + EPS && pd < bestDist) {
+        effects.push({ type: 'playerStall', time: stallTime, by });
+        effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by, from: fromId, to: null, chain: true });
+        this._playerStall = Math.max(this._playerStall, stallTime);
+        this._cancelPlayerLocks();
+        this._peace = holder.hitPeace ?? RACER_WEAPONS.hitPeace;
+        return;
+      }
+    }
+    if (jump) {
+      effects.push({ type: 'stall', id: jump.id, time: cfg.stallTime, by });
+      effects.push({ type: 'fx', kind: 'emp', x: jump.x, z: jump.z, by, from: fromId, to: jump.id, chain: true });
+    }
+  }
+
+  /**
+   * Advances a locking AI chain arc (racer, RAIJIN or SHOGUN) targeting the player.
+   * @param {{
+   *   by: 'police' | 'racer',
+   *   lock: EmpLockState | null,
+   *   cfg: { range: number, lockTime: number, grace: number, stallTime: number, jumpRange: number },
+   *   hitPeace: number,
+   *   findActor: (id: number | string) => CarEntry | undefined,
+   *   canJump: (actor: CarEntry, c: CarEntry) => boolean,
+   *   clear: (id: number | string) => void,
+   * }} holder
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepChainHolder(holder, stepDt, player, cars, effects) {
+    const { lock, cfg } = holder;
+    if (!lock) return;
+    const actor = holder.findActor(lock.id);
+    if (!actor) {
+      holder.clear(lock.id);
+      return;
+    }
+    const valid = actor.clear && Math.hypot(player.x - actor.x, player.z - actor.z) <= cfg.range + EPS;
+    lock.out = valid ? 0 : lock.out + stepDt;
+    if (lock.out > cfg.grace + EPS) {
+      holder.clear(lock.id);
+      return;
+    }
+    lock.time += stepDt;
+    if (lock.time + EPS >= cfg.lockTime && this._mirrors()) {
+      effects.push({ type: 'stall', id: actor.id, time: WEAPONS.chain.stallTime, by: 'player' });
+      effects.push({ type: 'damage', id: actor.id, damage: WEAPONS.chain.damage, by: 'player' });
+      effects.push({ type: 'fx', kind: 'emp', x: actor.x, z: actor.z, by: 'player', to: actor.id, chain: true });
+      holder.clear(lock.id);
+    } else if (lock.time + EPS >= cfg.lockTime) {
+      this._fireChainHolder(
+        { by: holder.by, actor, cfg, hitPeace: holder.hitPeace, canJump: (c) => holder.canJump(actor, c) },
+        null,
+        true,
+        player,
+        cars,
+        effects,
+      );
+      holder.clear(lock.id);
+    }
+  }
+
   /** CHAIN ARC: the bolt hits the locked car and jumps on to the next one, a car a heat level. @param {CarEntry} first @param {CarEntry[]} cars @param {ArsenalEffect[]} effects */
   _chain(first, cars, effects) {
     const w = this.num('chain');
-    const left = cars.filter((c) => (c.unit || c.racer) && c.id !== first.id);
-    /** @type {CarEntry | undefined} */
-    let at = first;
-    /** @type {number | string | undefined} */
-    let from;
-    for (let n = Math.min(w.cars, Math.max(1, this.wanted)); n > 0 && at; n--) {
-      effects.push({ type: 'stall', id: at.id, time: w.stallTime, by: 'player' });
-      effects.push({ type: 'damage', id: at.id, damage: w.damage, by: 'player' });
-      effects.push({ type: 'fx', kind: 'emp', x: at.x, z: at.z, by: 'player', from, to: at.id, chain: true });
-      const here = at;
-      from = here.id;
-      const far = (/** @type {CarEntry} */ c) => Math.hypot(c.x - here.x, c.z - here.z);
-      at = left.filter((c) => far(c) <= w.jump).sort((p, q) => far(p) - far(q))[0];
-      if (at) left.splice(left.indexOf(at), 1);
+    this._fireChainHolder(
+      {
+        by: 'player',
+        cfg: { stallTime: w.stallTime, jumpRange: w.jump, maxHops: Math.min(w.cars, Math.max(1, this.wanted)), damage: w.damage },
+        canJump: (c) => c.unit || c.racer,
+      },
+      first,
+      false,
+      { x: first.x, z: first.z, yaw: 0, vx: 0, vz: 0, speed: 0 },
+      cars,
+      effects,
+    );
+  }
+
+  /**
+   * Advances a locking AI EMP (unmarked, KAGE, SHOGUN or racer) targeting the player.
+   * @param {{
+   *   by: 'police' | 'racer',
+   *   lock: EmpLockState | null,
+   *   lockTime: number,
+   *   grace: number,
+   *   stallTime: number,
+   *   hitPeace: number,
+   *   findActor: (id: number | string) => CarEntry | undefined,
+   *   isValid: (actor: CarEntry) => boolean,
+   *   clear: (id: number | string) => void,
+   * }} holder
+   * @param {number} stepDt @param {PlayerState} player @param {ArsenalEffect[]} effects
+   */
+  _stepEmpHolder(holder, stepDt, player, effects) {
+    const { lock } = holder;
+    if (!lock) return;
+    const actor = holder.findActor(lock.id);
+    if (!actor) {
+      holder.clear(lock.id);
+      return;
+    }
+    const valid = holder.isValid(actor);
+    lock.out = valid ? 0 : lock.out + stepDt;
+    if (lock.out > holder.grace + EPS) {
+      holder.clear(lock.id);
+      return;
+    }
+    lock.time += stepDt;
+    if (lock.time + EPS >= holder.lockTime && this._mirrors()) {
+      effects.push({ type: 'stall', id: actor.id, time: WEAPONS.emp.stallTime, by: 'player' });
+      effects.push({ type: 'damage', id: actor.id, damage: WEAPONS.emp.damage, by: 'player' });
+      effects.push({ type: 'fx', kind: 'emp', x: actor.x, z: actor.z, by: 'player', to: actor.id });
+      holder.clear(lock.id);
+    } else if (lock.time + EPS >= holder.lockTime) {
+      const time = this._recovery(holder.stallTime);
+      effects.push({ type: 'playerStall', time, by: holder.by });
+      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: holder.by, from: lock.id, to: null });
+      this._playerStall = Math.max(this._playerStall, time);
+      this._cancelPlayerLocks();
+      this._peace = holder.hitPeace;
+      holder.clear(lock.id);
+    }
+  }
+
+  /**
+   * Returns 1 when any actively jammed car in `active` sits within `hudRange` m of the player.
+   * @param {Map<number | string, number>} active @param {number} hudRange
+   * @param {PlayerState} player @param {CarEntry[]} cars
+   * @returns {number}
+   */
+  _refreshJamNear(active, hudRange, player, cars) {
+    if (!active.size) return 0;
+    for (const c of cars) {
+      if (!active.has(c.id)) continue;
+      if (Math.hypot(c.x - player.x, c.z - player.z) <= hudRange + EPS) return 1;
+    }
+    return 0;
+  }
+
+  /**
+   * Advances active AI jammers (racer or police) and returns whether any jammed unit is near the player.
+   * @param {{ active: Map<number | string, number>, cd: Map<number | string, number>, cfg: { cooldown: number, hudRange: number } }} holder
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
+   * @returns {number}
+   */
+  _stepJammerHolder(holder, stepDt, player, cars) {
+    for (const [id, left] of holder.active) {
+      const next = left - stepDt;
+      if (next <= EPS) {
+        holder.active.delete(id);
+        holder.cd.set(id, holder.cfg.cooldown);
+      } else {
+        holder.active.set(id, next);
+      }
+    }
+    return this._refreshJamNear(holder.active, holder.cfg.hudRange, player, cars);
+  }
+
+  /**
+   * Starts a turbo wind-up (or instant burst on large dt) for a racer or police car.
+   * @param {{ by: 'racer' | 'police', active: Map<number | string, RacerTurboState>, cfg: { chargeTime: number, burstTime: number, burstFactor: number } }} holder
+   * @param {number | string} id @param {number} stepDt @param {ArsenalEffect[]} effects
+   */
+  _startTurboHolder(holder, id, stepDt, effects) {
+    const { cfg } = holder;
+    const left = Math.max(0, cfg.chargeTime - stepDt);
+    if (left <= EPS) {
+      holder.active.set(id, { phase: 'burst', time: cfg.burstTime });
+      effects.push({ type: 'turbo', id, phase: 'burst', factor: cfg.burstFactor, time: cfg.burstTime, by: holder.by });
+    } else {
+      holder.active.set(id, { phase: 'charge', time: left });
+      effects.push({ type: 'turbo', id, phase: 'charge', factor: 1, time: left, by: holder.by });
+    }
+  }
+
+  /**
+   * Advances active AI turbo wind-ups, bursts and tired windows for racers or police.
+   * @param {{
+   *   by: 'racer' | 'police',
+   *   active: Map<number | string, RacerTurboState>,
+   *   cd: Map<number | string, number>,
+   *   cfg: { burstTime: number, burstFactor: number, tiredTime: number, tiredFactor: number, cooldown: number },
+   *   isAlive: (c: CarEntry) => boolean,
+   * }} holder
+   * @param {number} stepDt @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepTurboHolder(holder, stepDt, cars, effects) {
+    const { cfg } = holder;
+    const byId = new Map();
+    for (const c of cars) byId.set(c.id, c);
+
+    for (const [id, st] of holder.active) {
+      const a = byId.get(id);
+      if (!a || !holder.isAlive(a)) {
+        holder.active.delete(id);
+        holder.cd.set(id, cfg.cooldown);
+        effects.push({ type: 'turbo', id, phase: '', factor: 1, time: 0, by: holder.by });
+        continue;
+      }
+      st.time -= stepDt;
+      if (st.time > EPS) continue;
+      if (st.phase === 'charge') {
+        st.phase = 'burst';
+        st.time = cfg.burstTime;
+        effects.push({ type: 'turbo', id, phase: 'burst', factor: cfg.burstFactor, time: cfg.burstTime, by: holder.by });
+      } else if (st.phase === 'burst') {
+        st.phase = 'tired';
+        st.time = cfg.tiredTime;
+        effects.push({ type: 'turbo', id, phase: 'tired', factor: cfg.tiredFactor, time: cfg.tiredTime, by: holder.by });
+      } else {
+        holder.active.delete(id);
+        holder.cd.set(id, cfg.cooldown);
+        effects.push({ type: 'turbo', id, phase: '', factor: 1, time: 0, by: holder.by });
+      }
     }
   }
 
@@ -1781,58 +2261,159 @@ export class Arsenal {
     if (hit.length) this._landed(w.cost);
   }
 
-  /** PULSE WAVE: a wall of air leaves the front of the car and throws whatever stands in it down the road; mines in its way are gone. @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects */
-  _firePulse(player, cars, effects) {
-    const w = this.num('pulse');
-    effects.push({ type: 'fx', kind: 'pulse', x: player.x, z: player.z, by: 'player' });
-    const inFront = (/** @type {{ x: number, z: number }} */ p) => targetInCone(player.x, player.z, player.yaw, p.x, p.z, PULSE_COS, w.range);
-    let landed = false;
-    for (const c of cars) {
-      const d = inFront(c);
-      // On a deck above or behind a house nothing reaches them.
-      if (d < 0 || c.clear === false) continue;
-      const civilian = !c.unit && !c.racer;
-      landed ||= !civilian;
-      const k = w.push * (1 - 0.5 * (d / w.range)) * clamp(1500 / (c.mass > 0 ? c.mass : 1500), 0.45, 1.3) * (civilian ? w.civilianScale : 1);
-      // Down the road, and a little to the side it stands on: they leave the way free.
-      const side = Math.sign((c.x - player.x) * Math.cos(player.yaw) - (c.z - player.z) * Math.sin(player.yaw)) || 1;
-      effects.push({ type: 'push', id: c.id, dvx: (Math.sin(player.yaw) + Math.cos(player.yaw) * side * 0.3) * k, dvz: (Math.cos(player.yaw) - Math.sin(player.yaw) * side * 0.3) * k,
-        spin: shockwaveSpinSign(c, player) * 1.6, damage: civilian ? 0 : w.damage, lift: civilian ? undefined : w.lift, by: 'player' });
-    }
-    for (const list of [this._policeMines, this._racerMines]) {
-      for (let i = list.length - 1; i >= 0; i--) {
-        if (inFront(list[i]) < 0) continue;
-        effects.push({ type: 'fx', kind: 'mine', x: list[i].x, z: list[i].z, by: list[i].by, to: null });
-        list.splice(i, 1);
+  /**
+   * PULSE WAVE shared by player, racers and police (ONI, SHOGUN) through a holder.
+   * @param {{
+   *   by: ActorSide,
+   *   actor: { id?: number | string, x: number, z: number, yaw: number },
+   *   cfg: { range?: number, maxRange?: number, coneDeg?: number, push: number, damage?: number, lift?: number, civilianScale?: number, cost?: number, hull?: number, unitPush?: number, unitSpin?: number },
+   *   targetPlayer?: boolean,
+   *   targetCars?: (c: CarEntry) => boolean,
+   *   hitPeace?: number,
+   * }} holder
+   * @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _firePulse(holder, player, cars, effects) {
+    const { by, actor, cfg } = holder;
+    const range = cfg.range ?? cfg.maxRange ?? WEAPONS.pulse.range;
+    const cosHalf = Math.cos((cfg.coneDeg ?? WEAPONS.pulse.coneDeg) * DEG);
+    effects.push({
+      type: 'fx',
+      kind: 'pulse',
+      x: actor.x,
+      z: actor.z,
+      by,
+      ...(by !== 'player' && actor.id !== undefined ? { from: actor.id, load: 2 } : {}),
+    });
+    const inFront = (/** @type {{ x: number, z: number }} */ p) => targetInCone(actor.x, actor.z, actor.yaw, p.x, p.z, cosHalf, range, 0);
+    if (by === 'player') {
+      let landed = false;
+      for (const c of cars) {
+        const d = inFront(c);
+        // On a deck above or behind a house nothing reaches them.
+        if (d < 0 || c.clear === false) continue;
+        const civilian = !c.unit && !c.racer;
+        landed ||= !civilian;
+        const k = cfg.push * (1 - 0.5 * (d / range)) * clamp(1500 / (c.mass > 0 ? c.mass : 1500), 0.45, 1.3) * (civilian ? (cfg.civilianScale ?? 0.5) : 1);
+        const side = Math.sign((c.x - actor.x) * Math.cos(actor.yaw) - (c.z - actor.z) * Math.sin(actor.yaw)) || 1;
+        effects.push({
+          type: 'push',
+          id: c.id,
+          dvx: (Math.sin(actor.yaw) + Math.cos(actor.yaw) * side * 0.3) * k,
+          dvz: (Math.cos(actor.yaw) - Math.sin(actor.yaw) * side * 0.3) * k,
+          spin: shockwaveSpinSign(c, player) * 1.6,
+          damage: civilian ? 0 : (cfg.damage ?? 0),
+          lift: civilian ? undefined : cfg.lift,
+          by: 'player',
+        });
       }
-    }
-    if (landed) this._landed(w.cost);
-  }
-
-  /** FLAMETHROWER: ten times a second it burns who is in front, and who caught fire burns on for a while. A racer brakes. @param {number} dt @param {PlayerState} player @param {CarEntry[]} cars @param {boolean} stalled @param {ArsenalEffect[]} effects */
-  _stepFlame(dt, player, cars, stalled, effects) {
-    if (stalled) this._flameLeft = 0;
-    if (this._flameLeft <= EPS && !this._afire.size) {
-      this._burnTick = 0;
+      for (const list of [this._policeMines, this._racerMines]) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (inFront(list[i]) < 0) continue;
+          effects.push({ type: 'fx', kind: 'mine', x: list[i].x, z: list[i].z, by: list[i].by, to: null });
+          list.splice(i, 1);
+        }
+      }
+      if (landed && cfg.cost) this._landed(cfg.cost);
       return;
     }
-    const w = this.num('flame');
-    const on = this._flameLeft > EPS;
-    this._flameLeft = Math.max(0, this._flameLeft - dt);
-    for (this._burnTick += dt; this._burnTick + EPS >= 0.1; this._burnTick -= 0.1) {
-      for (const c of cars) {
-        if (!c.unit && !c.racer) continue;
-        if (on && c.clear !== false && targetInCone(player.x, player.z, player.yaw, c.x, c.z, FLAME_COS, w.reach) >= 0) {
-          if (c.racer && !this._afire.has(c.id)) effects.push({ type: 'slow', id: c.id, keep: 0.75, spin: 0, damage: 0, by: 'player' });
-          this._afire.set(c.id, w.after);
-          effects.push({ type: 'damage', id: c.id, damage: w.dps * 0.1, by: 'player' });
-          if (!this._flamed) this._landed(w.cost);
-          this._flamed = true;
-        } else if (this._afire.has(c.id)) effects.push({ type: 'damage', id: c.id, damage: w.afterDps * 0.1, by: 'player' });
+    if (holder.targetPlayer) {
+      const d = inFront(player);
+      if (d >= 0) {
+        const ux = d > 1e-6 ? (player.x - actor.x) / d : Math.sin(actor.yaw);
+        const uz = d > 1e-6 ? (player.z - actor.z) / d : Math.cos(actor.yaw);
+        if (this._mirrors() && actor.id !== undefined) {
+          effects.push({ type: 'push', id: actor.id, dvx: -ux * WEAPONS.pulse.push, dvz: -uz * WEAPONS.pulse.push, spin: 1, damage: WEAPONS.pulse.damage, by: 'player' });
+        } else {
+          effects.push({ type: 'playerPulse', x: actor.x, z: actor.z, hull: cfg.hull ?? 0.04, dvx: ux * cfg.push, dvz: uz * cfg.push, by });
+        }
+        this._peace = holder.hitPeace ?? POLICE_WEAPONS.hitPeace;
       }
-      for (const [id, left] of this._afire) {
-        if (left <= 0.1) this._afire.delete(id);
-        else this._afire.set(id, left - 0.1);
+      return;
+    }
+    if (holder.targetCars) {
+      for (const u of cars) {
+        if (!holder.targetCars(u)) continue;
+        const d = inFront(u);
+        if (d < 0) continue;
+        const ux = d > 1e-6 ? (u.x - actor.x) / d : Math.sin(actor.yaw);
+        const uz = d > 1e-6 ? (u.z - actor.z) / d : Math.cos(actor.yaw);
+        effects.push({ type: 'push', id: u.id, dvx: ux * (cfg.unitPush ?? cfg.push), dvz: uz * (cfg.unitPush ?? cfg.push), spin: cfg.unitSpin ?? 1, damage: 0, by });
+      }
+    }
+  }
+
+  /**
+   * Advances a charging AI pulse wave (racer, ONI or SHOGUN) and fires `_firePulse` when ready.
+   * @param {{
+   *   by: 'police' | 'racer',
+   *   charge: ShockChargeState | null,
+   *   cfg: { maxRange: number, coneDeg: number, chargeTime: number, hull: number, push: number, cooldown: number },
+   *   hitPeace: number,
+   *   findActor: (id: number | string) => CarEntry | undefined,
+   *   clear: (id: number | string) => void,
+   * }} holder
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepPulseHolder(holder, stepDt, player, cars, effects) {
+    const { charge, cfg } = holder;
+    if (!charge) return;
+    const actor = holder.findActor(charge.id);
+    if (!actor) {
+      holder.clear(charge.id);
+      return;
+    }
+    charge.time += stepDt;
+    if (charge.time + EPS >= cfg.chargeTime) {
+      this._firePulse({ by: holder.by, actor, cfg, targetPlayer: true, hitPeace: holder.hitPeace }, player, cars, effects);
+      holder.clear(charge.id);
+    }
+  }
+
+  /**
+   * FLAMETHROWER shared by player and police (KABUTO, SHOGUN) through a holder: ticks ten times a
+   * second while spraying or while any target still burns on.
+   * @param {{
+   *   by: 'player' | 'police',
+   *   state: FlameState,
+   *   afire: Map<number | string, number>,
+   *   origin: { id?: number | string, x: number, z: number, yaw: number } | null,
+   *   cfg: { reach: number, coneDeg: number, dps: number, after: number, afterDps: number },
+   *   targets: { id: number | string, x: number, z: number, racer?: boolean, clear?: boolean }[],
+   *   tickAfter?: boolean,
+   *   onDirect: (t: { id: number | string, x: number, z: number, racer?: boolean }, fresh: boolean, dmg: number) => void,
+   *   onAfter: (t: { id: number | string, x: number, z: number }, dmg: number) => void,
+   * }} holder
+   * @param {number} dt @param {boolean} stalled
+   */
+  _stepFlame(holder, dt, stalled) {
+    const { state, afire, origin, cfg, targets } = holder;
+    const tickAfter = holder.tickAfter !== false;
+    if (stalled) state.left = 0;
+    if (state.left <= EPS && (!tickAfter || !afire.size)) {
+      state.tick = 0;
+      return;
+    }
+    const on = state.left > EPS && !!origin;
+    state.left = Math.max(0, state.left - dt);
+    const cosHalf = Math.cos(cfg.coneDeg * DEG);
+    for (state.tick += dt; state.tick + EPS >= 0.1; state.tick -= 0.1) {
+      for (const t of targets) {
+        // Not through a deck or a house.
+        if (on && origin && t.clear !== false && targetInCone(origin.x, origin.z, origin.yaw, t.x, t.z, cosHalf, cfg.reach, 0) >= 0) {
+          const fresh = !afire.has(t.id);
+          afire.set(t.id, cfg.after);
+          holder.onDirect(t, fresh, cfg.dps * 0.1);
+          state.hit = true;
+        } else if (tickAfter && afire.has(t.id)) {
+          holder.onAfter(t, cfg.afterDps * 0.1);
+        }
+      }
+      if (tickAfter) {
+        for (const [id, left] of afire) {
+          if (left <= 0.1) afire.delete(id);
+          else afire.set(id, left - 0.1);
+        }
       }
     }
   }
@@ -1844,9 +2425,14 @@ export class Arsenal {
     return { left: this._veilLeft, near, bonus };
   }
 
-  /** Whether the player's flames are out, and who burns by them. */
+  /** Whether the player's or police flames are out, and who burns by them. */
   get flaming() {
-    return { on: this._flameLeft > EPS, cars: this._afire };
+    return {
+      on: this._flameLeft > EPS,
+      cars: this._afire,
+      police: [...this._policeFlames.keys()],
+      playerBurn: this._policeAfire.has('player'),
+    };
   }
 
   /**
@@ -1945,29 +2531,70 @@ export class Arsenal {
   _stepPolice(stepDt, player, cars, heat, chase, chaseTime, suppressed, playerShockwave, jammed, effects) {
     const isCooldown = chase === 'cooldown';
     const chaseActive = isCooldown || chase === 'pursuit' || chase === 'evading' || chase === 'chase' || chase === true;
+    const cancelPoliceTurbos = () => {
+      for (const id of this._policeTurbos.keys()) {
+        effects.push({ type: 'turbo', id, phase: '', factor: 1, time: 0, by: 'police' });
+      }
+      this._policeTurbos.clear();
+    };
     if (!chaseActive) {
       this._policeEmp = null;
       this._shockCharge = null;
+      this._policePulse = null;
+      this._policeChain = null;
       this._policeMines = [];
+      this._policeJams.clear();
+      this._stealthEmpWindow.clear();
+      this._policeFlames.clear();
+      this._policeAfire.clear();
+      this._shogunState.clear();
+      this._policeJamNear = 0;
+      this._policeAfterTick = 0;
       this._heliMineSafe = 0;
+      cancelPoliceTurbos();
       return;
     }
 
     if (isCooldown || suppressed) {
       this._policeEmp = null;
       this._shockCharge = null;
+      this._policePulse = null;
+      this._policeChain = null;
+      this._policeJams.clear();
+      this._stealthEmpWindow.clear();
+      this._policeFlames.clear();
+      this._policeAfire.clear();
+      this._policeJamNear = 0;
+      this._policeAfterTick = 0;
+      cancelPoliceTurbos();
       this._ageMinesOnly(this._policeMines, POLICE_WEAPONS.mine.armTime, POLICE_WEAPONS.mine.life, stepDt);
       return;
     }
 
     this._stepPoliceMines(stepDt, player, effects);
+    this._policeJamNear = this._stepJammerHolder(
+      { active: this._policeJams, cd: this._policeJamCd, cfg: POLICE_WEAPONS.jammer },
+      stepDt,
+      player,
+      cars,
+    );
+    this._stepPoliceTurbos(stepDt, player, cars, heat, chaseTime, effects);
+    this._stepPoliceFlames(stepDt, player, cars, effects);
     if (!jammed) {
       this._stepPoliceEmp(stepDt, player, cars, effects);
       this._stepPoliceShockwave(stepDt, player, cars, effects);
+      this._stepPoliceChain(stepDt, player, cars, effects);
     }
+    this._stepPolicePulse(stepDt, player, cars, effects);
 
-    const canStart = chaseTime + EPS >= POLICE_WEAPONS.startDelay && this._peace <= EPS;
-    if (!canStart) return;
+    const pastDelay = chaseTime + EPS >= POLICE_WEAPONS.startDelay;
+    this._stepShogun(stepDt, player, cars, heat, pastDelay, playerShockwave, jammed, effects);
+
+    const canStart = pastDelay && this._peace <= EPS;
+    if (!canStart) {
+      this._policeJamNear = this._refreshJamNear(this._policeJams, POLICE_WEAPONS.jammer.hudRange, player, cars);
+      return;
+    }
 
     if (!jammed && heat >= POLICE_WEAPONS.emp.minHeat && !this._hasIncomingAttack() && this._empCd <= EPS && !playerShockwave) {
       let bestDist = Infinity;
@@ -1981,7 +2608,7 @@ export class Arsenal {
         }
       }
       if (best) {
-        this._policeEmp = { id: best.id, time: 0, out: 0 };
+        this._policeEmp = { id: best.id, time: 0, out: 0, mode: 'unmarked' };
         this._stepPoliceEmp(stepDt, player, cars, effects);
       }
     }
@@ -2038,6 +2665,358 @@ export class Arsenal {
         this._shockCharge = { id: best.id, time: 0 };
         effects.push({ type: 'fx', kind: 'shockwaveCharge', x: best.x, z: best.z, by: 'police', from: best.id });
         this._stepPoliceShockwave(stepDt, player, cars, effects);
+      }
+    }
+
+    if (!playerShockwave && heat >= POLICE_WEAPONS.pulse.minHeat && !this._hasIncomingAttack() && this._peace <= EPS) {
+      const cfg = POLICE_WEAPONS.pulse;
+      let bestDist = Infinity;
+      /** @type {CarEntry | null} */
+      let best = null;
+      for (const c of cars) {
+        if (!c.unit || c.kind !== cfg.kind || !c.clear) continue;
+        if ((this._policePulseCd.get(c.id) ?? 0) > EPS) continue;
+        const d = targetInCone(c.x, c.z, c.yaw, player.x, player.z, POLICE_PULSE_COS, cfg.maxRange, cfg.minRange);
+        if (d >= 0 && d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+      if (best) {
+        this._policePulse = { id: best.id, time: 0 };
+        effects.push({ type: 'fx', kind: 'pulseCharge', x: best.x, z: best.z, by: 'police', from: best.id });
+        this._stepPolicePulse(stepDt, player, cars, effects);
+      }
+    }
+
+    // After KAGE's jam its EMP is next: with RAIJINs about it would never get its turn.
+    if (!jammed && !playerShockwave && heat >= POLICE_WEAPONS.chain.minHeat && !this._stealthEmpWindow.size && !this._hasIncomingAttack() && this._peace <= EPS) {
+      const cfg = POLICE_WEAPONS.chain;
+      let bestDist = Infinity;
+      /** @type {CarEntry | null} */
+      let best = null;
+      for (const c of cars) {
+        if (!c.unit || c.kind !== cfg.kind || !c.clear) continue;
+        if ((this._policeChainCd.get(c.id) ?? 0) > EPS) continue;
+        const d = Math.hypot(c.x - player.x, c.z - player.z);
+        if (d <= cfg.range + EPS && d < bestDist) {
+          bestDist = d;
+          best = c;
+        }
+      }
+      if (best) {
+        this._policeChain = { id: best.id, time: 0, out: 0 };
+        this._stepPoliceChain(stepDt, player, cars, effects);
+      }
+    }
+
+    if (!jammed && heat >= POLICE_WEAPONS.jammer.minHeat) {
+      const cfg = POLICE_WEAPONS.jammer;
+      for (const c of cars) {
+        if (!c.unit || c.kind !== cfg.kind) continue;
+        if (this._jamRest > EPS || this._policeJams.has(c.id) || (this._policeJamCd.get(c.id) ?? 0) > EPS) continue;
+        if (Math.hypot(c.x - player.x, c.z - player.z) > cfg.range + EPS) continue;
+        this._activateJammerHolder({ by: 'police', active: this._policeJams, cfg }, c, effects);
+        this._stealthEmpWindow.set(c.id, cfg.empWindow);
+      }
+      if (!playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && this._stealthEmpWindow.size) {
+        let bestDist = Infinity;
+        /** @type {CarEntry | null} */
+        let best = null;
+        for (const c of cars) {
+          if (!c.unit || c.kind !== cfg.kind || !this._stealthEmpWindow.has(c.id)) continue;
+          const d = stealthEmpDist(c, player, c.clear);
+          if (d >= 0 && d < bestDist) {
+            bestDist = d;
+            best = c;
+          }
+        }
+        if (best) {
+          this._stealthEmpWindow.delete(best.id);
+          this._policeEmp = {
+            id: best.id,
+            time: 0,
+            out: 0,
+            mode: 'stealth',
+            lockTime: cfg.empLockTime,
+            range: cfg.empRange,
+            coneDeg: cfg.empConeDeg,
+            grace: cfg.empGrace,
+            stallTime: cfg.empStallTime,
+          };
+          this._stepPoliceEmp(stepDt, player, cars, effects);
+        }
+      }
+    }
+
+    if (heat >= POLICE_WEAPONS.flame.minHeat && !this._hasIncomingAttack() && this._peace <= EPS) {
+      const cfg = POLICE_WEAPONS.flame;
+      const flameCos = Math.cos(cfg.coneDeg * DEG);
+      for (const c of cars) {
+        if (!c.unit || c.kind !== cfg.kind || c.clear === false) continue;
+        if (this._policeFlames.has(c.id) || (this._policeFlameCd.get(c.id) ?? 0) > EPS) continue;
+        if (targetInCone(c.x, c.z, c.yaw, player.x, player.z, flameCos, cfg.reach, 0) < 0) continue;
+        this._policeFlames.set(c.id, { left: cfg.duration, tick: 0, hit: false });
+        effects.push({ type: 'fx', kind: 'flame', x: c.x, z: c.z, by: 'police', from: c.id });
+        this._stepPoliceFlames(stepDt, player, cars, effects);
+        break;
+      }
+    }
+
+    this._policeJamNear = this._refreshJamNear(this._policeJams, POLICE_WEAPONS.jammer.hudRange, player, cars);
+  }
+
+  /**
+   * Advances police turbo wind-ups, bursts and tired windows (RAIJIN and SHOGUN).
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
+   * @param {number} heat @param {number} chaseTime @param {ArsenalEffect[]} effects
+   */
+  _stepPoliceTurbos(stepDt, player, cars, heat, chaseTime, effects) {
+    const cfg = POLICE_WEAPONS.turbo;
+    const holder = {
+      by: /** @type {'police'} */ ('police'),
+      active: this._policeTurbos,
+      cd: this._policeTurboCd,
+      cfg,
+      isAlive: (/** @type {CarEntry} */ c) => c.unit && (c.kind === cfg.kind || c.kind === POLICE_WEAPONS.shogun.kind),
+    };
+    this._stepTurboHolder(holder, stepDt, cars, effects);
+    if (heat < cfg.minHeat || chaseTime + EPS < POLICE_WEAPONS.startDelay) return;
+    for (const c of cars) {
+      if (!c.unit || c.kind !== cfg.kind || c.quarry != null || c.straight === false) continue;
+      if (this._policeTurbos.has(c.id) || (this._policeTurboCd.get(c.id) ?? 0) > EPS) continue;
+      const behind = (player.x - c.x) * Math.sin(c.yaw) + (player.z - c.z) * Math.cos(c.yaw);
+      if (behind <= cfg.minBehind + EPS) continue;
+      this._startTurboHolder(holder, c.id, stepDt, effects);
+    }
+  }
+
+  /**
+   * Advances police pulse wave charges (ONI and SHOGUN) using `_stepPulseHolder`.
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepPolicePulse(stepDt, player, cars, effects) {
+    const cfg = POLICE_WEAPONS.pulse;
+    this._stepPulseHolder(
+      {
+        by: 'police',
+        charge: this._policePulse,
+        cfg,
+        hitPeace: POLICE_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && c.unit && (c.kind === cfg.kind || c.kind === POLICE_WEAPONS.shogun.kind)),
+        clear: (id) => {
+          this._policePulseCd.set(id, cfg.cooldown);
+          this._policePulse = null;
+        },
+      },
+      stepDt,
+      player,
+      cars,
+      effects,
+    );
+  }
+
+  /**
+   * Advances police chain arc locks (RAIJIN and SHOGUN) using `_stepChainHolder`.
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepPoliceChain(stepDt, player, cars, effects) {
+    const cfg = POLICE_WEAPONS.chain;
+    this._stepChainHolder(
+      {
+        by: 'police',
+        lock: this._policeChain,
+        cfg,
+        hitPeace: POLICE_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && c.unit && (c.kind === cfg.kind || c.kind === POLICE_WEAPONS.shogun.kind)),
+        canJump: (_actor, c) => c.racer,
+        clear: (id) => {
+          this._policeChainCd.set(id, cfg.cooldown);
+          this._policeChain = null;
+        },
+      },
+      stepDt,
+      player,
+      cars,
+      effects,
+    );
+  }
+
+  /**
+   * Advances police flamethrowers (KABUTO and SHOGUN) and player afterburn using `_stepFlame`.
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
+   */
+  _stepPoliceFlames(stepDt, player, cars, effects) {
+    const cfg = POLICE_WEAPONS.flame;
+    const byId = new Map();
+    for (const c of cars) byId.set(c.id, c);
+    const playerTarget = { id: 'player', x: player.x, z: player.z };
+    let directHit = false;
+
+    for (const [id, st] of this._policeFlames) {
+      const unit = byId.get(id);
+      if (!unit || !unit.unit) {
+        this._policeFlames.delete(id);
+        this._policeFlameCd.set(id, cfg.cooldown);
+        continue;
+      }
+      this._stepFlame(
+        {
+          by: 'police',
+          state: st,
+          afire: this._policeAfire,
+          origin: unit,
+          cfg,
+          targets: [{ ...playerTarget, clear: unit.clear }],
+          tickAfter: false,
+          onDirect: (_t, _fresh, damage) => {
+            if (!st.hit && this._mirrors()) {
+              this._policeAfire.delete('player');
+              effects.push({ type: 'damage', id: unit.id, damage: WEAPONS.flame.dps, by: 'player' });
+              effects.push({ type: 'fx', kind: 'flame', x: unit.x, z: unit.z, by: 'player', to: unit.id });
+              st.left = 0;
+              return;
+            }
+            directHit = true;
+            if (!st.hit) this._peace = POLICE_WEAPONS.hitPeace;
+            effects.push({ type: 'playerFlame', x: unit.x, z: unit.z, hull: damage, by: 'police', from: unit.id });
+          },
+          onAfter: () => {},
+        },
+        stepDt,
+        false,
+      );
+      if (st.left <= EPS) {
+        this._policeFlames.delete(id);
+        this._policeFlameCd.set(id, cfg.cooldown);
+      }
+    }
+
+    if (this._policeAfire.size) {
+      if (directHit) {
+        this._policeAfterTick = 0;
+      } else {
+        const afterState = { left: 0, tick: this._policeAfterTick, hit: false };
+        this._stepFlame(
+          {
+            by: 'police',
+            state: afterState,
+            afire: this._policeAfire,
+            origin: null,
+            cfg,
+            targets: [playerTarget],
+            tickAfter: true,
+            onDirect: () => {},
+            onAfter: (_t, damage) => {
+              effects.push({ type: 'playerFlame', x: player.x, z: player.z, hull: damage, by: 'police' });
+            },
+          },
+          stepDt,
+          false,
+        );
+        this._policeAfterTick = afterState.tick;
+      }
+    } else {
+      this._policeAfterTick = 0;
+    }
+  }
+
+  /**
+   * Cycles the heat-10 SHOGUN command unit through every high-heat police weapon, 7 s apart.
+   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
+   * @param {number} heat @param {boolean} pastDelay @param {boolean} playerShockwave @param {boolean} jammed
+   * @param {ArsenalEffect[]} effects
+   */
+  _stepShogun(stepDt, player, cars, heat, pastDelay, playerShockwave, jammed, effects) {
+    const cfg = POLICE_WEAPONS.shogun;
+    const liveIds = new Set();
+    for (const c of cars) if (c.unit && c.kind === cfg.kind) liveIds.add(c.id);
+    for (const id of this._shogunState.keys()) {
+      if (!liveIds.has(id)) this._shogunState.delete(id);
+    }
+    if (heat < cfg.minHeat || !pastDelay) return;
+
+    const pulseCfg = POLICE_WEAPONS.pulse;
+    const chainCfg = POLICE_WEAPONS.chain;
+    const jamCfg = POLICE_WEAPONS.jammer;
+    const flameCfg = POLICE_WEAPONS.flame;
+    const flameCos = Math.cos(flameCfg.coneDeg * DEG);
+    const turboHolder = {
+      by: /** @type {'police'} */ ('police'),
+      active: this._policeTurbos,
+      cfg: POLICE_WEAPONS.turbo,
+    };
+
+    for (const c of cars) {
+      if (!c.unit || c.kind !== cfg.kind) continue;
+      let st = this._shogunState.get(c.id);
+      if (!st) {
+        st = { cd: 0, next: 0 };
+        this._shogunState.set(c.id, st);
+      }
+      if (st.cd > EPS) continue;
+
+      const dist = Math.hypot(c.x - player.x, c.z - player.z);
+      const behind = (player.x - c.x) * Math.sin(c.yaw) + (player.z - c.z) * Math.cos(c.yaw);
+      const cycle = cfg.cycle;
+      for (let k = 0; k < cycle.length; k++) {
+        const idx = (st.next + k) % cycle.length;
+        const w = cycle[idx];
+        let fired = false;
+        if (w === 'pulse') {
+          if (!playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && c.clear
+            && targetInCone(c.x, c.z, c.yaw, player.x, player.z, POLICE_PULSE_COS, pulseCfg.maxRange, 0) >= 0) {
+            this._policePulse = { id: c.id, time: 0 };
+            effects.push({ type: 'fx', kind: 'pulseCharge', x: c.x, z: c.z, by: 'police', from: c.id });
+            this._stepPolicePulse(stepDt, player, cars, effects);
+            fired = true;
+          }
+        } else if (w === 'chain') {
+          if (!jammed && !playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && c.clear && dist <= chainCfg.range + EPS) {
+            this._policeChain = { id: c.id, time: 0, out: 0 };
+            this._stepPoliceChain(stepDt, player, cars, effects);
+            fired = true;
+          }
+        } else if (w === 'jammer') {
+          if (!jammed && this._jamRest <= EPS && !this._policeJams.has(c.id) && dist <= jamCfg.range + EPS) {
+            this._activateJammerHolder({ by: 'police', active: this._policeJams, cfg: jamCfg }, c, effects);
+            fired = true;
+          }
+        } else if (w === 'emp') {
+          if (!jammed && !playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && stealthEmpDist(c, player, c.clear) >= 0) {
+            this._policeEmp = {
+              id: c.id,
+              time: 0,
+              out: 0,
+              mode: 'shogun',
+              lockTime: jamCfg.empLockTime,
+              range: jamCfg.empRange,
+              coneDeg: jamCfg.empConeDeg,
+              grace: jamCfg.empGrace,
+              stallTime: jamCfg.empStallTime,
+            };
+            this._stepPoliceEmp(stepDt, player, cars, effects);
+            fired = true;
+          }
+        } else if (w === 'flame') {
+          if (this._peace <= EPS && !this._hasIncomingAttack() && c.clear !== false && !this._policeFlames.has(c.id)
+            && targetInCone(c.x, c.z, c.yaw, player.x, player.z, flameCos, flameCfg.reach, 0) >= 0) {
+            this._policeFlames.set(c.id, { left: flameCfg.duration, tick: 0, hit: false });
+            effects.push({ type: 'fx', kind: 'flame', x: c.x, z: c.z, by: 'police', from: c.id });
+            this._stepPoliceFlames(stepDt, player, cars, effects);
+            fired = true;
+          }
+        } else if (w === 'turbo') {
+          if (c.straight !== false && !this._policeTurbos.has(c.id) && behind > EPS) {
+            this._startTurboHolder(turboHolder, c.id, stepDt, effects);
+            fired = true;
+          }
+        }
+        if (fired) {
+          st.next = (idx + 1) % cycle.length;
+          st.cd = cfg.interval;
+          break;
+        }
       }
     }
   }
@@ -2127,39 +3106,27 @@ export class Arsenal {
   _stepPoliceEmp(stepDt, player, cars, effects) {
     const lock = this._policeEmp;
     if (!lock) return;
-
-    const unit = cars.find((c) => c.id === lock.id && c.unit && c.kind === POLICE_WEAPONS.emp.kind);
-    if (!unit) {
-      this._policeEmp = null;
-      this._empCd = POLICE_WEAPONS.emp.cooldown;
-      return;
-    }
-
-    const valid = policeEmpDist(unit, player, unit.clear) >= 0;
-    lock.out = valid ? 0 : lock.out + stepDt;
-    if (lock.out > POLICE_WEAPONS.emp.grace + EPS) {
-      this._policeEmp = null;
-      this._empCd = POLICE_WEAPONS.emp.cooldown;
-      return;
-    }
-
-    lock.time += stepDt;
-    if (lock.time + EPS >= POLICE_WEAPONS.emp.lockTime && this._mirrors()) {
-      effects.push({ type: 'stall', id: unit.id, time: WEAPONS.emp.stallTime, by: 'player' });
-      effects.push({ type: 'damage', id: unit.id, damage: WEAPONS.emp.damage, by: 'player' });
-      effects.push({ type: 'fx', kind: 'emp', x: unit.x, z: unit.z, by: 'player', to: unit.id });
-      this._empCd = POLICE_WEAPONS.emp.cooldown;
-      this._policeEmp = null;
-    } else if (lock.time + EPS >= POLICE_WEAPONS.emp.lockTime) {
-      const time = this._recovery(POLICE_WEAPONS.emp.stallTime);
-      effects.push({ type: 'playerStall', time, by: 'police' });
-      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from: lock.id, to: null });
-      this._playerStall = Math.max(this._playerStall, time);
-      this._cancelPlayerLocks();
-      this._peace = POLICE_WEAPONS.hitPeace;
-      this._empCd = POLICE_WEAPONS.emp.cooldown;
-      this._policeEmp = null;
-    }
+    const mode = lock.mode ?? 'unmarked';
+    const expectedKind = mode === 'stealth' ? POLICE_WEAPONS.jammer.kind : mode === 'shogun' ? POLICE_WEAPONS.shogun.kind : POLICE_WEAPONS.emp.kind;
+    this._stepEmpHolder(
+      {
+        by: 'police',
+        lock,
+        lockTime: lock.lockTime ?? POLICE_WEAPONS.emp.lockTime,
+        grace: lock.grace ?? POLICE_WEAPONS.emp.grace,
+        stallTime: lock.stallTime ?? POLICE_WEAPONS.emp.stallTime,
+        hitPeace: POLICE_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && c.unit && c.kind === expectedKind),
+        isValid: (unit) => (mode === 'unmarked' ? policeEmpDist(unit, player, unit.clear) : stealthEmpDist(unit, player, unit.clear)) >= 0,
+        clear: () => {
+          if (mode === 'unmarked') this._empCd = POLICE_WEAPONS.emp.cooldown;
+          this._policeEmp = null;
+        },
+      },
+      stepDt,
+      player,
+      effects,
+    );
   }
 
   /**
@@ -2409,41 +3376,26 @@ export class Arsenal {
    * @param {number | string | null} duel @param {ArsenalEffect[]} effects
    */
   _stepRacerEmp(stepDt, player, cars, duel, effects) {
-    const lock = this._racerEmp;
-    if (!lock) return;
-
-    const racer = cars.find((c) => c.id === lock.id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'emp'));
-    if (!racer) {
-      this._racerEmpCd.set(lock.id, RACER_WEAPONS.emp.cooldown);
-      this._racerEmp = null;
-      return;
-    }
-
-    const valid = racerEmpDist(racer, player, racer.clear) >= 0;
-    lock.out = valid ? 0 : lock.out + stepDt;
-    if (lock.out > RACER_WEAPONS.emp.grace + EPS) {
-      this._racerEmpCd.set(lock.id, RACER_WEAPONS.emp.cooldown);
-      this._racerEmp = null;
-      return;
-    }
-
-    lock.time += stepDt;
-    if (lock.time + EPS >= RACER_WEAPONS.emp.lockTime && this._mirrors()) {
-      effects.push({ type: 'stall', id: racer.id, time: WEAPONS.emp.stallTime, by: 'player' });
-      effects.push({ type: 'damage', id: racer.id, damage: WEAPONS.emp.damage, by: 'player' });
-      effects.push({ type: 'fx', kind: 'emp', x: racer.x, z: racer.z, by: 'player', to: racer.id });
-      this._racerEmpCd.set(lock.id, RACER_WEAPONS.emp.cooldown);
-      this._racerEmp = null;
-    } else if (lock.time + EPS >= RACER_WEAPONS.emp.lockTime) {
-      const time = this._recovery(RACER_WEAPONS.emp.stallTime);
-      effects.push({ type: 'playerStall', time, by: 'racer' });
-      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'racer', from: lock.id, to: null });
-      this._playerStall = Math.max(this._playerStall, time);
-      this._cancelPlayerLocks();
-      this._peace = RACER_WEAPONS.hitPeace;
-      this._racerEmpCd.set(lock.id, RACER_WEAPONS.emp.cooldown);
-      this._racerEmp = null;
-    }
+    const cfg = RACER_WEAPONS.emp;
+    this._stepEmpHolder(
+      {
+        by: 'racer',
+        lock: this._racerEmp,
+        lockTime: cfg.lockTime,
+        grace: cfg.grace,
+        stallTime: cfg.stallTime,
+        hitPeace: RACER_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'emp')),
+        isValid: (racer) => racerEmpDist(racer, player, racer.clear) >= 0,
+        clear: (id) => {
+          this._racerEmpCd.set(id, cfg.cooldown);
+          this._racerEmp = null;
+        },
+      },
+      stepDt,
+      player,
+      effects,
+    );
   }
 
   /**
@@ -2485,17 +3437,7 @@ export class Arsenal {
    * @param {PlayerState} player @param {CarEntry[]} cars
    */
   _refreshRacerJamNear(player, cars) {
-    let near = 0;
-    if (this._racerJams.size) {
-      for (const c of cars) {
-        if (!this._racerJams.has(c.id)) continue;
-        if (Math.hypot(c.x - player.x, c.z - player.z) <= RACER_WEAPONS.jammer.hudRange + EPS) {
-          near = 1;
-          break;
-        }
-      }
-    }
-    this._racerJamNear = near;
+    this._racerJamNear = this._refreshJamNear(this._racerJams, RACER_WEAPONS.jammer.hudRange, player, cars);
   }
 
   /**
@@ -2503,16 +3445,12 @@ export class Arsenal {
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
    */
   _stepRacerJammers(stepDt, player, cars) {
-    for (const [id, left] of this._racerJams) {
-      const next = left - stepDt;
-      if (next <= EPS) {
-        this._racerJams.delete(id);
-        this._racerJamCd.set(id, RACER_WEAPONS.jammer.cooldown);
-      } else {
-        this._racerJams.set(id, next);
-      }
-    }
-    this._refreshRacerJamNear(player, cars);
+    this._racerJamNear = this._stepJammerHolder(
+      { active: this._racerJams, cd: this._racerJamCd, cfg: RACER_WEAPONS.jammer },
+      stepDt,
+      player,
+      cars,
+    );
   }
 
   /**
@@ -2522,33 +3460,14 @@ export class Arsenal {
    */
   _stepRacerTurbos(stepDt, player, cars, duel, effects) {
     const cfg = RACER_WEAPONS.turbo;
-    const byId = new Map();
-    for (const c of cars) byId.set(c.id, c);
-
-    for (const [id, st] of this._racerTurbos) {
-      const r = byId.get(id);
-      if (!r || !r.racer) {
-        this._racerTurbos.delete(id);
-        this._racerTurboCd.set(id, cfg.cooldown);
-        effects.push({ type: 'turbo', id, phase: '', factor: 1, time: 0, by: 'racer' });
-        continue;
-      }
-      st.time -= stepDt;
-      if (st.time > EPS) continue;
-      if (st.phase === 'charge') {
-        st.phase = 'burst';
-        st.time = cfg.burstTime;
-        effects.push({ type: 'turbo', id, phase: 'burst', factor: cfg.burstFactor, time: cfg.burstTime, by: 'racer' });
-      } else if (st.phase === 'burst') {
-        st.phase = 'tired';
-        st.time = cfg.tiredTime;
-        effects.push({ type: 'turbo', id, phase: 'tired', factor: cfg.tiredFactor, time: cfg.tiredTime, by: 'racer' });
-      } else {
-        this._racerTurbos.delete(id);
-        this._racerTurboCd.set(id, cfg.cooldown);
-        effects.push({ type: 'turbo', id, phase: '', factor: 1, time: 0, by: 'racer' });
-      }
-    }
+    const holder = {
+      by: /** @type {'racer'} */ ('racer'),
+      active: this._racerTurbos,
+      cd: this._racerTurboCd,
+      cfg,
+      isAlive: (/** @type {CarEntry} */ c) => c.racer,
+    };
+    this._stepTurboHolder(holder, stepDt, cars, effects);
 
     for (const c of cars) {
       if (!c.racer || !racerHas(c.id, 'turbo') || c.straight === false) continue;
@@ -2559,14 +3478,7 @@ export class Arsenal {
       }
       if ((c.raceGap ?? 0) > behind) behind = c.raceGap ?? 0;
       if (behind <= cfg.minBehind + EPS) continue;
-      const left = Math.max(0, cfg.chargeTime - stepDt);
-      if (left <= EPS) {
-        this._racerTurbos.set(c.id, { phase: 'burst', time: cfg.burstTime });
-        effects.push({ type: 'turbo', id: c.id, phase: 'burst', factor: cfg.burstFactor, time: cfg.burstTime, by: 'racer' });
-      } else {
-        this._racerTurbos.set(c.id, { phase: 'charge', time: left });
-        effects.push({ type: 'turbo', id: c.id, phase: 'charge', factor: 1, time: left, by: 'racer' });
-      }
+      this._startTurboHolder(holder, c.id, stepDt, effects);
     }
   }
 
@@ -2625,48 +3537,21 @@ export class Arsenal {
    * @param {PlayerState} player @param {CarEntry[]} cars @param {number | string | null} duel @param {ArsenalEffect[]} effects
    */
   _fireRacerChain(racer, first, hitPlayer, player, cars, duel, effects) {
-    const cfg = RACER_WEAPONS.chain;
-    const stallTime = this._recovery(cfg.stallTime);
-    if (hitPlayer) {
-      effects.push({ type: 'playerStall', time: stallTime, by: 'racer' });
-      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'racer', from: racer.id, to: null, chain: true });
-      this._playerStall = Math.max(this._playerStall, stallTime);
-      this._cancelPlayerLocks();
-      this._peace = RACER_WEAPONS.hitPeace;
-    } else if (first) {
-      effects.push({ type: 'stall', id: first.id, time: cfg.stallTime, by: 'racer' });
-      effects.push({ type: 'fx', kind: 'emp', x: first.x, z: first.z, by: 'racer', from: racer.id, to: first.id, chain: true });
-    }
-    const ax = hitPlayer ? player.x : first.x;
-    const az = hitPlayer ? player.z : first.z;
-    const fromId = hitPlayer ? undefined : first.id;
-    let bestDist = Infinity;
-    /** @type {CarEntry | null} */
-    let jump = null;
-    for (const c of cars) {
-      if (c.id === racer.id || (!hitPlayer && first && c.id === first.id)) continue;
-      if (!unitBehindRacer(c, racer) && !unitChasesRacer(c, racer) && !sameRace(racer, c) && !(c.unit && first?.unit)) continue;
-      const d = Math.hypot(c.x - ax, c.z - az);
-      if (d <= cfg.jumpRange + EPS && d < bestDist) {
-        bestDist = d;
-        jump = c;
-      }
-    }
-    if (!hitPlayer && !racer.fooled && isRacerHostile(racer, duel) && this._peace <= EPS) {
-      const pd = Math.hypot(player.x - ax, player.z - az);
-      if (pd <= cfg.jumpRange + EPS && pd < bestDist) {
-        effects.push({ type: 'playerStall', time: stallTime, by: 'racer' });
-        effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'racer', from: fromId, to: null, chain: true });
-        this._playerStall = Math.max(this._playerStall, stallTime);
-        this._cancelPlayerLocks();
-        this._peace = RACER_WEAPONS.hitPeace;
-        return;
-      }
-    }
-    if (jump) {
-      effects.push({ type: 'stall', id: jump.id, time: cfg.stallTime, by: 'racer' });
-      effects.push({ type: 'fx', kind: 'emp', x: jump.x, z: jump.z, by: 'racer', from: fromId, to: jump.id, chain: true });
-    }
+    this._fireChainHolder(
+      {
+        by: 'racer',
+        actor: racer,
+        cfg: RACER_WEAPONS.chain,
+        hitPeace: RACER_WEAPONS.hitPeace,
+        canJump: (c, f) => unitBehindRacer(c, racer) || unitChasesRacer(c, racer) || sameRace(racer, c) || !!(c.unit && f?.unit),
+        canJumpPlayer: !racer.fooled && isRacerHostile(racer, duel),
+      },
+      first,
+      hitPlayer,
+      player,
+      cars,
+      effects,
+    );
   }
 
   /**
@@ -2675,34 +3560,25 @@ export class Arsenal {
    * @param {number | string | null} duel @param {ArsenalEffect[]} effects
    */
   _stepRacerChain(stepDt, player, cars, duel, effects) {
-    const lock = this._racerChain;
-    if (!lock) return;
     const cfg = RACER_WEAPONS.chain;
-    const racer = cars.find((c) => c.id === lock.id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'chain'));
-    if (!racer) {
-      this._racerChainCd.set(lock.id, cfg.cooldown);
-      this._racerChain = null;
-      return;
-    }
-    const valid = racer.clear && Math.hypot(player.x - racer.x, player.z - racer.z) <= cfg.range + EPS;
-    lock.out = valid ? 0 : lock.out + stepDt;
-    if (lock.out > cfg.grace + EPS) {
-      this._racerChainCd.set(lock.id, cfg.cooldown);
-      this._racerChain = null;
-      return;
-    }
-    lock.time += stepDt;
-    if (lock.time + EPS >= cfg.lockTime && this._mirrors()) {
-      effects.push({ type: 'stall', id: racer.id, time: WEAPONS.chain.stallTime, by: 'player' });
-      effects.push({ type: 'damage', id: racer.id, damage: WEAPONS.chain.damage, by: 'player' });
-      effects.push({ type: 'fx', kind: 'emp', x: racer.x, z: racer.z, by: 'player', to: racer.id, chain: true });
-      this._racerChainCd.set(lock.id, cfg.cooldown);
-      this._racerChain = null;
-    } else if (lock.time + EPS >= cfg.lockTime) {
-      this._fireRacerChain(racer, null, true, player, cars, duel, effects);
-      this._racerChainCd.set(lock.id, cfg.cooldown);
-      this._racerChain = null;
-    }
+    this._stepChainHolder(
+      {
+        by: 'racer',
+        lock: this._racerChain,
+        cfg,
+        hitPeace: RACER_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'chain')),
+        canJump: (racer, c) => unitBehindRacer(c, racer) || unitChasesRacer(c, racer) || sameRace(racer, c),
+        clear: (id) => {
+          this._racerChainCd.set(id, cfg.cooldown);
+          this._racerChain = null;
+        },
+      },
+      stepDt,
+      player,
+      cars,
+      effects,
+    );
   }
 
   /**
@@ -2711,32 +3587,24 @@ export class Arsenal {
    * @param {number | string | null} duel @param {ArsenalEffect[]} effects
    */
   _stepRacerPulse(stepDt, player, cars, duel, effects) {
-    const charge = this._racerPulse;
-    if (!charge) return;
     const cfg = RACER_WEAPONS.pulse;
-    const racer = cars.find((c) => c.id === charge.id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'pulse'));
-    if (!racer) {
-      this._racerPulseCd.set(charge.id, cfg.cooldown);
-      this._racerPulse = null;
-      return;
-    }
-    charge.time += stepDt;
-    if (charge.time + EPS >= cfg.chargeTime) {
-      effects.push({ type: 'fx', kind: 'pulse', x: racer.x, z: racer.z, by: 'racer', from: racer.id, load: 2 });
-      const d = targetInCone(racer.x, racer.z, racer.yaw, player.x, player.z, RACER_PULSE_COS, cfg.maxRange, 0);
-      if (d >= 0) {
-        const ux = d > 1e-6 ? (player.x - racer.x) / d : Math.sin(racer.yaw);
-        const uz = d > 1e-6 ? (player.z - racer.z) / d : Math.cos(racer.yaw);
-        if (this._mirrors()) {
-          effects.push({ type: 'push', id: racer.id, dvx: -ux * WEAPONS.pulse.push, dvz: -uz * WEAPONS.pulse.push, spin: 1, damage: WEAPONS.pulse.damage, by: 'player' });
-        } else {
-          effects.push({ type: 'playerPulse', x: racer.x, z: racer.z, hull: cfg.hull, dvx: ux * cfg.push, dvz: uz * cfg.push, by: 'racer' });
-        }
-        this._peace = RACER_WEAPONS.hitPeace;
-      }
-      this._racerPulseCd.set(charge.id, cfg.cooldown);
-      this._racerPulse = null;
-    }
+    this._stepPulseHolder(
+      {
+        by: 'racer',
+        charge: this._racerPulse,
+        cfg,
+        hitPeace: RACER_WEAPONS.hitPeace,
+        findActor: (id) => cars.find((c) => c.id === id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'pulse')),
+        clear: (id) => {
+          this._racerPulseCd.set(id, cfg.cooldown);
+          this._racerPulse = null;
+        },
+      },
+      stepDt,
+      player,
+      cars,
+      effects,
+    );
   }
 
   /**
@@ -2844,15 +3712,12 @@ export class Arsenal {
       }
       charge.time += stepDt;
       if (charge.time + EPS >= pulseCfg.chargeTime) {
-        effects.push({ type: 'fx', kind: 'pulse', x: racer.x, z: racer.z, by: 'racer', from: racer.id, load: 2 });
-        for (const u of cars) {
-          if (!unitChasesRacer(u, racer) && !sameRace(racer, u)) continue;
-          const d = targetInCone(racer.x, racer.z, racer.yaw, u.x, u.z, RACER_PULSE_COS, pulseCfg.maxRange, 0);
-          if (d < 0) continue;
-          const ux = d > 1e-6 ? (u.x - racer.x) / d : Math.sin(racer.yaw);
-          const uz = d > 1e-6 ? (u.z - racer.z) / d : Math.cos(racer.yaw);
-          effects.push({ type: 'push', id: u.id, dvx: ux * pulseCfg.unitPush, dvz: uz * pulseCfg.unitPush, spin: pulseCfg.unitSpin, damage: 0, by: 'racer' });
-        }
+        this._firePulse(
+          { by: 'racer', actor: racer, cfg: pulseCfg, targetCars: (u) => unitChasesRacer(u, racer) || sameRace(racer, u) },
+          player,
+          cars,
+          effects,
+        );
         this._racerPulseCd.set(racerId, pulseCfg.cooldown);
         this._racerUnitPulses.delete(racerId);
       }
@@ -3002,12 +3867,13 @@ export class Arsenal {
     let threat = null;
     if (this.airLock) threat = { kind: 'missile', by: 'police', ...this.airLock };
     else if (this._policeEmp) {
+      const lockTime = this._policeEmp.lockTime ?? POLICE_WEAPONS.emp.lockTime;
       threat = {
         kind: 'emp',
-        progress: clamp(this._policeEmp.time / POLICE_WEAPONS.emp.lockTime, 0, 1),
+        progress: clamp(this._policeEmp.time / lockTime, 0, 1),
         from: this._policeEmp.id,
         by: 'police',
-        timeLeft: Math.max(0, POLICE_WEAPONS.emp.lockTime - this._policeEmp.time),
+        timeLeft: Math.max(0, lockTime - this._policeEmp.time),
       };
     } else if (this._shockCharge) {
       threat = {
@@ -3016,6 +3882,22 @@ export class Arsenal {
         from: this._shockCharge.id,
         by: 'police',
         timeLeft: Math.max(0, POLICE_WEAPONS.shockwave.chargeTime - this._shockCharge.time),
+      };
+    } else if (this._policeChain) {
+      threat = {
+        kind: 'chain',
+        progress: clamp(this._policeChain.time / POLICE_WEAPONS.chain.lockTime, 0, 1),
+        from: this._policeChain.id,
+        by: 'police',
+        timeLeft: Math.max(0, POLICE_WEAPONS.chain.lockTime - this._policeChain.time),
+      };
+    } else if (this._policePulse) {
+      threat = {
+        kind: 'pulse',
+        progress: clamp(this._policePulse.time / POLICE_WEAPONS.pulse.chargeTime, 0, 1),
+        from: this._policePulse.id,
+        by: 'police',
+        timeLeft: Math.max(0, POLICE_WEAPONS.pulse.chargeTime - this._policePulse.time),
       };
     } else if (this._racerEmp) {
       threat = {
@@ -3054,11 +3936,12 @@ export class Arsenal {
     /** @type {ChargeView[]} */
     const charges = [];
     if (this._policeEmp) {
+      const lockTime = this._policeEmp.lockTime ?? POLICE_WEAPONS.emp.lockTime;
       charges.push({
         id: this._policeEmp.id,
         kind: 'emp',
-        progress: clamp(this._policeEmp.time / POLICE_WEAPONS.emp.lockTime, 0, 1),
-        timeLeft: Math.max(0, POLICE_WEAPONS.emp.lockTime - this._policeEmp.time),
+        progress: clamp(this._policeEmp.time / lockTime, 0, 1),
+        timeLeft: Math.max(0, lockTime - this._policeEmp.time),
         by: 'police',
       });
     }
@@ -3068,6 +3951,43 @@ export class Arsenal {
         kind: 'shockwave',
         progress: clamp(this._shockCharge.time / POLICE_WEAPONS.shockwave.chargeTime, 0, 1),
         timeLeft: Math.max(0, POLICE_WEAPONS.shockwave.chargeTime - this._shockCharge.time),
+        by: 'police',
+      });
+    }
+    if (this._policeChain) {
+      charges.push({
+        id: this._policeChain.id,
+        kind: 'chain',
+        progress: clamp(this._policeChain.time / POLICE_WEAPONS.chain.lockTime, 0, 1),
+        timeLeft: Math.max(0, POLICE_WEAPONS.chain.lockTime - this._policeChain.time),
+        by: 'police',
+      });
+    }
+    if (this._policePulse) {
+      charges.push({
+        id: this._policePulse.id,
+        kind: 'pulse',
+        progress: clamp(this._policePulse.time / POLICE_WEAPONS.pulse.chargeTime, 0, 1),
+        timeLeft: Math.max(0, POLICE_WEAPONS.pulse.chargeTime - this._policePulse.time),
+        by: 'police',
+      });
+    }
+    for (const [id, st] of this._policeTurbos) {
+      if (st.phase !== 'charge') continue;
+      charges.push({
+        id,
+        kind: 'turbo',
+        progress: clamp(1 - st.time / POLICE_WEAPONS.turbo.chargeTime, 0, 1),
+        timeLeft: Math.max(0, st.time),
+        by: 'police',
+      });
+    }
+    for (const [id, st] of this._policeFlames) {
+      charges.push({
+        id,
+        kind: 'flame',
+        progress: clamp(1 - st.left / POLICE_WEAPONS.flame.duration, 0, 1),
+        timeLeft: Math.max(0, st.left),
         by: 'police',
       });
     }
@@ -3208,6 +4128,7 @@ export class Arsenal {
       stalled: this._playerStall > EPS,
       jamming: this._jamLeft > EPS ? clamp(this._jamLeft / this.num('jammer').duration, 0, 1) : 0,
       racerJam: this._racerJamNear,
+      policeJam: this._policeJamNear,
       playerBoost,
       jam,
     };

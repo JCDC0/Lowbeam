@@ -21,12 +21,13 @@ import { BEAMS, psxBasic, psxFlare, psxUniforms } from '../render/psx.js';
 import { psxPhong } from '../render/psx.js';
 import { flareTexture, shadowTexture } from '../render/textures.js';
 import { ALL_KINDS } from './kinds.js';
-import { buildKindGeometry } from './bodies.js';
+import { buildKindGeometry, modelGeometry } from './bodies.js';
 import { jeepneyBoardGeometry, jeepneyBoardMaterial } from './jeepney-art.js';
-import { barFlash, barOn, rearStrobes } from '../police/lights.js';
+import { barFlash, barOn, rearStrobes, stealthDark } from '../police/lights.js';
 import { FX } from '../weapons/look.js';
 import { lampLevel } from './spasm.js';
-import { DAMAGE, health, isUnit } from '../police/units.js';
+import { BASE_UNIT_IDS, DAMAGE, health, isUnit } from '../police/units.js';
+import { tierAccessoryModel } from '../vehicles/bodies/police-tiers.js';
 import { LightTrails } from '../render/light-trails.js';
 import { lensShapes, streaks } from './lens-shapes.js';
 import { tailLampsOn, trailGlow } from '../render/tail-lamps.js';
@@ -62,8 +63,8 @@ const MAX_SHADOWS = 64;
 /** The shadow's opacity by day and by night: the sun throws a hard one, the lamps a faint one. */
 const SHADOW_DAY = 0.45;
 const SHADOW_NIGHT = 0.45;
-/** Flares per car: four lamps, two on the roof or grille of a police car with a light bar, two in the rear window of a hidden one, and its watch mark. */
-const FLARES_PER_CAR = 9;
+/** Flares per car: four lamps, up to four on one or two police light bars, two in the rear window of a hidden one, and its watch mark. */
+const FLARES_PER_CAR = 11;
 /** The mark over a unit that sees the player before a pursuit: amber, red once the bar is nearly full. */
 const WATCH = new THREE.Color(2.2, 1.3, 0.2);
 const WATCH_HOT = new THREE.Color(2.6, 0.35, 0.15);
@@ -122,10 +123,15 @@ const onBody = (a, x, y, z, out) => (a.dent ? crushPoint(x, y, z, a.kind.width /
 function lampSpots(geo, kind) {
   const pos = geo.attributes.position;
   const lamp = geo.attributes.lamp;
-  // Only the lamps in the front and back quarters: a taxi's lit roof sign is not a head lamp.
+  const mask = /** @type {Uint8Array | undefined} */ (geo.userData.lampMask);
+  // Only the lamps in the front and back quarters: a taxi's lit roof sign or a glowing stripe is not a head lamp.
   const lens = (/** @type {boolean} */ tail) => (/** @type {number} */ i) => {
-    const [r, g, b] = [lamp.getX(i), lamp.getY(i), lamp.getZ(i)];
-    if (r + g + b < 0.3 || (r - g - b > 0.2) !== tail) return false;
+    if (mask) {
+      if (mask[i] !== (tail ? 2 : 1)) return false;
+    } else {
+      const [r, g, b] = [lamp.getX(i), lamp.getY(i), lamp.getZ(i)];
+      if (r + g + b < 0.3 || (r - g - b > 0.2) !== tail) return false;
+    }
     return tail ? pos.getZ(i) <= -kind.length * 0.25 : pos.getZ(i) >= kind.length * 0.25;
   };
   const spots = (/** @type {boolean} */ tail) => lensSpots(pos.array, lens(tail)).map((p, i) => p ?? [(i ? -1 : 1) * (kind.width / 2 - 0.3), 0.7, (tail ? -1 : 1) * (kind.length / 2)]);
@@ -143,8 +149,10 @@ export class TrafficRenderer {
     parent.add(this.root);
     this.time = 0;
     this.material = psxPhong({ vertexColors: true, local: true, lamp: true, paint: true, wheels: true, gloss: 0.5, specular: 0x303030, shininess: 34, side: THREE.DoubleSide });
-    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, dent: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null }>} */
+    /** @type {Map<string, { mesh: THREE.InstancedMesh, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, dent: THREE.InstancedBufferAttribute, max: number, n: number, lamps: ReturnType<typeof lampSpots>, bar: number[] | null, bars: number[][] }>} */
     this.meshes = new Map();
+    /** One instanced accessory mesh per tiered base police kind, swapping geometry between tiers 1..3. @type {Map<string, { mesh: THREE.InstancedMesh, geos: (THREE.BufferGeometry | null)[], activeTier: number, maxTier: number, brake: THREE.InstancedBufferAttribute, roll: THREE.InstancedBufferAttribute, dent: THREE.InstancedBufferAttribute, max: number, n: number }>} */
+    this.tierMeshes = new Map();
     for (const kind of ALL_KINDS) {
       const max = isUnit(kind) ? 34 : kind.length > 7 ? 10 : 28;
       const geo = buildKindGeometry(kind);
@@ -167,7 +175,41 @@ export class TrafficRenderer {
       mesh.count = 0;
       mesh.name = kind.id;
       this.root.add(mesh);
-      this.meshes.set(kind.id, { mesh, brake, roll, dent, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null });
+      const bars = geo.userData.bars || (geo.userData.bar ? [geo.userData.bar] : []);
+      this.meshes.set(kind.id, { mesh, brake, roll, dent, max, n: 0, lamps: lampSpots(geo, kind), bar: geo.userData.bar || null, bars });
+
+      if (BASE_UNIT_IDS.includes(kind.id)) {
+        const tBrake = new THREE.InstancedBufferAttribute(new Float32Array(max), 1);
+        const tRoll = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+        const tDent = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4);
+        /** @type {(THREE.BufferGeometry | null)[]} */
+        const geos = [null];
+        for (let t = 1; t <= 3; t++) {
+          const data = tierAccessoryModel(kind.id, t);
+          if (!data) {
+            geos.push(null);
+            continue;
+          }
+          const tGeo = modelGeometry(data);
+          tGeo.setAttribute('aBrake', tBrake);
+          tGeo.setAttribute('aRoll', tRoll);
+          tGeo.setAttribute('aDent', tDent);
+          const tHub = tGeo.getAttribute('aHub');
+          for (let i = 0; i < tHub.count; i++) tHub.setXYZW(i, kind.width / 2, kind.height, kind.length / 2, 0);
+          geos.push(tGeo);
+        }
+        if (geos[1]) {
+          const tMesh = new THREE.InstancedMesh(geos[1], this.material, max);
+          tMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
+          tMesh.frustumCulled = false;
+          tMesh.castShadow = tMesh.receiveShadow = tMesh.userData.casts = true;
+          tMesh.count = 0;
+          tMesh.visible = false;
+          tMesh.name = `${kind.id}-tier`;
+          this.root.add(tMesh);
+          this.tierMeshes.set(kind.id, { mesh: tMesh, geos, activeTier: 1, maxTier: 0, brake: tBrake, roll: tRoll, dent: tDent, max, n: 0 });
+        }
+      }
     }
     const boardMax = this.meshes.get('jeepney')?.max ?? 28;
     const boardGeo = jeepneyBoardGeometry();
@@ -230,6 +272,10 @@ export class TrafficRenderer {
     this.frame++;
     this.focus = focus;
     for (const m of this.meshes.values()) m.n = 0;
+    for (const tm of this.tierMeshes.values()) {
+      tm.n = 0;
+      tm.maxTier = 0;
+    }
     this.near.length = 0;
     this.racers.length = 0;
     let shadows = 0;
@@ -270,14 +316,29 @@ export class TrafficRenderer {
       if (a.destroyed || a.totaled) _c.multiplyScalar(-0.16);
       else if (isUnit(a.kind) && health(a) < DAMAGE.smoke) _c.multiplyScalar(0.72);
       m.mesh.setColorAt(i, _c);
+      const dark = stealthDark(a, focus);
       const lamps = lampsOf(a);
+      const brakeVal = dark ? -1 : lamps === 1 ? a.brake : lamps ? 1 : -1;
       // Below zero every lens is dark.
-      m.brake.setX(i, lamps === 1 ? a.brake : lamps ? 1 : -1);
+      m.brake.setX(i, brakeVal);
       this.rollWheels(body, a, dt);
       m.roll.setXYZ(i, body.rolled, body.steer, a.wheels || 0);
       if (a.dent) packDent(a.dent, _packed);
       else _packed.fill(0);
       m.dent.setXYZW(i, _packed[0], _packed[1], _packed[2], _packed[3]);
+      const tier = Math.min(3, Math.max(0, /** @type {any} */ (a).tier || 0));
+      if (tier >= 1) {
+        const tm = this.tierMeshes.get(a.kind.id);
+        if (tm && tm.n < tm.max) {
+          const ti = tm.n++;
+          tm.maxTier = Math.max(tm.maxTier, tier);
+          tm.mesh.setMatrixAt(ti, _m);
+          tm.mesh.setColorAt(ti, _c);
+          tm.brake.setX(ti, brakeVal);
+          tm.roll.setXYZ(ti, body.rolled, body.steer, a.wheels || 0);
+          tm.dent.setXYZW(ti, _packed[0], _packed[1], _packed[2], _packed[3]);
+        }
+      }
       if (shadows < MAX_SHADOWS && near) {
         // The shadow lies on the slope, whatever the car does above it.
         _q.setFromAxisAngle(UP, a.yaw).multiply(_tilt.setFromEuler(_e.set(-mo.pitch, 0, mo.roll)));
@@ -288,8 +349,8 @@ export class TrafficRenderer {
       }
       if (focus) {
         const d = Math.hypot(a.x - focus.x, a.z - focus.z);
-        // A burnt-out unit or dark undercover car throws no light.
-        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed && !a.totaled && !a.undercover && !a.empty) this.near.push({ a, d });
+        // A burnt-out unit, dark undercover car, or distant stealth car throws no light.
+        if (d < FLARE_RANGE && a.fade > 0.2 && !a.destroyed && !a.totaled && !a.undercover && !a.empty && !dark) this.near.push({ a, d });
         if (d < TRAIL_RANGE && a.kind.id.startsWith('rv-') && a.fade >= 1) this.racers.push({ a, d });
       }
     }
@@ -308,6 +369,21 @@ export class TrafficRenderer {
       m.brake.needsUpdate = true;
       m.roll.needsUpdate = true;
       m.dent.needsUpdate = true;
+    }
+    for (const tm of this.tierMeshes.values()) {
+      if (tm.n > 0 && tm.maxTier !== tm.activeTier && tm.geos[tm.maxTier]) {
+        tm.mesh.geometry = /** @type {THREE.BufferGeometry} */ (tm.geos[tm.maxTier]);
+        tm.activeTier = tm.maxTier;
+      }
+      tm.mesh.count = tm.n;
+      tm.mesh.visible = tm.n > 0;
+      if (tm.n > 0) {
+        tm.mesh.instanceMatrix.needsUpdate = true;
+        if (tm.mesh.instanceColor) tm.mesh.instanceColor.needsUpdate = true;
+        tm.brake.needsUpdate = true;
+        tm.roll.needsUpdate = true;
+        tm.dent.needsUpdate = true;
+      }
     }
     this.jeepneyBoardCount = boardN;
     this.jeepneyBoards.count = boardN;
@@ -369,26 +445,31 @@ export class TrafficRenderer {
           if (amber && dir > 0 && signals.length < SIGNAL_POOLS) signals.push([_p.x, _p.y, _p.z]);
         }
       }
-      // A police light bar: red on the car's left, blue on its right, in the quad flash.
+      // A police light bar (or two on RAIJIN): red on the car's left, blue on its right, in the quad flash.
       if (a.kind.lightBar && barOn(a)) {
         const flash = barFlash(this.time, a.id);
-        for (let i = 0; i < 2; i++) {
-          const red = i === 0;
-          const lit = red ? flash.red : flash.blue;
-          // On the model's own lenses when it has them, else above the roof.
-          const spot = m.bar ? [(red ? 1 : -1) * Math.abs(m.bar[0]), m.bar[1] + 0.02, m.bar[2]] : [(red ? 1 : -1) * 0.42, a.kind.height + 0.06, 0.1];
-          world(spot);
-          const k = lit ? BAR_SIZE : 0.35;
-          _s.set(size * k, size * k, size * k);
-          _m.compose(_p, _q.identity(), _s);
-          this.flares.setMatrixAt(f, _m);
-          this.flares.setColorAt(f, lit ? (red ? BAR_RED : BAR_BLUE) : BAR_OFF);
-          // A bar is seen from every side: it faces whoever is watching, the player.
-          const fx = this.focus ? this.focus.x - _p.x : 0;
-          const fz = this.focus ? this.focus.z - _p.z : 0;
-          const fl = Math.hypot(fx, fz) || 1;
-          this.flareDir.setXYZ(f, (fx / fl) * 0.85, 0.5, (fz / fl) * 0.85);
-          f++;
+        const barSpots = m.bars.length ? m.bars : [null];
+        for (let b = 0; b < barSpots.length; b++) {
+          const bar = barSpots[b];
+          const fBar = b % 2 ? { red: flash.blue, blue: flash.red } : flash;
+          for (let i = 0; i < 2; i++) {
+            const red = i === 0;
+            const lit = red ? fBar.red : fBar.blue;
+            // On the model's own lenses when it has them, else above the roof.
+            const spot = bar ? [(red ? 1 : -1) * Math.abs(bar[0]), bar[1] + 0.02, bar[2]] : [(red ? 1 : -1) * 0.42, a.kind.height + 0.06, 0.1];
+            world(spot);
+            const k = lit ? BAR_SIZE : 0.35;
+            _s.set(size * k, size * k, size * k);
+            _m.compose(_p, _q.identity(), _s);
+            this.flares.setMatrixAt(f, _m);
+            this.flares.setColorAt(f, lit ? (red ? BAR_RED : BAR_BLUE) : BAR_OFF);
+            // A bar is seen from every side: it faces whoever is watching, the player.
+            const fx = this.focus ? this.focus.x - _p.x : 0;
+            const fz = this.focus ? this.focus.z - _p.z : 0;
+            const fl = Math.hypot(fx, fz) || 1;
+            this.flareDir.setXYZ(f, (fx / fl) * 0.85, 0.5, (fz / fl) * 0.85);
+            f++;
+          }
         }
         if (a.kind.hidden) {
           const rear = rearStrobes(a.kind);
@@ -497,6 +578,10 @@ export class TrafficRenderer {
     for (const m of this.meshes.values()) {
       m.mesh.geometry.dispose();
       m.mesh.dispose();
+    }
+    for (const tm of this.tierMeshes.values()) {
+      for (const g of tm.geos) g?.dispose();
+      tm.mesh.dispose();
     }
     this.jeepneyBoards.geometry.dispose();
     /** @type {THREE.Material} */ (this.jeepneyBoards.material).dispose();

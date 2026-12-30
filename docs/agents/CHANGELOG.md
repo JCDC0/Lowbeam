@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.95.0 (2026-12-31)
+
+Jc's fourth playtest, last part (`tasks/P38-1-fourth-playtest.md`, Part E).
+
+- A new police vehicle at every heat from 6 on: ONI, an armored truck with a plow and a pulse wave; RAIJIN, a GT with a chain arc and a turbo; KAGE, black, its lamps off until 60 m, which jams the minimap; KABUTO, six wheels and flamethrowers, waiting ahead; and at 10 SHOGUN, black and gold, one at a time, with all of it.
+- The cars from before get better too: push bars at 6, roof pods and tires that spikes do not hurt at 8, a glowing red stripe at 10. The counter over the HUD has icons for all ten and shows the tier by its color.
+- One attack with a warning at a time, the gunship's missiles counted in.
+
 ## 0.94.1 (2026-12-31)
 
 What a review of 0.91.0 to 0.94.0 found, 18 faults.

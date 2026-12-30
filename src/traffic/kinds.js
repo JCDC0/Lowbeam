@@ -16,7 +16,8 @@ import { UNIT_KINDS, isUnit } from '../police/units.js';
  *   id: string, name: string, length: number, width: number, height: number, mass: number,
  *   accel: number, speed: [number, number], weights: Record<string, number>,
  *   paint: number[], wheels?: number, model?: string, accent?: number, lightBar?: boolean,
- *   hidden?: boolean, headOn?: boolean, rams?: boolean, top?: number, hp?: number, bounty?: number,
+ *   dualBar?: boolean, hidden?: boolean, stealthRange?: number, headOn?: boolean, rams?: boolean,
+ *   waitsAhead?: boolean, unique?: boolean, top?: number, hp?: number, bounty?: number,
  *   onlyNamed?: boolean, stopsAtCurb?: boolean, stayOnTraffic?: boolean
  * }} Kind
  * `top` is a police unit's own top speed in km/h: in a chase it drives as fast as the chase needs

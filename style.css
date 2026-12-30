@@ -1653,7 +1653,7 @@ body.hud-px .turn-then {
   left: 50%;
   bottom: 116px;
   --place: translateX(-50%);
-  width: min(520px, 68vw);
+  width: min(760px, 84vw);
   text-align: center;
 }
 /* A dark breath behind the counts: they stand over the car, which may be white. */
@@ -1696,6 +1696,12 @@ body.hud-px .turn-then {
 }
 #pursuit-hud .ph-kind svg .r { fill: #ff2b3d; }
 #pursuit-hud .ph-kind svg .b { fill: #2b7fff; }
+#pursuit-hud .ph-kind svg .g { fill: #d4aa38; }
+#pursuit-hud .ph-kind svg .d { fill: #525965; }
+#pursuit-hud .ph-kind[data-tier='1'] em,
+#pursuit-hud .ph-kind[data-tier='2'] em,
+#pursuit-hud .ph-kind[data-tier='3'] em { color: var(--tier, var(--ink)); }
+#pursuit-hud .ph-kind[data-tier='3'] svg { filter: drop-shadow(0 0 4px #ff3b3b99) drop-shadow(0 1px 2px #000c); }
 #pursuit-hud .ph-heli-count svg {
   width: 42px;
   height: 24px;

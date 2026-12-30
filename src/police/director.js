@@ -167,7 +167,7 @@ export function takedownBanner(state, bounty, name, now) {
  * @typedef {{
  *   spawn: string[], station: string, chase: 'chase' | 'search' | 'patrol',
  *   search: { x: number, z: number, r: number } | null,
- *   heli: boolean, helis: number, airDrop: boolean, airDropLoad: string[],
+ *   heli: boolean, helis: number, shogunGunship?: boolean, airDrop: boolean, airDropLoad: string[],
  *   roadblock: any, spikes: any, clearRoadblock: boolean, release: boolean,
  *   money: number, report: any, events: { type: string, [k: string]: any }[], view: any,
  *   detect: { level: number, watchers: number[] }, keep: number, recruit: boolean,
@@ -358,7 +358,8 @@ export class PoliceDirector {
     if (this.active) {
       const pursuit = /** @type {Pursuit} */ (this.pursuit);
       const level = Math.max(1, this.heat.level);
-      const helis = helisFor(level);
+      const hasShogun = w.units.some((u) => !u.quarry && !u.leave && u.kind === 'police-shogun');
+      const helis = hasShogun ? Math.max(helisFor(level), 4) : helisFor(level);
       const heli = helis > 0;
       pursuit.setHeat(level, heli);
       if (seen) pursuit.lastSeen(p.x, p.z);
@@ -428,6 +429,7 @@ export class PoliceDirector {
         out.search = pursuit.pstate === 'cooldown' ? { ...pursuit.last } : null;
         out.heli = heli;
         out.helis = helis;
+        out.shogunGunship = hasShogun;
         this.stepRoadblock(dt, w, out);
         const dropChasing = pursuit.pstate === 'pursuit' && this.assigned > 0;
         const dropLevel = Math.max(1, this.heat.level);
@@ -558,8 +560,10 @@ export class PoliceDirector {
     const left = roster(Math.max(1, this.heat.level));
     for (const u of w.units) {
       if (u.quarry) continue;
-      if (this.active && (u.leave || u.parked || u.d > ROSTER_RANGE)) continue;
-      const i = left.indexOf(u.kind || 'police');
+      const kindId = u.kind || 'police';
+      const unique = !!UNIT_BY_ID.get(kindId)?.unique;
+      if (!unique && this.active && (u.leave || u.parked || u.d > ROSTER_RANGE)) continue;
+      const i = left.indexOf(kindId);
       if (i >= 0) left.splice(i, 1);
     }
     return left;
@@ -599,9 +603,10 @@ export class PoliceDirector {
     this.resupplyLanding = count;
     this.resupplyTimer = 0;
     const left = this.rosterLeft(w);
-    const spare = roster(level);
+    const spare = roster(level).filter((id) => !UNIT_BY_ID.get(id)?.unique);
+    const fallback = spare.length ? spare[spare.length - 1] : 'police';
     this.resupplyKinds = [];
-    for (let i = 0; i < count; i++) this.resupplyKinds.push(left.length ? left.pop() : spare[spare.length - 1]);
+    for (let i = 0; i < count; i++) this.resupplyKinds.push(left.length ? left.pop() : fallback);
     this.assigned += count;
     out.events.push({ type: 'reinforcements', count, station: station?.name });
   }

@@ -9,6 +9,8 @@
  */
 
 /** Speed of sound, m/s, for the Doppler shift. */
+import { stealthDark } from '../police/lights.js';
+
 const SOUND = 343;
 /** Units heard at once; the rest are drowned out by the nearest. */
 export const SIREN_VOICES = 3;
@@ -82,6 +84,8 @@ export function sirenVoices(units, player, t) {
     if (!dying && (u.stallTime ?? 0) > 0) continue;
     if (!dying && !u.pursuit && u.mode !== 'parked' && !u.quarry) continue;
     if (!dying && u.mode === 'wreck') continue;
+    // KAGE comes as quiet as it is dark.
+    if (!dying && stealthDark(u, player)) continue;
     const dx = u.x - player.x;
     const dz = u.z - player.z;
     const d = Math.hypot(dx, dz);

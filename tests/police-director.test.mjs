@@ -381,5 +381,5 @@ test('every heat level is at least as hard as the one below it', () => {
     assert.ok(backupInterval(l) > 0 && backupInterval(l) <= backupInterval(l - 1));
     assert.notEqual(heatColor(l), heatColor(l - 1));
   }
-  for (let l = 3; l <= HEAT_MAX; l++) for (let k = 0; k < 4; k++) assert.ok(loadFor(l, k).length >= 2);
+  for (let l = 3; l <= HEAT_MAX; l++) for (let k = 0; k < 4; k++) assert.ok(loadFor(l, k).length >= 2 || loadFor(l, k)[0] === 'police-apc');
 });

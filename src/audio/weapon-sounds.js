@@ -345,6 +345,8 @@ export class WeaponSounds {
       this.play('ghostSignal', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.25 });
     } else if (kind === 'pulse') {
       this.play('pulseWave', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
+    } else if (kind === 'flame') {
+      this.play('flameJet', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.16 });
     } else if (kind === 'oil') {
       this.play('oilTrail', t, { d, pan, seen, room: 0.08 });
     } else if (kind === 'racerJam') {
