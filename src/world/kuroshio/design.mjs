@@ -97,7 +97,7 @@ export const INTERCHANGES = [
  * The ocean line: the coast expressway's other half. It leaves the pass road at the cape, where the coast expressway ends, goes round the whole
  * south-east over the sea, crosses Hoshi Island on a viaduct and comes in to the port city opposite the coast expressway's start, so that the two
  * make one ring. The deck runs `sea` meters up; it passes `over` above the link road at an interchange (`ics`, all of the 'drop' kind; one with
- * `isle` has an island made for it, `coast.js`) and comes down to the ground at the `rests` (a roadside pit for each way, on made islands but for the ones on Hoshi), `rest` meters up.
+ * `isle` has an island made for it, `coast.js`) and comes down to the ground at the `rests` (some with a roadside pit, `pits` by way and number, on made islands but for the ones on Hoshi), `rest` meters up.
  * `crests` are the high bridges, [x, z, height]. All of them are given by a point near the line. At its two ends it takes the heights in `ends`, by the
  * meters from there, and `shores` are the land under those. With a deck the grade limit is that of the ground under it, which the road follows only on the islands.
  */
@@ -125,6 +125,7 @@ export const LOOP = {
     { id: 'ic-shirahama', road: 'shirahama-oki', name: 'SHIRAHAMA OFFSHORE', jp: '白浜沖', kind: 'drop', at: [-1080, 3000], reach: 205, before: 270, isle: true },
   ],
   rests: [[4094, -3621], [3659, -1647], [2847, 235], [2286, 2412], [-65, 2997], [-2151, 3327], [-3640, 3850], [-4090, 3000]],
+  pits: ['f1', 'f4', 'f5', 'f7', 'r2', 'r3', 'r4', 'r8'],
   crests: [[4011, -2609, 30], [3289, -691, 30], [-2912, 3808, 30]],
 };
 
@@ -1510,37 +1511,17 @@ export const LOTS = /** @type {(Omit<import('../layout.js').Lot, 'kind' | 'side'
   { id: 'hide-hoshimi', kind: 'hide', model: 'hide_timber', name: 'STARGAZER TIMBER SHED', road: 'hoshimi', near: [3038.2, 2800.3], side: 'left', w: 22, d: 14 },
 ]);
 /**
- * The roadside pits: small garages (`garage_pit`) at every road, so that nobody drives more than about 20 s without one where there is
- * room for it: every 800 m on the main roads, 600 m on the passes and 1,200 m on the expressway. Each is `[x, z, side]` on its road.
- * They tilt with the road (`slope`) and keep no street away.
+ * The roadside pits: small garages (`garage_pit`) where neither a garage nor a gas station is near: 1,300 m from any on the roads, 2,000 m on the same
+ * carriageway of an expressway. There were 161 of them, one every 20 s, and that was far too many (Jc, 0.91.0). Each is `[x, z, side]` on its road.
+ * They tilt with the road (`slope`) and keep no street away. The ocean line's are `LOOP.pits`, by way and rest.
  */
 const PITS = /** @type {[string, ...[number, number, string][]][]} */ ([
-  ['c1-f', [-3229.9, 2734, 'l'], [-1243.9, 1951.2, 'l'], [-374.5, 1606, 'l'], [547.3, 1020.9, 'l'], [1012.4, 235, 'l'], [1884.5, -779, 'l'], [2580.4, -2037.8, 'l'], [3211.2, -2984, 'l']],
-  ['c1-r', [3051.7, -2584.2, 'l'], [2545.2, -1965.9, 'l'], [2129.5, -1123.3, 'l'], [1520.5, -427.3, 'l'], [978.8, 314, 'l'], [494.8, 1097.8, 'l'], [-452.1, 1641.2, 'l'], [-1317.6, 2009.3, 'l'], [-3130.2, 2751.4, 'l']],
-  ['tani', [-1439.3, 1713.9, 'l'], [-709.3, 647, 'l'], [-369.5, 101.3, 'l'], [115.4, -529.8, 'l'], [1117.6, -1096.7, 'l'], [1640.7, -1285.8, 'l']],
-  ['hama', [-2392.6, 2488.1, 'r'], [-1971.9, 2677.7, 'r'], [-1744.7, 2369.1, 'l'], [-812.6, 1809.7, 'r'], [-116.2, 1647.3, 'l'], [511.1, 1328.8, 'l']],
-  ['misaki', [1859.1, -576.4, 'l'], [2173.3, -907.3, 'l'], [2655, -1785.4, 'r'], [3036.5, -2435.6, 'l'], [3491.2, -2862.1, 'l'], [3202.2, -3419.8, 'l']],
-  ['minato', [-2915.7, 1460, 'l'], [-3273.6, 2051.8, 'l'], [-3331, 2843.1, 'l'], [-2929.9, 3087.7, 'l']],
-  ['chuo', [-2790.8, 1993.5, 'l'], [-1795.4, 1713.8, 'r']],
-  ['iso', [1091.8, 491.1, 'r'], [1241.3, 120.3, 'l']],
-  ['umi', [1381.4, -632.2, 'l'], [2107.9, 1207.5, 'r'], [1937.4, 1720.1, 'l']],
-  ['ohashi', [-38.1, 220.3, 'l'], [299.4, 735.8, 'r'], [1604.4, 1532.7, 'r']],
-  ['minori', [-1972.4, 1175.7, 'r'], [-2026.8, 515.9, 'l'], [-1427.2, 155, 'r']],
-  ['chaya', [348.8, -284.4, 'r'], [579.3, -2.3, 'r']],
-  ['tanada', [-661.2, 1078.4, 'l'], [-523.5, 1316.5, 'r']],
-  ['kaze', [1899.5, -2472.1, 'r'], [2247.4, -2198, 'r']],
-  ['kuro', [-2422.3, 1726.6, 'r'], [-2634.8, 1172.1, 'r'], [-2488, 892.9, 'l'], [-2685.1, 805.2, 'l'], [-2693.7, 524.4, 'l'], [-2315.8, -297.4, 'r'], [-2399.7, -603.6, 'l'], [-2337.6, -806.6, 'l'], [-2521.3, -1042.2, 'l'], [-2210.6, -1462.9, 'l'], [-1782, -1875.1, 'r'], [-1362.9, -2300, 'l'], [-799.5, -2430, 'r'], [-263.1, -2448.2, 'l'], [281.1, -2436.1, 'r'], [658.2, -2577.4, 'l'], [1037.3, -2769.5, 'r'], [1227.9, -2745, 'l'], [1594.2, -2729.3, 'l'], [2087.3, -2872.4, 'r'], [2489.8, -3019.7, 'r'], [3121.5, -3086.3, 'l']],
-  ['unkai', [-3518.8, 906.5, 'l'], [-3407.3, 526.5, 'r'], [-3454.5, -30.2, 'r'], [-3502.1, -533.7, 'r'], [-3430.1, -1077.7, 'r'], [-2768.2, -1667.5, 'r'], [-2628.4, -1284.4, 'r']],
-  ['oku', [-1363.8, -2636, 'r'], [-1927.7, -2684.6, 'l'], [-2982.2, -2650, 'r'], [-3472.6, -2117.2, 'l'], [-3589.8, -1579.6, 'l']],
-  ['dam', [-851.5, -2136.8, 'l'], [-942.5, -1971.9, 'r'], [-883.6, -1767, 'r'], [-930.9, -1055.5, 'r'], [-364.6, -873.7, 'r'], [-132.4, -636.3, 'l']],
-  ['shiramine', [-2955.7, -1895.9, 'r'], [-3068.7, -2079.8, 'l'], [-2902.1, -2214.3, 'l'], [-3013.5, -2396.4, 'r']],
-  ['yama', [-1968.1, 125.8, 'r'], [-1021.5, 72.6, 'r'], [-753.3, 72.1, 'l']],
-  ['mori', [516.9, -2292.2, 'l'], [664.8, -1948.6, 'r'], [838.5, -1522.9, 'l']],
-  ['shima', [1668, 1943.4, 'l'], [1186.3, 2361, 'r'], [663.3, 2726.8, 'l'], [809.8, 3209.1, 'r'], [1477.1, 3377.1, 'l'], [2064.8, 3426.4, 'r'], [2711.9, 3485.3, 'l'], [3339.9, 3475.9, 'r'], [3886.2, 3164.6, 'l'], [4134.7, 2583.2, 'r'], [4093.5, 1465.7, 'r'], [3501.1, 882.2, 'l']],
-  ['hoshimi', [3195.5, 2189.3, 'r'], [2871.2, 2364.2, 'l'], [2975, 2770.7, 'r'], [2882.3, 3115.9, 'r']],
-  ['hoshi-oki', [2245.4, 1336.4, 'l'], [3093.6, 1333.8, 'l'], [3636.9, 1417.3, 'l']],
-  ['sora', [-2682.5, -815.0, 'r'], [-2760.5, -465.0, 'r'], [-3165.0, -513.0, 'r'], [-3197.0, -257.0, 'r'], [-2813.0, -225.0, 'r'], [-2557.0, 60.0, 'r'], [-2061.0, 287.0, 'r']],
-  ['kaede', [175.5, -2089.4, 'l'], [286.0, -1909.0, 'r'], [382.0, -1605.0, 'r'], [382.0, -1253.0, 'l'], [477.0, -898.7, 'r'], [78.0, -949.0, 'l'], [-320.0, -1032.5, 'r']],
+  ['c1-f', [-3229.9, 2734, 'l'], [-1243.9, 1951.2, 'l'], [547.3, 1020.9, 'l']],
+  ['c1-r', [2129.5, -1123.3, 'l'], [494.8, 1097.8, 'l'], [-3130.2, 2751.4, 'l']],
+  ['chuo', [-1795.4, 1713.8, 'r']],
+  ['umi', [2107.9, 1207.5, 'r']],
+  ['dam', [-883.6, -1767, 'r']],
+  ['shima', [3501.1, 882.2, 'l']],
 ]);
 // TALA's hideout by the beach under its port's road, and its hiding spots, cut out of the rows of houses. Their lots are
 // wider than the models: a car that swings in from the lane needs the houses beside them gone.

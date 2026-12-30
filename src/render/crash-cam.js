@@ -8,9 +8,10 @@ import { clamp, lerp } from '../core/mathx.js';
 /**
  * `hit` is the change of speed (m/s) in one blow that starts it and `weapon` the same for one that a weapon dealt, or `hull` of the car gone by it.
  * `time` real seconds it lasts, `slow` how the world crawls for the first `linger` s and `pace` how it runs then; `every` s at least between two.
- * After it the car stands on its road again, rolls at `roll` m/s and nothing hurts it for `grace` s; what the crash costs is `cost` of the hull, at most down to `left`.
+ * A blow under `over` m/s (and under `tip` to the side) throws the car up but not over. Once it stands on its wheels, `least` s into it at the soonest, the
+ * driver has it back as it is, where it is (Jc). One on its side or roof lies there for `lies` s: then it stands on its road again, rolls at `roll` m/s and nothing hurts it for `grace` s; what the crash costs is `cost` of the hull, at most down to `left`.
  */
-export const CRASH = { hit: 15, weapon: 5, hull: 0.05, time: 5, slow: 0.2, linger: 1.5, pace: 0.7, every: 14, roll: 11, grace: 2.5, cost: 0.1, left: 0.08 };
+export const CRASH = { hit: 15, weapon: 5, hull: 0.05, time: 5, least: 1.5, lies: 1.2, over: 21, tip: 8, slow: 0.2, linger: 1.5, pace: 0.7, every: 14, roll: 11, grace: 2.5, cost: 0.1, left: 0.08 };
 
 export class CrashCam {
   constructor() {
@@ -21,6 +22,9 @@ export class CrashCam {
     /** Real seconds into it, below 0 when there is none. */
     this.t = -1;
     this.lastAt = -Infinity;
+    /** Whether the blow turns the car over, and how long it has lain on its side or roof. */
+    this.rolls = false;
+    this.lain = 0;
     /** Where round the car the lens stands (rad), which way it goes, and how near. */
     this.angle = 0;
     this.way = 1;
@@ -30,10 +34,11 @@ export class CrashCam {
     return this.t >= 0;
   }
 
-  /** @param {number} time @param {number} yaw the car's heading @param {number} side the blow's push to the left, m/s: the lens stands on the side the car flies to */
-  start(time, yaw, side) {
+  /** @param {number} time @param {number} yaw the car's heading @param {number} side the blow's push to the left, m/s: the lens stands on the side the car flies to @param {boolean} [rolls] */
+  start(time, yaw, side, rolls = true) {
     if (this.on || time < this.lastAt + CRASH.every) return false;
-    this.t = 0;
+    this.t = this.lain = 0;
+    this.rolls = rolls;
     this.lastAt = time;
     this.way = side >= 0 ? 1 : -1;
     this.angle = yaw + this.way * 1.05;
@@ -58,8 +63,8 @@ export class CrashCam {
   }
 }
 
-/** A jump with `least` s of flight still to come and `high` m of air under the car is watched, at most `most` real seconds, `every` s at least apart. */
-export const AIR = { least: 0.75, high: 1.6, after: 0.12, slow: 0.32, most: 3, back: 0.35, every: 9, ahead: 0.62, side: 7.5 };
+/** Only large jumps (Jc): one with `least` s of flight still to come and `high` m of air under the car is watched, at most `most` real seconds, `every` s at least apart. */
+export const AIR = { least: 1.2, high: 2.8, after: 0.12, slow: 0.32, most: 3, back: 0.35, every: 15, ahead: 0.62, side: 7.5 };
 
 /** Seconds until a car thrown like this meets the ground, 3 at most. @param {{ x: number, y: number, z: number, vx: number, vy: number, vz: number }} s @param {(x: number, z: number, y: number) => number} heightAt */
 export function flightLeft(s, heightAt) {

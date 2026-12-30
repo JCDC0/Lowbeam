@@ -453,8 +453,11 @@ export class Minimap {
       }
     }
 
+    /** Who hunts the player: which way on the rim, and how far. @type {{ a: number, d: number }[]} */
+    const hunted = [];
     for (const r of this.getRacers()) {
       let [rx, ry] = toScreen(r.x, r.z);
+      if (r.hunts) hunted.push({ a: Math.atan2(ry - R, rx - R), d: Math.hypot(r.x - x, r.z - z) });
       const out = Math.hypot(rx - R, ry - R) / (R - 12);
       if (out > 1) {
         // Who hunts the player stays in sight at the rim.
@@ -614,7 +617,7 @@ export class Minimap {
     g.restore();
 
     if (ghost) {
-      // GHOST SIGNAL: what the police take for the player. Never under the player's own arrow, and off the map's edge it waits there.
+      // STEALTH: what the police take for the player. Never under the player's own arrow, and off the map's edge it waits there.
       const [gx, gy] = toScreen(ghost.x, ghost.z);
       const off = Math.max(1, Math.hypot(gx - R, gy - R));
       const k = Math.min(Math.max(off, 20), R - 11) / off;
@@ -657,6 +660,7 @@ export class Minimap {
       g.arc(R, R, R - 3, -Math.PI / 2, -Math.PI / 2 + progress * Math.PI * 2);
       g.stroke();
     }
+    drawHunted(g, R, this.time, hunted);
     for (const m of boxMarks) {
       if (m.edge) drawPulsingBox(g, m, this.time);
     }
@@ -720,6 +724,43 @@ function drawRadarRush(g, r, size, time, strength) {
   const scanY = Math.floor(((time * 3.5) % 1) * size);
   g.fillStyle = `rgba(216, 176, 255, ${(0.35 * strength).toFixed(2)})`;
   g.fillRect(0, scanY, size, 3);
+  g.restore();
+}
+
+/**
+ * Somebody hunts the player: the whole rim beats red, faster the nearer they are, and a wedge on it points at each of them. It takes the place of the banner (Jc).
+ * @param {CanvasRenderingContext2D} g @param {number} R @param {number} time @param {{ a: number, d: number }[]} hunted
+ */
+export function drawHunted(g, R, time, hunted) {
+  if (!hunted.length) return;
+  const near = 1 - Math.min(1, Math.min(...hunted.map((h) => h.d)) / 400);
+  const beat = (0.5 + 0.5 * Math.sin(time * (5 + 9 * near))) ** 1.5;
+  g.save();
+  g.lineCap = 'butt';
+  for (const [width, alpha] of [[14, 0.16 + 0.22 * beat], [5, 0.45 + 0.55 * beat]]) {
+    g.strokeStyle = `rgba(${RED}, ${alpha.toFixed(2)})`;
+    g.lineWidth = width;
+    g.beginPath();
+    g.arc(R, R, R - 3 - width * 0.25, 0, Math.PI * 2);
+    g.stroke();
+  }
+  g.fillStyle = `rgb(${RED})`;
+  g.strokeStyle = 'rgba(10, 12, 18, 0.9)';
+  g.lineWidth = 1.5;
+  for (const { a, d } of hunted) {
+    const size = 11 + 7 * (1 - Math.min(1, d / 400));
+    g.save();
+    g.translate(R + Math.cos(a) * (R - 2), R + Math.sin(a) * (R - 2));
+    g.rotate(a);
+    g.beginPath();
+    g.moveTo(1, -size * 0.75);
+    g.lineTo(1, size * 0.75);
+    g.lineTo(-size, 0);
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
   g.restore();
 }
 

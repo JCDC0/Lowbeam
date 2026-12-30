@@ -18,6 +18,7 @@ export const WARP_SPLIT = 0.22;
  */
 export const WARP_SPECS = {
   shockwave: { life: 1, width: 1.7, spread: 0.13, push: -0.085, light: 1, defaultSize: 22 },
+  pulse: { life: 0.5, width: 1.1, spread: 0.1, push: -0.1, light: 1.2, defaultSize: 6 },
   blast: { life: 0.42, width: 1.3, spread: 0.12, push: -0.05, light: 0.7, defaultSize: 8 },
   jam: { life: 0.5, width: 2.4, spread: 0, push: 0.04, light: 0, defaultSize: 7 },
   suck: { life: 0.7, width: 1.5, spread: 0.12, push: 0.1, light: 0.8, defaultSize: 7 },
@@ -36,9 +37,9 @@ const EPS = 1e-9;
 /**
  * @typedef {keyof typeof WARP_SPECS} WarpKind
  * @typedef {{ x: number, y?: number, z: number }} FollowTarget
- * @typedef {{ size?: number, follow?: FollowTarget | null, scale?: number, life?: number }} WarpOptions
+ * @typedef {{ size?: number, follow?: FollowTarget | null, scale?: number, life?: number, wait?: number, run?: { x: number, z: number } | null }} WarpOptions
  * @typedef {{ x: number, y: number, z: number, r: number, width: number, push: number, split: number, light: number }} WarpItem
- * @typedef {{ kind: WarpKind, size: number, follow: FollowTarget | null, scale: number, thin: number, age: number, life: number, item: WarpItem }} WarpSlot
+ * @typedef {{ kind: WarpKind, size: number, follow: FollowTarget | null, scale: number, thin: number, age: number, life: number, run: { x: number, z: number } | null, item: WarpItem }} WarpSlot
  */
 
 /** How far a shockwave's front has run at `k` (0 to 1) of its life, as a share of the whole way: out fast, then ever slower. @param {number} k */
@@ -90,7 +91,7 @@ export class Warps {
   }
 
   /**
-   * Starts a warp at `(x, y, z)`. A shockwave has a second, thinner front behind the first.
+   * Starts a warp at `(x, y, z)`, `wait` s from now, that moves on at `run` m/s. A shockwave has a second, thinner front behind the first.
    * @param {WarpKind} kind
    * @param {number} x
    * @param {number} y
@@ -110,7 +111,8 @@ export class Warps {
         follow: f || null,
         scale: scale * (echo ? ECHO.push : 1),
         thin: echo ? ECHO.width : 1,
-        age: echo ? -ECHO.delay : 0,
+        age: echo ? -ECHO.delay : -Math.max(0, finite(o.wait, 0)),
+        run: o.run ?? null,
         life: Math.max(0.05, finite(o.life, spec.life)),
         item: { x: finite(f?.x, finite(x, 0)), y: finite(f?.y, finite(y, 0)), z: finite(f?.z, finite(z, 0)), r: 0, width: spec.width, push: 0, split: 0, light: 0 },
       });
@@ -134,6 +136,9 @@ export class Warps {
         if (Number.isFinite(follow.x)) item.x = follow.x;
         if (Number.isFinite(follow.y)) item.y = /** @type {number} */ (follow.y);
         if (Number.isFinite(follow.z)) item.z = follow.z;
+      } else if (slot.run) {
+        item.x += slot.run.x * stepDt;
+        item.z += slot.run.z * stepDt;
       }
       this._slots[write++] = slot;
     }

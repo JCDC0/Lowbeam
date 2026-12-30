@@ -452,7 +452,7 @@ export class TrafficSim {
     this.playerHits = [];
     this.civilWrecks = 0;
     /** @type {string[]} */
-    /** The car of GHOST SIGNAL: moves like a player, `until` a time, and the lanes that lead to it. @type {any} */
+    /** What the police take for the player while STEALTH hides them: moves like a player, `until` a time, `shown` if one sees it, and the lanes that lead to it. @type {any} */
     this.ghost = null;
     /** The same cars themselves, for what they lose; the Drive empties it. @type {Agent[]} */
     this.fallen = [];
@@ -1127,12 +1127,19 @@ export class TrafficSim {
   }
 
   /**
-   * GHOST SIGNAL: the nearest of the player's pursuers go after a car that is not there. The Drive moves it (`ghost`).
-   * @param {{ x: number, z: number }} player @param {number} time seconds @param {number} cars
+   * STEALTH: whoever is not nearer than `near` m loses the player and goes after a car that is not there, for as long as this is called. The Drive moves that
+   * car (`ghost`). True when a police car or a racer is so near that it sees them.
+   * @param {{ x: number, z: number }} player @param {number} near
    */
-  haunt(player, time, cars) {
-    this.ghost = { ...player, until: this.time + time, goals: [] };
-    this.unitsNear(player, 300).filter(({ agent: a }) => a.pursuit && a.mode === 'drive').slice(0, cars).forEach(({ agent: a }) => (a.ghostUntil = this.time + time));
+  veil(player, near) {
+    let seen = false;
+    for (const a of this.agents) {
+      if (!isUnit(a.kind) && !this.isRival(a) && !a.hunts) continue;
+      const sees = near > 0 && a.mode !== 'wreck' && Math.hypot(a.x - player.x, a.z - player.z) <= near;
+      seen ||= sees;
+      a.ghostUntil = sees ? 0 : this.time + 0.2;
+    }
+    return seen;
   }
 
   /** @param {Agent} a */

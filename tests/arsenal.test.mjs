@@ -24,15 +24,15 @@ function findRacerId(want, forbid = [], start = 1) {
   throw new Error(`no racer id with ${want}`);
 }
 
-const EMP_ID = findRacerId('emp', ['chain', 'shockwave', 'scrap', 'jammer', 'turbo']);
-const SW_ID = findRacerId('shockwave', ['emp', 'chain', 'scrap', 'jammer', 'turbo']);
-const MINE_ID = findRacerId('mine', ['emp', 'chain', 'shockwave', 'scrap', 'oil', 'jammer']);
-const MINE_ID2 = findRacerId('mine', ['emp', 'chain', 'shockwave', 'scrap', 'oil', 'jammer'], MINE_ID + 1);
-const TURBO_ID = findRacerId('turbo', ['emp', 'chain', 'shockwave', 'scrap', 'oil', 'mine']);
-const OIL_ID = findRacerId('oil', ['emp', 'chain', 'shockwave', 'scrap', 'mine', 'turbo']);
-const JAM_ID = findRacerId('jammer', ['emp', 'chain', 'shockwave', 'scrap', 'oil', 'mine']);
-const CHAIN_ID = findRacerId('chain', ['emp', 'shockwave', 'scrap', 'jammer', 'turbo']);
-const SCRAP_ID = findRacerId('scrap', ['emp', 'chain', 'shockwave', 'jammer', 'turbo']);
+const EMP_ID = findRacerId('emp', ['chain', 'shockwave', 'pulse', 'jammer', 'turbo']);
+const SW_ID = findRacerId('shockwave', ['emp', 'chain', 'pulse', 'jammer', 'turbo']);
+const MINE_ID = findRacerId('mine', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'jammer']);
+const MINE_ID2 = findRacerId('mine', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'jammer'], MINE_ID + 1);
+const TURBO_ID = findRacerId('turbo', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'mine']);
+const OIL_ID = findRacerId('oil', ['emp', 'chain', 'shockwave', 'pulse', 'mine', 'turbo']);
+const JAM_ID = findRacerId('jammer', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'mine']);
+const CHAIN_ID = findRacerId('chain', ['emp', 'shockwave', 'pulse', 'jammer', 'turbo']);
+const PULSE_ID = findRacerId('pulse', ['emp', 'chain', 'shockwave', 'jammer', 'turbo']);
 
 function makePlayer(over = {}) {
   return { x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, ...over };
@@ -455,26 +455,24 @@ test('police stun mines obey heat, slot, 45 m or 1.2 s rule, cap, cooldown and p
   assert.equal(resume.view.threat?.kind, 'emp');
 });
 
-test('police Rhino shockwave requires heat 5, side or bumper slot, 0.7 s charge, 12 m and 16 s cd', () => {
+test('police Rhino shockwave requires heat 5 and 13 m, breaks after 0.45 s or as the player leaves, reaches 18 m and rests 16 s', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
   const rhino = (over = {}) => makeCar('r1', { kind: 'police-heavy', slot: 'door', x: -6, z: 0, yaw: 0, ...over });
 
   assert.equal(a.step(dt, makeScene({ heat: 4, cars: [rhino()] })).view.threat, null);
-  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ slot: 'front' })] })).view.threat, null);
-  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ slot: 'row' })] })).view.threat, null);
   assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ kind: 'police' })] })).view.threat, null);
-  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ x: -13 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ heat: 5, cars: [rhino({ x: -13.5 })] })).view.threat, null);
 
   const charge = a.step(dt, makeScene({ heat: 5, cars: [rhino()] }));
   assert.equal(charge.view.threat?.kind, 'shockwave');
   assert.equal(charge.view.threat?.from, 'r1');
   assert.equal(charge.view.threat?.by, 'police');
 
-  const blast = stepFor(a, 0.7, dt, () => makeScene({ heat: 5, cars: [rhino()] }));
+  const blast = stepFor(a, 0.45, dt, () => makeScene({ heat: 5, cars: [rhino()] }));
   const push = blast.effects.find((e) => e.type === 'playerPush');
   assert.ok(push && push.by === 'police');
-  near(push.dvx, 6, 1e-6);
+  near(push.dvx, 8, 1e-6);
   near(push.dvz, 0, 1e-6);
   assert.equal(blast.view.threat, null);
 
@@ -495,7 +493,7 @@ test('police Rhino shockwave requires heat 5, side or bumper slot, 0.7 s charge,
 });
 
 test('racerKit deals two distinct weapons across all eight and racer EMP checks hostility, range, cone, lock, stall, break and rest', () => {
-  assert.deepEqual(RACER_WEAPONS.list, ['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'chain', 'scrap']);
+  assert.deepEqual(RACER_WEAPONS.list, ['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'chain', 'pulse']);
   const counts = Object.fromEntries(RACER_WEAPONS.list.map((w) => [w, 0]));
   for (let id = 0; id < 200; id++) {
     const kit = racerKit(id);
@@ -547,21 +545,21 @@ test('racerKit deals two distinct weapons across all eight and racer EMP checks 
   assert.equal(a.step(0.3, makeScene({ chase: null, cars: [empRacer()] })).view.threat?.by, 'racer');
 });
 
-test('racer shockwave triggers at 10 m, charges 0.6 s, pushes 6 m/s within 12 m and rests 16 s', () => {
+test('racer shockwave triggers at 13 m, charges 0.45 s, pushes 8 m/s within 18 m and rests 16 s', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
   const swRacer = (over = {}) => makeRacer(SW_ID, { x: -10, z: 0, yaw: 0, hostile: 25, ...over });
 
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [swRacer({ x: -10.5 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ chase: null, cars: [swRacer({ x: -13.5 })] })).view.threat, null);
   const start = a.step(dt, makeScene({ chase: null, cars: [swRacer()] }));
   assert.equal(start.view.threat?.kind, 'shockwave');
   assert.equal(start.view.threat?.by, 'racer');
   assert.ok(start.effects.some((e) => e.type === 'fx' && e.kind === 'shockwaveCharge' && e.by === 'racer'));
 
-  const blast = stepFor(a, 0.62, dt, () => makeScene({ chase: null, cars: [swRacer({ x: -12 })] }));
+  const blast = stepFor(a, 0.47, dt, () => makeScene({ chase: null, cars: [swRacer({ x: -12 })] }));
   const push = blast.effects.find((e) => e.type === 'playerPush');
   assert.ok(push && push.by === 'racer');
-  near(push.dvx, 6, 1e-6);
+  near(push.dvx, 8, 1e-6);
   near(push.dvz, 0, 1e-6);
 
   const cd = stepFor(a, 15.8, 0.1, () => makeScene({ chase: null, cars: [swRacer()] }));
@@ -570,7 +568,7 @@ test('racer shockwave triggers at 10 m, charges 0.6 s, pushes 6 m/s within 12 m 
 
   a.reset();
   a.step(dt, makeScene({ chase: null, cars: [swRacer()] }));
-  const escaped = stepFor(a, 0.65, dt, () => makeScene({ chase: null, player: makePlayer({ x: 3, z: 0 }), cars: [swRacer()] }));
+  const escaped = stepFor(a, 0.65, dt, () => makeScene({ chase: null, player: makePlayer({ x: 9, z: 0 }), cars: [swRacer()] }));
   assert.equal(escaped.effects.filter((e) => e.type === 'playerPush').length, 0);
 });
 
@@ -1065,38 +1063,38 @@ test('racer chain locks 1.4 s within 45 m any side, stalls 1.2 s, jumps 14 m, hi
   assert.equal(stalls[1].time, 1.2);
 });
 
-test('racer scrap checks 6..25 m 20 deg cone, rattles 0.8 s, deals 5% hull + push and rests 16 s', () => {
+test('racer pulse checks 6..26 m 22 deg cone, charges 0.45 s, deals 4% hull + push and rests 16 s', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
-  const r = (over = {}) => makeRacer(SCRAP_ID, { x: 0, z: -15, yaw: 0, hostile: 25, ...over });
-  const rad22 = (22 * Math.PI) / 180;
+  const r = (over = {}) => makeRacer(PULSE_ID, { x: 0, z: -15, yaw: 0, hostile: 25, ...over });
+  const wide = (24 * Math.PI) / 180;
 
   assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ z: -5 })] })).view.threat, null);
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ z: -26 })] })).view.threat, null);
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ x: Math.sin(rad22) * 15, z: -Math.cos(rad22) * 15 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ z: -27 })] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ x: Math.sin(wide) * 15, z: -Math.cos(wide) * 15 })] })).view.threat, null);
 
   const start = a.step(dt, makeScene({ chase: null, cars: [r()] }));
-  assert.equal(start.view.threat?.kind, 'scrap');
-  assert.ok(start.effects.some((e) => e.type === 'fx' && e.kind === 'scrapCharge' && e.by === 'racer'));
+  assert.equal(start.view.threat?.kind, 'pulse');
+  assert.ok(start.effects.some((e) => e.type === 'fx' && e.kind === 'pulseCharge' && e.by === 'racer'));
 
-  const hit = stepFor(a, 0.82, dt, () => makeScene({ chase: null, cars: [r()] }));
-  const scrap = hit.effects.find((e) => e.type === 'playerScrap');
-  assert.ok(scrap && scrap.hull === 0.05 && scrap.by === 'racer');
-  near(Math.hypot(scrap.dvx, scrap.dvz), 6, 1e-6);
+  const hit = stepFor(a, 0.47, dt, () => makeScene({ chase: null, cars: [r()] }));
+  const pulse = hit.effects.find((e) => e.type === 'playerPulse');
+  assert.ok(pulse && pulse.hull === 0.04 && pulse.by === 'racer');
+  near(Math.hypot(pulse.dvx, pulse.dvz), 9, 1e-6);
 
   const resting = stepFor(a, 15.8, 0.1, () => makeScene({ chase: null, cars: [r()] }));
   assert.equal(resting.view.threat, null);
-  assert.equal(a.step(0.3, makeScene({ chase: null, cars: [r()] })).view.threat?.kind, 'scrap');
+  assert.equal(a.step(0.3, makeScene({ chase: null, cars: [r()] })).view.threat?.kind, 'pulse');
 });
 
 test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps parity across new racer weapons', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
   const chainR = makeRacer(CHAIN_ID, { x: 20, z: 0, yaw: 0, hostile: 25 });
-  const scrapR = makeRacer(SCRAP_ID, { x: 0, z: -12, yaw: 0, hostile: 25 });
-  const first = a.step(dt, makeScene({ chase: null, cars: [chainR, scrapR] }));
+  const pulseR = makeRacer(PULSE_ID, { x: 0, z: -12, yaw: 0, hostile: 25 });
+  const first = a.step(dt, makeScene({ chase: null, cars: [chainR, pulseR] }));
   assert.equal(first.view.threat?.kind, 'chain');
-  assert.equal(first.view.charges.filter((c) => c.kind === 'chain' || c.kind === 'scrap').length, 1);
+  assert.equal(first.view.charges.filter((c) => c.kind === 'chain' || c.kind === 'pulse').length, 1);
 
   a.reset();
   a.run = { ...noMods(), mirror: 10 };
@@ -1106,12 +1104,12 @@ test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps 
 
   a.reset();
   a.run = { ...noMods(), mirror: 10 };
-  const refScrap = stepFor(a, 0.85, dt, () => makeScene({ chase: null, cars: [scrapR] }));
-  assert.ok(refScrap.effects.some((e) => e.type === 'push' && e.id === SCRAP_ID && e.by === 'player'));
-  assert.equal(refScrap.effects.filter((e) => e.type === 'playerScrap').length, 0);
+  const refPulse = stepFor(a, 0.85, dt, () => makeScene({ chase: null, cars: [pulseR] }));
+  assert.ok(refPulse.effects.some((e) => e.type === 'push' && e.id === PULSE_ID && e.by === 'player'));
+  assert.equal(refPulse.effects.filter((e) => e.type === 'playerPulse').length, 0);
 
   a.reset();
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [{ ...chainR, fooled: true }, { ...scrapR, fooled: true }] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ chase: null, cars: [{ ...chainR, fooled: true }, { ...pulseR, fooled: true }] })).view.threat, null);
 
   function timings(stepDt) {
     const ar = new Arsenal();
@@ -1131,27 +1129,26 @@ test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps 
     }
     ar.reset();
     for (let i = 0; i < n; i++) {
-      for (const e of ar.step(stepDt, makeScene({ chase: null, cars: [scrapR] })).effects) {
-        if (e.type === 'playerScrap' && !out.scrapHit) out.scrapHit = (i + 1) * stepDt;
+      for (const e of ar.step(stepDt, makeScene({ chase: null, cars: [pulseR] })).effects) {
+        if (e.type === 'playerPulse' && !out.pulseHit) out.pulseHit = (i + 1) * stepDt;
       }
     }
     return out;
   }
   const t30 = timings(1 / 30);
   const t144 = timings(1 / 144);
-  for (const k of ['turbo_burst', 'turbo_tired', 'chainHit', 'scrapHit']) {
+  for (const k of ['turbo_burst', 'turbo_tired', 'chainHit', 'pulseHit']) {
     assert.ok(t30[k] && t144[k], `missing ${k}`);
     assert.ok(Math.abs(t30[k] - t144[k]) <= 1 / 30 + 1e-4, `${k}: 30fps=${t30[k]} 144fps=${t144[k]}`);
   }
 });
 
 /** Fires one weapon at some cars at a police heat and returns what it did. */
-function shoot(id, { level = 1, heat = 5, cars = [], wrecks = 0, run = null, seconds = 1.2 } = {}) {
+function shoot(id, { level = 1, heat = 5, cars = [], run = null, seconds = 1.2 } = {}) {
   const a = new Arsenal();
   a.equip([{ id, level }, null, null, null, null]);
   a.run = run;
   a.bars = 3;
-  for (let i = 0; i < wrecks; i++) a.wrecked();
   const effects = [];
   for (let i = 0; i < seconds * 60; i++) effects.push(...a.step(1 / 60, makeScene({ heat, chase: heat ? 'pursuit' : null, chaseTime: 0, fire: [i === 0, false, false, false, false], cars })).effects);
   const hits = (type) => effects.filter((e) => e.type === type && e.by === 'player');
@@ -1184,26 +1181,68 @@ test('RADIO BURST grows with the heat, in width and in harm, and leaves civilian
   assert.equal(shoot('radio', { cars: ring }).a.bars, 1.5);
 });
 
-test('SCRAP STORM fires what the last wrecks left, once', () => {
-  const cars = [makeCar('ahead', { kind: 'police', x: 0, z: 20 }), makeCar('beside', { kind: 'police', x: 15, z: 2 }), makeCar('far', { kind: 'police', x: 0, z: 50 })];
-  assert.deepEqual(shoot('scrap', { cars }).hurt, [28]);
-  assert.deepEqual(shoot('scrap', { cars, wrecks: 3 }).hurt, [55]);
-  assert.deepEqual(shoot('scrap', { cars, wrecks: 9 }).hurt, [64], 'four at level 1');
-  assert.equal(shoot('scrap', { cars, wrecks: 3 }).a.wrecks.length, 0);
-  const old = new Arsenal();
-  old.wrecked();
-  old.step(WEAPONS.scrap.fresh + 1, makeScene());
-  assert.equal(old.wrecks.length, 0, 'too long ago');
+test('a shockwave catches a player who drives past at speed, and none starts that would come too late', () => {
+  const dt = 1 / 60;
+  const pass = (/** @type {number} */ rel, /** @type {string} */ who) => {
+    const a = new Arsenal();
+    const v = 40;
+    const car = who === 'police' ? makeCar('r1', { kind: 'police-heavy', x: 3, z: 0, yaw: 0, vz: v }) : makeRacer(SW_ID, { x: 3, z: 0, yaw: 0, hostile: 25, vz: v });
+    const out = [];
+    for (let i = 0; i < 120; i++) {
+      const t = i * dt;
+      const res = a.step(dt, makeScene({ heat: 5, chase: who === 'police' ? 'pursuit' : null, chaseTime: 99, player: makePlayer({ x: 0, z: -20 + (v + rel) * t, vz: v + rel, speed: v + rel }), cars: [{ ...car, z: v * t }] }));
+      out.push(...res.effects);
+    }
+    return { charged: out.some((e) => e.type === 'fx' && e.kind === 'shockwaveCharge'), hit: out.some((e) => e.type === 'playerPush') };
+  };
+  for (const who of ['police', 'racer']) {
+    for (const rel of [8, 15, 25, 35, 45]) assert.deepEqual(pass(rel, who), { charged: true, hit: true }, `${who} passed at ${rel} m/s`);
+    const fast = pass(110, who);
+    assert.ok(!fast.charged || fast.hit, 'never charged for nothing');
+  }
 });
 
-test('GHOST SIGNAL asks for a car a heat level, helicopters from level 4', () => {
-  assert.deepEqual(shoot('ghost', { heat: 5 }).a.haunt, { time: 5, cars: 5, helis: false });
-  assert.deepEqual(shoot('ghost', { heat: 2, level: 4 }).a.haunt, { time: 8, cars: 4, helis: true });
+test('PULSE WAVE throws what is in front down the road and clears the mines there', () => {
+  const cars = [makeCar('ahead', { kind: 'police', x: 1, z: 20 }), makeCar('beside', { kind: 'police', x: 15, z: 2 }), makeCar('behind', { kind: 'police', x: 0, z: -9 }), makeCar('far', { kind: 'police', x: 0, z: 34 }), makeCar('civil', { unit: false, kind: 'sedan', x: -1, z: 10 })];
+  const { hits } = shoot('pulse', { cars });
+  assert.deepEqual(hits('push').map((e) => [e.id, e.damage]), [['ahead', 32], ['civil', 0]]);
+  const [cop, civil] = hits('push');
+  assert.ok(cop.dvz > 8 && cop.dvx > 0 && civil.dvz > 5 && civil.dvx < 0, 'forward, each to its side');
+  assert.equal(shoot('pulse', { cars: [makeCar('far', { kind: 'police', x: 0, z: 44 })], level: 5 }).hurt[0], 62);
+  const a = new Arsenal();
+  a.equip([{ id: 'pulse', level: 1 }, null, null, null, null]);
+  a.bars = 3;
+  const mine = (/** @type {number} */ z) => ({ x: 0, z, age: 1, armed: true, by: /** @type {const} */ ('police') });
+  a._policeMines = [mine(15), mine(-15)];
+  a.step(1 / 60, makeScene({ fire: [true, false, false, false, false], chase: 'pursuit', chaseTime: 0 }));
+  assert.deepEqual(a._policeMines.map((m) => m.z), [-15]);
+});
+
+test('FLAMETHROWER burns who is in front for as long as it lasts, and a while after; a racer brakes once', () => {
+  const cars = [makeCar('front', { kind: 'police', x: 0, z: 9 }), makeCar('side', { kind: 'police', x: 9, z: 2 }), makeRacer(77, { x: 1, z: 12 })];
+  const on = shoot('flame', { cars, seconds: 2.4 });
+  const sum = (/** @type {any} */ r, /** @type {any} */ id) => r.hits('damage').filter((/** @type {any} */ e) => e.id === id).reduce((/** @type {number} */ s, /** @type {any} */ e) => s + e.damage, 0);
+  assert.ok(Math.abs(sum(on, 'front') - WEAPONS.flame.dps * 2.4) < 6, `${sum(on, 'front')}`);
+  assert.equal(sum(on, 'side'), 0);
+  assert.equal(on.hits('slow').length, 1);
+  const after = shoot('flame', { cars, seconds: 7 });
+  const burnt = sum(after, 'front') - WEAPONS.flame.dps * 2.4;
+  assert.ok(Math.abs(burnt - WEAPONS.flame.after * WEAPONS.flame.afterDps) < 7, `${burnt}`);
+  assert.ok(!after.a.flaming.on && !after.a.flaming.cars.size);
+});
+
+test('STEALTH hides from a distance at first, wholly from level 3 on, and with a ghost car from level 4 on', () => {
+  const at = (/** @type {number} */ level) => shoot('ghost', { level }).a;
+  assert.deepEqual(at(1).haunt, { time: 6, decoy: false });
+  assert.deepEqual(at(4).haunt, { time: 9, decoy: true });
+  assert.deepEqual([1, 2, 3, 4, 5].map((l) => at(l).stealth?.near), [18, 13, 0, 0, 0]);
+  assert.deepEqual([1, 5].map((l) => at(l).stealth?.bonus), [1.5, 2.5]);
+  assert.equal(shoot('ghost', { seconds: 6.2 }).a.stealth, null);
 });
 
 test('no shot gives back more than half of what it costs', () => {
   const run = { spark: 0.4, range: 1.24, time: 1.3, enemy: 0.08 };
-  for (const [id, level] of [['emp', 5], ['chain', 5], ['shockwave', 5], ['radio', 5], ['scrap', 5]]) {
+  for (const [id, level] of [['emp', 5], ['chain', 5], ['shockwave', 5], ['radio', 5], ['pulse', 5], ['flame', 5]]) {
     const { a } = shoot(id, { level, run, cars: row(3, 6) });
     assert.ok(3 - a.bars >= WEAPONS[id].cost / 2 - 1e-9, `${id}: ${3 - a.bars}`);
   }

@@ -4,7 +4,7 @@
  * start at CHUO-DORI, stacked projecting neon signs every 22 m, orange/red food tents (`tent`),
  * overhead wire bundles every 18 m over side streets only, claw machine rows before shops,
  * slanted scooter rows, grills, gas tanks, and loose props. Clear of lanes, turns, crossings,
- * `pit-chuo-2`, HANBIT SQUARE (`meet-hanbit`), and the screen building keep disc (16 m).
+ * `pit-chuo-1`, HANBIT SQUARE (`meet-hanbit`), and the screen building keep disc (16 m).
  */
 
 import { makeRng } from '../../core/rng.js';
@@ -46,11 +46,11 @@ function inKeep(quarter, x, z, pad = 0) {
 }
 
 /**
- * Checks whether `(x, z)` is within `dist` m of `pit-chuo-2`.
+ * Checks whether `(x, z)` is within `dist` m of `pit-chuo-1`.
  * @param {import('../ground.js').Ground} ground @param {number} x @param {number} z @param {number} [dist]
  */
 function nearPit(ground, x, z, dist = 18) {
-  const pit = ground.lots.find((l) => l.lot.id === 'pit-chuo-2');
+  const pit = ground.lots.find((l) => l.lot.id === 'pit-chuo-1');
   return !!pit && Math.hypot(x - pit.cx, z - pit.cz) < dist;
 }
 

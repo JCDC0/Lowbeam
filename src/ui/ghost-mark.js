@@ -1,5 +1,5 @@
 /**
- * The mark of GHOST SIGNAL's car on both maps: a pale outline of a car's arrow in a ring that blinks, with one that lags behind it.
+ * The mark of STEALTH's ghost car on both maps: a pale outline of a car's arrow in a ring that blinks, with one that lags behind it.
  * @param {CanvasRenderingContext2D} g moved to its place @param {number} yaw as the canvas turns, 0 to the right @param {number} size pixels @param {number} time seconds
  */
 export function ghostMark(g, yaw, size, time) {

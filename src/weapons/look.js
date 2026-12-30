@@ -59,8 +59,8 @@ export const FX = {
   /** Air that a police car or a racer sucks in before its shockwave breaks. */
   charge: {
     radius: 7,
-    life: 0.7,
-    racerLife: 0.6,
+    life: 0.45,
+    racerLife: 0.45,
     haze: { puffs: 34, alpha: 0.5 },
     bare: { puffs: 44, alpha: 0.6 },
   },
@@ -261,13 +261,13 @@ export function chargeBarStates(bars, max = 3) {
 
 /**
  * Threat label naming the incoming attack type and attacker.
- * @param {{ kind: 'emp' | 'shockwave' | 'chain' | 'scrap', by?: 'police' | 'racer' }} threat
- * @returns {'POLICE EMP' | 'RACER EMP' | 'RACER CHAIN' | 'RACER SCRAP' | 'SHOCKWAVE'}
+ * @param {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse', by?: 'police' | 'racer' }} threat
+ * @returns {'POLICE EMP' | 'RACER EMP' | 'RACER CHAIN' | 'RACER PULSE' | 'SHOCKWAVE'}
  */
 export function threatLabel(threat) {
   if (threat.kind === 'shockwave') return 'SHOCKWAVE';
   if (threat.kind === 'chain') return 'RACER CHAIN';
-  if (threat.kind === 'scrap') return 'RACER SCRAP';
+  if (threat.kind === 'pulse') return 'RACER PULSE';
   return threat.by === 'racer' ? 'RACER EMP' : 'POLICE EMP';
 }
 

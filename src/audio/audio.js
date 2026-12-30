@@ -658,7 +658,7 @@ export class AudioSystem {
    * `f.sirens` are the police sirens heard this frame and `f.rotor` the helicopter (siren.js);
    * `f.pursuit` says the police are after the player, for the music.
    * `f.horns` and `f.screeches` are the civilians' horns and tires since the last frame (manners.js).
-   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, plankTicks?: number, oilPour?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null, fall?: { d: number, seen?: boolean } | null }} f
+   * @param {{ dt: number, state: any, spec: any, boost: number, view: string, env: { forest: number, town: number, water: number, bore?: number }, pad: boolean, humDist?: number, lampTicks?: number, plankTicks?: number, oilPour?: boolean, flaming?: boolean, jamming?: boolean, mountain?: boolean, rival?: number, rally?: boolean, traffic?: any[], sirens?: (ReturnType<typeof import('./siren.js').sirenVoices>[number] & { d?: number, seen?: boolean })[], rotor?: { rate: number, gain: number }, pursuit?: boolean, horns?: import('../traffic/manners.js').Horn[], screeches?: import('../traffic/manners.js').Screech[], weather?: number, wet?: number, underRoof?: boolean, fires?: import('./damage-sounds.js').Source[], wrecks?: { x: number, z: number, speed: number }[], rub?: import('./contact-sounds.js').Rub | null, fall?: { d: number, seen?: boolean } | null }} f
    * @param {number} [at]
    */
   update(f, at) {
@@ -694,6 +694,7 @@ export class AudioSystem {
     for (const k of f.screeches || []) this.screech(k, s, t, wet);
     this.damage?.update(s, f.fires || [], f.wrecks || [], t);
     this.contacts?.rub(f.rub ?? null, f.dt, t);
+    if (f.flaming !== undefined) this.weapons?.setLoop('flame', 'flameJet', !!f.flaming, t, 0.2);
     if (f.oilPour !== undefined) this.weapons?.setLoop('oil', 'oilTrail', !!f.oilPour, t, 0.08);
     if (f.jamming !== undefined) this.weapons?.setLoop('jammer', 'jammer', !!f.jamming, t, 0.08);
 
@@ -1165,7 +1166,7 @@ export class AudioSystem {
 
   /**
    * Weapon effects played through `WeaponSounds` and the shared room.
-   * @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'tesla' | 'dump' | 'oil' | 'radio' | 'ghost' | 'scrap' | 'scrapRattle' | 'jammer' | 'racerJam'} kind
+   * @param {'emp' | 'shockwave' | 'mineDrop' | 'mine' | 'tesla' | 'dump' | 'oil' | 'radio' | 'ghost' | 'pulse' | 'jammer' | 'racerJam'} kind
    * @param {number} [at] @param {import('./weapon-sounds.js').WeaponOpts} [opts]
    */
   weapon(kind, at, opts = {}) {

@@ -1,5 +1,5 @@
 /**
- * The car of GHOST SIGNAL as one sees it: the player's own car as a phantom, bright at its edges and dark within, with two weaker copies
+ * The ghost car of STEALTH as one sees it: the player's own car as a phantom, bright at its edges and dark within, with two weaker copies
  * behind it, light trails and a cold light on the road. Where it is and how it breaks up is `ghost-path.js`.
  */
 

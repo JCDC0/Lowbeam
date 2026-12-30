@@ -443,7 +443,7 @@ test('collideWithPlayer records playerHits for live units and ignores destroyed 
   assert.equal(sim.takeEvents().playerHits.length, 0);
 });
 
-test('racer turbo applies pace factor, playerScrap respects force field, straightRoadAhead detects bends and racer oil slips police without credit', () => {
+test('racer turbo applies pace factor, playerPulse respects force field, straightRoadAhead detects bends and racer oil slips police without credit', () => {
   const net = makeNet();
   const sim = makeSim(net);
   const lane = net.lane('two-way', 1, 0);
@@ -468,13 +468,13 @@ test('racer turbo applies pace factor, playerScrap respects force field, straigh
   assert.equal(straightRoadAhead(bentRacer, bendNet, 200, 150), false);
 
   const shielded = { ...makePlayer({ x: 0, z: 0, vx: 0, vz: 0, speed: 0 }), hull: 1, grace: 0, shieldIn: 0, run: { shield: 10, armor: 1 } };
-  applyEffects([{ type: 'playerScrap', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, shielded);
+  applyEffects([{ type: 'playerPulse', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, shielded);
   assert.equal(shielded.hull, 1);
   assert.ok(shielded.shielded > 0);
   assert.equal(shielded.vz, 6);
 
   const unshielded = { ...makePlayer({ x: 0, z: 0, vx: 0, vz: 0, speed: 0 }), hull: 1, grace: 0, shieldIn: 5, run: { shield: 10, armor: 1 } };
-  applyEffects([{ type: 'playerScrap', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, unshielded);
+  applyEffects([{ type: 'playerPulse', x: 0, z: -12, hull: 0.05, dvx: 0, dvz: 6, by: 'racer' }], sim, unshielded);
   assert.ok(Math.abs(unshielded.hull - 0.95) < 1e-6);
 
   applyEffects([{ type: 'turbo', id: 42, phase: 'burst', factor: 1.35, time: 3, by: 'racer' }], sim, unshielded);

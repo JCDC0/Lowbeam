@@ -43,7 +43,8 @@ import {
   oilTrail,
   radioBurst,
   runAll,
-  scrapStorm,
+  flameJet,
+  pulseWave,
   shockwave,
   stopLength,
   threatTick,
@@ -65,7 +66,7 @@ const CHAIN_BANKS = 5;
  */
 export const MIX = {
   empDischarge: [15, 11, 0.4], chainJump: [14, 11, 0.3], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 5.5, 0.15], mineArm: [6, 0, 0],
-  heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], scrapStorm: [8, 8, 0.6],
+  heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], pulseWave: [8, 8, 0.6],
   itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 7, 0.7], itemDeflector: [16, 8, 0.3], itemWelder: [16, 4, 0.4],
   caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 3, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
   cash: [20, 2, 0.15], beepCount: [8, 4, 0.2], beepGo: [8, 5, 0.5], threatTick: [6, 2, 0.05], breakerWood: [0, 6, 0.4], breakerSteel: [0, 6, 0.4], firecrackers: [8, 7, 0.5], n2oOpen: [3, 0, 0], n2oClose: [2, 0, 0],
@@ -120,7 +121,8 @@ export class WeaponSounds {
     for (let j = 0; j < CHAIN_BANKS; j++) add(`chainJump:${j}`, WEAPON_SPECS.chainJump.length, (o) => chainJump(o, sr, 131 + j * 17, j));
     add('radioBurst', WEAPON_SPECS.radioBurst.length, (o) => radioBurst(o, sr, 149));
     add('ghostSignal', WEAPON_SPECS.ghostSignal.length, (o) => ghostSignal(o, sr, 151));
-    add('scrapStorm', WEAPON_SPECS.scrapStorm.length, (o) => scrapStorm(o, sr, 157));
+    add('pulseWave', WEAPON_SPECS.pulseWave.length, (o) => pulseWave(o, sr, 157));
+    add('flameJet', WEAPON_SPECS.flameJet.length, (o) => flameJet(o, sr, 159));
     add('oilTrail', WEAPON_SPECS.oilTrail.length, (o) => oilTrail(o, sr, 163));
     add('heatDump', WEAPON_SPECS.heatDump.length, (o) => heatDump(o, sr, 167));
     add('jammer', WEAPON_SPECS.jammer.length, (o) => jammer(o, sr, 173));
@@ -236,11 +238,11 @@ export class WeaponSounds {
   }
 
   /**
-   * Starts or stops a seamless looping sound (`oilTrail`, `jammer`).
-   * @param {'oil' | 'jammer'} slot @param {string} name @param {boolean} on @param {number} t @param {number} [room]
+   * Starts or stops a seamless looping sound (`oilTrail`, `jammer`, `flameJet`).
+   * @param {'oil' | 'jammer' | 'flame'} slot @param {string} name @param {boolean} on @param {number} t @param {number} [room]
    */
   setLoop(slot, name, on, t, room = 0.08) {
-    const key = slot === 'oil' ? 'oilVoice' : 'jamVoice';
+    const key = slot === 'oil' ? 'oilVoice' : slot === 'flame' ? 'flameVoice' : 'jamVoice';
     const cur = this[key];
     if (on === !!cur) return;
     if (!on && cur) {
@@ -341,14 +343,12 @@ export class WeaponSounds {
       this.play('radioBurst', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.2 });
     } else if (kind === 'ghost') {
       this.play('ghostSignal', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.25 });
-    } else if (kind === 'scrap') {
-      this.play('scrapStorm', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
+    } else if (kind === 'pulse') {
+      this.play('pulseWave', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'oil') {
       this.play('oilTrail', t, { d, pan, seen, room: 0.08 });
     } else if (kind === 'racerJam') {
       this.play('jammer', t, { d, pan, seen, room: 0.12 });
-    } else if (kind === 'scrapRattle') {
-      this.play('mineClunk', t, { d, pan, seen, gain: 0.5, rate: 1.55, room: 0.08 });
     } else if (kind === 'jammer') {
       this.setLoop('jammer', 'jammer', true, t, 0.08);
     }
@@ -398,6 +398,7 @@ export class WeaponSounds {
   stopAll(t) {
     this.setLoop('oil', 'oilTrail', false, t);
     this.setLoop('jammer', 'jammer', false, t);
+    this.setLoop('flame', 'flameJet', false, t);
     this.setLock(false, 0, t);
   }
 }

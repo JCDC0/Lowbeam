@@ -441,7 +441,9 @@ export class Drive {
     this.coughs = 0;
     /** The EMP that holds the player's car: what its fits are made of. @type {{ seed: number, time: number, left: number, cough?: boolean } | null} */
     this.stall = null;
-    /** Where the car of GHOST SIGNAL is. @type {{ lane: any, s: number, speed: number, at: number, from: number, holds: number, side: number } | null} `side` is how far right of its lane it drives (m), `holds` how long it lasts even when it is driven into (s). */
+    /** Whether STEALTH hides the car now, and what the hidden earn, in times. @type {{ hidden: boolean, bonus: number } | null} */
+    this.veiled = null;
+    /** Where the car that the police follow instead is. @type {{ lane: any, s: number, speed: number, at: number, from: number, holds: number, side: number } | null} `side` is how far right of its lane it drives (m), `holds` how long it lasts even when it is driven into (s). */
     this.ghost = null;
     this.sparkTimer = 0;
     /** What the car slides along this frame, for the ear. @type {import('./audio/contact-sounds.js').Rub | null} */
@@ -675,7 +677,7 @@ export class Drive {
     }
     if (out.length && searching && pursuit) out[0].last = { x: pursuit.last.x, z: pursuit.last.z, r: pursuit.last.r };
     const { ghost } = this.traffic;
-    if (ghost) out.push({ kind: 'ghost', x: ghost.x, z: ghost.z, yaw: ghost.yaw });
+    if (ghost?.shown) out.push({ kind: 'ghost', x: ghost.x, z: ghost.z, yaw: ghost.yaw });
     return out;
   }
 
@@ -805,7 +807,7 @@ export class Drive {
       wrecked: happened.civilWrecks,
       destroyed: happened.destroyed,
       hiding: this.hide,
-      bountyScale: this.run.mods.bounty,
+      bountyScale: this.run.mods.bounty * (this.veiled?.hidden ? this.veiled.bonus : 1),
       slack: this.run.mods.bust,
       totaled: s.totaled && s.wreckAge > WRECK_WAIT,
       money: this.money,
@@ -1084,25 +1086,30 @@ export class Drive {
     return true;
   }
 
-  /** GHOST SIGNAL: a car on the police's radar that drives on along the road the player was on. @param {any} s */
+  /** STEALTH: the police follow a car that drives on along the road the player was on; from level 4 on one sees it. @param {any} s */
   stepGhost(s) {
     const { traffic, arsenal } = this;
     if (arsenal.haunt) {
-      const { time, cars, helis } = arsenal.haunt;
+      const { time, decoy } = arsenal.haunt;
       arsenal.haunt = null;
       const on = this.trafficNet.locate(s.x, s.z, s.yaw, s.y + 1, 8) ?? this.trafficNet.lanesAt(s.x, s.z, s.y + 1, 90)[0];
       if (!on) {
         arsenal.takeBack('ghost');
-        this.toast('NO ROAD NEAR FOR A GHOST', 2);
+        this.toast('STEALTH NEEDS A ROAD NEAR', 2);
       } else {
         // In the lane beside the player's, or on a road of one lane beside that: straight ahead one's own car would hide it.
         const beside = this.trafficNet.lanesAt(s.x, s.z, s.y + 1, 6).find(({ lane }) => lane.road === on.lane.road && lane.dir === on.lane.dir && Math.abs(lane.index - on.lane.index) === 1);
         this.ghost = { ...(beside ?? { lane: on.lane, s: on.s }), side: beside ? 0 : GHOST.side, speed: Math.max(25, s.speed), at: traffic.time, from: traffic.time, holds: time * GHOST.holds };
-        traffic.haunt(s, time, cars);
-        if (helis) for (let i = 0; i < this.helisUp; i++) this.helis[i].blindTime = Math.max(this.helis[i].blindTime ?? 0, time);
+        traffic.ghost = { ...s, until: traffic.time + time, goals: [], shown: decoy };
         audio.weapon('ghost');
       }
     }
+    const veil = traffic.ghost && !s.totaled ? arsenal.stealth : null;
+    if (veil) {
+      const seen = traffic.veil(s, veil.near);
+      this.veiled = { hidden: !seen, bonus: veil.bonus };
+      for (let i = 0; i < this.helisUp; i++) this.helis[i].blindTime = Math.max(this.helis[i].blindTime ?? 0, 0.3);
+    } else this.veiled = null;
     const g = this.ghost;
     if (!g || !traffic.ghost) return;
     const dt = traffic.time - g.at;
@@ -1113,11 +1120,17 @@ export class Drive {
     const [turn] = g.lane.ends;
     const next = walkForward(g.lane, g.s, speed * dt, (l) => straightNext(l, this.trafficNet)) ?? (turn && { lane: turn.lane, s: turn.toS });
     const { ghost } = traffic;
-    if (!next || traffic.time > ghost.until || (age > g.holds && traffic.agents.some((a) => traffic.fooled(a) && drivenInto(ghost, a.x, a.z)))) {
+    const over = !veil || traffic.time > ghost.until;
+    if (ghost.shown && (over || (age > g.holds && traffic.agents.some((a) => traffic.fooled(a) && drivenInto(ghost, a.x, a.z))))) {
       this.weaponFx.torn.ball({ x: ghost.x, y: ghost.y, z: ghost.z }, { stall: GHOST.gone, tint: GHOST.tint });
-      this.ghost = traffic.ghost = null;
+      ghost.shown = false;
+    }
+    if (over) {
+      this.ghost = traffic.ghost = this.veiled = null;
       return;
     }
+    // At the end of its road they look for it there.
+    if (!next) return;
     Object.assign(g, next);
     const q = this.trafficNet.sample(g.lane, g.s, { x: 0, z: 0, tx: 0, tz: 1, y: 0 });
     Object.assign(traffic.ghost, { x: q.x - q.tz * g.side, y: q.y, z: q.z + q.tx * g.side, vx: q.tx * speed, vz: q.tz * speed, speed, yaw: Math.atan2(q.tx, q.tz), goals: [{ lane: g.lane, s: g.s }] });
@@ -1192,19 +1205,6 @@ export class Drive {
     }
   }
 
-  /** SCRAP STORM for the eye: panels fly forward, more of them the more wrecks went in. @param {any} s @param {number} load */
-  throwScrap(s, load) {
-    const [fx, fz] = [Math.sin(s.yaw), Math.cos(s.yaw)];
-    for (let i = 0; i < 6 + 3 * load; i++) {
-      const a = (Math.random() - 0.5) * 0.5;
-      const v = s.speed + 34 + 16 * Math.random();
-      const [vx, vz] = [Math.sin(s.yaw + a) * v, Math.cos(s.yaw + a) * v];
-      this.debris.part('scrap', { x: s.x + fx * 2.6, y: s.y + 0.8, z: s.z + fz * 2.6 }, { x: vx, y: 1.5 + 2.5 * Math.random(), z: vz }, { x: 9, y: 6, z: 11 }, 0x5a5f66);
-    }
-    this.bump(5);
-    audio.weapon('scrap');
-  }
-
   /** Drops racer oil trail segments into `OilSlicks` using the same spacing rule as the player's oil trail. @param {number} dt @param {any} a @param {any} e */
   pourRacerOil(dt, a, e) {
     const yaw = a ? a.yaw : e.yaw;
@@ -1223,22 +1223,50 @@ export class Drive {
     this.racerOilRun.set(e.id, rem);
   }
 
-  /** Visual fan of steel and sound when a racer fires scrap. @param {any} s @param {any} racer @param {any} e */
-  throwRacerScrap(s, racer, e) {
-    const yaw = racer ? racer.yaw : 0;
-    const ox = racer ? racer.x : e.x;
-    const oy = racer ? racer.y : s.y;
-    const oz = racer ? racer.z : e.z;
-    const [fx, fz] = [Math.sin(yaw), Math.cos(yaw)];
-    const base = racer ? Math.hypot(racer.vx, racer.vz) : 0;
-    for (let i = 0; i < 9; i++) {
-      const ang = (Math.random() - 0.5) * 0.7;
-      const v = base + 26 + 14 * Math.random();
-      this.debris.part('scrap', { x: ox + fx * 2.3, y: oy + 0.7, z: oz + fz * 2.3 }, { x: Math.sin(yaw + ang) * v, y: 1.4 + 2.2 * Math.random(), z: Math.cos(yaw + ang) * v }, { x: 9, y: 6, z: 11 }, 0x6a6e78);
+  /** PULSE WAVE for the eye and the ear, whoever fires it. @param {any} s @param {any} from @param {any} e */
+  firePulse(s, from, e) {
+    const own = e.by === 'player';
+    const at = own ? s : from ?? { x: e.x, y: s.y, z: e.z, yaw: 0, vx: 0, vz: 0 };
+    const bump = this.weaponFx.fx('pulse', at.x, at.y, at.z, { by: e.by, source: at, size: own ? this.arsenal.num('pulse').range : RACER_WEAPONS.pulse.maxRange });
+    if (own) {
+      this.bump(bump);
+      s.ride.vp += 1.2;
+      audio.weapon('pulse');
+      return;
     }
-    const d = Math.hypot(ox - s.x, oy - s.y, oz - s.z);
-    if (d < 30) this.bump(3.5);
-    audio.weapon('scrap', undefined, { d, pan: panOf(s, ox, oz), seen: this.soundClear(ox, oy, oz, s) });
+    const d = Math.hypot(at.x - s.x, at.y - s.y, at.z - s.z);
+    if (d < 30) this.bump(bump * 0.7);
+    audio.weapon('pulse', undefined, { d, pan: panOf(s, at.x, at.z), seen: this.soundClear(at.x, at.y, at.z, s) });
+  }
+
+  /** The FLAMETHROWER's jet from the front bumper, and fire on whoever it lit. @param {number} dt @param {any} s */
+  stepFlames(dt, s) {
+    const { on, cars } = this.arsenal.flaming;
+    if (!on && !cars.size) return;
+    const { puffs } = this.damageFx;
+    const [fx, fz] = [Math.sin(s.yaw), Math.cos(s.yaw)];
+    if (on) {
+      const { reach } = this.arsenal.num('flame');
+      const life = 0.42;
+      for (this.jetOwed = Math.min(12, (this.jetOwed ?? 0) + dt * 170); this.jetOwed >= 1; this.jetOwed--) {
+        const a = s.yaw + (Math.random() - 0.5) * 0.3;
+        const v = (reach / life) * (0.7 + 0.4 * Math.random());
+        const u = Math.random() * dt;
+        const nose = this.car.spec.length * 0.5 + 0.2;
+        puffs.fire({
+          x: s.x + fx * nose - s.vx * u, y: s.y + 0.55, z: s.z + fz * nose - s.vz * u, vx: s.vx + Math.sin(a) * v, vy: 0.9 + 1.4 * Math.random(), vz: s.vz + Math.cos(a) * v,
+          life: life * (0.75 + 0.4 * Math.random()), w0: 0.28, w1: 2.1, h0: 0.3, h1: 1.9, alpha: 0.9, tint: [1.5, 0.95 + 0.3 * Math.random(), 0.55], groundY: s.y,
+        });
+        if (Math.random() < 0.12) puffs.ember({ x: s.x + fx * (nose + 5), y: s.y + 0.9, z: s.z + fz * (nose + 5), vx: s.vx + Math.sin(a) * v * 0.6, vz: s.vz + Math.cos(a) * v * 0.6 });
+        if (Math.random() < 0.07) puffs.smoke({ x: s.x + fx * (nose + 8), y: s.y + 1.4, z: s.z + fz * (nose + 8), vx: s.vx + Math.sin(a) * v * 0.4, vy: 2, vz: s.vz + Math.cos(a) * v * 0.4, life: 1, s0: 0.8, s1: 3, alpha: 0.35, c0: [0.1, 0.09, 0.09], c1: [0.2, 0.2, 0.2], fire: 1, groundY: s.y });
+      }
+      s.temp = Math.min(TEMP_MAX, s.temp + 1.5 * dt);
+    }
+    for (const a of this.traffic.agents) {
+      if (!cars.has(a.id) || a.fade <= 0 || Math.random() > dt * 26) continue;
+      const along = (Math.random() - 0.5) * a.kind.length * 0.8;
+      puffs.fire({ x: a.x + Math.sin(a.yaw) * along, y: a.y + 0.5 + 0.5 * Math.random(), z: a.z + Math.cos(a.yaw) * along, vx: a.vx * 0.9, vz: a.vz * 0.9, vy: 2.2, life: 0.45, w0: 0.7, w1: 0.4, spread: 0.9, groundY: a.y });
+    }
   }
 
   /** The line of this weapon on the skill bar flashes. @param {import('./weapons/arsenal.js').WeaponId} id */
@@ -1448,7 +1476,7 @@ export class Drive {
     this.nitrousEarn.reset();
     this.nearMissLog.clear();
     this.weaponFx.clear();
-    this.ghost = this.traffic.ghost = null;
+    this.ghost = this.traffic.ghost = this.veiled = null;
     this.ghostView.clear();
     this.weaponView = null;
     this.weaponReasons = [];
@@ -1690,21 +1718,14 @@ export class Drive {
         audio.weapon('radio');
       } else if (e.kind === 'ghost') {
         this.fired('ghost');
-      } else if (e.kind === 'scrap') {
-        if (e.by === 'player') {
-          this.fired('scrap');
-          this.throwScrap(s, e.load ?? 0);
-        } else {
-          const racer = e.from != null ? byId.get(e.from) : null;
-          this.throwRacerScrap(s, racer, e);
-        }
-      } else if (e.kind === 'scrapCharge') {
+      } else if (e.kind === 'pulse') {
+        if (e.by === 'player') this.fired('pulse');
+        this.firePulse(s, e.from != null ? byId.get(e.from) : null, e);
+      } else if (e.kind === 'pulseCharge') {
         const racer = e.from != null ? byId.get(e.from) : null;
-        if (racer) {
-          const ry = racer.y ?? groundAt(e.x, e.z);
-          this.damageFx.scrape(racer.x + Math.sin(racer.yaw) * 2.1, ry + 0.5, racer.z + Math.cos(racer.yaw) * 2.1, racer.vx * 0.4, racer.vz * 0.4);
-          audio.weapon('scrapRattle', undefined, { d: Math.hypot(racer.x - s.x, ry - s.y, racer.z - s.z), pan: panOf(s, racer.x, racer.z), seen: this.soundClear(racer.x, ry, racer.z, s) });
-        }
+        if (racer) this.weaponFx.fx('shockwaveCharge', racer.x, racer.y, racer.z, { by: 'racer', follow: racer });
+      } else if (e.kind === 'flame') {
+        this.fired('flame');
       } else if (e.kind === 'racerOil') {
         const oy = groundAt(e.x, e.z);
         audio.weapon('oil', undefined, { d: Math.hypot(e.x - s.x, oy - s.y, e.z - s.z), pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, oy, e.z, s) });
@@ -1757,7 +1778,7 @@ export class Drive {
     const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
     audio.empLock(!!activeLock, this.arsenal.num('emp').lockTime, activeLock?.progress);
 
-    if (view.threat?.kind === 'emp' || view.threat?.kind === 'chain') {
+    if (view.threat && view.threat.kind !== 'shockwave') {
       this.threatTickTimer -= dt;
       if (this.threatTickTimer <= 0) {
         const freq = (this.threatTone & 1) ? 660 : 880;
@@ -1765,15 +1786,6 @@ export class Drive {
         audio.threatTick(freq);
         const hz = 4 + 6 * Math.min(1, Math.max(0, view.threat.progress));
         this.threatTickTimer = 1 / hz;
-      }
-    } else if (view.threat?.kind === 'scrap') {
-      this.threatTickTimer -= dt;
-      if (this.threatTickTimer <= 0) {
-        const from = byId.get(view.threat.from);
-        const d = from ? Math.hypot(from.x - s.x, from.y - s.y, from.z - s.z) : 12;
-        audio.weapon('scrapRattle', undefined, { d, pan: from ? panOf(s, from.x, from.z) : 0, seen: true });
-        if (from) this.damageFx.scrape(from.x + Math.sin(from.yaw) * 2.1, from.y + 0.5, from.z + Math.cos(from.yaw) * 2.1, from.vx * 0.4, from.vz * 0.4);
-        this.threatTickTimer = 0.16;
       }
     } else {
       this.threatTickTimer = 0;
@@ -1901,7 +1913,7 @@ export class Drive {
     return w;
   }
 
-  /** What is seen of a lock that grows, of FORCE FIELD, MIRROR PAINT and GHOST SIGNAL. @param {number} dt */
+  /** What is seen of a lock that grows, of FORCE FIELD, MIRROR PAINT and STEALTH. @param {number} dt */
   updatePowers(dt) {
     const s = this.car.state;
     const view = this.weaponView;
@@ -1920,8 +1932,9 @@ export class Drive {
     const { mods } = this.run;
     const inside = !this.cut && this.rig.view !== 'chase' && this.rig.view !== 'car';
     this.forceField.update(dt, mods.shield > 0 && !s.totaled, chargeOf(/** @type {any} */ (s).shieldIn ?? 0, mods.shield), this.run.stacks.shield ?? 1, inside);
-    this.paintSheen.update(dt, mods.mirror > 0 && this.arsenal._mirror <= 0 && !s.totaled, !!this.traffic.ghost);
-    this.ghostView.update(dt, this.traffic.ghost, this.car.lerped);
+    this.paintSheen.update(dt, mods.mirror > 0 && this.arsenal._mirror <= 0 && !s.totaled, !!this.veiled);
+    this.car.model.veil(dt, !!this.veiled && !inside, !!this.veiled?.hidden);
+    this.ghostView.update(dt, this.traffic.ghost?.shown ? this.traffic.ghost : null, this.car.lerped);
   }
 
   /** Builds the view object consumed by `WeaponsHud.update`. @param {string} screen */
@@ -2150,6 +2163,7 @@ export class Drive {
         if (pipe) this.oil.drop(pipe.x, s.y, pipe.z, DRIP.r * (0.8 + 0.5 * Math.random()), DRIP.amount, DRIP.hold);
       }
     }
+    this.stepFlames(dt, s);
     const pour = this.arsenal.engine.oil;
     if (pour && !s.air) {
       this.pourRun += s.speed * dt;
@@ -2226,7 +2240,8 @@ export class Drive {
     this.stepFirecrackers(dt, s);
     this.stepSteam(dt, s);
     this.clutterView.update(this.clutter);
-    const found = this.cash.step(dt, this.traffic.groundAt, s, this.traffic.agents, this.traffic.hitWorld, this.run.mods.reach);
+    const picked = this.cash.step(dt, this.traffic.groundAt, s, this.traffic.agents, this.traffic.hitWorld, this.run.mods.reach);
+    const found = this.veiled?.hidden ? Math.round(picked * this.veiled.bonus) : picked;
     this.cashView.update(this.cash);
     this.stepBoxes(dt, s);
     if (found) {
@@ -3000,9 +3015,6 @@ export class Drive {
     for (const h of hunters.list) {
       const a = h.agent;
       a.hostile = Math.max(a.hostile ?? 0, 2);
-      if (h.told || h.age < 1) continue;
-      h.told = true;
-      this.banner('HUNTER', { sub: `${a.kind.name} IS AFTER YOUR ¥${this.bank.carried.toLocaleString('en-US')}`, tone: 'bad', seconds: 3 });
     }
     const busy = !!this.rally || !!this.duel || !!this.races.joined || !!s.totaled || !!this.bay || !!this.reel.on;
     if (!hunters.due(dt, this.bank.carried, busy)) return;
@@ -3287,7 +3299,6 @@ export class Drive {
 
   /** A police car the player took down: what WRECK SCAVENGER finds in it. @param {any} s */
   tookDown(s) {
-    this.arsenal.wrecked();
     const { heal, mend } = this.run.mods;
     if (heal && !s.totaled) {
       s.hull = Math.min(1, s.hull + heal);
@@ -3428,12 +3439,13 @@ export class Drive {
     const { hit, side } = this.blowNow;
     if (!(weapon ? hit > CRASH.weapon || hullLost > CRASH.hull : hit > CRASH.hit)) return;
     if (!fxOn('crash') || s.totaled || s.blown || this.inShot || this.coasting || this.rally || this.reveal.slowing || (/** @type {any} */ (s).grace ?? 0) > 0) return;
-    if (!this.crashCam.start(this.time, s.yaw, side)) return;
+    const rolls = hit > CRASH.over || Math.abs(side) > CRASH.tip;
+    if (!this.crashCam.start(this.time, s.yaw, side, rolls)) return;
     this.shot.end();
     this.airCam.t = this.airCam.over = -1;
     s.hull = Math.max(Math.min(s.hull, CRASH.left), s.hull - CRASH.cost);
-    const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: 'wreck', id: Math.round(this.time * 10) };
-    launch(/** @type {any} */ (body), clamp(hit + 9, 19, 26), this.car.spec.mass, Math.abs(side) > 1.5 ? side : (side < 0 ? -4 : 4), 0);
+    const body = { hop: null, kind: { mass: this.car.spec.mass, height: 1.3 }, mode: rolls ? 'wreck' : 'drive', id: Math.round(this.time * 10) };
+    launch(/** @type {any} */ (body), clamp(hit + 9, 17, 26), this.car.spec.mass, Math.abs(side) > 1.5 ? side : (side < 0 ? -4 : 4), 0);
     s.hop = body.hop;
     this.damageFx.glass(s.x, s.y + 1, s.z, s.vx * 0.4, s.vz * 0.4, 24, s.y);
     this.flash(0.35);
@@ -3443,8 +3455,10 @@ export class Drive {
   stepCrash(dt) {
     if (this.input.pressed('pause')) return 'pause';
     const s = /** @type {any} */ (this.car.state);
-    const scale = this.crashCam.step(dt);
-    if (!scale) {
+    const cam = this.crashCam;
+    const scale = cam.step(dt);
+    if (s.hop?.done) cam.lain += dt;
+    if (!scale || cam.lain > CRASH.lies || (cam.t > CRASH.least && !s.totaled && this.onWheels(s))) {
       this.endCrash();
       return null;
     }
@@ -3470,18 +3484,34 @@ export class Drive {
     return null;
   }
 
-  /** The car stands on its road again, dented and rolling. */
+  /** Whether a thrown car is down again, on its wheels but for a last sway. @param {any} s */
+  onWheels({ hop }) {
+    return !hop || (hop.h < 0.04 && Math.cos(hop.roll) > 0.97 && Math.abs(hop.vr) < 1);
+  }
+
+  /** Whether the car can be driven on from where the crash has left it: on its wheels or about to fall on them, on dry ground, near a road or on a lot, in nothing. @param {any} s */
+  drivable(s) {
+    if (s.hop && (s.hop.done || Math.cos(s.hop.roll) < 0.8)) return false;
+    const { ground } = this.world;
+    if (ground.hf.at(s.x, s.z) < ground.waterLevelAt(s.x, s.z) && s.y < ground.waterLevelAt(s.x, s.z) + 0.3) return false;
+    if (this.colliders.solidAt(s.x, s.z, s.y + 0.6)) return false;
+    const at = ground.at(s.x, s.z, s.y);
+    return !!at.road || !!at.pad || ground.roads.query(s.x, s.z, this.hit, 9, -Infinity, s.y + 1);
+  }
+
+  /** The driver has the car back: as it is if it stands on its wheels, else on its road again, dented and rolling. */
   endCrash() {
     const s = /** @type {any} */ (this.car.state);
     this.crashCam.t = -1;
     this.hud.shot(false);
     if (s.totaled) return;
+    s.grace = CRASH.grace;
+    if (this.drivable(s)) return;
     s.hop = null;
     this.resetToRoad();
     s.vx = Math.sin(s.yaw) * CRASH.roll;
     s.vz = Math.cos(s.yaw) * CRASH.roll;
     s.speed = CRASH.roll;
-    s.grace = CRASH.grace;
   }
 
   /** A jump high enough is watched from beside its landing. @param {any} s */
@@ -3909,7 +3939,7 @@ export class Drive {
       s.wreckAge += dt;
     }
     if (s.hop) {
-      const body = /** @type {any} */ ({ hop: s.hop, mode: 'wreck' });
+      const body = /** @type {any} */ ({ hop: s.hop, mode: s.totaled || (this.crashCam.on && this.crashCam.rolls) ? 'wreck' : 'drive' });
       stepHop(body, dt);
       s.hop = body.hop;
     }
@@ -4221,6 +4251,7 @@ export class Drive {
       this.rivalDistance = near ? near.distance : Infinity;
     }
     this.hud.money(this.money);
+    this.hud.veil(this.veiled);
     this.hud.status({ hull: s.hull, tires: s.tires, engine: s.totaled || (s.blown && s.burn >= BURN_OUT) ? 'dead' : s.ignition ? 'on' : 'off', smoke: /** @type {any} */ (s).smoke, tired: s.tired < 0.99 });
     this.hud.atRisk(this.bank.carried, this.bank.multiplier);
     if (this.canLoadout()) {
@@ -4270,7 +4301,7 @@ export class Drive {
     if (river && river.near < 45) around.water = Math.max(around.water, 0.8 * (1 - river.near / 45));
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
-      humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, jamming: this.jam > 0,
+      humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, flaming: this.arsenal.flaming.on, jamming: this.jam > 0,
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
       sirens, rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,

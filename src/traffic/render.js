@@ -207,7 +207,7 @@ export class TrafficRenderer {
     this.focus = undefined;
     /** Burning cars' lights, nearest first (`DamageFx.fires`). @type {{ x: number, y: number, z: number, power: number }[]} */
     this.fires = [];
-    /** The light of electric arcs (`WeaponEffects.lights`) and of GHOST SIGNAL's car. @type {{ x: number, y: number, z: number, r: number, g: number, b: number }[]} */
+    /** The light of electric arcs (`WeaponEffects.lights`) and of STEALTH's ghost car. @type {{ x: number, y: number, z: number, r: number, g: number, b: number }[]} */
     this.arcs = [];
     this.trails = new LightTrails(RACER_TRAILS * LAMPS);
     this.root.add(this.trails.mesh);

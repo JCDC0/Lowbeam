@@ -794,8 +794,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   right: 3vw;
   top: 4vh;
   font-family: var(--font-display);
-  font-size: clamp(10px, 0.95vw, 13px);
-  letter-spacing: 0.12em;
+  font-size: clamp(18px, 1.85vw, 31px);
+  letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--amber);
@@ -805,9 +805,9 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 #hud .atrisk {
   position: absolute;
   right: 3vw;
-  top: calc(4vh + 2em);
+  top: calc(4vh + clamp(26px, 2.6vw, 44px));
   font-family: var(--font-display);
-  font-size: clamp(8px, 0.72vw, 10px);
+  font-size: clamp(9px, 0.85vw, 13px);
   letter-spacing: 0.1em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -815,61 +815,76 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   transition: opacity 0.35s ease;
 }
-#hud .gain {
+/* What goes into the wallet and out of it: one look for both, each on its own line. It slams in, jumps at every change, and shrinks into the wallet (Jc). */
+#hud .flow {
   position: absolute;
   right: 3vw;
-  top: calc(4vh + 44px);
-  font-size: clamp(14px, 1.5vw, 20px);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  color: #9fe6a8;
-  text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  opacity: 0;
-}
-#hud .gain.pop {
-  animation: gain-pop 1.9s ease-out;
-}
-/* Money that is gone strikes: the figure jumps at the eye, the loss slams in under it, red and askew (Jc, after ULTRAKILL). */
-#hud .money.struck { animation: money-struck 1.5s cubic-bezier(0.2, 0.9, 0.3, 1); transform-origin: right top; }
-@keyframes money-struck {
-  0% { scale: 2.5; color: #ff2b2b; opacity: 1; }
-  14% { scale: 1.9; }
-  60% { scale: 1.9; color: #ff5a48; opacity: 1; }
-  100% { scale: 1; }
-}
-#hud .loss {
-  position: absolute;
-  right: 3vw;
-  top: calc(4vh + 34px);
-  font-size: clamp(26px, 3.1vw, 50px);
+  top: calc(4vh + clamp(44px, 4.4vw, 74px));
+  font-size: clamp(26px, 2.9vw, 48px);
   line-height: 1;
   letter-spacing: -0.01em;
   white-space: nowrap;
-  color: #ff2020;
-  text-shadow: 0 0 10px #ff20208c, 3px 3px 0 #2a0000, 0 0 3px #000;
+  color: #35e06c;
+  text-shadow: 0 0 10px #35e06c70, 3px 3px 0 #03260f, 0 0 3px #000;
+  transform: rotate(-4deg);
   transform-origin: right center;
   opacity: 0;
 }
-#hud .loss.hit { animation: loss-hit 1.7s linear; }
-@keyframes loss-hit {
-  0% { opacity: 1; transform: rotate(-5deg) scale(3.1); }
-  7% { transform: rotate(-5deg) scale(0.92); }
-  11% { transform: rotate(-5deg) scale(1.08) translateX(-6px); }
-  15% { transform: rotate(-5deg) scale(1) translateX(5px); }
-  19% { transform: rotate(-5deg) scale(1); }
-  72% { opacity: 1; transform: rotate(-5deg) scale(1); }
-  100% { opacity: 0; transform: rotate(-5deg) scale(0.86) translateY(16px); }
+#hud .flow.loss {
+  top: calc(4vh + clamp(80px, 8.1vw, 134px));
+  color: #ff2020;
+  text-shadow: 0 0 10px #ff20208c, 3px 3px 0 #2a0000, 0 0 3px #000;
 }
-@keyframes gain-pop {
-  0% { opacity: 1; letter-spacing: 0.16em; }
-  12% { letter-spacing: 0.08em; }
-  70% { opacity: 1; }
-  100% { opacity: 0; }
+#hud .flow.slam { opacity: 1; animation: flow-slam 0.34s cubic-bezier(0.2, 0.9, 0.3, 1); }
+#hud .flow.bump { opacity: 1; animation: flow-bump 0.28s ease-out; }
+#hud .flow.into { animation: flow-into 0.36s cubic-bezier(0.5, 0, 0.9, 0.5) forwards; }
+@keyframes flow-slam {
+  0% { opacity: 0; transform: rotate(-4deg) scale(2.6); }
+  45% { opacity: 1; transform: rotate(-4deg) scale(0.92); }
+  70% { transform: rotate(-4deg) scale(1.08); }
+  100% { transform: rotate(-4deg) scale(1); }
 }
+@keyframes flow-bump {
+  0% { transform: rotate(-4deg) scale(1.45); }
+  60% { transform: rotate(-4deg) scale(0.96); }
+  100% { transform: rotate(-4deg) scale(1); }
+}
+@keyframes flow-into {
+  0% { opacity: 1; transform: rotate(-4deg) scale(1); }
+  30% { opacity: 1; transform: rotate(-4deg) scale(1.22); }
+  100% { opacity: 0; transform: translateY(calc(-1 * clamp(40px, 4vw, 70px))) scale(0.25); }
+}
+#hud .flow.loss.into { animation-name: flow-into-far; }
+@keyframes flow-into-far {
+  0% { opacity: 1; transform: rotate(-4deg) scale(1); }
+  30% { opacity: 1; transform: rotate(-4deg) scale(1.22); }
+  100% { opacity: 0; transform: translateY(calc(-1 * clamp(76px, 7.7vw, 130px))) scale(0.25); }
+}
+#hud .money { transform-origin: right center; }
+#hud .money.fed { animation: money-fed 0.5s cubic-bezier(0.2, 0.9, 0.3, 1); }
+#hud .money.bled { animation: money-bled 0.5s cubic-bezier(0.2, 0.9, 0.3, 1); }
+@keyframes money-fed { 0% { scale: 1.4; color: #7dffa4; } 100% { scale: 1; } }
+@keyframes money-bled { 0% { scale: 1.4; color: #ff5a48; } 100% { scale: 1; } }
+#hud .veil {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 17vh;
+  text-align: center;
+  font-size: clamp(18px, 1.9vw, 32px);
+  letter-spacing: 0.06em;
+  white-space: pre;
+  color: #cfe0ff;
+  text-shadow: 0 0 12px #7fb0ff, 2px 2px 0 #0a1430, 0 0 3px #000;
+  animation: veil-breath 1.4s ease-in-out infinite;
+}
+#hud .veil.seen { color: #ff5a48; text-shadow: 0 0 12px #ff20208c, 2px 2px 0 #2a0000, 0 0 3px #000; animation-duration: 0.3s; }
+@keyframes veil-breath { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
 #ui.in-pursuit #hud .money,
 #ui.in-pursuit #hud .atrisk {
   opacity: 0;
 }
+#ui.in-pursuit #hud.paid .money { opacity: 1; }
 #hud .prompt {
   display: none;
   position: absolute;

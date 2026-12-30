@@ -681,6 +681,10 @@ export class CarModel {
     this.bends = 0;
     this.crush = { uDent: { value: new THREE.Vector4(0, 0, 0, 0) }, uHalf: { value: new THREE.Vector3(spec.width / 2, 1.3, spec.length / 2) }, uBurnt: { value: 0 } };
     this.mats = makeMaterials(spec, spec.paints[paintIndex], this.def, light, this.crush);
+    /** How far STEALTH has taken the car out of sight, 0 to 1. */
+    this.veiled = 0;
+    // Dots, not glass: a see-through car would need sorting, and dots are the look of the picture. From the start, or the shaders are made in a chase.
+    for (const m of new Set(Object.values(this.mats))) if (!m.transparent) m.alphaHash = true;
 
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';
@@ -785,6 +789,22 @@ export class CarModel {
     this.lamps();
   }
 
+  /**
+   * STEALTH: the body thins out to a veil of single dots, and its lamps go dark. Somebody near who still sees it is told by a body half there.
+   * @param {number} dt @param {boolean} on @param {boolean} hidden whether nobody sees it
+   */
+  veil(dt, on, hidden) {
+    const want = on ? (hidden ? 1 : 0.55) : 0;
+    if (this.veiled === want) return;
+    this.veiled = Math.abs(want - this.veiled) < 0.01 ? want : damp(this.veiled, want, 7, dt);
+    for (const m of new Set(Object.values(this.mats))) {
+      const mat = /** @type {THREE.Material} */ (m);
+      const full = (mat.userData.full ??= mat.opacity);
+      mat.opacity = full * (1 - 0.88 * this.veiled);
+    }
+    this.lamps();
+  }
+
   /** @param {boolean} on the running lamps, from dusk to dawn and in rain */
   setLamps(on) {
     if (on === this.lampsOn) return;
@@ -806,7 +826,7 @@ export class CarModel {
     const lens = this.mats.tail.color.copy(this.lampsOn ? TAIL_ON : TAIL_DIM);
     if (this.brake > 0) lens.lerp(TAIL_LIT, this.brake);
     const braking = this.brake > 0.5;
-    this.flares.visible = this.lampsOn || braking;
+    this.flares.visible = (this.lampsOn || braking) && this.veiled < 0.5;
     const size = braking ? FLARE_SIZE.brake : FLARE_SIZE.on;
     const m = new THREE.Matrix4();
     this.tailSpots.forEach((p, i) => {

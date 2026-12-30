@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.91.0 (2026-12-30)
+
+Jc's fourth playtest, first part (`tasks/P38-1-fourth-playtest.md`, Part A).
+
+- 19 roadside pits instead of 161, and each is far from any garage or gas station.
+- A hunter no longer comes with a banner: the minimap's rim beats red and points at them.
+- The jump camera is for large jumps only.
+- After a crash the driver goes on from where the car stands, as fast as it goes, as soon as it is on its wheels. Only the hardest blows turn it over, and only a car on its side or roof is put back on the road.
+- PULSE WAVE takes SCRAP STORM's place, for racers too: a wall of air to the front that throws cars down the road and clears mines. New: FLAMETHROWER, which burns whoever is in front, and they burn on.
+- The shockwaves of police and racers hit: they charge in half the time, reach 18 m instead of 12, start only when they can still catch the player and go off before they drive out of it. Every Rhino near has one, not only one beside or behind.
+- STEALTH takes GHOST SIGNAL's place: the car thins out to a shimmer and the police and racers lose it, at first only those who are not near, from level 3 on all of them, and from level 4 on a ghost car leads them away. What you pick up or earn unseen counts for 1.5 to 2.5 times.
+- Money that comes in and money that goes out look alike, each on its own line: the sum jumps at every change, stays while you refuel, and shrinks into the wallet. The wallet is twice as large.
+- `grab` in a page script of `tools/colab/look.sh` takes the whole page, HUD and all.
+- The model of the police gunship (`heli_gunship`), which flies from 0.94.0 on.
+
 ## 0.90.2 (2026-12-30)
 
 - Game pictures come from a Colab T4: `tools/colab/look.sh` works from start to end. Chrome uses the driver Colab already has, over EGL, so nothing is downloaded for it.

@@ -43,6 +43,9 @@ export function statusView(state) {
 
 const HULL_ARC_D = 'M 172 396 A 106 106 0 0 1 172 184';
 
+/** Of a sum on its way: jumps are at least `beat` ms apart, it waits `stay` ms for more, goes `into` the wallet in so many, which shows `after` it a while in a pursuit too. */
+const FLOW = { beat: 180, stay: 900, into: 340, after: 1200 };
+
 export class Hud {
   /** @param {HTMLElement} ui */
   constructor(ui) {
@@ -53,8 +56,9 @@ export class Hud {
       <div class="area display bow-tl"></div>
       <div class="money display bow-tr"></div>
       <div class="atrisk display bow-tr"></div>
-      <div class="gain display bow-tr"></div>
-      <div class="loss heavy"></div>
+      <div class="flow gain heavy"></div>
+      <div class="flow loss heavy"></div>
+      <div class="veil heavy bow-t"></div>
       <div class="prompt display bow-b"></div>
       <div class="duel bow-t">
         <div class="duelrow"><span class="duelname duelplayer">YOU</span><span class="duelbar duelplayergauge"><i></i></span></div>
@@ -90,14 +94,13 @@ export class Hud {
     const q = (s) => /** @type {HTMLElement} */ (this.el.querySelector(s));
     this.areaEl = q('.area');
     this.moneyEl = q('.money');
-    this.gainEl = q('.gain');
-    this.lossEl = q('.loss');
-    /** The money last shown, what went of it just now, and when. @type {number | undefined} */
+    /** What goes into the wallet and out of it: the sum shown, when it last changed, and since when it leaves (ms). */
+    this.flows = { gain: { el: q('.gain'), sum: 0, at: 0, leaves: 0 }, loss: { el: q('.loss'), sum: 0, at: 0, leaves: 0 } };
+    this.fedAt = 0;
+    this.picked = 0;
+    /** The money last shown. @type {number | undefined} */
     this.had = undefined;
-    this.lost = 0;
-    this.lostAt = -Infinity;
-    this.gained = 0;
-    this.gainedAt = 0;
+    this.veilEl = q('.veil');
     this.atRiskEl = q('.atrisk');
     this.promptEl = q('.prompt');
     this.duelEl = q('.duel');
@@ -301,37 +304,64 @@ export class Hud {
     this.areaEl.classList.add('fade');
   }
 
-  /** @param {number} yen */
+  /**
+   * The wallet, and what goes in and out of it: each way has its line and its sum, which jumps at every change, stays for as long as more comes, and then
+   * shrinks into the wallet (Jc). Both look alike and never lie on each other.
+   * @param {number} yen
+   */
   money(yen) {
     const now = Math.round(yen);
     this.text(this.moneyEl, 'money', `¥ ${now.toLocaleString('en-US')}`);
-    // At a pump it runs out by the frame: what goes within a second is one loss.
-    if (this.had !== undefined && now < this.had) {
-      const at = performance.now();
-      const more = at - this.lostAt < 1000;
-      this.lost = (more ? this.lost : 0) + this.had - now;
-      this.lostAt = at;
-      this.lossEl.textContent = `-¥${this.lost.toLocaleString('en-US')}`;
-      if (!more) {
-        for (const [el, cls] of /** @type {[HTMLElement, string][]} */ ([[this.lossEl, 'hit'], [this.moneyEl, 'struck']])) {
-          el.classList.remove(cls);
-          void el.offsetWidth;
-          el.classList.add(cls);
-        }
-      }
+    const at = performance.now();
+    if (this.had !== undefined) {
+      // What was picked up and paid for in the same moment is told apart.
+      const rest = now - this.had - this.picked;
+      this.flow('gain', this.picked + Math.max(0, rest), at);
+      this.flow('loss', Math.max(0, -rest), at);
     }
+    this.picked = 0;
     this.had = now;
   }
 
-  /** Money picked up off the road: what comes within a second and a half is added up. @param {number} yen */
+  /** Money picked up off the road. @param {number} yen */
   gain(yen) {
-    const now = performance.now();
-    this.gained = now - this.gainedAt < 1500 ? this.gained + yen : yen;
-    this.gainedAt = now;
-    this.gainEl.textContent = `+¥${this.gained.toLocaleString('en-US')}`;
-    this.gainEl.classList.remove('pop');
-    void this.gainEl.offsetWidth;
-    this.gainEl.classList.add('pop');
+    this.picked += yen;
+  }
+
+  /** @param {'gain' | 'loss'} way @param {number} yen that went this way since the last frame @param {number} at ms */
+  flow(way, yen, at) {
+    const f = this.flows[way];
+    if (yen > 0) {
+      const fresh = !f.sum || f.leaves;
+      f.sum = (fresh ? 0 : f.sum) + yen;
+      f.el.textContent = `${way === 'gain' ? '+' : '-'}¥${f.sum.toLocaleString('en-US')}`;
+      // At a pump it runs by the frame: it jumps once and then counts.
+      if (fresh || at - f.at > FLOW.beat) this.play(f.el, fresh ? 'slam' : 'bump');
+      f.at = at;
+      f.leaves = 0;
+      this.el.classList.add('paid');
+    } else if (f.sum && !f.leaves && at - f.at > FLOW.stay) {
+      f.leaves = at;
+      this.play(f.el, 'into');
+    } else if (f.leaves && at - f.leaves > FLOW.into) {
+      f.sum = f.leaves = 0;
+      f.el.classList.remove('into');
+      this.play(this.moneyEl, way === 'gain' ? 'fed' : 'bled');
+      this.fedAt = at;
+    } else if (!this.flows.gain.sum && !this.flows.loss.sum && at - this.fedAt > FLOW.after) this.el.classList.remove('paid');
+  }
+
+  /** Starts one of an element's animations anew. @param {HTMLElement} el @param {string} cls */
+  play(el, cls) {
+    el.classList.remove('slam', 'bump', 'into', 'fed', 'bled');
+    void el.offsetWidth;
+    el.classList.add(cls);
+  }
+
+  /** Whether STEALTH hides the car, and for how many times the money. @param {{ hidden: boolean, bonus: number } | null} v */
+  veil(v) {
+    this.text(this.veilEl, 'veil', v ? (v.hidden ? `HIDDEN  x${v.bonus}` : 'SEEN') : '');
+    this.veilEl.classList.toggle('seen', !!v && !v.hidden);
   }
 
   /** The wanted value, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */

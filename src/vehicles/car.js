@@ -138,7 +138,7 @@ export class Car {
     this.fx.update(s, dt);
     this.clock += dt;
     const m = this.model;
-    const glow = trailGlow(s.speed, m.lampsOn, m.brake);
+    const glow = m.veiled > 0.5 ? 0 : trailGlow(s.speed, m.lampsOn, m.brake);
     m.bodyRoot.updateWorldMatrix(true, false);
     m.tailShapes.forEach((q, i) => {
       m.bent(q.x, q.y, q.z, _lamp).applyMatrix4(m.bodyRoot.matrixWorld);

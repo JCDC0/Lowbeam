@@ -286,7 +286,7 @@ test('HANBIT street placement meets counts, clearances, clear heights, Hangul, l
   }
 
   const bands = driveBands(net);
-  const pit = g.lots.find((l) => l.lot.id === 'pit-chuo-2');
+  const pit = g.lots.find((l) => l.lot.id === 'pit-chuo-1');
   const [kx, kz] = hanbitQ.keep[0];
   for (const item of life) {
     assert.ok(inPolygon(hanbitQ.polygon, item.x, item.z), `${item.kind} outside hanbit polygon`);
@@ -300,7 +300,7 @@ test('HANBIT street placement meets counts, clearances, clear heights, Hangul, l
         `${item.kind} sits on HANBIT SQUARE`,
       );
     }
-    if (pit) assert.ok(Math.hypot(item.x - pit.cx, item.z - pit.cz) >= 18, `${item.kind} too close to pit-chuo-2`);
+    if (pit) assert.ok(Math.hypot(item.x - pit.cx, item.z - pit.cz) >= 18, `${item.kind} too close to pit-chuo-1`);
     for (const c of item.circles) {
       assert.equal(hitsDriveBand(c, bands), null, `${item.kind} circle hits lane/turn`);
     }

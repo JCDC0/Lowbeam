@@ -1,4 +1,4 @@
-/** How the car of GHOST SIGNAL is drawn over time: it peels off the player's, leans in bends, flickers, and breaks up at the end. No three.js, no DOM. */
+/** How the ghost car of STEALTH is drawn over time: it peels off the player's, leans in bends, flickers, and breaks up at the end. No three.js, no DOM. */
 
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/mathx.js';
 import { hashSigned } from '../weapons/look.js';

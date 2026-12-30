@@ -365,7 +365,7 @@ test('the case goes from the ladder to the lock to the row, in the color of the 
 });
 
 test('every powerup and weapon has a sprite, and a headline says what was there before', () => {
-  assert.equal(new Set(SPRITES).size, 34);
+  assert.equal(new Set(SPRITES).size, 35);
   assert.ok(spriteHtml('nobody').includes('none'), 'one without a picture does no harm');
   assert.ok(powerBar(10) > powerBar(1) && powerBar(1000) < 1);
   assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0%\u00a0>\u00a0+28\u00a0% ENGINE POWER');

@@ -145,25 +145,24 @@ test('12 garages, 10 hideouts and 51 hiding spots, 10 of them by the ocean line,
   }
 });
 
-test('a pit or a garage comes every 20 s: 1,200 m on the expressway, 800 m on a main road, 600 m on a pass', () => {
-  const PACE = { expressway: 60, mountain: 30 };
-  let [all, far] = [0, 0];
-  /** @type {string[]} */
-  const lonely = [];
+test('repair stations are about as many as gas stations and stand apart; help is never far', () => {
+  const stations = g.pads.filter((p) => !p.lot);
+  assert.ok(PITS.length + GARAGES.length <= stations.length * 1.75, `${PITS.length} pits and ${GARAGES.length} garages for ${stations.length} gas stations`);
+  const way = (/** @type {any} */ p) => (p.road.def.cls === 'expressway' ? p.road.id : 'road');
+  const help = [...GARAGES, ...PITS, ...stations];
+  for (const p of PITS.filter((x) => !['pit-tala', 'pit-chuo-1'].includes(x.id))) {
+    for (const o of help) if (o !== p && way(o) === way(p)) assert.ok(Math.hypot(o.cx - p.cx, o.cz - p.cz) > 1290, `${p.id} and ${o.id ?? o.name}`);
+  }
+  let worst = 0;
   for (const r of g.roads.roads) {
     if (['street', 'ramp', 'forest'].includes(r.def.cls) || r.surface === 'gravel') continue;
-    const reach = ((PACE[r.def.cls] ?? 40) * 20) / 2;
-    const near = [...GARAGES, ...PITS].filter((p) => (r.def.cls === 'expressway' ? p.road === r : p.road.def.cls !== 'expressway'));
-    for (let s = 0; s < r.path.length; s += 25) {
-      if (r.boreAt(s)) continue;
-      const q = { ...r.path.sample(s) };
-      all++;
-      if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 1.1)) far++;
-      if (!near.some((p) => Math.hypot(p.cx - q.x, p.cz - q.z) < reach * 2.1)) lonely.push(`${r.id} at ${s}`);
+    for (let s = 0; s < r.path.length; s += 50) {
+      const q = r.path.sample(s);
+      const near = Math.min(...help.filter((p) => way(p) === (r.def.cls === 'expressway' ? r.id : 'road')).map((p) => Math.hypot(p.cx - q.x, p.cz - q.z)));
+      worst = Math.max(worst, near);
     }
   }
-  assert.deepEqual(lonely, [], 'more than 20 s from any');
-  assert.ok(PITS.length > 90 && far / all < 0.14, `${PITS.length} pits, ${((far / all) * 100).toFixed(1)} % of the roads farther than 10 s from one`);
+  assert.ok(worst < 2600, `${worst.toFixed(0)} m from any`);
 });
 
 test('every pit tilts with its road, and a car takes it at 80 km/h, on a pass at 50, without touching a thing', () => {

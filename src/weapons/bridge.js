@@ -253,8 +253,7 @@ export function armedTagInfo(agent, heat, duelId, charge, readyWeapon) {
     }
     if (
       agent.kind.id === POLICE_WEAPONS.shockwave.kind &&
-      heat >= POLICE_WEAPONS.shockwave.minHeat &&
-      (slot === POLICE_WEAPONS.shockwave.slots[0] || slot === POLICE_WEAPONS.shockwave.slots[1])
+      heat >= POLICE_WEAPONS.shockwave.minHeat
     ) {
       return { weapon: 'shockwave', side: 'police', progress: 0, timeLeft: 0 };
     }
@@ -553,7 +552,7 @@ export function applyEffects(effects, sim, playerState, helis = []) {
       applyPlayerBlast(playerState, e);
       continue;
     }
-    if (e.type === 'playerScrap') {
+    if (e.type === 'playerPulse') {
       if (playerState) {
         if (playerState.hull !== undefined) blow(playerState, e.hull);
         applyPlayerMotion(playerState, e);

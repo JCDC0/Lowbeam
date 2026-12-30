@@ -1,6 +1,6 @@
 /**
  * What the player's paint shows of two powers, drawn over it with the dents it has: MIRROR PAINT's chrome while it is ready, and the shimmer of
- * GHOST SIGNAL, by which one sees that the police look right through the car.
+ * STEALTH over a car that is all but gone (`CarModel.veil`).
  */
 
 import * as THREE from 'three';

@@ -20,7 +20,7 @@ export const bountyShare = (wanted) => Math.min(HUNT.most, Math.floor((wanted * 
 
 export class Hunters {
   constructor() {
-    /** `told` once the player knows of it. @type {{ agent: any, age: number, away: number, told?: boolean }[]} */
+    /** @type {{ agent: any, age: number, away: number }[]} */
     this.list = [];
     this.timer = HUNT.first;
   }

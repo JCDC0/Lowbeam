@@ -65,8 +65,8 @@ const less = (k, p) => 1 / (1 + k * p);
 
 /** Weapons by what an item does to them: any, and those that last or hit. @type {Record<string, import('../weapons/arsenal.js').WeaponId[]>} */
 const ARMS = {
-  any: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'scrap'],
-  lastOrHit: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'scrap'],
+  any: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'pulse', 'flame'],
+  lastOrHit: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'pulse', 'flame'],
 };
 
 /** @type {ItemDef[]} */

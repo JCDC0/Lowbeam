@@ -3,7 +3,7 @@
 /** In the order of the atlas, COLS a row (the same as in the script). */
 export const SPRITES = [
   'supercharger', 'nitroTank', 'slicks', 'adrenaline', 'afterburner', 'armorPlate', 'shield', 'drone', 'tireCrew', 'scavenger', 'phoenix', 'ram', 'tesla', 'shrapnel', 'amplifier', 'battery', 'overclock', 'mirrorPaint', 'magnet', 'luckyCharm', 'plates',
-  'emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'scrap', 'burner',
+  'emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'pulse', 'burner', 'flame',
 ];
 export const COLS = 6;
 export const ROWS = Math.ceil(SPRITES.length / COLS);

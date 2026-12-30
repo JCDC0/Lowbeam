@@ -34,9 +34,9 @@ export const SEED = D.MAP.seed;
 export const WORLD_HALF = D.MAP.half;
 export const WATER_LEVEL = D.MAP.waterLevel;
 
-/** Wherever the ocean line comes down: a roadside pit for each way, and after it, on one side and then the other, a works yard to hide in; and one of each beside every link road. */
+/** Wherever the ocean line comes down: a works yard to hide in, on one side and then the other, and at some of them a roadside pit; and a yard beside every link road. */
 function restLots() {
-  const { id, hw, median, points, rests } = D.LOOP;
+  const { id, hw, median, points, rests, pits } = D.LOOP;
   const line = new Path(points, { step: 2 });
   return rests.flatMap(([x, z], i) => [1, -1].flatMap((side) => {
     const way = side > 0 ? 'f' : 'r';
@@ -48,9 +48,9 @@ function restLots() {
     const pit = { ...at(-50), id: `pit-${id}-${way}-${i + 1}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', w: 34, d: 10, slope: true };
     const yard = { ...at(70), id: `hide-${id}-${i + 1}`, kind: 'hide', model: 'hide_tarp', name: 'OCEAN LINE WORKS YARD', w: 22, d: 14 };
     const alone = !D.LOTS.some((l) => l.kind === 'hide' && Math.hypot(l.near[0] - yard.near[0], l.near[1] - yard.near[1]) < 550);
-    return (i % 2 === 0) === side > 0 && alone ? [pit, yard] : [pit];
+    return [...(pits.includes(`${way}${i + 1}`) ? [pit] : []), ...((i % 2 === 0) === side > 0 && alone ? [yard] : [])];
   })).concat(D.LOOP.ics.flatMap((ic) => {
-    // At an interchange they stand beside the link road, before the line crosses over it and after.
+    // At an interchange it stands beside the link road, after the line has crossed over it.
     const link = new Path(/** @type {any} */ (D.ROADS.find((r) => r.id === ic.road)).points, { step: 2 });
     const over = link.nearest(ic.at[0], ic.at[1]).s;
     const at = (/** @type {number} */ on) => {
@@ -58,7 +58,6 @@ function restLots() {
       return { road: ic.road, near: [q.x, q.z], side: 'left' };
     };
     return [
-      { ...at(-112), id: `pit-${ic.id}`, kind: 'garage', model: 'garage_pit', name: 'PIT IN', sign: 'PIT IN', w: 34, d: 10, slope: true },
       { ...at(112), id: `hide-${ic.id}`, kind: 'hide', model: 'hide_tarp', name: 'OCEAN LINE WORKS YARD', w: 22, d: 14 },
     ];
   }));

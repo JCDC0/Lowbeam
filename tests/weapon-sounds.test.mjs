@@ -44,7 +44,8 @@ import {
   oilTrail,
   radioBurst,
   renderWeapon,
-  scrapStorm,
+  flameJet,
+  pulseWave,
   shockwave,
   stopLength,
   threatTick,
@@ -166,7 +167,8 @@ test('every weapon, case and item sound holds length, level, no DC and no NaN', 
     ['chainJump2', WEAPON_SPECS.chainJump.length, WEAPON_SPECS.chainJump.db - 4, (o) => chainJump(o, SR, 131, 2)],
     ['radioBurst', WEAPON_SPECS.radioBurst.length, WEAPON_SPECS.radioBurst.db, (o) => radioBurst(o, SR, 149)],
     ['ghostSignal', WEAPON_SPECS.ghostSignal.length, WEAPON_SPECS.ghostSignal.db, (o) => ghostSignal(o, SR, 151)],
-    ['scrapStorm', WEAPON_SPECS.scrapStorm.length, WEAPON_SPECS.scrapStorm.db, (o) => scrapStorm(o, SR, 157)],
+    ['pulseWave', WEAPON_SPECS.pulseWave.length, WEAPON_SPECS.pulseWave.db, (o) => pulseWave(o, SR, 157)],
+    ['flameJet', WEAPON_SPECS.flameJet.length, WEAPON_SPECS.flameJet.db, (o) => flameJet(o, SR, 159)],
     ['oilTrail', WEAPON_SPECS.oilTrail.length, WEAPON_SPECS.oilTrail.db, (o) => oilTrail(o, SR, 163)],
     ['heatDump', WEAPON_SPECS.heatDump.length, WEAPON_SPECS.heatDump.db, (o) => heatDump(o, SR, 167)],
     ['jammer', WEAPON_SPECS.jammer.length, WEAPON_SPECS.jammer.db, (o) => jammer(o, SR, 173)],
@@ -366,7 +368,7 @@ test('ladder rungs, locks, legacy replacements and mine dispatch match the spec'
 test('without a page new audio entry points are safe no-ops', () => {
   audio.empLock(true, 0.9);
   audio.empLock(false, 0.9);
-  for (const k of /** @type {const} */ (['emp', 'shockwave', 'mineDrop', 'mine', 'dump', 'oil', 'radio', 'ghost', 'scrap', 'jammer'])) audio.weapon(k);
+  for (const k of /** @type {const} */ (['emp', 'shockwave', 'mineDrop', 'mine', 'dump', 'oil', 'radio', 'ghost', 'pulse', 'jammer'])) audio.weapon(k);
   for (const k of /** @type {const} */ (['open', 'rung', 'lock', 'tick', 'take', 'leave', 'skip', 'street', 'tuned', 'works', 'prototype', 'blackline'])) audio.draft(k, undefined, 2);
   for (const k of /** @type {const} */ (['shield', 'phoenix', 'tireCrew', 'deflector', 'welder'])) audio.item(k);
   audio.blast(50, 0, 'tank', undefined, { seen: false });

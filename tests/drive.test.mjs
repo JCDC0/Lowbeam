@@ -1192,7 +1192,7 @@ test('a drip from an exhaust makes a car slippery for a second and spins nobody'
   drive.oil.clear();
 });
 
-test('GHOST SIGNAL sends the pursuers after a car that is not there, and they cannot bust the player meanwhile', () => {
+test('STEALTH sends the pursuers after a car that is not there, who is near still sees the player at a low level, and what the hidden earn counts for more', () => {
   freshRun({}, ['ghost']);
   const s = putOn('c1-f', 3000, 30);
   provoke();
@@ -1203,11 +1203,17 @@ test('GHOST SIGNAL sends the pursuers after a car that is not there, and they ca
   for (let i = 0; i < 40 && !a; i++) a = traffic.spawnUnit(s, 'police', 190, 280);
   assert.ok(a);
   assert.ok(lane);
-  drive.arsenal.haunt = { time: 5, cars: 3, helis: false };
+  drive.arsenal.haunt = { time: 5, decoy: false };
+  drive.arsenal._veilLeft = 5;
   a.pursuit = 'chase';
   drive.stepGhost(s);
-  assert.ok(traffic.ghost && drive.ghost);
-  assert.ok(traffic.fooled(a));
+  assert.ok(traffic.ghost && drive.ghost && !traffic.ghost.shown);
+  assert.ok(traffic.fooled(a) && drive.veiled?.hidden && drive.veiled.bonus === 1.5);
+  const [ax, az] = [a.x, a.z];
+  Object.assign(a, { x: s.x + 5, z: s.z + 5 });
+  drive.stepGhost(s);
+  assert.ok(!traffic.fooled(a) && drive.veiled?.hidden === false, 'one that near sees through it');
+  Object.assign(a, { x: ax, z: az });
   const { x, z } = s;
   for (let i = 0; i < 120; i++) {
     traffic.time += 1 / 60;
@@ -1841,7 +1847,38 @@ test('a drive begins inside a hideout, the way out ahead, and the car drives out
   assert.ok(s.hull > 0.98, `hull ${s.hull}`);
 });
 
-test('a heavy crash takes the wheel away for five seconds, costs hull once, and puts the car back on its road, rolling', () => {
+test('a crash that leaves the car on its wheels gives it back where it is, as fast as it is; without rolling it is over soon', () => {
+  setFx('crash', true);
+  try {
+    freshRun();
+    const s = putOn('c1-f', 3000, 40);
+    drive.traffic.agents.length = 0;
+    drive.crashCam.reset();
+    s.grace = 0;
+    drive.blowNow = { hit: 17, side: 3 };
+    drive.checkCrash(s, false, 0);
+    assert.ok(drive.crashCam.on && !drive.crashCam.rolls);
+    let [frames, rolled] = [0, 0];
+    for (; drive.crashCam.on && frames < 400; frames++) {
+      drive.traffic.agents.length = 0;
+      drive.update(1 / 60);
+      rolled = Math.max(rolled, Math.abs(s.hop?.roll ?? 0));
+    }
+    assert.ok(rolled < 1.2 && frames / 60 >= CRASH.least && frames / 60 < 4.5, `${(frames / 60).toFixed(1)} s, rolled ${rolled.toFixed(2)}`);
+    assert.ok(s.speed > 25 && s.grace > 1.5 && drive.onWheels(s), `${s.speed.toFixed(0)} m/s`);
+    for (let i = 0; i < 60; i++) drive.update(1 / 60);
+    assert.ok(!s.hop, 'the last sway is over');
+    s.hop = { h: 0, vy: 0, roll: Math.PI, vr: 0, pitch: 0, vp: 0, rest: Math.PI, done: true };
+    assert.ok(!drive.drivable(s), 'on its roof it is not');
+    s.hop = null;
+  } finally {
+    setFx('crash', false);
+    drive.crashCam.reset();
+    freshRun();
+  }
+});
+
+test('a heavy crash takes the wheel away for up to five seconds, costs hull once, and puts a car that lies on its side back on its road, rolling', () => {
   setFx('crash', true);
   try {
     freshRun();
@@ -1858,16 +1895,17 @@ test('a heavy crash takes the wheel away for five seconds, costs hull once, and 
     const hull = s.hull;
     driver.pedals = { throttle: 1, steer: 1 };
     let rolled = 0;
-    for (let i = 0; i < (CRASH.time - 0.1) * 60; i++) {
+    let frames = 0;
+    for (; drive.crashCam.on && frames < CRASH.time * 60 + 2; frames++) {
       drive.traffic.agents.length = 0;
+      // However it would have fallen, here it comes to lie on its side.
+      if (frames === 120) s.hop = { h: 0, vy: 0, roll: Math.PI / 2, vr: 0, pitch: 0, vp: 0, rest: Math.PI / 2, done: true };
       drive.update(1 / 60);
       rolled = Math.max(rolled, Math.abs(s.hop?.roll ?? 0));
     }
-    assert.ok(drive.crashCam.on && rolled > 1.5, `it went over by ${rolled.toFixed(1)} rad`);
+    assert.ok(frames / 60 > 2 + CRASH.lies * 0.9 && frames / 60 < CRASH.time && rolled > 1.5, `${(frames / 60).toFixed(1)} s, it went over by ${rolled.toFixed(1)} rad`);
     assert.equal(s.hull, hull, 'nothing more hurts it meanwhile');
     driver.pedals = {};
-    drive.traffic.agents.length = 0;
-    drive.update(0.2);
     assert.ok(!drive.crashCam.on && !s.hop && s.hull > 0);
     assert.ok(Math.abs(s.speed - CRASH.roll) < 1.5 && s.grace > 2);
     drive.blowNow = { hit: 30, side: 0 };
@@ -1899,6 +1937,7 @@ test('a high jump is watched in slow motion until the car lands, a hop is not', 
       return seen / 60;
     };
     assert.equal(jump(2), 0);
+    assert.equal(jump(5.5), 0, 'a crest or a small ramp is no large jump');
     assert.ok(jump(8) > 0.8);
   } finally {
     setFx('air', false);

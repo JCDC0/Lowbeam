@@ -1,11 +1,11 @@
 """
-The sprites of the powerups and weapons (P32-1, part C): 34 small machines, each modelled here, rendered on its own and cut down to a cell of 160 px.
+The sprites of the powerups and weapons (P32-1, part C): 35 small machines, each modelled here, rendered on its own and cut down to a cell of 160 px.
 
   blender --background --factory-startup --python tools/blender/power_sprites.py [-- [--cells=DIR] [--lay] [id ...]]
 
 writes assets/ui/powers.png, COLS cells a row in the order of SPRITES (the same as in src/ui/sprites.js). A rendered cell is kept in DIR (default: the
 system's temporary folder), so naming ids redraws only those and lays the rest again as they were; --lay redraws
-none that is there. All 34 take about five minutes.
+none that is there. All 35 take about five minutes.
 
 Built in game coordinates (x right, y up, z toward the viewer) with the shapes of loot_cases.py; only `solid` is this file's own, since here a part is a
 Blender object with a real material. A color is a number (worn metal) or a string, see `material`.
@@ -44,7 +44,7 @@ materials = {}
 def sprite(az=32, el=28, roll=0, glow=0xffffff, halo=1.0):
     """Registers a model: where the camera stands (degrees), how far the picture is turned, and the color of the light it gives off."""
     def add(f):
-        SPRITES[f.__name__] = {'build': f, 'az': az, 'el': el, 'roll': roll, 'glow': glow, 'halo': halo}
+        SPRITES[f.__name__.rstrip('_')] = {'build': f, 'az': az, 'el': el, 'roll': roll, 'glow': glow, 'halo': halo}
         return f
     return add
 
@@ -1246,31 +1246,25 @@ def ghost():
     lamp(0, -0.3, 0.9, 0xb8c4ff, 8)
 
 
-@sprite(az=30, el=16, roll=14, glow=0xff7a1e)
-def scrap():
-    lathe('x', [(-0.5, 0.32), (0.06, 0.32), (0.36, 0.46), (0.6, 0.74), (0.7, 0.8), (0.76, 0.76), (0.74, 0.66), (0.5, 0.5)], COPPER, 28)
-    for x in (-0.36, -0.08):
-        lathe('x', [(x - 0.06, 0.38), (x + 0.06, 0.38)], IRON, 24)
-    lathe('x', [(0.4, 0.5), (0.52, 0.56)], 'g:ff7a1e', 28)
-    lay([(0.3, 0.26), (0.3, -0.26), (0.16, -0.4), (-0.16, -0.4), (-0.3, -0.26), (-0.3, 0.26), (-0.16, 0.4), (0.16, 0.4)], 'x', [(-1.02, 0.8), (-0.95, 1), (-0.5, 1.05), (-0.42, 0.9)], IRON, wear=0.035)
-    for x in (-0.86, -0.7, -0.54):
-        lay(cut(0.44, 0.1, 0.02), 'x', [(x - 0.045, 1, 1, 0, 0.4), (x + 0.045, 1, 1, 0, 0.4)], 'g:ff7a1e')
-    slab([(-0.98, -0.1), (-0.56, -0.24), (-0.68, -0.6), (-0.9, -1.04), (-1.28, -0.9), (-1.12, -0.46)], 0.15, 'p:8a3a16', bow=0.7, wear=0.03)
-    loop([(-0.42 + 0.2 * math.cos(math.radians(a)), -0.5 + 0.17 * math.sin(math.radians(a)), 0) for a in range(0, 360, 24)], ngon(6, 0.045), STEEL)
-    # What it is loaded with, on its way out.
-    with at(move(1.12, 0.36, 0.3), turn(8), turn(10, 'X')):
-        gear(9, 0.33, 0.46, 0.09, STEEL, 0.15)
-    with at(move(1.36, -0.32, 0.3), turn(24), turn(-12, 'X')):
-        gear(14, 0.27, 0.38, 0.04, CHROME, 0.08, 0.6)
-    with at(move(0.94, -0.1, 0.1), turn(-14)):
-        gear(8, 0.3, 0.4, 0.08, 'p:c3161c', 0.12)
-    for y, z, a, ln in ((0.6, 0.0, 30, 0.5), (0.02, 0.4, 2, 0.95), (-0.55, 0.1, -28, 0.5)):
-        with at(move(0.7, y, z), turn(a, 'Z')):
-            lathe('x', [(0, 0.06), (ln, 0.055), (ln + 0.16, 0.004)], STEEL, 6)
-    with at(move(1.72, 0.36, 0.2), turn(35), turn(20, 'Z')):
-        lathe('z', [(-0.09, 0.15), (0.09, 0.15)], GOLD, 6)
-        lathe('z', [(0.08, 0.07), (0.1, 0.07)], DARK, 10)
-    lamp(0.9, 0.2, 1.0, 0xff7a1e, 10)
+@sprite(az=28, el=16, roll=12, glow=0x38c8ff)
+def pulse():
+    # A horn of a gun on a sled: rings of air leave its mouth one after the other, each wider.
+    lathe('x', [(-0.9, 0.2), (-0.84, 0.34), (-0.5, 0.36), (-0.3, 0.3), (0.0, 0.34), (0.26, 0.5), (0.42, 0.74), (0.5, 0.8), (0.55, 0.76), (0.5, 0.64), (0.3, 0.42), (0.1, 0.26)], CHROME, 32)
+    for x in (-0.74, -0.56, -0.38):
+        lathe('x', [(x - 0.05, 0.36), (x - 0.03, 0.45), (x + 0.03, 0.45), (x + 0.05, 0.36)], COPPER, 28)
+    lathe('x', [(0.08, 0.2), (0.2, 0.3), (0.34, 0.4)], 'g:9fe8ff', 28)
+    for x in (-0.65, -0.47):
+        lathe('x', [(x - 0.02, 0.38), (x + 0.02, 0.38)], 'g:38c8ff', 28)
+    for x, r, w in ((0.82, 0.5, 0.05), (1.12, 0.68, 0.042), (1.44, 0.88, 0.032)):
+        loop([(x, r * math.cos(math.radians(a)), r * math.sin(math.radians(a))) for a in range(0, 360, 12)], ngon(6, w), 'g:9fe8ff' if x < 1 else 'g:38c8ff')
+    for z in (-0.3, 0.3):
+        lay(cut(0.1, 0.12, 0.02), 'x', [(-0.95, 1, 1, z, -0.56), (0.3, 1, 1, z, -0.56)], IRON)
+        for x in (-0.7, 0.05):
+            tube([(x, -0.52, z), (x, -0.26, z * 0.6)], 0.05, STEEL, 10)
+    lathe('x', [(-1.12, 0.1), (-1.1, 0.16), (-0.9, 0.18)], DARK, 20)
+    for y, z in ((0.5, 0.2), (0.5, -0.2)):
+        tube(bend([(-0.98, 0.05, z * 0.5), (-1.0, y, z), (-0.5, y, z), (-0.4, 0.3, z)], 0.14, 5), 0.045, RUBBER, 10)
+    lamp(0.7, 0.1, 0.9, 0x38c8ff, 14)
 
 
 @sprite(az=-30, el=20, glow=0xff8a1e)
@@ -1297,6 +1291,31 @@ def burner():
                 flame(0.95, 0.19, 'f:ff7a12', 6, 5)
     lamp(0, -0.3, 1.2, 0xff7a1e, 16)
     lamp(0, 1.2, 0.7, 0xb4d334, 5)
+
+
+@sprite(az=32, el=14, roll=10, glow=0xff5a1e)
+def flame_():
+    # Two tanks, a hose and a lance with a shroud of holes; the fire comes out thick and curls up.
+    for z in (-0.24, 0.24):
+        with at(move(-0.86, 0.1, z)):
+            lathe('y', [(-0.56, 0.02), (-0.52, 0.16), (-0.44, 0.22), (0.4, 0.22), (0.5, 0.16), (0.56, 0.07), (0.62, 0.07), (0.64, 0.02)], 'p:a8201c', 26, wear=0.03)
+            for y in (-0.3, 0.26):
+                lathe('y', [(y - 0.035, 0.235), (y + 0.035, 0.235)], STEEL, 26)
+    lay(cut(0.1, 0.5, 0.02), 'y', [(-0.3, 1, 1, -0.86, 0), (0.4, 1, 1, -0.86, 0)], IRON)
+    tube(bend([(-0.86, 0.76, 0.24), (-0.86, 0.98, 0.24), (-0.4, 0.98, 0.1), (-0.3, 0.3, 0.0), (-0.1, 0.12, 0.0)], 0.2, 6), 0.055, RUBBER, 12)
+    lathe('x', [(-0.4, 0.09), (-0.34, 0.15), (0.1, 0.15), (0.14, 0.11), (0.62, 0.11)], DARK, 24)
+    lathe('x', [(0.3, 0.19), (0.34, 0.21), (0.66, 0.21), (0.72, 0.26), (0.76, 0.24), (0.7, 0.15)], CHROME, 26, wear=0.03)
+    for x in (0.4, 0.5, 0.6):
+        for k in range(8):
+            a = math.radians(k * 45)
+            with at(move(x, 0.205 * math.cos(a), 0.205 * math.sin(a))):
+                box(0.05, 0.03, 0.03, 'g:ff7a1e', 0.005)
+    with at(move(-0.2, -0.2, 0), turn(-14, 'Z')):
+        slab([(-0.09, 0.1), (0.09, 0.1), (0.06, -0.3), (-0.13, -0.28)], 0.12, 'p:3a2416', bow=0.9)
+    tube([(0.05, -0.12, 0), (0.66, -0.17, 0)], 0.035, COPPER, 10)
+    with at(move(0.72, 0.0, 0), turn(-82, 'Z')):
+        flame(1.5, 0.36, 'f:ff6a12', 11, 7, 0.16)
+    lamp(1.2, 0.2, 0.8, 0xff7a1e, 18)
 
 
 # Taking the pictures

@@ -245,7 +245,7 @@ export class WeaponEffects {
   /**
    * Starts a pooled weapon effect and returns the requested camera bump (6 for shockwave, 0 otherwise). A mine is here only the air it moves: the
    * explosion itself is `DamageFx.burst(..., 'mine')`.
-   * @param {'emp' | 'tesla' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'jammer'} kind
+   * @param {'emp' | 'tesla' | 'shockwave' | 'shockwaveCharge' | 'mine' | 'jammer' | 'pulse'} kind
    * @param {number} x
    * @param {number} y
    * @param {number} z
@@ -276,6 +276,28 @@ export class WeaponEffects {
       this.warps.add('shockwave', x, y, z, { size, follow: opts.follow, scale });
       this._wave(x, y, z, false, FX.shockwave.life, size, scale, opts.follow);
       return FX.shockwave.cameraBump;
+    }
+
+    if (kind === 'pulse') {
+      const { yaw = 0, vx = 0, vz = 0 } = /** @type {any} */ (opts.source ?? {});
+      const [fx, fz, reach] = [Math.sin(yaw), Math.cos(yaw), opts.size ?? 30];
+      const out = reach / 0.5;
+      for (let i = 0; i < 3; i++) {
+        this.warps.add('pulse', x + fx * 3.6, y + 0.7, z + fz * 3.6, { size: 5 + i * 1.1, scale: 1 - i * 0.22, wait: i * 0.07, run: { x: vx + fx * out, z: vz + fz * out } });
+      }
+      for (let i = 0; i < 34; i++) {
+        const u = i / 33;
+        const a = yaw + hashSigned(this._seed + i * 11) * 0.42;
+        const v = out * (0.35 + 0.75 * u);
+        Object.assign(_puff, {
+          x: x + fx * 2.8 + fz * hashSigned(i * 5 + 1) * 0.9, y: y + 0.25 + 0.5 * u, z: z + fz * 2.8 - fx * hashSigned(i * 5 + 1) * 0.9,
+          vx: vx + Math.sin(a) * v, vy: 0.5 + 0.9 * Math.abs(hashSigned(i * 7)), vz: vz + Math.cos(a) * v,
+          life: 0.55 + 0.45 * u, s0: 0.6, s1: 3.4, alpha: 0.3, groundY: y, drag: 2.6,
+        });
+        this.puffs?.smoke(_puff);
+      }
+      this._nextSeed();
+      return 5;
     }
 
     if (kind === 'shockwaveCharge') {

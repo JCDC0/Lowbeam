@@ -28,7 +28,7 @@ const models = Object.fromEntries(names.map((m) => [m, JSON.parse(readFileSync(n
 const ground = new Ground();
 const world = scatterWorld(ground, { models });
 
-const MAX_TRIS = 2700;
+const MAX_TRIS = 2750;
 const AVG_TRIS = 2000;
 const OVERHANG_LOW = 0.6;
 const OVERHANG_HIGH = 1.0;

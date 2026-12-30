@@ -39,7 +39,8 @@ export const WEAPON_SPECS = /** @type {const} */ ({
   chainJump: { length: 0.3, db: -8 },
   radioBurst: { length: 0.8, db: -7 },
   ghostSignal: { length: 1.1, db: -13 },
-  scrapStorm: { length: 0.9, db: -6 },
+  pulseWave: { length: 0.9, db: -6 },
+  flameJet: { length: 2.0, db: -10, loop: true },
   oilTrail: { length: 1.0, db: -15, loop: true },
   heatDump: { length: 1.6, db: -5 },
   jammer: { length: 3.0, db: -19, loop: true },
@@ -551,70 +552,97 @@ export function* ghostSignal(out, sr, seed) {
 }
 
 /**
- * SCRAP STORM: tear HP 1200 with 30-90 Hz roughness for 0.2 s, five panels N(340..900, 7) D 130 ms
- * 45 ms apart, air LP 1800 for 0.4 s. 0.9 s, -6 dB.
+ * PULSE WAVE: the air is drawn in for 60 ms, leaves with a hollow thump (two tubes that fall from 210 and 340 Hz), and rolls away down the road as a
+ * band of noise that sinks from 2600 to 260 Hz and wanders from the left to the right. 0.9 s, -6 dB.
  * @param {Float32Array[]} out @param {number} sr @param {number} seed
  */
-export function* scrapStorm(out, sr, seed) {
+export function* pulseWave(out, sr, seed) {
   const [l, r] = out;
   const n = l.length;
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
-  const tearF = new SvFilter();
-  const airF = new SvFilter();
-  tearF.tune(1200 * kPitch, 0.75, sr);
-  airF.tune(1800 * kPitch, 0.72, sr);
-  const panels = Array.from({ length: 5 }, (_, idx) => ({
-    at: (0.08 + idx * 0.045) * kLen,
-    f: (340 + idx * 140 + 40 * (rand() - 0.5)) * kPitch,
-    sv: new SvFilter(),
-    w: wanderer(rand, 7.5 + idx * 1.2, sr),
-    pan: 0.15 + 0.7 * (idx / 4),
-    env: 0,
-    fired: false,
-  }));
-  const dPanel = 0.13 * kLen;
-  const pFall = decay(dPanel, sr);
-  let roughPhase = 0;
-  let roughHz = 55;
-  let nextRough = 0;
+  const [draw, tubeA, tubeB, low, awayL, awayR] = Array.from({ length: 6 }, () => new SvFilter());
+  low.tune(120 * kPitch, 0.72, sr);
+  const drift = wanderer(rand, 9.1, sr);
+  const go = 0.06 * kLen;
   for (let i = 0; i < n; i++) {
     const t = i / sr;
-    if (i >= nextRough) {
-      roughHz = 30 + 60 * rand();
-      nextRough = i + Math.round(0.025 * sr);
+    const ts = t - go;
+    if (i % STEP === 0) {
+      draw.tune((900 + 2600 * clamp(t / go, 0, 1) ** 2) * kPitch, 0.9, sr);
+      const sink = Math.exp(-Math.max(0, ts) / 0.11) * kPitch;
+      tubeA.tune(120 + 210 * sink, 5, sr);
+      tubeB.tune(190 + 340 * sink, 4, sr);
+      const away = (260 + 2340 * Math.exp(-Math.max(0, ts) / (0.2 * kLen))) * (1 + 0.05 * drift());
+      awayL.tune(away, 1.1, sr);
+      awayR.tune(away * 1.07, 1.1, sr);
     }
-    roughPhase += roughHz / sr;
     const w = rand() * 2 - 1;
     const v = rand() * 2 - 1;
-    tearF.step(w);
-    airF.step(v);
-    const tearEnv = t < 0.2 * kLen ? Math.min(1, t / 0.004) * (1 - 0.5 * (t / (0.2 * kLen))) : Math.exp(-(t - 0.2 * kLen) / 0.04);
-    const rough = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(2 * Math.PI * roughPhase));
-    const airEnv = t < 0.4 * kLen ? Math.min(1, t / 0.01) * (1 - t / (0.4 * kLen)) ** 0.7 : Math.exp(-(t - 0.4 * kLen) / 0.08);
-    let sl = tearF.hp * 1.15 * tearEnv * rough + airF.lp * 0.75 * airEnv;
-    let srOut = sl;
-    if (i % STEP === 0) {
-      for (const p of panels) p.sv.tune(p.f * (1 + 0.016 * p.w()), 7, sr);
+    if (ts < 0) {
+      draw.step(w);
+      l[i] = r[i] = draw.bp * 0.5 * (t / go) ** 2;
+    } else {
+      const hit = (1 - Math.exp(-ts / 0.0015)) * Math.exp(-ts / 0.13);
+      tubeA.step(w * hit);
+      tubeB.step(v * hit);
+      low.step(w);
+      awayL.step(w);
+      awayR.step(v);
+      const thump = tubeA.bp * 3 + tubeB.bp * 1.9 + low.lp * 7 * (1 - Math.exp(-ts / 0.004)) * Math.exp(-ts / 0.2);
+      const roll = (1 - Math.exp(-ts / 0.02)) * Math.exp(-ts / (0.26 * kLen));
+      const pan = clamp(ts / (0.7 * kLen), 0, 1);
+      l[i] = Math.tanh(thump + awayL.bp * 1.7 * roll * (1.15 - 0.4 * pan));
+      r[i] = Math.tanh(thump + awayR.bp * 1.7 * roll * (0.75 + 0.4 * pan));
     }
-    for (const p of panels) {
-      if (!p.fired && t >= p.at) {
-        p.fired = true;
-        p.env = 0.75 + 0.35 * rand();
-      }
-      if (p.env > 1e-4) {
-        p.sv.step(v * p.env);
-        const y = p.sv.bp * 2.1;
-        sl += y * Math.sqrt(1 - p.pan);
-        srOut += y * Math.sqrt(p.pan);
-        p.env *= pFall;
-      }
-    }
-    l[i] = Math.tanh(sl * 1.15);
-    r[i] = Math.tanh(srOut * 1.15);
     if ((i + 1) % SLICE === 0) yield i + 1;
   }
-  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.scrapStorm.db), 0.08);
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.pulseWave.db), 0.1);
+  yield n;
+}
+
+/**
+ * FLAMETHROWER loop: a jet of burning gas. Brown noise under 420 Hz that flutters 6 to 17 times a second, a hiss over 1800 Hz, and drops that catch
+ * fire (short knocks at 90 to 260 Hz, 14 a second). Seamless loop of 2 s, -10 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
+ */
+export function* flameJet(out, sr, seed) {
+  const n = out[0].length;
+  const over = Math.round(sr * 0.25);
+  const total = n + over;
+  const [rawL, rawR] = [new Float32Array(total), new Float32Array(total)];
+  const rand = makeRng(seed).next;
+  const [bodyL, bodyR, hissL, hissR, knock] = Array.from({ length: 5 }, () => new SvFilter());
+  for (const f of [bodyL, bodyR]) f.tune(420, 0.8, sr);
+  for (const f of [hissL, hissR]) f.tune(1800, 0.75, sr);
+  const breath = wanderer(rand, 11.7, sr);
+  let [brownL, brownR, flap, want, next, hit] = [0, 0, 0.8, 0.8, 0, 0];
+  const fall = decay(0.03, sr);
+  for (let i = 0; i < total; i++) {
+    if (i % STEP === 0) want = clamp(0.8 + 0.42 * breath(), 0.3, 1.25);
+    flap += (want - flap) * 0.002;
+    if (i >= next) {
+      next = i + Math.round((sr / 14) * (0.4 + 1.2 * rand()));
+      hit = 0.5 + 0.5 * rand();
+      knock.tune(90 + 170 * rand(), 3, sr);
+    }
+    const w = rand() * 2 - 1;
+    const v = rand() * 2 - 1;
+    brownL = brownL * 0.985 + w * 0.17;
+    brownR = brownR * 0.985 + v * 0.17;
+    bodyL.step(brownL);
+    bodyR.step(brownR);
+    hissL.step(w);
+    hissR.step(v);
+    knock.step((w + v) * 0.5 * hit);
+    hit *= fall;
+    rawL[i] = Math.tanh((bodyL.lp * 1.7 + hissL.hp * 0.2) * flap + knock.bp * 1.6);
+    rawR[i] = Math.tanh((bodyR.lp * 1.7 + hissR.hp * 0.2) * flap + knock.bp * 1.6);
+    if ((i + 1) % SLICE === 0) yield Math.min(n, i + 1);
+  }
+  const [l, r] = finishLoop(rawL, rawR, n, over, sr, dbToPeak(WEAPON_SPECS.flameJet.db));
+  out[0].set(l);
+  out[1].set(r);
   yield n;
 }
 

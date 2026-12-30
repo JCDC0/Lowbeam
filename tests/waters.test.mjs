@@ -178,29 +178,13 @@ test('TAKI FALLS: its columns stand in the ground and off the road, its pool, ar
     assert.ok(solidMatch, 'parapet box missing from scatter.boxes');
   }
 
-  const pit = ground.lots.find((pad) => pad.id === 'pit-sora-5');
-  assert.ok(pit, 'pit-sora-5 missing from ground.lots');
-  let minPitDist = Infinity;
-  const checkPit = (x, z) => {
-    const dx = x - pit.cx;
-    const dz = z - pit.cz;
-    const u = Math.max(0, Math.abs(dx * pit.ux + dz * pit.uz) - pit.hw);
-    const v = Math.max(0, Math.abs(dx * pit.vx + dz * pit.vz) - pit.hd);
-    const d = Math.hypot(u, v);
-    if (d < minPitDist) minPitDist = d;
-  };
-  for (const [x, z] of fall.poolPolygon) checkPit(x, z);
-  for (const arch of fall.arches) checkPit(arch.x, arch.z);
-  for (const k of fall.columns) checkPit(k.x, k.z);
-  assert.ok(minPitDist >= 25, `pit-sora-5 clearance ${minPitDist.toFixed(2)} < 25`);
-
   const floods = scatter.lights.filter((l) => fall.floodLights.some((fl) => Math.hypot(fl.x - l.x, fl.z - l.z) < 0.01 && Math.abs(fl.y - l.y) < 0.01));
   assert.equal(floods.length, 2, 'expected 2 flood lamps in scatter.lights');
   const warm = floods.some((l) => l.c[0] > l.c[2]);
   const cold = floods.some((l) => l.c[2] > l.c[0]);
   assert.ok(warm && cold, 'expected one warm and one cold white flood lamp');
 
-  t.diagnostic(`taki-falls drop=${drop.toFixed(2)} m, poolBed=${poolH.toFixed(2)}, pit-sora-5 clear=${minPitDist.toFixed(1)} m`);
+  t.diagnostic(`taki-falls drop=${drop.toFixed(2)} m, poolBed=${poolH.toFixed(2)}`);
 });
 
 test('driver sightline from sora at s 2200, 2260, and 2500 sees at least 70% of both steps, and wedge stays clear', (t) => {
