@@ -81,6 +81,8 @@ import { boreLampTicks } from './world/bores.js';
 import { Duel, canChallenge, COUNTDOWN, duelHit } from './race/duel.js';
 import { EMPTY_RANGE, EMPTY_TIME, JOIN, StreetRaces } from './race/street-race.js';
 import { WorldChases } from './race/world-chase.js';
+import { GRID, clearGrid, gridHeat, startAt, startGrid } from './race/grid.js';
+import { GridView } from './race/grid-view.js';
 import { FinishView } from './race/finish-view.js';
 import { CARGO, JOB, JobBoard, jobPlaces, payOf } from './race/job.js';
 import { JobView } from './race/job-view.js';
@@ -323,6 +325,10 @@ export class Drive {
     this.rushLeft = 0;
     /** Set once the player saves and quits; the page goes to the menu then. */
     this.leaving = false;
+    /** The grid start whose events the player asks for: the menu opens. @type {import('./race/grid.js').GridStart | null} */
+    this.gridAsk = null;
+    /** Seconds of the push a clean start gives, and how often the police have been told of the race. */
+    this.cleanStart = 0;
     this.fueled = 0;
     this.repairTimer = 0;
     this.blowsSeen = 0;
@@ -395,6 +401,8 @@ export class Drive {
     this.provokeWhy = '';
     this.finishView = new FinishView();
     world.add(this.finishView.group);
+    this.gridView = new GridView(this.trafficNet);
+    world.add(this.gridView.group);
     /** The player's own car while they drive a customer's (`borrow`). @type {Car | null} */
     this.own = null;
     /** Where the GPS is told to go and how far it says it is, set by the page. @type {{ to: (at: { x: number, z: number } | null) => void, left: () => number | undefined, info?: () => { route: any, along: number } | null } | null} */
@@ -1333,6 +1341,29 @@ export class Drive {
     return true;
   }
 
+  /** The player drives onto a grid: everybody on their boxes, the player on the last. @param {import('./race/grid.js').GridStart} start @param {import('./race/grid.js').GridEvent} event */
+  startGrid(start, event) {
+    this.resetRaces();
+    const got = startGrid(this.races, this.traffic, this.raceScene(), start, event);
+    if (!got) return false;
+    const { box } = got;
+    this.car.place(box.x, box.z, Math.atan2(box.tx, box.tz), this.ground, box.y);
+    this.car.state.ignition = true;
+    this.rig.snap();
+    this.cleanStart = 0;
+    this.banner(event.name, { sub: `${start.name}   FIRST OF ${event.cars}`, tone: 'amber', seconds: 2 });
+    return true;
+  }
+
+  /** The police of a grid race: they come some seconds after GO, and their heat climbs along the route. */
+  stepGridPolice() {
+    const race = this.races.joined ? this.races.active : null;
+    if (!race?.grid || !race.player || race.time < GRID.police) return;
+    if (!this.police.active && !race.grid.called) this.police.raid();
+    race.grid.called = true;
+    if (this.police.active) this.police.heat.value = gridHeat(race.grid.event, 1 - race.player.left / race.route.length, this.police.heat.value);
+  }
+
   /** Forces a spontaneous street race start now for checks. */
   startRace() {
     if (!this.car) return null;
@@ -1350,6 +1381,15 @@ export class Drive {
   stepRace(dt) {
     this.raceEndTimer = Math.max(0, this.raceEndTimer - dt);
     for (const e of this.races.takeNews()) {
+      if (e.type === 'lamp') {
+        audio.beep('count');
+        continue;
+      }
+      if (e.type === 'go') {
+        audio.beep('go');
+        this.gridGo();
+        continue;
+      }
       this.raceEndTimer = 4;
       if (e.type === 'out') {
         this.raceEnd = `OUT OF THE RACE  ${e.reason}`;
@@ -1361,8 +1401,9 @@ export class Drive {
       }
       const place = ['1ST', '2ND', '3RD'][e.place - 1] ?? `${e.place}TH`;
       this.raceEnd = `${place} OF ${e.total}${e.prize ? `  +¥${e.prize.toLocaleString('en-US')}` : ''}`;
-      this.banner(e.place === 1 ? 'RACE WON' : `${place} PLACE`, { sub: e.prize ? `¥${e.prize.toLocaleString('en-US')}` : 'NO PRIZE', tone: e.place === 1 ? 'good' : 'amber' });
-      if (e.place === 1) this.earnBox('weapon');
+      this.banner(e.place === 1 ? (e.grid ? 'GRID WON' : 'RACE WON') : `${place} PLACE`, { sub: e.prize ? `¥${e.prize.toLocaleString('en-US')}` : 'NO PRIZE', tone: e.place === 1 ? 'good' : 'amber' });
+      if (e.grid) this.gridDone(e);
+      else if (e.place === 1) this.earnBox('weapon');
       if (e.place === 1) audio.stinger('won');
       else audio.beep('go');
       this.run.nextDay();
@@ -1371,20 +1412,45 @@ export class Drive {
     this.finishView.show(this.races.joined ? this.races.active?.route ?? null : null);
   }
 
+  /** GREEN: whoever has the revs right gets away better. */
+  gridGo() {
+    const race = this.races.active;
+    if (race) clearGrid(this.traffic, race.route, race.id);
+    const s = this.car.state;
+    s.gear = 1;
+    const revs = s.rpm / this.car.spec.engine.redline;
+    if (revs < GRID.revs[0] || revs > GRID.revs[1]) return;
+    this.cleanStart = 1;
+    this.toast('CLEAN START', 1.5);
+  }
+
+  /** The best of a start and its event is kept, and a win brings its boxes. @param {Extract<import('./race/street-race.js').RaceNews, { type: 'finish' }>} e */
+  gridDone(e) {
+    const grid = /** @type {NonNullable<typeof e.grid>} */ (e.grid);
+    if (e.place === 1) for (const box of grid.event.boxes ?? ['weapon']) this.earnBox(box);
+    const best = store.get('gridBest', {});
+    const key = `${grid.start.id}:${grid.event.id}`;
+    const was = best[key];
+    const time = e.time ?? 0;
+    if (!was || e.place < was.place || (e.place === was.place && time < was.time)) store.set('gridBest', { ...best, [key]: { place: e.place, time } });
+  }
+
   /** What the HUD's race readout shows, or null. */
   racePanel() {
     if (this.raceEndTimer > 0) return { place: '', total: '', left: '', gap: '', off: '', end: this.raceEnd };
     const race = this.races.active;
     const me = race?.player;
     if (!race || !me) return null;
+    if (race.grid && race.grid.hold > 0) return { place: String(4 - Math.max(1, race.grid.lamps)), total: '', left: 'HOLD THE REVS', gap: '', off: '', end: '' };
+    const { late, time } = race.grid ? GRID : JOIN;
     const gap = Math.round(Math.abs(me.gap));
-    const left = Math.min(race.waiting > 0 ? JOIN.late - race.waiting : Infinity, JOIN.time - race.time);
+    const left = Math.min(race.waiting > 0 ? late - race.waiting : Infinity, time - race.time);
     return {
       place: String(me.place),
       total: `/${race.count + 1}`,
       left: me.left >= 1000 ? `${(me.left / 1000).toFixed(1)} KM TO GO` : `${Math.round(me.left / 10) * 10} M TO GO`,
       gap: !me.gap ? '' : me.gap > 0 ? `${gap} M BEHIND` : `${gap} M AHEAD`,
-      off: me.off > 1 ? `BACK TO THE ROUTE  ${Math.max(0, Math.ceil(JOIN.off - me.off))}` : left <= JOIN.late ? `FINISH IN  ${Math.max(0, Math.ceil(left))}` : '',
+      off: me.off > 1 ? `BACK TO THE ROUTE  ${Math.max(0, Math.ceil((race.grid ? GRID : JOIN).off - me.off))}` : left <= late ? `FINISH IN  ${Math.max(0, Math.ceil(left))}` : '',
       end: '',
     };
   }
@@ -3787,6 +3853,12 @@ export class Drive {
       else if (input.pressed('interact')) this.startRally();
       else prompt = `${this.keyOf('interact')}  ${RALLY.name}`;
     }
+    const grid0 = !prompt && !s.totaled && s.speed < 2 && !this.rally && !this.duel && !this.jobs.job && !this.races.joined ? startAt(this.trafficNet, s) : null;
+    if (grid0) {
+      if (this.police.active) prompt = 'LOSE THE POLICE FIRST';
+      else if (input.pressed('interact')) this.gridAsk = grid0;
+      else prompt = `${this.keyOf('interact')}  RACE EVENTS   ${grid0.name}`;
+    }
     // A duel with a street racer: the challenge key starts one, the pure Duel runs the
     // gauges and the HUD shows them. The rival agent races at its top speed while duelling.
     if (input.pressed('challenge') && canJoin && this.races.join(s)) {
@@ -3854,6 +3926,18 @@ export class Drive {
     if (s.totaled) drive = { throttle: 0, brake: s.speed > 4 ? 0.25 : 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: false };
     // The clock starts at GO, and so does the car (Jc).
     if (this.rally?.state === 'countdown') drive = { ...drive, throttle: 0, brake: 0, handbrake: 1, shiftUp: false, shiftDown: false, nitrous: false };
+    const grid = this.races.joined ? this.races.active?.grid : null;
+    if (grid && grid.hold > 0) {
+      // Out of gear: the engine revs, the car stands.
+      s.gear = 0;
+      drive = { ...drive, manual: true, brake: 1, handbrake: 1, shiftUp: false, shiftDown: false, nitrous: false };
+    } else if (this.cleanStart > 0) {
+      this.cleanStart -= dt;
+      if (drive.throttle > 0.5 && !s.air) {
+        s.vx += Math.sin(s.yaw) * GRID.push * dt;
+        s.vz += Math.cos(s.yaw) * GRID.push * dt;
+      }
+    }
     const wasTotaled = s.totaled;
     const v0 = { x: s.vx, z: s.vz };
     const x0 = s.x;
@@ -3890,6 +3974,8 @@ export class Drive {
     this.stepEmptyRoad(dt, s);
     this.races.step(dt, this.traffic, this.raceScene());
     this.stepRace(dt);
+    this.stepGridPolice();
+    this.gridView.update(s, this.races.list.find((r) => r.grid)?.grid ?? null);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     this.stepHunters(dt, s);
     const { vx, vz } = s;

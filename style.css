@@ -3153,3 +3153,22 @@ body.hud-px #loadout .lo-card.focus .lo-spr .spr { image-rendering: pixelated; }
   #loadout .lo-weapons { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   #loadout .lo-shop { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* The events of a grid start (0.93.0). */
+#gridmenu { z-index: 22; pointer-events: auto; font-family: var(--font-display); color: var(--ink); }
+#gridmenu > .gm-shade { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.02) 0 1px, transparent 1px 3px), linear-gradient(0deg, rgba(4, 6, 12, 0.94), rgba(4, 6, 12, 0.72)); }
+#gridmenu > .gm-body { position: absolute; inset: 0; display: flex; flex-direction: column; padding: clamp(12px, 2.8vh, 30px) 3vw; }
+#gridmenu .gm-cards { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.4vw; align-content: center; }
+#gridmenu .gm-card { display: flex; flex-direction: column; gap: clamp(8px, 1.7vh, 18px); padding: 2.4vh 1.3vw; min-height: 46vh; text-align: left; font: inherit; color: inherit; cursor: pointer; background: linear-gradient(180deg, rgba(20, 25, 36, 0.94), rgba(8, 11, 18, 0.94)); border: 0; border-top: 3px solid rgba(255, 178, 30, 0.3); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%); transition: transform 0.14s ease, border-color 0.14s ease; }
+#gridmenu .gm-card.on { transform: translateY(-1.4vh); border-color: var(--amber); background: linear-gradient(180deg, rgba(74, 52, 14, 0.94), rgba(14, 14, 18, 0.96)); }
+#gridmenu .gm-card b { font-size: clamp(18px, 2vw, 32px); letter-spacing: 0.06em; }
+#gridmenu .gm-cars { display: grid; grid-template-columns: repeat(8, clamp(9px, 1vw, 15px)); gap: 5px; min-height: 5.4vh; align-content: start; }
+#gridmenu .gm-cars i { height: clamp(15px, 1.7vw, 25px); border-radius: 35% 35% 25% 25%; background: linear-gradient(180deg, #cfd6e2 0 28%, #1b2230 28% 44%, #cfd6e2 44% 74%, #1b2230 74% 84%, #cfd6e2 84%); }
+#gridmenu .gm-cars i:last-child { background: linear-gradient(180deg, var(--amber) 0 28%, #1b2230 28% 44%, var(--amber) 44% 74%, #1b2230 74% 84%, var(--amber) 84%); }
+#gridmenu .gm-card em { font-style: normal; font-size: clamp(12px, 1.05vw, 17px); color: var(--ink-dim); letter-spacing: 0.12em; }
+#gridmenu .gm-card strong { font-size: clamp(18px, 1.9vw, 31px); color: #4ce07a; font-weight: 400; }
+#gridmenu .gm-heat { font-size: clamp(10px, 0.85vw, 13px); letter-spacing: 0.12em; }
+#gridmenu .gm-heat u { display: flex; gap: 3px; margin-top: 8px; text-decoration: none; }
+#gridmenu .gm-heat i { flex: 0 0 8.4%; height: 9px; transform: skewX(-18deg); }
+#gridmenu .gm-card small { margin-top: auto; font-size: clamp(10px, 0.8vw, 13px); letter-spacing: 0.1em; color: var(--ink-dim); }
+#gridmenu .gm-foot { font-size: clamp(10px, 0.85vw, 13px); letter-spacing: 0.14em; color: var(--ink-dim); text-align: center; }

@@ -15,6 +15,7 @@ import { Hud } from './ui/hud.js';
 import { bannerer, controlsScreen, flasher, loadingScreen, pauseScreen, settingsScreen, titleScreen, toaster } from './ui/menus.js';
 import { mapScreen } from './ui/map.js';
 import { loadoutScreen } from './ui/loadout.js';
+import { gridMenu } from './ui/grid-menu.js';
 import { pursuitHud } from './ui/pursuit.js';
 import { WeaponsHud } from './ui/weapons-hud.js';
 import { CaseView } from './ui/case-view.js';
@@ -83,6 +84,7 @@ const powersHud = new PowersHud(hud.el);
 const pause = pauseScreen(ui);
 const map = mapScreen(ui);
 const loadout = loadoutScreen(ui);
+const grids = gridMenu(ui);
 const pursuit = pursuitHud(ui);
 const toast = toaster(ui);
 const banner = bannerer(ui);
@@ -108,7 +110,7 @@ let pursuitMock = null;
 let markersMock = null;
 const fly = { x: 0, y: 30, z: 0, yaw: 0, pitch: -0.2 };
 
-/** @typedef {'title' | 'menu' | 'garage' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'loadout' | 'free'} State */
+/** @typedef {'title' | 'menu' | 'garage' | 'loading' | 'drive' | 'pause' | 'settings' | 'controls' | 'map' | 'loadout' | 'grid' | 'free'} State */
 /** @type {State} */
 let state = 'title';
 
@@ -117,6 +119,8 @@ function setState(next) {
   const prev = state;
   state = next;
   if (prev === 'loadout' && next !== 'loadout') loadout.forceClose();
+  if (state === 'grid' && drive?.gridAsk) grids.open(drive.gridAsk);
+  else grids.show(false);
   title.show(state === 'title');
   menu.show(state === 'menu');
   garage.show(state === 'garage');
@@ -143,7 +147,7 @@ function setState(next) {
       },
     });
   }
-  const audioMode = state === 'menu' ? 'title' : state === 'loadout' ? 'pause' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
+  const audioMode = state === 'menu' ? 'title' : state === 'loadout' || state === 'grid' ? 'pause' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
   if (state === 'garage') garageSound();
 }
@@ -364,6 +368,7 @@ function step(now) {
       const ev = drive.update(dt);
       if (ev === 'pause') setState('pause');
       else if (ev === 'loadout') setState('loadout');
+      else if (drive.gridAsk) setState('grid');
       drive.render(state === 'drive');
       if (drive.leaving) {
         drive.leaving = false;
@@ -373,6 +378,15 @@ function step(now) {
     }
   } else if (state === 'loadout' && drive) {
     if (loadout.update(input, dt) === 'closed') setState('drive');
+    drive.render(false);
+  } else if (state === 'grid' && drive) {
+    const event = grids.update(input);
+    if (event) {
+      const start = drive.gridAsk;
+      drive.gridAsk = null;
+      if (event !== 'closed' && start) drive.startGrid(start, event);
+      setState('drive');
+    }
     drive.render(false);
   } else if (state === 'map') {
     map.stepWorld(dt);

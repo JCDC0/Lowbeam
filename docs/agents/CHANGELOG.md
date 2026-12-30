@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.93.0 (2026-12-30)
+
+Jc's fourth playtest, third part (`tasks/P38-1-fourth-playtest.md`, Part C).
+
+- Grid races at twelve starts round the map: stop at the line and press F for a duel or a field of 4, 8 or 16. They pay more than a street race or a duel on the road, 16,000 to 60,000 yen a kilometer for a win.
+- Three red lamps, then green. The engine revs meanwhile, and the right revs at GO give a clean start.
+- The police come nine seconds after GO, harder the bigger the field: heat 1 to 3 in a duel, 6 to 10 in a field of 16. A win does not call them off.
+- Banner, line and boxes on the road, a badge on map and minimap, and the best place and time of every event on its card.
+
 ## 0.92.0 (2026-12-30)
 
 Jc's fourth playtest, second part (`tasks/P38-1-fourth-playtest.md`, Part B).

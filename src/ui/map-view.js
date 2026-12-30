@@ -64,6 +64,7 @@ export const ROAD_CLASS_ORDER = ['street', 'dirt', 'walk', 'avenue', 'ramp', 'ex
 export const LEGEND_ORDER = [
   { kind: 'station', label: 'GAS STATION' },
   { kind: 'start', label: 'RALLY START' },
+  { kind: 'grid', label: 'RACE EVENTS' },
   { kind: 'toll', label: 'TOLL PLAZA' },
   { kind: 'police', label: 'POLICE' },
   { kind: 'garage', label: 'GARAGE' },

@@ -11,6 +11,7 @@
  * ring. A helicopter is drawn from above with its rotors turning (`heli-icon.js`), and its searchlight's circle.
  */
 
+import { GRID_STARTS } from '../race/grid.js';
 import { RALLY, COAST, LAKES, QUARTERS, RIVERS } from '../world/layout.js';
 import { ISLANDS } from '../world/island.js';
 import { FONT } from '../render/fonts.js';
@@ -264,6 +265,11 @@ export class Minimap {
       brand: p.station.brand,
     }));
     this.lots = (ground.lots ?? []).map((p) => ({ x: p.cx, z: p.cz, kind: p.lot.kind }));
+    for (const st of GRID_STARTS) {
+      const road = ground.roads.byId.get(st.road);
+      const q = road?.path.sample(st.dir > 0 ? st.s : road.path.length - st.s);
+      if (q) this.lots.push({ x: q.x, z: q.z, kind: 'grid' });
+    }
     this.ports = (ground.quays ?? []).map((q) => ({
       x: q.x0 + q.ux * (q.len * 0.5) + q.vx * (q.depth * 0.5),
       z: q.z0 + q.uz * (q.len * 0.5) + q.vz * (q.depth * 0.5),

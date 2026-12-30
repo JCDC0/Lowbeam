@@ -5,6 +5,7 @@
 
 import { clamp, wrapAngle } from '../core/mathx.js';
 import { RIVALS } from '../traffic/kinds.js';
+import { GRID, gridPace, gridPrize } from './grid.js';
 
 /** @typedef {import('../traffic/net.js').Lane} Lane */
 /** @typedef {import('../traffic/net.js').Link} Link */
@@ -30,11 +31,12 @@ import { RIVALS } from '../traffic/kinds.js';
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
  *   player: RacePlayer | null, waiting: number, away: number, stood?: number, togo?: number,
+ *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, called?: boolean },
  * }} ActiveRace
  * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
  * The player in a race: the leg they are on, the meters left, the seconds off the route, the place, and the meters to the car
  * ahead (or, in first place, to the one behind).
- * @typedef {{ type: 'finish', place: number, total: number, prize: number } | { type: 'out', reason: string }} RaceNews
+ * @typedef {{ type: 'finish', place: number, total: number, prize: number, grid?: ActiveRace['grid'], time?: number } | { type: 'out', reason: string } | { type: 'lamp', count: number } | { type: 'go' }} RaceNews
  */
 
 /**
@@ -607,15 +609,16 @@ export class StreetRaces {
       me.left = on.left;
       me.off = 0;
     } else me.off += dt;
+    const { grid } = race;
     if (on && on.left < 0.05) {
       const place = race.finishOrder.length + 1;
-      const prize = Math.round((((race.route.alley ? RACE.alley : JOIN).prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
-      this.news.push({ type: 'finish', place, total: race.count + 1, prize });
+      const prize = grid ? gridPrize(grid.event, place, race.route.length - GRID.back) : Math.round((((race.route.alley ? RACE.alley : JOIN).prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
+      this.news.push({ type: 'finish', place, total: race.count + 1, prize, grid, time: race.time });
       this.leave(race);
       return;
     }
     if (!race.cars.some(racing) && race.finishOrder.length) race.waiting += dt;
-    const reason = me.off > JOIN.off ? 'OFF THE ROUTE' : race.waiting > JOIN.late || race.time > JOIN.time ? 'TOO LATE' : '';
+    const reason = me.off > (grid ? GRID.off : JOIN.off) ? 'OFF THE ROUTE' : race.waiting > (grid ? GRID.late : JOIN.late) || race.time > (grid ? GRID.time : JOIN.time) ? 'TOO LATE' : '';
     if (reason) {
       this.news.push({ type: 'out', reason });
       this.leave(race);
@@ -726,10 +729,12 @@ export class StreetRaces {
    */
   spawnRace(sim, pick) {
     const count = pick.slots.length;
-    const pool = RIVALS.filter((k) => !pick.route.alley || k.mass < RACE.alley.mass);
+    const all = RIVALS.filter((k) => !pick.route.alley || k.mass < RACE.alley.mass);
+    let pool = [...all];
     /** @type {Agent[]} */
     const cars = [];
     for (let i = 0; i < count; i++) {
+      if (!pool.length) pool = [...all];
       const kIdx = Math.floor(this.rand() * pool.length);
       const kind = pool.splice(kIdx, 1)[0];
       const sl = pick.slots[i];
@@ -972,7 +977,7 @@ export class StreetRaces {
     for (const race of [...this.list]) this.stepOne(dt, race, sim, scene);
     this.list.sort((a, b) => a.away - b.away);
     const limit = scene.pursuit ? RACE.beside : RACE.most;
-    if (scene.duel || scene.rally) {
+    if (scene.duel || scene.rally || this.list.some((r) => r.grid && r.player)) {
       this.tryBudget = 0;
       return null;
     }
@@ -995,8 +1000,24 @@ export class StreetRaces {
     return started;
   }
 
+  /** Before GO: a red lamp a second, and nobody moves. @param {number} dt @param {ActiveRace} race @param {RaceScene} scene */
+  stepLamps(dt, race, scene) {
+    const grid = /** @type {NonNullable<ActiveRace['grid']>} */ (race.grid);
+    grid.hold -= dt;
+    race.away = 0;
+    const lamps = Math.min(3, Math.floor((GRID.hold - grid.hold) / (GRID.hold / 4)));
+    if (lamps > grid.lamps) {
+      grid.lamps = lamps;
+      this.news.push({ type: 'lamp', count: 4 - lamps });
+    }
+    if (grid.hold <= 0) this.news.push({ type: 'go' });
+    const on = race.player && progressOn(this.net, race.route, scene.player, 0);
+    if (race.player && on) race.player.left = on.left;
+  }
+
   /** One race: the finish, the places, the patrol, the player in it and its end. @param {number} dt @param {ActiveRace} race @param {import('../traffic/sim.js').TrafficSim} sim @param {RaceScene} scene */
   stepOne(dt, race, sim, scene) {
+    if (race.grid && race.grid.hold > 0) return this.stepLamps(dt, race, scene);
     race.time += dt;
     const lastIdx = race.route.legs.length - 1;
     const lastLeg = race.route.legs[lastIdx];
@@ -1072,7 +1093,10 @@ export class StreetRaces {
         a.race.place = base + idx + 1 + (me && idx >= before ? 1 : 0);
         if (!me) return;
         const behind = remaining(a) - me.left;
-        a.race.boost = clamp(1.02 + (a.id % 4) * 0.03 + (behind + (JOIN.aim[race.cars.indexOf(a)] ?? 0)) * JOIN.pull, JOIN.boost[0], JOIN.boost[1] + JOIN.chase * clamp((behind - 100) / (JOIN.far - 100), 0, 1));
+        const no = race.cars.indexOf(a);
+        const pace = race.grid ? gridPace(no, race.count) : null;
+        const high = pace?.fades && me.left < race.route.length * 0.6 ? 0.85 : Infinity;
+        a.race.boost = Math.min(high, clamp(1.02 + (a.id % 4) * 0.03 + (behind + (pace?.aim ?? JOIN.aim[no] ?? 0)) * JOIN.pull, JOIN.boost[0], JOIN.boost[1] + JOIN.chase * clamp((behind - 100) / (JOIN.far - 100), 0, 1)));
       });
       if (me) {
         me.place = base + before + 1;
@@ -1081,7 +1105,7 @@ export class StreetRaces {
       }
     }
 
-    if (!race.patrolAsked && !race.route.alley && race.time >= PATROL_AFTER && race.away < RACE.near && !scene.pursuit) {
+    if (!race.patrolAsked && !race.route.alley && !race.grid && race.time >= PATROL_AFTER && race.away < RACE.near && !scene.pursuit) {
       race.patrolAsked = true;
       const hasPatrol = sim.units().some((u) => {
         if (u.mode === 'wreck' || u.undercover) return false;

@@ -5,6 +5,7 @@ import { beforeEach, test } from 'node:test';
 import { drive, driver, ground, input, putOn, run, setFx, toasts } from './drive-rig.mjs';
 
 const { CARS } = await import('../src/vehicles/specs.js');
+const { GRID, GRID_STARTS } = await import('../src/race/grid.js');
 const { WATER_LEVEL } = await import('../src/world/layout.js');
 const { CARGO } = await import('../src/race/job.js');
 const { inland } = await import('../src/world/island.js');
@@ -1533,6 +1534,57 @@ test('a police car with a rail or a parked car between it and the player comes r
     nearest = Math.min(nearest, Math.hypot(unit.x - s.x, unit.z - s.z));
   }
   assert.ok(nearest <= 15, `it came to ${nearest.toFixed(0)} m`);
+});
+
+test('a grid race: entered at its line, held until GO, with the police nine seconds later and their heat climbing', () => {
+  const start = GRID_STARTS[1];
+  const s = putOn(start.road, start.s, 0);
+  drive.police.heat.wipe();
+  drive.traffic.agents.length = 0;
+  drive.gridAsk = null;
+  const seen = [];
+  const say = drive.hud.prompt;
+  drive.hud.prompt = (text) => { seen.push(text); };
+  run(0.2);
+  drive.hud.prompt = say;
+  assert.match(seen.at(-1), /RACE EVENTS +TOUGE HEIGHTS/);
+  run(0.05, ['interact']);
+  assert.equal(drive.gridAsk, start);
+  drive.gridAsk = null;
+  assert.ok(drive.startGrid(start, GRID.events[1]));
+  const { x, z } = s;
+  driver.pedals = { throttle: 0.4 };
+  run(1.5);
+  assert.equal(drive.racePanel().left, 'HOLD THE REVS');
+  assert.ok(s.rpm > drive.car.spec.engine.idle * 1.5, 'the engine revs');
+  // Held down it runs into the limiter: it takes a foot that taps.
+  while (drive.races.active.grid.hold > 0) {
+    driver.pedals = { throttle: s.rpm > drive.car.spec.engine.redline * 0.55 ? 0 : 0.6 };
+    run(1 / 60);
+  }
+  assert.ok(Math.hypot(s.x - x, s.z - z) < 1, 'nobody rolls over the line');
+  assert.ok(drive.cleanStart > 0, 'the revs were right');
+  assert.equal(drive.police.active, false);
+  driver.pedals = { throttle: 1 };
+  run(2);
+  assert.ok(s.speed > 5);
+  const race = drive.races.active;
+  race.time = GRID.police;
+  run(0.1);
+  assert.ok(drive.police.active, 'they come');
+  assert.equal(Math.floor(drive.police.heat.value), 2);
+  race.player.left = race.route.length * 0.1;
+  drive.stepGridPolice();
+  assert.equal(drive.police.heat.value, 5);
+  const boxes = drive.run.waiting;
+  drive.races.news.push({ type: 'finish', place: 1, total: 4, prize: 96000, grid: race.grid, time: 130 });
+  const { money } = drive;
+  drive.stepRace(0.01);
+  assert.equal(drive.money, money + 96000);
+  assert.equal(drive.run.waiting, boxes + 1);
+  driver.pedals = {};
+  drive.resetRaces();
+  drive.start(CARS[3], 0);
 });
 
 test('the end of a race is not shown in the next drive', () => {

@@ -213,6 +213,7 @@ export const VIEW_HALF = (70 * Math.PI) / 180;
 export class PoliceDirector {
   /** @param {{ rand?: () => number }} [opts] */
   constructor({ rand = Math.random } = {}) {
+    this.raided = false;
     this.rand = rand;
     this.heat = new Heat();
     /** @type {Pursuit | null} */
@@ -260,6 +261,11 @@ export class PoliceDirector {
   /** The heat level, 0 to 5. */
   get level() {
     return this.heat.level;
+  }
+
+  /** They come for the player at once, whatever they saw. */
+  raid() {
+    this.raided = true;
   }
 
   /**
@@ -329,8 +335,10 @@ export class PoliceDirector {
         seen, provoke: nearMiss || !!w.provoke,
       });
       if (nearMiss && start) out.events.push({ type: 'provoked', why: 'nearMiss' });
-      if (start) {
-        const why = (w.hitPolice || 0) > 0
+      const { raided } = this;
+      this.raided = false;
+      if (start || raided) {
+        const why = raided ? 'racing' : (w.hitPolice || 0) > 0
           ? (w.hitWhy || 'ram')
           : nearMiss
             ? 'nearMiss'

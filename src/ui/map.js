@@ -4,6 +4,7 @@
  * controls, waypoint routing, police/helicopter/racer markers and dynamic legend.
  */
 
+import { GRID_STARTS } from '../race/grid.js';
 import { AREA_JP, FALLS, LAKE, LAKES, QUARTERS, RALLY, RIVERS, WORLD_HALF, ZONES } from '../world/layout.js';
 import { COAST, ISLANDS } from '../world/island.js';
 import { clamp, lerp } from '../core/mathx.js';
@@ -213,6 +214,15 @@ export function mapDataOf(world) {
         x: start.x,
         z: start.z,
       });
+    }
+  }
+
+  if (world?.ground?.roads?.byId) {
+    for (const st of GRID_STARTS) {
+      const road = world.ground.roads.byId.get(st.road);
+      if (!road) continue;
+      const q = road.path.sample(st.dir > 0 ? st.s : road.path.length - st.s);
+      pois.push({ kind: 'grid', name: `RACE EVENTS   ${st.name}`, x: q.x, z: q.z });
     }
   }
 
@@ -2172,6 +2182,27 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     g.closePath();
     g.fill();
     g.stroke();
+    g.restore();
+    return;
+  }
+  if (kind === 'grid') {
+    g.save();
+    g.translate(px, py);
+    g.beginPath();
+    g.arc(0, 0, 8, 0, Math.PI * 2);
+    g.fillStyle = '#ffb21e';
+    g.fill();
+    g.lineWidth = 1.6;
+    g.strokeStyle = 'rgba(8, 10, 14, 0.95)';
+    g.stroke();
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 3; j++) {
+        g.fillStyle = (i + j) % 2 ? '#14161a' : '#fff';
+        g.fillRect(-3.4 + i * 2.2, -4.4 + j * 2.2, 2.2, 2.2);
+      }
+    }
+    g.fillStyle = '#14161a';
+    g.fillRect(-4.6, -4.8, 1.3, 9.6);
     g.restore();
     return;
   }
