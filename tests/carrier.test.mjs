@@ -631,3 +631,21 @@ test('after a transport that went home with all its cars the next one comes soon
   assert.ok(Math.abs(wait(true) - CARRIER.again) < 0.3);
   assert.ok(Math.abs(wait(false) - CARRIER.every[5]) < 0.3);
 });
+
+test('one EMP sends the carrier away, a second one brings it down with what it holds', () => {
+  const player = { x: 0, z: 0, speed: 60 };
+  const ctx = { player, fogFar: FOG_FAR, skyline: makeSkyline(), floorAt: () => 3 };
+  const c = new Carrier();
+  c.order(makeStraightSpot(300, 30, 0), player, FOG_FAR, LOADS[Object.keys(LOADS)[0]][0]);
+  c.update(DT, ctx);
+  assert.equal(c.hit(3), false);
+  assert.equal(c.state, 'outbound');
+  assert.equal(c.hit(3), true);
+  const from = c.y;
+  let t = 0;
+  for (; t < 12 && !c.downed; t += DT) c.update(DT, ctx);
+  assert.ok(c.downed && t > 0.8 && c.y < from, `down after ${t} s at ${c.y}`);
+  assert.ok(c.cars.every((k) => k.state === 'held'), 'its cars come down with it');
+  c.clear();
+  assert.ok(!c.downed && !c.struck && c.state === 'gone');
+});

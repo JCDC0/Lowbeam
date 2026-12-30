@@ -103,7 +103,7 @@ import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
-import { GUNSHIP_PARTS, Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
+import { GUNSHIP_PARTS, HELI_WORTH, Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
 import { GUNSHIP, HELI_ROLES, Missiles, keepApart, shareAttack } from './police/gunship.js';
 import { MissileView } from './police/missile-view.js';
@@ -396,6 +396,8 @@ export class Drive {
     this.tolls = new TollMeter(world.scatter.highway.plazas, store.get('tollBest', {}));
     this.trafficNet = world.net ?? new TrafficNet(world.ground.roads);
     this.traffic = new TrafficSim(this.trafficNet);
+    /** How many civilians there are when nothing special is on. */
+    this.civilians = this.traffic.target;
     this.traffic.breakers = this.breakers;
     this.races = new StreetRaces(this.trafficNet);
     this.chases = new WorldChases(this.trafficNet);
@@ -609,6 +611,8 @@ export class Drive {
         target: null,
         skyline: new Skyline((x, z) => hf.at(x, z), roofs, WORLD_HALF),
         groundAt: (x, z) => world.ground.at(x, z).h,
+        // What falls lands on the deck under it, not on the ground below that.
+        floorAt: (x, z, y) => this.traffic.groundAt(x, z, y),
         covered: this.covered,
         stations: stationPads,
         solid: this.solid,
@@ -626,6 +630,33 @@ export class Drive {
         gantries: world.scatter.highway.gantries,
       });
     } else this.helis = [];
+  }
+
+  /** Smoke from those out of control, fire from those that go down. @param {number} dt */
+  smokeHelis(dt) {
+    const { puffs } = this.damageFx;
+    for (const h of [...this.helis, this.carrier]) {
+      const falls = h.state === 'fall';
+      if ((!falls && h.state !== 'spin' && !(h === this.carrier && this.carrier.struck)) || Math.random() > dt * (falls ? 60 : 26)) continue;
+      const at = { x: h.x + (Math.random() - 0.5) * 1.6, y: h.y + 2, z: h.z + (Math.random() - 0.5) * 1.6 };
+      puffs.smoke({ ...at, vx: h.vx * 0.3, vy: 1.4, vz: h.vz * 0.3, life: 2.4, s0: 1.1, s1: 5.5, alpha: 0.6, c0: [0.16, 0.15, 0.15], c1: [0.3, 0.29, 0.28], spread: 1.2 });
+      if (falls) puffs.fire({ ...at, vx: h.vx * 0.8, vy: h.vy * 0.8 + 3, vz: h.vz * 0.8, life: 0.6, w0: 1.6, w1: 0.5, h0: 2.2, h1: 0.6, alpha: 1, tint: [1.5, 0.9, 0.5] });
+    }
+  }
+
+  /** A flying unit has come down: what it is worth, coins, the counter. @param {string} role @param {{ x: number, y: number, z: number, vx?: number, vz?: number }} at @param {any} s */
+  heliDown(role, at, s) {
+    const d = Math.hypot(at.x - s.x, at.y - s.y, at.z - s.z);
+    this.damageFx.burst(at.x, at.y + 1.4, at.z, 'car', 1.8);
+    audio.blast(d, panOf(s, at.x, at.z), 'heavy', undefined, { seen: this.soundClear(at.x, at.y + 2, at.z, s) });
+    if (d < 60) this.bump(12 * (1 - d / 60));
+    if (!this.police.active) return;
+    const [name, bounty] = HELI_WORTH[role];
+    const worth = Math.round(bounty * (this.police.pursuit?.bountyScale ?? 1));
+    this.police.pursuit?.disable(bounty);
+    for (let i = 0; i < bounty / 5000; i++) this.cash.drop(at.x, at.y + 1.5, at.z, (at.vx ?? 0) * 0.3, (at.vz ?? 0) * 0.3, 1000);
+    this.banner('HELICOPTER DOWN', { sub: `${name}   +¥${worth.toLocaleString('en-US')}`, tone: 'good', seconds: 2.6 });
+    audio.takedown();
   }
 
   /** A gunship lets a missile go, from the pods by turns. @param {Heli} h @param {any} s */
@@ -1515,6 +1546,7 @@ export class Drive {
   /** The best of a start and its event is kept, and a win brings its boxes. @param {Extract<import('./race/street-race.js').RaceNews, { type: 'finish' }>} e */
   gridDone(e) {
     const grid = /** @type {NonNullable<typeof e.grid>} */ (e.grid);
+    this.hud.results(e.table ?? null, `${grid.start.name}   ${grid.event.name}`);
     if (e.place === 1) for (const box of grid.event.boxes ?? ['weapon']) this.earnBox(box);
     const best = store.get('gridBest', {});
     const key = `${grid.start.id}:${grid.event.id}`;
@@ -1658,8 +1690,8 @@ export class Drive {
   }
 
   /** Finds a car agent or active helicopter midpoint for lock reticles. @param {number | string} id */
-  findLockTarget(id) {
-    for (const a of this.traffic.agents) {
+  findLockTarget(id, kind) {
+    if (kind !== 'heli') for (const a of this.traffic.agents) {
       if (a.id === id) return { x: a.x, y: a.y + (a.kind.height ?? 1.4) * 0.5, z: a.z };
     }
     for (let i = 0; i < this.helis.length; i++) {
@@ -1668,6 +1700,7 @@ export class Drive {
         return { x: h.x, y: h.y + 1.4, z: h.z };
       }
     }
+    if (id === this.helis.length && this.carrier.state !== 'gone') return { x: this.carrier.x, y: this.carrier.y + 1.5, z: this.carrier.z };
     return null;
   }
 
@@ -1705,11 +1738,13 @@ export class Drive {
     this.queuedFire.fill(false);
     const prevThreat = this.prevThreat;
     const prevLock = this.weaponView ? (this.weaponView.slots.find((sl) => sl.lock)?.lock || null) : null;
-    if (prevLock) this.lastLockPos = this.findLockTarget(prevLock.id);
+    if (prevLock) this.lastLockPos = this.findLockTarget(prevLock.id, prevLock.kind);
 
-    const activeHelis = this.helis.map((h, i) => (i < this.helisUp ? h : null));
+    // The carrier is the last of them.
+    const activeHelis = [...this.helis.map((h, i) => (i < this.helisUp && h.airborne && h.state !== 'fall' ? h : null)), this.carrier.state === 'gone' || this.carrier.state === 'fall' ? null : this.carrier];
     const scene = buildScene({
       player: s,
+      roofed: this.covered(s.x, s.z, s.y),
       agents: this.traffic.agents,
       helis: activeHelis,
       fire,
@@ -1764,10 +1799,10 @@ export class Drive {
       return best;
     };
     let empTarget = null;
-    let blindTarget = null;
+    let heliTarget = null;
     for (const e of effects) {
       if (e.type === 'stall' && (e.by === undefined || e.by === 'player')) empTarget = byId.get(e.id) || null;
-      else if (e.type === 'heliBlind' && typeof e.id === 'number') blindTarget = activeHelis[e.id] || null;
+      else if ((e.type === 'heliBlind' || e.type === 'heliHit') && typeof e.id === 'number') heliTarget = activeHelis[e.id] || null;
       else if (e.type === 'oil') this.pourRacerOil(dt, byId.get(e.id), e);
     }
     if (this.racerOilRun.size) {
@@ -1775,43 +1810,67 @@ export class Drive {
     }
 
     const groundAt = (x, z) => this.world.ground.at(x, z, this.world.ground.roads.hasBores && this.world.ground.roads.boreAt(x, z, s.y) ? s.y : s.y + 1).h;
-    const hasChain = fx.some((o) => o.kind === 'emp' && o.by === 'player' && o.chain);
-    let chainIdx = 0;
+    const primaryEmp = fx.find((o) => o.kind === 'emp' && o.by === 'player' && !o.spread) || null;
     for (const e of fx) {
       if (e.kind === 'emp') {
         if (e.by === 'player') {
-          this.fired(e.chain ? 'chain' : 'emp');
+          if (e.spread) {
+            const target = e.to != null ? byId.get(e.to) : null;
+            const tx = target ? target.x : e.x;
+            const ty = target ? (target.y ?? groundAt(e.x, e.z)) : groundAt(e.x, e.z);
+            const tz = target ? target.z : e.z;
+            const stall = /** @type {any} */ (effects.find((o) => o.type === 'stall' && o.id === e.to))?.time;
+            this.weaponFx.fx('empSpread', tx, ty + 0.85, tz, {
+              by: 'player',
+              follow: target || null,
+              stallTime: stall ?? this.arsenal.num('emp').stallTime * WEAPONS.emp.spreadShare,
+              warpScale: FX.staticRing.warpScale,
+              from: primaryEmp,
+              spreadRange: primaryEmp?.spreadRange ?? 0,
+            });
+            continue;
+          }
+          this.fired('emp');
           this.lastLockTimer = 0.2;
-          const target = (e.to != null ? byId.get(e.to) : null) || empTarget || blindTarget;
+          const target = e.heli
+            ? (typeof e.to === 'number' ? activeHelis[e.to] : null) || heliTarget
+            : (e.to != null ? byId.get(e.to) : null) || empTarget || heliTarget;
           const ty = target ? (target.y ?? groundAt(e.x, e.z)) : groundAt(e.x, e.z);
-          const to = { x: target ? target.x : e.x, y: ty + (blindTarget && !empTarget ? 1.4 : 0.85), z: target ? target.z : e.z };
+          const to = { x: target ? target.x : e.x, y: ty + (e.heli || (heliTarget && !empTarget) ? 1.4 : 0.85), z: target ? target.z : e.z };
           if (target) this.lastLockPos = { x: to.x, y: to.y, z: to.z };
-          // CHAIN ARC jumps on from the car it hit.
           // From the side of the car that is toward it: MIRROR PAINT throws one back at a car that is behind.
-          const stall = /** @type {any} */ (effects.find((o) => o.type === 'stall' && o.id === e.to))?.time;
-          const via = e.from != null ? byId.get(e.from) : null;
-          const [nx, nz] = via ? [via.x, via.z] : this.edgeToward(s, this.car.spec, to);
-          this.weaponFx.fx('emp', nx, (via ?? s).y + (e.chain ? 1.1 : 0.65), nz, {
+          const stall = /** @type {any} */ (effects.find((o) => (e.heli ? o.type === 'heliHit' && o.id === e.to : o.type === 'stall' && o.id === e.to)))?.time;
+          const [nx, nz] = this.edgeToward(s, this.car.spec, to);
+          this.weaponFx.fx('emp', nx, s.y + 0.65, nz, {
             by: 'player',
             to,
-            source: via ?? s,
+            source: s,
             follow: target || null,
             stallTime: stall ?? this.arsenal.num('emp').stallTime,
-            warpScale: e.chain ? 0.7 : 1,
+            spreadRange: e.spreadRange ?? 0,
+            warpScale: 1,
           });
           const td = Math.hypot(to.x - s.x, to.y - s.y, to.z - s.z);
           const tPan = panOf(s, to.x, to.z);
           const tSeen = this.soundClear(to.x, to.y, to.z, s);
-          if (e.chain || hasChain) {
-            const j = e.chain ? ++chainIdx : 0;
-            audio.weapon('emp', undefined, { chain: j, d: j ? td : 0, pan: j ? tPan : 0, seen: j ? tSeen : true, target: !j && !!target, targetD: td, targetPan: tPan, targetSeen: tSeen });
-          } else {
-            audio.weapon('emp', undefined, { target: !!target, targetD: td, targetPan: tPan, targetSeen: tSeen });
-          }
+          audio.weapon('emp', undefined, { target: !!target, targetD: td, targetPan: tPan, targetSeen: tSeen });
+        } else if (e.spread) {
+          const target = e.to != null ? byId.get(e.to) : null;
+          const tx = target ? target.x : e.x;
+          const ty = target ? (target.y ?? groundAt(e.x, e.z)) : groundAt(e.x, e.z);
+          const tz = target ? target.z : e.z;
+          this.weaponFx.fx('empSpread', tx, ty + 0.85, tz, {
+            by: e.by,
+            follow: target || null,
+            stallTime: POLICE_WEAPONS.burst.stallTime,
+            warpScale: FX.staticRing.warpScale,
+            from: s,
+            spreadRange: POLICE_WEAPONS.burst.jumpRange,
+          });
         } else {
           const attacker = e.from != null
             ? byId.get(e.from)
-            : (prevThreat?.kind === 'emp' && prevThreat.by === e.by ? byId.get(prevThreat.from) : null);
+            : ((prevThreat?.kind === 'emp' || prevThreat?.kind === 'burst') && prevThreat.by === e.by ? byId.get(prevThreat.from) : null);
           const target = e.to != null ? byId.get(e.to) : s;
           const ox = attacker ? attacker.x + Math.sin(attacker.yaw) * ((attacker.kind.length ?? 4.5) * 0.5) : e.x;
           const oy = attacker ? attacker.y + 0.65 : s.y + 2;
@@ -1820,8 +1879,8 @@ export class Drive {
           const ty = target ? (target.y ?? groundAt(e.x, e.z)) + 0.85 : groundAt(e.x, e.z) + 0.85;
           const tz = target ? target.z : e.z;
           const stallTime = e.by === 'racer'
-            ? (e.chain ? RACER_WEAPONS.chain.stallTime : e.to != null ? RACER_WEAPONS.emp.unitStallTime : RACER_WEAPONS.emp.stallTime)
-            : (e.chain ? POLICE_WEAPONS.chain.stallTime : e.to != null ? RACER_WEAPONS.unmarkedVsRacer.stallTime : POLICE_WEAPONS.emp.stallTime);
+            ? (e.to != null ? RACER_WEAPONS.emp.unitStallTime : RACER_WEAPONS.emp.stallTime)
+            : (e.spreadRange ? POLICE_WEAPONS.burst.stallTime : e.to != null ? RACER_WEAPONS.unmarkedVsRacer.stallTime : POLICE_WEAPONS.emp.stallTime);
           this.weaponFx.fx('emp', ox, oy, oz, {
             by: e.by,
             to: { x: tx, y: ty, z: tz },
@@ -1829,12 +1888,12 @@ export class Drive {
             follow: target || null,
             whole: target === s,
             stallTime,
-            warpScale: e.chain ? 0.7 : 1,
+            spreadRange: e.spreadRange ?? 0,
+            warpScale: 1,
           });
           const od = Math.hypot(ox - s.x, oy - s.y, oz - s.z);
           const td = target === s ? 0 : Math.hypot(tx - s.x, ty - s.y, tz - s.z);
           audio.weapon('emp', undefined, {
-            ...(e.chain ? { chain: target === s ? 0 : 1 } : {}),
             d: target === s ? 0 : od,
             pan: panOf(s, ox, oz),
             seen: this.soundClear(ox, oy, oz, s),
@@ -1926,12 +1985,6 @@ export class Drive {
         const d = Math.hypot(e.x - s.x, my - s.y, e.z - s.z);
         if (d < 45) this.bump(15 * (1 - d / 45) ** 2);
         audio.weapon('mine', undefined, { d: e.by === 'player' && d <= 8 ? 0 : d, pan: panOf(s, e.x, e.z), seen: this.soundClear(e.x, my, e.z, s) });
-      } else if (/** @type {string} */ (e.kind) === 'tesla') {
-        const from = (e.from != null ? byId.get(e.from) : null) ?? s;
-        const target = e.to != null ? byId.get(e.to) : null;
-        const to = target ?? { x: e.x, y: groundAt(e.x, e.z), z: e.z };
-        this.weaponFx.fx('tesla', from.x, from.y + 1.2, from.z, { by: 'player', to: { x: to.x, y: to.y + 0.9, z: to.z }, source: from, follow: target, stallTime: 0.7 });
-        audio.weapon('tesla', undefined, { d: Math.hypot(to.x - s.x, to.y - s.y, to.z - s.z), pan: panOf(s, to.x, to.z), seen: this.soundClear(to.x, to.y, to.z, s) });
       } else if (/** @type {string} */ (e.kind) === 'shrapnel') {
         const gy = groundAt(e.x, e.z);
         this.damageFx.burst(e.x, gy + 0.6, e.z, 'shrapnel');
@@ -1989,7 +2042,7 @@ export class Drive {
     if (!view) return;
     const activeLock = view.slots.find((sl) => sl.lock)?.lock || null;
     const lockTarget = activeLock
-      ? this.findLockTarget(activeLock.id)
+      ? this.findLockTarget(activeLock.id, activeLock.kind)
       : (this.lastLockTimer > 0 ? this.lastLockPos : null);
     if (lockTarget) {
       const p = this.projectPoint(lockTarget.x, lockTarget.y, lockTarget.z);
@@ -2047,6 +2100,7 @@ export class Drive {
 
   /** The body that arcs crawl over: a car of the traffic, the player's own or a helicopter. @param {any} on */
   wornBy(on) {
+    if (on.state === 'gone') return null;
     const w = this._worn;
     let geo;
     if (on === this.car.state) {
@@ -2082,13 +2136,13 @@ export class Drive {
     const s = this.car.state;
     const view = this.weaponView;
     const lock = view?.slots.find((sl) => sl.lock)?.lock;
-    const at = lock && this.findLockTarget(lock.id);
+    const at = lock && this.findLockTarget(lock.id, lock.kind);
     if (at) {
       const [x, z] = this.edgeToward(s, this.car.spec, at);
       this.weaponFx.aim(0, 'player', lock.progress, x, s.y + 0.65, z, at.x, at.y, at.z);
     }
     const threat = view?.threat;
-    const from = (threat?.kind === 'emp' || threat?.kind === 'chain') ? this.traffic.agents.find((a) => a.id === threat.from) : null;
+    const from = (threat?.kind === 'emp' || threat?.kind === 'burst') ? this.traffic.agents.find((a) => a.id === threat.from) : null;
     if (threat && from) {
       const [x, z] = this.edgeToward(from, from.kind, s);
       this.weaponFx.aim(1, threat.by ?? 'police', threat.progress, x, from.y + 0.65, z, s.x, s.y + 0.8, s.z);
@@ -4074,6 +4128,9 @@ export class Drive {
     this.races.step(dt, this.traffic, this.raceScene());
     this.stepRace(dt);
     this.stepGridPolice();
+    const field = this.races.joined ? this.races.active : null;
+    // A big field takes the road: fewer others on it.
+    this.traffic.target = field?.grid ? Math.max(GRID.traffic, this.civilians - Math.max(0, field.count - 6)) : this.civilians;
     this.gridView.update(s, this.races.list.find((r) => r.grid)?.grid ?? null);
     for (const a of this.traffic.agents) if (a.hostile) a.hostile = Math.max(0, a.hostile - dt);
     this.stepHunters(dt, s);
@@ -4200,6 +4257,8 @@ export class Drive {
             this.hunterWarned = true;
             this.banner(ev.load === 'strip' ? 'SPIKES FROM THE AIR' : 'HELICOPTER MINES', { tone: 'bad' });
           }
+        } else if (ev.type === 'heliCrash') {
+          this.heliDown(h.role, /** @type {any} */ (ev), s);
         } else if (ev.type === 'gunshipMissile') {
           this.launchMissile(h, s);
         } else if (ev.type === 'hunterStrip') {
@@ -4230,12 +4289,20 @@ export class Drive {
       }
       this.heliViews[i].update(h, lit.has(h));
     }
+    this.smokeHelis(dt);
+    if (this.carrier.downed) {
+      const c = this.carrier;
+      for (const car of c.cars) if (car.state === 'held') this.damageFx.burst(car.x, car.y + 0.8, car.z, 'car', 0.8);
+      this.heliDown('carrier', c, s);
+      c.clear();
+    }
     this.stepMissiles(dt, s);
     const dropCtx = this.carrier.state !== 'gone' && this.carrier.mode === 'running' && this.dropPlanner ? this.dropPlanner(s) : null;
     const carrierEvents = this.carrier.update(dt, {
       player: s,
       fogFar: weatherLook(this.world.weather ?? 0).fogFar,
       skyline: this.heliWorld?.skyline,
+      floorAt: this.traffic.groundAt,
       onRoute: (spot) => onDropRoute(spot, s, this.trafficNet),
       replan: () => {
         const ctx = this.dropPlanner ? this.dropPlanner(s) : null;

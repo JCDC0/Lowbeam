@@ -6,7 +6,7 @@ const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
 const { StreetRaces, progressOn } = await import('../src/race/street-race.js');
-const { GRID, GRID_STARTS, gridBoxes, gridHeat, gridLanes, gridPrize, gridRoute, startAt, startGrid, clearGrid } = await import('../src/race/grid.js');
+const { GRID, GRID_STARTS, gridBoxes, gridHeat, gridLanes, gridPrize, gridRoute, gridTable, startAt, startGrid, clearGrid } = await import('../src/race/grid.js');
 const { makeRng } = await import('../src/core/rng.js');
 
 const g = new Ground();
@@ -111,6 +111,18 @@ test('the winner of a duel is paid by the kilometer', () => {
   assert.equal(end.prize, gridPrize(event, 1, race.route.length - GRID.back));
   assert.ok(end.prize >= 48000, `${end.prize}`);
   assert.equal(races.joined, false);
+  assert.deepEqual(end.table.map((r) => [r.place, !!r.me]), [[1, true], [2, false]]);
+  assert.match(end.table[1].text, /^\d+ M TO GO$/);
+});
+
+test('the result list has the first five and the player, with times behind the first', () => {
+  const home = Array.from({ length: 7 }, (_, i) => ({ name: `R${i}`, time: 100 + i }));
+  const rows = gridTable(home, 107.25, [{ name: 'LAST', gap: 80 }]);
+  assert.deepEqual(rows.map((r) => r.place), [1, 2, 3, 4, 5, 8]);
+  assert.equal(rows[0].text, '1:40.0');
+  assert.equal(rows[1].text, '+1.0 S');
+  assert.ok(rows[5].me && rows[5].name === 'YOU');
+  assert.deepEqual(gridTable([], 90, [{ name: 'A', gap: 12 }]).map((r) => r.name), ['YOU', 'A']);
 });
 
 test('out of a grid race is out, nobody fires on the boxes, and a passage is no way to win', () => {

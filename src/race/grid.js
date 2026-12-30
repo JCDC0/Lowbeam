@@ -21,7 +21,7 @@ import { buildRaceRoute } from './street-race.js';
  */
 export const GRID = {
   row: 8.5, back: 80, near: 14, hold: 3.6, gap: 0.12, peace: 8, police: 9, climb: 0.8, aim: [110, -40], fade: 1 / 3, off: 10, late: 45, time: 600,
-  revs: [0.35, 0.75], push: 4,
+  revs: [0.35, 0.75], push: 4, traffic: 14, listed: 5,
   /** @type {GridEvent[]} */
   events: [
     { id: 'duel', name: 'DUEL', cars: 2, length: [3000, 4000], prizes: [16000], heat: [1, 3] },
@@ -79,6 +79,21 @@ export function gridBoxes(net, start, count) {
   });
 }
 
+/**
+ * The result list when the player is home: who came before with the time, the player, and who still drives with the meters they lack. The first `GRID.listed`, and the player.
+ * @param {{ name: string, time: number }[]} home in the order they came @param {number} time the player's @param {{ name: string, gap: number }[]} out the nearest first
+ * @returns {{ place: number, name: string, text: string, me?: boolean }[]}
+ */
+export function gridTable(home, time, out) {
+  const clock = (/** @type {number} */ t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+  const first = home[0]?.time ?? time;
+  const late = (/** @type {number} */ t) => (t > first ? `+${(t - first).toFixed(1)} S` : clock(t));
+  /** @type {{ place: number, name: string, text: string, me?: boolean }[]} */
+  const all = [...home.map((h) => ({ name: h.name, text: late(h.time) })), { name: 'YOU', text: late(time), me: true }, ...out.map((o) => ({ name: o.name, text: `${Math.round(o.gap)} M TO GO` }))]
+    .map((row, i) => ({ place: i + 1, ...row }));
+  return all.filter((row, i) => i < GRID.listed || row.me);
+}
+
 /** What a place pays, to 500 yen. @param {GridEvent} event @param {number} place @param {number} meters */
 export const gridPrize = (event, place, meters) => Math.round(((event.prizes[place - 1] ?? 0) * meters) / 1000 / 500) * 500;
 
@@ -125,7 +140,7 @@ export function startGrid(races, sim, scene, start, event) {
   const race = races.spawnRace(sim, { route, slots: boxes, dist: 0 });
   race.cars.forEach((a, i) => Object.assign(a, { speed: 0, vx: 0, vz: 0, cap: 0, capUntil: sim.time + GRID.hold + Math.floor(i / 2) * GRID.gap, nextChange: sim.time + GRID.hold + 4 }));
   for (const a of race.cars) if (a.race) a.race.peace = true;
-  race.grid = { start, event, hold: GRID.hold, lamps: 0 };
+  race.grid = { start, event, hold: GRID.hold, lamps: 0, home: [] };
   race.player = { at: 0, left: route.length, off: 0, place: event.cars, gap: 0 };
   return { race, box };
 }

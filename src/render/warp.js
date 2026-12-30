@@ -1,6 +1,6 @@
 /**
- * What bends the picture: the fronts of shockwaves and blasts, the jammer's, and the air a car draws in before it fires a shockwave (`suck`, rings that
- * run inward, and `pull`, all of it that is near).
+ * What bends the picture: the fronts of shockwaves, EMP static rings and blasts, the jammer's, and the air a car draws in before it fires a shockwave
+ * (`suck`, rings that run inward, and `pull`, all of it that is near).
  * No three.js, no DOM, no randomness.
  */
 
@@ -18,6 +18,7 @@ export const WARP_SPLIT = 0.22;
  */
 export const WARP_SPECS = {
   shockwave: { life: 1, width: 1.7, spread: 0.13, push: -0.085, light: 1, defaultSize: 22 },
+  emp: { life: 0.45, width: 1.5, spread: 0.08, push: -0.045, light: 0.4, defaultSize: 16 },
   pulse: { life: 0.5, width: 1.1, spread: 0.1, push: -0.1, light: 1.2, defaultSize: 6 },
   blast: { life: 0.42, width: 1.3, spread: 0.12, push: -0.05, light: 0.7, defaultSize: 8 },
   jam: { life: 0.5, width: 2.4, spread: 0, push: 0.04, light: 0, defaultSize: 7 },
@@ -70,6 +71,9 @@ function evaluate(slot) {
   } else if (slot.kind === 'jam') {
     item.r = slot.size * k;
     fade *= 0.6 + 0.4 * Math.sin(90 * slot.age);
+  } else if (slot.kind === 'emp') {
+    item.r = slot.size > EPS ? slot.size * Math.max(frontAt(k), Math.min(1, START / slot.size)) : 0;
+    fade = (1 - k) ** 0.7 * (0.55 + 0.45 * Math.sin(110 * slot.age));
   } else {
     // It starts at the car's skin: inside it, it would only scramble the car.
     item.r = slot.size * Math.max(frontAt(k), Math.min(1, START / slot.size));

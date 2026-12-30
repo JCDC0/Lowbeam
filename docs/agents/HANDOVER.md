@@ -6,7 +6,7 @@ same branch.
 
 ## Where it stands (2026-12-31)
 
-0.95.0 is pushed. Jc's fourth playtest (`tasks/P38-1-fourth-playtest.md`) is built in full, 0.91.0 to 0.95.0. Next is what Jc says after playing it. Open if Jc wants them: a result list after a grid race, fewer civilians in a field of 16, hit points for the gunship.
+0.96.0 is pushed: Jc's fourth playtest (`tasks/P38-1-fourth-playtest.md`, 0.91.0 to 0.95.0) and what came after it (`tasks/P39-1-emp-and-flying-units.md`). Jc asked to keep polishing; next is what Jc says after playing.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 

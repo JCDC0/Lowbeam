@@ -4,6 +4,7 @@ import { chargeOf, fieldCells, FIELD } from '../src/render/field-cells.js';
 import { GHOST, GhostPose, drivenInto, flickerAt, slipAt } from '../src/render/ghost-path.js';
 import { POST_FRAG } from '../src/render/stage.js';
 import { MAX_TORN, TORN, Torn, tornAt, wholeAt } from '../src/render/torn.js';
+import { WARP_SPECS, Warps } from '../src/render/warp.js';
 import { SPASM_BACK, lampLevel } from '../src/traffic/spasm.js';
 import { boxSkin, crawl } from '../src/weapons/skin.js';
 
@@ -111,4 +112,31 @@ test('the ghost lies over the car, pulls away to where it drives, and breaks up 
   const beats = Array.from({ length: 300 }, (_, i) => i / 24);
   assert.ok(beats.filter((t) => slipAt(t)).length < 60 && beats.some((t) => slipAt(t)));
   assert.ok(beats.every((t) => flickerAt(t) > 0.3 && flickerAt(t) <= 1));
+});
+
+test('the EMP static ring warp expands to spreadRange, flickers, follows its car and expires', () => {
+  const warps = new Warps();
+  const car = { x: 4, y: 1, z: 12 };
+  warps.add('emp', 0, 0, 0, { size: 17, scale: 0.6, follow: car });
+  assert.equal(warps.list.length, 1);
+  const first = warps.list[0];
+  assert.ok(first.r >= 2 && first.r < 17);
+  const pushes = [];
+  let maxR = first.r;
+  for (let i = 0; i < 40; i++) {
+    car.z += 0.3;
+    warps.step(0.01);
+    if (!warps.list.length) break;
+    const w = warps.list[0];
+    assert.equal(w.z, car.z);
+    for (const v of Object.values(w)) assert.ok(Number.isFinite(v));
+    maxR = Math.max(maxR, w.r);
+    pushes.push(Math.abs(w.push));
+  }
+  assert.ok(maxR > 15 && maxR <= 17.01, String(maxR));
+  let dips = 0;
+  for (let i = 1; i + 1 < pushes.length; i++) if (pushes[i] < pushes[i - 1] && pushes[i] < pushes[i + 1]) dips++;
+  assert.ok(dips >= 1, 'static ring warp flickers rather than staying flat');
+  warps.step(WARP_SPECS.emp.life);
+  assert.equal(warps.list.length, 0);
 });

@@ -38,6 +38,8 @@ export function loadFor(heat, turn, left = 4) {
 export const CARRIER = {
   maxSpeed: 70,
   accel: 14,
+  /** Shot down: how fast it falls at most, how hard it is pulled, and how fast it turns (rad/s). */
+  fallMax: 30, fallPull: 9, fallTurn: 3.2,
   hover: 26,
   clear: 12,
   /** The cars' wheels are this high over the road when it lets go, and their roofs this far under its belly (m). */
@@ -142,7 +144,7 @@ const MIN_FLIGHT_SPEED = 16;
  *   siblings?: (lane: any) => any[],
  *   runningClear?: (lane: any, s: number, speed: number, lookTime?: number) => boolean,
  * }} PlanDropContext
- * @typedef {'gone' | 'inbound' | 'lowering' | 'outbound'} CarrierState
+ * @typedef {'gone' | 'inbound' | 'lowering' | 'outbound' | 'fall'} CarrierState
  * @typedef {{ kind: string, height: number, side: number, along: number, row: number, state: 'held' | 'falling' | 'down',
  *   x: number, y: number, z: number, yaw: number, pitch: number, vy: number, speed: number, t: number,
  *   lane: any, s: number, off: number, offTo: number }} LoadCar `side` (left) and `along` (ahead) are its place under the belly;
@@ -162,6 +164,7 @@ const MIN_FLIGHT_SPEED = 16;
  *     siblings: (lane: any) => any[],
  *   },
  *   runningClear?: (lane: any, s: number, speed: number, lookTime?: number) => boolean,
+ *   floorAt?: ((x: number, z: number, y: number) => number) | null,
  * }} CarrierUpdateContext
  * @typedef {{
  *   heat: number,
@@ -409,6 +412,11 @@ export class Carrier {
     this.pitch = 0;
     this.roll = 0;
     this.rotorAngle = 0;
+    /** Whether an EMP has hit it, and whether one has brought it to the ground. */
+    this.struck = false;
+    this.downed = false;
+    /** How fast it falls (m/s), once it does. */
+    this.vy = 0;
     /** @type {CarrierState} */
     this.state = 'gone';
     /** @type {LoadCar[]} */
@@ -462,8 +470,22 @@ export class Carrier {
     return this.cars.some((c) => c.state === 'held');
   }
 
+  /** An EMP hits it: it turns away with its cars. A second one, or one strong enough to `kill`, brings it down with them (`downed` once it has hit the ground). True when it does. @param {number} _time @param {boolean} [kill] */
+  hit(_time, kill = false) {
+    if (this.state === 'gone' || this.state === 'fall') return false;
+    if (kill || this.struck) {
+      this.vy = 0;
+      this.state = 'fall';
+      return true;
+    }
+    this.struck = true;
+    if (this.state !== 'outbound') this.enterOutbound(undefined);
+    return false;
+  }
+
   /** Gone at once, with all it carries. */
   clear() {
+    this.downed = this.struck = false;
     this.state = 'gone';
     this.cars = [];
   }
@@ -901,6 +923,27 @@ export class Carrier {
    */
   stepSub(dt, player, fogFar, skyline, events, holdOutbound, ctx) {
     let alongAccel = 0;
+    if (this.state === 'fall') {
+      this.vy = Math.max(-CARRIER.fallMax, this.vy - CARRIER.fallPull * dt);
+      this.vx *= Math.exp(-dt * 0.4);
+      this.vz *= Math.exp(-dt * 0.4);
+      this.yaw = wrapAngle(this.yaw + CARRIER.fallTurn * dt);
+      this.x += this.vx * dt;
+      this.y += this.vy * dt;
+      this.z += this.vz * dt;
+      const lean = Math.min(1, dt * 1.6);
+      this.pitch += (0.4 - this.pitch) * lean;
+      this.roll += (0.35 - this.roll) * lean;
+      this.placeHeld();
+      this.stepFalling(dt, events, ctx.road);
+      this.rotorAngle = (this.rotorAngle + dt * TAU * ROTOR_TURNS_PER_SEC * 0.6) % TAU;
+      const floor = ctx.floorAt?.(this.x, this.z, this.y) ?? 0;
+      if (this.y <= floor + 2) {
+        this.y = floor + 1;
+        this.downed = true;
+      }
+      return this.downed;
+    }
     if (holdOutbound) {
       this.placeHeld();
       this.pitch = 0;

@@ -4,6 +4,7 @@
  */
 
 import { clamp, lerp } from '../core/mathx.js';
+import { frontAt } from '../render/warp.js';
 
 /** Visual dimensions, colors and timings for weapon world effects. */
 export const FX = {
@@ -14,6 +15,8 @@ export const FX = {
     mines: 32,
     filaments: 8,
     crawls: 8,
+    rings: 6,
+    spreads: 8,
   },
   /** An EMP: a filament that runs to its target, stands there for a moment and is gone (s). */
   emp: {
@@ -22,21 +25,29 @@ export const FX = {
     fade: 0.12,
     width: 0.26,
     steps: 16,
-    forks: 6,
-    forkSteps: 4,
-    /** Where it strikes, so many of these leap out of the car, this far (m). */
-    spikes: 9,
+    /** The dashes of static it is made of, how far they lie to its sides (m) and how high it leaps: from behind, the car it comes from would hide one that runs flat. */
+    dashes: 54,
+    wide: 1.1,
+    bow: 1.1,
+    /** Where it strikes, so many of them fly out of the car, this far (m). */
+    spikes: 26,
     spike: 4.2,
     /** How far to its sides the air is torn (m). */
     air: 0.7,
     color: 0x7fe4ff,
     policeColor: 0xff4030,
     racerColor: 0xb060ff,
-    /** The strands of a filament by how high they leap (m): from behind, the car they come from would hide one that runs flat. */
-    flat: [1.25, 0.5],
-    bows: [1.7, 0.95],
-    teslaScale: 0.45,
     stall: { player: 3.5, police: 1.6, racer: 1.4 },
+  },
+  /** Flat static ring of broken blocks and scan lines expanding over the road where an EMP spreads. */
+  staticRing: {
+    life: 0.45,
+    blocks: 30,
+    lines: 20,
+    band: 2.1,
+    lift: 0.14,
+    beatHz: 24,
+    warpScale: 0.6,
   },
   /** The arcs on a body an EMP has hit: how many, over how many points of its skin each, how far off the metal (m), and how often they move on (s). */
   crawl: {
@@ -193,6 +204,33 @@ export function crawlPower(age, life, k, seed) {
 }
 
 /**
+ * Radius and brightness of an expanding flat static ring `age` seconds after EMP impact.
+ * @param {number} age seconds
+ * @param {number} life seconds
+ * @param {number} radius target spread range, meters
+ * @returns {{ r: number, power: number }}
+ */
+export function staticRingAt(age, life, radius) {
+  if (age < 0 || life <= 0 || radius <= 0 || age >= life) return { r: 0, power: 0 };
+  const k = clamp(age / life, 0, 1);
+  const start = Math.min(radius, 2.2);
+  return { r: Math.max(start, radius * frontAt(k)), power: (1 - k) ** 0.7 };
+}
+
+/**
+ * Seconds after ring start until the static front reaches a car `dist` meters away.
+ * @param {number} dist meters
+ * @param {number} radius spread range, meters
+ * @param {number} [life] seconds
+ * @returns {number}
+ */
+export function ringReachTime(dist, radius, life = FX.staticRing.life) {
+  if (dist <= 0 || radius <= 0 || life <= 0) return 0;
+  const u = clamp(dist / radius, 0, 0.92);
+  return (1 - (1 - u) ** (1 / 2.4)) * life;
+}
+
+/**
  * Fixed non-random 18 Hz HUD opacity pattern while stalled.
  * @param {number} time seconds
  * @returns {number}
@@ -261,13 +299,12 @@ export function chargeBarStates(bars, max = 3) {
 
 /**
  * Threat label naming the incoming attack type and attacker.
- * @param {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'missile', by?: 'police' | 'racer' }} threat
- * @returns {'MISSILE' | 'POLICE EMP' | 'RACER EMP' | 'POLICE CHAIN' | 'RACER CHAIN' | 'POLICE PULSE' | 'RACER PULSE' | 'SHOCKWAVE'}
+ * @param {{ kind: 'emp' | 'shockwave' | 'burst' | 'pulse' | 'missile', by?: 'police' | 'racer' }} threat
+ * @returns {'MISSILE' | 'POLICE EMP' | 'RACER EMP' | 'POLICE PULSE' | 'RACER PULSE' | 'SHOCKWAVE'}
  */
 export function threatLabel(threat) {
   if (threat.kind === 'missile') return 'MISSILE';
   if (threat.kind === 'shockwave') return 'SHOCKWAVE';
-  if (threat.kind === 'chain') return threat.by === 'police' ? 'POLICE CHAIN' : 'RACER CHAIN';
   if (threat.kind === 'pulse') return threat.by === 'police' ? 'POLICE PULSE' : 'RACER PULSE';
   return threat.by === 'racer' ? 'RACER EMP' : 'POLICE EMP';
 }

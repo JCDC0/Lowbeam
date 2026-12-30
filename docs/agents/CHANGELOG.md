@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.96.0 (2026-12-31)
+
+Jc, after the fourth playtest list (`tasks/P39-1-emp-and-flying-units.md`).
+
+- EMP takes aim at helicopters all round the car. At levels 1 to 3 they lose control, spin and sink before they catch themselves, and a second hit meanwhile brings them down; from level 4 on one hit does. They spiral, burn and blow up on the ground, for 15,000 to 50,000 yen of wanted value and coins. The next one comes after 45 s.
+- CHAIN ARC and TESLA COIL are gone: from level 2 on the EMP itself spreads to cars near its target, as a burst of static along the road and no longer as a bolt. A run that had one of them keeps its worth as EMP or amplifier.
+- After a grid race a list shows the first five and the player, with times and gaps, and a field of more than six cars has fewer others on the road.
+
 ## 0.95.0 (2026-12-31)
 
 Jc's fourth playtest, last part (`tasks/P38-1-fourth-playtest.md`, Part E).

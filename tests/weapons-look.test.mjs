@@ -14,7 +14,9 @@ import {
   mineBlinkHz,
   pickEarnReason,
   reticleSize,
+  ringReachTime,
   stallOpacity,
+  staticRingAt,
   threatBlinkHz,
   threatInsetPx,
   threatLabel,
@@ -110,6 +112,7 @@ test('racer visual curves, threat labels, fire timings and armed tag alpha match
   assert.equal(FX.mine.racerColor, 0xb060ff);
 
   assert.equal(threatLabel({ kind: 'emp', by: 'police' }), 'POLICE EMP');
+  assert.equal(threatLabel({ kind: 'burst', by: 'police' }), 'POLICE EMP');
   assert.equal(threatLabel({ kind: 'emp', by: 'racer' }), 'RACER EMP');
   assert.equal(threatLabel({ kind: 'shockwave', by: 'police' }), 'SHOCKWAVE');
   assert.equal(threatLabel({ kind: 'shockwave', by: 'racer' }), 'SHOCKWAVE');
@@ -124,4 +127,28 @@ test('racer visual curves, threat labels, fire timings and armed tag alpha match
 test('the jammer flickers faint green', () => {
   const fa = jammerFlickerAlpha(0.25);
   assert.ok(fa > 0 && fa <= FX.jammer.flickerAlpha);
+});
+
+test('the EMP static ring expands to spreadRange, fades cleanly, and times reached cars', () => {
+  assert.equal(FX.staticRing.warpScale, 0.6);
+  const life = FX.staticRing.life;
+  const radius = 19;
+  assert.deepEqual(staticRingAt(-0.1, life, radius), { r: 0, power: 0 });
+  assert.deepEqual(staticRingAt(life, life, radius), { r: 0, power: 0 });
+  const start = staticRingAt(0, life, radius);
+  assert.ok(start.r >= 2 && start.r < radius && start.power === 1);
+  let prevR = start.r;
+  let prevP = start.power;
+  for (let i = 1; i < 20; i++) {
+    const s = staticRingAt((i / 20) * life, life, radius);
+    assert.ok(s.r >= prevR && s.r <= radius);
+    assert.ok(s.power <= prevP && s.power > 0);
+    prevR = s.r;
+    prevP = s.power;
+  }
+  assert.ok(prevR > radius * 0.9);
+  assert.equal(ringReachTime(0, radius, life), 0);
+  const tHalf = ringReachTime(radius * 0.5, radius, life);
+  near(staticRingAt(tHalf, life, radius).r, radius * 0.5, 1e-4);
+  assert.ok(ringReachTime(radius, radius, life) > tHalf && ringReachTime(radius, radius, life) < life);
 });

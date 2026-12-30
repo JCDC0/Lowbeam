@@ -66,6 +66,7 @@ export class Hud {
         <div class="duelrow"><span class="duelname duelrival"></span><span class="duelbar duelrivalgauge"><i></i></span></div>
         <div class="duelend display"></div>
       </div>
+      <div class="raceresults"></div>
       <div class="race bow-l">
         <div class="racepos"><b></b><span></span></div>
         <div class="raceleft"></div>
@@ -110,6 +111,8 @@ export class Hud {
     this.duelCountEl = q('.duelcount');
     this.duelEndEl = q('.duelend');
     this.raceEl = q('.race');
+    this.resultsEl = q('.raceresults');
+    this.resultsEl.addEventListener('animationend', () => this.resultsEl.classList.remove('on'));
     this.raceEls = { place: q('.racepos b'), total: q('.racepos span'), left: q('.raceleft'), gap: q('.racegap'), off: q('.raceoff'), end: q('.raceend') };
     this.jobEl = q('.job');
     this.jobEls = { name: q('.jobname'), to: q('.jobto'), bar: q('.jobbar span'), rule: q('.jobrule'), pay: q('.jobpay') };
@@ -280,6 +283,8 @@ export class Hud {
   /** @param {boolean} on */
   show(on) {
     this.el.classList.toggle('on', on);
+    // Its animation would run again whenever the HUD comes back.
+    if (!on) this.resultsEl.classList.remove('on');
   }
 
   /** @param {HTMLElement} el @param {string} key @param {string} text */
@@ -397,6 +402,15 @@ export class Hud {
     this.duelRivalBarEl.style.width = `${Math.max(0, Math.min(1, duel.rivalGauge)) * 100}%`;
     this.text(this.duelCountEl, 'duelcount', duel.count > 0 ? String(duel.count) : '');
     this.text(this.duelEndEl, 'duelend', duel.end);
+  }
+
+  /** The result list of a grid race, for some seconds; it fades by itself. @param {{ place: number, name: string, text: string, me?: boolean }[] | null} rows @param {string} title */
+  results(rows, title) {
+    this.resultsEl.classList.remove('on');
+    this.resultsEl.innerHTML = rows ? `<b>${title}</b>${rows.map((r) => `<div class="${r.me ? 'me' : ''}"><i>${r.place}</i><span>${r.name}</span><em>${r.text}</em></div>`).join('')}` : '';
+    if (!rows) return;
+    void this.resultsEl.offsetWidth;
+    this.resultsEl.classList.add('on');
   }
 
   /**

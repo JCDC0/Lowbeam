@@ -22,7 +22,6 @@ import {
   caseStop,
   caseTake,
   cash,
-  chainJump,
   empDischarge,
   empLock,
   empTarget,
@@ -58,14 +57,12 @@ import {
 export const WEAPON_GAIN = ACTS.burst.gain;
 /** Share bypassing the camera low-pass, matching turbo-sounds.js. */
 const DIRECT = 0.35;
-/** Pre-generated CHAIN ARC jump variations (further jumps reuse the last with attenuation). */
-const CHAIN_BANKS = 5;
 /**
  * What each sound gets in the mix of a pursuit, by its name before the colon: louder by so many dB than its sample alone, and how far (dB) and how long (s) everything
  * that goes on steps back for it (`AudioSystem.makeRoom`). `tools/mix.html` says whether that is enough to be heard. @type {Record<string, [number, number, number]>}
  */
 export const MIX = {
-  empDischarge: [15, 11, 0.4], chainJump: [14, 11, 0.3], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 5.5, 0.15], mineArm: [6, 0, 0],
+  empDischarge: [15, 11, 0.4], empTarget: [6, 0, 0], shockwave: [3, 8, 0.7], mineClunk: [15, 5.5, 0.15], mineArm: [6, 0, 0],
   heatDump: [3, 6, 0.6], radioBurst: [4, 7, 0.5], ghostSignal: [9, 6, 0.9], pulseWave: [8, 8, 0.6],
   itemShield: [8, 6, 0.5], itemPhoenix: [0, 9, 1.6], itemTireCrew: [15, 7, 0.7], itemDeflector: [16, 8, 0.3], itemWelder: [16, 4, 0.4],
   caseLid: [10, 4, 0.35], caseRung: [10, 3, 0.12], caseLock: [6, 7, 0.6], caseCard: [23, 3, 0.03], caseStop: [6, 7, 0.6], caseTake: [11, 4, 0.2], caseLeave: [8, 3, 0.2],
@@ -74,7 +71,7 @@ export const MIX = {
 /** Rarity names mapped to 0..4. @type {Record<string, number>} */
 const RARITY_IDX = { street: 0, tuned: 1, works: 2, prototype: 3, blackline: 4 };
 
-/** @typedef {{ pan?: number, d?: number, seen?: boolean, size?: number, town?: boolean, room?: number, rate?: number, gain?: number, target?: boolean, targetPan?: number, targetD?: number, targetSeen?: boolean, lockTime?: number, chain?: number, rarity?: number }} WeaponOpts */
+/** @typedef {{ pan?: number, d?: number, seen?: boolean, size?: number, town?: boolean, room?: number, rate?: number, gain?: number, target?: boolean, targetPan?: number, targetD?: number, targetSeen?: boolean, lockTime?: number, rarity?: number }} WeaponOpts */
 /** @typedef {{ name: string, out: Float32Array[], gen: Generator<number> }} Job */
 /** @typedef {{ src: AudioBufferSourceNode, out: GainNode, send?: GainNode }} LoopVoice */
 
@@ -100,7 +97,6 @@ export class WeaponSounds {
     this.jamVoice = null;
     /** `from` is how far the lock was when it was started, at the time `at`. @type {(LoopVoice & { at: number, from: number }) | null} */
     this.lockVoice = null;
-    this.chainQueue = [];
     this.enqueueAll();
     this.scheduleIdle();
   }
@@ -118,7 +114,6 @@ export class WeaponSounds {
     add('shockwave', WEAPON_SPECS.shockwave.length, (o) => shockwave(o, sr, 109));
     add('mineClunk', WEAPON_SPECS.mineClunk.length, (o) => mineClunk(o, sr, 113));
     add('mineArm', WEAPON_SPECS.mineArm.length, (o) => mineArm(o, sr, 127));
-    for (let j = 0; j < CHAIN_BANKS; j++) add(`chainJump:${j}`, WEAPON_SPECS.chainJump.length, (o) => chainJump(o, sr, 131 + j * 17, j));
     add('radioBurst', WEAPON_SPECS.radioBurst.length, (o) => radioBurst(o, sr, 149));
     add('ghostSignal', WEAPON_SPECS.ghostSignal.length, (o) => ghostSignal(o, sr, 151));
     add('pulseWave', WEAPON_SPECS.pulseWave.length, (o) => pulseWave(o, sr, 157));
@@ -296,30 +291,13 @@ export class WeaponSounds {
   }
 
   /**
-   * Plays a weapon event, supporting spatialized police/racer shots and CHAIN ARC jump offsets.
+   * Plays a weapon event, supporting spatialized police and racer shots.
    * @param {string} kind @param {number} t @param {WeaponOpts} [opts]
    */
   weapon(kind, t, opts = {}) {
     const { d = 0, pan = 0, seen = true } = opts;
     if (kind === 'emp') {
-      if (opts.chain !== undefined && opts.chain > 0) {
-        const j = opts.chain;
-        const bank = Math.min(CHAIN_BANKS - 1, j);
-        const extraDb = j >= CHAIN_BANKS ? -2 * (j - (CHAIN_BANKS - 1)) : 0;
-        const extraRate = j >= CHAIN_BANKS ? (1 + 0.08 * j) / (1 + 0.08 * (CHAIN_BANKS - 1)) : 1;
-        this.play(`chainJump:${bank}`, t + 0.08 * j, {
-          d,
-          pan,
-          seen,
-          gain: 10 ** (extraDb / 20),
-          rate: extraRate,
-          room: d > 8 || !seen ? undefined : 0.16,
-        });
-      } else if (opts.chain === 0) {
-        this.play('chainJump:0', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.18 });
-      } else {
-        this.play('empDischarge', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.22 });
-      }
+      this.play('empDischarge', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.22 });
       if (opts.target) {
         this.play('empTarget', t + 0.06, {
           d: opts.targetD ?? d,
@@ -335,8 +313,6 @@ export class WeaponSounds {
       this.play('mineArm', t + 0.12, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.08 });
     } else if (kind === 'mine') {
       this.au.damage?.blast(d, pan, 'mine', t, { seen, town: opts.town });
-    } else if (kind === 'tesla') {
-      this.play('chainJump:3', t, { d, pan, seen, gain: 0.7, rate: 1.12 + 0.16 * Math.random() });
     } else if (kind === 'dump') {
       this.play('heatDump', t, { d, pan, seen, room: d > 8 || !seen ? undefined : 0.24 });
     } else if (kind === 'radio') {

@@ -112,6 +112,7 @@ function isRacerAgent(a) {
  *   net?: import('../traffic/net.js').TrafficNet | null,
  *   clear?: ((a: { x: number, y: number, z: number }, b: { x: number, y: number, z: number }) => boolean) | null,
  *   fooled?: (a: any) => boolean,
+ *   roofed?: boolean,
  *   clearPair?: ((aId: number | string, bId: number | string) => boolean) | null,
  * }} state
  * @returns {import('./arsenal.js').ArsenalScene}
@@ -156,6 +157,7 @@ export function buildScene(state) {
     cars.push({
       id: a.id,
       x: a.x,
+      y: ay,
       z: a.z,
       vx: a.vx ?? 0,
       vz: a.vz ?? 0,
@@ -186,12 +188,15 @@ export function buildScene(state) {
     const h = rawHelis[i];
     if (!h || h.state === 'parked') continue;
     const hy = h.y ?? 0;
-    const clear = clearFn ? !!clearFn({ x: h.x, y: hy, z: h.z }, pPoint) : true;
+    // A deck over the player is no wall to the line test, but nothing gets through it.
+    const clear = !state.roofed && (clearFn ? !!clearFn({ x: h.x, y: hy, z: h.z }, pPoint) : true);
     helis.push({
       id: h.id ?? i,
       x: h.x,
       z: h.z,
+      ...(h.y !== undefined ? { y: h.y } : {}),
       clear,
+      ...(h.state !== undefined ? { state: h.state } : {}),
     });
   }
 
@@ -264,8 +269,8 @@ export function armedTagInfo(agent, heat, duelId, charge, readyWeapon) {
     if (agent.kind.id === POLICE_WEAPONS.pulse.kind && heat >= POLICE_WEAPONS.pulse.minHeat) {
       return { weapon: 'pulse', side: 'police', progress: 0, timeLeft: 0 };
     }
-    if (agent.kind.id === POLICE_WEAPONS.chain.kind && heat >= POLICE_WEAPONS.chain.minHeat) {
-      return { weapon: 'chain', side: 'police', progress: 0, timeLeft: 0 };
+    if (agent.kind.id === POLICE_WEAPONS.burst.kind && heat >= POLICE_WEAPONS.burst.minHeat) {
+      return { weapon: 'burst', side: 'police', progress: 0, timeLeft: 0 };
     }
     if (agent.kind.id === POLICE_WEAPONS.jammer.kind && heat >= POLICE_WEAPONS.jammer.minHeat) {
       return { weapon: 'jammer', side: 'police', progress: 0, timeLeft: 0 };
@@ -274,7 +279,7 @@ export function armedTagInfo(agent, heat, duelId, charge, readyWeapon) {
       return { weapon: 'flame', side: 'police', progress: 0, timeLeft: 0 };
     }
     if (agent.kind.id === POLICE_WEAPONS.shogun.kind && heat >= POLICE_WEAPONS.shogun.minHeat) {
-      return { weapon: readyWeapon ?? 'chain', side: 'police', progress: 0, timeLeft: 0 };
+      return { weapon: readyWeapon ?? 'burst', side: 'police', progress: 0, timeLeft: 0 };
     }
     return null;
   }
@@ -597,6 +602,17 @@ export function applyEffects(effects, sim, playerState, helis = []) {
         if ((h.id ?? i) === e.id) {
           h.blindTime = Math.max(h.blindTime ?? 0, e.time);
           if (h.spot) h.spot.sees = false;
+          break;
+        }
+      }
+      continue;
+    }
+    if (e.type === 'heliHit') {
+      for (let i = 0; i < helis.length; i++) {
+        const h = helis[i];
+        if (!h) continue;
+        if ((h.id ?? i) === e.id) {
+          h.hit?.(e.time, e.kill);
           break;
         }
       }

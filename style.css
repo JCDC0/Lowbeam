@@ -3178,3 +3178,14 @@ body.hud-px #loadout .lo-card.focus .lo-spr .spr { image-rendering: pixelated; }
 #gridmenu .gm-heat i { flex: 0 0 8.4%; height: 9px; transform: skewX(-18deg); }
 #gridmenu .gm-card small { margin-top: auto; font-size: clamp(10px, 0.8vw, 13px); letter-spacing: 0.1em; color: var(--ink-dim); }
 #gridmenu .gm-foot { font-size: clamp(10px, 0.85vw, 13px); letter-spacing: 0.14em; color: var(--ink-dim); text-align: center; }
+
+/* The result list of a grid race (0.96.0). */
+#hud .raceresults { position: absolute; left: 50%; top: calc(21vh + 104px); width: clamp(300px, 31vw, 520px); transform: translateX(-50%); opacity: 0; pointer-events: none; font-family: var(--font-display); }
+#hud .raceresults.on { animation: raceresults 6.5s ease both; }
+#hud .raceresults > b { display: block; padding-bottom: 7px; font-size: clamp(11px, 0.95vw, 16px); font-weight: 400; letter-spacing: 0.16em; color: var(--amber); text-align: center; }
+#hud .raceresults > div { display: flex; gap: 14px; padding: 6px 16px; margin-top: 3px; font-size: clamp(12px, 1.05vw, 18px); background: linear-gradient(90deg, transparent, rgba(8, 11, 18, 0.82) 14% 86%, transparent); }
+#hud .raceresults > div.me { color: #14161c; background: linear-gradient(90deg, transparent, var(--amber) 14% 86%, transparent); }
+#hud .raceresults i { flex: 0 0 1.8em; font-style: normal; text-align: right; }
+#hud .raceresults span { flex: 1; }
+#hud .raceresults em { font-style: normal; }
+@keyframes raceresults { 0% { opacity: 0; transform: translate(-50%, 14px); } 6%, 90% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -8px); } }

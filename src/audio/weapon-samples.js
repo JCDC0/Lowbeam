@@ -36,7 +36,6 @@ export const WEAPON_SPECS = /** @type {const} */ ({
   shockwave: { length: 1.3, db: -3 },
   mineClunk: { length: 0.25, db: -14 },
   mineArm: { length: 0.42, db: -20 },
-  chainJump: { length: 0.3, db: -8 },
   radioBurst: { length: 0.8, db: -7 },
   ghostSignal: { length: 1.1, db: -13 },
   pulseWave: { length: 0.9, db: -6 },
@@ -190,15 +189,16 @@ export function* empLock(out, sr, seed, seconds = WEAPON_SPECS.empLock.length) {
 }
 
 /**
- * Shared EMP discharge core used by `empDischarge` (0.5 s, -6 dB) and `chainJump` (0.3 s, -8 dB - 2*jump).
- * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} pitchMul @param {number} db
+ * EMP discharge: tear HP 1500 > 6500 in 60 ms chopped at 140 Hz, slap LP 900 D 40 ms,
+ * N(2100, 5) > N(500, 5) in 260 ms. 0.5 s, -6 dB.
+ * @param {Float32Array[]} out @param {number} sr @param {number} seed
  */
-function* makeEmpDischarge(out, sr, seed, pitchMul, db) {
+export function* empDischarge(out, sr, seed) {
   const [l, r] = out;
   const n = l.length;
   const rand = makeRng(seed).next;
   const { kLen, kPitch } = spread(rand);
-  const p = kPitch * pitchMul;
+  const p = kPitch;
   const tearL = new SvFilter();
   const tearR = new SvFilter();
   const slapF = new SvFilter();
@@ -238,25 +238,8 @@ function* makeEmpDischarge(out, sr, seed, pitchMul, db) {
     r[i] = Math.tanh(tearR.hp * 1.4 * tearEnv + slap + resR.bp * 2.4 * resEnv);
     if ((i + 1) % SLICE === 0) yield i + 1;
   }
-  finishStereo(out, sr, dbToPeak(db), 0.03);
+  finishStereo(out, sr, dbToPeak(WEAPON_SPECS.empDischarge.db), 0.03);
   yield n;
-}
-
-/**
- * EMP discharge: tear HP 1500 > 6500 in 60 ms chopped at 140 Hz, slap LP 900 D 40 ms,
- * N(2100, 5) > N(500, 5) in 260 ms. 0.5 s, -6 dB.
- * @param {Float32Array[]} out @param {number} sr @param {number} seed
- */
-export function* empDischarge(out, sr, seed) {
-  yield* makeEmpDischarge(out, sr, seed, 1, WEAPON_SPECS.empDischarge.db);
-}
-
-/**
- * CHAIN ARC jump: EMP discharge at pitch `1 + 0.08 * jump`, -8 - 2*jump dB, 0.3 s.
- * @param {Float32Array[]} out @param {number} sr @param {number} seed @param {number} [jump]
- */
-export function* chainJump(out, sr, seed, jump = 0) {
-  yield* makeEmpDischarge(out, sr, seed, 1 + 0.08 * jump, WEAPON_SPECS.chainJump.db - 2 * jump);
 }
 
 /**

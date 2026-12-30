@@ -12,6 +12,8 @@ const EPS = 1e-9;
 
 /** Maximum charge bars the player can hold. */
 export const MAX_BARS = 3;
+/** Cars further apart in height than this (m) are on two roads. */
+const LEVEL_GAP = 4;
 /** Charge bars the player starts a drive with. */
 export const START_BARS = 1;
 
@@ -37,6 +39,11 @@ export const WEAPONS = {
     steerScale: 0.5,
     damage: 30,
     back: 0,
+    spread: 0,
+    spreadRange: 0,
+    spreadShare: 0.6,
+    heliSpin: 2.5,
+    heliKill: 0,
     heliBlindTime: 6,
   },
   shockwave: {
@@ -123,19 +130,6 @@ export const WEAPONS = {
     push: 17,
     leak: 0.5,
     rest: 3,
-  },
-  chain: {
-    id: /** @type {'chain'} */ ('chain'),
-    name: 'CHAIN ARC',
-    cost: 1,
-    range: 70,
-    heliRange: 0,
-    lockTime: 0.9,
-    cars: 3,
-    jump: 16,
-    damage: 25,
-    stallTime: 1.5,
-    rest: 1,
   },
   radio: {
     id: /** @type {'radio'} */ ('radio'),
@@ -242,7 +236,7 @@ export const POLICE_WEAPONS = {
     push: 9,
     cooldown: 13,
   },
-  chain: {
+  burst: {
     minHeat: 7,
     kind: 'police-gt',
     range: 40,
@@ -293,7 +287,7 @@ export const POLICE_WEAPONS = {
     minHeat: 10,
     kind: 'police-shogun',
     interval: 7,
-    cycle: /** @type {readonly ('pulse' | 'chain' | 'jammer' | 'emp' | 'flame' | 'turbo')[]} */ (['pulse', 'chain', 'jammer', 'emp', 'flame', 'turbo']),
+    cycle: /** @type {readonly ('pulse' | 'burst' | 'jammer' | 'emp' | 'flame' | 'turbo')[]} */ (['pulse', 'burst', 'jammer', 'emp', 'flame', 'turbo']),
   },
 };
 
@@ -309,7 +303,7 @@ export const HELI_MINE = {
 
 /** Street racer weapon definitions and rules. */
 export const RACER_WEAPONS = {
-  list: /** @type {readonly AiWeaponId[]} */ (['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'chain', 'pulse']),
+  list: /** @type {readonly AiWeaponId[]} */ (['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'pulse']),
   hostileTime: 25,
   duelGrace: 3,
   ramSpeed: 4,
@@ -371,14 +365,6 @@ export const RACER_WEAPONS = {
     hudRange: 80,
     cooldown: 22,
   },
-  chain: {
-    range: 45,
-    lockTime: 1.4,
-    grace: 0.3,
-    stallTime: 1.2,
-    jumpRange: 14,
-    cooldown: 18,
-  },
   pulse: {
     minRange: 6,
     maxRange: 26,
@@ -414,8 +400,6 @@ const catches = (c, player, cfg) => Math.hypot(c.x - player.x, c.z - player.z) <
 const HEAT_COUNTS = 8;
 const PULSE_COS = Math.cos(WEAPONS.pulse.coneDeg * DEG);
 const FLAME_COS = Math.cos(WEAPONS.flame.coneDeg * DEG);
-/** CHAIN ARC locks on to whoever is near, behind too: that is where the police are. */
-const ALL_ROUND = -1;
 const EMP_COS = Math.cos(WEAPONS.emp.coneDeg * DEG);
 const POLICE_EMP_COS = Math.cos(POLICE_WEAPONS.emp.coneDeg * DEG);
 const POLICE_STEALTH_EMP_COS = Math.cos(POLICE_WEAPONS.jammer.empConeDeg * DEG);
@@ -442,8 +426,8 @@ export function coughRevs(gone, seconds) {
   return revs;
 }
 
-/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'sprint' | 'jammer' | 'oil' | 'dump' | 'chain' | 'radio' | 'ghost' | 'pulse' | 'flame'} WeaponId */
-/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'oil' | 'jammer' | 'chain' | 'pulse' | 'flame'} AiWeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'sprint' | 'jammer' | 'oil' | 'dump' | 'radio' | 'ghost' | 'pulse' | 'flame'} WeaponId */
+/** @typedef {'emp' | 'shockwave' | 'mine' | 'turbo' | 'oil' | 'jammer' | 'burst' | 'pulse' | 'flame'} AiWeaponId */
 /** @typedef {'player' | 'police' | 'racer'} ActorSide */
 /** @typedef {'bumper' | 'door' | 'front' | 'row' | null} SwarmSlot */
 /** `temp` is the engine's, C; `n2oOn` whether nitrous flows. @typedef {{ x: number, y?: number, z: number, yaw: number, vx: number, vz: number, speed: number, temp?: number, n2oOn?: boolean }} PlayerState */
@@ -471,6 +455,7 @@ export function coughRevs(gone, seconds) {
  *   hunts?: boolean,
  *   raceId?: number | null,
  *   raceGap?: number,
+ *   y?: number,
  *   stalled?: boolean,
  *   straight?: boolean,
  *   quarry?: number | string | null,
@@ -479,7 +464,7 @@ export function coughRevs(gone, seconds) {
  *   hp?: number,
  * }} CarEntry
  */
-/** @typedef {{ id: number | string, x: number, z: number, clear: boolean }} HeliEntry */
+/** @typedef {{ id: number | string, x: number, z: number, y?: number, clear: boolean, state?: string }} HeliEntry */
 /**
  * @typedef {{
  *   player: PlayerState,
@@ -502,6 +487,7 @@ export function coughRevs(gone, seconds) {
  *   | { type: 'slow', id: number | string, keep: number, spin: number, damage: number, by?: ActorSide }
  *   | { type: 'damage', id: number | string, damage: number, by?: ActorSide }
  *   | { type: 'heliBlind', id: number | string, time: number, by?: ActorSide }
+ *   | { type: 'heliHit', id: number | string, time: number, kill: boolean, by?: ActorSide }
  *   | { type: 'playerStall', time: number, by?: ActorSide }
  *   | { type: 'playerPush', dvx: number, dvz: number, by?: ActorSide }
  *   | { type: 'playerBlast', x: number, z: number, hull: number, by: ActorSide }
@@ -509,13 +495,13 @@ export function coughRevs(gone, seconds) {
  *   | { type: 'playerFlame', x: number, z: number, hull: number, by: ActorSide, from?: number | string }
  *   | { type: 'turbo', id: number | string, phase: '' | 'charge' | 'burst' | 'tired', factor: number, time: number, by: 'racer' | 'police' }
  *   | { type: 'oil', id: number | string, x: number, z: number, yaw: number, speed: number, width: number, hold: number, by: 'racer' }
- *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean, load?: number, chain?: boolean }
+ *   | { type: 'fx', kind: string, x: number, z: number, by: ActorSide, from?: number | string, to?: number | string | null, heli?: boolean, load?: number, spread?: boolean, spreadRange?: number }
  * )} ArsenalEffect
  */
-/** @typedef {{ id: number | string, progress: number }} LockView */
+/** @typedef {{ id: number | string, kind?: 'car' | 'heli', progress: number }} LockView */
 /** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null, work: number, warm: number }} SlotView */
-/** @typedef {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'missile', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
-/** @typedef {{ id: number | string, kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'turbo' | 'oil' | 'flame', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
+/** @typedef {{ kind: 'emp' | 'shockwave' | 'burst' | 'pulse' | 'missile', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
+/** @typedef {{ id: number | string, kind: 'emp' | 'shockwave' | 'burst' | 'pulse' | 'turbo' | 'oil' | 'flame', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
 /** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number, dropX?: number, dropZ?: number, floor?: number }} MineView */
 /**
  * @typedef {{
@@ -820,7 +806,6 @@ export class Arsenal {
     this._afire = new Map();
     /** Powerup ids that worked in the last step, for the HUD strip. @type {string[]} */
     this.procced = [];
-    this._teslaCd = 0;
     this._flameTick = 0;
     /** @type {{ x: number, z: number, id?: number | string, delay: number }[]} */
     this._shrapnelQueue = [];
@@ -879,11 +864,11 @@ export class Arsenal {
     /** @type {ShockChargeState | null} */
     this._policePulse = null;
     /** @type {EmpLockState | null} */
-    this._policeChain = null;
+    this._policeBurst = null;
     /** @type {Map<number | string, number>} */
     this._policePulseCd = new Map();
     /** @type {Map<number | string, number>} */
-    this._policeChainCd = new Map();
+    this._policeBurstCd = new Map();
     /** @type {Map<number | string, number>} */
     this._policeTurboCd = new Map();
     /** @type {Map<number | string, RacerTurboState>} */
@@ -912,8 +897,6 @@ export class Arsenal {
     this._racerEmp = null;
     /** @type {ShockChargeState | null} */
     this._racerShock = null;
-    /** @type {EmpLockState | null} */
-    this._racerChain = null;
     /** @type {ShockChargeState | null} */
     this._racerPulse = null;
     /** @type {Map<number | string, number>} */
@@ -929,8 +912,6 @@ export class Arsenal {
     /** @type {Map<number | string, number>} */
     this._racerJamCd = new Map();
     /** @type {Map<number | string, number>} */
-    this._racerChainCd = new Map();
-    /** @type {Map<number | string, number>} */
     this._racerPulseCd = new Map();
     /** @type {Map<number | string, number>} */
     this._unitRacerEmpCd = new Map();
@@ -938,8 +919,6 @@ export class Arsenal {
     this._racerUnitEmps = new Map();
     /** @type {Map<number | string, ShockChargeState>} */
     this._racerUnitShocks = new Map();
-    /** @type {Map<number | string, PairEmpState>} */
-    this._racerUnitChains = new Map();
     /** @type {Map<number | string, ShockChargeState>} */
     this._racerUnitPulses = new Map();
     /** @type {Map<number | string, RacerTurboState>} */
@@ -986,9 +965,9 @@ export class Arsenal {
     this._shockCharge = null;
     this._shockCd = 0;
     this._policePulse = null;
-    this._policeChain = null;
+    this._policeBurst = null;
     this._policePulseCd.clear();
-    this._policeChainCd.clear();
+    this._policeBurstCd.clear();
     this._policeTurboCd.clear();
     this._policeTurbos.clear();
     this._policeJamCd.clear();
@@ -1003,7 +982,6 @@ export class Arsenal {
     this._shogunState.clear();
     this._racerEmp = null;
     this._racerShock = null;
-    this._racerChain = null;
     this._racerPulse = null;
     this._racerEmpCd.clear();
     this._racerShockCd.clear();
@@ -1011,12 +989,10 @@ export class Arsenal {
     this._racerTurboCd.clear();
     this._racerOilCd.clear();
     this._racerJamCd.clear();
-    this._racerChainCd.clear();
     this._racerPulseCd.clear();
     this._unitRacerEmpCd.clear();
     this._racerUnitEmps.clear();
     this._racerUnitShocks.clear();
-    this._racerUnitChains.clear();
     this._racerUnitPulses.clear();
     this._racerTurbos.clear();
     this._racerOils.clear();
@@ -1031,7 +1007,6 @@ export class Arsenal {
     this.freeWave = false;
     this._mirror = 0;
     this.procced = [];
-    this._teslaCd = 0;
     this._flameTick = 0;
     this._shrapnelQueue = [];
     this._shrapnelIds.clear();
@@ -1055,9 +1030,9 @@ export class Arsenal {
     /** @type {any} */
     const w = { ...WEAPONS[id], ...levelOf(id, this.levels[this.slots.indexOf(id)] || 1) };
     const { range = 1, time = 1, damage = 1, enemy = 0 } = this.run ?? {};
-    for (const k of ['range', 'heliRange', 'radius', 'splashRadius', 'triggerRadius', 'jump']) if (w[k]) w[k] *= range;
+    for (const k of ['range', 'heliRange', 'spreadRange', 'radius', 'splashRadius', 'triggerRadius']) if (w[k]) w[k] *= range;
     if (w.radius) w.radius = Math.min(WEAPONS.radio.widest, w.radius);
-    for (const k of ['stallTime', 'heliBlindTime', 'duration']) if (w[k]) w[k] *= time;
+    for (const k of ['stallTime', 'heliBlindTime', 'heliSpin', 'duration']) if (w[k]) w[k] *= time;
     for (const k of ['damage', 'damageNear', 'damageFar', 'splashDamage', 'perHeat', 'perWreck']) if (w[k]) w[k] *= damage * (1 + enemy * this.heat);
     return w;
   }
@@ -1162,11 +1137,10 @@ export class Arsenal {
       this._policeFlames.size ||
       this._policeEmp ||
       this._shockCharge ||
-      this._policeChain ||
+      this._policeBurst ||
       this._policePulse ||
       this._racerEmp ||
       this._racerShock ||
-      this._racerChain ||
       this._racerPulse
     );
   }
@@ -1179,7 +1153,7 @@ export class Arsenal {
   tagWeapon(id) {
     if (this._policeEmp?.id === id) return 'emp';
     if (this._shockCharge?.id === id) return 'shockwave';
-    if (this._policeChain?.id === id) return 'chain';
+    if (this._policeBurst?.id === id) return 'burst';
     if (this._policePulse?.id === id) return 'pulse';
     if (this._policeFlames.has(id)) return 'flame';
     if (this._policeJams.has(id)) return 'jammer';
@@ -1188,7 +1162,6 @@ export class Arsenal {
     if (shogun) return POLICE_WEAPONS.shogun.cycle[shogun.next];
     if (this._racerEmp?.id === id || this._racerUnitEmps.has(id)) return 'emp';
     if (this._racerShock?.id === id || this._racerUnitShocks.has(id)) return 'shockwave';
-    if (this._racerChain?.id === id || this._racerUnitChains.has(id)) return 'chain';
     if (this._racerPulse?.id === id || this._racerUnitPulses.has(id)) return 'pulse';
     if (this._racerTurbos.has(id)) return 'turbo';
     if (this._racerOils.has(id)) return 'oil';
@@ -1208,7 +1181,6 @@ export class Arsenal {
     if (w === 'turbo') return (this._racerTurboCd.get(id) ?? 0) <= EPS;
     if (w === 'oil') return (this._racerOilCd.get(id) ?? 0) <= EPS;
     if (w === 'jammer') return (this._racerJamCd.get(id) ?? 0) <= EPS;
-    if (w === 'chain') return (this._racerChainCd.get(id) ?? 0) <= EPS;
     if (w === 'pulse') return (this._racerPulseCd.get(id) ?? 0) <= EPS;
     return false;
   }
@@ -1233,12 +1205,6 @@ export class Arsenal {
         if (lock.targetId === actor.id) {
           this._unitRacerEmpCd.set(unitId, POLICE_WEAPONS.emp.cooldown);
           this._unitRacerEmps.delete(unitId);
-        }
-      }
-      for (const [otherId, lock] of this._racerUnitChains) {
-        if (lock.targetId === actor.id) {
-          this._racerChainCd.set(otherId, RACER_WEAPONS.chain.cooldown);
-          this._racerUnitChains.delete(otherId);
         }
       }
     }
@@ -1325,7 +1291,7 @@ export class Arsenal {
     this._mineCd = Math.max(0, this._mineCd - load);
     this._shockCd = Math.max(0, this._shockCd - load);
     tickCooldowns(this._policePulseCd, load);
-    tickCooldowns(this._policeChainCd, load);
+    tickCooldowns(this._policeBurstCd, load);
     tickCooldowns(this._policeTurboCd, load);
     tickCooldowns(this._policeJamCd, load);
     this._jamRest = Math.max(0, this._jamRest - stepDt);
@@ -1338,7 +1304,6 @@ export class Arsenal {
     tickCooldowns(this._racerTurboCd, stepDt);
     tickCooldowns(this._racerOilCd, stepDt);
     tickCooldowns(this._racerJamCd, stepDt);
-    tickCooldowns(this._racerChainCd, stepDt);
     tickCooldowns(this._racerPulseCd, stepDt);
     tickCooldowns(this._unitRacerEmpCd, stepDt);
     for (let i = 0; i < PLAYER_SLOT_COUNT; i++) {
@@ -1347,9 +1312,9 @@ export class Arsenal {
       this._slotState[i].rest = Math.max(0, this._slotState[i].rest - stepDt);
     }
 
-    const playerShockwave = this._stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, effects);
+    const playerShockwave = this._stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, clearPair, effects);
     const playerBoost = this._stepEngine(stepDt, player);
-    this._stepPowers(stepDt, player, cars, scene.chase, duel, effects);
+    this._stepPowers(stepDt, player, cars, duel, effects);
     const jam = this._stepJammer(stepDt, player, helis, effects);
 
     if (playerShockwave || jam > 0) {
@@ -1357,9 +1322,9 @@ export class Arsenal {
         if (!this._policeEmp.mode || this._policeEmp.mode === 'unmarked') this._empCd = POLICE_WEAPONS.emp.cooldown;
         this._policeEmp = null;
       }
-      if (this._policeChain) {
-        this._policeChainCd.set(this._policeChain.id, POLICE_WEAPONS.chain.cooldown);
-        this._policeChain = null;
+      if (this._policeBurst) {
+        this._policeBurstCd.set(this._policeBurst.id, POLICE_WEAPONS.burst.cooldown);
+        this._policeBurst = null;
       }
       if (jam > 0 && this._shockCharge) {
         this._shockCharge = null;
@@ -1372,10 +1337,6 @@ export class Arsenal {
       if (this._racerEmp) {
         this._racerEmpCd.set(this._racerEmp.id, RACER_WEAPONS.emp.cooldown);
         this._racerEmp = null;
-      }
-      if (this._racerChain) {
-        this._racerChainCd.set(this._racerChain.id, RACER_WEAPONS.chain.cooldown);
-        this._racerChain = null;
       }
       if (jam > 0 && this._racerShock) {
         this._racerShockCd.set(this._racerShock.id, RACER_WEAPONS.shockwave.cooldown);
@@ -1399,48 +1360,12 @@ export class Arsenal {
   }
 
   /**
-   * Automatic powerup effects: TESLA COIL, AFTERBURNER jet and SHRAPNEL wreck blasts.
+   * Automatic powerup effects: AFTERBURNER jet and SHRAPNEL wreck blasts.
    * Never grant charge bars and never touch civilians.
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
-   * @param {string | boolean | null} chase @param {number | string | null} duel @param {ArsenalEffect[]} effects
+   * @param {number | string | null} duel @param {ArsenalEffect[]} effects
    */
-  _stepPowers(stepDt, player, cars, chase, duel, effects) {
-    this._teslaCd = Math.max(0, this._teslaCd - stepDt);
-    const tesla = this.run?.tesla;
-    if (tesla && this._teslaCd <= EPS) {
-      const chasing = chase === 'pursuit' || chase === 'evading' || chase === 'chase' || chase === true;
-      const eligible = (/** @type {CarEntry} */ c) => (chasing && c.unit && c.quarry == null && !c.fooled) || isRacerHostile(c, duel);
-      let first = null;
-      let bestDist = Infinity;
-      for (const c of cars) {
-        if (!eligible(c) || !c.clear) continue;
-        const d = Math.hypot(c.x - player.x, c.z - player.z);
-        if (d <= tesla.range + EPS && d < bestDist) {
-          bestDist = d;
-          first = c;
-        }
-      }
-      if (first) {
-        this._teslaCd = tesla.cd;
-        this.procced.push('tesla');
-        const left = cars.filter((c) => eligible(c) && c.id !== first.id);
-        /** @type {CarEntry | undefined} */
-        let at = first;
-        /** @type {number | string | undefined} */
-        let from;
-        for (let n = tesla.chains; n > 0 && at; n--) {
-          effects.push({ type: 'stall', id: at.id, time: tesla.stall, by: 'player' });
-          effects.push({ type: 'damage', id: at.id, damage: tesla.damage, by: 'player' });
-          effects.push({ type: 'fx', kind: 'tesla', x: at.x, z: at.z, by: 'player', from, to: at.id });
-          const here = at;
-          from = here.id;
-          const far = (/** @type {CarEntry} */ c) => Math.hypot(c.x - here.x, c.z - here.z);
-          at = left.filter((c) => far(c) <= tesla.jump + EPS).sort((p, q) => far(p) - far(q))[0];
-          if (at) left.splice(left.indexOf(at), 1);
-        }
-      }
-    }
-
+  _stepPowers(stepDt, player, cars, duel, effects) {
     const flame = this.run?.flame;
     const burning = !!(player.n2oOn || this._turboLeft > EPS);
     if (flame && burning) {
@@ -1668,10 +1593,11 @@ export class Arsenal {
   /**
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {HeliEntry[]} helis
    * @param {readonly boolean[]} fire @param {number} heat @param {number | string | null} duel
+   * @param {((aId: number | string, bId: number | string) => boolean) | null} clearPair
    * @param {ArsenalEffect[]} effects
    * @returns {boolean}
    */
-  _stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, effects) {
+  _stepPlayerSlots(stepDt, player, cars, helis, fire, heat, duel, clearPair, effects) {
     let firedShockwave = false;
     const stalled = this._playerStall > EPS;
     if (this.freeWave) {
@@ -1696,8 +1622,8 @@ export class Arsenal {
 
       const active = this._runs(id);
       if (!st.lock && !active && fire[i] && st.rest <= EPS && this.bars + EPS >= w.cost && this._hotEnough(id, player)) {
-        if (id === 'emp' || id === 'chain') {
-          const target = this._pickEmpTarget(player, cars, id === 'emp' ? helis : [], heat, duel, id);
+        if (id === 'emp') {
+          const target = this._pickEmpTarget(player, cars, helis, heat, duel);
           if (target) {
             const jammed = target.kind === 'car' && cars.find((c) => c.id === target.id && (this._triggerRacerJammer(c, effects) || this._triggerPoliceJammer(c, heat, effects)));
             if (jammed) st.rest = WEAPONS.emp.failRest;
@@ -1770,7 +1696,7 @@ export class Arsenal {
       }
 
       if (st.lock) {
-        this._advancePlayerLock(stepDt, st, player, cars, helis, heat, effects, /** @type {'emp' | 'chain'} */ (id));
+        this._advancePlayerLock(stepDt, st, player, cars, helis, heat, duel, clearPair, effects);
       }
     }
     const playerFlameState = { left: this._flameLeft, tick: this._burnTick, hit: this._flamed };
@@ -1809,18 +1735,24 @@ export class Arsenal {
   }
 
   /**
-   * Picks the player EMP target: the duel rival first when in the cone, otherwise the nearest
-   * police unit, street racer or helicopter (heat >= 3) with a clear line.
+   * Picks the player EMP target: when a gunship aims or fires (`airLock`), that helicopter goes first;
+   * otherwise a car in the cone (duel rival first); with no car in the cone, the nearest clear
+   * helicopter all round from heat 3 on.
    * @param {PlayerState} player @param {CarEntry[]} cars @param {HeliEntry[]} helis
-   * @param {number} heat @param {number | string | null} duel @param {'emp' | 'chain'} [id]
+   * @param {number} heat @param {number | string | null} duel
    * @returns {{ id: number | string, kind: 'car' | 'heli' } | null}
    */
-  _pickEmpTarget(player, cars, helis, heat, duel, id = 'emp') {
-    const { range, heliRange } = this.num(id);
+  _pickEmpTarget(player, cars, helis, heat, duel) {
+    const { range, heliRange } = this.num('emp');
+    if (heat >= WEAPONS.emp.heliMinHeat && this.airLock) {
+      const shooter = helis.find((h) => h.id === this.airLock.from && h.clear && Math.hypot(h.x - player.x, h.z - player.z) <= heliRange + EPS);
+      if (shooter) return { id: shooter.id, kind: 'heli' };
+    }
+
     if (duel != null) {
       for (const c of cars) {
         if (c.id !== duel || !c.racer || !c.clear || this._racerJams.has(c.id)) continue;
-        if (targetInCone(player.x, player.z, player.yaw, c.x, c.z, (id === 'chain' ? ALL_ROUND : EMP_COS), range) >= 0) {
+        if (targetInCone(player.x, player.z, player.yaw, c.x, c.z, EMP_COS, range) >= 0) {
           return { id: c.id, kind: 'car' };
         }
       }
@@ -1832,18 +1764,19 @@ export class Arsenal {
 
     for (const c of cars) {
       if ((!c.unit && !c.racer) || !c.clear || (c.racer && this._racerJams.has(c.id)) || (c.unit && this._policeJams.has(c.id))) continue;
-      const d = targetInCone(player.x, player.z, player.yaw, c.x, c.z, (id === 'chain' ? ALL_ROUND : EMP_COS), range);
+      const d = targetInCone(player.x, player.z, player.yaw, c.x, c.z, EMP_COS, range);
       if (d >= 0 && d < bestDist) {
         bestDist = d;
         best = { id: c.id, kind: 'car' };
       }
     }
+    if (best) return best;
 
     if (heat >= WEAPONS.emp.heliMinHeat) {
       for (const h of helis) {
         if (!h.clear) continue;
-        const d = targetInCone(player.x, player.z, player.yaw, h.x, h.z, (id === 'chain' ? ALL_ROUND : EMP_COS), heliRange);
-        if (d >= 0 && d < bestDist) {
+        const d = Math.hypot(h.x - player.x, h.z - player.z);
+        if (d <= heliRange + EPS && d < bestDist) {
           bestDist = d;
           best = { id: h.id, kind: 'heli' };
         }
@@ -1855,12 +1788,14 @@ export class Arsenal {
 
   /**
    * @param {number} stepDt @param {SlotState} st @param {PlayerState} player
-   * @param {CarEntry[]} cars @param {HeliEntry[]} helis @param {number} heat @param {ArsenalEffect[]} effects @param {'emp' | 'chain'} [id]
+   * @param {CarEntry[]} cars @param {HeliEntry[]} helis @param {number} heat @param {number | string | null} duel
+   * @param {((aId: number | string, bId: number | string) => boolean) | null} clearPair
+   * @param {ArsenalEffect[]} effects
    */
-  _advancePlayerLock(stepDt, st, player, cars, helis, heat, effects, id = 'emp') {
+  _advancePlayerLock(stepDt, st, player, cars, helis, heat, duel, clearPair, effects) {
     const lock = st.lock;
     if (!lock) return;
-    const w = this.num(id);
+    const w = this.num('emp');
 
     if (lock.kind === 'car') {
       const target = cars.find((c) => c.id === lock.id && (c.unit || c.racer));
@@ -1869,7 +1804,7 @@ export class Arsenal {
         st.rest = WEAPONS.emp.failRest;
         return;
       }
-      const inBounds = target.clear && targetInCone(player.x, player.z, player.yaw, target.x, target.z, (id === 'chain' ? ALL_ROUND : EMP_COS), w.range) >= 0;
+      const inBounds = target.clear && targetInCone(player.x, player.z, player.yaw, target.x, target.z, EMP_COS, w.range) >= 0;
       lock.out = inBounds ? 0 : lock.out + stepDt;
       if (lock.out > WEAPONS.emp.grace + EPS) {
         st.lock = null;
@@ -1880,17 +1815,19 @@ export class Arsenal {
       if (lock.time + EPS >= w.lockTime) {
         if (this.bars + EPS >= WEAPONS.emp.cost) {
           this.bars = Math.max(0, this.bars - WEAPONS.emp.cost);
-          if (id === 'chain') {
-            this._landed(w.cost);
-            this._chain(target, cars, effects);
-            st.rest = w.rest;
-            st.lock = null;
-            return;
-          }
-          this._landed(w.cost, this.num('emp').back);
+          this._landed(w.cost, w.back);
           effects.push({ type: 'stall', id: target.id, time: w.stallTime, by: 'player' });
           effects.push({ type: 'damage', id: target.id, damage: w.damage, by: 'player' });
-          effects.push({ type: 'fx', kind: 'emp', x: target.x, z: target.z, by: 'player', to: target.id });
+          effects.push({
+            type: 'fx',
+            kind: 'emp',
+            x: target.x,
+            z: target.z,
+            by: 'player',
+            to: target.id,
+            ...(w.spread > 0 && w.spreadRange > 0 ? { spreadRange: w.spreadRange } : {}),
+          });
+          this._spreadEmp(target, w, cars, duel, clearPair, effects);
           st.rest = WEAPONS.emp.rest;
         } else {
           st.rest = WEAPONS.emp.failRest;
@@ -1906,7 +1843,7 @@ export class Arsenal {
       st.rest = WEAPONS.emp.failRest;
       return;
     }
-    const inBounds = heli.clear && targetInCone(player.x, player.z, player.yaw, heli.x, heli.z, (id === 'chain' ? ALL_ROUND : EMP_COS), w.heliRange) >= 0;
+    const inBounds = heli.clear && Math.hypot(heli.x - player.x, heli.z - player.z) <= w.heliRange + EPS;
     lock.out = inBounds ? 0 : lock.out + stepDt;
     if (lock.out > WEAPONS.emp.grace + EPS) {
       st.lock = null;
@@ -1917,14 +1854,57 @@ export class Arsenal {
     if (lock.time + EPS >= w.lockTime) {
       if (this.bars + EPS >= WEAPONS.emp.cost) {
         this.bars = Math.max(0, this.bars - WEAPONS.emp.cost);
-        this._landed(w.cost, this.num('emp').back);
-        effects.push({ type: 'heliBlind', id: heli.id, time: this.num('emp').heliBlindTime, by: 'player' });
-        effects.push({ type: 'fx', kind: 'emp', x: heli.x, z: heli.z, by: 'player', to: heli.id });
+        this._landed(w.cost, w.back);
+        effects.push({ type: 'heliHit', id: heli.id, time: w.heliSpin, kill: w.heliKill > 0, by: 'player' });
+        effects.push({ type: 'fx', kind: 'emp', x: heli.x, z: heli.z, by: 'player', to: heli.id, heli: true });
         st.rest = WEAPONS.emp.rest;
       } else {
         st.rest = WEAPONS.emp.failRest;
       }
       st.lock = null;
+    }
+  }
+
+  /**
+   * Spreads an EMP hit from `target` to nearby police and hostile racers in the same step.
+   * @param {CarEntry} target @param {typeof WEAPONS.emp} w @param {CarEntry[]} cars
+   * @param {number | string | null} duel @param {((aId: number | string, bId: number | string) => boolean) | null} clearPair
+   * @param {ArsenalEffect[]} effects
+   */
+  _spreadEmp(target, w, cars, duel, clearPair, effects) {
+    if (w.spread <= 0 || w.spreadRange <= 0) return;
+    const seen = new Set([target.id]);
+    const queue = [target];
+    /** @type {CarEntry[]} */
+    const picked = [];
+    for (let qi = 0; qi < queue.length && picked.length < w.spread; qi++) {
+      const here = queue[qi];
+      /** @type {{ car: CarEntry, dist: number }[]} */
+      const near = [];
+      for (const c of cars) {
+        if (seen.has(c.id) || this._racerJams.has(c.id) || this._policeJams.has(c.id)) continue;
+        if (!c.unit && !isRacerHostile(c, duel)) continue;
+        // No line test sees the deck of a bridge.
+        if (Math.abs((c.y ?? 0) - (here.y ?? 0)) > LEVEL_GAP) continue;
+        const dist = Math.hypot(c.x - here.x, c.z - here.z);
+        if (dist > w.spreadRange + EPS) continue;
+        if (clearPair ? !clearPair(here.id, c.id) : c.clear === false) continue;
+        near.push({ car: c, dist });
+      }
+      near.sort((a, b) => a.dist - b.dist);
+      for (const entry of near) {
+        if (picked.length >= w.spread) break;
+        seen.add(entry.car.id);
+        picked.push(entry.car);
+        queue.push(entry.car);
+      }
+    }
+    const stallTime = w.stallTime * w.spreadShare;
+    const damage = w.damage * w.spreadShare;
+    for (const c of picked) {
+      effects.push({ type: 'stall', id: c.id, time: stallTime, by: 'player' });
+      effects.push({ type: 'damage', id: c.id, damage, by: 'player' });
+      effects.push({ type: 'fx', kind: 'emp', x: c.x, z: c.z, by: 'player', to: c.id, spread: true });
     }
   }
 
@@ -1968,145 +1948,32 @@ export class Arsenal {
   }
 
   /**
-   * CHAIN ARC shared by player, racers and police (RAIJIN, SHOGUN) through a holder.
-   * @param {{
-   *   by: ActorSide,
-   *   actor?: { id?: number | string },
-   *   cfg: { stallTime: number, jumpRange: number, maxHops?: number, damage?: number },
-   *   hitPeace?: number,
-   *   canJump: (c: CarEntry, first: CarEntry | null) => boolean,
-   *   canJumpPlayer?: boolean,
-   * }} holder
-   * @param {CarEntry | null} first @param {boolean} hitPlayer
+   * Short-range all-round police EMP (RAIJIN, SHOGUN) hitting the player and jumping to one nearby racer.
+   * @param {CarEntry} actor @param {{ stallTime: number, jumpRange: number }} cfg
    * @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
    */
-  _fireChainHolder(holder, first, hitPlayer, player, cars, effects) {
-    const { by, cfg } = holder;
-    if (by === 'player') {
-      if (!first) return;
-      const left = cars.filter((c) => holder.canJump(c, first) && c.id !== first.id);
-      /** @type {CarEntry | undefined} */
-      let at = first;
-      /** @type {number | string | undefined} */
-      let from;
-      for (let n = cfg.maxHops ?? 1; n > 0 && at; n--) {
-        effects.push({ type: 'stall', id: at.id, time: cfg.stallTime, by: 'player' });
-        if (cfg.damage) effects.push({ type: 'damage', id: at.id, damage: cfg.damage, by: 'player' });
-        effects.push({ type: 'fx', kind: 'emp', x: at.x, z: at.z, by: 'player', from, to: at.id, chain: true });
-        const here = at;
-        from = here.id;
-        const far = (/** @type {CarEntry} */ c) => Math.hypot(c.x - here.x, c.z - here.z);
-        at = left.filter((c) => far(c) <= cfg.jumpRange).sort((p, q) => far(p) - far(q))[0];
-        if (at) left.splice(left.indexOf(at), 1);
-      }
-      return;
-    }
-
-    const actorId = holder.actor?.id;
+  _firePoliceBurst(actor, cfg, player, cars, effects) {
     const stallTime = this._recovery(cfg.stallTime);
-    if (hitPlayer) {
-      effects.push({ type: 'playerStall', time: stallTime, by });
-      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by, from: actorId, to: null, chain: true });
-      this._playerStall = Math.max(this._playerStall, stallTime);
-      this._cancelPlayerLocks();
-      this._peace = holder.hitPeace ?? POLICE_WEAPONS.hitPeace;
-    } else if (first) {
-      effects.push({ type: 'stall', id: first.id, time: cfg.stallTime, by });
-      effects.push({ type: 'fx', kind: 'emp', x: first.x, z: first.z, by, from: actorId, to: first.id, chain: true });
-    }
-    const ax = hitPlayer ? player.x : first.x;
-    const az = hitPlayer ? player.z : first.z;
-    const fromId = hitPlayer ? undefined : first.id;
+    effects.push({ type: 'playerStall', time: stallTime, by: 'police' });
+    effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from: actor.id, to: null, spreadRange: cfg.jumpRange });
+    this._playerStall = Math.max(this._playerStall, stallTime);
+    this._cancelPlayerLocks();
+    this._peace = POLICE_WEAPONS.hitPeace;
     let bestDist = Infinity;
     /** @type {CarEntry | null} */
     let jump = null;
     for (const c of cars) {
-      if (c.id === actorId || (!hitPlayer && first && c.id === first.id)) continue;
-      if (!holder.canJump(c, first)) continue;
-      const d = Math.hypot(c.x - ax, c.z - az);
+      if (c.id === actor.id || !c.racer) continue;
+      const d = Math.hypot(c.x - player.x, c.z - player.z);
       if (d <= cfg.jumpRange + EPS && d < bestDist) {
         bestDist = d;
         jump = c;
       }
     }
-    if (!hitPlayer && holder.canJumpPlayer && this._peace <= EPS) {
-      const pd = Math.hypot(player.x - ax, player.z - az);
-      if (pd <= cfg.jumpRange + EPS && pd < bestDist) {
-        effects.push({ type: 'playerStall', time: stallTime, by });
-        effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by, from: fromId, to: null, chain: true });
-        this._playerStall = Math.max(this._playerStall, stallTime);
-        this._cancelPlayerLocks();
-        this._peace = holder.hitPeace ?? RACER_WEAPONS.hitPeace;
-        return;
-      }
-    }
     if (jump) {
-      effects.push({ type: 'stall', id: jump.id, time: cfg.stallTime, by });
-      effects.push({ type: 'fx', kind: 'emp', x: jump.x, z: jump.z, by, from: fromId, to: jump.id, chain: true });
+      effects.push({ type: 'stall', id: jump.id, time: cfg.stallTime, by: 'police' });
+      effects.push({ type: 'fx', kind: 'emp', x: jump.x, z: jump.z, by: 'police', to: jump.id, spread: true });
     }
-  }
-
-  /**
-   * Advances a locking AI chain arc (racer, RAIJIN or SHOGUN) targeting the player.
-   * @param {{
-   *   by: 'police' | 'racer',
-   *   lock: EmpLockState | null,
-   *   cfg: { range: number, lockTime: number, grace: number, stallTime: number, jumpRange: number },
-   *   hitPeace: number,
-   *   findActor: (id: number | string) => CarEntry | undefined,
-   *   canJump: (actor: CarEntry, c: CarEntry) => boolean,
-   *   clear: (id: number | string) => void,
-   * }} holder
-   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
-   */
-  _stepChainHolder(holder, stepDt, player, cars, effects) {
-    const { lock, cfg } = holder;
-    if (!lock) return;
-    const actor = holder.findActor(lock.id);
-    if (!actor) {
-      holder.clear(lock.id);
-      return;
-    }
-    const valid = actor.clear && Math.hypot(player.x - actor.x, player.z - actor.z) <= cfg.range + EPS;
-    lock.out = valid ? 0 : lock.out + stepDt;
-    if (lock.out > cfg.grace + EPS) {
-      holder.clear(lock.id);
-      return;
-    }
-    lock.time += stepDt;
-    if (lock.time + EPS >= cfg.lockTime && this._mirrors()) {
-      effects.push({ type: 'stall', id: actor.id, time: WEAPONS.chain.stallTime, by: 'player' });
-      effects.push({ type: 'damage', id: actor.id, damage: WEAPONS.chain.damage, by: 'player' });
-      effects.push({ type: 'fx', kind: 'emp', x: actor.x, z: actor.z, by: 'player', to: actor.id, chain: true });
-      holder.clear(lock.id);
-    } else if (lock.time + EPS >= cfg.lockTime) {
-      this._fireChainHolder(
-        { by: holder.by, actor, cfg, hitPeace: holder.hitPeace, canJump: (c) => holder.canJump(actor, c) },
-        null,
-        true,
-        player,
-        cars,
-        effects,
-      );
-      holder.clear(lock.id);
-    }
-  }
-
-  /** CHAIN ARC: the bolt hits the locked car and jumps on to the next one, a car a heat level. @param {CarEntry} first @param {CarEntry[]} cars @param {ArsenalEffect[]} effects */
-  _chain(first, cars, effects) {
-    const w = this.num('chain');
-    this._fireChainHolder(
-      {
-        by: 'player',
-        cfg: { stallTime: w.stallTime, jumpRange: w.jump, maxHops: Math.min(w.cars, Math.max(1, this.wanted)), damage: w.damage },
-        canJump: (c) => c.unit || c.racer,
-      },
-      first,
-      false,
-      { x: first.x, z: first.z, yaw: 0, vx: 0, vz: 0, speed: 0 },
-      cars,
-      effects,
-    );
   }
 
   /**
@@ -2541,7 +2408,7 @@ export class Arsenal {
       this._policeEmp = null;
       this._shockCharge = null;
       this._policePulse = null;
-      this._policeChain = null;
+      this._policeBurst = null;
       this._policeMines = [];
       this._policeJams.clear();
       this._stealthEmpWindow.clear();
@@ -2559,7 +2426,7 @@ export class Arsenal {
       this._policeEmp = null;
       this._shockCharge = null;
       this._policePulse = null;
-      this._policeChain = null;
+      this._policeBurst = null;
       this._policeJams.clear();
       this._stealthEmpWindow.clear();
       this._policeFlames.clear();
@@ -2583,7 +2450,7 @@ export class Arsenal {
     if (!jammed) {
       this._stepPoliceEmp(stepDt, player, cars, effects);
       this._stepPoliceShockwave(stepDt, player, cars, effects);
-      this._stepPoliceChain(stepDt, player, cars, effects);
+      this._stepPoliceBurst(stepDt, player, cars, effects);
     }
     this._stepPolicePulse(stepDt, player, cars, effects);
 
@@ -2690,14 +2557,14 @@ export class Arsenal {
     }
 
     // After KAGE's jam its EMP is next: with RAIJINs about it would never get its turn.
-    if (!jammed && !playerShockwave && heat >= POLICE_WEAPONS.chain.minHeat && !this._stealthEmpWindow.size && !this._hasIncomingAttack() && this._peace <= EPS) {
-      const cfg = POLICE_WEAPONS.chain;
+    if (!jammed && !playerShockwave && heat >= POLICE_WEAPONS.burst.minHeat && !this._stealthEmpWindow.size && !this._hasIncomingAttack() && this._peace <= EPS) {
+      const cfg = POLICE_WEAPONS.burst;
       let bestDist = Infinity;
       /** @type {CarEntry | null} */
       let best = null;
       for (const c of cars) {
         if (!c.unit || c.kind !== cfg.kind || !c.clear) continue;
-        if ((this._policeChainCd.get(c.id) ?? 0) > EPS) continue;
+        if ((this._policeBurstCd.get(c.id) ?? 0) > EPS) continue;
         const d = Math.hypot(c.x - player.x, c.z - player.z);
         if (d <= cfg.range + EPS && d < bestDist) {
           bestDist = d;
@@ -2705,8 +2572,8 @@ export class Arsenal {
         }
       }
       if (best) {
-        this._policeChain = { id: best.id, time: 0, out: 0 };
-        this._stepPoliceChain(stepDt, player, cars, effects);
+        this._policeBurst = { id: best.id, time: 0, out: 0 };
+        this._stepPoliceBurst(stepDt, player, cars, effects);
       }
     }
 
@@ -2817,29 +2684,38 @@ export class Arsenal {
   }
 
   /**
-   * Advances police chain arc locks (RAIJIN and SHOGUN) using `_stepChainHolder`.
+   * Advances police burst locks (RAIJIN and SHOGUN).
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
    */
-  _stepPoliceChain(stepDt, player, cars, effects) {
-    const cfg = POLICE_WEAPONS.chain;
-    this._stepChainHolder(
-      {
-        by: 'police',
-        lock: this._policeChain,
-        cfg,
-        hitPeace: POLICE_WEAPONS.hitPeace,
-        findActor: (id) => cars.find((c) => c.id === id && c.unit && (c.kind === cfg.kind || c.kind === POLICE_WEAPONS.shogun.kind)),
-        canJump: (_actor, c) => c.racer,
-        clear: (id) => {
-          this._policeChainCd.set(id, cfg.cooldown);
-          this._policeChain = null;
-        },
-      },
-      stepDt,
-      player,
-      cars,
-      effects,
-    );
+  _stepPoliceBurst(stepDt, player, cars, effects) {
+    const lock = this._policeBurst;
+    if (!lock) return;
+    const cfg = POLICE_WEAPONS.burst;
+    const clear = (/** @type {number | string} */ id) => {
+      this._policeBurstCd.set(id, cfg.cooldown);
+      this._policeBurst = null;
+    };
+    const actor = cars.find((c) => c.id === lock.id && c.unit && (c.kind === cfg.kind || c.kind === POLICE_WEAPONS.shogun.kind));
+    if (!actor) {
+      clear(lock.id);
+      return;
+    }
+    const valid = actor.clear && Math.hypot(player.x - actor.x, player.z - actor.z) <= cfg.range + EPS;
+    lock.out = valid ? 0 : lock.out + stepDt;
+    if (lock.out > cfg.grace + EPS) {
+      clear(lock.id);
+      return;
+    }
+    lock.time += stepDt;
+    if (lock.time + EPS >= cfg.lockTime && this._mirrors()) {
+      effects.push({ type: 'stall', id: actor.id, time: WEAPONS.emp.stallTime, by: 'player' });
+      effects.push({ type: 'damage', id: actor.id, damage: WEAPONS.emp.damage, by: 'player' });
+      effects.push({ type: 'fx', kind: 'emp', x: actor.x, z: actor.z, by: 'player', to: actor.id });
+      clear(lock.id);
+    } else if (lock.time + EPS >= cfg.lockTime) {
+      this._firePoliceBurst(actor, cfg, player, cars, effects);
+      clear(lock.id);
+    }
   }
 
   /**
@@ -2937,7 +2813,7 @@ export class Arsenal {
     if (heat < cfg.minHeat || !pastDelay) return;
 
     const pulseCfg = POLICE_WEAPONS.pulse;
-    const chainCfg = POLICE_WEAPONS.chain;
+    const burstCfg = POLICE_WEAPONS.burst;
     const jamCfg = POLICE_WEAPONS.jammer;
     const flameCfg = POLICE_WEAPONS.flame;
     const flameCos = Math.cos(flameCfg.coneDeg * DEG);
@@ -2971,10 +2847,10 @@ export class Arsenal {
             this._stepPolicePulse(stepDt, player, cars, effects);
             fired = true;
           }
-        } else if (w === 'chain') {
-          if (!jammed && !playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && c.clear && dist <= chainCfg.range + EPS) {
-            this._policeChain = { id: c.id, time: 0, out: 0 };
-            this._stepPoliceChain(stepDt, player, cars, effects);
+        } else if (w === 'burst') {
+          if (!jammed && !playerShockwave && !this._hasIncomingAttack() && this._peace <= EPS && c.clear && dist <= burstCfg.range + EPS) {
+            this._policeBurst = { id: c.id, time: 0, out: 0 };
+            this._stepPoliceBurst(stepDt, player, cars, effects);
             fired = true;
           }
         } else if (w === 'jammer') {
@@ -3174,11 +3050,9 @@ export class Arsenal {
     if (suppressed) {
       this._racerEmp = null;
       this._racerShock = null;
-      this._racerChain = null;
       this._racerPulse = null;
       this._racerUnitEmps.clear();
       this._racerUnitShocks.clear();
-      this._racerUnitChains.clear();
       this._racerUnitPulses.clear();
       this._unitRacerEmps.clear();
       for (const id of this._racerTurbos.keys()) {
@@ -3195,7 +3069,6 @@ export class Arsenal {
     this._stepRacerOils(stepDt, player, cars, duel, effects);
     this._stepRacerEmp(stepDt, player, cars, duel, effects);
     this._stepRacerShockwave(stepDt, player, cars, duel, effects);
-    this._stepRacerChain(stepDt, player, cars, duel, effects);
     this._stepRacerPulse(stepDt, player, cars, duel, effects);
     this._stepRacerVsPolice(stepDt, player, cars, duel, clearPair, effects);
     this._stepUnmarkedVsRacers(stepDt, cars, clearPair, effects);
@@ -3218,26 +3091,6 @@ export class Arsenal {
         if (best) {
           this._racerEmp = { id: best.id, time: 0, out: 0 };
           this._stepRacerEmp(stepDt, player, cars, duel, effects);
-        }
-      }
-
-      if (!jammed && !playerShockwave && !this._hasIncomingAttack()) {
-        const cfg = RACER_WEAPONS.chain;
-        let bestDist = Infinity;
-        /** @type {CarEntry | null} */
-        let best = null;
-        for (const c of cars) {
-          if (c.fooled || !isRacerHostile(c, duel) || !racerHas(c.id, 'chain')) continue;
-          if (!c.clear || (this._racerChainCd.get(c.id) ?? 0) > EPS || this._racerUnitChains.has(c.id)) continue;
-          const d = Math.hypot(c.x - player.x, c.z - player.z);
-          if (d <= cfg.range + EPS && d < bestDist) {
-            bestDist = d;
-            best = c;
-          }
-        }
-        if (best) {
-          this._racerChain = { id: best.id, time: 0, out: 0 };
-          this._stepRacerChain(stepDt, player, cars, duel, effects);
         }
       }
 
@@ -3532,56 +3385,6 @@ export class Arsenal {
   }
 
   /**
-   * Fires a racer chain arc from `first` onto one more eligible car within `jumpRange` m.
-   * @param {CarEntry} racer @param {CarEntry | null} first @param {boolean} hitPlayer
-   * @param {PlayerState} player @param {CarEntry[]} cars @param {number | string | null} duel @param {ArsenalEffect[]} effects
-   */
-  _fireRacerChain(racer, first, hitPlayer, player, cars, duel, effects) {
-    this._fireChainHolder(
-      {
-        by: 'racer',
-        actor: racer,
-        cfg: RACER_WEAPONS.chain,
-        hitPeace: RACER_WEAPONS.hitPeace,
-        canJump: (c, f) => unitBehindRacer(c, racer) || unitChasesRacer(c, racer) || sameRace(racer, c) || !!(c.unit && f?.unit),
-        canJumpPlayer: !racer.fooled && isRacerHostile(racer, duel),
-      },
-      first,
-      hitPlayer,
-      player,
-      cars,
-      effects,
-    );
-  }
-
-  /**
-   * Advances a racer's chain arc lock targeting the player.
-   * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
-   * @param {number | string | null} duel @param {ArsenalEffect[]} effects
-   */
-  _stepRacerChain(stepDt, player, cars, duel, effects) {
-    const cfg = RACER_WEAPONS.chain;
-    this._stepChainHolder(
-      {
-        by: 'racer',
-        lock: this._racerChain,
-        cfg,
-        hitPeace: RACER_WEAPONS.hitPeace,
-        findActor: (id) => cars.find((c) => c.id === id && !c.fooled && isRacerHostile(c, duel) && racerHas(c.id, 'chain')),
-        canJump: (racer, c) => unitBehindRacer(c, racer) || unitChasesRacer(c, racer) || sameRace(racer, c),
-        clear: (id) => {
-          this._racerChainCd.set(id, cfg.cooldown);
-          this._racerChain = null;
-        },
-      },
-      stepDt,
-      player,
-      cars,
-      effects,
-    );
-  }
-
-  /**
    * Advances a racer's pulse rattle targeting the player.
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars
    * @param {number | string | null} duel @param {ArsenalEffect[]} effects
@@ -3608,7 +3411,7 @@ export class Arsenal {
   }
 
   /**
-   * Racers use EMP, shockwave, chain arc and pulse against police chasing/behind them and rivals in their own race.
+   * Racers use EMP, shockwave and pulse against police chasing/behind them and rivals in their own race.
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {number | string | null} duel
    * @param {((aId: number | string, bId: number | string) => boolean) | null} clearPair
    * @param {ArsenalEffect[]} effects
@@ -3616,7 +3419,6 @@ export class Arsenal {
   _stepRacerVsPolice(stepDt, player, cars, duel, clearPair, effects) {
     const empCfg = RACER_WEAPONS.emp;
     const swCfg = RACER_WEAPONS.shockwave;
-    const chainCfg = RACER_WEAPONS.chain;
     const pulseCfg = RACER_WEAPONS.pulse;
     const byId = new Map();
     for (const c of cars) byId.set(c.id, c);
@@ -3679,30 +3481,6 @@ export class Arsenal {
       }
     }
 
-    for (const [racerId, lock] of this._racerUnitChains) {
-      const racer = byId.get(racerId);
-      const target = byId.get(lock.targetId);
-      if (!racer || !racer.racer || !target || (target.racer && this._racerJams.has(target.id)) || (!unitBehindRacer(target, racer) && !sameRace(racer, target))) {
-        this._racerChainCd.set(racerId, chainCfg.cooldown);
-        this._racerUnitChains.delete(racerId);
-        continue;
-      }
-      const isClear = clearPair ? !!clearPair(racer.id, target.id) : racer.clear;
-      const valid = isClear && Math.hypot(target.x - racer.x, target.z - racer.z) <= chainCfg.range + EPS;
-      lock.out = valid ? 0 : lock.out + stepDt;
-      if (lock.out > chainCfg.grace + EPS) {
-        this._racerChainCd.set(racerId, chainCfg.cooldown);
-        this._racerUnitChains.delete(racerId);
-        continue;
-      }
-      lock.time += stepDt;
-      if (lock.time + EPS >= chainCfg.lockTime) {
-        this._fireRacerChain(racer, target, false, player, cars, duel, effects);
-        this._racerChainCd.set(racerId, chainCfg.cooldown);
-        this._racerUnitChains.delete(racerId);
-      }
-    }
-
     for (const [racerId, charge] of this._racerUnitPulses) {
       const racer = byId.get(racerId);
       if (!racer || !racer.racer) {
@@ -3760,30 +3538,6 @@ export class Arsenal {
         if (near) {
           this._racerUnitShocks.set(r.id, { id: r.id, time: stepDt });
           effects.push({ type: 'fx', kind: 'shockwaveCharge', x: r.x, z: r.z, by: 'racer', from: r.id });
-        }
-      }
-      if (racerHas(r.id, 'chain') && this._racerChain?.id !== r.id && !this._racerUnitChains.has(r.id) && (this._racerChainCd.get(r.id) ?? 0) <= EPS) {
-        let bestDist = Infinity;
-        /** @type {CarEntry | null} */
-        let best = null;
-        for (const u of cars) {
-          if (!unitBehindRacer(u, r) && !sameRace(r, u)) continue;
-          if (u.racer && this._racerJams.has(u.id)) continue;
-          const isClear = clearPair ? !!clearPair(r.id, u.id) : r.clear;
-          if (!isClear) continue;
-          const d = Math.hypot(u.x - r.x, u.z - r.z);
-          if (d <= chainCfg.range + EPS && d < bestDist) {
-            bestDist = d;
-            best = u;
-          }
-        }
-        if (best && !(best.racer && this._triggerRacerJammer(best, effects))) {
-          if (stepDt + EPS >= chainCfg.lockTime) {
-            this._fireRacerChain(r, best, false, player, cars, duel, effects);
-            this._racerChainCd.set(r.id, chainCfg.cooldown);
-          } else {
-            this._racerUnitChains.set(r.id, { id: r.id, targetId: best.id, time: stepDt, out: 0 });
-          }
         }
       }
       if (racerHas(r.id, 'pulse') && this._racerPulse?.id !== r.id && !this._racerUnitPulses.has(r.id) && (this._racerPulseCd.get(r.id) ?? 0) <= EPS) {
@@ -3883,13 +3637,13 @@ export class Arsenal {
         by: 'police',
         timeLeft: Math.max(0, POLICE_WEAPONS.shockwave.chargeTime - this._shockCharge.time),
       };
-    } else if (this._policeChain) {
+    } else if (this._policeBurst) {
       threat = {
-        kind: 'chain',
-        progress: clamp(this._policeChain.time / POLICE_WEAPONS.chain.lockTime, 0, 1),
-        from: this._policeChain.id,
+        kind: 'burst',
+        progress: clamp(this._policeBurst.time / POLICE_WEAPONS.burst.lockTime, 0, 1),
+        from: this._policeBurst.id,
         by: 'police',
-        timeLeft: Math.max(0, POLICE_WEAPONS.chain.lockTime - this._policeChain.time),
+        timeLeft: Math.max(0, POLICE_WEAPONS.burst.lockTime - this._policeBurst.time),
       };
     } else if (this._policePulse) {
       threat = {
@@ -3914,14 +3668,6 @@ export class Arsenal {
         from: this._racerShock.id,
         by: 'racer',
         timeLeft: Math.max(0, RACER_WEAPONS.shockwave.chargeTime - this._racerShock.time),
-      };
-    } else if (this._racerChain) {
-      threat = {
-        kind: 'chain',
-        progress: clamp(this._racerChain.time / RACER_WEAPONS.chain.lockTime, 0, 1),
-        from: this._racerChain.id,
-        by: 'racer',
-        timeLeft: Math.max(0, RACER_WEAPONS.chain.lockTime - this._racerChain.time),
       };
     } else if (this._racerPulse) {
       threat = {
@@ -3954,12 +3700,12 @@ export class Arsenal {
         by: 'police',
       });
     }
-    if (this._policeChain) {
+    if (this._policeBurst) {
       charges.push({
-        id: this._policeChain.id,
-        kind: 'chain',
-        progress: clamp(this._policeChain.time / POLICE_WEAPONS.chain.lockTime, 0, 1),
-        timeLeft: Math.max(0, POLICE_WEAPONS.chain.lockTime - this._policeChain.time),
+        id: this._policeBurst.id,
+        kind: 'burst',
+        progress: clamp(this._policeBurst.time / POLICE_WEAPONS.burst.lockTime, 0, 1),
+        timeLeft: Math.max(0, POLICE_WEAPONS.burst.lockTime - this._policeBurst.time),
         by: 'police',
       });
     }
@@ -4009,30 +3755,12 @@ export class Arsenal {
         by: 'racer',
       });
     }
-    if (this._racerChain) {
-      charges.push({
-        id: this._racerChain.id,
-        kind: 'chain',
-        progress: clamp(this._racerChain.time / RACER_WEAPONS.chain.lockTime, 0, 1),
-        timeLeft: Math.max(0, RACER_WEAPONS.chain.lockTime - this._racerChain.time),
-        by: 'racer',
-      });
-    }
     if (this._racerPulse) {
       charges.push({
         id: this._racerPulse.id,
         kind: 'pulse',
         progress: clamp(this._racerPulse.time / RACER_WEAPONS.pulse.chargeTime, 0, 1),
         timeLeft: Math.max(0, RACER_WEAPONS.pulse.chargeTime - this._racerPulse.time),
-        by: 'racer',
-      });
-    }
-    for (const [id, lock] of this._racerUnitChains) {
-      charges.push({
-        id,
-        kind: 'chain',
-        progress: clamp(lock.time / RACER_WEAPONS.chain.lockTime, 0, 1),
-        timeLeft: Math.max(0, RACER_WEAPONS.chain.lockTime - lock.time),
         by: 'racer',
       });
     }
@@ -4144,7 +3872,7 @@ export class Arsenal {
     const w = this.num(id);
     const st = this._slotState[index];
     const lock = st.lock
-      ? { id: st.lock.id, progress: clamp(st.lock.time / this.num(id === 'chain' ? 'chain' : 'emp').lockTime, 0, 1) }
+      ? { id: st.lock.id, kind: st.lock.kind, progress: clamp(st.lock.time / this.num('emp').lockTime, 0, 1) }
       : null;
     const active = this._runs(id);
     const ready = this._playerStall <= EPS && !active && this._hotEnough(id, /** @type {any} */ ({ temp: this._temp })) && st.rest <= EPS && this.bars + EPS >= w.cost && !st.lock;

@@ -24,15 +24,14 @@ function findRacerId(want, forbid = [], start = 1) {
   throw new Error(`no racer id with ${want}`);
 }
 
-const EMP_ID = findRacerId('emp', ['chain', 'shockwave', 'pulse', 'jammer', 'turbo']);
-const SW_ID = findRacerId('shockwave', ['emp', 'chain', 'pulse', 'jammer', 'turbo']);
-const MINE_ID = findRacerId('mine', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'jammer']);
-const MINE_ID2 = findRacerId('mine', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'jammer'], MINE_ID + 1);
-const TURBO_ID = findRacerId('turbo', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'mine']);
-const OIL_ID = findRacerId('oil', ['emp', 'chain', 'shockwave', 'pulse', 'mine', 'turbo']);
-const JAM_ID = findRacerId('jammer', ['emp', 'chain', 'shockwave', 'pulse', 'oil', 'mine']);
-const CHAIN_ID = findRacerId('chain', ['emp', 'shockwave', 'pulse', 'jammer', 'turbo']);
-const PULSE_ID = findRacerId('pulse', ['emp', 'chain', 'shockwave', 'jammer', 'turbo']);
+const EMP_ID = findRacerId('emp', ['shockwave', 'pulse', 'jammer', 'turbo']);
+const SW_ID = findRacerId('shockwave', ['emp', 'pulse', 'jammer', 'turbo']);
+const MINE_ID = findRacerId('mine', ['emp', 'shockwave', 'pulse', 'oil', 'jammer']);
+const MINE_ID2 = findRacerId('mine', ['emp', 'shockwave', 'pulse', 'oil', 'jammer'], MINE_ID + 1);
+const TURBO_ID = findRacerId('turbo', ['emp', 'shockwave', 'pulse', 'oil', 'mine']);
+const OIL_ID = findRacerId('oil', ['emp', 'shockwave', 'pulse', 'mine', 'turbo']);
+const JAM_ID = findRacerId('jammer', ['emp', 'shockwave', 'pulse', 'oil', 'mine']);
+const PULSE_ID = findRacerId('pulse', ['emp', 'shockwave', 'jammer', 'turbo']);
 
 function makePlayer(over = {}) {
   return { x: 0, z: 0, yaw: 0, vx: 0, vz: 0, speed: 0, ...over };
@@ -238,8 +237,10 @@ test('player EMP lock time, grace period, auto fire and helicopter targeting', (
   a.reset();
   a.step(dt, makeScene({ heat: 3, fire: [true, false, false], helis: [heli] }));
   const heliRun = stepFor(a, 0.95, dt, () => makeScene({ heat: 3, helis: [heli] }));
-  const blind = heliRun.effects.find((e) => e.type === 'heliBlind');
-  assert.ok(blind && blind.id === 'h1' && blind.time === 6 && blind.by === 'player');
+  const hit = heliRun.effects.find((e) => e.type === 'heliHit');
+  assert.ok(hit && hit.id === 'h1' && hit.time === 2.5 && hit.kill === false && hit.by === 'player');
+  const heliFx = heliRun.effects.find((e) => e.type === 'fx' && e.kind === 'emp');
+  assert.ok(heliFx && heliFx.to === 'h1' && heliFx.heli === true);
   near(heliRun.view.bars, 0);
 
   a.reset();
@@ -492,8 +493,10 @@ test('police Rhino shockwave requires heat 5 and 13 m, breaks after 0.45 s or as
   assert.equal(dodged.view.threat?.kind, 'emp');
 });
 
-test('racerKit deals two distinct weapons across all eight and racer EMP checks hostility, range, cone, lock, stall, break and rest', () => {
-  assert.deepEqual(RACER_WEAPONS.list, ['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'chain', 'pulse']);
+test('racerKit deals two distinct weapons across all seven and racer EMP checks hostility, range, cone, lock, stall, break and rest', () => {
+  assert.equal('chain' in WEAPONS, false);
+  assert.equal('chain' in RACER_WEAPONS, false);
+  assert.deepEqual(RACER_WEAPONS.list, ['emp', 'shockwave', 'mine', 'turbo', 'oil', 'jammer', 'pulse']);
   const counts = Object.fromEntries(RACER_WEAPONS.list.map((w) => [w, 0]));
   for (let id = 0; id < 200; id++) {
     const kit = racerKit(id);
@@ -505,7 +508,7 @@ test('racerKit deals two distinct weapons across all eight and racer EMP checks 
   }
   for (const w of RACER_WEAPONS.list) {
     const share = counts[w] / 200;
-    assert.ok(share >= 0.15 && share <= 0.35, `${w} share ${share} out of [0.15, 0.35]`);
+    assert.ok(share >= 0.18 && share <= 0.42, `${w} share ${share} out of [0.18, 0.42]`);
   }
 
   const dt = 1 / 60;
@@ -1033,36 +1036,6 @@ test('racer jammer breaks player and police locks, holds 6 s, sets racerJam with
   assert.equal(again.view.racerJam, 1);
 });
 
-test('racer chain locks 1.4 s within 45 m any side, stalls 1.2 s, jumps 14 m, hits police and rests 18 s', () => {
-  const dt = 1 / 60;
-  const a = new Arsenal();
-  const r = (over = {}) => makeRacer(CHAIN_ID, { x: 45, z: 0, yaw: 0, hostile: 25, ...over });
-
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [r({ x: 46 })] })).view.threat, null);
-  const lock = a.step(dt, makeScene({ chase: null, cars: [r()] }));
-  assert.equal(lock.view.threat?.kind, 'chain');
-  assert.equal(lock.view.threat?.by, 'racer');
-
-  const hit = stepFor(a, 1.42, dt, () => makeScene({ chase: null, cars: [r()] }));
-  const pStall = hit.effects.find((e) => e.type === 'playerStall' && e.by === 'racer');
-  assert.ok(pStall && pStall.time === 1.2);
-
-  const resting = stepFor(a, 17.8, 0.1, () => makeScene({ chase: null, cars: [r()] }));
-  assert.equal(resting.view.threat, null);
-  assert.equal(a.step(0.3, makeScene({ chase: null, cars: [r()] })).view.threat?.kind, 'chain');
-
-  a.reset();
-  const racer = makeRacer(CHAIN_ID, { x: 0, z: 40, yaw: 0, hostile: 0 });
-  const cop1 = makeCar(51, { kind: 'police', x: 0, z: 10, yaw: 0, quarry: CHAIN_ID });
-  const cop2 = makeCar(52, { kind: 'police', x: 0, z: -2, yaw: 0, quarry: CHAIN_ID });
-  const copFar = makeCar(53, { kind: 'police', x: 0, z: -20, yaw: 0, quarry: CHAIN_ID });
-  const copRes = stepFor(a, 1.45, dt, () => makeScene({ chase: null, cars: [racer, cop1, cop2, copFar] }));
-  const stalls = copRes.effects.filter((e) => e.type === 'stall' && e.by === 'racer');
-  assert.deepEqual(stalls.map((e) => e.id), [51, 52]);
-  assert.equal(stalls[0].time, 1.2);
-  assert.equal(stalls[1].time, 1.2);
-});
-
 test('racer pulse checks 6..26 m 22 deg cone, charges 0.45 s, deals 4% hull + push and rests 16 s', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
@@ -1090,16 +1063,16 @@ test('racer pulse checks 6..26 m 22 deg cone, charges 0.45 s, deals 4% hull + pu
 test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps parity across new racer weapons', () => {
   const dt = 1 / 60;
   const a = new Arsenal();
-  const chainR = makeRacer(CHAIN_ID, { x: 20, z: 0, yaw: 0, hostile: 25 });
+  const empR = makeRacer(EMP_ID, { x: 0, z: -20, yaw: 0, hostile: 25 });
   const pulseR = makeRacer(PULSE_ID, { x: 0, z: -12, yaw: 0, hostile: 25 });
-  const first = a.step(dt, makeScene({ chase: null, cars: [chainR, pulseR] }));
-  assert.equal(first.view.threat?.kind, 'chain');
-  assert.equal(first.view.charges.filter((c) => c.kind === 'chain' || c.kind === 'pulse').length, 1);
+  const first = a.step(dt, makeScene({ chase: null, cars: [empR, pulseR] }));
+  assert.equal(first.view.threat?.kind, 'emp');
+  assert.equal(first.view.charges.filter((c) => c.kind === 'emp' || c.kind === 'pulse').length, 1);
 
   a.reset();
   a.run = { ...noMods(), mirror: 10 };
-  const reflected = stepFor(a, 1.45, dt, () => makeScene({ chase: null, cars: [chainR] }));
-  assert.ok(reflected.effects.some((e) => e.type === 'stall' && e.id === CHAIN_ID && e.by === 'player'));
+  const reflected = stepFor(a, 1.65, dt, () => makeScene({ chase: null, cars: [empR] }));
+  assert.ok(reflected.effects.some((e) => e.type === 'stall' && e.id === EMP_ID && e.by === 'player'));
   assert.equal(reflected.effects.filter((e) => e.type === 'playerStall').length, 0);
 
   a.reset();
@@ -1109,7 +1082,7 @@ test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps 
   assert.equal(refPulse.effects.filter((e) => e.type === 'playerPulse').length, 0);
 
   a.reset();
-  assert.equal(a.step(dt, makeScene({ chase: null, cars: [{ ...chainR, fooled: true }, { ...pulseR, fooled: true }] })).view.threat, null);
+  assert.equal(a.step(dt, makeScene({ chase: null, cars: [{ ...empR, fooled: true }, { ...pulseR, fooled: true }] })).view.threat, null);
 
   function timings(stepDt) {
     const ar = new Arsenal();
@@ -1123,8 +1096,8 @@ test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps 
     }
     ar.reset();
     for (let i = 0; i < n; i++) {
-      for (const e of ar.step(stepDt, makeScene({ chase: null, cars: [chainR] })).effects) {
-        if (e.type === 'playerStall' && !out.chainHit) out.chainHit = (i + 1) * stepDt;
+      for (const e of ar.step(stepDt, makeScene({ chase: null, cars: [empR] })).effects) {
+        if (e.type === 'playerStall' && !out.empHit) out.empHit = (i + 1) * stepDt;
       }
     }
     ar.reset();
@@ -1137,7 +1110,7 @@ test('single incoming attack gate, mirror paint, ghost signal and 30 vs 144 fps 
   }
   const t30 = timings(1 / 30);
   const t144 = timings(1 / 144);
-  for (const k of ['turbo_burst', 'turbo_tired', 'chainHit', 'pulseHit']) {
+  for (const k of ['turbo_burst', 'turbo_tired', 'empHit', 'pulseHit']) {
     assert.ok(t30[k] && t144[k], `missing ${k}`);
     assert.ok(Math.abs(t30[k] - t144[k]) <= 1 / 30 + 1e-4, `${k}: 30fps=${t30[k]} 144fps=${t144[k]}`);
   }
@@ -1155,21 +1128,6 @@ function shoot(id, { level = 1, heat = 5, cars = [], run = null, seconds = 1.2 }
   return { a, effects, hits, hurt: hits('damage').concat(hits('slow'), hits('push')).map((e) => e.damage) };
 }
 const row = (n, gap = 12) => Array.from({ length: n }, (_, i) => makeCar(`c${i}`, { kind: 'police', x: 0, z: 15 + i * gap, yaw: 0 }));
-
-test('CHAIN ARC jumps from car to car, one a heat level, and is weaker than an EMP when nobody is after you', () => {
-  const reached = (heat, level, cars = row(9)) => shoot('chain', { heat, level, cars }).hits('stall').map((e) => e.id);
-  assert.deepEqual(reached(1, 1), ['c0']);
-  assert.deepEqual(reached(5, 1), ['c0', 'c1', 'c2'], 'three at level 1');
-  assert.equal(reached(5, 3).length, 5);
-  assert.equal(reached(5, 5).length, 5, 'one a heat level');
-  assert.equal(reached(10, 5).length, 8, 'what counts ends at 8');
-  assert.equal(reached(5, 5, row(6, 25)).length, 1, 'too far to jump');
-  assert.equal(reached(5, 3, row(5).map((c) => ({ ...c, z: -c.z }))).length, 5, 'behind the player too');
-  assert.ok(shoot('chain', { heat: 1, cars: row(3) }).hurt[0] < WEAPONS.emp.damage);
-  const { effects } = shoot('chain', { heat: 5, cars: row(4) });
-  const bolts = effects.filter((e) => e.type === 'fx' && e.kind === 'emp');
-  assert.deepEqual(bolts.map((e) => e.from), [undefined, 'c0', 'c1']);
-});
 
 test('RADIO BURST grows with the heat, in width and in harm, and leaves civilians alone', () => {
   const ring = [8, 14, 19, 24].map((d, i) => makeCar(`r${i}`, { kind: 'police', x: d, z: 0, yaw: 0 }));
@@ -1242,7 +1200,7 @@ test('STEALTH hides from a distance at first, wholly from level 3 on, and with a
 
 test('no shot gives back more than half of what it costs', () => {
   const run = { spark: 0.4, range: 1.24, time: 1.3, enemy: 0.08 };
-  for (const [id, level] of [['emp', 5], ['chain', 5], ['shockwave', 5], ['radio', 5], ['pulse', 5], ['flame', 5]]) {
+  for (const [id, level] of [['emp', 5], ['shockwave', 5], ['radio', 5], ['pulse', 5], ['flame', 5]]) {
     const { a } = shoot(id, { level, run, cars: row(3, 6) });
     assert.ok(3 - a.bars >= WEAPONS[id].cost / 2 - 1e-9, `${id}: ${3 - a.bars}`);
   }
@@ -1277,40 +1235,6 @@ test('a police car that is after a ghost does not lock on to the player', () => 
   };
   assert.equal(locks(false), true);
   assert.equal(locks(true), false);
-});
-
-test('TESLA COIL arcs automatically, chains at 3.5 and 10, ignores civilians and quiet police, and gives no bars', () => {
-  const mk = (p) => {
-    const a = new Arsenal();
-    a.equip(Array(5).fill(null));
-    a.bars = 0;
-    a.run = { tesla: { cd: 14 / (1 + 0.2 * p), range: 14 + (14 * p) / (p + 8), damage: 18 + (60 * p) / (p + 8), stall: 0.7, chains: p >= 10 ? 3 : p >= 3.5 ? 2 : 1, jump: 16 } };
-    return a;
-  };
-  const cars = [
-    makeCar('civ', { x: 0, z: 5, unit: false, racer: false }),
-    makeCar('c0', { x: 0, z: 10 }),
-    makeCar('c1', { x: 0, z: 22 }),
-    makeCar('c2', { x: 0, z: 34 }),
-  ];
-  const quiet = mk(10);
-  assert.equal(quiet.step(1 / 60, makeScene({ chase: null, cars })).effects.length, 0, 'no tesla outside pursuit unless racer hostile');
-  assert.equal(quiet.step(1 / 60, makeScene({ chase: null, cars: [makeRacer('r0', { x: 0, z: 10, hostile: 5 })] })).effects.filter((e) => e.type === 'fx' && e.kind === 'tesla').length, 1);
-
-  const a1 = mk(1);
-  const r1 = a1.step(1 / 60, makeScene({ cars }));
-  assert.deepEqual(r1.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0']);
-  assert.equal(a1.bars, 0, 'never grants charge');
-  near(r1.effects.find((e) => e.type === 'damage').damage, 18 + 60 / 9, 1e-6);
-
-  const a2 = mk(3.5);
-  const r2 = a2.step(1 / 60, makeScene({ cars }));
-  assert.deepEqual(r2.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0', 'c1']);
-
-  const a3 = mk(10);
-  const r3 = a3.step(1 / 60, makeScene({ cars }));
-  assert.deepEqual(r3.effects.filter((e) => e.type === 'stall').map((e) => e.id), ['c0', 'c1', 'c2']);
-  assert.deepEqual(r3.effects.filter((e) => e.type === 'fx' && e.kind === 'tesla').map((e) => e.from), [undefined, 'c0', 'c1']);
 });
 
 test('SHRAPNEL blasts nearby police and racers on wreck, falls off to half at the rim, and chains 0.18 s later', () => {
@@ -1400,4 +1324,134 @@ test('a missile hits at once, in a cooldown too, and one that follows on its hee
   a.missileHit = { from: 4, stall: 2.6 };
   assert.equal(stalls(a.step(1 / 60, scene())), 0);
   assert.equal(a.missileHit, null);
+});
+
+test('EMP spreads at levels 2..5 to police and hostile racers in the same step for 0.6 stall and damage', () => {
+  const fireEmp = (level, cars, over = {}) => {
+    const a = new Arsenal();
+    a.equip([{ id: 'emp', level }, null, null, null, null]);
+    a.bars = 3;
+    const dt = 1 / 60;
+    let hitStep = null;
+    for (let i = 0; i < 90; i++) {
+      const res = a.step(dt, makeScene({ fire: [i === 0, false, false, false, false], cars, ...over }));
+      if (res.effects.some((e) => e.type === 'stall' && e.by === 'player')) {
+        assert.equal(hitStep, null, 'all hits land in one step');
+        hitStep = res.effects;
+      }
+    }
+    return hitStep ?? [];
+  };
+
+  const chain7 = row(7, 14);
+  const expectedCounts = [1, 2, 3, 4, 6];
+  for (let level = 1; level <= 5; level++) {
+    const effs = fireEmp(level, chain7);
+    const stalls = effs.filter((e) => e.type === 'stall');
+    const dmgs = effs.filter((e) => e.type === 'damage');
+    const fxs = effs.filter((e) => e.type === 'fx' && e.kind === 'emp');
+    assert.equal(stalls.length, expectedCounts[level - 1], `level ${level} total targets`);
+    assert.equal(dmgs.length, expectedCounts[level - 1]);
+    const w = levelOf('emp', level);
+    near(stalls[0].time, w.stallTime, 1e-6);
+    near(dmgs[0].damage, w.damage, 1e-6);
+    assert.equal(fxs[0].spreadRange, level === 1 ? undefined : w.spreadRange);
+    for (let i = 1; i < stalls.length; i++) {
+      near(stalls[i].time, w.stallTime * WEAPONS.emp.spreadShare, 1e-6);
+      near(dmgs[i].damage, w.damage * WEAPONS.emp.spreadShare, 1e-6);
+      assert.equal(fxs[i].spread, true);
+      assert.equal(fxs[i].from, undefined, 'no car-to-car bolt');
+    }
+  }
+
+  assert.deepEqual(
+    fireEmp(2, [makeCar('a', { z: 20 }), makeCar('b', { z: 35 }), makeCar('c', { z: 36 })]).filter((e) => e.type === 'stall').map((e) => e.id),
+    ['a', 'b'],
+  );
+  assert.deepEqual(
+    fireEmp(2, [makeCar('a', { z: 20 }), makeCar('far', { z: 35.5 })]).filter((e) => e.type === 'stall').map((e) => e.id),
+    ['a'],
+  );
+  assert.deepEqual(
+    fireEmp(5, [makeCar('a', { z: 20 }), makeCar('b', { z: 42 }), makeCar('c', { z: 64.5 })]).filter((e) => e.type === 'stall').map((e) => e.id),
+    ['a', 'b'],
+  );
+
+  const mixed = [
+    makeCar('p0', { x: 0, z: 20 }),
+    makeCar('civ', { x: 4, z: 20, unit: false, racer: false }),
+    makeRacer('calm', { x: -4, z: 20, hostile: 0 }),
+    makeRacer('angry', { x: 8, z: 20, hostile: 5 }),
+    makeRacer('rival', { x: -8, z: 20, hostile: 0 }),
+    makeRacer('hunter', { x: 0, z: 28, hostile: 0, hunts: true }),
+  ];
+  const mixedIds = fireEmp(5, mixed, { duel: 'rival' }).filter((e) => e.type === 'stall').map((e) => e.id).sort();
+  assert.deepEqual(mixedIds, ['angry', 'hunter', 'p0', 'rival']);
+
+  const line = [makeCar('a', { z: 20 }), makeCar('wall', { z: 30 }), makeCar('b', { x: 10, z: 20 }), makeCar('c', { x: 10, z: 30 })];
+  const blocked = fireEmp(4, line, {
+    clearPair: (u, v) => !((u === 'a' && v === 'wall') || (u === 'wall' && v === 'a') || (u === 'b' && v === 'wall') || (u === 'wall' && v === 'b') || (u === 'c' && v === 'wall') || (u === 'wall' && v === 'c')),
+  }).filter((e) => e.type === 'stall').map((e) => e.id);
+  assert.deepEqual(blocked, ['a', 'b', 'c']);
+});
+
+test('EMP targets helicopters all round, prioritizes airLock.from over cars, and scales heliRange, heliSpin and heliKill', () => {
+  const dt = 1 / 60;
+  const a = new Arsenal();
+  const carInCone = makeCar('cop', { x: 0, z: 70 });
+  const heliNear = { id: 0, x: 0, z: 20, y: 30, clear: true, state: 'chase' };
+  const gunshipBehind = { id: 3, x: -40, z: -90, y: 35, clear: true, state: 'chase' };
+
+  const carFirst = a.step(dt, makeScene({ heat: 5, fire: [true, false, false], cars: [carInCone], helis: [heliNear, gunshipBehind] }));
+  assert.equal(carFirst.view.slots[0].lock?.id, 'cop', 'car in cone beats closer helicopter without airLock');
+
+  a.reset();
+  a.airLock = { progress: 0.4, timeLeft: 1.1, from: 3 };
+  const airFirst = a.step(dt, makeScene({ heat: 5, fire: [true, false, false], cars: [carInCone], helis: [heliNear, gunshipBehind] }));
+  assert.equal(airFirst.view.slots[0].lock?.id, 3, 'airLock gunship beats car in cone even behind player');
+
+  a.reset();
+  const behindHeli = { id: 2, x: 0, z: -100, y: 28, clear: true };
+  const farHeli = { id: 4, x: 110, z: 0, y: 28, clear: true };
+  assert.equal(a.step(dt, makeScene({ heat: 2, fire: [true, false, false], helis: [behindHeli] })).view.slots[0].lock, null);
+  a.reset();
+  const allRound = a.step(dt, makeScene({ heat: 3, fire: [true, false, false], helis: [farHeli, behindHeli] }));
+  assert.equal(allRound.view.slots[0].lock?.id, 2, 'nearest clear heli all round with no car in cone');
+  const turned = stepFor(a, 0.95, dt, () => makeScene({
+    heat: 3,
+    player: makePlayer({ yaw: Math.PI / 2 }),
+    helis: [behindHeli],
+  }));
+  const hit1 = turned.effects.find((e) => e.type === 'heliHit');
+  assert.ok(hit1 && hit1.id === 2 && hit1.time === 2.5 && hit1.kill === false);
+  assert.equal(turned.effects.filter((e) => e.type === 'heliBlind').length, 0);
+
+  const ranges = [120, 130, 140, 155, 175];
+  const spins = [2.5, 3, 3.6, 4.2, 5];
+  for (let level = 1; level <= 5; level++) {
+    a.reset();
+    a.equip([{ id: 'emp', level }, null, null, null, null]);
+    a.bars = 3;
+    const tooFar = { id: 1, x: 0, z: -(ranges[level - 1] + 1), clear: true };
+    assert.equal(a.step(dt, makeScene({ heat: 5, fire: [true, false, false], helis: [tooFar] })).view.slots[0].lock, null);
+
+    a.reset();
+    a.equip([{ id: 'emp', level }, null, null, null, null]);
+    a.bars = 3;
+    const edge = { id: 1, x: 0, z: -ranges[level - 1], clear: true };
+    a.step(dt, makeScene({ heat: 5, fire: [true, false, false], helis: [edge] }));
+    const run = stepFor(a, 1.0, dt, () => makeScene({ heat: 5, helis: [edge] }));
+    const hh = run.effects.find((e) => e.type === 'heliHit');
+    assert.ok(hh, `level ${level} heliHit`);
+    near(hh.time, spins[level - 1], 1e-6);
+    assert.equal(hh.kill, level >= 4);
+    assert.ok(run.effects.some((e) => e.type === 'fx' && e.kind === 'emp' && e.to === 1 && e.heli === true));
+  }
+
+  a.reset();
+  a.run = { ...noMods(), mirror: 10 };
+  a.missileHit = { from: 3, stall: 2.6 };
+  const ref = a.step(dt, makeScene({ heat: 5 }));
+  assert.ok(ref.effects.some((e) => e.type === 'heliBlind' && e.id === 3 && e.by === 'player'));
+  assert.equal(ref.effects.filter((e) => e.type === 'heliHit').length, 0);
 });

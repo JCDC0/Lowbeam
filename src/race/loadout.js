@@ -133,11 +133,11 @@ export function weaponNumbers(id, level, mods, heat = 0) {
   /** @type {any} */
   const w = { ...WEAPONS[id], ...levelOf(id, level) };
   const { range = 1, time = 1, damage = 1, enemy = 0 } = mods ?? {};
-  for (const k of ['range', 'heliRange', 'radius', 'splashRadius', 'triggerRadius', 'jump']) {
+  for (const k of ['range', 'heliRange', 'spreadRange', 'radius', 'splashRadius', 'triggerRadius']) {
     if (w[k]) w[k] = Number((w[k] * range).toFixed(1));
   }
   if (w.radius) w.radius = Math.min(WEAPONS.radio.widest, w.radius);
-  for (const k of ['stallTime', 'heliBlindTime', 'duration']) {
+  for (const k of ['stallTime', 'heliBlindTime', 'heliSpin', 'duration']) {
     if (w[k]) w[k] = Number((w[k] * time).toFixed(1));
   }
   for (const k of ['damage', 'damageNear', 'damageFar', 'splashDamage', 'perHeat', 'perWreck']) {

@@ -35,8 +35,12 @@ export const HELI = {
   spotterWeaveW: 40, spotterWeaveL: 24, spotterWeaveT: 9,
   spotterSlowSpeed: 12, spotterOrbitR: 38, spotterOrbitV: 20,
   lightRange: 190, spotR: 7, spotFollow: 2.2,
+  /** Hit by an EMP: turns a second on its own axis, how fast it sinks (m/s) and how low (m over what is below), and the seconds blind once it has caught itself. Shot down: how fast it falls at most, how far it drifts, and seconds until the next one comes. */
+  spinRate: 5.5, spinSink: 6, spinLow: 15, spinAfter: 2, fallMax: 34, fallTurn: 9, away: 45,
   fuel: 115, fuelBreak: 15, refuelTime: 40, fuelEarly: 12, fuelSign: 6,
 };
+/** What each flying unit is called and worth when it goes down (yen). */
+export const HELI_WORTH = /** @type {Record<string, [string, number]>} */ ({ spotter: ['SPOTTER', 15000], hunter: ['HUNTER', 25000], gunship: ['GUNSHIP', 40000], carrier: ['CARRIER', 50000] });
 const SUBSTEP_HZ = 120;
 const TAU = Math.PI * 2;
 
@@ -72,7 +76,7 @@ export const HELI_SLOTS = [
 /** @typedef {'hunter' | 'spotter' | 'gunship'} HeliRole */
 /**
  * What the helicopter needs from the world each step.
- * @typedef {{ target: HeliTarget | null, skyline: Skyline, groundAt: (x: number, z: number) => number,
+ * @typedef {{ target: HeliTarget | null, skyline: Skyline, groundAt: (x: number, z: number) => number, floorAt?: (x: number, z: number, y: number) => number,
  *   covered?: (x: number, z: number, y: number) => boolean,
  *   stations?: { x: number, y: number, z: number, yaw: number }[],
  *   solid?: (x: number, z: number, y: number) => boolean,
@@ -173,7 +177,7 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 /**
- * @typedef {'parked' | 'spinup' | 'takeoff' | 'chase' | 'return' | 'landing' | 'spindown'} HeliState
+ * @typedef {'parked' | 'spinup' | 'takeoff' | 'chase' | 'return' | 'landing' | 'spindown' | 'spin' | 'fall'} HeliState
  */
 export class Heli {
   /**
@@ -222,13 +226,77 @@ export class Heli {
     this.spot = { x: pad.x, y: pad.y, z: pad.z, on: false, sees: false, r: HELI.spotR };
     /** Seconds since the light was last on the target. */
     this.lost = 0;
+    /** Seconds left out of control, and which way it turns. */
+    this.spinLeft = 0;
+    this.spinWay = slot % 2 ? 1 : -1;
     /** Seconds left while blinded by an EMP. */
     this.blindTime = 0;
     this.time = 0;
   }
 
   get airborne() {
-    return this.state === 'takeoff' || this.state === 'chase' || this.state === 'return' || this.state === 'landing';
+    return this.state === 'spin' || this.state === 'fall' || this.state === 'takeoff' || this.state === 'chase' || this.state === 'return' || this.state === 'landing';
+  }
+
+  /**
+   * An EMP hits it: it loses control for `time` s. One that is hit again meanwhile, or hit by one strong enough to `kill`, goes down. True when it does.
+   * @param {number} time @param {boolean} [kill]
+   */
+  hit(time, kill = false) {
+    if (!this.airborne || this.state === 'fall') return false;
+    const down = kill || this.state === 'spin';
+    this.state = down ? 'fall' : 'spin';
+    this.spinLeft = time;
+    this.blindTime = Math.max(this.blindTime, time + HELI.spinAfter);
+    this.turn = false;
+    this.place = null;
+    if (this.hunter) {
+      this.hunter.phase = 'stalk';
+      this.hunter.aim = 0;
+      this.hunter.phaseTime = 0;
+    }
+    return down;
+  }
+
+  /** Out of control: round its own axis, on along its way, and down. @param {number} dt @param {HeliWorld} w @param {{ type: string, [k: string]: any }[]} events */
+  tumble(dt, w, events) {
+    const falls = this.state === 'fall';
+    const under = Math.max(w.floorAt ? w.floorAt(this.x, this.z, this.y) : w.groundAt(this.x, this.z), -1);
+    const roof = w.solid?.(this.x, this.z, this.y - 1.5) ? this.y : under;
+    const drag = Math.exp(-dt * (falls ? 0.35 : 0.7));
+    this.vx *= drag;
+    this.vz *= drag;
+    const turn = (falls ? HELI.fallTurn : HELI.spinRate) * this.spinWay;
+    // It corkscrews: the way it leans goes round with it.
+    this.vx += Math.sin(this.yaw) * (falls ? 9 : 5) * dt;
+    this.vz += Math.cos(this.yaw) * (falls ? 9 : 5) * dt;
+    const low = w.skyline.at(this.x, this.z) + HELI.spinLow;
+    const want = falls ? -HELI.fallMax : this.y > low ? -HELI.spinSink : clamp((low - this.y) * 1.5, 0, 6);
+    this.vy += clamp(want - this.vy, -(falls ? 11 : 9) * dt, 14 * dt);
+    this.x += this.vx * dt;
+    this.y += this.vy * dt;
+    this.z += this.vz * dt;
+    this.yaw = wrap(this.yaw + turn * dt);
+    const k = Math.min(1, dt * 2);
+    this.pitch += ((falls ? 0.62 : 0.28) - this.pitch) * k;
+    this.roll += (this.spinWay * (falls ? 0.5 : 0.3) - this.roll) * k;
+    if (falls) {
+      if (this.y > roof + 1.2) return;
+      events.push({ type: 'heliCrash', x: this.x, y: roof, z: this.z, vx: this.vx, vz: this.vz });
+      this.state = 'parked';
+      this.vx = this.vy = this.vz = this.pitch = this.roll = 0;
+      this.rotor = 0;
+      this.spinLeft = 0;
+      // The next one is fetched.
+      this.pad = this.basePad;
+      [this.x, this.y, this.z, this.yaw] = [this.pad.x, this.pad.y, this.pad.z, this.pad.yaw];
+      this.refueling = true;
+      this.awayFor = HELI.fuelSign;
+      this.refuelTimer = HELI.refuelTime - HELI.away;
+      return;
+    }
+    this.spinLeft -= dt;
+    if (this.spinLeft <= 0) this.state = w.target && !this.refueling ? 'chase' : 'return';
   }
 
   /** What it can fly for (s). Those of the ring have less by turns, or they would all leave at once. */
@@ -344,6 +412,10 @@ export class Heli {
     }
     const P = this.pad;
     switch (this.state) {
+      case 'spin':
+      case 'fall':
+        this.tumble(dt, w, events);
+        break;
       case 'parked':
         this.rotor = Math.max(0, this.rotor - dt / HELI.spinDown);
         break;

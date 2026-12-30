@@ -5,7 +5,7 @@
 
 import { clamp, wrapAngle } from '../core/mathx.js';
 import { RIVALS } from '../traffic/kinds.js';
-import { GRID, gridPace, gridPrize } from './grid.js';
+import { GRID, gridPace, gridPrize, gridTable } from './grid.js';
 
 /** @typedef {import('../traffic/net.js').Lane} Lane */
 /** @typedef {import('../traffic/net.js').Link} Link */
@@ -31,12 +31,12 @@ import { GRID, gridPace, gridPrize } from './grid.js';
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
  *   player: RacePlayer | null, waiting: number, away: number, stood?: number, togo?: number,
- *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, held?: number, called?: boolean },
+ *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, home: { name: string, time: number }[], held?: number, called?: boolean },
  * }} ActiveRace
  * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
  * The player in a race: the leg they are on, the meters left, the seconds off the route, the place, and the meters to the car
  * ahead (or, in first place, to the one behind).
- * @typedef {{ type: 'finish', place: number, total: number, prize: number, grid?: ActiveRace['grid'], time?: number } | { type: 'out', reason: string } | { type: 'lamp', count: number } | { type: 'go' }} RaceNews
+ * @typedef {{ type: 'finish', place: number, total: number, prize: number, grid?: ActiveRace['grid'], time?: number, table?: ReturnType<typeof gridTable> } | { type: 'out', reason: string } | { type: 'lamp', count: number } | { type: 'go' }} RaceNews
  */
 
 /**
@@ -613,7 +613,8 @@ export class StreetRaces {
     if (on && on.left < 0.05) {
       const place = race.finishOrder.length + 1;
       const prize = grid ? gridPrize(grid.event, place, race.route.length - GRID.back) : Math.round((((race.route.alley ? RACE.alley : JOIN).prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
-      this.news.push({ type: 'finish', place, total: race.count + 1, prize, grid, time: race.time });
+      this.news.push({ type: 'finish', place, total: race.count + 1, prize, grid, time: race.time,
+        table: grid && gridTable(grid.home, race.time, race.cars.filter(racing).map((a) => ({ name: a.kind.name, gap: remaining(a) })).sort((a, b) => a.gap - b.gap)) });
       this.leave(race);
       return;
     }
@@ -1073,6 +1074,7 @@ export class StreetRaces {
         if (atFinish) {
           a.race.done = true;
           race.finishOrder.push(a);
+          race.grid?.home.push({ name: a.kind.name, time: race.time });
           a.race.place = race.finishOrder.length;
           this.leaving.push(a);
         } else {

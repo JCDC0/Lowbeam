@@ -40,7 +40,6 @@ export const noMods = () => ({
   heal: 0, mend: 0, breaker: false,
   phoenix: false, phoenixHull: 0.5,
   ram: 1, nose: false,
-  tesla: /** @type {{ cd: number, range: number, damage: number, stall: number, chains: number, jump: number } | null} */ (null),
   shrapnel: /** @type {{ range: number, damage: number, push: number, delay: number } | null} */ (null),
   damage: 1, range: 1, enemy: 0,
   charge: 1, bars: 0, overflow: false,
@@ -65,8 +64,8 @@ const less = (k, p) => 1 / (1 + k * p);
 
 /** Weapons by what an item does to them: any, and those that last or hit. @type {Record<string, import('../weapons/arsenal.js').WeaponId[]>} */
 const ARMS = {
-  any: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'pulse', 'flame'],
-  lastOrHit: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'chain', 'radio', 'ghost', 'pulse', 'flame'],
+  any: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'radio', 'ghost', 'pulse', 'flame'],
+  lastOrHit: ['emp', 'shockwave', 'mine', 'turbo', 'sprint', 'jammer', 'oil', 'dump', 'radio', 'ghost', 'pulse', 'flame'],
 };
 
 /** @type {ItemDef[]} */
@@ -151,21 +150,6 @@ export const ITEMS = [
     stat: (p) => `+${pct(sat(3, 8, p))} RAM DAMAGE`,
     more: (p) => (p >= 6 ? 'Over 200 km/h your nose takes no damage' : 'From power 6 on your nose takes no damage over 200 km/h'),
     set: (m, p) => Object.assign(m, { ram: 1 + sat(3, 8, p), nose: p >= 6 }),
-  },
-  {
-    id: 'tesla', name: 'TESLA COIL', tag: 'weapon',
-    stat: (p) => `ZAPS POLICE EVERY ${sec(14 / (1 + 0.2 * p))} S`,
-    more: (p) => `By itself: ${Math.round(18 + sat(60, 8, p))} damage within ${Math.round(14 + sat(14, 8, p))} m${p >= 10 ? ', 3 cars at once' : p >= 3.5 ? ', 2 cars at once' : ''}`,
-    set: (m, p) => {
-      m.tesla = {
-        cd: 14 / (1 + 0.2 * p),
-        range: 14 + sat(14, 8, p),
-        damage: 18 + sat(60, 8, p),
-        stall: 0.7,
-        chains: p >= 10 ? 3 : p >= 3.5 ? 2 : 1,
-        jump: 16,
-      };
-    },
   },
   {
     id: 'shrapnel', name: 'SHRAPNEL', tag: 'weapon',

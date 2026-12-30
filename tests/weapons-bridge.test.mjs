@@ -181,6 +181,8 @@ test('buildScene populates duel, hostility, quarry/chasedBy, 3 fire entries, 130
 
   assert.equal(scene.helis.length, 1);
   assert.equal(scene.helis[0].id, 1);
+  assert.equal(scene.helis[0].y, 30);
+  assert.equal(scene.helis[0].state, 'chase');
   assert.equal(scene.helis[0].clear, true);
   assert.equal(typeof scene.clearPair, 'function');
   assert.equal(scene.clearPair(nearUnit.id, civ.id), true);
@@ -413,6 +415,18 @@ test('heliBlind suppresses helicopter sight and player effects never produce NaN
   assert.equal(setBars(arsenal, -2), 0);
   assert.equal(setBars(arsenal, NaN), 0);
   assert.equal(WEAPONS.emp.cost, 1);
+
+  const calls = [];
+  const targetHeli = { hit: (t, k) => calls.push([t, k]), blindTime: 0 };
+  const plainHeli = { blindTime: 0 };
+  applyEffects([
+    { type: 'heliHit', id: 0, time: 3.6, kill: false, by: 'player' },
+    { type: 'heliHit', id: 0, time: 4.2, kill: true, by: 'player' },
+    { type: 'heliHit', id: 1, time: 2.5, kill: false, by: 'player' },
+  ], sim, player, [targetHeli, plainHeli]);
+  assert.deepEqual(calls, [[3.6, false], [4.2, true]]);
+  assert.equal(targetHeli.blindTime, 0);
+  assert.equal(plainHeli.blindTime, 0);
 });
 
 test('collideWithPlayer records playerHits for live units and ignores destroyed wrecks', () => {
@@ -501,4 +515,11 @@ test('nobody in a race shoots in its first 80 m, and everybody may after', () =>
   };
   assert.equal(at(20), false);
   assert.equal(at(200), true);
+});
+
+test('no EMP on a helicopter through the deck over the player', () => {
+  const helis = [{ x: 0, y: 40, z: 20, state: 'chase' }];
+  const player = { x: 0, y: 0, z: 0, yaw: 0 };
+  assert.equal(buildScene({ player, helis, clear: () => true }).helis[0].clear, true);
+  assert.equal(buildScene({ player, helis, clear: () => true, roofed: true }).helis[0].clear, false);
 });

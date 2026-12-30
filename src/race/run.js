@@ -113,10 +113,11 @@ export class Run {
     const rawStacks = from.stacks && typeof from.stacks === 'object' && !Array.isArray(from.stacks) ? from.stacks : {};
     const rawFound = from.found && typeof from.found === 'object' && !Array.isArray(from.found) ? from.found : {};
     if (from.v === 3) {
-      for (const [id, p] of Object.entries(rawStacks)) {
+      for (const [rawId, p] of Object.entries(rawStacks)) {
+        const id = rawId === 'tesla' ? 'amplifier' : rawId;
         if (!ITEM_BY_ID.has(id) || !Number.isFinite(p) || /** @type {number} */ (p) <= 0) continue;
-        this.stacks[id] = /** @type {number} */ (p);
-        this.found[id] = int(rawFound[id], 1, 1);
+        this.stacks[id] = (this.stacks[id] ?? 0) + /** @type {number} */ (p);
+        this.found[id] = (this.found[id] ?? 0) + int(rawFound[rawId], 1, 1);
       }
     } else {
       for (const [was, n] of Object.entries(rawStacks)) {
@@ -132,11 +133,24 @@ export class Run {
         }
       }
     }
+    /** @type {{ index: number, level: number }[]} */
+    const legacyChains = [];
     /** @type {(Slot | null)[]} */
     this.slots = Array.from({ length: SLOTS }, (_, i) => {
       const s = from.slots?.[i];
-      return s && WEAPON_IDS.includes(s.id) && int(s.level, 0, 1) ? { id: s.id, level: Math.min(TOP_LEVEL, s.level) } : null;
+      if (!s || !int(s.level, 0, 1)) return null;
+      const level = Math.min(TOP_LEVEL, s.level);
+      if (s.id === 'chain') {
+        legacyChains.push({ index: i, level });
+        return null;
+      }
+      return WEAPON_IDS.includes(s.id) ? { id: s.id, level } : null;
     });
+    for (const { index, level } of legacyChains) {
+      const empAt = this.slots.findIndex((s) => s?.id === 'emp');
+      if (empAt >= 0) /** @type {Slot} */ (this.slots[empAt]).level = Math.max(/** @type {Slot} */ (this.slots[empAt]).level, level);
+      else this.slots[index] = { id: 'emp', level };
+    }
     /** Boxes that wait. @type {string[]} */
     this.queue = (Array.isArray(from.queue) ? from.queue : []).map((/** @type {any} */ b) => (typeof b === 'number' ? 'parts' : b)).filter((/** @type {any} */ b) => b in BOXES).slice(0, WAITING);
     /** Boxes opened with this seed, and since one of each rarity and one with a weapon. */

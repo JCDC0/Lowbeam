@@ -1272,6 +1272,8 @@ test('FORCE FIELD at power 6 throws a free shockwave without ending a stall and 
 test('ADRENALINE triggers on a same-way pass for rush, bars, bottle and proc', () => {
   freshRun({ adrenaline: 6 });
   const a = meetRacer(0);
+  // Which racer comes is chance, and past the narrowest there is more room than a near miss has.
+  a.kind = { ...a.kind, width: 1.8 };
   const s = putOn('c1-f', 3000, 40);
   // The racer may be one an earlier test has just passed.
   drive.nearMissLog.clear();
@@ -1585,8 +1587,14 @@ test('a grid race: entered at its line, held until GO, with the police nine seco
   drive.stepRace(0.01);
   assert.equal(drive.money, money + 96000);
   assert.equal(drive.run.waiting, boxes + 1);
+  race.count = 15;
+  race.player ??= { at: 0, left: 5000, off: 0, place: 1, gap: 0 };
+  run(0.05);
+  assert.equal(drive.traffic.target, drive.civilians - 9, 'a field of 16 has fewer others about');
   driver.pedals = {};
   drive.resetRaces();
+  run(0.05);
+  assert.equal(drive.traffic.target, drive.civilians);
   drive.start(CARS[3], 0);
 });
 
@@ -1763,7 +1771,7 @@ test('case reveal slows the world to 15 %, chains waiting boxes without speeding
   freshRun({}, ['emp', 'shockwave', 'mine', 'turbo', 'jammer']);
   drive.run.slots.forEach((sl) => { if (sl) sl.level = 1; });
   drive.run.prize = {
-    type: 'weapon', id: 'chain', rarity: 2, box: 'weapon', heat: 1, luck: 0,
+    type: 'weapon', id: 'radio', rarity: 2, box: 'weapon', heat: 1, luck: 0,
     n: 3, was: 0, power: 0, before: 0, slot: 0, out: { id: 'emp', level: 1 }, faces: [], at: 0, off: 0,
   };
   Object.assign(drive.reel, { on: true, t: 9, rung: 2, locked: true, card: 0, landed: true, rest: 0 });
@@ -1998,4 +2006,25 @@ test('a high jump is watched in slow motion until the car lands, a hop is not', 
     setFx('air', false);
     freshRun();
   }
+});
+
+test('EMP spread draws a flat static ring and flickers reached cars with no car-to-car filament', () => {
+  const s = putOn('c1-f', 3000, 20);
+  const fx = drive.weaponFx;
+  fx.clear();
+  const primary = { x: s.x, y: s.y, z: s.z + 25, vx: 0, vz: 0 };
+  const reached = { x: s.x + 8, y: s.y, z: s.z + 25, vx: 0, vz: 0 };
+
+  fx.fx('emp', s.x, s.y + 0.65, s.z, { by: 'player', to: { x: primary.x, y: primary.y + 0.85, z: primary.z }, source: s, follow: primary, stallTime: 4.2, spreadRange: 17 });
+  fx.fx('empSpread', reached.x, reached.y + 0.85, reached.z, { by: 'player', follow: reached, stallTime: 2.52, warpScale: 0.6, from: primary, spreadRange: 17 });
+
+  assert.equal(fx._filaments.filter((f) => f.active).length, 1, 'only one filament, never car to car');
+  fx.update(0.14, drive.stage.camera, null);
+  assert.ok(fx._rings.some((r) => r.active && r.radius === 17), 'flat static ring started on impact');
+  assert.ok(fx.warps.list.length >= 1, 'emp warp active');
+  assert.ok(fx.fxMesh.visible && fx.drawCalls() <= 5);
+
+  for (let i = 0; i < 12; i++) fx.update(0.03, drive.stage.camera, null);
+  assert.ok(fx.torn.list.some((t) => Math.abs(t.x - reached.x) < 0.5 && Math.abs(t.z - reached.z) < 0.5), 'reached car flickers');
+  fx.clear();
 });

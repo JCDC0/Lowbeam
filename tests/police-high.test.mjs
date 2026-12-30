@@ -319,7 +319,7 @@ test('ONI fires PULSE WAVE to the front within 14 m with 9 m/s push and obeys he
   assert.equal(pulse.hull, POLICE_WEAPONS.pulse.hull);
 });
 
-test('RAIJIN locks CHAIN ARC within 40 m in 1.2 s and uses turbo burst when over 35 m behind', () => {
+test('RAIJIN locks burst EMP within 40 m in 1.2 s and uses turbo burst when over 35 m behind', () => {
   const arsenal = new Arsenal({ rand: () => 0.5 });
   const farRaijin = policeCar('gt1', 'police-gt', 0, -50, 0, { straight: true });
 
@@ -334,13 +334,12 @@ test('RAIJIN locks CHAIN ARC within 40 m in 1.2 s and uses turbo burst when over
   assert.ok(burst, 'RAIJIN entered turbo burst');
   assert.equal(burst.factor, POLICE_WEAPONS.turbo.burstFactor);
 
-  // Within 40 m with a nearby racer: locks 1.2 s, stalls player and jumps chain onto racer.
   const closeRaijin = policeCar('gt1', 'police-gt', 0, -32, 0, { straight: false });
   const nearRacer = { id: 'r1', x: 8, z: 0, vx: 0, vz: 30, yaw: 0, mass: 1400, unit: false, racer: true, kind: 'rv-coupe', slot: null, clear: true };
   res = arsenal.step(0.1, makeWeaponScene({ heat: 7, cars: [closeRaijin, nearRacer] }));
-  assert.equal(res.view.threat?.kind, 'chain');
+  assert.equal(res.view.threat?.kind, 'burst');
   assert.equal(res.view.threat?.by, 'police');
-  assert.equal(threatLabel(res.view.threat), 'POLICE CHAIN');
+  assert.equal(threatLabel(res.view.threat), 'POLICE EMP');
   assert.ok(res.view.threat.timeLeft > 1.0 && res.view.threat.timeLeft < 1.2);
 
   let hitEffects = [];
@@ -351,8 +350,13 @@ test('RAIJIN locks CHAIN ARC within 40 m in 1.2 s and uses turbo burst when over
       break;
     }
   }
-  assert.ok(hitEffects.some((e) => e.type === 'playerStall' && e.by === 'police'), 'RAIJIN chain stalled player');
-  assert.ok(hitEffects.some((e) => e.type === 'stall' && e.id === 'r1' && e.by === 'police'), 'RAIJIN chain jumped to nearby racer');
+  assert.ok(hitEffects.some((e) => e.type === 'playerStall' && e.by === 'police'), 'RAIJIN burst stalled player');
+  assert.ok(hitEffects.some((e) => e.type === 'stall' && e.id === 'r1' && e.by === 'police'), 'RAIJIN burst jumped to nearby racer');
+  const primaryFx = hitEffects.find((e) => e.type === 'fx' && e.kind === 'emp' && e.to === null);
+  const spreadFx = hitEffects.find((e) => e.type === 'fx' && e.kind === 'emp' && e.to === 'r1');
+  assert.equal(primaryFx?.spreadRange, POLICE_WEAPONS.burst.jumpRange);
+  assert.equal(spreadFx?.spread, true);
+  assert.equal(spreadFx?.from, undefined);
 });
 
 test('KAGE jams minimap for 5 s, breaks player lock, and follows with EMP behind the jam', () => {
@@ -446,7 +450,7 @@ test('SHOGUN cycles through all high-heat weapons in turn, 7 s apart, and respec
     }
     if (res.view.threat && res.view.threat.from === 'sho1' && res.view.threat.progress <= 0.11) {
       const k = res.view.threat.kind;
-      if ((k === 'chain' || k === 'emp') && order[order.length - 1] !== k) {
+      if ((k === 'burst' || k === 'emp') && order[order.length - 1] !== k) {
         order.push(k);
         times.push(t);
       }
@@ -454,31 +458,29 @@ test('SHOGUN cycles through all high-heat weapons in turn, 7 s apart, and respec
     if (order.length >= 6) break;
   }
 
-  assert.deepEqual(order.slice(0, 6), ['pulse', 'chain', 'jammer', 'emp', 'flame', 'turbo']);
+  assert.deepEqual(order.slice(0, 6), ['pulse', 'burst', 'jammer', 'emp', 'flame', 'turbo']);
   for (let i = 1; i < 6; i++) {
     const gap = times[i] - times[i - 1];
     assert.ok(gap >= 6.8 && gap <= 7.5, `expected ~7 s between ${order[i - 1]} and ${order[i]}, got ${gap.toFixed(2)} s`);
   }
 
-  // One warning attack at a time: while ONI pulse charges, RAIJIN cannot start chain arc simultaneously.
   const fair = new Arsenal({ rand: () => 0.5 });
   const res = fair.step(0.1, makeWeaponScene({
     heat: 7,
     cars: [policeCar('oni1', 'police-swat', 0, -10, 0), policeCar('gt1', 'police-gt', 0, -25, 0)],
   }));
   assert.equal(res.view.threat?.kind, 'pulse');
-  assert.equal(res.view.charges.filter((c) => c.kind === 'pulse' || c.kind === 'chain').length, 1);
+  assert.equal(res.view.charges.filter((c) => c.kind === 'pulse' || c.kind === 'burst').length, 1);
 
-  // armedTagInfo identifies each new unit at its heat gate.
   const net = makeSimpleNet();
   const sim = new TrafficSim(net, { seed: 3, target: 0, rivals: 0, patrols: 0 });
   const lane = net.lanes[0];
   for (const [id, heat, expected] of [
     ['police-swat', 6, 'pulse'],
-    ['police-gt', 7, 'chain'],
+    ['police-gt', 7, 'burst'],
     ['police-stealth', 8, 'jammer'],
     ['police-apc', 9, 'flame'],
-    ['police-shogun', 10, 'chain'],
+    ['police-shogun', 10, 'burst'],
   ]) {
     const a = sim.spawnUnitOn(id, { lane, s: 100, speed: 20 });
     a.pursuit = 'chase';

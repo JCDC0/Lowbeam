@@ -91,7 +91,7 @@ const TAG_ICONS = {
   turbo: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 5c3.2 4.6 6 7.9 6 12a6 6 0 1 1-12 0c0-3 1.7-5.6 3.2-7.8.4 1.8 1.4 3 2.5 3.6C14.2 10.2 14.4 7.8 15 5z"/></svg>',
   oil: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 5.5C15 5.5 7.5 14 7.5 19a7.5 7.5 0 0 0 15 0c0-5-7.5-13.5-7.5-13.5z"/></svg>',
   jammer: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="2.2" fill="currentColor" stroke="none"/><path d="M10.5 10.5a6.5 6.5 0 0 0 0 9"/><path d="M19.5 10.5a6.5 6.5 0 0 1 0 9"/><path d="M6.5 6.5l17 17"/></svg>',
-  chain: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M13 5L7.5 15h5L10.5 25l8-11h-5z"/><path d="M21 9l-2.5 5h3L19 20"/></svg>',
+  burst: '<svg viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="9.5" stroke-dasharray="4 3"/><path d="M16.5 7.5L11.2 15.8h4.5L13.5 22.5L18.8 14.2h-4.5z"/></svg>',
   pulse: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 22V8"/><path d="M15 22L7 10"/><path d="M15 22l8-12"/><path d="M8 22h14"/></svg>',
   flame: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4.5c4.5 5 7 8.5 7 13a7 7 0 1 1-14 0c0-3.2 1.8-6.4 3.8-8.8.4 2.1 1.5 3.4 2.7 4.2-.6-3 .2-6 .5-8.4z"/></svg>',
 };
@@ -671,7 +671,7 @@ export class WeaponsHud {
       this._set(`t${i}w`, t.weapon, () => {
         te.icon.innerHTML = TAG_ICONS[t.weapon] || '';
         const info = WEAPON_INFO[/** @type {import('../weapons/arsenal.js').WeaponId} */ (t.weapon)];
-        te.name.textContent = info ? info.short : t.weapon.toUpperCase();
+        te.name.textContent = info ? info.short : t.weapon === 'burst' ? 'EMP' : t.weapon.toUpperCase();
       });
       this._set(`t${i}x`, lx, () => {
         te.root.style.left = lx;

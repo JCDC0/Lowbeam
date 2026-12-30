@@ -95,13 +95,15 @@ function makeFakeElement() {
   return el;
 }
 
-test('all 22 powerups have stat/more that fit, no rarity of their own, no temperature effect, and scale with power', () => {
+test('all 21 powerups have stat/more that fit, no rarity of their own, no temperature effect, and scale with power', () => {
   assert.deepEqual(POWER, [1, 2, 3.5, 6, 10]);
-  assert.equal(ITEMS.length, 22);
+  assert.equal(ITEMS.length, 21);
+  assert.equal(ITEM_BY_ID.has('tesla'), false);
+  assert.equal(WEAPON_IDS.includes(/** @type {any} */ ('chain')), false);
   const expectedIds = [
     'supercharger', 'nitroTank', 'burner', 'slicks', 'adrenaline', 'afterburner',
     'armorPlate', 'shield', 'drone', 'tireCrew', 'scavenger', 'phoenix', 'ram',
-    'tesla', 'shrapnel', 'amplifier', 'battery', 'overclock',
+    'shrapnel', 'amplifier', 'battery', 'overclock',
     'mirrorPaint', 'magnet', 'luckyCharm', 'plates',
   ];
   assert.deepEqual(ITEMS.map((i) => i.id), expectedIds);
@@ -141,7 +143,6 @@ test('every powerup at power 1 changes something by 5 % or more, and more power 
   assert.ok(modAt('scavenger', 1).heal >= 0.05 && modAt('scavenger', 1).mend === 1);
   assert.ok(modAt('phoenix', 1).phoenix && modAt('phoenix', 1).phoenixHull === 0.5);
   assert.ok(modAt('ram', 1).ram >= 1.05);
-  assert.ok(modAt('tesla', 1).tesla.damage >= 20 && modAt('tesla', 1).tesla.range >= 15 && modAt('tesla', 1).tesla.cd <= 14 * 0.95);
   assert.ok(modAt('shrapnel', 1).shrapnel.damage >= 15 && modAt('shrapnel', 1).shrapnel.range >= 7.5);
   assert.ok(modAt('amplifier', 1).damage >= 1.05 && modAt('amplifier', 1).range >= 1.05);
   assert.ok(modAt('battery', 1).charge >= 1.05);
@@ -175,10 +176,6 @@ test('every powerup at power 1 changes something by 5 % or more, and more power 
     assert.ok(modAt('scavenger', b).mend >= modAt('scavenger', a).mend);
     assert.ok(modAt('phoenix', b).phoenixHull >= modAt('phoenix', a).phoenixHull);
     assert.ok(modAt('ram', b).ram > modAt('ram', a).ram);
-    assert.ok(modAt('tesla', b).tesla.cd < modAt('tesla', a).tesla.cd);
-    assert.ok(modAt('tesla', b).tesla.range > modAt('tesla', a).tesla.range);
-    assert.ok(modAt('tesla', b).tesla.damage > modAt('tesla', a).tesla.damage);
-    assert.ok(modAt('tesla', b).tesla.chains >= modAt('tesla', a).tesla.chains);
     assert.ok(modAt('shrapnel', b).shrapnel.range > modAt('shrapnel', a).shrapnel.range);
     assert.ok(modAt('shrapnel', b).shrapnel.damage > modAt('shrapnel', a).shrapnel.damage);
     assert.ok(modAt('amplifier', b).damage > modAt('amplifier', a).damage);
@@ -201,8 +198,6 @@ test('every powerup at power 1 changes something by 5 % or more, and more power 
   assert.equal(modAt('scavenger', 6).breaker, true);
   assert.equal(modAt('phoenix', 10).phoenixHull, 1);
   assert.equal(modAt('ram', 6).nose, true);
-  assert.equal(modAt('tesla', 3.5).tesla.chains, 2);
-  assert.equal(modAt('tesla', 10).tesla.chains, 3);
   assert.equal(modAt('amplifier', 6).enemy, 0.05);
   assert.equal(modAt('battery', 3.5).bars, 1);
   assert.equal(modAt('battery', 6).overflow, true);
@@ -222,6 +217,9 @@ test('level 1 of a weapon is the weapon as it was, and every level is better', (
   }
   assert.equal(WEAPONS.mine.name, 'LAND MINE');
   assert.deepEqual(LEVELS.mine.damage, [52, 60, 68, 78, 95]);
+  assert.equal(WEAPON_INFO.emp.text(levelOf('emp', 1)), 'Lock 0.9 s, stall 3.5 s, damage 30, helicopters spin 2.5 s');
+  assert.ok(WEAPON_INFO.emp.text(levelOf('emp', 4)).includes('brings helicopters down'));
+  assert.ok(WEAPON_INFO.emp.text(levelOf('emp', 5)).includes('brings helicopters down'));
 });
 
 test('a box rolls rarity first, fills all 42 faces with that rarity and no equal neighbors, and adds power on take', () => {
@@ -350,7 +348,7 @@ test('the case goes from the ladder to the lock to the row, in the color of the 
     assert.ok(!view.box.classList.contains('on'));
 
     const strip = new PowersHud(/** @type {any} */ (fakePage()));
-    strip.update({ ram: 2, tesla: 0 }, { ram: 5 });
+    strip.update({ ram: 2, amplifier: 0 }, { ram: 5 });
     assert.equal(strip.cells.length, 1, 'only what the player has');
     strip.update({ ram: 2 }, { ram: 5 });
     assert.equal(strip.cells[0].el.played, 0);
@@ -365,7 +363,12 @@ test('the case goes from the ladder to the lock to the row, in the color of the 
 });
 
 test('every powerup and weapon has a sprite, and a headline says what was there before', () => {
-  assert.equal(new Set(SPRITES).size, 35);
+  const named = SPRITES.filter(Boolean);
+  assert.equal(new Set(named).size, 33);
+  assert.equal(SPRITES.includes('tesla'), false);
+  assert.equal(SPRITES.includes('chain'), false);
+  assert.ok(spriteHtml('tesla').includes('none'));
+  assert.ok(spriteHtml('chain').includes('none'));
   assert.ok(spriteHtml('nobody').includes('none'), 'one without a picture does no harm');
   assert.ok(powerBar(10) > powerBar(1) && powerBar(1000) < 1);
   assert.equal(fromTo('+10 % ENGINE POWER', '+28 % ENGINE POWER'), '+10\u00a0%\u00a0>\u00a0+28\u00a0% ENGINE POWER');
@@ -583,6 +586,48 @@ test('old v2 and pre-box saves migrate counts into power using old rarities', ()
   assert.deepEqual(pre.stacks, { nitroTank: 3, battery: 2, slicks: 2, phoenix: 10 });
   near(pre.luck, 0.5);
   assert.deepEqual(pre.queue, ['parts', 'parts']);
+});
+
+test('saved runs migrate chain into emp at the higher level and tesla into amplifier with the same power', () => {
+  const onlyChain = new Run({
+    v: 3,
+    slots: [null, { id: 'chain', level: 3 }, { id: 'mine', level: 2 }, null, null],
+  }, 1);
+  assert.deepEqual(onlyChain.slots, [null, { id: 'emp', level: 3 }, { id: 'mine', level: 2 }, null, null]);
+
+  const chainHigher = new Run({
+    v: 3,
+    slots: [{ id: 'emp', level: 2 }, { id: 'chain', level: 4 }, null, null, null],
+  }, 1);
+  assert.deepEqual(chainHigher.slots, [{ id: 'emp', level: 4 }, null, null, null, null]);
+
+  const empHigher = new Run({
+    v: 3,
+    slots: [{ id: 'chain', level: 2 }, null, { id: 'emp', level: 5 }, null, null],
+  }, 1);
+  assert.deepEqual(empHigher.slots, [null, null, { id: 'emp', level: 5 }, null, null]);
+
+  const chainFirstHigher = new Run({
+    v: 3,
+    slots: [{ id: 'chain', level: 4 }, { id: 'emp', level: 2 }, null, null, null],
+  }, 1);
+  assert.deepEqual(chainFirstHigher.slots, [null, { id: 'emp', level: 4 }, null, null, null]);
+
+  const onlyTesla = new Run({
+    v: 3,
+    stacks: { tesla: 6, ram: 2 },
+    found: { tesla: 2, ram: 1 },
+  }, 1);
+  assert.deepEqual(onlyTesla.stacks, { amplifier: 6, ram: 2 });
+  assert.deepEqual(onlyTesla.found, { amplifier: 2, ram: 1 });
+
+  const withAmp = new Run({
+    v: 3,
+    stacks: { tesla: 3.5, amplifier: 6 },
+    found: { tesla: 1, amplifier: 2 },
+  }, 1);
+  assert.deepEqual(withAmp.stacks, { amplifier: 9.5 });
+  assert.deepEqual(withAmp.found, { amplifier: 3 });
 });
 
 test('the bank pays 2 % per found item, half more at most, and case-view formats the new ItemDef', () => {
