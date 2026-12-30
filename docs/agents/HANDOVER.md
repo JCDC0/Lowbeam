@@ -4,6 +4,10 @@ Written by Claude (orchestrator) for Jc and for the next session. The plan is in
 `tasks/P1-*` to `P4-*`. `main` is untouched at 0.12.56. Everything is on `overhaul/phase1`; GitHub has the
 same branch.
 
+## Where it stands (2026-12-31)
+
+0.95.0 is pushed. Jc's fourth playtest (`tasks/P38-1-fourth-playtest.md`) is built in full, 0.91.0 to 0.95.0. Next is what Jc says after playing it. Open if Jc wants them: a result list after a grid race, fewer civilians in a field of 16, hit points for the gunship.
+
 ## Next: when Jc says "continue" (written 2026-12-27)
 
 Everything is committed; 0.77.0 has TALA (P34-2 Part C), RYUMON (P34-3 Part B) and the waters (P34-4 Parts A and B, `tasks/P34-5-rivers-to-the-sea.md`). Since 0.78.0 also models without blocks (`tasks/P35-1-models-without-blocks.md`, Parts A and B). 0.79.0 has the landforms (`tasks/P34-6-landforms.md`) and the work against stutter (`tasks/P35-2-no-stutter.md`). 0.80.0 has HANBIT (`tasks/P34-7-hanbit.md`), GYOKO's quay road and the hideout doors. 0.81.0 is the first half of Jc's second playtest (`tasks/P36-1-second-playtest.md`, Part A); Part B (wanted value, armed racers, loadout, heat to 10) is in 0.82.0, wider roads are in 0.83.0, HANAMACHI is in 0.84.0 (`tasks/P34-8-hanamachi.md`). Still to do of the others: water in the towns (P34-4 Part D), HANAMACHI's castle wall and two hiding spots. From 2026-12-27 on two Helium XHigh lanes and one Opus lane work beside Claude again (Jc): the waters' Part A (`tasks/P34-4-rivers-falls-and-landforms.md`), the three towns' Part A, and a hunt for bugs in 0.70 to 0.74. Next Jc playtests; then the three towns in the city (`tasks/P34-3-three-towns.md`), then JIUWAN, UMINCHU and GATE TWO (P34-2, Parts D and E). A test must never use `deepEqual` on a list that can be long: Node's diff of it took 120 GB and crashed the computer on 2026-12-27. Jc's usage of Claude ran low because the Helium lanes got too little: **from now on Helium XHigh lanes build, Claude writes briefs, reads diffs and looks at pictures; at most one Opus lane, and only when Helium cannot.**
