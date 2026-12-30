@@ -1194,6 +1194,7 @@ export class Arsenal {
 
     this._stepPlayerMines(stepDt, cars, effects);
     // Who is after the ghost has no eyes for the player.
+    this._takeMissile(player, effects);
     this._stepPolice(stepDt, player, cars.some((c) => c.fooled) ? cars.filter((c) => !c.fooled) : cars, heat, scene.chase, chaseTime, rally || inDuelGrace, playerShockwave, jam > 0, effects);
     this._stepRacers(stepDt, player, cars, duel, rally || inDuelGrace, playerShockwave, jam > 0, clearPair, effects);
 
@@ -1788,7 +1789,8 @@ export class Arsenal {
     let landed = false;
     for (const c of cars) {
       const d = inFront(c);
-      if (d < 0) continue;
+      // On a deck above or behind a house nothing reaches them.
+      if (d < 0 || c.clear === false) continue;
       const civilian = !c.unit && !c.racer;
       landed ||= !civilian;
       const k = w.push * (1 - 0.5 * (d / w.range)) * clamp(1500 / (c.mass > 0 ? c.mass : 1500), 0.45, 1.3) * (civilian ? w.civilianScale : 1);
@@ -1820,7 +1822,7 @@ export class Arsenal {
     for (this._burnTick += dt; this._burnTick + EPS >= 0.1; this._burnTick -= 0.1) {
       for (const c of cars) {
         if (!c.unit && !c.racer) continue;
-        if (on && targetInCone(player.x, player.z, player.yaw, c.x, c.z, FLAME_COS, w.reach) >= 0) {
+        if (on && c.clear !== false && targetInCone(player.x, player.z, player.yaw, c.x, c.z, FLAME_COS, w.reach) >= 0) {
           if (c.racer && !this._afire.has(c.id)) effects.push({ type: 'slow', id: c.id, keep: 0.75, spin: 0, damage: 0, by: 'player' });
           this._afire.set(c.id, w.after);
           effects.push({ type: 'damage', id: c.id, damage: w.dps * 0.1, by: 'player' });
@@ -2098,23 +2100,31 @@ export class Arsenal {
     this._policeMines = kept;
   }
 
+  /** Whether the police leave the player in peace after a hit: no gunship takes aim meanwhile. */
+  get peace() {
+    return this._peace > EPS;
+  }
+
+  /** What a gunship's missile does, in the step it hits, whatever the pursuit is at. One that was on its way when another hit does nothing more. @param {PlayerState} player @param {ArsenalEffect[]} effects */
+  _takeMissile(player, effects) {
+    if (!this.missileHit) return;
+    const { from, stall } = this.missileHit;
+    this.missileHit = null;
+    effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from, to: null });
+    if (this._mirrors()) effects.push({ type: 'heliBlind', id: from, time: this.num('emp').heliBlindTime, by: 'player' });
+    else if (!this.peace) {
+      const time = this._recovery(stall);
+      effects.push({ type: 'playerStall', time, by: 'police' });
+      this._playerStall = Math.max(this._playerStall, time);
+      this._cancelPlayerLocks();
+      this._peace = POLICE_WEAPONS.hitPeace;
+    }
+  }
+
   /**
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
    */
   _stepPoliceEmp(stepDt, player, cars, effects) {
-    if (this.missileHit) {
-      const { from, stall } = this.missileHit;
-      this.missileHit = null;
-      if (this._mirrors()) effects.push({ type: 'heliBlind', id: from, time: this.num('emp').heliBlindTime, by: 'player' });
-      else {
-        const time = this._recovery(stall);
-        effects.push({ type: 'playerStall', time, by: 'police' });
-        this._playerStall = Math.max(this._playerStall, time);
-        this._cancelPlayerLocks();
-        this._peace = POLICE_WEAPONS.hitPeace;
-      }
-      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from, to: null });
-    }
     const lock = this._policeEmp;
     if (!lock) return;
 

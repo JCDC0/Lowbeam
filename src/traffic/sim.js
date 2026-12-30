@@ -58,7 +58,7 @@ import { RACE, legsTo, walkShortcut } from '../race/street-race.js';
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
- *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, walk?: any, rolledWalks?: Set<string> } | null,
+ *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, peace?: boolean, walk?: any, rolledWalks?: Set<string> } | null,
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   stopTimer?: number, stopCooldown?: number,
  *   wayUntil?: number, pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
@@ -1132,13 +1132,14 @@ export class TrafficSim {
   /**
    * STEALTH: whoever is not nearer than `near` m loses the player and goes after a car that is not there, for as long as this is called. The Drive moves that
    * car (`ghost`). True when a police car or a racer is so near that it sees them.
-   * @param {{ x: number, z: number }} player @param {number} near
+   * @param {{ x: number, y?: number, z: number }} player @param {number} near
    */
   veil(player, near) {
     let seen = false;
     for (const a of this.agents) {
       if (!isUnit(a.kind) && !this.isRival(a) && !a.hunts) continue;
-      const sees = near > 0 && a.mode !== 'wreck' && Math.hypot(a.x - player.x, a.z - player.z) <= near;
+      // Not from the deck above, nor through a house.
+      const sees = near > 0 && a.mode !== 'wreck' && Math.hypot(a.x - player.x, a.z - player.z) <= near && Math.abs(a.y - (player.y ?? a.y)) < 6 && (!this.clear || this.clear(a, player));
       seen ||= sees;
       a.ghostUntil = sees ? 0 : this.time + 0.2;
     }
@@ -4284,6 +4285,8 @@ export class TrafficSim {
     // In a yard or a car park there is no road to come round by: held back there it would only be given up, before the player's eyes.
     a.cut = !!here && far > STUCK.past && this.time < (a.barred ?? 0);
     if (here?.lane.road === road) return a.cut;
+    // Into a passage it goes by a mouth: straight at them it stands before the wall.
+    if (here && road?.walkKind) a.cut = true;
     const n = Math.ceil(far / 5);
     for (let i = 1; i < n && !a.cut; i++) {
       const x = a.x + ((to.x - a.x) * i) / n;

@@ -84,11 +84,11 @@ export const gridPrize = (event, place, meters) => Math.round(((event.prizes[pla
 
 /**
  * The heat of the pursuit with this share of the route behind the player: it climbs evenly, and no crime takes it over the event's most.
- * @param {GridEvent} event @param {number} done 0 to 1 @param {number} value the heat there is
+ * Who came with more keeps it. @param {GridEvent} event @param {number} done 0 to 1 @param {number} value the heat there is @param {number} [held] the heat at the start
  */
-export function gridHeat(event, done, value) {
+export function gridHeat(event, done, value, held = 0) {
   const [from, most] = event.heat;
-  return clamp(value, Math.min(most, lerp(from, most, clamp(done / GRID.climb, 0, 1))), most + 0.99);
+  return clamp(value, Math.min(most, lerp(from, most, clamp(done / GRID.climb, 0, 1))), Math.max(most + 0.99, held));
 }
 
 /** The pace of number `i` in a field of `count`: where it wants to be against the player, and whether it falls back for good. @param {number} i @param {number} count */
@@ -124,6 +124,7 @@ export function startGrid(races, sim, scene, start, event) {
   clearGrid(sim, route, 0);
   const race = races.spawnRace(sim, { route, slots: boxes, dist: 0 });
   race.cars.forEach((a, i) => Object.assign(a, { speed: 0, vx: 0, vz: 0, cap: 0, capUntil: sim.time + GRID.hold + Math.floor(i / 2) * GRID.gap, nextChange: sim.time + GRID.hold + 4 }));
+  for (const a of race.cars) if (a.race) a.race.peace = true;
   race.grid = { start, event, hold: GRID.hold, lamps: 0 };
   race.player = { at: 0, left: route.length, off: 0, place: event.cars, gap: 0 };
   return { race, box };

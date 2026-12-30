@@ -226,9 +226,10 @@ function nearestOnPoints(pts, px, pz) {
  * @param {TrafficNet} net
  * @param {{ x: number, z: number, y?: number } | number[]} pt
  * @param {number} [yaw]
+ * @param {boolean} [roads] only to what a route may lead over: no passages and stairs
  * @returns {{ lane: Lane, s: number, dist: number, x: number, z: number } | null}
  */
-export function snapToLane(net, pt, yaw) {
+export function snapToLane(net, pt, yaw, roads = false) {
   if (!net || !net.lanes || net.lanes.length === 0) return null;
   const px = Array.isArray(pt) ? pt[0] : pt.x;
   const pz = Array.isArray(pt) ? pt[1] : pt.z;
@@ -239,7 +240,7 @@ export function snapToLane(net, pt, yaw) {
   const fz = hasYaw ? Math.cos(yaw) : 0;
 
   const out = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
-  let candidateLanes = net.lanes;
+  let candidateLanes = roads ? net.lanes.filter((l) => !l.road?.walkKind) : net.lanes;
 
   if (net.network && typeof net.network.query === 'function') {
     const hit = { road: null, s: 0, d: 0, h: 0, edge: 0 };
@@ -247,7 +248,7 @@ export function snapToLane(net, pt, yaw) {
       const roadDef = /** @type {any} */ (hit.road.def);
       const roadId = roadDef?.rampLift && roadDef?.slideParent ? roadDef.slideParent : hit.road.id;
       const roadLanes = net.byRoad?.get(roadId);
-      if (roadLanes && roadLanes.length > 0) {
+      if (roadLanes && roadLanes.length > 0 && !(roads && hit.road.walkKind)) {
         if (hasYaw && roadDef?.oneway && roadDef?.twin) {
           const twinLanes = net.byRoad?.get(roadDef.twin);
           candidateLanes = twinLanes && twinLanes.length ? [...roadLanes, ...twinLanes] : roadLanes;
@@ -569,7 +570,8 @@ export function routeTo(net, from, to, { turnCost = GPS_TURN_COST, uturnCost = G
   const fz = hasFromYaw ? Math.cos(fromYaw) : 0;
 
   const start = snapToLane(net, from, fromYaw);
-  const target = snapToLane(net, to);
+  // No route leads over a passage: to the road beside it.
+  const target = snapToLane(net, to, undefined, true);
   if (!start || !target) return null;
 
   const sampleBuf = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };

@@ -4,6 +4,7 @@ import { GUNSHIP, HELI_ROLES, Missiles, keepApart, ringSlot, shareAttack } from 
 import { Heli, Skyline } from '../src/police/heli.js';
 import { helisFor } from '../src/police/units.js';
 
+const LANE = { id: 'l', index: 0, dir: 1, length: 100000, width: 3.5, road: { id: 'r' } };
 const flat = { solid: () => false, groundAt: () => 0 };
 
 /** Flies one missile at a car; `drive(t, distance)` steers it (rad/s). @param {(d: number) => number} drive @param {any} [w] */
@@ -39,6 +40,37 @@ test('a missile hits who drives on, and loses who hides, has a wall or a car bet
   assert.equal(m.list.length, 0);
 });
 
+test('who stands still is no safer: missiles come, the turns go round, and one far off has none', () => {
+  const w = {
+    target: { x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, skyline: new Skyline(() => 0, [], 6000), groundAt: () => 0, solid: () => false, covered: () => false, heat: 10, mineLanes: new Map(), stations: [],
+    road: { locate: (x, z) => ({ lane: LANE, s: z + 5000 }), sample: (l, s, out) => Object.assign(out, { x: 0, y: 0, z: s - 5000, tx: 0, tz: 1 }), next: () => null, siblings: () => [LANE] },
+  };
+  const helis = HELI_ROLES.slice(0, 11).map((role, slot) => new Heli({ x: Math.sin(slot * 2.4) * 150, y: 60, z: Math.cos(slot * 2.4) * 150, yaw: 0 }, { slot, role, sky: true }));
+  helis.forEach((h) => { h.launch(); h.turn = false; });
+  Object.assign(helis[9], { x: 4000, z: 0 });
+  const had = new Set();
+  let missiles = 0;
+  for (let t = 0; t < 70; t += 1 / 60) {
+    shareAttack(helis, 8, t, w.target);
+    if (t < 5) assert.equal(helis[9].turn, false, 'not from 4 km');
+    keepApart(helis, 1 / 60);
+    for (const h of helis) for (const e of h.update(1 / 60, w)) if (e.type === 'gunshipMissile') missiles++;
+    for (const h of helis) if (h.turn && h.hunter) had.add(h.slot);
+  }
+  assert.ok(missiles >= 3, `${missiles} missiles`);
+  assert.ok(had.size >= 5, `${had.size} had a turn`);
+});
+
+test('one of the ring that has refuelled comes back to where the player is now', () => {
+  const h = new Heli({ x: 0, y: 90, z: 0, yaw: 0 }, { slot: 5, role: 'spotter', sky: true });
+  const w = { target: { x: 5000, y: 0, z: 0, vx: 0, vz: 0, yaw: 0 }, skyline: new Skyline(() => 0, [], 9000), groundAt: () => 0, heat: 8 };
+  h.refueling = true;
+  h.refuelTimer = 1000;
+  h.update(1 / 60, w);
+  assert.equal(h.state, 'chase');
+  assert.ok(Math.hypot(h.x - 5000, h.z) < 700);
+});
+
 test('nineteen helicopters at heat 10: apart, few at a time attack, and everyone who is armed gets a turn', () => {
   assert.equal(HELI_ROLES.length, helisFor(10));
   assert.ok(HELI_ROLES.slice(0, helisFor(6)).filter((r) => r === 'gunship').length === 2);
@@ -68,7 +100,7 @@ test('nineteen helicopters at heat 10: apart, few at a time attack, and everyone
   for (let t = 0; t < 75; t += 1 / 60, frames++) {
     w.target.z += 45 / 60;
     w.target.x = Math.sin(t / 5) * 4;
-    shareAttack(helis, 10, t);
+    shareAttack(helis, 10, t, w.target);
     keepApart(helis, 1 / 60);
     for (const h of helis) for (const e of h.update(1 / 60, w)) events[e.type] = (events[e.type] || 0) + 1;
     most = Math.max(most, helis.filter((h) => h.hunter && h.turn && h.state === 'chase').length);

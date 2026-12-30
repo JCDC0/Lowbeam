@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.94.1 (2026-12-31)
+
+What a review of 0.91.0 to 0.94.0 found, 18 faults.
+
+- Grid races: whoever is out cannot join the same race again; no patrol starts a pursuit under the red lamps, and nobody fires before 8 s; a duel no longer lowers a high heat; the pursuit is announced at its real heat, and so is every step up; R does not take the car off its box.
+- Helicopters: those of the ring come back to where the player is after refuelling, and not all at once; turns to attack go only to those near by, and round a player who stands still too, with missiles; a missile hits at once or not at all, and the police leave the player in peace after it.
+- STEALTH: an undercover car and a close pass no longer see a hidden car, and a police car on a deck above or behind a house does not count as near.
+- PULSE WAVE and FLAMETHROWER do not reach through decks and walls.
+- Passages: police reach a player who stops in one; a waypoint on one gets its route and no hitch every two seconds; in a race the steps neither hold up OFF THE ROUTE nor win it.
+
 ## 0.94.0 (2026-12-30)
 
 Jc's fourth playtest, fourth part (`tasks/P38-1-fourth-playtest.md`, Part D).

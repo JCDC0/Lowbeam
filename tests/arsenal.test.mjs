@@ -1382,3 +1382,22 @@ test('helicopter mine deals 0.018 hull via playerBlast', () => {
   const blast = hit.effects.find((e) => e.type === 'playerBlast');
   assert.ok(blast && blast.hull === 0.018 && blast.by === 'police');
 });
+
+test('PULSE WAVE and FLAMETHROWER reach nobody on a deck above or behind a house', () => {
+  for (const id of ['pulse', 'flame']) {
+    const { hits } = shoot(id, { cars: [makeCar('hid', { kind: 'police', x: 0, z: 9, clear: false })], seconds: 1 });
+    assert.equal(hits('push').length + hits('damage').length, 0, id);
+  }
+});
+
+test('a missile hits at once, in a cooldown too, and one that follows on its heels does nothing', () => {
+  const a = new Arsenal();
+  const scene = () => makeScene({ chase: 'cooldown', chaseTime: 30 });
+  const stalls = (/** @type {any} */ r) => r.effects.filter((/** @type {any} */ e) => e.type === 'playerStall').length;
+  a.missileHit = { from: 3, stall: 2.6 };
+  assert.equal(stalls(a.step(1 / 60, scene())), 1);
+  assert.ok(a.peace);
+  a.missileHit = { from: 4, stall: 2.6 };
+  assert.equal(stalls(a.step(1 / 60, scene())), 0);
+  assert.equal(a.missileHit, null);
+});

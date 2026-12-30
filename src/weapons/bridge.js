@@ -145,7 +145,7 @@ export function buildScene(state) {
     const clear = clearFn ? !!clearFn(pt, pPoint) : true;
     const kindId = a.kind?.id ?? '';
     // Nobody shoots at a race's start, where they all stand side by side.
-    const racer = kindId.startsWith('rv-') && !a.empty && !(a.race?.route && !a.race.done && a.race.route.length - remaining(a) < RACE_HOLD);
+    const racer = kindId.startsWith('rv-') && !a.empty && !a.race?.peace && !(a.race?.route && !a.race.done && a.race.route.length - remaining(a) < RACE_HOLD);
     const quarry = a.quarry != null ? (typeof a.quarry === 'object' ? a.quarry.id : a.quarry) : null;
     const raceId = a.race && !a.race.done ? a.race.id : null;
     const raceGap = raceId != null ? Math.max(0, remaining(a) - (raceLeader.get(raceId) ?? 0)) : 0;

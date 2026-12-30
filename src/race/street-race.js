@@ -31,7 +31,7 @@ import { GRID, gridPace, gridPrize } from './grid.js';
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
  *   player: RacePlayer | null, waiting: number, away: number, stood?: number, togo?: number,
- *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, called?: boolean },
+ *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, held?: number, called?: boolean },
  * }} ActiveRace
  * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
  * The player in a race: the leg they are on, the meters left, the seconds off the route, the place, and the meters to the car
@@ -475,17 +475,15 @@ export function progressOn(net, route, p, from = 0) {
         }
       }
     }
-    if (!touches.length) {
-      const startLeg = route.legs[Math.min(from, route.legs.length - 1)];
-      return { at: from, left: startLeg.len + startLeg.after };
-    }
+    if (!touches.length) continue;
     touches.sort((a, b) => a.ps - b.ps);
     const first = touches[0];
     const last = touches[touches.length - 1];
     const span = last.ps - first.ps;
-    const u = span > 5 ? clamp((near.s - first.ps) / span, 0, 1) : 0;
-    const left = first.left + (last.left - first.left) * u;
-    return { at: from, left };
+    const u = clamp((near.s - first.ps) / Math.max(span, 0.01), 0, 1);
+    // By one mouth only it is a way off: what they have driven down it they have to come back. Nobody wins on the steps.
+    const left = span > 5 ? first.left + (last.left - first.left) * u : first.left + Math.abs(near.s - first.ps);
+    return { at: from, left: Math.max(left, 5) };
   }
   return null;
 }
@@ -574,6 +572,8 @@ export class StreetRaces {
   joinable(player) {
     if (this.joined) return null;
     return this.list.find((race) => {
+      // Out of a grid race is out: it was entered at its line.
+      if (race.grid) return false;
       const on = this.beside(race, player);
       return !!on && on.left > (race.route.alley ? RACE.alley.left : JOIN.left);
     }) ?? null;
@@ -1019,6 +1019,7 @@ export class StreetRaces {
   stepOne(dt, race, sim, scene) {
     if (race.grid && race.grid.hold > 0) return this.stepLamps(dt, race, scene);
     race.time += dt;
+    if (race.grid && race.time >= GRID.peace) for (const a of race.cars) if (a.race) a.race.peace = false;
     const lastIdx = race.route.legs.length - 1;
     const lastLeg = race.route.legs[lastIdx];
 

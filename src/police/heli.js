@@ -231,6 +231,19 @@ export class Heli {
     return this.state === 'takeoff' || this.state === 'chase' || this.state === 'return' || this.state === 'landing';
   }
 
+  /** What it can fly for (s). Those of the ring have less by turns, or they would all leave at once. */
+  get tank() {
+    return HELI.fuel - (this.ring ? (this.slot * 7) % 45 : 0);
+  }
+
+  /** Puts one of the ring in the dark round somebody, to come in from there. @param {{ x: number, y: number, z: number }} t @param {(x: number, z: number) => number} groundAt */
+  comeRound(t, groundAt) {
+    const a = this.slot * 2.4 + this.time;
+    const [x, z] = [t.x + Math.sin(a) * 650, t.z + Math.cos(a) * 650];
+    this.pad = this.basePad = { x, y: Math.max(groundAt(x, z), t.y) + 90, z, yaw: a + Math.PI };
+    this.turn = false;
+  }
+
   /** Readable hunter phase for the view, HUD and tests; null for a spotter. */
   get phase() {
     return this.hunter ? this.hunter.phase : null;
@@ -239,7 +252,7 @@ export class Heli {
   /** Scrambles: spins up on the pad, or turns round if it was flying home. */
   launch() {
     if (this.refueling) return;
-    if (this.state === 'parked') this.fuel = HELI.fuel;
+    if (this.state === 'parked') this.fuel = this.tank;
     if (this.sky && this.state === 'parked') {
       this.x = this.pad.x;
       this.y = this.pad.y;
@@ -314,6 +327,7 @@ export class Heli {
           this.refueling = false;
           this.refuelTimer = 0;
           this.pad = this.basePad;
+          if (this.ring && w.target) this.comeRound(w.target, w.groundAt);
           if (this.sky) {
             this.x = this.basePad.x;
             this.y = this.basePad.y;
@@ -353,7 +367,7 @@ export class Heli {
           this.state = 'return';
           break;
         }
-        if (this.hunter && (this.turn || !this.ring)) {
+        if (this.hunter && this.turn) {
           stepHunter(
             this,
             dt,

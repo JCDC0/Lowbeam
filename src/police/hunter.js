@@ -95,6 +95,7 @@ export const HUNTER = {
  *   gunship: boolean,
  *   turns: number,
  *   aim: number,
+ *   orbitDrops: number,
  *   lostFor: number,
  *   mineTimer: number,
  *   mineAlt: number,
@@ -143,6 +144,7 @@ export function createHunterState(slot = 0, rand = null, gunship = false) {
     gunship,
     turns: 0,
     aim: 0,
+    orbitDrops: 0,
     lostFor: 0,
     mineTimer: 0,
     mineAlt: 0,
@@ -344,10 +346,28 @@ function enterBreak(h, w, hs, heat, lx, lz) {
   hs.breakMin = breakMinForHeat(heat);
   hs.minesLeft = 0;
   hs.runLane = null;
+  nextLoad(h, hs, heat);
+}
+
+/** What it carries next. @param {any} h @param {HunterState} hs @param {number} heat */
+function nextLoad(h, hs, heat) {
   hs.turns++;
   hs.aim = 0;
   if (hs.gunship) hs.load = GUNSHIP.loads[(hs.turns + (h.slot ?? 0)) % GUNSHIP.loads.length];
   else if (hs.runCount > 0) hs.load = heat >= HUNTER.stripHeat && hs.load === 'mines' ? 'strip' : 'mines';
+}
+
+/**
+ * A gunship takes aim from where it flies: only what hides the player from it helps, or speed at the last moment. True when the missile is away.
+ * @param {any} h @param {number} dt @param {any} w @param {HunterState} hs @param {any[]} events @param {any} t @param {boolean} ready
+ */
+function takeAim(h, dt, w, hs, events, t, ready) {
+  const sees = ready && hs.empCooldown <= 0 && h.blindTime <= 0 && !w.hidden && Math.hypot(h.x - t.x, h.z - t.z) < GUNSHIP.reach
+    && !(w.covered && w.covered(t.x, t.z, t.y ?? 0)) && (!w.solid || clearLine({ x: h.x, y: h.y, z: h.z }, { x: t.x, y: (t.y ?? 0) + 1, z: t.z }, w.solid));
+  hs.aim = sees ? hs.aim + dt : Math.max(0, hs.aim - dt * 2);
+  if (hs.aim < GUNSHIP.aim) return false;
+  events.push({ type: 'gunshipMissile', from: h.slot ?? 0 });
+  return true;
 }
 
 /** The lane a strip leaves open: the free one if it is at an edge, else the outer one next to it. @param {any[]} sibs @param {number} free */
@@ -451,6 +471,15 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       });
     }
 
+    hs.phaseTime += dt;
+    if (hs.load === 'missile') {
+      if (takeAim(h, dt, w, hs, events, t, hs.phaseTime >= hs.stalkWait)) {
+        nextLoad(h, hs, heat);
+        hs.phaseTime = 0;
+        hs.orbitDrops = 0;
+      }
+      return;
+    }
     if (h.blindTime <= 0 && hs.empCooldown <= 0 && road) {
       hs.orbitTimer -= dt;
       if (hs.orbitTimer <= 0) {
@@ -487,6 +516,11 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
               armTime: HUNTER.armTime,
               life: HUNTER.mineLife,
             });
+            if (++hs.orbitDrops >= GUNSHIP.orbitMines) {
+              hs.orbitDrops = 0;
+              hs.phaseTime = 0;
+              nextLoad(h, hs, heat);
+            }
           }
         }
       }
@@ -524,14 +558,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     });
 
     if (hs.load === 'missile') {
-      // It takes aim from where it stalks: only what hides the player from it helps, or speed at the last moment.
-      const sees = hs.phaseTime >= hs.stalkWait && hs.empCooldown <= 0 && h.blindTime <= 0 && !w.hidden && Math.hypot(h.x - t.x, h.z - t.z) < GUNSHIP.reach
-        && !(w.covered && w.covered(t.x, t.z, t.y ?? 0)) && (!w.solid || clearLine({ x: h.x, y: h.y, z: h.z }, { x: t.x, y: (t.y ?? 0) + 1, z: t.z }, w.solid));
-      hs.aim = sees ? hs.aim + dt : Math.max(0, hs.aim - dt * 2);
-      if (hs.aim >= GUNSHIP.aim) {
-        events.push({ type: 'gunshipMissile', from: h.slot ?? 0 });
-        enterBreak(h, w, hs, heat, lx, lz);
-      }
+      if (takeAim(h, dt, w, hs, events, t, hs.phaseTime >= hs.stalkWait)) enterBreak(h, w, hs, heat, lx, lz);
       return;
     }
 

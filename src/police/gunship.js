@@ -8,10 +8,11 @@ import { clamp, wrapAngle } from '../core/mathx.js';
 
 /**
  * `aim` s on the player with a clear line before a missile leaves, within `reach` m; it flies `over` m/s faster than the player did, turns `turn` rad/s at most, burns
- * `fuel` s, and hits within `hit` m. `apart` m between two helicopters on one `level`, and from `sees` m on the upper one climbs over the other. `attackers` by heat: how many may come in at once.
+ * `fuel` s, and hits within `hit` m. Turns go to those within `far` m of the player, and round one who stands a turn is a missile or `orbitMines` mines. `apart` m between two helicopters on one `level`, and from `sees` m on the upper one climbs over the other. `attackers` by heat: how many may come in at once.
  */
 export const GUNSHIP = {
   aim: 1.4, reach: 95, over: 34, least: 45, turn: 1.5, fuel: 4, hit: 3, stall: 2.6, trail: 0.05,
+  far: 300, orbitMines: 2,
   loads: /** @type {('missile' | 'strip' | 'mines')[]} */ (['missile', 'mines', 'missile', 'strip']),
   apart: 15, level: 11, sees: 55, attackers: /** @type {Record<number, number>} */ ({ 6: 2, 7: 2, 8: 3, 9: 3, 10: 4 }),
 };
@@ -32,13 +33,20 @@ export function ringSlot(slot) {
 
 /**
  * Gives the turns to attack: whoever has flown one gives it to who has waited longest. Sets `turn` on each.
- * @param {any[]} helis those that are up @param {number} heat @param {number} time seconds
+ * @param {any[]} helis those that are up @param {number} heat @param {number} time seconds @param {{ x: number, z: number }} player
  */
-export function shareAttack(helis, heat, time) {
+export function shareAttack(helis, heat, time, player) {
   const most = GUNSHIP.attackers[clamp(Math.floor(heat), 6, 10)];
-  const armed = helis.filter((h) => h.hunter && h.state === 'chase');
+  const armed = [];
+  for (const h of helis) {
+    if (!h.hunter) continue;
+    // Who is on the way here or home only flies.
+    if (h.state === 'chase' && Math.hypot(h.x - player.x, h.z - player.z) < GUNSHIP.far) armed.push(h);
+    else [h.turn, h.place] = [false, null];
+  }
   if (armed.length <= most) {
-    for (const h of armed) h.turn = true;
+    for (const h of armed) if (!h.turn) [h.turn, h.turnFrom] = [true, h.hunter.turns];
+    placeThem(armed);
     return;
   }
   let on = 0;
@@ -57,7 +65,11 @@ export function shareAttack(helis, heat, time) {
     h.turn = true;
     h.turnFrom = h.hunter.turns;
   }
-  // Those at it queue up behind the player and do not share a place.
+  placeThem(armed);
+}
+
+/** Those at it queue up behind the player and do not share a place. @param {any[]} armed */
+function placeThem(armed) {
   const taken = new Set(armed.filter((h) => h.turn && h.place != null).map((h) => h.place));
   for (const h of armed) {
     if (!h.turn) h.place = null;

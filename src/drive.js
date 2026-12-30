@@ -675,12 +675,7 @@ export class Drive {
     if (n === this.helisUp) return;
     const s = this.car?.state;
     this.helis.forEach((h, i) => {
-      if (h.ring && s && h.state === 'parked' && i < n) {
-        const a = i * 2.4 + this.time;
-        const [x, z] = [s.x + Math.sin(a) * 650, s.z + Math.cos(a) * 650];
-        h.pad = h.basePad = { x, y: Math.max(this.world.ground.hf.at(x, z), s.y) + 90, z, yaw: a + Math.PI };
-        h.turn = false;
-      }
+      if (h.ring && s && h.state === 'parked' && i < n) h.comeRound(s, (x, z) => this.world.ground.hf.at(x, z));
       if (i < n) h.launch();
       else h.recall();
     });
@@ -769,9 +764,9 @@ export class Drive {
     const orders = this.undercover.step(dt, {
       player: s,
       limit: road?.def.limit ?? 100,
-      duel: !!this.duel || this.races.joined,
+      duel: !!this.duel || this.racesOpenly,
       pursuit: this.police.active,
-      clear: (spot, p) => Math.abs((p.y ?? spot.y) - spot.y) < 6 && clearLine(spot, { x: p.x, y: p.y ?? spot.y, z: p.z }, this.solid),
+      clear: (spot, p) => !this.veiled?.hidden && Math.abs((p.y ?? spot.y) - spot.y) < 6 && clearLine(spot, { x: p.x, y: p.y ?? spot.y, z: p.z }, this.solid),
       rammed,
     });
     /** @type {{ text: string, sub: string, tone: import('./ui/menus.js').BannerTone } | null} */
@@ -867,7 +862,7 @@ export class Drive {
       heliSees: helisUp.some((h) => h.spot.sees),
       heliFuel: fuelWarning(helisUp.filter((h) => !h.ring)),
       toll: this.tollKmh,
-      duel: !!this.duel || this.races.joined,
+      duel: !!this.duel || this.racesOpenly,
       hitPolice: happened.policeHit * 100 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
       hitWhy,
       provoke: this.chaseProvoke,
@@ -1401,6 +1396,12 @@ export class Drive {
     return true;
   }
 
+  /** Whether the police would call it racing: on a grid not before their time comes. */
+  get racesOpenly() {
+    const race = this.races.joined ? this.races.active : null;
+    return !!race && !(race.grid && (race.grid.hold > 0 || race.time < GRID.police));
+  }
+
   /** The player drives onto a grid: everybody on their boxes, the player on the last. @param {import('./race/grid.js').GridStart} start @param {import('./race/grid.js').GridEvent} event */
   startGrid(start, event) {
     this.resetRaces();
@@ -1419,9 +1420,11 @@ export class Drive {
   stepGridPolice() {
     const race = this.races.joined ? this.races.active : null;
     if (!race?.grid || !race.player || race.time < GRID.police) return;
-    if (!this.police.active && !race.grid.called) this.police.raid();
+    race.grid.held ??= this.police.heat.value;
+    const heat = gridHeat(race.grid.event, 1 - race.player.left / race.route.length, this.police.heat.value, race.grid.held);
+    if (!this.police.active && !race.grid.called) this.police.raid(heat);
+    else if (this.police.active) this.police.heat.value = heat;
     race.grid.called = true;
-    if (this.police.active) this.police.heat.value = gridHeat(race.grid.event, 1 - race.player.left / race.route.length, this.police.heat.value);
   }
 
   /** Forces a spontaneous street race start now for checks. */
@@ -3936,7 +3939,9 @@ export class Drive {
       }
     }
     if (s.totaled && !this.police.active && s.wreckAge > WRECK_WAIT) this.towWreck(s);
-    if (input.pressed('reset') && !s.totaled) {
+    // Off its box nobody starts.
+    const boxed = this.races.joined && (this.races.active?.grid?.hold ?? 0) > 0;
+    if (input.pressed('reset') && !s.totaled && !boxed) {
       if (s.fuel <= 0 || s.blown) {
         if (this.police.active) this.toast('NO TOW TRUCK COMES WITH THE POLICE ON YOU', 2.5);
         else {
@@ -4135,12 +4140,12 @@ export class Drive {
     }
     const up = this.helis.filter((h) => h.airborne);
     if (up.length > 3) {
-      shareAttack(up, this.heliWorld.heat, this.time);
+      shareAttack(up, this.heliWorld.heat, this.time, s);
       keepApart(up, dt);
     } else for (const h of up) h.turn = true;
     // The lights of the nearest: the shader has no more beams.
     const lit = new Set([...up].sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 4));
-    if (this.heliWorld) this.heliWorld.hidden = !!this.veiled?.hidden || this.jam > 0;
+    if (this.heliWorld) this.heliWorld.hidden = !!this.veiled?.hidden || this.jam > 0 || this.arsenal.peace || !!this.rally || this.police.pursuit?.pstate === 'cooldown';
     for (let i = 0; i < this.helis.length; i++) {
       const h = this.helis[i];
       if (h.ring && h.state === 'parked' && !h.refueling) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const { Ground } = await import('../src/world/ground.js');
 const { TrafficNet } = await import('../src/traffic/net.js');
 const { TrafficSim } = await import('../src/traffic/sim.js');
-const { StreetRaces } = await import('../src/race/street-race.js');
+const { StreetRaces, progressOn } = await import('../src/race/street-race.js');
 const { GRID, GRID_STARTS, gridBoxes, gridHeat, gridLanes, gridPrize, gridRoute, startAt, startGrid, clearGrid } = await import('../src/race/grid.js');
 const { makeRng } = await import('../src/core/rng.js');
 
@@ -113,6 +113,17 @@ test('the winner of a duel is paid by the kilometer', () => {
   assert.equal(races.joined, false);
 });
 
+test('out of a grid race is out, nobody fires on the boxes, and a passage is no way to win', () => {
+  const { races, race } = setUp(GRID_STARTS[1], GRID.events[1]);
+  assert.ok(race.cars.every((a) => a.race.peace), 'peace on the grid');
+  races.leave(race);
+  const [a] = race.cars;
+  assert.equal(races.joinable({ x: a.x, y: a.y, z: a.z, yaw: a.yaw, speed: 0 }), null);
+  const walk = net.roads.find((r) => r.walkKind && !race.route.legs.some((l) => net.byRoad.get(r.id).some((w) => [...w.ends, ...w.mids].some((k) => k.lane.road === l.lane.road))));
+  const q = walk.path.sample(walk.path.length / 2);
+  assert.equal(progressOn(net, race.route, { x: q.x, z: q.z, yaw: 0 }), null, walk.id);
+});
+
 test('bigger fields pay more and bring more heat, which climbs to the most and no further', () => {
   for (const [i, e] of GRID.events.entries()) {
     const less = GRID.events[i - 1];
@@ -123,5 +134,6 @@ test('bigger fields pay more and bring more heat, which climbs to the most and n
     assert.ok(gridHeat(e, 0.4, 0) > from && gridHeat(e, 0.4, 0) < most);
     assert.ok(Math.floor(gridHeat(e, 0.5, 10.9)) === most, 'crimes do not take it over the most');
   }
+  assert.ok(gridHeat(GRID.events[0], 0.5, 5.4, 5.4) === 5.4, 'who came with more keeps it');
   assert.equal(gridPrize(GRID.events[0], 2, 4000), 0);
 });

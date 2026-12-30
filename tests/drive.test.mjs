@@ -1554,7 +1554,9 @@ test('a grid race: entered at its line, held until GO, with the police nine seco
   assert.ok(drive.startGrid(start, GRID.events[1]));
   const { x, z } = s;
   driver.pedals = { throttle: 0.4 };
-  run(1.5);
+  run(1.4);
+  run(0.05, ['reset']);
+  assert.ok(Math.hypot(s.x - x, s.z - z) < 0.5, 'R does not take it off its box');
   assert.equal(drive.racePanel().left, 'HOLD THE REVS');
   assert.ok(s.rpm > drive.car.spec.engine.idle * 1.5, 'the engine revs');
   // Held down it runs into the limiter: it takes a foot that taps.
@@ -1569,6 +1571,7 @@ test('a grid race: entered at its line, held until GO, with the police nine seco
   run(2);
   assert.ok(s.speed > 5);
   const race = drive.races.active;
+  assert.equal(drive.racesOpenly, false, 'nobody calls it racing yet');
   race.time = GRID.police;
   run(0.1);
   assert.ok(drive.police.active, 'they come');

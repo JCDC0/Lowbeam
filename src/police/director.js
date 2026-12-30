@@ -213,7 +213,10 @@ export const VIEW_HALF = (70 * Math.PI) / 180;
 export class PoliceDirector {
   /** @param {{ rand?: () => number }} [opts] */
   constructor({ rand = Math.random } = {}) {
-    this.raided = false;
+    /** The heat of a raid that is due, 0 for none. */
+    this.raided = 0;
+    /** The level the player last heard of. */
+    this.toldHeat = 1;
     this.rand = rand;
     this.heat = new Heat();
     /** @type {Pursuit | null} */
@@ -263,9 +266,9 @@ export class PoliceDirector {
     return this.heat.level;
   }
 
-  /** They come for the player at once, whatever they saw. */
-  raid() {
-    this.raided = true;
+  /** They come for the player at once, whatever they saw. @param {number} [heat] at this heat at least */
+  raid(heat = 1) {
+    this.raided = heat;
   }
 
   /**
@@ -302,7 +305,7 @@ export class PoliceDirector {
       // Shaving past a unit fast enough is as good as hitting it.
       // One that comes the other way in the next lane passes at 3.2 m and is nobody's fault.
       const meets = (p.vx ?? 0) * (u.vx ?? 0) + (p.vz ?? 0) * (u.vz ?? 0) < 0;
-      if (u.d < (meets ? NEAR_MISS.oncoming : NEAR_MISS.range) && Math.hypot((p.vx ?? 0) - (u.vx ?? 0), (p.vz ?? 0) - (u.vz ?? 0)) > NEAR_MISS.speed) nearMiss = true;
+      if (u.d < (meets ? NEAR_MISS.oncoming : NEAR_MISS.range) && Math.hypot((p.vx ?? 0) - (u.vx ?? 0), (p.vz ?? 0) - (u.vz ?? 0)) > NEAR_MISS.speed && u.clear !== false) nearMiss = true;
       if (!unitSees(u, p, mode, weather)) continue;
       seen = true;
       out.detect.watchers.push(u.id);
@@ -336,7 +339,9 @@ export class PoliceDirector {
       });
       if (nearMiss && start) out.events.push({ type: 'provoked', why: 'nearMiss' });
       const { raided } = this;
-      this.raided = false;
+      this.raided = 0;
+      // Out of a pursuit the heat keeps to 5 at most.
+      if (raided) this.heat.value = Math.max(this.heat.value, raided);
       if (start || raided) {
         const why = raided ? 'racing' : (w.hitPolice || 0) > 0
           ? (w.hitWhy || 'ram')
@@ -376,9 +381,10 @@ export class PoliceDirector {
         bountyScale: w.bountyScale,
         slack: w.slack,
       });
-      const before = this.heat.level;
       this.heat.update(dt, { pursuit: true, infractions: events.filter((e) => e.type === 'infraction').length });
-      if (this.heat.level > before) out.events.push({ type: 'heat', level: this.heat.level });
+      // Against what they last heard: a grid race raises it from outside.
+      if (this.heat.level > this.toldHeat) out.events.push({ type: 'heat', level: this.heat.level });
+      this.toldHeat = Math.max(1, this.heat.level);
       // B5's resupply: a low point starts the clock's minute instead of adding cars at once. While
       // it runs one car is held on the player (the pool never counts the last one out) and no
       // patrol is pulled in; at 0:00 the sending station dispatches 25 % of the heat's pool.
@@ -449,6 +455,7 @@ export class PoliceDirector {
   /** @param {PoliceOrders} out @param {string} [why] @param {number} [speed] km/h for speeding */
   begin(out, why = '', speed = undefined) {
     this.heat.startPursuit();
+    this.toldHeat = Math.max(1, this.heat.level);
     const level = Math.max(1, Math.min(HEAT_MAX, Math.floor(this.heat.level)));
     this.assigned = ASSIGNED_BY_HEAT[level] ?? 10;
     this.assignedHeat = level;
