@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.92.0 (2026-12-30)
+
+Jc's fourth playtest, second part (`tasks/P38-1-fourth-playtest.md`, Part B).
+
+- The gravel shortcuts and chutes are gone, but for three tracks that lead to the lake and the gorge; eight lanes to farms and ports are paved.
+- In their place 10 stairways on the passes and 18 passages through the towns, each in its region's look, with a crosswalk where it meets a road. The player, racers and police cars take them; a Rhino does not fit.
+- 15 of the 25 jumps stood on the old tracks and went with them.
+
 ## 0.91.0 (2026-12-30)
 
 Jc's fourth playtest, first part (`tasks/P38-1-fourth-playtest.md`, Part A).

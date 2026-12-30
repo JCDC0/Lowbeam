@@ -32,9 +32,10 @@ const REACH = 32;
 
 /**
  * @param {import('./junctions.js').Junction[]} junctions
+ * @param {import('./roads.js').Road[]} [roads]
  * @returns {Marking[]}
  */
-export function placeMarkings(junctions) {
+export function placeMarkings(junctions, roads = []) {
   /** @type {Marking[]} */
   const out = [];
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
@@ -86,6 +87,37 @@ export function placeMarkings(junctions) {
       const lz = l.tx;
       const w = l.hw - 0.3;
       out.push({ x: l.x + lx * (w / 2 + 0.15), y: l.y, z: l.z + lz * (w / 2 + 0.15), yaw: Math.atan2(l.tx, l.tz), w, d: M.line, kind: 'stop', road: road.id, patch });
+    }
+  }
+  // Every road a pedestrian walk meets (except expressways) gets a zebra crossing in front of the mouth.
+  for (const walk of roads) {
+    if (!walk.walkKind) continue;
+    const p = walk.path;
+    for (const other of roads) {
+      if (other === walk || other.walkKind || other.def.cls === 'expressway' || other.def.cls === 'ramp') continue;
+      /** @type {{ s: number, d: number }[]} */
+      const spots = [];
+      for (let s = 0; s <= p.length; s += 2) {
+        const atS = Math.min(p.length, s);
+        const wq = p.sample(atS);
+        const h = other.path.nearest(wq.x, wq.z);
+        const d = Math.hypot(h.x - wq.x, h.z - wq.z);
+        if (d <= other.hwAt(h.s) + 1.5) {
+          const last = spots[spots.length - 1];
+          if (!last || Math.abs(h.s - last.s) > 12) spots.push({ s: h.s, d });
+          else if (d < last.d) { last.s = h.s; last.d = d; }
+        }
+      }
+      for (const sp of spots) {
+        const oq = other.path.sample(sp.s);
+        if (out.some((m) => m.kind === 'zebra' && Math.hypot(m.x - oq.x, m.z - oq.z) < 5)) continue;
+        const y = other.heightAt(sp.s) + 0.012 * other.priority + 0.014;
+        const hw = other.hwAt(sp.s);
+        out.push({
+          x: oq.x, y, z: oq.z, yaw: Math.atan2(oq.tx, oq.tz),
+          w: Math.max(2.4, hw * 2 - 0.5), d: M.zebra, kind: 'zebra', road: other.id, patch: null,
+        });
+      }
     }
   }
   return out;

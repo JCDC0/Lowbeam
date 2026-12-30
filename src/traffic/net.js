@@ -19,7 +19,7 @@ import { crossClear } from '../world/junctions.js';
  * @typedef {{
  *   id: string, road: Road, dir: 1 | -1, index: number, offset: number, length: number, limit: number,
  *   cls: string, oneway: boolean, closed: boolean, width: number,
- *   ends: Link[], mids: Link[], stops: Stop[], out?: number
+ *   ends: Link[], mids: Link[], links?: Link[], stops: Stop[], out?: number
  * }} Lane
  * @typedef {{ s: number, node?: LightNode, axis?: 0 | 1, box?: number, yield?: { lanes: Lane[], at: number, mouths?: { lane: Lane, s: number }[] } }} Stop
  *   `box` is how far it is to the other side of the crossing, where a car may only go in when it can get out
@@ -41,6 +41,8 @@ const LAST_RAMP = 90;
 const CROSS_TOP = 12;
 /** Seconds of green, of yellow, and of red for both sides while the last cars clear the crossing. */
 const CYCLE = { green: 12, yellow: 2.2, clear: 2.4 };
+/** Whether a road definition is a pedestrian stepway or passage. @param {import('../world/layout.js').RoadDef} [def] */
+const isWalk = (def) => typeof def?.walk === 'string';
 
 /** Light phase for an axis at time t: 'green', 'yellow' or 'red'. @param {LightNode} [node] @param {0 | 1} [axis] @param {number} [t] */
 export function lightState(node, axis, t = 0) {
@@ -77,6 +79,8 @@ export class TrafficNet {
     for (const lane of this.lanes) {
       for (const m of lane.mids) if (behind(m)) m.weight = 0;
       if (lane.ends.some((e) => e.weight > 0 && !behind(e))) for (const e of lane.ends) if (behind(e)) e.weight = 0;
+      // GPS routing reads `lane.links`; omitting walks keeps GPS strictly on vehicle roads.
+      lane.links = [...lane.ends, ...lane.mids].filter((l) => !isWalk(l.lane.road.def));
     }
     /** Each lane's number, for the keys of `route`. @type {Map<Lane, number>} */
     this.order = new Map(this.lanes.map((l, i) => [l, i]));
@@ -90,8 +94,9 @@ export class TrafficNet {
    * @param {Lane} lane
    */
   lastWayOut(lane) {
-    lane.out = Math.max(-1, ...lane.mids.map((m) => m.at));
-    const last = lane.mids.filter((m) => m.at > /** @type {number} */ (lane.out) - 15);
+    const ways = lane.mids.filter((m) => !isWalk(m.lane.road.def));
+    lane.out = Math.max(-1, ...ways.map((m) => m.at));
+    const last = ways.filter((m) => m.at > /** @type {number} */ (lane.out) - 15);
     const own = last.filter((m) => m.weight > 0);
     for (const m of own.length ? own : last) {
       m.weight = 1;
@@ -207,12 +212,12 @@ export class TrafficNet {
    * link to take, a U-turn, or null when the goal is straight ahead on this lane. Null when no
    * goal is within `maxCost`.
    * @param {Lane} lane @param {number} s @param {{ lane: Lane, s: number }[]} goals
-   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean, alleys?: boolean, fords?: boolean }} [opts]
+   * @param {{ maxCost?: number, uturn?: number, chutes?: boolean, alleys?: boolean, fords?: boolean, walks?: boolean }} [opts]
    * @returns {{ cost: number, first: null | { link: Link } | { uturn: Lane, s: number } } | null}
    */
-  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false, alleys = true, fords = false } = {}) {
+  route(lane, s, goals, { maxCost = 2500, uturn = 0, chutes = false, alleys = true, fords = false, walks = false } = {}) {
     if (!goals.length) return null;
-    const shut = (/** @type {import('../world/layout.js').RoadDef} */ to, /** @type {import('../world/layout.js').RoadDef} */ from) => (!chutes && to.chute && !from.chute) || (!alleys && to.alley && !from.alley) || (!fords && to.ford && !from.ford);
+    const shut = (/** @type {import('../world/layout.js').RoadDef} */ to, /** @type {import('../world/layout.js').RoadDef} */ from) => (!chutes && to.chute && !from.chute) || (!alleys && to.alley && !from.alley) || (!fords && to.ford && !from.ford) || (!walks && isWalk(to) && !isWalk(from));
     // No way is shorter than the straight line.
     const { x, z } = this.sample(lane, s, _ra);
     if (goals.every((g) => Math.hypot(this.sample(g.lane, g.s, _rb).x - x, _rb.z - z) > maxCost + 60)) return null;
@@ -456,8 +461,8 @@ export class TrafficNet {
           const ot = other.path.sample(hit.s);
           const stopS = Math.max(0, lane.length - (crossClear(other.hw, road.hw, pEnd.tx * ot.tz - pEnd.tz * ot.tx) + 3.5));
           const mouths = this.mouths(other, hit.s, { lane, s: stopS });
-          const across = LIT.has(cls || 'street') || cls === 'expressway' ? this.facing(road, { x: ot.x, z: ot.z }, arrive) : null;
-          const lit = cls === 'expressway' || !!across || (!road.def.delta && MAIN.has(cls || '') && MAIN.has(other.def.cls || ''));
+          const across = !isWalk(road.def) && (LIT.has(cls || 'street') || cls === 'expressway') ? this.facing(road, { x: ot.x, z: ot.z }, arrive) : null;
+          const lit = !isWalk(road.def) && !isWalk(other.def) && (cls === 'expressway' || !!across || (!road.def.delta && MAIN.has(cls || '') && MAIN.has(other.def.cls || '')));
           if (!lane.stops.some((st) => st.yield && Math.abs(st.s - stopS) < 5)) {
             lane.stops.push({ s: stopS, yield: { lanes: throughLanes, at: hit.s, mouths }, ...(lit ? this.endLight(road, endS, other, hit.s) : {}) });
           }
@@ -468,7 +473,7 @@ export class TrafficNet {
             const noRight = right && across?.road.def.cls === 'ramp';
             if (tl.index !== this.turnLane(tl, right) || lane.ends.some((e) => e.lane === tl)) continue;
             const ends = this.turnEnds(lane, lane.length, tl, targetS, stopS);
-            lane.ends.push({ lane: tl, ...ends, kind: 'turn', weight: !noRight && (lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane)) ? 0.5 : 0 });
+            lane.ends.push({ lane: tl, ...ends, kind: 'turn', weight: !noRight && !isWalk(other.def) && !other.def.chute && !other.def.ford && !other.def.spur && (lane.index === this.turnLane(lane, right) || !right === lane.index < this.inner(lane)) ? 0.5 : 0 });
           }
           // After the turns: a car that changed lanes late takes the first way on, which must not be a dead end.
           if (across) {
@@ -490,14 +495,14 @@ export class TrafficNet {
             const departLane = this.lane(road.id, back, this.turnLane(depart0, right));
             if (!departLane || tl.mids.some((m) => m.lane === departLane && Math.abs(m.at - (throughS - 2)) < 15)) continue;
             const mid = Math.max(0, throughS - 2);
-            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && !road.def.chute && !road.def.ford && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
+            tl.mids.push({ lane: departLane, ...this.turnEnds(tl, mid, departLane, 3, Math.max(0, mid - TURN_EARLY)), kind: 'turn', weight: tl.index === this.turnLane(tl, right) && throughS > 8 && !road.def.spur && !road.def.chute && !road.def.ford && !isWalk(road.def) && this.bends(tl, throughS, departLane, 3) > TOO_SHARP ? 0.14 : 0, yield: this.crossing(tl, throughS, departLane, 3, hit.s, mouths) });
           }
         } else if (!this.betweenEnds(road, other, pEnd)) {
           const turnLimit = Math.hypot(pEnd.x - hit.x, pEnd.z - hit.z) < 2 && (hit.s < 3 || other.path.length - hit.s < 3) ? -0.95 : -0.3;
           for (const t of this.joinTargets(other, hit.s, arrive, turnLimit)) {
             // Two roads that meet at a corner: round it, not through its point.
             const ends = cls !== 'ramp' && other.def.cls !== 'ramp' ? this.turnEnds(lane, lane.length, t.lane, t.s, Math.max(0, lane.length - TURN_EARLY)) : { at: lane.length, toS: t.s };
-            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur || other.def.chute || other.def.ford ? 0 : 1 });
+            lane.ends.push({ lane: t.lane, ...ends, kind: 'end', weight: other.def.spur || other.def.chute || other.def.ford || isWalk(other.def) ? 0 : 1 });
           }
         }
       }
@@ -607,8 +612,36 @@ export class TrafficNet {
     }
 
     for (const ix of intersections) {
-      // Nobody hangs a traffic light where two alleys meet: who comes out of one gives way.
+      // Nobody hangs a traffic light where two alleys meet or where a pedestrian walk crosses a street.
       if (ix.ra.def.alley && ix.rb.def.alley) continue;
+      if (isWalk(ix.ra.def) || isWalk(ix.rb.def)) {
+        const arms = [
+          { road: ix.ra, ps: ix.sa, crossRoad: ix.rb, cps: ix.sb },
+          { road: ix.rb, ps: ix.sb, crossRoad: ix.ra, cps: ix.sa },
+        ];
+        for (const { road, ps, crossRoad, cps } of arms) {
+          for (const lane of this.byRoad.get(road.id) || []) {
+            const s = this.laneS(lane, ps);
+            const ct = crossRoad.path.sample(cps);
+            const rt = road.path.sample(ps);
+            const stopS = s - (crossClear(crossRoad.hw, road.hw, rt.tx * ct.tz - rt.tz * ct.tx) + 3.5);
+            for (const other of this.byRoad.get(crossRoad.id) || []) {
+              const so = this.laneS(other, cps);
+              const right = this.turnsRight(lane, s, other, so);
+              if (other.index !== this.turnLane(other, right)) continue;
+              this.sample(lane, s, _a);
+              this.sample(other, so, _s);
+              const dot = _a.tx * _s.tx + _a.tz * _s.tz;
+              if (Math.abs(dot) > 0.85) continue;
+              if (!lane.mids.some((m) => m.lane === other && Math.abs(m.at - (s - 2)) < 25)) {
+                const { at, toS } = this.turnEnds(lane, s - 2, other, so + 3, stopS);
+                lane.mids.push({ lane: other, at, toS, kind: 'turn', weight: 0, yield: this.crossing(lane, s, other, toS, ps) });
+              }
+            }
+          }
+        }
+        continue;
+      }
       let node = this.nodes.find((n) => Math.hypot(n.x - ix.x, n.z - ix.z) < 26);
       if (!node) {
         node = {
@@ -703,7 +736,10 @@ export class TrafficNet {
     if (a.tx * b.tx + a.tz * b.tz > 0.87) return { at: Math.min(at, Math.max(stopS + 0.5, at - TURN_EASE)), toS: other.closed ? toS + TURN_EASE : Math.min(other.length, toS + TURN_EASE) };
     if (!c || Math.cos(c.bend) < TOO_SHARP) return { at, toS };
     // The sharper the corner, the farther a circle cuts across its inside.
-    const [want, cut] = c.right ? TURN_WANT.right : TURN_WANT.left;
+    const narrow = isWalk(lane.road.def) || isWalk(other.road.def);
+    const [want, cut] = narrow
+      ? (c.right ? [4.5, 0.7] : [3.0, 0.35])
+      : (c.right ? TURN_WANT.right : TURN_WANT.left);
     const need = Math.min(want, cut / (1 / Math.cos(c.bend / 2) - 1)) * Math.tan(c.bend / 2);
     const leave = Math.min(at, Math.max(stopS + 0.5, at - Math.max(0, need - c.t)));
     const land = toS + Math.max(0, need - c.u);

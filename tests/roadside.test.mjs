@@ -220,7 +220,7 @@ test('7: filterVending keeps only clusters backed by a non-parking building, pad
   assert.ok(kept.length > 0 && kept.length < all.length, `kept ${kept.length} / ${all.length}`);
   assert.ok(boxes.length < before[0], 'dropped clusters lose their boxes');
   assert.ok(lights.length < before[1], 'dropped clusters lose their glow lights');
-  assert.equal(w.vending.length, kept.length, 'the world has the filtered ones');
+  assert.equal(w.vending.length, kept.length, `the world has the filtered ones: ${w.vending.length} of ${kept.length}`);
 
   const hasBldgBehind = (m) => {
     const fx = Math.sin(m.yaw);
@@ -284,7 +284,7 @@ test('10: town streets change grade by at most 10 % over 4 m', () => {
   let maxG = 0;
   let maxGAt = '';
   for (const r of g.roads.roads) {
-    if (r.def.cls !== 'street') continue;
+    if (r.def.cls !== 'street' || r.def.walk) continue;
     for (let s = 0; s + 12 <= r.path.length; s += 2) {
       const gr = Math.abs(r.grade(s, s + 12));
       if (gr > maxG) { maxG = gr; maxGAt = `${r.id} s=${s}`; }

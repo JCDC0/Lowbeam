@@ -81,7 +81,7 @@ export function createVehicleState(spec) {
     aLong: 0, aLat: 0,
     vLong: 0, vLat: 0, speed: 0,
     slipFront: 0, slipRear: 0, skid: 0, wheelspin: 0,
-    surfFront: 'asphalt', surfRear: 'asphalt',
+    surfFront: 'asphalt', surfRear: 'asphalt', onSteps: false,
     wheelAngle: 0,
     // The key, and the seconds the starter still turns; `engineOn` is whether the engine runs.
     fuel: spec.fuel.tank, engineOn: true, ignition: true, starting: 0,
@@ -151,7 +151,7 @@ function tireForce(alpha, load, mu, surf) {
   return -mu * load * Math.sin(C * Math.atan(B * alpha));
 }
 
-const _gp = { y: 0, pitch: 0, roll: 0, surfF: 'asphalt', surfR: 'asphalt' };
+const _gp = { y: 0, pitch: 0, roll: 0, surfF: 'asphalt', surfR: 'asphalt', onSteps: false };
 
 /** Samples ground under both axles and both sides to get a height and a plane. */
 function groundAt(s, spec, ground) {
@@ -166,9 +166,11 @@ function groundAt(s, spec, ground) {
   let g = ground(s.x + fx * b, s.z + fz * b, y);
   const hF = g.h;
   _gp.surfF = g.surface;
+  const stepsF = g.road?.walkKind === 'steps' || g.road?.def?.walk === 'steps';
   g = ground(s.x - fx * c, s.z - fz * c, y);
   const hR = g.h;
   _gp.surfR = g.surface;
+  _gp.onSteps = stepsF || g.road?.walkKind === 'steps' || g.road?.def?.walk === 'steps';
   const hL = ground(s.x + lx * ht, s.z + lz * ht, y).h;
   const hRt = ground(s.x - lx * ht, s.z - lz * ht, y).h;
   _gp.y = (hF * c + hR * b) / spec.wheelbase;
@@ -322,6 +324,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const gp = groundAt(s, spec, ground);
   s.surfFront = gp.surfF;
   s.surfRear = gp.surfR;
+  s.onSteps = gp.onSteps;
   const inFord = s.surfFront === 'ford' || s.surfRear === 'ford';
   const inRiverbed = !inFord && (s.surfFront === 'riverbed' || s.surfRear === 'riverbed');
   const follow = climb(vF, gp.pitch) + climb(vL, gp.roll);
@@ -694,7 +697,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   // Filtered accelerations feed load transfer and body roll.
   s.aLong = lerp(s.aLong, s.contact ? aF + G * Math.sin(s.pitch) : 0, 0.15);
   s.aLat = lerp(s.aLat, s.contact ? aL : 0, 0.15);
-  const rough = sfF.loose || sfR.loose ? BUMPS.loose : s.surfRear === 'wood' ? BUMPS.planks : BUMPS.smooth;
+  const rough = sfF.loose || sfR.loose ? BUMPS.loose : s.onSteps ? BUMPS.steps : s.surfRear === 'wood' ? BUMPS.planks : BUMPS.smooth;
   stepRide(s.ride, s.aLong, s.aLat, s.contact ? s.press : 0, s.contact ? roughness(s.x, s.z) * rough * clamp(sp / 18, 0, 1.4) : 0, dt);
   s.vLong = vF;
   s.vLat = vL;

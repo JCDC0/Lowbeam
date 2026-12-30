@@ -8,7 +8,7 @@
 import { CALL_WAIT } from './stations.js';
 import { CARRIER, bendRadiusAt, walkForward } from './carrier.js';
 import { VIEW_HALF, CLOSING_FAR, CLOSING_CAP, closingSpeed, stopFor } from './director.js';
-import { UNIT_BY_ID, canTakeAlley, canTakeChute, mayTake } from './units.js';
+import { UNIT_BY_ID, canTakeAlley, canTakeChute, canTakeWalk, mayTake } from './units.js';
 import { weatherLook } from '../render/weather.js';
 import { wrapAngle } from '../core/mathx.js';
 import { TOLLS } from '../world/layout.js';
@@ -74,7 +74,7 @@ export function canSpawnAt(spot, player, { fogFar, clear, minDist = SPAWN_MIN, v
 /** What a route may use for a kind; one not known yet may use all of it. @param {string} [kindId] */
 const routeOf = (kindId) => {
   const kind = /** @type {any} */ (kindId && UNIT_BY_ID.get(kindId));
-  return { chutes: !kind || canTakeChute(kind), alleys: !kind || canTakeAlley(kind), fords: !kind || canTakeChute(kind) };
+  return { chutes: !kind || canTakeChute(kind), alleys: !kind || canTakeAlley(kind), fords: !kind || canTakeChute(kind), walks: !kind || canTakeWalk(kind) };
 };
 
 export class Dispatcher {
@@ -698,7 +698,7 @@ export function createDropPlanner({ ground, net, traffic, police, skyline, cover
 
   /** @param {import('../traffic/net.js').Lane} lane @param {number} s */
   const blocked = (lane, s) => {
-    if (lane.cls === 'ramp' || lane.road.def.alley) return true;
+    if (lane.cls === 'ramp' || lane.road.def.alley || lane.road.walkKind) return true;
     const q = net.sample(lane, s, sampleBuf);
     if (police.roadblock && Math.hypot(q.x - police.roadblock.x, q.z - police.roadblock.z) <= DROP_BLOCK_RANGE) {
       return true;

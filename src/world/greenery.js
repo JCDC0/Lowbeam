@@ -11,6 +11,7 @@ import { hidesBreaker } from './breakers.js';
 import { cityStyle, SEED, WATER_LEVEL } from './layout.js';
 import { padDistance } from './ground.js';
 import { SKIRT } from './roads.js';
+import { walkMouthSpans } from './junctions.js';
 import { hamletAt } from './fields.js';
 import { ALPINE, snowAt } from './alpine.js';
 
@@ -79,6 +80,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
   };
   // A car crosses the sidewalk well before a garage and after it.
   const nearPad = (/** @type {number} */ x, /** @type {number} */ z) => ground.flats.some((p) => padDistance(p, x, z) < ('lot' in p && p.lot.kind === 'garage' ? 20 : 4));
+  const walkSpans = walkMouthSpans(ground.roads.roads);
   let street = 0;
   let tufts = 0;
   let avenues = 0;
@@ -90,10 +92,12 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
     if (cls === 'arterial' && road.walk) {
       const kind = avenues++ % 2 ? 'ginkgo' : 'zelkova';
       const inset = Math.min(1.2, road.walk - 0.4);
+      const wSpans = walkSpans.get(road) || [];
       for (const side of [1, -1]) {
         for (let s = 10, k = 0; s < p.length - 10; s += TREE_EVERY, k++) {
           for (const [at, what] of /** @type {const} */ ([[s, kind], [s + TREE_EVERY / 2, 'planter']])) {
             if (street >= MAX_STREET || road.liftAt(at) > 0.3 || (road.bores.length && road.boreAt(at)) || at > p.length - 10) continue;
+            if (wSpans.some(([a, b]) => at > a - 4 && at < b + 4)) continue;
             p.sample(at, q);
             const style = cityStyle(q.x, q.z);
             if (what === 'planter' ? style !== 'downtown' || k % 3 !== 0 : style !== 'downtown' && style !== 'midtown') continue;
@@ -118,7 +122,7 @@ export function placeGreenery(ground, { circles, boxes, buildings, covers = () =
       }
       continue;
     }
-    if (road.walk) continue;
+    if (road.walk || road.walkKind) continue;
     /** A spot `off` meters past the road's edge where something may grow, or null. */
     const verge = (/** @type {number} */ at, /** @type {number} */ side, /** @type {number} */ off, /** @type {number} */ clear) => {
       if (at < 0 || at > p.length || road.liftAt(at) > 0.3 || (road.bores.length && road.boreAt(at))) return null;

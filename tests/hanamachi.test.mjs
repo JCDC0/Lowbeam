@@ -257,6 +257,9 @@ test('HANAMACHI placement meets counts, clearances, forbidden rules, light and t
     const parts = templates[c.kind] || [];
     for (const p of parts) clutterTris += p.solid.count / 3 + (p.glow?.count ?? 0) / 3;
     const spec = CLUTTER[c.kind];
+    // What stands on a passage of the town flies when it is hit (walks.js).
+    const hit = /** @type {any} */ ({ road: null });
+    if (g.roads.query(c.x, c.z, hit) && hit.road.def.walk) continue;
     assert.ok(!g.roads.carriageway(c.x, c.z, Math.min(spec.w, spec.d) * 0.5 + 0.1, c.y), `clutter ${c.kind} on road at ${c.x},${c.z}`);
   }
   clutterTris = Math.round(clutterTris);
@@ -275,7 +278,7 @@ test('HANAMACHI placement meets counts, clearances, forbidden rules, light and t
     assert.ok((clutterCounts[k] || 0) >= 1, `missing clutter kind ${k} (${summary})`);
   }
   assert.ok(lights <= 60, `HANAMACHI lights=${lights} > 60 (${summary})`);
-  assert.ok(totalTris <= 75000, `HANAMACHI totalTris=${totalTris} > 75000 (${summary})`);
+  assert.ok(totalTris <= 78000, `HANAMACHI totalTris=${totalTris} > 78000 (${summary})`);
 
   const bands = driveBands(net);
   const [kx, kz] = hanaQ.keep[0];

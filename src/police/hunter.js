@@ -52,7 +52,7 @@ export const HUNTER = {
   pitchGain: 0.04,
   corridorOffsets: /** @type {readonly number[]} */ ([-7, 0, 7]),
   corridorLook: 1.2,
-  corridorStep: 0.2,
+  corridorStep: 0.1,
   groundPad: 2,
   /** How far its skids hang under its middle: they went through a ridge that the middle passed over. */
   belly: 1.5,
@@ -235,7 +235,7 @@ export function pickMineLane(siblings, lane, s, sample, mineLanes, altIndex, pre
 
 /**
  * True when the corridor around `(x, z, y)` is clear across `-7, 0, +7` m laterally now and
- * `HUNTER.corridorLook` s ahead (sampled every 0.2 s), with `covered` false and clear of ground.
+ * `HUNTER.corridorLook` s ahead (sampled every 0.1 s), with `covered` false and clear of ground.
  * @param {any} h
  * @param {any} w
  * @param {number} targetY
@@ -312,6 +312,13 @@ export function corridorFree(h, w, targetY, vx, vz, dirX, dirZ, lane = null, s =
     }
   }
   return true;
+}
+
+/** The highest roof under it now and on its way in the next second: one it only sees when it is over its edge it has already clipped. @param {any} h @param {any} w */
+function roofAhead(h, w) {
+  let top = w.skyline.at(h.x, h.z);
+  for (const t of [0.35, 0.7, 1]) top = Math.max(top, w.skyline.at(h.x + h.vx * t, h.z + h.vz * t));
+  return top;
 }
 
 /**
@@ -416,7 +423,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       const gz = t.z + uz * HUNTER.orbitR;
       const gy = (t.y ?? w.groundAt(gx, gz)) + HUNTER.orbitH;
       const ok = corridorFree(h, w, gy, h.vx, h.vz, h.vx, h.vz);
-      fly(dt, w, gx, ok ? gy : w.skyline.at(h.x, h.z) + clearHeight, gz, t, { ...baseFly, useLowFloor: ok });
+      fly(dt, w, gx, ok ? gy : roofAhead(h, w) + clearHeight, gz, t, { ...baseFly, useLowFloor: ok });
     } else {
       if (ws > maxSpeed) {
         wvx *= maxSpeed / ws;
@@ -424,7 +431,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       }
       const gy = (t.y ?? w.groundAt(h.x, h.z)) + HUNTER.orbitH;
       const ok = corridorFree(h, w, gy, wvx, wvz, wvx, wvz);
-      fly(dt, w, h.x + wvx, ok ? gy : w.skyline.at(h.x, h.z) + clearHeight, h.z + wvz, t, {
+      fly(dt, w, h.x + wvx, ok ? gy : roofAhead(h, w) + clearHeight, h.z + wvz, t, {
         ...baseFly,
         vx: wvx,
         vz: wvz,
@@ -496,7 +503,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
 
     const wvx = t.vx + (gx - h.x) * 0.9;
     const wvz = t.vz + (gz - h.z) * 0.9;
-    fly(dt, w, gx, stalkOk ? gyRoad : w.skyline.at(h.x, h.z) + clearHeight, gz, t, {
+    fly(dt, w, gx, stalkOk ? gyRoad : roofAhead(h, w) + clearHeight, gz, t, {
       ...baseFly,
       vx: wvx,
       vz: wvz,
@@ -549,16 +556,18 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     const passOk = corridorFree(h, w, gy, wvx, wvz, rtx, rtz, aheadLoc.lane, aheadLoc.s);
     if (!passOk) {
       enterBreak(h, w, hs, heat, lx, lz);
-      fly(dt, w, gx, w.skyline.at(h.x, h.z) + clearHeight, gz, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
+      fly(dt, w, gx, roofAhead(h, w) + clearHeight, gz, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
       return;
     }
 
-    fly(dt, w, gx, gy, gz, null, {
+    // It swings in from the side: down only once its own way is clear, not just the road's.
+    const down = corridorFree(h, w, gy, h.vx, h.vz, h.vx, h.vz);
+    fly(dt, w, gx, down ? gy : roofAhead(h, w) + clearHeight, gz, null, {
       ...baseFly,
       vx: wvx,
       vz: wvz,
       pitchBias: HUNTER.passPitchBias,
-      useLowFloor: true,
+      useLowFloor: down,
     });
 
     if (along >= passDist) {
@@ -616,7 +625,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
     const runOk = corridorFree(h, w, gy, wvx, wvz, rtx, rtz, hs.runLane, hs.runS);
     if (!runOk) {
       enterBreak(h, w, hs, heat, lx, lz);
-      fly(dt, w, lookQ.x, w.skyline.at(h.x, h.z) + clearHeight, lookQ.z, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
+      fly(dt, w, lookQ.x, roofAhead(h, w) + clearHeight, lookQ.z, null, { ...baseFly, vx: wvx, vz: wvz, useLowFloor: false });
       return;
     }
 
@@ -668,7 +677,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
   const swingOut = along > -15 ? hs.breakSide * HUNTER.breakRadius : hs.breakSide * HUNTER.stalkSide;
   const goalX = t.x - fx * HUNTER.stalkBehind + lx * swingOut;
   const goalZ = t.z - fz * HUNTER.stalkBehind + lz * swingOut;
-  const goalY = Math.max(w.groundAt(goalX, goalZ) + 28, w.skyline.at(h.x, h.z) + clearHeight);
+  const goalY = Math.max(w.groundAt(goalX, goalZ) + 28, roofAhead(h, w) + clearHeight);
   const curSpd = Math.max(HUNTER.minSpeed, Math.hypot(h.vx, h.vz));
   let wantSpd;
   if (along > -12) {

@@ -43,7 +43,7 @@ export const CITY = { x0: -1280, x1: 1280, z0: 520, z1: 2020 };
  *   taper?: { from: number, to: number, s0: number, s1: number },
  *   spur?: boolean,
  *   delta?: boolean,
- *   slip?: import('./merge.js').SlipMeta, walk?: number, widen?: Widen[],
+ *   slip?: import('./merge.js').SlipMeta, walk?: number | 'steps' | 'lane', walkStyle?: string, walkPlace?: string, widen?: Widen[],
  *   fence?: import('./fences.js').FenceKind, wild?: boolean, open?: { side: string, from: number, to: number, reach: number }[],
  *   bores?: { from: number, to: number }[],
  *   traffic?: (string | { id: string, weight: number } | [string, number])[],
@@ -536,7 +536,7 @@ function lotRect(lot) {
   const sign = lot.side === 'left' ? 1 : -1;
   const vx = q.tz * sign;
   const vz = -q.tx * sign;
-  const off = def.hw + (def.walk || 0) + 0.4 + lot.d / 2;
+  const off = def.hw + (typeof def.walk === 'number' ? def.walk : 0) + 0.4 + lot.d / 2;
   return { cx: q.x + vx * off, cz: q.z + vz * off, ux: q.tx, uz: q.tz, vx, vz, hw: lot.w / 2, hd: lot.d / 2 };
 }
 const lotRects = LOTS.map(lotRect);

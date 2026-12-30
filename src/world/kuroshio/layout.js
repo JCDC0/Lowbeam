@@ -131,6 +131,16 @@ const SHORTCUT_BASE = /** @type {const} */ ({
   limit: 70,
   lines: 'none',
 });
+const WALK_BASE = /** @type {const} */ ({
+  surface: 'stone',
+  hw: 2.9,
+  priority: 2.32,
+  smooth: 10,
+  maxGrade: 0.36,
+  lanes: 2,
+  limit: 30,
+  lines: 'none',
+});
 const STREET_BASE = /** @type {const} */ ({
   surface: 'asphalt',
   hw: 7,
@@ -596,7 +606,7 @@ function cutLooseEnds(list, others, clearOf) {
     if (!twin || others.some((o) => Math.hypot(paths.get(o).nearest(x, z).x - x, paths.get(o).nearest(x, z).z - z) < (o.hw ?? 4) + 2)) return;
     const [nx, nz] = road.points[j];
     const l = Math.hypot(x - nx, z - nz);
-    const by = (twin[0].hw ?? 4) + (twin[0].walk ?? 0) + 0.8;
+    const by = (twin[0].hw ?? 4) + (typeof twin[0].walk === 'number' ? twin[0].walk : 0) + 0.8;
     road.points[i] = [x + ((x - nx) / l) * by, z + ((z - nz) / l) * by];
   });
   return list;
@@ -772,6 +782,21 @@ const links = /** @type {RoadDef[]} */ (/** @type {{ id: string, of: string, poi
   }
 }
 
+const walks = /** @type {RoadDef[]} */ (D.WALKS.map((w) => ({
+  ...WALK_BASE,
+  id: w.id,
+  name: w.name,
+  jp: w.jp,
+  cls: w.cls,
+  walk: w.walk,
+  walkStyle: w.style,
+  walkPlace: w.place,
+  from: w.from,
+  to: w.to,
+  points: w.points,
+  ...(w.why ? { why: w.why } : {}),
+})));
+
 /** @type {RoadDef[]} */
 export const ROADS = [
   ...C1,
@@ -782,6 +807,7 @@ export const ROADS = [
   ...links,
   ...ramps,
   ...shortcuts,
+  ...walks,
   .../** @type {any[]} */ (LANDFORM_ROADS),
 ];
 
@@ -818,6 +844,7 @@ for (const group of [
   D.TUNNELS,
   D.QUARTER_ROADS,
   D.SHORTCUTS,
+  D.WALKS,
   D.LAKES,
   D.FALLS,
   D.DISTRICTS,

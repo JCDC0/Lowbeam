@@ -13,6 +13,7 @@ import { nearPortal, padDistance } from './ground.js';
 import { hamletAt } from './fields.js';
 import { inRunIn } from './lots.js';
 import { SKIRT } from './roads.js';
+import { walkMouthSpans } from './junctions.js';
 
 /** Meters: the pole's height and foot radius, the spacing, the longest span a wire makes. */
 export const POLE = { h: 11.5, r: 0.18, every: 30, maxSpan: 48, arm: 10.4, phone: 6.6 };
@@ -69,6 +70,7 @@ export function placePoles(ground, circles, avoid = []) {
   };
   const wired = new Set(['residential', 'port', 'industrial', 'tala']);
   const kuroshio = ground.roads.roads.some((r) => r.def.cls === 'street' && r.def.lines === 'lanes');
+  const walkSpans = walkMouthSpans(ground.roads.roads);
   const lotCell = 64;
   const lotGrid = new Map();
   for (const pad of ground.lots) {
@@ -160,10 +162,10 @@ export function placePoles(ground, circles, avoid = []) {
     const p = road.path;
     const town = road.def.cls === 'street' && road.walk && !road.lifted;
     const cls = road.def.cls;
-    const rural = cls !== 'expressway' && cls !== 'ramp' && p.x.some((x, i) => hamletAt(x, p.z[i]));
+    const rural = cls !== 'expressway' && cls !== 'ramp' && !road.walkKind && p.x.some((x, i) => hamletAt(x, p.z[i]));
     if (!town && !rural) continue;
     const side = rng.next() < 0.5 ? 1 : -1;
-    const junctions = ground.junctionSpans.get(road) || [];
+    const junctions = [...(ground.junctionSpans.get(road) || []), ...(walkSpans.get(road) || [])];
     const slots = kuroshio
       ? planPoleSlots(p.length, mergeSpans(junctions, p.length))
       : (() => {

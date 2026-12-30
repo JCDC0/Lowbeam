@@ -25,7 +25,7 @@ export function roughness(x, z) {
 }
 
 /** Height of the bumps a tire feels on each kind of surface, meters. */
-export const BUMPS = { smooth: 0.0035, planks: 0.009, loose: 0.016 };
+export const BUMPS = { smooth: 0.0035, planks: 0.009, steps: 0.011, loose: 0.016 };
 
 const bound = (r, key, v, max) => {
   if (Math.abs(r[key]) > max) {

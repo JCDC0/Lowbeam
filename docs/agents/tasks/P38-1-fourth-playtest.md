@@ -2,7 +2,7 @@
 
 Jc played 0.90.2. In short: too many repair stations beside gas stations; the hunter's banner goes, the minimap's ring says it; the jump camera only for large jumps; the dirt shortcuts look out of place, stairs and crossings instead, "do the same to other regions"; SCRAP STORM goes, a weapon to the front comes ("flamethrower or pulse wave that pushes things"); the others' shockwaves never hit; after a crash that ends upright the player goes on as they were; real race events with 2, 4, 8 and 16 cars that pay more than joining; an attack helicopter with EMP missiles, spike strips and mines, and up to about 20 helicopters; police cars that go on getting better from heat 6 to 10.
 
-Since the first hour one Neon XHigh lane does what two Helium lanes were to do (Jc).
+One Neon XHigh lane took over from two Helium lanes (Jc) and built Part B. Then Antigravity's credits ran out, so Claude goes on with C, D and E. State: A is in 0.91.0, B in 0.92.0.
 
 | Version | What | Who |
 |---|---|---|

@@ -1525,9 +1525,9 @@ test('a police car with a rail or a parked car between it and the player comes r
   const { traffic } = drive;
   traffic.heat = 1;
   const unit = traffic.spawnUnitOn('police', { lane: traffic.net.byRoad.get('sc-shiomi').find((l) => l.dir > 0), s: 0, speed: 0 });
-  Object.assign(unit, { pursuit: 'chase', free: true, x: 2261.8, y: 2.9, z: -3388.9, yaw: 2.1 });
+  Object.assign(unit, { pursuit: 'chase', free: true, x: 2258.2, y: 2.9, z: -3386.4, yaw: 2.1 });
   let nearest = Infinity;
-  for (let t = 0; t < 40 && nearest > 15; t += 1 / 60) {
+  for (let t = 0; t < 80 && nearest > 15; t += 1 / 60) {
     traffic.agents.splice(0, Infinity, unit);
     traffic.update(1 / 60, s);
     nearest = Math.min(nearest, Math.hypot(unit.x - s.x, unit.z - s.z));

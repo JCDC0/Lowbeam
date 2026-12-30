@@ -111,7 +111,7 @@ export function placeVending(ground, circles, boxes, lights = []) {
     let done = false;
     for (const road of ground.roads.roads) {
       const cls = road.def.cls;
-      if (done || cls === 'expressway' || cls === 'ramp') continue;
+      if (done || cls === 'expressway' || cls === 'ramp' || road.walkKind) continue;
       const p = road.path;
       for (let s = 10; s < p.length - 10 && !done; s += 7) {
         p.sample(s, q);

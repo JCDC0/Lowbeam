@@ -255,7 +255,7 @@ export class Minimap {
       if (r.path.closed) pts.push(r.path.x[0], r.path.z[0]);
       else pts.push(r.path.x[r.path.n - 1], r.path.z[r.path.n - 1]);
       const boreSplit = r.bores?.length ? splitRoadByBores(r) : null;
-      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel' || r.surface === 'wood' || r.surface === 'riverbed' || r.surface === 'ford', cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
+      return { pts, w: r.hw * 2, gravel: r.surface === 'gravel' || r.surface === 'wood' || r.surface === 'riverbed' || r.surface === 'ford', walk: !!r.walkKind, cls: r.def.cls, open: boreSplit?.open, bores: boreSplit?.bores };
     });
     this.pads = ground.pads.map((p) => ({
       corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [p.cx + p.ux * a * p.hw + p.vx * b * p.hd, p.cz + p.uz * a * p.hw + p.vz * b * p.hd]),
@@ -892,7 +892,7 @@ export function nearRoads(roads, x, z, r) {
  * Draws roads onto any 2D canvas context. `style` 'map' is the Tab map's bright roads, 'radar' the
  * minimap's greys.
  * @param {CanvasRenderingContext2D} g
- * @param {Array<{ pts?: number[], points?: number[][], w?: number, hw?: number, gravel?: boolean, cls?: string, lifted?: number[][][], open?: number[][][], bores?: number[][][] }>} roads
+ * @param {Array<{ pts?: number[], points?: number[][], w?: number, hw?: number, gravel?: boolean, walk?: boolean, cls?: string, lifted?: number[][][], open?: number[][][], bores?: number[][][] }>} roads
  * @param {number} [minWidth]
  * @param {'map' | 'radar'} [style]
  */
@@ -901,6 +901,26 @@ export function drawRoads(g, roads, minWidth = 0, style = 'map') {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const r of roads) {
+    if (r.walk) {
+      g.strokeStyle = radar ? 'rgba(218, 228, 240, 0.88)' : 'rgba(220, 230, 242, 0.92)';
+      g.lineWidth = Math.max(2.6, minWidth * 0.72);
+      if (g.setLineDash) g.setLineDash([Math.max(2, minWidth * 0.8), Math.max(4.5, minWidth * 1.8)]);
+      g.beginPath();
+      if (r.pts) {
+        for (let i = 0; i < r.pts.length; i += 2) {
+          if (i) g.lineTo(r.pts[i], r.pts[i + 1]);
+          else g.moveTo(r.pts[i], r.pts[i + 1]);
+        }
+      } else if (r.points) {
+        for (let i = 0; i < r.points.length; i++) {
+          if (i) g.lineTo(r.points[i][0], r.points[i][1]);
+          else g.moveTo(r.points[i][0], r.points[i][1]);
+        }
+      }
+      g.stroke();
+      if (g.setLineDash) g.setLineDash([]);
+      continue;
+    }
     if (r.cls === 'expressway') {
       g.strokeStyle = radar ? 'rgba(196, 202, 212, 0.95)' : 'rgba(255, 255, 255, 0.95)';
     } else if (r.gravel || r.cls === 'rally') {

@@ -110,7 +110,7 @@ function sharedEdges(roads) {
  * @param {import('./roads.js').Road} road @param {number} r0 @param {number} r1
  * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} shared
  * @param {number[][] | undefined} inJunction stretches of this road inside a junction
- * @param {{ side: 1 | -1, a: number, b: number }[] | undefined} gaps stretches with no sidewalk on one side
+ * @param {{ side: 1 | -1, a: number, b: number, drop?: number }[] | undefined} gaps stretches with no sidewalk on one side
  * @param {import('./ground.js').Ground} ground
  */
 function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
@@ -170,8 +170,20 @@ function ribbon(road, r0, r1, shared, inJunction, gaps, ground) {
     const cols = walk
       ? [-(hw + wL + skirtL), -(hw + wL), -hw, -hw, -hw / 2, 0, hw / 2, hw, hw, hw + wR, hw + wR + skirtR]
       : [-(hw + skirtL), -hw, -hw / 2, 0, hw / 2, hw, hw + skirtR];
-    const cL = wL ? CURB : 0;
-    const cR = wR ? CURB : 0;
+    let cL = wL ? CURB : 0;
+    let cR = wR ? CURB : 0;
+    for (const e of gaps || []) {
+      if (!e.drop) continue;
+      if (s >= e.a - e.drop && s < e.a) {
+        const k = (e.a - s) / e.drop;
+        if (e.side > 0) cR *= k;
+        else cL *= k;
+      } else if (s > e.b && s <= e.b + e.drop) {
+        const k = (s - e.b) / e.drop;
+        if (e.side > 0) cR *= k;
+        else cL *= k;
+      }
+    }
     const inBed = road.surface === 'riverbed' || road.surface === 'ford';
     const onRiverBridge = road.riverSpans !== null && road.riverSpanAt(s) !== null;
     if (!inBore && !inBed && !onRiverBridge && road.liftAt(s) <= 1.2) {
@@ -479,7 +491,7 @@ function buildChuteMouths(ground, grid) {
   const q = { x: 0, z: 0, tx: 0, tz: 1 };
   let count = 0;
   for (const road of ground.roads.roads) {
-    if (!road.def.chute || road.path.length < 30) continue;
+    if (!road.def.chute || /** @type {any} */ (road.def).rampLift || road.path.length < 30) continue;
     for (const [s, outDir] of /** @type {[number, number][]} */ ([[12, -1], [road.path.length - 12, 1]])) {
       road.path.sample(s, q);
       const y = road.heightAt(s);
@@ -562,6 +574,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
   /** @type {Map<string, { geos: THREE.BufferGeometry[], mats: THREE.Material[], x: number, z: number, n: number }>} */
   const buckets = new Map();
   for (const road of ground.roads.roads) {
+    if (road.walkKind) continue;
     const p = road.path;
     const last = p.closed ? p.n : p.n - 1;
     const surface = surfaceOf(road);
@@ -612,7 +625,7 @@ export function buildRoads(ground, grid, boards = placeDeadEndBoards(ground)) {
     chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n });
   }
 
-  const paint = buildMarkings(placeMarkings(ground.junctions), ground);
+  const paint = buildMarkings(placeMarkings(ground.junctions, ground.roads.roads), ground);
   if (paint) {
     const mesh = new THREE.Mesh(bakeGeometry(paint.geometry, grid, { wrap: 0.6 }), paint.keys.map((k) => markingMats()[k]));
     mesh.name = 'road-markings';

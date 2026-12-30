@@ -34,30 +34,31 @@ export const EXPRESSWAY_COLOR = '#ffb43c';
 /** @type {readonly [number, number, number, number]} */
 export const TOP_DOWN_QUAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 
-/** @typedef {'expressway' | 'ramp' | 'avenue' | 'street' | 'dirt'} RoadDrawClass */
+/** @typedef {'expressway' | 'ramp' | 'avenue' | 'street' | 'dirt' | 'walk'} RoadDrawClass */
 /** @typedef {{ h: number, y: number, at: (x: number, z: number) => number }} MapLens the live camera: `h` meters over the plane at height `y` that `zoom` is right for, and the ground's height */
 /** @typedef {{ width: number, height: number, camX: number, camZ: number, zoom: number, lens?: MapLens | null }} MapView */
 /** @typedef {{ pos: [number, number, number], quat: [number, number, number, number], fov: number, near: number, far: number, fogNear: number, fogFar: number }} CameraPose */
 /** @typedef {{ kind: string, name?: string, brand?: string, x: number, z: number }} MapPoi */
-/** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][], open?: number[][][], bores?: number[][][] }} MapRoad */
+/** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, walk?: number | string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][], open?: number[][][], bores?: number[][][] }} MapRoad */
 /** @typedef {{ key: string, cx: number, cz: number, x0: number, z0: number, x1: number, z1: number, cls: RoadDrawClass, runs: number[][][] }} RoadCell */
 /** @typedef {{ text: string, jp: string, x: number, z: number, angle: number, cls: RoadDrawClass }} RoadLabel */
 /** @typedef {{ kind: 'poi' | 'road' | 'ground', x: number, z: number, sx: number, sy: number, name: string, distPx: number, poi?: MapPoi, road?: MapRoad }} SnapResult */
 
 /**
  * Draw order and visual parameters for each road class.
- * @type {Record<RoadDrawClass, { color: string, casing: string, widthM: number, minZoom: number, dashed: boolean, order: number }>}
+ * @type {Record<RoadDrawClass, { color: string, casing: string, widthM: number, minZoom: number, dashed: boolean, dotted?: boolean, order: number }>}
  */
 export const ROAD_STYLES = {
   street: { color: '#8f99a8', casing: 'rgba(6, 9, 14, 0.88)', widthM: 12, minZoom: STREET_MIN_ZOOM, dashed: false, order: 0 },
   dirt: { color: '#b58450', casing: 'rgba(18, 12, 8, 0.85)', widthM: 6.4, minZoom: 0, dashed: true, order: 1 },
-  avenue: { color: '#f0f4f8', casing: 'rgba(6, 9, 14, 0.92)', widthM: 12.8, minZoom: 0, dashed: false, order: 2 },
-  ramp: { color: '#e6a235', casing: 'rgba(12, 9, 5, 0.92)', widthM: 7.4, minZoom: 0, dashed: false, order: 3 },
-  expressway: { color: EXPRESSWAY_COLOR, casing: 'rgba(12, 9, 5, 0.94)', widthM: 11.2, minZoom: 0, dashed: false, order: 4 },
+  walk: { color: '#dce6f2', casing: 'rgba(8, 12, 18, 0.82)', widthM: 3.4, minZoom: 0, dashed: false, dotted: true, order: 2 },
+  avenue: { color: '#f0f4f8', casing: 'rgba(6, 9, 14, 0.92)', widthM: 12.8, minZoom: 0, dashed: false, order: 3 },
+  ramp: { color: '#e6a235', casing: 'rgba(12, 9, 5, 0.92)', widthM: 7.4, minZoom: 0, dashed: false, order: 4 },
+  expressway: { color: EXPRESSWAY_COLOR, casing: 'rgba(12, 9, 5, 0.94)', widthM: 11.2, minZoom: 0, dashed: false, order: 5 },
 };
 
 /** @type {readonly RoadDrawClass[]} */
-export const ROAD_CLASS_ORDER = ['street', 'dirt', 'avenue', 'ramp', 'expressway'];
+export const ROAD_CLASS_ORDER = ['street', 'dirt', 'walk', 'avenue', 'ramp', 'expressway'];
 
 /** Canonical legend order and display labels. @type {readonly { kind: string, label: string }[]} */
 export const LEGEND_ORDER = [
@@ -69,6 +70,7 @@ export const LEGEND_ORDER = [
   { kind: 'hideout', label: 'HIDEOUT' },
   { kind: 'port', label: 'FISHING PORT' },
   { kind: 'breaker', label: 'PURSUIT BREAKER' },
+  { kind: 'steps', label: 'STEPS' },
 ];
 
 /**
@@ -260,6 +262,7 @@ export function roadWidthPx(widthM, zoom) {
  * @returns {RoadDrawClass}
  */
 export function roadDrawClass(road) {
+  if (typeof road.walk === 'string' || road.surface === 'stone') return 'walk';
   if (road.gravel || road.surface === 'gravel' || road.surface === 'wood' || road.surface === 'riverbed' || road.surface === 'ford' || road.cls === 'rally' || road.cls === 'forest') return 'dirt';
   if (road.cls === 'expressway') return 'expressway';
   if (road.cls === 'ramp') return 'ramp';

@@ -53,7 +53,9 @@ export class Road {
     this.surface = def.surface;
     this.hw = def.hw;
     /** Sidewalk width beside each edge; the ground counts it as road (flat at road height). */
-    this.walk = def.walk || 0;
+    this.walk = typeof def.walk === 'number' ? def.walk : 0;
+    /** Pedestrian stepway or passage kind, or null for vehicle roads. @type {'steps' | 'lane' | null} */
+    this.walkKind = typeof def.walk === 'string' ? def.walk : null;
     /** Width of the sloped edge: planks end where one sees them end. */
     this.skirt = def.surface === 'wood' ? PLANK_SKIRT : SKIRT;
     this.priority = def.priority;
@@ -236,7 +238,7 @@ export class RoadNetwork {
     // Lower priority roads take the height of anything they cross, so junctions are flush.
     const order = [...this.roads].sort((a, b) => b.priority - a.priority);
     for (const r of order) {
-      if (r.def.chute) this.shapeChute(r);
+      if (r.def.chute || r.walkKind) this.shapeChute(r);
       else this.blendJunctions(r);
     }
     for (const r of this.roads) if (r.def.slip && !r.def.lifts) this.easeSlip(r);
@@ -436,9 +438,19 @@ export class RoadNetwork {
     const n = p.n;
     const step = p.step;
     const hit = /** @type {RoadHit} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
-    /** @type {{ road: Road, i0: number, i1: number, sMid: number, h: number, end: boolean }[]} */
+    /** @type {{ road: Road, i0: number, i1: number, sMid: number, h: number, h0: number, h1: number, end: boolean }[]} */
     const groups = [];
+    const exactH = r.walkKind ? new Float32Array(n).fill(NaN) : null;
     let cur = null;
+    const flushGroup = () => {
+      if (!cur) return;
+      groups.push({
+        road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step,
+        h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length,
+        h0: cur.hs[0], h1: cur.hs[cur.hs.length - 1], end: false,
+      });
+      cur = null;
+    };
     for (let i = 0; i < n; i++) {
       const on = this.query(p.x[i], p.z[i], hit, 0, r.priority)
         && hit.road !== r
@@ -446,59 +458,94 @@ export class RoadNetwork {
         && !pastEnd(hit.road, hit.s, p.x[i], p.z[i])
         && hit.edge <= 0;
       if (on) {
+        const rh = hit.road.heightAt(hit.s);
+        if (exactH) exactH[i] = rh;
         if (cur && cur.road === hit.road && i - cur.i1 <= Math.ceil(16 / step)) {
           cur.i1 = i;
-          cur.hs.push(hit.road.heightAt(hit.s));
+          cur.hs.push(rh);
         } else {
-          if (cur) groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
-          cur = { road: hit.road, i0: i, i1: i, hs: [hit.road.heightAt(hit.s)] };
+          flushGroup();
+          cur = { road: hit.road, i0: i, i1: i, hs: [rh] };
         }
       } else if (cur && i - cur.i1 > Math.ceil(16 / step)) {
-        groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
-        cur = null;
+        flushGroup();
       }
     }
-    if (cur) groups.push({ road: cur.road, i0: cur.i0, i1: cur.i1, sMid: ((cur.i0 + cur.i1) * 0.5) * step, h: cur.hs.reduce((a, b) => a + b, 0) / cur.hs.length, end: false });
+    flushGroup();
     if (!groups.length) return;
     for (const g of groups) {
       if (g.i0 <= Math.ceil(10 / step) || g.i1 >= n - 1 - Math.ceil(10 / step)) g.end = true;
     }
     const fixed = new Uint8Array(n);
-    const flatPad = Math.ceil(12 / step);
-    /** @type {{ i0: number, i1: number, h: number }[]} */
+    const flatPad = r.walkKind ? Math.ceil(2 / step) : Math.ceil(12 / step);
+    /** @type {{ i0: number, i1: number, h: number, h0: number, h1: number }[]} */
     const spans = [];
     for (const g of groups) {
       const a = g.end ? Math.max(0, g.i0) : Math.max(0, g.i0 - flatPad);
       const b = g.end ? Math.min(n - 1, g.i1) : Math.min(n - 1, g.i1 + flatPad);
       if (spans.length && a <= spans[spans.length - 1].i1) {
-        spans[spans.length - 1].i1 = Math.max(spans[spans.length - 1].i1, b);
+        const prev = spans[spans.length - 1];
+        prev.i1 = Math.max(prev.i1, b);
+        prev.h1 = g.h1;
       } else {
-        spans.push({ i0: a, i1: b, h: g.h });
+        spans.push({ i0: a, i1: b, h: g.h, h0: g.h0, h1: g.h1 });
       }
     }
     for (const sp of spans) {
       for (let i = sp.i0; i <= sp.i1; i++) {
-        r.h[i] = sp.h;
+        if (exactH) {
+          r.h[i] = Number.isFinite(exactH[i]) ? exactH[i] : (i * 2 < sp.i0 + sp.i1 ? sp.h0 : sp.h1);
+        } else {
+          r.h[i] = sp.h;
+        }
         fixed[i] = 1;
       }
     }
     if (spans[0].i0 > 0) {
-      for (let i = 0; i < spans[0].i0; i++) r.h[i] = spans[0].h;
+      for (let i = 0; i < spans[0].i0; i++) r.h[i] = exactH ? spans[0].h0 : spans[0].h;
     }
     const lastSp = spans[spans.length - 1];
     if (lastSp.i1 < n - 1) {
-      for (let i = lastSp.i1 + 1; i < n; i++) r.h[i] = lastSp.h;
+      for (let i = lastSp.i1 + 1; i < n; i++) r.h[i] = exactH ? lastSp.h1 : lastSp.h;
     }
     for (let k = 0; k + 1 < spans.length; k++) {
       const a = spans[k].i1;
       const b = spans[k + 1].i0;
       const len = b - a;
       if (len <= 1) continue;
-      const h0 = spans[k].h;
-      const h1 = spans[k + 1].h;
+      const h0 = exactH ? r.h[a] : spans[k].h;
+      const h1 = exactH ? r.h[b] : spans[k + 1].h;
       const dh = h1 - h0;
       const dist = len * step;
       const maxG = r.def.maxGrade || 0.24;
+      if (r.walkKind) {
+        // Put vertical-curve headroom into the convex upper crest first so a fast car does not launch.
+        const room = Math.max(0, dist - Math.abs(dh) / Math.max(0.01, maxG - 0.002));
+        const budget = Math.min(dist * 0.96, room * 2);
+        const eBot = Math.max(0, Math.min(2.0, budget - 30));
+        const eTop = Math.min(40, dist * 0.90, Math.max(0, budget - eBot));
+        const eA = dh < 0 ? eTop : eBot;
+        const eB = dh < 0 ? eBot : eTop;
+        const totalArea = dist - 0.5 * (eA + eB);
+        if (eA + eB >= 2 && totalArea > 1 && Math.abs(dh) / totalArea <= maxG - 0.0005) {
+          for (let i = a + 1; i < b; i++) {
+            const d = (i - a) * step;
+            let frac;
+            if (eA > 0 && d < eA) {
+              frac = (0.5 * d * d / eA) / totalArea;
+            } else if (eB > 0 && d > dist - eB) {
+              const rem = dist - d;
+              frac = 1 - (0.5 * rem * rem / eB) / totalArea;
+            } else {
+              frac = (d - 0.5 * eA) / totalArea;
+            }
+            r.h[i] = h0 + dh * frac;
+          }
+        } else {
+          for (let i = a + 1; i < b; i++) r.h[i] = h0 + dh * ((i - a) / len);
+        }
+        continue;
+      }
       const easeLen = Math.min(10, dist * 0.18);
       const canEase = easeLen >= 4 && Math.abs(dh) / Math.max(1, dist - easeLen) <= maxG - 0.004;
       for (let i = a + 1; i < b; i++) {
@@ -639,7 +686,7 @@ export class RoadNetwork {
       } else out[i] = wl > 0 ? wl * delta[il[i]] : wr > 0 ? wr * delta[ir[i]] : 0;
     }
     for (let i = 0; i < n; i++) r.h[i] += out[i];
-    if (r.def.cls === 'street') this.capStreetGrade(r, hard);
+    if (r.def.cls === 'street' && !r.walkKind) this.capStreetGrade(r, hard);
   }
 
   /** Finds the roads that `r` ends on and where it comes onto them. @param {Road} r */
@@ -756,9 +803,9 @@ export class RoadNetwork {
     };
     r.bank.fill(0);
     near(lean, BANK_FADE, r.bank);
-    if (!r.def.chute) near(rise, JUNCTION_BLEND, r.h);
+    if (!r.def.chute && !r.walkKind) near(rise, JUNCTION_BLEND, r.h);
     // Between two crossings too close for that, only their carriageways hold their height, with a sample beside them if it can be.
-    if (r.def.cls === 'street' && this.capStreetGrade(r, hard) > 0.1 && this.capStreetGrade(r, core) > 0.1) this.capStreetGrade(r, lane);
+    if (r.def.cls === 'street' && !r.walkKind && this.capStreetGrade(r, hard) > 0.1 && this.capStreetGrade(r, core) > 0.1) this.capStreetGrade(r, lane);
   }
 
   /**

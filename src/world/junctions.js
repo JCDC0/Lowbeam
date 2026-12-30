@@ -9,7 +9,7 @@
 import { pastEnd } from './roads.js';
 
 /** Road classes that meet at junctions. Expressways and ramps only meet through slip roads. */
-const MEETS = new Set(['street', 'arterial', 'mountain']);
+const MEETS = new Set(['street', 'arterial', 'mountain', 'forest']);
 const STEP = 4;
 const CELL = 48;
 /** Junction points closer than this are one junction. */
@@ -261,15 +261,64 @@ export function junctionSpans(junctions) {
 }
 
 /**
- * Where an expressway, a ramp or a gravel track ends on the side of a road with a sidewalk, the sidewalk opens for it: such an end is no
- * junction of `junctions.js`, and the curb ran on across the lanes.
+ * Where an expressway, a ramp, a gravel track or a pedestrian walk meets a road with a sidewalk,
+ * the sidewalk opens for it: such an end is no junction of `junctions.js`, and the curb ran on
+ * across the lanes.
  * @param {Road[]} roads
  */
 export function walkGaps(roads) {
-  /** @type {Map<Road, { side: 1 | -1, a: number, b: number }[]>} */
+  /** @type {Map<Road, { side: 1 | -1, a: number, b: number, drop?: number }[]>} */
   const out = new Map();
   for (const road of roads) {
-    if (road.path.closed || (road.def.cls !== 'expressway' && road.def.cls !== 'ramp' && road.surface !== 'gravel')) continue;
+    if (road.path.closed) continue;
+    if (road.walkKind) {
+      const p = road.path;
+      for (const other of roads) {
+        if (other === road || !other.walk) continue;
+        // Collect every contiguous contact span (ends and any crossed middle street).
+        /** @type {{ s0: number, s1: number }[]} */
+        const hits = [];
+        for (let s = 0; s <= p.length; s += 2) {
+          const atS = Math.min(p.length, s);
+          const q = p.sample(atS);
+          const h = other.path.nearest(q.x, q.z);
+          const d = Math.hypot(h.x - q.x, h.z - q.z);
+          if (d <= other.hwAt(h.s) + other.walk + 2.5) {
+            const last = hits[hits.length - 1];
+            if (last && atS - last.s1 <= 6) last.s1 = atS;
+            else hits.push({ s0: atS, s1: atS });
+          }
+        }
+        for (const span of hits) {
+          let a = Infinity;
+          let b = -Infinity;
+          for (let s = span.s0; s <= span.s1; s += 1) {
+            const q = p.sample(s);
+            const on = other.path.nearest(q.x, q.z).s;
+            const half = road.hwAt(s) + 1.2;
+            a = Math.min(a, on - half);
+            b = Math.max(b, on + half);
+          }
+          if (!Number.isFinite(a)) continue;
+          const mid = p.sample((span.s0 + span.s1) * 0.5);
+          const mh = other.path.nearest(mid.x, mid.z);
+          const at = other.path.sample(mh.s);
+          const sides = new Set();
+          if (span.s0 > 2) {
+            const prev = p.sample(Math.max(0, span.s0 - 6));
+            sides.add((prev.x - at.x) * at.tz - (prev.z - at.z) * at.tx > 0 ? 1 : -1);
+          }
+          if (span.s1 < p.length - 2) {
+            const next = p.sample(Math.min(p.length, span.s1 + 6));
+            sides.add((next.x - at.x) * at.tz - (next.z - at.z) * at.tx > 0 ? 1 : -1);
+          }
+          if (!out.has(other)) out.set(other, []);
+          for (const side of sides) out.get(other).push({ side, a, b, drop: 1.2 });
+        }
+      }
+      continue;
+    }
+    if (road.def.cls !== 'expressway' && road.def.cls !== 'ramp' && road.surface !== 'gravel') continue;
     for (const s of [0, road.path.length]) {
       const q = { ...road.path.sample(s) };
       for (const other of roads) {
@@ -292,6 +341,53 @@ export function walkGaps(roads) {
         const from = road.path.sample(s ? s - other.hw - 6 : other.hw + 6);
         if (!out.has(other)) out.set(other, []);
         out.get(other).push({ side: (from.x - at.x) * at.tz - (from.z - at.z) * at.tx > 0 ? 1 : -1, a, b });
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Arc-length spans `[a, b]` on each vehicle road where a pedestrian walk meets or crosses it.
+ * Used by poles, lamps, and street trees so roadside fixtures never stand in a walk mouth.
+ * @param {Road[]} roads
+ * @returns {Map<Road, [number, number][]>}
+ */
+export function walkMouthSpans(roads) {
+  /** @type {Map<Road, [number, number][]>} */
+  const out = new Map();
+  for (const road of roads) {
+    if (!road.walkKind) continue;
+    const p = road.path;
+    for (const other of roads) {
+      if (other === road || other.walkKind) continue;
+      /** @type {{ s0: number, s1: number }[]} */
+      const hits = [];
+      for (let s = 0; s <= p.length; s += 2) {
+        const atS = Math.min(p.length, s);
+        const q = p.sample(atS);
+        const h = other.path.nearest(q.x, q.z);
+        const d = Math.hypot(h.x - q.x, h.z - q.z);
+        if (d <= other.hwAt(h.s) + other.walk + 3) {
+          const last = hits[hits.length - 1];
+          if (last && atS - last.s1 <= 6) last.s1 = atS;
+          else hits.push({ s0: atS, s1: atS });
+        }
+      }
+      for (const span of hits) {
+        let a = Infinity;
+        let b = -Infinity;
+        for (let s = span.s0; s <= span.s1; s += 1) {
+          const q = p.sample(s);
+          const on = other.path.nearest(q.x, q.z).s;
+          const half = road.hwAt(s) + 3.5;
+          a = Math.min(a, on - half);
+          b = Math.max(b, on + half);
+        }
+        if (!Number.isFinite(a)) continue;
+        let list = out.get(other);
+        if (!list) out.set(other, (list = []));
+        list.push([a, b]);
       }
     }
   }

@@ -649,107 +649,17 @@ export const TUNNELS = [
 ];
 
 /**
- * Gravel. `cls: 'forest'`, `shortcut: true`, priority 2.35, smooth 20, maxGrade 0.14, limit 70, no lines.
- * Both ends stop at the edge of the asphalt they meet, so nothing is drawn twice.
+ * Narrow country tracks and paved lanes, plus fords and river levees. `cls: 'forest'`, priority 2.35,
+ * smooth 20, maxGrade 0.14, limit 70, no lines. Both ends stop at the edge of the asphalt they meet.
  */
 export const SHORTCUTS = [
   {
-    id: 'sc-canal', name: 'OLD CANAL TRACK', jp: '用水路道', from: 'kuro', to: 'tani', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [-1930.0, 1446.3], height: 1.5, half: 15 }],
-    points: [[-2430.6, 1646.8], [-2120, 1560], [-1800, 1380], [-1406.2, 1326]],
-    elev: [[0, 19.5], [1090, 9.4]],
-    why: 'dodges the CHUO x TANI crossing and the downtown lights',
-  },
-  {
-    id: 'sc-dike', name: 'RICE DIKE TRACK', jp: '畦道', from: 'tani', to: 'yama', surface: 'gravel', hw: 3.2,
+    id: 'sc-dike', name: 'RICE DIKE LANE', jp: '畦道', from: 'tani', to: 'yama', surface: 'asphalt', hw: 3.2,
     bumps: [{ at: [-1272.9, 546.7], height: 1.5, half: 15 }],
     open: [{ side: 'left', from: 0, to: 760, reach: 130 }, { side: 'right', from: 0, to: 760, reach: 130 }],
     points: [[-1134.8, 1055.1], [-1210, 760], [-1290, 440], [-1239.7, 25.2]],
     elev: [[0, 10], [1054, 78]],
     why: 'dodges the YAMA x TANI crossing',
-  },
-  {
-    id: 'sc-shrine', name: 'SHRINE TRACK', jp: '参道', from: 'tanada', to: 'ohashi', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [-163.9, 914.1], height: 1.5, half: 15 }],
-    points: [[-595.3, 1227.2], [-380, 1010], [-60, 860], [244.5, 562.9]],
-    elev: [[0, 26], [1088, 37]],
-    why: 'links two sea rungs behind the hill, dodges the OHASHI interchange',
-  },
-  {
-    id: 'sc-kiri', name: 'KIRI CUT', jp: '霧の近道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[-2496.9, 1422.6], [-2400, 1240], [-2375, 1060], [-2432.4, 915]],
-    elev: [[0, 32.4], [547, 82.3]],
-    why: 'skips hairpins 1 and 2',
-  },
-  {
-    id: 'sc-kiri2', name: 'KIRI UPPER CUT', jp: '霧の上道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[-2433.7, 745], [-2360, 620], [-2370, 420], [-2423.4, 207.1]],
-    elev: [[0, 121.4], [568, 167]],
-    why: 'skips hairpins 3 and 4',
-  },
-  {
-    id: 'sc-taki', name: 'WATERFALL CUT', jp: '滝の近道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[-2268.2, -92.4], [-2190, -300], [-2180, -520], [-2247.5, -650]],
-    elev: [[0, 187.5], [592, 231.2]],
-    why: 'skips hairpins 5 and 6',
-  },
-  {
-    id: 'sc-taki2', name: 'WATERFALL UPPER CUT', jp: '滝の上道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[-2247.4, -840], [-2180, -1000], [-2220, -1180], [-2396.5, -1297.3]],
-    elev: [[0, 257.5], [576, 282.4]],
-    why: 'skips hairpins 7 and 8',
-  },
-  {
-    id: 'sc-rindo', name: 'WEST LOGGING ROAD', jp: '西林道', from: 'kuro', to: 'yama', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [-1879.0, -705.6], height: 1.5, half: 15 }],
-    points: [[-2106.5, -1526.2], [-1900, -1220], [-1900, -780], [-1700, -320], [-1560.3, 124.5]],
-    elev: [[0, 297.7], [1783, 105.1]],
-    why: 'drops off the summit side to YAMA, dodges a block at the yama junction',
-  },
-  {
-    id: 'sc-chosui', name: 'SUMMIT TRACK', jp: '山頂道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [-1359.9, -2088.7], height: 1.5, half: 15 }],
-    points: [[-1695, -1945.2], [-1540, -1950], [-1310, -2140], [-1120.3, -2389.4]],
-    elev: [[0, 322], [771, 271.5]],
-    why: 'past the lookout, dodges a block at the summit bends',
-  },
-  {
-    id: 'sc-kobo', name: 'VALLEY HEAD TRACK', jp: '谷頭道', from: 'dam', to: 'tani', surface: 'gravel', hw: 3.2,
-    points: [[-296.3, -834.7], [-150, -900], [30, -800], [141.3, -560.3]],
-    elev: [[0, 14.4], [639, 15.9]],
-    why: 'dodges the DAM x TANI crossing',
-  },
-  {
-    id: 'sc-sugi', name: 'CEDAR LOGGING ROAD', jp: '杉林道', from: 'kuro', to: 'tani', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [51.7, -1475.1], height: 1.5, half: 15 }],
-    points: [[-101.2, -2334.3], [-60, -2060], [80, -1700], [60, -1350], [380, -1120], [696.8, -936.3]],
-    elev: [[0, 200], [1786, 19]],
-    why: 'pass to valley between DAM and MORI',
-  },
-  {
-    id: 'sc-kikori', name: 'WOODCUTTER TRACK', jp: '木こり道', from: 'mori', to: 'tani', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [1213.9, -1679.3], height: 1.5, half: 15 }],
-    points: [[785.9, -1882.1], [1080, -1800], [1300, -1560], [1428.4, -1245.3]],
-    elev: [[0, 90.4], [976, 20]],
-    why: 'dodges the MORI x UMI x TANI crossroads',
-  },
-  {
-    id: 'sc-one', name: 'RIDGE CUT', jp: '尾根の近道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[802.6, -2585.5], [880, -2490], [1010, -2480], [1090, -2568.3]],
-    elev: [[0, 134], [379, 107.8]],
-    why: 'skips hairpins 9 and 10',
-  },
-  {
-    id: 'sc-one2', name: 'RIDGE LOWER CUT', jp: '尾根の下道', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    points: [[1290, -2566.3], [1420, -2550], [1540, -2620], [1594, -2723.9]],
-    elev: [[0, 82.6], [391, 65.2]],
-    why: 'skips hairpins 11 and 12',
-  },
-  {
-    id: 'sc-mizu', name: 'SPRING TRACK', jp: '湧水道', from: 'kuro', to: 'dam', surface: 'gravel', hw: 3.2,
-    points: [[-639, -2515.2], [-600, -2380], [-600, -2210], [-698.2, -2100]],
-    elev: [[0, 232], [462, 193.9]],
-    why: 'skips the DAM junction and two of its hairpins',
   },
   {
     id: 'sc-kohan', name: 'LAKESIDE TRACK', jp: '湖畔道', from: 'dam', to: 'dam', surface: 'gravel', hw: 3.2,
@@ -765,7 +675,7 @@ export const SHORTCUTS = [
     why: 'down to the beach of the reservoir and past its weir, from the lakeside track to DAM ROAD',
   },
   {
-    id: 'sc-cha', name: 'TEA FIELD TRACK', jp: '茶畑道', from: 'chaya', to: 'umi', surface: 'gravel', hw: 3.2,
+    id: 'sc-cha', name: 'TEA FIELD LANE', jp: '茶畑道', from: 'chaya', to: 'umi', surface: 'asphalt', hw: 3.2,
     bumps: [{ at: [864.4, -487.3], height: 1.5, half: 15 }],
     points: [[473.8, -153], [720, -330], [980, -620], [1225.5, -857]],
     elev: [[0, 40], [1035, 18]],
@@ -779,76 +689,7 @@ export const SHORTCUTS = [
     why: 'KAZE to the fishing town, dodges the KAZE interchange',
   },
   {
-    id: 'sc-kaigan', name: 'PORT BEACH RUN', jp: '港浜', from: 'hama', to: 'hama', surface: 'gravel', hw: 3.2,
-    points: [[-1812.3, 2453.1], [-1697.7, 2396.9], [-1582.9, 2326.6], [-1455.6, 2264.2], [-1336.3, 2237.6]],
-    elev: [[0, 3.7], [527, 5.1]],
-    why: 'straight over the sand where HAMA hugs the expressway',
-  },
-  {
-    id: 'sc-shirahama', name: 'SHIRAHAMA BEACH RUN', jp: '白浜', from: 'hama', to: 'hama', surface: 'gravel', hw: 3.2,
-    points: [[-1037.6, 2069.8], [-937.1, 1978.7], [-804.6, 1901.9], [-675.8, 1859.1], [-532, 1836.9]],
-    elev: [[0, 5.3], [571, 5.6]],
-    why: 'straight over the sand where HAMA hugs the expressway',
-  },
-  {
-    id: 'sc-tobi', name: 'TOBI BEACH RUN', jp: '鳶浜', from: 'hama', to: 'hama', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [162.5, 1531.4], height: 1.5, half: 15 }],
-    points: [[-158, 1703.3], [-10.7, 1634.6], [170, 1526.9], [352.6, 1418.6], [477.6, 1348.9]],
-    elev: [[0, 5.9], [729, 5.6]],
-    why: 'straight over the sand under the toll plaza',
-  },
-  {
-    id: 'sc-hana', name: 'HANABATAKE TRACK', jp: '花畑道', from: 'misaki', to: 'misaki', surface: 'gravel', hw: 3.2,
-    points: [[2840.9, -2118.7], [2926.6, -2219], [3042.3, -2334.8], [3136.9, -2476]],
-    elev: [[0, 9.5], [466, 13.1]],
-    why: 'through the flower fields on the cape',
-  },
-  {
-    id: 'sc-iso', name: 'ISO BEACH RUN', jp: '磯浜', from: 'iso', to: 'iso', surface: 'gravel', hw: 3.2,
-    points: [[1243.9, 250.8], [1292.1, 112], [1364.9, -15], [1458.5, -125.3], [1558, -206.5]],
-    elev: [[0, 6.2], [567, 4.8]],
-    why: 'straight over the sand where ISO hugs the expressway',
-  },
-  {
-    id: 'sc-ama', name: 'AMA BEACH RUN', jp: '海女浜', from: 'misaki', to: 'misaki', surface: 'gravel', hw: 3.2,
-    points: [[2374, -1248.2], [2389.8, -1398.4], [2433.5, -1537.4], [2515.8, -1658], [2621.3, -1759.7]],
-    elev: [[0, 4.3], [591, 6.9]],
-    why: 'straight over the sand where MISAKI hugs the expressway',
-  },
-  {
-    id: 'sc-todai', name: 'LIGHTHOUSE PARK TRACK', jp: '灯台公園道', from: 'kuro', to: 'misaki', surface: 'gravel', hw: 3.2,
-    points: [[2868.1, -3135.2], [2905, -3240], [2962.9, -3363.4]],
-    elev: [[0, 20.7], [248, 24.5]],
-    why: 'cuts the cape loop, dodges a block at the expressway end',
-  },
-  {
-    id: 'sc-misaki', name: 'CAPE TRACK', jp: '岬の近道', from: 'kuro', to: 'kaze', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [2208.3, -2606.4], height: 1.5, half: 15 }],
-    points: [[2232.2, -2954.5], [2230, -2700], [2093.9, -2274.5]],
-    elev: [[0, 34], [703, 30.6]],
-    why: 'dodges the TOUGE x KAZE junction',
-  },
-  {
-    id: 'sc-karamatsu', name: 'LARCH FOREST TRACK', jp: '唐松林道', from: 'unkai', to: 'shiramine', surface: 'gravel', hw: 3.2,
-    bumps: [{ at: [-2698, -1894], height: 1.5, half: 15 }],
-    points: [[-2708.4, -1552.4], [-2640, -1620], [-2620, -1760], [-2700, -1900], [-2690, -2030], [-2760, -2130], [-2830, -2140], [-2884.4, -2114.4]],
-    elev: [[0, 307.9], [320, 288], [791, 245.1]],
-    why: 'skips the saddle and the first five hairpins',
-  },
-  {
-    id: 'sc-kamoshika', name: 'SEROW TRACK', jp: '羚羊道', from: 'unkai', to: 'oku', surface: 'gravel', hw: 3.2,
-    points: [[-3295.3, -1486.8], [-3360, -1525], [-3395, -1615], [-3465, -1650], [-3512, -1575], [-3500, -1485], [-3566, -1446]],
-    elev: [[0, 286.5], [516, 222]],
-    why: 'drops off the skyline to the cliff road',
-  },
-  {
-    id: 'sc-kiba', name: 'TIMBER YARD TRACK', jp: '木場道', from: 'oku', to: 'oku', surface: 'gravel', hw: 3.2,
-    points: [[-1550.6, -2741.3], [-1585, -2805], [-1690, -2835], [-1810, -2805], [-1874.8, -2702.4]],
-    elev: [[0, 243.2], [170, 241], [432, 220]],
-    why: 'round the back of a block on the valley road',
-  },
-  {
-    id: 'sc-azemichi', name: 'PADDY TRACK', jp: '田んぼ道', from: 'minori', to: 'minori', surface: 'gravel', hw: 3.2,
+    id: 'sc-azemichi', name: 'PADDY LANE', jp: '田んぼ道', from: 'minori', to: 'minori', surface: 'asphalt', hw: 3.2,
     bumps: [{ at: [-1726, 809], height: 1.5, half: 15 }],
     open: [{ side: 'left', from: 0, to: 640, reach: 150 }, { side: 'right', from: 0, to: 640, reach: 150 }],
     points: [[-1690, 1202.9], [-1715, 1030], [-1722, 860], [-1740, 680], [-1792.6, 449.9]],
@@ -856,83 +697,35 @@ export const SHORTCUTS = [
     why: 'straight through the paddies, cuts off the farm road',
   },
   {
-    id: 'sc-mizuho', name: 'CANAL TRACK', jp: '水路端', from: 'tani', to: 'ohashi', surface: 'gravel', hw: 3.2,
+    id: 'sc-mizuho', name: 'CANAL LANE', jp: '水路端', from: 'tani', to: 'ohashi', surface: 'asphalt', hw: 3.2,
     open: [{ side: 'left', from: 0, to: 560, reach: 110 }, { side: 'right', from: 0, to: 560, reach: 110 }],
     points: [[-545, 434.3], [-420, 505], [-260, 530], [-90, 470], [65.3, 345.6]],
     elev: [[0, 12.1], [330, 14], [688, 31.9]],
     why: 'from the valley road to the hill of the bridge road, behind MIZUHO',
   },
   {
-    id: 'sc-tala', name: 'TALA BACK TRACK', jp: 'タラ裏道', from: 'port-tala', to: 'minato', surface: 'gravel', hw: 3.2,
+    id: 'sc-tala', name: 'TALA BACK LANE', jp: 'タラ裏道', from: 'port-tala', to: 'minato', surface: 'asphalt', hw: 3.2,
     points: [[-2765, 3120], [-2772, 3082], [-2780, 3043.6]],
     elev: [[0, 1.8], [78, 4.07]],
     why: 'second way out of TALA fishing port to MINATO-DORI',
   },
   {
-    id: 'sc-shiomi', name: 'SHIOMI CLIFF TRACK', jp: '潮見坂道', from: 'port-shiomi', to: 'kuro', surface: 'gravel', hw: 3.2,
+    id: 'sc-shiomi', name: 'SHIOMI CLIFF LANE', jp: '潮見坂道', from: 'port-shiomi', to: 'kuro', surface: 'asphalt', hw: 3.2,
     points: [[2268, -3424], [2210, -3270], [2130, -3100], [2110, -2995], [2147, -2914.1]],
     elev: [[0, 1.8], [165, 12.5], [353, 24.7], [460, 31.7], [554, 37.8]],
     why: 'second way out of SHIOMI fishing port to TOUGE PASS',
   },
   {
-    id: 'sc-gyoko', name: 'GYOKO SHORE TRACK', jp: '漁港浜道', from: 'port-gyoko', to: 'misaki', surface: 'gravel', hw: 3.2,
+    id: 'sc-gyoko', name: 'GYOKO SHORE LANE', jp: '漁港浜道', from: 'port-gyoko', to: 'misaki', surface: 'asphalt', hw: 3.2,
     points: [[2465, -1036], [2460, -1023], [2446, -1016], [2424, -1018], [2392, -1027], [2350.4, -1039.4]],
     elev: [[0, 1.8], [34, 1.9], [122, 4.2]],
     why: 'second way out of GYOKO fishing port to MISAKI CAPE ROAD',
   },
   {
-    id: 'sc-nishiura', name: 'NISHIURA SHORE TRACK', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'gravel', hw: 3.2,
+    id: 'sc-nishiura', name: 'NISHIURA SHORE LANE', jp: '西浦浜道', from: 'port-nishiura', to: 'minato', surface: 'asphalt', hw: 3.2,
     points: [[-3720, 1750], [-3560, 1690], [-3400, 1640], [-3260, 1615], [-3176, 1660], [-3116, 1699]],
     elev: [[0, 1.8], [640, 13.1]],
     why: 'second way out of NISHIURA fishing port to MINATO-DORI',
-  },
-  {
-    id: 'sc-kiri3', name: 'KIRI CHUTE', jp: '霧の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    chute: true, maxGrade: 0.24,
-    bumps: [{ at: [-2614.0, 727.0], height: 1.5, half: 13 }],
-    points: [[-2630.0, 968.3], [-2548.2, 886.0], [-2641.9, 800.7], [-2588.0, 659.1]],
-    elev: [[0, 71.0], [114, 89.0], [239, 108.8], [391, 131.1]],
-    why: 'cuts straight across the first three hairpins of KUROSHIO PASS',
-  },
-  {
-    id: 'sc-kasumi', name: 'KASUMI CHUTE', jp: '霞の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    chute: true, maxGrade: 0.24,
-    bumps: [{ at: [-2408.0, -851.0], height: 1.5, half: 13 }],
-    points: [[-2448.0, -594.2], [-2422.0, -761.5], [-2396.0, -928.7]],
-    elev: [[0, 222.5], [104, 238.0], [194, 249.0], [339, 265.0]],
-    why: 'drops straight across the upper hairpins east of KASUMI TUNNEL',
-  },
-  {
-    id: 'sc-yuki1', name: 'YUKI UPPER CHUTE', jp: '雪の上直下', from: 'shiramine', to: 'shiramine', surface: 'gravel', hw: 3.2,
-    chute: true, snow: true, maxGrade: 0.24,
-    bumps: [{ at: [-3007.5, -1934.9], height: 1.5, half: 13 }],
-    points: [[-2965.0, -1834.3], [-3080.0, -1904.7], [-2935.0, -1965.0], [-3070.0, -2028.7], [-2945.0, -2089.3], [-3072.0, -2151.4]],
-    elev: [[0, 317.1], [135, 297.6], [292, 281.7], [441, 263.2], [580, 248.6], [722, 232.0]],
-    why: 'cuts across the upper snow hairpins of SHIRAMINE PASS',
-  },
-  {
-    id: 'sc-yuki2', name: 'YUKI LOWER CHUTE', jp: '雪の下直下', from: 'shiramine', to: 'shiramine', surface: 'gravel', hw: 3.2,
-    chute: true, snow: true, maxGrade: 0.24,
-    bumps: [{ at: [-3012.5, -2236.2], height: 1.5, half: 13 }],
-    points: [[-2992.0, -2145.7], [-3080.0, -2203.8], [-2945.0, -2268.5], [-3070.0, -2326.7], [-2925.0, -2389.8], [-3045.0, -2451.8]],
-    elev: [[0, 237.7], [106, 225.8], [255, 206.8], [393, 190.6], [551, 176.3], [686, 157.7]],
-    why: 'cuts across the lower snow hairpins of SHIRAMINE PASS',
-  },
-  {
-    id: 'sc-kaze2', name: 'KAZE CHUTE', jp: '風の直下', from: 'kuro', to: 'kuro', surface: 'gravel', hw: 3.2,
-    chute: true, maxGrade: 0.24,
-    bumps: [{ at: [987.8, -2731.6], height: 1.5, half: 13 }],
-    points: [[925.0, -2768.2], [1050.5, -2695.0], [1117.3, -2637.0], [1242.0, -2692.2]],
-    elev: [[0, 125.4], [145, 112.8], [234, 105.1], [370, 87.9]],
-    why: 'cuts across the east hairpins of KUROSHIO PASS above the pits',
-  },
-  {
-    id: 'sc-dam1', name: 'DAM CHUTE', jp: 'ダム直下', from: 'dam', to: 'dam', surface: 'gravel', hw: 3.2,
-    chute: true, maxGrade: 0.24,
-    bumps: [{ at: [-810.0, -2021.5], height: 1.5, half: 13 }],
-    points: [[-802.4, -2127.9], [-725.0, -2083.6], [-895.0, -1959.3], [-788.0, -1876.8]],
-    elev: [[0, 204.0], [89, 192.0], [300, 154.0], [435, 126.0]],
-    why: 'cuts leg by leg across the upper switchbacks of DAM ROAD',
   },
   {
     id: 'sugi-upper', name: 'SUGI GORGE', jp: '杉沢', from: 'sc-ryoshi', to: 'sugi-sawa', surface: 'gravel', hw: 4, ford: true,
@@ -1018,6 +811,187 @@ export const SHORTCUTS = [
     points: [[-2752, -2562], [-2765, -2526], [-2815, -2505], [-2875, -2486], [-2958, -2468]],
     elev: [[0, 148.58], [38, 149.0], [92, 149.2], [155, 149.4], [240, 151.4]],
     why: 'along the north bank of OKU RIVER up to SHIRAMINE PASS',
+  },
+];
+
+/**
+ * Stone steps on the passes and pedestrian passages through town blocks, found by tools/walksearch.mjs.
+ * @type {{
+ *   id: string, name: string, jp: string, walk: 'steps' | 'lane', cls: 'forest' | 'street',
+ *   style: 'ishidan' | 'alpine' | 'ryumon' | 'hanbit' | 'hanamachi' | 'tala' | 'shiosai' | 'machi',
+ *   place: string, from: string, to: string, points: number[][], saves?: number, why?: string
+ * }[]}
+ */
+export const WALKS = [
+  // Pass steps (10)
+  {
+    id: 'walk-kaede', name: 'KAEDE VALLEY STEPS', jp: '楓谷石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'tani', to: 'kaede', saves: 2556,
+    points: [[648.5, -903.1], [628.7, -930.8], [608.8, -958.5]],
+    why: 'climbs straight from TANI valley to KAEDE LINE above the river bend',
+  },
+  {
+    id: 'walk-sora', name: 'SORA CLIFF STEPS', jp: '空崖石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'sora', to: 'sora', saves: 997,
+    points: [[-2934.6, -329.3], [-2950.0, -257.2], [-2965.5, -185.1]],
+    why: 'cuts straight across the west loop of SORA DOWNHILL',
+  },
+  {
+    id: 'walk-yama', name: 'YAMA RIDGE STEPS', jp: '山麓石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'yama', to: 'sora', saves: 838,
+    points: [[-2063.3, 185.7], [-2046.1, 227.7], [-2029.0, 269.7]],
+    why: 'links YAMA RIDGE ROAD and lower SORA DOWNHILL across the hillside',
+  },
+  {
+    id: 'walk-kaze', name: 'KAZE HAIRPIN STEPS', jp: '風見石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'kuro', to: 'kuro', saves: 429,
+    points: [[1027.4, -2845.8], [1100.7, -2847.3], [1174.0, -2848.8]],
+    why: 'cuts across the east hairpins of TOUGE PASS',
+  },
+  {
+    id: 'walk-kasumi', name: 'KASUMI PASS STEPS', jp: '霞峠石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'kuro', to: 'sora', saves: 1077,
+    points: [[-2573.9, -745.7], [-2623.8, -744.3], [-2673.6, -742.9]],
+    why: 'joins the upper hairpins of TOUGE PASS to SORA DOWNHILL',
+  },
+  {
+    id: 'walk-kiri', name: 'KIRI SHRINE STEPS', jp: '霧社石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'kuro', to: 'kuro', saves: 354,
+    points: [[-2525.7, 888.3], [-2530.7, 833.5], [-2535.6, 778.7]],
+    why: 'climbs directly between the lower hairpins of TOUGE PASS',
+  },
+  {
+    id: 'walk-dam-upper', name: 'DAM UPPER STEPS', jp: 'ダム上石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'dam', to: 'dam', saves: 320,
+    points: [[-958.0, -2162.1], [-965.0, -2111.0], [-902.0, -2039.4]],
+    why: 'cuts across the upper switchbacks of DAM ROAD with a gentle bend',
+  },
+  {
+    id: 'walk-dam-lower', name: 'RESERVOIR STEPS', jp: '貯水池石段', walk: 'steps', cls: 'forest',
+    style: 'ishidan', place: 'pass', from: 'dam', to: 'dam', saves: 227,
+    points: [[-853.3, -1760.4], [-859.8, -1702.5], [-866.4, -1644.6]],
+    why: 'drops straight down the lower switchbacks above KUROSHIO DAM',
+  },
+  {
+    id: 'walk-shiramine-top', name: 'SHIRAMINE SUMMIT STEPS', jp: '白峰頂階段', walk: 'steps', cls: 'forest',
+    style: 'alpine', place: 'pass', from: 'shiramine', to: 'shiramine', saves: 227,
+    points: [[-3002.5, -1800.6], [-3031.0, -1851.9], [-3059.5, -1903.1]],
+    why: 'log-edged alpine steps across the top snow bend of SHIRAMINE PASS',
+  },
+  {
+    id: 'walk-shiramine-low', name: 'SHIRAMINE SNOW STEPS', jp: '白峰雪階段', walk: 'steps', cls: 'forest',
+    style: 'alpine', place: 'pass', from: 'shiramine', to: 'shiramine', saves: 208,
+    points: [[-2948.0, -2268.8], [-2970.0, -2300.8], [-2992.0, -2332.8]],
+    why: 'log-edged alpine steps straight across the lower snow hairpins of SHIRAMINE PASS',
+  },
+  // Town passages (18: 2 in each of 9 areas)
+  {
+    id: 'walk-chuo-1', name: 'CHUO ARCADE WALK', jp: '中央通り抜道', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'chuo', from: 'downtown-a10', to: 'downtown-a11', saves: 136,
+    points: [[-2380.9, 2184.4], [-2360.7, 2226.9], [-2340.5, 2269.4]],
+    why: 'mid-block paved passage in west MINATO CHUO',
+  },
+  {
+    id: 'walk-chuo-2', name: 'CHUO CROSS WALK', jp: '中央横丁', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'chuo', from: 'downtown-a11', to: 'x-33', saves: 71,
+    points: [[-1992.7, 2116.4], [-1970.4, 2167.6], [-1948.2, 2218.9]],
+    why: 'through-block passage crossing downtown-a12 in east MINATO CHUO',
+  },
+  {
+    id: 'walk-midtown-1', name: 'FURUMACHI CROSS WALK', jp: '古町抜道', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'midtown', from: 'oldtown-a25', to: 'oldtown-a27', saves: 48,
+    points: [[-2779.5, 2204.3], [-2784.7, 2272.0], [-2789.9, 2339.7]],
+    why: 'mid-block passage crossing oldtown-a26 in central FURUMACHI',
+  },
+  {
+    id: 'walk-midtown-2', name: 'FURUMACHI WEST WALK', jp: '古町西小路', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'midtown', from: 'oldtown-a24', to: 'oldtown-a25', saves: 84,
+    points: [[-2986.5, 2121.3], [-2987.5, 2152.7], [-2988.6, 2184.2]],
+    why: 'short brick passage linking north FURUMACHI streets',
+  },
+  {
+    id: 'walk-harbor-1', name: 'HARBOR QUAY WALK', jp: '埠頭抜道', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'harbor', from: 'port-a40', to: 'port-a42', saves: 159,
+    points: [[-2570.3, 2732.9], [-2563.4, 2796.4], [-2556.5, 2860.0]],
+    why: 'east block passage across KUROSHIO PORT warehouses',
+  },
+  {
+    id: 'walk-harbor-2', name: 'PORT WAREHOUSE WALK', jp: '倉庫小路', walk: 'lane', cls: 'street',
+    style: 'machi', place: 'harbor', from: 'port-a42', to: 'x-22', saves: 148,
+    points: [[-2725.7, 2876.7], [-2717.7, 2814.0], [-2709.6, 2751.4]],
+    why: 'central block passage in KUROSHIO PORT',
+  },
+  {
+    id: 'walk-ryumon-1', name: 'RYUMON LANTERN WALK', jp: '龍門提灯小路', walk: 'lane', cls: 'street',
+    style: 'ryumon', place: 'ryumon', from: 'oldtown-a26', to: 'oldtown-a27', saves: 73,
+    points: [[-2520.5, 2302.5], [-2520.8, 2333.4], [-2521.1, 2364.3]],
+    why: 'north lantern-hung passage through RYUMON quarter',
+  },
+  {
+    id: 'walk-ryumon-2', name: 'RYUMON SOUTH WALK', jp: '龍門南小路', walk: 'lane', cls: 'street',
+    style: 'ryumon', place: 'ryumon', from: 'oldtown-a30', to: 'oldtown-a32', saves: 67,
+    points: [[-2635.9, 2530.5], [-2636.5, 2568.2], [-2637.1, 2605.8]],
+    why: 'south red-railed passage through RYUMON quarter',
+  },
+  {
+    id: 'walk-hanbit-1', name: 'HANBIT NEON WALK', jp: '한빛네온길', walk: 'lane', cls: 'street',
+    style: 'hanbit', place: 'hanbit', from: 'downtown-a9', to: 'downtown-a10', saves: 91,
+    points: [[-1850.3, 1847.2], [-1832.4, 1889.7], [-1814.5, 1932.2]],
+    why: 'west painted passage under string lights in HANBIT',
+  },
+  {
+    id: 'walk-hanbit-2', name: 'HANBIT MURAL WALK', jp: '한빛벽화길', walk: 'lane', cls: 'street',
+    style: 'hanbit', place: 'hanbit', from: 'downtown-b7', to: 'downtown-b8', saves: 61,
+    points: [[-1677.3, 1815.0], [-1626.3, 1793.9], [-1575.4, 1772.8]],
+    why: 'east painted passage in HANBIT quarter',
+  },
+  {
+    id: 'walk-hanamachi-1', name: 'HANAMACHI BAMBOO WALK', jp: '花街竹小路', walk: 'lane', cls: 'street',
+    style: 'hanamachi', place: 'hanamachi', from: 'oldtown-b13', to: 'oldtown-b14', saves: 85,
+    points: [[-3239.3, 2361.0], [-3192.0, 2361.2], [-3144.7, 2361.4]],
+    why: 'dark-stone passage lined with bamboo fences in HANAMACHI',
+  },
+  {
+    id: 'walk-hanamachi-2', name: 'HANAMACHI LANTERN WALK', jp: '花街行灯小路', walk: 'lane', cls: 'street',
+    style: 'hanamachi', place: 'hanamachi', from: 'oldtown-a31', to: 'x-39', saves: 40,
+    points: [[-3189.4, 2581.2], [-3195.0, 2623.1], [-3200.6, 2665.1]],
+    why: 'south passage crossing oldtown-a33 in HANAMACHI',
+  },
+  {
+    id: 'walk-tala-1', name: 'TALA HILL STEPS', jp: 'タラ坂階段', walk: 'steps', cls: 'street',
+    style: 'tala', place: 'tala', from: 'hama', to: 'tala-ave', saves: 83,
+    points: [[-1950.7, 2639.1], [-1996.8, 2599.7], [-2043.0, 2560.4]],
+    why: 'concrete hill steps crossing tala-3 from HAMA to TALA AVENUE',
+  },
+  {
+    id: 'walk-tala-2', name: 'TALA BUNTING WALK', jp: 'タラ路地抜道', walk: 'lane', cls: 'street',
+    style: 'tala', place: 'tala', from: 'tala-9', to: 'x-27', saves: 136,
+    points: [[-2169.4, 2709.2], [-2195.7, 2770.6], [-2221.9, 2831.9]],
+    why: 'bunting-hung shortcut from west TALA down toward the port road',
+  },
+  {
+    id: 'walk-gyoko-1', name: 'GYOKO HARBOR STEPS', jp: '漁港坂階段', walk: 'steps', cls: 'street',
+    style: 'shiosai', place: 'gyoko', from: 'gyoson-b61', to: 'gyoson-b62', saves: 57,
+    points: [[1598.5, -1225.5], [1646.1, -1196.4], [1693.8, -1167.4]],
+    why: 'seaside steps crossing gyoson-a66 in GYOKO FISHING TOWN',
+  },
+  {
+    id: 'walk-gyoko-2', name: 'GYOKO SLOPE STEPS', jp: '漁港石段', walk: 'steps', cls: 'street',
+    style: 'shiosai', place: 'gyoko', from: 'gyoson-a66', to: 'gyoson-a67', saves: 61,
+    points: [[1546.0, -1196.0], [1542.0, -1165.7], [1538.1, -1135.3]],
+    why: 'white-and-blue coastal steps down west GYOKO FISHING TOWN',
+  },
+  {
+    id: 'walk-resort-1', name: 'HOSHI PROMENADE WALK', jp: '星島海浜小路', walk: 'lane', cls: 'street',
+    style: 'shiosai', place: 'resort', from: 'hoshi-oki', to: 'resort-a87', saves: 97,
+    points: [[3424.7, 1376.9], [3415.9, 1433.0], [3407.0, 1489.2]],
+    why: 'resort coastal walkway from HOSHI AVENUE into HOSHI RESORT',
+  },
+  {
+    id: 'walk-resort-2', name: 'HOSHI HEIGHTS STEPS', jp: '星島高台階段', walk: 'steps', cls: 'street',
+    style: 'shiosai', place: 'resort', from: 'x-30', to: 'x-56', saves: 154,
+    points: [[3285.0, 2019.9], [3257.9, 2003.9], [3230.8, 1988.0]],
+    why: 'white-and-blue steps climbing the terrace of HOSHI HEIGHTS',
   },
 ];
 
@@ -1520,7 +1494,7 @@ const PITS = /** @type {[string, ...[number, number, string][]][]} */ ([
   ['c1-r', [2129.5, -1123.3, 'l'], [494.8, 1097.8, 'l'], [-3130.2, 2751.4, 'l']],
   ['chuo', [-1795.4, 1713.8, 'r']],
   ['umi', [2107.9, 1207.5, 'r']],
-  ['dam', [-883.6, -1767, 'r']],
+  ['dam', [-942.5, -1971.9, 'r']],
   ['shima', [3501.1, 882.2, 'l']],
 ]);
 // TALA's hideout by the beach under its port's road, and its hiding spots, cut out of the rows of houses. Their lots are

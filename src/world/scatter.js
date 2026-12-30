@@ -20,6 +20,8 @@ import { placeGreenery } from './greenery.js';
 import { POLE_LAMP, placePoles } from './poles.js';
 import { placeGuideSigns } from './guide-signs.js';
 import { placeFences } from './fences.js';
+import { placeWalks } from './walks.js';
+import { walkMouthSpans } from './junctions.js';
 import { hidesBreaker, placeBreakers } from './breakers.js';
 import { SKIRT, ELEVATED, BORE, SINK } from './roads.js';
 import { CLEARANCE_MIN, LOW_SLAB, SLAB_DROP } from './river-bridges.js';
@@ -303,7 +305,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   // Last of all that is built, since they look for free ground and take houses away.
   if (placeWonders && isles) isles.wonders = placeWonders(ground, buildings, { circles, boxes, solidBoxes, lights });
   if (kuroshio) placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signals, vending);
-  if (!kuroshio) vending = filterVending(vending, buildings, ground, boxes, lights);
+  // On Kuroshio once more: the quarters above took houses away from behind some machines.
+  vending = filterVending(vending, buildings, ground, boxes, lights);
   for (const b of buildings) {
     if (b.kind === 'parking' || b.kind === 'garden') continue;
     if (b.kind === 'yard') {
@@ -324,6 +327,13 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     }
     if (isHome(b)) solidBoxes.push(...homeBoxes(b));
     else solidBoxes.push({ x: b.x, z: b.z, hx: b.w / 2, hz: b.d / 2, yaw: b.yaw, y0: b.y - (b.plinth || 0), y1: b.y + b.h });
+  }
+  const walks = placeWalks(ground);
+  if (walks.walks.length) {
+    boxes.push(...walks.boxes);
+    solidBoxes.push(...walks.boxes);
+    lights.push(...walks.lights);
+    if (harbors) harbors.clutter.push(...walks.clutter);
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || !!isles?.covers(x, z) || !!isles?.wonders?.some((e) => {
@@ -359,7 +369,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   placeBoreColliders(ground, boxes);
   for (const b of fenceBoxes) boxes.push(b);
   footOverBores(ground, [...circles, ...boxes]);
-  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, screen, waterside, landforms, okuyama, resort, fences, breakers, deadEnds, clutter: harbors?.clutter || [], lights, circles, boxes };
+  return { lamps, guides, poles, vending, stations, buildings, trees, bridges, highway, greenery, fields, landmarks, harbors, screen, waterside, landforms, okuyama, resort, fences, walks, breakers, deadEnds, clutter: harbors ? harbors.clutter : walks.clutter, lights, circles, boxes };
 }
 
 /** What stands on the mountain over a bore gets a foot: without one a tree's trunk is solid down to the road under it. @param {Ground} ground @param {(Box | Circle)[]} things */
@@ -1232,10 +1242,11 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
   };
   const checks = makeLampChecks(ground, buildings, signals, vending);
   const { hitsVending, hitsBuildingOrDoor, hitsSignal, sightLots, inAnyFlat, inAnyRunIn, clearRoadOnly } = checks;
+  const walkSpans = walkMouthSpans(ground.roads.roads);
   const spansByRoad = new Map();
   const spansOf = (road) => {
     let s = spansByRoad.get(road);
-    if (!s) spansByRoad.set(road, (s = mergeSpans(ground.junctionSpans.get(road) || [], road.path.length)));
+    if (!s) spansByRoad.set(road, (s = mergeSpans([...(ground.junctionSpans.get(road) || []), ...(walkSpans.get(road) || [])], road.path.length)));
     return s;
   };
   /** @type {Map<import('./roads.js').Road, number[]>} */
@@ -1460,7 +1471,7 @@ export function placeLamps(ground, lights, circles, buildings, signals, vending 
     const jY = j.arms[0].road.heightAt(j.arms[0].s);
     if (litAt(j.x, jY, j.z)) continue;
     const candidates = j.arms
-      .filter((a) => a.road.def.cls !== 'forest' && a.road.def.cls !== 'mountain' && !a.road.def.spur && !a.road.def.tight)
+      .filter((a) => a.road.def.cls !== 'forest' && a.road.def.cls !== 'mountain' && !a.road.def.spur && !a.road.def.tight && !a.road.walkKind)
       .sort((a, b) => (a.road.def.cls === 'arterial' ? 0 : 1) - (b.road.def.cls === 'arterial' ? 0 : 1));
     for (const arm of candidates) {
       const road = arm.road;

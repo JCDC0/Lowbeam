@@ -22,6 +22,7 @@ import { buildBores } from './build-bores.js';
 import { BORE_DARK, boreEyeAdapt, boreLightFactor, collectBoreLights } from './bores.js';
 import { buildHighway } from './build-highway.js';
 import { buildFences, fencePieces } from './build-fences.js';
+import { WalksView } from './build-walks.js';
 import { modelKey, packMap, readMap, writeMap } from './world-cache.js';
 import { buildLaybys } from './build-laybys.js';
 import { BreakerView } from './breaker-view.js';
@@ -177,6 +178,10 @@ export class World {
     const roads = buildRoads(w.ground, w.grid, w.scatter.deadEnds);
     w.add(roads);
     w.groundChunks.push(...roads.userData.chunks);
+    if (w.scatter.walks?.walks.length) {
+      w.walks = new WalksView(w.scatter.walks, w.grid);
+      w.root.add(w.walks.group);
+    }
     w.addCut(buildBridges(w.scatter.bridges, w.ground, w.grid));
     const highway = buildHighway(w.scatter.highway, w.grid);
     w.add(highway);
@@ -358,6 +363,8 @@ export class World {
     this.streetLife = null;
     /** @type {WatersideView | null} */
     this.waterside = null;
+    /** @type {WalksView | null} */
+    this.walks = null;
     /** @type {LandformsView | null} */
     this.landforms = null;
     /** @type {ReturnType<typeof buildTemple> | null} */
@@ -566,6 +573,7 @@ export class World {
     this.okuyama?.update(camera, this.look);
     this.waters?.update(camera, this.look);
     this.landforms?.update(camera, this.look);
+    this.walks?.update(camera);
     this.resort?.update(camera);
     this.isles?.update(camera);
     if (this.shadows.on) this.shadows.update(camera, this.look.lightDir, reach ? this.ground.at(p.x, p.z).h : focus?.y ?? p.y, reach);

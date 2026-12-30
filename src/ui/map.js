@@ -129,6 +129,7 @@ export function mapDataOf(world) {
         jp: r.def?.jp || AREA_JP[name] || '',
         cls,
         surface: r.surface,
+        walk: r.walkKind || undefined,
         points,
         gravel: isRally,
         hw: r.hw,
@@ -355,7 +356,7 @@ export class MapScreen {
 
     this.data = null;
     /** @type {Record<import('./map-view.js').RoadDrawClass, (import('./map-view.js').RoadCell & { path?: Path2D | null })[]>} */
-    this.cellsByClass = { street: [], dirt: [], avenue: [], ramp: [], expressway: [] };
+    this.cellsByClass = { street: [], dirt: [], walk: [], avenue: [], ramp: [], expressway: [] };
     /** @type {(import('./map-view.js').RoadCell & { path?: Path2D | null })[]} */
     this.liftedCells = [];
     /** @type {(import('./map-view.js').RoadCell & { path?: Path2D | null })[]} */
@@ -641,7 +642,7 @@ export class MapScreen {
 
   /** Builds per-class 1 km `Path2D` buckets, road labels, fallback water paths and legend list. */
   buildVectors() {
-    this.cellsByClass = { street: [], dirt: [], avenue: [], ramp: [], expressway: [] };
+    this.cellsByClass = { street: [], dirt: [], walk: [], avenue: [], ramp: [], expressway: [] };
     this.liftedCells = [];
     this.boreCells = [];
     if (!this.data) return;
@@ -661,6 +662,9 @@ export class MapScreen {
     this.legend = [...legendKinds(this.data.pois || []), { kind: 'job', label: 'COURIER JOB' }, { kind: 'weapon', label: 'WEAPON CASE' }];
     if ((this.data.pois || []).some((p) => p?.kind === 'hide') && !this.legend.some((item) => item.kind === 'hide')) {
       this.legend.push({ kind: 'hide', label: 'HIDING SPOT' });
+    }
+    if (this.cellsByClass.walk.length && !this.legend.some((item) => item.kind === 'steps')) {
+      this.legend.push({ kind: 'steps', label: 'STEPS' });
     }
     this.waterPaths = this.buildWaterPaths();
     this.previewKey = '';
@@ -1716,18 +1720,21 @@ export class MapScreen {
       if (!list.length) continue;
       const fillPx = roadWidthPx(style.widthM, z);
       const fillW = fillPx / z;
-      const caseW = (fillPx + 2.2) / z;
+      const caseW = (fillPx + (style.dotted ? 1.4 : 2.2)) / z;
 
       g.strokeStyle = style.casing;
       g.lineWidth = caseW;
-      if (g.setLineDash) g.setLineDash([]);
+      if (g.setLineDash) g.setLineDash(style.dotted ? [2 / z, 4.5 / z] : []);
       for (const cell of list) strokeCell(g, cell, view);
 
       g.strokeStyle = style.color;
       g.lineWidth = fillW;
-      if (style.dashed && g.setLineDash) g.setLineDash([6 / z, 4 / z]);
+      if (g.setLineDash) {
+        if (style.dotted) g.setLineDash([2 / z, 4.5 / z]);
+        else if (style.dashed) g.setLineDash([6 / z, 4 / z]);
+      }
       for (const cell of list) strokeCell(g, cell, view);
-      if (style.dashed && g.setLineDash) g.setLineDash([]);
+      if ((style.dashed || style.dotted) && g.setLineDash) g.setLineDash([]);
     }
 
     const lifted = visibleCells(this.liftedCells, view, view.lens ? 200 : 12);
@@ -2134,6 +2141,21 @@ export function drawPoiIcon(g, kind, px, py, brand) {
     g.moveTo(-3.6, 0.4);
     g.lineTo(3.6, 0.4);
     g.stroke();
+    g.restore();
+    return;
+  }
+  if (kind === 'steps') {
+    g.save();
+    g.translate(px, py);
+    g.strokeStyle = '#dce6f2';
+    g.lineWidth = 2.2;
+    g.lineCap = 'round';
+    if (g.setLineDash) g.setLineDash([1.6, 3.6]);
+    g.beginPath();
+    g.moveTo(-7, 0);
+    g.lineTo(7, 0);
+    g.stroke();
+    if (g.setLineDash) g.setLineDash([]);
     g.restore();
     return;
   }

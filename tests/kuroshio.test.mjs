@@ -252,10 +252,14 @@ test('touge has 11 hairpins by its own count with radius 12 to 20 m', () => {
   assert.equal(hairpins.length, 11, `expected 11 hairpins, got ${hairpins.length}`);
 });
 
-test('42 gravel shortcuts all meet asphalt at both ends', () => {
+test('11 kept shortcuts (3 gravel tracks, 8 paved lanes) all meet another road at both ends', () => {
   const shortcuts = g.roads.roads.filter((r) => /** @type {any} */ (r.def).shortcut);
-  assert.equal(shortcuts.length, 42, `expected 42 shortcuts, got ${shortcuts.length}`);
-  for (const sc of shortcuts) assert.equal(sc.surface, 'gravel', `${sc.id} must be gravel`);
+  const keptGravel = new Set(['sc-kohan', 'sc-kohama', 'sc-ryoshi']);
+  assert.equal(shortcuts.length, 11, `expected 11 shortcuts, got ${shortcuts.length}`);
+  for (const sc of shortcuts) {
+    const want = keptGravel.has(sc.id) ? 'gravel' : 'asphalt';
+    assert.equal(sc.surface, want, `${sc.id} must be ${want}`);
+  }
   const nearestOther = (sc, sAt) => {
     const q = sc.path.sample(sAt);
     let best = null;
@@ -286,7 +290,7 @@ test('5 jumps on the roads and one in the yard of every long track, with clear r
     }
   }
   console.log(`jumps (${jumps.length}):`, jumps);
-  assert.equal(jumps.length, 25, `expected 25 jumps, got ${jumps.length}`);
+  assert.equal(jumps.length, 10, `expected 10 jumps, got ${jumps.length}`);
 });
 
 test('at least 60 percent of kuroshio has open sea within 250 m on the sea side', () => {
@@ -961,11 +965,10 @@ test('18 lay-by spots keep cars 0.6 m off lanes and three pull out behind a 40 m
 });
 
 test('most crossings have four ways, the ends of the expressway among them, and the main ones have lights', () => {
-  // TALA's alleys grew by themselves: there a lane ends on the next.
-  // Since 0.90.0 a T stays one: what made a crossing of it was a stub that led nowhere.
-  const three = g.junctions.filter((j) => j.arms.length === 3 && !j.arms.some((a) => a.road.def.alley || a.road.def.delta));
+  // TALA's alleys and the 8 paved farm/port shortcut lanes end on main roads as T junctions.
+  const three = g.junctions.filter((j) => j.arms.length === 3 && !j.arms.some((a) => a.road.def.alley || a.road.def.delta || /** @type {any} */ (a.road.def).shortcut));
   assert.ok(three.length / g.junctions.length < 0.18, `${three.length} of ${g.junctions.length} junctions are three-way`);
-  const dark = g.junctions.filter((j) => !j.arms.some((a) => a.road.def.alley || a.road.def.delta) && !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
+  const dark = g.junctions.filter((j) => !j.arms.some((a) => a.road.def.alley || a.road.def.delta || a.road.def.walk || /** @type {any} */ (a.road.def).shortcut) && !net.nodes.some((n) => Math.hypot(n.x - j.x, n.z - j.z) < 26));
   assert.ok(dark.length <= 40, `${dark.length} junctions without lights`);
   for (const j of dark) assert.ok(j.arms.every((a) => a.road.def.cls === 'street') || j.arms.length === 3, `no lights at ${Math.round(j.x)}, ${Math.round(j.z)}`);
   for (const id of ['c1-f', 'c1-r']) {

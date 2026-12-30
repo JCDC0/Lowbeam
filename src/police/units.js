@@ -136,5 +136,8 @@ export const canTakeChute = (kind) => Boolean(kind && (kind.rams || kind.id === 
 /** False for a police truck as wide as a lane of an alley (the Rhino): it would shut the player in there. @param {Kind} kind */
 export const canTakeAlley = (kind) => !(kind && isUnit(kind) && kind.width >= 2 && kind.height > 1.5);
 
-/** Whether a car kind may turn into a road, by what the road is. Civilians, racers and cruisers stay out of fords. @param {Kind} kind @param {{ chute?: boolean, alley?: boolean, ford?: boolean }} def */
-export const mayTake = (kind, def) => (!def.chute || canTakeChute(kind)) && (!def.alley || canTakeAlley(kind)) && (!def.ford || canTakeChute(kind));
+/** True for racers and police units at most 2 m wide and 2,200 kg (excludes Rhino and civilians). @param {Kind} kind */
+export const canTakeWalk = (kind) => Boolean(kind && (kind.id.startsWith('rv-') || (isUnit(kind) && kind.width <= 2 && kind.mass <= 2200)));
+
+/** Whether a car kind may turn into a road, by what the road is. Civilians, racers and cruisers stay out of fords. @param {Kind} kind @param {{ chute?: boolean, alley?: boolean, ford?: boolean, walk?: number | string }} def */
+export const mayTake = (kind, def) => (!def.chute || canTakeChute(kind)) && (!def.alley || canTakeAlley(kind)) && (!def.ford || canTakeChute(kind)) && (typeof def.walk !== 'string' || canTakeWalk(kind));

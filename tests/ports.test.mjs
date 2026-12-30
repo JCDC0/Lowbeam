@@ -79,7 +79,7 @@ test('new ports have two ways out, grades <= 9 %, T junctions >= 45 deg, and TAL
     const exit = ground.roads.byId.get(p.exit);
     assert.ok(road && exit, `${p.id} missing road or exit`);
     assert.equal(road.hw, 6, `${p.road} hw`);
-    assert.equal(exit.surface, 'gravel', `${p.exit} must be gravel`);
+    assert.equal(exit.surface, 'asphalt', `${p.exit} is paved since 0.92.0`);
     assert.ok(net.byRoad.get(p.road)?.length > 0, `${p.road} reachable in TrafficNet`);
 
     for (const r of [road, exit]) {

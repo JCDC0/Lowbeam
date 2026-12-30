@@ -1226,6 +1226,119 @@ function buildLantern() {
   ];
 }
 
+/** Builds the 3 parts of a 1 m Japanese flexible rubber pedestrian bollard with reflective rings. */
+function buildBollard() {
+  const base = new MeshBuilder();
+  lathePart(base, 's', [
+    [0, 0], [0.098, 0], [0.094, 0.032], [0.068, 0.048], [0.052, 0.08], [0, 0.08],
+  ], 10, (seg) => (seg < 2 ? 0x22242a : 0x32363e));
+
+  const lower = new MeshBuilder();
+  lathePart(lower, 's', [
+    [0, 0.07], [0.042, 0.07], [0.04, 0.41],
+    [0.042, 0.415], [0.042, 0.515], [0.039, 0.52], [0.038, 0.58], [0, 0.58],
+  ], 10, (seg) => (seg === 2 || seg === 3 ? 0xf2f4f0 : 0xdc581e));
+
+  const upper = new MeshBuilder();
+  lathePart(upper, 's', [
+    [0, 0.58], [0.038, 0.58], [0.038, 0.68],
+    [0.041, 0.685], [0.041, 0.8], [0.037, 0.805],
+    [0.036, 0.96], [0.026, 0.992], [0, 1.0],
+  ], 10, (seg) => (seg === 2 || seg === 3 ? 0xf2f4f0 : seg >= 6 ? 0xba4214 : 0xdc581e));
+
+  return [
+    finishPart(base, null, 40),
+    finishPart(lower, null, 45),
+    finishPart(upper, null, 45),
+  ];
+}
+
+/** Builds the 5 parts of a street planter box with cedar-trimmed trough and three evergreen shrubs. */
+function buildPlanter() {
+  const trough = new MeshBuilder();
+  trough.setColor(0x524c46);
+  chamferBox(trough, 's', 0, 0.04, 0, 0.86, 0.08, 0.46, 0.014, { top: true, bottom: true });
+  trough.setColor(0x8c7b68);
+  chamferBox(trough, 's', 0, 0.22, 0, 0.92, 0.3, 0.52, 0.02, { top: true, bottom: true });
+  trough.setColor(0x6c5e4e);
+  for (const sx of [-0.465, 0.465]) {
+    chamferBox(trough, 's', sx, 0.22, 0, 0.025, 0.26, 0.46, 0.006, { top: true, bottom: true });
+  }
+
+  const rim = new MeshBuilder();
+  rim.setColor(0x765536);
+  chamferBox(rim, 's', 0, 0.39, 0.25, 0.96, 0.055, 0.06, 0.012, { top: true, bottom: true });
+  chamferBox(rim, 's', 0, 0.39, -0.25, 0.96, 0.055, 0.06, 0.012, { top: true, bottom: true });
+  chamferBox(rim, 's', -0.45, 0.39, 0, 0.06, 0.055, 0.44, 0.012, { top: true, bottom: true });
+  chamferBox(rim, 's', 0.45, 0.39, 0, 0.06, 0.055, 0.44, 0.012, { top: true, bottom: true });
+  rim.setColor(0x3a2c20);
+  chamferBox(rim, 's', 0, 0.365, 0, 0.84, 0.04, 0.44, 0.01, { top: true, bottom: true });
+
+  const makeShrub = (/** @type {number} */ cx, /** @type {number} */ cz, /** @type {number} */ rx, /** @type {number} */ ry, /** @type {number} */ c0, /** @type {number} */ c1, /** @type {number} */ bloom) => {
+    const b = new MeshBuilder();
+    fruit(b, 's', cx, 0.39 + ry * 0.68, cz, rx, ry, rx * 0.86, c0);
+    fruit(b, 's', cx - rx * 0.42, 0.39 + ry * 0.52, cz + rx * 0.28, rx * 0.66, ry * 0.68, rx * 0.62, c1);
+    fruit(b, 's', cx + rx * 0.38, 0.39 + ry * 0.56, cz - rx * 0.24, rx * 0.62, ry * 0.72, rx * 0.58, c1);
+    fruit(b, 's', cx + rx * 0.14, 0.39 + ry * 1.15, cz + rx * 0.08, 0.045, 0.04, 0.045, bloom);
+    return finishPart(b, null, 35);
+  };
+
+  return [
+    finishPart(trough, null, 35),
+    finishPart(rim, null, 35),
+    makeShrub(-0.28, 0.02, 0.2, 0.16, 0x355c2e, 0x457438, 0xd85864),
+    makeShrub(0.02, -0.02, 0.22, 0.19, 0x2d5028, 0x3e6a32, 0xf0e0d4),
+    makeShrub(0.3, 0.02, 0.19, 0.15, 0x3c6632, 0x4d7e3e, 0xe06a78),
+  ];
+}
+
+/** Builds the 4 parts of a wooden sidewalk A-frame shop sign (tate-kanban). */
+function buildAboard() {
+  const makeLeaf = (/** @type {number} */ side) => {
+    const b = new MeshBuilder();
+    const tilt = side * 0.21;
+    const zMid = side * 0.135;
+    b.pushMatrix(new THREE.Matrix4().makeTranslation(0, 0.52, zMid).multiply(new THREE.Matrix4().makeRotationX(tilt)));
+    b.setColor(0x6e4b2b);
+    chamferBox(b, 's', -0.28, 0, 0, 0.048, 1.04, 0.036, 0.008, { top: true, bottom: true });
+    chamferBox(b, 's', 0.28, 0, 0, 0.048, 1.04, 0.036, 0.008, { top: true, bottom: true });
+    chamferBox(b, 's', 0, 0.48, 0, 0.58, 0.052, 0.038, 0.008, { top: true, bottom: true });
+    chamferBox(b, 's', 0, -0.34, 0, 0.58, 0.048, 0.036, 0.008, { top: true, bottom: true });
+    b.setColor(0x1f252a);
+    chamferBox(b, 's', 0, 0.08, 0, 0.52, 0.78, 0.02, 0.004, { top: true, bottom: true });
+    const faceZ = side * 0.013;
+    b.setColor(0xe8d4a2);
+    b.box('s', 0, 0.34, faceZ, 0.4, 0.075, 0.006, { top: true, bottom: true });
+    b.setColor(0xd85838);
+    b.box('s', -0.04, 0.18, faceZ, 0.32, 0.04, 0.006, { top: true, bottom: true });
+    b.setColor(0xeae6da);
+    b.box('s', 0.02, 0.04, faceZ, 0.36, 0.032, 0.006, { top: true, bottom: true });
+    b.box('s', -0.03, -0.09, faceZ, 0.3, 0.032, 0.006, { top: true, bottom: true });
+    b.pop();
+    return finishPart(b, null, 30);
+  };
+
+  const hinge = new MeshBuilder();
+  hinge.setColor(0x52361e);
+  chamferBox(hinge, 's', 0, 1.03, 0, 0.62, 0.042, 0.07, 0.01, { top: true, bottom: true });
+  hinge.setColor(0xb89648);
+  hinge.cylinder('s', -0.18, 1.02, 0, 0.016, 0.08, 6, 'x');
+  hinge.cylinder('s', 0.18, 1.02, 0, 0.016, 0.08, 6, 'x');
+
+  const stay = new MeshBuilder();
+  stay.setColor(0x3a3e44);
+  for (const sx of [-0.27, 0.27]) {
+    rectBar(stay, 's', [sx, 0.34, -0.17], [sx, 0.34, 0.17], 0.018, 0.014);
+  }
+
+  return [
+    makeLeaf(1),
+    makeLeaf(-1),
+    finishPart(hinge, null, 35),
+    finishPart(stay, null, 35),
+  ];
+}
+
 /** @type {Record<string, () => PartTemplate[]>} */
 const BUILDERS = {
   stall: buildStall,
@@ -1247,6 +1360,9 @@ const BUILDERS = {
   bench: buildBench,
   bucket: buildBucket,
   lantern: buildLantern,
+  bollard: buildBollard,
+  planter: buildPlanter,
+  aboard: buildAboard,
 };
 
 /** Cached part templates by clutter kind. @type {Record<string, PartTemplate[]> | null} */

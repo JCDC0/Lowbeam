@@ -20,13 +20,13 @@ import { TOTAL_HIT, batter, breakUp, flatTop, flatten, flattenUnder } from './br
 import { beginManeuver, maxYawRate, stepManeuver } from './maneuver.js';
 import { fitAt, spasmFor } from './spasm.js';
 import { RACER_WEAPONS } from '../weapons/arsenal.js';
-import { DAMAGE, canTakeAlley, canTakeChute, health, mayTake, unitDamage, unitHealthScale } from '../police/units.js';
+import { DAMAGE, canTakeAlley, canTakeChute, canTakeWalk, health, mayTake, unitDamage, unitHealthScale } from '../police/units.js';
 import { ARREST, VIEW_HALF, closingSpeed, stopFor } from '../police/director.js';
 import { BUST_SPEED } from '../race/pursuit.js';
 import { weatherLook } from '../render/weather.js';
 import { TOLLS, WATER_LEVEL } from '../world/layout.js';
 import { BLOCK_PASS_SPEED, FALL, rayToZone } from '../world/breakers.js';
-import { RACE, legsTo } from '../race/street-race.js';
+import { RACE, legsTo, walkShortcut } from '../race/street-race.js';
 
 /** @typedef {import('./net.js').Lane} Lane */
 /** @typedef {import('./net.js').Link} Link */
@@ -58,7 +58,7 @@ import { RACE, legsTo } from '../race/street-race.js';
  *   hop?: import('./tumble.js').Hop | null, hitSide?: number, hitAlong?: number, hitAt?: number[] | null, worn?: number, hostile?: number,
  *   planWait?: number, man?: import('./maneuver.js').Maneuver | null, stuck?: number, backedAt?: number, helping?: Agent | null, helpTime?: number, gentleUntil?: number,
  *   toppled?: { t: number, right: number, from: number, pursuit: Agent['pursuit'], ask: number } | null,
- *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number } | null,
+ *   race?: { id: number, route: import('../race/street-race.js').RaceRoute, at: number, place: number, done: boolean, count?: number, boost?: number, walk?: any, rolledWalks?: Set<string> } | null,
  *   dent?: number[], wheels?: number, totaled?: boolean, slipAt?: number,
  *   stopTimer?: number, stopCooldown?: number,
  *   wayUntil?: number, pushedUntil?: number, pass?: { off: number } | null, nextPass?: number, fan?: number, fanAt?: number,
@@ -145,16 +145,16 @@ const RACE_CROSS_PUSH = 16;
 /** How racers drive: the pace they mean to go, the part of it they cruise at, the side grip and braking they plan bends with (m/s2). */
 const RACER = {
   // Meters per second on each kind of road when it matters: 290, 215, 190, 130 and 125 km/h; in TALA 100 on the avenue and 65 in an alley.
-  pace: { expressway: 80, arterial: 60, mountain: 53, ramp: 36, street: 36, forest: 35 }, tight: 28, alley: 18,
+  pace: { expressway: 80, arterial: 60, mountain: 53, ramp: 36, street: 36, forest: 35 }, tight: 28, alley: 18, walk: 22,
   cruise: 0.68, grip: 13, brake: 9,
 };
 /** How fast a racer means to go: by the road and its own car, not by the limit; flat out in a race, a duel or with the police behind. @param {Agent} a @param {Lane} lane */
 export const racerPace = (a, lane) => {
   const out = a.duel || (a.race && !a.race.done) || a.chase || a.chasedBy != null;
   const own = 0.93 + 0.14 * ((a.id * 0.618) % 1);
-  const { alley, tight } = lane.road.def;
+  const { alley, tight, walk } = lane.road.def;
   const turbo = a.turbo ? a.turbo.factor : 1;
-  return (alley ? RACER.alley : tight ? RACER.tight : RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise) * turbo;
+  return (typeof walk === 'string' ? RACER.walk : alley ? RACER.alley : tight ? RACER.tight : RACER.pace[lane.cls] ?? 45) * own * (out ? 1 : lane.cls === 'expressway' ? 0.8 : RACER.cruise) * turbo;
 };
 /** The clear time a racer asks of a crossing, less the longer it stands there (s); more out of an alley, where it starts from the wall. @param {Agent} a */
 const raceHold = (a) => Math.max(a.race?.route.alley ? 1.6 : 0.8, RACE_YIELD_TIME - 0.5 * (a.still || 0));
@@ -487,6 +487,8 @@ export class TrafficSim {
     this.nextWay = 0;
     /** Per-world-chase ram schedules keyed by chase id. @type {Map<number, { unitId: number | null, lastId: number | null, until: number, nextAt: number }>} */
     this.chaseRam = new Map();
+    /** Last time a street racer in a race entered a walk shortcut, keyed by race id. @type {Map<number, number>} */
+    this.walkTakenAt = new Map();
     /** Strongest player hit (m/s) on a world-chase unit since the last `WorldChases.step`. */
     this.chaseHit = 0;
     this.nextId = 1;
@@ -498,7 +500,7 @@ export class TrafficSim {
     /** @type {WeakMap<import('./net.js').LightNode, Map<number, { lane: Lane, at: number }[]>>} */
     this.crossCache = new WeakMap();
     // A null net makes a sim with no traffic, for testing orders alone.
-    const weights = (net?.lanes ?? []).map((l) => l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7) * (l.road.def.traffic ? QUARTER_DENSITY : 1));
+    const weights = (net?.lanes ?? []).map((l) => (l.road.walkKind ? 0 : l.length * (CLASS_DENSITY[l.cls] ?? 1) * (l.index === 0 ? 1 : 0.7) * (l.road.def.traffic ? QUARTER_DENSITY : 1)));
     this.laneWeights = weights;
     this.weightSum = weights.reduce((a, b) => a + b, 0);
     /**
@@ -511,6 +513,7 @@ export class TrafficSim {
     const q = { x: 0, z: 0, tx: 0, tz: 1, y: 0 };
     (net?.lanes ?? []).forEach((lane, i) => {
       const w = (weights[i] / Math.max(1, lane.length)) * PIECE;
+      if (w <= 0) return;
       for (let s0 = 0; s0 < lane.length; s0 += PIECE) {
         net.sample(lane, Math.min(lane.length, s0 + PIECE / 2), q);
         const key = this.pieceKey(Math.floor(q.x / PIECE_CELL), Math.floor(q.z / PIECE_CELL));
@@ -715,7 +718,7 @@ export class TrafficSim {
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
-      if (lane.road.def.spur || lane.road.def.chute || lane.road.def.ford || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
+      if (lane.road.def.spur || lane.road.def.chute || lane.road.def.ford || lane.road.walkKind || s > (lane.out ?? Infinity) || this.crowded(lane, s, 30)) continue;
       // Nor in a crossing somebody else is driving through.
       if (this.agents.some((o) => o.lane?.road !== lane.road && Math.hypot(o.x - q.x, o.z - q.z) < CROSS_ROOM && Math.abs(o.y - q.y) < 3)) continue;
       const kind = lane.road.def.traffic?.length ? this.pickKindForRoad(lane.cls, lane.road.def.traffic) : this.pickKind(lane.cls);
@@ -782,13 +785,13 @@ export class TrafficSim {
       const lane = pick ? pick.lane : this.pickLane();
       const s = pick ? pick.s : this.rng.next() * lane.length;
       if (this.rallyRoad && lane.road.id === this.rallyRoad) continue;
-      if (lane.road.def.spur || !mayTake(kind, lane.road.def)) continue;
+      if (lane.road.def.spur || lane.road.walkKind || !mayTake(kind, lane.road.def)) continue;
       const q = this.net.sample(lane, s, this._q);
       const d = Math.hypot(q.x - player.x, q.z - player.z);
       if (d < min || d > max) continue;
       // As near as a civilian may appear, no patrol does where the player looks.
       if (this.crowded(lane, s, 30) || (d < SPAWN_MIN && this.watched(q, player))) continue;
-      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST, chutes: canTakeChute(kind), alleys: canTakeAlley(kind), fords: canTakeChute(kind) })) continue;
+      if (reach && !this.net.route(lane, s, goals, { maxCost: reach, uturn: UTURN_COST, chutes: canTakeChute(kind), alleys: canTakeAlley(kind), fords: canTakeChute(kind), walks: canTakeWalk(kind) })) continue;
       const factor = this.rng.range(kind.speed[0], kind.speed[1]);
       const a = /** @type {Agent} */ ({
         id: this.nextId++, kind, paint: this.rng.pick(kind.paint), lane, s, speed: lane.limit * factor * 0.9, factor,
@@ -1207,6 +1210,39 @@ export class TrafficSim {
   chooseRace(a) {
     const race = /** @type {NonNullable<Agent['race']>} */ (a.race);
     const legs = race.route.legs;
+    if (a.lane.road.walkKind) {
+      if (race.walk?.exit) {
+        if (race.walk.exit.kind === 'end' || race.walk.exit.at >= a.lane.length - 1) {
+          a.plan = null;
+          a.end = race.walk.exit;
+        } else {
+          a.plan = race.walk.exit;
+          a.end = null;
+        }
+        return;
+      }
+      const to = legsTo(race.route, race.at);
+      for (const exit of [...a.lane.ends, ...a.lane.mids]) {
+        for (let k = race.at; k < to; k++) {
+          if (exit.lane.road === legs[k].lane.road && exit.lane.dir === legs[k].lane.dir) {
+            if (exit.kind === 'end' || exit.at >= a.lane.length - 1) {
+              a.plan = null;
+              a.end = exit;
+            } else {
+              a.plan = exit;
+              a.end = null;
+            }
+            return;
+          }
+        }
+      }
+      this.chooseEnd(a);
+      return;
+    }
+    if (race.walk) {
+      race.at = Math.max(race.at, race.walk.targetAt);
+      race.walk = null;
+    }
     let idx = Math.min(Math.max(0, race.at), legs.length - 1);
     const to = legsTo(race.route, idx);
     while (idx < to && (legs[idx].lane.road !== a.lane.road || legs[idx].lane.dir !== a.lane.dir)) idx++;
@@ -1220,6 +1256,7 @@ export class TrafficSim {
     a.plan = null;
     if (!next) {
       this.chooseEnd(a);
+      this.maybeRaceWalk(a);
       return;
     }
     const wantRoad = next.lane.road;
@@ -1239,21 +1276,60 @@ export class TrafficSim {
       if (best) {
         a.plan = best;
         a.end = null;
+        this.maybeRaceWalk(a);
         return;
       }
     }
     const end = a.lane.ends.find((e) => e.lane.road === wantRoad && e.lane.dir === wantDir) || null;
     if (end) {
       a.end = end;
+      this.maybeRaceWalk(a);
       return;
     }
     const fallbackMid = a.lane.mids.find((m) => m.lane.road === wantRoad && m.lane.dir === wantDir && m.at >= a.s - 2) || null;
     if (fallbackMid) {
       a.plan = fallbackMid;
       a.end = null;
+      this.maybeRaceWalk(a);
       return;
     }
     this.chooseDefault(a);
+  }
+
+  /**
+   * Offers an approaching walk shortcut to a street racer: taken 1 time in 3 when saving at least
+   * 60 m, and never two cars within 1 second of each other.
+   * @param {Agent} a
+   */
+  maybeRaceWalk(a) {
+    const race = a.race;
+    if (!race || race.done || a.lane.road.walkKind || a.plan?.lane.road.walkKind || a.end?.lane.road.walkKind) return;
+    const rolled = race.rolledWalks ?? (race.rolledWalks = new Set());
+    for (const link of [...a.lane.mids, ...a.lane.ends]) {
+      const walkRoad = link.lane.road;
+      if (!walkRoad.walkKind) continue;
+      const dist = link.at - a.s;
+      if (dist < 10 || dist > 140) continue;
+      const key = `${a.lane.road.id}:${walkRoad.id}`;
+      if (rolled.has(key)) continue;
+      const sc = walkShortcut(race.route, race.at, link);
+      if (!sc) continue;
+      rolled.add(key);
+      if (this.rng.next() >= 1 / 3) continue;
+      const last = this.walkTakenAt.get(race.id) ?? -Infinity;
+      const eta = this.time + dist / Math.max(6, a.speed);
+      if (eta - last < 1.0) continue;
+      const clash = this.agents.some((o) => o !== a && o.race?.id === race.id && o.race.walk && Math.abs((o.race.walk.eta ?? -Infinity) - eta) < 1.0);
+      if (clash) continue;
+      race.walk = { ...sc, eta };
+      if (link.kind === 'end') {
+        a.plan = null;
+        a.end = link;
+      } else {
+        a.plan = link;
+      }
+      return;
+    }
   }
 
   /** @param {Agent} a */
@@ -1261,7 +1337,7 @@ export class TrafficSim {
     a.end = null;
     const isLong = a.kind.length > 12;
     const stay = !!a.kind.stayOnTraffic;
-    const ends = a.lane.ends.filter((e) => (!isLong || !keepsOff(e.lane)) && (!stay || allowsKind(e.lane, a.kind.id)) && mayTake(a.kind, e.lane.road.def));
+    const ends = a.lane.ends.filter((e) => (!isLong || !keepsOff(e.lane)) && (!stay || allowsKind(e.lane, a.kind.id)) && mayTake(a.kind, e.lane.road.def) && (!e.lane.road.walkKind || a.pursuit || a.quarry));
     if (ends.length) {
       let t = this.rng.next() * ends.reduce((x, e) => x + e.weight, 0);
       a.end = ends[ends.length - 1];
@@ -2089,11 +2165,29 @@ export class TrafficSim {
 
     // On a street that just stops a car that changed lanes needs a new way out.
     if (!a.plan && !racing && !isUnit(a.kind) && a.lane.out !== undefined && a.s < a.lane.out - 8) this.chooseDefault(a);
+    if (racing && !a.lane.road.walkKind && !a.curve) this.maybeRaceWalk(a);
     // Taking the exit or turn that was planned.
     if (a.plan && a.s >= a.plan.at) {
       const m = a.plan;
       if (racing) {
-        if (!this.crowded(m.lane, m.toS, 4, 4) || (a.planWait || 0) >= 3) {
+        if (m.lane.road.walkKind && a.race) {
+          const last = this.walkTakenAt.get(a.race.id) ?? -Infinity;
+          if (this.time - last < 1.0) {
+            a.plan = null;
+            a.race.walk = null;
+            this.chooseRace(a);
+          } else if (!this.crowded(m.lane, m.toS, 4, 4) || (a.planWait || 0) >= 3) {
+            this.walkTakenAt.set(a.race.id, this.time);
+            a.plan = null;
+            a.planWait = 0;
+            this.clearSignal(a);
+            this.moveTo(a, m.lane, m.toS + (a.s - m.at), m.kind === 'turn');
+          } else {
+            a.s = m.at;
+            a.speed = 0;
+            a.planWait = (a.planWait || 0) + dt;
+          }
+        } else if (!this.crowded(m.lane, m.toS, 4, 4) || (a.planWait || 0) >= 3) {
           a.plan = null;
           a.planWait = 0;
           this.clearSignal(a);
@@ -2118,8 +2212,13 @@ export class TrafficSim {
     const endAt = this.endAt(a);
     if (a.s >= endAt && a.lane === lane) {
       if (lane.closed) a.s -= lane.length;
-      else if (a.end && this.roomAtEnd(a)) this.moveTo(a, a.end.lane, a.end.toS + (a.s - endAt), true);
-      else if (a.end) {
+      else if (a.end && racing && a.end.lane.road.walkKind && a.race && this.time - (this.walkTakenAt.get(a.race.id) ?? -Infinity) < 1.0) {
+        a.race.walk = null;
+        this.chooseRace(a);
+      } else if (a.end && this.roomAtEnd(a)) {
+        if (racing && a.end.lane.road.walkKind && a.race) this.walkTakenAt.set(a.race.id, this.time);
+        this.moveTo(a, a.end.lane, a.end.toS + (a.s - endAt), true);
+      } else if (a.end) {
         if (a.s - endAt < 1) a.s = endAt - 0.1;
         a.speed = 0;
       }
@@ -2379,7 +2478,7 @@ export class TrafficSim {
     const z = a.z + fz * reach;
     if (this.hitWorld && this.hitWorld(x - fx * (a.kind.width / 2), z - fz * (a.kind.width / 2), a.kind.width / 2 - 0.1, a.y)) return false;
     const under = lane && this.net.lanesAt(x, z, a.y + 0.5, 0.6)[0];
-    if (lane && (!under || (under.lane.road.def.alley && !canTakeAlley(a.kind)))) {
+    if (lane && (!under || (under.lane.road.def.alley && !canTakeAlley(a.kind)) || (under.lane.road.walkKind && !canTakeWalk(a.kind)))) {
       // Off the road: only a way that leads back to it, or a car that stands askew over the edge could go neither forward nor back.
       const { path } = lane.road;
       const here = path.nearest(a.x, a.z);
@@ -4117,9 +4216,9 @@ export class TrafficSim {
     a.routeLane = a.lane;
     if (!goals.length) return;
     this.routesLeft--;
-    const ways = { chutes: canTakeChute(a.kind), alleys: canTakeAlley(a.kind), fords: canTakeChute(a.kind) };
+    const ways = { chutes: canTakeChute(a.kind), alleys: canTakeAlley(a.kind), fords: canTakeChute(a.kind), walks: canTakeWalk(a.kind) };
     const mouths = goals.every((g) => !mayTake(a.kind, g.lane.road.def)) ? this.mouths(a.kind, goals) : [];
-    a.outside = mouths.length > 0 && !!goals[0].lane.road.def.alley;
+    a.outside = mouths.length > 0 && (!!goals[0].lane.road.def.alley || !!goals[0].lane.road.walkKind);
     const r = this.net.route(a.lane, a.s, mouths.length ? mouths : goals, { maxCost: ROUTE_MAX, uturn: a.outside ? MOUTH_TURN : UTURN_COST, ...ways });
     if (!r) {
       a.noRoute = (a.noRoute || 0) + 1;
@@ -4158,7 +4257,7 @@ export class TrafficSim {
    */
   mouths(kind, goals) {
     const inside = [...(this.net.byRoad.get(goals[0].lane.road.id) || [])];
-    const alley = !!inside[0].road.def.alley;
+    const alley = !!inside[0].road.def.alley || !!inside[0].road.walkKind;
     const { x, z } = this.net.sample(goals[0].lane, goals[0].s, this._q);
     const out = [];
     for (const lane of inside) {
@@ -4189,7 +4288,7 @@ export class TrafficSim {
     for (let i = 1; i < n && !a.cut; i++) {
       const x = a.x + ((to.x - a.x) * i) / n;
       const z = a.z + ((to.z - a.z) * i) / n;
-      a.cut = this.inSea(x, z, a.y) || (!canTakeAlley(a.kind) && !!this.net.lanesAt(x, z, a.y + 0.5)[0]?.lane.road.def.alley);
+      a.cut = this.inSea(x, z, a.y) || (!canTakeAlley(a.kind) && !!this.net.lanesAt(x, z, a.y + 0.5)[0]?.lane.road.def.alley) || (!canTakeWalk(a.kind) && !!this.net.lanesAt(x, z, a.y + 0.5)[0]?.lane.road.walkKind);
     }
     return a.cut;
   }
@@ -4205,7 +4304,7 @@ export class TrafficSim {
     a.free = false;
     a.speed = Math.hypot(a.vx, a.vz);
     // One that came a little way into an alley after somebody at its mouth backs out again and does not drive through.
-    const [out] = at.lane.road.def.alley && !canTakeAlley(a.kind) ? this.mouths(a.kind, [at]) : [];
+    const [out] = (at.lane.road.def.alley && !canTakeAlley(a.kind)) || (at.lane.road.walkKind && !canTakeWalk(a.kind)) ? this.mouths(a.kind, [at]) : [];
     if (out?.d < 30) {
       this.turnOnto(a, out.lane);
       a.routeLane = null;

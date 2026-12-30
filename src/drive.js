@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { Car } from './vehicles/car.js';
 import { chargerPush, jolt, DT } from './vehicles/physics.js';
-import { plankKnocks } from './vehicles/surfaces.js';
+import { plankKnocks, stepKnocks } from './vehicles/surfaces.js';
 import { Colliders } from './world/collision.js';
 import { BREAKER_BOUNTY, Breakers, TRIGGER_JOLT } from './world/breakers.js';
 import { holdRoad } from './vehicles/road-hold.js';
@@ -365,8 +365,9 @@ export class Drive {
     this.time = 0;
     this.env = new EnvMap(world.scatter.trees, undefined, world.ground.roads);
     this.lastBoreKey = '';
-    /** Meters driven on planks, for their rattle. */
+    /** Meters driven on planks and stone steps, for their knocks. */
     this.onPlanks = 0;
+    this.onSteps = 0;
     this.lastBoreS = 0;
     this.humGrid = new Map();
     const putHum = (x, y, z) => {
@@ -4230,7 +4231,7 @@ export class Drive {
     this.hudAcc.vx = s.vx;
     this.hudAcc.vz = s.vz;
     const isRough = (surf) => surf === 'gravel' || surf === 'dirt' || surf === 'grass' || surf === 'sand' || surf === 'rock' || surf === 'curb' || surf === 'wood' || surf === 'ford' || surf === 'riverbed';
-    const rough = s.air ? 0 : (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0);
+    const rough = s.air ? 0 : Math.min(1, (isRough(s.surfFront) ? 0.5 : 0) + (isRough(s.surfRear) ? 0.5 : 0) + (s.onSteps ? 0.55 : 0));
     if (fxOn('sway')) {
       this.hudMotion.step(dt, { lat: this.hudAcc.lat, hit: this.hudAcc.hit, rough, speed: s.speed });
       this.hud.motion?.(this.hudMotion);
@@ -4283,6 +4284,8 @@ export class Drive {
     }
     const planks = this.onPlanks;
     if (s.contact && s.surfRear === 'wood') this.onPlanks += s.speed * dt;
+    const prevSteps = this.onSteps;
+    if (s.contact && s.onSteps) this.onSteps += s.speed * dt;
     const sounds = this.traffic.takeSounds();
     const camPos = this.stage.camera.position;
     const underRoof = this.world.rain?.cover ? this.world.rain.cover.at(camPos.x, camPos.z) > camPos.y : false;
@@ -4301,7 +4304,7 @@ export class Drive {
     if (river && river.near < 45) around.water = Math.max(around.water, 0.8 * (1 - river.near / 45));
     audio.update({
       dt, state: s, spec, boost: this.gauges.boost, view: this.rig.view, env: around, pad: s.surfFront === 'concrete',
-      humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks), oilPour: !!this.arsenal.engine.oil, flaming: this.arsenal.flaming.on, jamming: this.jam > 0,
+      humDist: this.humDist(s.x, s.y, s.z), lampTicks, plankTicks: plankKnocks(planks, this.onPlanks) + stepKnocks(prevSteps, this.onSteps), oilPour: !!this.arsenal.engine.oil, flaming: this.arsenal.flaming.on, jamming: this.jam > 0,
       mountain: this.onPass, rival: this.rivalDistance, rally: !!this.rally, traffic: this.traffic.agents.filter((a) => !a.undercover),
       sirens, rotor: this.rotorSound(dt, s), pursuit: this.police.active,
       horns: sounds.horns, screeches: sounds.screeches,

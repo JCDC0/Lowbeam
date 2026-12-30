@@ -98,6 +98,7 @@ const CLASS_RANK = { expressway: 3, arterial: 2, mountain: 1 };
 /** @param {Lane} lane @param {string | null} rallyRoad */
 function allowedLane(lane, rallyRoad) {
   if (!lane || !lane.road) return false;
+  if (lane.road.walkKind || lane.road.surface === 'stone') return false;
   if (lane.cls === 'street' || lane.cls === 'ramp' || lane.cls === 'forest') return false;
   if (lane.road.surface === 'gravel' || lane.road.surface === 'riverbed' || lane.road.surface === 'ford' || lane.road.def.ford || lane.road.def.tight) return false;
   if (rallyRoad && lane.road.id === rallyRoad) return false;
@@ -368,12 +369,56 @@ function racing(a) {
 }
 
 /**
+ * Minimum meters a walk shortcut must save for a street racer to consider taking it.
+ */
+export const WALK_SAVE_MIN = 60;
+
+/**
+ * Checks whether taking `walkLink` from `route.legs[fromIdx]` rejoins `route` on a leg at or
+ * after `fromIdx` while saving at least `minSave` m. Returns the exit link and distances, or null.
+ * @param {RaceRoute} route @param {number} fromIdx @param {Link} walkLink @param {number} [minSave]
+ */
+export function walkShortcut(route, fromIdx, walkLink, minSave = WALK_SAVE_MIN) {
+  const walkLane = walkLink.lane;
+  if (!walkLane?.road?.walkKind) return null;
+  const leg0 = route.legs[fromIdx];
+  if (!leg0) return null;
+  if (walkLink.at < leg0.fromS - 8 || walkLink.at > leg0.toS + 8) return null;
+  const leftAtEntry = Math.max(0, leg0.toS - walkLink.at) + leg0.after;
+  const to = legsTo(route, fromIdx);
+  /** @type {{ exit: Link, targetAt: number, saved: number, walkDist: number, leftAtEntry: number, leftAtExit: number, entryS: number } | null} */
+  let best = null;
+  for (const exit of [...walkLane.ends, ...walkLane.mids]) {
+    if (exit.at <= walkLink.toS + 5) continue;
+    const walkDist = exit.at - walkLink.toS;
+    for (let k = fromIdx; k < to; k++) {
+      const leg = route.legs[k];
+      if (exit.lane.road !== leg.lane.road || exit.lane.dir !== leg.lane.dir) continue;
+      if (exit.toS < leg.fromS - 15 || exit.toS > leg.toS + 15) continue;
+      if (k === fromIdx && exit.toS <= walkLink.at + 20) continue;
+      const leftAtExit = Math.max(0, leg.toS - exit.toS) + leg.after;
+      const saved = leftAtEntry - leftAtExit - walkDist;
+      if (saved >= minSave && (!best || saved > best.saved)) {
+        best = { exit, targetAt: k, saved, walkDist, leftAtEntry, leftAtExit, entryS: walkLink.toS };
+      }
+    }
+  }
+  return best;
+}
+
+/**
  * Remaining distance (m) for a racer along its route.
  * @param {Agent} a
  */
 export function remaining(a) {
   const race = a.race;
   if (!race || race.done) return 0;
+  const walk = /** @type {any} */ (race).walk;
+  if (walk && a.lane?.road?.walkKind) {
+    const span = Math.max(1, walk.exit.at - walk.entryS);
+    const u = clamp((a.s - walk.entryS) / span, 0, 1);
+    return walk.leftAtEntry + (walk.leftAtExit - walk.leftAtEntry) * u;
+  }
   const legs = race.route.legs;
   const idx = Math.min(Math.max(0, race.at), legs.length - 1);
   const leg = legs[idx];
@@ -385,13 +430,15 @@ export function remaining(a) {
 
 /**
  * Where the player is on a route, from leg `from` on: the leg and the meters left, or null when they are on none of its roads.
+ * A player driving on a pedestrian walk that touches the route stays on route instead of timing out.
  * @param {import('../traffic/net.js').TrafficNet} net @param {RaceRoute} route
  * @param {{ x: number, z: number, yaw?: number }} p @param {number} [from]
  * @returns {{ at: number, left: number } | null}
  */
 export function progressOn(net, route, p, from = 0) {
   let best = null;
-  for (let k = from; k < legsTo(route, from); k++) {
+  const to = legsTo(route, from);
+  for (let k = from; k < to; k++) {
     const leg = route.legs[k];
     const { road } = leg.lane;
     const near = road.path.nearest(p.x, p.z);
@@ -406,7 +453,39 @@ export function progressOn(net, route, p, from = 0) {
     const left = Math.max(0, leg.toS - s) + leg.after;
     if (!best || left < best.left) best = { at: k, left };
   }
-  return best;
+  if (best) return best;
+  const kStart = Math.max(0, from - 1);
+  for (const road of net.roads) {
+    if (!road.walkKind) continue;
+    const near = road.path.nearest(p.x, p.z);
+    if (Math.hypot(p.x - near.x, p.z - near.z) > road.hwAt(near.s) + 5) continue;
+    /** @type {{ ps: number, left: number }[]} */
+    const touches = [];
+    for (const lane of net.byRoad.get(road.id) || []) {
+      for (const link of [...lane.ends, ...lane.mids]) {
+        for (let k = kStart; k < to; k++) {
+          const leg = route.legs[k];
+          if (link.lane.road !== leg.lane.road || link.lane.dir !== leg.lane.dir) continue;
+          if (link.toS < leg.fromS - 30 || link.toS > leg.toS + 30) continue;
+          const ps = lane.dir > 0 ? link.at : road.path.length - link.at;
+          const left = Math.max(0, leg.toS - link.toS) + leg.after;
+          touches.push({ ps, left });
+        }
+      }
+    }
+    if (!touches.length) {
+      const startLeg = route.legs[Math.min(from, route.legs.length - 1)];
+      return { at: from, left: startLeg.len + startLeg.after };
+    }
+    touches.sort((a, b) => a.ps - b.ps);
+    const first = touches[0];
+    const last = touches[touches.length - 1];
+    const span = last.ps - first.ps;
+    const u = span > 5 ? clamp((near.s - first.ps) / span, 0, 1) : 0;
+    const left = first.left + (last.left - first.left) * u;
+    return { at: from, left };
+  }
+  return null;
 }
 
 export class StreetRaces {
@@ -931,16 +1010,20 @@ export class StreetRaces {
       if (!inSim || a.fade <= 0 || a.mode === 'wreck' || !a.race) continue;
       if (!a.race.done) {
         let onRoute = false;
+        const raceState = /** @type {any} */ (a.race);
         if (a.lane) {
-          for (let k = Math.max(0, a.race.at); k < legsTo(race.route, a.race.at); k++) {
-            const leg = race.route.legs[k];
-            if (leg.lane.road === a.lane.road && leg.lane.dir === a.lane.dir) {
-              onRoute = true;
-              break;
+          if (a.lane.road.walkKind && raceState.walk) {
+            onRoute = true;
+          } else {
+            for (let k = Math.max(0, a.race.at); k < legsTo(race.route, a.race.at); k++) {
+              const leg = race.route.legs[k];
+              if (leg.lane.road === a.lane.road && leg.lane.dir === a.lane.dir) {
+                onRoute = true;
+                break;
+              }
             }
           }
         }
-        const raceState = /** @type {any} */ (a.race);
         if (onRoute) {
           raceState.off = 0;
         } else {

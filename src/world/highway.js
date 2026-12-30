@@ -294,7 +294,7 @@ export function placeHighway(ground, boxes, circles, lights, deadEnds = placeDea
   let ruralRoadIndex = 0;
   for (const road of ground.roads.roads) {
     if (road.def.cls !== 'mountain' && road.def.cls !== 'forest' && road.def.cls !== 'arterial') continue;
-    if (road.def.ford || road.surface === 'riverbed' || road.surface === 'ford' || road.def.lowBridge || /** @type {any} */ (road.def).rampLift) continue;
+    if (road.walkKind || road.def.ford || road.surface === 'riverbed' || road.surface === 'ford' || road.def.lowBridge || /** @type {any} */ (road.def).rampLift) continue;
     const p = road.path;
     const hw = road.hw;
     const edge = hw + RAIL.offset;
@@ -578,7 +578,7 @@ export function placeDeadEndBoards(ground) {
     if (road.path.closed) continue;
     if (road.def.spur && road.def.taper) ends.push([road, road.path.length, 1]);
     // On the old map hundreds of streets end short of the next one on purpose.
-    else if (/** @type {any} */ (layout).FENCED && road.surface !== 'gravel' && road.surface !== 'riverbed' && road.surface !== 'ford' && !['expressway', 'ramp'].includes(road.def.cls)) {
+    else if (/** @type {any} */ (layout).FENCED && !road.walkKind && road.surface !== 'gravel' && road.surface !== 'riverbed' && road.surface !== 'ford' && !['expressway', 'ramp'].includes(road.def.cls)) {
       for (const dir of [-1, 1]) if (bareEnd(ground, road, dir)) bare.push([road, dir > 0 ? road.path.length : 0, dir]);
     }
   }

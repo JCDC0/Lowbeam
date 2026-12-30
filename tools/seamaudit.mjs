@@ -190,6 +190,7 @@ export function auditSeams(ground) {
   };
 
   for (const road of roads) {
+    if (road.walkKind) continue;
     const p = road.path;
     const lift = 0.012 * road.priority;
     for (let i = 0; i < p.n; i++) {
@@ -230,7 +231,7 @@ export function auditSeams(ground) {
         const pz = z + lz * hw * f;
         if (inPatch(px, pz, h)) continue;
         cover(px, pz, h, road, (other, inside) => {
-          if (inside > EDGE && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'asphalt') === (other.surface === 'asphalt') && !(LOOSE.has(road.surface) && LOOSE.has(other.surface))) note('overlap', road, other.id, s, px, pz, h, inside);
+          if (inside > EDGE && !other.walkKind && !related(road, other) && !mouth(road, other, px, pz) && road.id < other.id && (road.surface === 'asphalt') === (other.surface === 'asphalt') && !(LOOSE.has(road.surface) && LOOSE.has(other.surface))) note('overlap', road, other.id, s, px, pz, h, inside);
         });
       }
     }
