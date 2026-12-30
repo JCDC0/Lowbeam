@@ -70,3 +70,10 @@ test('nothing sweeps the camera of the car that leaves at 40 m/s', () => {
     }
   }
 });
+
+test('every face has a direction: one of length 0 glows white by day', () => {
+  for (const kind of KINDS) {
+    const n = breakerBody(kind).geo.attributes.normal;
+    for (let i = 0; i < n.count; i++) assert.ok(Math.abs(Math.hypot(n.getX(i), n.getY(i), n.getZ(i)) - 1) < 0.01, `${kind} corner ${i}`);
+  }
+});

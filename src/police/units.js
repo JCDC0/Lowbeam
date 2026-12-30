@@ -124,8 +124,9 @@ export function unitHealthScale(h) {
   return DAMAGE.limpSpeed + (0.85 - DAMAGE.limpSpeed) * u;
 }
 
-/** Helicopters up at each heat level, after Most Wanted: one at 3, two at 4, three at 5. @param {number} heat */
-export const helisFor = (heat) => Math.max(0, Math.min(3, Math.floor(heat) - 2));
+const HELIS = [0, 0, 0, 1, 2, 3, 5, 8, 11, 15, 19];
+/** Helicopters up at each heat level: one at 3, two at 4, three at 5, then more and more (Jc: no most of three); with a carrier twenty. @param {number} heat */
+export const helisFor = (heat) => HELIS[Math.max(0, Math.min(10, Math.floor(heat)))];
 
 /** True for any police unit kind, whatever heat level it belongs to. */
 export const isUnit = (kind) => kind.id.startsWith('police');

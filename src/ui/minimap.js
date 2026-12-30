@@ -222,7 +222,7 @@ export function minimapLots(lots, px, pz, state, toScreen, radius = R) {
 
 /**
  * @typedef {{ kind: 'police' | 'heli', x: number, z: number, yaw: number, search?: { x: number, z: number, r: number },
- *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', chase?: number | null }} Marker
+ *   cone?: { r: number, half: number }, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', chase?: number | null }} Marker
  * @typedef {{ level: number, value?: number, pursuit: boolean, shut?: boolean, atRisk?: boolean, cooldown?: boolean, state?: string, racerJam?: number }} HeatInfo
  */
 
@@ -540,7 +540,7 @@ export class Minimap {
       }
       g.rotate(screenYaw(m.yaw));
       if (m.kind === 'heli') {
-        heliIcon(g, m.type, 8.5, this.time);
+        heliIcon(g, m.type, m.waits ? 4.6 : 8.5, this.time);
       } else {
         const colour = m.active === false
           ? (m.sees ? (flash ? AMBER : '#7a5410') : '#9aa3b2')

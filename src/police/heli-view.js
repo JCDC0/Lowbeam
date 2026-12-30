@@ -10,16 +10,26 @@ import { barFlash } from './lights.js';
 import * as THREE from 'three';
 import { smoothNormals } from '../render/builder.js';
 import { BEAMS, psxBasic, psxLambert, psxUniforms } from '../render/psx.js';
-import { HELI, HELI_PARTS, HUNTER_PARTS } from './heli.js';
+import { GUNSHIP_PARTS, HELI, HELI_PARTS, HUNTER_PARTS } from './heli.js';
 
 /** The three models World.create loads for it. */
 export const HELI_MODELS = ['heli', 'heli_rotor', 'heli_tail'];
 /** The attack helicopter's three (tools/blender/heli_hunter.py). */
 export const HUNTER_MODELS = ['heli_hunter', 'heli_hunter_rotor', 'heli_hunter_tail'];
 
+/** The gunship's (tools/blender/heli_gunship.py): the third is its upper rotor. */
+export const GUNSHIP_MODELS = ['heli_gunship', 'heli_gunship_rotor', 'heli_gunship_upper'];
+
+/** Fifteen helicopters share the shapes of three. @type {WeakMap<object, THREE.BufferGeometry>} */
+const shapes = new WeakMap();
+
 /** A mesh of a Blender model with the game's materials. @param {import('../world/lots.js').ModelData} m */
 export function meshOf(m) {
+  const mats = m.materials.map((mt) => (mt.emissive ? psxBasic({ color: mt.color }) : psxLambert({ color: mt.color, baked: true, side: THREE.DoubleSide })));
+  const known = shapes.get(m);
+  if (known) return new THREE.Mesh(known, mats);
   const geo = new THREE.BufferGeometry();
+  shapes.set(m, geo);
   geo.setAttribute('position', new THREE.Float32BufferAttribute(m.position, 3));
   // A rounded car (`_smooth`) comes without normals or uvs.
   if (m.normal.length) geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
@@ -28,7 +38,6 @@ export function meshOf(m) {
   geo.setAttribute('bake', new THREE.Float32BufferAttribute(new Float32Array(m.position.length), 3));
   for (const gr of m.groups) geo.addGroup(gr.start, gr.count, gr.material);
   geo.computeBoundingSphere();
-  const mats = m.materials.map((mt) => (mt.emissive ? psxBasic({ color: mt.color }) : psxLambert({ color: mt.color, baked: true, side: THREE.DoubleSide })));
   return new THREE.Mesh(geo, mats);
 }
 
@@ -46,8 +55,9 @@ export class HeliView {
     this.group.name = 'police-heli';
     this.group.rotation.order = 'YXZ';
     const useHunter = role === 'hunter' && HUNTER_MODELS.every((k) => models[k]);
-    const names = useHunter ? HUNTER_MODELS : HELI_MODELS;
-    this.parts = useHunter ? HUNTER_PARTS : HELI_PARTS;
+    this.twin = role === 'gunship' && GUNSHIP_MODELS.every((k) => models[k]);
+    const names = this.twin ? GUNSHIP_MODELS : useHunter ? HUNTER_MODELS : HELI_MODELS;
+    this.parts = this.twin ? GUNSHIP_PARTS : useHunter ? HUNTER_PARTS : HELI_PARTS;
     this.ok = names.every((k) => models[k]);
     if (!this.ok) return;
     this.body = meshOf(models[names[0]]);
@@ -81,8 +91,8 @@ export class HeliView {
     this.slot = -1;
   }
 
-  /** @param {import('./heli.js').Heli} h */
-  update(h) {
+  /** @param {import('./heli.js').Heli} h @param {boolean} [lit] whether its searchlight shines: there are few beams, and the nearest have them */
+  update(h, lit = true) {
     if (!this.ok) return;
     const g = this.group;
     // A backup helicopter put away in the sky is not drawn.
@@ -90,14 +100,15 @@ export class HeliView {
     g.position.set(h.x, h.y, h.z);
     g.rotation.set(h.pitch, h.yaw, h.roll);
     this.rotor.rotation.y = h.rotorAngle;
-    this.tail.rotation.x = h.tailAngle;
+    if (this.twin) this.tail.rotation.y = -h.rotorAngle;
+    else this.tail.rotation.x = h.tailAngle;
     const flash = barFlash(performance.now() / 1000, 0);
     this.strobes?.forEach((s, i) => s.mat.color.copy(s.color).multiplyScalar((i ? flash.blue : flash.red) ? 1 : 0.12));
     g.updateMatrixWorld();
     const beamPos = psxUniforms.uBeamPos.value;
     const beamDir = psxUniforms.uBeamDir.value;
     const sp = h.spot;
-    if (!sp.on) {
+    if (!sp.on || !lit) {
       this.cone.visible = false;
       if (this.slot >= 0 && beamPos[this.slot].w === this.lastW) beamPos[this.slot].w = 0;
       this.slot = -1;

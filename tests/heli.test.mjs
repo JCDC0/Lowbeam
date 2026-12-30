@@ -133,6 +133,8 @@ test('banks into a turn and pitches nose down when it speeds up', () => {
 
 test('more helicopters at higher heat: one at 3, two at 4, three at 5', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map(helisFor), [0, 0, 1, 2, 3]);
+  const more = [5, 6, 7, 8, 9, 10].map(helisFor);
+  assert.ok(more.every((n, i) => !i || n > more[i - 1]) && more.at(-1) === 19, `${more}: twenty with a carrier`);
 });
 
 test('a backup helicopter arrives flying, holds its own station, and is put away in the sky', () => {

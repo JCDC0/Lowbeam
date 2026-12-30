@@ -309,7 +309,7 @@ export function layoutPursuit(view) {
     isCooldown,
     units: view.units || 0,
     heli: !!view.heli,
-    helis: Math.max(0, Math.min(3, view.helis ?? (view.heli ? 1 : 0))),
+    helis: Math.max(0, Math.min(99, view.helis ?? (view.heli ? 1 : 0))),
     nearby: view.nearby || 0,
     destroyed: view.disabled || 0,
     destroyedText: String(Math.min(99, view.disabled || 0)),

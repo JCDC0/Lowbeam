@@ -329,7 +329,7 @@ export class MapScreen {
   /**
    * @param {HTMLElement} ui
    * @param {any} [world]
-   * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
+   * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
    * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
@@ -1564,7 +1564,7 @@ export class MapScreen {
 
       if (m.kind === 'heli') {
         g.rotate(Math.PI / 2);
-        heliIcon(g, m.type, 12, performance.now() / 1000);
+        heliIcon(g, m.type, m.waits ? 8 : 12, performance.now() / 1000);
       } else {
         const colour = m.active === false
           ? (m.sees ? (sirenRed ? '#ffa62b' : '#7a5410') : '#9aa3b2')
@@ -2101,7 +2101,7 @@ export class MapScreen {
  * Creates MapScreen instance.
  * @param {HTMLElement} ui
  * @param {any} [world]
- * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
+ * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
  * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
  * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
  * @param {() => void} [clearWaypoint]

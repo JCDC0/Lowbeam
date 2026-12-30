@@ -2,7 +2,7 @@
 
 Jc played 0.90.2. In short: too many repair stations beside gas stations; the hunter's banner goes, the minimap's ring says it; the jump camera only for large jumps; the dirt shortcuts look out of place, stairs and crossings instead, "do the same to other regions"; SCRAP STORM goes, a weapon to the front comes ("flamethrower or pulse wave that pushes things"); the others' shockwaves never hit; after a crash that ends upright the player goes on as they were; real race events with 2, 4, 8 and 16 cars that pay more than joining; an attack helicopter with EMP missiles, spike strips and mines, and up to about 20 helicopters; police cars that go on getting better from heat 6 to 10.
 
-One Neon XHigh lane took over from two Helium lanes (Jc) and built Part B. Then Antigravity's credits ran out, so Claude goes on with C, D and E. State: A is in 0.91.0, B in 0.92.0, C in 0.93.0 (Claude; without the result list of the first five and the fewer civilians in a big field). The jumps that went with the dirt tracks stay away (Jc).
+One Neon XHigh lane took over from two Helium lanes (Jc) and built Part B. Then Antigravity's credits ran out, so Claude goes on with C, D and E. State: A is in 0.91.0, B in 0.92.0, D in 0.94.0 (Claude; the gunship has no hit points, and one carrier flies at a time), C in 0.93.0 (Claude; without the result list of the first five and the fewer civilians in a big field). The jumps that went with the dirt tracks stay away (Jc).
 
 | Version | What | Who |
 |---|---|---|
@@ -83,6 +83,3 @@ Today the roster stops growing at heat 5. One new unit at every level, each with
 - Rosters: 6: 2 cruisers, 3 Chargers, 2 unmarked, 2 Rhinos, 3 interceptors, 2 ONI; 7: 3 Chargers, 2 unmarked, 2 Rhinos, 3 interceptors, 2 ONI, 3 RAIJIN; 8: 2 Chargers, 2 Rhinos, 3 interceptors, 2 ONI, 4 RAIJIN, 3 KAGE; 9: 2 Chargers, 3 interceptors, 2 ONI, 4 RAIJIN, 4 KAGE, 2 KABUTO; 10: 2 interceptors, 3 ONI, 5 RAIJIN, 4 KAGE, 2 KABUTO, 1 SHOGUN.
 - Fairness: one attack with a warning at a time on the player as now (`_hasIncomingAttack`), `hitPeace` stays.
 
-## Seen on the way, not fixed yet
-
-- By day the underside of the water tower beside Kuroshio's first grid start (`c1-f` at 3,040 m, a pursuit breaker) glows white with black bars in it: a shader value out of bounds, or a normal of length 0.

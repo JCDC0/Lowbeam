@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.94.0 (2026-12-30)
+
+Jc's fourth playtest, fourth part (`tasks/P38-1-fourth-playtest.md`, Part D).
+
+- No more limit of three helicopters: five at heat 6, 8 at 7, 11 at 8, 15 at 9 and 19 at 10, with a carrier twenty. Two to four attack at once, the others wait in a ring.
+- The gunship, from heat 6 on: it aims for 1.4 s and lets an EMP missile go, lays mines and drops spike strips. A hard turn at the last moment, cover, STEALTH, JAMMER, PULSE WAVE or a shockwave shakes a missile off.
+- The underside of the water towers no longer glows white by day.
+
 ## 0.93.0 (2026-12-30)
 
 Jc's fourth playtest, third part (`tasks/P38-1-fourth-playtest.md`, Part C).

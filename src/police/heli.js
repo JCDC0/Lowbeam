@@ -13,12 +13,15 @@
 
 import { floorOf, lotFrame, toWorld } from '../world/lots.js';
 import { clearLine } from './sight.js';
+import { ringSlot } from './gunship.js';
 import { createHunterState, stepHunter } from './hunter.js';
 
 /** Where the parts sit on the body, from tools/blender/heli.py. */
 export const HELI_PARTS = { mast: [0, 2.95, 0.15], tail: [0.3, 2.05, -6.15], light: [0, 0.3, 2.1] };
 /** Where the parts sit on the hunter model; matches HELI_PARTS until the hunter mesh lands. */
 export const HUNTER_PARTS = { mast: [0, 3.22, 0.1], tail: [0, 2.16, -6.2], light: [0, 0.62, 3.75], racks: [[1.36, 0.7, 0.05], [-1.36, 0.7, 0.05]] };
+/** The gunship's: two rotors on one mast, no tail rotor (tools/blender/heli_gunship.py). `tail` is its upper rotor's hub. */
+export const GUNSHIP_PARTS = { mast: [0, 3.62, 0], tail: [0, 4.58, 0], light: [0, 0.52, 4.3], racks: [[1.5, 0.95, 0], [-1.5, 0.95, 0]], pods: [[2.62, 1.26, 1.25], [-2.62, 1.26, 1.25]] };
 /** The helipad on the police headquarters' roof, in the HQ model's frame (tools/blender/police_hq.py). */
 export const HELIPAD = { x: -26, y: 13.0, z: -24 };
 /**
@@ -66,7 +69,7 @@ export const HELI_SLOTS = [
 ];
 
 /** @typedef {{ x: number, y: number, z: number, vx: number, vz: number, yaw?: number }} HeliTarget */
-/** @typedef {'hunter' | 'spotter'} HeliRole */
+/** @typedef {'hunter' | 'spotter' | 'gunship'} HeliRole */
 /**
  * What the helicopter needs from the world each step.
  * @typedef {{ target: HeliTarget | null, skyline: Skyline, groundAt: (x: number, z: number) => number,
@@ -74,7 +77,7 @@ export const HELI_SLOTS = [
  *   stations?: { x: number, y: number, z: number, yaw: number }[],
  *   solid?: (x: number, z: number, y: number) => boolean,
  *   weather?: number,
- *   heat?: number,
+ *   heat?: number, hidden?: boolean,
  *   road?: import('./hunter.js').HunterRoad,
  *   mineLanes?: Map<string, import('./hunter.js').MineLaneEntry> }} HeliWorld
  */
@@ -185,8 +188,16 @@ export class Heli {
     this.slot = slot;
     this.sky = sky;
     /** @type {HeliRole} */
-    this.role = role === 'hunter' ? 'hunter' : 'spotter';
-    this.hunter = this.role === 'hunter' ? createHunterState(slot, rand) : null;
+    this.role = role;
+    this.hunter = role === 'spotter' ? null : createHunterState(slot, rand, role === 'gunship');
+    /** Whether it is its turn to attack, since when it waits, and its attacks when the turn came (`shareAttack`). */
+    this.turn = true;
+    this.turnAt = -1;
+    this.turnFrom = 0;
+    /** Its place in the queue of those that attack, the nearest to the player first. @type {number | null} */
+    this.place = null;
+    /** One of the many of high heat: it waits in the ring and has no station to go to. */
+    this.ring = slot >= HELI_SLOTS.length ? ringSlot(slot) : null;
     this.fuel = fuel;
     this.refuelTimer = 0;
     this.refueling = false;
@@ -278,8 +289,9 @@ export class Heli {
         this.refueling = true;
         this.awayFor = 0;
         this.state = 'return';
-        events.push({ type: 'heliLeaving' });
-        if (w.stations && w.stations.length) {
+        if (!this.ring) events.push({ type: 'heliLeaving' });
+        if (this.ring) this.pad = this.basePad;
+        else if (w.stations && w.stations.length) {
           let best = w.stations[0];
           let bd = Math.hypot(best.x - this.x, best.z - this.z);
           for (let i = 1; i < w.stations.length; i++) {
@@ -309,7 +321,7 @@ export class Heli {
           }
           if (w.target) {
             this.launch();
-            events.push({ type: 'heliBack' });
+            if (!this.ring) events.push({ type: 'heliBack' });
           }
         }
       } else {
@@ -341,7 +353,7 @@ export class Heli {
           this.state = 'return';
           break;
         }
-        if (this.role === 'hunter' && this.hunter) {
+        if (this.hunter && (this.turn || !this.ring)) {
           stepHunter(
             this,
             dt,
@@ -379,13 +391,13 @@ export class Heli {
         }
         const dx = sp > 3 ? t.vx / sp : Math.sin(this.yaw);
         const dz = sp > 3 ? t.vz / sp : Math.cos(this.yaw);
-        const st = HELI_SLOTS[this.slot] || HELI_SLOTS[0];
+        const st = this.ring ?? HELI_SLOTS[this.slot] ?? HELI_SLOTS[0];
         const theta = (TAU * this.time) / HELI.spotterWeaveT + this.slot * 2.1;
         const weaveAcross = (HELI.spotterWeaveW * 0.5) * Math.sin(theta);
         const weaveAlong = (HELI.spotterWeaveL * 0.5) * Math.sin(theta * 2);
         const gx = t.x + t.vx * HELI.lead - dx * (st.behind - weaveAlong) + dz * (st.side + weaveAcross);
         const gz = t.z + t.vz * HELI.lead - dz * (st.behind - weaveAlong) - dx * (st.side + weaveAcross);
-        this.fly(dt, w, gx, w.groundAt(gx, gz) + HELI.cruise, gz, t, {
+        this.fly(dt, w, gx, w.groundAt(gx, gz) + (this.ring?.high ?? HELI.cruise), gz, t, {
           vx: t.vx + (gx - this.x) * HELI.gain,
           vz: t.vz + (gz - this.z) * HELI.gain,
           minSpeed: HELI.minSpeed,
@@ -393,11 +405,11 @@ export class Heli {
         break;
       }
       case 'return': {
-        if (this.sky && !this.refueling) {
+        if (this.sky && (!this.refueling || this.ring)) {
           this.fly(dt, w, P.x, P.y, P.z, null);
           if (Math.hypot(this.x - P.x, this.z - P.z) < 40) {
             this.state = 'parked';
-            this.fuel = HELI.fuel;
+            if (!this.refueling) this.fuel = HELI.fuel;
             this.rotor = 0;
             this.vx = this.vy = this.vz = 0;
           }
@@ -519,7 +531,7 @@ export class Heli {
       const blockedNow = w.solid
         ? (w.solid(this.x, this.z, this.y) || (w.covered && w.covered(this.x, this.z, this.y)))
         : this.y < w.skyline.at(this.x, this.z) + HELI.clear * 0.5;
-      const skyHard = Math.max(groundHere + 4, this.role === 'hunter' && !blockedNow ? groundHere + 4 : w.skyline.at(this.x, this.z) + HELI.clear * 0.5);
+      const skyHard = Math.max(groundHere + 4, this.hunter && !blockedNow ? groundHere + 4 : w.skyline.at(this.x, this.z) + HELI.clear * 0.5);
       if (this.y < skyHard) {
         this.y = skyHard;
         this.vy = Math.max(this.vy, 0);

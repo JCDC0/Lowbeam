@@ -8,9 +8,11 @@
  */
 
 import { planAirStrip } from './air-strip.js';
+import { GUNSHIP } from './gunship.js';
 import { TAU, clamp, wrapAngle } from '../core/mathx.js';
 import { makeRng } from '../core/rng.js';
 import { walkForward } from './carrier.js';
+import { clearLine } from './sight.js';
 
 /** Exact flight, phase, corridor and mine-line parameters for the hunter helicopter. */
 export const HUNTER = {
@@ -89,7 +91,10 @@ export const HUNTER = {
  *   breakMin: number,
  *   empCooldown: number,
  *   minesLeft: number,
- *   load: 'mines' | 'strip',
+ *   load: 'mines' | 'strip' | 'missile',
+ *   gunship: boolean,
+ *   turns: number,
+ *   aim: number,
  *   lostFor: number,
  *   mineTimer: number,
  *   mineAlt: number,
@@ -120,9 +125,10 @@ const _cBuf2 = { x: 0, y: 0, z: 0, tx: 0, tz: 1 };
  * Creates per-helicopter hunter state with deterministic randomness.
  * @param {number} [slot]
  * @param {(() => number) | null} [rand]
+ * @param {boolean} [gunship]
  * @returns {HunterState}
  */
-export function createHunterState(slot = 0, rand = null) {
+export function createHunterState(slot = 0, rand = null, gunship = false) {
   const rng = rand ? { next: rand } : makeRng(4109 + slot * 97);
   return {
     phase: 'stalk',
@@ -133,7 +139,10 @@ export function createHunterState(slot = 0, rand = null) {
     breakMin: HUNTER.breakMinByHeat[3],
     empCooldown: 0,
     minesLeft: 0,
-    load: 'mines',
+    load: gunship ? GUNSHIP.loads[slot % 2 ? 0 : 2] : 'mines',
+    gunship,
+    turns: 0,
+    aim: 0,
     lostFor: 0,
     mineTimer: 0,
     mineAlt: 0,
@@ -335,7 +344,10 @@ function enterBreak(h, w, hs, heat, lx, lz) {
   hs.breakMin = breakMinForHeat(heat);
   hs.minesLeft = 0;
   hs.runLane = null;
-  if (hs.runCount > 0) hs.load = heat >= HUNTER.stripHeat && hs.load === 'mines' ? 'strip' : 'mines';
+  hs.turns++;
+  hs.aim = 0;
+  if (hs.gunship) hs.load = GUNSHIP.loads[(hs.turns + (h.slot ?? 0)) % GUNSHIP.loads.length];
+  else if (hs.runCount > 0) hs.load = heat >= HUNTER.stripHeat && hs.load === 'mines' ? 'strip' : 'mines';
 }
 
 /** The lane a strip leaves open: the free one if it is at an edge, else the outer one next to it. @param {any[]} sibs @param {number} free */
@@ -494,8 +506,9 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
 
   if (hs.phase === 'stalk') {
     const weave = (HUNTER.weaveSpan * 0.5) * Math.sin((TAU * h.time) / HUNTER.weavePeriod);
-    const gx = t.x - fx * HUNTER.stalkBehind + lx * (hs.sideSign * HUNTER.stalkSide + weave);
-    const gz = t.z - fz * HUNTER.stalkBehind + lz * (hs.sideSign * HUNTER.stalkSide + weave);
+    const behind = HUNTER.stalkBehind + (h.place ?? 0) * 16;
+    const gx = t.x - fx * behind + lx * (hs.sideSign * HUNTER.stalkSide + weave);
+    const gz = t.z - fz * behind + lz * (hs.sideSign * HUNTER.stalkSide + weave);
     const gyRoad = (pRoad ? road.sample(pRoad.lane, pRoad.s, _buf).y : w.groundAt(gx, gz)) + HUNTER.stalkHeight;
     const stalkOk = corridorFree(h, w, gyRoad, h.vx, h.vz, h.vx, h.vz) && corridorFree(h, w, gyRoad, t.vx, t.vz, fx, fz);
     const arrived = Math.hypot(h.x - gx, h.z - gz) < HUNTER.stalkArrive;
@@ -510,6 +523,18 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       useLowFloor: stalkOk,
     });
 
+    if (hs.load === 'missile') {
+      // It takes aim from where it stalks: only what hides the player from it helps, or speed at the last moment.
+      const sees = hs.phaseTime >= hs.stalkWait && hs.empCooldown <= 0 && h.blindTime <= 0 && !w.hidden && Math.hypot(h.x - t.x, h.z - t.z) < GUNSHIP.reach
+        && !(w.covered && w.covered(t.x, t.z, t.y ?? 0)) && (!w.solid || clearLine({ x: h.x, y: h.y, z: h.z }, { x: t.x, y: (t.y ?? 0) + 1, z: t.z }, w.solid));
+      hs.aim = sees ? hs.aim + dt : Math.max(0, hs.aim - dt * 2);
+      if (hs.aim >= GUNSHIP.aim) {
+        events.push({ type: 'gunshipMissile', from: h.slot ?? 0 });
+        enterBreak(h, w, hs, heat, lx, lz);
+      }
+      return;
+    }
+
     if (hs.phaseTime >= hs.stalkWait && hs.empCooldown <= 0 && h.blindTime <= 0 && pRoad && road) {
       const passTarget = clamp(sp * HUNTER.passLead, HUNTER.passMin, HUNTER.passMax);
       const aheadCheck = walkForward(pRoad.lane, pRoad.s, passTarget, road.next);
@@ -517,7 +542,7 @@ export function stepHunter(h, dt, w, hs, events, fly, clearHeight, maxSpeed) {
       if (aheadCheck && corridorFree(h, w, runY, fx * sp, fz * sp, fx, fz, pRoad.lane, pRoad.s)) {
         hs.phase = 'pass';
       // The first run is the one a player is sure to see: the leader opens with a strip, its wingman with mines.
-      if (!hs.runCount) hs.load = heat >= HUNTER.stripHeat && !h.slot ? 'strip' : 'mines';
+      if (!hs.runCount && !hs.gunship) hs.load = heat >= HUNTER.stripHeat && !h.slot ? 'strip' : 'mines';
         hs.phaseTime = 0;
         hs.passLane = pRoad.lane;
         hs.passS = pRoad.s;

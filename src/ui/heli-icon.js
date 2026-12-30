@@ -5,6 +5,7 @@
 
 const LOOK = {
   hunter: { body: '#ff3b45', trim: '#ffd0d3', length: 1.05 },
+  gunship: { body: '#c01226', trim: '#ffe3e3', length: 1.28 },
   spotter: { body: '#eef3fa', trim: '#2b7fff', length: 1 },
   carrier: { body: '#9fc0ff', trim: '#eef3fa', length: 1.3 },
 };
@@ -12,7 +13,7 @@ const EDGE = 'rgba(5, 8, 14, 0.92)';
 
 /**
  * Draws one at the origin, its nose along +x.
- * @param {CanvasRenderingContext2D} g @param {'hunter' | 'spotter' | 'carrier' | undefined} type
+ * @param {CanvasRenderingContext2D} g @param {'hunter' | 'spotter' | 'gunship' | 'carrier' | undefined} type
  * @param {number} size from the middle to the nose, px @param {number} time seconds, for the rotors
  */
 export function heliIcon(g, type, size, time) {
@@ -32,7 +33,7 @@ export function heliIcon(g, type, size, time) {
       g.lineTo(u * 0.6, u * 0.3);
       g.quadraticCurveTo(u, u * 0.3, u, 0);
     } else {
-      const w = kind === 'hunter' ? 0.24 : 0.34;
+      const w = kind === 'hunter' || kind === 'gunship' ? 0.24 : 0.34;
       g.moveTo(u, 0);
       g.quadraticCurveTo(u * 0.8, -u * w, u * 0.25, -u * w);
       g.quadraticCurveTo(-u * 0.2, -u * w, -u * 0.35, -u * 0.09);
@@ -48,7 +49,7 @@ export function heliIcon(g, type, size, time) {
     }
     g.closePath();
   };
-  if (kind === 'hunter') {
+  if (kind === 'hunter' || kind === 'gunship') {
     for (const [color, wide] of [[EDGE, 0.34], [body, 0.17]]) {
       g.strokeStyle = /** @type {string} */ (color);
       g.lineWidth = u * /** @type {number} */ (wide);

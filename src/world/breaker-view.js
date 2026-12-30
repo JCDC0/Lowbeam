@@ -260,8 +260,9 @@ class Maker {
     const [p0, q0, p1, q1] = part;
     const [ua, ub] = [u0 + (u1 - u0) * p0, u0 + (u1 - u0) * p1];
     const [va, vb] = [v0 + (v1 - v0) * q0, v0 + (v1 - v0) * q1];
-    const e = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const f = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    // By its diagonals: a triangle comes as a face with two corners in one place, any two.
+    const e = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const f = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
     const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
     const l = Math.hypot(n[0], n[1], n[2]) || 1;
     const m = /** @type {V3} */ ([n[0] / l, n[1] / l, n[2] / l]);

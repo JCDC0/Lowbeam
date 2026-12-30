@@ -446,7 +446,7 @@ export function coughRevs(gone, seconds) {
  */
 /** @typedef {{ id: number | string, progress: number }} LockView */
 /** @typedef {{ id: WeaponId | null, level: number, ready: boolean, rest: number, lock: LockView | null, work: number, warm: number }} SlotView */
-/** @typedef {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
+/** @typedef {{ kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'missile', progress: number, from: number | string, by: 'police' | 'racer', timeLeft: number }} ThreatView */
 /** @typedef {{ id: number | string, kind: 'emp' | 'shockwave' | 'chain' | 'pulse' | 'turbo' | 'oil', progress: number, timeLeft: number, by: 'police' | 'racer' }} ChargeView */
 /** @typedef {{ x: number, z: number, armed: boolean, by: ActorSide, heli?: boolean, falling?: boolean, fallFrac?: number, dropY?: number, dropX?: number, dropZ?: number, floor?: number }} MineView */
 /**
@@ -844,6 +844,10 @@ export class Arsenal {
     this._heliMineSafe = 0;
     /** @type {number} */
     this._playerStall = 0;
+    /** A gunship that takes aim or whose missile flies, and one that has hit: the Drive tells (police/gunship.js). @type {{ progress: number, timeLeft: number, from: number } | null} */
+    this.airLock = null;
+    /** @type {{ from: number, stall: number } | null} */
+    this.missileHit = null;
     this.reset();
   }
 
@@ -892,6 +896,8 @@ export class Arsenal {
     this._peace = 0;
     this._heliMineSafe = 0;
     this._playerStall = 0;
+    this.airLock = null;
+    this.missileHit = null;
     this.freeWave = false;
     this._mirror = 0;
     this.procced = [];
@@ -2096,6 +2102,19 @@ export class Arsenal {
    * @param {number} stepDt @param {PlayerState} player @param {CarEntry[]} cars @param {ArsenalEffect[]} effects
    */
   _stepPoliceEmp(stepDt, player, cars, effects) {
+    if (this.missileHit) {
+      const { from, stall } = this.missileHit;
+      this.missileHit = null;
+      if (this._mirrors()) effects.push({ type: 'heliBlind', id: from, time: this.num('emp').heliBlindTime, by: 'player' });
+      else {
+        const time = this._recovery(stall);
+        effects.push({ type: 'playerStall', time, by: 'police' });
+        this._playerStall = Math.max(this._playerStall, time);
+        this._cancelPlayerLocks();
+        this._peace = POLICE_WEAPONS.hitPeace;
+      }
+      effects.push({ type: 'fx', kind: 'emp', x: player.x, z: player.z, by: 'police', from, to: null });
+    }
     const lock = this._policeEmp;
     if (!lock) return;
 
@@ -2971,7 +2990,8 @@ export class Arsenal {
 
     /** @type {ThreatView | null} */
     let threat = null;
-    if (this._policeEmp) {
+    if (this.airLock) threat = { kind: 'missile', by: 'police', ...this.airLock };
+    else if (this._policeEmp) {
       threat = {
         kind: 'emp',
         progress: clamp(this._policeEmp.time / POLICE_WEAPONS.emp.lockTime, 0, 1),

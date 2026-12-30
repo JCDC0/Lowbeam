@@ -103,8 +103,10 @@ import { sirenVoices, rotorSound } from './audio/siren.js';
 import { Rally, COUNTDOWN as RALLY_COUNTDOWN } from './race/rally.js';
 import { paceNotes } from './race/pacenotes.js';
 import { RALLY, WORLD_HALF } from './world/layout.js';
-import { Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
+import { GUNSHIP_PARTS, Heli, Skyline, helipadOf, nearestStation, fuelWarning } from './police/heli.js';
 import { HeliView, meshOf } from './police/heli-view.js';
+import { GUNSHIP, HELI_ROLES, Missiles, keepApart, shareAttack } from './police/gunship.js';
+import { MissileView } from './police/missile-view.js';
 import { Carrier, planDrop, planRunningDrop, walkForward } from './police/carrier.js';
 import { heatColor } from './police/heat.js';
 import { CarrierView } from './police/carrier-view.js';
@@ -518,11 +520,19 @@ export class Drive {
       new Heli(helipadOf(hq), { role: 'hunter' }),
       new Heli(sky(-2600, 900), { slot: 1, sky: true, role: 'spotter' }),
       new Heli(sky(2600, 900), { slot: 2, sky: true, role: 'hunter' }),
+      // From heat 6 on: each comes out of the dark round the player (`setHelis`).
+      ...HELI_ROLES.slice(3).map((role, i) => new Heli({ x: 0, y: 400, z: 0, yaw: 0 }, { slot: i + 3, sky: true, role })),
     ] : [];
+    this.missiles = new Missiles();
+    this.missileView = new MissileView();
+    world.add(this.missileView.group);
     this.heliViews = this.helis.map((h) => new HeliView(world.models || {}, h.role));
     this.heliDustOwed = this.helis.map(() => 0);
     this.heliMineLanes = new Map();
     this.hunterWarned = false;
+    /** Whether this drive has told of missiles, and when the player's last wave went out. */
+    this.missileTold = false;
+    this.waveAt = -9;
     this.heliRoad = {
       locate: (x, z, yaw, y, reach) => this.trafficNet.locate(x, z, yaw, y, reach),
       sample: (l, ls, out) => this.trafficNet.sample(l, ls, out),
@@ -618,13 +628,62 @@ export class Drive {
     } else this.helis = [];
   }
 
+  /** A gunship lets a missile go, from the pods by turns. @param {Heli} h @param {any} s */
+  launchMissile(h, s) {
+    const [px, py, pz] = GUNSHIP_PARTS.pods[(h.hunter?.turns ?? 0) % 2];
+    const [sin, cos] = [Math.sin(h.yaw), Math.cos(h.yaw)];
+    const at = { x: h.x + cos * px + sin * pz, y: h.y + py, z: h.z - sin * px + cos * pz };
+    this.missiles.launch(at, s, h.slot);
+    if (!this.missileTold) {
+      this.missileTold = true;
+      this.banner('EMP MISSILE', { sub: 'TURN HARD AT THE LAST MOMENT', tone: 'bad' });
+    }
+    audio.weapon('radio', undefined, { d: Math.hypot(at.x - s.x, at.y - s.y, at.z - s.z), pan: panOf(s, at.x, at.z), seen: true });
+  }
+
+  /** The missiles in the air, whom they hit, and what the player is told of them. @param {number} dt @param {any} s */
+  stepMissiles(dt, s) {
+    if (!this.police.active) this.missiles.reset();
+    const { list } = this.missiles;
+    // A wave of the player's throws them off.
+    if (list.length && this.time - (this.waveAt ?? -9) < 0.6) for (const m of this.missiles.clear(s.x, s.z, 30)) this.damageFx.burst(m.x, m.y, m.z, 'car', 0.35);
+    const seen = this.veiled?.hidden || this.jam > 0 || this.covered(s.x, s.z, s.y) ? null : s;
+    for (const e of this.missiles.step(dt, seen, { solid: this.solid, groundAt: this.heliWorld?.groundAt ?? (() => -Infinity), cars: list.length ? this.traffic.agents : [] })) {
+      if (e.type === 'puff') {
+        this.damageFx.dust(e.x, e.y - 0.35, e.z, 1);
+        continue;
+      }
+      if (e.type === 'hit') {
+        this.arsenal.missileHit = { from: e.from, stall: GUNSHIP.stall };
+        this.bump(9);
+      } else audio.impact(7, { on: 'ground', pan: panOf(s, e.x, e.z), d: Math.hypot(e.x - s.x, e.z - s.z), seen: true });
+      this.damageFx.burst(e.x, e.y, e.z, 'car', 0.35);
+    }
+    const aim = this.police.active ? this.helis.filter((h) => h.state === 'chase' && h.turn && (h.hunter?.aim ?? 0) > 0.05).sort((a, b) => (b.hunter?.aim ?? 0) - (a.hunter?.aim ?? 0))[0] : null;
+    const [m] = this.missiles.list;
+    const near = m ? Math.hypot(m.x - s.x, m.z - s.z) : Infinity;
+    this.arsenal.airLock = m ? { progress: clamp(1 - near / 80, 0.3, 1), timeLeft: near / m.speed, from: m.from }
+      : aim?.hunter ? { progress: aim.hunter.aim / GUNSHIP.aim, timeLeft: GUNSHIP.aim - aim.hunter.aim, from: aim.slot } : null;
+    this.missileView.update(this.missiles.list);
+  }
+
   /**
    * Puts `n` helicopters after the player and sends the rest home: the HQ's first, then the backup.
    * @param {number} n
    */
   setHelis(n) {
     if (n === this.helisUp) return;
-    this.helis.forEach((h, i) => (i < n ? h.launch() : h.recall()));
+    const s = this.car?.state;
+    this.helis.forEach((h, i) => {
+      if (h.ring && s && h.state === 'parked' && i < n) {
+        const a = i * 2.4 + this.time;
+        const [x, z] = [s.x + Math.sin(a) * 650, s.z + Math.cos(a) * 650];
+        h.pad = h.basePad = { x, y: Math.max(this.world.ground.hf.at(x, z), s.y) + 90, z, yaw: a + Math.PI };
+        h.turn = false;
+      }
+      if (i < n) h.launch();
+      else h.recall();
+    });
     this.helisUp = Math.min(n, this.helis.length);
   }
 
@@ -670,7 +729,7 @@ export class Drive {
     const out = [];
     for (const h of this.helis) {
       if (h.state === 'parked') continue;
-      out.push({ kind: 'heli', type: h.role, x: h.x, z: h.z, yaw: h.yaw, search: h.spot.on ? { x: h.spot.x, z: h.spot.z, r: h.spot.r } : undefined });
+      out.push({ kind: 'heli', type: h.role, waits: !!h.ring && !h.turn, x: h.x, z: h.z, yaw: h.yaw, search: h.spot.on ? { x: h.spot.x, z: h.spot.z, r: h.spot.r } : undefined });
     }
     if (this.carrier.state !== 'gone') {
       out.push({ kind: 'heli', type: 'carrier', x: this.carrier.x, z: this.carrier.z, yaw: this.carrier.yaw });
@@ -806,7 +865,7 @@ export class Drive {
       limit: road?.def.limit ?? 100,
       patrols: this.traffic.patrolTarget,
       heliSees: helisUp.some((h) => h.spot.sees),
-      heliFuel: fuelWarning(helisUp),
+      heliFuel: fuelWarning(helisUp.filter((h) => !h.ring)),
       toll: this.tollKmh,
       duel: !!this.duel || this.races.joined,
       hitPolice: happened.policeHit * 100 + (this.breakerProvoke ? 1 : 0) + (this.undercoverProvoke ? 1 : 0),
@@ -899,7 +958,7 @@ export class Drive {
     this.pursuitView3d.setAirStrips(this.airStrips.list, this.helis.filter((h) => h.state === 'chase' && h.hunter?.load === 'strip' && (h.phase === 'pass' || h.phase === 'run')));
     this.pursuitView3d.step(dt, this.blockBarriers);
 
-    // One helicopter goes up at heat 3, two at 4, three at 5; they go home when the pursuit ends.
+    // One helicopter goes up at heat 3, two at 4, three at 5, nineteen at 10 (`helisFor`); they go home when the pursuit ends.
     // When no player pursuit is on, a heat-3+ world chase or a police tail on a street racer calls one helicopter.
     const tailedRacer = !this.police.active ? this.tailedRacerTarget() : null;
     if (this.police.active) {
@@ -1235,6 +1294,7 @@ export class Drive {
   /** PULSE WAVE for the eye and the ear, whoever fires it. @param {any} s @param {any} from @param {any} e */
   firePulse(s, from, e) {
     const own = e.by === 'player';
+    if (own) this.waveAt = this.time;
     const at = own ? s : from ?? { x: e.x, y: s.y, z: e.z, yaw: 0, vx: 0, vz: 0 };
     const bump = this.weaponFx.fx('pulse', at.x, at.y, at.z, { by: e.by, source: at, size: own ? this.arsenal.num('pulse').range : RACER_WEAPONS.pulse.maxRange });
     if (own) {
@@ -1757,6 +1817,7 @@ export class Drive {
       } else if (e.kind === 'shockwave') {
         if (e.by === 'player') {
           this.fired('shockwave');
+          this.waveAt = this.time;
           const bump = this.weaponFx.fx('shockwave', s.x, s.y, s.z, { by: 'player', follow: s, size: this.arsenal.num('shockwave').radius });
           if (bump > 0) this.bump(bump);
           audio.weapon('shockwave');
@@ -4072,8 +4133,20 @@ export class Drive {
       this.heliWorld.weather = this.world.weather ?? 0;
       this.heliWorld.heat = this.police.active ? Math.max(3, this.police.level) : 3;
     }
+    const up = this.helis.filter((h) => h.airborne);
+    if (up.length > 3) {
+      shareAttack(up, this.heliWorld.heat, this.time);
+      keepApart(up, dt);
+    } else for (const h of up) h.turn = true;
+    // The lights of the nearest: the shader has no more beams.
+    const lit = new Set([...up].sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, 4));
+    if (this.heliWorld) this.heliWorld.hidden = !!this.veiled?.hidden || this.jam > 0;
     for (let i = 0; i < this.helis.length; i++) {
       const h = this.helis[i];
+      if (h.ring && h.state === 'parked' && !h.refueling) {
+        this.heliViews[i].update(h, false);
+        continue;
+      }
       if (this.police.active) {
         this.heliWorld.target = i < this.helisUp ? s : null;
       } else if (i === 0 && tailedRacer) {
@@ -4089,6 +4162,8 @@ export class Drive {
             this.hunterWarned = true;
             this.banner(ev.load === 'strip' ? 'SPIKES FROM THE AIR' : 'HELICOPTER MINES', { tone: 'bad' });
           }
+        } else if (ev.type === 'gunshipMissile') {
+          this.launchMissile(h, s);
         } else if (ev.type === 'hunterStrip') {
           this.airStrips.drop(ev.strip, h);
           this.banner('SPIKES FROM THE AIR', { sub: 'KEEP TO THE OPEN LANE', tone: 'bad' });
@@ -4115,8 +4190,9 @@ export class Drive {
       } else {
         this.heliDustOwed[i] = 0;
       }
-      this.heliViews[i].update(h);
+      this.heliViews[i].update(h, lit.has(h));
     }
+    this.stepMissiles(dt, s);
     const dropCtx = this.carrier.state !== 'gone' && this.carrier.mode === 'running' && this.dropPlanner ? this.dropPlanner(s) : null;
     const carrierEvents = this.carrier.update(dt, {
       player: s,
