@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.96.1 (2026-12-31)
+
+A review of what the last rounds had not looked at: the run, its jobs and menus, driving and sound.
+
+- BACK in the garage leads to the paused drive when it was opened from there. It led to the main menu, and with that to the end of the job or the run.
+- With the map open the car keeps to its own road through a crossing instead of turning off into a wall.
+- The numbers over cars that are hit show up again (`takeEvents` threw them away before they were drawn, since 0.81.0), and TOTALED keeps out from under the banners.
+- No hunter comes during a courier job. The police find a SEALED CRATE by how far it has come, no longer by where the GPS points.
+- A landing counts once a frame at any frame rate, for glass cargo and for its sound.
+- A saved run with SCRAP STORM gets PULSE WAVE. No loadout while a prize waits to be taken. HEAT DUMP names strain, not oil poison.
+- The own car's old engine failure and flat tires are not heard again after a customer's car is handed over, and a hidden tab is quiet with the map open too.
+
 ## 0.96.0 (2026-12-31)
 
 Jc, after the fourth playtest list (`tasks/P39-1-emp-and-flying-units.md`).

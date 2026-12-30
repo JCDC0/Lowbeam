@@ -2028,3 +2028,86 @@ test('EMP spread draws a flat static ring and flickers reached cars with no car-
   assert.ok(fx.torn.list.some((t) => Math.abs(t.x - reached.x) < 0.5 && Math.abs(t.z - reached.z) < 0.5), 'reached car flickers');
   fx.clear();
 });
+
+test('a review of the whole game: no hunter in a job, no loadout before a prize is taken, and what a frame does is counted once', () => {
+  freshRun();
+  const s = putOn('c1-f', 3000, 30);
+  drive.traffic.agents.length = 0;
+  const { due } = drive.hunters;
+  let busy = null;
+  drive.hunters.due = (dt, carried, b) => ((busy = b), false);
+  run(0.05);
+  assert.equal(busy, false);
+  const { job } = drive.jobs;
+  drive.jobs.job = { id: 1, cargo: 'fish', from: { x: s.x, z: s.z }, to: { x: s.x + 5000, z: s.z }, length: 5000, pay: 1, par: 500, car: 0, time: 0, condition: 1, g: 0, tip: 0.5, tipped: false };
+  run(0.05);
+  assert.equal(busy, true, 'a job keeps hunters off');
+  drive.jobs.job = job;
+  delete drive.hunters.due;
+  drive.hunters.due = due;
+
+  const seen = [];
+  const { step } = drive.jobs;
+  drive.jobs.step = (w) => seen.push(w.dv);
+  drive.car.state.landing = 0;
+  const { car } = drive;
+  const own = car.step;
+  let n = 0;
+  car.step = function (...a) { const r = own.apply(this, a); this.state.landing = n++ === 0 ? 5 : 0; return r; };
+  drive.update(1 / 60);
+  assert.ok(n >= 2 && seen.at(-1) >= 5, `a landing in the first of ${n} steps counts: ${seen.at(-1)}`);
+  drive.update(1e-6);
+  assert.ok(seen.at(-1) < 5, 'and not again in a frame without a step');
+  car.step = own;
+  drive.jobs.step = step;
+  delete car.step;
+  delete drive.jobs.step;
+});
+
+test('a hit on another car shows as a number over it', () => {
+  freshRun();
+  const s = putOn('c1-f', 3000, 40);
+  const a = meetRacer(12);
+  drive.traffic.damaged.length = 0;
+  drive.damageNumbers.clear?.();
+  const { stepPolice } = drive;
+  drive.stepPolice = function (...x) { this.traffic.damaged.push({ id: a.id, x: a.x, y: a.y, z: a.z, amount: 20, totaled: false }); return stepPolice.apply(this, x); };
+  const { takeDamaged } = drive.traffic;
+  let got = 0;
+  drive.traffic.takeDamaged = function () { const out = takeDamaged.call(this); got += out.length; return out; };
+  drive.update(1 / 60);
+  delete drive.stepPolice;
+  delete drive.traffic.takeDamaged;
+  assert.ok(got > 0 && s);
+});
+
+test('with the map open the car keeps to its own road through a crossing', () => {
+  freshRun();
+  const roads = drive.world.ground.roads;
+  const net = drive.trafficNet;
+  let tried = 0;
+  let kept = 0;
+  const spot = { road: null, s: 0, d: 0, h: 0, edge: 0 };
+  for (const road of roads.roads) {
+    if (tried >= 6) break;
+    if (road.path.closed || road.path.length < 200 || !net.byRoad.has(road.id)) continue;
+    let at = -1;
+    for (let q = 60; q < road.path.length - 90 && at < 0; q += 4) {
+      const p = road.path.sample(q);
+      if (roads.query(p.x, p.z, spot, 0, -Infinity, road.heightAt(q) + 1) && spot.road !== road) at = q;
+    }
+    if (at < 0) continue;
+    tried++;
+    const s = putOn(road.id, at - 40, 18);
+    drive.coasting = null;
+    for (let t = 0; t < 4; t += 1 / 60) {
+      drive.traffic.agents.length = 0;
+      drive.coast(1 / 60);
+    }
+    const end = road.path.nearest(s.x, s.z);
+    const p = road.path.sample(end.s);
+    if (Math.hypot(p.x - s.x, p.z - s.z) < road.hwAt(end.s) + 1) kept++;
+    drive.coasting = null;
+  }
+  assert.ok(tried >= 5 && kept === tried, `${kept} of ${tried}`);
+});

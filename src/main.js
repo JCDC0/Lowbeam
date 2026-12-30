@@ -97,6 +97,8 @@ audio.onTrack = (t) => {
 };
 /** @type {'menu' | 'pause'} */
 let prevSettingsState = 'menu';
+/** @type {State} Where BACK in the garage leads. */
+let prevGarageState = 'menu';
 /** @type {'menu' | 'pause' | 'settings'} */
 let prevControlsState = 'menu';
 
@@ -161,7 +163,7 @@ function garageSound() {
 setState('title');
 // A tab nobody looks at runs no frames, but its sound would go on with the last note.
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && state === 'drive') setState('pause');
+  if (document.hidden && (state === 'drive' || state === 'map')) setState('pause');
 });
 
 // Two frames, so the loading bar has set off before the next step blocks the page; a hidden tab has none and takes the timer.
@@ -322,8 +324,10 @@ function step(now) {
     garage.update(dt, null, true);
     const ev = menu.update(input);
     if (ev === 'drive') enterWorld();
-    else if (ev === 'garage') setState('garage');
-    else if (ev === 'settings') {
+    else if (ev === 'garage') {
+      prevGarageState = 'menu';
+      setState('garage');
+    } else if (ev === 'settings') {
       prevSettingsState = 'menu';
       setState('settings');
     } else if (ev === 'controls') {
@@ -336,8 +340,10 @@ function step(now) {
     garageSound();
     if (ev === 'bought') audio.ui('select');
     else if (ev === 'refused') audio.ui('error');
-    else if (ev === 'back') setState('menu');
-    else if (ev === 'drive') enterWorld();
+    else if (ev === 'back') {
+      if (prevGarageState === 'pause' && drive) audio.setCar(drive.car.spec, drive.car.state);
+      setState(prevGarageState);
+    } else if (ev === 'drive') enterWorld();
     renderGarage();
   } else if (state === 'settings') {
     const ev = settings.update(input);
@@ -415,7 +421,10 @@ function step(now) {
       prevControlsState = 'pause';
       setState('controls');
     }
-    else if (pick === 'garage') setState('garage');
+    else if (pick === 'garage') {
+      prevGarageState = 'pause';
+      setState('garage');
+    }
     else if (pick === 'menu') setState('menu');
     else if (pick === 'title') setState('title');
     drive.render(false);

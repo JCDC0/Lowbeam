@@ -574,7 +574,7 @@ export class Drive {
     this.blockUnits = [];
     /** The roadblock's barriers. @type {any[]} */
     this.blockBarriers = [];
-    /** The speed and place on the road the car holds while the map is open, null while the player drives. @type {{ speed: number, left: number | null } | null} */
+    /** The speed and place on the road the car holds while the map is open, null while the player drives. @type {{ speed: number, left: number | null, road?: any } | null} */
     this.coasting = null;
     this.pursuitView3d = new PursuitView(world.models || {});
     this.airStrips = new AirStrips();
@@ -2626,8 +2626,8 @@ export class Drive {
     this.ghostView.wear(car.model, shape);
     this.gauges = createGauges(car.spec);
     this.blowsSeen = car.state.blowCount;
-    audio.damage?.reset();
-    audio.setCar(car.spec);
+    audio.damage?.reset(car.state);
+    audio.setCar(car.spec, car.state);
     if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, car.spec);
     else this.cluster.setSpec(car.spec);
   }
@@ -2676,8 +2676,7 @@ export class Drive {
       this.nearDrop = !far;
     }
     if (job || !(this.police.active || this.races.joined || this.duel || this.rally)) {
-      const left = this.guide?.left() ?? undefined;
-      jobs.step({ dt, x: s.x, z: s.z, speed: s.speed, dv: Math.max(dv, s.landing > 2.4 ? s.landing : 0), hull: s.hull, chased: this.police.active, left });
+      jobs.step({ dt, x: s.x, z: s.z, speed: s.speed, dv: Math.max(dv, s.landing > 2.4 ? s.landing : 0), hull: s.hull, chased: this.police.active });
     }
     for (const e of jobs.takeNews()) this.jobEvent(e);
     this.jobView.update(jobs, s, this.time);
@@ -3234,7 +3233,7 @@ export class Drive {
       const a = h.agent;
       a.hostile = Math.max(a.hostile ?? 0, 2);
     }
-    const busy = !!this.rally || !!this.duel || !!this.races.joined || !!s.totaled || !!this.bay || !!this.reel.on;
+    const busy = !!this.rally || !!this.duel || !!this.races.joined || !!s.totaled || !!this.bay || !!this.reel.on || !!this.jobs.job;
     if (!hunters.due(dt, this.bank.carried, busy)) return;
     const a = traffic.spawnHunter(s, 200, 420);
     if (!a) {
@@ -3279,7 +3278,7 @@ export class Drive {
   canLoadout() {
     const s = this.car?.state;
     if (!s || s.totaled || s.speed >= 1 || this.police.active) return false;
-    if (this.duel || this.rally || this.races.joined || this.reel.on || this.reveal.slowing) return false;
+    if (this.duel || this.rally || this.races.joined || this.reel.on || this.run.prize || this.reveal.slowing) return false;
     if (this.bay && (this.bay.kind === 'garage' || this.bay.kind === 'hideout')) return true;
     return !!this.lotUnder('hideout');
   }
@@ -3828,9 +3827,14 @@ export class Drive {
     if (!this.inShot) this.endShot();
     const { input } = this;
     const s = this.car.state;
-    if (this.coasting === null) this.coasting = { speed: s.speed, left: null };
-    const spot = { road: null, s: 0, d: 0, h: 0, edge: 0 };
-    const on = this.world.ground.roads.query(s.x, s.z, spot, 0, -Infinity, s.y + 1);
+    if (this.coasting === null) this.coasting = { speed: s.speed, left: null, road: null };
+    const spot = /** @type {any} */ ({ road: null, s: 0, d: 0, h: 0, edge: 0 });
+    // In a crossing the road under the car is the other one: it keeps to its own until that ends.
+    const own = this.coasting.road;
+    if (own) Object.assign(spot, own.path.nearest(s.x, s.z, { s: 0, d: 0, x: 0, z: 0, i: 0 }), { road: own });
+    const stays = own && Math.abs(spot.d) <= own.hwAt(spot.s) && (own.path.closed || (spot.s > 1 && spot.s < own.path.length - 1));
+    const on = stays || this.world.ground.roads.query(s.x, s.z, spot, 0, -Infinity, s.y + 1);
+    this.coasting.road = on ? spot.road : null;
     if (on) this.coasting.left = this.tollLane(spot, s) ?? this.coasting.left;
     const hold = holdRoad(s, this.car.spec, on ? /** @type {any} */ (spot) : null, this.coasting, this.traffic.agents);
     this.input = /** @type {any} */ ({ pressed: () => false, held: () => false, drive: () => hold, rumble: () => {}, bindings: input.bindings });
@@ -4101,6 +4105,7 @@ export class Drive {
     drive = { ...drive, shiftUp: this.shiftAsk.up, shiftDown: this.shiftAsk.down };
     this.acc += dt;
     let steps = 0;
+    let landed = 0;
     this.rub = null;
     while (this.acc >= DT && steps < MAX_STEPS) {
       const impact = car.step(drive, this.ground, this.colliders);
@@ -4117,9 +4122,12 @@ export class Drive {
       this.clutter.collidePlayer(s, spec);
       if (this.duel && Math.max(impact, bHit) > 6) this.recordDuelHit('player');
       if (s.landing > 2.4) this.bump(s.landing * 0.8);
+      landed = Math.max(landed, s.landing);
       this.acc -= DT;
       steps++;
     }
+    // Cargo and sound look once a frame, whatever number of steps it had.
+    s.landing = landed;
     if (steps) this.shiftAsk = { up: false, down: false };
     if (steps === MAX_STEPS) this.acc = 0;
     this.parked?.step(this.traffic, s);

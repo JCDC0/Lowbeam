@@ -1139,11 +1139,6 @@ export class TrafficSim {
     this.policeHit = 0;
     this.playerHits = [];
     this.civilWrecks = 0;
-    this.damaged = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
-    this._damageA = this.damaged;
-    this._damageB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
-    this._poolA = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
-    this._poolB = /** @type {{ id: number, x: number, y: number, z: number, amount: number, totaled: boolean }[]} */ ([]);
     this.destroyed = [];
     this.selfWrecks = [];
     this.putAway = [];

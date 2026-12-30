@@ -5,7 +5,7 @@ import { makeRng } from '../src/core/rng.js';
 
 const places = ['garage', 'station', 'apron', 'hideout', 'garage', 'hideout', 'apron', 'station'].map((kind, i) => ({ id: `p${i}`, name: `P${i}`, kind, x: i * 900, z: (i % 3) * 500, y: 0 }));
 const board = (seed = 3) => new JobBoard(places, (a, b) => Math.hypot(a.x - b.x, a.z - b.z) * 1.3, makeRng(seed).next);
-const at = (p, more = {}) => ({ dt: 0.1, x: p.x, z: p.z, speed: 0, dv: 0, hull: 1, chased: false, left: 1e4, ...more });
+const at = (p, more = {}) => ({ dt: 0.1, x: p.x, z: p.z, speed: 0, dv: 0, hull: 1, chased: false, ...more });
 
 /** A board with one kind of job taken. */
 function on(cargo) {
@@ -68,9 +68,11 @@ test('fish is worth less by the minute, whatever the driving', () => {
 
 test('a crate gets the police on the way, and is not handed over in front of them', () => {
   const b = on('crate');
-  b.step(at(away, { left: b.job.length }));
+  const { from, to } = b.job;
+  const along = (k) => ({ x: from.x + (to.x - from.x) * k, z: from.z + (to.z - from.z) * k });
+  b.step(at(along(0.1)));
   assert.equal(b.job.tipped, false);
-  b.step(at(away, { left: b.job.length * 0.4 }));
+  b.step(at(along(0.6)));
   assert.equal(b.takeNews()[0].type, 'tip');
   b.step(at(b.job.to, { chased: true }));
   assert.ok(b.job, 'handed over with the police looking on');

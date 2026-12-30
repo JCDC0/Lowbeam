@@ -603,7 +603,7 @@ export class AudioSystem {
   }
 
   /** Builds a fresh engine voice for the car. @param {import('../vehicles/specs.js').CarSpec} spec */
-  setCar(spec) {
+  setCar(spec, state = null) {
     this.spec = spec;
     if (!this.built) return;
     const c = this.ctx;
@@ -622,8 +622,8 @@ export class AudioSystem {
     this.bovN = 0;
     this.popN = 0;
     this.blowN = 0;
-    this.lastPops = 0;
-    this.lastBlow = 0;
+    this.lastPops = state?.fx.pops ?? 0;
+    this.lastBlow = state?.blowCount ?? 0;
   }
 
   /** The engine blips when a car is chosen in the garage. @param {number} [at] */

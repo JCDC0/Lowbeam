@@ -553,10 +553,10 @@ export class DamageSounds {
     this.play(this.crunches[Math.floor(Math.random() * this.crunches.length)], at, { gain: LEVEL.part * k, dest, rate });
   }
 
-  /** Quiet at once: the drive starts anew. */
-  reset() {
-    this.tires = ['ok', 'ok', 'ok', 'ok'];
-    this.ignition = true;
+  /** Quiet at once: the drive starts anew, or another car takes over with what it has been through. @param {{ tires: string[], ignition?: boolean } | null} [state] */
+  reset(state = null) {
+    this.tires = state ? [...state.tires] : ['ok', 'ok', 'ok', 'ok'];
+    this.ignition = state?.ignition ?? true;
     this.flatAt = -10;
   }
 }

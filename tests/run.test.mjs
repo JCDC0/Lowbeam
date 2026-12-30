@@ -1055,3 +1055,9 @@ test('under 75 % hull a car leaks by how battered it is, and OIL BURNER makes po
   assert.equal(worn.damage, BURNER.worst);
 });
 
+
+test('a run saved with SCRAP STORM has PULSE WAVE in its place', () => {
+  assert.deepEqual(new Run({ v: 3, slots: [{ id: 'scrap', level: 5 }, { id: 'emp', level: 2 }] }).slots.slice(0, 2), [{ id: 'pulse', level: 5 }, { id: 'emp', level: 2 }]);
+  const both = new Run({ v: 3, slots: [{ id: 'scrap', level: 4 }, { id: 'pulse', level: 2 }] }).slots;
+  assert.deepEqual(both.slice(0, 2), [null, { id: 'pulse', level: 4 }]);
+});

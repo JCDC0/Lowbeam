@@ -8,7 +8,7 @@
  * @typedef {{ id: number, cargo: CargoId, from: JobPlace, to: JobPlace, length: number, pay: number, par: number, car: number }} JobOffer
  *   `length` in meters by road, `pay` in yen for perfect work, `par` the seconds a brisk driver takes, `car` which of the cars it is
  * @typedef {JobOffer & { condition: number, time: number, tip: number, tipped: boolean, g: number }} Job
- * @typedef {{ dt: number, x: number, z: number, speed: number, dv: number, hull: number, chased: boolean, left?: number }} JobWorld
+ * @typedef {{ dt: number, x: number, z: number, speed: number, dv: number, hull: number, chased: boolean }} JobWorld
  *   `dv` is how much the car's velocity changed in this step, m/s, `left` the meters to go by the GPS
  * @typedef {{ type: 'taken' | 'tip' | 'done' | 'failed' | 'hint', [k: string]: any }} JobNews
  */
@@ -239,7 +239,7 @@ export class JobBoard {
     } else if (job.cargo === 'car' || job.cargo === 'hot') {
       job.condition = clamp(w.hull, 0, 1);
       if (w.hull <= 0) return this.fail('THE CAR IS A WRECK', job.cargo === 'car' ? JOB.wreck : 0);
-    } else if (!job.tipped && w.left !== undefined && w.left < job.length * (1 - job.tip)) {
+    } else if (!job.tipped && Math.hypot(job.to.x - w.x, job.to.z - w.z) < Math.hypot(job.to.x - job.from.x, job.to.z - job.from.z) * (1 - job.tip)) {
       job.tipped = true;
       this.news.push({ type: 'tip', job });
     }

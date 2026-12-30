@@ -98,6 +98,8 @@ const OLD_V2 = {
   mirrorPaint: ['mirrorPaint', 3],
   phoenix: ['phoenix', 4],
 };
+/** Weapons that are gone, and what a saved run has in their place. */
+const OLD_WEAPONS = /** @type {Record<string, import('../weapons/arsenal.js').WeaponId>} */ ({ chain: 'emp', scrap: 'pulse' });
 
 export class Run {
   /** @param {any} [saved] @param {number} [seed] */
@@ -133,23 +135,23 @@ export class Run {
         }
       }
     }
-    /** @type {{ index: number, level: number }[]} */
-    const legacyChains = [];
+    /** @type {{ index: number, id: import('../weapons/arsenal.js').WeaponId, level: number }[]} */
+    const old = [];
     /** @type {(Slot | null)[]} */
     this.slots = Array.from({ length: SLOTS }, (_, i) => {
       const s = from.slots?.[i];
       if (!s || !int(s.level, 0, 1)) return null;
       const level = Math.min(TOP_LEVEL, s.level);
-      if (s.id === 'chain') {
-        legacyChains.push({ index: i, level });
+      if (Object.hasOwn(OLD_WEAPONS, s.id)) {
+        old.push({ index: i, id: OLD_WEAPONS[s.id], level });
         return null;
       }
       return WEAPON_IDS.includes(s.id) ? { id: s.id, level } : null;
     });
-    for (const { index, level } of legacyChains) {
-      const empAt = this.slots.findIndex((s) => s?.id === 'emp');
-      if (empAt >= 0) /** @type {Slot} */ (this.slots[empAt]).level = Math.max(/** @type {Slot} */ (this.slots[empAt]).level, level);
-      else this.slots[index] = { id: 'emp', level };
+    for (const { index, id, level } of old) {
+      const has = this.slots.find((s) => s?.id === id);
+      if (has) has.level = Math.max(has.level, level);
+      else this.slots[index] = { id, level };
     }
     /** Boxes that wait. @type {string[]} */
     this.queue = (Array.isArray(from.queue) ? from.queue : []).map((/** @type {any} */ b) => (typeof b === 'number' ? 'parts' : b)).filter((/** @type {any} */ b) => b in BOXES).slice(0, WAITING);

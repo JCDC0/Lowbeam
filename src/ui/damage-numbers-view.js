@@ -90,7 +90,9 @@ export class DamageNumbersView {
       const px = Math.round(it.size * s);
       // Snap screen position to backing pixels so glyphs sit cleanly on the square grid.
       const x = Math.round(it.x * sx) / sx;
-      const y = Math.round(it.y * sy) / sy;
+      // The banners stand in the middle, 21 to 33 % down: a TOTALED there goes under them.
+      const low = it.totaled && Math.abs(it.x - w / 2) < w * 0.3 && it.y > h * 0.12 ? Math.max(it.y, h * 0.38) : it.y;
+      const y = Math.round(low * sy) / sy;
       g.save();
       g.globalAlpha = it.alpha;
       g.setTransform(sx * it.scale, 0, 0, sy * it.scale, x * sx, y * sy);
