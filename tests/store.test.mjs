@@ -5,6 +5,7 @@ const KEY = 'lowbeam.v1';
 const backing = new Map();
 const listeners = new Map();
 let throwOnGet = false;
+let throwOnSet = false;
 
 globalThis.localStorage = {
   getItem(k) {
@@ -12,6 +13,7 @@ globalThis.localStorage = {
     return backing.has(k) ? backing.get(k) : null;
   },
   setItem(k, v) {
+    if (throwOnSet) throw new Error('full');
     backing.set(k, String(v));
   },
   removeItem(k) {
@@ -69,4 +71,16 @@ test('when localStorage throws on read, store.set keeps the in-memory copy intac
   } finally {
     throwOnGet = false;
   }
+});
+
+test('with the storage full nothing set before is lost, and all of it is written once there is room', () => {
+  throwOnSet = true;
+  store.set('transmission', 'manual');
+  store.set('odo', { hayate: 3 });
+  emit('storage', { key: KEY });
+  assert.equal(store.get('transmission', ''), 'manual');
+  throwOnSet = false;
+  store.set('sky', 'rain');
+  const saved = JSON.parse(backing.get(KEY));
+  assert.deepEqual([saved.transmission, saved.odo, saved.sky], ['manual', { hayate: 3 }, 'rain']);
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.96.4 (2026-12-31)
+
+Fifteen faults of a review of long sessions, saving, sound and the places on the map, and two seen in the pictures. The map is laid out anew once.
+
+- Houses that make room for a big building take their walls and lights along: six invisible ones stood round AKANE DEPARTMENT STORE, MINATO TOWER and HOSHI CROWN. The sea cave's mouths have no invisible walls, and the big buildings' foundations are solid to their edge.
+- Solid now: 42 trees in open groves, the bins and machines of the lay-bys, the lodge's posts, the shrine's lanterns.
+- A customer's car is paid by the state it arrives in; a garage mended it first.
+- TALA PORT, GYOKO HARBOR and HANAMACHI are named where one stands, and no sign names the place it stands in as a way out.
+- 133 Japanese characters on signs were never fetched before the signs were painted: another font's, or empty boxes, stood there. A port's name stands on the map once.
+- The garage opened from the pause no longer howls at the revs of the pause. A hidden page is silent. With EFFECTS off nothing ducks the music.
+- The drive pauses when another window takes the keyboard (not with a gamepad). A graphics card that starts over in a pursuit is no bust.
+- With the browser's storage full nothing set in the session is lost, and a second tab no longer writes its old money over the first one's.
 ## 0.96.3 (2026-12-31)
 
 The weapon slots show their keys as buttons too (Jc), and sixteen faults of a review of menus, gamepad, traffic, racing and the car.

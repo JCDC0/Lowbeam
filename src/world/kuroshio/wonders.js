@@ -97,6 +97,8 @@ export function placeWonders(ground, buildings, into) {
     // What stands on the foundation is solid as a whole; the dome and the tower are round.
     if (def.id === 'minato-dome') addLocalCircle(e, 0, 0, 52, e.y - e.props.foot, e.y + 30);
     else addLocalBox(e, 0, 0, hx - 1.5, hz - 1.5, 0, e.y - e.props.foot, e.y + (def.id === 'minato-tower' ? 24 : def.h * 0.6));
+    // The foundation's edge as it is drawn, but only where it is a step: a box counts up to 0.3 m over its top.
+    addLocalBox(e, 0, 0, hx, hz, 0, e.y - e.props.foot, e.y - 0.6);
     for (const k of [-1, 1]) {
       addLocalLight(e, k * (hx + 1), e.y + 5, hz * 0.5, [2.2, 1.9, 1.4], 26);
       addLocalLight(e, k * (hx + 1), e.y + 5, -hz * 0.5, [2.2, 1.9, 1.4], 26);

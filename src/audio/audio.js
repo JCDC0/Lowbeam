@@ -1036,6 +1036,8 @@ export class AudioSystem {
    * @returns {{ from: number, to: number, v: number }}
    */
   makeRoom(db, seconds, t) {
+    // Nothing makes room for what the EFFECTS setting keeps silent.
+    if (!this.heard) db = 0;
     this.rooms = this.rooms.filter((r) => r.to > t - 1);
     const cancelled = this.rooms.some((r) => r.to >= t);
     if (!this.rooms.length) this.roomLevel = 1;
@@ -1043,6 +1045,26 @@ export class AudioSystem {
     this.rooms.push(entry);
     this.scheduleRoom(t, cancelled);
     return entry;
+  }
+
+  /** Whether the effects can be heard at all by the settings. */
+  get heard() {
+    const { on, volume } = this.settings.effects;
+    return on && volume > 0;
+  }
+
+  /** Stops all sound while nobody looks at the page, and lets it go on; the player's own pause of the music stays. @param {boolean} on */
+  hush(on) {
+    const ctx = /** @type {AudioContext} */ (this.ctx);
+    if (!this.built || !ctx?.resume) return;
+    const el = this.music?.stream?.el;
+    if (on) {
+      ctx.suspend();
+      el?.pause();
+    } else {
+      ctx.resume();
+      if (!this.music?.paused) el?.play()?.catch(() => {});
+    }
   }
 
   /** Ends one room request early and reschedules the bed. @param {{ from: number, to: number, v: number } | null} entry @param {number} t */

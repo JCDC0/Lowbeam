@@ -591,6 +591,7 @@ export class MusicPlayer {
   }
 
   tick() {
+    if (this.live && this.ctx.state === 'suspended') return;
     const now = this.ctx.currentTime;
     if (this.recorded) this.tickRecorded(now);
     for (const pb of this.playbacks) {

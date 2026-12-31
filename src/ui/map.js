@@ -226,7 +226,8 @@ export function mapDataOf(world) {
     }
   }
 
-  const zones = ZONES.map((zn) => {
+  // A port has its badge and name already.
+  const zones = ZONES.filter((zn) => !pois.some((p) => p.name === zn.name)).map((zn) => {
     const jp = /** @type {any} */ (zn).jp || AREA_JP[zn.name] || '';
     return zn.circle
       ? { name: zn.name, jp, x: zn.circle.x, z: zn.circle.z, r: zn.circle.r }

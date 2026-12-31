@@ -2234,6 +2234,8 @@ export class Drive {
   /** Through a garage, in a chase too: what is broken is mended on the way, for what the player has. @param {any} s */
   stepGarage(s) {
     if (this.bay?.kind !== 'garage' || s.totaled || this.time < this.garageAt + GARAGE_REST || !(s.blown || s.damage > 0.02 || battered(s))) return;
+    // A customer's car is judged as it arrives, not mended first.
+    if (this.own && this.jobs.job?.to.id === this.bay.pad.id) return;
     const { lot } = this.bay;
     const cost = Math.min(this.money, mendCost(s, lot));
     const deal = (lot.tires ?? 1) < 1 && s.tires.some((/** @type {string} */ t) => t !== 'ok') ? 'TIRES HALF PRICE' : '';
@@ -2939,6 +2941,20 @@ export class Drive {
     const p = h.road.path.sample(h.s);
     this.car.place(p.x, p.z, this.headingOn(h.road, p, s.yaw), this.ground, h.road.heightAt(h.s) + 0.5);
     this.rig.snap();
+  }
+
+  /** Reads again what another tab may have saved. Not in a drive. */
+  recall() {
+    this.odo = store.get('odo', {});
+    this.told = store.get('told', this.told);
+    this.money = store.get('money', this.money);
+    this.bank = new BountyBank(store.get('atRisk', null));
+    this.run = new Run(store.get('run', null), Math.floor(Math.random() * 2 ** 31));
+    this.arsenal.run = this.run.mods;
+    this.arsenal.equip(this.run.slots);
+    this.heatSaved = Math.min(6, Math.max(0, Number(store.get('heat', 0)) || 0));
+    this.police.heat.value = this.heatSaved;
+    Object.assign(this.jobs, store.get('jobs', {}));
   }
 
   /** Whether the first hints are still to come: nothing else is printed over them. */

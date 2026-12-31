@@ -54,13 +54,16 @@ export function heavyText(g, text, x, y, px, maxWidth) {
  * Every Japanese string the canvas textures draw, so the font pieces holding their characters are
  * fetched before the textures are (the CJK face is split by unicode-range).
  */
-const JP_TEXT = 'ラーメン居酒屋薬局書店喫茶理容酒寿司カラオケスナックホテル' +
+export const JP_TEXT = 'ラーメン居酒屋薬局書店喫茶理容酒寿司カラオケスナックホテル' +
   'ETC専用一般北東港湾岸普通大型円カメラ稼働中黒鉄高速パーソナルカード受付中速度違反取締中' +
   'きつね石油ほしセルフレギュラーハイオク軽油入口出口タイヤオイルバッテリー洗車コーティング' +
   '警察本部黒鉄外回り内回り国道18号港通り西通り東通り東工業地帯北町西町都心湾岸線黒鉄線' +
   '銀座町新町港町東町浜町埠頭中央通り内環状線外環状線森林地帯黒峠花崎岬北海岸上池' +
   '安全第一パチンコ黒潮町水道タラ港潮見西浦漁本マグロ' +
-  '龍門街福春茶樓老王當押中華酒家廣東藥堂會館香味麵烤鴨點心金軒順昌隆興記粥粉肉新園';
+  '龍門街福春茶樓老王當押中華酒家廣東藥堂會館香味麵烤鴨點心金軒順昌隆興記粥粉肉新園' +
+  '非常電話延長料所星島稲穂かぜだるまト湊白棚田橋路風ゾサキ沖谷磯山麓ダム実雲奥峰空下楓霞ネ湯' +
+  '畦湖畔畑師んぼ端裏坂杉沢土手川渡段崖霧社貯頂階雪抜横丁古小倉庫提灯南竹行台堰滝壺板集落温泉' +
+  '瑞の神鳥岩平野場岳プウェ展望エベ駅市丘力発産シたアガミ蝕洞砂方面ワ茜百貨族天文郊ジャョ';
 
 /** Resolves once the faces are loaded (or after `timeout` ms, so a missing file never blocks the game). */
 export async function loadFonts(timeout = 4000) {

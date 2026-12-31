@@ -13,7 +13,7 @@ import { cachedTexture, canvasTexture, drawAsphaltBase, makeCanvas } from '../re
 import { FONT } from '../render/fonts.js';
 import { makeRng } from '../core/rng.js';
 import { padHeight } from './ground.js';
-import { laybyPostPos, padPoint } from './scatter.js';
+import { laybyExtra, laybyPostPos } from './scatter.js';
 
 const GROUND_LIFT = 0.02;
 const LINE_LIFT = 0.026;
@@ -258,22 +258,16 @@ export function buildLaybys(ground, grid) {
     furnMb.quad('furn', [sh, POST_H - sh, -sz], [-sh, POST_H - sh, -sz], [-sh, POST_H + sh, -sz], [sh, POST_H + sh, -sz], UV_SIGN);
     furnMb.pop();
 
-    if (idx % 3 === 0) {
-      const at = padPoint(pad, -post.dir * (pad.hw - 2.0), pad.hd - 0.8);
-      const faceYaw = Math.atan2(-pad.vx, -pad.vz);
-      furnMb.push(at.x, padHeight(pad, at.x, at.z), at.z, faceYaw);
+    const extra = laybyExtra(pad, idx);
+    if (extra) {
+      const { w, h, d } = extra;
+      furnMb.push(extra.x, extra.y, extra.z, extra.yaw);
       if (idx % 6 === 0) {
-        const w = 0.56;
-        const h = 0.96;
-        const d = 0.44;
         furnMb.setColor(0x3e624e);
         uvBox(furnMb, 'furn', 0, h / 2, 0, w, h, d, UV_METAL);
         furnMb.setColor(0xffffff);
         furnMb.quad('furn', [-w / 2, 0, d / 2 + 0.004], [w / 2, 0, d / 2 + 0.004], [w / 2, h, d / 2 + 0.004], [-w / 2, h, d / 2 + 0.004], UV_BIN);
       } else {
-        const w = 0.95;
-        const h = 1.85;
-        const d = 0.72;
         furnMb.setColor(0xd6d4ce);
         uvBox(furnMb, 'furn', 0, h / 2, 0, w, h, d, UV_METAL);
         furnMb.setColor(0xffffff);

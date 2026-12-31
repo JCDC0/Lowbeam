@@ -17,11 +17,15 @@ function read() {
 
 /** @type {Record<string, any>} */
 let data = read() || {};
+/** Whether the last write failed: then what is stored is older than `data`. */
+let unsaved = false;
 
 function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
+    unsaved = false;
   } catch {
+    unsaved = true;
     // Storage can be full or disabled. The game keeps running on the in-memory copy.
   }
 }
@@ -29,7 +33,7 @@ function save() {
 if (typeof globalThis.addEventListener === 'function') {
   globalThis.addEventListener('storage', (e) => {
     const ev = /** @type {StorageEvent} */ (e);
-    if (ev.key !== KEY && ev.key !== null) return;
+    if (unsaved || (ev.key !== KEY && ev.key !== null)) return;
     const fresh = read();
     if (fresh) data = fresh;
   });
@@ -42,7 +46,7 @@ export const store = {
   },
   /** @param {string} key @param {any} value */
   set(key, value) {
-    const fresh = read();
+    const fresh = unsaved ? null : read();
     if (fresh) data = fresh;
     data[key] = value;
     save();

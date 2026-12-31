@@ -39,7 +39,7 @@ export function placeGuideSigns(ground, circles) {
     if (j.arms.length < 3) continue;
     /** @type {Map<import('./junctions.js').Arm, { jp: string, en: string }[]>} */
     const places = new Map();
-    for (const arm of j.arms) places.set(arm, placesAlong(ground, arm));
+    for (const arm of j.arms) places.set(arm, placesAlong(ground, arm, zoneAt(j.x, j.z)?.name));
     for (const arm of j.arms) {
       if (!avenue(arm.road) || !arm.road.walk) continue;
       const road = arm.road;
@@ -105,8 +105,9 @@ export function placeGuideSigns(ground, circles) {
  * The places a way out of a crossing leads to, nearest first: the zone or the district its road is
  * in 600 m on, 1.2 km on and at its end, then the road's own name.
  * @param {import('./ground.js').Ground} ground @param {import('./junctions.js').Arm} arm
+ * @param {string} [here] the zone the crossing lies in, which no way out is named after
  */
-function placesAlong(ground, arm) {
+function placesAlong(ground, arm, here) {
   const road = arm.road;
   const p = road.path;
   const names = [];
@@ -130,7 +131,7 @@ function placesAlong(ground, arm) {
       }
       if (best > 150) en = '';
     }
-    if (en && !names.includes(en)) names.push(en);
+    if (en && en !== here && !names.includes(en)) names.push(en);
   }
   names.push(road.def.name);
   return names.map((en) => ({ en, jp: AREA_JP[en] || '' }));

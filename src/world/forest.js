@@ -298,10 +298,19 @@ export function placeForest(ground, buildings, circles, clear, fences) {
     const s = rng.range(lo, hi) * grow;
     if (blocksView(x, z, h + TREE_TALL[kind] * s)) return;
     out.push({ x, y: h - 0.2, z, s, kind, tint: rng.range(0.8, 1.15), hue: rng.next() + (larch ? 1 : 0) });
-    if (TREE_RADIUS[kind] && (!FENCED || (d < SOLID + 14 && nearDriven(x, z)))) circles.push({ x, z, r: TREE_RADIUS[kind] * s });
+    if (TREE_RADIUS[kind] && (!FENCED || (d < SOLID + 14 && nearDriven(x, z)) || (d < 54 && unfenced(x, z)))) circles.push({ x, z, r: TREE_RADIUS[kind] * s });
   };
   const nearDriven = (/** @type {number} */ x, /** @type {number} */ z) =>
     ground.roads.query(x, z, hit, SOLID, -Infinity, Infinity) || ground.flats.some((p) => padDistance(p, x, z) < SOLID);
+
+  /** Whether nothing keeps a car from driving there from the nearest road. */
+  const unfenced = (/** @type {number} */ x, /** @type {number} */ z) => {
+    if (!ground.roads.query(x, z, hit, 40, -Infinity, Infinity)) return false;
+    const q = hit.road.path.sample(hit.s);
+    const len = Math.hypot(q.x - x, q.z - z);
+    for (let u = 0; u < len; u += 2) if (nearFence(x + ((q.x - x) * u) / len, z + ((q.z - z) * u) / len)) return false;
+    return true;
+  };
 
   const lim = WORLD_HALF - 15;
   STEP.forEach((step, belt) => {

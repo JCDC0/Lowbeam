@@ -12,6 +12,8 @@ const { CARGO } = await import('../src/race/job.js');
 const { inland } = await import('../src/world/island.js');
 const { duelPrize, HIT_DRAIN } = await import('../src/race/duel.js');
 const { EMPTY_TIME } = await import('../src/race/street-race.js');
+const { laybyExtra } = await import('../src/world/scatter.js');
+const { zoneAt } = await import('../src/world/zones.js');
 const awaitRivals = await import('../src/traffic/kinds.js');
 
 beforeEach(() => {
@@ -674,7 +676,7 @@ test('a box on the road opens while the car drives on, and the key takes the pri
   run(1);
   assert.ok(Math.hypot(s.x - x, s.z - z) > 15, 'the world does not slow down');
   run(3);
-  assert.ok(drive.reel.landed);
+  assert.ok(drive.reel.landed, JSON.stringify({ on: drive.reel.on, cut: !!drive.cut, totaled: s.totaled, speed: s.speed, waiting: drive.run.waiting, count: drive.run.count }));
   assert.equal(drive.run.count, 0, 'nobody is made to take it');
   run(0.05, ['bonus']);
   assert.equal(drive.run.found[prize.id], 1);
@@ -1477,7 +1479,8 @@ test('whoever scrapes along the mouth of a tunnel stays beside its wing wall and
     const [rx, rz, fx, fz] = [Math.cos(p.yaw), -Math.sin(p.yaw), Math.sin(p.yaw), Math.cos(p.yaw)];
     for (const side of [1, -1]) {
       const wing = side * (p.hw + 3.6);
-      assert.ok(drive.colliders.probe(p.x + fx * 12 + rx * wing, p.z + fz * 12 + rz * wing, 0.05, p.h + 0.5), 'one drives through the wing wall');
+      // The sea cave has no wings, and none that one cannot see.
+      assert.equal(!!drive.colliders.probe(p.x + fx * 12 + rx * wing, p.z + fz * 12 + rz * wing, 0.05, p.h + 0.5), !p.road.def.cave, `the wing wall of ${p.road.id}`);
       for (const [d, v] of [[5.5, 12], [7, 30]]) {
         drive.car.place(p.x + fx * 24 + rx * d * side, p.z + fz * 24 + rz * d * side, p.yaw + Math.PI - 0.15 * side, drive.ground, p.h + 1.5);
         Object.assign(s, { vx: Math.sin(s.yaw) * v, vz: Math.cos(s.yaw) * v, speed: v, hull: 1 });
@@ -2219,4 +2222,54 @@ test('a driver stuck behind a parked player backs off to go round, but waits beh
   drive.traffic.backOff(a, lane, s);
   assert.equal(a.man, null);
   Object.assign(drive.traffic, { roomFor, openAhead });
+});
+
+test('a customer\'s car is paid by the state it comes to a garage in, not mended there first', () => {
+  const to = drive.jobs.places.find((p) => p.kind === 'garage');
+  const from = drive.jobs.places.find((p) => p.kind === 'station') ?? drive.jobs.places.find((p) => p.kind !== 'garage');
+  drive.start(CARS[0], 0);
+  drive.jobs.streak = 0;
+  takeJob('car');
+  assert.ok(drive.own);
+  drive.jobs.job.to = to;
+  drive.jobs.job.from = from;
+  const pay = drive.jobs.job.pay;
+  drive.car.state.hull = 0.35;
+  drive.money = 100000;
+  arrive(to);
+  run(2);
+  assert.equal(drive.jobs.job, null);
+  assert.ok(Math.abs(drive.money - 100000 - pay * 0.35) < 1500, `${drive.money - 100000} of ${pay}`);
+});
+
+test('what another tab saved counts from the menu on', async () => {
+  const { store } = await import('../src/core/store.js');
+  const was = { money: drive.money, jobs: drive.jobs.save?.() };
+  store.set('money', 912345);
+  store.set('jobs', { done: 7, streak: 2 });
+  drive.recall();
+  assert.deepEqual([drive.money, drive.jobs.done, drive.jobs.streak, drive.arsenal.run === drive.run.mods], [912345, 7, 2, true]);
+  drive.money = was.money;
+  store.set('money', was.money);
+  drive.jobs.streak = 0;
+});
+
+test('the sea cave\'s mouths, the lay-bys\' machines and the names of three places', () => {
+  const free = (id, s) => {
+    const r = ground.roads.byId.get(id);
+    const q = r.path.sample(s);
+    return [-1, 1].map((k) => drive.colliders.probe(q.x + q.tz * k * (r.hwAt(s) + 1.2), q.z - q.tx * k * (r.hwAt(s) + 1.2), 0.5, r.heightAt(s) + 0.6));
+  };
+  assert.ok(ground.portals.filter((p) => p.road.def.cave).length === 4);
+  for (const p of ground.portals.filter((q) => q.road.def.cave)) {
+    const at = p.road.path.nearest(p.x + Math.sin(p.yaw) * 5, p.z + Math.cos(p.yaw) * 5).s;
+    assert.deepEqual(free(p.road.id, at), [null, null], `${p.road.id} at ${at.toFixed(0)}`);
+  }
+  const bays = ground.aprons.filter((p) => p.layby);
+  for (let i = 0; i < bays.length; i += 3) {
+    const e = laybyExtra(bays[i], i);
+    assert.ok(drive.colliders.probe(e.x, e.z, 0.2, e.y + 0.4), `lay-by ${i}`);
+  }
+  const names = [[-2560, 3150], [2440, -1110], [-3180, 2450], [2148, 1370], [900, 1000]].map(([x, z]) => zoneAt(x, z)?.name);
+  assert.deepEqual(names, ['TALA PORT', 'GYOKO HARBOR', 'HANAMACHI', 'HOSHI ISLAND', 'ISO']);
 });

@@ -282,6 +282,9 @@ test('the big buildings all find room, on dry and nearly level ground, off every
         assert.ok(Math.hypot(h.x - x, h.z - z) > r.hwAt(h.s) + 2.5, `${e.id} on ${r.id}`);
       }
     }
+    const inHouse = (o) => w.buildings.some((b) => Math.hypot(o.x - b.x, o.z - b.z) < Math.hypot(b.w, b.d) / 2 + 1);
+    const ghosts = w.boxes.filter((o) => o.y1 - o.y0 > 6 && o.hx > 2 && o.hz > 2 && Math.hypot(o.x - e.x, o.z - e.z) < Math.hypot(hx, hz) + 30 && !e.boxes.includes(o) && !inHouse(o));
+    assert.deepEqual(ghosts.map((o) => [o.x, o.z].map(Math.round)), [], `walls without a house at ${e.id}`);
     for (const list of [w.buildings, w.trees]) {
       const hit = list.filter((b) => {
         const [dx, dz] = [b.x - e.x, b.z - e.z];

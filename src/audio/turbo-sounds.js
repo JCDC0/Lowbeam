@@ -59,7 +59,8 @@ export class TurboSounds {
     this.stop(t);
     const act = phase ? ACTS[phase] : null;
     const { engineIn, musicDuck } = this.au.bus;
-    for (const [node, v] of [[engineIn, act?.engine ?? 1], [musicDuck, act?.music ?? 1]]) {
+    const under = this.au.heard ? act : null;
+    for (const [node, v] of [[engineIn, under?.engine ?? 1], [musicDuck, under?.music ?? 1]]) {
       node.gain.cancelScheduledValues(t);
       node.gain.setTargetAtTime(v, t, v < 1 ? 0.05 : 0.25);
       // Should nobody say that it is over.

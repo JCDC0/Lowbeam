@@ -92,7 +92,7 @@ export class Tunes {
     this.nowEnd = end;
     for (const [node, v] of /** @type {[GainNode, number][]} */ ([[musicTune, UNDER.music], [engineTune, UNDER.engine]])) {
       node.gain.cancelScheduledValues(t);
-      node.gain.setTargetAtTime(v, t, 0.04);
+      node.gain.setTargetAtTime(this.au.heard ? v : 1, t, 0.04);
       node.gain.setTargetAtTime(1, t + hold, 0.12);
     }
     this.roomEntry = this.au.makeRoom(UNDER.rest, hold, t);

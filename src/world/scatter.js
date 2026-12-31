@@ -114,6 +114,14 @@ export function laybyPostPos(pad) {
   return { x: pt.x, y: padHeight(pad, pt.x, pt.z), z: pt.z, dir };
 }
 
+/** The bin or the machine at every third lay-by, by its number among them: the middle of its foot, and its size. @param {any} pad @param {number} idx */
+export function laybyExtra(pad, idx) {
+  if (idx % 3) return null;
+  const pt = padPoint(pad, -laybyPostPos(pad).dir * (pad.hw - 2.0), pad.hd - 0.8);
+  const size = idx % 6 === 0 ? { w: 0.56, h: 0.96, d: 0.44 } : { w: 0.95, h: 1.85, d: 0.72 };
+  return { x: pt.x, y: padHeight(pad, pt.x, pt.z), z: pt.z, yaw: Math.atan2(-pad.vx, -pad.vz), ...size };
+}
+
 /**
  * Furniture of one gas station in pad-local coordinates (u along the road, v away).
  * @param {Pad} pad
@@ -204,7 +212,7 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const rawBuildings = placeBuildings(ground, bLights, bBoxes, SIGN_COLORS, signals.map((s) => ({ x: s.px, z: s.pz })));
   const droppedBuildings = rawBuildings.filter((b) => ground.waters?.inSightWedge(b.x, b.z, Math.max(b.w, b.d) * 0.5));
   const buildings = droppedBuildings.length ? rawBuildings.filter((b) => !droppedBuildings.includes(b)) : rawBuildings;
-  const nearDropped = (x, z, y, pad) => droppedBuildings.some((b) => {
+  const nearHouse = (/** @type {typeof rawBuildings} */ houses, /** @type {number} */ x, /** @type {number} */ z, /** @type {number} */ y, /** @type {number} */ pad) => houses.some((b) => {
     const c = Math.cos(b.yaw);
     const s = Math.sin(b.yaw);
     const dx = x - b.x;
@@ -213,8 +221,8 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     const v = dx * s + dz * c;
     return Math.abs(u) <= b.w * 0.5 + pad && Math.abs(v) <= b.d * 0.5 + pad && y >= b.y - (b.plinth || 0) - 2 && y <= b.y + b.h + 5;
   });
-  for (const bl of bLights) if (!droppedBuildings.length || !nearDropped(bl.x, bl.z, bl.y, 4)) lights.push(bl);
-  for (const bb of bBoxes) if (!droppedBuildings.length || !nearDropped(bb.x, bb.z, bb.y0 ?? 0, 1)) boxes.push(bb);
+  for (const bl of bLights) if (!droppedBuildings.length || !nearHouse(droppedBuildings, bl.x, bl.z, bl.y, 4)) lights.push(bl);
+  for (const bb of bBoxes) if (!droppedBuildings.length || !nearHouse(droppedBuildings, bb.x, bb.z, bb.y0 ?? 0, 1)) boxes.push(bb);
   const kuroshio = HAMLETS.length > 0;
   let vending = kuroshio ? filterVending(placeVending(ground, signals.map((s) => ({ x: s.px, z: s.pz, r: 0.1 })), boxes, lights), buildings, ground, boxes, lights) : [];
   const lamps = placeLamps(ground, lights, circles, buildings, signals, vending);
@@ -227,8 +235,11 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   for (const db of deadEnds) {
     lights.push({ x: db.x - Math.sin(db.yaw), y: db.y + 1.6, z: db.z - Math.cos(db.yaw), c: [1.5, 0.85, 0.2], range: 9 });
   }
+  let laybys = 0;
   for (const pad of ground.aprons || []) {
     if (!pad.layby) continue;
+    const extra = laybyExtra(pad, laybys++);
+    if (extra) boxes.push({ x: extra.x, z: extra.z, hx: extra.w / 2, hz: extra.d / 2, yaw: extra.yaw, y0: extra.y - 0.3, y1: extra.y + extra.h });
     const post = laybyPostPos(pad);
     circles.push({ x: post.x, z: post.z, r: 0.08, y0: post.y - 0.3, y1: post.y + 2.8 });
     lights.push({ x: post.x, y: post.y + 2.2, z: post.z, c: [1.0, 0.9, 0.7], range: 8 });
@@ -303,7 +314,21 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
   const resort = placeResort ? placeResort(ground, circles, boxes, lights) : null;
   const stations = ground.pads.map((pad) => placeStation(ground, pad, lights, circles, boxes));
   // Last of all that is built, since they look for free ground and take houses away.
-  if (placeWonders && isles) isles.wonders = placeWonders(ground, buildings, { circles, boxes, solidBoxes, lights });
+  if (placeWonders && isles) {
+    const had = [...buildings];
+    isles.wonders = placeWonders(ground, buildings, { circles, boxes, solidBoxes, lights });
+    // Each house that went takes its own walls and lights along.
+    const left = new Set(buildings);
+    const gone = had.filter((b) => !left.has(b));
+    const ofHouses = new Set([...bBoxes, ...bLights]);
+    const clear = (/** @type {any[]} */ list, /** @type {(o: any) => boolean} */ near) => {
+      let n = 0;
+      for (const o of list) if (!ofHouses.has(o) || !near(o)) list[n++] = o;
+      list.length = n;
+    };
+    clear(boxes, (o) => nearHouse(gone, o.x, o.z, o.y0 ?? 0, 1));
+    clear(lights, (o) => nearHouse(gone, o.x, o.z, o.y, 4));
+  }
   if (kuroshio) placeApronLamps(ground, lamps, lights, circles, boxes, buildings, signals, vending);
   // On Kuroshio once more: the quarters above took houses away from behind some machines.
   vending = filterVending(vending, buildings, ground, boxes, lights);
@@ -451,6 +476,8 @@ export function placeBoreColliders(ground, boxes) {
         y0: pt.h - 1,
         y1: pt.h + BORE.roof + 2,
       });
+      // A sea cave has drawn rock there and no wings (`buildBores`).
+      if (/** @type {any} */ (pt.road.def).cave) continue;
       // The wing wall runs out from the mouth and a little away from the road (`buildPortal`).
       const from = pt.hw + BORE.wall + 0.3 + BORE_WING.half;
       const mid = side * (from + BORE_WING.away / 2);

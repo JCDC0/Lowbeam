@@ -153,7 +153,11 @@ function setState(next) {
   }
   const audioMode = state === 'menu' ? 'title' : state === 'loadout' || state === 'grid' ? 'pause' : (state === 'controls' ? (prevControlsState === 'pause' || (prevControlsState === 'settings' && prevSettingsState === 'pause') ? 'pause' : 'title') : (state === 'settings' ? (prevSettingsState === 'pause' ? 'pause' : 'title') : state));
   audio.setMode(/** @type {import('./audio/audio.js').Mode} */ (audioMode));
-  if (state === 'garage') garageSound();
+  if (state === 'garage') {
+    // A fresh voice: the drive's would go on at the revs the pause caught it at.
+    audio.setCar(garage.spec);
+    audio.garageBlip();
+  }
 }
 
 /** Gives the garage the chosen car's idle, with a blip when the choice changes. */
@@ -166,6 +170,20 @@ setState('title');
 // A tab nobody looks at runs no frames, but its sound would go on with the last note.
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && (state === 'drive' || state === 'map')) setState('pause');
+  audio.hush(document.hidden);
+});
+// Another window has the keyboard: nobody steers. A gamepad goes on without it.
+addEventListener('blur', () => {
+  if ((state === 'drive' || state === 'map') && !input.usingPad) setState('pause');
+});
+// Another tab has saved money, a run or a job; after the store's own listener.
+addEventListener('storage', () => {
+  if (drive && (state === 'title' || state === 'menu')) drive.recall();
+});
+// The page starts over once the graphics card is back (stage.js); that is no flight from the police.
+canvas.addEventListener('webglcontextlost', () => {
+  if (state === 'drive' || state === 'map') setState('pause');
+  store.set('chased', 0);
 });
 
 // Two frames, so the loading bar has set off before the next step blocks the page; a hidden tab has none and takes the timer.

@@ -6,7 +6,7 @@ same branch.
 
 ## Where it stands (2026-12-31)
 
-0.96.3 is pushed: Jc's fourth playtest (`tasks/P38-1-fourth-playtest.md`, 0.91.0 to 0.95.0), what came after it (`tasks/P39-1-emp-and-flying-units.md`), and three polish rounds (0.96.1 to 0.96.3: faster loading, keys as buttons, fewer messages, 45 faults of three reviews). Jc asked to keep polishing; next is what Jc says after playing.
+0.96.4 is pushed: Jc's fourth playtest (`tasks/P38-1-fourth-playtest.md`, 0.91.0 to 0.95.0), what came after it (`tasks/P39-1-emp-and-flying-units.md`), and four polish rounds (0.96.1 to 0.96.4: faster loading, keys as buttons, fewer messages, 60 faults of four reviews). Jc asked to keep polishing; next is what Jc says after playing.
 
 ## Next: when Jc says "continue" (written 2026-12-27)
 
