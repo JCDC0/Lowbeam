@@ -307,7 +307,7 @@ export class Minimap {
     const px = hudPixels();
     if (px.version !== this.version) {
       this.version = px.version;
-      this.canvas.width = this.canvas.height = hudBacking(this.canvas.clientWidth || SIZE, SIZE / (this.canvas.clientWidth || SIZE));
+      this.canvas.width = this.canvas.height = hudBacking(this.canvas.clientWidth || SIZE, 1);
     }
     const k = this.canvas.width / SIZE;
     g.setTransform(k, 0, 0, k, 0, 0);

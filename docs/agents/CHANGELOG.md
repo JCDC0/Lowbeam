@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.96.7 (2026-12-31)
+
+- The minimap and the speedometer grow with the window like the HUD's words (Jc), with the heat, the pursuit's ring, the route's length and the powerups round them. Both are drawn as large as they are shown.
 ## 0.96.6 (2026-12-31)
 
 - The HUD's words grow with the window (Jc): banners, messages, prompts, weapon slots, turns, the panels of races, jobs, duels and the time attack, and the police counts. 1.3 times at 1920 by 1080, 1.6 at 2560 by 1440, as they were up to 1280 by 720.

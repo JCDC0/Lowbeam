@@ -557,7 +557,7 @@ export class Cluster {
     const px = hudPixels();
     if (px.version === this.version) return;
     this.version = px.version;
-    const wide = hudBacking(this.canvas.clientWidth || W, Math.min(2, window.devicePixelRatio || 1) * (W / (this.canvas.clientWidth || W)));
+    const wide = hudBacking(this.canvas.clientWidth || W, Math.min(2, window.devicePixelRatio || 1) * Math.max(1, W / (this.canvas.clientWidth || W)));
     this.canvas.width = wide;
     this.canvas.height = Math.round((wide * H) / W);
     this.scale = wide / W;

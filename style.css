@@ -9,8 +9,10 @@
 }
 
 :root {
-  /* One pixel of the HUD's texts: a true one up to 1280 by 720, 1.3 at 1920 by 1080, 1.6 at 2560 by 1440. */
+  /* One pixel of the HUD: a true one up to 1280 by 720, 1.3 at 1920 by 1080, 1.6 at 2560 by 1440. */
   --px: max(1px, calc(0.4px + min(0.046875vw, 0.083333vh)));
+  /* The speedometer's width. */
+  --dial: clamp(200px, 21vw, max(300px, calc(269 * var(--px))));
   --amber: #ffb43c;
   --amber-dim: #8a5a14;
   --cyan: #63d6ff;
@@ -943,7 +945,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   box-sizing: border-box;
   width: max-content;
   /* The map and the speedometer stand to its left and right. */
-  max-width: calc(100vw - 500px);
+  max-width: calc(100vw - 500 * var(--px));
   text-shadow: 0 0 3px #000, 0 1px 2px #000;
   /* White words lie on zebra crossings and white cars. */
   background: radial-gradient(closest-side, #000d, #000b 65%, #0000);
@@ -1190,16 +1192,16 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 #hud .minimap {
   display: block;
-  width: 220px;
-  height: 220px;
+  width: calc(220 * var(--px));
+  height: calc(220 * var(--px));
 }
 #hud .mm-heat {
   position: absolute;
-  left: -8px;
-  bottom: -18px;
+  left: calc(-8 * var(--px));
+  bottom: calc(-18 * var(--px));
   display: none;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.06em;
@@ -1208,13 +1210,13 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   pointer-events: none;
   white-space: nowrap;
 }
-#hud .mm-heat.hot { font-size: 15px; }
+#hud .mm-heat.hot { font-size: calc(15 * var(--px)); }
 .mm-status-wrap {
   position: absolute;
   left: 0;
   top: 0;
-  width: 220px;
-  height: 220px;
+  width: calc(220 * var(--px));
+  height: calc(220 * var(--px));
   pointer-events: none;
 }
 .mm-status-wrap.standalone {
@@ -1224,10 +1226,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 .mm-status-svg {
   position: absolute;
-  left: -30px;
-  top: -30px;
-  width: 280px;
-  height: 280px;
+  left: calc(-30 * var(--px));
+  top: calc(-30 * var(--px));
+  width: calc(280 * var(--px));
+  height: calc(280 * var(--px));
   overflow: visible;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
@@ -1261,25 +1263,25 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .mm-label {
   position: absolute;
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   line-height: 1;
   letter-spacing: 0.06em;
   white-space: nowrap;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-.mm-label-ul { left: -8px; top: -24px; color: #ff2b3d; }
+.mm-label-ul { left: calc(-8 * var(--px)); top: calc(-24 * var(--px)); color: #ff2b3d; }
 .mm-label-ul[data-tone='amber'] { color: #ffa62b; }
 .mm-label-ul[data-tone='cooldown'],
 .mm-label-ul[data-tone='hidden'] { color: #389bff; }
-.mm-label-lr { right: -8px; bottom: -18px; color: #4ce07a; }
+.mm-label-lr { right: calc(-8 * var(--px)); bottom: calc(-18 * var(--px)); color: #4ce07a; }
 .route-hud {
   position: absolute;
   left: 2.5vw;
-  bottom: calc(3.5vh - 20px);
-  width: 220px;
+  bottom: calc(3.5vh - 20 * var(--px));
+  width: calc(220 * var(--px));
   text-align: center;
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: calc(11 * var(--px));
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
@@ -1392,7 +1394,7 @@ body.hud-px .turn-then {
 }
 #hud .gauges {
   display: block;
-  width: clamp(200px, 21vw, 300px);
+  width: var(--dial);
   height: auto;
 }
 #hud .no-dials .gauges,
@@ -1886,10 +1888,10 @@ body.hud-px .turn-then {
 }
 .ph-right.standalone {
   right: 1.5vw;
-  bottom: calc(2vh + clamp(200px, 21vw, 300px) * 0.96);
+  bottom: calc(2vh + var(--dial) * 0.96);
 }
 /* From the driver's seat there is no speedometer under it, only the damage. */
-#ui:has(.no-dials) .ph-right.standalone { bottom: calc(2vh + 84px); }
+#ui:has(.no-dials) .ph-right.standalone { bottom: calc(2vh + 84 * var(--px)); }
 /* And the instruments are in the middle: the police stand beside them, the skills under them. */
 #ui:has(.no-dials) #pursuit-hud .ph-police { left: 29.3%; width: 22vw; bottom: 14vh; }
 /* Five kinds fit between the map and the dials only if they are smaller in a small window. */
@@ -2898,15 +2900,15 @@ body.hud-px .turn-then {
 #hud .powers {
   position: absolute;
   left: 2.5vw;
-  bottom: calc(3.5vh + 260px);
-  width: 236px;
+  bottom: calc(3.5vh + 260 * var(--px));
+  width: calc(236 * var(--px));
   display: flex;
   flex-wrap: wrap-reverse;
-  gap: 5px 3px;
+  gap: calc(5 * var(--px)) calc(3 * var(--px));
 }
-#hud .power { position: relative; width: 44px; opacity: 0.86; }
-#hud .powers.many .power { width: 31px; }
-@media (max-height: 660px) { #hud .powers .power { width: 31px; } }
+#hud .power { position: relative; width: calc(44 * var(--px)); opacity: 0.86; }
+#hud .powers.many .power { width: calc(31 * var(--px)); }
+@media (max-height: 660px) { #hud .powers .power { width: calc(31 * var(--px)); } }
 #hud .power .spr { width: 100%; }
 #hud .power::after { content: ''; position: absolute; inset: auto 2px 0; height: 4px; background: #0008; z-index: -1; }
 #hud .power b { display: block; margin: 0 2px; max-width: calc(100% - 4px); height: 4px; min-width: 4px; background: var(--amber); }
