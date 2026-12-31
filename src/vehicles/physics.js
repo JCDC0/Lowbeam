@@ -410,7 +410,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   } else {
     if (s.gear === 0) s.gear = 1;
     if (s.gear > 0) {
-      if (input.brake > 0.5 && input.throttle < 0.1 && vF < 0.6) {
+      if (input.brake > 0.5 && input.throttle < 0.1 && Math.abs(vF) < 0.6) {
         s.revTimer += dt;
         if (s.revTimer > 0.3) {
           s.gear = -1;

@@ -15,7 +15,6 @@ import { CameraRig } from './render/cameras.js';
 import { setPoolLight } from './render/pools.js';
 import { Minimap } from './ui/minimap.js';
 import { store } from './core/store.js';
-import { keyName } from './ui/keycap.js';
 import { AREA_JP, ECONOMY, WATER_LEVEL, ZONES } from './world/layout.js';
 import { zoneAt } from './world/zones.js';
 import { TollMeter } from './world/toll.js';
@@ -156,7 +155,6 @@ function fmtTime(t) {
 
 /** Where the best run and its ghost are saved: by stage, since another map is another road. */
 const RALLY_BEST = `rallyBest-${RALLY.id}`;
-const RALLY_GHOST = `rallyGhost-${RALLY.id}`;
 /** Key shown in prompts for the interact action. */
 /** Seconds the interact key is held at a pump to repair the engine. */
 const REPAIR_TIME = 1.5;
@@ -345,8 +343,8 @@ export class Drive {
     this.emptyTime = 0;
     /** @type {Rally | null} the Kuro Pass run in progress. */
     this.rally = null;
-    /** The saved best ghost for this car, read at the start of a run. */
-    this.rallyBestGhost = null;
+    // Until 0.96.2 the ghosts of the time attack were saved, never shown, and made every save slower.
+    if (store.get(`rallyGhost-${RALLY.id}`, null)) store.set(`rallyGhost-${RALLY.id}`, undefined);
     this.rallyEndTimer = 0;
     this.rallyEnd = '';
     this.rallyNoteCache = null;
@@ -2158,7 +2156,6 @@ export class Drive {
     this.weaponReasons = [];
     return {
       ...view,
-      keys: PLAYER_SLOTS.map((_, i) => keyName(`weapon${i + 1}`)),
       cockpit: this.rig.view === 'cockpit',
       screen,
       fx: true,
@@ -2944,6 +2941,16 @@ export class Drive {
     this.rig.snap();
   }
 
+  /** Whether the first hints are still to come: nothing else is printed over them. */
+  get teaching() {
+    return this.told < FIRST_WORDS.length;
+  }
+
+  /** The nearest racer a duel can be had with; one who is nearer but behind hides nobody. @param {any} s */
+  challengeable(s) {
+    return this.traffic.nearestRival(s, 220, true, (a, distance, ahead) => !racesNow(a) && canChallenge({ distance, ahead, road: a.lane.road.id }));
+  }
+
   /** Starts a duel with a rival traffic agent. @param {import('./traffic/sim.js').Agent} agent */
   startDuel(agent) {
     this.duel = new Duel({ id: agent.kind.id, name: agent.kind.name, speedFactor: agent.kind.speed[1] });
@@ -3076,9 +3083,7 @@ export class Drive {
     if (!road) return;
     const carId = this.car.spec.id;
     const best = store.get(RALLY_BEST, {})[carId];
-    const ghost = store.get(RALLY_GHOST, {})[carId];
     this.rally = new Rally(carId, RALLY, /** @type {any} */ (road), { best: best ? best.time : null, bestSplits: best ? best.splits : null });
-    this.rallyBestGhost = ghost || null;
     this.rallyEndTimer = 0;
     this.rallyEnd = '';
     this.placeOnRally();
@@ -3087,7 +3092,7 @@ export class Drive {
     audio.music?.hold('ridge');
   }
 
-  /** Ends the run, saves a new best and its ghost, and gives the stage back. */
+  /** Ends the run, saves a new best, and gives the stage back. */
   endRally() {
     const rally = this.rally;
     if (!rally) return;
@@ -3106,9 +3111,6 @@ export class Drive {
       const best = store.get(RALLY_BEST, {});
       best[carId] = { time: out.time, splits: out.splits.map((sp) => sp.at) };
       store.set(RALLY_BEST, best);
-      const ghosts = store.get(RALLY_GHOST, {});
-      ghosts[carId] = rally.ghost;
-      store.set(RALLY_GHOST, ghosts);
       this.rallyEnd = `NEW BEST  ${fmtTime(out.time)}  +¥${out.prize.toLocaleString('en-US')}`;
     } else {
       this.rallyEnd = `${fmtTime(out.time)}  ${out.medals[0] ? out.medals[0].toUpperCase() : ''}  +¥${out.prize.toLocaleString('en-US')}`;
@@ -3626,7 +3628,8 @@ export class Drive {
    */
   stepTakedown(dt) {
     const { shot, input } = this;
-    if (['brake', 'handbrake', 'camera', 'pause', 'confirm', 'reset'].some((a) => input.pressed(a))) shot.skip();
+    if (input.pressed('pause')) return 'pause';
+    if (['brake', 'handbrake', 'camera', 'confirm', 'reset'].some((a) => input.pressed(a))) shot.skip();
     const scale = shot.step(dt);
     this.hud.shot(shot.cut);
     this.inShot = true;
@@ -3972,17 +3975,16 @@ export class Drive {
       const wave = this.arsenal.slots.indexOf('shockwave');
       prompt = wave >= 0 && this.arsenal.bars >= WEAPONS.shockwave.cost
         ? `BOXED IN\n{weapon${wave + 1}} SHOCKWAVE`
-        : 'BOXED IN\n{brake} REVERSE OUT';
+        : !drive.manual ? 'BOXED IN\n{brake} REVERSE OUT' : s.gear < 0 ? 'BOXED IN\n{throttle} REVERSE OUT' : `BOXED IN\n{${s.gear ? 'shiftDown' : 'shiftUp'}} REVERSE GEAR   {throttle} OUT`;
     }
     const canJoin = !s.totaled && !this.duel && !this.rally && !this.jobs.job ? this.races.joinable(s) : null;
     const racers = canJoin ? null : this.meet();
     if (!prompt && !s.totaled) {
-      const rival = this.traffic.nearestRival(s, 220, true);
       if (canJoin) prompt = `{challenge} JOIN THE RACE   ${canJoin.count} RACERS`;
       else if (racers) prompt = `{challenge} RACE THE HANBIT CREW   ${racers.length} RACERS`;
-      else if (rival && !this.races.joined) {
-        const duel = !this.duel && !this.jobs.job && !racesNow(rival.agent) && canChallenge({ distance: rival.distance, ahead: rival.ahead, road: rival.agent.lane.road.id });
-        if (duel) prompt = `{challenge} DUEL   ${rival.agent.kind.name}`;
+      else if (!this.races.joined && !this.duel && !this.jobs.job) {
+        const rival = this.challengeable(s);
+        if (rival) prompt = `{challenge} DUEL   ${rival.agent.kind.name}`;
       }
     }
     // Kuro Pass time attack: stopped on the start line, F begins a run. F is also the
@@ -4007,16 +4009,13 @@ export class Drive {
     } else if (input.pressed('challenge') && racers) {
       this.startMeet(racers);
     } else if (input.pressed('challenge') && !s.totaled && !this.duel && !this.races.joined && !this.jobs.job) {
-      const near = this.traffic.nearestRival(s, 220, true);
-      if (near && !racesNow(near.agent) && canChallenge({ distance: near.distance, ahead: near.ahead, road: near.agent.lane.road.id })) {
-        this.startDuel(near.agent);
-      } else {
-        this.toast('NO RACER AHEAD TO CHALLENGE', 2);
-      }
+      const near = this.challengeable(s);
+      if (near) this.startDuel(near.agent);
+      else this.toast('NO RACER AHEAD TO CHALLENGE', 2);
     }
     if (s.totaled && !this.police.active && s.wreckAge > WRECK_WAIT) this.towWreck(s);
     // Off its box nobody starts.
-    const boxed = this.races.joined && (this.races.active?.grid?.hold ?? 0) > 0;
+    const boxed = this.rally?.state === 'countdown' || this.races.joined && (this.races.active?.grid?.hold ?? 0) > 0;
     if (input.pressed('reset') && !s.totaled && !boxed) {
       if (s.fuel <= 0 || s.blown) {
         if (this.police.active) this.toast('NO TOW IN A PURSUIT', 2.5);

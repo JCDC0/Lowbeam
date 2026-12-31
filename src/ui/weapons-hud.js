@@ -6,6 +6,7 @@
  */
 
 import { clamp } from '../core/mathx.js';
+import { caps } from './keycap.js';
 import { WEAPON_INFO } from '../weapons/levels.js';
 import { PLAYER_SLOTS, WEAPONS } from '../weapons/arsenal.js';
 import {
@@ -34,7 +35,6 @@ import {
 
 /**
  * @typedef {import('../weapons/arsenal.js').ArsenalView & {
- *   keys?: readonly string[],
  *   cockpit?: boolean,
  *   screen?: string,
  *   visible?: boolean,
@@ -96,7 +96,6 @@ const TAG_ICONS = {
   flame: '<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M15 4.5c4.5 5 7 8.5 7 13a7 7 0 1 1-14 0c0-3.2 1.8-6.4 3.8-8.8.4 2.1 1.5 3.4 2.7 4.2-.6-3 .2-6 .5-8.4z"/></svg>',
 };
 
-const DEFAULT_KEYS = PLAYER_SLOTS.map((_, i) => String(i + 1));
 const SLOT_COUNT = PLAYER_SLOTS.length;
 const TAG_RING_CIRC = 2 * Math.PI * 12;
 const TAG_POOL = HUD.tagMaxCount;
@@ -262,7 +261,7 @@ export class WeaponsHud {
                     <path class="wh-seg-fg" d="${seg.d}" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="0" />
                     <circle class="wh-lock-dot" cx="${seg.x0.toFixed(2)}" cy="${seg.y0.toFixed(2)}" r="4" />
                     <g class="wh-seg-label" transform="translate(${lx.toFixed(2)}, ${ly.toFixed(2)}) rotate(${seg.angleDeg.toFixed(2)})">
-                      <text text-anchor="middle" dominant-baseline="middle"><tspan class="wh-key heavy"></tspan><tspan class="wh-name"></tspan><tspan class="wh-level" dx="3"></tspan></text>
+                      <foreignObject x="-75" y="-14" width="150" height="28"><div class="wh-text">${caps(`weapon${i + 1}`)}<span class="wh-name"></span><span class="wh-level"></span></div></foreignObject>
                     </g>
                   </g>`;
               }).join('')}
@@ -292,9 +291,8 @@ export class WeaponsHud {
         glow: /** @type {SVGPathElement} */ (root.querySelector('.wh-seg-glow')),
         fg: /** @type {SVGPathElement} */ (root.querySelector('.wh-seg-fg')),
         dot: /** @type {SVGCircleElement} */ (root.querySelector('.wh-lock-dot')),
-        key: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-key')),
-        level: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-level')),
-        name: /** @type {SVGTSpanElement} */ (root.querySelector('.wh-name')),
+        level: /** @type {HTMLElement} */ (root.querySelector('.wh-level')),
+        name: /** @type {HTMLElement} */ (root.querySelector('.wh-name')),
       };
     });
 
@@ -419,7 +417,6 @@ export class WeaponsHud {
       this._reasonTimer = HUD.reasonTime;
     }
 
-    const keys = view.keys || DEFAULT_KEYS;
     const jamming = clamp(view.jamming ?? 0, 0, 1);
     let empFired = false;
 
@@ -492,7 +489,6 @@ export class WeaponsHud {
       const showGlow = !fired && (state === 'ready' || state === 'locking');
       const dashOffset = (1 - fillFrac).toFixed(3);
       const stroke = fired ? '#ffffff' : color;
-      const keyText = keys[i] ?? DEFAULT_KEYS[i] ?? '';
       const labelName = !sv.id ? 'EMPTY' : SKILL_LABELS[sv.id];
       const level = sv.id && sv.level > 1 ? `LV${sv.level}` : '';
       const lockFrac = locking ? clamp(sv.lock.progress, 0, 1) : 0;
@@ -502,15 +498,12 @@ export class WeaponsHud {
 
       this._set(`s${i}id`, labelName, () => {
         els.root.dataset.weapon = sv.id ?? '';
-        els.name.textContent = ` ${labelName}`;
+        els.name.textContent = labelName;
         els.glow.style.stroke = color;
       });
       this._set(`s${i}lv`, level + color, () => {
         els.level.textContent = level;
-        els.level.style.fill = color;
-      });
-      this._set(`s${i}key`, keyText, () => {
-        els.key.textContent = keyText;
+        els.level.style.color = color;
       });
       this._set(`s${i}state`, state, () => {
         els.root.dataset.state = state;

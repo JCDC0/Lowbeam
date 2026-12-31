@@ -2170,3 +2170,53 @@ test('the wall of the expressway over the gorge has no hole at the ramps', () =>
     }
   }
 });
+
+test('the brake never puts an automatic into reverse at speed', () => {
+  const s = putOn('c1-f', 3000);
+  Object.assign(s, { vx: -Math.sin(s.yaw) * 27, vz: -Math.cos(s.yaw) * 27, speed: 27 });
+  driver.pedals = { brake: 1 };
+  let least = 27;
+  for (let i = 0; i < 40; i++) {
+    drive.traffic.agents.length = 0;
+    run(0.1);
+    least = Math.min(least, s.speed);
+  }
+  driver.pedals = {};
+  assert.ok(least < 1 && !s.blown, `slowest ${least.toFixed(1)} m/s`);
+});
+
+test('a racer close behind does not hide the one ahead from a duel; Escape pauses a takedown shot from its first frame; R waits for GO', () => {
+  const a = meetRacer(40);
+  const s = drive.car.state;
+  const behind = { ...a, id: a.id + 1, x: s.x - Math.sin(s.yaw) * 15, z: s.z - Math.cos(s.yaw) * 15 };
+  drive.traffic.agents = [behind, a];
+  assert.equal(drive.challengeable(s)?.agent, a);
+  input.hit.add('Escape');
+  assert.equal(drive.stepTakedown(1 / 60), 'pause');
+  input.hit.clear();
+  drive.start(CARS[3], 0);
+  drive.placeOnRally();
+  drive.startRally();
+  assert.equal(drive.rally.state, 'countdown');
+  run(1 / 60, ['reset']);
+  assert.equal(drive.rally.penalty, 0);
+  drive.rally.abort();
+  drive.endRally();
+});
+
+test('a driver stuck behind a parked player backs off to go round, but waits behind one at a red light', () => {
+  const s = putOn('tani', 1500);
+  run(0.1);
+  assert.equal(drive.traffic.playerParked, true);
+  const { lane, s: at } = drive.traffic.playerOn;
+  const a = { id: 1, s: at - 7, x: s.x - Math.sin(s.yaw) * 7, y: s.y, z: s.z - Math.cos(s.yaw) * 7, yaw: s.yaw, still: 9, lane, man: null };
+  const { roomFor, openAhead } = drive.traffic;
+  Object.assign(drive.traffic, { roomFor: () => true, openAhead: () => 99 });
+  drive.traffic.backOff(a, lane, s);
+  assert.ok(a.man);
+  Object.assign(a, { man: null, backedAt: undefined });
+  drive.traffic.playerParked = false;
+  drive.traffic.backOff(a, lane, s);
+  assert.equal(a.man, null);
+  Object.assign(drive.traffic, { roomFor, openAhead });
+});

@@ -471,6 +471,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 .hints .hint { display: inline-block; margin: 0 9px 0 14px; white-space: nowrap; }
 
+#gridmenu .gm-foot .hint { margin: 0 9px; }
+
 /* A key as a button (`ui/keycap.js`): a square cap with a lip, or the gamepad's own button. Its size goes by the text it stands in. */
 .caps { display: inline-flex; gap: 0.22em; margin: 0 0.15em; vertical-align: middle; }
 .hint .caps { margin: 0 0.6em 0 0; }
@@ -2245,19 +2247,24 @@ body.hud-px .turn-then {
   fill: #ffffff;
   filter: drop-shadow(0 0 3px #ffffff);
 }
-#weapons-hud .wh-seg-label text {
+#weapons-hud .wh-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 100%;
+  white-space: nowrap;
   font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0.05em;
-  fill: #ffffff;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: #ffffff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
-#weapons-hud .wh-seg[data-state='low'] .wh-seg-label text,
-#weapons-hud .wh-seg[data-state='resting'] .wh-seg-label text {
-  fill: rgba(255, 255, 255, 0.55);
-}
-#weapons-hud .wh-seg-label .wh-key {
-  font-size: 12px;
+#weapons-hud .wh-text .caps { margin: 0; font-size: 10.5px; }
+#weapons-hud .wh-text .cap { text-shadow: none; }
+#weapons-hud .wh-seg[data-state='low'] .wh-text,
+#weapons-hud .wh-seg[data-state='resting'] .wh-text {
+  opacity: 0.55;
 }
 #weapons-hud .wh-seg-label .wh-level {
   font-size: 9px;

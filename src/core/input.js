@@ -222,6 +222,11 @@ export function rebind(map, action, slot, code) {
   if (foundAction && (foundAction !== action || foundSlot !== slot)) {
     // Swap
     next[foundAction][foundSlot] = prevOld;
+    // Into an empty slot nothing comes back: who would be left without a key gets this action's other one.
+    if (foundAction !== action && !next[foundAction].some(Boolean)) {
+      next[foundAction][foundSlot] = next[action][1 - slot];
+      next[action][1 - slot] = '';
+    }
   }
   next[action][slot] = code;
 
@@ -259,8 +264,8 @@ export class Input {
 
     window.addEventListener('keydown', (e) => {
       this.usePad(false);
-      // Also for a key that is held: a repeated Tab hands the keyboard to the browser's own bars.
-      if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
+      // Also for a key that is held: a repeated Tab hands the keyboard to the browser's own bars. Enter would press the button clicked last once more.
+      if (e.code.startsWith('Arrow') || ['Space', 'Tab', 'Enter', 'NumpadEnter'].includes(e.code)) e.preventDefault();
       if (e.repeat) return;
       this.down.add(e.code);
       this.hit.add(e.code);

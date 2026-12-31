@@ -126,7 +126,7 @@ const OFF_ROAD = 45;
 /** The places of every agent, for `collideAgents`: x, z. */
 let _at = new Float64Array(256);
 /** A civilian that has stood still this long is stuck in a jam, and is gone when nobody looks (s, m); a unit after a racer sooner, another takes its place. */
-const JAM = { after: 25, turning: 12, range: 35, chase: 6 };
+const JAM = { after: 25, turning: 12, range: 35, near: 14, chase: 6 };
 /** Rolling up to a clear give-way: as behind a car this far past the line (m) at this speed (m/s). */
 const YIELD_ROLL = { gap: 6, speed: 5 };
 /** How far short of a side road's middle a car waits to turn right into it. */
@@ -684,23 +684,25 @@ export class TrafficSim {
    * and whether it is ahead of the car.
    * @param {{ x: number, z: number, yaw?: number }} player @param {number} range
    * @param {boolean} [sameWay] leaves out who comes the other way
+   * @param {(a: Agent, distance: number, ahead: boolean) => boolean} [fits]
    */
-  nearestRival(player, range = 250, sameWay = false) {
+  nearestRival(player, range = 250, sameWay = false, fits = () => true) {
+    const yaw = player.yaw ?? 0;
     let best = null;
+    let ahead = false;
     let bd = range;
     for (const a of this.agents) {
       if (!this.isRival(a) || a.mode !== 'drive' || a.hunts) continue;
       if (sameWay && Math.cos(a.yaw - (player.yaw ?? 0)) <= 0) continue;
       const d = Math.hypot(a.x - player.x, a.z - player.z);
-      if (d < bd) {
+      const front = (a.x - player.x) * Math.sin(yaw) + (a.z - player.z) * Math.cos(yaw) > 0;
+      if (d < bd && fits(a, d, front)) {
         bd = d;
         best = a;
+        ahead = front;
       }
     }
-    if (!best) return null;
-    const yaw = player.yaw ?? 0;
-    const ahead = (best.x - player.x) * Math.sin(yaw) + (best.z - player.z) * Math.cos(yaw) > 0;
-    return { agent: best, distance: bd, ahead };
+    return best && { agent: best, distance: bd, ahead };
   }
 
   /**
@@ -1439,6 +1441,9 @@ export class TrafficSim {
     this.sortLanes();
     /** Where the player is on the lanes. */
     this.playerOn = this.net.locate(player.x, player.z, player.yaw ?? 0, (player.y ?? 0) + 0.5);
+    const { playerOn: on } = this;
+    /** Whether the player stands in the way for no reason a driver can see: not at a red light. */
+    this.playerParked = (player.speed ?? 0) < 0.5 && !on?.lane.stops.some((st) => st.node && st.s > on.s && st.s < on.s + 40 && lightState(st.node, st.axis, this.time) !== 'green');
     let chasing = false;
     let searching = false;
     for (const a of this.agents) {
@@ -1553,7 +1558,7 @@ export class TrafficSim {
       const raceDone = !!(a.race && a.race.done);
       const column = a.chase?.role === 'unit' && !a.toppled;
       const patience = column ? JAM.chase : JAM.after;
-      const jammed = ((a.still || 0) > patience || (a.man?.age ?? 0) > Math.min(patience, JAM.turning)) && far > JAM.range && (column || !isUnit(a.kind)) && !this.isRival(a)
+      const jammed = ((a.still || 0) > patience || (a.man?.age ?? 0) > Math.min(patience, JAM.turning)) && far > (this.playerParked ? JAM.near : JAM.range) && (column || !isUnit(a.kind)) && !this.isRival(a)
         && (driver.yaw === undefined || Math.abs(wrapAngle(Math.atan2(a.x - player.x, a.z - player.z) - driver.yaw)) > VIEW_HALF);
       // The chase counts the ones that fade and sends others.
       if (jammed && column) a.fade = 0;
@@ -2140,7 +2145,7 @@ export class TrafficSim {
         }
       }
     }
-    if (isCiv) this.backOff(a, lane);
+    if (isCiv) this.backOff(a, lane, player);
     if (a.man) return;
     const fast = rival || !!a.pursuit;
     const effAccel = a.pursuit ? a.kind.accel * 1.6 : rival && v0 - a.speed > 3 ? a.kind.accel * 2.0 : a.kind.accel;
@@ -2538,14 +2543,18 @@ export class TrafficSim {
     else if (behind) a.man = beginManeuver(a.speed, { gear: this.roomFor(a, 1, 6) ? 1 : -1 });
   }
 
-  /** A driver behind something that will not move backs off to get round it. @param {Agent} a @param {Lane} lane */
-  backOff(a, lane) {
+  /** A driver behind something that will not move backs off to get round it. @param {Agent} a @param {Lane} lane @param {any} player */
+  backOff(a, lane, player) {
     if ((a.still || 0) < BACK_OFF.after || this.time - (a.backedAt ?? -Infinity) < BACK_OFF.rest || a.curve) return;
     if (this.lanesAlong(lane) < 2) return;
-    for (const o of this.byLane.get(lane) || []) {
+    const dx = player.x - a.x;
+    const dz = player.z - a.z;
+    const ahead = dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw);
+    const parked = this.playerParked && ahead > 0 && ahead < BACK_OFF.look + 3 && Math.abs(dx * Math.cos(a.yaw) - dz * Math.sin(a.yaw)) < 2.3 && Math.abs((player.y ?? 0) - (a.y ?? 0)) < 3;
+    for (const o of parked ? [{ s: a.s + ahead, mode: 'parked' }] : this.byLane.get(lane) || []) {
       if (o === a || (o.mode !== 'wreck' && o.mode !== 'parked')) continue;
       const ds = o.s - a.s;
-      if (ds <= 0 || ds > BACK_OFF.look) continue;
+      if (ds <= 0 || ds > BACK_OFF.look + (parked ? 3 : 0)) continue;
       a.backedAt = this.time;
       // Only where there is a way round.
       const free = (this.net.byRoad.get(lane.road.id) || []).some((l) => l.dir === lane.dir && Math.abs(l.index - lane.index) === 1 && this.openAhead(l, a.s) > ds + 15);
@@ -4149,7 +4158,9 @@ export class TrafficSim {
       a.changeDuration = 0;
       a.changeFromLane = null;
     }
-    if (a.changeDuration === 0 && this.time >= a.nextChange && lead.slow && lead.gap < Math.max(55, a.speed * 2.5)) {
+    // Too close behind a parked player it would stop halfway, across both lanes: it backs off first (`backOff`).
+    const cramped = this.playerParked && lead.gap < 8 && Math.hypot(player.x - a.x, player.z - a.z) < 16;
+    if (a.changeDuration === 0 && this.time >= a.nextChange && !cramped && lead.slow && lead.gap < Math.max(55, a.speed * 2.5)) {
       a.nextChange = this.time + 0.5;
       const same = (this.net.byRoad.get(lane.road.id) || []).filter((l) => l.dir === lane.dir);
       if (same.length >= 2) {

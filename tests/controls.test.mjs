@@ -262,3 +262,9 @@ test('Escape pauses whatever PAUSE is bound to, and a held Tab stays with the ga
     globalThis.window = prevWindow;
   }
 });
+
+test('a key taken into an empty slot leaves the other action with a key', () => {
+  const map = rebind(KEYS, 'reset', 1, 'KeyF');
+  assert.deepEqual(map.reset, ['', 'KeyF']);
+  assert.deepEqual(map.interact, ['KeyR', '']);
+});

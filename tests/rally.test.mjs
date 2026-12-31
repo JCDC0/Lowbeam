@@ -308,3 +308,15 @@ test('a run faster than the gold target wins gold', () => {
   assert.equal(r.medals[0], 'gold', `expected gold first, got ${JSON.stringify(r.medals)}`);
   assert.equal(r.prize, RALLY.prize.gold);
 });
+test('a split counts the penalties like the clock, and a slow finish still pays', () => {
+  const rally = new Rally('hayate', RALLY, road(6400), { best: 200, bestSplits: [100] });
+  rally.lapTime = 98;
+  rally.penalty = 10;
+  const split = rally.recordSplit();
+  assert.equal(split.ahead, false);
+  assert.equal(split.at, 108);
+  rally.lapTime = 5000;
+  rally.finish();
+  assert.equal(rally.result().prize, RALLY.prize.finish);
+  assert.equal(rally.result().medals.length, 0);
+});

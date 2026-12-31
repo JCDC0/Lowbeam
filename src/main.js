@@ -95,7 +95,7 @@ const tracker = new RouteTracker(null);
 const rHud = routeHud(ui);
 const stats = statsOverlay(ui, stage, () => drive?.traffic?.agents?.length ?? 0);
 audio.onTrack = (t) => {
-  if (state === 'drive') toast(`NOW PLAYING   ${t.title.toUpperCase()}`, 3);
+  if (state === 'drive' && !drive?.teaching) toast(`NOW PLAYING   ${t.title.toUpperCase()}`, 3);
 };
 /** @type {'menu' | 'pause'} */
 let prevSettingsState = 'menu';
@@ -313,6 +313,8 @@ function step(now) {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   input.poll();
+  // A gamepad fires none of the events the sound is started by.
+  if (input.padHit.size) audio.unlock();
   if (replayDriveHits.keys.length || replayDriveHits.pads.length) {
     for (const k of replayDriveHits.keys) input.hit.add(k);
     for (const p of replayDriveHits.pads) input.padHit.add(p);
@@ -350,7 +352,14 @@ function step(now) {
     else if (ev === 'back') {
       if (prevGarageState === 'pause' && drive) audio.setCar(drive.car.spec, drive.car.state);
       setState(prevGarageState);
-    } else if (ev === 'drive') enterWorld();
+    } else if (ev === 'drive') {
+      // From the pause with the same car it goes on: a new drive would end the pursuit, the job and the run.
+      const mine = prevGarageState === 'pause' && drive ? drive.own ?? drive.car : null;
+      if (mine && mine.spec.id === garage.spec.id && mine.model.paintIndex === garage.model.paintIndex && (!garage.boughtPending || garage.hunted())) {
+        audio.setCar(drive.car.spec, drive.car.state);
+        setState('drive');
+      } else enterWorld();
+    }
     renderGarage();
   } else if (state === 'settings') {
     const ev = settings.update(input);

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.96.3 (2026-12-31)
+
+The weapon slots show their keys as buttons too (Jc), and sixteen faults of a review of menus, gamepad, traffic, racing and the car.
+
+- The automatic gearbox goes into reverse only once the car stands: after a half turn the brake drove the car on backwards at up to 97 km/h.
+- ENTER no longer presses the button clicked last once more, which bought parts in the garage. DRIVE in the garage opened from the pause goes on with the drive when nothing was changed; it ended the pursuit, the job and the run.
+- With a gamepad alone the sound starts. The race menu, the title, the music row and the main menu's key list show its buttons.
+- Drivers behind a parked player back off and go round; the carriageway stayed jammed for minutes. Behind a player at a red light they wait.
+- A key bound into an empty slot leaves the other action with a key. NOW PLAYING waits for the first hints. Escape pauses a takedown shot from its first frame.
+- H challenges the racer ahead though another is nearer behind. BOXED IN names the gear keys with the manual gearbox.
+- Time attack: splits count the penalties, a finish without a medal pays its 6,000 yen, R does nothing before GO, and the ghosts nobody saw are no longer saved.
 ## 0.96.2 (2026-12-31)
 
 Jc: "is there a reason why loading still takes long?" A first load and every later one are quicker, and the map is the same to the last digit. Then a review of the world as it is driven, the map screen, the HUD, police at low heat and the music.

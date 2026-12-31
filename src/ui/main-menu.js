@@ -5,7 +5,7 @@
  */
 
 import { audio } from '../audio/audio.js';
-import { hints, keyName } from './keycap.js';
+import { caps, hints, withCaps } from './keycap.js';
 import { store } from '../core/store.js';
 import { menuHead, screen } from './menus.js';
 import { TIME_LABELS, currentTime, currentWeather, nextTime, nextWeather, saveTime, saveWeather } from './weather-setting.js';
@@ -19,7 +19,7 @@ const TABS = /** @type {const} */ ([
 
 /**
  * One bar: `go` opens a screen, `step` changes its value by one, `gauge` (0 to 10) draws the value as a gauge, neither only informs.
- * @typedef {{ label: string, read?: () => string, go?: 'drive' | 'garage' | 'settings' | 'controls', step?: (by: number) => void,
+ * @typedef {{ label: string, read?: () => string, keys?: string, go?: 'drive' | 'garage' | 'settings' | 'controls', step?: (by: number) => void,
  *   gauge?: () => number, text?: () => string, facts?: () => [string, string][] }} Bar
  * @typedef {{ tab: number, row: number }} Spot the tab, and the bar in focus or -1 for the row of tabs itself
  */
@@ -68,8 +68,8 @@ const volume = (ch, label, text) => ({
   text: () => text,
 });
 
-/** @param {import('./garage.js').Garage} garage @param {(action: string) => string} key the key of an action as it is bound now @returns {Bar[][]} the bars of every tab */
-const barsOf = (garage, key) => [
+/** @param {import('./garage.js').Garage} garage @returns {Bar[][]} the bars of every tab */
+const barsOf = (garage) => [
   [
     {
       label: 'START DRIVING',
@@ -89,7 +89,7 @@ const barsOf = (garage, key) => [
       label: 'GEARBOX',
       read: () => (manual() ? 'MANUAL' : 'AUTOMATIC'),
       step: () => store.set('transmission', manual() ? 'auto' : 'manual'),
-      text: () => (manual() ? `You shift: ${key('shiftUp')} up, ${key('shiftDown')} down.` : 'The car shifts for you.'),
+      text: () => (manual() ? 'You shift: {shiftUp} up, {shiftDown} down.' : 'The car shifts for you.'),
     },
     { label: 'WEATHER', read: () => currentWeather().toUpperCase(), step: (by) => saveWeather(nextWeather(by)), text: () => SKY_TEXT[currentWeather()] },
     { label: 'TIME OF DAY', read: () => TIME_LABELS[currentTime()], step: (by) => saveTime(nextTime(by)), text: () => TIME_TEXT[currentTime()] },
@@ -113,11 +113,11 @@ const barsOf = (garage, key) => [
   ],
   [
     { label: 'CHANGE KEYS', go: 'controls', text: () => 'Every key and gamepad button, and how to play.' },
-    { label: 'DRIVE', read: () => ['throttle', 'left', 'brake', 'right'].map(key).join(' ') },
-    { label: 'HANDBRAKE', read: () => key('handbrake') },
-    { label: 'NITROUS', read: () => key('nitrous') },
-    { label: 'WEAPONS', read: () => `${key('weapon1')} TO ${key('weapon5')}` },
-    { label: 'MAP', read: () => key('map') },
+    { label: 'DRIVE', keys: 'throttle left brake right' },
+    { label: 'HANDBRAKE', keys: 'handbrake' },
+    { label: 'NITROUS', keys: 'nitrous' },
+    { label: 'WEAPONS', keys: 'weapon1 weapon2 weapon3 weapon4 weapon5' },
+    { label: 'MAP', keys: 'map' },
   ],
 ];
 
@@ -137,7 +137,7 @@ export function mainMenuScreen(ui, garage, input) {
   const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (s.el.querySelector(sel));
   const list = q('.mn-list');
   const tabs = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.mn-tab')]);
-  const all = barsOf(garage, keyName);
+  const all = barsOf(garage);
   /** @type {Spot} */
   let at = { tab: 0, row: 0 };
   /** The bars of a tab that take focus; those that only inform stand after them. */
@@ -149,7 +149,7 @@ export function mainMenuScreen(ui, garage, input) {
   const barHtml = (b, i) => {
     const value = b.gauge
       ? `<span class="mn-gauge">${Array.from({ length: 10 }, (_, k) => `<i class="${k < (b.gauge?.() ?? 0) ? 'on' : ''}" data-to="${k + 1}"></i>`).join('')}</span>`
-      : `<span class="mn-read">${esc(b.read?.() ?? '')}</span>`;
+      : `<span class="mn-read">${b.keys ? caps(b.keys) : esc(b.read?.() ?? '')}</span>`;
     return `<div class="mn-bar ${b.go || b.step ? 'click' : 'plain'}" data-row="${i}" style="--i:${i}"><small>0${i + 1}</small><span class="mn-label">${b.label}</span>${
       b.step ? `<span class="mn-step" data-by="-1">◀</span>${value}<span class="mn-step" data-by="1">▶</span>` : value}${b.go ? '<span class="mn-go">▶</span>' : ''}</div>`;
   };
@@ -169,7 +169,7 @@ export function mainMenuScreen(ui, garage, input) {
     mark();
     // On the tabs the panel speaks for the tab's first bar.
     const about = bar ?? bars()[0];
-    q('.mn-info').innerHTML = `<h3>${bar ? bar.label : name}<span>${jp}</span></h3><p>${esc(about.text?.() ?? '')}</p>${
+    q('.mn-info').innerHTML = `<h3>${bar ? bar.label : name}<span>${jp}</span></h3><p>${withCaps(about.text?.() ?? '')}</p>${
       (about.facts?.() ?? []).map(([k, v]) => `<div class="mn-fact"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}`;
     q('.mn-sky').textContent = `${TIME_LABELS[currentTime()]} / ${currentWeather().toUpperCase()}`;
     q('.hints').innerHTML = hints([['up down', 'CHOOSE'], ['menuLeft menuRight', bar?.step ? 'CHANGE' : 'TAB'], ['confirm', bar?.step ? 'NEXT' : 'OPEN'], ['back', 'TITLE']]);

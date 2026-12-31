@@ -219,9 +219,11 @@ export class Rally extends RaceEvent {
   recordSplit() {
     const i = this.splits.length;
     const against = this.bestSplits && this.bestSplits[i] != null ? this.bestSplits[i] : null;
-    const ahead = against !== null && this.lapTime < against;
-    this.splits.push({ at: this.lapTime, against, ahead });
-    return { type: 'split', index: i, at: this.lapTime, against, ahead };
+    // With the penalties, as the clock shows it and the finish counts it.
+    const at = this.lapTime + this.penalty;
+    const ahead = against !== null && at < against;
+    this.splits.push({ at, against, ahead });
+    return { type: 'split', index: i, at, against, ahead };
   }
 
   /** Works out the medals and the prize and ends the run. */
@@ -237,7 +239,7 @@ export class Rally extends RaceEvent {
     else if (avgKmh >= m.silver) medals.push('silver', 'bronze');
     else if (avgKmh >= m.bronze) medals.push('bronze');
     this.state = 'won';
-    const prize = medals.length ? this.cfg.prize[medals[0]] : 0;
+    const prize = this.cfg.prize[medals[0] ?? 'finish'] ?? 0;
     this.outcome = {
       won: true,
       prize,

@@ -6,6 +6,7 @@ import { audio } from '../audio/audio.js';
 import { store } from '../core/store.js';
 import { heatColor } from '../police/heat.js';
 import { GRID, gridPrize } from '../race/grid.js';
+import { hints } from './keycap.js';
 import { menuHead, screen } from './menus.js';
 
 const meters = (/** @type {import('../race/grid.js').GridEvent} */ e) => e.length[0] + (e.length[1] - e.length[0]) * 0.6;
@@ -34,7 +35,7 @@ export function gridMenu(ui) {
         <span class="gm-heat">HEAT ${e.heat[0]} TO ${e.heat[1]}<u>${flames}</u></span>
         <small>${b ? `BEST  ${b.place}${['ST', 'ND', 'RD'][b.place - 1] ?? 'TH'}   ${clock(b.time)}` : 'NOT RACED YET'}</small>
       </button>`;
-    }).join('')}</div><div class="gm-foot">LEFT / RIGHT  CHOOSE &nbsp;&nbsp; ENTER  START &nbsp;&nbsp; ESC  BACK</div>`;
+    }).join('')}</div><div class="gm-foot">${hints([['menuLeft menuRight', 'CHOOSE'], ['confirm', 'START'], ['back', 'BACK']])}</div>`;
   };
   body.addEventListener('click', (e) => {
     const card = /** @type {HTMLElement | null} */ (/** @type {HTMLElement} */ (e.target).closest('.gm-card'));

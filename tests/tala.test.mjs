@@ -69,20 +69,24 @@ test('nothing solid is in the way on the avenue or in an alley, at the height of
 });
 
 test('jeepneys and tricycles drive there and nowhere else, and no truck comes in', () => {
-  const sim = new TrafficSim(net, { seed: 5 });
   const q = g.roads.byId.get('tala-ave').path.sample(300);
-  const player = { x: q.x, z: q.z, y: 9, speed: 0 };
-  sim.populate(player);
-  const seen = new Map();
-  for (let t = 0; t < 90; t += 1 / 15) {
-    sim.update(1 / 15, player);
-    for (const a of sim.agents) {
-      if (a.kind.id === 'tricycle' && a.mode === 'drive') assert.ok(a.lane.road.def.traffic, `a tricycle on ${a.lane.road.id}`);
-      if (a.lane.road.def.tight) seen.set(a.id, a.kind);
+  const kinds = [];
+  // Over three seeds: one alone sees two to eight jeepneys.
+  for (const seed of [5, 6, 7]) {
+    const sim = new TrafficSim(net, { seed });
+    const player = { x: q.x, z: q.z, y: 9, speed: 0 };
+    sim.populate(player);
+    const seen = new Map();
+    for (let t = 0; t < 90; t += 1 / 15) {
+      sim.update(1 / 15, player);
+      for (const a of sim.agents) {
+        if (a.kind.id === 'tricycle' && a.mode === 'drive') assert.ok(a.lane.road.def.traffic, `a tricycle on ${a.lane.road.id}`);
+        if (a.lane.road.def.tight) seen.set(a.id, a.kind.id);
+      }
     }
+    kinds.push(...seen.values());
   }
-  const kinds = [...seen.values()].map((k) => k.id);
-  assert.ok(kinds.filter((k) => k === 'jeepney').length >= 3 && kinds.filter((k) => k === 'tricycle').length >= 5, kinds.join(' '));
+  assert.ok(kinds.filter((k) => k === 'jeepney').length >= 9 && kinds.filter((k) => k === 'tricycle').length >= 15, kinds.join(' '));
 });
 
 test('a Rhino after somebody in the alleys stays out of them, keeps going round and does not turn on the spot', () => {

@@ -42,7 +42,7 @@ export function titleScreen(ui, version) {
     ui,
     'title',
     `<div class="logo"><h1>LOWBEAM</h1><div class="sub-jp">黒潮ナイトラン</div><h2>KUROSHIO NIGHT RUN</h2></div>
-     <div class="press">PRESS ENTER OR CLICK</div>
+     <div class="press">PRESS ${caps('confirm')} OR CLICK</div>
      <div class="foot">v${version} &nbsp; ENGINES, SIRENS AND CRASHES ARE SYNTHESIZED AS YOU DRIVE</div>`
   );
 }
@@ -278,7 +278,7 @@ export function settingsScreen(ui, stage = null) {
           <div class="ac-row click" data-row="player">
             <span class="ac-rlabel">MUSIC PLAYER</span>
             <span class="ac-pill click" data-act="music-toggle" id="set-music-val">PAUSE</span>
-            <span class="hints-inline">A / D PREVIOUS / NEXT TRACK</span>
+            <span class="hints-inline">${caps('menuLeft menuRight')} PREVIOUS / NEXT TRACK</span>
           </div>
           <div class="ac-row click" data-row="back">
             <span class="ac-rlabel">BACK</span>
