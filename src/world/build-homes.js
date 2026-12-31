@@ -19,7 +19,6 @@ import { WALLS } from './plots.js';
 /** @typedef {ReturnType<typeof makeRng>} Rng */
 
 const KEY = 'home';
-const _v = new THREE.Vector3();
 const _c = new THREE.Color();
 /** @type {Map<number, V3>} */
 const linear = new Map();
@@ -70,8 +69,9 @@ class Pen {
   /** @param {V3} p @param {V3} col @param {number} u @param {number} v */
   vert(p, col, u, v) {
     const part = this.b.part(KEY);
-    _v.set(p[0] * this.m, p[1], p[2]).applyMatrix4(this.b.matrix);
-    part.pos.push(_v.x, _v.y, _v.z);
+    const m = this.b.matrix.elements;
+    const x = p[0] * this.m;
+    part.pos.push(m[0] * x + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * x + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * x + m[6] * p[1] + m[10] * p[2] + m[14]);
     part.col.push(col[0], col[1], col[2]);
     part.uv.push(u, v);
   }

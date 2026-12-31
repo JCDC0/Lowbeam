@@ -63,5 +63,5 @@ export function stretched(l, model) {
  * @param {number} x @param {number} z @param {number} margin
  */
 export function nearLandmark(list, x, z, margin) {
-  return list.some((l) => Math.hypot(l.x - x, l.z - z) < l.clear + margin);
+  return list.some((l) => (l.x - x) ** 2 + (l.z - z) ** 2 < Math.max(0, l.clear + margin) ** 2);
 }

@@ -88,6 +88,6 @@ export function placeResort(ground, circles, boxes, lights) {
   const keep = [...stands.map((s) => [s.x, s.z, 24]), [pits.x, pits.z, 42], [x, z, 34]];
   return {
     start, stands, pits, wheel, kerbs, size: { stand: STAND, pits: PITS, gantry: GANTRY },
-    covers: (cx, cz) => keep.some(([kx, kz, r]) => Math.hypot(kx - cx, kz - cz) < r),
+    covers: (cx, cz) => keep.some((k) => (k[0] - cx) ** 2 + (k[1] - cz) ** 2 < k[2] ** 2),
   };
 }

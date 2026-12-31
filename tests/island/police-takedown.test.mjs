@@ -172,15 +172,15 @@ test('takedownBanner combines banners within 2.5 s, sums bounty and throttles fl
   const bRhino = UNIT_BY_ID.get('police-heavy').bounty;
   let state = { count: 0, bounty: 0, lastAt: -Infinity, flashAt: -Infinity };
 
-  const r1 = takedownBanner(state, bCruiser, 'Patrol cruiser', 10);
+  const r1 = takedownBanner(state, bCruiser, 10);
   assert.equal(r1.head, 'COP TAKEN OUT');
-  assert.equal(r1.sub, '+¥5,000   PATROL CRUISER');
+  assert.equal(r1.sub, '+¥5,000');
   assert.equal(r1.bounty, 5000);
   assert.equal(r1.flash, true);
   assert.equal(r1.strength, 1);
   state = r1.state;
 
-  const r2 = takedownBanner(state, bInt, 'Interceptor', 10.6);
+  const r2 = takedownBanner(state, bInt, 10.6);
   assert.equal(r2.head, 'DOUBLE TAKEDOWN');
   assert.equal(r2.sub, '+¥17,000');
   assert.equal(r2.bounty, 17000);
@@ -188,7 +188,7 @@ test('takedownBanner combines banners within 2.5 s, sums bounty and throttles fl
   assert.equal(r2.strength, 0);
   state = r2.state;
 
-  const r3 = takedownBanner(state, bRhino, 'Heavy SUV (Rhino)', 11.4);
+  const r3 = takedownBanner(state, bRhino, 11.4);
   assert.equal(r3.head, 'TRIPLE TAKEDOWN');
   assert.equal(r3.sub, '+¥37,000');
   assert.equal(r3.bounty, 37000);
@@ -196,16 +196,16 @@ test('takedownBanner combines banners within 2.5 s, sums bounty and throttles fl
   assert.equal(r3.strength, 0.6, 'repeat flash is 60 % strength');
   state = r3.state;
 
-  const r4 = takedownBanner(state, bCruiser, 'Patrol cruiser', 12.0);
+  const r4 = takedownBanner(state, bCruiser, 12.0);
   assert.equal(r4.head, 'COPS TAKEN OUT x4');
   assert.equal(r4.sub, '+¥42,000');
   assert.equal(r4.bounty, 42000);
   assert.equal(r4.flash, false, 'throttled inside 1.2 s of previous flash');
   state = r4.state;
 
-  const r5 = takedownBanner(state, bCruiser, 'Patrol cruiser', 15.0);
+  const r5 = takedownBanner(state, bCruiser, 15.0);
   assert.equal(r5.head, 'COP TAKEN OUT');
-  assert.equal(r5.sub, '+¥5,000   PATROL CRUISER');
+  assert.equal(r5.sub, '+¥5,000');
   assert.equal(r5.bounty, 5000);
   assert.equal(r5.flash, true);
   assert.equal(r5.strength, 1);

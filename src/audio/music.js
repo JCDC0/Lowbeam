@@ -547,7 +547,8 @@ export class MusicPlayer {
   applySwell(dt, now) {
     const m = this.mode;
     if (m === 'drive' || m === 'free') this.swell.update(dt, this.scene);
-    else if (m !== 'pause') this.swell.reset();
+    // Over the map it plays in full and goes on afterwards from where it was.
+    else if (m !== 'pause' && m !== 'map') this.swell.reset();
     const level = m === 'drive' || m === 'free' || m === 'pause' ? this.swell.level : 1;
     this.swellGain.gain.setTargetAtTime(level, now, 0.25);
     this.swellLp.frequency.setTargetAtTime(Math.min(20000, SWELL_CUTOFF * 2 ** (level * 6)), now, 0.25);

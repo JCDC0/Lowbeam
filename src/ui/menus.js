@@ -8,6 +8,7 @@ import { TIME_LABELS, applyTime, applyWeather, currentTime, currentWeather, save
 import { fastLoading, setFastLoading } from '../world/world-cache.js';
 import { musicPanel } from './music-panel.js';
 import { CONTROL_ACTIONS, ACTION_LABELS, PAD_LABELS, KEYS, keyLabel, rebind } from '../core/input.js';
+import { caps, hints, withCaps } from './keycap.js';
 
 /**
  * @param {HTMLElement} ui
@@ -48,13 +49,13 @@ export function titleScreen(ui, version) {
 
 /** What is built behind the loading screen, in order, and how long each took the first time a browser lays out the map (s). @type {[string, number][]} */
 export const LOAD_STEPS = [
-  ['SURVEYING THE COAST', 6.8],
-  ['PLACING LAMPS AND TREES', 12.5],
-  ['CUTTING THE TERRAIN', 0.3],
+  ['SURVEYING THE COAST', 4.2],
+  ['PLACING LAMPS AND TREES', 9],
+  ['CUTTING THE TERRAIN', 0.5],
+  ['LAYING THE ROADS', 2],
   ['LAYING THE ROADS', 1.2],
-  ['LAYING THE ROADS', 2.5],
-  ['BUILDING THE CITY', 0.8],
-  ['GROWING THE FOREST', 0.7],
+  ['BUILDING THE CITY', 4.5],
+  ['GROWING THE FOREST', 1.4],
   ['STARTING THE ENGINE', 1],
 ];
 const LOAD_TIME = LOAD_STEPS.reduce((sum, [, seconds]) => sum + seconds, 0);
@@ -66,13 +67,18 @@ export function loadingScreen(ui) {
     'loading',
     `<div class="mn-shade"></div>
     <div class="load-logo">LOW<b>BEAM</b><span>黒潮ナイトラン</span></div>
-    <div class="load-foot"><div class="msg">LOADING</div><div class="load-bar"><i></i></div></div>`
+    <div class="load-foot"><div class="msg">LOADING</div><div class="load-note"></div><div class="load-bar"><i></i></div></div>`
   );
   const msg = /** @type {HTMLElement} */ (s.el.querySelector('.msg'));
   const fill = /** @type {HTMLElement} */ (s.el.querySelector('.load-bar i'));
+  const note = /** @type {HTMLElement} */ (s.el.querySelector('.load-note'));
   let at = -1;
   return {
     ...s,
+    /** @param {string} text why this load takes its time */
+    note(text) {
+      note.textContent = text;
+    },
     /**
      * Names the step that begins and sends the bar to its end. The build blocks the page for up to 12 s, so the bar is a
      * transition of `transform`, which the browser goes on drawing meanwhile.
@@ -104,7 +110,7 @@ export function toaster(ui) {
   let timer = 0;
   /** @param {string} text @param {number} [seconds] */
   return (text, seconds = 2.2) => {
-    el.textContent = text;
+    el.innerHTML = withCaps(text);
     el.style.opacity = '1';
     el.classList.remove('show');
     void el.offsetWidth;
@@ -145,7 +151,7 @@ export function bannerer(ui) {
   const show = (/** @type {Shown} */ { text, line, tone, seconds, color }) => {
     shownAt = performance.now();
     head.textContent = text;
-    sub.textContent = line;
+    sub.innerHTML = withCaps(line);
     sub.style.display = line ? 'block' : 'none';
     el.dataset.tone = tone;
     for (const name of ['--tone', '--tone2']) el.style.setProperty(name, color);
@@ -304,7 +310,7 @@ export function settingsScreen(ui, stage = null) {
         </div>
       </div>
       <div class="hints">
-        <b>W / S</b> ROW <b>A / D</b> ADJUST <b>ENTER / CLICK</b> TOGGLE <b>ESC</b> BACK
+        ${hints([['up down', 'ROW'], ['menuLeft menuRight', 'ADJUST'], ['confirm', 'TOGGLE'], ['back', 'BACK']])}
       </div>
     </div>`
   );
@@ -769,7 +775,7 @@ export function controlsScreen(ui, initialInput = null) {
         </div>
       </div>
       <div class="hints" id="controls-hints">
-        <b>W / S</b> ROW &nbsp; <b>A / D</b> SLOT &nbsp; <b>ENTER / CLICK</b> REBIND &nbsp; <b>ESC</b> BACK
+        ${bindHints()}
       </div>
     </div>`
   );
@@ -793,7 +799,7 @@ export function controlsScreen(ui, initialInput = null) {
     const input = inp || activeInput;
     if (!input) return;
     const bindings = input.bindings || KEYS;
-    fill(helpEl, howToPlay(bindings));
+    fill(helpEl, howToPlay());
 
     for (let i = 0; i < CONTROL_ACTIONS.length; i++) {
       const act = CONTROL_ACTIONS[i];
@@ -820,8 +826,8 @@ export function controlsScreen(ui, initialInput = null) {
 
     if (hintsEl) {
       hintsEl.innerHTML = listening
-        ? '<b>PRESS ANY KEY</b> TO BIND &nbsp;//&nbsp; <b>ESC</b> CANCEL'
-        : '<b>W / S</b> ROW &nbsp; <b>A / D</b> SLOT &nbsp; <b>ENTER / CLICK</b> REBIND &nbsp; <b>ESC</b> BACK';
+        ? `<span class="hint">PRESS THE NEW KEY</span>${hints([['back', 'CANCEL']])}`
+        : bindHints();
     }
   }
 
@@ -990,12 +996,9 @@ function fill(el, html) {
   el.innerHTML = html;
 }
 
-/** The first key of an action as it is bound now. @param {Record<string, string[]>} bindings @param {string} action */
-const keyFor = (bindings, action) => `<b>${keyLabel((bindings[action] || []).find(Boolean) || '')}</b>`;
-
-/** What the game is about and how, with the player's own keys. @param {Record<string, string[]>} b */
-export function howToPlay(b) {
-  const k = (/** @type {string} */ a) => keyFor(b, a);
+/** What the game is about and how, with the player's own keys. */
+function howToPlay() {
+  const k = caps;
   return [
     `<b>MONEY:</b> Beside a street race press ${k('challenge')} to join it; close behind a lone racer on the expressway it starts a duel. Stop in an amber ring and press ${k('interact')} to take a courier job. What a pursuit earns is no money but your WANTED VALUE: from 20,000 yen on racers hunt you for it, a hunter you wreck drops a quarter of it as coins, and one who wrecks you takes it all. ${k('interact')} in a hideout lies low and wipes it, holding the key saves and quits. In the garage winnings buy parts, and prestige once a car's parts are full.`,
     `<b>BOXES:</b> Drive through a box and it opens: ${k('bonus')} takes what it stops on, ${k('reject')} leaves it for a little luck. Wrecked police cars and racers lose them, breakers and escapes bring them. You start with no weapons: red WEAPON CASES lie about the map, and a race, a duel, the time attack or a clean job wins one. Items for weapons only come once you have the weapon. It all lasts until a bust.`,
@@ -1003,28 +1006,29 @@ export function howToPlay(b) {
     `<b>DAMAGE:</b> Drive slowly through a garage or a roadside pit to have the car mended. Fuel and nitrous are at the pumps: hold ${k('interact')}.`,
     `<b>NITROUS:</b> Hold ${k('nitrous')} at full throttle. Oncoming traffic, near misses and slipstreams refill it, and charge the weapons.`,
     `<b>GEARS:</b> With the manual gearbox ${k('shiftUp')} shifts up and ${k('shiftDown')} down. Too low a gear at speed destroys the engine.`,
-    '<b>CHANGE A KEY:</b> Select it, press <b>ENTER</b>, then the new key. A key that is taken swaps places.',
+    '<b>CHANGE A KEY:</b> Select it, press ' + caps('confirm') + ', then the new key. A key that is taken swaps places.',
   ].join('<br><br>');
 }
 
-/** The keys in one look, for the pause. @param {Record<string, string[]>} b */
-export function pauseKeys(b) {
-  const k = (/** @type {string} */ a) => keyFor(b, a);
+/** The keys in one look, for the pause. */
+function pauseKeys() {
   return [
-    ['DRIVE', ['throttle', 'left', 'brake', 'right'].map(k).join(' ')],
-    ['HANDBRAKE', k('handbrake')],
-    ['NITROUS', k('nitrous')],
-    ['WEAPONS', `${k('weapon1')} TO ${k('weapon5')}`],
-    ['USE, TAKE A JOB, REFUEL', k('interact')],
-    ['RACE OR DUEL', k('challenge')],
-    ['BOX: TAKE, LEAVE', `${k('bonus')}, ${k('reject')}`],
-    ['ENGINE ON OR OFF', k('engine')],
-    ['GEARS UP, DOWN', `${k('shiftUp')} ${k('shiftDown')}`],
-    ['MAP', k('map')],
-    ['CAMERA', k('camera')],
-    ['RESET, TOW WHEN DEAD OR EMPTY', k('reset')],
-  ].map(([what, keys]) => `<div class="mn-fact"><span>${what}</span><em>${keys}</em></div>`).join('');
+    ['DRIVE', 'throttle left brake right'],
+    ['HANDBRAKE', 'handbrake'],
+    ['NITROUS', 'nitrous'],
+    ['WEAPONS', 'weapon1 weapon2 weapon3 weapon4 weapon5'],
+    ['USE, JOB, REFUEL', 'interact'],
+    ['RACE, DUEL', 'challenge'],
+    ['BOX: TAKE, LEAVE', 'bonus reject'],
+    ['ENGINE', 'engine'],
+    ['GEARS UP, DOWN', 'shiftUp shiftDown'],
+    ['MAP', 'map'],
+    ['CAMERA', 'camera'],
+    ['RESET, TOW', 'reset'],
+  ].map(([what, keys]) => `<div class="mn-fact"><span>${what}</span><em>${caps(keys)}</em></div>`).join('');
 }
+
+const bindHints = () => hints([['up down', 'ROW'], ['menuLeft menuRight', 'SLOT'], ['confirm', 'CHANGE'], ['back', 'BACK']]);
 
 const PAUSE_OPTIONS = /** @type {const} */ ([
   ['resume', 'RESUME'],
@@ -1053,7 +1057,7 @@ export function pauseScreen(ui) {
         <aside class="mn-info run" style="display:none"><h3>YOUR RUN</h3><div class="run-body"></div></aside>
       </div>
     </div>
-    <footer class="mn-foot"><div class="hints"><b>W / S</b> CHOOSE <b>ENTER</b> OPEN <b>ESC</b> RESUME</div></footer>`
+    <footer class="mn-foot"><div class="hints">${hints([['up down', 'CHOOSE'], ['confirm', 'OPEN'], ['back', 'RESUME']])}</div></footer>`
   );
   const opts = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.opt')]);
   const runEl = /** @type {HTMLElement} */ (s.el.querySelector('.run'));
@@ -1095,7 +1099,7 @@ export function pauseScreen(ui) {
      * @returns {'resume' | 'settings' | 'controls' | 'garage' | 'menu' | 'title' | null}
      */
     update(input) {
-      fill(keysEl, pauseKeys(input.bindings));
+      fill(keysEl, pauseKeys());
       if (clicked) {
         const c = clicked;
         clicked = null;

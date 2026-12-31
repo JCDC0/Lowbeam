@@ -331,7 +331,7 @@ export class MapScreen {
    * @param {any} [world]
    * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
    * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
-   * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
+   * @param {(pt: { x: number, y?: number, z: number }) => any} [setWaypoint]
    * @param {() => void} [clearWaypoint]
    * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number, race?: { place: number, done?: boolean } | null }>, getRaces?: () => any[], getNet?: () => any }} [opts]
    */
@@ -558,6 +558,29 @@ export class MapScreen {
     window.addEventListener('resize', () => this.resize());
   }
 
+  /** What each key does here, the keys in boxes, round `x`. @param {CanvasRenderingContext2D} g @param {number} x @param {number} y */
+  drawKeys(g, x, y) {
+    const list = this.usingPad
+      ? [['B', 'CLOSE'], ['L STICK', 'MOVE'], ['LT', ''], ['RT', 'ZOOM'], ['A', 'WAYPOINT']]
+      : [[this.mapKey || 'TAB', 'CLOSE'], ['DRAG', 'MOVE'], ['WHEEL', 'ZOOM'], ['CLICK', 'WAYPOINT'], ['RIGHT CLICK', 'CLEAR']];
+    const wide = (/** @type {string} */ t) => g.measureText?.(t)?.width ?? t.length * 6;
+    const gap = (/** @type {string} */ what) => (what ? wide(what) + 24 : 0);
+    let at = x - list.reduce((sum, [key, what]) => sum + wide(key) + 17 + gap(what), -18) / 2;
+    g.textAlign = 'left';
+    for (const [key, what] of list) {
+      const w = wide(key) + 12;
+      g.fillStyle = '#e9e4d6';
+      g.fillRect(at, y - 8, w, 15);
+      g.fillStyle = '#8d8777';
+      g.fillRect(at, y + 5, w, 2);
+      g.fillStyle = '#12151c';
+      g.fillText(key, at + 6, y - 0.5);
+      g.fillStyle = INK;
+      if (what) g.fillText(what, at + w + 6, y);
+      at += w + 5 + gap(what);
+    }
+  }
+
   /** @returns {import('./map-view.js').MapView} */
   view() {
     return { width: this.width, height: this.height, camX: this.camX, camZ: this.camZ, zoom: this.zoom, lens: this.lens };
@@ -615,7 +638,7 @@ export class MapScreen {
         return;
       }
     }
-    if (this.setWaypoint) this.setWaypoint({ x: snap.x, z: snap.z });
+    if (this.setWaypoint) this.setWaypoint(snap.y === undefined ? { x: snap.x, z: snap.z } : { x: snap.x, y: snap.y, z: snap.z });
   }
 
   /**
@@ -1070,6 +1093,7 @@ export class MapScreen {
     const escHit = (input.hit?.has('Escape') || false) || (escDown && !this.wasEscDown);
     this.wasEscDown = escDown;
     const toggleHit = input.pressed?.('map') || false;
+    this.usingPad = !!input.usingPad;
     this.mapKey = keyLabel((input.bindings?.map ?? KEYS.map).find(Boolean) || '');
     const closeHit = escHit || !!pad?.close;
 
@@ -1903,7 +1927,7 @@ export class MapScreen {
     if (this.flightCapable) {
       g.textAlign = 'center';
       g.fillStyle = INK;
-      g.fillText(`LIVE   TIME AT ${Math.round(LIVE.speed * 100)} %   THE CAR HOLDS ITS ROAD`, w * 0.5, HEADER_H * 0.5);
+      g.fillText('SLOW MOTION', w * 0.5, HEADER_H * 0.5);
     }
 
     if (this.legend.length) {
@@ -1942,9 +1966,8 @@ export class MapScreen {
 
     g.fillStyle = DIM;
     g.font = `9px ${FONT}`;
-    g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.fillText(`${this.mapKey ?? 'TAB'}/ESC CLOSE   DRAG/WASD PAN   WHEEL/+/- ZOOM   HOME CAR   CLICK/ENTER WAYPOINT   RMB/BKSP CLEAR`, w * 0.5, h - FOOTER_H * 0.5);
+    this.drawKeys(g, w * 0.5, h - FOOTER_H * 0.5);
 
     const nX = w - 34;
     const nY = HEADER_H + 34;
@@ -2048,7 +2071,7 @@ export class MapScreen {
     if (net && key !== this.previewKey && now - this.previewAt >= ROUTE_PREVIEW_INTERVAL) {
       this.previewAt = now;
       this.previewKey = key;
-      const rt = routeTo(net, { x: car.state.x, z: car.state.z, yaw: car.state.yaw }, { x: snap.x, z: snap.z });
+      const rt = routeTo(net, { x: car.state.x, y: car.state.y, z: car.state.z, yaw: car.state.yaw }, { x: snap.x, y: snap.y, z: snap.z });
       if (rt) {
         this.previewDist = rt.length;
         this.previewByRoad = true;
@@ -2103,7 +2126,7 @@ export class MapScreen {
  * @param {any} [world]
  * @param {() => Array<{ kind: 'police' | 'heli', x: number, z: number, yaw: number, active?: boolean, sees?: boolean, type?: 'hunter' | 'spotter' | 'gunship' | 'carrier', search?: { x: number, z: number, r: number } }>} [getMarkers]
  * @param {() => { route?: any, destination?: any, distance?: number, arrived?: boolean } | null} [getRoute]
- * @param {(pt: { x: number, z: number }) => any} [setWaypoint]
+ * @param {(pt: { x: number, y?: number, z: number }) => any} [setWaypoint]
  * @param {() => void} [clearWaypoint]
  * @param {{ getRacers?: () => Array<{ x: number, z: number, yaw: number }>, getNet?: () => any }} [opts]
  */

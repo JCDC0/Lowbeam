@@ -196,6 +196,8 @@ export class Shuffler {
     this.rng = rng;
     /** @type {Map<string, string[]>} */
     this.bags = new Map();
+    /** The song each key had last, for the folder's own order. @type {Map<string, string>} */
+    this.last = new Map();
   }
 
   /**
@@ -231,11 +233,16 @@ const SHARED = new Shuffler();
 export function nextTrack(mood, lastId, shuffler = SHARED) {
   const pool = poolFor(mood);
   if (!pool.length) return null;
+  const key = OPTIONS.lock ? `lock:${OPTIONS.lock}` : mood;
   if (!OPTIONS.shuffle) {
-    const at = pool.findIndex((t) => t.id === lastId);
-    return pool[(at + 1) % pool.length];
+    let at = pool.findIndex((t) => t.id === lastId);
+    // Back from another folder it goes on where this one stopped.
+    if (at < 0) at = pool.findIndex((t) => t.id === shuffler.last.get(key));
+    const track = pool[(at + 1) % pool.length];
+    shuffler.last.set(key, track.id);
+    return track;
   }
-  const id = shuffler.next(OPTIONS.lock ? `lock:${OPTIONS.lock}` : mood, pool.map((t) => t.id), lastId);
+  const id = shuffler.next(key, pool.map((t) => t.id), lastId);
   return pool.find((t) => t.id === id) || null;
 }
 

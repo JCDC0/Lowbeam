@@ -36,6 +36,8 @@ export const GPS_UTURN_COST = 60;
 const OVERLAP_TOL = 1.0;
 /** Seconds between two searches for a way when there is none. */
 const RETRY = 2;
+/** Meters between two heights from which on it is another road, over or under this one. */
+const OTHER_LEVEL = 5;
 /** Cap on popped states during the non-overlapping fallback pass without lane dominance. */
 const FALLBACK_MAX_POPS = 45000;
 
@@ -749,7 +751,7 @@ export function routeTo(net, from, to, { turnCost = GPS_TURN_COST, uturnCost = G
 export class RouteTracker {
   /**
    * @param {TrafficNet} net
-   * @param {{ x: number, z: number } | number[] | null} [destination]
+   * @param {{ x: number, y?: number, z: number } | number[] | null} [destination]
    * @param {{ x: number, z: number, y?: number, yaw?: number } | null} [car]
    */
   constructor(net, destination = null, car = null) {
@@ -760,6 +762,8 @@ export class RouteTracker {
     this.distance = 0;
     /** Meters traveled along the current route polyline from its start. */
     this.along = 0;
+    /** The farthest `along` has been on this route. */
+    this.farthest = 0;
     this.arrived = false;
     this.offTimer = 0;
     /** Seconds until a way is looked for again after none was found: the search goes over the whole map. */
@@ -772,7 +776,7 @@ export class RouteTracker {
 
   /**
    * Sets a new destination, clears previous arrival state and plans route if car is given.
-   * @param {{ x: number, z: number } | number[] | null} dest
+   * @param {{ x: number, z: number, y?: number } | number[] | null} dest `y` where one road lies over another
    * @param {{ x: number, z: number, y?: number, yaw?: number }} [car]
    */
   setDestination(dest, car) {
@@ -809,6 +813,7 @@ export class RouteTracker {
     if (!this.destination || !car) return null;
     this.route = routeTo(this.net, car, this.destination);
     this.along = 0;
+    this.farthest = 0;
     this.distance = this.route ? this.route.length : 0;
     return this.route;
   }
@@ -836,7 +841,8 @@ export class RouteTracker {
     const destZ = Array.isArray(this.destination) ? this.destination[1] : this.destination.z;
     const distToDest = Math.hypot(cx - destX, cz - destZ);
 
-    if (distToDest < 25) {
+    const destY = Array.isArray(this.destination) ? undefined : this.destination.y;
+    if (distToDest < 25 && !(Math.abs((cy ?? destY ?? 0) - (destY ?? cy ?? 0)) > OTHER_LEVEL)) {
       this.clear();
       this.arrived = true;
       this.distance = 0;
@@ -885,7 +891,9 @@ export class RouteTracker {
     this.distance = Math.max(0, this.route.length - sAtMin);
 
     const stepDt = typeof dt === 'number' && dt > 0 ? dt : 1 / 60;
-    if (minD > 40) {
+    this.farthest = Math.max(this.farthest, sAtMin);
+    // The other carriageway lies nearer than that: whoever drives back along the route is off it too.
+    if (minD > 40 || this.farthest - sAtMin > 100) {
       this.offTimer += stepDt;
       if (this.offTimer >= 2.0) {
         this.offTimer = 0;

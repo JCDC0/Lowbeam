@@ -4,6 +4,7 @@
  * leaves it. It hangs over the road and stops nothing. Also the list of the run for the pause screen.
  */
 
+import { caps } from './keycap.js';
 import { clamp } from '../core/mathx.js';
 import { BOX_LIGHTS } from '../race/boxes.js';
 import { ITEMS, ITEM_BY_ID, RARITIES } from '../race/items.js';
@@ -102,7 +103,7 @@ export class CaseView {
     this.phase = '';
   }
 
-  /** @param {import('../race/run.js').Prize} prize @param {{ take: string, leave: string, more: number }} info the keys, and how many boxes wait behind this one */
+  /** @param {import('../race/run.js').Prize} prize @param {{ take: string, leave: string, more: number }} info the actions' names (`keycap.js`), and how many boxes wait behind this one */
   show(prize, { take, leave, more }) {
     const r = RARITIES[prize.rarity];
     const auto = defaultAction(prize);
@@ -122,7 +123,7 @@ export class CaseView {
       + `${also ? `<div class="slip-text">${esc(also)}</div>` : ''}`
       + `${note ? `<div class="slip-note${prize.out ? ' warn' : ''}">${esc(note)}</div>` : ''}</div>`
       + `<div class="reveal-timer"><span class="reveal-auto"></span><div class="reveal-bar"><i></i></div></div>`
-      + `<div class="slip-keys"><span class="slip-key${auto === 'take' ? ' auto' : ''}"><b>${esc(take)}</b> TAKE</span><span class="slip-key${auto === 'leave' ? ' auto' : ''}"><b>${esc(leave)}</b> LEAVE IT</span>${more ? `<small>${more} MORE ${more > 1 ? 'WAIT' : 'WAITS'}</small>` : ''}</div>`;
+      + `<div class="slip-keys"><span class="slip-key${auto === 'take' ? ' auto' : ''}">${caps(take)} TAKE</span><span class="slip-key${auto === 'leave' ? ' auto' : ''}">${caps(leave)} LEAVE IT</span>${more ? `<small>${more} MORE ${more > 1 ? 'WAIT' : 'WAITS'}</small>` : ''}</div>`;
     this.autoLabel = /** @type {HTMLElement | null} */ (this.slip.querySelector?.('.reveal-auto') ?? null);
     this.box.style.setProperty('--glow', `#${BOX_LIGHTS[prize.box].toString(16).padStart(6, '0')}`);
     this.box.style.setProperty('--rarity', '#5a6170');

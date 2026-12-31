@@ -15,6 +15,15 @@ page.on('pageerror', (e) => console.log('page error:', e.message));
 page.on('console', (m) => { if (m.type() === 'error') console.log('console:', m.text()); });
 // The page as one sees it, HUD and all, for what is no canvas: `await grab('name')` in the page script.
 await page.exposeFunction('grab', async (/** @type {string} */ name) => { await page.screenshot({ path: `/content/game/tools/shots/${name}.png` }); });
+await page.exposeFunction('size', (/** @type {number} */ width, /** @type {number} */ height) => page.setViewport({ width, height }));
+// The processor's profile of what lies between: `await profile()` starts it, `await profile('name')` writes tools/shots/name.cpuprofile.
+const cdp = await page.createCDPSession();
+await cdp.send('Profiler.enable');
+await page.exposeFunction('profile', async (/** @type {string} */ name) => {
+  if (!name) return cdp.send('Profiler.start').then(() => undefined);
+  const { profile } = await cdp.send('Profiler.stop');
+  fs.writeFileSync(`/content/game/tools/shots/${name}.cpuprofile`, JSON.stringify(profile));
+});
 await page.goto('http://localhost:8055/');
 const gpu = await page.evaluate(() => {
   const gl = document.createElement('canvas').getContext('webgl2');

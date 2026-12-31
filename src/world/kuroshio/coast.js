@@ -64,6 +64,10 @@ const rests = LOOP.rests.filter(([x, z]) => GROWN.every((poly) => signedPolyDist
 const MADE = [...crossings, ...rests];
 export const ISLANDS = [...NATURAL, ...crossings.map((at) => isle(at, IC_ISLE)), ...rests.map((at) => isle(at, REST_ISLE))];
 const LAND = [COAST, ...ISLANDS];
+const SQUARES = LAND.map((poly) => {
+  const [xs, zs] = [poly.map((p) => p[0]), poly.map((p) => p[1])];
+  return [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+});
 
 /**
  * Signed distance to the mainland and islands: positive on land, negative at sea.
@@ -71,11 +75,18 @@ const LAND = [COAST, ...ISLANDS];
  */
 export function polygonDistance(x, z) {
   let best = -Infinity;
-  for (const poly of LAND) best = Math.max(best, signedPolyDistance(poly, x, z));
+  for (let i = 0; i < LAND.length; i++) {
+    // An island whose square lies farther off than the nearest shore so far has nothing to say.
+    const q = SQUARES[i];
+    const dx = Math.max(q[0] - x, x - q[1], 0);
+    const dz = Math.max(q[2] - z, z - q[3], 0);
+    if (dx * dx + dz * dz > 0 && Math.sqrt(dx * dx + dz * dz) > 1e-6 - best) continue;
+    best = Math.max(best, signedPolyDistance(LAND[i], x, z));
+  }
   return best;
 }
 
 /** Whether a point on land lies on an island made for the ocean line, which is level ground whatever the coast beside it does. @param {number} x @param {number} z */
 export function madeLand(x, z) {
-  return MADE.some(([cx, cz]) => Math.hypot(cx - x, cz - z) < 700) && GROWN.every((poly) => signedPolyDistance(poly, x, z) <= 0);
+  return MADE.some(([cx, cz]) => (cx - x) ** 2 + (cz - z) ** 2 < 700 ** 2) && GROWN.every((poly) => signedPolyDistance(poly, x, z) <= 0);
 }

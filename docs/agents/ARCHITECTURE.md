@@ -269,6 +269,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/race/cash.js`, `cash-view.js` | Coins that fly out of cars the player hits, and who picks them up (pure); their one draw call |
 | `src/world/doors.js`, `doors-view.js` | The hideouts' shutters: when they are down, their boxes (pure); their two draw calls |
 | `src/race/run.js`, `items.js`, `src/ui/case-view.js` | A run: its items, weapon slots, luck and what a case stops on (pure); the items and what they change (pure); the case being opened and the pause screen's list |
+| `src/ui/keycap.js` | Keys and gamepad buttons drawn into texts (`{action}`) |
 | `src/ui/sprites.js`, `powers-hud.js` | The pictures of powerups and weapons (`assets/ui/powers.png`, rendered by `tools/blender/power_sprites.py`); what the player owns, over the map |
 | `src/race/boxes.js`, `box-view.js` | The boxes on the road and the weapon cases on the map (pure); their crates and lights |
 | `src/vehicles/strain.js` | The engine's strain (pure): what builds it up, what it wears; how much a battered car leaks |
@@ -309,9 +310,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.96.1)
+## Current state (0.96.2)
 
-1486 tests pass; the type check is clean. By area:
+1504 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
@@ -404,6 +405,7 @@ Only a large jump, with 1.2 s of flight left and 2.8 m of air (`AIR`, 0.91.0, Jc
 
 **A battered car (0.86.0, Jc)** smokes and loses oil from 75 % of its hull down, by how battered it is (`leaking`).
 **Drifting (0.86.0, Jc).** The hand brake begins it; on the throttle it lasts (`DRIFT` in `physics.js`): the wheel turned into the bend sets the angle, straight or against it the car comes round, over to the other side if held. What went sideways does not come back as speed.
+**Keys as buttons (0.96.2, Jc).** A text names the action, `HOLD {interact} REFUEL`; `withCaps` in `ui/keycap.js` draws its key as it is bound, or the gamepad's button (`PAD_CAPS`) while `Input.usingPad`. Never write a key's letter into a text. Prompt, toast and a banner's second line take `{action}` and `\n`; one thing to a line, two lines at most in a toast. A menu's foot is `hints([[actions, what]])`. What the wallet, the HUD or the prompt shows is not said again.
 **Few words (0.85.0, Jc).** A banner or a toast is for what the player must act on or is paid for; what the police do to others, what the HUD already shows and advice are not said.
 **A drive begins** inside the hideout nearest to the first gas station (`Drive.toHideout`).
 
@@ -464,6 +466,8 @@ throws none, and neither do street lamps and the traffic's headlights: cars keep
 **The map in the browser (0.30.0).** `world/world-cache.js` keeps the laid out map (`Ground`, the scatter, the fences' meshes) in IndexedDB (`lowbeam.map`, about 50 MB on disk). Its key is a hash of every file under `src/world` and `src/core` this page loaded, and of the
 models' colliders, so an edit there needs nothing done. `packMap` leaves out functions and `unpackMap` gives the classes back: **a new class or a function inside `Ground` or the scatter needs a line there** (`tests/world-cache.test.mjs`). With a map saved, `main.js` builds the world behind the title (`buildWorld`), and a drive
 starts at once. Settings, MAP LOADING: CLASSIC lays the map out every time and deletes the saved one.
+Since 0.96.2 a shortcut in laying out the map must give the very same map: compare all of `Ground`, the net and the scatter with the release before by a hash. `Path.nearest` passes over samples that cannot be nearer, so the samples of a path must stay `step` apart at most. With the light pools on no geometry has a `bake` attribute (`noBake`).
+In `tools/colab/look.mjs` a page script has `await size(w, h)` for the window and `await profile()`, `await profile('name')` for Chrome's processor profile.
 
 **Roadside pits (0.30.0), Kuroshio only.** Besides the 12 garages, 19 small ones (`garage_pit`, `tools/blender/pit.py`; `PITS` in `kuroshio/design.mjs`, the ocean line's from `LOOP.pits`) stand where neither a garage nor a gas station is within 1,300 m, 2,000 m on the same carriageway of an expressway. There were 161, one every 20 s, until 0.91.0 (Jc: too many). They mend like a garage (`BAYS`), lie on
 slopes (`slope` in `LOTS`: the pad climbs by `Pad.rise`, ask `padHeight`, not `pad.h`), and hide no better than a deck. A test drives every one of them.

@@ -32,23 +32,27 @@ function elevAt(elev, s) {
  * @param {number[][]} pts @param {number} x @param {number} z
  */
 function chain(pts, x, z) {
-  let d = Infinity;
-  let v = 0;
-  let w = 0;
+  let best = Infinity;
+  let at = 0;
+  let along = 0;
   for (let i = 0; i + 1 < pts.length; i++) {
-    const [ax, az, ah = 0, aw = 0] = pts[i];
-    const [bx, bz, bh = 0, bw = 0] = pts[i + 1];
-    const sx = bx - ax;
-    const sz = bz - az;
-    const t = Math.max(0, Math.min(1, ((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz)));
-    const e = Math.hypot(x - ax - sx * t, z - az - sz * t);
-    if (e < d) {
-      d = e;
-      v = ah + (bh - ah) * t;
-      w = aw + (bw - aw) * t;
+    const a = pts[i];
+    const b = pts[i + 1];
+    const sx = b[0] - a[0];
+    const sz = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * sx + (z - a[1]) * sz) / (sx * sx + sz * sz)));
+    const ex = x - a[0] - sx * t;
+    const ez = z - a[1] - sz * t;
+    const e = ex * ex + ez * ez;
+    if (e < best) {
+      best = e;
+      at = i;
+      along = t;
     }
   }
-  return { d, v, w };
+  const [ax, az, ah = 0, aw = 0] = pts[at];
+  const [bx, bz, bh = 0, bw = 0] = pts[at + 1];
+  return { d: Math.hypot(x - ax - (bx - ax) * along, z - az - (bz - az) * along), v: ah + (bh - ah) * along, w: aw + (bw - aw) * along };
 }
 
 /**
@@ -202,14 +206,44 @@ function alp(s, x, z, h, seed) {
   return best;
 }
 
+/**
+ * What can reach a 50 m cell: the numbers of the shapes, and the bench samples of the cells round it one after the other. The terrain asks
+ * three million times on a first load, and going through every shape and 49 cells each time was a quarter of it.
+ * @type {Map<number, { shapes: number[], bench: number[] }>}
+ */
+const reachCells = new Map();
+
+/** @param {number} x @param {number} z */
+function reachAt(x, z) {
+  const cx = Math.floor(x / BENCH_CELL);
+  const cz = Math.floor(z / BENCH_CELL);
+  const key = cx * BENCH_STRIDE + cz;
+  let cell = reachCells.get(key);
+  if (cell) return cell;
+  const [x0, z0] = [cx * BENCH_CELL, cz * BENCH_CELL];
+  /** @type {number[]} */
+  const bench = [];
+  for (let i = -benchReach; i <= benchReach; i++) {
+    for (let j = -benchReach; j <= benchReach; j++) {
+      const list = benchCells.get((cx + i) * BENCH_STRIDE + (cz + j));
+      if (list) for (const v of list) bench.push(v);
+    }
+  }
+  const shapes = TERRAIN.shapes.map((_, i) => i).filter((i) => {
+    const q = shapeBounds[i];
+    return x0 + BENCH_CELL >= q[0] && x0 <= q[1] && z0 + BENCH_CELL >= q[2] && z0 <= q[3];
+  });
+  reachCells.set(key, (cell = { shapes, bench }));
+  return cell;
+}
+
 /** The land by itself: `TERRAIN`'s shapes in order, then the slope to the seabed. @param {number} x @param {number} z */
 export function landAt(x, z) {
   let h = TERRAIN.base;
   const shore = inland(x, z);
   if (shore > 0 && !madeLand(x, z)) {
-    const shapes = TERRAIN.shapes;
-    for (let i = 0; i < shapes.length; i++) {
-      const s = shapes[i];
+    for (const i of reachAt(x, z).shapes) {
+      const s = TERRAIN.shapes[i];
       const q = shapeBounds[i];
       if (x < q[0] || x > q[1] || z < q[2] || z > q[3]) continue;
       if (s.kind === 'alp') {
@@ -228,7 +262,7 @@ export function landAt(x, z) {
   if (shore <= 0) {
     h = lerp(sh.beachHeight, sh.seabed, smoothstep(0, sh.seabedAt, -shore));
   } else {
-    const cliff = Math.hypot(x - sh.capeCliff.x, z - sh.capeCliff.z) < sh.capeCliff.r;
+    const cliff = (x - sh.capeCliff.x) ** 2 + (z - sh.capeCliff.z) ** 2 < sh.capeCliff.r ** 2;
     h = lerp(sh.beachHeight, h, smoothstep(0, cliff ? sh.capeCliff.rise : sh.rise, shore));
   }
   return h;
@@ -243,26 +277,19 @@ export function landAt(x, z) {
 export function baseHeight(x, z, dry = false) {
   let h = landAt(x, z);
   const bench = TERRAIN.bench;
-  const cx = Math.floor(x / BENCH_CELL);
-  const cz = Math.floor(z / BENCH_CELL);
   let sw = 0;
   let shSum = 0;
   let best = Infinity;
-  for (let i = -benchReach; i <= benchReach; i++) {
-    for (let j = -benchReach; j <= benchReach; j++) {
-      const list = benchCells.get((cx + i) * BENCH_STRIDE + (cz + j));
-      if (!list) continue;
-      for (let k = 0; k < list.length; k += 3) {
-        const dx = list[k] - x;
-        const dz = list[k + 1] - z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > benchRadiusSq) continue;
-        const w = 1 / ((d2 + 25) * (d2 + 25));
-        sw += w;
-        shSum += w * list[k + 2];
-        if (d2 < best) best = d2;
-      }
-    }
+  const list = reachAt(x, z).bench;
+  for (let k = 0; k < list.length; k += 3) {
+    const dx = list[k] - x;
+    const dz = list[k + 1] - z;
+    const d2 = dx * dx + dz * dz;
+    if (d2 > benchRadiusSq) continue;
+    const w = 1 / ((d2 + 25) * (d2 + 25));
+    sw += w;
+    shSum += w * list[k + 2];
+    if (d2 < best) best = d2;
   }
   if (sw) h = lerp(shSum / sw, h, smoothstep(bench.core, bench.core + bench.fall, Math.sqrt(best)));
   if (dry) return h;

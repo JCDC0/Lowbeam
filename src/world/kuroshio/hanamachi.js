@@ -422,8 +422,8 @@ function buildPaving(ground, quarter, roads) {
         const mx = (ox + ix) * 0.5;
         const mz = (oz + iz) * 0.5;
         const inside = inPolygon(quarter.polygon, ox, oz) && inPolygon(quarter.polygon, ix, iz) && !inKeep(quarter, mx, mz, 0.2);
-        const onJunction = ground.junctions.some((j) => Math.hypot(j.x - mx, j.z - mz) < j.r + 3.2);
-        const otherRoad = ground.roads.roads.some((o) => {
+        const onJunction = inside && ground.junctions.some((j) => Math.hypot(j.x - mx, j.z - mz) < j.r + 3.2);
+        const otherRoad = inside && !onJunction && ground.roads.roads.some((o) => {
           if (o === road) return false;
           const h = o.path.nearest(mx, mz);
           return Math.hypot(h.x - mx, h.z - mz) < o.hwAt(h.s) + 0.6;

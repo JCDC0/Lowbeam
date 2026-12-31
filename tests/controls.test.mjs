@@ -237,3 +237,28 @@ test('on a gamepad every driving action has a button of its own', async () => {
     if (had) Object.defineProperty(globalThis, 'navigator', had);
   }
 });
+
+test('Escape pauses whatever PAUSE is bound to, and a held Tab stays with the game', async () => {
+  const prevWindow = globalThis.window;
+  const { store } = await import('../src/core/store.js');
+  const prevKeys = store.get('keys', null);
+  const heard = {};
+  globalThis.window = /** @type {any} */ ({ addEventListener: (name, f) => (heard[name] = f) });
+  try {
+    const { Input } = await import('../src/core/input.js');
+    const input = new Input();
+    input.bindings = rebind(KEYS, 'pause', 0, 'KeyP');
+    let kept = 0;
+    const press = (code, repeat = false) => heard.keydown({ code, repeat, preventDefault: () => kept++ });
+    press('Escape');
+    assert.equal(input.pressed('pause'), true);
+    press('Tab');
+    input.hit.clear();
+    press('Tab', true);
+    assert.equal(kept, 2);
+    assert.equal(input.hit.size, 0, 'a repeated key is no new press');
+  } finally {
+    store.set('keys', prevKeys);
+    globalThis.window = prevWindow;
+  }
+});

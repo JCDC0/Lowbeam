@@ -392,6 +392,7 @@ export class Minimap {
     }
     const level = Math.floor(heat.level || 0);
     const atRisk = !!(heat.atRisk ?? heatArg.atRisk);
+    const shut = !!(heat.shut ?? heatArg.shut);
     const cooldown = !!(heat.cooldown ?? (heat.state === 'cooldown' || lowbeam()?.drive?.police?.pursuit?.pstate === 'cooldown'));
     const lotIcons = minimapLots(this.lots, x, z, { pursuit: !!heat.pursuit, atRisk, cooldown, heatLevel: level }, toScreen, R);
     for (const lot of lotIcons) {
@@ -408,7 +409,7 @@ export class Minimap {
       }
       g.scale(pulseScale, pulseScale);
       drawPoiIcon(g, lot.kind, 0, 0);
-      if (lot.kind === 'hideout' && heat.shut) shutBar(g);
+      if (lot.kind === 'hideout' && shut) shutBar(g);
       g.restore();
     }
     // The courier jobs and the boxes: boxes pulse outward in their color, inside and on the rim.
@@ -617,7 +618,7 @@ export class Minimap {
       }
       g.scale(pulseScale, pulseScale);
       drawPoiIcon(g, lot.kind, 0, 0);
-      if (lot.kind === 'hideout' && heat.shut) shutBar(g);
+      if (lot.kind === 'hideout' && shut) shutBar(g);
       g.restore();
     }
     g.restore();

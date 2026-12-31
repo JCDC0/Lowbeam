@@ -146,7 +146,10 @@ export async function readMap(models) {
 export async function writeMap(models, map, fences) {
   try {
     const key = await sourceKey;
-    if (key) await run('readwrite', (p) => [p.put(map, 'map'), p.put(fences, 'fences'), p.put({ source: key, models }, 'info')]);
+    if (!key) return;
+    await run('readwrite', (p) => [p.put(map, 'map'), p.put(fences, 'fences'), p.put({ source: key, models }, 'info')]);
+    // Without being asked a browser may clear a page's data when the disk gets full.
+    await navigator.storage?.persist?.();
   } catch (err) {
     console.warn('the map was not saved', err);
   }

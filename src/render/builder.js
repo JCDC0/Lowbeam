@@ -9,7 +9,59 @@ import * as THREE from 'three';
 /** @typedef {[number, number, number]} V3 */
 
 const _m = new THREE.Matrix4();
-const _v = new THREE.Vector3();
+
+/** One normal a triangle, for corners nobody shares: what `computeVertexNormals` does, in a fifth of its time. @param {Float32Array} p */
+function flatNormals(p) {
+  const out = new Float32Array(p.length);
+  for (let i = 0; i < p.length; i += 9) {
+    const ax = p[i + 6] - p[i + 3];
+    const ay = p[i + 7] - p[i + 4];
+    const az = p[i + 8] - p[i + 5];
+    const bx = p[i] - p[i + 3];
+    const by = p[i + 1] - p[i + 4];
+    const bz = p[i + 2] - p[i + 5];
+    const x = ay * bz - az * by;
+    const y = az * bx - ax * bz;
+    const z = ax * by - ay * bx;
+    const l = Math.sqrt(x * x + y * y + z * z) || 1;
+    out[i] = out[i + 3] = out[i + 6] = x / l;
+    out[i + 1] = out[i + 4] = out[i + 7] = y / l;
+    out[i + 2] = out[i + 5] = out[i + 8] = z / l;
+  }
+  return out;
+}
+
+/** Packs a geometry's normals into bytes, a quarter of the floats: half a degree off at most. @param {THREE.BufferGeometry} geo */
+export function packNormals(geo) {
+  const from = geo.attributes.normal.array;
+  const to = new Int8Array(from.length);
+  for (let i = 0; i < to.length; i++) to[i] = Math.round(from[i] * 127);
+  geo.setAttribute('normal', new THREE.BufferAttribute(to, 3, true));
+}
+
+/**
+ * Sets a geometry's box and sphere, as three.js would, straight from its floats: over the thirty million corners of the town its way takes
+ * a second and a half on a slow processor.
+ * @param {THREE.BufferGeometry} geo positions in a plain Float32Array
+ */
+export function boundGeometry(geo) {
+  const p = geo.attributes.position.array;
+  const box = new THREE.Box3();
+  const { min, max } = box;
+  for (let i = 0; i < p.length; i += 3) {
+    if (p[i] < min.x) min.x = p[i];
+    if (p[i] > max.x) max.x = p[i];
+    if (p[i + 1] < min.y) min.y = p[i + 1];
+    if (p[i + 1] > max.y) max.y = p[i + 1];
+    if (p[i + 2] < min.z) min.z = p[i + 2];
+    if (p[i + 2] > max.z) max.z = p[i + 2];
+  }
+  const c = box.getCenter(new THREE.Vector3());
+  let r2 = 0;
+  for (let i = 0; i < p.length; i += 3) r2 = Math.max(r2, (p[i] - c.x) ** 2 + (p[i + 1] - c.y) ** 2 + (p[i + 2] - c.z) ** 2);
+  geo.boundingBox = box;
+  geo.boundingSphere = new THREE.Sphere(c, Math.sqrt(r2));
+}
 
 export class MeshBuilder {
   constructor() {
@@ -56,8 +108,11 @@ export class MeshBuilder {
   }
 
   _vert(p, v, uv) {
-    _v.set(v[0], v[1], v[2]).applyMatrix4(this.matrix);
-    p.pos.push(_v.x, _v.y, _v.z);
+    const m = this.matrix.elements;
+    const x = v[0];
+    const y = v[1];
+    const z = v[2];
+    p.pos.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
     p.col.push(this.color.r, this.color.g, this.color.b);
     p.uv.push(uv ? uv[0] : 0, uv ? uv[1] : 0);
   }
@@ -174,8 +229,8 @@ export class MeshBuilder {
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    g.computeBoundingSphere();
+    g.setAttribute('normal', new THREE.BufferAttribute(flatNormals(pos), 3));
+    boundGeometry(g);
     return { geometry: g, keys };
   }
 

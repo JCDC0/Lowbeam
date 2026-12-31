@@ -5,7 +5,7 @@
  */
 
 import * as THREE from 'three';
-import { MeshBuilder } from '../render/builder.js';
+import { MeshBuilder, packNormals } from '../render/builder.js';
 import { psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { cachedTexture, canvasTexture, makeCanvas } from '../render/textures.js';
@@ -274,9 +274,11 @@ function drawPost(solid, st, x, y, z, nx, nz, thick, lean, reflector, foot = y) 
  * @param {THREE.BufferGeometry} geo @param {boolean} mapped whether its material has a texture
  */
 function pack(geo, mapped) {
-  const { normal, color } = geo.attributes;
-  geo.setAttribute('normal', new THREE.BufferAttribute(Int8Array.from(normal.array, (v) => Math.round(v * 127)), 3, true));
-  geo.setAttribute('color', new THREE.BufferAttribute(Uint8Array.from(color.array, (v) => Math.min(255, Math.round(v * 255))), 3, true));
+  const { color } = geo.attributes;
+  const c = new Uint8Array(color.array.length);
+  for (let i = 0; i < c.length; i++) c[i] = Math.min(255, Math.round(color.array[i] * 255));
+  packNormals(geo);
+  geo.setAttribute('color', new THREE.BufferAttribute(c, 3, true));
   if (!mapped) geo.deleteAttribute('uv');
   return geo;
 }

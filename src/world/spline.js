@@ -166,7 +166,8 @@ export class Path {
   }
 
   /**
-   * Nearest point by brute force over a sample index window.
+   * Nearest point over a sample index window. A look at every 32nd says how near it gets at least; two samples are `step` apart at
+   * most, so after one that is farther off the next ones cannot be nearer than that, and are passed over.
    * @param {number} x @param {number} z
    * @param {PathHit} [out]
    * @param {number} [from] first sample index
@@ -175,6 +176,14 @@ export class Path {
   nearest(x, z, out = { s: 0, d: 0, x: 0, z: 0, i: 0 }, from = 0, to = this.n - 1) {
     let bi = 0;
     let bd = Infinity;
+    let near = Infinity;
+    for (let j = from; j <= to; j += 32) {
+      const i = this.wrapIndex(j);
+      const dx = this.x[i] - x;
+      const dz = this.z[i] - z;
+      near = Math.min(near, dx * dx + dz * dz);
+    }
+    near = Math.sqrt(near);
     for (let j = from; j <= to; j++) {
       const i = this.wrapIndex(j);
       const dx = this.x[i] - x;
@@ -184,6 +193,9 @@ export class Path {
         bd = d2;
         bi = i;
       }
+      const ahead = (Math.sqrt(d2) - near) / this.step - 1e-6;
+      if (ahead > 1) j += Math.floor(ahead);
+      else if (ahead < 0) near = Math.min(near, Math.sqrt(d2));
     }
     return this.refine(bi, x, z, out);
   }

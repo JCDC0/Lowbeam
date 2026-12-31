@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.96.2 (2026-12-31)
+
+Jc: "is there a reason why loading still takes long?" A first load and every later one are quicker, and the map is the same to the last digit. Then a review of the world as it is driven, the map screen, the HUD, police at low heat and the music.
+
+- Keys are drawn as buttons in every prompt, hint and menu (Jc, `src/ui/keycap.js`): a square cap, or the gamepad's own button as soon as the player touches one.
+- Fewer and shorter messages (Jc): one thing to a line, prices only where one decides (the wallet shows the rest), three first hints in place of four, no banner for what the prompt or the HUD says already.
+- The first load of a new version takes 78 s in place of 135 on a slow machine with two cores, a load with the saved map 27 in place of 36 (Colab). The nearest point of a road, the shapes of the land, the falls' wedges, crossings and shores are found without looking at what cannot matter (`tests/fast-map.test.mjs` holds each to the plain way).
+- No mesh carries baked light any more once the light pools are on: 380 MB of zeros in the page and on the graphics card. The town's normals are bytes. All scenery arrays: 1.1 GB in place of 1.6.
+- The loading screen says when the map is new in this version, and the browser is asked to keep the saved map.
+- GPS: who drives back along the route on the other carriageway gets a new way. A waypoint on a road goes to that road, not to the one over or under it, and passing under it is no arrival.
+- Music: the map no longer cuts it for 8 s. With SHUFFLE off a folder goes on where it stopped; it began anew after every chase.
+- Ramming the police, or being clocked, right after an escape starts the next pursuit; for 6 s nothing did.
+- The red bar over a shut hideout shows on the minimap. Escape pauses whatever PAUSE is bound to. A held Tab no longer gives the keyboard to the browser.
+- R keeps to the road the car stands on, sets it down with the traffic on a one-way road, as a tow does, and finds the way up from the islands under the ocean line. The expressway over SUGI GORGE has its wall at the GYOKO ramps too, where one fell through a gap of 5 m.
+- A totaled car loses its cargo (it was paid in full after the tow) and comes back with fuel, also after a bust. A pump sells fuel to who cannot pay for a flat tire. Lay-bys keep the name of their road.
+- Windows under 1,500 px: the first hints break into two lines, and area names, prompts and powerups keep off the turn panel, the map and the race panel.
+
 ## 0.96.1 (2026-12-31)
 
 A review of what the last rounds had not looked at: the run, its jobs and menus, driving and sound.

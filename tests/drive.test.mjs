@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { CRASH } from '../src/render/crash-cam.js';
 import { beforeEach, test } from 'node:test';
+import { KEYS } from '../src/core/input.js';
 import { drive, driver, ground, input, putOn, run, setFx, toasts } from './drive-rig.mjs';
 
 const { CARS } = await import('../src/vehicles/specs.js');
@@ -301,13 +302,8 @@ test('a wreck of a customer costs, and its tow brings the own car', () => {
   assert.ok(!own.state.totaled);
 });
 
-test('the prompts name the keys as they are bound', () => {
-  assert.equal(drive.keyOf('interact'), 'F');
-  const old = input.bindings;
-  input.bindings = { ...old, interact: ['KeyJ', ''] };
-  assert.equal(drive.keyOf('interact'), 'J');
-  input.bindings = old;
-  assert.ok(!Object.values(old).flat().some((k) => /^Control/.test(k)), 'Ctrl and W close the tab');
+test('no action is bound to Ctrl', () => {
+  assert.ok(!Object.values(input.bindings).flat().some((k) => /^Control/.test(k)), 'Ctrl and W close the tab');
 });
 
 test('pursuit start banner names the cause and heat, and escaped report includes time and bounty', () => {
@@ -327,15 +323,15 @@ test('pursuit start banner names the cause and heat, and escaped report includes
     drive.policeEvent({ type: 'start', heat: 3, why: 'hotCar' });
     drive.policeEvent({ type: 'start', heat: 2, why: '' });
     assert.deepEqual(banners.map((b) => b.opts.sub), [
-      'SPEEDING 184 KM/H   HEAT 1',
-      'SPEED CAMERA   HEAT 1',
-      'RACING   HEAT 1',
-      'YOU RAMMED THEM   HEAT 1',
-      'TOO CLOSE   HEAT 1',
-      'PROPERTY DAMAGE   HEAT 1',
-      'THEY KNEW YOU   HEAT 2',
-      'THE CRATE   HEAT 2',
-      'THE HOT CAR   HEAT 3',
+      'SPEEDING 184 KM/H',
+      'SPEED CAMERA',
+      'RACING',
+      'YOU RAMMED THEM',
+      'TOO CLOSE',
+      'PROPERTY DAMAGE',
+      'THEY KNEW YOU',
+      'THE CRATE',
+      'THE HOT CAR',
       'HEAT LEVEL 2',
     ]);
 
@@ -343,7 +339,7 @@ test('pursuit start banner names the cause and heat, and escaped report includes
     banners.length = 0;
     drive.breakerProvoke = true;
     drive.stepPolice(1 / 60, drive.car.state);
-    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'PROPERTY DAMAGE   HEAT 1');
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'PROPERTY DAMAGE');
 
     drive.start(CARS[3], 0);
     drive.police.heat.value = 0;
@@ -351,21 +347,21 @@ test('pursuit start banner names the cause and heat, and escaped report includes
     const { to } = takeJob('hot');
     assert.ok(to);
     run(0.5);
-    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE HOT CAR   HEAT 3');
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE HOT CAR');
 
     drive.start(CARS[3], 0);
     drive.police.heat.value = 0;
     banners.length = 0;
     drive.chaseProvoke = true;
     drive.stepPolice(1 / 60, drive.car.state);
-    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'RACING   HEAT 1');
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'RACING');
 
     drive.start(CARS[3], 0);
     drive.police.heat.value = 0;
     banners.length = 0;
     drive.jobEvent({ type: 'tip', job: { cargo: 'crate', from: to, to, length: 2000, pay: 10000, par: 100, car: 0, id: 1 } });
     drive.stepPolice(1 / 60, drive.car.state);
-    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE CRATE   HEAT 2');
+    assert.equal(banners.find((b) => b.text === 'PURSUIT')?.opts.sub, 'THE CRATE');
 
     drive.start(CARS[3], 0);
     drive.police.heat.value = 0;
@@ -380,7 +376,7 @@ test('pursuit start banner names the cause and heat, and escaped report includes
     drive.bank.carried = 12345;
     drive.policeEvent({ type: 'escaped', report: { time: 75 } });
     assert.equal(banners[0].text, 'ESCAPED');
-    assert.equal(banners[0].opts.sub, '01:15:00   WANTED FOR ¥12,345');
+    assert.equal(banners[0].opts.sub, 'WANTED FOR ¥12,345');
   } finally {
     drive.banner = orig;
     drive.police.heat.value = prevHeat;
@@ -539,15 +535,15 @@ test('boxed in with a charged skill, the prompt names the key that frees the car
   drive.police.pursuit.bust = 0.5;
   drive.arsenal.bars = 3;
   run(0.02);
-  assert.match(seen.at(-1), /BOXED IN .* REVERSE OUT/, 'without the weapon too');
+  assert.match(seen.at(-1), /BOXED IN\n\{brake\} REVERSE OUT/, 'without the weapon too');
   drive.police.pursuit.bust = 0.5;
   drive.arsenal.equip([null, null, null, { id: 'shockwave', level: 1 }, null]);
   run(0.02);
-  assert.match(seen.at(-1), /BOXED IN +4 +SHOCKWAVE/);
+  assert.match(seen.at(-1), /BOXED IN\n\{weapon4\} SHOCKWAVE/);
   drive.police.pursuit.bust = 0.5;
   drive.arsenal.bars = 0;
   run(0.02);
-  assert.match(seen.at(-1), /BOXED IN .* REVERSE OUT/);
+  assert.match(seen.at(-1), /BOXED IN\n\{brake\} REVERSE OUT/);
   drive.hud.prompt = say;
 });
 
@@ -560,14 +556,14 @@ test('nobody is offered a duel with a racer who comes the other way, or by one w
   assert.equal(drive.traffic.nearestRival(drive.car.state, 220, true)?.agent, a);
 });
 
-test('without a yen and without fuel a tow still gets the player going, and it says what it cost', () => {
+test('without a yen and without fuel a tow still gets the player going', () => {
   putOn('c1-f', 3000);
   drive.money = 3200;
   drive.car.state.fuel = 0;
   drive.tow();
   assert.equal(drive.money, 0);
   assert.ok(drive.car.state.fuel >= 5);
-  assert.ok(toasts.some((t) => t.includes('TOWED TO') && t.includes('3,200')), toasts.join());
+  assert.ok(toasts.some((t) => t.includes('TOWED TO')), toasts.join());
 });
 
 test('R in the time attack puts the car back where it left the stage, and a dead car is towed and ends the run', () => {
@@ -1019,10 +1015,10 @@ test('a new player is told the keys and what there is to do, once', () => {
     drive.traffic.agents.length = 0;
     run(0.25);
   }
-  const said = toasts.filter((t) => /DRIVE {3}|AMBER RING|RED CASES|WANTED VALUE/.test(t));
-  assert.equal(said.length, 4, toasts.join(' | '));
+  const said = toasts.filter((t) => /DRIVE\n|AMBER RING|RED CASES/.test(t));
+  assert.equal(said.length, 3, toasts.join(' | '));
   run(6);
-  assert.equal(drive.told, 4);
+  assert.equal(drive.told, 3);
 });
 
 test('a page loaded again in a pursuit is a bust, and one without a pursuit costs nothing', async () => {
@@ -1105,7 +1101,7 @@ test('a wreck is offered nothing and takes nothing', () => {
   try {
     meetRacer(40);
     run(1 / 60);
-    assert.match(said.at(-1), /CHALLENGE/, 'whole, it is offered a duel');
+    assert.match(said.at(-1), /\{challenge\} DUEL/, 'whole, it is offered a duel');
     drive.car.state.hull = 0;
     drive.car.state.totaled = true;
     run(1 / 60, ['challenge']);
@@ -1145,7 +1141,7 @@ test("in a customer's car the tow prompt names what is charged, for the player's
     const s = putOn('c1-f', 3000);
     Object.assign(s, { hull: 0.4, damage: 0.8, fuel: 0 });
     run(1 / 60);
-    const named = Number(/TOW {2}¥([\d,]+) {3}LOSES THE JOB/.exec(said.at(-1))?.[1].replace(',', ''));
+    const named = Number(/TOW AND LOSE THE JOB +¥([\d,]+)/.exec(said.at(-1))?.[1].replace(',', ''));
     const before = drive.money;
     run(1 / 60, ['reset']);
     assert.equal(before - drive.money, named, said.join('|'));
@@ -1549,7 +1545,7 @@ test('a grid race: entered at its line, held until GO, with the police nine seco
   drive.hud.prompt = (text) => { seen.push(text); };
   run(0.2);
   drive.hud.prompt = say;
-  assert.match(seen.at(-1), /RACE EVENTS +TOUGE HEIGHTS/);
+  assert.match(seen.at(-1), /RACE EVENTS/);
   run(0.05, ['interact']);
   assert.equal(drive.gridAsk, start);
   drive.gridAsk = null;
@@ -1787,7 +1783,6 @@ test('case reveal slows the world to 15 %, chains waiting boxes without speeding
 
 test('loadout opens in garage, pit, and hideout bays, shows I  LOADOUT beside existing prompts, and blocks elsewhere', async () => {
   const { BAYS, floorOf, lotFrame, toWorld } = await import('../src/world/lots.js');
-  const { KEYS } = await import('../src/core/input.js');
   const placeInBay = (pad) => {
     const b = BAYS[pad.lot.model];
     const f = lotFrame(pad);
@@ -1812,18 +1807,13 @@ test('loadout opens in garage, pit, and hideout bays, shows I  LOADOUT beside ex
       run(0.05);
       assert.equal(drive.canLoadout(), true, pad.lot.model);
       assert.equal(drive.loadoutLot(), null, pad.lot.model);
-      assert.match(seen.at(-1) ?? '', /I +LOADOUT/, pad.lot.model);
+      assert.match(seen.at(-1) ?? '', /\{loadout\} LOADOUT/, pad.lot.model);
       input.hit.clear();
       input.hit.add(KEYS.loadout[0]);
       assert.equal(drive.update(1 / 60), 'loadout', pad.lot.model);
       input.hit.clear();
     }
 
-    input.bindings = { ...origBindings, loadout: ['KeyO', ''] };
-    placeInBay(garagePad);
-    run(0.05);
-    assert.match(seen.at(-1) ?? '', /O +LOADOUT/);
-    input.bindings = origBindings;
 
     placeInBay(hideoutPad);
     drive.idle = 1;
@@ -1832,11 +1822,11 @@ test('loadout opens in garage, pit, and hideout bays, shows I  LOADOUT beside ex
     assert.equal(drive.canLoadout(), true, 'hideout');
     assert.equal(drive.loadoutLot()?.id, hideoutPad.lot.id);
     assert.match(seen.at(-1) ?? '', /SAVE AND QUIT/);
-    assert.match(seen.at(-1) ?? '', /I +LOADOUT/);
+    assert.match(seen.at(-1) ?? '', /\{loadout\} LOADOUT/);
     drive.bank.escape(5000);
     run(0.05);
     assert.match(seen.at(-1) ?? '', /LIE LOW/);
-    assert.match(seen.at(-1) ?? '', /I +LOADOUT/);
+    assert.match(seen.at(-1) ?? '', /\{loadout\} LOADOUT/);
     drive.bank.take();
     input.hit.clear();
     input.hit.add(KEYS.loadout[0]);
@@ -2110,4 +2100,73 @@ test('with the map open the car keeps to its own road through a crossing', () =>
     drive.coasting = null;
   }
   assert.ok(tried >= 5 && kept === tried, `${kept} of ${tried}`);
+});
+
+test('R keeps to the road the car stands on, to the way its traffic goes, and finds a way up from an island under the ocean line', () => {
+  const { roads } = ground;
+  const at = (id, s) => { const r = roads.byId.get(id); const q = r.path.sample(s); return { ...q, y: r.heightAt(s), yaw: Math.atan2(q.tx, q.tz) }; };
+  const back = (x, z, y, yaw) => { drive.car.place(x, z, yaw, drive.ground, y + 0.5); drive.resetToRoad(); return drive.car.state; };
+  for (const [id, s] of [['c1-f', 2604], ['c1-r', 1790], ['c1-r', 8912], ['inaho-dote-3', 20]]) {
+    if (!roads.byId.has(id)) continue;
+    const p = at(id, s);
+    const c = back(p.x, p.z, p.y, p.yaw);
+    assert.ok(Math.hypot(c.x - p.x, c.z - p.z) < 2, `${id} ${s} moved ${Math.hypot(c.x - p.x, c.z - p.z).toFixed(1)} m`);
+  }
+  // At a crossing it does not go over to the other road.
+  for (const j of ground.junctions.filter((_, i) => i % 40 === 0)) {
+    const { road, s } = j.arms[0];
+    const q = at(road.id, s);
+    const c = back(q.x, q.z, q.y, q.yaw);
+    assert.ok(Math.hypot(c.x - q.x, c.z - q.z) < 8, `${road.id} ${s.toFixed()}`);
+  }
+  const p = at('c1-f', 2350);
+  const with0 = () => Math.sin(drive.car.state.yaw) * p.tx + Math.cos(drive.car.state.yaw) * p.tz;
+  back(p.x, p.z, p.y, p.yaw + 2.2);
+  assert.ok(with0() > 0.99, 'R sets it down with the traffic');
+  drive.placeOnRoadNear(p.x, p.z, p.yaw + 2.2);
+  assert.ok(with0() > 0.99, 'and so does a tow');
+  const c = back(-3424, 3929, 4, 0);
+  assert.ok(c.y > 9, `on the deck again, at ${c.y.toFixed(1)} m`);
+});
+
+test('a wreck loses its cargo and comes back with fuel; a pump sells fuel to who cannot pay for a tire; a lay-by keeps the name of its road', () => {
+  drive.jobs.streak = 0;
+  takeJob('crate');
+  assert.ok(drive.jobs.job);
+  const s = putOn('c1-f', 2350);
+  Object.assign(s, { totaled: true, hull: 0, fuel: 0, wreckAge: 99 });
+  drive.playerTotaled(s, 10, 0);
+  assert.equal(drive.jobs.job, null);
+  drive.towWreck(s);
+  assert.ok(drive.car.state.fuel >= 5);
+
+  const st = drive.world.scatter.stations[0];
+  const pump = st.pumps[0];
+  const c = drive.car.state;
+  drive.car.place(pump.x + 1.5, pump.z, 0, drive.ground, st.pad.h + 0.5);
+  Object.assign(c, { vx: 0, vz: 0, speed: 0, fuel: 2, tires: ['gone', 'ok', 'ok', 'ok'] });
+  drive.money = 400;
+  assert.ok(drive.nearPump());
+  driver.held.add('interact');
+  run(0.5);
+  driver.held.delete('interact');
+  assert.ok(drive.car.state.fuel > 2, `fuel ${drive.car.state.fuel}`);
+
+  const lay = ground.aprons.find((p) => !p.name && p.road && p.road.def.cls !== 'street');
+  assert.equal(drive.areaName(lay.cx, ground.at(lay.cx, lay.cz).h, lay.cz), lay.road.name);
+});
+
+test('the wall of the expressway over the gorge has no hole at the ramps', () => {
+  const r = ground.roads.byId.get('c1-r');
+  for (const angle of [0.2, 0.3, 0.45]) {
+    for (const from of [1745, 1749, 1755]) {
+      const q = r.path.sample(from);
+      const yaw = Math.atan2(q.tx, q.tz) + angle;
+      drive.traffic.agents.length = 0;
+      drive.car.place(q.x + q.tz * 3.5, q.z - q.tx * 3.5, yaw, drive.ground, r.heightAt(from) + 0.3);
+      Object.assign(drive.car.state, { vx: Math.sin(yaw) * 25, vz: Math.cos(yaw) * 25, speed: 25, hull: 1, totaled: false });
+      run(1.5);
+      assert.ok(drive.car.state.y > r.heightAt(from) - 3, `from ${from}, ${angle} rad: ${drive.car.state.y.toFixed(1)} m`);
+    }
+  }
 });

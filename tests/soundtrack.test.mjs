@@ -249,3 +249,30 @@ test('a manifest entry gets defaults from its folder, a bad one is skipped, and 
   assert.equal(folderId('LeisureRacing'), 'leisureracing');
   assert.equal(folderId('夜 のドライブ'), '夜-のドライブ');
 });
+
+test('with the shuffle off a folder goes on where it stopped when the music comes back to it', () => {
+  withLibrary(LIBRARY, () => {
+    const shuffler = new Shuffler(makeRng(1).next);
+    const heard = [];
+    let last = null;
+    for (const mood of ['cruise', 'pursuit', 'cruise', 'pursuit', 'cruise']) {
+      const tr = nextTrack(mood, last, shuffler);
+      last = tr.id;
+      if (mood === 'cruise') heard.push(tr.id);
+    }
+    assert.equal(new Set(heard).size, 3, heard.join());
+  }, { shuffle: false });
+});
+
+test('the swell holds while the map is open', async () => {
+  const { MusicPlayer } = await import('../src/audio/music.js');
+  const param = () => ({ value: 0, setTargetAtTime(v) { this.value = v; } });
+  const p = { mode: 'drive', swell: new SpeedSwell(), scene: { kmh: 200 }, swellGain: { gain: param() }, swellLp: { frequency: param() }, stream: null };
+  p.swell.level = 1;
+  for (const mode of ['map', 'pause']) {
+    p.mode = mode;
+    MusicPlayer.prototype.applySwell.call(p, 2, 0);
+    assert.equal(p.swell.level, 1, mode);
+    assert.equal(p.swellGain.gain.value, 1, mode);
+  }
+});

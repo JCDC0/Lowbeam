@@ -251,16 +251,29 @@ export class Input {
     this.driveState = { throttle: 0, brake: 0, steer: 0, handbrake: 0 };
     /** @type {Record<string, string[]>} */
     this.bindings = {};
+    /** Whether the player last pressed something on a gamepad: the texts name its buttons then. */
+    this.usingPad = false;
+    /** Called when `usingPad` or a key changes. @type {(() => void) | null} */
+    this.onKeys = null;
     this.loadBindings();
 
     window.addEventListener('keydown', (e) => {
+      this.usePad(false);
+      // Also for a key that is held: a repeated Tab hands the keyboard to the browser's own bars.
+      if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       if (e.repeat) return;
       this.down.add(e.code);
       this.hit.add(e.code);
-      if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
+  }
+
+  /** @param {boolean} on */
+  usePad(on) {
+    if (this.usingPad === on) return;
+    this.usingPad = on;
+    this.onKeys?.();
   }
 
   /** Loads bindings from store under 'keys', falling back to defaults. */
@@ -288,6 +301,7 @@ export class Input {
   setBindings(map) {
     this.bindings = { ...map };
     store.set('keys', this.bindings);
+    this.onKeys?.();
   }
 
   /** Shakes the gamepad, where there is one that can. @param {number} k 0 to 1 */
@@ -306,8 +320,9 @@ export class Input {
       }
     }
     this.padHit.clear();
-    if (!this.pad) return;
+    if (!this.pad) return this.usePad(false);
     const b = this.pad.buttons;
+    if (b.some((x) => x?.pressed) || this.pad.axes.some((v) => Math.abs(v) > 0.5)) this.usePad(true);
     for (const [action, list] of Object.entries(PAD)) {
       for (const i of list) {
         const now = !!(b[i] && b[i].pressed);
@@ -337,6 +352,8 @@ export class Input {
   /** One-shot: true on the frame the action was pressed. @param {string} action */
   pressed(action) {
     if (this.padHit.has(action)) return true;
+    // Escape pauses whatever PAUSE is bound to: no other action can have it, and it could not be bound back.
+    if (action === 'pause' && this.hit.has('Escape')) return true;
     // What only menus ask for keeps its keys: steering bound to S changed every setting on the way down.
     const list = (MENU_ACTIONS.has(action) ? KEYS[action] : this.bindings[action] || KEYS[action]) || [];
     return list.some((k) => k && this.hit.has(k));

@@ -4,6 +4,7 @@
  * up and down change the paint (or part on TUNING), T or gamepad Y switches tabs.
  */
 
+import { hints } from './keycap.js';
 import * as THREE from 'three';
 import { CARS } from '../vehicles/specs.js';
 import { CarModel } from '../vehicles/models.js';
@@ -29,8 +30,8 @@ const CAR_JP = {
   suzaku: '朱雀',
 };
 const MONEY_COUNT_SEC = 0.4;
-const HINTS_CAR = '<b>&lt; &gt;</b>CAR<b>^ v</b>PAINT<b>T</b>TUNING<span class="click" data-out="drive"><b>ENTER</b>DRIVE</span><span class="click" data-out="back"><b>ESC</b>BACK</span>';
-const HINTS_TUNING = '<b>&lt; &gt;</b>CAR<b>^ v</b>PART<b>T</b>CAR<b>ENTER</b>BUY<span class="click" data-out="back"><b>ESC</b>BACK</span>';
+const carHints = () => `${hints([['menuLeft menuRight', 'CAR'], ['up down', 'PAINT'], ['tuning', 'TUNING']])}<span class="click" data-out="drive">${hints([['confirm', 'DRIVE']])}</span><span class="click" data-out="back">${hints([['back', 'BACK']])}</span>`;
+const tuningHints = () => `${hints([['menuLeft menuRight', 'CAR'], ['up down', 'PART'], ['tuning', 'PAINT'], ['confirm', 'BUY']])}<span class="click" data-out="back">${hints([['back', 'BACK']])}</span>`;
 
 /** @param {number} yen */
 const fmtYen = (yen) => `¥ ${Math.round(yen).toLocaleString('en-US')}`;
@@ -173,7 +174,7 @@ export class Garage {
         <div class="tuning"></div>
         <div class="fitted-note">FITTED AT THE NEXT START</div>
       </div>
-      <div class="hints">${HINTS_CAR}</div>`;
+      <div class="hints">${carHints()}</div>`;
     /** @type {string | null} */
     this.clicked = null;
     this.el.addEventListener('click', (e) => {
@@ -372,7 +373,7 @@ export class Garage {
     const hunted = this.hunted();
     q('.fitted-note').textContent = hunted ? 'NOTHING IS SOLD DURING A PURSUIT' : 'FITTED AT THE NEXT START';
     q('.fitted-note').classList.toggle('on', hunted || (this.boughtPending && this.hasDrive()));
-    q('.hints').innerHTML = isTuning ? HINTS_TUNING : HINTS_CAR;
+    q('.hints').innerHTML = isTuning ? tuningHints() : carHints();
   }
 
   /** @param {boolean} on */

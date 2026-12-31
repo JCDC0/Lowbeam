@@ -4,6 +4,7 @@
  */
 
 import * as THREE from 'three';
+import { boundGeometry } from '../render/builder.js';
 
 /**
  * @param {THREE.Mesh} mesh merged triangles, without an index or with one, one material or groups
@@ -37,12 +38,12 @@ export function cutMesh(mesh, size) {
       const from = /** @type {THREE.BufferAttribute} */ (attr);
       const n = from.itemSize;
       const to = new /** @type {any} */ (from.array.constructor)(verts.length * n);
-      verts.forEach((k, i) => { for (let j = 0; j < n; j++) to[i * n + j] = from.array[k * n + j]; });
+      for (let i = 0; i < verts.length; i++) for (let j = 0; j < n; j++) to[i * n + j] = from.array[verts[i] * n + j];
       out.setAttribute(name, new THREE.BufferAttribute(to, n, from.normalized));
     }
     let start = 0;
     if (Array.isArray(mesh.material)) for (const p of parts) { out.addGroup(start, p.list.length, p.materialIndex); start += p.list.length; }
-    out.computeBoundingSphere();
+    boundGeometry(out);
     const piece = new THREE.Mesh(out, mesh.material);
     piece.name = mesh.name;
     return piece;
@@ -60,15 +61,15 @@ export function mainGroups(mesh) {
   const geo = mesh.geometry;
   const at = /** @type {THREE.BufferAttribute} */ (geo.getAttribute('position'));
   if (geo.groups.length < 2 || !Array.isArray(mesh.material)) return null;
-  const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const v = (/** @type {number} */ i) => (geo.index ? geo.index.getX(i) : i);
+  const p = at.array;
+  const v = (/** @type {number} */ i) => 3 * (geo.index ? geo.index.getX(i) : i);
   const area = geo.groups.map((g) => {
     let sum = 0;
     for (let i = g.start; i < g.start + g.count; i += 3) {
-      a.fromBufferAttribute(at, v(i));
-      b.fromBufferAttribute(at, v(i + 1)).sub(a);
-      c.fromBufferAttribute(at, v(i + 2)).sub(a);
-      sum += b.cross(c).length();
+      const [a, b, c] = [v(i), v(i + 1), v(i + 2)];
+      const [ux, uy, uz] = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+      const [wx, wy, wz] = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+      sum += Math.sqrt((uy * wz - uz * wy) ** 2 + (uz * wx - ux * wz) ** 2 + (ux * wy - uy * wx) ** 2);
     }
     return sum;
   });

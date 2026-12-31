@@ -6,7 +6,7 @@
  */
 
 import * as THREE from 'three';
-import { MeshBuilder } from '../render/builder.js';
+import { MeshBuilder, packNormals } from '../render/builder.js';
 import { psxBasic, psxLambert } from '../render/psx.js';
 import { bakeGeometry } from '../render/bake.js';
 import { homeAtlas } from '../render/home-atlas.js';
@@ -120,10 +120,10 @@ function shadeRgb(base, k) {
 function vquad(b, key, a, bb, c, d, ca, cb, cc, cd, uv) {
   const u = uv || [0, 0, 1, 1];
   const part = b.part(key);
+  const m = b.matrix.elements;
   /** @param {V3} p @param {[number, number, number]} col @param {number} pu @param {number} pv */
   const vert = (p, col, pu, pv) => {
-    _v.set(p[0], p[1], p[2]).applyMatrix4(b.matrix);
-    part.pos.push(_v.x, _v.y, _v.z);
+    part.pos.push(m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]);
     part.col.push(col[0], col[1], col[2]);
     part.uv.push(pu, pv);
   };
@@ -536,6 +536,7 @@ export function buildTown(buildings, grid) {
     for (const [key, cell] of list) {
       const mesh = cell.b.mesh(mats);
       bakeGeometry(mesh.geometry, grid);
+      packNormals(mesh.geometry);
       mesh.name = `${prefix}-${key}`;
       to.add(mesh);
       chunks.push({ mesh, x: cell.x / cell.n, z: cell.z / cell.n, ...(far ? { far } : {}) });

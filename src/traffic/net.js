@@ -584,6 +584,7 @@ export class TrafficNet {
       }
       return a;
     });
+    const boxes = pts.map((a) => a.reduce((q, [x, z]) => [Math.min(q[0], x), Math.max(q[1], x), Math.min(q[2], z), Math.max(q[3], z)], [Infinity, -Infinity, Infinity, -Infinity]));
     const ccw = (a, b, c) => (c[1] - a[1]) * (b[0] - a[0]) > (b[1] - a[1]) * (c[0] - a[0]);
     const cross = (a, b, c, d) => ccw(a, c, d) !== ccw(b, c, d) && ccw(a, b, c) !== ccw(a, b, d);
 
@@ -594,7 +595,10 @@ export class TrafficNet {
       for (let b = a + 1; b < surfaceRoads.length; b++) {
         const ra = surfaceRoads[a];
         const rb = surfaceRoads[b];
+        const q = boxes[b];
+        if (boxes[a][0] > q[1] + 20 || boxes[a][1] < q[0] - 20 || boxes[a][2] > q[3] + 20 || boxes[a][3] < q[2] - 20) continue;
         for (let i = 0; i + 1 < pts[a].length; i++) {
+          if (pts[a][i][0] < q[0] - 20 || pts[a][i][0] > q[1] + 20 || pts[a][i][1] < q[2] - 20 || pts[a][i][1] > q[3] + 20) continue;
           for (let j = 0; j + 1 < pts[b].length; j++) {
             const A = pts[a][i];
             const B = pts[a][i + 1];

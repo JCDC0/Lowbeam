@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeRng } from '../src/core/rng.js';
 import { Ground } from '../src/world/ground.js';
 import { TrafficNet } from '../src/traffic/net.js';
-import { routeTo, sampleLane, snapToLane, GPS_TURN_COST, GPS_UTURN_COST } from '../src/ui/route.js';
+import { RouteTracker, routeTo, sampleLane, snapToLane, GPS_TURN_COST, GPS_UTURN_COST } from '../src/ui/route.js';
 
 class OldMinHeap {
   constructor() {
@@ -384,4 +384,51 @@ test('two-way road turnaround costs 60 m and beats looping around a block; one-w
       }
     }
   }
+});
+
+test('who drives back along the route on the other carriageway gets a new way', () => {
+  const tracker = new RouteTracker(net);
+  const roads = net.network.byId;
+  const [there, back] = [roads.get('c1-f'), roads.get('c1-r')];
+  const goal = there.path.sample(4600);
+  const from = there.path.sample(2000);
+  const s0 = back.path.nearest(from.x, from.z).s;
+  tracker.setDestination({ x: goal.x, z: goal.z }, { x: from.x, z: from.z, y: there.heightAt(2000), yaw: Math.atan2(from.tx, from.tz) });
+  const first = tracker.route;
+  tracker.update({ x: from.x, z: from.z, y: there.heightAt(2000), yaw: 0 }, 0.5);
+  const ahead = there.path.sample(2300);
+  tracker.update({ x: ahead.x, z: ahead.z, y: there.heightAt(2300), yaw: 0 }, 0.5);
+  const s1 = back.path.nearest(ahead.x, ahead.z).s;
+  const way = Math.sign(s0 - s1);
+  for (let t = 0; t < 8; t += 0.5) {
+    const s = s1 + way * 40 * t;
+    const q = back.path.sample(s);
+    tracker.update({ x: q.x, z: q.z, y: back.heightAt(s), yaw: Math.atan2(q.tx, q.tz) }, 0.5);
+  }
+  assert.notEqual(tracker.route, first, 'planned again');
+});
+
+test('a waypoint with a height is on that road, not on the one under it', () => {
+  const level = (at) => {
+    const hit = snapToLane(net, at, undefined, true);
+    return hit.lane.road.heightAt(hit.lane.dir > 0 ? hit.s : hit.lane.road.path.length - hit.s);
+  };
+  const spots = [];
+  for (const road of net.roads) {
+    if (road.walkKind || road.path.closed) continue;
+    for (let s = 40; s < road.path.length - 40; s += 11) {
+      const q = road.path.sample(s);
+      const y = road.heightAt(s);
+      const under = level({ x: q.x, z: q.z });
+      if (Math.abs(under - y) > 6) spots.push({ x: q.x, y, z: q.z, under });
+    }
+  }
+  assert.ok(spots.length > 10, `${spots.length} places where the road above or below was taken`);
+  const wrong = spots.filter((p) => Math.abs(level(p) - p.y) > 3);
+  assert.equal(wrong.length, 0, wrong.slice(0, 3).map((p) => `${p.x.toFixed()}, ${p.z.toFixed()} ${p.y.toFixed(1)} ${level(p).toFixed(1)}`).join(' | '));
+  const tracker = new RouteTracker(net, spots[0]);
+  tracker.update({ x: spots[0].x + 3, z: spots[0].z, y: spots[0].under, yaw: 0 }, 0.1);
+  assert.equal(tracker.arrived, false, 'who passes under it has not arrived');
+  tracker.update({ x: spots[0].x + 3, z: spots[0].z, y: spots[0].y, yaw: 0 }, 0.1);
+  assert.equal(tracker.arrived, true);
 });

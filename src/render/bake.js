@@ -54,8 +54,7 @@ const EMPTY = [];
  */
 export function bakeGeometry(geo, grid, { wrap = 0.35, gain = 1, matrix } = {}) {
   if (!geo.attributes.normal) geo.computeVertexNormals();
-  // Once the per-pixel pools are on, baked materials ignore the attribute: skip the work.
-  if (psxUniforms.uPoolsOn.value > 0.5) return noBake(geo);
+  if (psxUniforms.uPoolsOn.value > 0.5) return geo;
   const pos = geo.attributes.position;
   const nrm = geo.attributes.normal;
   const n = pos.count;
@@ -95,10 +94,12 @@ export function bakeGeometry(geo, grid, { wrap = 0.35, gain = 1, matrix } = {}) 
 }
 
 /**
- * Sets a zero `bake` attribute so a geometry can use a baked material with no lights.
+ * Sets a zero `bake` attribute so a geometry can use a baked material with no lights. Once the per-pixel pools are on, baked materials
+ * never read it, and a geometry goes without: those zeros were 380 MB in the page and as much on the graphics card.
  * @param {THREE.BufferGeometry} geo
  */
 export function noBake(geo) {
+  if (psxUniforms.uPoolsOn.value > 0.5) return geo;
   geo.setAttribute('bake', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3));
   return geo;
 }

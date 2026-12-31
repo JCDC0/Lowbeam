@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { audio } from '../audio/audio.js';
-import { keyLabel } from '../core/input.js';
+import { caps, hints } from './keycap.js';
 import { ITEMS, ITEM_BY_ID, RARITIES } from '../race/items.js';
 import {
   LOADOUT_CAM,
@@ -390,17 +390,18 @@ export function loadoutScreen(ui) {
   };
 
   const syncHints = (/** @type {import('../core/input.js').Input | null} */ input) => {
-    const k = (/** @type {string} */ a) => (input ? keyLabel(input.bindings[a]?.find(Boolean) ?? '') : 'I');
-    let html;
+    /** @type {[string, string][]} */
+    let list;
     if (replaceOffer >= 0) {
-      html = '<b>&lt; &gt;</b> SLOT <b>ENTER / CLICK</b> REPLACE <b>ESC</b> CANCEL';
+      list = [['menuLeft menuRight', 'SLOT'], ['confirm', 'REPLACE'], ['back', 'CANCEL']];
     } else if (confirmSell) {
-      html = '<b>X / ENTER</b> CONFIRM SELL <b>ESC</b> CANCEL';
+      list = [['confirm', 'SELL IT'], ['back', 'CANCEL']];
     } else if (focus.row === 'shop') {
-      html = `<b>ARROWS</b> MOVE <b>ENTER</b> BUY <b>ESC / ${esc(k('loadout'))}</b> CLOSE`;
+      list = [['menuLeft up down menuRight', 'MOVE'], ['confirm', 'BUY'], ['back', 'CLOSE']];
     } else {
-      html = `<b>ARROWS</b> MOVE <b>X</b> SELL <b>ESC / ${esc(k('loadout'))}</b> CLOSE`;
+      list = [['menuLeft up down menuRight', 'MOVE'], ['sell', 'SELL'], ['back', 'CLOSE']];
     }
+    const html = hints(list);
     if (html === lastHints) return;
     lastHints = html;
     hintsEl.innerHTML = html;
@@ -441,7 +442,7 @@ export function loadoutScreen(ui) {
         ? `<div class="lo-actions"><button type="button" class="lo-btn lo-buy" data-act="pick-replace" data-col="${i}">REPLACE SLOT ${i + 1}</button></div>`
         : isSell
           ? `<div class="lo-confirm"><span>SELL +${esc(formatYen(sell))}?</span><div class="lo-actions"><button type="button" class="lo-btn lo-danger" data-act="sell-yes" data-row="weapons" data-col="${i}">YES</button><button type="button" class="lo-btn" data-act="sell-no">NO</button></div></div>`
-          : `<div class="lo-actions"><button type="button" class="lo-btn lo-sell" data-act="sell-ask" data-row="weapons" data-col="${i}">X &nbsp; SELL ${esc(formatYen(sell))}</button></div>`;
+          : `<div class="lo-actions"><button type="button" class="lo-btn lo-sell" data-act="sell-ask" data-row="weapons" data-col="${i}">${caps('sell')} SELL ${esc(formatYen(sell))}</button></div>`;
       return `<div class="lo-card click${isFocus ? ' focus' : ''}${isSell ? ' confirming' : ''}${isReplaceTarget ? ' replace-pick' : ''}" data-row="weapons" data-col="${i}" style="--i:${delay};--rcol:${r.color}">
         <div class="lo-head"><span style="color:${r.color}">S${i + 1} &nbsp; ${r.name}</span><em>LV ${slot.level}</em></div>
         <div class="lo-body">
@@ -471,7 +472,7 @@ export function loadoutScreen(ui) {
         const delay = seq++;
         const foot = isSell
           ? `<div class="lo-confirm"><span>SELL ALL +${esc(formatYen(sell))}?</span><div class="lo-actions"><button type="button" class="lo-btn lo-danger" data-act="sell-yes" data-row="powerups" data-col="${i}">YES</button><button type="button" class="lo-btn" data-act="sell-no">NO</button></div></div>`
-          : `<div class="lo-actions"><button type="button" class="lo-btn lo-sell" data-act="sell-ask" data-row="powerups" data-col="${i}">X &nbsp; SELL ${esc(formatYen(sell))}</button></div>`;
+          : `<div class="lo-actions"><button type="button" class="lo-btn lo-sell" data-act="sell-ask" data-row="powerups" data-col="${i}">${caps('sell')} SELL ${esc(formatYen(sell))}</button></div>`;
         return `<div class="lo-card lo-item-card click${isFocus ? ' focus' : ''}${isSell ? ' confirming' : ''}" data-row="powerups" data-col="${i}" style="--i:${delay};--rcol:${r.color}">
           <div class="lo-head"><span style="color:${r.color}">${r.name} <i>${r.jp}</i></span><em>${count > 1 ? `x${count} ` : ''}PWR ${fmtPower(power)}</em></div>
           <div class="lo-body">

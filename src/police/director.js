@@ -115,9 +115,9 @@ export const TAKEDOWN_FLASH_REPEAT = 0.6;
  * throttles the white flash to at most once every `TAKEDOWN_FLASH_COOLDOWN` seconds at
  * `TAKEDOWN_FLASH_REPEAT` strength after the first. Pure.
  * @param {{ count: number, bounty: number, lastAt: number, flashAt: number }} state
- * @param {number} bounty @param {string} name @param {number} now
+ * @param {number} bounty @param {number} now
  */
-export function takedownBanner(state, bounty, name, now) {
+export function takedownBanner(state, bounty, now) {
   const inCombo = state.count > 0 && now - state.lastAt <= TAKEDOWN_COMBO_TIME;
   const count = inCombo ? state.count + 1 : 1;
   const total = inCombo ? state.bounty + bounty : bounty;
@@ -126,7 +126,7 @@ export function takedownBanner(state, bounty, name, now) {
   const next = { count, bounty: total, lastAt: now, flashAt: flash ? now : state.flashAt };
   const yen = `¥${Math.round(total || 0).toLocaleString('en-US')}`;
   let head = 'COP TAKEN OUT';
-  let sub = `+${yen}   ${String(name || '').toUpperCase()}`;
+  let sub = `+${yen}`;
   if (count === 2) {
     head = 'DOUBLE TAKEDOWN';
     sub = `+${yen}`;
@@ -315,6 +315,9 @@ export class PoliceDirector {
       }
     }
     if (this.active && w.heliSees) seen = true;
+
+    // Who runs into the police again while the card still shows is wanted again at once.
+    if (this.pursuit?.pstate === 'escaped' && ((w.hitPolice || 0) > 0 || w.provoke || this.raided)) this.pursuit = null;
 
     // A finished pursuit only shows its card, then the police stand down.
     if (this.pursuit && !this.active) {

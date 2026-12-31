@@ -336,10 +336,12 @@ export function scatterWorld(ground, { models = {}, signals = [] } = {}) {
     if (harbors) harbors.clutter.push(...walks.clutter);
   }
   const fields = placeFields(ground, buildings, circles, (x, z, m) => clearOfRoads(ground, x, z, m));
+  const keeps = [...(waterside?.keep ?? []), ...(landforms?.keep ?? [])];
   const covers = (/** @type {number} */ x, /** @type {number} */ z) => fields.covers(x, z) || !!harbors?.covers(x, z) || !!isles?.covers(x, z) || !!isles?.wonders?.some((e) => {
-    const [dx, dz] = [x - e.x, z - e.z];
+    const dx = x - e.x;
+    const dz = z - e.z;
     return Math.abs(dx * e.vx + dz * e.vz) < e.props.hx + 15 && Math.abs(dx * e.ux + dz * e.uz) < e.props.hz + 15;
-  }) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || !!waterside?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]) || !!landforms?.keep.some((k) => Math.hypot(x - k[0], z - k[1]) < k[2]);
+  }) || fields.planted(x, z) || !!okuyama?.covers(x, z) || !!resort?.covers(x, z) || !!ground.waters?.covers(x, z) || keeps.some((k) => (x - k[0]) ** 2 + (z - k[1]) ** 2 < k[2] ** 2);
   for (const h of fields.houses) lights.push({ x: h.x + Math.sin(h.yaw) * (HOUSE.d / 2 + 1.5), y: h.y + 2, z: h.z + Math.cos(h.yaw) * (HOUSE.d / 2 + 1.5), c: [0.9, 1.0, 0.65], range: 13, spot: 0 });
   /** @type {Box[]} */
   const fenceBoxes = [];
@@ -532,7 +534,7 @@ function placeBridges(ground, circles, boxes) {
           i0: start,
           i1: i - 1,
           piers: [],
-          open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side, hasLift ? WALL_HALF : 2)),
+          open: [1, -1].map((side) => openSteps(ground, road, start, i - 1, side)),
           ...(hasRiver ? { river: true, kind, ...(lowLevel > -Infinity ? { level: lowLevel } : {}), riverSpans: [...spans] } : {}),
         });
         start = -1;
@@ -725,7 +727,7 @@ const SAME_DECK = 2;
  * @param {Ground} ground @param {import('./roads.js').Road} road
  * @param {number} i0 @param {number} i1 @param {number} side
  */
-function openSteps(ground, road, i0, i1, side, clear = WALL_HALF) {
+function openSteps(ground, road, i0, i1, side) {
   const p = road.path;
   const blocked = [];
   const mouths = ground.junctionSpans.get(road) || [];
@@ -738,7 +740,7 @@ function openSteps(ground, road, i0, i1, side, clear = WALL_HALF) {
       continue;
     }
     const off = (road.hwAt(i * p.step) + WALL_OFF) * side;
-    blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, clear, road.h[i], road, SAME_DECK));
+    blocked.push(ground.roads.carriageway(p.x[i] + p.tz[i] * off, p.z[i] - p.tx[i] * off, WALL_HALF, road.h[i], road, SAME_DECK));
   }
   return blocked.slice(1).map((b, k) => b || blocked[k]);
 }

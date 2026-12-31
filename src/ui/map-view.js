@@ -42,7 +42,7 @@ export const TOP_DOWN_QUAT = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 /** @typedef {{ id?: string, name?: string, jp?: string, cls?: string, surface?: string, walk?: number | string, gravel?: boolean, hw?: number, points: number[][], lifted?: number[][][], open?: number[][][], bores?: number[][][] }} MapRoad */
 /** @typedef {{ key: string, cx: number, cz: number, x0: number, z0: number, x1: number, z1: number, cls: RoadDrawClass, runs: number[][][] }} RoadCell */
 /** @typedef {{ text: string, jp: string, x: number, z: number, angle: number, cls: RoadDrawClass }} RoadLabel */
-/** @typedef {{ kind: 'poi' | 'road' | 'ground', x: number, z: number, sx: number, sy: number, name: string, distPx: number, poi?: MapPoi, road?: MapRoad }} SnapResult */
+/** @typedef {{ kind: 'poi' | 'road' | 'ground', x: number, y?: number, z: number, sx: number, sy: number, name: string, distPx: number, poi?: MapPoi, road?: MapRoad }} SnapResult */
 
 /**
  * Draw order and visual parameters for each road class.
@@ -791,6 +791,8 @@ export function snapCursor(sx, sy, view, pois, roads) {
   let bestRoad = null;
   let bestX = world.x;
   let bestZ = world.z;
+  /** @type {number | undefined} */
+  let bestY;
 
   for (const r of roads || []) {
     const cls = roadDrawClass(r);
@@ -816,6 +818,7 @@ export function snapCursor(sx, sy, view, pois, roads) {
         bestRoad = r;
         bestX = qx;
         bestZ = qz;
+        bestY = pts[i][2] === undefined ? undefined : pts[i][2] + ((pts[i + 1][2] ?? pts[i][2]) - pts[i][2]) * t;
       }
     }
   }
@@ -825,6 +828,7 @@ export function snapCursor(sx, sy, view, pois, roads) {
     return {
       kind: 'road',
       x: bestX,
+      y: bestY,
       z: bestZ,
       sx: sp.x,
       sy: sp.y,

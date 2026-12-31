@@ -32,6 +32,7 @@ import { audio } from './audio/audio.js';
 import { store } from './core/store.js';
 import { ECONOMY } from './world/layout.js';
 import { applyNet, fxOn } from './ui/screen-fx.js';
+import { followKeys } from './ui/keycap.js';
 import { LEVELS } from './render/weather.js';
 import { HOURS, NIGHT_GRADE } from './render/daylight.js';
 import { applyTime, applyWeather, currentTime, currentWeather } from './ui/weather-setting.js';
@@ -51,6 +52,7 @@ await document.fonts.load('16px "Lowbeam Display"').catch(() => {});
 const stage = createStage(canvas);
 stage.configure({ lines: savedChoice(store.get('renderHeight', DEFAULT_CHOICE)), pixels: fxOn('pixels'), glow: fxOn('glow') });
 const input = new Input();
+followKeys(input);
 // Browsers keep audio suspended until a key or click; the first one starts it.
 for (const type of ['keydown', 'pointerdown']) {
   window.addEventListener(type, async function start() {
@@ -207,7 +209,12 @@ function buildWorld() {
 }
 
 // With the map saved in the browser the world is built behind the title and the menu, and a drive starts without a loading screen.
-if (fastLoading()) hasMap().then((ready) => ready && buildWorld()).catch((err) => console.error(err));
+if (fastLoading()) {
+  hasMap().then((ready) => {
+    if (ready) return buildWorld();
+    loading.note('NEW MAP IN THIS VERSION: ONLY THIS START TAKES LONGER');
+  }).catch((err) => console.error(err));
+}
 
 async function enterWorld() {
   if (!drive) setState('loading');

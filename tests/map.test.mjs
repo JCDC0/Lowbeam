@@ -533,3 +533,23 @@ test('routeHud updates distance readout and ARRIVED state', async () => {
   }
 });
 
+
+test('Minimap bars a shut hideout, whichever of the two heats says so', async () => {
+  const { Minimap } = await import('../src/ui/minimap.js');
+  const { RALLY } = await import('../src/world/layout.js');
+  const strokes = (shut) => {
+    const g = createMockContext();
+    g.clip = () => {};
+    const saved = globalThis.document;
+    globalThis.document = { createElement: () => ({ getContext: () => g, width: 0, height: 0, className: '' }) };
+    try {
+      const ground = { roads: { roads: [], byId: new Map([[RALLY.road, { path: { sample: () => ({ x: 9e4, z: 9e4 }) } }]]) }, pads: [], lots: [{ cx: 2400, cz: -2150, lot: { kind: 'hideout' } }] };
+      const mm = new Minimap({ appendChild() {} }, ground, () => [], () => null, () => ({ level: 3, pursuit: true }));
+      mm.draw(2400, -2100, 0, 0, 1, { level: 3, pursuit: true, shut });
+      return g.calls.length;
+    } finally {
+      globalThis.document = saved;
+    }
+  };
+  assert.ok(strokes(true) > strokes(false));
+});

@@ -383,3 +383,18 @@ test('every heat level is at least as hard as the one below it', () => {
   }
   for (let l = 3; l <= HEAT_MAX; l++) for (let k = 0; k < 4; k++) assert.ok(loadFor(l, k).length >= 2 || loadFor(l, k)[0] === 'police-apc');
 });
+
+test('ramming a police car while the card of an escape still shows starts the next pursuit at once; after a bust it does not', () => {
+  const dir = new PoliceDirector({ rand: () => 0.3 });
+  speedPast(dir);
+  const away = () => world({ x: 0, z: 1000, speed: 40 }, [{ x: 0, z: 500, clear: false }]);
+  for (let t = 0; t < 90 && dir.pursuit?.pstate !== 'escaped'; t += DT) dir.update(DT, away());
+  assert.equal(dir.pursuit.pstate, 'escaped');
+  dir.update(DT, away());
+  const o = dir.update(DT, world({ x: 0, z: 1000, speed: 40 }, [{ x: 4, z: 1000 }], { hitPolice: 8 }));
+  assert.equal(o.events.filter((e) => e.type === 'start').length, 1);
+  assert.ok(dir.active);
+  dir.pursuit.pstate = 'busted';
+  dir.update(DT, world({ x: 0, z: 1000, speed: 0 }, [{ x: 4, z: 1000 }], { hitPolice: 8 }));
+  assert.equal(dir.active, false);
+});

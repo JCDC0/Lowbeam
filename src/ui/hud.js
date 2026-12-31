@@ -3,6 +3,7 @@
  * gauge cluster draws into. DOM text only changes when its value does.
  */
 
+import { withCaps } from './keycap.js';
 import { clamp } from '../core/mathx.js';
 import { AREA_JP } from '../world/layout.js';
 
@@ -25,7 +26,7 @@ export function statusView(state) {
   const hullBlink = showHull && hull < 0.3;
   const hullPctText = `${Math.round(hull * 100)}%`;
   const showTires = tires.some((t) => t !== 'ok');
-  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : burning ? `BURNS OIL +${Math.round((state?.smoke ?? 0) * 100)}%` : state?.tired ? 'ENGINE TIRED' : '';
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : burning ? 'BURNS OIL' : state?.tired ? 'ENGINE TIRED' : '';
   const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : burning ? '#ff8a1e' : state?.tired ? '#ffb43c' : '';
   return {
     hull,
@@ -371,16 +372,19 @@ export class Hud {
 
   /** The wanted value, and what the next escape is multiplied by; blank with none. @param {number} yen @param {number} multiplier */
   atRisk(yen, multiplier) {
-    this.text(this.atRiskEl, 'atRisk', yen ? `WANTED ¥ ${yen.toLocaleString('en-US')}, NEXT x${multiplier}` : '');
+    this.text(this.atRiskEl, 'atRisk', yen ? `WANTED ¥ ${yen.toLocaleString('en-US')}${multiplier > 1 ? `   x${multiplier}` : ''}` : '');
   }
 
   /**
-   * @param {string} text empty to hide
+   * @param {string} text empty to hide; `{action}` is drawn as its key
    * @param {boolean} [cockpit] true while the camera is in the cockpit, where the prompt
    *   moves up out of the way of the dash and steering wheel
    */
   prompt(text, cockpit) {
-    this.text(this.promptEl, 'prompt', text);
+    if (this.last.prompt !== text) {
+      this.last.prompt = text;
+      this.promptEl.innerHTML = withCaps(text);
+    }
     this.promptEl.style.display = text ? 'block' : 'none';
     if (this.cockpit !== !!cockpit) {
       this.cockpit = !!cockpit;

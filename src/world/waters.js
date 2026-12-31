@@ -565,6 +565,19 @@ function insertBox(map, x0, x1, z0, z1, val) {
   }
 }
 
+/** The square round a polygon, once a polygon: every tree asks for the falls' wedges. @type {WeakMap<number[][], number[]>} */
+const squares = new WeakMap();
+
+/** Whether (x, z) lies within `m` meters of the square round a polygon. @param {number[][]} poly @param {number} x @param {number} z @param {number} m */
+function nearPoly(poly, x, z, m) {
+  let q = squares.get(poly);
+  if (!q) {
+    const [xs, zs] = [poly.map((p) => p[0]), poly.map((p) => p[1])];
+    squares.set(poly, (q = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)]));
+  }
+  return x >= q[0] - m && x <= q[1] + m && z >= q[2] - m && z <= q[3] + m;
+}
+
 export class Waters {
   /**
    * @param {RiverWater[]} rivers
@@ -612,6 +625,7 @@ export class Waters {
         if (d > f.rockDef.dMax + (margin > 0 ? 1.5 : 0)) continue;
         if (d >= f.rockDef.dMin - margin && d <= f.rockDef.dMax && u <= f.rockDef.width * 0.5 + margin) return true;
       }
+      if (!nearPoly(f.sightWedge, x, z, margin)) continue;
       if (inPoly(f.sightWedge, x, z)) return true;
       if (margin > 0) {
         for (const [ox, oz] of [[margin, 0], [-margin, 0], [0, margin], [0, -margin]]) {

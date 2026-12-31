@@ -331,8 +331,8 @@ test('the case goes from the ladder to the lock to the row, in the color of the 
   try {
     const view = new CaseView(/** @type {any} */ (fakePage()));
     const prize = /** @type {any} */ ({ type: 'weapon', id: 'emp', rarity: 2, box: 'parts', n: 3, was: 0, slot: 0, out: null, at: 1, off: 0, faces: [{ id: 'oil' }, { id: 'emp' }, { id: 'nobody' }] });
-    view.show(prize, { take: '<', leave: 'J', more: 0 });
-    assert.ok(view.slip.innerHTML.includes('&#60;') && !view.slip.innerHTML.includes('<b><'), 'written safely');
+    view.show(prize, { take: 'bonus', leave: 'reject', more: 0 });
+    assert.match(view.slip.innerHTML, /data-keys="bonus">.*TAKE.*data-keys="reject">.*LEAVE IT/);
     const seen = [];
     for (let t = 0; t < landsAt(prize); t += 1 / 60) {
       view.move(t);

@@ -5,7 +5,7 @@
  */
 
 import { audio } from '../audio/audio.js';
-import { keyLabel } from '../core/input.js';
+import { hints, keyName } from './keycap.js';
 import { store } from '../core/store.js';
 import { menuHead, screen } from './menus.js';
 import { TIME_LABELS, currentTime, currentWeather, nextTime, nextWeather, saveTime, saveWeather } from './weather-setting.js';
@@ -137,7 +137,7 @@ export function mainMenuScreen(ui, garage, input) {
   const q = (/** @type {string} */ sel) => /** @type {HTMLElement} */ (s.el.querySelector(sel));
   const list = q('.mn-list');
   const tabs = /** @type {HTMLElement[]} */ ([...s.el.querySelectorAll('.mn-tab')]);
-  const all = barsOf(garage, (action) => keyLabel(input.bindings[action]?.find(Boolean) ?? ''));
+  const all = barsOf(garage, keyName);
   /** @type {Spot} */
   let at = { tab: 0, row: 0 };
   /** The bars of a tab that take focus; those that only inform stand after them. */
@@ -172,7 +172,7 @@ export function mainMenuScreen(ui, garage, input) {
     q('.mn-info').innerHTML = `<h3>${bar ? bar.label : name}<span>${jp}</span></h3><p>${esc(about.text?.() ?? '')}</p>${
       (about.facts?.() ?? []).map(([k, v]) => `<div class="mn-fact"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}`;
     q('.mn-sky').textContent = `${TIME_LABELS[currentTime()]} / ${currentWeather().toUpperCase()}`;
-    q('.hints').innerHTML = `<b>W / S</b> CHOOSE <b>A / D</b> ${bar?.step ? 'CHANGE' : 'TAB'} <b>ENTER</b> ${bar?.step ? 'NEXT' : 'OPEN'} <b>ESC</b> TITLE`;
+    q('.hints').innerHTML = hints([['up down', 'CHOOSE'], ['menuLeft menuRight', bar?.step ? 'CHANGE' : 'TAB'], ['confirm', bar?.step ? 'NEXT' : 'OPEN'], ['back', 'TITLE']]);
   };
   const mark = () => [...list.children].forEach((el, i) => el.classList.toggle('focus', i === at.row));
 
