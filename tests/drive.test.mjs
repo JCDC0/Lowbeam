@@ -13,6 +13,7 @@ const { inland } = await import('../src/world/island.js');
 const { duelPrize, HIT_DRAIN } = await import('../src/race/duel.js');
 const { EMPTY_TIME } = await import('../src/race/street-race.js');
 const { laybyExtra } = await import('../src/world/scatter.js');
+const { landsAt } = await import('../src/ui/case-view.js');
 const { zoneAt } = await import('../src/world/zones.js');
 const awaitRivals = await import('../src/traffic/kinds.js');
 
@@ -675,7 +676,7 @@ test('a box on the road opens while the car drives on, and the key takes the pri
   const { x, z } = s;
   run(1);
   assert.ok(Math.hypot(s.x - x, s.z - z) > 15, 'the world does not slow down');
-  run(3);
+  run(landsAt(prize));
   assert.ok(drive.reel.landed, JSON.stringify({ on: drive.reel.on, cut: !!drive.cut, totaled: s.totaled, speed: s.speed, waiting: drive.run.waiting, count: drive.run.count }));
   assert.equal(drive.run.count, 0, 'nobody is made to take it');
   run(0.05, ['bonus']);
@@ -1011,6 +1012,14 @@ test('PHOENIX fires a shockwave although the player has none and is stalled', ()
 test('a new player is told the keys and what there is to do, once', () => {
   putOn('c1-f', 3000);
   drive.told = 0;
+  drive.driven = 0;
+  drive.driven = 10;
+  for (let i = 0; i < 20; i++) {
+    drive.traffic.agents.length = 0;
+    drive.coast(1 / 60);
+  }
+  assert.equal(drive.told, 0, 'not over the map');
+  drive.coasting = null;
   drive.driven = 0;
   // No patrol by chance: the words wait for the end of a pursuit.
   for (let i = 0; i < 124; i++) {
@@ -2272,4 +2281,73 @@ test('the sea cave\'s mouths, the lay-bys\' machines and the names of three plac
   }
   const names = [[-2560, 3150], [2440, -1110], [-3180, 2450], [2148, 1370], [900, 1000]].map(([x, z]) => zoneAt(x, z)?.name);
   assert.deepEqual(names, ['TALA PORT', 'GYOKO HARBOR', 'HANAMACHI', 'HOSHI ISLAND', 'ISO']);
+});
+
+test('one hold of the key at a pump is one service, and what cannot be paid hides nothing', () => {
+  const st = drive.world.scatter.stations[0];
+  const at = (fuel, money, more = {}) => {
+    drive.start(CARS[0], 0);
+    drive.toPump(st);
+    drive.money = money;
+    Object.assign(drive.car.state, { fuel, vx: 0, vz: 0, speed: 0, ...more });
+    run(0.3);
+    return drive.car.state;
+  };
+  const said = [];
+  const say = drive.hud.prompt;
+  drive.hud.prompt = (text) => said.push(text);
+  try {
+    const tank = CARS[0].fuel.tank;
+    let s = at(tank - 5, 100000, { n2o: 0.2, damage: 0.4 });
+    driver.held.add('interact');
+    run(8);
+    assert.ok(s.fuel > tank - 0.1 && s.damage > 0.3 && s.n2o < 0.3, 'the tank and nothing else');
+    assert.match(said.at(-1), /HOLD \{interact\} REPAIR/);
+    driver.held.clear();
+    run(0.1);
+    driver.held.add('interact');
+    run(8);
+    assert.ok(s.damage < 0.02 && s.n2o < 0.3, 'the repair and nothing else');
+    driver.held.clear();
+    s = at(tank, 3000, { n2o: 0.8, hull: 0.5 });
+    assert.match(said.at(-1), /FILL NITROUS/);
+    s = at(tank, 3000, { blown: true });
+    assert.match(said.at(-1), /NOT ENOUGH MONEY\n\{reset\} TOW/);
+  } finally {
+    drive.hud.prompt = say;
+    driver.held.clear();
+  }
+});
+
+test('a car towed with the map open stays where it was put', () => {
+  const s = putOn('c1-f', 3000, 50);
+  for (let i = 0; i < 30; i++) drive.coast(1 / 60);
+  assert.ok(drive.coasting.speed > 40);
+  drive.placeOnRoadNear(s.x + 200, s.z, s.yaw);
+  for (let i = 0; i < 300; i++) {
+    drive.traffic.agents.length = 0;
+    drive.coast(1 / 60);
+  }
+  assert.ok(drive.car.state.speed < 2, `it drives off at ${drive.car.state.speed.toFixed(1)} m/s`);
+  drive.coasting = null;
+});
+
+test('leaving a pursuit names what is lost, and a wreck is out of its race', () => {
+  freshRun();
+  drive.run.slots[0] = { id: 'emp', level: 1 };
+  putOn('c1-f', 3000, 20);
+  drive.chaseProvoke = true;
+  run(0.2);
+  assert.ok(drive.police.active);
+  drive.start(CARS[0], 0);
+  assert.match(toasts.at(-1), /YOU LEFT A PURSUIT[^]*1 WEAPON LOST/);
+  const race = { player: { at: 0 }, cars: [] };
+  drive.races.list.push(race);
+  drive.races.drop('TOTALED');
+  assert.equal(race.player, null);
+  assert.deepEqual(drive.races.takeNews().at(-1), { type: 'out', reason: 'TOTALED' });
+  drive.races.list.splice(drive.races.list.indexOf(race), 1);
+  drive.races.drop('TOTALED');
+  assert.deepEqual(drive.races.takeNews(), []);
+  freshRun();
 });

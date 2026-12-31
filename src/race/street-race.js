@@ -30,7 +30,7 @@ import { GRID, gridPace, gridPrize, gridTable } from './grid.js';
  * @typedef {{
  *   id: number, roadName: string, route: RaceRoute, cars: Agent[], count: number,
  *   time: number, distance: number, finishOrder: Agent[], placeTimer: number, patrolAsked: boolean,
- *   player: RacePlayer | null, waiting: number, away: number, stood?: number, togo?: number,
+ *   player: RacePlayer | null, waiting: number, away: number, won?: boolean, stood?: number, togo?: number,
  *   grid?: { start: import('./grid.js').GridStart, event: import('./grid.js').GridEvent, hold: number, lamps: number, home: { name: string, time: number }[], held?: number, called?: boolean },
  * }} ActiveRace
  * @typedef {{ at: number, left: number, off: number, place: number, gap: number }} RacePlayer
@@ -572,8 +572,8 @@ export class StreetRaces {
   joinable(player) {
     if (this.joined) return null;
     return this.list.find((race) => {
-      // Out of a grid race is out: it was entered at its line.
-      if (race.grid) return false;
+      // Out of a grid race is out: it was entered at its line. And nobody wins twice.
+      if (race.grid || race.won) return false;
       const on = this.beside(race, player);
       return !!on && on.left > (race.route.alley ? RACE.alley.left : JOIN.left);
     }) ?? null;
@@ -615,6 +615,7 @@ export class StreetRaces {
       const prize = grid ? gridPrize(grid.event, place, race.route.length - GRID.back) : Math.round((((race.route.alley ? RACE.alley : JOIN).prizes[place - 1] ?? 0) * race.route.length) / 1000 / 500) * 500;
       this.news.push({ type: 'finish', place, total: race.count + 1, prize, grid, time: race.time,
         table: grid && gridTable(grid.home, race.time, race.cars.filter(racing).map((a) => ({ name: a.kind.name, gap: remaining(a) })).sort((a, b) => a.gap - b.gap)) });
+      race.won = true;
       this.leave(race);
       return;
     }
@@ -624,6 +625,14 @@ export class StreetRaces {
       this.news.push({ type: 'out', reason });
       this.leave(race);
     }
+  }
+
+  /** Takes the player out of the race they are in, if any. @param {string} reason */
+  drop(reason) {
+    const race = this.list.find((r) => r.player);
+    if (!race) return;
+    this.news.push({ type: 'out', reason });
+    this.leave(race);
   }
 
   /** The player is no longer in the race, and the others drive for themselves again. @param {ActiveRace} race */

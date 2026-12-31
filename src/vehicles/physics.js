@@ -118,7 +118,7 @@ export function placeVehicle(s, spec, x, z, yaw, ground, y = -Infinity) {
   s.x = x;
   s.z = z;
   s.yaw = yaw;
-  s.vx = s.vz = s.vy = s.yawRate = 0;
+  s.vx = s.vz = s.vy = s.yawRate = s.speed = 0;
   s.steer = 0;
   s.gear = 1;
   s.slip = 0;

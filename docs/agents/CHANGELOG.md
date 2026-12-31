@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.96.5 (2026-12-31)
+
+A review of a new player's first half hour and of what runs at the same time: fourteen faults.
+
+- One hold of the key at a pump is one service. It went on from the fuel to a repair and to nitrous, whose prices nobody had seen.
+- A car towed or put on the road while the map was open drove off again by itself at its old speed.
+- A pump names the tow for a dead engine nobody can pay for, and sells nitrous to who can pay for that but not for the repair.
+- A burnt-out wreck no longer wins the race it slides through; a race that was won cannot be joined again; the end of one race does not cover the countdown of the next.
+- DRIVE in the garage with a new part goes on with a job in place of losing it. A customer's car says what a wreck costs. Leaving a pursuit says what of the run is lost.
+- The first hints wait while the map or a shot is on. The film bars of a shot are gone from the menu, a banner stands below the case that is opened, and one's own dented car comes back without breaking glass.
 ## 0.96.4 (2026-12-31)
 
 Fifteen faults of a review of long sessions, saving, sound and the places on the map, and two seen in the pictures. The map is laid out anew once.

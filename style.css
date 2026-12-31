@@ -2885,6 +2885,8 @@ body.hud-px .turn-then {
 }
 /* A duel, a time attack and the words of a toast stand where the case hangs. */
 #ui:has(#hud .duel[style*='block']) .case-box:not(.landed), #ui:has(#hud .rally[style*='block']) .case-box:not(.landed) { top: 21vh; }
+#ui:has(#case-hud .on) .banner { top: calc(3.4vh + 1.96 * clamp(60px, 6.2vw, 116px) + 8px); }
+#ui:has(#hud .duel[style*='block']):has(#case-hud .on) .banner, #ui:has(#hud .rally[style*='block']):has(#case-hud .on) .banner { top: calc(21vh + 1.96 * clamp(60px, 6.2vw, 116px) + 8px); }
 #ui:has(#case-hud .on) .toast { top: 40vh; }
 #ui:has(#case-hud.slow) .toast { top: 82vh; }
 

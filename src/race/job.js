@@ -15,6 +15,9 @@
 
 import { clamp } from '../core/mathx.js';
 
+/** What a customer wants for a car that comes back as a wreck. */
+const WRECK = 15000;
+
 /**
  * What can be carried. `rate` is the pay in yen a kilometer, `at` the kinds of places it is fetched from, `to` those it goes to (all, if not
  * said); `lend` puts the player in the customer's car for the way, `heat` is what the police make of it.
@@ -23,7 +26,7 @@ export const CARGO = {
   glass: { name: 'SHOP WINDOWS', jp: '板ガラス', rule: 'EASY ON THE CORNERS, NO BUMPS', bar: 'GLASS', rate: 6500, at: ['garage', 'apron', 'station'] },
   fish: { name: 'FRESH TUNA', jp: '本マグロ', rule: 'IT SPOILS BY THE MINUTE', bar: 'FRESHNESS', rate: 6500, at: ['port', 'apron', 'station'], to: ['port', 'apron', 'station'] },
   crate: { name: 'SEALED CRATE', jp: '封印箱', rule: 'NO QUESTIONS. LOSE THE POLICE FIRST', bar: 'SEAL', rate: 8500, at: ['hideout', 'station'], to: ['hideout', 'apron'] },
-  car: { name: "CUSTOMER'S CAR", jp: '納車', rule: 'PAID BY THE STATE IT ARRIVES IN', bar: 'BODY', rate: 7000, at: ['garage'], to: ['garage', 'station', 'apron'], lend: true },
+  car: { name: "CUSTOMER'S CAR", jp: '納車', rule: `PAID BY ITS STATE. A WRECK COSTS ¥${WRECK.toLocaleString('en-US')}`, bar: 'BODY', rate: 7000, at: ['garage'], to: ['garage', 'station', 'apron'], lend: true },
   hot: { name: 'HOT CAR', jp: '盗難車', rule: 'THE POLICE KNOW. BRING IT TO THE HIDEOUT', bar: 'BODY', rate: 11000, at: ['garage', 'station'], to: ['hideout'], lend: true, heat: 3 },
 };
 
@@ -61,8 +64,7 @@ export const JOB = {
   rotten: 1.9,
   /** The share of the way after which the police may hear of a crate. */
   tip: [0.2, 0.55],
-  /** What a customer wants for a car that comes back as a wreck. */
-  wreck: 15000,
+  wreck: WRECK,
 };
 
 /** Steps longer than this many g are bumps, not driving. */

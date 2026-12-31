@@ -132,6 +132,8 @@ function setState(next) {
   controls.show(state === 'controls');
   loading.show(state === 'loading');
   hud.show(state === 'drive' || state === 'pause');
+  // The film bars of a shot; it puts them back itself when the drive goes on.
+  if (state !== 'drive') hud.shot(false);
   rHud.show(state === 'drive' || state === 'pause', state === 'drive');
   if (state === 'pause') pause.run(drive?.runHtml() ?? '');
   pause.show(state === 'pause');
@@ -373,7 +375,7 @@ function step(now) {
     } else if (ev === 'drive') {
       // From the pause with the same car it goes on: a new drive would end the pursuit, the job and the run.
       const mine = prevGarageState === 'pause' && drive ? drive.own ?? drive.car : null;
-      if (mine && mine.spec.id === garage.spec.id && mine.model.paintIndex === garage.model.paintIndex && (!garage.boughtPending || garage.hunted())) {
+      if (mine && mine.spec.id === garage.spec.id && mine.model.paintIndex === garage.model.paintIndex && (!garage.boughtPending || garage.hunted() || drive.jobs.job)) {
         audio.setCar(drive.car.spec, drive.car.state);
         setState('drive');
       } else enterWorld();

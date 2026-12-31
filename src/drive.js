@@ -293,6 +293,8 @@ export class Drive {
     this.odo = store.get('odo', {});
     this.told = store.get('told', store.get('money', null) === null ? 0 : FIRST_WORDS.length);
     this.driven = 0;
+    /** Whether the key held at a pump has had its service: the next one asks for a new press. */
+    this.served = false;
     this.money = store.get('money', ECONOMY.startMoney);
     /** The wanted value (race/bank.js), and the racers who come for it. */
     this.bank = new BountyBank(store.get('atRisk', null));
@@ -1550,7 +1552,7 @@ export class Drive {
 
   /** What the HUD's race readout shows, or null. */
   racePanel() {
-    if (this.raceEndTimer > 0) return { place: '', total: '', left: '', gap: '', off: '', end: this.raceEnd };
+    if (this.raceEndTimer > 0 && !this.races.joined) return { place: '', total: '', left: '', gap: '', off: '', end: this.raceEnd };
     const race = this.races.active;
     const me = race?.player;
     if (!race || !me) return null;
@@ -2180,6 +2182,7 @@ export class Drive {
     const p = h.road.path.sample(h.s);
     this.car.place(p.x, p.z, this.headingOn(h.road, p, yaw), this.ground, h.road.heightAt(h.s) + 0.5);
     this.rig.snap();
+    this.coasting = null;
   }
 
   /** Whether the car is somewhere the police lose you: a hideout's yard, under a deck, or in a bore with no unit in it. @param {any} s */
@@ -2276,6 +2279,7 @@ export class Drive {
     s.hop = body.hop;
     this.banner('TOTALED', { sub: this.claimWanted(s) || (this.police.active ? 'THE POLICE HAVE YOU' : 'TOW TRUCK ON THE WAY'), tone: 'bad', seconds: 3.5 });
     this.dropDuel();
+    this.races.drop('TOTALED');
     // A customer's car stays until the tow, its job has failed by itself.
     if (!this.own) this.loseJob('THE CARGO BURNT');
     if (this.rally) {
@@ -2626,6 +2630,7 @@ export class Drive {
     this.ghostView.wear(car.model, shape);
     this.gauges = createGauges(car.spec);
     this.blowsSeen = car.state.blowCount;
+    this.lastHull = car.state.hull;
     audio.damage?.reset(car.state);
     audio.setCar(car.spec, car.state);
     if (!this.cluster) this.cluster = new Cluster(this.hud.clusterSlot, car.spec);
@@ -2640,6 +2645,7 @@ export class Drive {
     car.place(x, z, yaw, this.ground, y + 0.5);
     this.bay = null;
     this.rig.snap();
+    this.coasting = null;
   }
 
   /** The player drives a customer's car, and their own waits. @param {number} which */
@@ -2775,6 +2781,7 @@ export class Drive {
     const dropped = !!this.jobs.job;
     if (!chased && !wreck && !dropped) return;
     const owed = Math.min(this.money, chased ? fineFor(pursuit.heat) : wreck ? ECONOMY.towCost + mendCost(s) : 0);
+    const lost = chased ? this.owned() : '';
     if (chased) {
       this.bank.take();
       store.set('atRisk', this.bank.save());
@@ -2789,7 +2796,7 @@ export class Drive {
     this.money -= owed;
     store.set('money', this.money);
     const fine = owed ? `\n${chased ? 'FINE ' : ''}¥${owed.toLocaleString('en-US')}` : '';
-    this.toast([chased ? `YOU LEFT A PURSUIT${fine}` : wreck ? `YOUR WRECK WAS TOWED${fine}` : '', dropped ? 'JOB LOST' : ''].filter(Boolean).join('\n'), 4);
+    this.toast([chased ? `YOU LEFT A PURSUIT${fine}${lost && `\n${lost} LOST`}` : wreck ? `YOUR WRECK WAS TOWED${fine}` : '', dropped ? 'JOB LOST' : ''].filter(Boolean).join('\n'), 4);
   }
 
   /**
@@ -2895,6 +2902,7 @@ export class Drive {
     const p = padPoint(pad, pump.u, isl.v - 2.4);
     this.car.place(p.x, p.z, Math.atan2(pad.ux, pad.uz), this.ground);
     this.rig.snap();
+    this.coasting = null;
   }
 
   /** A drive begins inside the hideout nearest to the first gas station, its door ahead (Jc); on a map without one, at that station. */
@@ -3888,6 +3896,8 @@ export class Drive {
     this.stepKey(s, drive);
     let prompt = '';
     let refueling = false;
+    if (!input.held('interact')) this.served = false;
+    const serve = input.held('interact') && !this.served;
     const pump = s.speed < 0.6 ? this.nearPump() : null;
     if (s.speed < 3) this.slipIn();
     const banking = s.speed < 3 && !s.totaled && this.canBank();
@@ -3895,12 +3905,12 @@ export class Drive {
     const resting = !banking && s.speed < 1 && !s.totaled && this.canRest();
     const hurt = s.blown || s.damage > 0.02 || battered(s);
     const tankFull = s.fuel >= spec.fuel.tank - 0.05;
-    if (pump && hurt && !s.totaled && (s.blown || tankFull || (this.money >= mendCost(s) && s.tires.some((t) => t !== 'ok')))) {
+    if (pump && hurt && !s.totaled && (s.blown || (tankFull && (this.money >= mendCost(s) || s.n2o >= 0.99 || this.money < refillCost(s))) || (this.money >= mendCost(s) && s.tires.some((t) => t !== 'ok')))) {
       const cost = mendCost(s);
       if (this.money < cost) {
-        prompt = `REPAIR  ¥${cost.toLocaleString('en-US')}\nNOT ENOUGH MONEY`;
+        prompt = `REPAIR  ¥${cost.toLocaleString('en-US')}\nNOT ENOUGH MONEY${s.blown && !this.police.active ? `\n{reset} TOW${this.jobs.job ? ' AND LOSE THE JOB' : ''}` : ''}`;
         this.repairTimer = 0;
-      } else if (input.held('interact')) {
+      } else if (serve) {
         drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
         this.repairTimer += dt;
         prompt = `REPAIRING  ${Math.min(100, Math.round((this.repairTimer / REPAIR_TIME) * 100))} %`;
@@ -3909,6 +3919,7 @@ export class Drive {
           store.set('money', this.money);
           this.mend(s);
           this.repairTimer = 0;
+          this.served = true;
         }
       } else {
         this.repairTimer = 0;
@@ -3916,11 +3927,12 @@ export class Drive {
       }
     } else if (pump && s.fuel < spec.fuel.tank - 0.05) {
       this.repairTimer = 0;
-      if (input.held('interact') && this.money >= 1) {
+      if (serve && this.money >= 1) {
         const liters = Math.min(REFUEL_RATE * dt, spec.fuel.tank - s.fuel, this.money / ECONOMY.fuelPrice);
         s.fuel += liters;
         this.money -= liters * ECONOMY.fuelPrice;
         this.fueled += liters;
+        this.served = s.fuel >= spec.fuel.tank - 0.05;
         // Zero input, not the brake: holding the brake at rest selects reverse.
         drive = { throttle: 0, brake: 0, steer: 0, handbrake: 0, shiftUp: false, shiftDown: false, manual: drive.manual };
         refueling = true;
@@ -3934,7 +3946,7 @@ export class Drive {
       if (this.money < cost) {
         prompt = `NITROUS  ¥${cost.toLocaleString('en-US')}\nNOT ENOUGH MONEY`;
         this.repairTimer = 0;
-      } else if (input.held('interact')) {
+      } else if (serve) {
         this.repairTimer += dt;
         prompt = `FILLING NITROUS  ${Math.min(100, Math.round((this.repairTimer / N2O_FILL_TIME) * 100))} %`;
         if (this.repairTimer >= N2O_FILL_TIME) {
@@ -3942,6 +3954,7 @@ export class Drive {
           store.set('money', this.money);
           s.n2o = 1;
           this.repairTimer = 0;
+          this.served = true;
         }
       } else {
         this.repairTimer = 0;
@@ -4465,7 +4478,7 @@ export class Drive {
     this.updateWeaponEffects(dt);
     this.stepDamageNumbers(dt);
     this.time += dt;
-    if (this.told < FIRST_WORDS.length && !this.police.active) {
+    if (this.told < FIRST_WORDS.length && !this.police.active && this.coasting === null && !this.inShot) {
       this.driven += dt;
       const [at, words] = FIRST_WORDS[this.told];
       if (this.driven > at) {
