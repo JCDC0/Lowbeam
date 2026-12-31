@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.96.6 (2026-12-31)
+
+- The HUD's words grow with the window (Jc): banners, messages, prompts, weapon slots, turns, the panels of races, jobs, duels and the time attack, and the police counts. 1.3 times at 1920 by 1080, 1.6 at 2560 by 1440, as they were up to 1280 by 720.
+- A message of two lines stands below a banner, whose rule ran through it.
 ## 0.96.5 (2026-12-31)
 
 A review of a new player's first half hour and of what runs at the same time: fourteen faults.

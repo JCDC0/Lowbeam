@@ -310,7 +310,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.96.5)
+## Current state (0.96.6)
 
 1517 tests pass; the type check is clean. By area:
 
@@ -406,6 +406,7 @@ Only a large jump, with 1.2 s of flight left and 2.8 m of air (`AIR`, 0.91.0, Jc
 **A battered car (0.86.0, Jc)** smokes and loses oil from 75 % of its hull down, by how battered it is (`leaking`).
 **Drifting (0.86.0, Jc).** The hand brake begins it; on the throttle it lasts (`DRIFT` in `physics.js`): the wheel turned into the bend sets the angle, straight or against it the car comes round, over to the other side if held. What went sideways does not come back as speed.
 **Keys as buttons (0.96.2, Jc).** A text names the action, `HOLD {interact} REFUEL`; `withCaps` in `ui/keycap.js` draws its key as it is bound, or the gamepad's button (`PAD_CAPS`) while `Input.usingPad`. Never write a key's letter into a text. Prompt, toast and a banner's second line take `{action}` and `\n`; one thing to a line, two lines at most in a toast. A menu's foot is `hints([[actions, what]])`. What the wallet, the HUD or the prompt shows is not said again.
+**The HUD's size (0.96.6, Jc).** Texts and slots of the drive's HUD are sized in `calc(N * var(--px))` (`style.css`): a true pixel up to 1280 by 720, 1.3 at 1920 by 1080, 1.6 at 2560 by 1440. Never give a new one bare pixels. The minimap (220 px) and the speedometer (300 at most) keep theirs.
 **Japanese on signs (0.96.4).** The font comes in pieces, and canvas text does not wait for one: every character on a sign has to stand in `JP_TEXT` (`render/fonts.js`); `tests/sign-text.test.mjs` names the missing ones.
 **When nobody looks (0.96.4).** A hidden page is silent in every state (`AudioSystem.hush`; the player's own pause of the music stays), a drive pauses when another window has the keyboard, a lost graphics context is no flight from the police, and in the menu `Drive.recall` reads what another tab has saved.
 **Few words (0.85.0, Jc).** A banner or a toast is for what the player must act on or is paid for; what the police do to others, what the HUD already shows and advice are not said.

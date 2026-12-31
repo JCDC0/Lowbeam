@@ -9,6 +9,8 @@
 }
 
 :root {
+  /* One pixel of the HUD's texts: a true one up to 1280 by 720, 1.3 at 1920 by 1080, 1.6 at 2560 by 1440. */
+  --px: max(1px, calc(0.4px + min(0.046875vw, 0.083333vh)));
   --amber: #ffb43c;
   --amber-dim: #8a5a14;
   --cyan: #63d6ff;
@@ -681,16 +683,16 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .toast {
   position: absolute;
   left: 50%;
-  top: calc(14vh - 6px);
+  top: calc(14vh - calc(6 * var(--px)));
   --place: translateX(-50%);
-  padding: 12px 64px;
+  padding: calc(12 * var(--px)) calc(64 * var(--px));
   /* No box (Jc), a shade that ends in nothing: pale words were lost on a pale ceiling. */
   background: radial-gradient(closest-side, #000c, #0009 60%, #0000);
   font-family: var(--font-display);
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 17px;
+  font-size: calc(17 * var(--px));
   letter-spacing: 0.1em;
   line-height: 1.75;
   white-space: pre-wrap;
@@ -730,9 +732,9 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .banner b {
   position: relative;
   display: block;
-  padding: 7px 48px;
+  padding: calc(7 * var(--px)) calc(48 * var(--px));
   font-weight: 400;
-  font-size: 30px;
+  font-size: calc(30 * var(--px));
   letter-spacing: 0.18em;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
@@ -758,8 +760,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   display: block;
   white-space: pre;
   line-height: 1.45;
-  margin-top: 6px;
-  font-size: 14px;
+  margin-top: calc(6 * var(--px));
+  font-size: calc(14 * var(--px));
   letter-spacing: 0.15em;
   -webkit-text-stroke: 0.045em currentColor;
   color: color-mix(in srgb, var(--tone) 38%, #fff);
@@ -928,10 +930,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   display: none;
   position: absolute;
   left: 50%;
-  bottom: 100px;
+  bottom: calc(100 * var(--px));
   --place: translateX(-50%);
-  padding: 7px 60px;
-  font-size: 15px;
+  padding: calc(7 * var(--px)) calc(60 * var(--px));
+  font-size: calc(15 * var(--px));
   letter-spacing: 0.1em;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
@@ -947,10 +949,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   background: radial-gradient(closest-side, #000d, #000b 65%, #0000);
 }
 #ui.ph-police-on #hud .prompt {
-  bottom: 192px;
+  bottom: calc(192 * var(--px));
 }
 #ui.ph-resupply-on #hud .prompt {
-  bottom: 230px;
+  bottom: calc(230 * var(--px));
 }
 #hud .duel {
   display: none;
@@ -958,18 +960,18 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   left: 50%;
   top: 5vh;
   --place: translateX(-50%);
-  width: min(420px, 46vw);
+  width: min(calc(420 * var(--px)), 46vw);
   text-align: center;
 }
 #hud .duelrow {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 4px 0;
+  gap: calc(10 * var(--px));
+  margin: calc(4 * var(--px)) 0;
 }
 #hud .duelname {
   flex: 0 0 40%;
-  font-size: 11px;
+  font-size: calc(11 * var(--px));
   letter-spacing: 0.16em;
   color: var(--amber);
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
@@ -980,7 +982,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 #hud .duelbar {
   flex: 1 1 auto;
-  height: 4px;
+  height: calc(4 * var(--px));
   background: rgba(255, 255, 255, 0.22);
   border: none;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
@@ -999,23 +1001,23 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 44px;
+  font-size: calc(44 * var(--px));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  min-height: 44px;
+  min-height: calc(44 * var(--px));
 }
 #hud .duelend {
   font-family: var(--font-display);
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   letter-spacing: 0.18em;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  min-height: 22px;
+  min-height: calc(22 * var(--px));
 }
 #hud .race {
   display: none;
@@ -1029,34 +1031,34 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 22px;
+  font-size: calc(22 * var(--px));
   line-height: 0.95;
   font-variant-numeric: tabular-nums;
   color: #c9b2ea;
 }
 #hud .racepos b {
   font-weight: 400;
-  font-size: 56px;
+  font-size: calc(56 * var(--px));
   font-variant-numeric: tabular-nums;
   color: #fff;
 }
 #hud .raceleft,
 #hud .racegap {
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: calc(11 * var(--px));
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: #fff;
 }
-#hud .raceleft { margin-top: 9px; }
+#hud .raceleft { margin-top: calc(9 * var(--px)); }
 #hud .racegap {
-  margin-top: 4px;
+  margin-top: calc(4 * var(--px));
   color: #b98cff;
 }
 #hud .raceoff {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: calc(12 * var(--px));
   letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1067,7 +1069,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 16px;
+  font-size: calc(16 * var(--px));
   letter-spacing: 0.08em;
   color: #fff;
 }
@@ -1076,42 +1078,42 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   position: absolute;
   left: 3vw;
   top: 24vh;
-  width: 250px;
+  width: calc(250 * var(--px));
   font-family: var(--font-display);
-  font-size: 11px;
+  font-size: calc(11 * var(--px));
   letter-spacing: 0.06em;
   line-height: 1.7;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .jobname {
-  font-size: 19px;
+  font-size: calc(19 * var(--px));
   line-height: 1.25;
   color: #ffb43c;
 }
 #hud .jobrule { color: #cfd6e2; }
-#hud .jobbar { margin: 7px 0 5px; }
+#hud .jobbar { margin: calc(7 * var(--px)) 0 calc(5 * var(--px)); }
 #hud .jobbar span { display: block; }
 #hud .jobbar i {
   display: block;
-  height: 8px;
+  height: calc(8 * var(--px));
   transform-origin: left;
   background: #4dff9a;
   box-shadow: 0 0 0 2px #0009;
 }
-#hud .jobpay { font-size: 16px; }
+#hud .jobpay { font-size: calc(16 * var(--px)); }
 #hud .rally {
   display: none;
   position: absolute;
   left: 50%;
   top: 4vh;
   --place: translateX(-50%);
-  width: min(460px, 52vw);
+  width: min(calc(460 * var(--px)), 52vw);
   text-align: center;
 }
 #hud .rallytime {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: calc(22 * var(--px));
   line-height: 1.05;
   letter-spacing: 0.05em;
   font-variant-numeric: tabular-nums;
@@ -1120,10 +1122,10 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 #hud .rallysplit {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   letter-spacing: 0.06em;
   font-variant-numeric: tabular-nums;
-  min-height: 20px;
+  min-height: calc(20 * var(--px));
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
 }
 #hud .rallysplit.ahead {
@@ -1137,49 +1139,49 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 44px;
+  font-size: calc(44 * var(--px));
   line-height: 1;
   font-variant-numeric: tabular-nums;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  min-height: 44px;
+  min-height: calc(44 * var(--px));
 }
 #hud .rallynotes {
   display: flex;
-  gap: 14px;
+  gap: calc(14 * var(--px));
   justify-content: center;
-  margin-top: 4px;
+  margin-top: calc(4 * var(--px));
 }
 #hud .rallynote {
-  font-size: 20px;
+  font-size: calc(20 * var(--px));
   letter-spacing: 0.1em;
   color: var(--amber);
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
   min-width: 4em;
 }
 #hud .rallynote.second {
-  font-size: 14px;
+  font-size: calc(14 * var(--px));
   opacity: 0.8;
 }
 #hud .rallyoff {
   font-family: var(--font-display);
-  font-size: 12px;
+  font-size: calc(12 * var(--px));
   letter-spacing: 0.16em;
   font-variant-numeric: tabular-nums;
   color: #ff6a5e;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  min-height: 20px;
+  min-height: calc(20 * var(--px));
 }
 #hud .rallyend {
   font-family: var(--font-display);
   font-weight: 400;
   -webkit-text-stroke: 0.045em currentColor;
   paint-order: stroke fill;
-  font-size: 15px;
+  font-size: calc(15 * var(--px));
   letter-spacing: 0.12em;
   color: #fff;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
-  min-height: 24px;
+  min-height: calc(24 * var(--px));
 }
 #hud .mapslot {
   position: absolute;
@@ -1303,14 +1305,14 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   top: 3.4vh;
   display: none;
   align-items: center;
-  gap: 12px;
-  min-width: 210px;
-  max-width: 390px;
-  padding: 6px 22px 6px 14px;
+  gap: calc(12 * var(--px));
+  min-width: calc(210 * var(--px));
+  max-width: calc(390 * var(--px));
+  padding: calc(6 * var(--px)) calc(22 * var(--px)) calc(6 * var(--px)) calc(14 * var(--px));
   background: linear-gradient(180deg, rgba(10, 20, 34, 0.88) 0%, rgba(5, 11, 20, 0.78) 100%);
   border-top: 2px solid #00e5ff;
   border-bottom: 1px solid rgba(0, 229, 255, 0.42);
-  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+  clip-path: polygon(calc(14 * var(--px)) 0, 100% 0, calc(100% - calc(14 * var(--px))) 100%, 0 100%);
   box-shadow: inset 0 1px 0 rgba(220, 250, 255, 0.35), 0 6px 18px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   z-index: 14;
@@ -1333,8 +1335,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .turn-spr {
   display: block;
   flex: none;
-  width: 50px;
-  height: 50px;
+  width: calc(50 * var(--px));
+  height: calc(50 * var(--px));
   background-repeat: no-repeat;
   filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.75));
 }
@@ -1343,7 +1345,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
   flex: 1;
 }
 .turn-dist {
-  font-size: 24px;
+  font-size: calc(24 * var(--px));
   line-height: 1.02;
   letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
@@ -1352,7 +1354,7 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 }
 .turn-road {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: calc(10 * var(--px));
   line-height: 1.2;
   letter-spacing: 0.14em;
   color: rgba(190, 232, 248, 0.88);
@@ -1363,8 +1365,8 @@ body.hud-px #ui > [class*='bow-'] { filter: url(#hud-px); }
 .turn-then {
   display: none;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: calc(28 * var(--px));
+  height: calc(28 * var(--px));
   background-repeat: no-repeat;
   opacity: 0.78;
   margin-left: 2px;
@@ -1699,9 +1701,9 @@ body.hud-px .turn-then {
 #pursuit-hud .ph-police {
   position: absolute;
   left: 50%;
-  bottom: 116px;
+  bottom: calc(116 * var(--px));
   --place: translateX(-50%);
-  width: min(760px, 84vw);
+  width: min(calc(760 * var(--px)), 84vw);
   text-align: center;
 }
 /* A dark breath behind the counts: they stand over the car, which may be white. */
@@ -1724,21 +1726,21 @@ body.hud-px .turn-then {
   margin: 0;
   overflow: hidden;
   opacity: 0;
-  transform: translateY(5px);
+  transform: translateY(calc(5 * var(--px)));
   transition: opacity 0.5s ease-out, transform 0.5s ease-out, max-width 0.45s ease-in-out 0.4s, margin 0.45s ease-in-out 0.4s, padding 0.45s ease-in-out 0.4s;
 }
 #pursuit-hud .ph-kind.none { --rest: 0.45; }
 #pursuit-hud .ph-kind.in {
   overflow: visible;
-  max-width: 110px;
-  margin: 0 7px;
+  max-width: calc(110 * var(--px));
+  margin: 0 calc(7 * var(--px));
   opacity: var(--rest);
   transform: none;
   transition: max-width 0.45s ease-out, margin 0.45s ease-out, padding 0.45s ease-out, opacity 0.6s ease-out 0.3s, transform 0.6s ease-out 0.3s;
 }
 #pursuit-hud .ph-kind svg {
-  width: 48px;
-  height: 24px;
+  width: calc(48 * var(--px));
+  height: calc(24 * var(--px));
   fill: #dfe5ee;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
@@ -1751,8 +1753,8 @@ body.hud-px .turn-then {
 #pursuit-hud .ph-kind[data-tier='3'] em { color: var(--tier, var(--ink)); }
 #pursuit-hud .ph-kind[data-tier='3'] svg { filter: drop-shadow(0 0 4px #ff3b3b99) drop-shadow(0 1px 2px #000c); }
 #pursuit-hud .ph-heli-count svg {
-  width: 42px;
-  height: 24px;
+  width: calc(42 * var(--px));
+  height: calc(24 * var(--px));
   fill: none;
   stroke: #dfe5ee;
   stroke-width: 1.4;
@@ -1763,7 +1765,7 @@ body.hud-px .turn-then {
   font-family: var(--font-display);
   font-style: normal;
   font-weight: 400;
-  font-size: clamp(30px, 5.6vh, 58px);
+  font-size: clamp(30px, 5.6vh, max(58px, calc(50 * var(--px))));
   line-height: 0.95;
   letter-spacing: -0.02em;
   min-width: 1.4ch;
@@ -1772,21 +1774,21 @@ body.hud-px .turn-then {
   font-variant-numeric: tabular-nums;
 }
 #pursuit-hud .ph-heli-count { position: relative; }
-#pursuit-hud .ph-heli-count.in { padding: 0 18px; }
+#pursuit-hud .ph-heli-count.in { padding: 0 calc(18 * var(--px)); }
 #pursuit-hud .ph-fuel {
   position: absolute;
   right: 1px;
-  top: 3px;
-  width: 15px;
-  height: 17px;
+  top: calc(3 * var(--px));
+  width: calc(15 * var(--px));
+  height: calc(17 * var(--px));
   opacity: 0;
   color: #ffd23a;
   transition: opacity 0.4s ease-out, color 0.35s ease-out;
 }
 #pursuit-hud .ph-fuel svg {
   display: block;
-  width: 15px;
-  height: 17px;
+  width: calc(15 * var(--px));
+  height: calc(17 * var(--px));
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -1824,7 +1826,7 @@ body.hud-px .turn-then {
 }
 #pursuit-hud .ph-resupply {
   display: none;
-  margin-bottom: 10px;
+  margin-bottom: calc(10 * var(--px));
   text-align: center;
   transition: opacity 0.8s ease-out;
 }
@@ -1833,13 +1835,13 @@ body.hud-px .turn-then {
 #pursuit-hud .ph-rs-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: calc(8 * var(--px));
   justify-content: center;
 }
 #pursuit-hud .ph-rs-bar {
   flex: 1;
-  max-width: 300px;
-  height: 3px;
+  max-width: calc(300 * var(--px));
+  height: calc(3 * var(--px));
   background: rgba(255, 43, 61, 0.22);
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
@@ -1855,7 +1857,7 @@ body.hud-px .turn-then {
 #pursuit-hud .ph-rs-time {
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 13px;
+  font-size: calc(13 * var(--px));
   line-height: 1;
   letter-spacing: 0.04em;
   min-width: 4.8ch;
@@ -1864,8 +1866,8 @@ body.hud-px .turn-then {
   font-variant-numeric: tabular-nums;
 }
 #pursuit-hud .ph-rs-label {
-  margin-top: 3px;
-  font-size: 9px;
+  margin-top: calc(3 * var(--px));
+  font-size: calc(9 * var(--px));
   letter-spacing: 0.28em;
   color: var(--amber);
 }
@@ -1876,7 +1878,7 @@ body.hud-px .turn-then {
   display: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 6px;
+  gap: calc(6 * var(--px));
   text-align: right;
   pointer-events: none;
   font-family: var(--font-display);
@@ -1904,7 +1906,7 @@ body.hud-px .turn-then {
   align-items: flex-end;
 }
 .ph-bounty-val {
-  font-size: 24px;
+  font-size: calc(24 * var(--px));
   line-height: 1.05;
   letter-spacing: 0.04em;
   color: #fff;
@@ -1913,7 +1915,7 @@ body.hud-px .turn-then {
 }
 .ph-bounty-lbl {
   margin-top: 2px;
-  font-size: 9px;
+  font-size: calc(9 * var(--px));
   letter-spacing: 0.2em;
   color: rgba(255, 255, 255, 0.6);
   white-space: nowrap;
@@ -1921,7 +1923,7 @@ body.hud-px .turn-then {
 .ph-tally {
   display: flex;
   justify-content: flex-end;
-  gap: 14px;
+  gap: calc(14 * var(--px));
 }
 .ph-count {
   --tone: #ff2b3d;
@@ -1929,7 +1931,7 @@ body.hud-px .turn-then {
   grid-template-columns: auto auto;
   align-items: center;
   justify-items: end;
-  column-gap: 6px;
+  column-gap: calc(6 * var(--px));
 }
 .ph-count.off { display: none; }
 .ph-coming { --tone: #ffb43c; }
@@ -1937,7 +1939,7 @@ body.hud-px .turn-then {
 .ph-scene { --tone: #3f9bff; }
 .ph-count em {
   font-style: normal;
-  font-size: 26px;
+  font-size: calc(26 * var(--px));
   line-height: 1;
   color: var(--tone);
   font-variant-numeric: tabular-nums;
@@ -1945,7 +1947,7 @@ body.hud-px .turn-then {
 .ph-count small {
   grid-column: 1 / -1;
   margin-top: 1px;
-  font-size: 8px;
+  font-size: calc(8 * var(--px));
   letter-spacing: 0.14em;
   color: rgba(255, 255, 255, 0.72);
   white-space: nowrap;
@@ -1959,13 +1961,13 @@ body.hud-px .turn-then {
 }
 .ph-hex {
   display: block;
-  width: 34px;
-  height: 38px;
+  width: calc(34 * var(--px));
+  height: calc(38 * var(--px));
 }
 .ph-hex svg {
   display: block;
-  width: 34px;
-  height: 38px;
+  width: calc(34 * var(--px));
+  height: calc(38 * var(--px));
   overflow: visible;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
 }
@@ -2002,7 +2004,7 @@ body.hud-px .turn-then {
   stroke-linecap: round;
 }
 .ph-time {
-  font-size: 18px;
+  font-size: calc(18 * var(--px));
   line-height: 1;
   letter-spacing: 0.08em;
   color: #fff;
@@ -2198,7 +2200,7 @@ body.hud-px .turn-then {
 #weapons-hud .wh-svg {
   display: block;
   /* Between the minimap and the speedometer, whatever the window's width. */
-  width: min(672px, max(46vw, 100vw - 600px));
+  width: min(calc(672 * var(--px)), max(46vw, 100vw - calc(600 * var(--px))));
   height: auto;
   overflow: visible;
   filter: drop-shadow(0 0 3px #000c) drop-shadow(0 1px 2px #000c);
@@ -2272,14 +2274,14 @@ body.hud-px .turn-then {
 #weapons-hud .wh-reason {
   position: absolute;
   left: 50%;
-  bottom: 90px;
+  bottom: calc(90 * var(--px));
   transform: translateX(-50%);
   white-space: nowrap;
-  height: 12px;
-  line-height: 12px;
+  height: calc(12 * var(--px));
+  line-height: calc(12 * var(--px));
   text-align: center;
   font-family: var(--font-display);
-  font-size: 9px;
+  font-size: calc(9 * var(--px));
   letter-spacing: 0.16em;
   color: #ffb347;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
@@ -2443,7 +2445,7 @@ body.hud-px .turn-then {
   top: 35.5%;
   transform: translate(-50%, -50%);
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: calc(15 * var(--px));
   letter-spacing: 0.22em;
   color: #ff4a3a;
   white-space: nowrap;
@@ -2459,7 +2461,7 @@ body.hud-px .turn-then {
   top: 40%;
   transform: translate(-50%, -50%);
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: calc(26 * var(--px));
   letter-spacing: 0.24em;
   color: #ff4a3a;
   text-shadow: 0 0 3px #000c, 0 1px 2px #000c;
@@ -2883,6 +2885,8 @@ body.hud-px .turn-then {
   0%, 100% { transform: translateY(-4px) rotateY(-34deg) rotateX(6deg) scale(1); }
   50% { transform: translateY(5px) rotateY(34deg) rotateX(-4deg) scale(1.04); }
 }
+/* Two lines of a toast reach down to a banner: while one is there they stand below it. */
+#ui:has(.banner.in) .toast, #ui:has(.banner.out) .toast { top: calc(21vh + 118 * var(--px)); }
 /* A duel, a time attack and the words of a toast stand where the case hangs. */
 #ui:has(#hud .duel[style*='block']) .case-box:not(.landed), #ui:has(#hud .rally[style*='block']) .case-box:not(.landed) { top: 21vh; }
 #ui:has(#case-hud .on) .banner { top: calc(3.4vh + 1.96 * clamp(60px, 6.2vw, 116px) + 8px); }
@@ -3235,7 +3239,7 @@ body.hud-px #loadout .lo-card.focus .lo-spr .spr { image-rendering: pixelated; }
 #gridmenu .gm-foot { font-size: clamp(10px, 0.85vw, 13px); letter-spacing: 0.14em; color: var(--ink-dim); text-align: center; }
 
 /* The result list of a grid race (0.96.0). */
-#hud .raceresults { position: absolute; left: 50%; top: calc(21vh + 104px); width: clamp(300px, 31vw, 520px); transform: translateX(-50%); opacity: 0; pointer-events: none; font-family: var(--font-display); }
+#hud .raceresults { position: absolute; left: 50%; top: calc(21vh + calc(104 * var(--px))); width: clamp(300px, 31vw, 520px); transform: translateX(-50%); opacity: 0; pointer-events: none; font-family: var(--font-display); }
 #hud .raceresults.on { animation: raceresults 6.5s ease both; }
 #hud .raceresults > b { display: block; padding-bottom: 7px; font-size: clamp(11px, 0.95vw, 16px); font-weight: 400; letter-spacing: 0.16em; color: var(--amber); text-align: center; }
 #hud .raceresults > div { display: flex; gap: 14px; padding: 6px 16px; margin-top: 3px; font-size: clamp(12px, 1.05vw, 18px); background: linear-gradient(90deg, transparent, rgba(8, 11, 18, 0.82) 14% 86%, transparent); }
