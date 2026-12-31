@@ -308,12 +308,12 @@ test('nitrous bottle lasts 8, 9.5, 11 and 13 s across levels via state.tune or s
   ];
   for (const [lvl, want] of expected) {
     const spec = tuned(plain, { nitrous: lvl });
-    const viaSpec = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
+    const viaSpec = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0 };
     let tSpec = 0;
     while (stepNitrous(viaSpec, spec, true, 1, 3000, DT) > 0) tSpec += DT;
     assert.ok(Math.abs(tSpec - want) < 0.05, `lvl ${lvl} via spec lasted ${tSpec.toFixed(2)}s`);
 
-    const viaState = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0, tune: spec.tune };
+    const viaState = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0, tune: spec.tune };
     let tState = 0;
     while (stepNitrous(viaState, plain, true, 1, 3000, DT) > 0) tState += DT;
     assert.ok(Math.abs(tState - want) < 0.05, `lvl ${lvl} via state lasted ${tState.toFixed(2)}s`);

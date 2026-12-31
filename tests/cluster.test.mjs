@@ -138,8 +138,7 @@ test('drawCluster renders both HUD and cockpit layouts for every car and gear 1.
     gs.kmh = 120;
     gs.rpm = 9500;
     gs.overrev = 0.5;
-    gs.damage = 0.4;
-    gs.blown = true;
+    gs.damage = 0.6;
 
     gs.temp = 90;
     const ctxHudNorm = createMockContext();
@@ -151,13 +150,13 @@ test('drawCluster renders both HUD and cockpit layouts for every car and gear 1.
     drawCluster(/** @type {*} */ (ctxHud), gs, spec, 0.5, 400, 300, false);
     assert.ok(ctxHud.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'HOT'), 'HUD should display HOT when temp >= 115');
     assert.ok(!ctxHud.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'CHECK ENGINE'), 'HUD warnings are symbols, not words');
-    assert.ok(ctxHud.calls.some((c) => c.fn === 'stroke' && c.style === LAMP_AMBER), 'HUD lights the check-engine symbol when blown');
+    assert.ok(ctxHud.calls.some((c) => c.fn === 'stroke' && c.style === LAMP_AMBER), 'HUD lights the check-engine symbol when badly hurt');
 
     for (const [w, h] of [[400, 300], [420, 300]]) {
       const ctxCockpit = createMockContext();
       drawCluster(/** @type {*} */ (ctxCockpit), gs, spec, 0.5, w, h, true);
       assert.ok(ctxCockpit.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'HOT'), 'Cockpit should display HOT when temp >= 115');
-      assert.ok(ctxCockpit.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'CHECK ENGINE'), 'Cockpit should display CHECK ENGINE when blown');
+      assert.ok(ctxCockpit.calls.some((c) => c.fn === 'fillText' && c.args[0] === 'CHECK ENGINE'), 'Cockpit should display CHECK ENGINE when badly hurt');
       assert.ok(ctxCockpit.calls.some((c) => c.fn === 'fillText' && c.args[0] === '7'), 'Cockpit gear box should render gear 7');
       assert.ok(ctxCockpit.calls.some((c) => c.fn === 'fillText' && c.args[0] === '120'), 'Cockpit should render speed');
     }
@@ -176,7 +175,6 @@ test('warningLamps evaluates correctly across gauge states', () => {
   assert.equal(lamps.find((l) => l.label === 'HOT').on, false);
 
   gs.damage = 0.5;
-  gs.blown = true;
   gs.engineOn = false;
   gs.overrev = 1.0;
   gs.temp = 120;
@@ -260,7 +258,7 @@ test('an old save with clusterStyle vfd starts cleanly and Cluster renders class
 });
 
 test('the cluster is drawn once per frame, and hidden from the driver\'s seat only', () => {
-  assert.deepEqual([...VIEWS], ['chase', 'car', 'hood', 'bumper', 'cockpit']);
+  assert.deepEqual([...VIEWS], ['chase', 'car', 'far', 'hood', 'bumper', 'cockpit']);
   withMockDom((parent, ctxs) => {
     const spec = carById('hayate');
     const cluster = new Cluster(parent, spec);

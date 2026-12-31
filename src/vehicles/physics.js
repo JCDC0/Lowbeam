@@ -20,7 +20,7 @@
 
 import { surface, slipFactor, wetFactor } from './surfaces.js';
 import { clamp, approach, lerp } from '../core/mathx.js';
-import { BURN_OUT, healthScale, stepEngineHealth, thermalDerate, TEMP_START, EXH_START } from './thermal.js';
+import { healthScale, stepEngineHealth, thermalDerate, TEMP_START, EXH_START } from './thermal.js';
 import { createFx, stepExhaust } from './exhaust.js';
 import { stepNitrous } from './nitrous.js';
 import { BUMPS, createRide, rockRide, roughness, stepRide } from './ride.js';
@@ -71,7 +71,7 @@ export function createVehicleState(spec) {
     shiftCount: 0, shiftFrom: 1, shiftTo: 1, shiftRpm: 0,
     rpm: spec.engine.idle, throttle: 0, limiter: 0, slip: 0,
     temp: TEMP_START, exh: EXH_START, load: 0,
-    overrev: 0, damage: 0, blown: false, blowCount: 0, seize: 0, burn: 0,
+    overrev: 0, damage: 0, blowCount: 0, seize: 0,
     idleTime: 0,
     fx: createFx(),
     air: false, contact: true, airTime: 0, landing: 0,
@@ -260,7 +260,7 @@ function downGear(s, spec, v) {
 
 /**
  * SUPERCHARGER as a push, m/s2: more torque alone is nothing to a car whose tires or gears are its limit, and most are. It goes with the pedal and ends at a top speed
- * so much over the one its gears allow, and a burning, hot or tired engine gives as little of it as of its torque.
+ * so much over the one its gears allow, and a damaged, hot or tired engine gives as little of it as of its torque.
  * @param {{ lift: number, over: number }} run @param {CarSpec} spec @param {ReturnType<typeof createVehicleState>} s
  */
 export function chargerPush({ lift, over }, spec, s) {
@@ -317,7 +317,7 @@ export function stepVehicle(s, spec, input, ground, dt = DT) {
   const speed = Math.hypot(s.vx, s.vz);
 
   s.starting = s.ignition ? Math.max(0, s.starting - dt) : 0;
-  s.engineOn = s.ignition && s.starting <= 0 && s.fuel > 0 && !s.totaled && !(s.blown && s.burn >= BURN_OUT);
+  s.engineOn = s.ignition && s.starting <= 0 && s.fuel > 0 && !s.totaled;
   stepTires(s, dt);
 
   // ── Ground and vertical motion ────────────────────────────────────────────

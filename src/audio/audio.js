@@ -68,6 +68,7 @@ const MODES = {
 const VIEW = {
   chase: { lp: 9000, gain: 1 },
   car: { lp: 9500, gain: 1 },
+  far: { lp: 9000, gain: 1 },
   hood: { lp: 3600, gain: 0.95 },
   bumper: { lp: 12000, gain: 1.05 },
   cockpit: { lp: 1700, gain: 0.82 },
@@ -584,7 +585,7 @@ export class AudioSystem {
     this.music?.setMode(mode, t);
   }
 
-  /** @param {'chase' | 'car' | 'hood' | 'bumper' | 'cockpit'} view @param {number} [at] */
+  /** @param {'chase' | 'car' | 'far' | 'hood' | 'bumper' | 'cockpit'} view @param {number} [at] */
   setView(view, at) {
     if (view === this.view || !this.built) {
       this.view = view;
@@ -711,7 +712,7 @@ export class AudioSystem {
       this.bovN++;
       put(e.bov, this.bovN + clamp(f.boost / 1.2, 0.3, 1), t);
     }
-    put(e.damage, s.blown ? 1 : s.damage, t);
+    put(e.damage, s.damage, t);
     put(e.overrev, s.overrev, t);
     if (s.blowCount !== this.lastBlow) {
       this.lastBlow = s.blowCount;

@@ -38,10 +38,9 @@ test('all five landmark garages exist and their repair pricing matches thermal r
     assert.equal(g.model, 'garage');
     assert.ok(g.name.length > 0);
   }
-  const s = { damage: 0.5, blown: false, overrev: 0, seize: 0, temp: 100, exh: 500, load: 0 };
+  const s = { damage: 0.5, overrev: 0, seize: 0, temp: 100, exh: 500, load: 0 };
   assert.equal(repairCost(s), 4000);
   repairEngine(s);
   assert.equal(s.damage, 0);
-  assert.equal(s.blown, false);
   assert.equal(repairCost(s), 0);
 });

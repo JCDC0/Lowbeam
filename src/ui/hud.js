@@ -9,7 +9,7 @@ import { AREA_JP } from '../world/layout.js';
 
 /**
  * Pure car status readout for the speedometer's hull arc, tire icon and engine text.
- * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', smoke?: number, tired?: boolean } | null | undefined} state
+ * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', hurt?: boolean, smoke?: number, tired?: boolean } | null | undefined} state
  */
 export function statusView(state) {
   const hull = clamp(state?.hull ?? 1, 0, 1);
@@ -26,8 +26,8 @@ export function statusView(state) {
   const hullBlink = showHull && hull < 0.3;
   const hullPctText = `${Math.round(hull * 100)}%`;
   const showTires = tires.some((t) => t !== 'ok');
-  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : burning ? 'BURNS OIL' : state?.tired ? 'ENGINE TIRED' : '';
-  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' ? '#ff3b2f' : burning ? '#ff8a1e' : state?.tired ? '#ffb43c' : '';
+  const engineText = engine === 'off' ? 'ENGINE OFF' : engine === 'dead' ? 'ENGINE DEAD' : state?.hurt ? 'ENGINE WEAK' : burning ? 'BURNS OIL' : state?.tired ? 'ENGINE TIRED' : '';
+  const engineColor = engine === 'off' ? '#389bff' : engine === 'dead' || state?.hurt ? '#ff3b2f' : burning ? '#ff8a1e' : state?.tired ? '#ffb43c' : '';
   return {
     hull,
     showHull,
@@ -229,7 +229,7 @@ export class Hud {
 
   /**
    * Updates the car's hull arc, flat/gone tire diagram and engine status beside/inside the dial.
-   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', smoke?: number, tired?: boolean } | null} state
+   * @param {{ hull?: number, tires?: readonly ('ok' | 'flat' | 'gone')[], engine?: 'on' | 'off' | 'dead', hurt?: boolean, smoke?: number, tired?: boolean } | null} state
    */
   status(state) {
     const v = statusView(state);

@@ -12,6 +12,7 @@
 
 import { clamp, smoothstep } from '../core/mathx.js';
 import { noDent } from './crush.js';
+import { MAJOR } from './thermal.js';
 
 /** @typedef {'ok' | 'flat' | 'gone'} TireState */
 /** @typedef {ReturnType<typeof import('./physics.js').createVehicleState>} VehicleState */
@@ -278,7 +279,7 @@ export function bodyCost(s, tires = 1) {
 }
 
 /**
- * Brings a totaled or dying car back whole enough to drive on, with 3 s of crash grace.
+ * Brings a totaled car back whole enough to drive on, with 3 s of crash grace.
  * @param {VehicleState} s @param {number} hull
  */
 export function rise(s, hull) {
@@ -290,9 +291,7 @@ export function rise(s, hull) {
   s.tireMend = [0, 0, 0, 0];
   s.gripF = s.gripR = s.tireTop = 1;
   s.tirePull = 0;
-  s.blown = false;
-  s.burn = 0;
-  if (s.damage >= 1) s.damage = 0.5;
+  s.damage = Math.min(s.damage, MAJOR - 0.1);
   s.seize = 0;
   s.overrev = 0;
   /** @type {VehicleState & { grace?: number }} */ (s).grace = 3;

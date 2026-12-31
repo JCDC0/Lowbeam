@@ -10,6 +10,7 @@ import { CARS, carById } from '../src/vehicles/specs.js';
 import { chargerPush, createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
 import { NITROUS, stepNitrous } from '../src/vehicles/nitrous.js';
 import { BURNER, LEAKS, STRAIN, leaking, stepStrain } from '../src/vehicles/strain.js';
+import { MAJOR } from '../src/vehicles/thermal.js';
 import { blow, crash, rise, total, spikeTires } from '../src/vehicles/damage.js';
 import { Arsenal, MAX_BARS, WEAPONS } from '../src/weapons/arsenal.js';
 import { applyEarn, applyEffects, earnScene, setBars } from '../src/weapons/bridge.js';
@@ -678,7 +679,7 @@ test('the powerups change what they say: torque, armor, shield, push, grip, a sl
   assert.equal(hullAfter(owning({ shield: 1 }).mods), 1, 'the first hard hit does nothing');
   near(1 - hullAfter(owning({ shield: 1 }).mods, 2), plain, 1e-9, 'the second does');
 
-  const n2o = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
+  const n2o = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0 };
   const tPlain = stepNitrous({ ...n2o }, spec, true, 1, 5000, 0.1);
   const tBoost = stepNitrous({ ...n2o, run: owning({ nitroTank: 8 }).mods }, spec, true, 1, 5000, 0.1);
   near(tBoost / tPlain, (0.45 + 0.25) / 0.45);
@@ -736,7 +737,7 @@ test('MIRROR PAINT throws a police shockwave back and reports proc', () => {
 
 test('nitroTank lasts longer and afterburner halves nitrous cost during a turbo burst', () => {
   const spec = carById('hayate');
-  const plain = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0, blast: false };
+  const plain = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0, blast: false };
   const larger = { ...plain, run: { n2oTime: 2 } };
   const tPlain = stepNitrous(plain, spec, true, 1, 5000, 1);
   const tLarger = stepNitrous(larger, spec, true, 1, 5000, 1);
@@ -744,7 +745,7 @@ test('nitroTank lasts longer and afterburner halves nitrous cost during a turbo 
   near((1 - plain.n2o) / (1 - larger.n2o), 2);
   near((larger.temp - 90) / (1 - larger.n2o), (plain.temp - 90) / (1 - plain.n2o), 1e-9);
 
-  const burst = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0, blast: true, run: owning({ afterburner: 1 }).mods };
+  const burst = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0, blast: true, run: owning({ afterburner: 1 }).mods };
   const noBurst = { ...burst, blast: false };
   stepNitrous(burst, spec, true, 1, 5000, 1);
   stepNitrous(noBurst, spec, true, 1, 5000, 1);
@@ -777,7 +778,7 @@ test('earnScene counts same-way passes in passes only and keeps oncoming nearMis
 
 test('an empty bottle gives nothing until some of it is back, however fast the car goes', () => {
   const spec = carById('hayate');
-  const s = { n2o: 0.02, n2oOn: false, engineOn: true, blown: false, gear: 5, temp: 90, damage: 0 };
+  const s = { n2o: 0.02, n2oOn: false, engineOn: true, gear: 5, temp: 90, damage: 0 };
   let on = 0;
   for (let i = 0; i < 120 * 3; i++) {
     if (stepNitrous(s, spec, true, 1, 5000, 1 / 120) > 0) on++;
@@ -947,14 +948,12 @@ test('damage grace blocks crash and rise restores a totaled burning car', () => 
   s.grace = 0;
   total(s);
   spikeTires(s, spec, { x: 0, z: 0, nx: 1, nz: 0, len: 4 });
-  s.blown = true;
-  s.burn = 8;
   s.damage = 1;
   rise(s, 0.5);
   assert.equal(s.hull, 0.5);
   assert.equal(s.totaled, false);
   assert.deepEqual(s.tires, ['ok', 'ok', 'ok', 'ok']);
-  assert.equal(s.blown, false);
+  assert.ok(s.damage < MAJOR, 'and does not steam');
   assert.equal(s.grace, 3);
   stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0 }, flat, DT);
   assert.equal(s.engineOn, true);
@@ -1001,7 +1000,7 @@ test('nitrous strains the engine near the redline: a burst is forgiven, too much
   assert.equal(pull(car(noMods()), 400).damage, STRAIN.worst, 'and never kills it by itself');
 });
 
-test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from STREET on, and never a blown engine', () => {
+test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from STREET on, and never a hurt engine', () => {
   /** @param {any} spec @param {number} p */
   const to200 = (spec, p) => {
     const s = createVehicleState(spec);
@@ -1015,7 +1014,7 @@ test('a SUPERCHARGER is felt in every car: a second and a half off 0 to 200 from
       s.push = chargerPush(mods, spec, s);
       stepVehicle(s, spec, { throttle: 1, brake: 0, steer: 0, handbrake: 0 }, ground, DT);
     }
-    assert.ok(!s.blown && s.damage < 0.01, spec.id);
+    assert.ok(s.damage < 0.01, spec.id);
     return t;
   };
   for (const id of ['rampart', 'tsurugi', 'hachi']) {
@@ -1034,8 +1033,8 @@ test('SUPERCHARGER pushes no harder than its engine runs', () => {
   const well = chargerPush(mods, spec, s);
   s.tired = 0.5;
   assert.ok(Math.abs(chargerPush(mods, spec, s) - well / 2) < 1e-6, 'tired');
-  Object.assign(s, { tired: 1, blown: true, burn: 6 });
-  assert.ok(chargerPush(mods, spec, s) < well * 0.7, 'burning');
+  Object.assign(s, { tired: 1, damage: 1 });
+  assert.ok(chargerPush(mods, spec, s) < well * 0.7, 'ruined');
 });
 
 test('under 75 % hull a car leaks by how battered it is, and OIL BURNER makes power of it at the engine\'s cost', () => {

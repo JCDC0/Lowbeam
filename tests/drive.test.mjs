@@ -140,11 +140,11 @@ test('from the sea beside a bridge a reset leads back up to it', () => {
 test('no tow truck comes in a pursuit, and who leaves one through the menu pays for it', () => {
   provoke();
   const s = drive.car.state;
-  s.blown = true;
+  s.fuel = 0;
   const { x, z } = s;
   const before = drive.money;
   run(1 / 60, ['reset']);
-  assert.ok(Math.hypot(s.x - x, s.z - z) < 20 && drive.money === before && s.blown);
+  assert.ok(Math.hypot(s.x - x, s.z - z) < 20 && drive.money === before && s.fuel === 0);
   drive.bank.carried = 5000;
   drive.start(CARS[3], 0);
   assert.equal(before - drive.money, 10000, `${before - drive.money} yen`);
@@ -772,17 +772,14 @@ test('a bust ends the run, lying low wipes the wanted value and pays nothing, an
   assert.equal(drive.run.count, 1, 'and the run goes on');
 });
 
-test('what the review found: a burnt engine rises too, and hiding is as good as the item says', () => {
-  freshRun({ phoenix: 6, plates: 8 });
+test('what the review found: hiding is as good as the item says', () => {
+  freshRun({ plates: 8 });
   const s = putOn('c1-f', 3000, 0);
   drive.hide = 0;
   s.ignition = false;
   drive.stepHiding(s);
   assert.ok(Math.abs(drive.hide - 1.6 * 2) < 1e-9, `${drive.hide}`);
   s.ignition = true;
-  Object.assign(s, { blown: true, burn: 99 });
-  run(0.05);
-  assert.ok(drive.run.rose && !s.blown);
   freshRun();
 });
 
@@ -816,7 +813,7 @@ test('PHOENIX CHASSIS answers a bust once', () => {
   freshRun();
 });
 
-test('a turbo does not blow the engine of a car that is in its top gear already', () => {
+test('a turbo does not hurt the engine of a car that is in its top gear already', () => {
   drive.start(CARS.find((c) => c.id === 'hachi'), 0);
   freshRun({}, ['turbo']);
   const s = putOn('c1-f', 3000, 50);
@@ -829,7 +826,7 @@ test('a turbo does not blow the engine of a car that is in its top gear already'
     drive.coast(1 / 60);
   }
   drive.coasting = null;
-  assert.ok(!s.blown && s.damage < 0.2, `damage ${s.damage.toFixed(2)}`);
+  assert.ok(s.blowCount === 0 && s.damage < 0.2, `damage ${s.damage.toFixed(2)}`);
   freshRun();
 });
 
@@ -842,7 +839,7 @@ test('the bank takes any car that still stands on its wheels, and leaves weapons
     drive.police.heat.value = 3.4;
     return drive.car.state;
   };
-  for (const state of [{ fuel: 0 }, { blown: true, burn: 1 }, { blown: true, burn: 99 }]) {
+  for (const state of [{ fuel: 0 }, { damage: 1 }]) {
     drive.start(CARS[3], 0);
     Object.assign(inside(), state);
     run(0.1);
@@ -887,7 +884,7 @@ test('holding the key in a hideout saves and quits, the press that banked does n
   driver.held.delete('interact');
   assert.ok(drive.leaving);
   drive.leaving = false;
-  for (const state of [{ ignition: false }, { fuel: 0 }, { blown: true, burn: 99 }]) {
+  for (const state of [{ ignition: false }, { fuel: 0 }, { damage: 1 }]) {
     drive.start(CARS[3], 0);
     toHideout();
     Object.assign(drive.car.state, state);
@@ -2194,7 +2191,7 @@ test('the brake never puts an automatic into reverse at speed', () => {
     least = Math.min(least, s.speed);
   }
   driver.pedals = {};
-  assert.ok(least < 1 && !s.blown, `slowest ${least.toFixed(1)} m/s`);
+  assert.ok(least < 1 && s.blowCount === 0, `slowest ${least.toFixed(1)} m/s`);
 });
 
 test('a racer close behind does not hide the one ahead from a duel; Escape pauses a takedown shot from its first frame; R waits for GO', () => {
@@ -2311,8 +2308,10 @@ test('one hold of the key at a pump is one service, and what cannot be paid hide
     driver.held.clear();
     s = at(tank, 3000, { n2o: 0.8, hull: 0.5 });
     assert.match(said.at(-1), /FILL NITROUS/);
-    s = at(tank, 3000, { blown: true });
-    assert.match(said.at(-1), /NOT ENOUGH MONEY\n\{reset\} TOW/);
+    s = at(5, 100000, { damage: 1 });
+    assert.match(said.at(-1), /REFUEL/, 'a ruined engine drives, an empty tank does not');
+    s = at(tank, 3000, { damage: 1 });
+    assert.match(said.at(-1), /REPAIR .*\nNOT ENOUGH MONEY$/);
   } finally {
     drive.hud.prompt = say;
     driver.held.clear();
@@ -2350,4 +2349,24 @@ test('leaving a pursuit names what is lost, and a wreck is out of its race', () 
   drive.races.drop('TOTALED');
   assert.deepEqual(drive.races.takeNews(), []);
   freshRun();
+});
+
+test('an engine that revs and nitrous have ruined still drives, says so once, and a garage or a pump mends it', () => {
+  freshRun();
+  const s = putOn('c1-f', 3000, 40);
+  const said = [];
+  const { banner } = drive;
+  drive.banner = (/** @type {string} */ text) => said.push(text);
+  s.damage = 0.49;
+  run(0.05);
+  assert.deepEqual(said, []);
+  s.damage = 1;
+  run(2);
+  assert.deepEqual(said, ['ENGINE DAMAGED']);
+  assert.ok(s.engineOn && !s.totaled && s.hull > 0.9);
+  assert.ok(s.fx.steam > 0.9 && s.fx.coughs > 0, `steam ${s.fx.steam}, ${s.fx.coughs} coughs`);
+  drive.mend(s);
+  run(1.2);
+  assert.ok(s.fx.steam < 0.05);
+  drive.banner = banner;
 });

@@ -3,6 +3,8 @@
  * forgiven; one that goes on wears the engine for good. And a battered car smokes and loses oil, by how battered it is. Pure, no three.js.
  */
 
+import { MAJOR } from './thermal.js';
+
 /**
  * `fade` is how much strain is gone a second while nothing adds to it, `free` what the engine bears, `wear` the damage a second at full strain and `worst`
  * where it stops. `bottle` is the strain of a whole bottle of nitrous at low and at high revs, `revs` the shares of the redline between which it climbs,
@@ -15,6 +17,16 @@ export const LEAKS = 0.75;
 
 /** How badly it smokes and leaks, 0 to 1. @param {{ hull: number }} s */
 export const leaking = (s) => Math.min(1, Math.max(0, (LEAKS - s.hull) / LEAKS));
+
+/**
+ * How badly hurt a car is, 0 to 1: nothing until its engine or its hull is half gone, then plain to see at once. It steams over the engine and the exhaust
+ * coughs oil (0.96.8, Jc).
+ * @param {{ damage: number, hull: number }} s
+ */
+export function ailing(s) {
+  const worst = Math.max(s.damage, 1 - s.hull);
+  return worst < MAJOR ? 0 : Math.min(1, 0.35 + (0.65 * (worst - MAJOR)) / (1 - MAJOR));
+}
 
 /** OIL BURNER (Jc): the engine burns that oil for power. `wear` is what a wreck's worth of it costs the engine a second, `worst` where it stops. */
 export const BURNER = { wear: 0.022, worst: 0.75 };
@@ -48,7 +60,7 @@ export function stepStrain(s, dt, leak = 0, revs = 1) {
   const over = Math.max(0, s.strain - STRAIN.free) / (1 - STRAIN.free);
   if (over > 0 && more > 0 && !s.totaled) wear(STRAIN.wear * over, STRAIN.worst);
   const oil = leaking(s);
-  s.smoke = run?.burn && oil > 0 && !s.totaled && !s.blown && (s.throttle ?? 1) > 0.3 ? run.burn * oil : 0;
+  s.smoke = run?.burn && oil > 0 && !s.totaled && (s.throttle ?? 1) > 0.3 ? run.burn * oil : 0;
   if (s.smoke > 0) wear(BURNER.wear * oil, BURNER.worst);
   return Math.min(1, leak / 0.05);
 }

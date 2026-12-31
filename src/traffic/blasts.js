@@ -21,8 +21,8 @@
  * @typedef {{ from: number, to: number, n: number, make: (p: Painter, b: Blast, i: number) => void }} Emitter
  * `glow` is its light on the road and the cars: when, how strong, for how long.
  * @typedef {{ lasts: number, glow: [number, number, number][], parts: Emitter[] }} Recipe
- * @typedef {'mushroom' | 'jets' | 'fountain' | 'double' | 'soot' | 'fuel' | 'mine' | 'engine' | 'shrapnel'} BlastShape
- * @typedef {'car' | 'tank' | 'heavy' | 'mine' | 'engine' | 'shrapnel'} BlastKind
+ * @typedef {'mushroom' | 'jets' | 'fountain' | 'double' | 'soot' | 'fuel' | 'mine' | 'shrapnel'} BlastShape
+ * @typedef {'car' | 'tank' | 'heavy' | 'mine' | 'shrapnel'} BlastKind
  */
 
 /** The ways a car goes up. */
@@ -194,14 +194,6 @@ export const RECIPES = {
       { from: 0, to: 0.06, n: 34, make: (p, b, i) => { put(E, b, i * GOLDEN, 0.3, 0.1, 0.8 + 3.6 * p.rand(), 5 + 6.5 * p.rand()); p.crumb(E.x, E.y, E.z, E.vx, E.vy, E.vz, b); } },
       { from: 0, to: 0.04, n: 18, make: (p, b, i) => { put(S, b, (i / 18) * TURN, 0.5, 0.05, 7.5 + 2.5 * p.rand(), 0.3); smoke(p, b, 0.7 + 0.3 * p.rand(), 0.6, 2, 0.45, RING); } },
       { from: 0, to: 0.02, n: 10, make: (p, b, i) => { put(E, b, i * GOLDEN, 0.2, 0.2, 8 + 8 * p.rand(), 4 + 8 * p.rand()); p.streak(E.x, E.y, E.z, E.vx, E.vy, E.vz, 0.2 + 0.2 * p.rand(), b); } },
-    ],
-  },
-  // Out of the hood, forward and up.
-  engine: {
-    lasts: 1, glow: [[0, 4, 0.7]], parts: [
-      flash(0, 5, 0.12, 0.5, 0.5), embers(20, 6, 3),
-      { from: 0, to: 0.55, n: 26, make: (p, b, i) => { put(F, b, b.yaw + (p.rand() - 0.5) * 1.1, 0.4 * p.rand(), 0.2, 3 + 5 * p.rand(), 4 + 4.5 * p.rand()); flame(p, b, 0.3 + 0.2 * p.rand(), 0.9, 1.5, 1.6, 1.9, i % 2 ? PLAIN : DEEP); } },
-      { from: 0.05, to: 0.9, n: 18, make: (p, b) => { put(S, b, b.yaw + (p.rand() - 0.5) * 1.6, 0.4 * p.rand(), 0.7, 1.5, 4 + 2 * p.rand()); smoke(p, b, 1.6 + p.rand(), 0.8, 3, 0.92, BURNING); } },
     ],
   },
   // Sparks in straight lines, all round.

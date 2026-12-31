@@ -1,7 +1,7 @@
 /**
  * Simulated gauge readings for the HUD cluster and the cockpit dash, fed by the physics
- * state each tick. Pure, no three.js. Temperature, exhaust temperature, damage and the
- * blown state belong to the physics (`thermal.js`) because they change how the car
+ * state each tick. Pure, no three.js. Temperature, exhaust temperature and damage
+ * belong to the physics (`thermal.js`) because they change how the car
  * drives; the gauges mirror them. Boost and manifold vacuum are cosmetic.
  *
  *  - temp: engine temperature, 80 to 120 C. Red from 110 C, where power starts to fall.
@@ -11,7 +11,7 @@
  *    closed throttle, near zero at full throttle.
  *  - exh: exhaust gas temperature, 300 to 900 C, following load and rpm.
  *  - gear: 'R', 'N' or '1' to the car's top gear; `gears` is how many forward gears it has.
- *  - overrev (0 to 1, toward the blow rpm), damage (0 to 1) and blown (limp mode).
+ *  - overrev (0 to 1, toward the blow rpm) and damage (0 to 1).
  */
 
 import { clamp } from '../core/mathx.js';
@@ -42,7 +42,6 @@ export function createGauges(spec) {
     load: 0,
     overrev: 0,
     damage: 0,
-    blown: false,
     shift: false,
     limiter: false,
     engineOn: true,
@@ -86,7 +85,6 @@ export function stepGauges(g, spec, s, dt) {
   g.exh = s.exh;
   g.overrev = s.overrev;
   g.damage = s.damage;
-  g.blown = s.blown;
   g.n2o = s.n2o;
   g.n2oOn = s.n2oOn;
   g.hull = s.hull;

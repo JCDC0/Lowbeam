@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CARS, carById } from '../src/vehicles/specs.js';
 import { createVehicleState, placeVehicle, stepVehicle, DT } from '../src/vehicles/physics.js';
-import { BURN_OUT, thermalDerate } from '../src/vehicles/thermal.js';
+import { healthScale, thermalDerate } from '../src/vehicles/thermal.js';
 
 const flat = (surface) => () => ({ h: 0, surface });
 
@@ -145,7 +145,6 @@ test('the manual selector runs N, R, 1 to the top gear for every car, at any spe
     }
     assert.deepEqual(order.slice(0, 5), [1, 2, 3, 4, 5].slice(0, 5), spec.id);
     assert.equal(s.gear, spec.gears.length, `${spec.id} stops at its top gear`);
-    s.blown = false;
     const down = [];
     for (let i = 0; i < spec.gears.length + 3; i++) {
       press('shiftDown');
@@ -315,7 +314,7 @@ test('a downshift at crawling speed drops straight to the gear that fits', () =>
   crawl.press('shiftDown');
   assert.equal(crawl.s.gear, 1, `5th at 2 m/s went to gear ${crawl.s.gear}`);
   crawl.run(1);
-  assert.ok(!crawl.s.blown, 'a crawl downshift blew the engine');
+  assert.ok(crawl.s.blowCount === 0, 'a crawl downshift banged the engine');
   assert.equal(crawl.s.damage, 0);
 
   const rolling = rig('hayate', 'asphalt', true);
@@ -325,7 +324,7 @@ test('a downshift at crawling speed drops straight to the gear that fits', () =>
   rolling.press('shiftDown');
   assert.equal(rolling.s.gear, 4, `5th at 28 m/s went to gear ${rolling.s.gear}`);
   rolling.run(1);
-  assert.ok(!rolling.s.blown, 'a rolling downshift blew the engine');
+  assert.ok(rolling.s.blowCount === 0, 'a rolling downshift banged the engine');
 });
 
 test('a crawl downshift picks the gear the engine can actually pull', () => {
@@ -340,12 +339,12 @@ test('a crawl downshift picks the gear the engine can actually pull', () => {
     run(2, { throttle: 1 }, () => {
       peak = Math.max(peak, s.rpm);
     });
-    assert.ok(!s.blown, `${spec.id} blew itself crawling`);
+    assert.equal(s.blowCount, 0, `${spec.id} banged itself crawling`);
     assert.ok(peak < spec.engine.redline + 150, `${spec.id} revved to ${peak.toFixed(0)} crawling`);
   }
 });
 
-test('shifting down at speed is allowed, and a money shift blows the engine', () => {
+test('shifting down at speed is allowed, and a money shift costs the engine a third, once', () => {
   const { spec, s, run, press } = rig('hayate', 'asphalt', true);
   s.gear = 3;
   s.vz = 40;
@@ -353,9 +352,10 @@ test('shifting down at speed is allowed, and a money shift blows the engine', ()
   press('shiftDown');
   assert.equal(s.gear, 2, 'the downshift was refused');
   run(0.4);
-  assert.ok(s.blown, `not blown, rpm ${s.rpm.toFixed(0)}`);
-  assert.equal(s.damage, 1);
-  assert.equal(s.blowCount, 1);
+  assert.equal(s.blowCount, 1, `rpm ${s.rpm.toFixed(0)}`);
+  assert.ok(s.damage >= 0.35 && s.damage < 0.6, `damage ${s.damage}`);
+  run(3, { throttle: 1 });
+  assert.ok(s.engineOn && s.blowCount === 1);
 
   const safe = rig('hayate', 'asphalt', true);
   safe.s.gear = 3;
@@ -364,7 +364,7 @@ test('shifting down at speed is allowed, and a money shift blows the engine', ()
   safe.press('shiftDown');
   safe.run(1);
   assert.equal(safe.s.gear, 2);
-  assert.ok(!safe.s.blown, 'a normal downshift blew the engine');
+  assert.ok(safe.s.damage < 0.01, 'a normal downshift hurt the engine');
   assert.equal(spec.engine.blowRpm, 11000);
 });
 
@@ -376,7 +376,7 @@ test('selecting reverse while moving forward is a money shift', () => {
   slow.press('shiftDown');
   slow.run(0.4);
   assert.equal(slow.s.gear, -1);
-  assert.ok(!slow.s.blown, 'reverse at 36 km/h should only scrub speed');
+  assert.ok(slow.s.blowCount === 0, 'reverse at 36 km/h should only scrub speed');
 
   const { s, run, press } = rig('vespera', 'asphalt', true);
   s.gear = 1;
@@ -385,10 +385,10 @@ test('selecting reverse while moving forward is a money shift', () => {
   press('shiftDown');
   run(0.4);
   assert.equal(s.gear, -1);
-  assert.ok(s.blown, 'reverse at 144 km/h did not blow the engine');
+  assert.equal(s.blowCount, 1, 'reverse at 144 km/h did the engine no harm');
 });
 
-test('over-revving builds damage and heat without blowing at once', () => {
+test('over-revving builds damage and heat without a bang', () => {
   const { s, run } = rig('hayate', 'asphalt', true);
   s.gear = 2;
   s.vz = 33;
@@ -400,24 +400,22 @@ test('over-revving builds damage and heat without blowing at once', () => {
   });
   assert.ok(peak > 0.1, `over-rev ${peak}`);
   assert.ok(s.damage > 0.02 && s.damage < 1, `damage ${s.damage}`);
-  assert.ok(!s.blown);
+  assert.equal(s.blowCount, 0);
   assert.ok(s.temp > before, 'no extra heat');
 });
 
-test('a blown engine burns: it pulls for a few seconds, ever less, then stands', () => {
+test('no revs kill an engine: a ruined one pulls about half as hard, and for good', () => {
   for (const spec of CARS) {
-    const { s, run } = rig(spec.id, 'asphalt');
-    s.blown = true;
-    s.damage = 1;
-    run(BURN_OUT - 1, { throttle: 1 });
-    assert.ok(s.engineOn && s.speed * 3.6 > 40, `${spec.id} did not get away: ${s.speed * 3.6} km/h`);
-    assert.ok(s.fx.fire > 0.9, 'the pipes burn');
-    run(2, { throttle: 1 });
-    assert.equal(s.engineOn, false);
-    const v = s.speed;
-    run(10, { throttle: 1 });
-    assert.ok(s.speed < v, `${spec.id} still pulls`);
+    const speeds = [0, 1].map((damage) => {
+      const { s, run } = rig(spec.id, 'asphalt');
+      s.damage = damage;
+      run(20, { throttle: 1, nitrous: true });
+      assert.ok(s.engineOn && !s.totaled);
+      return s.speed;
+    });
+    assert.ok(speeds[1] > 25 && speeds[1] < speeds[0] * 0.95, `${spec.id}: ${speeds.map((v) => (v * 3.6).toFixed(0))} km/h`);
   }
+  assert.ok(healthScale(/** @type {any} */ ({ damage: 0.75 })) >= 0.849 && Math.abs(healthScale(/** @type {any} */ ({ damage: 1 })) - 0.55) < 1e-9);
 });
 
 test('the key stops the engine: it rolls on, cools about three times faster, and takes a moment to start', () => {
@@ -556,7 +554,7 @@ test('a car that comes out of a spin in too low a gear keeps its engine', () => 
       assert.ok(s.spun);
       Object.assign(s, { yaw: 0, yawRate: 0, gear, slip, vx: 0, vz: kmh / 3.6 });
       for (let i = 0; i < 240; i++) stepVehicle(s, spec, { throttle: gear < 0 ? 0 : 1, brake: 0, steer: 0, handbrake: 0 }, road, 1 / 120);
-      assert.ok(!s.blown && s.damage < 0.1, `${spec.id} at ${kmh} km/h in ${gear}: ${s.damage.toFixed(2)}${s.blown ? ' blown' : ''}`);
+      assert.ok(s.blowCount === 0 && s.damage < 0.1, `${spec.id} at ${kmh} km/h in ${gear}: ${s.damage.toFixed(2)}`);
     }
   }
 });

@@ -60,7 +60,7 @@ const TURBO_CORE = [2.5, 2.1, 1.4];
 const TURBO_ORANGE = [2.1, 0.95, 0.2];
 const TURBO_RED = [1.5, 0.28, 0.04];
 const _tSmoke = { x: 0, y: 0, z: 0, vx: 0, vy: 0.4, vz: 0, life: 0.7, s0: 0.22, s1: 0.95, alpha: 0.62, c0: DARK, c1: GREY, spread: 0.14, groundY: 0, drag: 2 };
-const _tFire = { x: 0, y: 0, z: 0, vx: 0, vy: 0.15, vz: 0, life: 0.14, w0: 0.24, w1: 0.1, h0: 0.34, h1: 0.14, alpha: 0.95, tint: TURBO_ORANGE, spread: 0.08, groundY: 0 };
+const _tFire = { x: 0, y: 0, z: 0, vx: 0, vy: 0.15, vz: 0, life: 0.1, w0: 0.17, w1: 0.07, h0: 0.24, h1: 0.1, alpha: 0.95, tint: TURBO_ORANGE, spread: 0.08, groundY: 0 };
 const _tEmber = { x: 0, y: 0, z: 0, vx: 0, vy: 0.6, vz: 0, life: 0.26, size: 0.07, color: TURBO_RED, spread: 0.14 };
 
 /** Up to 2 nearest active fires `{ x, y, z, power }` mirrored from the active `DamageFx`. @type {{ x: number, y: number, z: number, power: number }[]} */
@@ -642,9 +642,8 @@ export class DamageFx {
    * Emits flames, black smoke and embers for a car burning at age `age` (0..25 s).
    * @param {number | string} id @param {number} x @param {number} y @param {number} z @param {number} yaw
    * @param {number} length @param {number} width @param {number} height @param {number} age @param {number} dt
-   * @param {boolean} engineOnly
    */
-  _emitBurn(id, x, y, z, yaw, length, width, height, age, dt, engineOnly) {
+  _emitBurn(id, x, y, z, yaw, length, width, height, age, dt) {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const lx = fz;
@@ -654,43 +653,11 @@ export class DamageFx {
     const hz = z + fz * hood;
 
     const peak = age < BURN_PEAK;
-    const rate = engineOnly ? 16 : peak ? 34 : 16;
+    const rate = peak ? 34 : 16;
     let owed = (this.owed.get(id) || 0) + rate * dt;
     while (owed >= 1) {
       owed -= 1;
-      if (engineOnly) {
-        this.puffs.fire({
-          x: hx,
-          y: y + height * 0.55,
-          z: hz,
-          vy: 1.3 + 0.7 * this._rand(),
-          life: 0.35 + 0.18 * this._rand(),
-          w0: 0.75,
-          w1: 0.5,
-          h0: 1.0,
-          h1: 0.8,
-          alpha: 0.8,
-          spread: 0.55,
-          groundY: y,
-        });
-        if (this._rand() < 0.75) {
-          this.puffs.smoke({
-            x: hx,
-            y: y + height * 0.78,
-            z: hz,
-            vy: 1.8 + 0.8 * this._rand(),
-            life: 2.0,
-            s0: 0.5,
-            s1: 2.8,
-            alpha: 0.65,
-            c0: DARK,
-            c1: GREY_DARK,
-            spread: 0.55,
-            groundY: y,
-            fire: 0.65,
-          });
-        }
-      } else if (peak) {
+      if (peak) {
         // First 12 s: flames from both the engine bay and out of the cabin windows.
         const fromWindow = this._rand() < 0.55;
         let px = hx;
@@ -771,7 +738,7 @@ export class DamageFx {
     }
     this.owed.set(id, owed);
 
-    const eRate = engineOnly ? 2 : peak ? 10 : 3;
+    const eRate = peak ? 10 : 3;
     let eOwed = (this.emberOwed.get(id) || 0) + eRate * dt;
     while (eOwed >= 1) {
       eOwed -= 1;
@@ -780,7 +747,7 @@ export class DamageFx {
         y: y + height * 0.75,
         z: hz,
         vy: 2.4 + 2.4 * this._rand(),
-        spread: engineOnly ? 0.35 : width * 0.65,
+        spread: width * 0.65,
       });
     }
     this.emberOwed.set(id, eOwed);
@@ -796,7 +763,7 @@ export class DamageFx {
   /**
    * @param {number} dt
    * @param {import('./sim.js').Agent[]} agents
-   * @param {{ x: number, z: number, y?: number, yaw?: number, speed?: number, totaled?: boolean, dead?: boolean, wreckAge?: number }} focus
+   * @param {{ x: number, z: number, y?: number, yaw?: number, speed?: number, totaled?: boolean, wreckAge?: number }} focus
    */
   update(dt, agents, focus) {
     this.clock += dt;
@@ -815,7 +782,7 @@ export class DamageFx {
       if (burning) {
         if (age >= BURN_END) continue;
         seen.add(a.id);
-        this._emitBurn(a.id, a.x, a.y, a.z, a.yaw, a.kind.length, a.kind.width, a.kind.height, age, dt, false);
+        this._emitBurn(a.id, a.x, a.y, a.z, a.yaw, a.kind.length, a.kind.width, a.kind.height, age, dt);
         const fade = age < BURN_PEAK ? 1 : 1 - 0.6 * ((age - BURN_PEAK) / (BURN_END - BURN_PEAK));
         this._light(a.x, a.y + 1.25, a.z, this._flicker(a.id, fade), dx * dx + dz * dz);
         continue;
@@ -843,7 +810,7 @@ export class DamageFx {
           this.owed.set(a.id, owed);
         } else if (a.turbo.phase === 'burst') {
           seen.add(a.id);
-          let owed = (this.owed.get(a.id) || 0) + 46 * dt;
+          let owed = (this.owed.get(a.id) || 0) + 32 * dt;
           while (owed >= 1) {
             owed -= 1;
             const hot = owed < 0.5;
@@ -919,18 +886,16 @@ export class DamageFx {
       this.owed.set(a.id, owed);
     }
 
-    // Player burning (`totaled`) or dead engine (`dead`).
-    if (focus.totaled || focus.dead) {
+    // The player's own wreck.
+    if (focus.totaled) {
       const pAge = focus.wreckAge ?? this.playerBurnAge;
       this.playerBurnAge = pAge + dt;
-      if (pAge < BURN_END || focus.dead) {
+      if (pAge < BURN_END) {
         seen.add('player-burn');
         const py = focus.y ?? 0;
         const pyaw = focus.yaw ?? 0;
-        const engineOnly = !focus.totaled;
-        const effAge = engineOnly ? 0 : pAge;
-        this._emitBurn('player-burn', focus.x, py, focus.z, pyaw, 4.4, 1.8, 1.35, effAge, dt, engineOnly);
-        const fade = engineOnly ? 0.48 : effAge < BURN_PEAK ? 1 : 1 - 0.6 * ((effAge - BURN_PEAK) / (BURN_END - BURN_PEAK));
+        this._emitBurn('player-burn', focus.x, py, focus.z, pyaw, 4.4, 1.8, 1.35, pAge, dt);
+        const fade = pAge < BURN_PEAK ? 1 : 1 - 0.6 * ((pAge - BURN_PEAK) / (BURN_END - BURN_PEAK));
         this._light(focus.x, py + 1.15, focus.z, this._flicker(999, fade), 0);
       }
     } else {

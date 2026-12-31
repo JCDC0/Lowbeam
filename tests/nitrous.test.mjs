@@ -22,19 +22,19 @@ function launch(spec, n2o, seconds = 30) {
 
 test('nitrous flows only with the key, the throttle open, a forward gear and a running engine', () => {
   const spec = carById('hayate');
-  const base = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
+  const base = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0 };
   assert.ok(stepNitrous({ ...base }, spec, true, 1, 5000, DT) > 0);
   assert.equal(stepNitrous({ ...base }, spec, false, 1, 5000, DT), 0);
   assert.equal(stepNitrous({ ...base }, spec, true, 0.3, 5000, DT), 0);
   assert.equal(stepNitrous({ ...base, gear: -1 }, spec, true, 1, 5000, DT), 0);
   assert.equal(stepNitrous({ ...base, gear: 0 }, spec, true, 1, 5000, DT), 0);
-  assert.equal(stepNitrous({ ...base, blown: true }, spec, true, 1, 5000, DT), 0);
+  assert.equal(stepNitrous({ ...base, engineOn: false }, spec, true, 1, 5000, DT), 0);
   assert.equal(stepNitrous({ ...base, n2o: 0 }, spec, true, 1, 5000, DT), 0);
 });
 
 test('a full bottle lasts its duration, heats the engine and costs a little of it', () => {
   const spec = carById('rampart');
-  const s = { n2o: 1, n2oOn: false, engineOn: true, blown: false, gear: 3, temp: 90, damage: 0 };
+  const s = { n2o: 1, n2oOn: false, engineOn: true, gear: 3, temp: 90, damage: 0 };
   let t = 0;
   while (stepNitrous(s, spec, true, 1, 3000, DT) > 0) t += DT;
   assert.ok(Math.abs(t - NITROUS.duration) < 0.05, `lasted ${t.toFixed(2)} s`);
@@ -51,7 +51,7 @@ test('every car is quicker on nitrous, and a straight launch costs little engine
     const wet = launch(spec, true);
     assert.ok(wet.t160 < dry.t160 - 0.3, `${spec.id}: 0-160 ${dry.t160.toFixed(2)} dry, ${wet.t160.toFixed(2)} on nitrous`);
     assert.ok(wet.s.n2o === 0, `${spec.id}: the bottle runs dry`);
-    assert.ok(wet.s.damage < 0.1 && !wet.s.blown, `${spec.id}: damage ${wet.s.damage.toFixed(3)}`);
+    assert.ok(wet.s.damage < 0.1, `${spec.id}: damage ${wet.s.damage.toFixed(3)}`);
     assert.equal(dry.s.n2o, 1, 'the dry run leaves the bottle full');
   }
 });

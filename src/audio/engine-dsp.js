@@ -213,7 +213,7 @@ export class EngineVoice {
     this.gas.pop(amount);
   }
 
-  /** The engine blowing: a bang, a metal clank and a stumble. */
+  /** A money shift: a bang, a metal clank and a stumble. */
   triggerBlow() {
     this.blow = 1;
     this.clank = 1;

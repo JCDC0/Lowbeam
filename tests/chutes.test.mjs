@@ -72,7 +72,7 @@ test('six dirt chutes are removed while slide-ramp remains intact and drivable',
     const err = wrapAngle(Math.atan2(tgt.x - s.x, tgt.z - s.z) - s.yaw);
     stepVehicle(s, spec, { throttle: 1, brake: 0, steer: clamp(-err * 2.5, -1, 1), handbrake: 0 }, ground.fn, DT);
     col.resolve(s, spec);
-    if (s.totaled || s.blown) break;
+    if (s.totaled) break;
   }
   assert.equal(reached, true, 'car should drive cleanly over slide-ramp');
   assert.equal(s.totaled, false);

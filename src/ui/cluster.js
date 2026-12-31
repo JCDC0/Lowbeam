@@ -6,6 +6,7 @@
  */
 
 import { BOOST_MIN, EXH_MAX, EXH_MIN, INTAKE_MIN, TEMP_MAX, TEMP_MIN, TEMP_RED } from '../vehicles/gauges.js';
+import { MAJOR } from '../vehicles/thermal.js';
 import { clamp } from '../core/mathx.js';
 import { FONT as FACES, heavyText } from '../render/fonts.js';
 import { hudBacking, hudPixels } from './pixel-hud.js';
@@ -147,7 +148,7 @@ export function warningLamps(gs, t) {
   const blink = Math.floor(t * 4) % 2 === 0;
   const fast = Math.floor(t * 12) % 2 === 0;
   return [
-    { label: 'CHECK', icon: 'engine', on: !!gs.blown && blink, red: false },
+    { label: 'CHECK', icon: 'engine', on: (gs.damage ?? 0) >= MAJOR && blink, red: false },
     { label: 'DMG', icon: 'wrench', on: (gs.damage ?? 0) > 0.3, red: false },
     { label: 'REV', icon: 'overrev', on: (gs.overrev ?? 0) > 0 && fast, red: true },
     { label: 'ENG OFF', icon: 'battery', on: !gs.engineOn, red: true },
@@ -346,7 +347,6 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
   const exh = gs.exh ?? 360;
   const overrev = gs.overrev ?? 0;
   const damage = gs.damage ?? 0;
-  const blown = Boolean(gs.blown);
 
   const fuelFrac = gs.tank > 0 ? gs.fuel / gs.tank : 0;
   subDial(g, SUBS[0].x, SUBS[0].y, SUBS[0].r, fuelFrac, 'FUEL', `${gs.fuel.toFixed(0)}L`, fuelFrac < 0.15 && flash, 0.15, false, cockpit);
@@ -461,7 +461,7 @@ export function drawCluster(g, gs, spec, t, w = W, h = H, cockpit = Boolean(/** 
   g.shadowBlur = 0;
 
   if (!cockpit) paintLamps(g, warningLamps(gs, t));
-  else if (blown) {
+  else if (damage >= MAJOR) {
     g.fillStyle = flash ? RED : 'rgba(255, 59, 47, 0.2)';
     g.font = `24px ${FONT}`;
     heavyText(g, 'CHECK ENGINE', cx, cy - R * 0.18, 24, R * 1.35);

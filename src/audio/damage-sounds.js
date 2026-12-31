@@ -347,15 +347,19 @@ export class DamageSounds {
     const oil = s.totaled ? 0 : leaking(s);
     this.now('knocks', t, worn, 1.9, 0.35);
     this.now('drips', t, oil * (1 - 0.8 * clamp(s.speed / 26, 0, 1)), 2.6, 0.5);
+    // One is heard with every puff that is seen.
+    if (s.fx.coughs !== this.coughs) {
+      this.coughs = s.fx.coughs;
+      this.next.chuffs = t;
+    }
     this.now('chuffs', t, runs ? clamp(s.fx.smoke, 0, 1) : 0, 1.3, 0.3);
     // Hot metal ticks as it shrinks, slower as it cools.
-    const hot = s.ignition || s.blown || s.totaled ? 0 : clamp((s.temp - 81) / 24, 0, 1);
+    const hot = s.ignition || s.totaled ? 0 : clamp((s.temp - 81) / 24, 0, 1);
     if (hot > 0 && t >= this.tickAt) {
       this.au.blip(t, { f: 3100 + Math.random() * 1500, dur: 0.05, gain: 0.05 + 0.06 * hot, type: 'triangle', dest: this.au.bus.view });
       this.tickAt = t + (0.25 + Math.random() * 1.1) / (0.35 + hot);
     }
-    // A dead engine steams a while.
-    this.to(this.steam.gain, s.blown && !s.engineOn && !s.totaled ? LEVEL.steam * clamp(1 - (s.burn - 9) / 20, 0, 1) : 0, t, 0.3);
+    this.to(this.steam.gain, LEVEL.steam * 0.6 * s.fx.steam, t, 0.3);
   }
 
   /** One more of a kind, when its time has come. @param {'knocks' | 'drips' | 'chuffs'} kind @param {number} t @param {number} how 0 to 1 @param {number} every seconds between two of them @param {number} least the quickest */

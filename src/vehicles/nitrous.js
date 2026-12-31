@@ -5,8 +5,8 @@
  *
  * The cost is real, as Jc asked: the engine heats while it flows, every second of flow adds a little
  * damage (three times more near the limiter), and because the nitrous torque is not cut by the rev
- * limiter, holding it through a gear keeps driving the revs up past the redline into over-rev, and
- * past the blow limit the engine goes the way of a money shift. Shifting up in time is the skill.
+ * limiter, holding it through a gear keeps driving the revs up past the redline into over-rev, which
+ * wears it. Shifting up in time is the skill.
  */
 
 import { clamp } from '../core/mathx.js';
@@ -33,9 +33,9 @@ export const NITROUS = {
 
 /**
  * One step of the bottle. Returns the extra torque (N m) to add to the engine's, 0 when it does not
- * flow: the bottle empty, the key up, the throttle not open, the engine off or blown, or not in a
+ * flow: the bottle empty, the key up, the throttle not open, the engine off, or not in a
  * forward gear.
- * @param {{ n2o: number, n2oOn: boolean, n2oDry?: boolean, engineOn: boolean, blown: boolean, gear: number, temp: number, damage: number }} s
+ * @param {{ n2o: number, n2oOn: boolean, n2oDry?: boolean, engineOn: boolean, gear: number, temp: number, damage: number }} s
  * @param {import('./specs.js').CarSpec} spec @param {boolean} want the key is held
  * @param {number} accel throttle 0..1 @param {number} rpm @param {number} dt
  */
@@ -44,7 +44,7 @@ export function stepNitrous(s, spec, want, accel, rpm, dt) {
   const half = !!(run?.flame?.half && /** @type {{ blast?: boolean }} */ (s).blast);
   if (s.n2o <= 0) s.n2oDry = true;
   else if (s.n2o >= NITROUS.relight) s.n2oDry = false;
-  const flowing = !!want && !s.n2oDry && s.engineOn && !s.blown && s.gear > 0 && accel >= NITROUS.minThrottle;
+  const flowing = !!want && !s.n2oDry && s.engineOn && s.gear > 0 && accel >= NITROUS.minThrottle;
   s.n2oOn = flowing;
   if (!flowing) return 0;
   const bottle = /** @type {{ tune?: { bottle?: number } }} */ (s).tune?.bottle ?? /** @type {{ tune?: { bottle?: number } }} */ (spec).tune?.bottle ?? NITROUS.duration;

@@ -1,6 +1,6 @@
 /**
- * Driving cameras. Chase follows on a damped heading with a speed-sensitive field of
- * view, car is the standard near view from behind that keeps the whole car framed; hood,
+ * Driving cameras. Chase and far follow on a damped heading with a speed-sensitive field of
+ * view, car is the near view from behind that keeps the whole car framed; hood,
  * bumper and cockpit ride on the car. The cockpit camera sits at the
  * driver's eye inside the leaning body, so it rolls and pitches with the car.
  */
@@ -10,15 +10,17 @@ import * as THREE from 'three';
 import { damp, wrapAngle, clamp } from '../core/mathx.js';
 import { Impact } from './impact.js';
 
-export const VIEWS = /** @type {const} */ (['chase', 'car', 'hood', 'bumper', 'cockpit']);
+export const VIEWS = /** @type {const} */ (['chase', 'car', 'far', 'hood', 'bumper', 'cockpit']);
 
 /**
- * The two cameras that follow the car from behind. `lean` is how far the camera swings
+ * The three cameras that follow the car from behind; `far` is what `chase` was until 0.96.8 (Jc: the car closer, the old view kept). At speed the camera falls behind by speed / `posRate`: that, more than
+ * `dist`, is what made the car small. `lean` is how far the camera swings
  * toward the direction of travel in a slide; `car` keeps the car's tail in frame instead.
  */
 const FOLLOW = {
-  chase: { dist: 6.2, distSpeed: 0.025, distMax: 1.6, height: 2.0, heightSpeed: 0.006, heightMax: 0.4, lean: 0.35, yawRate: 5, posRate: 12, yRate: 7, ahead: 2.5, lookY: 1.05, fov: 62, fovSpeed: 0.24, fovMax: 16 },
-  car: { dist: 5.6, distSpeed: 0.012, distMax: 0.9, height: 1.8, heightSpeed: 0.004, heightMax: 0.25, lean: 0, yawRate: 14, posRate: 22, yRate: 12, ahead: 7, lookY: 1.05, fov: 60, fovSpeed: 0.14, fovMax: 10 },
+  chase: { dist: 5, distSpeed: 0.01, distMax: 0.6, height: 1.75, heightSpeed: 0.004, heightMax: 0.25, lean: 0.35, yawRate: 5, posRate: 18, yRate: 7, ahead: 2.5, lookY: 1.05, fov: 62, fovSpeed: 0.24, fovMax: 16 },
+  far: { dist: 6.2, distSpeed: 0.025, distMax: 1.6, height: 2.0, heightSpeed: 0.006, heightMax: 0.4, lean: 0.35, yawRate: 5, posRate: 12, yRate: 7, ahead: 2.5, lookY: 1.05, fov: 62, fovSpeed: 0.24, fovMax: 16 },
+  car: { dist: 4.4, distSpeed: 0.01, distMax: 0.7, height: 1.55, heightSpeed: 0.003, heightMax: 0.2, lean: 0, yawRate: 14, posRate: 28, yRate: 12, ahead: 7, lookY: 1.05, fov: 60, fovSpeed: 0.14, fovMax: 10 },
 };
 
 /**
@@ -46,6 +48,11 @@ export class CameraRig {
 
   get view() {
     return VIEWS[this.mode];
+  }
+
+  /** Whether the car is seen from behind. */
+  get outside() {
+    return this.view in FOLLOW;
   }
 
   cycle() {
@@ -76,7 +83,7 @@ export class CameraRig {
     const view = this.view;
     car.showCockpit(view === 'cockpit');
     let fov = 62;
-    if (view === 'chase' || view === 'car') {
+    if (view === 'chase' || view === 'car' || view === 'far') {
       const f = FOLLOW[view];
       const speed = s.speed;
       // Follow the direction of travel a little when sliding, so a drift shows the car's angle.

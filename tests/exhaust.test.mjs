@@ -69,10 +69,12 @@ test('over-revving sparks and crackles constantly', () => {
   assert.ok(s.fx.pops - before >= 6, `${s.fx.pops - before} pops in 1.5 s`);
 });
 
-test('smoke: a puff when the engine blows, dense while it stays blown, none when healthy', () => {
+test('a healthy car neither smokes nor steams; a money shift throws one puff', () => {
   const healthy = rig('vespera');
   healthy.run(2, { throttle: 0.5 });
   assert.equal(healthy.s.fx.smoke, 0);
+  assert.equal(healthy.s.fx.steam, 0);
+  assert.equal(healthy.s.fx.coughs, 0);
 
   const { s, run } = rig('hayate');
   s.gear = 3;
@@ -80,11 +82,26 @@ test('smoke: a puff when the engine blows, dense while it stays blown, none when
   s.speed = 40;
   run(0.05, { shiftDown: true });
   run(0.3, {});
-  assert.ok(s.blown);
-  let low = 1;
-  run(4, { throttle: 0 }, () => {
-    low = Math.min(low, s.fx.smoke);
-  });
-  assert.ok(s.fx.smoke >= 0.7, `smoke ${s.fx.smoke}`);
-  assert.ok(low >= 0.7, `smoke thinned to ${low}`);
+  assert.equal(s.blowCount, 1);
+  assert.ok(s.fx.smoke > 0.9, `smoke ${s.fx.smoke}`);
+});
+
+test('half its engine or half its hull gone, a car steams and coughs oil, the worse the more; a wreck does not', () => {
+  const after = (/** @type {object} */ state, seconds = 10) => {
+    const { s, run } = rig('hayate');
+    Object.assign(s, state);
+    run(seconds, { throttle: 0.3 });
+    return s.fx;
+  };
+  assert.equal(after({ damage: 0.45, hull: 0.55 }).steam, 0);
+  const [engine, body, worst] = [after({ damage: 0.55 }), after({ hull: 0.45 }), after({ damage: 1 })];
+  assert.ok(engine.steam > 0.3 && body.steam > 0.3 && worst.steam > 0.95);
+  assert.ok(engine.coughs >= 5 && worst.coughs > engine.coughs, `${engine.coughs} and ${worst.coughs} coughs in 10 s`);
+  assert.equal(after({ damage: 1, totaled: true }).steam, 0);
+  const { s, run } = rig('hayate');
+  s.damage = 1;
+  run(2, {});
+  s.ignition = false;
+  run(60, {});
+  assert.ok(s.fx.steam < 0.3, 'switched off it cools down');
 });

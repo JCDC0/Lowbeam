@@ -257,7 +257,7 @@ function digital(g, x, y, hour, on, off) {
 
 /** The warning lamps on the face: engine, coolant, fuel, body. @param {CanvasRenderingContext2D} g @param {DashStyle} st @param {any} v */
 function warnings(g, st, v) {
-  const on = [v.blown || v.damage > 0.45, v.temp > 112, v.fuel < v.tank * 0.12, (v.hull ?? 1) < 0.5];
+  const on = [v.damage > 0.45, v.temp > 112, v.fuel < v.tank * 0.12, (v.hull ?? 1) < 0.5];
   (st.warn ?? []).forEach(([x, y], i) => {
     const color = on[i] ? (i === 2 ? '#ffb02a' : '#ff3420') : '#2a2b30';
     if (on[i]) {

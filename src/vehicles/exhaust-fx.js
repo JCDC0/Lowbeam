@@ -23,10 +23,13 @@ const TIPS = {
   suzaku: [[-0.5, 0.285, -2.52]],
 };
 
+/** Where the engine lies under a lid behind the seats, and not under the hood (z). @type {Record<string, number>} */
+const ENGINE_AT = { vespera: -1.25 };
+
 const SPARKS = 64;
 const SPARK_RATE = 80;
 const SMOKE_HURT_RATE = 12;
-const SMOKE_FIRE_RATE = 14;
+const STEAM_RATE = 26;
 const N2O_MIST_RATE = 26;
 const BACKFIRE_DURATION = 0.1;
 const N2O_BURST_TIME = 0.15;
@@ -172,12 +175,13 @@ const _back = new THREE.Vector3();
 
 const GREY_LIGHT = [0.52, 0.52, 0.55];
 const GREY_DARK = [0.32, 0.32, 0.35];
-const BLACK_HOT = [0.11, 0.09, 0.09];
 const BLACK_COOL = [0.05, 0.05, 0.06];
 const SOOT_HOT = [0.13, 0.115, 0.1];
 const SOOT_COOL = [0.08, 0.078, 0.076];
 const SMOG_HOT = [0.045, 0.036, 0.034];
 const SMOG_COOL = [0.02, 0.02, 0.023];
+const STEAM_HOT = [0.82, 0.85, 0.9];
+const STEAM_COOL = [0.6, 0.63, 0.68];
 const MIST_A = [0.62, 0.78, 1.0];
 const MIST_B = [0.36, 0.5, 0.78];
 
@@ -359,6 +363,7 @@ export class ExhaustFx {
 
     this.lastPops = 0;
     this.lastGusts = 0;
+    this.lastCoughs = 0;
     this.backfireTimer = 0;
     this.backfireStr = 0;
     this.backfireCool = 0;
@@ -367,8 +372,7 @@ export class ExhaustFx {
     this.n2oMistAcc = 0;
     this.sparkAcc = 0;
     this.smokeAcc = 0;
-    this.fireAcc = 0;
-    this.emberAcc = 0;
+    this.steamAcc = 0;
     this.sickAcc = 0;
     this.clock = 0;
     this.seed = 7;
@@ -501,7 +505,7 @@ export class ExhaustFx {
     }
     for (let i = 0; i < 3 + 3 * k; i++) {
       const out = 3 + 6 * this.rand();
-      const size = (0.7 + 0.6 * this.rand()) * (0.6 + 0.5 * k);
+      const size = (0.45 + 0.35 * this.rand()) * (0.6 + 0.5 * k);
       this.puffs.fire({
         x: mid.x + bx * 0.4, y: mid.y - 0.05, z: mid.z + bz * 0.4,
         vx: svx * 0.95 + bx * out, vy: 0.6 + 1.6 * this.rand(), vz: svz * 0.95 + bz * out,
@@ -510,6 +514,46 @@ export class ExhaustFx {
     }
     this.backfireTimer = BACKFIRE_DURATION;
     this.backfireStr = 1;
+  }
+
+  /** A puff of a badly hurt engine: burnt oil and steam out of every pipe at once. @param {any} s @param {number} k how badly, 0 to 1 @param {number} groundY */
+  _cough(s, k, groundY) {
+    const n = Math.ceil((8 + 7 * k) / Math.sqrt(this.nPipes));
+    for (let p = 0; p < this.nPipes; p++) {
+      const tp = this._pipe(p);
+      for (let i = 0; i < n; i++) {
+        // The steam first: what comes later is drawn over it, and it rises out of the oil.
+        const oil = i >= n * 0.35;
+        const kick = 2 + 4 * this.rand();
+        this.puffs.smoke({
+          x: tp.x + _back.x * 0.12, y: tp.y + 0.04, z: tp.z + _back.z * 0.12,
+          vx: (s.vx ?? 0) * 0.9 + _back.x * kick, vy: (oil ? 0.4 : 0.9) + 0.8 * this.rand(), vz: (s.vz ?? 0) * 0.9 + _back.z * kick,
+          life: 0.8 + 0.8 * this.rand(), s0: 0.32, s1: 1.1 + 0.9 * k, alpha: oil ? 0.85 + 0.15 * k : 0.45,
+          c0: oil ? SMOG_HOT : STEAM_HOT, c1: oil ? SMOG_COOL : STEAM_COOL, spread: 0.12, groundY, drag: 1.2,
+        });
+      }
+    }
+  }
+
+  /** Steam out of the gaps round the hood, or round the lid where the engine lies behind the seats. @param {any} s @param {number} k 0 to 1 @param {number} dt @param {number} groundY */
+  _steam(s, k, dt, groundY) {
+    const { def, kit, spec, bodyRoot } = this.model;
+    const front = def.glass.front[1];
+    const mid = ENGINE_AT[spec.id] ?? front + (kit.zMax - front) * 0.45;
+    this.steamAcc += STEAM_RATE * (0.35 + 0.65 * k) * dt;
+    while (this.steamAcc >= 1) {
+      this.steamAcc -= 1;
+      const side = this.rand() < 0.5 ? 1 : -1;
+      const z = mid + (this.rand() - 0.5) * 0.7;
+      this.model.bent(side * spec.width * (0.26 + 0.08 * this.rand()), kit.topY(z) - 0.02, z, _v).applyMatrix4(bodyRoot.matrixWorld);
+      this.puffs.smoke({
+        x: _v.x, y: _v.y, z: _v.z,
+        // It is torn off by the wind but not left behind at once, or it would only be seen at a stand.
+        vx: (s.vx ?? 0) * 0.86, vy: 1.3 + 1.3 * this.rand(), vz: (s.vz ?? 0) * 0.86,
+        life: 0.7 + 0.7 * this.rand(), s0: 0.16, s1: 0.8 + 0.7 * k, alpha: 0.26 + 0.24 * k,
+        c0: STEAM_HOT, c1: STEAM_COOL, spread: 0.12, groundY, drag: 0.8,
+      });
+    }
   }
 
   /** @param {any} s @param {number} groundY */
@@ -545,7 +589,7 @@ export class ExhaustFx {
     // The turbo's flame is drawn by the nitrous' jets, hot and much longer; the nitrous burns in it.
     const n2o = Math.max(fx.n2o ?? 0, hot);
     const pops = fx.pops ?? 0;
-    const fire = fx.fire ?? 0;
+    const steam = fx.steam ?? 0;
     const heat = fx.heat ?? 0;
     const gY = groundY ?? s.y ?? 0;
 
@@ -559,61 +603,24 @@ export class ExhaustFx {
     const gusted = (fx.gusts ?? 0) !== this.lastGusts;
     this.lastGusts = fx.gusts ?? 0;
 
+    const coughed = (fx.coughs ?? 0) !== this.lastCoughs;
+    this.lastCoughs = fx.coughs ?? 0;
+
     const wantN2o = n2o > 0.03;
     if (wantN2o && !this.n2oWasOn) this.n2oTime = 0;
     if (wantN2o) this.n2oTime += dt;
     else this.n2oTime = 0;
     this.n2oWasOn = wantN2o;
 
-    const needTips = popped || gusted || sick > 0.02 || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || fire > 0.02 || heat > 0.1 || this.backfireTimer > 0;
+    const needTips = popped || gusted || coughed || steam > 0.02 || sick > 0.02 || flame > 0.03 || wantN2o || sparks > 0.01 || smoke > 0.02 || heat > 0.1 || this.backfireTimer > 0;
     if (needTips) this._syncTips();
     if (gusted) this._gust(s, fx.gust ?? 1, gY);
+    if (coughed) this._cough(s, fx.cough ?? 1, gY);
+    if (steam > 0.02) this._steam(s, steam, dt, gY);
+    else this.steamAcc = 0;
 
-    if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && fire < 0.25 && hot < 0.5) {
+    if ((popped || (flame > 0.32 && this.backfireCool <= 0)) && hot < 0.5) {
       this._triggerBackfire(s, Math.max(flame, fx.level ?? 0.7), gY);
-    }
-
-    // Continuous engine-fire flames licking out of every pipe and up the rear bumper.
-    if (fire > 0.02) {
-      const perPipe = Math.max(8, Math.round(44 * fire)) / Math.max(1, Math.sqrt(this.nPipes));
-      this.fireAcc += perPipe * this.nPipes * dt;
-      while (this.fireAcc >= 1) {
-        this.fireAcc -= 1;
-        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
-        const kick = 2.2 + 3.2 * this.rand();
-        this.puffs.fire({
-          x: tp.x + _back.x * (0.05 + 0.25 * this.rand()),
-          y: tp.y - 0.05,
-          z: tp.z + _back.z * (0.05 + 0.25 * this.rand()),
-          vx: (s.vx ?? 0) * 0.95 + _back.x * kick + (this.rand() - 0.5) * 0.5,
-          vy: 1.5 + 1.8 * this.rand(),
-          vz: (s.vz ?? 0) * 0.95 + _back.z * kick + (this.rand() - 0.5) * 0.5,
-          life: 0.35 + 0.24 * this.rand(),
-          w0: 0.55 + 0.35 * fire,
-          w1: 0.7 + 0.4 * fire,
-          h0: 0.7 + 0.4 * fire,
-          h1: 0.9 + 0.5 * fire,
-          alpha: 0.85,
-          groundY: gY,
-        });
-      }
-      this.emberAcc += (8 + 8 * fire) * dt;
-      while (this.emberAcc >= 1) {
-        this.emberAcc -= 1;
-        const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
-        this.puffs.ember({
-          x: tp.x,
-          y: tp.y + 0.1,
-          z: tp.z,
-          vx: (s.vx ?? 0) * 0.35 + _back.x * (1.2 + 2.0 * this.rand()),
-          vy: 2.2 + 2.4 * this.rand(),
-          vz: (s.vz ?? 0) * 0.35 + _back.z * (1.2 + 2.0 * this.rand()),
-          spread: 0.25,
-        });
-      }
-    } else {
-      this.fireAcc = 0;
-      this.emberAcc = 0;
     }
 
     // A broken turbo smokes all the time it works; its great clouds are `_gust`.
@@ -644,45 +651,44 @@ export class ExhaustFx {
       }
     } else this.sickAcc = 0;
 
-    // Smoke: 14 puffs/s dense black with `fire`, thinner grey for a hurt engine or hot load.
-    const smokeRate = fire > 0.05 ? SMOKE_FIRE_RATE * Math.max(0.55, fire) : Math.max(smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
+    // Thin grey smoke of a hurt engine or a hot load.
+    const smokeRate = Math.max(smoke * SMOKE_HURT_RATE, heat > 0.35 ? (heat - 0.35) * 6 : 0);
     if (smokeRate > 0.05) {
       this.smokeAcc += smokeRate * dt;
       while (this.smokeAcc >= 1) {
         this.smokeAcc -= 1;
         const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
-        const black = fire > 0.05;
-        const kick = black ? 1.0 + 1.4 * this.rand() : 0.7 + 1.5 * this.rand();
+        const kick = 0.7 + 1.5 * this.rand();
         this.puffs.smoke({
           x: tp.x + _back.x * 0.08,
           y: tp.y + 0.06,
           z: tp.z + _back.z * 0.08,
           vx: (s.vx ?? 0) * 0.45 + _back.x * kick,
-          vy: black ? 1.5 + 1.2 * this.rand() : 0.55 + 0.5 * this.rand(),
+          vy: 0.55 + 0.5 * this.rand(),
           vz: (s.vz ?? 0) * 0.45 + _back.z * kick,
-          life: black || smoke > 0.4 ? 1.7 + 0.9 * this.rand() : 1.2 + 0.8 * this.rand(),
-          s0: black || smoke > 0.4 ? 0.42 : 0.26,
-          s1: black ? 2.8 : 1.55 + 1.2 * smoke,
-          alpha: black ? 0.78 + 0.14 * fire : 0.2 + 0.6 * Math.max(smoke, heat * 0.35),
-          c0: black ? BLACK_HOT : smoke > 0.45 ? BLACK_COOL : GREY_LIGHT,
-          c1: black ? BLACK_COOL : GREY_DARK,
-          spread: black ? 0.35 : 0.16,
+          life: smoke > 0.4 ? 1.7 + 0.9 * this.rand() : 1.2 + 0.8 * this.rand(),
+          s0: smoke > 0.4 ? 0.42 : 0.26,
+          s1: 1.55 + 1.2 * smoke,
+          alpha: 0.2 + 0.6 * Math.max(smoke, heat * 0.35),
+          c0: smoke > 0.45 ? BLACK_COOL : GREY_LIGHT,
+          c1: GREY_DARK,
+          spread: 0.16,
           groundY: gY,
-          fire: black ? 0.92 * fire : 0,
+          fire: 0,
         });
       }
     } else {
       this.smokeAcc = 0;
     }
 
-    // Nitrous ribbons (0.9 to 1.6 m, longer with speed, wider burst during first 0.15 s) + pale blue mist.
+    // Nitrous ribbons (0.5 to 0.9 m, a turbo's under 2 (0.96.8, Jc: less of it), longer with speed, wider burst during first 0.15 s) + pale blue mist.
     const burst = wantN2o && this.n2oTime < N2O_BURST_TIME ? 1 - this.n2oTime / N2O_BURST_TIME : 0;
     if (wantN2o) {
       const spd = Math.hypot(s.vx ?? 0, s.vz ?? 0);
       // AFTERBURNER: whoever is behind should see what will burn them.
-      const grown = s.run?.flame ? 1.5 : 1;
-      const len = grown * (0.9 + 0.7 * Math.min(1, spd / 80)) * (0.45 + 0.55 * n2o) * (1 + (2 + 0.45 * this.rand()) * hot);
-      const baseHalfW = grown * (0.14 + 0.06 * n2o) * (1 + 0.85 * burst) * (1 + 1.7 * hot);
+      const grown = s.run?.flame ? 1.8 : 1;
+      const len = grown * (0.5 + 0.4 * Math.min(1, spd / 80)) * (0.45 + 0.55 * n2o) * (1 + (0.8 + 0.3 * this.rand()) * hot);
+      const baseHalfW = grown * (0.09 + 0.04 * n2o) * (1 + 0.5 * burst) * (1 + 0.7 * hot);
       const vertsPerPipe = (RIBBON_SEGS + 1) * 2;
       for (let p = 0; p < this.nPipes; p++) {
         const tp = this._pipe(p);
@@ -714,13 +720,13 @@ export class ExhaustFx {
       this.hotUniform.value = hot;
       this.n2oMesh.visible = true;
 
-      if (hot > 0.3 && this.rand() < 58 * dt) {
+      if (hot > 0.3 && this.rand() < 22 * dt) {
         const tp = this._pipe(Math.floor(this.rand() * this.nPipes) % this.nPipes);
         const kick = 5 + 5 * this.rand();
         this.puffs.fire({
           x: tp.x + _back.x * len * 0.6, y: tp.y - 0.05, z: tp.z + _back.z * len * 0.6,
           vx: (s.vx ?? 0) * 0.9 + _back.x * kick, vy: 0.5 + 0.8 * this.rand(), vz: (s.vz ?? 0) * 0.9 + _back.z * kick,
-          life: 0.18 + 0.14 * this.rand(), w0: 0.6, w1: 1.1, h0: 0.65, h1: 1.1, alpha: 0.9, tint: [1.2, 0.75, 0.35], groundY: gY,
+          life: 0.12 + 0.08 * this.rand(), w0: 0.3, w1: 0.5, h0: 0.32, h1: 0.5, alpha: 0.7, tint: [1.2, 0.75, 0.35], groundY: gY,
         });
       }
       this.n2oMistAcc += N2O_MIST_RATE * n2o * (1 - hot) * dt;
@@ -749,17 +755,17 @@ export class ExhaustFx {
       this.n2oMistAcc = 0;
     }
 
-    // Flashes: white-hot tip ball + orange ground flash (backfire/fire) + blue ground glow (nitrous).
+    // Flashes: white-hot tip ball + orange ground flash (backfire) + blue ground glow (nitrous).
     const bfFade = this.backfireTimer > 0 ? this.backfireTimer / BACKFIRE_DURATION : 0;
-    const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), fire * 0.65, hot * 0.95, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
-    const orangeGround = Math.max(bfFade * 0.14, fire * 0.2, hot * (0.5 + 0.12 * this.rand()));
-    const blueGround = wantN2o && hot < 0.1 ? n2o * (0.22 + 0.14 * burst) : 0;
+    const tipAmt = Math.max(bfFade * (0.75 + 0.25 * this.backfireStr), hot * 0.6, heat > 0.4 ? (heat - 0.4) * 0.28 : 0);
+    const orangeGround = Math.max(bfFade * 0.14, hot * (0.24 + 0.08 * this.rand()));
+    const blueGround = wantN2o && hot < 0.1 ? n2o * (0.13 + 0.08 * burst) : 0;
     this._tipFlashAlpha = tipAmt;
     if (tipAmt > 0.005 || orangeGround > 0.005 || blueGround > 0.005) {
       if (tipAmt <= 0.005) {
         for (let p = 0; p < this.nPipes; p++) this._clearQuad(p);
       }
-      this._tipFlashSize = fire > 0.25 ? 0.22 : 0.17 + 0.07 * bfFade;
+      this._tipFlashSize = 0.17 + 0.07 * bfFade;
       this._tipFlashCol = bfFade > 0.1 ? [2.1, 1.9, 1.35] : [1.8, 1.0, 0.35];
       _back.copy(_dir);
       _v.set(0, 0, 0);

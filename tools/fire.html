@@ -256,8 +256,9 @@ function setScene(n) {
     target.set(0, 0.55, -2.9);
   } else if (activeScene === 4) {
     car.group.visible = true;
-    carState.fx.fire = 1;
-    carState.fx.smoke = 1;
+    carState.damage = 1;
+    carState.fx.steam = 1;
+    carState.fx.smoke = 0.35;
     yaw = 2.5; pitch = 0.2; dist = 7.4;
     target.set(0, 0.75, -2.7);
   } else if (activeScene === 5) {

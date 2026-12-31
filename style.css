@@ -1401,6 +1401,8 @@ body.hud-px .turn-then {
 #hud .no-dials .hs-track,
 #hud .no-dials .hs-fill { visibility: hidden; }
 #hud .no-dials .hud-status { transform: scale(1.6); transform-origin: 40% 100%; }
+/* Larger there, it would run out of the window. */
+#hud .no-dials .hs-engine { text-anchor: end; transform: translateX(90px); }
 #hud .hud-status {
   position: absolute;
   inset: 0;

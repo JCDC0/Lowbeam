@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.96.8 (2027-01-01)
+
+- The car stands closer in both views from behind (Jc). The old view is kept as a third one, the far view; the camera key goes through all six.
+- The flames of the turbo and of the nitrous are about half as long and two thirds as wide, with less light on the road; the racers' and the police's turbos too (Jc).
+- Revs and nitrous no longer blow the engine up (Jc). They damage it: a ruined engine pulls about half as hard, but it runs. Too low a gear at speed costs a third of the engine in place of all of it.
+- A car with half its engine or half its hull gone steams from where its engine lies, under the hood or behind the seats, and its exhaust coughs oil and steam. ENGINE DAMAGED is said once.
 ## 0.96.7 (2026-12-31)
 
 - The minimap and the speedometer grow with the window like the HUD's words (Jc), with the heat, the pursuit's ring, the route's length and the powerups round them. Both are drawn as large as they are shown.

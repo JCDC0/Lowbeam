@@ -111,7 +111,7 @@ Tests prove the rules; the game is verified by looking at it.
 - `npm start` (port 8040, `main` only; in a worktree `node tools/devserver.mjs PORT` on a free port,
   below), open the page, and drive it through
   `window.__lowbeam`: `await enterWorld()`, `setState('drive' | 'free' | 'settings' | 'controls' |
-  'garage')`, `drive` (the Drive: `start(spec, paint)`, `rig.mode` 0 chase to 4 cockpit, `gauges`,
+  'garage')`, `drive` (the Drive: `start(spec, paint)`, `rig.mode` 0 chase to 5 cockpit, `gauges`,
   `traffic`, `pursuitView()`), `simulate(seconds, { throttle, brake, steer })` (runs the fixed-step
   loop with no frames), `shot(name)` (writes `tools/shots/<name>.png`), `world`, `input`.
 - Ports. 8040 serves `main` with `npm start`. 8041 is Jc's play worktree, `.worktrees/play`. To check
@@ -171,7 +171,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/render/pools.js`, `pool-grid.js` | Per-pixel light pools: every world light in a float texture and a 24 m grid of up to 16 lights per cell |
 | `src/render/fonts.js` | `FONT` (the two typefaces, and one for HANBIT's signs), `signFont` and `loadFonts`, awaited before any canvas is drawn |
 | `src/render/textures.js` | Canvas-drawn textures: glass, rims, plates, shop signs, awnings, noise, 256 px asphalt (`drawAsphaltBase`, `plainAsphaltTexture`, `asphaltTexture`, `laneAsphaltTexture`) |
-| `src/render/cameras.js` | `CameraRig`: chase, car, hood, bumper, cockpit |
+| `src/render/cameras.js` | `CameraRig`: chase, car, far, hood, bumper, cockpit |
 | `src/render/sky.js`, `daylight.js` | The sky (`SkyView`: a gradient dome with banded clouds, stars, moon, sun, exported `SKY_HORIZON_GLSL` shared with the ocean) and the clock (`skyLook(hour, cloud)`: palettes, light, fog, lamps) |
 | `src/world/layout.js` | Authored data: roads, viaducts, the city frame, ramps, stations, tolls, lots (`LOTS`, `LOT_ROADS`, `LOT_MARGIN`), the nine `DISTRICTS`, zones, rally, `AREA_JP` |
 | `src/world/roads.js`, `spline.js`, `ground.js` | Road profiles (smoothing, grade clamp, lifts, junction blending), the arc-length path, `Ground.at(x, z, y)` |
@@ -226,7 +226,7 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `src/world/collision.js` | Circles and oriented boxes in a grid; the car as three circles |
 | `src/world/world.js` | `World.create(step)` builds the scene in stages; `update(camera, focus)` |
 | `src/vehicles/specs.js` | The five cars: bars, mass, engine, gears, tires, fuel, paints, `dash.hud` |
-| `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, the burning engine, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
+| `src/vehicles/physics.js`, `surfaces.js`, `thermal.js`, `nitrous.js`, `nitrous-earn.js` | 120 Hz bicycle model, gearbox N R 1..n, surface grip and wet scaling, wheel slip, engine heat, over-rev, damage, the nitrous bottle and road-earned nitrous/weapon charge (`NitrousEarn`) |
 | `src/vehicles/gauges.js` | The readings every gauge shows, from the physics |
 | `src/vehicles/models.js`, `loft.js`, `bodies/*` | The lofted car bodies (player cars, racers, traffic); the player cars draw a model in its place (`HERO_BODIES`, `loadHeroBodies`, `meshBody`), the loft's stations still shaping the cockpit, cameras and lamps; `bodies/fleet.js` draws the traffic's cars, the police and the racers (`FLEET`, `fleetBody`), `bodies/heavy.js` the trucks, the bus and the emergency vehicles (`HEAVY`) |
 | `src/vehicles/cockpit.js`, `dash.js` | The cockpit interior, each car's in its own style (`CABINS`), and where its camera sits; the live instruments in its binnacle (`DASHES`) |
@@ -310,9 +310,9 @@ reads the evaluated mesh, so modifiers count as they appear.
 | `tools/props.html`, `landmarks.html`, `models.html`, `bodies.html`, `trees.html`, `mapview.html`, `audio-lab.html`, `hud.html`, `bores.html`, `tala.html`, `tala-life.html`, `weapons.html`, `cases.html`, `mix.html`, `kurogane.html` | Dev viewers, `mix.html` measures what is heard over a chase, weapons preview and the Kuroshio Coast greybox page |
 | `tools/sim.mjs`, `mapcheck.mjs`, `seamaudit.mjs`, `kuroshio-hook.mjs`, `buildbench.mjs`, `lotsearch.mjs`, `stakeoutsearch.mjs`, `render-engines.mjs`, `render-contacts.mjs`, `render-sirens.mjs`, `music-manifest.mjs` | Node benches, audits (`--map=kuroshio`), loader hook, renders, the music track list |
 
-## Current state (0.96.7)
+## Current state (0.96.8)
 
-1517 tests pass; the type check is clean. By area:
+1519 tests pass; the type check is clean. By area:
 
 **TALA (0.73.0, Jc, `tasks/P34-2-regions-and-fishing-ports.md` Part C), Kuroshio only.** A Filipino quarter on the hill between the coast road and the expressway, x -2250 to -1800, z 2400 to 2890: TALA AVENUE (0.6 km) and ten alleys (1.4 km, `alley`, `hw` 3.4), in `QUARTER_ROADS` and not in `ROADS`, for they lie on the land as it is.
 `QUARTERS` gives a polygon its own style (`cityStyle` returns `tala`), which chooses the houses (`STYLES.tala`: `shanty`, `blockhouse`, `sari`; `stilt` where the ground is shore), about 550 of them, and what is kept free. On a road with `tight` a house stands 0.8 m from the asphalt. No Japanese garden goes round a TALA house (`plots.js`).
@@ -404,6 +404,7 @@ Only a large jump, with 1.2 s of flight left and 2.8 m of air (`AIR`, 0.91.0, Jc
 **The wallet (0.91.0, Jc).** What comes in and what goes out have a line each under it, alike in size and motion (`Hud.flow`): the sum slams in, jumps at every change, stays for as long as more comes (a pump runs by the frame), and shrinks into the wallet, which shows itself for it in a pursuit too.
 
 **A battered car (0.86.0, Jc)** smokes and loses oil from 75 % of its hull down, by how battered it is (`leaking`).
+**A hurt engine (0.96.8, Jc).** `s.damage` goes to 1 and no farther: the engine pulls 0.85 of its torque at three quarters and 0.55 at the end, and never stops, burns or blows up. From `MAJOR` (half of the engine or half of the hull, `ailing` in `strain.js`) steam rises where the engine lies (`fx.steam`, `ENGINE_AT` in `exhaust-fx.js` for one behind the seats) and the pipes cough oil and steam (`fx.coughs`), each cough with a drip on the road. One banner, ENGINE DAMAGED, and ENGINE WEAK by the speedometer say so. Only a hull at 0 is a wreck that burns.
 **Drifting (0.86.0, Jc).** The hand brake begins it; on the throttle it lasts (`DRIFT` in `physics.js`): the wheel turned into the bend sets the angle, straight or against it the car comes round, over to the other side if held. What went sideways does not come back as speed.
 **Keys as buttons (0.96.2, Jc).** A text names the action, `HOLD {interact} REFUEL`; `withCaps` in `ui/keycap.js` draws its key as it is bound, or the gamepad's button (`PAD_CAPS`) while `Input.usingPad`. Never write a key's letter into a text. Prompt, toast and a banner's second line take `{action}` and `\n`; one thing to a line, two lines at most in a toast. A menu's foot is `hints([[actions, what]])`. What the wallet, the HUD or the prompt shows is not said again.
 **The HUD's size (0.96.6, Jc).** Texts and slots of the drive's HUD are sized in `calc(N * var(--px))` (`style.css`): a true pixel up to 1280 by 720, 1.3 at 1920 by 1080, 1.6 at 2560 by 1440. Never give a new one bare pixels. The minimap goes by it too, and the speedometer (`--dial`, never under its old width); both fit their canvas to what is shown (since 0.96.7).
@@ -428,7 +429,7 @@ A weapon comes at the level of its rarity, or goes up by `LEVELS_FOR`. `stat` an
 FORCE FIELD is seen on the car: calm cells, a ripple where it is hit, then shards, and it grows back from the ground. SUPERCHARGER is a push besides torque (`chargerPush`), and goes with the engine's condition.
 **Prestige (0.65.0, Jc).** A car whose five garage parts are full can be raised in rank, 1 to 10, for 150,000 yen and 50,000 more each time (`raise`, `RANK`, `rankPrice` in `upgrades.js`; the last row of the garage's TUNING page): a little more torque, grip, brakes, armor, nitrous, weapon charge and tire life each, for good; nothing is reset. It is what the winnings are for. Yen still buys no boxes and no luck.
 **An empty bottle is empty (0.65.0).** Nitrous that ran dry flows again from 15 % on (`NITROUS.relight`, `s.n2oDry`): over 180 km/h it fills by crumbs, and each crumb bought a whole step of push.
-PHOENIX answers a wreck, a burnt engine or a bust at 90 % (`riseAgain`): in 742 scripted chases none ended in a wreck. An item with `from` is only in a box from that heat. Revs that are none of the driver's doing harm no engine until they are down again (`flung` in `thermal.js`): a turbo in top gear, and since 0.52.1 wheels that catch the road after a spin or a jump in too low a gear, which blew one engine in six chases at heat 5. A driver's own downshift too far still does.
+PHOENIX answers a wreck or a bust at 90 % (`riseAgain`): in 742 scripted chases none ended in a wreck. An item with `from` is only in a box from that heat. Revs that are none of the driver's doing harm no engine until they are down again (`flung` in `thermal.js`): a turbo in top gear, and since 0.52.1 wheels that catch the road after a spin or a jump in too low a gear, which blew one engine in six chases at heat 5. A driver's own downshift too far still does.
 **Hideout doors (0.51.0, Jc).** `world/doors.js` (pure) and `doors-view.js`: the shutters are down as long as the police are on the player (`Drive.doorsShut`) and up when they only search; each has a box in the colliders that rises with it, a red or green lamp, and a red bar on the minimap's badge. A hideout with the player in it stays open, and a shutter still on its way down goes up again for a player on its yard (it jammed cars). The road beside a hideout does not count since 0.80.0 (Jc). Units shut in are given up by the usual rule once the player is 120 m away.
 A key held since taking a job or banking does not give the job up (`giveUp`).
 **The wanted value (0.82.0, Jc, `tasks/P36-1-second-playtest.md` Part B).** A pursuit's bounty is a price on the player's head, not income (`bank.carried`). From 20,000, 100,000 and 250,000 yen on one, two or three racers at a time come for it (`HUNT`, `Hunters`, `Drive.stepHunters`): `TrafficSim.spawnHunter` puts one behind the player out of sight, `Agent.hunts` makes it follow, ram and shoot, up to 330 km/h. None comes in a race, a duel or a job.
@@ -453,7 +454,7 @@ All near trees are one `THREE.BatchedMesh` (`Stand` in `build-trees.js`) with it
 
 **Cars that break (0.25.0, `tasks/P13-2-fire-oil-and-parts.md`).** `vehicles/damage.js` (pure) keeps the player's `hull`, `dent` (seven parts, below) and `tires` ('ok', 'flat', 'gone' for each wheel) on the vehicle state: `crash` takes every hit's change of speed (nothing
 under 2.4 m/s, a tenth of the hull for a wall at 120 km/h, all of it only at 160 m/s: `HULL`, 0.30.0), `spikeTires` the strip, `stepTires` turns the wheels into grip, drag and a pull. A flat driven over 17 m/s loses its wheel after some 400 m. Since 0.69.0 the pull is felt: hands off at 60 km/h a missing front wheel turns the car 12 degrees in 1.3 s, a flat 4, a rear one half as much, and the body jolts at every turn of a wheel that is not there (`SHUDDER`). Nothing mends by itself: a garage's lane (`Drive.stepGarage`), a pump, a tow or a bust does. At hull 0 the car is
-`totaled` (`Drive.playerTotaled`): it burns 4.5 s, then the police have it or a tow truck takes it to the nearest garage. A blown engine burns (`BURN_OUT` 9 s in `thermal.js`): it pulls ever less, then is dead. `traffic/break-up.js` does the same for the traffic: `batter` dents, `breakUp`
+`totaled` (`Drive.playerTotaled`): it burns 4.5 s, then the police have it or a tow truck takes it to the nearest garage. No revs and no nitrous kill an engine (0.96.8, Jc): see **A hurt engine**. `traffic/break-up.js` does the same for the traffic: `batter` dents, `breakUp`
 crushes and takes one to three wheels off a car that is destroyed, hit at over 25 m/s or lies on its side or roof; `TrafficSim.takeBreakUps` hands them to `Drive.stepWreckage`, which throws the parts (`traffic/debris.js`, `debris-view.js`), spills oil and lights the fireball. The crushed look is a
 vertex shader (`CRUSH` in `crush.js`, built in by `psx.js`): `aDent` an instance in the traffic, uniforms on the player's car; `wheelCode` packs the wheels for it and `wheelSag` tilts the car on the bad ones. Oil (`world/oil.js`, `oil-view.js`) takes up to 72 % of the player's grip and sends the traffic and the police
 into a spin (`TrafficSim.slip`); it dries in 55 s. Smoke, fire and embers are one pool each in `render/puffs.js`, shared by `exhaust-fx.js` and `damage-fx.js`; the two nearest fires light the road (`TrafficRenderer.fires`).
@@ -604,15 +605,15 @@ about 124 draw calls and 500k triangles.
 A stability hold (`HOLD` in `physics.js`, 0.23.0) brings back a car that turns more than it is steered or slides more than 0.1 rad, less on loose ground; the hand brake lets go of it, and that is how
 to slide.
 Engine rpm comes from the driven wheels (wheelspin climbs to the limiter); while the car spins (`state.spun`) it goes by
-the pedal alone. Gearbox N, R, 1..n, auto or manual, any shift allowed: past 11,000 rpm the engine blows (money
-shift) and burns, mended in a garage, at a pump or by tow. Heat, over-rev and damage are real. Exhaust
+the pedal alone. Gearbox N, R, 1..n, auto or manual, any shift allowed: past 11,000 rpm (a money
+shift) the wheels grab and a third of the engine is gone, mended in a garage or at a pump. Heat, over-rev and damage are real. Exhaust
 flames, sparks and smoke. Every car's sliding tires lay skid marks that fade over 40 s, and a
 hard slide trails pale smoke (`render/skids.js`, `skid-rules.js`, driven from `traffic/damage-fx.js`). Nitrous (`nitrous.js`, held on N, L3 on a pad): an 8 s bottle of 45 % extra
 peak torque at half throttle or more, 0.6 to 4 s off 0-160 km/h; it heats the engine about 10 C a
 bottle and wears it a little (4 % a bottle on a clean run). Its torque is not cut by the rev limiter,
 so held through a gear it drives the revs 600 to 1,400 rpm past the redline, over-revving and
 wearing the engine three to five times faster. A blue jet, a hiss, eight blue pieces up the speedometer's right rim; refilled at a pump (¥6,000 a bottle) once the tank
-is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). The light itself comes from 1.3 m over the lenses (`HEAD_RAISE` in `car.js`, 0.44.0): from their own height it only grazes the road, which stayed dark. What faces the lamps gets about a third of it (0.52.2, `SUN_LIGHTS` in `psx.js`): walls and signs burnt out white. Cameras chase, car, hood, bumper, cockpit; the cockpit camera sits where a driver's
+is full. The Hikari's headlights shine from its own pop-up lenses (`headSpots`). The light itself comes from 1.3 m over the lenses (`HEAD_RAISE` in `car.js`, 0.44.0): from their own height it only grazes the road, which stayed dark. What faces the lamps gets about a third of it (0.52.2, `SUN_LIGHTS` in `psx.js`): walls and signs burnt out white. Cameras chase, car, far, hood, bumper, cockpit (since 0.96.8, Jc, `chase` and `car` stand closer and `far` is the old chase; ask `rig.outside`, never for a name, whether the car is seen from behind); the cockpit camera sits where a driver's
 head is and is solved per car so the road shows from about 8 m (11 in the low ones). The tail lamps run lit from dusk to dawn and in any rain (`tailLampsOn`),
 with a red glow on each (the traffic's flares), off on a clear day and bright on the brake at any hour.
 With them lit, from 100 km/h the tail lamps leave light trails, full at 180 km/h (Jc's long exposure
@@ -889,7 +890,7 @@ destroyed among them. The pursuit
 HUD (`ui/pursuit.js`, since 0.25.0 after Jc's sketch, `tasks/P13-1-hud-and-skills.md`) has no boxes: a ring round the minimap (`statusRingState`: a red left half BUSTED, a green right half ESCAPE, the heat's progress in orange inside with N HEAT, one blue
 circle over all of it in the cooldown, HIDDEN xN with the strength of the hiding place, white to amber detection before a pursuit); over the speedometer the bounty, the kills in a red hexagon and the time as minutes, seconds and hundredths; since 0.81.0 beside the kills, each in a hexagon, what is coming, ready and on scene (`TALLIES`, `layoutPursuit().tally`); over the skills the police row by kind and the
 resupply bar. An icon is in while its kind has units in the pursuit, on camera or not (0.85.0, Jc), its count pops and glitches, a helicopter low on fuel wears a yellow pump that turns red as it leaves (`heliFuel`, `lostKinds`, `risenKinds`, `iconStep`), and the clock and bar run with `resupply`. The HUD shows only on the drive screen; elsewhere it is `hide`-den and keeps what it knows (0.60.1). Events (a pursuit, a heat level,
-a roadblock, a unit taken out, escaped, busted, a blown engine, a duel) are banners (`bannerer` in
+a roadblock, a unit taken out, escaped, busted, a damaged engine, a duel) are banners (`bannerer` in
 `ui/menus.js`) that slam in, hold and leave, ruled by tone; those that come together take turns of 1.2 s at least; a unit taken out also flashes the
 screen white, jolts the camera and plays `audio.takedown()`. The markers
 follow the A13 contract. The four units are Gemini's models (cruiser, unmarked

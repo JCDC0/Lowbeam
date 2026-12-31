@@ -311,7 +311,7 @@ function driveWalk(walkRoad, spec, down, targetSpeedKmh = 60) {
     } else {
       curAir = 0;
     }
-    if (s.totaled || s.blown) break;
+    if (s.totaled) break;
   }
   return { reached, hits, maxAir, sawSteps, totaled: s.totaled };
 }
